@@ -36,6 +36,7 @@ import { routeWingAsk, wingAnswer, workingAgain, WING_ROUTES, type WingAsk, type
 import { repairAnswer, REPAIR_ROUTES, routeRepairAsk, type RepairAsk, type RepairHeld, type RepairSaid } from "../../lib/repair-chat";
 import { jointAnswer, jointHelp, jointPlaceAnswer, JOINT_ROUTES, routeJointAsk, withPlaceAsked, type JointAsk } from "../../lib/joint-chat";
 import type { JointReport, JointTable } from "../../lib/joint";
+import { NO_JOINT } from "../../lib/joint-card";
 import { readRepairSuggestion, repairSuggestionLines, type RepairSuggestion } from "../../lib/repair-suggestion";
 import { readWingSuggestion, wingSuggestionLines, type WingSuggestion } from "../../lib/wing-suggestion";
 import { CAD_ROUTES, cadAnswer, routeCadAsk, type CadAsk } from "../../lib/cad-chat";
@@ -63,7 +64,7 @@ export const STYLES = ["plain", "typo", "fragment", "loose", "jargon", "units", 
 /** What is on the page when it is asked. */
 export const PAGES = ["blank", "setup", "ready", "results", "hole-settled", "hole-unsettled", "bend-settled", "bend-unsettled", "bend-unsymmetric", "imported", "past", "plate", "plate-ksi", "plate-results", "plate-linear", "plate-followed", "plate-shear", "plate-settled", "plate-corner", "start", "wing", "wing-caps",
   "repair", "repair-solved", "repair-external", "repair-bond", "repair-plies", "repair-settled", "cad-new", "cad", "cad-sized", "cad-plate", "cad-tabs", "cad-open-hole", "cad-wing",
-  "cad-repair", "cad-repair-external", "workspace", "part", "hole-results", "joint"] as const;
+  "cad-repair", "cad-repair-external", "workspace", "part", "hole-results", "joint", "joint-new"] as const;
 /** Every way a message is answered: the coupon chat's routes (`lib/chat-route.ts`), then those of the FEA assistant of a blank project
  * (page "start", `routeStart` in `lib/work-intent.ts`, ADR-0124), then the wing's chat (pages "wing" and "wing-caps", `readWingAsk` in
  * `lib/wing-chat.ts`, ADR-0128), then the repair's chat (pages "repair", "repair-solved" with its slice solved, "repair-external" and
@@ -82,7 +83,8 @@ export const PAGES = ["blank", "setup", "ready", "results", "hole-settled", "hol
  * check does not ask them: it has no STEP file to drop on the page (`NOT_OFFERED` in `scripts/site-check/plan.ts`). Page "joint", the
  * bonded joint's page with its example (ADR-0184), plans a sentence with the API where a model reads (`joint-plan`, sent to
  * `POST /v1/workspace/joint-plans` with the joint the page holds) and answers a question of the result by its own patterns
- * (`routeJointAsk` in `lib/joint-chat.ts`, amendment 2). */
+ * (`routeJointAsk` in `lib/joint-chat.ts`, amendment 2). Page "joint-new" is the same page with no joint stated, as a conversation about
+ * one opens (amendment 31). */
 export const ALL_ROUTES = [...ROUTES, ...START_ROUTES, ...WING_ROUTES, ...REPAIR_ROUTES, ...CAD_ROUTES, ...WING_CAD_ROUTES, ...REPAIR_CAD_ROUTES,
   ...WORKSPACE_ROUTES, ...PART_ROUTES, ...JOINT_ROUTES] as const;
 /** The orchestrator's two calls (ADR-0191 amendment 1): a sentence listed as stages of agents ("stages"), and what a stage that waited
@@ -741,6 +743,12 @@ export function talk(question: Question, modelReads: boolean): { route: AnyRoute
       last = { route: routed.route, said: repairCadAnswer(routed, shape), routed };
       continue;
     }
+    if (question.page === "joint-new") { // no joint is held: a sentence is planned on none, and a question of the result is told so
+      const routed = routeJointAsk(text, modelReads);
+      const shown = routed.route === "joint-plan" ? said("plan", "Planned with no joint on the page") : routed.route === "joint-help" ? jointHelp() : NO_JOINT;
+      last = { route: routed.route, said: said(shown.kind, shown.heading, shown.lines), routed };
+      continue;
+    }
     if (question.page === "joint") { // the joint's chat (joint-chat.tsx, ADR-0184 amendment 2): with a model a sentence is the API's plan
       const routed = routeJointAsk(text, modelReads);
       const shown = routed.route === "joint-plan" ? said("plan", "Planned with the joint on the page")
@@ -893,7 +901,7 @@ export function modelRequests(question: Question): ModelRequest[] {
     return held ? [{ reader: "repair-plans", body: { ask: question.ask, repair: held.repair } }] : [];
   }
   // a joint is not a kept project: its table as the page holds it goes with the sentence (askJointPlan, joint-chat.tsx)
-  if (route === "joint-plan") return [{ reader: "joint-plans", body: { ask: question.ask, joint: JOINT_HELD.joint } }];
+  if (route === "joint-plan") return [{ reader: "joint-plans", body: { ask: question.ask, joint: question.page === "joint-new" ? {} : JOINT_HELD.joint } }];
   // a value at a place: the result's reader, with the hole on offer where the result has one (askPlace in coupon-chat.tsx)
   if (route === "place") return s.fields ? [{ reader: "result-questions", body: resultOffer(s.fields, question.ask, s.picked) }] : [];
   if (route !== "model") return [];

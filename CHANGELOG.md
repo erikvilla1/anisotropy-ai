@@ -5,6 +5,8 @@ Notable changes, newest first. Dates are YYYY-MM-DD. Engine versions follow `eng
 ## [Unreleased]
 
 ### Added
+- A bonded joint is stated and answered in its conversation (ADR-0184 amendment 31, proposed): the answer comes first, with how the joint was read, its shear along the bond, and the values, steps and assumptions folded under it. The joint starts empty, and a value left out is asked for, never filled in. An answer keeps the values it was worked with and says when the joint has changed since; "Check with a 3D model" asks for what the solid needs and sets the two answers together.
+- The engine's answer to a bonded joint also gives each step's average shear stress and transfer length, and the load each adherend carries along the whole bond.
 - Clicking Workspace opens a conversation (ADR-0124 amendment 4, proposed): a question is answered there, a stated problem opens its work with the talk carried on, and Chat, CAD and FEA at the top of every page of the work change the view only when asked. Earlier conversations, projects and finished analyses are one list on the left; the start screen's tables, tiles and file strip are gone (ADR-0227 amendment 1).
 - The server also keeps a conversation about no work yet (ADR-0235 amendment 2, migration 0041, proposed).
 - What was said on a coupon, a plate, a laminate, a wing or a part comes back with its project after a reload and on another computer, and a project's FEA and CAD pages share one talk (ADR-0235 amendment 1, proposed).

@@ -1,0 +1,146 @@
+"use client";
+
+/** A bonded joint's answer in its conversation (ADR-0184 amendment 31): the words, how the joint was read, its shear along the bond, and
+ * the values and the working folded under them. Drawn from what was kept with the answer, so it stays as it was given. */
+
+import type { ReactNode } from "react";
+import { CATEGORICAL } from "@/lib/studio-colors";
+import {
+  adherendName, adhesiveName, basisWords, combinedLines, JOINT_IS, JOINT_LEAVES_OUT, JOINT_UNIT_LABELS, loadStated, positionOf, stateLoadSaid, stateOf,
+  type JointBasis, type JointReport, type JointState, type JointTable,
+} from "@/lib/joint";
+import type { JointQuestion, JointSaid } from "@/lib/joint-chat";
+import { cardMethod, cardWords, figuresAt, jointFigures, jointWorking, valueRows, type JointFigure, type JointForm, type JointWorked } from "@/lib/joint-card";
+import { shown, unitText } from "@/lib/repair";
+import { AnswerCard } from "./answer-card";
+import { CardFigure, CardPlot, useWidth, type PlotSeries } from "./card-plot";
+import { EnvelopeChart, ShownTable, StationsTable, ThicknessChart } from "./joint-figures";
+
+const LOAD_IN = "#6b7480", LOAD_OUT = "#a7aeb8", GLUE = "#d9a03f";
+type Whole = { length: number; load_in_thickness: number; load_out_thickness: number };
+const words = (text: string, room: number): string => { const fits = Math.max(4, Math.floor(room / 6.2)); return text.length > fits ? `${text.slice(0, fits - 1).trimEnd()}…` : text; };
+
+/** How the joint was read: its two parts side by side with the bond between them, each step's length to scale and each thickness drawn
+ * larger than it is, with the load as it was stated. */
+export function JointSketch({ joint, report }: { joint: JointTable; report: JointReport }) {
+  const [box, W] = useWidth();
+  const steps = joint.steps as Whole[];
+  if (!steps.length || steps.some((s) => [s.length, s.load_in_thickness, s.load_out_thickness].some((v) => typeof v !== "number"))) return null;
+  const unit = JOINT_UNIT_LABELS[joint.units], one = steps.length === 1, H = 184, middle = 74, deep = 38;
+  const total = steps.reduce((sum, s) => sum + s.length, 0), thickest = Math.max(...steps.flatMap((s) => [s.load_in_thickness, s.load_out_thickness]));
+  const L = W * 0.27, R = W * 0.73, X = (x: number) => L + (x / total) * (R - L), T = (t: number) => Math.max(5, (t / thickest) * deep);
+  const starts = steps.map((_, k) => steps.slice(0, k).reduce((sum, s) => sum + s.length, 0));
+  const tail = W * 0.13, load = joint.applied?.load, shear = joint.applied?.shear, last = steps[steps.length - 1];
+  const inn = (report.adherends.load_in ?? "load in"), out = (report.adherends.load_out ?? "load out");
+  const outline = (side: "in" | "out") => { // one outline for each part, stepping where its thickness does, running on past the bond where the load is
+    const y = (s: Whole) => (side === "in" ? middle + 2 + T(s.load_in_thickness) : middle - 2 - T(s.load_out_thickness)), base = side === "in" ? middle + 2 : middle - 2;
+    const from = side === "in" ? L - tail : L, to = side === "in" ? R : R + tail;
+    const edge = steps.flatMap((s, k) => [[side === "in" && !k ? from : X(starts[k]), y(s)], [side === "out" && k === steps.length - 1 ? to : X(starts[k] + s.length), y(s)]]);
+    return `M${from} ${base}${edge.map(([x, at]) => `L${x.toFixed(1)} ${at.toFixed(1)}`).join("")}L${to} ${base}Z`;
+  };
+  const arrow = (x: number, y: number, way: 1 | -1) => <path d={`M${x} ${y}h${way * 26}m${way * -7} -4l${way * 7} 4l${way * -7} 4`} className="ac-arrow" />;
+  const yIn = middle + 2 + T(steps[0].load_in_thickness) / 2, yOut = middle - 2 - T(last.load_out_thickness) / 2, pull = load === undefined || load >= 0;
+  const lengths = steps.length <= 6 && steps.every((s) => X(s.length) - X(0) > 34);
+  const glue = joint.adhesives.length === 1 && typeof joint.adhesives[0].thickness === "number" ? `adhesive ${shown(joint.adhesives[0].thickness, 6)} ${unit.length}` : `${joint.adhesives.length} adhesives, each on its own`;
+  const beside = R + 13 + glue.length * 6.4 <= W; // else under the plate's end, clear of it
+  return (
+    <div className="ac-plot" ref={box}>
+      <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} role="img" data-testid="joint-sketch"
+        aria-label={`How the joint was read, from its side: ${inn} and ${out} bonded over ${shown(total)} ${unit.length}${one ? "" : ` in ${steps.length} steps`}`}>
+        <path d={outline("in")} fill={LOAD_IN} /><path d={outline("out")} fill={LOAD_OUT} />
+        <rect x={L} y={middle - 2} width={R - L} height={4} fill={GLUE} />
+        {load ? <>{arrow(pull ? L - tail - 6 : L - tail - 32, yIn, pull ? -1 : 1)}{arrow(pull ? R + tail + 6 : R + tail + 32, yOut, pull ? 1 : -1)}
+          <text x={R + tail + 19} y={yOut + 20} textAnchor="middle">{shown(Math.abs(load))}</text><text x={L - tail - 19} y={yIn + 20} textAnchor="middle">{shown(Math.abs(load))}</text></> : null}
+        <text x={L} y={middle - deep - 12} className="ac-strong">{words(`${out}${one ? `, ${shown(last.load_out_thickness, 6)} ${unit.length}` : ""}`, R - L + tail)}</text>
+        <text x={L - tail} y={middle + deep + 20} className="ac-strong">{words(`${inn}${one ? `, ${shown(steps[0].load_in_thickness, 6)} ${unit.length}` : ""}`, R - L + tail)}</text>
+        <path d={`M${R - 8} ${middle}L${beside ? `${R + 10} ${middle + 26}` : `${R + 8} ${middle + deep + 9}`}`} stroke={GLUE} />
+        {beside ? <text x={R + 13} y={middle + 38}>{glue}</text> : <text x={W} y={middle + deep + 20} textAnchor="end">{glue}</text>}
+        {steps.map((s, k) => <path key={k} d={`M${X(starts[k]).toFixed(1)} ${H - 41}v10M${X(starts[k] + s.length).toFixed(1)} ${H - 41}v10M${X(starts[k]).toFixed(1)} ${H - 36}H${X(starts[k] + s.length).toFixed(1)}`} className="ac-size" />)}
+        {lengths && !one ? steps.map((s, k) => <text key={k} x={X(starts[k] + s.length / 2)} y={H - 18} textAnchor="middle">{shown(s.length, 6)}</text>) : null}
+        <text x={(L + R) / 2} y={H - (lengths && !one ? 3 : 16)} textAnchor="middle" className="ac-strong">{one ? `overlap ${shown(total)} ${unit.length}` : `${steps.length} steps, ${shown(total)} ${unit.length} in all`}</text>
+        {shear ? <text x={W - 6} y={14} textAnchor="end">in-plane shear {shown(Math.abs(shear))}</text> : null}
+      </svg>
+    </div>
+  );
+}
+
+const boundsOf = (state: JointState) => state.boundaries.map((b) => ({ x: b.x, label: shown(positionOf(b), 3) }));
+
+/** The adhesive's shear along the bond at the load the answer is given at, held against its strength, with the values at the bond's two
+ * ends and the largest marked; under one adhesive alone, the smallest inside too, which is what the middle carries. */
+function BondShear({ worked, basis, strain = false }: { worked: JointWorked; basis: JointBasis; strain?: boolean }) {
+  const { report, joint } = worked, stress = unitText(report.units.stress), length = unitText(report.units.length);
+  const found = report.adhesives.map((a, i) => ({ a, i, state: stateOf(a, basis) })).filter((s): s is typeof s & { state: JointState } => s.state !== null && (!strain || !!s.state.strain_curve));
+  if (!found.length) return null;
+  const several = found.length > 1, { state } = found[0], curve = (s: JointState) => s.curve.map((c, k) => ({ x: c.x, y: strain ? s.strain_curve![k] : c.shear }));
+  // the way the bond shears is a sign the engineer did not ask for: one adhesive that shears one way is drawn upward
+  const down = !strain && !several && state.curve.every((c) => c.shear <= 0), up = (y: number) => (down ? -y : y);
+  const series: PlotSeries[] = found.map((s) => ({ name: adhesiveName(s.a, s.i), color: CATEGORICAL[s.i % CATEGORICAL.length], points: curve(s.state).map((p) => ({ x: p.x, y: up(p.y) })) }));
+  const points = series[0].points, ends = [points[0], points[points.length - 1]], most = points.reduce((best, p) => (Math.abs(p.y) > Math.abs(best.y) * (1 + 1e-9) ? p : best));
+  const least = points.reduce((best, p) => (Math.abs(p.y) < Math.abs(best.y) ? p : best));
+  const at = several ? [] : [...ends, ...(ends.includes(most) ? [] : [most]), ...(!strain && ends.every((e) => Math.abs(least.x - e.x) > 0.2 * report.length) ? [least] : [])];
+  const strength = joint.adhesives[found[0].i]?.shear_strength;
+  return (
+    <CardPlot testId={strain ? "joint-card-strain" : "joint-card-shear"} series={series} bounds={boundsOf(state)} unit={strain ? "" : stress} across={`${length} along the bond`} position={(x) => x + positionOf(state.boundaries[0]) - state.boundaries[0].x}
+      alt={`The adhesive's shear ${strain ? "strain" : `stress in ${stress}`} along the bond, ${basisWords(basis, several, adhesiveName(found[0].a, found[0].i), report)}`}
+      limit={!strain && !several && typeof strength === "number" ? { value: strength, label: `adhesive yields, ${shown(strength, 6)} ${stress}` } : null}
+      marks={at.map((p) => ({ x: p.x, y: p.y, text: shown(Math.abs(p.y)) }))} zones={several ? [] : (state.yielded ?? []).map((z) => ({ from: z.from, to: z.to, color: CATEGORICAL[0] }))} />
+  );
+}
+
+/** The load each part carries along the bond: it leaves one as it enters the other, and where their stretch differs the adhesive works. */
+function PartForces({ report, basis }: { report: JointReport; basis: JointBasis }) {
+  const state = report.adhesives[0] && stateOf(report.adhesives[0], basis);
+  if (!state || state.curve.some((c) => typeof c.load_in_force !== "number" || typeof c.load_out_force !== "number")) return null; // an answer from before it was given
+  const force = unitText(report.units.force), series = (["load_in", "load_out"] as const).map((side, k): PlotSeries => ({ name: adherendName(report, side), color: [CATEGORICAL[0], CATEGORICAL[3]][k],
+    points: state.curve.map((c) => ({ x: c.x, y: c[`${side}_force`] as number })) }));
+  return <CardPlot testId="joint-card-forces" series={series} bounds={boundsOf(state)} unit={force} across={`${unitText(report.units.length)} along the bond`}
+    alt={`The load each part carries along the bond, in ${force}`} marks={[]} />;
+}
+
+function Values({ joint, engine, read }: { joint: JointTable; engine: string; read: string[] }) {
+  return <><dl className="ac-values" data-testid="joint-card-values">{valueRows(joint).map((r) => <div key={r.is}><dt>{r.is}</dt><dd>{r.value}</dd></div>)}</dl>
+    {read.map((line) => <p key={line} className="ac-rest" data-testid="joint-card-read">Read from your message: {line.replace(/^State the joint(?: anew)?: /, "")}.</p>)}
+    <p className="ac-rest">Worked by our joint solver, version {engine}.</p></>;
+}
+
+function Working({ report, basis }: { report: JointReport; basis: JointBasis }) {
+  return <>{report.adhesives.map((a, i) => {
+    const work = jointWorking(report, basis, i);
+    return work ? (
+      <div key={i} className="ac-working">{work.lines.slice(0, i ? 1 : undefined).map((line) => <p key={line}>{line}</p>)}
+        <ShownTable testId="joint-card-working" table={{ caption: "Each step as the solver works it.", head: work.head, rows: work.rows }} /></div>
+    ) : null;
+  })}</>;
+}
+
+export type JointCardAnswer = { said: JointSaid; form: JointForm; question: string };
+
+/** `old` is said over an answer whose joint has changed since; `prose`, the explanation asked for, from our own pages. */
+export function JointAnswerCard({ worked, answers, prose, read = [], old, actions }: { worked: JointWorked; answers: JointCardAnswer[]; prose?: { lines: string[]; from: string | null } | null;
+  /** what was read of the message, a line each, with every value as it was written */
+  read?: string[]; old?: ReactNode; actions?: ReactNode }) {
+  const { report, joint } = worked, first = answers[0], basis = figuresAt(report, first?.question ?? "");
+  const figures = [...new Set(answers.flatMap((a) => jointFigures(a.said.asks as JointQuestion | undefined, a.form, report)))].slice(0, 4);
+  const stress = unitText(report.units.stress), force = unitText(report.units.force), state = report.adhesives[0] && stateOf(report.adhesives[0], basis);
+  const under = state ? `${stress}, at ${stateLoadSaid(state, report)}` : stress;
+  const draw = (figure: JointFigure): ReactNode => {
+    switch (figure) {
+      case "sketch": return <CardFigure key={figure} title="How I read it" note={`not to scale${loadStated(report) === undefined ? "" : `, load in ${force}`}`}><JointSketch joint={joint} report={report} /></CardFigure>;
+      case "shear": return <CardFigure key={figure} title="Shear in the bond" note={under}><BondShear worked={worked} basis={basis} /></CardFigure>;
+      case "strain": return <CardFigure key={figure} title="Shear strain in the bond"><BondShear worked={worked} basis={basis} strain /></CardFigure>;
+      case "forces": return <CardFigure key={figure} title="Load each part carries" note={force}><PartForces report={report} basis={basis} /></CardFigure>;
+      case "thickness": return <CardFigure key={figure} title="Against the bondline's thickness"><ThicknessChart report={report} /></CardFigure>;
+      case "envelope": return <CardFigure key={figure} title="The two loads together" note={force} wide>{report.adhesives.map((a, i) => (combinedLines(a, report).length ? <EnvelopeChart key={i} answer={a} index={i} report={report} /> : null))}</CardFigure>;
+    }
+  };
+  const said = answers.map((a) => cardWords(a.said, report, answers.length === 1));
+  if (prose?.lines.length && said[0]) said[0] = { ...said[0], rest: [...prose.lines, ...(prose.from ? [prose.from] : [])] };
+  return (
+    <AnswerCard testId="joint-card" answers={said} method={cardMethod(report)} figures={figures.length ? figures.map(draw) : null} old={old} actions={actions} folds={[
+      { title: "Values", testId: "joint-card-fold-values", body: <Values joint={joint} engine={worked.engine_version} read={read} /> },
+      ...(report.adhesives.some((_, i) => jointWorking(report, basis, i)) ? [{ title: "Steps", testId: "joint-card-fold-steps", body: <Working report={report} basis={basis} /> }] : []),
+      ...(answers.some((a) => a.said.asks === "stations" || a.form === "curve") ? [{ title: "Every value along the bond", testId: "joint-card-fold-stations", body: <StationsTable report={report} basis={basis} /> }] : []),
+      { title: "Assumptions", testId: "joint-card-fold-assumptions", body: <><p>{JOINT_IS}</p><p>Not in it:</p><ul>{JOINT_LEAVES_OUT.map((line) => <li key={line}>{line}</li>)}</ul></> }]} />
+  );
+}

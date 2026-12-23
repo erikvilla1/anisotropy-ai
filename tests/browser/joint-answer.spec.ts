@@ -1,0 +1,179 @@
+import { readFileSync } from "node:fs";
+import { test, expect, type Page, type Route } from "@playwright/test";
+import { bannedIn } from "../../lib/studio-copy";
+import { shown } from "../../lib/repair";
+import { pageErrors } from "./page-errors";
+
+/** A bonded joint answered in its conversation (ADR-0184 amendment 31). The planner's and the solver's answers are the API's own
+ * (tests/fixtures/planner/joint-talk.json, written by api/tests/test_joint_planner.py): a joint stated with a value left out, the value
+ * given, a change, and a why. */
+type Report = { adhesives: { elastic_limit_load: number; at_load: { peak_shear: { value: number } } }[] };
+type Turn = { plan: { id: string; ask: string; question: string | null }; approved: { joint: Record<string, unknown>; report: Report; plan: unknown } };
+const TALK = JSON.parse(readFileSync("tests/fixtures/planner/joint-talk.json", "utf-8")) as Record<"question" | "stated" | "changed" | "why", Turn>;
+const LOADED = JSON.parse(readFileSync("tests/fixtures/joint/example-answer.json", "utf-8"));
+const CHECK = JSON.parse(readFileSync("tests/fixtures/joint/held-check.json", "utf-8"));
+const PLAN_CHECK = JSON.parse(readFileSync("tests/fixtures/planner/joint-plan-check.json", "utf-8")), APPROVED_CHECK = JSON.parse(readFileSync("tests/fixtures/planner/joint-approve-check.json", "utf-8"));
+
+type Sent = { asked: { ask: string; joint: unknown }[]; approved: { joint: unknown }[]; reported: string[]; explained: string[]; checked: unknown[] };
+/** Plays the API: `turns` are the plans in the order they are asked for. */
+async function play(page: Page, turns: { plan: unknown; approved?: unknown }[]): Promise<Sent> {
+  const sent: Sent = { asked: [], approved: [], reported: [], explained: [], checked: [] };
+  const reports = [...Object.values(TALK).map((t) => t.approved), APPROVED_CHECK].filter(Boolean);
+  await page.route(/\/v1\/.*/, (route: Route) => {
+    const request = route.request(), path = new URL(request.url()).pathname;
+    const reply = (status: number, body: unknown) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
+    if (path === "/v1/workspace/assistant") return reply(200, { proposes: true, stages: true, provider: "anthropic", model: "claude-stand-in" });
+    if (path === "/v1/workspace/questions") {
+      sent.explained.push((request.postDataJSON() as { question: string }).question);
+      return reply(200, { run_id: null, writer: "anthropic", model: "claude-stand-in", prose: ["The two parts stretch by different amounts near the ends of the overlap, so the adhesive there shears the most."],
+        sources: [{ id: "a", document: "Theory", title: "Bonded joints" }], covered: true, withheld: false, reason: null, start: null });
+    }
+    if (path === "/v1/joints/analyze") {
+      const { joint } = request.postDataJSON() as { joint: unknown };
+      return reply(200, { ...LOADED, joint, report: (reports.find((r) => JSON.stringify(r.joint) === JSON.stringify(joint)) ?? LOADED).report });
+    }
+    if (path === "/v1/joints/check") { sent.checked.push(request.postDataJSON()); return reply(200, { run_id: null, headline: CHECK.headline, report: CHECK.report }); }
+    const plans = /^\/v1\/workspace\/joint-plans(?:\/([^/]+))?(\/approve|\/steps\/\d+)?$/.exec(path);
+    if (!plans) return reply(404, { detail: "not in this scenario" });
+    if (!plans[1]) { sent.asked.push(request.postDataJSON()); return reply(200, turns[sent.asked.length - 1].plan); }
+    const turn = turns[sent.asked.length - 1];
+    if (plans[2] === "/approve") { sent.approved.push(request.postDataJSON()); return reply(200, turn.approved); }
+    if (plans[2]) sent.reported.push((request.postDataJSON() as { state: string }).state);
+    return reply(200, (turn.approved as { plan: unknown }).plan);
+  });
+  return sent;
+}
+const open = async (page: Page) => { await page.goto("/workspace/joint?view=chat"); await expect(page.getByTestId("joint-chat-start")).toBeVisible(); };
+const say = async (page: Page, words: string) => { const box = page.getByLabel("Message the joint assistant"); await box.fill(words); await box.press("Enter"); };
+const peakOf = (turn: Turn) => `${shown(Math.abs(turn.approved.report.adhesives[0].at_load.peak_shear.value))} MPa`;
+const space = (text: string) => text.replace(/\s+/g, " ");
+
+test("a joint stated in the conversation: a value left out is asked for, then the answer comes first with its drawing, its graph and its working", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", pageErrors(errors));
+  const sent = await play(page, [TALK.question, TALK.stated, TALK.changed]);
+  await open(page);
+  const chat = page.getByTestId("joint-chat");
+  await expect(chat.getByTestId("joint-chat-start")).toContainText("A value you leave out is asked for, never filled in.");
+  await expect(chat.getByTestId("joint-next")).toHaveCount(0);
+
+  // the adhesive's thickness left out: a question, and no number of any kind
+  await say(page, TALK.question.plan.ask);
+  await expect(chat.getByTestId("plan-question")).toHaveText("What is the adhesive's thickness?");
+  await expect(chat.getByTestId("joint-card")).toHaveCount(0);
+  expect(sent.asked[0].joint).toEqual({}); // nothing is stated, so nothing goes with the question
+  expect(sent.approved).toEqual([]);
+
+  // the value given: worked at once, asking is the approval, and the numbers are the solver's
+  await say(page, "0.2 mm");
+  const card = chat.getByTestId("joint-card").last();
+  await expect(card).toBeVisible();
+  expect(sent.asked[1].ask).toContain(TALK.question.plan.ask);
+  expect(sent.asked[1].ask).toMatch(/0\.2 mm$/);
+  await expect(chat.getByTestId("plan-approve")).toHaveCount(0);
+  expect(space(await card.getByTestId("joint-card-lead").innerText())).toBe(`The largest shear stress is ${peakOf(TALK.stated)}, at both ends of the overlap`);
+  await expect(card).toContainText(`its elastic limit is ${shown(TALK.stated.approved.report.adhesives[0].elastic_limit_load)}`);
+  await expect(card.getByTestId("joint-sketch")).toContainText("overlap 40 mm");
+  await expect(card.getByTestId("joint-card-shear").locator("polyline")).toHaveCount(1);
+  await expect(card.getByTestId("joint-card-shear-limit")).toContainText("adhesive yields, 35 MPa");
+  await card.getByTestId("joint-card-fold-values").locator("summary").click();
+  await expect(card.getByTestId("joint-card-values")).toContainText("0.2 mm");
+  await expect(card.getByTestId("joint-card-read")).toContainText("70 GPa"); // as it was written
+  await card.getByTestId("joint-card-fold-steps").locator("summary").click();
+  await expect(card.getByTestId("joint-card-working")).toBeVisible();
+  await expect.poll(() => sent.reported).toEqual(["done"]);
+
+  // a change: the same question answered for it, the answer before marked, and a way back
+  await say(page, TALK.changed.plan.ask);
+  await expect(chat.getByTestId("joint-card")).toHaveCount(2);
+  const now = chat.getByTestId("joint-card").last();
+  expect(space(await now.getByTestId("joint-card-lead").innerText())).toContain(peakOf(TALK.changed));
+  await expect(now).toContainText(`Before this change: ${peakOf(TALK.stated)}.`);
+  await expect(now.getByTestId("joint-sketch")).toContainText("overlap 50 mm");
+  await expect(chat.getByTestId("joint-card").first()).toHaveAttribute("data-state", "old");
+  await expect(chat.getByTestId("joint-card").first()).toContainText(peakOf(TALK.stated)); // it keeps the values it was worked with
+  await expect(now).toHaveAttribute("data-state", "current");
+  await now.getByTestId("joint-undo").click();
+  await expect(chat.getByTestId("joint-card").first()).toHaveAttribute("data-state", "current");
+  await expect(now).toHaveAttribute("data-state", "old");
+  await now.getByTestId("joint-again").click(); // the same question, on the joint as it is
+  await expect(chat.getByTestId("joint-card")).toHaveCount(3);
+  expect(space(await chat.getByTestId("joint-card").last().getByTestId("joint-card-lead").innerText())).toContain(peakOf(TALK.stated));
+
+  // a reload keeps every answer as it was given, and works none of them again
+  const asked = sent.asked.length;
+  await page.reload();
+  await expect(chat.getByTestId("joint-card")).toHaveCount(3);
+  await expect(chat.getByTestId("joint-card").nth(1)).toHaveAttribute("data-state", "old");
+  expect(sent.asked).toHaveLength(asked);
+  expect(bannedIn(await chat.innerText())).toEqual([]);
+  expect(errors).toEqual([]);
+});
+
+test("why it is so is said in our pages' words over the solver's own graphs, with the load each part carries", async ({ page }) => {
+  const sent = await play(page, [TALK.stated]);
+  await open(page);
+  await say(page, TALK.stated.plan.ask);
+  const chat = page.getByTestId("joint-chat");
+  await chat.getByTestId("joint-next-why").click();
+  await expect(chat.getByTestId("joint-card")).toHaveCount(2);
+  const card = chat.getByTestId("joint-card").last();
+  await expect(card).toContainText("the adhesive there shears the most");
+  await expect(card).toContainText("From our pages: Theory, Bonded joints");
+  await expect(card.getByTestId("joint-card-forces").locator("polyline")).toHaveCount(2);
+  expect(sent.explained).toEqual(["Why is the shear stress highest at the ends of the bond?"]);
+  expect(sent.asked).toHaveLength(1); // the page knew the question: no plan was asked for
+  await expect(chat.getByTestId("joint-next-why")).toHaveCount(0);
+});
+
+test("Check with a 3D model asks for what the solid needs, with nothing assumed and nothing asked of the model on the tap, then shows both answers", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", pageErrors(errors));
+  const sent = await play(page, [TALK.stated, { plan: PLAN_CHECK, approved: APPROVED_CHECK }]);
+  await open(page);
+  await say(page, TALK.stated.plan.ask);
+  const chat = page.getByTestId("joint-chat");
+  await chat.getByTestId("joint-next-check").click();
+  await expect(chat.getByTestId("plan-question")).toHaveText("The 3D model also needs the joint's width and the Poisson's ratio of each part and of the adhesive. What are they?");
+  expect(sent.asked).toHaveLength(1);
+  await say(page, "20 mm wide, 0.28, 0.33 and 0.4 for the adhesive");
+  const checked = chat.getByTestId("joint-check-card");
+  await expect(checked).toContainText("Checked by a solid model: inside the steps within", { timeout: 15_000 });
+  expect(sent.asked[1].ask).toBe("Check the hand answer with a 3D solid model. 20 mm wide, 0.28, 0.33 and 0.4 for the adhesive");
+  expect(sent.checked).toEqual([{ joint: APPROVED_CHECK.joint, adhesive: 1, width: 20, poisson_load_in: 0.28, poisson_load_out: 0.33, poisson_adhesive: 0.4 }]);
+  await expect(checked.getByTestId("joint-check-plot").locator("polyline")).toHaveCount(2);
+  // the screen changes only when asked: the button shows the model where it was solved
+  await expect(page.getByTestId("workspace-shell")).toHaveAttribute("data-view", "chat");
+  await checked.getByTestId("joint-check-show").click();
+  await expect(page.getByTestId("workspace-shell")).toHaveAttribute("data-view", "model");
+  await expect(page.getByTestId("joint-solid")).toBeVisible();
+  expect(bannedIn(await chat.innerText())).toEqual([]);
+  expect(errors).toEqual([]);
+});
+
+test("beside the model the same sentence still waits for Approve", async ({ page }) => {
+  const sent = await play(page, [TALK.stated]);
+  await page.route("**/v1/workspace/assistant", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ proposes: true, provider: "anthropic", model: "claude-stand-in" }) }));
+  await page.goto("/workspace/joint");
+  await expect(page.getByTestId("joint-example")).toBeVisible();
+  await say(page, TALK.stated.plan.ask);
+  const card = page.getByTestId("joint-chat").getByTestId("plan-card").last();
+  await expect(card).toHaveAttribute("data-state", "proposed", { timeout: 15_000 });
+  await page.waitForTimeout(500);
+  expect(sent.approved).toEqual([]);
+  await card.getByTestId("plan-approve").click();
+  await expect(card.getByTestId("plan-answer-heading")).toContainText(peakOf(TALK.stated));
+});
+
+test("on a phone the answer fits the screen and its figures stack", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await play(page, [TALK.stated]);
+  await open(page);
+  await say(page, TALK.stated.plan.ask);
+  const card = page.getByTestId("joint-card");
+  await expect(card.getByTestId("joint-sketch")).toBeVisible();
+  const [read, shear] = await Promise.all([card.getByTestId("joint-sketch").boundingBox(), card.getByTestId("joint-card-shear").boundingBox()]);
+  expect(shear!.y).toBeGreaterThan(read!.y + read!.height);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+  await expect(page.getByLabel("Message the joint assistant")).toBeInViewport();
+});

@@ -3,7 +3,7 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { analyzeJoint, StudioError } from "@/lib/studio-api";
 import {
-  EXAMPLE_JOINT, JOINT_STORAGE_KEY, keptJoint, readKeptJoint, withAdhesiveAdded, withAdhesiveRemoved, withStepAdded, withStepRemoved, withValue,
+  EMPTY_JOINT, EXAMPLE_JOINT, JOINT_STORAGE_KEY, jointEmpty, keptJoint, readKeptJoint, withAdhesiveAdded, withAdhesiveRemoved, withStepAdded, withStepRemoved, withValue,
   type JointAnswer, type JointCheck, type JointTable, type JointValue,
 } from "@/lib/joint";
 import { exampleJointSaid, unchangedSaid } from "@/lib/worked-with";
@@ -24,7 +24,9 @@ export function legacyJoint(): { values: unknown; name: string } | null {
 export type JointContextValue = {
   apiBaseUrl: string;
   joint: JointTable;
-  /** The conversation's joint has been read: before it, the page holds the example, not yet the joint to change. */
+  /** No value of the joint is stated yet: a new conversation starts so (ADR-0184 amendment 31). */
+  empty: boolean;
+  /** The conversation's joint has been read: before it, the page holds an empty one, not yet the joint to change. */
   opened: boolean;
   title: string;
   setTitle(title: string): void;
@@ -64,7 +66,7 @@ const JointContext = createContext<JointContextValue | null>(null);
  * The joint is its conversation's (ADR-0235): read from it once it is open and kept with it on every change. Every change is worked by hand again once the typing settles, and an answer that comes back for an
  * older table than the newest is dropped. */
 export function JointProvider({ apiBaseUrl, children }: { apiBaseUrl: string; children: ReactNode }) {
-  const [joint, setJointState] = useState<JointTable>(EXAMPLE_JOINT);
+  const [joint, setJointState] = useState<JointTable>(EMPTY_JOINT);
   const [title, setTitleState] = useState("");
   const [keep, setKeep] = useState(false); // kept once found in the conversation or changed
   const [revision, setRevision] = useState(0);
@@ -80,7 +82,7 @@ export function JointProvider({ apiBaseUrl, children }: { apiBaseUrl: string; ch
 
   const [unchangedOn, setUnchanged] = useState<JointTable | null>(null);
 
-  useEffect(() => { // the conversation's joint, or the example in a new one
+  useEffect(() => { // the conversation's joint, or an empty one in a new one
     if (!opened) return;
     const kept = keptJoint(opened.values);
     if (kept) { setJointState(kept.joint); setTitleState(kept.title); setKeep(true); }
@@ -88,11 +90,12 @@ export function JointProvider({ apiBaseUrl, children }: { apiBaseUrl: string; ch
     setReady(true);
     loaded.current = true;
   }, [opened]);
-  // a talk about the example alone is one about a joint too: it is kept with the example's values
+  // a talk before any value is stated is one about a joint too: it is kept with the empty one
   useEffect(() => { if (ready && (keep || begun)) keepValues({ title, joint }, title); }, [joint, title, ready, keep, begun, keepValues]);
 
   useEffect(() => {
     if (!loaded.current) return;
+    if (jointEmpty(joint)) { setAnswer(null); setAnswered(null); setProblem(""); setWorking(false); return; } // nothing to work
     if (!apiBaseUrl) { setProblem("The analysis service is not set up on this page."); return; }
     const controller = new AbortController();
     setWorking(true);
@@ -113,7 +116,7 @@ export function JointProvider({ apiBaseUrl, children }: { apiBaseUrl: string; ch
     if (reshaped) setRevision((r) => r + 1);
   }, []);
   const value: JointContextValue = {
-    apiBaseUrl, joint, opened: ready, title, revision, answer, working, problem, setChecked,
+    apiBaseUrl, joint, empty: jointEmpty(joint), opened: ready, title, revision, answer, working, problem, setChecked,
     checked: checked ? { check: checked.check, current: checked.on === JSON.stringify(joint) } : null,
     stale: answer !== null && answered !== joint,
     basis: [unchangedOn === joint ? unchangedSaid("joint") : null, exampleJointSaid(joint)], setUnchanged,

@@ -41,11 +41,11 @@ function JointColumns({ apiBaseUrl }: { apiBaseUrl: string }) {
 
 /** What the joint is at, under its name in the card. */
 function JointStatus() {
-  const { answer, stale, working } = useJoint();
+  const { answer, stale, working, empty } = useJoint();
   const keptWords = useKeptWords();
   const [state, words] = working && !answer ? ["working", "Working the joint…"]
     : stale ? ["stale", "Updating for your last change…"]
     : answer ? ["current", `Worked by hand on every change. ${keptWords}`.trim()]
-    : ["waiting", "Describe the joint in the model tree."];
+    : ["waiting", empty ? "No joint stated yet." : "Fill in what is missing on the model tree."];
   return <p className="cv-status" data-testid="project-status" data-state={state} role="status">{words}</p>;
 }

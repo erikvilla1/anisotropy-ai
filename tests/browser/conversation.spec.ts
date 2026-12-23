@@ -28,13 +28,16 @@ test("two joints in two conversations keep their own values and talk after a rel
   const { page, context, errors } = await browserOf(browser, server, me);
   await page.goto("/workspace/joint");
   await ready(page);
+  await expect(page.getByTestId("joint-example")).toBeVisible();
+  expect(idOf(page)).toBeNull(); // a page with nothing stated is no conversation
+  await page.getByTestId("joint-example").click();
   await expect(page.getByTestId("joint-headline")).toBeVisible();
-  expect(idOf(page)).toBeNull(); // the example alone is no conversation
   await state(page, "Wing strap", "18", SHEAR);
   const first = idOf(page)!;
   await page.getByTestId("conversation-new").click();
-  await expect(page.getByTestId("joint-steps-0-length")).not.toHaveValue("18"); // the example again, with nothing said
+  await expect(page.getByTestId("joint-steps-0-length")).toHaveValue(""); // no joint, with nothing said
   await expect(chatOf(page).locator(".chat-user")).toHaveCount(0);
+  await page.getByTestId("joint-example").click();
   await state(page, "Tail fitting", "31", LIMIT);
   const second = idOf(page)!;
   expect(second).not.toBe(first);
@@ -118,6 +121,8 @@ test("a question asked about the example alone is kept too, with the example's v
   const { page, context, errors } = await browserOf(browser, new Conversations(), `asks-${Date.now()}@example.com`);
   await page.goto("/workspace/joint");
   await ready(page);
+  await page.getByTestId("joint-example").click();
+  await expect(page.getByTestId("joint-headline")).toBeVisible();
   const box = page.getByLabel("Message the joint assistant");
   await box.fill(SHEAR);
   await box.press("Enter");

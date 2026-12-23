@@ -1,0 +1,76 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import test from "node:test";
+import { besideOf, cardWords, checkNeeds, formSaid, jointFigures, jointWorked, jointWorking, peaksAtEnd, stillWorked, valueRows } from "../lib/joint-card";
+import { jointAnswer } from "../lib/joint-chat";
+import { EMPTY_JOINT, jointEmpty, jointSent, type JointAnswer, type JointCheck, type JointTable } from "../lib/joint";
+import { shown } from "../lib/repair";
+
+// A bonded joint's answer in its conversation (ADR-0184 amendment 31): every number of the card is the engine's, read from the answers the
+// API gave (tests/fixtures/joint and tests/fixtures/planner/joint-talk.json).
+const read = (path: string) => JSON.parse(readFileSync(`tests/fixtures/${path}.json`, "utf8"));
+const TALK = read("planner/joint-talk"), EXAMPLE = read("joint/example-answer") as JointAnswer, US = read("planner/joint-approve");
+const answerOf = (turn: { approved: { joint: JointTable; report: JointAnswer["report"] } }) => ({ joint: turn.approved.joint, report: turn.approved.report, engine_version: "1" });
+const LAP = answerOf(TALK.stated);
+
+test("an answer to the largest stress leads with it, says once where it is, and whether the adhesive stays elastic", () => {
+  const peak = LAP.report.adhesives[0].at_load!.peak_shear.value, limit = LAP.report.adhesives[0].elastic_limit_load!;
+  const words = cardWords(jointAnswer("peak", LAP.report, "what is the largest shear stress?"), LAP.report, true);
+  assert.equal(words.lead, `The largest shear stress is ${shown(Math.abs(peak))} MPa, at both ends of the overlap`);
+  assert.equal(words.second, `The adhesive stays elastic at 300 N/mm: its elastic limit is ${shown(limit)} N/mm.`);
+  assert.deepEqual(words.rest, [], "the load is said above");
+  // where one end is worked harder, that end is named
+  const uneven = structuredClone(LAP.report);
+  for (const s of uneven.adhesives[0].at_load!.stations) if (s.x === 0) s.shear *= 0.5;
+  assert.match(cardWords(jointAnswer("peak", uneven, "?"), uneven, true).lead, /at the (start|end) of step 1/);
+});
+
+test("the working under an answer is the solver's own numbers, in the joint's units, and none is shown where the answer gives none", () => {
+  const step = LAP.report.adhesives[0].at_load!.step_loads![0], work = jointWorking(LAP.report, "load")!;
+  assert.equal(work.rows.length, 1);
+  assert.ok(work.rows[0].includes(shown(step.average_shear!)) && work.rows[0].includes(shown(step.transfer_length!)), work.rows[0].join(" | "));
+  const inches = jointWorking(US.report, "load")!;
+  assert.equal(inches.rows.length, US.joint.steps.length);
+  assert.match(inches.head.join(" "), /in/);
+  assert.equal(jointWorking(read("joint/example-both").report, "load"), null, "two loads at once have two of each");
+  const older = structuredClone(LAP.report);
+  delete older.adhesives[0].at_load!.step_loads![0].average_shear;
+  assert.equal(jointWorking(older, "load"), null);
+});
+
+test("an answer is kept with what it was worked with, smaller and the same to six figures, and is old once a value changes", () => {
+  const kept = jointWorked(EXAMPLE);
+  assert.ok(JSON.stringify(kept).length < JSON.stringify(EXAMPLE).length);
+  const [first, last] = [EXAMPLE.report.adhesives[0].at_load!, kept.report.adhesives[0].at_load!];
+  assert.deepEqual(last.peak_shear, first.peak_shear);
+  last.curve.forEach((c, k) => assert.ok(Math.abs(c.shear - first.curve[k].shear) <= 1e-5 * Math.abs(first.curve[k].shear)));
+  assert.ok(stillWorked(kept, EXAMPLE.joint));
+  assert.ok(!stillWorked(kept, { ...EXAMPLE.joint, applied: { load: 251 } }));
+});
+
+test("the question decides the figures, and a page that reads it says which form it takes", () => {
+  assert.deepEqual(jointFigures("peak", "number", LAP.report), ["sketch", "shear"]);
+  assert.ok(jointFigures("peak", "explanation", LAP.report).includes("forces"));
+  assert.equal(formSaid("why is it highest at the ends?"), "explanation");
+  assert.equal(formSaid("plot the shear along the bond"), "curve");
+  assert.equal(formSaid("what is the largest shear stress?"), "number");
+  assert.ok(peaksAtEnd(LAP));
+});
+
+test("every value stated is listed with its unit and none that was not; nothing stated is nothing sent", () => {
+  const rows = valueRows(LAP.joint);
+  assert.deepEqual(rows.find((r) => r.is === "Adhesive: thickness")?.value, "0.2 mm");
+  assert.ok(rows.every((r) => !/undefined|NaN/.test(r.is + r.value)));
+  assert.deepEqual(valueRows(EMPTY_JOINT), []);
+  assert.ok(jointEmpty(EMPTY_JOINT) && !jointEmpty(LAP.joint));
+  assert.deepEqual(jointSent(EMPTY_JOINT), {});
+});
+
+test("a check by a 3D model asks for what the joint does not state, and draws the two answers it was given", () => {
+  assert.equal(checkNeeds(LAP.joint), "The 3D model also needs the joint's width and the Poisson's ratio of each part and of the adhesive. What are they?");
+  assert.doesNotMatch(checkNeeds({ ...LAP.joint, applied: { load: 300, width: 25 } }), /width/);
+  assert.match(checkNeeds({ ...LAP.joint, adhesives: [{}, {}] }), /which adhesive/);
+  const check = read("joint/held-check") as JointCheck, both = besideOf(check)!;
+  assert.deepEqual(both.hand.map((p) => p.y), check.report.beside!.places.map((p) => p.hand));
+  assert.equal(both.solid.length, check.report.solid!.along.length);
+});

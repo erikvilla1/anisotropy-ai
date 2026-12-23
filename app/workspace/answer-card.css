@@ -1,0 +1,85 @@
+/* An answer worked by hand in the conversation (ADR-0184 amendment 31): the words, the drawing and the graph in their frames, and what it
+ * was worked with folded under them, as the approved mockup of the workspace has them. */
+.ac { container-type: inline-size; min-width: 0; }
+.cv-chat .ac h3 { display: block; margin: 0; font-family: var(--font); font-size: 21px; font-weight: 600; line-height: 1.25; letter-spacing: -0.015em; color: var(--text); }
+.cv-chat .ac h3 .chat-figure { display: inline; margin: 0; font: inherit; letter-spacing: inherit; }
+.cv-chat .ac p { margin: 5px 0 0; font-size: 14px; line-height: 1.5; }
+.cv-chat .ac .ac-second { font-size: 15px; font-weight: 500; color: var(--text); }
+.cv-chat .ac .ac-method { margin-top: 5px; font-size: 13px; color: #a0a0a0; }
+.ac ul { margin: 6px 0 0; padding: 0 0 0 18px; font-size: 13.5px; line-height: 1.55; color: #cfcfcf; }
+.ac-more { margin-top: 14px; }
+.cv-chat .ac .ac-more h3 { font-size: 16px; }
+.cv-chat .ac .ac-old { display: flex; max-width: none; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin: 0 0 12px; padding: 8px 12px; border: 1px solid #6b5023; border-radius: 9px; background: #1d1810; font-size: 13px; color: #f0dcb6; }
+.ac-old button, .ac-link { min-height: 28px; padding: 0; border: 0; background: none; color: inherit; font: inherit; font-weight: 500; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.ac[data-state=old] :is(.ac-first, .ac-more, .ac-figs) { opacity: 0.62; }
+
+.ac-figs { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; margin-top: 14px; }
+@container (min-width: 700px) { .ac-figs { grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); } .ac-fig:is([data-wide], :only-child) { grid-column: 1 / -1; } }
+.ac-fig { min-width: 0; margin: 0; padding: 10px 12px 8px; border: 1px solid #262626; border-radius: 10px; background: #141414; }
+.ac-fig figcaption { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 8px; font-size: 13px; font-weight: 500; color: #cfcfcf; }
+.ac-fig figcaption small { font-size: 12px; font-weight: 400; color: #a0a0a0; }
+.ac-plot { position: relative; min-width: 0; margin-top: 6px; }
+.ac-plot svg { display: block; overflow: visible; touch-action: pan-y; }
+.ac-plot svg text { font: 12px var(--font); fill: #a0a0a0; font-feature-settings: "tnum" 1; }
+.ac-plot svg .ac-strong { fill: var(--text); font-weight: 500; }
+.ac-grid { stroke: #262626; }
+.ac-zero { stroke: #4a4a4a; }
+.ac-bound { stroke: #2e2e2e; stroke-dasharray: 2 4; }
+.ac-limit { stroke: #d9a03f; stroke-width: 1.5; stroke-dasharray: 6 5; }
+.ac-cursor { stroke: #8d9096; }
+.ac-dot { stroke: #141414; stroke-width: 2; }
+.ac-arrow { fill: none; stroke: #e2843f; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.ac-size { fill: none; stroke: #6e6e6e; }
+.cv-chat .ac .ac-key { display: flex; flex-wrap: wrap; gap: 2px 14px; min-height: 18px; margin: 2px 0 0; font-size: 12px; line-height: 18px; color: #a0a0a0; }
+.cv-chat .ac .ac-key[data-single] { position: absolute; bottom: 0; left: 44px; min-height: 0; margin: 0; }
+.ac-key[data-single] .ac-readout { margin-left: 0; }
+.ac-key i { display: inline-block; width: 16px; margin-right: 6px; border-top: 2px solid; vertical-align: middle; }
+.ac-readout { margin-left: auto; color: #cfcfcf; }
+
+.ac-fold { margin-top: 8px; padding-top: 8px; border-top: 1px solid #262626; }
+.ac-figs + .ac-fold, .ac-method + .ac-fold { margin-top: 14px; }
+.ac-fold summary { display: flex; align-items: center; gap: 6px; min-height: 24px; list-style: none; font-size: 13px; font-weight: 500; color: #cfcfcf; cursor: pointer; }
+.ac-fold summary::-webkit-details-marker { display: none; }
+.ac-fold summary:hover { color: var(--text); }
+.ac-fold summary svg { flex: none; }
+.ac-fold[open] > summary svg { transform: rotate(90deg); }
+.ac-fold > div { min-width: 0; padding: 2px 0 4px 21px; overflow-x: auto; }
+.cv-chat .ac .ac-fold p { font-size: 13px; }
+.ac-fold ul { font-size: 13px; }
+.ac-values { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; margin: 6px 0; font-size: 13px; }
+.ac-values > div { display: grid; grid-template-columns: minmax(0, 220px) minmax(0, 1fr); gap: 16px; }
+.ac-values dt { color: #a0a0a0; }
+.ac-values dd { margin: 0; color: #cfcfcf; }
+.ac-working + .ac-working { margin-top: 14px; }
+.ac-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+.ac-actions button { min-height: 36px; padding: 0 14px; border: 1px solid #363636; border-radius: 8px; background: none; color: var(--text); font: inherit; font-size: 13px; font-weight: 500; cursor: pointer; }
+.ac-actions button:hover { background: #202020; }
+
+.cv-chat .chat-assistant .ac-ask > p { margin: 0; font-size: 15px; font-weight: 500; line-height: 1.5; color: var(--text); }
+.ac-ask ul { margin: 8px 0 0; padding: 0 0 0 18px; font-size: 13px; line-height: 1.55; color: #a0a0a0; }
+.cv-chat .ac-gap { margin-top: 14px; padding-left: 12px; border-left: 2px solid #6b5023; }
+.cv-chat .ac-gap p:first-child { margin-top: 0; }
+.ac + .ac { margin-top: 18px; padding-top: 18px; border-top: 1px solid #262626; }
+.cv-chat .ac-doing .plan-spin { color: #a0a0a0; }
+.ac + .ac-doing { margin-top: 14px; }
+
+/* what can be asked next, over the message box */
+.ac-next { display: flex; gap: 6px; padding: 2px 0 8px; overflow-x: auto; scrollbar-width: none; }
+.ac-next::-webkit-scrollbar { display: none; }
+.ac-next button { flex: none; display: inline-flex; align-items: center; gap: 7px; min-height: 32px; padding: 0 12px; border: 1px solid #363636; border-radius: 99px; background: none; color: #cfcfcf; font: inherit; font-size: 13px; cursor: pointer; }
+.ac-next button:hover { background: #202020; color: var(--text); }
+.ac-next .ac-next-first { border-color: #ececec; background: #ececec; color: #111111; font-weight: 500; }
+.ac-next .ac-next-first:hover { background: #ffffff; color: #111111; }
+.cv-shell:not([data-view=chat]) .ac-next { flex-wrap: wrap; }
+:is(.ac-next, .ac-actions, .ac-old) button:focus-visible, .ac-link:focus-visible, .ac-fold summary:focus-visible { outline: 2px solid #8ab4ff; outline-offset: 2px; }
+
+@container (max-width: 480px) { .ac-values > div { grid-template-columns: minmax(0, 1fr); gap: 0; } .ac-fold > div { padding-left: 0; } }
+@media (max-width: 899px) { .ac-next button { min-height: 38px; } .ac-old button, .ac-link { min-height: 36px; } }
+
+/* a conversation with nothing stated yet */
+.cv-chat .ac-start { align-content: center; }
+.cv-chat .ac-start > * { max-width: 640px; }
+.cv-chat .ac-start > .ac-link { align-self: flex-start; }
+.cv-chat .ac-start h2 { margin: 0 0 8px; font-family: var(--font); font-size: 24px; font-weight: 500; letter-spacing: -0.02em; color: var(--text); }
+.cv-chat .ac-start p { margin: 0 0 8px; font-size: 14px; line-height: 1.55; color: #a0a0a0; }
+.cv-chat .ac-start .ac-link { color: var(--text); }

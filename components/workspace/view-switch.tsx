@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useLayoutEffect, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Box, Grid3x3, House, MessageSquare, PanelLeft } from "lucide-react";
@@ -24,6 +24,10 @@ export function useChatView(offered: boolean): [boolean, (chat: boolean) => void
   }, [show]);
   return [chat, show];
 }
+
+/** Whether the work is shown as its conversation, said by the page's shell to what it holds. */
+export const TalkView = createContext(false);
+export const useTalkView = (): boolean => useContext(TalkView);
 
 /** What a view's button does: a place to go, or something done here. */
 type Go = string | (() => void);

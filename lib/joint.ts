@@ -62,6 +62,17 @@ export const MAX_DIVISIONS = 20;
  * (`lib/joint-example.json`, which scripts/joint-fixtures.py answers for the page's tests). */
 export const EXAMPLE_JOINT: JointTable = example as JointTable;
 
+/** The joint of a conversation where none is stated yet (ADR-0184 amendment 31): one step and one adhesive with no value in them, for the
+ * model tree to fill in. The assistant is sent an empty table in its place, and asks for what is missing. */
+export const EMPTY_JOINT: JointTable = { units: "mm-MPa", adherends: { load_in: {}, load_out: {} }, steps: [{}], adhesives: [{}] };
+/** Whether no value of the joint is stated: its units alone are not one. */
+export const jointEmpty = (joint: JointTable): boolean => {
+  const holds = (value: unknown): boolean => (typeof value === "object" && value !== null ? Object.values(value).some(holds) : value !== undefined);
+  return !holds({ ...joint, units: undefined });
+};
+/** The joint as it goes to the assistant: an empty table where none is stated yet. */
+export const jointSent = (joint: JointTable): JointTable | Record<string, never> => (jointEmpty(joint) ? {} : joint);
+
 export const JOINT_STORAGE_KEY = "anisotropy.joint.v1";
 
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
@@ -164,9 +175,10 @@ export type JointBoundary = { x: number; at?: number; load_in_force: number; loa
 /** A place asked for, answered (amendment 4): where it is, the shear stress there and each adherend's force there. */
 export type JointPlaceAnswer = { x: number; at?: number; step: number; fraction: number; shear: number; load_in_force: number; load_out_force: number;
   load_in_shear?: number; load_out_shear?: number } & TwoParts;
-/** The load a step's adhesive passes from the load-in adherend to the load-out one (amendment 4). */
-export type JointStepLoad = { step: number; load: number; shear_load?: number };
-export type JointState = { load: number; shear_load?: number; peak_shear: JointPeak; stations: JointStation[]; boundaries: JointBoundary[]; curve: ({ x: number; shear: number } & TwoParts)[];
+/** The load a step's adhesive passes from the load-in adherend to the load-out one (amendment 4), with the average shear stress that is and the length its bond hands load across over (1/λ of its
+ * shear lag); neither is said of two loads at once (ADR-0184 amendment 31). */
+export type JointStepLoad = { step: number; load: number; shear_load?: number; average_shear?: number; transfer_length?: number };
+export type JointState = { load: number; shear_load?: number; peak_shear: JointPeak; stations: JointStation[]; boundaries: JointBoundary[]; curve: ({ x: number; shear: number; load_in_force?: number; load_out_force?: number } & TwoParts)[];
   step_loads?: JointStepLoad[]; places?: JointPlaceAnswer[];
   /** Of an adhesive with its plastic strain stated (amendment 21): its largest shear strain and where, the lengths that have yielded, the
    * length still elastic, and the shear strain at the curve's points. */
