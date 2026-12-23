@@ -31,6 +31,7 @@ project it plans for, its tools in the order the model is shown them, the agents
 | `cad/` | the first draft's shape changes: sizes, features, ribs; the panel and holes of a part stated in words; four skills on a part's shape checks (ADR-0208 amendment 1) | first-draft, part-start |
 | `composite/` | a part's ply material stated by its constants and its failure criterion (ADR-0210 amendment 2); reads the material library, a material's values, the one search of every page, material and worked example (ADR-0211), laminate theory (response, solve, moments for a curvature); five skills that load on a laminate's own checks (ADR-0210) | part |
 | `optimization/` | reads only: what to try next after a coupon, wing or repair result, a bounded search for better repairs and wings, a repair sweep's table; six skills on a search's answer (ADR-0209) | none yet |
+| `reader/` | no tool: it fills a form from the words of a plate or laminate problem, and changes nothing (ADR-0232) | its own call, `statement` |
 | `report/` | reads only: a project's report written from its runs, and a report as it was written | its own call, `write` |
 | `verification/` | reads only: the pass rule for a target an engineer states for a part's result, and one round of a confirmed rule; six skills on what a round finds (ADR-0221) | its own call, `target` |
 
@@ -46,6 +47,11 @@ project it plans for, its tools in the order the model is shown them, the agents
   record from the project's runs, places every value, equation and the verdict, and refuses words that write anything else
   (`report.py`). Its `bank.json` names its questions: `tests/assistant-questions/report.json`, graded by `scripts/report_bank.py`; a
   change to its words runs `scripts/assistant-live.py --features report` before it merges.
+- Reader (ADR-0232) has no tool and is part of no planner: its one call, `statement`, copies what a plate problem says into fields, each
+  with its quote, and names what the words leave out. Code holds each quote and number to the statement, expands the layup, converts
+  the units and marks what is assumed, missing or in doubt (`statement_reader.py`). Its questions:
+  `tests/assistant-questions/plate-reading.json`, graded field by field by `scripts/plate_reading_bank.py`; a change to its words runs
+  `scripts/assistant-live.py --features plate-reading` before it merges.
 - Verification (ADR-0221) is read-only and part of no planner: its one call, `target`, reads an engineer's sentence into targets as
   quotes of the sentence. Code takes every number from the quotes, writes the pass rule the engineer confirms, compares, checks a
   gap's causes in a fixed order and offers one question or step a round (`verification.py`); the skills load on what a round finds.

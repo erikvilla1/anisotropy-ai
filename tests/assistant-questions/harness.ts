@@ -102,8 +102,11 @@ export const VERIFICATION_ROUTES = ["target"] as const;
  * size, its values and the rules each must pass. The orchestrator gives it its stage, so its bank waits like the Verification agent's;
  * `api/tests/test_size_study_bank.py` and the real-model run read it meanwhile. */
 export const STUDY_ROUTES = ["study"] as const;
+/** The Reader's one call (ADR-0232): a plate or laminate problem stated in words, read into fields an engineer confirms. Its bank waits
+ * until the start box sends a statement there. */
+export const READING_ROUTES = ["read"] as const;
 export type AnyRoute = (typeof ALL_ROUTES)[number] | (typeof ORCHESTRATOR_ROUTES)[number] | (typeof REPORT_ROUTES)[number] | (typeof PART_START_ROUTES)[number]
-  | (typeof VERIFICATION_ROUTES)[number] | (typeof STUDY_ROUTES)[number];
+  | (typeof VERIFICATION_ROUTES)[number] | (typeof STUDY_ROUTES)[number] | (typeof READING_ROUTES)[number];
 
 export type Kind = (typeof KINDS)[number];
 export type Style = (typeof STYLES)[number];

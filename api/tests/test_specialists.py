@@ -24,10 +24,11 @@ WORDS = ROOT / "tests" / "fixtures" / "specialists" / "words.json"
 BANKS = ROOT / "tests" / "assistant-questions"
 WRITE = "ANISOTROPY_WRITE_SPECIALIST_FIXTURES"
 AGENTS = ("coupon-plate", "first-draft", "joint", "part", "part-start", "repair", "wing")  # the planners
-WORK_AGENTS = ("cad", "composite", "fea", "layup", "optimization", "repair", "report", "verification")
+WORK_AGENTS = ("cad", "composite", "fea", "layup", "optimization", "reader", "repair", "report", "verification")
 # The plan: they start read-only, part of no planner yet; the Report agent reads only, and is asked in a call of its own (ADR-0192).
 # Composite left them when it took a part's material and criterion steps (ADR-0210 amendment 2).
-READ_ONLY = ("optimization", "report", "verification")  # the Verification agent reads only too (ADR-0221)
+READ_ONLY = ("optimization", "reader", "report", "verification")  # the Verification agent reads only too (ADR-0221)
+NO_TOOL = ("reader",)  # it fills a form from a statement's words and code judges it: it owns no tool and changes nothing (ADR-0232)
 
 
 def now() -> dict:
@@ -206,7 +207,7 @@ OWNERS = {
 }
 # Where each agent's words are: the planners whose instructions hold sentences that are that agent's work alone.
 WORDS_ON = {"cad": ["first-draft", "part-start"], "composite": ["part"], "fea": ["part"], "layup": ["coupon-plate", "part", "wing"], "optimization": ["study"],
-            "repair": ["part", "repair"], "report": ["write"], "verification": ["target"]}
+            "reader": ["statement"], "repair": ["part", "repair"], "report": ["write"], "verification": ["target"]}
 
 
 def test_the_planners_are_made_of_agents_by_work_and_each_tool_has_at_most_one_owner():
@@ -237,7 +238,7 @@ def test_optimization_and_report_only_read_and_no_planner_is_made_of_them_yet():
     for name in READ_ONLY:
         spec = specialists.agent(name)
         spec.check_tools()
-        assert {tool_list.tool(t).kind for t in spec.tools} == {"reads"}, f"{name} starts read-only"
+        assert {tool_list.tool(t).kind for t in spec.tools} == (set() if name in NO_TOOL else {"reads"}), f"{name} starts read-only"
         assert sorted(spec.words) == sorted(specialists.AGENT_CALLS.get(name, ())), f"{name} has words only for its own calls"
         assert not any(name in frame.agents for frame in specialists.every())
 
