@@ -15,17 +15,33 @@ outer adherend would carry if both strained alike. The solution in a step is fix
 is continuous from one step to the next because both displacements are, which gives one linear equation per boundary between
 steps: a tridiagonal system for the boundary forces.
 
+The adherends of a composite also shear through their thickness, which spreads the load and lowers the peaks. Where their transverse
+shear moduli are given (`with_adherend_shear`), the shear stress is taken to fall evenly from the bond to each adherend's far face, as it
+must where the stress along the adherend is even through it. The adherend's mean displacement then lags its bonded face by tau t / (3 Gt),
+so a third of each thickness shears in series with the adhesive (MIL-HDBK-17-3F, volume 3, 6.2.3.4.4):
+
+    G / eta  becomes  1 / (eta / G + to / (3 Gto) + ti / (3 Gti))
+
+Adherends of different thermal expansion that change temperature together are strained against each other by the bond, with no load
+applied. With `mismatch` a step's free strain of the inner adherend less the outer's, (alpha_i - alpha_o) DT, DT the temperature less
+the one at which the joint is free of stress, its cure's (`with_temperature`), the equation above keeps its lambda, and
+
+    P  becomes  T So / (So + Si) + mismatch So Si / (So + Si)
+
+The stress is then that of the temperature change alone and that of the load alone added, each with its sign, so the lap takes a
+different load in tension and in compression (`elastic_range`).
+
 The model is elastic. Its strength is the load at which the largest shear stress reaches the adhesive's shear strength, which
 for a ductile adhesive is the start of yielding, well below failure; `long_overlap_strength` is the closed-form strength of
 a bond between two uniform adherends with an elastic-plastic adhesive (Hart-Smith, NASA CR-112235, 1973).
 
 Not covered: peel stresses and bending from the eccentric load path, the stress concentration through the adhesive's
-thickness, residual stresses from cure, a yielding adhesive in a stepped lap (`yielding_lap`), adherends that fail between the plies, and
+thickness, what the adhesive creeps or its constants change by with temperature, a yielding adhesive in a stepped lap (`yielding_lap`), adherends that fail between the plies, and
 any change across the width. SI throughout: m, Pa, N/m.
 """
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import numpy as np
 
@@ -92,7 +108,9 @@ class Adhesive:
 class Step:
     """One step of the lap, with each adherend's thickness (m) and modulus along the load (Pa) in it. `layer_m_per_pa` is a
     layer that shears in series with the adhesive under this step, its thickness over its shear modulus (m/Pa): the resin
-    cast into a repair's pocket (ADR-0199), none unless said."""
+    cast into a repair's pocket (ADR-0199), none unless said. `adherend_m_per_pa` is the same for the adherends' own shear through
+    their thickness (`with_adherend_shear`), none unless said. `mismatch` is the free thermal strain of the inner adherend less the
+    outer's (`with_temperature`), none unless said."""
 
     length_m: float
     outer_thickness_m: float
@@ -100,6 +118,8 @@ class Step:
     inner_thickness_m: float
     inner_modulus_pa: float
     layer_m_per_pa: float = 0.0
+    adherend_m_per_pa: float = 0.0
+    mismatch: float = 0.0
 
     def __post_init__(self):
         for value, name in ((self.length_m, "length"), (self.outer_thickness_m, "outer thickness"), (self.outer_modulus_pa, "outer modulus"),
@@ -108,6 +128,11 @@ class Step:
         layer = self.layer_m_per_pa
         if isinstance(layer, bool) or not isinstance(layer, (int, float)) or not math.isfinite(layer) or layer < 0:
             raise ValueError(f"A step's layer in series with the adhesive must be finite and not negative, got {layer!r}")
+        lag = self.adherend_m_per_pa
+        if isinstance(lag, bool) or not isinstance(lag, (int, float)) or not math.isfinite(lag) or lag < 0:
+            raise ValueError(f"The adherends' shear through their thickness must be finite and not negative, got {lag!r}")
+        if isinstance(self.mismatch, bool) or not isinstance(self.mismatch, (int, float)) or not math.isfinite(self.mismatch):
+            raise ValueError(f"The adherends' free thermal strains must differ by a finite strain, got {self.mismatch!r}")
 
     @property
     def outer_stiffness(self) -> float:
@@ -118,15 +143,41 @@ class Step:
         return self.inner_modulus_pa * self.inner_thickness_m
 
 
+ADHEREND_SHARE = 1 / 3  # of each adherend's thickness, the part that shears as the bond does: a shear stress that falls evenly to nothing
+
+
+def with_adherend_shear(steps: list[Step], outer_shear_pa: list[float], inner_shear_pa: list[float], share: float = ADHEREND_SHARE) -> list[Step]:
+    """The same steps with their adherends shearing through their thickness: each step's transverse shear moduli, outer and inner (Pa), and
+    the share of each thickness that shears in series with the adhesive, a third unless said."""
+    if len(outer_shear_pa) != len(steps) or len(inner_shear_pa) != len(steps):
+        raise ValueError("Each step has one transverse shear modulus for each adherend")
+    if isinstance(share, bool) or not isinstance(share, (int, float)) or not 0 < share <= 1:
+        raise ValueError(f"The share of an adherend's thickness that shears with the bond must be above 0 and at most 1, got {share!r}")
+    return [replace(step, adherend_m_per_pa=share * (step.outer_thickness_m / _positive(outer, "An outer adherend's transverse shear modulus")
+                                                     + step.inner_thickness_m / _positive(inner, "An inner adherend's transverse shear modulus")))
+            for step, outer, inner in zip(steps, outer_shear_pa, inner_shear_pa, strict=True)]
+
+
+def with_temperature(steps: list[Step], outer_expansion: list[float], inner_expansion: list[float], change_k: float) -> list[Step]:
+    """The same steps after a temperature change (K, below zero on cooling) from the temperature at which the joint is free of stress:
+    each step's coefficients of thermal expansion along the load, outer and inner (1/K), which may be negative."""
+    if len(outer_expansion) != len(steps) or len(inner_expansion) != len(steps):
+        raise ValueError("Each step has one coefficient of thermal expansion for each adherend")
+    return [replace(step, mismatch=(inner - outer) * change_k) for step, outer, inner in zip(steps, outer_expansion, inner_expansion, strict=True)]
+
+
 def step_constants(step: Step, adhesive: Adhesive, load_n_per_m: float) -> tuple[float, float]:
-    """lambda (1/m) of a step, and P (N/m): the force the outer adherend carries where the two adherends strain alike. A
+    """lambda (1/m) of a step, and P (N/m): the force the outer adherend carries where the two adherends strain alike, their free
+    thermal strains (`Step.mismatch`) counted. A
     layer in series with the adhesive (`Step.layer_m_per_pa`) adds its thickness over its shear modulus to the adhesive's:
-    the same shear stress passes through both, and their slips add."""
+    the same shear stress passes through both, and their slips add. The adherends' shear through their thickness
+    (`Step.adherend_m_per_pa`) adds to them the same way."""
     so, si = step.outer_stiffness, step.inner_stiffness
-    layer = step.layer_m_per_pa
+    layer = step.layer_m_per_pa + step.adherend_m_per_pa
     shear = adhesive.shear_modulus_pa / adhesive.thickness_m if layer == 0 else 1 / (adhesive.thickness_m / adhesive.shear_modulus_pa + layer)
     lam = math.sqrt(shear * (1 / so + 1 / si))
-    return lam, load_n_per_m * so / (so + si)
+    shared = load_n_per_m * so / (so + si)
+    return lam, shared + step.mismatch * so * si / (so + si) if step.mismatch else shared
 
 
 def boundary_forces(steps: list[Step], adhesive: Adhesive, load_n_per_m: float, inner_continues: bool = False) -> np.ndarray:
@@ -266,9 +317,59 @@ def step_lap(steps: list[Step], adhesive: Adhesive, load_n_per_m: float, inner_c
     return StepLap(tuple(steps), adhesive, float(load_n_per_m), forces, bool(inner_continues))
 
 
+@dataclass(frozen=True)
+class ElasticRange:
+    """The loads (N/m, tension positive) under which the adhesive stays elastic after a temperature change: from `low` to `high`, each
+    with the step boundaries (from 0) that yield there, every one that does at once. `temperature` and `load` are the shear stress
+    (Pa) at each boundary from the temperature change alone and from a load of 1 N/m alone."""
+
+    low: float
+    high: float
+    at_low: tuple[int, ...]
+    at_high: tuple[int, ...]
+    temperature: np.ndarray
+    load: np.ndarray
+
+    def limit(self, sign: float) -> float | None:
+        """The load's elastic limit in tension (`sign` above zero) or in compression, in size; None where the temperature change
+        alone takes the adhesive past its elastic limit, so that no load raised from nothing finds it elastic."""
+        return None if self.low > 0 or self.high < 0 else self.high if sign > 0 else -self.low
+
+
+def at_boundaries(lap: StepLap) -> np.ndarray:
+    """The shear stress (Pa) at every step boundary, the lap's two ends among them."""
+    ends = lap.shear_at_ends
+    return np.concatenate([[ends[0, 0]], ends[:, 1]])
+
+
+def elastic_range(steps: list[Step], adhesive: Adhesive) -> ElasticRange | None:
+    """The loads a lap takes elastically with its temperature change held: at each step boundary the stress of the temperature change
+    and the load's, added, stay within the adhesive's shear strength, and the lap takes the loads every boundary does. None where no
+    load keeps the whole bond elastic."""
+    warm = at_boundaries(step_lap(steps, adhesive, 0.0))
+    pull = at_boundaries(step_lap([replace(step, mismatch=0.0) for step in steps], adhesive, 1.0))
+    felt = pull != 0
+    if (np.abs(warm[~felt]) > adhesive.strength).any():
+        return None
+    centre, half = -warm[felt] / pull[felt], adhesive.strength / np.abs(pull[felt])
+    lows, highs = centre - half, centre + half
+    low, high = float(lows.max()), float(highs.min())
+    if low > high:
+        return None
+    places, near = np.flatnonzero(felt), 1e-9 * float(half.min())
+    return ElasticRange(low, high, tuple(int(k) for k in places[lows >= low - near]), tuple(int(k) for k in places[highs <= high + near]), warm, pull)
+
+
 def elastic_limit_load(lap: StepLap) -> float:
     """The load per unit width (N/m, in size) at which the largest shear stress reaches the adhesive's shear strength. The
-    model is linear, so it is the applied load times the strength over the largest shear stress under it."""
+    model is linear, so it is the applied load times the strength over the largest shear stress under it. After a temperature change,
+    which stays as the load is raised, it is the limit in the load's own direction (`elastic_range`)."""
+    if any(step.mismatch for step in lap.steps):
+        found = elastic_range(list(lap.steps), lap.adhesive)
+        limit = None if found is None else found.limit(lap.load_n_per_m)
+        if limit is None:
+            raise ValueError("The temperature change alone takes the adhesive past its elastic limit")
+        return limit
     peak = abs(lap.peak_shear[0])
     if peak == 0:
         raise ValueError("No load is applied, so there is no shear stress to scale")

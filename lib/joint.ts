@@ -14,9 +14,14 @@ export const JOINT_UNIT_WORDS = REPAIR_UNIT_WORDS;
  * says what is missing. */
 export type JointAdherend = { modulus?: number;
   /** Its in-plane shear modulus (amendment 22): a shear load in the joint's plane is worked with it. */
-  shear_modulus?: number; name?: string };
+  shear_modulus?: number;
+  /** Its transverse shear modulus (amendment 23): it then shears through its thickness too. */
+  transverse_shear_modulus?: number;
+  /** How much it stretches along the joint for each degree (amendment 24): a temperature change is worked with both adherends'. */
+  thermal_expansion?: number; name?: string };
 export type JointStep = { length?: number; load_in_thickness?: number; load_out_thickness?: number; load_in_modulus?: number; load_out_modulus?: number;
-  load_in_shear_modulus?: number; load_out_shear_modulus?: number };
+  load_in_shear_modulus?: number; load_out_shear_modulus?: number; load_in_transverse_shear_modulus?: number; load_out_transverse_shear_modulus?: number;
+  load_in_thermal_expansion?: number; load_out_thermal_expansion?: number };
 export type JointAdhesive = { shear_modulus?: number; thickness?: number; shear_strength?: number;
   /** The shear strain it takes past its elastic limit before it fails, a ratio (amendment 21); left out, it is answered up to its elastic limit. */
   plastic_strain?: number; name?: string };
@@ -30,6 +35,13 @@ export type JointTable = {
   /** Loads held while the other is raised to the elastic limit (amendment 22), each one value: a load along the joint or a shear load in
    * its plane, or a share of its own elastic limit alone. */
   held?: { load?: number; load_share?: number; shear?: number; shear_share?: number }[];
+  /** The share of each adherend's thickness that shears with the bond, a third left out; and the bondline thicknesses each adhesive is
+   * worked at besides its own, from the thinnest to the thickest (amendment 23). */
+  transverse?: { share?: number };
+  bondline?: { from?: number; to?: number; count?: number };
+  /** The temperature change the joint has seen since the adhesive set (amendment 24): the change itself, negative for cooling, or the
+   * cure's and the service's temperatures. */
+  temperature?: { change?: number; cure?: number; service?: number };
   /** `at`: places reported besides the stations (ADR-0184 amendment 4), each a step and how far along it, or a distance from the joint's
    * start in the table's length unit or the unit it names. The page asks for one only to answer a question, never in the table it keeps. */
   stations?: { divisions?: number; at?: JointPlace[] };
@@ -102,13 +114,17 @@ export function withValue(joint: JointTable, path: string, value: JointValue | u
     return copy;
   };
   const next = set(joint, 0) as JointTable;
-  for (const table of ["applied", "stations"] as const) {
+  for (const table of ["applied", "stations", "transverse", "bondline", "temperature"] as const) {
     const held = next[table];
     if (held && Object.keys(held).length === 0) delete next[table];
   }
   if (next.applied && next.applied.load === undefined && next.applied.shear === undefined) delete next.applied; // a width is the load's: with no load there is none
+  if (next.transverse && !next.adherends.load_in.transverse_shear_modulus && !next.adherends.load_out.transverse_shear_modulus) delete next.transverse; // a share of nothing
   return next;
 }
+
+/** The degrees a joint's temperatures are in. */
+export const degreesOf = (units: JointUnits): string => (units === "US" || units === "psi" ? "°F" : "°C");
 
 /** One more step after the last, as long and as thick as it: the engineer changes what differs. */
 export function withStepAdded(joint: JointTable): JointTable {
@@ -169,6 +185,21 @@ export type JointInteraction = {
   ends: ({ load: number; shear: number } & JointPlaceFirst)[];
   held: ({ held: "load" | "shear"; value: number; share: number; from: "applied" | "held"; limit: number | null } & Partial<JointPlaceFirst>)[];
 };
+/** An adhesive's largest shear stress under the load stated and its limits, worked one way (amendment 23). */
+type Worked = { peak: number | null; limit: number | null; failure?: number };
+/** What the adherends' shear through their thickness changes (amendment 23): the answer with it, without it, and with the other share of
+ * each thickness in use, each with its largest stress over the one without (`ratio`) and over the average along the joint. */
+export type JointTransverse = { share: number } & Record<"with" | "without" | "other", Worked & { ratio: number | null; over_average: number | null; share?: number }>;
+/** One bondline thickness of the range asked for, with the ratio and the answer without the adherends' shear where they have it. */
+export type JointThickness = { thickness: number } & Worked & { ratio?: number | null; without?: Worked };
+/** What a temperature change does to one adhesive (amendment 24): the largest stress from it alone and where; whether that is past its
+ * elastic limit, which leaves no limit to give (null with no shear strength); the loads it stays elastic between; its limit each way with
+ * where it yields first and the load it fails at; the stress and the limits without the change; at every step boundary the stress from the
+ * change, from the load and from both; and the stress of the change alone at the curve's points. */
+export type JointTemperature = { peak: { value: number } & JointPlaceFirst; past: boolean | null; range: { from: number; to: number } | null;
+  tension?: JointWay; compression?: JointWay; without: Worked;
+  boundaries: ({ temperature: number; load: number; shear: number } & JointPlaceFirst)[]; curve: number[] };
+type JointWay = { limit: number | null; failure?: number } & Partial<JointPlaceFirst>;
 type Beside = { factor: number; percent: number; above: number };
 export type JointAdhesiveAnswer = { name: string | null; at_load: JointState | null; elastic_limit_load: number | null; at_limit: JointState | null;
   /** The elastic limit load as a total on the width stated (amendment 9); absent or null with no width or no shear strength. */
@@ -187,12 +218,15 @@ export type JointAdhesiveAnswer = { name: string | null; at_load: JointState | n
   at_failure?: JointState; past_failure?: number | null;
   /** Under both loads at once, the shear load at the elastic limit, both raised together (amendment 22); `elastic_limit_load` is then the
    * load along the joint there. */
-  elastic_limit_shear?: number | null; interaction?: JointInteraction };
+  elastic_limit_shear?: number | null; interaction?: JointInteraction;
+  transverse?: JointTransverse; bondline?: JointThickness[]; temperature?: JointTemperature };
 export type JointReport = {
   units: { force: string; stress: string; length: string; modulus: string };
   adherends: { load_in: string | null; load_out: string | null };
   /** The load it is answered under, where the adherends state in-plane shear moduli (amendment 22): along the joint, in its plane, or both. */
   loading?: "load" | "shear" | "both";
+  /** The temperature change it is worked with (amendment 24), in its own degrees, with the two temperatures where they are stated. */
+  temperature?: { change: number; unit: string; cure?: number; service?: number };
   length: number;
   divisions: number;
   /** The end the positions are measured from and the position written there (amendment 12); absent from an older answer. */
@@ -273,7 +307,7 @@ export function meshesTable(report: JointCheckReport): JointTableShown | null {
 }
 
 /** What the answer is, said before any number (ADR-0184). */
-export const JOINT_IS = "Worked by hand on the stepped lap's shear-lag model: the adhesive only shears, evenly through its thickness, and the adherends only stretch, or shear in their plane under a shear load.";
+export const JOINT_IS = "Worked by hand on the stepped lap's shear-lag model: the adhesive only shears, evenly through its thickness, and the adherends only stretch, or shear in their plane under a shear load, and through their thickness where their transverse shear moduli are stated. A temperature change, where one is stated, stretches each by its own thermal expansion.";
 /** What it leaves out, said from the start, because an elastic limit load is easily read as a strength. */
 export const JOINT_LEAVES_OUT: readonly string[] = [
   "Peel, and the bending from the offset between the two adherends' load paths",
@@ -281,14 +315,27 @@ export const JOINT_LEAVES_OUT: readonly string[] = [
   "An adherend that yields or breaks before the adhesive does",
   "The stress peaks through the bondline's thickness at its ends",
   "Anything that changes across the width",
+  "How the adhesive's values change with temperature, and its creep, which lets the stress of a temperature change fade with time",
 ];
 export const NOT_A_STRENGTH = "The elastic limit load is where the adhesive's shear stress first reaches its strength, in this model. It is not the joint's strength: peel and yielding are not in it.";
 export const FAILURE_NOT_A_STRENGTH = "The adhesive first yields at its elastic limit, and fails where its shear strain reaches the most it takes. Neither load is the joint's strength: peel, and an adherend that breaks first, are not in them.";
 /** What the loads of an answer are not, said under them: of the elastic limit alone, or with the load the adhesive fails at beside it. */
-export const notAStrength = (report: JointReport): string => (report.adhesives.some((a) => typeof a.failure_load === "number") ? FAILURE_NOT_A_STRENGTH : NOT_A_STRENGTH);
+/** What the adherends' shear through their thickness leaves uncertain (amendment 23): near the bond's end the stress is above the answer with it. */
+export const THROUGH_BOUNDS = "Within about an adherend's thickness of the bond's end the stress is above the answer with the adherends' shear and below the one without it: the largest stress and each limit lie between the two. The one without is the safer limit.";
+/** What the stress of a temperature change is (amendment 24). */
+export const TEMPERATURE_IS = "The stress from the temperature change and the stress from the load add with their signs, so the change can help at one end of the bond and hurt at the other, and the limit in tension is not the limit in compression. The adhesive keeps the values stated at every temperature.";
+export const notAStrength = (report: JointReport): string => (report.adhesives.some((a) => typeof a.failure_load === "number") ? FAILURE_NOT_A_STRENGTH : NOT_A_STRENGTH)
+  + (report.adhesives.some((a) => a.transverse) ? ` ${withoutLine(report)}` : "")
+  + (report.temperature ? " The stress from the temperature change is in every limit here." : "");
+/** The limits without the adherends' shear, said wherever a limit worked with it is. */
+function withoutLine(report: JointReport): string {
+  const said = report.adhesives.flatMap((a, i) => (a.transverse && a.transverse.without.limit !== null ? [`${report.adhesives.length > 1 ? `${adhesiveName(a, i)}'s ` : ""}${loadSaid(report, a.transverse.without.limit)}`] : []));
+  return said.length ? `Worked with the adherends' shear through their thickness; without it the elastic limit is ${said.join(", ")}${report.loading === "both" ? ", with the shear load by the same factor" : ""}, and the limit lies between the two.`
+    : "Worked with the adherends' shear through their thickness: at the bond's ends the stress is above this.";
+}
 /** The load stated on the joint, whether or not each adhesive carries it. */
 export function loadStated(report: JointReport): number | undefined {
-  for (const a of report.adhesives) { if (a.at_load) return a.at_load.load; if (typeof a.past_failure === "number") return a.past_failure; }
+  for (const a of report.adhesives) { if (a.at_load) return a.at_load.load === 0 && report.temperature ? undefined : a.at_load.load; if (typeof a.past_failure === "number") return a.past_failure; }
   return undefined;
 }
 /** The shear load stated in the joint's plane beside a load along it, where both act (amendment 22). */
@@ -301,13 +348,16 @@ export function loadSaid(report: JointReport, load: number, shear?: number | nul
 }
 /** An adhesive's elastic limit as it is said. */
 export const limitSaid = (answer: JointAdhesiveAnswer, report: JointReport): string => loadSaid(report, answer.elastic_limit_load as number, answer.elastic_limit_shear);
-/** A state's load as it is said. */
-export const stateLoadSaid = (state: JointState, report: JointReport): string => loadSaid(report, state.load, state.shear_load);
-/** Where the adhesive yields first, in words. */
-export function yieldsFirst(place: Partial<JointPlaceFirst>, report: JointReport): string {
+/** A state's load as it is said, with the temperature change where there is one (amendment 24), which acts with no load too. */
+export const stateLoadSaid = (state: JointState, report: JointReport): string => (!report.temperature ? loadSaid(report, state.load, state.shear_load)
+  : state.load === 0 ? "no load, after the temperature change alone" : `${loadSaid(report, state.load, state.shear_load)}${state.load < 0 ? " of compression" : ""} with the temperature change`);
+/** A step's end and every other that shares it, in words: "the start of step 1 (0 mm) and the end of step 4 (32 mm)". */
+function endsSaid(place: Partial<JointPlaceFirst>, report: JointReport): string {
   const each = [place as JointPlaceFirst, ...(place.also ?? [])].map((p) => `the ${p.end} of step ${p.step} (${positionSaid(p, report)})`);
-  return each.length === 1 ? `yields first at ${each[0]}` : `yields first at ${each.slice(0, -1).join(", ")} and ${each[each.length - 1]}, at once`;
+  return each.length === 1 ? each[0] : `${each.slice(0, -1).join(", ")} and ${each[each.length - 1]}`;
 }
+/** Where the adhesive yields first, in words. */
+export const yieldsFirst = (place: Partial<JointPlaceFirst>, report: JointReport): string => `yields first at ${endsSaid(place, report)}${place.also?.length ? ", at once" : ""}`;
 /** The same as a heading: the step's end alone, its position said under it. */
 export function endsFirst(place: JointPlaceFirst): string {
   const each = [place, ...(place.also ?? [])].map((p) => `step ${p.step}'s ${p.end}`);
@@ -361,9 +411,13 @@ export function adhesiveLine(answer: JointAdhesiveAnswer, report: JointReport): 
   const parts: string[] = [];
   if (typeof answer.past_failure === "number") parts.push(`fails below the ${loadSaid(report, answer.past_failure)} stated`);
   if (answer.at_load) parts.push(`largest shear stress ${shown(Math.abs(answer.at_load.peak_shear.value))} ${stress} ${peakPlace(answer.at_load.peak_shear, report)}`);
-  if (answer.elastic_limit_load !== null) parts.push(`elastic limit ${limitSaid(answer, report)}`);
+  const ways = waysSaid(answer, report, "limit"), failing = waysSaid(answer, report, "failure"); // a temperature change gives each way its own limit (amendment 24)
+  if (answer.temperature?.past) parts.push("past its elastic limit from the temperature change alone");
+  else if (ways) parts.push(`elastic limit ${ways}`);
+  else if (answer.elastic_limit_load !== null) parts.push(`elastic limit ${limitSaid(answer, report)}`);
   else parts.push("no elastic limit: its shear strength is not stated");
-  if (typeof answer.failure_load === "number") parts.push(`fails at ${loadSaid(report, answer.failure_load)}`);
+  if (failing) parts.push(`fails at ${failing}`);
+  else if (typeof answer.failure_load === "number") parts.push(`fails at ${loadSaid(report, answer.failure_load)}`);
   const yielded = answer.at_load && yieldedLength(answer.at_load);
   if (yielded) parts.push(`yielded over ${shown(yielded)} of its ${shown(report.length)} ${unitText(report.units.length)} at the load stated`);
   return parts.join("; ");
@@ -375,6 +429,19 @@ export const yieldedLength = (state: JointState): number => (state.yielded ?? []
 /** The headline: whether the adhesives stay elastic under the load stated, and the lowest elastic limit load, naming its adhesive when
  * there are several; with no load, the lowest elastic limit load alone. */
 export function jointHeadline(report: JointReport): string {
+  if (!report.temperature) return headline(report);
+  const past = report.adhesives.map((a, i) => ({ a, i })).filter(({ a }) => a.temperature?.past), several = report.adhesives.length > 1;
+  if (past.length) {
+    const who = several ? past.map(({ a, i }) => adhesiveName(a, i)).join(" and ") : "the adhesive";
+    return `The temperature change alone takes ${who} past ${past.length > 1 ? "their" : "its"} elastic limit`
+      + (several ? "" : `: ${shown(Math.abs(past[0].a.temperature!.peak.value))} ${unitText(report.units.stress)} with no load`);
+  }
+  const ways = several ? null : waysSaid(report.adhesives[0], report, "limit"), failing = several ? null : waysSaid(report.adhesives[0], report, "failure");
+  if (loadStated(report) === undefined && ways) return `After the temperature change, the adhesive's elastic limit is ${ways}${failing ? `, and it fails at ${failing}` : ""}`;
+  const said = headline(report);
+  return `After the temperature change, ${/^(?:The|Every|Both|Shear)\b/.test(said) ? said.charAt(0).toLowerCase() + said.slice(1) : said}`;
+}
+function headline(report: JointReport): string {
   const force = unitText(report.units.force);
   const limited = report.adhesives.map((a, i) => ({ a, i })).filter(({ a }) => a.elastic_limit_load !== null);
   if (!limited.length) return "Shear stress by hand: no adhesive has a shear strength, so no elastic limit is worked out";
@@ -452,6 +519,64 @@ export function yieldedSaid(state: JointState, report: JointReport): string | nu
   return `yielded ${listed}; ${elastic > 1e-9 * report.length ? `${shown(elastic)} of the ${shown(report.length)} ${length} is still elastic` : "none of it is still elastic"}`;
 }
 
+/** An adhesive's elastic limit, or the load it fails at, each way after a temperature change (amendment 24): "345 N/mm in tension and 172
+ * N/mm in compression"; null with no change, or where it has none. */
+export function waysSaid(answer: JointAdhesiveAnswer, report: JointReport, which: "limit" | "failure"): string | null {
+  const pull = answer.temperature?.tension?.[which], push = answer.temperature?.compression?.[which], unit = unitText(report.units.force);
+  return typeof pull === "number" && typeof push === "number" ? `${shown(pull)} ${unit} in tension and ${shown(push)} ${unit} in compression` : null;
+}
+/** The temperature change as it is said: "a cooling of 140 °C, from 120 to −20 °C". */
+export function changeSaid(report: JointReport): string {
+  const t = report.temperature!, unit = t.unit === "degF" ? "°F" : "°C";
+  return `${t.change < 0 ? "cooling" : "heating"} of ${shown(Math.abs(t.change))} ${unit}${t.cure === undefined || t.service === undefined ? "" : `, from ${shown(t.cure)} to ${shown(t.service)} ${unit}`}`;
+}
+const signed = (value: number): string => `${value > 0 ? "+" : ""}${shown(value)}`;
+/** What a temperature change does to one adhesive, a sentence each (amendment 24): the stress it leaves with no load, what it and the load
+ * give at the bond's two ends, and each way's limits beside those without it. */
+export function temperatureLines(answer: JointAdhesiveAnswer, report: JointReport): string[] {
+  const t = answer.temperature;
+  if (!t) return [];
+  const stress = unitText(report.units.stress), force = unitText(report.units.force), pull = t.tension, push = t.compression;
+  const change = changeSaid(report), alone = `The ${change}${change.includes(",") ? "," : ""} puts ${shown(Math.abs(t.peak.value))} ${stress} in the adhesive with no load, at ${endsSaid(t.peak, report)}.`;
+  const ends = loadStated(report) === undefined ? [] : [t.boundaries[0], t.boundaries[t.boundaries.length - 1]]
+    .map((b) => `At ${endsSaid(b, report)}: ${signed(b.temperature)} ${stress} from the change and ${signed(b.load)} ${stress} from the load, ${signed(b.shear)} ${stress} together.`);
+  if (t.past) return [alone, ...ends, "That is past its elastic limit before any load, so no limit and no load it fails at is worked out."];
+  const ways = waysSaid(answer, report, "limit"), failing = waysSaid(answer, report, "failure"), without = t.without;
+  return [alone, ...ends, ...(ways ? [`Its elastic limit is ${ways}; without the change it is ${shown(without.limit!)} ${force} either way.`,
+    endsSaid(pull!, report) === endsSaid(push!, report) ? `Either way it ${yieldsFirst(pull!, report)}.` : `In tension it ${yieldsFirst(pull!, report)}; in compression it ${yieldsFirst(push!, report)}.`] : []),
+    ...(failing ? [`It fails at ${failing}; without the change, at ${shown(without.failure!)} ${force}.`] : [])];
+}
+/** The stress at every step boundary from the change, from the load and from both, a table for each adhesive (amendment 24). */
+export function temperatureTable(answer: JointAdhesiveAnswer, index: number, report: JointReport): JointTableShown | null {
+  const t = answer.temperature, stress = unitText(report.units.stress), loaded = loadStated(report) !== undefined;
+  if (!t) return null;
+  return {
+    caption: `${adhesiveName(answer, index)}'s shear stress at the steps' boundaries, from the temperature change${loaded ? ", from the load stated and from both" : " alone"}. Its sign is the way it shears.`,
+    head: [positionHead(report), "Boundary", `From the change (${stress})`, ...(loaded ? [`From the load (${stress})`, `Both (${stress})`] : [])],
+    rows: t.boundaries.map((b, k) => [shown(positionOf(b)), boundaryName(k, t.boundaries.length - 1), ...[b.temperature, ...(loaded ? [b.load, b.shear] : [])].map((v) => shown(v))]),
+  };
+}
+
+const shareSaid = (share: number): string => (Math.abs(share - 1 / 3) < 1e-3 ? "a third" : Math.abs(share - 1 / 4) < 1e-9 ? "a quarter" : `${shown(share)}`);
+/** What the adherends' shear through their thickness changes for one adhesive, a sentence each (amendment 23). */
+export function transverseLines(answer: JointAdhesiveAnswer, report: JointReport): string[] {
+  const t = answer.transverse;
+  if (!t) return [];
+  const stress = unitText(report.units.stress);
+  const said = (w: Worked & { over_average: number | null }) => [...(w.peak === null ? [] : [`largest shear stress ${shown(w.peak)} ${stress}`]), ...(w.over_average === null ? [] : [`${shown(w.over_average)} times the average`]),
+    ...(w.limit === null ? [] : [`elastic limit ${loadSaid(report, w.limit)}`]), ...(typeof w.failure === "number" ? [`fails at ${loadSaid(report, w.failure)}`] : [])].join(", ");
+  return [`With it, ${shareSaid(t.share)} of each thickness shearing with the bond: ${said(t.with)}.`, `Without it: ${said(t.without)}.`,
+    ...(t.with.ratio === null ? [] : [`The largest stress with it is ${shown(t.with.ratio)} times the one without.`]), `With ${shareSaid(t.other.share!)} of each thickness instead, as some texts take: ${said(t.other)}.`];
+}
+/** One bondline thickness of the range, in words. */
+export function thicknessLine(row: JointThickness, report: JointReport): string {
+  const parts = [...(row.peak === null ? [] : [`largest shear stress ${shown(row.peak)} ${unitText(report.units.stress)}`]), ...(row.limit === null ? [] : [`elastic limit ${loadSaid(report, row.limit)}`]),
+    ...(typeof row.failure === "number" ? [`fails at ${loadSaid(report, row.failure)}`] : []), ...(typeof row.ratio === "number" ? [`stress ${shown(row.ratio)} times that without the adherends' shear`] : [])];
+  return `At ${shown(row.thickness)} ${unitText(report.units.length)}: ${parts.join(", ")}`;
+}
+/** The rows of a range said in words: its two ends and three between, of the many the chart draws. */
+export const thicknessesSaid = (rows: JointThickness[]): JointThickness[] => (rows.length <= 5 ? rows : [0, 1, 2, 3, 4].map((k) => rows[Math.round((k * (rows.length - 1)) / 4)]));
+
 /** What the two loads' elastic limits are not (amendment 22). */
 export const COMBINED_IS = "The adhesive yields where its two shear stresses together reach its shear strength, by von Mises' rule. Past that, the two loads at once are not worked, and none of these is the joint's strength.";
 
@@ -505,7 +630,8 @@ function shownStates(report: JointReport, basis: JointBasis): { a: JointAdhesive
 }
 
 /** Which load a table is at, in words. */
-export function basisWords(basis: JointBasis, several: boolean, first: string): string {
+export function basisWords(basis: JointBasis, several: boolean, first: string, report?: JointReport): string {
+  if (basis === "load" && report?.temperature) return `${loadStated(report) === undefined ? "after the temperature change alone" : "under the load stated and the temperature change"}${several ? ", with each adhesive" : ""}`;
   if (basis === "load") return several ? "under the load stated, with each adhesive" : "under the load stated";
   if (basis === "failure") return several ? "each adhesive at the load it fails at" : `at the load ${first} fails at`;
   return several ? "each adhesive at its own elastic limit load" : `at ${first}'s elastic limit load`;
@@ -530,7 +656,7 @@ export function forcesTable(report: JointReport, basis: JointBasis, kind: "force
   const sides = ["load_in", "load_out"] as const;
   const named = (which: (typeof sides)[number]) => `${adherendName(report, which)} (${force})`;
   return {
-    caption: `Each adherend's ${kind === "shear" || report.loading === "shear" ? "in-plane shear load" : "force"} per unit width at the steps' boundaries, ${basisWords(basis, several, adhesiveName(states[0].a, states[0].i))}.`,
+    caption: `Each adherend's ${kind === "shear" || report.loading === "shear" ? "in-plane shear load" : "force"} per unit width at the steps' boundaries, ${basisWords(basis, several, adhesiveName(states[0].a, states[0].i), report)}.`,
     head: [positionHead(report), "Boundary", ...(several ? sides.flatMap(() => states.map((s) => adhesiveName(s.a, s.i))) : sides.map(named))],
     rows: boundaries.map((b, k) => [shown(positionOf(b)), boundaryName(k, boundaries.length - 1),
       ...sides.flatMap((which) => states.map((s) => shown(s.state.boundaries[k]?.[`${which}_${kind}`])))]),
@@ -547,7 +673,7 @@ export function stepLoadsTable(report: JointReport, basis: JointBasis): JointTab
   const force = unitText(report.units.force);
   const loads = states[0].state.step_loads as JointStepLoad[];
   return {
-    caption: `The load each step passes from ${adherendName(report, "load_in").replace(/^The /, "the ")} to ${adherendName(report, "load_out").replace(/^The /, "the ")}, per unit width, ${basisWords(basis, several, adhesiveName(states[0].a, states[0].i))}.`,
+    caption: `The load each step passes from ${adherendName(report, "load_in").replace(/^The /, "the ")} to ${adherendName(report, "load_out").replace(/^The /, "the ")}, per unit width, ${basisWords(basis, several, adhesiveName(states[0].a, states[0].i), report)}.`,
     head: ["Step", ...states.map((s) => (several ? `${adhesiveName(s.a, s.i)} (${force})` : `Load passed (${force})`))],
     rows: loads.map((l, k) => [String(l.step), ...states.map((s) => shown(s.state.step_loads?.[k]?.load))]),
   };

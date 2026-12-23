@@ -95,6 +95,18 @@ def test_a_joint_sheared_in_its_plane_is_not_held_to_a_strip_pulled_along_it(tmp
         check(sheared, 0, out=tmp_path, **STATED)
 
 
+def test_a_joint_worked_with_its_adherends_shear_through_their_thickness_is_not_held_to_the_solid_model(tmp_path):
+    thick = TABLE | {"adherends": {side: row | {"transverse_shear_modulus": 4000} for side, row in TABLE["adherends"].items()}}
+    with pytest.raises(SolidJointError, match="transverse shear moduli"):
+        check(thick, 0, out=tmp_path, **STATED)
+
+
+def test_a_joint_worked_after_a_temperature_change_is_not_held_to_the_solid_model(tmp_path):
+    cooled = TABLE | {"adherends": {side: row | {"thermal_expansion": value} for (side, row), value in zip(TABLE["adherends"].items(), (9e-6, 2e-6), strict=True)}, "temperature": {"change": -100}}
+    with pytest.raises(SolidJointError, match="temperature change"):
+        check(cooled, 0, out=tmp_path, **STATED)
+
+
 def test_the_command_refuses_on_its_last_line_with_status_2_and_asks_for_every_stated_value(tmp_path, capsys, monkeypatch):
     monkeypatch.setattr(joint_check, "find_ccx", lambda: "ccx")
     stated = tmp_path / "joint.json"
