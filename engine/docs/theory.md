@@ -1138,7 +1138,7 @@ where $`a`$ is the adherend that carries the whole load at that end. The strengt
 
 <!-- code: long_overlap_strength, double_lap_strength -->
 
-That formula is for a long overlap of one step. A lap of any length and any steps is worked past its adhesive's yield by `failure_lap` and `yielding_lap` (`repair/yielding_lap.py`, ADR-0130 amendment 2). The adhesive's shear strain $`\gamma`$ is the unknown, since past the yield the stress no longer tells it. In a step, with $`t(\gamma)`$ the stress the adhesive holds,
+That formula is for a long overlap of one step. A lap of any length and any steps past its adhesive's yield is computed by `failure_lap` and `yielding_lap` (`repair/yielding_lap.py`, ADR-0130 amendment 2). The adhesive's shear strain $`\gamma`$ is the unknown, since past the yield the stress no longer tells it. In a step, with $`t(\gamma)`$ the stress the adhesive holds,
 
 ```math
 \eta\,\frac{d\gamma}{dx} = \frac{N}{S_o} - \frac{T - N}{S_i}, \qquad \frac{dN}{dx} = t(\gamma), \qquad \frac{d^2\gamma}{dx^2} = \lambda^2\,\frac{t(\gamma)}{G}, \qquad
@@ -1157,7 +1157,7 @@ The largest strain is held and the load found, not the other way round, because 
 
 <!-- code: failure_lap, yielding_lap -->
 
-A lap may also be sheared in its plane, by a shear load per unit width $`T_{xy}`$ along the bond's own length, alone or with $`T`$ (`repair/combined_lap.py`, ADR-0130 amendment 3). Each adherend then shears in its plane, and the slip between the two is along the bond's length, so the equations are the ones above with each adherend's in-plane shear modulus $`G_{xy}`$ in place of $`E`$ (Kim and Kedward, DOT/FAA/AR-01/7, 2001):
+A lap may also be sheared in its plane, by a shear load per unit width $`T_{xy}`$ along the bond's own length, alone or with $`T`$; the lap under both is computed by `combined_lap` (`repair/combined_lap.py`, ADR-0130 amendment 3). Each adherend then shears in its plane, and the slip between the two is along the bond's length, so the equations are the ones above with each adherend's in-plane shear modulus $`G_{xy}`$ in place of $`E`$ (Kim and Kedward, DOT/FAA/AR-01/7, 2001):
 
 ```math
 \frac{d^2\tau_{xz}}{dx^2} = \lambda^2\,\tau_{xz}, \quad \lambda^2 = \frac{G}{\eta}\left(\frac{1}{E_o t_o} + \frac{1}{E_i t_i}\right), \qquad
@@ -1180,7 +1180,7 @@ Adherends of composite are soft in shear through their thickness, and that sprea
 \lambda^2 = \frac{1}{\eta/G + s\,(t_o/G_{t,o} + t_i/G_{t,i})}\left(\frac{1}{E_o t_o} + \frac{1}{E_i t_i}\right), \qquad s = \tfrac{1}{3}
 ```
 
-Everything above holds with this $`\lambda`$. Some texts take a quarter, so the share $`s`$ may be stated. From one step to the next the adhesive's strain runs on. Past the adhesive's yield the stress holds, the adherends' part of the slip holds with it and only the adhesive's strain grows: with $`r = s\,(t_o/G_{t,o} + t_i/G_{t,i})\,G/\eta`$, a step is solved in $`(|\gamma|/\gamma_e + r)/(1 + r)`$ in place of $`|\gamma|/\gamma_e`$.
+The steps with this $`\lambda`$ are computed by `with_adherend_shear`, and everything above holds with them. Some texts take a quarter, so the share $`s`$ may be stated. From one step to the next the adhesive's strain runs on. Past the adhesive's yield the stress holds, the adherends' part of the slip holds with it and only the adhesive's strain grows: with $`r = s\,(t_o/G_{t,o} + t_i/G_{t,i})\,G/\eta`$, a step is solved in $`(|\gamma|/\gamma_e + r)/(1 + r)`$ in place of $`|\gamma|/\gamma_e`$.
 
 The correction holds away from the bond's ends. Within about one adherend's thickness of an end the shear stress in the adherend has no room to spread evenly, and the bond carries more than the correction says. Against a solution in two dimensions that keeps the stretch along the load and the shear through the thickness, for adherends 2 mm thick with $`E/G_t = 15`$, the correction is within 16 % from one thickness in, and the largest stress, at the end itself, is 1.7 times what it gives for a bond of 0.1 mm, 1.3 times for one of 0.3 mm and 1.1 times for one of 1 mm. It stays below what the lap without the correction gives. So the two answers bound the largest stress, and the load at the elastic limit lies between their two: the one without the adherends' shear is the lower.
 
@@ -1192,13 +1192,13 @@ Two adherends that expand differently strain the bond when the joint changes tem
 P = \frac{T\,S_o + (\alpha_i - \alpha_o)\,\Delta T\,S_o S_i}{S_o + S_i}
 ```
 
-The boundary equations and the yielding lap's hold with this $`P`$. In a lap of one step of length $`2c`$ under the change alone, with no force on either end, the stress is largest at both ends, alike in size and opposite in sense:
+The steps after the change are computed by `with_temperature`, and the boundary equations and the yielding lap's hold with this $`P`$. In a lap of one step of length $`2c`$ under the change alone, with no force on either end, the stress is largest at both ends, alike in size and opposite in sense:
 
 ```math
 \tau(\pm c) = \pm\,\frac{G}{\eta\,\lambda}\,(\alpha_o - \alpha_i)\,\Delta T\,\tanh\lambda c
 ```
 
-The stresses of the change and of the load add, each with its sign: the load relieves the bond at one end and strains it further at the other, and which end is which turns with the load's sense. With $`\tau_j`$ the stress at step boundary $`j`$ from the change alone and $`b_j`$ that of a load of one, the bond is elastic for the loads
+The stresses of the change and of the load add, each with its sign: the load relieves the bond at one end and strains it further at the other, and which end is which turns with the load's sense. With $`\tau_j`$ the stress at step boundary $`j`$ from the change alone, computed by `at_boundaries`, and $`b_j`$ that of a load of one, the bond is elastic for the loads
 
 ```math
 \max_j\left(-\frac{\tau_j}{b_j} - \frac{\tau_p}{|b_j|}\right) \le T \le \min_j\left(-\frac{\tau_j}{b_j} + \frac{\tau_p}{|b_j|}\right)
