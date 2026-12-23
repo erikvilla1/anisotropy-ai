@@ -71,12 +71,15 @@ test("the site's model is the one wrangler.jsonc names, over a secret of the old
   assert.match(readFileSync("wrangler.jsonc", "utf8"), /^ *"ANISOTROPY_SITE_MODEL": "claude-[a-z0-9-]+",$/m);
 });
 
-test("fast mode's switch reaches the API's container and never a solver's, and the site sets the higher cap without it (ADR-0225 amendments 1 and 2)", () => {
-  const set = { ANISOTROPY_FAST_FEATURES: "plan_stages,plan_steps", DATABASE_URL: "postgresql://u:p@h/db" };
+test("fast mode's switch reaches the API's container and never a solver's, with the planning model it is asked of, and the site sets the higher cap (ADR-0225 amendments 1 and 3)", () => {
+  const planning = "plan_stages=claude-opus-5-5,plan_steps=claude-opus-5-5";
+  const set = { ANISOTROPY_FAST_FEATURES: "plan_stages,plan_steps", ANISOTROPY_FEATURE_MODELS: planning, DATABASE_URL: "postgresql://u:p@h/db" };
   assert.equal(containerEnvironment(set).ANISOTROPY_FAST_FEATURES, "plan_stages,plan_steps");
-  assert.ok(!("ANISOTROPY_FAST_FEATURES" in solverEnvironment(set)), "a solver calls no model");
+  assert.equal(containerEnvironment(set).ANISOTROPY_FEATURE_MODELS, planning);
+  for (const name of ["ANISOTROPY_FAST_FEATURES", "ANISOTROPY_FEATURE_MODELS"]) assert.ok(!(name in solverEnvironment(set)), "a solver calls no model");
   const vars = readFileSync("wrangler.jsonc", "utf8");
-  assert.doesNotMatch(vars, /"ANISOTROPY_FAST_FEATURES"/, "Claude Opus 5.6 has no fast mode on the Claude API, and the API would not start");
+  assert.match(vars, /^ *"ANISOTROPY_FEATURE_MODELS": "plan_stages=claude-opus-5-5,plan_steps=claude-opus-5-5",$/m);
+  assert.match(vars, /^ *"ANISOTROPY_FAST_FEATURES": "plan_stages,plan_steps",$/m);
   assert.match(vars, /"ANISOTROPY_ORCHESTRATOR_COST_CAP_USD": "0\.60"/);
 });
 

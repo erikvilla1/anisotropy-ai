@@ -567,3 +567,11 @@ The engineer got nothing, not even the answers the plan did hold.
 No instruction, tool or schema the model is shown changed.
 
 **Evidence.** `cd api && uv run pytest tests/test_plans_stand.py`, on made-up sentences: what stands, what is said, and what still refuses. `npx tsx --test tests/proposals.test.ts`.
+
+## Amendment 34, 2026-12-23 (a plan does not call unread what its steps did, or name two origins for one place; not yet confirmed by the founder)
+
+**Context.** The planning questions were asked of Claude Opus 5.5 again before ADR-0225 amendment 3 (Assistant check run 51382457745, 33 plans, 2026-12-23). Every plan set up the right thing, and two cards said something false. "Make the ply my own: E1 = 17,800 ksi, ..." set every constant and listed "make the ply my own" as not something you can set here yet. A place given from the plate's centre was turned to the page's corner (ADR-0181 amendment 9), and the answer line still ended "measured from the plate's centre".
+
+**Decision.** Code settles both, whatever the model writes. Words left unread that only say the ply is the engineer's own are left out where the plan sets a constant of that ply; a word such a phrase is not made of (a value, "not", another change) keeps them on the card, and so does a plan that sets no constant. Once every coordinate of an answer line is written from the corner, words that say its coordinates are measured from the centre are left out; the engineer's own coordinates stay beside each one.
+
+**Evidence.** `api/tests/test_plans_keep_signs.py`, three new tests. No call to the model was needed: the plans' steps are unchanged.

@@ -12,7 +12,7 @@ import os
 import re
 from decimal import Decimal, InvalidOperation
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from urllib.parse import urlsplit
 
 from dotenv import find_dotenv, load_dotenv
@@ -96,6 +96,10 @@ AGENTS_PLAN_VARIABLE = "ANISOTROPY_AGENTS_PLAN"
 # mode, its output written up to 2.5 times faster at twice the price; unset or blank, none. A name not a feature, or a model with no fast
 # price, is refused at startup. It changes what a call costs and how fast it answers, never what the model is shown.
 FAST_FEATURES_VARIABLE = "ANISOTROPY_FAST_FEATURES"
+# The features asked of a model other than the assistant's (ADR-0225 amendment 3), as `feature=model` pairs separated by commas, such as
+# `plan_stages=claude-opus-5-5,plan_steps=claude-opus-5-5`; unset or blank, every call asks ANISOTROPY_ASSISTANT_MODEL. A name not a
+# feature, a feature named twice or a model with no price here is refused at startup.
+FEATURE_MODELS_VARIABLE = "ANISOTROPY_FEATURE_MODELS"
 # The engineer's own closed jobs shown to a part's planner beside a sentence (ADR-0222 amendment 5): `on` shows the closest ones;
 # unset, blank or `off`, none is shown and every request is the one it was. It changes what the model is shown, and it is refused at
 # startup unless the repository's measure says memory helps (`memory_measure.measured`, "No gain, no memory") and run records are on.
@@ -118,6 +122,7 @@ class AssistantSettings:
     provider: str | None
     model: str | None
     fast: tuple[str, ...] = ()  # the features whose calls ask for fast mode (ADR-0225)
+    models: Mapping[str, str] = field(default_factory=dict)  # the features asked of another model than `model` (ADR-0225 amendment 3)
 
     @property
     def on(self) -> bool:
@@ -543,12 +548,36 @@ def assistant_settings(environ: Mapping[str, str]) -> AssistantSettings:
     if not any(environ.get(name, "").strip() for name in CREDENTIAL_VARIABLES):
         raise RuntimeError(f"{ASSISTANT_PROVIDER_VARIABLE}={provider} needs a credential: set {' or '.join(CREDENTIAL_VARIABLES)}, or unset "
                            f"{ASSISTANT_PROVIDER_VARIABLE} to run with the template writer only")
-    return AssistantSettings(provider, model, fast_features(environ, model))
+    models = feature_models(environ)
+    return AssistantSettings(provider, model, fast_features(environ, model, models), models)
 
 
-def fast_features(environ: Mapping[str, str], model: str) -> tuple[str, ...]:
+def feature_models(environ: Mapping[str, str]) -> dict[str, str]:
+    """The features asked of a model of their own (ADR-0225 amendment 3), as the deployment names them; none when unset or blank. A pair
+    that is not `feature=model`, a name that is not a feature, a feature named twice or a model with no price is refused at startup."""
+    from .model_costs import FEATURES, PRICES
+
+    models: dict[str, str] = {}
+    for pair in environ.get(FEATURE_MODELS_VARIABLE, "").split(","):
+        if not pair.strip():
+            continue
+        name, _, model = (part.strip() for part in pair.partition("="))
+        if name not in FEATURES:
+            raise RuntimeError(f"{FEATURE_MODELS_VARIABLE} names {name or pair.strip()}, which is not a feature; write feature=model pairs, "
+                               f"the features of {', '.join(FEATURES)}, separated by commas, or unset it")
+        if name in models:
+            raise RuntimeError(f"{FEATURE_MODELS_VARIABLE} names {name} twice; give it one model")
+        if model not in PRICES:
+            raise RuntimeError(f"{FEATURE_MODELS_VARIABLE} gives {name} the model {model or '(none)'}, which has no price here "
+                               f"({', '.join(PRICES)}); its calls would not count toward a request's cost cap")
+        models[name] = model
+    return models
+
+
+def fast_features(environ: Mapping[str, str], model: str, models: Mapping[str, str] | None = None) -> tuple[str, ...]:
     """The features whose calls ask for fast mode (ADR-0225), as the deployment names them; none when unset or blank. A name that is
-    not a feature, or a model the fast price list does not hold, is refused at startup, never read as none."""
+    not a feature, or one whose model (`models`, else `model`) the fast price list does not hold, is refused at startup, never read
+    as none."""
     from .model_costs import FAST_PRICES, FEATURES
 
     raw = environ.get(FAST_FEATURES_VARIABLE, "").strip()
@@ -559,9 +588,10 @@ def fast_features(environ: Mapping[str, str], model: str) -> tuple[str, ...]:
     if unknown:
         raise RuntimeError(f"{FAST_FEATURES_VARIABLE} names {', '.join(unknown)}, which is not a feature; name features of "
                            f"{', '.join(FEATURES)}, separated by commas, or unset it")
-    if model not in FAST_PRICES:
-        raise RuntimeError(f"{FAST_FEATURES_VARIABLE} asks {model} for fast mode, which has no fast price here ({', '.join(FAST_PRICES)}); "
-                           "unset it")
+    for asked in ((models or {}).get(name, model) for name in names):
+        if asked not in FAST_PRICES:
+            raise RuntimeError(f"{FAST_FEATURES_VARIABLE} asks {asked} for fast mode, which has no fast price here ({', '.join(FAST_PRICES)}); "
+                               f"unset it, or give those features another model in {FEATURE_MODELS_VARIABLE}")
     return names
 
 

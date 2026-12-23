@@ -286,9 +286,12 @@ async def lifespan(app: FastAPI):
     # a plan's run is settled from its job's own outcome as the job ends, whoever is looking, and at each start (ADR-0144 amendment 2)
     app.state.coupon_jobs.on_end = lambda job_id=None, state=None: settle_runs(app, job_id, state)
     settle_runs(app)
-    app.state.assistant = assistant_for(settings.assistant.provider, settings.assistant.model, settings.assistant.fast)  # the template unless a provider is named (ADR-0052)
-    if settings.assistant.model is not None and settings.assistant.model not in CHECKED_MODELS:  # said, not refused (ADR-0121 amendment 8)
-        print(f"the assistant's model {settings.assistant.model} is not one the Assistant check has been run with (CHECKED_MODELS)", flush=True)
+    app.state.assistant = assistant_for(settings.assistant.provider, settings.assistant.model, settings.assistant.fast,
+                                        settings.assistant.models)  # the template unless a provider is named (ADR-0052)
+    for asked in dict.fromkeys([settings.assistant.model, *settings.assistant.models.values()]):  # said, not refused (ADR-0121 amendment 8)
+        if asked is None or asked in CHECKED_MODELS:
+            continue
+        print(f"the assistant's model {asked} is not one the Assistant check has been run with (CHECKED_MODELS)", flush=True)
     # our kernel's answer to every edit (ADR-0086): warm workers, started on the first live request
     app.state.live = LiveSolver(studio_command(), Path(tempfile.gettempdir()) / "anisotropy-live", settings.live_workers)
     # The uploads from Abaqus (ADR-0094 part 6): in the bucket under their own prefix, or in a folder of the local disk without one.
@@ -4503,6 +4506,13 @@ JOINTS = "/v1/joints/analyze"
 UNSOLVABLE_JOINT = "These values do not give a finite, solvable joint. Check the values and their units."
 
 
+def _joint_headline(report: dict[str, Any]) -> list[dict[str, Any]]:
+    """Each adhesive's headline numbers, for a record: its elastic limit load, the load it fails at where it is worked to it, and its
+    largest shear stress under the load stated, at its failure when that load is past it, or at its elastic limit with no load."""
+    return [{"name": a["name"], "elastic_limit_load": a["elastic_limit_load"], **({"elastic_limit_shear": a["elastic_limit_shear"]} if "elastic_limit_shear" in a else {}), **({"failure_load": a["failure_load"]} if "failure_load" in a else {}),
+             "peak_shear": (a["at_load"] or (a["at_failure"] if a.get("past_failure") is not None else a["at_limit"]))["peak_shear"]} for a in report["adhesives"]]
+
+
 @app.post(JOINTS, response_model=JointAnswer)
 def analyze_joint_endpoint(problem: JointRequest, actor: Actor, request: Request, response: Response) -> JointAnswer:
     """A bonded joint worked by hand (ADR-0184): the table read by the engine's own rules, and each adhesive's answer under the load stated
@@ -4518,8 +4528,7 @@ def analyze_joint_endpoint(problem: JointRequest, actor: Actor, request: Request
             else UNSOLVABLE_JOINT
         run_id = _record(request, actor, problem, error=detail)
         raise HTTPException(status_code=422, detail=detail, headers=_run_header(run_id)) from exc
-    headline = [{"name": a["name"], "elastic_limit_load": a["elastic_limit_load"],
-                 "peak_shear": (a["at_load"] or a["at_limit"])["peak_shear"]} for a in report["adhesives"]]
+    headline = _joint_headline(report)
     run_id = _record(request, actor, problem, response={"units": report["units"], "steps": len(data["steps"]), "adhesives": headline})
     if run_id is not None:
         response.headers[RUN_ID_HEADER] = str(run_id)
@@ -5590,8 +5599,7 @@ def approve_a_joint_plan(plan_id: uuid.UUID, approval: JointApproveRequest, acto
 def _joint_approval_summary(body: BaseModel) -> dict[str, Any]:
     """A joint approval's record: the plan as it then stands, the joint's table, and each adhesive's headline, never its stations."""
     kept = body.model_dump(mode="json", exclude={"run_id", "report"})
-    kept["adhesives"] = [{"name": a["name"], "elastic_limit_load": a["elastic_limit_load"], "peak_shear": (a["at_load"] or a["at_limit"])["peak_shear"]}
-                         for a in body.report["adhesives"]]
+    kept["adhesives"] = _joint_headline(body.report)
     return kept
 
 
@@ -7155,8 +7163,9 @@ def workspace_assistant(request: Request) -> AssistantInfo:
     model = getattr(assistant, "model", None) if proposes else None
     settings = getattr(request.app.state, "settings", None)
     stages = proposes and bool(getattr(settings, "orchestrator", False))
+    asked = [model, *getattr(assistant, "models", {}).values()]  # with the models some calls ask in its place (ADR-0225 amendment 3)
     return AssistantInfo(proposes=proposes, provider=assistant.name if proposes else None, model=model,
-                         checked=None if model is None else model in CHECKED_MODELS, stages=stages,
+                         checked=None if model is None else all(name in CHECKED_MODELS for name in asked), stages=stages,
                          plates_on_model=stages and bool(getattr(settings, "plates_on_model", False)),
                          start_on_model=stages and bool(getattr(settings, "start_on_model", False)),
                          readings=proposes and getattr(request.app.state, "records", None) is not None)

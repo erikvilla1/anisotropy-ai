@@ -1,6 +1,6 @@
 "use client";
 
-import { adhesiveLine, adhesiveName, jointHeadline, NOT_A_STRENGTH } from "@/lib/joint";
+import { adhesiveLine, adhesiveName, jointHeadline, notAStrength } from "@/lib/joint";
 import { showPanel } from "./panels/step-panel";
 import { JointChat } from "./joint-chat";
 import { useJoint } from "./joint-context";
@@ -26,7 +26,7 @@ export function JointAssistant() {
           {answer.report.adhesives.map((a, i) => (
             <p key={i} data-testid="joint-assistant-adhesive"><strong>{adhesiveName(a, i)}</strong>: {adhesiveLine(a, answer.report)}.</p>
           ))}
-          {answer.report.adhesives.some((a) => a.elastic_limit_load !== null) ? <p className="studio-hint">{NOT_A_STRENGTH}</p> : null}
+          {answer.report.adhesives.some((a) => a.elastic_limit_load !== null) ? <p className="studio-hint">{notAStrength(answer.report)}</p> : null}
         </>
       ) : <p className="studio-muted">The joint&apos;s answer appears here once it is worked.</p>}
       <p className="studio-hint">Change the joint in the model tree: it is worked again on every change.</p>

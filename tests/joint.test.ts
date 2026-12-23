@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { readFileSync } from "node:fs";
 import {
-  adhesiveLine, boundaryName, EXAMPLE_JOINT, forcesTable, JOINT_LEAVES_OUT, jointHeadline, jointTotals, readKeptJoint, stepLoadsTable, valueAt, withAdhesiveAdded,
+  degreesOf, loadStated, temperatureLines, temperatureTable, waysSaid, adhesiveLine, boundaryName, combinedLines, EXAMPLE_JOINT, forcesTable, JOINT_LEAVES_OUT, jointHeadline, jointTotals, notAStrength, readKeptJoint, stepLoadsTable, valueAt, withAdhesiveAdded,
   withAdhesiveRemoved, withStepAdded, withStepRemoved, withValue, type JointReport, type JointState,
 } from "../lib/joint";
 import { shown } from "../lib/repair";
@@ -128,4 +128,75 @@ test("every adhesive's forces at the steps' boundaries and each step's load are 
   // an adherend with no name is named by its role
   const unnamed = { ...one, adherends: { load_in: null, load_out: null } };
   assert.match(stepLoadsTable(unnamed, "load")!.caption, /^The load each step passes from the load-in adherend to the load-out adherend,/);
+});
+
+test("the headline and the adhesive's line say the elastic limit and the load it fails at apart, under, between and past the two", () => {
+  const ductile = answered("example-ductile"), yields = answered("example-yields"), past = answered("example-past-failure"), two = answered("example-two-ductile");
+  assert.equal(jointHeadline(ductile), "The adhesive stays elastic at 250 N/mm: its elastic limit is 386.1 N/mm, and it fails at 909.3 N/mm");
+  assert.equal(jointHeadline(yields), "The adhesive has yielded at 700 N/mm but does not fail: its elastic limit is 386.1 N/mm, and it fails at 909.3 N/mm");
+  assert.equal(jointHeadline(past), "The adhesive fails before 5,000 N/mm: it fails at 909.3 N/mm, and its elastic limit is 386.1 N/mm");
+  assert.match(adhesiveLine(yields.adhesives[0], yields), /fails at 909\.3 N\/mm; yielded over 4\.001 of its 32 mm at the load stated$/);
+  assert.match(adhesiveLine(past.adhesives[0], past), /^fails below the 5,000 N\/mm stated/);
+  const film = { ...two.adhesives[0], at_load: null, past_failure: 950 }, paste = two.adhesives[1];
+  assert.equal(jointHeadline({ ...two, adhesives: [film, { ...paste, at_load: { ...paste.at_load!, load: 950 } }] }), "film adhesive fails before 950 N/mm: it fails at 909.3 N/mm");
+  const wide: JointReport = { ...ductile, width: 20, total: { unit: "N", load: 5000 }, adhesives: [{ ...ductile.adhesives[0], elastic_limit_total: 7722, failure_total: 18187 }] };
+  assert.equal(jointTotals(wide), "On the 20 mm width: 5,000 N applied; the elastic limit is 7,722 N, and it fails at 18,187 N".replace("18,187", shown(18187)));
+  assert.equal(notAStrength(ductile) === notAStrength(answered("example-answer")), false);
+  assert.equal(forcesTable(ductile, "failure")!.caption.includes("at the load film adhesive fails at"), true);
+});
+
+test("a joint under a shear load, or two loads at once, names each load it is under and shows the shear beside the force", () => {
+  const shear = answered("example-shear"), both = answered("example-both"), pulled = answered("example-answer");
+  assert.equal(jointHeadline(shear), "The adhesive stays elastic at 120 N/mm of in-plane shear: its elastic limit is 137.3 N/mm of in-plane shear");
+  assert.match(jointHeadline(both), /250 N\/mm along the joint with 120 N\/mm of in-plane shear.*229\.8 N\/mm along the joint with 110\.3 N\/mm of in-plane shear/);
+  assert.match(forcesTable(shear, "load")!.caption, /^Each adherend's in-plane shear load per unit width/);
+  assert.match(forcesTable(both, "load", "shear")!.caption, /^Each adherend's in-plane shear load per unit width/);
+  assert.deepEqual(forcesTable(both, "load", "shear")!.rows[1].slice(-2), ["66.66", "53.34"]);
+  assert.equal(forcesTable(pulled, "load", "shear"), null);
+  assert.deepEqual(combinedLines(pulled.adhesives[0], pulled), [], "no in-plane shear moduli, nothing of the two together");
+  // a shear load alone keeps the load's table; both emptied, the table goes
+  const alone = withValue(withValue(EXAMPLE_JOINT, "applied.shear", 120), "applied.load", undefined);
+  assert.deepEqual(alone.applied, { shear: 120 });
+  assert.equal("applied" in withValue(alone, "applied.shear", undefined), false);
+});
+
+test("a share of the adherends' thickness goes with their transverse shear moduli, and an emptied range leaves the table", () => {
+  const thick = ["load_in", "load_out"].reduce((joint, side) => withValue(joint, `adherends.${side}.transverse_shear_modulus`, 4000), EXAMPLE_JOINT);
+  const shared = withValue(thick, "transverse.share", 0.25);
+  assert.deepEqual(shared.transverse, { share: 0.25 });
+  assert.equal("transverse" in withValue(shared, "transverse.share", undefined), false);
+  const bare = ["load_in", "load_out"].reduce((joint, side) => withValue(joint, `adherends.${side}.transverse_shear_modulus`, undefined), shared);
+  assert.equal("transverse" in bare, false, "a share of no shear is nothing to work");
+  assert.equal("bondline" in withValue(withValue(EXAMPLE_JOINT, "bondline.from", 0.1), "bondline.from", undefined), false);
+  const report = answered("example-transverse");
+  assert.match(jointHeadline(report), /its elastic limit is 517\.8 N\/mm$/);
+  assert.match(notAStrength(report), /without it the elastic limit is 386\.1 N\/mm/);
+});
+
+test("a temperature change needs both expansions, leaves the table when it is emptied, and is said with each way's own limit", () => {
+  const cooled = withValue(withValue(EXAMPLE_JOINT, "temperature.cure", 120), "temperature.service", -20);
+  assert.deepEqual(cooled.temperature, { cure: 120, service: -20 });
+  assert.equal("temperature" in withValue(withValue(cooled, "temperature.cure", undefined), "temperature.service", undefined), false);
+  assert.deepEqual([degreesOf("mm-MPa"), degreesOf("SI"), degreesOf("US"), degreesOf("psi")], ["°C", "°C", "°F", "°F"]);
+  const report = answered("example-cooled"), alone = answered("example-cooled-alone"), past = answered("example-cooled-past");
+  assert.equal(jointHeadline(report), "After the temperature change, the adhesive stays elastic at 250 N/mm: its elastic limit is 345.1 N/mm");
+  assert.match(adhesiveLine(report.adhesives[0], report), /elastic limit 345\.1 N\/mm in tension and 172 N\/mm in compression$/);
+  // with no load stated the state is the change's own, never a load of nothing that is judged
+  assert.equal(loadStated(alone), undefined);
+  assert.equal(jointHeadline(alone), "After the temperature change, the adhesive's elastic limit is 345.1 N/mm in tension and 172 N/mm in compression, and it fails at 693.8 N/mm in tension and 523.6 N/mm in compression");
+  assert.equal(jointHeadline(past), "The temperature change alone takes the adhesive past its elastic limit: 50.23 MPa with no load");
+  assert.match(adhesiveLine(past.adhesives[0], past), /past its elastic limit from the temperature change alone$/);
+  // the two stresses add with their signs, at each end of the bond
+  const lines = temperatureLines(report.adhesives[0], report);
+  assert.equal(lines[0], "The cooling of 140 °C, from 120 to −20 °C, puts 11.72 MPa in the adhesive with no load, at the end of step 4 (32 mm).");
+  assert.equal(lines[2], "At the end of step 4 (32 mm): −11.72 MPa from the change and +33.84 MPa from the load, +22.13 MPa together.");
+  assert.match(lines[3], /without the change it is 258\.5 N\/mm either way/);
+  assert.match(temperatureLines(past.adhesives[0], past).at(-1)!, /no limit and no load it fails at/);
+  const table = temperatureTable(report.adhesives[0], 0, report)!;
+  assert.deepEqual([table.head.length, table.rows.length, table.rows[4].slice(2)], [5, 5, ["−11.72", "33.84", "22.13"]]);
+  assert.equal(temperatureTable(alone.adhesives[0], 0, alone)!.head.length, 3);
+  assert.match(notAStrength(report), /The stress from the temperature change is in every limit here\.$/);
+  // a joint with no temperature change is worded as before
+  const plain = answered("example-answer");
+  assert.deepEqual([temperatureLines(plain.adhesives[0], plain), waysSaid(plain.adhesives[0], plain, "limit"), temperatureTable(plain.adhesives[0], 0, plain)], [[], null, null]);
 });

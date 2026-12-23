@@ -46,6 +46,7 @@ export const CONTAINER_VARIABLES = [
   "ANISOTROPY_FOUNDER_EMAILS", "ANISOTROPY_CONNECTOR_UPLOADS",
   "ANISOTROPY_REVIEWER_EMAILS", // the team's engineers who close a job as verified, beside the founders (ADR-0222)
   "ANISOTROPY_ORCHESTRATOR", "ANISOTROPY_ORCHESTRATOR_COST_CAP_USD", // a sentence worked as stages of agents, and the most one request may cost (ADR-0191)
+  "ANISOTROPY_FEATURE_MODELS", // the kinds of model call asked of another model than the site's (ADR-0225 amendment 3)
   "ANISOTROPY_FAST_FEATURES", // the kinds of model call that ask for fast mode, at twice the price (ADR-0225)
   // the model tree's settings (ADR-0206): a part's working stage planned by its agents alone (amendment 11), a plate with its sizes
   // started on the one model (amendment 16), a statement that names no section started there with no pick (amendment 33)
@@ -102,7 +103,8 @@ const NOT_FOR_SOLVERS: readonly ContainerVariable[] = [
   "ANISOTROPY_ACCESS_TEAM_DOMAIN", "ANISOTROPY_ACCESS_AUD", "ANISOTROPY_ALLOWED_ORIGINS",
   "ANISOTROPY_ASSISTANT_PROVIDER", "ANISOTROPY_ASSISTANT_MODEL", "ANTHROPIC_API_KEY", "ANISOTROPY_JOBS_PER_USER_PER_DAY",
   "ANISOTROPY_MODEL_CALLS_PER_USER_PER_DAY", "ANISOTROPY_AGENT_REQUESTS_PER_DAY", "ANISOTROPY_FOUNDER_EMAILS", "ANISOTROPY_CONNECTOR_UPLOADS",
-  "ANISOTROPY_ORCHESTRATOR", "ANISOTROPY_ORCHESTRATOR_COST_CAP_USD", "ANISOTROPY_FAST_FEATURES", "ANISOTROPY_REVIEWER_EMAILS",
+  "ANISOTROPY_ORCHESTRATOR", "ANISOTROPY_ORCHESTRATOR_COST_CAP_USD", "ANISOTROPY_FEATURE_MODELS", "ANISOTROPY_FAST_FEATURES",
+  "ANISOTROPY_REVIEWER_EMAILS",
   "ANISOTROPY_AGENTS_PLAN", "ANISOTROPY_PLATES_ON_MODEL", "ANISOTROPY_START_ON_MODEL",
 ];
 

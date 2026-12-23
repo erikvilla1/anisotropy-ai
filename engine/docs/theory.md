@@ -1138,9 +1138,87 @@ where $`a`$ is the adherend that carries the whole load at that end. The strengt
 
 <!-- code: long_overlap_strength, double_lap_strength -->
 
-Not covered: peel stresses and the bending of an eccentric load path; the variation of stress through the adhesive's thickness; residual stress from cure and a difference in thermal expansion; an adhesive that yields in a stepped lap, and its progressive failure; an adherend that fails between its plies; anything that changes across the width. A lap's file and its answer in a unit system are read and written by `repair/lap_file.py`. A bonded joint stated on its own, two adherends of any material bonded along steps with one adhesive or several, is read and answered on the same model by `joint.py` (ADR-0184): each adhesive under the load stated and at its own elastic limit load, with the shear stress at both ends of every step and at equal divisions of it, and each adherend's force at every step boundary. The shear stress and both forces are also given at any place asked for, a step and how far along it or a distance from the joint's start, from the same closed form within the step; and the load each step's adhesive passes is the rise of the load-out adherend's force across it (ADR-0184 amendment 4). Its checks are in `engine/tests/test_joint.py`.
+That formula is for a long overlap of one step. A lap of any length and any steps past its adhesive's yield is computed by `failure_lap` and `yielding_lap` (`repair/yielding_lap.py`, ADR-0130 amendment 2). The adhesive's shear strain $`\gamma`$ is the unknown, since past the yield the stress no longer tells it. In a step, with $`t(\gamma)`$ the stress the adhesive holds,
+
+```math
+\eta\,\frac{d\gamma}{dx} = \frac{N}{S_o} - \frac{T - N}{S_i}, \qquad \frac{dN}{dx} = t(\gamma), \qquad \frac{d^2\gamma}{dx^2} = \lambda^2\,\frac{t(\gamma)}{G}, \qquad
+t(\gamma) = \begin{cases} G\gamma & |\gamma| \le \gamma_e \\ \pm\tau_p & \gamma_e < |\gamma| \le \gamma_e + \gamma_p \end{cases}
+```
+
+Where the adhesive is elastic the strain is the sum of $`\cosh`$ and $`\sinh`$ above; where it has yielded it is a parabola, $`\gamma'' = \pm\lambda^2\gamma_e`$. The strain's second derivative has the strain's own sign, so its size is largest at the ends of a step, and a step yields from its ends inward: at most a yielded length $`p`$ at its start, an elastic middle $`e`$ and a yielded length $`q`$ at its end, or it has yielded all along. With the strains at the step's ends $`\gamma_a`$ and $`\gamma_b`$ given, and $`m`$ and $`n`$ the slopes $`\gamma'/(\lambda\gamma_e)`$ at the two ends of the elastic middle, the three lengths are the one root of
+
+```math
+p + e + q = L, \qquad \lambda p = m + \sqrt{m^2 + 2\left(\frac{\gamma_a}{\gamma_e} - 1\right)}, \qquad \lambda q = -n + \sqrt{n^2 + 2\left(\frac{\gamma_b}{\gamma_e} - 1\right)}
+```
+
+for strains past the yield in the positive sense ($`p`$ or $`q`$ is zero at an end that is still elastic). The outer adherend's force is then $`N = P + (\tau_p/\lambda)\,\gamma'/(\lambda\gamma_e)`$ at every point of the step, and the lap is fixed by one equation at each step boundary, the force at the end of one step equal to that at the start of the next, with $`N_0 = 0`$ and $`N_m = T`$: as many equations as there are boundaries, for the strains there and the load, solved by Newton's method with the slopes written out.
+
+The largest strain is held and the load found, not the other way round, because the load of a short lap stops rising while its strain goes on. `failure_lap` raises the largest strain from $`\gamma_e`$, where the lap is elastic, to $`\gamma_e + \gamma_p`$, where the adhesive parts: the load there is the one the adhesive fails at. `yielding_lap` finds the state under a given load: the elastic answer up to the elastic limit, past it the largest strain that gives the load, and none above the load the adhesive fails at. Each gives the lengths that have yielded and the strain and the stress anywhere. For a long uniform overlap the failure load is $`T_{\max}`$ above; for one step between adherends of one stiffness it is $`\tau_p\,(2p + (2/\lambda)\tanh(\lambda e/2))`$; and a lap short enough to yield all along carries $`\tau_p L`$ and no more. It is the failure of the adhesive in shear, not of the joint: peel, or an adherend, may break first. The states are those of a load that only rises.
+
+<!-- code: failure_lap, yielding_lap -->
+
+A lap may also be sheared in its plane, by a shear load per unit width $`T_{xy}`$ along the bond's own length, alone or with $`T`$; the lap under both is computed by `combined_lap` (`repair/combined_lap.py`, ADR-0130 amendment 3). Each adherend then shears in its plane, and the slip between the two is along the bond's length, so the equations are the ones above with each adherend's in-plane shear modulus $`G_{xy}`$ in place of $`E`$ (Kim and Kedward, DOT/FAA/AR-01/7, 2001):
+
+```math
+\frac{d^2\tau_{xz}}{dx^2} = \lambda^2\,\tau_{xz}, \quad \lambda^2 = \frac{G}{\eta}\left(\frac{1}{E_o t_o} + \frac{1}{E_i t_i}\right), \qquad
+\frac{d^2\tau_{yz}}{dx^2} = \lambda_s^2\,\tau_{yz}, \quad \lambda_s^2 = \frac{G}{\eta}\left(\frac{1}{G_o t_o} + \frac{1}{G_i t_i}\right)
+```
+
+The two stresses act at right angles in the bond's plane, each from its own load alone, and an adhesive that yields by von Mises' rule, with its shear strength $`\tau_p`$ the yield in pure shear, reaches its elastic limit where
+
+```math
+\sqrt{\tau_{xz}^2 + \tau_{yz}^2} = \tau_p, \qquad \text{that is} \qquad \left(\frac{T}{T_j}\right)^2 + \left(\frac{T_{xy}}{S_j}\right)^2 = 1
+```
+
+at a step boundary $`j`$, $`T_j`$ and $`S_j`$ being the two loads that alone bring the adhesive there to its strength. Within a step the square of each stress curves upward, so the sum is largest at a step's end and only the boundaries are asked. The lap stays elastic for the pairs of loads inside every boundary's ellipse; which one is reached first changes with the mix, so the end that yields first under one load need not be the one under both. `CombinedLap.factor` raises both loads together, and `limit_beside` one of them with the other held. The load past the elastic limit is worked under either load alone, not under both at once.
+
+<!-- code: combined_lap -->
+
+Adherends of composite are soft in shear through their thickness, and that spreads the load over more of the bond. Where the stress along an adherend is even through its thickness, equilibrium makes its shear stress fall evenly from $`\tau`$ at the bond to nothing at its far face, and its mean displacement, which its force stretches, lags its bonded face by $`\tau t / (3 G_t)`$, $`G_t`$ its transverse shear modulus. A third of each thickness then shears in series with the adhesive (MIL-HDBK-17-3F, Volume 3, Section 6.2.3.4.4; ADR-0130 amendment 4):
+
+```math
+\lambda^2 = \frac{1}{\eta/G + s\,(t_o/G_{t,o} + t_i/G_{t,i})}\left(\frac{1}{E_o t_o} + \frac{1}{E_i t_i}\right), \qquad s = \tfrac{1}{3}
+```
+
+The steps with this $`\lambda`$ are computed by `with_adherend_shear`, and everything above holds with them. Some texts take a quarter, so the share $`s`$ may be stated. From one step to the next the adhesive's strain runs on. Past the adhesive's yield the stress holds, the adherends' part of the slip holds with it and only the adhesive's strain grows: with $`r = s\,(t_o/G_{t,o} + t_i/G_{t,i})\,G/\eta`$, a step is solved in $`(|\gamma|/\gamma_e + r)/(1 + r)`$ in place of $`|\gamma|/\gamma_e`$.
+
+The correction holds away from the bond's ends. Within about one adherend's thickness of an end the shear stress in the adherend has no room to spread evenly, and the bond carries more than the correction says. Against a solution in two dimensions that keeps the stretch along the load and the shear through the thickness, for adherends 2 mm thick with $`E/G_t = 15`$, the correction is within 16 % from one thickness in, and the largest stress, at the end itself, is 1.7 times what it gives for a bond of 0.1 mm, 1.3 times for one of 0.3 mm and 1.1 times for one of 1 mm. It stays below what the lap without the correction gives. So the two answers bound the largest stress, and the load at the elastic limit lies between their two: the one without the adherends' shear is the lower.
+
+<!-- code: with_adherend_shear -->
+
+Two adherends that expand differently strain the bond when the joint changes temperature, with no load applied: a composite bonded to a metal at its cure temperature and cooled. With $`\alpha_o`$, $`\alpha_i`$ their coefficients of thermal expansion along the lap and $`\Delta T`$ the temperature less the one at which the joint is free of stress, each displacement gains its free strain, $`du_o/dx = N/S_o + \alpha_o\Delta T`$ and $`du_i/dx = (T - N)/S_i + \alpha_i\Delta T`$. The equation above keeps its $`\lambda`$, and only the force the outer adherend carries where nothing slips changes (Hart-Smith, NASA CR-112235, 1973; ADR-0130 amendment 5):
+
+```math
+P = \frac{T\,S_o + (\alpha_i - \alpha_o)\,\Delta T\,S_o S_i}{S_o + S_i}
+```
+
+The steps after the change are computed by `with_temperature`, and the boundary equations and the yielding lap's hold with this $`P`$. In a lap of one step of length $`2c`$ under the change alone, with no force on either end, the stress is largest at both ends, alike in size and opposite in sense:
+
+```math
+\tau(\pm c) = \pm\,\frac{G}{\eta\,\lambda}\,(\alpha_o - \alpha_i)\,\Delta T\,\tanh\lambda c
+```
+
+The stresses of the change and of the load add, each with its sign: the load relieves the bond at one end and strains it further at the other, and which end is which turns with the load's sense. With $`\tau_j`$ the stress at step boundary $`j`$ from the change alone, computed by `at_boundaries`, and $`b_j`$ that of a load of one, the bond is elastic for the loads
+
+```math
+\max_j\left(-\frac{\tau_j}{b_j} - \frac{\tau_p}{|b_j|}\right) \le T \le \min_j\left(-\frac{\tau_j}{b_j} + \frac{\tau_p}{|b_j|}\right)
+```
+
+computed by `elastic_range`: one limit in tension, another in compression. Where the range leaves out $`T = 0`$ the change alone has yielded the adhesive. `failure_lap` and `yielding_lap` raise the load on a bond that the change has left elastic; they refuse one it has yielded, since the load would strain part of the yielded length back. The change is taken as one step from a joint free of stress, which for a cured bond is near its cure temperature; the adhesive's creep, which relieves the stress, and the change of its constants with temperature are not worked.
+
+<!-- code: with_temperature, at_boundaries, elastic_range -->
+
+Not covered: peel stresses and the bending of an eccentric load path; the variation of stress through the adhesive's thickness; the creep of an adhesive and the change of its constants with temperature; the bond's progressive failure once its adhesive has parted at one end, and what is left in a yielded bond when its load is taken off; an adherend that fails between its plies; anything that changes across the width. A lap's file and its answer in a unit system are read and written by `repair/lap_file.py`. A bonded joint stated on its own, two adherends of any material bonded along steps with one adhesive or several, is read and answered on the same model by `joint.py` (ADR-0184): each adhesive under the load stated and at its own elastic limit load, with the shear stress at both ends of every step and at equal divisions of it, and each adherend's force at every step boundary. The shear stress and both forces are also given at any place asked for, a step and how far along it or a distance from the joint's start, from the same closed form within the step; and the load each step's adhesive passes is the rise of the load-out adherend's force across it (ADR-0184 amendment 4). An adhesive stated with its plastic strain is answered past its elastic limit too, at the load it fails at and under the load stated (ADR-0184 amendment 21), and a joint whose adherends state their in-plane shear moduli under a shear load, alone or with a load along the joint (ADR-0184 amendment 22). A joint whose adherends state their transverse shear moduli is answered with their shear through the thickness and beside it without, and each adhesive may be worked over a range of bondline thicknesses (ADR-0184 amendment 23). A joint whose adherends state their coefficients of thermal expansion is answered after a temperature change, alone or with a load along it (ADR-0184 amendment 24). Its checks are in `engine/tests/test_joint.py`.
 
 Checks: `engine/tests/test_step_lap.py`. The cases of `engine/validation/repair_cases/` are worked without the engine in `engine/validation/closed_forms.py` by another route, the general solution of every step with its two constants from one linear system, and agree within $`10^{-9}`$; the yielding double lap is worked there zone by zone. One step equals Volkersen's formula; the shear stress integrates to the load and is the slope of the force; a uniform step cut in five gives the same answer; matching adherends give the same stresses from both ends; a step two metres long neither overflows nor loads its middle, and its elastic limit is the long overlap's; and the yielding bond's equation, marched inward by Runge-Kutta from the governing end, holds at 0.999 of the strength and fails at 1.001.
+
+A lap whose adhesive yields is checked in `engine/tests/test_yielding_lap.py`: a long uniform overlap gives $`T_{\max}`$, with the governing end that of the softer adherend; one step between adherends of one stiffness gives the yielded lengths and the load of the closed form, worked again without the engine in `engine/validation/closed_forms.py`; stepped laps in tension and in compression satisfy the two first-order equations marched along them by Runge-Kutta; sixty laps of up to twelve steps carry a load equal to the adhesive's stress added up along them, and none is strained past what its adhesive takes; and the bond of a published worked example, a doubler on an aluminium skin (NASA CR-112238, 1973, Example 2), hands over the 3842 lb/in its report prints.
+
+A lap under both loads is checked in `engine/tests/test_combined_lap.py`: on an unbalanced lap of three steps the two stresses are those of the general solution in `engine/validation/closed_forms.py`, worked with the moduli of each load, and their resultant and its place follow; a load held at any share of its limit leaves the other the value at which both together reach the strength; and the elastic limit envelopes a report draws for a beam's bonded web (DOT/FAA/AR-01/7, 2001, figure 17), twelve overlaps and bond thicknesses, meet the axes within 1 % of where the chart does.
+
+Adherends that shear through their thickness are checked in `engine/tests/test_adherend_shear.py`: a published double lap's largest stress falls by the factor of 1.56, about 36 %, that its handbook prints; one step is the closed form with the thicknesses in series; past the yield a uniform step is a lap of the softer adhesive with the same plastic strain, and a stepped lap satisfies its equations marched by Runge-Kutta; and a solution in two dimensions, worked there from bilinear elements, places the peak between the two answers.
+
+A lap after a temperature change is checked in `engine/tests/test_temperature_lap.py`: the failure loads NASA CR-112235 prints for a double lap with a thermal mismatch, seventeen of them in tension and ten in compression, to the four places printed; the force that Example 4 of NASA CR-112238 has its composite carry, in tension and in compression; the handbook's thermal shear stresses for a carbon laminate on three metals, which are 4 to 5 % above this model's; a stepped lap's equations marched from end to end in both senses, elastic and at failure; and the change and the load added with their signs. The report's compression table is matched at its long overlaps. At its short ones, where the change turns the far end's strain against the load's, the report prints up to 6 % less than this solution, which the march confirms.
 
 ## 17. Stepped patch repair (`repair/`)
 
@@ -1321,7 +1399,7 @@ Checks: `engine/tests/test_repair_solid.py`. The case of `engine/validation/repa
 - Progressive ply failure and ultimate laminate strength
 - Through-thickness and interlaminar stresses (the interlaminar shear is read from the plies' equilibrium in `fea/docs/theory.md` Section 8.6)
 - Holes and other geometry that needs finite element analysis
-- For a bonded lap: peel and bending, a yielding adhesive in a stepped lap and the bond's progressive failure, thermal mismatch (Section 16)
+- For a bonded lap: peel and bending, the bond's progressive failure, thermal mismatch (Section 16)
 - For a patch repair: the load that flows around a repair or past the hole beside an external patch, a scarf, flush patch plies of another thickness (Section 17); its slice is solved in `fea/` (ADR-0132), elastic and held flat, and what that leaves out is listed in `fea/docs/theory.md`
 - Hashin failure criteria
 - Ply drops in the stiffness: a change of layup is a step in the section, with no taper over the run-out; a drop's own stresses

@@ -983,7 +983,7 @@ def make_reading(assistant: Any, statement: str, calls: list) -> Planned:
     shown whatever code finds in it, with what does not hold marked: an engineer puts one field right faster than they start over."""
     tries = iter((False, True))
     return plan_with(assistant, calls, view=lambda refused: reading_view(statement, refused), schema=schema(),
-                     check=lambda raw: check(raw, statement, last=next(tries)), system=SYSTEM)
+                     check=lambda raw: check(raw, statement, last=next(tries)), system=SYSTEM, reads=True)
 
 
 class ReaderWords:
