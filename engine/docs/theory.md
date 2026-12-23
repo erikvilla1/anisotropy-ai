@@ -1192,13 +1192,13 @@ Two adherends that expand differently strain the bond when the joint changes tem
 P = \frac{T\,S_o + (\alpha_i - \alpha_o)\,\Delta T\,S_o S_i}{S_o + S_i}
 ```
 
-The boundary equations and the yielding lap's hold with this $`P`$. In a lap of one step of length $`2c`$ under the change alone, with no force on either end, the stress is largest at both ends, alike in size and opposite in sense:
+The steps after the change are computed by `with_temperature`, and the boundary equations and the yielding lap's hold with this $`P`$. In a lap of one step of length $`2c`$ under the change alone, with no force on either end, the stress is largest at both ends, alike in size and opposite in sense:
 
 ```math
 \tau(\pm c) = \pm\,\frac{G}{\eta\,\lambda}\,(\alpha_o - \alpha_i)\,\Delta T\,\tanh\lambda c
 ```
 
-The stresses of the change and of the load add, each with its sign: the load relieves the bond at one end and strains it further at the other, and which end is which turns with the load's sense. With $`\tau_j`$ the stress at step boundary $`j`$ from the change alone and $`b_j`$ that of a load of one, the bond is elastic for the loads
+The stresses of the change and of the load add, each with its sign: the load relieves the bond at one end and strains it further at the other, and which end is which turns with the load's sense. With $`\tau_j`$ the stress at step boundary $`j`$ from the change alone, computed by `at_boundaries`, and $`b_j`$ that of a load of one, the bond is elastic for the loads
 
 ```math
 \max_j\left(-\frac{\tau_j}{b_j} - \frac{\tau_p}{|b_j|}\right) \le T \le \min_j\left(-\frac{\tau_j}{b_j} + \frac{\tau_p}{|b_j|}\right)
