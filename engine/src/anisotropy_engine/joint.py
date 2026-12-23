@@ -88,8 +88,8 @@ from dataclasses import replace
 import numpy as np
 
 from .repair.combined_lap import CombinedLap, combined_lap, least
-from .repair.step_lap import (ADHEREND_SHARE, Adhesive, Step, StepLap, at_boundaries, elastic_limit_load, elastic_range, step_lap,
-                              with_adherend_shear, with_temperature)
+from .repair.step_lap import (ADHEREND_SHARE, Adhesive, Step, StepLap, at_boundaries, elastic_limit_load, elastic_range, step_constants,
+                              step_lap, with_adherend_shear, with_temperature)
 from .repair.yielding_lap import YieldingLap, failure_lap, yielding_lap
 from .units import DEG_F, LBF, UNIT_SYSTEMS, to_si, units_of
 
@@ -117,7 +117,8 @@ OTHER_SHARE = 1 / 4  # the other share of an adherend's thickness in use: the me
 MAX_PLASTIC_STRAIN = 5.0  # above it a percentage was written as a ratio: the most ductile structural adhesives take about 2 (200 %)
 MAX_EXPANSION = 2e-4  # 1/K: above it a coefficient was written without its power of ten; the softest plastics reach about this
 ZERO_CELSIUS, ZERO_FAHRENHEIT = 273.15, 459.67  # each scale's own zero in its own degrees above the absolute one
-CURVE_PARTS = 24  # the drawing's points: each step cut into this many equal parts, whatever stations are asked for
+CURVE_PARTS = 24  # the drawing's points: each step cut into this many equal parts at least, whatever stations are asked for
+CURVE_POINTS = 72  # and the whole bond into about this many, so that a bond of one step or two is drawn as smooth as one of many
 
 
 def _table(data: object, name: str, keys: set[str], required: set[str]) -> dict:
@@ -435,22 +436,32 @@ def _along(lap: StepLap, scale: float, divisions: int, length: float, stress: fl
     return places
 
 
+def _curve_parts(lap: StepLap | YieldingLap) -> int:
+    return max(CURVE_PARTS, CURVE_POINTS // len(lap.steps))
+
+
 def _state(lap: StepLap, scale: float, divisions: int, system: dict, places: list[tuple[int, float]] = (), position=None) -> dict:
     """The joint under the lap's load times `scale`, in a unit system: the load, the largest shear stress and its place, the shear
     stress at the stations, each adherend's force at every step boundary, the load each step's adhesive passes from the load-in
-    adherend to the load-out one (`step_loads`), the shear stress and both forces at each place asked for (`places`), and the shear
-    stress at `CURVE_PARTS` equal parts of every step (`curve`), for drawing it; the stations and the places are what is reported.
+    adherend to the load-out one (`step_loads`), with the average shear stress that is and the length the bond hands load across over
+    (`transfer_length`, 1/lambda of its shear lag), the shear stress and both forces at each place asked for (`places`), and the shear
+    stress and both forces at `_curve_parts` equal parts of every step (`curve`), for drawing them; the stations and the places are what is reported.
     Every place but the curve's carries `at`, its position on the engineer's axis (`position`, amendment 12), beside `x` from the start."""
     force, stress, length = system["N"][0], system["stress"][0], system["length"][0]
     starts = lap.starts
     value, step, end = lap.peak_shear
     at = lambda x_m: _tidy((x_m if position is None else position(x_m)) / length)  # noqa: E731
     stations = _along(lap, scale, divisions, length, stress, at)
-    curve = [{"x": place["x"], "shear": place["shear"]} for place in _along(lap, scale, CURVE_PARTS, length, stress)]
     load = lap.load_n_per_m * scale
+    curve = []
+    for place in _along(lap, scale, _curve_parts(lap), length, stress):
+        k = place["step"] - 1
+        out = lap.outer_force(k, lap.steps[k].length_m * (place["fraction"] - 0.5)) * scale
+        curve.append({"x": place["x"], "shear": place["shear"], "load_in_force": (load - out) / force, "load_out_force": out / force})
     boundaries = [{"x": float(starts[k]) / length, "at": at(float(starts[k])), "load_in_force": (load - float(out) * scale) / force, "load_out_force": float(out) * scale / force}
                   for k, out in enumerate(lap.forces)]
-    step_loads = [{"step": k + 1, "load": float(lap.forces[k + 1] - lap.forces[k]) * scale / force} for k in range(len(lap.steps))]
+    step_loads = [{"step": k + 1, "load": (passed := float(lap.forces[k + 1] - lap.forces[k]) * scale) / force, "average_shear": passed / part.length_m / stress,
+                   "transfer_length": 1 / step_constants(part, lap.adhesive, load)[0] / length} for k, part in enumerate(lap.steps)]
     asked = []
     for k, fraction in places:
         part = lap.steps[k]
@@ -478,8 +489,8 @@ def _strained(lap: StepLap | YieldingLap, scale: float, system: dict, position) 
     zones = [zone for zone in lap.yielded if zone[1] - zone[0] > 1e-9 * float(starts[-1])] if yielding else []
     curve = []
     for k, part in enumerate(lap.steps):
-        for i in range(0 if k == 0 else 1, CURVE_PARTS + 1):
-            curve.append(strain(k, -part.length_m / 2 + part.length_m * i / CURVE_PARTS))
+        for i in range(0 if k == 0 else 1, _curve_parts(lap) + 1):
+            curve.append(strain(k, -part.length_m / 2 + part.length_m * i / _curve_parts(lap)))
     return {"peak_strain": {"value": value, "step": step + 1, "end": end, "x": peak_x / length, "at": at(peak_x)},
             "yielded": [{"from": low / length, "to": high / length, "from_at": at(low), "to_at": at(high), "length": (high - low) / length} for low, high in zones],
             "elastic_length": (float(starts[-1]) - sum(high - low for low, high in zones)) / length, "strain_curve": curve}
@@ -576,7 +587,7 @@ def _warmed(joint: Joint, adhesive: Adhesive, yields: bool, system: dict) -> dic
                         **({"failure": abs(failure_lap(plain, adhesive, sign).load_n_per_m) / force} if yields else {})},
             "boundaries": [_place(joint, [k], system) | {"temperature": float(a) / stress, "load": float(b) / stress, "shear": float(a + b) / stress}
                            for k, (a, b) in enumerate(zip(warm, at_boundaries(unheated) * (1.0 if load else 0.0), strict=True))],
-            "curve": [place["shear"] for place in _along(alone, 1.0, CURVE_PARTS, system["length"][0], stress)]},
+            "curve": [place["shear"] for place in _along(alone, 1.0, _curve_parts(alone), system["length"][0], stress)]},
     }
 
 
@@ -603,7 +614,8 @@ def _both(joint: Joint, lap: CombinedLap, system: dict, load: float, shear: floa
     return {"load": load / force, "shear_load": shear / force, "peak_shear": peak, "stations": rows("stations"),
             "boundaries": [a | {"load_in_shear": b["load_in_force"], "load_out_shear": b["load_out_force"]}
                            for a, b in zip(one["boundaries"], two["boundaries"], strict=True)],
-            "step_loads": [a | {"shear_load": b["load"]} for a, b in zip(one["step_loads"], two["step_loads"], strict=True)],
+            # each load has its own average and its own transfer length, so neither is said of both together
+            "step_loads": [{"step": a["step"], "load": a["load"], "shear_load": b["load"]} for a, b in zip(one["step_loads"], two["step_loads"], strict=True)],
             "places": rows("places"), "curve": rows("curve")}
 
 
@@ -972,6 +984,54 @@ def _applied(stated: dict[str, dict], held: object, units: str) -> dict:
     return kept | {"width": width} | beside
 
 
+class MissingValues(ValueError):
+    """A joint that cannot be worked for want of values nobody stated: `missing` names each in an engineer's words, so that all of them
+    are asked for at once and none is filled in (ADR-0184 amendment 31)."""
+
+    def __init__(self, message: str, missing: list[str]):
+        super().__init__(message)
+        self.missing = missing
+
+
+def joint_missing(table: dict) -> list[str]:
+    """What a joint's table still needs before it can be worked, each in an engineer's words, in the order a joint is stated; none for a
+    table that states enough. It reads which values are there, not whether they are right: that is `Joint`'s to say."""
+    row = lambda value: value if isinstance(value, dict) else {}  # noqa: E731
+    adherends, applied = row(table.get("adherends")), row(table.get("applied"))
+    sides = (("load_in", "the load comes in through"), ("load_out", "the load leaves through"))
+    sheared = "shear" in applied or any(isinstance(held, dict) and ("shear" in held or "shear_share" in held) for held in table.get("held") or [])
+    along = "load" in applied or not sheared
+    out = []
+    if not adherends.get("load_in") and not adherends.get("load_out"):
+        out += [f"each adherend's {words}" for words, needed in (("modulus", along), ("in-plane shear modulus", sheared)) if needed]
+    else:
+        for side, words in sides:
+            stated = row(adherends.get(side))
+            if along and "modulus" not in stated and not (not applied and "shear_modulus" in stated):
+                out.append(f"the modulus of the adherend {words}")
+            if sheared and "shear_modulus" not in stated:
+                out.append(f"the in-plane shear modulus of the adherend {words}")
+    steps = [row(step) for step in table.get("steps") or []]
+    if not steps:
+        out += ["the overlap's length, or each step's", "each adherend's thickness"]
+    for number, step in enumerate(steps, 1):
+        where = f" in step {number}" if len(steps) > 1 else ""
+        if "length" not in step:
+            out.append(f"the length of step {number}" if len(steps) > 1 else "the overlap's length")
+        lacks = [words for key, (_, words) in zip(("load_in_thickness", "load_out_thickness"), sides, strict=True) if key not in step]
+        if len(lacks) == 2:
+            out.append(f"each adherend's thickness{where}")
+        elif lacks:
+            out.append(f"the thickness of the adherend {lacks[0]}{where}")
+    adhesives = [row(adhesive) for adhesive in table.get("adhesives") or []] or [{}]
+    for number, adhesive in enumerate(adhesives, 1):
+        whose = "the adhesive's" if len(adhesives) == 1 else f"adhesive {number}'s"
+        out += [f"{whose} {words}" for key, words in (("shear_modulus", "shear modulus"), ("thickness", "thickness")) if key not in adhesive]
+    if "load" not in applied and "shear" not in applied and not table.get("temperature") and not all("shear_strength" in adhesive for adhesive in adhesives):
+        out.append("the load, or the adhesive's shear strength to find the load it takes")
+    return out
+
+
 def describe_joint(data: dict | None, entries: list[dict], whole: bool = False) -> dict:
     """The joint a description gives (ADR-0184 amendment 2), as a new table read by the rules above: each entry a path (`stated_path`),
     a value and the unit it was written in (None: the table's own). `whole` starts from no joint, keeping only the units, for a
@@ -980,7 +1040,8 @@ def describe_joint(data: dict | None, entries: list[dict], whole: bool = False) 
     A step's thickness may be stated as a number of plies, with the adherend's ply thickness: it is multiplied out here, and the
     table keeps the thickness. A row stated whole (an adherend's modulus, a step's length and both thicknesses, an adhesive's shear modulus and thickness) replaces
     the row it falls on, so nothing of the row before is left beside it; a value on its own changes its row. A step or adhesive past the
-    last adds a row. The table is read as `joint_from_dict` reads it, so a value still missing is refused in words."""
+    last adds a row. The table is read as `joint_from_dict` reads it, so a value still missing is refused in words, with every value
+    that is missing named (`MissingValues`)."""
     if not isinstance(entries, list) or not entries:
         raise ValueError("A description states at least one value")
     held = data if isinstance(data, dict) and data.get("units") in UNIT_SYSTEMS else {"units": "mm-MPa"}
@@ -1090,7 +1151,13 @@ def describe_joint(data: dict | None, entries: list[dict], whole: bool = False) 
                 rows.append({})
             row = dict(values) if _WHOLE[table] <= set(values) and index != "all" else {**rows[k - 1], **values}
             rows[k - 1] = _strained_row(row, k, units) if table == "adhesives" else row
-    Joint(out)  # read as any table is read: what is missing or unknown is refused in words
+    try:
+        Joint(out)  # read as any table is read: what is missing or unknown is refused in words
+    except ValueError as exc:
+        missing = joint_missing(out)
+        if missing:
+            raise MissingValues(str(exc), missing) from exc
+        raise
     return out
 
 

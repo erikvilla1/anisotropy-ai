@@ -1,0 +1,54 @@
+"""What a joint's table still needs is named in full (ADR-0184 amendment 31): asked for at once, never filled in."""
+import copy
+
+import pytest
+from anisotropy_engine.joint import Joint, MissingValues, describe_joint, joint_missing
+
+JOINT = {"units": "mm-MPa", "adherends": {"load_in": {"modulus": 70000}, "load_out": {"modulus": 60000}},
+         "steps": [{"length": 20, "load_in_thickness": 2, "load_out_thickness": 1}, {"length": 20, "load_in_thickness": 1, "load_out_thickness": 2}],
+         "adhesives": [{"shear_modulus": 700, "thickness": 0.2}], "applied": {"load": 100}}
+
+
+def without(*path):
+    table = copy.deepcopy(JOINT)
+    row = table
+    for key in path[:-1]:
+        row = row[key]
+    del row[path[-1]]
+    return table
+
+
+@pytest.mark.parametrize("path, words", [
+    (("adherends", "load_out", "modulus"), ["the modulus of the adherend the load leaves through"]),
+    (("steps", 1, "length"), ["the length of step 2"]),
+    (("steps", 0, "load_in_thickness"), ["the thickness of the adherend the load comes in through in step 1"]),
+    (("adhesives", 0, "shear_modulus"), ["the adhesive's shear modulus"]),
+    (("applied",), ["the load, or the adhesive's shear strength to find the load it takes"]),
+])
+def test_each_value_the_engine_cannot_do_without_is_named_when_it_is_missing_and_only_then(path, words):
+    assert joint_missing(JOINT) == [] and Joint(JOINT)
+    table = without(*path)
+    assert joint_missing(table) == words
+    with pytest.raises(ValueError):
+        Joint(table)
+
+
+def test_a_table_that_states_enough_another_way_misses_nothing():
+    strong = without("applied")
+    strong["adhesives"][0]["shear_strength"] = 30
+    sheared = copy.deepcopy(JOINT) | {"adherends": {"load_in": {"shear_modulus": 5000}, "load_out": {"shear_modulus": 4000}}, "applied": {"shear": 40}}
+    warmed = without("applied") | {"temperature": {"change": -100}}
+    for side in warmed["adherends"].values():
+        side["thermal_expansion"] = 2e-5
+    for table in (strong, sheared, warmed):
+        assert joint_missing(table) == [] and Joint(table)
+    assert joint_missing(sheared | {"adherends": {"load_in": {"shear_modulus": 5000}, "load_out": {}}}) == ["the in-plane shear modulus of the adherend the load leaves through"]
+
+
+def test_a_description_names_all_it_leaves_out_and_keeps_its_own_refusal_where_nothing_is_missing():
+    with pytest.raises(MissingValues) as raised:
+        describe_joint({}, [{"path": "applied.load", "value": 100, "unit": "N/mm"}], whole=True)
+    assert raised.value.missing == joint_missing({"applied": {"load": 100}}) and len(raised.value.missing) == 5
+    with pytest.raises(ValueError) as wrong:
+        describe_joint(JOINT, [{"path": "steps.1.length", "value": -3, "unit": "mm"}])
+    assert not isinstance(wrong.value, MissingValues)

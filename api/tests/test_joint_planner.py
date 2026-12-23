@@ -51,7 +51,8 @@ def said(path: str, value: str, unit: str = "") -> dict:
 def step(tool: str, quote: str, **given) -> dict:
     # an answer says what its question asks for (amendment 15): the largest shear stress unless a test says another
     asks = given.get("asks", "peak" if tool == "answer" else None)
-    return {"tool": tool, "args": {"stated": given.get("stated", []), "whole": given.get("whole"), "question": given.get("question"), "asks": asks},
+    return {"tool": tool, "args": {"stated": given.get("stated", []), "whole": given.get("whole"), "question": given.get("question"), "asks": asks,
+                                   "form": given.get("form")},
             "quote": quote}
 
 
@@ -131,7 +132,7 @@ def test_an_answer_says_what_its_question_asks_for_and_the_step_carries_it_to_th
     """ADR-0184 amendment 15: the reader of the sentence names what each question asks, so the page answers by that, not by its words."""
     ask = "How hard is the film worked at the two ends of each land?"
     out = checked(plan(step("answer", ask, question=ask, asks="stations")), ask)
-    assert out.ok and out.steps[0]["change"] == {"asks": "stations"} and out.steps[0]["question"] == ask
+    assert out.ok and out.steps[0]["change"] == {"asks": "stations", "form": "curve"} and out.steps[0]["question"] == ask
     assert out.steps[0]["line"] == "Answer: how hard is the film worked at the two ends of each land? (read as: the adhesive's shear stress along each step, its start and end included)"
     assert set(jp.ASKS_WORDS) == set(jp.JOINT_ASKS)
     for words in ("states nothing: it is an answer alone", "plan nothing, ask nothing"):
@@ -305,7 +306,7 @@ def test_a_plastic_strain_is_stated_as_written_and_the_three_questions_of_it_are
     out = checked(plan(step("describe", "The paste holds 30 MPa until a plastic shear strain of 40 %", stated=stated, whole=False), *answers), YIELD_ASK)
     assert out.ok, out.reasons
     assert out.steps[0]["line"] == "Describe the joint: adhesive 1: shear strength 30 MPa, plastic strain 40 % (0.4)"
-    assert [s["change"] for s in out.steps[1:]] == [{"asks": "limit"}, {"asks": "failure"}, {"asks": "yielded"}]
+    assert [s["change"] for s in out.steps[1:]] == [{"asks": "limit", "form": "number"}, {"asks": "failure", "form": "number"}, {"asks": "yielded", "form": "number"}]
     assert out.steps[2]["line"].endswith("(read as: the load the adhesive fails at)")
     table = jp.described(held(), [{**s, "state": "planned"} for s in out.steps])
     assert table["adhesives"][0]["plastic_strain"] == 0.4
@@ -345,7 +346,7 @@ def test_a_shear_load_and_a_load_held_are_stated_as_written_and_asked_together()
     out = checked(plan(step("describe", "Single lap, overlap 20 mm", stated=stated, whole=True), ask), BOTH_ASK)
     assert out.ok, out.reasons
     assert "the load along the joint held at 0.3 times its own elastic limit; the load along the joint held at 90 N/mm" in out.steps[0]["line"]
-    assert out.steps[1]["change"] == {"asks": "combined"} and out.steps[1]["line"].endswith("(read as: the load along the joint and the shear load in its plane together)")
+    assert out.steps[1]["change"] == {"asks": "combined", "form": "comparison"} and out.steps[1]["line"].endswith("(read as: the load along the joint and the shear load in its plane together)")
     table = jp.described(held(), [{**s, "state": "planned"} for s in out.steps])
     assert table["held"] == [{"load_share": 0.3}, {"load": 90}]
     both = joint_report(joint_from_dict(table))["adhesives"][0]["interaction"]
@@ -427,7 +428,49 @@ def test_a_shear_load_alone_needs_no_modulus_and_a_share_in_percent_keeps_its_si
 def test_a_joint_stated_whole_with_a_value_missing_is_refused_in_the_engines_words():
     stated = [entry for entry in WHOLE if entry["path"] != "adhesives.1.thickness"]
     out = checked(plan(step("describe", GOOD["steps"][0]["quote"], stated=stated, whole=True)))
-    assert out.reasons == ["step 1: Adhesive 1 is missing: thickness"]
+    assert out.reasons == ["step 1: Adhesive 1 is missing: thickness. The joint still needs the adhesive's thickness: state each one the sentence writes, or ask for it"]
+    assert out.asking == "What is the adhesive's thickness?"
+
+
+# ------------------------------------------------------------------------------------------- a joint not stated yet (amendment 31)
+
+@pytest.mark.parametrize("left_out, asked", [
+    (("adhesives.1.thickness",), "What is the adhesive's thickness?"),
+    (("adhesives.1.thickness", "adhesives.1.shear_modulus"), "What are the adhesive's shear modulus and the adhesive's thickness?"),
+    (("adherends.load_in.modulus", "adherends.load_in.name"), "What is the modulus of the adherend the load comes in through?"),
+    (("steps.2.load_in_thickness", "steps.2.load_out_thickness"), "What is each adherend's thickness in step 2?"),
+    (("applied.load", "adhesives.1.shear_strength"), "What is the load, or the adhesive's shear strength to find the load it takes?"),
+])
+def test_every_value_a_stated_joint_leaves_out_is_asked_for_and_none_is_filled_in(left_out, asked):
+    stated = [entry for entry in WHOLE if entry["path"] not in left_out]
+    raw = plan(step("describe", GOOD["steps"][0]["quote"], stated=stated, whole=False), GOOD["steps"][1])
+    out = checked(raw, joint={})
+    assert not out.ok and not out.steps and out.asking == asked
+
+
+def test_with_no_joint_stated_yet_the_sentence_states_one_of_its_own_and_the_model_is_shown_none():
+    assert jp.joint_view(WHOLE_ASK, {})["joint"] is None
+    raw = json.loads(json.dumps(GOOD))
+    raw["steps"][0]["args"]["whole"] = False
+    out = checked(raw, joint={})
+    assert out.ok and out.steps[0]["change"]["whole"] is True and out.steps[0]["line"].startswith("State the joint: ")
+    assert jp.described({}, [{**s, "state": "planned"} for s in out.steps]) == jp.described(held(), [{**s, "state": "planned"} for s in checked(GOOD).steps])
+
+
+@pytest.mark.parametrize("asks, form, held_as", [("peak", "curve", "curve"), ("peak", None, "number"), ("stations", None, "curve"), ("outside", "number", "explanation"),
+                                                 ("limit", "comparison", "comparison"), ("place", "curve", "number")])
+def test_an_answer_carries_its_form_and_one_its_question_cannot_take_is_put_right_not_refused(asks, form, held_as):
+    ask = "how does the shear stress run along the overlap?"
+    out = checked(plan(step("answer", ask, question="How does the shear stress run along the overlap?", asks=asks, form=form)), ask)
+    assert out.ok and out.steps[0]["change"] == {"asks": asks, "form": held_as}
+    assert set(jp.FORMS_OF) == set(jp.JOINT_ASKS) and {f for forms in jp.FORMS_OF.values() for f in forms} == set(jp.JOINT_FORMS)
+
+
+def test_a_question_of_the_result_with_no_joint_stated_asks_for_the_joint():
+    ask = "where is the shear stress highest?"
+    out = checked(plan(step("answer", ask, question="Where is the shear stress highest?")), ask, joint={})
+    assert not out.ok and out.asking == ("What are each adherend's modulus; the overlap's length, or each step's; each adherend's thickness; the adhesive's shear modulus; "
+                                         "the adhesive's thickness; and the load, or the adhesive's shear strength to find the load it takes?")
 
 
 def test_a_question_back_may_name_a_value_the_joint_was_shown_with_but_no_other():
@@ -590,12 +633,69 @@ def test_a_joint_changed_since_its_plan_is_409_and_an_unreadable_one_422(joints_
     unread["steps"][0]["length"] = -1
     refused = client.post(JOINT_PLANS, json={"ask": WHOLE_ASK, "joint": unread})
     assert refused.status_code == 422 and len(model.asked) == 1 and RUN_ID_HEADER in refused.headers
-    assert client.post(JOINT_PLANS, json={"ask": WHOLE_ASK, "joint": {}}).status_code == 422
     huge = held()
     huge["notes"] = "x" * 200_001  # refused by its size before it is digested, on approval as on asking
     assert client.post(JOINT_PLANS, json={"ask": WHOLE_ASK, "joint": huge}).status_code == 422
     assert client.post(f"{JOINT_PLANS}/{body['id']}/approve", json={"joint": huge, "base": body["base"]}).status_code == 422
-    assert client.post(f"{JOINT_PLANS}/{body['id']}/approve", json={"joint": {}, "base": body["base"]}).status_code == 422
+    assert client.post(f"{JOINT_PLANS}/{body['id']}/approve", json={"joint": {}, "base": body["base"]}).status_code == 409, "not the joint it was planned on"
+
+
+@needs_test_database
+def test_a_joint_is_stated_from_nothing_and_a_value_left_out_twice_is_a_question(joints_api, monkeypatch):
+    client = joints_api.client
+    lacking = plan(step("describe", GOOD["steps"][0]["quote"], stated=[e for e in WHOLE if e["path"] != "adhesives.1.thickness"], whole=True), GOOD["steps"][1])
+    model = scripted(monkeypatch, lacking, lacking)
+    asked = a_joint_plan(client, joint={}).json()
+    assert (asked["state"], asked["question"], asked["steps"]) == ("question", "What is the adhesive's thickness?", [])
+    assert len(model.asked) == 2, "the model is asked once more: the sentence may write it"
+    scripted(monkeypatch, GOOD)
+    body = a_joint_plan(client, joint={}).json()
+    contract("joint-plan-first.json", body)
+    done = client.post(f"{JOINT_PLANS}/{body['id']}/approve", json={"joint": {}, "base": body["base"]})
+    assert done.status_code == 200, done.text
+    assert done.json()["joint"]["units"] == "US" and done.json()["report"] == joint_report(joint_from_dict(done.json()["joint"]))
+
+
+TALK_ASK = ("An aluminium strap is bonded to an aluminium plate over an overlap of 40 mm. Both are 3 mm thick, E = 70 GPa. The adhesive has a shear modulus of "
+            "800 MPa and yields at 35 MPa in shear. The load is 300 N/mm. What is the largest shear stress?")
+TALK = [said("units", "mm-MPa"), said("adherends.load_out.name", "aluminium strap"), said("adherends.load_in.name", "aluminium plate"),
+        said("adherends.load_in.modulus", "70", "GPa"), said("adherends.load_out.modulus", "70", "GPa"), said("steps.count", "an"),
+        said("steps.1.length", "40", "mm"), said("steps.1.load_in_thickness", "3", "mm"), said("steps.1.load_out_thickness", "3", "mm"),
+        said("adhesives.1.shear_modulus", "800", "MPa"), said("adhesives.1.shear_strength", "35", "MPa"), said("applied.load", "300", "N/mm")]
+
+
+@needs_test_database
+def test_a_conversation_asks_for_what_is_missing_then_answers_changes_explains_and_checks(joints_api, monkeypatch):
+    """The conversation's contract with the page (amendment 31): a joint stated from nothing with a value left out, the value given, a
+    change, a why, and the check, each planned on the joint the last one left."""
+    client = joints_api.client
+    quote, why = "An aluminium strap is bonded to an aluminium plate over an overlap of 40 mm", "Why is the shear stress highest at the ends of the bond?"
+    peak = step("answer", "What is the largest shear stress?", question="What is the largest shear stress?", form="number")
+    whole = f"{TALK_ASK}. 0.2 mm"  # as the page joins an answer to the sentence it completes
+    turns = [
+        ("question", TALK_ASK, [plan(step("describe", quote, stated=TALK, whole=True), peak)] * 2),
+        ("stated", whole, [plan(step("describe", quote, stated=[*TALK, said("adhesives.1.thickness", "0.2", "mm")], whole=True), peak)]),
+        ("changed", "make the overlap 50 mm", [plan(step("describe", "make the overlap 50 mm", stated=[said("steps.1.length", "50", "mm")]))]),
+        ("why", why, [plan(step("answer", why, question=why, form="explanation"))]),
+    ]
+    joint: dict = {}
+    talk = {}
+    for name, ask, replies in turns:
+        scripted(monkeypatch, *replies)
+        body = a_joint_plan(client, joint=joint, ask=ask).json()
+        if name == "question":
+            assert (body["state"], body["question"]) == ("question", "What is the adhesive's thickness?")
+            talk[name] = {"plan": body}
+            continue
+        assert body["state"] == "proposed", body["reason"]
+        done = client.post(f"{JOINT_PLANS}/{body['id']}/approve", json={"joint": joint, "base": body["base"]})
+        assert done.status_code == 200, done.text
+        talk[name] = {"plan": body, "approved": done.json()}
+        joint = done.json()["joint"]
+        assert done.json()["report"] == joint_report(joint_from_dict(joint)), "every number is the engine's own"
+    assert talk["changed"]["approved"]["joint"]["steps"] == [{"length": 50, "load_in_thickness": 3, "load_out_thickness": 3}]
+    assert talk["why"]["plan"]["steps"][0]["change"] == {"asks": "peak", "form": "explanation"}
+    contract("joint-talk.json", talk)
 
 
 @needs_test_database

@@ -316,6 +316,9 @@ class Checked:
     # the answer is settled and no more try could change it: a part's sentence that asks for a service not available yet is answered in
     # the server's fixed words (`said`), and the model is not asked again (ADR-0171)
     final: bool = False
+    # what to ask the engineer when the model's second try still leaves out a value the work cannot be done without: a question made by code
+    # of the values that are missing, asked instead of refusing the plan (ADR-0184 amendment 31)
+    asking: str | None = None
     # the sentence's cases when it states several, the words of each, and the one this plan sets up (ADR-0144 amendment 5)
     cases: list[str] = field(default_factory=list)
     case: str | None = None
@@ -1745,6 +1748,8 @@ def plan_with(assistant: Any, calls: list, *, view: Callable[[dict[str, Any] | N
             tried.insert(0, again)
         if not retried.ok:
             stands = next((found for one in tried if (found := _without_results(check, one)) is not None), None)
+            if stands is None and retried.asking:
+                return Planned("question", question=retried.asking, unread=retried.unread, writer=reading.writer, model=reading.model)
             if stands is None:
                 return Planned("refused", unread=retried.unread, reason=retried.said or reason_of(shown_reasons(retried)))
             again, retried = stands

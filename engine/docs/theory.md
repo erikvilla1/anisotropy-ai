@@ -1089,7 +1089,7 @@ Differentiating the second with the last two gives one equation for $`N`$ in a s
 \frac{d^2N}{dx^2} = \lambda^2\,(N - P), \qquad \lambda^2 = \frac{G}{\eta}\left(\frac{1}{S_o} + \frac{1}{S_i}\right), \qquad P = T\,\frac{S_o}{S_o + S_i}
 ```
 
-$`P`$ is the force the outer adherend carries where both strain alike, and $`1/\lambda`$ is the length over which the adhesive hands load across: a step much longer than a few $`1/\lambda`$ has a middle that carries no shear.
+$`P`$ is the force the outer adherend carries where both strain alike, and $`1/\lambda`$ is the length over which the adhesive hands load across: a step much longer than a few $`1/\lambda`$ has a middle that carries no shear. The answer to a bonded joint states it for each step as the transfer length, beside the step's average shear stress $`(N_b - N_a) / 2c`$, the load the step hands over divided by its length.
 
 A step may have a layer under its adhesive that shears with it, in series (a pocket's resin, ADR-0199, of thickness $`t_r`$ and shear modulus $`G_r`$). The same shear stress passes through both and their slips add, so $`\tau = (u_o - u_i) / (\eta/G + t_r/G_r)`$, and $`G/\eta`$ above becomes $`1/(\eta/G + t_r/G_r)`$: a layer in series is a thicker bondline of the same adhesive. The layer's own stretching along the load is carried by neither adherend.
 

@@ -115,7 +115,8 @@
    "quote": "Where is the shear stress highest?",
    "regions": [],
    "change": {
-    "asks": "peak"
+    "asks": "peak",
+    "form": "number"
    },
    "question": "Where is the shear stress highest?",
    "state": "planned",

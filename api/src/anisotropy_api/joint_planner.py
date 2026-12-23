@@ -18,7 +18,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from anisotropy_engine.joint import AXIS_ENDS, ADHEREND_KEYS, ADHESIVE_KEYS, BONDLINE_KEYS, HELD_KEYS, MAX_ADHESIVES, STEP_KEYS, TEMPERATURE_KEYS, describe_joint, described_words, stated_path
+from anisotropy_engine.joint import AXIS_ENDS, ADHEREND_KEYS, ADHESIVE_KEYS, BONDLINE_KEYS, HELD_KEYS, MAX_ADHESIVES, STEP_KEYS, TEMPERATURE_KEYS, MissingValues, describe_joint, described_words, joint_missing, stated_path
 from anisotropy_engine.units import UNIT_SYSTEMS, UNITS, to_si, units_of
 
 from .planner import MAX_STEPS, Checked, Planned, _nullable, _question_reason, _quote_reason, answer_line, asked_unplanned, decimal_points, plan_with, quotes_of, settling, shown_numbers
@@ -29,7 +29,7 @@ from . import specialists, tool_list
 # The planner of api/specialists/planners/joint (ADR-0185 amendment 5): its instructions, and its tools from the one tool list.
 SPECIALIST = specialists.load("joint")
 JOINT_TOOLS = SPECIALIST.tools_offered("joint")
-JOINT_ARGS = ("stated", "whole", "question", "asks")
+JOINT_ARGS = ("stated", "whole", "question", "asks", "form")
 # What an answer's question asks for, as the model that read the sentence says it (ADR-0184 amendment 15): the page answers by this,
 # so a question is answered for what it asks however it is worded. The page's own names for its answers (`lib/joint-chat.ts`).
 JOINT_ASKS = ("limit", "failure", "yielded", "combined", "transverse", "bondline", "temperature", "peak", "stations", "forces", "steps", "place", "outside", "whole")
@@ -41,6 +41,19 @@ ASKS_WORDS = {"limit": "the elastic limit load", "failure": "the load the adhesi
               "peak": "the largest shear stress", "stations": "the adhesive's shear stress along each step, its start and end included",
               "forces": "each adherend's load at the steps' ends", "steps": "the load each step passes", "place": "at the place asked",
               "outside": "what the calculation leaves out", "whole": "the result as a whole"}
+# The form of an answer (amendment 31), as the model that read the question says it: a number, a curve, an explanation or a comparison. A form
+# the thing asked cannot take is no reason to refuse the plan: the answer then takes that thing's own, the first of its row here.
+JOINT_FORMS = ("number", "curve", "explanation", "comparison")
+FORMS_OF = {"limit": ("number", "comparison", "explanation"), "failure": ("number", "comparison", "explanation"), "yielded": ("number", "curve", "explanation"),
+            "combined": ("comparison", "number", "explanation"), "transverse": ("comparison", "number", "explanation"), "bondline": ("curve", "number", "comparison", "explanation"),
+            "temperature": ("number", "comparison", "curve", "explanation"), "peak": ("number", "curve", "comparison", "explanation"), "stations": ("curve", "number"),
+            "forces": ("curve", "number"), "steps": ("comparison", "number"), "place": ("number",), "outside": ("explanation",), "whole": ("number", "curve", "comparison", "explanation")}
+
+
+def form_of(asks: str, form: Any) -> str:
+    return form if form in FORMS_OF[asks] else FORMS_OF[asks][0]
+
+
 JOINT_REPORTED = ("answer", "check")  # the server makes the description at the approval; the page answers each question and runs the check
 
 # What each path is, in the model's words: `<n>` is a step or an adhesive by its number from 1, or `all` for every one.
@@ -221,9 +234,10 @@ DEGREES = {"degC": "°C", "degF": "°F", "K": "K"}
 
 
 def joint_view(ask: str, joint: dict[str, Any], refused: dict[str, Any] | None = None) -> dict[str, Any]:
-    """What the model is shown: the sentence; the joint as it stands; the paths a description states; and the tools."""
+    """What the model is shown: the sentence; the joint as it stands, null where none is stated yet (amendment 31); the paths a
+    description states; and the tools."""
     view: dict[str, Any] = {
-        "sentence": ask, "joint": _held(joint, ask), "paths": [{"path": path, "is": words} for path, words in PATH_WORDS.items()],
+        "sentence": ask, "joint": _held(joint, ask) if joint else None, "paths": [{"path": path, "is": words} for path, words in PATH_WORDS.items()],
         "tools": [{"name": name, "does": JOINT_TOOL_WORDS[name][0], "takes": dict(JOINT_TOOL_WORDS[name][1])} for name in JOINT_TOOLS]}
     if refused is not None:
         view["refused"] = {"plan": refused["plan"], "reasons": list(refused["reasons"])}
@@ -235,7 +249,8 @@ def joint_schema() -> dict[str, Any]:
     entry = {"type": "object", "properties": {"path": text, "value": text, "unit": text}, "required": ["path", "value", "unit"],
              "additionalProperties": False}
     return _schema(list(JOINT_TOOLS), {"stated": {"type": "array", "items": entry}, "whole": _nullable({"type": "boolean"}),
-                                       "question": _nullable(text), "asks": _nullable({"type": "string", "enum": list(JOINT_ASKS)})})
+                                       "question": _nullable(text), "asks": _nullable({"type": "string", "enum": list(JOINT_ASKS)}),
+                                       "form": _nullable({"type": "string", "enum": list(JOINT_FORMS)})})
 
 
 def _kind(found: tuple[str, Any, str]) -> str | None:
@@ -540,6 +555,13 @@ def _named_without_value(entries: list[dict[str, Any]], whole: bool) -> list[str
     return reasons
 
 
+def asks_for(missing: list[str]) -> str:
+    """The question for every value a joint still needs, made by code: none is filled in (amendment 31)."""
+    listed = missing[0] if len(missing) == 1 else f"{'; '.join(missing[:-1])}; and {missing[-1]}" if any("," in m for m in missing) else \
+        f"{', '.join(missing[:-1])} and {missing[-1]}"
+    return f"What {'is' if len(missing) == 1 else 'are'} {listed}?"
+
+
 def check_joint_plan(raw: dict[str, Any], sentence: str, joint: dict[str, Any]) -> Checked:
     """A joint's plan judged against the sentence and the joint it was worked out on: only the tools on offer; every quote words of the
     sentence; one description at most, first, every number in it the sentence's with its unit as written, every name the sentence's
@@ -577,7 +599,7 @@ def check_joint_plan(raw: dict[str, Any], sentence: str, joint: dict[str, Any]) 
             if reason:
                 refuse(reason)
             else:
-                planned.append((index, tool, (args["question"].strip(), args["asks"]), quote))
+                planned.append((index, tool, (args["question"].strip(), args["asks"], form_of(args["asks"], args.get("form"))), quote))
             continue
         if tool == "check":
             if args.get("question"):
@@ -597,7 +619,7 @@ def check_joint_plan(raw: dict[str, Any], sentence: str, joint: dict[str, Any]) 
         if before:
             refuse("the joint is described once, in one step, before any answer or check")
             continue
-        whole = args.get("whole") is True
+        whole = args.get("whole") is True or not joint  # with none stated yet, the sentence states one of its own
         entries, reasons = _stated(args.get("stated"), sentence)
         if not reasons:
             reasons = _named_without_value(entries, whole)
@@ -611,6 +633,9 @@ def check_joint_plan(raw: dict[str, Any], sentence: str, joint: dict[str, Any]) 
         out.reasons.append(left)
     if len(planned) > MAX_STEPS:
         out.reasons.append(f"the plan has {len(planned)} steps; a plan has at most {MAX_STEPS}")
+    if not joint and planned and not any(tool == "describe" for _, tool, _, _ in planned):
+        out.reasons.append("no joint is stated yet, so there is no result to answer from: describe the one the sentence states, or ask for it")
+        out.asking = asks_for(joint_missing({}))
     if out.reasons:
         return out
 
@@ -619,7 +644,7 @@ def check_joint_plan(raw: dict[str, Any], sentence: str, joint: dict[str, Any]) 
     for index, tool, typed, quote in planned:
         if tool == "answer":
             kept.append(_step(0, "Report", tool, f"{answer_line(typed[0])} (read as: {ASKS_WORDS[typed[1]]})", quote=quote, question=typed[0],
-                              change={"asks": typed[1]}))
+                              change={"asks": typed[1], "form": typed[2]}))
             continue
         if tool == "check":
             try:
@@ -632,11 +657,15 @@ def check_joint_plan(raw: dict[str, Any], sentence: str, joint: dict[str, Any]) 
         try:
             table = describe_joint(joint, typed["stated"], typed["whole"])
             stands = table
+        except MissingValues as exc:
+            out.reasons.append(f"step {index}: {exc}. The joint still needs {', '.join(exc.missing)}: state each one the sentence writes, or ask for it")
+            out.asking = asks_for(exc.missing)
+            return out
         except REFUSALS as exc:
             out.reasons.append(f"step {index}: {exc}")
             return out
         words = "; ".join(described_words(table, typed["stated"]))
-        kept.append(_step(0, "Setup", tool, f"{'State the joint anew' if typed['whole'] else 'Describe the joint'}: {words}", quote=quote,
+        kept.append(_step(0, "Setup", tool, f"{'Describe the joint' if not typed['whole'] else 'State the joint anew' if joint else 'State the joint'}: {words}", quote=quote,
                           change=typed))
     for n, step in enumerate(kept, start=1):
         step["n"] = n
