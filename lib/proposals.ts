@@ -38,10 +38,10 @@ const shortened = (quote: string) => quote.length <= QUOTE_SHOWN ? quote : `${qu
 /** A result asked for that no page works out yet: "what load does it fail at, and how?", or the result named with no value beside it. */
 const asksResult = (p: UnreadPart): boolean => p.reason === "not_offered" && (asksOfStatement(p.quote) || !/\d/.test(p.quote));
 /** What was asked and a plan does not answer, which its card keeps saying once it is approved and done: the answer beside it is not all
- * that was asked (ADR-0144 amendment 33), whether another plan could answer it or none does yet (amendment 34). The other lines, a value
+ * that was asked (ADR-0144 amendment 33), whether another plan could answer it or none does yet (amendment 35). The other lines, a value
  * no page takes among them, are choices to make before the approval. */
 export const leftUnanswered = (parts: UnreadPart[]): UnreadPart[] => parts.filter((p) => p.reason === "not_planned" || asksResult(p));
-/** What is said of a question no page answers yet: it sets nothing, so "set" is not its word (ADR-0144 amendment 34). */
+/** What is said of a question no page answers yet: it sets nothing, so "set" is not its word (ADR-0144 amendment 35). */
 export const NOT_WORKED_OUT = "not worked out here yet, so it is not in the answer";
 /** A ply's properties through the thickness, which no page uses: each ply is taken in plane stress (ADR-0088 amendment 9). The transverse
  * shear moduli G13 and G23 are not among them: a shell takes them. */

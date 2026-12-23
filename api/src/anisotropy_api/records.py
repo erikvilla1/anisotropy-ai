@@ -1566,8 +1566,9 @@ def owns_job(engine: Engine, job_id: uuid.UUID, process: str) -> bool:
 
 
 def claim_coupon(engine: Engine, job_id: uuid.UUID, coupon: str) -> JobRow | None:
-    """Name the running job's coupon on its row. None when that worked; the running job that holds the coupon when another does, which
-    the unique index over the running rows refuses (migration 0008)."""
+    """Name the running job's coupon on its row. None when that worked; the running job that holds the coupon when another of the same
+    person's does, which the unique index over the running rows refuses (migrations 0008 and 0038): each person's coupons are their own
+    (ADR-0106), so two people's jobs on coupons of one name run at once, and the jobs with no email share theirs."""
     try:
         with Session(engine) as session:
             session.execute(update(JobRow).where(JobRow.id == job_id).values(coupon=coupon))
@@ -1575,7 +1576,9 @@ def claim_coupon(engine: Engine, job_id: uuid.UUID, coupon: str) -> JobRow | Non
             return None
     except IntegrityError:
         with Session(engine, expire_on_commit=False) as session:
-            return session.scalars(select(JobRow).where(JobRow.coupon == coupon, JobRow.state == "running", JobRow.id != job_id)).first()
+            owner = select(JobRow.user_email).where(JobRow.id == job_id).scalar_subquery()
+            return session.scalars(select(JobRow).where(JobRow.coupon == coupon, JobRow.state == "running", JobRow.id != job_id,
+                                                        JobRow.user_email.is_not_distinct_from(owner))).first()
 
 
 LOCK_TIMED_OUT = "55P03"  # PostgreSQL's lock_not_available: a lock waited for longer than lock_timeout
