@@ -1,0 +1,382 @@
+{
+ "id": "5d1f2c3a-7777-4888-9999-000000000001",
+ "state": "proposed",
+ "statement": "A square laminate 300 mm x 300 mm, [0/90/90/0], each ply 0.25 mm thick, 0° along x, origin at the corner. All edges are simply supported and cannot slide along themselves. A pressure q0 sin(pi x/a) sin(pi y/b) with q0 = 1 kPa presses down. Find the deflection at the center and sigma_x at (a/2, 100 mm) on the top face. E1 = 140 GPa, E2 = 10 GPa, G12 = 5 GPa, v12 = 0.3.",
+ "card": {
+  "schema": "anisotropy.statement-reading.v1",
+  "kind": "plate",
+  "part": "",
+  "fields": {
+   "size": {
+    "shown_as": "Size",
+    "state": "read",
+    "lines": [
+     {
+      "text": "Length 300 mm",
+      "quote": "300 mm x 300 mm"
+     },
+     {
+      "text": "Width 300 mm",
+      "quote": "300 mm x 300 mm"
+     },
+     {
+      "text": "Ply thickness 0.25 mm",
+      "quote": "each ply 0.25 mm thick"
+     }
+    ],
+    "flags": []
+   },
+   "layup": {
+    "shown_as": "Plies",
+    "state": "read",
+    "lines": [
+     {
+      "text": "[0/90/90/0]: 4 plies, 0/90/90/0",
+      "quote": "[0/90/90/0]"
+     }
+    ],
+    "flags": []
+   },
+   "zero": {
+    "shown_as": "0° direction",
+    "state": "read",
+    "lines": [
+     {
+      "text": "0° runs along x",
+      "quote": "0° along x"
+     }
+    ],
+    "flags": []
+   },
+   "supports": {
+    "shown_as": "Supports",
+    "state": "missing",
+    "lines": [],
+    "flags": [
+     {
+      "code": "supports_missing",
+      "words": "The words do not say how the edges are held. How are they?",
+      "state": "missing",
+      "choice": {
+       "key": "supports",
+       "options": [
+        {
+         "value": "simple",
+         "words": "Simply supported all round"
+        },
+        {
+         "value": "clamped",
+         "words": "Clamped all round"
+        }
+       ]
+      }
+     }
+    ]
+   },
+   "loads": {
+    "shown_as": "Loads",
+    "state": "read",
+    "lines": [
+     {
+      "text": "Pressure 1 kPa, down, as a half sine wave each way",
+      "quote": "q0 = 1 kPa"
+     }
+    ],
+    "flags": []
+   },
+   "units": {
+    "shown_as": "Units",
+    "state": "read",
+    "lines": [
+     {
+      "text": "Lengths in mm, pressure and stiffness in kPa and GPa",
+      "quote": ""
+     }
+    ],
+    "flags": []
+   },
+   "places": {
+    "shown_as": "Places",
+    "state": "read",
+    "lines": [
+     {
+      "text": "at the center: x = center, y = center",
+      "quote": "at the center"
+     },
+     {
+      "text": "at (a/2, 100 mm) on the top face: x = a/2, y = 100 mm",
+      "quote": "at (a/2, 100 mm) on the top face"
+     },
+     {
+      "text": "x and y are measured from a corner of the plate",
+      "quote": "origin at the corner"
+     }
+    ],
+    "flags": []
+   },
+   "asks": {
+    "shown_as": "Asked",
+    "state": "read",
+    "lines": [
+     {
+      "text": "Deflection, at the center",
+      "quote": "Find the deflection at the center"
+     },
+     {
+      "text": "Stress x, at (a/2, 100 mm) on the top face",
+      "quote": "sigma_x at (a/2, 100 mm) on the top face"
+     }
+    ],
+    "flags": []
+   },
+   "material": {
+    "shown_as": "Material",
+    "state": "assumed",
+    "lines": [
+     {
+      "text": "E1 140 GPa",
+      "quote": "E1 = 140 GPa"
+     },
+     {
+      "text": "E2 10 GPa",
+      "quote": ""
+     },
+     {
+      "text": "G12 5 GPa",
+      "quote": ""
+     },
+     {
+      "text": "ν12 0.3",
+      "quote": ""
+     }
+    ],
+    "flags": [
+     {
+      "code": "shear_assumed",
+      "words": "The statement does not give G13 and G23. I take G13 = G12 and G23 = E2/3, the usual estimate.",
+      "state": "assumed"
+     }
+    ]
+   }
+  },
+  "open": [
+   "supports"
+  ],
+  "setup": {
+   "kind": "plate",
+   "x": {
+    "text": "300 mm",
+    "si": "0.300"
+   },
+   "y": {
+    "text": "300 mm",
+    "si": "0.300"
+   },
+   "x_named": true,
+   "ply_thickness": [
+    {
+     "text": "0.25 mm",
+     "si": "0.00025",
+     "only_for": ""
+    }
+   ],
+   "layups": [
+    {
+     "name": "[0/90/90/0]",
+     "plies": [
+      "0",
+      "90",
+      "90",
+      "0"
+     ],
+     "of": [],
+     "symmetric": true,
+     "first": "bottom",
+     "case": ""
+    }
+   ],
+   "layup": {
+    "name": "[0/90/90/0]",
+    "plies": [
+     "0",
+     "90",
+     "90",
+     "0"
+    ],
+    "of": [],
+    "symmetric": true,
+    "first": "bottom",
+    "case": ""
+   },
+   "zero": "x",
+   "supports": [],
+   "loads": [
+    {
+     "quantity": "pressure",
+     "component": "z",
+     "value": "1",
+     "to": "",
+     "unit": "kPa",
+     "on": "face",
+     "sense": "down",
+     "shape": "sine",
+     "relation": "",
+     "varies": false,
+     "place": "",
+     "case": "",
+     "si": "1000"
+    }
+   ],
+   "places": [
+    {
+     "quote": "at the center",
+     "x": "center",
+     "y": "center",
+     "z": "",
+     "unit": "",
+     "ply": "",
+     "face": "not_said",
+     "known": "words"
+    },
+    {
+     "quote": "at (a/2, 100 mm) on the top face",
+     "x": "a/2",
+     "y": "100",
+     "z": "",
+     "unit": "mm",
+     "ply": "",
+     "face": "top",
+     "known": "words"
+    }
+   ],
+   "origin": {
+    "along": "corner",
+    "height": "middle"
+   },
+   "asks": [
+    {
+     "quantity": "deflection",
+     "component": "not_said",
+     "quote": "Find the deflection at the center",
+     "place": "at the center",
+     "unit": "",
+     "method": "",
+     "how": "value"
+    },
+    {
+     "quantity": "stress",
+     "component": "x",
+     "quote": "sigma_x at (a/2, 100 mm) on the top face",
+     "place": "at (a/2, 100 mm) on the top face",
+     "unit": "",
+     "method": "",
+     "how": "value"
+    }
+   ],
+   "measured": [],
+   "material": [
+    {
+     "name": "",
+     "of": "ply",
+     "given": "words",
+     "sheet": false,
+     "library": null,
+     "sizes": {
+      "E1": {
+       "text": "140 GPa",
+       "si": "140000000000"
+      },
+      "E2": {
+       "text": "10 GPa",
+       "si": "10000000000"
+      },
+      "G12": {
+       "text": "5 GPa",
+       "si": "5000000000"
+      },
+      "nu12": {
+       "text": "0.3",
+       "si": "0.3"
+      },
+      "G13": {
+       "text": "5 GPa",
+       "si": "5000000000"
+      },
+      "G23": {
+       "text": "",
+       "si": "3333333333.333333333333333333"
+      }
+     },
+     "properties": [
+      {
+       "role": "E1",
+       "value": "140",
+       "unit": "GPa"
+      },
+      {
+       "role": "E2",
+       "value": "10",
+       "unit": "GPa"
+      },
+      {
+       "role": "G12",
+       "value": "5",
+       "unit": "GPa"
+      },
+      {
+       "role": "nu12",
+       "value": "0.3",
+       "unit": ""
+      }
+     ]
+    }
+   ],
+   "system": "SI"
+  },
+  "picture": {
+   "x": "300 mm",
+   "y": "300 mm",
+   "ratio": 1.0,
+   "edges": {
+    "x_low": "open",
+    "x_high": "open",
+    "y_low": "open",
+    "y_high": "open"
+   },
+   "zero": "x",
+   "plies": [
+    "0",
+    "90",
+    "90",
+    "0"
+   ],
+   "clockwise": false,
+   "hole": false,
+   "loads": [
+    {
+     "quantity": "pressure",
+     "component": "z",
+     "on": "face",
+     "sense": "down",
+     "shape": "sine"
+    }
+   ]
+  },
+  "ready": false,
+  "needs": [
+   {
+    "field": "supports",
+    "words": "The words do not say how the edges are held. How are they?"
+   }
+  ],
+  "cannot": [],
+  "left": [],
+  "answers": [],
+  "choices": {}
+ },
+ "reason": null,
+ "writer": "anthropic",
+ "model": "claude-opus-5-5",
+ "requests_left": 29,
+ "run_id": "5d1f2c3a-7777-4888-9999-000000000002"
+}

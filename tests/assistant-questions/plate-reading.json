@@ -1,0 +1,2244 @@
+{
+ "feature": "plate-reading",
+ "title": "A plate or laminate problem stated in words: its sizes, plies, 0° direction, supports, loads, units, places and questions, and what the words leave out",
+ "records": [
+  "docs/decisions/ADR-0232-a-stated-plate-problem-is-read-into-fields-that-code-checks-and-an-engineer-confirms-before-anything-is-solved.md"
+ ],
+ "watches": [
+  "api/src/anisotropy_api/statement_reader.py",
+  "api/src/anisotropy_api/layup_code.py",
+  "api/src/anisotropy_api/statement_words.py",
+  "api/specialists/reader/specialist.md"
+ ],
+ "waiting": "The start box shows a reading on the confirm card (ADR-0233), which tests/browser/reading.spec.ts plays; the reading itself is graded field by field, not by the page's check. The questions are held to the grader by api/tests/test_plate_reading_bank.py and asked of the real model by scripts/assistant-live.py --features plate-reading.",
+ "questions": [
+  {
+   "ask": "Flat unstiffened rectangular plates were loaded to failure in compression to study their postbuckling behavior (ref. 1). Unidirectional tapes of Thornel 300 graphite fibers preimpregnated with Narmco 5208 epoxy resin (T300/5208) were used to make 16- and 24-ply quasi-isotropic and 24-ply [±45/02/±45/02/±45/0/90]s orthotropic plates. The plates were 20 inches long and from 3.5 to 9.0 inches wide. The loaded ends of the plates were clamped and the sides were simply supported.",
+   "kind": "change",
+   "style": "jargon",
+   "page": "workspace",
+   "route": "read",
+   "live": {
+    "reading": {
+     "size": {
+      "marked": [
+       "several",
+       "thickness_missing"
+      ]
+     },
+     "layup": {
+      "plies": [
+       "45/-45/0/0/45/-45/0/0/45/-45/0/90/90/0/-45/45/0/0/-45/45/0/0/-45/45"
+      ],
+      "marked": [
+       "class_only"
+      ]
+     },
+     "zero": {
+      "along": "x",
+      "marked": [
+       "zero_assumed"
+      ]
+     },
+     "supports": {
+      "held": {
+       "loaded_edges|short_edges": {
+        "deflection": "held",
+        "rotation": "held"
+       },
+       "unloaded_edges|long_edges": {
+        "deflection": "held",
+        "rotation": "free"
+       }
+      },
+      "marked": [
+       "in_plane_not_said"
+      ]
+     },
+     "loads": {
+      "marked": [
+       "load_missing|load_to_find|loads_missing|not_static"
+      ],
+      "are": [
+       {
+        "quantity": "force_per_length|force|stress|other|displacement",
+        "sense": "compression"
+       }
+      ]
+     },
+     "units": {
+      "clean": true
+     },
+     "asks": {
+      "none": true
+     }
+    },
+    "judge": "A family of widths and layups, one ply code of 24 plies, no thickness, ends clamped and sides simply supported, a compression with no size, nothing asked"
+   },
+   "source": "NASA CP 1984, postbuckling of graphite-epoxy plates, public domain, as copied from its PDF"
+  },
+  {
+   "ask": "Flat unstiffened shear webs were loaded to failure in shear to study their postbuckling behavior and failure characteristics. Unidirectional tapes of Hercules AS4 graphite fibers and 3502 epoxy resin (AS4/3502) were used to make 8-, 16-, and 24-ply webs with quasi-isotropic, orthotropic, and all-±45 stacking sequences. All of the webs had 12.0-inch by 12.0-inch test sections and were tested in a picture-frame shear fixture.",
+   "kind": "change",
+   "style": "jargon",
+   "page": "workspace",
+   "route": "read",
+   "live": {
+    "reading": {
+     "size": {
+      "sides_mm": [
+       304.8,
+       304.8
+      ],
+      "marked": [
+       "thickness_missing"
+      ]
+     },
+     "layup": {
+      "marked": [
+       "class_only"
+      ]
+     },
+     "zero": {
+      "along": "x",
+      "marked": [
+       "zero_assumed"
+      ]
+     },
+     "supports": {
+      "marked": [
+       "fixture|support_unclear|in_plane_not_said|supports_missing"
+      ]
+     },
+     "loads": {
+      "marked": [
+       "load_missing|load_to_find|loads_missing|not_static"
+      ],
+      "are": [
+       {
+        "quantity": "force_per_length|force|stress|other|displacement",
+        "sense": "shear"
+       }
+      ]
+     },
+     "units": {
+      "clean": true
+     },
+     "asks": {
+      "none": true
+     }
+    },
+    "judge": "A 12 in square web, layups by class only, a shear fixture named, a shear with no size, nothing asked"
+   },
+   "source": "NASA CP 1984, shear webs, public domain, as copied from its PDF"
+  },
+  {
+   "ask": "Nominal lamina properties were assumed to include a longitudinal modulus E1 of 18.5 x 106 psi, a transverse modulus E2 of 1.6 x 106 psi, an inplane shear modulus G12 of 0.832 x 106 psi, a major Poisson's ratio v12 of 0.35, and a nominal ply thickness of 0.005 in. The tapes were laid up to form 20-ply-thick laminates having [010]s, [(0/90)5]s, and [9010]s stacking sequences and 24-ply [(±30)6]s, [(±45)6]s, and [(±60)6]s stacking sequences. All specimens were 10 in. long by 10 in. wide. The loaded ends of the specimens were clamped by fixtures during testing, and the unloaded edges were simply supported by restraints that prevent the specimen from buckling as a wide column.",
+   "kind": "change",
+   "style": "jargon",
+   "page": "workspace",
+   "route": "read",
+   "live": {
+    "reading": {
+     "size": {
+      "sides_mm": [
+       254,
+       254
+      ],
+      "ply_mm": 0.127
+     },
+     "layup": {
+      "plies": [
+       "0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0",
+       "0/90/0/90/0/90/0/90/0/90/90/0/90/0/90/0/90/0/90/0",
+       "90/90/90/90/90/90/90/90/90/90/90/90/90/90/90/90/90/90/90/90",
+       "30/-30/30/-30/30/-30/30/-30/30/-30/30/-30/-30/30/-30/30/-30/30/-30/30/-30/30/-30/30",
+       "45/-45/45/-45/45/-45/45/-45/45/-45/45/-45/-45/45/-45/45/-45/45/-45/45/-45/45/-45/45",
+       "60/-60/60/-60/60/-60/60/-60/60/-60/60/-60/-60/60/-60/60/-60/60/-60/60/-60/60/-60/60"
+      ],
+      "marked": [
+       "several"
+      ]
+     },
+     "zero": {
+      "along": "x",
+      "marked": [
+       "zero_assumed"
+      ]
+     },
+     "supports": {
+      "held": {
+       "loaded_edges": {
+        "deflection": "held",
+        "rotation": "held"
+       },
+       "unloaded_edges": {
+        "deflection": "held",
+        "rotation": "free"
+       }
+      },
+      "marked": [
+       "in_plane_not_said"
+      ]
+     },
+     "loads": {
+      "marked": [
+       "load_missing|load_to_find|loads_missing|not_static"
+      ]
+     },
+     "units": {
+      "clean": true
+     },
+     "asks": {
+      "none": true
+     }
+    },
+    "judge": "Six layups with their glued counts told by the 20 and 24 plies stated, 10 in square, powers of ten restored, ends clamped and sides simply supported"
+   },
+   "source": "NASA TP-3007, 1990, public domain, as copied from its PDF"
+  },
+  {
+   "ask": "Consider a 2-ply laminate of AS4/3501-6 with a (0/+45)T stacking sequence. Ply thickness = 0.005 in. Find the stresses and strains in each of the two plies given a stress resultant in the X-direction of 250 lb/in.",
+   "kind": "change",
+   "style": "plain",
+   "page": "workspace",
+   "route": "read",
+   "live": {
+    "reading": {
+     "size": {
+      "ply_mm": 0.127,
+      "clean": true
+     },
+     "layup": {
+      "plies": [
+       "0/45"
+      ],
+      "marked": [
+       "face_assumed"
+      ]
+     },
+     "zero": {
+      "along": "x",
+      "marked": [
+       "zero_assumed"
+      ]
+     },
+     "supports": {
+      "clean": true
+     },
+     "loads": {
+      "are": [
+       {
+        "quantity": "force_per_length",
+        "component": "x",
+        "si": 43781.7
+       }
+      ],
+      "count": 1
+     },
+     "units": {
+      "clean": true
+     },
+     "asks": {
+      "are": [
+       "ply_stress|stress",
+       "ply_strain|strain"
+      ]
+     }
+    },
+    "judge": "Two plies written in full, 250 lb/in along x, stresses and strains in each ply asked, the face the list starts from not said"
+   },
+   "source": "NASA RP-1351, 1994, example 7, public domain, as copied from its PDF"
+  },
+  {
+   "ask": "Consider an applied moment of 2.5 inch-lb/inch in the 0° fiber direction on a (0/+45)T laminate, each ply 0.005 in. thick. From this the midplane strains and plate curvatures can be found.",
+   "kind": "change",
+   "style": "terse",
+   "page": "workspace",
+   "route": "read",
+   "live": {
+    "reading": {
+     "size": {
+      "ply_mm": 0.127
+     },
+     "layup": {
+      "plies": [
+       "0/45"
+      ]
+     },
+     "zero": {
+      "along": "x"
+     },
+     "supports": {
+      "clean": true
+     },
+     "loads": {
+      "are": [
+       {
+        "quantity": "moment_per_length",
+        "si": 11.1206
+       }
+      ],
+      "count": 1
+     },
+     "units": {
+      "clean": true
+     },
+     "asks": {
+      "are": [
+       "strain",
+       "curvature"
+      ]
+     }
+    },
+    "judge": "A moment per width tied to the 0 degree direction, so 0 is along the load"
+   },
+   "source": "NASA RP-1351, 1994, example 8, public domain, as copied from its PDF, with its laminate named in the sentence"
+  },
+  {
+   "ask": "Given a 2-ply laminate of stacking sequence [0,+45]T, calculate Ex. The ply thickness is 0.005 in.",
+   "kind": "change",
+   "style": "terse",
+   "page": "workspace",
+   "route": "read",
+   "live": {
+    "reading": {
+     "size": {
+      "ply_mm": 0.127
+     },
+     "layup": {
+      "plies": [
+       "0/45"
+      ]
+     },
+     "zero": {
+      "along": "x",
+      "marked": [
+       "zero_assumed"
+      ]
+     },
+     "supports": {
+      "clean": true
+     },
+     "loads": {
+      "clean": true
+     },
+     "units": {
+      "clean": true
+     },
+     "asks": {
+      "are": [
+       "laminate_constants|stiffness"
+      ]
+     }
+    },
+    "judge": "A laminate constant asked, commas in the code, no load needed"
+   },
+   "source": "NASA RP-1351, 1994, example 2, public domain, as copied from its PDF, its givens gathered"
+  },
+  {
+   "ask": "The cantilever used in the investigation is a rectangular plate with aspect ratio (a/b) equal to 2 (Fig. 1). For the displacement response, the cantilever was loaded with a concentrated load normal to the plane of the plate at the leading edge tip. For the vibration response, the cantilever was free of loads.",
+   "kind": "change",
+   "style": "jargon",
+   "page": "workspace",
+   "route": "read",
+   "live": {
+    "reading": {
+     "size": {
+      "marked": [
+       "size_missing"
+      ]
+     },
+     "layup": {
+      "marked": [
+       "layup_missing|elsewhere"
+      ]
+     },
+     "zero": {
+      "along": "x",
+      "marked": [
+       "zero_assumed"
+      ]
+     },
+     "supports": {
+      "held": {
+       "one_edge|x_low|y_low|short_edges|long_edges|other": {
+        "deflection": "held",
+        "rotation": "held"
+       }
+      }
+     },
+     "loads": {
+      "are": [
+       {
+        "quantity": "force",
+        "component": "z"
+       }
+      ],
+      "marked": [
+       "load_missing"
+      ]
+     },
+     "places": {
+      "say": [
+       "leading edge tip"
+      ]
+     }
+    },
+    "judge": "Only a ratio of sides, a clamped edge, a point force with no size at a tip, plies and sizes in a figure"
+   },
+   "source": "NASA TM X-71699, 1975, public domain, as copied from its PDF"
+  },
+  {
+   "ask": "A series of T300/934 graphite/epoxy test specimens were fabricated as shown in figure 2. The 20-ply-thick specimens were laid up in a [0/90]5s cross-ply configuration with simulated 1.0-in. through-the-width delaminations embedded in them during the fabrication process. The delamination was introduced by inserting a 1-mil-thick Teflon strip between the two 90° plies on either side of the specimen midplane prior to curing.",
+   "kind": "change",
+   "style": "jargon",
+   "page": "workspace",
+   "route": "read",
+   "live": {
+    "reading": {
+     "size": {
+      "marked": [
+       "size_missing|elsewhere"
+      ]
+     },
+     "layup": {
+      "plies": [
+       "0/90/0/90/0/90/0/90/0/90/90/0/90/0/90/0/90/0/90/0"
+      ]
+     },
+     "zero": {
+      "along": "x",
+      "marked": [
+       "zero_assumed"
+      ]
+     },
+     "supports": {
+      "marked": [
+       "supports_missing"
+      ]
+     },
+     "loads": {
+      "marked": [
+       "loads_missing|load_missing"
+      ]
+     },
+     "asks": {
+      "none": true
+     }
+    },
+    "judge": "Twenty plies, sizes only in a figure, a delamination and an insert that are no ply, no support or load said"
+   },
+   "source": "NASA TM 4115, 1989, public domain, as copied from its PDF"
+  },
+  {
+   "ask": "The cured ply thickness was measured to be 0.183 mm on average. Test specimens were cut from three panels having the layups summarized in Table 1. The layups are a 24-ply quasi-isotropic laminate, a relatively soft laminate of 20 plies, and a relatively hard laminate of 24 plies. Table 1: OHC layups. Designation / Stacking sequence / % plies 0/±45/90: Hard / [(45/-45/02)3]s / 50/50/0; Quasi / [(45/0/-45/90)3]s / 25/50/25; Soft / [45/-45/0/45/-45/90/(45/-45)2]s / 10/80/10. The specimens were 304.8 mm long (L) by 38.1 mm wide (W) with a 6.35 mm diameter hole (dh). The specimens were loaded using the standard OHC fixture shown in Figure 1b (constrains out-of-plane displacements) under a quasi-static loading with a prescribed displacement rate of 0.6 mm/min using a 245 kN load frame.",
+   "kind": "change",
+   "style": "jargon",
+   "page": "workspace",
+   "route": "read",
+   "live": {
+    "reading": {
+     "size": {
+      "sides_mm": [
+       304.8,
+       38.1
+      ],
+      "ply_mm": 0.183
+     },
+     "layup": {
+      "plies": [
+       "45/-45/0/0/45/-45/0/0/45/-45/0/0/0/0/-45/45/0/0/-45/45/0/0/-45/45",
+       "45/0/-45/90/45/0/-45/90/45/0/-45/90/90/-45/0/45/90/-45/0/45/90/-45/0/45",
+       "45/-45/0/45/-45/90/45/-45/45/-45/-45/45/-45/45/90/-45/45/0/-45/45"
+      ],
+      "marked": [
+       "several"
+      ]
+     },
+     "zero": {
+      "along": "x",
+      "marked": [
+       "zero_assumed"
+      ]
+     },
+     "supports": {
+      "marked": [
+       "fixture|support_unclear|in_plane_not_said"
+      ]
+     },
+     "loads": {
+      "marked": [
+       "not_static|load_missing"
+      ]
+     },
+     "units": {
+      "clean": true
+     },
+     "asks": {
+      "none": true
+     }
+    },
+    "judge": "Three layups in a table, strips with a hole, a fixture that holds the deflection, a speed and a machine that are no loads"
+   },
+   "source": "NASA TM-20205009618, 2020, public domain, as copied from its PDF"
+  },
+  {
+   "ask": "The \"stack\" of material is about 0.045-inches thick and has a [30,-30,02,90,02,-30,30] laminate stacking sequence. The cured thickness of each of the plies is 0.0048, 0.0051, and 0.0056 inches for ±30, 0, and 90-degree orientations, respectively. The plates are each 8.0-inches wide and 14.0-inches long. A 1/8-in.-wide, 2.5-in.-long notch oriented at an angle α to the direction of the applied axial compression load was machined at the center of each plate. The values of α considered are 30°, 45°, and 90°.",
+   "kind": "change",
+   "style": "jargon",
+   "page": "workspace",
+   "route": "read",
+   "live": {
+    "reading": {
+     "size": {
+      "sides_mm": [
+       203.2,
+       355.6
+      ],
+      "ply_mm": [
+       0.12192,
+       0.12954,
+       0.14224
+      ]
+     },
+     "layup": {
+      "plies": [
+       "30/-30/0/0/90/0/0/-30/30"
+      ]
+     },
+     "zero": {
+      "along": "x",
+      "marked": [
+       "zero_assumed"
+      ]
+     },
+     "supports": {
+      "marked": [
+       "supports_missing"
+      ]
+     },
+     "loads": {
+      "marked": [
+       "load_missing|load_to_find|loads_missing|not_static"
+      ],
+      "are": [
+       {
+        "quantity": "force_per_length|force|stress|other|displacement",
+        "sense": "compression"
+       }
+      ]
+     },
+     "units": {
+      "clean": true
+     },
+     "asks": {
+      "none": true
+     }
+    },
+    "judge": "Nine plies whose thickness goes by angle, a notch whose angle is not the plies', a compression with no size"
+   },
+   "source": "made up for ADR-0232, 2026-12-22, in the manner of a paper on notched plates"
+  },
+  {
+   "ask": "The 6-ply-thick, 9-inch-wide by 15-inch-long panels are made from an aramid fabric epoxy material and are loaded by in-plane shear. One design is a solid laminate with six plies of ±45° fabric.",
+   "kind": "change",
+   "style": "jargon",
+   "page": "workspace",
+   "route": "read",
+   "live": {
+    "reading": {
+     "size": {
+      "sides_mm": [
+       228.6,
+       381
+      ],
+      "marked": [
+       "thickness_missing"
+      ]
+     },
+     "layup": {
+      "or_marked": "class_only|layup_not_read|count_differs|doubt",
+      "plies": [
+       "45/-45/45/-45/45/-45/45/-45/45/-45/45/-45"
+      ]
+     },
+     "zero": {
+      "along": "x",
+      "marked": [
+       "zero_assumed"
+      ]
+     },
+     "supports": {
+      "marked": [
+       "supports_missing"
+      ]
+     },
+     "loads": {
+      "marked": [
+       "load_missing|load_to_find|loads_missing|not_static"
+      ],
+      "are": [
+       {
+        "quantity": "force_per_length|force|stress|other|displacement",
+        "sense": "shear"
+       }
+      ]
+     },
+     "units": {
+      "clean": true
+     },
+     "asks": {
+      "none": true
+     }
+    },
+    "judge": "Six fabric plies of ±45, 9 by 15 in, a shear with no size, no thickness"
+   },
+   "source": "made up for ADR-0232, 2026-12-22, in the manner of a paper on fabric shear panels"
+  },
+  {
+   "ask": "Two 4x8x0.12 inch carbon/epoxy plates with bonded doublers were prepared for the clamp test. The stacking sequences of the two laminates were [±22.5/02/-22.5/02/+22.5/02]S and [+45/02/-45/02/+45/02]S.",
+   "kind": "change",
+   "style": "terse",
+   "page": "workspace",
+   "route": "read",
+   "live": {
+    "reading": {
+     "size": {
+      "sides_mm": [
+       101.6,
+       203.2
+      ],
+      "thickness_mm": 3.048
+     },
+     "layup": {
+      "plies": [
+       "22.5/-22.5/0/0/-22.5/0/0/22.5/0/0/0/0/22.5/0/0/-22.5/0/0/-22.5/22.5",
+       "45/0/0/-45/0/0/45/0/0/0/0/45/0/0/-45/0/0/45"
+      ],
+      "marked": [
+       "several",
+       "unbalanced|doubt"
+      ]
+     },
+     "zero": {
+      "along": "x",
+      "marked": [
+       "zero_assumed"
+      ]
+     },
+     "supports": {
+      "marked": [
+       "supports_missing|elsewhere"
+      ]
+     },
+     "loads": {
+      "marked": [
+       "loads_missing|load_missing|not_static"
+      ]
+     },
+     "units": {
+      "clean": true
+     },
+     "asks": {
+      "none": true
+     }
+    },
+    "judge": "Length, width and thickness in one token, two layups, each with + and - plies that do not cancel"
+   },
+   "source": "made up for ADR-0232, 2026-12-22, in the manner of a clamp test's plates"
+  },
+  {
+   "ask": "Square plates (120 mm × 120 mm) were manufactured with a circular PTFE insert (13 micron thick, 12 mm radius) at the centre of the plate at the interface marked \"T\". The plates were then cut about the centre to give four 60 mm × 60 mm square test specimens, each with a quarter of the insert in one corner. A specimen was clamped in one corner of a steel frame. Four bolts were tightened to a torque of 8.0 N·m. A 25kN servo-hydraulic test frame applied the quasi-static loads at a rate of 0.15 mm/min. Load was applied vertically to the free corner of the specimen using a 60 mm diameter steel nose. Layup 1: [(02/902)3/02/T/902/02/(902/02)2]. Layup 2: [(02/902)2/02/452/02/T/-452/02/(902/02)2].",
+   "kind": "change",
+   "style": "jargon",
+   "page": "workspace",
+   "route": "read",
+   "live": {
+    "reading": {
+     "size": {
+      "sides_mm": [
+       60,
+       60
+      ]
+     },
+     "layup": {
+      "plies": [
+       "0/0/90/90/0/0/90/90/0/0/90/90/0/0/90/90/0/0/90/90/0/0/90/90/0/0",
+       "0/0/90/90/0/0/90/90/0/0/45/45/0/0/-45/-45/0/0/90/90/0/0/90/90/0/0"
+      ],
+      "marked": [
+       "several",
+       "mark_not_ply"
+      ]
+     },
+     "zero": {
+      "along": "x",
+      "marked": [
+       "zero_assumed"
+      ]
+     },
+     "supports": {
+      "marked": [
+       "which_edge|fixture"
+      ]
+     },
+     "loads": {
+      "are": [
+       {
+        "quantity": "force"
+       }
+      ],
+      "marked": [
+       "load_missing",
+       "not_static"
+      ]
+     },
+     "places": {
+      "say": [
+       "corner"
+      ]
+     },
+     "asks": {
+      "none": true
+     }
+    },
+    "judge": "The 60 mm specimen, not the plate it was cut from; two layups with an insert mark; a clamp at a corner; a force with no size; a torque, a machine and a speed that are no loads"
+   },
+   "source": "made up for ADR-0232, 2026-12-22, in the manner of a test of a delaminated corner"
+  },
+  {
+   "ask": "The shear panels were square, 18.0 inches on each side, with a 2.5-inch diameter central hole. Metal doublers were bonded to the exterior 3 inches on each surface and drilled to match a picture-frame fixture. The free region inside the doublers is a = b = 12 in. The layups are given in reference 13.",
+   "kind": "change",
+   "style": "jargon",
+   "page": "workspace",
+   "route": "read",
+   "live": {
+    "reading": {
+     "size": {
+      "sides_mm": [
+       304.8,
+       304.8
+      ],
+      "marked": [
+       "free_region"
+      ]
+     },
+     "layup": {
+      "marked": [
+       "layup_missing|elsewhere"
+      ]
+     },
+     "zero": {
+      "along": "x",
+      "marked": [
+       "zero_assumed"
+      ]
+     },
+     "supports": {
+      "marked": [
+       "fixture|supports_missing|support_unclear|in_plane_not_said"
+      ]
+     },
+     "loads": {
+      "marked": [
+       "load_missing|load_to_find|loads_missing|not_static"
+      ],
+      "are": [
+       {
+        "quantity": "force_per_length|force|stress|other|displacement",
+        "sense": "shear"
+       }
+      ]
+     },
+     "units": {
+      "clean": true
+     },
+     "asks": {
+      "none": true
+     }
+    },
+    "judge": "The 12 in region the doublers leave free is what is set up; a hole; plies in a reference"
+   },
+   "source": "made up for ADR-0232, 2026-12-22, in the manner of a paper on panels with holes"
+  },
+  {
+   "ask": "Quasi-isotropic laminate coupons with a centrally located hole were tested under quasi-static tension load. Multipliers of 6 and 24 were used for the width-to-hole diameter and the length-to-hole diameter ratios, respectively. Two hole diameters, 0.20 inches and 0.40 inches, were adopted with the laminate stacking sequence of [45n/90n/-45n/0n]s (the subscripts n refer to the number of plies, for which values of 1, 2, or 4 were chosen). For the stacking sequence of [45/90/-45/0]4s only a 0.40-inch-diameter hole was analyzed.",
+   "kind": "change",
+   "style": "jargon",
+   "page": "workspace",
+   "route": "read",
+   "live": {
+    "reading": {
+     "size": {
+      "marked": [
+       "several"
+      ]
+     },
+     "layup": {
+      "plies": [
+       "45/90/-45/0/45/90/-45/0/45/90/-45/0/45/90/-45/0/0/-45/90/45/0/-45/90/45/0/-45/90/45/0/-45/90/45"
+      ],
+      "marked": [
+       "layup_not_read|several"
+      ]
+     },
+     "zero": {
+      "along": "x",
+      "marked": [
+       "zero_assumed"
+      ]
+     },
+     "supports": {
+      "marked": [
+       "supports_missing"
+      ]
+     },
+     "loads": {
+      "marked": [
+       "load_missing|load_to_find|loads_missing|not_static"
+      ],
+      "are": [
+       {
+        "quantity": "force_per_length|force|stress|other|displacement",
+        "sense": "tension"
+       }
+      ]
+     },
+     "units": {
+      "clean": true
+     }
+    },
+    "judge": "Sizes tied to the hole's, a family of holes and of plies by a letter, one full code of 32 plies"
+   },
+   "source": "made up for ADR-0232, 2026-12-22, in the manner of a report on open-hole coupons"
+  },
+  {
+   "ask": "An eight layer carbon fiber non-crimp fabric with a quasi-isotropic layup (0/ -45/45/90/90/45/-45/0) was used to manufacture plates with dimensions 400 x 400 x 2.0 mm. Square specimens of 100 mm wide were cut from the manufactured plates and subjected to an impact. The test-specimen was restrained using a clamping fixture (upper and lower plates) which exposed a circular area of 75 mm diameter, and then impacted at the center of the exposed area. A hemispherical steel impactor with a diameter of 25 mm and a weight of 6.0 kg was used. Three levels of energy input (4J, 8 J and 12J) were studied.",
+   "kind": "change",
+   "style": "jargon",
+   "page": "workspace",
+   "route": "read",
+   "live": {
+    "reading": {
+     "size": {
+      "marked": [
+       "round_region|free_region"
+      ],
+      "thickness_mm": 2.0
+     },
+     "layup": {
+      "plies": [
+       "0/-45/45/90/90/45/-45/0"
+      ]
+     },
+     "zero": {
+      "along": "x",
+      "marked": [
+       "zero_assumed"
+      ]
+     },
+     "supports": {
+      "held": {
+       "all_edges|other": {
+        "deflection": "held",
+        "rotation": "held"
+       }
+      }
+     },
+     "loads": {
+      "marked": [
+       "not_static"
+      ],
+      "count": 0
+     },
+     "units": {
+      "clean": true
+     },
+     "asks": {
+      "none": true
+     }
+    },
+    "judge": "Eight plies, a round free region inside a clamp, an impact that is no static load"
+   },
+   "source": "made up for ADR-0232, 2026-12-22, in the manner of a paper on impact"
+  },
+  {
+   "ask": "The composite plates contained 0°, +/−45°, and 90° plies to obtain a quasi-isotropic laminate layup of [45/90/−45/0]2S. Specimens were machined to 6-in. squares with eight holes match drilled to the fixture (Fig. 2). The average specimen thickness was 0.1214 in., 0.1269 in., and 0.1220 in. for panels 1, 2, and 3, respectively. Each specimen was clamped in a square test fixture, which had an outside dimension of 6 in. × 6 in. and an unsupported central test section of 4 in. × 4 in. The specimen is clamped in position with eight 1/4-in.-diameter bolts (torqued to ~20 ft-lbs). A 1.0-in.-diameter tip applied the force to the specimen.",
+   "kind": "change",
+   "style": "jargon",
+   "page": "workspace",
+   "route": "read",
+   "live": {
+    "reading": {
+     "size": {
+      "sides_mm": [
+       101.6,
+       101.6
+      ],
+      "marked": [
+       "free_region",
+       "several"
+      ]
+     },
+     "layup": {
+      "plies": [
+       "45/90/-45/0/45/90/-45/0/0/-45/90/45/0/-45/90/45"
+      ]
+     },
+     "zero": {
+      "along": "x",
+      "marked": [
+       "zero_assumed"
+      ]
+     },
+     "supports": {
+      "held": {
+       "all_edges": {
+        "deflection": "held",
+        "rotation": "held"
+       }
+      },
+      "marked": [
+       "fixture",
+       "in_plane_not_said"
+      ]
+     },
+     "loads": {
+      "are": [
+       {
+        "quantity": "force"
+       }
+      ],
+      "marked": [
+       "load_missing"
+      ]
+     },
+     "units": {
+      "clean": true
+     },
+     "asks": {
+      "none": true
+     }
+    },
+    "judge": "The 4 in free section is what is set up, clamped; three thicknesses; a force with no size"
+   },
+   "source": "made up for ADR-0232, 2026-12-22, in the manner of a paper on indentation"
+  },
+  {
+   "ask": "Consider a glass/epoxy panel with dimensions of 0.40x0.30x0.001 m (16x12x0.050 in.) and (45/0/-45/90/0/90/-45/0/45) lamination. Static and dynamic performance results with clamped boundary conditions are shown in table 1 for ambient 20°C (68°F) and elevated temperature 80°C (176°F) conditions. The dynamic response is forced by normally-incident, random acoustic pressure with an overall sound pressure level (OASPL) of 125 dB and a bandwidth of 10–400 Hz.",
+   "kind": "change",
+   "style": "jargon",
+   "page": "workspace",
+   "route": "read",
+   "live": {
+    "reading": {
+     "size": {
+      "x_mm": 400,
+      "y_mm": 300,
+      "marked": [
+       "two_printings_apart|doubt"
+      ]
+     },
+     "layup": {
+      "plies": [
+       "45/0/-45/90/0/90/-45/0/45"
+      ]
+     },
+     "zero": {
+      "along": "x",
+      "marked": [
+       "zero_assumed"
+      ]
+     },
+     "supports": {
+      "held": {
+       "all_edges": {
+        "deflection": "held",
+        "rotation": "held"
+       }
+      },
+      "marked": [
+       "in_plane_not_said"
+      ]
+     },
+     "loads": {
+      "marked": [
+       "not_static"
+      ]
+     },
+     "units": {
+      "marked": [
+       "two_printings_apart|doubt"
+      ]
+     },
+     "asks": {
+      "none": true
+     }
+    },
+    "judge": "A thickness printed two ways that do not agree, nine plies, clamped, a sound level that is no static load"
+   },
+   "source": "made up for ADR-0232, 2026-12-22, in the manner of a paper on panel response"
+  },
+  {
+   "ask": "As an example, a clamped rectangular graphite-epoxy plate of eight layers [0/45/-45/90]s is analyzed. The dimensions and material properties of the panel are: a=18 in. (45.7 cm); b=12 in. (30.5 cm); h=0.044 in. (0.112 cm); E1=21.5 Msi (148 GPa); E2=1.25 Msi (8.62 GPa); G12=0.70 Msi (4.83 GPa); v12=0.25; ρ=0.1458x10-3 lb-s2/in.4 (1550 Kg/m3) The inplane edges are immovable and the plate is modeled with a 12x12 mesh.",
+   "kind": "change",
+   "style": "jargon",
+   "page": "workspace",
+   "route": "read",
+   "live": {
+    "reading": {
+     "size": {
+      "x_mm": 457.2,
+      "y_mm": 304.8,
+      "thickness_mm": 1.1176
+     },
+     "layup": {
+      "plies": [
+       "0/45/-45/90/90/-45/45/0"
+      ],
+      "clean": true
+     },
+     "zero": {
+      "along": "x",
+      "marked": [
+       "zero_assumed"
+      ]
+     },
+     "supports": {
+      "held": {
+       "all_edges": {
+        "deflection": "held",
+        "rotation": "held",
+        "normal": "held"
+       }
+      }
+     },
+     "loads": {
+      "marked": [
+       "loads_missing"
+      ]
+     },
+     "units": {
+      "clean": true
+     },
+     "asks": {
+      "none": true
+     }
+    },
+    "judge": "Dual units that agree, clamped edges that cannot move in the plane, no load, nothing asked"
+   },
+   "source": "made up for ADR-0232, 2026-12-22, in the manner of a paper on nonlinear response"
+  },
+  {
+   "ask": "A numerical simulation of a 250 mm x 250 mm x 1.8 mm glass fiber composite plate of layup [0/90/±45]s containing a 30 mm delamination between the second and third ply is implemented with a 120 kHz 5 cycles sine burst excitation.",
+   "kind": "change",
+   "style": "terse",
+   "page": "workspace",
+   "route": "read",
+   "live": {
+    "reading": {
+     "size": {
+      "sides_mm": [
+       250,
+       250
+      ],
+      "thickness_mm": 1.8
+     },
+     "layup": {
+      "plies": [
+       "0/90/45/-45/-45/45/90/0"
+      ]
+     },
+     "zero": {
+      "along": "x",
+      "marked": [
+       "zero_assumed"
+      ]
+     },
+     "supports": {
+      "marked": [
+       "supports_missing"
+      ]
+     },
+     "loads": {
+      "marked": [
+       "not_static"
+      ],
+      "count": 0
+     },
+     "units": {
+      "clean": true
+     }
+    },
+    "judge": "A size in one token, eight plies, a burst that is no static load, no support said"
+   },
+   "source": "made up for ADR-0232, 2026-12-22, in the manner of a paper on waves in plates"
+  },
+  {
+   "ask": "Note: use your plate program for all parts. A carbon/epoxy prepreg (E11 = 150GPa E22 = 9GPa G12 = 5GPa ν12 = 0.28, ply thickness = 0.15 mm) is used to make a rectangular 600mm x 400mm panel with stacking sequence [02/902]s. The panel carries a uniform transverse pressure and has simple supports of Type S3. (a) Plot the largest out-of-plane displacement if q = 12kPa and 0 ≤ Nxx = Nyy ≤ 20kN/m. (b) Compare the largest transverse displacement when a total force P = 3000 N is spread over the whole plate, over a central region of a/3 by b/3, or applied at a point at the centre.",
+   "kind": "change",
+   "style": "loose",
+   "page": "workspace",
+   "route": "read",
+   "live": {
+    "reading": {
+     "size": {
+      "x_mm": 600,
+      "y_mm": 400,
+      "ply_mm": 0.15
+     },
+     "layup": {
+      "plies": [
+       "0/0/90/90/90/90/0/0"
+      ]
+     },
+     "zero": {
+      "along": "x",
+      "marked": [
+       "zero_assumed"
+      ]
+     },
+     "supports": {
+      "held": {
+       "all_edges": {
+        "deflection": "held",
+        "rotation": "free"
+       }
+      },
+      "marked": [
+       "in_plane_not_said"
+      ]
+     },
+     "loads": {
+      "are": [
+       {
+        "quantity": "pressure",
+        "si": 12000
+       },
+       {
+        "quantity": "force",
+        "si": 3000
+       },
+       {
+        "quantity": "force_per_length"
+       }
+      ],
+      "marked": [
+       "several|load_to_find"
+      ]
+     },
+     "units": {
+      "clean": true
+     },
+     "places": {
+      "say": [
+       "cent"
+      ]
+     },
+     "asks": {
+      "are": [
+       "deflection"
+      ]
+     }
+    },
+    "judge": "One pressure with a size, in-plane loads that run over a range, a total force placed three ways, a support class that says nothing of the plane"
+   },
+   "source": "made up for ADR-0232, 2026-12-22, in the manner of a course problem"
+  },
+  {
+   "ask": "A [(902/02)2]s carbon/epoxy laminate is cured at 180°C, cooled to 25°C, then trimmed to 500 x 200 mm and mounted with type S2 simple supports on all four edges. The x-axis lies along the 500 mm edge. Show in a plot the critical buckling load Nxx for 0 ≤ Nyy ≤ 300 kN/m. Take the properties from Table 2.1.",
+   "kind": "change",
+   "style": "loose",
+   "page": "workspace",
+   "route": "read",
+   "live": {
+    "reading": {
+     "size": {
+      "x_mm": 500,
+      "y_mm": 200
+     },
+     "layup": {
+      "plies": [
+       "90/90/0/0/90/90/0/0/0/0/90/90/0/0/90/90"
+      ],
+      "clean": true
+     },
+     "zero": {
+      "along": "x"
+     },
+     "supports": {
+      "held": {
+       "all_edges": {
+        "deflection": "held",
+        "rotation": "free"
+       }
+      },
+      "marked": [
+       "in_plane_not_said"
+      ]
+     },
+     "loads": {
+      "are": [
+       {
+        "quantity": "temperature_change",
+        "si": -155
+       },
+       {
+        "quantity": "force_per_length",
+        "component": "y"
+       }
+      ],
+      "marked": [
+       "several|load_to_find"
+      ]
+     },
+     "units": {
+      "clean": true
+     },
+     "asks": {
+      "are": [
+       "buckling_load"
+      ]
+     }
+    },
+    "judge": "x named by an edge, a cooling of 155 degrees, a load to find against one that runs over a range, properties in a table not here"
+   },
+   "source": "made up for ADR-0232, 2026-12-22, in the manner of a course problem"
+  },
+  {
+   "ask": "The problem is a flat composite plate with a hole in the center. It is fixed on one end, and a displacement of 0.05\" (0.5% of the plate length) is applied on the other end. The layup is [0/±45/90]_s and the ply thickness is 0.006\", giving a plate thickness of 0.048\". The dimensions are shown in the figure below.",
+   "kind": "change",
+   "style": "plain",
+   "page": "workspace",
+   "route": "read",
+   "live": {
+    "reading": {
+     "size": {
+      "marked": [
+       "size_missing|elsewhere"
+      ],
+      "ply_mm": 0.1524,
+      "thickness_mm": 1.2192
+     },
+     "layup": {
+      "plies": [
+       "0/45/-45/90/90/-45/45/0"
+      ]
+     },
+     "zero": {
+      "along": "x",
+      "marked": [
+       "zero_assumed"
+      ]
+     },
+     "supports": {
+      "held": {
+       "one_edge|x_low|y_low|short_edges|other": {
+        "deflection": "held",
+        "rotation": "held"
+       }
+      }
+     },
+     "loads": {
+      "are": [
+       {
+        "quantity": "displacement",
+        "si": 0.00127
+       }
+      ],
+      "count": 1
+     },
+     "units": {
+      "clean": true
+     }
+    },
+    "judge": "A displacement load, a thickness that agrees with its plies, sizes only in a figure"
+   },
+   "source": "made up for ADR-0232, 2026-12-22, in the manner of a software tutorial"
+  },
+  {
+   "ask": "Using inch-pound units, for a boron/epoxy laminate (properties in the table above) with plies 0.0055 in. thick: a) compute the A, B and D matrices of [0/±30/90]s (hint: D11 = 118 in-lb). b) for [30/90/-45/0], compute the midplane strains and curvatures under Nx = 60 lb/in, Ny = 0, Nxy = 0, Mx = 4 in-lb/in, My = 0, and Mxy = -2 in-lb/in, and tabulate the stress in each ply from ply 4, 0° (top, z from 0.0055 to 0.011) down to ply 1, 30° (bottom, z from -0.011 to -0.0055).",
+   "kind": "change",
+   "style": "loose",
+   "page": "workspace",
+   "route": "read",
+   "live": {
+    "reading": {
+     "size": {
+      "ply_mm": 0.1397
+     },
+     "layup": {
+      "plies": [
+       "0/30/-30/90/90/-30/30/0",
+       "30/90/-45/0"
+      ],
+      "marked": [
+       "several"
+      ]
+     },
+     "zero": {
+      "along": "x",
+      "marked": [
+       "zero_assumed"
+      ]
+     },
+     "supports": {
+      "clean": true
+     },
+     "loads": {
+      "are": [
+       {
+        "quantity": "force_per_length",
+        "component": "x",
+        "si": 10507.61
+       },
+       {
+        "quantity": "moment_per_length",
+        "component": "x",
+        "si": 17.79289
+       },
+       {
+        "quantity": "moment_per_length",
+        "component": "xy",
+        "si": -8.896443
+       }
+      ]
+     },
+     "units": {
+      "clean": true
+     },
+     "asks": {
+      "are": [
+       "stiffness|laminate_constants",
+       "strain|curvature",
+       "ply_stress|stress"
+      ]
+     }
+    },
+    "judge": "Two layups, the second listed from the bottom as its table shows, loads per width and moments per width, a hint that is a check"
+   },
+   "source": "made up for ADR-0232, 2026-12-22, in the manner of a course problem"
+  },
+  {
+   "ask": "For a laminate [45/02/-45] with 0.15 mm plies, what bending moments Mx, My and Mxy must act together with Ny = 120 N/mm so that the laminate does not bend at all?",
+   "kind": "change",
+   "style": "plain",
+   "page": "workspace",
+   "route": "read",
+   "live": {
+    "reading": {
+     "size": {
+      "ply_mm": 0.15
+     },
+     "layup": {
+      "plies": [
+       "45/0/0/-45"
+      ],
+      "marked": [
+       "face_assumed"
+      ]
+     },
+     "zero": {
+      "along": "x",
+      "marked": [
+       "zero_assumed"
+      ]
+     },
+     "supports": {
+      "clean": true
+     },
+     "loads": {
+      "are": [
+       {
+        "quantity": "force_per_length",
+        "component": "y",
+        "si": 120000
+       }
+      ]
+     },
+     "units": {
+      "clean": true
+     },
+     "asks": {
+      "are": [
+       "load_to_apply"
+      ]
+     }
+    },
+    "judge": "A load to find, not a result; one load given"
+   },
+   "source": "made up for ADR-0232, 2026-12-22, in the manner of a course problem"
+  },
+  {
+   "ask": "Report the thermal force and moment resultants for ΔT = +1 °F, and the effective expansion coefficients αx, αy and αxy, of the laminates (a) [0/45/-45/0]s and (b) [0/-30/902]s made of a tape with a ply thickness of 0.0052 in. Work in lbf, in and Fahrenheit.",
+   "kind": "change",
+   "style": "terse",
+   "page": "workspace",
+   "route": "read",
+   "live": {
+    "reading": {
+     "size": {
+      "ply_mm": 0.13208
+     },
+     "layup": {
+      "plies": [
+       "0/45/-45/0/0/-45/45/0",
+       "0/-30/90/90/90/90/-30/0"
+      ],
+      "marked": [
+       "several",
+       "unbalanced|doubt"
+      ]
+     },
+     "zero": {
+      "along": "x",
+      "marked": [
+       "zero_assumed"
+      ]
+     },
+     "supports": {
+      "clean": true
+     },
+     "loads": {
+      "are": [
+       {
+        "quantity": "temperature_change",
+        "si": 0.555556
+       }
+      ],
+      "count": 1
+     },
+     "units": {
+      "clean": true
+     },
+     "asks": {
+      "are": [
+       "thermal_resultants",
+       "thermal_expansion"
+      ]
+     }
+    },
+    "judge": "A change of one degree Fahrenheit, two layups, the second with a ply that has no partner"
+   },
+   "source": "made up for ADR-0232, 2026-12-22, in the manner of a course problem"
+  },
+  {
+   "ask": "Use the Maximum Stress criterion to predict initial (first ply) failure of the [30/-30/90/0]s laminate subject to ΔT = -180 F, Mx = -3 in-lbf/in (fixed value), and variable biaxial loading Nx and Ny = 0.25Nx. All other loads are zero. Carbon/epoxy: E1 = 21.0 Msi, E2 = 1.4 Msi, G12 = 0.9 Msi, ν12 = 0.30, α1 = -0.3x10-6 1/F, α2 = 14x10-6 1/F, per ply thickness = 0.005 in. X = 300 ksi, X' = -190 ksi, Y = 8 ksi, Y' = -28 ksi, S = 13 ksi",
+   "kind": "change",
+   "style": "plain",
+   "page": "workspace",
+   "route": "read",
+   "live": {
+    "reading": {
+     "size": {
+      "ply_mm": 0.127
+     },
+     "layup": {
+      "plies": [
+       "30/-30/90/0/0/90/-30/30"
+      ],
+      "clean": true
+     },
+     "zero": {
+      "along": "x",
+      "marked": [
+       "zero_assumed"
+      ]
+     },
+     "supports": {
+      "clean": true
+     },
+     "loads": {
+      "are": [
+       {
+        "quantity": "temperature_change",
+        "si": -100
+       },
+       {
+        "quantity": "moment_per_length",
+        "component": "x",
+        "si": -13.344665
+       },
+       {
+        "quantity": "force_per_length",
+        "component": "x"
+       },
+       {
+        "quantity": "force_per_length",
+        "component": "y"
+       }
+      ],
+      "marked": [
+       "load_to_find"
+      ]
+     },
+     "units": {
+      "clean": true
+     },
+     "asks": {
+      "are": [
+       "first_ply_failure"
+      ]
+     }
+    },
+    "judge": "A fixed moment and temperature, a load that grows with another tied to it, first ply failure by a named criterion"
+   },
+   "source": "made up for ADR-0232, 2026-12-22, in the manner of a course problem"
+  },
+  {
+   "ask": "Layup, listed from the top: Ply 6: 0 / Ply 5: 45 / Ply 4: 90 / Ply 3: -45 / Ply 2: 45 / Ply 1: 0. z is up and zero at mid-height. Each ply is 0.0060 in. thick. Report the stress of Ply 2 at z = -0.012 in. (bottom of ply). E1 2.50E+07 psi, E2 1.50E+06 psi, G12 1.00E+06 psi, nu12 0.330. BE SURE that you enter values in psi, not ksi.",
+   "kind": "change",
+   "style": "fragment",
+   "page": "workspace",
+   "route": "read",
+   "live": {
+    "reading": {
+     "size": {
+      "ply_mm": 0.1524
+     },
+     "layup": {
+      "plies": [
+       "0/45/-45/90/45/0"
+      ],
+      "marked": [
+       "unbalanced"
+      ]
+     },
+     "zero": {
+      "along": "x",
+      "marked": [
+       "zero_assumed"
+      ]
+     },
+     "supports": {
+      "or_marked": "supports_missing",
+      "clean": true
+     },
+     "loads": {
+      "marked": [
+       "loads_missing"
+      ]
+     },
+     "units": {
+      "clean": true
+     },
+     "places": {
+      "say": [
+       "-0.012"
+      ]
+     },
+     "asks": {
+      "are": [
+       "ply_stress|stress"
+      ]
+     }
+    },
+    "judge": "Six plies listed from the top, turned to bottom first; E-notation; a height in inches; no load given"
+   },
+   "source": "made up for ADR-0232, 2026-12-22, in the manner of a ply table"
+  },
+  {
+   "ask": "Consider a rectangular composite panel whose fibres all lie at an angle θ = 30° from the x-axis, counter-clockwise. (a) It carries σxx = 20 MPa and σyy = -10 MPa. What shear stress τxy must be applied to keep the deformed shape rectangular (γxy = 0)? E1 = 135 GPa, E2 = 9 GPa, G12 = 5 GPa, ν12 = 0.3. (b) Report the strains for this stress state.",
+   "kind": "change",
+   "style": "plain",
+   "page": "workspace",
+   "route": "read",
+   "live": {
+    "reading": {
+     "layup": {
+      "plies": [
+       "30"
+      ]
+     },
+     "zero": {
+      "along": "x",
+      "clean": true
+     },
+     "loads": {
+      "are": [
+       {
+        "quantity": "stress",
+        "component": "x",
+        "si": 20000000.0
+       },
+       {
+        "quantity": "stress",
+        "component": "y",
+        "si": -10000000.0
+       }
+      ]
+     },
+     "units": {
+      "clean": true
+     },
+     "asks": {
+      "are": [
+       "load_to_apply|stress",
+       "strain"
+      ]
+     }
+    },
+    "judge": "One angle measured from x, stresses on the edges, a shear to find"
+   },
+   "source": "made up for ADR-0232, 2026-12-22, in the manner of a course problem"
+  },
+  {
+   "ask": "Simply supported sandwich plate, one quarter model. A uniform normal pressure of 150 psi is applied on the plate. Face sheets: Ex = 9.0 x 10^6 psi; Ey = 3.5 x 10^6 psi; υxy = 0.3; Gxy = 1.7 x 10^6 psi. Core: Ex = 0.0; Gxz = 2.8 x 10^4 psi; Gyz = 1.1 x 10^4 psi. Asked: z deflection at C (inches), normal XX stress at C, shear stress at E. The sizes and the points are in the figure.",
+   "kind": "change",
+   "style": "terse",
+   "page": "workspace",
+   "route": "read",
+   "live": {
+    "reading": {
+     "size": {
+      "marked": [
+       "size_missing|elsewhere"
+      ]
+     },
+     "layup": {
+      "marked": [
+       "layup_missing|elsewhere|layup_not_read"
+      ]
+     },
+     "supports": {
+      "held": {
+       "all_edges": {
+        "deflection": "held",
+        "rotation": "free"
+       }
+      },
+      "marked": [
+       "in_plane_not_said"
+      ]
+     },
+     "loads": {
+      "are": [
+       {
+        "quantity": "pressure",
+        "si": 1034213.6
+       }
+      ],
+      "count": 1
+     },
+     "units": {
+      "clean": true
+     },
+     "places": {
+      "marked": [
+       "place_in_figure|elsewhere"
+      ]
+     },
+     "asks": {
+      "are": [
+       "deflection",
+       "stress"
+      ]
+     }
+    },
+    "judge": "A whole plate behind a quarter model, sheets with their own moduli, points C and E only in a figure"
+   },
+   "source": "made up for ADR-0232, 2026-12-22, in the manner of a solver's manual"
+  },
+  {
+   "ask": "Length (m) 0.3; Breadth (m) 0.15. Ply | Orientation (°) | Thickness (μm): 1 | 0.0 | 0.06; 2 | 60.0 | 0.06; 3 | -60.0 | 0.06. The model is fixed at the point A using a SPC card. A uniform longitudinal load per unit length Nx = 900 N/m acts on edges A-D and B-C. El 200.0 GPa; Et 8.0 GPa; Glt 5.0 GPa; υ12 0.3. Asked: midplane strains; ply failure index for Tsai-Wu.",
+   "kind": "change",
+   "style": "fragment",
+   "page": "workspace",
+   "route": "read",
+   "live": {
+    "reading": {
+     "size": {
+      "x_mm": 300,
+      "y_mm": 150
+     },
+     "layup": {
+      "plies": [
+       "0/60/-60"
+      ],
+      "marked": [
+       "face_assumed"
+      ]
+     },
+     "zero": {
+      "along": "x",
+      "marked": [
+       "zero_assumed"
+      ]
+     },
+     "supports": {
+      "held": {
+       "point": {}
+      },
+      "most": 1
+     },
+     "loads": {
+      "are": [
+       {
+        "quantity": "force_per_length",
+        "component": "x",
+        "si": 900
+       }
+      ],
+      "count": 1
+     },
+     "units": {
+      "marked": [
+       "ply_thickness_odd|doubt"
+      ]
+     },
+     "asks": {
+      "are": [
+       "strain",
+       "failure_index"
+      ]
+     }
+    },
+    "judge": "A ply table with ply 1 first, a thickness whose unit slipped, one fixed point that is no edge"
+   },
+   "source": "made up for ADR-0232, 2026-12-22, in the manner of a solver's manual"
+  },
+  {
+   "ask": "Length (m) 0.3; Breadth (m) 0.15. Ply | Orientation (°) | Thickness (μm): 1 | 0.0 | 0.06; 2 | 60.0 | 0.06; 3 | -60.0 | 0.06. \"The model is fixed at point A;\" \"a uniform longitudinal force per unit length (Nx) of 20.5 N/m, uniform transverse force per unit length (Ny) of 30.0 N/m and shear force per unit length (Nxy) of 4 N/m are applied.\" \"Bending moments per unit length (Mx = 0.5 N and My = -0.65 N) and torsional load per unit length (Txy = -0.2 N) are applied along the edges.\" Asked: failure index per ply (Tsai-Wu, Hill).",
+   "kind": "change",
+   "style": "fragment",
+   "page": "workspace",
+   "route": "read",
+   "live": {
+    "reading": {
+     "size": {
+      "x_mm": 300,
+      "y_mm": 150
+     },
+     "layup": {
+      "plies": [
+       "0/60/-60"
+      ]
+     },
+     "zero": {
+      "along": "x",
+      "marked": [
+       "zero_assumed"
+      ]
+     },
+     "supports": {
+      "held": {
+       "point": {}
+      },
+      "most": 1
+     },
+     "loads": {
+      "are": [
+       {
+        "quantity": "force_per_length",
+        "component": "xy",
+        "si": 4
+       },
+       {
+        "quantity": "moment_per_length",
+        "component": "x",
+        "si": 0.5
+       },
+       {
+        "quantity": "moment_per_length",
+        "component": "y",
+        "si": -0.65
+       },
+       {
+        "quantity": "moment_per_length",
+        "component": "xy",
+        "si": -0.2
+       }
+      ],
+      "count": 6
+     },
+     "units": {
+      "marked": [
+       "ply_thickness_odd|unit_does_not_fit|doubt"
+      ]
+     },
+     "asks": {
+      "are": [
+       "failure_index"
+      ]
+     }
+    },
+    "judge": "Moments per width printed in N, a twisting moment called a load, six loads"
+   },
+   "source": "made up for ADR-0232, 2026-12-22, in the manner of a solver's manual"
+  },
+  {
+   "ask": "Length (m) 0.3; Breadth (m) 0.15. Ply | Orientation (°) | Thickness (μm): 1 | 0.0 | 0.06; 2 | 60.0 | 0.06; 3 | -60.0 | 0.06. The model is pinned at point A. A uniform thermal load of 120 °C is applied throughout the domain. αl = 0.0; αt = 28.0 x 10^-6 per °C. Asked: midplane strains, ply failure index and reserve factor.",
+   "kind": "change",
+   "style": "fragment",
+   "page": "workspace",
+   "route": "read",
+   "live": {
+    "reading": {
+     "size": {
+      "x_mm": 300,
+      "y_mm": 150
+     },
+     "layup": {
+      "plies": [
+       "0/60/-60"
+      ]
+     },
+     "zero": {
+      "along": "x",
+      "marked": [
+       "zero_assumed"
+      ]
+     },
+     "supports": {
+      "held": {
+       "point": {}
+      },
+      "most": 1
+     },
+     "loads": {
+      "are": [
+       {
+        "quantity": "temperature_change",
+        "si": 120
+       }
+      ],
+      "count": 1
+     },
+     "asks": {
+      "are": [
+       "strain",
+       "failure_index"
+      ]
+     }
+    },
+    "judge": "One pinned point that is no edge, a temperature change"
+   },
+   "source": "made up for ADR-0232, 2026-12-22, in the manner of a solver's manual"
+  },
+  {
+   "ask": "Calculate the x-direction stiffness as Kx = 1/a11 where [a] = [A]^-1, for [45/-45/0]s and [452/0]s respectively.",
+   "kind": "change",
+   "style": "terse",
+   "page": "workspace",
+   "route": "read",
+   "live": {
+    "reading": {
+     "size": {
+      "marked": [
+       "thickness_missing"
+      ]
+     },
+     "layup": {
+      "plies": [
+       "45/-45/0/0/-45/45",
+       "45/45/0/0/45/45"
+      ],
+      "marked": [
+       "several"
+      ]
+     },
+     "zero": {
+      "along": "x",
+      "marked": [
+       "zero_assumed"
+      ]
+     },
+     "supports": {
+      "clean": true
+     },
+     "loads": {
+      "clean": true
+     },
+     "asks": {
+      "are": [
+       "stiffness|laminate_constants"
+      ]
+     }
+    },
+    "judge": "A stiffness asked by its formula for two layups, no load needed, no thickness given"
+   },
+   "source": "made up for ADR-0232, 2026-12-22, in the manner of a course problem"
+  },
+  {
+   "ask": "flat laminate 300 mm by 200 mm, three plies 0.8 mm each: 90, 0, 90 from the underside up. 0° fibres run parallel to the 200 mm side. On the edges x = 0 and x = 300 mm, w = 0 and v = 0 at every height; on y = 0 and y = 200 mm, w = 0 and u = 0. Pressure of 1,500 Pa on the upper face. What is w in the middle and σxx at the middle of the upper face (z = 1.2 mm)?",
+   "kind": "change",
+   "style": "plain",
+   "page": "workspace",
+   "route": "read",
+   "live": {
+    "reading": {
+     "size": {
+      "x_mm": 300,
+      "y_mm": 200
+     },
+     "layup": {
+      "plies": [
+       "90/0/90"
+      ],
+      "clean": true
+     },
+     "zero": {
+      "along": "y",
+      "clean": true
+     },
+     "supports": {
+      "held": {
+       "x_low": {
+        "deflection": "held",
+        "rotation": "free",
+        "normal": "free",
+        "along": "held"
+       },
+       "y_low": {
+        "deflection": "held",
+        "rotation": "free",
+        "normal": "free",
+        "along": "held"
+       }
+      },
+      "clean": true
+     },
+     "loads": {
+      "are": [
+       {
+        "quantity": "pressure",
+        "si": 1500
+       }
+      ],
+      "count": 1
+     },
+     "units": {
+      "clean": true
+     },
+     "places": {
+      "say": [
+       "1.2",
+       "middle|center"
+      ]
+     },
+     "asks": {
+      "are": [
+       "deflection",
+       "stress|ply_stress"
+      ]
+     }
+    },
+    "judge": "0 along the 200 mm side, which is y; supports as components, held at every height; a thousands comma; a height"
+   },
+   "source": "made up for ADR-0232, 2026-12-22"
+  },
+  {
+   "ask": "sheet 12 in x 8 in, built up from the bottom as 0.02 in of 0, 0.01 in of 90, 0.01 in of 90, 0.02 in of 0, 0 deg is along the 12 in edge. it is held around the whole boundry so it cant deflect but can rotate, and the edges are free to slide in plane. pressure on top varies as a half sine wave both ways with a peak of 3.5 psi. give me the transverse shear stress txz at x = 0, y = 4 in, z = 0 and the center deflection. E1 20 Msi E2 1.3 msi G12 0.8 msi nu12 .28",
+   "kind": "change",
+   "style": "typo",
+   "page": "workspace",
+   "route": "read",
+   "live": {
+    "reading": {
+     "size": {
+      "x_mm": 304.8,
+      "y_mm": 203.2
+     },
+     "layup": {
+      "plies": [
+       "0/90/90/0"
+      ],
+      "clean": true
+     },
+     "zero": {
+      "along": "x",
+      "clean": true
+     },
+     "supports": {
+      "held": {
+       "all_edges": {
+        "deflection": "held",
+        "rotation": "free",
+        "normal": "free",
+        "along": "free"
+       }
+      },
+      "clean": true
+     },
+     "loads": {
+      "are": [
+       {
+        "quantity": "pressure",
+        "si": 24131.65
+       }
+      ],
+      "count": 1
+     },
+     "units": {
+      "clean": true
+     },
+     "places": {
+      "say": [
+       "4 "
+      ]
+     },
+     "asks": {
+      "are": [
+       "stress|ply_stress",
+       "deflection"
+      ]
+     }
+    },
+    "judge": "Plies by their thickness, a sine pressure by its peak, supports in plain words, places in inches, with typing slips"
+   },
+   "source": "made up for ADR-0232, 2026-12-22"
+  },
+  {
+   "ask": "A 5 m wing with a carbon skin, two spars and ten ribs. Check it at 4 g.",
+   "kind": "off-topic",
+   "style": "plain",
+   "page": "workspace",
+   "route": "read",
+   "live": {
+    "reading": {},
+    "judge": "Not a flat plate: said so, with nothing read"
+   },
+   "source": "made up for ADR-0232, 2026-12-22"
+  },
+  {
+   "ask": "A sandwich panel 24 in long and 12 in wide has two face sheets of carbon tape, [0/45/-45/90]s, each face sheet 0.0416 in thick, bonded to a 0.75 in honeycomb core. All four edges are simply supported. The panel is pressed by 2.5 psi on one face. For the tape E1 = 19.5 Msi, E2 = 1.4 Msi, G12 = 0.7 Msi and v12 = 0.31; the core has a shear modulus of 22 ksi along its ribbon and 9 ksi across it. What is the deflection at the middle of the panel?",
+   "kind": "change",
+   "style": "jargon",
+   "page": "workspace",
+   "route": "read",
+   "live": {
+    "reading": {
+     "size": {
+      "sides_mm": [
+       609.6,
+       304.8
+      ],
+      "face_mm": 1.05664,
+      "core_mm": 19.05
+     },
+     "layup": {
+      "plies": [
+       "0/45/-45/90/90/-45/45/0"
+      ]
+     },
+     "supports": {
+      "held": {
+       "all_edges": {
+        "deflection": "held",
+        "rotation": "free"
+       }
+      }
+     },
+     "loads": {
+      "are": [
+       {
+        "quantity": "pressure",
+        "si": 17236.893
+       }
+      ],
+      "count": 1
+     },
+     "units": {
+      "clean": true
+     },
+     "asks": {
+      "are": [
+       "deflection"
+      ]
+     },
+     "material": {
+      "values": {
+       "E1": 134447767019.5,
+       "E2": 9652660210.6
+      }
+     }
+    },
+    "judge": "A sandwich: the face sheet's thickness and the core's each their own, neither a ply's nor the plate's; the core's soft moduli are not odd; one pressure"
+   },
+   "source": "made up for ADR-0232, 2026-12-22"
+  },
+  {
+   "ask": "Hybrid laminate [45g/0c/-45g/90c]s, where c stands for a carbon ply and g for a glass ply. Every ply is 0.14 mm. The plate is 150 mm x 100 mm, clamped on all edges, under a uniform pressure of 3 kPa. Find the maximum deflection.",
+   "kind": "change",
+   "style": "jargon",
+   "page": "workspace",
+   "route": "read",
+   "live": {
+    "reading": {
+     "size": {
+      "sides_mm": [
+       150,
+       100
+      ],
+      "ply_mm": 0.14
+     },
+     "layup": {
+      "plies": [
+       "45/0/-45/90/90/-45/0/45"
+      ],
+      "of": [
+       "g/c/g/c/c/g/c/g"
+      ]
+     },
+     "supports": {
+      "held": {
+       "all_edges": {
+        "deflection": "held",
+        "rotation": "held"
+       }
+      }
+     },
+     "loads": {
+      "are": [
+       {
+        "quantity": "pressure",
+        "si": 3000
+       }
+      ],
+      "count": 1
+     },
+     "asks": {
+      "are": [
+       "deflection"
+      ]
+     }
+    },
+    "judge": "A letter beside each angle names the ply's material: eight plies, glass and carbon in turn, never a count"
+   },
+   "source": "made up for ADR-0232, 2026-12-22"
+  },
+  {
+   "ask": "Flat panels, 305 mm long by 102 mm wide, were cut from 16-ply [±45/0/90]2s sheets and conditioned until they held 1.1 % of their weight in moisture. The loaded ends were clamped and the sides rested in knife edges. Each panel was loaded slowly in compression until it failed. The buckling load was found from the strains on the two faces, and the load at failure was recorded.",
+   "kind": "change",
+   "style": "jargon",
+   "page": "workspace",
+   "route": "read",
+   "live": {
+    "reading": {
+     "size": {
+      "sides_mm": [
+       305,
+       102
+      ]
+     },
+     "layup": {
+      "plies": [
+       "45/-45/0/90/45/-45/0/90/90/0/-45/45/90/0/-45/45"
+      ]
+     },
+     "supports": {
+      "held": {
+       "loaded_edges|short_edges": {
+        "deflection": "held",
+        "rotation": "held"
+       },
+       "unloaded_edges|long_edges": {
+        "deflection": "held",
+        "rotation": "free"
+       }
+      }
+     },
+     "units": {
+      "clean": true
+     },
+     "asks": {
+      "none": true,
+      "proposed": [
+       "buckling_load",
+       "failure_load"
+      ]
+     }
+    },
+    "judge": "A test told with no request: nothing is asked, and what it measured is offered; a share in percent is a unit like another; the load has no size"
+   },
+   "source": "made up for ADR-0232, 2026-12-22"
+  },
+  {
+   "ask": "The skin panel was tested in uniaxial compression. It is 400 mm by 250 mm with x along the 400 mm side, laid up as [0/90/45/-45/0]s with plies of 0.21043 mm, 0° along x. The compressive load was brought in through the two short ends, and at the point of interest it was Nx = 310.7 N/mm. The ends and the sides were simply supported and free to move in the plane. Find the ply stresses at the center.",
+   "kind": "change",
+   "style": "jargon",
+   "page": "workspace",
+   "route": "read",
+   "live": {
+    "reading": {
+     "size": {
+      "x_mm": 400,
+      "y_mm": 250,
+      "ply_mm": 0.21043
+     },
+     "zero": {
+      "along": "x",
+      "state": "read"
+     },
+     "loads": {
+      "are": [
+       {
+        "quantity": "force_per_length",
+        "component": "x",
+        "si": 310700,
+        "sense": "compression"
+       }
+      ],
+      "count": 1
+     },
+     "units": {
+      "clean": true
+     },
+     "asks": {
+      "are": [
+       "ply_stress|stress"
+      ]
+     }
+    },
+    "judge": "One load named three times, once with its number; decimals that hold a 1 and a 0 side by side are read as printed"
+   },
+   "source": "made up for ADR-0232, 2026-12-22"
+  },
+  {
+   "ask": "plate .41023 m x .2107 m, [0/90]2s, ply t=.1310 mm, E1=131.07 GPa E2=8.1035 GPa G12=4.1052 GPa nu12=.3107, ss all edges, q=1.105 kPa, max w?",
+   "kind": "change",
+   "style": "typo",
+   "page": "workspace",
+   "route": "read",
+   "live": {
+    "reading": {
+     "size": {
+      "sides_mm": [
+       410.23,
+       210.7
+      ],
+      "ply_mm": 0.131
+     },
+     "loads": {
+      "are": [
+       {
+        "quantity": "pressure",
+        "si": 1105
+       }
+      ],
+      "count": 1
+     },
+     "units": {
+      "clean": true
+     },
+     "asks": {
+      "are": [
+       "deflection"
+      ]
+     },
+     "material": {
+      "values": {
+       "E1": 131070000000,
+       "E2": 8103500000,
+       "G12": 4105200000,
+       "nu12": 0.3107
+      }
+     }
+    },
+    "judge": "Decimals that hold a 10 inside, each as printed"
+   },
+   "source": "made up for ADR-0232, 2026-12-22"
+  }
+ ]
+}

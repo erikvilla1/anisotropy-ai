@@ -209,6 +209,7 @@ test("a question about the design is answered from the design, any other from it
     assert.deepEqual([said.more[0], said.more.at(-1)], ["Designed: every region reaches 1.5.", "The walls weigh 5,554 g, from 4,474 g."]);
   }
   assert.equal(designPlanAnswer("Which layup did you choose?", one, MAP).heading, "[45/−45/0/0/90/0]s, 12 plies", "one region needs no name");
+  assert.equal(designPlanAnswer("Which layup did the design choose?", one, MAP).heading, "[45/−45/0/0/90/0]s, 12 plies", "the server's own answer step (ADR-0171 amendment 29)");
   const fell = designPlanAnswer("Which layup did you choose?", short, MAP);
   assert.match(fell.more[0], /^Fell short: the skins and spars \(W1 to W4\) reach 2\.57, below 4\.$/, "a layup that falls short says so");
   assert.equal(designPlanAnswer("What do the walls weigh now?", done, MAP).heading, "The walls weigh 5,554 g, from 4,474 g.");
