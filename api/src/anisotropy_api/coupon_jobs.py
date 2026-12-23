@@ -87,6 +87,10 @@ CHECK_TIMEOUT_S = 120.0  # a check is one `uv run` start and a model build; a Gm
 # A place read on a stored result (ADR-0181): one `uv run` start, the fields file read (tens of megabytes for a fine mesh round a
 # hole) and a few seconds for a hole's edge
 PLACE_TIMEOUT_S = 60.0
+# How many places are read at once, and how long one waits for its turn (ADR-0181 amendment 10): reading a fine plate's fields takes 2.6 GiB
+# for its seconds, so two and the server's own 1.6 GiB fit the hosted container's 8 GiB and four do not
+PLACES_AT_ONCE = 2
+PLACE_WAIT_S = 120.0
 PROGRESS = "progress.json"
 GATE = "gate"  # the file the tool waits for once it has named the coupon (--gate)
 GATE_GO = "go"
@@ -531,6 +535,7 @@ class CouponJobs:
         self.lock = threading.Lock()
         self.taking: uuid.UUID | None = None  # the job a solver is taking up: claimed, or about to be, and not yet among `jobs` (`take`)
         self.reports: dict[uuid.UUID, str] = {}  # the reports asked for in this process and not written: "writing" or "failed" (ADR-0064 amendment 3)
+        self.places = threading.BoundedSemaphore(PLACES_AT_ONCE)
         self.typesetting = threading.Lock()  # one report at a time: Tectonic takes a core of this container for its half minute
         # told as a job ends (its id and its state) and after a sweep stopped some (no id): the plans whose run the job was settle it
         # there (ADR-0144 amendment 2). None tells no one.
@@ -1715,10 +1720,16 @@ class CouponJobs:
     def place(self, job: Job, place: dict, quantity: str, timeout_s: float | None = None) -> dict:
         """A job's result read at a place named in words (ADR-0181): its fields file, as the run wrote it, asked of the studio tool's
         `place`, which prints {"answers": [...]} or {"refused": reason}. Nothing is solved again. KeyError while the job has no fields
-        yet, FileNotFoundError when they are gone, JobRefused when the tool fails, CheckTimedOut when it outlasts the time allowed."""
+        yet, FileNotFoundError when they are gone, JobRefused when the tool fails, CheckTimedOut when it outlasts the time allowed.
+        PLACES_AT_ONCE are read at a time and the rest wait their turn, so many people's questions together do not fill the memory."""
         fields = self.output_file(job, "fields")
-        done = self._studio(["place", str(fields), "--place", json.dumps(place), "--quantity", quantity], timeout_s or PLACE_TIMEOUT_S,
-                            user_email=job.user_email)
+        if not self.places.acquire(timeout=PLACE_WAIT_S):
+            raise CheckTimedOut("many results are being read just now; ask again in a minute")
+        try:
+            done = self._studio(["place", str(fields), "--place", json.dumps(place), "--quantity", quantity], timeout_s or PLACE_TIMEOUT_S,
+                                user_email=job.user_email)
+        finally:
+            self.places.release()
         try:
             found = json.loads(done.stdout) if done.returncode == 0 else None
         except json.JSONDecodeError:

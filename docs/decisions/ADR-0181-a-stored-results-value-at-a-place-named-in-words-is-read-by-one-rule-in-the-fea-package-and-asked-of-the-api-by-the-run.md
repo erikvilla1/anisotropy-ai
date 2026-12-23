@@ -1,6 +1,6 @@
 # ADR-0181: A stored result's value at a place named in words is read by one rule in the fea package, and asked of the API by the run
 
-- Status: Proposed; the chat and a plan's answer step read a question at a place through the model since amendment 1; a plate's centre and a height through the thickness since amendment 2; a height inside a ply read on the shear's parabola since amendment 6
+- Status: Proposed; the chat and a plan's answer step read a question at a place through the model since amendment 1; a plate's centre and a height through the thickness since amendment 2; a height inside a ply read on the shear's parabola since amendment 6; two places read at a time since amendment 10
 - Date: 2026-12-04
 - Decided by: Founder, 2026-12-02 ("our Ai in the software needs to be able to solve the benchmarks", on what the benchmarks examine); the reader's contract agreed among the benchmark runners on 2026-12-04 (one reader shared by every benchmark that reads a value at a place) | Drafted by: Claude Code
 - Related: [ADR-0001](ADR-0001-deterministic-engine.md) (every number is the engine's), [ADR-0051](ADR-0051-the-coupon-studio-a-browser-page-through-the-api-with-the-fea-package-computing-every-number.md) (the studio tool), [ADR-0099](ADR-0099-the-assistant-answers-a-question-about-a-result-by-reading-its-place-with-fixed-patterns-and-looking-the-value-up-in-the-results-the-page-shows.md) and [ADR-0100](ADR-0100-a-model-reads-a-loose-question-about-a-result-into-a-fixed-request-and-the-page-looks-the-values-up-the-model-is-shown-no-result-and-writes-none.md) (a question about a result), [ADR-0104](ADR-0104-behind-the-sign-in-a-run-a-job-its-files-and-a-coupon-are-their-owners-alone-a-stranger-is-answered-as-if-there-were-none-and-the-local-api-narrows-nothing.md) (a job is its owner's), [ADR-0107](ADR-0107-an-mcp-client-reaches-anisotropy-through-a-local-server-over-stdio-that-calls-the-api-it-solves-a-preview-and-starts-no-full-run-and-the-clients-model-writes-the-words.md) (the MCP server), [ADR-0169](ADR-0169-a-parts-surfaces-are-solved-in-calculix-as-composite-shells-on-a-mesh-cut-where-they-meet-the-plies-stacked-from-side-a-and-each-support-reaction-taken-from-the-elements-forces.md) (a part's points, placed during its solve); `fea/src/anisotropy_fea/places.py`, `fea/src/anisotropy_fea/fields.py`, `fea/tools/studio_tool.py`, `fea/tests/test_places.py`, `api/src/anisotropy_api/coupon_jobs.py`, `api/src/anisotropy_api/main.py`, `api/src/anisotropy_api/schemas.py`, `api/tests/test_places_api.py`, `lib/studio-api.ts`, `api/src/anisotropy_api/result_questions.py`, `lib/place-answer.ts`, `lib/chat-route.ts`, `components/studio/coupon-chat.tsx`, `components/studio/plan-card.tsx`, [ADR-0144](ADR-0144-one-planner-in-the-api-turns-an-engineers-sentence-into-a-plan-of-typed-tool-steps-the-server-checks-it-and-one-approval-applies-it-and-starts-the-run.md) (a plan's answer step)
@@ -163,3 +163,16 @@
 **Decision.** `planner.from_corner` is given the setup the plan's changes leave, so the size and the units are the ones the run will have.
 
 **Evidence.** `cd api && uv run pytest tests/test_plate_axes_and_fibres.py`.
+
+## Amendment 10, 2026-12-23 (two places are read at a time and the rest wait; not yet confirmed by the founder)
+
+**Context.** Each question of a place starts a program of its own that reads the whole fields file: 278 MB for a fine plate, up to 2.6 GiB of memory for some seconds. Thirty made-up people used a private copy of the site held to the hosted container's 2 processors and 8 GiB. When the first ten answers arrived, ten people asked at once: the memory filled (7.85 GiB) and the system stopped two of the readings, which their askers saw as a failure. It could as well have stopped the server itself.
+
+**Options.**
+1. *A larger container.* Rejected for now: a cost each month, and enough people asking together fill any size.
+2. *Read the place from a smaller file.* The better cure, and a larger change to what a run writes. Left for later.
+3. *Read two at a time, the rest waiting their turn (chosen).* Two readings and the server's own peak of 1.6 GiB fit. One reading at a quiet moment took 7 s and ten together took 19 to 32 s each, so turns should cost little time.
+
+**Decision.** Option 3: `coupon_jobs.PLACES_AT_ONCE` = 2. One that has waited `PLACE_WAIT_S` (120 s) is answered 504 and asked to try again in a minute.
+
+**Evidence.** `cd api && uv run pytest tests/test_places_api.py`: eight questions at once are read two at a time and all answered.
