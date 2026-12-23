@@ -126,7 +126,7 @@ def site(tmp_path, monkeypatch, empty_runs):
 
 def plate(site, who: str | None, **changes) -> uuid.UUID:
     rows = {**PLATE, "filled_by": who or "nobody", **changes}
-    return site.front.start("studio", {"values": "a digest"}, ["--run-by", "someone", "--no-pdf"], values=json.dumps(rows).encode(), user_email=who).id
+    return site.front.start("studio", {"values": "a digest"}, ["--run-by", "someone", "--no-pdf", "--every-test"], values=json.dumps(rows).encode(), user_email=who).id
 
 
 def part(site, who: str, step: bytes = b"ISO-10303-21;", **changes) -> uuid.UUID:
@@ -235,6 +235,22 @@ def test_thirty_people_with_one_plate_make_one_solve_and_each_has_their_own_job(
     assert [row.solve_reused for row in rows] == [False] + [True] * 29 and len({row.solve_key for row in rows}) == 1
     assert len({row.stored["fields"] for row in rows}) == 30 and not [row for row in rows if "solves/" in json.dumps(row.stored)]
     assert len(kept(site)) == 2 and not [who for who in people if who.encode() in b"".join(kept(site).values()) or who in "".join(kept(site))]
+
+
+@needs_test_database
+def test_a_plate_run_as_the_page_runs_it_is_filed_with_its_key(site, monkeypatch):
+    """Through the route a person's run takes, with the options it adds: the key is on the row, so the solve is one that is reused."""
+    monkeypatch.setattr(app.state, "coupon_jobs", site.front, raising=False)
+    monkeypatch.setattr(app.state, "access_verifier", access.verifier(AccessSettings(TEAM, AUDIENCE), key_for=key_for), raising=False)
+    client, ids = TestClient(app, headers={"X-Anisotropy-Actor": "test"}), []
+    for who in ("a@example.com", "b@example.com", "founder@example.com"):
+        filed = client.post("/v1/coupon-jobs", json={"values": PLATE, "run_by": "studio", "pdf": False}, headers={access.HEADER: token(email=who)})
+        assert filed.status_code == 202, filed.text
+        ids.append(uuid.UUID(filed.json()["job_id"]))
+    rows = [fetch_job(site.table, job_id) for job_id in ids]
+    assert rows[0].solve_key == rows[1].solve_key == reuse.plate_key(json.dumps(PLATE).encode()) and rows[2].solve_key is None
+    run_all(site, ids[:2])
+    assert len(solves(site)) == 1 and [fetch_job(site.table, job_id).solve_reused for job_id in ids[:2]] == [False, True]
 
 
 @needs_test_database

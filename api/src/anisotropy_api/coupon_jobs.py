@@ -726,7 +726,7 @@ class CouponJobs:
         try:
             insert_job(self.table, job_id=job_id, actor=actor, user_email=user_email, inputs=inputs, started_at=now, process=self.process,
                        project_id=project_id, state="queued", source=source, options=options,
-                       solve_key=None if values is None or "--every-test" in options else self._solve_key(user_email, lambda: reuse.plate_key(values)))
+                       solve_key=None if values is None else self._solve_key(user_email, lambda: reuse.plate_key(values)))
         except SQLAlchemyError as exc:
             raise JobRefused(f"the job could not be registered in the jobs table, so it was not queued: {str(exc).splitlines()[0]}") from exc
         return Job(job_id, actor, inputs, None, now, state="queued", user_email=user_email, project_id=project_id,
