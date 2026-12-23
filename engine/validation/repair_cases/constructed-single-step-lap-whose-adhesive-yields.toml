@@ -1,0 +1,35 @@
+title = "Analytical check: one step between adherends of one stiffness, worked to the load its yielding adhesive fails at"
+source = "Constructed analytical check, not a printed problem and not a design: a lap of one step, 45 mm long, between two 2 mm adherends of 70 GPa, bonded by a 0.2 mm layer that holds 35 MPa past its yield for a plastic shear strain of 0.4; round values of our own. The closed forms are validation/closed_forms.py `stepped_lap` for the elastic values and `yielding_balanced_lap` for the failure (the elastic middle and the two yielded lengths worked zone by zone, by symmetry)."
+units = "mm-MPa"
+
+[adhesive]
+shear_modulus = 800.0
+thickness = 0.2
+shear_strength = 35.0
+plastic_strain = 0.4
+
+[[steps]]
+length = 45.0
+outer_thickness = 2.0
+outer_modulus = 70000.0
+inner_thickness = 2.0
+inner_modulus = 70000.0
+
+[applied]
+load = 300.0
+
+[yielding]
+state = "failure"
+
+[expected]
+tolerance = 1e-9
+lambda_length = [10.757057484]
+shared_forces = [150.0]
+boundary_forces = [0.0, 300.0]
+shear_at_ends = [[35.8583854268, 35.8583854268]]
+peak_shear = 35.8583854268
+adherend_stresses = [[150.0, 150.0]]
+elastic_limit_load = 292.81853812
+failure_load = 1283.41860512
+yielded_lengths = [14.3151263228, 14.3151263228]
+still_elastic = 16.3697473544

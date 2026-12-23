@@ -3131,7 +3131,8 @@ class JointRequest(Contract):
 class JointAnswer(Contract):
     """A bonded joint worked by hand (ADR-0184): the table as the engine read it and `joint_report` in its units: for each adhesive, the
     joint under the load stated and at the adhesive's elastic limit load, with the shear stress at the stations and each adherend's
-    force at every step boundary."""
+    force at every step boundary; an adhesive with its plastic strain stated also at the load it fails at, with its strain and the lengths
+    that have yielded (amendment 21)."""
 
     run_id: str | None = None
     engine_version: str

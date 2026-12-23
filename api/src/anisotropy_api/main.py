@@ -4503,6 +4503,13 @@ JOINTS = "/v1/joints/analyze"
 UNSOLVABLE_JOINT = "These values do not give a finite, solvable joint. Check the values and their units."
 
 
+def _joint_headline(report: dict[str, Any]) -> list[dict[str, Any]]:
+    """Each adhesive's headline numbers, for a record: its elastic limit load, the load it fails at where it is worked to it, and its
+    largest shear stress under the load stated, at its failure when that load is past it, or at its elastic limit with no load."""
+    return [{"name": a["name"], "elastic_limit_load": a["elastic_limit_load"], **({"elastic_limit_shear": a["elastic_limit_shear"]} if "elastic_limit_shear" in a else {}), **({"failure_load": a["failure_load"]} if "failure_load" in a else {}),
+             "peak_shear": (a["at_load"] or (a["at_failure"] if a.get("past_failure") is not None else a["at_limit"]))["peak_shear"]} for a in report["adhesives"]]
+
+
 @app.post(JOINTS, response_model=JointAnswer)
 def analyze_joint_endpoint(problem: JointRequest, actor: Actor, request: Request, response: Response) -> JointAnswer:
     """A bonded joint worked by hand (ADR-0184): the table read by the engine's own rules, and each adhesive's answer under the load stated
@@ -4518,8 +4525,7 @@ def analyze_joint_endpoint(problem: JointRequest, actor: Actor, request: Request
             else UNSOLVABLE_JOINT
         run_id = _record(request, actor, problem, error=detail)
         raise HTTPException(status_code=422, detail=detail, headers=_run_header(run_id)) from exc
-    headline = [{"name": a["name"], "elastic_limit_load": a["elastic_limit_load"],
-                 "peak_shear": (a["at_load"] or a["at_limit"])["peak_shear"]} for a in report["adhesives"]]
+    headline = _joint_headline(report)
     run_id = _record(request, actor, problem, response={"units": report["units"], "steps": len(data["steps"]), "adhesives": headline})
     if run_id is not None:
         response.headers[RUN_ID_HEADER] = str(run_id)
@@ -5590,8 +5596,7 @@ def approve_a_joint_plan(plan_id: uuid.UUID, approval: JointApproveRequest, acto
 def _joint_approval_summary(body: BaseModel) -> dict[str, Any]:
     """A joint approval's record: the plan as it then stands, the joint's table, and each adhesive's headline, never its stations."""
     kept = body.model_dump(mode="json", exclude={"run_id", "report"})
-    kept["adhesives"] = [{"name": a["name"], "elastic_limit_load": a["elastic_limit_load"], "peak_shear": (a["at_load"] or a["at_limit"])["peak_shear"]}
-                         for a in body.report["adhesives"]]
+    kept["adhesives"] = _joint_headline(body.report)
     return kept
 
 
