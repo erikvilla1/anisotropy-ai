@@ -79,6 +79,11 @@ else:
 if args.keep and not (base / "keep-nothing").exists():
     pathlib.Path(args.keep).mkdir()
     (pathlib.Path(args.keep) / "fields.json").write_text(json.dumps({"answer": answer}))
+    (pathlib.Path(args.keep) / "kept.json").write_text(json.dumps({"model": "a digest"}))
+while (base / "drawings").exists():  # the drawings and the package, after the solve is left
+    time.sleep(0.01)
+if (base / "fail-late").exists():
+    end(status="stopped", message="the drawings stopped")
 end(status="done", message=f"answer {answer}", coupon="M1-PLT-L1", attempt=str(run.parent), outputs={"fields": str(run / "fields.json")})
 '''
 
@@ -234,7 +239,31 @@ def test_thirty_people_with_one_plate_make_one_solve_and_each_has_their_own_job(
     rows = [fetch_job(site.table, job_id) for job_id in ids]
     assert [row.solve_reused for row in rows] == [False] + [True] * 29 and len({row.solve_key for row in rows}) == 1
     assert len({row.stored["fields"] for row in rows}) == 30 and not [row for row in rows if "solves/" in json.dumps(row.stored)]
-    assert len(kept(site)) == 2 and not [who for who in people if who.encode() in b"".join(kept(site).values()) or who in "".join(kept(site))]
+    assert len(kept(site)) == 3 and not [who for who in people if who.encode() in b"".join(kept(site).values()) or who in "".join(kept(site))]
+
+
+@needs_test_database
+@pytest.mark.parametrize("ending", ["done", "stopped"])
+def test_a_solve_is_taken_while_the_job_that_made_it_still_draws(site, ending):
+    """ADR-0234 amendment 1: whoever waits takes the solve once it is made, and it stands whatever becomes of the first job's drawings."""
+    (site.folder / "drawings").touch()
+    first, second = plate(site, "a@example.com"), plate(site, "b@example.com")
+    assert site.solvers[0].take(first) is not None
+    deadline = time.monotonic() + 30
+    while not reuse.is_kept(site.store, fetch_job(site.table, first).solve_key):
+        assert time.monotonic() < deadline
+        time.sleep(0.02)
+    if ending == "stopped":
+        (site.folder / "fail-late").touch()
+    assert site.solvers[1].take(second) is not None and fetch_job(site.table, first).state == "running"
+    (site.folder / "drawings").unlink()
+    run_all(site, [])
+    assert solves(site) == ["a@example.com"] and fetch_job(site.table, first).state == ending and fetch_job(site.table, second).solve_reused
+
+
+def test_the_run_tool_and_the_api_name_a_whole_solve_alike():
+    tool = (reuse.ROOT / "fea/src/anisotropy_fea/kept_solve.py").read_text(encoding="utf-8")
+    assert f'MANIFEST = "{reuse.WHOLE}"' in tool and f'USED = "{reuse.USED}"' in tool
 
 
 @needs_test_database
