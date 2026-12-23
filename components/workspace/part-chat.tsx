@@ -26,7 +26,7 @@ import { PartPlanCard } from "./part-plan";
 import { StageCard } from "./stage-card";
 
 type Entry =
-  /** said before the part was opened again (ADR-0234), in the words it had */
+  /** said before the part was opened again (ADR-0235), in the words it had */
   | KeptWordsEntry
   /** a message sent; `pages` when it was answered from our pages rather than planned */
   | { id: number; role: "user"; text: string; pages?: true }

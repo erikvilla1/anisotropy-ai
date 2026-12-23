@@ -45,7 +45,7 @@ type Entry =
   | { id: number; role: "problem"; title: string; text: string }
   | KeptWordsEntry;
 
-/** An entry said before, as the talk goes on from it (ADR-0234). */
+/** An entry said before, as the talk goes on from it (ADR-0235). */
 function entryBack(e: Entry): Entry | null {
   if (e.role === "plan") return { ...e, flow: flowBack(e.flow, "joint") };
   if (e.role === "request") return { ...e, flows: flowsBack(e.flows, "joint") };

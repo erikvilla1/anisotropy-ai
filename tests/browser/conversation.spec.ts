@@ -3,7 +3,7 @@ import { test, expect, type Browser, type BrowserContext, type Page } from "@pla
 import { hydrated } from "./hydrated";
 import { pageErrors } from "./page-errors";
 
-/** Conversations kept on the server (ADR-0234), with the API played: each person's own conversations, refused to anyone else as the API
+/** Conversations kept on the server (ADR-0235), with the API played: each person's own conversations, refused to anyone else as the API
  * refuses them (api/tests/test_conversations.py), and the joint and the repair answered from the engine's own answers. A browser context
  * is one browser; two contexts on one account are one person at two computers. With CONVERSATIONS_LIVE=1 the calls go to the real API
  * instead (api/tests/two_accounts.py), which tells the accounts apart by the header sent here. */

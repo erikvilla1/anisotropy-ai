@@ -32,7 +32,7 @@ export type KeptPlies = { repair: RepairDescription; run: RepairPliesJob; finer:
 /** Whether a ply run is still under way: the page looks at it again. */
 export const pliesUnderWay = (job: RepairPliesJob | null): boolean => job !== null && (job.state === "queued" || job.state === "running");
 
-/** A repair's values as its conversation keeps them (ADR-0234): the repair file's table, and the last solve, followed bond and ply run,
+/** A repair's values as its conversation keeps them (ADR-0235): the repair file's table, and the last solve, followed bond and ply run,
  * each with the repair it was made of. */
 export type RepairValues = { repair: RepairDescription; solve: KeptSolve | null; bond: KeptBond | null; plies: KeptPlies | null };
 
@@ -63,7 +63,7 @@ export function keptRepairValues(value: unknown): RepairValues | null {
   return repair && { repair, solve: keptSolve(value.solve), bond: keptBondOf(value.bond), plies: keptPliesOf(value.plies) };
 }
 
-/** The one repair this browser held, with its runs, before each conversation had its own (ADR-0234), made the first conversation. */
+/** The one repair this browser held, with its runs, before each conversation had its own (ADR-0235), made the first conversation. */
 export function legacyRepair(): { values: unknown; name: string } | null {
   const read = (key: string): unknown => { try { return JSON.parse(browserStorage()?.getItem(key) ?? "null"); } catch { return null; } };
   const values = keptRepairValues({ repair: read(REPAIR_STORAGE_KEY), solve: read(REPAIR_SOLVE_KEY), bond: read(REPAIR_BOND_KEY), plies: read(REPAIR_PLIES_KEY) });
@@ -143,7 +143,7 @@ export type RepairContextValue = {
 const RepairContext = createContext<RepairContextValue | null>(null);
 
 /** The repair the page edits and the engine's answers to it, shared by the steps, the drawings and the words beside them (ADR-0135).
- * The repair is its conversation's (ADR-0234), as its repair file's table, kept with it on every change. Every change is worked by hand again once the typing settles; an
+ * The repair is its conversation's (ADR-0235), as its repair file's table, kept with it on every change. Every change is worked by hand again once the typing settles; an
  * answer that comes back for an older description than the newest is dropped. The slice is solved when asked, and its answer is kept
  * with the description it was solved for, so the page says when the two no longer belong together; the bond followed until it lets
  * go (ADR-0140) is kept the same way. The run with the plies damaging (ADR-0141) takes minutes, so it is a job: the page starts it, keeps

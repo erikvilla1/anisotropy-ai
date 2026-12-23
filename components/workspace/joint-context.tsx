@@ -13,7 +13,7 @@ import { useConversation } from "./conversation";
 /** How long the page waits after the last change before it asks the engine, as the repair's page does (ADR-0135). */
 export const JOINT_SETTLE_MS = 350;
 
-/** The one joint this browser held before each conversation had its own (ADR-0234), made the first conversation. */
+/** The one joint this browser held before each conversation had its own (ADR-0235), made the first conversation. */
 export function legacyJoint(): { values: unknown; name: string } | null {
   try {
     const kept = readKeptJoint(browserStorage()?.getItem(JOINT_STORAGE_KEY) ?? null);
@@ -61,7 +61,7 @@ export type JointContextValue = {
 const JointContext = createContext<JointContextValue | null>(null);
 
 /** The joint the page edits and the engine's answer to it (ADR-0184), shared by the model tree, the drawing and the words beside them.
- * The joint is its conversation's (ADR-0234): read from it once it is open and kept with it on every change. Every change is worked by hand again once the typing settles, and an answer that comes back for an
+ * The joint is its conversation's (ADR-0235): read from it once it is open and kept with it on every change. Every change is worked by hand again once the typing settles, and an answer that comes back for an
  * older table than the newest is dropped. */
 export function JointProvider({ apiBaseUrl, children }: { apiBaseUrl: string; children: ReactNode }) {
   const [joint, setJointState] = useState<JointTable>(EXAMPLE_JOINT);

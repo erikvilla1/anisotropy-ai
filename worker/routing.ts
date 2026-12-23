@@ -53,6 +53,7 @@ export const CONTAINER_VARIABLES = [
   "ANISOTROPY_AGENTS_PLAN", "ANISOTROPY_PLATES_ON_MODEL", "ANISOTROPY_START_ON_MODEL",
   "ANISOTROPY_GIT_COMMIT",
   "ANISOTROPY_SOLVER_MEMORY_GIB", // the memory of a solver container: the setup check and the run both bound the second solver by it (ADR-0064 amendment 5)
+  "ANISOTROPY_REUSE_SOLVES", // "on": an identical solve is made once; the API files the key and the solvers keep and take solves by it (ADR-0234)
 ] as const;
 
 export type ContainerVariable = (typeof CONTAINER_VARIABLES)[number];

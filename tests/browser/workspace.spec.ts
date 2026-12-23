@@ -343,7 +343,7 @@ test("FEA answers a question before anything is set up, and is set up as a coupo
   await expect(page.getByTestId("ws-rail").getByTestId("tension-screen")).toBeVisible(); // set up in place: same project, same name
   await expect(page.getByTestId("project-name")).toHaveValue("Coupons for the class");
   const chat = page.getByTestId("coupon-chat");
-  await expect(chat.locator(".chat-user").first()).toHaveText("What is a mesh convergence study?"); // the talk goes on in the project it set up (ADR-0234)
+  await expect(chat.locator(".chat-user").first()).toHaveText("What is a mesh convergence study?"); // the talk goes on in the project it set up (ADR-0235)
   await expect(chat.locator(".chat-user").filter({ hasText: "I want to test some coupons" })).toHaveCount(1); // once
   await expect(chat.getByTestId("chat-set-up")).toBeVisible();
   await expect(chat.getByTestId("chat-question")).toHaveAttribute("data-step", "material"); // the message said no more, so it is not read again

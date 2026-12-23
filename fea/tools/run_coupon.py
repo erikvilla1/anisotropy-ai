@@ -56,6 +56,7 @@ from anisotropy_fea.case_pages import ATTEMPT_ROW, CasePageError, fill, page_blo
 from anisotropy_fea.checks import setup_checklist
 from anisotropy_fea.femodel import build_model
 from anisotropy_fea.fields import run_answer
+from anisotropy_fea.kept_solve import Kept, keep, kept_solve, model_digest
 from anisotropy_fea.intake import VALUES_SUFFIX, IntakeError, convert, gauge_probes, read_input, values_of_spec
 from anisotropy_fea.preview import preview_data
 from anisotropy_fea.qa import qa_record, run_checks
@@ -93,6 +94,7 @@ SETUP_KEYS = ("checklist", "preview", "values")  # that folder's files by key: k
 TWIN_STEPS = ("CalculiX", "the CalculiX record")  # the second solver's check: its failure leaves our engine's result standing (ADR-0064 amendment 4)
 NOT_RUN = "the second solver's check not run"  # how a result without that check begins; the page reads these words (lib/studio-copy.ts)
 KILLED = re.compile(r"\(exit -9\)|exit -9\b|code (?:-9|137)\b|SIGKILL")  # a solver the system stopped: on our host, past its memory (gap 7 of B02)
+KEPT_STEPS = {"our engine": "kernel", "CalculiX": "calculix", FOLLOWED_STAGE: FOLLOWED}  # the solvers' steps a kept solve stands in for, by its part (ADR-0234)
 GATE_GO = "go"  # the word at the gate that lets a held run go on
 GATE_POLL_S = 0.1
 GATE_WAIT_S = 600.0  # a held run that hears nothing in this long is refused: whatever was to answer has gone
@@ -445,17 +447,18 @@ def settle_bending(spec: Path, progress: Progress) -> dict | None:
     return study
 
 
-def settle_plate(spec: Path, progress: Progress) -> dict | None:
+def settle_plate(spec: Path, progress: Progress, kept: Kept | None = None) -> dict | None:
     """A plate's mesh refined until its answer and its largest deflection settle (ADR-0030 amendment 17), by our engine alone, before the
     decks, as a bending coupon's is (`settle_bending`): the main spec then states the columns and rows the study settled on, or the
-    finest the element limit allows when it did not. The twin keeps the mesh as built. None for any other model."""
+    finest the element limit allows when it did not. The twin keeps the mesh as built. None for any other model. The study of a kept
+    solve of the same model is that solve's (ADR-0234)."""
     loaded = load_spec(spec)
     if not plate_study.applies(loaded) or follows_shape(loaded):
         return None
     at = progress.stages.index("the decks")
     progress.stages = (*progress.stages[:at], PLATE_STAGE, *progress.stages[at:])
     progress.start(PLATE_STAGE)
-    study = plate_study.settle(loaded)
+    study = kept.plate_study if kept is not None and kept.plate_study is not None else plate_study.settle(loaded)
     what = "the peak stress along the fibres" if study.get("on") == "peak" else "the answer"
     for entry in study["solves"]:
         print(f"  {entry['nx']} columns, {entry['ny']} rows, {entry['elements']:,} elements: {'peak stress' if study.get('on') == 'peak' else 'factor'} "
@@ -555,11 +558,14 @@ def start_ahead(twin: Path, folder: Path) -> None:
         print(f"CalculiX was not started ahead: {str(exc).splitlines()[0]}")
 
 
-def mesh_study(name: str, out: Path, spec: Path, progress: Progress) -> Path | None:
+def mesh_study(name: str, out: Path, spec: Path, progress: Progress, kept: Kept | None = None) -> Path | None:
     """After the result (ADR-0064 amendment 3): the mesh convergence study, written into the fields the result shows; returns its file,
     or None when it was not written. A reading beside the result, never a reason to stop the run (ADR-0068)."""
     study, fields = out / "kernel" / f"{name}-convergence.json", out / "kernel" / f"{name}-fields.json"
     progress.start("the mesh study")
+    if kept is not None and study.is_file():  # laid in with the solve, and in its fields already (ADR-0234)
+        progress.made(convergence=study, fields=fields)
+        return study
     try:
         script("the mesh study", [str(paths.FEA / "tools/convergence_study.py"), str(spec), "--out", str(study)], paths.FEA)
     except StepFailed as exc:
@@ -604,9 +610,11 @@ def report_source(name: str, target: Path) -> Path:
 
 
 def run(source: str, run_by: str, machine: str | None = None, replace: bool = False, pdf: bool = True, theory: bool = True,
-        progress: Progress | None = None, gate: Path | None = None) -> Outcome:
+        progress: Progress | None = None, gate: Path | None = None, keep_in: Path | None = None, kept_in: Path | None = None) -> Outcome:
     """Every step for one coupon, from a filled-in form (.xlsx), a values file (.json) or the name of a coupon that has its specs.
-    With `gate`, the run waits there once the coupon is named, before the decks and the attempt (`wait_at_gate`)."""
+    With `gate`, the run waits there once the coupon is named, before the decks and the attempt (`wait_at_gate`). A plate's solve is
+    left in `keep_in` for the next identical run, and taken from `kept_in` when that holds the solve of this very model (ADR-0234): the
+    solvers' steps then lay its files in, and every other step runs as ever."""
     progress = progress or Progress(None)
     day = date.today().isoformat()
     version = calculix()
@@ -636,7 +644,10 @@ def run(source: str, run_by: str, machine: str | None = None, replace: bool = Fa
         quality = element_quality(model.mesh.xy, model.mesh.corners)
     hole = settle_hole(spec, progress)  # before the decks, so every file of the run is on the rows it settled on (ADR-0030 amendment 13)
     bend = settle_bending(spec, progress)  # before the decks too, so every file of the run is on the mesh it settled on (amendment 16)
-    plate = settle_plate(spec, progress)  # and a plate's (amendment 17)
+    is_plate = load_spec(spec).kind == "plate"
+    digest = model_digest(spec, twin) if is_plate and (keep_in is not None or kept_in is not None) else None
+    kept = None if digest is None else kept_solve(kept_in, digest)
+    plate = settle_plate(spec, progress, kept)  # and a plate's (amendment 17)
     progress.start("the decks")
     for path in (spec, twin):
         for line in regenerate(path, ccx=True):
@@ -726,9 +737,9 @@ def run(source: str, run_by: str, machine: str | None = None, replace: bool = Fa
     # gives it and is not started (amendment 5); a followed plate's answer is CalculiX's own, and its own limits judge it (ADR-0142)
     over = None if followed else twin_too_large(model.mesh.element_count, len(full_angles(load_spec(spec))))
     not_run = None if over is None else too_large_why(*over)
-    if over is None:
+    if over is None and kept is None:
         start_ahead(twin, out / "calculix")  # CalculiX beside our engine; its step collects it (ADR-0056 amendment 11)
-    else:
+    elif over is not None:
         print(f"CalculiX is not started: {too_large_why(*over)} ({MACHINE_MEMORY_VARIABLE}); our engine's result stands without the "
               "second solver's check", flush=True)
     try:
@@ -737,8 +748,16 @@ def run(source: str, run_by: str, machine: str | None = None, replace: bool = Fa
                 continue  # no record of a solver that did not finish
             progress.start(step)
             try:
-                script(step, args, paths.FEA)
-                if step == "the CalculiX record":
+                laid = False
+                if kept is not None and step in KEPT_STEPS:
+                    try:
+                        kept.lay_in(KEPT_STEPS[step], out, name, spec, twin)
+                        laid = True
+                    except OSError:  # a file of it cannot be read or written: this model is solved here from this step on
+                        kept = None
+                if not laid:
+                    script(step, args, paths.FEA)
+                if step == "the CalculiX record" and kept is None:  # a kept solve's fields hold them already
                     beside(out / "kernel" / f"{name}-fields.json", record, twin)  # CalculiX's numbers into the fields the result shows (ADR-0030 amendment 6)
             except StepFailed as exc:
                 if followed or step not in TWIN_STEPS:  # our engine's failure is the result's; a followed plate's answer is CalculiX's own (ADR-0142)
@@ -766,12 +785,23 @@ def run(source: str, run_by: str, machine: str | None = None, replace: bool = Fa
     progress.result, result_at = result, time.perf_counter()
     progress.made(**{key: path for key, _, path in answer})
     print(f"\nResult: attempt {number:02d} of {name}: {result}." + ("" if followed else " The mesh study, the drawings and the package follow."), flush=True)
+    def keep_solve() -> None:
+        """This plate's solve left for the next identical run, once every solver it needs has run on it."""
+        if keep_in is None or digest is None or kept is not None or (not_run is not None and over is None):
+            return
+        try:
+            keep(keep_in, out, name, spec, twin, digest, plate)
+        except OSError as exc:  # the disk's: the run stands, and the next one solves its own
+            print(f"the solve was not kept: {exc.strerror}", flush=True)
+
     if followed:  # the mesh study and the report are our linear kernel's: beside a followed answer they would describe another one
         progress.start("the outputs")
+        keep_solve()
         opens, documents, delivered = [], FOLLOWED_DOCUMENTS, None
     else:
-        study = mesh_study(name, out, spec, progress)
+        study = mesh_study(name, out, spec, progress, kept)
         if study is not None:
+            keep_solve()
             answer.append(("convergence", "our engine: the mesh convergence study", study))
         qa = write_qa(out / "qa.json", checklist, record, study, not_run, fields=out / "kernel" / f"{name}-fields.json", hole=hole,
                       bend=bend, plate=plate)  # the linear answer's checks, as the study's (ADR-0137)
@@ -917,13 +947,15 @@ def main() -> None:
     parser.add_argument("--gate", type=Path, default=None, help="once the coupon is named, wait for this file before the attempt: 'go' goes on, other text refuses")
     parser.add_argument("--every-test", action="store_true", help="offer every test for this run, as ANISOTROPY_ALL_TESTS=on does for the machine "
                         "(ADR-0089 amendment 5: the API passes it for a founder's sign-in); the steps this run starts inherit it")
+    parser.add_argument("--keep", type=Path, default=None, help="leave a plate's solve in this folder for the next identical run (ADR-0234)")
+    parser.add_argument("--kept", type=Path, default=None, help="take a plate's solve from this folder when it is of the same model (ADR-0234)")
     args = parser.parse_args()
     if args.every_test:  # for this run and the steps it starts, which inherit the environment
         os.environ[enabled.ALL_TESTS_VARIABLE] = "on"
     progress = Progress(args.progress)
     try:
         done = run(args.source, args.run_by, args.machine, args.replace, pdf=not args.no_pdf, theory=not args.no_theory, progress=progress,
-                   gate=args.gate)
+                   gate=args.gate, keep_in=args.keep, kept_in=args.kept)
     except StepFailed as exc:
         progress.finish()
         write_result(args.result, "stopped", f"stopped at {exc}", exc.coupon, exc.attempt, progress.outputs)

@@ -168,6 +168,6 @@
 
 **Context.** A draft starts from the example repair. The CAD page held one repair, so it asked whether to start from the example or change the one held.
 
-**Decision.** A draft begins a new conversation ([ADR-0234](ADR-0234-a-conversation-is-kept-on-the-server-with-the-joint-or-patch-it-is-about-and-only-the-person-who-had-it-can-open-it.md)), which starts on the example. The repair held before stays in its own, so the question is gone.
+**Decision.** A draft begins a new conversation ([ADR-0235](ADR-0235-a-conversation-is-kept-on-the-server-with-the-joint-or-patch-it-is-about-and-only-the-person-who-had-it-can-open-it.md)), which starts on the example. The repair held before stays in its own, so the question is gone.
 
 **Evidence.** `tests/browser/draft.spec.ts`.

@@ -13,7 +13,7 @@ function when(at: string): string {
   return then.toLocaleDateString("en-US", { month: "short", day: "numeric", ...(then.getFullYear() === today.getFullYear() ? {} : { year: "numeric" }) });
 }
 
-/** The head of a chat that has conversations (ADR-0234): its title, a new conversation, and the ones before, each opened or deleted.
+/** The head of a chat that has conversations (ADR-0235): its title, a new conversation, and the ones before, each opened or deleted.
  * `what` names what each one holds, a joint or a repair. */
 export function ConversationHead({ title, what }: { title: string; what: string }) {
   const { opened, id, kept, notice, list, readList, open, remove } = useConversation();

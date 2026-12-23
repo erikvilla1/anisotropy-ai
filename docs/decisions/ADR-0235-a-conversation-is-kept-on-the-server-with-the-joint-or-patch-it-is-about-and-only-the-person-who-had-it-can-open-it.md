@@ -1,4 +1,4 @@
-# ADR-0234: A conversation is kept on the server with the joint or patch it is about, and only the person who had it can open it
+# ADR-0235: A conversation is kept on the server with the joint or patch it is about, and only the person who had it can open it
 
 - Status: Proposed
 - Date: 2026-12-23
@@ -26,7 +26,7 @@ laminate, a wing and a part are projects on the server already (ADR-0062 part 6,
 
 Option 3.
 
-- **One row a conversation** (`conversations`, migration 0039): what it is about, its name, and its content as the page states it: the
+- **One row a conversation** (`conversations`, migration 0040): what it is about, its name, and its content as the page states it: the
   entries said, oldest first, and a joint's or a patch's values. It is kept as the JSON written, keys in the page's order, because a
   page matches a plan to the joint it left by that text.
 - **The owner is a project's owner**: the signed-in email behind Cloudflare Access, the actor locally. Anyone else is answered 404, the
