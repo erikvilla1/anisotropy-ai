@@ -5,6 +5,7 @@ Notable changes, newest first. Dates are YYYY-MM-DD. Engine versions follow `eng
 ## [Unreleased]
 
 ### Added
+- Identical plates and parts can be solved once, with each person filed their own copy under their own job (ADR-0234, migration 0039, proposed; switched off by `ANISOTROPY_REUSE_SOLVES`). Two solves are identical only when every input but who, when and the notes is the same and the solver's code is the same; the people waiting for the same solve wait for the one that runs, and if it fails the next in line solves it.
 - A plate problem typed at the start box is first shown as it was read, before anything is solved (ADR-0233, proposed): the plate drawn with its supports, loads and 0° direction, its plies, and each field beside the words it came from, with what is assumed or missing marked and settled by a pick or in words. One Confirm sets the plate up, runs it and answers each question at its place.
 - A plate or laminate problem stated in words can be read into its size, plies, 0° direction, supports, loads, units, places and questions, each with the words it came from and with what is assumed, missing or in doubt marked (ADR-0232, proposed): a new agent with one call, code that checks every quote and number, and a bank graded field by field.
 - A plate whose sizes carry their axes ("long (x)", "wide (y)") is drafted with each size on the side its axis names, and the step says why (ADR-0163 amendment 10, proposed); such a statement got no draft.

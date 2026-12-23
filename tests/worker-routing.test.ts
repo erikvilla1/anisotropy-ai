@@ -37,6 +37,12 @@ test("the container receives the set, non-blank variables the API reads, and not
   }
 });
 
+test("the switch that makes identical solves once reaches the API's container, which files the key, and the solvers, which read it (ADR-0234)", () => {
+  const set = { ANISOTROPY_REUSE_SOLVES: "on", DATABASE_URL: "postgresql://u:p@h/db" };
+  assert.equal(containerEnvironment(set).ANISOTROPY_REUSE_SOLVES, "on");
+  assert.equal(solverEnvironment(set).ANISOTROPY_REUSE_SOLVES, "on");
+});
+
 test("the orchestrator's switch and its cost cap reach the API's container and never a solver's (ADR-0191 amendment 9)", () => {
   const set = { ANISOTROPY_ORCHESTRATOR: "on", ANISOTROPY_ORCHESTRATOR_COST_CAP_USD: "0.30", DATABASE_URL: "postgresql://u:p@h/db" };
   const api = containerEnvironment(set);
