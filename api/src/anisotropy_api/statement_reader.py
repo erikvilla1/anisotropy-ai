@@ -280,9 +280,12 @@ class _Judge:
             found.setdefault((entry["of"], entry["what"]), []).append((got, entry))
             also = f" ({entry['also_value']} {entry['also_unit']})" if entry["also_value"].strip() else ""
             to = f" to {entry['to']}" if got.to is not None else ""
-            of = f" times the {entry['times_of']}" if entry["times_of"] != "none" else ""
+            share = got.known is not None and got.known.measures == "share"
+            after = f" {entry['unit']}" if entry["unit"] else ""
+            if entry["times_of"] != "none":
+                after += f" {'of' if share else 'times'} the {entry['times_of']}"
             only = f", for {entry['only_for']}" if entry["only_for"].strip() else ""
-            shown.line(f"{name.capitalize()} {entry['value']}{to}{of}{' ' + entry['unit'] if entry['unit'] else ''}{also}{only}", entry["quote"])
+            shown.line(f"{name.capitalize()} {entry['value']}{to}{after}{also}{only}", entry["quote"])
             if got.to is not None:
                 shown.flag("several", f"The {name} runs from {entry['value']} to {entry['to']} {entry['unit']}. Which one should I set up?")
         region = next((of for of in ("free", "part", "larger") if any((of, w) in found for w in ("length", "width", "side", "diameter"))), None)
@@ -292,7 +295,7 @@ class _Judge:
         self._thickness(found, shown)
         self._sandwich(found, shown)
         for (of, what), many in found.items():
-            if what != "ply_thickness" and of in (region, "hole", "part") and len({q.si if q.si is not None else q.value for q, _ in many}) > 1:
+            if what != "ply_thickness" and of in (region, "hole", "part") and not self._one_size(many, found):
                 name = f"{'hole ' if of == 'hole' else ''}{what}"
                 shown.flag("several", f"The statement gives several sizes for the {name}: {', '.join(q.text for q, _ in many)}. Which one should I set up?")
             if of == "hole":
@@ -301,7 +304,8 @@ class _Judge:
     def _sides(self, found: dict, region: str | None, shown: Shown) -> None:
         if not self.plate:
             return
-        named = {w: found.get((region, w), []) for w in ("length", "width", "side", "diameter")} if region else {}
+        # A size given in its own right comes before the same one given as a multiple of another.
+        named = {w: sorted(found.get((region, w), []), key=lambda got: got[1]["times_of"] != "none") for w in ("length", "width", "side", "diameter")} if region else {}
         sides = [many[0] for many in (named.get("length", []), named.get("width", [])) if many]
         if not sides and named.get("side"):
             sides = [named["side"][0]] * 2
@@ -332,37 +336,60 @@ class _Judge:
             shown.flag("x_assumed", f"The statement does not say which side is x. I take the first one, {texts[0]}.", "assumed",
                        key="sides", options=[("first_x", f"x along {texts[0]}"), ("first_y", f"x along {texts[1]}")])
 
+    def _worked(self, got: Quantity, entry: dict[str, Any], found: dict) -> tuple[Decimal | None, Decimal | None]:
+        """A size in SI, and the size it is a multiple of where it is given as one."""
+        if entry["times_of"] == "none":
+            return got.si, None
+        base = next((q.si for (_, w), many in found.items() if w == entry["times_of"] for q, e in many if e["times_of"] == "none"), None)
+        times = got.value * (got.known.si if got.known is not None and got.known.measures == "share" else 1)
+        return None if base is None else times * base, base
+
+    def _one_size(self, many: list, found: dict) -> bool:
+        """Whether every way the statement gives one size comes to the same size."""
+        first, held = many[0]
+        size = self._worked(first, held, found)[0]
+        for got, entry in many[1:]:
+            other = self._worked(got, entry, found)[0]
+            if size is None or other is None:
+                if (first.value, first.unit, held["times_of"]) != (got.value, got.unit, entry["times_of"]):
+                    return False
+                continue
+            alike = first.unit == got.unit and held["times_of"] == entry["times_of"]
+            if size != other if alike or not size else abs(other / size - 1) > APART:
+                return False
+        return True
+
     def _multiples(self, sides: list, found: dict) -> list[Decimal | None]:
         """The two sides in SI, one given as a multiple of another size worked out from it."""
         made: list[Decimal | None] = []
         for got, entry in sides:
-            if entry["times_of"] == "none":
-                made.append(got.si)
-                continue
-            base = next((q.si for (_, w), many in found.items() if w == entry["times_of"] for q, e in many if e["times_of"] == "none"), None)
-            times = got.value * (got.known.si if got.known is not None and got.known.measures == "share" else 1)
-            made.append(None if base is None else times * base)
-            if base is not None:
-                self.shown["size"].line(f"{got.text} times {_mm(base)} is {_mm(times * base)}", entry["quote"])
+            size, base = self._worked(got, entry, found)
+            made.append(size)
+            if base is not None and size is not None:
+                share = got.known is not None and got.known.measures == "share"
+                self.shown["size"].line(f"{got.text} {'of' if share else 'times'} {_mm(base)} is {_mm(size)}", entry["quote"])
         return made
 
     def _thickness(self, found: dict, shown: Shown) -> None:
         plies = found.get(("part", "ply_thickness"), []) + found.get(("larger", "ply_thickness"), []) + found.get(("free", "ply_thickness"), [])
         whole = found.get(("part", "thickness"), []) + found.get(("free", "thickness"), []) + found.get(("larger", "thickness"), [])
-        for got, _ in plies:
-            if got.si is not None and not PLY[0] <= got.si <= PLY[1]:
-                shown.flag("ply_thickness_odd", f"A ply {got.text} thick is {_mm(got.si)}, which no usual ply is. Is the unit right?")
-                self.shown["units"].flag("ply_thickness_odd", f"A ply {got.text} thick is {_mm(got.si)}, which no usual ply is. Is the unit right?")
-        if whole and whole[0][0].si is not None:
-            self.setup["thickness"] = {"text": whole[0][0].text, "si": str(whole[0][0].si)}
-        self.setup["ply_thickness"] = [{"text": q.text, "si": None if q.si is None else str(q.si), "only_for": e["only_for"]} for q, e in plies]
+        made = [(q, e, self._worked(q, e, found)[0]) for q, e in plies]
+        for got, _, size in made:
+            if size is not None and not PLY[0] <= size <= PLY[1]:
+                words = f"A ply {got.text} thick is {_mm(size)}, which no usual ply is. Is the unit right?"
+                shown.flag("ply_thickness_odd", words)
+                self.shown["units"].flag("ply_thickness_odd", words)
+        total = self._worked(*whole[0], found)[0] if whole else None
+        if total is not None:
+            self.setup["thickness"] = {"text": whole[0][0].text, "si": str(total)}
+        self.setup["ply_thickness"] = [{"text": q.text, "si": None if size is None else str(size), "only_for": e["only_for"]} for q, e, size in made]
 
     def _sandwich(self, found: dict, shown: Shown) -> None:
         """A sandwich's own thicknesses, one face sheet's and the core's, apart from a ply's and the plate's."""
-        held = {of: next((q for (o, w), many in found.items() if o == of and w in ("thickness", "ply_thickness") for q, _ in many), None) for of in ("face_sheet", "core")}
+        held = {of: next(((q.text, self._worked(q, e, found)[0]) for (o, w), many in found.items() if o == of and w in ("thickness", "ply_thickness") for q, e in many), None) for of in ("face_sheet", "core")}
         if not any(o in held for o, _ in found) and not any(m["of"] == "core" for m in self.raw["material"]):
             return
-        self.setup["sandwich"] = {of: None if q is None or q.si is None else {"text": q.text, "si": str(q.si)} for of, q in held.items()}
+        self.setup["sandwich"] = {of: None if got is None or got[1] is None else {"text": got[0], "si": str(got[1])} for of, got in held.items()}
         face, core = self.setup["sandwich"]["face_sheet"], self.setup["sandwich"]["core"]
         whole = self.setup.get("thickness")
         if face and core and whole:
@@ -727,6 +754,8 @@ class _Judge:
                 at.append(f"{face}ply {entry['ply']}")
                 if number(entry["ply"]) is None or not writes(self.statement, entry["ply"]):
                     self.refuse(f"the place {entry['quote']!r}: the statement does not write ply {entry['ply']}")
+            elif face:
+                at.append("middle of the thickness" if entry["face"] == "middle" else f"{entry['face']} face")
             shown.line(f"{entry['quote']}{': ' + ', '.join(at) if at else ''}", entry["quote"])
             if entry["known"] == "figure":
                 shown.flag("place_in_figure", f"{entry['quote']} is marked only on a figure. Where is it?", "missing")
