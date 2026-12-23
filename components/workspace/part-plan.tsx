@@ -189,7 +189,7 @@ function DesignAnswerBlock({ job, choice, onChoice }: { job: PartDesignJob; choi
 
 /** A repair's answer in the chat (ADR-0172 amendment 3), short and plain first: whether the adhesive stays elastic at the wall's load at
  * the repair, the two loads, the repair in one line, the load's sense and direction, then the basis and what the elastic limit load is
- * not. Open in the repair page begins a conversation there (ADR-0234) with the repair file, the wall's load as its stated load; the
+ * not. Open in the repair page begins a conversation there (ADR-0235) with the repair file, the wall's load as its stated load; the
  * repairs of the other conversations stay as they are. */
 function RepairAnswerBlock({ job }: { job: PartRepairJob }) {
   const { map } = usePart();

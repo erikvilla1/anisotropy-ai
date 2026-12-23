@@ -67,7 +67,7 @@ type Entry =
 type Said = Extract<Entry, { role: "assistant" }>;
 
 const CUT_SHORT = "The page was closed before this was worked. Ask it again.";
-/** An entry said before, as the talk goes on from it (ADR-0234): what was still being worked is over, and a run it started is said from
+/** An entry said before, as the talk goes on from it (ADR-0235): what was still being worked is over, and a run it started is said from
  * the repair as it stands. */
 function entryBack(e: Entry): Entry | null {
   if (e.role === "plan") return { ...e, flow: flowBack(e.flow, "repair") };

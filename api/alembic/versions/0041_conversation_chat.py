@@ -1,17 +1,17 @@
-"""A conversation of the opening chat, before it is about any work (ADR-0234 amendment 2).
+"""A conversation of the opening chat, before it is about any work (ADR-0235 amendment 2).
 
 The downgrade refuses while one is kept: what was said would be lost.
 
-Revision ID: 0040
-Revises: 0039
+Revision ID: 0041
+Revises: 0040
 Create Date: 2026-12-23
 """
 
 from alembic import op
 from sqlalchemy import text
 
-revision = "0040"
-down_revision = "0039"
+revision = "0041"
+down_revision = "0040"
 branch_labels = None
 depends_on = None
 

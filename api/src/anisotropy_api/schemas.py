@@ -1537,7 +1537,7 @@ ConversationKind = Literal["chat", "joint", "repair", "fea", "laminate", "wing",
 
 
 class ConversationInput(Contract):
-    """A conversation as the page states it (ADR-0234): what it is about (`kind`), its name, and its content: the `entries` said, oldest
+    """A conversation as the page states it (ADR-0235): what it is about (`kind`), its name, and its content: the `entries` said, oldest
     first, and for a joint or a patch its `values`. A conversation about a project has the project's id and leaves its values to it.
     `base` is the revision the page last read or saved, null for a new conversation; `writer` names the open page. PUT
     /v1/conversations/{id} creates or replaces it; nothing in it is computed here."""
@@ -1551,7 +1551,7 @@ class ConversationInput(Contract):
     @model_validator(mode="after")
     def a_talk(self) -> Self:
         if set(self.content) - {"entries", "values"}:
-            raise ValueError("a conversation's content holds its `entries` and its `values`, and nothing beside them (ADR-0234)")
+            raise ValueError("a conversation's content holds its `entries` and its `values`, and nothing beside them (ADR-0235)")
         entries = self.content.get("entries")
         if not isinstance(entries, list) or len(entries) > CONVERSATION_ENTRIES or any(
                 not isinstance(entry, dict) or not isinstance(entry.get("id"), str) or not isinstance(entry.get("said"), list) for entry in entries):

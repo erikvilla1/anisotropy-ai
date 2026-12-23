@@ -914,6 +914,14 @@ def curved_walls_check(model: PartModel, solution: FacetSolution) -> dict:
     return {"name": CURVED_CHECK, "passed": bool(passed), "rise": round(rise, 6), "mark": CURVED_MARK, "walls": walls, "says": says}
 
 
+# Why the second solver's check of a part was not run where the reason is this run's and not the part's: another run of the same part may
+# well have it, so such an answer is not kept for the next identical solve (`part_job`'s `repeatable`, ADR-0234)
+NOT_INSTALLED, OUT_OF_TIME, SOLVER_STOPPED, NOT_SOLVED, OWN_FAULT = (
+    "it is not installed where this ran", "it did not finish within its time on this mesh", "its equation solver stopped on this mesh",
+    "it could not solve this mesh as the part is held", "it stopped on a fault of its own")
+THIS_RUNS_OWN = frozenset({NOT_INSTALLED, OUT_OF_TIME, SOLVER_STOPPED, NOT_SOLVED, OWN_FAULT})
+
+
 def twin_not_run(why: str) -> dict:
     """The twin check of an answer CalculiX could not solve again here: said with why, never as a pass (ADR-0182 amendment 4)."""
     return {"name": "twin", "passed": False, "run": False, "why": why, "says": f"a second solver could not check this answer: {why}"}
@@ -934,16 +942,16 @@ def second_solver_check(ours: Solved, step_path: Path | str, part_map: dict, set
     try:
         theirs = solve(step_path, part_map, setup, model=ours.model, most_elements=most_elements, ccx=ccx, shell="calculix")
     except CalculixError:  # `part_solve.solver_refusal` keeps only a solver that is not there as this error
-        return twin_not_run("it is not installed where this ran")
+        return twin_not_run(NOT_INSTALLED)
     except PartSolveRefused as error:
         said = str(error)
         if "did not finish" in said:
-            return twin_not_run("it did not finish within its time on this mesh")
+            return twin_not_run(OUT_OF_TIME)
         if "ordering the equations" in said:
-            return twin_not_run("its equation solver stopped on this mesh")
+            return twin_not_run(SOLVER_STOPPED)
         if "elements" in said:
             return twin_not_run("the mesh has more elements than it takes here")
-        return twin_not_run("it could not solve this mesh as the part is held")
+        return twin_not_run(NOT_SOLVED)
     with timed("twin_compare_s"):
         return twin_check(ours, theirs)
 

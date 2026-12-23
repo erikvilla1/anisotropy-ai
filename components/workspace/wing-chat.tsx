@@ -34,7 +34,7 @@ const PANEL_TITLES: Record<string, string> = {
 };
 
 type Entry =
-  /** said before the wing was opened again (ADR-0234), in the words it had */
+  /** said before the wing was opened again (ADR-0235), in the words it had */
   | KeptWordsEntry
   | { id: number; role: "user"; text: string }
   | {

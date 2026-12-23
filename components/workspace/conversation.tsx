@@ -63,7 +63,7 @@ function nameInAddress(id: string | null): void {
   window.history.replaceState(window.history.state, "", url);
 }
 
-/** Keeps the page's conversation (ADR-0234): what is said on it and, for a joint or a patch, its values, under the signed-in person's
+/** Keeps the page's conversation (ADR-0235): what is said on it and, for a joint or a patch, its values, under the signed-in person's
  * account with a copy in this browser. The page inside is given what was kept and starts again when another conversation is opened, so
  * nothing of one ever reaches another. `legacy` reads the one joint or patch this browser held before there were conversations; `begins` says that something else
  * waiting for the page (a first draft) is the start of a new one. */
@@ -193,7 +193,7 @@ export function forgetTalk(id: string): void {
   dropCopy(browserStorage(), id);
 }
 
-/** Keeps the talk of a project's page with the project (ADR-0234): the conversation has the project's id, so the project opened on any
+/** Keeps the talk of a project's page with the project (ADR-0235): the conversation has the project's id, so the project opened on any
  * computer opens with what was said, and the project's FEA and CAD pages share it. `id` is null while the page's work is no project yet;
  * what was said before joins the talk once it is one. The project keeps its own values. */
 export function ProjectTalk({ apiBaseUrl, kind, id, children }: { apiBaseUrl: string; kind: ConversationKind; id: string | null; children: ReactNode }) {

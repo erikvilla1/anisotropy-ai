@@ -70,7 +70,7 @@ const TALKS: readonly string[] = ["chat", "joint", "repair"];
 
 type EarlierTalk = Pick<ConversationListed, "id" | "kind" | "name" | "updated_at">;
 
-/** The person's earlier work, the last changed first (ADR-0062, ADR-0234): the conversations that hold a joint, a patch or no work yet, and
+/** The person's earlier work, the last changed first (ADR-0062, ADR-0235): the conversations that hold a joint, a patch or no work yet, and
  * the projects, each opened again as its conversation; and their finished analyses (ADR-0109). The projects are this browser's merged with
  * the server's (ADR-0062 part 6): one kept on another machine appears here, and the later change wins. */
 function useEarlier(apiBaseUrl: string) {

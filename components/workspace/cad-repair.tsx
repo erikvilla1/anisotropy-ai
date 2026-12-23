@@ -34,7 +34,7 @@ const boxText = (value: number | null | undefined) => (value === null || value =
 
 /** The patch repair on the CAD page (ADR-0157) in layout D (ADR-0134): its tree on the left (template, sizes, steps, plies, what the
  * engine works out, the zones FEA fills), the repair in 3D across the window with a change shown over it, the change's card with Apply
- * under it, and the CAD assistant on the right. It edits its conversation's repair, the one the repair's FEA page holds (ADR-0234);
+ * under it, and the CAD assistant on the right. It edits its conversation's repair, the one the repair's FEA page holds (ADR-0235);
  * every change is a typed shape change the API previews (ADR-0151), made the repair's only on Apply. */
 export function RepairCadWorkspace({ apiBaseUrl }: { apiBaseUrl: string }) {
   return (

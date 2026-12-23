@@ -5,7 +5,7 @@
 import { askedLevel, levelWords, unitOf as unitOfLoad } from "./asked-level";
 import { askedStep, askedStress } from "./asked-stress";
 import { shown, unitText } from "./repair";
-import { temperatureLines, TEMPERATURE_IS, waysSaid, COMBINED_IS, combinedLines, THROUGH_BOUNDS, thicknessesSaid, thicknessLine, transverseLines, limitSaid, loadSaid, endsFirst, largestAt, stateLoadSaid, yieldsFirst, aboveLowestLine, adhesiveLine, adhesiveName, adherendName, jointHeadline, jointTotals, reserveLine, JOINT_IS, JOINT_LEAVES_OUT, peakPlace, positionSaid, failureLines, loadStated, notAStrength, NOT_A_STRENGTH, strainSaid, yieldedLength, yieldedSaid, type JointPlace, type JointPlaceFirst,
+import { atLimit, temperatureLines, TEMPERATURE_IS, waysSaid, COMBINED_IS, combinedLines, THROUGH_BOUNDS, thicknessesSaid, thicknessLine, transverseLines, limitSaid, loadSaid, endsFirst, largestAt, stateLoadSaid, yieldsFirst, aboveLowestLine, adhesiveLine, adhesiveName, adherendName, jointHeadline, jointTotals, reserveLine, JOINT_IS, JOINT_LEAVES_OUT, peakPlace, positionSaid, failureLines, loadStated, notAStrength, NOT_A_STRENGTH, strainSaid, yieldedLength, yieldedSaid, type JointPlace, type JointPlaceFirst,
   type JointPlaceAnswer, type JointReport, type JointState } from "./joint";
 
 /** Who answers (amendment 4 adds `joint-place`: a question at a place the stations do not hold, asked of the engine at that place). */
@@ -666,7 +666,7 @@ export function jointAnswer(asks: JointQuestion | undefined, report: JointReport
     // the load the question names is the one judged ("at twice the load", "is 400 N/mm more than it can take?", amendment 17); one
     // that cannot be compared gets the limit and neither Yes nor No
     const judged = loadAsked(question, report), load = judged.load;
-    const elastic = limits.every((a) => load === undefined || Math.abs(load) <= Math.abs(a.elastic_limit_load!));
+    const elastic = limits.every((a) => load === undefined || Math.abs(load) <= Math.abs(a.elastic_limit_load!) || (report.loading !== "both" && atLimit(a, load)));
     // under two loads at once the shear load goes with the load along the joint, by the same factor
     const together = report.adhesives[0].at_load, shear = report.loading === "both" && load !== undefined && together ? (together.shear_load! * load) / together.load : null;
     const at = load === undefined ? "" : `${loadSaid(report, load, shear)}${judged.words ? `, ${judged.words}` : ""}`;
@@ -674,7 +674,7 @@ export function jointAnswer(asks: JointQuestion | undefined, report: JointReport
     const past = OVER.test(question) && !LIMIT_OVER.test(question);
     const isPast = shear === null ? `${at} is` : `both loads${words}${words ? "," : ""} are`;
     const heading = YES_NO.test(question.trim()) && load !== undefined && limits.length === report.adhesives.length
-      ? (past ? (elastic ? `No, ${isPast} within the elastic limit` : `Yes, ${isPast} past the elastic limit`)
+      ? !several && shear === null && atLimit(limits[0], load) ? `${past ? "No" : "Yes"}, but ${at} is its elastic limit, with nothing to spare` : (past ? (elastic ? `No, ${isPast} within the elastic limit` : `Yes, ${isPast} past the elastic limit`)
         : elastic ? `Yes, ${several ? "every adhesive stays" : "it stays"} elastic ${under}` : `No, ${several ? "not every adhesive is" : "it is not"} elastic ${under}`)
       : several ? "Each adhesive's elastic limit load" : ways && !asked ? ways : `${limitSaid(limits[0], report)}${asked ? ` in ${asked}` : ""}, the elastic limit${report.loading === "both" ? "" : " load"}`;
     // "which gives the higher load?" is answered by naming that adhesive first (criterion 1), and with several the highest is always

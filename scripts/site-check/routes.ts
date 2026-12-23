@@ -11,7 +11,7 @@ export const ANALYSIS_PATHS = /\/v1\/(coupon-jobs|wings\/checks)$/;
  * page opened a wing with spar caps that an earlier run had added, so "Add spar caps" was not there and the wing's questions were asked of
  * another wing than the bank's). */
 export const PROJECT_PATHS = /\/v1\/projects(\/[^/]+)?$/;
-/** The conversations the site keeps for a sign-in (ADR-0234): a page would open the last one an earlier run left. */
+/** The conversations the site keeps for a sign-in (ADR-0235): a page would open the last one an earlier run left. */
 export const CONVERSATION_PATHS = /\/v1\/conversations(\/[^/]+)?$/;
 /** One project by its id, as the page keeps it (`PUT`) and reads it back (`GET`). */
 const ONE_PROJECT = /\/v1\/projects\/[^/]+$/;

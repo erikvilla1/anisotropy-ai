@@ -642,3 +642,17 @@ test("after a temperature change each way has its own limit and its own load it 
   assert.equal(say("what load does it fail at?", COOLED_PAST).heading, "The load it fails at is not worked out");
   assert.match(say("how much of it has yielded?", COOLED_PAST).lines[0], /^The temperature change alone takes the adhesive past/);
 });
+
+test("a load that is the elastic limit to the digits shown is at it: neither past it nor under it with a reserve (ADR-0184 amendment 26)", () => {
+  const at: JointReport = structuredClone(EXAMPLE.report), a = at.adhesives[0], limit = a.elastic_limit_load as number;
+  a.at_load!.load = limit * 1.000002;
+  a.reserve = { factor: 1 / 1.000002, percent: -0.0002, above: -limit * 2e-6 };
+  assert.equal(jointHeadline(at), "The adhesive is at its elastic limit at 386.1 N/mm");
+  const said = say("does it stay elastic?", at);
+  assert.equal(said.heading, "Yes, but 386.1 N/mm is its elastic limit, with nothing to spare");
+  assert.ok(said.lines.includes("The elastic limit is the load stated, with no reserve left."), said.lines.join(" | "));
+  assert.doesNotMatch([said.heading, ...said.lines].join(" "), /past its elastic limit|over it/);
+  // a load over it by a digit that shows is past it, as before
+  a.at_load!.load = limit * 1.002;
+  assert.match(jointHeadline(at), /^The adhesive is past its elastic limit at 386\.9 N\/mm: the limit is 386\.1 N\/mm$/);
+});

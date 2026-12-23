@@ -14,7 +14,7 @@ import { BondResults, LapTable, Limits, PliesResults, SizesTable, SliceResults }
 import { BondChart, ForceChart, HeldCurve, LetGoChart, LoadCurve, sliceCaption, SliceDrawing, SliceLegend } from "./repair-drawings";
 
 /** The repair's report (ADR-0135): a conversation's repair, laid out for paper. It reads the repair and the last solved slice kept with
- * it (ADR-0234), asks for the hand calculation again, and prints what the page shows: what the repair is, its slice, the
+ * it (ADR-0235), asks for the hand calculation again, and prints what the page shows: what the repair is, its slice, the
  * hand calculation, the solved slice, the bond followed until it lets go (ADR-0140) and the repair carried until its plies and its
  * bond cannot hold the load (ADR-0141) when they belong to this repair, and what the analysis is not. The browser's own print saves it as a PDF. Every number is the engine's or the solver's. */
 export function RepairReport({ apiBaseUrl }: { apiBaseUrl: string }) {
@@ -27,7 +27,7 @@ export function RepairReport({ apiBaseUrl }: { apiBaseUrl: string }) {
   const [printed, setPrinted] = useState("");
 
   const [back, setBack] = useState(REPAIR_HREF);
-  useEffect(() => { // the conversation the address names, else the last one open here (ADR-0234): read, never written
+  useEffect(() => { // the conversation the address names, else the last one open here (ADR-0235): read, never written
     const controller = new AbortController();
     const storage = browserStorage();
     const address = new URL(window.location.href).searchParams.get("c");

@@ -1,4 +1,4 @@
-# ADR-0234: A conversation is kept on the server with the joint or patch it is about, and only the person who had it can open it
+# ADR-0235: A conversation is kept on the server with the joint or patch it is about, and only the person who had it can open it
 
 - Status: Proposed
 - Date: 2026-12-23
@@ -26,7 +26,7 @@ laminate, a wing and a part are projects on the server already (ADR-0062 part 6,
 
 Option 3.
 
-- **One row a conversation** (`conversations`, migration 0039): what it is about, its name, and its content as the page states it: the
+- **One row a conversation** (`conversations`, migration 0040): what it is about, its name, and its content as the page states it: the
   entries said, oldest first, and a joint's or a patch's values. It is kept as the JSON written, keys in the page's order, because a
   page matches a plan to the joint it left by that text.
 - **The owner is a project's owner**: the signed-in email behind Cloudflare Access, the actor locally. Anyone else is answered 404, the
@@ -103,11 +103,11 @@ values and a project's must have the project's id, so a kind that changes breaks
 conversation and delete the opening one once the work's holds it. Chosen.
 
 **Decision.**
-- The kind `chat` holds what was said and no values (migration 0040). A chat with values is refused, as a project's is.
+- The kind `chat` holds what was said and no values (migration 0041). A chat with values is refused, as a project's is.
 - When a message opens some work, what was said before it is handed to the work's page through this tab, joined to that page's conversation
   in the order it was said, and the opening conversation is deleted only after the work's one is kept in this browser.
 - A page opened without a conversation in its address starts a new chat; earlier ones are opened from the list.
 - The list shows the account's conversations with those this browser has not sent yet, and follows what the open page keeps.
-- Going back past migration 0040 is refused while any chat is kept, so that none is deleted by it.
+- Going back past migration 0041 is refused while any chat is kept, so that none is deleted by it.
 
 **Evidence.** `tests/conversation.test.ts`, `tests/browser/opening.spec.ts` and `api/tests/test_conversations.py`.

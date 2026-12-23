@@ -28,7 +28,7 @@ import { tabStorage } from "./project-context";
 const COUPON_WORKSPACE = workspace("fea").title;
 
 type Entry =
-  | KeptWordsEntry // said before the problem was opened again (ADR-0234), in the words it had
+  | KeptWordsEntry // said before the problem was opened again (ADR-0235), in the words it had
   | { id: number; role: "user"; text: string }
   | { id: number; role: "assistant"; kind: "text"; title?: string; body?: ReactNode; tone?: "problem" }
   | { id: number; role: "assistant"; kind: "ask"; step: LaminateStep }

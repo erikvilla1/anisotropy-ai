@@ -71,7 +71,7 @@ const WorkingSteps = dynamic(() => import("./working-steps").then((module) => mo
 /** `stage` marks an entry said while an imported model or a past run had the stage: the conversation about what is shown, which is all
  * the chat shows while it is (ADR-0109 amendment 1). */
 type Entry = { stage?: boolean } & (
-  | KeptWordsEntry // said before the project was opened again (ADR-0234), in the words it had
+  | KeptWordsEntry // said before the project was opened again (ADR-0235), in the words it had
   | { id: number; role: "user"; text: string }
   | { id: number; role: "assistant"; kind: "text"; title?: string; body?: ReactNode; tone?: "problem" }
   | { id: number; role: "assistant"; kind: "ask"; step: ChatStep | "reopen" }
@@ -106,7 +106,7 @@ type Switchable = "laminate" | "cad" | "wing";
 /** The project's own cards: a question, a check, a run and its results, a proposal, a plan. Their buttons act on the project. */
 const PROJECT_KINDS = new Set(["ask", "check", "job", "result", "proposal", "plan", "request", "suggestion"]);
 const PICKED_UP = "Picked up where you left off";
-/** Whether an entry comes back as it was when the project is opened again (ADR-0234): a message, or a plan or a request still waiting. */
+/** Whether an entry comes back as it was when the project is opened again (ADR-0235): a message, or a plan or a request still waiting. */
 const goesOn = (e: Entry): boolean => e.role === "user" || (e.role === "assistant" && ((e.kind === "plan" && planWaits(e.flow)) || (e.kind === "request" && requestWaits(e.request, e.flows))));
 type Without<T> = T extends unknown ? Omit<T, "id"> : never;
 type NewEntry = Without<Entry>;

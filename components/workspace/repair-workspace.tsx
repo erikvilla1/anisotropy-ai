@@ -10,7 +10,7 @@ import { RepairRail } from "./repair-rail";
 import { RepairStage } from "./repair-stage";
 
 /** The repair's page (ADR-0135): the repair file's tables as steps in the model tree, the slice and the bondline's stresses across the
- * model's area, the answer in the results card and in words on the right. Each conversation has its own repair (ADR-0234), which a
+ * model's area, the answer in the results card and in words on the right. Each conversation has its own repair (ADR-0235), which a
  * repair file carries. A page of the FEA section, "FEA · Patch repair", in layout D (ADR-0134). */
 export function RepairWorkspace({ apiBaseUrl }: { apiBaseUrl: string }) {
   return (

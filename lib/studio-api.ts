@@ -747,7 +747,7 @@ function readListedConversation(payload: unknown): ConversationListed {
   return { id: payload.id, kind: payload.kind as ConversationKind, name: payload.name, revision: payload.revision, created_at: payload.created_at, updated_at: payload.updated_at };
 }
 
-/** The signed-in person's conversations on the server (ADR-0234), as `lib/conversation.ts` asks for them. An API that keeps none, or
+/** The signed-in person's conversations on the server (ADR-0235), as `lib/conversation.ts` asks for them. An API that keeps none, or
  * that has not the route yet, is `off`; one that does not answer is `down`. */
 export function conversationStore(apiBase: string): ConversationStore {
   const at = (id: string) => `${base(apiBase)}${CONVERSATIONS}/${encodeURIComponent(id)}`;

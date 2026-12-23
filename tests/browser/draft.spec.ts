@@ -112,7 +112,7 @@ test("a part and an analysis in one sentence is drafted: the wing's CAD page sho
 
   await chat.getByTestId("cad-chat-apply").click(); // the first approval: the shape
   await expect(page).toHaveURL(/\/workspace\/wing\/?$/);
-  await expect(page.getByTestId("wing-chat").locator(".chat-user")).toHaveText([SENTENCE, "carbon skin, check it at 4 g"]); // the CAD page's talk goes on (ADR-0234), and FEA's assistant reads the words
+  await expect(page.getByTestId("wing-chat").locator(".chat-user")).toHaveText([SENTENCE, "carbon skin, check it at 4 g"]); // the CAD page's talk goes on (ADR-0235), and FEA's assistant reads the words
   expect(scenario.asked).toHaveLength(1);
 });
 

@@ -359,10 +359,20 @@ The step's line says how the question was read, after it ("(read as: the elastic
 
 **Evidence.** `api/tests/test_joint_planner.py`; one question more in the `joint` bank. The questions that say left or right are owed another real-model check.
 
-## Amendment 26, 2026-12-23 (each conversation has a joint of its own, kept with the engineer's account; not yet confirmed by the founder)
+## Amendment 26, 2026-12-23 (a load at the elastic limit, and the units an answer is asked in; not yet confirmed by the founder)
+
+**Context.** A joint worked at its own elastic limit, the load given to the digits the page prints, was said to be "past its elastic limit at 1,250 lb/in: the limit is 1,250 lb/in". A sentence asking for "the stresses in psi" was listed as something the page cannot do beside an answer in psi.
+
+**Options.** (1) A tolerance in the engine. Rejected: the engine's comparison is right, and the words are what mislead. (2) The page compares the two as it prints them, as a repair's card does since ADR-0135 (chosen).
+
+**Decision.** `atLimit` (`lib/joint.ts`): a load that prints as the limit is at it, in the headline, in the answer to whether it stays elastic, and in the reserve. With two loads at once the comparison stays as it was. `_asks_units_held` (`joint_planner.py`): words left unread that only name the units the joint is answered in are dropped; another unit, a place or a value in them keeps them on the card.
+
+**Evidence.** `tests/joint-chat.test.ts`, `api/tests/test_joint_planner.py`.
+
+## Amendment 30, 2026-12-23 (each conversation has a joint of its own, kept with the engineer's account; not yet confirmed by the founder)
 
 **Context.** One joint, kept in one browser: a second problem wrote over the first, and a reload lost the talk.
 
-**Decision.** The joint and its name are the values of a conversation ([ADR-0234](ADR-0234-a-conversation-is-kept-on-the-server-with-the-joint-or-patch-it-is-about-and-only-the-person-who-had-it-can-open-it.md)), with what was said. The page opens on the one its address names (`?c=`), else the last one; the joint this browser held becomes the first. A plan waiting for its yes is still waiting after a reload; one whose approval was on its way says so and can be asked again. The 3D view of a solid check is not kept, only what its card said.
+**Decision.** The joint and its name are the values of a conversation ([ADR-0235](ADR-0235-a-conversation-is-kept-on-the-server-with-the-joint-or-patch-it-is-about-and-only-the-person-who-had-it-can-open-it.md)), with what was said. The page opens on the one its address names (`?c=`), else the last one; the joint this browser held becomes the first. A plan waiting for its yes is still waiting after a reload; one whose approval was on its way says so and can be asked again. The 3D view of a solid check is not kept, only what its card said.
 
 **Evidence.** `tests/browser/conversation.spec.ts`: two joints in two conversations keep their values and talk after a reload and in a second browser, a second account is told not found, and a page with an older copy does not write over a newer one. The same file passes against the API run locally behind its sign-in check (`CONVERSATIONS_LIVE=1`, `api/tests/two_accounts.py`).
