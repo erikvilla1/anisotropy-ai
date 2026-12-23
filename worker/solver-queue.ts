@@ -107,8 +107,9 @@ export function retryDelay(attempts: number): number {
 
 /** The consumer's step, at the message's `attempts`-th delivery: ask a solver to take the job up. 202 (taken here) or 200 (this
  * solver has it already) is acked with a watch unless the job has ended; 409 (not queued: another solver took it, it ended, or
- * there is none) is acked without one; 423 (this solver runs another job) is `busy`, for the pool's next solver; any other answer,
- * or no answer, brings the message back after `retryDelay(attempts)`. */
+ * there is none) is acked without one; 423 (this solver runs another job) is `busy`, for the pool's next solver; 425 (another solver
+ * makes the same solve now, ADR-0234) brings the message back after `retryDelay(attempts)` without asking the next; any other answer,
+ * or no answer, brings it back the same way. */
 export async function startJob(body: unknown, call: SolverCall, attempts = 1): Promise<StartVerdict> {
   const id = jobIdOf(body);
   if (id === null) return { kind: "ack", watch: false, reason: "the message names no coupon job" };
@@ -120,6 +121,7 @@ export async function startJob(body: unknown, call: SolverCall, attempts = 1): P
   }
   if (answer.status === 409) return { kind: "ack", watch: false, reason: "the job is not queued: another solver took it, or it ended" };
   if (answer.status === 423) return { kind: "busy", reason: "this solver runs another job" };
+  if (answer.status === 425) return { kind: "retry", delaySeconds: retryDelay(attempts), reason: "another solver makes the same solve; the job waits for it" };
   if (answer.status !== 200 && answer.status !== 202) {
     return { kind: "retry", delaySeconds: retryDelay(attempts), reason: `the solver answered ${answer.status} to the start` };
   }
