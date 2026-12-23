@@ -426,6 +426,11 @@ export function adhesiveLine(answer: JointAdhesiveAnswer, report: JointReport): 
 /** How much of the bond has yielded in a state, in the joint's unit of length; 0 where none has or the state does not say. */
 export const yieldedLength = (state: JointState): number => (state.yielded ?? []).reduce((sum, zone) => sum + zone.length, 0);
 
+/** Whether a load is an adhesive's elastic limit to the digits the page prints: at it, neither under it nor past it, as a repair's card
+ * says (ADR-0184 amendment 26). A load given as the rounded limit is a hair over it in the full number. */
+export const atLimit = (answer: JointAdhesiveAnswer, load: number): boolean =>
+  answer.elastic_limit_load !== null && shown(Math.abs(load)) === shown(Math.abs(answer.elastic_limit_load));
+
 /** The headline: whether the adhesives stay elastic under the load stated, and the lowest elastic limit load, naming its adhesive when
  * there are several; with no load, the lowest elastic limit load alone. */
 export function jointHeadline(report: JointReport): string {
@@ -460,6 +465,9 @@ function headline(report: JointReport): string {
     const first = failed.reduce((best, next) => ((next.a.failure_load as number) < (best.a.failure_load as number) ? next : best));
     return `${failed.map(({ a, i }) => adhesiveName(a, i)).join(" and ")} ${failed.length === 1 ? "fails" : "fail"} before ${load}: ${failed.length === 1 ? "it" : adhesiveName(first.a, first.i)} fails at ${shown(first.a.failure_load as number)} ${force}`;
   }
+  if (report.loading !== "both" && atLimit(lowest.a, applied)) {
+    return `${several ? name : "The adhesive"} is at its elastic limit at ${load}${several ? ", the lowest of the joint's" : ""}${fails ? `, and it fails at ${fails}` : ""}`;
+  }
   if (Math.abs(applied) <= Math.abs(lowest.a.elastic_limit_load as number)) {
     return several ? `Every adhesive stays elastic at ${load}: the lowest elastic limit is ${name}'s, ${limit}` : `The adhesive stays elastic at ${load}: its elastic limit is ${limit}${fails ? `, and it fails at ${fails}` : ""}`;
   }
@@ -492,6 +500,7 @@ export function reserveLine(answer: JointAdhesiveAnswer, report: JointReport): s
   const both = report.loading === "both"; // both loads raised or let down together: the factor and the percentage say it, one load's difference does not
   const times = `${shown(r.factor)} times the load${both ? "s" : ""} stated`;
   if (both) return r.factor >= 1 ? `${times}: a reserve of ${shown(r.percent)} % on both together` : `${times}: both would come down by ${shown(Math.abs(r.percent))} % to sit at it`;
+  if (shown(r.factor) === shown(1)) return "the load stated, with no reserve left";
   const by = `${shown(Math.abs(r.above))} ${unitText(report.units.force)}`;
   // past the limit, what the load would come down by to sit at it, as a share of the load (amendment 13)
   return r.factor >= 1 ? `${times}: a reserve of ${shown(r.percent)} %, ${by} above it` : `${times}: the load is ${by} over it, and would come down by ${shown(Math.abs(r.percent))} % to sit at it`;

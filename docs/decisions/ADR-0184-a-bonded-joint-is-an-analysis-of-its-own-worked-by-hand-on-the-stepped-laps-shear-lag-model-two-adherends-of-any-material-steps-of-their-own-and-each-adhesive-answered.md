@@ -358,3 +358,13 @@ The step's line says how the question was read, after it ("(read as: the elastic
 - The answer step says "the adhesive's shear stress along each step, its start and end included" and "the plastic zone's length and the adhesive's shear strain".
 
 **Evidence.** `api/tests/test_joint_planner.py`; one question more in the `joint` bank. The questions that say left or right are owed another real-model check.
+
+## Amendment 26, 2026-12-23 (a load at the elastic limit, and the units an answer is asked in; not yet confirmed by the founder)
+
+**Context.** A joint worked at its own elastic limit, the load given to the digits the page prints, was said to be "past its elastic limit at 1,250 lb/in: the limit is 1,250 lb/in". A sentence asking for "the stresses in psi" was listed as something the page cannot do beside an answer in psi.
+
+**Options.** (1) A tolerance in the engine. Rejected: the engine's comparison is right, and the words are what mislead. (2) The page compares the two as it prints them, as a repair's card does since ADR-0135 (chosen).
+
+**Decision.** `atLimit` (`lib/joint.ts`): a load that prints as the limit is at it, in the headline, in the answer to whether it stays elastic, and in the reserve. With two loads at once the comparison stays as it was. `_asks_units_held` (`joint_planner.py`): words left unread that only name the units the joint is answered in are dropped; another unit, a place or a value in them keeps them on the card.
+
+**Evidence.** `tests/joint-chat.test.ts`, `api/tests/test_joint_planner.py`.
