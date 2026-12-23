@@ -523,6 +523,7 @@ class CouponJobs:
         self.process = str(uuid.uuid4())
         self.jobs: dict[uuid.UUID, Job] = {}
         self.lock = threading.Lock()
+        self.taking: uuid.UUID | None = None  # the job a solver is taking up: claimed, or about to be, and not yet among `jobs` (`take`)
         self.reports: dict[uuid.UUID, str] = {}  # the reports asked for in this process and not written: "writing" or "failed" (ADR-0064 amendment 3)
         self.typesetting = threading.Lock()  # one report at a time: Tectonic takes a core of this container for its half minute
         # told as a job ends (its id and its state) and after a sweep stopped some (no id): the plans whose run the job was settle it
@@ -563,7 +564,7 @@ class CouponJobs:
     def busy(self) -> bool:
         """Whether this process runs a job now: what a solver answers when the pool is asked which of its solvers is free."""
         with self.lock:
-            return any(job.state == "running" for job in self.jobs.values())
+            return self.taking is not None or any(job.state == "running" for job in self.jobs.values())
 
     def coupons_of(self, user_email: str | None) -> set[str]:
         """The names of the coupons that owner's jobs alone have run, here and in the jobs table (ADR-0104)."""
@@ -1241,9 +1242,19 @@ class CouponJobs:
             job = self.jobs.get(job_id)
             if job is not None and job.state != "queued":
                 return job
-            busy = next((other for other in self.jobs.values() if other.state == "running" and other.id != job_id), None)
+            busy = next((other.id for other in self.jobs.values() if other.state == "running" and other.id != job_id), self.taking)
+            if busy is None:  # held from here to the job's place among `jobs`, so of two asked at once this solver takes one
+                self.taking = job_id
         if busy is not None:  # one job at a time on this container's disk; the pool's next solver takes it (ADR-0056 amendment 6)
-            raise SolverBusy(f"this solver runs coupon job {busy.id}; another solver takes {job_id}")
+            raise SolverBusy(f"this solver runs coupon job {busy}; another solver takes {job_id}")
+        try:
+            return self._take_up(job_id)
+        finally:
+            with self.lock:
+                self.taking = None
+
+    def _take_up(self, job_id: uuid.UUID) -> Job | None:
+        """The queued job claimed and started here, once `take` holds this solver for it; None when its row is not queued."""
         now = dt.datetime.now(dt.timezone.utc)
         row = claim_job(self.table, job_id, self.process, now)
         if row is None:
