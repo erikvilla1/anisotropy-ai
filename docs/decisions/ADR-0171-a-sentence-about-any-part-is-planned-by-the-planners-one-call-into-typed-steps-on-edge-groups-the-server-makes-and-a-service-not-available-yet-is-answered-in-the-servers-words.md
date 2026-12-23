@@ -479,3 +479,21 @@ Two part bank questions (148).
 **Decision.** `HELD_NAMED` also reads displacement symbols (u, v, w) said to be held, set, kept, fixed or restrained at zero, and symbols set equal to 0.
 
 **Evidence.** `cd api && uv run pytest tests/test_plate_unseen_words_5.py`.
+
+## Amendment 29, 2026-12-23 (an up or a down of another verb, a point's force with its minus, the layup a design chose, and walls asked for thicker; not yet confirmed by the founder)
+
+**Context.** Seventeen questions of the part planner's bank asked of a real model on main, 2026-12-23, showed three faults, and the tests of the first showed a fourth.
+- The sense of a load was read from every "up" in the sentence. "Lay up all walls ..., put 50 N along -z on the corner" was refused with "the sentence says up". With "push the corner down" the two words cancelled each other, so a force along +z was taken. A mass hung on a corner had the right force and the line "up (-z)".
+- "Design the layup to a strength ratio of 12 ... and tell me which layup it chose" was planned with no answer step. The design step quotes the whole sentence, so the check for an ask left out found its words taken.
+- "Make the skins a bit thicker" was asked back as a total thickness or plies to add. The layup step takes neither without a layup.
+- A force at a point written "-50 N in z" and given as 50 N along +z was taken. Amendment 31 of ADR-0144 stopped this for a force on an edge, a moment and an acceleration only.
+
+**Options.** For the first: (a) read the sense in the step's own quote alone: rejected, the model may quote only the value and the place, and a sense said beside them would go unread; (b) take out an up or a down that belongs to its verb, then read the sentence as before: chosen. For the second and third: (a) more words in the planner's instructions: rejected, the instructions already say to plan the answers and to ask for the layup; (b) the server adds the answer, or asks in its own words: chosen, as it does for a study's answer (ADR-0189 amendment 5) and a material's constants (amendment 5).
+
+**Decision.**
+- `part_planner._senses` reads up and down for a force, a moment and an acceleration. It leaves out the up of lay up, set up, build up, made up and "up to", and the down of held, clamped or bolted down. A bare verb counts only with its object beside it, since "the pin" and "the clamp" are things a load moves.
+- A force at a point keeps its minus sign as an edge's force does (`_sense_lost`).
+- A design whose sentence asks which layup, stack or number of plies it chose gets the answer step "Which layup did the design choose?" when no answer step asks of the layup. The page answers it from the design (ADR-0173 amendment 2).
+- A question back that asks how much thicker or thinner, when the sentence writes no layup, is replaced by the server's: which layup is wanted there, or a design for the loads where a design is on offer.
+
+**Evidence.** `cd api && uv run pytest tests/test_part_planner_up_and_layup.py`: sentences made up for the tests, each sense accepted and its opposite refused. Two questions added to the part planner's bank. The instructions are unchanged. No evidence yet from a real model on the changed code.

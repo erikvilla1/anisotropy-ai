@@ -95,6 +95,7 @@ TOOLS = SPECIALIST.tools_offered()
 # buckling is the solve with the factors on the loads that buckle the part found after it (ADR-0202 amendment 1, ADR-0171 amendment 11)
 RUNS = ("solve", "design", "repair", "study", "cases", "buckling")
 STUDY_ASKS = "How far can I trust the values?"  # the answer a study's plan carries when it asks none (ADR-0189 amendment 5)
+DESIGN_ASKS = "Which layup did the design choose?"  # the answer a design's plan carries when the sentence asks it and no step does (ADR-0171 amendment 29)
 # Whether a sentence asks how far a result can be trusted: the page's own words for that question (`lib/trust-answer.ts`, TRUST), less
 # those that only name a study or a convergence. A study asked for by name, such as a verification round's step, gets no answer of it
 # (ADR-0189 amendment 5).
@@ -355,9 +356,26 @@ CRITERION_NAMED = {"max_stress": re.compile(r"\bmax(?:imum)?[\s_-]*stress\b"), "
 F12_LABEL = re.compile(r"\bf\s*_?\s*12\s*(?:\*|star\b)?|\binteraction[\s-]+(?:term|coefficient|factor|parameter)\b")
 F12_VALUE = re.compile(r"\s*(?:\(\s*[^)]{0,30}\)\s*)?(?:=|:|is|of|as|equal\s+to|equals|taken\s+as|take[sn]?\s+as|set\s+to)?\s*"
                        r"([-+]?(?:\d+(?:\.\d*)?|\.\d+))(?![\d.])")
+# The layup a design chose, asked for in the design's own sentence (ADR-0171 amendment 29): "tell me which layup it chose", "what stack did
+# you end up with", "give me the final layup", "how many plies does it need"; "design the layup to ..." alone asks for no more than the design
+_STACK = r"(?:lay[\s-]?ups?|stack(?:ing)?(?:\s+sequence)?s?|laminate|plies|ply\s+(?:stack|count))"
+LAYUP_WORD = re.compile(rf"\b{_STACK}\b")
+LAYUP_CHOSEN_ASKED = re.compile(rf"\b(?:which|what)\s+(?:is\s+the\s+|was\s+the\s+|the\s+)?(?:\w+\s+)?{_STACK}\b|\bhow\s+many\s+(?:plies|layers)\b"
+                                rf"|\b(?:tell|show|give|list|report|send|name)\s+(?:me\s+|us\s+)?(?:the\s+|its\s+)?(?:\w+\s+)?{_STACK}\b")
 SINE_NAMED = re.compile(r"\bsin(?:e[sd]?|usoid\w*)?\b|\bsin\s*\(")  # a sine, a sinusoidal pressure, sin(pi x / a)
 UP = re.compile(r"\b(?:up|upward|upwards|lift\w*)\b")
 DOWN = re.compile(r"\b(?:down|downward|downwards)\b")
+# An up or a down that belongs to its verb and names no direction (ADR-0171 amendment 29): "lay up", "lay the walls up", "set it up",
+# "made up of", "up to 16 plies"; "held down", "bolt it down". Taken out before the sense of a load is read (`_senses`).
+# A bare verb is one only with what it is done to beside it, since "the pin", "the clamp" and "the back" are things a load moves.
+_LOADED = r"force|load|pull|push|press|lift|direction|moment"
+_ITS_OBJECT = rf"(?:\s+(?!and\b|or\b|then\b|to\b|appl|{_LOADED})[\w/\[\]+-]+){{0,4}}?"
+_IT = rf"\s+(?:it|this|that|them|everything|(?:the|this|my|our)\s+(?!{_LOADED})[\w-]+)"
+UP_OF_ITS_VERB = re.compile(rf"\b(?:lay|lays|laid|laying){_ITS_OBJECT}[\s-]+up\b|\b(?:set|sets|setting|build|builds|built)(?:\s+(?:it|this|that|them|everything"
+                            r"|(?:the|this|my|our)\s+(?:part|panel|plate|model|problem|analysis|case|wing|rib|box|solve)))?[\s-]+up\b"
+                            r"|\b(?:make|makes|made|add|adds|hold|holds|held|ended)\s+up\b|\b(?:you|we|it)\s+ends?\s+up\b|\bup\s+to\b")
+DOWN_OF_ITS_VERB = re.compile(rf"\b(?:held|holding|clamped|bolted|screwed|riveted|pinned|fixed|fastened|tied|strapped|glued|hold)\s+down\b"
+                              rf"|\b(?:hold|clamp|bolt|screw|rivet|pin|fix|fasten|tie|strap|glue)s?{_IT}\s+down\b")
 VERTICAL = re.compile(r"\bvertical(?:ly)?\b")
 PULL = re.compile(r"\b(?:pull\w*|tension|tensile|stretch\w*)\b")
 PUSH = re.compile(r"\b(?:push\w*|compress\w*)\b")
@@ -1621,6 +1639,17 @@ def _pairs(edges: list[Edge]) -> list[dict[str, str]]:
     return [{"wall": edge.wall, "hole" if edge.hole else "edge": edge.id} for edge in edges]
 
 
+# Walls asked for thicker or thinner, and a question back about how much (ADR-0171 amendment 29)
+THICKER = re.compile(r"\b(?:thicker|thinner|thicken\w*|beef(?:ed|ing)?\s+up|thin(?:ned|ning)?\s+(?:down|out))\b")
+HOW_THICK = re.compile(r"\bhow\s+(?:much|thick|many\s+(?:more\s+|extra\s+)?(?:plies|layers))\b|\bthickness\b|\bplies\s+to\s+(?:add|remove|take)\b")
+
+
+def _senses(text: str) -> tuple[bool, bool]:
+    """Whether a plain sentence says up and whether it says down as the way something points, an up or a down of another verb left out
+    ("lay up", "set up", "held down"; ADR-0171 amendment 29)."""
+    return bool(UP.search(UP_OF_ITS_VERB.sub(" ", text))), bool(DOWN.search(DOWN_OF_ITS_VERB.sub(" ", text)))
+
+
 def _direction_reasons(direction: str, sign: int, groups: list[str], sentence: str, offer: Offer) -> list[str]:
     """Why a force's direction is not the sentence's: an axis it does not name (by its letter, by up or down for z, or by a pull or a
     push on an end along that axis), or a sense it contradicts (up, down, a pull outward, a push inward)."""
@@ -1630,7 +1659,7 @@ def _direction_reasons(direction: str, sign: int, groups: list[str], sentence: s
     ends = [offer.groups[g].end for g in groups]
     along_ends = bool(ends) and all(end is not None and AXES[end[0]] == axis for end in ends)
     pulled, pushed = bool(PULL.search(text)), bool(PUSH.search(text))
-    up, down = bool(UP.search(text)), bool(DOWN.search(text))
+    up, down = _senses(text)
     said = (_axis_said(axis, text) or (axis == "z" and (up or down or bool(VERTICAL.search(text))))
             or (along_ends and (pulled or pushed)))
     if not said:
@@ -1655,7 +1684,7 @@ def _sense_lost(number: Decimal, direction: str, sentence: str) -> str | None:
     in x" is -2 kN along +x or 2 kN along -x, never 2 kN along +x (ADR-0144 amendment 31). A sentence naming a minus axis itself, or a
     sense in words, is judged by those."""
     text = _plain(sentence)
-    if direction[0] != "+" or re.search(r"-\s?[xyz]\b", text) or any(p.search(text) for p in (UP, DOWN, PULL, PUSH)):
+    if direction[0] != "+" or re.search(r"-\s?[xyz]\b", text) or any(_senses(text)) or PULL.search(text) or PUSH.search(text):
         return None
     signed = lost_sign(number, sentence)
     return f"the sentence writes {signed}, and the step gives {_written(number)} along {direction}: copy the value with its sign" if signed else None
@@ -1666,7 +1695,7 @@ def _sense_words(effective: str, groups: list[str], sentence: str, offer: Offer)
     to: "up (+z)", "down (-z)", "pulling (+x)" on an end; otherwise "along +x" (ADR-0171 amendment 1)."""
     text = _plain(sentence)
     axis = effective[1]
-    up, down = bool(UP.search(text)), bool(DOWN.search(text))
+    up, down = _senses(text)
     if axis == "z" and up != down:
         return f"{'up' if up else 'down'} ({effective})"
     ends = [offer.groups[g].end for g in groups]
@@ -2418,7 +2447,8 @@ def _at_point(tool: str, args: dict[str, Any], walls: list[str] | None, sentence
         if reasons:
             out.reasons += reasons
             return out
-        out.reasons += _direction_reasons(direction, -1 if number < 0 else 1, [], sentence, offer)
+        out.reasons += _direction_reasons(direction, -1 if number < 0 else 1, [], sentence, offer) or [
+            r for r in (_sense_lost(number, direction, sentence),) if r]  # as an edge's force (ADR-0144 amendment 31)
         if out.reasons:
             return out
     direction = args.get("direction")
@@ -2535,7 +2565,7 @@ def _acceleration(args: dict[str, Any], walls: list[str] | None, sentence: str, 
         return out
     text = _plain(quote or sentence)
     axis = direction[1]
-    up, down, weight = bool(UP.search(text)), bool(DOWN.search(text)), bool(GRAVITY_WORDS.search(text))
+    (up, down), weight = _senses(text), bool(GRAVITY_WORDS.search(text))
     normals = {(_axis_of(offer.walls[w].normal) or "  ")[1] for w in walls}
     across = bool(NORMAL_WORDS.search(text)) and normals == {axis}
     if not (_axis_said(axis, text) or across or (axis == "z" and (up or down or weight or bool(VERTICAL.search(text))))):
@@ -3008,6 +3038,19 @@ def _strengths_alone(args: dict[str, Any]) -> bool:
     raw = args.get("quantities")
     names = [q.get("what") for q in raw if isinstance(q, dict) and isinstance(q.get("text"), str) and q["text"].strip()] if isinstance(raw, list) else []
     return bool(names) and all(name in MATERIAL_STRENGTHS for name in names)
+
+
+def thicker_question(sentence: str, question: str, offer: Offer) -> str | None:
+    """The question asked back, in the server's words, when the sentence asks for walls thicker or thinner with no layup written and the
+    model asks how much: a thickness or a count of plies says no layup, so its answer could not be planned (ADR-0171 amendment 29). None
+    for a question that asks for the layup already, or asks something else, such as which wall."""
+    plain, asked = _plain(sentence), _plain(question)
+    if not THICKER.search(plain) or LAYUP_BRACKET.search(plain) or not HOW_THICK.search(asked) or re.search(r"\blay[\s-]?ups?\b|\bwhich\s+(?:walls?|ones?|parts?|skins?)\b", asked) \
+            or "layup" not in tools_on_offer(offer):
+        return None
+    designed = (", or should one be designed for the loads, to a strength ratio and a most number of plies you give"
+                if "design" in tools_on_offer(offer) else "")
+    return f"Thicker or thinner alone does not say which plies change. What layup do you want there{designed}?"
 
 
 def material_question(sentence: str, offer: Offer) -> str | None:
@@ -4670,6 +4713,7 @@ def check_part_plan(raw: dict[str, Any], sentence: str, offer: Offer, checker: C
     if material_asked is not None:  # in the server's words, whatever the model planned or asked (ADR-0171 amendment 5)
         return Checked(question=material_asked, unread=out.unread)
     if steps is None:
+        out.question = (thicker_question(sentence, out.question, offer) if out.question else None) or out.question
         return out
     if "coupon" in tools_on_offer(offer) and any(isinstance(step, dict) and step.get("tool") == "coupon" for step in steps):
         return _coupon_plan(out, steps, sentence, offer)
@@ -4885,6 +4929,10 @@ def check_part_plan(raw: dict[str, Any], sentence: str, offer: Offer, checker: C
             kept.append(_step(0, "Solver", "check", LINES["check design"]))
             kept.append(_step(0, "Solver", "design", design_line(design, choice, check, sentence, offer), quote=quote, regions=choice.walls))
             kept[-1]["design"] = design_request(design, choice)
+            wanted = LAYUP_CHOSEN_ASKED.search(_plain(sentence))
+            if wanted and not any(entry[1] == "answer" and LAYUP_WORD.search(_plain(entry[4])) for entry in planned):
+                # the sentence asks which layup the design chose: answered even when the plan asked it in no step (ADR-0171 amendment 29)
+                kept.append(_step(0, "Report", "answer", answer_line(DESIGN_ASKS), quote=quote, question=DESIGN_ASKS))
         elif tool == "repair":  # asked back, once, in the server's words for what the sentence leaves out; else checked, then repaired
             asked_back = repair_question(repair, offer, sentence) or (not_ready_question(check, "repair") if check.get("state") != "ready" else None)
             mended = _repair_choice(repair, setup, offer, sentence) if asked_back is None else None
