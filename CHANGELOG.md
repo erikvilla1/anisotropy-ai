@@ -5,6 +5,7 @@ Notable changes, newest first. Dates are YYYY-MM-DD. Engine versions follow `eng
 ## [Unreleased]
 
 ### Added
+- Asked how far a thin plate's result can be trusted, the page says how well shell theory itself holds, about 1 % or a few percent, beside whether the mesh settled (ADR-0099 amendment 16, proposed); it spoke of the mesh alone.
 - A repair problem that states its values and ends in a question goes to the AI's plan instead of the page's fixed replies, and a question the plan does not answer stays on its card beside the answer (ADR-0144 amendment 35, proposed). A joint's load that prints as its elastic limit is said to be at it, not past it (ADR-0184 amendment 26, proposed).
 - A sentence that calls a joint's adherends the left and the right one, or an adherend or adhesive by a word of its name, is planned on the one it means instead of being asked which (ADR-0184 amendment 25, proposed); two labels on a joint's answer steps say what the question asked.
 - A bonded joint is worked with a temperature change, alone or added to its load (ADR-0130 amendment 5, ADR-0184 amendment 24, proposed): with both adherends' thermal expansions and the cure and service temperatures, or the change itself, the joint's page, chat and API give the stress the change leaves in the adhesive, what it and the load each give at both ends of the bond, and the elastic limit and the load the adhesive fails at in tension and in compression; where the change alone takes the adhesive past its elastic limit, it says that no limit is left.
