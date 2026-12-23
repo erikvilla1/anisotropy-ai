@@ -680,3 +680,70 @@ def test_a_repair_with_its_parts_strengths_is_stated_and_asked_what_breaks_first
     assert out.ok, out.reasons
     assert out.steps[1]["change"] == {"asks": "breaks"} and "(read as: the load the joint is expected to fail at, and what breaks first)" in out.steps[1]["line"]
     assert not checked(plan(step("describe", "The panel breaks at 62 ksi in tension and the patch at 48 ksi", stated=strengths("MPa"))), ask).ok
+
+
+PLIED_ASK = ("The patch is a [0/45/-45/90]s laminate of 0.125 mm plies: E1 = 140 GPa, E2 = 9 GPa, G12 = 5 GPa, nu12 = 0.3, with ply strengths Xt = 1800 MPa, "
+             "Xc = 1200 MPa, Yt = 50 MPa, Yc = 180 MPa and S = 80 MPa. The plies next to the adhesive end first from step to step. Check the plies by Tsai-Hill. "
+             "Which ply fails first?")
+
+
+def plied(**other) -> list[dict]:
+    values = {"layup": ("[0/45/-45/90]s", ""), "ply_thickness": ("0.125", "mm"), "E1": ("140", "GPa"), "E2": ("9", "GPa"), "G12": ("5", "GPa"), "nu12": ("0.3", ""),
+              "F1t": ("1800", "MPa"), "F1c": ("1200", "MPa"), "F2t": ("50", "MPa"), "F2c": ("180", "MPa"), "F6": ("80", "MPa"), "plies_dropped_at": ("bond", ""), **other}
+    return [said(f"adherends.load_out.{key}", *value) for key, value in values.items() if value] + [said("check.criterion", "tsai_hill")] \
+        + [said("steps.1.load_out_plies", "4"), said("steps.2.load_out_plies", "8")]
+
+
+def plied_plan(ask: str = PLIED_ASK, stated: list[dict] | None = None):
+    ask = ask + " It has 4 plies in step 1 and 8 plies in step 2."
+    return checked(plan(step("describe", "The patch is a", stated=plied() if stated is None else stated),
+                        step("answer", "Which ply fails first?", question="Which ply fails first?", asks="breaks")), ask)
+
+
+def test_an_adherend_is_stated_by_its_plies_and_asked_which_fails_first():
+    """Amendment 29: the layup copied and read by the engine, the ply's values with their units, and no modulus worked out by the model."""
+    out = plied_plan()
+    assert out.ok, out.reasons
+    table = describe_joint(held(), out.steps[0]["change"]["stated"], False)
+    patch = table["adherends"]["load_out"]
+    assert patch["layup"] == "[0/45/-45/90]s" and patch["E1"] == 140000 and patch["nu12"] == 0.3 and "modulus" not in patch
+    assert table["check"] == {"criterion": "tsai_hill"} and [s["load_out_thickness"] for s in table["steps"]] == [0.5, 1.0]
+    rows = joint_report(joint_from_dict(table))["adhesives"][0]["breaks"]["adherends"]
+    assert rows["load_out"]["ply"]["of"] == 4 or rows["load_out"]["ply"]["of"] == 8
+
+
+@pytest.mark.parametrize("change, reason", [
+    ({"layup": ("[0/45/-45/90]", "")}, "is not a layup the sentence writes"),  # its s left out: half the laminate
+    ({"layup": ("[0/90]s", "")}, "is not a layup the sentence writes"),
+    ({"layup": ("quasi-isotropic", "")}, "is not a layup that can be read"),
+    ({"layup": ("0", "")}, "is not a layup the sentence writes"),
+    ({"E1": ("140000", "MPa")}, "140000"),
+    ({"nu12": ("0.3", "MPa")}, "takes no unit"),
+    ({"plies_dropped_at": ("top", "")}, "is one of bond, outside"),
+])
+def test_a_ply_value_that_is_not_the_sentences_is_refused(change, reason):
+    out = plied_plan(stated=plied(**change))
+    assert not out.ok and any(reason in r for r in out.reasons), out.reasons
+
+
+def test_what_the_sentence_does_not_say_of_its_plies_is_not_stated():
+    silent = PLIED_ASK.replace("The plies next to the adhesive end first from step to step. ", "")
+    assert any("on which side the plies end" in r for r in plied_plan(silent).reasons)
+    unnamed = PLIED_ASK.replace(" Check the plies by Tsai-Hill.", "")
+    assert any("does not name tsai_hill" in r for r in plied_plan(unnamed).reasons)
+
+
+@pytest.mark.parametrize("words, value, kept", [
+    ("[0/45/-45/90] symmetric", "[0/45/-45/90]s", True), ("[0/45/-45/90] symmetric", "[0/45/-45/90]", False),
+    ("0/45/-45/90", "0/45/-45/90", True), ("0/45/-45/90", "[0/45/-45/90]s", False), ("[0/±45/90]2s", "[0/45/-45/90]2s", True),
+    ("[0 / 90]4", "[0/90]4", True), ("[0/90]4", "[0/90]2", False), ("8 plies, all at 0 degrees", "0", True), ("8 plies at 45°", "45", True),
+    ("8 plies at 0° and 90°", "0", False), ("a unidirectional laminate", "0", True), ("a unidirectional laminate", "90", False), ("a ply cured at 90 deg F", "90", False)])
+def test_a_layup_is_the_sentences_ply_for_ply(words, value, kept):
+    assert (jp.layup_written(value, f"The patch is {words}, bonded on.", "adherends.load_out.layup") is None) is kept
+
+
+def test_a_joint_of_plies_is_shown_with_its_layup_and_no_material_name():
+    joint = held()
+    joint["adherends"]["load_out"] = {"name": "secret", "layup": "0", "library": "ply-id", "dataset": "d", "ply_thickness": 0.2, "nu12": 0.3}
+    row = jp.joint_view("which ply fails first?", joint)["joint"]["adherends"]["load_out"]
+    assert row["layup"] == "0" and row["ply_from_the_library"] is True and row["ply_thickness"] == "0.2 mm" and row["nu12"] == 0.3 and "ply-id" not in str(row)

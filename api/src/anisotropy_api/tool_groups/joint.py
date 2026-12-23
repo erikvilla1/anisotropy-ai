@@ -19,7 +19,7 @@ PLANNER = ("joint_planner",)
 
 TOOLS: tuple[Tool, ...] = (
     Tool(group="joint", name="describe", kind="changes", fits=FITS, doors=PLANNER, carries="describe",
-         words=("State the joint, or any part of it, in values as the sentence writes them: its units, each adherend's modulus, in-plane shear modulus, transverse shear modulus, coefficient of thermal expansion, strength in tension and in compression, and name, "
+         words=("State the joint, or any part of it, in values as the sentence writes them: its units, each adherend's modulus, in-plane shear modulus, transverse shear modulus, coefficient of thermal expansion, strength in tension and in compression, and name, or its layup with its ply's thickness, moduli and strengths, "
                 "the steps (how many, each one's length or the positions where it starts and ends, and each adherend's thickness there, as a thickness or as a number of plies with "
                 "the adherend's ply thickness), the adhesives (each one's shear modulus, thickness, shear strength, the shear strain it takes past its elastic "
                 "limit, and name), the load (per "
@@ -34,7 +34,7 @@ TOOLS: tuple[Tool, ...] = (
          words=("Answer a question about the joint's result, after the description: the adhesive's shear stress along the joint and its "
                 "largest, the shear stress and each adherend's force at one place (a step's start, middle or end, or a position along the "
                 "joint as the sentence measures it), or at each of several positions it lists, each adherend's force at every step's end, the load each step passes, each adhesive's "
-                "elastic limit load, the load an adhesive that yields fails at, the load the joint is expected to fail at and what breaks first (an adherend or the adhesive) and where, how much of it has yielded, how a load along the joint and a shear load in its plane limit each other, what the adherends' shear through their thickness changes, how the result changes with the bondline's thickness, what a temperature change does alone and with the load in tension and in compression, and what the calculation leaves out."),
+                "elastic limit load, the load an adhesive that yields fails at, the load the joint is expected to fail at and what breaks first (an adherend, its first ply where it is stated by its plies, or the adhesive) and where, how much of it has yielded, how a load along the joint and a shear load in its plane limit each other, what the adherends' shear through their thickness changes, how the result changes with the bondline's thickness, what a temperature change does alone and with the load in tension and in compression, and what the calculation leaves out."),
          takes={"question": "the engineer's question about the result, in one short sentence; a question at a place names that place, or "
                             "the positions it lists, each as the sentence writes it",
                 "asks": "what the question asks for, whatever words it uses for a step, an adherend or the adhesive: limit (the load "
@@ -43,7 +43,7 @@ TOOLS: tuple[Tool, ...] = (
                         "stated: which one to keep or choose for that load); failure (the load at which the adhesive or the bond fails, "
                         "breaks or parts, its largest or ultimate load, and that load beside the elastic limit or the load stated); "
                         "breaks (the load the whole joint or repair is expected to fail at, how it fails, and what breaks first: an adherend, "
-                        "such as the panel or the patch, or the adhesive; or an adherend's own failure); "
+                        "such as the panel or the patch, or the adhesive; an adherend's own failure; or which ply fails first, its angle and in what way); "
                         "yielded (how much of the adhesive has yielded: the plastic zone's length or size, the length still "
                         "elastic, where it yields, and its shear strain, under the load stated or at failure); combined (how a load along the "
                         "joint and a shear load in its plane act together: either one's elastic limit alone where both are asked, the limit of one "

@@ -591,3 +591,30 @@ test("with the adherends' strengths stated the joint's expected failure load lea
   expect(bannedIn(await page.getByTestId("joint-stage").innerText())).toEqual([]);
   expect(errors).toEqual([]);
 });
+
+test("an adherend stated by its plies leads with the first ply to fail, and goes back to one modulus", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", pageErrors(errors));
+  const PLIES = read("example-plies");
+  const sent = await playJoints(page, () => null, (body) => (body.joint?.adherends as { load_out: { F6?: number } } | undefined)?.load_out.F6 === undefined ? LOADED : PLIES);
+  await page.goto("/workspace/joint");
+  await expect(page.getByTestId("joint-headline")).toBeVisible();
+  await page.getByTestId("joint-load-out-plies").locator("summary").click();
+  await page.getByTestId("joint-adherends-load-out-layup").fill("[0/45/-45/90]s");
+  await expect(page.getByTestId("joint-adherends-load-out-modulus")).toHaveValue("");
+  await page.getByTestId("joint-adherends-load-out-plies-dropped-at").selectOption("bond");
+  for (const [key, value] of Object.entries({ "ply-thickness": "0.25", E1: "150000", E2: "9000", G12: "5000", nu12: "0.3", F1t: "1900", F1c: "1300", F2t: "55", F2c: "190", F6: "85" })) {
+    await page.getByTestId(`joint-adherends-load-out-${key}`).fill(value);
+  }
+  await expect.poll(() => (sent.at(-1)?.joint?.adherends as { load_out: object } | undefined)?.load_out).toMatchObject({ layup: "[0/45/-45/90]s", plies_dropped_at: "bond", E1: 150000, F6: 85 });
+  await expect(page.getByTestId("joint-headline")).toHaveText("The joint is expected to start failing at 659.5 N/mm: ply 2 (90°) of the right laminate fails first, at the end of step 3 (24 mm)");
+  await expect(page.getByTestId("joint-breaks")).toContainText("in tension across its fibres by maximum stress");
+  await expect(page.getByTestId("joint-breaks")).toContainText("This is where the laminate's damage begins");
+  expect(bannedIn(await page.getByTestId("joint-stage").innerText())).toEqual([]);
+  await page.getByTestId("joint-check-criterion").selectOption("tsai_wu");
+  await expect.poll(() => (sent.at(-1)?.joint as { check?: object } | undefined)?.check).toEqual({ criterion: "tsai_wu" });
+  await page.getByTestId("joint-load-out-no-plies").click();
+  await expect(page.getByTestId("joint-check-criterion")).toHaveCount(0);
+  await expect.poll(() => (sent.at(-1)?.joint?.adherends as { load_out: object } | undefined)?.load_out).toEqual({ name: "right laminate" });
+  expect(errors).toEqual([]);
+});

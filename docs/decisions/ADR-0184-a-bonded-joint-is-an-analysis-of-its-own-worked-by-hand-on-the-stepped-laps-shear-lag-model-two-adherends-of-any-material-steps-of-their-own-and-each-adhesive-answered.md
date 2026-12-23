@@ -395,3 +395,20 @@ The step's line says how the question was read, after it ("(read as: the elastic
 - The planner states a strength as the sentence writes it, and its answer step may ask for `breaks`. "At what load does the adhesive fail" stays `failure`. With no strength stated the page's own answer says what it needs.
 
 **Evidence.** `engine/tests/test_plate_failure.py`, `api/tests/test_joint_planner.py` and `tests/joint-chat.test.ts`; the checks against published cases, and the one not met, are in ADR-0130 amendment 6. Four questions more in the `joint` bank. The paths and the answer are new to the model: a real-model check of those questions is owed.
+
+## Amendment 29, 2026-12-23 (an adherend stated by its plies, and the first ply to fail; not yet confirmed by the founder)
+
+**Context.** With a laminate the engineer has a layup and a ply's values, not a modulus and a strength of the whole. An earlier pull request (531) added plies to the joint before the load at failure existed; this amendment takes its place.
+
+**Options.** (1) A calculator of the laminate beside the joint, its modulus and strength carried over by hand. Rejected: the first ply, its angle and its mode would be lost. (2) The plies stated for every step. Rejected as the only way: a patch or a scarfed panel is one layup that ends ply by ply. (3) The layup of the whole adherend with the side its plies end at, and a step's own layup where it differs (chosen).
+
+**Decision.**
+- `adherends.<side>` takes `layup`, `ply_thickness`, `E1`, `E2`, `G12`, `nu12` and the five strengths `F1t`, `F1c`, `F2t`, `F2c`, `F6`, or a ply of the library by `library` and `dataset`; `plies_dropped_at` says whether its plies end at the `bond` or at the `outside`; `steps.<n>.load_in_layup` and `load_out_layup` give a step its own; `check.criterion` and `check.f12_star` choose how they are checked, maximum stress where none is chosen. Angles are from the load, the bottom face first.
+- A step holds the plies its thickness is a whole number of, and any other thickness is refused. Which plies those are is never guessed: a step that holds part of a layup of several angles needs the side they end at. One angle alone is every ply's.
+- Each step's modulus follows from its plies where none is stated. Plies and one strength of the whole are two ways to state one adherend, and both together are refused.
+- The answer names the first ply to fail, its number from the bottom in that step, its angle, its mode, its stresses and the place. Where the plies are not all at one angle it says the joint starts to fail there, that the laminate may carry more, and that the cure's own stresses are left out. A ply with a strength missing is not checked, and what it lacks is named.
+- A plan states the layup as the sentence writes it, compared ply by ply, so a lost "s" or repeat is refused. A ply material the sentence only names is not looked up by the plan: it asks for the values, and the page's list has the library's.
+- One reader reads a layup for the engine's tables and the API's setups (`layup_text.py`, moved from the API).
+- Without any of these every stored answer is as it was.
+
+**Evidence.** `engine/tests/test_ply_failure.py`, `api/tests/test_joint_planner.py`, `tests/joint-chat.test.ts` and the browser test in `tests/browser/joint.spec.ts`; the stored answers in `tests/fixtures/joint/` that hold no plies did not change. Questions of plies in the `joint` bank; their real-model check is owed.

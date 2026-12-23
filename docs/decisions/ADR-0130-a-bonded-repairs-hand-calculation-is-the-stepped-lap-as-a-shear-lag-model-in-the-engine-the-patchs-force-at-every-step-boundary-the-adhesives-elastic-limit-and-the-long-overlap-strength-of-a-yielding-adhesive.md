@@ -139,3 +139,15 @@ The bending of a joint or a patch bonded on one side is left out, as the founder
 - NASA CR-112238's Example 2: the skin breaks before its doubler's bond, with the report's 900 lb/in through the bond within 1 %.
 - DOT/FAA/AR-00/46, figure 59: with one ply of patch on each face of an 8-ply laminate the patch breaks, and the load is within 2 % of the curve, dry and moist. The shortest lap lets go in the adhesive.
 - **Not matched.** With two and three plies on that laminate this model is 4 to 18 % below the report's curves, and on the 32-ply one (figures 61 and 62) 18 to 28 % below, with the adhesive failing where the report has the patch. The aim was 15 %. The equations the report writes are these ones, but the adhesive values in its Table 13 do not give its own curves: two faces of 0.25 in at 2.0 ksi carry 1,000 lbf, and the curve there is at about 1,230. The curves were read off the figures. Against its tests on 8 plies this model is 1 to 21 % low.
+
+## Amendment 7, 2026-12-23 (an adherend held against its plies; not yet confirmed by the founder)
+
+**Context.** Amendment 6 holds an adherend against one strength along the load. A laminate has none of its own: it follows from its layup and its ply. The second part of the brief the founder approved on 2026-12-23 ("Go, as written") asks for the first ply to fail, its angle and its mode.
+
+**Options.** (1) Work each ply's stress in every step at the load stated. Rejected, as in amendment 6: it says whether that load holds, not what fails and when. (2) Follow the laminate past its first ply, taking off what each failed ply carried. Rejected for now: how much a failed ply still carries is another choice, and the lap would have to be worked again after each. (3) What each step's stack takes along the load before its first ply fails, as that step's strength in the search of amendment 6 (chosen).
+
+**Decision.** `repair/ply_failure.py`: `ply_limits` gives the force that brings a stack's first ply to its strength each way, the ply, its mode and its stresses; `laminate_modulus` gives the modulus along the load of the same stack, so the lap and the check rest on one laminate. The stack is held flat, as the lap already holds its adherends: a stack left unsymmetric where some plies end does not bend. `plate_failure` takes a strength for each step besides one for the whole adherend. The criteria are the engine's maximum stress, Tsai-Hill and Tsai-Wu, whose interaction term is stated and never assumed.
+
+What the laminate carries after its first ply fails, its plies' stresses from the cure, the stresses between plies and bending are left out, and the answer says so.
+
+**Evidence.** `engine/tests/test_ply_failure.py`: a flat laminate worked in the test without the engine gives the same ply, mode and load within 0.1 %, pulled and pressed; plies all along the load answer exactly as one strength does, elastic and past the yield. The search itself is checked in amendment 6. No published joint has been compared ply by ply: no evidence yet.

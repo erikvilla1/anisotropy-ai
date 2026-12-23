@@ -5,7 +5,7 @@
 import { askedLevel, levelWords, unitOf as unitOfLoad } from "./asked-level";
 import { askedStep, askedStress } from "./asked-stress";
 import { shown, unitText } from "./repair";
-import { BREAKS_LEAVE_OUT, breakLines, breaksFirst, expectedSaid, atLimit, temperatureLines, TEMPERATURE_IS, waysSaid, COMBINED_IS, combinedLines, THROUGH_BOUNDS, thicknessesSaid, thicknessLine, transverseLines, limitSaid, loadSaid, endsFirst, largestAt, stateLoadSaid, yieldsFirst, aboveLowestLine, adhesiveLine, adhesiveName, adherendName, jointHeadline, jointTotals, reserveLine, JOINT_IS, JOINT_LEAVES_OUT, peakPlace, positionSaid, failureLines, loadStated, notAStrength, NOT_A_STRENGTH, strainSaid, yieldedLength, yieldedSaid, type JointPlace, type JointPlaceFirst,
+import { failSaid, firstIsPly, BREAKS_LEAVE_OUT, breakLines, expectedSaid, whatFirst, atLimit, temperatureLines, TEMPERATURE_IS, waysSaid, COMBINED_IS, combinedLines, THROUGH_BOUNDS, thicknessesSaid, thicknessLine, transverseLines, limitSaid, loadSaid, endsFirst, largestAt, stateLoadSaid, yieldsFirst, aboveLowestLine, adhesiveLine, adhesiveName, adherendName, jointHeadline, jointTotals, reserveLine, JOINT_IS, JOINT_LEAVES_OUT, peakPlace, positionSaid, failureLines, loadStated, notAStrength, NOT_A_STRENGTH, strainSaid, yieldedLength, yieldedSaid, type JointPlace, type JointPlaceFirst,
   type JointPlaceAnswer, type JointReport, type JointState } from "./joint";
 
 /** Who answers (amendment 4 adds `joint-place`: a question at a place the stations do not hold, asked of the engine at that place). */
@@ -28,7 +28,7 @@ const LIMIT = /\belastic(?:ally)?\b|\bcan\s+(?:take|carry|hold|bear|stand|withst
 const FAILURE = /\bfail(?:s|ed|ing|ure)?\b|\bbreaks?\b|\bbreaking\b|\bultimate\s+(?:load|strength|capacity)\b|\b(?:bond|joint)(?:['’]s)?\s+strength\b|\bstrength\s+of\s+the\s+(?:bond|joint)\b/i;
 /** What fails first, or an adherend's own failure (amendment 28): "what breaks first", "does the patch fail before the glue", "how will the repair
  * fail", "the failure mode". */
-const BREAKS = /\b(?:what|which|who)\b[^.?]*\b(?:fails?|breaks?|gives?(?:\s+(?:out|way))?|goes|lets?\s+go)\s+first\b|\b(?:failure|failing)\s+modes?\b|\bmodes?\s+of\s+failure\b|\bhow\s+(?:does|do|will|would)\b[^.?]*\b(?:fail|break)\b|\bexpected\s+(?:failure|to\s+(?:fail|break))\b|\b(?:adherends?|panel|patch|skin|sheet|plate|laminate|parent|strap|doubler|metal)s?\b[^.?]*\b(?:fail\w*|break\w*|strength)\b|\b(?:fail\w*|break\w*)\s+(?:in\s+)?(?:the\s+)?(?:adherends?|panel|patch|skin|sheet|plate|laminate|parent|strap|doubler|metal)s?\b/i;
+const BREAKS = /\b(?:which|what|first)\s+pl(?:y|ies)\b|\bpl(?:y|ies)\b[^.?]*\b(?:fail\w*|break\w*|crack\w*|strength)\b|\b(?:fail\w*|break\w*|crack\w*)\b[^.?]*\bpl(?:y|ies)\b|\b(?:what|which|who)\b[^.?]*\b(?:fails?|breaks?|gives?(?:\s+(?:out|way))?|goes|lets?\s+go)\s+first\b|\b(?:failure|failing)\s+modes?\b|\bmodes?\s+of\s+failure\b|\bhow\s+(?:does|do|will|would)\b[^.?]*\b(?:fail|break)\b|\bexpected\s+(?:failure|to\s+(?:fail|break))\b|\b(?:adherends?|panel|patch|skin|sheet|plate|laminate|parent|strap|doubler|metal)s?\b[^.?]*\b(?:fail\w*|break\w*|strength)\b|\b(?:fail\w*|break\w*)\s+(?:in\s+)?(?:the\s+)?(?:adherends?|panel|patch|skin|sheet|plate|laminate|parent|strap|doubler|metal)s?\b/i;
 /** Adhesives compared, which is the adhesive's own failure: "which adhesive fails first?". */
 const WHICH_ADHESIVE = /\bwhich\s+one\b|\b(?:which|what)\s+(?:one\s+)?(?:of\s+(?:the|these|those)\s+)?(?:\w+\s+)?(?:adhesive|glue|bond|film|paste)s?\b/i;
 /** A failure asked of the adhesive alone, not of the joint. */
@@ -516,7 +516,7 @@ function breaksAnswer(report: JointReport, question: string): JointSaid {
   if (!report.adhesives.some((a) => a.breaks)) {
     const bond = jointAnswer("failure", report, question);
     return { ...bond, asks, heading: "Not worked out: no adherend's strength is stated",
-      lines: ["State each adherend's strength along the joint, in tension or in compression as it is loaded, and the load that breaks it is worked out beside the adhesive's.", ...(report.adhesives.some((a) => typeof a.failure_load === "number") && !several ? [`The adhesive fails at ${loadSaid(report, report.adhesives[0].failure_load!)}.`] : []), ...bond.lines] };
+      lines: ["State each adherend's strength along the joint, in tension or in compression as it is loaded, or a laminate's layup with its ply's moduli and strengths, and the load that breaks it is worked out beside the adhesive's.", ...(report.adhesives.some((a) => typeof a.failure_load === "number") && !several ? [`The adhesive fails at ${loadSaid(report, report.adhesives[0].failure_load!)}.`] : []), ...bond.lines] };
   }
   const judged = loadAsked(question, report), load = judged.load, first = report.adhesives[0];
   const way = first.breaks!.direction, asksPush = /\bcompress\w*|\bpush(?:ed|es|ing)?\b/i.test(question), asksPull = /\btens(?:ion|ile)\b|\bpull(?:ed|s|ing)?\b/i.test(question);
@@ -528,11 +528,11 @@ function breaksAnswer(report: JointReport, question: string): JointSaid {
   if (found && !other && YES_NO.test(question.trim()) && load !== undefined) {
     const over = report.adhesives.filter((a) => Math.abs(load) > a.breaks!.load!);
     const unchecked = report.adhesives.some((a) => a.breaks!.missing.length); // what is not checked may break sooner
-    return { kind: "answer", asks, lines, heading: over.length ? several ? `With ${over.map((a) => adhesiveName(a, report.adhesives.indexOf(a))).join(" and ")} the joint fails before ${at}` : `The joint fails before ${at}`
+    return { kind: "answer", asks, lines, heading: over.length ? several ? `With ${over.map((a) => adhesiveName(a, report.adhesives.indexOf(a))).join(" and ")} the joint ${over.every((a) => firstIsPly(a.breaks)) ? "starts to fail" : "fails"} before ${at}` : `The joint ${failSaid(first.breaks) === "fail" ? "fails" : "starts to fail"} before ${at}`
       : `Nothing ${unchecked ? "that is checked " : ""}fails at ${at}` };
   }
   if (several) return { kind: "answer", heading: "What fails first with each adhesive", asks, lines };
-  return { kind: "answer", heading: found ? `${expectedSaid(first, report)}, where ${breaksFirst(first.breaks!, report)!.split(", ")[0]}`
+  return { kind: "answer", heading: found ? `${expectedSaid(first, report)}, where ${whatFirst(first.breaks!, report)}`
     : first.breaks!.missing.includes("plastic_strain") ? `Not worked out past the adhesive's elastic limit, ${limitSaid(first, report)}` : "The load it is expected to fail at is not worked out", asks, lines };
 }
 
