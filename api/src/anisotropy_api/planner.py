@@ -1656,8 +1656,11 @@ def reason_of(reasons: list[str]) -> str:
     return f"{kept}; and {more} more like them" if more > 0 else kept
 
 
-def _asked(assistant: Any, view: dict[str, Any], schema: dict[str, Any], system: str | None) -> Any:
-    """One call: a coupon's or a plate's plan in the planner's own words, another kind's with the words for it."""
+def _asked(assistant: Any, view: dict[str, Any], schema: dict[str, Any], system: str | None, reads: bool = False) -> Any:
+    """One call: a coupon's or a plate's plan in the planner's own words, another kind's with the words for it; `reads`, a statement read
+    and not planned (ADR-0232)."""
+    if reads:
+        return assistant.read_statement(view, schema, system or "")
     return assistant.plan(view, schema) if system is None else assistant.plan(view, schema, system=system)
 
 
@@ -1696,14 +1699,14 @@ def _without_results(check: Callable[[dict[str, Any]], Checked], reading: Any) -
 
 
 def plan_with(assistant: Any, calls: list, *, view: Callable[[dict[str, Any] | None], dict[str, Any]], schema: dict[str, Any],
-              check: Callable[[dict[str, Any]], Checked], system: str | None = None) -> Planned:
+              check: Callable[[dict[str, Any]], Checked], system: str | None = None, reads: bool = False) -> Planned:
     """A plan of any kind: one call to the model with `view(None)` (or with the plan given back to it, `given_back`); when its plan fails `check`, one more with `view({"plan",
     "reasons"})`; then the plan, the question asked back, or `refused` with why. A plan whose one fault, after that try, is a result asked
     for that no step answers stands with that said (`_without_results`). An answer the checks settle as `final` (a part's
     service not available yet, ADR-0171) is refused at once in the server's words, with no more try. With no model, or none that
-    answered, `unavailable` with the writer's reason and the page reads the sentence as before. Every call made is added to `calls`, kept
+    answered, `unavailable` with the writer's reason and the page reads the sentence as before. `reads` asks as a reading (`_asked`). Every call made is added to `calls`, kept
     or not (ADR-0120)."""
-    reading = _billed(calls, _asked(assistant, view(_GIVEN_BACK.get()), schema, system))
+    reading = _billed(calls, _asked(assistant, view(_GIVEN_BACK.get()), schema, system, reads))
     if reading.raw is None:
         return Planned("unavailable", reason=reading.reason, writer="template")
     checked = check(reading.raw)
@@ -1711,7 +1714,7 @@ def plan_with(assistant: Any, calls: list, *, view: Callable[[dict[str, Any] | N
     if checked.final and not checked.ok:  # settled in the server's own words: no more try would change it
         return Planned("refused", unread=checked.unread, reason=checked.said or reason_of(shown_reasons(checked)))
     if not checked.ok:
-        again = _billed(calls, _asked(assistant, view({"plan": reading.raw, "reasons": checked.reasons}), schema, system))
+        again = _billed(calls, _asked(assistant, view({"plan": reading.raw, "reasons": checked.reasons}), schema, system, reads))
         retried = checked if again.raw is None else check(again.raw)
         if again.raw is not None:
             tried.insert(0, again)

@@ -125,21 +125,44 @@ def test_fast_mode_is_asked_only_for_the_features_a_deployment_names_and_a_wrong
         load_settings({**on, ASSISTANT_MODEL_VARIABLE: "claude-opus-5-6", FAST_FEATURES_VARIABLE: "plan_steps"})
 
 
+def test_a_feature_may_ask_a_model_of_its_own_and_fast_mode_is_judged_by_that_model():
+    """ADR-0225 amendment 3: unset, every call asks the assistant's model; named, only those features' calls ask the other; fast mode is
+    refused by the model each feature asks, and a wrong name, a feature named twice or a model with no price stops the start."""
+    from anisotropy_api.settings import FAST_FEATURES_VARIABLE, FEATURE_MODELS_VARIABLE
+
+    on = {**OFF, ASSISTANT_PROVIDER_VARIABLE: "anthropic", ASSISTANT_MODEL_VARIABLE: "claude-opus-5-6", "ANTHROPIC_API_KEY": "k"}
+    assert load_settings(on).assistant.models == {} and load_settings({**on, FEATURE_MODELS_VARIABLE: " "}).assistant.models == {}
+    planning = {**on, FEATURE_MODELS_VARIABLE: "plan_stages=claude-opus-5-5, plan_steps = claude-opus-5-5"}
+    fast = load_settings({**planning, FAST_FEATURES_VARIABLE: "plan_stages,plan_steps"}).assistant
+    assert fast.model == "claude-opus-5-6" and fast.fast == ("plan_stages", "plan_steps")
+    assert fast.models == {"plan_stages": "claude-opus-5-5", "plan_steps": "claude-opus-5-5"}
+    with pytest.raises(RuntimeError, match="asks claude-opus-5-6 for fast mode, which has no fast price"):  # a call left on the site's model
+        load_settings({**planning, FAST_FEATURES_VARIABLE: "plan_steps,explain_result"})
+    for value, said in (("planning=claude-opus-5-5", "names planning, which is not a feature"), ("claude-opus-5-5", "is not a feature"),
+                        ("plan_steps", "has no price here"), ("plan_steps=claude-made-up", "claude-made-up, which has no price here"),
+                        ("plan_steps=claude-opus-5-5,plan_steps=claude-opus-5-6", "names plan_steps twice")):
+        with pytest.raises(RuntimeError, match=said):
+            load_settings({**on, FEATURE_MODELS_VARIABLE: value})
+
+
 def test_the_api_starts_on_the_settings_the_site_gives_it():
     """ADR-0121 amendment 19: `wrangler.jsonc` names the site's model and what it asks of it; the API must start on them together."""
     from anisotropy_api.model_costs import PRICES
-    from anisotropy_api.settings import FAST_FEATURES_VARIABLE
+    from anisotropy_api.settings import FAST_FEATURES_VARIABLE, FEATURE_MODELS_VARIABLE
 
     given = {**OFF, ASSISTANT_PROVIDER_VARIABLE: "anthropic", "ANTHROPIC_API_KEY": "k", ASSISTANT_MODEL_VARIABLE: site_model(),
-             FAST_FEATURES_VARIABLE: site_setting(FAST_FEATURES_VARIABLE) or ""}
+             FAST_FEATURES_VARIABLE: site_setting(FAST_FEATURES_VARIABLE) or "",
+             FEATURE_MODELS_VARIABLE: site_setting(FEATURE_MODELS_VARIABLE) or ""}
     assert load_settings(given).assistant.model == site_model() and site_model() in PRICES
 
 
 def test_the_site_model_is_one_the_assistant_check_has_been_run_with():
     """Red from the pull request that names a new model until its run is listed, so that no unchecked model goes live (ADR-0121)."""
     from anisotropy_api.assistant import CHECKED_MODELS
+    from anisotropy_api.settings import FEATURE_MODELS_VARIABLE, feature_models
 
-    assert site_model() in CHECKED_MODELS, "run the Assistant check with the site's model and list the run (docs/ai-catalog.md)"
+    others = feature_models({FEATURE_MODELS_VARIABLE: site_setting(FEATURE_MODELS_VARIABLE) or ""}).values()
+    assert {site_model(), *others} <= set(CHECKED_MODELS), "run the Assistant check with the site's model and list the run (docs/ai-catalog.md)"
 
 
 # ------------------------------------------------------------------------------------- Cloudflare Access and the origins (ADR-0056)

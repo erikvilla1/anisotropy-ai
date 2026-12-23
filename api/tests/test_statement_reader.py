@@ -262,7 +262,7 @@ class Scripted:
     def __init__(self, *readings):
         self.readings, self.views, self.systems = list(readings), [], []
 
-    def plan(self, view, schema, system=None):
+    def read_statement(self, view, schema, system):
         from anisotropy_api.assistant import Reading
         self.views.append(view)
         self.systems.append(system)

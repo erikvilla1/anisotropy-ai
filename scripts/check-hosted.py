@@ -313,7 +313,7 @@ def main() -> int:
         return fail(f"GET /api/v1/workspace/assistant answered {status}: {body[:200].decode('utf-8', 'replace')}")
     info = json.loads(body)
     if info.get("model") and info.get("checked") is False:
-        return fail(f"the site's model {info['model']} is not one the Assistant check has been run with: run the workflow \"Assistant check\" "
+        return fail(f"the site's model {info['model']}, or one its planning asks (ANISOTROPY_FEATURE_MODELS), is not one the Assistant check has been run with: run the workflow \"Assistant check\" "
                     "with that model and add it to CHECKED_MODELS (api/src/anisotropy_api/assistant.py) by pull request, or set "
                     "ANISOTROPY_SITE_MODEL back in wrangler.jsonc (docs/ai-catalog.md)")
     step(f"The chat reads with {info['model'] + ', a checked model' if info.get('model') else 'its own patterns: no model is set'}.")
