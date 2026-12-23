@@ -17,11 +17,15 @@ limit too, and the load is what the adherend would break at were the bond to hol
 `whole` is the load that breaks an adherend where it carries all of it: the inner one at the lap's start, the outer one at its end. No
 adhesive changes it, and no adherend takes more.
 
+An adherend's strength is one for its whole length, or one for each step in the steps' order: a laminate whose plies end from step to step
+takes a load of its own in each (`ply_failure.stack_strength`).
+
 Not covered: bending from the offset load path of a joint with one lap, a hole's or a cut's stress concentration, buckling in compression,
-plies one by one, and an adherend that yields. SI throughout: m, Pa, N/m.
+and an adherend that yields. SI throughout: m, Pa, N/m.
 """
 
 import math
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 from .step_lap import Adhesive, Step, StepLap, elastic_range, step_lap
@@ -45,6 +49,13 @@ class Strength:
     def of(self, stress: float) -> float | None:
         """The strength a stress of this sign is held against."""
         return self.compression_pa if stress < 0 else self.tension_pa
+
+
+Strengths = Strength | Sequence[Strength]  # one for the whole adherend, or one for each step
+
+
+def _in_step(strength: Strengths, step: int) -> Strength:
+    return strength if isinstance(strength, Strength) else strength[step]
 
 
 @dataclass(frozen=True)
@@ -85,27 +96,27 @@ def _stresses(lap: StepLap | YieldingLap, side: str):
         yield k, half, "end", carried(lap.forces[k + 1]) / thickness
 
 
-def worst_stress(lap: StepLap | YieldingLap, side: str, strength: Strength) -> Stressed | None:
+def worst_stress(lap: StepLap | YieldingLap, side: str, strength: Strengths) -> Stressed | None:
     """Where an adherend's stress is nearest its strength under the lap's load, the first of the places that reach it; None where no
     stress in it is of a sign whose strength is stated."""
     found = None
     for k, x, end, stress in _stresses(lap, side):
-        most = strength.of(stress)
+        most = _in_step(strength, k).of(stress)
         if stress and most is not None and (found is None or abs(stress) / most > found.ratio * (1 + 1e-9)):
             found = Stressed(abs(stress) / most, stress, k, x, end)
     return found
 
 
-def unstated(lap: StepLap | YieldingLap, side: str, strength: Strength) -> bool:
+def unstated(lap: StepLap | YieldingLap, side: str, strength: Strengths) -> bool:
     """Whether an adherend carries a stress of a sign whose strength is not stated: what `worst_stress` leaves out."""
-    stresses = [stress for _, _, _, stress in _stresses(lap, side)]
-    small = 1e-9 * max(map(abs, stresses))
-    return any(abs(stress) > small and strength.of(stress) is None for stress in stresses)
+    stresses = [(k, stress) for k, _, _, stress in _stresses(lap, side)]
+    small = 1e-9 * max(abs(stress) for _, stress in stresses)
+    return any(abs(stress) > small and _in_step(strength, k).of(stress) is None for k, stress in stresses)
 
 
-def whole_load(steps: list[Step], side: str, strength: Strength, sign: float = 1.0) -> float | None:
+def whole_load(steps: list[Step], side: str, strength: Strengths, sign: float = 1.0) -> float | None:
     """The load (N/m, in size) that breaks an adherend where it carries all of it, None where the strength of that sign is not stated."""
-    most = strength.of(sign)
+    most = _in_step(strength, 0 if side == "inner" else len(steps) - 1).of(sign)
     return None if most is None else most * (steps[0].inner_thickness_m if side == "inner" else steps[-1].outer_thickness_m)
 
 
@@ -132,7 +143,7 @@ def _crossed(ratio, low: float, f_low: float, high: float, f_high: float) -> flo
     return high
 
 
-def break_load(steps: list[Step], adhesive: Adhesive, side: str, strength: Strength, sign: float = 1.0, yields: bool = False) -> BreakLoad | None:
+def break_load(steps: list[Step], adhesive: Adhesive, side: str, strength: Strengths, sign: float = 1.0, yields: bool = False) -> BreakLoad | None:
     """The load in a direction (`sign` 1 in tension, -1 in compression) at which an adherend, "inner" or "outer", first reaches its
     strength. With `yields` the adhesive is worked past its elastic limit by its plastic strain, and the answer is None where it fails
     before the adherend breaks. None too where no stress in the adherend is of a sign whose strength is stated."""

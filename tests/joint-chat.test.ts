@@ -691,3 +691,24 @@ test("asked what breaks first or what load the joint fails at, the least load is
   assert.equal(unstated.heading, "Not worked out: no adherend's strength is stated");
   assert.ok(unstated.lines.includes("The adhesive fails at 909.3 N/mm."), unstated.lines.join(" | "));
 });
+
+test("asked which ply fails first, the first ply is named with its angle, its way of failing and where, as where damage begins (amendment 29)", () => {
+  const PLIES = yielding("example-plies"), PAST = yielding("example-plies-past"), ALIKE = yielding("example-plies-alike"), MISSING = yielding("example-plies-missing");
+  for (const text of ["Which ply fails first?", "what angle is the first ply to fail?", "does a 90 ply crack before the glue?", "first ply failure load?"]) assert.equal(jointQuestion(text), "breaks", text);
+  assert.notEqual(jointQuestion("how many plies are in step 2?"), "breaks");
+  const said = say("Which ply fails first?", PLIES);
+  assert.equal(said.heading, "659.5 N/mm, where ply 2 (90°) of the right laminate fails first");
+  assert.equal(said.lines[0], "Expected to start failing at 659.5 N/mm: ply 2 (90°) of the right laminate fails first, at the end of step 3 (24 mm).");
+  assert.match(said.lines[1], /^This is where the laminate's damage begins\..*stresses from the cure are left out\.$/);
+  assert.ok(said.lines.includes("The right laminate: its first ply, ply 2 (90°) of the 6 there from the bottom face, fails at 659.5 N/mm, at the end of step 3 (24 mm), in tension across its fibres by maximum stress. "
+    + "Its stresses there: −223.9 along its fibres, 55 across them and −6.714 in shear, in MPa."), said.lines.join(" | "));
+  assert.equal(say("Does a ply fail at 700 N/mm?", PLIES).heading, "The joint starts to fail before 700 N/mm");
+  assert.match(jointHeadline(PAST), /^The joint starts to fail before 2,000 N\/mm: it is expected to start failing at 659\.5 N\/mm, where ply 2 \(90°\)/);
+  // plies all at one angle fail together: the laminate breaks there, and nothing is said of what it carries after
+  const alike = say("Which ply fails first?", ALIKE);
+  assert.equal(alike.heading, "316 N/mm, where the right laminate (its plies all at 0°) breaks first");
+  assert.ok(!alike.lines.some((line) => /damage begins/.test(line)) && alike.lines.some((line) => /its 0° plies fail at 316 N\/mm, .* by Tsai-Wu\./.test(line)), alike.lines.join(" | "));
+  // a ply with a strength not stated is not checked, and what it needs is named
+  assert.ok(say("Which ply fails first?", MISSING).lines.includes("The right laminate is not checked: its ply's F2t and F6 are not stated."));
+  assert.match(jointHeadline(MISSING), /the right laminate is not checked$/);
+});
