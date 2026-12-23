@@ -1138,7 +1138,7 @@ where $`a`$ is the adherend that carries the whole load at that end. The strengt
 
 <!-- code: long_overlap_strength, double_lap_strength -->
 
-That formula is for a long overlap of one step. A lap of any length and any steps is worked past its adhesive's yield by `failure_lap` and `yielding_lap` (`repair/yielding_lap.py`, ADR-0130 amendment 2). The adhesive's shear strain $`\gamma`$ is the unknown, since past the yield the stress no longer tells it. In a step, with $`t(\gamma)`$ the stress the adhesive holds,
+That formula is for a long overlap of one step. A lap of any length and any steps past its adhesive's yield is computed by `failure_lap` and `yielding_lap` (`repair/yielding_lap.py`, ADR-0130 amendment 2). The adhesive's shear strain $`\gamma`$ is the unknown, since past the yield the stress no longer tells it. In a step, with $`t(\gamma)`$ the stress the adhesive holds,
 
 ```math
 \eta\,\frac{d\gamma}{dx} = \frac{N}{S_o} - \frac{T - N}{S_i}, \qquad \frac{dN}{dx} = t(\gamma), \qquad \frac{d^2\gamma}{dx^2} = \lambda^2\,\frac{t(\gamma)}{G}, \qquad
@@ -1157,7 +1157,7 @@ The largest strain is held and the load found, not the other way round, because 
 
 <!-- code: failure_lap, yielding_lap -->
 
-A lap may also be sheared in its plane, by a shear load per unit width $`T_{xy}`$ along the bond's own length, alone or with $`T`$ (`repair/combined_lap.py`, ADR-0130 amendment 3). Each adherend then shears in its plane, and the slip between the two is along the bond's length, so the equations are the ones above with each adherend's in-plane shear modulus $`G_{xy}`$ in place of $`E`$ (Kim and Kedward, DOT/FAA/AR-01/7, 2001):
+A lap may also be sheared in its plane, by a shear load per unit width $`T_{xy}`$ along the bond's own length, alone or with $`T`$; the lap under both is computed by `combined_lap` (`repair/combined_lap.py`, ADR-0130 amendment 3). Each adherend then shears in its plane, and the slip between the two is along the bond's length, so the equations are the ones above with each adherend's in-plane shear modulus $`G_{xy}`$ in place of $`E`$ (Kim and Kedward, DOT/FAA/AR-01/7, 2001):
 
 ```math
 \frac{d^2\tau_{xz}}{dx^2} = \lambda^2\,\tau_{xz}, \quad \lambda^2 = \frac{G}{\eta}\left(\frac{1}{E_o t_o} + \frac{1}{E_i t_i}\right), \qquad
