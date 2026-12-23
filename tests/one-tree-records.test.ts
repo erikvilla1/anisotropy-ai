@@ -43,6 +43,8 @@ test("every value the joint's panels showed is a row of the one tree, in the tab
     assert.ok(seen >= 8);
     assert.equal(byId.get("units")?.value, JOINT_UNIT_WORDS[joint.units]);
   }
+  const plied = jointTree(withValue(withValue(EXAMPLE_JOINT, "adherends.load_out.layup", "[0/90]2s"), "adherends.load_out.ply_thickness", 0.25));
+  assert.deepEqual(rows(plied).filter((r) => /load_out\.(?:layup|ply|modulus)/.test(r.id)).map((r) => [r.label, r.value]), [["Load-out adherend's layup", "[0/90]2s"], ["Load-out adherend's ply thickness", "0.25 mm"]]);
   const bare = jointTree({ ...EXAMPLE_JOINT, applied: undefined, stations: undefined });
   const byId = new Map(rows(bare).map((r) => [r.id, r]));
   assert.deepEqual([byId.get("applied.load")?.value, byId.get("applied.load")?.source], ["Each adhesive's elastic limit load", "rule"]);
