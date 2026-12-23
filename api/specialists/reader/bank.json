@@ -1,0 +1,13 @@
+{
+ "agent": "reader",
+ "about": "Questions the Reader answers: a plate or laminate problem stated in words, read into the fields an engineer confirms before anything is set up (route read).",
+ "questions": {
+  "routes": [
+   "read"
+  ]
+ },
+ "banks": [
+  "plate-reading.json"
+ ],
+ "count": 42
+}

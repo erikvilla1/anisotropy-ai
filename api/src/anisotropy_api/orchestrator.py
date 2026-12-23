@@ -28,6 +28,7 @@ from decimal import Decimal
 from typing import Any
 
 from . import account, setup_tools, specialists, tool_list
+from .layup_asked import thicker_question
 from .planner import MAX_QUESTION, _billed, _quote_reason, asked_back_reason, decimal_points, quotes, reason_of, stray_numbers, verdict_stated
 from .proposals import MAX_QUOTE, _plain
 
@@ -446,7 +447,10 @@ def check_stages(raw: dict[str, Any], sentence: str, kind: str, part_held: bool 
             if listed:
                 found.reasons.append("the list holds stages and asks a question: it does one or the other")
         if found.ok:
-            found.question = one_question(question)[:MAX_QUESTION]
+            # a part's walls asked for thicker are asked for their layup, as its planner asks (ADR-0171 amendment 29); a part drawn at named
+            # sizes may mean one of them, so its question stands
+            asked = thicker_question(sentence, question) if kind == "part" and part_held and not sized else None
+            found.question = asked or one_question(question)[:MAX_QUESTION]
         return found
     if not listed:
         found.reasons.append(NO_STAGE)

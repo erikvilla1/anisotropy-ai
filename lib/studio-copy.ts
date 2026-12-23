@@ -31,6 +31,8 @@ export const FAILED_WORDS: Record<string, string> = {
   "marking the version's run": "The run could not be noted in the model's history",
   "the plan": "The plan could not be made",
   "the draft": "The first draft could not be made",
+  "the reading": "Your problem could not be read",
+  "confirming the reading": "The plate could not be set up from what was read",
   "the part's start": "The part could not be read from your words",
   "drawing the part": "The part could not be drawn",
   "drawing the part again": "The part could not be drawn again",

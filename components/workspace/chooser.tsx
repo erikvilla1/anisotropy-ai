@@ -7,11 +7,14 @@ import { ArrowUp, FileUp, FolderOpen, History } from "lucide-react";
 import { mergedNow, newFeaProject, newLaminateProject, opening, projectOfRecord, projectTitle, readProjects, writeProjects, type Project } from "@/lib/project-store";
 import { answerWords, askToOpen, pastRuns, runWhen, type PastRun } from "@/lib/run-history";
 import { printed } from "@/lib/studio-colors";
-import { MAX_MESSAGE, StudioError, askDraft, askPartStart, assistantInfo, designNamed, drawPart, listJobs, listProjects, noProjectStore, type ProjectRecord } from "@/lib/studio-api";
+import { MAX_MESSAGE, StudioError, approvePlan, askDraft, askPartStart, assistantInfo, chooseInReading, confirmReading, designNamed, drawPart, listJobs, listProjects, noProjectStore, readStatement, type AssistantInfo, type ProjectRecord } from "@/lib/studio-api";
 import { browserStorage, tabStorage, useOffered } from "@/components/studio/project-context";
-import { draftOutcome, putDraft, routeWorkspace, withAnswer, type Draft } from "@/lib/draft";
+import { draftOutcome, putDraft, routeWorkspace, withAnswer, type Draft, type WorkspaceAsk } from "@/lib/draft";
 import { namedDesignStarts, putPartStart, startOutcome, startWay, statesSizes, type PartStart } from "@/lib/part-start";
 import { canCarry } from "@/lib/handoff";
+import { putConfirmed, readsAsPlate, showsCard, type Reading, type ReadingCardData } from "@/lib/reading";
+import { customerText } from "@/lib/studio-copy";
+import { ReadingCard } from "./reading-card";
 import { isTestEnabled } from "@/lib/enabled-tests";
 import { problemLines } from "@/lib/laminate-chat";
 import { TEST_CHOICES } from "@/lib/studio-chat";
@@ -159,9 +162,11 @@ export function WorkspaceChooser({ apiBaseUrl }: { apiBaseUrl: string }) {
   // the statement goes whole to the part's agents. Where that cannot be done, the box answers as it did before.
   const [said, setSaid] = useState("");
   const [unplaced, setUnplaced] = useState<string | null>(null);
-  const [drafting, setDrafting] = useState<false | "draft" | "start" | "drawing">(false);
+  const [drafting, setDrafting] = useState<false | "draft" | "start" | "drawing" | "reading">(false);
   const [draftSaid, setDraftSaid] = useState<{ heading: string; words: string; answers: string | null; sentence: string; from: "draft" | "start" } | null>(null);
   const [partStart, setPartStart] = useState<{ start: PartStart; problem: string | null } | null>(null);
+  // a stated plate problem as read, shown to confirm before anything is set up (ADR-0233); `added` is what the engineer said after a reading
+  const [reading, setReading] = useState<{ read: Reading & { card: ReadingCardData }; statement: string; added: string[]; busy: false | "words" | "pick" | "confirm"; problem: string | null } | null>(null);
   const staged = useRef(false); // the API works a sentence as stages of agents (ADR-0191), as it said when the box was last sent
   const [uncarried, setUncarried] = useState<{ target: WorkTarget; text: string } | null>(null);
   function carry(target: WorkTarget, text: string) {
@@ -235,6 +240,41 @@ export function WorkspaceChooser({ apiBaseUrl }: { apiBaseUrl: string }) {
       setDrafting(false);
     }
   }
+  /** A stated plate problem read into fields and shown to confirm, or `otherwise` when it is about no flat plate or nothing reads here. */
+  async function readPlate(statement: string, otherwise: () => Promise<void>) {
+    setDrafting("reading");
+    const read = await readStatement(apiBaseUrl, statement).catch(() => null);
+    setDrafting(false);
+    if (showsCard(read)) setReading({ read, statement, added: [], busy: false, problem: null });
+    else await otherwise();
+  }
+  /** The card's reading made again, by the server: a pick taken by code, or the statement read with the engineer's words added. */
+  async function reread(doing: "words" | "pick", ask: () => Promise<Reading>, added?: string[]) {
+    setReading((r) => (r ? { ...r, busy: doing, problem: null } : r));
+    try {
+      const read = await ask();
+      setReading((r) => (r ? { ...r, busy: false, ...(showsCard(read) ? { read, added: added ?? r.added }
+        : { problem: read.reason && doing === "words" ? customerText(read.reason) || "That could not be read. Say it another way." : "That could not be read. Say it another way." }) } : r));
+    } catch (error) {
+      setReading((r) => (r ? { ...r, busy: false, problem: error instanceof StudioError ? error.message : "That did not go through. Try again." } : r));
+    }
+  }
+  /** The reading confirmed: the server keeps its setup as a project with a plan, which is approved here, and the project opens on it. */
+  async function confirm() {
+    if (!reading) return;
+    setReading({ ...reading, busy: "confirm", problem: null });
+    try {
+      const made = await confirmReading(apiBaseUrl, reading.read.id);
+      const approval = await approvePlan(apiBaseUrl, made.project, made.plan, made.base);
+      const project = projectOfRecord(approval.project);
+      if (!project) throw new StudioError("The plate could not be opened. It is kept under Your projects.");
+      putConfirmed(tabStorage(), { project: made.project, statement: reading.read.statement, plan: approval.plan, job: approval.job,
+        blocked: approval.job ? [] : (approval.check?.problems ?? []).map((line) => customerText(line)).filter((line): line is string => !!line) });
+      open(project);
+    } catch (error) {
+      setReading((r) => (r ? { ...r, busy: false, problem: error instanceof StudioError ? error.message : "The plate could not be set up. Try again." } : r));
+    }
+  }
   async function start(value = said) {
     const text = value.trim();
     if (!text || drafting) return;
@@ -244,6 +284,7 @@ export function WorkspaceChooser({ apiBaseUrl }: { apiBaseUrl: string }) {
     setPartStart(null);
     setUnplaced(null);
     setUncarried(null);
+    setReading(null);
     if (!canCarry(tabStorage())) { asBefore(text); return; } // no draft a page could not be handed: said so where it would open
     if (answering) { // the answer to its question goes with the sentence it answers
       const whole = withAnswer(answering, text);
@@ -260,6 +301,14 @@ export function WorkspaceChooser({ apiBaseUrl }: { apiBaseUrl: string }) {
       await startPart(text, () => (ask.route === "draft" ? draft(text) : ask.route === "workspace-open" ? carry(ask.target, text) : setUnplaced(text)));
       return;
     }
+    // a layered plate stated with its sizes is read into fields and shown to confirm before anything is set up (ADR-0233)
+    const onward = () => takeWay(text, ask, info);
+    if (info?.readings === true && modelReads && readsAsPlate(text, ask)) await readPlate(text, onward);
+    else await onward();
+  }
+  /** The way a statement takes that no reading is shown for. */
+  async function takeWay(text: string, ask: WorkspaceAsk, info: AssistantInfo | null) {
+    const modelReads = info?.proposes ?? false;
     // the way is decided in one place, which the rewording bank holds every phrasing of a test to (`startWay`)
     const way = startWay(text, ask, { modelReads, staged: staged.current, platesOnModel: info?.plates_on_model === true,
       startOnModel: info?.start_on_model === true, plates: offered.plates });
@@ -314,8 +363,16 @@ export function WorkspaceChooser({ apiBaseUrl }: { apiBaseUrl: string }) {
         </div>
         {drafting ? (
           <p className="studio-muted" role="status" data-testid="workspace-drafting" data-doing={drafting}>
-            {drafting === "draft" ? "Making a first draft of the part…" : drafting === "start" ? "Reading the part from your words…" : "Drawing the part…"}
+            {drafting === "draft" ? "Making a first draft of the part…" : drafting === "start" ? "Reading the part from your words…" : drafting === "reading" ? "Reading your problem…" : "Drawing the part…"}
           </p>
+        ) : null}
+        {reading ? (
+          <ReadingCard key={reading.read.id} card={reading.read.card} busy={reading.busy} problem={reading.problem}
+            onPick={(key, value) => void reread("pick", () => chooseInReading(apiBaseUrl, reading.read.id, { [key]: value }))}
+            onSay={(words) => { const added = [...reading.added, words]; void reread("words", () => readStatement(apiBaseUrl, reading.statement, added), added); }}
+            onConfirm={() => void confirm()}
+            onWithout={() => { const s = reading.statement; setReading(null); void assistantInfo(apiBaseUrl).catch(() => null)
+              .then((info) => takeWay(s, routeWorkspace(s, { modelReads: info?.proposes ?? false, plates: offered.plates }), info)); }} />
         ) : null}
         {partStart ? (
           <div className="ws-start-pick" data-testid="workspace-part-start" role="status">
