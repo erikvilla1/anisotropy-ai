@@ -2944,7 +2944,7 @@
    "words": "Add steps to the repair, each one more group of plies cut; a patch whose plies are listed needs the angles of the new plies.",
    "takes": {
     "count": "how many steps, as written, in digits or a word",
-    "angles": "the angles of the new plies as the sentence writes them, or null"
+    "angles": "the angles of the new plies as the sentence writes them, one angle alone where it gives every ply the same one (\"all at 0 degrees\"), or null"
    },
    "input": null,
    "route": null,
@@ -2952,7 +2952,7 @@
    "service": null,
    "generated": false,
    "words_for": {
-    "draft": "Steps added to a repair: count; and angles for the new plies where the patch's plies are listed."
+    "draft": "Steps added to a repair: count; and angles for the new plies where the patch's plies are listed, one angle alone where the sentence gives every ply the same one (\"all at 0 degrees\")."
    },
    "takes_for": {
     "draft": {}
@@ -3001,7 +3001,7 @@
    "words": "Make the number of steps a given number.",
    "takes": {
     "count": "the number of steps, as written",
-    "angles": "the angles of any new plies as written, or null"
+    "angles": "the angles of any new plies as written, one angle alone where it gives every ply the same one (\"all at 0 degrees\"), or null"
    },
    "input": null,
    "route": null,
@@ -3009,7 +3009,7 @@
    "service": null,
    "generated": false,
    "words_for": {
-    "draft": "A repair's number of steps set: count."
+    "draft": "A repair's number of steps set: count; and angles as for steps added, where that makes more steps than the template has."
    },
    "takes_for": {
     "draft": {}

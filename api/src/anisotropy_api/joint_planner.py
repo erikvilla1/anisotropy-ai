@@ -64,6 +64,11 @@ PATH_WORDS = {
     "adherends.load_in.name": "the load-in adherend's name, words of the sentence", "adherends.load_out.name": "the load-out adherend's name",
     "adherends.load_in.ply_thickness": "one ply's thickness of the load-in adherend, for its thicknesses counted in plies",
     "adherends.load_out.ply_thickness": "one ply's thickness of the load-out adherend, for its thicknesses counted in plies",
+    **{f"adherends.{side}.{key}": words.format(side=side.replace("_", "-")) for side in ("load_in", "load_out") for key, words in {
+        "plies_per_step": "how many plies each step adds to the {side} adherend where it takes the same number in every one (\"5 steps of 2 plies each\"): a "
+                          "patch or a laminate that tapers to its tip. With its ply_thickness, and in place of its thickness in each step, which is "
+                          "counted from it, never by you",
+        "plies": "all the plies of the {side} adherend where the sentence writes them too (\"10 plies\"), only with its plies_per_step"}.items()},
     "steps.count": "the number of steps",
     "steps.<n>.length": "a step's length along the joint; the steps are numbered from the joint's start",
     "steps.<n>.half_length": "half of a step's length, where the sentence gives half: the c of an overlap or a step written 2c, a half "
@@ -242,7 +247,7 @@ def _kind(found: tuple[str, Any, str]) -> str | None:
         return "axis"
     if table == "steps" and key in ("from", "to", "half_length"):
         return "length"
-    if key in ("count", "load_in_plies", "load_out_plies") or table == "stations":
+    if key in ("count", "load_in_plies", "load_out_plies", "plies_per_step", "plies") or table == "stations":
         return "count"
     if table == "applied":
         return {"load": "N", "shear": "N", "force": "force", "width": "length"}[key]
