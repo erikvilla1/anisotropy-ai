@@ -9,6 +9,7 @@ import {
   blankOwn, CONSTANT_NAMES, hasCondition, isReportUnits, LOAD_NAMES, REPORT_SYSTEMS, systemUnit, type ConstantName, type Kind, type LaminateDraft,
   type LoadName, type Quantity,
 } from "./laminate-chat";
+import { asksOfStatement } from "./ask-words";
 import { expandLayup } from "./layup";
 import { layupNotation, layupRows, parseWrittenLayup, pliesOf, TEST_CHOICES } from "./studio-chat";
 import { fieldByKey, fields, libraryOptions, PLATE_TEST, PLY_KEYS, unitLabels, unitsOf, type StudioForm } from "./studio-form";
@@ -34,16 +35,22 @@ export type UnreadLine = { quote: string; words: string };
 /** The most of an unread quote a card shows: a whole paragraph is known by its opening (ADR-0144 amendment 33). */
 const QUOTE_SHOWN = 160;
 const shortened = (quote: string) => quote.length <= QUOTE_SHOWN ? quote : `${quote.slice(0, QUOTE_SHOWN).replace(/\s+\S*$/, "")} …`;
+/** A result asked for that no page works out yet: "what load does it fail at, and how?", or the result named with no value beside it. */
+const asksResult = (p: UnreadPart): boolean => p.reason === "not_offered" && (asksOfStatement(p.quote) || !/\d/.test(p.quote));
 /** What was asked and a plan does not answer, which its card keeps saying once it is approved and done: the answer beside it is not all
- * that was asked (ADR-0144 amendment 33). The other lines are choices to make before the approval. */
-export const leftUnanswered = (parts: UnreadPart[]): UnreadPart[] => parts.filter((p) => p.reason === "not_planned");
+ * that was asked (ADR-0144 amendment 33), whether another plan could answer it or none does yet (amendment 34). The other lines, a value
+ * no page takes among them, are choices to make before the approval. */
+export const leftUnanswered = (parts: UnreadPart[]): UnreadPart[] => parts.filter((p) => p.reason === "not_planned" || asksResult(p));
+/** What is said of a question no page answers yet: it sets nothing, so "set" is not its word (ADR-0144 amendment 34). */
+export const NOT_WORKED_OUT = "not worked out here yet, so it is not in the answer";
 /** A ply's properties through the thickness, which no page uses: each ply is taken in plane stress (ADR-0088 amendment 9). The transverse
  * shear moduli G13 and G23 are not among them: a shell takes them. */
 const THROUGH_THICKNESS = /(?<![a-z0-9])(?:e3|e33|nu13|nu23|ν13|ν23|v13|v23)(?![a-z0-9])/i;
 const IN_PLANE = /(?<![a-z0-9])(?:e1|e2|e11|e22|g12|g13|g23|nu12|ν12|v12)(?![a-z0-9])/i;
 export const NOT_USED_THROUGH = "not used: each ply is taken in plane stress, which needs no modulus or Poisson's ratio through the thickness";
 export const unreadLines = (parts: UnreadPart[]): UnreadLine[] => parts.map((p) => ({ quote: shortened(p.quote),
-  words: p.reason === "not_offered" && THROUGH_THICKNESS.test(p.quote) && !IN_PLANE.test(p.quote) ? NOT_USED_THROUGH : UNREAD_WORDS[p.reason] }));
+  words: p.reason === "not_offered" && THROUGH_THICKNESS.test(p.quote) && !IN_PLANE.test(p.quote) ? NOT_USED_THROUGH
+    : p.reason === "not_offered" && asksOfStatement(p.quote) ? NOT_WORKED_OUT : UNREAD_WORDS[p.reason] }));
 /** What a card that makes the coupon a plate says of the words it could not set yet (ADR-0088 amendment 9): once the plate is applied the
  * message is read again, and the plate's edges and face take the supports and loads a coupon has no place for. */
 export const PLATE_LATER = "read again once you apply the plate: its edges and its face take the supports and loads";

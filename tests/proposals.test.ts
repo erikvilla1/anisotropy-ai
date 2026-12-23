@@ -6,7 +6,7 @@ import { expandLayup } from "../lib/layup";
 import { parseWrittenLayup } from "../lib/studio-chat";
 import {
   NOT_USED_THROUGH, PLATE_LATER, PLY_THICKNESS_TAKES, TEST_TAKES, alreadySet, plateLater, couponOffer, couponRowsFrom, laminateDraftFrom, laminateOffer, laminateUnit, laminateUnitNeeded,
-  leftUnanswered, proposalLabel, proposalNote, unreadLines,
+  leftUnanswered, NOT_WORKED_OUT, proposalLabel, proposalNote, unreadLines,
 } from "../lib/proposals";
 import { readProposalAnswer, type Proposal } from "../lib/studio-api";
 import { asPlate, blankForm, exampleForm, PLATE_TEST } from "../lib/studio-form";
@@ -217,6 +217,13 @@ test("a result asked for that a plan does not answer is said, stays on the card 
   assert.equal(leftUnanswered(parts).length, 1);
   assert.match(line.words, /this plan does not answer it/);
   assert.ok(line.quote.length <= 165 && line.quote.endsWith(" …") && long.startsWith(line.quote.slice(0, -2)));
+});
+
+test("a question no page answers yet is said so, and stays on the card once approved; a value not taken does not (ADR-0144 amendment 34)", () => {
+  const parts = [{ quote: "(c) What load does the panel fail at, and how?", reason: "not_offered" as const }, { quote: "the failure mode", reason: "not_offered" as const },
+    { quote: "Xt = 700 MPa", reason: "not_offered" as const }, { quote: "a bit thicker", reason: "no_value" as const }];
+  assert.deepEqual(unreadLines(leftUnanswered(parts)), [{ quote: "(c) What load does the panel fail at, and how?", words: NOT_WORKED_OUT },
+    { quote: "the failure mode", words: "not something you can set here yet" }]);
 });
 
 test("a plate is offered to a message wherever plates are, with what the Test row takes; a row the plate already holds is not proposed again", () => {
