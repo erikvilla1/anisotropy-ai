@@ -1,6 +1,6 @@
 # ADR-0225: Fast mode is a switch per feature, off by default, priced on its own list, and timed by a probe before the site asks for it
 
-- Status: Proposed; on the hosted site for the stage list and the planners' plans, with one request's cap at 0.60 USD, since amendment 1 (the founder's choice, 2026-12-11); off on the hosted site, which asks Claude Opus 5.6, since amendment 2 (the founder's choice, 2026-12-22)
+- Status: Proposed; on the hosted site for the stage list and the planners' plans, with one request's cap at 0.60 USD, since amendment 1 (the founder's choice, 2026-12-11); off on the hosted site, which asks Claude Opus 5.6, since amendment 2 (the founder's choice, 2026-12-22); on again for the same calls, asked of Claude Opus 5.5, since amendment 3 (the founder's choice, 2026-12-23)
 - Date: 2026-12-11
 - Decided by: Founder, 2026-12-11 ("ok lets start making this fast i like your plan", on the plan to make the agents answer faster; then "Try it, then ask me" on the card "Try fast mode on the agents' planning calls?": build the switch off, time the practice problems both ways for under $1, and bring the numbers before anything goes live. The setting's shape, the price list, the fallback on a rate limit and the probe are the drafter's) | Drafted by: Claude Code
 - Related: `api/src/anisotropy_api/assistant.py` (`ClaudeAssistant._ask`, `fast`), `api/src/anisotropy_api/model_costs.py` (`FAST_PRICES`, `price`, `measure`), `api/src/anisotropy_api/settings.py` (`FAST_FEATURES_VARIABLE`, `fast_features`), `scripts/speed-probe.py`, `.github/workflows/speed-probe.yml`, `scripts/record-check-spend.py`, [ADR-0120](ADR-0120-each-call-to-the-language-model-is-kept-as-a-row-with-who-asked-what-for-the-tokens-billed-and-their-cost-read-through-three-views.md) (each call's cost), [ADR-0191](ADR-0191-an-orchestrator-lists-a-sentences-work-as-stages-of-agents-each-stage-a-plan-of-the-projects-planner-on-words-quoted-from-the-sentence-or-from-what-an-earlier-stage-found.md) (the orchestrator, its cost cap), [ADR-0220](ADR-0220-each-call-to-the-language-model-marks-its-instructions-for-the-providers-prompt-cache-and-the-answer-check-names-a-request-without-the-mark.md) (the prompt cache)
@@ -65,3 +65,31 @@
 **Decision.** The founder chose "Yes, everything on Opus 5.6" on the card "Move the planning calls to Opus 5.6, though it has no fast mode?" (2026-12-22). `wrangler.jsonc` sets no `ANISOTROPY_FAST_FEATURES`. `ANISOTROPY_ORCHESTRATOR_COST_CAP_USD` stays `0.60`. The switch, its prices and the probe stay, so fast mode comes back by one line when the provider offers it on the site's model and `FAST_PRICES` has its price.
 
 **Evidence.** The planning calls' price per token halves, from $8 and $40 to $4 and $20 per million in and out. On Claude Opus 5.5 the probe of 2026-12-11 (amendment 1) timed a plan at a median 12.2 s at standard speed against 4.4 s in fast mode, and the stage list at 3.1 s against 1.7 s. Claude Opus 5.6's own times on our requests: no evidence yet; `model_call_times` shows them after the deploy.
+
+## Amendment 3, 2026-12-23 (the planning calls ask Claude Opus 5.5 in fast mode, and a feature may have a model of its own; confirmed by the founder)
+
+**Context.** Amendment 2 moved every call to Claude Opus 5.6 before its times on our requests were known. `model_call_times`, read 2026-12-23 01:00 UTC, has them for the hosted site:
+
+| Plans (`plan_steps`) | Claude Opus 5.6, standard, since 2026-12-22 03:55 UTC | Claude Opus 5.5, fast, 2026-12-15 to the switch |
+| --- | --- | --- |
+| Calls | 19 | 190 |
+| Median, longest | 16.2 s, 29.5 s | 5.4 s, 12.3 s |
+| Median tokens written | 2,215 | 1,569 |
+| Whole planning of a request, median | 63.0 s (4 requests, 2 to 4 plans each) | 7.0 s (78 requests, 57 of them one plan) |
+
+The four requests are few, and at least one was a hard test plate, so the last row says little about an everyday request. The comparison of ADR-0121 amendment 19 found Claude Opus 5.6 no worse at planning, and did not show it better.
+
+**Options.** (1) The planning calls (`plan_stages`, `plan_steps`) ask Claude Opus 5.5 in fast mode and every other call stays on Claude Opus 5.6 (chosen). (2) Everything stays on Claude Opus 5.6. (3) Claude Opus 5.6 in fast mode: the provider offers it through Google Cloud and not on the Claude API we call (its fast mode page, read 2026-12-23), so it needs another account and another client.
+
+**Decision.** The founder chose "Planning back to 5.5 fast" on the card "Move planning back to Opus 5.5 in fast mode, now we have real times?" (2026-12-23). The shape is the drafter's:
+
+- `ANISOTROPY_FEATURE_MODELS` holds `feature=model` pairs. A call of a feature named there asks that model; every other asks `ANISOTROPY_ASSISTANT_MODEL`. The API refuses to start on a name that is not a feature, a feature named twice, or a model with no price, since an unpriced call would not count toward a request's cap.
+- Fast mode is refused or allowed by the model each feature asks, no longer by the assistant's alone.
+- The reading of a stated plate or laminate problem (ADR-0232) was asked as a plan. It is asked as a reading now (`read_statement`, billed as `read_question`), so it stays on Claude Opus 5.6, the model its bank was asked of.
+- `wrangler.jsonc` names both lines for `plan_stages` and `plan_steps`. A test holds every model named there to `CHECKED_MODELS`, and the check after a deploy reads them all.
+- The Assistant check, the practice run and the benchmark run plan with the site's planning model. A check or a practice run given a model by name asks every call of it, so that a new model is still checked whole.
+- The planning calls cost $8 and $40 per million tokens in and out again, twice Claude Opus 5.6's price. The request's cap stays 0.60 USD.
+
+When the Claude API offers fast mode on Claude Opus 5.6, its price goes in `FAST_PRICES` and the `ANISOTROPY_FEATURE_MODELS` line comes out.
+
+**Evidence.** `api/tests/test_settings.py`, `test_assistant.py` and `test_practice_run_site.py` each have a new test, and `tests/worker-routing.test.ts` holds the two lines. The planners' words changed after Claude Opus 5.5 was last asked (the hold tool's among them, ADR-0121 amendment 19), so 33 of the planning questions were asked of it again (Assistant check run 51382457745, 2026-12-23, $0.90): 8 hold, 20 weak, 5 fail as graded, and every plan, read by hand, sets up the right thing. One fail was new with Claude Opus 5.5, a false line on a right plan, and code now leaves it out (ADR-0144 amendment 34). The check asks in batches at standard speed, so it says nothing of fast mode itself. Live times after the change: no evidence yet.

@@ -28,6 +28,16 @@ def test_a_site_setting_is_read_from_its_own_line_and_a_comment_is_not_one():
     assert run.site_setting("ANISOTROPY_NOT_SET", MADE_UP) is None
 
 
+def test_the_run_asks_the_sites_planning_model_only_when_it_asks_the_sites_own_model():
+    """ADR-0225 amendment 3: a run as the site plans as the site does, at the site's cap; a run of a model it names asks it every call."""
+    named = run.site_setting("ANISOTROPY_FEATURE_MODELS") or ""
+    site = run.as_the_site(argparse.Namespace(model=run.SITE_MODEL, cost_cap=None, fast_features=None, batch=False))
+    assert site.models == dict(pair.split("=") for pair in named.split(",") if pair)
+    batch = run.as_the_site(argparse.Namespace(model=run.SITE_MODEL, cost_cap=None, fast_features=None, batch=True))
+    assert batch.models == site.models and batch.fast == () and batch.cost_cap == pytest.approx(site.cost_cap / (2 if site.fast else 1))
+    assert run.as_the_site(argparse.Namespace(model="claude-opus-5-5", cost_cap=None, fast_features=None, batch=False)).models == {}
+
+
 def test_the_run_takes_the_sites_cap_and_fast_calls_unless_it_says_otherwise():
     site = run.as_the_site(argparse.Namespace(model="claude-opus-5-5", cost_cap=None, fast_features=None, batch=False))
     cap, fast = run.site_setting("ANISOTROPY_ORCHESTRATOR_COST_CAP_USD"), run.site_setting("ANISOTROPY_FAST_FEATURES")

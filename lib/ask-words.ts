@@ -12,7 +12,7 @@ const ASKS_OPEN = /^\s*(?:why|what(?!\s+about\b)|where|which|who|whom|whose|when
 const REQUEST = /^\s*(?:please|(?:can|could|would|will)\s+(?:you|u|we|i)|may\s+i|let'?s|i(?:'d|\s+would)\s+like|i\s+want)\b/i;
 export const isQuestion = (text: string): boolean => ASKS_OPEN.test(text) || (/\?\s*$/.test(text) && !REQUEST.test(text));
 
-/** The sentences of a message that tell and the ones that ask, each as written (ADR-0144 amendment 34). A problem stated in values often
+/** The sentences of a message that tell and the ones that ask, each as written (ADR-0144 amendment 35). A problem stated in values often
  * ends in its question, and its question mark is its last sentence's, not the whole message's. A list's own mark ("(c)", "2.") does not
  * hide that a line asks. */
 export function toldAndAsked(text: string): { told: string; asked: string } {
