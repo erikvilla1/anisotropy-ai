@@ -14,7 +14,7 @@ import {
 } from "./repair";
 import { askedLevel } from "./asked-level";
 import { askedStep, askedStress, inPlies, pliesWords as pliesNamed, stressWords, type AskedStress } from "./asked-stress";
-import { ANSWERS, clauses, isQuestion } from "./ask-words";
+import { ANSWERS, clauses, isQuestion, toldAndAsked } from "./ask-words";
 import { NUMBER_SOURCE, readNumber } from "./numbers";
 import { asksChangeToTry } from "./wing-suggestion";
 import { asksSearch } from "./design-search";
@@ -523,21 +523,23 @@ const MATERIAL_CONSTANTS = /\b(?:poisson'?s?(?: ratio)?|(?:young'?s|shear|elasti
 
 /** Whether a sentence describes the repair in values (ADR-0136 amendment 2): a material's constants with a number, or three values or
  * more each with its unit ("glass-epoxy plies 0.2 mm thick, E 20 GPa, three steps of 10 mm"). The planner states it in one step, the
- * values it leaves out kept; a question is no description. */
+ * values it leaves out kept; a question is no description, and a problem that states its values and then asks is one by the sentences
+ * that state them (ADR-0144 amendment 35). */
 export function describesRepair(message: string): boolean {
-  const text = plain(message);
-  if (isQuestion(text)) return false;
+  const text = plain(toldAndAsked(message).told);
   return (text.match(VALUE_WITH_UNIT)?.length ?? 0) >= 3 || (MATERIAL_CONSTANTS.test(text) && /\d/.test(text));
 }
 
 /** Whether a sentence asks for a change or a sweep and, in the same breath, another step: the sweep's pick used, the solve of the slice,
  * the bond followed until it lets go, the repair carried until it cannot hold the load, or an answer ("find the smallest repair that
  * stays elastic at 300 N/mm, then solve it", "add a step and follow the bond", "add a step and carry it until it cannot hold the
- * load"), or describes the repair in values (`describesRepair`). The API plans it where a model reads (ADR-0144, step 5). A single change, a sweep alone and a command alone stay with the page's patterns, and a question is never a plan. */
+ * load"), or describes the repair in values (`describesRepair`). The API plans it where a model reads (ADR-0144, step 5). A single change, a sweep alone and a command alone stay with the page's patterns, and a question alone is never a plan. */
 export function asksRepairPlan(message: string, kind: RepairKind = "flush"): boolean {
-  if (isQuestion(plain(message))) return false;
-  if (describesRepair(message) || setupOf(plain(message).replace(/[?!.]+$/, "").trim()).length) return true; // grips, a gauge, a weave (ADR-0219)
-  const text = plain(message).replace(/[?!.]+$/, "").trim();
+  if (describesRepair(message)) return true;
+  const { told, asked } = toldAndAsked(message);
+  const text = plain(told).replace(/[?!.]+$/, "").trim();
+  if (!text) return false;
+  if (setupOf(text).length) return true; // grips, a gauge, a weave (ADR-0219)
   const asks = new Set(clauses(text, REPAIR_STEP_VERBS).map((part) => {
     if (USES.test(part)) return "use";
     if (sweepOf(part, kind)) return "sweep";
@@ -548,6 +550,7 @@ export function asksRepairPlan(message: string, kind: RepairKind = "flush"): boo
     const changed = changeOf(part, kind);
     return changed?.route === "repair-change" && (changed.change !== null || changed.asks) ? "change" : null;
   }));
+  if (asked) asks.add("answer"); // "set the load to 300 N/mm. Does it hold?" (amendment 35)
   const runs = asks.has("solve") || asks.has("bond") || asks.has("plies") || asks.has("answer");
   return ((asks.has("change") || asks.has("use")) && (asks.has("sweep") || runs)) || (asks.has("sweep") && runs);
 }
