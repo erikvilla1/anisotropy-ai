@@ -23,6 +23,7 @@ class Conversations {
     const row = this.rows.get(id);
     if (row && row.owner !== owner) return [404, { detail: "No conversation of yours" }];
     if (method === "PUT") {
+      if (["joint", "repair"].includes(String(body!.kind)) && !(body!.content as { values?: unknown }).values) return [422, { detail: "holds its `values` as an object" }];
       if (row && row.revision !== body!.base && row.writer !== body!.writer) return [409, { detail: "This conversation was changed since" }];
       const at = new Date(this.clock += 1000).toISOString();
       const next = { id, owner, kind: String(body!.kind), name: String(body!.name), revision: (row?.revision ?? 0) + 1, writer: String(body!.writer), content: body!.content, created_at: row?.created_at ?? at, updated_at: at };
@@ -168,6 +169,23 @@ test("a conversation changed in another window is not overwritten by this one, a
   await page.getByTestId("conversation-past").click();
   await expect(page.getByTestId("conversation-open").locator("span")).toHaveCount(2);
   await context.close(); await there.context.close();
+});
+
+test("a question asked about the example alone is kept too, with the example's values", async ({ browser }) => {
+  const { page, context, errors } = await browserOf(browser, new Conversations(), `asks-${Date.now()}@example.com`);
+  await page.goto("/workspace/joint");
+  await ready(page);
+  const box = page.getByLabel("Message the joint assistant");
+  await box.fill(SHEAR);
+  await box.press("Enter");
+  await expect(page.getByTestId("project-status")).toContainText(SAVED);
+  const length = await page.getByTestId("joint-steps-0-length").inputValue();
+  await page.reload();
+  await ready(page);
+  await expect(chatOf(page).locator(".chat-user")).toHaveText([SHEAR]);
+  await expect(page.getByTestId("joint-steps-0-length")).toHaveValue(length);
+  expect(errors).toEqual([]);
+  await context.close();
 });
 
 test("while the server does not answer the work is kept in this browser and goes to the account when it answers again", async ({ browser }) => {

@@ -73,7 +73,7 @@ export function JointProvider({ apiBaseUrl, children }: { apiBaseUrl: string; ch
   const [working, setWorking] = useState(false);
   const [problem, setProblem] = useState("");
   const loaded = useRef(false);
-  const { opened, keepValues } = useConversation();
+  const { opened, keepValues, id: begun } = useConversation();
   const [ready, setReady] = useState(false);
   const [checked, setCheckedState] = useState<{ check: JointCheck; on: string } | null>(null);
   const setChecked = useCallback((check: JointCheck, on: JointTable) => setCheckedState({ check, on: JSON.stringify(on) }), []);
@@ -88,7 +88,8 @@ export function JointProvider({ apiBaseUrl, children }: { apiBaseUrl: string; ch
     setReady(true);
     loaded.current = true;
   }, [opened]);
-  useEffect(() => { if (keep) keepValues({ title, joint }, title); }, [joint, title, keep, keepValues]);
+  // a talk about the example alone is one about a joint too: it is kept with the example's values
+  useEffect(() => { if (ready && (keep || begun)) keepValues({ title, joint }, title); }, [joint, title, ready, keep, begun, keepValues]);
 
   useEffect(() => {
     if (!loaded.current) return;

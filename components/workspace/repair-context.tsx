@@ -150,7 +150,7 @@ const RepairContext = createContext<RepairContextValue | null>(null);
  * its id with the repair, and looks at it every two seconds until it has ended, across a reload. */
 export function RepairProvider({ apiBaseUrl, children }: { apiBaseUrl: string; children: ReactNode }) {
   const [repair, setRepairState] = useState<RepairDescription>(EXAMPLE_REPAIR);
-  const { opened: conversation, keepValues } = useConversation();
+  const { opened: conversation, keepValues, id: begun } = useConversation();
   const [keep, setKeep] = useState(false); // the repair is kept: found in the conversation, opened or changed
   const [revision, setRevision] = useState(0);
   const [opened, setOpened] = useState(false);
@@ -189,9 +189,9 @@ export function RepairProvider({ apiBaseUrl, children }: { apiBaseUrl: string; c
     setOpened(true);
     loaded.current = true;
   }, [conversation]);
-  useEffect(() => {
-    if (keep) keepValues({ repair, solve: kept, bond: keptBond, plies: keptPlies } satisfies RepairValues, titleOf(repair));
-  }, [repair, kept, keptBond, keptPlies, keep, keepValues]);
+  useEffect(() => { // a talk about the example alone is one about a repair too: it is kept with the example's values
+    if (opened && (keep || begun)) keepValues({ repair, solve: kept, bond: keptBond, plies: keptPlies } satisfies RepairValues, titleOf(repair));
+  }, [repair, kept, keptBond, keptPlies, opened, keep, begun, keepValues]);
 
   useEffect(() => {
     if (!loaded.current) return;
