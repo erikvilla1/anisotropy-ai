@@ -772,7 +772,7 @@ class CouponJobs:
 
     def _solve_key(self, user_email: str | None, key: Callable[[], str | None]) -> str | None:
         """What a job solves, by its key, when an identical solve may stand for its own (ADR-0234): with the switch on, for a signed-in
-        person who is not one of those whose jobs are always solved for themselves (the founders and the reviewers, who run benchmarks)."""
+        person who is not one of those whose jobs are always solved for themselves (the founders and the reviewers)."""
         if not self.reuse or user_email is None or user_email.strip().lower() in self.solve_fresh:
             return None
         return key()
