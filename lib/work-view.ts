@@ -33,4 +33,4 @@ export const showModel = (): void => { window.dispatchEvent(new Event(SHOW_MODEL
 
 /** The views of a page's work: `here`, the one this page draws, and the address of the other where the work has it. `current` is the
  * work's id in the list of earlier ones; the address of the service fills that list. */
-export type WorkViews = { here: "cad" | "fea" | "both"; cad?: string; fea?: string; current: string | null; apiBaseUrl: string };
+export type WorkViews = { here: "cad" | "fea" | "both" | "laminate"; cad?: string; fea?: string; current: string | null; apiBaseUrl: string };

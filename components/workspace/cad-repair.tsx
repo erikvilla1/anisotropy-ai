@@ -57,11 +57,9 @@ function RepairCadColumns({ apiBaseUrl }: { apiBaseUrl: string }) {
   const keptWords = useKeptWords();
   return (
     <CanvasShell
-      layout="docked"
       foot={REPAIR_UNIT_WORDS[unitsOf(repair)]}
       note={`A change is shown first and made when you apply it. ${keptWords}`.trim()}
       views={{ here: "cad", fea: href(REPAIR_HREF), current: id, apiBaseUrl }}
-      keepTree
       kind={`${workspace("cad").title} · Patch repair`}
       title={<input type="text" aria-label="Repair name" value={typeof repair.title === "string" ? repair.title : ""} placeholder="Untitled repair" onChange={(e) => setValue("title", e.target.value)} data-testid="project-name" />}
       status={<RepairCadStatus />}

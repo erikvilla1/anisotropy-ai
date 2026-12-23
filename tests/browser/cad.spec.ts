@@ -237,7 +237,7 @@ test("a coupon's sizes are dragged on the part: redrawn while a dot moves, sent 
   await expect(width).toHaveAttribute("aria-valuenow", "15");
   await expect(page.getByTestId("cad-handle-length")).toHaveAttribute("aria-valuenow", "250");
   await expect(page.getByTestId("cad-handle-tab_length")).toHaveAttribute("aria-valuenow", "56");
-  await expect(page.getByTestId("cad-handles-hint")).toHaveText("Drag a dot to change a size.");
+  await expect(page.getByTestId("cad-handles-hint")).toHaveText("Drag a dot to change a size, drag beside it to turn");
 
   // the width's dot taken and dragged out to 25 mm: the part is redrawn at each step, and nothing is sent until it is let go
   const sent = asked.previews.length;

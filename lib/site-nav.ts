@@ -55,7 +55,7 @@ const APP_PAGES: readonly string[] = [WORKSPACE_ROOT, ...WORKSPACES.map((w) => w
  * part's page (ADR-0172). They have no header: the model takes the whole window, under a floating logo that leads back to a new conversation.
  * The repair's report is a page for paper and keeps it. */
 const CANVAS_PAGES: readonly string[] = [WORKSPACE_ROOT, `${WORKSPACE_ROOT}/fea`, `${WORKSPACE_ROOT}/cad`, WING_HREF, REPAIR_HREF, WING_CAD_HREF, REPAIR_CAD_HREF, // CAD in layout D since ADR-0149
-  PART_HREF, JOINT_HREF];
+  PART_HREF, JOINT_HREF, `${WORKSPACE_ROOT}/laminate`]; // the laminate page is in the same frame since ADR-0227 amendment 3
 
 /** True on a page in layout D, which draws no header (ADR-0134 amendment 1). */
 export function isCanvasPath(pathname: string): boolean {
@@ -80,7 +80,7 @@ export function isAppPath(pathname: string): boolean {
 }
 
 /** True where the workspace's header links back to the projects: a workspace page without a toolbar of its own, the viewer. The
- * workspaces' toolbars and the wing's and the repair's cards carry "All projects" already (components/workspace/shell.tsx, canvas-shell.tsx), and
+ * workspaces' toolbars and the wing's and the repair's cards carry "All projects" already (components/workspace/canvas-shell.tsx), and
  * `/workspace` is the projects. */
 export function headerLinksToProjects(pathname: string): boolean {
   const path = pathname.replace(/\/+$/, "");

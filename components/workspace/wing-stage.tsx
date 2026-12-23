@@ -9,9 +9,12 @@ import {
 } from "@/lib/wing";
 import { checkSpot, MEMBER_NAMES, MEMBER_WORDS, partWords, shapeWords, stationAt, USED_GRADIENT, type WingPart } from "@/lib/wing-model";
 import type { WingMark, WingSubject } from "@/lib/wing-chat";
-import { DetailsToggle, Slot, useCanvasSlots, ViewMenu } from "./canvas-slots";
+import { useWidth } from "./card-plot";
+import { DetailsToggle, Slot, useCanvasSlots } from "./canvas-slots";
 import { CardVerdictLine } from "./card-verdict";
 import { useModelMarks } from "./model-mark";
+import { StageHint, StageTools, ToolGroup, ToolToggles } from "./stage-tools";
+import { Governing } from "./wing-governing";
 import { useWing } from "./wing-context";
 import { partKey, WingModel3D, type WingLook } from "./wing-model-3d";
 
@@ -81,9 +84,11 @@ function Planform({ views, margins, governingAt, units }: { views: WingViews; ma
   );
 }
 
-/** The lowest margin of each check along the span: one line a check, zero marked. */
+/** The lowest margin of each check along the span: one line a check, zero marked; drawn at the width it is shown, so its words stay the
+ * size of the page's. */
 function MarginChart({ views, index, units }: { views: WingViews; index: number; units: string }) {
-  const width = 640, height = 190, left = 74, right = 12, top = 12, bottom = 30;
+  const [box, width] = useWidth(640);
+  const height = 184, left = 74, right = 12, top = 12, bottom = 30;
   const margins = views.cases[index].margins;
   const all = CHECK_NAMES.flatMap((n) => margins[n]).filter((v): v is number => v !== null);
   // the range that matters is near the lowest margin: down to it (and to −1 at most), up to +2; a margin above +2 runs along the top
@@ -93,6 +98,7 @@ function MarginChart({ views, index, units }: { views: WingViews; index: number;
   const Y = (m: number) => top + (1 - (Math.min(Math.max(m, low), high) - low) / (high - low)) * (height - top - bottom);
   const ticks = [...(low <= -0.5 ? [Math.ceil(low * 2) / 2] : []), 0, 1, 2];
   return (
+    <div ref={box}>
     <svg viewBox={`0 0 ${width} ${height}`} className="wing-svg" role="img" aria-label="Lowest margin of each check along the span" data-testid="wing-margin-chart">
       {ticks.map((t) => <g key={t}><line x1={left} x2={width - right} y1={Y(t)} y2={Y(t)} className={t === 0 ? "wing-zero" : "wing-grid"} />
         <text x={left - 6} y={Y(t) + 4} textAnchor="end" className="wing-label wing-label-small">{t === 0 ? "0" : `${t > 0 ? "+" : "−"}${Math.abs(t)}${t === high ? " or more" : ""}`}</text></g>)}
@@ -103,6 +109,7 @@ function MarginChart({ views, index, units }: { views: WingViews; index: number;
       <text x={left} y={height - 8} className="wing-label wing-label-small">root</text>
       <text x={width - right} y={height - 8} textAnchor="end" className="wing-label wing-label-small">tip · {units} from the root</text>
     </svg>
+    </div>
   );
 }
 
@@ -414,9 +421,9 @@ function Answer({ answer, stale, problem }: { answer: WingAnswer; stale: boolean
   );
 
   if (canvas) {
-    // layout D (ADR-0134): the wing in 3D across the model's area (ADR-0162), or its drawings with the chart's own key under them; the
-    // 3D wing's key and its View menu, or the drawings' case, check and colours, in the card; the answer in its short form beside them;
-    // and the rest (the finite element check, the design, every case) in the details over the model
+    // the workspace's frame (ADR-0227): the wing in 3D across the model's area (ADR-0162), or its drawings; the choices of view and the key
+    // over it; the answer with its values and the margins along the span in the band under it; and the rest (the finite element check, the
+    // design, every case) in the details, in the band's place
     const model = shown3d && chosenCase !== undefined && Boolean(views.members?.length);
     const pickedWords = model && picked ? partWords(report, views, picked.part, index) : null;
     // the part's numbers beside the point clicked, on the side with room, as the coupon's readout (ADR-0134 amendment 1); from the list, top left
@@ -436,48 +443,61 @@ function Answer({ answer, stale, problem }: { answer: WingAnswer; stale: boolean
       mark: part.kind === "member" && part.station !== null ? { member: part.name, station: views.stations[part.station], point: null, case: index, shape: false } : null,
       part: part.kind === "member" ? (part.name.endsWith("skin") ? "skin" : "spar") : part.kind === "rib" ? "rib" : null,
     });
-    const stageSwitch = chosenCase ? (
-      <div className="cv-seg wing-stage-switch" role="group" aria-label="What the model area shows">
-        <button type="button" aria-pressed={model} onClick={() => setShown3d(true)} data-testid="wing-show-model" disabled={!views.members?.length}
-          title={views.members?.length ? "The wing in 3D" : "Work the wing again to see it in 3D"}>3D wing</button>
-        <button type="button" aria-pressed={!model} onClick={() => setShown3d(false)} data-testid="wing-show-charts">Charts</button>
-      </div>
+    const caseWords = (c: WingReport["cases"][number], i: number) => `${c.number} ${c.label}, ${shown(c.altitude, 5)} ${report.units.altitude}${i === governingIndex ? " (governs)" : ""}`;
+    // over the model (ADR-0227 amendment 3): what the area shows, then the 3D wing's own choices, or the drawings' case and check
+    const stageTools = chosenCase ? (
+      <StageTools>
+        <ToolGroup label="What the model area shows" value={model ? "model" : "drawings"} onPick={(id) => setShown3d(id === "model")} items={[
+          { id: "model", label: "3D wing", disabled: !views.members?.length, title: views.members?.length ? "The wing in 3D" : "Work the wing again to see it in 3D", testId: "wing-show-model" },
+          { id: "drawings", label: "Drawings", testId: "wing-show-charts" }]} />
+        {model ? (
+          <>
+            <ToolToggles label="How it is drawn" items={[
+              { id: "bent", label: "Bent shape", title: "The case's deformed shape at true scale", on: bent, onToggle: () => setBent((b) => !b), testId: "wing-deformed" },
+              { id: "inside", label: "See inside", title: "Set the upper skin aside to see the webs and ribs", on: inside, onToggle: () => setInside((v) => !v), testId: "wing-inside" }]} />
+            <ToolGroup label="Look from" value={null} onPick={(view) => setLook((v) => ({ view, n: v.n + 1 }))} items={[
+              { id: "home", label: "Iso", title: "The whole wing", testId: "wing-look-home" }, { id: "top", label: "Top", title: "Straight from above", testId: "wing-look-top" }]} />
+            <label className="st-pick"><span className="sr-only">Part</span>
+              <select value={picked?.part.kind === "member" ? picked.part.name : ""} data-testid="wing-part-pick"
+                onChange={(e) => pick(e.target.value === "" ? null : { kind: "member", name: e.target.value as typeof MEMBER_NAMES[number], station: null })}>
+                <option value="">Pick a part</option>
+                {MEMBER_NAMES.map((name) => <option key={name} value={name}>{MEMBER_WORDS[name]}</option>)}
+              </select></label>
+          </>
+        ) : null}
+        <label className="st-pick"><span className="sr-only">Case</span>
+          <select value={index} onChange={(e) => setChosen(Number(e.target.value))} data-testid="wing-case">
+            {report.cases.map((c, i) => <option key={i} value={i}>{caseWords(c, i)}</option>)}
+          </select></label>
+        {model ? null : (
+          <label className="st-pick"><span className="sr-only">Check</span>
+            <select value={check} onChange={(e) => setCheck(e.target.value as CheckChoice)} data-testid="wing-check">
+              <option value="lowest">Lowest of all checks</option>
+              {CHECK_NAMES.map((n) => <option key={n} value={n}>{CHECK_WORDS[n]}</option>)}
+            </select></label>
+        )}
+      </StageTools>
     ) : null;
     const modelKey = (
-      <>
-        <div className="studio-legend cv-legend wing-used-legend" data-testid="wing-legend">
-          <div className="cv-legend-head"><span className="cv-legend-title">Strength used at ultimate load</span></div>
-          <div className="studio-legend-bar" style={{ background: USED_GRADIENT }} aria-hidden="true" />
-          <div className="cv-legend-ends" aria-hidden="true"><span>0 %</span><span>50 %</span><span>100 %</span></div>
-          <div className="cv-legend-note">Worst of the {report.cases.length} case{report.cases.length === 1 ? "" : "s"} at each station&apos;s weakest ply, in the skins and webs of the box the hand calculation works. Red past 100 %: fails. Grey: not worked by hand.</div>
-        </div>
-        {bent ? <p className="wing-shape-words" data-testid="wing-shape-words">{shapeWords(report, index)}</p> : null}
-        <ViewMenu summary={["3D wing", bent && chosenCase ? `case ${chosenCase.number} shape` : "", inside ? "inside" : ""].filter(Boolean).join(" · ")}>
-          <div className="studio-controls cv-controls wing-model-controls" data-testid="wing-model-controls">
-            <span className="wing-control-row"><span>Look from</span>
-              <span className="cv-seg">
-                <button type="button" aria-pressed={look.view === "home"} onClick={() => setLook((v) => ({ view: "home", n: v.n + 1 }))} data-testid="wing-look-home">Whole wing</button>
-                <button type="button" aria-pressed={look.view === "top"} onClick={() => setLook((v) => ({ view: "top", n: v.n + 1 }))} data-testid="wing-look-top">Above</button>
-              </span></span>
-            <span className="wing-control-row"><span>Show</span>
-              <span className="cv-seg">
-                <button type="button" aria-pressed={bent} onClick={() => setBent((b) => !b)} data-testid="wing-deformed" title="The case's deformed shape at true scale">Deformed shape</button>
-                <button type="button" aria-pressed={inside} onClick={() => setInside((v) => !v)} data-testid="wing-inside" title="Set the upper skin aside to see the webs and ribs">See inside</button>
-              </span></span>
-            <label className="wing-control-row" htmlFor="wing-case"><span>Case</span>
-              <select id="wing-case" value={index} onChange={(e) => setChosen(Number(e.target.value))} data-testid="wing-case">
-                {report.cases.map((c, i) => <option key={i} value={i}>{c.number} {c.label}, {shown(c.altitude, 5)} {report.units.altitude}{i === governingIndex ? " (governs)" : ""}</option>)}
-              </select></label>
-            <span className="wing-control-row"><span>Parts</span>
-              <span className="wing-parts">{MEMBER_NAMES.map((name) => (
-                <button key={name} type="button" className="studio-text-button" aria-pressed={picked?.part.kind === "member" && picked.part.name === name}
-                  onClick={() => pick({ kind: "member", name, station: null })} data-testid={`wing-part-${name.replace(/ /g, "-")}`}>{MEMBER_WORDS[name]}</button>
-              ))}</span></span>
-          </div>
-        </ViewMenu>
-        <p className="cv-legend-note wing-model-hint">Drag to turn the wing, scroll to zoom. Click a part for its numbers.</p>
-      </>
+      <div className="st-key" data-testid="wing-legend">
+        <div className="part-field-legend-t">Strength used at ultimate load</div>
+        <div className="studio-legend-bar" style={{ background: USED_GRADIENT }} aria-hidden="true" />
+        <div className="cv-legend-ends" aria-hidden="true"><span>0 %</span><span>50 %</span><span>100 %</span></div>
+        <div className="part-field-legend-n">Worst of the {report.cases.length} case{report.cases.length === 1 ? "" : "s"} at each station&apos;s weakest ply. Red past 100 %: fails. Grey: not worked by hand.</div>
+        {bent ? <p className="part-field-legend-n" data-testid="wing-shape-words">{shapeWords(report, index)}</p> : null}
+      </div>
     );
+    const governing = report.governing ? report.cases[governingIndex] : undefined;
+    const governs = governing && report.governing ? governing.checks[report.governing.check] : null;
+    // the answer's own values, a row each: what governs and where, the case, and how the wing bends in it
+    const rows: [string, string][] = governing && report.governing ? [
+      ["Governed by", CHECK_WORDS[report.governing.check].toLowerCase()],
+      ...(governs ? [["Where", whereWords(governs, report.units)] as [string, string]] : []),
+      ["Case", `${governing.number}, ${governing.label.toLowerCase()}`],
+      ["Tip deflection in it", `${shown(governing.tip_deflection, 3)} ${unitText(report.units.deflection)}`],
+      ["Tip twist in it", `${shown(governing.tip_twist, 3)}°`],
+      ["Cases run", `${report.cases.length}${report.not_run.length ? `, ${report.not_run.length} waiting for inputs` : ""}`],
+    ] : [];
     return (
       <div className={`wing-stage${model ? " wing-model-stage" : " wing-canvas"}`} data-testid="wing-stage" data-state={stale ? "stale" : "current"} data-shows={model ? "model" : "charts"}>
         {model ? (
@@ -485,17 +505,15 @@ function Answer({ answer, stale, problem }: { answer: WingAnswer; stale: boolean
             onPick={pick} />
         ) : chosenCase ? (
           <div className="wing-views wing-canvas-views">
-            <figure className="wing-figure wing-figure-planform"><h3>From above</h3><Planform views={views} margins={margins} governingAt={governingAt} units={length} /></figure>
+            <figure className="wing-figure wing-figure-planform"><h3>From above</h3><Planform views={views} margins={margins} governingAt={governingAt} units={length} />{planformLegend}</figure>
             <figure className="wing-figure"><h3>Margins along the span</h3><MarginChart views={views} index={index} units={length} />{chartLegend}</figure>
             <figure className="wing-figure">{sectionHead}<Section views={views} index={index} field={field} units={report.units} /></figure>
           </div>
         ) : <p className="studio-muted wing-canvas-empty">Every case waits for inputs; the drawings appear once one case can be worked.</p>}
         <Slot name="view">
-          <div className="cv-model-words wing-card-views" data-testid="wing-card-views">
-            {stageSwitch}
-            {model ? modelKey : <>{toolbar}{chosenCase ? planformLegend : null}</>}
-          </div>
+          <div className="st-view" data-testid="wing-card-views">{stageTools}{model ? modelKey : null}</div>
         </Slot>
+        {model ? <StageHint>Drag to turn, scroll to zoom, click a part for its numbers</StageHint> : null}
         {pickedWords && picked ? (
           <Slot name="over">
             <div className="studio-panel studio-readout cv-readout wing-part-readout" data-testid="wing-part" data-part={partKey(picked.part)}
@@ -510,18 +528,28 @@ function Answer({ answer, stale, problem }: { answer: WingAnswer; stale: boolean
             </div>
           </Slot>
         ) : null}
-        {/* the verdict under the project's stages (results plan, slice 2); the answer in full opens the details */}
-        <Slot name="project"><CardVerdictLine verdict={wingVerdict(report)} stale={stale} /></Slot>
+        {/* the verdict (results plan, slice 2) and its values; the answer in full opens the details */}
         <Slot name="answer">
-          <section className="wing-answer cv-answer-short" data-testid="wing-card-answer" data-passes={report.passes ? "true" : "false"}>
+          <section className="band-answer" data-testid="wing-card-answer" data-passes={report.passes ? "true" : "false"}>
             {problem ? <p className="studio-alert" role="alert">{problem} The results are for the last wing that could be worked.</p> : null}
+            <CardVerdictLine verdict={wingVerdict(report)} stale={stale} />
+            <dl className="band-rows" data-testid="wing-rows">{rows.map(([is, value]) => <div key={is}><dt>{is}</dt><dd>{value}</dd></div>)}</dl>
             {/* the finite element check's headline beside the hand calculation's verdict; its tables are under Details (ADR-0119) */}
-            {feCheck?.report ? <p className="cv-answer-note" data-testid="wing-fe-short">{feWords(feCheck.report).headline}{feCheckStale ? " For the wing as it was when the check started." : ""}</p> : null}
-            <div className="cv-answer-actions"><DetailsToggle open={slots.details} onToggle={slots.setDetails} /></div>
+            {feCheck?.report ? <p className="band-note" data-testid="wing-fe-short">{feWords(feCheck.report).headline}{feCheckStale ? " For the wing as it was when the check started." : ""}</p> : null}
+            <div className="band-actions"><DetailsToggle open={slots.details} onToggle={slots.setDetails} /></div>
           </section>
         </Slot>
+        {model && chosenCase ? (
+          <Slot name="chart">
+            <figure className="band-plot" data-testid="wing-chart">
+              <figcaption><span>Lowest margin along the span <small>case {chosenCase.number}, at ultimate load</small></span></figcaption>
+              <MarginChart views={views} index={index} units={length} />
+              {chartLegend}
+            </figure>
+          </Slot>
+        ) : null}
         <Slot name="details">
-          {verdict()}
+          {verdict(<Governing report={report} />)}
           {feCheck ? <FeResults check={feCheck} stale={feCheckStale} /> : null}
           {note ? <section className="studio-panel">{note}</section> : null}
           {rest}

@@ -30,5 +30,13 @@ export function ToolToggles({ label, items }: { label: string; items: { id: stri
   );
 }
 
+/** Where a model is looked at from, `n` counting the times it was asked, so the same choice frames the model again. */
+export type Look<View extends string = "home" | "top"> = { view: View; n: number };
+
+/** The camera's buttons of a drawing that is only looked at: from its corner, or straight from above. */
+export function LookFrom({ setLook }: { setLook: (next: (look: Look) => Look) => void }) {
+  return <ToolGroup label="Look from" value={null} onPick={(view: Look["view"]) => setLook((l) => ({ view, n: l.n + 1 }))} items={[{ id: "home", label: "Iso", title: "The whole part" }, { id: "top", label: "Top", title: "Straight from above" }]} />;
+}
+
 /** How the model is moved, at the foot of its area. */
 export const StageHint = ({ children = "Drag to turn, scroll to zoom" }: { children?: ReactNode }) => <p className="st-hint">{children}</p>;

@@ -10,6 +10,7 @@ import { workspace } from "@/lib/workspaces";
 import { useProject } from "@/components/studio/project-context";
 import { SketchScene } from "@/components/studio/sketch";
 import { Slot, useCanvasSlots } from "./canvas-slots";
+import { LookFrom, StageHint, StageTools, type Look } from "./stage-tools";
 import { useCad } from "./cad-context";
 import { TemplatePick } from "./cad-rail";
 
@@ -43,6 +44,7 @@ export function CadStage() {
   const canvas = useCanvasSlots();
   const [drag, setDrag] = useState<{ key: DragKey; value: number } | null>(null);
   const [dragSaid, setDragSaid] = useState<string | null>(null);
+  const [look, setLook] = useState<Look>({ view: "home", n: 0 });
   const releasing = useRef(false);
   if (project.analysis === "none") {
     return (
@@ -81,21 +83,23 @@ export function CadStage() {
       {shown ? (
         <div className="studio-panel" data-testid="cad-part" data-preview={after ? "shown" : "none"} data-dragging={drag?.key ?? "none"}>
           {canvas ? null : <h3>The part</h3>}
-          <SketchScene sketch={shown} ghost={dragging || after ? now : null} handles={handles.length ? {
+          <SketchScene sketch={shown} look={look} ghost={dragging || after ? now : null} handles={handles.length ? {
             list: handles, dragging: drag?.key ?? null, disabled: busy,
             onMove: (key, value) => { setDragSaid(null); setDrag({ key: key as DragKey, value }); },
             onRelease: (key, value) => void release(key as DragKey, value),
             onCancel: () => { if (!releasing.current) setDrag(null); },
           } : null} />
-          <Slot name="view">
-            <div className="cv-model-words" data-testid="cad-part-card">
-              <h3>The part <span className="studio-badge">{shape?.template === "plate" ? "flat plate" : "coupon"}</span></h3>
-              {shape ? <p className="studio-muted" data-testid="cad-part-words">{partWords(after && preview ? preview.shape : shape)}</p> : null}
-              {dragging || after ? <p className="studio-hint">Dashed: the part as it is now.</p>
-                : handles.length ? <p className="studio-hint" data-testid="cad-handles-hint">Drag a dot to change a size.</p> : null}
+          <Slot name="view"><div className="st-view"><StageTools><LookFrom setLook={setLook} /></StageTools></div></Slot>
+          <Slot name="answer">
+            <div className="band-answer" data-testid="cad-part-card">
+              <h2>{shape?.template === "plate" ? "A flat plate" : "A coupon"}</h2>
+              {shape ? <p className="band-note" data-testid="cad-part-words">{partWords(after && preview ? preview.shape : shape)}</p> : null}
+              <ChangeCard />
               {dragSaid ? <p className="studio-field-error" role="alert" data-testid="cad-drag-refused">{dragSaid}</p> : null}
             </div>
           </Slot>
+          {dragging || after ? <StageHint>Dashed: the part as it is now</StageHint>
+            : <StageHint><span data-testid="cad-handles-hint">{handles.length ? "Drag a dot to change a size, drag beside it to turn" : "Drag to turn, scroll to zoom"}</span></StageHint>}
         </div>
       ) : (
         <div className="studio-empty" data-testid="cad-empty">
@@ -113,7 +117,7 @@ export function CadStage() {
           ) : null}
         </div>
       )}
-      <Slot name="answer"><ChangeCard /></Slot>
+      {shown ? null : <Slot name="answer"><ChangeCard /></Slot>}
     </section>
   );
 }

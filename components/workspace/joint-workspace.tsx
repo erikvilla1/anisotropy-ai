@@ -28,13 +28,11 @@ function JointColumns({ apiBaseUrl }: { apiBaseUrl: string }) {
   const keptWords = useKeptWords();
   return (
     <CanvasShell
-      layout="docked"
       badge={!answer ? null : checked?.current && !stale ? "Solved" : "Worked by hand"}
       foot={JOINT_UNIT_WORDS[joint.units]}
       note={answer ? `Worked by hand on every change. ${keptWords}`.trim() : null}
       views={{ here: "fea", current: id, apiBaseUrl }}
       results={answer !== null}
-      keepTree
       kind={`${workspace("fea").title} · ${feaKind("joint").title}`}
       title={<input type="text" aria-label="Joint name" value={title} placeholder="Untitled joint" onChange={(e) => setTitle(e.target.value)} data-testid="project-name" />}
       status={<JointStatus />}
