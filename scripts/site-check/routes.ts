@@ -11,6 +11,8 @@ export const ANALYSIS_PATHS = /\/v1\/(coupon-jobs|wings\/checks)$/;
  * page opened a wing with spar caps that an earlier run had added, so "Add spar caps" was not there and the wing's questions were asked of
  * another wing than the bank's). */
 export const PROJECT_PATHS = /\/v1\/projects(\/[^/]+)?$/;
+/** The conversations the site keeps for a sign-in (ADR-0234): a page would open the last one an earlier run left. */
+export const CONVERSATION_PATHS = /\/v1\/conversations(\/[^/]+)?$/;
 /** One project by its id, as the page keeps it (`PUT`) and reads it back (`GET`). */
 const ONE_PROJECT = /\/v1\/projects\/[^/]+$/;
 /** A plan asked for on a kept project (ADR-0144): one call to the site's model, and one more when its first plan fails the checks. */
@@ -21,7 +23,7 @@ export const APPROVE_PATHS = /\/v1\/projects\/[^/]+\/plans\/[^/]+\/(?:approve|st
 
 export type Refused = "projects" | "model" | "analysis" | "approve";
 
-/** Why the robot answers a request itself, or null when it goes to the site. The projects are always answered as by an API that keeps
+/** Why the robot answers a request itself, or null when it goes to the site. The projects and the conversations are always answered as by an API that keeps
  * none, so every run starts as a new customer and stores nothing; a quick run also answers the model's routes and the requests that start
  * an analysis "unavailable": it spends nothing on the site and leaves the day's analyses to the deploy check.
  *
@@ -30,6 +32,7 @@ export type Refused = "projects" | "model" | "analysis" | "approve";
  * nothing that starts an analysis or approves a plan reaches the site. A plan is approved nowhere, in any run. */
 export function refusal(method: string, path: string, quick: boolean, keep = false): Refused | null {
   if (APPROVE_PATHS.test(path)) return "approve";
+  if (CONVERSATION_PATHS.test(path)) return "projects";
   const kept = keep && !quick;
   if (PROJECT_PATHS.test(path)) return kept && ONE_PROJECT.test(path) && (method === "PUT" || method === "GET") ? null : "projects";
   if (method !== "POST") return null;

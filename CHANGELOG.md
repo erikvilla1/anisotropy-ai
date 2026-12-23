@@ -5,6 +5,7 @@ Notable changes, newest first. Dates are YYYY-MM-DD. Engine versions follow `eng
 ## [Unreleased]
 
 ### Added
+- The server keeps conversations (ADR-0234, proposed): `/v1/conversations` holds what was said on a workspace page with the joint or the patch it is about, to the person who had it alone; a page with an older copy is refused instead of writing over a newer one. The pages use it in the changes that follow.
 - A plate problem typed at the start box is first shown as it was read, before anything is solved (ADR-0233, proposed): the plate drawn with its supports, loads and 0° direction, its plies, and each field beside the words it came from, with what is assumed or missing marked and settled by a pick or in words. One Confirm sets the plate up, runs it and answers each question at its place.
 - A plate or laminate problem stated in words can be read into its size, plies, 0° direction, supports, loads, units, places and questions, each with the words it came from and with what is assumed, missing or in doubt marked (ADR-0232, proposed): a new agent with one call, code that checks every quote and number, and a bank graded field by field.
 - A plan's card no longer says that a ply of the engineer's own cannot be set beside the steps that set it, nor that a place turned to the plate's corner is measured from its centre (ADR-0144 amendment 34, proposed).

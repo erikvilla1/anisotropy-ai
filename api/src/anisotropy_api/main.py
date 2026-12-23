@@ -67,11 +67,11 @@ from .processes import run_tool
 from .coupon_jobs import (EVERY_TEST, FEA, FILE_ALIASES, LOCAL_FEA, NEUTRAL_DECKS, OWNERS_FEA, CheckTimedOut, CouponJobs, Job, JobBusy, JobLimited, JobNotDone, JobRefused, NoDocument, NotOffered, RecordingFailed,
                           SolverBusy, UnknownCoupon, PART_DESIGN, PART_EARLY_KEY, PART_REPAIR, PART_SOLVE, REPAIR_PLIES, WING, is_part_design, is_part_repair, is_part_solve, is_repair_plies, is_wing, neutral_deck, part_design_command, part_job_command, part_repair_command, joint_check_command, repair_bond_command, repair_model_command, repair_plies_command, repair_shape_command, runner_command, studio_command, wing_check_command,
                           wing_shape_command)
-from .records import (ACTORS, EVERYONE, STATUSES, KindChanged, ProjectTaken, QARecordError, add_version, apply_setup, check_ready, list_versions, mark_version_run, claim_pairing_code, connect, count_uploads, delete_upload, fetch_pairing_code,
+from .records import (ACTORS, EVERYONE, STATUSES, ConversationMoved, ConversationTaken, KindChanged, ProjectTaken, QARecordError, add_version, apply_setup, check_ready, list_versions, mark_version_run, claim_pairing_code, connect, count_uploads, delete_upload, fetch_pairing_code,
                       fetch_qa_checks, model_calls_since, qa_counts, qa_rows, qa_verdict, PlanTaken, STALE_JOINT, STALE_PART, STALE_PLAN, STALE_REPAIR, add_plan, approve_joint_plan, approve_part_plan, approve_plan, approve_repair_plan, edit_plan, fetch_joint_plan, fetch_part_plan, fetch_plan, fetch_repair_plan, fetch_version, owns_plan, plans_since, settle_plan_runs, update_plan, add_request, edit_request, fetch_any_plan, fetch_request, trace_calls, add_report, fetch_report, list_reports,
                       fetch_project, fetch_run, fetch_upload, git_commit, insert_pairing_code, insert_upload, insert_upload_token, latest_done_job, list_projects, list_runs, list_upload_tokens, list_uploads,
                       live_upload_tokens, name_pairing_token, owns_project, project_jobs, record_model_calls, record_run, revoke_upload_token, stop_orphans, update_project, update_upload,
-                      upsert_project, use_upload_token)
+                      delete_conversation, fetch_conversation, list_conversations, owns_conversation, save_conversation, upsert_project, use_upload_token)
 from .settings import all_tests, allowed_origins, docs_urls, environment, load_settings
 from .storage import (UPLOAD_DOCUMENT, FolderStore, R2Store, content_type, download_name, restore, restore_owners, sync, upload_document_key, upload_key,
                       upload_prefix)
@@ -92,6 +92,7 @@ from .schemas import (
     LaminateProblem,
     LaminateSummaryOutput, LibraryMaterialInput, MaterialProvenance, Paired, PairingCode, PairInput, PrescribedCurvatureRequest, PrescribedCurvatureResponse, ProjectInput, ProjectOutput,
     PlaceAnswer, PlaceRequest, PlaceResponse, QACheckOutput, QARecordOutput,
+    ConversationInput, ConversationKind, ConversationListed, ConversationOutput,
     GeneralAnswerResponse, GeneralQuestionRequest, ProjectRename, ProposalRequest, ProposalResponse, ResultAnswerReceipt, ResultAnswerRequest, ResultAnswerResponse, ResultQuestionRequest, ResultQuestionResponse, TheorySection, TheorySectionsRequest, TheorySectionsResponse, TheorySource, RunOutput, RunSummary, UploadDocument, UploadOutput, UploadTokenCreated, UploadTokenInput, UploadTokenOutput,
     VerificationResponse, ModelVersionInput, ModelVersionOutput, ProjectChangesRequest, ProjectShapeChangesRequest, SetupChange, SetupChangesOutput, SetupChangesRequest, SetupReadRequest, ShapeChange,
     ShapeChangesOutput, ShapeChangesRequest, ShapeReceipt, SuggestionOutput, SuggestionReceipt, SuggestionRequest, VersionRun,
@@ -142,6 +143,7 @@ WAKE_HEADER = "X-Anisotropy-Wake"  # what the Worker reads on the answer to star
 SOLVER_STATE = "/v1/solver/state"  # whether a solver container runs a job: the wake-up's question (ADR-0056 amendment 11)
 SOLVER_JOBS = "/v1/solver/jobs"  # a solver container's own routes, which only its Durable Object reaches (worker/index.ts)
 PROJECTS = "/v1/projects"
+CONVERSATIONS = "/v1/conversations"
 IMPORTED_MODELS = "/v1/imported-models"  # a model brought in as an Abaqus deck, answered and not kept (ADR-0105)
 MODEL_NAME_HEADER = "X-Anisotropy-Model-Name"  # the file's name, percent-encoded: a header, so it stays out of the address
 MAX_MODEL_BYTES = 20_000_000  # the deck as sent; the fea package's own limit (`imported.MAX_BYTES`)
@@ -2186,9 +2188,9 @@ def calculate_tow_test(problem: TowTestRequest, actor: Actor, request: Request, 
 
 # ----------------------------------------------------------------------------------------------- the projects (ADR-0062 part 6)
 
-def _database_error(exc: SQLAlchemyError) -> HTTPException:
+def _database_error(exc: SQLAlchemyError, what: str = "Saved projects") -> HTTPException:
     print(f"the records did not answer: {str(exc).splitlines()[0]}", flush=True)  # the cause stays in the log, not in the answer
-    return HTTPException(status_code=503, detail="Saved projects could not be read right now. Try again in a minute.")
+    return HTTPException(status_code=503, detail=f"{what} could not be read right now. Try again in a minute.")
 
 
 def _own_project_id(request: Request, actor: str, project_id: str | None) -> uuid.UUID | None:
@@ -2459,6 +2461,72 @@ def delete_model(project_id: uuid.UUID, actor: Actor, request: Request) -> Respo
         delete_project(engine, row.id)
     except SQLAlchemyError as exc:
         raise _database_error(exc) from exc
+    return Response(status_code=204)
+
+
+# ------------------------------------------------------------------------------------------------ the conversations (ADR-0234)
+
+def _requesters_conversation(request: Request, actor: str, conversation_id: uuid.UUID):
+    """The conversation by its id, when it is the requester's; 404 otherwise, so none is confirmed to a stranger."""
+    engine = _records_engine(request)
+    try:
+        row = fetch_conversation(engine, conversation_id)
+    except SQLAlchemyError as exc:
+        raise _database_error(exc, "Saved conversations") from exc
+    if row is None or not owns_conversation(row, actor, getattr(request.state, "user_email", None)):
+        raise HTTPException(status_code=404, detail=f"No conversation {conversation_id} of yours")
+    return engine, row
+
+
+@app.get(CONVERSATIONS, response_model=list[ConversationListed])
+def list_conversations_endpoint(actor: Actor, request: Request, kind: ConversationKind | None = None,
+                                limit: Annotated[int, Query(ge=1, le=200)] = 50) -> list[ConversationListed]:
+    """The requester's conversations, the last changed first, of one kind when it is named, without what was said (ADR-0234). 503 when
+    run records are off: there is no table."""
+    engine = _records_engine(request)
+    try:
+        rows = list_conversations(engine, actor=actor, user_email=getattr(request.state, "user_email", None), kind=kind, limit=limit)
+    except SQLAlchemyError as exc:
+        raise _database_error(exc, "Saved conversations") from exc
+    return [ConversationListed.of(row) for row in rows]
+
+
+@app.get(CONVERSATIONS + "/{conversation_id}", response_model=ConversationOutput)
+def read_conversation(conversation_id: uuid.UUID, actor: Actor, request: Request) -> ConversationOutput:
+    """One conversation with what was said, to its owner alone; 404 to anyone else."""
+    _, row = _requesters_conversation(request, actor, conversation_id)
+    return ConversationOutput.of(row)
+
+
+@app.put(CONVERSATIONS + "/{conversation_id}", response_model=ConversationListed)
+def put_conversation(conversation_id: uuid.UUID, said: ConversationInput, actor: Actor, request: Request, response: Response) -> ConversationListed:
+    """The conversation as the page states it now (ADR-0234): created with 201, replaced with 200 when it is the requester's own and the
+    page holds its last revision; 404 when it, or the project of its id, is someone else's; 409 when another open page saved it since."""
+    engine = _records_engine(request)
+    try:
+        row, created = save_conversation(engine, conversation_id=conversation_id, kind=said.kind, name=said.name, actor=actor,
+                                         user_email=getattr(request.state, "user_email", None), content=said.content, base=said.base,
+                                         writer=said.writer, now=dt.datetime.now(dt.timezone.utc))
+    except ConversationTaken:
+        raise HTTPException(status_code=404, detail=f"No conversation {conversation_id} of yours") from None
+    except ConversationMoved:
+        raise HTTPException(status_code=409, detail="This conversation was changed in another window. Reload the page to see it as it is now.") from None
+    except KindChanged as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except SQLAlchemyError as exc:
+        raise _database_error(exc, "Saved conversations") from exc
+    response.status_code = 201 if created else 200
+    return ConversationListed.of(row)
+
+
+@app.delete(CONVERSATIONS + "/{conversation_id}", status_code=204)
+def delete_conversation_endpoint(conversation_id: uuid.UUID, actor: Actor, request: Request) -> Response:
+    """A conversation deleted by its owner, with the joint or the patch it held; a project of its id stays."""
+    engine, row = _requesters_conversation(request, actor, conversation_id)
+    try:
+        delete_conversation(engine, row.id)
+    except SQLAlchemyError as exc:
+        raise _database_error(exc, "Saved conversations") from exc
     return Response(status_code=204)
 
 

@@ -1,0 +1,62 @@
+# ADR-0234: A conversation is kept on the server with the joint or patch it is about, and only the person who had it can open it
+
+- Status: Proposed
+- Date: 2026-12-23
+- Decided by: Founder, 2026-12-23 ("Approve all five steps", his choice on the card for the chat-first workspace's build brief; this is its step 1) | Drafted by: Claude Code
+- Related: [ADR-0062](ADR-0062-the-chat-becomes-a-workspace-product-a-solver-independent-project-three-columns-one-panel-per-step-the-assistant-beside-it.md), [ADR-0104](ADR-0104-behind-the-sign-in-a-run-a-job-its-files-and-a-coupon-are-their-owners-alone-a-stranger-is-answered-as-if-there-were-none-and-the-local-api-narrows-nothing.md), [ADR-0135](ADR-0135-a-stepped-patch-repair-is-worked-on-a-page-of-its-own-under-fea-by-hand-on-every-change-and-as-a-solved-slice-on-request-and-its-report-is-a-page-laid-out-for-paper.md), [ADR-0184](ADR-0184-a-bonded-joint-is-an-analysis-of-its-own-worked-by-hand-on-the-stepped-laps-shear-lag-model-two-adherends-of-any-material-steps-of-their-own-and-each-adhesive-answered.md)
+- Area: api, website, assistant, hosting
+
+## Context
+
+The workspace is to open on a conversation in which an engineer states a problem, gets the answer and moves to CAD or FEA with the same
+values. Nothing of a talk lasts today: each page's chat lives in the page and a reload loses it. A browser holds one joint and one
+patch (ADR-0135, ADR-0184), so a second conversation would write over the first, and neither opens on another computer. A coupon, a
+laminate, a wing and a part are projects on the server already (ADR-0062 part 6, ADR-0122, ADR-0206), without what was said of them.
+
+## Options considered
+
+1. Keep the talk in the browser, one record a conversation. No server change, but a second computer has nothing and a cleared browser loses it.
+2. Make the joint and the patch two more kinds of project, and put the talk inside every project's content. One table, but each save of a
+   size writes the whole talk, each word said moves the project's date and its versions, and a talk that has no project yet has no place.
+3. A table of conversations. One about a joint or a patch holds its values; one about a project has the project's id and leaves them to it.
+4. As 3, with each message a row of its own. Finer saves, but a card changes as its plan runs, so rows would be rewritten anyway, and an
+   order and a merge would have to be defined.
+
+## Decision
+
+Option 3.
+
+- **One row a conversation** (`conversations`, migration 0038): what it is about, its name, and its content as the page states it: the
+  entries said, oldest first, and a joint's or a patch's values. It is kept as the JSON written, keys in the page's order, because a
+  page matches a plan to the joint it left by that text.
+- **The owner is a project's owner**: the signed-in email behind Cloudflare Access, the actor locally. Anyone else is answered 404, the
+  same as for an id that does not exist. The list says no word of the talk.
+- **A project's conversation has the project's id**, so the address that opens one opens the other. It is refused on another's project,
+  and a deleted project takes it along. The table names no foreign key, because a page saves the two at once and either may arrive first.
+- **An older copy never writes over a newer one.** A save names the revision it was made on; when another open page has saved since, it is
+  refused (409) and the page says so. Two copies are not merged: whose size would stand is the engineer's to say.
+- **An entry keeps its words beside its card.** Each entry holds what it showed as plain blocks and, where the page can bring the card
+  back, the card's own data, so an entry is readable on any page and after a card's form changes.
+- **Deleting removes it.** Nothing of a deleted conversation is kept.
+- **The model is not sent the talk.** A request to the model carries what it carried before: the new message, the current values and the
+  last answer.
+
+## Why (evidence)
+
+- `api/tests/test_conversations.py`: two joints in two conversations keep their own values; a second account gets 404 on reading, saving
+  and deleting, and an empty list; a stale page is refused; a save whose answer was lost can be sent again by the page that made it.
+- The project store has kept coupons this way since migration 0007, and a talk is the same shape of thing: one object, one owner, last
+  save stands.
+
+## Consequences
+
+- A joint and a patch open on another computer. The browser still keeps a copy, for a server with its records off and for an outage.
+- Two people cannot share a conversation, as they cannot share a project.
+- A talk is bounded: 2,000 entries and 2 MB. The page drops the oldest cards' data first and keeps their words.
+- The hosted database holds what engineers typed. It was sent to the site before; now it stays until its owner deletes it.
+
+## How we will know it was wrong
+
+- People are often told that a conversation changed in another window: merge entries, option 4.
+- Conversations reach the 2 MB limit in normal use: keep the entries in rows, option 4.
+- Teams ask to open one another's conversations: sharing is decided for projects and conversations together.

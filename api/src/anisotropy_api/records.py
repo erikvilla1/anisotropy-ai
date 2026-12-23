@@ -21,7 +21,7 @@ from pathlib import Path
 
 from contextlib import contextmanager
 
-from sqlalchemy import (BigInteger, Boolean, CheckConstraint, DateTime, Engine, Float, ForeignKey, Integer, Numeric, String, Text, UniqueConstraint, Uuid,
+from sqlalchemy import (JSON, BigInteger, Boolean, CheckConstraint, DateTime, Engine, Float, ForeignKey, Integer, Numeric, String, Text, UniqueConstraint, Uuid,
                         and_, create_engine, delete, func, inspect, select, text, update)
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.engine import make_url
@@ -191,6 +191,34 @@ class ProjectRow(Base):
     updated_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), nullable=False)
 
     __table_args__ = (CheckConstraint(f"kind IN ({_sql_list(PROJECT_KINDS)})", name="projects_kind_known"),)
+
+
+# What a conversation is about (ADR-0234, migration 0038): a bonded joint or a patch repair, whose values it holds itself, or a project of
+# one of the kinds above, whose id it shares and whose values the project holds.
+CONVERSATION_KINDS = ("joint", "repair", *PROJECT_KINDS)
+
+
+class ConversationRow(Base):
+    """A conversation of the workspace (ADR-0234, migration 0038): the talk between an engineer and the assistant, as the page states it,
+    with the joint or the patch it is about. The owner is the signed-in email behind Cloudflare Access (ADR-0056), or, locally, the
+    actor, as a project's is. `revision` counts its saves from 1 and `writer` names the open page that made the last one, so a page that
+    holds an older copy is refused instead of writing over a newer one."""
+
+    __tablename__ = "conversations"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True)
+    kind: Mapped[str] = mapped_column(String(10), nullable=False)
+    name: Mapped[str] = mapped_column(Text, nullable=False, server_default="")
+    actor: Mapped[str] = mapped_column(String(40), nullable=False)
+    user_email: Mapped[str | None] = mapped_column(String(320))
+    content: Mapped[dict] = mapped_column(JSON, nullable=False)  # JSON, not JSONB: read back as written, its keys in the page's order
+    revision: Mapped[int] = mapped_column(Integer, nullable=False)
+    writer: Mapped[str] = mapped_column(String(64), nullable=False)
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    updated_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+    __table_args__ = (CheckConstraint(f"kind IN ({_sql_list(CONVERSATION_KINDS)})", name="conversations_kind_known"),
+                      CheckConstraint("revision >= 1", name="conversations_revision_positive"))
 
 
 VERSION_MAKERS = ("you", "assistant")
@@ -646,7 +674,7 @@ def check_ready(engine: Engine) -> None:
         with engine.connect() as connection:
             connection.execute(text("SELECT 1"))
             for table in (Run.__tablename__, JobRow.__tablename__, ProjectRow.__tablename__, UploadTokenRow.__tablename__, UploadRow.__tablename__,
-                          ModelCallRow.__tablename__, QACheckRow.__tablename__):
+                          ModelCallRow.__tablename__, QACheckRow.__tablename__, ConversationRow.__tablename__):
                 if not inspect(connection).has_table(table):
                     raise RuntimeError(
                         f"The database at {shown} has no '{table}' table. "
@@ -947,7 +975,82 @@ def delete_project(engine: Engine, project_id: uuid.UUID) -> None:
         # the plans made for the project's requests name them by trace and no project (a part's plan is projectless): gone with them
         asked = select(AgentRequestRow.id).where(AgentRequestRow.project_id == project_id)
         session.execute(delete(AgentPlanRow).where(AgentPlanRow.trace_id.in_(asked)))
+        session.execute(delete(ConversationRow).where(ConversationRow.id == project_id))  # its talk, kept under its id (ADR-0234)
         session.execute(delete(ProjectRow).where(ProjectRow.id == project_id))
+        session.commit()
+
+
+# --------------------------------------------------------------------------------------------- the conversations (ADR-0234)
+
+class ConversationTaken(Exception):
+    """The conversation, or the project of its id, belongs to someone else: answered as if it did not exist."""
+
+
+class ConversationMoved(Exception):
+    """Another open page has saved the conversation since this one read it."""
+
+    def __init__(self, revision: int):
+        super().__init__(f"revision {revision} is newer")
+        self.revision = revision
+
+
+def owns_conversation(row: ConversationRow, actor: str, user_email: str | None) -> bool:
+    """The rule of `owns_project`: the signed-in email behind Access; locally, with no email, the actor that made it."""
+    if user_email is not None:
+        return row.user_email == user_email
+    return row.user_email is None and row.actor == actor
+
+
+def save_conversation(engine: Engine, *, conversation_id: uuid.UUID, kind: str, name: str, actor: str, user_email: str | None, content: dict,
+                      base: int | None, writer: str, now: dt.datetime) -> tuple[ConversationRow, bool]:
+    """The conversation as the page states it now: created when new (True), replaced when it is the requester's own and `base` is the
+    revision it is at, or its last save came from this same page (whose answer may have been lost on the way)."""
+    with Session(engine, expire_on_commit=False) as session:
+        row = session.get(ConversationRow, conversation_id, with_for_update=True)
+        created = row is None
+        if row is None:
+            project = session.get(ProjectRow, conversation_id)
+            if project is not None and not owns_project(project, actor, user_email):
+                raise ConversationTaken(str(conversation_id))
+            row = ConversationRow(id=conversation_id, kind=kind, actor=actor, user_email=user_email, revision=0, created_at=now)
+            session.add(row)
+        elif not owns_conversation(row, actor, user_email):
+            raise ConversationTaken(str(conversation_id))
+        elif row.kind != kind:
+            raise KindChanged(f"conversation {conversation_id} is about a {row.kind}; it does not become one about a {kind}")
+        elif row.revision != base and row.writer != writer:
+            raise ConversationMoved(row.revision)
+        row.name, row.content, row.writer, row.updated_at, row.revision = name, content, writer, now, row.revision + 1
+        try:
+            session.commit()
+        except IntegrityError:  # two pages made it in the same moment: the other's save stands
+            session.rollback()
+            raise ConversationMoved(1) from None
+        return row, created
+
+
+def fetch_conversation(engine: Engine, conversation_id: uuid.UUID) -> ConversationRow | None:
+    with Session(engine, expire_on_commit=False) as session:
+        return session.get(ConversationRow, conversation_id)
+
+
+def list_conversations(engine: Engine, *, actor: str, user_email: str | None, kind: str | None = None, limit: int = 50) -> list:
+    """The requester's conversations, the last changed first, without what was said: the content is read by its id."""
+    statement = select(ConversationRow.id, ConversationRow.kind, ConversationRow.name, ConversationRow.revision, ConversationRow.created_at,
+                       ConversationRow.updated_at).order_by(ConversationRow.updated_at.desc(), ConversationRow.id).limit(limit)
+    if user_email is not None:
+        statement = statement.where(ConversationRow.user_email == user_email)
+    else:
+        statement = statement.where(ConversationRow.user_email.is_(None), ConversationRow.actor == actor)
+    if kind is not None:
+        statement = statement.where(ConversationRow.kind == kind)
+    with Session(engine) as session:
+        return list(session.execute(statement))
+
+
+def delete_conversation(engine: Engine, conversation_id: uuid.UUID) -> None:
+    with Session(engine) as session:
+        session.execute(delete(ConversationRow).where(ConversationRow.id == conversation_id))
         session.commit()
 
 
