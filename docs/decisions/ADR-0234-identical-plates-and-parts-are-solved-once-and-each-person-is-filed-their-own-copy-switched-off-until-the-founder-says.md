@@ -1,6 +1,6 @@
 # ADR-0234: Identical plates and parts are solved once, and each person is filed their own copy; switched off until the founder says
 
-- Status: Proposed
+- Status: Proposed; a plate's solve is taken while the job that made it still draws since amendment 1
 - Date: 2026-12-23
 - Decided by: Founder, 2026-12-23 ("start the many user brieg", the brief that says to solve an identical model once and to ship it switched off until his yes); how it is built is the draft's proposal and not yet confirmed | Drafted by: Claude Code
 - Related: [ADR-0056](ADR-0056-the-hosted-tier-runs-on-cloudflare-with-one-solver-image-r2-access-and-neon-postgres-invite-only.md) (the queue and its solvers); [ADR-0104](ADR-0104-behind-the-sign-in-a-run-a-job-its-files-and-a-coupon-are-their-owners-alone-a-stranger-is-answered-as-if-there-were-none-and-the-local-api-narrows-nothing.md) and [ADR-0106](ADR-0106-behind-the-sign-in-each-person-has-a-folder-of-coupons-of-their-own-on-the-disk-and-in-the-store-and-the-coupons-already-saved-stay-where-they-are.md) (each person's jobs and folder are their own); `api/src/anisotropy_api/reuse.py`, `fea/src/anisotropy_fea/kept_solve.py`, `fea/tools/run_coupon.py`, `worker/solver-queue.ts`
@@ -52,3 +52,15 @@ For a job whose identical twin is running now: (a) solve it too; (b) hold a solv
 
 - A job marked `solve_reused` differs in any number from a fresh solve of the same input.
 - People whose inputs are the same in meaning are often solved apart because the form states them differently: then the key is taken from the built model.
+
+## Amendment 1, 2026-12-23 (a plate's solve is taken as soon as it is made; not yet confirmed by the founder)
+
+**Context.** The record kept a solve when the first job had ended, drawings, package and uploads included. In the run with three people on one plate, the two who waited had their answer after 245 s, about two minutes after they would have had it by solving for themselves.
+
+**Options.**
+1. *Let a waiting job solve for itself when a solver stands free.* Rejected: ten free solvers would then make ten identical solves, and the thirty would again wait for rounds.
+2. *File the solve as soon as the tool has left it (chosen).* The run tool leaves it once both solvers and the mesh study have ended, before the drawings.
+
+**Decision.** Option 2. The solver's look at its running job files the solve when the tool has written the last file of it (`reuse.is_whole`), and the job's end files it only if that has not happened. A solve taken this way stands whatever becomes of the first job's drawings: every solver and check it needs has run. A part's solve is still kept at the job's end, because a part has no drawings to wait for.
+
+**Evidence.** `cd api && TEST_DATABASE_URL=... uv run pytest tests/test_reuse.py`: 21 passed; a second person takes the solve while the first job still draws, and also when that job then stops. On the private copy, with real solves, two people waiting for a third's plate had their answer after 205 s, where those who solved had it after 154 and 160 s, and the three fields files were the same to the byte. With recorded solves, thirty people with one plate had it after 298 s for the middle one and 480 s for the last, where they waited 390 s and 517 s before this amendment.
