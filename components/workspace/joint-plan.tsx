@@ -5,14 +5,12 @@
  * conversation, where asking is the approval (amendment 31). */
 
 import { useEffect, useMemo, useRef, type ReactNode } from "react";
-import { Check, LoaderCircle } from "lucide-react";
-import { analyzeJoint, answerGeneral, checkJoint, readJointCheckAsk, reportJointPlanStep, StudioError } from "@/lib/studio-api";
+import { analyzeJoint, checkJoint, readJointCheckAsk, reportJointPlanStep, StudioError } from "@/lib/studio-api";
 import { planCount, type StepView } from "@/lib/plan-steps";
 import { askedOf, jointAnswer, jointHelp, jointPlaceAnswer, withPlaceAsked, type JointQuestion, type JointSaid } from "@/lib/joint-chat";
 import { besideOf, formOf, jointWorked, stillWorked } from "@/lib/joint-card";
 import { jointCheckSaid, jointEmpty, type JointTable } from "@/lib/joint";
 import { JOINT_PAGE_RUNS, kindReports, kindViews, readyToAnswer, refusalLines, waitingWords, type JointBeside, type KindFlow, type PlanAnswer } from "@/lib/plan-kinds";
-import { generalLines } from "@/lib/result-why";
 import { keepUnits } from "@/lib/number-format";
 import { customerText } from "@/lib/studio-copy";
 import { showModel } from "@/lib/work-view";
@@ -21,6 +19,7 @@ import { AnswerCard } from "./answer-card";
 import { CardFigure, CardPlot } from "./card-plot";
 import { JointAnswerCard, type JointCardAnswer } from "./joint-answer-card";
 import { useJoint } from "./joint-context";
+import { Doing, explained, OldAnswer } from "./talk-parts";
 
 /** A question at a place the stations do not hold (ADR-0184 amendment 4): the engine is asked for the joint the page holds with that
  * place reported, and the answer is worded from its reply. Nothing the page holds changes. */
@@ -35,14 +34,6 @@ export async function askAtPlace(apiBaseUrl: string, joint: JointTable, question
   } catch (error) {
     return { kind: "help", heading: "That place can't be answered", lines: [error instanceof StudioError ? error.message : "Try again."] };
   }
-}
-
-/** An explanation asked for, in the words of our own pages, or null where they have none to give: the numbers under it stand without. */
-export async function explained(apiBaseUrl: string, question: string): Promise<PlanAnswer["prose"]> {
-  try {
-    const { prose, sources } = generalLines(await answerGeneral(apiBaseUrl, question, []));
-    return prose.length ? { lines: prose, from: sources.length ? `From our pages: ${sources.join("; ")}` : null } : null;
-  } catch { return null; }
 }
 
 type OnFlow = (update: (flow: KindFlow) => KindFlow) => void;
@@ -170,16 +161,6 @@ export function JointPlanCard({ flow, onFlow, onApprove, onEdit, onPlanAgain, on
   );
 }
 
-/** What is being done, a line each, the last one still going. */
-export function Doing({ done, now }: { done: string[]; now: string | null }) {
-  return (
-    <ul className="chat-steps ac-doing" data-testid="joint-doing" role="status">
-      {done.map((line) => <li key={line}><Check size={13} aria-hidden="true" /> {line}</li>)}
-      {now ? <li><LoaderCircle size={13} className="plan-spin" aria-hidden="true" /> {now}</li> : null}
-    </ul>
-  );
-}
-
 /** A 3D check's answer: how near the hand answer it came, the two drawn together, and the way to the model itself. */
 function CheckedCard({ given, held }: { given: PlanAnswer; held: boolean }) {
   const { beside } = given, [first, ...rest] = given.more;
@@ -193,11 +174,6 @@ function CheckedCard({ given, held }: { given: PlanAnswer; held: boolean }) {
 function Beside({ beside }: { beside: JointBeside }) {
   return <CardPlot testId="joint-check-plot" series={[{ name: "By hand", points: beside.hand, color: "#e6e6e6", dash: "5 4" }, { name: "3D model, mean through the bond", points: beside.solid, color: "#3987e5" }]}
     bounds={beside.ends.map((x) => ({ x, label: String(Number(x.toPrecision(3))) }))} unit={beside.unit} across={`${beside.length} along the bond`} alt={`The bond's shear stress along the joint in ${beside.unit}, by hand and by the 3D model`} />;
-}
-
-/** The words under an answer whose joint has changed since, and the way to the same question on the joint as it is. */
-export function OldAnswer({ onAgain }: { onAgain: () => void }) {
-  return <>The joint has changed since, so this answer is for the values it had. <button type="button" onClick={onAgain} data-testid="joint-again">Answer it for the joint as it is</button></>;
 }
 
 /** A joint's plan in its conversation (amendment 31): what is being done, then the answer itself. A question back is only asked, and what
@@ -220,7 +196,7 @@ export function JointTalkCard({ flow, last, onFlow, onUndo, onAgain, ...card }: 
       onUsual={() => { onFlow((f) => ({ ...f, stage: "edited" })); card.onUsual(); }} />;
   }
   const described = plan.steps.some((s) => s.tool === "describe"), read = described ? ["Read the joint"] : ["Read the question"];
-  if (stage !== "approved") return <Doing done={read} now="Working it by hand" />;
+  if (stage !== "approved") return <Doing what="joint" done={read} now="Working it by hand" />;
   const steps = plan.steps.filter((s) => s.tool === "answer"), given = [...(flow.answers[0] ? [flow.answers[0]] : []), ...steps.flatMap((s) => (flow.answers[s.n] ? [flow.answers[s.n]] : []))];
   const checks = plan.steps.filter((s) => s.tool === "check").map((s) => ({ n: s.n, given: flow.answers[s.n] }));
   const waits = given.some((a) => a.state === "running") || given.length < Math.max(steps.length, checks.length ? 0 : 1);
@@ -232,16 +208,16 @@ export function JointTalkCard({ flow, last, onFlow, onUndo, onAgain, ...card }: 
   const notes: ReactNode = wrong.map((a, k) => <div key={k} className="ac-gap" data-testid="joint-gap"><p><strong>{keepUnits(a.heading ?? "")}</strong></p>{a.more.map((line) => <p key={line}>{keepUnits(line)}</p>)}</div>);
   return (
     <>
-      {waits && problem && !working && (stale || !answer) ? <p className="chat-problem" role="alert" data-testid="joint-not-worked">{problem}</p> : waits ? <Doing done={read} now={given.some((a) => a.state === "running") && !working ? "Finding why" : "Working it by hand"} /> : (
+      {waits && problem && !working && (stale || !answer) ? <p className="chat-problem" role="alert" data-testid="joint-not-worked">{problem}</p> : waits ? <Doing what="joint" done={read} now={given.some((a) => a.state === "running") && !working ? "Finding why" : "Working it by hand"} /> : (
         <>
-          {answers.length && flow.worked ? <JointAnswerCard worked={flow.worked} answers={answers} prose={prose} old={old ? <OldAnswer onAgain={() => onAgain(answers)} /> : undefined}
+          {answers.length && flow.worked ? <JointAnswerCard worked={flow.worked} answers={answers} prose={prose} old={old ? <OldAnswer what="joint" onAgain={() => onAgain(answers)} /> : undefined}
             read={lines}
             actions={undo ? <button type="button" onClick={onUndo} data-testid="joint-undo">Undo this change</button> : null} /> : null}
           {notes}
         </>
       )}
       {checks.map((c) => (c.given && c.given.state !== "running" ? <CheckedCard key={c.n} given={c.given} held={!!checked?.current} /> : waits ? null
-        : <Doing key={c.n} done={[]} now="Solving the 3D model on several meshes, about a minute" />))}
+        : <Doing key={c.n} what="joint" done={[]} now="Solving the 3D model on several meshes, about a minute" />))}
     </>
   );
 }

@@ -68,6 +68,7 @@ const JointContext = createContext<JointContextValue | null>(null);
 export function JointProvider({ apiBaseUrl, children }: { apiBaseUrl: string; children: ReactNode }) {
   const [joint, setJointState] = useState<JointTable>(EMPTY_JOINT);
   const [title, setTitleState] = useState("");
+  const [example, setExample] = useState(false); // the example was put in
   const [keep, setKeep] = useState(false); // kept once found in the conversation or changed
   const [revision, setRevision] = useState(0);
   const [answer, setAnswer] = useState<JointAnswer | null>(null);
@@ -85,13 +86,14 @@ export function JointProvider({ apiBaseUrl, children }: { apiBaseUrl: string; ch
   useEffect(() => { // the conversation's joint, or an empty one in a new one
     if (!opened) return;
     const kept = keptJoint(opened.values);
-    if (kept) { setJointState(kept.joint); setTitleState(kept.title); setKeep(true); }
+    if (kept) { setJointState(kept.joint); setTitleState(kept.title); setKeep(true);
+      setExample(kept.example ?? !jointEmpty(kept.joint)); } // one kept before a joint could start empty started from the example
     setRevision((r) => r + 1);
     setReady(true);
     loaded.current = true;
   }, [opened]);
   // a talk before any value is stated is one about a joint too: it is kept with the empty one
-  useEffect(() => { if (ready && (keep || begun)) keepValues({ title, joint }, title); }, [joint, title, ready, keep, begun, keepValues]);
+  useEffect(() => { if (ready && (keep || begun)) keepValues({ title, joint, example }, title); }, [joint, title, example, ready, keep, begun, keepValues]);
 
   useEffect(() => {
     if (!loaded.current) return;
@@ -119,14 +121,14 @@ export function JointProvider({ apiBaseUrl, children }: { apiBaseUrl: string; ch
     apiBaseUrl, joint, empty: jointEmpty(joint), opened: ready, title, revision, answer, working, problem, setChecked,
     checked: checked ? { check: checked.check, current: checked.on === JSON.stringify(joint) } : null,
     stale: answer !== null && answered !== joint,
-    basis: [unchangedOn === joint ? unchangedSaid("joint") : null, exampleJointSaid(joint)], setUnchanged,
+    basis: [unchangedOn === joint ? unchangedSaid("joint") : null, example ? exampleJointSaid(joint) : null], setUnchanged,
     setTitle: (next) => { setTitleState(next); setKeep(true); },
     setValue: (path, v) => change((j) => withValue(j, path, v)),
     addStep: () => change(withStepAdded, true),
     removeStep: (index) => change((j) => withStepRemoved(j, index), true),
     addAdhesive: () => change(withAdhesiveAdded, true),
     removeAdhesive: (index) => change((j) => withAdhesiveRemoved(j, index), true),
-    restart: () => { change(() => EXAMPLE_JOINT, true); setTitleState(""); },
+    restart: () => { change(() => EXAMPLE_JOINT, true); setTitleState(""); setExample(true); },
     replace: (next) => change(() => next, true),
   };
   return <JointContext.Provider value={value}>{children}</JointContext.Provider>;

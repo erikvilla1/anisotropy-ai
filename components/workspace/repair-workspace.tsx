@@ -46,11 +46,11 @@ function RepairColumns({ apiBaseUrl }: { apiBaseUrl: string }) {
 
 /** What the repair is at, under its name in the card. */
 function RepairStatus() {
-  const { answer, stale, working, solve, solveStale } = useRepair();
+  const { answer, stale, working, empty, solve, solveStale } = useRepair();
   const keptWords = useKeptWords();
   const [state, words] = working && !answer ? ["working", "Working the repair…"]
     : stale ? ["stale", "Updating for your last change…"]
     : answer ? ["current", `${solve && !solveStale ? "Worked by hand and as a solved slice." : "Worked by hand on every change."} ${keptWords}`.trim()]
-    : ["waiting", "Describe the repair in the model tree."];
+    : ["waiting", empty ? "No repair stated yet." : "State what is missing in the chat or the model tree."];
   return <p className="cv-status" data-testid="project-status" data-state={state} role="status">{words}</p>;
 }

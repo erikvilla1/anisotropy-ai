@@ -37,6 +37,8 @@ import { repairAnswer, REPAIR_ROUTES, routeRepairAsk, type RepairAsk, type Repai
 import { jointAnswer, jointHelp, jointPlaceAnswer, JOINT_ROUTES, routeJointAsk, withPlaceAsked, type JointAsk } from "../../lib/joint-chat";
 import type { JointReport, JointTable } from "../../lib/joint";
 import { NO_JOINT } from "../../lib/joint-card";
+import { NO_REPAIR } from "../../lib/repair-card";
+import { EMPTY_REPAIR } from "../../lib/repair";
 import { readRepairSuggestion, repairSuggestionLines, type RepairSuggestion } from "../../lib/repair-suggestion";
 import { readWingSuggestion, wingSuggestionLines, type WingSuggestion } from "../../lib/wing-suggestion";
 import { CAD_ROUTES, cadAnswer, routeCadAsk, type CadAsk } from "../../lib/cad-chat";
@@ -64,7 +66,7 @@ export const STYLES = ["plain", "typo", "fragment", "loose", "jargon", "units", 
 /** What is on the page when it is asked. */
 export const PAGES = ["blank", "setup", "ready", "results", "hole-settled", "hole-unsettled", "bend-settled", "bend-unsettled", "bend-unsymmetric", "imported", "past", "plate", "plate-ksi", "plate-results", "plate-linear", "plate-followed", "plate-shear", "plate-settled", "plate-corner", "start", "wing", "wing-caps",
   "repair", "repair-solved", "repair-external", "repair-bond", "repair-plies", "repair-settled", "cad-new", "cad", "cad-sized", "cad-plate", "cad-tabs", "cad-open-hole", "cad-wing",
-  "cad-repair", "cad-repair-external", "workspace", "part", "hole-results", "joint", "joint-new"] as const;
+  "cad-repair", "cad-repair-external", "workspace", "part", "hole-results", "joint", "joint-new", "repair-new"] as const;
 /** Every way a message is answered: the coupon chat's routes (`lib/chat-route.ts`), then those of the FEA assistant of a blank project
  * (page "start", `routeStart` in `lib/work-intent.ts`, ADR-0124), then the wing's chat (pages "wing" and "wing-caps", `readWingAsk` in
  * `lib/wing-chat.ts`, ADR-0128), then the repair's chat (pages "repair", "repair-solved" with its slice solved, "repair-external" and
@@ -84,7 +86,7 @@ export const PAGES = ["blank", "setup", "ready", "results", "hole-settled", "hol
  * bonded joint's page with its example (ADR-0184), plans a sentence with the API where a model reads (`joint-plan`, sent to
  * `POST /v1/workspace/joint-plans` with the joint the page holds) and answers a question of the result by its own patterns
  * (`routeJointAsk` in `lib/joint-chat.ts`, amendment 2). Page "joint-new" is the same page with no joint stated, as a conversation about
- * one opens (amendment 31). */
+ * one opens (amendment 31), and page "repair-new" the repair's with no repair stated (ADR-0136 amendment 10). */
 export const ALL_ROUTES = [...ROUTES, ...START_ROUTES, ...WING_ROUTES, ...REPAIR_ROUTES, ...CAD_ROUTES, ...WING_CAD_ROUTES, ...REPAIR_CAD_ROUTES,
   ...WORKSPACE_ROUTES, ...PART_ROUTES, ...JOINT_ROUTES] as const;
 /** The orchestrator's two calls (ADR-0191 amendment 1): a sentence listed as stages of agents ("stages"), and what a stage that waited
@@ -719,6 +721,13 @@ export function talk(question: Question, modelReads: boolean): { route: AnyRoute
       last = { route: routed.route, said: routed.route === "repair-suggest" && held.report ? repairSuggested(question.page) : repairAnswer(routed, held), routed };
       continue;
     }
+    if (question.page === "repair-new") { // no repair is held: a sentence that states one is planned on none, and a question of the result is told so
+      const routed: RepairAsk = routeRepairAsk(text, "flush", asked, modelReads, true);
+      asked = routed.route === "repair-plan" ? undefined : routed;
+      last = { route: routed.route, said: routed.route === "repair-plan" ? said("plan", "Planned with no repair on the page")
+        : routed.route === "repair-reference" ? repairAnswer(routed, { repair: EMPTY_REPAIR, report: null, slice: null, sliceStale: false, needs: [] }) : NO_REPAIR, routed };
+      continue;
+    }
     if (question.page in CAD_HELD) { // the CAD assistant reads by its own patterns, with no model yet (ADR-0149)
       const held = CAD_HELD[question.page];
       const routed = routeCadAsk(text, held.shape, { blank: !held.shape, pending: shown, plates: held.plates });
@@ -897,7 +906,7 @@ export function modelRequests(question: Question): ModelRequest[] {
   }
   // a repair is not a kept project either: its description as the page holds it goes with the sentence (askRepairPlan, repair-chat.tsx)
   if (route === "repair-plan") {
-    const held = REPAIR_HELD[question.page];
+    const held = question.page === "repair-new" ? { repair: {} } : REPAIR_HELD[question.page];
     return held ? [{ reader: "repair-plans", body: { ask: question.ask, repair: held.repair } }] : [];
   }
   // a joint is not a kept project: its table as the page holds it goes with the sentence (askJointPlan, joint-chat.tsx)

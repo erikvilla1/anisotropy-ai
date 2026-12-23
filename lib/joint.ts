@@ -51,8 +51,9 @@ export type JointTable = {
 export type JointPlace = { step: number; fraction: number } | { x: number; unit?: string };
 export type JointValue = number | string;
 
-/** The joint this page keeps: its name, which the engine never reads, and its table. */
-export type KeptJoint = { title: string; joint: JointTable };
+/** The joint this page keeps: its name, which the engine never reads, its table, and whether the example was put in, so that what is still
+ * its is said (`exampleJointSaid`): a value the engineer stated is theirs, also where the example has the same. */
+export type KeptJoint = { title: string; joint: JointTable; example?: boolean };
 
 export const MAX_STEPS = 50;
 export const MAX_ADHESIVES = 8;
@@ -89,7 +90,7 @@ export function keptJoint(value: unknown): KeptJoint | null {
   const joint = value.joint;
   if (!JOINT_UNITS.includes(joint.units as JointUnits) || !isObject(joint.adherends) || !isObject(joint.adherends.load_in) || !isObject(joint.adherends.load_out)
     || !Array.isArray(joint.steps) || !joint.steps.every(isObject) || !Array.isArray(joint.adhesives) || !joint.adhesives.every(isObject)) return null;
-  return { title: typeof value.title === "string" ? value.title : "", joint: joint as unknown as JointTable };
+  return { title: typeof value.title === "string" ? value.title : "", joint: joint as unknown as JointTable, ...(typeof value.example === "boolean" ? { example: value.example } : {}) };
 }
 
 /** The value at a path of the table ("adherends.load_in.modulus", "steps.2.length", "applied.load"), or undefined. */

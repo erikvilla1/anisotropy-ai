@@ -108,3 +108,45 @@ def test_a_repair_is_stated_from_nothing_and_a_value_left_out_twice_is_a_questio
     assert made["repair"]["units"] == "mm-MPa" and "panel" not in made["repair"]
     assert json.loads(json.dumps(repair_report(held, "mm-MPa", load)))["lap"]["answer"]["peak_shear"]["value"] > 0
     assert (FIXTURES / "repair-approve-first.json").exists()
+
+
+@needs_test_database
+def test_a_repair_talk_asks_for_what_is_missing_then_answers_and_changes(kinds_api, monkeypatch):  # noqa: F811
+    """The conversation's contract with the page: a repair stated with a value left out, the value given, and one change read by the page
+    itself, each with the hand calculation the page then asks for."""
+    client = kinds_api.client
+    short = ASK.replace("an adhesive 0.1 mm thick, shear modulus", "an adhesive of shear modulus")
+    quote = short.split(" What is")[0]
+    stated = [entry for entry in STATED if entry["path"] != "adhesive.thickness"]
+    talk = {}
+    scripted(monkeypatch, *[plan(repair_step("describe", quote, stated=stated), ANSWER)] * 2)
+    body = client.post(PLANS, json={"ask": short, "repair": {}}).json()
+    assert (body["state"], body["question"]) == ("question", "What is the adhesive's thickness?")
+    talk["question"] = {"plan": body}
+    whole = f"{short}. 0.1 mm"  # as the page joins an answer to the sentence it completes
+    thick = repair_step("describe", "0.1 mm", stated=[said("adhesive.thickness", "0.1", "mm")])
+    scripted(monkeypatch, plan(repair_step("describe", quote, stated=stated), thick, ANSWER))
+    body = client.post(PLANS, json={"ask": whole, "repair": {}}).json()
+    assert body["state"] == "proposed", body["reason"]
+    done = client.post(f"{PLANS}/{body['id']}/approve", json={"repair": {}, "base": body["base"]}).json()
+    first = client.post("/v1/repairs/analyze", json={"repair": done["repair"]}).json()
+    talk["stated"] = {"plan": body, "approved": done, "answer": first}
+    change = client.post("/v1/repairs/changes", json={"repair": done["repair"], "change": {"action": "set", "quantity": "step_length", "value": 15, "unit": "mm"}}).json()
+    talk["changed"] = {"preview": change, "answer": client.post("/v1/repairs/analyze", json={"repair": change["repair"]}).json()}
+    for turn in (talk["stated"], talk["changed"]):
+        held, load = repair_from_dict(turn["answer"]["repair"])
+        assert turn["answer"]["report"] == json.loads(json.dumps(repair_report(held, "mm-MPa", load))), "every number is the engine's own"
+        assert turn["answer"]["views"]["half_length"] is None and "panel's length" in " ".join(n["words"] for n in turn["answer"]["needs"])
+    unloaded = {key: value for key, value in done["repair"].items() if key != "applied"}
+    talk["unloaded"] = {"answer": client.post("/v1/repairs/analyze", json={"repair": unloaded}).json()}
+    assert talk["unloaded"]["answer"]["report"]["lap"]["elastic_limit_load"] == pytest.approx(first["report"]["lap"]["answer"]["elastic_limit_load"])
+    # the same repair stated in inches: every value in its own unit, and the same answer once it is put back
+    inch, ksi, load = 25.4, 6.894757293168, 0.1751268352464
+    held = done["repair"]
+    inches = held | {"units": "US", "steps": held["steps"] | {"length": 12.5 / inch}, "damage": {"diameter": 25 / inch}, "applied": {"load": 100 / load},
+        "adhesive": {"shear_modulus": 1000 / ksi, "shear_strength": 30 / ksi, "thickness": 0.1 / inch}}
+    talk["inches"] = {"answer": client.post("/v1/repairs/analyze", json={"repair": inches}).json()}
+    by_hand, again = first["report"]["lap"]["answer"], talk["inches"]["answer"]["report"]["lap"]["answer"]
+    assert again["peak_shear"]["value"] * ksi == pytest.approx(by_hand["peak_shear"]["value"], rel=1e-6)
+    assert again["elastic_limit_load"] * load == pytest.approx(by_hand["elastic_limit_load"], rel=1e-6)
+    contract("repair-talk.json", talk)

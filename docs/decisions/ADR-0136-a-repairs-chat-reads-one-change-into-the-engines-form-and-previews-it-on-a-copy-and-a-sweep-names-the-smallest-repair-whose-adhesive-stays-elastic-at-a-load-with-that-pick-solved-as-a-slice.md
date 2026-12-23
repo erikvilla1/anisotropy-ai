@@ -203,3 +203,24 @@ Built as decided, with these additions and differences.
 **Decision.** `api/src/anisotropy_api/new_plies.py`: "all", "every", "each" or "both" before the one angle, with no other number between and no second angle after. The plies are counted on the repair as the changes before it leave it, in the repair planner and in the first draft (ADR-0163), and the change carries every angle, so its line shows them and the page and the engine take it as before. The words the model is shown for `angles` say so, in both.
 
 **Evidence.** `api/tests/test_new_plies.py`; one question more in the `draft` bank. Asked of the real model on 2026-12-23, the draft laid the four new plies at the one angle. It also gave the plies in each step as the template has them, as a change; such a count is now said and changes nothing, as a size is (`draft.as_it_is`).
+
+## Amendment 10, 2026-12-23 (a repair is stated and answered in its conversation; not yet confirmed by the founder)
+
+**Context.** The repair's page opened on an example, and its planner needed a whole repair to start from. An engineer who stated a repair of their own and left a value out got a number worked with ours. The founder approved hand calculations answered in the conversation (2026-12-23); [ADR-0184](ADR-0184-a-bonded-joint-is-an-analysis-of-its-own-worked-by-hand-on-the-stepped-laps-shear-lag-model-two-adherends-of-any-material-steps-of-their-own-and-each-adhesive-answered.md) amendment 31 did it for a bonded joint.
+
+**Options.**
+- *The panel's size.* (1) Ask for it with the rest. Rejected: the hand calculation is the same without it, so the engineer is asked for a value that changes nothing. (2) Take a usual size. Rejected: a value never stated. (3) Leave it out, and ask for it where a finite element model or the 3D view needs it (chosen).
+- *A change of one value read by the page's patterns.* (1) Preview and Apply, as beside the model. Rejected in the conversation: a hand calculation undoes nothing. (2) Send it to the planner like the rest. Rejected: a paid call for a sentence the page reads whole. (3) The engine's preview, made the repair's at once, with an undo (chosen).
+- *Which values are still the example's.* (1) Every value that equals the example's (ADR-0135 amendment 2). Rejected: a repair of the engineer's own on the same laminate was told it was ours. (2) Only once an example was put in, which the conversation keeps (chosen, for the joint too).
+
+**Decision.**
+- **An empty repair.** A new conversation holds none. `repair_missing` (`engine/src/anisotropy_engine/repair/changes.py`) names every value a stated repair lacks, and the planner's code asks for them in one question; no plan is kept until they are there. The panel's length and width may be left out of a repair, and what needs them says so: the solve of the slice, the runs of the bond and the plies, the shape and the 3D view. The CAD page still starts from its template's sizes.
+- **Asking is the approval, in the conversation only.** A sentence that states or changes the repair is planned and worked at once, without the list of stages. A change the page reads itself is previewed by the engine and taken at once. A sweep, a suggestion and a search still wait for Apply, since each offers a choice.
+- **The answer.** `RepairAnswerCard`: the answer first, then the repair cut through its middle and the shear along the bond, then the values, the steps and the assumptions, folded. It is drawn from the engine's report and keeps the repair, the report and the engine's version, as a joint's does. With no load stated the answer is the load at which the adhesive yields (`lap.elastic_limit_load`, new in the report).
+- **A change** with nothing asked is answered for the question before it, and says what the value was, or that it is the same.
+- **"Check with a finite element model"** solves the slice at once where nothing is missing. Else it asks for what the engine lists as needed, with no call to a model, and draws the hand curve and the solved ones together.
+- **With no repair stated** a question of the result is told so on the page, with what to state and no call to a model.
+
+**Not in it.** A comparison of several values of one input in one answer. The runs of the bond and of the plies are said as before, not on a card of their own.
+
+**Evidence.** `engine/tests/test_repair_missing.py`; `api/tests/test_repair_first.py` (a value left out gives a question and no number; the report equals the engine's for the same repair, in mm and in inches); `tests/repair-card.test.ts`; `tests/browser/repair-answer.spec.ts` (each number on the card equals the solver's). Ten questions in the `repair` bank on a page with no repair stated. A real-model check of the seven it plans is owed.

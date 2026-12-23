@@ -1,0 +1,152 @@
+/** What a stepped repair's answer in the conversation shows beside its words (ADR-0136 amendment 10), as a joint's does (ADR-0184
+ * amendment 31): what it was worked with, the drawings that lead and the working, step by step. Every number is stated by the engineer or
+ * answered by the engine or the solver (ADR-0001); this file words and picks, and computes nothing. Pure, so `tests/repair-card.test.ts`
+ * holds it. */
+import { elasticLimit, kindOf, LIMITS, peakPlace, shown, unitText, valueAt, type RepairAnswer, type RepairDescription, type RepairReport, type RepairViews, type SliceReport, type SolveNeed } from "./repair";
+import { readRepairAsk, repairAnswer, type RepairAsk, type RepairHeld, type RepairSaid, type RepairTopic } from "./repair-chat";
+import type { JointForm } from "./joint-card";
+
+/** The solved slice's stresses along the bond, as an answer read from it keeps them. */
+export type SliceLines = { load: number; lines: { r: number[]; shear: number[]; peel: number[] }[] };
+/** What an answer was worked with, kept with it: the repair, the engine's report and drawings of it, the engine's version, and the solved
+ * slice where one was held. */
+export type RepairWorked = { repair: RepairDescription; report: RepairReport; views: RepairViews; engine_version: string; slice: SliceLines | null };
+export type RepairForm = JointForm;
+/** One answer of a card: what was said, what it answers, the form it takes and the question as asked. */
+export type RepairCardAnswer = { heading: string; lines: string[]; asks: RepairTopic; form: RepairForm; question: string };
+
+const six = (values: readonly number[]): number[] => values.map((v) => Number(v.toPrecision(6)));
+/** The answer as it is kept with the conversation: the curves to six figures, which draws the same line in a third of the room. */
+export function repairWorked(answer: Pick<RepairAnswer, "repair" | "report" | "views" | "engine_version">, slice: SliceReport | null = null): RepairWorked {
+  const { lap } = answer.views;
+  return { repair: answer.repair, report: answer.report, engine_version: answer.engine_version,
+    views: lap ? { ...answer.views, lap: { r: six(lap.r), shear: six(lap.shear), patch_force: six(lap.patch_force) } } : answer.views, slice: slice && sliceLines(slice) };
+}
+export const sliceLines = (slice: SliceReport): SliceLines => ({ load: slice.load, lines: slice.bond.lines.map((l) => ({ r: six(l.r), shear: six(l.shear), peel: six(l.peel) })) });
+
+/** A question of the result answered from what the page holds, as a card's answer; or what the page says instead where it has none. */
+export function cardAnswer(ask: Extract<RepairAsk, { route: "repair-result" }>, held: RepairHeld, form: RepairForm, question: string): RepairCardAnswer | RepairSaid {
+  const said = repairAnswer(ask, held);
+  return said.kind === "none" || said.kind === "redirect" ? said : { heading: said.heading, lines: said.lines, asks: ask.topic, form, question };
+}
+/** The whole answer: what is said of a repair just stated, or changed, where nothing was asked. */
+export const wholeAnswer = (held: RepairHeld): RepairCardAnswer | RepairSaid =>
+  cardAnswer({ route: "repair-result", topic: held.report?.lap.answer ? "shear" : "limit" }, held, "number", "");
+export const isCard = (found: RepairCardAnswer | RepairSaid): found is RepairCardAnswer => "asks" in found;
+
+/** A question as a card answers it: of the result, or why a value of it is so (`explains`, whose words our pages give); with no question, the
+ * whole. A question of something else comes back as the page's own words for it. */
+export function questionAnswered(question: string, form: RepairForm, held: RepairHeld): { found: RepairCardAnswer | RepairSaid; explains: boolean } {
+  if (!question) return { found: wholeAnswer(held), explains: false };
+  const ask = readRepairAsk(question, kindOf(held.repair));
+  if (ask.route === "repair-result") return { found: cardAnswer(ask, held, form, question), explains: form === "explanation" };
+  if (ask.route === "repair-reference" && ask.topic) {
+    const found = cardAnswer({ route: "repair-result", topic: ask.topic }, held, "explanation", question);
+    if (isCard(found)) return { found, explains: true };
+  }
+  return { found: repairAnswer(ask, held), explains: ask.route === "repair-reference" };
+}
+
+/** Whether the adhesive stays elastic at the load stated, with the load at which it no longer does, in one sentence; null where no load or
+ * no strength is stated. */
+export function elasticSentence(report: RepairReport): string | null {
+  const load = report.lap.load, limit = elasticLimit(report);
+  if (load === undefined || limit === null) return null;
+  const force = unitText(report.units.force), at = shown(limit) === shown(load);
+  return at ? `The adhesive is at its elastic limit at ${shown(load)} ${force}.`
+    : load < limit ? `The adhesive stays elastic at ${shown(load)} ${force}: it yields at ${shown(limit)} ${force}.` : `The adhesive is past its elastic limit at ${shown(load)} ${force}: it yields at ${shown(limit)} ${force}.`;
+}
+
+/** The words of an answer as its card sets them: `lead` first and large, `second` under it, then the rest. */
+export function repairCardWords(said: RepairCardAnswer, report: RepairReport, alone: boolean): { lead: string; second: string | null; rest: string[] } {
+  const lap = report.lap.answer, stress = unitText(report.units.stress), force = unitText(report.units.force);
+  // what the page offers elsewhere is not said again under a card: its own buttons carry it
+  const rest = said.lines.filter((line) => !/^The solved slice (?:gives it too|adds)\b/.test(line));
+  if (said.asks === "shear" && lap && said.heading.includes(" by hand, ")) {
+    const own = rest.filter((line) => !/^The largest shear stress in the adhesive under\b/.test(line) && !line.startsWith("Before this change"));
+    const was = rest.filter((line) => line.startsWith("Before this change"));
+    return { lead: `The largest shear stress is ${shown(Math.abs(lap.peak_shear.value))} ${stress}, ${peakPlace(report)}`, second: alone ? elasticSentence(report) : null, rest: [...own, ...was] };
+  }
+  if (said.asks === "limit" && elasticLimit(report) !== null) {
+    return { lead: `The adhesive yields at ${shown(elasticLimit(report))} ${force}`, second: lap ? `It reaches its elastic limit in shear ${peakPlace(report)}.` : "The load at which it reaches its elastic limit in shear.",
+      rest: rest.slice(1) };
+  }
+  const [second, ...more] = rest;
+  return { lead: said.heading, second: second ?? null, rest: more };
+}
+
+/** What a change did to the value asked for: the answer to the same question before it, or that it is the same. */
+export function beforeSaid(was: RepairReport | null, now: RepairReport, asks: RepairTopic): string | null {
+  const said = (r: RepairReport): string | null => {
+    if (asks === "limit") return elasticLimit(r) === null ? null : `${shown(elasticLimit(r))} ${unitText(r.units.force)}`;
+    return r.lap.answer ? `${shown(Math.abs(r.lap.answer.peak_shear.value))} ${unitText(r.units.stress)}, ${peakPlace(r)}` : null;
+  };
+  const before = was && said(was);
+  return !before ? null : before === said(now) ? "Before this change it was the same." : `Before this change: ${before}.`;
+}
+
+/** The drawings of an answer, the one that answers the question first. */
+export type RepairFigure = "section" | "bond" | "forces";
+export function repairFigures(asks: RepairTopic, form: RepairForm, worked: RepairWorked): RepairFigure[] {
+  const curve = !!worked.views.lap || !!worked.slice;
+  if (["size", "steps", "layup", "stated"].includes(asks) || !curve) return ["section"];
+  if (asks === "forces") return worked.views.lap ? ["section", "forces"] : ["section"];
+  if (form === "explanation") return worked.views.lap ? ["bond", "forces"] : ["bond"];
+  return form === "curve" ? ["bond", "section"] : ["section", "bond"];
+}
+
+/** Whether an answer is read from the solved slice, so its curves are drawn with it. */
+export const fromSlice = (asks: RepairTopic): boolean => ["peel", "ply", "plystress", "first", "analysis"].includes(asks);
+
+/** What the calculation is, in the small line under the answer. */
+export const repairMethod = (asks: RepairTopic, worked: RepairWorked): string => (worked.slice && fromSlice(asks)
+  ? "Finite element slice along the load · linear elastic" : "Hand calculation · stepped lap, shear lag · peel not included");
+
+/** The working by hand, a row for each step of the lap from the repair's edge inward: how long it is beside the length the load needs to
+ * pass, what the patch carries at its inner end, and the shear at its two ends. The engine's numbers, in the order it works them. */
+export type RepairWorkingTable = { lines: string[]; head: string[]; rows: string[][] };
+export function repairWorkingTable(report: RepairReport): RepairWorkingTable | null {
+  const { lap } = report, answer = lap.answer, length = unitText(report.units.length), force = unitText(report.units.force), stress = unitText(report.units.stress);
+  if (!answer || lap.load === undefined) return null;
+  return {
+    lines: [
+      `Under ${shown(lap.load)} ${force}, each ledge hands part of the load from the laminate to the patch through the adhesive.`,
+      "In each step λ² = G/η · (1/(E₁t₁) + 1/(E₂t₂)): G and η are the adhesive's shear modulus and thickness, E and t the modulus and thickness of the patch over the step and of the laminate under it.",
+      "The larger λL is, the longer the step is beside the length the load needs to pass, and the more the stress crowds to its ends.",
+    ],
+    head: ["Step, from the edge inward", `Length (${length})`, "λL", `Patch carries at its inner end (${force})`, `Shear, outer end (${stress})`, `Shear, inner end (${stress})`],
+    rows: lap.steps.map((s, k) => [s.name, shown(s.length), shown(answer.lambda_length[k], 3), shown(answer.boundary_forces[k + 1]), shown(Math.abs(answer.shear_at_ends[k][0])), shown(Math.abs(answer.shear_at_ends[k][1]))]),
+  };
+}
+
+/** What the hand answer takes the repair to be, and what of it the engineer left unsaid. */
+export function repairAssumptions(worked: RepairWorked): { is: string[]; not: string[] } {
+  const { repair, report } = worked, flush = kindOf(repair) === "flush", own = !valueAt(repair, "patch.library") && valueAt(repair, "patch.E1") === undefined;
+  return {
+    is: [
+      "The laminate and the patch are taken as bars joined by the adhesive in shear, along a slice through the middle of the repair, in the direction of the load.",
+      ...(own ? [`No other material is stated for the patch, so it is taken as the laminate's own${flush && !valueAt(repair, "patch.layup") ? ", each ply at the angle of the ply it replaces" : ""}.`] : []),
+      ...(report.patch_shape === "round" ? ["The repair is round, and the slice does not count the load that goes round it in the panel."] : []),
+      LIMITS[2],
+    ],
+    not: ["Peel stress, bending, and shear through the plies' thickness.", "Damage of the plies, and how the bond parts once the adhesive yields.", "Cure stresses, moisture, temperature, fatigue and the quality of the bond."],
+  };
+}
+
+/** The sentence the check's button stands for: planned with the values the engineer then gives. */
+export const SLICE_ASK = "Solve the slice of the repair with a finite element model";
+/** What a finite element model of the slice needs beside the repair, asked for by code when the button is tapped. */
+export function sliceNeeds(needs: readonly SolveNeed[]): string {
+  const listed = needs.map((n) => n.words);
+  if (!listed.length) return "";
+  return `The finite element model also needs ${listed.length > 1 ? `${listed.slice(0, -1).join("; ")}; and ${listed[listed.length - 1]}` : listed[0]}. What ${listed.length > 1 ? "are they" : "is it"}?`;
+}
+
+/** What a repair still to be stated is asked for: every value one needs, none of them filled in. */
+export const STATE_REPAIR = ["State the repair in one message: the laminate's material and layup, the size of the damage, whether the patch is flush in a stepped cut or bonded on top, the number of steps with the plies and the length of each, the adhesive's thickness and shear modulus, and the load.",
+  "With the adhesive's shear strength, you also get the load at which it yields. A value you leave out is asked for, never filled in."];
+/** What a question of the result is told while no repair is stated. */
+export const NO_REPAIR: RepairSaid = { kind: "help", heading: "No repair is stated yet", lines: STATE_REPAIR, data: {} };
+
+/** The place of the largest shear, for the question of why it is there. */
+export const whyThere = (report: RepairReport): string => `Why is the shear stress in the adhesive highest ${peakPlace(report)}?`;

@@ -18,7 +18,8 @@ import { tabStorage } from "@/components/studio/project-context";
 import { flowBack, flowsBack, askedBack } from "@/lib/kept-plans";
 import { KeptEntryView, useKeptTalk, type KeptWordsEntry } from "./conversation";
 import { JointAnswerCard, type JointCardAnswer } from "./joint-answer-card";
-import { askAtPlace, Doing, explained, JointPlanCard, JointTalkCard, OldAnswer } from "./joint-plan";
+import { askAtPlace, JointPlanCard, JointTalkCard } from "./joint-plan";
+import { Doing, explained, OldAnswer } from "./talk-parts";
 import { useJoint } from "./joint-context";
 import { useNewest } from "./use-newest";
 import { useTalkView } from "./view-switch";
@@ -397,7 +398,7 @@ export function JointChat() {
                 <span className="message-avatar" aria-hidden="true"><MessagesSquare size={15} /></span>
                 <div>
                   {e.role === "card" ? (
-                    <JointAnswerCard worked={e.worked} answers={e.answers} prose={e.prose} old={stillWorked(e.worked, joint) ? undefined : <OldAnswer onAgain={() => again(e.answers)} />} />
+                    <JointAnswerCard worked={e.worked} answers={e.answers} prose={e.prose} old={stillWorked(e.worked, joint) ? undefined : <OldAnswer what="joint" onAgain={() => again(e.answers)} />} />
                   ) : e.role === "ask" ? (
                     <div className="ac-ask"><p data-testid="plan-question">{keepUnits(e.text)}</p></div>
                   ) : e.role === "plan" && e.talk ? (
@@ -424,7 +425,7 @@ export function JointChat() {
             ))}
           {planning ? (
             <div className="chat-assistant"><span className="message-avatar" aria-hidden="true"><MessagesSquare size={15} /></span>
-              <div>{talking() ? <Doing done={[]} now="Reading your message" /> : <p className="chat-typing" data-testid="chat-planning">Planning the steps…</p>}</div></div>
+              <div>{talking() ? <Doing what="joint" done={[]} now="Reading your message" /> : <p className="chat-typing" data-testid="chat-planning">Planning the steps…</p>}</div></div>
           ) : null}
           {placing ? (
             <div className="chat-assistant"><span className="message-avatar" aria-hidden="true"><MessagesSquare size={15} /></span>

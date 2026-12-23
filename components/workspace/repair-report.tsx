@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { analyzeRepair, StudioError } from "@/lib/studio-api";
-import { answerWords, bondWords, EXAMPLE_REPAIR, needsWords, pliesWords, repairFileName, sameRepair, sentence, statedGroups, type RepairAnswer, type RepairDescription } from "@/lib/repair";
+import { answerWords, bondWords, EMPTY_REPAIR, needsWords, pliesWords, repairEmpty, repairFileName, sameRepair, sentence, statedGroups, type RepairAnswer, type RepairDescription } from "@/lib/repair";
 import { REPAIR_HREF } from "@/lib/workspaces";
 import { lastOf, openConversation } from "@/lib/conversation";
 import { makeId } from "@/lib/project-store";
@@ -37,13 +37,14 @@ export function RepairReport({ apiBaseUrl }: { apiBaseUrl: string }) {
     void openConversation("repair", { asked, fresh }, at).then(({ copy, where }) => {
       if (controller.signal.aborted) return;
       const values = keptRepairValues(copy.values) ?? (asked || fresh ? null : keptRepairValues(legacyRepair()?.values));
-      const found = values?.repair ?? EXAMPLE_REPAIR;
+      const found = values?.repair ?? EMPTY_REPAIR;
       setRepair(found);
       setKept(values?.solve ?? null);
       setKeptBond(values?.bond ?? null);
       setKeptPlies(values?.plies ?? null);
       if (where !== "new") setBack(`${REPAIR_HREF}?c=${copy.id}`);
       setPrinted(new Date().toLocaleDateString("en-US", { year: "numeric", month: "long", day: "numeric" }));
+      if (repairEmpty(found)) { setProblem("No repair is stated in this conversation yet, so there is nothing to report. State one, or start from the example, on its page."); return; }
       if (!apiBaseUrl) { setProblem("The analysis service is not set up on this page."); return; }
       analyzeRepair(apiBaseUrl, { repair: found }, controller.signal).then(setAnswer).catch((error) => {
         if (controller.signal.aborted) return;

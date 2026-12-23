@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { X } from "lucide-react";
-import { answerWords, bondWords, needsWords, pliesLine, pliesWords, repairVerdict, sentence, shown, type RepairAnswer } from "@/lib/repair";
+import { answerWords, bondWords, needsWords, panelStated, pliesLine, pliesWords, repairVerdict, sentence, shown, type RepairAnswer } from "@/lib/repair";
 import {
   bondValues, legendWords, partWords, peakPart, peakSpots, PEEL_GRADIENT, plySpot, regionTitle, repairFrame, scaleTops, SHEAR_GRADIENT, type RepairPart,
 } from "@/lib/repair-model";
@@ -28,7 +28,16 @@ const HOME_PLACE = { left: 12, top: "calc(var(--free-t, 64px) + 4px)" };
  * The repair carried until its plies and its bond cannot hold the load (ADR-0141) joins them the same way, once its run is done.
  * Every number is the engine's or the solver's; the page picks, draws and words. */
 export function RepairStage() {
-  const { answer, stale, working, problem } = useRepair();
+  const { answer, stale, working, problem, empty, opened, restart } = useRepair();
+  if (empty && opened) {
+    return (
+      <div className="studio-panel wing-stage wing-waiting" data-testid="repair-stage" data-state="empty">
+        <h2>No repair yet</h2>
+        <p>State it in the chat, fill it in on the model tree, or start from an example and change it.</p>
+        <button type="button" className="studio-button" onClick={restart} data-testid="repair-start-example">Start from the example</button>
+      </div>
+    );
+  }
   if (!answer) {
     return (
       <div className="studio-panel wing-stage wing-waiting" data-testid="repair-stage" data-state="waiting">
@@ -43,6 +52,7 @@ function Answer({ answer, stale, problem }: { answer: RepairAnswer; stale: boole
   const { report, views, needs } = answer;
   const { solve, solveStale, solving, solveSlice, solveProblem, bond, bondStale, following, followBond, bondProblem, bondNeeds,
     plies, pliesFiner, pliesSettle, pliesStale, carrying, pliesProblem, pliesNeeds, carryPlies, basis } = useRepair();
+  const sized = panelStated(answer.repair); // the 3D view draws the whole panel, so it needs its size; the hand calculation does not
   const slots = useCanvasSlots();
   const words = answerWords(report);
   const slice = solve?.report ?? null;
@@ -70,7 +80,7 @@ function Answer({ answer, stale, problem }: { answer: RepairAnswer; stale: boole
   const spots = useMemo(() => peakSpots(report, values, fresh, frame), [report, values, fresh, frame]);
   const tops = scaleTops(values);
   const colour: RepairColour = colourAsked === "peel" && tops.peel !== null ? "peel" : "shear";
-  const model = shown3d && slots !== null;
+  const model = shown3d && sized && slots !== null;
   const pickedWords = model && picked ? partWords(report, values, fresh, picked.part) : null;
   // the part's numbers beside the point clicked, on the side with room, as the wing's; from the list, top left. The same function on
   // every render, so typing elsewhere on the page does not draw the 3D repair again
@@ -112,7 +122,7 @@ function Answer({ answer, stale, problem }: { answer: RepairAnswer; stale: boole
   const stress = report.units.stress;
   const stageSwitch = slots ? (
     <div className="cv-seg wing-stage-switch" role="group" aria-label="What the model area shows">
-      <button type="button" aria-pressed={model} onClick={() => setShown3d(true)} data-testid="repair-show-model">3D repair</button>
+      <button type="button" aria-pressed={model} onClick={() => setShown3d(true)} disabled={!sized} title={sized ? undefined : "State the panel's length and width to see it in 3D"} data-testid="repair-show-model">3D repair</button>
       <button type="button" aria-pressed={!model} onClick={() => setShown3d(false)} data-testid="repair-show-drawings">Drawings</button>
     </div>
   ) : null;
@@ -186,6 +196,7 @@ function Answer({ answer, stale, problem }: { answer: RepairAnswer; stale: boole
           {model ? modelKey : (
             <>
               <SliceLegend report={report} />
+              {sized ? null : <p data-testid="repair-panel-needed">The 3D view needs the panel&apos;s length and width: say them in the chat. The hand calculation does not use them.</p>}
               <p data-testid="repair-slice-caption">{sliceCaption(report, views)} The chart stands under it on the same scale.</p>
             </>
           )}

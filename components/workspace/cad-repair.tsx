@@ -7,7 +7,7 @@ import { ArrowRight, Check, Minus, Plus, X } from "lucide-react";
 import { markedRows } from "@/lib/cad-shape";
 import { anglesText, countOf, countValue, featureOf, lengthText, repairApplicable, repairDragChange, repairHandles, repairJudgedWords, repairSendHeld, repairSketch,
   repairWords, shortLabel, sizeOf, thicknessScale, typedAngles, typedChange, typedCount, workedRows, type RepairShapeChange, type RepairShapeCount, type RepairShapeMap, type RepairShapeSize } from "@/lib/cad-repair";
-import { answerWords, kindOf, REPAIR_KINDS, shown, type RepairKind } from "@/lib/repair";
+import { answerWords, EXAMPLE_REPAIR, kindOf, REPAIR_KINDS, shown, type RepairKind } from "@/lib/repair";
 import { REPAIR_HREF, workspace } from "@/lib/workspaces";
 import { CanvasShell } from "./canvas-shell";
 import { Slot, useCanvasSlots } from "./canvas-slots";
@@ -39,7 +39,7 @@ const boxText = (value: number | null | undefined) => (value === null || value =
 export function RepairCadWorkspace({ apiBaseUrl }: { apiBaseUrl: string }) {
   return (
     <ConversationProvider apiBaseUrl={apiBaseUrl} kind="repair" legacy={legacyRepair} begins={() => draftWaits(tabStorage(), "repair")}>
-      <RepairProvider apiBaseUrl={apiBaseUrl}>
+      <RepairProvider apiBaseUrl={apiBaseUrl} first={EXAMPLE_REPAIR}>
         <RepairCadProvider>
           <RepairCadColumns apiBaseUrl={apiBaseUrl} />
         </RepairCadProvider>
@@ -346,7 +346,7 @@ function PlyLines({ shape }: { shape: RepairShapeMap }) {
  * shown over it with the repair as it is dashed; the change's card, with Apply, under it. */
 export function RepairCadStage() {
   const { shape, preview, problem, reading, stage, busy } = useRepairCad();
-  const { answer, stale } = useRepair();
+  const { answer, stale, empty, restart } = useRepair();
   const canvas = useCanvasSlots();
   const now = repairSketch(shape);
   const after = preview ? repairSketch(preview.shape) : null;
@@ -378,7 +378,9 @@ export function RepairCadStage() {
         </div>
       ) : (
         <div className="studio-empty" data-testid="cad-empty">
-          <h3>{reading ? "Reading the repair…" : "The repair can't be drawn yet"}</h3>
+          <h3>{reading ? "Reading the repair…" : empty ? "No repair yet" : "The repair can't be drawn yet"}</h3>
+          {empty && !reading ? <><p>State it in the chat, or start from an example and change its sizes.</p>
+            <button type="button" className="studio-button" onClick={restart} data-testid="cad-repair-example">Start from the example</button></> : null}
           {problem ? <p className="studio-alert" role="alert">{problem}</p> : null}
           {shape && !reading ? <p>Give it a panel, a damage diameter and its steps under Sizes, or tell the assistant.</p> : null}
         </div>

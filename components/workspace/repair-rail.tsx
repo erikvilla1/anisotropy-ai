@@ -92,10 +92,10 @@ function download(text: string, name: string, type: string) {
 
 /** The repair as a whole: its name, its kind, and its file. */
 function RepairFilePanel() {
-  const { repair, replace, changeKind, openFile } = useRepair();
+  const { repair, empty, replace, changeKind, openFile } = useRepair();
   const [note, setNote] = useState("");
   const input = useRef<HTMLInputElement>(null);
-  const kind = kindOf(repair);
+  const kind = kindOf(repair), unstated = repair.kind === undefined && !("parent" in repair);
   async function opened(file: File | undefined) {
     if (!file) return;
     setNote(`Reading ${file.name}…`);
@@ -104,14 +104,16 @@ function RepairFilePanel() {
     if (input.current) input.current.value = "";
   }
   return (
-    <StepPanel id="repair" step={1} title="Repair" note={kind === "external" ? "On top" : "Flush"}>
+    <StepPanel id="repair" step={1} title="Repair" note={unstated ? undefined : kind === "external" ? "On top" : "Flush"}>
+      {empty ? <p className="studio-hint">Nothing is stated yet. Fill in the steps, say it in the chat, or start from an example.</p> : null}
       <RepairText path="title" label="Name" />
       <div className="studio-field wing-field">
         <label htmlFor="repair-kind">Kind of repair</label>
-        <select id="repair-kind" value={kind} onChange={(e) => { changeKind(e.target.value as RepairKind); setNote(""); }} data-testid="repair-kind">
+        <select id="repair-kind" value={unstated ? "" : kind} onChange={(e) => { changeKind(e.target.value as RepairKind); setNote(""); }} data-testid="repair-kind">
+          {unstated ? <option value="" disabled>Choose the kind</option> : null}
           {REPAIR_KINDS.map((k) => <option key={k.id} value={k.id}>{k.label}</option>)}
         </select>
-        <span className="studio-hint">{REPAIR_KINDS.find((k) => k.id === kind)?.detail}</span>
+        <span className="studio-hint">{unstated ? "How the patch sits on the laminate." : REPAIR_KINDS.find((k) => k.id === kind)?.detail}</span>
       </div>
       <p className="studio-hint">Values are in {REPAIR_UNIT_WORDS[unitsOf(repair)]}, as the repair file states them. Angles are in degrees from the load.</p>
       <div className="studio-buttons repair-buttons">
@@ -133,7 +135,8 @@ function MaterialFields({ table }: { table: MaterialTable }) {
   const mode = materialMode(repair, table);
   const library = valueAt(repair, `${table}.library`);
   const units = REPAIR_UNIT_LABELS[unitsOf(repair)];
-  const picked = mode === "library" ? String(library) : mode === "typed" ? "typed" : "laminate";
+  const unstated = table === "parent" && mode === "typed" && !TYPED_MATERIAL_FIELDS.some((f) => valueAt(repair, `parent.${f.key}`) !== undefined);
+  const picked = unstated ? "" : mode === "library" ? String(library) : mode === "typed" ? "typed" : "laminate";
   function pick(id: string) {
     replace(id === "laminate" && table !== "parent" ? withLaminateMaterial(repair, table) : id === "typed" ? withTypedMaterial(repair, table) : withLibraryMaterial(repair, table, id));
   }
@@ -145,6 +148,7 @@ function MaterialFields({ table }: { table: MaterialTable }) {
       <div className="studio-field wing-field">
         <label htmlFor={`repair-${table}-material`}>Ply material</label>
         <select id={`repair-${table}-material`} value={picked} onChange={(e) => pick(e.target.value)} data-testid={`repair-${table}-material`}>
+          {unstated ? <option value="" disabled>Choose a material</option> : null}
           {table === "patch" ? <option value="laminate">The laminate&apos;s material</option> : null}
           {table === "cover" ? <option value="laminate">The patch&apos;s material</option> : null}
           {REPAIR_MATERIALS.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
@@ -509,7 +513,7 @@ export function RepairRail() {
           <CoverFields />
         </StepPanel>
       ) : null}
-      <StepPanel id="repair-adhesive" step={next} title="Adhesive" open={false} note={`${textOf(valueAt(repair, "adhesive.thickness"))} ${units.length}`}>
+      <StepPanel id="repair-adhesive" step={next} title="Adhesive" open={false} note={valueAt(repair, "adhesive.thickness") !== undefined ? `${textOf(valueAt(repair, "adhesive.thickness"))} ${units.length}` : undefined}>
         <Fields fields={ADHESIVE_FIELDS.filter((f) => f.path !== "adhesive.thickness")} />
         <p className="studio-hint">The bondline&apos;s thickness is a size of the shape, set in CAD.</p>
       </StepPanel>

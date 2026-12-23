@@ -10,7 +10,8 @@ import { readRepairBond, readRepairSolve, readRepairSweep, readWingAnswer, readW
 import type { StepView } from "./plan-steps";
 import { readRepairAsk, repairAnswer, type RepairHeld, type RepairSaid, type RepairSweepAnswer, type SweepCheck } from "./repair-chat";
 import { readWingAsk, wingAnswer, type WingSaid } from "./wing-chat";
-import { kindOf, pliesProgress, pliesWords, type RepairBond, type RepairPliesJob, type RepairSolve } from "./repair";
+import { kindOf, pliesProgress, pliesWords, type RepairBond, type RepairDescription, type RepairPliesJob, type RepairReport, type RepairSolve } from "./repair";
+import type { RepairWorked } from "./repair-card";
 import { refusedWords, solvedLine, solveWords } from "./part-page";
 import { designedLine, designRefusedWords, designWords } from "./part-design";
 import { repairedLine, repairRefusedWords, repairWords, type PartRepairJob } from "./part-repair";
@@ -109,6 +110,9 @@ export type KindFlow = {
   /** what a joint's answers were worked with, kept with them, and the joint before the plan changed it (ADR-0184 amendment 31) */
   worked?: JointWorked | null;
   before?: JointTable | null;
+  /** the same of a repair's answers (ADR-0136 amendment 10), with the hand calculation of the repair before, for what a change did */
+  repairWorked?: RepairWorked | null;
+  repairBefore?: { repair: RepairDescription; report: RepairReport | null } | null;
 };
 
 export const newKindFlow = (plan: Plan): KindFlow => ({ plan, stage: "proposed", problem: null, since: null, runs: [], check: null, left: null, answers: {},
