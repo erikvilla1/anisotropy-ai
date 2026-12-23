@@ -236,7 +236,7 @@ def test_migration_0006_creates_the_jobs_table_and_refuses_to_drop_it_over_rows(
         "answer",  # since migration 0012 (ADR-0109)
     }
     assert {index["name"] for index in inspect(engine).get_indexes("jobs")} == {"jobs_started_at_idx", "jobs_state_idx",
-                                                                                "jobs_one_running_job_per_coupon"}  # since 0008
+                                                                                "jobs_one_running_job_per_persons_coupon"}  # since 0008, by its owner too since 0038
     config = alembic_config(TEST_URL)
     command.downgrade(config, "0005")
     assert not inspect(engine).has_table("jobs")
@@ -312,6 +312,31 @@ def test_migration_0008_adds_the_queue_and_one_running_job_per_coupon(engine):
     update_job(engine, first, state="done", finished_at=now)
     assert claim_coupon(engine, second, "IM7-UNT-L1") is None  # an ended job lets the coupon go
     update_job(engine, third, state="done", coupon="IM7-UNT-L1", finished_at=now)  # ended rows may share a coupon, as every job's row does
+
+
+def test_migration_0038_lets_two_people_solve_coupons_of_one_name_at_once(engine):
+    """ADR-0106 amendment 1: a coupon is held for its owner's jobs alone. Everyone's first plate has the same name, so by the name alone
+    thirty people's first plates ran one after the other. The jobs with no email share one folder and one claim, as before."""
+    from anisotropy_api.records import claim_coupon, claim_job
+
+    now = _dt.datetime.now(_dt.timezone.utc)
+    rows = [(uuid.uuid4(), email) for email in ("a@example.com", "b@example.com", "a@example.com", None, None)]
+    for n, (job_id, email) in enumerate(rows):
+        insert_job(engine, job_id=job_id, actor="test", user_email=email, inputs={}, started_at=now, process="api", state="queued", source="x", options=[])
+        claim_job(engine, job_id, f"solver-{n}", now)
+    (first, _), (second, _), (again, _), (shared, _), (shared_again, _) = rows
+    assert claim_coupon(engine, first, "M1-PLT-L1") is None and claim_coupon(engine, second, "M1-PLT-L1") is None  # two people, at once
+    assert claim_coupon(engine, shared, "M1-PLT-L1") is None
+    assert claim_coupon(engine, again, "M1-PLT-L1").id == first  # the same person's second job waits for their own first, and is told of no other's
+    assert claim_coupon(engine, shared_again, "M1-PLT-L1").id == shared
+    config = alembic_config(TEST_URL)
+    with pytest.raises(RuntimeError, match="held by two people's running jobs"):
+        command.downgrade(config, "0037")
+    for job_id in (second, shared):
+        update_job(engine, job_id, state="done", finished_at=now)
+    command.downgrade(config, "0037")
+    assert "jobs_one_running_job_per_coupon" in {index["name"] for index in inspect(engine).get_indexes("jobs")}
+    command.upgrade(config, "head")
 
 
 def test_a_silent_solver_and_a_lost_queued_job_are_swept_and_nothing_else(engine):

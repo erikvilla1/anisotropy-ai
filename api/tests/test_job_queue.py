@@ -246,6 +246,40 @@ def test_a_solver_that_runs_a_job_is_busy_for_the_next_and_its_row_carries_the_t
     assert job_b.state == "done"
 
 
+def test_a_solver_asked_for_two_jobs_at_once_takes_one(queue, monkeypatch):
+    """The queue hands out messages side by side, so one solver can be asked for two jobs within the moment the first claim takes: it
+    answers busy for the second, which the pool's next solver takes (ADR-0056 amendment 6: one job at a time on a container's disk)."""
+    front, first, _, _, _, tmp_path = queue
+    monkeypatch.setenv("STAND_IN_ROOT", str(first.local_root))
+    ids = [uuid.UUID(queued(coupon)) for coupon in ("WAIT-A", "WAIT-B")]
+    claiming, go_on = threading.Event(), threading.Event()
+    claim = coupon_jobs.claim_job
+
+    def slow_claim(*args):
+        claiming.set()
+        assert go_on.wait(30)
+        return claim(*args)
+
+    monkeypatch.setattr(coupon_jobs, "claim_job", slow_claim)
+    taken = []
+    asking = threading.Thread(target=lambda: taken.append(first.take(ids[0])))
+    asking.start()
+    assert claiming.wait(30)
+    try:
+        with pytest.raises(coupon_jobs.SolverBusy):
+            first.take(ids[1])
+        assert first.busy()
+    finally:
+        go_on.set()
+        asking.join(30)
+    assert taken[0].id == ids[0] and fetch_job(first.table, ids[1]).state == "queued"
+    for name in ("WAIT-A", "WAIT-B"):
+        (tmp_path / "solver-1" / f"release-{name}").touch()
+    held_until(taken[0], lambda: taken[0].state == "done", "ended")
+    monkeypatch.setattr(coupon_jobs, "claim_job", claim)
+    assert solving(first, ids[1], monkeypatch).state == "done"
+
+
 def test_jobs_on_two_coupons_run_at_once_in_two_solvers(queue, monkeypatch):
     _, first, second, _, table, tmp_path = queue
     a, b = uuid.UUID(queued("WAIT-A")), uuid.UUID(queued("WAIT-B"))
@@ -259,6 +293,24 @@ def test_jobs_on_two_coupons_run_at_once_in_two_solvers(queue, monkeypatch):
         (tmp_path / first.local_root.parent.name / f"release-{coupon}").touch()
         (tmp_path / second.local_root.parent.name / f"release-{coupon}").touch()
         held_until(job, lambda job=job: job.state == "done", "done")
+
+
+def test_two_peoples_coupons_of_one_name_are_solved_at_once(queue, monkeypatch):
+    """ADR-0106 amendment 1: a coupon's name is counted in its owner's own folder, so everyone's first plate has the same one; two
+    people's jobs on it run side by side, neither sent back to the queue nor told of the other's."""
+    front, first, second, _, table, tmp_path = queue
+    values = json.dumps({"coupon": "WAIT-P", "form_version": "0.7"}).encode()
+    filed = [front.start("browser", {"values": "x"}, ["--run-by", "A. Engineer", "--no-pdf"], values=values, user_email=who).id
+             for who in ("a.engineer@example.com", "other.engineer@example.com")]
+    jobs = [solving(solver, job_id, monkeypatch, until=("running",)) for solver, job_id in zip((first, second), filed, strict=True)]
+    for job in jobs:
+        held_until(job, lambda job=job: (job.progress() or {}).get("stage") == "CalculiX", "past the gate")
+    assert [(row.state, row.coupon) for row in (fetch_job(table, job_id) for job_id in filed)] == [("running", "WAIT-P")] * 2
+    for solver in ("solver-1", "solver-2"):
+        (tmp_path / solver / "release-WAIT-P").touch()
+    for job in jobs:
+        held_until(job, lambda job=job: job.state == "done", "done")
+        assert job.outcome["message"] == "attempt 02"  # each numbers its own attempts
 
 
 def test_a_second_job_on_a_coupon_goes_back_to_the_queue_and_later_numbers_the_next_attempt(queue, monkeypatch):

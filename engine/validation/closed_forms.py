@@ -439,7 +439,33 @@ def stepped_lap(case: dict) -> dict:
         answer["elastic_limit_load"] = float(abs(load) * case["adhesive"]["shear_strength"] / abs(peak))
     if "double_lap" in case:
         answer["double_lap_strength"] = ductile_double_lap(case)
+    if "yielding" in case:
+        answer |= yielding_balanced_lap(case)
     return answer
+
+
+def yielding_balanced_lap(case: dict) -> dict:
+    """A lap of one step between adherends of one stiffness S, at the load its elastic-perfectly plastic adhesive fails at (ADR-0130
+    amendment 2), by symmetry about its middle. With lam^2 = (G / eta) (2 / S), y the strain over the elastic one, r the plastic strain
+    over the elastic one and p the yielded length at each end of the overlap L:
+    1. In the elastic middle, d = L - 2 p long, y = cosh(lam x) / cosh(lam d / 2), so where it ends y = 1 and y' = lam tanh(lam d / 2).
+    2. In the yielded length y'' = lam^2, so over it y rises by lam p tanh(lam d / 2) + (lam p)^2 / 2, which is r at the lap's end: one
+       equation for p, whose left side rises with p from 0 to (lam L / 2)^2 / 2, found by halving. A lap with r at or past that yields all along.
+    3. The load is the stress added up along the lap: tau_p (2 p + (2 / lam) tanh(lam d / 2))."""
+    glue, step = case["adhesive"], case["steps"][0]
+    outer, inner = step["outer_modulus"] * step["outer_thickness"], step["inner_modulus"] * step["inner_thickness"]
+    if len(case["steps"]) != 1 or abs(outer / inner - 1) > 1e-12:
+        raise ValueError("The closed form is for one step between adherends of one stiffness")
+    lam = np.sqrt(glue["shear_modulus"] / glue["thickness"] * 2 / outer)
+    ratio, length = glue["plastic_strain"] * glue["shear_modulus"] / glue["shear_strength"], step["length"]
+    low, high = 0.0, length / 2
+    for _ in range(200):
+        p = (low + high) / 2
+        rise = lam * p * np.tanh(lam * (length / 2 - p)) + (lam * p) ** 2 / 2
+        low, high = (p, high) if rise < ratio else (low, p)
+    middle = length - 2 * p
+    return {"failure_load": float(glue["shear_strength"] * (2 * p + 2 / lam * np.tanh(lam * middle / 2))),
+            "yielded_lengths": [float(p), float(p)], "still_elastic": float(middle)}
 
 
 def ductile_double_lap(case: dict) -> float:
@@ -686,6 +712,7 @@ SOLID_CASES = {
 LAP_CASES = {
     "constructed-flush-three-step-repair": stepped_lap,
     "constructed-single-step-lap-and-double-lap": stepped_lap,
+    "constructed-single-step-lap-whose-adhesive-yields": stepped_lap,
 }
 
 PATCH_REPAIR_CASES = {

@@ -193,13 +193,13 @@ class ProjectRow(Base):
     __table_args__ = (CheckConstraint(f"kind IN ({_sql_list(PROJECT_KINDS)})", name="projects_kind_known"),)
 
 
-# What a conversation is about (ADR-0234, migration 0038): a bonded joint or a patch repair, whose values it holds itself, or a project of
+# What a conversation is about (ADR-0234, migration 0039): a bonded joint or a patch repair, whose values it holds itself, or a project of
 # one of the kinds above, whose id it shares and whose values the project holds.
 CONVERSATION_KINDS = ("joint", "repair", *PROJECT_KINDS)
 
 
 class ConversationRow(Base):
-    """A conversation of the workspace (ADR-0234, migration 0038): the talk between an engineer and the assistant, as the page states it,
+    """A conversation of the workspace (ADR-0234, migration 0039): the talk between an engineer and the assistant, as the page states it,
     with the joint or the patch it is about. The owner is the signed-in email behind Cloudflare Access (ADR-0056), or, locally, the
     actor, as a project's is. `revision` counts its saves from 1 and `writer` names the open page that made the last one, so a page that
     holds an older copy is refused instead of writing over a newer one."""
@@ -1669,8 +1669,9 @@ def owns_job(engine: Engine, job_id: uuid.UUID, process: str) -> bool:
 
 
 def claim_coupon(engine: Engine, job_id: uuid.UUID, coupon: str) -> JobRow | None:
-    """Name the running job's coupon on its row. None when that worked; the running job that holds the coupon when another does, which
-    the unique index over the running rows refuses (migration 0008)."""
+    """Name the running job's coupon on its row. None when that worked; the running job that holds the coupon when another of the same
+    person's does, which the unique index over the running rows refuses (migrations 0008 and 0038): each person's coupons are their own
+    (ADR-0106), so two people's jobs on coupons of one name run at once, and the jobs with no email share theirs."""
     try:
         with Session(engine) as session:
             session.execute(update(JobRow).where(JobRow.id == job_id).values(coupon=coupon))
@@ -1678,7 +1679,9 @@ def claim_coupon(engine: Engine, job_id: uuid.UUID, coupon: str) -> JobRow | Non
             return None
     except IntegrityError:
         with Session(engine, expire_on_commit=False) as session:
-            return session.scalars(select(JobRow).where(JobRow.coupon == coupon, JobRow.state == "running", JobRow.id != job_id)).first()
+            owner = select(JobRow.user_email).where(JobRow.id == job_id).scalar_subquery()
+            return session.scalars(select(JobRow).where(JobRow.coupon == coupon, JobRow.state == "running", JobRow.id != job_id,
+                                                        JobRow.user_email.is_not_distinct_from(owner))).first()
 
 
 LOCK_TIMED_OUT = "55P03"  # PostgreSQL's lock_not_available: a lock waited for longer than lock_timeout
