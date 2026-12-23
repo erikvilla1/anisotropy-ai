@@ -40,7 +40,7 @@ is solved once for each of its values, each as any setup is (`part_cases.solve_c
 case's, with every case's numbers as its `cases`. A setup with its own load cases (ADR-0169 amendment 13) is solved once for each
 (`part_cases.solve_load_cases`, the same stage); the answer is the governing case's, with every case beside it as its `load_cases`,
 and the twin, the standing and the files are that case's. Nothing here computes a result: `part_solve`, `part_shell` and the studies do.
-A done job's outcome also holds its `record` (`part_record.record_of`, ADR-0170 amendment 4): the part, the mesh that answered and the
+A done job's outcome also says whether the same request would end the same again (`repeatable`, ADR-0234), and holds its `record` (`part_record.record_of`, ADR-0170 amendment 4): the part, the mesh that answered and the
 seconds in derived numbers, for what a later job can learn from it; never among the outputs, and stored nowhere by the service.
 """
 
@@ -62,7 +62,7 @@ from .part_mesh_study import STUDY_STAGE, study
 from .part_record import record_of
 from .part_modes import BUCKLING_TWIN, modes_twin_check
 from .part_settle import BUCKLING_CHECK, DISPLACEMENT_CHECK, REFINE_STAGE, settle
-from .part_shell import SOLVER, second_solver_check, twin_not_run
+from .part_shell import OWN_FAULT, SOLVER, THIS_RUNS_OWN, second_solver_check, twin_not_run
 from .part_size_study import solve_study
 from .part_solve import HOLE_CHECK, MESH_CHECK, PartSolveRefused
 from .part_standing import standing_of
@@ -231,13 +231,14 @@ def main(argv: list[str] | None = None) -> int:
         _write(args.progress, {"stage": stage, "done": list(done), "stages": list(STAGES), "outputs": dict(early), "coupon": None, "attempt": None,
                                "timings": {**timings, **pieces()}})  # the stages' seconds, then what they were spent on (`stopwatch`)
 
-    def end(status: str, message: str, outputs: dict | None = None, summary: dict | None = None, record: dict | None = None) -> int:
+    def end(status: str, message: str, outputs: dict | None = None, summary: dict | None = None, record: dict | None = None,
+            repeatable: bool = False) -> int:
         progress(None)
         if record is not None:
             record["timings"] = {**timings, **pieces()}  # every stage has ended by now
         _write(args.result, {"status": status, "message": message, "result": message if status == "done" else None, "coupon": None,
                              "attempt": None, "outputs": outputs or {}, "documents": None, "seconds": round(time.monotonic() - began, 1),
-                             "summary": summary, **({RECORD_KEY: record} if record is not None else {})})
+                             "summary": summary, "repeatable": repeatable, **({RECORD_KEY: record} if record is not None else {})})
         print(f"{status}: {message}", flush=True)
         return 0 if status == "done" else 2
 
@@ -295,7 +296,7 @@ def main(argv: list[str] | None = None) -> int:
             answer["checks"].append(modes_twin_check(solved))
         except Exception:
             traceback.print_exc()
-            answer["checks"].append(twin_not_run("it stopped on a fault of its own"))
+            answer["checks"].append(twin_not_run(OWN_FAULT))
     elif answer["solver"]["name"] == SOLVER:  # our shell answered: CalculiX checks it on the same mesh (ADR-0182 amendment 4)
         progress("twin")
         static = {key: value for key, value in setup.items() if key not in ("analysis", "modes")}  # a buckling solve's static answer
@@ -303,24 +304,28 @@ def main(argv: list[str] | None = None) -> int:
             answer["checks"].append(second_solver_check(solved, step, part_map, static, args.most))
         except Exception:  # a fault of the twin's own: the answer stands, and the check says it was not run
             traceback.print_exc()
-            answer["checks"].append(twin_not_run("it stopped on a fault of its own"))
+            answer["checks"].append(twin_not_run(OWN_FAULT))
         if answer.get("analysis") == "buckling":  # and CalculiX's buckle step checks the factors (ADR-0202 amendment 2)
             try:
                 answer["checks"].append(modes_twin_check(solved))
             except Exception:
                 traceback.print_exc()
-                answer["checks"].append({**twin_not_run("it stopped on a fault of its own"), "name": BUCKLING_TWIN})
+                answer["checks"].append({**twin_not_run(OWN_FAULT), "name": BUCKLING_TWIN})
     with timed("standing_s"):
         standing = standing_of(answer, part_map, setup)  # the answer's own checks read into one standing (ADR-0186 amendment 1)
     if standing is not None:
         answer["standing"] = standing
     _write(report, answer)
     outputs = {OUTPUT_KEY: str(report.resolve())}
+    # whether the next solve of the same request would end the same, so that this one may stand for it (ADR-0234): every file written and
+    # every check run, or not run for the part's own reason
+    repeatable = standing is not None and not any(check.get("run") is False and check.get("why") in THIS_RUNS_OWN for check in answer["checks"])
     try:  # the model as an Abaqus and an Ansys file (ADR-0180): a solve whose files cannot be written is still a solve
         with timed("model_files_s"):
             outputs.update({key: str(path.resolve()) for key, path in write_files(solved, args.out).items()})
     except Exception:
         traceback.print_exc()
+        repeatable = False
     try:  # each element's and node's values for the page's 3D view (ADR-0223): a solve whose field cannot be written is still a solve
         shown = size_study["samples"][size_study["shown"]] if size_study is not None else None
         with timed("result_field_s"):
@@ -328,6 +333,7 @@ def main(argv: list[str] | None = None) -> int:
                 "swept": "size", "size": size_study["size"], "value": shown["value"], "unit": size_study["unit"]}).resolve())
     except Exception:
         traceback.print_exc()
+        repeatable = False
     outputs.update({key: str(path.resolve()) for key, path in sample_fields.items()})  # each sample's, for the study's slider
     summary = {"elements": answer["mesh"]["elements"], "nodes": answer["mesh"]["nodes"], "walls": len(answer["walls"]),
                "element_size_mm": answer["mesh"]["element_size_mm"], "seconds": answer["seconds"], "round_a_hole": solved.model.round_a_hole,
@@ -340,7 +346,7 @@ def main(argv: list[str] | None = None) -> int:
     except Exception:
         traceback.print_exc()
         record = None
-    return end("done", headline(answer), outputs, summary, record)
+    return end("done", headline(answer), outputs, summary, record, repeatable)
 
 
 if __name__ == "__main__":

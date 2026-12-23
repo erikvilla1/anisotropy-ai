@@ -5,10 +5,12 @@ and the tool here, so these tests need neither the fea environment nor CalculiX;
 import json
 import sys
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 from fastapi.testclient import TestClient
 
+from anisotropy_api import coupon_jobs
 from anisotropy_api.coupon_jobs import CouponJobs
 from anisotropy_api.main import app, job_recorder
 
@@ -16,7 +18,7 @@ from test_coupon_jobs_api import STAND_IN, ended, form_request
 
 STUDIO_STAND_IN = r'''
 """A stand-in for fea/tools/studio_tool.py place: the quantity chooses what it does; each call is written down beside the tool."""
-import argparse, json, pathlib, sys, time
+import argparse, json, os, pathlib, sys, time
 parser = argparse.ArgumentParser()
 parser.add_argument("--root")
 commands = parser.add_subparsers(dest="command", required=True)
@@ -30,6 +32,12 @@ if args.quantity == "FAILS":
     sys.exit("studio_tool: the result or the place cannot be read: broken")
 if args.quantity == "SLOW":
     time.sleep(5)
+if args.quantity == "BUSY":  # how many of these run at once, written down by each
+    here = pathlib.Path(__file__).parent / "busy"; here.mkdir(exist_ok=True)
+    mine = here / str(os.getpid()); mine.touch(); time.sleep(0.4)
+    with calls.with_name("at-once.txt").open("a") as kept:
+        kept.write(f"{len(list(here.iterdir()))}\n")
+    mine.unlink()
 if args.quantity == "M_x":
     print(json.dumps({"refused": "this result is a membrane solve, loaded in its plane, so it holds no bending moment"}))
     sys.exit(0)
@@ -115,3 +123,21 @@ def test_a_tool_that_fails_or_outlasts_its_time_is_answered_with_the_reason(jobs
     monkeypatch.setattr("anisotropy_api.coupon_jobs.PLACE_TIMEOUT_S", 0.5)
     slow = client.post(f"/v1/coupon-jobs/{job_id}/at", json={**CENTRE, "quantity": "SLOW"})
     assert slow.status_code == 504 and "did not answer in 0.5 s" in slow.json()["detail"]
+
+
+def test_many_questions_at_once_are_read_two_at_a_time_and_all_answered(jobs, tmp_path, monkeypatch):
+    """ADR-0181 amendment 10: each reading of a fine plate takes gigabytes for its seconds, so ten together ended for want of memory."""
+    job_id = done_job()
+    ask = lambda _: client.post(f"/v1/coupon-jobs/{job_id}/at", json={**CENTRE, "quantity": "BUSY"}).status_code
+    with ThreadPoolExecutor(8) as people:
+        assert list(people.map(ask, range(8))) == [200] * 8
+    at_once = [int(line) for line in (tmp_path / "at-once.txt").read_text().split()]
+    assert len(at_once) == 8 and max(at_once) == coupon_jobs.PLACES_AT_ONCE == 2
+    monkeypatch.setattr(coupon_jobs, "PLACE_WAIT_S", 0.05)
+    for _ in range(2):
+        jobs.places.acquire()
+    late = client.post(f"/v1/coupon-jobs/{job_id}/at", json=CENTRE)
+    assert late.status_code == 504 and "ask again in a minute" in late.json()["detail"]
+    for _ in range(2):
+        jobs.places.release()
+    assert client.post(f"/v1/coupon-jobs/{job_id}/at", json=CENTRE).status_code == 200, "a turn is given back"

@@ -137,6 +137,16 @@ test("an error in place of the job (the container's proxy answering 5xx) is a fa
   assert.deepEqual(odd, { kind: "again", watch: firstWatch(ID, 0), reason: "the solver answered 200 without a state" });
 });
 
+test("a job whose solve another solver makes now comes back later, and the pool's next solver is not asked (ADR-0234)", async () => {
+  const held = solver({ status: 425, body: { detail: "another solver makes the solve of job x" } });
+  assert.deepEqual(await startJob({ job_id: ID }, held.call, 2),
+                   { kind: "retry", delaySeconds: 2 * ERROR_RETRY_S, reason: "another solver makes the same solve; the job waits for it" });
+  const asked: string[] = [];
+  const { verdict } = await startInPool((name) => { asked.push(name); return startJob({ job_id: ID }, held.call); }, solverNames());
+  assert.equal(verdict.kind, "retry");
+  assert.deepEqual(asked, ["solver-0"]);
+});
+
 test("a busy solver answers 423 and the consumer asks the pool's next one; every solver busy brings the message back", async () => {
   const busy = { status: 423, body: { detail: "this solver runs coupon job x" } };
   assert.deepEqual(await startJob({ job_id: ID }, solver(busy).call), { kind: "busy", reason: "this solver runs another job" });

@@ -130,6 +130,10 @@ class JobRow(Base):
     # The answer in a few values, as the run's tool picked it from the summary our engine wrote (ADR-0109, migration 0012): what the list
     # of past analyses shows. None for a job that did not end done, one before the migration, or a result without a criterion.
     answer: Mapped[dict | None] = mapped_column(JSONB)
+    # Identical solves made once (ADR-0234, migration 0039): what the job solves, by its key (`reuse`), None for a job always solved for
+    # itself; and whether its solver took a kept solve in place of its own, which nothing outside this table says.
+    solve_key: Mapped[str | None] = mapped_column(Text)
+    solve_reused: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("false"))
 
     __table_args__ = (CheckConstraint(f"state IN ({_sql_list(JOB_STATES)})", name="jobs_state_known"),)
 
@@ -767,12 +771,15 @@ def list_runs(engine: Engine, *, actor: str | None = None, endpoint: str | None 
 # ------------------------------------------------------------------------------------------- the jobs table (ADR-0050 amendment 2)
 
 def insert_job(engine: Engine, *, job_id: uuid.UUID, actor: str, user_email: str | None, inputs: dict, started_at: dt.datetime, process: str,
-               project_id: uuid.UUID | None = None, state: str = "running", source: str | None = None, options: list[str] | None = None) -> None:
+               project_id: uuid.UUID | None = None, state: str = "running", source: str | None = None, options: list[str] | None = None,
+               solve_key: str | None = None) -> None:
     """The row of a job that has just started, or, with the queue, just been queued with its `source` and `options` (migration 0008);
-    `project_id` names the project it was started for, when one was (ADR-0062 part 6)."""
+    `project_id` names the project it was started for, when one was (ADR-0062 part 6), `solve_key` what it solves when an identical
+    solve may stand for its own (ADR-0234)."""
     with Session(engine) as session:
         session.add(JobRow(id=job_id, actor=actor, user_email=user_email, state=state, inputs=inputs, started_at=started_at, process=process,
-                           stages_done=[], stages=[], outputs={}, stored={}, log_tail=[], project_id=project_id, source=source, options=list(options or [])))
+                           stages_done=[], stages=[], outputs={}, stored={}, log_tail=[], project_id=project_id, source=source, options=list(options or []),
+                           solve_key=solve_key))
         session.commit()
 
 
@@ -1536,11 +1543,30 @@ def latest_done_job(engine: Engine, *, coupon: str, actor: str, user_email: str 
 NAMING_LOCK = 0x616E69736F  # the advisory lock taken while a job names its coupon: "aniso" in ASCII, any fixed number would do
 
 
-def claim_job(engine: Engine, job_id: uuid.UUID, process: str, now: dt.datetime) -> JobRow | None:
+class SolveHeld(RuntimeError):
+    """An identical solve is running in another solver, so this job waits for it (ADR-0234)."""
+
+
+SAME_SOLVE_LOOKS_BACK = dt.timedelta(hours=1)  # how long a solve that ended with nothing kept counts against waiting for another
+SAME_SOLVE_FAILURES = 2  # after this many identical solves failed, the rest no longer take turns
+
+
+def claim_job(engine: Engine, job_id: uuid.UUID, process: str, now: dt.datetime, solve_key: str | None = None) -> JobRow | None:
     """The queued job, now `running` in this process with its first heartbeat and the time of the claim, from which the sweep counts
     the most a job may run (`sweep_stale`); None when the row is not queued (taken already, ended, or unknown), so a message delivered
-    twice runs the job once."""
+    twice runs the job once. With `solve_key`, of a solve nothing is kept of, the job is claimed only when no other running job makes the
+    same solve (`SolveHeld` otherwise, and the row stays queued): of the identical jobs waiting, one at a time is let go, under a lock on
+    the key, so when the first one fails the next solves. They stop taking turns when waiting has shown no use within the last hour: an
+    identical job ended done and nothing was kept of it, or SAME_SOLVE_FAILURES of them did not end done."""
     with Session(engine, expire_on_commit=False) as session:
+        if solve_key is not None:
+            session.execute(text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"), {"key": solve_key})
+            same = [JobRow.solve_key == solve_key, JobRow.id != job_id]
+            running = session.scalar(select(func.count()).select_from(JobRow).where(*same, JobRow.state == "running"))
+            ended = dict(session.execute(select(JobRow.state, func.count()).where(*same, JobRow.finished_at > now - SAME_SOLVE_LOOKS_BACK,
+                                                                                  JobRow.claimed_at.is_not(None)).group_by(JobRow.state)).all())
+            if running and not ended.pop("done", 0) and sum(ended.values()) < SAME_SOLVE_FAILURES:
+                raise SolveHeld(f"another solver makes the solve of job {job_id}")
         claimed = session.execute(update(JobRow).where(JobRow.id == job_id, JobRow.state == "queued")
                                   .values(state="running", process=process, heartbeat_at=now, claimed_at=now, message=None).returning(JobRow.id)).first()
         session.commit()

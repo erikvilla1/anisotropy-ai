@@ -74,6 +74,7 @@ def test_the_job_writes_the_part_result_the_solve_answers_and_its_stages_as_they
                                   "abaqus_model": str((tmp_path / "model" / ABAQUS_FILE).resolve()),
                                   "ansys_model": str((tmp_path / "model" / ANSYS_FILE).resolve()),
                                   FIELD_KEY: str((tmp_path / "model" / FIELD_FILE).resolve())}  # and the result field (ADR-0223)
+    assert outcome["repeatable"] is True, "every file written and the second solver's check run: an identical solve may take this one (ADR-0234)"
     assert (tmp_path / "model" / ABAQUS_FILE).read_text(encoding="ascii").startswith("*Heading")
     assert (tmp_path / "model" / ANSYS_FILE).read_text(encoding="ascii").count("SECDATA,") == len(CROSS_PLY)
     written = read(tmp_path / "model" / REPORT)
@@ -387,3 +388,13 @@ def test_a_piece_inside_another_is_the_outer_ones_and_a_name_that_is_no_piece_is
             pass
     reset()
     assert pieces() == {}
+
+
+@pytest.mark.parametrize("why, kept", [("it did not finish within its time on this mesh", False), ("it stopped on a fault of its own", False),
+                                       ("it is not installed where this ran", False), ("the mesh has more elements than it takes here", True)])
+def test_a_solve_stands_for_an_identical_one_only_when_its_checks_would_end_the_same_again(why, kept):
+    """ADR-0234: a second solver's check cut short by this run or this machine may well end otherwise the next time; one left out for the
+    part's own reason will not."""
+    from anisotropy_fea.part_shell import THIS_RUNS_OWN, twin_not_run
+
+    assert (twin_not_run(why)["why"] not in THIS_RUNS_OWN) is kept
