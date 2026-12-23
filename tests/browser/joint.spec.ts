@@ -568,3 +568,26 @@ test("a temperature change beside the load: its own part of the stress, each way
   expect(bannedIn(await page.getByTestId("joint-stage").innerText())).toEqual([]);
   expect(errors).toEqual([]);
 });
+
+test("with the adherends' strengths stated the joint's expected failure load leads, with what fails first and what is not checked", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", pageErrors(errors));
+  const BREAKS = read("example-breaks"), MISSING = read("example-breaks-missing");
+  const sent = await playJoints(page, () => null, (body) => {
+    const sides = body.joint?.adherends as Record<"load_in" | "load_out", { tension_strength?: number }> | undefined;
+    if (sides?.load_out.tension_strength === undefined) return LOADED;
+    return sides.load_in.tension_strength === undefined ? MISSING : BREAKS;
+  });
+  await page.goto("/workspace/joint");
+  await expect(page.getByTestId("joint-headline")).toBeVisible();
+  await expect(page.getByTestId("joint-breaks")).toHaveCount(0);
+  await page.getByTestId("joint-adherends-load-out-tension-strength").fill("260");
+  await expect(page.getByTestId("joint-breaks")).toContainText("is not checked: its strength in tension is not stated");
+  await page.getByTestId("joint-adherends-load-in-tension-strength").fill("500");
+  await expect.poll(() => (sent.at(-1)?.joint?.adherends as { load_in: object } | undefined)?.load_in).toMatchObject({ tension_strength: 500 });
+  await expect(page.getByTestId("joint-headline")).toHaveText("The joint is expected to fail at 450.4 N/mm: the right laminate breaks first, at the end of step 1 (8 mm)");
+  await expect(page.getByTestId("joint-breaks")).toContainText("Expected to fail at 450.4 N/mm: the right laminate breaks first, at the end of step 1 (8 mm).");
+  await expect(page.getByTestId("joint-breaks")).toContainText("the bending of a joint or a patch bonded on one side");
+  expect(bannedIn(await page.getByTestId("joint-stage").innerText())).toEqual([]);
+  expect(errors).toEqual([]);
+});
