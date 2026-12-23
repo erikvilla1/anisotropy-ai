@@ -1,6 +1,6 @@
 # ADR-0184: A bonded joint is an analysis of its own, worked by hand on the stepped lap's shear-lag model: two adherends of any material, steps of their own, and each adhesive answered
 
-- Status: Proposed; its page under FEA since amendment 1; a joint stated in words is planned since amendment 2; a joint's words open its page from every start since amendment 3; answers at a place and for each step since amendment 4; every adhesive's forces and each step's load shown under Details since amendment 5; a quantity asked at the elastic limit read as that quantity since amendment 6; places named along every step planned, and what the calculation leaves out answered, since amendment 7; a load stated as a total force on a width divided out by the engine, and a load's unit written in words read, since amendment 9; the limit said beside the load as a number, and three more wordings read, since amendment 10; steps stated by positions, measured from either end, and several positions asked at once since amendment 12; a joint known however it is said since amendment 13
+- Status: Proposed; a temperature change, alone or with the load, since amendment 24; the adherends' shear through their thickness, and the answer over a range of bondline thicknesses, since amendment 23; a shear load in the joint's plane, alone or with the load along it, since amendment 22; an adhesive with a stated plastic strain worked to the load it fails at since amendment 21; its page under FEA since amendment 1; a joint stated in words is planned since amendment 2; a joint's words open its page from every start since amendment 3; answers at a place and for each step since amendment 4; every adhesive's forces and each step's load shown under Details since amendment 5; a quantity asked at the elastic limit read as that quantity since amendment 6; places named along every step planned, and what the calculation leaves out answered, since amendment 7; a load stated as a total force on a width divided out by the engine, and a load's unit written in words read, since amendment 9; the limit said beside the load as a number, and three more wordings read, since amendment 10; steps stated by positions, measured from either end, and several positions asked at once since amendment 12; a joint known however it is said since amendment 13
 - Date: 2026-12-08
 - Decided by: Founder, 2026-12-08 ("Offer bonded joints directly", his choice on the card asking whether a customer who states a bonded joint is offered one directly or only through the repair). The table's form, its words, the answer's contents, the slices and what is left for later are the drafter's | Drafted by: Claude Code
 - Related: [ADR-0002](ADR-0002-si-units-inside-the-engine.md), [ADR-0003](ADR-0003-reject-invalid-input.md), [ADR-0026](ADR-0026-run-record-contents-and-startup-policy.md), [ADR-0130](ADR-0130-a-bonded-repairs-hand-calculation-is-the-stepped-lap-as-a-shear-lag-model-in-the-engine-the-patchs-force-at-every-step-boundary-the-adhesives-elastic-limit-and-the-long-overlap-strength-of-a-yielding-adhesive.md), [ADR-0131](ADR-0131-a-stepped-patch-repair-is-one-description-of-a-few-numbers-in-the-engine-its-slice-is-a-set-of-rectangles-and-the-hand-calculation-the-mesh-and-the-step-file-are-all-made-from-them.md), [ADR-0135](ADR-0135-a-stepped-patch-repair-is-worked-on-a-page-of-its-own-under-fea-by-hand-on-every-change-and-as-a-solved-slice-on-request-and-its-report-is-a-page-laid-out-for-paper.md), [ADR-0144](ADR-0144-one-planner-in-the-api-turns-an-engineers-sentence-into-a-plan-of-typed-tool-steps-the-server-checks-it-and-one-approval-applies-it-and-starts-the-run.md), `engine/src/anisotropy_engine/joint.py`, `engine/tests/test_joint.py`, `api/tests/test_joints_api.py`, `engine/docs/theory.md` Section 16
@@ -282,3 +282,79 @@ The step's line says how the question was read, after it ("(read as: the elastic
 **Decision.** A description takes `steps.<n>.half_length`. The engine doubles it, as it multiplies out plies and subtracts positions, and the step's line shows both ("half length 8 mm, so 16 mm long"). A step is stated once: by its length, by half of it, or by positions.
 
 **Evidence.** `engine/tests/test_joint.py`, `api/tests/test_joint_planner.py`; one question more in the `joint` bank. The path and one sentence of the instructions are new to the model: a real-model check of the joint bank is owed.
+
+## Amendment 21, 2026-12-22 (an adhesive with a stated plastic strain is worked to the load it fails at; not yet confirmed by the founder)
+
+**Context.** The joint's answer stopped at the adhesive's elastic limit. "What load fails the bond" and "how much of the overlap has yielded" could not be answered, and a load above the limit was drawn with a stress the adhesive cannot hold ([ADR-0130](ADR-0130-a-bonded-repairs-hand-calculation-is-the-stepped-lap-as-a-shear-lag-model-in-the-engine-the-patchs-force-at-every-step-boundary-the-adhesives-elastic-limit-and-the-long-overlap-strength-of-a-yielding-adhesive.md) amendment 2 has the solver).
+
+**Options.** (1) Assume a plastic strain for an adhesive that states none. Rejected: a value nobody stated would set the load. (2) A page of its own for a yielding joint. Rejected: it is the same joint with one more number. (3) One more number of the adhesive, and the answer past the limit only where it is stated (chosen).
+
+**Decision.**
+- `adhesives.<n>.plastic_strain`, or `plastic_ratio` (times the elastic strain), or `failure_strain` (the total). The engine turns each into the plastic strain, so a model never computes it. A percentage is read as one. Without the number every answer is as it was.
+- The report gives the failure load beside the elastic limit, never in its place, and each says its name. Under a load between the two the shear stress is the yielding adhesive's and the yielded length is given at each end of each step; above the failure load there is no state, and the answer says so.
+- The planner's answer step may ask for `failure` and `yielded`. A failure load asked of an adhesive with no plastic strain is answered with the elastic limit, said to be that, and what to state for the other.
+- The page shows the joint under its load, at the elastic limit or at the failure load, shades the yielded lengths and draws the adhesive's strain.
+- Every failure load says it is the adhesive's: an adherend may break first, and this page does not work that out.
+- The finite element check (ADR-0231) has an elastic adhesive only, so a load past the elastic limit is refused there.
+
+**Evidence.** `engine/tests/test_yielding_lap.py`, `api/tests/test_joint_planner.py`, `api/tests/test_joints_api.py`, `tests/joint.test.ts`, `tests/joint-chat.test.ts` and `tests/browser/joint.spec.ts`; the stored answers of joints with no plastic strain did not change. Three questions more in the `joint` bank. The paths and the answers are new to the model: a real-model check of the joint bank is owed.
+
+## Amendment 22, 2026-12-22 (a shear load in the joint's plane, alone or with the load along it, and the end that yields first; not yet confirmed by the founder)
+
+**Context.** A joint took one load, along its length. The bond of a web or of a skin splice also carries a shear load in its plane, and "how much shear can it take with this tension on it, and which end yields first" could not be stated or answered ([ADR-0130](ADR-0130-a-bonded-repairs-hand-calculation-is-the-stepped-lap-as-a-shear-lag-model-in-the-engine-the-patchs-force-at-every-step-boundary-the-adhesives-elastic-limit-and-the-long-overlap-strength-of-a-yielding-adhesive.md) amendment 3 has the solver).
+
+**Options.** (1) Work the in-plane shear modulus out from each adherend's modulus where none is stated. Rejected: that holds for a metal and not for a laminate. (2) Let the model work a load given as a share of its own limit. Rejected: a model never computes a load. (3) The in-plane shear moduli, the shear load and the loads held are values of the description, and the engine works each case (chosen).
+
+**Decision.**
+- `adherends.<side>.shear_modulus`, `steps.<n>.<side>_shear_modulus` and `applied.shear`. A joint that states no in-plane shear modulus is answered as it was, and one that is only sheared may leave the moduli along the joint out.
+- `held.<n>` holds one load while the other is raised to the elastic limit: the load along the joint or the shear load, as a value or as a share of its own elastic limit alone.
+- The answer gives each load's limit alone, each limit with the other load held, and both raised together, each with the step boundary that yields first, or every one that does at once. Under both loads the stress is given with its two parts, and each adherend's shear load beside its force.
+- The planner's answer step may ask for `combined`. "Which end yields first?" is answered with the place, whichever loads act.
+- The page draws the loads the adhesive stays elastic under, one curve for each end that governs, with the loads stated and the cases asked on it.
+- Past the elastic limit the two loads at once are not worked, and the answer says so. The finite element check (ADR-0231) takes no shear load and says so.
+
+**Evidence.** `engine/tests/test_combined_lap.py`, `api/tests/test_joint_planner.py`, `api/tests/test_joints_api.py`, `fea/tests/test_joint_check.py`, `tests/joint.test.ts`, `tests/joint-chat.test.ts` and `tests/browser/joint.spec.ts`; the stored answers of joints with no in-plane shear modulus did not change. Three questions more in the `joint` bank. The paths and the answers are new to the model: a real-model check of the joint bank is owed.
+
+## Amendment 23, 2026-12-22 (the adherends' shear through their thickness, and the answer against the bondline's thickness; not yet confirmed by the founder)
+
+**Context.** A joint of composite adherends was answered as if they were rigid in shear through their thickness, and "how does the peak change with the bondline's thickness" could be answered one thickness at a time ([ADR-0130](ADR-0130-a-bonded-repairs-hand-calculation-is-the-stepped-lap-as-a-shear-lag-model-in-the-engine-the-patchs-force-at-every-step-boundary-the-adhesives-elastic-limit-and-the-long-overlap-strength-of-a-yielding-adhesive.md) amendment 4 has the solver).
+
+**Options.** (1) Assume a transverse shear modulus where none is stated. Rejected: a value nobody stated would raise the limit. (2) Answer with that shear alone. Rejected: near the bond's end the stress is above that answer, so the limit it gives can be too high. (3) Both answers, side by side, where the moduli are stated (chosen).
+
+**Decision.**
+- `adherends.<side>.transverse_shear_modulus`, both or neither, and a step's own. `transverse.share` is the share of each thickness that shears with the bond, a third when not stated; a formula's divisor (`transverse.divisor`) is turned into it by the engine.
+- The answer is worked with that shear. Beside it the report gives the largest stress and the limits without it, and with the other share in use. The chat and the page say that the largest stress and each limit lie between the two, and that the limit without it is the safer one, wherever a limit worked with it is said.
+- `bondline.from` and `bondline.to` work each adhesive over a range of thicknesses besides its own, 25 of them evenly spaced in ratio unless `bondline.count` says otherwise. The adhesive's own answer does not change.
+- The planner's answer step may ask for `transverse` and `bondline`. Asked about a thicker bond with no range stated, the chat says what to state.
+- The finite element check (ADR-0231) refuses a joint that states transverse shear moduli, since its solid shears by other constants.
+
+**Evidence.** `engine/tests/test_adherend_shear.py`, `api/tests/test_joint_planner.py`, `api/tests/test_joints_api.py`, `fea/tests/test_joint_check.py`, `tests/joint.test.ts`, `tests/joint-chat.test.ts` and `tests/browser/joint.spec.ts`; the stored answers of joints with neither did not change. Three questions more in the `joint` bank. The paths and the answers are new to the model: a real-model check of the joint bank is owed.
+
+## Amendment 24, 2026-12-22 (a temperature change added to the load; not yet confirmed by the founder)
+
+**Context.** A joint cured hot and used cold, or of adherends that expand differently, is strained with no load on it. A sentence that stated the two expansions and the two temperatures was answered as if it had not, and the load it was told to take was judged without them ([ADR-0130](ADR-0130-a-bonded-repairs-hand-calculation-is-the-stepped-lap-as-a-shear-lag-model-in-the-engine-the-patchs-force-at-every-step-boundary-the-adhesives-elastic-limit-and-the-long-overlap-strength-of-a-yielding-adhesive.md) amendment 5 has the solver).
+
+**Options.** (1) The stress of the change as an answer of its own, for the engineer to add. Rejected: the two add with their signs at each end of the bond, so a sum left to a reader is where the mistake is made. (2) One limit, the lower of the two ways. Rejected: it hides that the change can raise the limit in tension and lower it in compression. (3) The change in every answer, with its own part said beside the load's and a limit each way (chosen).
+
+**Decision.**
+- `adherends.<side>.thermal_expansion`, both or neither, and a step's own. `temperature` is the change itself, negative for cooling, or the `cure` and the `service` temperatures, whose difference the engine takes. Degrees are the joint's: Fahrenheit in the two US systems, Celsius in the others.
+- With a change stated a load of 0 is allowed and the change alone is answered. Every stress, force and limit has the change in it. Beside them each adhesive says the largest stress of the change alone, the stress of each at both ends of the bond, its limit in tension and in compression, and what they are without the change.
+- Where the change alone takes the adhesive past its elastic limit there is no limit and no load it fails at, and the answer says why.
+- The planner states a change as the sentence writes it and never works one out. A change whose sign is against its words ("cooled by" with a rise) is sent back. Its answer step may ask for `temperature`. Expansions written "in/in/°F", in microstrain, or with a fallen power of ten ("6.5x10-6") are read.
+- The page draws the change's stress dashed beside the total, and the model tree has a place for the expansions and the temperatures.
+- A temperature change is not taken with a shear load in the joint's plane or a load held, and the finite element check (ADR-0231) refuses it. The adhesive's values are those stated at every temperature, and creep, which lets this stress fade, is said to be left out.
+
+**Evidence.** `engine/tests/test_temperature_lap.py`, `api/tests/test_joint_planner.py`, `api/tests/test_numbers_read.py`, `api/tests/test_joints_api.py`, `fea/tests/test_joint_check.py`, `tests/joint.test.ts`, `tests/joint-chat.test.ts` and `tests/browser/joint.spec.ts`; the stored answers of joints with no temperature change did not change. Three questions more in the `joint` bank. The paths and the answers are new to the model: a real-model check of the joint bank is owed.
+
+## Amendment 25, 2026-12-22 (which adherend or adhesive the sentence means; not yet confirmed by the founder)
+
+**Context.** On the real-model check of the joint bank a sentence that gave a value to "the left one" and another to "the right one" was asked which of the two the load comes in through, on a joint whose adherends are named the left and the right laminate and are drawn so. The model is shown that a row has a name and never the name (R-11), so it could not know. Two more sentences worded the same way were planned, so the outcome varied from run to run. Two of the labels an answer step carries were also read against their question: "at every station" for the ends of each step, and "how much of the adhesive has yielded" for the plastic zone's length.
+
+**Options.** (1) Show the model the names. Rejected: they are the customer's words, and the view leaves them out on purpose. (2) Say only that the page draws the load-in adherend on the left. Not enough alone: it does nothing for "the skin" or "the paste", and is wrong for a joint whose load-in adherend is named the right one. (3) The words the sentence itself shares with a name are given beside that row, and the drawn sides decide where no name does (chosen).
+
+**Decision.**
+- `_called` (`api/src/anisotropy_api/joint_planner.py`) gives an adherend or an adhesive `called_in_the_sentence`: the sentence's words that are in its name and in no other row's. Nothing the sentence does not hold is sent. A letter or a number is one only with the word before it, so "a plate" is not plate A.
+- The planner's instructions say that these words point at that row, that left and right are otherwise the load-in and the load-out adherend as the page draws them, and that neither is asked about.
+- The answer step says "the adhesive's shear stress along each step, its start and end included" and "the plastic zone's length and the adhesive's shear strain".
+
+**Evidence.** `api/tests/test_joint_planner.py`; one question more in the `joint` bank. The questions that say left or right are owed another real-model check.

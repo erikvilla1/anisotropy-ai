@@ -5,6 +5,7 @@ makes (ADR-0131 and its amendment 1); and the plies and the adhesive of that sli
 and one quantity swept with the repair worked by hand at every value (ADR-0136)."""
 
 from .changes import RepairChange, change_repair, preview_change
+from .combined_lap import CombinedLap, combined_lap
 from .description import Delamination, PlyShear, PocketResin, Repair, RepairError, RepairMaterial, ThroughThickness, tape_through_thickness
 from .lap_file import lap_from_dict, lap_report
 from .patch_lap import lap_steps, repair_lap, shared_stiffnesses, stretching_matrix
@@ -16,11 +17,12 @@ from .sweeps import RepairSweep, pick_check, sweep_repair
 from .step_lap import (
     Adhesive, Step, StepLap, boundary_forces, double_lap_strength, elastic_limit_load, long_overlap_strength, step_constants, step_lap,
 )
+from .yielding_lap import YieldingLap, failure_lap, yielding_lap
 
 __all__ = [
-    "Adhesive", "Delamination", "FarField", "PlyShear", "PocketResin", "Interface", "Region", "Repair", "RepairChange", "RepairError", "RepairMaterial", "RepairSweep", "Step", "StepLap", "ThroughThickness", "adhesive_stiffness", "areas",
-    "bond_lengths", "bond_needs", "boundary_forces", "change_repair", "check_regions", "double_lap_strength", "elastic_limit_load", "far_field", "interfaces", "lap_from_dict", "lap_report",
+    "Adhesive", "CombinedLap", "Delamination", "FarField", "PlyShear", "PocketResin", "Interface", "Region", "Repair", "RepairChange", "RepairError", "RepairMaterial", "RepairSweep", "Step", "StepLap", "ThroughThickness", "YieldingLap", "adhesive_stiffness", "areas",
+    "bond_lengths", "bond_needs", "boundary_forces", "change_repair", "check_regions", "combined_lap", "double_lap_strength", "elastic_limit_load", "failure_lap", "far_field", "interfaces", "lap_from_dict", "lap_report",
     "lap_steps", "long_overlap_strength", "pick_check", "plane_stress_stiffness", "ply_needs", "ply_axis_stress", "ply_compliance", "ply_stiffness", "resin_stiffness", "preview_change", "region_at", "regions", "unrepaired_regions",
     "repair_from_dict", "repair_lap", "repair_report", "repair_standing", "repair_views", "shared_stiffnesses", "solve_needs", "step_constants", "step_lap",
-    "stretching_matrix", "sweep_repair", "tape_through_thickness", "turned_stiffness", "volumes",
+    "stretching_matrix", "sweep_repair", "tape_through_thickness", "turned_stiffness", "volumes", "yielding_lap",
 ]

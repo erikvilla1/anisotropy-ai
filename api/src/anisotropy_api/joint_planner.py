@@ -18,12 +18,12 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from anisotropy_engine.joint import AXIS_ENDS, ADHEREND_KEYS, ADHESIVE_KEYS, MAX_ADHESIVES, STEP_KEYS, describe_joint, described_words, stated_path
+from anisotropy_engine.joint import AXIS_ENDS, ADHEREND_KEYS, ADHESIVE_KEYS, BONDLINE_KEYS, HELD_KEYS, MAX_ADHESIVES, STEP_KEYS, TEMPERATURE_KEYS, describe_joint, described_words, stated_path
 from anisotropy_engine.units import UNIT_SYSTEMS, to_si, units_of
 
 from .planner import MAX_STEPS, Checked, Planned, _nullable, _question_reason, _quote_reason, answer_line, asked_unplanned, decimal_points, plan_with, quotes_of, settling, shown_numbers
 from .planner_kinds import REFUSALS, REPAIR_UNITS, _count, _no_unit, _number, _opened, _schema, _step, _unit, name_written, repair_digest
-from .proposals import line_load_unit
+from .proposals import _NUMBER as NUMBER, line_load_unit, number_of, unit_named
 from . import specialists, tool_list
 
 # The planner of api/specialists/planners/joint (ADR-0185 amendment 5): its instructions, and its tools from the one tool list.
@@ -32,9 +32,13 @@ JOINT_TOOLS = SPECIALIST.tools_offered("joint")
 JOINT_ARGS = ("stated", "whole", "question", "asks")
 # What an answer's question asks for, as the model that read the sentence says it (ADR-0184 amendment 15): the page answers by this,
 # so a question is answered for what it asks however it is worded. The page's own names for its answers (`lib/joint-chat.ts`).
-JOINT_ASKS = ("limit", "peak", "stations", "forces", "steps", "place", "outside", "whole")
+JOINT_ASKS = ("limit", "failure", "yielded", "combined", "transverse", "bondline", "temperature", "peak", "stations", "forces", "steps", "place", "outside", "whole")
 # How the question was read, said after it in the answer step's line, so the engineer sees it before approving.
-ASKS_WORDS = {"limit": "the elastic limit load", "peak": "the largest shear stress", "stations": "the adhesive's shear stress at every station",
+ASKS_WORDS = {"limit": "the elastic limit load", "failure": "the load the adhesive fails at", "yielded": "the plastic zone's length and the adhesive's shear strain",
+              "combined": "the load along the joint and the shear load in its plane together",
+              "transverse": "the adherends' shear through their thickness, with it and without it", "bondline": "against the bondline's thickness",
+              "temperature": "the temperature change alone, and with the load in tension and in compression",
+              "peak": "the largest shear stress", "stations": "the adhesive's shear stress along each step, its start and end included",
               "forces": "each adherend's load at the steps' ends", "steps": "the load each step passes", "place": "at the place asked",
               "outside": "what the calculation leaves out", "whole": "the result as a whole"}
 JOINT_REPORTED = ("answer", "check")  # the server makes the description at the approval; the page answers each question and runs the check
@@ -47,6 +51,16 @@ PATH_WORDS = {
                                  "the joint's start and runs to its far end: a metal's Young's modulus, a laminate's in-plane modulus as a whole",
     "adherends.load_out.modulus": "the modulus along the load of the adherend the load leaves through, whose tip is at the joint's start "
                                   "and which carries the whole load at its far end",
+    "adherends.load_in.shear_modulus": "the load-in adherend's in-plane shear modulus (Gxy), where the sentence gives one: a shear load in the "
+                                       "joint's plane is worked with it. A sentence with a shear load alone states these and no modulus",
+    "adherends.load_out.shear_modulus": "the load-out adherend's in-plane shear modulus (Gxy)",
+    "adherends.load_in.transverse_shear_modulus": "the load-in adherend's transverse shear modulus, through its thickness (Gxz, G13, an interlaminar "
+                                                  "shear modulus), where the sentence has the adherends shear through their thickness; both adherends state one",
+    "adherends.load_out.transverse_shear_modulus": "the load-out adherend's transverse shear modulus, through its thickness",
+    "adherends.load_in.thermal_expansion": "the load-in adherend's coefficient of thermal expansion along the joint (CTE, alpha), where the sentence works a "
+                                           "temperature change: the value with its power of ten as written (5 x 10^-6), the unit per degree as written (per °F, "
+                                           "in/in/°F, ppm/°C); both adherends state one, and one may be negative",
+    "adherends.load_out.thermal_expansion": "the load-out adherend's coefficient of thermal expansion along the joint, the same way",
     "adherends.load_in.name": "the load-in adherend's name, words of the sentence", "adherends.load_out.name": "the load-out adherend's name",
     "adherends.load_in.ply_thickness": "one ply's thickness of the load-in adherend, for its thicknesses counted in plies",
     "adherends.load_out.ply_thickness": "one ply's thickness of the load-out adherend, for its thicknesses counted in plies",
@@ -68,14 +82,44 @@ PATH_WORDS = {
     "steps.<n>.load_out_plies": "the load-out adherend's thickness in that step as a number of its plies",
     "steps.<n>.load_in_modulus": "the load-in adherend's own modulus in that step, only where the sentence gives one for it",
     "steps.<n>.load_out_modulus": "the load-out adherend's own modulus in that step, only where the sentence gives one for it",
+    "steps.<n>.load_in_shear_modulus": "the load-in adherend's own in-plane shear modulus in that step, only where the sentence gives one for it",
+    "steps.<n>.load_out_shear_modulus": "the load-out adherend's own in-plane shear modulus in that step, only where the sentence gives one for it",
+    "steps.<n>.load_in_transverse_shear_modulus": "the load-in adherend's own transverse shear modulus in that step, only where the sentence gives one for it",
+    "steps.<n>.load_out_transverse_shear_modulus": "the load-out adherend's own transverse shear modulus in that step, only where the sentence gives one for it",
+    "steps.<n>.load_in_thermal_expansion": "the load-in adherend's own coefficient of thermal expansion in that step, only where the sentence gives one for it",
+    "steps.<n>.load_out_thermal_expansion": "the load-out adherend's own coefficient of thermal expansion in that step, only where the sentence gives one for it",
+    "temperature.cure": "the temperature the joint was cured or bonded at, where it is free of stress, with its degrees: only with temperature.service, in a sentence that "
+                        "works the stress of cooling from it. The change is worked out from the two, never by you",
+    "temperature.service": "the temperature the joint is at when it is loaded or examined (its final, operating or service temperature), with its degrees",
+    "temperature.change": "the temperature change itself where the sentence gives it as one number and not as two temperatures: negative where the joint is cooled, "
+                          "whichever way the sentence writes it (cooled by 200 °F is -200), positive where it is heated; in place of the two temperatures",
+    "transverse.share": "the share of each adherend's thickness taken to shear with the bond, only where the sentence writes one; a third when it does not",
+    "transverse.divisor": "the same share where the sentence writes it as a divisor, the 3 or the 4 its formula divides each thickness by, in place of transverse.share",
+    "bondline.from": "the thinnest bondline of a range the sentence asks the answer over", "bondline.to": "the thickest bondline of that range",
+    "bondline.count": "how many thicknesses between the two, only where the sentence writes how many",
     "adhesives.count": f"the number of adhesives the joint is worked for, one at a time, at most {MAX_ADHESIVES}",
     "adhesives.<n>.shear_modulus": "an adhesive's shear modulus", "adhesives.<n>.thickness": "the bondline's thickness",
     "adhesives.<n>.shear_strength": "the adhesive's shear strength or allowable shear stress, where its elastic limit is reached",
+    "adhesives.<n>.plastic_strain": "the shear strain the adhesive takes past its elastic limit before it fails (its plastic shear strain, "
+                                    "gamma_p), where the sentence gives one: a ratio as written, or with % where it writes a percentage",
+    "adhesives.<n>.plastic_ratio": "the plastic shear strain where the sentence gives it as so many times the elastic one (gamma_p / gamma_e "
+                                   "= 20, a ductility ratio): that number, in place of plastic_strain, which is worked out from it, never by you",
+    "adhesives.<n>.failure_strain": "the whole shear strain the adhesive fails at, elastic and plastic together (gamma_e + gamma_p, a shear "
+                                    "strain at failure or at break, an ultimate or largest shear strain), in place of plastic_strain, which is "
+                                    "worked out from it, never by you",
     "adhesives.<n>.name": "the adhesive's name, words of the sentence",
-    "applied.load": "the load per unit width, tension positive, where the sentence writes it per unit width",
+    "applied.load": "the load along the joint per unit width (Nx), tension positive, where the sentence writes it per unit width",
+    "applied.shear": "the shear load in the joint's plane per unit width (Nxy, a shear flow), which shears one adherend past the other along the bond's "
+                     "own length; never a load along the joint, which pulls the bond in shear too. 0 takes off the one the joint holds",
     "applied.force": "the load as a total force, tension positive, where the sentence writes a force and not a load per unit width; "
                      "with applied.width, and the joint's load per unit width is worked out from the two",
     "applied.width": "the width the load acts on (the joint's width across the load), where the sentence writes it",
+    "held.<n>.load": "a load along the joint (Nx) held while the shear load is raised to the elastic limit, where the sentence asks the limit of one "
+                     "with the other held at a value; one held load for each case it asks, numbered from 1, each a single value",
+    "held.<n>.load_share": "the same held load where the sentence gives it as a share of its own elastic limit (Nx = 0.25 of (Nx) at its elastic "
+                           "limit, 85 % of it): that share, never the load worked out by you",
+    "held.<n>.shear": "a shear load in the plane (Nxy) held while the load along the joint is raised to the elastic limit",
+    "held.<n>.shear_share": "the same held shear load as a share of its own elastic limit",
     "stations.divisions": "how many equal parts each step is divided into for the shear stress reported along it, only when the sentence "
                           "asks for places along each step: the count it writes for each step's parts, or the word it writes for "
                           "the places themselves, " + ", ".join(f"{word} ({parts} parts)" for word, parts in (("middle, mid-length or halfway", 2), ("thirds", 3), ("quarter points", 4))),
@@ -102,9 +146,34 @@ def joint_digest(joint: dict[str, Any]) -> str:
     return repair_digest(joint)
 
 
-def _held(joint: dict[str, Any]) -> dict[str, Any]:
+NOT_A_NAME = frozenset("a an and at by for from in into is it its joint load of off on one or out over that the this to under with".split())
+
+
+def _called(names: list[str | None], sentence: str) -> list[list[str]]:
+    """For each row, the sentence's own words that are in that row's name and in no other row's: "left" of the left and the right
+    laminate. They tell the model which row the sentence means and hold nothing the sentence does not (R-11, amendment 25). A
+    letter or a number is only one with the word before it ("plate B", "film 73"), or "a plate" would name plate A."""
+    split = [re.findall(r"\w+", (name or "").lower()) for name in names]
+    said = re.findall(r"\w+", sentence.lower())
+    text = f" {' '.join(said)} "
+    out: list[list[str]] = []
+    for at, words in enumerate(split):
+        others = {word for other, row in enumerate(split) if other != at for word in row}
+        found = []
+        for n, word in enumerate(words):
+            short = len(word) == 1 or word.isdigit()
+            if word in others or not short and word in NOT_A_NAME or short and n == 0:
+                continue
+            phrase = f"{words[n - 1]} {word}" if short else word
+            if f" {phrase} " in text and phrase not in found:
+                found.append(phrase)
+        out.append(found)
+    return out
+
+
+def _held(joint: dict[str, Any], sentence: str = "") -> dict[str, Any]:
     """The joint as it stands, each value written with its unit ("0.25 mm", so a question back may name it as it was shown, ADR-0139
-    amendment 1), and whether each adherend and adhesive is named, never the name (R-11)."""
+    amendment 1), whether each adherend and adhesive is named, and the words the sentence calls it by, never the name (R-11)."""
     system = UNIT_SYSTEMS.get(joint.get("units"), UNIT_SYSTEMS["mm-MPa"])
 
     def written(row: dict[str, Any], kinds: dict[str, str | None]) -> dict[str, Any]:
@@ -113,16 +182,28 @@ def _held(joint: dict[str, Any]) -> dict[str, Any]:
             if key == "name":
                 continue
             kind = kinds.get(key)
-            out[key] = f"{value:g} {system[kind][1]}" if kind and isinstance(value, (int, float)) and not isinstance(value, bool) else value
+            out[key] = f"{value:g} {system[kind][1]}" if kind and kind not in ("strain", "share", "count") and isinstance(value, (int, float)) and not isinstance(value, bool) else value
         return out | ({"named": "name" in row} if "name" in kinds else {})
 
     adherends = joint.get("adherends") if isinstance(joint.get("adherends"), dict) else {}
     rows = lambda table: [row for row in joint.get(table) or [] if isinstance(row, dict)]  # noqa: E731
     load = (joint.get("applied") or {}).get("load")
+    name = lambda row: row["name"] if isinstance(row.get("name"), str) else None  # noqa: E731
+    sides = [side for side in ("load_in", "load_out") if isinstance(adherends.get(side), dict)]
+    called = dict(zip(sides, _called([name(adherends[side]) for side in sides], sentence), strict=True))
+    glues = _called([name(row) for row in rows("adhesives")], sentence)
+    known = lambda row, words: row | ({"called_in_the_sentence": words} if words else {})  # noqa: E731
     return {"units": joint.get("units"),
-            "adherends": {side: written(row, ADHEREND_KEYS) for side, row in adherends.items() if isinstance(row, dict)},
-            "steps": [written(row, STEP_KEYS) for row in rows("steps")], "adhesives": [written(row, ADHESIVE_KEYS) for row in rows("adhesives")],
+            "adherends": {side: known(written(row, ADHEREND_KEYS), called.get(side)) for side, row in adherends.items() if isinstance(row, dict)},
+            "steps": [written(row, STEP_KEYS) for row in rows("steps")],
+            "adhesives": [known(written(row, ADHESIVE_KEYS), words) for row, words in zip(rows("adhesives"), glues, strict=True)],
             "load": None if not isinstance(load, (int, float)) else f"{load:g} {system['N'][1]}",
+            **({"shear_load": f"{shear:g} {system['N'][1]}"} if isinstance(shear := (joint.get("applied") or {}).get("shear"), (int, float)) else {}),
+            **({"transverse_share": share} if isinstance(share := (joint.get("transverse") or {}).get("share"), (int, float)) else {}),
+            **({"temperature": {key: f"{value:g} {DEGREES[system['delta_T'][1]]}" for key, value in joint["temperature"].items() if isinstance(value, (int, float))}}
+               if isinstance(joint.get("temperature"), dict) else {}),
+            **({"bondline_thicknesses": written(joint["bondline"], BONDLINE_KEYS)} if isinstance(joint.get("bondline"), dict) else {}),
+            **({"held": [written(row, HELD_KEYS) for row in rows("held")]} if joint.get("held") else {}),
             **({"load_width": f"{width:g} {system['length'][1]}"} if isinstance(width := (joint.get("applied") or {}).get("width"), (int, float)) else {}),
             # the end the engineer's positions are measured from, where it is not the joint's start at 0 (amendment 12)
             **({"positions": {"measured_from": axis.get("from", "load_in"),
@@ -131,10 +212,13 @@ def _held(joint: dict[str, Any]) -> dict[str, Any]:
             "divisions": (joint.get("stations") or {}).get("divisions", 1)}
 
 
+DEGREES = {"degC": "°C", "degF": "°F", "K": "K"}
+
+
 def joint_view(ask: str, joint: dict[str, Any], refused: dict[str, Any] | None = None) -> dict[str, Any]:
     """What the model is shown: the sentence; the joint as it stands; the paths a description states; and the tools."""
     view: dict[str, Any] = {
-        "sentence": ask, "joint": _held(joint), "paths": [{"path": path, "is": words} for path, words in PATH_WORDS.items()],
+        "sentence": ask, "joint": _held(joint, ask), "paths": [{"path": path, "is": words} for path, words in PATH_WORDS.items()],
         "tools": [{"name": name, "does": JOINT_TOOL_WORDS[name][0], "takes": dict(JOINT_TOOL_WORDS[name][1])} for name in JOINT_TOOLS]}
     if refused is not None:
         view["refused"] = {"plan": refused["plan"], "reasons": list(refused["reasons"])}
@@ -161,9 +245,19 @@ def _kind(found: tuple[str, Any, str]) -> str | None:
     if key in ("count", "load_in_plies", "load_out_plies") or table == "stations":
         return "count"
     if table == "applied":
-        return {"load": "N", "force": "force", "width": "length"}[key]
+        return {"load": "N", "shear": "N", "force": "force", "width": "length"}[key]
+    if table == "held":
+        return HELD_KEYS[key]
+    if table == "bondline":
+        return BONDLINE_KEYS[key]
+    if table == "temperature":
+        return TEMPERATURE_KEYS[key]
+    if table == "transverse":
+        return "share" if key == "share" else "ratio"
     if key == "ply_thickness":
         return "length"
+    if key in ("plastic_ratio", "failure_strain"):
+        return "ratio" if key == "plastic_ratio" else "strain"
     return {"adherends": ADHEREND_KEYS, "steps": STEP_KEYS, "adhesives": ADHESIVE_KEYS}[table][key]
 
 
@@ -225,18 +319,87 @@ def _stated(entries: Any, sentence: str) -> tuple[list[dict[str, Any]], list[str
             else:
                 out.append({"path": path, "value": count, "unit": None})
             continue
+        if path == "applied.load" and re.fullmatch(r"[-+]?0(?:\.0*)?", written) and _NO_LOAD.search(sentence):
+            out.append({"path": path, "value": 0.0, "unit": None})  # "with no load applied": the nought is the words'
+            continue
         value, reason = _number(written, sentence, path)
         if reason:
             reasons.append(reason)
             continue
+        if kind in ("alpha", "delta_T", "temperature"):
+            named, reason = _degree_unit(value, unit, kind, sentence)
+            reason = reason or (_cooling(value, sentence) if kind == "delta_T" else None)
+            if reason:
+                reasons.append(f"{path}: {reason}")
+            else:
+                out.append({"path": path, "value": float(value), "unit": named})
+            continue
         converted, unit_reason = _unit(unit, sentence)
         converted = converted if unit_reason else _spelled(converted, kind)
-        missing = None if unit_reason else _no_unit(value, converted, sentence)
+        missing = None if unit_reason else _percent_left(value, converted, sentence) if kind in ("strain", "ratio", "share") else _no_unit(value, converted, sentence)
         if unit_reason or missing:
             reasons.append(unit_reason or missing)
             continue
         out.append({"path": path, "value": float(value), "unit": converted})
     return out, reasons
+
+
+# a temperature's scale where a sentence writes one: "°F", "deg C", "degrees Fahrenheit", "300 F", "per K", "177C"
+_SCALE = r"(?:(?:°|º|deg(?:rees?)?\b\.?)\s*(?P<a>[cfk]|celsius|fahrenheit|kelvin)\b|(?P<b>celsius|fahrenheit|kelvin)\b|(?<=[\d/])\s*(?P<c>[cfk])\b|(?<=per)\s+(?P<d>[cfk])\b)"
+_COOLED = re.compile(r"\b(?:cool\w*|chill\w*|cold\w*|drop\w*|fall\w*|fell|decreas\w*)\b", re.I)
+_HEATED = re.compile(r"\b(?:heat\w*|warm\w*|hot\w*|ris(?:es?|ing)|rose|increas\w*)\b", re.I)
+
+
+# a joint asked about under its temperature alone, in words and with no nought written
+_NO_LOAD = re.compile(r"\b(?:no|without\s+(?:any|a|an)?|zero|un)\s*[- ]?(?:\w+\s+){0,2}load(?:s|ed|ing)?\b|\b(?:thermal|temperature)[\s-]+(?:change\s+|effects?\s+|stress(?:es)?\s+)?(?:only|alone)\b|\bonly\s+(?:the\s+|a\s+)?(?:thermal|temperature)\b", re.I)
+
+
+def _scale(found: re.Match[str]) -> str:
+    return {"c": "degC", "f": "degF", "k": "K"}[next(word for word in found.groupdict().values() if word)[0].lower()]
+
+
+def _degree_unit(value: Any, unit: str | None, kind: str, sentence: str) -> tuple[str | None, str | None]:
+    """The unit of a temperature, of its change or of a thermal expansion in the engine's spelling, from the ways each is written ("per °F",
+    "in/in/°F", "°C", "degrees F"); or why it is not the sentence's: a scale it does not write, or another than it writes beside the number.
+    A millionth the unit names is the number's own where the value has its power of ten already ("5 x 10^-6" with "x 10^-6 per °F")."""
+    text = sentence.replace("º", "°")
+    scales = {_scale(found) for found in re.finditer(_SCALE, text, re.I)}
+    if unit is None:
+        return (None, None) if not scales else (None, f"it is given with no unit, and the sentence writes its degrees: {', '.join(DEGREES[s] for s in sorted(scales))}")
+    named = unit_named(unit)
+    of = None if named is None else named.split("/")[-1]
+    wanted = "per degree, as the sentence writes it (per °F)" if kind == "alpha" else "its degrees, as the sentence writes them (°F)"
+    if of not in DEGREES or ("/" in named) != (kind == "alpha"):
+        return None, f"{unit!r} is not a unit it takes: {wanted}"
+    if of not in scales:
+        return None, f"the sentence writes no {DEGREES[of]}"
+    beside = [_scale(after) if (after := re.compile(r"\s*" + _SCALE, re.I).match(text, found.end())) else None
+              for found in NUMBER.finditer(text) if (number := number_of(found.group())) is not None and abs(number) == abs(value)]
+    if kind != "alpha" and beside and all(beside) and of not in beside:
+        return None, f"the sentence writes {abs(value):g} {DEGREES[beside[0]]}, and the step gives it in {DEGREES[of]}"
+    if kind == "alpha" and named.startswith("1e-6") and abs(value) < 0.001:
+        named = f"1/{of}"
+    return named, None
+
+
+def _cooling(value: Any, sentence: str) -> str | None:
+    """Why a temperature change has the wrong sign: the sentence only cools the joint and the step heats it, or the other way round."""
+    cooled, heated = bool(_COOLED.search(sentence)), bool(_HEATED.search(sentence))
+    equal = re.search(rf"=\s*\+?\s*{re.escape(f'{abs(value):g}')}(?![\d.])", sentence)  # "dT = 40 °C" says its own sign
+    if value > 0 and cooled and not heated and not equal:
+        return f"the sentence cools the joint, so its change is negative: -{value:g}, not {value:g}"
+    if value < 0 and heated and not cooled and f"{abs(value):g}" in sentence and not re.search(rf"[-−–]\s*{re.escape(f'{abs(value):g}')}", sentence):
+        return f"the sentence heats the joint, so its change is positive: {abs(value):g}, not {value:g}"
+    return None
+
+
+def _percent_left(value: Any, unit: str | None, sentence: str) -> str | None:
+    """Why a strain or a share given with no unit is not the sentence's: it writes the number as a percentage everywhere it writes it ("40 %"),
+    which read as a ratio is a hundred times too much."""
+    beside = [bool(match.group(2)) for match in re.finditer(r"(?<![\d.])(\d+(?:\.\d+)?|\.\d+)\s*(%|per\s?cent\b)?", sentence, re.I) if float(match.group(1)) == float(value)]
+    if unit is None and beside and all(beside):
+        return f"the sentence writes {value} as a percentage, and the step gives it with no unit: its unit is %"
+    return None
 
 
 # A total force's unit as the engine spells it (its `FORCE_UNITS`), from the ways it is written.
@@ -250,6 +413,9 @@ def _spelled(unit: str | None, kind: str | None) -> str | None:
     force as "lbf" or "pounds". Any other unit goes on as it is, and the engine refuses one it has no name for in its words."""
     if unit is None:
         return None
+    if kind in ("strain", "share"):
+        plain = re.sub(r"[\s.]", "", unit).lower()
+        return "%" if plain in ("%", "percent") else None if plain in ("in/in", "inch/inch", "mm/mm", "m/m", "strain") else unit
     if kind == "force":
         return FORCE_SPELLED.get(unit.lower(), unit)
     if kind == "N" and unit not in units_of("N") and (line := line_load_unit(unit)):
@@ -361,8 +527,8 @@ def _named_without_value(entries: list[dict[str, Any]], whole: bool) -> list[str
         table, index, key = stated_path(path)
         if key != "name":
             continue
-        needed = f"{table}.{index}.{'modulus' if table == 'adherends' else 'shear_modulus'}"
-        if needed not in paths:
+        needed = [f"{table}.{index}.{key}" for key in (("modulus", "shear_modulus") if table == "adherends" else ("shear_modulus",))]
+        if not set(needed) & paths:
             what = f"the {index.replace('_', '-')} adherend" if table == "adherends" else f"adhesive {index}"
             reasons.append(f"{what} is named, and its {'modulus' if table == 'adherends' else 'shear modulus'} is not stated: a new one states "
                            "what it is made of, or the plan asks for it")
