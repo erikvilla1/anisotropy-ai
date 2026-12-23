@@ -603,9 +603,9 @@ def _named_without_value(entries: list[dict[str, Any]], whole: bool) -> list[str
     return reasons
 
 
-# A question back that asks for a ply's values is followed by where the page has them (amendment 29): the model only asks.
+# A question back that asks for a ply's values comes after a line on where the page has them (amendment 29), so it still ends as a question: the model only asks.
 PLY_ASKED = re.compile(r"\b(?:E1|E2|G12|nu12|ν12)\b|\bpl(?:y|ies)\b(?:'s|’s)?[^?]*\b(?:modul\w*|strengths?|constants?|properties|values?)\b", re.I)
-PLY_ON_THE_PAGE = "The joint's adherends panel can also take a ply from the library."
+PLY_ON_THE_PAGE = "The joint's adherends panel can take a ply from the library."
 
 
 def check_joint_plan(raw: dict[str, Any], sentence: str, joint: dict[str, Any]) -> Checked:
@@ -617,7 +617,7 @@ def check_joint_plan(raw: dict[str, Any], sentence: str, joint: dict[str, Any]) 
     out, steps = _opened(raw, sentence, shown=shown_numbers(joint_view(sentence, joint)))
     if steps is None:
         if out.question and PLY_ASKED.search(out.question):
-            out.question = f"{out.question} {PLY_ON_THE_PAGE}"
+            out.question = f"{PLY_ON_THE_PAGE} {out.question}"
         return out
     planned: list[tuple[int, str, Any, str]] = []  # (step, tool, its description or its question, its quote)
     seen: set[str] = set()  # the tools of the steps before, kept or refused: a description comes first
