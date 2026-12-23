@@ -234,8 +234,9 @@ def test_migration_0006_creates_the_jobs_table_and_refuses_to_drop_it_over_rows(
         "source", "options", "heartbeat_at", "peak_memory_bytes",  # since migration 0008
         "claimed_at", "timings",  # since migration 0009 (ADR-0056 amendment 6)
         "answer",  # since migration 0012 (ADR-0109)
+        "solve_key", "solve_reused",  # since migration 0039 (ADR-0234)
     }
-    assert {index["name"] for index in inspect(engine).get_indexes("jobs")} == {"jobs_started_at_idx", "jobs_state_idx",
+    assert {index["name"] for index in inspect(engine).get_indexes("jobs")} == {"jobs_started_at_idx", "jobs_state_idx", "jobs_solve_key_idx",
                                                                                 "jobs_one_running_job_per_persons_coupon"}  # since 0008, by its owner too since 0038
     config = alembic_config(TEST_URL)
     command.downgrade(config, "0005")
