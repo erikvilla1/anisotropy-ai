@@ -750,9 +750,9 @@ def test_a_joint_of_plies_is_shown_with_its_layup_and_no_material_name():
 
 
 def test_a_ply_only_named_is_asked_for_and_the_page_says_where_its_library_is():
-    """The model asks and says nothing after its question, which would be refused; the server adds where the page has the ply."""
+    """The model asks and says nothing after its question, which would be refused; the server says before it where the page has the ply."""
     ask = "Swap the right laminate for [0/90]4 made of T800 prepreg and tell me which ply cracks first."
     out = checked(plan(question="What are the T800 ply's thickness, E1, E2, G12 and nu12?"), ask)
-    assert out.ok and out.question == f"What are the T800 ply's thickness, E1, E2, G12 and nu12? {jp.PLY_ON_THE_PAGE}"
+    assert out.ok and out.question == f"{jp.PLY_ON_THE_PAGE} What are the T800 ply's thickness, E1, E2, G12 and nu12?"
     assert checked(plan(question="Which laminate is meant?"), ask).question == "Which laminate is meant?"
     assert "nothing after it" in jp.SPECIALIST.instructions
