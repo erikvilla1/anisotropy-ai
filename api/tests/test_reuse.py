@@ -13,12 +13,13 @@ import uuid
 import pytest
 from fastapi.testclient import TestClient
 
-from anisotropy_api import coupon_jobs, reuse
+from anisotropy_api import access, coupon_jobs, reuse
 from anisotropy_api.coupon_jobs import CouponJobs
 from anisotropy_api.main import CouponJobOutput, app, job_recorder
 from anisotropy_api.records import SolveHeld, claim_job, fetch_job, insert_job, update_job
-from anisotropy_api.settings import reuse_solves
+from anisotropy_api.settings import AccessSettings, reuse_solves
 
+from access_tokens import AUDIENCE, TEAM, key_for, token
 from conftest import needs_test_database
 from memory_store import MemoryStore
 
@@ -383,3 +384,19 @@ def test_no_answer_of_the_api_says_a_solve_was_reused_or_names_the_other_job(sit
     assert "a@example.com" not in said and str(first) not in said
     assert not [word for word in ("solve_key", "solve_reused", "reuse", "kept", "identical", "solves/") if word in said]
     assert set(ours["timings"]) == set(theirs["timings"]), "nor by a stage or a time the other does not have"
+
+
+@needs_test_database
+def test_people_who_share_a_solve_open_their_own_job_and_not_each_others(site, monkeypatch):
+    people = ["a@example.com", "b@example.com"]
+    ids = [plate(site, who) for who in people]
+    run_all(site, ids)
+    assert len(solves(site)) == 1
+    monkeypatch.setattr(app.state, "coupon_jobs", site.front, raising=False)
+    monkeypatch.setattr(app.state, "access_verifier", access.verifier(AccessSettings(TEAM, AUDIENCE), key_for=key_for), raising=False)
+    client = TestClient(app, headers={"X-Anisotropy-Actor": "test"}, follow_redirects=False)  # a file's answer is a link to the store
+    for who in people:
+        for job_id, owner in zip(ids, people, strict=True):
+            for path, given in ((f"/v1/coupon-jobs/{job_id}", 200), (f"/v1/coupon-jobs/{job_id}/files/fields", 307)):
+                answer = client.get(path, headers={access.HEADER: token(email=who)})
+                assert answer.status_code == (given if who == owner else 404), f"{who} asks for {owner}'s {path}"
