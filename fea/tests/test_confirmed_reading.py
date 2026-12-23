@@ -15,9 +15,9 @@ from anisotropy_fea import paths, places
 SOLVED = json.loads((paths.ROOT / "tests" / "fixtures" / "planner" / "reading-solved.json").read_text(encoding="utf-8"))
 
 
-def answers(name: str, tmp_path) -> list[float]:
+def answers(name: str, tmp_path, **changed) -> list[float]:
     values = tmp_path / "values.json"
-    values.write_text(json.dumps(SOLVED[name]["values"]), encoding="utf-8")
+    values.write_text(json.dumps({**SOLVED[name]["values"], **changed}), encoding="utf-8")
     done = subprocess.run([sys.executable, str(paths.ROOT / "fea" / "tools" / "studio_tool.py"), "--root", str(tmp_path / "none"), "--every-test", "live",
                            str(values), "--out", str(tmp_path)], capture_output=True, text=True, encoding="utf-8")
     assert done.returncode == 0, done.stderr
@@ -43,3 +43,20 @@ def test_a_sine_pressure_on_simply_supported_edges_gives_the_closed_form(tmp_pat
 def test_a_shear_flow_on_the_four_edges_gives_its_own_stress(tmp_path):
     (stress,) = answers("shear", tmp_path)
     assert stress == pytest.approx(20 / 0.04, rel=1e-3)  # lb/in over four plies of 0.01 in
+
+
+def test_an_edge_free_to_slide_along_itself_moves_a_thick_plate_and_hardly_a_thin_one(tmp_path):
+    """Why the card asks (ADR-0232 amendment 1): at a hundred times the thickness it may assume, at ten it may not."""
+    held = SOLVED["sine"]["values"]
+    side, box = held["length"], held["length"] * 1e-4
+    corners = [{"name": "Corner-A", "x0": 0, "x1": box, "y0": 0, "y1": box}, {"name": "Corner-B", "x0": side - box, "x1": side, "y0": 0, "y1": box}]
+    free = [{**s, "dofs": [3]} for s in held["supports"]] + [{"region": "Corner-A", "dofs": [1, 2]}, {"region": "Corner-B", "dofs": [2]}]
+
+    def moved(times: int) -> float:
+        ply = side / times / 4
+        folders = [tmp_path / f"{times}-{k}" for k in ("held", "free")]
+        for folder in folders:
+            folder.mkdir()
+        return answers("sine", folders[1], ply_thickness=ply, supports=free, regions=corners)[0] / answers("sine", folders[0], ply_thickness=ply)[0] - 1
+
+    assert 0 < moved(100) < 0.005 and moved(10) > 0.015

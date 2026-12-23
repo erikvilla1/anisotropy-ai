@@ -1,6 +1,6 @@
 # ADR-0232: A stated plate problem is read into fields that code checks and an engineer confirms, before anything is solved
 
-- Status: Proposed
+- Status: Proposed; since amendment 1 an edge that may slide along itself is asked about
 - Date: 2026-12-22
 - Decided by: Founder, 2026-12-21 (study how engineers word plate problems, then build the reader, then a card that shows the reading before it solves) and 2026-12-22 ("pause them until rebuilt notify me when ready", of the live plate problems) | Drafted by: Claude Code
 - Related: [ADR-0144](ADR-0144-one-planner-in-the-api-turns-an-engineers-sentence-into-a-plan-of-typed-tool-steps-the-server-checks-it-and-one-approval-applies-it-and-starts-the-run.md), [ADR-0163](ADR-0163-a-first-draft-of-a-part-is-made-from-one-sentence-the-model-picks-a-template-and-writes-its-sizes-as-typed-shape-changes-the-cad-page-shows-them-and-apply-sends-the-part-and-the-rest-of-the-sentence-to-fea.md), [ADR-0088](ADR-0088-the-model-proposes-rows-from-the-engineers-words-a-source-guard-keeps-what-the-message-writes-and-the-engineer-ticks-what-enters.md), [ADR-0185](ADR-0185-each-agent-the-api-asks-a-model-through-is-a-folder-of-files-its-instructions-and-tools-in-a-specialist-md-read-by-one-harness-narrowing-the-one-tool-list-never-adding-to-it.md), [ADR-0003](ADR-0003-reject-invalid-input.md), [ADR-0001](ADR-0001-deterministic-engine.md), `api/src/anisotropy_api/statement_reader.py`, `api/specialists/reader/`, `tests/assistant-questions/plate-reading.json`
@@ -89,3 +89,26 @@ can differ between two runs. That is why the engineer confirms it.
 
 The held-apart statements score under 95 % of fields after the general rules have been revised twice, or engineers confirm cards that
 turn out misread.
+
+## Amendment 1, 2026-12-23 (whether a simply supported edge can slide along itself is asked; not yet confirmed by the founder)
+
+**Context.** The record says that movement in the plane changes nothing with symmetric plies and a load across the plate. The first plate
+driven through the live card, a trial of our own, had its supports read as simply supported with that said on the card. The deflection
+and the ply stresses matched the exact answer to 0.1 %, and the shear through the thickness at two edges was 1.3 % and 3.6 % high.
+
+**Evidence.** Our plate solver, a square [0/90/90/0] plate under an even pressure and under a half sine wave each way:
+
+- A clamped edge, and movement across an edge: free or held give the same deflection and stresses to every digit printed. The words hold.
+- A simply supported edge that is free to slide along itself lets the plate twist there. Against an edge held along itself, the deflection
+  in the middle grows by 2.2 to 2.4 % at a side of 10 times the thickness, 1.3 to 1.4 % at 20, 0.5 % at 50, 0.2 % at 100, and the twisting stress at
+  the corner falls by 101, 89, 52 and 22 %. The words do not hold.
+
+**Options.** Keep assuming it free and say what it moves: the engineer may not see that an answer asked for depends on it. Assume it held,
+as textbook solutions do: this matches a textbook and may not match the engineer's part. Ask: one more click.
+
+**Decision.** Ask, where the statement does not say it, with two answers: held along its length (over the whole thickness), or free to
+slide. It is assumed free only where the shorter side is at least 100 times the thickness and all that is asked is a deflection, or a stress or strain
+along or across the axes or the fibres; the card then says that it moves these by about 1 % at most. The words for a clamped edge and for
+movement across an edge stay. What the model is told and the form it fills are unchanged.
+
+**Limits.** The figures are for one layup and one shape. A stress asked beside a corner of a thin plate can move by more than 1 %.

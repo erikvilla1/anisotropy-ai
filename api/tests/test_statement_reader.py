@@ -245,12 +245,30 @@ def test_places_a_range_a_number_with_no_unit_and_what_is_left_to_a_figure():
 
 
 def test_movement_in_the_plane_is_asked_only_where_it_changes_the_answer():
-    statement = "simply supported all round, [0/90]s, 3 kPa on top"
-    parts = {"supports": [support("all_edges", "simply supported all round")], "loads": [load("pressure", "3", "kPa", "3 kPa on top")]}
+    statement = "clamped all round, [0/90]s, 3 kPa on top"
+    parts = {"supports": [support("all_edges", "clamped all round", rotation="held")], "loads": [load("pressure", "3", "kPa", "3 kPa on top")]}
     bent = judged(statement, layups=[layup("[0/90]s")], **parts)["fields"]["supports"]
     assert bent["state"] == "assumed" and codes(bent) == {"in_plane_not_said"} and "changes nothing" in bent["flags"][0]["words"]
     coupled = judged(statement.replace("]s", "]"), layups=[layup("[0/90]")], **parts)["fields"]["supports"]
     assert coupled["state"] == "check" and codes(coupled) == {"in_plane_not_said"}
+
+
+def test_a_simple_support_that_may_slide_along_itself_is_asked_about_unless_the_answer_hardly_moves():
+    def seen(thick: str, what: tuple[str, str], choices: dict | None = None) -> dict:
+        statement = f"400 mm by 300 mm, {thick} mm thick, [0/90]s, simply supported all round, 3 kPa on top. Find it"
+        raw = reading(sizes=[size("length", "400", "mm", "400 mm by 300 mm"), size("width", "300", "mm", "400 mm by 300 mm"),
+                             size("thickness", thick, "mm", f"{thick} mm thick")], layups=[layup("[0/90]s")], loads=[load("pressure", "3", "kPa", "3 kPa on top")],
+                      supports=[support("all_edges", "simply supported all round")], asks=[ask(what[0], "Find it", component=what[1])])
+        shown, reasons = judge(raw, statement, choices)
+        assert reasons == []
+        return shown
+    assert seen("2", ("deflection", "not_said"))["fields"]["supports"]["state"] == "assumed"
+    for thick, what in (("20", ("deflection", "not_said")), ("2", ("stress", "xz")), ("2", ("reaction", "not_said"))):
+        shown = seen(thick, what)["fields"]["supports"]
+        assert shown["state"] == "check" and shown["flags"][0]["choice"]["key"] == "slides" and "nothing" not in shown["flags"][0]["words"]
+    held = seen("20", ("stress", "xz"), {"slides": "held"})
+    assert held["fields"]["supports"]["state"] == "assumed" and {k: held["setup"]["supports"][0][k] for k in ("along", "through")} == {"along": "held", "through": "yes"}
+    assert seen("20", ("stress", "xz"), {"slides": "free"})["setup"]["supports"][0]["along"] == "free"
 
 
 def test_an_edge_held_along_itself_is_held_through_the_thickness_unless_told_otherwise():
