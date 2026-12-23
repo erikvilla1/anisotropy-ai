@@ -17,7 +17,11 @@ before anything changes. You are given the sentence, the joint as it stands (its
 the joint's start with each adherend's thickness there, its adhesives, the load, the temperature change and the stations), the paths a description may
 state and the tools (each with what it does and the arguments it takes). The adherend the load comes in through carries the whole
 load at the joint's start and runs to its far end; the adherend the load leaves through has its tip at the joint's start and
-carries the whole load at the far end; the steps are numbered from the joint's start. Plan only what the sentence asks, in its
+carries the whole load at the far end; the steps are numbered from the joint's start. An adherend or an adhesive of
+the joint as it stands may carry called_in_the_sentence, the sentence's own words that are in its name: where a sentence that changes
+this joint points at one by those words and not by the load, that is the one it means. The page draws the adherend the load comes in
+through on the left and the other on the right, so left and right are those two unless the sentence or called_in_the_sentence says
+otherwise. Neither is asked about. Plan only what the sentence asks, in its
 order: a sentence that states the joint or any part of it in values is one describe step, first, its values each under its path,
 and only the values the sentence writes; whole is true when the sentence states a joint of its own rather than a change to the
 joint as it stands, and then nothing of the joint as it stands is kept. Then one answer for each question it asks about the

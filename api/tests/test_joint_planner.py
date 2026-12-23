@@ -102,6 +102,29 @@ def test_the_model_sees_the_joints_values_and_never_its_names():
         assert words in jp.SPECIALIST.instructions
 
 
+def test_the_sentences_own_words_say_which_adherend_and_adhesive_it_means():
+    """ADR-0184 amendment 25: a joint's names stay out of the view, and the words a sentence shares with one of them go in."""
+    table = held()
+    table["adherends"]["load_in"]["name"], table["adherends"]["load_out"]["name"] = "right laminate", "left laminate"
+    table["adhesives"].append({**table["adhesives"][0], "name": "film FM-300"})
+    called = lambda ask: [row.get("called_in_the_sentence") for part in (jp._held(table, ask),)  # noqa: E731
+                          for row in (*part["adherends"].values(), *part["adhesives"])]
+    assert called("G13 is 3.2 GPa in the Left one and 2.8 GPa in the right one") == [["right"], ["left"], None, None]
+    assert called("both laminates are 2 mm thick") == [None, None, None, None], "a word both names hold names neither"
+    assert called("the film's strength is 40 MPa and the paste's 28 MPa") == [None, None, ["paste"], ["film"]]
+    shown = json.dumps(jp.joint_view("the film is 0.2 mm thick", table))
+    assert "laminate\"" not in shown and "300" not in json.dumps(jp._held(table, "the film is 0.2 mm thick")), "only the sentence's own words"
+    # a letter or a number is a name only with the word before it: "a plate" is not plate A, nor a load of 300 the film FM-300
+    assert called("raise the load to 300 N/mm") == [None] * 4 and called("the FM 300 is 0.2 mm thick")[3] == ["fm", "fm 300"]
+    table["adherends"]["load_in"]["name"], table["adherends"]["load_out"]["name"] = "plate A", "plate B"
+    assert called("a load of 90 N/mm on a plate")[:2] == [None, None] and called("plate B is 3 mm thick")[:2] == [None, ["plate b"]]
+    # an order's word alone, or a name that is not text, names nothing
+    table["adherends"]["load_in"]["name"], table["adherends"]["load_out"]["name"] = "load in", None
+    assert called("put the load in at 90 N/mm")[:2] == [None, None]
+    for words in ("called_in_the_sentence", "on the left and the other on the right"):
+        assert words in " ".join(jp.SPECIALIST.instructions.split())
+
+
 # ------------------------------------------------------------------------------------------- the checks a plan passes
 
 def test_an_answer_says_what_its_question_asks_for_and_the_step_carries_it_to_the_page():
@@ -109,7 +132,7 @@ def test_an_answer_says_what_its_question_asks_for_and_the_step_carries_it_to_th
     ask = "How hard is the film worked at the two ends of each land?"
     out = checked(plan(step("answer", ask, question=ask, asks="stations")), ask)
     assert out.ok and out.steps[0]["change"] == {"asks": "stations"} and out.steps[0]["question"] == ask
-    assert out.steps[0]["line"] == "Answer: how hard is the film worked at the two ends of each land? (read as: the adhesive's shear stress at every station)"
+    assert out.steps[0]["line"] == "Answer: how hard is the film worked at the two ends of each land? (read as: the adhesive's shear stress along each step, its start and end included)"
     assert set(jp.ASKS_WORDS) == set(jp.JOINT_ASKS)
     for words in ("states nothing: it is an answer alone", "plan nothing, ask nothing"):
         assert words in jp.SPECIALIST.instructions
