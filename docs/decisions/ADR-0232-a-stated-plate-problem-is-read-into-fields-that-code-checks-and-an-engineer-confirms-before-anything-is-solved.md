@@ -67,8 +67,16 @@ The 15 statements kept apart were scored once by another thread, on the same day
 had lost its mark, so the setup held another number than the card showed. The others: a sandwich's face sheet or core taken for the
 plate or a ply, a percentage said to be no unit, one load listed twice, a letter that names a ply's material read as a count, and a test
 that asks nothing but reports what it measured. Each is now read in general, with a unit test and five more statements in the bank, which
-the real model read with 27 of 27 fields right (run 51136624009). The new score is added here when it is made. The 15 have been used once, so a second score of them shows that the fixes work and is no
-longer a score on statements never seen.
+the real model read with 27 of 27 fields right (run 51136624009).
+
+The same thread scored the 15 again on 2026-12-23 with those fixes in: 109 of 114 fields right, 95.6 %, over the mark; 10 of 15 with
+no miss. By field: size, 0° direction, loads and units 15 of 15 each, layup 14, supports 13, what is asked 14, stated places 2 of 2,
+material 6 of 7. The 15 had been used once by then, so this shows that the fixes work and is not a score on statements never seen. What
+was still missed: a clamping fixture's in-plane movement or its rotation left as not said (twice, shown as in doubt), a list of
+directions for a thin fabric face taken as the ply order without a doubt shown, and a strength test whose proposed answer was another
+quantity. The fifth is a modulus given apart for tension and compression, where the card shows both and asks; the scorer holds that
+right by hand, and it is counted as a miss here. One supports field was right in the first score and not in the second, so a reading
+can differ between two runs. That is why the engineer confirms it.
 
 ## Consequences
 
