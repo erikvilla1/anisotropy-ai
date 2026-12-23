@@ -55,14 +55,17 @@ STEPS: tuple[Tool, ...] = (
     _step("add_steps", "changes", "add_steps",
           "Add steps to the repair, each one more group of plies cut; a patch whose plies are listed needs the angles of the new "
           "plies.",
-          {"count": "how many steps, as written, in digits or a word", "angles": "the angles of the new plies as the sentence writes them, or null"},
-          draft="Steps added to a repair: count; and angles for the new plies where the patch's plies are listed."),
+          {"count": "how many steps, as written, in digits or a word", "angles": "the angles of the new plies as the sentence writes them, "
+                                                                                "one angle alone where it gives every ply the same one (\"all at 0 degrees\"), or null"},
+          draft="Steps added to a repair: count; and angles for the new plies where the patch's plies are listed, "
+                "one angle alone where the sentence gives every ply the same one (\"all at 0 degrees\")."),
     _step("remove_steps", "changes", "remove_steps", "Take steps away from the repair.",
           {"count": "how many steps, as written, in digits or a word"},
           draft="Steps taken away from a repair: count."),
     _step("set_steps", "changes", "set_steps", "Make the number of steps a given number.",
-          {"count": "the number of steps, as written", "angles": "the angles of any new plies as written, or null"},
-          draft="A repair's number of steps set: count."),
+          {"count": "the number of steps, as written", "angles": "the angles of any new plies as written, "
+                                                             "one angle alone where it gives every ply the same one (\"all at 0 degrees\"), or null"},
+          draft="A repair's number of steps set: count; and angles as for steps added, where that makes more steps than the template has."),
     _step("regroup", "changes", "regroup", "Group the same plies in steps of a given number of plies each.",
           {"count": "the plies in each step, as written"},
           draft="The repair's plies regrouped so each step has count plies."),
