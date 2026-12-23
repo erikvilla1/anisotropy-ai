@@ -53,7 +53,8 @@ COMPONENTS = ("x", "y", "xy", "z", "xz", "yz", "11", "22", "12", "13", "23", "al
 FACES = ("bottom", "top", "middle", "not_said")
 ORIGINS, HEIGHTS = ("corner", "center", "other", "not_said"), ("middle", "bottom", "top", "not_said")
 ASKS = ("deflection", "stress", "strain", "ply_stress", "ply_strain", "curvature", "stiffness", "laminate_constants", "thermal_expansion",
-        "thermal_resultants", "first_ply_failure", "failure_index", "failure_load", "buckling_load", "mode_shape", "frequency", "reaction", "load_to_apply", "other")
+        "thermal_resultants", "first_ply_failure", "failure_index", "failure_load", "buckling_load", "mode_shape", "frequency", "reaction", "load_to_apply",
+        "reliability", "other")
 NO_LOAD = frozenset({"stiffness", "laminate_constants", "thermal_expansion"})  # what a laminate has with no load on it
 HOWS = ("value", "plot", "compare", "find_load", "yes_no")
 GIVEN = ("words", "elsewhere", "name_only", "not_given")
@@ -678,8 +679,9 @@ class _Judge:
 
     def _away_from_shear(self) -> bool:
         """Whether all that is asked is a deflection, or a stress or strain that stretches: what an edge sliding along itself hardly moves."""
-        return bool(self.raw["asks"]) and all(e["quantity"] == "deflection" or (("stress" in e["quantity"] or "strain" in e["quantity"])
-                                                                               and e["component"] in ("x", "y", "11", "22")) for e in self.raw["asks"])
+        asks = [e for e in self.raw["asks"] if e["quantity"] != "reliability"]  # which asks for no value
+        return bool(asks) and all(e["quantity"] == "deflection" or (("stress" in e["quantity"] or "strain" in e["quantity"])
+                                                                               and e["component"] in ("x", "y", "11", "22")) for e in asks)
 
     def _in_plane_only(self) -> bool:
         """Whether every load pulls or shears the plate in its own plane and no question needs to know how its edges are held."""
@@ -837,7 +839,7 @@ class _Judge:
             in_ = f", in {entry['unit']}" if entry["unit"].strip() else ""
             how = {"plot": "Plot of ", "compare": "Comparison of ", "find_load": "Load to find: ", "yes_no": "Yes or no: "}.get(entry["how"], "")
             of = "" if entry["component"] in ("all", "not_said") else f" {entry['component']}"
-            text = f"{how}{entry['quantity'].replace('_', ' ')}{of}{at}{by}{in_}"
+            text = "how far the result can be trusted" if entry["quantity"] == "reliability" else f"{how}{entry['quantity'].replace('_', ' ')}{of}{at}{by}{in_}"
             shown.line(text[0].upper() + text[1:], entry["quote"])
             kept.append(dict(entry))
         for quote in self.raw["given_answers"]:

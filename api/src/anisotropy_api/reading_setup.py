@@ -297,6 +297,8 @@ class _Builder:
                 self.answer(ask["quote"].strip().rstrip(".?!") + "?", ask["quote"])
             elif kind in ("first_ply_failure", "failure_index", "failure_load"):
                 self.answer("Which ply fails first, and at what load?", ask["quote"])
+            elif kind == "reliability":  # one question the page knows, whatever the statement's words; a yes or no is answered as one
+                self.answer("Can this result be trusted?" if ask.get("how") == "yes_no" else "How far can this result be trusted?", ask["quote"])
             elif kind == "reaction":
                 self.answer("What is the reaction?", ask["quote"])
             else:
