@@ -132,10 +132,10 @@ answer, drawing and graph in the chat, and the pages the mockup's look.
 
 **Evidence.**
 - Every stored phrasing opens the same work as before. 447 sentences (the question banks' start and workspace questions, every eighth of the
-  coupon rewordings, the practice problems) were typed into the start screen as it was and into the opening conversation, once with no model
-  answering and once with one, in a window of 1440 by 900 and on a phone of 390 by 844: 1,788 sentences typed into each, and in none did
-  the page, the card, the words shown or the requests to the service differ. The answers of the service were played, so this compares the
-  pages and not the model.
+  coupon rewordings, the practice problems) were typed into the start screen as it was and into the opening conversation: once with no model
+  answering and once with one, in a window of 1440 by 900 and on a phone of 390 by 844, and in the window once more with a model that plans
+  without stages. That is 2,235 sentences typed into each, and in none did the page, the card, the words shown or the requests to the
+  service differ. The answers of the service were played, so this compares the pages and not the model.
 - `tests/browser/opening.spec.ts`: a question is answered in the opening chat, and the joint asked for next goes on as the same conversation
   through both views and a reload; a button of the chat that opens a part of the model shows the model; on a phone the chat fills the screen
   and the list opens over it. `tests/browser/workspace.spec.ts` opens and deletes from the list. `tests/work-view.test.ts` and
