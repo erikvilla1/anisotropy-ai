@@ -73,3 +73,22 @@ Option 3.
   server says is not this person's is never shown from a browser's copy.
 - Checked against the API run locally behind its sign-in check, two accounts and two browsers: `api/tests/two_accounts.py` with
   `CONVERSATIONS_LIVE=1` and `tests/browser/conversation.spec.ts`, 2 passed.
+
+## Amendment 1, 2026-12-23 (a project's page keeps its talk under the project's id, and two copies of a talk alone are joined; not yet confirmed by the founder)
+
+**Context.** The decision refuses a save on an older copy and merges nothing, because two sizes of one joint cannot both stand. A project's
+conversation holds no values, and one project is often open in two windows, its FEA page and its CAD page.
+
+**Decision.**
+- The coupon's and the plate's, the laminate's, the wing's and the part's chats, their CAD pages and the FEA start keep their talk with
+  the project they show (`ProjectTalk`). The project opened again, here or on another computer, opens with what was said.
+- Two copies of such a talk are joined by entry: what the server has first, then what only this page has. Nothing said is lost and
+  nothing is asked. A joint's or a patch's conversation is still refused and set aside.
+- On these pages a message comes back as a message, and a plan or a staged request comes back with its buttons only while it waits for the
+  engineer. Everything else comes back in the words it showed: its run and its results belong to the project, which has its own.
+- What a page says of itself (a greeting, the question for the next row) is not kept.
+- A wing asked about is kept as a project though none of its values was changed, so that its talk has a place.
+- A part deleted takes its talk along, on the server and in the browser.
+
+**Evidence.** `tests/conversation.test.ts` (two windows' words kept as one; what waits comes back); `tests/browser/conversation.spec.ts`
+(a coupon, a laminate and a wing, and the wing's CAD page going on with the same talk).

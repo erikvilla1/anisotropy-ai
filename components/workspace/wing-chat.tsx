@@ -1,6 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { askedBack, planWaits, requestWaits } from "@/lib/kept-plans";
+import { KeptEntryView, useKeptTalk, type KeptWordsEntry } from "./conversation";
 import { takeHandoff } from "@/lib/handoff";
 import { tabStorage } from "@/components/studio/project-context";
 import { ArrowUp, CircleAlert, MessagesSquare } from "lucide-react";
@@ -32,6 +34,8 @@ const PANEL_TITLES: Record<string, string> = {
 };
 
 type Entry =
+  /** said before the wing was opened again (ADR-0234), in the words it had */
+  | KeptWordsEntry
   | { id: number; role: "user"; text: string }
   | {
     id: number; role: "assistant"; message: string; said: WingSaid;
@@ -53,6 +57,9 @@ type Entry =
   /** a plan that could not be made, in the page's words */
   | { id: number; role: "problem"; title: string; text: string };
 
+/** Whether an entry comes back as it was: a message, or a plan or a request still waiting. */
+const goesOn = (e: Entry): boolean => e.role === "user" || (e.role === "plan" && planWaits(e.flow)) || (e.role === "request" && requestWaits(e.request, e.flows));
+
 /** The answer to words that only asked for a wing: the page they opened is it. */
 const OPENED: WingSaid = { kind: "opened", heading: "Wing analysis", lines: ["Say what to change in the wing shown here, or ask about it."], data: {} };
 
@@ -73,7 +80,7 @@ function planCheck(check: WingFeCheck | null, plan: Plan): WingFeCheck | null {
  * step 5) and shown on the plan's card, approved once; one change alone stays with the patterns and the Apply tap. What the patterns
  * cannot read is said plainly, with examples. */
 export function WingChat() {
-  const { apiBaseUrl, project, kept, wing, answer, stale, problem, replace, versions, adoptPlan, setProposals } = useWing();
+  const { apiBaseUrl, project, kept, keepProject, wing, answer, stale, problem, replace, versions, adoptPlan, setProposals } = useWing();
   const [entries, setEntries] = useState<Entry[]>([]);
   const [input, setInput] = useState("");
   const [model, setModel] = useState<AssistantInfo | null>(null);
@@ -107,6 +114,14 @@ export function WingChat() {
   const updateStageFlow = useCallback((id: number, n: number, change: (flow: KindFlow) => KindFlow) =>
     setEntries((list) => list.map((e) => (e.id === id && e.role === "request" && e.flows[n] ? { ...e, flows: { ...e.flows, [n]: change(e.flows[n]) } } : e))), []);
   const nextId = () => { next.current += 1; return next.current; };
+  const talk = useKeptTalk<Entry>("wing", entries, setEntries, { nextId, restore: (e) => (goesOn(e) ? e : null), words: (e) => !goesOn(e),
+    onRestored: (back) => {
+      planAsking.current = askedBack(back) ?? planAsking.current;
+      for (const e of back) if (e.role === "request" && movesOn(e.request)) void drive(e.id, e.request);
+    } });
+  // a wing asked about is work to come back to, though none of its values was changed
+  const begun = entries.some((e) => e.role === "user");
+  useEffect(() => { if (begun && !kept) keepProject(); }, [begun, kept, keepProject]);
 
   // what a stage's plan proposes and nobody has approved is drawn dashed on the model and the tree (ADR-0191 amendment 3), until the
   // stage is approved, set aside or the chat is left
@@ -428,13 +443,13 @@ export function WingChat() {
   }
 
   return (
-    <div className="wing-chat" data-testid="wing-chat">
+    <div className="wing-chat" data-testid="wing-chat" ref={talk}>
       {entries.length || planning ? (
         <div className="wing-chat-scroll" aria-live="polite" aria-relevant="additions">
-          {entries.map((e) => e.role === "user"
-            ? <div className="chat-user" key={e.id} ref={e.id === lastAsked ? newest : undefined}>{e.text}</div>
+          {entries.map((e) => e.role === "kept" ? <KeptEntryView key={e.id} kept={e.kept} /> : e.role === "user"
+            ? <div className="chat-user" key={e.id} data-entry={e.id} ref={e.id === lastAsked ? newest : undefined}>{e.text}</div>
             : (
-              <div className="chat-assistant" key={e.id} data-testid="wing-chat-answer" data-kind={e.role === "assistant" ? e.said.kind : e.role}>
+              <div className="chat-assistant" key={e.id} data-entry={e.id} data-testid="wing-chat-answer" data-kind={e.role === "assistant" ? e.said.kind : e.role}>
                 <span className="message-avatar" aria-hidden="true"><MessagesSquare size={15} /></span>
                 <div>
                   {e.role === "plan" ? (

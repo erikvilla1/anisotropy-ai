@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowUp, Boxes, MessagesSquare, Plus } from "lucide-react";
+import { KeptEntryView, useKeptTalk, type KeptWordsEntry } from "./conversation";
 import { putHandoff, takeHandoff } from "@/lib/handoff";
 import { MODEL_TREE } from "@/lib/model-tree";
 import { MAX_MESSAGE, answerGeneral, assistantInfo, designNamed, StudioError, type GeneralAnswer } from "@/lib/studio-api";
@@ -85,7 +86,8 @@ export function FeaStartStage() {
 
 type Entry =
   | { id: number; role: "user"; text: string }
-  | { id: number; role: "assistant"; title?: string; body: ReactNode; testId?: string };
+  | { id: number; role: "assistant"; title?: string; body: ReactNode; testId?: string }
+  | KeptWordsEntry;
 type NewEntry = Entry extends infer E ? E extends { id: number } ? Omit<E, "id"> : never : never;
 
 const QUESTIONS = ["What is a mesh convergence study?", "Why do the failure criteria give different answers?"];
@@ -107,6 +109,10 @@ export function FeaStartChat() {
   const add = useCallback((...items: NewEntry[]) => {
     setEntries((list) => [...list, ...items.map((item) => ({ ...item, id: nextId.current++ }) as Entry)]);
   }, []);
+
+  const handed = useRef<string | null>(null); // a message that opened other work: it heads the talk there, not here
+  const talk = useKeptTalk<Entry>("fea-start", entries, setEntries, { nextId: () => nextId.current++, restore: (e) => (e.role === "user" ? e : null), words: (e) => e.role !== "user",
+    skip: (e) => (e.role === "user" ? e.text === handed.current : e.role === "assistant" && e.testId === "fea-start-intro") });
 
   const offer = (target: WorkTarget, label = `Set up a ${TARGET_TITLES[target].toLowerCase()}`) => (
     target === "coupon" || target === "wing"
@@ -180,7 +186,7 @@ export function FeaStartChat() {
     // a part of the library goes whole to the part's page, whose agents state its shape (ADR-0215 amendment 5); a tab that keeps
     // nothing cannot hand it there, so the fixed words read it as before
     if (routed.route === "library-part") {
-      if (putPartStart(tabStorage(), { statement: text, file_base64: null })) { router.push(PART_HREF); return; }
+      if (putPartStart(tabStorage(), { statement: text, file_base64: null })) { handed.current = text; router.push(PART_HREF); return; }
       routed = routeStart(text);
     }
     switch (routed.route) {
@@ -189,9 +195,9 @@ export function FeaStartChat() {
         add({ role: "assistant", title, testId: "fea-start-private", body: <>{lines.map((line) => <p key={line}>{line}</p>)}</> });
         return;
       }
-      case "set-up": setUp(routed.kind, text); return;
+      case "set-up": handed.current = text; setUp(routed.kind, text); return;
       case "not-here": notHereYet(); return;
-      case "open": goTo(routed.target, carriedTo(routed.target, text), router.push); return; // nothing here is work yet: it opens at once
+      case "open": handed.current = text; goTo(routed.target, carriedTo(routed.target, text), router.push); return; // nothing here is work yet: it opens at once
       case "general": void ask(text, routed.named); return;
       case "library-part": return; // handed to the part's page above
     }
@@ -216,13 +222,13 @@ export function FeaStartChat() {
   useEffect(() => { body.current?.scrollTo({ top: body.current.scrollHeight, behavior: "smooth" }); }, [entries, asking]);
 
   return (
-    <section className="chat-pane" aria-label="FEA assistant" data-testid="fea-start-chat">
+    <section className="chat-pane" aria-label="FEA assistant" data-testid="fea-start-chat" ref={talk}>
       <div className="chat-pane-top">
         <span><span className="status-dot" /> FEA assistant</span>
       </div>
       <div className="chat-scroll" ref={body} aria-live="polite" aria-relevant="additions">
-        {entries.map((e) => e.role === "user" ? <div className="chat-user" key={e.id}>{e.text}</div> : (
-          <div className="chat-assistant" key={e.id} data-testid={e.testId}>
+        {entries.map((e) => e.role === "kept" ? <KeptEntryView key={e.id} kept={e.kept} /> : e.role === "user" ? <div className="chat-user" key={e.id} data-entry={e.id}>{e.text}</div> : (
+          <div className="chat-assistant" key={e.id} data-entry={e.id} data-testid={e.testId}>
             <span className="message-avatar" aria-hidden="true"><MessagesSquare size={15} /></span>
             <div>{e.title ? <h4>{e.title}</h4> : null}{e.body}</div>
           </div>

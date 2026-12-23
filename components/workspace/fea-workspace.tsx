@@ -12,6 +12,7 @@ import { putHandoff } from "@/lib/handoff";
 import { TowStage } from "@/components/studio/tow-stage";
 import { isTow } from "@/lib/studio-tow";
 import { feaKind, workspace } from "@/lib/workspaces";
+import { ProjectTalk } from "./conversation";
 import { FeaRail } from "./fea-rail";
 import { FeaStartChat, FeaStartRail, FeaStartStage } from "./fea-start";
 import { goTo } from "./go-to";
@@ -79,7 +80,7 @@ function FeaColumns({ apiBaseUrl, onSwitch }: { apiBaseUrl: string; onSwitch: (t
         // the model tree says the setup tab by tab (ADR-0111), so its view gives the model the room the summary strip took
         : isTow(form) && allTests ? <TowStage /> : allTests ? <><CouponSpec form={form} /><CouponStudio apiBaseUrl={apiBaseUrl} /></>
         : <CouponStudio apiBaseUrl={apiBaseUrl} />}
-      assistant={blank ? <FeaStartChat /> : <CouponChat apiBaseUrl={apiBaseUrl} onSwitch={switchTo} />}
+      assistant={<ProjectTalk apiBaseUrl={apiBaseUrl} kind="fea" id={project.id}>{blank ? <FeaStartChat /> : <CouponChat apiBaseUrl={apiBaseUrl} onSwitch={switchTo} />}</ProjectTalk>}
       report={<ReportView />}
     />
     </ReportsProvider>

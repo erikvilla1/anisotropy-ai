@@ -3,7 +3,7 @@
 import { createContext, Fragment, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from "react";
 import { MessagesSquare } from "lucide-react";
 import {
-  bringLegacy, ConversationKeeper, copies, dropCopy, lastOf, openConversation, saidIn, sendLeftovers, setLast, StoreError,
+  bringLegacy, ConversationKeeper, copies, dropCopy, keepEarly, lastOf, openConversation, openTalk, saidIn, sendLeftovers, setLast, StoreError,
   type Block, type ConversationCopy, type ConversationKind, type ConversationListed, type KeptEntry, type KeptState, type Where,
 } from "@/lib/conversation";
 import { handoffWaits } from "@/lib/handoff";
@@ -41,6 +41,13 @@ export type ConversationValue = {
 };
 
 const ConversationContext = createContext<ConversationValue | null>(null);
+/** What a chat needs to keep its talk, whether of a conversation with its own values or of a project. */
+type Talk = Pick<ConversationValue, "keepTalk" | "talk" | "beforeLeaving"> & {
+  opened: { id: string } | null;
+  /** Takes what is said before the talk has been read, where the page may be used by then. */
+  keepEarly?(entries: KeptEntry[]): void;
+};
+const TalkContext = createContext<Talk | null>(null);
 
 /** What the address says for a conversation that holds nothing yet, so the page does not go back to the last one. */
 const A_NEW_ONE = "new";
@@ -146,10 +153,59 @@ export function ConversationProvider({ apiBaseUrl, kind, legacy, begins, childre
     opened: page.opened, kept, notice, list, readList, open, remove, id, href, keepValues, keepTalk, talk, beforeLeaving,
   }), [page.opened, kept, notice, list, readList, open, remove, id, href, keepValues, keepTalk, talk, beforeLeaving]);
 
-  return <ConversationContext.Provider value={value}><Fragment key={page.turn}>
+  return <ConversationContext.Provider value={value}><TalkContext.Provider value={value}><Fragment key={page.turn}>
     {/* nothing is typed into the example while the conversation is looked for: it would be lost to what is found */}
     <div className="conv-page" inert={!page.opened}>{children}</div>
-  </Fragment></ConversationContext.Provider>;
+  </Fragment></TalkContext.Provider></ConversationContext.Provider>;
+}
+
+/** The open project's keepers, by id, so that a project deleted takes its talk along. */
+const keepers = new Map<string, ConversationKeeper>();
+/** The project was deleted, and the server its conversation with it: nothing of the talk is kept here either. */
+export function forgetTalk(id: string): void {
+  keepers.get(id)?.forget();
+  dropCopy(browserStorage(), id);
+}
+
+/** Keeps the talk of a project's page with the project (ADR-0234): the conversation has the project's id, so the project opened on any
+ * computer opens with what was said, and the project's FEA and CAD pages share it. `id` is null while the page's work is no project yet;
+ * what was said before joins the talk once it is one. The project keeps its own values. */
+export function ProjectTalk({ apiBaseUrl, kind, id, children }: { apiBaseUrl: string; kind: ConversationKind; id: string | null; children: ReactNode }) {
+  const at = useMemo<Where>(() => ({ store: conversationStore(apiBaseUrl), storage: browserStorage(), writer: WRITER, makeId }), [apiBaseUrl]);
+  const [open, setOpen] = useState<ConversationKeeper | null>(null);
+  const leaving = useRef(new Set<() => void>());
+
+  useEffect(() => {
+    if (!id) return;
+    let current = true;
+    let keeper: ConversationKeeper | null = null;
+    void openTalk(id, kind, at).then((found) => {
+      if (!current) return;
+      keeper = new ConversationKeeper(found.copy, at, found.where, () => {});
+      keepers.set(id, keeper);
+      setOpen(keeper);
+      if (found.where !== "browser") void sendLeftovers(kind, id, at);
+    });
+    const flush = () => { for (const keep of leaving.current) keep(); keeper?.flush(); };
+    const hidden = () => { if (document.visibilityState === "hidden") flush(); };
+    window.addEventListener("pagehide", flush);
+    document.addEventListener("visibilitychange", hidden);
+    return () => {
+      current = false;
+      window.removeEventListener("pagehide", flush);
+      document.removeEventListener("visibilitychange", hidden);
+      keeper?.end();
+      if (keeper && keepers.get(id) === keeper) keepers.delete(id);
+    };
+  }, [at, kind, id]);
+
+  const mine = open && open.copy.id === id ? open : null; // never the talk of the project before this one
+  const beforeLeaving = useCallback((keep: () => void) => { leaving.current.add(keep); return () => { leaving.current.delete(keep); }; }, []);
+  const value = useMemo<Talk>(() => ({
+    opened: mine ? { id: mine.copy.id } : null, keepTalk: (entries) => mine?.keepTalk(entries), talk: () => mine?.copy.entries ?? [], beforeLeaving,
+    keepEarly: (entries) => { if (id) keepEarly(id, kind, entries, at); },
+  }), [mine, beforeLeaving, id, kind, at]);
+  return <TalkContext.Provider value={value}>{children}</TalkContext.Provider>;
 }
 
 export function useConversation(): ConversationValue {
@@ -181,18 +237,21 @@ export function useKeptTalk<E extends PageEntry>(page: string, entries: E[], set
   skip?: (entry: E) => boolean;
   onRestored?: (entries: E[]) => void;
 }) {
-  const { opened, keepTalk, talk, beforeLeaving } = useConversation();
+  const found = useContext(TalkContext);
+  if (!found) throw new Error("useKeptTalk outside a ConversationProvider or a ProjectTalk");
+  const { opened, keepTalk, keepEarly: early, talk, beforeLeaving } = found;
   const root = useRef<HTMLDivElement>(null);
   const known = useRef(new Map<number, KeptEntry>()); // each entry as last kept, by its number on this page
-  const restored = useRef(false);
+  const restored = useRef<string | null>(null); // the conversation whose talk was put back
   const latest = useRef({ entries, how });
   latest.current = { entries, how };
 
   useEffect(() => {
-    if (!opened || restored.current) return;
-    restored.current = true;
+    if (!opened || restored.current === opened.id) return;
+    restored.current = opened.id;
     const { nextId, restore, onRestored } = latest.current.how;
-    const back = talk().map((kept): E => {
+    const here = new Set([...known.current.values()].map((e) => e.id)); // said on this page before the talk was read
+    const back = talk().filter((kept) => !here.has(kept.id)).map((kept): E => {
       const id = nextId();
       known.current.set(id, kept);
       let entry: E | null = null;
@@ -207,9 +266,10 @@ export function useKeptTalk<E extends PageEntry>(page: string, entries: E[], set
 
   const element = useRef<HTMLDivElement | null>(null);
   const keep = useCallback(() => {
-    if (!restored.current) return;
+    const read = opened !== null && restored.current === opened.id;
+    if (!read && !early) return;
     const { entries: now, how: { words, skip } } = latest.current;
-    keepTalk(now.filter((e) => !skip?.(e)).map((e) => {
+    const said = now.filter((e) => !skip?.(e)).map((e) => {
       const before = known.current.get(e.id);
       if (e.role === "kept") return (e as unknown as KeptWordsEntry).kept;
       const shown = (root.current ?? element.current)?.querySelector(`[data-entry="${e.id}"]`);
@@ -219,11 +279,11 @@ export function useKeptTalk<E extends PageEntry>(page: string, entries: E[], set
         ...(words?.(e) ? {} : { state }) };
       known.current.set(e.id, kept);
       return kept;
-    }));
-  }, [keepTalk, page]);
+    });
+    if (read) keepTalk(said); else early?.(said);
+  }, [opened, keepTalk, early, page]);
 
   useEffect(() => {
-    if (!restored.current) return;
     const timer = window.setTimeout(keep, 300);
     return () => window.clearTimeout(timer);
   }, [entries, keep]);

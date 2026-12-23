@@ -1,6 +1,7 @@
 "use client";
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { forgetTalk } from "./conversation";
 import { isStepName, NOT_A_STEP_NAME } from "@/lib/step-file";
 import {
   drawPart, redrawPart,
@@ -411,6 +412,7 @@ export function PartProvider({ apiBaseUrl, children }: { apiBaseUrl: string; chi
     } catch (error) {
       return error instanceof StudioError ? error.message : "The project could not be deleted. Try again.";
     }
+    forgetTalk(keptAs);
     opened.current += 1;
     if (polling.current !== null) window.clearTimeout(polling.current);
     setFile(null); setRead(null); setSetup(EMPTY_PART_SETUP); setCheck(null); setTouched(null); setSources({}); setProposals([]); setKeptAs(null);

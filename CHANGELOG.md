@@ -5,6 +5,7 @@ Notable changes, newest first. Dates are YYYY-MM-DD. Engine versions follow `eng
 ## [Unreleased]
 
 ### Added
+- What was said on a coupon, a plate, a laminate, a wing or a part comes back with its project after a reload and on another computer, and a project's FEA and CAD pages share one talk (ADR-0234 amendment 1, proposed).
 - A bonded joint or a patch repair is kept with its conversation (ADR-0234, proposed): what was said and its values come back after a reload and on another computer, each conversation has its own, and past ones are opened or deleted from the chat's head.
 - The server keeps conversations (ADR-0234, proposed): `/v1/conversations` holds what was said on a workspace page with the joint or the patch it is about, to the person who had it alone; a page with an older copy is refused instead of writing over a newer one. The pages use it in the changes that follow.
 - A plate problem typed at the start box is first shown as it was read, before anything is solved (ADR-0233, proposed): the plate drawn with its supports, loads and 0° direction, its plies, and each field beside the words it came from, with what is assumed or missing marked and settled by a pick or in words. One Confirm sets the plate up, runs it and answers each question at its place.

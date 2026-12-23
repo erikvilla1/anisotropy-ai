@@ -169,6 +169,15 @@ export const SET_ASIDE = "This conversation was changed in another window. What 
 const fromServer = (read: ConversationRead): ConversationCopy => ({ id: read.id, kind: read.kind, name: read.name, values: read.content.values ?? null,
   entries: readEntries(read.content.entries), revision: read.revision, writer: read.writer, unsent: false, at: read.updated_at });
 
+/** A project keeps its own values, so its conversation is the talk alone. */
+const talkAlone = (kind: ConversationKind): boolean => kind !== "joint" && kind !== "repair";
+/** Two copies of a talk as one: what the first has, then what only the second has, each entry as the second last kept it. */
+export function joined(theirs: readonly KeptEntry[], mine: readonly KeptEntry[]): KeptEntry[] {
+  const held = new Map(mine.map((e) => [e.id, e]));
+  const first = theirs.map((e) => held.get(e.id) ?? e), known = new Set(theirs.map((e) => e.id));
+  return [...first, ...mine.filter((e) => !known.has(e.id))];
+}
+
 /** The conversation of an id: the server's, unless this browser holds changes made on it that were never sent. `gone` when there is none of
  * this person's, `down` when nobody could say; a copy the server no longer gives is never shown, since another person may be signed in here now. */
 async function load(id: string, kind: ConversationKind, at: Where): Promise<Opened | "gone" | "down"> {
@@ -185,6 +194,9 @@ async function load(id: string, kind: ConversationKind, at: Where): Promise<Open
   if (read.kind !== kind) return "gone";
   if (held?.unsent && (held.revision === read.revision || held.writer === read.writer)) {
     return { copy: { ...held, revision: read.revision }, where: "account", notice: null };
+  }
+  if (held?.unsent && talkAlone(kind)) { // no values to stand against each other: what was said in both is kept
+    return { copy: { ...fromServer(read), entries: joined(readEntries(read.content.entries), held.entries), unsent: true }, where: "account", notice: null };
   }
   let notice: string | null = null;
   if (held?.unsent) { // changed here and elsewhere: neither is lost, and which stands is the engineer's to say
@@ -218,6 +230,19 @@ export async function openConversation(kind: ConversationKind, how: { asked: str
     const local = copies(at.storage, kind)[0];
     return local ? { copy: local, where: "browser", notice: null } : fresh();
   }
+}
+
+/** The conversation about a project, which has the project's id: what is kept of it, or an empty one. */
+export async function openTalk(id: string, kind: ConversationKind, at: Where): Promise<Opened> {
+  const found = await load(id, kind, at);
+  return typeof found === "string" ? { copy: newCopy(kind, at.writer, () => id), where: "new", notice: null } : found;
+}
+
+/** What is said of a project before its conversation has been read, kept in this browser so that a page left meanwhile loses nothing. */
+export function keepEarly(id: string, kind: ConversationKind, entries: KeptEntry[], at: Where): void {
+  if (!entries.some((e) => e.role === "user")) return;
+  const held = readCopy(at.storage, id) ?? newCopy(kind, at.writer, () => id);
+  writeCopy(at.storage, { ...held, entries: joined(held.entries, entries), name: held.name || firstWords(entries), writer: at.writer, unsent: true, at: new Date().toISOString() });
 }
 
 // ---------------------------------------------------------------------------------------------------------------- keeping it
@@ -265,6 +290,7 @@ export class ConversationKeeper {
   private sending = false;
   private failures = 0;
   private ended = false;
+  private others: KeptEntry[] = []; // said in another window since this page opened, which this page does not show
 
   constructor(public copy: ConversationCopy, private at: Where, where: Opened["where"], private onState: (state: KeptState, copy: ConversationCopy) => void) {
     this.state = where;
@@ -283,7 +309,8 @@ export class ConversationKeeper {
   }
 
   /** The talk as it now stands. What a page says unasked begins no conversation. */
-  keepTalk(entries: KeptEntry[]): void {
+  keepTalk(shown: KeptEntry[]): void {
+    const entries = this.others.length ? joined(this.others, shown) : shown;
     if (!this.begun && !entries.some((e) => e.role === "user" || e.role === "plan" || e.role === "request")) return;
     if (JSON.stringify(entries) === JSON.stringify(this.copy.entries)) return;
     this.change({ entries });
@@ -356,12 +383,26 @@ export class ConversationKeeper {
     } catch (error) {
       const fault = error instanceof StoreError ? error.fault : "down";
       const here = this.writeLocal();
+      if (fault === "moved" && talkAlone(this.copy.kind)) { await this.join(); return; }
       if (fault === "moved") { this.say("elsewhere"); return; }
       this.say(here ? "browser" : "nowhere");
       if (fault === "down" && !this.ended) { this.sendSoon(RETRY_MS[Math.min(this.failures, RETRY_MS.length - 1)]); this.failures += 1; }
     } finally {
       this.sending = false;
     }
+  }
+
+  /** Another window said something in this project's talk since: both are kept, and saved again as one. */
+  private async join(): Promise<void> {
+    try {
+      const read = await this.at.store.get(this.copy.id);
+      const mine = new Set(this.copy.entries.map((e) => e.id));
+      const theirs = readEntries(read.content.entries);
+      this.others = theirs.filter((e) => !mine.has(e.id));
+      this.copy = { ...this.copy, entries: joined(theirs, this.copy.entries), revision: read.revision };
+      if (!this.ended) this.sendSoon(SAVE_MS);
+    } catch { /* it is joined when the project is next opened */ }
+    this.say(this.writeLocal() ? "browser" : "nowhere");
   }
 }
 

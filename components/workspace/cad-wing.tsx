@@ -8,6 +8,7 @@ import { markedRows } from "@/lib/cad-shape";
 import { lengthText, percentText, sizeOf, summaryRows, summaryWords, typedAt, typedChange, wingApplicable, wingDragChange, wingHandles, wingJudgedWords, wingSendHeld,
   wingSketch, wingWords, type WingRib, type WingShapeChange, type WingShapeMap, type WingSize } from "@/lib/cad-wing";
 import { WING_HREF, workspace } from "@/lib/workspaces";
+import { ProjectTalk } from "./conversation";
 import { CanvasShell } from "./canvas-shell";
 import { Slot, useCanvasSlots } from "./canvas-slots";
 import { WingCadChat } from "./cad-wing-chat";
@@ -50,7 +51,7 @@ export function WingCadWorkspace({ apiBaseUrl }: { apiBaseUrl: string }) {
 }
 
 function WingCadColumns() {
-  const { wing, setValue } = useWing();
+  const { apiBaseUrl, project, kept, wing, setValue } = useWing();
   return (
     <CanvasShell
       keepTree
@@ -59,7 +60,7 @@ function WingCadColumns() {
       status={<WingCadStatus />}
       tree={<WingCadRail />}
       stage={<WingCadStage />}
-      assistant={<WingCadChat />}
+      assistant={<ProjectTalk apiBaseUrl={apiBaseUrl} kind="wing" id={kept ? project.id : null}><WingCadChat /></ProjectTalk>}
     />
   );
 }

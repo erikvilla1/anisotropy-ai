@@ -1,6 +1,6 @@
 /** What a plan's card and a staged request go on with when their conversation is opened again (ADR-0234). Pure, so
  * `tests/conversation.test.ts` holds it. */
-import type { AgentRequest } from "./agent-requests";
+import { currentStage, movesOn, type AgentRequest } from "./agent-requests";
 import type { KindFlow } from "./plan-kinds";
 
 /** The words of a plan whose approval the page never heard the end of: it may have gone through on the server. */
@@ -23,4 +23,16 @@ export function askedBack(entries: readonly Asked[]): string | null {
   if (last?.role === "plan" && last.flow?.plan.state === "question") return last.flow.plan.ask;
   if (last?.role === "request" && last.request?.state === "question") return last.request.ask;
   return null;
+}
+
+/** Whether a plan's card still waits for the engineer, so that it comes back with its buttons on a project's page. One approved, set
+ * aside or refused is shown in the words it had: its run belongs to the project and is followed there. */
+export const planWaits = (flow: { stage: string; plan: { state: string } }): boolean =>
+  flow.stage === "proposed" && (flow.plan.state === "proposed" || flow.plan.state === "question");
+
+/** The same of a request worked as stages: its next stage is still to be asked for, or waits for the engineer. */
+export function requestWaits(request: AgentRequest, flows: Record<number, { stage: string }>): boolean {
+  if (request.state === "question" || movesOn(request)) return true;
+  const flow = request.state === "waiting" ? flows[currentStage(request)?.n ?? -1] : undefined;
+  return request.state === "waiting" && (!flow || flow.stage === "proposed");
 }

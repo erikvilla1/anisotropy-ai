@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  beginWith, bringLegacy, ConversationKeeper, copies, COPIES_KEPT, firstWords, fitted, lastOf, newCopy, NOT_NOW, NOT_YOURS, openConversation, readCopy, saidIn, SAVE_MS, sendLeftovers,
+  beginWith, bringLegacy, ConversationKeeper, copies, COPIES_KEPT, firstWords, fitted, joined, lastOf, newCopy, NOT_NOW, NOT_YOURS, openConversation, openTalk, readCopy, saidIn, SAVE_MS, sendLeftovers,
   SET_ASIDE, setLast, StoreError, writeCopy, type ConversationCopy, type ConversationRead, type ConversationStore, type KeptEntry, type KeptState, type StorageLike, type StoreFault, type Where,
 } from "../lib/conversation";
-import { askedBack, closedWhileApproved, flowBack } from "../lib/kept-plans";
+import { askedBack, closedWhileApproved, flowBack, planWaits, requestWaits } from "../lib/kept-plans";
+import type { AgentRequest } from "../lib/agent-requests";
 import type { KindFlow } from "../lib/plan-kinds";
 
 /** Conversations as the API keeps them (api/tests/test_conversations.py holds the API to the same): one person's, a save on an older
@@ -154,6 +155,25 @@ test("a conversation the server does not give is never shown from this browser's
   assert.equal(readCopy(here, id), null);
 });
 
+test("a project's talk has the project's id, and what two windows say in it is kept as one", async () => {
+  const server = new Server(), here = new Box(), there = new Box();
+  const a = where(server, here, "a"), b = where(server, there, "b");
+  const one = keeperOf((await openTalk("p1", "wing", a)).copy, a), two = keeperOf((await openTalk("p1", "wing", b)).copy, b);
+  assert.equal(one.keeper.copy.id, "p1");
+  one.keeper.keepTalk([user("from a", "e1")]);
+  await settled();
+  two.keeper.keepTalk([user("from b", "e2")]); // on a copy older than a's
+  await settled(); await settled();
+  const words = () => (server.rows.get("p1")!.content.entries as KeptEntry[]).map((e) => e.id);
+  assert.deepEqual([words(), two.states.at(-1)], [["e1", "e2"], "account"]);
+  two.keeper.keepTalk([user("from b", "e2"), user("more", "e3")]); // the page shows its own; the other's stays
+  await settled();
+  assert.deepEqual(words(), ["e1", "e2", "e3"]);
+  one.keeper.end(); two.keeper.end();
+  assert.deepEqual((await openTalk("p1", "wing", where(server, here, "c"))).copy.entries.map((e) => e.id), ["e1", "e2", "e3"]);
+  assert.deepEqual(joined([user("old", "e1")], [user("new", "e1"), user("x", "e4")]).map((e) => e.said[0]), [{ kind: "text", text: "new" }, { kind: "text", text: "x" }]);
+});
+
 test("while the server keeps no records the conversation is kept in the browser, and one with no room says so", async () => {
   const server = new Server();
   server.fault = "off";
@@ -229,6 +249,15 @@ test("a plan goes on as it stood: an answer being worked is worked again, and an
   assert.equal(flowBack({ ...flow, stage: "approved" }, "joint").stage, "approved");
   assert.equal(askedBack([{ role: "user" }, { role: "plan", flow }]), "Make it 40");
   assert.equal(askedBack([{ role: "plan", flow }, { role: "assistant" }]), null);
+});
+
+test("on a project's page a plan or a request comes back with its buttons only while it waits for the engineer", () => {
+  assert.ok(planWaits({ stage: "proposed", plan: { state: "proposed" } }) && planWaits({ stage: "proposed", plan: { state: "question" } }));
+  assert.ok(!planWaits({ stage: "approved", plan: { state: "approved" } }) && !planWaits({ stage: "proposed", plan: { state: "refused" } }));
+  const waiting = { state: "waiting", stages: [{ n: 1, state: "waiting", onlyReads: false }] } as unknown as AgentRequest;
+  assert.ok(requestWaits(waiting, { 1: { stage: "proposed" } }));
+  assert.ok(!requestWaits(waiting, { 1: { stage: "approved" } }), "its run is the project's to follow");
+  assert.ok(!requestWaits({ ...waiting, state: "done" } as unknown as AgentRequest, {}));
 });
 
 test("an entry's words are read as headings, lines, items and rows, without its buttons and drawings", () => {

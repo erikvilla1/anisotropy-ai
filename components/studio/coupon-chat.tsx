@@ -51,6 +51,8 @@ import { takeConfirmed } from "@/lib/reading";
 import { hasWork, isUuid, projectOfRecord, uploadOf } from "@/lib/project-store";
 import { saysMore, TARGET_TITLES } from "@/lib/work-intent";
 import { SwitchAsk } from "@/components/workspace/switch-ask";
+import { KeptEntryView, useKeptTalk, type KeptWordsEntry } from "@/components/workspace/conversation";
+import { planWaits, requestWaits } from "@/lib/kept-plans";
 import { tabStorage, useProject } from "./project-context";
 import { resultsOnPage } from "./use-imported-model";
 import { runWhen } from "@/lib/run-history";
@@ -69,6 +71,7 @@ const WorkingSteps = dynamic(() => import("./working-steps").then((module) => mo
 /** `stage` marks an entry said while an imported model or a past run had the stage: the conversation about what is shown, which is all
  * the chat shows while it is (ADR-0109 amendment 1). */
 type Entry = { stage?: boolean } & (
+  | KeptWordsEntry // said before the project was opened again (ADR-0234), in the words it had
   | { id: number; role: "user"; text: string }
   | { id: number; role: "assistant"; kind: "text"; title?: string; body?: ReactNode; tone?: "problem" }
   | { id: number; role: "assistant"; kind: "ask"; step: ChatStep | "reopen" }
@@ -102,6 +105,9 @@ type Entry = { stage?: boolean } & (
 type Switchable = "laminate" | "cad" | "wing";
 /** The project's own cards: a question, a check, a run and its results, a proposal, a plan. Their buttons act on the project. */
 const PROJECT_KINDS = new Set(["ask", "check", "job", "result", "proposal", "plan", "request", "suggestion"]);
+const PICKED_UP = "Picked up where you left off";
+/** Whether an entry comes back as it was when the project is opened again (ADR-0234): a message, or a plan or a request still waiting. */
+const goesOn = (e: Entry): boolean => e.role === "user" || (e.role === "assistant" && ((e.kind === "plan" && planWaits(e.flow)) || (e.kind === "request" && requestWaits(e.request, e.flows))));
 type Without<T> = T extends unknown ? Omit<T, "id"> : never;
 type NewEntry = Without<Entry>;
 
@@ -260,6 +266,18 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
     setEntries((list) => [...list, ...made]);
     return made;
   }, []);
+  const talk = useKeptTalk<Entry>("coupon", entries, setEntries, { nextId: () => nextId.current++, restore: (entry) => (goesOn(entry) ? entry : null), words: (entry) => !goesOn(entry),
+    skip: (e) => e.role === "assistant" && (e.kind === "ask" || e.kind === "switch" || (e.kind === "text" && e.title === PICKED_UP)),
+    onRestored: (back) => {
+      for (const e of back) {
+        if (e.role !== "assistant") continue;
+        if (e.kind === "plan" && e.flow.plan.state === "proposed") setProposed(planDrawing(e.flow.plan));
+        if (e.kind === "request" && movesOn(e.request)) void drive(e.id, e.request);
+      }
+      const last = back.at(-1);
+      if (last?.role === "assistant" && last.kind === "plan" && last.flow.plan.state === "question") planAsking.current = last.flow.plan.ask;
+      if (last?.role === "assistant" && last.kind === "request" && last.request.state === "question") planAsking.current = last.request.ask;
+    } });
   const ask = useCallback((step: ChatStep | "reopen") => {
     const [entry] = add({ role: "assistant", kind: "ask", step });
     setActive(entry.id);
@@ -288,7 +306,7 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
     }
     const tensionRows = ["library", "ply_1", "own_name"].some((key) => (start[key] ?? "").trim()); // the tension screen names the test itself
     if (simpleRef.current ? tensionRows : start.test) {
-      add({ role: "assistant", kind: "text", stage: false, title: restored ? "Picked up where you left off" : "Picked up from the panels", // the project's, also when a past run opens with the page
+      add({ role: "assistant", kind: "text", stage: false, title: restored ? PICKED_UP : "Picked up from the panels", // the project's, also when a past run opens with the page
         body: <p>Your inputs are kept. Here is what is still needed.</p> });
       proceed(start);
       return;
@@ -1931,7 +1949,8 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
     // questions, checks, runs and proposals) and what was said before wait behind it, since their buttons would act on the project, not on
     // what is shown (ADR-0109 amendment 1)
     if (shown.readOnly && (!entry.stage || (entry.role === "assistant" && PROJECT_KINDS.has(entry.kind)))) return null;
-    if (entry.role === "user") return <div className="chat-user" key={entry.id}>{entry.text}</div>;
+    if (entry.role === "kept") return <KeptEntryView key={entry.id} kept={entry.kept} />;
+    if (entry.role === "user") return <div className="chat-user" key={entry.id} data-entry={entry.id}>{entry.text}</div>;
     let content: ReactNode;
     if (entry.kind === "ask") {
       const q = QUESTIONS[entry.step];
@@ -1995,7 +2014,7 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
     }
     else content = resultMessage(entry.job);
     return (
-      <div className="chat-assistant" key={entry.id}>
+      <div className="chat-assistant" key={entry.id} data-entry={entry.id}>
         <span className="message-avatar" aria-hidden="true"><MessagesSquare size={15} /></span>
         <div>{content}</div>
       </div>
@@ -2007,7 +2026,7 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
   const onPlateNow = plateNow && !!model?.proposes; // looser words are read by a model only
   const hereNow = plateNow ? here() : [];
   return (
-    <section className="chat-pane" aria-label="FEA assistant" data-testid="coupon-chat">
+    <section className="chat-pane" aria-label="FEA assistant" data-testid="coupon-chat" ref={talk}>
       <div className="chat-pane-top">
         <span><span className="status-dot" /> FEA assistant <span className="chat-tag" data-testid="chat-kind">{TARGET_TITLES.coupon}</span></span>
         <span>
