@@ -124,4 +124,5 @@ then had to know it by a pattern of those words (`asksTrust`), and a wording out
 can this result be trusted?" or, for a yes or no, "Can this result be trusted?", with the statement's words as its quote. The page's
 answer is unchanged, and no model is asked for it. Such a question asks for no value, so it does not decide whether a support is asked about (amendment 1).
 
-**Evidence.** Two statements added to the reader's bank, not asked of the real model yet.
+**Evidence.** Two statements added to the reader's bank. The real model read both as meant, and ten older ones as before: 79 of 79 fields
+right for $0.27 (2026-12-23, Assistant check run 51450000133).
