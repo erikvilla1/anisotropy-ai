@@ -353,6 +353,13 @@ function expectFadeToBlack(before: Frame[], left: number, pressed: number) {
   expect(fade.length).toBeGreaterThanOrEqual(5); // a fade, not a cut
 }
 
+const ARRIVE_MS = 850; // the lift of a page that comes in by a link, Back or Forward (components/page-transition.tsx)
+
+/** How long the lift had run, in ms, when the black was read at `opacity`: its ease in and out (app/globals.css) follows half a
+ * cosine. On a busy runner the first frame read comes as late as 0.9 of black, 174 ms into the lift, and a length counted from
+ * that frame alone came out at 699.9 ms (2026-12-23). */
+const intoLift = (opacity: number) => (Math.acos(2 * opacity - 1) / Math.PI) * ARRIVE_MS;
+
 /** What the frames say of a page that came in without a reload. By a link, the page being left fades to black first
  * (expectFadeToBlack); by Back or Forward, which cannot be held, nothing fades while the page being left is still there. The
  * page that comes in has its address, its heading and the black together in its first frame, at most one frame into the
@@ -373,7 +380,7 @@ function expectLanding(seen: Frame[], path: string, title: string, by: "link" | 
   expect(idle, "the veil out of the way").toBeTruthy();
   expect(idle!.opacity).toBe(0);
   expect(idle!.at - here[0].at).toBeLessThanOrEqual(1300);
-  expect(idle!.at - here[0].at).toBeGreaterThanOrEqual(700); // slower than a loaded page's 600 ms
+  expect(idle!.at - here[0].at + intoLift(here[0].opacity), "the lift from its start").toBeGreaterThanOrEqual(700); // slower than a loaded page's 600 ms
   expect(here[here.length - 1]).toMatchObject({ phase: "is-idle", opacity: 0 });
   return { at: here[0].at, clear: idle!.at };
 }
