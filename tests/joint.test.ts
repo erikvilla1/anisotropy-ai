@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { readFileSync } from "node:fs";
 import {
-  degreesOf, loadStated, temperatureLines, temperatureTable, waysSaid, adhesiveLine, boundaryName, combinedLines, EXAMPLE_JOINT, forcesTable, JOINT_LEAVES_OUT, jointHeadline, jointTotals, notAStrength, readKeptJoint, stepLoadsTable, valueAt, withAdhesiveAdded,
+  degreesOf, loadStated, temperatureLines, temperatureTable, waysSaid, adhesiveLine, adhesiveRows, boundaryName, combinedLines, EXAMPLE_JOINT, forcesTable, JOINT_LEAVES_OUT, jointHeadline, jointTotals, notAStrength, readKeptJoint, stepLoadsTable, valueAt, withAdhesiveAdded,
   withAdhesiveRemoved, withStepAdded, withStepRemoved, withValue, type JointReport, type JointState,
 } from "../lib/joint";
 import { shown } from "../lib/repair";
@@ -137,6 +137,10 @@ test("the headline and the adhesive's line say the elastic limit and the load it
   assert.equal(jointHeadline(past), "The adhesive fails before 5,000 N/mm: it fails at 909.3 N/mm, and its elastic limit is 386.1 N/mm");
   assert.match(adhesiveLine(yields.adhesives[0], yields), /fails at 909\.3 N\/mm; yielded over 4\.001 of its 32 mm at the load stated$/);
   assert.match(adhesiveLine(past.adhesives[0], past), /^fails below the 5,000 N\/mm stated/);
+  // the same answer as rows, for the band under the model (ADR-0227 amendment 2)
+  assert.deepEqual(adhesiveRows(yields.adhesives[0], yields).map((r) => r.is), ["Largest shear, by hand", "Where", "Elastic limit", "Fails at", "Yielded over"]);
+  assert.deepEqual(adhesiveRows(yields.adhesives[0], yields).slice(-3).map((r) => r.value), ["386.1 N/mm", "909.3 N/mm", "4.001 of 32 mm"]);
+  assert.deepEqual(adhesiveRows(past.adhesives[0], past)[0], { is: "The load stated", value: "5,000 N/mm, past its failure" });
   const film = { ...two.adhesives[0], at_load: null, past_failure: 950 }, paste = two.adhesives[1];
   assert.equal(jointHeadline({ ...two, adhesives: [film, { ...paste, at_load: { ...paste.at_load!, load: 950 } }] }), "film adhesive fails before 950 N/mm: it fails at 909.3 N/mm");
   const wide: JointReport = { ...ductile, width: 20, total: { unit: "N", load: 5000 }, adhesives: [{ ...ductile.adhesives[0], elastic_limit_total: 7722, failure_total: 18187 }] };

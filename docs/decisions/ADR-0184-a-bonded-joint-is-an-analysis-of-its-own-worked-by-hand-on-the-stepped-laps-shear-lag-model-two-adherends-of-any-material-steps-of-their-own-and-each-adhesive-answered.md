@@ -427,3 +427,11 @@ The step's line says how the question was read, after it ("(read as: the elastic
 **Not in it.** Two inputs changed together. A choice of the best value: the answer says where a longer overlap stops helping, never what to build.
 
 **Evidence.** `engine/tests/test_joint_compare.py` (each row equals the joint worked on its own and Volkersen's closed form, in mm and in inches); `api/tests/test_joint_planner.py`; `api/tests/test_joints_api.py`; `tests/joint-compare.test.ts`; `tests/browser/joint-answer.spec.ts`. Two questions in the `joint` bank; a real-model check of them is owed.
+
+## Amendment 33, 2026-12-23 (the joint's page in the workspace's one frame; not yet confirmed by the founder)
+
+**Decision.** The joint's page takes the frame of [ADR-0227 amendment 2](ADR-0227-the-part-page-is-docked-panels-as-the-rib-mock-draws-them-and-the-start-screen-is-the-one-approved-on-2026-12-07.md). The model's area shows one thing at a time, picked at its top left: the solid model once it is solved, else the joint from its side, and the strain, the temperature change, the two loads, the parts' shear and the bondline's thickness where the joint has them. The band holds the answer in a sentence, its values as rows (`adhesiveRows`), and the bond's shear along the joint, by hand and by the solid model together where a check stands.
+
+This replaces amendment 1's order, where what the answer leaves out came before any number on the stage and beside it. It is now in one line beside the values and in full under Details, first.
+
+**Evidence.** `tests/joint.test.ts`, `tests/browser/joint.spec.ts`, `tests/browser/joint-answer.spec.ts`.

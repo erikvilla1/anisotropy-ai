@@ -22,11 +22,11 @@ const words = (text: string, room: number): string => { const fits = Math.max(4,
 
 /** How the joint was read: its two parts side by side with the bond between them, each step's length to scale and each thickness drawn
  * larger than it is, with the load as it was stated. */
-export function JointSketch({ joint, report }: { joint: JointTable; report: JointReport }) {
+export function JointSketch({ joint, report, tall = 1, testId = "joint-sketch" }: { joint: JointTable; report: JointReport; tall?: number; testId?: string }) {
   const [box, W] = useWidth();
   const steps = joint.steps as Whole[];
   if (!steps.length || steps.some((s) => [s.length, s.load_in_thickness, s.load_out_thickness].some((v) => typeof v !== "number"))) return null;
-  const unit = JOINT_UNIT_LABELS[joint.units], one = steps.length === 1, H = 184, middle = 74, deep = 38;
+  const unit = JOINT_UNIT_LABELS[joint.units], one = steps.length === 1, deep = 38 * tall, middle = deep + 36, H = 2 * deep + 108;
   const total = steps.reduce((sum, s) => sum + s.length, 0), thickest = Math.max(...steps.flatMap((s) => [s.load_in_thickness, s.load_out_thickness]));
   const L = W * 0.27, R = W * 0.73, X = (x: number) => L + (x / total) * (R - L), T = (t: number) => Math.max(5, (t / thickest) * deep);
   const starts = steps.map((_, k) => steps.slice(0, k).reduce((sum, s) => sum + s.length, 0));
@@ -45,7 +45,7 @@ export function JointSketch({ joint, report }: { joint: JointTable; report: Join
   const beside = R + 13 + glue.length * 6.4 <= W; // else under the plate's end, clear of it
   return (
     <div className="ac-plot" ref={box}>
-      <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} role="img" data-testid="joint-sketch"
+      <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} role="img" data-testid={testId}
         aria-label={`How the joint was read, from its side: ${inn} and ${out} bonded over ${shown(total)} ${unit.length}${one ? "" : ` in ${steps.length} steps`}`}>
         <path d={outline("in")} fill={LOAD_IN} /><path d={outline("out")} fill={LOAD_OUT} />
         <rect x={L} y={middle - 2} width={R - L} height={4} fill={GLUE} />
@@ -68,23 +68,30 @@ const boundsOf = (state: JointState) => state.boundaries.map((b) => ({ x: b.x, l
 
 /** The adhesive's shear along the bond at the load the answer is given at, held against its strength, with the values at the bond's two
  * ends and the largest marked; under one adhesive alone, the smallest inside too, which is what the middle carries. */
-function BondShear({ worked, basis, strain = false }: { worked: JointWorked; basis: JointBasis; strain?: boolean }) {
+export function BondShear({ worked, basis, strain = false, parts = false, tall, testId = strain ? "joint-card-strain" : "joint-card-shear" }: { worked: Pick<JointWorked, "joint" | "report">; basis: JointBasis; strain?: boolean;
+  /** with each load's own part of the stress beside the whole (ADR-0184 amendments 22 and 24) */
+  parts?: boolean; tall?: number; testId?: string }) {
   const { report, joint } = worked, stress = unitText(report.units.stress), length = unitText(report.units.length);
   const found = report.adhesives.map((a, i) => ({ a, i, state: stateOf(a, basis) })).filter((s): s is typeof s & { state: JointState } => s.state !== null && (!strain || !!s.state.strain_curve));
   if (!found.length) return null;
   const several = found.length > 1, { state } = found[0], curve = (s: JointState) => s.curve.map((c, k) => ({ x: c.x, y: strain ? s.strain_curve![k] : c.shear }));
   // the way the bond shears is a sign the engineer did not ask for: one adhesive that shears one way is drawn upward
   const down = !strain && !several && state.curve.every((c) => c.shear <= 0), up = (y: number) => (down ? -y : y);
-  const series: PlotSeries[] = found.map((s) => ({ name: adhesiveName(s.a, s.i), color: CATEGORICAL[s.i % CATEGORICAL.length], points: curve(s.state).map((p) => ({ x: p.x, y: up(p.y) })) }));
+  const own = (s: typeof found[number], name: string, part: string, dash: string, points: { x: number; y: number }[]): PlotSeries => ({ name: several ? `${adhesiveName(s.a, s.i)}, ${name}` : name, part, dash, color: CATEGORICAL[s.i % CATEGORICAL.length], points: points.map((p) => ({ x: p.x, y: up(p.y) })) });
+  const series: PlotSeries[] = [...found.map((s) => ({ name: `${adhesiveName(s.a, s.i)}${parts && basis !== "load" ? ` at ${stateLoadSaid(s.state, report)}` : ""}`, color: CATEGORICAL[s.i % CATEGORICAL.length], points: curve(s.state).map((p) => ({ x: p.x, y: up(p.y) })) })),
+    ...(!parts || strain ? [] : found.flatMap((s) => [
+      ...([["along", "from the load along the joint", "7 4"], ["across", "from the shear load", "2 3"]] as const).filter(([part]) => typeof s.state.curve[0]?.[part] === "number")
+        .map(([part, name, dash]) => own(s, name, part, dash, s.state.curve.map((c) => ({ x: c.x, y: c[part]! })))),
+      ...(s.a.temperature && s.state.load !== 0 ? [own(s, "from the temperature change alone", "temperature", "7 4", s.state.curve.map((c, k) => ({ x: c.x, y: s.a.temperature!.curve[k] })))] : [])]))];
   const points = series[0].points, ends = [points[0], points[points.length - 1]], most = points.reduce((best, p) => (Math.abs(p.y) > Math.abs(best.y) * (1 + 1e-9) ? p : best));
   const least = points.reduce((best, p) => (Math.abs(p.y) < Math.abs(best.y) ? p : best));
   const at = several ? [] : [...ends, ...(ends.includes(most) ? [] : [most]), ...(!strain && ends.every((e) => Math.abs(least.x - e.x) > 0.2 * report.length) ? [least] : [])];
   const strength = joint.adhesives[found[0].i]?.shear_strength;
   return (
-    <CardPlot testId={strain ? "joint-card-strain" : "joint-card-shear"} series={series} bounds={boundsOf(state)} unit={strain ? "" : stress} across={`${length} along the bond`} position={(x) => x + positionOf(state.boundaries[0]) - state.boundaries[0].x}
+    <CardPlot testId={testId} tall={tall} series={series} bounds={boundsOf(state)} unit={strain ? "" : stress} across={`${length} along the bond`} position={(x) => x + positionOf(state.boundaries[0]) - state.boundaries[0].x}
       alt={`The adhesive's shear ${strain ? "strain" : `stress in ${stress}`} along the bond, ${basisWords(basis, several, adhesiveName(found[0].a, found[0].i), report)}`}
       limit={!strain && !several && typeof strength === "number" ? { value: strength, label: `adhesive yields, ${shown(strength, 6)} ${stress}` } : null}
-      marks={at.map((p) => ({ x: p.x, y: p.y, text: shown(Math.abs(p.y)) }))} zones={several ? [] : (state.yielded ?? []).map((z) => ({ from: z.from, to: z.to, color: CATEGORICAL[0] }))} />
+      marks={at.map((p) => ({ x: p.x, y: p.y, text: shown(Math.abs(p.y)) }))} zones={several && !parts ? [] : found.flatMap((s) => (s.state.yielded ?? []).map((z) => ({ from: z.from, to: z.to, color: CATEGORICAL[s.i % CATEGORICAL.length] })))} />
   );
 }
 

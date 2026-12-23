@@ -1123,6 +1123,24 @@ export function modelWords(report: SliceReport): string {
     + gripped;
 }
 
+/** A repair's answer as rows of a name and a value, for the band under the model (ADR-0227 amendment 2): the hand calculation's, and
+ * beside it the solved slice's where one stands for this repair; the loads at the elastic limit are left to the verdict where one is over the rows. Every value is the engine's or the solver's. */
+export function repairRows(report: RepairReport, slice: SliceReport | null = null, limits = true): { is: string; value: string }[] {
+  const stress = unitText(report.units.stress), force = unitText(report.units.force), answer = report.lap.answer, rows: { is: string; value: string }[] = [];
+  if (answer && report.lap.load !== undefined) {
+    rows.push({ is: "Largest shear, by hand", value: `${shown(Math.abs(answer.peak_shear.value))} ${stress}` }, { is: "Where", value: peakPlace(report).replace(/^at the /, "") });
+  }
+  if (slice) {
+    const u = unitText(slice.units.stress);
+    rows.push({ is: "Largest shear, solved slice", value: `${shown(Math.abs(slice.bond.peak_shear.value))} ${u}` }, { is: "Largest peel, solved slice", value: `${shown(slice.bond.peak_peel.value)} ${u}` });
+  }
+  if (!limits) return rows;
+  const limit = answer?.elastic_limit_load ?? report.lap.elastic_limit_load;
+  if (limit !== undefined) rows.push({ is: slice ? "Elastic limit, by hand" : "Elastic limit", value: `${shown(limit)} ${force}` });
+  if (slice && slice.elastic_limit_load !== null) rows.push({ is: "Elastic limit, solved slice", value: `${shown(slice.elastic_limit_load)} ${unitText(slice.units.force)}` });
+  return rows;
+}
+
 /** The solved slice beside the hand calculation, as the lines the page lists: the bondline's two peaks, each a mean over a square of
  * adhesive (ADR-0132), the three limit loads there are, and what comes first. */
 export function sliceWords(report: SliceReport): { shear: string; peel: string; limit: string; ply: string; first: string; gauge: string } {

@@ -1,5 +1,6 @@
 "use client";
 
+import { REPAIR_UNIT_WORDS, unitsOf } from "@/lib/repair";
 import { feaKind, REPAIR_CAD_HREF, workspace } from "@/lib/workspaces";
 import { CanvasShell } from "./canvas-shell";
 import { ConversationProvider, useConversation, useKeptWords } from "./conversation";
@@ -11,7 +12,7 @@ import { RepairStage } from "./repair-stage";
 
 /** The repair's page (ADR-0135): the repair file's tables as steps in the model tree, the slice and the bondline's stresses across the
  * model's area, the answer in the results card and in words on the right. Each conversation has its own repair (ADR-0235), which a
- * repair file carries. A page of the FEA section, "FEA · Patch repair", in layout D (ADR-0134). */
+ * repair file carries. A page of the FEA section, "FEA · Patch repair", in the one frame of the workspace (ADR-0227 amendment 2). */
 export function RepairWorkspace({ apiBaseUrl }: { apiBaseUrl: string }) {
   return (
     <ConversationProvider apiBaseUrl={apiBaseUrl} kind="repair" legacy={legacyRepair}>
@@ -27,10 +28,15 @@ export function RepairWorkspace({ apiBaseUrl }: { apiBaseUrl: string }) {
 
 function RepairColumns({ apiBaseUrl }: { apiBaseUrl: string }) {
   const { id, href } = useConversation();
-  const { repair, setValue, answer } = useRepair();
+  const { repair, setValue, answer, solve, solveStale, empty } = useRepair();
+  const keptWords = useKeptWords(), solved = !!solve && !solveStale;
   return (
     // worked on every change, as the wing is: its steps stay open beside the drawings on a wide screen
     <CanvasShell
+      layout="docked"
+      badge={!answer ? null : solved ? "Solved" : "Worked by hand"}
+      foot={empty ? null : REPAIR_UNIT_WORDS[unitsOf(repair)]}
+      note={answer ? `${solved ? "Worked by hand and as a solved slice." : "Worked by hand on every change."} ${keptWords}`.trim() : null}
       views={{ here: "fea", cad: href(REPAIR_CAD_HREF), current: id, apiBaseUrl }}
       results={answer !== null}
       keepTree

@@ -16,7 +16,7 @@ import {
   previewPlace, previewRows, readRepairAsk, repairAnswer, routeRepairAsk, subjectAnswer,
   type RepairAsk, type RepairChangePreview, type RepairMark, type RepairSaid, type RepairSubject, type RepairSuggest, type RepairSweepAnswer, type RepairTopic,
 } from "@/lib/repair-chat";
-import { beforeSaid, isCard, NO_REPAIR, questionAnswered, repairWorked, SLICE_ASK, sliceNeeds, STATE_REPAIR, whyThere, type RepairCardAnswer, type RepairForm, type RepairWorked } from "@/lib/repair-card";
+import { beforeSaid, isCard, NO_REPAIR, questionAnswered, REPAIR_ASKS, REPAIR_BEGIN, repairWorked, SLICE_ASK, sliceNeeds, STATE_REPAIR, whyThere, type RepairCardAnswer, type RepairForm, type RepairWorked } from "@/lib/repair-card";
 import { formOf, formSaid } from "@/lib/joint-card";
 import { showModel, showsChat } from "@/lib/work-view";
 import { pointsAtPick } from "@/lib/ask-words";
@@ -686,15 +686,18 @@ export function RepairChat() {
               <div><Doing what="repair" done={[]} now={finding ?? "Working it by hand"} /></div></div>
           ) : null}
         </div>
-      ) : onTalk && empty && opened ? (
+      ) : empty && opened ? (
         <div className="wing-chat-scroll ac-start" data-testid="repair-chat-start"><h2>State a patch repair</h2>{STATE_REPAIR.map((line) => <p key={line}>{line}</p>)}
           <p><button type="button" className="ac-link" onClick={fromExample} data-testid="repair-example-chat">Start from an example</button></p></div>
+      ) : answer && !empty ? (
+        <div className="wing-chat-scroll ac-start" data-testid="repair-chat-begin"><h2>Ask, or say what to change</h2><p>{REPAIR_BEGIN}</p>
+          <div className="ac-next">{[REPAIR_ASKS, ...([STEPS_ASK])].map((ask) => <button key={ask} type="button" onClick={() => send(ask)}>{ask}</button>)}</div></div>
       ) : null}
       <div className="chat-foot">
         {stands ? (
           <div className="ac-next" data-testid="repair-next">
             {nextCheck ? <button type="button" className="ac-next-first" onClick={askCheck} data-testid="repair-next-check"><Grid3x3 size={15} aria-hidden="true" /> Check with a finite element model</button> : null}
-            <button type="button" onClick={showModel} data-testid="repair-next-fea">Show it in FEA</button>
+            {onTalk ? <button type="button" onClick={showModel} data-testid="repair-next-fea">Show it in FEA</button> : null}
             {nextWhy ? <button type="button" onClick={() => send(whyThere(answer.report))} data-testid="repair-next-why">Why is it highest there?</button> : null}
             {nextLong ? <button type="button" onClick={() => send(STEPS_ASK)} data-testid="repair-next-steps">{STEPS_ASK}</button> : null}
           </div>
@@ -702,7 +705,7 @@ export function RepairChat() {
         <ChatSubject subject={subject} whole="the whole repair" onClear={() => marks.setSubject(null)} />
         <form className="chat-composer chat-studio-composer" onSubmit={(e) => { e.preventDefault(); send(); }}>
           <textarea ref={composer} aria-label="Message the repair assistant" rows={2} maxLength={MAX_MESSAGE} value={input} onChange={(e) => setInput(e.target.value)}
-            placeholder={changing ? `Say what to change in stage ${changing.n}` : onTalk || empty ? (empty ? "State the repair, or ask" : "Ask, or say what to change") : "Ask about the repair, one change, or a sweep, e.g. “add a step” or “make each step 0.5 in”"}
+            placeholder={changing ? `Say what to change in stage ${changing.n}` : empty ? "State the repair, or ask" : "Ask, or say what to change"}
             onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send(); } }} />
           <div className="composer-footer">
             <span className="chat-note">{onTalk ? "Every number is worked by our solver" : "Nothing changes until you tap Apply or Approve"}</span>

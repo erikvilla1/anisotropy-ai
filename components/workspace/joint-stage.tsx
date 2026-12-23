@@ -1,21 +1,27 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { CATEGORICAL } from "@/lib/studio-colors";
 import {
-  adherendName, adhesiveLine, adhesiveName, besideTable, forcesTable, JOINT_IS, JOINT_LEAVES_OUT, jointCheckSaid, jointHeadline,
+  adherendName, adhesiveName, adhesiveRows, besideTable, forcesTable, JOINT_IS, JOINT_LEAVES_OUT, jointCheckSaid, jointHeadline,
   jointTotals, meshesTable, TEMPERATURE_IS, temperatureLines, temperatureTable, COMBINED_IS, THROUGH_BOUNDS, transverseLines,
-  thicknessesSaid, thicknessLine, notAStrength, stateOf, stepLoadsTable, strainSaid, yieldedSaid, loadStated, type JointAnswer,
+  thicknessesSaid, thicknessLine, notAStrength, stateLoadSaid, stateOf, stepLoadsTable, strainSaid, yieldedSaid, loadStated, type JointAnswer,
   type JointBasis, type JointCheck, type JointReport,
 } from "@/lib/joint";
+import { besideOf, cardMethod } from "@/lib/joint-card";
 import { readSolidView } from "@/lib/joint-solid";
-import { JointSolid3D } from "./joint-solid-3d";
 import { shown, unitText } from "@/lib/repair";
-import { axisTicks } from "./repair-drawings";
-import { EnvelopeChart, JointDrawing, LEFT, RIGHT, ShearChart, ShownTable, StationsTable, ThicknessChart, WIDTH } from "./joint-figures";
-import { DetailsToggle, Slot, useCanvasSlots } from "./canvas-slots";
-import { useJoint } from "./joint-context";
 import { AnswerBasis } from "./answer-basis";
+import { DetailsToggle, Slot, useCanvasSlots } from "./canvas-slots";
+import { CardPlot } from "./card-plot";
+import { BondShear, JointSketch } from "./joint-answer-card";
+import { useJoint } from "./joint-context";
+import { EnvelopeChart, ShownTable, StationsTable, ThicknessChart } from "./joint-figures";
+import { JointSolid3D } from "./joint-solid-3d";
+import { StageTools, ToolGroup } from "./stage-tools";
 
+/** How tall the graph in the band under the model is drawn. */
+const BAND = 164;
 type Basis = JointBasis;
 /** What the answer is and what it leaves out, before any number (ADR-0184). */
 export function JointScope({ testId = "joint-scope" }: { testId?: string }) {
@@ -28,91 +34,30 @@ export function JointScope({ testId = "joint-scope" }: { testId?: string }) {
   );
 }
 
-const HAND = "#d7dade", SOLID = "#4f9cff";
+const HAND = "#e8e8e8", SOLID = CATEGORICAL[0];
 
 /** The bond's shear along the joint by hand and by the solid model (ADR-0231 amendment 5): the hand answer's curve where the page
- * holds it for the load the check was run at, the solid's mean shear brick column by brick column, and both at the places the
- * report sets side by side. */
-function BesideChart({ check, report }: { check: JointCheck; report: JointReport }) {
-  const { solid, beside } = check.report;
-  if (!solid || !beside) return null;
-  const stress = unitText(check.report.units.stress), length = unitText(check.report.units.length);
-  const height = 230, top = 14, bottom = 30;
+ * holds it for the load the check was run at, and the solid's mean shear brick column by brick column. */
+function BesideChart({ check, report, strength }: { check: JointCheck; report: JointReport; strength?: number }) {
+  const beside = besideOf(check);
+  if (!beside) return null;
   const adhesive = report.adhesives[check.report.adhesive.number - 1] ?? null;
   const state = adhesive ? stateOf(adhesive, check.report.load_is === "the load stated" ? "load" : "limit") : null;
   const sameLoad = state !== null && Math.abs(Math.abs(state.load) - Math.abs(check.report.load)) <= 1e-6 * Math.abs(check.report.load);
-  const hand = sameLoad && state ? state.curve.map((c) => ({ x: c.x, shear: c.shear })) : beside.places.map((p) => ({ x: p.x, shear: p.hand }));
-  const all = [...hand.map((c) => c.shear), ...solid.along.map((c) => c.shear)];
-  const low = Math.min(0, ...all), high = Math.max(0, ...all);
-  const pad = (high - low || 1) * 0.06;
-  const lowest = low < 0 ? low - pad : 0, highest = high + pad;
-  const total = beside.places[beside.places.length - 1].x;
-  const X = (x: number) => LEFT + (x / total) * (WIDTH - LEFT - RIGHT);
-  const Y = (v: number) => top + (1 - (v - lowest) / (highest - lowest)) * (height - top - bottom);
-  const ends = beside.places.filter((p) => p.at !== "inside");
-  const line = (points: { x: number; shear: number }[]) => points.map((c) => `${X(c.x).toFixed(1)},${Y(c.shear).toFixed(1)}`).join(" ");
+  const down = [...beside.hand, ...beside.solid].every((p) => p.y <= 0), up = (y: number) => (down ? -y : y); // one that shears one way is drawn upward
+  const hand = (sameLoad && state ? state.curve.map((c) => ({ x: c.x, y: c.shear })) : beside.hand).map((p) => ({ x: p.x, y: up(p.y) }));
   return (
-    <>
-      <svg viewBox={`0 0 ${WIDTH} ${height}`} className="wing-svg repair-svg" role="img" data-testid="joint-beside-chart"
-        aria-label={`The bond's shear stress along the joint, in ${stress}, by hand and as the solid model's mean through the bondline and across the width`}>
-        {axisTicks(lowest, highest).map((t) => (
-          <g key={t}>
-            <line x1={LEFT} x2={WIDTH - RIGHT} y1={Y(t)} y2={Y(t)} className={t === 0 ? "repair-zero" : "wing-grid"} />
-            <text x={LEFT - 6} y={Y(t) + 4} textAnchor="end" className="wing-label wing-label-small">{shown(t, 3)}</text>
-          </g>
-        ))}
-        <text x={12} y={top + (height - top - bottom) / 2} className="wing-label wing-label-small" textAnchor="middle" transform={`rotate(-90 12 ${top + (height - top - bottom) / 2})`}>{stress}</text>
-        {[{ x: 0 }, ...ends.filter((p) => p.at === "end")].map((b, k, list) => (
-          <g key={k}>
-            <line x1={X(b.x)} x2={X(b.x)} y1={top} y2={height - bottom} className="repair-boundary" />
-            <text x={X(b.x)} y={height - bottom + 15} textAnchor={k === 0 ? "start" : k === list.length - 1 ? "end" : "middle"} className="wing-label wing-label-small">{shown(b.x, 3)}</text>
-          </g>
-        ))}
-        <text x={WIDTH - RIGHT} y={height - 2} textAnchor="end" className="wing-label wing-label-small">{length} from the joint&apos;s start</text>
-        <polyline points={line(hand)} fill="none" stroke={HAND} strokeWidth={1.6} strokeDasharray="5 4" strokeLinejoin="round" data-series="hand" />
-        <polyline points={line(solid.along)} fill="none" stroke={SOLID} strokeWidth={2} strokeLinejoin="round" data-series="solid" />
-        {beside.places.map((p, k) => (
-          <g key={k}>
-            <circle cx={X(p.x)} cy={Y(p.hand)} r={3} fill="none" stroke={HAND} strokeWidth={1.4} />
-            <circle cx={X(p.x)} cy={Y(p.solid)} r={3} fill={SOLID} />
-          </g>
-        ))}
-      </svg>
-      <p className="wing-legend repair-chart-key joint-beside-key" data-testid="joint-beside-key">
-        <span><span className="wing-swatch repair-swatch-line" style={{ borderTopColor: HAND, borderTopStyle: "dashed" }} />By hand</span>
-        <span><span className="wing-swatch repair-swatch-line" style={{ borderTopColor: SOLID }} />Solid model, mean through the bondline and across the width</span>
-        <span>Marked where the two are set side by side.</span>
-      </p>
-    </>
+    <CardPlot testId="joint-beside-chart" tall={BAND} unit={beside.unit} across={`${beside.length} along the bond`} bounds={beside.ends.map((x) => ({ x, label: shown(x, 3) }))}
+      alt={`The bond's shear stress along the joint, in ${beside.unit}, by hand and as the solid model's mean through the bondline and across the width`}
+      limit={typeof strength === "number" ? { value: strength, label: `adhesive yields, ${shown(strength, 6)} ${beside.unit}` } : null}
+      series={[{ name: "By hand", color: HAND, dash: "6 5", points: hand }, { name: "3D model", color: SOLID, points: beside.solid.map((p) => ({ x: p.x, y: up(p.y) })) }]} />
   );
 }
 
-/** The check of the hand answer by the solid model, in the page's column (ADR-0231 amendment 5): the model as it was solved, then
- * the two answers side by side. Shown for the joint it was run on; once the joint changes, only that it no longer applies. */
-function CheckedViews({ check, current, report }: { check: JointCheck; current: boolean; report: JointReport }) {
-  const view = useMemo(() => readSolidView(check.report.view), [check]);
-  const names = useMemo(() => ({ load_in: adherendName(report, "load_in"), load_out: adherendName(report, "load_out") }), [report]);
-  if (!current) return <p className="studio-muted" data-testid="joint-check-stale">The joint has changed since its hand answer was checked by the solid model. Ask for the check again to see it for this joint.</p>;
-  if (!check.report.solid || !check.report.beside) return null;
-  return (
-    <>
-      {view ? (
-        <figure className="wing-figure">
-          <h3>The solid model as it was solved{check.report.adhesive.name ? `, with ${check.report.adhesive.name}` : ""}</h3>
-          <JointSolid3D view={view} report={check.report} names={names} />
-        </figure>
-      ) : null}
-      <figure className="wing-figure" data-testid="joint-beside">
-        <h3>The bond&apos;s shear stress: by hand and by the solid model</h3>
-        <BesideChart check={check} report={report} />
-      </figure>
-    </>
-  );
-}
-
-/** The centre of the joint's page (ADR-0184): what the answer is and leaves out, the joint drawn from its side, and each adhesive's
- * shear stress along it, under the load or at its own elastic limit; the short answer in the card and the tables under Details.
- * Every number is the engine's; the page draws and words. */
+/** The centre of the joint's page (ADR-0184; its look, ADR-0227 amendment 2): the joint over the whole of the model's area, as its solid
+ * model was solved or from its side, and what else its answer holds one tap away; under it the short answer and the bond's shear along
+ * the joint, under the load or at its own elastic limit; the tables under Details. Every number is the engine's; the page draws and
+ * words. */
 export function JointStage() {
   const { answer, stale, working, problem, checked, basis, empty, opened, restart } = useJoint();
   if (empty && opened) {
@@ -121,14 +66,12 @@ export function JointStage() {
         <h2>No joint yet</h2>
         <p>State it in the chat, fill it in on the model tree, or start from an example and change it.</p>
         <button type="button" className="studio-button" onClick={restart} data-testid="joint-example">Start from the example</button>
-        <JointScope />
       </div>
     );
   }
   if (!answer) {
     return (
       <div className="studio-panel wing-stage wing-waiting" data-testid="joint-stage" data-state="waiting">
-        <JointScope />
         <p className={problem ? "studio-alert" : "studio-muted"} role={problem ? "alert" : "status"}>{problem || (working ? "Working the joint…" : "The joint appears here.")}</p>
       </div>
     );
@@ -152,92 +95,115 @@ function Answer({ answer, stale, problem, checked, basis: workedWith }: { answer
   const yielding = report.adhesives.map((a, i) => ({ a, i, state: stateOf(a, basis) })).filter((s) => s.state?.yielded?.length);
   const check = checked?.current && !stale ? checked.check : null;
   const said = check ? jointCheckSaid(check) : null;
+  const solid = useMemo(() => (check ? readSolidView(check.report.view) : null), [check]);
+  const names = useMemo(() => ({ load_in: adherendName(report, "load_in"), load_out: adherendName(report, "load_out") }), [report]);
+  // what the model's area can show of this answer; the solid model leads once it is solved
+  const shows = [
+    ...(solid ? [{ id: "solid" as const, label: "3D model" }] : []), { id: "joint" as const, label: "Joint" },
+    ...(yielding.length ? [{ id: "strain" as const, label: "Strain" }] : []),
+    ...(report.temperature ? [{ id: "temperature" as const, label: "Temperature" }] : []),
+    ...(report.adhesives.some((a) => a.interaction) ? [{ id: "both" as const, label: "Two loads" }] : []),
+    ...(report.adhesives.some((a) => a.transverse) ? [{ id: "transverse" as const, label: "Parts' shear" }] : []),
+    ...(report.adhesives.some((a) => a.bondline) ? [{ id: "bondline" as const, label: "Bond thickness" }] : []),
+  ];
+  const [wanted, setShow] = useState<typeof shows[number]["id"] | null>(null);
+  useEffect(() => { setShow(null); }, [solid]); // a model just solved, or no longer this joint's
+  const show = shows.some((s) => s.id === wanted) ? wanted! : shows[0].id;
+  const showing = shows.length > 1 ? <ToolGroup label="What the model area shows" value={show} onPick={setShow} testId="joint-shows" items={shows.map((s) => ({ ...s, testId: `joint-show-${s.id}` }))} /> : null;
+  const beside = check?.report.beside ? "beside" as const : null;
+  const [compared, setCompared] = useState(true);
+  const together = beside !== null && compared;
+  // what one curve alone does not say of itself: the load it stands at where that is not the one stated, and what is shaded on it
+  const states = report.adhesives.flatMap((a) => stateOf(a, basis) ?? []);
+  const drawnAt = [...(basis !== "load" && states.length === 1 ? [`at ${stateLoadSaid(states[0], report)}`] : []), ...(yielding.length ? ["shaded where the adhesive has yielded"] : [])];
+  const each = (line: (a: typeof report.adhesives[number], i: number) => ReactNode) => report.adhesives.map((a, i) => (
+    <div key={i}>{report.adhesives.length > 1 ? <p className="studio-hint">{adhesiveName(a, i)}</p> : null}{line(a, i)}</div>));
+  const list = (lines: string[]) => <ul className="joint-check-words">{lines.map((line) => <li key={line}>{line}</li>)}</ul>;
   return (
-    <div className="wing-stage wing-canvas repair-canvas joint-canvas" data-testid="joint-stage" data-state={stale ? "stale" : "current"}>
-      <div className="repair-views">
-        <JointScope />
-        {checked ? <CheckedViews check={checked.check} current={checked.current && !stale} report={report} /> : null}
-        <figure className="wing-figure">
-          <h3>The joint from its side</h3>
-          <JointDrawing joint={joint} report={report} />
-        </figure>
-        <figure className="wing-figure">
-          <h3>The adhesive&apos;s shear stress along the joint</h3>
-          {bases.length > 1 ? (
-            <div className="cv-seg wing-stage-switch" role="group" aria-label="Which load the stresses are shown at">
-              {bases.map((b) => <button key={b.key} type="button" aria-pressed={basis === b.key} onClick={() => setBasis(b.key)} data-testid={`joint-basis-${b.key}`}>{b.label}</button>)}
-            </div>
-          ) : null}
-          <ShearChart report={report} basis={basis} />
-        </figure>
-        {report.temperature ? (
-          <figure className="wing-figure" data-testid="joint-temperature">
-            <h3>The temperature change{loadStated(report) === undefined ? "" : " and the load"}</h3>
-            {report.adhesives.map((a, i) => (
-              <div key={i}>{report.adhesives.length > 1 ? <p className="studio-hint">{adhesiveName(a, i)}</p> : null}
-                <ul className="joint-check-words">{temperatureLines(a, report).map((line) => <li key={line}>{line}</li>)}</ul></div>
-            ))}
-            <p className="studio-hint">{TEMPERATURE_IS}</p>
-          </figure>
-        ) : null}
-        {report.adhesives.some((a) => a.interaction) ? (
-          <figure className="wing-figure" data-testid="joint-two-loads">
-            <h3>The load along the joint and the shear load together</h3>
-            {report.adhesives.map((a, i) => <EnvelopeChart key={i} answer={a} index={i} report={report} />)}
-            <p className="studio-hint">{COMBINED_IS}</p>
-          </figure>
-        ) : null}
-        {report.adhesives.some((a) => a.transverse) ? (
-          <figure className="wing-figure" data-testid="joint-transverse">
-            <h3>The adherends&apos; shear through their thickness</h3>
-            {report.adhesives.map((a, i) => (
-              <div key={i}>{report.adhesives.length > 1 ? <p className="studio-hint">{adhesiveName(a, i)}</p> : null}
-                <ul className="joint-check-words">{transverseLines(a, report).map((line) => <li key={line}>{line}</li>)}</ul></div>
-            ))}
-            <p className="studio-hint">{THROUGH_BOUNDS}</p>
-          </figure>
-        ) : null}
-        {report.adhesives.some((a) => a.bondline) ? (
-          <figure className="wing-figure" data-testid="joint-bondline">
-            <h3>Against the bondline&apos;s thickness</h3>
-            <ThicknessChart report={report} />
-            {report.adhesives.some((a) => typeof a.bondline?.[0]?.ratio === "number") ? <ThicknessChart report={report} ratio /> : null}
-            {report.adhesives.map((a, i) => (
-              <ul key={i} className="joint-check-words">{thicknessesSaid(a.bondline ?? []).map((row) => <li key={row.thickness}>{report.adhesives.length > 1 ? `${adhesiveName(a, i)}: ` : ""}{thicknessLine(row, report)}.</li>)}</ul>
-            ))}
-          </figure>
-        ) : null}
-        {yielding.length ? (
-          <figure className="wing-figure">
-            <h3>The adhesive&apos;s shear strain along the joint</h3>
-            <ShearChart report={report} basis={basis} strain />
-            {yielding.map(({ a, i, state }) => (
-              <p key={i} className="studio-hint" data-testid="joint-yielded">{report.adhesives.length > 1 ? `${adhesiveName(a, i)}: ` : ""}It has {yieldedSaid(state!, report)}.
-                {" "}The largest shear strain is {strainSaid(state!.peak_strain!.value)}; the adhesive yields at {strainSaid(a.strains!.elastic)} and fails at {strainSaid(a.strains!.failure)}.</p>
-            ))}
-          </figure>
-        ) : null}
-      </div>
+    <div className="wing-stage joint-canvas" data-testid="joint-stage" data-state={stale ? "stale" : "current"} data-shows={show}>
+      {show === "solid" && solid && check ? <JointSolid3D view={solid} report={check.report} names={names} before={showing} /> : (
+        <>
+          {showing ? <div className="st-over"><StageTools>{showing}</StageTools></div> : null}
+          <div className="joint-show" data-fills={show === "joint"}>
+            {show === "joint" ? <JointSketch joint={joint} report={report} tall={1.7} testId="joint-drawing" /> : null}
+            {show === "strain" ? (
+              <figure className="ac-fig">
+                <figcaption>The adhesive&apos;s shear strain along the bond</figcaption>
+                <BondShear worked={{ joint, report }} basis={basis} strain testId="joint-strain-chart" />
+                {yielding.map(({ a, i, state }) => (
+                  <p key={i} className="studio-hint" data-testid="joint-yielded">{report.adhesives.length > 1 ? `${adhesiveName(a, i)}: ` : ""}It has {yieldedSaid(state!, report)}.
+                    {" "}The largest shear strain is {strainSaid(state!.peak_strain!.value)}; the adhesive yields at {strainSaid(a.strains!.elastic)} and fails at {strainSaid(a.strains!.failure)}.</p>
+                ))}
+              </figure>
+            ) : null}
+            {show === "temperature" ? (
+              <figure className="ac-fig" data-testid="joint-temperature">
+                <figcaption>The temperature change{loadStated(report) === undefined ? "" : " and the load"}</figcaption>
+                {each((a) => list(temperatureLines(a, report)))}
+                <p className="studio-hint">{TEMPERATURE_IS}</p>
+              </figure>
+            ) : null}
+            {show === "both" ? (
+              <figure className="ac-fig" data-testid="joint-two-loads">
+                <figcaption>The load along the joint and the shear load together</figcaption>
+                {report.adhesives.map((a, i) => <EnvelopeChart key={i} answer={a} index={i} report={report} />)}
+                <p className="studio-hint">{COMBINED_IS}</p>
+              </figure>
+            ) : null}
+            {show === "transverse" ? (
+              <figure className="ac-fig" data-testid="joint-transverse">
+                <figcaption>The parts&apos; shear through their thickness</figcaption>
+                {each((a) => list(transverseLines(a, report)))}
+                <p className="studio-hint">{THROUGH_BOUNDS}</p>
+              </figure>
+            ) : null}
+            {show === "bondline" ? (
+              <figure className="ac-fig" data-testid="joint-bondline">
+                <figcaption>Against the bondline&apos;s thickness</figcaption>
+                <ThicknessChart report={report} />
+                {report.adhesives.some((a) => typeof a.bondline?.[0]?.ratio === "number") ? <ThicknessChart report={report} ratio /> : null}
+                {each((a) => list(thicknessesSaid(a.bondline ?? []).map((row) => `${thicknessLine(row, report)}.`)))}
+              </figure>
+            ) : null}
+          </div>
+        </>
+      )}
       <Slot name="answer">
-        <section className="wing-answer cv-answer-short" data-testid="joint-answer">
+        <section className="band-answer" data-testid="joint-answer">
           {problem ? <p className="studio-alert" role="alert">{problem} The results shown are for the last joint that could be worked.</p> : null}
           <AnswerBasis lines={workedWith} />
-          <p className="cv-verdict" data-testid="joint-headline">{jointHeadline(report)}{stale ? " (updating for your last change)" : ""}</p>
+          <h2 data-testid="joint-headline">{jointHeadline(report)}{stale ? " (updating for your last change)" : ""}</h2>
           {report.adhesives.map((a, i) => (
-            <p key={i} className="cv-answer-note" data-testid="joint-adhesive-line">{report.adhesives.length > 1 ? `${adhesiveName(a, i)}: ` : ""}{adhesiveLine(a, report)}.</p>
+            <dl key={i} className="band-rows" data-testid="joint-rows">
+              {report.adhesives.length > 1 ? <div className="band-rows-of"><dt>{adhesiveName(a, i)}</dt></div> : null}
+              {adhesiveRows(a, report, check && check.report.adhesive.number === i + 1 ? check : null).map((r) => <div key={r.is}><dt>{r.is}</dt><dd>{r.value}</dd></div>)}
+            </dl>
           ))}
-          {jointTotals(report) ? <p className="cv-answer-note" data-testid="joint-totals">{jointTotals(report)}.</p> : null}
-          {limits ? <p className="cv-answer-note" data-testid="joint-not-strength">{notAStrength(report)}</p> : null}
-          {said ? <p className="cv-answer-note" data-testid="joint-check-line">{said.heading}.</p> : null}
-          <div className="cv-answer-actions">
-            {slots ? <DetailsToggle open={slots.details} onToggle={slots.setDetails} /> : null}
-          </div>
+          {said ? <p className="band-note" data-testid="joint-check-line">{said.heading}.</p>
+            : checked && !(checked.current && !stale) ? <p className="band-note" data-testid="joint-check-stale">The joint has changed since its 3D model was solved. Ask for the check again to see it for this joint.</p> : null}
+          {jointTotals(report) ? <p className="band-note" data-testid="joint-totals">{jointTotals(report)}.</p> : null}
+          {limits ? <p className="band-note" data-testid="joint-not-strength">{notAStrength(report)}</p> : null}
+          {slots ? <DetailsToggle open={slots.details} onToggle={slots.setDetails} /> : null}
         </section>
+      </Slot>
+      <Slot name="chart">
+        <figure className="band-plot" data-testid="joint-bond">
+          <figcaption><span>Shear in the bond, {unitText(report.units.stress)}{together || !drawnAt.length ? null : <small data-testid="joint-chart-at"> {drawnAt.join("; ")}</small>}</span>
+            {bases.length > 1 || beside ? (
+              <span className="st-group" role="group" aria-label="Which load the stresses are shown at">
+                {beside ? <button type="button" aria-pressed={together} onClick={() => setCompared(true)} data-testid="joint-basis-beside">By hand and 3D</button> : null}
+                {bases.map((b) => <button key={b.key} type="button" aria-pressed={!together && basis === b.key} onClick={() => { setCompared(false); setBasis(b.key); }} data-testid={`joint-basis-${b.key}`}>{b.label}</button>)}
+              </span>
+            ) : null}
+          </figcaption>
+          {together && check ? <BesideChart check={check} report={report} strength={joint.adhesives[check.report.adhesive.number - 1]?.shear_strength} />
+            : <BondShear worked={{ joint, report }} basis={basis} parts tall={BAND} testId="joint-chart" />}
+        </figure>
       </Slot>
       <Slot name="details">
         <section className="studio-panel wing-answer" data-testid="joint-answer-full">
-          <p className="cv-eyebrow">Bonded joint · the bondline by hand</p>
-          <h2>{jointHeadline(report)}</h2>
+          <h3>What this answer is</h3>
+          <p data-testid="joint-method">{cardMethod(report)}.</p>
           <JointScope testId="joint-scope-details" />
         </section>
         <section className="studio-panel">

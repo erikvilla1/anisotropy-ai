@@ -436,6 +436,22 @@ export function adhesiveLine(answer: JointAdhesiveAnswer, report: JointReport): 
   return parts.join("; ");
 }
 
+/** An adhesive's answer as rows, what each is and its value: the same numbers `adhesiveLine` says in one sentence, for the band under the
+ * model (ADR-0227 amendment 2). With the check of this adhesive by its solid model, that model's largest shear beside the hand's. */
+export function adhesiveRows(answer: JointAdhesiveAnswer, report: JointReport, check: JointCheck | null = null): { is: string; value: string }[] {
+  const stress = unitText(report.units.stress), rows: { is: string; value: string }[] = [];
+  const ways = waysSaid(answer, report, "limit"), failing = waysSaid(answer, report, "failure"), solid = check?.report.solid;
+  if (typeof answer.past_failure === "number") rows.push({ is: "The load stated", value: `${loadSaid(report, answer.past_failure)}, past its failure` });
+  if (answer.at_load) rows.push({ is: "Largest shear, by hand", value: `${shown(Math.abs(answer.at_load.peak_shear.value))} ${stress}` });
+  if (answer.at_load) rows.push({ is: "Where", value: peakPlace(answer.at_load.peak_shear, report).replace(/^at the /, "") });
+  if (solid) rows.push({ is: "Largest shear, 3D model", value: `${shown(solid.largest_mean_shear)} ${stress}` });
+  rows.push({ is: "Elastic limit", value: answer.temperature?.past ? "past it from the temperature change alone" : ways || (answer.elastic_limit_load !== null ? limitSaid(answer, report) : "needs its shear strength") });
+  if (failing || typeof answer.failure_load === "number") rows.push({ is: "Fails at", value: failing || loadSaid(report, answer.failure_load as number) });
+  const yielded = answer.at_load && yieldedLength(answer.at_load);
+  if (yielded) rows.push({ is: "Yielded over", value: `${shown(yielded)} of ${shown(report.length)} ${unitText(report.units.length)}` });
+  return rows;
+}
+
 /** How much of the bond has yielded in a state, in the joint's unit of length; 0 where none has or the state does not say. */
 export const yieldedLength = (state: JointState): number => (state.yielded ?? []).reduce((sum, zone) => sum + zone.length, 0);
 

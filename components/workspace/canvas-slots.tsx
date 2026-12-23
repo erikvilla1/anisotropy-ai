@@ -6,8 +6,9 @@ import { createPortal } from "react-dom";
 /** The places of the FEA workspace's layout (ADR-0134) that a stage puts its parts into: the results card's three columns (the project,
  * the legend and the view, the answer), the details opened over the model from the card, the layer over the model (a clicked
  * element's readout), and the View menu's part for how the model is looked at and what is drawn on it (`look`, ADR-0134 amendment 1),
- * which the View menu itself provides. */
-export type SlotName = "project" | "view" | "answer" | "details" | "over" | "look";
+ * which the View menu itself provides. The docked frame (ADR-0227 amendment 2) adds the graph beside the answer in the band under the model
+ * (`chart`) and the chat's own buttons in the top bar (`tools`). */
+export type SlotName = "project" | "view" | "answer" | "details" | "over" | "look" | "chart" | "tools";
 
 /** The part of the window the model is framed in: its distance in pixels from each edge of the model's area, clear of the rail, the
  * tree, the card and the chat that float over it (ADR-0134 amendment 1). */

@@ -3,8 +3,8 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentType, type ReactNode } from "react";
 import Link from "next/link";
 import {
-  Anchor, ArrowDownToLine, Bandage, Blend, Box, ChartColumn, Check, CircleDashed, ClipboardCheck, Droplet, FileText, FlaskConical, Footprints, Gauge, Grid3x3,
-  History, House, Layers, LayoutGrid, LayoutTemplate, ListTree, MessagesSquare, Puzzle, PanelLeft, PanelRightClose, PanelTop, Plane, Play, Ruler, Shapes, SlidersHorizontal, SquareDashed, Tag, Wind, X,
+  Anchor, ArrowDownToLine, Bandage, Blend, Box, ChartColumn, Check, CircleDashed, CircleQuestionMark, ClipboardCheck, Droplet, FileText, FlaskConical, Footprints, Gauge, Grid3x3,
+  History, House, Layers, LayoutGrid, LayoutTemplate, ListTree, MessagesSquare, Puzzle, PanelLeft, PanelRight, PanelRightClose, PanelTop, Plane, Play, Plus, Ruler, Shapes, SlidersHorizontal, SquareDashed, Tag, Wind, X,
 } from "lucide-react";
 import { WORKSPACE_ROOT } from "@/lib/workspaces";
 import { CanvasSlotsProvider, type CanvasSlots, type FreeArea, type SlotName } from "./canvas-slots";
@@ -59,11 +59,9 @@ const typing = (target: EventTarget | null) => {
  * As its conversation (ADR-0124 amendment 4) the same chat fills the page, with the earlier ones on its left and Chat, CAD and FEA over it;
  * the model, its tree and its card stay as they are behind it. */
 export function CanvasShell({ title, kind, tree, stage, assistant, status, stages = [], results = false, keepTree = false, blankTabs = [], report = null,
-  layout = "float", badge = null, files = null, foot = null, views }: {
+  layout = "float", badge = null, files = null, foot = null, note = null, views }: {
   title: ReactNode; kind: string; tree: ReactNode; stage: ReactNode; assistant: ReactNode;
-  /** floating panels over the whole window (layout D, ADR-0134), or docked panels as the rib mock draws them (ADR-0227): a bar across the
-   * top with the project's name, the model tree docked on the left, the model in the middle over its results, the assistant on the right
-   * and a status line at the foot */
+  /** floating panels over the whole window (layout D, ADR-0134), or the docked frame of the chat-first workspace (ADR-0227 amendment 2) */
   layout?: "float" | "docked";
   /** the work's views: Chat, CAD and FEA at the top of the page */
   views: WorkViews;
@@ -73,6 +71,8 @@ export function CanvasShell({ title, kind, tree, stage, assistant, status, stage
   files?: ReactNode;
   /** docked only: the right of the status line at the window's foot, such as the units */
   foot?: ReactNode;
+  /** docked only: the left of that line, in a sentence: how the page works its answer and whether it is kept */
+  note?: ReactNode;
   /** the project's report open in the middle, over the model and its card, between the tree and the chat (ADR-0192, slice 4d); it draws
    * nothing while none is open */
   report?: ReactNode;
@@ -93,6 +93,7 @@ export function CanvasShell({ title, kind, tree, stage, assistant, status, stage
   const blank = blankTabs.length > 0;
   const docked = layout === "docked";
   const [chatView, showChat] = useChatView(true);
+  const { here } = views;
   const [side, setSide] = useState(false); // on a narrow screen the earlier conversations open over the chat
   const [unfolded, setAssistantOpen] = useState(true);
   const assistantOpen = unfolded || chatView;
@@ -100,6 +101,7 @@ export function CanvasShell({ title, kind, tree, stage, assistant, status, stage
   // first results (ADR-0134); on a wide one both show and this changes nothing
   const [sheet, setSheet] = useState<"card" | "chat">("chat");
   const [details, setDetails] = useState(false);
+  const [help, setHelp] = useState(false); // docked: the long words about the tree's values, folded away until asked for
   const [tabs, setTabs] = useState<TreeTab[]>([]);
   const [active, setActive] = useState<string | null>(null);
   const touched = useRef(false); // the engineer opened or closed the tree: no longer closed for them
@@ -109,7 +111,7 @@ export function CanvasShell({ title, kind, tree, stage, assistant, status, stage
     // one ref callback per place, kept for the page's life: a new one at every drawing would empty and fill the place each time
     const made: Partial<Record<SlotName, (el: HTMLElement | null) => void>> = {};
     const at = (name: SlotName) => (made[name] ??= (el: HTMLElement | null) => setPlaces((p) => (p[name] === el ? p : { ...p, [name]: el })));
-    return { at, project: at("project"), view: at("view"), answer: at("answer"), details: at("details"), over: at("over") };
+    return { at, project: at("project"), view: at("view"), answer: at("answer"), details: at("details"), over: at("over"), chart: at("chart"), tools: at("tools") };
   }, []);
   const shell = useRef<HTMLDivElement>(null);
   const rail = useRef<HTMLElement>(null);
@@ -148,8 +150,14 @@ export function CanvasShell({ title, kind, tree, stage, assistant, status, stage
       if (!stageBox) return;
       let next: FreeArea;
       // narrow: under layout D's floating logo, or under the docked bar, which takes no room from the model
-      if (window.matchMedia(NARROW).matches) next = { left: 8, right: 8, top: docked ? 8 : 52, bottom: 8 };
-      else if (docked) next = { left: 16, right: 16, top: 16, bottom: 16 }; // the panels are beside the model, none over it
+      const tools = root.querySelector<HTMLElement>(".cv-view .st-tools")?.getBoundingClientRect(), below = tools?.height ? Math.round(tools.bottom - stageBox.top + 8) : 8;
+      if (window.matchMedia(NARROW).matches) next = { left: 8, right: 8, top: docked ? below : 52, bottom: 8 };
+      else if (docked) { // the panels are beside the model: only its tools and its key are over it, at its top left, and on a CAD page its card, at its top right
+        const key = root.querySelector<HTMLElement>(".cv-view .st-key")?.getBoundingClientRect();
+        const over = here === "cad" ? card.current?.getBoundingClientRect() : undefined, wide = stageBox.width >= 640;
+        next = { left: key?.width && wide ? Math.round(key.right - stageBox.left + 16) : 16, right: over?.width && wide ? Math.round(stageBox.right - over.left + 16) : 16,
+          top: Math.max(24, below), bottom: 28 };
+      }
       else {
         const side = (treeOpen ? treeRoot.current : rail.current)?.getBoundingClientRect();
         const chat = root.querySelector<HTMLElement>(".cv-chat, .cv-chat-show")?.getBoundingClientRect();
@@ -166,9 +174,9 @@ export function CanvasShell({ title, kind, tree, stage, assistant, status, stage
     };
     measure();
     const watch = new ResizeObserver(measure);
-    [root, card.current, treeRoot.current].forEach((el) => { if (el) watch.observe(el); });
+    [root, card.current, treeRoot.current, docked ? root.querySelector(".cv-stage > .cv-view") : null].forEach((el) => { if (el) watch.observe(el); });
     return () => watch.disconnect();
-  }, [treeOpen, assistantOpen, docked, chatView]);
+  }, [treeOpen, assistantOpen, docked, chatView, here]);
 
   // the rail's buttons follow the tree as drawn: its panels, their titles and their states
   useEffect(() => {
@@ -241,7 +249,6 @@ export function CanvasShell({ title, kind, tree, stage, assistant, status, stage
   const slots = useMemo<CanvasSlots>(() => ({ places, register: refs.at, details, setDetails, free }), [places, refs, details, free]);
   const shown = tabs.length ? tabs : blankTabs;
   const toModel = () => showChat(false);
-  const { here } = views;
   const other = (view: "cad" | "fea") => (here === view ? toModel : here === "both" ? undefined : views[view]);
   const viewSwitch = <ViewSwitch view={chatView ? "chat" : here} chat={() => showChat(true)} cad={other("cad")} fea={other("fea")} both={here === "both" ? toModel : undefined} />;
   const chatTop = chatView ? <ChatTop title={title} views={viewSwitch} side={side} onSide={setSide} /> : null;
@@ -269,7 +276,6 @@ export function CanvasShell({ title, kind, tree, stage, assistant, status, stage
   );
   const chat = assistantOpen ? (
     <aside className="cv-chat ws-assistant" id="ws-assistant" aria-label="Assistant" data-testid="ws-assistant">
-      {docked ? <div className="cv-chat-head"><span className="cv-chat-tab" aria-current="true">Assistant</span></div> : null}
       <button type="button" className="icon-button cv-chat-fold" aria-expanded={true} aria-controls="ws-assistant" onClick={() => setAssistantOpen(false)}
         data-testid="assistant-toggle" title="Hide the assistant">
         <PanelRightClose size={15} aria-hidden={true} /><span className="sr-only">Hide assistant</span>
@@ -289,70 +295,90 @@ export function CanvasShell({ title, kind, tree, stage, assistant, status, stage
   );
 
   if (docked) {
-    // the rib mock's frame (ADR-0227): a bar across the top, the tree docked on the left, the model over its results in the middle, the
-    // assistant on the right, a status line at the foot. The details open beside the results under the model, so the model, the answer
-    // and the chat all stay in sight. Below 900 px it is the narrow layout of layout D under the bar.
+    // one frame for every page (ADR-0227 amendment 2), as the mockup the founder chose for the chat-first workspace draws it: a bar across
+    // the top with the work's name and its views, the model tree on the left as rows, the model with its key and its tools over it, the
+    // answer and its graph in a band under it (on a CAD page in a card over it), the conversation on the right, the units at the foot.
+    // Below 900 px the model is on top and one of the chat, the results and the tree is under it, picked by three tabs.
+    const under = treeOpen ? "tree" : sheet;
+    const pick = (next: "card" | "chat" | "tree") => {
+      if (next === "tree") { toggleTree(true); return; }
+      if (window.matchMedia(NARROW).matches) setTreeOpen(false);
+      if (next === "chat") setAssistantOpen(true);
+      setSheet(next);
+    };
     return (
       <TalkView.Provider value={chatView}><CanvasSlotsProvider value={slots}>
-        <div ref={shell} className="ws-shell cv-shell" data-layout="docked" data-view={chatView ? "chat" : "model"} data-side={side ? "open" : "closed"} data-tree={treeOpen ? "open" : "closed"} data-assistant={assistantOpen ? "open" : "closed"}
-          data-details={details ? "open" : "closed"} data-results={results} data-testid="workspace-shell">
+        <div ref={shell} className={`ws-shell cv-shell${chatView ? "" : " cv-work"}`} data-layout="docked" data-page={here} data-view={chatView ? "chat" : "model"} data-side={side ? "open" : "closed"} data-tree={treeOpen ? "open" : "closed"}
+          data-assistant={assistantOpen ? "open" : "closed"} data-under={under} data-details={details ? "open" : "closed"} data-results={results} data-testid="workspace-shell">
           {chatTop}{earlier}
           {chatView ? null : <header className="cv-top" data-testid="cv-top">
-            <button type="button" className="cv-top-icon" aria-expanded={treeOpen} aria-controls="ws-rail" onClick={() => toggleTree()} data-testid="tree-toggle"
-              title={treeOpen ? "Close the model tree (T)" : "Open the model tree (T)"}>
-              <PanelLeft size={17} aria-hidden={true} /><span className="sr-only">{treeOpen ? "Close the model tree" : "Open the model tree"}</span>
-            </button>
-            <Link className="wordmark cv-brand" href={WORKSPACE_ROOT} aria-label="All projects" title="All projects" data-testid="cv-brand">
-              <span className="brand-mark" aria-hidden="true" /><span className="brand-name" aria-hidden="true">Anisotropy</span>
-            </Link>
-            <span className="cv-crumb-sep" aria-hidden="true">/</span>
-            <div className="ws-title cv-title">{title}</div>
-            <span className="cv-crumb-sep cv-crumb-kind" aria-hidden="true">/</span>
-            <p className="cv-kind cv-crumb-kind" data-testid="cv-kind"><span>{kind}</span></p>
-            {badge ? <span className="cv-badge" data-testid="cv-badge">{badge}</span> : null}
+            <div className="cv-top-l">
+              <button type="button" className="cv-top-icon cv-top-tree" aria-expanded={treeOpen} aria-controls="ws-rail" onClick={() => toggleTree()} data-testid="tree-toggle"
+                title={treeOpen ? "Close the model tree (T)" : "Open the model tree (T)"}>
+                <PanelLeft size={17} aria-hidden={true} /><span className="sr-only">{treeOpen ? "Close the model tree" : "Open the model tree"}</span>
+              </button>
+              <Link className="wordmark cv-brand" href={WORKSPACE_ROOT} aria-label="All projects" title="All projects" data-testid="cv-brand">
+                <span className="brand-mark" aria-hidden="true" /><span className="brand-name" aria-hidden="true">Anisotropy</span>
+              </Link>
+              <span className="cv-crumb-sep" aria-hidden="true">/</span>
+              <div className="ws-title cv-title">{title}</div>
+              {badge ? <span className="cv-badge" data-testid="cv-badge">{badge}</span> : null}
+            </div>
             {viewSwitch}
             <div className="cv-top-r">
-              {stageList}
-              <Link className="cv-home" href="/" title="Back to website" data-testid="cv-home"><House size={16} aria-hidden={true} /><span className="sr-only">Back to website</span></Link>
+              <div className="cv-tools cv-slot" ref={refs.tools} />
+              <Link className="cv-top-icon cv-new" href={WORKSPACE_ROOT} title="New conversation"><Plus size={17} aria-hidden={true} /><span className="sr-only">New conversation</span></Link>
+              <button type="button" className="cv-top-icon cv-top-chat" aria-expanded={assistantOpen} aria-controls="ws-assistant" onClick={() => setAssistantOpen((o) => !o)}
+                data-testid="assistant-toggle" title={assistantOpen ? "Hide the chat" : "Show the chat"}>
+                <PanelRight size={17} aria-hidden={true} /><span className="sr-only">{assistantOpen ? "Hide the chat" : "Show the chat"}</span>
+              </button>
+              <Link className="cv-top-icon cv-home" href="/" title="Back to website" data-testid="cv-home"><House size={16} aria-hidden={true} /><span className="sr-only">Back to website</span></Link>
             </div>
           </header>}
 
-          <aside ref={treeRoot} className="cv-tree ws-rail" id="ws-rail" aria-label="Model tree" data-testid="ws-rail" hidden={!treeOpen}>
-            <div className="cv-tree-top">
-              <span>Model</span>
-              <button type="button" className="icon-button" onClick={() => toggleTree(false)} title="Close the model tree (Esc)" data-testid="tree-close">
-                <X size={15} aria-hidden={true} /><span className="sr-only">Close the model tree</span>
+          <aside ref={treeRoot} className="cv-tree ws-rail" id="ws-rail" aria-label="Model tree" data-testid="ws-rail" data-help={help} hidden={!treeOpen}>
+            <div className="cv-tree-top"><span>Model</span><p className="cv-kind" data-testid="cv-kind"><span>{kind}</span></p>
+              <button type="button" className="cv-top-icon cv-tree-help" aria-pressed={help} onClick={() => setHelp((h) => !h)} title={help ? "Hide what the values are" : "Say what the values are"} data-testid="tree-help">
+                <CircleQuestionMark size={15} aria-hidden={true} /><span className="sr-only">Say what the values are</span>
               </button>
             </div>
-            <div className="cv-tree-body">{tree}</div>
+            <div className="cv-tree-body">{tree}<p className="cv-tree-foot">Change a value here, or say it in the chat.</p></div>
             {files ? <section className="cv-files" aria-label="Files" data-testid="cv-files"><p className="cv-files-head">Files</p>{files}</section> : null}
           </aside>
 
           <section className="cv-stage ws-stage" aria-label="Model" data-testid="ws-stage">
             {stage}
             <div className="cv-over" ref={refs.over} />
+            <div className="cv-view cv-slot" ref={refs.view} />
           </section>
 
           {report}
 
           <div className="cv-sheet" data-sheet={sheet} data-testid="ws-sheet">
-            {sheetTabs}
+            <div className="cv-sheet-tabs" role="group" aria-label="Under the model">
+              <button type="button" aria-pressed={under === "chat"} onClick={() => pick("chat")} data-testid="sheet-chat">Chat</button>
+              <button type="button" aria-pressed={under === "card"} onClick={() => pick("card")} data-testid="sheet-card">{here === "cad" ? "Shape" : results ? "Results" : "Project"}</button>
+              <button type="button" aria-pressed={under === "tree"} onClick={() => pick("tree")} data-testid="sheet-tree">Model</button>
+            </div>
             <section ref={card} className="cv-card" aria-label="Project and results" data-testid="ws-card">
               <div className="cv-card-grid">
-                <div className="cv-col cv-project">
-                  {status}
-                  <div className="cv-slot" ref={refs.project} />
+                <div className="cv-col cv-said">
+                  <div className="cv-answer cv-slot" ref={refs.answer} />
+                  <div className="cv-project">
+                    <div className="cv-slot" ref={refs.project} />
+                    {stageList}
+                    <div className="cv-status-row" data-foot={note ? "true" : "false"}>{status}</div>
+                  </div>
                 </div>
-                <div className="cv-col cv-view cv-slot" ref={refs.view} />
-                <div className="cv-col cv-answer cv-slot" ref={refs.answer} />
+                <div className="cv-col cv-chart cv-slot" ref={refs.chart} />
               </div>
               {detailsBox}
             </section>
-            {chat}
+            {assistantOpen ? <aside className="cv-chat ws-assistant" id="ws-assistant" aria-label="Assistant" data-testid="ws-assistant">{assistant}</aside> : null}
           </div>
 
           <footer className="cv-foot" data-testid="cv-foot">
-            <span className="cv-foot-hint">Drag to turn the model, scroll to zoom · T opens and closes the model tree · / writes to the assistant</span>
+            <span className="cv-foot-hint">{note ? <span className="cv-foot-note" aria-hidden="true" data-testid="cv-foot-note">{note}</span> : "T opens and closes the model tree · / writes in the chat"}</span>
             {foot ? <span className="cv-foot-r">{foot}</span> : null}
           </footer>
         </div>

@@ -59,3 +59,26 @@ shown: the plan's stages already name what each agent does when it does it. The 
 views in its bar.
 
 **Evidence.** ADR-0124 amendment 4.
+
+## Amendment 2, 2026-12-23 (one frame for every page of the workspace, in the look of the mockup, the joint and the patch first; not yet confirmed by the founder)
+
+**Context.** The founder chose a mockup for the chat-first workspace and said of its two model views, "i like the FEA dn CAD space as well looks less HTML as well and more AI workspace". Only the part page had docked panels; every other page had panels that float over the model ([ADR-0134](ADR-0134-the-fea-workspace-is-the-model-across-the-window-with-the-chat-full-height-on-the-right-and-a-results-card-under-the-model.md)).
+
+**Options.**
+- *Where the look lives.* (1) Restyle each page. Rejected: seven pages would drift apart. (2) Restyle the floating panels. Rejected: they cover the model, and the mockup's do not. (3) Restyle the docked frame the part page has and move each page to it (chosen).
+- *The choices of how a model is drawn.* (1) Keep them in the View menu of the card. Rejected: two taps for a stress and one of the few things on the page that still looks like a form. (2) Short buttons over the model, each group one choice (chosen).
+- *Long words about a value in the tree.* (1) Show them all. Rejected: they are most of the tree's height. (2) Remove them. Rejected: a new engineer needs them. (3) One button in the tree's head shows them; what a value still needs is always said (chosen).
+
+**Decision.** `canvas-shell.tsx`, `layout="docked"`, drawn by `app/workspace/frame.css`:
+- A bar with the work's name, its state as a badge, Chat, CAD and FEA, and the conversation's own buttons. The tree and the chat can each be hidden.
+- The tree is rows: what a value is, and the value. The value's box shows only while it is used. A value that is needed and missing says "not given".
+- The tools and the key are over the model at its top left (`stage-tools.tsx`). The model is framed clear of them.
+- Under the model, one band: the answer in a sentence, its values as rows, and its graph beside them. Details take the band's place. A CAD page has no band: its shape and a change to apply are in a card at the model's top right.
+- The conversation is the same on every view: the answers are the ones the chat view shows, and the texts that used to stand over it are gone.
+- On a phone the model is on top, and one of Chat, Results (Shape on a CAD page) and Model is under it.
+
+The joint's page and the patch's two pages are in it. The other pages keep layout D until they are moved, which is the next change.
+
+**Consequences.** What an answer leaves out is no longer the first thing on the joint's page. It is said in one line beside the values and in full first under Details.
+
+**Evidence.** Pictures beside the mockup at 1440 x 900, 1568 x 717 and 390 x 844, with every difference written down, are kept with the project. `tests/browser/joint.spec.ts`, `repair.spec.ts`, `cad-repair.spec.ts`, `conversation.spec.ts`.

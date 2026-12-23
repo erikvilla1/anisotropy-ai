@@ -46,7 +46,7 @@ function JointNumber({ field }: { field: Field }) {
       <label htmlFor={id}>{field.label}{field.optional ? <small> optional</small> : null}</label>
       <span className="wing-input">
         <input id={id} type="text" inputMode="decimal" autoComplete="off" value={text} onChange={(e) => typed(e.target.value)}
-          aria-invalid={bad ? true : undefined} data-testid={id} />
+          aria-invalid={bad ? true : undefined} placeholder={field.optional ? "optional" : "not given"} data-needed={!field.optional} data-testid={id} />
         {unit ? <span className="wing-unit">{unit}</span> : null}
       </span>
       {bad ? <span className="studio-hint wing-bad" role="alert">{bad}</span> : field.hint ? <span className="studio-hint">{field.hint}</span> : null}
@@ -60,7 +60,7 @@ function JointName({ path, label }: { path: string; label: string }) {
   return (
     <div className="studio-field wing-field">
       <label htmlFor={id}>{label}<small> optional</small></label>
-      <input id={id} type="text" autoComplete="off" maxLength={80} value={textOf(valueAt(joint, path))}
+      <input id={id} type="text" autoComplete="off" maxLength={80} placeholder="optional" value={textOf(valueAt(joint, path))}
         onChange={(e) => setValue(path, e.target.value.trim() ? e.target.value : undefined)} data-testid={id} />
     </div>
   );
@@ -157,7 +157,7 @@ export function JointRail() {
     <div className="studio-form ws-rail-panels" data-testid="joint-rail">
       <StepPanel id="joint-units" step={1} title="Units" note={JOINT_UNIT_WORDS[joint.units]}>
         <div className="studio-field wing-field">
-          <label htmlFor="joint-units-select">Units of every value</label>
+          <label htmlFor="joint-units-select">Units</label>
           <select id="joint-units-select" value={joint.units} onChange={(e) => setValue("units", e.target.value as JointUnits)} data-testid="joint-units">
             {JOINT_UNITS.map((u) => <option key={u} value={u}>{JOINT_UNIT_WORDS[u]}</option>)}
           </select>

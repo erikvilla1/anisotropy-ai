@@ -23,19 +23,23 @@ export function useWidth(first = 420): [React.RefObject<HTMLDivElement | null>, 
   return [box, Math.max(240, width)];
 }
 
-export type PlotSeries = { name: string; points: { x: number; y: number }[]; color: string; dash?: string };
+export type PlotSeries = { name: string; points: { x: number; y: number }[]; color: string; dash?: string;
+  /** what part of another line it is, drawn thinner beside it */
+  part?: string };
 export type PlotMark = { x: number; y: number; text: string; color?: string;
   /** its words under the point, clear of a line that runs flat through it */
   under?: boolean };
 
 /** `bounds` are the places along the length marked under it, each with what to call it; `limit` a value the curve is held against. */
-export function CardPlot({ series, bounds, unit, across, limit, marks = [], zones = [], alt, testId, position = (x) => x }: {
+export function CardPlot({ series, bounds, unit, across, limit, marks = [], zones = [], alt, testId, position = (x) => x, tall = 184 }: {
   series: PlotSeries[]; bounds: { x: number; label: string }[]; unit: string; across: string; limit?: { value: number; label: string } | null;
   marks?: PlotMark[]; zones?: { from: number; to: number; color: string }[]; alt: string; testId: string; position?: (x: number) => number;
+  /** how tall it is drawn, where not as in an answer of the talk */
+  tall?: number;
 }) {
   const [box, W] = useWidth();
   const [at, setAt] = useState<number | null>(null);
-  const H = 184, L = 44, R = 14, T = 12, B = 38;
+  const H = tall, L = 44, R = 14, T = 12, B = 38;
   const first = bounds[0].x, last = bounds[bounds.length - 1].x, long = last - first || 1;
   const all = series.flatMap((s) => s.points.map((p) => p.y));
   const top = Math.max(0, ...all), low = Math.min(0, ...all);
@@ -70,7 +74,7 @@ export function CardPlot({ series, bounds, unit, across, limit, marks = [], zone
         <text x={W - R} y={H - 5} textAnchor="end">{across}</text>
         {held ? <g data-testid={`${testId}-limit`}><line x1={L} x2={W - R} y1={Y(held.value)} y2={Y(held.value)} className="ac-limit" />
           <text x={(L + W - R) / 2} y={Y(held.value) - 5} textAnchor="middle" className="ac-strong">{held.label}</text></g> : null}
-        {series.map((s, k) => <polyline key={k} points={s.points.map((p) => `${X(p.x).toFixed(1)},${Y(p.y).toFixed(1)}`).join(" ")} fill="none" stroke={s.color} strokeWidth={2} strokeDasharray={s.dash} strokeLinejoin="round" data-series={k} />)}
+        {series.map((s, k) => <polyline key={k} points={s.points.map((p) => `${X(p.x).toFixed(1)},${Y(p.y).toFixed(1)}`).join(" ")} fill="none" stroke={s.color} strokeWidth={s.part ? 1.2 : 2} strokeDasharray={s.dash} strokeLinejoin="round" data-series={s.part ? undefined : k} data-part={s.part} />)}
         {at !== null ? <line x1={X(at)} x2={X(at)} y1={T} y2={H - B} className="ac-cursor" /> : null}
         {marks.map((m, k) => {
           const right = X(m.x) > W - R - 60, left = X(m.x) < L + 60;

@@ -142,6 +142,9 @@ export const CHECK_ASK = "Check the hand answer with a 3D solid model";
 /** What a joint still to be stated is asked for: every value one needs, none of them filled in. */
 export const STATE_IT = ["State the joint in one message: each part's modulus and thickness, the length of the overlap or of each step, the adhesive's thickness and shear modulus, and the load.",
   "With the adhesive's shear strength, you also get the load at which it yields. A value you leave out is asked for, never filled in."];
+/** What the conversation offers beside a joint that nothing has been said of yet, as one opened from the example. */
+export const JOINT_BEGIN = "Every answer is worked by our solver on this joint, and a change you ask for is made on it.";
+export const JOINT_ASKS = "What is the largest shear stress in the adhesive?";
 /** What a question of the result is told while no joint is stated. */
 export const NO_JOINT: JointSaid = { kind: "help", heading: "No joint is stated yet", lines: STATE_IT };
 

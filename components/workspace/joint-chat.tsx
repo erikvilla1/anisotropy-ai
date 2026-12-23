@@ -9,7 +9,7 @@ import { approvedOnward, currentStage, jointRequests, movesOn, noStages, type Ag
 import { lastStopped } from "@/lib/worked-with";
 import { StageCard } from "./stage-card";
 import { JOINT_OPENED, jointAnswer, jointHelp, routeJointAsk, type JointQuestion, type JointSaid } from "@/lib/joint-chat";
-import { CHECK_ASK, checkNeeds, formOf, formSaid, jointWorked, NO_JOINT, peaksAtEnd, STATE_IT, stillWorked, type JointForm, type JointWorked } from "@/lib/joint-card";
+import { CHECK_ASK, checkNeeds, formOf, formSaid, JOINT_ASKS, JOINT_BEGIN, jointWorked, NO_JOINT, peaksAtEnd, STATE_IT, stillWorked, type JointForm, type JointWorked } from "@/lib/joint-card";
 import { compareAsked, offersOverlap, OVERLAP_ASK, type JointCompareAsk, type JointCompared } from "@/lib/joint-compare";
 import { jointSent } from "@/lib/joint";
 import { newKindFlow, type KindFlow, type PlanAnswer } from "@/lib/plan-kinds";
@@ -458,22 +458,25 @@ export function JointChat() {
               <div><p className="chat-typing" data-testid="joint-chat-placing">{placing}…</p></div></div>
           ) : null}
         </div>
-      ) : onTalk && empty && opened ? (
+      ) : empty && opened ? (
         <div className="wing-chat-scroll ac-start" data-testid="joint-chat-start"><h2>State a bonded joint</h2>{STATE_IT.map((line) => <p key={line}>{line}</p>)}
           <p><button type="button" className="ac-link" onClick={fromExample} data-testid="joint-example-chat">Start from an example</button></p></div>
+      ) : answer && !empty ? (
+        <div className="wing-chat-scroll ac-start" data-testid="joint-chat-begin"><h2>Ask, or say what to change</h2><p>{JOINT_BEGIN}</p>
+          <div className="ac-next">{[JOINT_ASKS, ...(offersOverlap(joint) ? [OVERLAP_ASK] : [])].map((ask) => <button key={ask} type="button" onClick={() => send(ask)}>{ask}</button>)}</div></div>
       ) : null}
       <div className="chat-foot">
         {next3d || nextWhy || nextLong ? (
           <div className="ac-next" data-testid="joint-next">
             {next3d ? <button type="button" className="ac-next-first" onClick={askCheck} data-testid="joint-next-check"><Grid3x3 size={15} aria-hidden="true" /> Check with a 3D model</button> : null}
-            <button type="button" onClick={showModel} data-testid="joint-next-fea">Show it in FEA</button>
+            {onTalk ? <button type="button" onClick={showModel} data-testid="joint-next-fea">Show it in FEA</button> : null}
             {nextWhy ? <button type="button" onClick={() => send("Why is the shear stress highest at the ends of the bond?")} data-testid="joint-next-why">Why is it highest at the ends?</button> : null}
             {nextLong ? <button type="button" onClick={() => send(OVERLAP_ASK)} data-testid="joint-next-overlap">{OVERLAP_ASK}</button> : null}
           </div>
         ) : null}
         <form className="chat-composer chat-studio-composer" onSubmit={(e) => { e.preventDefault(); send(); }}>
           <textarea ref={composer} aria-label="Message the joint assistant" rows={2} maxLength={MAX_MESSAGE} value={input} onChange={(e) => setInput(e.target.value)}
-            placeholder={changing ? `Say what to change in stage ${changing.n}` : onTalk ? (empty ? "State the joint, or ask" : "Ask, or say what to change") : "State the joint in words, or ask about it, e.g. “where is the shear stress highest?”"}
+            placeholder={changing ? `Say what to change in stage ${changing.n}` : empty ? "State the joint, or ask" : "Ask, or say what to change"}
             onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send(); } }} />
           <div className="composer-footer">
             <span className="chat-note">{onTalk ? "Every number is worked by our solver" : "Nothing changes until you tap Approve"}</span>

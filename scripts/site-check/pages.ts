@@ -95,7 +95,7 @@ const SETUPS: Record<string, Setup> = {
   "repair-solved": async (page) => {
     await SETUPS.repair(page);
     await page.getByTestId("repair-solve-here").click();
-    await expect(page.getByTestId("repair-slice-short"), "the slice solved").toContainText("Solved slice:", { timeout: 240_000 });
+    await expect(page.getByTestId("repair-rows"), "the slice solved").toContainText("solved slice", { timeout: 240_000 });
   },
   "repair-bond": async (page) => { // the example repair solved, then its bond followed until it lets go, on its own button (ADR-0140)
     await SETUPS["repair-solved"](page);
@@ -165,7 +165,7 @@ export async function stillOn(page: Page, which: BankPage): Promise<boolean> {
   if (which === "results") return page.getByTestId("results").isVisible();
   if (which === "past") return page.getByTestId("chat-past").isVisible();
   if (which === "repair-new") return page.getByTestId("repair-start-example").isVisible();
-  if (which === "repair-solved") return (await page.getByTestId("repair-slice-short").textContent())?.includes("Solved slice:") ?? false;
+  if (which === "repair-solved") return (await page.getByTestId("repair-rows").textContent())?.includes("solved slice") ?? false;
   if (which === "repair-bond") return (await page.getByTestId("repair-bond-short").textContent({ timeout: 5_000 }).catch(() => null))?.includes("Bond followed:") ?? false;
   return true;
 }
