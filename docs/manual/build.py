@@ -40,7 +40,7 @@ GENERATED = HERE / "generated"
 BUILD = HERE / "build"
 REPO_URL = "https://github.com/erikvilla1/anisotropy-ai/blob/main/"
 ENGINE_MODULES = ("lamina", "rotation", "laminate", "response", "failure", "engineering", "thermal", "mixed", "buckling", "library", "micromechanics", "summary", "layup_rules", "tow",
-                  "sandwich", "wing.airfoil", "wing.atmosphere", "wing.loads", "wing.section", "wing.analysis", "wing.aeroelastic", "wing.flutter", "repair.step_lap",
+                  "sandwich", "wing.airfoil", "wing.atmosphere", "wing.loads", "wing.section", "wing.analysis", "wing.aeroelastic", "wing.flutter", "repair.step_lap", "repair.yielding_lap",
                   "repair.description", "repair.section", "repair.patch_lap", "repair.solid", "repair.changes",
                   "cases")  # the case runner last: its listing is printed once, in the verification section
 FEA_MODULES = ("mesh", "membrane", "shell", "facet_shell", "kernel", "recovery", "free_edges", "results", "cases", "model", "abaqus_reader", "units", "test_quantities", "fields", "working",
