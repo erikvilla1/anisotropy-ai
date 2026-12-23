@@ -656,3 +656,38 @@ test("a load that is the elastic limit to the digits shown is at it: neither pas
   a.at_load!.load = limit * 1.002;
   assert.match(jointHeadline(at), /^The adhesive is past its elastic limit at 386\.9 N\/mm: the limit is 386\.1 N\/mm$/);
 });
+
+test("asked what breaks first or what load the joint fails at, the least load is said first, with what is and is not checked (amendment 28)", () => {
+  const BREAKS = yielding("example-breaks"), BROKEN = yielding("example-broken"), MISSING = yielding("example-breaks-missing"), TWO = yielding("example-two-breaks");
+  for (const text of ["What breaks first?", "how will the repair fail?", "does the patch break before the glue?", "what is the failure mode?", "is the panel's strength enough?", "What is the expected failure load of the repair?"]) {
+    assert.equal(jointQuestion(text), "breaks", text);
+  }
+  assert.equal(jointQuestion("at what load does the adhesive fail?"), "failure");
+  assert.equal(askedOf("which of the parts lets go?", "breaks"), "breaks");
+  // the joint's failure is the least of the bond's and the adherends'; the adhesive's own is still answered, and says what comes before it
+  const said = say("At what load does the joint fail?", BREAKS);
+  assert.equal(said.heading, "450.4 N/mm, where the right laminate breaks first");
+  assert.equal(said.lines[0], "Expected to fail at 450.4 N/mm: the right laminate breaks first, at the end of step 1 (8 mm).");
+  assert.ok(said.lines.includes("That is 1.802 times the load stated.") && said.lines.includes("The adhesive fails at 909.3 N/mm."), said.lines.join(" | "));
+  assert.match(said.lines[said.lines.length - 1], /^Left out, and each can make the real load lower: .*bonded on one side/);
+  const bond = say("At what load does the adhesive fail?", BREAKS);
+  assert.equal(bond.heading, "909.3 N/mm, the load the adhesive fails at");
+  assert.ok(bond.lines.includes("The joint is expected to fail before that, at 450.4 N/mm: the right laminate breaks first, at the end of step 1 (8 mm)."), bond.lines.join(" | "));
+  assert.equal(say("Will the patch break at 300 N/mm?", BREAKS).heading, "Nothing fails at 300 N/mm");
+  assert.equal(say("Will the patch break at 500 N/mm?", BREAKS).heading, "The joint fails before 500 N/mm");
+  assert.match(say("what compression does the panel break at?", BREAKS).lines[0], /^This is for a load in tension\. State the load in compression/);
+  assert.match(jointHeadline(BROKEN), /^The joint fails before 2,000 N\/mm: it is expected to fail at 450\.4 N\/mm, where the right laminate breaks first/);
+  // no plastic strain: both loads, what is missing, and no failure load; the laminate with no strength is said not to be checked
+  const none = say("What breaks first?", MISSING);
+  assert.equal(none.heading, "Not worked out past the adhesive's elastic limit, 386.1 N/mm");
+  assert.match(none.lines[0], /its plastic strain is not stated/);
+  assert.ok(none.lines.includes("The left laminate is not checked: its strength in tension is not stated."));
+  assert.ok(none.lines.some((line) => /^The right laminate would break at 450\.3 N\/mm, .* if the bond held that far and stayed elastic\.$/.test(line)), none.lines.join(" | "));
+  assert.match(jointHeadline(MISSING), /^The adhesive stays elastic at 250 N\/mm/);
+  assert.equal(say("What breaks first?", TWO).heading, "What fails first with each adhesive");
+  assert.match(jointHeadline(TWO), /^The lowest load it is expected to fail at is with film adhesive, 450\.4 N\/mm/);
+  // with no adherend's strength stated, what the adhesive does is answered and the strengths are asked for
+  const unstated = say("What breaks first?", DUCTILE);
+  assert.equal(unstated.heading, "Not worked out: no adherend's strength is stated");
+  assert.ok(unstated.lines.includes("The adhesive fails at 909.3 N/mm."), unstated.lines.join(" | "));
+});

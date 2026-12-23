@@ -32,9 +32,10 @@ JOINT_TOOLS = SPECIALIST.tools_offered("joint")
 JOINT_ARGS = ("stated", "whole", "question", "asks")
 # What an answer's question asks for, as the model that read the sentence says it (ADR-0184 amendment 15): the page answers by this,
 # so a question is answered for what it asks however it is worded. The page's own names for its answers (`lib/joint-chat.ts`).
-JOINT_ASKS = ("limit", "failure", "yielded", "combined", "transverse", "bondline", "temperature", "peak", "stations", "forces", "steps", "place", "outside", "whole")
+JOINT_ASKS = ("limit", "failure", "breaks", "yielded", "combined", "transverse", "bondline", "temperature", "peak", "stations", "forces", "steps", "place", "outside", "whole")
 # How the question was read, said after it in the answer step's line, so the engineer sees it before approving.
-ASKS_WORDS = {"limit": "the elastic limit load", "failure": "the load the adhesive fails at", "yielded": "the plastic zone's length and the adhesive's shear strain",
+ASKS_WORDS = {"limit": "the elastic limit load", "failure": "the load the adhesive fails at", "breaks": "the load the joint is expected to fail at, and what breaks first",
+              "yielded": "the plastic zone's length and the adhesive's shear strain",
               "combined": "the load along the joint and the shear load in its plane together",
               "transverse": "the adherends' shear through their thickness, with it and without it", "bondline": "against the bondline's thickness",
               "temperature": "the temperature change alone, and with the load in tension and in compression",
@@ -61,6 +62,11 @@ PATH_WORDS = {
                                            "temperature change: the value with its power of ten as written (5 x 10^-6), the unit per degree as written (per °F, "
                                            "in/in/°F, ppm/°C); both adherends state one, and one may be negative",
     "adherends.load_out.thermal_expansion": "the load-out adherend's coefficient of thermal expansion along the joint, the same way",
+    **{f"adherends.{side}.{key}": words.format(side=side.replace("_", "-")) for side in ("load_in", "load_out") for key, words in {
+        "tension_strength": "the {side} adherend's strength along the load in tension (its tensile or ultimate strength, the stress it breaks at, or a yield "
+                            "stress the sentence says it is not to pass), as a stress; never the adhesive's shear strength. A strength the sentence gives with no "
+                            "direction is the one of the load's direction, tension where it names none",
+        "compression_strength": "the {side} adherend's strength along the load in compression, a positive stress"}.items()},
     "adherends.load_in.name": "the load-in adherend's name, words of the sentence", "adherends.load_out.name": "the load-out adherend's name",
     "adherends.load_in.ply_thickness": "one ply's thickness of the load-in adherend, for its thicknesses counted in plies",
     "adherends.load_out.ply_thickness": "one ply's thickness of the load-out adherend, for its thicknesses counted in plies",

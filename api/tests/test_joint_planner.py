@@ -138,7 +138,7 @@ def test_an_answer_says_what_its_question_asks_for_and_the_step_carries_it_to_th
         assert words in jp.SPECIALIST.instructions
     for missing in (None, "", "shear", "Stations"):
         refused = checked(plan(step("answer", ask, question=ask, asks=missing)), ask)
-        assert not refused.ok and "asks is one of limit, failure, yielded, combined, transverse, bondline, temperature, peak, stations, forces, steps, place, outside, whole" in refused.reasons[0]
+        assert not refused.ok and "asks is one of limit, failure, breaks, yielded, combined, transverse, bondline, temperature, peak, stations, forces, steps, place, outside, whole" in refused.reasons[0]
     assert jp.joint_schema()["properties"]["steps"]["items"]["properties"]["args"]["properties"]["asks"]["anyOf"][0]["enum"] == list(jp.JOINT_ASKS)
     assert "chosen by what the question wants and not by its words" in jp.SPECIALIST.instructions
     assert all(kind in jp.JOINT_TOOL_WORDS["answer"][1]["asks"] for kind in jp.JOINT_ASKS)
@@ -669,3 +669,14 @@ def test_the_units_asked_for_an_answer_that_is_in_them_are_not_said_to_be_left_o
     for left in ("Report the stresses in ksi.", "Report the stress at 3 mm in MPa.", "Report the failure load in N/mm.", "Report the stresses."):
         out = checked(plan(answer, unread=[{"quote": left, "reason": "not_offered"}]), f"Where is the shear stress highest? {left}")
         assert out.ok and [u["quote"] for u in out.unread] == [left], left
+
+
+def test_a_repair_with_its_parts_strengths_is_stated_and_asked_what_breaks_first():
+    """ADR-0184 amendment 28: each adherend's strength goes on the joint as written, and the question is the joint's failure, not its adhesive's."""
+    ask = ("The panel breaks at 62 ksi in tension and the patch at 48 ksi. At what load does the repair fail, and which part goes first?")
+    strengths = lambda unit: [said("adherends.load_in.tension_strength", "62", unit), said("adherends.load_out.tension_strength", "48", "ksi")]  # noqa: E731
+    question = "At what load does the repair fail, and which part goes first?"
+    out = checked(plan(step("describe", "The panel breaks at 62 ksi in tension and the patch at 48 ksi", stated=strengths("ksi")), step("answer", question, question=question, asks="breaks")), ask)
+    assert out.ok, out.reasons
+    assert out.steps[1]["change"] == {"asks": "breaks"} and "(read as: the load the joint is expected to fail at, and what breaks first)" in out.steps[1]["line"]
+    assert not checked(plan(step("describe", "The panel breaks at 62 ksi in tension and the patch at 48 ksi", stated=strengths("MPa"))), ask).ok

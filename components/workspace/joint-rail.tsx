@@ -166,18 +166,20 @@ export function JointRail() {
         <button type="button" className="studio-text-button" onClick={restart} data-testid="joint-restart">Start again from the example</button>
       </StepPanel>
       <StepPanel id="joint-adherends" step={2} title="Adherends" note={`${textOf(valueAt(joint, "adherends.load_in.modulus"))} · ${textOf(valueAt(joint, "adherends.load_out.modulus"))} ${units.modulus}`}>
-        <p className="studio-hint">The load comes in through one adherend and leaves through the other. A modulus is along the joint: a metal&apos;s Young&apos;s modulus, or a laminate&apos;s in-plane modulus as a whole. A shear load in the joint&apos;s plane needs both in-plane shear moduli. With both transverse shear moduli, the adherends shear through their thickness too. A temperature change needs both thermal expansions, typed as 23e-6.</p>
+        <p className="studio-hint">The load comes in through one adherend and leaves through the other. A modulus is along the joint: a metal&apos;s Young&apos;s modulus, or a laminate&apos;s in-plane modulus as a whole. A shear load in the joint&apos;s plane needs both in-plane shear moduli. With both transverse shear moduli, the adherends shear through their thickness too. A temperature change needs both thermal expansions, typed as 23e-6. With their strengths along the joint, the load the joint is expected to fail at is worked out, and what breaks first.</p>
         <fieldset className="ws-question">
           <legend>Load in</legend>
           <JointName path="adherends.load_in.name" label="Name" />
           <Grid fields={[{ path: "adherends.load_in.modulus", label: "Modulus", unit: "modulus" }, { path: "adherends.load_in.shear_modulus", label: "In-plane shear modulus", unit: "modulus", optional: true },
-            { path: "adherends.load_in.transverse_shear_modulus", label: "Transverse shear modulus", unit: "modulus", optional: true }, { path: "adherends.load_in.thermal_expansion", label: "Thermal expansion along the joint", unit: "expansion", optional: true }]} />
+            { path: "adherends.load_in.transverse_shear_modulus", label: "Transverse shear modulus", unit: "modulus", optional: true }, { path: "adherends.load_in.thermal_expansion", label: "Thermal expansion along the joint", unit: "expansion", optional: true },
+            { path: "adherends.load_in.tension_strength", label: "Strength in tension", unit: "stress", optional: true }, { path: "adherends.load_in.compression_strength", label: "Strength in compression", unit: "stress", optional: true }]} />
         </fieldset>
         <fieldset className="ws-question">
           <legend>Load out</legend>
           <JointName path="adherends.load_out.name" label="Name" />
           <Grid fields={[{ path: "adherends.load_out.modulus", label: "Modulus", unit: "modulus" }, { path: "adherends.load_out.shear_modulus", label: "In-plane shear modulus", unit: "modulus", optional: true },
-            { path: "adherends.load_out.transverse_shear_modulus", label: "Transverse shear modulus", unit: "modulus", optional: true }, { path: "adherends.load_out.thermal_expansion", label: "Thermal expansion along the joint", unit: "expansion", optional: true }]} />
+            { path: "adherends.load_out.transverse_shear_modulus", label: "Transverse shear modulus", unit: "modulus", optional: true }, { path: "adherends.load_out.thermal_expansion", label: "Thermal expansion along the joint", unit: "expansion", optional: true },
+            { path: "adherends.load_out.tension_strength", label: "Strength in tension", unit: "stress", optional: true }, { path: "adherends.load_out.compression_strength", label: "Strength in compression", unit: "stress", optional: true }]} />
         </fieldset>
         {thick ? <Grid fields={[{ path: "transverse.share", label: "Share of each thickness that shears with the bond", optional: true, hint: "Left empty: a third, for a stress even through the adherend. Some texts take 0.25." }]} /> : null}
       </StepPanel>
