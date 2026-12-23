@@ -102,6 +102,29 @@ def test_the_model_sees_the_joints_values_and_never_its_names():
         assert words in jp.SPECIALIST.instructions
 
 
+def test_the_sentences_own_words_say_which_adherend_and_adhesive_it_means():
+    """ADR-0184 amendment 25: a joint's names stay out of the view, and the words a sentence shares with one of them go in."""
+    table = held()
+    table["adherends"]["load_in"]["name"], table["adherends"]["load_out"]["name"] = "right laminate", "left laminate"
+    table["adhesives"].append({**table["adhesives"][0], "name": "film FM-300"})
+    called = lambda ask: [row.get("called_in_the_sentence") for part in (jp._held(table, ask),)  # noqa: E731
+                          for row in (*part["adherends"].values(), *part["adhesives"])]
+    assert called("G13 is 3.2 GPa in the Left one and 2.8 GPa in the right one") == [["right"], ["left"], None, None]
+    assert called("both laminates are 2 mm thick") == [None, None, None, None], "a word both names hold names neither"
+    assert called("the film's strength is 40 MPa and the paste's 28 MPa") == [None, None, ["paste"], ["film"]]
+    shown = json.dumps(jp.joint_view("the film is 0.2 mm thick", table))
+    assert "laminate\"" not in shown and "300" not in json.dumps(jp._held(table, "the film is 0.2 mm thick")), "only the sentence's own words"
+    # a letter or a number is a name only with the word before it: "a plate" is not plate A, nor a load of 300 the film FM-300
+    assert called("raise the load to 300 N/mm") == [None] * 4 and called("the FM 300 is 0.2 mm thick")[3] == ["fm", "fm 300"]
+    table["adherends"]["load_in"]["name"], table["adherends"]["load_out"]["name"] = "plate A", "plate B"
+    assert called("a load of 90 N/mm on a plate")[:2] == [None, None] and called("plate B is 3 mm thick")[:2] == [None, ["plate b"]]
+    # an order's word alone, or a name that is not text, names nothing
+    table["adherends"]["load_in"]["name"], table["adherends"]["load_out"]["name"] = "load in", None
+    assert called("put the load in at 90 N/mm")[:2] == [None, None]
+    for words in ("called_in_the_sentence", "on the left and the other on the right"):
+        assert words in " ".join(jp.SPECIALIST.instructions.split())
+
+
 # ------------------------------------------------------------------------------------------- the checks a plan passes
 
 def test_an_answer_says_what_its_question_asks_for_and_the_step_carries_it_to_the_page():
@@ -109,13 +132,13 @@ def test_an_answer_says_what_its_question_asks_for_and_the_step_carries_it_to_th
     ask = "How hard is the film worked at the two ends of each land?"
     out = checked(plan(step("answer", ask, question=ask, asks="stations")), ask)
     assert out.ok and out.steps[0]["change"] == {"asks": "stations"} and out.steps[0]["question"] == ask
-    assert out.steps[0]["line"] == "Answer: how hard is the film worked at the two ends of each land? (read as: the adhesive's shear stress at every station)"
+    assert out.steps[0]["line"] == "Answer: how hard is the film worked at the two ends of each land? (read as: the adhesive's shear stress along each step, its start and end included)"
     assert set(jp.ASKS_WORDS) == set(jp.JOINT_ASKS)
     for words in ("states nothing: it is an answer alone", "plan nothing, ask nothing"):
         assert words in jp.SPECIALIST.instructions
     for missing in (None, "", "shear", "Stations"):
         refused = checked(plan(step("answer", ask, question=ask, asks=missing)), ask)
-        assert not refused.ok and "asks is one of limit, failure, yielded, peak, stations, forces, steps, place, outside, whole" in refused.reasons[0]
+        assert not refused.ok and "asks is one of limit, failure, yielded, combined, transverse, bondline, temperature, peak, stations, forces, steps, place, outside, whole" in refused.reasons[0]
     assert jp.joint_schema()["properties"]["steps"]["items"]["properties"]["args"]["properties"]["asks"]["anyOf"][0]["enum"] == list(jp.JOINT_ASKS)
     assert "chosen by what the question wants and not by its words" in jp.SPECIALIST.instructions
     assert all(kind in jp.JOINT_TOOL_WORDS["answer"][1]["asks"] for kind in jp.JOINT_ASKS)
@@ -304,6 +327,101 @@ def test_a_plastic_strain_given_another_way_is_worked_out_by_the_engine(ask, pat
     assert out.ok, out.reasons
     table = jp.described(held(), [{**s, "state": "planned"} for s in out.steps])
     assert table["adhesives"][0]["plastic_strain"] == pytest.approx(held_as)
+
+
+BOTH_ASK = ("Single lap, overlap 20 mm. The skin (load comes in) is 2 mm thick with Ex = 60 GPa and Gxy = 5 GPa, the doubler is 1.6 mm with "
+            "Ex = 45 GPa and Gxy = 18 GPa. Film: G = 800 MPa, 0.2 mm, yield 35 MPa in shear. Find the in-plane shear elastic limit Nxy, and Nxy when "
+            "Nx = 0.3 (Nx) at its elastic limit and when Nx is held at 90 N/mm. Which end yields first in each case?")
+
+
+def test_a_shear_load_and_a_load_held_are_stated_as_written_and_asked_together():
+    """ADR-0184 amendment 22: the in-plane shear moduli, and each load held as the value or the share the sentence gives, never worked out."""
+    stated = [said("adherends.load_in.modulus", "60", "GPa"), said("adherends.load_in.shear_modulus", "5", "GPa"),
+              said("adherends.load_out.modulus", "45", "GPa"), said("adherends.load_out.shear_modulus", "18", "GPa"),
+              said("steps.1.length", "20", "mm"), said("steps.1.load_in_thickness", "2", "mm"), said("steps.1.load_out_thickness", "1.6", "mm"),
+              said("adhesives.1.shear_modulus", "800", "MPa"), said("adhesives.1.thickness", "0.2", "mm"), said("adhesives.1.shear_strength", "35", "MPa"),
+              said("held.1.load_share", "0.3"), said("held.2.load", "90", "N/mm")]
+    ask = step("answer", BOTH_ASK[BOTH_ASK.index("Find"):], question="What is the in-plane shear elastic limit in each case and which end yields first?", asks="combined")
+    out = checked(plan(step("describe", "Single lap, overlap 20 mm", stated=stated, whole=True), ask), BOTH_ASK)
+    assert out.ok, out.reasons
+    assert "the load along the joint held at 0.3 times its own elastic limit; the load along the joint held at 90 N/mm" in out.steps[0]["line"]
+    assert out.steps[1]["change"] == {"asks": "combined"} and out.steps[1]["line"].endswith("(read as: the load along the joint and the shear load in its plane together)")
+    table = jp.described(held(), [{**s, "state": "planned"} for s in out.steps])
+    assert table["held"] == [{"load_share": 0.3}, {"load": 90}]
+    both = joint_report(joint_from_dict(table))["adhesives"][0]["interaction"]
+    assert [row["from"] for row in both["held"]] == ["held", "held"] and both["held"][0]["value"] == pytest.approx(0.3 * both["alone"]["load"]["limit"])
+    shown = jp._held(table)  # the model sees them with their units
+    assert shown["held"] == [{"load_share": 0.3}, {"load": "90 N/mm"}] and shown["adherends"]["load_in"]["shear_modulus"] == "5000 MPa"
+
+
+def test_transverse_shear_moduli_their_share_and_a_range_of_bondlines_are_stated_as_written():
+    """ADR-0184 amendment 23: the moduli through the thickness go under their own paths, and a range is its two ends."""
+    ask = ("The laminates shear through their thickness: G13 is 3.5 GPa for the skin and 0.6 Msi for the doubler. Use alpha^2 = 1 + G/(4 eta) (t/G13 summed). "
+           "How much does the peak shear drop because of it, and how does the ratio change for bondlines from 0.05 mm to 1 mm?")
+    stated = [said("adherends.load_in.transverse_shear_modulus", "3.5", "GPa"), said("adherends.load_out.transverse_shear_modulus", "0.6", "Msi"), said("transverse.divisor", "4"),
+              said("bondline.from", "0.05", "mm"), said("bondline.to", "1", "mm")]
+    out = checked(plan(step("describe", ask, stated=stated, whole=False), step("answer", ask, question="How much does the peak shear drop because of the transverse shear?", asks="transverse"),
+                       step("answer", ask, question="How does the ratio change with the bondline thickness?", asks="bondline")), ask)
+    assert out.ok, out.reasons
+    line = out.steps[0]["line"]
+    assert "transverse shear modulus 3.5 GPa (3500 MPa)" in line and "1/4 of each adherend's thickness shears with the bond" in line
+    assert "worked at 25 bondline thicknesses from 0.05 mm to 1 mm" in line
+    table = jp.described(held(), [{**s, "state": "planned"} for s in out.steps])
+    assert table["transverse"] == {"share": 0.25} and table["bondline"] == {"from": 0.05, "to": 1}
+    answer = joint_report(joint_from_dict(table))["adhesives"][0]
+    assert len(answer["bondline"]) == 25 and answer["transverse"]["with"]["ratio"] < 1
+    shown = jp._held(table)
+    assert shown["transverse_share"] == 0.25 and shown["bondline_thicknesses"] == {"from": "0.05 mm", "to": "1 mm"}
+    # one adherend's alone is asked for in the engine's words
+    half = checked(plan(step("describe", ask, stated=[stated[0]], whole=False)), ask)
+    assert not half.ok and "transverse_shear_modulus" in " ".join(half.reasons)
+
+
+def test_a_temperature_change_is_stated_as_written_and_never_worked_out():
+    """ADR-0184 amendment 24: both coefficients with their powers of ten, the two temperatures or the change, and the change's sign."""
+    ask = ("The skin's CTE is 23.4x10-6 mm/mm/°C and the doubler's is 1.3 x 10^-6 per °F. The film is cured at 250 °F and the joint is used at -67 °F. "
+           "What is the peak shear with no load applied, and what loads can it take in tension and in compression?")
+    stated = [said("adherends.load_in.thermal_expansion", "23.4x10^-6", "mm/mm/°C"), said("adherends.load_out.thermal_expansion", "1.3 x 10^-6", "per °F"),
+              said("temperature.cure", "250", "°F"), said("temperature.service", "-67", "°F"), said("applied.load", "0")]
+    out = checked(plan(step("describe", "The film is cured at 250 °F", stated=stated, whole=False), step("answer", "peak shear with no load applied", question="What is the peak shear with no load applied?", asks="temperature")), ask.replace("x10-6", "x10^-6"))
+    assert out.ok, out.reasons
+    line = out.steps[0]["line"]
+    assert "thermal expansion 23.4 x 10^-6 per °C" in line and "1.3 x 10^-6 per °F (2.34 x 10^-6 per °C)" in line
+    assert "free of stress at 250 °F (121.111 °C) and used at -67 °F (-55 °C), a change of -176.111 °C" in line
+    assert out.steps[1]["line"].endswith("(read as: the temperature change alone, and with the load in tension and in compression)")
+    table = jp.described(held(), [{**s, "state": "planned"} for s in out.steps])
+    answer = joint_report(joint_from_dict(table))["adhesives"][0]
+    assert answer["at_load"]["load"] == 0 and answer["at_load"]["peak_shear"]["value"] == pytest.approx(answer["temperature"]["peak"]["value"])
+    assert jp._held(table)["temperature"] == {"cure": "121.111 °C", "service": "-55 °C"} and jp._held(table)["adherends"]["load_in"]["thermal_expansion"] == "2.34e-05 1/degC"
+
+
+@pytest.mark.parametrize(("ask", "path", "value", "unit", "reason"), [
+    ("Cool the joint by 180 °F.", "temperature.change", "-180", "°F", None), ("Cool the joint by 180 °F.", "temperature.change", "180", "°F", "its change is negative: -180"),
+    ("It is heated by 40 deg C in service.", "temperature.change", "-40", "deg C", "its change is positive: 40"), ("Take dT = -230 F.", "temperature.change", "-230", "F", None),
+    ("Take dT = -230 F.", "temperature.change", "230", "F", "-230"), ("Cool it by 180 °F, not 100 °C.", "temperature.change", "-180", "°C", "writes 180 °F"),
+    ("Cool the joint by 180 °F.", "temperature.change", "-180", "", "given with no unit"), ("Cool the joint by 180 °F.", "temperature.change", "-180", "K", "writes no K"),
+    ("The skin's alpha is 9 ppm/°C.", "adherends.load_in.thermal_expansion", "9", "ppm/°C", None), ("The skin's alpha is 5e-6/°F.", "adherends.load_in.thermal_expansion", "5e-6", "/°F", None),
+    ("The skin's alpha is 5 x 10^-6 per °F.", "adherends.load_in.thermal_expansion", "5 x 10^-6", "x 10^-6 per °F", None),
+    ("The skin's alpha is 5 x 10^-6 per °F.", "adherends.load_in.thermal_expansion", "5 x 10^-6", "°F", "is not a unit it takes"),
+    ("The skin's alpha is 5 x 10^-6 per °F.", "adherends.load_in.thermal_expansion", "5", "per °F", "5 is not a number")])
+def test_a_temperature_and_an_expansion_take_the_sentences_degrees_and_sign(ask, path, value, unit, reason):
+    entries, reasons = jp._stated([said(path, value, unit)], ask)
+    assert (not reasons and entries[0]["unit"].split("/")[-1] in ("degF", "degC")) if reason is None else reason in " ".join(reasons), reasons
+    if reason is None and "expansion" in path:  # the millionth is counted once
+        assert entries[0]["value"] * (1e-6 if entries[0]["unit"].startswith("1e-6") else 1) == pytest.approx({"9": 9e-6}.get(value, 5e-6))
+
+
+def test_a_shear_load_alone_needs_no_modulus_and_a_share_in_percent_keeps_its_sign():
+    ask = "Gxy is 5 GPa for the skin and 18 GPa for the doubler. Hold Nxy at 40 % of its limit; what Nx can it take? Then apply an in-plane shear of 60 N/mm."
+    stated = [said("adherends.load_in.shear_modulus", "5", "GPa"), said("adherends.load_out.shear_modulus", "18", "GPa"), said("held.1.shear_share", "40", "%"),
+              said("applied.shear", "60", "N/mm")]
+    out = checked(plan(step("describe", ask, stated=stated, whole=False), step("answer", ask, question="What Nx can it take?", asks="combined")), ask)
+    assert out.ok, out.reasons
+    table = jp.described(held(), [{**s, "state": "planned"} for s in out.steps])
+    assert table["held"] == [{"shear_share": 0.4}] and table["applied"]["shear"] == 60 and "load" in table["applied"]
+    assert jp._held(table)["shear_load"] == "60 N/mm"
+    refused = checked(plan(step("describe", ask, stated=[*stated[:2], said("held.1.shear_share", "40")], whole=False)), ask)
+    assert not refused.ok and "its unit is %" in " ".join(refused.reasons)
 
 
 def test_a_joint_stated_whole_with_a_value_missing_is_refused_in_the_engines_words():
