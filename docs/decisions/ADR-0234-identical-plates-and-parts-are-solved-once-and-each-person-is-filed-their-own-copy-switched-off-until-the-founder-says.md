@@ -36,13 +36,15 @@ For a job whose identical twin is running now: (a) solve it too; (b) hold a solv
 
 - `cd fea && uv run pytest tests/test_kept_solve.py`, with real solves: a person's plate laid in from a kept solve ends with the same files, byte for byte but for the clock and the digests of the spec that names who filled it in, as the same plate solved afresh under the same name; the answer, the result and every quality check are the same, with the plate's shape followed too; nothing in the kept files or in the second person's folder, console or progress names the first; a kept solve of the plate under another pressure is not taken.
 - `cd api && TEST_DATABASE_URL=... uv run pytest tests/test_reuse.py` (18 passed), with stand-ins for the solvers: thirty people with one plate make one solve and have thirty jobs with files of their own; changing any one of the form's rows, each tried in turn, is another solve; so is any part of a part's request; when the first fails the next solves; a founder's, an unsigned and a switched-off run solve afresh; another build's solve is not taken; the API's answer for a reused job has no word of it.
-- No run of the whole site with a real reused plate has been timed yet: from the recorded run, one should save about 167 of its 259 s (an estimate, UNVERIFIED).
+- On a private copy of the site held to the hosted size, 2026-12-23, with real solves: three people ran one plate and a fourth the same plate under another pressure. Two solves were made. The three people's fields files (278 MB each) were the same to the byte, and the fourth's was another. A job that solved held its solver for 211 s, one that took a kept solve for 81 and 82 s.
+- On the same copy, with recorded solves played back at their own pace on ten solvers: thirty people with one plate made one solve. The last had an answer after 517 s and the middle one after 390 s. Thirty people with thirty different plates waited 753 s and 433 s.
 
 ## Consequences
 
 - Thirty identical runs cost one solve and thirty shorter runs, not thirty solves.
 - A person's own record says the plate was run in their name on their day, as every record does; that the numbers came from a kept solve is known to us alone, by `solve_reused`.
 - The first of several identical jobs ends a little later, by the upload of the kept copy.
+- A few people with one plate, when solvers stand free, wait longer than if each had solved: in the run with three, the second and third had their answer after 245 s, where one that solved had it after about 120 s. The gain comes when there are more people than solvers. Keeping the solve as soon as it is made, not when the first job has ended, would take about 80 s off that wait; it is not built.
 - Every change of the solver's code empties the kept solves. That is intended.
 - A new setting that a solver reads must be named in `reuse.SETTINGS`; a test fails until it is.
 
