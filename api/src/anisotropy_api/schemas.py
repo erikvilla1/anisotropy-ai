@@ -1533,7 +1533,7 @@ class ProjectOutput(Contract):
 
 CONVERSATION_LIMIT_BYTES = 2_000_000  # a long talk with its plans and cards is some hundreds of kilobytes; the page drops the oldest cards first
 CONVERSATION_ENTRIES = 2_000
-ConversationKind = Literal["joint", "repair", "fea", "laminate", "wing", "model"]
+ConversationKind = Literal["chat", "joint", "repair", "fea", "laminate", "wing", "model"]
 
 
 class ConversationInput(Contract):
@@ -1561,7 +1561,7 @@ class ConversationInput(Contract):
             if not isinstance(values, dict):
                 raise ValueError("a conversation about a joint or a patch holds its `values` as an object")
         elif values is not None:
-            raise ValueError("a conversation about a project leaves its values to the project")
+            raise ValueError("only a conversation about a joint or a patch holds `values`; one about a project leaves them to the project")
         size = len(json.dumps(self.content, ensure_ascii=False).encode("utf-8"))
         if size > CONVERSATION_LIMIT_BYTES:
             raise ValueError(f"the conversation is {size} bytes; at most {CONVERSATION_LIMIT_BYTES} are kept")

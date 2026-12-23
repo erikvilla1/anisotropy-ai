@@ -739,7 +739,7 @@ export async function getProject(apiBase: string, id: string, signal?: AbortSign
 }
 
 const CONVERSATIONS = "/v1/conversations";
-const CONVERSATION_KINDS: readonly string[] = ["joint", "repair", "fea", "laminate", "wing", "model"];
+const CONVERSATION_KINDS: readonly string[] = ["chat", "joint", "repair", "fea", "laminate", "wing", "model"];
 
 function readListedConversation(payload: unknown): ConversationListed {
   if (!isObject(payload) || typeof payload.id !== "string" || !CONVERSATION_KINDS.includes(String(payload.kind)) || typeof payload.name !== "string"
@@ -761,7 +761,7 @@ export function conversationStore(apiBase: string): ConversationStore {
   };
   return {
     list: (kind) => faults(async () => {
-      const payload = await call(`${base(apiBase)}${CONVERSATIONS}?kind=${kind}`, { method: "GET", headers }, "your conversations");
+      const payload = await call(`${base(apiBase)}${CONVERSATIONS}${kind ? `?kind=${kind}` : "?limit=200"}`, { method: "GET", headers }, "your conversations");
       if (!Array.isArray(payload)) throw unreadable("your conversations");
       return payload.map(readListedConversation);
     }, "off"),

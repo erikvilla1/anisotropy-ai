@@ -88,6 +88,16 @@ def test_two_conversations_keep_their_own_values(recording):
 
 
 @needs_test_database
+def test_a_conversation_about_no_work_yet_is_kept_with_no_values(recording):
+    cid = str(uuid.uuid4())
+    chat = {**body(kind="chat", name="What is a mesh study?"), "content": {"entries": [SAID]}}
+    assert recording.put(url(cid), json=chat).status_code == 201
+    assert recording.get(url(cid)).json()["content"] == {"entries": [SAID]}
+    assert [c["id"] for c in recording.get("/v1/conversations", params={"kind": "chat"}).json()] == [cid]
+    assert recording.delete(url(cid)).status_code == 204 and recording.get("/v1/conversations").json() == []
+
+
+@needs_test_database
 def test_a_conversation_is_read_back_as_it_was_written(recording):
     """A plan is matched to the joint it left by its text (`KindFlow.left`), so a table's keys keep the page's order."""
     cid = str(uuid.uuid4())
@@ -154,6 +164,7 @@ def test_a_projects_conversation_has_its_id_and_goes_with_it(behind_access):
     (body(entries=[{"id": "e1", "said": "words"}]), "as a list"),
     (body(entries=[{**SAID, "id": f"e{n}"} for n in range(2_001)]), "at most 2000"),
     (body(entries=[{**SAID, "state": "x" * 2_000_000}]), "at most 2000000"),
+    ({**body(kind="chat"), "content": {"entries": [SAID], "values": {}}}, "only a conversation about a joint or a patch"),
     ({**body(kind="wing"), "content": {"entries": [], "values": {"chord": 1}}}, "to the project"),
 ])
 def test_a_conversation_outside_the_contract_is_refused(recording, bad, reason):

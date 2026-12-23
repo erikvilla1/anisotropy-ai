@@ -241,7 +241,7 @@ test("one message to the assistant may be as long as the API takes, and every ch
   assert.equal(MAX_MESSAGE, 6000);
   const boxes = ["components/workspace/fea-start.tsx", "components/workspace/part-chat.tsx", "components/workspace/cad-wing-chat.tsx",
     "components/workspace/cad-repair-chat.tsx", "components/workspace/repair-chat.tsx", "components/workspace/cad-chat.tsx",
-    "components/workspace/wing-chat.tsx", "components/workspace/chooser.tsx", "components/studio/coupon-chat.tsx", "components/studio/laminate-chat.tsx"];
+    "components/workspace/wing-chat.tsx", "components/workspace/opening.tsx", "components/studio/coupon-chat.tsx", "components/studio/laminate-chat.tsx"];
   for (const box of boxes) {
     const page = readFileSync(box, "utf8");
     assert.match(page, /<textarea[^>]*maxLength=\{MAX_MESSAGE\}/, box);

@@ -2,7 +2,7 @@
 
 import { feaKind, workspace } from "@/lib/workspaces";
 import { CanvasShell } from "./canvas-shell";
-import { ConversationProvider, useKeptWords } from "./conversation";
+import { ConversationProvider, useConversation, useKeptWords } from "./conversation";
 import { JointAssistant } from "./joint-assistant";
 import { JointProvider, legacyJoint, useJoint } from "./joint-context";
 import { JointRail } from "./joint-rail";
@@ -15,16 +15,18 @@ export function JointWorkspace({ apiBaseUrl }: { apiBaseUrl: string }) {
   return (
     <ConversationProvider apiBaseUrl={apiBaseUrl} kind="joint" legacy={legacyJoint}>
       <JointProvider apiBaseUrl={apiBaseUrl}>
-        <JointColumns />
+        <JointColumns apiBaseUrl={apiBaseUrl} />
       </JointProvider>
     </ConversationProvider>
   );
 }
 
-function JointColumns() {
+function JointColumns({ apiBaseUrl }: { apiBaseUrl: string }) {
+  const { id } = useConversation();
   const { title, setTitle, answer } = useJoint();
   return (
     <CanvasShell
+      views={{ here: "fea", current: id, apiBaseUrl }}
       results={answer !== null}
       keepTree
       kind={`${workspace("fea").title} · ${feaKind("joint").title}`}

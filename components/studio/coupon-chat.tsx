@@ -45,7 +45,7 @@ import { placeShown, type PlaceShown } from "@/lib/place-answer";
 import { answerStat, criterionMeasure, holeEdgeStat, CRITERION_NAMES, modeWords, outsideWhere } from "@/lib/studio-answer";
 import { panel, panelOfKey, panelOfStep, panelToFix, type PanelId } from "@/lib/workspace-panels";
 import { tab, TAB_OF_STEP, tabOfKey, tabToFix, type TabId } from "@/lib/model-tree";
-import { revealPanel, showPanel } from "@/components/workspace/panels/step-panel";
+import { openPanel, revealPanel } from "@/components/workspace/panels/step-panel";
 import { takeHandoff } from "@/lib/handoff";
 import { takeConfirmed } from "@/lib/reading";
 import { hasWork, isUuid, projectOfRecord, uploadOf } from "@/lib/project-store";
@@ -182,7 +182,7 @@ function Chips({ children }: { children: ReactNode }) { return <div className="c
 /** A suggestion that opens a panel on the left: the rows live there (ADR-0062, part 5); a step panel of the full form, or a tab of the
  * model tree (ADR-0111). */
 function PanelLink({ id, children }: { id: PanelId | TabId; children: ReactNode }) {
-  return <button type="button" data-panel={id} onClick={() => showPanel(id)}><SlidersHorizontal size={14} /> {children}</button>;
+  return <button type="button" data-panel={id} onClick={() => openPanel(id)}><SlidersHorizontal size={14} /> {children}</button>;
 }
 
 /** The coupon assistant (ADR-0055; ADR-0062, part 5): a conversation beside the panels, on the one project they share. It offers one-click
@@ -320,7 +320,7 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
     const size = carried !== start ? carriedSize(carried, handoff.rows) : "";
     if (handoff.setUp) { // a blank FEA project set up as a coupon (ADR-0124): the message that did it heads the talk, which reads on
       add(...(handoff.setUp === handoff.prompt ? [] : [{ role: "user", text: handoff.setUp } as NewEntry]),
-        { role: "assistant", kind: "text", title: "Coupon test set up", body: <p data-testid="chat-set-up">The model tree on the left now holds a coupon&apos;s tabs{size ? `, sized from the part: ${size}` : ""}. Ask anything about FEA here too.</p> });
+        { role: "assistant", kind: "text", title: "Coupon test set up", body: <p data-testid="chat-set-up">The model tree now holds a coupon&apos;s tabs{size ? `, sized from the part: ${size}` : ""}. Ask anything about FEA here too.</p> });
     }
     if (handoff.material) {
       setForm({ ...carried, library: handoff.material });
@@ -430,7 +430,7 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
       setActive(null);
       add({ role: "assistant", kind: "text", title: "Fibre tow tests use the panels",
         body: <><p>Enter the fibre, the test and each specimen&apos;s forces on the left, then Calculate.</p>
-          <Chips><button type="button" onClick={() => showPanel("tow-fibre")}><SlidersHorizontal size={14} /> Open The fibre tow</button></Chips></> });
+          <Chips><button type="button" onClick={() => openPanel("tow-fibre")}><SlidersHorizontal size={14} /> Open The fibre tow</button></Chips></> });
       return;
     }
     if (next.test === PLATE_TEST) {
@@ -781,7 +781,7 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
     add({ role: "user", text }, { role: "assistant", kind: "text", title: "All inputs", body: <p data-testid="chat-all-rows">{advanced
       ? "Every row is in the steps on the left; the names and codes are under Advanced, now open."
       : "Every row is in the model tree on the left: open a step, such as Geometry or Mesh, to see or change its rows. The rows chosen for you say why."}</p> });
-    showPanel(advanced ? "advanced" : "test");
+    openPanel(advanced ? "advanced" : "test"); // asked for by words, so the model is shown
   }
 
   function unread(text: string, echoed = false) {
@@ -1605,7 +1605,7 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
       const target = allTests ? panelToFix(item) : tabToFix(item); // the full form's step panel, or the model tree's tab (ADR-0111)
       const title = target ? (allTests ? panel(target as PanelId).title : tab(target as TabId).title) : "";
       const step = stepsFor(item.rows).find((s): s is ChatStep => s !== null);
-      return target ? <button type="button" className="chat-link" data-panel={target} onClick={() => showPanel(target)}>{word} {title}</button>
+      return target ? <button type="button" className="chat-link" data-panel={target} onClick={() => openPanel(target)}>{word} {title}</button>
         : step ? <button type="button" className="chat-link" onClick={() => ask(step)}>Fix</button> : null;
     };
     return (
@@ -1640,7 +1640,7 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
         ) : latest && !ran && result.state === "ready" ? (
           <div className="chat-actions">
             <button type="button" className="chat-primary" onClick={run} disabled={isActive(job?.state)} data-testid="chat-run"><Play size={14} /> Run analysis</button>
-            <button type="button" className="chat-secondary" onClick={() => showPanel(allTests ? "mesh" : "geometry")}><SlidersHorizontal size={14} /> Edit the setup</button>
+            <button type="button" className="chat-secondary" onClick={() => openPanel(allTests ? "mesh" : "geometry")}><SlidersHorizontal size={14} /> Edit the setup</button>
           </div>
         ) : null}
       </div>
@@ -2030,7 +2030,7 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
       <div className="chat-pane-top">
         <span><span className="status-dot" /> FEA assistant <span className="chat-tag" data-testid="chat-kind">{TARGET_TITLES.coupon}</span></span>
         <span>
-          {allTests && !shown.readOnly ? <button type="button" className="chat-link" onClick={() => showPanel("advanced")}><TableProperties size={13} /> All inputs</button> : null}
+          {allTests && !shown.readOnly ? <button type="button" className="chat-link" onClick={() => openPanel("advanced")}><TableProperties size={13} /> All inputs</button> : null}
           {shown.readOnly ? null : <button type="button" className="icon-button" aria-label="Start a new coupon" title="Start a new coupon" onClick={startOver}><RotateCcw size={14} /></button>}
         </span>
       </div>

@@ -8,7 +8,7 @@ import { carriedTo, kindOnly, routeStart, type CarryTarget } from "../lib/work-i
 import { WORKSPACES } from "../lib/workspaces";
 
 // ADR-0124 amendment 1: any words typed in the start box reach the page they open, or the start box says they could not be carried.
-// Every route out of the start box is followed here as the pages follow it: the start box (`components/workspace/chooser.tsx`, its
+// Every route out of the start box is followed here as the pages follow it: the start box (`components/workspace/use-start.tsx`, its
 // `carry`), then, where it opens FEA, the FEA start's assistant (`components/workspace/fea-start.tsx`), which reads the words again and
 // opens a coupon, a wing, a patch repair or another section with them. The page at the end must hold every word: read by its assistant,
 // or at the head of its talk when they only asked for the kind of work.

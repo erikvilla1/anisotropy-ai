@@ -54,6 +54,7 @@ function WingCadColumns() {
   const { apiBaseUrl, project, kept, wing, setValue } = useWing();
   return (
     <CanvasShell
+      views={{ here: "cad", fea: WING_HREF, current: kept ? project.id : null, apiBaseUrl }}
       keepTree
       kind={`${workspace("cad").title} · Wing`}
       title={<input type="text" aria-label="Wing name" value={typeof wing.title === "string" ? wing.title : ""} placeholder="Untitled wing" onChange={(e) => setValue("title", e.target.value)} data-testid="project-name" />}

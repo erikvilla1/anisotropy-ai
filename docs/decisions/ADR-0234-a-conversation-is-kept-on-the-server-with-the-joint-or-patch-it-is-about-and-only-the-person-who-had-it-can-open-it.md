@@ -92,3 +92,22 @@ conversation holds no values, and one project is often open in two windows, its 
 
 **Evidence.** `tests/conversation.test.ts` (two windows' words kept as one; what waits comes back); `tests/browser/conversation.spec.ts`
 (a coupon, a laminate and a wing, and the wing's CAD page going on with the same talk).
+
+## Amendment 2, 2026-12-23 (a conversation about no work yet is kept, and goes on as the conversation of the work it opens; step 2 of the chat-first workspace, "Approve all five steps")
+
+**Context.** With ADR-0124 amendment 4 a talk begins before there is any work, and a message of it opens some.
+
+**Options.** (1) Keep the opening talk as a conversation of its own beside the work's. Rejected: one talk would stand twice in the list, and
+the work would open without what led to it. (2) Change the conversation's kind on the server. Rejected: a joint's and a patch's rows must hold
+values and a project's must have the project's id, so a kind that changes breaks what the table is held to. (3) Hand the talk to the work's
+conversation and delete the opening one once the work's holds it. Chosen.
+
+**Decision.**
+- The kind `chat` holds what was said and no values (migration 0040). A chat with values is refused, as a project's is.
+- When a message opens some work, what was said before it is handed to the work's page through this tab, joined to that page's conversation
+  in the order it was said, and the opening conversation is deleted only after the work's one is kept in this browser.
+- A page opened without a conversation in its address starts a new chat; earlier ones are opened from the list.
+- The list shows the account's conversations with those this browser has not sent yet, and follows what the open page keeps.
+- Going back past migration 0040 is refused while any chat is kept, so that none is deleted by it.
+
+**Evidence.** `tests/conversation.test.ts`, `tests/browser/opening.spec.ts` and `api/tests/test_conversations.py`.

@@ -97,3 +97,37 @@ Not in this change: the wing as a kind of FEA work (after PR #244 merges, by the
 **Decision.** At the start, a message that names a repair or a bonded joint and states two or more values with their units (`statesValues`) is set up on that kind's page with the message (`routeStart`), whether or not it opens or ends as a question. A question that states one value or none is still answered in words. The page offered under such an answer opens with the message when the message says a number, else with its title as before (`offerCarries`). "A bonded stepped joint", "a bonded lap joint" and "a stepped joint" are a joint's words.
 
 **Evidence.** `tests/work-intent.test.ts` (three made-up joints and a repair that end by asking are set up; three questions without a problem stay questions; the offer's hand-over), and two questions in `tests/assistant-questions/sections.json`. The free check of the banks passes. No evidence yet from the live site.
+
+## Amendment 4, 2026-12-23 (Workspace opens on a conversation, and Chat, CAD and FEA are views of one piece of work; step 2 of the chat-first workspace, "Approve all five steps")
+
+**Context.** The start screen had a box over tables of projects and analyses. A message typed there left the page at once, and its answer
+was given in a narrow panel beside a model that often did not exist yet. The founder chose a workspace where the engineer and the
+assistant talk first and the model is shown when the engineer wants to see it.
+
+**Options.**
+1. *A chat page of its own that holds every kind of work.* Rejected: each kind's chat, plans and values live on its own page today, and a
+   second copy of them would drift from the first.
+2. *The start box as it was, with its answers in a chat under it.* Rejected: the talk would still end when some work opens.
+3. *The conversation as a view of the work's own page, and the opening page as a conversation about no work yet (chosen).* The chat, its
+   plans and its values are the ones the page has; only what is in sight changes.
+
+**Decision.**
+- `/workspace` is a new conversation (`components/workspace/opening.tsx`). What the start box did is done in it by the same rules in the
+  same order (`use-start.tsx`): a statement opens its work, a question back, a reading to confirm or the choice of a section is the last
+  card of the talk. A question about finite elements is answered there, where it used to open a blank FEA page first.
+- Some work opened from a sentence opens on its own page as the conversation (`?view=chat`, `lib/work-view.ts`), with what was said before
+  it, and the opening conversation becomes that one. A section asked for by its name opens as itself, and so does a laminate, which has no
+  views.
+- Chat, CAD and FEA stand at the top of every page of the work. A view's button shows only where the work has it: a joint has no CAD yet,
+  and a part from a file has its shape and its analysis on one page, "CAD and FEA".
+- The screen changes only when the engineer asks, by a view's button, by words ("send it to FEA") or by a button that opens something on
+  the model. A draft applied in the chat goes on in the chat.
+- The earlier conversations, the projects and the finished analyses are one list on the left of every conversation, the last changed
+  first, each with its kind. A conversation can be deleted from it.
+- As the conversation, a joint's, a patch's and a wing's answer of now stays over the talk; the text that explains it is beside the model.
+
+**Consequences.** The start screen's tables, its tiles and its strip for a file are gone (ADR-0227 decided them); "All projects" is now the
+list. The model waits behind the conversation and is not loaded again when it is shown. A later step gives the hand calculations their
+answer, drawing and graph in the chat, and the pages the mockup's look.
+
+EVIDENCE_0124

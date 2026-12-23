@@ -2,7 +2,7 @@
 
 import { isUuid, uploadOf } from "@/lib/project-store";
 import { putProject } from "@/lib/studio-api";
-import { feaKind, workspace } from "@/lib/workspaces";
+import { feaKind, WING_CAD_HREF, workspace } from "@/lib/workspaces";
 import { ProjectTalk } from "./conversation";
 import { CanvasShell } from "./canvas-shell";
 import { ModelMarksProvider } from "./model-mark";
@@ -35,6 +35,7 @@ function WingColumns() {
     // (ADR-0192), so the wing goes to the server first, as the chat sends it before it plans
     <ReportsProvider apiBaseUrl={apiBaseUrl} project={isUuid(project.id) ? project.id : null} keep={() => putProject(apiBaseUrl, project.id, uploadOf(project))}>
     <CanvasShell
+      views={{ here: "fea", cad: WING_CAD_HREF, current: kept ? project.id : null, apiBaseUrl }}
       results={answer !== null}
       keepTree
       kind={`${workspace("fea").title} · ${feaKind("wing").title}`}

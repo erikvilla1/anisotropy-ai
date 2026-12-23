@@ -10,7 +10,7 @@
  ],
  "watches": [
   "lib/draft.ts",
-  "components/workspace/chooser.tsx",
+  "components/workspace/use-start.tsx",
   "components/workspace/draft-card.tsx",
   "api/src/anisotropy_api/draft.py"
  ],

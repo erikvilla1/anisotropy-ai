@@ -2,6 +2,7 @@
 
 import { Check, Crosshair, X } from "lucide-react";
 import { keepUnits } from "@/lib/number-format";
+import { showModel } from "@/lib/work-view";
 
 /** What the page did to find an answer about the model, one ticked line a step, as the approved mockup shows it (results plan, slice 5;
  * ADR-0159). The steps are the page's own: what it read, what it found, and that it marked it. */
@@ -23,7 +24,7 @@ export function AnswerTaps({ marked, suggest, onShow, onSuggest }: { marked: boo
   if (!marked && !suggest) return null;
   return (
     <div className="chat-actions chat-answer-actions">
-      {marked ? <button type="button" className="studio-text-button" onClick={onShow} data-testid="chat-show-mark"><Crosshair size={13} aria-hidden={true} /> Show me on the model</button> : null}
+      {marked ? <button type="button" className="studio-text-button" onClick={() => { showModel(); onShow(); }} data-testid="chat-show-mark"><Crosshair size={13} aria-hidden={true} /> Show me on the model</button> : null}
       {suggest ? <button type="button" className="chat-suggest" onClick={onSuggest} data-testid="chat-suggest">{suggest.label}</button> : null}
     </div>
   );
