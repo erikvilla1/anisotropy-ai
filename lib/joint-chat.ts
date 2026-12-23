@@ -5,17 +5,17 @@
 import { askedLevel, levelWords, unitOf as unitOfLoad } from "./asked-level";
 import { askedStep, askedStress } from "./asked-stress";
 import { shown, unitText } from "./repair";
-import { atLimit, temperatureLines, TEMPERATURE_IS, waysSaid, COMBINED_IS, combinedLines, THROUGH_BOUNDS, thicknessesSaid, thicknessLine, transverseLines, limitSaid, loadSaid, endsFirst, largestAt, stateLoadSaid, yieldsFirst, aboveLowestLine, adhesiveLine, adhesiveName, adherendName, jointHeadline, jointTotals, reserveLine, JOINT_IS, JOINT_LEAVES_OUT, peakPlace, positionSaid, failureLines, loadStated, notAStrength, NOT_A_STRENGTH, strainSaid, yieldedLength, yieldedSaid, type JointPlace, type JointPlaceFirst,
+import { failSaid, firstIsPly, BREAKS_LEAVE_OUT, breakLines, expectedSaid, whatFirst, atLimit, temperatureLines, TEMPERATURE_IS, waysSaid, COMBINED_IS, combinedLines, THROUGH_BOUNDS, thicknessesSaid, thicknessLine, transverseLines, limitSaid, loadSaid, endsFirst, largestAt, stateLoadSaid, yieldsFirst, aboveLowestLine, adhesiveLine, adhesiveName, adherendName, jointHeadline, jointTotals, reserveLine, JOINT_IS, JOINT_LEAVES_OUT, peakPlace, positionSaid, failureLines, loadStated, notAStrength, NOT_A_STRENGTH, strainSaid, yieldedLength, yieldedSaid, type JointPlace, type JointPlaceFirst,
   type JointPlaceAnswer, type JointReport, type JointState } from "./joint";
 
 /** Who answers (amendment 4 adds `joint-place`: a question at a place the stations do not hold, asked of the engine at that place). */
 export const JOINT_ROUTES = ["joint-plan", "joint-answer", "joint-place", "joint-help"] as const;
 export type JointRoute = (typeof JOINT_ROUTES)[number];
 /** What a question of the result asks: where the shear stress is largest, the elastic limit load, the load the adhesive fails at and how
- * much of it has yielded (amendment 21), how a load along the joint and a shear load in its plane limit each other (amendment 22), what the adherends' shear through their thickness and the bondline's thickness change (amendment 23), what a temperature change does (amendment 24), each adherend's force at the steps'
+ * much of it has yielded (amendment 21), the load the joint is expected to fail at and what breaks first (amendment 28), how a load along the joint and a shear load in its plane limit each other (amendment 22), what the adherends' shear through their thickness and the bondline's thickness change (amendment 23), what a temperature change does (amendment 24), each adherend's force at the steps'
  * ends, the load each step passes, the shear stress at every station, the values at a place named in words, what the calculation
  * leaves out, or the answer whole. */
-export type JointQuestion = "peak" | "limit" | "failure" | "yielded" | "combined" | "transverse" | "bondline" | "temperature" | "forces" | "steps" | "stations" | "place" | "outside" | "whole";
+export type JointQuestion = "peak" | "limit" | "failure" | "breaks" | "yielded" | "combined" | "transverse" | "bondline" | "temperature" | "forces" | "steps" | "stations" | "place" | "outside" | "whole";
 export type JointAsk = { route: JointRoute; text: string; asks?: JointQuestion };
 export type JointSaid = { kind: "answer" | "help" | "opened"; heading: string; lines: string[]; asks?: JointQuestion };
 
@@ -26,6 +26,13 @@ const PEAK = /\b(?:peak|largest|highest|maximum|max|biggest|greatest|most|worst)
 const LIMIT = /\belastic(?:ally)?\b|\bcan\s+(?:take|carry|hold|bear|stand|withstand)\b|\blimit\s+load\b|\bhow\s+much\s+(?:load|force|tension|compression)\b|\bwhat\s+load\b|\breserve\b|\bmargin\b|\bheadroom\b|\bby\s+what\s+factor\b|\b(?:safety|reserve)\s+factor\b|\bfactor\s+of\s+safety\b|\b(?:to|reach(?:es|ing)?|up\s+to)\s+(?:its|their|the)\s+(?:own\s+)?(?:shear\s+)?(?:strength|allowable)\b|\bstays?\s+(?:below|under|within)\b|\bwhat\s+(?:running\s+load|pull|tension)\b|\b(?:come|comes|brought|bring)\s+down\b|\bback(?:ed)?\s+off\b|\btoo\s+(?:much|high)\b|\b(?:first\s+)?takes?\s+the\s+(?:adhesive|glue|bond)\b/i;
 /** The load the adhesive fails at (amendment 21), in the words for a failure; an adherend's own failure is not in the calculation. */
 const FAILURE = /\bfail(?:s|ed|ing|ure)?\b|\bbreaks?\b|\bbreaking\b|\bultimate\s+(?:load|strength|capacity)\b|\b(?:bond|joint)(?:['’]s)?\s+strength\b|\bstrength\s+of\s+the\s+(?:bond|joint)\b/i;
+/** What fails first, or an adherend's own failure (amendment 28): "what breaks first", "does the patch fail before the glue", "how will the repair
+ * fail", "the failure mode". */
+const BREAKS = /\b(?:which|what|first)\s+pl(?:y|ies)\b|\bpl(?:y|ies)\b[^.?]*\b(?:fail\w*|break\w*|crack\w*|strength)\b|\b(?:fail\w*|break\w*|crack\w*)\b[^.?]*\bpl(?:y|ies)\b|\b(?:what|which|who)\b[^.?]*\b(?:fails?|breaks?|gives?(?:\s+(?:out|way))?|goes|lets?\s+go)\s+first\b|\b(?:failure|failing)\s+modes?\b|\bmodes?\s+of\s+failure\b|\bhow\s+(?:does|do|will|would)\b[^.?]*\b(?:fail|break)\b|\bexpected\s+(?:failure|to\s+(?:fail|break))\b|\b(?:adherends?|panel|patch|skin|sheet|plate|laminate|parent|strap|doubler|metal)s?\b[^.?]*\b(?:fail\w*|break\w*|strength)\b|\b(?:fail\w*|break\w*)\s+(?:in\s+)?(?:the\s+)?(?:adherends?|panel|patch|skin|sheet|plate|laminate|parent|strap|doubler|metal)s?\b/i;
+/** Adhesives compared, which is the adhesive's own failure: "which adhesive fails first?". */
+const WHICH_ADHESIVE = /\bwhich\s+one\b|\b(?:which|what)\s+(?:one\s+)?(?:of\s+(?:the|these|those)\s+)?(?:\w+\s+)?(?:adhesive|glue|bond|film|paste)s?\b/i;
+/** A failure asked of the adhesive alone, not of the joint. */
+const OF_THE_BOND = /\b(?:adhesive|bond(?:[- ]?line)?|glue|film)\b/i;
 /** How much of the adhesive has yielded, where, and its shear strain (amendment 21). */
 const YIELDED = /\b(?:plastic|yield(?:ed|ing)?)\s+(?:zones?|regions?|lengths?|parts?|areas?|size)\b|\b(?:how\s+(?:much|far|long|big|large)|where|what\s+(?:length|part|share))\b.*\b(?:yield(?:s|ed|ing)?|plastic)\b|\bhas\b.*\byielded\b|\belastic\s+(?:zones?|regions?|trough|middle|core)\b|\b(?:shear|adhesive|bond)\s+strains?\b|\bstrains?\b.*\b(?:adhesive|bond(?:line)?|film|glue)\b/i;
 /** The two loads at once, or one's limit with the other held (amendment 22): "the envelope", "under combined shear and tension", "how much
@@ -199,6 +206,7 @@ export function jointQuestion(text: string): JointQuestion | undefined {
   if (YIELDED.test(stated)) return "yielded"; // before what is left out, which yielding is where no plastic strain is stated
   if (YIELD_LOAD.test(stated) && !FAILURE.test(stated)) return "limit";
   if (OUTSIDE.test(stated)) return heat ? "temperature" : "outside";
+  if (BREAKS.test(stated) && !FORCES.test(stated) && !WHICH_ADHESIVE.test(stated)) return "breaks";
   if (asksAtPlace(text)) return "place";
   if (STEPS.test(text)) return "steps"; // before the limit's "how much load"
   if (PEAK.test(text)) return "peak";
@@ -217,7 +225,7 @@ export function jointQuestion(text: string): JointQuestion | undefined {
 /** A choice among the adhesives asked for: "which should stay", "which one should I use", "the better choice", "paste or film?". */
 const CHOOSE = /\b(?:keep|stay|choose|chosen|choice|pick|select|use|prefer|recommend|go\s+with|better|best|suit(?:s|ed|able)?)\b/i;
 
-const JOINT_QUESTIONS: readonly JointQuestion[] = ["peak", "limit", "failure", "yielded", "combined", "transverse", "bondline", "temperature", "forces", "steps", "stations", "place", "outside", "whole"];
+const JOINT_QUESTIONS: readonly JointQuestion[] = ["peak", "limit", "failure", "breaks", "yielded", "combined", "transverse", "bondline", "temperature", "forces", "steps", "stations", "place", "outside", "whole"];
 
 /** What a plan's answer step asks for (ADR-0184 amendment 15). The place the page's own patterns read in the question comes first: it
  * is asked of the engine there. Otherwise what the plan's reader said the question asks (`said`, the step's `asks`), whatever its words;
@@ -244,7 +252,7 @@ function asksSeveral(text: string): boolean {
   const parts = text.split(JOINED).map((part) => part.trim()).filter((part) => part.length > 3);
   if (parts.length < 2) return false;
   // the margin and the load it fails at are one answer: the failure's gives the elastic limit and the load stated beside it
-  const kinds = parts.map((part) => jointQuestion(part)).map((kind) => (kind === "failure" ? "limit" : kind));
+  const kinds = parts.map((part) => jointQuestion(part)).map((kind) => (kind === "failure" || kind === "breaks" ? "limit" : kind));
   return kinds.some((kind) => kind === undefined || kind !== kinds[0]);
 }
 
@@ -500,6 +508,34 @@ function failureAnswer(report: JointReport & { asked?: string }, question: strin
     ...onWidth(report), notAStrength(report)] };
 }
 
+/** The load the joint is expected to fail at and what breaks first (amendment 28): that first, or Yes or No where the question asks of a load,
+ * then each adherend's own load, the adhesive's, and what is not checked. With no adherend's strength stated, the adhesive's failure is
+ * answered and what is missing said. */
+function breaksAnswer(report: JointReport, question: string): JointSaid {
+  const asks = "breaks" as const, several = report.adhesives.length > 1;
+  if (!report.adhesives.some((a) => a.breaks)) {
+    const bond = jointAnswer("failure", report, question);
+    return { ...bond, asks, heading: "Not worked out: no adherend's strength is stated",
+      lines: ["State each adherend's strength along the joint, in tension or in compression as it is loaded, or a laminate's layup with its ply's moduli and strengths, and the load that breaks it is worked out beside the adhesive's.", ...(report.adhesives.some((a) => typeof a.failure_load === "number") && !several ? [`The adhesive fails at ${loadSaid(report, report.adhesives[0].failure_load!)}.`] : []), ...bond.lines] };
+  }
+  const judged = loadAsked(question, report), load = judged.load, first = report.adhesives[0];
+  const way = first.breaks!.direction, asksPush = /\bcompress\w*|\bpush(?:ed|es|ing)?\b/i.test(question), asksPull = /\btens(?:ion|ile)\b|\bpull(?:ed|s|ing)?\b/i.test(question);
+  const other = asksPush !== asksPull && asksPush !== (way === "compression"); // the strengths and a temperature change are not alike both ways
+  const lines = [...(judged.unlike ? [`Not compared at ${judged.unlike}: give the load in ${force(report)} to compare it.`] : []),
+    ...(other ? [`This is for a load in ${way}. State the load in ${asksPush ? "compression" : "tension"} to work the other way.`] : []),
+    ...report.adhesives.flatMap((a, i) => [...(several ? [`${adhesiveName(a, i)}:`] : []), ...breakLines(a, report)]), ...onWidth(report), BREAKS_LEAVE_OUT];
+  const found = report.adhesives.every((a) => a.breaks!.first), at = load === undefined ? "" : `${loadSaid(report, load)}${judged.words ? `, ${judged.words}` : ""}`;
+  if (found && !other && YES_NO.test(question.trim()) && load !== undefined) {
+    const over = report.adhesives.filter((a) => Math.abs(load) > a.breaks!.load!);
+    const unchecked = report.adhesives.some((a) => a.breaks!.missing.length); // what is not checked may break sooner
+    return { kind: "answer", asks, lines, heading: over.length ? several ? `With ${over.map((a) => adhesiveName(a, report.adhesives.indexOf(a))).join(" and ")} the joint ${over.every((a) => firstIsPly(a.breaks)) ? "starts to fail" : "fails"} before ${at}` : `The joint ${failSaid(first.breaks) === "fail" ? "fails" : "starts to fail"} before ${at}`
+      : `Nothing ${unchecked ? "that is checked " : ""}fails at ${at}` };
+  }
+  if (several) return { kind: "answer", heading: "What fails first with each adhesive", asks, lines };
+  return { kind: "answer", heading: found ? `${expectedSaid(first, report)}, where ${whatFirst(first.breaks!, report)}`
+    : first.breaks!.missing.includes("plastic_strain") ? `Not worked out past the adhesive's elastic limit, ${limitSaid(first, report)}` : "The load it is expected to fail at is not worked out", asks, lines };
+}
+
 /** What the adhesive does past its elastic limit under two loads at once is not worked (amendment 22): said, with what each alone fails
  * at where that is, and the elastic limit under both. */
 function pastBoth(report: JointReport, asks: JointQuestion, question: string): JointSaid {
@@ -600,10 +636,12 @@ function changePart(report: JointReport, state: JointState): string[] {
 /** A question of the result answered from the engine's answer (`asks`), or the answer whole. */
 export function jointAnswer(asks: JointQuestion | undefined, report: JointReport | null, question = ""): JointSaid {
   if (asks === "outside") return { kind: "answer", heading: "Not in this calculation", asks, lines: [JOINT_IS, "It leaves out:", ...JOINT_LEAVES_OUT] };
-  if (asks === "yielded" || asks === "failure" || asks === "combined") {
+  if (asks === "yielded" || asks === "failure" || asks === "breaks" || asks === "combined") {
     if (!report) return { kind: "help", heading: "No answer yet", lines: ["The joint is answered once every value it needs is in the model tree."] };
     if (asks === "combined") return combinedAnswer(report, question);
-    if (report.loading === "both") return pastBoth(report, asks, question);
+    if (report.loading === "both") return pastBoth(report, asks === "breaks" ? "failure" : asks, question);
+    // asked of the joint and not of its bond, the load it fails at is the least of the bond's and the adherends' (amendment 28)
+    if (asks === "breaks" || (asks === "failure" && report.adhesives.some((a) => a.breaks) && !OF_THE_BOND.test(question))) return breaksAnswer(report, question);
     return asks === "yielded" ? yieldedAnswer(report, question) : failureAnswer(turned(report, question), question);
   }
   if (!report) return { kind: "help", heading: "No answer yet", lines: ["The joint is answered once every value it needs is in the model tree."] };
