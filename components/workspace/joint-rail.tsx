@@ -73,6 +73,7 @@ function Steps() {
   const thick = [joint.adherends.load_in, joint.adherends.load_out].every((a) => a.transverse_shear_modulus !== undefined);
   const expands = [joint.adherends.load_in, joint.adherends.load_out].every((a) => a.thermal_expansion !== undefined);
   const sheared = joint.adherends.load_in.shear_modulus !== undefined && joint.adherends.load_out.shear_modulus !== undefined;
+  const thickness = (side: "load_in" | "load_out") => (!joint.middle ? `${side === "load_in" ? "Load-in" : "Load-out"} adherend's thickness` : joint.middle === side ? "Middle adherend's thickness" : "Each outer adherend's thickness");
   return (
     <>
       <p className="studio-hint">Listed from the joint&apos;s start, where the load-out adherend&apos;s tip is. A step&apos;s own modulus replaces its adherend&apos;s there.</p>
@@ -81,8 +82,8 @@ function Steps() {
           <legend>Step {k + 1}</legend>
           <Grid fields={[
             { path: `steps.${k}.length`, label: "Length", unit: "length" },
-            { path: `steps.${k}.load_in_thickness`, label: "Load-in adherend's thickness", unit: "length" },
-            { path: `steps.${k}.load_out_thickness`, label: "Load-out adherend's thickness", unit: "length" },
+            { path: `steps.${k}.load_in_thickness`, label: thickness("load_in"), unit: "length" },
+            { path: `steps.${k}.load_out_thickness`, label: thickness("load_out"), unit: "length" },
           ]} />
           <details className="joint-own-moduli">
             <summary>Moduli of its own</summary>
@@ -167,6 +168,15 @@ export function JointRail() {
       </StepPanel>
       <StepPanel id="joint-adherends" step={2} title="Adherends" note={`${textOf(valueAt(joint, "adherends.load_in.modulus"))} · ${textOf(valueAt(joint, "adherends.load_out.modulus"))} ${units.modulus}`}>
         <p className="studio-hint">The load comes in through one adherend and leaves through the other. A modulus is along the joint: a metal&apos;s Young&apos;s modulus, or a laminate&apos;s in-plane modulus as a whole. A shear load in the joint&apos;s plane needs both in-plane shear moduli. With both transverse shear moduli, the adherends shear through their thickness too. A temperature change needs both thermal expansions, typed as 23e-6.</p>
+        <div className="studio-field wing-field">
+          <label htmlFor="joint-middle">In the middle</label>
+          <select id="joint-middle" value={joint.middle ?? "none"} onChange={(e) => setValue("middle", e.target.value === "none" ? undefined : e.target.value)} data-testid="joint-middle">
+            <option value="none">None, one bond</option>
+            <option value="load_in">Load in</option>
+            <option value="load_out">Load out</option>
+          </select>
+          <span className="studio-hint">{joint.middle ? "One adherend between two of the other, with a bond on each face. Its thickness is the whole of it, the other's is each one's, and the load is the whole joint's." : "One adherend bonded to the other on one face."}</span>
+        </div>
         <fieldset className="ws-question">
           <legend>Load in</legend>
           <JointName path="adherends.load_in.name" label="Name" />

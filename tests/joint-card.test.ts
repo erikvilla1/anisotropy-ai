@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { besideOf, cardWords, checkNeeds, formSaid, jointFigures, jointWorked, jointWorking, peaksAtEnd, stillWorked, valueRows } from "../lib/joint-card";
+import { besideOf, cardMethod, cardWords, checkNeeds, formSaid, jointFigures, jointWorked, jointWorking, peaksAtEnd, stillWorked, valueRows } from "../lib/joint-card";
 import { jointAnswer } from "../lib/joint-chat";
 import { EMPTY_JOINT, jointEmpty, jointSent, type JointAnswer, type JointCheck, type JointTable } from "../lib/joint";
 import { shown } from "../lib/repair";
@@ -73,4 +73,22 @@ test("a check by a 3D model asks for what the joint does not state, and draws th
   const check = read("joint/held-check") as JointCheck, both = besideOf(check)!;
   assert.deepEqual(both.hand.map((p) => p.y), check.report.beside!.places.map((p) => p.hand));
   assert.equal(both.solid.length, check.report.solid!.along.length);
+});
+
+test("a double lap stated whole is answered with its whole loads, says its middle part, and draws its check against the hand answer's own curve", () => {
+  const whole = read("joint/double-lap") as JointAnswer, state = whole.report.adhesives[0].at_load!;
+  const words = cardWords(jointAnswer("peak", whole.report, "what is the peak shear in the bond, and does it yield?"), whole.report, true);
+  assert.equal(words.lead, `The largest shear stress is ${shown(state.peak_shear.value)} MPa, at both ends of the overlap`);
+  assert.equal(words.second, `The adhesive stays elastic at 600 N/mm: its elastic limit is ${shown(whole.report.adhesives[0].elastic_limit_load!)} N/mm.`);
+  assert.equal(whole.report.load_each, 300);
+  assert.match(cardMethod(whole.report), /loads of the whole double lap/);
+  assert.doesNotMatch(cardMethod(LAP.report), /double lap/);
+  assert.deepEqual(valueRows(whole.joint).find((r) => r.is === "Double lap, in the middle")?.value, "inner plate");
+  assert.ok(jointWorking(whole.report, "load")!.lines.some((line) => line.includes("each of its two bonds")));
+  const check = read("joint/double-check") as JointCheck, own = besideOf(check, whole.report)!, few = besideOf(check)!;
+  assert.equal(own.hand.length, state.curve.length);
+  assert.ok(own.hand.length > few.hand.length, "drawn through its own curve, not through the few places set side by side");
+  const other = structuredClone(whole.report);
+  other.adhesives[0].at_load!.load = 500;
+  assert.deepEqual(besideOf(check, other)!.hand, few.hand, "an answer at another load is not drawn beside this check");
 });

@@ -438,9 +438,10 @@ test("a check of the hand answer by the solid model is planned with what the sen
   await expect(solid).toHaveAttribute("data-display", "shear");
   await expect(page.getByTestId("joint-solid-legend")).toContainText("Adhesive shear stress, MPa");
   await expect(page.getByTestId("joint-solid-setup")).toContainText("Tension of 150 N/mm (the load stated)");
-  await page.getByTestId("joint-solid-look").click();
-  await expect(solid).toHaveAttribute("data-look", "apart");
+  await expect(solid).toHaveAttribute("data-look", "apart"); // it opens with the bond in sight
   await expect(page.getByTestId("joint-solid-apart-note")).toContainText("Adhesive drawn 5× its thickness");
+  await page.getByTestId("joint-solid-look").click();
+  await expect(solid).toHaveAttribute("data-look", "whole");
   await page.getByTestId("joint-solid-bonding").click();
   await expect(page.getByTestId("joint-solid-setup")).toContainText("bonded, with no sliding");
   await page.getByTestId("joint-solid-display").locator("[data-pick=materials]").click();

@@ -19,7 +19,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from anisotropy_engine.joint import AXIS_ENDS, ADHEREND_KEYS, ADHESIVE_KEYS, BONDLINE_KEYS, HELD_KEYS, MAX_ADHESIVES, STEP_KEYS, TEMPERATURE_KEYS, MissingValues, describe_joint, described_words, joint_missing, stated_path
+from anisotropy_engine.joint import AXIS_ENDS, ADHEREND_KEYS, ADHESIVE_KEYS, BONDLINE_KEYS, HELD_KEYS, MAX_ADHESIVES, MIDDLES, SINGLE, STEP_KEYS, TEMPERATURE_KEYS, MissingValues, describe_joint, described_words, joint_missing, stated_path
 from anisotropy_engine.joint_compare import MAX_COMPARED, compare_joint, compared_kind
 from anisotropy_engine.units import UNIT_SYSTEMS, UNITS, to_si, units_of
 
@@ -63,6 +63,9 @@ COMPARE_ASKS = ("whole", "peak", "limit", "failure")  # what a comparison leads 
 PATH_WORDS = {
     "units": "the unit system the joint is stated in from now on: " + ", ".join(
         f"{name} ({', '.join(dict.fromkeys(system[kind][1] for kind in ('length', 'modulus', 'stress', 'N')))})" for name, system in UNIT_SYSTEMS.items()),
+    "middle": "a double lap stated whole: which adherend is in the middle, bonded on both its faces to two of the other, load_in or load_out. Its "
+              "thickness is then the whole of it, the other's is one outer one's, and the load is the whole joint's, each as written and never "
+              f"halved. Not stated for a single bond between two adherends; {SINGLE} makes a double lap a single bond again",
     "adherends.load_in.modulus": "the modulus along the load of the adherend the load comes in through, which carries the whole load at "
                                  "the joint's start and runs to its far end: a metal's Young's modulus, a laminate's in-plane modulus as a whole",
     "adherends.load_out.modulus": "the modulus along the load of the adherend the load leaves through, whose tip is at the joint's start "
@@ -215,6 +218,7 @@ def _held(joint: dict[str, Any], sentence: str = "") -> dict[str, Any]:
     glues = _called([name(row) for row in rows("adhesives")], sentence)
     known = lambda row, words: row | ({"called_in_the_sentence": words} if words else {})  # noqa: E731
     return {"units": joint.get("units"),
+            **({"middle": joint["middle"]} if joint.get("middle") in MIDDLES else {}),
             "adherends": {side: known(written(row, ADHEREND_KEYS), called.get(side)) for side, row in adherends.items() if isinstance(row, dict)},
             "steps": [written(row, STEP_KEYS) for row in rows("steps")],
             "adhesives": [known(written(row, ADHESIVE_KEYS), words) for row, words in zip(rows("adhesives"), glues, strict=True)],
@@ -261,8 +265,8 @@ def _kind(found: tuple[str, Any, str]) -> str | None:
     table, _, key = found
     if table == "units":
         return "units"
-    if table == "axis":
-        return "axis"
+    if table in ("axis", "middle"):
+        return table
     if table == "steps" and key in ("from", "to", "half_length"):
         return "length"
     if key in ("count", "load_in_plies", "load_out_plies", "plies_per_step", "plies") or table == "stations":
@@ -320,6 +324,12 @@ def _stated(entries: Any, sentence: str) -> tuple[list[dict[str, Any]], list[str
         if kind == "axis":
             if unit is not None or written not in AXIS_ENDS:
                 reasons.append(f"axis.from is one of {', '.join(AXIS_ENDS)}, with no unit, not {written!r}")
+            else:
+                out.append({"path": path, "value": written, "unit": None})
+            continue
+        if kind == "middle":
+            if unit is not None or written not in (*MIDDLES, SINGLE):
+                reasons.append(f"middle is one of {', '.join(MIDDLES)} or {SINGLE}, with no unit, not {written!r}")
             else:
                 out.append({"path": path, "value": written, "unit": None})
             continue

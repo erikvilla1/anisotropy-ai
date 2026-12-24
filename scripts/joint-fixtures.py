@@ -53,13 +53,20 @@ THROUGH, BONDLINES = {"load_in": 4000, "load_out": 3500}, {"from": 0.05, "to": 1
 # strain, so it is worked to the load it fails at each way; and cooled so far that the change alone takes the film past its elastic limit
 EXPANSION, COOLED = {"load_in": 2e-6, "load_out": 9e-6}, {"cure": 120, "service": -20}
 HELD_MODULI = {"load_in": 90000, "load_out": 45000}
+# a double lap stated whole (ADR-0184 amendment 34): one plate between two, bonded on both faces, as it is first stated and with a longer
+# overlap; and a double strap joint in two steps, whose load leaves through the middle
+DOUBLE = {"units": "mm-MPa", "middle": "load_in", "adherends": {"load_in": {"name": "inner plate", "modulus": 70000}, "load_out": {"name": "outer plates", "modulus": 70000}},
+          "steps": [{"length": 40, "load_in_thickness": 6, "load_out_thickness": 3}], "adhesives": [{"shear_modulus": 800, "thickness": 0.2, "shear_strength": 35}], "applied": {"load": 600}}
+DOUBLES = {"double-lap": DOUBLE, "double-lap-longer": {**DOUBLE, "steps": [{**DOUBLE["steps"][0], "length": 50}]},
+           "double-strap": {**DOUBLE, "middle": "load_out", "steps": [{"length": 15, "load_in_thickness": 3, "load_out_thickness": 4}, {"length": 15, "load_in_thickness": 1.5, "load_out_thickness": 8}]}}
 
 
 def fixtures() -> dict[str, dict]:
     """Each fixture's name and its answer: the example under its load, the example with no load (each adhesive at its limit), the
     example with a place asked for (`PLACES`), the example with a second adhesive (`SECOND_ADHESIVE`), and the example measured from
     its other end with several positions asked (`OWN_AXIS`); and the example whose film yields, alone and beside a second (`YIELDING`); and the example sheared in
-    its plane (`SHEARED`), or through its adherends' thickness and over a range of bondlines (`THROUGH`, `BONDLINES`), or cooled from its cure (`COOLED`)."""
+    its plane (`SHEARED`), or through its adherends' thickness and over a range of bondlines (`THROUGH`, `BONDLINES`), or cooled from its cure (`COOLED`); and double
+    laps stated whole (`DOUBLES`)."""
     joint = json.loads(EXAMPLE.read_text(encoding="utf-8"))
     unloaded = {key: value for key, value in joint.items() if key != "applied"}
     asked = {name: answer({**joint, "stations": {**joint.get("stations", {}), "at": at}}) for name, at in PLACES.items()}
@@ -79,7 +86,7 @@ def fixtures() -> dict[str, dict]:
                 "example-cooled-alone": answer({**laid, "adhesives": film["adhesives"], "temperature": COOLED}),
                 "example-cooled-past": answer({**laid, "applied": joint["applied"], "temperature": {"change": -600}})}
     return {"example-answer": answer(joint), "example-limit": answer(unloaded), **asked, "example-two-adhesives": two, "example-own-axis": own,
-            "example-ductile": answer(film), **yields, "example-two-ductile": ductile, **sheared}
+            "example-ductile": answer(film), **yields, "example-two-ductile": ductile, **sheared, **{name: answer(whole) for name, whole in DOUBLES.items()}}
 
 
 def main() -> None:

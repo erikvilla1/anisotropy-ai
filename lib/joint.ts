@@ -27,6 +27,9 @@ export type JointAdhesive = { shear_modulus?: number; thickness?: number; shear_
   plastic_strain?: number; name?: string };
 export type JointTable = {
   units: JointUnits;
+  /** A double lap stated whole (amendment 34): the adherend in its middle, bonded on both faces to two of the other. Its thickness is then
+   * the whole of it, the other's one outer one's, and every load the whole joint's; left out, a single bond between the two. */
+  middle?: "load_in" | "load_out";
   adherends: { load_in: JointAdherend; load_out: JointAdherend };
   steps: JointStep[];
   adhesives: JointAdhesive[];
@@ -236,6 +239,9 @@ export type JointAdhesiveAnswer = { name: string | null; at_load: JointState | n
 export type JointReport = {
   units: { force: string; stress: string; length: string; modulus: string };
   adherends: { load_in: string | null; load_out: string | null };
+  /** Of a double lap (amendment 34): the adherend in its middle, the bonds that share every load of the answer, and what each of the two
+   * outside carries of the load stated; each stress is one bond's. */
+  middle?: "load_in" | "load_out"; bonds?: number; load_each?: number | null;
   /** The load it is answered under, where the adherends state in-plane shear moduli (amendment 22): along the joint, in its plane, or both. */
   loading?: "load" | "shear" | "both";
   /** The temperature change it is worked with (amendment 24), in its own degrees, with the two temperatures where they are stated. */
@@ -394,8 +400,13 @@ export function adhesiveName(answer: { name: string | null }, index: number): st
 
 /** An adherend as the page names it. */
 export function adherendName(report: JointReport, which: "load_in" | "load_out"): string {
-  return report.adherends[which]?.trim() || (which === "load_in" ? "The load-in adherend" : "The load-out adherend");
+  return report.adherends[which]?.trim() || (report.middle ? (report.middle === which ? "The middle adherend" : "The outer adherends") : which === "load_in" ? "The load-in adherend" : "The load-out adherend");
 }
+/** What the loads and the stresses of a double lap are of (amendment 34), or null for a single bond. */
+export const wholeSaid = (report: Pick<JointReport, "middle">): string | null => (report.middle
+  ? "It is a double lap, the same on both sides, so half of it is worked: every load given is the whole joint's, and the shear stress is in each of its two bonds." : null);
+/** The same as one word before a joint's kind: "double lap". */
+export const isDouble = (joint: Pick<JointTable, "middle">): boolean => joint.middle === "load_in" || joint.middle === "load_out";
 
 /** A place's position as the engineer measures it (amendment 12): the engine's `at`, or the distance from the start in an older answer. */
 export const positionOf = (place: { x: number; at?: number }): number => place.at ?? place.x;

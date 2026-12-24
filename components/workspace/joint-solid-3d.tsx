@@ -114,7 +114,7 @@ export const JointSolid3D = memo(function JointSolid3D({ view, report, names, be
   const displays = useMemo(() => solidDisplays(view), [view]);
   const [asked, setDisplay] = useState<SolidDisplay>("shear");
   const display = displays.some((d) => d.id === asked) ? asked : displays[0].id;
-  const [look, setLook] = useState<SolidLook>("whole");
+  const [look, setLook] = useState<SolidLook>("apart");
   const [edges, setEdges] = useState(true);
   const [setup, setSetup] = useState<SolidShown>({ supports: true, load: true, bonding: false });
   const [camera, setCamera] = useState<{ view: FitView; n: number }>({ view: "home", n: 0 });
@@ -149,10 +149,10 @@ export const JointSolid3D = memo(function JointSolid3D({ view, report, names, be
           {skins.map((skin, i) => <Skin key={skin.region} skin={skin} colours={colours[i]} edges={edges} />)}
           {setup.bonding ? skins.filter((s) => s.bonded.length).map((skin) => <Bonded key={skin.region} skin={skin} />) : null}
         </group>
-        {setup.load ? marks.pulled.map((p, i) => <Arrow key={i} from={[p[0], p[1], p[2] * k]} dir={[-1, 0, 0]} length={mark * 2.4} colour={LOAD} />) : null}
+        {setup.load ? marks.pulled.map((p, i) => <Arrow key={i} from={[p[0], p[1], p[2] * k]} dir={[marks.way, 0, 0]} length={mark * 2.4} colour={LOAD} />) : null}
         {setup.supports ? (
           <>
-            {marks.held.map((p, i) => <Hold key={`h${i}`} at={[p[0], p[1], p[2] * k]} back={[1, 0, 0]} size={mark} />)}
+            {marks.held.map((p, i) => <Hold key={`h${i}`} at={[p[0], p[1], p[2] * k]} back={[-marks.way, 0, 0]} size={mark} />)}
             {marks.through.map((p, i) => <Hold key={`t${i}`} at={[p[0], p[1], p[2] * k]} back={[0, 0, -1]} size={mark * 0.8} />)}
             <mesh position={[marks.across[0][0], marks.across[0][1], ((marks.across[0][2] + marks.across[1][2]) / 2) * k]} raycast={() => null}>
               <sphereGeometry args={[mark * 0.22, 14, 10]} /><meshBasicMaterial color={SUPPORT} />
@@ -160,7 +160,7 @@ export const JointSolid3D = memo(function JointSolid3D({ view, report, names, be
           </>
         ) : null}
         <OrbitControls makeDefault enableDamping={false} />
-        <FitCamera at={`${long}|${thick}|${look}|${camera.n}`} view={camera.view} min={[box.min[0] - mark * 2.6, box.min[1], box.min[2] * k - mark]} max={[box.max[0] + mark * 1.2, box.max[1], box.max[2] * k]} free={narrow ? NARROW_FREE : FREE} />
+        <FitCamera at={`${long}|${thick}|${look}|${camera.n}`} view={camera.view} min={[box.min[0] - mark * (marks.way < 0 ? 2.6 : 1.2), box.min[1], box.min[2] * k - mark]} max={[box.max[0] + mark * (marks.way < 0 ? 1.2 : 2.6), box.max[1], box.max[2] * k]} free={narrow ? NARROW_FREE : FREE} />
         <Drawn frame={holder} />
       </Canvas>
       <div className="st-over">
