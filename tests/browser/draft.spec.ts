@@ -165,6 +165,7 @@ test("a coupon and its test in one sentence: the CAD page starts the coupon temp
 
   await chat.getByTestId("cad-chat-apply").click();
   await expect(page).toHaveURL(/\/workspace\/fea\/?$/);
-  await expect(page.getByTestId("coupon-chat").locator(".chat-user").first()).toHaveText("IM7/8552 [0/90]2s, pull it 1 mm");
+  // what was said in CAD comes along with the project (ADR-0235), then the words the draft sent
+  await expect(page.getByTestId("coupon-chat").locator(".chat-user")).toHaveText([COUPON, "IM7/8552 [0/90]2s, pull it 1 mm"]);
   await expect(page.getByTestId("ws-rail").getByTestId("tension-screen")).toBeVisible(); // the same coupon, its sizes from CAD
 });
