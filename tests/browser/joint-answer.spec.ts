@@ -18,6 +18,8 @@ const PLAN_CHECK = JSON.parse(readFileSync("tests/fixtures/planner/joint-plan-ch
 const DOUBLE = JSON.parse(readFileSync("tests/fixtures/planner/joint-double.json", "utf-8")) as Record<"stated" | "check" | "longer", Turn>;
 // a doubler on a panel that runs on past both its ends (amendment 36)
 const DOUBLER = JSON.parse(readFileSync("tests/fixtures/planner/joint-doubler.json", "utf-8")) as Record<"stated", Turn>;
+// a joint stated in letters and answered with its formula (amendment 38)
+const FORMULA = JSON.parse(readFileSync("tests/fixtures/planner/joint-formula.json", "utf-8")) as { proposed: Turn["plan"]; approved: { joint: Record<string, unknown> } };
 const DOUBLE_CHECK = JSON.parse(readFileSync("tests/fixtures/joint/double-check.json", "utf-8"));
 
 type Sent = { asked: { ask: string; joint: unknown }[]; approved: { joint: unknown }[]; reported: string[]; explained: string[]; checked: unknown[]; compared: { joint: unknown; path: string; values: { value: number }[] }[] };
@@ -289,5 +291,42 @@ test("a doubler told in one message is drawn on the panel that runs on under it,
   await expect(chat.getByTestId("joint-next-check")).toHaveCount(0); // no solid model of one is built yet, so none is offered
   if (process.env.PLANNER_SHOTS) await card.screenshot({ path: `${process.env.PLANNER_SHOTS}/doubler-card.png` });
   expect(bannedIn(await chat.innerText())).toEqual([]);
+  expect(errors).toEqual([]);
+});
+
+test("a joint told in letters is answered with its formula in those letters, with no value asked for or shown", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", pageErrors(errors));
+  const sent = await play(page, [{ plan: FORMULA.proposed, approved: FORMULA.approved }, TALK.stated]);
+  await open(page);
+  await say(page, FORMULA.proposed.ask);
+  const chat = page.getByTestId("joint-chat"), card = chat.getByTestId("joint-formula-card");
+  await expect(card.getByTestId("joint-formula-card-lead")).toHaveText("The adhesive's shear stress is largest at both ends of the strap");
+  await expect(card.getByTestId("joint-formulas").locator(".katex")).not.toHaveCount(0);
+  await expect(card.getByTestId("joint-formulas")).toContainText("Shear stress in the adhesive");
+  await expect(card.locator(".katex-error")).toHaveCount(0);
+  await expect(chat.getByTestId("joint-card")).toHaveCount(0); // no joint in values, so no numbers
+  expect(sent.asked[0].joint).toEqual({});
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    expect(await card.evaluate((el) => el.scrollWidth <= el.clientWidth + 1), `the card is no wider than its place at ${width}`).toBe(true);
+    if (process.env.PLANNER_SHOTS) await card.screenshot({ path: `${process.env.PLANNER_SHOTS}/formula-${width}.png` });
+  }
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await card.getByTestId("joint-formula-steps").locator("summary").click();
+  await expect(card.getByTestId("joint-formula-steps")).toContainText("The governing equation");
+  await card.getByTestId("joint-formula-given").locator("summary").click();
+  await expect(card.getByTestId("joint-formula-letters")).toContainText("the skin's modulus");
+  await expect(card.getByTestId("joint-formula-letters")).toContainText("(our letter)");
+  if (process.env.PLANNER_SHOTS) await card.screenshot({ path: `${process.env.PLANNER_SHOTS}/formula-open.png` });
+  expect(bannedIn(await chat.innerText())).toEqual([]);
+
+  // a joint in values stated after it is worked as before, and the formula stays; a reload keeps both
+  await say(page, TALK.stated.plan.ask);
+  await expect(chat.getByTestId("joint-card")).toHaveCount(1);
+  await page.reload();
+  await expect(chat.getByTestId("joint-card")).toHaveCount(1);
+  await expect(card.locator(".katex").first()).toBeVisible();
+  expect(sent.asked).toHaveLength(2);
   expect(errors).toEqual([]);
 });

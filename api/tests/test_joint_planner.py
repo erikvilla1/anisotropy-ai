@@ -524,7 +524,80 @@ def test_a_joint_stated_in_letters_is_never_answered_from_the_joint_the_page_hol
     out = checked(plan(step("answer", sentence, question="What is asked?")), sentence)
     assert out.ok is not letters, out.reasons
     if letters:
-        assert "the joint as it stands is another" in " ".join(out.reasons) and out.asking.startswith("What are each adherend's modulus")
+        assert "the joint as it stands is another" in " ".join(out.reasons) and "Its formula is a derive step" in " ".join(out.reasons)
+        assert out.asking.startswith("What are each adherend's modulus")
+
+
+# ------------------------------------------------------------------------------------------- the formula of a joint in letters (amendment 38)
+
+LETTERS_ASK = ("A strap of modulus E_s and thickness t_s is bonded along its whole length 2a on a skin of modulus E_p and thickness t_p that carries a load Nx past it. "
+               "The adhesive has a shear modulus Ga and a thickness ta. Derive the governing equation for the load in the strap and the adhesive's shear stress. Where is the stress highest, and why?")
+LETTERS = [said("symbol.ends", "doubler"), said("symbol.load_in.modulus", "E_p"), said("symbol.load_in.thickness", "t_p"), said("symbol.load_in.name", "skin"),
+           said("symbol.load_out.modulus", "E_s"), said("symbol.load_out.thickness", "t_s"), said("symbol.load_out.name", "strap"), said("symbol.load", "Nx"),
+           said("symbol.length", "2a"), said("symbol.adhesive.shear_modulus", "Ga"), said("symbol.adhesive.thickness", "ta")]
+
+
+def derived(stated: list = LETTERS, ask: str = LETTERS_ASK, joint: dict | None = None, *more):
+    return checked(plan(step("derive", ask, stated=stated, question="What is the shear stress along the bond?"), *more), ask, joint)
+
+
+@pytest.mark.parametrize("joint", [{}, None])  # with no joint stated yet, and beside the one the page holds
+def test_a_joint_in_letters_is_answered_by_its_formula_in_those_letters(joint):
+    out = derived(joint=joint)
+    assert out.ok, out.reasons
+    made, = out.steps
+    assert made["tool"] == "derive" and made["line"].startswith("Write the formula for the shear stress and the loads in a doubler on a part that runs on past both its ends: E_p is the skin's modulus; ")
+    formula = made["change"]
+    assert formula["results"][0] == {"label": "Load in the strap", "latex": [r"N_{s}(x) = N_{x}\,\frac{E_{s}\,t_{s}}{E_{s}\,t_{s} + E_{p}\,t_{p}}\,\left(1 - \frac{\cosh{\lambda x}}{\cosh{\lambda a}}\right)"]}
+    assert formula["lead"] == "The adhesive's shear stress is largest at both ends of the strap" and "trees" not in formula
+    assert [row["latex"] for row in formula["given"] if row["ours"]] == [r"\tau_{a}", "N_{s}", "N_{p}"], "only what the sentence gives no letter for is ours"
+    assert jp.described({}, out.steps) == {}
+
+
+@pytest.mark.parametrize("change, words", [
+    ({"path": "symbol.load", "value": "P"}, "is not a letter the sentence writes: leave it out"),
+    ({"path": "symbol.load", "value": "250"}, "is not one letter with its index"),
+    ({"path": "symbol.load", "value": "Nx", "unit": "N/mm"}, "takes no unit"),
+    ({"path": "adherends.load_in.modulus", "value": "E_p"}, "begin with symbol."),
+    ({"path": "symbol.ends", "value": "scarf"}, "symbol.ends is one of lap, doubler, anchor"),
+    ({"path": "symbol.load_in.name", "value": "wing cover"}, "is not words the sentence writes")])
+def test_a_letter_that_is_not_the_sentences_is_refused(change, words):
+    kept = [entry for entry in LETTERS if entry["path"] != change["path"]]
+    out = derived([*kept, said(**change)])
+    assert not out.ok and words in " ".join(out.reasons), out.reasons
+
+
+def test_which_joint_it_is_is_said_and_a_formula_of_the_joint_on_the_page_is_of_one_step():
+    out = derived([entry for entry in LETTERS if entry["path"] != "symbol.ends"])
+    assert "says how the joint's adherends end" in " ".join(out.reasons)
+    ask = "Which formula gives the shear stress here?"
+    assert "a bond of one step, and this joint has 2" in " ".join(derived([], ask).reasons)
+    single = held()
+    single["steps"] = single["steps"][:1]
+    out = derived([], ask, single)
+    assert out.ok and out.steps[0]["change"]["ends"] == "lap" and out.steps[0]["line"].endswith("in a lap, in the usual letters")
+    single["doubler"] = "load_out"
+    assert derived([], ask, single).steps[0]["change"]["ends"] == "doubler"
+    assert "no joint is stated yet" in " ".join(derived([], ask, {}).reasons)
+
+
+def test_an_answer_from_a_joint_in_values_is_no_answer_to_one_in_letters_and_the_formula_stands_without_it():
+    from anisotropy_api.planner import results_left
+    peak = step("answer", "Where is the stress highest", question="Where is the stress highest?")
+    for joint in ({}, None):
+        assert not derived(LETTERS, LETTERS_ASK, joint, peak).ok
+        with results_left() as left:
+            out = derived(LETTERS, LETTERS_ASK, joint, peak)
+        assert out.ok and [s["tool"] for s in out.steps] == ["derive"] and left == ["Where is the stress highest"]
+
+
+def test_two_joints_in_letters_or_one_warmed_have_a_formula_each():
+    ask = LETTERS_ASK + " Then give the shear stress when the joint is also cooled by ΔT, with expansions αp and αs."
+    warm = [*LETTERS, said("symbol.temperature_change", "ΔT"), said("symbol.load_in.expansion", "αp"), said("symbol.load_out.expansion", "αs")]
+    out = checked(plan(step("derive", LETTERS_ASK, stated=LETTERS, question="What is the shear stress?"),
+                       step("derive", "give the shear stress when the joint is also cooled by ΔT", stated=warm, question="What is the shear stress then?")), ask, {})
+    assert out.ok, out.reasons
+    assert [r"\Delta T" in json.dumps(s["change"]["results"]).replace("\\\\", "\\") for s in out.steps] == [False, True]
 
 
 # ------------------------------------------------------------------------------------------- a joint not stated yet (amendment 31)
@@ -637,7 +710,7 @@ def test_a_check_asks_no_question_is_planned_once_and_a_description_cannot_state
     assert jp.JOINT_REPORTED == ("answer", "compare", "check") and "check" in jp.JOINT_TOOLS
     shown = jp.joint_view(CHECK_ASK, held())
     assert {"solid.width", "solid.poisson_adhesive"} <= {path["path"] for path in shown["paths"]}
-    assert [tool["name"] for tool in shown["tools"]] == ["describe", "answer", "compare", "check"]
+    assert [tool["name"] for tool in shown["tools"]] == ["describe", "answer", "compare", "derive", "check"]
 
 
 # ------------------------------------------------------------------------- one input compared at several values (amendment 32)
@@ -763,6 +836,23 @@ def test_a_check_is_the_pages_to_run_and_report_after_the_approval(joints_api, m
     assert running.status_code == 200, running.text
     ended = client.post(f"{JOINT_PLANS}/{body['id']}/steps/1", json={"state": "done", "note": "Under the hand calculation's assumptions the solid agrees with it within 0.1 %."})
     assert ended.status_code == 200 and ended.json()["steps"][0]["state"] == "done"
+
+
+@needs_test_database
+def test_a_formula_needs_no_joint_in_values_and_is_done_at_the_approval(joints_api, monkeypatch):
+    raw = plan(step("derive", LETTERS_ASK, stated=LETTERS, question="What is the shear stress along the bond?"))
+    client = joints_api.client
+    for joint in ({}, held()):
+        scripted(monkeypatch, raw)
+        body = a_joint_plan(client, ask=LETTERS_ASK, joint=joint).json()
+        assert (body["state"], [s["tool"] for s in body["steps"]]) == ("proposed", ["derive"]), body
+        done = client.post(f"{JOINT_PLANS}/{body['id']}/approve", json={"joint": joint, "base": body["base"]})
+        assert done.status_code == 200, done.text
+        approved = done.json()
+        assert approved["joint"] == joint and approved["plan"]["state"] == "done" and (approved["report"] is None) is (joint == {})
+        assert approved["plan"]["steps"][0]["change"]["results"] == body["steps"][0]["change"]["results"]
+        if not joint:
+            contract("joint-formula.json", {"proposed": body, "approved": approved})
 
 
 @needs_test_database

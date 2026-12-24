@@ -1136,6 +1136,22 @@ so the doubler takes at most its share $`P = T S_o / (S_o + S_i)`$, in its middl
 
 <!-- code: with_doubler, taken_load -->
 
+The solution for one step is also written in letters, for a joint stated with no values, by `joint_formula` (`joint_formula.py`, ADR-0184 amendment 38). It writes the solution above with the end forces put in: $`N_a = 0, N_b = T`$ for a lap and $`N_a = N_b = 0`$ for a doubler. With $`N_a = 0`$ the lap's stress at the end the load comes in at and at the other is
+
+```math
+\tau = \lambda\left[\frac{T}{2}\coth\lambda c \pm \left(P - \frac{T}{2}\right)\tanh\lambda c\right]
+```
+
+so the larger is where the load comes in when $`S_o > S_i`$, and both are $`\tfrac{T\lambda}{2}\coth\lambda c`$ for like adherends. A third case is written only in letters: the anchor, whose inner adherend is pulled with $`F`$ and whose outer one is held at the same end of the bond, both free at the other. No load crosses the joint, so $`T = 0`$, $`P = 0`$ and, pulled at $`x = -c`$,
+
+```math
+N_o(x) = -N_i(x) = -F\,\frac{\sinh\lambda(c - x)}{\sinh 2\lambda c}, \qquad \tau(x) = F\lambda\,\frac{\cosh\lambda(c - x)}{\sinh 2\lambda c}, \qquad \tau_{\max} = F\lambda\coth 2\lambda c
+```
+
+at the end it is pulled and held at. With a change of temperature $`\Delta T`$, $`P`$ gains $`(\alpha_i - \alpha_o)\,\Delta T\,S_o S_i/(S_o + S_i)`$, as in the solver.
+
+<!-- code: joint_formula -->
+
 The model is linear, so the load at which the largest shear stress reaches the adhesive's shear strength $`\tau_p`$ is the applied load scaled, computed by `elastic_limit_load`. For a ductile adhesive this is where yielding starts, not failure. The load it gives does not depend on the load it is scaled from, so a joint or a repair stated with no load has one too, scaled from a unit load. The largest stress of an adherend in a step is its largest force over its thickness, the force taken at the step's ends and where $`\tau = 0`$ inside it.
 
 ```math

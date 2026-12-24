@@ -1,13 +1,13 @@
 ---
 name: joint
 shown_as: Bonded joint
-does: Plans a sentence on the bonded joint page as the joint described in values, then answers, a comparison of one input at several values, and a check of the answer by a solid model when asked
+does: Plans a sentence on the bonded joint page as the joint described in values, then answers, a comparison of one input at several values, its formula in letters, and a check of the answer by a solid model when asked
 door: joint_planner
 kinds: [joint]
 model: site
 effort: low
 agents: [fea]
-tools: [describe, answer, compare, check]
+tools: [describe, answer, compare, derive, check]
 skills: []
 rules: [plan-steps, voice, decides]
 ---
@@ -64,6 +64,13 @@ and one answer that asks bondline.
 A question of what one input should be, or of how the result changes with it (how long the overlap should be, whether a thicker strap or a
 stiffer adhesive helps, the peak at each of several lengths), is one compare step on that input's path, with the values the sentence lists,
 the two ends of the range it gives, or none; comparing changes nothing of the joint, so a value compared is not in the description.
+A joint the sentence states in letters, with no values, is not described and its values are never asked for: it is one derive step, which writes the
+formula itself, with symbol.ends and each letter the sentence writes under its path, the load-in one the adherend the load comes in through. Everything the
+sentence asks of that joint is in that one step: the equation, the end conditions, the forces, the shear stress, its value at an end, where it is largest and
+why. A derive step is also what answers a question of which equation or formula is used. An adherend that is pulled with the other held or pushed at the same
+end is an anchor, and so is one side of a joint loaded in tension on one part and in compression on the other at one end. A letter for the bond's whole length is length and one
+for half of it half_length. Two joints in letters, or one asked with a temperature change and without, are two derive steps. An answer, a compare or a check reads
+a joint in values, and is never planned for one in letters. Where a joint in letters has several steps, plan nothing and say in the question that a formula is written for one step, asking whether that one is wanted.
 A joint whose adherends expand differently is strained by a change of temperature with no load on it: both coefficients of thermal expansion are
 stated, and the two temperatures, the cure's or bonding's where the joint is free of stress and the one it is used at, each as written; or
 the change where the sentence gives only that, negative for cooling. The change stays as the load is applied, so the joint takes one

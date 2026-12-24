@@ -4846,6 +4846,30 @@
    "takes_for": {}
   },
   {
+   "id": "joint.derive",
+   "name": "derive",
+   "group": "joint",
+   "kind": "reads",
+   "fits": [
+    "joint"
+   ],
+   "doors": [
+    "joint_planner"
+   ],
+   "words": "Write the formula of a bond of one step in letters, with no value in it: the governing equation and its end conditions, the load in each adherend and the adhesive's shear stress along the bond, at its ends and at its largest, where the largest is and why, each with the steps it follows from. For a sentence that states a joint in letters, or that asks for an equation, an expression, a derivation or the formula used. One step gives all of these for one joint; a sentence of two joints, or of one joint with and without a change of temperature, has one for each.",
+   "takes": {
+    "stated": "one entry for each letter the sentence writes, under its symbol. path, the value the letter as written (Eo, t_1, 2Nx, ΔT) with an empty unit; symbol.ends always, where the sentence states a joint; and the other symbol. paths where the sentence says so. A letter the sentence does not write is left out, never made up. An empty list for the formula of the joint as it stands",
+    "question": "the engineer's question about the formula, in one short sentence"
+   },
+   "input": null,
+   "route": null,
+   "carries": null,
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
    "id": "joint.check",
    "name": "check",
    "group": "joint",

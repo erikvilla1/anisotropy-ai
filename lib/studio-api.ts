@@ -1793,11 +1793,11 @@ export async function reportRepairPlanStep(apiBase: string, plan: string, n: num
  * that table, the server making the description with the engine and working the joint it leaves; the page answers each answer step. */
 const JOINT_PLANS = "/v1/workspace/joint-plans";
 const jointPlanOf = (apiBase: string, plan: string) => `${base(apiBase)}${JOINT_PLANS}/${encodeURIComponent(plan)}`;
-export type JointPlanApproval = { plan: Plan; joint: JointTable; report: JointReport };
+export type JointPlanApproval = { plan: Plan; joint: JointTable; report: JointReport | null /* none where the plan only wrote a formula */ };
 
 export function readJointPlanApproval(payload: unknown): JointPlanApproval {
-  if (!isObject(payload) || !isObject(payload.joint) || !isObject(payload.report) || !Array.isArray(payload.report.adhesives)) throw unreadable("the plan's approval");
-  return { plan: readPlanOutput(payload.plan), joint: payload.joint as JointTable, report: payload.report as unknown as JointReport };
+  if (!isObject(payload) || !isObject(payload.joint) || payload.report !== null && (!isObject(payload.report) || !Array.isArray(payload.report.adhesives))) throw unreadable("the plan's approval");
+  return { plan: readPlanOutput(payload.plan), joint: payload.joint as JointTable, report: payload.report as unknown as JointReport | null };
 }
 
 export async function askJointPlan(apiBase: string, ask: string, joint: JointTable, signal?: AbortSignal): Promise<Plan> {

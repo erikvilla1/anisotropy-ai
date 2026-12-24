@@ -7,6 +7,7 @@
   after the approval and reports it (`JOINT_REPORTED`).
 - `check`: the hand-worked answer checked by the joint's solid model (ADR-0231 amendment 4), with the width and the Poisson's ratios
   the sentence states; the page runs it on `POST /v1/joints/check` after the approval and reports it (`JOINT_REPORTED`).
+- `derive`: the formula of a joint stated in letters (ADR-0184 amendment 38), written by the engine as the plan is made and kept in its step.
 
 None is carried by the plan's own route. `joint_planner.JOINT_TOOL_WORDS` is made from these by `tool_list.step_words`, so the planner shows
 exactly these words, the words it showed before the move (held by `api/tests/test_specialists.py` and the request comparison).
@@ -78,6 +79,16 @@ TOOLS: tuple[Tool, ...] = (
                 "question": "the engineer's question about the comparison, in one short sentence",
                 "asks": "what the question is after: limit (the load the adhesive yields at), failure (the load it fails at), peak (the largest "
                         "shear stress), or whole when it names none of them"}),
+    Tool(group="joint", name="derive", kind="reads", fits=FITS, doors=PLANNER,
+         words=("Write the formula of a bond of one step in letters, with no value in it: the governing equation and its end conditions, the load in each "
+                "adherend and the adhesive's shear stress along the bond, at its ends and at its largest, where the largest is and why, each with the "
+                "steps it follows from. For a sentence that states a joint in letters, or that asks for an equation, an expression, a derivation or the "
+                "formula used. One step gives all of these for one joint; a sentence of two joints, or of one joint with and without a change of "
+                "temperature, has one for each."),
+         takes={"stated": "one entry for each letter the sentence writes, under its symbol. path, the value the letter as written (Eo, t_1, 2Nx, ΔT) with an "
+                          "empty unit; symbol.ends always, where the sentence states a joint; and the other symbol. paths where the sentence says so. A letter "
+                          "the sentence does not write is left out, never made up. An empty list for the formula of the joint as it stands",
+                "question": "the engineer's question about the formula, in one short sentence"}),
     Tool(group="joint", name="check", kind="starts_run", fits=FITS, doors=PLANNER,
          words=("Check the hand-worked answer by a finite element model of the joint as a solid, after the description, and only when the "
                 "sentence asks for such a check: a finite element or 3D model of the joint, or its answer verified by one. The solid needs "
