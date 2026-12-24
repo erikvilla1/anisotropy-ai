@@ -168,6 +168,24 @@ def test_of_a_symmetric_stack_bent_alone_only_the_out_of_plane_holds_are_compare
     assert kinds(bank.build_faults(built(model=lopsided_held), {**KEY, "setup": lopsided})[0]) != [], "an unsymmetric stack stretches as it bends"
 
 
+def test_a_simply_supported_edge_is_the_keys_whether_or_not_its_tilt_is_held_and_exactly_only_as_the_solve_holds_it():
+    pressed = {**KEY_SETUP, "supports": [{"id": "S1", "on": [{"wall": "W1", "edge": "E1"}, {"wall": "W1", "edge": "E3"}], "holds": "simply supported"}],
+               "loads": [{"id": "L1", "is": "pressure", "on": ["W1"], "pressure_kPa": 5, "pushes_on": "side_a"}]}
+    key = {**KEY, "setup": pressed}
+    centre = next(e["centre_mm"] for e in KEY["map"]["walls"][0]["edges"] if e["id"] == "E1")
+    ends = next(e["centre_mm"] for e in KEY["map"]["walls"][0]["edges"] if e["id"] == "E3")
+    assert centre[0] == ends[0] or centre[1] == ends[1], "the two edges face each other"
+    turn = "rx" if centre[1] == ends[1] else "ry"  # the turn along the edges' own line
+    other = {"rx": "ry", "ry": "rx"}[turn]
+
+    def held(*freedoms):
+        return built(model={**pressed, "supports": [{**pressed["supports"][0], "holds": "held", "freedoms": list(freedoms)}]})
+
+    for freedoms, kept, same in ((("z",), True, False), (("z", turn), True, True), (("z", other), False, False)):
+        assert (bank.build_faults(held(*freedoms), key)[0] == []) is kept, freedoms
+        assert (bank.build_faults(held(*freedoms), key, exact=True)[0] == []) is same, freedoms
+
+
 def test_a_buckling_models_loads_are_compared_in_proportion():
     key = {**KEY_SETUP, "analysis": "buckling", "loads": [{"id": "L1", "is": "edge force", "on": [{"wall": "W1", "edge": "E3"}], "force_N": [0, -1000, 0]}]}
     unit = {**key, "modes": 4, "loads": [{**key["loads"][0], "force_N": [0, -1, 0]}]}

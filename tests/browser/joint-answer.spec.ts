@@ -16,7 +16,7 @@ const CHECK = JSON.parse(readFileSync("tests/fixtures/joint/held-check.json", "u
 const PLAN_CHECK = JSON.parse(readFileSync("tests/fixtures/planner/joint-plan-check.json", "utf-8")), APPROVED_CHECK = JSON.parse(readFileSync("tests/fixtures/planner/joint-approve-check.json", "utf-8"));
 // a double lap told whole, its 3D check and its overlap changed (amendment 34), with the check's own report
 const DOUBLE = JSON.parse(readFileSync("tests/fixtures/planner/joint-double.json", "utf-8")) as Record<"stated" | "check" | "longer", Turn>;
-// a doubler on a panel that runs on past both its ends (amendment 36)
+// a doubler on a panel that runs on past both its ends (amendment 40)
 const DOUBLER = JSON.parse(readFileSync("tests/fixtures/planner/joint-doubler.json", "utf-8")) as Record<"stated", Turn>;
 const DOUBLE_CHECK = JSON.parse(readFileSync("tests/fixtures/joint/double-check.json", "utf-8"));
 

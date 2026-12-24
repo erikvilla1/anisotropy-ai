@@ -1,4 +1,4 @@
-"""A doubler on an adherend that runs on past both its tips (ADR-0130 amendment 8, ADR-0184 amendment 36), checked by other routes than the
+"""A doubler on an adherend that runs on past both its tips (ADR-0130 amendment 8, ADR-0184 amendment 40), checked by other routes than the
 engine's own: the bond's two equations marched from tip to tip by Runge-Kutta, the closed form of one step, and a published worked example."""
 
 import math

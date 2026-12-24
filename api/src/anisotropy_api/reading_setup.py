@@ -31,6 +31,7 @@ ACROSS = {"x": ("Edge-Left", "Edge-Right"), "y": ("Edge-Bottom", "Edge-Top")}  #
 TILT = {1: 5, 2: 4}  # the tilt that is a movement along x, or y, growing through the thickness
 OWN = {"E1": "own_E1", "E2": "own_E2", "G12": "own_G12", "nu12": "own_nu12", "G13": "G13", "G23": "G23"}
 STRENGTHS = {"Xt": "own_F1t", "Xc": "own_F1c", "Yt": "own_F2t", "Yc": "own_F2c", "S": "own_F6"}
+CRITERIA = {"max_stress": "maximum stress", "tsai_hill": "Tsai-Hill", "tsai_wu": "Tsai-Wu"}  # what the plate's page works
 STRESSES = {"x": ("sigma_x", "σx"), "y": ("sigma_y", "σy"), "xy": ("tau_xy", "τxy"), "xz": ("tau_xz", "τxz"), "yz": ("tau_yz", "τyz"),
             "11": ("S11", "σ1"), "22": ("S22", "σ2"), "12": ("S12", "τ12"), "13": ("S13", "τ13"), "23": ("S23", "τ23")}
 STRAINS = {"11": ("E11", "ε1"), "22": ("E22", "ε2"), "12": ("E12", "γ12")}
@@ -92,6 +93,9 @@ class _Builder:
     # ---- the plate
 
     def size(self) -> None:
+        if any(self.setup[axis]["si"] is None for axis in ("x", "y")):
+            self.need("size", "I cannot tell the size of both sides from the words. What are they?")
+            return
         self.x, self.y = (Decimal(self.setup[axis]["si"]) for axis in ("x", "y"))
         self.row("width", _digits(self.to(self.x, "length")))
         self.row("length", _digits(self.to(self.y, "length")))
@@ -103,6 +107,11 @@ class _Builder:
             self.out.cannot.append("The plate's page takes one hole, and the statement gives several.")
         elif across:
             self.row("hole_diameter", _digits(self.to(across[0], "length")))
+        holes = self.setup.get("holes") or {"count": 1, "at": []}
+        if holes["count"] > 1:
+            self.out.cannot.append(f"The plate's page takes one hole, and the statement has {holes['count']}.")
+        elif any("other" in (at["x"], at["y"]) or [self._along(at, "x"), self._along(at, "y")] != [self.x / 2, self.y / 2] for at in holes["at"]):
+            self.out.cannot.append("The plate's page takes a hole in the plate's own middle, and this one is somewhere else.")
 
     def plies(self) -> None:
         layup = self.setup["layup"]
@@ -153,6 +162,7 @@ class _Builder:
         held = kept[0]
         if held["library"]:
             self.row("library", held["library"])
+            self._interaction()
             return
         self.said = {"own_name": re.sub(r"[^A-Za-z0-9_-]+", "-", held["name"]).strip("-")[:40] or "as-stated", "own_source": "the problem's own statement"}
         sizes = held["sizes"]
@@ -166,6 +176,11 @@ class _Builder:
         if len(strengths) == len(STRENGTHS):
             for key, si in strengths.items():
                 self.row(key, _digits(abs(self.to(si, "stress"))))
+            self._interaction()
+
+    def _interaction(self) -> None:
+        if self.setup.get("f12"):
+            self.row("f12_star", _digits(Decimal(self.setup["f12"])))
 
     # ---- the edges
 
@@ -212,7 +227,7 @@ class _Builder:
         ends = {"Edge-Left": ((0, 0), (0, y)), "Edge-Right": ((x, 0), (x, y)), "Edge-Bottom": ((0, 0), (x, 0)), "Edge-Top": ((0, y), (x, y))}
         rows = [_drift_row(d, at, x + y) for region, dofs in self.held.items() for d in sorted(dofs)
                 for at in ends.get(region, ((x / 2, 0), (x / 2, y), (0, y / 2)))]
-        if _rank([r for r in rows if any(r[3:])]) < 3 and any(p["action"] == "pressure" for p in self.pushes):
+        if _rank([r for r in rows if any(r[3:])]) < 3 and any(p["action"] == "pressure" or p.get("dof") == 3 for p in self.pushes):
             self.need("supports", "As I read the supports, the plate would tip or fall away under this load. How are its edges held?")
             return
         boxes, held = [], []
@@ -262,11 +277,20 @@ class _Builder:
                 self.held.get(high, set()).discard(dof)
                 sign = -1 if load["sense"] == "compression" else 1
                 self.pushes.append({"action": "move", "region": high, "dof": dof, "value": _digits(self.to(abs(size), "length") * sign * out)})
+            elif load["on"] == "edges" and component == "z" and kind in ("force_per_length", "stress", "force") and load.get("edge") in ("x_low", "x_high", "y_low", "y_high"):
+                (region,) = SIDES[load["edge"]]
+                total = {"force_per_length": size, "stress": size * thickness, "force": size}[kind] * (1 if kind == "force" else self.y if load["edge"][0] == "x" else self.x)
+                total = abs(total) if load["sense"] == "up" else -abs(total) if load["sense"] == "down" else -total  # pressed down when not said, as a pressure is
+                self.pushes.append({"action": "force", "region": region, "dof": 3, "value": _digits(self.to(total, "force"))})
             elif load["on"] == "edges" and component in ("not_said", "z") and kind in ("force_per_length", "stress", "force"):
                 self.need("loads", f"Which way does the {name} act, along x or along y?")
             else:
                 where = {"patch": " on a part of the face", "point": " at a point"}.get(load["on"], "")
                 self.out.cannot.append(f"The plate's page does not take a {name}{where} yet.")
+        self.pushes = [push for n, push in enumerate(self.pushes) if push not in self.pushes[:n]]  # one load read twice is one
+        acting = [(push["action"], push["region"], push.get("dof")) for push in self.pushes]
+        if len(set(acting)) < len(acting):  # the page keeps one of each, so the other would be lost
+            self.out.cannot.append("The statement gives more than one load in the same direction on the same place, and the plate's page takes one. If they act together, add their sum in words.")
 
     def _pull(self, component: str, total: Decimal) -> None:
         """A load along x or y on the two edges it pulls: on both, equal and opposite, or on the free one where a support holds the other."""
@@ -296,7 +320,7 @@ class _Builder:
             elif kind == "other":
                 self.answer(ask["quote"].strip().rstrip(".?!") + "?", ask["quote"])
             elif kind in ("first_ply_failure", "failure_index", "failure_load"):
-                self.answer("Which ply fails first, and at what load?", ask["quote"])
+                self._failure(ask)
             elif kind == "reliability":  # one question the page knows, whatever the statement's words; a yes or no is answered as one
                 self.answer("Can this result be trusted?" if ask.get("how") == "yes_no" else "How far can this result be trusted?", ask["quote"])
             elif kind == "reaction":
@@ -306,6 +330,17 @@ class _Builder:
         if not self.out.answers:  # nothing is asked, or nothing that this page answers
             self.answer("What is the largest deflection?", None)
             self.answer("Which ply fails first, and at what load?" if self._fails() else "What is the largest ply stress along the fibres?", None)
+
+    def _failure(self, ask: dict[str, Any]) -> None:
+        """The first ply to fail, by the criterion the statement names and beside the factor of safety it wants; one the page does not
+        work is said, never answered by another."""
+        named, safety = ask.get("criterion", "not_said"), ask.get("safety", "").strip()
+        if named == "other":
+            self.out.left.append(f"the first ply to fail by {ask['method'].strip() or 'the criterion named'}")
+            return
+        by = f" by {CRITERIA[named]}" if named in CRITERIA else ""
+        self.answer(f"Which ply fails first{by}, and at how many times the load? A factor of safety of {safety} is wanted." if safety
+                    else f"Which ply fails first{by}, and at what load?", ask["quote"])
 
     def _fails(self) -> bool:
         return any(m["library"] or set(STRENGTHS) <= set(m["sizes"]) for m in self.setup["material"])
@@ -399,27 +434,41 @@ class _Builder:
         ply, text = number(place["ply"]) if place["ply"].strip() else None, place["z"].strip().lower()
         if ply is not None:
             count = len(self.page_plies)
-            n = int(ply) if self.setup["layup"]["first"] == "bottom" else count + 1 - int(ply)
+            n = int(ply) if (place.get("ply_from") or self.setup["layup"]["first"]) == "bottom" else count + 1 - int(ply)
             if not 1 <= n <= count:
+                self.need("places", f"{place['quote']} names ply {place['ply']}, and the laminate has {count}. Which ply is it?")
                 return None
-            if place["face"] == "middle":
-                low = sum(self.thick[: n - 1], Decimal(0)) - sum(self.thick, Decimal(0)) / 2
+            low = sum(self.thick[: n - 1], Decimal(0)) - sum(self.thick, Decimal(0)) / 2
+            face = {"low": "bottom", "high": "top", "center": "middle"}.get(text, "") if place["face"] == "not_said" else place["face"]
+            if face == "middle":
                 return {"ply": n, "z": float(self.to(low + self.thick[n - 1] / 2, "length"))}
-            return {"ply": n, **({"face": place["face"]} if place["face"] in ("top", "bottom") else {})}
+            z = self._z(text, place["unit"]) if text and not face else None
+            if z is None:
+                return {"ply": n, **({"face": face} if face in ("top", "bottom") else {})}
+            slack = self.thick[n - 1] / 100  # a height printed to a few figures
+            if not low - slack <= z <= low + self.thick[n - 1] + slack:
+                self.need("places", f"{place['quote']}: that height is not in ply {place['ply']} as I count the plies. Which is meant?")
+                return None
+            for edge, side in ((low, "bottom"), (low + self.thick[n - 1], "top")):
+                if abs(z - edge) <= slack:
+                    return {"ply": n, "face": side}
+            return {"ply": n, "z": float(self.to(z, "length"))}
         if place["face"] in ("top", "bottom"):
             return {"z": place["face"]}
         if text in ("low", "high", "center") or place["face"] == "middle":
             return {"z": {"low": "bottom", "high": "top"}.get(text, "mid")}
-        if not text:
-            return None
+        z = self._z(text, place["unit"]) if text else None
+        return None if z is None else {"z": float(self.to(z, "length"))}
+
+    def _z(self, text: str, unit_said: str) -> Decimal | None:
+        """A height as written, a length or a share of the thickness, measured up from mid-thickness."""
         whole = sum(self.thick, Decimal(0))
         share = _share(text)
-        value = share * whole if share is not None else self._length(text, place["unit"])
+        value = share * whole if share is not None else self._length(text, unit_said)
         if value is None:
             return None
         start = self.setup["origin"]["height"]
-        z = value if start == "middle" else value - whole / 2 if start == "bottom" else whole / 2 - abs(value)
-        return {"z": float(self.to(z, "length"))}
+        return value if start == "middle" else value - whole / 2 if start == "bottom" else whole / 2 - abs(value)
 
     # ---- the drawing beside it
 
@@ -459,6 +508,8 @@ class _Builder:
         if self.out.needs or self.out.cannot:
             return self.out
         self.size()
+        if self.out.needs:
+            return self.out
         self.plies()
         self.material()
         self.holds()
