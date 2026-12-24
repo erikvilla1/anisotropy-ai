@@ -5,6 +5,10 @@ import { openedInChat } from "./views";
 import { bannedIn } from "../../lib/studio-copy";
 import { coloursAt } from "./pixels";
 
+// The patch's model jumps to its next state instead of gliding to it, as on a device that asks for reduced motion, so a test reads the
+// state and not a picture on the way to it; the test of the motion itself asks for it (`page.emulateMedia`).
+test.use({ reducedMotion: "reduce" });
+
 /** The repair's page and its report (ADR-0135), with the API played from the engine's and the solver's own answers to the two examples
  * (tests/fixtures/repair, written by scripts/repair-choices.py and checked against the API by api/tests/test_repairs_api.py). What the
  * page sends is recorded, so each test can say what was asked. */

@@ -22,9 +22,6 @@ export default defineConfig({
     // runs with its window; on Linux that needs a display, which CI gives it with `xvfb-run`. Chromium and WebKit draw without one.
     headless: engine !== "firefox",
     viewport: { width: 1440, height: 1000 },
-    // Models jump to their next state instead of gliding to it, as on a device that asks for reduced motion, so a test reads the state and
-    // not a picture on the way to it; a test of the motion itself asks for it (`page.emulateMedia`).
-    contextOptions: { reducedMotion: "reduce" },
     screenshot: "only-on-failure",
     trace: "retain-on-failure",
   },
