@@ -19,7 +19,9 @@ import type { SceneField } from "./scene-canvas";
 import { proposedInputs, sceneInputs } from "./scene-inputs";
 import type { ProposedInputs } from "./project-context";
 import { remember, remembered } from "./local";
-import { DetailsToggle, Slot, useCanvasSlots, ViewMenu } from "@/components/workspace/canvas-slots";
+import { DetailsToggle, SceneTools, Slot, useCanvasSlots, ViewMenu } from "@/components/workspace/canvas-slots";
+import { PlyPlot } from "@/components/workspace/ply-plot";
+import { StageHint, StageTools } from "@/components/workspace/stage-tools";
 
 /** The contour choices: the smooth ramp, or bands of one flat colour each with no line between them (ADR-0063). Twelve by default, as
  * the mockup the founder chose draws them, so the stress through the gauge and at the grips reads in steps (ADR-0063 amendment 3). */
@@ -709,9 +711,9 @@ function ProbePanel({ fields, table }: { fields: import("@/lib/studio-api").Fiel
   );
 }
 
-/** The answer in its short form, in the results card's third column (ADR-0134 and its amendment 1, ADR-0099): one bold sentence with the
- * share of the strength used and the ply, one plain line with the loading, its labels, where it is reached earlier apart, then Show where
- * and Details. Every number is the package's (ADR-0051): the share used is its failure index in percent. */
+/** The answer in its short form, in the band under the model (ADR-0134, ADR-0099, ADR-0227 amendment 3): one sentence with the share of the
+ * strength used and the ply, its values as rows, where the limit is reached earlier apart, then Show where and Details. Every number is the
+ * package's (ADR-0051): the share used is its failure index in percent. */
 function AnswerShort({ fields, onShow, details, onDetails }: {
   fields: Fields; onShow: (element: number, ply: number, criterion: string, face?: string | null) => void; details: boolean; onDetails: (open: boolean) => void;
 }) {
@@ -719,53 +721,53 @@ function AnswerShort({ fields, onShow, details, onDetails }: {
   const stat = answerStat(fields, printed);
   const s = fields.summary, lab = fields.labels;
   const more = <DetailsToggle open={details} onToggle={onDetails} />;
+  const rows = (all: ([string, string] | null)[]) => <dl className="band-rows">{all.filter((r): r is [string, string] => r !== null).map(([is, value]) => <div key={is}><dt>{is}</dt><dd>{value}</dd></div>)}</dl>;
+  const hole = holeEdgeStat(fields, printed); // an open hole's peak stress beside the verdict, on the mesh it was read on (ADR-0030 amendments 14 and 18)
   if (!a || !stat) {
-    const hole = holeEdgeStat(fields, printed); // with no criterion, the peak stress at an open hole the run settled (ADR-0030 amendment 14)
     return (
-      <div className="cv-answer-short" data-testid="answer-short">
-        <h3 className="cv-verdict">Reaction {printed(Math.abs(s.reaction.value))} {lab.force}</h3>
-        <p className="cv-answer-line">Largest displacement {printed(s.max_displacement.value)} {lab.length}{s.followed ? ` with nonlinear geometry, ${printed(Math.abs(s.followed.linear.largest))} ${lab.length} linear` : ""}.</p>
+      <div className="band-answer" data-testid="answer-short">
+        <h2 data-testid="answer-short-verdict">Reaction {printed(Math.abs(s.reaction.value))} {lab.force}</h2>
+        {rows([["Largest displacement", `${printed(s.max_displacement.value)} ${lab.length}`],
+          s.followed ? ["The same, linear", `${printed(Math.abs(s.followed.linear.largest))} ${lab.length}`] : null, ["Failure criterion", "none chosen"]])}
         {hole ? (
-          <p className={hole.notKnown ? "cv-answer-note studio-alert" : "cv-answer-note"} data-testid="answer-short-hole" data-not-known={hole.notKnown}>
+          <p className={hole.notKnown ? "band-note studio-alert" : "band-note"} data-testid="answer-short-hole" data-not-known={hole.notKnown}>
             Peak stress at the hole {hole.value} {hole.unit}, along its edge.{hole.line ? ` ${hole.line}` : ""}
           </p>
         ) : null}
-        <p className="cv-answer-labels">No failure criterion chosen</p>
-        <div className="cv-answer-actions">{more}</div>
+        <div className="band-actions">{more}</div>
       </div>
     );
   }
   const e = a.earliest;
-  const hole = holeEdgeStat(fields, printed); // an open hole's peak stress beside the verdict, on the mesh it was read on (ADR-0030 amendment 18)
   const control = a.control ? a.control[0].toUpperCase() + a.control.slice(1) : "Applied";
   const followed = s.followed ?? null; // nonlinear geometry (ADR-0142): the answer does not scale, so no load at failure is worked from R
-  const line = a.followed && a.appliedNow
-    ? `${control} ${printed(a.appliedNow.applied)} ${a.appliedUnit}: it carries ${printed(Math.abs(a.appliedNow.reaction))} ${a.forceUnit}`
-      + (e.fraction !== null ? `; the first ply reaches its limit at about ${percentOf(e.fraction)} of the load.` : ".")
-    : a.appliedNow
-    ? `${control} ${printed(a.appliedNow.applied)} ${a.appliedUnit}: it carries ${printed(Math.abs(a.appliedNow.reaction))} ${a.forceUnit}`
-      + (e.reaction !== null ? `; the first ply would ${e.fails ? "have failed" : "fail"} at about ${printed(Math.abs(e.reaction))} ${a.forceUnit}.` : ".")
-    : `Every load scaled together; R is the factor on them.`;
   return (
-    <div className="cv-answer-short" data-testid="answer-short" data-fails={e.fails}>
-      <h3 className="cv-verdict" data-testid="answer-short-verdict">
+    <div className="band-answer" data-testid="answer-short" data-fails={e.fails}>
+      <h2 data-testid="answer-short-verdict">
         {stat.verdict}: {(100 * e.index).toFixed(1)} % of its strength used, in ply {e.ply} ({e.angle}°){e.face ? `, ${e.face} face` : ""}.
-      </h3>
-      <p className="cv-answer-line">{line}</p>
-      <p className="cv-answer-labels">{a.followed ? `Failure index ${printed(e.index)}` : `R ${stat.factor}`} · {e.name} · {modeWords(e.mode)} · {a.basisWords}</p>
+      </h2>
+      {rows([
+        a.appliedNow ? [control, `${printed(a.appliedNow.applied)} ${a.appliedUnit}`] : ["Loads", "all scaled together by R"],
+        a.appliedNow ? ["Load it carries", `${printed(Math.abs(a.appliedNow.reaction))} ${a.forceUnit}`] : null,
+        a.followed ? (e.fraction !== null ? ["First ply reaches its limit", `at about ${percentOf(e.fraction)} of the load`] : null)
+          : a.appliedNow && e.reaction !== null ? [e.fails ? "First ply failed" : "First ply fails", `at about ${printed(Math.abs(e.reaction))} ${a.forceUnit}`] : null,
+        [a.followed ? "Failure index" : "Load factor R", a.followed ? printed(e.index) : stat.factor],
+        ["Judged by", `${e.name}, ${modeWords(e.mode)}`],
+        ["Read in", a.basisWords],
+      ])}
       {followed ? (
-        <p className="cv-answer-note" data-testid="answer-short-followed">
+        <p className="band-note" data-testid="answer-short-followed">
           Nonlinear geometry: largest displacement {printed(s.max_displacement.value)} {lab.length} against {printed(Math.abs(followed.linear.largest))} {lab.length} linear.
           The load against deflection curve is under Details.
         </p>
       ) : null}
-      {stat.outside ? <p className="cv-answer-note">{stat.outside}</p> : null}
+      {stat.outside ? <p className="band-note">{stat.outside}</p> : null}
       {hole ? (
-        <p className={hole.notKnown ? "cv-answer-note studio-alert" : "cv-answer-note"} data-testid="answer-short-hole" data-not-known={hole.notKnown}>
+        <p className={hole.notKnown ? "band-note studio-alert" : "band-note"} data-testid="answer-short-hole" data-not-known={hole.notKnown}>
           Peak stress at the hole {hole.value} {hole.unit}, along its edge{hole.beside ? `, ${hole.beside}` : ""}.
         </p>
       ) : null}
-      <div className="cv-answer-actions">
+      <div className="band-actions">
         <button type="button" className="studio-text-button" onClick={() => onShow(e.element, e.ply, e.criterion, e.face)}>Show where</button>
         {more}
       </div>
@@ -899,7 +901,6 @@ export function ResultsView({ fields, explanation, job, apiBase, preview, live =
   // grey under the jaws: the clamp's zero, not a result, and out of the legend's ends (ADR-0063 amendment 4)
   const legendNote = [values.held.length ? "grey: clamped in the grips" : "", thick ? `thickness ×${THICKNESS_SHOWN}` : ""].filter(Boolean).join(" · ");
   const legend = <Legend scale={colorScale} label={values.label} unit={values.unit} by={values.by} bands={contours} lit={lit} card={canvas !== null} note={legendNote} />;
-  const head = legendHead(values.label, values.unit);
   // the field, and the ply, face and criterion it is read at: always in sight
   const primary = (
     <>
@@ -933,7 +934,7 @@ export function ResultsView({ fields, explanation, job, apiBase, preview, live =
       ) : null}
     </>
   );
-  // how it is drawn: under View in the workspace's card, in the row elsewhere
+  // how it is drawn: in the menu over the model in the workspace, in the row elsewhere
   const drawing = (
     <>
       {!option.nodalOnly && !option.elementOnly && option.id !== "failure_index_ply" ? (
@@ -1004,19 +1005,22 @@ export function ResultsView({ fields, explanation, job, apiBase, preview, live =
       {canvas ? (
         <>
           <Slot name="view">
-            {legend}
-            {/* one View menu under the legend (ADR-0134 amendment 1): the field and what it is read at, how it is drawn, and the scene's
-                own part, how the model is looked at and what is drawn on it */}
-            <ViewMenu summary={[head.title, head.sub].filter(Boolean).join(" · ")}>
-              <div className="studio-controls cv-controls" data-testid="field-controls">{primary}</div>
-              <div className="cv-view-sep" aria-hidden="true" />
-              {drawing}
-              {hint}
-            </ViewMenu>
+            {/* over the model (ADR-0227 amendment 3): the field and what it is read at, the scene's own buttons, and how it is drawn in
+                the menu at the row's end; the key under them */}
+            <div className="st-view">
+              <StageTools>
+                <div className="st-picks" data-testid="field-controls">{primary}</div>
+                <SceneTools />
+                <ViewMenu>{drawing}{hint}</ViewMenu>
+              </StageTools>
+              <div className="st-key">{legend}</div>
+            </div>
           </Slot>
           <Slot name="answer">
             <AnswerShort fields={fields} onShow={show} details={canvas.details} onDetails={canvas.setDetails} />
           </Slot>
+          <Slot name="chart"><PlyPlot fields={fields} /></Slot>
+          <StageHint>Drag to turn, scroll to zoom, click an element for its values</StageHint>
           <Slot name="over">{readoutCard}</Slot>
           <Slot name="details">
             <AnswerCard fields={fields} onShow={show} />

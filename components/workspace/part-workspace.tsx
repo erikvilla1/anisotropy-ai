@@ -47,12 +47,10 @@ function PartColumns() {
   return (
     <CanvasShell
       views={{ here: "both", current: kept_as, apiBaseUrl }}
-      layout="docked"
       badge={badge}
       files={<PartFiles />}
       foot="Units mm, N, MPa"
       results={solved}
-      keepTree
       kind={`${workspace("fea").title} · Part analysis`}
       title={<><span className="part-title" data-testid="project-name">{file && map ? file.name : "No part yet"}</span><CaseBadge /></>}
       status={<PartStatus />}

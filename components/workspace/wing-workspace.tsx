@@ -3,6 +3,7 @@
 import { isUuid, uploadOf } from "@/lib/project-store";
 import { putProject } from "@/lib/studio-api";
 import { feaKind, WING_CAD_HREF, workspace } from "@/lib/workspaces";
+import { unitsOf } from "@/lib/wing";
 import { ProjectTalk } from "./conversation";
 import { CanvasShell } from "./canvas-shell";
 import { ModelMarksProvider } from "./model-mark";
@@ -28,16 +29,18 @@ export function WingWorkspace({ apiBaseUrl }: { apiBaseUrl: string }) {
 }
 
 function WingColumns() {
-  const { apiBaseUrl, project, kept, wing, setValue, answer } = useWing();
+  const { apiBaseUrl, project, kept, wing, setValue, answer, feCheck, feCheckStale } = useWing();
   return (
     // the wing is worked on every change, so its steps stay open beside the drawings on a wide screen; on a phone its first answer
     // turns the sheet under the drawings to the card, as a coupon's first results do; its report is written of the wing as it stands
     // (ADR-0192), so the wing goes to the server first, as the chat sends it before it plans
     <ReportsProvider apiBaseUrl={apiBaseUrl} project={isUuid(project.id) ? project.id : null} keep={() => putProject(apiBaseUrl, project.id, uploadOf(project))}>
     <CanvasShell
+      badge={!answer ? null : feCheck?.report && !feCheckStale ? "Solved" : "Worked by hand"}
+      foot={unitsOf(wing) === "US" ? "Units in, lb, ksi" : "Units m, N, MPa"}
+      note={answer ? "Worked again on every change, in the model tree or in the chat." : null}
       views={{ here: "fea", cad: WING_CAD_HREF, current: kept ? project.id : null, apiBaseUrl }}
       results={answer !== null}
-      keepTree
       kind={`${workspace("fea").title} · ${feaKind("wing").title}`}
       title={<input type="text" aria-label="Wing name" value={typeof wing.title === "string" ? wing.title : ""} placeholder="Untitled wing" onChange={(e) => setValue("title", e.target.value)} data-testid="project-name" />}
       status={<WingStatus />}

@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import {
   ADHESIVE_FIELDS, answerWords, bondModelWords, bondNeedsWords, bondWords, CARRIES_IS_NOT_THE_STRENGTH, DAMAGE_FIELDS, ENERGY_FIELDS, EXAMPLE_REPAIR, EXTERNAL_REPAIR, inSentence, kindOf, layupText, LET_GO_IS_NOT_THE_STRENGTH, BOND_ONSET_UNSETTLED, LIMITS, materialMode, modelWords, needsWords, NOT_THE_STRENGTH, peakPlace, PLIES_NO_ANSWER, pliesFinerLine, pliesLine, pliesSettleLine, settleWords,
   patchOffWords, pliesModelWords, pliesNeedsWords, pliesProgress, pliesWords, plyBefore, plyName,
-  REPAIR_MATERIALS, REPAIR_UNIT_LABELS, repairFileName, repairVerdict, repairToml, sameRepair, sentence, shown, sliceWords, SHEAR_FIELDS, statedGroups, stepLengths, twoAnswersDiffer, unitsOf, valueAt, withKind, withKindKept, withLaminateMaterial, withLibraryMaterial,
+  REPAIR_MATERIALS, REPAIR_UNIT_LABELS, repairFileName, repairVerdict, repairRows, repairToml, sameRepair, sentence, shown, sliceWords, SHEAR_FIELDS, statedGroups, stepLengths, twoAnswersDiffer, unitsOf, valueAt, withKind, withKindKept, withLaminateMaterial, withLibraryMaterial,
   withTypedMaterial, withValue, WHY_TWO_ANSWERS, PANEL_HOLDS, panelHeld, GAUGE_FACES, GAUGE_FIELD, gaugeWords, isWoven, orderWords, overStrip, panelGauge, withWeave, WOVEN_ENERGY_FIELDS, pocketFill, withPocket, POCKET_FIELDS, PART_WORDS, DELAMINATION_FIELDS, DELAMINATION_PLACES, delaminationPlace, withDelamination, type PliesEvent, type RepairAnswer, type RepairBond, type RepairDescription, type RepairPliesJob, type RepairSolve,
 } from "../lib/repair";
 
@@ -620,4 +620,13 @@ test("a ply whose shear yields and softens (ADR-0203): six fields, all or none, 
     "At 90 N/mm, patch ply 3 (45°) is the first to soften in shear, 12.5 mm from the middle.",
     "Between 120 and 140 N/mm, patch ply 3 (45°) is the first to yield in shear, 12.5 mm from the middle.",
   ]);
+});
+
+test("a repair's answer as rows: the hand calculation's, the solved slice's beside it, and the limits only where no verdict says them", () => {
+  assert.deepEqual(repairRows(ANSWER.report), [{ is: "Largest shear, by hand", value: "12.65 MPa" }, { is: "Where", value: "inner end of the ledge of step 1" }, { is: "Elastic limit", value: "237.1 N/mm" }]);
+  assert.deepEqual(repairRows(ANSWER.report, SOLVE.report).map((r) => `${r.is}: ${r.value}`), ["Largest shear, by hand: 12.65 MPa", "Where: inner end of the ledge of step 1", "Largest shear, solved slice: 11.55 MPa",
+    "Largest peel, solved slice: 4.164 MPa", "Elastic limit, by hand: 237.1 N/mm", "Elastic limit, solved slice: 259.8 N/mm"]);
+  assert.equal(repairRows(ANSWER.report, SOLVE.report, false).length, 4);
+  // with no load stated there is no stress to give, and the elastic limit stands alone
+  assert.deepEqual(repairRows({ ...ANSWER.report, lap: { ...ANSWER.report.lap, load: undefined, answer: undefined, elastic_limit_load: 237.1 } } as typeof ANSWER.report), [{ is: "Elastic limit", value: "237.1 N/mm" }]);
 });

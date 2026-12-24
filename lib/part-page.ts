@@ -690,7 +690,7 @@ export const FIRST_PLY = "The strength ratio is the factor on the loads at which
  * hold?"); a question of where opens with its word ("where does it fail first?") and is never answered Yes or No. */
 /** A question of the part's buckling: its load, its factor, whether or where it buckles (ADR-0171 amendment 11). */
 const ASKS_BUCKLING = /\bbuckl\w*|\bcrippl\w*|\beigen\s*(?:value|buckl)\w*/;
-/** A question of the bending stiffness a deflection implies (ADR-0172 amendment 20): "what EI does the tip deflection imply?" */
+/** A question of the bending stiffness a deflection implies (ADR-0172 amendment 21): "what EI does the tip deflection imply?" */
 const ASKS_STIFFNESS = /\b(?:bending|flexural|flexure|effective|implied|apparent|equivalent|beam)\s+(?:stiffness|rigidity)\b|\b(?:stiffness|rigidity)\s+in\s+bending\b|\bei\b/;
 const ASKS_VERDICT = /^\s*(?:does|do|did|will|would|is|are|can|could|should)\b[^?]*\b(?:holds?|fails?|safe|survives?|breaks?|ok|okay|pass(?:es)?)\b/;
 // a level met, asked of a stated factor of safety ("does the lowest ratio reach the factor of safety of 1.5?"): a verdict too (ADR-0171
@@ -991,7 +991,7 @@ export function partPlanAnswer(question: string, result: PartResult, map: PartMa
         ...(b.reversed ? [b.reversed] : [])],
       note: b.note, mark: b.mark };
   }
-  // the bending stiffness the deflection implies (ADR-0172 amendment 20): the solve's own EI of the strip as a beam, the formula, its
+  // the bending stiffness the deflection implies (ADR-0172 amendment 21): the solve's own EI of the strip as a beam, the formula, its
   // values and what it counts, or why this part has no one EI
   if (ASKS_STIFFNESS.test(q)) return stiffnessAnswer(result);
   // how far each value can be trusted, where the solve was a mesh study (ADR-0189 amendment 2): each value's series and whether it

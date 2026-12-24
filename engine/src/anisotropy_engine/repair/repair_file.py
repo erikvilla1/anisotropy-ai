@@ -20,7 +20,8 @@ units (ADR-0131).
                 `shear_stiffness` (the system's stress per length: MPa/mm in "mm-MPa" and "SI", ksi/in in "US"), `peel_strength`,
                 `shear_strength`, `peel_energy` and `shear_energy` (force per length, as the adhesive's). The two stiffnesses may
                 be left out together (amendment 1): the repair sets them to 50 E3 / t and 50 G13 / t of the plies beside the line
-    [panel]     length (along the load), width; `held = "ends"` grips a strip at its two ends, free to bend between them, the
+    [panel]     optional: length (along the load) and width, which the hand calculation does not use and the solve, the solid and the
+                volumes need (ADR-0136 amendment 10); `held = "ends"` grips a strip at its two ends, free to bend between them, the
                 length then the length free between the grips (ADR-0195); "flat", held flat on its back face, unless said.
                 A gripped strip may state `gauge`, the length of a gauge centred on the repair, and `gauge_face`, "back"
                 (unless said) or "front", the face it reads (ADR-0196)
@@ -61,7 +62,7 @@ A patch bonded on top over a hole (ADR-0131 amendment 1) says so and states its 
     [damage]    diameter             # of the hole
     [steps]     count, length, plies (the patch plies of each step; 1 unless said)
     [patch]     layup (from the ply on the laminate upward), overlap (how far the shortest plies reach past the hole's
-                edge) and shape ("round" or "strip", a band across the panel's width); a material as in [parent] when it
+                edge) and shape ("round", unless said, or "strip", a band across the panel's width); a material as in [parent] when it
                 is not the laminate's
     no [cover]
 
@@ -243,7 +244,7 @@ def repair_from_dict(data: dict) -> tuple[Repair, float | None]:
     damage = _keys(data.get("damage"), "damage", {"diameter"})
     steps = _keys(data.get("steps"), "steps", {"count", "length"}, {"plies"})
     stated = _keys(data.get("adhesive"), "adhesive", {"shear_modulus", "thickness"}, {"shear_strength", "poisson", "peel_strength", "peel_energy", "shear_energy"})
-    panel = _keys(data.get("panel"), "panel", {"length", "width"}, {"held", "gauge", "gauge_face"})
+    panel = _keys(data.get("panel", {}), "panel", set(), {"length", "width", "held", "gauge", "gauge_face"})
     if "gauge_face" in panel and "gauge" not in panel:
         raise RepairError("[panel]: gauge_face says which face a gauge reads, and no gauge length is stated")
     try:
@@ -265,15 +266,16 @@ def repair_from_dict(data: dict) -> tuple[Repair, float | None]:
             raise RepairError("An external patch has no [cover]: its longest plies are its first step")
         patch = data.get("patch")
         if not isinstance(patch, dict):
-            raise RepairError("An external repair needs [patch]: its layup, overlap and shape")
-        own = {"layup", "overlap", "shape"}
-        if set(patch) <= own:  # the laminate's material
-            _keys(patch, "patch", own)
+            raise RepairError("An external repair needs [patch]: its layup and overlap")
+        own = {"layup", "overlap"}
+        if set(patch) <= own | {"shape"}:  # the laminate's material
+            _keys(patch, "patch", own, {"shape"})
         else:
-            patch_material = _material(_material_keys(patch, "patch", own), "patch", si)
-        if patch["shape"] not in PATCH_SHAPES:
-            raise RepairError(f"[patch]: shape must be one of {', '.join(PATCH_SHAPES)}, got {patch['shape']!r}")
-        patch_angles, patch_overlap, patch_shape = patch["layup"], si(patch["overlap"], "length"), patch["shape"]
+            patch_material = _material(_material_keys(patch, "patch", own, {"shape"}), "patch", si)
+        patch_shape = patch.get("shape", "round")
+        if patch_shape not in PATCH_SHAPES:
+            raise RepairError(f"[patch]: shape must be one of {', '.join(PATCH_SHAPES)}, got {patch_shape!r}")
+        patch_angles, patch_overlap = patch["layup"], si(patch["overlap"], "length")
     elif "patch" in data:
         patch = data["patch"]
         if isinstance(patch, dict) and "shape" in patch:  # a flush strip (ADR-0131 amendment 4)
@@ -305,7 +307,8 @@ def repair_from_dict(data: dict) -> tuple[Repair, float | None]:
         repair = Repair(
             parent_material=parent_material, parent_angles=parent["layup"], damage_diameter_m=si(damage["diameter"], "length"),
             steps=steps["count"], step_length_m=step_length, plies_per_step=steps.get("plies", 1), adhesive=adhesive,
-            panel_length_m=si(panel["length"], "length"), panel_width_m=si(panel["width"], "length"), patch_material=patch_material,
+            panel_length_m=si(panel["length"], "length") if "length" in panel else None,
+            panel_width_m=si(panel["width"], "length") if "width" in panel else None, patch_material=patch_material,
             patch_angles=patch_angles, cover_angles=cover_angles, cover_overlap_m=cover_overlap, kind=kind, patch_overlap_m=patch_overlap,
             patch_shape=patch_shape, step_lengths_m=step_lengths, cover_material=cover_material, panel_held=panel.get("held", "flat"),
             gauge_length_m=si(panel["gauge"], "length", "gauge length") if "gauge" in panel else None, gauge_face=panel.get("gauge_face", "back"),
@@ -410,7 +413,8 @@ def _lengths_as_written(words: str, system: dict) -> str:
 
 def repair_report(repair: Repair, units: str, load_n_per_m: float | None = None) -> dict:
     """What the repair works out to, in a unit system: its sizes, every rectangle of the slice, the areas and volumes of
-    each kind of part, the bondline's lengths, the steps of its lap and, when a load is given, the lap's answer."""
+    each kind of part, the bondline's lengths, the steps of its lap and, when a load is given, the lap's answer; with none, the load
+    at the adhesive's elastic limit where its strength is stated."""
     if units not in UNIT_SYSTEMS:
         raise RepairError(f"units must be one of {', '.join(UNIT_SYSTEMS)}, got {units!r}")
     system = UNIT_SYSTEMS[units]
@@ -449,11 +453,13 @@ def repair_report(repair: Repair, units: str, load_n_per_m: float | None = None)
     if load_n_per_m is not None:
         report["lap"]["load"] = load_n_per_m / system["N"][0]
         report["lap"]["answer"] = lap_report(repair_lap(repair, load_n_per_m), units)
+    elif repair.adhesive.shear_strength_pa is not None:  # the model is linear, so the load at the elastic limit needs no load stated
+        report["lap"]["elastic_limit_load"] = lap_report(repair_lap(repair, 1.0), units)["elastic_limit_load"]
     return report
 
 
 def repair_views(repair: Repair, units: str, load_n_per_m: float | None = None, points_per_step: int = 41) -> dict:
-    """What a page draws beside the slice's rectangles (ADR-0135), in a unit system: the half panel's length, the lap's reach
+    """What a page draws beside the slice's rectangles (ADR-0135), in a unit system: the half panel's length (None where it is not stated), the lap's reach
     from the repair's middle, every step boundary of the lap and, when a load is given, the hand calculation's shear stress
     in the adhesive and the patch's force along the lap. `r` is the distance from the repair's middle, as in the
     rectangles, so the curve runs from the repair's edge inward; each step has `points_per_step` points with both its ends."""
@@ -467,7 +473,7 @@ def repair_views(repair: Repair, units: str, load_n_per_m: float | None = None, 
     for name, step in zip(names, steps):
         r -= step.length_m
         boundaries.append({"name": name, "r": (r if r > 1e-9 * outer else 0.0) / length})  # the steps' sum ends at the middle but for rounding
-    views = {"half_length": repair.panel_length_m / 2 / length, "outer": outer / length, "boundaries": boundaries}
+    views = {"half_length": None if repair.panel_length_m is None else repair.panel_length_m / 2 / length, "outer": outer / length, "boundaries": boundaries}
     if load_n_per_m is not None:
         x, shear, patch_force = repair_lap(repair, load_n_per_m).distribution(points_per_step)
         views["lap"] = {"r": [max(float(outer - value), 0.0) / length for value in x], "shear": [float(value) / stress for value in shear],
@@ -503,6 +509,8 @@ def solve_needs(repair: Repair, load_n_per_m: float | None = None) -> list[dict]
         through(material, table, whose)
     if repair.adhesive.poisson_ratio is None:
         needs.append({"path": "adhesive.poisson", "words": "the adhesive's Poisson's ratio"})
+    if repair.panel_length_m is None:
+        needs.append({"path": "panel.length", "words": "the panel's length along the load"})
     if load_n_per_m is None or load_n_per_m == 0:
         needs.append({"path": "applied.load", "words": "a load per unit width that is not zero"})
     return needs

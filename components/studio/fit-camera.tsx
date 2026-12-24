@@ -47,12 +47,12 @@ export function fitView(dir: THREE.Vector3, centre: THREE.Vector3, corners: THRE
  * that part's middle (a view offset, so a turn or a zoom still turns about the model), and the camera put at the distance that fits the
  * model's box in it. It frames again each time `at` changes (the view buttons, a model of another size), and when the clear part changes
  * size while the engineer has not turned or zoomed the view themselves. Without a shell it frames in the whole canvas. */
-export function FitCamera({ at, view, min, max, free }: {
-  at: string; view: FitView; min: readonly [number, number, number]; max: readonly [number, number, number]; free: FreeArea | null;
+export function FitCamera({ at, look, view, min, max, free }: {
+  at: string; /** the view asked for, where a new `at` of the same one keeps the side the engineer turned the model to and only frames it again */ look?: string; view: FitView; min: readonly [number, number, number]; max: readonly [number, number, number]; free: FreeArea | null;
 }) {
   const { camera, controls, size, invalidate } = useThree();
   const moved = useRef(false);
-  const framed = useRef("");
+  const framed = useRef(""), looked = useRef<string | undefined>(undefined);
   useEffect(() => {
     const orbit = controls as unknown as THREE.EventDispatcher<{ start: object }> | null;
     if (!orbit?.addEventListener) return;
@@ -79,7 +79,8 @@ export function FitCamera({ at, view, min, max, free }: {
       for (const cx of [min[0], max[0]]) for (const cy of [min[1], max[1]]) for (const cz of [min[2], max[2]]) corners.push(new THREE.Vector3(cx, cy, cz));
       const fx = FILL * (room ? (W - room.left - room.right) / W : 1);
       const fy = FILL * (room ? (H - room.top - room.bottom) / H : 1);
-      const dir = view === "top" ? TOP : view === "section" ? SECTION : HOME;
+      const turned = look !== undefined && look === looked.current && moved.current, about = (controls as unknown as { target?: THREE.Vector3 } | null)?.target;
+      const dir = turned && about ? cam.position.clone().sub(about).normalize() : view === "top" ? TOP : view === "section" ? SECTION : HOME;
       const { target, distance } = fitView(dir, centre, corners, cam.fov, cam.aspect, fx, fy);
       cam.position.copy(target).addScaledVector(dir, distance);
       cam.up.set(0, 0, 1);
@@ -89,7 +90,8 @@ export function FitCamera({ at, view, min, max, free }: {
       const orbit = controls as unknown as { target: THREE.Vector3; update(): void } | null;
       if (orbit?.target) { orbit.target.copy(target); orbit.update(); }
       framed.current = at;
-      if (again) moved.current = false;
+      looked.current = look;
+      if (again && !turned) moved.current = false;
     }
     invalidate();
   }, [at, freeKey, size.width, size.height, controls]); // eslint-disable-line react-hooks/exhaustive-deps

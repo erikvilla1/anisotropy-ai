@@ -3,6 +3,8 @@ import { WingWorkspace } from "@/components/workspace/wing-workspace";
 import "../../studio/studio.css";
 import "../workspace.css";
 import "../canvas.css";
+import "../answer-card.css";
+import "../frame.css";
 
 export const metadata: Metadata = {
   title: "Wing analysis",

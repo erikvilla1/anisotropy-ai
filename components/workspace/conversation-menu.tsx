@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { History, Plus, Trash2 } from "lucide-react";
+import { Slot } from "./canvas-slots";
 import { useConversation } from "./conversation";
 
 /** When a conversation last changed, as short as a list needs it: the time today, else the day. */
@@ -37,8 +38,11 @@ export function ConversationHead({ title, what }: { title: string; what: string 
   const go = (to: string | null) => { setShown(false); if (to === null ? id !== null : to !== id) void open(to); };
   const others = list?.length ?? 0;
   return (
-    <div className="conv-head" ref={box}>
+    <div className="conv-head">
       <h3>{title}</h3>
+      {/* the frame's top bar holds the buttons where it has room for them (ADR-0227 amendment 2), else the chat's own head does */}
+      <Slot name="tools" here>
+      <div className="conv-tools-box" ref={box}>
       <div className="conv-tools">
         <button type="button" className="icon-button" onClick={() => go(null)} disabled={!opened || id === null} title={`New conversation, with a ${what} of its own`} data-testid="conversation-new">
           <Plus size={16} aria-hidden="true" /><span className="sr-only">New conversation</span>
@@ -78,6 +82,8 @@ export function ConversationHead({ title, what }: { title: string; what: string 
           {problem ? <p className="chat-problem" role="alert">{problem}</p> : null}
         </div>
       ) : null}
+      </div>
+      </Slot>
       {kept === "elsewhere" ? (
         <p className="conv-notice" role="alert" data-testid="conversation-notice">This conversation was changed in another window, so nothing more is saved from this one.{" "}
           <button type="button" className="studio-text-button" onClick={() => window.location.reload()}>Reload to see it as it is now</button></p>

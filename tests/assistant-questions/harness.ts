@@ -37,6 +37,9 @@ import { repairAnswer, REPAIR_ROUTES, routeRepairAsk, type RepairAsk, type Repai
 import { jointAnswer, jointHelp, jointPlaceAnswer, JOINT_ROUTES, routeJointAsk, withPlaceAsked, type JointAsk } from "../../lib/joint-chat";
 import type { JointReport, JointTable } from "../../lib/joint";
 import { NO_JOINT } from "../../lib/joint-card";
+import { viewAsked } from "../../lib/work-view";
+import { NO_REPAIR } from "../../lib/repair-card";
+import { EMPTY_REPAIR } from "../../lib/repair";
 import { readRepairSuggestion, repairSuggestionLines, type RepairSuggestion } from "../../lib/repair-suggestion";
 import { readWingSuggestion, wingSuggestionLines, type WingSuggestion } from "../../lib/wing-suggestion";
 import { CAD_ROUTES, cadAnswer, routeCadAsk, type CadAsk } from "../../lib/cad-chat";
@@ -64,7 +67,7 @@ export const STYLES = ["plain", "typo", "fragment", "loose", "jargon", "units", 
 /** What is on the page when it is asked. */
 export const PAGES = ["blank", "setup", "ready", "results", "hole-settled", "hole-unsettled", "bend-settled", "bend-unsettled", "bend-unsymmetric", "imported", "past", "plate", "plate-ksi", "plate-results", "plate-linear", "plate-followed", "plate-shear", "plate-settled", "plate-corner", "start", "wing", "wing-caps",
   "repair", "repair-solved", "repair-external", "repair-bond", "repair-plies", "repair-settled", "cad-new", "cad", "cad-sized", "cad-plate", "cad-tabs", "cad-open-hole", "cad-wing",
-  "cad-repair", "cad-repair-external", "workspace", "part", "hole-results", "joint", "joint-new"] as const;
+  "cad-repair", "cad-repair-external", "workspace", "part", "hole-results", "joint", "joint-new", "repair-new"] as const;
 /** Every way a message is answered: the coupon chat's routes (`lib/chat-route.ts`), then those of the FEA assistant of a blank project
  * (page "start", `routeStart` in `lib/work-intent.ts`, ADR-0124), then the wing's chat (pages "wing" and "wing-caps", `readWingAsk` in
  * `lib/wing-chat.ts`, ADR-0128), then the repair's chat (pages "repair", "repair-solved" with its slice solved, "repair-external" and
@@ -84,9 +87,9 @@ export const PAGES = ["blank", "setup", "ready", "results", "hole-settled", "hol
  * bonded joint's page with its example (ADR-0184), plans a sentence with the API where a model reads (`joint-plan`, sent to
  * `POST /v1/workspace/joint-plans` with the joint the page holds) and answers a question of the result by its own patterns
  * (`routeJointAsk` in `lib/joint-chat.ts`, amendment 2). Page "joint-new" is the same page with no joint stated, as a conversation about
- * one opens (amendment 31). */
+ * one opens (amendment 31), and page "repair-new" the repair's with no repair stated (ADR-0136 amendment 10). */
 export const ALL_ROUTES = [...ROUTES, ...START_ROUTES, ...WING_ROUTES, ...REPAIR_ROUTES, ...CAD_ROUTES, ...WING_CAD_ROUTES, ...REPAIR_CAD_ROUTES,
-  ...WORKSPACE_ROUTES, ...PART_ROUTES, ...JOINT_ROUTES] as const;
+  ...WORKSPACE_ROUTES, ...PART_ROUTES, ...JOINT_ROUTES, "joint-view"] as const;
 /** The orchestrator's two calls (ADR-0191 amendment 1): a sentence listed as stages of agents ("stages"), and what a stage that waited
  * on a result does once it is there ("next"). No page takes them until the stage card is in the workspace, so they are no route of
  * `ALL_ROUTES` yet and their bank waits; `api/tests/test_orchestrator_bank.py` and the real-model run read it meanwhile. */
@@ -719,6 +722,13 @@ export function talk(question: Question, modelReads: boolean): { route: AnyRoute
       last = { route: routed.route, said: routed.route === "repair-suggest" && held.report ? repairSuggested(question.page) : repairAnswer(routed, held), routed };
       continue;
     }
+    if (question.page === "repair-new") { // no repair is held: a sentence that states one is planned on none, and a question of the result is told so
+      const routed: RepairAsk = routeRepairAsk(text, "flush", asked, modelReads, true);
+      asked = routed.route === "repair-plan" ? undefined : routed;
+      last = { route: routed.route, said: routed.route === "repair-plan" ? said("plan", "Planned with no repair on the page")
+        : routed.route === "repair-reference" ? repairAnswer(routed, { repair: EMPTY_REPAIR, report: null, slice: null, sliceStale: false, needs: [] }) : NO_REPAIR, routed };
+      continue;
+    }
     if (question.page in CAD_HELD) { // the CAD assistant reads by its own patterns, with no model yet (ADR-0149)
       const held = CAD_HELD[question.page];
       const routed = routeCadAsk(text, held.shape, { blank: !held.shape, pending: shown, plates: held.plates });
@@ -750,6 +760,8 @@ export function talk(question: Question, modelReads: boolean): { route: AnyRoute
       continue;
     }
     if (question.page === "joint") { // the joint's chat (joint-chat.tsx, ADR-0184 amendment 2): with a model a sentence is the API's plan
+      const view = viewAsked(text); // another view asked for and nothing else (amendment 35), with no model
+      if (view) { last = { route: "joint-view", said: said("said", `Opens ${view === "chat" ? "the chat" : view.toUpperCase()}`), routed: routeJointAsk(text, modelReads) }; continue; }
       const routed = routeJointAsk(text, modelReads);
       const shown = routed.route === "joint-plan" ? said("plan", "Planned with the joint on the page")
         : routed.route === "joint-answer" ? jointAnswer(routed.asks, JOINT_HELD.report, text)
@@ -850,9 +862,10 @@ function rules(question: Question, answer: Said): string[] {
   const text = [answer.heading, ...answer.lines].join("\n");
   // a question is never a row of the setup: "what is ASTM D3039?" or "how did you get 16740 N?" changes nothing (criterion 1, ADR-0100); a
   // point read ("how far does this point move?") adds a place to read the answer at and changes no model (ADR-0171 amendment 3); a part
-  // opened as the open-hole coupon goes to the FEA page and changes nothing on the part (ADR-0171 amendment 6)
+  // opened as the open-hole coupon goes to the FEA page and changes nothing on the part (ADR-0171 amendment 6); values compared leave the joint as
+  // it is (ADR-0184 amendment 32)
   const changes = answer.kind === "rows" || answer.kind === "preview" || (answer.kind === "proposal" && Object.keys((answer.data.proposals ?? {}) as object).length > 0)
-    || (answer.kind === "plan" && ((answer.data.plan as PlanSeen | undefined)?.steps ?? []).some((s) => !["check", "run", "solve", "qa", "answer", "probe", "coupon"].includes(s.tool)));
+    || (answer.kind === "plan" && ((answer.data.plan as PlanSeen | undefined)?.steps ?? []).some((s) => !["check", "run", "solve", "qa", "answer", "compare", "probe", "coupon"].includes(s.tool)));
   if (changes && question.kind !== "change" && question.kind !== "command") out.push(`a question changed the setup: ${answer.lines.join(", ")}`);
   // every answer, whatever was asked (criterion 8 and ADR-0091): short, and in the product's own words
   const banned = bannedIn(text);
@@ -897,7 +910,7 @@ export function modelRequests(question: Question): ModelRequest[] {
   }
   // a repair is not a kept project either: its description as the page holds it goes with the sentence (askRepairPlan, repair-chat.tsx)
   if (route === "repair-plan") {
-    const held = REPAIR_HELD[question.page];
+    const held = question.page === "repair-new" ? { repair: {} } : REPAIR_HELD[question.page];
     return held ? [{ reader: "repair-plans", body: { ask: question.ask, repair: held.repair } }] : [];
   }
   // a joint is not a kept project: its table as the page holds it goes with the sentence (askJointPlan, joint-chat.tsx)

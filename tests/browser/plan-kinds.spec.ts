@@ -197,6 +197,7 @@ test.describe("pictured", () => {
     const approval = planner("repair-approve-answered");
     const { sent, release } = await playRepairPlans(page, proposed);
     await page.goto("/workspace/repair");
+    await page.getByTestId("repair-start-example").click(); // none is stated on a new page (ADR-0136 amendment 10)
     const box = page.getByLabel("Message the repair assistant");
     await expect(box).toBeVisible();
     await expect.poll(() => sent.analyzed.length).toBeGreaterThan(0);
@@ -266,6 +267,7 @@ test.describe("pictured", () => {
     const { sent, release } = await playRepairPlans(page, proposed, approval);
     release();
     await page.goto("/workspace/repair");
+    await page.getByTestId("repair-start-example").click(); // none is stated on a new page (ADR-0136 amendment 10)
     const box = page.getByLabel("Message the repair assistant");
     await expect(box).toBeVisible();
     await expect.poll(() => sent.analyzed.length).toBeGreaterThan(0);
@@ -310,6 +312,7 @@ test.describe("pictured", () => {
     const second = { ...first, id: "00000000-0000-4000-8000-000000000002", case: cases[1] };
     const { sent, release } = await playRepairPlans(page, (asked) => (asked <= 1 ? first : second), ran);
     await page.goto("/workspace/repair");
+    await page.getByTestId("repair-start-example").click(); // none is stated on a new page (ADR-0136 amendment 10)
     const box = page.getByLabel("Message the repair assistant");
     await expect.poll(() => sent.analyzed.length).toBeGreaterThan(0);
     await box.fill(first.ask);
@@ -340,6 +343,7 @@ test.describe("pictured", () => {
     const refused = planner("repair-plan-refused");
     const { sent } = await playRepairPlans(page, refused);
     await page.goto("/workspace/repair");
+    await page.getByTestId("repair-start-example").click(); // none is stated on a new page (ADR-0136 amendment 10)
     const box = page.getByLabel("Message the repair assistant");
     await expect.poll(() => sent.analyzed.length).toBeGreaterThan(0);
     await box.fill(refused.ask);

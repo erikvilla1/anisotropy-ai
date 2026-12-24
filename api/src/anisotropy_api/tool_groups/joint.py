@@ -3,6 +3,8 @@
 - `describe`: the joint, or any part of it, stated in values, each under its path; carried by the plan's approval as the description
   the engine's `describe_joint` makes (`joint_planner.described`), never by the model.
 - `answer`: a question of the joint's result, which the page answers from the engine's answer and reports (`JOINT_REPORTED`).
+- `compare`: the joint worked at several values of one of its inputs (ADR-0184 amendment 32); the page runs it on `POST /v1/joints/compare`
+  after the approval and reports it (`JOINT_REPORTED`).
 - `check`: the hand-worked answer checked by the joint's solid model (ADR-0231 amendment 4), with the width and the Poisson's ratios
   the sentence states; the page runs it on `POST /v1/joints/check` after the approval and reports it (`JOINT_REPORTED`).
 
@@ -19,7 +21,7 @@ PLANNER = ("joint_planner",)
 
 TOOLS: tuple[Tool, ...] = (
     Tool(group="joint", name="describe", kind="changes", fits=FITS, doors=PLANNER, carries="describe",
-         words=("State the joint, or any part of it, in values as the sentence writes them: its units, each adherend's modulus, in-plane shear modulus, transverse shear modulus, coefficient of thermal expansion, strength in tension and in compression, and name, or its layup with its ply's thickness, moduli and strengths, "
+         words=("State the joint, or any part of it, in values as the sentence writes them: its units, whether it is a double lap with one adherend in the middle, each adherend's modulus, in-plane shear modulus, transverse shear modulus, coefficient of thermal expansion, strength in tension and in compression, and name, or its layup with its ply's thickness, moduli and strengths, "
                 "the steps (how many, each one's length or the positions where it starts and ends, and each adherend's thickness there, as a thickness or as a number of plies with "
                 "the adherend's ply thickness), the adhesives (each one's shear modulus, thickness, shear strength, the shear strain it takes past its elastic "
                 "limit, and name), the load (per "
@@ -61,6 +63,21 @@ TOOLS: tuple[Tool, ...] = (
                         "value runs along the joint or over a range: along, distribution, profile, plot, against), comparison (two or "
                         "more cases side by side: which is better, one against the other), explanation (why something is so, or what "
                         "it means)"}),
+    Tool(group="joint", name="compare", kind="reads", fits=FITS, doors=PLANNER,
+         words=("Work the joint at several values of one of its inputs, after the description, and set the answers side by side: the overlap "
+                "or a step's length, an adherend's thickness or modulus, an adhesive's thickness, shear modulus or shear strength, the load, or the "
+                "temperature change. For a question of how long, how thick or how stiff something should be, of what a longer, thicker or "
+                "stiffer one brings, of which of several values of one input does better, or of how the result changes with one. The joint "
+                "itself is not changed: a change the sentence makes is the description's. Several adhesives with values of their own are "
+                "not compared here: they are the joint's adhesives, each described, with one answer."),
+         takes={"stated": "one entry for each value compared, all under the one path that is varied (steps.all.length for the overlap of a "
+                          "joint of one step, or for every step's length together), each value and unit as the sentence writes them. Where the sentence "
+                          "names no values, one entry with that path, an empty value and an empty unit: round values about the joint's own are "
+                          "then worked, never chosen by you",
+                "between": "true when the sentence gives a range, whose two ends are then the only two entries; false or null for values it lists",
+                "question": "the engineer's question about the comparison, in one short sentence",
+                "asks": "what the question is after: limit (the load the adhesive yields at), failure (the load it fails at), peak (the largest "
+                        "shear stress), or whole when it names none of them"}),
     Tool(group="joint", name="check", kind="starts_run", fits=FITS, doors=PLANNER,
          words=("Check the hand-worked answer by a finite element model of the joint as a solid, after the description, and only when the "
                 "sentence asks for such a check: a finite element or 3D model of the joint, or its answer verified by one. The solid needs "
