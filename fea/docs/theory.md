@@ -2107,6 +2107,19 @@ The six motions of the whole part are a translation $`t`$ and a turning $`\omega
 
 <!-- code: rigid_holds, held_whole, held_check -->
 
+### 20.21 The bending stiffness a strip's deflection implies (`part_beam.py`)
+
+For a flat strip held at its ends and loaded normal to itself, the EI of a uniform beam with the strip's length L, supports and loads that deflects as the solved strip does, at the same place:
+
+`EI = w_1(s) / w(s)`,
+
+with `w_1(s)` the deflection at the station s of the beam of EI = 1 and `w(s)` the strip's. Computed by `implied_stiffness`. The beam is solved by two-node elements of cubic deflection, with a node at each force, at each end moment and at s, and a uniform load's work-equivalent end forces `q h / 2` and moments `± q h² / 12`; its nodal deflections are then exact for a uniform beam (Cook, Malkus, Plesha and Witt, Concepts and Applications of Finite Element Analysis, 4th ed., Sections 2.3 and 2.5). The textbook's cases follow (Gere and Goodno, Mechanics of Materials, 8th ed., Appendix H): `F L³ / (3 δ)`, `M L² / (2 δ)` and `F L³ / (8 δ)` at the tip of a cantilever under an end force, an end moment and a load spread evenly; `F L³ / (48 δ)` and `5 F L³ / (384 δ)` at the middle of a simple span under a force there and a spread load; `F L³ / (192 δ)` and `F L³ / (384 δ)` at the middle of one clamped at both ends.
+
+It is an apparent stiffness. The strip's transverse shear is counted as bending, which lowers it. A strip wide for its length cannot curve freely across its width, which raises it from `b / d11` toward `b D11`, with b the width and d the inverse of the laminate's ABD. A laminate that couples bending with twist or stretching is given the EI of its deflection alone.
+
+Units: mm, N and N mm in, N mm² out. Checked in `tests/test_part_beam.py` against each closed form, and a solved cross-ply strip against `b / d11`.
+<!-- code: implied_stiffness -->
+
 ## 21. A part's mesh study (`part_mesh_study.py`)
 
 An analyst asked whether a result can be trusted solves the model again on finer meshes and looks at whether its numbers stop moving (ADR-0189, slice F2b of the FEA agent). The part is solved on its own mesh, at element size $`h_1`$ with $`n_1`$ elements round each hole, then at $`h_1/r`$ with $`r\,n_1`$ round, then at $`h_1/r^2`$ with $`r^2 n_1`$, $`r = 1.5`$ as the coupon's rows step (Section 6.4), so the whole mesh shrinks by one factor; a refinement the setup states is kept. Two numbers are followed: the lowest strength ratio of the part and the largest displacement. Each series of three is judged by the coupon's rule (`estimate` and `order_and_safety`, Section 6.4), with $`h`$ the element size: settled when the three move one way and the error estimated left in the last is under 0.5 %. A series whose steps grow as the mesh shrinks, or shrink at an order $`p < 1`$, half the elements' own, is not settling: a stress at a singular point grows as $`h^{-\lambda}`$ with $`0 < \lambda < 1`$ (a point force's, a held edge's end), so its ratio's steps shrink at the order $`\lambda`$ or grow, and it is said so in place of an estimate. This is computed by `followed`. The study stops where the next mesh would pass the solve's ceiling (Section 15.1) or cannot be made, and with fewer than three meshes estimates nothing. Where the part is answered on CalculiX's expanded shells (not a flat sheet solved as one layer in its plane) and the finest element is smaller than the thickest laminate, the study says part of the change may be the shells' (Section 15.7). The study is computed by `study`.
