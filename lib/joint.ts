@@ -579,7 +579,7 @@ export function adhesiveRows(answer: JointAdhesiveAnswer, report: JointReport, c
   if (solid) rows.push({ is: "Largest shear, 3D model", value: `${shown(solid.largest_mean_shear)} ${stress}` });
   rows.push({ is: "Elastic limit", value: answer.temperature?.past ? "past it from the temperature change alone" : ways || (answer.elastic_limit_load !== null ? limitSaid(answer, report) : "needs its shear strength") });
   if (failing || typeof answer.failure_load === "number") rows.push({ is: answer.breaks ? "The adhesive fails at" : "Fails at", value: failing || loadSaid(report, answer.failure_load as number) });
-  if (answer.breaks?.first) rows.push({ is: `Expected to ${failSaid(answer.breaks)} at`, value: `${expectedSaid(answer, report)}: ${whatFirst(answer.breaks, report)}` });
+  if (answer.breaks?.first) rows.push({ is: `Expected to ${failSaid(answer.breaks)} at`, value: `${expectedSaid(answer, report)}${report.adhesives.length > 1 ? `: ${whatFirst(answer.breaks, report)}` : ""}` }); // of one adhesive the headline says what
   const yielded = answer.at_load && yieldedLength(answer.at_load);
   if (yielded) rows.push({ is: "Yielded over", value: `${shown(yielded)} of ${shown(report.length)} ${unitText(report.units.length)}` });
   return rows;

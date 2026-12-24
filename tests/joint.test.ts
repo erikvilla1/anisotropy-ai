@@ -143,7 +143,7 @@ test("every adhesive's forces at the steps' boundaries and each step's load are 
 
 test("what breaks first in a double lap is said of each of the two outside, with the whole joint's load", () => {
   const lap = answered("double-lap-breaks"), rows = adhesiveRows(lap.adhesives[0], lap);
-  assert.equal(rows.at(-1)!.value, "1,500 N/mm: each of the outer plates breaks first"); // 250 MPa on the two of them, 3 mm each
+  assert.equal(rows.at(-1)!.value, "1,500 N/mm"); // 250 MPa on the two of them, 3 mm each
   assert.match(jointHeadline(lap), /^The joint is expected to fail at 1,500 N\/mm: each of the outer plates breaks first, at the end of step 1/);
   assert.match(jointHeadline({ ...lap, adherends: { load_in: null, load_out: null } }), /: each outer adherend breaks first/);
 });
@@ -161,7 +161,9 @@ test("the headline and the adhesive's line say the elastic limit and the load it
   assert.deepEqual(adhesiveRows(past.adhesives[0], past)[0], { is: "The load stated", value: "5,000 N/mm, past its failure" });
   const breaks = answered("example-breaks"); // with the adherends' strengths, what fails first is a row of its own (ADR-0184 amendment 28)
   assert.deepEqual(adhesiveRows(breaks.adhesives[0], breaks).slice(-2).map((r) => r.is), ["The adhesive fails at", "Expected to fail at"]);
-  assert.equal(adhesiveRows(breaks.adhesives[0], breaks).at(-1)!.value, "450.4 N/mm: the right laminate breaks first");
+  assert.equal(adhesiveRows(breaks.adhesives[0], breaks).at(-1)!.value, "450.4 N/mm");
+  const both = answered("example-two-breaks"); // of several, each says what fails first with it
+  assert.match(adhesiveRows(both.adhesives[1], both).at(-1)!.value, /N\/mm: .+ first$/);
   const film = { ...two.adhesives[0], at_load: null, past_failure: 950 }, paste = two.adhesives[1];
   assert.equal(jointHeadline({ ...two, adhesives: [film, { ...paste, at_load: { ...paste.at_load!, load: 950 } }] }), "film adhesive fails before 950 N/mm: it fails at 909.3 N/mm");
   const wide: JointReport = { ...ductile, width: 20, total: { unit: "N", load: 5000 }, adhesives: [{ ...ductile.adhesives[0], elastic_limit_total: 7722, failure_total: 18187 }] };
