@@ -53,12 +53,33 @@ const REPAIR = /\b((patch|bonded|scarf|flush|external|step(ped)?([- ]lap)?) repa
 const LAP = /\b(step(ped)?[- ]?lap|scarf(ed)?)\b/i;
 const MENDS = /\b(repair(s|ed|ing)?|patch(es|ed)?|damage[ds]?)\b/i;
 
+/** A bolted joint's or a bolted patch's own words (ADR-0236): something bolted or riveted named a joint, a patch, a repair or a splice;
+ * plates bolted to or through one another; rows of bolts; or bolts said with what they do in a joint. A bracket's, a wing's or a coupon's
+ * bolts are read so only by the first: they are a part's holes or its supports. */
+const BOLTED = /\b(?:bolted|riveted|mechanically[- ]fastened)\b(?:[\s-]+[\w/-]+){0,3}?[\s-]+(?:j(?:oi|io)nts?|patch(?:es)?|repairs?|connections?|splices?|laps?|doublers?)\b/i;
+const FASTENERS = /\b(?:bolts?|rivets?|fasteners?)\b(?![- ]holes?\b)/i;
+const BOLTED_TO = /\b(?:bolted|riveted|fastened)\s+(?:together|to|onto|on|between|through|over|across)\b/i;
+const PLATES = /\b(?:plates?|straps?|skins?|sheets?|patch(?:es)?|laminates?|panels?|doublers?|splices?|laps?|joints?)\b/i;
+const BOLT_ROWS = /\brows? of\b(?:\s+\S+){0,5}?\s+(?:bolts?|rivets?|fasteners?)\b/i;
+const BOLT_WORK = /\b(?:bearing|shear[- ]?out|tear[- ]?out|net[- ]section|bypass|edge distance|rows?|(?:each|per|every) (?:bolt|rivet|fastener)|shar(?:e|es|ed|ing)|(?:single|double) shear)\b/i;
+const OTHER_PART = /\b(?:wings?|brackets?|coupons?|spars?|flanges?)\b/i;
+export const saysBolted = (said: string): boolean => BOLTED.test(said)
+  || !OTHER_PART.test(said) && (BOLT_ROWS.test(said) || BOLTED_TO.test(said) && PLATES.test(said) || FASTENERS.test(said) && BOLT_WORK.test(said));
+
+/** Whether a message asks to work on a bolted joint or patch ("start"), only asks about one ("about"), or names none (null), by
+ * `readRepair`'s rule. Its words win over a repair's and a bonded joint's: a bolted patch repair is worked as bolts (ADR-0236). */
+export function readBolted(text: string): "start" | "about" | null {
+  const said = text.trim();
+  if (!said || !saysBolted(said)) return null;
+  return !QUESTION.test(said) || ASKS_FOR.test(said) ? "start" : "about";
+}
+
 /** Whether a message asks to work on a patch repair ("start"), only asks about one ("about"), or names none (null): the same rule as
  * `readIntent`'s, a statement naming the work asks for it and a question does not unless it asks for the work itself. "Repair" said
  * alone or nearly so is a pick. */
 export function readRepair(text: string): "start" | "about" | null {
   const said = text.trim();
-  if (!said) return null;
+  if (!said || saysBolted(said)) return null;
   if (words(said) <= 3 && /\brepairs?\b/i.test(said) && !/\?\s*$/.test(said)) return "start";
   if (!REPAIR.test(said) && !(LAP.test(said) && MENDS.test(said))) return null;
   return !QUESTION.test(said) || ASKS_FOR.test(said) ? "start" : "about";
@@ -84,7 +105,7 @@ const saysJoint = (said: string): boolean => JOINT.test(said) || (bondedOver(sai
  * said alone is a pick. */
 export function readJoint(text: string): "start" | "about" | null {
   const said = text.trim();
-  if (!said || readRepair(said) || MENDS.test(said)) return null;
+  if (!said || saysBolted(said) || readRepair(said) || MENDS.test(said)) return null;
   if (/^(a |the )?j(oi|io)nts?[.!]?$/i.test(said)) return "start";
   if (!saysJoint(said)) return null;
   return !QUESTION.test(said) || ASKS_FOR.test(said) ? "start" : "about";
@@ -120,7 +141,7 @@ export function readIntent(text: string): Intent | null {
 export const START_ROUTES = ["private", "set-up", "library-part", "not-here", "open", "general"] as const;
 export type StartRoute =
   | { route: "private"; topic: PrivateTopic } // a key, the hidden prompt or another person's work: answered in fixed words, never sent to a model (ADR-0139)
-  | { route: "set-up"; kind: "coupon" | "wing" | "repair" | "joint" } // a kind of FEA work: a coupon set up in place, a wing, a patch repair or a bonded joint opened on its own page (ADR-0118 amendment 1, ADR-0135, ADR-0184)
+  | { route: "set-up"; kind: "coupon" | "wing" | "repair" | "joint" | "bolted" } // a kind of FEA work: a coupon set up in place, a wing, a patch repair, a bonded or a bolted joint opened on its own page (ADR-0118 amendment 1, ADR-0135, ADR-0184)
   | { route: "library-part" } // a statement the words would set up or open elsewhere that names a design of the library first: that part, on the part's page with the statement (ADR-0215 amendment 5)
   | { route: "not-here"; target: "fea" } // FEA itself, where the engineer already is
   | { route: "open"; target: "laminate" | "cad" } // another section, opened at once with the message: a blank project holds no work
@@ -164,6 +185,8 @@ export function routeStart(text: string, named: string | null = null): StartRout
   // stated so is (ADR-0124 amendment 2, extended to both by amendment 3): "a bonded joint, three steps of 12 mm, carrying 200 N/mm:
   // is the adhesive still elastic?" is a joint to work, not a question about joints.
   const stated = statesValues(text);
+  const bolted = readBolted(text); // its words are read before a repair's: a bolted patch repair is worked as bolts
+  if (bolted === "start" || (bolted === "about" && stated)) return { route: "set-up", kind: "bolted" };
   const repair = readRepair(text);
   if (repair === "start" || (repair === "about" && stated)) return { route: "set-up", kind: "repair" };
   // then a bonded joint's: "a step-lap joint between a titanium strap and a carbon panel" is a joint, though a panel is a plate's word
@@ -198,7 +221,7 @@ export function saysMore(text: string, reads: (text: string) => boolean = () => 
 const ASKING_ONLY = new Set(("i we d m s ll re ve want wants would like need needs to let lets us me can could you please help set setting up setup open start begin "
   + "make design do create new go take show a an the some my our this that it of for on in at with and now here there analyse analyze analysing analyzing "
   + "analysis run check test testing work section page workspace fea cad laminate wing wings coupon coupons repair repairs patch patches step stepped steps "
-  + "lap joint joints scarf bonded flush external").split(" "));
+  + "lap joint joints scarf bonded flush external bolted bolt bolts").split(" "));
 
 /** Whether a message says nothing besides asking for a kind of work ("I want to design a patch repair", "Set up a wing analysis"): what
  * is left once the asking and the kind's names are taken out is nothing. "A titanium patch over a carbon skin" says more. */
@@ -207,7 +230,7 @@ export function kindOnly(text: string): boolean {
 }
 
 /** The pages a message can open, each with an assistant that reads what is left for it. */
-export type CarryTarget = WorkTarget | "repair" | "joint";
+export type CarryTarget = WorkTarget | "repair" | "joint" | "bolted";
 
 /** What a message that opens a page leaves for that page's assistant (ADR-0124 amendment 1): every word goes with it. FEA's own assistant
  * and CAD's read it whole (`prompt`); the chat of a kind of work shows it at the head of its talk (`setUp`) and reads it too when it says
@@ -216,7 +239,7 @@ export type CarryTarget = WorkTarget | "repair" | "joint";
 export function carriedTo(target: CarryTarget, text: string, reads?: (text: string) => boolean): { setUp: string; prompt: string } {
   const said = text.trim();
   if (target === "fea" || target === "cad") return { setUp: "", prompt: said };
-  const more = target === "wing" || target === "repair" || target === "joint" ? (t: string) => !kindOnly(t) || (reads?.(t) ?? false) : reads;
+  const more = target === "wing" || target === "repair" || target === "joint" || target === "bolted" ? (t: string) => !kindOnly(t) || (reads?.(t) ?? false) : reads;
   return { setUp: said, prompt: saysMore(said, more) ? said : "" };
 }
 

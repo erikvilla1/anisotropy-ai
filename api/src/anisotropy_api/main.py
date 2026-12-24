@@ -69,7 +69,7 @@ from .coupon_jobs import (EVERY_TEST, FEA, FILE_ALIASES, LOCAL_FEA, NEUTRAL_DECK
                           SolverBusy, UnknownCoupon, PART_DESIGN, PART_EARLY_KEY, PART_REPAIR, PART_SOLVE, REPAIR_PLIES, WING, is_part_design, is_part_repair, is_part_solve, is_repair_plies, is_wing, neutral_deck, part_design_command, part_job_command, part_repair_command, joint_check_command, repair_bond_command, repair_model_command, repair_plies_command, repair_shape_command, runner_command, studio_command, wing_check_command,
                           wing_shape_command)
 from .records import (ACTORS, EVERYONE, STATUSES, ConversationMoved, ConversationTaken, SolveHeld, KindChanged, ProjectTaken, QARecordError, add_version, apply_setup, check_ready, list_versions, mark_version_run, claim_pairing_code, connect, count_uploads, delete_upload, fetch_pairing_code,
-                      fetch_qa_checks, model_calls_since, qa_counts, qa_rows, qa_verdict, PlanTaken, STALE_JOINT, STALE_PART, STALE_PLAN, STALE_REPAIR, add_plan, approve_joint_plan, approve_part_plan, approve_plan, approve_repair_plan, edit_plan, fetch_joint_plan, fetch_part_plan, fetch_plan, fetch_repair_plan, fetch_version, owns_plan, plans_since, settle_plan_runs, update_plan, add_request, edit_request, fetch_any_plan, fetch_request, trace_calls, add_report, fetch_report, list_reports,
+                      fetch_qa_checks, model_calls_since, qa_counts, qa_rows, qa_verdict, PlanTaken, STALE_JOINT, STALE_PART, STALE_PLAN, STALE_REPAIR, add_plan, approve_bolted_plan, approve_joint_plan, approve_part_plan, approve_plan, approve_repair_plan, edit_plan, fetch_bolted_plan, fetch_joint_plan, fetch_part_plan, fetch_plan, fetch_repair_plan, fetch_version, owns_plan, plans_since, settle_plan_runs, update_plan, add_request, edit_request, fetch_any_plan, fetch_request, trace_calls, add_report, fetch_report, list_reports,
                       fetch_project, fetch_run, fetch_upload, git_commit, insert_pairing_code, insert_upload, insert_upload_token, latest_done_job, list_projects, list_runs, list_upload_tokens, list_uploads,
                       live_upload_tokens, name_pairing_token, owns_project, project_jobs, record_model_calls, record_run, revoke_upload_token, stop_orphans, update_project, update_upload,
                       delete_conversation, fetch_conversation, list_conversations, owns_conversation, save_conversation, upsert_project, use_upload_token)
@@ -99,7 +99,7 @@ from .schemas import (
     ShapeChangesOutput, ShapeChangesRequest, ShapeReceipt, SuggestionOutput, SuggestionReceipt, SuggestionRequest, VersionRun,
     DRAWN_PART_LIMIT_BYTES, PART_SETUP_LIMIT_BYTES, PART_SOLVE_BODY_LIMIT, STEP_BODY_LIMIT, STEP_LIMIT_BYTES,
     ApproveOutput, ApproveRequest, PlanOutput, PlanRequest, PlanRun, RepairApproveOutput, RepairApproveRequest, RepairPlanRequest, StepReport,
-    JointApproveOutput, JointApproveRequest, JointPlanRequest,
+    BoltedApproveOutput, BoltedApproveRequest, BoltedPlanRequest, JointApproveOutput, JointApproveRequest, JointPlanRequest,
     PartApproveOutput, PartApproveReceipt, PartApproveRequest, PartCheckOutput, PartPlanReceipt, PartPlanRequest, PartStepReport,
     AdvanceReceipt, AgentRequestIn, AgentRequestOutput, StageChangeIn, StageOutput,
     MAX_REPORT_ASK, ReportOutput, ReportReceipt, ReportRequest, ReportRow, ReportSection, ReportSummary, ReportTheory,
@@ -107,7 +107,7 @@ from .schemas import (
 from .records import delete_project, fetch_projectless_request, stage_question
 from . import planner, planner_kinds, setup_search, setup_tools, shape_tools, suggestions, wing_shape_tools
 from .schemas import LibraryChoice, ModelFileInput, PartRequestIn, ModelFileOutput, JointAdvanceIn, JointStageChangeIn, PartAdvanceIn, PartStageChangeIn, PartStageDrawIn, PartStageRoundIn, RepairAdvanceIn, RepairStageChangeIn
-from . import account, draft, joint_planner, orchestrator, part_planner, part_start, part_tools, repair_shape_tools, size_study, specialists, tool_list
+from . import account, bolted_planner, draft, joint_planner, orchestrator, part_planner, part_start, part_tools, repair_shape_tools, size_study, specialists, tool_list
 from . import reading_setup, statement_reader
 from .records import fetch_reading
 from .schemas import ReadingChoices, ReadingConfirmed, ReadingOutput, ReadingRequest
@@ -5722,6 +5722,84 @@ def report_joint_plan_step(plan_id: uuid.UUID, n: int, report: StepReport, actor
     if edited is None:
         raise HTTPException(status_code=404, detail=f"No plan {plan_id} of yours")
     return _plan_output(request, engine, edited)
+
+
+# ----------------------------------------------------------------------------- a bolted joint's plans (ADR-0236)
+
+BOLTED_PLANS = "/v1/workspace/bolted-plans"
+UNREADABLE_BOLTED = "The bolted joint this conversation holds cannot be read. Start a new conversation."
+
+
+@app.post(BOLTED_PLANS, response_model=PlanOutput)
+def plan_a_bolted_joint(problem: BoltedPlanRequest, actor: Actor, request: Request, response: Response) -> PlanOutput:
+    """An engineer's sentence on a bolted joint or patch read into a plan of typed tool steps (`bolted_planner.py`), kept and answered as a
+    bonded joint's plan is. The table comes with the sentence as the conversation holds it: empty, still lacking values, or whole."""
+    engine = _records_engine(request)
+    table = dict(problem.bolted)
+    calls: list[ModelCall] = []
+
+    def compute() -> PlanOutput:
+        try:
+            bolted_planner.bolted_view(problem.ask, table)
+        except (ValueError, TypeError, KeyError, AttributeError) as exc:
+            raise HTTPException(status_code=422, detail=UNREADABLE_BOLTED) from exc
+        return _plan_and_keep(request, actor, engine, problem.ask, kind="bolted", project_id=None, base=bolted_planner.bolted_digest(table),
+                              make=lambda assistant: bolted_planner.make_bolted_plan(assistant, problem.ask, table, calls), calls=calls,
+                              specialist=bolted_planner.SPECIALIST)
+
+    return _deliver(request, response, actor, problem, compute, llm_of=_plan_llm, calls=calls, endpoint=BOLTED_PLANS)
+
+
+@app.post(BOLTED_PLANS + "/{plan_id}/approve", response_model=BoltedApproveOutput)
+def approve_a_bolted_plan(plan_id: uuid.UUID, approval: BoltedApproveRequest, actor: Actor, request: Request, response: Response) -> BoltedApproveOutput:
+    """A bolted joint's plan approved, once, with the table the page holds now: 409 as a bonded joint's. The server makes the description with
+    the engine, works the joint it leaves and every comparison, and answers with them, or with what is still missing and the question for it."""
+    engine = _records_engine(request)
+    try:
+        plan = fetch_bolted_plan(engine, plan_id)
+    except SQLAlchemyError as exc:
+        raise _database_error(exc) from exc
+    if plan is None or not owns_plan(plan, actor, _email(request)):
+        raise HTTPException(status_code=404, detail=f"No plan {plan_id} of yours")
+    if plan.state != "proposed":
+        raise HTTPException(status_code=409, detail="This plan was approved already, or it is not a plan to approve. Ask again for a new one.")
+    if approval.base != plan.base or bolted_planner.bolted_digest(approval.bolted) != plan.base:
+        raise HTTPException(status_code=409, detail=STALE_JOINT)
+    steps = [dict(step) for step in plan.steps]
+
+    def compute() -> BoltedApproveOutput:
+        try:
+            approve_bolted_plan(engine, plan.id, base=plan.base, steps=steps, now=dt.datetime.now(dt.timezone.utc))
+        except PlanTaken as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        except SQLAlchemyError as exc:
+            raise _database_error(exc) from exc
+        found, refused = None, None
+        try:
+            found = bolted_planner.worked(dict(approval.bolted), steps)
+            if not _finite(found):
+                raise FloatingPointError(UNSOLVABLE_JOINT)
+            planner.settle(steps, bolted_planner.BOLTED_TOOLS, "done")
+        except (ValueError, TypeError, KeyError, ArithmeticError, np.linalg.LinAlgError) as exc:  # the engine took it when the plan was made
+            refused = UNSOLVABLE_JOINT if isinstance(exc, (ArithmeticError, np.linalg.LinAlgError)) else str(exc) or exc.__class__.__name__
+            planner.stop_at(steps, 1, refused)
+        try:
+            kept = update_plan(engine, plan.id, steps=steps, state=planner.plan_state(steps), updated_at=dt.datetime.now(dt.timezone.utc))
+        except SQLAlchemyError as exc:
+            raise _database_error(exc) from exc
+        if refused is not None:
+            raise HTTPException(status_code=422, detail=refused)
+        return BoltedApproveOutput(plan=_plan_output(request, engine, kept), bolted=found["table"], report=found["report"], missing=found["missing"], question=found["question"],
+                                   compared=found["compared"], engine_version=version("anisotropy-engine"))
+
+    return _deliver(request, response, actor, approval, compute, endpoint=BOLTED_PLANS + "/{plan_id}/approve", recorded=_bolted_approval_summary)
+
+
+def _bolted_approval_summary(body: BaseModel) -> dict[str, Any]:
+    """A bolted joint's approval as its record keeps it: the plan, the table, what fails first and at what load, never every row."""
+    kept = body.model_dump(mode="json", exclude={"run_id", "report", "compared"})
+    kept["failure"] = (body.report or {}).get("failure")
+    return kept
 
 
 # ----------------------------------------------------------------------------- a joint's requests (ADR-0191 amendment 11)

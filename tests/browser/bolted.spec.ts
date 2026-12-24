@@ -1,0 +1,135 @@
+import { readFileSync } from "node:fs";
+import { test, expect, type Page, type Route } from "@playwright/test";
+import { bannedIn } from "../../lib/studio-copy";
+import { ready } from "./conversations-api";
+import { pageErrors } from "./page-errors";
+
+/** The bolted joint's conversation (ADR-0236), with the API played from the plans and answers the server wrote for its own tests
+ * (api/tests/test_bolted_planner.py, tests/fixtures/planner/bolted-*.json). What the page sends is recorded. */
+type Fixture = { proposed: { id: string; ask: string }; approved: { bolted: Record<string, unknown>; plan: { id: string } } };
+const fixture = (name: string): Fixture => JSON.parse(readFileSync(`tests/fixtures/planner/bolted-${name}.json`, "utf-8"));
+type Sent = { ask?: string; bolted?: unknown };
+
+async function play(page: Page, names: string[], proposes = true): Promise<{ plans: Sent[]; approvals: Sent[] }> {
+  const sent = { plans: [] as Sent[], approvals: [] as Sent[] }, waiting = names.map(fixture);
+  let now: Fixture | undefined;
+  await page.route(/\/v1\/.*/, (route: Route) => {
+    const path = new URL(route.request().url()).pathname, post = route.request().method() === "POST";
+    const reply = (status: number, body: unknown) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
+    if (path === "/v1/workspace/assistant") return reply(200, { proposes, provider: proposes ? "stub" : null, model: null });
+    if (path === "/v1/workspace/bolted-plans" && post) { sent.plans.push(route.request().postDataJSON() as Sent); now = waiting.shift(); return now ? reply(200, now.proposed) : reply(503, { detail: "No more in this scenario" }); }
+    if (/^\/v1\/workspace\/bolted-plans\/[^/]+\/approve$/.test(path)) { sent.approvals.push(route.request().postDataJSON() as Sent); return reply(200, now!.approved); }
+    if (path === "/v1/workspace/questions") return reply(200, { run_id: null, writer: "stub", model: "stub", prose: ["The plate stretches most where it carries most, so the end bolts carry more."], sources: [], covered: true, withheld: false, reason: null, start: null });
+    return reply(404, { detail: "not in this scenario" });
+  });
+  return sent;
+}
+async function open(page: Page) { await page.goto("/workspace/bolted"); await ready(page); await expect(page.getByTestId("bolted-start")).toBeVisible(); }
+async function say(page: Page, text: string) { await page.getByLabel("Message the bolted joint assistant").fill(text); await page.keyboard.press("Enter"); }
+const cards = (page: Page) => page.getByTestId("bolted-card");
+
+test("a joint stated in the opening chat goes to its page and is worked at once: its failure load, its drawing, the load for each way of failing and its tables", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", pageErrors(errors));
+  const sent = await play(page, ["row"]), { ask } = fixture("row").proposed;
+  await page.goto("/workspace");
+  await page.getByLabel("What do you want to work on?").fill(ask);
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/\/workspace\/bolted/);
+  await expect(page.getByTestId("bolted-card-lead")).toHaveText(/^The joint fails at [\d,.]+\sN\/mm, by /);
+  expect(sent.plans).toEqual([{ ask, bolted: {} }]);
+  expect(sent.approvals).toHaveLength(1);
+  await expect(page.getByTestId("bolted-drawing")).toBeVisible();
+  await expect(page.getByTestId("failure-loads")).toBeVisible();
+  await expect(page.getByTestId("bolt-loads")).toHaveCount(0); // one row shares nothing
+  for (const fold of ["bolted-values", "bolted-rows", "bolted-rules", "bolted-assumptions"]) { await page.getByTestId(fold).locator("summary").click(); await expect(page.getByTestId(fold).locator("> div")).toBeVisible(); }
+  await expect(page.getByTestId("workspace-title")).toHaveText("Bolted joint, 1 row of 8 mm bolts");
+  expect(bannedIn(await page.getByTestId("bolted-assistant").innerText())).toEqual([]);
+  expect(errors).toEqual([]);
+});
+
+test("several rows show the load on each bolt, the half-joint method beside it; the next question is answered from the same answer", async ({ page }) => {
+  const sent = await play(page, ["rows"]);
+  await open(page);
+  await say(page, fixture("rows").proposed.ask);
+  await expect(page.getByTestId("bolted-card-lead")).toHaveText(/^Rows 1 and 4 carry the most/);
+  const graph = page.getByTestId("bolt-loads");
+  await expect(graph.locator("g[data-row]")).toHaveCount(4);
+  await expect(graph.locator("g[data-strong=true]")).toHaveCount(2);
+  await expect(page.getByTestId("bolt-loads-key")).toContainText("The half-joint method");
+  const box = (await graph.boundingBox())!;
+  await page.mouse.move(box.x + box.width * 0.35, box.y + 80);
+  await expect(page.getByTestId("bolt-loads-key")).toContainText(/Row 2: [\d,.]+ lb on/);
+  await page.getByTestId("bolted-next").getByRole("button", { name: "Does the layout meet the design rules?" }).click();
+  await expect(cards(page)).toHaveCount(2);
+  await expect(cards(page).last().getByTestId("bolted-card-lead")).toHaveText(/^The layout (meets|misses)/);
+  await say(page, "Why do the end bolts carry the most?");
+  await expect(page.getByText("The plate stretches most where it carries most")).toBeVisible();
+  expect(sent.plans).toHaveLength(1); // neither was planned
+});
+
+test("a value left out is asked for, and the answer goes with the sentence it completes", async ({ page }) => {
+  const sent = await play(page, ["missing", "row"]), { ask } = fixture("missing").proposed;
+  await open(page);
+  await say(page, ask);
+  await expect(page.getByTestId("bolted-asks").getByTestId("plan-question")).toHaveText(/^What is the spacing of the bolts across the load/);
+  await expect(cards(page)).toHaveCount(0);
+  await say(page, "36 mm");
+  await expect(cards(page)).toHaveCount(1);
+  expect(sent.plans[1].ask).toBe(`${ask} The spacing of the bolts across the load, or the joint's width and the bolts in each row: 36 mm`);
+  expect(sent.plans[1].bolted).toEqual({}); // nothing half-stated is held
+});
+
+test("a patch says it is not checked against a published test, and a joint changed since marks the answer before it, with the change undone at a tap", async ({ page }) => {
+  await play(page, ["patch", "row"]);
+  await open(page);
+  await say(page, fixture("patch").proposed.ask);
+  await expect(cards(page)).toHaveCount(1);
+  await expect(page.getByTestId("bolted-drawing").locator("circle.bd-hidden")).toHaveCount(1);
+  await page.getByTestId("bolted-next").getByRole("button", { name: "How do the bolts share the load?" }).click();
+  await expect(cards(page).last()).toContainText("not checked against a published test of a bolted patch");
+  await say(page, fixture("row").proposed.ask);
+  await expect(cards(page)).toHaveCount(3);
+  await expect(cards(page).first()).toHaveAttribute("data-state", "old");
+  await expect(cards(page).last()).toHaveAttribute("data-state", "current");
+  await page.getByTestId("bolted-undo").click();
+  await expect(cards(page).first()).toHaveAttribute("data-state", "current");
+  await expect(cards(page).last()).toHaveAttribute("data-state", "old");
+});
+
+test("the conversation is there again after a reload, and in the list of earlier ones", async ({ page }) => {
+  await play(page, ["rows"]);
+  await open(page);
+  await say(page, fixture("rows").proposed.ask);
+  await expect(cards(page)).toHaveCount(1);
+  await expect(page).toHaveURL(/\?c=/);
+  await page.waitForTimeout(900);
+  await page.reload();
+  await ready(page);
+  await expect(page.getByTestId("bolted-card-lead")).toHaveText(/^Rows 1 and 4 carry the most/);
+  await expect(cards(page)).toHaveAttribute("data-state", "current");
+  await expect(page.getByTestId("workspace-title")).toHaveText("Bolted joint, 4 rows of 0.3125 in bolts");
+  await page.goto("/workspace");
+  await expect(page.locator(".wk-side, #workspace-side").first()).toContainText("Bolted joint, 4 rows");
+});
+
+test("an example fills the message box and sends nothing; with no model reading here that is said", async ({ page }) => {
+  const sent = await play(page, [], false);
+  await open(page);
+  await page.getByTestId("bolted-example").first().click();
+  await expect(page.getByLabel("Message the bolted joint assistant")).toHaveValue(/one row of 8 mm bolts/);
+  expect(sent.plans).toEqual([]);
+  await page.keyboard.press("Enter");
+  await expect(page.getByTestId("bolted-chat-answer")).toContainText("Sentences can't be read here right now");
+  expect(sent.plans).toEqual([]);
+});
+
+test("on a phone the answer, its drawing and its graph fit the width", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await play(page, ["rows"]);
+  await open(page);
+  await say(page, fixture("rows").proposed.ask);
+  await expect(page.getByTestId("bolt-loads")).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  for (const id of ["bolted-drawing", "bolt-loads"]) { const box = (await page.getByTestId(id).boundingBox())!; expect(box.x).toBeGreaterThanOrEqual(0); expect(box.x + box.width).toBeLessThanOrEqual(390); }
+});

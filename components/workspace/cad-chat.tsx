@@ -11,8 +11,8 @@ import { KeptEntryView, useKeptTalk, type KeptWordsEntry } from "./conversation"
 import { putHandoff, takeHandoff } from "@/lib/handoff";
 import { applyMessage } from "@/lib/studio-chat";
 import { blankForm, PLATE_TEST } from "@/lib/studio-form";
-import { besidesFea, saysMore } from "@/lib/work-intent";
-import { JOINT_CAD_HREF, REPAIR_CAD_HREF, WING_CAD_HREF, workspace } from "@/lib/workspaces";
+import { carriedTo, besidesFea, saysMore } from "@/lib/work-intent";
+import { BOLTED_HREF, JOINT_CAD_HREF, REPAIR_CAD_HREF, WING_CAD_HREF, workspace } from "@/lib/workspaces";
 import { MAX_MESSAGE } from "@/lib/studio-api";
 import { inThisView } from "@/lib/work-view";
 import { tabStorage, useProject } from "@/components/studio/project-context";
@@ -139,6 +139,7 @@ export function CadChat() {
         // a patch repair too (ADR-0157): the repair this browser keeps, the one the repair's FEA page holds
         if (ask.target === "repair") { router.push(REPAIR_CAD_HREF); return; }
         // a bonded joint too (ADR-0184 amendment 35), with the sentence when it says more than the kind (amendment 3)
+        if (ask.target === "bolted") { putHandoff(tabStorage(), carriedTo("bolted", text)); router.push(BOLTED_HREF); return; }
         if (ask.target === "joint") { putHandoff(tabStorage(), { prompt: saysMore(text) ? text : "" }); router.push(inThisView(JOINT_CAD_HREF, window.location.search)); return; }
         goTo(ask.target, { prompt: text }, router.push);
         return;

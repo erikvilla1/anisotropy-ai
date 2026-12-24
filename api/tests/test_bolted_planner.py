@@ -1,0 +1,230 @@
+"""The planner on a bolted joint or patch (ADR-0236): an engineer's sentence read by one call to the model into a plan of the joint's own
+tools, the checks that keep it or refuse it (every number the sentence's, with its unit as written; bolt, hole and covered hole kept
+apart), what is missing asked for by code all at once with what was stated kept, and the approval that works the joint. The contract with
+the page is `tests/fixtures/planner/bolted-*.json`, written from these answers with ANISOTROPY_WRITE_PLANNER_FIXTURES=1. A scripted client
+plays the model: nothing here calls one. Every joint and sentence here is our own."""
+
+import json
+import uuid
+
+import pytest
+from sqlalchemy import text
+
+from anisotropy_engine.bolted import Bolted, bolted_report
+from anisotropy_api import access
+from anisotropy_api import bolted_planner as bp
+from anisotropy_api.main import BOLTED_PLANS, RUN_ID_HEADER
+from anisotropy_api.planner import decimal_points
+from anisotropy_api.records import STALE_JOINT
+
+from access_tokens import token
+from conftest import instructions, needs_test_database
+from schema_limits import assert_within_limits
+from test_joint_planner import joints_api  # noqa: F401
+from test_planner import calls, scripted
+from test_planner_kinds import contract, run_of
+
+
+def said(path: str, value: str, unit: str = "") -> dict:
+    return {"path": path, "value": value, "unit": unit}
+
+
+def step(tool: str, quote: str, stated=(), whole=None, question=None, asks=None) -> dict:
+    return {"tool": tool, "args": {"stated": list(stated), "whole": whole, "question": question, "asks": asks}, "quote": quote}
+
+
+def plan(*steps, question=None, unread=()) -> dict:
+    return {"steps": list(steps), "question": question, "unread": list(unread)}
+
+
+ROW_ASK = ("An aluminium plate 7 mm thick is held between two aluminium straps 4 mm thick by one row of 8 mm bolts in 8.2 mm holes, spaced 36 mm across the load, "
+           "20 mm from the plate ends. The plates' strengths are 450 MPa in tension, 850 MPa in bearing and 270 MPa in shear, the bolts' shear strength is 640 MPa. "
+           "What load does it fail at?")
+ROW = [said("shear", "double"), said("members.inner.name", "plate"), said("members.outer.name", "straps"), said("members.inner.thickness", "7", "mm"),
+       said("members.outer.thickness", "4", "mm"), said("members.all.material", "metal"), said("rows.count", "one"), said("bolt.diameter", "8", "mm"),
+       said("bolt.hole_diameter", "8.2", "mm"), said("layout.pitch", "36", "mm"), said("layout.edge_distance", "20", "mm"),
+       said("members.all.tension_strength", "450", "MPa"), said("members.all.bearing_strength", "850", "MPa"), said("members.all.shear_strength", "270", "MPa"),
+       said("bolt.shear_strength", "640", "MPa")]
+ROW_PLAN = plan(step("describe", "An aluminium plate 7 mm thick is held between two aluminium straps 4 mm thick by one row of 8 mm bolts", ROW, True),
+                step("answer", "What load does it fail at?", question="What load does the joint fail at?", asks="failure"))
+
+ROWS_ASK = ("Two titanium straps 0.15 in thick clamp a titanium plate 0.3 in thick with four rows of 5/16 in steel bolts, 5D apart across and 4D along the load. "
+            "Titanium is 16 Msi, the bolts 29 Msi. The load is 3000 lb/in. How do the bolts share it?")
+ROWS = [said("shear", "double"), said("members.outer.name", "titanium straps"), said("members.outer.thickness", "0.15", "in"), said("members.inner.thickness", "0.3", "in"),
+        said("members.inner.name", "titanium plate"), said("members.all.material", "metal"), said("rows.count", "four"), said("bolt.diameter", "0.3125", "in"),
+        said("layout.pitch", "5", "D"), said("rows.all.spacing", "4", "D"), said("members.all.modulus", "16", "Msi"), said("bolt.modulus", "29", "Msi"),
+        said("applied.load", "3000", "lb/in")]
+ROWS_PLAN = plan(step("describe", "Two titanium straps 0.15 in thick clamp a titanium plate 0.3 in thick with four rows of 0.3125 in steel bolts", ROWS, True),
+                 step("answer", "How do the bolts share it?", question="How do the bolts share the load?", asks="bolts"))
+
+READ_ROWS = decimal_points(ROWS_ASK)  # as every planner is shown a sentence: a fraction of an inch written out
+
+PATCH_ASK = ("A 2.5 mm aluminium skin has a 25 mm hole covered by a 3 mm aluminium patch on one face, held by two rows of 5 mm bolts on each side of the hole, 25 mm apart "
+             "both ways, 12 mm from the patch end. Skin and patch are 71 GPa, the bolts 205 GPa. Does the layout meet the design rules?")
+PATCH = [said("kind", "patch"), said("shear", "single"), said("members.inner.name", "skin"), said("members.outer.name", "patch"), said("members.inner.thickness", "2.5", "mm"),
+         said("members.outer.thickness", "3", "mm"), said("members.all.material", "metal"), said("patch.hole_diameter", "25", "mm"), said("rows.count", "two"),
+         said("bolt.diameter", "5", "mm"), said("layout.pitch", "25", "mm"), said("rows.all.spacing", "25", "mm"), said("layout.edge_distance", "12", "mm"),
+         said("members.all.modulus", "71", "GPa"), said("bolt.modulus", "205", "GPa")]
+PATCH_PLAN = plan(step("describe", "A 2.5 mm aluminium skin has a 25 mm hole covered by a 3 mm aluminium patch on one face", PATCH, True),
+                  step("answer", "Does the layout meet the design rules?", question="Does the layout meet the design rules?", asks="rules"))
+
+
+def with_entry(raw: dict, at: str, **changed) -> dict:
+    copied = json.loads(json.dumps(raw))
+    entry = next(e for e in copied["steps"][0]["args"]["stated"] if e["path"] == at)
+    entry.update(changed)
+    return copied
+
+
+def without(raw: dict, *paths: str) -> dict:
+    copied = json.loads(json.dumps(raw))
+    copied["steps"][0]["args"]["stated"] = [e for e in copied["steps"][0]["args"]["stated"] if e["path"] not in paths]
+    return copied
+
+
+def table_of(raw: dict, ask: str, table: dict | None = None) -> dict:
+    checked = bp.check_bolted_plan(raw, ask, table or {})
+    assert not checked.reasons, checked.reasons
+    return bp.worked(table or {}, checked.steps)
+
+
+# ------------------------------------------------------------------------------------------- what the model is shown and asked for
+
+def test_the_model_sees_the_joints_values_and_never_its_names():
+    table = table_of(ROW_PLAN, ROW_ASK)["table"]
+    view = bp.bolted_view("What fails first?", table)
+    shown = json.dumps(view["joint"])
+    assert "straps" not in shown and view["joint"]["bolt"]["diameter"] == "8 mm" and view["joint"]["members"]["inner"]["tension_strength"] == "450 MPa"
+    assert [tool["name"] for tool in view["tools"]] == ["describe", "answer", "compare"] == list(bp.BOLTED_TOOLS)
+    assert bp.bolted_view("x", {})["joint"] is None
+    schema = bp.bolted_schema()
+    assert_within_limits(schema)
+    assert schema["properties"]["steps"]["items"]["properties"]["args"]["required"] == list(bp.BOLTED_ARGS)
+
+
+def test_every_path_the_model_is_shown_is_one_the_engine_takes_and_the_other_way_round():
+    from anisotropy_engine import bolted
+    for path in bp.PATH_WORDS:
+        for plate in ("inner", "outer", "all"):
+            assert bolted.bolted_path(path.replace("<plate>", plate).replace("<n>", "1")) is not None, path
+
+
+# ------------------------------------------------------------------------------------------- sentences read whole
+
+def test_one_row_is_read_and_its_failure_worked():
+    found = table_of(ROW_PLAN, ROW_ASK)
+    assert found["missing"] == [] and found["table"]["units"] == "mm-MPa"
+    failure = found["report"]["failure"]
+    loads = {(check["mode"], check["member"]): check["load"] for check in found["report"]["checks"]}
+    # by hand: two shear planes of 640 on 8 mm over 36 mm; bearing 850 on 8 x 7 over 36
+    assert loads[("bolt_shear", None)] == pytest.approx(2 * 640 * 3.14159265 * 16 / 36, rel=1e-6)
+    assert loads[("bearing", "inner")] == pytest.approx(850 * 8 * 7 / 36)
+    assert failure["load"] == min(loads.values())
+
+
+def test_rows_in_bolt_diameters_and_a_fraction_are_read():
+    found = table_of(ROWS_PLAN, READ_ROWS)
+    table = found["table"]
+    assert table["units"] == "US" and table["bolt"]["diameter"] == pytest.approx(0.3125)
+    assert table["layout"]["pitch"] == pytest.approx(5 * 0.3125) and table["rows"][0]["spacing"] == pytest.approx(1.25)
+    assert sum(row["share"] for row in found["report"]["rows"]) == pytest.approx(1) and found["report"]["failure"] is None
+
+
+def test_a_patch_keeps_its_three_diameters_apart_and_is_checked_against_the_rules():
+    found = table_of(PATCH_PLAN, PATCH_ASK)
+    assert found["table"]["patch"]["hole_diameter"] == 25 and found["table"]["bolt"]["diameter"] == 5 and found["report"]["kind"] == "patch"
+    assert 12 / 5 in [pytest.approx(rule["value"]) for rule in found["report"]["rules"]]
+
+
+# ------------------------------------------------------------------------------------------- values left out
+
+def test_a_value_left_out_is_asked_for_by_code_with_the_rest_kept():
+    raw = without(ROW_PLAN, "bolt.shear_strength", "layout.pitch")
+    found = table_of(raw, ROW_ASK)
+    assert found["report"] is None and found["question"].endswith("?")
+    assert len(found["missing"]) >= 1 and "bolt" in found["question"] and found["table"]["members"]["inner"]["thickness"] == 7
+    then = plan(step("describe", "The spacing across the load is 36 mm", [said("layout.pitch", "36", "mm")], False))
+    now = table_of(then, "The spacing across the load is 36 mm", found["table"])
+    assert now["report"] is not None and now["table"]["layout"]["pitch"] == 36
+    assert any("shear" in ask for ask in map(str, now["report"]["asks"])), "a strength still missing is asked for, never assumed"
+
+
+# ------------------------------------------------------------------------------------------- what is refused
+
+@pytest.mark.parametrize("raw, ask, word", [
+    (with_entry(ROW_PLAN, "bolt.diameter", value="9"), ROW_ASK, "9"),
+    (with_entry(ROW_PLAN, "bolt.diameter", unit="in"), ROW_ASK, "in"),
+    (with_entry(ROW_PLAN, "shear", value="triple"), ROW_ASK, "single, double"),
+    (with_entry(ROW_PLAN, "shear", path="members.inner.colour"), ROW_ASK, "not a path"),
+    (with_entry(ROWS_PLAN, "layout.pitch", value="5", unit=""), READ_ROWS, "bolt diameters"),
+    (with_entry(ROWS_PLAN, "layout.pitch", value="16", unit="D"), READ_ROWS, "bolt diameters"),
+    (with_entry(ROWS_PLAN, "rows.count", value="five"), READ_ROWS, "five"),
+    (plan(ROW_PLAN["steps"][1], ROW_PLAN["steps"][0]), ROW_ASK, "before"),
+    (plan(ROW_PLAN["steps"][1]), ROW_ASK, "no bolted joint is stated"),
+    (plan({**ROW_PLAN["steps"][0], "tool": "solve"}), ROW_ASK, "not a tool"),
+])
+def test_a_plan_that_is_not_the_sentences_is_refused(raw, ask, word):
+    checked = bp.check_bolted_plan(raw, ask, {})
+    assert checked.reasons and any(word in reason for reason in checked.reasons), checked.reasons
+
+
+def test_values_without_units_are_asked_about():
+    ask = "A plate 7 thick between two straps 4 thick, one row of 8 bolts"
+    raw = plan(step("describe", "A plate 7 thick between two straps 4 thick", [said("shear", "double"), said("members.inner.thickness", "7"), said("members.outer.thickness", "4")], True))
+    assert bp.check_bolted_plan(raw, ask, {}).asking == "Which units are these values in?"
+
+
+def test_a_comparison_is_worked_and_the_joint_not_changed():
+    ask = "How does the load it fails at change with 30, 40 and 50 mm between the bolts?"
+    table = table_of(ROW_PLAN, ROW_ASK)["table"]
+    raw = plan(step("compare", ask, [said("layout.pitch", n, "mm") for n in ("30", "40", "50")], question="How does the failure load change with the spacing?"))
+    found = table_of(raw, ask, table)
+    assert found["table"] == table and len(found["compared"][1]["rows"]) == 3
+
+
+# ------------------------------------------------------------------------------------------- the routes
+
+def a_plan(client, ask: str, bolted: dict | None = None, **headers):
+    asked = client.post(BOLTED_PLANS, json={"ask": ask, "bolted": bolted or {}}, headers=headers)
+    assert asked.status_code == 200, asked.text
+    return asked.json()
+
+
+@needs_test_database
+@pytest.mark.parametrize("name, raw, ask", [("row", ROW_PLAN, ROW_ASK), ("rows", ROWS_PLAN, ROWS_ASK), ("patch", PATCH_PLAN, PATCH_ASK),
+                                            ("missing", without(ROW_PLAN, "layout.pitch"), ROW_ASK)])
+def test_a_joint_is_planned_approved_and_worked(joints_api, monkeypatch, name, raw, ask):  # noqa: F811
+    model = scripted(monkeypatch, raw)
+    client = joints_api.client
+    body = a_plan(client, ask)
+    assert (body["state"], body["kind"], body["project"], [s["tool"] for s in body["steps"]]) == ("proposed", "bolted", None, ["describe", "answer"])
+    assert len(model.asked) == 1 and len(calls(joints_api.engine)) == 1 and instructions(model.asked[0]) == bp.SPECIALIST.instructions
+    with joints_api.engine.connect() as connection:
+        named = connection.execute(text("SELECT planner, planner_version, agents FROM agent_plans WHERE id = :id"), {"id": body["id"]}).one()
+    assert tuple(named) == tuple(bp.SPECIALIST.record().values()) and named[0] == "bolted"
+
+    theirs = {access.HEADER: token(email="other@example.com")}
+    at = f"{BOLTED_PLANS}/{body['id']}/approve"
+    assert client.post(at, json={"bolted": {}, "base": body["base"]}, headers=theirs).status_code == 404
+    done = client.post(at, json={"bolted": {}, "base": body["base"]})
+    assert done.status_code == 200, done.text
+    approved = done.json()
+    contract(f"bolted-{name}.json", {"proposed": body, "approved": approved})
+    assert approved["plan"]["state"] == "done" and [s["state"] for s in approved["plan"]["steps"]] == ["done", "done"]
+    if name == "missing":
+        assert approved["report"] is None and approved["question"].endswith("?") and approved["bolted"]["bolt"]["diameter"] == 8
+    else:
+        assert approved["report"] == json.loads(json.dumps(bolted_report(Bolted(approved["bolted"])))) and approved["missing"] == []
+    assert client.post(at, json={"bolted": {}, "base": body["base"]}).status_code == 409, "approved once"
+    record = run_of(joints_api.engine, done.headers[RUN_ID_HEADER])
+    assert record.endpoint == f"{BOLTED_PLANS}/{{plan_id}}/approve" and "checks" not in record.response
+
+
+@needs_test_database
+def test_a_joint_changed_since_its_plan_is_409(joints_api, monkeypatch):  # noqa: F811
+    scripted(monkeypatch, ROW_PLAN)
+    client = joints_api.client
+    body = a_plan(client, ROW_ASK)
+    stale = client.post(f"{BOLTED_PLANS}/{body['id']}/approve", json={"bolted": {"units": "US"}, "base": body["base"]})
+    assert stale.status_code == 409 and stale.json()["detail"] == STALE_JOINT
+    assert client.post(f"{BOLTED_PLANS}/{uuid.uuid4()}/approve", json={"bolted": {}, "base": body["base"]}).status_code == 404

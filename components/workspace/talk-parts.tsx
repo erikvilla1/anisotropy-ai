@@ -8,7 +8,7 @@ import { answerGeneral } from "@/lib/studio-api";
 import type { PlanAnswer } from "@/lib/plan-kinds";
 import { generalLines } from "@/lib/result-why";
 
-export type Work = "joint" | "repair";
+export type Work = "joint" | "repair" | "bolted";
 
 /** An explanation asked for, in the words of our own pages, or null where they have none to give: the numbers under it stand without. */
 export async function explained(apiBaseUrl: string, question: string): Promise<PlanAnswer["prose"]> {

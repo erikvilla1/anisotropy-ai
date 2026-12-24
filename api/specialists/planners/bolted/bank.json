@@ -1,0 +1,11 @@
+{
+ "agent": "bolted",
+ "about": "Questions the bolted joint planner answers: every question of the banks sent to the bolted joint's plans (route bolted-plan).",
+ "questions": {
+  "route": "bolted-plan"
+ },
+ "banks": [
+  "bolted.json"
+ ],
+ "count": 1
+}

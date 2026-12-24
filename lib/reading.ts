@@ -6,7 +6,7 @@
 
 import type { WorkspaceAsk } from "./draft";
 import { statesSizes } from "./part-start";
-import { readJoint, readRepair } from "./work-intent";
+import { readBolted, readJoint, readRepair } from "./work-intent";
 import type { JobStatus, Plan } from "./studio-api";
 
 export const FIELD_ORDER = ["size", "layup", "zero", "material", "supports", "loads", "units", "places", "asks"] as const;
@@ -75,7 +75,7 @@ const PLIES = /\[[^\]\d]{0,6}[+\-−±]?\d[^\]]*\]|\b(ply|plies|lamina(e|te[sd]?
  * wing or coupon of a test, which their own pages read. Which kind of problem it is, the reader itself says: one that is about no flat
  * plate goes on as before. */
 export function readsAsPlate(statement: string, ask: WorkspaceAsk): boolean {
-  if (!statesSizes(statement) || !PLIES.test(statement) || readRepair(statement) || readJoint(statement)) return false;
+  if (!statesSizes(statement) || !PLIES.test(statement) || readRepair(statement) || readJoint(statement) || readBolted(statement)) return false;
   if (ask.route === "draft") return ask.page === "coupon" && !couponOfATest(statement);
   if (ask.route === "workspace-open") return !(["wing", "repair", "joint", "coupon", "cad"] as string[]).includes(ask.target);
   return true;
