@@ -27,6 +27,7 @@ import { useJoint } from "./joint-context";
 import { useJointViews } from "./joint-views";
 import { useNewest } from "./use-newest";
 import { useTalkView } from "./view-switch";
+import { useEarlyWords } from "@/components/use-early-words";
 
 type Entry =
   | { id: number; role: "user"; text: string }
@@ -85,6 +86,7 @@ export function JointChat() {
   const [placing, setPlacing] = useState<string | null>(null); // what is being asked of the engine or of our pages, for a question answered here
   const next = useRef(1);
   const composer = useRef<HTMLTextAreaElement>(null);
+  useEarlyWords(composer, setInput);
   const plannerOff = useRef(false); // no planner here, or the day's plans are used: messages are read by the page's patterns
   const planAsking = useRef<string | null>(null); // the sentence a plan's question back belongs to
   const stagesOff = useRef(false); // requests are not worked as stages here: a sentence is planned as before

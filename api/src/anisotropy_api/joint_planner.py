@@ -27,7 +27,7 @@ from anisotropy_engine.joint_compare import MAX_COMPARED, compare_joint, compare
 from anisotropy_engine.joint_formula import ALIKE, AT, ENDS, LOADINGS, MIDDLES as MIDDLE_SIDES, ORIGINS, SYMBOLS, joint_formula, symbol, symbol_in
 from anisotropy_engine.units import UNIT_SYSTEMS, UNITS, to_si, units_of
 
-from .planner import MAX_STEPS, Checked, Planned, _nullable, _question_reason, _quote_reason, answer_line, asked_unplanned, asks_for, decimal_points, left_out, plan_with, quotes_of, settling, shown_numbers
+from .planner import CHECK_VALUES, MAX_STEPS, Checked, Planned, _nullable, _question_reason, _quote_reason, answer_line, asked_unplanned, asks_for, decimal_points, left_out, plan_with, quotes_of, settling, shown_numbers
 from .planner_kinds import REFUSALS, REPAIR_UNITS, _count, _no_unit, _number, _opened, _schema, _step, _unit, name_written, repair_digest
 from .proposals import _NUMBER as NUMBER, line_load_unit, number_of, unit_named
 from . import specialists, tool_list
@@ -583,6 +583,9 @@ def _parts(written: str, sentence: str) -> tuple[int | None, str | None]:
     return count, None
 
 
+CHECK_NEEDS = "a check by the solid model needs"  # how the reason for a check without all its values begins
+
+
 def _solid(entries: Any, sentence: str) -> tuple[dict[str, Any], list[str]]:
     """A check's values as the sentence writes them: each under a path of `SOLID_WORDS`, once; the width a number with its unit as
     written, a Poisson's ratio a number with none, from 0 to less than 0.5, the adhesive a count; every needed one there. Or why not."""
@@ -628,7 +631,7 @@ def _solid(entries: Any, sentence: str) -> tuple[dict[str, Any], list[str]]:
             found[path] = float(value)
     left_out = [words for path, words in SOLID_NEEDS.items() if path not in found]
     if left_out and not reasons:
-        reasons.append(f"a check by the solid model needs {', '.join(left_out)}, which the sentence does not state: ask for {'it' if len(left_out) == 1 else 'them'}, "
+        reasons.append(f"{CHECK_NEEDS} {', '.join(left_out)}, which the sentence does not state: ask for {'it' if len(left_out) == 1 else 'them'}, "
                        "none is assumed")
     return found, reasons
 
@@ -708,7 +711,11 @@ def _named_without_value(entries: list[dict[str, Any]], whole: bool) -> list[str
 
 
 # A question back that asks for a ply's values comes after a line on where the page has them (amendment 29), so it still ends as a question: the model only asks.
-PLY_ASKED = re.compile(r"\b(?:E1|E2|G12|nu12|ν12)\b|\bpl(?:y|ies)\b(?:'s|’s)?[^?]*\b(?:modul\w*|strengths?|constants?|properties|values?)\b", re.I)
+PLY_ASKED = re.compile(r"\b(?:G12|nu12|ν12)\b|\bpl(?:y|ies)\b(?:'s|’s)?[^?]*\b(?:modul\w*|strengths?|constants?|properties|values?)\b", re.I)
+# A question back that asks only for what a finite element check needs, of a sentence that states a joint of its own (amendment 39): the hand answer needs none of it.
+CHECK_ASKED = re.compile(r"^(?=[^?]*\b(?:finite[ -]element|FE|FEA|FEM|solid|3-?D)\b)(?=[^?]*\b(?:width|Poisson\S*)\b)(?![^?]*\b(?:thick\w*|length|overlap|load|modul\w*|strength)\b)", re.I)
+CHECK_ALONE = ("the question back asks only for what the finite element check needs, and no answer waits for that: describe the joint and answer what the sentence asks of it, "
+               "with the check step stating only the values the sentence writes; the product says itself what the check still needs")
 PLY_ON_THE_PAGE = "The joint's adherends panel can take a ply from the library."
 
 
@@ -791,6 +798,8 @@ def check_joint_plan(raw: dict[str, Any], sentence: str, joint: dict[str, Any]) 
     if steps is None:
         if out.question and PLY_ASKED.search(out.question):
             out.question = f"{PLY_ON_THE_PAGE} {out.question}"
+        if out.question and not joint and not settling() and CHECK_ASKED.search(out.question):
+            out.question, out.reasons = None, [CHECK_ALONE]
         return out
     planned: list[tuple[int, str, Any, str]] = []  # (step, tool, its description or its question, its quote)
     seen: set[str] = set()  # the tools of the steps before, kept or refused: a description comes first
@@ -861,6 +870,9 @@ def check_joint_plan(raw: dict[str, Any], sentence: str, joint: dict[str, Any]) 
                 refuse("the joint is checked once, in one step")
             else:
                 found, reasons = _solid(args.get("stated"), sentence)
+                if reasons and reasons[0].startswith(CHECK_NEEDS) and any(isinstance(s, dict) and s.get("tool") in ("answer", "compare", "derive") for s in steps):
+                    out.unread.append({"quote": quote, "reason": CHECK_VALUES})  # the answers do not wait for the check (amendment 39)
+                    continue
                 if reasons and left_out(quote):
                     continue
                 for reason in reasons:
