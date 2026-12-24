@@ -442,6 +442,8 @@ class Job:
     lost: bool = False  # a solver's job whose row is no longer its own (`write_own_job`): nothing more of it is written to the row
     worker: threading.Thread | None = field(default=None, repr=False, compare=False)  # a solver's thread that runs the job (`_solve`)
     solve_key: str | None = None  # what a solver's job solves, by its key, when its solve may be kept and an identical one taken (ADR-0234)
+    solve_kept: bool = False  # that solve is in the store: filed while the job still ran, so its end files it no more (ADR-0234 amendment 1)
+    keeping: threading.Lock = field(default_factory=threading.Lock, repr=False)  # held while it is being filed
     beat: threading.Event | None = field(default=None, repr=False, compare=False)  # set to end the job's heartbeat and its filing of files
 
     def answer(self) -> dict | None:
@@ -1319,18 +1321,24 @@ class CouponJobs:
         except SQLAlchemyError as exc:
             print(f"coupon job {job.id}: its row was not marked: {type(exc).__name__}", flush=True)
 
-    def _keep_solve(self, job: Job, outcome: dict) -> None:
-        """A done job's own solve into the store for the next identical one (ADR-0234): what a plate's tool left in the job's folder, or a
-        part's files as its outcome names them. Written before the row's last write, so whoever waits for this job finds it. A solve that
-        cannot be kept is solved again by the next: nothing here may keep the job from ending."""
+    def _keep_solve(self, job: Job, outcome: dict | None = None) -> None:
+        """A job's own solve into the store for the next identical one (ADR-0234): what a plate's tool left in the job's folder, while the
+        job still runs (no `outcome`, amendment 1) or at its end, or a part's files as its outcome names them. Written before the row's
+        last write, so whoever waits for this job finds it, and once. A solve that cannot be kept is solved again by the next: nothing
+        here may keep the job from ending."""
         folder = job.folder / KEEP
         try:
-            if is_part_solve(job) and outcome.get("repeatable") is True:
-                reuse.pack_part(folder, job.folder / "model", outcome, job.progress())
-            if folder.is_dir():
-                started = time.monotonic()
-                reuse.keep(self.store, job.solve_key, folder, dt.datetime.now(dt.timezone.utc).date())
-                job.timings["upload_s"] = round(job.timings.get("upload_s", 0.0) + time.monotonic() - started, 1)
+            with job.keeping:  # the end of the job waits for a filing under way
+                if job.solve_kept:
+                    return
+                if outcome is not None and is_part_solve(job) and outcome.get("repeatable") is True:
+                    reuse.pack_part(folder, job.folder / "model", outcome, job.progress())
+                if folder.is_dir():
+                    started = time.monotonic()
+                    reuse.keep(self.store, job.solve_key, folder, dt.datetime.now(dt.timezone.utc).date())
+                    job.solve_kept = True
+                    if outcome is not None:  # the job's own end was held up by it
+                        job.timings["upload_s"] = round(job.timings.get("upload_s", 0.0) + time.monotonic() - started, 1)
         except Exception as exc:
             print(f"coupon job {job.id}: its solve was not kept: {type(exc).__name__}: {str(exc).splitlines()[0] if str(exc) else ''}", flush=True)
 
@@ -1679,6 +1687,8 @@ class CouponJobs:
                             job.stored[key] = object_key
                 with self.lock:
                     job.filed = {"outputs": outputs, "result": progress.get("result")}
+                if job.solve_key is not None and not job.solve_kept and reuse.is_whole(job.folder / KEEP):
+                    self._keep_solve(job)  # the solve and its checks are made: whoever waits for it need not wait for the drawings (ADR-0234 am. 1)
             except Exception as exc:  # the store for a moment: the next look tries again
                 print(f"coupon job {job.id}: a running job's file could not be filed: {str(exc).splitlines()[0]}", flush=True)
 

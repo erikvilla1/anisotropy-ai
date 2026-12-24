@@ -2,10 +2,7 @@
 
 import { useMemo, useState } from "react";
 import {
-  adherendName, adhesiveLine, adhesiveName, besideTable, forcesTable, JOINT_IS, JOINT_LEAVES_OUT, jointCheckSaid, jointHeadline,
-  jointTotals, meshesTable, TEMPERATURE_IS, temperatureLines, temperatureTable, COMBINED_IS, THROUGH_BOUNDS, transverseLines,
-  thicknessesSaid, thicknessLine, notAStrength, stateOf, stepLoadsTable, strainSaid, yieldedSaid, loadStated, type JointAnswer,
-  type JointBasis, type JointCheck, type JointReport,
+  adherendName, adhesiveLine, adhesiveName, besideTable, forcesTable, JOINT_IS, JOINT_LEAVES_OUT, jointCheckSaid, jointHeadline, jointTotals, meshesTable, TEMPERATURE_IS, temperatureLines, temperatureTable, COMBINED_IS, THROUGH_BOUNDS, transverseLines, thicknessesSaid, thicknessLine, notAStrength, stateOf, stepLoadsTable, strainSaid, yieldedSaid, loadStated, type JointAnswer, type JointBasis, type JointCheck, type JointReport, BREAKS_LEAVE_OUT, breakLines, basisWords, combinedLines, type JointThickness, stateLoadSaid, type JointAdhesiveAnswer, type JointState, type JointTable, type JointTableShown, ownAxis, positionHead, positionOf,
 } from "@/lib/joint";
 import { readSolidView } from "@/lib/joint-solid";
 import { JointSolid3D } from "./joint-solid-3d";
@@ -170,6 +167,16 @@ function Answer({ answer, stale, problem, checked, basis: workedWith }: { answer
           ) : null}
           <ShearChart report={report} basis={basis} />
         </figure>
+        {report.adhesives.some((a) => a.breaks) ? (
+          <figure className="wing-figure" data-testid="joint-breaks">
+            <h3>What fails first</h3>
+            {report.adhesives.map((a, i) => (
+              <div key={i}>{report.adhesives.length > 1 ? <p className="studio-hint">{adhesiveName(a, i)}</p> : null}
+                <ul className="joint-check-words">{breakLines(a, report).map((line) => <li key={line}>{line}</li>)}</ul></div>
+            ))}
+            <p className="studio-hint">{BREAKS_LEAVE_OUT}</p>
+          </figure>
+        ) : null}
         {report.temperature ? (
           <figure className="wing-figure" data-testid="joint-temperature">
             <h3>The temperature change{loadStated(report) === undefined ? "" : " and the load"}</h3>

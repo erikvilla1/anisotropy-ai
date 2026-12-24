@@ -62,6 +62,13 @@ test("every value stated is listed with its unit and none that was not; nothing 
   assert.deepEqual(rows.find((r) => r.is === "Adhesive: thickness")?.value, "0.2 mm");
   assert.ok(rows.every((r) => !/undefined|NaN/.test(r.is + r.value)));
   assert.deepEqual(valueRows(EMPTY_JOINT), []);
+  // an adherend stated by its plies and one with a strength of its own (amendments 28 and 29): each value is among them
+  const plied = valueRows({ ...LAP.joint, check: { criterion: "tsai_hill" }, adherends: { load_in: { modulus: 70000, tension_strength: 320 },
+    load_out: { name: "patch", layup: "[0/90]s", ply_thickness: 0.25, E1: 140000, nu12: 0.3, F6: 80, plies_dropped_at: "bond" } } });
+  const row = (is: string) => plied.find((r) => r.is === is)?.value;
+  assert.deepEqual(["Patch: layup", "Patch: ply thickness", "Patch: ply E1", "Patch: ply nu12", "Patch: ply F6", "Patch: its plies end", "Plies checked by"].map(row),
+    ["[0/90]s", "0.25 mm", "140,000 MPa", "0.3", "80 MPa", "next to the bond", "Tsai-Hill"]);
+  assert.equal(row("The part the load comes in through: strength in tension"), "320 MPa");
   assert.ok(jointEmpty(EMPTY_JOINT) && !jointEmpty(LAP.joint));
   assert.deepEqual(jointSent(EMPTY_JOINT), {});
 });
