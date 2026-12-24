@@ -18,13 +18,15 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from anisotropy_engine.joint import AXIS_ENDS, ADHEREND_KEYS, ADHESIVE_KEYS, BONDLINE_KEYS, HELD_KEYS, MAX_ADHESIVES, STEP_KEYS, TEMPERATURE_KEYS, MissingValues, describe_joint, described_words, joint_missing, stated_path
+from anisotropy_engine.joint import (AXIS_ENDS, ADHEREND_KEYS, ADHESIVE_KEYS, BONDLINE_KEYS, CHECK_KEYS, DROPPED_AT, HELD_KEYS, JOINT_CRITERIA, MAX_ADHESIVES, PLY_KEYS, STEP_KEYS,
+                                      STEP_LAYUPS, TEMPERATURE_KEYS, MissingValues, describe_joint, described_words, joint_missing, stated_path)
 from anisotropy_engine.units import UNIT_SYSTEMS, UNITS, to_si, units_of
 
 from .planner import MAX_STEPS, Checked, Planned, _nullable, _question_reason, _quote_reason, answer_line, asked_unplanned, asks_for, decimal_points, plan_with, quotes_of, settling, shown_numbers
 from .planner_kinds import REFUSALS, REPAIR_UNITS, _count, _no_unit, _number, _opened, _schema, _step, _unit, name_written, repair_digest
 from .proposals import _NUMBER as NUMBER, line_load_unit, number_of, unit_named
 from . import specialists, tool_list
+from .written_layup import dropped_side_written, layup_written
 
 # The planner of api/specialists/planners/joint (ADR-0185 amendment 5): its instructions, and its tools from the one tool list.
 SPECIALIST = specialists.load("joint")
@@ -32,9 +34,10 @@ JOINT_TOOLS = SPECIALIST.tools_offered("joint")
 JOINT_ARGS = ("stated", "whole", "question", "asks", "form")
 # What an answer's question asks for, as the model that read the sentence says it (ADR-0184 amendment 15): the page answers by this,
 # so a question is answered for what it asks however it is worded. The page's own names for its answers (`lib/joint-chat.ts`).
-JOINT_ASKS = ("limit", "failure", "yielded", "combined", "transverse", "bondline", "temperature", "peak", "stations", "forces", "steps", "place", "outside", "whole")
+JOINT_ASKS = ("limit", "failure", "breaks", "yielded", "combined", "transverse", "bondline", "temperature", "peak", "stations", "forces", "steps", "place", "outside", "whole")
 # How the question was read, said after it in the answer step's line, so the engineer sees it before approving.
-ASKS_WORDS = {"limit": "the elastic limit load", "failure": "the load the adhesive fails at", "yielded": "the plastic zone's length and the adhesive's shear strain",
+ASKS_WORDS = {"limit": "the elastic limit load", "failure": "the load the adhesive fails at", "breaks": "the load the joint is expected to fail at, and what breaks first",
+              "yielded": "the plastic zone's length and the adhesive's shear strain",
               "combined": "the load along the joint and the shear load in its plane together",
               "transverse": "the adherends' shear through their thickness, with it and without it", "bondline": "against the bondline's thickness",
               "temperature": "the temperature change alone, and with the load in tension and in compression",
@@ -44,7 +47,7 @@ ASKS_WORDS = {"limit": "the elastic limit load", "failure": "the load the adhesi
 # The form of an answer (amendment 31), as the model that read the question says it: a number, a curve, an explanation or a comparison. A form
 # the thing asked cannot take is no reason to refuse the plan: the answer then takes that thing's own, the first of its row here.
 JOINT_FORMS = ("number", "curve", "explanation", "comparison")
-FORMS_OF = {"limit": ("number", "comparison", "explanation"), "failure": ("number", "comparison", "explanation"), "yielded": ("number", "curve", "explanation"),
+FORMS_OF = {"limit": ("number", "comparison", "explanation"), "failure": ("number", "comparison", "explanation"), "breaks": ("number", "comparison", "explanation"), "yielded": ("number", "curve", "explanation"),
             "combined": ("comparison", "number", "explanation"), "transverse": ("comparison", "number", "explanation"), "bondline": ("curve", "number", "comparison", "explanation"),
             "temperature": ("number", "comparison", "curve", "explanation"), "peak": ("number", "curve", "comparison", "explanation"), "stations": ("curve", "number"),
             "forces": ("curve", "number"), "steps": ("comparison", "number"), "place": ("number",), "outside": ("explanation",), "whole": ("number", "curve", "comparison", "explanation")}
@@ -74,6 +77,22 @@ PATH_WORDS = {
                                            "temperature change: the value with its power of ten as written (5 x 10^-6), the unit per degree as written (per °F, "
                                            "in/in/°F, ppm/°C); both adherends state one, and one may be negative",
     "adherends.load_out.thermal_expansion": "the load-out adherend's coefficient of thermal expansion along the joint, the same way",
+    **{f"adherends.{side}.{key}": words.format(side=side.replace("_", "-")) for side in ("load_in", "load_out") for key, words in {
+        "tension_strength": "the {side} adherend's strength along the load in tension (its tensile or ultimate strength, the stress it breaks at, or a yield "
+                            "stress the sentence says it is not to pass), as a stress; never the adhesive's shear strength. A strength the sentence gives with no "
+                            "direction is the one of the load's direction, tension where it names none",
+        "compression_strength": "the {side} adherend's strength along the load in compression, a positive stress"}.items()},
+    **{f"adherends.{side}.{key}": words.format(side=side.replace("_", "-")) for side in ("load_in", "load_out") for key, words in {
+        "layup": "the {side} adherend's layup where the sentence gives its plies' angles, exactly as written ([0/45/-45/90]s); the whole adherend's where it is "
+                 "thickest. Where the sentence gives every ply one angle, that angle alone (0), and never a count. With its ply_thickness and its ply's E1, E2, G12 and "
+                 "nu12, in place of its modulus and its one strength",
+        "plies_dropped_at": "where the {side} adherend's plies end from step to step, only where the sentence says: bond when the plies next to the adhesive are the "
+                            "ones that end, outside when the ones at its outer face are",
+        "E1": "the {side} adherend's ply modulus along its fibres", "E2": "the {side} adherend's ply modulus across its fibres",
+        "G12": "the {side} adherend's ply in-plane shear modulus", "nu12": "the {side} adherend's ply major Poisson's ratio",
+        "F1t": "the {side} adherend's ply strength in tension along its fibres (Xt)", "F1c": "the same in compression (Xc), a positive stress",
+        "F2t": "the {side} adherend's ply strength in tension across its fibres (Yt)", "F2c": "the same in compression (Yc), a positive stress",
+        "F6": "the {side} adherend's ply in-plane shear strength (S, S12)"}.items()},
     "adherends.load_in.name": "the load-in adherend's name, words of the sentence", "adherends.load_out.name": "the load-out adherend's name",
     "adherends.load_in.ply_thickness": "one ply's thickness of the load-in adherend, for its thicknesses counted in plies",
     "adherends.load_out.ply_thickness": "one ply's thickness of the load-out adherend, for its thicknesses counted in plies",
@@ -106,6 +125,10 @@ PATH_WORDS = {
     "steps.<n>.load_out_transverse_shear_modulus": "the load-out adherend's own transverse shear modulus in that step, only where the sentence gives one for it",
     "steps.<n>.load_in_thermal_expansion": "the load-in adherend's own coefficient of thermal expansion in that step, only where the sentence gives one for it",
     "steps.<n>.load_out_thermal_expansion": "the load-out adherend's own coefficient of thermal expansion in that step, only where the sentence gives one for it",
+    "steps.<n>.load_in_layup": "the load-in adherend's own layup in that step, exactly as written, only where the sentence gives one for that step",
+    "steps.<n>.load_out_layup": "the load-out adherend's own layup in that step, exactly as written, only where the sentence gives one for that step",
+    "check.criterion": f"the criterion the plies are checked by, only where the sentence names one: {', '.join(JOINT_CRITERIA)}",
+    "check.f12_star": "the Tsai-Wu interaction term (F12*, f12*), only where the sentence writes it",
     "temperature.cure": "the temperature the joint was cured or bonded at, where it is free of stress, with its degrees: only with temperature.service, in a sentence that "
                         "works the stress of cooling from it. The change is worked out from the two, never by you",
     "temperature.service": "the temperature the joint is at when it is loaded or examined (its final, operating or service temperature), with its degrees",
@@ -200,7 +223,10 @@ def _held(joint: dict[str, Any], sentence: str = "") -> dict[str, Any]:
             if key == "name":
                 continue
             kind = kinds.get(key)
-            out[key] = f"{value:g} {system[kind][1]}" if kind and kind not in ("strain", "share", "count") and isinstance(value, (int, float)) and not isinstance(value, bool) else value
+            if key in ("library", "dataset"):
+                out["ply_from_the_library"] = True
+                continue
+            out[key] = f"{value:g} {system[kind][1]}" if kind and kind not in ("strain", "share", "count", "poisson", "layup") and isinstance(value, (int, float)) and not isinstance(value, bool) else value
         return out | ({"named": "name" in row} if "name" in kinds else {})
 
     adherends = joint.get("adherends") if isinstance(joint.get("adherends"), dict) else {}
@@ -212,8 +238,8 @@ def _held(joint: dict[str, Any], sentence: str = "") -> dict[str, Any]:
     glues = _called([name(row) for row in rows("adhesives")], sentence)
     known = lambda row, words: row | ({"called_in_the_sentence": words} if words else {})  # noqa: E731
     return {"units": joint.get("units"),
-            "adherends": {side: known(written(row, ADHEREND_KEYS), called.get(side)) for side, row in adherends.items() if isinstance(row, dict)},
-            "steps": [written(row, STEP_KEYS) for row in rows("steps")],
+            "adherends": {side: known(written(row, ADHEREND_KEYS | PLY_KEYS), called.get(side)) for side, row in adherends.items() if isinstance(row, dict)},
+            "steps": [written(row, STEP_KEYS | STEP_LAYUPS) for row in rows("steps")],
             "adhesives": [known(written(row, ADHESIVE_KEYS), words) for row, words in zip(rows("adhesives"), glues, strict=True)],
             "load": None if not isinstance(load, (int, float)) else f"{load:g} {system['N'][1]}",
             **({"shear_load": f"{shear:g} {system['N'][1]}"} if isinstance(shear := (joint.get("applied") or {}).get("shear"), (int, float)) else {}),
@@ -227,6 +253,7 @@ def _held(joint: dict[str, Any], sentence: str = "") -> dict[str, Any]:
             **({"positions": {"measured_from": axis.get("from", "load_in"),
                               **({"zero_at": f"{axis['offset']:g} {system['length'][1]}"} if isinstance(axis.get("offset"), (int, float)) else {})}}
                if isinstance(axis := joint.get("axis"), dict) and axis else {}),
+            **({"plies_checked": written(joint["check"], CHECK_KEYS)} if isinstance(joint.get("check"), dict) and joint["check"] else {}),
             "divisions": (joint.get("stations") or {}).get("divisions", 1)}
 
 
@@ -272,13 +299,15 @@ def _kind(found: tuple[str, Any, str]) -> str | None:
         return BONDLINE_KEYS[key]
     if table == "temperature":
         return TEMPERATURE_KEYS[key]
+    if table == "check":
+        return CHECK_KEYS[key]
     if table == "transverse":
         return "share" if key == "share" else "ratio"
     if key == "ply_thickness":
         return "length"
     if key in ("plastic_ratio", "failure_strain"):
         return "ratio" if key == "plastic_ratio" else "strain"
-    return {"adherends": ADHEREND_KEYS, "steps": STEP_KEYS, "adhesives": ADHESIVE_KEYS}[table][key]
+    return {"adherends": ADHEREND_KEYS | PLY_KEYS, "steps": STEP_KEYS | STEP_LAYUPS, "adhesives": ADHESIVE_KEYS}[table][key]
 
 
 # Where a name ends and what the sentence says of it begins: "Adhesive A is a film", "film FM, 0.12 mm thick", "paste (two-part)".
@@ -295,7 +324,27 @@ def _row_whole(found: tuple[Any, Any, Any], entries: list[Any]) -> bool:
     """Whether a name's own row is stated whole beside it, so the engine puts a new row there and no name of the one before is left."""
     table, index, _ = found
     paths = {entry.get("path") for entry in entries if isinstance(entry, dict)}
+    if table == "adherends" and all(f"{table}.{index}.{key}" in paths for key in ("layup", "E1", "E2", "G12", "nu12")):
+        return True  # stated by its plies (amendment 29)
     return all(f"{table}.{index}.{key}" in paths for key in (("modulus",) if table == "adherends" else ("shear_modulus", "thickness")))
+
+
+def _written_word(path: str, written: str, kind: str, sentence: str) -> tuple[str, str | None]:
+    """A layup, the side an adherend's plies end at, or a criterion as the engine takes it (amendment 29), or why it is not the sentence's."""
+    if kind == "layup":
+        return written, layup_written(written, sentence, path)
+    if kind == "face":
+        if written not in DROPPED_AT:
+            return written, f"{path} is one of {', '.join(DROPPED_AT)}, not {written!r}"
+        return written, None if dropped_side_written(sentence) else f"the sentence does not say on which side the plies end from step to step: {path} is not stated, or the plan asks"
+    named = re.sub(r"[\s-]+", "_", written.lower())
+    if named not in JOINT_CRITERIA:
+        return written, f"{path} is one of {', '.join(JOINT_CRITERIA)}, not {written!r}"
+    return named, None if CRITERION_WRITTEN[named].search(sentence) else f"the sentence does not name {named}: a criterion is stated only where it is named"
+
+
+CRITERION_WRITTEN = {"max_stress": re.compile(r"\bmax(?:imum)?[\s_-]*stress\b", re.I), "tsai_hill": re.compile(r"\btsai[\s_-]*hill\b", re.I),
+                     "tsai_wu": re.compile(r"\btsai[\s_-]*wu\b", re.I)}
 
 
 def _stated(entries: Any, sentence: str) -> tuple[list[dict[str, Any]], list[str]]:
@@ -319,6 +368,14 @@ def _stated(entries: Any, sentence: str) -> tuple[list[dict[str, Any]], list[str
                 reasons.append(f"axis.from is one of {', '.join(AXIS_ENDS)}, with no unit, not {written!r}")
             else:
                 out.append({"path": path, "value": written, "unit": None})
+            continue
+        if kind in ("layup", "face", "criterion"):
+            named, reason = _written_word(path, written, kind, sentence)
+            reason = f"{path} is written with no unit" if unit is not None else reason
+            if reason:
+                reasons.append(reason)
+            else:
+                out.append({"path": path, "value": named, "unit": None})
             continue
         if kind in ("units", None):
             if unit is not None:
@@ -345,6 +402,12 @@ def _stated(entries: Any, sentence: str) -> tuple[list[dict[str, Any]], list[str
         value, reason = _number(written, sentence, path)
         if reason:
             reasons.append(reason)
+            continue
+        if kind == "poisson":
+            if unit is not None:
+                reasons.append(f"{path} is a ratio, and takes no unit")
+            else:
+                out.append({"path": path, "value": float(value), "unit": None})
             continue
         if kind in ("alpha", "delta_T", "temperature"):
             named, reason = _degree_unit(value, unit, kind, sentence)
@@ -547,12 +610,17 @@ def _named_without_value(entries: list[dict[str, Any]], whole: bool) -> list[str
         table, index, key = stated_path(path)
         if key != "name":
             continue
-        needed = [f"{table}.{index}.{key}" for key in (("modulus", "shear_modulus") if table == "adherends" else ("shear_modulus",))]
+        needed = [f"{table}.{index}.{key}" for key in (("modulus", "shear_modulus", "layup", "E1") if table == "adherends" else ("shear_modulus",))]
         if not set(needed) & paths:
             what = f"the {index.replace('_', '-')} adherend" if table == "adherends" else f"adhesive {index}"
             reasons.append(f"{what} is named, and its {'modulus' if table == 'adherends' else 'shear modulus'} is not stated: a new one states "
                            "what it is made of, or the plan asks for it")
     return reasons
+
+
+# A question back that asks for a ply's values comes after a line on where the page has them (amendment 29), so it still ends as a question: the model only asks.
+PLY_ASKED = re.compile(r"\b(?:E1|E2|G12|nu12|ν12)\b|\bpl(?:y|ies)\b(?:'s|’s)?[^?]*\b(?:modul\w*|strengths?|constants?|properties|values?)\b", re.I)
+PLY_ON_THE_PAGE = "The joint's adherends panel can take a ply from the library."
 
 
 def check_joint_plan(raw: dict[str, Any], sentence: str, joint: dict[str, Any]) -> Checked:
@@ -563,6 +631,8 @@ def check_joint_plan(raw: dict[str, Any], sentence: str, joint: dict[str, Any]) 
     it in its words when a value is missing or cannot be read."""
     out, steps = _opened(raw, sentence, shown=shown_numbers(joint_view(sentence, joint)))
     if steps is None:
+        if out.question and PLY_ASKED.search(out.question):
+            out.question = f"{PLY_ON_THE_PAGE} {out.question}"
         return out
     planned: list[tuple[int, str, Any, str]] = []  # (step, tool, its description or its question, its quote)
     seen: set[str] = set()  # the tools of the steps before, kept or refused: a description comes first
@@ -626,7 +696,7 @@ def check_joint_plan(raw: dict[str, Any], sentence: str, joint: dict[str, Any]) 
         out.reasons.append(left)
     if len(planned) > MAX_STEPS:
         out.reasons.append(f"the plan has {len(planned)} steps; a plan has at most {MAX_STEPS}")
-    if not joint and planned and not any(tool == "describe" for _, tool, _, _ in planned):
+    if not joint and planned and "describe" not in seen:  # a description that was refused has its own reason, and is not one that was never made
         out.reasons.append("no joint is stated yet, so there is no result to answer from: describe the one the sentence states, or ask for it")
         out.asking = asks_for(joint_missing({}))
     if out.reasons:

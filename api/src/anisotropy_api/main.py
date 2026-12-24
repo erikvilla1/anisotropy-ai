@@ -4575,9 +4575,11 @@ UNSOLVABLE_JOINT = "These values do not give a finite, solvable joint. Check the
 
 
 def _joint_headline(report: dict[str, Any]) -> list[dict[str, Any]]:
-    """Each adhesive's headline numbers, for a record: its elastic limit load, the load it fails at where it is worked to it, and its
+    """Each adhesive's headline numbers, for a record: its elastic limit load, the load it fails at where it is worked to it, what
+    fails first where an adherend's strength is stated, and its
     largest shear stress under the load stated, at its failure when that load is past it, or at its elastic limit with no load."""
     return [{"name": a["name"], "elastic_limit_load": a["elastic_limit_load"], **({"elastic_limit_shear": a["elastic_limit_shear"]} if "elastic_limit_shear" in a else {}), **({"failure_load": a["failure_load"]} if "failure_load" in a else {}),
+             **({"breaks": {key: a["breaks"][key] for key in ("first", "load", "missing")}} if "breaks" in a else {}),
              "peak_shear": (a["at_load"] or (a["at_failure"] if a.get("past_failure") is not None else a["at_limit"]))["peak_shear"]} for a in report["adhesives"]]
 
 

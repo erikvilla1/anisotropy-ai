@@ -33,6 +33,7 @@ from anisotropy_api.result_questions import _height
     ("at x = 20 in / 2", "at x = 10 in"),
     ("a CTE of 5×10⁻⁶ /°C", "a CTE of 5×10^-6 /°C"),
     ("E = 1.2 x 10⁷ psi", "E = 1.2 x 10^7 psi"),
+    ("E = 10⁷ psi for both", "E = 10^7 psi for both"),
     ("a CTE of 1.3x10-6 in/in°F", "a CTE of 1.3x10^-6 in/in°F"),
 ])
 def test_a_number_is_closed_up_into_one_that_reads_one_way(written, read):
