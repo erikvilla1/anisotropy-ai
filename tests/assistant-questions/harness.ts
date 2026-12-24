@@ -37,6 +37,7 @@ import { repairAnswer, REPAIR_ROUTES, routeRepairAsk, type RepairAsk, type Repai
 import { jointAnswer, jointHelp, jointPlaceAnswer, JOINT_ROUTES, routeJointAsk, withPlaceAsked, type JointAsk } from "../../lib/joint-chat";
 import type { JointReport, JointTable } from "../../lib/joint";
 import { NO_JOINT } from "../../lib/joint-card";
+import { viewAsked } from "../../lib/work-view";
 import { NO_REPAIR } from "../../lib/repair-card";
 import { EMPTY_REPAIR } from "../../lib/repair";
 import { readRepairSuggestion, repairSuggestionLines, type RepairSuggestion } from "../../lib/repair-suggestion";
@@ -88,7 +89,7 @@ export const PAGES = ["blank", "setup", "ready", "results", "hole-settled", "hol
  * (`routeJointAsk` in `lib/joint-chat.ts`, amendment 2). Page "joint-new" is the same page with no joint stated, as a conversation about
  * one opens (amendment 31), and page "repair-new" the repair's with no repair stated (ADR-0136 amendment 10). */
 export const ALL_ROUTES = [...ROUTES, ...START_ROUTES, ...WING_ROUTES, ...REPAIR_ROUTES, ...CAD_ROUTES, ...WING_CAD_ROUTES, ...REPAIR_CAD_ROUTES,
-  ...WORKSPACE_ROUTES, ...PART_ROUTES, ...JOINT_ROUTES] as const;
+  ...WORKSPACE_ROUTES, ...PART_ROUTES, ...JOINT_ROUTES, "joint-view"] as const;
 /** The orchestrator's two calls (ADR-0191 amendment 1): a sentence listed as stages of agents ("stages"), and what a stage that waited
  * on a result does once it is there ("next"). No page takes them until the stage card is in the workspace, so they are no route of
  * `ALL_ROUTES` yet and their bank waits; `api/tests/test_orchestrator_bank.py` and the real-model run read it meanwhile. */
@@ -759,6 +760,8 @@ export function talk(question: Question, modelReads: boolean): { route: AnyRoute
       continue;
     }
     if (question.page === "joint") { // the joint's chat (joint-chat.tsx, ADR-0184 amendment 2): with a model a sentence is the API's plan
+      const view = viewAsked(text); // another view asked for and nothing else (amendment 35), with no model
+      if (view) { last = { route: "joint-view", said: said("said", `Opens ${view === "chat" ? "the chat" : view.toUpperCase()}`), routed: routeJointAsk(text, modelReads) }; continue; }
       const routed = routeJointAsk(text, modelReads);
       const shown = routed.route === "joint-plan" ? said("plan", "Planned with the joint on the page")
         : routed.route === "joint-answer" ? jointAnswer(routed.asks, JOINT_HELD.report, text)

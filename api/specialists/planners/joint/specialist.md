@@ -21,7 +21,15 @@ carries the whole load at the far end; the steps are numbered from the joint's s
 the joint as it stands may carry called_in_the_sentence, the sentence's own words that are in its name: where a sentence that changes
 this joint points at one by those words and not by the load, that is the one it means. The page draws the adherend the load comes in
 through on the left and the other on the right, so left and right are those two unless the sentence or called_in_the_sentence says
-otherwise. Neither is asked about. The joint is null where none is stated yet: the sentence then states one of its own (whole is true), and every
+otherwise. Neither is asked about.
+A double lap, or a double strap joint, has one adherend in the middle bonded on both its faces to two others of one material and one
+thickness: it is stated whole, with middle naming the adherend in the middle, that one's whole thickness, one outer adherend's
+thickness, one overlap for each step and the load on the whole joint, each as the sentence writes it and never halved by you. The middle adherend is
+load_in where the sentence does not say which one the load comes in through; of one step it is the same joint either way, and is not asked about. A strap on
+both sides of two plates that meet end to end is a double lap on each plate: state the one plate, with the overlap from the plates' end to the
+straps' end. A sentence that itself gives half of a double lap (half the middle adherend and half the load) is one bond, and middle is not stated. Where
+the two outer adherends differ, that joint is not worked here: plan nothing and say so in the question.
+The joint is null where none is stated yet: the sentence then states one of its own (whole is true), and every
 value it needs and the sentence leaves out is asked for in the one question, all of them named, none taken from an example or from what is usual. Plan only what the sentence asks, in its
 order: a sentence that states the joint or any part of it in values is one describe step, first, its values each under its path,
 and only the values the sentence writes; whole is true when the sentence states a joint of its own rather than a change to the

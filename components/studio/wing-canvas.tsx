@@ -8,6 +8,7 @@ import { nacaOutline, surfaceAt, type WingSketch } from "@/lib/cad-wing";
 import type { Handle } from "@/lib/cad-drag";
 import { HandleDots, HandleTracker, type HandleProps, type HandleView } from "./drag-handles";
 import { useCanvasSlots } from "@/components/workspace/canvas-slots";
+import type { Look } from "@/components/workspace/stage-tools";
 import { FitCamera } from "./fit-camera";
 import { PRESENTATION_MATERIAL, PresentationLighting } from "./scene-lighting";
 import { WebGLMissing, webglAvailable } from "./webgl-missing";
@@ -88,8 +89,8 @@ function WingDragged({ sketch, drag }: { sketch: WingSketch; drag: Handle }) {
  * the API read; with a change shown, the wing as changed over the wing as it is, dashed. Its sizes, spars and inner ribs have drag handles
  * (`handles`, ADR-0155 amendment 1): while one is dragged the view stays where it was and the size dragged to is drawn over the wing.
  * Not meshed: FEA meshes it. */
-export function WingCanvas({ sketch, ghost = null, handles = null, drag = null }: {
-  sketch: WingSketch; ghost?: WingSketch | null; handles?: HandleProps | null; drag?: Handle | null;
+export function WingCanvas({ sketch, ghost = null, handles = null, drag = null, look = { view: "home", n: 0 } }: {
+  sketch: WingSketch; ghost?: WingSketch | null; handles?: HandleProps | null; drag?: Handle | null; look?: Look;
 }) {
   const [webgl, setWebgl] = useState<boolean | null>(null);
   const canvas = useCanvasSlots();
@@ -140,7 +141,7 @@ export function WingCanvas({ sketch, ghost = null, handles = null, drag = null }
           {drag ? <WingDragged sketch={sketch} drag={drag} /> : null}
           {handles?.list.length ? <HandleTracker handles={handles.list} z={0} view={handleView} dots={handleDots} /> : null}
           <OrbitControls makeDefault target={[centre[0], centre[1], 0]} enableDamping={false} enabled={!hold} />
-          {canvas ? <FitCamera at={`${chord}x${span}`} view="home" min={[0, 0, -depth]} max={[chord, span, depth]} free={canvas.free} /> : null}
+          {canvas ? <FitCamera at={`${chord}x${span}|${look.view}|${look.n}`} view={look.view} min={[0, 0, -depth]} max={[chord, span, depth]} free={canvas.free} /> : null}
         </Canvas>
         {handles?.list.length ? <HandleDots handles={handles} z={0} view={handleView} dots={handleDots} /> : null}
       </div>

@@ -88,7 +88,6 @@ test.describe("pictured", () => {
     await expect(row.locator(".ws-panel-step")).toHaveText("11");
     await expect(page.getByTestId("panel-wing-history").locator(".ws-panel-step")).toHaveText("12");
     await expect(row.locator(".ws-panel-note")).toHaveText("not written");
-    await expect(page.getByTestId("tree-tab-wing-report")).toBeVisible();
     await row.getByTestId("report-write").click();
 
     // the wing goes to the server as it stands, then the report is written and opens in the middle
@@ -122,7 +121,7 @@ test.describe("pictured", () => {
     expect(named).toBe("example-straight-wing-report");
     await page.emulateMedia({ media: "print" });
     await expect(paper).toBeVisible();
-    for (const hidden of ["tree-icons", "ws-assistant", "ws-card", "ws-stage", "ws-rail"]) await expect(page.getByTestId(hidden)).toBeHidden();
+    for (const hidden of ["cv-top", "cv-foot", "ws-assistant", "ws-card", "ws-stage", "ws-rail"]) await expect(page.getByTestId(hidden)).toBeHidden();
     await expect(view.getByTestId("report-print")).toBeHidden();
     await page.screenshot({ path: `${SHOTS}/report-print.png`, fullPage: true });
     await page.emulateMedia({ media: "screen" });

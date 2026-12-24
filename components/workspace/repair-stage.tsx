@@ -2,21 +2,26 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { X } from "lucide-react";
-import { answerWords, bondWords, needsWords, panelStated, pliesLine, pliesWords, repairVerdict, sentence, shown, type RepairAnswer } from "@/lib/repair";
+import { answerWords, bondWords, needsWords, NOT_THE_STRENGTH, panelStated, pliesLine, pliesWords, repairRows, repairVerdict, shown, twoAnswersDiffer, unitText, type RepairAnswer } from "@/lib/repair";
 import {
   bondValues, legendWords, partWords, peakPart, peakSpots, PEEL_GRADIENT, plySpot, regionTitle, repairFrame, scaleTops, SHEAR_GRADIENT, type RepairPart,
 } from "@/lib/repair-model";
+import { sliceLines } from "@/lib/repair-card";
 import type { RepairMark, RepairSubject } from "@/lib/repair-chat";
 import { useModelMarks } from "./model-mark";
 import { CardVerdictLine } from "./card-verdict";
-import { DetailsToggle, Slot, useCanvasSlots, ViewMenu } from "./canvas-slots";
+import { DetailsToggle, Slot, useCanvasSlots } from "./canvas-slots";
 import { RepairModel3D, type RepairColour, type RepairLook } from "./repair-model-3d";
 import { showPanel } from "./panels/step-panel";
 import { pliesUnderWay, useRepair } from "./repair-context";
 import { AnswerBasis } from "./answer-basis";
 import { BondResults, Limits, LapTable, PliesResults, SizesTable, SliceResults } from "./repair-details";
+import { RepairBond } from "./repair-answer-card";
+import { StageHint, StageTools, ToolGroup, ToolToggles } from "./stage-tools";
 import { BondChart, ForceChart, HeldCurve, LetGoChart, LoadCurve, sliceCaption, SliceDrawing, SliceLegend } from "./repair-drawings";
 
+/** How tall the bond's graph in the band under the model is drawn. */
+const BAND = 164;
 /** Where a part's numbers stand when it is picked from the View menu or by the chat: at the top left of the view the panels leave clear,
  * under the page's name. */
 const HOME_PLACE = { left: 12, top: "calc(var(--free-t, 64px) + 4px)" };
@@ -120,59 +125,47 @@ function Answer({ answer, stale, problem }: { answer: RepairAnswer; stale: boole
   const legend = legendWords(report, values, frame, colour);
   const top = colour === "peel" ? tops.peel ?? 1 : tops.shear;
   const stress = report.units.stress;
-  const stageSwitch = slots ? (
-    <div className="cv-seg wing-stage-switch" role="group" aria-label="What the model area shows">
-      <button type="button" aria-pressed={model} onClick={() => setShown3d(true)} disabled={!sized} title={sized ? undefined : "State the panel's length and width to see it in 3D"} data-testid="repair-show-model">3D repair</button>
-      <button type="button" aria-pressed={!model} onClick={() => setShown3d(false)} data-testid="repair-show-drawings">Drawings</button>
-    </div>
-  ) : null;
-  const modelKey = (
-    <>
-      <div className="studio-legend cv-legend wing-used-legend" data-testid="repair-legend">
-        <div className="cv-legend-head"><span className="cv-legend-title">{legend.title}</span></div>
-        {values ? (
-          <>
-            <div className="studio-legend-bar" style={{ background: colour === "peel" ? PEEL_GRADIENT : SHEAR_GRADIENT }} aria-hidden="true" />
-            <div className="cv-legend-ends" aria-hidden="true">
-              {colour === "peel" ? <><span>−{shown(top)}</span><span>0</span><span>{shown(top)} {stress}</span></>
-                : <><span>0</span><span>{shown(top / 2)}</span><span>{shown(top)} {stress}</span></>}
-            </div>
-          </>
-        ) : null}
-        <div className="cv-legend-note">{legend.note}</div>
-      </div>
-      <ViewMenu summary={["3D repair", values ? colour : "", inside ? "see-through" : ""].filter(Boolean).join(" · ")}>
-        <div className="studio-controls cv-controls wing-model-controls" data-testid="repair-model-controls">
-          <span className="wing-control-row"><span>Look from</span>
-            <span className="cv-seg">
-              <button type="button" aria-pressed={look.view === "home"} onClick={() => setLook((v) => ({ view: "home", n: v.n + 1 }))} data-testid="repair-look-home">The repair</button>
-              <button type="button" aria-pressed={look.view === "top"} onClick={() => setLook((v) => ({ view: "top", n: v.n + 1 }))} data-testid="repair-look-top" title="The whole panel from above">Above</button>
-              <button type="button" aria-pressed={look.view === "section"} onClick={() => setLook((v) => ({ view: "section", n: v.n + 1 }))} data-testid="repair-look-section"
-                title="Square on to the cut along the load, where the bond is coloured">The cut</button>
-            </span></span>
-          {values ? (
-            <span className="wing-control-row"><span>Colour</span>
-              <span className="cv-seg">
-                <button type="button" aria-pressed={colour === "shear"} onClick={() => setColour("shear")} data-testid="repair-colour-shear">Shear</button>
-                <button type="button" aria-pressed={colour === "peel"} onClick={() => setColour("peel")} data-testid="repair-colour-peel" disabled={tops.peel === null}
-                  title={tops.peel === null ? "The hand calculation has no peel: solve the slice for it" : "The bond's peel stress"}>Peel</button>
-              </span></span>
-          ) : null}
-          <span className="wing-control-row"><span>Show</span>
-            <span className="cv-seg">
-              <button type="button" aria-pressed={inside} onClick={() => setInside((v) => !v)} data-testid="repair-inside" title="Set the patch and cover aside to see the adhesive and the steps">See through the patch</button>
-            </span></span>
-          <label className="wing-control-row" htmlFor="repair-part-pick"><span>Part</span>
-            <select id="repair-part-pick" value={picked ? String(picked.part.region) : ""} data-testid="repair-part-pick"
-              onChange={(e) => (e.target.value === "" ? setPicked(null) : pick({ region: Number(e.target.value), point: null }))}>
+  const stageTools = (
+    <StageTools testId="repair-model-controls">
+      <ToolGroup label="What the model area shows" value={model ? "model" : "drawings"} onPick={(id) => setShown3d(id === "model")} items={[
+        { id: "model", label: "3D repair", disabled: !sized, title: sized ? undefined : "State the panel's length and width to see it in 3D", testId: "repair-show-model" },
+        { id: "drawings", label: "Drawings", testId: "repair-show-drawings" }]} />
+      {model ? (
+        <>
+          {values ? <ToolGroup label="What colours the bond" value={colour} onPick={setColour} items={[
+            { id: "shear", label: "Shear", testId: "repair-colour-shear" },
+            { id: "peel", label: "Peel", disabled: tops.peel === null, title: tops.peel === null ? "The hand calculation has no peel: solve the slice for it" : "The bond's peel stress", testId: "repair-colour-peel" }]} /> : null}
+          <ToolToggles label="How it is drawn" items={[{ id: "inside", label: "See through the patch", title: "Set the patch and cover aside to see the adhesive and the steps", on: inside, onToggle: () => setInside((v) => !v), testId: "repair-inside" }]} />
+          <ToolGroup label="Look from" value={null} onPick={(view) => setLook((v) => ({ view, n: v.n + 1 }))} items={[
+            { id: "home", label: "Iso", title: "The repair", testId: "repair-look-home" }, { id: "section", label: "Side", title: "Square on to the cut along the load, where the bond is coloured", testId: "repair-look-section" },
+            { id: "top", label: "Top", title: "The whole panel from above", testId: "repair-look-top" }]} />
+          <label className="st-pick"><span className="sr-only">Part</span>
+            <select value={picked ? String(picked.part.region) : ""} data-testid="repair-part-pick" onChange={(e) => (e.target.value === "" ? setPicked(null) : pick({ region: Number(e.target.value), point: null }))}>
               <option value="">Pick a part</option>
               {report.regions.map((g, i) => <option key={i} value={i}>{regionTitle(g)}</option>)}
             </select></label>
-        </div>
-      </ViewMenu>
-      <p className="cv-legend-note wing-model-hint">Drag to turn the repair, scroll to zoom. Click a ply or the adhesive for its numbers.</p>
-    </>
+        </>
+      ) : null}
+    </StageTools>
   );
+  const modelKey = (
+    <div className="st-key" data-testid="repair-legend">
+      <div className="part-field-legend-t">{legend.title}</div>
+      {values ? (
+        <>
+          <div className="studio-legend-bar" style={{ background: colour === "peel" ? PEEL_GRADIENT : SHEAR_GRADIENT }} aria-hidden="true" />
+          <div className="cv-legend-ends" aria-hidden="true">
+            {colour === "peel" ? <><span>−{shown(top)}</span><span>0</span><span>{shown(top)} {stress}</span></>
+              : <><span>0</span><span>{shown(top / 2)}</span><span>{shown(top)} {stress}</span></>}
+          </div>
+        </>
+      ) : null}
+      <div className="part-field-legend-n">{legend.note}</div>
+    </div>
+  );
+  // the bond's graph in the band under the model: the hand calculation's shear, and the solved slice's shear and peel once it is solved
+  const bondLines = fresh ? sliceLines(fresh) : null;
+  const differ = fresh ? twoAnswersDiffer(fresh) : null;
   return (
     <div className={`wing-stage ${model ? "wing-model-stage" : "wing-canvas"} repair-canvas`} data-testid="repair-stage" data-state={stale ? "stale" : "current"} data-shows={model ? "model" : "drawings"}>
       {model ? (
@@ -183,25 +176,23 @@ function Answer({ answer, stale, problem }: { answer: RepairAnswer; stale: boole
           <figure className="wing-figure">
             <h3>The slice through the repair</h3>
             <SliceDrawing report={report} views={views} />
+            <SliceLegend report={report} />
           </figure>
           <figure className="wing-figure">
             <h3>The adhesive&apos;s stresses along the bond</h3>
             <BondChart report={report} views={views} slice={slice} stale={solveStale} />
           </figure>
+          {sized ? null : <p className="band-note" data-testid="repair-panel-needed">The 3D view needs the panel&apos;s length and width: say them in the chat. The hand calculation does not use them.</p>}
+          <p className="band-note" data-testid="repair-slice-caption">{sliceCaption(report, views)} The chart stands under it on the same scale.</p>
         </div>
       )}
       <Slot name="view">
-        <div className="cv-model-words wing-card-views" data-testid="repair-card-views">
-          {stageSwitch}
-          {model ? modelKey : (
-            <>
-              <SliceLegend report={report} />
-              {sized ? null : <p data-testid="repair-panel-needed">The 3D view needs the panel&apos;s length and width: say them in the chat. The hand calculation does not use them.</p>}
-              <p data-testid="repair-slice-caption">{sliceCaption(report, views)} The chart stands under it on the same scale.</p>
-            </>
-          )}
+        <div className="st-view" data-testid="repair-card-views">
+          {stageTools}
+          {model ? modelKey : null}
         </div>
       </Slot>
+      {model ? <StageHint>Drag to turn, scroll to zoom, click a part for its numbers</StageHint> : null}
       {pickedWords && picked ? (
         <Slot name="over">
           <div className="studio-panel studio-readout cv-readout wing-part-readout" data-testid="repair-part" data-part={report.regions[picked.part.region]?.name ?? ""}
@@ -216,49 +207,52 @@ function Answer({ answer, stale, problem }: { answer: RepairAnswer; stale: boole
           </div>
         </Slot>
       ) : null}
-      {/* the verdict under the project's stages (results plan, slice 2), from the most complete run made for the repair as it is; the
-          hand calculation's answer in full opens the details */}
-      <Slot name="project">
-        <AnswerBasis lines={basis} />
-        <CardVerdictLine stale={stale} verdict={repairVerdict(report, { slice: solveStale ? null : slice, bond: bondStale ? null : run, plies: pliesStale ? null : carried })} />
-      </Slot>
+      {/* the verdict (results plan, slice 2), from the most complete run made for the repair as it is, its values and what can be run next */}
       <Slot name="answer">
-        <section className="wing-answer cv-answer-short" data-testid="repair-answer">
+        <section className="band-answer" data-testid="repair-answer">
           {problem ? <p className="studio-alert" role="alert">{problem} The results shown are for the last repair that could be worked.</p> : null}
-          {slice ? (
-            <p className="cv-answer-note" data-testid="repair-slice-short">{solveStale ? "The slice was solved for the repair as it was. Solve it again for this one."
-              : `Solved slice: ${sentence(solve?.headline ?? "")}`}</p>
-          ) : (
-            <p className="cv-answer-note" data-testid="repair-slice-short">{needs.length ? needsWords(needs) : "The slice is not solved yet: it adds the peel stress and each ply's stresses."}</p>
-          )}
+          <AnswerBasis lines={basis} />
+          <CardVerdictLine stale={stale} verdict={repairVerdict(report, { slice: fresh, bond: bondStale ? null : run, plies: pliesStale ? null : carried })} />
+          <dl className="band-rows" data-testid="repair-rows">{repairRows(report, fresh, false).map((r) => <div key={r.is}><dt>{r.is}</dt><dd>{r.value}</dd></div>)}</dl>
+          {slice && solveStale ? <p className="band-note" data-testid="repair-slice-short">The slice was solved for the repair as it was. Solve it again for this one.</p>
+            : !slice && needs.length ? <p className="band-note" data-testid="repair-slice-short">{needsWords(needs)}</p> : null}
           {solveProblem ? <p className="studio-alert" role="alert">{solveProblem}</p> : null}
           {runWords ? (
-            <p className="cv-answer-note" data-testid="repair-bond-short">{bondStale ? "The bond was followed for the repair as it was. Follow it again for this one."
+            <p className="band-note" data-testid="repair-bond-short">{bondStale ? "The bond was followed for the repair as it was. Follow it again for this one."
               : `Bond followed: ${runWords.card}`}</p>
           ) : null}
           {bondProblem ? <p className="studio-alert" role="alert" data-testid="repair-bond-problem-here">{bondProblem}</p> : null}
           {plies && carriedLine ? (
             carriedLine.alert ? <p className="studio-alert" role="alert" data-testid="repair-plies-short">{carriedLine.text}</p>
-              : <p className="cv-answer-note" data-testid="repair-plies-short">{carried && pliesStale ? "The repair was carried as it was. Carry it again for this one."
+              : <p className="band-note" data-testid="repair-plies-short">{carried && pliesStale ? "The repair was carried as it was. Carry it again for this one."
                 : carried ? `Carried with the plies damaging: ${pliesWords(carried).card}` : carriedLine.text}</p>
           ) : null}
           {pliesProblem ? <p className="studio-alert" role="alert" data-testid="repair-plies-problem-here">{pliesProblem}</p> : null}
-          <div className="cv-answer-actions">
+          <div className="band-actions">
             {!slice || solveStale ? (
               can ? <button type="button" className="studio-text-button" onClick={() => void solveSlice()} disabled={solving} data-testid="repair-solve-here">{solving ? "Solving the slice…" : slice ? "Solve the slice again" : "Solve the slice"}</button>
                 : needs.length ? <button type="button" className="studio-text-button" onClick={() => showPanel("repair-solve")}>What it needs</button> : null
             ) : null}
             {canFollow && (!run || bondStale) ? (
-              <button type="button" className="studio-text-button" onClick={() => void followBond()} disabled={following} data-testid="repair-bond-here">
-                {following ? "Following the bond…" : run ? "Follow the bond again" : "Follow the bond until it lets go"}</button>
+              <button type="button" className="studio-text-button" onClick={() => void followBond()} disabled={following} title="Follow the bond until it lets go" data-testid="repair-bond-here">
+                {following ? "Following the bond…" : run ? "Follow the bond again" : "Follow the bond"}</button>
             ) : null}
             {canCarry && (!carried || pliesStale) ? (
-              <button type="button" className="studio-text-button" onClick={() => void carryPlies()} disabled={carryingNow} data-testid="repair-plies-here">
-                {carryingNow ? "Carrying the repair…" : plies ? "Carry the repair again" : "Carry it until it cannot hold the load"}</button>
+              <button type="button" className="studio-text-button" onClick={() => void carryPlies()} disabled={carryingNow} title="Carry the repair, its plies damaging, until it cannot hold the load" data-testid="repair-plies-here">
+                {carryingNow ? "Carrying the repair…" : plies ? "Carry the repair again" : "Carry the repair"}</button>
             ) : null}
             {slots ? <DetailsToggle open={slots.details} onToggle={slots.setDetails} /> : null}
           </div>
+          {report.lap.answer?.elastic_limit_load !== undefined ? <p className="band-note" data-testid="repair-not-strength">{NOT_THE_STRENGTH}</p> : null}
         </section>
+      </Slot>
+      <Slot name="chart">
+        {views.lap || fresh ? (
+          <figure className="band-plot" data-testid="repair-bond-graph">
+            <figcaption><span>{fresh ? "Shear and peel in the bond" : "Shear in the bond"}, {unitText(stress)}</span></figcaption>
+            <RepairBond worked={{ report, views, repair: answer.repair }} slice={bondLines} tall={BAND} testId="repair-chart" />
+          </figure>
+        ) : null}
       </Slot>
       <Slot name="details">
         <section className="studio-panel wing-answer" data-testid="repair-answer-full">
@@ -315,6 +309,7 @@ function Answer({ answer, stale, problem }: { answer: RepairAnswer; stale: boole
         </section>
         <section className="studio-panel">
           <h3>What these numbers are not</h3>
+          {differ ? <p data-testid="repair-two-differ">{differ}</p> : null}
           <Limits />
         </section>
       </Slot>

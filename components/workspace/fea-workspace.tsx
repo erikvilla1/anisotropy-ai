@@ -22,10 +22,9 @@ import { TensionScreen } from "./tension-screen";
 import { CanvasShell, type Stage } from "./canvas-shell";
 import { isActive, putProject } from "@/lib/studio-api";
 import { shownResults } from "@/components/studio/use-coupon-run";
-import { MODEL_TREE } from "@/lib/model-tree";
 import { stillUnset, unsetName } from "@/lib/stated-unset";
 import { labelOf } from "@/lib/studio-chat";
-import { unitsOf } from "@/lib/studio-form";
+import { unitsOf, unitWords } from "@/lib/studio-form";
 import { ReportsProvider } from "./report-row";
 import { ReportView } from "./report-view";
 
@@ -65,11 +64,13 @@ function FeaColumns({ apiBaseUrl, onSwitch }: { apiBaseUrl: string; onSwitch: (t
     <ReportsProvider apiBaseUrl={apiBaseUrl} project={isUuid(project.id) ? project.id : null} offered={!blank && !imported.open && !past.open && allTests && !isTow(form)}
       keep={() => putProject(apiBaseUrl, project.id, uploadOf(project))}>
     <CanvasShell
+      badge={imported.open || past.open || !run.fields ? null : "Solved"}
+      foot={blank || imported.open || past.open ? null : `Units ${unitWords(unitsOf(form))}`}
       // CAD holds a coupon or a plate, not a tow, a past analysis or a model brought in as a file (ADR-0154)
       views={{ here: "fea", cad: isTow(form) || imported.open || past.open ? undefined : workspace("cad").href, current: project.id, apiBaseUrl }}
-      // a run's results close the tree once, so the model has the room (ADR-0111 amendment 3); an imported model or a past run does not
+      // an imported model and a past run have their own results
       results={Boolean(run.fields) && !imported.open && !past.open}
-      blankTabs={blank ? MODEL_TREE.map((t) => ({ id: t.id, title: t.title })) : []}
+      blank={blank}
       status={<ProjectStatus blank={blank} />}
       stages={blank || imported.open || past.open ? [] : stagesOf(run)}
       kind={project.analysis === "none" ? workspace("fea").title : `${workspace("fea").title} · ${feaKind(project.analysis).title}`}

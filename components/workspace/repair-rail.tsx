@@ -57,7 +57,7 @@ function RepairNumber({ field }: { field: RepairField }) {
       <label htmlFor={id}>{field.label}{field.optional ? <small> optional</small> : null}</label>
       <span className="wing-input">
         <input id={id} type="text" inputMode={field.list ? "text" : "decimal"} autoComplete="off" value={text} onChange={(e) => typed(e.target.value)}
-          aria-invalid={bad ? true : undefined} data-testid={id} />
+          aria-invalid={bad ? true : undefined} placeholder={field.optional ? "optional" : "not given"} data-needed={!field.optional} data-testid={id} />
         {unit ? <span className="wing-unit">{unit}</span> : null}
       </span>
       {bad ? <span className="studio-hint wing-bad" role="alert">{bad}</span> : field.hint ? <span className="studio-hint">{field.hint}</span> : null}

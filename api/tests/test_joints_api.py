@@ -181,6 +181,11 @@ def test_the_pages_fixtures_are_what_the_api_answers_today():
     cases += [("example-cooled", {**laid, "applied": {"load": 250}, "temperature": {"cure": 120, "service": -20}}),
               ("example-cooled-alone", {**laid, "adhesives": [{**example["adhesives"][0], "plastic_strain": 0.12}], "temperature": {"cure": 120, "service": -20}}),
               ("example-cooled-past", {**laid, "applied": {"load": 250}, "temperature": {"change": -600}})]
+    # and a double lap stated whole, with a longer overlap, and a double strap joint in two steps (amendment 34)
+    double = {"units": "mm-MPa", "middle": "load_in", "adherends": {"load_in": {"name": "inner plate", "modulus": 70000}, "load_out": {"name": "outer plates", "modulus": 70000}},
+              "steps": [{"length": 40, "load_in_thickness": 6, "load_out_thickness": 3}], "adhesives": [{"shear_modulus": 800, "thickness": 0.2, "shear_strength": 35}], "applied": {"load": 600}}
+    cases += [("double-lap", double), ("double-lap-longer", {**double, "steps": [{**double["steps"][0], "length": 50}]}),
+              ("double-strap", {**double, "middle": "load_out", "steps": [{"length": 15, "load_in_thickness": 3, "load_out_thickness": 4}, {"length": 15, "load_in_thickness": 1.5, "load_out_thickness": 8}]})]
     for name, joint in cases:
         stored = json.loads((root / "tests" / "fixtures" / "joint" / f"{name}.json").read_text(encoding="utf-8"))
         body = client.post(ENDPOINT, json={"joint": joint}).json()

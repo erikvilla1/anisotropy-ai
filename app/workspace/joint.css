@@ -1,14 +1,10 @@
 /* The bonded joint's page (ADR-0184). It takes the wing's stage classes and the repair's drawings (repair.css); what is here is the
  * joint's own: its side view and what the answer leaves out. */
 
-.joint-svg .joint-load-in { fill: #3d423d; stroke: #a9aea9; stroke-width: 0.8; }
-.joint-svg .joint-load-out { fill: transparent; stroke: #f2f2f2; stroke-width: 1.2; }
-.joint-svg .joint-bondline { stroke: #f2f2f2; stroke-width: 2.5; }
 
 .joint-scope { font-size: 13px; line-height: 1.45; color: #c9cec9; }
 .joint-scope p { margin: 0 0 4px; }
 .joint-scope ul { margin: 0; padding-left: 18px; }
-.joint-canvas .joint-scope { max-width: 1100px; margin: 0 auto; width: 100%; }
 
 .joint-step, .joint-adhesive { margin-bottom: 10px; }
 .joint-own-moduli > summary { cursor: pointer; font-size: 12px; color: #a9aea9; margin: 2px 0 6px; }
@@ -19,22 +15,46 @@
 .studio-table.joint-fit thead th[scope="colgroup"] { text-align: left; border-bottom: 1px solid #424242; }
 .studio-table.joint-fit td { white-space: nowrap; }
 
-/* the joint's solid model as solved (ADR-0231 amendment 5): the view in a frame of its own in the page's column, the Display and View
-   menus and the legend over its top left as the part's field view has them, the setup's words over its top right */
-.joint-solid-frame { position: relative; height: min(62vh, 560px); min-height: 380px; border: 1px solid var(--line); border-radius: 12px; overflow: hidden;
-  background: radial-gradient(120% 90% at 50% 30%, #14161b 0%, #0b0c0f 70%); }
-.joint-solid-frame .joint-solid { position: absolute; inset: 0; height: 100%; border: 0; border-radius: 0; background: transparent; }
-.joint-solid-over { left: 12px; top: 12px; }
-.joint-solid-toggle[aria-pressed="false"] { color: var(--muted); }
-.joint-solid-toggle[aria-pressed="true"] { border-color: #5a5d66; }
-.joint-solid-legend .part-field-legend-n { max-width: 200px; }
-.joint-solid-over .part-field-tools { flex-wrap: wrap; }
-.joint-solid-parts { list-style: none; margin: 8px 0 0; padding: 8px 0 0; border-top: 1px solid var(--line); font-size: 11.5px; color: var(--muted); display: grid; gap: 3px; }
+/* the joint's solid model as solved (ADR-0231 amendment 5), over the whole of the model's area (ADR-0227 amendment 2): its tools and its key
+   at the top left, the setup's words at the bottom left */
+.joint-solid-stage, .joint-solid-stage > .joint-solid { position: absolute; inset: 0; }
+.joint-solid-stage > .joint-solid { height: 100%; border: 0; border-radius: 0; background: transparent; }
+.joint-solid-parts { list-style: none; margin: 0; padding: 0; font-size: 11.5px; color: var(--muted); display: grid; gap: 3px; }
 .joint-solid-parts i { display: inline-block; width: 10px; height: 10px; margin-right: 7px; border-radius: 2px; }
-.joint-solid-legend { max-width: 220px; }
-.joint-solid-setup { display: grid; gap: 4px; margin-top: 8px; font-size: 12px; line-height: 1.45; color: var(--muted); }
+.joint-solid-setup { position: absolute; z-index: 2; left: 202px; bottom: 10px; max-width: min(48%, 460px); display: grid; gap: 3px; font-size: 12px; line-height: 1.4; color: var(--muted); pointer-events: none; }
 .joint-solid-setup p { display: flex; gap: 8px; margin: 0; }
 .joint-solid-setup i { flex: none; width: 8px; height: 8px; margin-top: 5px; border-radius: 50%; }
 .joint-solid-setup b { color: var(--text); font-weight: 500; }
-.joint-beside-key { display: flex; flex-wrap: wrap; gap: 4px 14px; }
 .joint-check-words { margin: 6px 0 0; padding-left: 18px; font-size: 12.5px; line-height: 1.5; color: #c9cec9; }
+@media (max-width: 899px), (max-height: 760px) { .joint-solid-setup { display: none; } }
+
+/* the joint in CAD (ADR-0184 amendment 35): its sizes written over the model, and the card one is changed in */
+.joint-sizes { position: absolute; inset: 0; width: 100%; height: 100%; overflow: hidden; pointer-events: none; }
+.joint-sizes .size-line { fill: none; stroke: #d6d8dc; stroke-width: 1.4; }
+.joint-sizes .size-tie { fill: none; stroke: #9a9ea6; stroke-width: 0.9; opacity: 0.75; }
+.joint-sizes .size-head { fill: #d6d8dc; }
+.joint-sizes .size-box { fill: #0f1012; stroke: #3a3d43; }
+.joint-sizes .size-text { fill: #f2f2f2; font: 500 12.5px var(--font); font-variant-numeric: tabular-nums; }
+.joint-sizes .size-line.size-hot { stroke: #ffa13d; stroke-width: 2; }
+.joint-sizes .size-box.size-hot { stroke: #ffa13d; }
+.cad-scale { margin: 0; font-size: 12px; color: #a0a0a0; }
+.cad-size-read { cursor: default; }
+.cad-size-name { color: var(--muted); }
+.cad-size-value { justify-self: end; padding-right: 0; color: var(--cv-value, var(--text)); font-variant-numeric: tabular-nums; }
+.cad-size-value[data-given=false] { color: var(--cv-load, #ffa13d); }
+.size-pick { display: flex; justify-content: space-between; align-items: center; gap: 12px; font-size: 13.5px; }
+.cv-shell .cv-card .size-pick select { min-width: 0; max-width: 170px; height: 28px; margin-left: -4px; padding: 0 2px; border: 1px solid transparent; border-radius: 6px; background: transparent; color: #a0a0a0; font: inherit; cursor: pointer; }
+.cv-shell .cv-card .size-pick select:is(:hover, :focus-visible) { border-color: var(--cv-line-2, #363636); color: var(--text); }
+.size-pick option { background: #191919; color: var(--text); }
+.size-pick output { font-weight: 500; color: var(--text); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.size-slider { width: 100%; height: 28px; margin: 4px 0 6px; accent-color: #d9d9d9; cursor: pointer; }
+.size-card .band-rows { margin: 0; padding-top: 10px; border-top: 1px solid var(--cv-hair); transition: opacity 120ms; }
+.size-card .band-rows[data-working=true] { opacity: 0.45; }
+.size-use { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.size-use button { min-height: 32px; padding: 0 13px; border: 1px solid #3a3a3a; border-radius: 999px; background: none; color: var(--text); font: inherit; font-size: 13px; cursor: pointer; }
+.size-use button:hover:not(:disabled) { border-color: #6a6a6a; }
+.size-use .size-use-first { border-color: #ececec; background: #ececec; color: #111; font-weight: 500; }
+.size-use button:disabled { opacity: 0.5; cursor: default; }
+@media (max-width: 899px) { .size-use button { min-height: 40px; } .cv-shell .cv-card .size-pick select { height: 36px; font-size: 16px; } }
+.chat-act { scroll-margin: 28px 0; display: flex; gap: 8px; align-items: flex-start; margin: 0; font-size: 13px; line-height: 1.5; color: #a0a0a0; }
+.chat-act svg { flex: none; margin-top: 3px; }

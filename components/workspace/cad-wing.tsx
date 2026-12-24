@@ -5,12 +5,14 @@ import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import { ArrowRight, Check, Plus, X } from "lucide-react";
 import { markedRows } from "@/lib/cad-shape";
-import { lengthText, percentText, sizeOf, summaryRows, summaryWords, typedAt, typedChange, wingApplicable, wingDragChange, wingHandles, wingJudgedWords, wingSendHeld,
+import { lengthText, percentText, sizeOf, summaryRows, typedAt, typedChange, wingApplicable, wingDragChange, wingHandles, wingJudgedWords, wingSendHeld,
   wingSketch, wingWords, type WingRib, type WingShapeChange, type WingShapeMap, type WingSize } from "@/lib/cad-wing";
+import { unitsOf } from "@/lib/wing";
 import { WING_HREF, workspace } from "@/lib/workspaces";
 import { ProjectTalk } from "./conversation";
 import { CanvasShell } from "./canvas-shell";
 import { Slot, useCanvasSlots } from "./canvas-slots";
+import { LookFrom, StageHint, StageTools, type Look } from "./stage-tools";
 import { WingCadChat } from "./cad-wing-chat";
 import { useWingCad, WingCadProvider } from "./cad-wing-context";
 import { ValueBox } from "./cad-value-box";
@@ -54,8 +56,9 @@ function WingCadColumns() {
   const { apiBaseUrl, project, kept, wing, setValue } = useWing();
   return (
     <CanvasShell
+      foot={unitsOf(wing) === "US" ? "Units in, lb, ksi" : "Units m, N, MPa"}
+      note="A change is shown first and made when you apply it."
       views={{ here: "cad", fea: WING_HREF, current: kept ? project.id : null, apiBaseUrl }}
-      keepTree
       kind={`${workspace("cad").title} · Wing`}
       title={<input type="text" aria-label="Wing name" value={typeof wing.title === "string" ? wing.title : ""} placeholder="Untitled wing" onChange={(e) => setValue("title", e.target.value)} data-testid="project-name" />}
       status={<WingCadStatus />}
@@ -264,9 +267,11 @@ function RibRow({ rib, unit, disabled, send }: { rib: WingRib; unit: string; dis
 export function WingCadStage() {
   const { shape, preview, problem, reading, stage, busy } = useWingCad();
   const canvas = useCanvasSlots();
+  const [look, setLook] = useState<Look>({ view: "home", n: 0 });
   const now = wingSketch(shape);
   const after = preview ? wingSketch(preview.shape) : null;
   const shown = after ?? now;
+  const worked = shape?.summary ? summaryRows(shape.summary, shape.summary) : []; // the hand calculation of the wing as it is, a row a value
   // the handles stand on the wing drawn: the change shown, or the wing as it is (ADR-0155 amendment 1)
   const base = preview ? preview.shape : shape;
   const { props: handles, dragged, said } = useHandles(base && shown ? wingHandles(base, shown) : [], busy, async (handle, value) => {
@@ -278,17 +283,19 @@ export function WingCadStage() {
       {shown && shape ? (
         <div className="studio-panel" data-testid="cad-part" data-preview={after ? "shown" : "none"} data-dragging={dragged?.key ?? "none"}>
           {canvas ? null : <h3>The wing</h3>}
-          <WingCanvas sketch={shown} ghost={after ? now : null} handles={handles} drag={dragged} />
-          <Slot name="view">
-            <div className="cv-model-words" data-testid="cad-part-card">
-              <h3>The wing <span className="studio-badge">straight wing</span></h3>
-              <p className="studio-muted" data-testid="cad-part-words">{wingWords(preview?.shape ?? shape)}</p>
-              {summaryWords(shape.summary) ? <p className="studio-hint" data-testid="cad-part-summary">Hand calculation: {summaryWords(shape.summary)}</p> : null}
-              {after ? <p className="studio-hint">Dashed: the wing as it is now.</p>
-                : handles ? <p className="studio-hint" data-testid="cad-handles-hint">Drag a dot to change a size, a spar or a rib.</p> : null}
+          <WingCanvas sketch={shown} look={look} ghost={after ? now : null} handles={handles} drag={dragged} />
+          <Slot name="view"><div className="st-view"><StageTools><LookFrom setLook={setLook} /></StageTools></div></Slot>
+          <Slot name="answer">
+            <div className="band-answer" data-testid="cad-part-card">
+              <h2>A straight wing</h2>
+              <p className="band-note" data-testid="cad-part-words">{wingWords(preview?.shape ?? shape)}</p>
+              {!after && worked.length ? <dl className="band-rows" data-testid="cad-part-summary">{worked.map((r) => <div key={r.label}><dt>{r.label}</dt><dd>{r.before}</dd></div>)}</dl> : null}
+              <WingChangeCard />
               {said ? <p className="studio-field-error" role="alert" data-testid="cad-drag-refused">{said}</p> : null}
             </div>
           </Slot>
+          {after ? <StageHint>Dashed: the wing as it is now</StageHint>
+            : <StageHint><span data-testid="cad-handles-hint">{handles ? "Drag a dot to change a size, a spar or a rib" : "Drag to turn, scroll to zoom"}</span></StageHint>}
         </div>
       ) : (
         <div className="studio-empty" data-testid="cad-empty">
@@ -297,7 +304,7 @@ export function WingCadStage() {
           {shape && !reading ? <p>Give it a half span, a chord and its spars under Sizes, or tell the assistant.</p> : null}
         </div>
       )}
-      <Slot name="answer"><WingChangeCard /></Slot>
+      {shown && shape ? null : <Slot name="answer"><WingChangeCard /></Slot>}
     </section>
   );
 }

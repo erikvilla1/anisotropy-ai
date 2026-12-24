@@ -21,6 +21,11 @@ of a joint that is the same on both sides of that face, or a joint backed agains
 face is held along the joint (u_x = 0) and one line of it at mid-width across the width (u_y = 0). The load-in adherend's end
 face is pulled by a uniform traction that adds up to the load per unit width.
 
+A double lap (ADR-0231 amendment 6) is the same on both sides of the middle plane of the adherend in its middle, so half of it is
+built and that plane is the face held. `held` names that adherend. Where it is the load-in one the half is built turned end for
+end (`SolidJoint.turned`), the load-in adherend as the lower one, and `solve_joint` gives the answer back along the table's own x
+and by the table's own names; the load-in adherend's end is then the one held along the joint and the load-out one's is pulled.
+
 The answer. The held end's force; along the bond, at every column of adhesive bricks, the shear stress (minus tau_xz, positive
 as a tension load passes into the load-out adherend) and the peel stress (sigma_z) averaged through the bondline's thickness
 and across the width, with the largest and smallest values at any integration point of the column; and the largest shear and
@@ -44,7 +49,7 @@ no Poisson's ratio, so each is stated here, and a missing or impossible value is
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 import numpy as np
@@ -102,10 +107,13 @@ class SolidJoint:
     lead_m: float | None = None  # each adherend alone beyond the joint; three times the joint's greatest thickness when not stated
     gap_m: float | None = None  # how far a ply end and its tread's adhesive stop short of the riser; the adhesive's thickness when not stated
     assumptions: str = "full"  # "full": three isotropic solids; "hand": the hand-worked model's assumptions on the same mesh
+    held: str = "load_out"  # the adherend whose lower face is held through the thickness: the one in the middle of a double lap, half of it
 
     def __post_init__(self):
         if not self.steps:
             raise SolidJointError("A joint needs at least one step")
+        if self.held not in ("load_out", "load_in"):
+            raise SolidJointError(f"The adherend held through the thickness must be load_out or load_in, got {self.held!r}")
         if self.assumptions not in ASSUMPTIONS:
             raise SolidJointError(f"The model's assumptions must be one of {', '.join(ASSUMPTIONS)}, got {self.assumptions!r}")
         for number, (length, out, out_modulus, inn, in_modulus) in enumerate(self.steps, 1):
@@ -141,6 +149,11 @@ class SolidJoint:
             if value is not None:
                 _positive(value, name)
 
+    def turned(self) -> "SolidJoint":
+        """The same joint read from its other end, where the load-out adherend is the one the load comes in through."""
+        return replace(self, steps=tuple((length, inn, in_modulus, out, out_modulus) for length, out, out_modulus, inn, in_modulus in reversed(self.steps)),
+                       poisson_load_in=self.poisson_load_out, poisson_load_out=self.poisson_load_in, held="load_in" if self.held == "load_out" else "load_out")
+
     @property
     def gap(self) -> float:
         return self.gap_m if self.gap_m is not None else self.adhesive_thickness_m
@@ -174,7 +187,8 @@ def solid_joint(joint: Joint, adhesive: int, load_n_per_m: float, width_m: float
     stated = joint.adhesives[adhesive][1]
     steps = tuple((s.length_m, s.outer_thickness_m, s.outer_modulus_pa, s.inner_thickness_m, s.inner_modulus_pa) for s in joint.steps)
     return SolidJoint(steps=steps, adhesive_shear_modulus=stated.shear_modulus_pa, adhesive_thickness_m=stated.thickness_m, load_n_per_m=load_n_per_m,
-                      width_m=width_m, poisson_load_in=poisson_load_in, poisson_load_out=poisson_load_out, poisson_adhesive=poisson_adhesive, **mesh)
+                      width_m=width_m, poisson_load_in=poisson_load_in, poisson_load_out=poisson_load_out, poisson_adhesive=poisson_adhesive,
+                      held=joint.middle or "load_out", **mesh)
 
 
 # --- the mesh ---------------------------------------------------------------------------------------------------------
@@ -452,6 +466,8 @@ def bond_profile(joint: SolidJoint, mesh: SolidMesh, stress: np.ndarray) -> tupl
 def solve_joint(joint: SolidJoint, workdir: Path | str, ccx: str | Path | None = None, timeout_s: float = 1800.0, threads: int = 1,
                 job: str = "joint-solid") -> SolidJointResult:
     """Write the deck, solve it in CalculiX and read the answer."""
+    if joint.held == "load_in":  # half a double lap with the load-in adherend in its middle: built turned, answered as stated
+        return turned_back(joint, solve_joint(joint.turned(), workdir, ccx=ccx, timeout_s=timeout_s, threads=threads, job=job))
     workdir = Path(workdir)
     workdir.mkdir(parents=True, exist_ok=True)
     mesh = build_mesh(joint)
@@ -469,6 +485,21 @@ def solve_joint(joint: SolidJoint, workdir: Path | str, ccx: str | Path | None =
                             largest_shear=(largest_shear.shear_largest, largest_shear.x_m), largest_peel=(largest_peel.peel_largest, largest_peel.x_m),
                             elements={name: mesh.count(name) for name in REGIONS}, nodes=len(mesh.nodes), solve=run,
                             bricks=brick_values(mesh, stress))
+
+
+def turned_back(joint: SolidJoint, found: SolidJointResult) -> SolidJointResult:
+    """The answer of a joint solved turned end for end, along the joint's own x and by its own adherends. The shear is the one a tension
+    load gives as it passes across the bond, which is positive read from either end."""
+    length, last = joint.length_m, len(joint.steps) + 1
+    other = {"load_in": "load_out", "load_out": "load_in", "adhesive": "adhesive"}
+    bricks = found.bricks
+    if bricks is not None:
+        cell = bricks.cell.copy()
+        cell[:, 0] = len(bricks.xs) - 2 - cell[:, 0]
+        bricks = replace(bricks, xs=(length - bricks.xs)[::-1], cell=cell, region=np.array([other[name] for name in bricks.region]))
+    return replace(found, along=tuple(replace(column, x_m=length - column.x_m, step=last - column.step) for column in reversed(found.along)),
+                   largest_shear=(found.largest_shear[0], length - found.largest_shear[1]), largest_peel=(found.largest_peel[0], length - found.largest_peel[1]),
+                   elements={other[name]: count for name, count in found.elements.items()}, bricks=bricks)
 
 
 def joint_report(joint: SolidJoint, result: SolidJointResult) -> dict:
