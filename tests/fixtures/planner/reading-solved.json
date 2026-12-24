@@ -203,5 +203,68 @@
     "quantity": "tau_xy"
    }
   ]
+ },
+ "cantilever": {
+  "values": {
+   "form_version": "0.10",
+   "units": "mm-MPa",
+   "test": "plate",
+   "standard": "none",
+   "team_model": "not built yet",
+   "test_data": "none",
+   "length": 20,
+   "width": 200,
+   "hole_circumferential": 32,
+   "hole_radial": 6,
+   "hole_ring": 2,
+   "hole_growth": 1.2,
+   "ply_1": 90,
+   "ply_2": 90,
+   "ply_3": 90,
+   "ply_4": 90,
+   "symmetric": "no",
+   "ply_thickness": 0.25,
+   "own_name": "as-stated",
+   "own_E1": 140000,
+   "own_E2": 10000,
+   "own_G12": 5000,
+   "own_nu12": 0.3,
+   "own_source": "the problem's own statement",
+   "G13": 5000,
+   "G23": 3333.33333333,
+   "criteria": "all",
+   "supports": [
+    {
+     "region": "Edge-Left",
+     "dofs": [
+      1,
+      2,
+      3,
+      4,
+      5
+     ]
+    }
+   ],
+   "loads": [
+    {
+     "region": "Edge-Right",
+     "dof": 3,
+     "total": -0.2
+    }
+   ],
+   "regions": [],
+   "input": "plate"
+  },
+  "reads": [
+   {
+    "place": {
+     "point": [
+      200.0,
+      10.0
+     ]
+    },
+    "quantity": "U3"
+   }
+  ]
  }
 }

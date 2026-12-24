@@ -697,7 +697,7 @@ _DOUBLER, _LAP = re.compile(r"\bdoublers?\b", re.I), re.compile(r"\blaps?\b", re
 
 
 def _doubler_unsaid(entries: list[dict[str, Any]], sentence: str) -> list[str]:
-    """A joint stated whole from a sentence that says doubler, with nothing on whether it is one (ADR-0184 amendment 36): a lap hands the whole load
+    """A joint stated whole from a sentence that says doubler, with nothing on whether it is one (ADR-0184 amendment 40): a lap hands the whole load
     over and a doubler only its share, so which of the two it is is always said, by the sentence's own "lap" or by the description."""
     if not _DOUBLER.search(sentence) or _LAP.search(sentence) or any(entry["path"] == "doubler" for entry in entries):
         return []
@@ -711,7 +711,7 @@ _VALUED = re.compile(r"\d\s*(?:[- ]?(?:in|inch|inches|mm|cm|m|ft|mil|mils|psi|ks
 
 
 def symbols_only(sentence: str) -> bool:
-    """Whether a sentence states a joint of its own in letters alone (amendment 36): three quantities or more, and no number with a unit."""
+    """Whether a sentence states a joint of its own in letters alone (amendment 40): three quantities or more, and no number with a unit."""
     return not _VALUED.search(sentence) and len({found.group() for found in _SYMBOL.finditer(sentence)}) >= 3
 
 

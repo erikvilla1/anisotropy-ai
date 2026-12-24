@@ -43,6 +43,10 @@ nothing of an axis. times_of names the size it multiplies when a size is stated 
 one, the multiple in value; otherwise none. only_for quotes the plies, the angle or the material a ply thickness belongs
 to when it is not all of them.
 
+holes holds one entry for each hole or cutout, or for each group of equal ones with their number in count: along x and
+along y the place of its center as printed, with its unit, or center when words put it at the middle, central or on a
+center line, for that direction; what the words do not say stays empty. Its size stays under sizes.
+
 layups holds one entry for each stack stated. form is code for a stack in brackets, list for one given ply by
 ply, in a table, a drawing's rows or words, and class for one given only by a name or by shares: quasi-isotropic,
 cross-ply, orthotropic, percentages of each angle. written is the code or the class words as printed, and empty for a list. code is the same code with
@@ -66,8 +70,11 @@ other for anything else named. It is not_said when the words are silent, however
 layup's own angles never say it. Its quote is the words. positive is counter_clockwise or clockwise only when stated.
 
 supports holds one entry for each group of edges or points held in one way. where is all_edges, x_low, x_high,
-y_low, y_high, loaded_edges, unloaded_edges, long_edges, short_edges, one_edge, opposite_edge, corner, point,
-hole_edge, or other. Give each of the four parts of a support apart, as held, free or not_said: deflection, the
+y_low, y_high, loaded_edges, unloaded_edges, long_edges, short_edges, one_edge, one_long_edge, one_short_edge,
+two_edges for two facing edges told only by their length, opposite_edge for the one that faces an edge named by
+another entry, other_edges for all that the other entries leave, corner, point, hole_edge, or other. x_low and its like need
+words that give x or y. length and unit are an edge's own length when the words tell it by that, as in clamped along
+its 90 mm edge, and empty otherwise. Give each of the four parts of a support apart, as held, free or not_said: deflection, the
 movement out of the plane; rotation, the turn about the edge; normal, the movement in the plane across the edge;
 along, the movement in the plane along it. Simply supported, pinned, knife edges and anti-buckling guides hold the
 deflection and leave the rotation free; clamped, fixed, built in and a clamping frame hold both. None of these
@@ -87,9 +94,10 @@ force_per_length whatever it is called, and a moment over a length may be printe
 the direction or the subscript: x, y, xy, z for normal to the plate, or not_said. on is face, patch, point, edges
 or body. sense is the word for its direction, tension, compression, shear, up, down, or not_said. shape is
 uniform, sine, other or not_said. relation copies a load given only by another, such as Ny = 2Nx, and then value may
-be empty. A load named with no number has an empty value. role is start or end for the two temperatures of a
+be empty. A load named with no number has an empty value. A mass hung from the plate or resting on it is a force, its number and its kg as printed. role is start or end for the two temperatures of a
 cooling or heating, else none. varies is true when the load is an unknown to be found or runs over a range. place
-quotes where it acts. case quotes the part of the problem, such as (a), it belongs to alone.
+quotes where it acts. edge is the one edge that a load across the plate acts on, free_edge when the words call it the
+free edge or the tip, opposite_edge when they say it faces the held one, and not_said for any other load. case quotes the part of the problem, such as (a), it belongs to alone.
 
 A cure, an impact's mass or energy, a sound level, a testing machine's capacity, a speed of loading, a torque on a
 bolt and a number of cycles are not static loads: put each under not_static, never under loads. The exception is a
@@ -108,7 +116,8 @@ middle, bottom or top, where z is 0.
 asks holds one entry for each thing the statement asks to be found, in its words: quantity from the names on offer,
 component, its subscript as x and y of the plate or 1, 2 and 3 of the ply, all when every one is wanted and not_said when none
 is named, quote, place, the words that say where as places gives them, the wanted unit, and method, the criterion or theory it is
-to be found by. A stress or strain wanted in two components is two entries. The quantity is reliability when what is asked
+to be found by. criterion is the failure criterion it names, other when it is none of those on offer, not_said with
+none; safety is the factor of safety it wants kept, its number alone. A stress or strain wanted in two components is two entries. The quantity is reliability when what is asked
 is how far the result, the model or its theory can be trusted, or how accurate it is; such a question asks for no value. how is value, plot for a
 curve or a sweep, compare, or find_load when a load is to be found that brings a stated state about. Words that
 describe what was done or how a test was run ask for nothing: with no request, asks is empty,
@@ -121,7 +130,8 @@ material holds one entry for each material: of says whether it is what the plies
 (core), or an adhesive, an insert or another part's (other); its name, given as words when its properties are printed in the
 statement, elsewhere when they are said to be in a table, a figure, another problem or a reference, name_only when
 only its name is given, and not_given when there is none. Each property has a role: E1 along the fibres, E2 across them, and so on, whatever the
-subscripts, 11, l, L or x of a single ply; Ex and Ey of a whole sheet or a fabric are E1 and E2 with sheet set to true.
+subscripts, 11, l, L or x of a single ply; Ex and Ey of a whole sheet or a fabric are E1 and E2 with sheet set to true. F12 is Tsai-Wu's interaction term. usual_ply is true
+when the words give the ply's thickness only as the material's own: standard, nominal or as cured, with no number.
 
 elsewhere holds each thing a reader needs and the statement leaves to a figure, a table, a reference or another
 problem: its field, what it is in a few words of your own, and the words that send the reader there. When the

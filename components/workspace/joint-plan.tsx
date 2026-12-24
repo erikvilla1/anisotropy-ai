@@ -11,7 +11,7 @@ import { askedOf, jointAnswer, jointHelp, jointPlaceAnswer, middleToo, withMiddl
 import { besideOf, formOf, jointWorked, stillWorked } from "@/lib/joint-card";
 import { jointCompareView, readCompareAsk, type JointCompareAsk, type JointCompared } from "@/lib/joint-compare";
 import { jointCheckSaid, jointEmpty, type JointTable } from "@/lib/joint";
-import { JOINT_PAGE_RUNS, kindReports, kindViews, readyToAnswer, refusalLines, waitingWords, type JointBeside, type KindFlow, type PlanAnswer } from "@/lib/plan-kinds";
+import { answersGiven, JOINT_PAGE_RUNS, kindReports, kindViews, readyToAnswer, refusalLines, saidOnce, waitingWords, type JointBeside, type KindFlow, type PlanAnswer } from "@/lib/plan-kinds";
 import { keepUnits } from "@/lib/number-format";
 import { customerText } from "@/lib/studio-copy";
 import { useJointViews } from "./joint-views";
@@ -48,8 +48,8 @@ const answered = (onFlow: OnFlow, n: number, given: PlanAnswer, more: Partial<Ki
 const RUNNING: PlanAnswer = { state: "running", heading: null, more: [], note: null };
 
 /** Carries an approved plan on the page, and gives its steps as they stand. In the conversation (`talk`) each answer keeps what it was
- * worked with, and a joint stated or changed with nothing asked is answered for the question before it (`last`), or whole. */
-function useJointPlan(flow: KindFlow, onFlow: OnFlow, talk: boolean, onEnded?: () => void, last: JointCardAnswer | null = null): StepView[] {
+ * worked with, and a joint stated or changed with nothing asked is answered for every part of the question before it (`last`), or whole. */
+function useJointPlan(flow: KindFlow, onFlow: OnFlow, talk: boolean, onEnded?: () => void, last: JointCardAnswer[] = []): StepView[] {
   const { apiBaseUrl, joint, answer, stale, working, setChecked } = useJoint();
   const { plan, stage } = flow;
   const views = useMemo(() => kindViews(plan, { approved: stage === "approved", check: null, answers: flow.answers }), [plan, stage, flow.answers]);
@@ -64,9 +64,13 @@ function useJointPlan(flow: KindFlow, onFlow: OnFlow, talk: boolean, onEnded?: (
       return;
     }
     if (talk && plan.steps.every((s) => s.tool === "describe") && !flow.answers[0] && ready) {
-      const again = last && last.said.asks !== "outside" && last.said.asks !== "place" ? last : null, asks = again?.said.asks, question = again?.question ?? "";
-      const said = jointAnswer(asks, answer.report, question), was = again && asks === "peak" && said.heading !== again.said.heading ? [`Before this change: ${again.said.heading.split(", at ")[0]}.`] : [];
-      answered(onFlow, 0, { state: "done", heading: said.heading, more: [...said.lines, ...was], note: null, question, asks, form: again && again.form !== "explanation" ? again.form : "number" }, { worked: jointWorked(answer) });
+      const before = last.filter((a) => a.said.asks !== "outside" && a.said.asks !== "place");
+      const [first, ...also] = saidOnce((before.length ? before : [null]).map((again): PlanAnswer => {
+        const asks = again?.said.asks, question = again?.question ?? "", said = jointAnswer(asks, answer.report, question);
+        const was = again && asks === "peak" && said.heading !== again.said.heading ? [`Before this change: ${again.said.heading.split(", at ")[0]}.`] : [];
+        return { state: "done", heading: said.heading, more: [...said.lines, ...was], note: null, question, asks, form: again && again.form !== "explanation" ? again.form : "number" };
+      }), (a) => a.heading);
+      answered(onFlow, 0, also.length ? { ...first, also } : first, { worked: jointWorked(answer) });
       return;
     }
     for (const step of plan.steps) {
@@ -217,7 +221,7 @@ function Beside({ beside }: { beside: JointBeside }) {
 
 /** A joint's plan in its conversation (amendment 31): what is being done, then the answer itself. A question back is only asked, and what
  * was read of the message is under it. What could not be planned is shown on the plan's card, with its ways on. */
-export function JointTalkCard({ flow, last, onFlow, onUndo, onAgain, onCompare, ...card }: CardActions & { flow: KindFlow; last: JointCardAnswer | null; onFlow: OnFlow; onUndo: () => void; onAgain: (answers: JointCardAnswer[]) => void; onCompare: (ask: JointCompareAsk) => void }) {
+export function JointTalkCard({ flow, last, onFlow, onUndo, onAgain, onCompare, ...card }: CardActions & { flow: KindFlow; last: JointCardAnswer[]; onFlow: OnFlow; onUndo: () => void; onAgain: (answers: JointCardAnswer[]) => void; onCompare: (ask: JointCompareAsk) => void }) {
   const views = useJointPlan(flow, onFlow, true, undefined, last);
   const { joint, checked, working, stale, answer, problem } = useJoint();
   const { plan, stage } = flow, reasons = refusalLines(plan.reason);
@@ -236,7 +240,7 @@ export function JointTalkCard({ flow, last, onFlow, onUndo, onAgain, onCompare, 
   }
   const described = plan.steps.some((s) => s.tool === "describe"), read = described ? ["Read the joint"] : ["Read the question"];
   if (stage !== "approved") return <Doing what="joint" done={read} now="Working it by hand" />;
-  const steps = plan.steps.filter((s) => s.tool === "answer"), given = [...(flow.answers[0] ? [flow.answers[0]] : []), ...steps.flatMap((s) => (flow.answers[s.n] ? [flow.answers[s.n]] : []))];
+  const steps = plan.steps.filter((s) => s.tool === "answer"), given = [...(flow.answers[0] ? answersGiven({ answers: { 0: flow.answers[0] } }) : []), ...steps.flatMap((s) => (flow.answers[s.n] ? [flow.answers[s.n]] : []))];
   const checks = plan.steps.filter((s) => s.tool === "check").map((s) => ({ n: s.n, given: flow.answers[s.n] }));
   const compares = plan.steps.filter((s) => s.tool === "compare").map((s) => ({ n: s.n, given: flow.answers[s.n] }));
   const waits = given.some((a) => a.state === "running") || given.length < Math.max(steps.length, checks.length || compares.length ? 0 : 1);

@@ -65,7 +65,7 @@ DOUBLES = {"double-lap": DOUBLE, "double-lap-longer": {**DOUBLE, "steps": [{**DO
            "double-strap": {**DOUBLE, "middle": "load_out", "steps": [{"length": 15, "load_in_thickness": 3, "load_out_thickness": 4}, {"length": 15, "load_in_thickness": 1.5, "load_out_thickness": 8}]},
            "double-lap-breaks": {**DOUBLE, "adherends": {side: {**row, "tension_strength": strength} for (side, row), strength in zip(DOUBLE["adherends"].items(), (320, 250), strict=True)},
                                  "adhesives": [{**DOUBLE["adhesives"][0], "plastic_strain": 0.4}]}}
-# a doubler on a skin that is not cut (ADR-0184 amendment 36): NASA CR-112238's worked example 2, public, whose report prints 900 lb/in through
+# a doubler on a skin that is not cut (ADR-0184 amendment 40): NASA CR-112238's worked example 2, public, whose report prints 900 lb/in through
 # the bond as the skin breaks and 3842 as the most the bond passes; and one on each face
 DOUBLER = {"units": "psi", "doubler": "load_out", "adherends": {"load_in": {"name": "skin", "modulus": 1e7, "tension_strength": 75000}, "load_out": {"name": "doubler", "modulus": 1e7}},
            "steps": [{"length": 3, "load_in_thickness": 0.03, "load_out_thickness": 0.02}], "adhesives": [{"shear_modulus": 60000, "thickness": 0.005, "shear_strength": 6000, "plastic_strain": 2}],

@@ -40,7 +40,7 @@ export type JointTable = {
   /** A double lap stated whole (amendment 34): the adherend in its middle, bonded on both faces to two of the other. Its thickness is then
    * the whole of it, the other's one outer one's, and every load the whole joint's; left out, a single bond between the two. */
   middle?: "load_in" | "load_out";
-  /** A doubler (amendment 36): the load-out adherend ends at both ends of the bond, and the load-in one runs on past both and carries the load there. */
+  /** A doubler (amendment 40): the load-out adherend ends at both ends of the bond, and the load-in one runs on past both and carries the load there. */
   doubler?: "load_out";
   adherends: { load_in: JointAdherend; load_out: JointAdherend };
   steps: JointStep[];
@@ -221,7 +221,7 @@ export type JointPlaceAnswer = { x: number; at?: number; step: number; fraction:
  * shear lag); neither is said of two loads at once (ADR-0184 amendment 31). */
 export type JointStepLoad = { step: number; load: number; shear_load?: number; average_shear?: number; transfer_length?: number };
 export type JointState = { load: number; shear_load?: number; peak_shear: JointPeak; stations: JointStation[]; boundaries: JointBoundary[]; curve: ({ x: number; shear: number; load_in_force?: number; load_out_force?: number } & TwoParts)[];
-  /** of a doubler (amendment 36), in place of the steps' loads: the most it carries, all of it passed by the bond, and where; and each step's transfer length */
+  /** of a doubler (amendment 40), in place of the steps' loads: the most it carries, all of it passed by the bond, and where; and each step's transfer length */
   doubler_load?: { load: number; step: number; x: number; at?: number }; doubler_shear?: { load: number; step: number; x: number; at?: number }; transfer_lengths?: number[];
   step_loads?: JointStepLoad[]; places?: JointPlaceAnswer[];
   /** Of an adhesive with its plastic strain stated (amendment 21): its largest shear strain and where, the lengths that have yielded, the
@@ -259,7 +259,7 @@ type JointWay = { limit: number | null; failure?: number } & Partial<JointPlaceF
 type Beside = { factor: number; percent: number; above: number };
 /** An adherend held against its strength (amendment 28): the load it breaks at and where, null where the adhesive fails before it; not
  * `checked` where no strength is stated for the load's direction. `past_limit`: the bond was worked elastic there, past its elastic limit. */
-export type JointBreak = { checked: boolean; strength?: number; whole?: number | null; /** what the bond passes into a doubler as this adherend breaks (amendment 36) */ doubler_load?: number; load?: number | null; total?: number | null; reserve?: Beside | null; stress?: number;
+export type JointBreak = { checked: boolean; strength?: number; whole?: number | null; /** what the bond passes into a doubler as this adherend breaks (amendment 40) */ doubler_load?: number; load?: number | null; total?: number | null; reserve?: Beside | null; stress?: number;
   step?: number; end?: "start" | "inside" | "end"; x?: number; at?: number; past_limit?: boolean; other_sign_unchecked?: boolean;
   /** An adherend of plies (amendment 29): the criterion, the first ply to fail there and how, or the ply's strengths its check needs. */
   criterion?: JointCriterion; needs?: string[];
@@ -294,7 +294,7 @@ export type JointReport = {
   adherends: { load_in: string | null; load_out: string | null };
   /** Of a double lap (amendment 34): the adherend in its middle, the bonds that share every load of the answer, and what each of the two
    * outside carries of the load stated; each stress is one bond's. */
-  middle?: "load_in" | "load_out"; bonds?: number; load_each?: number | null; /** the joint is a doubler on an adherend that runs on (amendment 36) */ doubler?: "load_out";
+  middle?: "load_in" | "load_out"; bonds?: number; load_each?: number | null; /** the joint is a doubler on an adherend that runs on (amendment 40) */ doubler?: "load_out";
   /** The load it is answered under, where the adherends state in-plane shear moduli (amendment 22): along the joint, in its plane, or both. */
   loading?: "load" | "shear" | "both";
   /** The temperature change it is worked with (amendment 24), in its own degrees, with the two temperatures where they are stated. */
@@ -489,12 +489,12 @@ export function peakPlace(peak: JointPeak, report: JointReport): string {
   return `at the ${peak.end} of step ${peak.step} (${positionSaid(peak, report)})`;
 }
 
-/** The load the bond passes into the doubler in a state, which is the most the doubler carries (amendment 36): "900 lbf/in"; null for a lap. */
+/** The load the bond passes into the doubler in a state, which is the most the doubler carries (amendment 40): "900 lbf/in"; null for a lap. */
 export const takenSaid = (state: JointState | null | undefined, report: JointReport): string | null =>
   (state?.doubler_load ? `${shown(Math.abs(state.doubler_load.load))} ${unitText(report.units.force)}` : null);
 /** The doubler as it is named within a sentence, two of them on a double lap: "the doubler", "the two doublers together". */
 export const doublerSaid = (report: JointReport): string => (report.middle ? "the two doublers together" : adherendSaid(report, "load_out"));
-/** What the bond passes into the doubler with one adhesive, a line for each load it is worked at (amendment 36). */
+/** What the bond passes into the doubler with one adhesive, a line for each load it is worked at (amendment 40). */
 export function doublerLines(answer: JointAdhesiveAnswer, report: JointReport): string[] {
   if (!report.doubler) return [];
   const into = doublerSaid(report), row = answer.breaks?.adherends?.load_in, sides = (state: JointState) => largestAt(state).also?.some((p) => p.end === "end");
