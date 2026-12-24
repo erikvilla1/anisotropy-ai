@@ -690,6 +690,8 @@ export const FIRST_PLY = "The strength ratio is the factor on the loads at which
  * hold?"); a question of where opens with its word ("where does it fail first?") and is never answered Yes or No. */
 /** A question of the part's buckling: its load, its factor, whether or where it buckles (ADR-0171 amendment 11). */
 const ASKS_BUCKLING = /\bbuckl\w*|\bcrippl\w*|\beigen\s*(?:value|buckl)\w*/;
+/** A question of the bending stiffness a deflection implies (ADR-0172 amendment 20): "what EI does the tip deflection imply?" */
+const ASKS_STIFFNESS = /\b(?:bending|flexural|flexure|effective|implied|apparent|equivalent|beam)\s+(?:stiffness|rigidity)\b|\b(?:stiffness|rigidity)\s+in\s+bending\b|\bei\b/;
 const ASKS_VERDICT = /^\s*(?:does|do|did|will|would|is|are|can|could|should)\b[^?]*\b(?:holds?|fails?|safe|survives?|breaks?|ok|okay|pass(?:es)?)\b/;
 // a level met, asked of a stated factor of safety ("does the lowest ratio reach the factor of safety of 1.5?"): a verdict too (ADR-0171
 // amendment 19)
@@ -989,6 +991,9 @@ export function partPlanAnswer(question: string, result: PartResult, map: PartMa
         ...(b.reversed ? [b.reversed] : [])],
       note: b.note, mark: b.mark };
   }
+  // the bending stiffness the deflection implies (ADR-0172 amendment 20): the solve's own EI of the strip as a beam, the formula, its
+  // values and what it counts, or why this part has no one EI
+  if (ASKS_STIFFNESS.test(q)) return stiffnessAnswer(result);
   // how far each value can be trusted, where the solve was a mesh study (ADR-0189 amendment 2): each value's series and whether it
   // settled, then what the model leaves out beside the mesh
   const study = result.mesh_study;
@@ -1163,6 +1168,26 @@ export function partPlanAnswer(question: string, result: PartResult, map: PartMa
   }
   return { state: "failed", heading: "This is not answered from the result yet",
     more: [`Ask which wall has the lowest strength ratio, where it fails first, by which criterion, at what load, whether it holds, the largest displacement, how far a point read moves, the supports' reactions${standing ? ", or whether its checks hold" : ""}.`], note: null };
+}
+
+/** 1456000 as "1.456 × 10⁶": four figures and a power of ten, for a value too large to read written out. */
+function powerOfTen(value: number): string {
+  const [figures, power] = value.toExponential(3).split("e");
+  return `${figures} × 10${[...String(Number(power))].map((c) => (c === "-" ? "⁻" : "⁰¹²³⁴⁵⁶⁷⁸⁹"[Number(c)])).join("")}`;
+}
+
+/** The bending stiffness EI a strip's deflection implies (ADR-0198 amendment 6), as the solve worked it. */
+function stiffnessAnswer(result: PartResult): PlanAnswer {
+  const s = result.implied_stiffness;
+  if (!s) return { state: "failed", heading: "No single bending stiffness EI is worked out for this part",
+    more: ["One EI describes a flat strip with no hole, held at its ends alone and loaded normal to itself. For any other part, ask how far a point moves."], note: null };
+  const formula = s.formula?.replace(/\^2/g, "²").replace(/\^3/g, "³").replace(/delta/g, "δ").replace(/\s\/\s/, " / ");
+  const load = [...(s.force_N ? [`F = ${shown(s.force_N, 4)} N`] : []), ...(s.moment_N_mm ? [`M = ${shown(s.moment_N_mm, 4)} N·mm`] : [])];
+  const values = `${[...load, `L = ${shown(s.length_mm, 4)} mm`].join(", ")} and δ = ${shown(s.deflection_mm, 4)} mm at ${s.probe ? `${s.probe}, ` : ""}${at(s.at_mm)}`;
+  return { state: "done", heading: `The deflection implies a bending stiffness EI of ${powerOfTen(s.EI_N_mm2)} N·mm² (${shown(s.EI_N_m2, 4)} N·m²).`,
+    more: [formula ? `EI = ${formula}, with ${values}.` : `From beam theory for these supports and loads, with ${values}.`,
+      `It is the whole ${shown(s.width_mm, 4)} mm width's, and counts all of the deflection as bending, the part from transverse shear included.`],
+    note: "Static, linear. A stiffness only: it says nothing of the strip's strength." };
 }
 
 /** One height read through a point (ADR-0198 amendment 4) in a line: where, the ply or the two plies of an interface, sigma_x, sigma_y

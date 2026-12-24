@@ -5,6 +5,8 @@ Notable changes, newest first. Dates are YYYY-MM-DD. Engine versions follow `eng
 ## [Unreleased]
 
 ### Added
+- A solved strip's page answers "what bending stiffness EI does the deflection imply?": the EI a beam of its length, supports and loads needs to deflect as much, with the formula and its values (ADR-0198 amendment 6, ADR-0172 amendment 20, proposed).
+- An edge a sentence names by its length ("bolted along one of its 80 mm ends") is held to that length: a step on an edge of another length is refused and planned again (ADR-0171 amendment 30, proposed).
 - A power of ten on its own ("E = 10^7 psi", "10⁷ psi") is read as the one number it is, on every page.
 - A bonded joint is stated and answered in its conversation (ADR-0184 amendment 31, proposed): the answer comes first, with how the joint was read, its shear along the bond, and the values, steps and assumptions folded under it. The joint starts empty, and a value left out is asked for, never filled in. An answer keeps the values it was worked with and says when the joint has changed since; "Check with a 3D model" asks for what the solid needs and sets the two answers together.
 - The engine's answer to a bonded joint also gives each step's average shear stress and transfer length, and the load each adherend carries along the whole bond.

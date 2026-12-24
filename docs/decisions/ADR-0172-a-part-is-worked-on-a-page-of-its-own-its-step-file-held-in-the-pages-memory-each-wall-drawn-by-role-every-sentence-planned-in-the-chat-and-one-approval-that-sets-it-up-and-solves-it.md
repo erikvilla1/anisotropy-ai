@@ -355,3 +355,11 @@ mode set to interactive.
 **Decision.** The button begins a conversation on the repair page ([ADR-0235](ADR-0235-a-conversation-is-kept-on-the-server-with-the-joint-or-patch-it-is-about-and-only-the-person-who-had-it-can-open-it.md)) with the wall's repair as its values and opens it. Nothing is replaced, so the question and its two buttons are gone.
 
 **Evidence.** `tests/browser/part.spec.ts`: opened with another repair held, both are listed and each is as it was.
+
+## Amendment 20, 2026-12-24 (the bending stiffness a deflection implies; not yet confirmed by the founder)
+
+**Context.** "What bending stiffness EI does the tip deflection imply?" was answered with the tip deflection again: the question holds the word deflection, and no answer of the page gave a stiffness.
+
+**Decision.** A question of a bending or flexural stiffness, a flexural rigidity or EI is read before the displacement's. It is answered from `implied_stiffness`, which the solve works ([ADR-0198](ADR-0198-a-probe-reads-the-laminate-through-its-thickness-every-plys-stress-on-both-faces-its-strength-ratio-the-lowest-and-the-force-and-moment-resultants.md) amendment 6): the EI in N·mm² and N·m², the formula with its values, and that all of the deflection is counted as bending. Where the part has none, the answer says which parts one EI describes. The page computes nothing.
+
+**Evidence.** `npx tsx --test tests/part-page.test.ts`.
