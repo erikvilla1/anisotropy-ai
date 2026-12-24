@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowUp, Grid3x3, MessagesSquare } from "lucide-react";
+import { ArrowUp, Box, Grid3x3, MessagesSquare } from "lucide-react";
 import { takeHandoff } from "@/lib/handoff";
 import { MAX_MESSAGE, approveJointPlan, askJointPlan, assistantInfo, compareJoint, noPlanner, readJointPlan, StudioError,
   type AssistantInfo, type Plan } from "@/lib/studio-api";
@@ -11,9 +11,10 @@ import { StageCard } from "./stage-card";
 import { JOINT_OPENED, jointAnswer, jointHelp, routeJointAsk, type JointQuestion, type JointSaid } from "@/lib/joint-chat";
 import { CHECK_ASK, checkNeeds, formOf, formSaid, JOINT_ASKS, JOINT_BEGIN, jointWorked, NO_JOINT, peaksAtEnd, STATE_IT, stillWorked, type JointForm, type JointWorked } from "@/lib/joint-card";
 import { compareAsked, offersOverlap, OVERLAP_ASK, type JointCompareAsk, type JointCompared } from "@/lib/joint-compare";
-import { jointSent } from "@/lib/joint";
+import { JOINT_UNIT_LABELS, jointSent, type JointTable } from "@/lib/joint";
+import { jointShape, longerAsk, widthOf } from "@/lib/joint-shape";
 import { newKindFlow, type KindFlow, type PlanAnswer } from "@/lib/plan-kinds";
-import { showModel, showsChat } from "@/lib/work-view";
+import { showsChat, viewAsked } from "@/lib/work-view";
 import { keepUnits } from "@/lib/number-format";
 import { tabStorage } from "@/components/studio/project-context";
 import { flowBack, flowsBack, askedBack } from "@/lib/kept-plans";
@@ -22,6 +23,7 @@ import { JointAnswerCard, type JointCardAnswer } from "./joint-answer-card";
 import { askAtPlace, JointCompareCard, JointPlanCard, JointTalkCard } from "./joint-plan";
 import { Doing, explained, OldAnswer } from "./talk-parts";
 import { useJoint } from "./joint-context";
+import { useJointViews } from "./joint-views";
 import { useNewest } from "./use-newest";
 import { useTalkView } from "./view-switch";
 
@@ -41,13 +43,15 @@ type Entry =
    * page carries it, by the stage's number, and whether the engineer approved it (one approval a request, amendment 8) */
   | { id: number; role: "request"; said: string; request: AgentRequest; flows: Record<number, KindFlow>; problem: string | null; approved: boolean }
   | { id: number; role: "problem"; title: string; text: string }
+  /** sizes set on the joint's drawing in CAD, with the joint before and after them (amendment 35) */
+  | { id: number; role: "set"; text: string; before: JointTable; after: JointTable }
   | KeptWordsEntry;
 
 /** An entry said before, as the talk goes on from it (ADR-0235). */
 function entryBack(e: Entry): Entry | null {
   if (e.role === "plan") return { ...e, flow: flowBack(e.flow, "joint") };
   if (e.role === "request") return { ...e, flows: flowsBack(e.flows, "joint") };
-  return e.role === "user" || e.role === "assistant" || e.role === "problem" || e.role === "card" || e.role === "compared" || e.role === "ask" ? e : null;
+  return e.role === "user" || e.role === "assistant" || e.role === "problem" || e.role === "card" || e.role === "compared" || e.role === "ask" || e.role === "set" ? e : null;
 }
 
 /** The question answered last before an entry, and what was said: a change stated alone is answered for the question it follows. */
@@ -69,7 +73,8 @@ const talking = (): boolean => typeof window !== "undefined" && showsChat(window
  * here is said plainly. Beside the model nothing changes until Approve; in the conversation asking is the approval, and each answer is given
  * there with its drawing, its graph and its working (amendment 31). */
 export function JointChat() {
-  const { apiBaseUrl, joint, empty, opened, answer, stale, working, replace, restart, setUnchanged } = useJoint();
+  const { apiBaseUrl, here, joint, empty, opened, answer, stale, working, checkedWidth, replace, restart, setUnchanged, setInCad, saidFromCad } = useJoint();
+  const show = useJointViews();
   const [entries, setEntries] = useState<Entry[]>([]);
   const [input, setInput] = useState("");
   const [model, setModel] = useState<AssistantInfo | null>(null);
@@ -140,6 +145,8 @@ export function JointChat() {
     if (!message) return;
     if (!modelKnown || !opened) { setInput(message); setHeld(true); return; } // stays in the box until the page can take it
     if (typed === undefined) setInput("");
+    const view = empty ? null : viewAsked(message);
+    if (view) { setEntries((list) => [...list, { id: nextId(), role: "user", text: message }]); show(view); return; }
     if (changing) { void changeFor(message, changing); return; }
     const planner = !!apiBaseUrl && !!model?.proposes && !plannerOff.current;
     const asking = planAsking.current; // a plan's question back is answered by this message
@@ -352,6 +359,15 @@ export function JointChat() {
   }, [due, answer, stale, working, apiBaseUrl]); // eslint-disable-line react-hooks/exhaustive-deps
   const again = (answers: JointCardAnswer[]) => setDue(answers.map((a) => ({ question: a.question, asks: a.said.asks, form: a.form })));
 
+  // sizes set in CAD are said here, and the question answered last is answered again on the joint they leave (amendment 35)
+  useEffect(() => {
+    if (!setInCad || !opened) return;
+    const { entries: now, joint: after } = live.current, before = answeredBefore([...now, { id: -1, role: "ask", ask: "", text: "" }], -1);
+    setEntries((list) => [...list, { id: nextId(), role: "set", text: setInCad.text, before: setInCad.before, after }]);
+    setDue([before ? { question: before.question, asks: before.said.asks, form: before.form } : { question: "", asks: "whole", form: "number" }]);
+    saidFromCad();
+  }, [setInCad, opened]); // eslint-disable-line react-hooks/exhaustive-deps
+
   /** "Start from the example": the example's values, answered whole. */
   function fromExample() {
     restart();
@@ -398,9 +414,17 @@ export function JointChat() {
     window.setTimeout(() => composer.current?.focus(), 0);
   }
 
+  // beside the drawing in CAD: what it is drawn from, never kept as something said
+  const wide = widthOf(joint, checkedWidth);
+  const drawn = here === "cad" && !onTalk && jointShape(joint, wide.value) ? `Drawn from the values in this conversation.${wide.given ? "" : ` The width isn't given, so it's drawn ${wide.value} ${JOINT_UNIT_LABELS[joint.units].length} wide.`}` : null;
   // the engineer's newest message at the top of the talk, with its answer under it as it comes
-  const newest = useNewest(entries.filter((e) => e.role === "user").length, `${entries.length} ${planning} ${placing} ${entries.map((e) => (e.role === "plan" ? `${e.flow.stage}${Object.values(e.flow.answers).map((a) => a.state)}` : "")).join()}`);
-  const newestAsk = entries.findLastIndex((e) => e.role === "user");
+  // a change made in CAD, or the drawing just opened, is brought into view the same way
+  const isAsk = (e: Entry) => e.role === "user" || e.role === "set", asked = entries.filter(isAsk).length, shownAt = useRef(-1);
+  if (drawn && shownAt.current < 0 && opened) shownAt.current = asked;
+  const arrived = !!drawn && shownAt.current === asked;
+  const newest = useNewest(asked, `${entries.length} ${planning} ${placing} ${entries.map((e) => (e.role === "plan" ? `${e.flow.stage}${Object.values(e.flow.answers).map((a) => a.state)}` : "")).join()}`, arrived ? "end" : "start");
+  const beside = here === "cad" && !onTalk, longer = longerAsk(joint);
+  const newestAsk = entries.findLastIndex(isAsk);
   // what can be asked next of the answer that stands: a check by a 3D model, where a model reads the values it needs, and why
   const last = entries.at(-1), lastAnswers = last?.role === "card" ? last.answers.map((a) => a.said.asks) : last?.role === "plan" && last.talk ? Object.values(last.flow.answers).filter((a) => a.state === "done").map((a) => a.asks) : [];
   const lastWorked = last?.role === "card" ? last.worked : last?.role === "plan" ? last.flow.worked : null;
@@ -415,7 +439,7 @@ export function JointChat() {
       {entries.length || planning || placing ? (
         <div className="wing-chat-scroll" aria-live="polite" aria-relevant="additions">
           {entries.map((e, k) => e.role === "user"
-            ? <div className="chat-user" key={e.id} ref={k === newestAsk ? newest : undefined} data-entry={e.id}>{e.text}</div>
+            ? <div className="chat-user" key={e.id} ref={k === newestAsk && !arrived ? newest : undefined} data-entry={e.id}>{e.text}</div>
             : e.role === "kept" ? <KeptEntryView key={e.id} kept={e.kept} />
             : (
               <div className="chat-assistant" key={e.id} data-entry={e.id} data-testid="joint-chat-answer" data-kind={e.role === "assistant" ? e.said.kind : e.role}>
@@ -425,6 +449,9 @@ export function JointChat() {
                     <JointAnswerCard worked={e.worked} answers={e.answers} prose={e.prose} old={stillWorked(e.worked, joint) ? undefined : <OldAnswer what="joint" onAgain={() => again(e.answers)} />} />
                   ) : e.role === "compared" ? (
                     <JointCompareCard compared={e.compared} onAgain={compare} />
+                  ) : e.role === "set" ? (
+                    <div className="chat-act" ref={k === newestAsk && !arrived ? newest : undefined} data-testid="joint-set-in-cad"><Box size={14} aria-hidden="true" /> <span>{keepUnits(e.text)}{JSON.stringify(joint) === JSON.stringify(e.after)
+                      ? <> <button type="button" className="ac-link" onClick={() => replace(e.before)} data-testid="joint-set-undo">Undo</button></> : null}</span></div>
                   ) : e.role === "ask" ? (
                     <div className="ac-ask"><p data-testid="plan-question">{keepUnits(e.text)}</p></div>
                   ) : e.role === "plan" && e.talk ? (
@@ -453,6 +480,7 @@ export function JointChat() {
             <div className="chat-assistant"><span className="message-avatar" aria-hidden="true"><MessagesSquare size={15} /></span>
               <div>{talking() ? <Doing what="joint" done={[]} now="Reading your message" /> : <p className="chat-typing" data-testid="chat-planning">Planning the steps…</p>}</div></div>
           ) : null}
+          {drawn ? <div className="chat-act" ref={arrived ? newest : undefined} data-testid="joint-opened-in-cad"><Box size={14} aria-hidden="true" /> <span>{drawn}</span></div> : null}
           {placing ? (
             <div className="chat-assistant"><span className="message-avatar" aria-hidden="true"><MessagesSquare size={15} /></span>
               <div><p className="chat-typing" data-testid="joint-chat-placing">{placing}…</p></div></div>
@@ -469,9 +497,11 @@ export function JointChat() {
         {next3d || nextWhy || nextLong ? (
           <div className="ac-next" data-testid="joint-next">
             {next3d ? <button type="button" className="ac-next-first" onClick={askCheck} data-testid="joint-next-check"><Grid3x3 size={15} aria-hidden="true" /> Check with a 3D model</button> : null}
-            {onTalk ? <button type="button" onClick={showModel} data-testid="joint-next-fea">Show it in FEA</button> : null}
-            {nextWhy ? <button type="button" onClick={() => send("Why is the shear stress highest at the ends of the bond?")} data-testid="joint-next-why">Why is it highest at the ends?</button> : null}
-            {nextLong ? <button type="button" onClick={() => send(OVERLAP_ASK)} data-testid="joint-next-overlap">{OVERLAP_ASK}</button> : null}
+            {onTalk || here === "fea" ? <button type="button" onClick={() => show("cad")} data-testid="joint-next-cad"><Box size={15} aria-hidden="true" /> Show it in CAD</button> : null}
+            {onTalk ? <button type="button" onClick={() => show("fea")} data-testid="joint-next-fea">Show it in FEA</button> : null}
+            {beside && longer ? <button type="button" onClick={() => send(longer)} data-testid="joint-next-longer">{longer}</button> : null}
+            {nextWhy && !beside ? <button type="button" onClick={() => send("Why is the shear stress highest at the ends of the bond?")} data-testid="joint-next-why">Why is it highest at the ends?</button> : null}
+            {nextLong && !beside ? <button type="button" onClick={() => send(OVERLAP_ASK)} data-testid="joint-next-overlap">{OVERLAP_ASK}</button> : null}
           </div>
         ) : null}
         <form className="chat-composer chat-studio-composer" onSubmit={(e) => { e.preventDefault(); send(); }}>

@@ -13,7 +13,7 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import text
 
-from anisotropy_engine.joint import describe_joint, joint_from_dict, joint_report
+from anisotropy_engine.joint import describe_joint, described_words, joint_from_dict, joint_report
 from anisotropy_api import access
 from anisotropy_api import joint_planner as jp
 from anisotropy_api.main import JOINT_PLANS, RUN_ID_HEADER, app
@@ -1010,6 +1010,7 @@ def test_a_power_of_ten_on_its_own_is_one_number():
     assert out.ok, out.reasons
     table = describe_joint({}, out.steps[0]["change"]["stated"], True)
     assert {side["modulus"] for side in table["adherends"].values()} == {1e7} and table["adhesives"][0]["shear_modulus"] == 60000
+    assert "10^7 psi" in " ".join(described_words(table, out.steps[0]["change"]["stated"])) and "e+" not in json.dumps(described_words(table, out.steps[0]["change"]["stated"]))
 
 
 def test_a_description_refused_for_one_value_says_which_and_never_asks_for_every_value():

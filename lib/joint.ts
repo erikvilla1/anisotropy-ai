@@ -68,7 +68,10 @@ export type JointValue = number | string;
 
 /** The joint this page keeps: its name, which the engine never reads, its table, and whether the example was put in, so that what is still
  * its is said (`exampleJointSaid`): a value the engineer stated is theirs, also where the example has the same. */
-export type KeptJoint = { title: string; joint: JointTable; example?: boolean };
+export type KeptJoint = { title: string; joint: JointTable; example?: boolean;
+  /** the width its last 3D check was given, in the units it was given in (amendment 35): it is drawn that wide in CAD, and no answer reads it */
+  width?: CheckedWidth };
+export type CheckedWidth = { value: number; units: JointUnits };
 
 export const MAX_STEPS = 50;
 export const MAX_ADHESIVES = 8;
@@ -105,7 +108,8 @@ export function keptJoint(value: unknown): KeptJoint | null {
   const joint = value.joint;
   if (!JOINT_UNITS.includes(joint.units as JointUnits) || !isObject(joint.adherends) || !isObject(joint.adherends.load_in) || !isObject(joint.adherends.load_out)
     || !Array.isArray(joint.steps) || !joint.steps.every(isObject) || !Array.isArray(joint.adhesives) || !joint.adhesives.every(isObject)) return null;
-  return { title: typeof value.title === "string" ? value.title : "", joint: joint as unknown as JointTable, ...(typeof value.example === "boolean" ? { example: value.example } : {}) };
+  return { title: typeof value.title === "string" ? value.title : "", joint: joint as unknown as JointTable, ...(typeof value.example === "boolean" ? { example: value.example } : {}),
+    ...(isObject(value.width) && typeof value.width.value === "number" && value.width.value > 0 && JOINT_UNITS.includes(value.width.units as JointUnits) ? { width: { value: value.width.value, units: value.width.units as JointUnits } } : {}) };
 }
 
 /** The value at a path of the table ("adherends.load_in.modulus", "steps.2.length", "applied.load"), or undefined. */
@@ -575,7 +579,7 @@ export function adhesiveRows(answer: JointAdhesiveAnswer, report: JointReport, c
   if (solid) rows.push({ is: "Largest shear, 3D model", value: `${shown(solid.largest_mean_shear)} ${stress}` });
   rows.push({ is: "Elastic limit", value: answer.temperature?.past ? "past it from the temperature change alone" : ways || (answer.elastic_limit_load !== null ? limitSaid(answer, report) : "needs its shear strength") });
   if (failing || typeof answer.failure_load === "number") rows.push({ is: answer.breaks ? "The adhesive fails at" : "Fails at", value: failing || loadSaid(report, answer.failure_load as number) });
-  if (answer.breaks?.first) rows.push({ is: `Expected to ${failSaid(answer.breaks)} at`, value: `${expectedSaid(answer, report)}: ${whatFirst(answer.breaks, report)}` });
+  if (answer.breaks?.first) rows.push({ is: `Expected to ${failSaid(answer.breaks)} at`, value: `${expectedSaid(answer, report)}${report.adhesives.length > 1 ? `: ${whatFirst(answer.breaks, report)}` : ""}` }); // of one adhesive the headline says what
   const yielded = answer.at_load && yieldedLength(answer.at_load);
   if (yielded) rows.push({ is: "Yielded over", value: `${shown(yielded)} of ${shown(report.length)} ${unitText(report.units.length)}` });
   return rows;
