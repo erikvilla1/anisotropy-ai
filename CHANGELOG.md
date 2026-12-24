@@ -5,6 +5,7 @@ Notable changes, newest first. Dates are YYYY-MM-DD. Engine versions follow `eng
 ## [Unreleased]
 
 ### Added
+- A plan the solver refuses is answered with the reason or with a question about it: a question that named the solver's own number was refused for that number, and the engineer read that instead (ADR-0139 amendment 10, proposed).
 - A stepped patch repair is stated and answered in its conversation (ADR-0136 amendment 10, proposed): the answer comes first, with the repair cut through its middle, the shear along the bond, and the values, steps and assumptions folded under it. The repair starts empty, a value left out is asked for, and the panel's size is asked for only where a finite element model needs it. A change is worked at once and can be undone, and "Check with a finite element model" sets the two answers together.
 - A power of ten on its own ("E = 10^7 psi", "10⁷ psi") is read as the one number it is, on every page.
 - A bonded joint is stated and answered in its conversation (ADR-0184 amendment 31, proposed): the answer comes first, with how the joint was read, its shear along the bond, and the values, steps and assumptions folded under it. The joint starts empty, and a value left out is asked for, never filled in. An answer keeps the values it was worked with and says when the joint has changed since; "Check with a 3D model" asks for what the solid needs and sets the two answers together.

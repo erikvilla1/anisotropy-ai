@@ -1199,7 +1199,8 @@ def check_repair_plan(raw: dict[str, Any], sentence: str, repair: dict[str, Any]
     if len(planned) > MAX_STEPS:
         out.reasons.append(f"the plan has {len(planned)} steps; a plan has at most {MAX_STEPS}")
     unstated = repair_unstated(repair)
-    if unstated and planned and not any(entry[1] == "describe" for entry in planned):
+    # a description that was refused has its own reason, and is not one that was never made
+    if unstated and planned and not any(isinstance(step, dict) and step.get("tool") == "describe" for step in steps):
         out.reasons.append("no repair is stated yet, so there is nothing to change, solve or answer from: describe the one the sentence states, or ask for it")
         out.asking = asks_for(repair_missing({}))
     if out.reasons:

@@ -2,6 +2,7 @@
 it leaves out is asked for by code, and an answer carries its form. The contract files are read by the page's tests."""
 
 import json
+from types import SimpleNamespace
 
 import pytest
 
@@ -150,3 +151,45 @@ def test_a_repair_talk_asks_for_what_is_missing_then_answers_and_changes(kinds_a
     assert again["peak_shear"]["value"] * ksi == pytest.approx(by_hand["peak_shear"]["value"], rel=1e-6)
     assert again["elastic_limit_load"] * load == pytest.approx(by_hand["elastic_limit_load"], rel=1e-6)
     contract("repair-talk.json", talk)
+
+
+class Tries:
+    """The model as two tries of its own words, one after the other."""
+
+    def __init__(self, *raws):
+        self.raws, self.views = list(raws), []
+
+    def plan(self, view, schema, system=None):
+        self.views.append(view)
+        return SimpleNamespace(raw=self.raws.pop(0), reason=None, writer="claude", model="m", call=None)
+
+
+THICK_ASK = ASK.replace("0.1 mm thick", "0.2 mm thick")  # thicker than the one ply a step holds, so the engine refuses the repair
+
+
+def thick(diameter: str = "25") -> dict:
+    stated = [{**entry, "value": {"adhesive.thickness": "0.2", "damage.diameter": diameter}.get(entry["path"], entry["value"])} for entry in STATED]
+    return plan(repair_step("describe", THICK_ASK.split(" What is")[0], stated=stated), ANSWER)
+
+
+def test_a_question_back_may_name_the_engines_own_number_from_the_refusal_and_never_one_the_model_made_up():
+    question = "The adhesive, 0.2 mm, is thicker than one step's ply, 0.1829 mm: which of the two should change?"
+    model = Tries(thick(), plan(question=question))
+    asked = kinds.make_repair_plan(model, THICK_ASK, {}, [])
+    assert "0.1829 mm" in model.views[1]["refused"]["reasons"][0]
+    assert asked.state == "question" and asked.question == question
+    # a number the refused plan wrote and the sentence does not is quoted back in its refusal, and stays the model's own
+    made_up = kinds.make_repair_plan(Tries(thick("26.5"), plan(question="Is the damage 26.5 mm across?")), THICK_ASK, {}, [])
+    assert made_up.state == "refused" and "26.5" in made_up.reason
+    # and nothing is remembered for the next sentence
+    assert kinds.check_repair_plan(plan(question=question), THICK_ASK, {}).reasons == ["the question back writes 0.1829, which the sentence does not"]
+
+
+def test_where_the_question_back_cannot_stand_the_engineer_reads_why_the_plan_was_refused():
+    refused = kinds.make_repair_plan(Tries(thick(), plan(question="Should the adhesive be 0.12 mm thick?")), THICK_ASK, {}, [])
+    assert refused.state == "refused" and "must be thinner than the plies of one step" in refused.reason and "question back" not in refused.reason
+
+
+def test_a_description_refused_for_one_value_is_never_asked_for_every_value():
+    out = kinds.check_repair_plan(thick("26.5"), THICK_ASK, {})
+    assert not out.ok and out.asking is None and all("no repair is stated yet" not in reason for reason in out.reasons)
