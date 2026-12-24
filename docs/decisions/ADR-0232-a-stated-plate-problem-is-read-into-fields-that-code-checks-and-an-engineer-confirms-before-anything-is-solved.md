@@ -155,4 +155,4 @@ factor of safety an ask names, the role `F12`, and a mark for a ply thickness gi
 little more.
 
 **Evidence.** Unit tests of each rule; a strip with a force on its free edge, read, set up by code and solved, gives the cantilever's
-closed form within 1 % (`fea/tests/test_confirmed_reading.py`). Eight statements added to the reader's bank. REAL_MODEL
+closed form within 1 % (`fea/tests/test_confirmed_reading.py`). Eight statements added to the reader's bank; the real model has not yet been asked them.
