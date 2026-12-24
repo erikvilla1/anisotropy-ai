@@ -885,3 +885,33 @@ def test_a_description_refused_for_one_value_says_which_and_never_asks_for_every
     out = powered(overlap="4.5")
     assert not out.ok and out.asking is None
     assert out.reasons == ["step 1: 4.5 is not a number the sentence writes; a value is copied as written and the tools convert it"]
+
+
+OVERLAP_ASK = ("Two steel plates, 200 GPa and 2.5 mm thick each, are bonded over a 30 mm overlap. The adhesive is 0.15 mm thick with a shear modulus of 1.1 GPa and it yields at "
+               "32 MPa in shear. The pull is 260 N/mm. What is the largest shear stress in the bond?")
+
+
+def every_row(ask: str, *more: dict, step_row: str = "all"):
+    stated = [said("units", "mm-MPa"), said("adherends.load_in.modulus", "200", "GPa"), said("adherends.load_out.modulus", "200", "GPa"), said(f"steps.{step_row}.length", "30", "mm"),
+              said(f"steps.{step_row}.load_in_thickness", "2.5", "mm"), said(f"steps.{step_row}.load_out_thickness", "2.5", "mm"), said("adhesives.all.thickness", "0.15", "mm"),
+              said("adhesives.all.shear_modulus", "1.1", "GPa"), said("adhesives.all.shear_strength", "32", "MPa"), said("applied.load", "260", "N/mm"), *more]
+    last = "What is the largest shear stress in the bond?"
+    return checked(plan(step("describe", ask.split(".")[0], stated=stated, whole=True), step("answer", last, question=last)), ask, joint={})
+
+
+def test_a_joint_of_one_overlap_written_as_every_step_is_that_overlap_and_its_adhesive():
+    """With no step or adhesive there yet, "all" was nothing, and the engineer was asked for every value the sentence gives."""
+    out = every_row(OVERLAP_ASK)
+    assert out.ok, out.reasons
+    table = describe_joint({}, out.steps[0]["change"]["stated"], True)
+    assert table == describe_joint({}, every_row(OVERLAP_ASK, step_row="1").steps[0]["change"]["stated"], True)
+    assert table["steps"] == [{"length": 30, "load_in_thickness": 2.5, "load_out_thickness": 2.5}] and len(table["adhesives"]) == 1
+
+
+def test_a_stepped_joint_that_does_not_say_how_many_steps_it_has_is_asked_that_alone():
+    ask = OVERLAP_ASK.replace("bonded over a 30 mm overlap", "bonded in steps of 30 mm")
+    out = every_row(ask)
+    assert not out.ok and out.asking == "What is the number of steps?"
+    counted = every_row(ask.replace("in steps", "in 3 steps"), said("steps.count", "3"))
+    assert counted.ok, counted.reasons
+    assert len(describe_joint({}, counted.steps[0]["change"]["stated"], True)["steps"]) == 3
