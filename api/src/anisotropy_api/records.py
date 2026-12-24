@@ -660,6 +660,9 @@ CONNECT_TIMEOUT_S = 5
 # ADR-0056 amendment 5) fails within about half a minute instead of waiting for an answer that never comes. A system without one of
 # them ignores it.
 KEEPALIVE = {"keepalives": 1, "keepalives_idle": 15, "keepalives_interval": 5, "keepalives_count": 3, "tcp_user_timeout": 30_000}
+# The connections of one process: this many kept open, and more up to the second number while they are needed (ADR-0056 amendment 19). A
+# request that waits for the AI holds none. SQLAlchemy's own 5 and 15 were set for the framework's 40 requests at once.
+POOL_KEPT, POOL_MOST = 10, 40
 
 
 def connect(database_url: str) -> Engine:
@@ -668,7 +671,8 @@ def connect(database_url: str) -> Engine:
     `pool_pre_ping` drops connections the server closed; the connect timeout makes an unreachable
     server a startup error within seconds instead of a long wait; KEEPALIVE bounds a wait on a dead connection.
     """
-    return create_engine(database_url, pool_pre_ping=True, connect_args={"connect_timeout": CONNECT_TIMEOUT_S, **KEEPALIVE})
+    return create_engine(database_url, pool_pre_ping=True, pool_size=POOL_KEPT, max_overflow=POOL_MOST - POOL_KEPT,
+                         connect_args={"connect_timeout": CONNECT_TIMEOUT_S, **KEEPALIVE})
 
 
 def check_ready(engine: Engine) -> None:
