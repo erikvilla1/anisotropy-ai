@@ -106,7 +106,7 @@ def test_the_judge_is_shown_what_the_scorer_checked_only_where_the_solve_ended_d
 
 
 def test_the_code_behind_a_tool_is_marked_by_its_files_and_a_cache_is_not():
-    assert set(run.CODE_BEHIND) == {"draw", "map", "solve", "named", "shown"}
+    assert set(run.CODE_BEHIND) == {"draw", "map", "solve", "named", "shown", "plate", "run", "at"}
     page = run.code_mark(("scripts/practice-shown.ts",))
     assert page == run.code_mark(("scripts/practice-shown.ts",)) and page != run.code_mark(("lib",))
 

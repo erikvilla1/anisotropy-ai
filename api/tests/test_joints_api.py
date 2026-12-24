@@ -181,11 +181,36 @@ def test_the_pages_fixtures_are_what_the_api_answers_today():
     cases += [("example-cooled", {**laid, "applied": {"load": 250}, "temperature": {"cure": 120, "service": -20}}),
               ("example-cooled-alone", {**laid, "adhesives": [{**example["adhesives"][0], "plastic_strain": 0.12}], "temperature": {"cure": 120, "service": -20}}),
               ("example-cooled-past", {**laid, "applied": {"load": 250}, "temperature": {"change": -600}})]
+    # and a double lap stated whole, with a longer overlap, and a double strap joint in two steps (amendment 34)
+    double = {"units": "mm-MPa", "middle": "load_in", "adherends": {"load_in": {"name": "inner plate", "modulus": 70000}, "load_out": {"name": "outer plates", "modulus": 70000}},
+              "steps": [{"length": 40, "load_in_thickness": 6, "load_out_thickness": 3}], "adhesives": [{"shear_modulus": 800, "thickness": 0.2, "shear_strength": 35}], "applied": {"load": 600}}
+    cases += [("double-lap", double), ("double-lap-longer", {**double, "steps": [{**double["steps"][0], "length": 50}]}),
+              ("double-strap", {**double, "middle": "load_out", "steps": [{"length": 15, "load_in_thickness": 3, "load_out_thickness": 4}, {"length": 15, "load_in_thickness": 1.5, "load_out_thickness": 8}]})]
     for name, joint in cases:
         stored = json.loads((root / "tests" / "fixtures" / "joint" / f"{name}.json").read_text(encoding="utf-8"))
         body = client.post(ENDPOINT, json={"joint": joint}).json()
         assert stored["joint"] == body["joint"] == joint and stored["run_id"] is None
         assert close(stored["report"], body["report"]), f"{name}: run scripts/joint-fixtures.py again"
+
+
+# ---------------------------------------------------------------- one input compared at several values (ADR-0184 amendment 32)
+
+def test_a_joint_is_compared_at_several_values_as_the_engine_works_each_and_a_wrong_one_is_refused_in_its_words():
+    joint = json.loads((Path(__file__).parents[2] / "lib" / "joint-example.json").read_text(encoding="utf-8"))
+    ask = {"joint": joint, "path": "steps.2.length", "values": [{"value": 5}, {"value": 0.5, "unit": "in"}]}
+    done = client.post("/v1/joints/compare", json=ask)
+    assert done.status_code == 200, done.text
+    found = done.json()["comparison"]
+    assert done.json()["joint"] == joint and [row["value"] for row in found["rows"]] == [5, 8, 12.7]
+    for row in found["rows"]:
+        alone = {**joint, "steps": [{**one, "length": row["value"]} if k == 1 else one for k, one in enumerate(joint["steps"])]}
+        report = client.post(ENDPOINT, json={"joint": alone}).json()["report"]["adhesives"][0]
+        assert row["adhesives"][0]["elastic_limit_load"] == pytest.approx(report["elastic_limit_load"], rel=1e-12)
+        assert row["adhesives"][0]["peak_shear"] == pytest.approx(abs(report["at_load"]["peak_shear"]["value"]), rel=1e-12)
+    for wrong, status, words in ((ask | {"path": "steps.count"}, 422, "not a value of the joint a comparison varies"), (ask | {"path": "steps.9.length"}, 422, "step 9 is not one of them"),
+                                 (ask | {"values": [{"value": 1}] * 13}, 422, "at most 12"), (ask | {"joint": {"units": "mm-MPa"}}, 422, "missing")):
+        refused = client.post("/v1/joints/compare", json=wrong)
+        assert refused.status_code == status and words in json.dumps(refused.json()["detail"]), refused.text
 
 
 # ---------------------------------------------------------------- the hand-worked answer checked by the solid model (ADR-0231 amendment 3)

@@ -9,7 +9,8 @@ import { firstDisplay, markWords, nearestCorner, probeLines, scaleOf, showsWords
 import { drawnCorners, drawnHoles, isWall, nearestPick, pickKey, type DrawnHole, type PartPick } from "@/lib/part-pick";
 import { FitCamera } from "@/components/studio/fit-camera";
 import { WebGLMissing, webglAvailable } from "@/components/studio/webgl-missing";
-import { useCanvasSlots } from "./canvas-slots";
+import { Slot, useCanvasSlots } from "./canvas-slots";
+import { LookFrom } from "./stage-tools";
 import { Drawn, niceStep, PinSync } from "./model-3d-parts";
 import { FieldControls, FieldLegend, FieldMesh, type FieldView, type Probe } from "./part-field-view";
 
@@ -21,7 +22,6 @@ const RING_SEGMENTS = 96;
 const SPOT = "#f5a524"; // where it fails first (ADR-0172 amendment 8): the wing's amber of its lowest margin
 const PEAK = "#7cb7ff"; // where the largest fibre stress is (ADR-0172 amendment 9), apart from where it fails first
 const MARK = "#ffffff"; // the largest displacement's node, or where mode 1 moves most (ADR-0223)
-const LEGEND_ROOM = 200; // the field's legend's width beside the model, kept clear when the model is framed (ADR-0223)
 const PICKED = "#ffffff"; // a hole's rim, an edge or a corner pointed at or picked (ADR-0172 amendment 13)
 const POINTER_PX = 7; // how near a hole's rim or an edge, in pixels on the screen, a point on a wall picks it; a corner half as far again
 
@@ -198,7 +198,6 @@ export function PartModel3D({ drawing, colours, touched, pointed, picked, ring =
   }, [drawing]);
   const strengthMarks = !field || display === "used" || display === "plain"; // where it fails first, beside the strength it is read from
   const free = canvas?.free ?? null;
-  const framedIn = field && free ? { ...free, left: free.left + LEGEND_ROOM } : free;
   if (webgl === false) return <WebGLMissing />;
   if (webgl === null) return <div className="studio-scene-loading" role="status">Loading the 3D view…</div>;
   const size = Math.max(max[0] - min[0], max[1] - min[1], max[2] - min[2], 1e-3);
@@ -269,20 +268,22 @@ export function PartModel3D({ drawing, colours, touched, pointed, picked, ring =
         ) : null}
         <PinSync at={mark?.at ?? null} label={markLabel} />
         <OrbitControls makeDefault target={centre} enableDamping={false} />
-        <FitCamera at={`${drawing.walls.length}|${size}|${field ? "field" : ""}|${look.view}|${look.n}`} view={look.view} min={min} max={max} free={framedIn} />
+        <FitCamera at={`${drawing.walls.length}|${size}|${field ? "field" : ""}|${look.view}|${look.n}`} view={look.view} min={min} max={max} free={free} />
         <Drawn frame={frame} />
       </Canvas>
       {/* where it fails first, in words beside its mark: a page element moved with the view at every frame drawn */}
       {spot && strengthMarks ? <div ref={spotLabel} className="wing-spot part-spot" aria-hidden="true"><span data-testid="part-spot">{spot.words}</span></div> : null}
       {peak && strengthMarks ? <div ref={peakLabel} className="wing-spot part-spot part-peak" aria-hidden="true"><span data-testid="part-peak">{peak.words}</span></div> : null}
       {mark ? <div ref={markLabel} className="wing-spot part-spot part-field-mark" aria-hidden="true"><span data-testid="part-field-mark">{mark.words}</span></div> : null}
+      <Slot name="show">
+        {field && display ? <FieldControls field={field} display={display} onDisplay={(next) => setShownAs({ field, display: next })} edges={edges} onEdges={setEdges} /> : null}
+        <LookFrom setLook={setLook} />
+      </Slot>
       {field && display ? (
-        <div className="part-field-over" style={{ left: (free?.left ?? 0) + 12, top: (free?.top ?? 0) + 12 }}>
-          <FieldControls field={field} display={display} onDisplay={(next) => setShownAs({ field, display: next })} view={look.view}
-            onView={(view) => setLook((v) => ({ view, n: v.n + 1 }))} edges={edges} onEdges={setEdges} />
+        <Slot name="key">
           <FieldLegend field={field} display={display} scale={scale} />
           {shows ?? showsWords(field) ? <p className="part-field-shows" data-testid="part-field-shows">{shows ?? showsWords(field)}</p> : null}
-        </div>
+        </Slot>
       ) : null}
       {field && display && probe ? <FieldProbe frame={frame} probe={probe} lines={probeLines(field, display, probe.element, nearestCorner(field, probe.element, probe.point), wallName)} /> : null}
     </div>

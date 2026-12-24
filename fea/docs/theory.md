@@ -2107,6 +2107,19 @@ The six motions of the whole part are a translation $`t`$ and a turning $`\omega
 
 <!-- code: rigid_holds, held_whole, held_check -->
 
+### 20.21 The bending stiffness a strip's deflection implies (`part_beam.py`)
+
+For a flat strip held at its ends and loaded normal to itself, the EI of a uniform beam with the strip's length L, supports and loads that deflects as the solved strip does, at the same place:
+
+`EI = w_1(s) / w(s)`,
+
+with `w_1(s)` the deflection at the station s of the beam of EI = 1 and `w(s)` the strip's. Computed by `implied_stiffness`. The beam is solved by two-node elements of cubic deflection, with a node at each force, at each end moment and at s, and a uniform load's work-equivalent end forces `q h / 2` and moments `± q h² / 12`; its nodal deflections are then exact for a uniform beam (Cook, Malkus, Plesha and Witt, Concepts and Applications of Finite Element Analysis, 4th ed., Sections 2.3 and 2.5). The textbook's cases follow (Gere and Goodno, Mechanics of Materials, 8th ed., Appendix H): `F L³ / (3 δ)`, `M L² / (2 δ)` and `F L³ / (8 δ)` at the tip of a cantilever under an end force, an end moment and a load spread evenly; `F L³ / (48 δ)` and `5 F L³ / (384 δ)` at the middle of a simple span under a force there and a spread load; `F L³ / (192 δ)` and `F L³ / (384 δ)` at the middle of one clamped at both ends.
+
+It is an apparent stiffness. The strip's transverse shear is counted as bending, which lowers it. A strip wide for its length cannot curve freely across its width, which raises it from `b / d11` toward `b D11`, with b the width and d the inverse of the laminate's ABD. A laminate that couples bending with twist or stretching is given the EI of its deflection alone.
+
+Units: mm, N and N mm in, N mm² out. Checked in `tests/test_part_beam.py` against each closed form, and a solved cross-ply strip against `b / d11`.
+<!-- code: implied_stiffness -->
+
 ## 21. A part's mesh study (`part_mesh_study.py`)
 
 An analyst asked whether a result can be trusted solves the model again on finer meshes and looks at whether its numbers stop moving (ADR-0189, slice F2b of the FEA agent). The part is solved on its own mesh, at element size $`h_1`$ with $`n_1`$ elements round each hole, then at $`h_1/r`$ with $`r\,n_1`$ round, then at $`h_1/r^2`$ with $`r^2 n_1`$, $`r = 1.5`$ as the coupon's rows step (Section 6.4), so the whole mesh shrinks by one factor; a refinement the setup states is kept. Two numbers are followed: the lowest strength ratio of the part and the largest displacement. Each series of three is judged by the coupon's rule (`estimate` and `order_and_safety`, Section 6.4), with $`h`$ the element size: settled when the three move one way and the error estimated left in the last is under 0.5 %. A series whose steps grow as the mesh shrinks, or shrink at an order $`p < 1`$, half the elements' own, is not settling: a stress at a singular point grows as $`h^{-\lambda}`$ with $`0 < \lambda < 1`$ (a point force's, a held edge's end), so its ratio's steps shrink at the order $`\lambda`$ or grow, and it is said so in place of an estimate. This is computed by `followed`. The study stops where the next mesh would pass the solve's ceiling (Section 15.1) or cannot be made, and with fewer than three meshes estimates nothing. Where the part is answered on CalculiX's expanded shells (not a flat sheet solved as one layer in its plane) and the finest element is smaller than the thickest laminate, the study says part of the change may be the shells' (Section 15.7). The study is computed by `study`.
@@ -2165,6 +2178,8 @@ The hand-worked joint (ADR-0184, the engine's theory Section 16) shears the adhe
 Where a step ends, the load-in adherend's ply end stops $`t_a`$ short of the riser, so the step faces carry nothing and the load crosses the treads, as the hand model takes it. Along $`x`$ a brick is `end_size` long at each end of every step and each next one `growth` times longer up to `largest`; the adhesive has `layers` bricks through $`t_a`$.
 
 **Supports and load.** $`u_z = 0`$ on $`z = 0`$: half of a joint that is the same on both sides of that face, or a joint backed against bending. $`u_x = 0`$ on the load-out adherend's far end face and $`u_y = 0`$ on its mid-width line. The load-in adherend's end face carries the uniform traction $`N / t_{i,1}`$, which adds up to the load per unit width $`N`$.
+
+A double lap stated whole is solved as its half: $`z = 0`$ is the plane through the middle of the adherend between the other two, that adherend's half thickness fills the lattice up to the bond, and $`N`$ is half the joint's load. Where it is the load-in adherend that lies in the middle, the joint is built turned end for end, $`x \to L - x`$ with the two adherends' parts exchanged, solved as above, and its answer turned back (`SolidJoint.turned`, `turned_back`); the shear is positive read from either end.
 
 **What is read.** At every column of adhesive bricks along $`x`$: the shear $`-\tau_{xz}`$ and the peel $`\sigma_z`$ averaged over the column's integration points through the bondline and across the width, each brick weighed by its width times its thickness, with the extremes at any one point. The mean shear added up along the bond, $`b \sum \bar\tau \, \Delta x`$, is the load less what crosses the adhesive's ends pressed on the risers, a few parts in a hundred; the report states the difference.
 

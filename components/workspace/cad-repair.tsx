@@ -7,16 +7,18 @@ import { ArrowRight, Check, Minus, Plus, X } from "lucide-react";
 import { markedRows } from "@/lib/cad-shape";
 import { anglesText, countOf, countValue, featureOf, lengthText, repairApplicable, repairDragChange, repairHandles, repairJudgedWords, repairSendHeld, repairSketch,
   repairWords, shortLabel, sizeOf, thicknessScale, typedAngles, typedChange, typedCount, workedRows, type RepairShapeChange, type RepairShapeCount, type RepairShapeMap, type RepairShapeSize } from "@/lib/cad-repair";
-import { answerWords, kindOf, REPAIR_KINDS, shown, type RepairKind } from "@/lib/repair";
+import { EXAMPLE_REPAIR, kindOf, REPAIR_KINDS, REPAIR_UNIT_WORDS, repairRows, shown, unitsOf, type RepairKind } from "@/lib/repair";
 import { REPAIR_HREF, workspace } from "@/lib/workspaces";
 import { CanvasShell } from "./canvas-shell";
 import { Slot, useCanvasSlots } from "./canvas-slots";
 import { RepairCadChat } from "./cad-repair-chat";
 import { RepairCadProvider, useRepairCad } from "./cad-repair-context";
 import { ValueBox } from "./cad-value-box";
+import { StageHint, StageTools, ToolGroup } from "./stage-tools";
 import { useHandles } from "./use-handles";
+import type { FitView } from "@/components/studio/fit-camera";
 import { StepPanel } from "./panels/step-panel";
-import { ConversationProvider, useConversation } from "./conversation";
+import { ConversationProvider, useConversation, useKeptWords } from "./conversation";
 import { draftWaits } from "@/lib/draft";
 import { tabStorage } from "@/components/studio/project-context";
 import { legacyRepair, RepairProvider, useRepair } from "./repair-context";
@@ -30,6 +32,7 @@ const RepairCanvas = dynamic(() => import("@/components/studio/repair-canvas").t
 
 /** The sizes in the order the tree lists them: the panel, the damage or hole, the steps' length, the overlap, the bondline. */
 const SIZE_ORDER = ["panel_length", "panel_width", "damage", "step_length", "cover_overlap", "patch_overlap", "bondline"];
+const CAMERAS: { id: FitView; label: string }[] = [{ id: "home", label: "Iso" }, { id: "section", label: "Side" }, { id: "top", label: "Top" }];
 const boxText = (value: number | null | undefined) => (value === null || value === undefined ? "" : String(value));
 
 /** The patch repair on the CAD page (ADR-0157) in layout D (ADR-0134): its tree on the left (template, sizes, steps, plies, what the
@@ -39,7 +42,7 @@ const boxText = (value: number | null | undefined) => (value === null || value =
 export function RepairCadWorkspace({ apiBaseUrl }: { apiBaseUrl: string }) {
   return (
     <ConversationProvider apiBaseUrl={apiBaseUrl} kind="repair" legacy={legacyRepair} begins={() => draftWaits(tabStorage(), "repair")}>
-      <RepairProvider apiBaseUrl={apiBaseUrl}>
+      <RepairProvider apiBaseUrl={apiBaseUrl} first={EXAMPLE_REPAIR}>
         <RepairCadProvider>
           <RepairCadColumns apiBaseUrl={apiBaseUrl} />
         </RepairCadProvider>
@@ -51,10 +54,12 @@ export function RepairCadWorkspace({ apiBaseUrl }: { apiBaseUrl: string }) {
 function RepairCadColumns({ apiBaseUrl }: { apiBaseUrl: string }) {
   const { id, href } = useConversation();
   const { repair, setValue } = useRepair();
+  const keptWords = useKeptWords();
   return (
     <CanvasShell
+      foot={REPAIR_UNIT_WORDS[unitsOf(repair)]}
+      note={`A change is shown first and made when you apply it. ${keptWords}`.trim()}
       views={{ here: "cad", fea: href(REPAIR_HREF), current: id, apiBaseUrl }}
-      keepTree
       kind={`${workspace("cad").title} · Patch repair`}
       title={<input type="text" aria-label="Repair name" value={typeof repair.title === "string" ? repair.title : ""} placeholder="Untitled repair" onChange={(e) => setValue("title", e.target.value)} data-testid="project-name" />}
       status={<RepairCadStatus />}
@@ -346,11 +351,12 @@ function PlyLines({ shape }: { shape: RepairShapeMap }) {
  * shown over it with the repair as it is dashed; the change's card, with Apply, under it. */
 export function RepairCadStage() {
   const { shape, preview, problem, reading, stage, busy } = useRepairCad();
-  const { answer, stale } = useRepair();
+  const { answer, stale, empty, restart } = useRepair();
   const canvas = useCanvasSlots();
   const now = repairSketch(shape);
   const after = preview ? repairSketch(preview.shape) : null;
   const drawn = after ?? now;
+  const rows = answer ? repairRows(answer.report) : [];
   // the handles stand on the repair drawn, on the laminate's top face as drawn: the change shown, or the repair as it is (ADR-0155 amendment 1)
   const base = preview ? preview.shape : shape;
   const list = base && drawn ? repairHandles(base, drawn, drawn.thickness * thicknessScale(drawn)) : [];
@@ -358,32 +364,36 @@ export function RepairCadStage() {
     const out = await stage([repairDragChange(handle, value)], "you");
     return out.ok ? null : out.reasons.join(" ");
   });
-  const hand = answer && !stale ? answerWords(answer.report).headline : null;
+  const [look, setLook] = useState<{ view: FitView; n: number }>({ view: "home", n: 0 });
   return (
     <section className="studio-output" data-testid="cad-stage">
       {drawn && shape ? (
         <div className="studio-panel" data-testid="cad-part" data-preview={after ? "shown" : "none"} data-dragging={dragged?.key ?? "none"}>
           {canvas ? null : <h3>The repair</h3>}
-          <RepairCanvas sketch={drawn} ghost={after ? now : null} handles={handles} drag={dragged} />
+          <RepairCanvas sketch={drawn} ghost={after ? now : null} handles={handles} drag={dragged} look={look} />
           <Slot name="view">
-            <div className="cv-model-words" data-testid="cad-part-card">
-              <h3>The repair <span className="studio-badge">{(preview?.shape ?? shape).kind === "external" ? "on top" : "flush"}</span></h3>
-              <p className="studio-muted" data-testid="cad-part-words">{repairWords(preview?.shape ?? shape)}</p>
-              {hand ? <p className="studio-hint" data-testid="cad-part-summary">Hand calculation: {hand}.</p> : null}
-              {after ? <p className="studio-hint">Dashed: the repair as it is now.</p>
-                : handles ? <p className="studio-hint" data-testid="cad-handles-hint">Drag a dot to change a size.</p> : null}
+            <div className="st-view"><StageTools><ToolGroup label="Look from" value={null} onPick={(view) => setLook((v) => ({ view, n: v.n + 1 }))} items={CAMERAS} /></StageTools></div>
+          </Slot>
+          <Slot name="answer">
+            <div className="band-answer" data-testid="cad-part-card">
+              <h2>{(preview?.shape ?? shape).kind === "external" ? "A patch on top" : "A flush patch"}</h2>
+              <p className="band-note" data-testid="cad-part-words">{repairWords(preview?.shape ?? shape)}</p>
+              {answer && !stale && !after && rows.length ? <dl className="band-rows" data-testid="cad-part-summary">{rows.map((r) => <div key={r.is}><dt>{r.is}</dt><dd>{r.value}</dd></div>)}</dl> : null}
+              <RepairChangeCard />
               {said ? <p className="studio-field-error" role="alert" data-testid="cad-drag-refused">{said}</p> : null}
             </div>
           </Slot>
+          {after ? <StageHint>Dashed: the repair as it is now</StageHint> : <StageHint><span data-testid="cad-handles-hint">{handles ? "Drag a dot to change a size, drag beside it to turn" : "Drag to turn, scroll to zoom"}</span></StageHint>}
         </div>
       ) : (
         <div className="studio-empty" data-testid="cad-empty">
-          <h3>{reading ? "Reading the repair…" : "The repair can't be drawn yet"}</h3>
+          <h3>{reading ? "Reading the repair…" : empty ? "No repair yet" : "The repair can't be drawn yet"}</h3>
+          {empty && !reading ? <><p>State it in the chat, or start from an example and change its sizes.</p>
+            <button type="button" className="studio-button" onClick={restart} data-testid="cad-repair-example">Start from the example</button></> : null}
           {problem ? <p className="studio-alert" role="alert">{problem}</p> : null}
           {shape && !reading ? <p>Give it a panel, a damage diameter and its steps under Sizes, or tell the assistant.</p> : null}
         </div>
       )}
-      <Slot name="answer"><RepairChangeCard /></Slot>
     </section>
   );
 }

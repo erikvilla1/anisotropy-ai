@@ -101,3 +101,9 @@ Facts the choices rest on:
 **Decision.** The repair, its last solve, the bond's run and the job with the plies damaging are the values of a conversation ([ADR-0235](ADR-0235-a-conversation-is-kept-on-the-server-with-the-joint-or-patch-it-is-about-and-only-the-person-who-had-it-can-open-it.md)), with the talk that led to them. The page opens on the conversation its address names (`?c=`), else the last one; the chat's head has "New conversation" and "Past conversations". The repair this browser held becomes the first conversation, once. The report and the CAD page open the same conversation. The keys `anisotropy.repair*.v1` are read that once and no longer written. A plan's cases that had finished are not planned again when their conversation is opened.
 
 **Evidence.** `tests/conversation.test.ts`; `tests/browser/repair.spec.ts`, `tests/browser/cad-repair.spec.ts`, `tests/browser/plan-kinds.spec.ts`.
+
+## Amendment 4, 2026-12-23 (the patch's page in the workspace's one frame; not yet confirmed by the founder)
+
+**Decision.** The patch's page takes the frame of [ADR-0227 amendment 2](ADR-0227-the-part-page-is-docked-panels-as-the-rib-mock-draws-them-and-the-start-screen-is-the-one-approved-on-2026-12-07.md). Its choices of view are buttons over the model instead of a menu. The band holds the verdict, the hand calculation's and the solved slice's largest stresses as rows (`repairRows`), what can be run next, and the bond's shear and peel along the slice. The two texts that stood over the chat are gone: why the stress peaks where it does is answered when it is asked, and how the two answers differ (amendment 1) is under Details.
+
+**Evidence.** `tests/repair.test.ts`, `tests/browser/repair.spec.ts`.

@@ -39,7 +39,7 @@ export function SizesTable({ report }: { report: RepairReport }) {
       </table>
       <table className="studio-table" data-testid="repair-parts">
         <thead><tr><th>Part</th><th>Area in the half slice, {unitText(u.area)}</th><th>Volume in the panel, {unitText(u.volume)}</th></tr></thead>
-        <tbody>{KINDS.filter((kind) => report.areas[kind] > 0).map((kind) => (
+        <tbody>{KINDS.filter((kind) => (report.areas[kind] ?? 0) > 0).map((kind) => (
           <tr key={kind}><th scope="row">{PART_WORDS[kind]}</th><td>{shown(report.areas[kind])}</td><td>{shown(report.volumes[kind], 5)}</td></tr>
         ))}</tbody>
       </table>

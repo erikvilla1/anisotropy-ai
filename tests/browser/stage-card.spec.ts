@@ -305,6 +305,7 @@ test("a repair's sentence is worked as a stage on the repair the page holds, app
     return json(route, { detail: "not in this scenario" }, 404);
   });
   await page.goto("/workspace/repair");
+  await page.getByTestId("repair-start-example").click(); // none is stated on a new page (ADR-0136 amendment 10)
   const box = page.getByLabel("Message the repair assistant");
   await expect(box).toBeVisible();
   await expect.poll(() => sent.analyzed.length).toBeGreaterThan(0);

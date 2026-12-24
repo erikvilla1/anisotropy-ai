@@ -19,7 +19,7 @@ export type Skipped = { id: string; feature: string; ask: string; page: Page; re
 
 /** The pages a customer's sign-in reaches, in the order a run sets them up: each group of questions is asked on one page. A service token
  * is a customer's view (no founder's features), so the founder's pages are left out with the reason. */
-export const PAGES_IN_ORDER: readonly Page[] = ["start", "blank", "setup", "ready", "results", "past", "wing", "wing-caps", "repair", "repair-solved", "repair-external",
+export const PAGES_IN_ORDER: readonly Page[] = ["start", "blank", "setup", "ready", "results", "past", "wing", "wing-caps", "repair-new", "repair", "repair-solved", "repair-external",
   "cad-new", "cad", "cad-wing", "cad-repair", "cad-repair-external"];
 export const NOT_OFFERED: Partial<Record<Page, string>> = {
   plate: "a plate is set up on a founder's sign-in only, and the check signs in as a customer",

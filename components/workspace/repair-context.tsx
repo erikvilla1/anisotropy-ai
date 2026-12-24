@@ -2,7 +2,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { analyzeRepair, followRepairBond, getRepairPlies, solveRepair, startRepairPlies, StudioError } from "@/lib/studio-api";
-import { EXAMPLE_REPAIR, kindOf, pliesProgress, readKeptRepair, REPAIR_STORAGE_KEY, sameRepair, withKindKept, withValue, type RepairAnswer, type RepairKind, type RepairBond, type RepairDescription, type RepairPliesJob, type RepairSolve, type RepairValue,
+import { EMPTY_REPAIR, EXAMPLE_REPAIR, EXTERNAL_REPAIR, kindOf, pliesProgress, readKeptRepair, repairEmpty, REPAIR_STORAGE_KEY, sameRepair, withKindKept, withValue, type RepairAnswer, type RepairKind, type RepairBond, type RepairDescription, type RepairPliesJob, type RepairSolve, type RepairValue,
   type SolveNeed } from "@/lib/repair";
 import type { RepairHeld } from "@/lib/repair-chat";
 import { exampleRepairSaid, unchangedSaid } from "@/lib/worked-with";
@@ -33,8 +33,9 @@ export type KeptPlies = { repair: RepairDescription; run: RepairPliesJob; finer:
 export const pliesUnderWay = (job: RepairPliesJob | null): boolean => job !== null && (job.state === "queued" || job.state === "running");
 
 /** A repair's values as its conversation keeps them (ADR-0235): the repair file's table, and the last solve, followed bond and ply run,
- * each with the repair it was made of. */
-export type RepairValues = { repair: RepairDescription; solve: KeptSolve | null; bond: KeptBond | null; plies: KeptPlies | null };
+ * each with the repair it was made of; and whether an example was put in, so that what is still its is said (`exampleRepairSaid`): a value
+ * the engineer stated is theirs, also where the example has the same. */
+export type RepairValues = { repair: RepairDescription; solve: KeptSolve | null; bond: KeptBond | null; plies: KeptPlies | null; example: boolean };
 
 const isTable = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
 const isPliesJob = (value: unknown): value is RepairPliesJob => isTable(value) && typeof value.job_id === "string" && typeof value.state === "string";
@@ -56,16 +57,18 @@ function keptPliesOf(value: unknown): KeptPlies | null {
     settleAsked: kept.settleAsked === true };
 }
 
-/** The values a conversation kept, or null when it holds no repair; a run that cannot be read is left out. */
+/** The values a conversation kept, or null when it holds no repair; one with nothing stated yet, or only a part of it, is its own (ADR-0136
+ * amendment 10). A run that cannot be read is left out. */
 export function keptRepairValues(value: unknown): RepairValues | null {
-  if (!isTable(value)) return null;
-  const repair = readKeptRepair(JSON.stringify(value.repair ?? null));
-  return repair && { repair, solve: keptSolve(value.solve), bond: keptBondOf(value.bond), plies: keptPliesOf(value.plies) };
+  if (!isTable(value) || !isTable(value.repair)) return null;
+  const repair = value.repair as RepairDescription; // one kept before a repair could start empty started from the example
+  return { repair, solve: keptSolve(value.solve), bond: keptBondOf(value.bond), plies: keptPliesOf(value.plies), example: typeof value.example === "boolean" ? value.example : !repairEmpty(repair) };
 }
 
 /** The one repair this browser held, with its runs, before each conversation had its own (ADR-0235), made the first conversation. */
 export function legacyRepair(): { values: unknown; name: string } | null {
   const read = (key: string): unknown => { try { return JSON.parse(browserStorage()?.getItem(key) ?? "null"); } catch { return null; } };
+  if (!readKeptRepair(JSON.stringify(read(REPAIR_STORAGE_KEY)))) return null;
   const values = keptRepairValues({ repair: read(REPAIR_STORAGE_KEY), solve: read(REPAIR_SOLVE_KEY), bond: read(REPAIR_BOND_KEY), plies: read(REPAIR_PLIES_KEY) });
   return values && { values, name: titleOf(values.repair) };
 }
@@ -74,9 +77,13 @@ export const titleOf = (repair: RepairDescription): string => (typeof repair.tit
 export type RepairContextValue = {
   apiBaseUrl: string;
   repair: RepairDescription;
+  /** Nothing of the repair is stated yet (ADR-0136 amendment 10): nothing is worked, and every value one needs is asked for. */
+  empty: boolean;
+  /** The example's values, asked for by a tap. */
+  restart(): void;
   /** Counts the times the whole description was replaced (an opened file, an example, the other kind), so the fields show the new values. */
   revision: number;
-  /** The conversation's repair has been read: before it, the page holds the example, not yet the repair to change. */
+  /** The conversation's repair has been read: before it, the page holds none yet to change. */
   opened: boolean;
   setValue(path: string, value: RepairValue | undefined): void;
   replace(repair: RepairDescription): void;
@@ -148,9 +155,15 @@ const RepairContext = createContext<RepairContextValue | null>(null);
  * with the description it was solved for, so the page says when the two no longer belong together; the bond followed until it lets
  * go (ADR-0140) is kept the same way. The run with the plies damaging (ADR-0141) takes minutes, so it is a job: the page starts it, keeps
  * its id with the repair, and looks at it every two seconds until it has ended, across a reload. */
-export function RepairProvider({ apiBaseUrl, children }: { apiBaseUrl: string; children: ReactNode }) {
-  const [repair, setRepairState] = useState<RepairDescription>(EXAMPLE_REPAIR);
+export function RepairProvider({ apiBaseUrl, first = EMPTY_REPAIR, children }: {
+  apiBaseUrl: string;
+  /** what a new conversation holds: nothing, or, where a shape is made from a template, the template's sizes (the CAD page) */
+  first?: RepairDescription;
+  children: ReactNode;
+}) {
+  const [repair, setRepairState] = useState<RepairDescription>(first);
   const { opened: conversation, keepValues, id: begun } = useConversation();
+  const [example, setExample] = useState(!repairEmpty(first)); // an example was put in
   const [keep, setKeep] = useState(false); // the repair is kept: found in the conversation, opened or changed
   const [revision, setRevision] = useState(0);
   const [opened, setOpened] = useState(false);
@@ -177,11 +190,11 @@ export function RepairProvider({ apiBaseUrl, children }: { apiBaseUrl: string; c
     setKeep(true);
   }, []);
 
-  useEffect(() => { // the conversation's repair with its runs, or the example in a new one
+  useEffect(() => { // the conversation's repair with its runs, or nothing in a new one
     if (!conversation) return;
     const found = keptRepairValues(conversation.values);
     if (found) {
-      setRepairState(found.repair); setKeep(true);
+      setRepairState(found.repair); setExample(found.example); setKeep(true);
       if (found.solve) { setKept(found.solve); setCutFacesState(found.solve.cutFaces); }
       setKeptBond(found.bond); setKeptPlies(found.plies);
     }
@@ -189,12 +202,13 @@ export function RepairProvider({ apiBaseUrl, children }: { apiBaseUrl: string; c
     setOpened(true);
     loaded.current = true;
   }, [conversation]);
-  useEffect(() => { // a talk about the example alone is one about a repair too: it is kept with the example's values
-    if (opened && (keep || begun)) keepValues({ repair, solve: kept, bond: keptBond, plies: keptPlies } satisfies RepairValues, titleOf(repair));
-  }, [repair, kept, keptBond, keptPlies, opened, keep, begun, keepValues]);
+  useEffect(() => { // a talk before any value is stated is one about a repair too: it is kept with the empty one
+    if (opened && (keep || begun)) keepValues({ repair, solve: kept, bond: keptBond, plies: keptPlies, example } satisfies RepairValues, titleOf(repair));
+  }, [repair, kept, keptBond, keptPlies, example, opened, keep, begun, keepValues]);
 
   useEffect(() => {
     if (!loaded.current) return;
+    if (repairEmpty(repair)) { worked.current = null; setAnswer(null); setAnswered(null); setProblem(""); setWorking(false); return; } // nothing to work
     if (!apiBaseUrl) { setProblem("The analysis service is not set up on this page."); return; }
     if (worked.current === repair) { setWorking(false); return; }
     const controller = new AbortController();
@@ -211,14 +225,20 @@ export function RepairProvider({ apiBaseUrl, children }: { apiBaseUrl: string; c
   }, [apiBaseUrl, repair, revision]);
 
   const setValue = useCallback((path: string, value: RepairValue | undefined) => setRepair((r) => withValue(r, path, value)), [setRepair]);
-  const replace = useCallback((next: RepairDescription) => { setRepair(next); setRevision((r) => r + 1); }, [setRepair]);
+  const replace = useCallback((next: RepairDescription) => {
+    setRepair(next); setRevision((r) => r + 1);
+    if (next === EXAMPLE_REPAIR || next === EXTERNAL_REPAIR) setExample(true);
+  }, [setRepair]);
+  const restart = useCallback(() => replace(EXAMPLE_REPAIR), [replace]);
   const lastOfKind = useRef<Partial<Record<RepairKind, RepairDescription>>>({}); // the repair as it was when last of each kind
   const changeKind = useCallback((kind: RepairKind) => {
     setRepair((now) => {
+      if (!("parent" in now)) return { ...now, kind }; // still being stated: the other kind's tables are not filled in from an example
       if (kindOf(now) === kind) return now;
       lastOfKind.current[kindOf(now)] = now;
       return withKindKept(now, kind, lastOfKind.current[kind] ?? null);
     });
+    setExample(true); // what the other kind needs and this one has not is the example's
     setRevision((r) => r + 1);
   }, [setRepair]);
   const openFile = useCallback(async (text: string): Promise<string | null> => {
@@ -364,14 +384,14 @@ export function RepairProvider({ apiBaseUrl, children }: { apiBaseUrl: string; c
   }, [replace]);
 
   const value = useMemo<RepairContextValue>(() => ({
-    apiBaseUrl, repair, revision, opened, setValue, replace, changeKind, openFile, answer, stale: answered !== repair, working, problem,
+    apiBaseUrl, repair, empty: repairEmpty(repair), restart, revision, opened, setValue, replace, changeKind, openFile, answer, stale: !repairEmpty(repair) && answered !== repair, working, problem,
     solve: kept?.solve ?? null, solveStale, solving, solveProblem, cutFaces, setCutFaces, solveSlice,
     bond: keptBond?.bond ?? null, bondStale, following, bondProblem, bondNeeds, followBond,
     plies: keptPlies?.run ?? null, pliesFiner: keptPlies?.finer ?? null, pliesSettle: keptPlies?.settle ?? null, pliesSettleAsked: keptPlies?.settleAsked === true,
-    pliesStale, carrying, pliesProblem, pliesNeeds, carryPlies, settlePlies, adoptPlan, basis: [unchangedOn === repair ? unchangedSaid("repair") : null, exampleRepairSaid(repair)], setUnchanged,
-  }), [apiBaseUrl, repair, revision, opened, setValue, replace, changeKind, openFile, answer, answered, working, problem, kept, solveStale, solving, solveProblem, cutFaces,
+    pliesStale, carrying, pliesProblem, pliesNeeds, carryPlies, settlePlies, adoptPlan, basis: [unchangedOn === repair ? unchangedSaid("repair") : null, example ? exampleRepairSaid(repair) : null], setUnchanged,
+  }), [apiBaseUrl, repair, restart, revision, opened, setValue, replace, changeKind, openFile, answer, answered, working, problem, kept, solveStale, solving, solveProblem, cutFaces,
     setCutFaces, solveSlice, keptBond, bondStale, following, bondProblem, bondNeeds, followBond, keptPlies, pliesStale, carrying, pliesProblem, pliesNeeds,
-    carryPlies, settlePlies, adoptPlan, unchangedOn]);
+    carryPlies, settlePlies, adoptPlan, unchangedOn, example]);
   return <RepairContext.Provider value={value}>{children}</RepairContext.Provider>;
 }
 

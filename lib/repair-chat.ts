@@ -7,8 +7,9 @@
  * holds, every number as the engine or the solver gave it; a question of why, how or what a thing is from the reference pages the API's search finds. A question that asks for a verdict is told the page gives none,
  * with what it does give. Nothing here computes a result. Pure: no React, no browser, so `tests/repair-chat.test.ts` runs it.
  */
+import { asksWhatItShouldBe } from "./compare-view";
 import {
-  ADHESIVE_FIELDS, answerWords, bondWords, CARRIES_IS_NOT_THE_STRENGTH, COVER_FIELDS, DAMAGE_FIELDS, EXTERNAL_PATCH_FIELDS, FIRST_WORDS, inSentence, kindOf, LET_GO_IS_NOT_THE_STRENGTH,
+  ADHESIVE_FIELDS, answerWords, bondWords, elasticLimit, CARRIES_IS_NOT_THE_STRENGTH, COVER_FIELDS, DAMAGE_FIELDS, EXTERNAL_PATCH_FIELDS, FIRST_WORDS, inSentence, kindOf, LET_GO_IS_NOT_THE_STRENGTH,
   NOT_THE_STRENGTH, PANEL_FIELDS, PANEL_HOLDS, peakPlace, pliesNeedsWords, pliesWords, plyBefore, plyName, REPAIR_UNIT_LABELS, repairVerdict, shown, sliceWords, unitsOf, unitText, valueAt,
   type BondReport, type PliesPlace, type PliesReport, type RepairDescription, type RepairField, type RepairKind, type RepairReport, type SliceReport, type SolveNeed,
 } from "./repair";
@@ -58,7 +59,7 @@ export type RepairChange =
   | { action: "add_steps" | "remove_steps" | "set_steps"; count: number; angles?: number[] }
   | { action: "regroup" | "regroup_steps"; count: number };
 /** A sweep as the engine's `RepairSweep` takes it: the range and the load are the message's, each in its unit as written. */
-export type RepairSweep = { quantity: SweepQuantity; start?: number; end?: number; unit?: string; load?: number; load_unit?: string };
+export type RepairSweep = { quantity: SweepQuantity; start?: number; end?: number; values?: number[]; unit?: string; load?: number; load_unit?: string };
 /** What a question of the result asks for. */
 export type RepairTopic = "shear" | "limit" | "elastic" | "peel" | "ply" | "plystress" | "first" | "forces" | "size" | "steps" | "layup" | "stated" | "verdict" | "bond" | "carries"
   | "analysis" | "working";
@@ -280,17 +281,31 @@ const PICKING = /\bsmallest\b|\bfewest\b|\bminimum\b|\bminimal\b|\bleast\b|\bsho
 const RANGE = new RegExp(String.raw`(?:\bfrom|\bbetween)\s+${NUMBER}\s*${UNIT}?\s*(?:to|and|up to|through|until|-)\s*${NUMBER}\s*${UNIT}?`);
 const RANGE_BARE = new RegExp(String.raw`(?<![\w./-])${NUMBER}\s*${UNIT}?\s*(?:to|-)\s*${NUMBER}\s*${UNIT}`);
 
+const BETTER = /\bwhich\b.*\bbetter\b|\bbetter\b.*\bor\b/;
+/** The values a message lists, "8, 10 and 15 mm": two lengths or more with nothing but a comma or a joining word between them. */
+function listOf(values: readonly Written[], text: string): Written[] {
+  let run: Written[] = [], best: Written[] = [];
+  for (const v of values) {
+    const last = run[run.length - 1], joined = last && /^\s*(?:,|,?\s*(?:and|or|vs\.?|versus|against|with)\b)\s*$/.test(text.slice(last.end, v.at));
+    run = v.kind !== null && v.kind !== "length" ? [] : joined ? [...run, v] : [v];
+    if (run.length > best.length) best = run;
+  }
+  return best.length > 1 ? best : [];
+}
+
 /** A message read as a sweep: whole, or with what is missing. Null when the message asks for none. */
 function sweepOf(text: string, kind: RepairKind): RepairAsk | null {
   const range = text.match(RANGE) ?? (SWEEPING.test(text) || PICKING.test(text) ? text.match(RANGE_BARE) : null);
-  const sweeping = SWEEPING.test(text) || (range !== null && !ASKING.test(text)), picking = PICKING.test(text);
+  const should = asksWhatItShouldBe(text) && (STEP_LENGTH.test(text) || BONDLINE.test(text) || OVERLAP.test(text) || /\bsteps\b/.test(text)), list = range ? [] : listOf(written(text), text);
+  const sweeping = SWEEPING.test(text) || (range !== null && !ASKING.test(text)) || should || (BETTER.test(text) && list.length > 0), picking = PICKING.test(text) && !should;
   if (!sweeping && !picking) return null;
   const sweep = (problem: string, asks = true): RepairAsk => ({ route: "repair-sweep", sweep: null, problem, asks });
   let quantity: SweepQuantity | null = null;
-  if (STEP_LENGTH.test(text)) quantity = "step_length";
+  if (/\bhow many (?:plies|steps)\b/.test(text) && should) quantity = "steps";
+  else if (STEP_LENGTH.test(text)) quantity = "step_length";
   else if (BONDLINE.test(text)) quantity = "bondline";
   else if (OVERLAP.test(text)) quantity = /\bpatch\b/.test(text) || (kind === "external" && !/\bcover\b/.test(text)) ? "patch_overlap" : "cover_overlap";
-  else if (/\bsteps\b|\bnumber of steps?\b/.test(text)) quantity = "steps";
+  else if (/\bsteps\b|\bnumber of steps?\b/.test(text)) quantity = list.some((v) => v.kind === "length") || /\bhow long\b/.test(text) ? "step_length" : "steps";
   else if (sweeping && LOAD.test(text) && !picking) {
     return sweep("A sweep of the load would show nothing new: every stress grows in step with the load, and the load at the adhesive's elastic limit does not change with it. Sweep the step length, the number of steps, the bondline's thickness or an overlap.", false);
   } else if (sweeping && DAMAGE.test(text)) {
@@ -309,6 +324,14 @@ function sweepOf(text: string, kind: RepairKind): RepairAsk | null {
     if (!(start < end)) return sweep("A range runs from its smaller value up to its larger one: for example “from 3 to 25 mm”.");
     found.start = start; found.end = end;
     if (units.length) found.unit = units[units.length - 1];
+  }
+  if (list.length && found.quantity !== "steps") { // the values named, each a row of its own (amendment 11)
+    inRange = [list[0].at, list[list.length - 1].end];
+    const units = new Set(list.flatMap((v) => (v.unit ? [v.unit] : [])));
+    if (units.size > 1) return sweep("One unit for the values: for example “compare step lengths of 8, 10 and 15 mm”.");
+    if (list.length > 12) return sweep("At most 12 values at once: for example “compare step lengths of 8, 10 and 15 mm”.");
+    found.values = list.map((v) => v.value);
+    if (units.size) found.unit = [...units][0];
   }
   const outside = values.filter((v) => v.at < inRange[0] || v.at >= inRange[1]);
   const stress = outside.find((v) => v.kind === "other" && /^(?:psi|ksi|Msi|MPa|GPa)$/.test(v.unit ?? ""));
@@ -555,9 +578,18 @@ export function asksRepairPlan(message: string, kind: RepairKind = "flush"): boo
   return ((asks.has("change") || asks.has("use")) && (asks.has("sweep") || runs)) || (asks.has("sweep") && runs);
 }
 
+/** A value with its unit: two of them in one message state something of a repair, whatever its question's words ("how does the shear run …"). */
+const VALUES = /\d\s*(?:mm|cm|m|in(?:ch(?:es)?)?|mils?|MPa|GPa|psi|ksi|Msi|kN|N|lbf?|kips?|°|deg(?:rees)?)(?![A-Za-z])/g;
+
 /** Who answers a message on the repair's page: the planner first, for a change or a sweep and another step in one sentence, where a
- * model reads (`planner`); then the page's own patterns (`readRepairAsk`), a fragment leaning on the message before. */
-export function routeRepairAsk(message: string, kind: RepairKind, before: RepairAsk | undefined, planner: boolean): RepairAsk {
+ * model reads (`planner`); then the page's own patterns (`readRepairAsk`), a fragment leaning on the message before. With no repair stated yet
+ * (`empty`, amendment 10) a sentence that states something of one is planned; a question of the result or a command, with no value in it,
+ * is told that none is stated. */
+export function routeRepairAsk(message: string, kind: RepairKind, before: RepairAsk | undefined, planner: boolean, empty = false): RepairAsk {
+  if (planner && empty) {
+    const read = readRepairAsk(message, kind, before), states = (message.match(VALUES) ?? []).length > 1 || read.route === "repair-unread" || read.route === "repair-change" || (/\d/.test(message) && read.route !== "repair-reference");
+    return states || describesRepair(message) ? { route: "repair-plan" } : read;
+  }
   return planner && asksRepairPlan(message, kind) ? { route: "repair-plan" } : readRepairAsk(message, kind, before);
 }
 
@@ -621,7 +653,7 @@ export function changeLine(found: RepairChange): string {
 /** A sweep as the page read it. */
 export function sweepLine(found: RepairSweep, assumed = false): string {
   const what = found.quantity === "steps" ? "The same plies in every number of steps that divides them"
-    : `${capital(QUANTITY_WORDS[found.quantity])}${found.start !== undefined && found.end !== undefined ? ` from ${shown(found.start)} to ${shown(found.end)}${found.unit ? ` ${found.unit}` : ""}` : ", from a fifth of its value to twice it"}`;
+    : `${capital(QUANTITY_WORDS[found.quantity])}${found.start !== undefined && found.end !== undefined ? ` from ${shown(found.start)} to ${shown(found.end)}${found.unit ? ` ${found.unit}` : ""}` : found.values ? ` at ${found.values.map((v) => shown(v)).join(", ")}${found.unit ? ` ${found.unit}` : ""}` : ", from a fifth of its value to twice it"}`;
   const load = found.load === undefined ? "" : `, for the smallest repair whose adhesive is still elastic at ${shown(found.load)}${found.load_unit ? ` ${found.load_unit}` : " in the repair's own unit"}`;
   return `${what}${load}.${assumed ? " No quantity was named, so the step length is swept: name the number of steps, the bondline or the overlap to sweep another." : ""}`;
 }
@@ -745,7 +777,9 @@ function resultAnswer(ask: Extract<RepairAsk, { route: "repair-result" }>, held:
   const u = report.units, stress = unitText(u.stress), force = unitText(u.force), length = unitText(u.length);
   const lap = report.lap, answer = lap.answer, slice = held.slice, sizes = report.sizes;
   const kind = report.kind;
-  const noLoad = () => said("none", "No load stated yet", ["State a load per unit width, under Panel and load, to work the bondline."], {}, "repair-loads");
+  const limitLoad = elasticLimit(report); // the load the adhesive takes to its elastic limit, which needs its strength and no load
+  const noLoad = () => said("none", "No load stated yet", ["State a load per unit width, under Panel and load, to work the bondline.",
+    ...(limitLoad === null ? [] : [`The adhesive reaches its elastic limit at ${shown(limitLoad)} ${force}, by hand.`])], {}, "repair-loads");
   const noSlice = (heading: string) => (held.needs.length
     ? said("none", heading, [`The solve of the slice still needs ${held.needs.map((n) => n.words).join("; ")}.`], {}, "repair-solve")
     : said("none", heading, [staleLine(held)], {}, "repair-solve", "solve"));
@@ -805,25 +839,25 @@ function resultAnswer(ask: Extract<RepairAsk, { route: "repair-result" }>, held:
       ], { peak_shear: peak, slice: slice ? Math.abs(slice.bond.peak_shear.value) : null }, "repair-solve"), mark: { peak: "shear" } };
     }
     case "limit": {
-      if (!answer || lap.load === undefined) return noLoad();
-      if (answer.elastic_limit_load === undefined) {
+      if (limitLoad === null) {
+        if (!answer) return noLoad();
         return said("none", "No elastic limit load: the adhesive states no shear strength", ["State it on the Adhesive step: the stress at the adhesive's elastic limit."], {}, "repair-adhesive");
       }
-      return said("result", `${shown(answer.elastic_limit_load)} ${force} by hand`, [
-        `The load at which the adhesive reaches its elastic limit in shear, ${peakPlace(report)}.`,
+      return said("result", `${shown(limitLoad)} ${force} by hand`, [
+        `The load at which the adhesive reaches its elastic limit in shear${answer ? `, ${peakPlace(report)}` : ""}.`,
         ...(slice && slice.elastic_limit_load !== null ? [`Solved as a slice: ${shown(slice.elastic_limit_load)} ${force}.`] : []),
         NOT_THE_STRENGTH,
-      ], { elastic_limit_load: answer.elastic_limit_load, slice: slice?.elastic_limit_load ?? null }, "repair-solve");
+      ], { elastic_limit_load: limitLoad, slice: slice?.elastic_limit_load ?? null }, "repair-solve");
     }
     case "elastic": {
-      if (!answer || lap.load === undefined) return noLoad();
-      const limit = answer.elastic_limit_load;
-      if (limit === undefined) return said("none", "No elastic limit load: the adhesive states no shear strength", ["State it on the Adhesive step: the stress at the adhesive's elastic limit."], {}, "repair-adhesive");
-      const reaches = `The adhesive reaches its elastic limit in shear at ${shown(limit)} ${force}, ${peakPlace(report)}.`;
+      if ((!answer || lap.load === undefined) && (limitLoad === null || !ask.load)) return noLoad();
+      const limit = limitLoad;
+      if (limit === null) return said("none", "No elastic limit load: the adhesive states no shear strength", ["State it on the Adhesive step: the stress at the adhesive's elastic limit."], {}, "repair-adhesive");
+      const reaches = `The adhesive reaches its elastic limit in shear at ${shown(limit)} ${force}${answer ? `, ${peakPlace(report)}` : ""}.`;
       if (ask.load?.unit && ask.load.unit !== u.force) {
         return said("result", `The adhesive reaches its elastic limit at ${shown(limit)} ${force} by hand`, [`Give the load in ${force} to compare it: the page converts no number.`, NOT_THE_STRENGTH], { elastic_limit_load: limit }, "repair-solve");
       }
-      const at = (ask.load?.value ?? lap.load) * (ask.times ?? 1), elastic = at <= limit;
+      const at = (ask.load?.value ?? lap.load ?? 0) * (ask.times ?? 1), elastic = at <= limit;
       return said("result", `${elastic === !ask.past ? "Yes" : "No"}, by hand: ${elastic ? "still elastic" : "past its elastic limit"} at ${shown(at)} ${force}`, [
         reaches,
         ...(slice?.first ? [`In the solved slice, ${FIRST_WORDS[slice.first.what]} first, at ${shown(slice.first.load)} ${force}.`] : []),
@@ -876,7 +910,9 @@ function resultAnswer(ask: Extract<RepairAsk, { route: "repair-result" }>, held:
       ], { boundary_forces: forces }, "repair-solve");
     }
     default: { // a verdict: the page gives none, and says what it does give
-      if (!answer || lap.load === undefined) return said("verdict", "This page gives no strength or verdict", ["It gives the adhesive's largest shear stress and the load at its elastic limit, once a load is stated."], {}, "repair-loads");
+      if (!answer || lap.load === undefined) return said("verdict", "This page gives no strength or verdict", [limitLoad === null
+        ? "It gives the adhesive's largest shear stress and the load at its elastic limit, once a load is stated."
+        : `By hand, the adhesive reaches its elastic limit in shear at ${shown(limitLoad)} ${force}. State a load for the stress it makes.`], { elastic_limit_load: limitLoad }, "repair-loads");
       const limit = answer.elastic_limit_load;
       const lines: string[] = [];
       if (limit === undefined) lines.push(`By hand, the largest bondline shear is ${shown(Math.abs(answer.peak_shear.value))} ${stress} under ${shown(lap.load)} ${force}. The adhesive states no shear strength, so no elastic limit load is given.`);
@@ -908,7 +944,11 @@ function resultAnswer(ask: Extract<RepairAsk, { route: "repair-result" }>, held:
  * the solver's, worded as the page's other answers word it. */
 function analysisAnswer(held: RepairHeld, report: RepairReport): RepairSaid {
   const answer = report.lap.answer, slice = held.slice, bond = held.bond ?? null, plies = held.plies ?? null;
-  if (!answer || report.lap.load === undefined) return said("none", "No load stated yet", ["State a load per unit width, under Panel and load, to work the bondline."], {}, "repair-loads");
+  if (!answer || report.lap.load === undefined) {
+    const alone = elasticLimit(report);
+    return alone === null ? said("none", "No load stated yet", ["State a load per unit width, under Panel and load, to work the bondline."], {}, "repair-loads")
+      : said("analysis", `Adhesive limit ${shown(alone)} ${unitText(report.units.force)} by hand; no load stated`, ["The load at which the adhesive reaches its elastic limit in shear.", NOT_THE_STRENGTH], { source: "hand" }, "repair-loads");
+  }
   const v = repairVerdict(report, { slice, bond, plies });
   // the card's verdict, short enough for a heading (criterion 8): the load stated and the first limit's load; the card's own sentence
   // follows, unless the slice's limit line below says the same (the adhesive first, on the slice alone)
@@ -1119,7 +1159,7 @@ export function repairAnswer(ask: RepairAsk, held: RepairHeld): RepairSaid {
       return said("preview", "Preview of a change", [changeLine(ask.change)], { change: ask.change });
     case "repair-sweep":
       if (!ask.sweep) return said(ask.asks ? "ask" : "refused", ask.asks ? "One question" : "Not a sweep the chat runs", [ask.problem ?? ""]);
-      return said("sweep", `Sweep of ${QUANTITY_WORDS[ask.sweep.quantity]}`, [sweepLine(ask.sweep, ask.assumed)], { sweep: ask.sweep });
+      return said("sweep", `Sweep of ${QUANTITY_WORDS[ask.sweep.quantity]}`, [sweepLine(ask.sweep, ask.assumed)], { sweep: ask.sweep, assumed: !!ask.assumed });
     case "repair-command":
       if (ask.command === "solve") {
         return held.needs.length
@@ -1174,7 +1214,8 @@ export type RepairSummary = {
 /** A change previewed (`POST /v1/repairs/changes`): the engine's sentence, the repair file it gives and both summaries. */
 export type RepairChangePreview = {
   run_id: string | null; engine_version: string; change: Record<string, unknown>; words: string; repair: RepairDescription;
-  before: RepairSummary; after: RepairSummary; units: RepairReport["units"];
+  /** null where nothing of the repair was stated before (amendment 10) */
+  before: RepairSummary | null; after: RepairSummary; units: RepairReport["units"];
 };
 export type SweepRow = {
   value: number; current: boolean; refused: string | null; repair_diameter?: number; steps?: number; plies_per_step?: number;
@@ -1185,7 +1226,7 @@ export type SweepCheck = { state: "solved" | "needs" | "refused" | "failed"; hol
 /** A sweep's answer (`POST /v1/repairs/sweeps`): the engine's rows, pick and sentences, and the pick's check. */
 export type RepairSweepAnswer = {
   run_id: string | null; engine_version: string; sweep: Record<string, unknown>; quantity: { name: SweepQuantity; words: string; unit: string };
-  units: RepairReport["units"]; load: number; target: number | null; rows: SweepRow[]; pick: number | null; picked: RepairDescription | null;
+  units: RepairReport["units"]; load: number | null; target: number | null; rows: SweepRow[]; pick: number | null; picked: RepairDescription | null;
   flat_from: { value: number; elastic_limit_load: number; every_row: boolean } | null; most: { value: number; elastic_limit_load: number } | null;
   words: string[]; answer: string[]; cautions: string[]; check: SweepCheck | null;
 };
@@ -1206,17 +1247,17 @@ function moved(before: number | null | undefined, after: number | null | undefin
  * width is not judged. */
 export function previewRows(p: RepairChangePreview): PreviewRow[] {
   const u = p.units, a = p.before, b = p.after;
-  const steps = (s: RepairSummary) => `${s.steps} of ${numbered(s.plies_per_step, "ply", "plies")}`;
+  const steps = (s: RepairSummary | null) => (s ? `${s.steps} of ${numbered(s.plies_per_step, "ply", "plies")}` : "–");
   const rows: PreviewRow[] = [
     { label: "Steps", before: steps(a), after: steps(b), better: null },
-    { label: `Repair width (${unitText(u.length)})`, before: shown(a.repair_diameter), after: shown(b.repair_diameter), better: null },
+    { label: `Repair width (${unitText(u.length)})`, before: shown(a?.repair_diameter), after: shown(b.repair_diameter), better: null },
   ];
-  if (a.load !== null || b.load !== null) rows.push({ label: `Load (${unitText(u.force)})`, before: shown(a.load), after: shown(b.load), better: null });
-  if (a.peak_shear || b.peak_shear) {
-    rows.push({ label: `Largest shear (${unitText(u.stress)})`, before: shown(a.peak_shear?.value), after: shown(b.peak_shear?.value), better: moved(a.peak_shear?.value, b.peak_shear?.value, -1) });
+  if ((a?.load ?? null) !== null || b.load !== null) rows.push({ label: `Load (${unitText(u.force)})`, before: shown(a?.load), after: shown(b.load), better: null });
+  if (a?.peak_shear || b.peak_shear) {
+    rows.push({ label: `Largest shear (${unitText(u.stress)})`, before: shown(a?.peak_shear?.value), after: shown(b.peak_shear?.value), better: moved(a?.peak_shear?.value, b.peak_shear?.value, -1) });
   }
-  if (a.elastic_limit_load !== null || b.elastic_limit_load !== null) {
-    rows.push({ label: `Elastic limit load (${unitText(u.force)})`, before: shown(a.elastic_limit_load), after: shown(b.elastic_limit_load), better: moved(a.elastic_limit_load, b.elastic_limit_load, 1) });
+  if ((a?.elastic_limit_load ?? null) !== null || b.elastic_limit_load !== null) {
+    rows.push({ label: `Elastic limit load (${unitText(u.force)})`, before: shown(a?.elastic_limit_load), after: shown(b.elastic_limit_load), better: moved(a?.elastic_limit_load, b.elastic_limit_load, 1) });
   }
   return rows;
 }
@@ -1224,7 +1265,7 @@ export function previewRows(p: RepairChangePreview): PreviewRow[] {
 /** Where the largest shear is, as it is and as changed, in a sentence under the preview's table: a place is words, not a number, and
  * two of them side by side are wider than the chat. */
 export function previewPlace(p: RepairChangePreview): string | null {
-  const a = p.before.peak_shear, b = p.after.peak_shear;
+  const a = p.before?.peak_shear, b = p.after.peak_shear;
   if (!b) return null;
   if (!a) return `The largest shear is at the ${placeOf(b)}.`;
   return placeOf(a) === placeOf(b) ? `The largest shear stays at the ${placeOf(b)}.` : `The largest shear moves from the ${placeOf(a)} to the ${placeOf(b)}.`;

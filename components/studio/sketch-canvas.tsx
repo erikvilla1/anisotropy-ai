@@ -7,6 +7,7 @@ import * as THREE from "three";
 import type { Sketch } from "@/lib/studio-sketch";
 import { HELD, LOADED } from "@/lib/studio-colors";
 import { useCanvasSlots } from "@/components/workspace/canvas-slots";
+import type { Look } from "@/components/workspace/stage-tools";
 import { HandleDots, HandleTracker, type HandleProps, type HandleView } from "./drag-handles";
 import { FitCamera } from "./fit-camera";
 import { PRESENTATION_MATERIAL, PresentationLighting } from "./scene-lighting";
@@ -89,7 +90,7 @@ function Ghost({ ghost, z, at }: { ghost: Sketch; z: number; at: [number, number
  * On the CAD page a change shown over the part draws the part as changed, with the part as it is dashed (`ghost`, ADR-0149), and the
  * coupon's sizes have drag handles (`handles`, ADR-0155): while one is dragged the view stays where it was, so the dot stays under the
  * pointer, and it frames the part again once the drag is over. */
-export function SketchCanvas({ sketch, ghost = null, handles = null }: { sketch: Sketch; ghost?: Sketch | null; handles?: HandleProps | null }) {
+export function SketchCanvas({ sketch, ghost = null, handles = null, look = { view: "home", n: 0 } }: { sketch: Sketch; ghost?: Sketch | null; handles?: HandleProps | null; look?: Look }) {
   const [webgl, setWebgl] = useState<boolean | null>(null);
   const canvas = useCanvasSlots(); // in the canvas shell the sketch is framed in the part of the window left clear, as the model is (ADR-0134 amendment 1)
   useEffect(() => { setWebgl(webglAvailable()); }, []);
@@ -156,7 +157,7 @@ export function SketchCanvas({ sketch, ghost = null, handles = null }: { sketch:
         {ghost ? <Ghost ghost={ghost} z={top + LIFT * size} at={ghostAt} /> : null}
         {handles?.list.length ? <HandleTracker handles={handles.list} z={view.top} view={handleView} dots={handleDots} /> : null}
         <OrbitControls makeDefault target={[view.centre[0], view.centre[1], 0]} enableDamping={false} enabled={!hold} />
-        {canvas ? <FitCamera at={view.at} view="home" min={view.min} max={view.max} free={canvas.free} /> : null}
+        {canvas ? <FitCamera at={`${view.at}|${look.view}|${look.n}`} view={look.view} min={view.min} max={view.max} free={canvas.free} /> : null}
       </Canvas>
       {handles?.list.length ? <HandleDots handles={handles} z={view.top} view={handleView} dots={handleDots} /> : null}
     </div>

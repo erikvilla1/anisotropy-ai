@@ -47,7 +47,7 @@ function JointNumber({ field }: { field: Field }) {
       <label htmlFor={id}>{field.label}{field.optional ? <small> optional</small> : null}</label>
       <span className="wing-input">
         <input id={id} type="text" inputMode="decimal" autoComplete="off" value={text} onChange={(e) => typed(e.target.value)}
-          aria-invalid={bad ? true : undefined} data-testid={id} />
+          aria-invalid={bad ? true : undefined} placeholder={field.optional ? "optional" : "not given"} data-needed={!field.optional} data-testid={id} />
         {unit ? <span className="wing-unit">{unit}</span> : null}
       </span>
       {bad ? <span className="studio-hint wing-bad" role="alert">{bad}</span> : field.hint ? <span className="studio-hint">{field.hint}</span> : null}
@@ -61,7 +61,7 @@ function JointName({ path, label }: { path: string; label: string }) {
   return (
     <div className="studio-field wing-field">
       <label htmlFor={id}>{label}<small> optional</small></label>
-      <input id={id} type="text" autoComplete="off" maxLength={80} value={textOf(valueAt(joint, path))}
+      <input id={id} type="text" autoComplete="off" maxLength={80} placeholder="optional" value={textOf(valueAt(joint, path))}
         onChange={(e) => setValue(path, e.target.value.trim() ? e.target.value : undefined)} data-testid={id} />
     </div>
   );
@@ -157,6 +157,7 @@ function Steps() {
   const thick = [joint.adherends.load_in, joint.adherends.load_out].every((a) => a.transverse_shear_modulus !== undefined);
   const expands = [joint.adherends.load_in, joint.adherends.load_out].every((a) => a.thermal_expansion !== undefined);
   const sheared = joint.adherends.load_in.shear_modulus !== undefined && joint.adherends.load_out.shear_modulus !== undefined;
+  const thickness = (side: "load_in" | "load_out") => (!joint.middle ? `${side === "load_in" ? "Load-in" : "Load-out"} adherend's thickness` : joint.middle === side ? "Middle adherend's thickness" : "Each outer adherend's thickness");
   return (
     <>
       <p className="studio-hint">Listed from the joint&apos;s start, where the load-out adherend&apos;s tip is. A step&apos;s own modulus replaces its adherend&apos;s there.</p>
@@ -165,8 +166,8 @@ function Steps() {
           <legend>Step {k + 1}</legend>
           <Grid fields={[
             { path: `steps.${k}.length`, label: "Length", unit: "length" },
-            { path: `steps.${k}.load_in_thickness`, label: "Load-in adherend's thickness", unit: "length" },
-            { path: `steps.${k}.load_out_thickness`, label: "Load-out adherend's thickness", unit: "length" },
+            { path: `steps.${k}.load_in_thickness`, label: thickness("load_in"), unit: "length" },
+            { path: `steps.${k}.load_out_thickness`, label: thickness("load_out"), unit: "length" },
           ]} />
           <details className="joint-own-moduli">
             <summary>{hasPlies(joint, "load_in") || hasPlies(joint, "load_out") ? "Moduli and layups of its own" : "Moduli of its own"}</summary>
@@ -249,7 +250,7 @@ export function JointRail() {
     <div className="studio-form ws-rail-panels" data-testid="joint-rail">
       <StepPanel id="joint-units" step={1} title="Units" note={JOINT_UNIT_WORDS[joint.units]}>
         <div className="studio-field wing-field">
-          <label htmlFor="joint-units-select">Units of every value</label>
+          <label htmlFor="joint-units-select">Units</label>
           <select id="joint-units-select" value={joint.units} onChange={(e) => setValue("units", e.target.value as JointUnits)} data-testid="joint-units">
             {JOINT_UNITS.map((u) => <option key={u} value={u}>{JOINT_UNIT_WORDS[u]}</option>)}
           </select>
@@ -259,6 +260,15 @@ export function JointRail() {
       </StepPanel>
       <StepPanel id="joint-adherends" step={2} title="Adherends" note={`${modulusSaid("load_in")} · ${modulusSaid("load_out")} ${units.modulus}`}>
         <p className="studio-hint">The load comes in through one adherend and leaves through the other. A modulus is along the joint: a metal&apos;s Young&apos;s modulus, or a laminate&apos;s in-plane modulus as a whole. A shear load in the joint&apos;s plane needs both in-plane shear moduli. With both transverse shear moduli, the adherends shear through their thickness too. A temperature change needs both thermal expansions, typed as 23e-6. With their strengths along the joint, the load the joint is expected to fail at is worked out, and what breaks first.</p>
+        <div className="studio-field wing-field">
+          <label htmlFor="joint-middle">In the middle</label>
+          <select id="joint-middle" value={joint.middle ?? "none"} onChange={(e) => setValue("middle", e.target.value === "none" ? undefined : e.target.value)} data-testid="joint-middle">
+            <option value="none">None, one bond</option>
+            <option value="load_in">Load in</option>
+            <option value="load_out">Load out</option>
+          </select>
+          <span className="studio-hint">{joint.middle ? "One adherend between two of the other, with a bond on each face. Its thickness is the whole of it, the other's is each one's, and the load is the whole joint's." : "One adherend bonded to the other on one face."}</span>
+        </div>
         <fieldset className="ws-question">
           <legend>Load in</legend>
           <JointName path="adherends.load_in.name" label="Name" />

@@ -80,3 +80,9 @@ examples that name the panel. "Wider", "longer" and the like keep naming one siz
 **Decision.** The page and the repair's FEA page share a conversation ([ADR-0235](ADR-0235-a-conversation-is-kept-on-the-server-with-the-joint-or-patch-it-is-about-and-only-the-person-who-had-it-can-open-it.md)): "Send to FEA" and "Edit in CAD" carry its id in the address, and what was said on one is read on the other in its words. This replaces "the one kept in this browser".
 
 **Evidence.** `tests/browser/cad-repair.spec.ts`.
+
+## Amendment 3, 2026-12-23 (the page in the workspace's one frame; not yet confirmed by the founder)
+
+**Decision.** The patch's CAD page takes the frame of [ADR-0227 amendment 2](ADR-0227-the-part-page-is-docked-panels-as-the-rib-mock-draws-them-and-the-start-screen-is-the-one-approved-on-2026-12-07.md). The shape in words, what the hand calculation gives it, the change with Apply and Send to FEA are in one card at the model's top right. The model can be looked at from three sides.
+
+**Evidence.** `tests/browser/cad-repair.spec.ts`.

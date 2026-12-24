@@ -637,6 +637,24 @@
         ]
       },
       "source": "practice re-score 2026-12-12 (FINDINGS part 2): a ratio asked by the criterion's name, a verdict asked as whether a ply fails, a stated factor of safety; general forms, asked of the example wing"
+    },
+    {
+      "ask": "what bending stiffness EI does that deflection imply?",
+      "kind": "value",
+      "style": "plain",
+      "page": "part",
+      "route": "plan",
+      "part": "product-wing",
+      "setup": "product-wing",
+      "solved": true,
+      "answer": {
+        "kind": "refused",
+        "opens": "No single bending stiffness EI",
+        "says": [
+          "flat strip"
+        ]
+      },
+      "source": "a wing is no strip, so no single EI is given and the page says which parts have one (ADR-0198 amendment 6)"
     }
   ]
 }

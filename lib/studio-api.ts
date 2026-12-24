@@ -6,6 +6,7 @@ import { StoreError, type ConversationKind, type ConversationListed, type Conver
 import { readSizeLimits, type SizeLimits } from "./size-limits";
 import type { RepairAnswer, RepairBond, RepairDescription, RepairPliesJob, RepairShape, RepairSolve } from "./repair";
 import { jointSent, type JointAnswer, type JointCheck, type JointCheckAsk, type JointReport, type JointTable } from "./joint";
+import type { JointCompareAsk, JointCompared, JointComparison } from "./joint-compare";
 import type { RepairChange, RepairChangePreview, RepairSweep, RepairSweepAnswer } from "./repair-chat";
 import type { WingAnswer, WingDescription, WingFeCheck, WingShape } from "./wing";
 import type { PartRepair, PartRepairAsk, PartRepairJob } from "./part-repair";
@@ -1063,6 +1064,18 @@ export async function checkJoint(apiBaseUrl: string, joint: JointTable, ask: Joi
   return payload as unknown as JointCheck;
 }
 
+/** A joint worked by hand at several values of one of its inputs (ADR-0184 amendment 32), kept with the joint and what was asked. */
+export async function compareJoint(apiBaseUrl: string, joint: JointTable, ask: JointCompareAsk, signal?: AbortSignal): Promise<JointCompared> {
+  const body = JSON.stringify({ joint, path: ask.path, values: ask.values, between: ask.between });
+  const payload = await call(`${base(apiBaseUrl)}/v1/joints/compare`, { method: "POST", headers, body, signal }, "the comparison");
+  const found = isObject(payload) ? payload.comparison : null;
+  if (!isObject(payload) || typeof payload.engine_version !== "string" || !isObject(found) || typeof found.name !== "string" || typeof found.unit !== "string" || !isObject(found.units)
+    || ![found.rows, found.line, found.flat, found.adhesives].every(Array.isArray)) {
+    throw unreadable("the comparison: not a comparison's answer");
+  }
+  return { ask, joint, comparison: found as unknown as JointComparison, engine_version: payload.engine_version };
+}
+
 /** A plan's check step's request, read from its change: null when it is not one (every value a number). */
 export function readJointCheckAsk(change: unknown): JointCheckAsk | null {
   if (!isObject(change) || change.action !== "check") return null;
@@ -1563,7 +1576,7 @@ export type PlanRun = { n: number; tool: string; answer: unknown };
 export type PlanApproval = { plan: Plan; project: ProjectRecord; version: unknown; job: JobStatus | null; check: Checklist | null; runs: PlanRun[] };
 
 const wholeNumber = (v: unknown): v is number => typeof v === "number" && Number.isInteger(v);
-const SOLVER_TOOLS = new Set(["check", "run", "analyze", "sweep", "solve", "bond", "plies", "design", "repair"]);
+const SOLVER_TOOLS = new Set(["check", "run", "analyze", "compare", "sweep", "solve", "bond", "plies", "design", "repair"]);
 
 function readPlanStep(value: unknown): PlanStep | null {
   if (!isObject(value) || !wholeNumber(value.n) || !isText(value.tool) || !isText(value.line)) return null;
@@ -1927,6 +1940,11 @@ export type PartProbeHeight = {
  * and its displacement. */
 export type PartResultProbe = { id: string; name: string | null; wall: string; at_mm: number[]; off_mm: number; displacement_mm: number[];
   at_heights?: PartProbeHeight[] };
+/** The EI a beam of a strip's length, supports and loads needs to deflect as the solved strip does (ADR-0198 amendment 6): the
+ * deflection it is worked from and where (`probe` null where it is the part's largest), the strip's sizes, its loads summed, and the
+ * textbook formula where the strip is one of its cases. */
+export type PartImpliedStiffness = { EI_N_mm2: number; EI_N_m2: number; deflection_mm: number; at_mm: number[]; probe: string | null;
+  length_mm: number; width_mm: number; force_N: number; moment_N_mm: number; formula: string | null };
 /** A part solved (`anisotropy.part-result.v1`, ADR-0169): the mesh, the largest displacement and where, each point read, each wall's lowest
  * strength ratio with its ply, angle and mode, each support's force and moment, each load as applied, and the checks that it balances. */
 export type PartResult = {
@@ -1953,6 +1971,8 @@ export type PartResult = {
   supports: { id: string; holds: string; force_N: number[]; moment_N_mm: number[]; about_mm: number[]; freedoms?: string[]; moves_mm?: number[] }[];
   loads: { id: string; force_N: number[]; at_mm?: number[]; off_mm?: number }[];
   probes?: PartResultProbe[];
+  /** The bending stiffness EI a strip's own deflection implies (ADR-0198 amendment 6); absent where no one EI describes the part. */
+  implied_stiffness?: PartImpliedStiffness;
   /** the mesh study, where the solve was asked on three meshes (ADR-0189 amendment 2): every value followed in one shape */
   mesh_study?: PartMeshStudy;
   /** every case's numbers, where the part was solved once for each value listed (ADR-0171 amendment 7); the rest is the first case's */

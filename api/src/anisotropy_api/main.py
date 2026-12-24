@@ -22,6 +22,7 @@ from typing import Annotated, Any, NamedTuple, TypeVar
 from urllib.parse import unquote
 
 import numpy as np
+from anyio.to_thread import current_default_thread_limiter
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
@@ -32,9 +33,10 @@ from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
 from anisotropy_engine.cases import compare, engine_results, first_ply_failures, solve_case, validate_case_inputs
 from anisotropy_engine.joint import joint_from_dict, joint_report
+from anisotropy_engine.joint_compare import compare_joint
 from anisotropy_engine.laminate import Ply, abd_matrices
 from anisotropy_engine.library import library_material, list_datasets
-from anisotropy_engine.repair import RepairChange, RepairSweep, bond_needs, pick_check, ply_needs, preview_change as preview_repair_change, repair_from_dict, repair_report, repair_standing, repair_views, solve_needs, sweep_repair
+from anisotropy_engine.repair import RepairChange, RepairSweep, bond_needs, pick_check, ply_needs, preview_change as preview_repair_change, repair_from_dict, repair_report, repair_standing, repair_unstated, repair_views, solve_needs, sweep_repair
 from anisotropy_engine.response import midplane_response, prescribed_curvature_response
 from anisotropy_engine.summary import first_ply_failure_summary, laminate_summary
 from anisotropy_engine.wing.analysis import analyze_wing
@@ -86,7 +88,7 @@ from .schemas import (
     SetupSearchReceipt,
     AbaqusExchange, AnalysisRequest, AnalysisResponse, AssistantInfo, CaseRequest, CouponTests, CaseResponse, ComparisonOutput, CouponCheckRequest, CouponCheckResponse, CouponJobOutput,
     CouponModelReceipt, ImportedModelReceipt, ImportedModelResponse, ImportedShapeReceipt, ImportedShapeRequest, ImportedShapeResponse, PartDrawingReceipt, PartDrawingRequest, PartDrawingResponse, PartMapReceipt, PartMapRequest, PartMapResponse, PartMatchRequest, PartRedrawRequest, PartMatchResponse, PartJointResponse, PartPlateResponse, PartReadingRequest, PartReadingResponse, PartSetupReceipt, PartSetupRequest, PartSetupResponse, PartDesignOutput, PartDesignReceipt, PartDesignRequest, PartRepairOutput, PartRepairReceipt, PartRepairRequest, PartSolveOutput, PartSolveReceipt, PartSolveRequest, PartJobRequest, LiveSolveResponse, ModelProgram, ModelUnits, TowTestRequest, TowTestResponse, WingAnswer, WingChangePreview, WingChangeRequest, WingSuggestion, RepairSuggestion, WingCheckOutput, WingCheckRequest, WingShapeChangesOutput, WingShapeChangesRequest,
-    WingRequest, WingShapeAnswer, JointAnswer, JointCheckAnswer, JointCheckRequest, JointRequest, RepairAnswer, RepairBondAnswer, RepairChangePreview, RepairChangeRequest, RepairPliesOutput, RepairPliesRequest, RepairRequest, RepairShapeAnswer, RepairSolveAnswer, RepairSolveRequest,
+    WingRequest, WingShapeAnswer, JointAnswer, JointCheckAnswer, JointCheckRequest, JointCompareAnswer, JointCompareRequest, JointRequest, RepairAnswer, RepairBondAnswer, RepairChangePreview, RepairChangeRequest, RepairPliesOutput, RepairPliesRequest, RepairRequest, RepairShapeAnswer, RepairSolveAnswer, RepairSolveRequest,
     RepairSweepAnswer, RepairSweepRequest,
     CouponJobRequest, CouponSummary, CouponValuesOutput, ExplainReceipt, ExplainRequest, ExplainResponse, FirstPlyFailureOutput, LaminateAnswer,
     LaminateProblem,
@@ -237,9 +239,16 @@ def _part_repair_record(job: Job, outcome: dict) -> dict:
             "regions": job.inputs.get("regions"), "elements": summary.get("elements"), "seconds": outcome.get("seconds"), "job_id": str(job.id)}
 
 
+# The requests answered at once (ADR-0056 amendment 19). Each holds a thread until it is answered, and one that asks the AI holds it for
+# seconds while it waits, using no processor. The framework's own 40 were taken up by about 60 people, and everybody else's short
+# requests then waited behind them. The tools that do take a processor are held to `processes.TOOLS_AT_ONCE`.
+REQUESTS_AT_ONCE = 200
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Read the configuration once and refuse to serve without the run records database (ADR-0026)."""
+    current_default_thread_limiter().total_tokens = REQUESTS_AT_ONCE
     settings = load_settings()
     app.state.settings = settings
     app.state.git_commit = git_commit()
@@ -4605,6 +4614,29 @@ def analyze_joint_endpoint(problem: JointRequest, actor: Actor, request: Request
     return JointAnswer(run_id=None if run_id is None else str(run_id), engine_version=version("anisotropy-engine"), joint=data, report=report)
 
 
+JOINT_COMPARE = "/v1/joints/compare"
+
+
+@app.post(JOINT_COMPARE, response_model=JointCompareAnswer)
+def compare_joint_endpoint(problem: JointCompareRequest, actor: Actor, request: Request, response: Response) -> JointCompareAnswer:
+    """A bonded joint worked by hand at several values of one of its inputs (ADR-0184 amendment 32), each a whole joint of its own, in
+    tens of milliseconds. Nothing is kept or changed. Recorded with its actor: the value compared and each row's headline numbers."""
+    try:
+        data = tomllib.loads(problem.toml) if problem.toml is not None else problem.joint
+        found = compare_joint(data, problem.path, [value.model_dump() for value in problem.values], problem.between)
+        if not _finite(found):
+            raise FloatingPointError("Non-finite result")
+    except (ValueError, TypeError, KeyError, tomllib.TOMLDecodeError, np.linalg.LinAlgError, FloatingPointError, OverflowError, ZeroDivisionError) as exc:
+        detail = (str(exc) or exc.__class__.__name__) if not isinstance(exc, (FloatingPointError, OverflowError, ZeroDivisionError, np.linalg.LinAlgError)) \
+            else UNSOLVABLE_JOINT
+        run_id = _record(request, actor, problem, error=detail)
+        raise HTTPException(status_code=422, detail=detail, headers=_run_header(run_id)) from exc
+    run_id = _record(request, actor, problem, response={key: found[key] for key in ("path", "unit", "rows", "flat")})
+    if run_id is not None:
+        response.headers[RUN_ID_HEADER] = str(run_id)
+    return JointCompareAnswer(run_id=None if run_id is None else str(run_id), engine_version=version("anisotropy-engine"), joint=data, comparison=found)
+
+
 # ----------------------------------------------------------------------------- a request worked as stages (ADR-0191)
 
 REQUESTS = PROJECTS + "/{project_id}/requests"
@@ -5224,6 +5256,10 @@ def _requesters_repair_request(request: Request, actor: str, request_id: uuid.UU
 
 
 def _read_repair(repair: dict[str, Any]) -> None:
+    """The description read by the engine, which refuses it in its words (422); one that states nothing yet is a repair to describe
+    (ADR-0136 amendment 10)."""
+    if repair_unstated(repair):
+        return
     try:
         repair_from_dict(repair)
     except (ValueError, TypeError, KeyError, AttributeError) as exc:
@@ -6295,10 +6331,7 @@ def plan_a_repair(problem: RepairPlanRequest, actor: Actor, request: Request, re
     calls: list[ModelCall] = []
 
     def compute() -> PlanOutput:
-        try:
-            repair_from_dict(repair)
-        except (ValueError, TypeError, KeyError, AttributeError) as exc:
-            raise HTTPException(status_code=422, detail=str(exc) or exc.__class__.__name__) from exc
+        _read_repair(repair)
         return _plan_and_keep(request, actor, engine, problem.ask, kind="repair", project_id=None, base=planner_kinds.repair_digest(repair),
                               make=lambda assistant: planner_kinds.make_repair_plan(assistant, problem.ask, repair, calls, problem.cases_done),
                               calls=calls, specialist=planner_kinds.REPAIR)

@@ -160,7 +160,7 @@ test("a rib is dragged along the half span: drawn where its dot is while it move
   const asked = await api(page);
   await page.goto("/workspace/cad/wing");
   await expect(page.getByTestId("cad-status")).toHaveAttribute("data-state", "pass");
-  await expect(page.getByTestId("cad-handles-hint")).toHaveText("Drag a dot to change a size, a spar or a rib.");
+  await expect(page.getByTestId("cad-handles-hint")).toHaveText("Drag a dot to change a size, a spar or a rib");
   const rib = page.getByTestId("cad-handle-rib-3");
   await expect(rib).toHaveAttribute("aria-valuenow", "1");
   await expect(page.getByTestId("cad-handle-front_spar")).toHaveAttribute("aria-valuenow", "25");

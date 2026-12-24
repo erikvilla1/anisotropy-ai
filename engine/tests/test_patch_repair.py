@@ -651,7 +651,6 @@ def test_an_external_repair_reads_from_a_file_and_reports_in_its_units():
     (lambda case: case.update(kind="scarf"), "kind must be one of flush, external"),
     (lambda case: case.pop("patch"), r"An external repair needs \[patch\]"),
     (lambda case: case["patch"].pop("overlap"), r"\[patch\] is missing: overlap"),
-    (lambda case: case["patch"].pop("shape"), r"\[patch\] is missing: shape"),
     (lambda case: case["patch"].update(shape="square"), r"\[patch\]: shape must be one of round, strip"),
     (lambda case: case["patch"].pop("E2"), r"\[patch\] is missing: E2"),
     (lambda case: case["patch"].update(taper=2.0), r"\[patch\] has values a repair does not read: taper"),

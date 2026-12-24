@@ -1,0 +1,4644 @@
+{
+ "question": {
+  "plan": {
+   "id": "5d1f2c3a-7777-4888-9999-000000000001",
+   "kind": "repair",
+   "project": null,
+   "ask": "A skin of IM7/8552, laid up 45/0/-45/90/90/-45/0/45, has a damaged area 25 mm across. We cut it out in 4 steps, 1 ply and 12.5 mm each, and bond in a flush patch with an adhesive of shear modulus 1000 MPa and shear strength 30 MPa. The load is 100 N/mm. What is the largest shear stress in the adhesive, and where is it?",
+   "state": "question",
+   "steps": [],
+   "done": [],
+   "base": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+   "question": "What is the adhesive's thickness?",
+   "unread": [],
+   "reason": null,
+   "writer": "anthropic",
+   "model": "claude-opus-5-5",
+   "job": null,
+   "version": null,
+   "requests_left": 29,
+   "created_at": "2026-11-26T09:00:00+00:00",
+   "approved_at": null,
+   "withheld": false,
+   "run_id": "5d1f2c3a-7777-4888-9999-000000000002",
+   "cases": [],
+   "case": null
+  }
+ },
+ "stated": {
+  "plan": {
+   "id": "5d1f2c3a-7777-4888-9999-000000000003",
+   "kind": "repair",
+   "project": null,
+   "ask": "A skin of IM7/8552, laid up 45/0/-45/90/90/-45/0/45, has a damaged area 25 mm across. We cut it out in 4 steps, 1 ply and 12.5 mm each, and bond in a flush patch with an adhesive of shear modulus 1000 MPa and shear strength 30 MPa. The load is 100 N/mm. What is the largest shear stress in the adhesive, and where is it?. 0.1 mm",
+   "state": "proposed",
+   "steps": [
+    {
+     "n": 1,
+     "role": "Setup",
+     "tool": "describe",
+     "line": "A flush patch, its plies in the stepped cut. The laminate: the library's im7-8552; plies [45/0/−45/90/90/−45/0/45]. Four steps of one ply, each 12.5 mm wider all round than the one below it. The deepest cut 25 mm. The adhesive: shear modulus 1,000 MPa, bondline 0.1 mm, shear strength 30 MPa. The load 100 N/mm.",
+     "quote": "A skin of IM7/8552, laid up 45/0/-45/90/90/-45/0/45, has a damaged area 25 mm across. We cut it out in 4 steps, 1 ply and 12.5 mm each, and bond in a flush patch with an adhesive of shear modulus 1000 MPa and shear strength 30 MPa. The load is 100 N/mm.",
+     "regions": [],
+     "change": {
+      "action": "describe",
+      "quantity": null,
+      "value": null,
+      "unit": null,
+      "count": null,
+      "angles": null,
+      "stated": [
+       {
+        "path": "kind",
+        "value": null,
+        "text": "flush",
+        "unit": null
+       },
+       {
+        "path": "parent.library",
+        "value": null,
+        "text": "im7-8552",
+        "unit": null
+       },
+       {
+        "path": "parent.layup",
+        "value": 45.0,
+        "text": null,
+        "unit": null
+       },
+       {
+        "path": "parent.layup",
+        "value": 0.0,
+        "text": null,
+        "unit": null
+       },
+       {
+        "path": "parent.layup",
+        "value": -45.0,
+        "text": null,
+        "unit": null
+       },
+       {
+        "path": "parent.layup",
+        "value": 90.0,
+        "text": null,
+        "unit": null
+       },
+       {
+        "path": "parent.layup",
+        "value": 90.0,
+        "text": null,
+        "unit": null
+       },
+       {
+        "path": "parent.layup",
+        "value": -45.0,
+        "text": null,
+        "unit": null
+       },
+       {
+        "path": "parent.layup",
+        "value": 0.0,
+        "text": null,
+        "unit": null
+       },
+       {
+        "path": "parent.layup",
+        "value": 45.0,
+        "text": null,
+        "unit": null
+       },
+       {
+        "path": "damage.diameter",
+        "value": 25.0,
+        "text": null,
+        "unit": "mm"
+       },
+       {
+        "path": "steps.count",
+        "value": 4.0,
+        "text": null,
+        "unit": null
+       },
+       {
+        "path": "steps.plies",
+        "value": 1.0,
+        "text": null,
+        "unit": null
+       },
+       {
+        "path": "steps.length",
+        "value": 12.5,
+        "text": null,
+        "unit": "mm"
+       },
+       {
+        "path": "adhesive.shear_modulus",
+        "value": 1000.0,
+        "text": null,
+        "unit": "MPa"
+       },
+       {
+        "path": "adhesive.shear_strength",
+        "value": 30.0,
+        "text": null,
+        "unit": "MPa"
+       },
+       {
+        "path": "applied.load",
+        "value": 100.0,
+        "text": null,
+        "unit": "N/mm"
+       },
+       {
+        "path": "adhesive.thickness",
+        "value": 0.1,
+        "text": null,
+        "unit": "mm"
+       }
+      ]
+     },
+     "question": null,
+     "state": "planned",
+     "note": null
+    },
+    {
+     "n": 2,
+     "role": "Report",
+     "tool": "answer",
+     "line": "Answer: what is the largest shear stress in the adhesive, and where is it?",
+     "quote": "What is the largest shear stress in the adhesive, and where is it?",
+     "regions": [],
+     "change": {
+      "form": "number"
+     },
+     "question": "What is the largest shear stress in the adhesive, and where is it?",
+     "state": "planned",
+     "note": null
+    }
+   ],
+   "done": [
+    "A flush patch, its plies in the stepped cut. The laminate: the library's im7-8552; plies [45/0/−45/90/90/−45/0/45]. Four steps of one ply, each 12.5 mm wider all round than the one below it. The deepest cut 25 mm. The adhesive: shear modulus 1,000 MPa, bondline 0.1 mm, shear strength 30 MPa. The load 100 N/mm."
+   ],
+   "base": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+   "question": null,
+   "unread": [],
+   "reason": null,
+   "writer": "anthropic",
+   "model": "claude-opus-5-5",
+   "job": null,
+   "version": null,
+   "requests_left": 28,
+   "created_at": "2026-11-26T09:00:00+00:00",
+   "approved_at": null,
+   "withheld": false,
+   "run_id": "5d1f2c3a-7777-4888-9999-000000000004",
+   "cases": [],
+   "case": null
+  },
+  "approved": {
+   "plan": {
+    "id": "5d1f2c3a-7777-4888-9999-000000000003",
+    "kind": "repair",
+    "project": null,
+    "ask": "A skin of IM7/8552, laid up 45/0/-45/90/90/-45/0/45, has a damaged area 25 mm across. We cut it out in 4 steps, 1 ply and 12.5 mm each, and bond in a flush patch with an adhesive of shear modulus 1000 MPa and shear strength 30 MPa. The load is 100 N/mm. What is the largest shear stress in the adhesive, and where is it?. 0.1 mm",
+    "state": "running",
+    "steps": [
+     {
+      "n": 1,
+      "role": "Setup",
+      "tool": "describe",
+      "line": "A flush patch, its plies in the stepped cut. The laminate: the library's im7-8552; plies [45/0/−45/90/90/−45/0/45]. Four steps of one ply, each 12.5 mm wider all round than the one below it. The deepest cut 25 mm. The adhesive: shear modulus 1,000 MPa, bondline 0.1 mm, shear strength 30 MPa. The load 100 N/mm.",
+      "quote": "A skin of IM7/8552, laid up 45/0/-45/90/90/-45/0/45, has a damaged area 25 mm across. We cut it out in 4 steps, 1 ply and 12.5 mm each, and bond in a flush patch with an adhesive of shear modulus 1000 MPa and shear strength 30 MPa. The load is 100 N/mm.",
+      "regions": [],
+      "change": {
+       "unit": null,
+       "count": null,
+       "value": null,
+       "action": "describe",
+       "angles": null,
+       "stated": [
+        {
+         "path": "kind",
+         "text": "flush",
+         "unit": null,
+         "value": null
+        },
+        {
+         "path": "parent.library",
+         "text": "im7-8552",
+         "unit": null,
+         "value": null
+        },
+        {
+         "path": "parent.layup",
+         "text": null,
+         "unit": null,
+         "value": 45.0
+        },
+        {
+         "path": "parent.layup",
+         "text": null,
+         "unit": null,
+         "value": 0.0
+        },
+        {
+         "path": "parent.layup",
+         "text": null,
+         "unit": null,
+         "value": -45.0
+        },
+        {
+         "path": "parent.layup",
+         "text": null,
+         "unit": null,
+         "value": 90.0
+        },
+        {
+         "path": "parent.layup",
+         "text": null,
+         "unit": null,
+         "value": 90.0
+        },
+        {
+         "path": "parent.layup",
+         "text": null,
+         "unit": null,
+         "value": -45.0
+        },
+        {
+         "path": "parent.layup",
+         "text": null,
+         "unit": null,
+         "value": 0.0
+        },
+        {
+         "path": "parent.layup",
+         "text": null,
+         "unit": null,
+         "value": 45.0
+        },
+        {
+         "path": "damage.diameter",
+         "text": null,
+         "unit": "mm",
+         "value": 25.0
+        },
+        {
+         "path": "steps.count",
+         "text": null,
+         "unit": null,
+         "value": 4.0
+        },
+        {
+         "path": "steps.plies",
+         "text": null,
+         "unit": null,
+         "value": 1.0
+        },
+        {
+         "path": "steps.length",
+         "text": null,
+         "unit": "mm",
+         "value": 12.5
+        },
+        {
+         "path": "adhesive.shear_modulus",
+         "text": null,
+         "unit": "MPa",
+         "value": 1000.0
+        },
+        {
+         "path": "adhesive.shear_strength",
+         "text": null,
+         "unit": "MPa",
+         "value": 30.0
+        },
+        {
+         "path": "applied.load",
+         "text": null,
+         "unit": "N/mm",
+         "value": 100.0
+        },
+        {
+         "path": "adhesive.thickness",
+         "text": null,
+         "unit": "mm",
+         "value": 0.1
+        }
+       ],
+       "quantity": null
+      },
+      "question": null,
+      "state": "done",
+      "note": null
+     },
+     {
+      "n": 2,
+      "role": "Report",
+      "tool": "answer",
+      "line": "Answer: what is the largest shear stress in the adhesive, and where is it?",
+      "quote": "What is the largest shear stress in the adhesive, and where is it?",
+      "regions": [],
+      "change": {
+       "form": "number"
+      },
+      "question": "What is the largest shear stress in the adhesive, and where is it?",
+      "state": "planned",
+      "note": null
+     }
+    ],
+    "done": [
+     "A flush patch, its plies in the stepped cut. The laminate: the library's im7-8552; plies [45/0/−45/90/90/−45/0/45]. Four steps of one ply, each 12.5 mm wider all round than the one below it. The deepest cut 25 mm. The adhesive: shear modulus 1,000 MPa, bondline 0.1 mm, shear strength 30 MPa. The load 100 N/mm."
+    ],
+    "base": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+    "question": null,
+    "unread": [],
+    "reason": null,
+    "writer": "anthropic",
+    "model": "claude-opus-5-5",
+    "job": null,
+    "version": null,
+    "requests_left": 28,
+    "created_at": "2026-11-26T09:00:00+00:00",
+    "approved_at": "2026-11-26T09:00:00+00:00",
+    "withheld": false,
+    "run_id": null,
+    "cases": [],
+    "case": null
+   },
+   "repair": {
+    "units": "mm-MPa",
+    "kind": "flush",
+    "parent": {
+     "library": "im7-8552",
+     "layup": [
+      45.0,
+      0.0,
+      -45.0,
+      90.0,
+      90.0,
+      -45.0,
+      0.0,
+      45.0
+     ]
+    },
+    "steps": {
+     "count": 4,
+     "plies": 1,
+     "length": 12.5
+    },
+    "damage": {
+     "diameter": 25.0
+    },
+    "applied": {
+     "load": 100.0
+    },
+    "adhesive": {
+     "shear_modulus": 1000.0,
+     "shear_strength": 30.0,
+     "thickness": 0.1
+    }
+   },
+   "runs": [],
+   "run_id": "5d1f2c3a-7777-4888-9999-000000000005"
+  },
+  "answer": {
+   "run_id": "5d1f2c3a-7777-4888-9999-000000000006",
+   "engine_version": "0.1.0",
+   "repair": {
+    "units": "mm-MPa",
+    "kind": "flush",
+    "parent": {
+     "library": "im7-8552",
+     "layup": [
+      45.0,
+      0.0,
+      -45.0,
+      90.0,
+      90.0,
+      -45.0,
+      0.0,
+      45.0
+     ]
+    },
+    "steps": {
+     "count": 4,
+     "plies": 1,
+     "length": 12.5
+    },
+    "damage": {
+     "diameter": 25.0
+    },
+    "applied": {
+     "load": 100.0
+    },
+    "adhesive": {
+     "shear_modulus": 1000.0,
+     "shear_strength": 30.0,
+     "thickness": 0.1
+    }
+   },
+   "report": {
+    "units": {
+     "length": "mm",
+     "area": "mm^2",
+     "volume": "mm^3",
+     "modulus": "MPa",
+     "force": "N/mm",
+     "stress": "MPa"
+    },
+    "kind": "flush",
+    "patch_shape": "round",
+    "panel_held": "flat",
+    "gauge": null,
+    "pocket": null,
+    "delamination": null,
+    "sizes": {
+     "thickness": 1.46304,
+     "patch_thickness": 0.73152,
+     "depth": 0.73152,
+     "through": false,
+     "plies_removed": 4,
+     "plies_left": 4,
+     "cut_radii": [
+      50.0,
+      37.50000000000001,
+      25.0,
+      12.5
+     ],
+     "patch_diameter": 100.0,
+     "repair_diameter": 100.0
+    },
+    "patch_layup": [
+     90.0,
+     -45.0,
+     0.0,
+     45.0
+    ],
+    "regions": [
+     {
+      "kind": "parent",
+      "name": "Laminate ply 1 (45°)",
+      "r0": 0.0,
+      "r1": 62.5,
+      "z0": 0.0,
+      "z1": 0.18288,
+      "angle": 45.0,
+      "step": null
+     },
+     {
+      "kind": "parent",
+      "name": "Laminate ply 2 (0°)",
+      "r0": 0.0,
+      "r1": 62.5,
+      "z0": 0.18288,
+      "z1": 0.36576,
+      "angle": 0.0,
+      "step": null
+     },
+     {
+      "kind": "parent",
+      "name": "Laminate ply 3 (-45°)",
+      "r0": 0.0,
+      "r1": 62.5,
+      "z0": 0.36576,
+      "z1": 0.54864,
+      "angle": -45.0,
+      "step": null
+     },
+     {
+      "kind": "parent",
+      "name": "Laminate ply 4 (90°)",
+      "r0": 0.0,
+      "r1": 62.5,
+      "z0": 0.54864,
+      "z1": 0.73152,
+      "angle": 90.0,
+      "step": null
+     },
+     {
+      "kind": "parent",
+      "name": "Laminate ply 5 (90°)",
+      "r0": 12.5,
+      "r1": 62.5,
+      "z0": 0.73152,
+      "z1": 0.9143999999999999,
+      "angle": 90.0,
+      "step": 4
+     },
+     {
+      "kind": "parent",
+      "name": "Laminate ply 6 (-45°)",
+      "r0": 25.0,
+      "r1": 62.5,
+      "z0": 0.9143999999999999,
+      "z1": 1.09728,
+      "angle": -45.0,
+      "step": 3
+     },
+     {
+      "kind": "parent",
+      "name": "Laminate ply 7 (0°)",
+      "r0": 37.50000000000001,
+      "r1": 62.5,
+      "z0": 1.09728,
+      "z1": 1.2801599999999997,
+      "angle": 0.0,
+      "step": 2
+     },
+     {
+      "kind": "parent",
+      "name": "Laminate ply 8 (45°)",
+      "r0": 50.0,
+      "r1": 62.5,
+      "z0": 1.2801599999999997,
+      "z1": 1.46304,
+      "angle": 45.0,
+      "step": 1
+     },
+     {
+      "kind": "adhesive",
+      "name": "Adhesive on the floor",
+      "r0": 0.0,
+      "r1": 12.5,
+      "z0": 0.73152,
+      "z1": 0.8315199999999999,
+      "angle": null,
+      "step": 4
+     },
+     {
+      "kind": "adhesive",
+      "name": "Adhesive on the cut face of step 4",
+      "r0": 12.4,
+      "r1": 12.5,
+      "z0": 0.8315199999999999,
+      "z1": 0.9143999999999999,
+      "angle": null,
+      "step": 4
+     },
+     {
+      "kind": "adhesive",
+      "name": "Adhesive on the ledge of step 3",
+      "r0": 12.4,
+      "r1": 25.0,
+      "z0": 0.9143999999999999,
+      "z1": 1.0144,
+      "angle": null,
+      "step": 3
+     },
+     {
+      "kind": "adhesive",
+      "name": "Adhesive on the cut face of step 3",
+      "r0": 24.900000000000002,
+      "r1": 25.0,
+      "z0": 1.0144,
+      "z1": 1.09728,
+      "angle": null,
+      "step": 3
+     },
+     {
+      "kind": "adhesive",
+      "name": "Adhesive on the ledge of step 2",
+      "r0": 24.900000000000002,
+      "r1": 37.50000000000001,
+      "z0": 1.09728,
+      "z1": 1.19728,
+      "angle": null,
+      "step": 2
+     },
+     {
+      "kind": "adhesive",
+      "name": "Adhesive on the cut face of step 2",
+      "r0": 37.4,
+      "r1": 37.50000000000001,
+      "z0": 1.19728,
+      "z1": 1.28016,
+      "angle": null,
+      "step": 2
+     },
+     {
+      "kind": "adhesive",
+      "name": "Adhesive on the ledge of step 1",
+      "r0": 37.4,
+      "r1": 50.0,
+      "z0": 1.28016,
+      "z1": 1.38016,
+      "angle": null,
+      "step": 1
+     },
+     {
+      "kind": "adhesive",
+      "name": "Adhesive on the cut face of step 1",
+      "r0": 49.9,
+      "r1": 50.0,
+      "z0": 1.3801599999999998,
+      "z1": 1.46304,
+      "angle": null,
+      "step": 1
+     },
+     {
+      "kind": "patch",
+      "name": "Patch ply 1 (90°)",
+      "r0": 0.0,
+      "r1": 12.4,
+      "z0": 0.8315199999999999,
+      "z1": 1.0144,
+      "angle": 90.0,
+      "step": 4
+     },
+     {
+      "kind": "patch",
+      "name": "Patch ply 2 (-45°)",
+      "r0": 0.0,
+      "r1": 24.900000000000002,
+      "z0": 1.0144,
+      "z1": 1.19728,
+      "angle": -45.0,
+      "step": 3
+     },
+     {
+      "kind": "patch",
+      "name": "Patch ply 3 (0°)",
+      "r0": 0.0,
+      "r1": 37.4,
+      "z0": 1.19728,
+      "z1": 1.38016,
+      "angle": 0.0,
+      "step": 2
+     },
+     {
+      "kind": "patch",
+      "name": "Patch ply 4 (45°)",
+      "r0": 0.0,
+      "r1": 49.9,
+      "z0": 1.3801599999999998,
+      "z1": 1.56304,
+      "angle": 45.0,
+      "step": 1
+     }
+    ],
+    "areas": {
+     "adhesive": 5.063152000000003,
+     "patch": 22.78684800000001,
+     "cover": 0.0
+    },
+    "volumes": {
+     "adhesive": 796.6000925701458,
+     "patch": 2678.7899220562185,
+     "cover": 0.0
+    },
+    "bond_lengths": {
+     "ledges": 37.50000000000001,
+     "cut_faces": 0.3315199999999999,
+     "floor": 12.5,
+     "cover": 0.0
+    },
+    "lap": {
+     "ends_at_the_middle": true,
+     "steps": [
+      {
+       "name": "Ledge of step 1",
+       "length": 12.5,
+       "patch_thickness": 0.18288,
+       "patch_modulus": 35991.06195868772,
+       "laminate_thickness": 1.2801599999999997,
+       "laminate_modulus": 63033.66435049879
+      },
+      {
+       "name": "Ledge of step 2",
+       "length": 12.5,
+       "patch_thickness": 0.36576,
+       "patch_modulus": 97252.46354585304,
+       "laminate_thickness": 1.09728,
+       "laminate_modulus": 47120.29755341221
+      },
+      {
+       "name": "Ledge of step 3",
+       "length": 12.5,
+       "patch_thickness": 0.54864,
+       "patch_modulus": 76831.99635013127,
+       "laminate_thickness": 0.9143999999999999,
+       "laminate_modulus": 49346.144672357106
+      },
+      {
+       "name": "Floor",
+       "length": 12.5,
+       "patch_thickness": 0.73152,
+       "patch_modulus": 59653.33905152242,
+       "laminate_thickness": 0.73152,
+       "laminate_modulus": 59653.33905152242
+      }
+     ],
+     "load": 100.0,
+     "answer": {
+      "units": {
+       "force": "N/mm",
+       "stress": "MPa",
+       "length": "mm"
+      },
+      "lambda_length": [
+       16.02347292855492,
+       8.610816574684707,
+       8.46732007115055,
+       8.462419095242408
+      ],
+      "shared_forces": [
+       7.5417115225524824,
+       40.75734279595663,
+       48.29905431850912,
+       50.0
+      ],
+      "boundary_forces": [
+       0.0,
+       19.15257653400715,
+       44.492723784322166,
+       49.14848045384146,
+       49.99964021530809
+      ],
+      "shear_at_ends": [
+       [
+        9.667556105493526,
+        14.88371262045231
+       ],
+       [
+        14.883712620452307,
+        2.578595667527146
+       ],
+       [
+        2.578595667527142,
+        0.5764731699336246
+       ],
+       [
+        0.5764731699336342,
+        -1.192961426352279e-15
+       ]
+      ],
+      "peak_shear": {
+       "value": 14.88371262045231,
+       "step": 1,
+       "end": "end"
+      },
+      "adherend_stresses": [
+       [
+        104.72756197510472,
+        78.11523559555057
+       ],
+       [
+        121.64458602450287,
+        73.67984786562486
+       ],
+       [
+        89.5823863623532,
+        60.70349542396964
+       ],
+       [
+        68.35033931445224,
+        69.51487252044858
+       ]
+      ],
+      "elastic_limit_load": 201.56261253509956
+     }
+    }
+   },
+   "views": {
+    "half_length": null,
+    "outer": 50.0,
+    "boundaries": [
+     {
+      "name": "Edge of the repair",
+      "r": 50.0
+     },
+     {
+      "name": "Ledge of step 1",
+      "r": 37.50000000000001
+     },
+     {
+      "name": "Ledge of step 2",
+      "r": 25.000000000000004
+     },
+     {
+      "name": "Ledge of step 3",
+      "r": 12.500000000000004
+     },
+     {
+      "name": "Floor",
+      "r": 0.0
+     }
+    ],
+    "lap": {
+     "r": [
+      50.0,
+      49.6875,
+      49.375,
+      49.0625,
+      48.75,
+      48.4375,
+      48.125,
+      47.8125,
+      47.5,
+      47.1875,
+      46.875,
+      46.5625,
+      46.25,
+      45.93750000000001,
+      45.625,
+      45.31250000000001,
+      45.00000000000001,
+      44.68750000000001,
+      44.37500000000001,
+      44.0625,
+      43.75,
+      43.4375,
+      43.125,
+      42.8125,
+      42.5,
+      42.1875,
+      41.875,
+      41.5625,
+      41.25,
+      40.9375,
+      40.625,
+      40.3125,
+      40.0,
+      39.6875,
+      39.375,
+      39.0625,
+      38.75000000000001,
+      38.4375,
+      38.12500000000001,
+      37.8125,
+      37.50000000000001,
+      37.5,
+      37.1875,
+      36.87500000000001,
+      36.5625,
+      36.25000000000001,
+      35.9375,
+      35.625,
+      35.31249999999999,
+      35.0,
+      34.68749999999999,
+      34.375,
+      34.06249999999999,
+      33.75,
+      33.4375,
+      33.125,
+      32.8125,
+      32.5,
+      32.1875,
+      31.875,
+      31.5625,
+      31.25,
+      30.9375,
+      30.625,
+      30.3125,
+      30.0,
+      29.687499999999996,
+      29.374999999999996,
+      29.062499999999996,
+      28.749999999999996,
+      28.4375,
+      28.125,
+      27.8125,
+      27.5,
+      27.1875,
+      26.875,
+      26.5625,
+      26.250000000000004,
+      25.9375,
+      25.625,
+      25.3125,
+      25.0,
+      25.0,
+      24.6875,
+      24.375000000000004,
+      24.062500000000004,
+      23.750000000000004,
+      23.437500000000004,
+      23.125000000000004,
+      22.812500000000004,
+      22.500000000000004,
+      22.187500000000004,
+      21.875,
+      21.5625,
+      21.250000000000004,
+      20.937500000000004,
+      20.625000000000004,
+      20.312500000000004,
+      20.000000000000004,
+      19.687500000000004,
+      19.375000000000004,
+      19.062500000000004,
+      18.750000000000004,
+      18.437500000000004,
+      18.125000000000004,
+      17.8125,
+      17.5,
+      17.1875,
+      16.875,
+      16.5625,
+      16.25,
+      15.937500000000007,
+      15.625,
+      15.312500000000007,
+      15.0,
+      14.687500000000005,
+      14.374999999999998,
+      14.062500000000005,
+      13.750000000000005,
+      13.437500000000005,
+      13.125000000000005,
+      12.812500000000004,
+      12.500000000000004,
+      12.499999999999996,
+      12.187499999999996,
+      11.874999999999996,
+      11.562499999999996,
+      11.249999999999996,
+      10.937500000000002,
+      10.624999999999995,
+      10.312500000000002,
+      10.000000000000002,
+      9.687500000000002,
+      9.375000000000002,
+      9.062500000000002,
+      8.75,
+      8.4375,
+      8.125,
+      7.8125,
+      7.5,
+      7.187499999999999,
+      6.874999999999999,
+      6.562499999999999,
+      6.249999999999998,
+      5.937499999999998,
+      5.624999999999998,
+      5.312499999999997,
+      4.999999999999997,
+      4.687499999999997,
+      4.3749999999999964,
+      4.0624999999999964,
+      3.7499999999999964,
+      3.437499999999996,
+      3.1250000000000027,
+      2.8124999999999956,
+      2.500000000000002,
+      2.187499999999995,
+      1.8750000000000016,
+      1.5624999999999944,
+      1.250000000000001,
+      0.9375000000000008,
+      0.6250000000000006,
+      0.3125000000000003,
+      0.0
+     ],
+     "shear": [
+      9.667556105493526,
+      6.476556291668385,
+      4.338820654237616,
+      2.90669524500594,
+      1.9472775272366314,
+      1.3045400896301957,
+      0.8739563462401378,
+      0.5855016711037472,
+      0.3922654898119855,
+      0.26282234442516206,
+      0.17612125942853613,
+      0.11806228065372643,
+      0.0792034392970003,
+      0.05322523102703857,
+      0.035902892728161925,
+      0.024419341129579927,
+      0.01690703845784305,
+      0.012144280009087141,
+      0.009356511741166805,
+      0.008090366723192091,
+      0.008139935343712788,
+      0.009513278808393841,
+      0.012433740111272778,
+      0.0173762656791761,
+      0.025144644576406742,
+      0.03700222646482702,
+      0.05487737661438791,
+      0.08167708053595764,
+      0.1217596988779071,
+      0.18164375538872424,
+      0.27106802614315156,
+      0.4045753293680601,
+      0.6038775831633062,
+      0.9013867538183258,
+      1.3454859229412954,
+      2.008397692257372,
+      2.9979295426694845,
+      4.475006262368103,
+      6.679840693577106,
+      9.970998873043648,
+      14.88371262045231,
+      14.883712620452307,
+      12.001288852089534,
+      9.67717209839298,
+      7.803243081301424,
+      6.292325520990003,
+      5.0741306440694025,
+      4.091987308515003,
+      3.300205628814867,
+      2.6619514556281225,
+      2.1475328294975897,
+      1.7330186934357001,
+      1.3991256060809565,
+      1.1303206646663146,
+      0.9140989052484553,
+      0.7404015644316919,
+      0.6011481397798234,
+      0.48986048009112265,
+      0.401361417995006,
+      0.3315339250815592,
+      0.27712958531891996,
+      0.2356174768292707,
+      0.20506643191479174,
+      0.18405519800075096,
+      0.17160632012997035,
+      0.16714066918343276,
+      0.17045050045311314,
+      0.1816897892359981,
+      0.201381393855446,
+      0.2304413793378528,
+      0.27022163329636406,
+      0.32257275653760714,
+      0.38993015409944604,
+      0.4754273317254655,
+      0.5830416683947943,
+      0.7177794463310866,
+      0.8859087461954684,
+      1.0952510418847903,
+      1.355545060096675,
+      1.6788998316222596,
+      2.080358010579244,
+      2.578595667527146,
+      2.578595667527142,
+      2.0867058685634325,
+      1.6886704009548108,
+      1.3665867163686094,
+      1.1059683702547727,
+      0.895093461131219,
+      0.7244774114666728,
+      0.5864463772848689,
+      0.4747920996191032,
+      0.3844926739781257,
+      0.31148667879651126,
+      0.25249050378403726,
+      0.20485066210208397,
+      0.16642444377207627,
+      0.13548354243220279,
+      0.11063632083711633,
+      0.09076521881507872,
+      0.07497648846339637,
+      0.06255999580850503,
+      0.05295728091915304,
+      0.0457364399037996,
+      0.040572699053065174,
+      0.037233807405212455,
+      0.03556959073214482,
+      0.0355051971127392,
+      0.0370377302978481,
+      0.040236119444922454,
+      0.04524421936327402,
+      0.052287280710543386,
+      0.061682081152140446,
+      0.07385117315554252,
+      0.08934188924632688,
+      0.10885095953045379,
+      0.13325584871172294,
+      0.16365422205787045,
+      0.20141331538668245,
+      0.24823142959927724,
+      0.30621431561672496,
+      0.3779698853058533,
+      0.4667255082330367,
+      0.5764731699336246,
+      0.5764731699336342,
+      0.4665514474641313,
+      0.377589559737397,
+      0.30559089185642013,
+      0.2473209019744504,
+      0.20016180942651038,
+      0.16199499087149508,
+      0.13110580108877895,
+      0.10610654250137937,
+      0.0858741228296953,
+      0.06949960014445013,
+      0.05624734862915595,
+      0.04552201057301811,
+      0.036841749911785036,
+      0.02981660573123717,
+      0.024130973263950174,
+      0.0195294253377007,
+      0.015805237303751014,
+      0.012791099927145673,
+      0.01035160301539885,
+      0.008377152112414398,
+      0.006779044964969875,
+      0.005485486571905727,
+      0.004438363792010818,
+      0.003590634609787653,
+      0.0029042147718005267,
+      0.0023482668506948187,
+      0.0018978148730483101,
+      0.0015326222731781773,
+      0.001236282764952076,
+      0.0009954832889980205,
+      0.0007994059231992264,
+      0.0006392418872887214,
+      0.0005077958081888983,
+      0.0003991624677067695,
+      0.00030846151046794856,
+      0.0002316181938367026,
+      0.00016518033000735948,
+      0.00010616319638586289,
+      5.191544685721453e-05,
+      -1.192961426352279e-15
+     ],
+     "patch_force": [
+      0.0,
+      2.4893178902684823,
+      4.156979181215268,
+      5.274190949103015,
+      6.02264220882936,
+      6.524051488597497,
+      6.859961572613729,
+      7.085000575272592,
+      7.235765958113487,
+      7.336776272297774,
+      7.4044585417847,
+      7.449819744143403,
+      7.480236844429222,
+      7.50065649031078,
+      7.51439947149994,
+      7.523700770464473,
+      7.53007303135539,
+      7.534552557080715,
+      7.537867840339536,
+      7.540558036345499,
+      7.543060644126322,
+      7.545782655763041,
+      7.549166744370129,
+      7.55376325478195,
+      7.560319704588899,
+      7.569902350825576,
+      7.584069592360395,
+      7.605125407930659,
+      7.6364940457396076,
+      7.683276899333215,
+      7.753082132917982,
+      7.857261975757207,
+      8.012758903361538,
+      8.244860944740427,
+      8.591314203601312,
+      9.108461401279403,
+      9.88040473540984,
+      11.032683184337035,
+      12.752688558898404,
+      15.320140506796516,
+      19.15257653400715,
+      19.152576534007153,
+      23.337210349565904,
+      26.711449359941604,
+      29.432265148092636,
+      31.626231664438905,
+      33.395413521466224,
+      34.8221140995175,
+      35.97270434844415,
+      36.90071040322211,
+      37.64930365122659,
+      38.253309090559355,
+      38.74082540943898,
+      39.134532153700036,
+      39.4527447926018,
+      39.710266765228525,
+      39.91907814518065,
+      40.0888929606435,
+      40.227611096690715,
+      40.341685802583356,
+      40.43642390072034,
+      40.51623266313701,
+      40.58482484039191,
+      40.64539138090607,
+      40.7007498757599,
+      40.75347563468713,
+      40.80602149099805,
+      40.860831908827436,
+      40.92045670104356,
+      40.987669648042235,
+      41.06559753564188,
+      41.15786561499856,
+      41.26876625142147,
+      41.4034586077313,
+      41.56820865154839,
+      41.77068065179114,
+      42.02029372497296,
+      42.32866001804135,
+      42.7101249122823,
+      43.18243437889346,
+      43.767560531999585,
+      44.492723784322166,
+      44.492723784322166,
+      45.21896727682166,
+      45.80667686563684,
+      46.28228612308865,
+      46.66718665472964,
+      46.97869023534299,
+      47.23080744529542,
+      47.434877828180326,
+      47.60007991252136,
+      47.7338440369196,
+      47.84218654639223,
+      47.929980391141335,
+      48.00117429854635,
+      48.05897037613797,
+      48.10596813365017,
+      48.14428140186906,
+      48.17563340696889,
+      48.20143427651946,
+      48.22284446317321,
+      48.24082693865646,
+      48.25619050560787,
+      48.26962617531234,
+      48.281738247501515,
+      48.293071490105476,
+      48.30413564142641,
+      48.315428336775526,
+      48.327457490750234,
+      48.340764141845746,
+      48.35594678688902,
+      48.373688299791624,
+      48.39478664535338,
+      48.42019076953991,
+      48.45104328048064,
+      48.48873183986217,
+      48.53495157616128,
+      48.59178132689463,
+      48.66177713905307,
+      48.74808723311498,
+      48.85459360140588,
+      48.98608660951184,
+      49.14848045384146,
+      49.14848045384146,
+      49.31084790029623,
+      49.44225517247455,
+      49.548605745167514,
+      49.63467742035292,
+      49.70433697006144,
+      49.760713851200954,
+      49.80634079648168,
+      49.84326759749275,
+      49.873153191637456,
+      49.89734018993518,
+      49.91691519385291,
+      49.932757610901724,
+      49.94557916203989,
+      49.955955855753636,
+      49.96435386525194,
+      49.97115047130888,
+      49.97665101161131,
+      49.98110259806162,
+      49.98470521828569,
+      49.98762072008177,
+      49.989980082436574,
+      49.99188929975934,
+      49.99343414368317,
+      49.99468401635764,
+      49.995695068342044,
+      49.996512721170525,
+      49.997173707915636,
+      49.99770772342243,
+      49.99813875835009,
+      49.9984861769529,
+      49.998765587019726,
+      49.99898954105441,
+      49.99916810019721,
+      49.999309286221816,
+      49.99941944191371,
+      49.99950351601992,
+      49.99956528557166,
+      49.9996075255675,
+      49.999632133640226,
+      49.9996402153081
+     ]
+    }
+   },
+   "needs": [
+    {
+     "path": "parent.nu23",
+     "words": "the laminate ply's constants through the thickness: nu23 for a unidirectional ply, or all of E3, G13, G23, nu13, nu23"
+    },
+    {
+     "path": "adhesive.poisson",
+     "words": "the adhesive's Poisson's ratio"
+    },
+    {
+     "path": "panel.length",
+     "words": "the panel's length along the load"
+    }
+   ],
+   "bond_needs": [
+    {
+     "path": "parent.nu23",
+     "words": "the laminate ply's constants through the thickness: nu23 for a unidirectional ply, or all of E3, G13, G23, nu13, nu23"
+    },
+    {
+     "path": "adhesive.poisson",
+     "words": "the adhesive's Poisson's ratio"
+    },
+    {
+     "path": "panel.length",
+     "words": "the panel's length along the load"
+    },
+    {
+     "path": "adhesive.peel_strength",
+     "words": "the bond's peel strength"
+    },
+    {
+     "path": "adhesive.peel_energy",
+     "words": "the bond's fracture energy in peel"
+    },
+    {
+     "path": "adhesive.shear_energy",
+     "words": "the bond's fracture energy in shear"
+    }
+   ],
+   "ply_needs": [
+    {
+     "path": "parent.nu23",
+     "words": "the laminate ply's constants through the thickness: nu23 for a unidirectional ply, or all of E3, G13, G23, nu13, nu23"
+    },
+    {
+     "path": "adhesive.poisson",
+     "words": "the adhesive's Poisson's ratio"
+    },
+    {
+     "path": "panel.length",
+     "words": "the panel's length along the load"
+    },
+    {
+     "path": "adhesive.peel_strength",
+     "words": "the bond's peel strength"
+    },
+    {
+     "path": "adhesive.peel_energy",
+     "words": "the bond's fracture energy in peel"
+    },
+    {
+     "path": "adhesive.shear_energy",
+     "words": "the bond's fracture energy in shear"
+    },
+    {
+     "path": "parent.fibre_tension_energy",
+     "words": "the laminate ply's fracture energies, all of fibre_tension_energy, fibre_compression_energy, matrix_tension_energy, matrix_shear_energy"
+    }
+   ],
+   "standing": {
+    "schema": "anisotropy.repair-standing.v1",
+    "units": {
+     "length": "mm",
+     "force": "N/mm",
+     "stress": "MPa"
+    },
+    "checks": [
+     {
+      "name": "elastic",
+      "verdict": "pass",
+      "says": "The load, 100 N/mm, is within the adhesive's elastic limit at 201.6 N/mm."
+     },
+     {
+      "name": "elastic trough",
+      "verdict": "pass",
+      "says": "In the step where the shear is largest (ledge of step 1), it falls to 0 % of its largest: that bondline has a lightly loaded stretch."
+     },
+     {
+      "name": "stiffness balance",
+      "verdict": "pass",
+      "says": "The patch is 1.00 times as stiff along the load as the plies it replaces, within 0.8 to 1.25."
+     },
+     {
+      "name": "patch plies",
+      "verdict": "pass",
+      "says": "The patch's plies are the angles of the plies they replace, ply for ply."
+     },
+     {
+      "name": "step slope",
+      "verdict": "pass",
+      "says": "The shortest ledge is 68 times the thickness its step cuts, 1:20 or gentler."
+     },
+     {
+      "name": "bondline",
+      "verdict": "pass",
+      "says": "The bondline is 0.1 mm thick."
+     },
+     {
+      "name": "peel",
+      "verdict": "not run",
+      "says": "A flush patch lies in the laminate's plane; the solved slice gives its peel all the same."
+     }
+    ],
+    "situations": [],
+    "trusted": true,
+    "skills": []
+   }
+  }
+ },
+ "changed": {
+  "preview": {
+   "run_id": "5d1f2c3a-7777-4888-9999-000000000007",
+   "engine_version": "0.1.0",
+   "change": {
+    "action": "set",
+    "quantity": "step_length",
+    "value": 15.0,
+    "unit": "mm",
+    "count": null,
+    "angles": null
+   },
+   "words": "The step length goes from 12.5 mm to 15 mm.",
+   "repair": {
+    "units": "mm-MPa",
+    "kind": "flush",
+    "parent": {
+     "library": "im7-8552",
+     "layup": [
+      45.0,
+      0.0,
+      -45.0,
+      90.0,
+      90.0,
+      -45.0,
+      0.0,
+      45.0
+     ]
+    },
+    "steps": {
+     "count": 4,
+     "plies": 1,
+     "length": 15.0
+    },
+    "damage": {
+     "diameter": 25.0
+    },
+    "applied": {
+     "load": 100.0
+    },
+    "adhesive": {
+     "shear_modulus": 1000.0,
+     "shear_strength": 30.0,
+     "thickness": 0.1
+    }
+   },
+   "before": {
+    "kind": "flush",
+    "steps": 4,
+    "plies_per_step": 1,
+    "plies_removed": 4,
+    "plies_left": 4,
+    "patch_plies": 4,
+    "patch_diameter": 100.0,
+    "repair_diameter": 100.0,
+    "load": 100.0,
+    "peak_shear": {
+     "value": 14.88371262045231,
+     "name": "Ledge of step 1",
+     "end": "end"
+    },
+    "elastic_limit_load": 201.56261253509956
+   },
+   "after": {
+    "kind": "flush",
+    "steps": 4,
+    "plies_per_step": 1,
+    "plies_removed": 4,
+    "plies_left": 4,
+    "patch_plies": 4,
+    "patch_diameter": 114.99999999999999,
+    "repair_diameter": 114.99999999999999,
+    "load": 100.0,
+    "peak_shear": {
+     "value": 14.883210652622862,
+     "name": "Ledge of step 1",
+     "end": "end"
+    },
+    "elastic_limit_load": 201.56941066149
+   },
+   "units": {
+    "length": "mm",
+    "area": "mm^2",
+    "volume": "mm^3",
+    "modulus": "MPa",
+    "force": "N/mm",
+    "stress": "MPa"
+   }
+  },
+  "answer": {
+   "run_id": "5d1f2c3a-7777-4888-9999-000000000008",
+   "engine_version": "0.1.0",
+   "repair": {
+    "units": "mm-MPa",
+    "kind": "flush",
+    "parent": {
+     "library": "im7-8552",
+     "layup": [
+      45.0,
+      0.0,
+      -45.0,
+      90.0,
+      90.0,
+      -45.0,
+      0.0,
+      45.0
+     ]
+    },
+    "steps": {
+     "count": 4,
+     "plies": 1,
+     "length": 15.0
+    },
+    "damage": {
+     "diameter": 25.0
+    },
+    "applied": {
+     "load": 100.0
+    },
+    "adhesive": {
+     "shear_modulus": 1000.0,
+     "shear_strength": 30.0,
+     "thickness": 0.1
+    }
+   },
+   "report": {
+    "units": {
+     "length": "mm",
+     "area": "mm^2",
+     "volume": "mm^3",
+     "modulus": "MPa",
+     "force": "N/mm",
+     "stress": "MPa"
+    },
+    "kind": "flush",
+    "patch_shape": "round",
+    "panel_held": "flat",
+    "gauge": null,
+    "pocket": null,
+    "delamination": null,
+    "sizes": {
+     "thickness": 1.46304,
+     "patch_thickness": 0.73152,
+     "depth": 0.73152,
+     "through": false,
+     "plies_removed": 4,
+     "plies_left": 4,
+     "cut_radii": [
+      57.49999999999999,
+      42.49999999999999,
+      27.5,
+      12.5
+     ],
+     "patch_diameter": 114.99999999999999,
+     "repair_diameter": 114.99999999999999
+    },
+    "patch_layup": [
+     90.0,
+     -45.0,
+     0.0,
+     45.0
+    ],
+    "regions": [
+     {
+      "kind": "parent",
+      "name": "Laminate ply 1 (45°)",
+      "r0": 0.0,
+      "r1": 71.875,
+      "z0": 0.0,
+      "z1": 0.18288,
+      "angle": 45.0,
+      "step": null
+     },
+     {
+      "kind": "parent",
+      "name": "Laminate ply 2 (0°)",
+      "r0": 0.0,
+      "r1": 71.875,
+      "z0": 0.18288,
+      "z1": 0.36576,
+      "angle": 0.0,
+      "step": null
+     },
+     {
+      "kind": "parent",
+      "name": "Laminate ply 3 (-45°)",
+      "r0": 0.0,
+      "r1": 71.875,
+      "z0": 0.36576,
+      "z1": 0.54864,
+      "angle": -45.0,
+      "step": null
+     },
+     {
+      "kind": "parent",
+      "name": "Laminate ply 4 (90°)",
+      "r0": 0.0,
+      "r1": 71.875,
+      "z0": 0.54864,
+      "z1": 0.73152,
+      "angle": 90.0,
+      "step": null
+     },
+     {
+      "kind": "parent",
+      "name": "Laminate ply 5 (90°)",
+      "r0": 12.5,
+      "r1": 71.875,
+      "z0": 0.73152,
+      "z1": 0.9143999999999999,
+      "angle": 90.0,
+      "step": 4
+     },
+     {
+      "kind": "parent",
+      "name": "Laminate ply 6 (-45°)",
+      "r0": 27.5,
+      "r1": 71.875,
+      "z0": 0.9143999999999999,
+      "z1": 1.09728,
+      "angle": -45.0,
+      "step": 3
+     },
+     {
+      "kind": "parent",
+      "name": "Laminate ply 7 (0°)",
+      "r0": 42.49999999999999,
+      "r1": 71.875,
+      "z0": 1.09728,
+      "z1": 1.2801599999999997,
+      "angle": 0.0,
+      "step": 2
+     },
+     {
+      "kind": "parent",
+      "name": "Laminate ply 8 (45°)",
+      "r0": 57.49999999999999,
+      "r1": 71.875,
+      "z0": 1.2801599999999997,
+      "z1": 1.46304,
+      "angle": 45.0,
+      "step": 1
+     },
+     {
+      "kind": "adhesive",
+      "name": "Adhesive on the floor",
+      "r0": 0.0,
+      "r1": 12.5,
+      "z0": 0.73152,
+      "z1": 0.8315199999999999,
+      "angle": null,
+      "step": 4
+     },
+     {
+      "kind": "adhesive",
+      "name": "Adhesive on the cut face of step 4",
+      "r0": 12.4,
+      "r1": 12.5,
+      "z0": 0.8315199999999999,
+      "z1": 0.9143999999999999,
+      "angle": null,
+      "step": 4
+     },
+     {
+      "kind": "adhesive",
+      "name": "Adhesive on the ledge of step 3",
+      "r0": 12.4,
+      "r1": 27.5,
+      "z0": 0.9143999999999999,
+      "z1": 1.0144,
+      "angle": null,
+      "step": 3
+     },
+     {
+      "kind": "adhesive",
+      "name": "Adhesive on the cut face of step 3",
+      "r0": 27.4,
+      "r1": 27.5,
+      "z0": 1.0144,
+      "z1": 1.09728,
+      "angle": null,
+      "step": 3
+     },
+     {
+      "kind": "adhesive",
+      "name": "Adhesive on the ledge of step 2",
+      "r0": 27.4,
+      "r1": 42.49999999999999,
+      "z0": 1.09728,
+      "z1": 1.19728,
+      "angle": null,
+      "step": 2
+     },
+     {
+      "kind": "adhesive",
+      "name": "Adhesive on the cut face of step 2",
+      "r0": 42.39999999999999,
+      "r1": 42.49999999999999,
+      "z0": 1.19728,
+      "z1": 1.28016,
+      "angle": null,
+      "step": 2
+     },
+     {
+      "kind": "adhesive",
+      "name": "Adhesive on the ledge of step 1",
+      "r0": 42.39999999999999,
+      "r1": 57.49999999999999,
+      "z0": 1.28016,
+      "z1": 1.38016,
+      "angle": null,
+      "step": 1
+     },
+     {
+      "kind": "adhesive",
+      "name": "Adhesive on the cut face of step 1",
+      "r0": 57.39999999999999,
+      "r1": 57.49999999999999,
+      "z0": 1.3801599999999998,
+      "z1": 1.46304,
+      "angle": null,
+      "step": 1
+     },
+     {
+      "kind": "patch",
+      "name": "Patch ply 1 (90°)",
+      "r0": 0.0,
+      "r1": 12.4,
+      "z0": 0.8315199999999999,
+      "z1": 1.0144,
+      "angle": 90.0,
+      "step": 4
+     },
+     {
+      "kind": "patch",
+      "name": "Patch ply 2 (-45°)",
+      "r0": 0.0,
+      "r1": 27.4,
+      "z0": 1.0144,
+      "z1": 1.19728,
+      "angle": -45.0,
+      "step": 3
+     },
+     {
+      "kind": "patch",
+      "name": "Patch ply 3 (0°)",
+      "r0": 0.0,
+      "r1": 42.39999999999999,
+      "z0": 1.19728,
+      "z1": 1.38016,
+      "angle": 0.0,
+      "step": 2
+     },
+     {
+      "kind": "patch",
+      "name": "Patch ply 4 (45°)",
+      "r0": 0.0,
+      "r1": 57.39999999999999,
+      "z0": 1.3801599999999998,
+      "z1": 1.56304,
+      "angle": 45.0,
+      "step": 1
+     }
+    ],
+    "areas": {
+     "adhesive": 5.813152000000003,
+     "patch": 25.530048000000008,
+     "cover": 0.0
+    },
+    "volumes": {
+     "adhesive": 1051.1433647612494,
+     "patch": 3445.506164916122,
+     "cover": 0.0
+    },
+    "bond_lengths": {
+     "ledges": 45.0,
+     "cut_faces": 0.3315199999999999,
+     "floor": 12.5,
+     "cover": 0.0
+    },
+    "lap": {
+     "ends_at_the_middle": true,
+     "steps": [
+      {
+       "name": "Ledge of step 1",
+       "length": 15.0,
+       "patch_thickness": 0.18288,
+       "patch_modulus": 35991.06195868772,
+       "laminate_thickness": 1.2801599999999997,
+       "laminate_modulus": 63033.66435049879
+      },
+      {
+       "name": "Ledge of step 2",
+       "length": 15.0,
+       "patch_thickness": 0.36576,
+       "patch_modulus": 97252.46354585304,
+       "laminate_thickness": 1.09728,
+       "laminate_modulus": 47120.29755341221
+      },
+      {
+       "name": "Ledge of step 3",
+       "length": 15.0,
+       "patch_thickness": 0.54864,
+       "patch_modulus": 76831.99635013127,
+       "laminate_thickness": 0.9143999999999999,
+       "laminate_modulus": 49346.144672357106
+      },
+      {
+       "name": "Floor",
+       "length": 12.5,
+       "patch_thickness": 0.73152,
+       "patch_modulus": 59653.33905152242,
+       "laminate_thickness": 0.73152,
+       "laminate_modulus": 59653.33905152242
+      }
+     ],
+     "load": 100.0,
+     "answer": {
+      "units": {
+       "force": "N/mm",
+       "stress": "MPa",
+       "length": "mm"
+      },
+      "lambda_length": [
+       19.228167514265905,
+       10.332979889621647,
+       10.160784085380659,
+       8.462419095242408
+      ],
+      "shared_forces": [
+       7.5417115225524824,
+       40.75734279595663,
+       48.29905431850912,
+       50.0
+      ],
+      "boundary_forces": [
+       0.0,
+       19.15218653689047,
+       44.495838107613714,
+       49.14913385407018,
+       49.99964049138326
+      ],
+      "shear_at_ends": [
+       [
+        9.667552966078773,
+        14.883210652622862
+       ],
+       [
+        14.883210652622862,
+        2.576288444080154
+       ],
+       [
+        2.5762884440801566,
+        0.5760308222473246
+       ],
+       [
+        0.576030822247336,
+        -3.1170927591785357e-15
+       ]
+      ],
+      "peak_shear": {
+       "value": 14.883210652622862,
+       "step": 1,
+       "end": "end"
+      },
+      "adherend_stresses": [
+       [
+        104.72542944493915,
+        78.11523559555057
+       ],
+       [
+        121.65310068792027,
+        73.68020328731913
+       ],
+       [
+        89.58357730765195,
+        60.700089558602684
+       ],
+       [
+        68.35033969185157,
+        69.5139793114745
+       ]
+      ],
+      "elastic_limit_load": 201.56941066149
+     }
+    }
+   },
+   "views": {
+    "half_length": null,
+    "outer": 57.49999999999999,
+    "boundaries": [
+     {
+      "name": "Edge of the repair",
+      "r": 57.49999999999999
+     },
+     {
+      "name": "Ledge of step 1",
+      "r": 42.49999999999999
+     },
+     {
+      "name": "Ledge of step 2",
+      "r": 27.499999999999996
+     },
+     {
+      "name": "Ledge of step 3",
+      "r": 12.499999999999996
+     },
+     {
+      "name": "Floor",
+      "r": 0.0
+     }
+    ],
+    "lap": {
+     "r": [
+      57.49999999999999,
+      57.12499999999999,
+      56.74999999999999,
+      56.37499999999999,
+      55.99999999999999,
+      55.62499999999999,
+      55.24999999999999,
+      54.87499999999999,
+      54.49999999999999,
+      54.12499999999999,
+      53.74999999999999,
+      53.37499999999999,
+      52.99999999999999,
+      52.625,
+      52.25,
+      51.87499999999999,
+      51.49999999999999,
+      51.12499999999999,
+      50.74999999999999,
+      50.37499999999999,
+      49.99999999999999,
+      49.62499999999999,
+      49.24999999999999,
+      48.87499999999999,
+      48.49999999999999,
+      48.12499999999999,
+      47.74999999999999,
+      47.37499999999999,
+      46.99999999999999,
+      46.62499999999999,
+      46.25,
+      45.875,
+      45.5,
+      45.125,
+      44.75,
+      44.375,
+      44.0,
+      43.62499999999999,
+      43.24999999999999,
+      42.87499999999999,
+      42.49999999999999,
+      42.49999999999999,
+      42.12499999999999,
+      41.74999999999999,
+      41.37499999999999,
+      40.99999999999999,
+      40.62499999999999,
+      40.24999999999999,
+      39.87499999999999,
+      39.49999999999999,
+      39.12499999999999,
+      38.74999999999999,
+      38.37499999999999,
+      37.99999999999999,
+      37.62499999999999,
+      37.24999999999999,
+      36.875,
+      36.5,
+      36.125,
+      35.74999999999999,
+      35.37499999999999,
+      34.99999999999999,
+      34.62499999999999,
+      34.24999999999999,
+      33.87499999999999,
+      33.49999999999999,
+      33.12499999999999,
+      32.74999999999999,
+      32.37499999999999,
+      31.999999999999993,
+      31.624999999999993,
+      31.249999999999996,
+      30.874999999999996,
+      30.499999999999996,
+      30.124999999999996,
+      29.749999999999993,
+      29.374999999999996,
+      28.999999999999996,
+      28.624999999999996,
+      28.249999999999996,
+      27.874999999999996,
+      27.499999999999996,
+      27.499999999999996,
+      27.124999999999996,
+      26.749999999999996,
+      26.374999999999996,
+      25.999999999999996,
+      25.624999999999993,
+      25.249999999999993,
+      24.874999999999993,
+      24.499999999999993,
+      24.124999999999993,
+      23.749999999999993,
+      23.374999999999993,
+      22.999999999999993,
+      22.625,
+      22.25,
+      21.874999999999996,
+      21.499999999999996,
+      21.124999999999996,
+      20.749999999999996,
+      20.374999999999996,
+      19.999999999999996,
+      19.624999999999996,
+      19.249999999999996,
+      18.874999999999996,
+      18.499999999999996,
+      18.124999999999996,
+      17.749999999999993,
+      17.374999999999993,
+      16.999999999999993,
+      16.624999999999993,
+      16.25,
+      15.875,
+      15.5,
+      15.125,
+      14.749999999999998,
+      14.374999999999998,
+      13.999999999999998,
+      13.624999999999998,
+      13.249999999999998,
+      12.874999999999996,
+      12.499999999999996,
+      12.499999999999996,
+      12.187499999999996,
+      11.874999999999996,
+      11.562499999999996,
+      11.249999999999996,
+      10.937500000000002,
+      10.624999999999995,
+      10.312500000000002,
+      10.000000000000002,
+      9.687500000000002,
+      9.375000000000002,
+      9.062500000000002,
+      8.75,
+      8.4375,
+      8.125,
+      7.8125,
+      7.5,
+      7.187499999999999,
+      6.874999999999999,
+      6.562499999999999,
+      6.249999999999998,
+      5.937499999999998,
+      5.624999999999998,
+      5.312499999999997,
+      4.999999999999997,
+      4.687499999999997,
+      4.3749999999999964,
+      4.0624999999999964,
+      3.7499999999999964,
+      3.437499999999996,
+      3.1250000000000027,
+      2.8124999999999956,
+      2.500000000000002,
+      2.187499999999995,
+      1.8750000000000016,
+      1.5624999999999944,
+      1.250000000000001,
+      0.9375000000000008,
+      0.6250000000000006,
+      0.3125000000000003,
+      0.0
+     ],
+     "shear": [
+      9.667552966078773,
+      5.977910226860353,
+      3.696427777124626,
+      2.2856781773570045,
+      1.4133443653389683,
+      0.8739388401479644,
+      0.5403988973143707,
+      0.33415565831200733,
+      0.20662633616082543,
+      0.12777004359707322,
+      0.07901134279213277,
+      0.0488646035450392,
+      0.030228441014916254,
+      0.018712909045438438,
+      0.011605401689660297,
+      0.007231670048586719,
+      0.004561435148448545,
+      0.0029656947782272865,
+      0.002068555333570474,
+      0.0016586860831436228,
+      0.0016395379687595172,
+      0.0020066004485614045,
+      0.002846338990948849,
+      0.004356562934647763,
+      0.006893021580841552,
+      0.011053204722106259,
+      0.01781708771340489,
+      0.028777975082506582,
+      0.04651782034576046,
+      0.07521543260087375,
+      0.12163083942387873,
+      0.1966976832128595,
+      0.3180987568618069,
+      0.5144313735663717,
+      0.8319437678904247,
+      1.345429358961722,
+      2.175845135280902,
+      3.5188043589405145,
+      5.690655348564476,
+      9.203000688032388,
+      14.883210652622862,
+      14.883210652622862,
+      11.4950106880336,
+      8.87816575830212,
+      6.857076504126244,
+      5.296120835678036,
+      4.09055322059355,
+      3.1594758959220366,
+      2.440410348009313,
+      1.885104787811576,
+      1.4562962887106745,
+      1.1252103150625827,
+      0.8696298511832602,
+      0.6724045626384976,
+      0.5202999493961498,
+      0.4031092650308546,
+      0.31296860868363385,
+      0.2438292300744029,
+      0.19105163740584769,
+      0.15109427139303974,
+      0.1212758543677707,
+      0.09959546725931091,
+      0.0845982809937574,
+      0.07527793242377727,
+      0.07100899387546966,
+      0.07150500478502096,
+      0.07679924920259971,
+      0.08724698926741532,
+      0.10354930452785582,
+      0.12680013680766125,
+      0.1585596974916136,
+      0.20095916311388884,
+      0.2568436846857054,
+      0.3299633071835247,
+      0.42522461055679533,
+      0.5490199582385126,
+      0.7096564468741513,
+      0.9179133412816198,
+      1.1877654004589453,
+      1.5373206323203674,
+      1.9900354037519035,
+      2.576288444080154,
+      2.5762884440801566,
+      1.9983780860318514,
+      1.550109852498864,
+      1.2024029371242018,
+      0.9327003155224827,
+      0.7235053882783129,
+      0.5612469122944399,
+      0.43539858441822255,
+      0.33779616150337505,
+      0.2621078159778444,
+      0.20342336693864427,
+      0.15793573868642122,
+      0.12269398174519754,
+      0.09541183393393379,
+      0.07431940214365557,
+      0.05804834287240032,
+      0.04554309275766698,
+      0.03599239030504602,
+      0.028776646376112727,
+      0.02342774916587675,
+      0.019598696071079013,
+      0.01704108235711932,
+      0.015588986230777032,
+      0.015148204884217475,
+      0.015690143212933612,
+      0.017249958746314933,
+      0.019928842445678024,
+      0.023900583333501882,
+      0.02942284282547197,
+      0.03685387017265246,
+      0.0466757434058992,
+      0.059525643507919467,
+      0.07623719068335795,
+      0.09789452436253834,
+      0.1259026353072845,
+      0.16207851252078712,
+      0.20876901799625242,
+      0.26900313627211325,
+      0.34668847578151407,
+      0.446864769760166,
+      0.5760308222473246,
+      0.576030822247336,
+      0.46619344649532907,
+      0.37729982228415293,
+      0.3053564014568374,
+      0.24713112414181657,
+      0.20000821838723404,
+      0.16187068654452677,
+      0.1310051990993081,
+      0.10602512330266457,
+      0.08580822866232066,
+      0.06944627071139763,
+      0.05620418810439229,
+      0.045487079968953854,
+      0.03681347997021165,
+      0.029793726424365004,
+      0.02411245673838028,
+      0.01951443973808665,
+      0.015793109401677934,
+      0.012781284876327884,
+      0.01034365987444768,
+      0.008370724035535928,
+      0.006773843170659258,
+      0.0054812773694312995,
+      0.004434958082852488,
+      0.0035878793923814355,
+      0.002901986267939693,
+      0.0023464649447910426,
+      0.0018963586144365174,
+      0.0015314462394060012,
+      0.0012353341226746676,
+      0.0009947194204387583,
+      0.0007987925115451447,
+      0.0006387513750068374,
+      0.0005074061590034187,
+      0.0003988561766188921,
+      0.00030822481734334644,
+      0.0002314404652312019,
+      0.00016505358145914954,
+      0.00010608173371345896,
+      5.187561034810197e-05,
+      -3.1170927591785357e-15
+     ],
+     "patch_force": [
+      0.0,
+      2.878310805034017,
+      4.658108006627129,
+      5.758641751988758,
+      6.439154461737817,
+      6.859948137408413,
+      7.120145201662951,
+      7.281037838461787,
+      7.380526018432162,
+      7.442045239765015,
+      7.480087008895414,
+      7.503612468864688,
+      7.518163291806299,
+      7.527167078715928,
+      7.532744767295874,
+      7.536210241372976,
+      7.5383798301985,
+      7.539764603479525,
+      7.540690759280306,
+      7.541376463443256,
+      7.541983240871891,
+      7.5426540244385905,
+      7.543546824341838,
+      7.544871949087867,
+      7.546941545894543,
+      7.550243130286156,
+      7.555554425556668,
+      7.564126563757552,
+      7.57797880315003,
+      7.600374185949969,
+      7.6365881826027,
+      7.695151384916157,
+      7.789858977627676,
+      7.9430203407894435,
+      8.190714261352515,
+      8.591287674892458,
+      9.239099906418039,
+      10.28675001226446,
+      11.981023109695036,
+      14.721023234200361,
+      19.15218653689047,
+      19.15218653689047,
+      24.070781291537752,
+      27.869649968479283,
+      30.803709814879767,
+      33.06984640975402,
+      34.820125368312944,
+      36.17199647148591,
+      37.216174953056594,
+      38.02272880607944,
+      38.64578058792283,
+      39.12713923134418,
+      39.49910556870043,
+      39.78663982968637,
+      40.00903655920717,
+      40.181219348176086,
+      40.314742258158745,
+      40.41856513892642,
+      40.4996548654118,
+      40.56345283914964,
+      40.61424012516824,
+      40.65542472628206,
+      40.68977027188562,
+      40.71958146705883,
+      40.746858746261125,
+      40.77343250941304,
+      40.8010859480712,
+      40.83167470375862,
+      40.86725138793866,
+      40.91020331935424,
+      40.963412721385,
+      41.03045012921983,
+      41.11581398513604,
+      41.22523249955838,
+      41.36604803382056,
+      41.54770979804401,
+      41.78240792586825,
+      42.085891474643645,
+      42.478525241732946,
+      42.98665631295617,
+      43.64438204331304,
+      44.495838107613714,
+      44.495838107613714,
+      45.349005388421645,
+      46.010792162510704,
+      46.52413096800704,
+      46.92232397821103,
+      47.23120343586534,
+      47.470807485598016,
+      47.65668012194491,
+      47.800879585352966,
+      47.91276062451604,
+      47.99958137327354,
+      48.06697421240443,
+      48.119311162850664,
+      48.15998751476977,
+      48.1916420924749,
+      48.216328444657876,
+      48.23564806563347,
+      48.250854290156305,
+      48.262933601848665,
+      48.27266963001544,
+      48.28069398655466,
+      48.28752724094058,
+      48.293612691477016,
+      48.299345123686145,
+      48.30509642149496,
+      48.31123969271114,
+      48.3181734738967,
+      48.326347584898066,
+      48.33629231031138,
+      48.34865280099137,
+      48.364230927356346,
+      48.384037299666744,
+      48.40935683002361,
+      48.441832089334916,
+      48.48356986692182,
+      48.53727784567812,
+      48.606440259402255,
+      48.69554392783793,
+      48.81036933314659,
+      48.95836562101121,
+      49.14913385407017,
+      49.14913385407018,
+      49.311376710400005,
+      49.442683149259715,
+      49.548952115501194,
+      49.634957744930524,
+      49.70456384247119,
+      49.76089746369119,
+      49.80648939784784,
+      49.843387863654705,
+      49.873250525555356,
+      49.897418964337575,
+      49.91697894768168,
+      49.93280920829912,
+      49.945620921020215,
+      49.955989652340044,
+      49.96438121775688,
+      49.971172608544286,
+      49.976668928093,
+      49.981117098687946,
+      49.98471695449764,
+      49.98763021912894,
+      49.98998777106387,
+      49.99189552337854,
+      49.9934391818905,
+      49.99468809549469,
+      49.99569837166413,
+      49.996515397079484,
+      49.997175876626734,
+      49.99770948236507,
+      49.998140186544816,
+      49.998487338561375,
+      49.99876653422725,
+      49.9989903164143,
+      49.99916873854254,
+      49.99930981623025,
+      49.99941988739589,
+      49.99950389698915,
+      49.999565619143,
+      49.999607826726624,
+      49.999632415916736,
+      49.99964049138326
+     ]
+    }
+   },
+   "needs": [
+    {
+     "path": "parent.nu23",
+     "words": "the laminate ply's constants through the thickness: nu23 for a unidirectional ply, or all of E3, G13, G23, nu13, nu23"
+    },
+    {
+     "path": "adhesive.poisson",
+     "words": "the adhesive's Poisson's ratio"
+    },
+    {
+     "path": "panel.length",
+     "words": "the panel's length along the load"
+    }
+   ],
+   "bond_needs": [
+    {
+     "path": "parent.nu23",
+     "words": "the laminate ply's constants through the thickness: nu23 for a unidirectional ply, or all of E3, G13, G23, nu13, nu23"
+    },
+    {
+     "path": "adhesive.poisson",
+     "words": "the adhesive's Poisson's ratio"
+    },
+    {
+     "path": "panel.length",
+     "words": "the panel's length along the load"
+    },
+    {
+     "path": "adhesive.peel_strength",
+     "words": "the bond's peel strength"
+    },
+    {
+     "path": "adhesive.peel_energy",
+     "words": "the bond's fracture energy in peel"
+    },
+    {
+     "path": "adhesive.shear_energy",
+     "words": "the bond's fracture energy in shear"
+    }
+   ],
+   "ply_needs": [
+    {
+     "path": "parent.nu23",
+     "words": "the laminate ply's constants through the thickness: nu23 for a unidirectional ply, or all of E3, G13, G23, nu13, nu23"
+    },
+    {
+     "path": "adhesive.poisson",
+     "words": "the adhesive's Poisson's ratio"
+    },
+    {
+     "path": "panel.length",
+     "words": "the panel's length along the load"
+    },
+    {
+     "path": "adhesive.peel_strength",
+     "words": "the bond's peel strength"
+    },
+    {
+     "path": "adhesive.peel_energy",
+     "words": "the bond's fracture energy in peel"
+    },
+    {
+     "path": "adhesive.shear_energy",
+     "words": "the bond's fracture energy in shear"
+    },
+    {
+     "path": "parent.fibre_tension_energy",
+     "words": "the laminate ply's fracture energies, all of fibre_tension_energy, fibre_compression_energy, matrix_tension_energy, matrix_shear_energy"
+    }
+   ],
+   "standing": {
+    "schema": "anisotropy.repair-standing.v1",
+    "units": {
+     "length": "mm",
+     "force": "N/mm",
+     "stress": "MPa"
+    },
+    "checks": [
+     {
+      "name": "elastic",
+      "verdict": "pass",
+      "says": "The load, 100 N/mm, is within the adhesive's elastic limit at 201.6 N/mm."
+     },
+     {
+      "name": "elastic trough",
+      "verdict": "pass",
+      "says": "In the step where the shear is largest (ledge of step 1), it falls to 0 % of its largest: that bondline has a lightly loaded stretch."
+     },
+     {
+      "name": "stiffness balance",
+      "verdict": "pass",
+      "says": "The patch is 1.00 times as stiff along the load as the plies it replaces, within 0.8 to 1.25."
+     },
+     {
+      "name": "patch plies",
+      "verdict": "pass",
+      "says": "The patch's plies are the angles of the plies they replace, ply for ply."
+     },
+     {
+      "name": "step slope",
+      "verdict": "pass",
+      "says": "The shortest ledge is 82 times the thickness its step cuts, 1:20 or gentler."
+     },
+     {
+      "name": "bondline",
+      "verdict": "pass",
+      "says": "The bondline is 0.1 mm thick."
+     },
+     {
+      "name": "peel",
+      "verdict": "not run",
+      "says": "A flush patch lies in the laminate's plane; the solved slice gives its peel all the same."
+     }
+    ],
+    "situations": [],
+    "trusted": true,
+    "skills": []
+   }
+  }
+ },
+ "unloaded": {
+  "answer": {
+   "run_id": "5d1f2c3a-7777-4888-9999-000000000009",
+   "engine_version": "0.1.0",
+   "repair": {
+    "units": "mm-MPa",
+    "kind": "flush",
+    "parent": {
+     "library": "im7-8552",
+     "layup": [
+      45.0,
+      0.0,
+      -45.0,
+      90.0,
+      90.0,
+      -45.0,
+      0.0,
+      45.0
+     ]
+    },
+    "steps": {
+     "count": 4,
+     "plies": 1,
+     "length": 12.5
+    },
+    "damage": {
+     "diameter": 25.0
+    },
+    "adhesive": {
+     "shear_modulus": 1000.0,
+     "shear_strength": 30.0,
+     "thickness": 0.1
+    }
+   },
+   "report": {
+    "units": {
+     "length": "mm",
+     "area": "mm^2",
+     "volume": "mm^3",
+     "modulus": "MPa",
+     "force": "N/mm",
+     "stress": "MPa"
+    },
+    "kind": "flush",
+    "patch_shape": "round",
+    "panel_held": "flat",
+    "gauge": null,
+    "pocket": null,
+    "delamination": null,
+    "sizes": {
+     "thickness": 1.46304,
+     "patch_thickness": 0.73152,
+     "depth": 0.73152,
+     "through": false,
+     "plies_removed": 4,
+     "plies_left": 4,
+     "cut_radii": [
+      50.0,
+      37.50000000000001,
+      25.0,
+      12.5
+     ],
+     "patch_diameter": 100.0,
+     "repair_diameter": 100.0
+    },
+    "patch_layup": [
+     90.0,
+     -45.0,
+     0.0,
+     45.0
+    ],
+    "regions": [
+     {
+      "kind": "parent",
+      "name": "Laminate ply 1 (45°)",
+      "r0": 0.0,
+      "r1": 62.5,
+      "z0": 0.0,
+      "z1": 0.18288,
+      "angle": 45.0,
+      "step": null
+     },
+     {
+      "kind": "parent",
+      "name": "Laminate ply 2 (0°)",
+      "r0": 0.0,
+      "r1": 62.5,
+      "z0": 0.18288,
+      "z1": 0.36576,
+      "angle": 0.0,
+      "step": null
+     },
+     {
+      "kind": "parent",
+      "name": "Laminate ply 3 (-45°)",
+      "r0": 0.0,
+      "r1": 62.5,
+      "z0": 0.36576,
+      "z1": 0.54864,
+      "angle": -45.0,
+      "step": null
+     },
+     {
+      "kind": "parent",
+      "name": "Laminate ply 4 (90°)",
+      "r0": 0.0,
+      "r1": 62.5,
+      "z0": 0.54864,
+      "z1": 0.73152,
+      "angle": 90.0,
+      "step": null
+     },
+     {
+      "kind": "parent",
+      "name": "Laminate ply 5 (90°)",
+      "r0": 12.5,
+      "r1": 62.5,
+      "z0": 0.73152,
+      "z1": 0.9143999999999999,
+      "angle": 90.0,
+      "step": 4
+     },
+     {
+      "kind": "parent",
+      "name": "Laminate ply 6 (-45°)",
+      "r0": 25.0,
+      "r1": 62.5,
+      "z0": 0.9143999999999999,
+      "z1": 1.09728,
+      "angle": -45.0,
+      "step": 3
+     },
+     {
+      "kind": "parent",
+      "name": "Laminate ply 7 (0°)",
+      "r0": 37.50000000000001,
+      "r1": 62.5,
+      "z0": 1.09728,
+      "z1": 1.2801599999999997,
+      "angle": 0.0,
+      "step": 2
+     },
+     {
+      "kind": "parent",
+      "name": "Laminate ply 8 (45°)",
+      "r0": 50.0,
+      "r1": 62.5,
+      "z0": 1.2801599999999997,
+      "z1": 1.46304,
+      "angle": 45.0,
+      "step": 1
+     },
+     {
+      "kind": "adhesive",
+      "name": "Adhesive on the floor",
+      "r0": 0.0,
+      "r1": 12.5,
+      "z0": 0.73152,
+      "z1": 0.8315199999999999,
+      "angle": null,
+      "step": 4
+     },
+     {
+      "kind": "adhesive",
+      "name": "Adhesive on the cut face of step 4",
+      "r0": 12.4,
+      "r1": 12.5,
+      "z0": 0.8315199999999999,
+      "z1": 0.9143999999999999,
+      "angle": null,
+      "step": 4
+     },
+     {
+      "kind": "adhesive",
+      "name": "Adhesive on the ledge of step 3",
+      "r0": 12.4,
+      "r1": 25.0,
+      "z0": 0.9143999999999999,
+      "z1": 1.0144,
+      "angle": null,
+      "step": 3
+     },
+     {
+      "kind": "adhesive",
+      "name": "Adhesive on the cut face of step 3",
+      "r0": 24.900000000000002,
+      "r1": 25.0,
+      "z0": 1.0144,
+      "z1": 1.09728,
+      "angle": null,
+      "step": 3
+     },
+     {
+      "kind": "adhesive",
+      "name": "Adhesive on the ledge of step 2",
+      "r0": 24.900000000000002,
+      "r1": 37.50000000000001,
+      "z0": 1.09728,
+      "z1": 1.19728,
+      "angle": null,
+      "step": 2
+     },
+     {
+      "kind": "adhesive",
+      "name": "Adhesive on the cut face of step 2",
+      "r0": 37.4,
+      "r1": 37.50000000000001,
+      "z0": 1.19728,
+      "z1": 1.28016,
+      "angle": null,
+      "step": 2
+     },
+     {
+      "kind": "adhesive",
+      "name": "Adhesive on the ledge of step 1",
+      "r0": 37.4,
+      "r1": 50.0,
+      "z0": 1.28016,
+      "z1": 1.38016,
+      "angle": null,
+      "step": 1
+     },
+     {
+      "kind": "adhesive",
+      "name": "Adhesive on the cut face of step 1",
+      "r0": 49.9,
+      "r1": 50.0,
+      "z0": 1.3801599999999998,
+      "z1": 1.46304,
+      "angle": null,
+      "step": 1
+     },
+     {
+      "kind": "patch",
+      "name": "Patch ply 1 (90°)",
+      "r0": 0.0,
+      "r1": 12.4,
+      "z0": 0.8315199999999999,
+      "z1": 1.0144,
+      "angle": 90.0,
+      "step": 4
+     },
+     {
+      "kind": "patch",
+      "name": "Patch ply 2 (-45°)",
+      "r0": 0.0,
+      "r1": 24.900000000000002,
+      "z0": 1.0144,
+      "z1": 1.19728,
+      "angle": -45.0,
+      "step": 3
+     },
+     {
+      "kind": "patch",
+      "name": "Patch ply 3 (0°)",
+      "r0": 0.0,
+      "r1": 37.4,
+      "z0": 1.19728,
+      "z1": 1.38016,
+      "angle": 0.0,
+      "step": 2
+     },
+     {
+      "kind": "patch",
+      "name": "Patch ply 4 (45°)",
+      "r0": 0.0,
+      "r1": 49.9,
+      "z0": 1.3801599999999998,
+      "z1": 1.56304,
+      "angle": 45.0,
+      "step": 1
+     }
+    ],
+    "areas": {
+     "adhesive": 5.063152000000003,
+     "patch": 22.78684800000001,
+     "cover": 0.0
+    },
+    "volumes": {
+     "adhesive": 796.6000925701458,
+     "patch": 2678.7899220562185,
+     "cover": 0.0
+    },
+    "bond_lengths": {
+     "ledges": 37.50000000000001,
+     "cut_faces": 0.3315199999999999,
+     "floor": 12.5,
+     "cover": 0.0
+    },
+    "lap": {
+     "ends_at_the_middle": true,
+     "steps": [
+      {
+       "name": "Ledge of step 1",
+       "length": 12.5,
+       "patch_thickness": 0.18288,
+       "patch_modulus": 35991.06195868772,
+       "laminate_thickness": 1.2801599999999997,
+       "laminate_modulus": 63033.66435049879
+      },
+      {
+       "name": "Ledge of step 2",
+       "length": 12.5,
+       "patch_thickness": 0.36576,
+       "patch_modulus": 97252.46354585304,
+       "laminate_thickness": 1.09728,
+       "laminate_modulus": 47120.29755341221
+      },
+      {
+       "name": "Ledge of step 3",
+       "length": 12.5,
+       "patch_thickness": 0.54864,
+       "patch_modulus": 76831.99635013127,
+       "laminate_thickness": 0.9143999999999999,
+       "laminate_modulus": 49346.144672357106
+      },
+      {
+       "name": "Floor",
+       "length": 12.5,
+       "patch_thickness": 0.73152,
+       "patch_modulus": 59653.33905152242,
+       "laminate_thickness": 0.73152,
+       "laminate_modulus": 59653.33905152242
+      }
+     ],
+     "elastic_limit_load": 201.5626125350996
+    }
+   },
+   "views": {
+    "half_length": null,
+    "outer": 50.0,
+    "boundaries": [
+     {
+      "name": "Edge of the repair",
+      "r": 50.0
+     },
+     {
+      "name": "Ledge of step 1",
+      "r": 37.50000000000001
+     },
+     {
+      "name": "Ledge of step 2",
+      "r": 25.000000000000004
+     },
+     {
+      "name": "Ledge of step 3",
+      "r": 12.500000000000004
+     },
+     {
+      "name": "Floor",
+      "r": 0.0
+     }
+    ]
+   },
+   "needs": [
+    {
+     "path": "parent.nu23",
+     "words": "the laminate ply's constants through the thickness: nu23 for a unidirectional ply, or all of E3, G13, G23, nu13, nu23"
+    },
+    {
+     "path": "adhesive.poisson",
+     "words": "the adhesive's Poisson's ratio"
+    },
+    {
+     "path": "panel.length",
+     "words": "the panel's length along the load"
+    },
+    {
+     "path": "applied.load",
+     "words": "a load per unit width that is not zero"
+    }
+   ],
+   "bond_needs": [
+    {
+     "path": "parent.nu23",
+     "words": "the laminate ply's constants through the thickness: nu23 for a unidirectional ply, or all of E3, G13, G23, nu13, nu23"
+    },
+    {
+     "path": "adhesive.poisson",
+     "words": "the adhesive's Poisson's ratio"
+    },
+    {
+     "path": "panel.length",
+     "words": "the panel's length along the load"
+    },
+    {
+     "path": "adhesive.peel_strength",
+     "words": "the bond's peel strength"
+    },
+    {
+     "path": "adhesive.peel_energy",
+     "words": "the bond's fracture energy in peel"
+    },
+    {
+     "path": "adhesive.shear_energy",
+     "words": "the bond's fracture energy in shear"
+    }
+   ],
+   "ply_needs": [
+    {
+     "path": "parent.nu23",
+     "words": "the laminate ply's constants through the thickness: nu23 for a unidirectional ply, or all of E3, G13, G23, nu13, nu23"
+    },
+    {
+     "path": "adhesive.poisson",
+     "words": "the adhesive's Poisson's ratio"
+    },
+    {
+     "path": "panel.length",
+     "words": "the panel's length along the load"
+    },
+    {
+     "path": "adhesive.peel_strength",
+     "words": "the bond's peel strength"
+    },
+    {
+     "path": "adhesive.peel_energy",
+     "words": "the bond's fracture energy in peel"
+    },
+    {
+     "path": "adhesive.shear_energy",
+     "words": "the bond's fracture energy in shear"
+    },
+    {
+     "path": "parent.fibre_tension_energy",
+     "words": "the laminate ply's fracture energies, all of fibre_tension_energy, fibre_compression_energy, matrix_tension_energy, matrix_shear_energy"
+    }
+   ],
+   "standing": {
+    "schema": "anisotropy.repair-standing.v1",
+    "units": {
+     "length": "mm",
+     "force": "N/mm",
+     "stress": "MPa"
+    },
+    "checks": [
+     {
+      "name": "elastic",
+      "verdict": "not run",
+      "says": "The repair states no load, so nothing of the bondline is worked out yet."
+     },
+     {
+      "name": "elastic trough",
+      "verdict": "not run",
+      "says": "Needs a load to work the bondline's shear along the lap."
+     },
+     {
+      "name": "stiffness balance",
+      "verdict": "pass",
+      "says": "The patch is 1.00 times as stiff along the load as the plies it replaces, within 0.8 to 1.25."
+     },
+     {
+      "name": "patch plies",
+      "verdict": "pass",
+      "says": "The patch's plies are the angles of the plies they replace, ply for ply."
+     },
+     {
+      "name": "step slope",
+      "verdict": "pass",
+      "says": "The shortest ledge is 68 times the thickness its step cuts, 1:20 or gentler."
+     },
+     {
+      "name": "bondline",
+      "verdict": "pass",
+      "says": "The bondline is 0.1 mm thick."
+     },
+     {
+      "name": "peel",
+      "verdict": "not run",
+      "says": "A flush patch lies in the laminate's plane; the solved slice gives its peel all the same."
+     }
+    ],
+    "situations": [
+     "no-load"
+    ],
+    "trusted": true,
+    "skills": [
+     {
+      "name": "state-the-load",
+      "when": "the repair states no load, or its adhesive no shear strength",
+      "says": "With no load per unit width there is no shear stress in the bondline to work out, only the load at the adhesive's elastic limit; with no shear strength there is no elastic limit to hold it to. Ask for the one that is missing, as the engineer knows it (the load per unit width the repaired panel carries, the adhesive's shear strength from its data sheet); never assume one, and never take the laminate's strength for the adhesive's. Say: \"The repair states no <load per unit width / shear strength for its adhesive>, so <what cannot be worked out>. What is it?\""
+     }
+    ]
+   }
+  }
+ },
+ "compared": {
+  "run_id": "5d1f2c3a-7777-4888-9999-000000000010",
+  "engine_version": "0.1.0",
+  "sweep": {
+   "quantity": "step_length",
+   "start": null,
+   "end": null,
+   "values": [
+    3.0,
+    8.0,
+    15.0
+   ],
+   "unit": "mm",
+   "load": null,
+   "load_unit": null
+  },
+  "quantity": {
+   "name": "step_length",
+   "words": "the step length",
+   "unit": "mm"
+  },
+  "units": {
+   "length": "mm",
+   "area": "mm^2",
+   "volume": "mm^3",
+   "modulus": "MPa",
+   "force": "N/mm",
+   "stress": "MPa"
+  },
+  "load": 100.0,
+  "target": null,
+  "rows": [
+   {
+    "value": 3.0,
+    "current": false,
+    "refused": null,
+    "repair_diameter": 43.0,
+    "steps": 4,
+    "plies_per_step": 1,
+    "peak_shear": {
+     "value": 15.466575125965182,
+     "name": "Ledge of step 1",
+     "end": "end"
+    },
+    "elastic_limit_load": 193.96666524857338,
+    "elastic": null
+   },
+   {
+    "value": 8.0,
+    "current": false,
+    "refused": null,
+    "repair_diameter": 73.00000000000001,
+    "steps": 4,
+    "plies_per_step": 1,
+    "peak_shear": {
+     "value": 14.896895670398123,
+     "name": "Ledge of step 1",
+     "end": "end"
+    },
+    "elastic_limit_load": 201.38423913120042,
+    "elastic": null
+   },
+   {
+    "value": 12.5,
+    "current": true,
+    "refused": null,
+    "repair_diameter": 100.0,
+    "steps": 4,
+    "plies_per_step": 1,
+    "peak_shear": {
+     "value": 14.88371262045231,
+     "name": "Ledge of step 1",
+     "end": "end"
+    },
+    "elastic_limit_load": 201.56261253509956,
+    "elastic": null
+   },
+   {
+    "value": 15.0,
+    "current": false,
+    "refused": null,
+    "repair_diameter": 114.99999999999999,
+    "steps": 4,
+    "plies_per_step": 1,
+    "peak_shear": {
+     "value": 14.883210652622862,
+     "name": "Ledge of step 1",
+     "end": "end"
+    },
+    "elastic_limit_load": 201.56941066149,
+    "elastic": null
+   }
+  ],
+  "pick": null,
+  "picked": null,
+  "flat_from": {
+   "value": 8.0,
+   "elastic_limit_load": 201.56941066149,
+   "every_row": false
+  },
+  "most": {
+   "value": 15.0,
+   "elastic_limit_load": 201.56941066149
+  },
+  "words": [
+   "The step length at 3, 8, 12.5 and 15 mm, each worked by hand under 100 N/mm.",
+   "From 8 mm up the elastic limit load stays within 1 % of 201.6 N/mm: past it, the step length no longer changes it."
+  ],
+  "answer": [
+   "From 8 mm up the elastic limit load stays within 1 % of 201.6 N/mm: past it, the step length no longer changes it."
+  ],
+  "cautions": [
+   "Not the repair's strength: the adhesive yields before it fails, and the hand calculation has no peel stress.",
+   "A short step that keeps the adhesive elastic in this model is not a rule for choosing a step length."
+  ],
+  "check": null
+ },
+ "swept": {
+  "run_id": "5d1f2c3a-7777-4888-9999-000000000011",
+  "engine_version": "0.1.0",
+  "sweep": {
+   "quantity": "step_length",
+   "start": null,
+   "end": null,
+   "values": null,
+   "unit": null,
+   "load": null,
+   "load_unit": null
+  },
+  "quantity": {
+   "name": "step_length",
+   "words": "the step length",
+   "unit": "mm"
+  },
+  "units": {
+   "length": "mm",
+   "area": "mm^2",
+   "volume": "mm^3",
+   "modulus": "MPa",
+   "force": "N/mm",
+   "stress": "MPa"
+  },
+  "load": 100.0,
+  "target": null,
+  "rows": [
+   {
+    "value": 3.0,
+    "current": false,
+    "refused": null,
+    "repair_diameter": 43.0,
+    "steps": 4,
+    "plies_per_step": 1,
+    "peak_shear": {
+     "value": 15.466575125965182,
+     "name": "Ledge of step 1",
+     "end": "end"
+    },
+    "elastic_limit_load": 193.96666524857338,
+    "elastic": null
+   },
+   {
+    "value": 4.0,
+    "current": false,
+    "refused": null,
+    "repair_diameter": 49.0,
+    "steps": 4,
+    "plies_per_step": 1,
+    "peak_shear": {
+     "value": 15.139141550492132,
+     "name": "Ledge of step 1",
+     "end": "end"
+    },
+    "elastic_limit_load": 198.161830378188,
+    "elastic": null
+   },
+   {
+    "value": 5.0,
+    "current": false,
+    "refused": null,
+    "repair_diameter": 55.0,
+    "steps": 4,
+    "plies_per_step": 1,
+    "peak_shear": {
+     "value": 15.001884418027053,
+     "name": "Ledge of step 1",
+     "end": "end"
+    },
+    "elastic_limit_load": 199.97487758238174,
+    "elastic": null
+   },
+   {
+    "value": 6.0,
+    "current": false,
+    "refused": null,
+    "repair_diameter": 61.00000000000001,
+    "steps": 4,
+    "plies_per_step": 1,
+    "peak_shear": {
+     "value": 14.94007694096683,
+     "name": "Ledge of step 1",
+     "end": "end"
+    },
+    "elastic_limit_load": 200.80217872063102,
+    "elastic": null
+   },
+   {
+    "value": 7.0,
+    "current": false,
+    "refused": null,
+    "repair_diameter": 67.0,
+    "steps": 4,
+    "plies_per_step": 1,
+    "peak_shear": {
+     "value": 14.910976150753878,
+     "name": "Ledge of step 1",
+     "end": "end"
+    },
+    "elastic_limit_load": 201.1940713786417,
+    "elastic": null
+   },
+   {
+    "value": 8.0,
+    "current": false,
+    "refused": null,
+    "repair_diameter": 73.00000000000001,
+    "steps": 4,
+    "plies_per_step": 1,
+    "peak_shear": {
+     "value": 14.896895670398123,
+     "name": "Ledge of step 1",
+     "end": "end"
+    },
+    "elastic_limit_load": 201.38423913120042,
+    "elastic": null
+   },
+   {
+    "value": 9.0,
+    "current": false,
+    "refused": null,
+    "repair_diameter": 79.00000000000001,
+    "steps": 4,
+    "plies_per_step": 1,
+    "peak_shear": {
+     "value": 14.889972125664427,
+     "name": "Ledge of step 1",
+     "end": "end"
+    },
+    "elastic_limit_load": 201.47787884902658,
+    "elastic": null
+   },
+   {
+    "value": 10.0,
+    "current": false,
+    "refused": null,
+    "repair_diameter": 84.99999999999999,
+    "steps": 4,
+    "plies_per_step": 1,
+    "peak_shear": {
+     "value": 14.886536085069787,
+     "name": "Ledge of step 1",
+     "end": "end"
+    },
+    "elastic_limit_load": 201.52438303016655,
+    "elastic": null
+   },
+   {
+    "value": 11.0,
+    "current": false,
+    "refused": null,
+    "repair_diameter": 91.0,
+    "steps": 4,
+    "plies_per_step": 1,
+    "peak_shear": {
+     "value": 14.884821911732319,
+     "name": "Ledge of step 1",
+     "end": "end"
+    },
+    "elastic_limit_load": 201.54759108238838,
+    "elastic": null
+   },
+   {
+    "value": 12.0,
+    "current": false,
+    "refused": null,
+    "repair_diameter": 97.0,
+    "steps": 4,
+    "plies_per_step": 1,
+    "peak_shear": {
+     "value": 14.883964249574174,
+     "name": "Ledge of step 1",
+     "end": "end"
+    },
+    "elastic_limit_load": 201.55920490643675,
+    "elastic": null
+   },
+   {
+    "value": 12.5,
+    "current": true,
+    "refused": null,
+    "repair_diameter": 100.0,
+    "steps": 4,
+    "plies_per_step": 1,
+    "peak_shear": {
+     "value": 14.88371262045231,
+     "name": "Ledge of step 1",
+     "end": "end"
+    },
+    "elastic_limit_load": 201.56261253509956,
+    "elastic": null
+   },
+   {
+    "value": 13.0,
+    "current": false,
+    "refused": null,
+    "repair_diameter": 103.0,
+    "steps": 4,
+    "plies_per_step": 1,
+    "peak_shear": {
+     "value": 14.883534436459922,
+     "name": "Ledge of step 1",
+     "end": "end"
+    },
+    "elastic_limit_load": 201.56502561991962,
+    "elastic": null
+   },
+   {
+    "value": 14.0,
+    "current": false,
+    "refused": null,
+    "repair_diameter": 109.00000000000001,
+    "steps": 4,
+    "plies_per_step": 1,
+    "peak_shear": {
+     "value": 14.883318845139383,
+     "name": "Ledge of step 1",
+     "end": "end"
+    },
+    "elastic_limit_load": 201.56794537662842,
+    "elastic": null
+   },
+   {
+    "value": 15.0,
+    "current": false,
+    "refused": null,
+    "repair_diameter": 114.99999999999999,
+    "steps": 4,
+    "plies_per_step": 1,
+    "peak_shear": {
+     "value": 14.883210652622862,
+     "name": "Ledge of step 1",
+     "end": "end"
+    },
+    "elastic_limit_load": 201.56941066149,
+    "elastic": null
+   },
+   {
+    "value": 16.0,
+    "current": false,
+    "refused": null,
+    "repair_diameter": 121.0,
+    "steps": 4,
+    "plies_per_step": 1,
+    "peak_shear": {
+     "value": 14.883156342420552,
+     "name": "Ledge of step 1",
+     "end": "end"
+    },
+    "elastic_limit_load": 201.5701462094625,
+    "elastic": null
+   },
+   {
+    "value": 17.0,
+    "current": false,
+    "refused": null,
+    "repair_diameter": 127.0,
+    "steps": 4,
+    "plies_per_step": 1,
+    "peak_shear": {
+     "value": 14.88312907583035,
+     "name": "Ledge of step 1",
+     "end": "end"
+    },
+    "elastic_limit_load": 201.57051549542018,
+    "elastic": null
+   },
+   {
+    "value": 18.0,
+    "current": false,
+    "refused": null,
+    "repair_diameter": 133.0,
+    "steps": 4,
+    "plies_per_step": 1,
+    "peak_shear": {
+     "value": 14.883115385428319,
+     "name": "Ledge of step 1",
+     "end": "end"
+    },
+    "elastic_limit_load": 201.57070091233882,
+    "elastic": null
+   },
+   {
+    "value": 19.0,
+    "current": false,
+    "refused": null,
+    "repair_diameter": 138.99999999999997,
+    "steps": 4,
+    "plies_per_step": 1,
+    "peak_shear": {
+     "value": 14.883108511240374,
+     "name": "Ledge of step 1",
+     "end": "end"
+    },
+    "elastic_limit_load": 201.57079401351328,
+    "elastic": null
+   },
+   {
+    "value": 20.0,
+    "current": false,
+    "refused": null,
+    "repair_diameter": 145.0,
+    "steps": 4,
+    "plies_per_step": 1,
+    "peak_shear": {
+     "value": 14.883105059504654,
+     "name": "Ledge of step 1",
+     "end": "end"
+    },
+    "elastic_limit_load": 201.57084076243478,
+    "elastic": null
+   },
+   {
+    "value": 21.0,
+    "current": false,
+    "refused": null,
+    "repair_diameter": 151.0,
+    "steps": 4,
+    "plies_per_step": 1,
+    "peak_shear": {
+     "value": 14.883103326260652,
+     "name": "Ledge of step 1",
+     "end": "end"
+    },
+    "elastic_limit_load": 201.5708642368032,
+    "elastic": null
+   },
+   {
+    "value": 22.0,
+    "current": false,
+    "refused": null,
+    "repair_diameter": 157.0,
+    "steps": 4,
+    "plies_per_step": 1,
+    "peak_shear": {
+     "value": 14.88310245592815,
+     "name": "Ledge of step 1",
+     "end": "end"
+    },
+    "elastic_limit_load": 201.57087602424303,
+    "elastic": null
+   },
+   {
+    "value": 23.0,
+    "current": false,
+    "refused": null,
+    "repair_diameter": 163.0,
+    "steps": 4,
+    "plies_per_step": 1,
+    "peak_shear": {
+     "value": 14.883102018896867,
+     "name": "Ledge of step 1",
+     "end": "end"
+    },
+    "elastic_limit_load": 201.57088194322273,
+    "elastic": null
+   },
+   {
+    "value": 24.0,
+    "current": false,
+    "refused": null,
+    "repair_diameter": 169.0,
+    "steps": 4,
+    "plies_per_step": 1,
+    "peak_shear": {
+     "value": 14.883101799444194,
+     "name": "Ledge of step 1",
+     "end": "end"
+    },
+    "elastic_limit_load": 201.57088491540347,
+    "elastic": null
+   },
+   {
+    "value": 25.0,
+    "current": false,
+    "refused": null,
+    "repair_diameter": 175.0,
+    "steps": 4,
+    "plies_per_step": 1,
+    "peak_shear": {
+     "value": 14.883101689247193,
+     "name": "Ledge of step 1",
+     "end": "end"
+    },
+    "elastic_limit_load": 201.5708864078684,
+    "elastic": null
+   }
+  ],
+  "pick": null,
+  "picked": null,
+  "flat_from": {
+   "value": 5.0,
+   "elastic_limit_load": 201.5708864078684,
+   "every_row": false
+  },
+  "most": {
+   "value": 25.0,
+   "elastic_limit_load": 201.5708864078684
+  },
+  "words": [
+   "The step length from 3 mm to 25 mm, 24 values, each worked by hand under 100 N/mm.",
+   "From 5 mm up the elastic limit load stays within 1 % of 201.6 N/mm: past it, the step length no longer changes it."
+  ],
+  "answer": [
+   "From 5 mm up the elastic limit load stays within 1 % of 201.6 N/mm: past it, the step length no longer changes it."
+  ],
+  "cautions": [
+   "Not the repair's strength: the adhesive yields before it fails, and the hand calculation has no peel stress.",
+   "A short step that keeps the adhesive elastic in this model is not a rule for choosing a step length."
+  ],
+  "check": null
+ },
+ "inches": {
+  "answer": {
+   "run_id": "5d1f2c3a-7777-4888-9999-000000000012",
+   "engine_version": "0.1.0",
+   "repair": {
+    "units": "US",
+    "kind": "flush",
+    "parent": {
+     "library": "im7-8552",
+     "layup": [
+      45.0,
+      0.0,
+      -45.0,
+      90.0,
+      90.0,
+      -45.0,
+      0.0,
+      45.0
+     ]
+    },
+    "steps": {
+     "count": 4,
+     "plies": 1,
+     "length": 0.4921259842519685
+    },
+    "damage": {
+     "diameter": 0.984251968503937
+    },
+    "applied": {
+     "load": 571.0147154735137
+    },
+    "adhesive": {
+     "shear_modulus": 145.0377377302168,
+     "shear_strength": 4.351132131906504,
+     "thickness": 0.003937007874015749
+    }
+   },
+   "report": {
+    "units": {
+     "length": "in",
+     "area": "in^2",
+     "volume": "in^3",
+     "modulus": "Msi",
+     "force": "lb/in",
+     "stress": "ksi"
+    },
+    "kind": "flush",
+    "patch_shape": "round",
+    "panel_held": "flat",
+    "gauge": null,
+    "pocket": null,
+    "delamination": null,
+    "sizes": {
+     "thickness": 0.0576,
+     "patch_thickness": 0.0288,
+     "depth": 0.0288,
+     "through": false,
+     "plies_removed": 4,
+     "plies_left": 4,
+     "cut_radii": [
+      1.9685039370078743,
+      1.4763779527559058,
+      0.9842519685039371,
+      0.4921259842519686
+     ],
+     "patch_diameter": 3.9370078740157486,
+     "repair_diameter": 3.9370078740157486
+    },
+    "patch_layup": [
+     90.0,
+     -45.0,
+     0.0,
+     45.0
+    ],
+    "regions": [
+     {
+      "kind": "parent",
+      "name": "Laminate ply 1 (45°)",
+      "r0": 0.0,
+      "r1": 2.4606299212598426,
+      "z0": 0.0,
+      "z1": 0.0072,
+      "angle": 45.0,
+      "step": null
+     },
+     {
+      "kind": "parent",
+      "name": "Laminate ply 2 (0°)",
+      "r0": 0.0,
+      "r1": 2.4606299212598426,
+      "z0": 0.0072,
+      "z1": 0.0144,
+      "angle": 0.0,
+      "step": null
+     },
+     {
+      "kind": "parent",
+      "name": "Laminate ply 3 (-45°)",
+      "r0": 0.0,
+      "r1": 2.4606299212598426,
+      "z0": 0.0144,
+      "z1": 0.0216,
+      "angle": -45.0,
+      "step": null
+     },
+     {
+      "kind": "parent",
+      "name": "Laminate ply 4 (90°)",
+      "r0": 0.0,
+      "r1": 2.4606299212598426,
+      "z0": 0.0216,
+      "z1": 0.0288,
+      "angle": 90.0,
+      "step": null
+     },
+     {
+      "kind": "parent",
+      "name": "Laminate ply 5 (90°)",
+      "r0": 0.4921259842519686,
+      "r1": 2.4606299212598426,
+      "z0": 0.0288,
+      "z1": 0.036,
+      "angle": 90.0,
+      "step": 4
+     },
+     {
+      "kind": "parent",
+      "name": "Laminate ply 6 (-45°)",
+      "r0": 0.9842519685039371,
+      "r1": 2.4606299212598426,
+      "z0": 0.036,
+      "z1": 0.0432,
+      "angle": -45.0,
+      "step": 3
+     },
+     {
+      "kind": "parent",
+      "name": "Laminate ply 7 (0°)",
+      "r0": 1.4763779527559058,
+      "r1": 2.4606299212598426,
+      "z0": 0.0432,
+      "z1": 0.05039999999999999,
+      "angle": 0.0,
+      "step": 2
+     },
+     {
+      "kind": "parent",
+      "name": "Laminate ply 8 (45°)",
+      "r0": 1.9685039370078743,
+      "r1": 2.4606299212598426,
+      "z0": 0.05039999999999999,
+      "z1": 0.0576,
+      "angle": 45.0,
+      "step": 1
+     },
+     {
+      "kind": "adhesive",
+      "name": "Adhesive on the floor",
+      "r0": 0.0,
+      "r1": 0.4921259842519686,
+      "z0": 0.0288,
+      "z1": 0.03273700787401575,
+      "angle": null,
+      "step": 4
+     },
+     {
+      "kind": "adhesive",
+      "name": "Adhesive on the cut face of step 4",
+      "r0": 0.48818897637795283,
+      "r1": 0.4921259842519686,
+      "z0": 0.03273700787401575,
+      "z1": 0.036,
+      "angle": null,
+      "step": 4
+     },
+     {
+      "kind": "adhesive",
+      "name": "Adhesive on the ledge of step 3",
+      "r0": 0.48818897637795283,
+      "r1": 0.9842519685039371,
+      "z0": 0.036,
+      "z1": 0.039937007874015745,
+      "angle": null,
+      "step": 3
+     },
+     {
+      "kind": "adhesive",
+      "name": "Adhesive on the cut face of step 3",
+      "r0": 0.9803149606299214,
+      "r1": 0.9842519685039371,
+      "z0": 0.039937007874015745,
+      "z1": 0.0432,
+      "angle": null,
+      "step": 3
+     },
+     {
+      "kind": "adhesive",
+      "name": "Adhesive on the ledge of step 2",
+      "r0": 0.9803149606299214,
+      "r1": 1.4763779527559058,
+      "z0": 0.0432,
+      "z1": 0.04713700787401575,
+      "angle": null,
+      "step": 2
+     },
+     {
+      "kind": "adhesive",
+      "name": "Adhesive on the cut face of step 2",
+      "r0": 1.47244094488189,
+      "r1": 1.4763779527559058,
+      "z0": 0.04713700787401575,
+      "z1": 0.0504,
+      "angle": null,
+      "step": 2
+     },
+     {
+      "kind": "adhesive",
+      "name": "Adhesive on the ledge of step 1",
+      "r0": 1.47244094488189,
+      "r1": 1.9685039370078743,
+      "z0": 0.0504,
+      "z1": 0.054337007874015755,
+      "angle": null,
+      "step": 1
+     },
+     {
+      "kind": "adhesive",
+      "name": "Adhesive on the cut face of step 1",
+      "r0": 1.9645669291338583,
+      "r1": 1.9685039370078743,
+      "z0": 0.05433700787401574,
+      "z1": 0.0576,
+      "angle": null,
+      "step": 1
+     },
+     {
+      "kind": "patch",
+      "name": "Patch ply 1 (90°)",
+      "r0": 0.0,
+      "r1": 0.48818897637795283,
+      "z0": 0.03273700787401575,
+      "z1": 0.039937007874015745,
+      "angle": 90.0,
+      "step": 4
+     },
+     {
+      "kind": "patch",
+      "name": "Patch ply 2 (-45°)",
+      "r0": 0.0,
+      "r1": 0.9803149606299214,
+      "z0": 0.039937007874015745,
+      "z1": 0.04713700787401575,
+      "angle": -45.0,
+      "step": 3
+     },
+     {
+      "kind": "patch",
+      "name": "Patch ply 3 (0°)",
+      "r0": 0.0,
+      "r1": 1.47244094488189,
+      "z0": 0.04713700787401575,
+      "z1": 0.054337007874015755,
+      "angle": 0.0,
+      "step": 2
+     },
+     {
+      "kind": "patch",
+      "name": "Patch ply 4 (45°)",
+      "r0": 0.0,
+      "r1": 1.9645669291338583,
+      "z0": 0.05433700787401574,
+      "z1": 0.061537007874015746,
+      "angle": 45.0,
+      "step": 1
+     }
+    ],
+    "areas": {
+     "adhesive": 0.007847901295802597,
+     "patch": 0.035319685039370094,
+     "cover": 0.0
+    },
+    "volumes": {
+     "adhesive": 0.04861152019484063,
+     "patch": 0.16346979068710654,
+     "cover": 0.0
+    },
+    "bond_lengths": {
+     "ledges": 1.4763779527559058,
+     "cut_faces": 0.013051968503937002,
+     "floor": 0.4921259842519686,
+     "cover": 0.0
+    },
+    "lap": {
+     "ends_at_the_middle": true,
+     "steps": [
+      {
+       "name": "Ledge of step 1",
+       "length": 0.4921259842519686,
+       "patch_thickness": 0.0072,
+       "patch_modulus": 5.22006220499586,
+       "laminate_thickness": 0.05039999999999999,
+       "laminate_modulus": 9.142260078241682
+      },
+      {
+       "name": "Ledge of step 2",
+       "length": 0.4921259842519686,
+       "patch_thickness": 0.0144,
+       "patch_modulus": 14.105277301380168,
+       "laminate_thickness": 0.0432,
+       "laminate_modulus": 6.834221358321219
+      },
+      {
+       "name": "Ledge of step 3",
+       "length": 0.4921259842519686,
+       "patch_thickness": 0.0216,
+       "patch_modulus": 11.143538935918732,
+       "laminate_thickness": 0.036,
+       "laminate_modulus": 7.157053188986292
+      },
+      {
+       "name": "Floor",
+       "length": 0.4921259842519686,
+       "patch_thickness": 0.0288,
+       "patch_modulus": 8.651985344085956,
+       "laminate_thickness": 0.0288,
+       "laminate_modulus": 8.651985344085956
+      }
+     ],
+     "load": 571.0147154735137,
+     "answer": {
+      "units": {
+       "force": "lb/in",
+       "stress": "ksi",
+       "length": "in"
+      },
+      "lambda_length": [
+       16.02347292855534,
+       8.61081657468493,
+       8.46732007115077,
+       8.462419095242629
+      ],
+      "shared_forces": [
+       43.064282592336255,
+       232.73042500089636,
+       275.79470759323266,
+       285.50735773675683
+      ],
+      "boundary_forces": [
+       0.0,
+       109.36403040150785,
+       254.06000012346354,
+       280.64505582305827,
+       285.505303313222
+      ],
+      "shear_at_ends": [
+       [
+        1.402160466921301,
+        2.158700007497964
+       ],
+       [
+        2.158700007497964,
+        0.37399368213922873
+       ],
+       [
+        0.3739936821392278,
+        0.08361036442937445
+       ],
+       [
+        0.08361036442937574,
+        -5.358175787691644e-16
+       ]
+      ],
+      "peak_shear": {
+       "value": 2.158700007497964,
+       "step": 1,
+       "end": "end"
+      },
+      "adherend_stresses": [
+       [
+        15.18944866687609,
+        11.329657053045908
+       ],
+       [
+        17.643055564129416,
+        10.686358450740874
+       ],
+       [
+        12.992826658474923,
+        8.804297648612504
+       ],
+       [
+        9.913378587264654,
+        10.082279848974146
+       ]
+      ],
+      "elastic_limit_load": 1150.952178467808
+     }
+    }
+   },
+   "views": {
+    "half_length": null,
+    "outer": 1.9685039370078743,
+    "boundaries": [
+     {
+      "name": "Edge of the repair",
+      "r": 1.9685039370078743
+     },
+     {
+      "name": "Ledge of step 1",
+      "r": 1.4763779527559058
+     },
+     {
+      "name": "Ledge of step 2",
+      "r": 0.9842519685039373
+     },
+     {
+      "name": "Ledge of step 3",
+      "r": 0.4921259842519687
+     },
+     {
+      "name": "Floor",
+      "r": 0.0
+     }
+    ],
+    "lap": {
+     "r": [
+      1.9685039370078743,
+      1.956200787401575,
+      1.9438976377952757,
+      1.9315944881889766,
+      1.9192913385826773,
+      1.906988188976378,
+      1.894685039370079,
+      1.8823818897637796,
+      1.8700787401574803,
+      1.8577755905511812,
+      1.845472440944882,
+      1.8331692913385826,
+      1.8208661417322836,
+      1.8085629921259845,
+      1.7962598425196852,
+      1.783956692913386,
+      1.7716535433070868,
+      1.7593503937007877,
+      1.7470472440944884,
+      1.7347440944881891,
+      1.72244094488189,
+      1.7101377952755907,
+      1.6978346456692917,
+      1.6855314960629924,
+      1.673228346456693,
+      1.660925196850394,
+      1.6486220472440947,
+      1.6363188976377954,
+      1.6240157480314963,
+      1.611712598425197,
+      1.5994094488188977,
+      1.5871062992125986,
+      1.5748031496062993,
+      1.5625,
+      1.550196850393701,
+      1.5378937007874016,
+      1.5255905511811028,
+      1.5132874015748032,
+      1.5009842519685042,
+      1.4886811023622046,
+      1.4763779527559058,
+      1.4763779527559056,
+      1.4640748031496063,
+      1.4517716535433074,
+      1.4394685039370079,
+      1.4271653543307088,
+      1.4148622047244095,
+      1.4025590551181104,
+      1.3902559055118109,
+      1.377952755905512,
+      1.3656496062992125,
+      1.3533464566929136,
+      1.3410433070866141,
+      1.328740157480315,
+      1.316437007874016,
+      1.3041338582677167,
+      1.2918307086614174,
+      1.2795275590551183,
+      1.267224409448819,
+      1.2549212598425197,
+      1.2426181102362206,
+      1.2303149606299213,
+      1.218011811023622,
+      1.205708661417323,
+      1.1934055118110236,
+      1.1811023622047243,
+      1.1687992125984252,
+      1.156496062992126,
+      1.1441929133858268,
+      1.1318897637795275,
+      1.1195866141732285,
+      1.1072834645669292,
+      1.09498031496063,
+      1.0826771653543308,
+      1.0703740157480315,
+      1.0580708661417324,
+      1.045767716535433,
+      1.033464566929134,
+      1.0211614173228347,
+      1.0088582677165356,
+      0.9965551181102363,
+      0.9842519685039371,
+      0.9842519685039371,
+      0.9719488188976378,
+      0.9596456692913388,
+      0.9473425196850396,
+      0.9350393700787404,
+      0.9227362204724411,
+      0.9104330708661419,
+      0.8981299212598427,
+      0.8858267716535434,
+      0.8735236220472442,
+      0.861220472440945,
+      0.8489173228346458,
+      0.8366141732283466,
+      0.8243110236220474,
+      0.8120078740157483,
+      0.7997047244094491,
+      0.7874015748031498,
+      0.7750984251968506,
+      0.7627952755905514,
+      0.7504921259842521,
+      0.7381889763779529,
+      0.7258858267716537,
+      0.7135826771653544,
+      0.7012795275590552,
+      0.688976377952756,
+      0.6766732283464568,
+      0.6643700787401575,
+      0.6520669291338583,
+      0.6397637795275591,
+      0.6274606299212602,
+      0.6151574803149606,
+      0.6028543307086617,
+      0.5905511811023622,
+      0.5782480314960633,
+      0.5659448818897638,
+      0.5536417322834648,
+      0.5413385826771656,
+      0.5290354330708663,
+      0.5167322834645671,
+      0.5044291338582679,
+      0.4921259842519687,
+      0.4921259842519684,
+      0.4798228346456692,
+      0.46751968503936997,
+      0.4552165354330707,
+      0.44291338582677153,
+      0.43061023622047256,
+      0.4183070866141731,
+      0.4060039370078741,
+      0.3937007874015749,
+      0.3813976377952757,
+      0.36909448818897644,
+      0.3567913385826772,
+      0.344488188976378,
+      0.33218503937007876,
+      0.31988188976377957,
+      0.3075787401574803,
+      0.2952755905511811,
+      0.2829724409448819,
+      0.27066929133858264,
+      0.25836614173228345,
+      0.2460629921259842,
+      0.23375984251968498,
+      0.22145669291338577,
+      0.20915354330708655,
+      0.1968503937007873,
+      0.18454724409448808,
+      0.17224409448818886,
+      0.15994094488188965,
+      0.14763779527559043,
+      0.13533464566929118,
+      0.12303149606299224,
+      0.11072834645669274,
+      0.09842519685039379,
+      0.0861220472440943,
+      0.07381889763779534,
+      0.06151574803149585,
+      0.049212598425196895,
+      0.03690944881889767,
+      0.024606299212598447,
+      0.012303149606299224,
+      0.0
+     ],
+     "shear": [
+      1.402160466921301,
+      0.93934507282636,
+      0.629292732108007,
+      0.42158050260699914,
+      0.28242872728339535,
+      0.18920754337840534,
+      0.12675665133367964,
+      0.0849198378141775,
+      0.0568932992319843,
+      0.038119158260389384,
+      0.02554422903371928,
+      0.017123486097291446,
+      0.011487487656092733,
+      0.007719667098331927,
+      0.005207274339264617,
+      0.003541725994297594,
+      0.00245215860964391,
+      0.00176137889888069,
+      0.0013570472959853314,
+      0.0011734084869398447,
+      0.001180597807522574,
+      0.0013797844367665387,
+      0.0018033615372648488,
+      0.0025202142643074845,
+      0.0036469223653932768,
+      0.005366719217441018,
+      0.007959290556722008,
+      0.011846258985347257,
+      0.017659751271969074,
+      0.026345199354409186,
+      0.03931509328280995,
+      0.05867869051301922,
+      0.08758503852802528,
+      0.13073509559383778,
+      0.19514623441132592,
+      0.29129345774770116,
+      0.43481291874352507,
+      0.6490447846226677,
+      0.9688289825950421,
+      1.4461711194573688,
+      2.158700007497964,
+      2.158700007497964,
+      1.7406397849546391,
+      1.403555148777452,
+      1.1317647234713695,
+      0.912624658626851,
+      0.7359404295636751,
+      0.593492582047998,
+      0.47865435844801296,
+      0.3860834170721012,
+      0.3114733032918136,
+      0.25135311074017896,
+      0.2029260127064709,
+      0.16393915211297327,
+      0.1325788372789483,
+      0.10738616791712145,
+      0.08718916623442206,
+      0.071048255835877,
+      0.05821255207820584,
+      0.04808493047466331,
+      0.0401942481127814,
+      0.03417342580902937,
+      0.029742371369337706,
+      0.026694949535523874,
+      0.02488939245186559,
+      0.024241704541086862,
+      0.024721754980710314,
+      0.026351875999477244,
+      0.029207901785761013,
+      0.03342269633860388,
+      0.03919233437908209,
+      0.046785222861630706,
+      0.05655458742339848,
+      0.06895490464859962,
+      0.08456304458646328,
+      0.10410510708514728,
+      0.1284902003836524,
+      0.15885273336169417,
+      0.19660518890786943,
+      0.24350383345423127,
+      0.3017304195234696,
+      0.37399368213922873,
+      0.3739936821392278,
+      0.3026510984849292,
+      0.2449209347265613,
+      0.19820664575434627,
+      0.1604071504229891,
+      0.1298223306596312,
+      0.1050765647958091,
+      0.08505685586151006,
+      0.06886277202095957,
+      0.05576594760764918,
+      0.045177323225760645,
+      0.03662065146721225,
+      0.02971107660383347,
+      0.02413782482771972,
+      0.019650226494049027,
+      0.01604644168501501,
+      0.01316438200153132,
+      0.010874420269690122,
+      0.009073560264480213,
+      0.007680804220859869,
+      0.006633509775483097,
+      0.0058845724842672325,
+      0.0054003071931362145,
+      0.005158932971781517,
+      0.005149593466898684,
+      0.00537186861306347,
+      0.0058357557393362005,
+      0.006562119221821081,
+      0.007583628906324561,
+      0.008946229508801182,
+      0.01071120708320619,
+      0.012957945500835509,
+      0.015787496920066205,
+      0.019327126836475538,
+      0.023736038137281087,
+      0.02921253161243837,
+      0.036002924982630885,
+      0.04441263159767409,
+      0.05481989709493258,
+      0.067692811855133,
+      0.08361036442937445,
+      0.08361036442937574,
+      0.06766756647498336,
+      0.05476473553488268,
+      0.04432221162583213,
+      0.03587086411578506,
+      0.02903101601921908,
+      0.023495386999637713,
+      0.019015288793231434,
+      0.015389452882780857,
+      0.012454988504790305,
+      0.010080064778109313,
+      0.008157988198498473,
+      0.006602409430443853,
+      0.005343444061229545,
+      0.004324533042053913,
+      0.0034999017714328375,
+      0.002832503670152207,
+      0.002292355862826011,
+      0.0018551921965149298,
+      0.0015013730832351998,
+      0.0012150031910068554,
+      0.0009832173456909346,
+      0.0007956025627389143,
+      0.0006437302436171308,
+      0.0005207775208195558,
+      0.00042122074038472774,
+      0.0003405873116117111,
+      0.00027525477581773623,
+      0.0002222880672967363,
+      0.00017930765542351784,
+      0.00014438264418450197,
+      0.00011594402662892656,
+      9.271419719470748e-05,
+      7.364955524854298e-05,
+      5.789362130291254e-05,
+      4.473855965500126e-05,
+      3.359337885109098e-05,
+      2.3957381381616044e-05,
+      1.5397669833790622e-05,
+      7.5296989651388385e-06,
+      -5.358175787691644e-16
+     ],
+     "patch_force": [
+      0.0,
+      14.214371468348151,
+      23.736962843909982,
+      30.1164064415508,
+      34.39017327273509,
+      37.25329404496084,
+      39.1713900554529,
+      40.456395876189795,
+      41.31728839805124,
+      41.89407215618951,
+      42.28054787472627,
+      42.53956701531015,
+      42.71325313396251,
+      42.82985231679377,
+      42.90832676172862,
+      42.96143854754629,
+      42.99782509494178,
+      43.0234038460168,
+      43.042334601284296,
+      43.057696016353425,
+      43.0719862750525,
+      43.087529362055065,
+      43.1068530059862,
+      43.13309975683597,
+      43.170538050046275,
+      43.22525637018946,
+      43.306153404129944,
+      43.426385209499095,
+      43.60550474743177,
+      43.872641725769675,
+      44.27123988170932,
+      44.86612211487842,
+      45.7540324536083,
+      47.07936926479611,
+      49.05766835512922,
+      52.01065495452991,
+      56.418564987531504,
+      62.99824449413566,
+      72.81972828981641,
+      87.48025672502617,
+      109.36403040150785,
+      109.36403040150785,
+      133.25890527702973,
+      152.5263065615231,
+      168.0625650927924,
+      180.59043675369128,
+      190.6927255008048,
+      198.83939574722328,
+      205.40943538339766,
+      210.70848651666492,
+      214.98306412181157,
+      218.432024062662,
+      221.2158139837994,
+      223.46393742934157,
+      225.28097842396718,
+      226.75146678324333,
+      227.94381049035326,
+      228.9134780757002,
+      229.7055790455603,
+      230.35696240284048,
+      230.8979308843623,
+      231.35365066199873,
+      231.74532208778786,
+      232.09116594677693,
+      232.40727109865688,
+      232.70834294097645,
+      233.0083875128834,
+      233.32136306430164,
+      233.6618294019262,
+      234.045625219992,
+      234.49060492564362,
+      235.017469236455,
+      235.6507281899836,
+      236.41984136513068,
+      237.36058835907536,
+      238.51673327517497,
+      239.94206065478883,
+      241.70287756576948,
+      243.88109824625087,
+      246.57805480317506,
+      249.91921124149516,
+      254.06000012346354,
+      254.06000012346354,
+      258.20695733580453,
+      261.5628655721882,
+      264.2786644203924,
+      266.47650309599817,
+      268.25523438052727,
+      269.6948607495969,
+      270.8601326657929,
+      271.8034608776491,
+      272.56727371198735,
+      273.1859253841893,
+      273.6872411569867,
+      274.0937688447899,
+      274.42379295280455,
+      274.6921570641417,
+      274.9109314636504,
+      275.08995602636645,
+      275.23728278822034,
+      275.35953810462354,
+      275.4622206858393,
+      275.5499489139535,
+      275.62666856508844,
+      275.69583027963745,
+      275.7605447626463,
+      275.82372269483113,
+      275.8882056470481,
+      275.9568938863907,
+      276.03287682228273,
+      276.11957195967796,
+      276.2208786090995,
+      276.34135326697856,
+      276.4864145544208,
+      276.6625869319854,
+      276.87779415210395,
+      277.141715647825,
+      277.4662218872793,
+      277.86590827491915,
+      278.35875161295166,
+      278.96691864880916,
+      279.717763074913,
+      280.6450558230583,
+      280.64505582305827,
+      281.57219783545366,
+      282.32255269679416,
+      282.92983011686135,
+      283.42131204802456,
+      283.8190783275929,
+      284.14099861502444,
+      284.40153518679847,
+      284.61239265452525,
+      284.7830437948983,
+      284.9211551144096,
+      285.03293126733433,
+      285.12339379996973,
+      285.1966067437206,
+      285.2558591918057,
+      285.30381306184785,
+      285.3426226825857,
+      285.3740315771433,
+      285.39945079084646,
+      285.42002228246855,
+      285.4366702267541,
+      285.4501425329913,
+      285.4610444448547,
+      285.4698657309909,
+      285.4770026878868,
+      285.48277594349884,
+      285.4874448614709,
+      285.49121919305287,
+      285.49426850017954,
+      285.49672977304533,
+      285.4987135843916,
+      285.50030905698975,
+      285.5015878674837,
+      285.5026074664649,
+      285.5034136594416,
+      285.5040426646522,
+      285.5045227401706,
+      285.5048754534007,
+      285.5051166499927,
+      285.5052571657092,
+      285.505303313222
+     ]
+    }
+   },
+   "needs": [
+    {
+     "path": "parent.nu23",
+     "words": "the laminate ply's constants through the thickness: nu23 for a unidirectional ply, or all of E3, G13, G23, nu13, nu23"
+    },
+    {
+     "path": "adhesive.poisson",
+     "words": "the adhesive's Poisson's ratio"
+    },
+    {
+     "path": "panel.length",
+     "words": "the panel's length along the load"
+    }
+   ],
+   "bond_needs": [
+    {
+     "path": "parent.nu23",
+     "words": "the laminate ply's constants through the thickness: nu23 for a unidirectional ply, or all of E3, G13, G23, nu13, nu23"
+    },
+    {
+     "path": "adhesive.poisson",
+     "words": "the adhesive's Poisson's ratio"
+    },
+    {
+     "path": "panel.length",
+     "words": "the panel's length along the load"
+    },
+    {
+     "path": "adhesive.peel_strength",
+     "words": "the bond's peel strength"
+    },
+    {
+     "path": "adhesive.peel_energy",
+     "words": "the bond's fracture energy in peel"
+    },
+    {
+     "path": "adhesive.shear_energy",
+     "words": "the bond's fracture energy in shear"
+    }
+   ],
+   "ply_needs": [
+    {
+     "path": "parent.nu23",
+     "words": "the laminate ply's constants through the thickness: nu23 for a unidirectional ply, or all of E3, G13, G23, nu13, nu23"
+    },
+    {
+     "path": "adhesive.poisson",
+     "words": "the adhesive's Poisson's ratio"
+    },
+    {
+     "path": "panel.length",
+     "words": "the panel's length along the load"
+    },
+    {
+     "path": "adhesive.peel_strength",
+     "words": "the bond's peel strength"
+    },
+    {
+     "path": "adhesive.peel_energy",
+     "words": "the bond's fracture energy in peel"
+    },
+    {
+     "path": "adhesive.shear_energy",
+     "words": "the bond's fracture energy in shear"
+    },
+    {
+     "path": "parent.fibre_tension_energy",
+     "words": "the laminate ply's fracture energies, all of fibre_tension_energy, fibre_compression_energy, matrix_tension_energy, matrix_shear_energy"
+    }
+   ],
+   "standing": {
+    "schema": "anisotropy.repair-standing.v1",
+    "units": {
+     "length": "in",
+     "force": "lb/in",
+     "stress": "ksi"
+    },
+    "checks": [
+     {
+      "name": "elastic",
+      "verdict": "pass",
+      "says": "The load, 571 lb/in, is within the adhesive's elastic limit at 1151 lb/in."
+     },
+     {
+      "name": "elastic trough",
+      "verdict": "pass",
+      "says": "In the step where the shear is largest (ledge of step 1), it falls to 0 % of its largest: that bondline has a lightly loaded stretch."
+     },
+     {
+      "name": "stiffness balance",
+      "verdict": "pass",
+      "says": "The patch is 1.00 times as stiff along the load as the plies it replaces, within 0.8 to 1.25."
+     },
+     {
+      "name": "patch plies",
+      "verdict": "pass",
+      "says": "The patch's plies are the angles of the plies they replace, ply for ply."
+     },
+     {
+      "name": "step slope",
+      "verdict": "pass",
+      "says": "The shortest ledge is 68 times the thickness its step cuts, 1:20 or gentler."
+     },
+     {
+      "name": "bondline",
+      "verdict": "pass",
+      "says": "The bondline is 0.003937 in thick."
+     },
+     {
+      "name": "peel",
+      "verdict": "not run",
+      "says": "A flush patch lies in the laminate's plane; the solved slice gives its peel all the same."
+     }
+    ],
+    "situations": [],
+    "trusted": true,
+    "skills": []
+   }
+  }
+ }
+}

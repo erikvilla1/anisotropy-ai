@@ -87,7 +87,7 @@ def regions(repair: Repair) -> tuple[Region, ...]:
     """Every rectangle of the half slice, none overlapping: the laminate's plies from the bottom, the adhesive from the
     floor up, the patch plies from the deepest, and the cover plies."""
     t, g, eta, h = repair.ply_thickness_m, repair.group_thickness_m, repair.adhesive.thickness_m, repair.thickness_m
-    edge, n = repair.panel_length_m / 2, repair.steps
+    edge, n = repair.half_length_m, repair.steps
     radius = repair.cut_radius_m
     out: list[Region] = []
     if repair.external:
@@ -163,7 +163,7 @@ def region_at(repair: Repair, r: float, z: float) -> str | None:
     """What lies at a point of the half slice: "parent", "adhesive", "patch", "cover", "resin", or None where there is nothing.
     Worked level by level, not from the rectangles of `regions`. A point on a boundary may be given to either side."""
     t, g, eta, h = repair.ply_thickness_m, repair.group_thickness_m, repair.adhesive.thickness_m, repair.thickness_m
-    if not 0 <= r <= repair.panel_length_m / 2 or z < 0:
+    if not 0 <= r <= repair.half_length_m or z < 0:
         return None
     if repair.external:
         hole = repair.damage_diameter_m / 2
@@ -253,19 +253,27 @@ def kinds(repair: Repair) -> tuple[str, ...]:
 
 
 def areas(repair: Repair) -> dict[str, float]:
-    """The area of each kind of part in the half slice, m^2."""
+    """The area of each kind of part in the half slice, m^2; the laminate's only where the panel's length is stated."""
     total = dict.fromkeys(kinds(repair), 0.0)
     for region in regions(repair):
         total[region.kind] += region.area
+    if repair.panel_length_m is None:
+        del total["parent"]
     return total
 
 
 def volumes(repair: Repair) -> dict[str, float]:
     """The volume of each kind of part in the whole panel, m^3: a round part of the repair is its rectangle swept about the
     middle; a laminate ply, or a part of a strip patch, is a band across the panel's width, twice its r1 long, less the
-    disc of its r0 (the disc a step cuts, or the hole); a part of a flush strip is the band less the straight cut of its r0."""
+    disc of its r0 (the disc a step cuts, or the hole); a part of a flush strip is the band less the straight cut of its r0. A kind that
+    runs to an edge of the panel that is not stated is left out."""
     total = dict.fromkeys(kinds(repair), 0.0)
+    open_ended = {region.kind for region in regions(repair) if (repair.panel_width_m is None and not region.round) or
+                  (repair.panel_length_m is None and region.kind == "parent")}
     for region in regions(repair):
+        if region.kind in open_ended:
+            total.pop(region.kind, None)
+            continue
         if region.round:
             total[region.kind] += region.revolved_volume
         elif region.cut_across:

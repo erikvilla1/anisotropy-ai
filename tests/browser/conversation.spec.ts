@@ -16,6 +16,15 @@ async function state(page: Page, name: string, length: string, asked: string) {
   await expect(chatOf(page).getByTestId("joint-chat-heading")).toHaveCount(before + 1);
   await expect(page.getByTestId("project-status")).toContainText(SAVED);
 }
+/** An overlap changed and kept in the account. The page's own words say "saved" from the save before until the change reaches them, so the
+ * change itself is waited for. */
+async function changed(page: Page, length: string) {
+  const kept = page.waitForResponse((r) => r.request().method() === "PUT" && r.url().includes("/v1/conversations/") && r.ok()
+    && new RegExp(`"length":"?${length}\\b`).test(r.request().postData() ?? ""));
+  await page.getByTestId("joint-steps-0-length").fill(length);
+  await kept;
+  await expect(page.getByTestId("project-status")).toContainText(SAVED);
+}
 async function holds(page: Page, name: string, length: string, asked: string) {
   await expect(page.getByTestId("project-name")).toHaveValue(name);
   await expect(page.getByTestId("joint-steps-0-length")).toHaveValue(length);
@@ -63,8 +72,7 @@ test("two joints in two conversations keep their own values and talk after a rel
   await there.page.goto(`/workspace/joint?c=${second}`);
   await ready(there.page);
   await holds(there.page, "Tail fitting", "31", LIMIT);
-  await there.page.getByTestId("joint-steps-0-length").fill("33");
-  await expect(there.page.getByTestId("project-status")).toContainText(SAVED);
+  await changed(there.page, "33");
   await page.goto(`/workspace/joint?c=${second}`);
   await ready(page);
   await holds(page, "Tail fitting", "33", LIMIT);
@@ -105,8 +113,7 @@ test("a conversation changed in another window is not overwritten by this one, a
   const there = await browserOf(browser, server, me);
   await there.page.goto(`/workspace/joint?c=${id}`);
   await ready(there.page);
-  await there.page.getByTestId("joint-steps-0-length").fill("44");
-  await expect(there.page.getByTestId("project-status")).toContainText(SAVED);
+  await changed(there.page, "44");
   await page.getByTestId("joint-steps-0-length").fill("22");
   await expect(page.getByTestId("conversation-notice")).toContainText("changed in another window");
   await page.getByTestId("conversation-notice").getByRole("button").click();

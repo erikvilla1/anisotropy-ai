@@ -177,6 +177,21 @@ test("a sweep reads its quantity, its range and the load, each with its unit", (
   assert.deepEqual(sweepOf("smallest repair that stays elastic at 3000 lb/in").sweep, { quantity: "step_length", load: 3000, load_unit: "lb/in" });
 });
 
+test("values listed are the sweep's own, and a question of how long or how thick is worked, never read as a load (amendment 11)", () => {
+  const listed: [string, object][] = [
+    ["Compare step lengths of 8, 10 and 15 mm", { quantity: "step_length", values: [8, 10, 15], unit: "mm" }],
+    ["Which is better, 10 or 15 mm steps?", { quantity: "step_length", values: [10, 15], unit: "mm" }],
+    ["compare 0.25 in and 0.5 in steps", { quantity: "step_length", values: [0.25, 0.5], unit: "in" }],
+    ["compare step lengths of 8, 10 and 15 mm at 230 N/mm", { quantity: "step_length", values: [8, 10, 15], unit: "mm", load: 230, load_unit: "N/mm" }],
+    ["Which bondline is better: 0.1 mm or 0.2 mm?", { quantity: "bondline", values: [0.1, 0.2], unit: "mm" }],
+    ["How long should each step be?", { quantity: "step_length" }], ["does a longer step help?", { quantity: "step_length" }],
+    ["Would a thicker bondline help?", { quantity: "bondline" }], ["How many steps should it have?", { quantity: "steps" }], ["how many plies should each step have?", { quantity: "steps" }]];
+  for (const [message, sweep] of listed) assert.deepEqual(sweepOf(message).sweep, sweep, message);
+  assert.deepEqual(sweepOf("compare the overlap at 10 and 20 mm", "external").sweep, { quantity: "patch_overlap", values: [10, 20], unit: "mm" });
+  assert.equal(sweepOf("compare step lengths of 8 mm and 0.5 in").sweep, null, "two units are asked about");
+  assert.match(sweepLine({ quantity: "step_length", values: [8, 10, 15], unit: "mm" }), /at 8, 10, 15 mm/);
+});
+
 test("the plan's sweep is run as the smallest repair whose adhesive stays elastic, never as a strength", () => {
   // "the smallest repair that brings back a strength you name": with a load, the step length is swept and the reading says so
   for (const message of ["smallest repair that stays elastic at 230 N/mm", "the smallest repair that restores a strength of 230 N/mm", "bring back 230 N/mm with the smallest repair",
@@ -382,7 +397,7 @@ test("a question of why, how or what a thing is goes to the reference pages, bes
   assert.deepEqual([why.kind, why.lines], ["reference", ["Here: 12.65 MPa by hand, at the inner end of the ledge of step 1."]]);
   assert.deepEqual(say("why is it not the strength").lines, ["Here: the adhesive reaches its elastic limit at 237.1 N/mm by hand."]);
   assert.deepEqual(say("what is peel stress?", SOLVED).lines, ["Here: 4.164 MPa in the solved slice (the adhesive under the cover plies)."]);
-  for (const message of ["what is peel stress?", "what are cover plies for", "what does the pick mean", "explain shear lag", "should I add a step?", "does a longer step help?",
+  for (const message of ["what is peel stress?", "what are cover plies for", "what does the pick mean", "explain shear lag", "should I add a step?",
     "how does the bondline thickness change the shear", "what is the difference between a flush and an external patch", "is there a rule for step length?"]) {
     assert.equal(readRepairAsk(message).route, "repair-reference", message);
   }

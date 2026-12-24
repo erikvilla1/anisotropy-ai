@@ -355,3 +355,17 @@ mode set to interactive.
 **Decision.** The button begins a conversation on the repair page ([ADR-0235](ADR-0235-a-conversation-is-kept-on-the-server-with-the-joint-or-patch-it-is-about-and-only-the-person-who-had-it-can-open-it.md)) with the wall's repair as its values and opens it. Nothing is replaced, so the question and its two buttons are gone.
 
 **Evidence.** `tests/browser/part.spec.ts`: opened with another repair held, both are listed and each is as it was.
+
+## Amendment 20, 2026-12-23 (the part's page in the workspace's one look; not yet confirmed by the founder)
+
+**Decision.** The part's page takes the look of [ADR-0227 amendment 3](ADR-0227-the-part-page-is-docked-panels-as-the-rib-mock-draws-them-and-the-start-screen-is-the-one-approved-on-2026-12-07.md). What the colours show is picked over the part (Display, Mesh, Iso, Top) and the key is under it; the View menu of [ADR-0223](ADR-0223-a-parts-solve-writes-its-values-by-element-and-node-beside-its-answer-their-largest-held-to-the-answers-own-and-the-parts-3d-view-colours-them-in-twelve-bands.md) is gone. Whether the part holds heads the band, and the strength used in each wall is drawn beside its numbers.
+
+**Evidence.** `tests/browser/part.spec.ts`.
+
+## Amendment 21, 2026-12-24 (the bending stiffness a deflection implies; not yet confirmed by the founder)
+
+**Context.** "What bending stiffness EI does the tip deflection imply?" was answered with the tip deflection again: the question holds the word deflection, and no answer of the page gave a stiffness.
+
+**Decision.** A question of a bending or flexural stiffness, a flexural rigidity or EI is read before the displacement's. It is answered from `implied_stiffness`, which the solve works ([ADR-0198](ADR-0198-a-probe-reads-the-laminate-through-its-thickness-every-plys-stress-on-both-faces-its-strength-ratio-the-lowest-and-the-force-and-moment-resultants.md) amendment 6): the EI in N·mm² and N·m², the formula with its values, and that all of the deflection is counted as bending. Where the part has none, the answer says which parts one EI describes. The page computes nothing.
+
+**Evidence.** `npx tsx --test tests/part-page.test.ts`.
