@@ -99,3 +99,24 @@ test("a double lap stated whole is answered with its whole loads, says its middl
   other.adhesives[0].at_load!.load = 500;
   assert.deepEqual(besideOf(check, other)!.hand, few.hand, "an answer at another load is not drawn beside this check");
 });
+
+test("a doubler on a skin that is not cut is answered with what its bond passes, in the numbers its public report prints", () => {
+  // NASA CR-112238, worked example 2: 900 lb/in through the bond as the skin breaks, and 3842 as the most the bond passes
+  const one = read("joint/doubler") as JointAnswer, two = read("joint/doubler-two") as JointAnswer;
+  const breaks = jointAnswer("breaks", one.report, "What is the largest load the bond has to pass into the doubler when the skin reaches 75 ksi?");
+  assert.equal(breaks.heading, "900 lb/in into the doubler, when the skin breaks");
+  assert.ok(!breaks.lines.some((line) => line.startsWith("Not compared")), "a strength the question names is no load");
+  const fails = jointAnswer("failure", one.report, "What load per inch can the bond pass before the adhesive fails?");
+  assert.equal(fails.heading, "3,842 lb/in, the most the bond can pass into the doubler");
+  assert.equal(fails.lines[0], "9,605 lb/in, the load the adhesive fails at.");
+  assert.ok(jointAnswer("steps", one.report, "how much load goes into it?").heading.startsWith("400 lb/in into the doubler"));
+  const peak = jointAnswer("peak", one.report, "where is it highest?");
+  assert.match(cardWords(peak, one.report, true).lead, /at both ends of the bond$/);
+  assert.ok(peak.lines.some((line) => line.includes("the bond passes 400 lb/in into the doubler")));
+  assert.ok(jointAnswer("whole", two.report).lines.some((line) => line.includes("571.4 lb/in into the two doublers together")));
+  const work = jointWorking(one.report, "load")!;
+  assert.match(work.lines[0], /both ends of the doubler are free, and the skin carries the whole load at each/);
+  assert.equal(work.rows[0][1], "0.1");
+  assert.ok(valueRows(one.joint).some((row) => row.is === "The part that runs on under the doubler" && row.value === "skin"));
+  assert.ok(valueRows(one.joint).some((row) => row.is === "Doubler: length" && row.value === "3 in"));
+});

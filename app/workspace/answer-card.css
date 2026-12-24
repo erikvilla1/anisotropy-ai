@@ -91,3 +91,12 @@
 .ac-compare :is(th, td):first-child { padding-left: 0; text-align: left; }
 .ac-compare thead th { vertical-align: bottom; font-size: 12px; color: #a0a0a0; }
 .ac-compare tr[data-own] > * { font-weight: 600; color: var(--text); }
+
+/* a formula in letters (ADR-0184 amendment 38): a long one scrolls in its own box, never the card */
+.ac-formula { max-width: 100%; margin: 6px 0; padding: 2px 0; overflow-x: auto; overflow-y: hidden; font-size: 15px; color: var(--text); }
+.ac-formula-part + .ac-formula-part { margin-top: 12px; padding-top: 10px; border-top: 1px solid #262626; }
+.cv-chat .ac-formula-part h4 { margin: 0; font-family: var(--font); font-size: 13px; font-weight: 500; color: #a0a0a0; }
+.ac-derivation { margin: 6px 0 0; padding: 0 0 0 18px; font-size: 13px; color: #cfcfcf; }
+.ac-derivation li + li { margin-top: 12px; }
+.ac-letters > div { grid-template-columns: 64px minmax(0, 1fr); }
+@container (max-width: 480px) { .ac-letters > div { grid-template-columns: 56px minmax(0, 1fr); gap: 12px; } }

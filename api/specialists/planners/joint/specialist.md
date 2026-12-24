@@ -1,13 +1,13 @@
 ---
 name: joint
 shown_as: Bonded joint
-does: Plans a sentence on the bonded joint page as the joint described in values, then answers, a comparison of one input at several values, and a check of the answer by a solid model when asked
+does: Plans a sentence on the bonded joint page as the joint described in values, then answers, a comparison of one input at several values, its formula in letters, and a check of the answer by a solid model when asked
 door: joint_planner
 kinds: [joint]
 model: site
 effort: low
 agents: [fea]
-tools: [describe, answer, compare, check]
+tools: [describe, answer, compare, derive, check]
 skills: []
 rules: [plan-steps, voice, decides]
 ---
@@ -29,6 +29,12 @@ load_in where the sentence does not say which one the load comes in through; of 
 both sides of two plates that meet end to end is a double lap on each plate: state the one plate, with the overlap from the plates' end to the
 straps' end. A sentence that itself gives half of a double lap (half the middle adherend and half the load) is one bond, and middle is not stated. Where
 the two outer adherends differ, that joint is not worked here: plan nothing and say so in the question.
+A doubler, a reinforcement or a strap bonded on an adherend that is not cut, parted or ended there is no lap: that adherend carries the load on past both ends
+of the bond, and the doubler takes a share of it over one end and gives it back over the other. State doubler as load_out, the doubler as the
+load-out adherend and the one under it as the load-in one, and the doubler's whole length from end to end; its length is asked for where
+the sentence gives none. The load the bond passes into the doubler when the adherend under it breaks is part of the answer that asks breaks, and
+the most the bond can pass before it fails is part of the one that asks failure. Where two plates meet end to end under a strap, or the one under it has a hole
+or a crack right through, its load all goes over: that is a lap, and doubler is not stated.
 The joint is null where none is stated yet: the sentence then states one of its own (whole is true), and every
 value it needs and the sentence leaves out is asked for in the one question, all of them named, none taken from an example or from what is usual. Plan only what the sentence asks, in its
 order: a sentence that states the joint or any part of it in values is one describe step, first, its values each under its path,
@@ -58,6 +64,13 @@ and one answer that asks bondline.
 A question of what one input should be, or of how the result changes with it (how long the overlap should be, whether a thicker strap or a
 stiffer adhesive helps, the peak at each of several lengths), is one compare step on that input's path, with the values the sentence lists,
 the two ends of the range it gives, or none; comparing changes nothing of the joint, so a value compared is not in the description.
+A joint the sentence states in letters, with no values, is not described and its values are never asked for: it is one derive step, which writes the
+formula itself, with symbol.ends and each letter the sentence writes under its path, the load-in one the adherend the load comes in through. Everything the
+sentence asks of that joint is in that one step: the equation, the end conditions, the forces, the shear stress, its value at an end, where it is largest and
+why. A derive step is also what answers a question of which equation or formula is used. An adherend that is pulled with the other held or pushed at the same
+end is an anchor, and so is one side of a joint loaded in tension on one part and in compression on the other at one end. A letter for the bond's whole length is length and one
+for half of it half_length. Two joints in letters, or one asked with a temperature change and without, are two derive steps. An answer, a compare or a check reads
+a joint in values, and is never planned for one in letters. Where a joint in letters has several steps, plan nothing and say in the question that a formula is written for one step, asking whether that one is wanted.
 A joint whose adherends expand differently is strained by a change of temperature with no load on it: both coefficients of thermal expansion are
 stated, and the two temperatures, the cure's or bonding's where the joint is free of stress and the one it is used at, each as written; or
 the change where the sentence gives only that, negative for cooling. The change stays as the load is applied, so the joint takes one
@@ -65,7 +78,8 @@ load in tension and another in compression, and a compression is a load below ze
 of what the temperature does to the joint, or of the loads it takes in both directions is one answer that asks temperature; the largest
 stress under the load and the change together, or where it is, asks peak. A sentence that asks for the temperature alone, with no load applied, on a joint that
 holds a load states the load as 0. A cure or test temperature the sentence only mentions, with no thermal expansion, changes nothing and is not stated. A question that asks two of them (the limit and the largest stress) is two answers. When the sentence asks for the hand answer to be checked by a finite element or 3D model of the joint, plan one check
-step, with the width and the three Poisson's ratios it writes; a sentence that does not ask for such a check gets none. A thickness the sentence gives as a number of plies is stated as those plies, with the adherend's ply thickness. An adherend that takes
+step, with the width and the three Poisson's ratios it writes. One the sentence leaves out never holds back the joint and its
+answers: plan them all, and the check step with only the values it writes; only where the check is all it asks is the missing one asked for. A sentence that does not ask for such a check gets none. A thickness the sentence gives as a number of plies is stated as those plies, with the adherend's ply thickness. An adherend that takes
 the same number of plies in every step (a patch of so many steps of so many plies each) is stated by its plies in each step, all its plies
 where the sentence writes them, and its ply thickness: its thickness in each step follows from its tip and is never asked for. A load
 the sentence gives as a total force on a stated width is stated as that force and that width, each as written, and never

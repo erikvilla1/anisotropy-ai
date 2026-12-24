@@ -7,6 +7,7 @@
   after the approval and reports it (`JOINT_REPORTED`).
 - `check`: the hand-worked answer checked by the joint's solid model (ADR-0231 amendment 4), with the width and the Poisson's ratios
   the sentence states; the page runs it on `POST /v1/joints/check` after the approval and reports it (`JOINT_REPORTED`).
+- `derive`: the formula of a joint stated in letters (ADR-0184 amendment 38), written by the engine as the plan is made and kept in its step.
 
 None is carried by the plan's own route. `joint_planner.JOINT_TOOL_WORDS` is made from these by `tool_list.step_words`, so the planner shows
 exactly these words, the words it showed before the move (held by `api/tests/test_specialists.py` and the request comparison).
@@ -21,7 +22,7 @@ PLANNER = ("joint_planner",)
 
 TOOLS: tuple[Tool, ...] = (
     Tool(group="joint", name="describe", kind="changes", fits=FITS, doors=PLANNER, carries="describe",
-         words=("State the joint, or any part of it, in values as the sentence writes them: its units, whether it is a double lap with one adherend in the middle, each adherend's modulus, in-plane shear modulus, transverse shear modulus, coefficient of thermal expansion, strength in tension and in compression, and name, or its layup with its ply's thickness, moduli and strengths, "
+         words=("State the joint, or any part of it, in values as the sentence writes them: its units, whether it is a double lap with one adherend in the middle, whether one adherend is a doubler on the other, each adherend's modulus, in-plane shear modulus, transverse shear modulus, coefficient of thermal expansion, strength in tension and in compression, and name, or its layup with its ply's thickness, moduli and strengths, "
                 "the steps (how many, each one's length or the positions where it starts and ends, and each adherend's thickness there, as a thickness or as a number of plies with "
                 "the adherend's ply thickness), the adhesives (each one's shear modulus, thickness, shear strength, the shear strain it takes past its elastic "
                 "limit, and name), the load (per "
@@ -78,11 +79,23 @@ TOOLS: tuple[Tool, ...] = (
                 "question": "the engineer's question about the comparison, in one short sentence",
                 "asks": "what the question is after: limit (the load the adhesive yields at), failure (the load it fails at), peak (the largest "
                         "shear stress), or whole when it names none of them"}),
+    Tool(group="joint", name="derive", kind="reads", fits=FITS, doors=PLANNER,
+         words=("Write the formula of a bond of one step in letters, with no value in it: the governing equation and its end conditions, the load in each "
+                "adherend and the adhesive's shear stress along the bond, at its ends and at its largest, where the largest is and why, each with the "
+                "steps it follows from. For a sentence that states a joint in letters, or that asks for an equation, an expression, a derivation or the "
+                "formula used. One step gives all of these for one joint; a sentence of two joints, or of one joint with and without a change of "
+                "temperature, has one for each."),
+         takes={"stated": "one entry for each letter the sentence writes, under its symbol. path, the value the letter as written (Eo, t_1, 2Nx, ΔT) with an "
+                          "empty unit; symbol.ends always, where the sentence states a joint; and the other symbol. paths where the sentence says so. A letter "
+                          "the sentence does not write is left out, never made up. An empty list for the formula of the joint as it stands",
+                "question": "the engineer's question about the formula, in one short sentence"}),
     Tool(group="joint", name="check", kind="starts_run", fits=FITS, doors=PLANNER,
          words=("Check the hand-worked answer by a finite element model of the joint as a solid, after the description, and only when the "
                 "sentence asks for such a check: a finite element or 3D model of the joint, or its answer verified by one. The solid needs "
                 "what the joint's table does not state: the width modelled and the Poisson's ratio of each adherend and of the adhesive, "
-                "each as the sentence writes it. Where the sentence leaves one of them out, plan nothing and ask for it: none is assumed."),
+                "each as the sentence writes it. Where the sentence leaves one of them out and asks something else too, "
+                "the step states the ones it writes, and the product says what the check still needs; where the check is all it asks, plan nothing "
+                "and ask for it. None is assumed."),
          takes={"stated": "one entry for each of the solid's values: solid.width with the unit written beside it; solid.poisson_load_in, "
                           "solid.poisson_load_out and solid.poisson_adhesive, each a number with an empty unit; and solid.adhesive, the "
                           "number from 1 of the adhesive checked, only when the sentence says which"}),

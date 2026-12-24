@@ -7,6 +7,8 @@ joint is not a kept project: the page holds its table and sends it with the sent
   which the page answers from the engine's answer and reports, `JOINT_REPORTED`), `compare` (the joint worked at several values of one of
   its inputs, amendment 32, which the page runs on `POST /v1/joints/compare` and reports) and `check` (the hand-worked answer checked by the
   joint's solid model, ADR-0231 amendment 4: the width and the Poisson's ratios the sentence states, which the page runs and reports).
+- `derive` (amendment 38): the formula of a joint of one step in the sentence's letters, written by the engine (`joint_formula`) as the plan is made
+  and kept in its step, so nothing is worked at the approval and no joint in values is needed.
 - `joint_view`: what the model is shown, never a name the joint holds (R-11). `joint_schema`: its answer in a fixed schema.
   `check_joint_plan`: the checks a plan passes before it is kept. `make_joint_plan`: one call and one more try (`planner.plan_with`).
 - `described`: a plan's description made by the engine, for its approval.
@@ -19,12 +21,13 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from anisotropy_engine.joint import (AXIS_ENDS, ADHEREND_KEYS, ADHESIVE_KEYS, BONDLINE_KEYS, CHECK_KEYS, DROPPED_AT, HELD_KEYS, JOINT_CRITERIA, MAX_ADHESIVES, MIDDLES, PLY_KEYS,
+from anisotropy_engine.joint import (AXIS_ENDS, ADHEREND_KEYS, ADHESIVE_KEYS, BONDLINE_KEYS, CHECK_KEYS, DOUBLER, DROPPED_AT, HELD_KEYS, JOINT_CRITERIA, MAX_ADHESIVES, MIDDLES, PLY_KEYS,
                                       SINGLE, STEP_KEYS, STEP_LAYUPS, TEMPERATURE_KEYS, MissingValues, describe_joint, described_words, joint_missing, stated_path)
 from anisotropy_engine.joint_compare import MAX_COMPARED, compare_joint, compared_kind
+from anisotropy_engine.joint_formula import ALIKE, AT, ENDS, LOADINGS, MIDDLES as MIDDLE_SIDES, ORIGINS, SYMBOLS, joint_formula, symbol, symbol_in
 from anisotropy_engine.units import UNIT_SYSTEMS, UNITS, to_si, units_of
 
-from .planner import MAX_STEPS, Checked, Planned, _nullable, _question_reason, _quote_reason, answer_line, asked_unplanned, asks_for, decimal_points, plan_with, quotes_of, settling, shown_numbers
+from .planner import CHECK_VALUES, MAX_STEPS, Checked, Planned, _nullable, _question_reason, _quote_reason, answer_line, asked_unplanned, asks_for, decimal_points, left_out, plan_with, quotes_of, settling, shown_numbers
 from .planner_kinds import REFUSALS, REPAIR_UNITS, _count, _no_unit, _number, _opened, _schema, _step, _unit, name_written, repair_digest
 from .proposals import _NUMBER as NUMBER, line_load_unit, number_of, unit_named
 from . import specialists, tool_list
@@ -60,6 +63,7 @@ def form_of(asks: str, form: Any) -> str:
 
 
 JOINT_REPORTED = ("answer", "compare", "check")  # the server makes the description at the approval; the page answers each question and runs the comparison and the check
+FORMULA_KEPT = ("ends", "lead", "peak", "why", "results", "steps", "given", "notes", "assumed")  # a formula as its step keeps it (amendment 38), made whole with the plan
 COMPARE_ASKS = ("whole", "peak", "limit", "failure")  # what a comparison leads with, the first where its question asks something else
 
 # What each path is, in the model's words: `<n>` is a step or an adhesive by its number from 1, or `all` for every one.
@@ -69,6 +73,10 @@ PATH_WORDS = {
     "middle": "a double lap stated whole: which adherend is in the middle, bonded on both its faces to two of the other, load_in or load_out. Its "
               "thickness is then the whole of it, the other's is one outer one's, and the load is the whole joint's, each as written and never "
               f"halved. Not stated for a single bond between two adherends; {SINGLE} makes a double lap a single bond again",
+    "doubler": f"{DOUBLER} where the load-out adherend is a doubler: it is bonded on an adherend that is not cut or ended at the bond, and both the doubler's "
+               "ends are free. The load-in adherend is then the one under it, which runs on past both ends and carries the load at each, and the steps are "
+               f"the whole doubler's, from one end to the other; with middle load_in where a doubler is on each face. {SINGLE} where a sentence that says "
+               "doubler has the one adherend end at the bond and hand its whole load over",
     "adherends.load_in.modulus": "the modulus along the load of the adherend the load comes in through, which carries the whole load at "
                                  "the joint's start and runs to its far end: a metal's Young's modulus, a laminate's in-plane modulus as a whole",
     "adherends.load_out.modulus": "the modulus along the load of the adherend the load leaves through, whose tip is at the joint's start "
@@ -184,6 +192,21 @@ SOLID_WORDS = {
 SOLID_NEEDS = {"solid.width": "the width modelled", "solid.poisson_load_in": "the load-in adherend's Poisson's ratio",
                "solid.poisson_load_out": "the load-out adherend's Poisson's ratio", "solid.poisson_adhesive": "the adhesive's Poisson's ratio"}
 PATH_WORDS |= SOLID_WORDS
+# A derivation's own (amendment 38): each letter as the sentence writes it, and how the joint they are of is made. None is a value.
+SYMBOL_CHOICES = {"symbol.ends": ENDS, "symbol.load_at": AT, "symbol.origin": ORIGINS, "symbol.middle": MIDDLE_SIDES, "symbol.loading": LOADINGS, "symbol.alike": ALIKE}
+SYMBOL_NAMES = {"symbol.load_in.name": "load_in", "symbol.load_out.name": "load_out"}
+SYMBOL_WORDS = {
+    "symbol.ends": "a derive step's: lap where each adherend ends at one end of the bond and the load goes over whole; doubler where the load-out one is bonded on one that runs on past both its ends; "
+                   "anchor where one adherend is pulled and the other held at the same end of the bond, and both are free at the other end",
+    **{f"symbol.{key}": f"a derive step's: the letter the sentence writes for {words}" for key, words in SYMBOLS.items()},
+    "symbol.load_in.name": "a derive step's: what the sentence calls the load-in adherend, in its words", "symbol.load_out.name": "a derive step's: what it calls the load-out adherend",
+    "symbol.load_at": "a derive step's: the end of the bond the load comes in at, start (the smallest x) or end; start where the sentence does not say",
+    "symbol.origin": "a derive step's: where x is measured from, middle or start of the bond; middle where the sentence does not say",
+    "symbol.middle": "a derive step's: the adherend with one of the other bonded on each of its faces, load_in or load_out, its letters and the load the whole joint's; left out for one bond",
+    "symbol.loading": "a derive step's: along for a load along the joint, shear for a shear load in its plane; along where the sentence does not say",
+    "symbol.alike": "a derive step's: modulus, thickness or both, where the sentence says in words that the two adherends have the same",
+}
+PATH_WORDS |= SYMBOL_WORDS
 
 JOINT_TOOL_WORDS: dict[str, tuple[str, dict[str, str]]] = tool_list.step_words("joint_planner", JOINT_TOOLS, "joint")
 
@@ -245,6 +268,7 @@ def _held(joint: dict[str, Any], sentence: str = "") -> dict[str, Any]:
     known = lambda row, words: row | ({"called_in_the_sentence": words} if words else {})  # noqa: E731
     return {"units": joint.get("units"),
             **({"middle": joint["middle"]} if joint.get("middle") in MIDDLES else {}),
+            **({"doubler": DOUBLER} if joint.get("doubler") == DOUBLER else {}),
             "adherends": {side: known(written(row, ADHEREND_KEYS | PLY_KEYS), called.get(side)) for side, row in adherends.items() if isinstance(row, dict)},
             "steps": [written(row, STEP_KEYS | STEP_LAYUPS) for row in rows("steps")],
             "adhesives": [known(written(row, ADHESIVE_KEYS), words) for row, words in zip(rows("adhesives"), glues, strict=True)],
@@ -292,7 +316,7 @@ def _kind(found: tuple[str, Any, str]) -> str | None:
     table, _, key = found
     if table == "units":
         return "units"
-    if table in ("axis", "middle"):
+    if table in ("axis", "middle", "doubler"):
         return table
     if table == "steps" and key in ("from", "to", "half_length"):
         return "length"
@@ -334,6 +358,13 @@ def _row_whole(found: tuple[Any, Any, Any], entries: list[Any]) -> bool:
     if table == "adherends" and all(f"{table}.{index}.{key}" in paths for key in ("layup", "E1", "E2", "G12", "nu12")):
         return True  # stated by its plies (amendment 29)
     return all(f"{table}.{index}.{key}" in paths for key in (("modulus",) if table == "adherends" else ("shear_modulus", "thickness")))
+
+
+def _one_of(path: str, entries: list[Any], sentence: str) -> bool:
+    """Whether a count of one is the sentence's though it writes no 1: it speaks of no steps, or adhesives, in the plural, and one row at most is stated."""
+    table = path.partition(".")[0]
+    rows = {str(entry.get("path")).split(".")[1] for entry in entries if isinstance(entry, dict) and str(entry.get("path")).startswith(f"{table}.")}
+    return table in ("steps", "adhesives") and rows <= {"count", "all", "1"} and not re.search(rf"\b{table}\b", sentence, re.I)
 
 
 def _written_word(path: str, written: str, kind: str, sentence: str) -> tuple[str, str | None]:
@@ -382,6 +413,12 @@ def _stated(entries: Any, sentence: str) -> tuple[list[dict[str, Any]], list[str
             else:
                 out.append({"path": path, "value": written, "unit": None})
             continue
+        if kind == "doubler":
+            if unit is not None or written not in (DOUBLER, SINGLE):
+                reasons.append(f"doubler is {DOUBLER} or {SINGLE}, with no unit, not {written!r}: the doubler is stated as the load-out adherend")
+            else:
+                out.append({"path": path, "value": written, "unit": None})
+            continue
         if kind in ("layup", "face", "criterion"):
             named, reason = _written_word(path, written, kind, sentence)
             reason = f"{path} is written with no unit" if unit is not None else reason
@@ -401,6 +438,9 @@ def _stated(entries: Any, sentence: str) -> tuple[list[dict[str, Any]], list[str
                 reasons.append(f"{path} {written!r} is not words the sentence writes")
             else:
                 out.append({"path": path, "value": written if kind == "units" else _name_only(written), "unit": None})
+            continue
+        if kind == "count" and written == "1" and unit is None and _one_of(path, entries, sentence):
+            out.append({"path": path, "value": 1, "unit": None})
             continue
         if kind == "count":
             count, reason = _parts(written, sentence) if path == "stations.divisions" else _count(written, sentence, path)
@@ -543,6 +583,9 @@ def _parts(written: str, sentence: str) -> tuple[int | None, str | None]:
     return count, None
 
 
+CHECK_NEEDS = "a check by the solid model needs"  # how the reason for a check without all its values begins
+
+
 def _solid(entries: Any, sentence: str) -> tuple[dict[str, Any], list[str]]:
     """A check's values as the sentence writes them: each under a path of `SOLID_WORDS`, once; the width a number with its unit as
     written, a Poisson's ratio a number with none, from 0 to less than 0.5, the adhesive a count; every needed one there. Or why not."""
@@ -588,7 +631,7 @@ def _solid(entries: Any, sentence: str) -> tuple[dict[str, Any], list[str]]:
             found[path] = float(value)
     left_out = [words for path, words in SOLID_NEEDS.items() if path not in found]
     if left_out and not reasons:
-        reasons.append(f"a check by the solid model needs {', '.join(left_out)}, which the sentence does not state: ask for {'it' if len(left_out) == 1 else 'them'}, "
+        reasons.append(f"{CHECK_NEEDS} {', '.join(left_out)}, which the sentence does not state: ask for {'it' if len(left_out) == 1 else 'them'}, "
                        "none is assumed")
     return found, reasons
 
@@ -668,8 +711,81 @@ def _named_without_value(entries: list[dict[str, Any]], whole: bool) -> list[str
 
 
 # A question back that asks for a ply's values comes after a line on where the page has them (amendment 29), so it still ends as a question: the model only asks.
-PLY_ASKED = re.compile(r"\b(?:E1|E2|G12|nu12|ν12)\b|\bpl(?:y|ies)\b(?:'s|’s)?[^?]*\b(?:modul\w*|strengths?|constants?|properties|values?)\b", re.I)
+PLY_ASKED = re.compile(r"\b(?:G12|nu12|ν12)\b|\bpl(?:y|ies)\b(?:'s|’s)?[^?]*\b(?:modul\w*|strengths?|constants?|properties|values?)\b", re.I)
+# A question back that asks only for what a finite element check needs, of a sentence that states a joint of its own (amendment 39): the hand answer needs none of it.
+CHECK_ASKED = re.compile(r"^(?=[^?]*\b(?:finite[ -]element|FE|FEA|FEM|solid|3-?D)\b)(?=[^?]*\b(?:width|Poisson\S*)\b)(?![^?]*\b(?:thick\w*|length|overlap|load|modul\w*|strength)\b)", re.I)
+CHECK_ALONE = ("the question back asks only for what the finite element check needs, and no answer waits for that: describe the joint and answer what the sentence asks of it, "
+               "with the check step stating only the values the sentence writes; the product says itself what the check still needs")
 PLY_ON_THE_PAGE = "The joint's adherends panel can take a ply from the library."
+
+
+def _formula(args: dict[str, Any], sentence: str, joint: dict[str, Any]) -> tuple[dict[str, Any], list[str]]:
+    """A derivation's request as `joint_formula` takes it (amendment 38): every letter one the sentence writes, every name its words, the rest a word on
+    offer; or why not. With no letter it is the formula of the joint as it stands, in the usual letters, whose ends and middle are the joint's."""
+    entries = args.get("stated")
+    symbols, names, made, reasons = {}, {}, {}, []
+    for n, entry in enumerate(entries if isinstance(entries, list) else [], start=1):
+        path, written = (entry.get("path"), str(entry.get("value") or "").strip()) if isinstance(entry, dict) else (None, "")
+        if path not in SYMBOL_WORDS:
+            reasons.append(f"its value {n} is not one of a derivation's own, which begin with symbol.")
+        elif str(entry.get("unit") or "").strip():
+            reasons.append(f"{path} takes no unit")
+        elif path in SYMBOL_CHOICES:
+            if written not in SYMBOL_CHOICES[path]:
+                reasons.append(f"{path} is one of {', '.join(SYMBOL_CHOICES[path])}, not {written!r}")
+            made[path.partition(".")[2]] = written
+        elif path in SYMBOL_NAMES:
+            if name_written(written, sentence):
+                names[SYMBOL_NAMES[path]] = _name_only(written)
+            elif not settling():  # no formula needs a name: it then has the usual one
+                reasons.append(f"{path} {written!r} is not words the sentence writes")
+        else:
+            try:
+                symbol(written)
+                if symbol_in(written, sentence):
+                    symbols[path.partition(".")[2]] = written
+                else:
+                    reasons.append(f"{path} {written!r} is not a letter the sentence writes: leave it out, and the formula's own usual letter is used and said to be ours")
+            except ValueError as exc:
+                reasons.append(f"{path}: {exc}")
+    if symbols and "ends" not in made and not reasons:
+        reasons.append("a derivation says how the joint's adherends end: symbol.ends is lap, doubler or anchor, or the plan asks which")
+    if not symbols and not joint and "ends" not in made and not reasons:
+        reasons.append("no joint is stated yet, and the sentence states none in letters: symbol.ends says which joint's formula is asked for, or the plan asks")
+    if not symbols and joint and "ends" not in made:  # the joint as it stands
+        if len(joint.get("steps") or []) > 1:
+            reasons.append(f"a formula is written for a bond of one step, and this joint has {len(joint['steps'])}: each step has its own, met with the next one's at their border")
+        made |= {"ends": "doubler" if joint.get("doubler") == DOUBLER else "lap", **({"middle": joint["middle"]} if joint.get("middle") in MIDDLES else {})}
+    return {"symbols": symbols, "names": names, **made}, reasons
+
+
+def _derive_line(formula: dict[str, Any], asked: dict[str, Any]) -> str:
+    """The derivation as its step shows it: which joint, and which of the sentence's letters is what, so a letter misread is seen."""
+    which = {"lap": "a lap", "doubler": "a doubler on a part that runs on past both its ends", "anchor": "a bond pulled and held at the same end"}[formula["ends"]]
+    letters = "; ".join(f"{asked['symbols'][key]} is {words}" for key in asked["symbols"] if (words := formula["said"].get(key)))
+    return f"Write the formula for the shear stress and the loads in {which}{', with an adherend on each face' if asked.get('middle') else ''}{f': {letters}' if letters else ', in the usual letters'}"
+
+
+_DOUBLER, _LAP = re.compile(r"\bdoublers?\b", re.I), re.compile(r"\blaps?\b", re.I)
+
+
+def _doubler_unsaid(entries: list[dict[str, Any]], sentence: str) -> list[str]:
+    """A joint stated whole from a sentence that says doubler, with nothing on whether it is one (ADR-0184 amendment 40): a lap hands the whole load
+    over and a doubler only its share, so which of the two it is is always said, by the sentence's own "lap" or by the description."""
+    if not _DOUBLER.search(sentence) or _LAP.search(sentence) or any(entry["path"] == "doubler" for entry in entries):
+        return []
+    return [f"the sentence says doubler, and the description does not say whether the adherend under it runs on past both its ends: state doubler as {DOUBLER}, with "
+            f"the doubler the load-out adherend, or as {SINGLE} where that adherend ends at the bond and hands its whole load over"]
+
+
+# A joint's quantities as letters: "Eo", "E_1", "Ga", "t_i", "thickness to", "2c", "Nx", "τa"; and a number with a joint's unit beside it.
+_SYMBOL = re.compile(r"(?<![\w^])(?:E_?(?:[a-z]{1,2}|\d)?|G_?(?:[a-z]{1,2}|\d)|t_?[ias\d]|t_o|(?<=thickness )(?:t|to|h|η)(?=\s*[,.;)]|\s+and\b)|2?[cLlℓ]|N_?[xoi]y?|τ_?\w*|tau_?\w*|λ|η|[αγ]_?\w?|Δ_?T)(?![\w'’])")
+_VALUED = re.compile(r"\d\s*(?:[- ]?(?:in|inch|inches|mm|cm|m|ft|mil|mils|psi|ksi|msi|pa|kpa|mpa|gpa|lbf?|lbs|kips?|n|kn|plies)\b|\")", re.I)
+
+
+def symbols_only(sentence: str) -> bool:
+    """Whether a sentence states a joint of its own in letters alone (amendment 40): three quantities or more, and no number with a unit."""
+    return not _VALUED.search(sentence) and len({found.group() for found in _SYMBOL.finditer(sentence)}) >= 3
 
 
 def check_joint_plan(raw: dict[str, Any], sentence: str, joint: dict[str, Any]) -> Checked:
@@ -682,6 +798,8 @@ def check_joint_plan(raw: dict[str, Any], sentence: str, joint: dict[str, Any]) 
     if steps is None:
         if out.question and PLY_ASKED.search(out.question):
             out.question = f"{PLY_ON_THE_PAGE} {out.question}"
+        if out.question and not joint and not settling() and CHECK_ASKED.search(out.question):
+            out.question, out.reasons = None, [CHECK_ALONE]
         return out
     planned: list[tuple[int, str, Any, str]] = []  # (step, tool, its description or its question, its quote)
     seen: set[str] = set()  # the tools of the steps before, kept or refused: a description comes first
@@ -708,6 +826,8 @@ def check_joint_plan(raw: dict[str, Any], sentence: str, joint: dict[str, Any]) 
                 _question_reason(args.get("question"), sentence)
             if not reason and args.get("asks") not in JOINT_ASKS:
                 reason = f"an answer says what its question asks for: asks is one of {', '.join(JOINT_ASKS)}"
+            if reason and left_out(quote):
+                continue
             if reason:
                 refuse(reason)
             else:
@@ -717,10 +837,31 @@ def check_joint_plan(raw: dict[str, Any], sentence: str, joint: dict[str, Any]) 
             reason = _question_reason(args.get("question"), sentence)
             found, reasons = _compared(args, sentence)
             reasons = [*([reason] if reason else []), *reasons]
+            if reasons and left_out(quote):
+                continue
             for reason in reasons:
                 refuse(reason)
             if not reasons:
                 planned.append((index, tool, (args["question"].strip(), found), quote))
+            continue
+        if tool == "derive":
+            reason = _question_reason(args.get("question"), sentence)
+            asked, reasons = _formula(args, sentence, joint)
+            formula: dict[str, Any] = {}
+            if not reasons:
+                try:
+                    formula = joint_formula(**asked, taken=sentence)
+                except ValueError as exc:
+                    reasons = [str(exc)]
+            reasons = [*([reason] if reason else []), *reasons]
+            if reasons and left_out(quote):
+                continue
+            for reason in reasons:
+                refuse(reason)
+            if not reasons:
+                line = _derive_line(formula, asked)
+                change = {"action": "derive"} | {key: formula[key] for key in FORMULA_KEPT}
+                planned.append((index, tool, (args["question"].strip(), change, line), quote))
             continue
         if tool == "check":
             if args.get("question"):
@@ -729,6 +870,11 @@ def check_joint_plan(raw: dict[str, Any], sentence: str, joint: dict[str, Any]) 
                 refuse("the joint is checked once, in one step")
             else:
                 found, reasons = _solid(args.get("stated"), sentence)
+                if reasons and reasons[0].startswith(CHECK_NEEDS) and any(isinstance(s, dict) and s.get("tool") in ("answer", "compare", "derive") for s in steps):
+                    out.unread.append({"quote": quote, "reason": CHECK_VALUES})  # the answers do not wait for the check (amendment 39)
+                    continue
+                if reasons and left_out(quote):
+                    continue
                 for reason in reasons:
                     refuse(reason)
                 if not reasons:
@@ -743,20 +889,32 @@ def check_joint_plan(raw: dict[str, Any], sentence: str, joint: dict[str, Any]) 
         whole = args.get("whole") is True or not joint  # with none stated yet, the sentence states one of its own
         entries, reasons = _stated(args.get("stated"), sentence)
         if not reasons:
-            reasons = _named_without_value(entries, whole)
+            reasons = [*_named_without_value(entries, whole), *(_doubler_unsaid(entries, sentence) if whole else [])]
         for reason in reasons:
             refuse(reason)
         if not reasons:
             planned.append((index, tool, {"action": "describe", "stated": entries, "whole": whole}, quote))
 
-    left = None if out.reasons else asked_unplanned(sentence, quotes_of(steps), out.unread)  # as a coupon's (ADR-0144 amendment 31)
+    left = None if out.reasons else asked_unplanned(sentence, quotes_of(steps), out.unread, parts=True)  # as a coupon's (ADR-0144 amendment 31)
     if left:
         out.reasons.append(left)
     if len(planned) > MAX_STEPS:
         out.reasons.append(f"the plan has {len(planned)} steps; a plan has at most {MAX_STEPS}")
-    if not joint and planned and "describe" not in seen:  # a description that was refused has its own reason, and is not one that was never made
+    if "describe" not in seen and any(tool == "derive" for _, tool, _, _ in planned) and settling() and (not joint or symbols_only(sentence)):
+        for _, tool, _, quote in planned:  # the formula stands on its own, and no joint in values does
+            if tool != "derive":
+                left_out(quote)
+        planned = [step for step in planned if step[1] == "derive"]
+    elsewhere = joint and any(tool != "derive" for _, tool, _, _ in planned) and "describe" not in seen and symbols_only(sentence)
+    if elsewhere:  # its joint is one of letters, and the values held are another's
+        out.reasons.append("the sentence states a joint of its own, in letters and with no values, and the joint as it stands is another: nothing is answered from that one. "
+                           "Its formula is a derive step, in the sentence's letters, and that one step gives the loads, the shear stress and the largest of it")
+        out.asking = asks_for(joint_missing({}))
+    if not joint and any(tool != "derive" for _, tool, _, _ in planned) and "describe" not in seen:  # a description that was refused has its own reason, and is not one that was never made
         out.reasons.append("no joint is stated yet, so there is no result to answer from: describe the one the sentence states, or ask for it")
         out.asking = asks_for(joint_missing({}))
+    if not planned and not out.reasons:
+        out.reasons.append("no step of the plan stands")
     if out.reasons:
         return out
 
@@ -771,14 +929,21 @@ def check_joint_plan(raw: dict[str, Any], sentence: str, joint: dict[str, Any]) 
             try:
                 line = _compare_line(typed[1], stands)
             except REFUSALS as exc:
+                if left_out(quote):
+                    continue
                 out.reasons.append(f"step {index}: {exc}")
                 return out
             kept.append(_step(0, "Solver", tool, line, quote=quote, question=typed[0], change=typed[1]))
+            continue
+        if tool == "derive":
+            kept.append(_step(0, "Report", tool, typed[2], quote=quote, question=typed[0], change=typed[1]))
             continue
         if tool == "check":
             try:
                 change, line = _check_change(typed, stands)
             except (ValueError, KeyError, TypeError) as exc:
+                if left_out(quote):
+                    continue
                 out.reasons.append(f"step {index}: {exc}")
                 return out
             kept.append(_step(0, "Solver", tool, line, quote=quote, change=change))

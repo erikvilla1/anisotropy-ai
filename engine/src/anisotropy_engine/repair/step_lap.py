@@ -31,6 +31,10 @@ the one at which the joint is free of stress, its cure's (`with_temperature`), t
 The stress is then that of the temperature change alone and that of the load alone added, each with its sign, so the lap takes a
 different load in tension and in compression (`elastic_range`).
 
+A doubler is bonded to an adherend that runs on past both its tips (`with_doubler`): the equation is the same, and the outer adherend, the
+doubler, carries nothing at the lap's end as at its start. The inner one then carries the whole load at both ends, and the bond passes load
+into the doubler over one end and back out of it over the other, most of it within a few 1/lambda of each tip (`Step.end_share`).
+
 The model is elastic. Its strength is the load at which the largest shear stress reaches the adhesive's shear strength, which
 for a ductile adhesive is the start of yielding, well below failure; `long_overlap_strength` is the closed-form strength of
 a bond between two uniform adherends with an elastic-plastic adhesive (Hart-Smith, NASA CR-112235, 1973).
@@ -110,7 +114,9 @@ class Step:
     layer that shears in series with the adhesive under this step, its thickness over its shear modulus (m/Pa): the resin
     cast into a repair's pocket (ADR-0199), none unless said. `adherend_m_per_pa` is the same for the adherends' own shear through
     their thickness (`with_adherend_shear`), none unless said. `mismatch` is the free thermal strain of the inner adherend less the
-    outer's (`with_temperature`), none unless said."""
+    outer's (`with_temperature`), none unless said. `end_share` is read of a lap's last step alone: the share of the load the outer
+    adherend carries at the lap's end, all of it (1) where the inner one ends there, none (0) where the outer one is a doubler that ends
+    there too (`with_doubler`)."""
 
     length_m: float
     outer_thickness_m: float
@@ -120,6 +126,7 @@ class Step:
     layer_m_per_pa: float = 0.0
     adherend_m_per_pa: float = 0.0
     mismatch: float = 0.0
+    end_share: float = 1.0
 
     def __post_init__(self):
         for value, name in ((self.length_m, "length"), (self.outer_thickness_m, "outer thickness"), (self.outer_modulus_pa, "outer modulus"),
@@ -133,6 +140,8 @@ class Step:
             raise ValueError(f"The adherends' shear through their thickness must be finite and not negative, got {lag!r}")
         if isinstance(self.mismatch, bool) or not isinstance(self.mismatch, (int, float)) or not math.isfinite(self.mismatch):
             raise ValueError(f"The adherends' free thermal strains must differ by a finite strain, got {self.mismatch!r}")
+        if self.end_share not in (0.0, 1.0):
+            raise ValueError(f"The outer adherend carries all of the load at the lap's end or none of it, got {self.end_share!r}")
 
     @property
     def outer_stiffness(self) -> float:
@@ -166,6 +175,11 @@ def with_temperature(steps: list[Step], outer_expansion: list[float], inner_expa
     return [replace(step, mismatch=(inner - outer) * change_k) for step, outer, inner in zip(steps, outer_expansion, inner_expansion, strict=True)]
 
 
+def with_doubler(steps: list[Step]) -> list[Step]:
+    """The same steps with the inner adherend running on past the lap's end and the outer one a doubler on it, both its tips free."""
+    return [*steps[:-1], replace(steps[-1], end_share=0.0)]
+
+
 def step_constants(step: Step, adhesive: Adhesive, load_n_per_m: float) -> tuple[float, float]:
     """lambda (1/m) of a step, and P (N/m): the force the outer adherend carries where the two adherends strain alike, their free
     thermal strains (`Step.mismatch`) counted. A
@@ -184,12 +198,13 @@ def boundary_forces(steps: list[Step], adhesive: Adhesive, load_n_per_m: float, 
     """The outer adherend's force per unit width (N/m) at every step boundary, from its tip (zero) to the lap's end: the shear
     stress at the end of each step equals the one at the start of the next.
 
-    The lap ends where the inner adherend does, and the outer adherend carries the whole load there. With `inner_continues`
+    The lap ends where the inner adherend does, and the outer adherend carries the whole load there, or at a doubler's other tip, where
+    it carries none (`Step.end_share`). With `inner_continues`
     it ends instead at a plane of symmetry that both adherends cross, the middle of a patch over a laminate that is not cut
     through: the shear stress is zero there, and the force the outer adherend has reached is part of the answer."""
     m = len(steps)
     forces = np.zeros(m + 1)
-    forces[m] = load_n_per_m
+    forces[m] = steps[-1].end_share * load_n_per_m
     if m == 1 and not inner_continues:
         return forces
     lam, shared = np.array([step_constants(step, adhesive, load_n_per_m) for step in steps]).T
@@ -211,7 +226,7 @@ def boundary_forces(steps: list[Step], adhesive: Adhesive, load_n_per_m: float, 
         matrix[-1, -1] = a[-1] + b[-1]
         right[-1] = 2 * a[-1] * shared[-1]
     else:
-        right[-1] -= (a[-1] - b[-1]) * load_n_per_m
+        right[-1] -= (a[-1] - b[-1]) * forces[m]
     forces[1:size + 1] = np.linalg.solve(matrix, right)
     return forces
 

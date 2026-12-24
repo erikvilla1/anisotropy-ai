@@ -4,6 +4,7 @@ stepped lap's shear-lag model of ADR-0130 for each adhesive stated, one at a tim
     units = "mm-MPa"                 # or "SI", "US", "psi": the systems of units.py
     middle = "load_in" (optional)    # or "load_out": the joint is a double lap stated whole, this adherend in its middle, bonded on both
                                      # faces to two of the other; left out, a single bond between the two adherends
+    doubler = "load_out" (optional)  # the load-out adherend is a doubler: it ends at both ends of the bond, and the load-in one runs on past both
     [adherends.load_in]   modulus, shear_modulus, transverse_shear_modulus, thermal_expansion, tension_strength, compression_strength, name  # the adherend the load comes in through; it ends at the joint's far end
     [adherends.load_out]  modulus, shear_modulus, transverse_shear_modulus, thermal_expansion, tension_strength, compression_strength, name  # the adherend the load leaves through; its tip is at the joint's start
                           # both adherends' modulus for a load along the joint, both in-plane shear moduli for a shear load; name optional;
@@ -50,6 +51,12 @@ middle adherend's half thickness, so it is solved as one bond between half of th
 adherend's force (the two outside together) and the load a step passes (its two bonds together). The stresses are each bond's.
 The strengths and the plies stated are used as they are: a load an adherend breaks at is the whole joint's, the middle adherend's layup is
 the whole of it, and in a thinner step its plies have ended at both bonds, as many at each. The two outside are each other's mirror image.
+
+A doubler is bonded to an adherend that is not cut (amendment 40): with `doubler` the load-in adherend runs on past both ends of the bond and carries
+the whole load at each, and the load-out one, its two tips free, carries only what the bond passes into it over one end and back out of it over
+the other (`with_doubler`). Every load of the answer, given or taken, is the load of the adherend that runs on, and every state says what the
+doubler takes of it (`doubler_load`): the most it carries, and where. The steps are the whole doubler's, from one tip to the other. With `middle` = "load_in" as well
+there is one on each face, and `doubler_load` is the two together.
 
 Each adhesive is answered under the load stated, and at its own elastic limit load when its shear strength is stated: the model
 is linear, so the shear stress and the forces at that load are those under any load scaled by the same factor. The answer
@@ -124,10 +131,10 @@ from .laminate import Ply
 from .layup_text import layup_angles
 from .library import library_material
 from .repair.combined_lap import CombinedLap, combined_lap, least
-from .repair.plate_failure import Strength, break_load, unstated, whole_load
+from .repair.plate_failure import Strength, break_load, taken_load, unstated, whole_load
 from .repair.ply_failure import laminate_modulus, ply_limits, stack_strength
 from .repair.step_lap import (ADHEREND_SHARE, Adhesive, Step, StepLap, at_boundaries, elastic_limit_load, elastic_range, step_constants,
-                              step_lap, with_adherend_shear, with_temperature)
+                              step_lap, with_adherend_shear, with_doubler, with_temperature)
 from .repair.yielding_lap import YieldingLap, failure_lap, yielding_lap
 from .units import DEG_F, LBF, UNIT_SYSTEMS, to_si, units_of
 
@@ -155,10 +162,11 @@ APPLIED_KEYS = {"load": "N", "shear": "N", "width": "length"}
 HELD_KEYS = {"load": "N", "load_share": "share", "shear": "N", "shear_share": "share"}
 BONDLINE_KEYS = {"from": "length", "to": "length", "count": "count"}
 TEMPERATURE_KEYS = {"change": "delta_T", "cure": "temperature", "service": "temperature"}
-TOP_KEYS = {"units", "middle", "adherends", "steps", "adhesives", "applied", "held", "stations", "axis", "transverse", "bondline", "temperature", "check"}
+TOP_KEYS = {"units", "middle", "doubler", "adherends", "steps", "adhesives", "applied", "held", "stations", "axis", "transverse", "bondline", "temperature", "check"}
 AXIS_ENDS = ("load_in", "load_out")
 MIDDLES = ("load_in", "load_out")  # the adherend in the middle of a double lap (amendment 34)
 SINGLE = "none"  # what a description says in its place to make the joint a single bond again
+DOUBLER = "load_out"  # the adherend that is the doubler where the joint is one on an adherend that runs on (amendment 40)
 MAX_STEPS = 50
 MAX_ADHESIVES = 8
 MAX_DIVISIONS = 20
@@ -228,6 +236,11 @@ class Joint:
         if self.middle not in (None, *MIDDLES):
             raise ValueError(f"The adherend in the middle of a double lap is one of {', '.join(MIDDLES)}, got {self.middle!r}")
         self.bonds = 1 if self.middle is None else 2
+        self.doubler = data.get("doubler")
+        if self.doubler not in (None, DOUBLER):
+            raise ValueError(f"A doubler is stated as the load-out adherend ({DOUBLER}), and the one that runs on under it as the load-in adherend, got {self.doubler!r}")
+        if self.doubler and self.middle == DOUBLER:
+            raise ValueError("Doublers on both faces have the adherend that runs on in the middle (middle load_in), not the doubler")
         whole = UNIT_SYSTEMS[self.units]
         self.system = system = {**whole, "N": (whole["N"][0] / self.bonds, whole["N"][1])}
         self.total_n = TOTAL_FORCE[whole["N"][1]][0] / self.bonds  # a total force's unit, in newtons on one bond
@@ -280,6 +293,10 @@ class Joint:
                 elif f"load_in_{key}" in value or f"load_out_{key}" in value:
                     raise ValueError(f"Step {number} states a {key.replace('_', ' ')} of its own: each adherend's {key.replace('_', ' ')} is stated with it")
 
+        if self.doubler:
+            for steps in (self.stretched, self.sheared):
+                if steps is not None:
+                    steps[:] = with_doubler(steps)
         self._held_against(data.get("check"))
         self.change_k = self._heated(data.get("temperature"), load_in, load_out, rows, si)
         self._shear_through(data.get("transverse"), load_in, load_out, rows, si)
@@ -658,8 +675,15 @@ def _state(lap: StepLap, scale: float, divisions: int, system: dict, places: lis
         asked.append({"x": float(starts[k] + part.length_m * fraction) / length, "at": at(float(starts[k] + part.length_m * fraction)), "step": k + 1, "fraction": fraction,
                       "shear": lap.shear(k, local) * scale / stress, "load_in_force": (load - out) / force, "load_out_force": out / force})
     peak_x = float(starts[step] + (0 if end == "start" else lap.steps[step].length_m))
-    return {"load": load / force, "peak_shear": {"value": value * scale / stress, "step": step + 1, "end": end, "x": peak_x / length, "at": at(peak_x)},
-            "stations": stations, "boundaries": boundaries, "step_loads": step_loads, "places": asked, "curve": curve}
+    taken = {}
+    if not lap.steps[-1].end_share:  # a doubler (amendment 40): the most it carries of the load, all of it passed by the bond, in place of
+        # `step_loads`, which are what a lap hands on: over a doubler's step the bond passes load in and back out
+        most, k, local = taken_load(lap)
+        x = float(starts[k] + lap.steps[k].length_m / 2 + local)
+        taken = {"doubler_load": {"load": most * scale / force, "step": k + 1, "x": _tidy(x / length), "at": at(x)},
+                 "transfer_lengths": [row["transfer_length"] for row in step_loads]}
+    return {"load": load / force, **taken, "peak_shear": {"value": value * scale / stress, "step": step + 1, "end": end, "x": peak_x / length, "at": at(peak_x)},
+            "stations": stations, "boundaries": boundaries, **({} if taken else {"step_loads": step_loads}), "places": asked, "curve": curve}
 
 
 def _strained(lap: StepLap | YieldingLap, scale: float, system: dict, position) -> dict:
@@ -799,11 +823,12 @@ def _both(joint: Joint, lap: CombinedLap, system: dict, load: float, shear: floa
     x = float(lap.along.starts[boundary])
     peak = {"value": value / system["stress"][0], "step": step + 1, "end": end, "x": x / system["length"][0],
             "at": _tidy(joint.position(x) / system["length"][0])}
-    return {"load": load / force, "shear_load": shear / force, "peak_shear": peak, "stations": rows("stations"),
+    taken = {} if not joint.doubler else {"doubler_load": one["doubler_load"], "doubler_shear": two["doubler_load"]}
+    return {"load": load / force, "shear_load": shear / force, **taken, "peak_shear": peak, "stations": rows("stations"),
             "boundaries": [a | {"load_in_shear": b["load_in_force"], "load_out_shear": b["load_out_force"]}
                            for a, b in zip(one["boundaries"], two["boundaries"], strict=True)],
             # each load has its own average and its own transfer length, so neither is said of both together
-            "step_loads": [{"step": a["step"], "load": a["load"], "shear_load": b["load"]} for a, b in zip(one["step_loads"], two["step_loads"], strict=True)],
+            **({} if joint.doubler else {"step_loads": [{"step": a["step"], "load": a["load"], "shear_load": b["load"]} for a, b in zip(one["step_loads"], two["step_loads"], strict=True)]}),
             "places": rows("places"), "curve": rows("curve")}
 
 
@@ -921,7 +946,7 @@ def _breaks(joint: Joint, adhesive: Adhesive, yields: bool, limit: float | None,
             rows[side] = {"checked": False, **({} if joint.plies[side] is None else {"needs": joint.plies[side]["needs"]})}
             out["missing"].append(side)
             continue
-        rows[side] = {"checked": True, **({"strength": strength.of(sign) / stress} if limits is None else {"criterion": joint.criterion}), "whole": whole_load(joint.steps, own, strength, sign) / force}
+        rows[side] = {"checked": True, **({"strength": strength.of(sign) / stress} if limits is None else {"criterion": joint.criterion}), "whole": None if (whole := whole_load(joint.steps, own, strength, sign)) is None else whole / force}
         if (each := break_load(joint.steps, adhesive, own, strength, sign, yields)) is None:
             rows[side] |= {"load": None}
             continue
@@ -938,6 +963,8 @@ def _breaks(joint: Joint, adhesive: Adhesive, yields: bool, limit: float | None,
         lap = step_lap(joint.steps, adhesive, sign * value) if each.beyond or limit is None or value <= limit else yielding_lap(joint.steps, adhesive, sign * value)
         if unstated(lap, own, strength):
             rows[side]["other_sign_unchecked"] = True
+        if joint.doubler:  # what the bond passes into the doubler as this adherend breaks
+            rows[side]["doubler_load"] = abs(taken_load(lap)[0]) / force
         found[side] = (value, each.beyond)
     if yields:
         found["adhesive"] = (failure, False)
@@ -1020,6 +1047,7 @@ def joint_report(joint: Joint) -> dict:
         # the two outside carries of the load stated where it carries it all
         **({} if joint.middle is None else {"middle": joint.middle, "bonds": joint.bonds,
                                             "load_each": None if joint.load_n_per_m is None else joint.load_n_per_m / (system["N"][0] * joint.bonds)}),
+        **({} if joint.doubler is None else {"doubler": joint.doubler}),  # a doubler on an adherend that runs on past it (amendment 40)
         # the load it is answered under, said where the adherends state in-plane shear moduli (amendment 22)
         **({} if joint.sheared is None else {"loading": joint.loading}),
         # the temperature change, with the two temperatures where they are stated (amendment 24)
@@ -1071,14 +1099,14 @@ _WHOLE = {"adherends": {"modulus"}, "steps": STEP_REQUIRED, "adhesives": {"shear
 
 
 def stated_path(path: object) -> tuple[str, object, str] | None:
-    """A path a description states, read: ("units", None, "units"), ("middle", None, "middle"), ("applied", None, "load", "shear", "force" or "width"), ("held", n from 1, key), ("stations", None, "divisions"),
+    """A path a description states, read: ("units", None, "units"), ("middle", None, "middle"), ("doubler", None, "doubler"), ("applied", None, "load", "shear", "force" or "width"), ("held", n from 1, key), ("stations", None, "divisions"),
     ("transverse", None, "share" or "divisor"), ("temperature", None, "change", "cure" or "service"), ("bondline", None, "from", "to" or "count"), ("check", None, "criterion" or "f12_star"),
     ("adherends", "load_in" or "load_out", key), ("steps" or "adhesives", n from 1 or "all", key), or ("steps" or "adhesives", None,
     "count"); None for any other."""
     if not isinstance(path, str):
         return None
     parts = path.split(".")
-    if parts in (["units"], ["middle"]):
+    if parts in (["units"], ["middle"], ["doubler"]):
         return parts[0], None, parts[0]
     if parts in (["applied", "load"], ["applied", "shear"], ["applied", "force"], ["applied", "width"], ["stations", "divisions"], ["axis", "from"]):
         return parts[0], None, parts[1]
@@ -1269,6 +1297,8 @@ def joint_missing(table: dict) -> list[str]:
                   for side, words in (("load_in", "the adherend the load comes in through"), ("load_out", "the adherend the load leaves through")))
     sheared = "shear" in applied or any(isinstance(held, dict) and ("shear" in held or "shear_share" in held) for held in table.get("held") or [])
     along = "load" in applied or not sheared
+    if table.get("doubler") == DOUBLER:
+        sides = (("load_in", "the adherend that runs on under the doubler"), ("load_out", "the doubler"))
     out = []
     if not adherends.get("load_in") and not adherends.get("load_out"):
         out += [f"each adherend's {words}" for words, needed in (("modulus", along), ("in-plane shear modulus", sheared)) if needed]
@@ -1285,11 +1315,11 @@ def joint_missing(table: dict) -> list[str]:
                 out.append(f"the in-plane shear modulus of {words}")
     steps = [row(step) for step in table.get("steps") or []]
     if not steps:
-        out += ["the overlap's length, or each step's", "each adherend's thickness"]
+        out += ["the doubler's length" if table.get("doubler") == DOUBLER else "the overlap's length, or each step's", "each adherend's thickness"]
     for number, step in enumerate(steps, 1):
         where = f" in step {number}" if len(steps) > 1 else ""
         if "length" not in step:
-            out.append(f"the length of step {number}" if len(steps) > 1 else "the overlap's length")
+            out.append(f"the length of step {number}" if len(steps) > 1 else "the doubler's length" if table.get("doubler") == DOUBLER else "the overlap's length")
         # a thickness counted from the plies is not asked for where the plies are: their own values are what is missing (amendment 29)
         lacks = [words for side, words in sides if f"{side}_thickness" not in step and not _counted_thickness(row(adherends.get(side)), step.get(f"{side}_layup"))]
         if len(lacks) == 2:
@@ -1342,6 +1372,12 @@ def describe_joint(data: dict | None, entries: list[dict], whole: bool = False) 
             out.pop("middle", None)
             if entry["value"] != SINGLE:
                 out["middle"] = entry["value"]
+        if table == "doubler":
+            if entry.get("value") not in (DOUBLER, SINGLE) or entry.get("unit") is not None:
+                raise ValueError(f"The doubler is the load-out adherend ({DOUBLER}), or {SINGLE} where each adherend ends at the bond, got {entry.get('value')!r}")
+            out.pop("doubler", None)
+            if entry["value"] != SINGLE:
+                out["doubler"] = entry["value"]
     for (table, _, key), entry in read:
         if key == "count" and table in ("steps", "adhesives"):
             count = _value(entry, "count", units, f"The number of {table}")
@@ -1398,7 +1434,7 @@ def describe_joint(data: dict | None, entries: list[dict], whole: bool = False) 
         if table == "check":
             out[table] = {**(out.get(table) or {}), key: _value(entry, CHECK_KEYS[key], units, "The plies' f12*" if key == "f12_star" else "The plies' criterion")}
             continue
-        if table in ("units", "middle", "applied", "held", "transverse", "bondline", "temperature") or key in ("count", "ply_thickness", "plies_per_step", "plies"):
+        if table in ("units", "middle", "doubler", "applied", "held", "transverse", "bondline", "temperature") or key in ("count", "ply_thickness", "plies_per_step", "plies"):
             continue
         if table == "stations":
             out[table] = {key: _value(entry, "count", units, "The stations' divisions")}
@@ -1415,6 +1451,8 @@ def describe_joint(data: dict | None, entries: list[dict], whole: bool = False) 
         if key == "length" and key in stated.get((table, index), {}):
             raise ValueError(f"{'Every step' if index == 'all' else f'Step {index}'} is stated once: by its length, or by half of it")
         stated.setdefault((table, index), {})[key] = value
+    if out.get("doubler") and tapered["plies_per_step"]:
+        raise ValueError("A doubler's thickness is stated for each of its steps, from one tip to the other: a number of plies more in each step is a lap's, from one tip")
     _taper(tapered["plies_per_step"], tapered["plies"], ply, stated, len(out["steps"]))
     if ends:
         lengths, offset = _lengths(ends, (out.get("axis") or {}).get("from", "load_in"), stated, len(out["steps"]),
@@ -1617,6 +1655,9 @@ def described_words(table: dict, entries: list[dict]) -> list[str]:
             rows[("units",)] = [f"in {entry['value']} ({', '.join(dict.fromkeys(system[kind][1] for kind in ('length', 'modulus', 'stress', 'N')))})"]
         elif name == "middle":
             rows[("middle",)] = [f"a double lap, the {table['middle'].replace('_', '-')} adherend in the middle, bonded on both faces" if "middle" in table else "a single bond between the two adherends"]
+        elif name == "doubler":
+            rows[("doubler",)] = ["the load-out adherend is a doubler: it ends at both ends of the bond, and the load-in one runs on past both" if "doubler" in table
+                                  else "each adherend ends at the bond"]
         elif name == "transverse":
             whole = 1 / table["transverse"]["share"]
             rows[("transverse",)] = [f"{f'1/{whole:.6g}' if abs(whole - round(whole)) < 1e-9 else format(table['transverse']['share'], '.6g')} of each adherend's thickness shears with the bond"]
@@ -1714,12 +1755,18 @@ def described_words(table: dict, entries: list[dict]) -> list[str]:
             part = words.format(said(row[shown], _keys(name)[shown], entry if shown == key else None)) + (f" ({entry['value']} plies)" if shown != key else "")
             rows.setdefault((name, index), []).append(part)
     out = []
+    # a doubler's joint is said in its own names (amendment 40): the doubler, and the adherend that runs on under it
+    names = (("load-in adherend", "adherend that runs on"), ("load-out adherend", "doubler"), ("load-in ", "adherend "), ("load-out ", "doubler ")) if "doubler" in table else ()
     for where, parts in rows.items():
+        if where != ("doubler",):
+            for old, new in names:
+                parts = [part.replace(old, new) for part in parts]
         if len(where) != 2 or where[1] == "count":
             out.append(parts[0])
             continue
         name, index = where
-        whose = f"the {index.replace('_', '-')} adherend" if name == "adherends" else \
+        side = f"{str(index).replace('_', '-')} adherend"
+        whose = f"the {dict(names).get(side, side)}" if name == "adherends" else \
             f"{'every ' + name[:-1] if index == 'all' else name[:-1] + ' ' + str(index)}"
         out.append(f"{whose}: {', '.join(parts)}")
     return out

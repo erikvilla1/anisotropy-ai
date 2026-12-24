@@ -1,0 +1,387 @@
+{
+ "proposed": {
+  "id": "5d1f2c3a-7777-4888-9999-000000000001",
+  "kind": "joint",
+  "project": null,
+  "ask": "A strap of modulus E_s and thickness t_s is bonded along its whole length 2a on a skin of modulus E_p and thickness t_p that carries a load Nx past it. The adhesive has a shear modulus Ga and a thickness ta. Derive the governing equation for the load in the strap and the adhesive's shear stress. Where is the stress highest, and why?",
+  "state": "proposed",
+  "steps": [
+   {
+    "n": 1,
+    "role": "Report",
+    "tool": "derive",
+    "line": "Write the formula for the shear stress and the loads in a doubler on a part that runs on past both its ends: E_p is the skin's modulus; t_p is the skin's thickness; E_s is the strap's modulus; t_s is the strap's thickness; Nx is the load on the joint, per unit width; 2a is the bond's length; Ga is the adhesive's shear modulus; ta is the adhesive's thickness",
+    "quote": "A strap of modulus E_s and thickness t_s is bonded along its whole length 2a on a skin of modulus E_p and thickness t_p that carries a load Nx past it. The adhesive has a shear modulus Ga and a thickness ta. Derive the governing equation for the load in the strap and the adhesive's shear stress. Where is the stress highest, and why?",
+    "regions": [],
+    "change": {
+     "action": "derive",
+     "ends": "doubler",
+     "lead": "The adhesive's shear stress is largest at both ends of the strap",
+     "peak": "The largest shear stress is at both ends of the bond, $x = -a$ and $x = a$, the other way at each.",
+     "why": "There the strap carries nothing and the skin carries the whole load, so their stretch differs the most; toward the middle both stretch alike and the adhesive carries less.",
+     "results": [
+      {
+       "label": "Load in the strap",
+       "latex": [
+        "N_{s}(x) = N_{x}\\,\\frac{E_{s}\\,t_{s}}{E_{s}\\,t_{s} + E_{p}\\,t_{p}}\\,\\left(1 - \\frac{\\cosh{\\lambda x}}{\\cosh{\\lambda a}}\\right)"
+       ]
+      },
+      {
+       "label": "Load in the skin",
+       "latex": [
+        "N_{p}(x) = N_{x}\\,\\frac{E_{p}\\,t_{p} + E_{s}\\,t_{s}\\,\\frac{\\cosh{\\lambda x}}{\\cosh{\\lambda a}}}{E_{p}\\,t_{p} + E_{s}\\,t_{s}}"
+       ]
+      },
+      {
+       "label": "Shear stress in the adhesive",
+       "latex": [
+        "\\tau_{a}(x) = -N_{x}\\,\\frac{E_{s}\\,t_{s}}{E_{s}\\,t_{s} + E_{p}\\,t_{p}}\\,\\lambda\\,\\frac{\\sinh{\\lambda x}}{\\cosh{\\lambda a}}"
+       ]
+      },
+      {
+       "label": "At the bond's ends",
+       "latex": [
+        "\\tau_{a} = N_{x}\\,\\frac{E_{s}\\,t_{s}}{E_{s}\\,t_{s} + E_{p}\\,t_{p}}\\,\\lambda\\,\\tanh{\\lambda a} \\ \\text{at}\\ x = -a",
+        "\\tau_{a} = -N_{x}\\,\\frac{E_{s}\\,t_{s}}{E_{s}\\,t_{s} + E_{p}\\,t_{p}}\\,\\lambda\\,\\tanh{\\lambda a} \\ \\text{at}\\ x = a"
+       ]
+      },
+      {
+       "label": "Largest, in size",
+       "latex": [
+        "\\left|\\tau_{a}\\right|_{\\max} = N_{x}\\,\\frac{E_{s}\\,t_{s}}{E_{s}\\,t_{s} + E_{p}\\,t_{p}}\\,\\lambda\\,\\tanh{\\lambda a}"
+       ]
+      },
+      {
+       "label": "With",
+       "latex": [
+        "\\lambda^2 = \\frac{G_{a}}{t_{a}}\\,\\left(\\frac{1}{E_{s}\\,t_{s}} + \\frac{1}{E_{p}\\,t_{p}}\\right)"
+       ]
+      }
+     ],
+     "steps": [
+      {
+       "title": "Balance of a short length",
+       "text": "What the strap gains over a short length dx, the adhesive hands it, and the skin loses.",
+       "latex": [
+        "\\frac{dN_{s}}{dx} = \\tau_{a}, \\qquad \\frac{dN_{p}}{dx} = -\\tau_{a}",
+        "N_{p} + N_{s} = N_{x}"
+       ]
+      },
+      {
+       "title": "The adhesive's shear",
+       "text": "The adhesive shears by the difference of the two adherends' displacement.",
+       "latex": [
+        "\\tau_{a} = \\frac{G_{a}}{t_{a}}\\left(u_{s} - u_{p}\\right)"
+       ]
+      },
+      {
+       "title": "Each adherend's stretch",
+       "text": "Each adherend stretches by the load it carries.",
+       "latex": [
+        "\\frac{du_{s}}{dx} = \\frac{N_{s}}{E_{s}\\,t_{s}}, \\qquad \\frac{du_{p}}{dx} = \\frac{N_{p}}{E_{p}\\,t_{p}}"
+       ]
+      },
+      {
+       "title": "The governing equation",
+       "text": "Differentiating the adhesive's shear stress and putting in the two before it leaves one equation for the load the strap carries.",
+       "latex": [
+        "\\frac{d^2N_{s}}{dx^2} = \\lambda^2\\left(N_{s} - N_{x}\\,\\frac{E_{s}\\,t_{s}}{E_{s}\\,t_{s} + E_{p}\\,t_{p}}\\right)",
+        "\\lambda^2 = \\frac{G_{a}}{t_{a}}\\,\\left(\\frac{1}{E_{s}\\,t_{s}} + \\frac{1}{E_{p}\\,t_{p}}\\right)"
+       ]
+      },
+      {
+       "title": "The ends",
+       "text": "The strap ends at both ends of the bond, so it carries nothing there, and the skin carries the whole load at each.",
+       "latex": [
+        "N_{s} = 0 \\ \\text{at}\\ x = -a, \\qquad N_{s} = 0 \\ \\text{at}\\ x = a"
+       ]
+      },
+      {
+       "title": "The solution",
+       "text": "The solution is a sum of a hyperbolic cosine and a hyperbolic sine, and the two ends set how much of each. The shear stress is its slope.",
+       "latex": [
+        "N_{s}(x) = N_{x}\\,\\frac{E_{s}\\,t_{s}}{E_{s}\\,t_{s} + E_{p}\\,t_{p}}\\,\\left(1 - \\frac{\\cosh{\\lambda x}}{\\cosh{\\lambda a}}\\right)",
+        "\\tau_{a}(x) = \\frac{dN_{s}}{dx} = -N_{x}\\,\\frac{E_{s}\\,t_{s}}{E_{s}\\,t_{s} + E_{p}\\,t_{p}}\\,\\lambda\\,\\frac{\\sinh{\\lambda x}}{\\cosh{\\lambda a}}"
+       ]
+      }
+     ],
+     "given": [
+      {
+       "latex": "E_{p}",
+       "what": "the skin's modulus",
+       "ours": false
+      },
+      {
+       "latex": "t_{p}",
+       "what": "the skin's thickness",
+       "ours": false
+      },
+      {
+       "latex": "E_{s}",
+       "what": "the strap's modulus",
+       "ours": false
+      },
+      {
+       "latex": "t_{s}",
+       "what": "the strap's thickness",
+       "ours": false
+      },
+      {
+       "latex": "N_{x}",
+       "what": "the load on the joint, per unit width",
+       "ours": false
+      },
+      {
+       "latex": "2a",
+       "what": "the bond's length",
+       "ours": false
+      },
+      {
+       "latex": "G_{a}",
+       "what": "the adhesive's shear modulus",
+       "ours": false
+      },
+      {
+       "latex": "t_{a}",
+       "what": "the adhesive's thickness",
+       "ours": false
+      },
+      {
+       "latex": "\\tau_{a}",
+       "what": "the adhesive's shear stress",
+       "ours": true
+      },
+      {
+       "latex": "N_{s}",
+       "what": "the load in the strap, per unit width",
+       "ours": true
+      },
+      {
+       "latex": "N_{p}",
+       "what": "the load in the skin, per unit width",
+       "ours": true
+      }
+     ],
+     "notes": [
+      "$x$ is measured along the bond from its middle. A positive shear stress hands load from the skin to the strap; with the other sign convention every shear stress changes its sign."
+     ],
+     "assumed": "Each adherend only stretches along the load, evenly through its thickness, and the adhesive only shears, evenly through its thickness; both are linear elastic. Bending of the joint and peel are not in it."
+    },
+    "question": "What is the shear stress along the bond?",
+    "state": "planned",
+    "note": null
+   }
+  ],
+  "done": [],
+  "base": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+  "question": null,
+  "unread": [],
+  "reason": null,
+  "writer": "anthropic",
+  "model": "claude-opus-5-5",
+  "job": null,
+  "version": null,
+  "requests_left": 29,
+  "created_at": "2026-11-26T09:00:00+00:00",
+  "approved_at": null,
+  "withheld": false,
+  "run_id": "5d1f2c3a-7777-4888-9999-000000000002",
+  "cases": [],
+  "case": null
+ },
+ "approved": {
+  "plan": {
+   "id": "5d1f2c3a-7777-4888-9999-000000000001",
+   "kind": "joint",
+   "project": null,
+   "ask": "A strap of modulus E_s and thickness t_s is bonded along its whole length 2a on a skin of modulus E_p and thickness t_p that carries a load Nx past it. The adhesive has a shear modulus Ga and a thickness ta. Derive the governing equation for the load in the strap and the adhesive's shear stress. Where is the stress highest, and why?",
+   "state": "done",
+   "steps": [
+    {
+     "n": 1,
+     "role": "Report",
+     "tool": "derive",
+     "line": "Write the formula for the shear stress and the loads in a doubler on a part that runs on past both its ends: E_p is the skin's modulus; t_p is the skin's thickness; E_s is the strap's modulus; t_s is the strap's thickness; Nx is the load on the joint, per unit width; 2a is the bond's length; Ga is the adhesive's shear modulus; ta is the adhesive's thickness",
+     "quote": "A strap of modulus E_s and thickness t_s is bonded along its whole length 2a on a skin of modulus E_p and thickness t_p that carries a load Nx past it. The adhesive has a shear modulus Ga and a thickness ta. Derive the governing equation for the load in the strap and the adhesive's shear stress. Where is the stress highest, and why?",
+     "regions": [],
+     "change": {
+      "why": "There the strap carries nothing and the skin carries the whole load, so their stretch differs the most; toward the middle both stretch alike and the adhesive carries less.",
+      "ends": "doubler",
+      "lead": "The adhesive's shear stress is largest at both ends of the strap",
+      "peak": "The largest shear stress is at both ends of the bond, $x = -a$ and $x = a$, the other way at each.",
+      "given": [
+       {
+        "ours": false,
+        "what": "the skin's modulus",
+        "latex": "E_{p}"
+       },
+       {
+        "ours": false,
+        "what": "the skin's thickness",
+        "latex": "t_{p}"
+       },
+       {
+        "ours": false,
+        "what": "the strap's modulus",
+        "latex": "E_{s}"
+       },
+       {
+        "ours": false,
+        "what": "the strap's thickness",
+        "latex": "t_{s}"
+       },
+       {
+        "ours": false,
+        "what": "the load on the joint, per unit width",
+        "latex": "N_{x}"
+       },
+       {
+        "ours": false,
+        "what": "the bond's length",
+        "latex": "2a"
+       },
+       {
+        "ours": false,
+        "what": "the adhesive's shear modulus",
+        "latex": "G_{a}"
+       },
+       {
+        "ours": false,
+        "what": "the adhesive's thickness",
+        "latex": "t_{a}"
+       },
+       {
+        "ours": true,
+        "what": "the adhesive's shear stress",
+        "latex": "\\tau_{a}"
+       },
+       {
+        "ours": true,
+        "what": "the load in the strap, per unit width",
+        "latex": "N_{s}"
+       },
+       {
+        "ours": true,
+        "what": "the load in the skin, per unit width",
+        "latex": "N_{p}"
+       }
+      ],
+      "notes": [
+       "$x$ is measured along the bond from its middle. A positive shear stress hands load from the skin to the strap; with the other sign convention every shear stress changes its sign."
+      ],
+      "steps": [
+       {
+        "text": "What the strap gains over a short length dx, the adhesive hands it, and the skin loses.",
+        "latex": [
+         "\\frac{dN_{s}}{dx} = \\tau_{a}, \\qquad \\frac{dN_{p}}{dx} = -\\tau_{a}",
+         "N_{p} + N_{s} = N_{x}"
+        ],
+        "title": "Balance of a short length"
+       },
+       {
+        "text": "The adhesive shears by the difference of the two adherends' displacement.",
+        "latex": [
+         "\\tau_{a} = \\frac{G_{a}}{t_{a}}\\left(u_{s} - u_{p}\\right)"
+        ],
+        "title": "The adhesive's shear"
+       },
+       {
+        "text": "Each adherend stretches by the load it carries.",
+        "latex": [
+         "\\frac{du_{s}}{dx} = \\frac{N_{s}}{E_{s}\\,t_{s}}, \\qquad \\frac{du_{p}}{dx} = \\frac{N_{p}}{E_{p}\\,t_{p}}"
+        ],
+        "title": "Each adherend's stretch"
+       },
+       {
+        "text": "Differentiating the adhesive's shear stress and putting in the two before it leaves one equation for the load the strap carries.",
+        "latex": [
+         "\\frac{d^2N_{s}}{dx^2} = \\lambda^2\\left(N_{s} - N_{x}\\,\\frac{E_{s}\\,t_{s}}{E_{s}\\,t_{s} + E_{p}\\,t_{p}}\\right)",
+         "\\lambda^2 = \\frac{G_{a}}{t_{a}}\\,\\left(\\frac{1}{E_{s}\\,t_{s}} + \\frac{1}{E_{p}\\,t_{p}}\\right)"
+        ],
+        "title": "The governing equation"
+       },
+       {
+        "text": "The strap ends at both ends of the bond, so it carries nothing there, and the skin carries the whole load at each.",
+        "latex": [
+         "N_{s} = 0 \\ \\text{at}\\ x = -a, \\qquad N_{s} = 0 \\ \\text{at}\\ x = a"
+        ],
+        "title": "The ends"
+       },
+       {
+        "text": "The solution is a sum of a hyperbolic cosine and a hyperbolic sine, and the two ends set how much of each. The shear stress is its slope.",
+        "latex": [
+         "N_{s}(x) = N_{x}\\,\\frac{E_{s}\\,t_{s}}{E_{s}\\,t_{s} + E_{p}\\,t_{p}}\\,\\left(1 - \\frac{\\cosh{\\lambda x}}{\\cosh{\\lambda a}}\\right)",
+         "\\tau_{a}(x) = \\frac{dN_{s}}{dx} = -N_{x}\\,\\frac{E_{s}\\,t_{s}}{E_{s}\\,t_{s} + E_{p}\\,t_{p}}\\,\\lambda\\,\\frac{\\sinh{\\lambda x}}{\\cosh{\\lambda a}}"
+        ],
+        "title": "The solution"
+       }
+      ],
+      "action": "derive",
+      "assumed": "Each adherend only stretches along the load, evenly through its thickness, and the adhesive only shears, evenly through its thickness; both are linear elastic. Bending of the joint and peel are not in it.",
+      "results": [
+       {
+        "label": "Load in the strap",
+        "latex": [
+         "N_{s}(x) = N_{x}\\,\\frac{E_{s}\\,t_{s}}{E_{s}\\,t_{s} + E_{p}\\,t_{p}}\\,\\left(1 - \\frac{\\cosh{\\lambda x}}{\\cosh{\\lambda a}}\\right)"
+        ]
+       },
+       {
+        "label": "Load in the skin",
+        "latex": [
+         "N_{p}(x) = N_{x}\\,\\frac{E_{p}\\,t_{p} + E_{s}\\,t_{s}\\,\\frac{\\cosh{\\lambda x}}{\\cosh{\\lambda a}}}{E_{p}\\,t_{p} + E_{s}\\,t_{s}}"
+        ]
+       },
+       {
+        "label": "Shear stress in the adhesive",
+        "latex": [
+         "\\tau_{a}(x) = -N_{x}\\,\\frac{E_{s}\\,t_{s}}{E_{s}\\,t_{s} + E_{p}\\,t_{p}}\\,\\lambda\\,\\frac{\\sinh{\\lambda x}}{\\cosh{\\lambda a}}"
+        ]
+       },
+       {
+        "label": "At the bond's ends",
+        "latex": [
+         "\\tau_{a} = N_{x}\\,\\frac{E_{s}\\,t_{s}}{E_{s}\\,t_{s} + E_{p}\\,t_{p}}\\,\\lambda\\,\\tanh{\\lambda a} \\ \\text{at}\\ x = -a",
+         "\\tau_{a} = -N_{x}\\,\\frac{E_{s}\\,t_{s}}{E_{s}\\,t_{s} + E_{p}\\,t_{p}}\\,\\lambda\\,\\tanh{\\lambda a} \\ \\text{at}\\ x = a"
+        ]
+       },
+       {
+        "label": "Largest, in size",
+        "latex": [
+         "\\left|\\tau_{a}\\right|_{\\max} = N_{x}\\,\\frac{E_{s}\\,t_{s}}{E_{s}\\,t_{s} + E_{p}\\,t_{p}}\\,\\lambda\\,\\tanh{\\lambda a}"
+        ]
+       },
+       {
+        "label": "With",
+        "latex": [
+         "\\lambda^2 = \\frac{G_{a}}{t_{a}}\\,\\left(\\frac{1}{E_{s}\\,t_{s}} + \\frac{1}{E_{p}\\,t_{p}}\\right)"
+        ]
+       }
+      ]
+     },
+     "question": "What is the shear stress along the bond?",
+     "state": "done",
+     "note": null
+    }
+   ],
+   "done": [],
+   "base": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+   "question": null,
+   "unread": [],
+   "reason": null,
+   "writer": "anthropic",
+   "model": "claude-opus-5-5",
+   "job": null,
+   "version": null,
+   "requests_left": 29,
+   "created_at": "2026-11-26T09:00:00+00:00",
+   "approved_at": "2026-11-26T09:00:00+00:00",
+   "withheld": false,
+   "run_id": null,
+   "cases": [],
+   "case": null
+  },
+  "joint": {},
+  "report": null,
+  "run_id": "5d1f2c3a-7777-4888-9999-000000000003"
+ }
+}

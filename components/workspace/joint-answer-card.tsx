@@ -31,15 +31,15 @@ export function JointSketch({ joint, report, tall = 1, testId = "joint-sketch" }
   const L = W * 0.27, R = W * 0.73, X = (x: number) => L + (x / total) * (R - L), T = (t: number) => Math.max(5, (t / thickest) * deep);
   const starts = steps.map((_, k) => steps.slice(0, k).reduce((sum, s) => sum + s.length, 0));
   const tail = W * 0.13, load = joint.applied?.load, shear = joint.applied?.shear, last = steps[steps.length - 1];
-  const inn = (report.adherends.load_in ?? "load in"), out = (report.adherends.load_out ?? "load out");
+  const inn = (report.adherends.load_in ?? (joint.doubler ? "part under the doubler" : "load in")), out = (report.adherends.load_out ?? (joint.doubler ? "doubler" : "load out"));
   const outline = (side: "in" | "out") => { // one outline for each part, stepping where its thickness does, running on past the bond where the load is
     const y = (s: Whole) => (side === "in" ? middle + 2 + T(s.load_in_thickness) : middle - 2 - T(s.load_out_thickness)), base = side === "in" ? middle + 2 : middle - 2;
-    const from = side === "in" ? L - tail : L, to = side === "in" ? R : R + tail;
-    const edge = steps.flatMap((s, k) => [[side === "in" && !k ? from : X(starts[k]), y(s)], [side === "out" && k === steps.length - 1 ? to : X(starts[k] + s.length), y(s)]]);
+    const from = side === "in" ? L - tail : L, to = side === "in" ? (joint.doubler ? R + tail : R) : joint.doubler ? R : R + tail;
+    const edge = steps.flatMap((s, k) => [[side === "in" && !k ? from : X(starts[k]), y(s)], [k === steps.length - 1 ? to : X(starts[k] + s.length), y(s)]]);
     return `M${from} ${base}${edge.map(([x, at]) => `L${x.toFixed(1)} ${at.toFixed(1)}`).join("")}L${to} ${base}Z`;
   };
   const arrow = (x: number, y: number, way: 1 | -1) => <path d={`M${x} ${y}h${way * 26}m${way * -7} -4l${way * 7} 4l${way * -7} 4`} className="ac-arrow" />;
-  const yIn = middle + 2 + T(steps[0].load_in_thickness) / 2, yOut = middle - 2 - T(last.load_out_thickness) / 2, pull = load === undefined || load >= 0;
+  const yIn = middle + 2 + T(steps[0].load_in_thickness) / 2, yOut = joint.doubler ? middle + 2 + T(last.load_in_thickness) / 2 : middle - 2 - T(last.load_out_thickness) / 2, pull = load === undefined || load >= 0;
   const lengths = steps.length <= 6 && steps.every((s) => X(s.length) - X(0) > 34);
   const glue = joint.adhesives.length === 1 && typeof joint.adhesives[0].thickness === "number" ? `adhesive ${shown(joint.adhesives[0].thickness, 6)} ${unit.length}` : `${joint.adhesives.length} adhesives, each on its own`;
   const beside = R + 13 + glue.length * 6.4 <= W; // else under the plate's end, clear of it
@@ -58,7 +58,7 @@ export function JointSketch({ joint, report, tall = 1, testId = "joint-sketch" }
         {beside ? <text x={R + 13} y={middle + 38}>{glue}</text> : <text x={W} y={middle + deep + 20} textAnchor="end">{glue}</text>}
         {steps.map((s, k) => <path key={k} d={`M${X(starts[k]).toFixed(1)} ${H - 41}v10M${X(starts[k] + s.length).toFixed(1)} ${H - 41}v10M${X(starts[k]).toFixed(1)} ${H - 36}H${X(starts[k] + s.length).toFixed(1)}`} className="ac-size" />)}
         {lengths && !one ? steps.map((s, k) => <text key={k} x={X(starts[k] + s.length / 2)} y={H - 18} textAnchor="middle">{shown(s.length, 6)}</text>) : null}
-        <text x={(L + R) / 2} y={H - (lengths && !one ? 3 : 16)} textAnchor="middle" className="ac-strong">{one ? `overlap ${shown(total)} ${unit.length}` : `${steps.length} steps, ${shown(total)} ${unit.length} in all`}</text>
+        <text x={(L + R) / 2} y={H - (lengths && !one ? 3 : 16)} textAnchor="middle" className="ac-strong">{one ? `${joint.doubler ? "doubler" : "overlap"} ${shown(total)} ${unit.length}` : `${steps.length} steps, ${shown(total)} ${unit.length} in all`}</text>
         {shear ? <text x={W - 6} y={14} textAnchor="end">in-plane shear {shown(Math.abs(shear))}</text> : null}
       </svg>
     </div>
@@ -72,10 +72,10 @@ function DoubleSketch({ joint, report, steps, W, H, L, R, X, starts, tail, deep,
   const unit = JOINT_UNIT_LABELS[joint.units], one = steps.length === 1, C = deep + 36, G = 4, inside = joint.middle === "load_in";
   const mid = (s: Whole) => (inside ? s.load_in_thickness : s.load_out_thickness), out = (s: Whole) => (inside ? s.load_out_thickness : s.load_in_thickness);
   const per = deep / Math.max(...steps.map((s) => mid(s) / 2 + out(s))), M = (s: Whole) => Math.max(3, (mid(s) / 2) * per), O = (s: Whole) => Math.max(5, out(s) * per);
-  const inner = report.adherends[inside ? "load_in" : "load_out"] ?? "middle part", outer = report.adherends[inside ? "load_out" : "load_in"] ?? "outer part";
+  const inner = report.adherends[inside ? "load_in" : "load_out"] ?? "middle part", outer = report.adherends[inside ? "load_out" : "load_in"] ?? (joint.doubler ? "doubler" : "outer part");
   const load = joint.applied?.load, pull = load === undefined || load >= 0, shear = joint.applied?.shear;
   // the load-in part runs on past the bond at its start, the load-out one at its end
-  const run = (loadIn: boolean, k: number): [number, number] => [loadIn && !k ? L - tail : X(starts[k]), !loadIn && k === steps.length - 1 ? R + tail : X(starts[k] + steps[k].length)];
+  const run = (loadIn: boolean, k: number): [number, number] => [loadIn && !k ? L - tail : X(starts[k]), loadIn === !!joint.doubler && k === steps.length - 1 ? R + tail : X(starts[k] + steps[k].length)];
   const strip = (loadIn: boolean, low: (s: Whole) => number, high: (s: Whole) => number) => { // the way along one face and back along the other
     const go = steps.flatMap((s, k) => run(loadIn, k).map((x): [number, number] => [x, high(s)])), back = steps.flatMap((s, k) => run(loadIn, k).map((x): [number, number] => [x, low(s)])).reverse();
     return `M${[...go, ...back].map(([x, y]) => `${x.toFixed(1)} ${y.toFixed(1)}`).join("L")}Z`;
@@ -85,18 +85,18 @@ function DoubleSketch({ joint, report, steps, W, H, L, R, X, starts, tail, deep,
   const free = inside ? atEnd : atStart, away = C + M(free) + G + O(free) / 2, near = 2 * C - away, outX = inside ? right : left, inX = inside ? left : right, wayIn = (inside === pull ? -1 : 1) as 1 | -1;
   const label = (name: string, t: number) => `${name}${one ? ` ${shown(t, 6)} ${unit.length}` : ""}`, room = R - L + tail - 14;
   const deepest = Math.max(...steps.map((s) => M(s) + G + O(s))), fits = Math.min(...steps.map((s) => Math.min(2 * M(s), O(s)))) >= 15, dark = inside ? "#0d0d0d" : "#fff", light = inside ? "#fff" : "#0d0d0d";
-  const outMid = ((inside ? L : L - tail) + (inside ? R + tail : R)) / 2, inMid = ((inside ? L - tail : L) + (inside ? R : R + tail)) / 2;
+  const outMid = joint.doubler ? (L + R) / 2 : ((inside ? L : L - tail) + (inside ? R + tail : R)) / 2, inMid = ((inside ? L - tail : L) + (inside ? R : R + tail)) / 2;
   return (
     <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} role="img" data-testid={testId} data-double="true"
-      aria-label={`How the joint was read, from its side: a double lap, ${inner} between two of ${outer}, bonded over ${shown(total)} ${unit.length} on both faces${one ? "" : ` in ${steps.length} steps`}`}>
+      aria-label={`How the joint was read, from its side: ${joint.doubler ? `${inner} with a doubler on each face` : `a double lap, ${inner} between two of ${outer}`}, bonded over ${shown(total)} ${unit.length} on both faces${one ? "" : ` in ${steps.length} steps`}`}>
       <path d={strip(inside, (s) => C - M(s), (s) => C + M(s))} fill={inside ? LOAD_IN : LOAD_OUT} data-part="middle" />
       {([1, -1] as const).map((up) => <g key={up}>
         <path d={strip(!inside, (s) => C + up * (M(s) + G), (s) => C + up * (M(s) + G + O(s)))} fill={inside ? LOAD_OUT : LOAD_IN} data-part="outer" />
         {steps.map((s, k) => <rect key={k} x={X(starts[k])} width={X(starts[k] + s.length) - X(starts[k])} y={up > 0 ? C + M(s) : C - M(s) - G} height={G} fill={GLUE} />)}
       </g>)}
-      {load ? <>{arrow(inX, C, wayIn)}{arrow(outX, near, -wayIn as 1 | -1)}{arrow(outX, away, -wayIn as 1 | -1)}
+      {load ? <>{arrow(inX, C, wayIn)}{joint.doubler ? arrow(outX, C, -wayIn as 1 | -1) : <>{arrow(outX, near, -wayIn as 1 | -1)}{arrow(outX, away, -wayIn as 1 | -1)}</>}
         <text x={inside ? L - tail - 19 : R + tail + 19} y={C + 20} textAnchor="middle">{shown(Math.abs(load))}</text>
-        {typeof report.load_each === "number" ? <text x={inside ? Math.min(R + tail + 19, W - 30) : Math.max(L - tail - 19, 30)} y={C + 4} textAnchor="middle">{shown(Math.abs(report.load_each))} each</text> : null}</> : null}
+        {joint.doubler ? <text x={R + tail + 19} y={C + 20} textAnchor="middle">{shown(Math.abs(load))}</text> : typeof report.load_each === "number" ? <text x={inside ? Math.min(R + tail + 19, W - 30) : Math.max(L - tail - 19, 30)} y={C + 4} textAnchor="middle">{shown(Math.abs(report.load_each))} each</text> : null}</> : null}
       {fits ? <><text x={inMid} y={C + 4} textAnchor="middle" style={{ fill: light }}>{words(label(inner, mid(steps[0])), room)}</text>
         {[near, away].map((y) => <text key={y} x={outMid} y={y + 4} textAnchor="middle" style={{ fill: dark }}>{words(label(outer, out(steps[0])), room)}</text>)}</>
         : <><text x={inside ? L : L - tail} y={C - deepest - 12} className="ac-strong">{words(label(`two of ${outer}`, out(steps[0])), R - L + tail)}</text>
@@ -105,7 +105,7 @@ function DoubleSketch({ joint, report, steps, W, H, L, R, X, starts, tail, deep,
       <text x={Math.min(R + 8, W - glue.length * 6.4)} y={C - deepest - 12}>{glue}</text>
       {steps.map((s, k) => <path key={k} d={`M${X(starts[k]).toFixed(1)} ${H - 41}v10M${X(starts[k] + s.length).toFixed(1)} ${H - 41}v10M${X(starts[k]).toFixed(1)} ${H - 36}H${X(starts[k] + s.length).toFixed(1)}`} className="ac-size" />)}
       {lengths && !one ? steps.map((s, k) => <text key={k} x={X(starts[k] + s.length / 2)} y={H - 18} textAnchor="middle">{shown(s.length, 6)}</text>) : null}
-      <text x={(L + R) / 2} y={H - (lengths && !one ? 3 : 16)} textAnchor="middle" className="ac-strong">{one ? `overlap ${shown(total)} ${unit.length}` : `${steps.length} steps, ${shown(total)} ${unit.length} in all`}</text>
+      <text x={(L + R) / 2} y={H - (lengths && !one ? 3 : 16)} textAnchor="middle" className="ac-strong">{one ? `${joint.doubler ? "doubler" : "overlap"} ${shown(total)} ${unit.length}` : `${steps.length} steps, ${shown(total)} ${unit.length} in all`}</text>
       {shear ? <text x={W - 6} y={14} textAnchor="end">in-plane shear {shown(Math.abs(shear))}</text> : null}
     </svg>
   );

@@ -1,0 +1,796 @@
+{
+ "stated": {
+  "plan": {
+   "id": "5d1f2c3a-7777-4888-9999-000000000001",
+   "kind": "joint",
+   "project": null,
+   "ask": "A 2.5 mm aluminium panel, 72 GPa, runs on unbroken under a bonded reinforcing strip of the same metal, 1.6 mm thick and 90 mm long. The paste is 0.2 mm thick, G 900 MPa. The panel carries 220 N/mm. How much of that goes into the strip?",
+   "state": "proposed",
+   "steps": [
+    {
+     "n": 1,
+     "role": "Setup",
+     "tool": "describe",
+     "line": "State the joint: in mm-MPa (mm, MPa, N/mm); the load-out adherend is a doubler: it ends at both ends of the bond, and the load-in one runs on past both; the adherend that runs on: “aluminium panel”, 72 GPa (72000 MPa); the doubler: “reinforcing strip”, 72 GPa (72000 MPa); step 1: 90 mm long, adherend 2.5 mm, doubler 1.6 mm; adhesive 1: 0.2 mm thick, shear modulus 900 MPa; the load 220 N/mm",
+     "quote": "A 2.5 mm aluminium panel, 72 GPa, runs on unbroken under a bonded reinforcing strip of the same metal, 1.6 mm thick and 90 mm long. The paste is 0.2 mm thick, G 900 MPa. The panel carries 220 N/mm.",
+     "regions": [],
+     "change": {
+      "action": "describe",
+      "stated": [
+       {
+        "path": "units",
+        "value": "mm-MPa",
+        "unit": null
+       },
+       {
+        "path": "doubler",
+        "value": "load_out",
+        "unit": null
+       },
+       {
+        "path": "adherends.load_in.name",
+        "value": "aluminium panel",
+        "unit": null
+       },
+       {
+        "path": "adherends.load_out.name",
+        "value": "reinforcing strip",
+        "unit": null
+       },
+       {
+        "path": "adherends.load_in.modulus",
+        "value": 72.0,
+        "unit": "GPa"
+       },
+       {
+        "path": "adherends.load_out.modulus",
+        "value": 72.0,
+        "unit": "GPa"
+       },
+       {
+        "path": "steps.1.length",
+        "value": 90.0,
+        "unit": "mm"
+       },
+       {
+        "path": "steps.1.load_in_thickness",
+        "value": 2.5,
+        "unit": "mm"
+       },
+       {
+        "path": "steps.1.load_out_thickness",
+        "value": 1.6,
+        "unit": "mm"
+       },
+       {
+        "path": "adhesives.1.thickness",
+        "value": 0.2,
+        "unit": "mm"
+       },
+       {
+        "path": "adhesives.1.shear_modulus",
+        "value": 900.0,
+        "unit": "MPa"
+       },
+       {
+        "path": "applied.load",
+        "value": 220.0,
+        "unit": "N/mm"
+       }
+      ],
+      "whole": true
+     },
+     "question": null,
+     "state": "planned",
+     "note": null
+    },
+    {
+     "n": 2,
+     "role": "Report",
+     "tool": "answer",
+     "line": "Answer: how much of that goes into the strip? (read as: the load each step passes)",
+     "quote": "How much of that goes into the strip?",
+     "regions": [],
+     "change": {
+      "asks": "steps",
+      "form": "comparison"
+     },
+     "question": "How much of that goes into the strip?",
+     "state": "planned",
+     "note": null
+    }
+   ],
+   "done": [
+    "State the joint: in mm-MPa (mm, MPa, N/mm); the load-out adherend is a doubler: it ends at both ends of the bond, and the load-in one runs on past both; the adherend that runs on: “aluminium panel”, 72 GPa (72000 MPa); the doubler: “reinforcing strip”, 72 GPa (72000 MPa); step 1: 90 mm long, adherend 2.5 mm, doubler 1.6 mm; adhesive 1: 0.2 mm thick, shear modulus 900 MPa; the load 220 N/mm"
+   ],
+   "base": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+   "question": null,
+   "unread": [],
+   "reason": null,
+   "writer": "anthropic",
+   "model": "claude-opus-5-5",
+   "job": null,
+   "version": null,
+   "requests_left": 29,
+   "created_at": "2026-11-26T09:00:00+00:00",
+   "approved_at": null,
+   "withheld": false,
+   "run_id": "5d1f2c3a-7777-4888-9999-000000000002",
+   "cases": [],
+   "case": null
+  },
+  "approved": {
+   "plan": {
+    "id": "5d1f2c3a-7777-4888-9999-000000000001",
+    "kind": "joint",
+    "project": null,
+    "ask": "A 2.5 mm aluminium panel, 72 GPa, runs on unbroken under a bonded reinforcing strip of the same metal, 1.6 mm thick and 90 mm long. The paste is 0.2 mm thick, G 900 MPa. The panel carries 220 N/mm. How much of that goes into the strip?",
+    "state": "running",
+    "steps": [
+     {
+      "n": 1,
+      "role": "Setup",
+      "tool": "describe",
+      "line": "State the joint: in mm-MPa (mm, MPa, N/mm); the load-out adherend is a doubler: it ends at both ends of the bond, and the load-in one runs on past both; the adherend that runs on: “aluminium panel”, 72 GPa (72000 MPa); the doubler: “reinforcing strip”, 72 GPa (72000 MPa); step 1: 90 mm long, adherend 2.5 mm, doubler 1.6 mm; adhesive 1: 0.2 mm thick, shear modulus 900 MPa; the load 220 N/mm",
+      "quote": "A 2.5 mm aluminium panel, 72 GPa, runs on unbroken under a bonded reinforcing strip of the same metal, 1.6 mm thick and 90 mm long. The paste is 0.2 mm thick, G 900 MPa. The panel carries 220 N/mm.",
+      "regions": [],
+      "change": {
+       "whole": true,
+       "action": "describe",
+       "stated": [
+        {
+         "path": "units",
+         "unit": null,
+         "value": "mm-MPa"
+        },
+        {
+         "path": "doubler",
+         "unit": null,
+         "value": "load_out"
+        },
+        {
+         "path": "adherends.load_in.name",
+         "unit": null,
+         "value": "aluminium panel"
+        },
+        {
+         "path": "adherends.load_out.name",
+         "unit": null,
+         "value": "reinforcing strip"
+        },
+        {
+         "path": "adherends.load_in.modulus",
+         "unit": "GPa",
+         "value": 72.0
+        },
+        {
+         "path": "adherends.load_out.modulus",
+         "unit": "GPa",
+         "value": 72.0
+        },
+        {
+         "path": "steps.1.length",
+         "unit": "mm",
+         "value": 90.0
+        },
+        {
+         "path": "steps.1.load_in_thickness",
+         "unit": "mm",
+         "value": 2.5
+        },
+        {
+         "path": "steps.1.load_out_thickness",
+         "unit": "mm",
+         "value": 1.6
+        },
+        {
+         "path": "adhesives.1.thickness",
+         "unit": "mm",
+         "value": 0.2
+        },
+        {
+         "path": "adhesives.1.shear_modulus",
+         "unit": "MPa",
+         "value": 900.0
+        },
+        {
+         "path": "applied.load",
+         "unit": "N/mm",
+         "value": 220.0
+        }
+       ]
+      },
+      "question": null,
+      "state": "done",
+      "note": null
+     },
+     {
+      "n": 2,
+      "role": "Report",
+      "tool": "answer",
+      "line": "Answer: how much of that goes into the strip? (read as: the load each step passes)",
+      "quote": "How much of that goes into the strip?",
+      "regions": [],
+      "change": {
+       "asks": "steps",
+       "form": "comparison"
+      },
+      "question": "How much of that goes into the strip?",
+      "state": "planned",
+      "note": null
+     }
+    ],
+    "done": [
+     "State the joint: in mm-MPa (mm, MPa, N/mm); the load-out adherend is a doubler: it ends at both ends of the bond, and the load-in one runs on past both; the adherend that runs on: “aluminium panel”, 72 GPa (72000 MPa); the doubler: “reinforcing strip”, 72 GPa (72000 MPa); step 1: 90 mm long, adherend 2.5 mm, doubler 1.6 mm; adhesive 1: 0.2 mm thick, shear modulus 900 MPa; the load 220 N/mm"
+    ],
+    "base": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+    "question": null,
+    "unread": [],
+    "reason": null,
+    "writer": "anthropic",
+    "model": "claude-opus-5-5",
+    "job": null,
+    "version": null,
+    "requests_left": 29,
+    "created_at": "2026-11-26T09:00:00+00:00",
+    "approved_at": "2026-11-26T09:00:00+00:00",
+    "withheld": false,
+    "run_id": null,
+    "cases": [],
+    "case": null
+   },
+   "joint": {
+    "units": "mm-MPa",
+    "adherends": {
+     "load_in": {
+      "name": "aluminium panel",
+      "modulus": 72000.0
+     },
+     "load_out": {
+      "name": "reinforcing strip",
+      "modulus": 72000.0
+     }
+    },
+    "steps": [
+     {
+      "length": 90.0,
+      "load_in_thickness": 2.5,
+      "load_out_thickness": 1.6
+     }
+    ],
+    "adhesives": [
+     {
+      "thickness": 0.2,
+      "shear_modulus": 900.0
+     }
+    ],
+    "doubler": "load_out",
+    "applied": {
+     "load": 220.0
+    }
+   },
+   "report": {
+    "units": {
+     "force": "N/mm",
+     "stress": "MPa",
+     "length": "mm",
+     "modulus": "MPa"
+    },
+    "adherends": {
+     "load_in": "aluminium panel",
+     "load_out": "reinforcing strip"
+    },
+    "doubler": "load_out",
+    "length": 90.0,
+    "divisions": 1,
+    "axis": {
+     "from": "load_in",
+     "offset": 0.0
+    },
+    "width": null,
+    "total": null,
+    "adhesives": [
+     {
+      "name": null,
+      "at_load": {
+       "load": 220.0,
+       "doubler_load": {
+        "load": 85.85171639796033,
+        "step": 1,
+        "x": 45.0,
+        "at": 45.0
+       },
+       "transfer_lengths": [
+        3.950918386598359
+       ],
+       "peak_shear": {
+        "value": 21.730051120730984,
+        "step": 1,
+        "end": "start",
+        "x": 0.0,
+        "at": 0.0
+       },
+       "stations": [
+        {
+         "x": 0.0,
+         "at": 0.0,
+         "step": 1,
+         "fraction": 0.0,
+         "shear": 21.730051120730984
+        },
+        {
+         "x": 90.0,
+         "at": 90.0,
+         "step": 1,
+         "fraction": 1.0,
+         "shear": -21.730051120730984
+        }
+       ],
+       "boundaries": [
+        {
+         "x": 0.0,
+         "at": 0.0,
+         "load_in_force": 220.0,
+         "load_out_force": 0.0
+        },
+        {
+         "x": 90.0,
+         "at": 90.0,
+         "load_in_force": 220.0,
+         "load_out_force": 0.0
+        }
+       ],
+       "places": [],
+       "curve": [
+        {
+         "x": 0.0,
+         "shear": 21.730051120730984,
+         "load_in_force": 220.0,
+         "load_out_force": 0.0
+        },
+        {
+         "x": 1.25,
+         "shear": 15.836446280978294,
+         "load_in_force": 196.71484828345115,
+         "load_out_force": 23.285151716548857
+        },
+        {
+         "x": 2.5,
+         "shear": 11.541299621980357,
+         "load_in_force": 179.74507438649727,
+         "load_out_force": 40.25492561350275
+        },
+        {
+         "x": 3.75,
+         "shear": 8.411078759463328,
+         "load_in_force": 167.37782724205712,
+         "load_out_force": 52.622172757942856
+        },
+        {
+         "x": 5.0,
+         "shear": 6.1298335707491916,
+         "load_in_force": 158.36481370274785,
+         "load_out_force": 61.63518629725213
+        },
+        {
+         "x": 6.249999999999999,
+         "shear": 4.467305639933861,
+         "load_in_force": 151.79630156163688,
+         "load_out_force": 68.20369843836312
+        },
+        {
+         "x": 7.5,
+         "shear": 3.2556870305274086,
+         "load_in_force": 147.009295359954,
+         "load_out_force": 72.99070464004599
+        },
+        {
+         "x": 8.75,
+         "shear": 2.3726825227691593,
+         "load_in_force": 143.52061666936757,
+         "load_out_force": 76.47938333063244
+        },
+        {
+         "x": 10.0,
+         "shear": 1.7291656956157133,
+         "load_in_force": 140.978134279753,
+         "load_out_force": 79.021865720247
+        },
+        {
+         "x": 11.25,
+         "shear": 1.2601829149899542,
+         "load_in_force": 139.12522169151583,
+         "load_out_force": 80.8747783084842
+        },
+        {
+         "x": 12.499999999999998,
+         "shear": 0.9183972121664571,
+         "load_in_force": 137.77485441492252,
+         "load_out_force": 82.2251455850775
+        },
+        {
+         "x": 13.75,
+         "shear": 0.6693103074775596,
+         "load_in_force": 136.79073257675685,
+         "load_out_force": 83.20926742324316
+        },
+        {
+         "x": 15.0,
+         "shear": 0.48778051234903225,
+         "load_in_force": 136.07352343688473,
+         "load_out_force": 83.92647656311529
+        },
+        {
+         "x": 16.25,
+         "shear": 0.355485042683634,
+         "load_in_force": 135.55083519751264,
+         "load_out_force": 84.44916480248736
+        },
+        {
+         "x": 17.5,
+         "shear": 0.2590706011562289,
+         "load_in_force": 135.16991010747694,
+         "load_out_force": 84.83008989252308
+        },
+        {
+         "x": 18.75,
+         "shear": 0.1888055566882276,
+         "load_in_force": 134.8922993370579,
+         "load_out_force": 85.10770066294211
+        },
+        {
+         "x": 20.0,
+         "shear": 0.13759767828549108,
+         "load_in_force": 134.6899821296307,
+         "load_out_force": 85.31001787036932
+        },
+        {
+         "x": 21.25,
+         "shear": 0.10027827780298613,
+         "load_in_force": 134.54253751513787,
+         "load_out_force": 85.45746248486212
+        },
+        {
+         "x": 22.5,
+         "shear": 0.07308050629343522,
+         "load_in_force": 134.43508311112691,
+         "load_out_force": 85.56491688887311
+        },
+        {
+         "x": 23.75,
+         "shear": 0.053259145568591085,
+         "load_in_force": 134.35677296339165,
+         "load_out_force": 85.64322703660835
+        },
+        {
+         "x": 24.999999999999996,
+         "shear": 0.038813518478910895,
+         "load_in_force": 134.2997028051502,
+         "load_out_force": 85.7002971948498
+        },
+        {
+         "x": 26.25,
+         "shear": 0.028285549747407282,
+         "load_in_force": 134.25811223664493,
+         "load_out_force": 85.74188776335507
+        },
+        {
+         "x": 27.5,
+         "shear": 0.020612594545371822,
+         "load_in_force": 134.22780329683772,
+         "load_out_force": 85.77219670316227
+        },
+        {
+         "x": 28.749999999999996,
+         "shear": 0.015020180002082857,
+         "load_in_force": 134.20571674049617,
+         "load_out_force": 85.79428325950384
+        },
+        {
+         "x": 30.0,
+         "shear": 0.010943833468924158,
+         "load_in_force": 134.1896232520248,
+         "load_out_force": 85.81037674797518
+        },
+        {
+         "x": 31.25,
+         "shear": 0.007972107241788994,
+         "load_in_force": 134.1778984285844,
+         "load_out_force": 85.82210157141563
+        },
+        {
+         "x": 32.5,
+         "shear": 0.005805048918828623,
+         "load_in_force": 134.16935882032675,
+         "load_out_force": 85.83064117967328
+        },
+        {
+         "x": 33.74999999999999,
+         "shear": 0.004223925582123884,
+         "load_in_force": 134.1631424784006,
+         "load_out_force": 85.8368575215994
+        },
+        {
+         "x": 35.0,
+         "shear": 0.0030691459011769886,
+         "load_in_force": 134.15862195379188,
+         "load_out_force": 85.84137804620812
+        },
+        {
+         "x": 36.25,
+         "shear": 0.0022241517167122765,
+         "load_in_force": 134.15534096550076,
+         "load_out_force": 85.84465903449924
+        },
+        {
+         "x": 37.5,
+         "shear": 0.0016036531952100751,
+         "load_in_force": 134.1529683456325,
+         "load_out_force": 85.84703165436748
+        },
+        {
+         "x": 38.75,
+         "shear": 0.001145020064686146,
+         "load_in_force": 134.15126461283063,
+         "load_out_force": 85.84873538716938
+        },
+        {
+         "x": 40.0,
+         "shear": 0.0008019600025799899,
+         "load_in_force": 134.15005780012805,
+         "load_out_force": 85.84994219987195
+        },
+        {
+         "x": 41.24999999999999,
+         "shear": 0.0005398461012486696,
+         "load_in_force": 134.14922609739122,
+         "load_out_force": 85.85077390260878
+        },
+        {
+         "x": 42.5,
+         "shear": 0.00033222178688522257,
+         "load_in_force": 134.14868555636434,
+         "load_out_force": 85.85131444363567
+        },
+        {
+         "x": 43.74999999999999,
+         "shear": 0.0001581304144236173,
+         "load_in_force": 134.1483816173178,
+         "load_out_force": 85.8516183826822
+        },
+        {
+         "x": 45.0,
+         "shear": 0.0,
+         "load_in_force": 134.14828360203967,
+         "load_out_force": 85.85171639796033
+        },
+        {
+         "x": 46.25,
+         "shear": -0.0001581304144236173,
+         "load_in_force": 134.1483816173178,
+         "load_out_force": 85.8516183826822
+        },
+        {
+         "x": 47.5,
+         "shear": -0.0003322217868852236,
+         "load_in_force": 134.14868555636434,
+         "load_out_force": 85.85131444363567
+        },
+        {
+         "x": 48.74999999999999,
+         "shear": -0.0005398461012486684,
+         "load_in_force": 134.14922609739122,
+         "load_out_force": 85.85077390260878
+        },
+        {
+         "x": 49.99999999999999,
+         "shear": -0.0008019600025799899,
+         "load_in_force": 134.15005780012805,
+         "load_out_force": 85.84994219987195
+        },
+        {
+         "x": 51.24999999999999,
+         "shear": -0.001145020064686146,
+         "load_in_force": 134.15126461283063,
+         "load_out_force": 85.84873538716938
+        },
+        {
+         "x": 52.5,
+         "shear": -0.0016036531952100751,
+         "load_in_force": 134.1529683456325,
+         "load_out_force": 85.84703165436748
+        },
+        {
+         "x": 53.74999999999999,
+         "shear": -0.0022241517167122726,
+         "load_in_force": 134.15534096550076,
+         "load_out_force": 85.84465903449924
+        },
+        {
+         "x": 55.0,
+         "shear": -0.0030691459011769943,
+         "load_in_force": 134.15862195379188,
+         "load_out_force": 85.84137804620812
+        },
+        {
+         "x": 56.24999999999999,
+         "shear": -0.004223925582123876,
+         "load_in_force": 134.1631424784006,
+         "load_out_force": 85.8368575215994
+        },
+        {
+         "x": 57.49999999999999,
+         "shear": -0.005805048918828623,
+         "load_in_force": 134.16935882032675,
+         "load_out_force": 85.83064117967328
+        },
+        {
+         "x": 58.74999999999999,
+         "shear": -0.007972107241788994,
+         "load_in_force": 134.1778984285844,
+         "load_out_force": 85.82210157141563
+        },
+        {
+         "x": 60.0,
+         "shear": -0.01094383346892419,
+         "load_in_force": 134.1896232520248,
+         "load_out_force": 85.81037674797518
+        },
+        {
+         "x": 61.25,
+         "shear": -0.015020180002082857,
+         "load_in_force": 134.20571674049617,
+         "load_out_force": 85.79428325950384
+        },
+        {
+         "x": 62.5,
+         "shear": -0.020612594545371843,
+         "load_in_force": 134.22780329683772,
+         "load_out_force": 85.77219670316227
+        },
+        {
+         "x": 63.75,
+         "shear": -0.02828554974740731,
+         "load_in_force": 134.25811223664493,
+         "load_out_force": 85.74188776335507
+        },
+        {
+         "x": 65.0,
+         "shear": -0.03881351847891094,
+         "load_in_force": 134.2997028051502,
+         "load_out_force": 85.7002971948498
+        },
+        {
+         "x": 66.24999999999999,
+         "shear": -0.05325914556859099,
+         "load_in_force": 134.35677296339165,
+         "load_out_force": 85.64322703660835
+        },
+        {
+         "x": 67.49999999999999,
+         "shear": -0.07308050629343507,
+         "load_in_force": 134.43508311112691,
+         "load_out_force": 85.56491688887311
+        },
+        {
+         "x": 68.75,
+         "shear": -0.10027827780298641,
+         "load_in_force": 134.54253751513787,
+         "load_out_force": 85.45746248486212
+        },
+        {
+         "x": 70.0,
+         "shear": -0.1375976782854914,
+         "load_in_force": 134.6899821296307,
+         "load_out_force": 85.31001787036932
+        },
+        {
+         "x": 71.24999999999999,
+         "shear": -0.1888055566882274,
+         "load_in_force": 134.8922993370579,
+         "load_out_force": 85.10770066294211
+        },
+        {
+         "x": 72.5,
+         "shear": -0.2590706011562289,
+         "load_in_force": 135.16991010747694,
+         "load_out_force": 84.83008989252308
+        },
+        {
+         "x": 73.75,
+         "shear": -0.355485042683634,
+         "load_in_force": 135.55083519751264,
+         "load_out_force": 84.44916480248736
+        },
+        {
+         "x": 75.0,
+         "shear": -0.48778051234903225,
+         "load_in_force": 136.07352343688473,
+         "load_out_force": 83.92647656311529
+        },
+        {
+         "x": 76.25,
+         "shear": -0.6693103074775596,
+         "load_in_force": 136.79073257675685,
+         "load_out_force": 83.20926742324316
+        },
+        {
+         "x": 77.5,
+         "shear": -0.9183972121664571,
+         "load_in_force": 137.77485441492252,
+         "load_out_force": 82.2251455850775
+        },
+        {
+         "x": 78.75,
+         "shear": -1.2601829149899542,
+         "load_in_force": 139.12522169151583,
+         "load_out_force": 80.8747783084842
+        },
+        {
+         "x": 80.0,
+         "shear": -1.7291656956157162,
+         "load_in_force": 140.978134279753,
+         "load_out_force": 79.021865720247
+        },
+        {
+         "x": 81.24999999999999,
+         "shear": -2.372682522769155,
+         "load_in_force": 143.52061666936757,
+         "load_out_force": 76.47938333063244
+        },
+        {
+         "x": 82.49999999999999,
+         "shear": -3.255687030527403,
+         "load_in_force": 147.009295359954,
+         "load_out_force": 72.99070464004599
+        },
+        {
+         "x": 83.74999999999999,
+         "shear": -4.467305639933853,
+         "load_in_force": 151.79630156163688,
+         "load_out_force": 68.20369843836312
+        },
+        {
+         "x": 85.0,
+         "shear": -6.129833570749203,
+         "load_in_force": 158.36481370274785,
+         "load_out_force": 61.63518629725213
+        },
+        {
+         "x": 86.24999999999999,
+         "shear": -8.411078759463328,
+         "load_in_force": 167.3778272420572,
+         "load_out_force": 52.62217275794279
+        },
+        {
+         "x": 87.49999999999999,
+         "shear": -11.541299621980357,
+         "load_in_force": 179.74507438649727,
+         "load_out_force": 40.25492561350275
+        },
+        {
+         "x": 88.75,
+         "shear": -15.836446280978294,
+         "load_in_force": 196.71484828345126,
+         "load_out_force": 23.28515171654874
+        },
+        {
+         "x": 90.0,
+         "shear": -21.730051120730984,
+         "load_in_force": 220.0,
+         "load_out_force": 0.0
+        }
+       ]
+      },
+      "elastic_limit_load": null,
+      "elastic_limit_total": null,
+      "reserve": null,
+      "at_limit": null,
+      "above_lowest": null
+     }
+    ]
+   },
+   "run_id": "5d1f2c3a-7777-4888-9999-000000000003"
+  }
+ }
+}

@@ -1120,6 +1120,38 @@ A lap may instead end at a plane of symmetry that both adherends cross, as under
 
 For one step of length $`L`$ this gives $`N(L) = P\,(1 - 1/\cosh\lambda L)`$ and $`\tau(0) = P\,\lambda\tanh\lambda L`$: the outer adherend never takes more than its share $`P`$, and takes all of it only when the step is long.
 
+A doubler is bonded to an adherend that is not cut: the inner adherend runs on past both ends of the bond, and the outer one, the doubler, ends at both (ADR-0130 amendment 8). Such a bond is computed by `with_doubler`. The equation is the same, and only the force at the far end changes: the doubler's tip is free there too, and the inner adherend carries the whole load at each end,
+
+```math
+N_0 = 0, \qquad N_m = 0
+```
+
+The bond passes load into the doubler over one end and back out of it over the other, with the shear stress opposite in sense at the two. For one step of length $`L`$
+
+```math
+N(x) = P\left(1 - \frac{\cosh\lambda x}{\cosh(\lambda L / 2)}\right), \qquad \tau(\pm L/2) = \mp P\,\lambda\tanh\frac{\lambda L}{2}
+```
+
+so the doubler takes at most its share $`P = T S_o / (S_o + S_i)`$, in its middle, and all of that only when it is long. That largest force, the load the bond passes, is computed by `taken_load` (`repair/plate_failure.py`). It is the half of a bond that ends at a plane of symmetry, stated whole, with steps that need not be alike on the two sides. The elastic limit, the yielding lap, a temperature change and the loads that break an adherend below hold with $`N_m = 0`$ in place of $`N_m = T`$.
+
+<!-- code: with_doubler, taken_load -->
+
+The solution for one step written in letters, for a joint stated with no values, is computed by `joint_formula` (`joint_formula.py`, ADR-0184 amendment 38). It writes the solution above with the end forces put in: $`N_a = 0, N_b = T`$ for a lap and $`N_a = N_b = 0`$ for a doubler. With $`N_a = 0`$ the lap's stress at the end the load comes in at and at the other is
+
+```math
+\tau = \lambda\left[\frac{T}{2}\coth\lambda c \pm \left(P - \frac{T}{2}\right)\tanh\lambda c\right]
+```
+
+so the larger is where the load comes in when $`S_o > S_i`$, and both are $`\tfrac{T\lambda}{2}\coth\lambda c`$ for like adherends. A third case is written only in letters: the anchor, whose inner adherend is pulled with $`F`$ and whose outer one is held at the same end of the bond, both free at the other. No load crosses the joint, so $`T = 0`$, $`P = 0`$ and, pulled at $`x = -c`$,
+
+```math
+N_o(x) = -N_i(x) = -F\,\frac{\sinh\lambda(c - x)}{\sinh 2\lambda c}, \qquad \tau(x) = F\lambda\,\frac{\cosh\lambda(c - x)}{\sinh 2\lambda c}, \qquad \tau_{\max} = F\lambda\coth 2\lambda c
+```
+
+at the end it is pulled and held at. With a change of temperature $`\Delta T`$, $`P`$ gains $`(\alpha_i - \alpha_o)\,\Delta T\,S_o S_i/(S_o + S_i)`$, as in the solver.
+
+<!-- code: joint_formula -->
+
 The model is linear, so the load at which the largest shear stress reaches the adhesive's shear strength $`\tau_p`$ is the applied load scaled, computed by `elastic_limit_load`. For a ductile adhesive this is where yielding starts, not failure. The load it gives does not depend on the load it is scaled from, so a joint or a repair stated with no load has one too, scaled from a unit load. The largest stress of an adherend in a step is its largest force over its thickness, the force taken at the step's ends and where $`\tau = 0`$ inside it.
 
 ```math
@@ -1243,6 +1275,8 @@ Adherends that shear through their thickness are checked in `engine/tests/test_a
 A lap after a temperature change is checked in `engine/tests/test_temperature_lap.py`: the failure loads NASA CR-112235 prints for a double lap with a thermal mismatch, seventeen of them in tension and ten in compression, to the four places printed; the force that Example 4 of NASA CR-112238 has its composite carry, in tension and in compression; the handbook's thermal shear stresses for a carbon laminate on three metals, which are 4 to 5 % above this model's; a stepped lap's equations marched from end to end in both senses, elastic and at failure; and the change and the load added with their signs. The report's compression table is matched at its long overlaps. At its short ones, where the change turns the far end's strain against the load's, the report prints up to 6 % less than this solution, which the march confirms.
 
 The load that breaks an adherend is checked in `engine/tests/test_plate_failure.py`: on stepped laps in tension and in compression, with a temperature change and without, and past the adhesive's yield, the lap's equations marched by Runge-Kutta from its start give each adherend's largest stress as its strength at the load found, within 0.1 %; on random laps a search along the whole lap finds no lower load; a published worked example, a doubler on an aluminium skin (NASA CR-112238, 1973, Example 2), breaks in the skin with the 900 lb/in through the bond its report prints; and a laminate joined by one ply of patch on each face breaks in the patch within 2 % of the load a report draws (DOT/FAA/AR-00/46, 2001, figure 59). Two and three plies of patch are not matched: the report draws loads 4 to 28 % of its own value above this model's, and its tests are 1 to 21 % above this model's. The adhesive constants it prints do not give its own drawn curves: at the shortest lap, yielded all along, they carry 1,000 lbf where the curve is at about 1,230.
+
+A doubler is checked in `engine/tests/test_doubler.py`: a stepped one's equations marched by Runge-Kutta from its first tip leave no force at its far one, elastic, past the yield and at failure, pulled and pressed, with a temperature change and without; one step is the closed form above; and the published worked example (NASA CR-112238, 1973, Example 2) gives both loads its report prints through the bond, 900 lb/in as the skin gives out and 3842 lb/in as the adhesive does.
 
 An adherend stated by its plies is checked in `engine/tests/test_ply_failure.py`: a flat laminate worked there from the plies' stiffnesses, with nothing of the engine's, finds the same first ply, mode and load within 0.1 %, in tension and in compression; plies all along the load answer as one strength does, elastic and past the yield; and the plies a step holds follow from its thickness and from the side they end at.
 

@@ -157,7 +157,7 @@ function Steps() {
   const thick = [joint.adherends.load_in, joint.adherends.load_out].every((a) => a.transverse_shear_modulus !== undefined);
   const expands = [joint.adherends.load_in, joint.adherends.load_out].every((a) => a.thermal_expansion !== undefined);
   const sheared = joint.adherends.load_in.shear_modulus !== undefined && joint.adherends.load_out.shear_modulus !== undefined;
-  const thickness = (side: "load_in" | "load_out") => (!joint.middle ? `${side === "load_in" ? "Load-in" : "Load-out"} adherend's thickness` : joint.middle === side ? "Middle adherend's thickness" : "Each outer adherend's thickness");
+  const thickness = (side: "load_in" | "load_out") => (joint.doubler ? `${side === "load_in" ? "Adherend under the doubler, its" : joint.middle ? "Each doubler's" : "Doubler's"} thickness` : !joint.middle ? `${side === "load_in" ? "Load-in" : "Load-out"} adherend's thickness` : joint.middle === side ? "Middle adherend's thickness" : "Each outer adherend's thickness");
   return (
     <>
       <p className="studio-hint">Listed from the joint&apos;s start, where the load-out adherend&apos;s tip is. A step&apos;s own modulus replaces its adherend&apos;s there.</p>
@@ -267,7 +267,15 @@ export function JointRail() {
             <option value="load_in">Load in</option>
             <option value="load_out">Load out</option>
           </select>
-          <span className="studio-hint">{joint.middle ? "One adherend between two of the other, with a bond on each face. Its thickness is the whole of it, the other's is each one's, and the load is the whole joint's." : "One adherend bonded to the other on one face."}</span>
+          <span className="studio-hint">{joint.doubler && joint.middle ? "The adherend that runs on, with a doubler on each face. Its thickness is the whole of it, and the load is the whole joint's." : joint.middle ? "One adherend between two of the other, with a bond on each face. Its thickness is the whole of it, the other's is each one's, and the load is the whole joint's." : "One adherend bonded to the other on one face."}</span>
+        </div>
+        <div className="studio-field wing-field">
+          <label htmlFor="joint-doubler">Where they end</label>
+          <select id="joint-doubler" value={joint.doubler ?? "none"} onChange={(e) => setValue("doubler", e.target.value === "none" ? undefined : e.target.value)} data-testid="joint-doubler">
+            <option value="none">Each at the bond, a lap</option>
+            <option value="load_out">Load out is a doubler</option>
+          </select>
+          <span className="studio-hint">{joint.doubler ? "The load-in adherend runs on past both ends of the doubler and carries the load at each. The steps are the whole doubler's, from one end to the other." : "The load comes in through one adherend and leaves through the other."}</span>
         </div>
         <fieldset className="ws-question">
           <legend>Load in</legend>

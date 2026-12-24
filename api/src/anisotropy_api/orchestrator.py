@@ -105,7 +105,7 @@ OPENS: dict[str, str] = {
               "steps, however the joining is said (bonded, glued, stepped onto, spliced), stated by each step's length or where it "
               "ends, each adherend's thickness there and its modulus, the adhesive's thickness, shear modulus and shear strength, "
               "and a load, and asked for the adhesive's shear stress, the load at its elastic limit or the load each adherend "
-              "carries along the joint. The joint page works it by hand on the shear-lag model. Walls of a part bonded along a lap, "
+              "carries along the joint; or the same joint stated in letters and asked for its formula or its derivation. The joint page works it by hand on the shear-lag model. Walls of a part bonded along a lap, "
               "where the part's own shape is to be drawn and solved, are worked here."),
 }
 

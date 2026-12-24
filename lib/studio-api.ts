@@ -1307,10 +1307,11 @@ export type Proposal = { key: string; label: string; value: string; unit: string
   /** Ply angles written counted from x, turned into the page's count from y, along the length (ADR-0088 amendment 9). */
   from_axis?: "x" | null };
 /** Words of the message the model proposed nothing for, and why, by name (ADR-0088 amendment 1); the page writes the sentence. The
- * last three are the server's own: `not_read` (ADR-0144 amendment 12), a step's value or unit it could not read as written, left out;
+ * last four are the server's own: `not_read` (ADR-0144 amendment 12), a step's value or unit it could not read as written, left out;
  * `past_job` (ADR-0222 amendment 8), words that lean on a past job, of which nothing is copied onto a part;
- * `not_planned` (ADR-0144 amendment 33), a result asked for that no step of the plan answers. */
-export const UNREAD_REASONS = ["not_offered", "no_value", "refers_back", "not_read", "past_job", "not_planned"] as const;
+ * `not_planned` (ADR-0144 amendment 33), a result asked for that no step of the plan answers;
+ * `check_values` (ADR-0184 amendment 39), a finite element check asked for without a value the solid needs. */
+export const UNREAD_REASONS = ["not_offered", "no_value", "refers_back", "not_read", "past_job", "not_planned", "check_values"] as const;
 /** The reason a reader gives when the person's calls to the model today reached the day's cap (ADR-0139), as the API writes it
  * (`DAILY_LIMIT_REASON` in api/src/anisotropy_api/assistant.py): the page then reads with its own patterns until midnight UTC. */
 export const DAILY_LIMIT_REASON = "the day's limit of free-text readings for this sign-in is reached";
@@ -1793,11 +1794,11 @@ export async function reportRepairPlanStep(apiBase: string, plan: string, n: num
  * that table, the server making the description with the engine and working the joint it leaves; the page answers each answer step. */
 const JOINT_PLANS = "/v1/workspace/joint-plans";
 const jointPlanOf = (apiBase: string, plan: string) => `${base(apiBase)}${JOINT_PLANS}/${encodeURIComponent(plan)}`;
-export type JointPlanApproval = { plan: Plan; joint: JointTable; report: JointReport };
+export type JointPlanApproval = { plan: Plan; joint: JointTable; report: JointReport | null /* none where the plan only wrote a formula */ };
 
 export function readJointPlanApproval(payload: unknown): JointPlanApproval {
-  if (!isObject(payload) || !isObject(payload.joint) || !isObject(payload.report) || !Array.isArray(payload.report.adhesives)) throw unreadable("the plan's approval");
-  return { plan: readPlanOutput(payload.plan), joint: payload.joint as JointTable, report: payload.report as unknown as JointReport };
+  if (!isObject(payload) || !isObject(payload.joint) || payload.report !== null && (!isObject(payload.report) || !Array.isArray(payload.report.adhesives))) throw unreadable("the plan's approval");
+  return { plan: readPlanOutput(payload.plan), joint: payload.joint as JointTable, report: payload.report as unknown as JointReport | null };
 }
 
 export async function askJointPlan(apiBase: string, ask: string, joint: JointTable, signal?: AbortSignal): Promise<Plan> {

@@ -1,5 +1,6 @@
 import { devices, expect, test, type Page } from "@playwright/test";
 import { browserOf, Conversations, LIVE, ready } from "./conversations-api";
+import { hydrated } from "./hydrated";
 import { openedInChat } from "./views";
 
 // Workspace opens on a conversation (ADR-0124 amendment 4): a question is answered in it, a message that opens some work goes on as the
@@ -96,3 +97,26 @@ test("on a phone the chat fills the screen, the earlier conversations open over 
   await expect(page.getByTestId("view-chat")).toBeInViewport();
   expect(errors).toEqual([]);
 });
+
+// a message box is in the page's prepared HTML, so it takes words before the page's programs have come: they stay (`useEarlyWords`)
+for (const path of ["/workspace", "/workspace/wing", "/workspace/part", "/workspace/cad/wing"]) {
+  test(`words typed at ${path} before the page's programs have come are still there after, and are the message's`, async ({ page }) => {
+    let arrive = () => {};
+    const typed = new Promise<void>((resolve) => { arrive = resolve; });
+    await page.route((url) => url.pathname.endsWith(".js"), async (route) => { await typed; await route.continue(); });
+    await page.route(/\/v1\//, (route) => route.fulfill({ status: 404, contentType: "application/json", body: "{}" }));
+    await page.goto(path, { waitUntil: "commit" });
+    const box = page.locator("textarea").first();
+    await box.click();
+    await page.keyboard.type("two straps are bonded");
+    await page.keyboard.press("Enter"); // too early: nothing is there to send it yet
+    arrive();
+    await hydrated(box);
+    await expect(box).toHaveValue("two straps are bonded");
+    await expect(page.locator("form:has(textarea) button[type=submit]").first()).toBeEnabled();
+    await page.waitForTimeout(500); // the renders that emptied it
+    await expect(box).toHaveValue("two straps are bonded");
+    await page.keyboard.type(" together");
+    await expect(box).toHaveValue("two straps are bonded together");
+  });
+}

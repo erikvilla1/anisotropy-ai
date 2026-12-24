@@ -188,7 +188,7 @@ def temperature_unit(text: str) -> str | None:
 
 def unit_named(text: str) -> str | None:
     """The canonical name of a unit as typed, from the engine's table and the coupon's forces; None when the text names no unit."""
-    t = _plain(text)
+    t = re.sub(r"(?<=[a-z])\.(?=$|[\s/*·-])", "", _plain(text))  # "in.", "lb./in."
     if not t or text.strip() in ("mN", "mPa"):  # a thousandth, never the million the lower case would read
         return None
     temperature = temperature_unit(t)

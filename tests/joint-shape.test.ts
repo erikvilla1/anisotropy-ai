@@ -128,3 +128,15 @@ test("the next length offered is a round one, above the overlap's", () => {
   assert.equal(longerAsk({ ...withValue(LAP, "steps.0.length", 0.5), units: "US" }), "Make the overlap 0.65 in");
   assert.equal(longerAsk(EXAMPLE_JOINT), null);
 });
+
+test("a doubler is drawn on a part that runs on past both its ends, with its thickness written over it", () => {
+  const joint = JSON.parse(readFileSync(new URL("./fixtures/joint/doubler.json", import.meta.url), "utf8")).joint as JointTable, shape = jointShape(joint, 1)!;
+  const [under, glue, over] = shape.boxes;
+  assert.deepEqual([under.part, glue.part, over.part], ["load_in", "adhesive", "load_out"]);
+  assert.ok(under.x[0] < 0 && under.x[1] > 3 && over.x[0] === 0 && over.x[1] === 3);
+  assert.equal(shapeKind(joint), "Doubler");
+  assert.ok(shape.sizes.find((s) => s.path === "steps.0.load_out_thickness")!.always);
+  assert.deepEqual(jointSizes(joint).map((s) => s.label).slice(0, 3), ["Doubler's length", "Skin", "Doubler"]);
+  const two = jointShape({ ...joint, middle: "load_in" }, 1)!;
+  assert.equal(two.boxes.filter((b) => b.part === "load_out").length, 2);
+});

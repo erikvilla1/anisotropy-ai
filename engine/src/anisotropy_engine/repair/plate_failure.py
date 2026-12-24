@@ -15,7 +15,7 @@ What the adhesive takes past its elastic limit is stated by its plastic strain. 
 limit too, and the load is what the adherend would break at were the bond to hold so (`BreakLoad.beyond`).
 
 `whole` is the load that breaks an adherend where it carries all of it: the inner one at the lap's start, the outer one at its end. No
-adhesive changes it, and no adherend takes more.
+adhesive changes it, and no adherend takes more. A doubler never carries all of it (`Step.end_share`), so it has none.
 
 An adherend's strength is one for its whole length, or one for each step in the steps' order: a laminate whose plies end from step to step
 takes a load of its own in each (`ply_failure.stack_strength`).
@@ -96,6 +96,13 @@ def _stresses(lap: StepLap | YieldingLap, side: str):
         yield k, half, "end", carried(lap.forces[k + 1]) / thickness
 
 
+def taken_load(lap: StepLap | YieldingLap) -> tuple[float, int, float]:
+    """The most the outer adherend carries anywhere (N/m, signed), the step (from 0) and x from its middle: of a doubler, what the bond
+    passes into it over one end and back out over the other."""
+    k, x, force = max(((k, x, stress * lap.steps[k].outer_thickness_m) for k, x, _, stress in _stresses(lap, "outer")), key=lambda place: abs(place[2]))
+    return force, k, x
+
+
 def worst_stress(lap: StepLap | YieldingLap, side: str, strength: Strengths) -> Stressed | None:
     """Where an adherend's stress is nearest its strength under the lap's load, the first of the places that reach it; None where no
     stress in it is of a sign whose strength is stated."""
@@ -115,7 +122,10 @@ def unstated(lap: StepLap | YieldingLap, side: str, strength: Strengths) -> bool
 
 
 def whole_load(steps: list[Step], side: str, strength: Strengths, sign: float = 1.0) -> float | None:
-    """The load (N/m, in size) that breaks an adherend where it carries all of it, None where the strength of that sign is not stated."""
+    """The load (N/m, in size) that breaks an adherend where it carries all of it, None where the strength of that sign is not stated, and
+    for a doubler, which carries only what the bond passes into it."""
+    if side == "outer" and not steps[-1].end_share:
+        return None
     most = _in_step(strength, 0 if side == "inner" else len(steps) - 1).of(sign)
     return None if most is None else most * (steps[0].inner_thickness_m if side == "inner" else steps[-1].outer_thickness_m)
 

@@ -184,6 +184,8 @@ def solid_joint(joint: Joint, adhesive: int, load_n_per_m: float, width_m: float
     """The solid model of a stated joint for one of its adhesives (counted from 0) under a load per unit width."""
     if isinstance(adhesive, bool) or not isinstance(adhesive, int) or not 0 <= adhesive < len(joint.adhesives):
         raise SolidJointError(f"The joint states {len(joint.adhesives)} adhesive(s); adhesive {adhesive!r} is not one of them")
+    if joint.doubler:  # the solid model has one cut end on each side (ADR-0231): an adherend that runs on past both ends of the bond is not built
+        raise SolidJointError("A doubler on an adherend that runs on past both its ends is worked by hand, and is not built as a solid yet")
     stated = joint.adhesives[adhesive][1]
     steps = tuple((s.length_m, s.outer_thickness_m, s.outer_modulus_pa, s.inner_thickness_m, s.inner_modulus_pa) for s in joint.steps)
     return SolidJoint(steps=steps, adhesive_shear_modulus=stated.shear_modulus_pa, adhesive_thickness_m=stated.thickness_m, load_n_per_m=load_n_per_m,

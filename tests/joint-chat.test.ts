@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { askedOf, jointAnswer, jointPlace, jointPlaceAnswer, jointPlaces, jointPositions, jointQuestion, routeJointAsk, withPlaceAsked } from "../lib/joint-chat";
-import { forcesTable, jointCheckSaid, jointHeadline, positionHead, type JointCheck } from "../lib/joint";
+import { askedOf, jointAnswer, jointPlace, jointPlaceAnswer, jointPlaces, jointPositions, jointQuestion, middleToo, routeJointAsk, withMiddle, withPlaceAsked } from "../lib/joint-chat";
+import { type JointTable, forcesTable, jointCheckSaid, jointHeadline, positionHead, type JointCheck } from "../lib/joint";
 import { shown } from "../lib/repair";
 import { JOINT_PAGE_RUNS, kindReports, kindViews, readyToAnswer, waitingWords } from "../lib/plan-kinds";
 import { readJoint, routeStart } from "../lib/work-intent";
@@ -59,7 +59,7 @@ test("a joint's plan and its approval are read as the API answers them, and only
   assert.equal(waitingWords(proposed), "The joint is described and worked by hand now: a moment. Stay on this page.");
   const approval = readJointPlanApproval(planner("joint-approve"));
   assert.equal(approval.joint.units, "US");
-  assert.equal(approval.report.adhesives.length, 1);
+  assert.equal(approval.report!.adhesives.length, 1);
   const views = kindViews(approval.plan, { approved: true, check: null, answers: { 2: { state: "done", heading: "x", more: [], note: null } } });
   assert.deepEqual(kindReports("joint", views, {}).map((r) => r.n), [2], "the description is the server's");
   assert.throws(() => readJointPlanApproval({ plan: approval.plan }), /could not be read/);
@@ -711,4 +711,23 @@ test("asked which ply fails first, the first ply is named with its angle, its wa
   // a ply with a strength not stated is not checked, and what it needs is named
   assert.ok(say("Which ply fails first?", MISSING).lines.includes("The right laminate is not checked: its ply's F2t and F6 are not stated."));
   assert.match(jointHeadline(MISSING), /the right laminate is not checked$/);
+});
+
+test("the middle of the bond is a place of its own, asked alone, with the ends, or beside the largest", () => {
+  const one: { stations?: { at?: object[] }; steps: unknown[] } = { stations: {}, steps: [{ length: 30 }] }, steps: typeof one = { stations: {}, steps: [{ length: 10 }, { length: 30 }, { length: 8 }] };
+  const at = (joint: typeof one, question: string) => withPlaceAsked(joint as unknown as JointTable, question)?.stations?.at;
+  for (const question of ["What is the shear stress at the middle of the joint?", "the shear at mid-overlap", "and its value at the middle?", "What is tau at the centre of the bond line?", "shear stress at x = L/2"])
+    assert.deepEqual(at(one, question), [{ step: 1, fraction: 0.5 }], question);
+  assert.deepEqual(at(steps, "shear at the middle of the joint"), [{ step: 2, fraction: 14 / 30 }], "half the length of every step together");
+  assert.deepEqual(at(one, "the shear at the ends and at the middle"), [{ step: 1, fraction: 0 }, { step: 1, fraction: 0.5 }, { step: 1, fraction: 1 }]);
+  for (const question of ["the shear in the middle adherend", "the shear at the middle of the plate", "the load at the middle of each step"]) assert.equal(at(one, question), undefined, question);
+  assert.deepEqual(at(steps, "the shear at the middle of step 2"), [{ step: 2, fraction: 0.5 }]);
+  // a plan's own words, and a question the page reads by itself
+  assert.equal(askedOf("What is the shear stress at the middle of the joint?", "stations"), "place");
+  assert.equal(jointQuestion("what is the shear stress at the middle of the bond?"), "place");
+  const both = "What are the largest shear stress and its value at the middle?";
+  assert.equal(askedOf(both, "peak"), "peak");
+  assert.ok(middleToo("peak", both) && !middleToo("peak", "what is the largest shear stress?") && !middleToo("limit", both));
+  const there = { kind: "answer" as const, heading: "0.4 MPa, at the middle of the bond (15 mm)", lines: ["By hand."], asks: "place" as const };
+  assert.equal(withMiddle(jointAnswer("peak", EXAMPLE.report, both), there).lines[0], "0.4 MPa, at the middle of the bond (15 mm).");
 });

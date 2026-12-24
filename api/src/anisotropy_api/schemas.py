@@ -1125,7 +1125,7 @@ class UnreadPart(Contract):
     """Words of the message the model proposed nothing for, and why, by name (ADR-0088 amendment 1). The words are the engineer's own."""
 
     quote: str
-    reason: Literal["not_offered", "no_value", "refers_back", "not_read", "past_job", "not_planned"]
+    reason: Literal["not_offered", "no_value", "refers_back", "not_read", "past_job", "not_planned", "check_values"]
 
 
 class ProposalResponse(Contract):
@@ -2399,6 +2399,7 @@ class PlanStep(Contract):
                   # stated material, point force, moment, acceleration, point read and bond of two walls, and its runs; a repair's gauge and weave
                   "material", "point_force", "moment", "acceleration", "probe", "bond_walls", "study", "cases", "buckling", "gauge", "weave",
                   "compare",  # a bonded joint worked at several values of one input (ADR-0184 amendment 32)
+                  "derive",  # a bonded joint's formula in letters (ADR-0184 amendment 38)
                   "read_statement"]  # a stated problem as read, which the engineer confirms (ADR-0233)
     line: str
     quote: str | None
@@ -2664,7 +2665,7 @@ class JointApproveOutput(Contract):
 
     plan: PlanOutput
     joint: dict[str, Any]
-    report: dict[str, Any]
+    report: dict[str, Any] | None  # none where the plan only wrote a formula and no joint is stated in values (ADR-0184 amendment 38)
     run_id: str | None = None
 
 
