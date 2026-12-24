@@ -35,6 +35,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 from decimal import Decimal, InvalidOperation, localcontext
+from functools import lru_cache
 from typing import Any
 
 from anisotropy_engine.units import INCH, LBF, UNITS
@@ -52,6 +53,7 @@ UNREAD_REASONS = ("not_offered", "no_value", "refers_back")
 # left out and its words listed, and the plan stands without it; it is no reason a model may name, so no model schema offers it.
 NOT_READ = "not_read"
 ANGLE_UNITS = {"°", "deg", "degs", "degree", "degrees"}  # as `_squash` writes them
+TEXTS_KEPT = 2048  # texts kept as `_plain` and `_squash` read them: one check of a plan reads the same sentence hundreds of times
 MAX_UNREAD = 5
 
 # The units a coupon row may be proposed in (ADR-0061): name -> (dimension, system, factor to the system's base unit). A value is converted
@@ -163,6 +165,7 @@ def _over_area(found: re.Match[str]) -> str:
     return _AREA_UNIT[(found.group(1), "mm" if length.startswith("mi") or length == "mm" else "m")]
 
 
+@lru_cache(maxsize=TEXTS_KEPT)
 def _plain(text: str) -> str:
     """Text as the guard compares it: one kind of minus and quote mark, thousands separators gone, spaces collapsed, lower case, and a
     force over an area by its unit's own name ("N/mm²" is MPa)."""
@@ -172,6 +175,7 @@ def _plain(text: str) -> str:
     return _OVER_AREA.sub(_over_area, t) if "/" in t or " per " in t else t
 
 
+@lru_cache(maxsize=TEXTS_KEPT)
 def _squash(text: str) -> str:
     return re.sub(r"\s+", "", _plain(text))
 
