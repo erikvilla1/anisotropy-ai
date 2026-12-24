@@ -1120,7 +1120,7 @@ A lap may instead end at a plane of symmetry that both adherends cross, as under
 
 For one step of length $`L`$ this gives $`N(L) = P\,(1 - 1/\cosh\lambda L)`$ and $`\tau(0) = P\,\lambda\tanh\lambda L`$: the outer adherend never takes more than its share $`P`$, and takes all of it only when the step is long.
 
-A doubler is bonded to an adherend that is not cut: the inner adherend runs on past both ends of the bond, and the outer one, the doubler, ends at both (`with_doubler`, ADR-0130 amendment 8). The equation is the same, and only the force at the far end changes: the doubler's tip is free there too, and the inner adherend carries the whole load at each end,
+A doubler is bonded to an adherend that is not cut: the inner adherend runs on past both ends of the bond, and the outer one, the doubler, ends at both (ADR-0130 amendment 8). Such a bond is computed by `with_doubler`. The equation is the same, and only the force at the far end changes: the doubler's tip is free there too, and the inner adherend carries the whole load at each end,
 
 ```math
 N_0 = 0, \qquad N_m = 0
