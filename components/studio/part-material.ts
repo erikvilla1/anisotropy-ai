@@ -63,15 +63,17 @@ const CUT_VERTEX = /* glsl */ `
   flat varying float vValue; varying vec2 vCell;
   void main() { vValue = value; vCell = cell; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`;
 const CUT_FRAGMENT = /* glsl */ `
-  uniform vec3 uPlain; uniform vec3 uBands[${BANDS}]; uniform float uCount, uLow, uHigh, uMesh, uPicked, uDim, uPixel;
+  uniform vec3 uPlain; uniform vec3 uBands[${BANDS}]; uniform float uCount, uLow, uHigh, uMesh, uPicked, uDim, uPixel, uShow;
   flat varying float vValue; varying vec2 vCell;
   void main() {
     vec3 c = mix(uPlain, ${PICKED}, 0.8 * uPicked);
     c = mix(c, vec3(0.885, 0.90, 0.92), 0.78 * uDim);
     if (vValue > -1.0e29) {
       int band = int(clamp(floor(uCount * (vValue - uLow) / max(uHigh - uLow, 1.0e-30)), 0.0, uCount - 1.0));
+      vec3 own = c;
       for (int i = 0; i < ${BANDS}; i++) if (i == band) c = uBands[i];
       c = mix(c, mix(c, vec3(0.93), 0.82), uDim);
+      if (uShow < 1.0) c = mix(own, c, uShow); // the colours come in as the parts' own go
     }
     if (uMesh > 0.0 && vCell.x >= 0.0) {
       vec2 px = fwidth(vCell) + 1.0e-9;                       // how much of an element one pixel is, each way
@@ -94,12 +96,16 @@ export function outsideMaterial(painted = false): THREE.ShaderMaterial {
 export function cutMaterial(): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({ vertexShader: CUT_VERTEX, fragmentShader: CUT_FRAGMENT, side: THREE.DoubleSide, toneMapped: false, ...BEHIND,
     uniforms: { uPlain: { value: rgb(PART_COLORS.body) }, uPicked: { value: 0 }, uDim: { value: 0 }, uLow: { value: 0 }, uHigh: { value: 1 }, uCount: { value: BANDS }, uMesh: { value: 0 },
-      uPixel: { value: 1 }, uBands: { value: Array.from({ length: BANDS }, () => new THREE.Vector3()) } } });
+      uPixel: { value: 1 }, uShow: { value: 1 }, uBands: { value: Array.from({ length: BANDS }, () => new THREE.Vector3()) } } });
 }
 
 /** A part's plain colour, how much of the picked colour it takes, 0 to 1, and whether it is one of the others beside what is picked. */
 export function setPlain(material: THREE.ShaderMaterial, hex: string, picked: number, dim: boolean): void {
   material.uniforms.uPlain.value = rgb(hex); material.uniforms.uPicked.value = picked; material.uniforms.uDim.value = dim ? 1 : 0;
+}
+/** A part's colour on its way from its own, `share` 0, to the quiet tone it takes beside a result, 1. */
+export function setTone(material: THREE.ShaderMaterial, own: string, quiet: string, share: number): void {
+  (material.uniforms.uPlain.value as THREE.Vector3).copy(rgb(own)).lerp(rgb(quiet), share);
 }
 /** The scale a cut face reads its colours from, the lowest band first. */
 export function setBands(material: THREE.ShaderMaterial, colors: readonly string[], low: number, high: number): void {

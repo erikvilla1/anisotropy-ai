@@ -4,10 +4,10 @@
 export type Place = readonly [number, number, number];
 /** A label at a place of the model: `head` is the value or the condition, `note` where it is. `lead` draws a line from the place to the label
  * and a dot on the place; without it the label stands beside the place. */
-export type ModelLabel = { id: string; at: Place; head: string; note?: string; lead?: boolean; tone?: "peak" | "ply" | "load" | "held"; testId?: string };
+export type ModelLabel = { id: string; at: Place; head: string; note?: string; lead?: boolean; /** the part of the model it is of, which it goes with when the parts are pulled apart */ part?: number; tone?: "peak" | "ply" | "load" | "held"; testId?: string };
 /** Everything drawn over a model at its places: the labels, an arrow for each place the load is on, a mark for each place that is held, and
  * the place picked. An arrow points along `way`, a direction of the model. */
-export type ModelMarksDrawn = { labels: ModelLabel[]; arrows: { at: Place; way: Place }[]; held: Place[]; picked: Place | null;
+export type ModelMarksDrawn = { labels: ModelLabel[]; arrows: { at: Place; way: Place }[]; held: Place[]; picked: Place | null; /** the part the place picked is on */ pickedPart?: number;
   /** the part of the model that is read for its colours, as its long edge from end to end, below and above: a label keeps off it where it can */ keep?: { low: Place; high: Place }[] };
 export const NO_MARKS: ModelMarksDrawn = { labels: [], arrows: [], held: [], picked: null };
 

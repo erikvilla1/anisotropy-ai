@@ -1,8 +1,9 @@
 "use client";
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { readRepairShapeMap, readRepairShapePreview, type RepairShapeChange, type RepairShapeMap, type RepairShapePreview } from "@/lib/cad-repair";
-import { previewRepairShapeChanges, readRepairShape, StudioError } from "@/lib/studio-api";
+import { setAgain, readRepairShapeMap, readRepairShapePreview, type RepairShapeChange, type RepairShapeMap, type RepairShapePreview } from "@/lib/cad-repair";
+import type { RepairAnswer } from "@/lib/repair";
+import { analyzeRepair, previewRepairShapeChanges, readRepairShape, StudioError } from "@/lib/studio-api";
 import { useRepair } from "./repair-context";
 
 /** A change waiting to be applied: what it is, who asked for it (the engineer on the page, or the assistant from a sentence) and the sentence. */
@@ -20,11 +21,14 @@ export type RepairCadState = {
   /** the changes shown over the repair, waiting for Apply, and their preview on the repair as it stands */
   pending: RepairPending[];
   preview: RepairShapePreview | null;
+  /** the repair as the changes shown would make it, worked by hand; null until it is */
+  worked: RepairAnswer | null;
   busy: boolean;
   note: RepairCadNote | null;
   setNote(note: RepairCadNote | null): void;
-  /** Adds changes to those shown and previews them all on the repair as it stands; a refused change adds nothing. */
-  stage(changes: RepairShapeChange[], from: RepairPending["from"], said?: string | null): Promise<RepairStaged>;
+  /** Adds changes to those shown and previews them all on the repair as it stands; a refused change adds nothing. `again`: a size set
+   * by a slider, in the place of the last value it was set to. */
+  stage(changes: RepairShapeChange[], from: RepairPending["from"], said?: string | null, again?: boolean): Promise<RepairStaged>;
   /** Applies the changes shown: the repair after them becomes the page's; the words said of it. */
   apply(): RepairCadNote;
   /** Puts the changes shown away. */
@@ -46,6 +50,7 @@ export function RepairCadProvider({ children }: { children: ReactNode }) {
   const [pending, setPending] = useState<RepairPending[]>([]);
   const [preview, setPreview] = useState<RepairShapePreview | null>(null);
   const [previewKey, setPreviewKey] = useState<string | null>(null);
+  const [worked, setWorked] = useState<{ of: RepairShapePreview; answer: RepairAnswer } | null>(null);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<RepairCadNote | null>(null);
   const key = JSON.stringify(repair);
@@ -85,16 +90,17 @@ export function RepairCadProvider({ children }: { children: ReactNode }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- only when the repair moves under a preview
   }, [key, previewKey]);
 
-  const stage = useCallback(async (changes: RepairShapeChange[], from: RepairPending["from"], said: string | null = null): Promise<RepairStaged> => {
+  const stage = useCallback(async (changes: RepairShapeChange[], from: RepairPending["from"], said: string | null = null, again = false): Promise<RepairStaged> => {
     if (!apiBaseUrl) return { ok: false, reasons: ["The repair can be changed once the analysis service responds."] };
     const { repair: r, key: k, pending: before } = now.current;
-    const next = [...before, ...changes.map((change) => ({ change, from, said }))];
+    const kept = again && changes.length === 1 && setAgain(before.map((p) => p.change), changes[0]).length === before.length ? before.slice(0, -1) : before;
+    const next = [...kept, ...changes.map((change) => ({ change, from, said }))];
     setBusy(true);
     try {
       const shown = readRepairShapePreview(await previewRepairShapeChanges(apiBaseUrl, r, next.map((n) => n.change)));
       if (now.current.key !== k) return { ok: false, reasons: ["The repair changed while the change was being worked out. Make it again."] };
       if (!shown.ok) {
-        const own = shown.refused.filter((x) => x.change > before.length);
+        const own = shown.refused.filter((x) => x.change > kept.length);
         return { ok: false, reasons: (own.length ? own : shown.refused).map((x) => `${x.reason[0].toUpperCase()}${x.reason.slice(1)}${/[.!?]$/.test(x.reason) ? "" : "."}`) };
       }
       setPending(next); setPreview(shown); setPreviewKey(k); setNote(null);
@@ -105,6 +111,14 @@ export function RepairCadProvider({ children }: { children: ReactNode }) {
       setBusy(false);
     }
   }, [apiBaseUrl]);
+
+  // a change shown is worked by hand as the repair itself is, so its stresses are read before it is applied
+  useEffect(() => {
+    if (!preview?.ok || !apiBaseUrl) return;
+    const controller = new AbortController();
+    analyzeRepair(apiBaseUrl, { repair: preview.repair }, controller.signal).then((answer) => setWorked({ of: preview, answer })).catch(() => { /* the change's own check says what is wrong with it */ });
+    return () => controller.abort("replaced");
+  }, [apiBaseUrl, preview]);
 
   const discard = useCallback(() => { setPending([]); setPreview(null); setPreviewKey(null); }, []);
 
@@ -119,8 +133,8 @@ export function RepairCadProvider({ children }: { children: ReactNode }) {
     return finish({ tone: "done", words: `Applied: ${preview.done.join("; ")}.` });
   }, [preview, pending, previewKey, key, replace, discard]);
 
-  const value = useMemo<RepairCadState>(() => ({ shape, reading: reading || (!opened && !!apiBaseUrl), problem, pending, preview, busy, note, setNote, stage, apply, discard }),
-    [shape, reading, opened, apiBaseUrl, problem, pending, preview, busy, note, stage, apply, discard]);
+  const value = useMemo<RepairCadState>(() => ({ shape, reading: reading || (!opened && !!apiBaseUrl), problem, pending, preview, worked: worked && worked.of === preview ? worked.answer : null, busy, note, setNote, stage, apply, discard }),
+    [shape, reading, opened, apiBaseUrl, problem, pending, preview, worked, busy, note, stage, apply, discard]);
   return <RepairCadContext.Provider value={value}>{children}</RepairCadContext.Provider>;
 }
 

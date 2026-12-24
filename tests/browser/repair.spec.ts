@@ -425,6 +425,126 @@ test("the repair in 3D: a part clicked or picked names its own values, the bond 
   expect(ANSWER.report.regions.some((g: { name: string }) => g.name === there)).toBe(true);
 });
 
+/** What the service answers when a solved slice is asked for at another load (ADR-0132 amendment 5), played from the fixture's solve. */
+function atLoad(load: number) {
+  const f = load / 100, r = structuredClone(SOLVE.report), by = (v: number[]) => v.map((x) => x * f);
+  r.load = load; r.scaled_from = 100;
+  r.bond.peak_shear.value *= f; r.bond.peak_peel.value *= f;
+  for (const l of r.bond.lines) { l.shear = by(l.shear); l.peel = by(l.peel); }
+  for (const p of r.elements.parts) { p.along = by(p.along); p.through = by(p.through); p.shear = by(p.shear); }
+  for (const p of r.plies) { p.along.load = by(p.along.load); p.along.stress = by(p.along.stress); if (p.along.used) p.along.used = by(p.along.used); }
+  return { ...SOLVE, headline: `Under ${load} N/mm`, report: r };
+}
+
+test("the load's slider: a slice held flat goes with the load, worked by the service from the solve, and where it cannot it is out of date (ADR-0132 amendment 5)", async ({ page }) => {
+  await playRepairs(page);
+  const asked: { repair: { applied: { load: number } }; solved_for: { applied: { load: number } }; report: { load: number; scaled_from?: number } }[] = [];
+  let refuse = false;
+  await page.route("**/v1/repairs/scale", (route) => {
+    const body = route.request().postDataJSON(); asked.push(body);
+    return refuse ? route.fulfill({ status: 422, contentType: "application/json", body: JSON.stringify({ detail: "The slice is solved again" }) })
+      : route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(atLoad(body.repair.applied.load)) });
+  });
+  await openExample(page);
+  await page.getByTestId("repair-solve-here").click();
+  const model = page.getByTestId("repair-model"), legend = page.getByTestId("repair-legend"), rows = page.getByTestId("repair-rows"), slider = page.getByTestId("repair-load-slider");
+  await expect(model).toHaveAttribute("data-source", "slice");
+  await expect(slider).toHaveAttribute("aria-valuetext", "100 N/mm");
+  await slider.fill("150");
+  await expect(page.locator("#repair-applied-load")).toHaveValue("150"); // the number and the slider are one value
+  await expect(model).toHaveAttribute("data-source", "slice"); // the last values stay while the new ones are worked
+  await expect(legend).toContainText("150 N/mm, from the slice solved at 100");
+  await expect(rows).toContainText("17.32 MPa");
+  await expect(page.getByTestId("repair-slice-short")).toHaveCount(0);
+  // the next load is worked from the solve itself, not from a slice already worked for another load
+  await slider.fill("210");
+  await expect(legend).toContainText("210 N/mm");
+  expect(asked.map((a) => [a.repair.applied.load, a.solved_for.applied.load, a.report.load, a.report.scaled_from])).toEqual([[150, 100, 100, undefined], [210, 100, 100, undefined]]);
+  // back at the load solved, the solve itself, with nothing asked
+  await slider.fill("105"); await slider.press("ArrowLeft");
+  await expect(legend).toContainText("100 N/mm, solved slice");
+  await expect(rows).toContainText("11.55 MPa");
+  // refused: out of date, with the solve offered again
+  refuse = true;
+  await slider.fill("180");
+  await expect(page.getByTestId("repair-slice-short")).toHaveText("The slice was solved for the repair as it was. Solve it again for this one.");
+  await expect(page.getByTestId("repair-solve-here")).toHaveText("Solve the slice again");
+  await expect(model).toHaveAttribute("data-source", "hand");
+});
+
+test("the cut slides through the repair with its faces drawn again, only the middle has values, and what it took is given back (ADR-0158 amendment 2)", async ({ page }) => {
+  await page.addInitScript(() => { // how many buffers the page's drawings hold
+    const at = window as unknown as { held: number }; at.held = 0;
+    const gl = WebGL2RenderingContext.prototype, make = gl.createBuffer, drop = gl.deleteBuffer;
+    gl.createBuffer = function () { at.held += 1; return make.call(this); }; gl.deleteBuffer = function (b) { if (b) at.held -= 1; drop.call(this, b); };
+  });
+  await playRepairs(page);
+  await openExample(page);
+  await page.getByTestId("repair-solve-here").click();
+  const model = page.getByTestId("repair-model"), cut = page.getByTestId("repair-cut"), said = page.getByTestId("repair-cut-said"), legend = page.getByTestId("repair-legend");
+  await expect(model).toHaveAttribute("data-source", "slice");
+  await expect(said).toHaveText("Middle, solved here");
+  await expect(page.getByTestId("repair-spot-load")).toBeVisible();
+  await cut.fill("30");
+  await expect(said).toHaveText("30 mm off the middle");
+  await expect(model).toHaveAttribute("data-cut", "30");
+  await expect(model).toHaveAttribute("data-colour", "none");
+  await expect(legend).toContainText("No values on this cut");
+  await expect(legend).toContainText("Only the cut through the middle is solved.");
+  await expect(page.locator("[data-testid=repair-spot-load], [data-testid=repair-spot-ply]")).toHaveCount(0);
+  // moved by the keyboard, and back and forth: the faces of the cuts before are gone
+  await cut.focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(said).toHaveText("32.5 mm off the middle");
+  const held = () => page.evaluate(() => (window as unknown as { held: number }).held);
+  const through = async () => { for (const v of [-60, -30, 15, 45, 60, 30]) { await cut.fill(String(v)); await page.waitForTimeout(60); } await page.waitForTimeout(200); return held(); };
+  const first = await through(); await through(); await through();
+  expect(await through()).toBeLessThanOrEqual(first);
+  await cut.fill("-100");
+  await expect(said).toHaveText("Whole panel");
+  // a result picked, or a row of the answer, is on the cut through the middle
+  await fromMenu(page, "result", "repair-colour-shear");
+  await expect(said).toHaveText("Middle, solved here");
+  await cut.fill("20");
+  await page.getByTestId("repair-rows").getByRole("button", { name: "4.164 MPa" }).click();
+  await expect(model).toHaveAttribute("data-cut", "0");
+  await expect(page.getByTestId("repair-part")).toBeVisible();
+});
+
+test("pulled apart, each part goes up with its label, and a click still names the part under it; motion is left out where the device asks (ADR-0158 amendment 2)", async ({ page }) => {
+  await playRepairs(page);
+  await openExample(page);
+  await page.getByTestId("repair-solve-here").click();
+  const model = page.getByTestId("repair-model"), pull = page.getByTestId("repair-apart");
+  await expect(model).toHaveAttribute("data-source", "slice");
+  await expect(model).toHaveAttribute("data-moving", "false");
+  const spot = page.getByTestId("repair-spot-load"), held = page.getByTestId("repair-label-held"), at = async (l: typeof spot) => (await l.boundingBox())!.y;
+  await expect(spot).toBeVisible();
+  const gap = (await at(held)) - (await at(spot));
+  await pull.click();
+  await expect(pull).toHaveAttribute("aria-pressed", "true");
+  await expect(model).toHaveAttribute("data-moving", "false"); // at once: this device asks for reduced motion
+  await expect.poll(async () => (await at(held)) - (await at(spot))).toBeGreaterThan(gap + 15);
+  // the part under the pointer is the part named
+  const middle = await framedMiddle(page);
+  await page.mouse.click(middle.x, middle.y - 60);
+  if (await page.getByTestId("repair-part").count()) expect(ANSWER.report.regions.map((g: { name: string }) => g.name)).toContain(await page.getByTestId("repair-part").getAttribute("data-part"));
+  await page.getByTestId("repair-apart-slider").fill("0.5");
+  await expect(page.getByTestId("repair-apart-slider-said")).toHaveText("50 %");
+  await pull.click();
+  await expect(page.getByTestId("repair-apart-slider")).toHaveCount(0);
+  await expect(model).toHaveAttribute("data-apart", "0");
+  // with motion allowed it glides, and settles
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await page.evaluate(() => {
+    const el = document.querySelector("[data-testid=repair-model]")!, seen: string[] = []; (window as unknown as { seen: string[] }).seen = seen;
+    new MutationObserver(() => seen.push(el.getAttribute("data-moving")!)).observe(el, { attributes: true, attributeFilter: ["data-moving"] });
+  });
+  await pull.click();
+  await expect.poll(() => page.evaluate(() => (window as unknown as { seen: string[] }).seen.includes("true"))).toBe(true);
+  await expect(model).toHaveAttribute("data-moving", "false");
+});
+
 test("each element on the cut has the legend's own colour for the value the pointer reads on it, whatever the result (ADR-0063 amendment 6)", async ({ page }) => {
   await playRepairs(page);
   await openExample(page);

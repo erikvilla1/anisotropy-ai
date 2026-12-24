@@ -5,6 +5,7 @@
 import { inSentence, peakPlace, repairRows, shown, unitText, type RepairReport, type SliceReport } from "./repair";
 import { peakPart, peakSpots, plySpot, regionTitle, type BondValues, type RepairFrame, type RepairPart } from "./repair-model";
 import { byElement, fieldPeak, ofPlies, plyLineOf, resultUnit, RESULT_WORDS, type RepairField, type Result } from "./repair-field";
+import { reachOn } from "./cut-face";
 import type { ModelMarksDrawn, ModelLabel, Place } from "./model-labels";
 
 export type Shows = Result;
@@ -36,11 +37,12 @@ export function pointR(values: BondValues | null, part: RepairPart | null): numb
 }
 
 /** Where a part is on the cut along the load: its solved point in the middle of the adhesive's thickness, or the middle of what is seen of a
- * ply, whose outer end may be the panel's. */
-export function partPlace(report: RepairReport, frame: RepairFrame, values: BondValues | null, part: RepairPart): Place | null {
+ * ply, whose outer end may be the panel's. On another cut than the solved one, y = `cut`, no solved point is seen, nor a part it misses. */
+export function partPlace(report: RepairReport, frame: RepairFrame, values: BondValues | null, part: RepairPart, cut = 0): Place | null {
   const g = report.regions[part.region];
-  if (!g) return null;
-  return [pointR(values, part) ?? (g.r0 + Math.min(g.r1, frame.a)) / 2, 0, ((g.z0 + g.z1) / 2) * frame.k];
+  if (!g || (cut !== 0 && part.point !== null)) return null;
+  const reach = cut === 0 ? [g.r0, Math.min(g.r1, frame.a)] : reachOn(report, g, frame, cut);
+  return reach ? [pointR(values, part) ?? (reach[0] + reach[1]) / 2, cut, ((g.z0 + g.z1) / 2) * frame.k] : null;
 }
 
 /** A cell of the cut as a part and the point of its line: a ply's station, or the bond's point nearest the cell's middle. */
@@ -125,10 +127,10 @@ export function repairMarks(report: RepairReport, values: BondValues | null, sli
   const labels: ModelLabel[] = [], peak = cut === 0 && key ? fieldPeak(report, values, slice, frame, key, ofPlies(key) ? null : peakPart(report, values, slice, key)) : null;
   if (peak) {
     const p = slice && key && !ofPlies(key) ? (key === "peel" ? slice.bond.peak_peel : slice.bond.peak_shear) : null;
-    labels.push({ id: "peak", at: peak.at, head: peak.words, note: p ? `${shown(p.r)} ${length} from the middle, ${partName(p.part)}` : peak.note ?? peakPlace(report).replace(/^./, (c) => c.toUpperCase()), lead: true, tone: "peak", testId: `repair-spot-${key}` });
+    labels.push({ id: "peak", at: peak.at, head: peak.words, note: p ? `${shown(p.r)} ${length} from the middle, ${partName(p.part)}` : peak.note ?? peakPlace(report).replace(/^./, (c) => c.toUpperCase()), lead: true, part: peak.part.region, tone: "peak", testId: `repair-spot-${key}` });
   }
   const first = cut === 0 && key !== "used" ? firstPly(report, slice, frame) : null; // the most of a strength used is that ply's own label
-  if (first && slice?.first_ply) labels.push({ id: "ply", at: first.at, head: `First ply at a strength, ${shown(slice.first_ply.load)} ${force}`, note: `${regionTitle(report.regions[first.part.region])}${slice.first_ply.mode ? `, ${slice.first_ply.mode}` : ""}`, lead: true, tone: "ply", testId: "repair-spot-ply" });
+  if (first && slice?.first_ply) labels.push({ id: "ply", at: first.at, head: `First ply at a strength, ${shown(slice.first_ply.load)} ${force}`, note: `${regionTitle(report.regions[first.part.region])}${slice.first_ply.mode ? `, ${slice.first_ply.mode}` : ""}`, lead: true, part: first.part.region, tone: "ply", testId: "repair-spot-ply" });
   const load = values?.load ?? report.lap.load, arrows: ModelMarksDrawn["arrows"] = [];
   if (load) {
     const out = load > 0 ? 1 : -1, deep = b - cut; // both ends stand from the cut to the far side: what is in front of it is taken away
