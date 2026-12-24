@@ -6,6 +6,7 @@ import { probeTable } from "../../lib/studio-fields";
 import { ANALYSIS_UNAVAILABLE, bannedIn, bannedInAbaqusCard } from "../../lib/studio-copy";
 import { exchangeState, LIMITS, mockExchange, uploadOf } from "./abaqus-api";
 import { hydrated } from "./hydrated";
+import { drawnAsLegend } from "./pixels";
 
 // Each scenario opens its own page and plays the API on it, so the scenarios may run in any order and on any worker, and CI splits
 // them into parts by scenario rather than by file (ADR-0114 amendment 2).
@@ -259,6 +260,11 @@ test("the studio checks a setup, solves it, shows the fields as soon as our engi
   const written = fixture("fields").ranges.failure_index.tsai_hill.nodal as [number, number];
   await expect(page.getByTestId("legend")).toContainText(`${printed(written[0])} to ${printed(written[1])} · 12 bands`);
   await expect(page.getByTestId("legend")).toContainText("grey: clamped in the grips"); // the tabs under the jaws, out of the ends (ADR-0063 amendment 4)
+  // the colours alone: the mesh lines and the grips' clear jaws lie over some of them
+  const over = async () => { await page.getByTestId("scene-menu-layers").click(); for (const id of ["mesh", "conditions", "loads"]) await page.getByTestId(`show-${id}`).click(); await page.keyboard.press("Escape"); };
+  await over();
+  await drawnAsLegend(page, page.getByTestId("studio-scene"), page.getByTestId("legend"), 20);
+  await over();
   await page.getByTestId("studio-scene").locator("canvas").evaluate((canvas) => { canvas.dataset.kept = "yes"; });
   await expect(page.getByTestId("summary-reaction")).toContainText("N (in tension)");
   // the validation table (ADR-0066): laminate theory beside Anisotropy, one row per ply in the fibre axes; the peaks apart, per ply, collapsed

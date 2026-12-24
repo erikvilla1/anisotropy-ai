@@ -8,6 +8,7 @@ import { bounds, deformedHeights, deformedPositions, elementEdges, elementLoop, 
 import { overlayColors, type Palette } from "@/lib/studio-colors";
 import { applyScale, fieldMaterial, IN_GRIP, NO_VALUE, type FieldScale } from "./field-material";
 import { EdgeLines } from "./edge-lines";
+import { MeshLines } from "./mesh-lines";
 import { ModelCanvas } from "./model-canvas";
 import { useModelGround } from "./use-model-ground";
 import { OVER_COLORS } from "./part-material";
@@ -53,7 +54,6 @@ export type SceneProps = {
 
 const LIFT = 1e-3; // frames sit this fraction of the plate's size above the top face so they are not hidden by it
 const SYMBOL_INSET = 0.25; // supports and loads over an area sit this share in from its edges, off the line where the field changes
-const EDGE_OPACITY = 0.42; // the mesh lines over a field: black at this opacity, the mockup's, so a colour reads through them (ADR-0063 amendment 3)
 
 const AXES: [number, number, number][] = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
 const UP = new THREE.Vector3(0, 1, 0); // a cone's own axis, tip at +height/2
@@ -194,9 +194,9 @@ function frame(box: { min: number[]; max: number[] }, z: number): [number, numbe
 
 /** The plate: one geometry for the run, rebuilt only when the mesh or the deformed shape changes. A field uploads one float per
  * vertex and moves the material's uniforms, so switching fields keeps the geometry (ADR-0063). */
-function Plate({ nodes, quads, thickness, field, xy, heights, wireframe, edgeColor, onPick }: {
+function Plate({ nodes, quads, thickness, field, xy, heights, wireframe, onPick }: {
   nodes: number[][]; quads: number[][]; thickness: number; field?: SceneField | null; xy: number[][]; heights: number[] | null; wireframe: boolean;
-  edgeColor: string; onPick?: (element: number | null) => void;
+  onPick?: (element: number | null) => void;
 }) {
   const invalidate = useThree((state) => state.invalidate);
   const plate = useMemo(() => plateMesh(nodes, quads, thickness, xy, heights), [nodes, quads, thickness, xy, heights]);
@@ -216,13 +216,7 @@ function Plate({ nodes, quads, thickness, field, xy, heights, wireframe, edgeCol
     applyScale(material, field.scale);
     invalidate();
   }, [geometry, plate, material, field, invalidate]);
-  const edges = useMemo(() => {
-    const g = new THREE.BufferGeometry();
-    const points = elementEdges(xy, quads, thickness / 2, heights).flat(2);
-    g.setAttribute("position", new THREE.Float32BufferAttribute(points, 3));
-    return g;
-  }, [xy, quads, thickness, heights]);
-  useEffect(() => () => edges.dispose(), [edges]);
+  const edges = useMemo(() => Float32Array.from(elementEdges(xy, quads, thickness / 2, heights).flat(2)), [xy, quads, thickness, heights]);
   const rim = useMemo(() => Float32Array.from(outlineOf(xy, quads, thickness, heights)), [xy, quads, thickness, heights]);
   return (
     <group>
@@ -234,7 +228,7 @@ function Plate({ nodes, quads, thickness, field, xy, heights, wireframe, edgeCol
         {field ? <primitive object={material} attach="material" /> : <PartShade />}
       </mesh>
       {/* the mesh lines see-through, as the mockup draws them: the colours read through them (ADR-0063 amendment 3) */}
-      {wireframe ? <lineSegments geometry={edges}><lineBasicMaterial color={edgeColor} transparent opacity={EDGE_OPACITY} depthWrite={false} /></lineSegments> : null}
+      {wireframe ? <MeshLines points={edges} /> : null}
       <EdgeLines points={rim} />
     </group>
   );
@@ -257,7 +251,7 @@ export function SceneCanvas(props: SceneProps) {
   const layer = useRef<HTMLDivElement>(null);
   const canvas = useCanvasSlots(); // in the FEA workspace's layout the model is framed clear of the panels, its tools in the View menu (ADR-0134 amendment 1)
   const [ground] = useModelGround(), over = OVER_COLORS[ground], HELD = over.held, LOADED = over.load;
-  const overlay = field ? overlayColors(palette) : { ...overlayColors("green"), picked: over.picked, edges: "#000000" }; // before a run the part is grey
+  const overlay = field ? overlayColors(palette) : { ...overlayColors("green"), picked: over.picked }; // before a run the part is grey
   const [focus, setFocus] = useState<string | null>(null); // the line of the list clicked: its region is drawn bolder
   const [hidden, setHidden] = useState<Layer[]>([]); // the layers switched off over the model
   const [view, setView] = useState<{ view: "home" | "top"; n: number }>({ view: "home", n: 0 });
@@ -335,7 +329,7 @@ export function SceneCanvas(props: SceneProps) {
         </div>
       )}
       <ModelCanvas size={size} target={[centre[0], centre[1], 0]} onMissed={() => onPick?.(null)}>
-        <Plate nodes={nodes} quads={quads} thickness={thickness} field={field} xy={xy} heights={heights} wireframe={wireframe && shows("mesh")} edgeColor={overlay.edges} onPick={onPick} />
+        <Plate nodes={nodes} quads={quads} thickness={thickness} field={field} xy={xy} heights={heights} wireframe={wireframe && shows("mesh")} onPick={onPick} />
         {(shows("conditions") ? held : []).map((marker, i) => {
           const box = setBox(xy, marker.nodes);
           if (!box) return null;

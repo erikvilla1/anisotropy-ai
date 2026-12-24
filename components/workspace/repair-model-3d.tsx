@@ -52,7 +52,7 @@ function Part({ report, region, frame, cut, values, field, mesh, tone, dim, pick
   useEffect(() => () => face.dispose(), [face]);
   useEffect(() => () => { outside.dispose(); onCut.dispose(); }, [outside, onCut]);
   useEffect(() => {
-    setPlain(outside, tone, picked || over, dim); setPlain(onCut, tone, picked || over, dim);
+    setPlain(outside, tone, picked || over ? 1 : 0, dim); setPlain(onCut, tone, picked || over ? 1 : 0, dim);
     outside.uniforms.uCut.value = cut - 1e-6 * frame.b; onCut.uniforms.uMesh.value = mesh ? 1 : 0; onCut.uniforms.uPixel.value = dpr;
     setBands(onCut, BANDS, field?.low ?? 0, field?.high ?? 1);
     invalidate();

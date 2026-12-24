@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { test, expect, type Page, type Route } from "@playwright/test";
 import { bannedIn } from "../../lib/studio-copy";
 import { pageErrors } from "./page-errors";
+import { drawnAsLegend } from "./pixels";
 
 /** The bonded joint's page (ADR-0184), with the API played from the engine's own answers to the page's example (tests/fixtures/joint,
  * written by scripts/joint-fixtures.py and checked against the API by api/tests/test_joints_api.py). What the page sends is recorded,
@@ -461,6 +462,7 @@ test("a check of the hand answer by the solid model is planned with what the sen
   await expect(solid).toHaveAttribute("data-bricks", String(finest));
   await expect(solid).toHaveAttribute("data-display", "shear");
   await expect(page.getByTestId("joint-solid-legend")).toContainText("Adhesive shear stress, MPa");
+  await drawnAsLegend(page, page.getByTestId("joint-solid"), page.getByTestId("joint-solid-legend"), 8);
   await expect(page.getByTestId("joint-solid-setup")).toContainText("Tension of 150 N/mm (the load stated)");
   await expect(solid).toHaveAttribute("data-look", "apart"); // it opens with the bond in sight
   await expect(page.getByTestId("joint-solid-apart-note")).toContainText("Adhesive drawn 5× its thickness");

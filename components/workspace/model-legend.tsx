@@ -3,11 +3,11 @@
 import type { ReactNode } from "react";
 import { BANDS } from "@/lib/part-field";
 
-/** The twelve bands' own colours, highest first, and the number at each band's edge. */
-export function BandScale({ ticks, topTestId }: { ticks: readonly string[]; topTestId?: string }) {
+/** The bands' own colours, highest first, and the number at each band's edge: the twelve every model shares, or a coupon's own. */
+export function BandScale({ ticks, colors = BANDS, topTestId }: { ticks: readonly string[]; /** lowest first */ colors?: readonly string[]; topTestId?: string }) {
   return (
     <div className="part-field-legend-b">
-      <div className="part-field-legend-sw" aria-hidden="true">{[...BANDS].reverse().map((c) => <i key={c} style={{ background: c }} />)}</div>
+      <div className="part-field-legend-sw" aria-hidden="true">{[...colors].reverse().map((c, i) => <i key={i} style={{ background: c }} />)}</div>
       <div className="part-field-legend-v">{ticks.map((t, i) => <span key={i} style={{ top: i * 12 - 6 }} data-testid={i === 0 ? topTestId : undefined}>{t}</span>)}</div>
     </div>
   );

@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { boundaryEdges, boundaryOwners, bounds, centroid, deformedHeights, deformedPositions, elementEdges, elementLoop, elementOfTriangle, fieldAttribute, gripOf, meanHeight, nodeMeans, onMesh, outlineOf, plateMesh, quadsToTriangles, setBox, suggestedScale, vertexColors } from "../lib/studio-geometry";
+import { boundaryEdges, boundaryOwners, bounds, centroid, deformedHeights, deformedPositions, elementEdges, elementLoop, elementOfTriangle, fieldAttribute, gripOf, meanHeight, middleLength, nodeMeans, onMesh, outlineOf, plateMesh, quadsToTriangles, setBox, suggestedScale, vertexColors } from "../lib/studio-geometry";
 
 const preview = JSON.parse(readFileSync("tests/fixtures/studio/preview.json", "utf8"));
 const fieldsFile = JSON.parse(readFileSync("tests/fixtures/studio/fields.json", "utf8"));
@@ -11,6 +11,11 @@ function signedArea(p: number[][], tri: number[]): number {
   const [a, b, c] = tri.map((i) => p[i]);
   return 0.5 * ((b[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (b[1] - a[1]));
 }
+
+test("the middle length of a mesh's lines", () => {
+  assert.equal(middleLength([0, 0, 0, 3, 4, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 100, 0, 0]), 5);
+  assert.equal(middleLength([]), 0);
+});
 
 test("a plate's own edges are its outline on both faces and an upright at each corner, and never a line between two elements", () => {
   // two unit squares side by side: six outline edges on each face, four corners

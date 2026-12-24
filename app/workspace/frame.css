@@ -300,7 +300,7 @@
 
 .cv-stage .repair-model { position: absolute; inset: 0; }
 /* what stands over a model on the light ground (ADR-0063 amendment 6) */
-.cv-stage:has(.mc[data-ground=light]) :is(.cv-view, .st-over, .cv-over, .ml, .ml-hover, .st-hint) { --text: #14181d; --muted: #46505c; --line: #97a1ae; --cv-hair: #aab3bf; --cv-line-2: #97a1ae; --cv-soft-2: #e8ecf1; }
+.cv-stage:has(.mc[data-ground=light]) :is(.st-view, .st-key, .cv-view, .st-over, .cv-over, .cv-readout, .ml, .ml-hover, .st-hint) { --text: #14181d; --muted: #46505c; --line: #97a1ae; --cv-hair: #aab3bf; --cv-line-2: #97a1ae; --cv-soft-2: #e8ecf1; }
 .cv-stage:has(.mc[data-ground=light]) .st-menu-button { border-color: #8f99a6; background: #fff; color: #14181d; }
 .cv-stage:has(.mc[data-ground=light]) .st-menu-button:is(:hover, [aria-expanded=true]) { border-color: #5d6875; background: #eef1f5; }
 .cv-stage:has(.mc[data-ground=light]) .st-menu-button > span { border-color: #46505c; }
@@ -311,6 +311,10 @@
 .cv-stage:has(.mc[data-ground=light]) :is(.st-menu-group small, .st-menu-more label, .st-menu-group button[aria-disabled]) { color: #5b6672; }
 .cv-stage:has(.mc[data-ground=light]) .st-menu-more select { background: #fff; }
 .cv-stage:has(.mc[data-ground=light]) :is(.st-menu-button, .st-menu-list button):focus-visible { outline-color: #2a62b8; }
+.cv-stage:has(.mc[data-ground=light]) .st-tools .cv-view-menu > summary { border-color: #8f99a6; background: #fff; }
+.cv-stage:has(.mc[data-ground=light]) .st-tools .cv-view-menu:is([open], :hover) > summary { border-color: #5d6875; background: #eef1f5; }
+.cv-stage:has(.mc[data-ground=light]) .st-tools .cv-view-menu-body { border-color: #97a1ae; background: #fff; box-shadow: 0 12px 30px rgba(25, 35, 50, 0.24); color: #14181d; }
+.cv-stage:has(.mc[data-ground=light]) .st-tools .cv-view-menu-body :is(select, input:not([type=checkbox], [type=radio])) { background: #fff; }
 .cv-stage:has(.mc[data-ground=light]) .st-key { border-color: #aab3bf; background: rgba(255, 255, 255, 0.95); color: #14181d; }
 .cv-stage:has(.mc[data-ground=light]) .cv-readout { background: rgba(255, 255, 255, 0.97); color: #14181d; box-shadow: 0 12px 30px rgba(25, 35, 50, 0.22); }
 .cv-stage:has(.mc[data-ground=light]) :is(.ml-label, .ml-hover > div) { border-color: #97a1ae; background: rgba(255, 255, 255, 0.97); color: #46505c; }

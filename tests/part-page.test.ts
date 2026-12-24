@@ -7,6 +7,7 @@ import {
   casesWords, coarseMesh, drawnWords, CURVED_CHECK, curvedWalls, DISPLACEMENT_CHECK, displacementSettle, edgeRead, holdWords, HOLE_CHECK, holeStress, layupWords,
   MESH_CHECK, notKnown, partPeakSpot, partPlanAnswer, referenceLoad, partSpot, partVerdict, planTouches, resultWords, ROLE_TONES, roleTones, secondSolver, solvedAs,
   setupRows, SINGULAR_PLACES, solvedLine, solveWords, standingOf, standingWords, TWIN_CHECK, usedRgb, vectorShown, wallList, wallWords,
+  UNSOLVED_RGB,
 } from "../lib/part-page";
 import { FAILS_RGB } from "../lib/wing-model";
 import { bannedIn } from "../lib/studio-copy";
@@ -120,8 +121,8 @@ test("the walls are coloured by strength used, one over the lowest ratio, on the
   const result = resultOf(PANEL);
   assert.notDeepEqual(usedRgb(result.walls[0]), FAILS_RGB);
   assert.deepEqual(usedRgb({ ...result.walls[0], lowest_strength_ratio: 0.8 }), FAILS_RGB);
-  assert.deepEqual(usedRgb({ ...result.walls[0], lowest_strength_ratio: null }), [92, 96, 106]);
-  assert.deepEqual(usedRgb(undefined), [92, 96, 106]);
+  assert.deepEqual(usedRgb({ ...result.walls[0], lowest_strength_ratio: null }), UNSOLVED_RGB);
+  assert.deepEqual(usedRgb(undefined), UNSOLVED_RGB);
 });
 
 test("the card's verdict holds above 1 and fails below it, with the wall and its ratio", () => {

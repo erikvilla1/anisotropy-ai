@@ -136,6 +136,13 @@ export function elementEdges(nodes: number[][], quads: number[][], height: numbe
   return out;
 }
 
+/** The middle of the lengths of some lines, given as pairs of points: how long an element's side is, about. At most five hundred are read. */
+export function middleLength(points: ArrayLike<number>): number {
+  const count = Math.floor(points.length / 6), every = Math.max(1, Math.ceil(count / 500)), lengths: number[] = [];
+  for (let i = 0; i < count; i += every) lengths.push(Math.hypot(points[6 * i + 3] - points[6 * i], points[6 * i + 4] - points[6 * i + 1], points[6 * i + 5] - points[6 * i + 2]));
+  return lengths.sort((a, b) => a - b)[Math.floor(lengths.length / 2)] ?? 0;
+}
+
 /** A plate's own edges, as pairs of points: the outline of its top and bottom faces, round its holes too, and an upright where the outline
  * turns a corner. A line between two elements is no edge of the part. */
 export function outlineOf(nodes: number[][], quads: number[][], thickness: number, heights?: number[] | null): number[] {

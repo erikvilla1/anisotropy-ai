@@ -7,9 +7,9 @@ import { hexToRgb } from "@/lib/studio-colors";
  * Bands cut the ramp into equal steps of the legend, each step one flat colour and no line between them (ADR-0063 amendment 3: a
  * dark line at every step stacked into a black band where the field is steep, at the tab line, and hid the stress there); 0 bands
  * is the smooth ramp. A missing value is the named grey; an element clamped inside a grip is the grip's lighter grey (ADR-0063 amendment 4).
- * The side faces are darkened a little so the thickness reads; the top and bottom faces are the pure colour. The ramp has up to nine
- * stops and says how many, so the five of the Classic rainbow are drawn as they are (ADR-0063 amendment 1). With Lighting on (the default
- * since ADR-0063 amendment 2, the look of the mockup the founder chose) a key light up and to the left of the camera, moving with it, a
+ * Every face is the pure colour, the sides too: the plate's own edges show its thickness (ADR-0063 amendment 6). The ramp has up to nine
+ * stops and says how many, so the five of the Classic rainbow are drawn as they are (ADR-0063 amendment 1). With Lighting on (a choice, off since
+ * ADR-0063 amendment 6) a key light up and to the left of the camera, moving with it, a
  * weaker fill from the right and a little shine shade every face: a face turned to the viewer keeps about its colour, a side turned away
  * falls to half of it, so the part reads as a solid. Lighting off is the exact colours: a colour on the plate is the legend's.
  */
@@ -26,11 +26,9 @@ const STOP_COUNT = 9; // the most stops a ramp may have; `uCount` says how many 
 const vertexShader = /* glsl */ `
   attribute float value;
   varying float vValue;
-  varying vec3 vNormal;
   varying vec3 vViewNormal;
   void main() {
     vValue = value;
-    vNormal = normal;
     vViewNormal = normalize(normalMatrix * normal);
     gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
   }`;
@@ -45,7 +43,6 @@ const fragmentShader = /* glsl */ `
   uniform vec3 uMissing;
   uniform vec3 uGrip;
   varying float vValue;
-  varying vec3 vNormal;
   varying vec3 vViewNormal;
 
   vec3 rampAt(float t) {
@@ -59,8 +56,7 @@ const fragmentShader = /* glsl */ `
   }
 
   void main() {
-    float flatFace = step(0.5, abs(vNormal.z));
-    float shade = mix(0.78, 1.0, flatFace);
+    float shade = 1.0;
     float shine = 0.0;
     if (uLit > 0.5) {
       // in the camera's frame: x right, y up, z toward the viewer; the lights ride with the camera, so every view is lit alike

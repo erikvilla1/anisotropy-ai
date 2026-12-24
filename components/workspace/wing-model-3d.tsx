@@ -73,7 +73,7 @@ function Part({ mesh, views, faded, picked, onClick, onHover }: {
     <mesh geometry={geometry} onClick={(e) => onClick(e, mesh)} raycast={faded ? () => null : undefined} renderOrder={faded ? 2 : 0}
       onPointerOver={(e) => { e.stopPropagation(); document.body.style.cursor = "pointer"; }} onPointerOut={() => { document.body.style.cursor = ""; onHover(null, mesh); }}
       onPointerMove={(e) => { e.stopPropagation(); onHover(e, mesh); }}>
-      <PartShade color={QUIET_COLORS.body} painted={worked} even={worked} picked={picked} opacity={faded ? 0.12 : 1} />
+      <PartShade color={QUIET_COLORS.body} painted={worked} even={worked} picked={picked ? 1 : 0} opacity={faded ? 0.12 : 1} />
     </mesh>
     <EdgeLines points={outline} width={faded ? 0.6 : 1.1} />
     </>

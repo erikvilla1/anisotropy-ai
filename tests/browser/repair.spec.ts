@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { test, expect, type Page, type Route } from "@playwright/test";
 import { openedInChat } from "./views";
 import { bannedIn } from "../../lib/studio-copy";
+import { coloursAt } from "./pixels";
 
 /** The repair's page and its report (ADR-0135), with the API played from the engine's and the solver's own answers to the two examples
  * (tests/fixtures/repair, written by scripts/repair-choices.py and checked against the API by api/tests/test_repairs_api.py). What the
@@ -440,16 +441,8 @@ test("each element on the cut has the legend's own colour for the value the poin
     await fromMenu(page, "result", `repair-colour-${id}`);
     await page.mouse.move(5, 5);
     await page.waitForTimeout(400);
-    const picture = (await page.screenshot()).toString("base64");
     const points = Array.from({ length: 60 }, (_, k) => ({ x: Math.round(middle.x - 150 + 27 * (k % 12)), y: Math.round(middle.y - 38 + 17 * Math.floor(k / 12)) }));
-    // a point is read where the three pixels round it each way are one colour: off an edge line and off a label
-    const seen = await page.evaluate(async ({ picture, points }) => {
-      const img = new Image(); img.src = `data:image/png;base64,${picture}`; await img.decode();
-      const c = document.createElement("canvas"); c.width = img.width; c.height = img.height;
-      const g = c.getContext("2d")!; g.drawImage(img, 0, 0);
-      const k = img.width / window.innerWidth;
-      return points.map(({ x, y }) => { const d = g.getImageData(Math.round(x * k) - 1, Math.round(y * k) - 1, 3, 3).data; const same = [...d].every((v, i) => Math.abs(v - d[i % 4]) < 2); return same ? [d[0], d[1], d[2]] : null; });
-    }, { picture, points });
+    const seen = await coloursAt(page, points); // off an edge line and off a label
     let read = 0;
     for (const [k, colour] of seen.entries()) {
       if (!colour) continue;

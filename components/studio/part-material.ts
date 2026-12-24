@@ -97,9 +97,9 @@ export function cutMaterial(): THREE.ShaderMaterial {
       uPixel: { value: 1 }, uBands: { value: Array.from({ length: BANDS }, () => new THREE.Vector3()) } } });
 }
 
-/** A part's plain colour, and whether it is the one picked or one of the others beside it. */
-export function setPlain(material: THREE.ShaderMaterial, hex: string, picked: boolean, dim: boolean): void {
-  material.uniforms.uPlain.value = rgb(hex); material.uniforms.uPicked.value = picked ? 1 : 0; material.uniforms.uDim.value = dim ? 1 : 0;
+/** A part's plain colour, how much of the picked colour it takes, 0 to 1, and whether it is one of the others beside what is picked. */
+export function setPlain(material: THREE.ShaderMaterial, hex: string, picked: number, dim: boolean): void {
+  material.uniforms.uPlain.value = rgb(hex); material.uniforms.uPicked.value = picked; material.uniforms.uDim.value = dim ? 1 : 0;
 }
 /** The scale a cut face reads its colours from, the lowest band first. */
 export function setBands(material: THREE.ShaderMaterial, colors: readonly string[], low: number, high: number): void {

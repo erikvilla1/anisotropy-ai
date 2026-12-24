@@ -16,7 +16,7 @@ import type { CouponRun } from "./use-coupon-run";
  * while a full run is going, and never for the fibre tow, which has no model, nor for a test the studio does not offer (ADR-0089). The page
  * computes nothing: it sends the rows. */
 export function useLiveSolve(apiBaseUrl: string, form: StudioForm, plate: PlateLists, run: CouponRun, allTests: boolean, offersAll = allTests): void {
-  const { solveLive, dropLive, cancelLive, liveFor, living, job } = run;
+  const { solveLive, dropLive, cancelLive, liveFor, ranFor, living, job } = run;
   const running = isActive(job?.state);
   const asked = useRef<string | null>(null); // the rows last sent, answered or not: never sent twice in a row
   useEffect(() => {
@@ -34,8 +34,8 @@ export function useLiveSolve(apiBaseUrl: string, form: StudioForm, plate: PlateL
     const values = workspaceValues(rows, plate, allTests || (offersAll && !treePlate));
     const key = liveKey(values);
     if (living && asked.current !== null && asked.current !== key) { cancelLive(); asked.current = null; } // the answer on its way is for rows that no longer stand
-    if (!shouldSolveLive({ api: Boolean(apiBaseUrl), complete, running, tow, key, sent: asked.current === key ? key : liveFor })) return;
+    if (!shouldSolveLive({ api: Boolean(apiBaseUrl), complete, running, tow, key, sent: asked.current === key || (ranFor === key && job?.state === "done") ? key : liveFor })) return;
     const timer = window.setTimeout(() => { asked.current = key; void solveLive(values, key); }, LIVE_DEBOUNCE_MS);
     return () => window.clearTimeout(timer);
-  }, [apiBaseUrl, allTests, offersAll, form, plate, running, liveFor, living, solveLive, dropLive, cancelLive]);
+  }, [apiBaseUrl, allTests, offersAll, form, plate, running, job?.state, liveFor, ranFor, living, solveLive, dropLive, cancelLive]);
 }

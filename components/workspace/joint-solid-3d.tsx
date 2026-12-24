@@ -9,6 +9,7 @@ import {
 } from "@/lib/joint-solid";
 import { FitCamera, type FitView } from "@/components/studio/fit-camera";
 import { EdgeLines } from "@/components/studio/edge-lines";
+import { MeshLines } from "@/components/studio/mesh-lines";
 import { ModelCanvas } from "@/components/studio/model-canvas";
 import { useModelGround } from "@/components/studio/use-model-ground";
 import { OVER_COLORS } from "@/components/studio/part-material";
@@ -21,7 +22,6 @@ import { useHover, useModelMarks, type HoverStore } from "./model-mark";
 import { BandScale } from "./model-legend";
 import { StageHint, StageMenu, StageToggle, StageTools, ViewButton, type MenuGroup } from "./stage-tools";
 
-const EDGE = "#0c0d10";
 /** The part of the view left clear of the menus and the legend over its top left, where the model is framed. */
 const FREE = { left: 208, right: 20, top: 84, bottom: 64 }, NARROW_FREE = { left: 12, right: 12, top: 52, bottom: 12 };
 
@@ -42,14 +42,6 @@ function Skin({ skin, colours, solved, edges, onAt, onPick }: { skin: SolidSkin;
     invalidate();
   }, [geometry, colours, invalidate]);
   useEffect(() => () => geometry.dispose(), [geometry]);
-  const lines = useMemo(() => {
-    const g = new THREE.BufferGeometry();
-    g.setAttribute("position", new THREE.BufferAttribute(skin.edges, 3));
-    const drawn = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: EDGE, transparent: true, opacity: 0.55 }));
-    drawn.raycast = () => null;
-    return drawn;
-  }, [skin]);
-  useEffect(() => () => { lines.geometry.dispose(); (lines.material as THREE.Material).dispose(); }, [lines]);
   const outline = useMemo(() => { const g = new THREE.EdgesGeometry(geometry, 30), points = g.getAttribute("position").array as Float32Array; g.dispose(); return points; }, [geometry]); // the part's real edges, mesh or no mesh
   return (
     <>
@@ -58,7 +50,7 @@ function Skin({ skin, colours, solved, edges, onAt, onPick }: { skin: SolidSkin;
         onClick={(e) => { if (e.delta > 4) return; e.stopPropagation(); onPick?.(e.point.x); }}>
         <PartShade painted even={solved} />
       </mesh>
-      {edges ? <primitive object={lines} /> : null}
+      {edges ? <MeshLines points={skin.edges} opacity={0.6} /> : null}
       <EdgeLines points={outline} />
     </>
   );

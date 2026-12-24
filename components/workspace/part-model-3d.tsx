@@ -48,7 +48,7 @@ function Wall({ id, positions, triangles, rgb, lit, touched, onPoint, onPick }: 
     <mesh geometry={geometry} onClick={(e) => onPick(e, id)}
       onPointerMove={(e) => { e.stopPropagation(); document.body.style.cursor = "pointer"; onPoint(e, id); }}
       onPointerOut={() => { document.body.style.cursor = ""; onPoint(null, id); }}>
-      <PartShade color={colour} picked={lit || touched} />
+      <PartShade color={colour} picked={lit ? 1 : touched ? 0.4 : 0} />
     </mesh>
   );
 }
