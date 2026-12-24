@@ -63,6 +63,7 @@ Notable changes, newest first. Dates are YYYY-MM-DD. Engine versions follow `eng
 
 ### Fixed
 - After a joint or a patch repair is changed, in CAD or in the chat, every part of the last question is answered again; only its last part was (ADR-0184 amendment 36, proposed).
+- With many people at work at once, a short request no longer stands in line behind the ones that wait for the AI: the API answers 200 requests at a time where it answered 40, with up to 40 database connections (ADR-0056 amendment 19, proposed). With 124 made-up people the middle one's extra wait fell from 21 s to 6 s.
 - Two tests no longer depend on how busy the machine is: the wing calculation's speed is taken from a quiet moment, and the conversation changed in another window is waited for until the change itself is kept.
 - A request for a boundary condition of one's own, sent to the coupon's chat before the page knew what it may offer, kept the wrong advice; the advice now follows what is offered.
 - A bonded joint of one overlap, every value stated, was at times answered with a question for its overlap, thicknesses and adhesive (ADR-0184 amendment 31).
