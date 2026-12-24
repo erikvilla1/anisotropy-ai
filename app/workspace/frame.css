@@ -115,6 +115,7 @@
 .ply-row:not([data-kind=parent]) .ply-reach b { background: #8d929c; }
 .ply-row:is(:hover, [data-over], [aria-pressed=true]) .ply-reach b { background: #93c5fd; }
 .ply-first { margin-left: 6px; padding: 0 5px; border: 1px solid #a07a2c; border-radius: 4px; color: #e8bd62; font-size: 10.5px; font-style: normal; }
+@media (min-width: 900px) and (max-width: 1180px) { .ply-row { grid-template-columns: 16px minmax(0, 1fr) 42px; } .ply-first { margin-left: 4px; padding: 0 3px; } } /* the word "first" clear of the ply's bar in a narrow list */
 .cv-work .cv-tree .ws-panel-body summary { font-size: 12.5px; color: var(--muted); cursor: pointer; }
 .cv-work .cv-tree .studio-text-button { min-height: 26px; font-size: 12.5px; color: var(--muted); text-align: left; }
 .cv-work .cv-tree .studio-text-button:hover { color: var(--text); }
