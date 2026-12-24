@@ -187,6 +187,14 @@ function PanelLink({ id, children }: { id: PanelId | TabId; children: ReactNode 
   return <button type="button" data-panel={id} onClick={() => openPanel(id)}><SlidersHorizontal size={14} /> {children}</button>;
 }
 
+/** How to add a boundary condition or a load of one's own, by what is offered here. It is read as the line is drawn, not when it was said: a
+ * message sent as the page opens is answered before the API has said what it offers. */
+function OwnConditions() {
+  const { allTests, plates } = useProject();
+  return <>{allTests ? "For boundary conditions of your own, choose Plate." : plates
+    ? "For one of your own, name the edge or the face: “fix the left edge”, “0.1 MPa on the face”." : "Change the load under Loads."}</>;
+}
+
 /** The coupon assistant (ADR-0055; ADR-0062, part 5): a conversation beside the panels, on the one project they share. It offers one-click
  * choices, reads a typed line into the rows, checks and runs the setup, and for anything else names the panel that asks for it. */
 export function CouponChat({ apiBaseUrl, onSwitch }: {
@@ -922,9 +930,7 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
     const note = shown.imported ? "They are the file’s own, so nothing is changed by talking."
       : shown.past ? "A past run is shown without them. Choose “Use these inputs” to see them."
       : onPlate ? "Add one by naming a region, for example “fix the left edge” or “10 kN tension on the right edge”."
-      : `${applied ? "The test sets these, as the test machine does." : "The test sets them: they are drawn on the model and listed under it once the setup is checked."} ${
-        allTests ? "For boundary conditions of your own, choose Plate." : plates
-          ? "For one of your own, name the edge or the face: “fix the left edge”, “0.1 MPa on the face”." : "Change the load under Loads."}`;
+      : <>{applied ? "The test sets these, as the test machine does." : "The test sets them: they are drawn on the model and listed under it once the setup is checked."} <OwnConditions /></>;
     add({ role: "user", text }, { role: "assistant", kind: "text", title: title ?? (loads ? "Loads" : "Boundary conditions"), body: (
       <div data-testid="chat-applied" data-term={term.id}>
         {lines.length ? <ul className="chat-understood">{lines.map((line) => <li key={line}>{line}</li>)}</ul> : null}
