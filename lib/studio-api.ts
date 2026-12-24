@@ -2,6 +2,7 @@
  * The studio's calls to the API (ADR-0051, ADR-0050 amendment 1). Every answer's shape is checked at runtime before it is shown:
  * the browser draws what the fea package wrote and computes nothing (ADR-0001).
  */
+import { StoreError, type ConversationKind, type ConversationListed, type ConversationStore, type KeptEntry, type StoreFault } from "./conversation";
 import { readSizeLimits, type SizeLimits } from "./size-limits";
 import type { RepairAnswer, RepairBond, RepairDescription, RepairPliesJob, RepairShape, RepairSolve } from "./repair";
 import type { JointAnswer, JointCheck, JointCheckAsk, JointReport, JointTable } from "./joint";
@@ -735,6 +736,53 @@ export async function putProject(apiBase: string, id: string, upload: ProjectUpl
 
 export async function getProject(apiBase: string, id: string, signal?: AbortSignal): Promise<ProjectRecord> {
   return readProjectRecord(await call(`${base(apiBase)}${PROJECTS}/${encodeURIComponent(id)}`, { method: "GET", headers, signal }, "the project"));
+}
+
+const CONVERSATIONS = "/v1/conversations";
+const CONVERSATION_KINDS: readonly string[] = ["chat", "joint", "repair", "fea", "laminate", "wing", "model"];
+
+function readListedConversation(payload: unknown): ConversationListed {
+  if (!isObject(payload) || typeof payload.id !== "string" || !CONVERSATION_KINDS.includes(String(payload.kind)) || typeof payload.name !== "string"
+    || typeof payload.revision !== "number" || typeof payload.created_at !== "string" || typeof payload.updated_at !== "string") throw unreadable("a conversation");
+  return { id: payload.id, kind: payload.kind as ConversationKind, name: payload.name, revision: payload.revision, created_at: payload.created_at, updated_at: payload.updated_at };
+}
+
+/** The signed-in person's conversations on the server (ADR-0235), as `lib/conversation.ts` asks for them. An API that keeps none, or
+ * that has not the route yet, is `off`; one that does not answer is `down`. */
+export function conversationStore(apiBase: string): ConversationStore {
+  const at = (id: string) => `${base(apiBase)}${CONVERSATIONS}/${encodeURIComponent(id)}`;
+  const faults = async <T>(work: () => Promise<T>, none: StoreFault): Promise<T> => {
+    if (!apiBase) throw new StoreError("off");
+    try { return await work(); } catch (error) {
+      const status = error instanceof StudioError ? error.status : undefined;
+      if (error instanceof StudioError && error.code === RECORDS_OFF) throw new StoreError("off");
+      throw new StoreError(status === 404 ? none : status === 409 ? "moved" : status !== undefined && status >= 400 && status < 500 ? "refused" : "down");
+    }
+  };
+  return {
+    list: (kind) => faults(async () => {
+      const payload = await call(`${base(apiBase)}${CONVERSATIONS}${kind ? `?kind=${kind}` : "?limit=200"}`, { method: "GET", headers }, "your conversations");
+      if (!Array.isArray(payload)) throw unreadable("your conversations");
+      return payload.map(readListedConversation);
+    }, "off"),
+    get: (id) => faults(async () => {
+      const payload = await call(at(id), { method: "GET", headers }, "the conversation");
+      const content = isObject(payload) && isObject(payload.content) ? payload.content : null;
+      if (!content || !Array.isArray(content.entries)) throw unreadable("a conversation");
+      return { ...readListedConversation(payload), writer: String((payload as Record<string, unknown>).writer ?? ""),
+        content: { entries: content.entries as KeptEntry[], values: content.values } };
+    }, "gone"),
+    put: (copy, leaving) => faults(async () => {
+      const body = JSON.stringify({ kind: copy.kind, name: copy.name, base: copy.revision, writer: copy.writer,
+        content: copy.values === null ? { entries: copy.entries } : { entries: copy.entries, values: copy.values } });
+      // a request that outlives its page may carry 64 kB; a longer one is sent as usual, and this browser's copy is sent when it next opens
+      return readListedConversation(await call(at(copy.id), { method: "PUT", headers, body, keepalive: leaving && body.length < 60_000 }, "saving the conversation"));
+    }, "off"),
+    remove: (id) => faults(async () => {
+      const response = await send(at(id), { method: "DELETE", headers });
+      if (!response.ok) throw new StudioError("The conversation could not be deleted. Try again.", response.status);
+    }, "gone"),
+  };
 }
 
 /** A version of a project's model as the server keeps it (ADR-0113, on the server since ADR-0143): checked by `readServerVersions`

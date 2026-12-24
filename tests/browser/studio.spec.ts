@@ -3695,7 +3695,7 @@ test("no workspace page names a tool, its machinery or a record, in its head, it
   await expect(page.getByTestId("workspace-projects")).toHaveAttribute("data-source", "browser"); // the stand-in keeps no projects, and says so
   await expect(page.getByTestId("projects-source")).toHaveText("Projects are saved in this browser only; clearing its site data removes them.");
   await expect(page.getByTestId("workspace-tiles").locator("[data-workspace]")).toHaveCount(3); // FEA, CAD and Laminate (ADR-0124)
-  await expectNoBannedWords(page, "the chooser");
+  await expectNoBannedWords(page, "the opening chat");
   await page.getByTestId("workspace-tiles").locator("[data-workspace=fea]").click();
   await expect(page.getByTestId("fea-start-chat")).toBeVisible();
   await expectNoBannedWords(page, "an FEA project not set up yet");
@@ -3735,7 +3735,7 @@ test("no workspace page names a tool, its machinery or a record, in its head, it
   await page.goto("/workspace");
   await expect(page.getByTestId("workspace-projects")).toHaveAttribute("data-source", "down");
   await expect(page.getByTestId("projects-source")).toHaveText("Saved projects could not be loaded. Showing the ones in this browser. Reload to try again.");
-  await expectNoBannedWords(page, "the chooser, the service down");
+  await expectNoBannedWords(page, "the opening chat, the service down");
   await page.goto("/workspace/fea?for=coupon");
   await expect(page.getByTestId("tension-screen")).toBeVisible();
   await page.getByLabel("Material", { exact: true }).selectOption("im7-8552");

@@ -412,3 +412,11 @@ The step's line says how the question was read, after it ("(read as: the elastic
 - Without any of these every stored answer is as it was.
 
 **Evidence.** `engine/tests/test_ply_failure.py`, `api/tests/test_joint_planner.py`, `tests/joint-chat.test.ts` and the browser test in `tests/browser/joint.spec.ts`; the stored answers in `tests/fixtures/joint/` that hold no plies did not change. Questions of plies in the `joint` bank; their real-model check is owed.
+
+## Amendment 30, 2026-12-23 (each conversation has a joint of its own, kept with the engineer's account; not yet confirmed by the founder)
+
+**Context.** One joint, kept in one browser: a second problem wrote over the first, and a reload lost the talk.
+
+**Decision.** The joint and its name are the values of a conversation ([ADR-0235](ADR-0235-a-conversation-is-kept-on-the-server-with-the-joint-or-patch-it-is-about-and-only-the-person-who-had-it-can-open-it.md)), with what was said. The page opens on the one its address names (`?c=`), else the last one; the joint this browser held becomes the first. A plan waiting for its yes is still waiting after a reload; one whose approval was on its way says so and can be asked again. The 3D view of a solid check is not kept, only what its card said.
+
+**Evidence.** `tests/browser/conversation.spec.ts`: two joints in two conversations keep their values and talk after a reload and in a second browser, a second account is told not found, and a page with an older copy does not write over a newer one. The same file passes against the API run locally behind its sign-in check (`CONVERSATIONS_LIVE=1`, `api/tests/two_accounts.py`).

@@ -7,14 +7,15 @@ import { reportPartPlanStep, type PartDesignJob } from "@/lib/studio-api";
 import { kindReports, kindViews, PART_RUNS, readyToAnswer, refusalLines, waitingWords, type KindFlow } from "@/lib/plan-kinds";
 import { partPlanAnswer, refusedWords } from "@/lib/part-page";
 import { designAnswer, designPlanAnswer, designRefusedWords } from "@/lib/part-design";
-import { partRepairAnswer, repairPlanAnswer, repairRefusedWords, replaceWords, writeRepairFile, type PartRepairJob } from "@/lib/part-repair";
-import { sameRepair, type RepairDescription } from "@/lib/repair";
+import { partRepairAnswer, repairPlanAnswer, repairRefusedWords, type PartRepairJob } from "@/lib/part-repair";
+import { beginWith } from "@/lib/conversation";
+import { makeId } from "@/lib/project-store";
 import { keepUnits } from "@/lib/number-format";
 import { REPAIR_HREF } from "@/lib/workspaces";
 import { browserStorage } from "@/components/studio/project-context";
-import { storedRepair } from "./repair-context";
 import { PlanAnswerBlock, PlanFrame, PlanWaiting } from "@/components/studio/plan-card";
 import { planCount } from "@/lib/plan-steps";
+import { inThisView } from "@/lib/work-view";
 import { usePart } from "./part-context";
 
 /** A part's plan (ADR-0171, ADR-0172), on the card every page plans on: its steps under their roles, Approve and Edit. The approval makes
@@ -188,26 +189,22 @@ function DesignAnswerBlock({ job, choice, onChoice }: { job: PartDesignJob; choi
 
 /** A repair's answer in the chat (ADR-0172 amendment 3), short and plain first: whether the adhesive stays elastic at the wall's load at
  * the repair, the two loads, the repair in one line, the load's sense and direction, then the basis and what the elastic limit load is
- * not. Open in the repair page hands the repair file, with the wall's load as its stated load, to the repair page (ADR-0135), which keeps
- * one repair in this browser: when it keeps another, it first says this one will replace it there, with a way to keep that one. */
+ * not. Open in the repair page begins a conversation there (ADR-0235) with the repair file, the wall's load as its stated load; the
+ * repairs of the other conversations stay as they are. */
 function RepairAnswerBlock({ job }: { job: PartRepairJob }) {
   const { map } = usePart();
   const router = useRouter();
   const result = job.result!;
   const said = partRepairAnswer(result, map);
-  const [other, setOther] = useState<RepairDescription | null>(null); // the repair the repair page keeps, while asked whether to replace it
-  const [keptThere, setKeptThere] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
+  const opened = useRef<string | null>(null); // the conversation this answer began: opened again, it is the same one
   useEffect(() => { router.prefetch(REPAIR_HREF); }, [router]);
-  const go = () => {
-    if (!writeRepairFile(browserStorage(), result.repair_file)) { setProblem("This browser keeps no repair for the repair page, so it cannot be opened there."); return; }
-    router.push(REPAIR_HREF);
-  };
   const open = () => {
-    setKeptThere(false); setProblem(null);
-    const there = storedRepair();
-    if (there && !sameRepair(there, result.repair_file)) { setOther(there); return; }
-    go();
+    const title = typeof result.repair_file.title === "string" ? result.repair_file.title : "";
+    opened.current ??= beginWith(browserStorage(), "repair", { repair: result.repair_file, solve: null, bond: null, plies: null }, title, `part ${job.job_id}`, makeId,
+      new Date().toISOString());
+    if (!opened.current) { setProblem("This browser keeps nothing for the repair page, so the repair cannot be opened there."); return; }
+    router.push(inThisView(`${REPAIR_HREF}?c=${opened.current}`, window.location.search));
   };
   return (
     <div className="plan-answer part-repair-answer" data-testid="part-repair-answer" data-elastic={said.elastic === null ? "none" : String(said.elastic)}>
@@ -216,21 +213,9 @@ function RepairAnswerBlock({ job }: { job: PartRepairJob }) {
       <p data-testid="part-repair-line">{keepUnits(said.repair)}</p>
       <p data-testid="part-repair-direction">{keepUnits(said.direction)}</p>
       <p className="chat-note" data-testid="part-repair-basis">{said.basis} {said.notTheStrength}</p>
-      {other ? (
-        <div className="part-repair-replace" data-testid="part-repair-replace" role="alert">
-          <p>{replaceWords(other)}</p>
-          <div className="chat-actions">
-            <button type="button" className="chat-primary" data-testid="part-repair-replace-open" onClick={go}>Replace it and open</button>
-            <button type="button" className="chat-secondary" data-testid="part-repair-replace-keep" onClick={() => { setOther(null); setKeptThere(true); }}>
-              Keep that repair</button>
-          </div>
-        </div>
-      ) : (
-        <div className="chat-actions">
-          <button type="button" className="chat-primary" data-testid="part-repair-open" onClick={open}><ArrowUpRight size={14} aria-hidden="true" /> Open in the repair page</button>
-        </div>
-      )}
-      {keptThere ? <p className="chat-note" data-testid="part-repair-kept">The repair page keeps its own repair: nothing was changed there.</p> : null}
+      <div className="chat-actions">
+        <button type="button" className="chat-primary" data-testid="part-repair-open" onClick={open}><ArrowUpRight size={14} aria-hidden="true" /> Open in the repair page</button>
+      </div>
       {problem ? <p className="chat-problem" role="alert" data-testid="part-repair-problem">{problem}</p> : null}
       <p className="chat-note" data-testid="plan-run-repair">The results panel lists the site, its load and the lap by hand; the ring on the part marks the repair.</p>
     </div>

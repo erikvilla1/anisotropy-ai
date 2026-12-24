@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { test, expect, type Page, type Route } from "@playwright/test";
+import { openedInChat } from "./views";
 import { bannedIn } from "../../lib/studio-copy";
 import { marginText } from "../../lib/wing";
 
@@ -431,7 +432,7 @@ test("a wing is a project: listed with the others, each opened as it was left, i
   await page.goto("/workspace");
   await page.getByRole("textbox", { name: "What do you want to work on?" }).fill("design a wing"); // the start box opens it (ADR-0124)
   await page.getByRole("textbox", { name: "What do you want to work on?" }).press("Enter");
-  await expect(page).toHaveURL(/\/workspace\/wing\/?$/);
+  await openedInChat(page, "wing");
   await expect(page.getByTestId("card-verdict")).toBeVisible();
   const history = page.getByTestId("panel-wing-history");
   await expect(history.locator(".ws-panel-note")).toHaveText("version 1"); // the wing as it started
@@ -456,10 +457,10 @@ test("a wing is a project: listed with the others, each opened as it was left, i
   await expect(page.getByTestId("wing-version-4")).toContainText("Checked: Away from the clamped root (from 0.046 m out): lowest margin +0.106");
 
   await page.goto("/workspace");
-  const first = page.getByTestId("workspace-projects").locator("tr[data-kind=wing]");
+  const first = page.getByTestId("workspace-projects").locator("li[data-kind=wing]");
   await expect(first).toHaveCount(1);
   await expect(first).toContainText("First wing");
-  await expect(first).toContainText("FEA · Wing analysis");
+  await expect(first.locator("small")).toHaveText("Wing");
   await expect(first).toContainText("2 m half span, 0.45 m chord");
   await expect(first).toContainText("IM7 / 8552");
   await page.getByTestId("workspace-tiles").locator("[data-workspace=fea]").click();
@@ -470,8 +471,9 @@ test("a wing is a project: listed with the others, each opened as it was left, i
   await page.getByLabel("Gross weight").fill("3000");
   await expect(page.getByTestId("panel-wing-history").locator(".ws-panel-note")).toHaveText("version 2");
   await page.goto("/workspace");
-  await expect(page.getByTestId("workspace-projects").locator("tr[data-kind=wing]")).toHaveCount(2);
-  await page.getByTestId("workspace-projects").locator("tr[data-kind=wing]", { hasText: "First wing" }).getByRole("button", { name: "Open" }).click();
+  await expect(page.getByTestId("workspace-projects").locator("li[data-kind=wing]")).toHaveCount(2);
+  await page.getByTestId("workspace-projects").locator("li[data-kind=wing]", { hasText: "First wing" }).getByTestId("workspace-open").click();
+  await openedInChat(page, "wing");
   await expect(page.getByTestId("project-name")).toHaveValue("First wing");
   await expect(page.getByLabel("Gross weight")).toHaveValue("2700");
   await expect(page.getByTestId("wing-fe-short")).toBeVisible(); // its check comes back with it
@@ -493,7 +495,7 @@ test("a wing this browser kept before wings were projects becomes the first wing
   await expect(page.getByTestId("wing-fe-short")).toBeVisible(); // the check's headline in the card; its tables under Details (ADR-0134)
   expect(await page.evaluate(() => localStorage.getItem("anisotropy.wing.v1"))).toBeNull();
   await page.goto("/workspace");
-  await expect(page.getByTestId("workspace-projects").locator("tr[data-kind=wing]")).toContainText("Kept wing");
+  await expect(page.getByTestId("workspace-projects").locator("li[data-kind=wing]")).toContainText("Kept wing");
 });
 
 test("each layup shows its design rules, met or a warning, and the limits typed go with the wing (ADR-0123)", async ({ page }) => {

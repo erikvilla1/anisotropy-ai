@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { test, expect, type Page } from "@playwright/test";
+import { openedInChat } from "./views";
 
 // A first draft of a part from one sentence (ADR-0163): the start box sends a part and more to the API's draft, the template's CAD page
 // shows the draft's changes over the part, Apply is the first approval, and FEA's assistant gets the words. The draft is played from the
@@ -99,7 +100,7 @@ test("a part and an analysis in one sentence is drafted: the wing's CAD page sho
   const scenario: Api = { proposes: true, drafts: () => chordDraft(), asked: [] };
   await api(page, scenario);
   await startWith(page, SENTENCE);
-  await expect(page).toHaveURL(/\/workspace\/cad\/wing\/?$/);
+  await openedInChat(page, "cad/wing");
   expect(scenario.asked).toEqual([SENTENCE]);
   const chat = page.getByTestId("cad-chat");
   await expect(chat.locator(".chat-user")).toHaveText([SENTENCE]); // the sentence heads the talk, once
@@ -111,7 +112,7 @@ test("a part and an analysis in one sentence is drafted: the wing's CAD page sho
 
   await chat.getByTestId("cad-chat-apply").click(); // the first approval: the shape
   await expect(page).toHaveURL(/\/workspace\/wing\/?$/);
-  await expect(page.getByTestId("wing-chat").locator(".chat-user").first()).toHaveText("carbon skin, check it at 4 g"); // FEA's assistant reads the words
+  await expect(page.getByTestId("wing-chat").locator(".chat-user")).toHaveText([SENTENCE, "carbon skin, check it at 4 g"]); // the CAD page's talk goes on (ADR-0235), and FEA's assistant reads the words
   expect(scenario.asked).toHaveLength(1);
 });
 
@@ -125,7 +126,7 @@ test("a question back is said under the start box and answered there; a refusal 
   await expect(said).toHaveAttribute("data-state", "question");
   await expect(said).toContainText("One question first");
   await expect(said).toContainText("Do you mean the span tip to tip or the half span?");
-  await expect(page).toHaveURL(/\/workspace\/?$/);
+  await expect(page).toHaveURL(/\/workspace\/?(\?c=[^&]*)?$/);
   await expect(box).toHaveValue("");
 
   await box.fill("tip to tip");
@@ -135,16 +136,16 @@ test("a question back is said under the start box and answered there; a refusal 
   await expect(said).toContainText("No first draft for that");
   await expect(said).toContainText("the aileron must lie between the root and the tip");
   await said.getByTestId("workspace-draft-as-before").click();
-  await expect(page).toHaveURL(/\/workspace\/wing\/?$/); // as the start box opens a wing without a draft (ADR-0124)
+  await openedInChat(page, "wing"); // as the start box opens a wing without a draft (ADR-0124)
   // with its words: the sentence and the answer to the question, for the wing's chat to read (ADR-0124 amendment 1)
-  await expect(page.getByTestId("wing-chat").locator(".chat-user").first()).toHaveText("a 2 m wing, check it at 3 g. tip to tip");
+  await expect(page.getByTestId("wing-chat").locator(".chat-user").last()).toHaveText("a 2 m wing, check it at 3 g. tip to tip");
 });
 
 test("with no model reading, the start box opens the work as before and asks for no draft (ADR-0163, ADR-0124)", async ({ page }) => {
   const scenario: Api = { proposes: false, asked: [], drafts: () => chordDraft() };
   await api(page, scenario);
   await startWith(page, SENTENCE);
-  await expect(page).toHaveURL(/\/workspace\/wing\/?$/);
+  await openedInChat(page, "wing");
   expect(scenario.asked).toEqual([]);
   await expect(page.getByTestId("wing-chat").locator(".chat-user").first()).toHaveText(SENTENCE); // the words came with it (ADR-0124 amendment 1)
 });
@@ -153,7 +154,7 @@ test("a coupon and its test in one sentence: the CAD page starts the coupon temp
   const scenario: Api = { proposes: true, drafts: () => couponDraft(), asked: [] };
   await api(page, scenario);
   await startWith(page, COUPON);
-  await expect(page).toHaveURL(/\/workspace\/cad\/?$/);
+  await openedInChat(page, "cad");
   const chat = page.getByTestId("cad-chat");
   await expect(chat.locator(".chat-user")).toHaveText([COUPON]);
   await expect(chat.getByTestId("cad-draft-lines").locator("li")).toHaveText(["Start from the coupon template", ...BLANK.previews[0].preview.done,

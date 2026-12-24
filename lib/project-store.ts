@@ -4,6 +4,7 @@
  * check, the job and its files belong to the run, not to the project, and the coupon's designation stays the fea package's (ADR-0038). Pure: no React, no browser, so `tests/project-store.test.ts` can run it. The browser keeps the
  * projects of every kind under one key so a reload picks up where the engineer left off, until the server store (part 6) exists. */
 
+import { workKept } from "./work-kept";
 import { blankDraft, type LaminateDraft } from "./laminate-chat";
 import type { ProjectRecord, ProjectUpload } from "./studio-api";
 import { blankForm, FORM_VERSION, type StudioForm } from "./studio-form";
@@ -70,7 +71,7 @@ type WingAction =
 /** What `localStorage` offers; a test passes a Map-backed stand-in. */
 export type StorageLike = { getItem(key: string): string | null; setItem(key: string, value: string): void };
 
-function makeId(): string {
+export function makeId(): string {
   const c = globalThis.crypto;
   if (c && typeof c.randomUUID === "function") return c.randomUUID();
   return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
@@ -212,6 +213,7 @@ export const wingProjects = (list: Project[]): WingProject[] => list.filter((p):
 export function writeProjects(list: Project[], storage: StorageLike | null | undefined): boolean {
   try {
     storage?.setItem(PROJECTS_KEY, JSON.stringify(list.slice(0, KEPT)));
+    workKept();
     return true;
   } catch {
     return false; // a private window or blocked storage: the project lives in the page only

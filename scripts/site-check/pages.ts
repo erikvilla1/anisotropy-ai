@@ -65,7 +65,7 @@ const SETUPS: Record<string, Setup> = {
     await page.goto("/workspace", { waitUntil: "domcontentloaded" });
     const listed = page.getByTestId("workspace-analyses");
     await expect(listed, "the list of past analyses").toHaveAttribute("data-state", "listed", { timeout: 90_000 });
-    const open = listed.getByRole("button", { name: "Open" }).first();
+    const open = listed.locator("[data-run] button").first(); // the newest, by its name in the list on the left (ADR-0124 amendment 4)
     await expect(open, "a past analysis to open").toBeVisible({ timeout: 10_000 });
     await open.click();
     await expect(page.getByTestId("chat-past"), "the past run in the chat").toBeVisible({ timeout: 120_000 });

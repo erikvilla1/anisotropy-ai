@@ -347,3 +347,11 @@ mode set to interactive.
 **Decision.** `verdictLevel` in `lib/part-page.ts` compares the level named (ADR-0099 amendment 12) with each load of the solve (its size at first ply failure over the ratio) or as the plan's steps quote it. One load named at another size among several is no multiple of them all, so it is not compared; the loads at first ply failure are given instead. The checks that stand against an answer still come first where no ply fails.
 
 **Evidence.** `npx tsx --test tests/part-page.test.ts`: all pass.
+
+## Amendment 19, 2026-12-23 ("Open in the repair page" replaces nothing; not yet confirmed by the founder)
+
+**Context.** Amendment 3 wrote the wall's repair where the repair page kept its one, and first asked before replacing another.
+
+**Decision.** The button begins a conversation on the repair page ([ADR-0235](ADR-0235-a-conversation-is-kept-on-the-server-with-the-joint-or-patch-it-is-about-and-only-the-person-who-had-it-can-open-it.md)) with the wall's repair as its values and opens it. Nothing is replaced, so the question and its two buttons are gone.
+
+**Evidence.** `tests/browser/part.spec.ts`: opened with another repair held, both are listed and each is as it was.

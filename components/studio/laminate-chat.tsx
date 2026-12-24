@@ -17,6 +17,7 @@ import { ProposalCard, UnreadList, type ProposalLine } from "./proposal-card";
 import { showPanel } from "@/components/workspace/panels/step-panel";
 import { useLaminate } from "./laminate-context";
 import { workspace } from "@/lib/workspaces";
+import { KeptEntryView, useKeptTalk, type KeptWordsEntry } from "@/components/workspace/conversation";
 import { takeHandoff } from "@/lib/handoff";
 import { hasWork } from "@/lib/project-store";
 import { readIntent, saysMore, type WorkTarget } from "@/lib/work-intent";
@@ -27,6 +28,7 @@ import { tabStorage } from "./project-context";
 const COUPON_WORKSPACE = workspace("fea").title;
 
 type Entry =
+  | KeptWordsEntry // said before the problem was opened again (ADR-0235), in the words it had
   | { id: number; role: "user"; text: string }
   | { id: number; role: "assistant"; kind: "text"; title?: string; body?: ReactNode; tone?: "problem" }
   | { id: number; role: "assistant"; kind: "ask"; step: LaminateStep }
@@ -34,6 +36,7 @@ type Entry =
   | { id: number; role: "assistant"; kind: "proposal"; answer: ProposalAnswer }
   // another section asked for while the problem holds work: one tap to go, the problem kept (ADR-0124)
   | { id: number; role: "assistant"; kind: "switch"; target: WorkTarget; carried: string };
+const PICKED_UP = "Picked up where you left off";
 type NewEntry = Entry extends infer E ? (E extends unknown ? Omit<E, "id"> : never) : never;
 
 /** The layups offered as one click. In a laminate problem 0° runs along x, the direction of Nx (ADR-0004). */
@@ -94,6 +97,8 @@ export function LaminateChat({ onBack, onSwitch }: {
     setEntries((list) => [...list, ...made]);
     return made;
   };
+  const talk = useKeptTalk<Entry>("laminate", entries, setEntries, { nextId: () => nextId.current++, restore: (e) => (e.role === "user" ? e : null), words: (e) => e.role !== "user",
+    skip: (e) => e.role === "assistant" && (e.kind === "ask" || e.kind === "switch" || (e.kind === "text" && e.title === PICKED_UP)) });
   const ask = (step: LaminateStep) => { const [entry] = add({ role: "assistant", kind: "ask", step }); setActive(entry.id); };
 
   useEffect(() => {
@@ -103,7 +108,7 @@ export function LaminateChat({ onBack, onSwitch }: {
     const carried = takeHandoff(tabStorage());
     if (draft.system) {
       if (carried.setUp && carried.setUp !== carried.prompt) add({ role: "user", text: carried.setUp });
-      add({ role: "assistant", kind: "text", title: restored ? "Picked up where you left off" : "The problem so far", body: <p>Here is what is still needed; the panels on the left hold every row.</p> });
+      add({ role: "assistant", kind: "text", title: restored ? PICKED_UP : "The problem so far", body: <p>Here is what is still needed; the panels on the left hold every row.</p> });
       ask(nextStep(draft));
     } else {
       if (!carried.prompt) add({ role: "user", text: carried.setUp || "Laminate response" });
@@ -444,7 +449,8 @@ export function LaminateChat({ onBack, onSwitch }: {
   }
 
   function render(entry: Entry): ReactNode {
-    if (entry.role === "user") return <div className="chat-user" key={entry.id}>{entry.text}</div>;
+    if (entry.role === "kept") return <KeptEntryView key={entry.id} kept={entry.kept} />;
+    if (entry.role === "user") return <div className="chat-user" key={entry.id} data-entry={entry.id}>{entry.text}</div>;
     let content: ReactNode;
     if (entry.kind === "ask") {
       const q = QUESTIONS[entry.step];
@@ -459,7 +465,7 @@ export function LaminateChat({ onBack, onSwitch }: {
         onStay={() => add({ role: "assistant", kind: "text", title: "Staying here", body: <p>Your laminate is as it was.</p> })} />;
     } else content = answerMessage(entry.stamp);
     return (
-      <div className="chat-assistant" key={entry.id}>
+      <div className="chat-assistant" key={entry.id} data-entry={entry.id}>
         <span className="message-avatar" aria-hidden="true"><MessagesSquare size={15} /></span>
         <div>{content}</div>
       </div>
@@ -467,7 +473,7 @@ export function LaminateChat({ onBack, onSwitch }: {
   }
 
   return (
-    <section className="chat-pane" aria-label="Laminate assistant" data-testid="laminate-chat">
+    <section className="chat-pane" aria-label="Laminate assistant" data-testid="laminate-chat" ref={talk}>
       <div className="chat-pane-top">
         <span><span className="status-dot" /> Laminate assistant</span>
         <span>

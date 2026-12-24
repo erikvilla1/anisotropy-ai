@@ -7,6 +7,7 @@ import { changeFails, FAILS_NEXT, shownHeading } from "@/lib/cad-change";
 import { wingApplicable, wingJudgedWords, type WingShapePreview } from "@/lib/cad-wing";
 import { routeWingCadAsk, wingCadAnswer, wingCadExamples, type WingCadSaid } from "@/lib/cad-wing-chat";
 import { takeDraft, type Draft } from "@/lib/draft";
+import { KeptEntryView, useKeptTalk, type KeptWordsEntry } from "./conversation";
 import { putHandoff, takeHandoff } from "@/lib/handoff";
 import { readWingAsk } from "@/lib/wing-chat";
 import { besidesFea, saysMore } from "@/lib/work-intent";
@@ -17,7 +18,7 @@ import { goTo } from "./go-to";
 import { useWingCad } from "./cad-wing-context";
 import { DraftLines, DraftNext, toFea, useDraft } from "./draft-card";
 
-type Entry = { id: number; role: "user"; text: string } | { id: number; role: "assistant"; title?: string; body: ReactNode; testid?: string };
+type Entry = { id: number; role: "user"; text: string } | { id: number; role: "assistant"; title?: string; body: ReactNode; testid?: string } | KeptWordsEntry;
 
 /** What the wing's FEA chat reads by its own patterns: a question or a change it answers, so it is worth carrying there. */
 const wingReads = (text: string): boolean => readWingAsk(text).route !== "wing-unread";
@@ -45,6 +46,8 @@ export function WingCadChat() {
   latest.current = cad;
   const add = (entry: Omit<Extract<Entry, { role: "assistant" }>, "id"> | Omit<Extract<Entry, { role: "user" }>, "id">) =>
     setEntries((list) => [...list, { ...entry, id: nextId.current++ } as Entry]);
+  const talk = useKeptTalk<Entry>("cad-wing", entries, setEntries, { nextId: () => nextId.current++, restore: (e) => (e.role === "user" ? e : null), words: (e) => e.role !== "user",
+    skip: (e) => e.role === "assistant" && e.testid === "cad-hello" });
   const reply = (title: string, body: ReactNode = null, testid = "cad-reply") => add({ role: "assistant", title, body, testid });
 
   function applyNow() {
@@ -142,11 +145,11 @@ export function WingCadChat() {
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
-    <section className="chat-pane" aria-label="CAD assistant" data-testid="cad-chat">
+    <section className="chat-pane" aria-label="CAD assistant" data-testid="cad-chat" ref={talk}>
       <div className="chat-pane-top"><span><span className="status-dot" /> CAD assistant</span></div>
       <div className="chat-scroll" aria-live="polite" aria-relevant="additions">
-        {entries.map((e) => e.role === "user" ? <div className="chat-user" key={e.id}>{e.text}</div> : (
-          <div className="chat-assistant" key={e.id} data-testid={e.testid}>
+        {entries.map((e) => e.role === "kept" ? <KeptEntryView key={e.id} kept={e.kept} /> : e.role === "user" ? <div className="chat-user" key={e.id} data-entry={e.id}>{e.text}</div> : (
+          <div className="chat-assistant" key={e.id} data-entry={e.id} data-testid={e.testid}>
             <span className="message-avatar" aria-hidden="true"><MessagesSquare size={15} /></span>
             <div>{e.title ? <h4>{e.title}</h4> : null}{e.body}</div>
           </div>

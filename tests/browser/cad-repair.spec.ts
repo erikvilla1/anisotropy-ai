@@ -85,14 +85,14 @@ test("a size typed in the repair's tree is shown over the repair, applied, and s
   await expect(page.getByTestId("cad-send-fea")).toBeEnabled();
 
   await page.getByTestId("cad-send-fea").click();
-  await expect(page).toHaveURL(/\/workspace\/repair\/?$/);
+  await expect(page).toHaveURL(/\/workspace\/repair\/?\?c=/);
   const shape = page.getByTestId("repair-from-cad");
   await expect(shape.locator("[data-key=panel] dd")).toHaveText("400 × 200 mm");
   await expect(shape.locator("[data-key=steps] dd")).toHaveText("4");
   await expect(page.getByTestId("repair-panel-length")).toHaveCount(0); // the shape is CAD's: no box for it in FEA
   await expect(page.getByTestId("repair-applied-load")).toBeVisible(); // the load stays FEA's
   await shape.getByTestId("edit-in-cad").click();
-  await expect(page).toHaveURL(/\/workspace\/cad\/repair\/?$/);
+  await expect(page).toHaveURL(/\/workspace\/cad\/repair\/?\?c=/);
   await expect(page.getByTestId("cad-size-panel_length")).toHaveValue("400");
 });
 

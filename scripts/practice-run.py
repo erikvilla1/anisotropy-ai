@@ -374,7 +374,7 @@ class Attempt:
 
     # the start box --------------------------------------------------------------------------------------------------------------
     def _front_door(self, sentence: str, replies: list[str]) -> str:
-        """The statement as the workspace's start box takes it (`chooser.tsx`, `start` and `draft`, the way `startWay` decides): a
+        """The statement as the workspace's start box takes it (`use-start.tsx`, `start` and `draft`, the way `startWay` decides): a
         part started where the words name a design of the library before any other kind of work (ADR-0215), where a plate is held or
         loaded at a point or a corner (ADR-0206 amendment 27), where the deployment starts a plate stated with its sizes on the one model
         (amendment 16), or where it works a statement that names no section there (amendment 33); a template's first draft asked for

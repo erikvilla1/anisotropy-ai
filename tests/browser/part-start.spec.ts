@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { test, expect, type Page } from "@playwright/test";
+import { openedInChat } from "./views";
 
 // The start of a part from words (ADR-0206 amendment 2): a whole problem typed in the start box with no file is read for the shape of
 // its part, the plan is shown under the box, and on the engineer's word the part is drawn and opened on the part's page, where the whole
@@ -46,7 +47,7 @@ test("a whole problem with no file is read for its part, shown as a plan, drawn 
   const plan = page.getByTestId("workspace-part-start");
   await expect(plan).toContainText("The part, as read from your words");
   await expect(plan.locator("li")).toHaveText(PROPOSED.steps.map((s: { line: string }) => s.line));
-  await expect(page).toHaveURL(/\/workspace\/?$/); // nothing is drawn or opened before the engineer says so
+  await expect(page).toHaveURL(/\/workspace\/?(\?c=[^&]*)?$/); // nothing is drawn or opened before the engineer says so
   expect(sent.starts).toEqual([STATEMENT]);
   expect(sent.drawings).toEqual([]);
 
@@ -87,7 +88,7 @@ test("a part the drawing refuses says why under the plan and opens nothing", asy
   await startWith(page, STATEMENT);
   await page.getByTestId("workspace-part-start-draw").click();
   await expect(page.getByTestId("workspace-part-start-problem")).toHaveText("The hole reaches outside the panel.");
-  await expect(page).toHaveURL(/\/workspace\/?$/);
+  await expect(page).toHaveURL(/\/workspace\/?(\?c=[^&]*)?$/);
 });
 
 test("where requests are worked as stages a drawn part's statement goes whole to the part's request, and a number no step uses is said under the stages (ADR-0206 amendment 3)", async ({ page }) => {
@@ -138,7 +139,7 @@ test("with stages on, a statement with no file goes whole to the part's page, wh
   const statement: string = contract.staged.ask;
   await startWith(page, statement);
   // no plan under the start box and no part drawn there: the statement is the part page's
-  await expect(page).toHaveURL(/\/workspace\/part\/?$/);
+  await openedInChat(page, "part");
   expect(sent.starts).toEqual([]);
   await expect(page.getByTestId("ws-assistant").locator(".chat-user")).toHaveText([statement]);
   const card = page.getByTestId("stage-card");
@@ -177,7 +178,7 @@ test("where the deployment says so, a plate stated with its sizes in the start b
   });
   const plate = "Analyse a flat plate 300 mm by 200 mm, [0/45/-45/90]s IM7/8552, simply supported on all edges under 10 kPa";
   await startWith(page, plate);
-  await expect(page).toHaveURL(/\/workspace\/part\/?$/);
+  await openedInChat(page, "part");
   await expect(page.getByTestId("ws-assistant").locator(".chat-user")).toHaveText([plate]);
   await expect.poll(() => requested).toEqual([{ ask: plate }]);
   expect(drafts).toEqual([]);
@@ -198,7 +199,7 @@ test("with the plates switch off, a plate with a mass hung from a corner still g
   });
   const plate = "Check a flat plate 420 mm by 260 mm, [0/90]3s IM7/8552, clamped along the left edge with a 3 kg lamp hung from the far top corner";
   await startWith(page, plate);
-  await expect(page).toHaveURL(/\/workspace\/part\/?$/);
+  await openedInChat(page, "part");
   await expect.poll(() => requested).toEqual([{ ask: plate }]);
   expect(drafts).toEqual([]);
 });
@@ -217,11 +218,11 @@ test("where the deployment says so, a statement that names no section goes whole
   });
   const bracket = "I need a bracket that holds a camera on my drone";
   await startWith(page, bracket);
-  await expect(page).toHaveURL(/\/workspace\/part\/?$/);
+  await openedInChat(page, "part");
   await expect(page.getByTestId("ws-assistant").locator(".chat-user")).toHaveText([bracket]);
   await expect.poll(() => requested).toEqual([{ ask: bracket }]);
   await startWith(page, "What makes a part stiff?");
-  await expect(page).toHaveURL(/\/workspace\/fea\/?$/);
+  await expect(page.getByTestId("workspace-start").getByTestId("fea-start-answer")).toBeVisible(); // by FEA's assistant, in this chat
   await expect(page.getByTestId("workspace-pick")).toHaveCount(0);
 });
 
@@ -241,7 +242,7 @@ test("a test of a specimen said in words the start box does not read reaches the
     return route.fulfill({ status: 500, body: "nothing more is asked of the request" });
   });
   await startWith(page, opened.ask);
-  await expect(page).toHaveURL(/\/workspace\/fea\/?$/);
+  await openedInChat(page, "fea");
   await expect.poll(() => requested).toEqual([{ ask: opened.ask }]);
   const chat = page.getByTestId("coupon-chat");
   await expect(chat.locator(".chat-user").first()).toHaveText(opened.ask); // the whole statement heads the coupon's talk, once
@@ -263,7 +264,7 @@ test("a bonded joint said in words the start box does not read reaches the part'
     return route.fulfill({ status: 500, body: "nothing more is asked of the request" });
   });
   await startWith(page, opened.ask);
-  await expect(page).toHaveURL(/\/workspace\/joint\/?$/);
+  await openedInChat(page, "joint");
   await expect.poll(() => requested).toEqual([{ ask: opened.ask }]);
   await expect(page.getByTestId("joint-assistant")).toContainText(opened.ask); // the whole statement is left for the joint's assistant
 });
@@ -279,7 +280,7 @@ test("with that switch off, a statement that names no section is offered the thr
   });
   await startWith(page, "I need a bracket that holds a camera on my drone");
   await expect(page.getByTestId("workspace-pick").locator("[data-workspace]")).toHaveText(["FEA", "CAD", "Laminate"]);
-  await expect(page).toHaveURL(/\/workspace\/?$/);
+  await expect(page).toHaveURL(/\/workspace\/?(\?c=[^&]*)?$/);
   expect(requested).toEqual([]);
 });
 
@@ -315,7 +316,7 @@ test("a shape stage stated as a library design names the design on the drawn mod
   });
   // the words alone would open the wing's page: the library names a design in them first, so the statement is the part page's
   await startWith(page, "Create a composite UAV wing rib with a 450 mm chord, three holes and interfaces for two spars.");
-  await expect(page).toHaveURL(/\/workspace\/part\/?$/);
+  await openedInChat(page, "part");
   const card = page.getByTestId("stage-card");
   await expect(card.getByTestId("plan-steps").first()).toContainText("Start from the library's Flat wing rib", { timeout: 15_000 });
   await card.getByTestId("plan-approve").click();

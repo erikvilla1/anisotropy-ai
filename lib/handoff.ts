@@ -42,6 +42,11 @@ export function canCarry(storage: SessionLike | null | undefined): boolean {
   try { storage.setItem(`${HANDOFF_KEY}-probe`, "1"); storage.removeItem(`${HANDOFF_KEY}-probe`); return true; } catch { return false; }
 }
 
+/** Whether a message waits for the page being opened; it is left where it is, for the page's chat to take. */
+export function handoffWaits(storage: SessionLike | null | undefined): boolean {
+  try { return !!storage?.getItem(HANDOFF_KEY); } catch { return false; }
+}
+
 /** The message left for this page, once: read and removed. Empty where nothing was left or storage is blocked. */
 export function takeHandoff(storage: SessionLike | null | undefined): Handoff {
   const none = { prompt: "", setUp: "", rows: {} };

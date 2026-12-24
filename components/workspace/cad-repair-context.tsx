@@ -34,9 +34,9 @@ export type RepairCadState = {
 const RepairCadContext = createContext<RepairCadState | null>(null);
 const READ_MS = 250; // a settled repair is read this long after its last change
 
-/** The patch repair on the CAD page (ADR-0157): the shape of the repair this browser keeps, the one the repair's FEA page holds (ADR-0135),
+/** The patch repair on the CAD page (ADR-0157): the shape of its conversation's repair, the one the repair's FEA page holds (ADR-0235),
  * read from the API whenever the repair settles; the typed changes the tree and the assistant stage, previewed together over the repair;
- * and Apply, which makes the API's description after the changes the repair, kept in this browser and worked by hand again as any change
+ * and Apply, which makes the API's description after the changes the repair, kept and worked by hand again as any change
  * of it is. Nothing here computes a size. */
 export function RepairCadProvider({ children }: { children: ReactNode }) {
   const { apiBaseUrl, repair, opened, replace } = useRepair();

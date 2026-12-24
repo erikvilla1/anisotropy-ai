@@ -241,7 +241,7 @@ test.describe("pictured", () => {
     await expect(card.getByTestId("plan-answer-heading")).toHaveText("The adhesive's elastic limit in shear, at 259.8 N/mm");
     await expect(card.getByTestId("plan-heading")).toHaveText("Plan done · 5 of 5 steps");
     await expect.poll(() => sent.reported.map((r) => `${r.n} ${r.state}`).sort()).toEqual(["5 done"]); // read from what the page holds at once: it ends without running
-    const solve = JSON.parse(await page.evaluate(() => localStorage.getItem("anisotropy.repair-solve.v1") ?? "null"));
+    const solve = await page.evaluate(() => JSON.parse(localStorage.getItem(Object.keys(localStorage).find((key) => key.startsWith("anisotropy.conversation.v1."))!)!).values.solve);
     expect([solve?.repair, solve?.cutFaces, solve?.solve.headline]).toEqual([approval.repair, "open", approval.runs[1].answer.headline]); // kept as the page keeps its own
     expect(bannedIn(await chat.innerText())).toEqual([]);
     await card.scrollIntoViewIfNeeded();

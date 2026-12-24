@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { test, expect, type Page, type Route } from "@playwright/test";
+import { openedInChat } from "./views";
 import { bannedIn } from "../../lib/studio-copy";
 
 /** The repair's page and its report (ADR-0135), with the API played from the engine's and the solver's own answers to the two examples
@@ -108,7 +109,7 @@ test("a patch repair is picked at the FEA start, opens on the example and shows 
   await page.goto("/workspace");
   await page.getByTestId("workspace-tiles").locator("[data-workspace=fea]").click();
   await page.getByTestId("fea-start-kinds").locator("[data-kind=repair]").click();
-  await expect(page).toHaveURL(/\/workspace\/repair\/?$/);
+  await expect(page).toHaveURL(/\/workspace\/repair\/?(?:\?c=[^&]*)?$/);
   await expect(page.locator(".cv-kind > span")).toHaveText("FEA · Patch repair");
   await expect(page.getByTestId("project-name")).toHaveValue("Example stepped patch repair");
   await expect(page.getByTestId("repair-headline")).toHaveText("Largest bondline shear 12.65 MPa under 100 N/mm");
@@ -165,7 +166,7 @@ test("the words for a patch repair open its page from the FEA start, and a quest
   await expect(page).toHaveURL(/\/workspace\/fea\/?$/);
   await box.fill("a bonded repair over an open hole");
   await box.press("Enter");
-  await expect(page).toHaveURL(/\/workspace\/repair\/?$/); // a repair, though an open hole is a coupon's word too
+  await expect(page).toHaveURL(/\/workspace\/repair\/?(?:\?c=[^&]*)?$/); // a repair, though an open hole is a coupon's word too
   await expect(page.getByTestId("card-verdict")).toBeVisible();
 });
 
@@ -820,7 +821,7 @@ test("the report lays the repair out for paper: what is stated, the slice, the h
   await expect(page.getByTestId("repair-report-slice")).toHaveCount(0);
   await expect(page.getByRole("heading", { level: 2 })).toHaveCount(5);
   await page.getByTestId("repair-report-back").click();
-  await expect(page).toHaveURL(/\/workspace\/repair\/?$/);
+  await expect(page).toHaveURL(/\/workspace\/repair\/?\?c=/);
 });
 
 /** Sends one message in the repair's chat and gives its answer: the last one in the chat. */
@@ -832,7 +833,7 @@ test("words typed in the start box reach the repair's chat through the FEA start
     const box = page.getByRole("textbox", { name: "What do you want to work on?" });
     await box.fill(typed);
     await box.press("Enter");
-    await expect(page).toHaveURL(/\/workspace\/repair\/?$/);
+    await openedInChat(page, "repair");
     const chat = page.getByTestId("repair-chat");
     await expect(chat.locator(".chat-user").first()).toHaveText(typed); // the words came with it
     const answer = chat.getByTestId("repair-chat-answer").first();
