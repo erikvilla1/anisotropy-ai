@@ -40,6 +40,15 @@ The stress concentration at a loaded hole, where none is stated:
 - **Per bolt and per width, hole and bolt** are kept apart in the table, the answer and its words: a load on one bolt is never given without saying so, and a size in bolt diameters is multiplied out by the engine.
 - **Slices.** 1, this record: the engine. 2, the API, the assistant's words and the conversation: the answer, the drawing and the bolts' loads as a graph.
 
+## As built, 2026-12-24 (slice 2, the API and the conversation)
+
+- **The plan.** `bolted_planner.py` with three tools (`tool_groups/bolted.py`: describe, answer, compare) reads a sentence into the table's values, each quoted from the sentence; the engine writes the table. `POST /v1/workspace/bolted-plans` plans, and `/{plan_id}/approve` makes the changes, works the joint and carries every step at once, so the page reports none. A joint with a value missing comes back with its names and one question, and nothing half-stated is kept. Migration 0042 lets a plan and a conversation be about a bolted joint.
+- **The page.** `/workspace/bolted` is a conversation alone (`components/workspace/bolted-*.tsx`, `lib/bolted.ts`): asking is the approval, as in the bonded joint's (ADR-0184 amendment 31). It has no CAD or FEA view, since the hand calculation has no model to show; each answer carries its own drawing instead.
+- **The answer.** The load it fails at and by what comes first; the joint is drawn from its side and from above with its rows numbered; several rows show a bar for the load on each bolt with the half-joint method as a line across it, one row a bar for each way of failing. The values, every row, the design rules and the assumptions fold under it. What can be asked next is answered from the same report, with no model.
+- **Said beside the number, never folded:** that a metal's tension across the holes counts the full elastic stress concentration and so reads low, and that no published test of a bolted patch stands behind a patch's answer.
+- **The way there.** A bolted joint's, patch's or repair's words, rows of bolts, and plates bolted together open it from the start, FEA and CAD (`readBolted`), before a bonded repair's words are read. A bracket's, a wing's or a coupon's bolts do not.
+- **Its questions** are in `tests/assistant-questions/bolted.json`; the real model has not been asked them yet.
+
 ## Why (evidence)
 
 - `cd engine && uv run pytest -q tests/test_bolted.py`: 40 passed.
