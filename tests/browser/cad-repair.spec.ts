@@ -174,7 +174,7 @@ test("the panel's end is dragged out and the cut's edge stepped by the keyboard:
   const asked = await api(page);
   await page.goto("/workspace/cad/repair");
   await expect(page.getByTestId("cad-status")).toHaveAttribute("data-state", "pass");
-  await expect(page.getByTestId("cad-handles-hint")).toHaveText("Drag a dot to change a size.");
+  await expect(page.getByTestId("cad-handles-hint")).toHaveText("Drag a dot to change a size, drag beside it to turn");
   const length = page.getByTestId("cad-handle-panel_length");
   await expect(length).toHaveAttribute("aria-valuenow", "300");
   await expect(page.getByTestId("cad-handle-step_length")).toHaveAttribute("aria-valuenow", "12.5");

@@ -14,7 +14,8 @@ import { laminateDraftFrom, laminateOffer, laminateUnit, laminateUnitNeeded, unr
 import { MAX_MESSAGE, assistantInfo, DAILY_LIMIT_REASON, proposeRows, StudioError, type AssistantInfo, type ProposalAnswer, type UnreadPart } from "@/lib/studio-api";
 import { OTHERS_LINES, PRIVATE_TITLES, privateAsked } from "@/lib/chat-private";
 import { ProposalCard, UnreadList, type ProposalLine } from "./proposal-card";
-import { showPanel } from "@/components/workspace/panels/step-panel";
+import { Slot } from "@/components/workspace/canvas-slots";
+import { openPanel, showPanel } from "@/components/workspace/panels/step-panel";
 import { useLaminate } from "./laminate-context";
 import { workspace } from "@/lib/workspaces";
 import { KeptEntryView, useKeptTalk, type KeptWordsEntry } from "@/components/workspace/conversation";
@@ -65,7 +66,7 @@ const QUESTIONS: Record<LaminateStep, { title: string; text: string }> = {
 function Chips({ children }: { children: ReactNode }) { return <div className="chat-chips">{children}</div>; }
 
 function PanelLink({ step, children }: { step: LaminateStep; children: ReactNode }) {
-  return <button type="button" data-panel={PANEL_OF[step].id} onClick={() => showPanel(PANEL_OF[step].id)}><SlidersHorizontal size={14} /> {children}</button>;
+  return <button type="button" data-panel={PANEL_OF[step].id} onClick={() => openPanel(PANEL_OF[step].id)}><SlidersHorizontal size={14} /> {children}</button>;
 }
 
 /** The laminate assistant (ADR-0060; ADR-0062, part 5): a conversation beside the panels, on the one draft they share. It offers one-click
@@ -108,7 +109,7 @@ export function LaminateChat({ onBack, onSwitch }: {
     const carried = takeHandoff(tabStorage());
     if (draft.system) {
       if (carried.setUp && carried.setUp !== carried.prompt) add({ role: "user", text: carried.setUp });
-      add({ role: "assistant", kind: "text", title: restored ? PICKED_UP : "The problem so far", body: <p>Here is what is still needed; the panels on the left hold every row.</p> });
+      add({ role: "assistant", kind: "text", title: restored ? PICKED_UP : "The problem so far", body: <p>Here is what is still needed; the tree holds every row.</p> });
       ask(nextStep(draft));
     } else {
       if (!carried.prompt) add({ role: "user", text: carried.setUp || "Laminate response" });
@@ -177,7 +178,7 @@ export function LaminateChat({ onBack, onSwitch }: {
   function redirect(text: string, echoed = false) {
     const step = nextStep(draftRef.current);
     const where = PANEL_OF[step];
-    add(...(echoed ? [] : [{ role: "user", text } as NewEntry]), { role: "assistant", kind: "text", title: "Pick a step on the left, or describe one thing",
+    add(...(echoed ? [] : [{ role: "user", text } as NewEntry]), { role: "assistant", kind: "text", title: "Pick a step in the tree, or describe one thing",
       body: <div data-testid="chat-redirect" data-panel={where.id}>
         <p>{step === "review" ? "Everything is stated: solve it under Solve, or say “solve”." : `The next thing to state is ${QUESTIONS[step].title.toLowerCase().replace(/\?$/, "")}, under the ${where.title} panel.`} Or
           type a phrase like “AS4/8552”, “E1 147 GPa, E2 10.3, G12 7, nu12 0.27”, “[0/90]2s, 0.125 mm plies” or “Nx = 100 N/mm, everything else zero”. Type “back” for {COUPON_WORKSPACE}.</p>
@@ -477,8 +478,7 @@ export function LaminateChat({ onBack, onSwitch }: {
       <div className="chat-pane-top">
         <span><span className="status-dot" /> Laminate assistant</span>
         <span>
-          <button type="button" className="chat-link" onClick={onBack}><ArrowLeft size={13} /> {COUPON_WORKSPACE}</button>
-          <button type="button" className="icon-button" aria-label="Start a new problem" title="Start a new problem" onClick={startOver}><RotateCcw size={14} /></button>
+          <Slot name="tools" here><button type="button" className="icon-button cv-tool" aria-label="Start a new problem" title="Start a new problem" onClick={startOver}><RotateCcw size={16} /></button></Slot>
         </span>
       </div>
       <div className="chat-scroll" ref={body} aria-live="polite" aria-relevant="additions">

@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import type { LaminateAnswer } from "@/lib/studio-api";
-import { plyLabel, printedUnit, REPORT_SYSTEMS, type ReportUnits } from "@/lib/laminate-chat";
+import { plyLabel, printedUnit } from "@/lib/laminate-chat";
 import { formatNumber } from "@/lib/number-format";
 import { settled } from "@/lib/studio-colors";
 import { shownSentence } from "@/lib/studio-copy";
@@ -14,7 +14,7 @@ export function shown(value: unknown, zeros = true): string {
   return formatNumber(value, { zeros });
 }
 
-const CRITERION_WORDS: Record<string, string> = { max_stress: "Maximum stress", max_strain: "Maximum strain", tsai_hill: "Tsai-Hill", tsai_wu: "Tsai-Wu" };
+export const CRITERION_WORDS: Record<string, string> = { max_stress: "Maximum stress", max_strain: "Maximum strain", tsai_hill: "Tsai-Hill", tsai_wu: "Tsai-Wu" };
 const KIND_WORDS: Record<string, string> = { unidirectional: "unidirectional", "cross-ply": "cross-ply", "angle-ply": "angle-ply", "quasi-isotropic": "quasi-isotropic", general: "general (anisotropic)" };
 const LOADS = ["Nx", "Ny", "Nxy", "Mx", "My", "Mxy"] as const;
 const INDICES = ["1", "2", "6"];
@@ -43,10 +43,10 @@ function Matrix({ title, unit, values }: { title: "Q" | "A" | "B" | "D"; unit: s
   );
 }
 
-/** Everything the engine returned for a laminate problem (ADR-0060), in the units asked for: the headline strains and failure, the
+/** Everything the engine returned for a laminate problem (ADR-0060), in the units asked for, under Details on its page: the headline strains and failure, the
  * stiffness matrices, every ply's stresses, first-ply failure by each criterion, and the explanation in the product's words (ADR-0091); who
  * wrote it stays in the run record and in `data-writer`. Arithmetic noise is shown as zero, at the stack summary's tolerance (ADR-0059). */
-export function LaminateResults({ answer, busy, onReport }: { answer: LaminateAnswer; busy: boolean; onReport: (system: ReportUnits) => void }) {
+export function LaminateResults({ answer }: { answer: LaminateAnswer }) {
   const [axes, setAxes] = useState<"local" | "global">("local");
   const [face, setFace] = useState<Face>("mid");
   const r = answer.results, u = answer.units, f = answer.facts, s = answer.summary;
@@ -87,16 +87,6 @@ export function LaminateResults({ answer, busy, onReport }: { answer: LaminateAn
 
   return (
     <div className="lam-results" data-testid="laminate-results" data-units={answer.report_units}>
-      <div className="lam-unitbar">
-        <span>Show results in</span>
-        <span className="lam-toggle" role="group" aria-label="Result units">
-          {REPORT_SYSTEMS.map((system) => (
-            <button type="button" key={system.id} aria-pressed={answer.report_units === system.id} disabled={busy} onClick={() => onReport(system.id)}>{system.title}</button>
-          ))}
-        </span>
-        <small>Results are recomputed in the units you pick.</small>
-      </div>
-
       <section className="studio-panel">
         <h3>Answer</h3>
         <div className="chat-stats lam-stats">

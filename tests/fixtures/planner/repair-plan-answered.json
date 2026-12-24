@@ -16,6 +16,7 @@
     "quantity": "step_length",
     "start": null,
     "end": null,
+    "values": null,
     "unit": null,
     "load": 300.0,
     "load_unit": "N/mm"
@@ -76,7 +77,9 @@
    "line": "Answer: what fails first?",
    "quote": "tell me what fails first",
    "regions": [],
-   "change": null,
+   "change": {
+    "form": "number"
+   },
    "question": "What fails first?",
    "state": "planned",
    "note": null

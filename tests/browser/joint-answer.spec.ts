@@ -8,17 +8,21 @@ import { pageErrors } from "./page-errors";
  * (tests/fixtures/planner/joint-talk.json, written by api/tests/test_joint_planner.py): a joint stated with a value left out, the value
  * given, a change, and a why. */
 type Report = { adhesives: { elastic_limit_load: number; at_load: { peak_shear: { value: number } } }[] };
+type Compared = { joint: unknown; comparison: { rows: { value: number; current: boolean; adhesives: { peak_shear: number; least_shear: number; elastic_limit_load: number }[] }[] } };
 type Turn = { plan: { id: string; ask: string; question: string | null }; approved: { joint: Record<string, unknown>; report: Report; plan: unknown } };
-const TALK = JSON.parse(readFileSync("tests/fixtures/planner/joint-talk.json", "utf-8")) as Record<"question" | "stated" | "changed" | "why", Turn>;
+const TALK = JSON.parse(readFileSync("tests/fixtures/planner/joint-talk.json", "utf-8")) as Record<"question" | "stated" | "changed" | "why" | "compared", Turn> & Record<"about" | "compared", { comparison: Compared }>;
 const LOADED = JSON.parse(readFileSync("tests/fixtures/joint/example-answer.json", "utf-8"));
 const CHECK = JSON.parse(readFileSync("tests/fixtures/joint/held-check.json", "utf-8"));
 const PLAN_CHECK = JSON.parse(readFileSync("tests/fixtures/planner/joint-plan-check.json", "utf-8")), APPROVED_CHECK = JSON.parse(readFileSync("tests/fixtures/planner/joint-approve-check.json", "utf-8"));
+// a double lap told whole, its 3D check and its overlap changed (amendment 34), with the check's own report
+const DOUBLE = JSON.parse(readFileSync("tests/fixtures/planner/joint-double.json", "utf-8")) as Record<"stated" | "check" | "longer", Turn>;
+const DOUBLE_CHECK = JSON.parse(readFileSync("tests/fixtures/joint/double-check.json", "utf-8"));
 
-type Sent = { asked: { ask: string; joint: unknown }[]; approved: { joint: unknown }[]; reported: string[]; explained: string[]; checked: unknown[] };
+type Sent = { asked: { ask: string; joint: unknown }[]; approved: { joint: unknown }[]; reported: string[]; explained: string[]; checked: unknown[]; compared: { joint: unknown; path: string; values: { value: number }[] }[] };
 /** Plays the API: `turns` are the plans in the order they are asked for. */
 async function play(page: Page, turns: { plan: unknown; approved?: unknown }[]): Promise<Sent> {
-  const sent: Sent = { asked: [], approved: [], reported: [], explained: [], checked: [] };
-  const reports = [...Object.values(TALK).map((t) => t.approved), APPROVED_CHECK].filter(Boolean);
+  const sent: Sent = { asked: [], approved: [], reported: [], explained: [], checked: [], compared: [] };
+  const reports = [...Object.values(TALK).map((t) => ("approved" in t ? t.approved : undefined)), ...Object.values(DOUBLE).map((t) => t.approved), APPROVED_CHECK].filter(Boolean);
   await page.route(/\/v1\/.*/, (route: Route) => {
     const request = route.request(), path = new URL(request.url()).pathname;
     const reply = (status: number, body: unknown) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
@@ -32,7 +36,12 @@ async function play(page: Page, turns: { plan: unknown; approved?: unknown }[]):
       const { joint } = request.postDataJSON() as { joint: unknown };
       return reply(200, { ...LOADED, joint, report: (reports.find((r) => JSON.stringify(r.joint) === JSON.stringify(joint)) ?? LOADED).report });
     }
-    if (path === "/v1/joints/check") { sent.checked.push(request.postDataJSON()); return reply(200, { run_id: null, headline: CHECK.headline, report: CHECK.report }); }
+    if (path === "/v1/joints/compare") {
+      const asked = request.postDataJSON() as Sent["compared"][number];
+      sent.compared.push(asked);
+      return reply(200, { ...(asked.values.length ? TALK.compared : TALK.about).comparison, joint: asked.joint });
+    }
+    if (path === "/v1/joints/check") { sent.checked.push(request.postDataJSON()); const { headline, report } = (request.postDataJSON() as { joint: { middle?: string } }).joint.middle ? DOUBLE_CHECK : CHECK; return reply(200, { run_id: null, headline, report }); }
     const plans = /^\/v1\/workspace\/joint-plans(?:\/([^/]+))?(\/approve|\/steps\/\d+)?$/.exec(path);
     if (!plans) return reply(404, { detail: "not in this scenario" });
     if (!plans[1]) { sent.asked.push(request.postDataJSON()); return reply(200, turns[sent.asked.length - 1].plan); }
@@ -176,4 +185,91 @@ test("on a phone the answer fits the screen and its figures stack", async ({ pag
   expect(shear!.y).toBeGreaterThan(read!.y + read!.height);
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
   await expect(page.getByLabel("Message the joint assistant")).toBeInViewport();
+});
+
+test("how long the overlap should be is worked at values about the engineer's own with no plan, and values they name are planned", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", pageErrors(errors));
+  const sent = await play(page, [TALK.stated, TALK.changed, TALK.compared]);
+  await open(page);
+  const chat = page.getByTestId("joint-chat"), rowsOf = (from: Compared) => from.comparison.rows.map((r) =>
+    [`${shown(r.value, 6)}${r.current ? ", yours" : ""}`, shown(r.adhesives[0].peak_shear), shown(r.adhesives[0].least_shear), shown(r.adhesives[0].elastic_limit_load)]);
+  const tableOf = (card: ReturnType<Page["getByTestId"]>) => card.getByTestId("compare-table").locator("tbody tr").evaluateAll((rows) => rows.map((r) => [...r.children].map((c) => (c.textContent ?? "").replace(/\s+/g, " "))));
+  await say(page, TALK.stated.plan.ask);
+  await expect(chat.getByTestId("joint-card")).toHaveCount(1);
+
+  // the button is the question as typed, answered from the solver at four values, with nothing asked of a model
+  await chat.getByTestId("joint-next-overlap").click();
+  const about = chat.getByTestId("joint-compare").first();
+  await expect(about).toBeVisible();
+  expect(sent.asked).toHaveLength(1);
+  expect(sent.compared[0]).toMatchObject({ path: "steps.all.length", values: [], joint: TALK.stated.approved.joint });
+  expect(space(await about.getByTestId("joint-compare-lead").innerText())).toBe("Past 30 mm, a longer overlap hardly lowers the largest shear stress");
+  await expect(about).toContainText("You named no values, so these are round ones about yours, 40 mm.");
+  expect(await tableOf(about)).toEqual(rowsOf(TALK.about.comparison)); // every number is the solver's
+  await expect(about.locator("tr[data-own]")).toContainText("40, yours");
+  await expect(about.getByTestId("compare-plot").locator("circle")).toHaveCount(4);
+  await expect(chat.getByTestId("joint-card").first()).toHaveAttribute("data-state", "current"); // comparing changed nothing
+
+  // the joint changed: the comparison says so, and can be asked again of it
+  await say(page, TALK.changed.plan.ask);
+  await expect(chat.getByTestId("joint-card")).toHaveCount(2);
+  await expect(about).toHaveAttribute("data-state", "old");
+
+  // values the engineer names go to the planner, and the solver works those beside the joint's own
+  await say(page, TALK.compared.plan.ask);
+  await expect(chat.getByTestId("joint-compare")).toHaveCount(2);
+  expect(sent.compared[1].values.map((v) => v.value)).toEqual([20, 30, 60]);
+  const named = chat.getByTestId("joint-compare").last();
+  expect(await tableOf(named)).toEqual(rowsOf(TALK.compared.comparison));
+  await expect(named).not.toContainText("round ones");
+  await expect.poll(() => sent.reported.at(-1)).toBe("done");
+  await about.getByTestId("joint-again").click();
+  await expect(chat.getByTestId("joint-compare")).toHaveCount(3);
+  expect(sent.compared[2].joint).toEqual(TALK.changed.approved.joint);
+
+  await page.reload(); // kept as given
+  await expect(chat.getByTestId("joint-compare")).toHaveCount(3);
+  expect(sent.compared).toHaveLength(3);
+  expect(bannedIn(await chat.innerText())).toEqual([]);
+  expect(errors).toEqual([]);
+});
+
+test("a double lap told in one message is drawn and answered whole, checked in 3D with both its bonds, and changed", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", pageErrors(errors));
+  const sent = await play(page, [DOUBLE.stated, DOUBLE.check, DOUBLE.longer]);
+  await open(page);
+  await say(page, DOUBLE.stated.plan.ask);
+  const chat = page.getByTestId("joint-chat"), card = chat.getByTestId("joint-card").last();
+  expect(space(await card.getByTestId("joint-card-lead").innerText())).toBe(`The largest shear stress is ${peakOf(DOUBLE.stated)}, at both ends of the overlap`);
+  await expect(card).toContainText("The adhesive stays elastic at 600 N/mm");
+  await expect(card).toContainText("loads of the whole double lap");
+  const sketch = card.getByTestId("joint-sketch");
+  await expect(sketch.locator('[data-part="middle"]')).toHaveCount(1);
+  await expect(sketch.locator('[data-part="outer"]')).toHaveCount(2);
+  for (const words of ["Inner plate 6 mm", "outer plates 3 mm", "600", "300 each", "overlap 40 mm"]) await expect(sketch).toContainText(words);
+  await card.getByTestId("joint-card-fold-values").locator("summary").click();
+  await expect(card.getByTestId("joint-card-values")).toContainText("Double lap, in the middle");
+
+  await chat.getByTestId("joint-next-check").click();
+  await say(page, "25 mm wide, Poisson's ratio 0.33 for the plates and 0.35 for the adhesive");
+  const checked = chat.getByTestId("joint-check-card");
+  await expect(checked).toContainText("Checked by a solid model", { timeout: 15_000 });
+  expect(sent.checked).toEqual([{ joint: DOUBLE.stated.approved.joint, adhesive: 1, width: 25, poisson_load_in: 0.33, poisson_load_out: 0.33, poisson_adhesive: 0.35 }]);
+  // the hand answer is drawn as the curve it is, not through the few places the check sets side by side
+  const points = await checked.getByTestId("joint-check-plot").locator("polyline").first().getAttribute("points");
+  expect(points!.trim().split(/\s+/).length).toBeGreaterThan(20);
+  await checked.getByTestId("joint-check-show").click();
+  await expect(page.getByTestId("joint-solid")).toBeVisible();
+  await expect(page.getByTestId("joint-middle")).toHaveValue("load_in");
+  await expect(page.getByText("Middle adherend's thickness")).toBeVisible();
+
+  await page.getByTestId("view-chat").click();
+  await say(page, "make the overlap 50 mm");
+  const now = chat.getByTestId("joint-card").last();
+  await expect(now.getByTestId("joint-sketch")).toContainText("overlap 50 mm");
+  expect(space(await now.getByTestId("joint-card-lead").innerText())).toContain(peakOf(DOUBLE.longer));
+  expect(bannedIn(await chat.innerText())).toEqual([]);
+  expect(errors).toEqual([]);
 });

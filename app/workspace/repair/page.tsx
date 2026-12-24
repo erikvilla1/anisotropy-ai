@@ -4,6 +4,8 @@ import "../../studio/studio.css";
 import "../workspace.css";
 import "../canvas.css";
 import "../repair.css";
+import "../answer-card.css";
+import "../frame.css";
 
 export const metadata: Metadata = {
   title: "Patch repair",

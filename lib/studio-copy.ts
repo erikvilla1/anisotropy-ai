@@ -83,6 +83,7 @@ export const FAILED_WORDS: Record<string, string> = {
   "the repair's run": "The run's progress could not be read",
   "the repair's shape": "The repair's solids could not be built",
   "the preview of the repair's change": "The change could not be previewed",
+  "the comparison": "The values could not be compared",
   "the sweep": "The sweep could not be run",
   "the preview of the change": "The change could not be previewed",
   "finding a change to try": "No change to try could be worked out",

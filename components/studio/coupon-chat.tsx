@@ -60,6 +60,7 @@ import { TOW_TEST } from "@/lib/studio-tow";
 import { ENABLED, hiddenReason, isTestEnabled, isUnsymmetricLayup, understoodWithout, withoutHidden } from "@/lib/enabled-tests";
 import { tensionReady, valuesInUse, workspaceValues } from "@/lib/tension-screen";
 import { ANALYSIS_UNAVAILABLE, checkShownOf, checkText, customerText, importProblemWords, runHeadline, runProblem, setWords, stepOfStage, thickShellLine, verificationOf, firstMeshOf, previewNote, previewSentence } from "@/lib/studio-copy";
+import { Slot } from "@/components/workspace/canvas-slots";
 
 const RUN_BY_KEY = "anisotropy.studio.run_by";
 
@@ -2037,7 +2038,7 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
         <span><span className="status-dot" /> FEA assistant <span className="chat-tag" data-testid="chat-kind">{TARGET_TITLES.coupon}</span></span>
         <span>
           {allTests && !shown.readOnly ? <button type="button" className="chat-link" onClick={() => openPanel("advanced")}><TableProperties size={13} /> All inputs</button> : null}
-          {shown.readOnly ? null : <button type="button" className="icon-button" aria-label="Start a new coupon" title="Start a new coupon" onClick={startOver}><RotateCcw size={14} /></button>}
+          {shown.readOnly ? null : <Slot name="tools" here><button type="button" className="icon-button cv-tool" aria-label="Start a new coupon" title="Start a new coupon" onClick={startOver}><RotateCcw size={14} /></button></Slot>}
         </span>
       </div>
       <div className="chat-scroll" ref={body} aria-live="polite" aria-relevant="additions">

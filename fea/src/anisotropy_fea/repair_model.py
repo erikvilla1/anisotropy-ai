@@ -303,7 +303,7 @@ def gauge_row(nodes: np.ndarray, elements: np.ndarray, kinds: np.ndarray, length
 def strip_width(repair: Repair, units: str) -> dict:
     """A strip's width in a unit system's length, for a page to give a load per unit width as the force on the whole strip, as a
     test machine reads it (ADR-0196); nothing for a round repair, whose panel's width is not where the load is read."""
-    return {"strip_width": repair.panel_width_m / UNIT_SYSTEMS[units]["length"][0]} if repair.patch_shape == "strip" else {}
+    return {"strip_width": repair.panel_width_m / UNIT_SYSTEMS[units]["length"][0]} if repair.patch_shape == "strip" and repair.panel_width_m is not None else {}
 
 
 def element_kinds(mesh: SliceMesh) -> np.ndarray:

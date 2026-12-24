@@ -35,7 +35,6 @@ export function LaminateRail() {
 
   // the API's refusal is the shared one; a page-side one (no service) is this panel's, and never stands beside an answer
   const shownRefusal = problem || (answer ? "" : refused);
-  // "under the stack" holds at every width: the results follow the stack's drawing whether the columns stand side by side or stack
   const status = solving ? "Solving the stack…" : answer ? "Solved. Results are under the stack."
     : errors.length || shownRefusal ? "" : "Enter the units, material, layup and loads, then solve.";
 

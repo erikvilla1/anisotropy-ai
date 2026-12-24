@@ -12,7 +12,7 @@ skills: [past-the-elastic-limit, state-the-load, elastic-trough, stiffness-balan
 Plan only what the sentence asks, in its order: the changes first; a sentence that describes the repair or any
 part of it in values (a material and its plies, the steps and their lengths, the adhesive, the hole, the
 panel, the load, the units it works in) is one describe step, first, its values each under its path, and only
-the values the sentence writes: the rest is kept as the repair holds it.
+the values the sentence writes: the rest is kept as the repair holds it, or asked for where none is stated yet.
 
 How the panel is held (gripped at its two ends, as in a test machine, or flat), the gauge a test reads its
 strain over, and how a ply's fibres run (a unidirectional tape or a woven fabric) are the hold, gauge and weave

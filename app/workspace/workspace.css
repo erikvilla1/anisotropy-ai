@@ -1,24 +1,19 @@
 /* The workspace (ADR-0062): the three-column shell of a workspace page. The opening chat and the views are in canvas.css. */
 
 .ws-app { max-width: none; padding: 10px 20px 24px; }
-.ws-topbar { display: flex; align-items: center; gap: 18px; flex-wrap: wrap; padding: 6px 0 12px; border-bottom: 1px solid var(--line); margin-bottom: 14px; font-size: 13px; }
 .ws-title { display: flex; align-items: baseline; gap: 12px; flex: 1; min-width: 0; }
 .ws-title input { background: transparent; border: 0; border-bottom: 1px dashed #414141; color: var(--text); font-family: var(--heading); font-size: 18px; letter-spacing: -0.3px; padding: 2px 4px; min-width: 220px; max-width: 100%; }
 .ws-title input:focus { outline: none; border-bottom-color: var(--accent); }
 .ws-title > span { font-size: 11px; letter-spacing: .7px; text-transform: uppercase; color: var(--muted); }
-.ws-columns { display: grid; grid-template-columns: minmax(300px, 380px) minmax(0, 1fr) minmax(320px, 420px); gap: 20px; align-items: start; }
-.ws-shell[data-assistant=closed] .ws-columns { grid-template-columns: minmax(300px, 380px) minmax(0, 1fr); }
 .ws-rail { position: sticky; top: 12px; max-height: calc(100dvh - 80px); overflow-y: auto; min-width: 0; scrollbar-width: thin; scrollbar-color: #424242 transparent; }
 .ws-stage { min-width: 0; }
 .ws-assistant { position: sticky; top: 12px; min-width: 0; }
 .ws-assistant .chat-pane { position: static; height: calc(100dvh - 80px); max-height: none; min-height: 520px; }
 @media (max-width: 1280px) {
-  .ws-columns, .ws-shell[data-assistant=closed] .ws-columns { grid-template-columns: minmax(280px, 340px) minmax(0, 1fr); }
   .ws-assistant { grid-column: 1 / -1; position: static; }
   .ws-assistant .chat-pane { height: 70vh; }
 }
 @media (max-width: 1100px) {
-  .ws-columns, .ws-shell[data-assistant=closed] .ws-columns { grid-template-columns: minmax(0, 1fr); }
   .ws-rail { position: static; max-height: none; }
 }
 @media (max-width: 600px) {
@@ -122,9 +117,7 @@
 .ws-rail .hero-laminate-canvas { aspect-ratio: 16 / 10; min-height: 170px; border-radius: 8px; }
 
 /* The laminate workspace (ADR-0062, part 5): the problem's strip, the stack in the centre, the panels' fields. */
-.ws-stage .lam-spec { grid-template-columns: repeat(4, minmax(0, 1fr)); margin-bottom: 16px; }
 /* the stack fills its panel's width and no more, at any width (it ran past the panel at 390 px) */
-.ws-stage-stack .hero-laminate-canvas { aspect-ratio: 16 / 9; width: 100%; min-width: 0; min-height: 0; max-height: 300px; border-radius: 8px; }
 /* the rail is 280 to 380 px wide: two value-and-unit fields a row, each value at least seven characters, the unit menu wide enough
    for the longest unit it offers (N·mm/mm, kip·in/in) and no wider */
 .ws-panel-body .lam-grid3 { margin: 8px 0; grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -138,9 +131,6 @@
 .ws-panel-body .lam-check { flex-direction: row; align-items: flex-start; gap: 8px; }
 .ws-panel-body .lam-check input { margin-top: 3px; width: auto; flex: none; padding: 0; }
 .lam-conditions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; padding: 4px 2px; }
-@media (max-width: 600px) {
-  .ws-stage .lam-spec { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-}
 .ws-panel-body .lam-material > .lam-field select { max-width: none; font-size: 13px; }
 .ws-panel-body .studio-alert li { font-size: 12px; }
 
