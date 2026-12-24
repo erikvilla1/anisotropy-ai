@@ -17,7 +17,7 @@ const meet = (a: Box, b: Box, gap = 4): boolean => a.x < b.x + b.w + gap && b.x 
 /** Where each label's box goes, in pixels: the first place round its point that is inside `room` and clear of the labels already placed and of
  * every point; where none is, the one that lies least on them, a label counted twice a point, or the first brought inside the room. The labels are placed in the order given, so the first keeps its
  * place while the model turns, and two whose lines would cross take each other's place. `over` is what already lies over the model, `keep` what
- * of the model a label with a line should leave to be seen, where there is a place that does. */
+ * of the model a label should leave to be seen, where there is a place that does. */
 export function placeLabels(labels: readonly { x: number; y: number; w: number; h: number; lead: boolean }[], room: Box, over: readonly Box[] = [], keep: readonly Box[] = []): Box[] {
   const taken: Box[] = [...over], points = labels.map((l) => ({ x: l.x - 6, y: l.y - 6, w: 12, h: 12 }));
   const inside = (b: Box) => b.x >= room.x && b.y >= room.y && b.x + b.w <= room.x + room.w && b.y + b.h <= room.y + room.h;
@@ -31,7 +31,7 @@ export function placeLabels(labels: readonly { x: number; y: number; w: number; 
     const clear = (b: Box) => inside(b) && !taken.some((t) => meet(b, t)) && !points.some((p) => meet(b, p, 0));
     const lies = (b: Box) => [...taken, ...taken, ...points].reduce((sum, t) => sum + Math.max(0, Math.min(b.x + b.w, t.x + t.w) - Math.max(b.x, t.x)) * Math.max(0, Math.min(b.y + b.h, t.y + t.h) - Math.max(b.y, t.y)), 0);
     const within = near.filter(inside), least = within.length ? within.reduce((best, b) => (lies(b) < lies(best) ? b : best)) : null;
-    const box = (lead ? near.find((b) => clear(b) && !keep.some((k) => meet(b, k, 0))) : undefined) ?? near.find(clear) ?? least
+    const box = near.find((b) => clear(b) && !keep.some((k) => meet(b, k, 0))) ?? near.find(clear) ?? least
       ?? { ...near[0], x: held(near[0].x, room.x, room.w, w), y: held(near[0].y, room.y, room.h, h) };
     taken.push(box);
     return box;
