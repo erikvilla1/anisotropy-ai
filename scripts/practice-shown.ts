@@ -3,23 +3,33 @@
  * reads them, the model reading and plates offered as on the site), where a message on the part's page goes (`readPartAsk`, and the
  * composer's `MAX_MESSAGE`), and, once a stage's plan is approved and its solve has ended, each
  * answer the page gives from the result (`partPlanAnswer`, as `components/workspace/part-plan.tsx` gives it) and what it reports to
- * the plan (`kindViews`, `kindReports`). Reads a JSON list of asks from the file named, prints a JSON list of answers in their order.
+ * the plan (`kindViews`, `kindReports`); and a confirmed plate's checks and answers, as its card gives them (`plateAnswer`). Reads a JSON list of asks from the file named, prints a JSON list of answers in their order.
  * Run by `scripts/practice-run.py`: `npx tsx scripts/practice-shown.ts asks.json`, from the repository's root. */
 import { readFileSync } from "node:fs";
 import { draftOutcome, routeWorkspace } from "../lib/draft";
 import { readPartAsk } from "../lib/part-chat";
 import { partPlanAnswer } from "../lib/part-page";
+import { asksPlace, placeAsked, placeShown, placeStepAnswer } from "../lib/place-answer";
 import { kindReports, kindViews, type PlanAnswer, readyToAnswer } from "../lib/plan-kinds";
 import { namedDesignStarts, plateNeedsAPart, startsAPart, startWay, statesSizes } from "../lib/part-start";
+import { readQa } from "../lib/plan-qa";
 import { planCount } from "../lib/plan-steps";
 import { readsAsPlate } from "../lib/reading";
-import { MAX_MESSAGE, type PartMap, type PartSolve, type Plan } from "../lib/studio-api";
+import { resultOffer } from "../lib/result-question";
+import { factsOf, readAt, whyLines } from "../lib/result-why";
+import { plannedAnswer } from "../lib/studio-answer";
+import { type Fields, MAX_MESSAGE, type PartMap, type PartSolve, type PlaceReading, type Plan, type ResultAnswer, type ResultRequest } from "../lib/studio-api";
+import { printed } from "../lib/studio-colors";
+import { asksTrust, trustAnswer, trustOf } from "../lib/trust-answer";
 
 type Ask =
   | { kind: "start"; message: string; named?: string | null; platesOnModel?: boolean; startOnModel?: boolean }
   | { kind: "draft"; plan: Plan }
   | { kind: "route"; message: string; asking: boolean }
-  | { kind: "plan"; plan: Plan; map: PartMap; solve: PartSolve | null; solveProblem: string | null };
+  | { kind: "plan"; plan: Plan; map: PartMap; solve: PartSolve | null; solveProblem: string | null }
+  | { kind: "plate"; result: string | null; fields: Fields }
+  | { kind: "plate answer"; result: string | null; fields: Fields; explanation: { facts: Record<string, unknown> } | null; question: string; quote: string | null;
+      read: { place: Record<string, unknown>; quantity: string } | null; request?: ResultRequest | null; at?: PlaceReading | null; words?: ResultAnswer | null };
 
 /** The start box's first reading of a statement, as `start()` of the opening chat reads it on the site (a model reads, plates are offered):
  * a first draft on a template's CAD page, a section opened, the three offered, and whether it starts a part. `named` is the name the
@@ -73,6 +83,33 @@ function carried(ask: Extract<Ask, { kind: "plan" }>) {
   };
 }
 
+/** A confirmed plate's answer step given as its card gives it (`plan-card.tsx`; ADR-0212 amendment 11): the trust answer, a value at a
+ * place, an answer in words from the run's fact sheet, or the verdict beside its number. What the card asks the API for on the way is
+ * asked back (`needs`: the reading of a place in words, the value at it, the answer in words) and given here on the next ask, null
+ * where the API could not. */
+function plateAnswer(ask: Extract<Ask, { kind: "plate answer" }>): { answer: PlanAnswer } | { needs: "request" | "at" | "words"; with: unknown } {
+  const { fields, question, result, read } = ask;
+  if (asksTrust(question)) {
+    const said = trustAnswer(trustOf(fields, result, false, readQa({ result }, fields).checks.find((c) => c.id === "mesh") ?? null, printed), printed, question);
+    return { answer: { state: "done", heading: said.title, more: said.lines, note: null } };
+  }
+  const facts = factsOf(ask.explanation);
+  const inWords = (): ReturnType<typeof plateAnswer> => {
+    if (facts && ask.words === undefined) return { needs: "words", with: facts };
+    const lines = facts && ask.words ? whyLines(ask.words, false, readAt(facts)) : null;
+    return { answer: lines?.prose.length ? { state: "done", heading: lines.heading, more: lines.more, note: lines.note } : plannedAnswer(question, fields, printed) };
+  };
+  const atPlace = (place: unknown, quantity: unknown): ReturnType<typeof plateAnswer> =>
+    ask.at === undefined ? { needs: "at", with: { place, quantity } } : ask.at === null ? inWords() : { answer: placeStepAnswer(placeShown(ask.at)) };
+  if (read) return atPlace(read.place, read.quantity);
+  const asked = placeAsked(question, ask.quote);
+  if (!asksPlace(asked)) return inWords();
+  if (ask.request === undefined) return { needs: "request", with: resultOffer(fields, asked, null) };
+  const r = ask.request;
+  return r?.kind === "place" && r.place && r.quantity ? atPlace(r.place, r.quantity) : inWords();
+}
+
 const asks = JSON.parse(readFileSync(process.argv[2], "utf8")) as Ask[];
-const answer = (ask: Ask) => (ask.kind === "start" ? start(ask) : ask.kind === "draft" ? draft(ask) : ask.kind === "route" ? route(ask) : carried(ask));
+const answer = (ask: Ask) => (ask.kind === "start" ? start(ask) : ask.kind === "draft" ? draft(ask) : ask.kind === "route" ? route(ask)
+  : ask.kind === "plate" ? readQa({ result: ask.result }, ask.fields) : ask.kind === "plate answer" ? plateAnswer(ask) : carried(ask));
 process.stdout.write(JSON.stringify(asks.map(answer)) + "\n");

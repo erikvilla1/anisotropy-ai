@@ -6,7 +6,7 @@ Notable changes, newest first. Dates are YYYY-MM-DD. Engine versions follow `eng
 
 ### Added
 - A solved strip's page answers "what bending stiffness EI does the deflection imply?": the EI a beam of its length, supports and loads needs to deflect as much, with the formula and its values (ADR-0198 amendment 6, ADR-0172 amendment 20, proposed).
-- The practice run follows a plate's statement through its card at the start box, as a customer now does: read, its open choices picked, confirmed, solved and answered, or opened without it (ADR-0212 amendment 11, proposed).
+- The practice run follows a plate's statement through its card at the start box, as a customer now does: read, its open choices picked, confirmed, run by the plate's own solve and answered as its page answers, or opened without it (ADR-0212 amendment 11, proposed).
 - An edge a sentence names by its length ("bolted along one of its 80 mm ends") is held to that length: a step on an edge of another length is refused and planned again (ADR-0171 amendment 30, proposed).
 - Asked how far a thin plate's result can be trusted, the page says how well shell theory itself holds, about 1 % or a few percent, beside whether the mesh settled (ADR-0099 amendment 16, proposed); it spoke of the mesh alone.
 - A power of ten on its own ("E = 10^7 psi", "10⁷ psi") is read as the one number it is, on every page.
