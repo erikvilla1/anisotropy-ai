@@ -1572,6 +1572,12 @@ def _as_typed(value: object) -> str:
     return str(int(value)) if float(value).is_integer() else repr(float(value))
 
 
+def _powered(value: float) -> str:
+    """A number to six figures, a large one with its power of ten as it is written by hand: "10^7", "1.03 x 10^7"."""
+    figures, _, power = f"{value:.6g}".partition("e+")
+    return figures if not power else f"10^{int(power)}" if figures == "1" else f"{figures} x 10^{int(power)}"
+
+
 def described_words(table: dict, entries: list[dict]) -> list[str]:
     """What a description stated, in words, one part for each row it touched, in the order first stated, each value as the table
     `describe_joint` made holds it, in its units, so the engineer sees what each number became: "step 1: load-in 0.07 in (7 plies)".
@@ -1589,7 +1595,7 @@ def described_words(table: dict, entries: list[dict]) -> list[str]:
             other = None if typed is None else entry["unit"].split("/")[-1]
             held = f"{_tidy(value * 1e6):.6g} x 10^-6 per {_DEGREES[own]}"
             return held if other in (None, own) else f"{_tidy(typed * (DEG_F if other == 'degF' else 1.0) * 1e6):.6g} x 10^-6 per {_DEGREES[other]} ({held})"
-        held = f"{value:.6g} {system[kind][1]}"
+        held = f"{_powered(value)} {system[kind][1]}"
         unit = (entry or {}).get("unit")
         if unit is None or not plain(unit) or plain(unit) == plain(system[kind][1]):
             return held
