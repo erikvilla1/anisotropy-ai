@@ -31,14 +31,18 @@ export type PlotMark = { x: number; y: number; text: string; color?: string;
   under?: boolean };
 
 /** `bounds` are the places along the length marked under it, each with what to call it; `limit` a value the curve is held against. */
-export function CardPlot({ series, bounds, unit, across, limit, marks = [], zones = [], alt, testId, position = (x) => x, tall = 184 }: {
+export function CardPlot({ series, bounds, unit, across, limit, marks = [], zones = [], alt, testId, position = (x) => x, tall = 184, cursor, onCursor, onPick }: {
   series: PlotSeries[]; bounds: { x: number; label: string }[]; unit: string; across: string; limit?: { value: number; label: string } | null;
   marks?: PlotMark[]; zones?: { from: number; to: number; color: string }[]; alt: string; testId: string; position?: (x: number) => number;
   /** how tall it is drawn, where not as in an answer of the talk */
   tall?: number;
+  /** the point the page points at, on this graph or elsewhere, and what is said of it; the page then follows the pointer itself, through
+   * `onCursor`, and keeps the point a press picks */
+  cursor?: { x: number; y: number | null; said: string } | null; onCursor?: (x: number | null) => void; onPick?: (x: number) => void;
 }) {
   const [box, W] = useWidth();
-  const [at, setAt] = useState<number | null>(null);
+  const [own, setOwn] = useState<number | null>(null);
+  const at = onCursor ? cursor?.x ?? null : own;
   const H = tall, L = 44, R = 14, T = 12, B = 38;
   const first = bounds[0].x, last = bounds[bounds.length - 1].x, long = last - first || 1;
   const all = series.flatMap((s) => s.points.map((p) => p.y));
@@ -47,6 +51,7 @@ export function CardPlot({ series, bounds, unit, across, limit, marks = [], zone
   const high = Math.max(top, held?.value ?? 0), pad = (high - low || 1) * 0.08, max = high + pad, min = low < 0 ? low - pad : 0;
   const X = (x: number) => L + ((x - first) / long) * (W - L - R), Y = (y: number) => T + (1 - (y - min) / (max - min)) * (H - T - B);
   const near = (s: PlotSeries, x: number) => s.points.reduce((best, p) => (Math.abs(p.x - x) < Math.abs(best.x - x) ? p : best));
+  const under = (e: { clientX: number; currentTarget: SVGSVGElement }): number | null => { const x = first + ((e.clientX - e.currentTarget.getBoundingClientRect().left - L) / (W - L - R)) * long; return x < first || x > last ? null : x; };
   // the places' names that fit, from both ends in, so none is written over another
   const room = 7;
   let reach = -Infinity;
@@ -60,8 +65,8 @@ export function CardPlot({ series, bounds, unit, across, limit, marks = [], zone
   return (
     <div className="ac-plot" ref={box}>
       <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} role="img" aria-label={alt} data-testid={testId}
-        onPointerMove={(e) => { const x = first + ((e.clientX - e.currentTarget.getBoundingClientRect().left - L) / (W - L - R)) * long; setAt(x < first || x > last ? null : x); }}
-        onPointerLeave={() => setAt(null)}>
+        onPointerMove={(e) => { const x = under(e); if (onCursor) onCursor(x); else setOwn(x); }} style={onPick ? { cursor: "pointer" } : undefined}
+        onPointerLeave={() => { if (onCursor) onCursor(null); else setOwn(null); }} onClick={onPick ? (e) => { const x = under(e); if (x !== null) onPick(x); } : undefined}>
         {zones.map((z, k) => <rect key={k} x={X(z.from)} y={T} width={X(z.to) - X(z.from)} height={H - T - B} fill={z.color} opacity={0.14} data-zone={k} />)}
         {axisTicks(min, max).map((t) => (
           <g key={t}><line x1={L} x2={W - R} y1={Y(t)} y2={Y(t)} className={t === 0 ? "ac-zero" : "ac-grid"} />
@@ -76,6 +81,7 @@ export function CardPlot({ series, bounds, unit, across, limit, marks = [], zone
           <text x={(L + W - R) / 2} y={Y(held.value) - 5} textAnchor="middle" className="ac-strong">{held.label}</text></g> : null}
         {series.map((s, k) => <polyline key={k} points={s.points.map((p) => `${X(p.x).toFixed(1)},${Y(p.y).toFixed(1)}`).join(" ")} fill="none" stroke={s.color} strokeWidth={s.part ? 1.2 : 2} strokeDasharray={s.dash} strokeLinejoin="round" data-series={s.part ? undefined : k} data-part={s.part} />)}
         {at !== null ? <line x1={X(at)} x2={X(at)} y1={T} y2={H - B} className="ac-cursor" /> : null}
+        {cursor && cursor.y !== null ? <circle cx={X(cursor.x)} cy={Y(cursor.y)} r={4.5} className="ac-dot ac-at" fill={series[series.length - 1].color} /> : null}
         {marks.map((m, k) => {
           const right = X(m.x) > W - R - 60, left = X(m.x) < L + 60;
           return <g key={k}><circle cx={X(m.x)} cy={Y(m.y)} r={4} fill={m.color ?? series[0].color} className="ac-dot" />
@@ -84,7 +90,7 @@ export function CardPlot({ series, bounds, unit, across, limit, marks = [], zone
       </svg>
       <p className="ac-key" data-single={series.length === 1 || undefined} data-testid={`${testId}-key`}>
         {series.length > 1 ? series.map((s, k) => <span key={k}><i style={{ borderTopColor: s.color, borderTopStyle: s.dash ? "dashed" : "solid" }} />{s.name}</span>) : null}
-        {at === null ? null : <span className="ac-readout">{shown(position(near(series[0], at).x))} {across.split(" ")[0]}: {series.map((s) => `${series.length > 1 ? `${s.name} ` : ""}${shown(near(s, at).y)} ${unit}`).join(", ")}</span>}
+        {cursor ? <span className="ac-readout" data-testid={`${testId}-readout`}>{cursor.said}</span> : at === null ? null : <span className="ac-readout">{shown(position(near(series[0], at).x))} {across.split(" ")[0]}: {series.map((s) => `${series.length > 1 ? `${s.name} ` : ""}${shown(near(s, at).y)} ${unit}`).join(", ")}</span>}
       </p>
     </div>
   );

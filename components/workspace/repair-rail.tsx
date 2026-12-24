@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { ArrowUpRight } from "lucide-react";
 import {
@@ -9,11 +9,15 @@ import {
   STRENGTH_FIELDS, TYPED_MATERIAL_FIELDS, stepLengths, unitsOf, unitText, valueAt, withLaminateMaterial, withLibraryMaterial, withTypedMaterial,
   type RegionKind, type RepairField, type RepairKind, type RepairShape, type RepairUnitKind, type RepairValue,
 } from "@/lib/repair";
+import type { RepairMark, RepairSubject } from "@/lib/repair-chat";
+import { plyRows, type PlyRow } from "@/lib/repair-links";
+import type { RepairPart } from "@/lib/repair-model";
 import { shapeRepair, StudioError } from "@/lib/studio-api";
 import { readNumber, readNumbers } from "@/lib/wing";
 import { REPAIR_CAD_HREF, REPAIR_HREF } from "@/lib/workspaces";
 import { StepPanel } from "./panels/step-panel";
 import { useConversation } from "./conversation";
+import { useHover, useModelMarks } from "./model-mark";
 import { pliesUnderWay, useRepair } from "./repair-context";
 
 function idOf(path: string): string { return `repair-${path.replace(/[._]/g, "-")}`; }
@@ -80,6 +84,60 @@ function RepairText({ path, label }: { path: string; label: string }) {
   );
 }
 
+/** Values a solve asks for now and then, folded under one line that says what is given (ADR-0227 amendment 4). */
+function OptionalSet({ title, paths, unit, testId, children }: { title: string; paths: readonly string[]; unit?: string; testId?: string; children: ReactNode }) {
+  const { repair } = useRepair();
+  const given = paths.map((path) => valueAt(repair, path)).filter((v): v is number => typeof v === "number");
+  return (
+    <details className="ws-optional" data-testid={testId}>
+      <summary><span>{title}</span><small>{given.length ? `${given.map((v) => shown(v, 3)).join(", ")}${unit ? ` ${unit}` : ""}` : "not given"}</small></summary>
+      {children}
+    </details>
+  );
+}
+
+/** A ply's angle as its fibres lie, the load across the tile. */
+function AngleTile({ angle }: { angle: number | null }) {
+  return (
+    <svg width="16" height="16" viewBox="-8 -8 16 16" aria-hidden="true" className="ply-tile">
+      {angle === null ? null : <g transform={`rotate(${-angle})`}>{[-9, -5.4, -1.8, 1.8, 5.4, 9].map((y) => <path key={y} d={`M-12 ${y}H12`} />)}</g>}
+    </svg>
+  );
+}
+
+function PlyLine({ row, first, load }: { row: PlyRow; first: boolean; load: string }) {
+  const { hover, picked, pick } = useModelMarks<RepairMark, RepairSubject, RepairPart>();
+  const over = useHover(hover, (h) => h?.part.region === row.region), on = picked?.part.region === row.region;
+  const bar = (from: number, to: number) => ({ left: `${50 + 50 * from}%`, right: `${50 - 50 * to}%` });
+  return (
+    <button type="button" className="ply-row" aria-pressed={on} data-over={over || undefined} data-kind={row.kind} data-region={row.region} title={first ? `${row.title}: the first ply to reach a strength, at ${load}` : row.title}
+      onPointerEnter={(e) => { if (e.pointerType !== "touch") hover.set({ part: { region: row.region, point: null } }); }} onPointerLeave={() => { if (over) hover.set(null); }}
+      onClick={() => pick(on ? null : { part: { region: row.region, point: null } })}>
+      <AngleTile angle={row.angle} />
+      <span>{row.name}{row.angle === null ? "" : ` ${String(row.angle).replace("-", "−")}°`}{first ? <i className="ply-first">first</i> : null}</span>
+      <span className="ply-reach" aria-hidden="true">{row.from > 0 ? <><b style={bar(-row.to, -row.from)} /><b style={bar(row.from, row.to)} /></> : <b style={bar(-row.to, row.to)} />}</span>
+    </button>
+  );
+}
+
+/** The plies from the top down, as the model has them (ADR-0227 amendment 4): how each one's fibres lie and how far it reaches along the
+ * load. The pointer on one lights it on the model, and a press picks it. */
+function PlyList() {
+  const { answer, stale, solve, solveStale } = useRepair();
+  const report = answer?.report;
+  const rows = useMemo(() => (report ? plyRows(report) : null), [report]);
+  if (!report || !rows) return null;
+  const first = solve && !solveStale ? solve.report.first_ply : null;
+  const line = (row: PlyRow) => { const its = first !== null && report.regions[row.region].name === first.name; return <PlyLine key={row.region} row={row} first={its} load={its ? `${shown(first.load)} ${unitText(report.units.force)}` : ""} />; };
+  return (
+    <div className="ply-list" data-testid="repair-ply-list" data-stale={stale || undefined}>
+      {rows.repair.map(line)}
+      {rows.repair.length ? <hr title="The bond between the patch and the laminate" /> : null}
+      {rows.laminate.map(line)}
+    </div>
+  );
+}
+
 /** Hands the browser a file to save, made from text. */
 function download(text: string, name: string, type: string) {
   const blob = new Blob([text], { type });
@@ -92,7 +150,7 @@ function download(text: string, name: string, type: string) {
 
 /** The repair as a whole: its name, its kind, and its file. */
 function RepairFilePanel() {
-  const { repair, empty, replace, changeKind, openFile } = useRepair();
+  const { repair, empty, answer, replace, changeKind, openFile } = useRepair();
   const [note, setNote] = useState("");
   const input = useRef<HTMLInputElement>(null);
   const kind = kindOf(repair), unstated = repair.kind === undefined && !("parent" in repair);
@@ -104,7 +162,7 @@ function RepairFilePanel() {
     if (input.current) input.current.value = "";
   }
   return (
-    <StepPanel id="repair" step={1} title="Repair" note={unstated ? undefined : kind === "external" ? "On top" : "Flush"}>
+    <StepPanel id="repair" step={1} title="Repair" open={answer === null} note={unstated ? undefined : kind === "external" ? "On top" : "Flush"}>
       {empty ? <p className="studio-hint">Nothing is stated yet. Fill in the steps, say it in the chat, or start from an example.</p> : null}
       <RepairText path="title" label="Name" />
       <div className="studio-field wing-field">
@@ -191,18 +249,16 @@ function MaterialFields({ table }: { table: MaterialTable }) {
           hint: "For the solve of the slice. A unidirectional ply's constants through the thickness follow from it; a fabric states all five in its repair file." }} />
       ) : null}
       {mode !== "laminate" ? (
-        <fieldset className="wing-fieldset" data-testid={`repair-${table}-energies`}>
-          <legend>Ply fracture energies, {units.energy}</legend>
+        <OptionalSet title="Fracture energies" unit={units.energy} testId={`repair-${table}-energies`} paths={(woven ? WOVEN_ENERGY_FIELDS : ENERGY_FIELDS).map((f) => `${table}.${f.key}`)}>
           <p className="studio-hint">{woven ? "All five or none" : "All four or none"}: the energy to part a unit area of each crack a ply can hold. With them, and the ply&apos;s strengths, the repair can be carried until its plies and its bond cannot hold the load.</p>
           <div className="wing-grid">{(woven ? WOVEN_ENERGY_FIELDS : ENERGY_FIELDS).map((f) => <RepairNumber key={f.key} field={field(f.key, f.label, "energy", true)} />)}</div>
-        </fieldset>
+        </OptionalSet>
       ) : null}
       {mode !== "laminate" ? (
-        <fieldset className="wing-fieldset" data-testid={`repair-${table}-shear`}>
-          <legend>How its shear yields and softens</legend>
+        <OptionalSet title="Shear damage" testId={`repair-${table}-shear`} paths={SHEAR_FIELDS.map((f) => `${table}.${f.key}`)}>
           <p className="studio-hint">The first three, the last three, or all six, as a fabric&apos;s resin is measured: its effective shear stress yields at the yield stress and hardens as yield + C e<sup>n</sup>, and its shear damage begins at S and grows as α ln(stress / S) up to the largest. Stresses in {units.stress}. Only the run that carries the repair until its plies cannot hold the load uses it; without them the ply&apos;s shear stays straight.</p>
           <div className="wing-grid">{SHEAR_FIELDS.map((f) => <RepairNumber key={f.key} field={field(f.key, f.label, f.unit, true)} />)}</div>
-        </fieldset>
+        </OptionalSet>
       ) : null}
     </>
   );
@@ -281,7 +337,7 @@ function SolvePanel() {
   const ready = answer !== null && !stale && !problem && needs.length === 0;
   const hand = problem ? "" : working || stale ? "Working the repair…" : answer?.report.lap.answer ? "Worked by hand." : answer ? "Described; no load is stated." : "";
   return (
-    <StepPanel id="repair-solve" step={kindOf(repair) === "external" ? 7 : 8} title="Solve" note={solve && !solveStale ? "By hand and as a slice" : "By hand"}
+    <StepPanel id="repair-solve" step={kindOf(repair) === "external" ? 7 : 8} title="Solve" open={false} note={solve && !solveStale ? "By hand and as a slice" : "By hand"}
       state={solve && !solveStale ? "pass" : answer && !stale && !problem ? "pass" : "none"} word="solved">
       <p className="studio-hint">The hand calculation is worked again on every change. The slice through the repair&apos;s middle is solved when you ask, in a few seconds.</p>
       {problem ? <p className="studio-alert" role="alert" data-testid="repair-problem">{problem}</p> : null}
@@ -479,48 +535,52 @@ function DelaminationFields() {
   );
 }
 
-/** The model tree of the repair's page (ADR-0135): the repair file's tables as steps, in the order a repair is described. */
+/** The model tree of the repair's page (ADR-0135), short enough to read at once (ADR-0227 amendment 4): the load and the plies stay open, and
+ * every other step is folded under a line that keeps its value in view, or says what is still to be given. */
 export function RepairRail() {
-  const { repair } = useRepair();
+  const { repair, answer } = useRepair();
   const kind = kindOf(repair);
   const units = REPAIR_UNIT_LABELS[unitsOf(repair)];
   const patchMode = materialMode(repair, "patch");
   const next = kind === "external" ? 5 : 6; // the adhesive's step: a patch bonded on top has no cover plies
+  const at = (path: string) => valueAt(repair, path);
+  const sized = (path: string) => { const v = at(path); return typeof v === "number" ? shown(v, 6) : null; };
+  const [long, wide, count] = [sized("panel.length"), sized("panel.width"), at("steps.count")];
+  const shape = [long && wide ? `${long} × ${wide} ${units.length}` : null, typeof count === "number" ? `${count} ${count === 1 ? "step" : "steps"}` : null].filter(Boolean).join(", ");
+  const missing = <span className="ws-missing">not given</span>;
+  const thick = sized("adhesive.thickness"), yields = sized("adhesive.shear_strength");
   return (
     <div className="studio-form ws-rail-panels" data-testid="repair-rail">
       <RepairFilePanel />
-      <StepPanel id="repair-laminate" step={2} title="Laminate" note={layupText(valueAt(repair, "parent.layup"))}>
-        <MaterialFields table="parent" />
-        <RepairNumber field={{ path: "parent.layup", label: "Plies", unit: "deg", list: true, hint: "From the bottom face up. The repair is made from the top face." }} />
+      <StepPanel id="repair-loads" step={2} title="Load" note={at("applied.load") !== undefined ? `${textOf(at("applied.load"))} ${units.load}` : "No load"}>
+        <Fields fields={PANEL_FIELDS.filter((f) => f.path === "applied.load")} />
+        <p className="studio-hint">The load is tension along the panel&apos;s length, per unit of its width, far from the repair.</p>
+        <PanelHeld />
       </StepPanel>
-      <StepPanel id="repair-damage" step={3} title="Shape" note="From CAD">
+      <StepPanel id="repair-laminate" step={3} title="Plies" note={answer ? String(answer.report.regions.filter((g) => g.angle !== null).length) : layupText(at("parent.layup"))}>
+        <PlyList />
+        <RepairNumber field={{ path: "parent.layup", label: "Layup", unit: "deg", list: true, hint: "From the bottom face up. The repair is made from the top face." }} />
+        <MaterialFields table="parent" />
+      </StepPanel>
+      <StepPanel id="repair-damage" step={4} title="Shape" open={false} note={shape || missing}>
         <RepairFromCad />
       </StepPanel>
-      <StepPanel id="repair-patch" step={4} title="Patch" open={kind === "external"}
-        note={kind === "external" ? layupText(valueAt(repair, "patch.layup")) : valueAt(repair, "patch.layup") !== undefined ? layupText(valueAt(repair, "patch.layup")) : "The plies removed"}>
-        {kind === "external" ? (
-          <>
-            <Fields fields={EXTERNAL_PATCH_FIELDS.filter((f) => f.path === "patch.layup")} />
-          </>
-        ) : <RepairNumber field={FLUSH_PATCH_FIELD} />}
+      <StepPanel id="repair-patch" step={5} title="Patch" open={false}
+        note={at("patch.layup") !== undefined ? layupText(at("patch.layup")) : kind === "external" ? missing : "The plies removed"}>
+        {kind === "external" ? <Fields fields={EXTERNAL_PATCH_FIELDS.filter((f) => f.path === "patch.layup")} /> : <RepairNumber field={FLUSH_PATCH_FIELD} />}
         <MaterialFields table="patch" />
         {kind === "flush" ? <PocketFields /> : null}
         <DelaminationFields />
         {kind === "flush" && patchMode !== "laminate" ? <p className="studio-hint">A flush patch&apos;s plies must be as thick as the laminate&apos;s: each group fills the step cut for it.</p> : null}
       </StepPanel>
       {kind === "flush" ? (
-        <StepPanel id="repair-cover" step={5} title="Cover plies" open={false} note={valueAt(repair, "cover.layup") !== undefined ? layupText(valueAt(repair, "cover.layup")) : "None"}>
+        <StepPanel id="repair-cover" step={6} title="Cover plies" open={false} note={at("cover.layup") !== undefined ? layupText(at("cover.layup")) : "None"}>
           <CoverFields />
         </StepPanel>
       ) : null}
-      <StepPanel id="repair-adhesive" step={next} title="Adhesive" open={false} note={valueAt(repair, "adhesive.thickness") !== undefined ? `${textOf(valueAt(repair, "adhesive.thickness"))} ${units.length}` : undefined}>
+      <StepPanel id="repair-adhesive" step={next + 1} title="Adhesive" open={false} note={yields ? `Yields at ${yields} ${units.stress}` : thick ? `${thick} ${units.length}` : missing}>
         <Fields fields={ADHESIVE_FIELDS.filter((f) => f.path !== "adhesive.thickness")} />
         <p className="studio-hint">The bondline&apos;s thickness is a size of the shape, set in CAD.</p>
-      </StepPanel>
-      <StepPanel id="repair-loads" step={next + 1} title="Load" note={valueAt(repair, "applied.load") !== undefined ? `${textOf(valueAt(repair, "applied.load"))} ${units.load}` : "No load"}>
-        <Fields fields={PANEL_FIELDS.filter((f) => f.path === "applied.load")} />
-        <p className="studio-hint">The load is tension along the panel&apos;s length, per unit of its width, far from the repair.</p>
-        <PanelHeld />
       </StepPanel>
       <SolvePanel />
       <OutputPanel />
