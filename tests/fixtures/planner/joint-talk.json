@@ -3601,7 +3601,7 @@
      "n": 1,
      "role": "Solver",
      "tool": "compare",
-     "line": "Compare the overlap at 20, 30, 50 and 60 mm",
+     "line": "Compare the overlap at 20, 30 and 60 mm, beside the joint's own 50 mm",
      "quote": "Which overlap is better, 20, 30 or 60 mm?",
      "regions": [],
      "change": {
@@ -3658,7 +3658,7 @@
       "n": 1,
       "role": "Solver",
       "tool": "compare",
-      "line": "Compare the overlap at 20, 30, 50 and 60 mm",
+      "line": "Compare the overlap at 20, 30 and 60 mm, beside the joint's own 50 mm",
       "quote": "Which overlap is better, 20, 30 or 60 mm?",
       "regions": [],
       "change": {
@@ -4797,7 +4797,8 @@
         "least_shear": 8.486907437219221,
         "elastic_limit_load": 344.46222543647883,
         "elastic": true,
-        "failure_load": null
+        "failure_load": null,
+        "first": null
        }
       ]
      },
@@ -4812,7 +4813,8 @@
         "least_shear": 3.142811432099333,
         "elastic_limit_load": 356.5945578785826,
         "elastic": true,
-        "failure_load": null
+        "failure_load": null,
+        "first": null
        }
       ]
      },
@@ -4827,7 +4829,8 @@
         "least_shear": 0.44508361721534084,
         "elastic_limit_load": 358.6018398916892,
         "elastic": true,
-        "failure_load": null
+        "failure_load": null,
+        "first": null
        }
       ]
      },
@@ -4842,7 +4845,8 @@
         "least_shear": 0.16772278482589148,
         "elastic_limit_load": 358.63739172104397,
         "elastic": true,
-        "failure_load": null
+        "failure_load": null,
+        "first": null
        }
       ]
      }
@@ -5196,7 +5200,8 @@
         "least_shear": 8.486907437219221,
         "elastic_limit_load": 344.46222543647883,
         "elastic": true,
-        "failure_load": null
+        "failure_load": null,
+        "first": null
        }
       ]
      },
@@ -5211,7 +5216,8 @@
         "least_shear": 3.142811432099333,
         "elastic_limit_load": 356.5945578785826,
         "elastic": true,
-        "failure_load": null
+        "failure_load": null,
+        "first": null
        }
       ]
      },
@@ -5226,7 +5232,8 @@
         "least_shear": 1.1814660308352682,
         "elastic_limit_load": 358.35160669955945,
         "elastic": true,
-        "failure_load": null
+        "failure_load": null,
+        "first": null
        }
       ]
      },
@@ -5241,7 +5248,8 @@
         "least_shear": 0.16772278482589148,
         "elastic_limit_load": 358.63739172104397,
         "elastic": true,
-        "failure_load": null
+        "failure_load": null,
+        "first": null
        }
       ]
      }

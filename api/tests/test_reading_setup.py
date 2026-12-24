@@ -132,6 +132,16 @@ def test_a_plate_pulled_with_no_support_said_is_held_only_against_drifting():
                              "read": {"place": {"point": "centre", "through": {"ply": 1}}, "quantity": "S11"}}]
 
 
+def test_how_far_a_result_can_be_trusted_is_one_question_whatever_the_words():
+    words = "Is the theory good enough for these proportions? What error would you put on it?"
+    raw = sine(asks=[ask("deflection", "Find the deflection at the center", place="at the center"),
+                     ask("reliability", "Is the theory good enough for these proportions", how="yes_no"), ask("reliability", "What error would you put on it")])
+    made = built(raw, f"{SINE} {words}")
+    assert [(a["question"], a["quote"], a["read"] is None) for a in made.answers[1:]] == [
+        ("Can this result be trusted?", "Is the theory good enough for these proportions", True),
+        ("How far can this result be trusted?", "What error would you put on it", True)] and made.left == []
+
+
 def _asked(quantity: str, words: str, places: list, component: str = "not_said") -> list[tuple[str, dict | None]]:
     """The answers a sine plate plans for one ask at `words`, with these places in the statement."""
     quote = f"Find it {words}"

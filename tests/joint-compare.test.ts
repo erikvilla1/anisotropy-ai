@@ -58,6 +58,17 @@ test("a load that takes the adhesive past its limit is said at the values it doe
   assert.equal(view.rest[0], "The adhesive stays elastic under your load at 40 and 60 mm, and not at 20 and 30 mm.");
 });
 
+test("with an adherend's strength stated, what fails first is said, and that strength is compared by the load it fails at", () => {
+  const firsts = (...of: ("load_in" | "adhesive")[]) => (c: JointComparison) => c.rows.forEach((r, k) => { r.adhesives[0].first = of[Math.min(k, of.length - 1)]; r.adhesives[0].failure_load = 500 + k; });
+  const joint = structuredClone(about.joint); joint.adherends.load_in.name = "skin";
+  const said = (c: (c: JointComparison) => void, ask: Partial<JointCompareAsk> = {}) => jointCompareView({ ...kept(about, ask, c), joint });
+  const values = about.comparison.rows.map((r) => `${shown(r.value)} mm`);
+  assert.ok(said(firsts("load_in")).rest.includes("At every value the skin fails first."));
+  assert.ok(said(firsts("adhesive", "load_in")).rest.some((l) => l.startsWith(`What fails first changes: the adhesive at ${values[0]}, the skin at ${values[1]}`)));
+  assert.match(said((c) => { firsts("load_in")(c); c.path = "adherends.load_in.tension_strength"; }).graph!.title, /^Load it fails at/);
+  assert.ok(!jointCompareView(kept(about)).rest.some((l) => /fails first/.test(l)), "nothing is said of it with no strength stated");
+});
+
 test("a value that can't be worked keeps its row and its reason, and two adhesives are each said", () => {
   const refused = jointCompareView(kept(about, {}, (c) => { c.rows[0] = { ...c.rows[0], refused: "The step is too short.", adhesives: [] }; }));
   assert.ok(refused.rest.includes("20 mm can't be worked: The step is too short."));

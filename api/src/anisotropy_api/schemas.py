@@ -3196,7 +3196,8 @@ class JointAnswer(Contract):
     """A bonded joint worked by hand (ADR-0184): the table as the engine read it and `joint_report` in its units: for each adhesive, the
     joint under the load stated and at the adhesive's elastic limit load, with the shear stress at the stations and each adherend's
     force at every step boundary; an adhesive with its plastic strain stated also at the load it fails at, with its strain and the lengths
-    that have yielded (amendment 21)."""
+    that have yielded (amendment 21); and, where an adherend's strength along the load is stated, what fails first, at what load and where, with
+    what was not checked (`breaks`, amendment 28), or, where it is stated by its plies, the first ply to fail and how (amendment 29)."""
 
     run_id: str | None = None
     engine_version: str

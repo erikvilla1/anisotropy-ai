@@ -29,8 +29,10 @@ from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any
 
+from anisotropy_engine.layup_text import LAYUP_WRITTEN, MOST_LAYUP_PLIES, layup_parts  # noqa: F401  (read here by the planners too)
+
 from .plate_proposals import EDGE_NORMAL
-from .proposals import (_NUMBER, _POWER, number_of, COUPON_UNITS, HIDDEN_ENDINGS, HIDDEN_KEYS, _plain, _written, as_given, coupon_converted, line_load_total,
+from .proposals import (_NUMBER, _POWER, _TEN_ALONE, number_of, COUPON_UNITS, HIDDEN_ENDINGS, HIDDEN_KEYS, _plain, _written, as_given, coupon_converted, line_load_total,
                         line_load_unit, unit_named)
 
 REPO = Path(__file__).resolve().parents[3]
@@ -394,7 +396,7 @@ def _decimal(value: Any) -> Decimal | None:
     text = str(value).strip().replace("−", "-")
     if THOUSANDS.fullmatch(text):  # "52,000", "1,250.5": one number written with thousands separators (ADR-0143 amendment 2)
         text = text.replace(",", "")
-    if _POWER.fullmatch(text):  # "18.2 x 10^6": one number times a power of ten (ADR-0139 amendment 8)
+    if _POWER.fullmatch(text) or _TEN_ALONE.fullmatch(text):  # "18.2 x 10^6": one number times a power of ten (ADR-0139 amendment 8), or "10^7"
         return number_of(text)
     if not NUMBER.match(text):
         return None
@@ -444,39 +446,6 @@ def _angle(value: Decimal, unit: Any) -> Decimal | str:
     if factor is not None:
         return value * factor
     return Decimal(repr(float(value) * math.pi / 180))  # as the page turns degrees into radians
-
-
-# A layup as an engineer writes it (ADR-0144 amendment 5), the page's `parseLayup` (lib/studio-chat.ts): plies between brackets, bottom
-# ply first, split by slashes, commas or spaces, each an angle with an optional count (45_2, 45₂), ± and ∓ a pair, a repeat after the
-# bracket and s for symmetric. The part's planner reads a wall's layup by it too (`part_planner.read_layup`).
-LAYUP_WRITTEN = re.compile(r"\[([^\]]+)\]\s*(\d*)\s*(s?)(?![a-z0-9])", re.IGNORECASE)
-_LAYUP_PLY = re.compile(r"^(±|\+-|\+/-|-\+|∓)?\s*(-?\d+(?:\.\d+)?)(?:_?(\d+)|([₀-₉]+))?$")
-MOST_LAYUP_PLIES = 500  # a layup read before its mirror, as the part's setup check reads a region's (`part_setup.MOST_PLIES`)
-
-
-def layup_parts(text: str) -> tuple[list[float], bool] | None:
-    """A layup as written: the plies it lists, bottom ply first, with its counts, pairs and repeat, and whether it is mirrored about
-    the mid-plane (the s); or None when the text is not one whole layup."""
-    written = text.strip().replace("−", "-")
-    if not written.startswith("["):
-        written = f"[{written}]"
-    match = LAYUP_WRITTEN.fullmatch(written)
-    if not match:
-        return None
-    plies: list[float] = []
-    for raw in (part for part in re.split(r"[/,\s]+", match.group(1)) if part):
-        token = _LAYUP_PLY.match(raw.strip())
-        if not token:
-            return None
-        angle = float(token.group(2))
-        count = int(token.group(3)) if token.group(3) else int("".join(str(ord(c) - 0x2080) for c in token.group(4))) if token.group(4) else 1
-        group = [-angle, angle] if token.group(1) in ("-+", "∓") else [angle, -angle] if token.group(1) else [angle]
-        for _ in range(count):
-            plies.extend(0.0 if a == 0 else a for a in group)
-        if len(plies) > MOST_LAYUP_PLIES:
-            return None
-    listed = plies * (int(match.group(2)) if match.group(2) else 1)
-    return (listed, match.group(3).lower() == "s") if listed and len(listed) <= MOST_LAYUP_PLIES else None
 
 
 def _ply_keys() -> list[str]:

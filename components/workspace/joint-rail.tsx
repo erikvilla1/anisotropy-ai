@@ -2,7 +2,8 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Minus, Plus } from "lucide-react";
-import { degreesOf, JOINT_UNIT_LABELS, JOINT_UNIT_WORDS, JOINT_UNITS, MAX_ADHESIVES, MAX_DIVISIONS, MAX_STEPS, valueAt, type JointUnits, type JointValue } from "@/lib/joint";
+import { anyPlies, degreesOf, hasPlies, withoutPlies, withValue, JOINT_CRITERIA, JOINT_UNIT_LABELS, JOINT_UNIT_WORDS, JOINT_UNITS, MAX_ADHESIVES, MAX_DIVISIONS, MAX_STEPS, valueAt, type JointUnits, type JointValue } from "@/lib/joint";
+import { libraryOptions } from "@/lib/material-library-options";
 import { readNumber } from "@/lib/wing";
 import { StepPanel } from "./panels/step-panel";
 import { useJoint } from "./joint-context";
@@ -68,6 +69,89 @@ function JointName({ path, label }: { path: string; label: string }) {
 
 const Grid = ({ fields }: { fields: readonly Field[] }) => <div className="wing-grid">{fields.map((f) => <JointNumber key={f.path} field={f} />)}</div>;
 
+const SIDES = { load_in: "Load-in adherend's", load_out: "Load-out adherend's" } as const;
+type Side = keyof typeof SIDES;
+
+/** A layup as it is written: the engine reads it, and says in its words what it cannot read (ADR-0184 amendment 29). */
+function JointLayup({ path, label, hint }: { path: string; label: string; hint: string }) {
+  const { joint, setValue, replace } = useJoint();
+  const id = idOf(path);
+  const [table, row, key] = path.split(".");
+  const held = (joint as unknown as Record<string, Record<string, Record<string, unknown>>>)[table]?.[row]?.[key];
+  function typed(next: string) {
+    const value = next.trim() ? next : undefined;
+    // the adherend's first layup empties its modulus and strength (withValue), so their fields are read from the table again
+    if (table === "adherends" && value !== undefined && held === undefined) replace(withValue(joint, path, value)); else setValue(path, value);
+  }
+  return (
+    <div className="studio-field wing-field">
+      <label htmlFor={id}>{label}<small> optional</small></label>
+      <input id={id} type="text" autoComplete="off" value={Array.isArray(held) ? held.join(", ") : typeof held === "string" ? held : ""}
+        onChange={(e) => typed(e.target.value)} data-testid={id} />
+      <span className="studio-hint">{hint}</span>
+    </div>
+  );
+}
+
+const PLY_FIELDS = [["E1", "modulus"], ["E2", "modulus"], ["G12", "modulus"], ["nu12", undefined], ["F1t", "stress"], ["F1c", "stress"], ["F2t", "stress"], ["F2c", "stress"], ["F6", "stress"]] as const;
+const PLY_LABELS: Record<string, string> = { nu12: "ν12", F1t: "F1t, tension along the fibres", F1c: "F1c, compression along them", F2t: "F2t, tension across them", F2c: "F2c, compression across them", F6: "F6, in-plane shear" };
+
+/** An adherend stated by its plies (amendment 29): its layup, its ply from the library or typed, and where its plies end. */
+function AdherendPlies({ side }: { side: Side }) {
+  const { joint, setValue, replace } = useJoint();
+  const held = joint.adherends[side], at = `adherends.${side}`, id = idOf(`${at}.library`), dropped = idOf(`${at}.plies_dropped_at`);
+  const chosen = held.library ? `${held.library}::${held.dataset ?? libraryOptions.find((o) => o.materialId === held.library)?.datasetId ?? ""}` : "";
+  function pick(value: string) {
+    const option = libraryOptions.find((o) => o.value === value);
+    setValue(`${at}.library`, option?.materialId);
+    setValue(`${at}.dataset`, option?.datasetId);
+    if (option) for (const [key] of PLY_FIELDS) setValue(`${at}.${key}`, undefined);
+  }
+  return (
+    <details className="joint-own-moduli" open={anyPlies(joint, side) || undefined} data-testid={`joint-${side.replace("_", "-")}-plies`}>
+      <summary>Its plies, in place of one modulus and strength</summary>
+      <JointLayup path={`${at}.layup`} label="Layup, the whole adherend" hint={'Degrees from the load, bottom face first: [0/45/-45/90]s, or 0 for every ply along it.'} />
+      <Grid fields={[{ path: `${at}.ply_thickness`, label: "Ply thickness", unit: "length", optional: Boolean(held.library), hint: held.library ? "Left empty: the material's own." : undefined }]} />
+      <div className="studio-field wing-field">
+        <label htmlFor={dropped}>Where its plies end from step to step</label>
+        <select id={dropped} value={held.plies_dropped_at ?? ""} onChange={(e) => setValue(`${at}.plies_dropped_at`, e.target.value || undefined)} data-testid={dropped}>
+          <option value="">Not stated</option><option value="bond">Next to the bond</option><option value="outside">At its outer face</option>
+        </select>
+        <span className="studio-hint">Needed where a step holds part of a layup of several angles.</span>
+      </div>
+      <div className="studio-field wing-field">
+        <label htmlFor={id}>Ply material</label>
+        <select id={id} value={chosen} onChange={(e) => pick(e.target.value)} data-testid={id}>
+          <option value="">Typed below</option>
+          {libraryOptions.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+        </select>
+      </div>
+      {held.library ? null : <Grid fields={PLY_FIELDS.map(([key, unit], i) => ({ path: `${at}.${key}`, label: PLY_LABELS[key] ?? key, unit, optional: i > 3 }))} />}
+      {anyPlies(joint, side) ? (
+        <button type="button" className="studio-text-button" onClick={() => replace(withoutPlies(joint, side))} data-testid={`joint-${side.replace("_", "-")}-no-plies`}>
+          <Minus size={14} aria-hidden="true" /> State one modulus instead</button>
+      ) : null}
+    </details>
+  );
+}
+
+/** How the plies are checked (amendment 29): the criterion, and Tsai-Wu's interaction term. */
+function PlyCheck() {
+  const { joint, setValue } = useJoint();
+  const criterion = joint.check?.criterion ?? "max_stress";
+  return (
+    <>
+      <div className="studio-field wing-field">
+        <label htmlFor="joint-check-criterion">Plies checked by</label>
+        <select id="joint-check-criterion" value={criterion} onChange={(e) => setValue("check.criterion", e.target.value === "max_stress" ? undefined : e.target.value)} data-testid="joint-check-criterion">
+          {Object.entries(JOINT_CRITERIA).map(([key, words]) => <option key={key} value={key}>{words.charAt(0).toUpperCase() + words.slice(1)}</option>)}
+        </select>
+      </div>
+      {criterion === "tsai_wu" ? <Grid fields={[{ path: "check.f12_star", label: "Interaction term f12*", hint: "Measured or assumed: −0.5 is a common choice." }]} /> : null}
+    </>
+  );
+}
+
 function Steps() {
   const { joint, addStep, removeStep } = useJoint();
   const thick = [joint.adherends.load_in, joint.adherends.load_out].every((a) => a.transverse_shear_modulus !== undefined);
@@ -85,7 +169,7 @@ function Steps() {
             { path: `steps.${k}.load_out_thickness`, label: "Load-out adherend's thickness", unit: "length" },
           ]} />
           <details className="joint-own-moduli">
-            <summary>Moduli of its own</summary>
+            <summary>{hasPlies(joint, "load_in") || hasPlies(joint, "load_out") ? "Moduli and layups of its own" : "Moduli of its own"}</summary>
             <Grid fields={[
               { path: `steps.${k}.load_in_modulus`, label: "Load-in adherend's modulus", unit: "modulus", optional: true },
               { path: `steps.${k}.load_out_modulus`, label: "Load-out adherend's modulus", unit: "modulus", optional: true },
@@ -96,6 +180,9 @@ function Steps() {
               ...(expands ? [{ path: `steps.${k}.load_in_thermal_expansion`, label: "Load-in adherend's thermal expansion", unit: "expansion" as const, optional: true },
                 { path: `steps.${k}.load_out_thermal_expansion`, label: "Load-out adherend's thermal expansion", unit: "expansion" as const, optional: true }] : []),
             ]} />
+            {(["load_in", "load_out"] as const).filter((side) => hasPlies(joint, side)).map((side) => (
+              <JointLayup key={side} path={`steps.${k}.${side}_layup`} label={`${SIDES[side]} layup here`} hint="Left empty: as much of the whole layup as its thickness holds." />
+            ))}
           </details>
           {joint.steps.length > 1 ? (
             <button type="button" className="studio-text-button" onClick={() => removeStep(k)} data-testid="joint-step-remove"><Minus size={14} aria-hidden="true" /> Remove step {k + 1}</button>
@@ -153,6 +240,11 @@ export function JointRail() {
   if (change !== undefined) loads.push(`${textOf(change)} ${degreesOf(joint.units)}`);
   else if (cured) loads.push(`${textOf(valueAt(joint, "temperature.cure"))} to ${textOf(valueAt(joint, "temperature.service"))} ${degreesOf(joint.units)}`);
   const thick = [joint.adherends.load_in, joint.adherends.load_out].every((a) => a.transverse_shear_modulus !== undefined);
+  const fromPlies = (side: Side) => (hasPlies(joint, side) ? { optional: true, hint: "Left empty: each step's from its plies." } : {});
+  // one strength along the load, where the adherend is not held against its plies'
+  const oneStrength = (side: Side): Field[] => (hasPlies(joint, side) ? [] : [{ path: `adherends.${side}.tension_strength`, label: "Strength in tension", unit: "stress", optional: true },
+    { path: `adherends.${side}.compression_strength`, label: "Strength in compression", unit: "stress", optional: true }]);
+  const modulusSaid = (side: Side) => (hasPlies(joint, side) && joint.adherends[side].modulus === undefined ? "plies" : textOf(valueAt(joint, `adherends.${side}.modulus`)));
   return (
     <div className="studio-form ws-rail-panels" data-testid="joint-rail">
       <StepPanel id="joint-units" step={1} title="Units" note={JOINT_UNIT_WORDS[joint.units]}>
@@ -165,20 +257,23 @@ export function JointRail() {
         <p className="studio-hint">The values stay as typed: changing the units reads them in the new ones.</p>
         <button type="button" className="studio-text-button" onClick={restart} data-testid="joint-restart">Start again from the example</button>
       </StepPanel>
-      <StepPanel id="joint-adherends" step={2} title="Adherends" note={`${textOf(valueAt(joint, "adherends.load_in.modulus"))} · ${textOf(valueAt(joint, "adherends.load_out.modulus"))} ${units.modulus}`}>
-        <p className="studio-hint">The load comes in through one adherend and leaves through the other. A modulus is along the joint: a metal&apos;s Young&apos;s modulus, or a laminate&apos;s in-plane modulus as a whole. A shear load in the joint&apos;s plane needs both in-plane shear moduli. With both transverse shear moduli, the adherends shear through their thickness too. A temperature change needs both thermal expansions, typed as 23e-6.</p>
+      <StepPanel id="joint-adherends" step={2} title="Adherends" note={`${modulusSaid("load_in")} · ${modulusSaid("load_out")} ${units.modulus}`}>
+        <p className="studio-hint">The load comes in through one adherend and leaves through the other. A modulus is along the joint: a metal&apos;s Young&apos;s modulus, or a laminate&apos;s in-plane modulus as a whole. A shear load in the joint&apos;s plane needs both in-plane shear moduli. With both transverse shear moduli, the adherends shear through their thickness too. A temperature change needs both thermal expansions, typed as 23e-6. With their strengths along the joint, the load the joint is expected to fail at is worked out, and what breaks first.</p>
         <fieldset className="ws-question">
           <legend>Load in</legend>
           <JointName path="adherends.load_in.name" label="Name" />
-          <Grid fields={[{ path: "adherends.load_in.modulus", label: "Modulus", unit: "modulus" }, { path: "adherends.load_in.shear_modulus", label: "In-plane shear modulus", unit: "modulus", optional: true },
-            { path: "adherends.load_in.transverse_shear_modulus", label: "Transverse shear modulus", unit: "modulus", optional: true }, { path: "adherends.load_in.thermal_expansion", label: "Thermal expansion along the joint", unit: "expansion", optional: true }]} />
+          <Grid fields={[{ path: "adherends.load_in.modulus", label: "Modulus", unit: "modulus", ...fromPlies("load_in") }, { path: "adherends.load_in.shear_modulus", label: "In-plane shear modulus", unit: "modulus", optional: true },
+            { path: "adherends.load_in.transverse_shear_modulus", label: "Transverse shear modulus", unit: "modulus", optional: true }, { path: "adherends.load_in.thermal_expansion", label: "Thermal expansion along the joint", unit: "expansion", optional: true }, ...oneStrength("load_in")]} />
+          <AdherendPlies side="load_in" />
         </fieldset>
         <fieldset className="ws-question">
           <legend>Load out</legend>
           <JointName path="adherends.load_out.name" label="Name" />
-          <Grid fields={[{ path: "adherends.load_out.modulus", label: "Modulus", unit: "modulus" }, { path: "adherends.load_out.shear_modulus", label: "In-plane shear modulus", unit: "modulus", optional: true },
-            { path: "adherends.load_out.transverse_shear_modulus", label: "Transverse shear modulus", unit: "modulus", optional: true }, { path: "adherends.load_out.thermal_expansion", label: "Thermal expansion along the joint", unit: "expansion", optional: true }]} />
+          <Grid fields={[{ path: "adherends.load_out.modulus", label: "Modulus", unit: "modulus", ...fromPlies("load_out") }, { path: "adherends.load_out.shear_modulus", label: "In-plane shear modulus", unit: "modulus", optional: true },
+            { path: "adherends.load_out.transverse_shear_modulus", label: "Transverse shear modulus", unit: "modulus", optional: true }, { path: "adherends.load_out.thermal_expansion", label: "Thermal expansion along the joint", unit: "expansion", optional: true }, ...oneStrength("load_out")]} />
+          <AdherendPlies side="load_out" />
         </fieldset>
+        {hasPlies(joint, "load_in") || hasPlies(joint, "load_out") ? <PlyCheck /> : null}
         {thick ? <Grid fields={[{ path: "transverse.share", label: "Share of each thickness that shears with the bond", optional: true, hint: "Left empty: a third, for a stress even through the adherend. Some texts take 0.25." }]} /> : null}
       </StepPanel>
       <StepPanel id="joint-steps" step={3} title="Steps" note={`${joint.steps.length} step${joint.steps.length === 1 ? "" : "s"}`}>
