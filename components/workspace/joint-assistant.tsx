@@ -1,10 +1,11 @@
 "use client";
 
 import { adhesiveLine, adhesiveName, jointHeadline, notAStrength } from "@/lib/joint";
-import { showPanel } from "./panels/step-panel";
+import { openPanel } from "./panels/step-panel";
 import { JointChat } from "./joint-chat";
 import { useJoint } from "./joint-context";
 import { AnswerBasis } from "./answer-basis";
+import { ConversationHead } from "./conversation-menu";
 import { JointScope } from "./joint-stage";
 
 /** The right column of the joint's page (ADR-0184): what the answer is and what it leaves out, said first, then the answer in words
@@ -13,7 +14,7 @@ export function JointAssistant() {
   const { basis, answer, problem } = useJoint();
   return (
     <div className="studio-panel wing-assistant" data-testid="joint-assistant">
-      <h3>Joint assistant</h3>
+      <ConversationHead title="Joint assistant" what="joint" />
       <div className="wing-explain repair-explain" data-testid="joint-what">
         <h3>What this answer is</h3>
         <JointScope testId="joint-scope-assistant" />
@@ -30,7 +31,7 @@ export function JointAssistant() {
         </>
       ) : <p className="studio-muted">The joint&apos;s answer appears here once it is worked.</p>}
       <p className="studio-hint">Change the joint in the model tree: it is worked again on every change.</p>
-      <button type="button" className="studio-text-button" onClick={() => showPanel("joint-steps")}>Open the steps</button>
+      <button type="button" className="studio-text-button" onClick={() => openPanel("joint-steps")}>Open the steps</button>
       <JointChat />
     </div>
   );

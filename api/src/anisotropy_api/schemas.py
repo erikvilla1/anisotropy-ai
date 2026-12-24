@@ -1531,6 +1531,71 @@ class ProjectOutput(Contract):
                    created_at=row.created_at.isoformat(), updated_at=row.updated_at.isoformat(), jobs=[ProjectJobOutput.of(job) for job in jobs])
 
 
+CONVERSATION_LIMIT_BYTES = 2_000_000  # a long talk with its plans and cards is some hundreds of kilobytes; the page drops the oldest cards first
+CONVERSATION_ENTRIES = 2_000
+ConversationKind = Literal["chat", "joint", "repair", "fea", "laminate", "wing", "model"]
+
+
+class ConversationInput(Contract):
+    """A conversation as the page states it (ADR-0235): what it is about (`kind`), its name, and its content: the `entries` said, oldest
+    first, and for a joint or a patch its `values`. A conversation about a project has the project's id and leaves its values to it.
+    `base` is the revision the page last read or saved, null for a new conversation; `writer` names the open page. PUT
+    /v1/conversations/{id} creates or replaces it; nothing in it is computed here."""
+
+    kind: ConversationKind
+    name: Annotated[str, Field(max_length=200)] = ""
+    content: dict[str, Any]
+    base: Annotated[int, Field(ge=1)] | None = None
+    writer: Annotated[str, Field(min_length=1, max_length=64)]
+
+    @model_validator(mode="after")
+    def a_talk(self) -> Self:
+        if set(self.content) - {"entries", "values"}:
+            raise ValueError("a conversation's content holds its `entries` and its `values`, and nothing beside them (ADR-0235)")
+        entries = self.content.get("entries")
+        if not isinstance(entries, list) or len(entries) > CONVERSATION_ENTRIES or any(
+                not isinstance(entry, dict) or not isinstance(entry.get("id"), str) or not isinstance(entry.get("said"), list) for entry in entries):
+            raise ValueError(f"a conversation's `entries` are a list of at most {CONVERSATION_ENTRIES}, each an object with its `id` and what it `said` as a list")
+        values = self.content.get("values")
+        if self.kind in ("joint", "repair"):
+            if not isinstance(values, dict):
+                raise ValueError("a conversation about a joint or a patch holds its `values` as an object")
+        elif values is not None:
+            raise ValueError("only a conversation about a joint or a patch holds `values`; one about a project leaves them to the project")
+        size = len(json.dumps(self.content, ensure_ascii=False).encode("utf-8"))
+        if size > CONVERSATION_LIMIT_BYTES:
+            raise ValueError(f"the conversation is {size} bytes; at most {CONVERSATION_LIMIT_BYTES} are kept")
+        return self
+
+
+class ConversationListed(Contract):
+    """A conversation as the list gives it, without what was said."""
+
+    id: str
+    kind: ConversationKind
+    name: str
+    revision: int
+    created_at: str
+    updated_at: str
+
+    @classmethod
+    def of(cls, row) -> "ConversationListed":
+        return cls(id=str(row.id), kind=row.kind, name=row.name, revision=row.revision, created_at=row.created_at.isoformat(),
+                   updated_at=row.updated_at.isoformat())
+
+
+class ConversationOutput(ConversationListed):
+    """A conversation read by its id, with what was said and, for a joint or a patch, its values; `writer` is the open page that saved it
+    last, by the name it gave itself."""
+
+    writer: str
+    content: dict[str, Any]
+
+    @classmethod
+    def of(cls, row) -> "ConversationOutput":
+        return cls(**ConversationListed.of(row).model_dump(), writer=row.writer, content=dict(row.content))
+
+
 class CaseOutput(Contract):
     """A model project's case (ADR-0222), to its owner alone: `open` until an engineer named to do so closes the job as verified, then
     `closed`, or `withdrawn` once it is taken back out of memory. Only a closed job is found as memory. Who closed it and when, the

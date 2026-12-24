@@ -94,9 +94,9 @@ async function approveButton(page: Page) {
   return (await button.count()) ? button : null;
 }
 
-/** The workspace's start box (ADR-0124, `components/workspace/chooser.tsx`), where a customer with no file begins on the live site. */
+/** The opening chat's box (ADR-0124 amendment 4, `components/workspace/opening.tsx`), where a customer with no file begins on the live site. */
 const START = "[data-testid=workspace-start] textarea";
-type Started = { seconds: number; timedOut: boolean; outcome: "opened" | "question" | "refused" | "pick" | "stuck" };
+type Started = { seconds: number; timedOut: boolean; outcome: "opened" | "answered" | "question" | "refused" | "pick" | "stuck" };
 /** Why the run stops at the start box, for each outcome it does not go on from. */
 const START_STOPS = {
   refused: "the start box made no first draft and said why under it: name the page to start on in run.json",
@@ -104,13 +104,24 @@ const START_STOPS = {
   stuck: "the start box did not answer within the time",
 };
 
+/** The work's model where the page shows its conversation: the pressed view is Chat, and the page's own is the one its address names. */
+async function showModel(page: Page): Promise<void> {
+  if (new URL(page.url()).searchParams.get("view") !== "chat") return;
+  const path = new URL(page.url()).pathname;
+  await page.getByTestId(path === "/workspace/part" ? "view-both" : path.startsWith("/workspace/cad") ? "view-cad" : "view-fea").click();
+}
+
 /** A message typed into the start box as a customer types it, and what the box did with it: another page opened with the message carried
  * (that page's chat answers it there, waited for until the page stands still); a question asked back, or why no first draft was made,
- * said under the box; or the sections offered when the message names none, a choice the runner never makes. */
+ * said under the box; the sections offered when the message names none, a choice the runner never makes; or a question answered in the chat itself. The work
+ * opens as the same conversation (`?view=chat`): its model is shown then, by the button a customer presses, so the results and the screens
+ * read as on the page. */
 async function startWith(page: Page, text: string, limit: number): Promise<Started> {
   const started = Date.now();
   const left = () => Math.max(1000, limit - (Date.now() - started));
   const done = (outcome: Started["outcome"], timedOut = false): Started => ({ seconds: (Date.now() - started) / 1000, timedOut, outcome });
+  const answers = page.locator("[data-testid=workspace-start] :is([data-testid=fea-start-answer], [data-testid=fea-start-private])");
+  const before = await answers.count();
   const box = page.locator(START).filter({ visible: true }).first();
   await box.fill(text);
   await box.press("Enter");
@@ -121,20 +132,23 @@ async function startWith(page: Page, text: string, limit: number): Promise<Start
       // the page opened sends the message it carried: its chat box, then a first message in its chat, then the page standing still
       await page.locator(BOX).filter({ visible: true }).first().waitFor({ timeout: Math.min(120_000, left()) }).catch(() => undefined);
       await page.locator(".chat-user, .chat-assistant").first().waitFor({ timeout: Math.min(60_000, left()) }).catch(() => undefined);
-      return done("opened", (await settle(page, left())).timedOut);
+      const { timedOut } = await settle(page, left());
+      await showModel(page);
+      return done("opened", timedOut);
     }
     if (await page.getByTestId("workspace-drafting").count()) continue;
     const draft = page.getByTestId("workspace-draft");
     if (await draft.count()) return done((await draft.getAttribute("data-state")) === "question" ? "question" : "refused");
     if (await page.getByTestId("workspace-pick").count()) return done("pick");
+    if ((await answers.count()) > before) return done("answered");
   }
   return done("stuck", true);
 }
 
-/** What the start box says under it (a question back, why no draft was made, the sections offered), as the chat's items of its turn. */
+/** What the opening chat said last (an answer, a question back, why no draft was made, the sections offered), as the items of its turn. */
 async function startSaid(page: Page): Promise<ChatItem[]> {
-  const said = await page.locator("[data-testid=workspace-start] [role=status]").allInnerTexts().catch(() => [] as string[]);
-  return said.map((text) => text.trim()).filter(Boolean).map((text) => ({ who: "assistant" as const, text, folded: "", plan: null }));
+  const said = await page.locator("[data-testid=workspace-start] .chat-assistant").allInnerTexts().catch(() => [] as string[]);
+  return said.slice(-1).map((text) => text.trim()).filter(Boolean).map((text) => ({ who: "assistant" as const, text, folded: "", plan: null }));
 }
 
 async function main(): Promise<void> {
@@ -211,6 +225,7 @@ async function main(): Promise<void> {
         const started = await startWith(page, message, Math.min(15 * 60_000, deadline - Date.now()));
         await turn("start", message, started.seconds, started.timedOut);
         if (started.outcome === "opened") { opened = true; await approveAll(); } // the plan the opened page made of the message it carried
+        else if (started.outcome === "answered") continue; // the next message is typed there too
         else if (started.outcome === "question") { if (!messages.length) transcript.stop = "a question back: answer it in the next run's replies"; }
         else transcript.stop = START_STOPS[started.outcome];
       }

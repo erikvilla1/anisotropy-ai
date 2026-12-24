@@ -26,12 +26,14 @@ import { REPAIR_HREF } from "@/lib/workspaces";
 import { AnswerSteps, AnswerTaps, ChatSubject, Figured } from "./answer-steps";
 import { keepUnits } from "@/lib/number-format";
 import { AnswerWorking } from "./answer-working";
+import { flowBack, flowsBack, askedBack } from "@/lib/kept-plans";
+import { KeptEntryView, useConversation, useKeptTalk, type KeptWordsEntry } from "./conversation";
 import { useModelMarks } from "./model-mark";
 import { heldOf, pliesUnderWay, useRepair } from "./repair-context";
 import { RepairPlanCard } from "./repair-plan";
 import { StageCard } from "./stage-card";
 import { Outcome, Sweep, type Worked } from "./repair-sweep";
-import { showPanel } from "./panels/step-panel";
+import { openPanel, showPanel } from "./panels/step-panel";
 
 const PANEL_TITLES: Record<string, string> = {
   "repair-laminate": "Laminate", "repair-damage": "the steps", "repair-patch": "Patch", "repair-cover": "Cover plies", "repair-adhesive": "Adhesive", "repair-loads": "Panel and load",
@@ -60,8 +62,22 @@ type Entry =
    * page carries it, by the stage's number, and whether the engineer approved it (one approval a request, amendment 8) */
   | { id: number; role: "request"; said: string; request: AgentRequest; flows: Record<number, KindFlow>; problem: string | null; approved: boolean }
   /** a plan that could not be made, in the page's words */
-  | { id: number; role: "problem"; title: string; text: string };
+  | { id: number; role: "problem"; title: string; text: string }
+  | KeptWordsEntry;
 type Said = Extract<Entry, { role: "assistant" }>;
+
+const CUT_SHORT = "The page was closed before this was worked. Ask it again.";
+/** An entry said before, as the talk goes on from it (ADR-0235): what was still being worked is over, and a run it started is said from
+ * the repair as it stands. */
+function entryBack(e: Entry): Entry | null {
+  if (e.role === "plan") return { ...e, flow: flowBack(e.flow, "repair") };
+  if (e.role === "request") return { ...e, flows: flowsBack(e.flows, "repair") };
+  if (e.role === "assistant") {
+    const ran = e.said.kind === "solve" || e.said.kind === "bond" || e.said.kind === "plies";
+    return { ...e, ...(ran ? { solved: true } : {}), ...(e.waiting ? { waiting: false, ...(e.said.kind === "reference" ? {} : { problem: CUT_SHORT }) } : {}) };
+  }
+  return e.role === "user" || e.role === "problem" ? e : null;
+}
 
 /** The answer to words that only asked for a patch repair: the page they opened is it. */
 const OPENED: RepairSaid = { kind: "opened", heading: "Patch repair", lines: ["Say what to change in the repair shown here, or ask about it."], data: {} };
@@ -76,7 +92,7 @@ const OPENED: RepairSaid = { kind: "opened", heading: "Patch repair", lines: ["S
  * Apply tap. What the patterns cannot read is said plainly, with examples. */
 export function RepairChat() {
   const repairContext = useRepair();
-  const { apiBaseUrl, repair, answer, replace, cutFaces, adoptPlan } = repairContext;
+  const { apiBaseUrl, repair, opened, answer, replace, cutFaces, adoptPlan } = repairContext;
   const { solveSlice, followBond, carryPlies, setUnchanged } = repairContext;
   const [entries, setEntries] = useState<Entry[]>([]);
   const [input, setInput] = useState("");
@@ -124,6 +140,18 @@ export function RepairChat() {
     })), []);
   const updateFlowAt = updateFlow;
   const nextId = () => { next.current += 1; return next.current; };
+  const warned = useRef<Set<string>>(new Set());
+  const talk = useKeptTalk<Entry>("repair", entries, setEntries, { nextId, restore: entryBack,
+    onRestored: (back) => { // the checks said last are not said again while they still stand
+      const checks = back.findLast((e): e is Said => e.role === "assistant" && e.said.kind === "checks");
+      if (Array.isArray(checks?.said.data.names)) warned.current = new Set(checks.said.data.names.map(String));
+    } });
+  // a talk opened again goes on from where it stood, on its own repair: a question back waits for its answer, a request for its next step
+  useEffect(() => {
+    if (!opened) return;
+    planAsking.current = askedBack(live.current.entries);
+    for (const e of live.current.entries) if (e.role === "request" && movesOn(e.request)) void drive(e.id, e.request);
+  }, [opened]); // eslint-disable-line react-hooks/exhaustive-deps
   const offline = "The analysis service is not set up on this page.";
 
   useEffect(() => {
@@ -158,7 +186,6 @@ export function RepairChat() {
 
   // the Repair agent's own checks of the repair as worked (ADR-0208 amendment 2): each that stands against it is said once, as a warning,
   // when the answer first carries it; one that clears and comes back is said again
-  const warned = useRef<Set<string>>(new Set());
   useEffect(() => {
     if (!answer) return;
     const { warning, warned: now } = checksToWarn(readOwnChecks(answer.standing), warned.current, "repair");
@@ -174,7 +201,7 @@ export function RepairChat() {
   // asked for a repair head the talk, answered by the page they opened
   const carried = useRef(false);
   useEffect(() => {
-    if (carried.current || !modelKnown) return;
+    if (carried.current || !modelKnown || !opened) return;
     carried.current = true;
     const { prompt, setUp } = takeHandoff(tabStorage());
     if (setUp && setUp !== prompt) {
@@ -183,7 +210,7 @@ export function RepairChat() {
       setEntries((list) => [...list, { id: id - 1, role: "user", text: setUp }, { id, role: "assistant", message: setUp, said: OPENED }]);
     }
     if (prompt) send(prompt);
-  }, [modelKnown]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [modelKnown, opened]); // eslint-disable-line react-hooks/exhaustive-deps
 
   function send(typed?: string) {
     const message = (typed ?? input).trim();
@@ -454,13 +481,14 @@ export function RepairChat() {
   }
 
   return (
-    <div className="wing-chat repair-chat" data-testid="repair-chat">
+    <div className="wing-chat repair-chat" data-testid="repair-chat" ref={talk}>
       {entries.length || planning ? (
         <div className="wing-chat-scroll" aria-live="polite" aria-relevant="additions">
           {entries.map((e) => e.role === "user"
-            ? <div className="chat-user" key={e.id} ref={e.id === lastAsked ? newest : undefined}>{e.text}</div>
+            ? <div className="chat-user" key={e.id} data-entry={e.id} ref={e.id === lastAsked ? newest : undefined}>{e.text}</div>
+            : e.role === "kept" ? <KeptEntryView key={e.id} kept={e.kept} />
             : (
-              <div className="chat-assistant" key={e.id} data-testid="repair-chat-answer" data-kind={e.role === "assistant" ? e.said.kind : e.role}>
+              <div className="chat-assistant" key={e.id} data-entry={e.id} data-testid="repair-chat-answer" data-kind={e.role === "assistant" ? e.said.kind : e.role}>
                 <span className="message-avatar" aria-hidden="true"><MessagesSquare size={15} /></span>
                 <div>
                   {e.role === "request" ? (
@@ -516,6 +544,7 @@ type Handlers = { onApply(next: RepairDescription | null | undefined): void; onD
 
 function Answer({ entry, stale, current, onApply, onDismiss, onUndo, onPick, onSolve, onFollow, onCarry, onShow, onSuggest }: { entry: Said; stale: boolean; current: boolean } & Handlers) {
   const { said } = entry;
+  const { href } = useConversation();
   if (said.kind === "suggestion") return <Suggested entry={entry} stale={stale} current={current} onApply={() => onApply(entry.preview?.repair)} onDismiss={onDismiss} onUndo={onUndo} />;
   if (said.kind === "search") return <Searched entry={entry} stale={stale} current={current} onApply={() => onApply(entry.preview?.repair)} onDismiss={onDismiss} onUndo={onUndo} onPick={onPick} />;
   if (said.kind === "preview" || said.kind === "sweep") {
@@ -567,8 +596,8 @@ function Answer({ entry, stale, current, onApply, onDismiss, onUndo, onPick, onS
         {said.offer === "solve" ? <button type="button" className="studio-button" onClick={onSolve} data-testid="repair-chat-solve">Solve the slice</button> : null}
         {said.offer === "bond" ? <button type="button" className="studio-button" onClick={onFollow} data-testid="repair-chat-bond">Follow the bond</button> : null}
         {said.offer === "plies" ? <button type="button" className="studio-button" onClick={onCarry} data-testid="repair-chat-plies">Carry the repair</button> : null}
-        {said.offer === "report" ? <Link className="studio-button" href={`${REPAIR_HREF}/report`} target="_blank" rel="noopener">Open the report</Link> : null}
-        {said.panel ? <button type="button" className="studio-text-button" onClick={() => showPanel(said.panel!)}>Open {PANEL_TITLES[said.panel] ?? "the step"}</button> : null}
+        {said.offer === "report" ? <Link className="studio-button" href={href(`${REPAIR_HREF}/report`)} target="_blank" rel="noopener">Open the report</Link> : null}
+        {said.panel ? <button type="button" className="studio-text-button" onClick={() => openPanel(said.panel!)}>Open {PANEL_TITLES[said.panel] ?? "the step"}</button> : null}
       </div>
     </>
   );

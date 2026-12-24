@@ -15,7 +15,7 @@ on:
         type: choice
         options: [count, delete]
       expect:
-        description: "For delete: the counts count printed, e.g. runs=373,jobs=27,projects=40"
+        description: "For delete: the counts count printed, e.g. runs=373,jobs=27,projects=40,conversations=12"
         required: false
         default: ""
       confirm:

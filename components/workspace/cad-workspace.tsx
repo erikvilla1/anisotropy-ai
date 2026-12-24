@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { projectTitle } from "@/lib/project-store";
 import { workspace } from "@/lib/workspaces";
 import { ProjectProvider, useProject } from "@/components/studio/project-context";
+import { ProjectTalk } from "./conversation";
 import { CanvasShell } from "./canvas-shell";
 import { CadChat } from "./cad-chat";
 import { CadProvider, useCad } from "./cad-context";
@@ -25,7 +26,7 @@ export function CadWorkspace({ apiBaseUrl }: { apiBaseUrl: string }) {
 }
 
 function CadColumns() {
-  const { project, rename } = useProject();
+  const { apiBaseUrl, project, rename } = useProject();
   const { shape } = useCad();
   // drawn once the page runs in the browser: what it shows is this browser's project, which the prerendered page cannot know
   const [mounted, setMounted] = useState(false);
@@ -35,12 +36,13 @@ function CadColumns() {
   const kind = blank ? workspace("cad").title : `${workspace("cad").title} · ${shape?.template === "plate" ? "Flat plate" : "Coupon"}`;
   return (
     <CanvasShell
+      views={{ here: "cad", fea: workspace("fea").href, current: project.id, apiBaseUrl }}
       kind={kind}
       title={<input type="text" aria-label="Project name" value={project.name} placeholder={projectTitle(project)} onChange={(e) => rename(e.target.value)} data-testid="project-name" />}
       status={<CadStatus />}
       tree={<CadRail />}
       stage={<CadStage />}
-      assistant={<CadChat />}
+      assistant={<ProjectTalk apiBaseUrl={apiBaseUrl} kind="fea" id={project.id}><CadChat /></ProjectTalk>}
     />
   );
 }

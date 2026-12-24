@@ -5,9 +5,9 @@ import { readPartRead, readPartRepairJob, readPlanOutput, type PartMap } from ".
 import { kindReports, kindViews, readyToAnswer } from "../lib/plan-kinds";
 import {
   directionLine, partRepairAnswer, partRepairVerdict, REPAIR_BASIS, REPAIR_STAGE_WORDS, repairCardRows, repairedLine, repairLine, repairPlanAnswer,
-  repairRefusedWords, repairRows, repairWords, replaceWords, sideWords, siteRows, wallCalled, writeRepairFile, type PartRepair, type PartRepairJob,
+  repairRefusedWords, repairRows, repairWords, sideWords, siteRows, wallCalled, type PartRepair, type PartRepairJob,
 } from "../lib/part-repair";
-import { answerWords, EXAMPLE_REPAIR, NOT_THE_STRENGTH, readKeptRepair, REPAIR_STORAGE_KEY, repairVerdict, sameRepair, type RepairReport } from "../lib/repair";
+import { answerWords, EXAMPLE_REPAIR, NOT_THE_STRENGTH, readKeptRepair, repairVerdict, sameRepair, type RepairReport } from "../lib/repair";
 import { bannedIn } from "../lib/studio-copy";
 
 // A repair on any wall of a part, worked on the part's page (ADR-0172 amendment 3), on the API's own answers: the product wing of the
@@ -190,7 +190,7 @@ test("no repair's words give a strength, a margin, a ratio of its two loads, or 
     }
     assert.deepEqual(bannedIn(text), [], "no tool, path or code word");
   }
-  for (const words of [...Object.values(REPAIR_STAGE_WORDS), ...RUNNING.map(repairWords), replaceWords(EXAMPLE_REPAIR)]) {
+  for (const words of [...Object.values(REPAIR_STAGE_WORDS), ...RUNNING.map(repairWords)]) {
     assert.doesNotMatch(words, /\b(carr(y|ies)|pass(es)?|fail(s)?|margin|strong enough)\b|limit load/i, words);
   }
 });
@@ -232,23 +232,14 @@ test("a repair step ticks with the repair's stages, ends with its line, is repor
   assert.deepEqual(at({ ...DONE, result: null })[4].state, "failed", "a repair done whose answer cannot be read is not called worked");
 });
 
-test("Open in the repair page writes the repair file where the repair page keeps its one repair, and the repair page works it at the wall's load", () => {
+test("the repair file the page hands on is one the repair page reads, and works at the wall's load", () => {
   const file = repairOf(DONE).repair_file;
-  const kept = new Map<string, string>();
-  assert.equal(writeRepairFile({ setItem: (k, v) => void kept.set(k, v) }, file), true);
-  assert.deepEqual([...kept.keys()], [REPAIR_STORAGE_KEY]);
-  assert.equal(REPAIR_STORAGE_KEY, "anisotropy.repair.v1", "the repair page's own key (ADR-0135)");
-  assert.deepEqual(readKeptRepair(kept.get(REPAIR_STORAGE_KEY)!), file, "read back as the repair page reads it");
-  assert.ok(sameRepair(readKeptRepair(kept.get(REPAIR_STORAGE_KEY)!), file), "the same repair: nothing to replace");
-  assert.equal(writeRepairFile(null, file), false, "no storage");
-  assert.equal(writeRepairFile({ setItem: () => { throw new Error("QuotaExceededError"); } }, file), false, "storage blocked");
+  assert.deepEqual(readKeptRepair(JSON.stringify(file)), file, "read back as the repair page reads it");
   assert.equal(readKeptRepair(null), null);
   assert.equal(readKeptRepair("not json"), null);
   assert.equal(readKeptRepair("[1, 2]"), null);
   assert.equal(readKeptRepair(JSON.stringify({ title: "no parent" })), null);
   assert.ok(!sameRepair(EXAMPLE_REPAIR, file), "the repair page's example is another repair");
-  assert.equal(replaceWords({ ...EXAMPLE_REPAIR, title: "  Skin repair, bay 3 " }), "The repair page keeps “Skin repair, bay 3”. Opening this repair there replaces it.");
-  assert.equal(replaceWords({ ...EXAMPLE_REPAIR, title: "" }), "The repair page keeps another repair. Opening this repair there replaces it.");
   // the repair page's hand calculation of that file, as POST /v1/repairs/analyze answers it, at the stated load
   const analyze = fixture("part-page/part-repair-wing-analyze");
   assert.deepEqual(analyze.repair, file, "the repair page works the file as written");

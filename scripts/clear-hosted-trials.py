@@ -1,9 +1,9 @@
 """Clear the hosted tier's trial records once, on the founder's word (ADR-0026 amendment 2). Nothing here computes a result.
 
     uv run --project api python scripts/clear-hosted-trials.py count
-    uv run --project api python scripts/clear-hosted-trials.py delete --expect runs=373,jobs=27,projects=40 --confirm "delete the trial records"
+    uv run --project api python scripts/clear-hosted-trials.py delete --expect runs=373,jobs=27,projects=40,conversations=12 --confirm "delete the trial records"
 
-What goes: every row of `runs`, `jobs` and `projects` (with the jobs' QA checks, ADR-0137, reported by count), and every object under `coupons/`, `owners/` and `jobs/` in the store. What
+What goes: every row of `runs`, `jobs`, `projects` and `conversations` (with the jobs' QA checks, ADR-0137, reported by count), and every object under `coupons/`, `owners/` and `jobs/` in the store. What
 stays: the Abaqus uploads (the rows and `uploads/` in the store; each loses the link to its run of ours, which goes), the connector's
 upload keys and pairing codes, and anything else in the store. `count` changes nothing. `delete` refuses unless the confirmation is
 typed, the counts are the ones `--expect` names (so it deletes what was counted, from the database that was counted) and no job is
@@ -26,7 +26,7 @@ from typing import Protocol
 from sqlalchemy import Connection, Engine, create_engine, inspect, text
 from sqlalchemy.engine import make_url
 
-CLEARED_TABLES = ("runs", "jobs", "projects")
+CLEARED_TABLES = ("runs", "jobs", "projects", "conversations")
 KEPT_TABLES = ("abaqus_uploads", "upload_tokens", "pairing_codes")
 CLEARED_PREFIXES = ("coupons/", "owners/", "jobs/")
 CONFIRMATION = "delete the trial records"
@@ -105,7 +105,7 @@ def parse_expect(value: str) -> dict[str, int]:
     for part in value.split(","):
         table, _, number = part.strip().partition("=")
         if table not in CLEARED_TABLES or not number.isdigit():
-            raise argparse.ArgumentTypeError(f"--expect is table=count for each of {', '.join(CLEARED_TABLES)}, e.g. runs=373,jobs=27,projects=40")
+            raise argparse.ArgumentTypeError(f"--expect is table=count for each of {', '.join(CLEARED_TABLES)}, e.g. runs=373,jobs=27,projects=40,conversations=12")
         expected[table] = int(number)
     if set(expected) != set(CLEARED_TABLES):
         raise argparse.ArgumentTypeError(f"--expect names each of {', '.join(CLEARED_TABLES)} once")
@@ -136,6 +136,7 @@ def delete(engine: Engine, store: Store, expected: dict[str, int], confirmation:
             connection.execute(text("ALTER TABLE qa_checks DISABLE TRIGGER qa_checks_immutable"))
             checks = connection.execute(text("DELETE FROM qa_checks")).rowcount
             connection.execute(text("ALTER TABLE qa_checks ENABLE TRIGGER qa_checks_immutable"))
+        connection.execute(text("DELETE FROM conversations"))  # what was said of the projects, and of joints and patches (ADR-0235)
         connection.execute(text("DELETE FROM jobs"))  # before projects and runs: a job names both
         connection.execute(text("DELETE FROM projects"))  # before runs: a project names its last check's run
         # Run records are never deleted one by one (ADR-0026); this one clearing is amendment 2, as migration 0003 switched the
@@ -163,7 +164,7 @@ def main(argv: list[str] | None = None) -> int:
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("count", help="what is there, in counts; changes nothing")
     deleting = commands.add_parser("delete", help="delete the trial records")
-    deleting.add_argument("--expect", required=True, type=parse_expect, help="the counts `count` gave, e.g. runs=373,jobs=27,projects=40")
+    deleting.add_argument("--expect", required=True, type=parse_expect, help="the counts `count` gave, e.g. runs=373,jobs=27,projects=40,conversations=12")
     deleting.add_argument("--confirm", required=True, help=f'exactly "{CONFIRMATION}"')
     args = parser.parse_args(argv)
     engine, store = engine_from_environment(), store_from_environment()

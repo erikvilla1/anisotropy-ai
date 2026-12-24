@@ -110,7 +110,7 @@ export type WorkspaceAsk =
   | { route: "workspace-open"; target: WorkTarget } // a section or a kind of work, opened with the message (a patch repair is FEA's)
   | { route: "workspace-pick" }; // it names no section: the three are offered
 
-/** Who takes a sentence typed in the start box: `components/workspace/chooser.tsx` answers by the route this returns. */
+/** Who takes a sentence typed in the start box: `components/workspace/use-start.tsx` answers by the route this returns. */
 export function routeWorkspace(text: string, opts: { modelReads: boolean; plates: boolean }): WorkspaceAsk {
   const page = opts.modelReads ? draftPart(text, opts.plates) : null;
   if (page) return { route: "draft", page };
@@ -131,6 +131,11 @@ type SessionLike = { getItem(key: string): string | null; setItem(key: string, v
 
 export function putDraft(storage: SessionLike | null | undefined, draft: Draft, now = Date.now()): boolean {
   try { storage?.setItem(DRAFT_KEY, JSON.stringify({ at: now, draft })); return Boolean(storage); } catch { return false; }
+}
+
+/** Whether a first draft waits for a page; it is left where it is. */
+export function draftWaits(storage: SessionLike | null | undefined, page: DraftPage): boolean {
+  try { return (JSON.parse(storage?.getItem(DRAFT_KEY) ?? "null") as { draft?: Partial<Draft> } | null)?.draft?.page === page; } catch { return false; }
 }
 
 /** The draft left for this page, once: read and removed. Null when none was left for it, it is older than ten minutes, or storage is

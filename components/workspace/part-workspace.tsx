@@ -5,6 +5,7 @@ import { solveWords } from "@/lib/part-page";
 import { designWords } from "@/lib/part-design";
 import { repairWords } from "@/lib/part-repair";
 import { workspace } from "@/lib/workspaces";
+import { ProjectTalk } from "./conversation";
 import { CanvasShell, type Stage } from "./canvas-shell";
 import { PartChat } from "./part-chat";
 import { PartProvider, usePart } from "./part-context";
@@ -25,7 +26,7 @@ export function PartWorkspace({ apiBaseUrl }: { apiBaseUrl: string }) {
 }
 
 function PartColumns() {
-  const { map, file, setup, solve, design, repair, reading, applied, kept } = usePart();
+  const { apiBaseUrl, kept_as, map, file, setup, solve, design, repair, reading, applied, kept } = usePart();
   const study = useSizeStudy();
   const set = setup.regions.length > 0 && setup.supports.length > 0 && setup.loads.length > 0;
   // a layup's design, or a repair on a wall, is the part's run as a solve is (ADR-0172 amendments 2 and 3): solved once it is done, its
@@ -45,6 +46,7 @@ function PartColumns() {
     : solved ? "Solved" : set ? "Ready to solve" : "Setting up";
   return (
     <CanvasShell
+      views={{ here: "both", current: kept_as, apiBaseUrl }}
       layout="docked"
       badge={badge}
       files={<PartFiles />}
@@ -57,7 +59,7 @@ function PartColumns() {
       stages={stages}
       tree={<PartRail />}
       stage={<PartStage />}
-      assistant={<PartChat />}
+      assistant={<ProjectTalk apiBaseUrl={apiBaseUrl} kind="model" id={kept_as}><PartChat /></ProjectTalk>}
     />
   );
 }
