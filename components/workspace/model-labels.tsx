@@ -29,7 +29,7 @@ const ARROW = 40;
 
 export function ModelLabelsSync({ marks, layer, free }: { marks: ModelMarksDrawn; layer: RefObject<HTMLDivElement | null>; free: FreeArea | null }) {
   const invalidate = useThree((s) => s.invalidate);
-  const sizes = useRef<{ of: ModelMarksDrawn; w: number; boxes: { w: number; h: number }[]; over: Box[] } | null>(null);
+  const sizes = useRef<{ of: ModelMarksDrawn; w: number; boxes: { w: number; h: number }[]; over: Box[]; free: FreeArea | null } | null>(null);
   const v = useMemo(() => new THREE.Vector3(), []);
   useEffect(() => { sizes.current = null; invalidate(); }, [marks, free, invalidate]);
   useFrame(({ camera, size }) => {
@@ -53,10 +53,10 @@ export function ModelLabelsSync({ marks, layer, free }: { marks: ModelMarksDrawn
       show(e, on && L > 6);
     });
     const names = [...el.querySelectorAll<HTMLElement>(".ml-label")];
-    if (sizes.current?.of !== marks || sizes.current.w !== size.width) {
+    if (sizes.current?.of !== marks || sizes.current.w !== size.width || sizes.current.free !== free) {
       // the key and the buttons lie over the model too: a label stands clear of them
       const own = el.getBoundingClientRect(), over = [...(el.closest(".cv-shell")?.querySelectorAll(".st-key, .st-menu, .st-group, .mc-axes") ?? [])].map((e) => { const b = e.getBoundingClientRect(); return { x: b.left - own.left, y: b.top - own.top, w: b.width, h: b.height }; });
-      sizes.current = { of: marks, w: size.width, boxes: names.map((e) => ({ w: e.offsetWidth, h: e.offsetHeight })), over };
+      sizes.current = { of: marks, w: size.width, boxes: names.map((e) => ({ w: e.offsetWidth, h: e.offsetHeight })), over, free };
     }
     const boxes = sizes.current.boxes, points = marks.labels.map((l): [number, number, boolean] => { const [x, y, on] = seen(l.at); return [x, y, on && x >= 0 && y >= 0 && x <= size.width && y <= size.height]; });
     const f = free && size.width - free.left - free.right > 80 && size.height - free.top - free.bottom > 80 ? free : { left: 0, right: 0, top: 0, bottom: 0 };

@@ -112,12 +112,12 @@ export function CanvasShell({ title, kind, tree, stage, assistant, status, stage
       if (!stageBox) return;
       const tools = root.querySelector<HTMLElement>(".cv-view .st-tools")?.getBoundingClientRect(), below = tools?.height ? Math.round(tools.bottom - stageBox.top + 8) : 8;
       // the panels are beside the model: only its tools and its key are over it, at its top left, and at its top right a CAD page's card or
-      // a study's parameters; a narrow screen has no room beside them
+      // a study's parameters; a narrow screen has room beside a narrow key only
       const key = root.querySelector<HTMLElement>(".cv-view .st-key")?.getBoundingClientRect();
       const over = here === "cad" ? card.current?.getBoundingClientRect() : root.querySelector<HTMLElement>(".cv-over .part-params")?.getBoundingClientRect();
       const wide = stageBox.width >= 640;
-      const next: FreeArea = window.matchMedia(NARROW).matches ? { left: 8, right: 8, top: below, bottom: 8 }
-        : { left: key?.width && wide ? Math.round(key.right - stageBox.left + 16) : 16, right: over?.width && wide ? Math.round(stageBox.right - over.left + 16) : 16,
+      const next: FreeArea = window.matchMedia(NARROW).matches ? { left: key?.width && key.width < 0.3 * stageBox.width ? Math.round(key.right - stageBox.left + 6) : 8, right: 8, top: below, bottom: 8 }
+        : { left: key?.width && key.width < 0.4 * stageBox.width ? Math.round(key.right - stageBox.left + 16) : 16, right: over?.width && wide ? Math.round(stageBox.right - over.left + 16) : 16,
           top: Math.max(24, below), bottom: 28 };
       (["left", "right", "top", "bottom"] as const).forEach((edge) => root.style.setProperty(`--free-${edge[0]}`, `${next[edge]}px`));
       setFree((before) => (sameFree(before, next) ? before : next));

@@ -381,7 +381,7 @@
 .band-plot { min-width: 0; margin: 0; }
 .band-plot figcaption { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; min-height: 28px; font-size: 13px; font-weight: 500; color: var(--cv-value); }
 .band-plot figcaption small { font-size: 12px; font-weight: 400; color: var(--muted); }
-.band-plot .st-group { background: none; }
+.band-plot .st-group { flex-wrap: wrap; background: none; }
 .band-plot .st-group button { min-height: 22px; padding: 0 8px; font-size: 12px; }
 :is(.band-plot, .joint-show) .ac-key { display: flex; flex-wrap: wrap; gap: 2px 14px; min-height: 18px; margin: 2px 0 0; font-size: 12px; line-height: 18px; color: #a0a0a0; }
 :is(.band-plot, .joint-show) .ac-key[data-single] { position: absolute; bottom: 0; left: 44px; min-height: 0; margin: 0; }
@@ -441,6 +441,12 @@
 .cv-foot-hint { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 
 @media (max-width: 1180px) { .cv-shell.cv-work { --dk-side: 212px; --dk-right: 336px; } }
+/* a window between a phone's and a laptop's: a narrower key, so the model stands beside it, and the graph no narrower than it is drawn */
+@media (min-width: 900px) and (max-width: 1180px) {
+  .cv-stage:has(.mc) .st-key { width: 146px; padding: 8px 9px; }
+  .cv-shell.cv-work .cv-card-grid:not(:has(> .cv-chart:empty)) { grid-template-columns: minmax(0, 1fr) minmax(252px, 1.4fr); column-gap: 14px; }
+  .ml-label { max-width: 190px; }
+}
 @media (min-width: 900px) and (max-height: 760px) { .cv-shell.cv-work .cv-card { max-height: 38dvh; } }
 
 /* a phone, or a narrow window: the model on top, and the chat, the results or the tree under it, picked by three tabs */
@@ -478,7 +484,8 @@
   .st-tools .cv-view-menu-body { position: fixed; top: 106px; left: 10px; right: 10px; width: auto; max-height: 60dvh; }
   .st-tools:has(> .st-menu) { position: relative; flex-wrap: wrap; overflow: visible; }
   .st-menu { position: static; }
-  .st-menu-button { height: 36px; }
+  .st-tools:has(> .st-menu) { gap: 5px; }
+  .st-menu-button { height: 36px; gap: 6px; padding: 0 9px; font-size: 12px; }
   .st-menu-list { right: 0; max-width: none; max-height: 44dvh; }
   .st-menu-group button { min-height: 42px; }
   .st-menu-group button[aria-checked=true]::before { top: 15px; }
@@ -488,8 +495,9 @@
   .ml-label span, .ml-label[data-tone=ply] { display: none; }
   .st-group button { min-height: 34px; }
   .st-hint { display: none; }
-  .st-key, .cv-stage:has(.mc) .st-key { width: 118px; padding: 7px 8px; }
-  .st-key :is(.part-field-legend-n, .lam-ply-chips, .part-field-shows, .cv-legend-note) { display: none; } /* the key would lie over half the model */
+  .st-key, .cv-stage:has(.mc) .st-key { width: 102px; padding: 6px 7px; }
+  .st-key .part-field-legend-t { font-size: 11px; line-height: 1.25; }
+  .st-key :is(.part-field-legend-n, .part-field-legend-from, .lam-ply-chips, .part-field-shows, .cv-legend-note) { display: none; } /* the key would lie over half the model */
 }
 @media (max-width: 480px) { .cv-shell.cv-work .cv-title { max-width: 84px; } }
 

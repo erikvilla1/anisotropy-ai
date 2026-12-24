@@ -26,7 +26,7 @@
 .joint-solid-setup i { flex: none; width: 8px; height: 8px; margin-top: 5px; border-radius: 50%; }
 .joint-solid-setup b { color: var(--text); font-weight: 500; }
 .joint-check-words { margin: 6px 0 0; padding-left: 18px; font-size: 12.5px; line-height: 1.5; color: #c9cec9; }
-@media (max-width: 899px), (max-height: 760px) { .joint-solid-setup { display: none; } }
+@media (max-width: 1180px), (max-height: 760px) { .joint-solid-setup { display: none; } }
 
 /* the joint in CAD (ADR-0184 amendment 35): its sizes written over the model, and the card one is changed in */
 .joint-sizes { position: absolute; inset: 0; width: 100%; height: 100%; overflow: hidden; pointer-events: none; }
