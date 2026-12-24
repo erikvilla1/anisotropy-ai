@@ -54,6 +54,7 @@ from pathlib import Path
 
 from .calculix import CalculixError
 from .part_files import write_files
+from .part_beam import implied_stiffness
 from .part_cases import CASES_STAGE, has_load_cases, solve_cases, solve_load_cases
 from .part_field import OUTPUT_KEY as FIELD_KEY
 from .part_field import write_field
@@ -284,6 +285,13 @@ def main(argv: list[str] | None = None) -> int:
     if load_cases is not None:  # the governing case's answer, whole, and every case beside it (ADR-0169 amendment 13)
         answer["governing_case"] = load_cases["governing"]
         answer["load_cases"] = load_cases["cases"]
+    try:  # a strip in bending: the EI its deflection implies (ADR-0198 amendment 6); a solve this cannot be worked for is still a solve
+        implied = implied_stiffness(answer, part_map, setup)
+    except Exception:
+        traceback.print_exc()
+        implied = None
+    if implied is not None:
+        answer["implied_stiffness"] = implied
     report = args.out / REPORT
     _write(report, answer)
     if answer.get("analysis") == "frequencies" or answer["solver"]["name"] == SOLVER:  # a second solver checks this answer next, for

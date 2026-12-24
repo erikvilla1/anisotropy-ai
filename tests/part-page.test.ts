@@ -474,6 +474,27 @@ test("a force at a point and the points read are listed with their walls and poi
   for (const line of [...both.more, one.heading ?? ""]) assert.deepEqual(bannedIn(line), [], line);
 });
 
+test("a strip's bending stiffness is answered from its own deflection, and a part no one EI describes says so (ADR-0172 am. 20)", () => {
+  const map = mapOf(PANEL);
+  const strip: PartResult = { ...resultOf(PANEL), probes: [{ id: "P1", name: null, wall: "W1", at_mm: [200, 40, 0], off_mm: 0, displacement_mm: [0, 0, -2.5] }],
+    implied_stiffness: { EI_N_mm2: 12_800_000, EI_N_m2: 12.8, deflection_mm: 2.5, at_mm: [200, 40, 0], probe: "P1", length_mm: 200, width_mm: 80,
+      force_N: 12, moment_N_mm: 0, formula: "F L^3 / (3 delta)" } };
+  for (const question of ["What EI does the tip deflection imply?", "what is its flexural rigidity", "work out the bending stiffness from the droop",
+    "What bending stiffness EI does the deflection give?"]) {
+    const read = partPlanAnswer(question, strip, map);
+    assert.equal(read.state, "done");
+    assert.equal(read.heading, "The deflection implies a bending stiffness EI of 1.280 × 10⁷ N·mm² (12.8 N·m²).");
+    assert.equal(read.more[0], "EI = F L³ / (3 δ), with F = 12 N, L = 200 mm and δ = 2.5 mm at P1, (200, 40, 0) mm.");
+    for (const line of [read.heading, ...read.more, read.note ?? ""]) assert.deepEqual(bannedIn(line), [], line);
+  }
+  const other = partPlanAnswer("what EI does it imply?", { ...strip, implied_stiffness: { ...strip.implied_stiffness!, formula: null, probe: null, force_N: 0, moment_N_mm: 400 } }, map);
+  assert.equal(other.more[0], "From beam theory for these supports and loads, with M = 400 N·mm, L = 200 mm and δ = 2.5 mm at (200, 40, 0) mm.");
+  const none = partPlanAnswer("what is its bending stiffness", resultOf(PANEL), map);
+  assert.equal(none.state, "failed");
+  assert.match(none.heading ?? "", /^No single bending stiffness EI/);
+  assert.match(partPlanAnswer("what is the tip deflection", strip, map).heading ?? "", /^P1, /, "a deflection asked is still a deflection");
+});
+
 test("the stresses at a height through a point read are answered in the wall's directions, both plies on an interface (ADR-0198 am. 4)", () => {
   const map = mapOf(PANEL);
   const result: PartResult = { ...resultOf(PANEL), probes: [

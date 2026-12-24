@@ -1941,6 +1941,11 @@ export type PartProbeHeight = {
  * and its displacement. */
 export type PartResultProbe = { id: string; name: string | null; wall: string; at_mm: number[]; off_mm: number; displacement_mm: number[];
   at_heights?: PartProbeHeight[] };
+/** The EI a beam of a strip's length, supports and loads needs to deflect as the solved strip does (ADR-0198 amendment 6): the
+ * deflection it is worked from and where (`probe` null where it is the part's largest), the strip's sizes, its loads summed, and the
+ * textbook formula where the strip is one of its cases. */
+export type PartImpliedStiffness = { EI_N_mm2: number; EI_N_m2: number; deflection_mm: number; at_mm: number[]; probe: string | null;
+  length_mm: number; width_mm: number; force_N: number; moment_N_mm: number; formula: string | null };
 /** A part solved (`anisotropy.part-result.v1`, ADR-0169): the mesh, the largest displacement and where, each point read, each wall's lowest
  * strength ratio with its ply, angle and mode, each support's force and moment, each load as applied, and the checks that it balances. */
 export type PartResult = {
@@ -1967,6 +1972,8 @@ export type PartResult = {
   supports: { id: string; holds: string; force_N: number[]; moment_N_mm: number[]; about_mm: number[]; freedoms?: string[]; moves_mm?: number[] }[];
   loads: { id: string; force_N: number[]; at_mm?: number[]; off_mm?: number }[];
   probes?: PartResultProbe[];
+  /** The bending stiffness EI a strip's own deflection implies (ADR-0198 amendment 6); absent where no one EI describes the part. */
+  implied_stiffness?: PartImpliedStiffness;
   /** the mesh study, where the solve was asked on three meshes (ADR-0189 amendment 2): every value followed in one shape */
   mesh_study?: PartMeshStudy;
   /** every case's numbers, where the part was solved once for each value listed (ADR-0171 amendment 7); the rest is the first case's */
