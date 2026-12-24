@@ -81,9 +81,27 @@ def test_a_card_with_nothing_open_is_confirmed_solved_and_its_questions_answered
     page = Page()
     record = attempt_of(FULL, page, full()).run()
     assert record["card"]["confirmed"] and record["ended"] is None and record["error"] is None and record["questions"] == []
-    assert len(page.solves) == 1 and record["job"]["state"] == "done" and record["requests"] == [], "no agent plans a confirmed plate"
+    assert len(page.solves) == 1 and page.solves[0]["criterion"] == "max_stress" and record["job"]["state"] == "done" and record["requests"] == [], "no agent plans a confirmed plate"
     assert [a["question"] for a in record["answers"]] == ["What is the largest deflection?"]
     assert record["built"]["setup"] == page.solves[0] and record["built"]["solve"] == run.PLATE_SOLVE
+
+
+def test_a_failure_is_answered_by_the_criterion_that_governs_unless_the_cards_question_names_one():
+    plate = {"setup": {"supports": []}, "map": {}, "file": b"", "drawn": {}, "f12_star": None}
+    ratios = {"max_stress": 3.0, "tsai_hill": 2.5, "tsai_wu": 2.0}
+
+    def judged(question, **more):
+        page = Page()
+        page.solve = lambda data, part_map, setup, mesh_study, sweep: {"state": "done", "result": {"walls": [{"lowest_strength_ratio": ratios[setup["criterion"]]}]}}
+        made = attempt_of(FULL, page)
+        made.part = {"file": b"", "map": {}}
+        return made._judged({**plate, **more}, [question])[0]
+
+    assert judged("Which ply fails first, and at what load?")["criterion"] == "tsai_hill"
+    assert judged("Which ply fails first by max stress, and at what load?")["criterion"] == "max_stress"
+    assert judged("Which ply fails first by Tsai-Wu?")["criterion"] == "tsai_hill", "no interaction term: the page shows the one that governs"
+    with_term = judged("Which ply fails first by Tsai-Wu?", f12_star=-0.5)
+    assert (with_term["criterion"], with_term["f12_star"]) == ("tsai_wu", -0.5)
 
 
 def test_what_is_missing_is_said_with_the_problems_reply_and_counts_as_a_question_asked():

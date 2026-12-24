@@ -179,7 +179,7 @@
 - A choice the card leaves open is picked as the problem's owner would pick it: the pick whose plate is nearest the key's model (`card_ways`, `build_faults`). It is taken by code, so nothing of the key reaches a model, and the record lists it. What the card assumes is not touched: the grade finds it if it is wrong.
 - What is missing is said with the problem's next reply, and the statement is read again with it. It counts as a question asked.
 - The card is confirmed when nothing is open and it answers everything asked. Otherwise the statement is opened without it, and goes the way it went before, with the problem's replies untouched.
-- A confirmed plate is stated as a part by the fea package's own words (`part_as_plate`, through `scripts/practice-plate.py`), solved by the part's job and answered by the part page's code. The holds the card puts at the corners against moving as a whole are left to the part's solve, which adds its own.
+- A confirmed plate is stated as a part by the fea package's own words (`part_as_plate`, through `scripts/practice-plate.py`), solved by the part's job and answered by the part page's code. The holds the card puts at the corners against moving as a whole are left to the part's solve, which adds its own. A question of failure is answered by the criterion the card's question names, else by the one that governs, as the plate's page answers it.
 
 **What the score does not cover.** The plate page's own solve and the wording of its own answers: both stand here on the part's. A fault there does not show in this score. Scores before and after this amendment are not comparable for a problem that goes to the card.
 

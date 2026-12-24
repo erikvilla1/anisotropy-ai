@@ -530,8 +530,9 @@ class Attempt:
         drawn = self.tools.draw(stated["drawn"])
         if drawn["state"] != "drawn":
             return {**nothing, "problem": str(drawn.get("problem"))}
-        return {"drawn": stated["drawn"], "map": drawn["map"], "file": base64.b64decode(drawn["file_base64"]), "problem": None,
-                "setup": self.tools.plate(values, drawn["map"])["setup"]}
+        setup = {k: v for k, v in self.tools.plate(values, drawn["map"])["setup"].items() if k != "criterion"}  # `_judged` states it
+        return {"drawn": stated["drawn"], "map": drawn["map"], "file": base64.b64decode(drawn["file_base64"]), "problem": None, "setup": setup,
+                "f12_star": values.get("f12_star")}
 
     def _confirmed(self, sentence: str, card: dict[str, Any], plate: dict[str, Any] | None) -> None:
         """The confirmed plate solved and its questions answered. The plate's page needs a browser and a project, so both are worked on
@@ -541,10 +542,10 @@ class Attempt:
         self.at = "build"
         if plate is None or plate["map"] is None:
             raise Ended(f"the confirmed plate could not be stated as a part: {'it has no values' if plate is None else plate['problem']}")
-        self.part, self.setup = {"map": plate["map"], "file": plate["file"], "description": plate["drawn"]}, plate["setup"]
+        self.part = {"map": plate["map"], "file": plate["file"], "description": plate["drawn"]}
         self.at = "solve"
         self.solve_asked = dict(PLATE_SOLVE)
-        job = self.tools.solve(self.part["file"], self.part["map"], self.setup, PLATE_SOLVE["mesh_study"], PLATE_SOLVE["sweep"])
+        self.setup, job = self._judged(plate, card["answers"])
         self.record["job"] = job
         self.at = "report"
         steps = [planner._step(1, "solve", part_planner.LINES["solve"]),
@@ -552,6 +553,27 @@ class Attempt:
         shown = self.tools.shown({"kind": "plan", "plan": {"id": "practice", "kind": "part", "ask": sentence, "steps": steps, "state": "approved"},
                                   "map": self.part["map"], "solve": job, "solveProblem": None})
         self.record["answers"].extend({"stage": 0, **a} for a in shown["answers"])
+
+    def _judged(self, plate: dict[str, Any], questions: list[str]) -> tuple[dict[str, Any], dict[str, Any]]:
+        """The plate solved, with the failure criterion its page answers by (`failureAnswer`): the one the card's question names, where
+        the plate's run works it, else the one that governs, of the two it always works. A part's solve judges one, so the governing
+        one is the lower of two solves; Tsai-Wu is worked only where the plate holds its interaction term."""
+        asked = [q for q in questions if "fail" in q.lower()]
+        words = " ".join(asked).lower()
+        worked = [name for name in ("max_stress", "tsai_hill") if asked or name == "max_stress"]
+        stated: dict[str, Any] = {}
+        if "tsai-wu" in words and plate.get("f12_star") not in (None, ""):
+            worked, stated = ["tsai_wu"], {"f12_star": float(plate["f12_star"])}
+        elif "tsai-hill" in words or "max stress" in words or "maximum stress" in words:
+            worked = ["tsai_hill" if "tsai-hill" in words else "max_stress"]
+        found = []
+        for name in worked:
+            setup = {**plate["setup"], "criterion": name, **stated}
+            job = self.tools.solve(self.part["file"], self.part["map"], setup, PLATE_SOLVE["mesh_study"], PLATE_SOLVE["sweep"])
+            ratios = [float(w["lowest_strength_ratio"]) for w in (job.get("result") or {}).get("walls") or [] if w.get("lowest_strength_ratio") is not None]
+            found.append((min(ratios, default=float("inf")), setup, job))
+        _, setup, job = min(found, key=lambda one: one[0])
+        return setup, job
 
     def _start_read(self, sentence: str, named: str | None = None) -> dict[str, Any]:
         """The start box's reading of a statement (`practice-shown.ts`, `start`), with what the deployment says of the start."""
