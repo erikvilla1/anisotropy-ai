@@ -1,9 +1,13 @@
 """GET /healthz answers without the database (ADR-0056): what a platform polls to know the container is up."""
 
+import threading
+
+import anyio
 import pytest
+from fastapi.concurrency import run_in_threadpool
 from fastapi.testclient import TestClient
 
-from anisotropy_api.main import app
+from anisotropy_api.main import REQUESTS_AT_ONCE, app
 
 
 def test_healthz_answers_with_the_lifespan_and_records_off(monkeypatch):
@@ -37,3 +41,20 @@ def test_version_names_the_commit_the_container_was_started_with(monkeypatch):
     body = response.json()
     assert body["git_commit"] == commit and body["api_version"] and body["engine_version"]
     assert "X-Anisotropy-Run-Id" not in response.headers
+
+
+def test_many_requests_that_wait_are_answered_at_once(monkeypatch):
+    """A request that waits for the AI holds a thread (ADR-0056 amendment 19): REQUESTS_AT_ONCE of them wait side by side, each of these
+    let go only once all of them have come."""
+    monkeypatch.setenv("ANISOTROPY_RUN_RECORDS", "off")
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    here = threading.Barrier(REQUESTS_AT_ONCE)
+
+    async def all_at_once() -> None:
+        async with anyio.create_task_group() as tasks:
+            for _ in range(REQUESTS_AT_ONCE):
+                tasks.start_soon(run_in_threadpool, here.wait, 20.0)
+
+    with TestClient(app) as client:
+        client.portal.call(all_at_once)  # as the framework runs a route, in the server's own loop
+    assert not here.broken

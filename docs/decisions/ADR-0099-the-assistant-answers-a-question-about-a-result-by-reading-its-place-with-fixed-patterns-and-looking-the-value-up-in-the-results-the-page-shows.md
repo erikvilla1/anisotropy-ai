@@ -226,3 +226,23 @@ No number is computed in the page, and no model reads or writes any of this.
 **Decision.** `TRUST` in `lib/trust-answer.ts` and `TRUST_ASKED` in the part planner also read whether shell, plate, solid or finite elements, their theory or model are adequate, suitable, valid and the like, whether something can be believed, and how large an error is.
 
 **Evidence.** `npx tsx --test tests/trust-answer.test.ts`, `cd api && uv run pytest tests/test_plate_unseen_words_7.py`. The real-model check of the planner and draft banks: no evidence yet.
+
+## Amendment 16, 2026-12-23 (a plate thin for a shell is told how well shell theory holds; not yet confirmed by the founder)
+
+**Context.** Asked on the live site whether a shell model could be trusted for a thin plate, the page answered only that every value it followed had settled over its meshes. The mesh is half of that question. On a thick laminate the answer already names the theory's own error (amendment 6, ADR-0053 amendments 5 and 9); on a thin one it said nothing, though the result holds the figure that tells.
+
+**Options.** (1) Print an error worked out from the share. Rejected as in ADR-0053 amendment 9: it reads as measured on this plate. (2) Say "thin, so fine". Rejected: it gives no size. (3) Chosen: two phrases by the share of its bending energy a laminate stores in shear through its thickness, with the size each was checked to.
+
+**Decision.** Below a share of 0.5 % (`CLOSE_TO_SOLID`) shell theory "holds to about 1 %"; from there to the 5 % where a laminate is called thick, "to a few percent". `trustAnswer` says it in the heading with the mesh's verdict, where everything followed has settled, the deflection is in the linear range and the question is not of the mesh alone. The line under it gives the share and what the figure leaves out: edges, corners, concentrated loads, the material constants and the supports. A plate with a hole, a bend over noses, a coupon, a preview and a laminate thick for a shell keep their answers.
+
+**Evidence.** Shell theory with this product's own shear stiffness beside exact three-dimensional elasticity, under one half sine wave of pressure, with made-up laminates and constants drawn at random (glass to stiff carbon, one to ten plies of unequal thickness):
+
+| Set | Share | Laminates | Deflection off by | Largest in-plane stress of each kind off by |
+| --- | --- | --- | --- | --- |
+| Rectangular plates, plies at 0 and 90 | under 0.5 % | 312 | up to 0.05 % | up to 0.46 % |
+| | 0.5 % to 3 % | 175 | up to 0.17 % | up to 2.3 % |
+| | 3 % to 5 % | 44 | up to 0.25 % | up to 7.1 % |
+| Long strips, plies at any angle | under 0.5 % | 1,465 | up to 0.11 % | up to 1.3 % |
+| | 0.5 % to 5 % | 1,222 | up to 1.4 % | up to 1.7 %, and up to 9.3 % in the small stress along the strip |
+
+Measured against the laminate's largest stress, every error in the strips is under 0.4 % below a share of 0.5 % and under 1.3 % up to 5 %, so the words speak of the largest ply stresses. The shear stress at mid-height, checked on the rectangular plates, is within 0.7 % up to a share of 5 %. Plates of other shapes, clamped edges and other loads: no evidence yet. `npx tsx --test tests/trust-answer.test.ts`.
