@@ -649,6 +649,7 @@ test("the repair is carried until it cannot hold the load as a job: its stage wh
   expect(bannedIn(await page.locator("main").innerText())).toEqual([]);
   await page.getByTestId("repair-report-back").click();
   // a change makes it a run of the repair as it was: said on the card and in the chat, and carried again from the chat
+  await expect(page.getByTestId("card-verdict")).toBeVisible(); // the page has its conversation: until then nothing can be typed (ADR-0235)
   await page.getByTestId("repair-applied-load").fill("120");
   await expect.poll(() => (sent.at(-1)?.repair?.applied as Record<string, unknown>).load).toBe(120);
   await expect(page.getByTestId("repair-plies-short")).toHaveText("The repair was carried as it was. Carry it again for this one.");
