@@ -893,7 +893,7 @@ def slice_mesh_report(answer: SliceAnswer, units: str) -> dict:
     grid from line `column` and line `layer`, `columns` long. A part's three stresses are its elements' own, in the
     model's order (along the load, one layer after another): `along` the load, `through` the thickness, and `shear`, positive
     when it passes tension into the patch, as the bond's is. A part with no element (a cut face left open) is not listed."""
-    system, model, mesh = UNIT_SYSTEMS[units], answer.model, answer.model.mesh
+    system, mesh = UNIT_SYSTEMS[units], answer.model.mesh
     length, unit = system["length"][0], system["stress"][0]
     stress = answer.results.stress
     along = stress[:, 0] if answer.results.along is None else answer.results.along  # as the forces are summed
