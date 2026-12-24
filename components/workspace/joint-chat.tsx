@@ -10,6 +10,7 @@ import { lastStopped } from "@/lib/worked-with";
 import { StageCard } from "./stage-card";
 import { JOINT_OPENED, jointAnswer, middleToo, jointHelp, routeJointAsk, type JointQuestion, type JointSaid } from "@/lib/joint-chat";
 import { CHECK_ASK, checkNeeds, formOf, formSaid, JOINT_ASKS, JOINT_BEGIN, jointWorked, NO_JOINT, peaksAtEnd, STATE_IT, stillWorked, type JointForm, type JointWorked } from "@/lib/joint-card";
+import { asksFormula } from "@/lib/joint-formula";
 import { compareAsked, offersOverlap, OVERLAP_ASK, type JointCompareAsk, type JointCompared } from "@/lib/joint-compare";
 import { JOINT_UNIT_LABELS, jointSent, type JointTable } from "@/lib/joint";
 import { jointShape, longerAsk, widthOf } from "@/lib/joint-shape";
@@ -26,6 +27,7 @@ import { useJoint } from "./joint-context";
 import { useJointViews } from "./joint-views";
 import { useNewest } from "./use-newest";
 import { useTalkView } from "./view-switch";
+import { useEarlyWords } from "@/components/use-early-words";
 
 type Entry =
   | { id: number; role: "user"; text: string }
@@ -84,6 +86,7 @@ export function JointChat() {
   const [placing, setPlacing] = useState<string | null>(null); // what is being asked of the engine or of our pages, for a question answered here
   const next = useRef(1);
   const composer = useRef<HTMLTextAreaElement>(null);
+  useEarlyWords(composer, setInput);
   const plannerOff = useRef(false); // no planner here, or the day's plans are used: messages are read by the page's patterns
   const planAsking = useRef<string | null>(null); // the sentence a plan's question back belongs to
   const stagesOff = useRef(false); // requests are not worked as stages here: a sentence is planned as before
@@ -162,7 +165,7 @@ export function JointChat() {
   /** A question of how long or how thick something should be that names no value: the joint is worked at values about its own, with no
    * plan to make. Nothing the page holds changes. */
   function askedToCompare(message: string): boolean {
-    const ask = compareAsked(message, empty ? null : live.current.joint);
+    const ask = asksFormula(message) ? null : compareAsked(message, empty ? null : live.current.joint);
     if (!ask) return false;
     setEntries((list) => [...list, { id: nextId(), role: "user", text: message }, ...(empty ? [{ id: nextId(), role: "assistant" as const, said: NO_JOINT }] : [])]);
     if (!empty) compare(ask);
@@ -270,8 +273,9 @@ export function JointChat() {
     const before = live.current.joint;
     try {
       const approval = await approveJointPlan(apiBaseUrl, plan.id, before, plan.base);
-      replace(approval.joint);
-      updateFlow(id, (f) => ({ ...f, stage: "approved", before, plan: approval.plan, left: JSON.stringify(approval.joint) }));
+      const left = approval.report ? approval.joint : before; // none in values: the plan only wrote a formula, and the page's table stays as empty as it is
+      replace(left);
+      updateFlow(id, (f) => ({ ...f, stage: "approved", before, plan: approval.plan, left: JSON.stringify(left) }));
     } catch (error) {
       if (error instanceof StudioError && error.status === 409) {
         let now: Plan | null = null;

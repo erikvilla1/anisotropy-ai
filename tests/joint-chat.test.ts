@@ -59,7 +59,7 @@ test("a joint's plan and its approval are read as the API answers them, and only
   assert.equal(waitingWords(proposed), "The joint is described and worked by hand now: a moment. Stay on this page.");
   const approval = readJointPlanApproval(planner("joint-approve"));
   assert.equal(approval.joint.units, "US");
-  assert.equal(approval.report.adhesives.length, 1);
+  assert.equal(approval.report!.adhesives.length, 1);
   const views = kindViews(approval.plan, { approved: true, check: null, answers: { 2: { state: "done", heading: "x", more: [], note: null } } });
   assert.deepEqual(kindReports("joint", views, {}).map((r) => r.n), [2], "the description is the server's");
   assert.throws(() => readJointPlanApproval({ plan: approval.plan }), /could not be read/);

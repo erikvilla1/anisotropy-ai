@@ -20,6 +20,8 @@ import { AnswerCard } from "./answer-card";
 import { CardFigure, CardPlot } from "./card-plot";
 import { jointValuesFold, JointAnswerCard, type JointCardAnswer } from "./joint-answer-card";
 import { CompareCard, CompareTable } from "./compare-card";
+import { JointFormulaCard } from "./joint-formula-card";
+import { readFormula } from "@/lib/joint-formula";
 import { useJoint } from "./joint-context";
 import { Doing, explained, OldAnswer } from "./talk-parts";
 
@@ -59,11 +61,12 @@ function useJointPlan(flow: KindFlow, onFlow: OnFlow, talk: boolean, onEnded?: (
   useEffect(() => {
     if (stage !== "approved") return;
     const ready = !!answer && !stale && !working;
-    if (talk && plan.steps.every((s) => s.tool === "describe") && !flow.answers[0] && !leftNow) {
+    const only = talk && plan.steps.some((s) => s.tool === "describe") && plan.steps.every((s) => s.tool === "describe" || s.tool === "derive") && !flow.answers[0]; // stated or changed, with nothing asked of it in values
+    if (only && !leftNow) {
       answered(onFlow, 0, { state: "failed", heading: "The joint changed before this was answered", more: [], note: null });
       return;
     }
-    if (talk && plan.steps.every((s) => s.tool === "describe") && !flow.answers[0] && ready) {
+    if (only && ready) {
       const before = last.filter((a) => a.said.asks !== "outside" && a.said.asks !== "place");
       const [first, ...also] = saidOnce((before.length ? before : [null]).map((again): PlanAnswer => {
         const asks = again?.said.asks, question = again?.question ?? "", said = jointAnswer(asks, answer.report, question);
@@ -170,6 +173,9 @@ function useJointPlan(flow: KindFlow, onFlow: OnFlow, talk: boolean, onEnded?: (
   return views;
 }
 
+/** The formulas a plan wrote (ADR-0184 amendment 38), each kept whole in its step. */
+const formulasOf = (plan: KindFlow["plan"]) => plan.steps.flatMap((s) => { const formula = s.tool === "derive" ? readFormula(s.change) : null; return formula ? [{ n: s.n, formula }] : []; });
+
 type CardActions = { onApprove: () => void; onEdit: () => void; onPlanAgain: () => void; onUsual: () => void };
 
 /** A joint's plan on the coupon's card: its steps, Approve and Edit; once approved, each answer step answered from the engine's answer
@@ -193,6 +199,7 @@ export function JointPlanCard({ flow, onFlow, onApprove, onEdit, onPlanAgain, on
         return given && given.state !== "running" ? <PlanAnswerBlock key={s.n} n={s.n} answer={{ ...given, heading: given.heading && keepUnits(given.heading) }}>
           {given.compared ? <CompareTable table={jointCompareView(given.compared).table} /> : null}</PlanAnswerBlock> : null;
       })}
+      {stage === "approved" ? formulasOf(plan).map((f) => <JointFormulaCard key={f.n} formula={f.formula} />) : null}
     </PlanFrame>
   );
 }
@@ -243,7 +250,8 @@ export function JointTalkCard({ flow, last, onFlow, onUndo, onAgain, onCompare, 
   const steps = plan.steps.filter((s) => s.tool === "answer"), given = [...(flow.answers[0] ? answersGiven({ answers: { 0: flow.answers[0] } }) : []), ...steps.flatMap((s) => (flow.answers[s.n] ? [flow.answers[s.n]] : []))];
   const checks = plan.steps.filter((s) => s.tool === "check").map((s) => ({ n: s.n, given: flow.answers[s.n] }));
   const compares = plan.steps.filter((s) => s.tool === "compare").map((s) => ({ n: s.n, given: flow.answers[s.n] }));
-  const waits = given.some((a) => a.state === "running") || given.length < Math.max(steps.length, checks.length || compares.length ? 0 : 1);
+  const formulas = formulasOf(plan);
+  const waits = given.some((a) => a.state === "running") || given.length < (steps.length || checks.length || compares.length || formulas.length && !described ? steps.length : 1);
   const right = given.filter((a) => a.state === "done"), wrong = given.filter((a) => a.state === "failed");
   const answers = right.map((a): JointCardAnswer => ({ said: { kind: "answer", heading: a.heading ?? "", lines: a.more, asks: a.asks as JointQuestion | undefined }, form: formOf(a.form), question: a.question ?? plan.ask }));
   const prose = right.find((a) => a.prose)?.prose, old = flow.worked && !stillWorked(flow.worked, joint);
@@ -260,6 +268,7 @@ export function JointTalkCard({ flow, last, onFlow, onUndo, onAgain, onCompare, 
           {notes}
         </>
       )}
+      {formulas.map((f) => <JointFormulaCard key={f.n} formula={f.formula} />)}
       {compares.map((c) => (c.given?.compared ? <JointCompareCard key={c.n} compared={c.given.compared} onAgain={onCompare} />
         : c.given?.state === "failed" ? <div key={c.n} className="ac-gap" data-testid="joint-gap"><p><strong>{keepUnits(c.given.heading ?? "")}</strong></p></div>
         : waits ? null : <Doing key={c.n} what="joint" done={answers.length ? [] : read} now="Working it by hand at each value" />))}

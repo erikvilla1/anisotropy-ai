@@ -202,7 +202,7 @@ OWNERS = {
     "repair": {name: "repair" for name in ("describe", "set", "add_steps", "remove_steps", "set_steps", "regroup", "regroup_steps", "hold", "gauge", "weave",
                                            "sweep", "use_pick", "solve", "bond", "plies", "answer")},
     "wing": {"add_plies": "layup", "remove_plies": "layup", "analyze": "fea", "check": "fea", "answer": "fea"},
-    "joint": {"describe": "fea", "answer": "fea", "compare": "fea", "check": "fea"},
+    "joint": {"describe": "fea", "answer": "fea", "compare": "fea", "derive": "fea", "check": "fea"},
     "part-start": {"panel": "cad", "hole": "cad", "use_design": "cad", "change_size": "cad"},
 }
 # Where each agent's words are: the planners whose instructions hold sentences that are that agent's work alone.

@@ -4,6 +4,7 @@
  * is said plainly, with what to do instead. Every number is the engine's (ADR-0001): this file words the report and computes nothing. */
 import { askedLevel, levelWords, unitOf as unitOfLoad } from "./asked-level";
 import { askedStep, askedStress } from "./asked-stress";
+import { asksFormula } from "./joint-formula";
 import { shown, unitText } from "./repair";
 import { adherendSaid, doublerLines, doublerSaid, takenSaid, failSaid, firstIsPly, BREAKS_LEAVE_OUT, breakLines, expectedSaid, whatFirst, atLimit, temperatureLines, TEMPERATURE_IS, waysSaid, COMBINED_IS, combinedLines, THROUGH_BOUNDS, thicknessesSaid, thicknessLine, transverseLines, limitSaid, loadSaid, endsFirst, largestAt, stateLoadSaid, yieldsFirst, aboveLowestLine, adhesiveLine, adhesiveName, adherendName, jointHeadline, jointTotals, reserveLine, JOINT_IS, JOINT_LEAVES_OUT, peakPlace, positionSaid, failureLines, loadStated, notAStrength, NOT_A_STRENGTH, strainSaid, yieldedLength, yieldedSaid, type JointPlace, type JointPlaceFirst, type JointPlaceAnswer, type JointReport, type JointState, type JointBasis } from "./joint";
 
@@ -283,7 +284,8 @@ export function asksSeveral(text: string): boolean {
 export function routeJointAsk(text: string, modelReads: boolean): JointAsk {
   // a check of the hand answer by a finite element model is the planner's, whatever else the sentence names: it plans the check with
   // the width and the Poisson's ratios stated, or asks for them (ADR-0231 amendment 4). With no model to read it, what can be asked.
-  if (ASKS_CHECK.test(text)) return modelReads ? { route: "joint-plan", text } : { route: "joint-help", text };
+  // so is a formula, or a joint stated in letters: the page's patterns would answer it with the numbers of the joint it holds (amendment 38)
+  if (ASKS_CHECK.test(text) || asksFormula(text)) return modelReads ? { route: "joint-plan", text } : { route: "joint-help", text };
   const asks = jointQuestion(text);
   if (asks === "place") return { route: "joint-place", text, asks }; // asked of the engine at that place, model or not
   const bare = text.replace(/\bsteps?\s+\d+\b/gi, "step"); // "step 2" names a step, not a value

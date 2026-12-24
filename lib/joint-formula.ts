@@ -1,0 +1,37 @@
+/** A bonded joint's formula in letters (ADR-0184 amendment 38): as the engine wrote it into the plan's step, and whether a message asks for one.
+ * Nothing here writes or changes a formula. Pure, so `tests/joint-formula.test.ts` holds it. */
+
+export type FormulaPart = { label: string; latex: string[] };
+export type FormulaStep = { title: string; text: string; latex: string[] };
+export type JointFormula = {
+  /** where the shear stress is largest, that place in letters, and why it is there; `peak` and `notes` hold their letters between dollar signs */
+  lead: string; peak: string; why: string;
+  results: FormulaPart[]; steps: FormulaStep[];
+  /** each letter, what it is, and whether it is ours rather than the message's */
+  given: { latex: string; what: string; ours: boolean }[];
+  notes: string[]; assumed: string;
+};
+
+const isLines = (value: unknown): value is string[] => Array.isArray(value) && value.every((line) => typeof line === "string");
+const rowsOf = (value: unknown, keys: string[]): boolean => Array.isArray(value) && value.length > 0 && value.every((row) => typeof row === "object" && row !== null && keys.every((key) => key in row));
+
+/** A plan's derive step, read from its change; null when it is not one. */
+export function readFormula(change: unknown): JointFormula | null {
+  const c = change as Partial<JointFormula> & { action?: string } | null;
+  if (typeof c !== "object" || c === null || c.action !== "derive") return null;
+  if (![c.lead, c.peak, c.why, c.assumed].every((line) => typeof line === "string") || !isLines(c.notes)) return null;
+  if (!rowsOf(c.results, ["label", "latex"]) || !rowsOf(c.steps, ["title", "text", "latex"]) || !rowsOf(c.given, ["latex", "what"])) return null;
+  if (![...c.results!, ...c.steps!].every((row) => isLines(row.latex))) return null;
+  return { lead: c.lead!, peak: c.peak!, why: c.why!, results: c.results!, steps: c.steps!, given: c.given!, notes: c.notes, assumed: c.assumed! };
+}
+
+/** A line whose letters stand between dollar signs, in its parts: words, then letters, and so on. */
+export const lettered = (text: string): { text: string; math: boolean }[] => text.split("$").map((part, k) => ({ text: part, math: k % 2 === 1 })).filter((part) => part.text);
+
+const ASKS = /\bformula(?:s|e)?\b|\b(?:governing|differential)\s+equations?\b|\bwhich\s+equations?\b|\bequations?\s+(?:for|of|that|used)\b|\bexpressions?\s+(?:for|of|in)\b|\bderiv(?:e[sd]?|ing|ation)\b|\bsymbolic(?:ally)?\b|\bclosed[- ]form\b/i;
+// a joint's quantities as letters, and a number with a joint's unit beside it: as the planner's own check reads them (`joint_planner.symbols_only`)
+const LETTER = /(?<![\w^])(?:E_?(?:[a-z]{1,2}|\d)?|G_?(?:[a-z]{1,2}|\d)|t_?[ias\d]|t_o|2?[cLlℓ]|N_?[xoi]y?|τ_?\w*|tau_?\w*|λ|η|[αγ]_?\w?|Δ_?T)(?![\w'’])/g;
+const VALUED = /\d\s*(?:[- ]?(?:in|inch|inches|mm|cm|m|ft|mil|mils|psi|ksi|msi|pa|kpa|mpa|gpa|lbf?|lbs|kips?|n|kn|plies)\b|")/i;
+
+/** Whether a message asks for a formula, or states a joint in letters alone: neither is a question of the numbers the page holds. */
+export const asksFormula = (text: string): boolean => ASKS.test(text) || !VALUED.test(text) && new Set(text.match(LETTER) ?? []).size >= 3;
