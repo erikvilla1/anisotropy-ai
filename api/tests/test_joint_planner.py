@@ -467,6 +467,66 @@ def test_what_a_double_lap_leaves_out_is_asked_for_by_the_middle_and_the_outer_a
     assert out.asking == "What are the modulus of each outer adherend and the thickness of the middle adherend?"
 
 
+# ------------------------------------------------------------------------------------------- a doubler on a part that is not cut (amendment 36)
+
+DOUBLER_ASK = ("A 0.04 in skin, E = 10 Msi, runs unbroken under a bonded doubler 0.025 in thick and 3.5 in long of the same metal. The film is 0.006 in thick, G = 80 ksi, and "
+               "yields at 5 ksi. The skin carries 1200 lb/in. How much load goes into the doubler?")
+ON_THE_SKIN = [said("doubler", "load_out"), said("units", "psi"), said("adherends.load_in.modulus", "10", "Msi"), said("adherends.load_out.modulus", "10", "Msi"), said("steps.1.length", "3.5", "in"),
+               said("steps.1.load_in_thickness", "0.04", "in"), said("steps.1.load_out_thickness", "0.025", "in"), said("adhesives.1.thickness", "0.006", "in"),
+               said("adhesives.1.shear_modulus", "80", "ksi"), said("adhesives.1.shear_strength", "5", "ksi"), said("applied.load", "1200", "lb/in")]
+
+
+def on_the_skin(stated: list, joint: dict | None = None):
+    ask = "How much load goes into the doubler?"
+    return jp.check_joint_plan(plan(step("describe", DOUBLER_ASK.split(" How")[0], stated=stated, whole=True), step("answer", ask, question=ask, asks="steps")), DOUBLER_ASK, joint or {})
+
+
+def test_a_doubler_on_a_skin_that_runs_on_takes_its_share_and_not_the_whole_load():
+    out = on_the_skin(ON_THE_SKIN)
+    assert out.ok, out.reasons
+    table = describe_joint(None, out.steps[0]["change"]["stated"], True)
+    assert table["doubler"] == "load_out"
+    state = joint_report(joint_from_dict(table))["adhesives"][0]["at_load"]
+    assert state["doubler_load"]["load"] == pytest.approx(1200 * 0.025 / 0.065, rel=1e-3) and "step_loads" not in state
+    # it is then shown as one, a change keeps it, and none makes it a lap again
+    ask = "make the doubler 4 in long, not a lap"
+    assert jp.joint_view(ask, table)["joint"]["doubler"] == "load_out" and "doubler" not in jp.joint_view(ask, held())["joint"]
+    longer = jp.check_joint_plan(plan(step("describe", ask, stated=[said("steps.1.length", "4", "in")])), ask, table)
+    assert longer.ok and describe_joint(table, longer.steps[0]["change"]["stated"], False)["doubler"] == "load_out"
+    lap = jp.check_joint_plan(plan(step("describe", ask, stated=[said("doubler", "none")])), ask, table)
+    assert lap.ok and "doubler" not in describe_joint(table, lap.steps[0]["change"]["stated"], False)
+
+
+def test_a_sentence_that_says_doubler_is_never_worked_as_a_lap_without_saying_so():
+    out = on_the_skin(ON_THE_SKIN[1:])
+    assert not out.ok and out.asking is None
+    assert out.reasons[0].startswith("step 1: the sentence says doubler, and the description does not say whether the adherend under it runs on past both its ends")
+    assert on_the_skin([said("doubler", "none"), *ON_THE_SKIN[1:]]).ok, "a doubler that takes the whole load over is said to be a lap"
+    assert jp._doubler_unsaid([], "A single lap between the skin and the doubler") == [], "the sentence says itself that it is a lap"
+    wrong = on_the_skin([said("doubler", "the strip"), *ON_THE_SKIN[1:]])
+    assert wrong.reasons == ["step 1: doubler is load_out or none, with no unit, not 'the strip': the doubler is stated as the load-out adherend"]
+
+
+def test_what_a_doubler_leaves_out_is_asked_for_by_the_doubler_and_the_part_under_it():
+    out = on_the_skin([entry for entry in ON_THE_SKIN if entry["path"] not in ("steps.1.length", "adherends.load_in.modulus")])
+    assert out.asking == "What are the modulus of the adherend that runs on under the doubler and the doubler's length?"
+
+
+# ------------------------------------------------------------------------------------------- a joint of letters beside a joint of values (amendment 36)
+
+@pytest.mark.parametrize("sentence, letters", [
+    ("Two plates of moduli E1 and E2 and thicknesses t1 and t2 are bonded over 2c with an adhesive Ga, ta. What is the shear stress?", True),
+    ("Derive the load in the strap for adherends E_o, t_o and E_i, t_i, bondline G_a and t_a, load N_x.", True),
+    ("Where is the shear stress highest?", False), ("What is E1 of the skin, and what is t1?", False),
+    ("Use E1 = 10 Msi, E2 = 8 Msi, t1 = 0.1 in and Ga = 60 ksi. What is the peak?", False), ("What if the load N doubles?", False)])
+def test_a_joint_stated_in_letters_is_never_answered_from_the_joint_the_page_holds(sentence, letters):
+    assert jp.symbols_only(sentence) is letters
+    out = checked(plan(step("answer", sentence, question="What is asked?")), sentence)
+    assert out.ok is not letters, out.reasons
+    if letters:
+        assert "the joint as it stands is another" in " ".join(out.reasons) and out.asking.startswith("What are each adherend's modulus")
+
+
 # ------------------------------------------------------------------------------------------- a joint not stated yet (amendment 31)
 
 @pytest.mark.parametrize("left_out, asked", [
@@ -831,6 +891,29 @@ def test_a_double_lap_told_whole_is_worked_then_checked_then_changed(joints_api,
     contract("joint-double.json", talk)
 
 
+STRIP_ASK = ("A 2.5 mm aluminium panel, 72 GPa, runs on unbroken under a bonded reinforcing strip of the same metal, 1.6 mm thick and 90 mm long. The paste is 0.2 mm thick, "
+             "G 900 MPa. The panel carries 220 N/mm. How much of that goes into the strip?")
+STRIP = [said("units", "mm-MPa"), said("doubler", "load_out"), said("adherends.load_in.name", "aluminium panel"), said("adherends.load_out.name", "reinforcing strip"),
+         said("adherends.load_in.modulus", "72", "GPa"), said("adherends.load_out.modulus", "72", "GPa"), said("steps.1.length", "90", "mm"),
+         said("steps.1.load_in_thickness", "2.5", "mm"), said("steps.1.load_out_thickness", "1.6", "mm"), said("adhesives.1.thickness", "0.2", "mm"),
+         said("adhesives.1.shear_modulus", "900", "MPa"), said("applied.load", "220", "N/mm")]
+
+
+@needs_test_database
+def test_a_doubler_told_in_a_conversation_is_answered_with_the_share_it_takes(joints_api, monkeypatch):
+    """A doubler's conversation (amendment 36): the panel runs on past both ends of the strip. The answers the page's own tests play."""
+    asked = "How much of that goes into the strip?"
+    scripted(monkeypatch, plan(step("describe", STRIP_ASK.split(" How")[0], stated=STRIP, whole=True), step("answer", asked, question=asked, asks="steps")))
+    body = a_joint_plan(joints_api.client, joint={}, ask=STRIP_ASK).json()
+    assert body["state"] == "proposed", body["reason"]
+    done = joints_api.client.post(f"{JOINT_PLANS}/{body['id']}/approve", json={"joint": {}, "base": body["base"]})
+    assert done.status_code == 200, done.text
+    joint = done.json()["joint"]
+    assert joint["doubler"] == "load_out" and done.json()["report"] == joint_report(joint_from_dict(joint))
+    assert done.json()["report"]["adhesives"][0]["at_load"]["doubler_load"]["load"] == pytest.approx(220 * 1.6 / 4.1, rel=1e-3)
+    contract("joint-doubler.json", {"stated": {"plan": body, "approved": done.json()}})
+
+
 @needs_test_database
 def test_with_no_model_a_joint_plan_is_unavailable_and_a_joints_plan_has_no_project(joints_api):
     body = a_joint_plan(joints_api.client).json()
@@ -998,7 +1081,7 @@ POWER_ASK = ("A 0.030 in 7075-T6 skin has a doubler bonded to it over 4 in, with
 def powered(modulus: str = "10^7", overlap: str = "4"):
     stated = [said("units", "psi"), said("adherends.load_in.modulus", modulus, "psi"), said("adherends.load_out.modulus", modulus, "psi"), said("steps.1.length", overlap, "in"),
               said("steps.1.load_in_thickness", "0.030", "in"), said("steps.1.load_out_thickness", "0.020", "in"), said("adhesives.1.thickness", "0.005", "in"),
-              said("adhesives.1.shear_modulus", "6.0 x 10^4", "psi"), said("adhesives.1.shear_strength", "6000", "psi")]
+              said("adhesives.1.shear_modulus", "6.0 x 10^4", "psi"), said("adhesives.1.shear_strength", "6000", "psi"), said("doubler", "load_out")]
     ask = "What load does the bond stay elastic to?"
     return checked(plan(step("describe", "A 0.030 in 7075-T6 skin has a doubler bonded to it over 4 in", stated=stated, whole=True), step("answer", ask, question=ask, asks="limit")),
                    POWER_ASK, joint={})

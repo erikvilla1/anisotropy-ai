@@ -1,7 +1,7 @@
 /** What a bonded joint's answer in the conversation shows beside its words (ADR-0184 amendment 31): the values it was worked with, the
  * steps of the working and which drawing leads. Every number is stated by the engineer or answered by the engine (ADR-0001); this file
  * words and picks, and computes nothing. Pure, so `tests/joint-card.test.ts` holds it. */
-import { JOINT_CRITERIA, JOINT_UNIT_LABELS, isDouble, wholeSaid, adherendName, adhesiveName, jointHeadline, stateLoadSaid, stateOf, degreesOf, type JointAnswer, type JointBasis, type JointCheck, type JointReport, type JointTable } from "./joint";
+import { JOINT_CRITERIA, JOINT_UNIT_LABELS, isDouble, wholeSaid, adherendName, adherendSaid, adhesiveName, jointHeadline, stateLoadSaid, stateOf, degreesOf, type JointAnswer, type JointBasis, type JointCheck, type JointReport, type JointTable } from "./joint";
 import { basisOf, type JointQuestion, type JointSaid } from "./joint-chat";
 import { shown, unitText } from "./repair";
 
@@ -44,7 +44,7 @@ export function cardWords(said: JointSaid, report: JointReport | null, alone: bo
   if (said.asks === "peak" && report.adhesives.length === 1) {
     const found = /^([\d.,]+ \S+), (.+)$/.exec(said.heading), at = /^The largest shear stress in the adhesive, (.+), by hand\.$/.exec(first ?? "");
     const second = alone && report.adhesives[0].elastic_limit_load !== null ? `${jointHeadline(report)}.` : null;
-    if (found && at) return { lead: `The largest shear stress is ${found[1]}, ${sameAtBothEnds(report) ? `at both ends of the ${report.adhesives[0].at_load?.boundaries.length === 2 ? "overlap" : "bond"}` : found[2]}`,
+    if (found && at) return { lead: `The largest shear stress is ${found[1]}, ${sameAtBothEnds(report) ? `at both ends of the ${report.adhesives[0].at_load?.boundaries.length === 2 && !report.doubler ? "overlap" : "bond"}` : found[2]}`,
       second, rest: second?.includes(at[1]) ? rest : said.lines };
     return { lead: said.heading, second, rest: said.lines };
   }
@@ -60,9 +60,10 @@ export function valueRows(joint: JointTable): ValueRow[] {
   const rows: ValueRow[] = [];
   const add = (is: string, value: unknown, of = "") => { if (typeof value === "number") rows.push({ is, value: `${shown(value, 6)}${of ? ` ${of}` : ""}` }); };
   const layup = (is: string, value: string | number[] | undefined) => { if (value !== undefined) rows.push({ is, value: Array.isArray(value) ? `[${value.join("/")}]` : value }); };
-  const double = isDouble(joint), unnamed = (side: "load_in" | "load_out") => (double ? (joint.middle === side ? "the middle part" : "each outer part") : side === "load_in" ? "the part the load comes in through" : "the part the load leaves through");
+  const double = isDouble(joint), unnamed = (side: "load_in" | "load_out") => (joint.doubler ? (side === "load_in" ? "the part under the doubler" : double ? "each doubler" : "the doubler") : double ? (joint.middle === side ? "the middle part" : "each outer part") : side === "load_in" ? "the part the load comes in through" : "the part the load leaves through");
   const name = { load_in: joint.adherends.load_in.name ?? unnamed("load_in"), load_out: joint.adherends.load_out.name ?? unnamed("load_out") };
-  if (double) rows.push({ is: "Double lap, in the middle", value: name[joint.middle!].replace(/^the /, "") });
+  if (joint.doubler) rows.push({ is: double ? "A doubler on each face of" : "The part that runs on under the doubler", value: name.load_in.replace(/^the /, "") });
+  else if (double) rows.push({ is: "Double lap, in the middle", value: name[joint.middle!].replace(/^the /, "") });
   const cap = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
   for (const side of ["load_in", "load_out"] as const) {
     const row = joint.adherends[side], who = cap(name[side]);
@@ -75,7 +76,7 @@ export function valueRows(joint: JointTable): ValueRow[] {
     add(`${who}: transverse shear modulus`, row.transverse_shear_modulus, unit.modulus); add(`${who}: thermal expansion`, row.thermal_expansion, `per ${degrees}`);
   }
   joint.steps.forEach((s, k) => {
-    const at = joint.steps.length > 1 ? `Step ${k + 1}` : "Overlap";
+    const at = joint.steps.length > 1 ? `Step ${k + 1}` : joint.doubler ? "Doubler" : "Overlap";
     add(`${at}: length`, s.length, unit.length); add(`${at}: thickness of ${name.load_in}`, s.load_in_thickness, unit.length); add(`${at}: thickness of ${name.load_out}`, s.load_out_thickness, unit.length);
     layup(`${at}: layup of ${name.load_in} there`, s.load_in_layup); layup(`${at}: layup of ${name.load_out} there`, s.load_out_layup);
     add(`${at}: modulus of ${name.load_in} there`, s.load_in_modulus, unit.modulus); add(`${at}: modulus of ${name.load_out} there`, s.load_out_modulus, unit.modulus);
@@ -97,6 +98,7 @@ export function valueRows(joint: JointTable): ValueRow[] {
 export type JointWorking = { lines: string[]; head: string[]; rows: string[][] };
 export function jointWorking(report: JointReport, basis: JointBasis, index = 0): JointWorking | null {
   const answer = report.adhesives[index], state = answer && stateOf(answer, basis), steps = state?.step_loads;
+  if (state?.doubler_load && state.transfer_lengths) return doublerWorking(report, answer, state, index);
   if (!state || !steps?.length || steps.some((s) => typeof s.average_shear !== "number" || typeof s.transfer_length !== "number")) return null;
   const force = unitText(report.units.force), stress = unitText(report.units.stress), length = unitText(report.units.length);
   const at = (step: number, fraction: number) => state.stations.find((s) => s.step === step && s.fraction === fraction) ?? (fraction === 0 ? state.stations.find((s) => s.step === step - 1 && s.fraction === 1) : undefined);
@@ -112,6 +114,24 @@ export function jointWorking(report: JointReport, basis: JointBasis, index = 0):
     ],
     head: ["Step", `Load passed (${force})`, `Average shear (${stress})`, `1/λ (${length})`, `At its start (${stress})`, `At its end (${stress})`],
     rows: steps.map((s) => [String(s.step), shown(Math.abs(s.load)), shown(Math.abs(s.average_shear!)), shown(s.transfer_length!), shown(Math.abs(at(s.step, 0)?.shear ?? NaN)), shown(Math.abs(at(s.step, 1)?.shear ?? NaN))]),
+  };
+}
+
+/** The same of a doubler (ADR-0184 amendment 36), whose bond passes load in over one end and back out over the other. */
+function doublerWorking(report: JointReport, answer: JointReport["adhesives"][number], state: NonNullable<ReturnType<typeof stateOf>>, index: number): JointWorking {
+  const force = unitText(report.units.force), stress = unitText(report.units.stress), length = unitText(report.units.length), into = adherendSaid(report, "load_out");
+  const at = (step: number, fraction: number) => state.stations.find((s) => s.step === step && s.fraction === fraction) ?? (fraction === 0 ? state.stations.find((s) => s.step === step - 1 && s.fraction === 1) : undefined);
+  const own = report.loading === "shear" ? "G₁, G₂ and t each part's in-plane shear modulus and thickness" : "E and t each part's modulus and thickness", stretch = report.loading === "shear" ? "1/(G₁t₁) + 1/(G₂t₂)" : "1/(E₁t₁) + 1/(E₂t₂)";
+  return {
+    lines: [
+      `${report.adhesives.length > 1 ? `${adhesiveName(answer, index)}, at` : "At"} ${stateLoadSaid(state, report)}, both ends of ${into} are free, and ${adherendSaid(report, "load_in")} carries the whole load at each.`,
+      `The adhesive passes load in over one end and back out over the other, each over about a transfer length 1/λ, with ${answer.transverse
+        ? `λ² = K · (${stretch}): K is how stiff in shear the adhesive and each part's share of its thickness are together, ${own}.` : `λ² = G/η · (${stretch}): G and η are the adhesive's shear modulus and thickness, ${own}.`}`,
+      `Far from its ends both parts stretch alike, so the doubler takes its share of the load by stiffness. Here it takes ${shown(Math.abs(state.doubler_load!.load))} ${force} at most, ${shown(state.doubler_load!.at ?? state.doubler_load!.x)} ${length} along.`,
+      ...(wholeSaid(report) ? [wholeSaid(report)!] : []),
+    ],
+    head: ["Step", `1/λ (${length})`, `Shear at its start (${stress})`, `At its end (${stress})`, `Carried at its end (${force})`],
+    rows: state.transfer_lengths!.map((l, k) => [String(k + 1), shown(l), shown(Math.abs(at(k + 1, 0)?.shear ?? NaN)), shown(Math.abs(at(k + 1, 1)?.shear ?? NaN)), shown(Math.abs(state.boundaries[k + 1]?.load_out_force ?? NaN))]),
   };
 }
 

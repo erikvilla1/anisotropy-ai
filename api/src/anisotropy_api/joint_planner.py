@@ -19,7 +19,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from anisotropy_engine.joint import (AXIS_ENDS, ADHEREND_KEYS, ADHESIVE_KEYS, BONDLINE_KEYS, CHECK_KEYS, DROPPED_AT, HELD_KEYS, JOINT_CRITERIA, MAX_ADHESIVES, MIDDLES, PLY_KEYS,
+from anisotropy_engine.joint import (AXIS_ENDS, ADHEREND_KEYS, ADHESIVE_KEYS, BONDLINE_KEYS, CHECK_KEYS, DOUBLER, DROPPED_AT, HELD_KEYS, JOINT_CRITERIA, MAX_ADHESIVES, MIDDLES, PLY_KEYS,
                                       SINGLE, STEP_KEYS, STEP_LAYUPS, TEMPERATURE_KEYS, MissingValues, describe_joint, described_words, joint_missing, stated_path)
 from anisotropy_engine.joint_compare import MAX_COMPARED, compare_joint, compared_kind
 from anisotropy_engine.units import UNIT_SYSTEMS, UNITS, to_si, units_of
@@ -69,6 +69,10 @@ PATH_WORDS = {
     "middle": "a double lap stated whole: which adherend is in the middle, bonded on both its faces to two of the other, load_in or load_out. Its "
               "thickness is then the whole of it, the other's is one outer one's, and the load is the whole joint's, each as written and never "
               f"halved. Not stated for a single bond between two adherends; {SINGLE} makes a double lap a single bond again",
+    "doubler": f"{DOUBLER} where the load-out adherend is a doubler: it is bonded on an adherend that is not cut or ended at the bond, and both the doubler's "
+               "ends are free. The load-in adherend is then the one under it, which runs on past both ends and carries the load at each, and the steps are "
+               f"the whole doubler's, from one end to the other; with middle load_in where a doubler is on each face. {SINGLE} where a sentence that says "
+               "doubler has the one adherend end at the bond and hand its whole load over",
     "adherends.load_in.modulus": "the modulus along the load of the adherend the load comes in through, which carries the whole load at "
                                  "the joint's start and runs to its far end: a metal's Young's modulus, a laminate's in-plane modulus as a whole",
     "adherends.load_out.modulus": "the modulus along the load of the adherend the load leaves through, whose tip is at the joint's start "
@@ -245,6 +249,7 @@ def _held(joint: dict[str, Any], sentence: str = "") -> dict[str, Any]:
     known = lambda row, words: row | ({"called_in_the_sentence": words} if words else {})  # noqa: E731
     return {"units": joint.get("units"),
             **({"middle": joint["middle"]} if joint.get("middle") in MIDDLES else {}),
+            **({"doubler": DOUBLER} if joint.get("doubler") == DOUBLER else {}),
             "adherends": {side: known(written(row, ADHEREND_KEYS | PLY_KEYS), called.get(side)) for side, row in adherends.items() if isinstance(row, dict)},
             "steps": [written(row, STEP_KEYS | STEP_LAYUPS) for row in rows("steps")],
             "adhesives": [known(written(row, ADHESIVE_KEYS), words) for row, words in zip(rows("adhesives"), glues, strict=True)],
@@ -292,7 +297,7 @@ def _kind(found: tuple[str, Any, str]) -> str | None:
     table, _, key = found
     if table == "units":
         return "units"
-    if table in ("axis", "middle"):
+    if table in ("axis", "middle", "doubler"):
         return table
     if table == "steps" and key in ("from", "to", "half_length"):
         return "length"
@@ -379,6 +384,12 @@ def _stated(entries: Any, sentence: str) -> tuple[list[dict[str, Any]], list[str
         if kind == "middle":
             if unit is not None or written not in (*MIDDLES, SINGLE):
                 reasons.append(f"middle is one of {', '.join(MIDDLES)} or {SINGLE}, with no unit, not {written!r}")
+            else:
+                out.append({"path": path, "value": written, "unit": None})
+            continue
+        if kind == "doubler":
+            if unit is not None or written not in (DOUBLER, SINGLE):
+                reasons.append(f"doubler is {DOUBLER} or {SINGLE}, with no unit, not {written!r}: the doubler is stated as the load-out adherend")
             else:
                 out.append({"path": path, "value": written, "unit": None})
             continue
@@ -672,6 +683,28 @@ PLY_ASKED = re.compile(r"\b(?:E1|E2|G12|nu12|ν12)\b|\bpl(?:y|ies)\b(?:'s|’s)?
 PLY_ON_THE_PAGE = "The joint's adherends panel can take a ply from the library."
 
 
+_DOUBLER, _LAP = re.compile(r"\bdoublers?\b", re.I), re.compile(r"\blaps?\b", re.I)
+
+
+def _doubler_unsaid(entries: list[dict[str, Any]], sentence: str) -> list[str]:
+    """A joint stated whole from a sentence that says doubler, with nothing on whether it is one (ADR-0184 amendment 36): a lap hands the whole load
+    over and a doubler only its share, so which of the two it is is always said, by the sentence's own "lap" or by the description."""
+    if not _DOUBLER.search(sentence) or _LAP.search(sentence) or any(entry["path"] == "doubler" for entry in entries):
+        return []
+    return [f"the sentence says doubler, and the description does not say whether the adherend under it runs on past both its ends: state doubler as {DOUBLER}, with "
+            f"the doubler the load-out adherend, or as {SINGLE} where that adherend ends at the bond and hands its whole load over"]
+
+
+# A joint's quantities as letters: "Eo", "E_1", "Ga", "t_i", "thickness to", "2c", "Nx", "τa"; and a number with a joint's unit beside it.
+_SYMBOL = re.compile(r"(?<![\w^])(?:E_?(?:[a-z]{1,2}|\d)?|G_?(?:[a-z]{1,2}|\d)|t_?[ias\d]|t_o|(?<=thickness )(?:t|to|h|η)(?=\s*[,.;)]|\s+and\b)|2?[cLlℓ]|N_?[xoi]y?|τ_?\w*|tau_?\w*|λ|η|[αγ]_?\w?|Δ_?T)(?![\w'’])")
+_VALUED = re.compile(r"\d\s*(?:[- ]?(?:in|inch|inches|mm|cm|m|ft|mil|mils|psi|ksi|msi|pa|kpa|mpa|gpa|lbf?|lbs|kips?|n|kn|plies)\b|\")", re.I)
+
+
+def symbols_only(sentence: str) -> bool:
+    """Whether a sentence states a joint of its own in letters alone (amendment 36): three quantities or more, and no number with a unit."""
+    return not _VALUED.search(sentence) and len({found.group() for found in _SYMBOL.finditer(sentence)}) >= 3
+
+
 def check_joint_plan(raw: dict[str, Any], sentence: str, joint: dict[str, Any]) -> Checked:
     """A joint's plan judged against the sentence and the joint it was worked out on: only the tools on offer; every quote words of the
     sentence; one description at most, first, every number in it the sentence's with its unit as written, every name the sentence's
@@ -743,7 +776,7 @@ def check_joint_plan(raw: dict[str, Any], sentence: str, joint: dict[str, Any]) 
         whole = args.get("whole") is True or not joint  # with none stated yet, the sentence states one of its own
         entries, reasons = _stated(args.get("stated"), sentence)
         if not reasons:
-            reasons = _named_without_value(entries, whole)
+            reasons = [*_named_without_value(entries, whole), *(_doubler_unsaid(entries, sentence) if whole else [])]
         for reason in reasons:
             refuse(reason)
         if not reasons:
@@ -754,6 +787,10 @@ def check_joint_plan(raw: dict[str, Any], sentence: str, joint: dict[str, Any]) 
         out.reasons.append(left)
     if len(planned) > MAX_STEPS:
         out.reasons.append(f"the plan has {len(planned)} steps; a plan has at most {MAX_STEPS}")
+    elsewhere = joint and planned and "describe" not in seen and symbols_only(sentence)
+    if elsewhere:  # its joint is one of letters, and the values held are another's
+        out.reasons.append("the sentence states a joint of its own, in letters and with no values, and the joint as it stands is another: nothing is answered from that one")
+        out.asking = asks_for(joint_missing({}))
     if not joint and planned and "describe" not in seen:  # a description that was refused has its own reason, and is not one that was never made
         out.reasons.append("no joint is stated yet, so there is no result to answer from: describe the one the sentence states, or ask for it")
         out.asking = asks_for(joint_missing({}))

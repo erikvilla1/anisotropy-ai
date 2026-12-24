@@ -121,6 +121,8 @@ def test_a_joint_the_solid_cannot_shape_yet_is_refused_in_words():
         model(own)
     with pytest.raises(SolidJointError, match="not one of them"):
         solid_joint(joint_from_dict(table()), 1, LOAD, WIDTH, 0.3, 0.3, 0.35)
+    with pytest.raises(SolidJointError, match="doubler.*not built as a solid yet"):
+        model(table(doubler="load_out"))
     short = table(steps=[{"length": 0.5, "load_in_thickness": 2.0, "load_out_thickness": 1.0}])
     with pytest.raises(SolidJointError, match="too short"):
         model(short)

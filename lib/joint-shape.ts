@@ -8,13 +8,14 @@ type Side = "load_in" | "load_out";
 const other = (side: Side): Side => (side === "load_in" ? "load_out" : "load_in");
 
 /** The part the drawing rests on and the one over it. A double lap's middle lies on the plane its two halves share; of a single bond it is the
- * load-out adherend, as in its solid model (ADR-0231). */
-const lowerOf = (joint: JointTable): Side => (isDouble(joint) ? joint.middle! : "load_out");
+ * load-out adherend, as in its solid model (ADR-0231), and under a doubler the part that runs on. */
+const lowerOf = (joint: JointTable): Side => (isDouble(joint) ? joint.middle! : joint.doubler ? "load_in" : "load_out");
 
 const capital = (text: string) => `${text[0].toUpperCase()}${text.slice(1)}`;
 /** What an adherend is called where it has no name: by where it lies in a double lap, else by the load. */
 export function partName(joint: JointTable, side: Side): string {
   const name = joint.adherends[side].name?.trim();
+  if (!name && joint.doubler) return side === "load_in" ? "Part under it" : isDouble(joint) ? "Doublers" : "Doubler";
   return name ? capital(name) : isDouble(joint) ? (joint.middle === side ? "Middle part" : "Outer parts") : side === "load_in" ? "Load-in part" : "Load-out part";
 }
 /** What an adhesive is called: its name, or its number where there are several. */
@@ -37,7 +38,7 @@ export function jointSizes(joint: JointTable): JointSize[] {
   };
   return [
     ...joint.steps.flatMap((_, k) => [
-      at(`steps.${k}.length`, one ? "Overlap" : `Step ${k + 1}, length`, one ? "the overlap" : `step ${k + 1}'s length`),
+      at(`steps.${k}.length`, one ? (joint.doubler ? "Doubler's length" : "Overlap") : `Step ${k + 1}, length`, one ? (joint.doubler ? "the doubler's length" : "the overlap") : `step ${k + 1}'s length`),
       ...sides.map((side) => at(`steps.${k}.${side}_thickness`, one ? partName(joint, side) : `Step ${k + 1}, ${inside(partName(joint, side))}`,
         `${theirs(partName(joint, side))} thickness${one ? "" : ` in step ${k + 1}`}`, double && side !== joint.middle)),
     ]),
@@ -77,8 +78,8 @@ export function jointShape(joint: JointTable, width: number, over?: JointShape |
   const deep = double ? 2 * top : top, scale = Math.max(1, Math.ceil((long + 2 * tail) / deep / 25));
   const half: ShapeBox[] = all.flatMap((s, k): ShapeBox[] => {
     const x: [number, number] = [starts[k], starts[k + 1]], h = height(s) * scale, g = glue * scale, t = s[up] * scale;
-    // the load-in part runs on before the bond, the load-out part past it
-    const run = (side: Side): [number, number] => [side === "load_in" && k === 0 ? -tail : x[0], side === "load_out" && k === all.length - 1 ? long + tail : x[1]];
+    // the load-in part runs on before the bond, the load-out part past it; under a doubler the load-in part does both
+    const run = (side: Side): [number, number] => [side === "load_in" && k === 0 ? -tail : x[0], (side === "load_out") !== !!joint.doubler && k === all.length - 1 ? long + tail : x[1]];
     return [{ part: low, x: run(low), z: [double ? -h : 0, h] }, { part: "adhesive", x, z: [h, h + g] }, { part: up, x: run(up), z: [h + g, h + g + t] }];
   });
   const boxes = double ? half.flatMap((b): ShapeBox[] => (b.part === low ? [b] : [b, { ...b, z: [-b.z[1], -b.z[0]] }])) : half;
@@ -116,13 +117,13 @@ function written(joint: JointTable, at: { all: { length: number; load_in: number
   const out: ShapeSize[] = [];
   all.forEach((s, k) => {
     const h = (double ? s[low] / 2 : s[low]) * scale, from = starts[k], to = starts[k + 1];
-    out.push({ path: `steps.${k}.length`, text: one ? `Overlap ${text(s.length)}` : text(s.length), from: [from, 0, under], to: [to, 0, under], leader: false, side: "below", always: !crowded,
+    out.push({ path: `steps.${k}.length`, text: one ? `${joint.doubler ? "Doubler" : "Overlap"} ${text(s.length)}` : text(s.length), from: [from, 0, under], to: [to, 0, under], leader: false, side: "below", always: !crowded,
       ties: [[[from, 0, floor], [from, 0, under]], [[to, 0, floor], [to, 0, under]]] });
     const deep = (side: Side): [number, number] => (side === low ? [double ? -h : 0, h] : [h + glue, h + glue + s[up] * scale]);
     for (const side of [low, up]) {
-      const [z0, z1] = deep(side), first = side === "load_in", end = first ? k === 0 : k === all.length - 1; // where this part runs on past the bond
+      const [z0, z1] = deep(side), first = side === "load_in", end = first ? k === 0 : k === all.length - 1 && !joint.doubler; // where this part runs on past the bond
       const x = end ? (first ? -tail - 0.05 * long : long + tail + 0.05 * long) : (from + to) / 2, face = first ? -tail : long + tail;
-      out.push({ path: `steps.${k}.${side}_thickness`, text: text(s[side]), from: [x, 0, z0], to: [x, 0, z1], leader: false, side: end && first ? "left" : "right", always: end,
+      out.push({ path: `steps.${k}.${side}_thickness`, text: text(s[side]), from: [x, 0, z0], to: [x, 0, z1], leader: false, side: end && first ? "left" : "right", always: end || (!!joint.doubler && one),
         ties: end ? [[[face, 0, z0], [x, 0, z0]], [[face, 0, z1], [x, 0, z1]]] : [] });
     }
   });
@@ -139,11 +140,12 @@ export function longerAsk(joint: JointTable): string | null {
   const now = joint.steps.length === 1 ? joint.steps[0].length : undefined;
   if (typeof now !== "number" || !(now > 0)) return null;
   const step = 10 ** Math.floor(Math.log10(now)) / 2, next = Math.max(Math.round((1.25 * now) / step), Math.floor(now / step) + 1) * step;
-  return `Make the overlap ${Number(next.toPrecision(3))} ${JOINT_UNIT_LABELS[joint.units].length}`;
+  return `Make the ${joint.doubler ? "doubler" : "overlap"} ${Number(next.toPrecision(3))} ${JOINT_UNIT_LABELS[joint.units].length}`;
 }
 
 /** The kind of joint, as a drawing is titled. */
 export function shapeKind(joint: JointTable): string {
+  if (joint.doubler) return `${isDouble(joint) ? "A doubler on each face" : "Doubler"}${joint.steps.length > 1 ? `, ${joint.steps.length} steps` : ""}`;
   const steps = joint.steps.length, kind = isDouble(joint) ? "double lap" : "lap";
   return steps > 1 ? capital(`${isDouble(joint) ? "double " : ""}stepped lap, ${steps} steps`) : isDouble(joint) ? "Double lap" : capital(`single ${kind}`);
 }

@@ -188,7 +188,7 @@ class YieldingLap:
     @property
     def forces(self) -> np.ndarray:
         inner = [self.outer_force(k, -self.steps[k].length_m / 2) for k in range(1, len(self.steps))]
-        return np.array([0.0, *inner, self.load_n_per_m])
+        return np.array([0.0, *inner, self.steps[-1].end_share * self.load_n_per_m])
 
     @property
     def shear_at_ends(self) -> np.ndarray:
@@ -255,7 +255,7 @@ class _System:
         spans = [_span(_slip(float(g[k]), self.lags[k]), _slip(float(g[k + 1]), self.lags[k]), float(length)) for k, length in enumerate(self.lengths)]
         begin = self.rest + self.share * load + self.weight * np.array([span.slope_a for span in spans])
         finish = self.rest + self.share * load + self.weight * np.array([span.slope_b for span in spans])
-        return np.concatenate([begin, [load]]) - np.concatenate([[0.0], finish]), spans
+        return np.concatenate([begin, [self.steps[-1].end_share * load]]) - np.concatenate([[0.0], finish]), spans
 
     def matrix(self, spans: list[_Span]) -> np.ndarray:
         """The residual's slopes with the boundary strains, and with the load in the last column."""
@@ -272,7 +272,7 @@ class _System:
             out[k + 1, k + 1] -= bb
             out[k, m + 1] += self.share[k]
             out[k + 1, m + 1] -= self.share[k]
-        out[m, m + 1] += 1
+        out[m, m + 1] += self.steps[-1].end_share
         return out
 
     def hold(self, g: np.ndarray, load: float, j: int, value: float) -> tuple[np.ndarray, float, list[_Span]]:

@@ -431,7 +431,7 @@ export function JointChat() {
   const lastCompared = last?.role === "compared" ? last.compared : last?.role === "plan" && last.talk ? Object.values(last.flow.answers).findLast((a) => a.compared)?.compared ?? null : null;
   const alike = !!lastCompared && JSON.stringify(lastCompared.joint) === JSON.stringify(joint);
   const stands = alike || !!lastWorked && lastAnswers.length > 0 && stillWorked(lastWorked, joint), reads = !!model?.proposes && !plannerOff.current;
-  const next3d = stands && reads && joint.applied?.shear === undefined && !joint.temperature && !Object.values(last?.role === "plan" ? last.flow.answers : {}).some((a) => a.beside);
+  const next3d = stands && reads && !joint.doubler && joint.applied?.shear === undefined && !joint.temperature && !Object.values(last?.role === "plan" ? last.flow.answers : {}).some((a) => a.beside);
   const nextLong = stands && !lastCompared?.ask.path.endsWith(".length") && offersOverlap(joint);
   const nextWhy = stands && reads && lastAnswers.some((a) => a === "peak" || a === "whole") && !!lastWorked && peaksAtEnd(lastWorked) && !(last?.role === "card" && last.answers.some((a) => a.form === "explanation")) && !(last?.role === "plan" && Object.values(last.flow.answers).some((a) => a.form === "explanation"));
   return (

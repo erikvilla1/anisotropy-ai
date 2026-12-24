@@ -5,7 +5,7 @@
 import { askedLevel, levelWords, unitOf as unitOfLoad } from "./asked-level";
 import { askedStep, askedStress } from "./asked-stress";
 import { shown, unitText } from "./repair";
-import { failSaid, firstIsPly, BREAKS_LEAVE_OUT, breakLines, expectedSaid, whatFirst, atLimit, temperatureLines, TEMPERATURE_IS, waysSaid, COMBINED_IS, combinedLines, THROUGH_BOUNDS, thicknessesSaid, thicknessLine, transverseLines, limitSaid, loadSaid, endsFirst, largestAt, stateLoadSaid, yieldsFirst, aboveLowestLine, adhesiveLine, adhesiveName, adherendName, jointHeadline, jointTotals, reserveLine, JOINT_IS, JOINT_LEAVES_OUT, peakPlace, positionSaid, failureLines, loadStated, notAStrength, NOT_A_STRENGTH, strainSaid, yieldedLength, yieldedSaid, type JointPlace, type JointPlaceFirst, type JointPlaceAnswer, type JointReport, type JointState, type JointBasis } from "./joint";
+import { adherendSaid, doublerLines, doublerSaid, takenSaid, failSaid, firstIsPly, BREAKS_LEAVE_OUT, breakLines, expectedSaid, whatFirst, atLimit, temperatureLines, TEMPERATURE_IS, waysSaid, COMBINED_IS, combinedLines, THROUGH_BOUNDS, thicknessesSaid, thicknessLine, transverseLines, limitSaid, loadSaid, endsFirst, largestAt, stateLoadSaid, yieldsFirst, aboveLowestLine, adhesiveLine, adhesiveName, adherendName, jointHeadline, jointTotals, reserveLine, JOINT_IS, JOINT_LEAVES_OUT, peakPlace, positionSaid, failureLines, loadStated, notAStrength, NOT_A_STRENGTH, strainSaid, yieldedLength, yieldedSaid, type JointPlace, type JointPlaceFirst, type JointPlaceAnswer, type JointReport, type JointState, type JointBasis } from "./joint";
 
 /** Who answers (amendment 4 adds `joint-place`: a question at a place the stations do not hold, asked of the engine at that place). */
 export const JOINT_ROUTES = ["joint-plan", "joint-answer", "joint-place", "joint-help"] as const;
@@ -280,11 +280,14 @@ const stress = (report: JointReport) => unitText(report.units.stress);
 /** "Is the elastic limit more than twice the load?": the limit is what is asked to be over, so Yes means within it. */
 const LIMIT_OVER = /\blimit\b(?:\s+load)?\s+(?:still\s+)?(?:be\s+)?(?:more\s+than|exceed\w*|past|beyond|above|over|higher\s+than|greater\s+than)\b/i;
 
+/** A stress a question names as a part's own ("when the skin reaches 75 ksi"), which is no load to compare. */
+const AS_A_STRENGTH = /\b(?:reach(?:es|ed|ing)?|strength|breaks?\s+at|yields?\s+at|stress(?:ed)?\s+(?:is|of|to|at))\b[^.?]*\d\s*(?:psi|ksi|msi|[kmg]?pa)\b/i;
+
 /** The load a question of the limit is judged at (amendment 17): the one stated on the joint, or the one the question names, a load per
  * width or a multiple of the load stated. `words` says the multiple; `unlike` a load of another kind, which is not compared. */
 function loadAsked(question: string, report: JointReport): { load: number | undefined; words: string | null; unlike: string | null } {
   const stated = loadStated(report), unit = unitOfLoad(force(report));
-  const level = askedLevel(question), quantities = level.quantities.filter((q) => q.dimension !== "length");
+  const level = askedLevel(question), quantities = level.quantities.filter((q) => q.dimension !== "length" && !(q.dimension === "pressure" && AS_A_STRENGTH.test(question)));
   if (!quantities.length && level.words === null) return { load: stated, words: null, unlike: null };
   const asked = { ...level, quantities }, size = unit ? unit[2] : NaN;
   if (level.of !== null && level.times !== 1) return { load: undefined, words: null, unlike: levelWords(asked) };
@@ -638,8 +641,31 @@ function changePart(report: JointReport, state: JointState): string[] {
   return b && state.yielded === undefined ? [`${shown(b.temperature)} ${stress(report)} of it is from the temperature change and ${shown(b.load)} ${stress(report)} from the load.`] : [];
 }
 
+/** A question of what the bond passes into a doubler, or the doubler takes (amendment 36). */
+const PASSED = /\b(?:pass(?:es|ed|ing)?|transfer(?:s|red|ring)?|hand(?:s|ed)?\s+over|shed(?:s|ding)?|go(?:es)?|put)\b|\b(?:into|in|by|through)\s+(?:the\s+|each\s+)?doublers?\b|\bdoublers?\s+(?:\w+\s+)?(?:carr(?:y|ies)|takes?|picks?\s+up)\b/i;
+/** What a doubler's bond passes, first where the question asks it and under the answer to any other (amendment 36). */
+function withDoubler(said: JointSaid, report: JointReport, question: string): JointSaid {
+  if (said.kind !== "answer" || !said.asks || !["peak", "limit", "failure", "breaks", "forces", "steps", "whole"].includes(said.asks)) return said;
+  const several = report.adhesives.length > 1, lines = report.adhesives.flatMap((a, i) => [...(several ? [`${adhesiveName(a, i)}:`] : []), ...doublerLines(a, report)]);
+  const a = report.adhesives[0], row = a.breaks?.adherends?.load_in, into = doublerSaid(report);
+  // what the bond passes stands right under what was asked, but for the line the card's own first words already say
+  const under = (first: string[], left: string[]) => [...first, ...left.slice(0, 1), ...lines.filter((line) => said.asks !== "peak" || !line.startsWith("The shear stress is as large")), ...left.slice(1)];
+  if (several || !(said.asks === "steps" || PASSED.test(question))) return { ...said, lines: under([], said.lines) };
+  const at = stateAsked(question), breaking = said.asks === "breaks" && typeof row?.doubler_load === "number";
+  const state = said.asks === "failure" ? a.at_failure : said.asks === "limit" ? a.at_limit : stateOf(report, 0, at)?.state;
+  const heading = breaking ? `${shown(row.doubler_load!)} ${force(report)} into ${into}, when ${adherendSaid(report, "load_in")} breaks`
+    : !state?.doubler_load ? null : said.asks === "failure" ? `${takenSaid(state, report)}, the most the bond can pass into ${into}`
+    : `${takenSaid(state, report)} into ${into}, ${said.asks === "limit" ? "at the elastic limit" : stateOf(report, 0, at)!.at}`;
+  const spoken = heading?.split(" ")[0];
+  return heading ? { ...said, heading, lines: under(said.asks === "steps" ? [] : [`${capital(said.heading)}.`], said.lines).filter((line) => !lines.includes(line) || !line.includes(` ${spoken} `)) } : { ...said, lines: under([], said.lines) };
+}
+
 /** A question of the result answered from the engine's answer (`asks`), or the answer whole. */
 export function jointAnswer(asks: JointQuestion | undefined, report: JointReport | null, question = ""): JointSaid {
+  if (!report?.doubler) return lapAnswer(asks, report, question);
+  return withDoubler(asks === "steps" ? { ...lapAnswer("forces", report, question), asks: "steps" } : lapAnswer(asks, report, question), report, question);
+}
+function lapAnswer(asks: JointQuestion | undefined, report: JointReport | null, question = ""): JointSaid {
   if (asks === "outside") return { kind: "answer", heading: "Not in this calculation", asks, lines: [JOINT_IS, "It leaves out:", ...JOINT_LEAVES_OUT] };
   if (asks === "yielded" || asks === "failure" || asks === "breaks" || asks === "combined") {
     if (!report) return { kind: "help", heading: "No answer yet", lines: ["The joint is answered once every value it needs is in the model tree."] };

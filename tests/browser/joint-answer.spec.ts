@@ -16,13 +16,15 @@ const CHECK = JSON.parse(readFileSync("tests/fixtures/joint/held-check.json", "u
 const PLAN_CHECK = JSON.parse(readFileSync("tests/fixtures/planner/joint-plan-check.json", "utf-8")), APPROVED_CHECK = JSON.parse(readFileSync("tests/fixtures/planner/joint-approve-check.json", "utf-8"));
 // a double lap told whole, its 3D check and its overlap changed (amendment 34), with the check's own report
 const DOUBLE = JSON.parse(readFileSync("tests/fixtures/planner/joint-double.json", "utf-8")) as Record<"stated" | "check" | "longer", Turn>;
+// a doubler on a panel that runs on past both its ends (amendment 36)
+const DOUBLER = JSON.parse(readFileSync("tests/fixtures/planner/joint-doubler.json", "utf-8")) as Record<"stated", Turn>;
 const DOUBLE_CHECK = JSON.parse(readFileSync("tests/fixtures/joint/double-check.json", "utf-8"));
 
 type Sent = { asked: { ask: string; joint: unknown }[]; approved: { joint: unknown }[]; reported: string[]; explained: string[]; checked: unknown[]; compared: { joint: unknown; path: string; values: { value: number }[] }[] };
 /** Plays the API: `turns` are the plans in the order they are asked for. */
 async function play(page: Page, turns: { plan: unknown; approved?: unknown }[]): Promise<Sent> {
   const sent: Sent = { asked: [], approved: [], reported: [], explained: [], checked: [], compared: [] };
-  const reports = [...Object.values(TALK).map((t) => ("approved" in t ? t.approved : undefined)), ...Object.values(DOUBLE).map((t) => t.approved), APPROVED_CHECK].filter(Boolean);
+  const reports = [...Object.values(TALK).map((t) => ("approved" in t ? t.approved : undefined)), ...Object.values(DOUBLE).map((t) => t.approved), DOUBLER.stated.approved, APPROVED_CHECK].filter(Boolean);
   await page.route(/\/v1\/.*/, (route: Route) => {
     const request = route.request(), path = new URL(request.url()).pathname;
     const reply = (status: number, body: unknown) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
@@ -270,6 +272,22 @@ test("a double lap told in one message is drawn and answered whole, checked in 3
   const now = chat.getByTestId("joint-card").last();
   await expect(now.getByTestId("joint-sketch")).toContainText("overlap 50 mm");
   expect(space(await now.getByTestId("joint-card-lead").innerText())).toContain(peakOf(DOUBLE.longer));
+  expect(bannedIn(await chat.innerText())).toEqual([]);
+  expect(errors).toEqual([]);
+});
+
+test("a doubler told in one message is drawn on the panel that runs on under it, and answered with the share it takes", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", pageErrors(errors));
+  await play(page, [DOUBLER.stated]);
+  await open(page);
+  await say(page, DOUBLER.stated.plan.ask);
+  const chat = page.getByTestId("joint-chat"), card = chat.getByTestId("joint-card").last();
+  expect(space(await card.getByTestId("joint-card-lead").innerText())).toMatch(/^85\.\d+ N\/mm into the reinforcing strip/);
+  const sketch = card.getByTestId("joint-sketch");
+  for (const words of ["aluminium panel, 2.5 mm", "reinforcing strip, 1.6 mm", "220", "doubler 90 mm"]) await expect(sketch).toContainText(words);
+  await expect(chat.getByTestId("joint-next-check")).toHaveCount(0); // no solid model of one is built yet, so none is offered
+  if (process.env.PLANNER_SHOTS) await card.screenshot({ path: `${process.env.PLANNER_SHOTS}/doubler-card.png` });
   expect(bannedIn(await chat.innerText())).toEqual([]);
   expect(errors).toEqual([]);
 });

@@ -29,6 +29,12 @@ load_in where the sentence does not say which one the load comes in through; of 
 both sides of two plates that meet end to end is a double lap on each plate: state the one plate, with the overlap from the plates' end to the
 straps' end. A sentence that itself gives half of a double lap (half the middle adherend and half the load) is one bond, and middle is not stated. Where
 the two outer adherends differ, that joint is not worked here: plan nothing and say so in the question.
+A doubler, a reinforcement or a strap bonded on an adherend that is not cut, parted or ended there is no lap: that adherend carries the load on past both ends
+of the bond, and the doubler takes a share of it over one end and gives it back over the other. State doubler as load_out, the doubler as the
+load-out adherend and the one under it as the load-in one, and the doubler's whole length from end to end; its length is asked for where
+the sentence gives none. The load the bond passes into the doubler when the adherend under it breaks is part of the answer that asks breaks, and
+the most the bond can pass before it fails is part of the one that asks failure. Where two plates meet end to end under a strap, or the one under it has a hole
+or a crack right through, its load all goes over: that is a lap, and doubler is not stated.
 The joint is null where none is stated yet: the sentence then states one of its own (whole is true), and every
 value it needs and the sentence leaves out is asked for in the one question, all of them named, none taken from an example or from what is usual. Plan only what the sentence asks, in its
 order: a sentence that states the joint or any part of it in values is one describe step, first, its values each under its path,

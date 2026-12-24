@@ -65,6 +65,12 @@ DOUBLES = {"double-lap": DOUBLE, "double-lap-longer": {**DOUBLE, "steps": [{**DO
            "double-strap": {**DOUBLE, "middle": "load_out", "steps": [{"length": 15, "load_in_thickness": 3, "load_out_thickness": 4}, {"length": 15, "load_in_thickness": 1.5, "load_out_thickness": 8}]},
            "double-lap-breaks": {**DOUBLE, "adherends": {side: {**row, "tension_strength": strength} for (side, row), strength in zip(DOUBLE["adherends"].items(), (320, 250), strict=True)},
                                  "adhesives": [{**DOUBLE["adhesives"][0], "plastic_strain": 0.4}]}}
+# a doubler on a skin that is not cut (ADR-0184 amendment 36): NASA CR-112238's worked example 2, public, whose report prints 900 lb/in through
+# the bond as the skin breaks and 3842 as the most the bond passes; and one on each face
+DOUBLER = {"units": "psi", "doubler": "load_out", "adherends": {"load_in": {"name": "skin", "modulus": 1e7, "tension_strength": 75000}, "load_out": {"name": "doubler", "modulus": 1e7}},
+           "steps": [{"length": 3, "load_in_thickness": 0.03, "load_out_thickness": 0.02}], "adhesives": [{"shear_modulus": 60000, "thickness": 0.005, "shear_strength": 6000, "plastic_strain": 2}],
+           "applied": {"load": 1000}}
+DOUBLERS = {"doubler": DOUBLER, "doubler-two": {**DOUBLER, "middle": "load_in"}}
 # the example with its right laminate stated by its plies (ADR-0184 amendment 29): which ply fails first, past it under a larger load, the
 # same with every ply at one angle and checked by another criterion, and a ply whose strengths are not all stated
 PLIED = {"layup": "[0/45/-45/90]s", "plies_dropped_at": "bond", "ply_thickness": 0.25, "E1": 150000, "E2": 9000, "G12": 5000, "nu12": 0.3,
@@ -76,7 +82,7 @@ def fixtures() -> dict[str, dict]:
     example with a place asked for (`PLACES`), the example with a second adhesive (`SECOND_ADHESIVE`), and the example measured from
     its other end with several positions asked (`OWN_AXIS`); and the example whose film yields, alone and beside a second (`YIELDING`); and the example sheared in
     its plane (`SHEARED`), or through its adherends' thickness and over a range of bondlines (`THROUGH`, `BONDLINES`), or cooled from its cure (`COOLED`), held against its laminates' strengths (`STRENGTHS`) or one's plies (`PLIED`); and double
-    laps stated whole (`DOUBLES`)."""
+    laps stated whole (`DOUBLES`) and doublers (`DOUBLERS`)."""
     joint = json.loads(EXAMPLE.read_text(encoding="utf-8"))
     unloaded = {key: value for key, value in joint.items() if key != "applied"}
     asked = {name: answer({**joint, "stations": {**joint.get("stations", {}), "at": at}}) for name, at in PLACES.items()}
@@ -109,7 +115,7 @@ def fixtures() -> dict[str, dict]:
                 "example-plies-alike": answer({**pulled, "adherends": laminate(one_angle), "check": {"criterion": "tsai_wu", "f12_star": -0.5}}),
                 "example-plies-missing": answer({**pulled, "adherends": laminate({key: value for key, value in PLIED.items() if key not in ("F2t", "F6")})})}
     return {"example-answer": answer(joint), "example-limit": answer(unloaded), **asked, "example-two-adhesives": two, "example-own-axis": own,
-            "example-ductile": answer(film), **yields, "example-two-ductile": ductile, **sheared, **{name: answer(whole) for name, whole in DOUBLES.items()}}
+            "example-ductile": answer(film), **yields, "example-two-ductile": ductile, **sheared, **{name: answer(whole) for name, whole in (DOUBLES | DOUBLERS).items()}}
 
 
 def main() -> None:

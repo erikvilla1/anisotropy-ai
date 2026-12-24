@@ -21,7 +21,7 @@ PLANNER = ("joint_planner",)
 
 TOOLS: tuple[Tool, ...] = (
     Tool(group="joint", name="describe", kind="changes", fits=FITS, doors=PLANNER, carries="describe",
-         words=("State the joint, or any part of it, in values as the sentence writes them: its units, whether it is a double lap with one adherend in the middle, each adherend's modulus, in-plane shear modulus, transverse shear modulus, coefficient of thermal expansion, strength in tension and in compression, and name, or its layup with its ply's thickness, moduli and strengths, "
+         words=("State the joint, or any part of it, in values as the sentence writes them: its units, whether it is a double lap with one adherend in the middle, whether one adherend is a doubler on the other, each adherend's modulus, in-plane shear modulus, transverse shear modulus, coefficient of thermal expansion, strength in tension and in compression, and name, or its layup with its ply's thickness, moduli and strengths, "
                 "the steps (how many, each one's length or the positions where it starts and ends, and each adherend's thickness there, as a thickness or as a number of plies with "
                 "the adherend's ply thickness), the adhesives (each one's shear modulus, thickness, shear strength, the shear strain it takes past its elastic "
                 "limit, and name), the load (per "
