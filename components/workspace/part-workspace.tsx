@@ -46,6 +46,7 @@ function PartColumns() {
     : solved ? "Solved" : set ? "Ready to solve" : "Setting up";
   return (
     <CanvasShell
+      views={{ here: "both", current: kept_as, apiBaseUrl }}
       layout="docked"
       badge={badge}
       files={<PartFiles />}

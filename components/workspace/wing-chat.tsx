@@ -27,7 +27,7 @@ import { WingPlanCard } from "./wing-plan";
 import { StageCard } from "./stage-card";
 import { wingProposals, type WingProposal } from "@/lib/wing-proposal";
 import { advanceRequest, approvedOnward, askRequest, changeStage, currentStage, movesOn, noStages, readRequest, type AgentRequest } from "@/lib/agent-requests";
-import { showPanel } from "./panels/step-panel";
+import { openPanel } from "./panels/step-panel";
 
 const PANEL_TITLES: Record<string, string> = {
   "wing-layup": "Layup", "wing-material": "Material", "wing-loads": "Loads", "wing-geometry": "Geometry", "wing-shape": "Shape for CAD",
@@ -466,7 +466,7 @@ export function WingChat() {
                   ) : (
                     <Answer entry={e} stale={!!e.from && wingKey(e.from) !== wingKey(wing)} onApply={() => apply(e)} onDismiss={() => update(e.id, { outcome: "dismissed" })}
                       onPick={(row) => e.search && update(e.id, { picked: row.rank, preview: wingFoundPreview(e.search, row) })}
-                      onShow={(mark) => marks.show(mark)} onSuggest={(suggest) => (suggest.message ? send(suggest.message) : suggest.panel ? showPanel(suggest.panel) : undefined)} />
+                      onShow={(mark) => marks.show(mark)} onSuggest={(suggest) => (suggest.message ? send(suggest.message) : suggest.panel ? openPanel(suggest.panel) : undefined)} />
                   )}
                 </div>
               </div>
@@ -526,7 +526,7 @@ function Answer({ entry, stale, onApply, onDismiss, onPick, onShow, onSuggest }:
         </details>
       ) : null}
       <AnswerTaps marked={!!said.mark} suggest={said.suggest} onShow={() => said.mark && onShow(said.mark)} onSuggest={() => said.suggest && onSuggest(said.suggest)} />
-      {said.panel ? <button type="button" className="studio-text-button" onClick={() => showPanel(said.panel!)}>Open {PANEL_TITLES[said.panel] ?? "the step"}</button> : null}
+      {said.panel ? <button type="button" className="studio-text-button" onClick={() => openPanel(said.panel!)}>Open {PANEL_TITLES[said.panel] ?? "the step"}</button> : null}
     </>
   );
 }

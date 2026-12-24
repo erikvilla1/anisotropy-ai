@@ -18,6 +18,7 @@ import { canCarry, putHandoff } from "@/lib/handoff";
 import { JOINT_HREF } from "@/lib/workspaces";
 import { carriedTo, TARGET_TITLES } from "@/lib/work-intent";
 import { askedBack, planWaits, requestWaits } from "@/lib/kept-plans";
+import { inThisView } from "@/lib/work-view";
 import { tabStorage } from "@/components/studio/project-context";
 import { goTo } from "./go-to";
 import { KeptEntryView, useKeptTalk, type KeptWordsEntry } from "./conversation";
@@ -187,7 +188,7 @@ export function PartChat() {
       return;
     }
     // a bonded joint goes as the start box and the FEA start send one (ADR-0184 amendment 3): its words left for the joint's assistant
-    if (page === "joint") { putHandoff(tabStorage(), carriedTo("joint", ask)); router.push(JOINT_HREF); return; }
+    if (page === "joint") { putHandoff(tabStorage(), carriedTo("joint", ask)); router.push(inThisView(JOINT_HREF, window.location.search)); return; }
     goTo(page, carriedTo(page, ask, couponReads), router.push);
   }
 

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowRight } from "lucide-react";
 import type { Draft } from "@/lib/draft";
 import { putHandoff } from "@/lib/handoff";
+import { inThisView } from "@/lib/work-view";
 import { tabStorage } from "@/components/studio/project-context";
 
 /** A first draft's plan as the CAD assistant shows it (ADR-0163): the template, each size the sentence gave as the change it makes, and
@@ -17,10 +18,10 @@ export function DraftLines({ draft }: { draft: Draft }) {
   );
 }
 
-/** The part goes to FEA with the draft's words, where its assistant plans the plies, supports, loads and the run for a second approval. */
+/** The part goes to FEA with the draft's words, in the view the engineer is in, where its assistant plans the plies, supports, loads and the run for a second approval. */
 export function toFea(draft: Draft, href: string, push: (href: string) => void): void {
   if (draft.words) putHandoff(tabStorage(), { prompt: draft.words });
-  push(href);
+  push(inThisView(href, window.location.search));
 }
 
 /** The words of the next step once the shape is applied, and its button. */

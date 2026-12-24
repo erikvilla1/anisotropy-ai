@@ -36,6 +36,7 @@ function CadColumns() {
   const kind = blank ? workspace("cad").title : `${workspace("cad").title} · ${shape?.template === "plate" ? "Flat plate" : "Coupon"}`;
   return (
     <CanvasShell
+      views={{ here: "cad", fea: workspace("fea").href, current: project.id, apiBaseUrl }}
       kind={kind}
       title={<input type="text" aria-label="Project name" value={project.name} placeholder={projectTitle(project)} onChange={(e) => rename(e.target.value)} data-testid="project-name" />}
       status={<CadStatus />}

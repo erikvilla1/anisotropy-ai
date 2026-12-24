@@ -7,19 +7,15 @@ import { ArrowUp, Boxes, MessagesSquare, Plus } from "lucide-react";
 import { KeptEntryView, useKeptTalk, type KeptWordsEntry } from "./conversation";
 import { putHandoff, takeHandoff } from "@/lib/handoff";
 import { MODEL_TREE } from "@/lib/model-tree";
-import { MAX_MESSAGE, answerGeneral, assistantInfo, designNamed, StudioError, type GeneralAnswer } from "@/lib/studio-api";
-import { generalLines } from "@/lib/result-why";
-import { applyMessage } from "@/lib/studio-chat";
-import { blankForm } from "@/lib/studio-form";
-import { asksToStart, carriedTo, kindOnly, offerCarries, readJoint, readRepair, routeStart, saysNoWord, statesValues, TARGET_TITLES, type WorkTarget } from "@/lib/work-intent";
+import { MAX_MESSAGE } from "@/lib/studio-api";
+import { carriedTo, offerCarries, routeStart, TARGET_TITLES, type WorkTarget } from "@/lib/work-intent";
 import { putPartStart } from "@/lib/part-start";
 import { privateAnswerOnStart } from "@/lib/chat-private";
-import { ASKED_KINDS, FEA_KINDS, feaKind, JOINT_HREF, PART_ENTRY, PART_HREF, REPAIR_HREF, SAID_KINDS, type FeaKind } from "@/lib/workspaces";
+import { FEA_KINDS, feaKind, JOINT_HREF, PART_ENTRY, PART_HREF, REPAIR_HREF, SAID_KINDS, type FeaKind } from "@/lib/workspaces";
+import { inThisView } from "@/lib/work-view";
 import { tabStorage, useProject } from "@/components/studio/project-context";
 import { goTo } from "./go-to";
-
-/** Whether the coupon chat's own patterns read rows in a message, so it is worth carrying to it (ADR-0124). */
-const couponReads = (text: string): boolean => applyMessage({ ...blankForm(), date: "" }, text).understood.length > 0;
+import { couponReads, libraryName, offersOf, TheoryAnswer, theoryAnswer } from "./theory-answer";
 
 /** Sets the open FEA project up for a kind of work in place (ADR-0124): its name and history stay, the kind's own chat takes over with
  * the message that set it up at its head, and the message itself when it says more than the kind. A wing is a project of its own kind
@@ -32,8 +28,8 @@ function useSetUp() {
     // the message goes with it to the page it opens, whichever kind (ADR-0124 amendment 1); a bonded joint has its own page (ADR-0184),
     // whose assistant plans the sentence when it says more than the kind
     if (kind === "wing") { goTo("wing", carriedTo("wing", said), router.push); return; }
-    if (kind === "repair") { putHandoff(tabStorage(), carriedTo("repair", said)); router.push(REPAIR_HREF); return; }
-    if (kind === "joint") { putHandoff(tabStorage(), carriedTo("joint", said)); router.push(JOINT_HREF); return; }
+    if (kind === "repair") { putHandoff(tabStorage(), carriedTo("repair", said)); router.push(inThisView(REPAIR_HREF, window.location.search)); return; }
+    if (kind === "joint") { putHandoff(tabStorage(), carriedTo("joint", said)); router.push(inThisView(JOINT_HREF, window.location.search)); return; }
     putHandoff(tabStorage(), carriedTo("coupon", said, couponReads));
     setAnalysis(kind);
   }, [setAnalysis, router]);
@@ -135,42 +131,22 @@ export function FeaStartChat() {
   );
 
   async function ask(text: string, named: WorkTarget | null) {
-    const page = readRepair(text) === "about" ? "repair" : readJoint(text) === "about" ? "joint" : null;
-    if (!apiBaseUrl) {
+    setAsking(true); busy.current = true;
+    const said = await theoryAnswer(apiBaseUrl, text);
+    setAsking(false); busy.current = false;
+    if (said === "no service") {
       add({ role: "assistant", title: "Answers are not available on this page", testId: "fea-start-answer",
         body: <><p>Questions are answered by the analysis service, which this page cannot reach. You can still set up a model.</p>
           <div className="chat-chips">{offer("coupon")}</div></> });
       return;
     }
-    setAsking(true); busy.current = true;
-    let answer: GeneralAnswer | null = null;
-    let failed = "";
-    try { answer = await answerGeneral(apiBaseUrl, text, [...ASKED_KINDS]); }
-    catch (error) { failed = error instanceof StudioError ? error.message : "Try again."; }
-    finally { setAsking(false); busy.current = false; }
-    if (!answer) {
-      add({ role: "assistant", title: "The question could not be answered", testId: "fea-start-answer", body: <p className="chat-problem">{failed}</p> });
+    if ("failed" in said) {
+      add({ role: "assistant", title: "The question could not be answered", testId: "fea-start-answer", body: <p className="chat-problem">{said.failed}</p> });
       return;
     }
-    // what to set up next: the kind the question named in fixed words, or the one the model read in it; offered, never done on its own
-    const offered = (named && named !== "fea" ? named : null) ?? (answer.start === "coupon" || answer.start === "wing" ? answer.start : null);
-    const { prose, sources } = generalLines(answer); // in the product's own words (ADR-0091)
-    add({ role: "assistant", testId: "fea-start-answer", body: (
-      <div data-testid="fea-start-answer-body" data-covered={answer.covered} data-writer={answer.writer}>
-        {prose.length ? prose.map((line, i) => <p key={i}>{line}</p>)
-          : sources.length ? <p>Our theory pages hold this. Read:</p> : <p>Our theory pages do not cover that yet.</p>}
-        {sources.length ? <ul className="chat-understood" data-testid="fea-start-sources">{sources.map((s) => <li key={s}>{s}</li>)}</ul> : null}
-        {offered || page ? <div className="chat-chips">{offered ? offer(offered) : null}{page ? offerPage(page, text) : null}</div> : null}
-      </div>
-    ) });
-  }
-
-  /** The name the library's find calls a design by in a statement (ADR-0215 amendment 5), where the deployment works a sentence as
-   * stages of agents with a model reading, as the start box asks it; null otherwise, or for a message that only picks a kind of work. */
-  async function libraryName(text: string): Promise<string | null> {
-    if (!apiBaseUrl || saysNoWord(text) || kindOnly(text) || !(asksToStart(text) || statesValues(text))) return null;
-    const info = await assistantInfo(apiBaseUrl);
-    return info?.stages === true && info.proposes ? designNamed(apiBaseUrl, text) : null;
+    const { target, page } = offersOf(said, text, named);
+    add({ role: "assistant", testId: "fea-start-answer",
+      body: <TheoryAnswer answer={said.answer} chips={target || page ? <div className="chat-chips">{target ? offer(target) : null}{page ? offerPage(page, text) : null}</div> : null} /> });
   }
 
   async function send(value = input) {
@@ -180,13 +156,13 @@ export function FeaStartChat() {
     add({ role: "user", text });
     busy.current = true; setAsking(true);
     let named: string | null = null;
-    try { named = await libraryName(text); } catch { named = null; } finally { busy.current = false; setAsking(false); }
+    try { named = await libraryName(apiBaseUrl, text); } catch { named = null; } finally { busy.current = false; setAsking(false); }
     // who answers is a fixed order, in one place the question banks try (lib/work-intent.ts, ADR-0121)
     let routed = routeStart(text, named);
     // a part of the library goes whole to the part's page, whose agents state its shape (ADR-0215 amendment 5); a tab that keeps
     // nothing cannot hand it there, so the fixed words read it as before
     if (routed.route === "library-part") {
-      if (putPartStart(tabStorage(), { statement: text, file_base64: null })) { handed.current = text; router.push(PART_HREF); return; }
+      if (putPartStart(tabStorage(), { statement: text, file_base64: null })) { handed.current = text; router.push(inThisView(PART_HREF, window.location.search)); return; }
       routed = routeStart(text);
     }
     switch (routed.route) {

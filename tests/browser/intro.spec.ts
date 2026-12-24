@@ -502,9 +502,9 @@ test("the workspace has no veil, and an old address shows none on its way there"
   }
   // From the workspace back to the site by its link: that page comes out of black like any other.
   await page.goto("/workspace");
-  await expect(page.locator(".site-header .is-website")).toBeVisible();
+  await expect(page.getByTestId("cv-home")).toBeVisible();
   await frames(page);
-  await page.locator(".site-header .is-website").click();
+  await page.getByTestId("cv-home").click();
   await expect.poll(() => new URL(page.url()).pathname).toBe("/");
   await expect(page.locator(".page-transition")).toHaveClass(/is-idle/);
   const home = await frames(page);

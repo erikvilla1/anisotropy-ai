@@ -65,6 +65,8 @@ function FeaColumns({ apiBaseUrl, onSwitch }: { apiBaseUrl: string; onSwitch: (t
     <ReportsProvider apiBaseUrl={apiBaseUrl} project={isUuid(project.id) ? project.id : null} offered={!blank && !imported.open && !past.open && allTests && !isTow(form)}
       keep={() => putProject(apiBaseUrl, project.id, uploadOf(project))}>
     <CanvasShell
+      // CAD holds a coupon or a plate, not a tow, a past analysis or a model brought in as a file (ADR-0154)
+      views={{ here: "fea", cad: isTow(form) || imported.open || past.open ? undefined : workspace("cad").href, current: project.id, apiBaseUrl }}
       // a run's results close the tree once, so the model has the room (ADR-0111 amendment 3); an imported model or a past run does not
       results={Boolean(run.fields) && !imported.open && !past.open}
       blankTabs={blank ? MODEL_TREE.map((t) => ({ id: t.id, title: t.title })) : []}

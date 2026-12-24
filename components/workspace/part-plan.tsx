@@ -15,6 +15,7 @@ import { REPAIR_HREF } from "@/lib/workspaces";
 import { browserStorage } from "@/components/studio/project-context";
 import { PlanAnswerBlock, PlanFrame, PlanWaiting } from "@/components/studio/plan-card";
 import { planCount } from "@/lib/plan-steps";
+import { inThisView } from "@/lib/work-view";
 import { usePart } from "./part-context";
 
 /** A part's plan (ADR-0171, ADR-0172), on the card every page plans on: its steps under their roles, Approve and Edit. The approval makes
@@ -203,7 +204,7 @@ function RepairAnswerBlock({ job }: { job: PartRepairJob }) {
     opened.current ??= beginWith(browserStorage(), "repair", { repair: result.repair_file, solve: null, bond: null, plies: null }, title, `part ${job.job_id}`, makeId,
       new Date().toISOString());
     if (!opened.current) { setProblem("This browser keeps nothing for the repair page, so the repair cannot be opened there."); return; }
-    router.push(`${REPAIR_HREF}?c=${opened.current}`);
+    router.push(inThisView(`${REPAIR_HREF}?c=${opened.current}`, window.location.search));
   };
   return (
     <div className="plan-answer part-repair-answer" data-testid="part-repair-answer" data-elastic={said.elastic === null ? "none" : String(said.elastic)}>

@@ -1,7 +1,7 @@
 "use client";
 
 import { answerWords, needsWords, NOT_THE_STRENGTH, peakPlace, shown, twoAnswersDiffer, unitText, type RepairReport } from "@/lib/repair";
-import { showPanel } from "./panels/step-panel";
+import { openPanel } from "./panels/step-panel";
 import { RepairChat } from "./repair-chat";
 import { useRepair } from "./repair-context";
 import { AnswerBasis } from "./answer-basis";
@@ -24,7 +24,7 @@ function Peak({ report }: { report: RepairReport }) {
         <li>A patch whose stiffness matches the plies it replaces</li>
         <li>A thicker or softer adhesive, within what the adhesive&apos;s data allow</li>
       </ul>
-      <button type="button" className="studio-text-button" onClick={() => showPanel("repair-damage")}>Open the steps</button>
+      <button type="button" className="studio-text-button" onClick={() => openPanel("repair-damage")}>Open the steps</button>
     </div>
   );
 }
@@ -50,7 +50,7 @@ export function RepairAssistant() {
               : answer.needs.length ? needsWords(answer.needs)
               : "Solving the slice adds the peel stress and each ply's stresses. It takes a few seconds."}</p>
             {solve && !solveStale && twoAnswersDiffer(solve.report) ? <p data-testid="repair-two-differ">{twoAnswersDiffer(solve.report)}</p> : null}
-            <button type="button" className="studio-text-button" onClick={() => showPanel("repair-solve")}>Open Solve</button>
+            <button type="button" className="studio-text-button" onClick={() => openPanel("repair-solve")}>Open Solve</button>
           </div>
           {answer.report.lap.answer?.elastic_limit_load !== undefined ? <p className="studio-hint" data-testid="repair-not-strength">{NOT_THE_STRENGTH} Neither answer is a failure load.</p> : null}
         </>

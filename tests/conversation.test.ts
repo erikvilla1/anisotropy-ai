@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  beginWith, bringLegacy, ConversationKeeper, copies, COPIES_KEPT, firstWords, fitted, joined, lastOf, newCopy, NOT_NOW, NOT_YOURS, openConversation, openTalk, readCopy, saidIn, SAVE_MS, sendLeftovers,
-  SET_ASIDE, setLast, StoreError, writeCopy, type ConversationCopy, type ConversationRead, type ConversationStore, type KeptEntry, type KeptState, type StorageLike, type StoreFault, type Where,
+  beginWith, bringLegacy, ConversationKeeper, copies, COPIES_KEPT, firstWords, fitted, goOn, handTalk, joined, lastOf, newCopy, NOT_NOW, NOT_YOURS, openConversation, openTalk, readCopy, saidIn, SAVE_MS, sendLeftovers,
+  SET_ASIDE, setLast, StoreError, takeTalk, writeCopy, type ConversationCopy, type ConversationRead, type ConversationStore, type KeptEntry, type KeptState, type StorageLike, type StoreFault, type Where,
 } from "../lib/conversation";
 import { askedBack, closedWhileApproved, flowBack, planWaits, requestWaits } from "../lib/kept-plans";
 import type { AgentRequest } from "../lib/agent-requests";
@@ -15,7 +15,7 @@ class Server {
   fault: StoreFault | null = null;
   puts = 0;
   store: ConversationStore = {
-    list: async (kind) => { this.check(); return [...this.rows.values()].filter((r) => r.kind === kind).sort((a, b) => b.updated_at.localeCompare(a.updated_at)); },
+    list: async (kind) => { this.check(); return [...this.rows.values()].filter((r) => !kind || r.kind === kind).sort((a, b) => b.updated_at.localeCompare(a.updated_at)); },
     get: async (id) => { this.check(); const row = this.rows.get(id); if (!row) throw new StoreError("gone"); return structuredClone(row); },
     put: async (copy) => {
       this.puts += 1;
@@ -281,4 +281,43 @@ test("an entry's words are read as headings, lines, items and rows, without its 
     { kind: "heading", text: "Largest shear 29.3 MPa" }, { kind: "text", text: "At both ends, 123." }, { kind: "item", text: "FEA Solve the joint" },
     { kind: "text", text: "Details" }, { kind: "row", cells: ["Step 1", "22.66 MPa"] }, { kind: "text", text: "\\tau = G\\gamma" },
   ]);
+});
+
+test("what was said in the opening chat goes on in the work it opened, once and on that page alone", async () => {
+  const server = new Server(), storage = new Box(), tab = new Box(), at = where(server, storage);
+  const opening: ConversationCopy = { ...newCopy("chat", at.writer, () => "opening"), entries: [user("why do laps peel?")], name: "why do laps peel?" };
+  writeCopy(storage, opening); setLast(storage, "chat", "opening");
+  await server.store.put(opening, false);
+
+  handTalk(tab, { from: "opening", to: "/workspace/joint/?view=chat", entries: opening.entries });
+  const handed = takeTalk(tab, "/workspace/joint");
+  assert.ok(handed);
+  assert.equal(takeTalk(tab, "/workspace/joint"), null, "it is taken once");
+
+  const joint: ConversationCopy = { ...newCopy("joint", at.writer, () => "joint-1"), entries: [{ ...user("set up a joint", "e2"), at: "2026-12-23T00:01:00Z" }] };
+  const on = goOn({ copy: joint, where: "new", notice: null }, handed, at);
+  assert.deepEqual(on.copy.entries.map((e) => e.id), ["e1", "e2"], "in the order it was said");
+  assert.equal(on.copy.name, "why do laps peel?");
+  assert.equal(on.copy.unsent, true);
+  assert.equal(readCopy(storage, "opening"), null, "the opening conversation is this one now");
+  assert.equal(lastOf(storage, "chat"), null);
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.equal(server.rows.has("opening"), false);
+});
+
+test("a talk left for another page is let go, and one with nothing said is not left at all", () => {
+  const tab = new Box();
+  handTalk(tab, { from: "opening", to: "/workspace/repair", entries: [user("a patch")] });
+  assert.equal(takeTalk(tab, "/workspace/joint"), null);
+  assert.equal(takeTalk(tab, "/workspace/repair"), null);
+  handTalk(tab, { from: null, to: "/workspace/repair", entries: [] });
+  assert.equal(tab.length, 0);
+  tab.setItem("anisotropy-talk-handed", "{not json");
+  assert.equal(takeTalk(tab, "/workspace/repair"), null);
+});
+
+test("where this browser has no room for the longer talk, both conversations stay as they were", () => {
+  const server = new Server(), full = new Box(1), at = where(server, full);
+  const found = { copy: newCopy("joint", at.writer, () => "joint-1"), where: "new" as const, notice: null };
+  assert.equal(goOn(found, { from: "opening", to: "/workspace/joint", entries: [user("a joint")] }, at), found);
 });

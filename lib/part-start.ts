@@ -77,7 +77,7 @@ export type StartSays = { modelReads: boolean; staged: boolean; platesOnModel: b
 /** The first way the start box takes with a statement (`ask`, from `routeWorkspace`), once it names no design of the library: the
  * part's page, falling back to a template's first draft ("part-or-draft", a plate that starts on the one model) or to where the words
  * place it ("part"); a template's first draft ("draft"); the section the words name ("open"); or, naming none, the one model, the FEA
- * assistant or the pick of a section. The start box (`components/workspace/chooser.tsx`) does what this says, and the rewording bank
+ * assistant or the pick of a section. The start box (`components/workspace/use-start.tsx`) does what this says, and the rewording bank
  * (`tests/rewordings.test.ts`) holds its many phrasings of each test to it, so the words decide one place in code. */
 export function startWay(text: string, ask: WorkspaceAsk, says: StartSays): "part-or-draft" | "draft" | "part" | "open" | "model" | "fea" | "pick" {
   // a plate with its sizes starts on the one model where the deployment says so, drawn and set up by the stages (ADR-0206 amendment 16),

@@ -5,6 +5,8 @@ Notable changes, newest first. Dates are YYYY-MM-DD. Engine versions follow `eng
 ## [Unreleased]
 
 ### Added
+- Clicking Workspace opens a conversation (ADR-0124 amendment 4, proposed): a question is answered there, a stated problem opens its work with the talk carried on, and Chat, CAD and FEA at the top of every page of the work change the view only when asked. Earlier conversations, projects and finished analyses are one list on the left; the start screen's tables, tiles and file strip are gone (ADR-0227 amendment 1).
+- The server also keeps a conversation about no work yet (ADR-0235 amendment 2, migration 0041, proposed).
 - What was said on a coupon, a plate, a laminate, a wing or a part comes back with its project after a reload and on another computer, and a project's FEA and CAD pages share one talk (ADR-0235 amendment 1, proposed).
 - A bonded joint or a patch repair is kept with its conversation (ADR-0235, proposed): what was said and its values come back after a reload and on another computer, each conversation has its own, and past ones are opened or deleted from the chat's head.
 - The server keeps conversations (ADR-0235, proposed): `/v1/conversations` holds what was said on a workspace page with the joint or the patch it is about, to the person who had it alone; a page with an older copy is refused instead of writing over a newer one. The pages use it in the changes that follow.

@@ -5,7 +5,9 @@
  * `tests/conversation.test.ts` holds it.
  */
 
-export type ConversationKind = "joint" | "repair" | "fea" | "laminate" | "wing" | "model";
+import { conversationGone, workKept } from "./work-kept";
+
+export type ConversationKind = "chat" | "joint" | "repair" | "fea" | "laminate" | "wing" | "model";
 
 /** What an entry showed, as plain blocks: any page can show any entry's words, whatever drew them. */
 export type Block = { kind: "heading" | "text" | "item"; text: string } | { kind: "row"; cells: string[] };
@@ -31,7 +33,8 @@ export class StoreError extends Error {
 
 /** The server's conversations, as `components/workspace/conversation.tsx` calls them. Each call that fails throws a `StoreError`. */
 export type ConversationStore = {
-  list(kind: ConversationKind): Promise<ConversationListed[]>;
+  /** The person's own, the last changed first; of every kind when none is named. */
+  list(kind?: ConversationKind): Promise<ConversationListed[]>;
   get(id: string): Promise<ConversationRead>;
   put(copy: ConversationCopy, leaving: boolean): Promise<ConversationListed>;
   remove(id: string): Promise<void>;
@@ -92,7 +95,7 @@ export function writeCopy(storage: StorageLike | null, copy: ConversationCopy): 
   const spare = copies(storage).filter((c) => c.id !== copy.id && !c.unsent && c.revision !== null);
   while (spare.length >= COPIES_KEPT) dropCopy(storage, spare.pop()!.id);
   for (;;) {
-    try { storage.setItem(COPY + copy.id, JSON.stringify(copy)); return true; }
+    try { storage.setItem(COPY + copy.id, JSON.stringify(copy)); workKept(); return true; }
     catch {
       const oldest = spare.pop();
       if (!oldest) return false;
@@ -243,6 +246,46 @@ export function keepEarly(id: string, kind: ConversationKind, entries: KeptEntry
   if (!entries.some((e) => e.role === "user")) return;
   const held = readCopy(at.storage, id) ?? newCopy(kind, at.writer, () => id);
   writeCopy(at.storage, { ...held, entries: joined(held.entries, entries), name: held.name || firstWords(entries), writer: at.writer, unsent: true, at: new Date().toISOString() });
+}
+
+// ------------------------------------------------------------------------------------------- a talk that goes on on another page
+
+/** What was said in the opening chat before a message of it opened some work: left in this tab for the work's page, which goes on with it.
+ * `from` is the opening conversation it was kept as, `to` the address of the page it is for. */
+export type Handed = { from: string | null; to: string; entries: KeptEntry[] };
+const HANDED = "anisotropy-talk-handed";
+type TabLike = Pick<Storage, "getItem" | "setItem" | "removeItem">;
+
+export function handTalk(tab: TabLike | null, handed: Handed): void {
+  try { if (handed.entries.length) tab?.setItem(HANDED, JSON.stringify(handed)); else tab?.removeItem(HANDED); }
+  catch { /* the talk stays the opening conversation it was */ }
+}
+
+/** The talk left for the page at `here`, once. One left for another page is let go: it is still the conversation it was. */
+export function takeTalk(tab: TabLike | null, here: string): Handed | null {
+  try {
+    const value: unknown = JSON.parse(tab?.getItem(HANDED) ?? "null");
+    tab?.removeItem(HANDED);
+    const path = (p: string) => p.replace(/[?#].*$/, "").replace(/\/+$/, "");
+    if (!isObject(value) || typeof value.to !== "string" || path(value.to) !== path(here)) return null;
+    const entries = readEntries(value.entries);
+    return entries.length ? { from: typeof value.from === "string" ? value.from : null, to: value.to, entries } : null;
+  } catch { return null; }
+}
+
+/** The conversation of the work, with what was said in the opening chat before it. The opening conversation is then this one and is no
+ * longer kept as its own; where this browser has no room for the longer talk, both stay as they were. */
+export function goOn(found: Opened, handed: Handed, at: Where): Opened {
+  const entries = [...joined(found.copy.entries, handed.entries)].sort((a, b) => (a.at ?? "").localeCompare(b.at ?? ""));
+  const copy: ConversationCopy = { ...found.copy, entries, name: found.copy.name || firstWords(entries), writer: at.writer, unsent: true, at: new Date().toISOString() };
+  if (!writeCopy(at.storage, copy)) return found;
+  if (handed.from) {
+    dropCopy(at.storage, handed.from);
+    conversationGone(handed.from);
+    if (lastOf(at.storage, "chat") === handed.from) setLast(at.storage, "chat", null);
+    void at.store.remove(handed.from).catch(() => undefined); // still listed then, and deleted there by hand
+  }
+  return { ...found, copy, where: found.where === "new" ? "browser" : found.where };
 }
 
 // ---------------------------------------------------------------------------------------------------------------- keeping it

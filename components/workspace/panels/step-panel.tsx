@@ -1,6 +1,7 @@
 "use client";
 
 import type { ReactNode } from "react";
+import { showModel } from "@/lib/work-view";
 import type { PanelState } from "@/lib/workspace-panels";
 
 const WORD: Record<PanelState, string> = { pass: "checked", warn: "warning", fail: "failed", missing: "needs input", pending: "not judged", none: "" };
@@ -38,6 +39,12 @@ export function showPanel(id: string) {
   (element as HTMLDetailsElement).open = true;
   window.dispatchEvent(new CustomEvent(PANEL_EVENT, { detail: id }));
   element.scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+/** Opens a panel from a button of the chat: the model is shown first where the page shows its conversation (ADR-0124 amendment 4). */
+export function openPanel(id: string) {
+  showModel();
+  showPanel(id);
 }
 
 /** Opens a panel the assistant just changed and marks it for a moment, without moving the page more than it must (ADR-0111): the engineer
