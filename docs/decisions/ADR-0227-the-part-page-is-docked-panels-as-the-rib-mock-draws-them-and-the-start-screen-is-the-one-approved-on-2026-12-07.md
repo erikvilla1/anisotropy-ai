@@ -105,3 +105,25 @@ This replaces what [ADR-0134](ADR-0134-the-fea-workspace-is-the-model-across-the
 **Consequences.** With the tree and the chat open the model has less width than under floating panels, and nothing but its tools and key over it; either can be hidden. A long answer scrolls inside its band.
 
 **Evidence.** Pictures of every page at 1440 x 900, 1568 x 717 and 390 x 844 are kept with the project. `tests/band-bars.test.ts`; `tests/browser/studio.spec.ts`, `workspace.spec.ts`, `wing.spec.ts`, `cad.spec.ts`, `cad-wing.spec.ts`, `part.spec.ts`, `import.spec.ts`.
+
+## Amendment 4, 2026-12-24 (four buttons over a model, one place shown everywhere, labels on the model and a shorter tree; the brief is approved by the founder, the result not yet)
+
+**Context.** The founder found the workspace hard to follow for an engineer used to a finite element or CAD program, and approved a brief in three steps on 2026-12-23. This is its first step. The patch's page had eight buttons and a list over the model, the peaks' two labels lay on each other, a number in the answer had no place on the model, and the tree's optional values were most of its height.
+
+**Options.**
+- *The choices over the model.* (1) Smaller buttons. Rejected: the same number to read. (2) A panel of settings at the side. Rejected: it takes the model's width. (3) At most four buttons and More, each a short list; the first says the result shown (chosen).
+- *The value under the pointer on the graph.* (1) The curve's value at the pointer. Rejected: it is a value between two solved points, which nothing solved. (2) The nearest solved point, marked on the graph and on the model (chosen).
+- *What is on the model.* (1) Names drawn in the 3D scene. Rejected: they shrink as the view zooms out and lie on each other. (2) A layer over it, each label placed clear of the others, of the key and of the buttons (chosen).
+- *The tree.* (1) Remove what is optional. Rejected: a run needs it. (2) Fold every step but the load and the plies, with its value on the folded line (chosen).
+
+**Decision.**
+- `StageMenu` (`stage-tools.tsx`) is the button and its list. It is a menu to a screen reader: arrows, Home, End and Enter work it, and Escape goes back to the button. A choice that cannot be made stays in the list and says why.
+- `picked` and `hover` in `model-mark.tsx` are the one place a page points at. The model, the graph, the list of plies, the answer's rows and the chat's marks write them and read them. `lib/repair-links.ts` finds the nearest solved point and the place of each value.
+- `model-labels.tsx` draws the labels, the load's arrows and what holds the model, for any page; `lib/model-labels.ts` places them. A label is a value or a condition of the report. The support is shown with a solved slice only, since the hand calculation has none. One peak is labelled, the one the colours show.
+- The patch's tree opens with the load and the plies, from the top down with each one's angle and reach.
+- The joint, the wing, the part, the coupon and the plate have the same parts: `StageMenu`, `ViewButton`, `ModelLabels`, and `lib/joint-links.ts`, `lib/wing-links.ts` and `lib/part-links.ts` for their places. A joint's graph and model meet at a solved column of bricks, a wing's at a station of the hand calculation, a part's at a wall, a coupon's and a plate's at a ply and the element its largest stress is in. The joint's tree opens with the load and the steps, the wing's with the layup and the loads. The part's and the coupon's trees are as they were: each of their rows is an input the run needs.
+- The CAD pages and the laminate's page have the same buttons, for their views and their units.
+
+**Consequences.** Peel takes two presses instead of one. The graph shows the stress the model shows, not both. The colors, the light and the solved mesh are as they were: they are the brief's second step.
+
+**Evidence.** `tests/repair-links.test.ts`, `tests/model-links.test.ts`, `tests/model-labels.test.ts`; `tests/browser/repair.spec.ts` ("at most four buttons and More"), and the browser tests of each page. Pictures at 1440 x 900, 1568 x 717 and 390 x 844 are kept with the project.

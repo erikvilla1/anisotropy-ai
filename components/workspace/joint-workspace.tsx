@@ -8,6 +8,7 @@ import { JointAssistant } from "./joint-assistant";
 import { JointProvider, legacyJoint, useJoint } from "./joint-context";
 import { JointRail } from "./joint-rail";
 import { JointStage } from "./joint-stage";
+import { ModelMarksProvider } from "./model-mark";
 
 /** The bonded joint's page (ADR-0184): the joint's table as steps in the model tree, the joint drawn from its side and each adhesive's
  * shear stress along it, the answer in the card and in words on the right. Each conversation has its own joint (ADR-0235). A page of the
@@ -16,7 +17,7 @@ export function JointWorkspace({ apiBaseUrl }: { apiBaseUrl: string }) {
   return (
     <ConversationProvider apiBaseUrl={apiBaseUrl} kind="joint" legacy={legacyJoint}>
       <JointProvider apiBaseUrl={apiBaseUrl}>
-        <JointColumns apiBaseUrl={apiBaseUrl} />
+        <ModelMarksProvider><JointColumns apiBaseUrl={apiBaseUrl} /></ModelMarksProvider>
       </JointProvider>
     </ConversationProvider>
   );

@@ -11,8 +11,12 @@ export type Bar = { id: string; label: string; values: number[]; strong: boolean
 
 /** Bars from a line at zero, one place for each part of the model, in the band under it (ADR-0227 amendment 3): numbers the page also gives
  * in a table under Details, drawn. The place the answer is of is the brighter one; pointing at a place says its values. */
-export function BandBars({ bars, under, says }: { bars: readonly Bar[]; /** the axis in words, at its right end */ under: string; /** the drawing in words, for a screen reader */ says: string }) {
-  const [at, setAt] = useState<number | null>(null);
+export function BandBars({ bars, under, says, link }: { bars: readonly Bar[]; /** the axis in words, at its right end */ under: string; /** the drawing in words, for a screen reader */ says: string;
+  /** the place shared with the model (ADR-0227 amendment 4), by its id: the one the pointer is on here or there, and what a press picks */
+  link?: { at: string | null; onAt: (id: string | null) => void; onPick: (id: string) => void } }) {
+  const [own, setOwn] = useState<number | null>(null);
+  const linked = link ? bars.findIndex((b) => b.id === link.at) : -1, at = link ? (linked < 0 ? null : linked) : own;
+  const setAt = (i: number | null) => { if (!link) setOwn(i); else if (i !== at) link.onAt(i === null ? null : bars[i].id); };
   const [box, W] = useWidth();
   const H = 184, L = 52, R = 10, T = 12, B = 36;
   const all = bars.flatMap((b) => b.values), high = Math.max(0, ...all), low = Math.min(0, ...all), pad = (high - low || 1) * 0.08;
@@ -24,7 +28,8 @@ export function BandBars({ bars, under, says }: { bars: readonly Bar[]; /** the 
   return (
     <div className="ac-plot" ref={box}>
       <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} role="img" aria-label={says}
-        onPointerMove={(e) => { const i = Math.floor((e.clientX - e.currentTarget.getBoundingClientRect().left - L) / step); setAt(i >= 0 && i < bars.length ? i : null); }} onPointerLeave={() => setAt(null)}>
+        onPointerMove={(e) => { const i = Math.floor((e.clientX - e.currentTarget.getBoundingClientRect().left - L) / step); setAt(i >= 0 && i < bars.length ? i : null); }} onPointerLeave={() => setAt(null)} style={link ? { cursor: "pointer" } : undefined}
+        onClick={link ? () => { if (at !== null) link.onPick(bars[at].id); } : undefined}>
         {axisTicks(min, max).map((t) => (
           <g key={t}><line x1={L} x2={W - R} y1={Y(t)} y2={Y(t)} className={t === 0 ? "ac-zero" : "ac-grid"} /><text x={L - 7} y={Y(t) + 4} textAnchor="end">{printed(t)}</text></g>
         ))}

@@ -1,11 +1,10 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo } from "react";
 import { useThree, type ThreeEvent } from "@react-three/fiber";
-import { Check, ChevronDown } from "lucide-react";
 import * as THREE from "three";
 import { BANDS, displays, NO_VALUE, PLAIN, stripCoordinates, ticks, topNote, type Display, type PartField, type Scale } from "@/lib/part-field";
-import { ToolToggles } from "./stage-tools";
+import { StageMenu } from "./stage-tools";
 
 /** The part's result field in 3D (ADR-0223): the solved mesh, each element coloured in twelve bands by what is shown, its edges, and the
  * controls and legend over the view. The values are the field's; every number printed is the answer's (`lib/part-field.ts`). */
@@ -99,51 +98,13 @@ export function FieldMesh({ field, display, scale, edges, onProbe, onPick }: {
   );
 }
 
-/** A pill over the view that opens a short list to pick one from, as the mockup's Display. */
-function PillMenu<T extends string>({ name, value, items, onPick, testId }: {
-  name: string; value: T; items: { id: T; label: string }[]; onPick: (id: T) => void; testId: string;
-}) {
-  const [open, setOpen] = useState(false);
-  const menu = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!open) return;
-    const away = (event: PointerEvent) => { if (!menu.current?.contains(event.target as Node)) setOpen(false); };
-    const key = (event: KeyboardEvent) => { if (event.key === "Escape") { setOpen(false); event.preventDefault(); } };
-    document.addEventListener("pointerdown", away); document.addEventListener("keydown", key);
-    return () => { document.removeEventListener("pointerdown", away); document.removeEventListener("keydown", key); };
-  }, [open]);
-  return (
-    <div className="part-field-menu" ref={menu}>
-      <button type="button" className="part-field-pill" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)} data-testid={testId}>
-        <span className="part-field-pill-k">{name}</span> {items.find((item) => item.id === value)?.label ?? ""} <ChevronDown size={13} aria-hidden="true" />
-      </button>
-      {open ? (
-        <div className="part-field-menu-list" role="menu" aria-label={name}>
-          {items.map((item) => (
-            <button key={item.id} type="button" role="menuitemradio" aria-checked={item.id === value} className="part-field-menu-item" data-pick={item.id}
-              onClick={() => { onPick(item.id); setOpen(false); }}>
-              <span className="part-field-tick" aria-hidden="true">{item.id === value ? <Check size={13} /> : null}</span>{item.label}
-            </button>
-          ))}
-        </div>
-      ) : null}
-    </div>
-  );
-}
-
 /** Where the part is looked at from: the page's own view a little above, or square on from above. */
 export type FieldView = "home" | "top";
 
-/** What is shown and the mesh edges' switch in the row over the model, what can be picked being what the field holds (ADR-0223). */
-export function FieldControls({ field, display, onDisplay, edges, onEdges }: {
-  field: PartField; display: Display; onDisplay: (display: Display) => void; edges: boolean; onEdges: (edges: boolean) => void;
-}) {
-  return (
-    <div className="part-field-tools" data-testid="part-field-tools">
-      <PillMenu name="Display" value={display} items={displays(field)} onPick={onDisplay} testId="part-field-display" />
-      <ToolToggles label="Drawn on the part" items={[{ id: "edges", label: "Mesh", title: "The elements' edges", on: edges, onToggle: () => onEdges(!edges), testId: "part-field-edges" }]} />
-    </div>
-  );
+/** Which result is shown on the part: a button that says it and opens the list, what can be picked being what the field holds (ADR-0223). */
+export function FieldResult({ field, display, onDisplay }: { field: PartField; display: Display; onDisplay: (display: Display) => void }) {
+  return <StageMenu label={displays(field).find((item) => item.id === display)?.label ?? "Result"} name="Result" testId="part-field-display"
+    groups={[{ items: displays(field).map((item) => ({ id: item.id, label: item.label, on: item.id === display, onPick: () => onDisplay(item.id) })) }]} />;
 }
 
 /** The twelve bands' legend over the view, highest first, the band edges beside them: its top the answer's own number. */

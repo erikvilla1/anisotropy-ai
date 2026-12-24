@@ -14,7 +14,7 @@ import { Slot, useCanvasSlots } from "./canvas-slots";
 import { RepairCadChat } from "./cad-repair-chat";
 import { RepairCadProvider, useRepairCad } from "./cad-repair-context";
 import { ValueBox } from "./cad-value-box";
-import { StageHint, StageTools, ToolGroup } from "./stage-tools";
+import { StageHint, StageTools, ViewButton } from "./stage-tools";
 import { useHandles } from "./use-handles";
 import type { FitView } from "@/components/studio/fit-camera";
 import { StepPanel } from "./panels/step-panel";
@@ -32,7 +32,6 @@ const RepairCanvas = dynamic(() => import("@/components/studio/repair-canvas").t
 
 /** The sizes in the order the tree lists them: the panel, the damage or hole, the steps' length, the overlap, the bondline. */
 const SIZE_ORDER = ["panel_length", "panel_width", "damage", "step_length", "cover_overlap", "patch_overlap", "bondline"];
-const CAMERAS: { id: FitView; label: string }[] = [{ id: "home", label: "Iso" }, { id: "section", label: "Side" }, { id: "top", label: "Top" }];
 const boxText = (value: number | null | undefined) => (value === null || value === undefined ? "" : String(value));
 
 /** The patch repair on the CAD page (ADR-0157) in layout D (ADR-0134): its tree on the left (template, sizes, steps, plies, what the
@@ -372,7 +371,7 @@ export function RepairCadStage() {
           {canvas ? null : <h3>The repair</h3>}
           <RepairCanvas sketch={drawn} ghost={after ? now : null} handles={handles} drag={dragged} look={look} />
           <Slot name="view">
-            <div className="st-view"><StageTools><ToolGroup label="Look from" value={null} onPick={(view) => setLook((v) => ({ view, n: v.n + 1 }))} items={CAMERAS} /></StageTools></div>
+            <div className="st-view"><StageTools><ViewButton views={["home", "section", "top"] as const} onLook={(view) => setLook((v) => ({ view, n: v.n + 1 }))} /></StageTools></div>
           </Slot>
           <Slot name="answer">
             <div className="band-answer" data-testid="cad-part-card">

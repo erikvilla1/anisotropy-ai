@@ -813,6 +813,7 @@ export function ResultsView({ fields, explanation, job, apiBase, preview, live =
   const [lit, setLit] = useState(true); // results lit, as the founder's chosen look; off, every colour is the legend's exactly (ADR-0063 amendment 2)
   const [thick, setThick] = useState(false); // the plate drawn thicker than it is, said on screen (ADR-0063 amendment 2)
   const [picked, setPicked] = useState<number | null>(null);
+  const [pointed, setPointed] = useState<number | null>(null); // the element of the ply's value the pointer is on in the graph
   const [readoutAt, setReadoutAt] = useState<ReadoutAt>(null);
   const pointer = useRef<{ x: number; y: number; t: number } | null>(null);
   const [highlight, setHighlight] = useState<number | null>(() => criticalElement(fields));
@@ -901,7 +902,10 @@ export function ResultsView({ fields, explanation, job, apiBase, preview, live =
   // grey under the jaws: the clamp's zero, not a result, and out of the legend's ends (ADR-0063 amendment 4)
   const legendNote = [values.held.length ? "grey: clamped in the grips" : "", thick ? `thickness ×${THICKNESS_SHOWN}` : ""].filter(Boolean).join(" · ");
   const legend = <Legend scale={colorScale} label={values.label} unit={values.unit} by={values.by} bands={contours} lit={lit} card={canvas !== null} note={legendNote} />;
-  // the field, and the ply, face and criterion it is read at: always in sight
+  const fieldWords = `${option.label.split(",")[0]}${option.perPly ? `, ply ${choice.ply}` : ""}`;
+  const earliest = answerOf(fields)?.earliest ?? null;
+  const peak = earliest ? { element: earliest.element, head: `${(100 * earliest.index).toFixed(1)} % of its strength used`, note: `Ply ${earliest.ply} (${earliest.angle}°), ${earliest.name}` } : null;
+  // the field, and the ply, face and criterion it is read at: under the first button, which says them
   const primary = (
     <>
       <label>Field
@@ -999,7 +1003,7 @@ export function ResultsView({ fields, explanation, job, apiBase, preview, live =
         <Scene nodes={fields.mesh.nodes} quads={fields.mesh.quads} thickness={(preview?.geometry.thickness ?? 1) * (thick ? THICKNESS_SHOWN : 1)} field={field}
           displacement={deformed ? fields.nodal.displacement : null} scale={scale} held={inputs.held} loads={inputs.loads} about={inputs.about} proposed={pending}
           highlight={highlight} picked={picked} emphasis={emphasis} palette={palette}
-          wireframe={wireframe} onPick={canvas ? pickOnModel : (element) => pick(element)} />
+          pointed={pointed} peak={canvas ? peak : null} wireframe={wireframe} onPick={canvas ? pickOnModel : (element) => pick(element)} />
         {canvas ? null : legend}
       </div>
       {canvas ? (
@@ -1009,7 +1013,7 @@ export function ResultsView({ fields, explanation, job, apiBase, preview, live =
                 the menu at the row's end; the key under them */}
             <div className="st-view">
               <StageTools>
-                <div className="st-picks" data-testid="field-controls">{primary}</div>
+                <ViewMenu label={fieldWords} name="Result" testId="field-menu" scene={false}><div className="st-picks" data-testid="field-controls">{primary}</div></ViewMenu>
                 <SceneTools />
                 <ViewMenu>{drawing}{hint}</ViewMenu>
               </StageTools>
@@ -1019,7 +1023,8 @@ export function ResultsView({ fields, explanation, job, apiBase, preview, live =
           <Slot name="answer">
             <AnswerShort fields={fields} onShow={show} details={canvas.details} onDetails={canvas.setDetails} />
           </Slot>
-          <Slot name="chart"><PlyPlot fields={fields} /></Slot>
+          <Slot name="chart"><PlyPlot fields={fields} ply={option.perPly ? choice.ply : null} onPoint={setPointed}
+            onPick={(element, ply) => { pick(element); setChoice((c) => ({ ...c, ply })); }} /></Slot>
           <StageHint>Drag to turn, scroll to zoom, click an element for its values</StageHint>
           <Slot name="over">{readoutCard}</Slot>
           <Slot name="details">

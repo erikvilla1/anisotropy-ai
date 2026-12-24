@@ -54,6 +54,7 @@ export function useNewestFromServer(apiBaseUrl: string, kind: Project["kind"], w
     asked.current = true;
     const controller = new AbortController();
     listProjects(apiBaseUrl, controller.signal).then((records) => {
+      if (controller.signal.aborted) return; // the engineer started typing: a browser may still finish reading an answer called off
       const found = records.map(projectOfRecord).find((p): p is Project => p !== null && p.kind === kind);
       if (found) onFound(found);
     }).catch(() => { /* no store, or no answer: the browser's project stands */ });

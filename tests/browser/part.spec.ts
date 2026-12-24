@@ -1279,7 +1279,7 @@ test("a solve's values by element colour the part in twelve bands, its legend to
 
   // a probe: the element under the pointer, its wall and its values, pointed at where the part fails first (its mark's place on the view)
   const frame = (await model.boundingBox())!;
-  const mark = await page.locator(".part-spot").first().evaluate((el) => (el as HTMLElement).style.transform.match(/-?[\d.]+/g)!.map(Number));
+  const mark = await page.locator(".part-model .ml-dot[data-tone=peak]").first().evaluate((el) => [Number(el.getAttribute("cx")), Number(el.getAttribute("cy"))]);
   await page.mouse.move(frame.x + mark[0] - 3, frame.y + mark[1] + 3);
   await page.mouse.move(frame.x + mark[0] - 2, frame.y + mark[1] + 2);
   await expect(page.getByTestId("part-field-probe")).toContainText(/^Element \d+ · W\d/);
@@ -1297,12 +1297,13 @@ test("a solve's values by element colour the part in twelve bands, its legend to
 
   // the plain mesh: no bands, no legend; and the edges can be put away
   await page.getByTestId("part-field-display").click();
-  await page.getByRole("menuitemradio", { name: "Mesh" }).click();
+  await page.getByRole("menuitemradio", { name: "Mesh", exact: true }).click();
   await expect(model).toHaveAttribute("data-field", "plain");
   await expect(page.getByTestId("part-field-legend")).toHaveCount(0);
-  await expect(page.getByTestId("part-field-edges")).toHaveAttribute("aria-pressed", "true");
+  await page.getByTestId("part-menu-layers").click();
+  await expect(page.getByTestId("part-field-edges")).toHaveAttribute("aria-checked", "true");
   await page.getByTestId("part-field-edges").click();
-  await expect(page.getByTestId("part-field-edges")).toHaveAttribute("aria-pressed", "false");
+  await expect(page.getByTestId("part-field-edges")).toHaveAttribute("aria-checked", "false");
   expect(errors).toEqual([]);
 });
 
@@ -1312,7 +1313,7 @@ test("a solve that kept no values by element is drawn as before, each wall in it
   await keptSolve(page, { ...ANGLE, field: undefined });
   await expect(page.getByTestId("part-legend")).toHaveAttribute("data-shows", "used");
   await expect(page.getByTestId("part-model")).toHaveAttribute("data-field", "");
-  await expect(page.getByTestId("part-field-tools")).toHaveCount(0);
+  await expect(page.getByTestId("part-field-display")).toHaveCount(0);
   expect(errors).toEqual([]);
 });
 

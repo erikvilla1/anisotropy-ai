@@ -9,6 +9,7 @@ import {
   type JointBasis, type JointCheck, type JointReport,
 } from "@/lib/joint";
 import { besideOf, cardMethod } from "@/lib/joint-card";
+import { columnWords, nearestColumn, nearestOn, type JointPlace } from "@/lib/joint-links";
 import { readSolidView } from "@/lib/joint-solid";
 import { shown, unitText } from "@/lib/repair";
 import { AnswerBasis } from "./answer-basis";
@@ -18,7 +19,8 @@ import { BondShear, JointSketch } from "./joint-answer-card";
 import { useJoint } from "./joint-context";
 import { EnvelopeChart, ShownTable, StationsTable, ThicknessChart } from "./joint-figures";
 import { JointSolid3D } from "./joint-solid-3d";
-import { StageTools, ToolGroup } from "./stage-tools";
+import { useHover, useModelMarks } from "./model-mark";
+import { StageMenu, StageTools, type MenuGroup } from "./stage-tools";
 
 /** How tall the graph in the band under the model is drawn. */
 const BAND = 164;
@@ -41,12 +43,16 @@ const HAND = "#e8e8e8", SOLID = CATEGORICAL[0];
 /** The bond's shear along the joint by hand and by the solid model (ADR-0231 amendment 5): the hand answer's curve where the page
  * holds it for the load the check was run at, and the solid's mean shear brick column by brick column. */
 function BesideChart({ check, report, strength }: { check: JointCheck; report: JointReport; strength?: number }) {
+  const { hover, picked, pick } = useModelMarks<unknown, unknown, JointPlace>();
+  const x = useHover(hover, (h) => h?.part.x ?? null) ?? picked?.part.x ?? null, on = x === null ? null : nearestColumn(check.report, x);
   const beside = besideOf(check, report);
   if (!beside) return null;
   const down = [...beside.hand, ...beside.solid].every((p) => p.y <= 0), up = (y: number) => (down ? -y : y); // one that shears one way is drawn upward
   const hand = beside.hand.map((p) => ({ x: p.x, y: up(p.y) }));
   return (
-    <CardPlot testId="joint-beside-chart" tall={BAND} unit={beside.unit} across={`${beside.length} along the bond`} bounds={beside.ends.map((x) => ({ x, label: shown(x, 3) }))}
+    <CardPlot testId="joint-beside-chart" tall={BAND} cursor={on ? { x: on.x, y: up(on.shear), said: columnWords(check.report, on).line } : null}
+      onCursor={(at) => { const next = at === null ? null : nearestColumn(check.report, at); if (hover.get()?.part.x !== next?.x) hover.set(next ? { part: { x: next.x } } : null); }}
+      onPick={(at) => { const next = nearestColumn(check.report, at); if (next) pick({ part: { x: next.x } }); }} unit={beside.unit} across={`${beside.length} along the bond`} bounds={beside.ends.map((x) => ({ x, label: shown(x, 3) }))}
       alt={`The bond's shear stress along the joint, in ${beside.unit}, by hand and as the solid model's mean through the bondline and across the width`}
       limit={typeof strength === "number" ? { value: strength, label: `adhesive yields, ${shown(strength, 6)} ${beside.unit}` } : null}
       series={[{ name: "By hand", color: HAND, dash: "6 5", points: hand }, { name: "3D model", color: SOLID, points: beside.solid.map((p) => ({ x: p.x, y: up(p.y) })) }]} />
@@ -109,7 +115,10 @@ function Answer({ answer, stale, problem, checked, basis: workedWith }: { answer
   const [wanted, setShow] = useState<typeof shows[number]["id"] | null>(null);
   useEffect(() => { setShow(null); }, [solid]); // a model just solved, or no longer this joint's
   const show = shows.some((s) => s.id === wanted) ? wanted! : shows[0].id;
-  const showing = shows.length > 1 ? <ToolGroup label="What the model area shows" value={show} onPick={setShow} testId="joint-shows" items={shows.map((s) => ({ ...s, testId: `joint-show-${s.id}` }))} /> : null;
+  // under More beside the solid model's own buttons; alone, a button that says what is shown
+  const others: MenuGroup | null = shows.length > 1 ? { label: "What the model area shows", items: shows.map((s) => ({ ...s, on: s.id === show, onPick: () => setShow(s.id), testId: `joint-show-${s.id}` })) } : null;
+  const { pick } = useModelMarks<unknown, unknown, JointPlace>();
+  useEffect(() => { pick(null); }, [answer, check, pick]); // a place is of the values it was picked in
   const beside = check?.report.beside ? "beside" as const : null;
   const [compared, setCompared] = useState(true);
   const together = beside !== null && compared;
@@ -121,9 +130,9 @@ function Answer({ answer, stale, problem, checked, basis: workedWith }: { answer
   const list = (lines: string[]) => <ul className="joint-check-words">{lines.map((line) => <li key={line}>{line}</li>)}</ul>;
   return (
     <div className="wing-stage joint-canvas" data-testid="joint-stage" data-state={stale ? "stale" : "current"} data-shows={show}>
-      {show === "solid" && solid && check ? <JointSolid3D view={solid} report={check.report} names={names} before={showing} /> : (
+      {show === "solid" && solid && check ? <JointSolid3D view={solid} report={check.report} names={names} more={others} /> : (
         <>
-          {showing ? <div className="st-over"><StageTools>{showing}</StageTools></div> : null}
+          {others ? <div className="st-over"><StageTools><StageMenu label={shows.find((s) => s.id === show)!.label} name="Shown" testId="joint-menu-more" groups={[others]} /></StageTools></div> : null}
           <div className="joint-show" data-fills={show === "joint"}>
             {show === "joint" ? <JointSketch joint={joint} report={report} tall={1.7} testId="joint-drawing" /> : null}
             {show === "strain" ? (

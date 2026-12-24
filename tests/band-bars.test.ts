@@ -6,15 +6,15 @@ import { laminateVerdict } from "../lib/laminate-chat";
 import type { PartMap, PartResult, PlyExtremes } from "../lib/studio-api";
 
 /** The graphs in the band under the model (ADR-0227 amendment 3): every bar is a number the answer already has. */
-const at = (value: number) => ({ value });
+const at = (value: number, element = 1) => ({ value, element });
 
 test("a ply's bars are its largest tension and compression, or its shear, and a way it has none of has no bar", () => {
   const plies = [
-    { ply: 1, angle: 45, S11: { tension: at(120), compression: at(-30) }, S22: { tension: at(8), compression: null }, S12: { largest: at(-41) } },
-    { ply: 2, angle: 0, S11: { tension: at(900), compression: null }, S22: { tension: null, compression: null }, S12: { largest: null } },
+    { ply: 1, angle: 45, S11: { tension: at(120, 7), compression: at(-30, 9) }, S22: { tension: at(8), compression: null }, S12: { largest: at(-41) } },
+    { ply: 2, angle: 0, S11: { tension: at(900, 12), compression: null }, S22: { tension: null, compression: null }, S12: { largest: null } },
   ];
   const extremes = { basis: "gauge", plies, overall: plies[1] } as unknown as PlyExtremes;
-  assert.deepEqual(plyBars(extremes, "along"), [{ ply: 1, angle: 45, values: [120, -30] }, { ply: 2, angle: 0, values: [900] }]);
+  assert.deepEqual(plyBars(extremes, "along"), [{ ply: 1, angle: 45, values: [120, -30], element: 7 }, { ply: 2, angle: 0, values: [900], element: 12 }]); // the element of the larger, marked on the model
   assert.deepEqual(plyBars(extremes, "across").map((p) => p.values), [[8], []]);
   assert.deepEqual(plyBars(extremes, "shear").map((p) => p.values), [[-41], []]);
 });
