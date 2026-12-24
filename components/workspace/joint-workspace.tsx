@@ -1,7 +1,7 @@
 "use client";
 
 import { JOINT_UNIT_WORDS } from "@/lib/joint";
-import { feaKind, workspace } from "@/lib/workspaces";
+import { feaKind, JOINT_CAD_HREF, workspace } from "@/lib/workspaces";
 import { CanvasShell } from "./canvas-shell";
 import { ConversationProvider, useConversation, useKeptWords } from "./conversation";
 import { JointAssistant } from "./joint-assistant";
@@ -23,7 +23,7 @@ export function JointWorkspace({ apiBaseUrl }: { apiBaseUrl: string }) {
 }
 
 function JointColumns({ apiBaseUrl }: { apiBaseUrl: string }) {
-  const { id } = useConversation();
+  const { id, href } = useConversation();
   const { title, setTitle, answer, checked, stale, joint } = useJoint();
   const keptWords = useKeptWords();
   return (
@@ -31,7 +31,7 @@ function JointColumns({ apiBaseUrl }: { apiBaseUrl: string }) {
       badge={!answer ? null : checked?.current && !stale ? "Solved" : "Worked by hand"}
       foot={JOINT_UNIT_WORDS[joint.units]}
       note={answer ? `Worked by hand on every change. ${keptWords}`.trim() : null}
-      views={{ here: "fea", current: id, apiBaseUrl }}
+      views={{ here: "fea", cad: href(JOINT_CAD_HREF), current: id, apiBaseUrl }}
       results={answer !== null}
       kind={`${workspace("fea").title} · ${feaKind("joint").title}`}
       title={<input type="text" aria-label="Joint name" value={title} placeholder="Untitled joint" onChange={(e) => setTitle(e.target.value)} data-testid="project-name" />}
