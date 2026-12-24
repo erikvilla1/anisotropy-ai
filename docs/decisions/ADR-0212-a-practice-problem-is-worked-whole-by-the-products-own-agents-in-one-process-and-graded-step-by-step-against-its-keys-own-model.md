@@ -164,3 +164,26 @@
 **Decision.** (b), under the founder's word of 2026-12-18 that the practice problems make no mistakes ("Make sure that the problems being solved make no mistakes and goes with software mission").
 
 **Evidence.** `api/tests/test_practice_bank.py::test_a_check_the_keys_own_model_fails_too_is_the_problems_not_the_attempts`. Practice tests: 40 passed. The shelf's key solve: displacement 1.0599, 1.0642, 1.0669 mm away from the force, 1.4 % left, failed; the attempt's solve is the same.
+
+## Amendment 11, 2026-12-24 (a plate's statement goes to its card first, as at the start box; not yet confirmed by the founder)
+
+**Context.** Since 2026-12-23 the start box reads a layered plate stated with its sizes into a card, and an engineer confirms the card before anything is set up (ADR-0233). The run still sent every such statement to the agents, the way the box took before the card. The page's own rule (`readsAsPlate`) sends 15 of the 17 problems scored so far to the card, so a score made without it would be a score of a way the box no longer takes first.
+
+**Options.**
+- (a) Keep scoring the agents' way and say so. Rejected: the score is meant to be of the product as it stands.
+- (b) Drive the live site in a browser. Rejected for now: it needs a signed-in account, and a rerun could not replay from the store.
+- (c) Follow the card, and stand the confirmed plate's solve and answers on the part's, which the run already does. Tried on 2026-12-24 and rejected: the part page does not answer the card's own questions ("What is the largest σ1?"), so the score would mark down a page the customer never sees.
+- (d) Chosen: follow the card, the plate's own run and the card's own answers, each with the product's own code.
+
+**Decision.** `practice-shown.ts` says whether a statement reads as a plate, and `Attempt._plate_card` works the card.
+- The statement is read by `statement_reader.make_reading`, through the answer store like every other request.
+- A choice the card leaves open is picked as the problem's owner would pick it: the pick whose plate is nearest the key's model (`card_ways`, `build_faults`). It is taken by code, so nothing of the key reaches a model, and the record lists it. What the card assumes is not touched: the grade finds it if it is wrong.
+- What is missing is said with the problem's next reply, and the statement is read again with it. It counts as a question asked.
+- The card is confirmed when nothing is open and it answers everything asked. Otherwise the statement is opened without it, and goes the way it went before, with the problem's replies untouched.
+- A confirmed plate is run by the command its page's job runs (`run_coupon.py`, `Tools.run_plate`), with its mesh study and its second solver. Its checks are the page's own (`readQa`), each under the name the scorer knows it by.
+- Each question the card lists is answered as `plan-card.tsx` answers it (`plateAnswer` in `practice-shown.ts`): the trust answer, a value read at a place from the stored result, an answer in words from the run's fact sheet, or the verdict beside its number. A place given in words and an answer in words are asked of the model through the answer store, with the API's own view, schema and guard.
+- For the grade of what was built, the same values are stated as a part by the fea package's own words (`part_as_plate`, through `scripts/practice-plate.py`). The holds the card puts at the corners against moving as a whole are left out of it. A plate's run works every criterion it has the strengths for, so the criterion built is the key's when the run worked it.
+
+**What the score does not cover.** The page's drawing of the plate and its pictures. Scores before and after this amendment are not comparable for a problem that goes to the card.
+
+**Evidence.** `api/tests/test_practice_run_card.py`, on a made-up plate: a card with nothing open is confirmed, run once and answered with no agent asked; a value the card reads at a place is read from the plate's own result; a run that fails ends there with its reason; a missing ply thickness is settled by the reply; an open choice is picked and recorded; a statement the card cannot answer whole, or that is about no plate, goes on as before with its replies; the plate's values are stated as a part. The fields a run keeps without its arrays gave the same checks, trust answer and answers as the whole file, compared on one real run of 2026-12-24. No evidence yet from a paid run.

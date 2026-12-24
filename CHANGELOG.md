@@ -5,6 +5,7 @@ Notable changes, newest first. Dates are YYYY-MM-DD. Engine versions follow `eng
 ## [Unreleased]
 
 ### Added
+- The practice run follows a plate's statement through its card at the start box, as a customer now does: read, its open choices picked, confirmed, run by the plate's own solve and answered as its page answers, or opened without it (ADR-0212 amendment 11, proposed).
 - A solved strip's page answers "what bending stiffness EI does the deflection imply?": the EI a beam of its length, supports and loads needs to deflect as much, with the formula and its values (ADR-0198 amendment 6, ADR-0172 amendment 21, proposed).
 - An edge a sentence names by its length ("bolted along one of its 80 mm ends") is held to that length: a step on an edge of another length is refused and planned again (ADR-0171 amendment 30, proposed).
 - Any bonded joint opens in CAD (ADR-0184 amendment 35, proposed): the joint in 3D with its sizes written on it, and a card where a size is changed with the bond's stress beside it. The change is shown first over the joint as it is; once it is used, the conversation says so and answers the last question again. "Show me in CAD" and "show it in FEA" change the view.
