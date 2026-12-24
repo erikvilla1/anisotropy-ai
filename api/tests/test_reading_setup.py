@@ -121,18 +121,18 @@ def in_a_ply(quote: str, ply: str, **at):
 @pytest.mark.parametrize(("quote", "ply", "at", "through"), [
     ("in the third ply", "third", {}, {"ply": 3}),
     ("in the third ply", "3", {}, {"ply": 3}),
-    ("in the 3rd ply, at z = 0.2 mm", "3rd", {"z": "0.2", "unit": "mm"}, {"ply": 3, "face": "top"}),
-    ("in the third ply at z = 0", "third", {"z": "0", "unit": "mm"}, {"ply": 3, "face": "bottom"}),
-    ("in the third ply at z = 0.05 mm", "third", {"z": "0.05", "unit": "mm"}, {"ply": 3, "z": 0.05}),
-    ("in the second ply from the top", "second", {}, {"ply": 3}),
-    ("on the top of the second ply from the top", "second from the top", {"face": "top"}, {"ply": 3, "face": "top"})])
+    ("inside the 3rd ply, z = 0.2 mm", "3rd", {"z": "0.2", "unit": "mm"}, {"ply": 3, "face": "top"}),
+    ("inside the third ply, z = 0", "third", {"z": "0", "unit": "mm"}, {"ply": 3, "face": "bottom"}),
+    ("inside the third ply, z = 0.05 mm", "third", {"z": "0.05", "unit": "mm"}, {"ply": 3, "z": 0.05}),
+    ("in the 2nd ply counted from the top", "second", {}, {"ply": 3}),
+    ("top of ply 2 counted from the top", "2nd from the top", {"face": "top"}, {"ply": 3, "face": "top"})])
 def test_a_ply_named_by_its_order_is_read_at_its_own_face(quote, ply, at, through):
     made = in_a_ply(quote, ply, **at)
     assert made.ready and made.answers[0]["read"]["place"]["through"] == through
 
 
 def test_a_height_outside_the_ply_it_is_said_to_be_in_and_a_ply_too_many_are_asked_about():
-    assert "not in ply 3" in str(in_a_ply("in the third ply at z = -0.3 mm", "third", z="-0.3", unit="mm").needs)
+    assert "not in ply 3" in str(in_a_ply("inside the third ply, z = -0.3 mm", "third", z="-0.3", unit="mm").needs)
     assert "the laminate has 4" in str(in_a_ply("in the sixth ply", "sixth").needs)
 
 
@@ -272,7 +272,7 @@ def test_a_hole_goes_to_the_middle_only_when_it_is_there():
         made = holed(words, at)
         assert made.ready and made.content["form"]["hole_diameter"] == "20", words
     away = holed("hole at (60, 50) mm", {"x": "60", "y": "50", "unit": "mm"})
-    assert away.content is None and away.cannot == ["The plate's page takes a hole at the middle of the plate, and this one is somewhere else."]
+    assert away.content is None and away.cannot == ["The plate's page takes a hole in the plate's own middle, and this one is somewhere else."]
 
 
 @pytest.mark.parametrize("count", ["two", "several"])

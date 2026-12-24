@@ -2409,7 +2409,7 @@
    "source": "made up for ADR-0232 amendment 3, 2026-12-24"
   },
   {
-   "ask": "A square plate, 200 mm by 200 mm, [0/90/90/0] with 0.2 mm plies and 0° along x, has a central circular hole of radius 15 mm. It carries Nx = 40 N/mm in tension. Find sigma_x at the edge of the hole. E1 = 135 GPa, E2 = 9 GPa, G12 = 4.8 GPa, v12 = 0.31.",
+   "ask": "A square plate, 200 mm by 200 mm, [0/90/90/0] with 0.2 mm plies and 0° along x, has a central circular hole of radius 15 mm. It carries Nx = 40 N/mm in tension. What is sigma_x on the hole's edge? E1 = 135 GPa, E2 = 9 GPa, G12 = 4.8 GPa, v12 = 0.31.",
    "kind": "change",
    "style": "plain",
    "page": "workspace",

@@ -108,7 +108,7 @@ class _Builder:
         if holes["count"] > 1:
             self.out.cannot.append(f"The plate's page takes one hole, and the statement has {holes['count']}.")
         elif any("other" in (at["x"], at["y"]) or [self._along(at, "x"), self._along(at, "y")] != [self.x / 2, self.y / 2] for at in holes["at"]):
-            self.out.cannot.append("The plate's page takes a hole at the middle of the plate, and this one is somewhere else.")
+            self.out.cannot.append("The plate's page takes a hole in the plate's own middle, and this one is somewhere else.")
 
     def plies(self) -> None:
         layup = self.setup["layup"]
@@ -458,7 +458,7 @@ class _Builder:
         return None if z is None else {"z": float(self.to(z, "length"))}
 
     def _z(self, text: str, unit_said: str) -> Decimal | None:
-        """A height as written, a length or a share of the thickness, from the middle of the thickness up."""
+        """A height as written, a length or a share of the thickness, measured up from mid-thickness."""
         whole = sum(self.thick, Decimal(0))
         share = _share(text)
         value = share * whole if share is not None else self._length(text, unit_said)

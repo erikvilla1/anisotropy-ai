@@ -330,9 +330,9 @@ class _Judge:
         if self.choices.get("hole_place") in ("center", "other"):
             said = self.setup["holes"]["at"][0] if holes else {"x": "", "y": "", "unit": ""}
             self.setup["holes"]["at"] = [{"unit": said["unit"], **{k: said[k].strip() or self.choices["hole_place"] for k in ("x", "y")}}]
-            shown.line("Hole at the middle of the plate" if self.choices["hole_place"] == "center" else "Hole away from the middle of the plate")
+            shown.line("Hole in the plate's middle" if self.choices["hole_place"] == "center" else "Hole away from the plate's middle")
         else:
-            shown.flag("hole_place", "The statement does not say where the hole is. Is it at the middle of the plate?", key="hole_place",
+            shown.flag("hole_place", "The statement does not say where the hole is. Is it in the plate's middle?", key="hole_place",
                        options=[("center", "At the middle"), ("other", "Somewhere else")])
 
     def _sides(self, found: dict, region: str | None, shown: Shown) -> None:
