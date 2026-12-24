@@ -32,7 +32,8 @@
    "quote": "the hand answer",
    "regions": [],
    "change": {
-    "asks": "peak"
+    "asks": "peak",
+    "form": "number"
    },
    "question": "What does the hand answer leave out?",
    "state": "planned",

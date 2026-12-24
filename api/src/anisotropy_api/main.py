@@ -5605,10 +5605,7 @@ def plan_a_joint(problem: JointPlanRequest, actor: Actor, request: Request, resp
     calls: list[ModelCall] = []
 
     def compute() -> PlanOutput:
-        try:
-            joint_from_dict(joint)
-        except (ValueError, TypeError, KeyError, AttributeError) as exc:
-            raise HTTPException(status_code=422, detail=str(exc) or exc.__class__.__name__) from exc
+        _read_joint(joint)
         return _plan_and_keep(request, actor, engine, problem.ask, kind="joint", project_id=None, base=joint_planner.joint_digest(joint),
                               make=lambda assistant: joint_planner.make_joint_plan(assistant, problem.ask, joint, calls), calls=calls,
                               specialist=joint_planner.SPECIALIST)
@@ -5656,11 +5653,13 @@ def approve_a_joint_plan(plan_id: uuid.UUID, approval: JointApproveRequest, acto
         except (ValueError, TypeError, KeyError, ArithmeticError, np.linalg.LinAlgError) as exc:  # the engine took it when the plan was made
             unsolvable = isinstance(exc, (ArithmeticError, np.linalg.LinAlgError))
             planner.stop_at(steps, described["n"] if described else 1, UNSOLVABLE_JOINT if unsolvable else str(exc) or exc.__class__.__name__)
-            report = joint_report(joint_from_dict(joint))
+            report = joint_report(joint_from_dict(joint)) if joint else None
         try:
             kept = update_plan(engine, plan.id, steps=steps, state=planner.plan_state(steps), updated_at=dt.datetime.now(dt.timezone.utc))
         except SQLAlchemyError as exc:
             raise _database_error(exc) from exc
+        if report is None:  # none was stated before it, so there is no joint to go back to
+            raise HTTPException(status_code=422, detail=next((step["note"] for step in steps if step.get("note")), UNSOLVABLE_JOINT))
         return JointApproveOutput(plan=_plan_output(request, engine, kept), joint=joint, report=report)
 
     return _deliver(request, response, actor, approval, compute, endpoint=JOINT_PLANS + "/{plan_id}/approve", recorded=_joint_approval_summary)
@@ -5703,6 +5702,9 @@ JOINT_REQUESTS = "/v1/workspace/joint-requests"
 
 
 def _read_joint(joint: dict[str, Any]) -> None:
+    """The table read by the engine, which refuses it in its words (422); an empty one is a joint not stated yet (ADR-0184 amendment 31)."""
+    if not joint:
+        return
     try:
         joint_from_dict(joint)
     except (ValueError, TypeError, KeyError, AttributeError) as exc:

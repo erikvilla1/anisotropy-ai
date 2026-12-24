@@ -195,7 +195,8 @@ def ask_readers(questions: list[dict[str, Any]], store: Store, spend: Spend, cli
         from anisotropy_api import joint_planner
 
         try:
-            joint_from_dict(dict(body["joint"]))
+            if body["joint"]:  # none is stated yet in a new conversation (amendment 31)
+                joint_from_dict(dict(body["joint"]))
         except (ValueError, TypeError, KeyError, AttributeError) as exc:
             raise RuntimeError(f"/v1/workspace/joint-plans would answer 422: {exc}") from exc
         made = joint_planner.make_joint_plan(app.state.assistant, body["ask"], dict(body["joint"]), [])

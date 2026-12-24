@@ -2611,7 +2611,8 @@ def repair_stated(repair: dict[str, Any]) -> None:
 
 class JointPlanRequest(PlanRequest):
     """An engineer's sentence on a bonded joint (ADR-0184 amendment 2) with the joint's table as the page holds it: a joint is not a kept
-    project, so the table comes with the sentence."""
+    project, so the table comes with the sentence. An empty table is a conversation where no joint is stated yet (amendment 31): the
+    sentence then states one, and what it leaves out is asked for."""
 
     joint: dict[str, Any]
 
@@ -2622,9 +2623,7 @@ class JointPlanRequest(PlanRequest):
 
 
 def _joint_held(joint: dict[str, Any]) -> None:
-    """A joint's table as the page sends it: not empty, and refused by its size before it is digested or read."""
-    if not joint:
-        raise ValueError("joint holds the joint's table as the page holds it; the object is empty")
+    """A joint's table as the page sends it, refused by its size before it is digested or read; empty where none is stated yet."""
     size = len(json.dumps(joint, ensure_ascii=False).encode("utf-8"))
     if size > VALUES_LIMIT_BYTES:
         raise ValueError(f"the joint is {size} bytes; a joint's table is far below {VALUES_LIMIT_BYTES}")

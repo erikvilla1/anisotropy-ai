@@ -1,0 +1,3592 @@
+{
+ "question": {
+  "plan": {
+   "id": "5d1f2c3a-7777-4888-9999-000000000001",
+   "kind": "joint",
+   "project": null,
+   "ask": "An aluminium strap is bonded to an aluminium plate over an overlap of 40 mm. Both are 3 mm thick, E = 70 GPa. The adhesive has a shear modulus of 800 MPa and yields at 35 MPa in shear. The load is 300 N/mm. What is the largest shear stress?",
+   "state": "question",
+   "steps": [],
+   "done": [],
+   "base": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+   "question": "What is the adhesive's thickness?",
+   "unread": [],
+   "reason": null,
+   "writer": "anthropic",
+   "model": "claude-opus-5-5",
+   "job": null,
+   "version": null,
+   "requests_left": 29,
+   "created_at": "2026-11-26T09:00:00+00:00",
+   "approved_at": null,
+   "withheld": false,
+   "run_id": "5d1f2c3a-7777-4888-9999-000000000002",
+   "cases": [],
+   "case": null
+  }
+ },
+ "stated": {
+  "plan": {
+   "id": "5d1f2c3a-7777-4888-9999-000000000003",
+   "kind": "joint",
+   "project": null,
+   "ask": "An aluminium strap is bonded to an aluminium plate over an overlap of 40 mm. Both are 3 mm thick, E = 70 GPa. The adhesive has a shear modulus of 800 MPa and yields at 35 MPa in shear. The load is 300 N/mm. What is the largest shear stress?. 0.2 mm",
+   "state": "proposed",
+   "steps": [
+    {
+     "n": 1,
+     "role": "Setup",
+     "tool": "describe",
+     "line": "State the joint: in mm-MPa (mm, MPa, N/mm); the load-out adherend: “aluminium strap”, 70 GPa (70000 MPa); the load-in adherend: “aluminium plate”, 70 GPa (70000 MPa); 1 step; step 1: 40 mm long, load-in 3 mm, load-out 3 mm; adhesive 1: shear modulus 800 MPa, shear strength 35 MPa, 0.2 mm thick; the load 300 N/mm",
+     "quote": "An aluminium strap is bonded to an aluminium plate over an overlap of 40 mm",
+     "regions": [],
+     "change": {
+      "action": "describe",
+      "stated": [
+       {
+        "path": "units",
+        "value": "mm-MPa",
+        "unit": null
+       },
+       {
+        "path": "adherends.load_out.name",
+        "value": "aluminium strap",
+        "unit": null
+       },
+       {
+        "path": "adherends.load_in.name",
+        "value": "aluminium plate",
+        "unit": null
+       },
+       {
+        "path": "adherends.load_in.modulus",
+        "value": 70.0,
+        "unit": "GPa"
+       },
+       {
+        "path": "adherends.load_out.modulus",
+        "value": 70.0,
+        "unit": "GPa"
+       },
+       {
+        "path": "steps.count",
+        "value": 1,
+        "unit": null
+       },
+       {
+        "path": "steps.1.length",
+        "value": 40.0,
+        "unit": "mm"
+       },
+       {
+        "path": "steps.1.load_in_thickness",
+        "value": 3.0,
+        "unit": "mm"
+       },
+       {
+        "path": "steps.1.load_out_thickness",
+        "value": 3.0,
+        "unit": "mm"
+       },
+       {
+        "path": "adhesives.1.shear_modulus",
+        "value": 800.0,
+        "unit": "MPa"
+       },
+       {
+        "path": "adhesives.1.shear_strength",
+        "value": 35.0,
+        "unit": "MPa"
+       },
+       {
+        "path": "applied.load",
+        "value": 300.0,
+        "unit": "N/mm"
+       },
+       {
+        "path": "adhesives.1.thickness",
+        "value": 0.2,
+        "unit": "mm"
+       }
+      ],
+      "whole": true
+     },
+     "question": null,
+     "state": "planned",
+     "note": null
+    },
+    {
+     "n": 2,
+     "role": "Report",
+     "tool": "answer",
+     "line": "Answer: what is the largest shear stress? (read as: the largest shear stress)",
+     "quote": "What is the largest shear stress?",
+     "regions": [],
+     "change": {
+      "asks": "peak",
+      "form": "number"
+     },
+     "question": "What is the largest shear stress?",
+     "state": "planned",
+     "note": null
+    }
+   ],
+   "done": [
+    "State the joint: in mm-MPa (mm, MPa, N/mm); the load-out adherend: “aluminium strap”, 70 GPa (70000 MPa); the load-in adherend: “aluminium plate”, 70 GPa (70000 MPa); 1 step; step 1: 40 mm long, load-in 3 mm, load-out 3 mm; adhesive 1: shear modulus 800 MPa, shear strength 35 MPa, 0.2 mm thick; the load 300 N/mm"
+   ],
+   "base": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+   "question": null,
+   "unread": [],
+   "reason": null,
+   "writer": "anthropic",
+   "model": "claude-opus-5-5",
+   "job": null,
+   "version": null,
+   "requests_left": 28,
+   "created_at": "2026-11-26T09:00:00+00:00",
+   "approved_at": null,
+   "withheld": false,
+   "run_id": "5d1f2c3a-7777-4888-9999-000000000004",
+   "cases": [],
+   "case": null
+  },
+  "approved": {
+   "plan": {
+    "id": "5d1f2c3a-7777-4888-9999-000000000003",
+    "kind": "joint",
+    "project": null,
+    "ask": "An aluminium strap is bonded to an aluminium plate over an overlap of 40 mm. Both are 3 mm thick, E = 70 GPa. The adhesive has a shear modulus of 800 MPa and yields at 35 MPa in shear. The load is 300 N/mm. What is the largest shear stress?. 0.2 mm",
+    "state": "running",
+    "steps": [
+     {
+      "n": 1,
+      "role": "Setup",
+      "tool": "describe",
+      "line": "State the joint: in mm-MPa (mm, MPa, N/mm); the load-out adherend: “aluminium strap”, 70 GPa (70000 MPa); the load-in adherend: “aluminium plate”, 70 GPa (70000 MPa); 1 step; step 1: 40 mm long, load-in 3 mm, load-out 3 mm; adhesive 1: shear modulus 800 MPa, shear strength 35 MPa, 0.2 mm thick; the load 300 N/mm",
+      "quote": "An aluminium strap is bonded to an aluminium plate over an overlap of 40 mm",
+      "regions": [],
+      "change": {
+       "whole": true,
+       "action": "describe",
+       "stated": [
+        {
+         "path": "units",
+         "unit": null,
+         "value": "mm-MPa"
+        },
+        {
+         "path": "adherends.load_out.name",
+         "unit": null,
+         "value": "aluminium strap"
+        },
+        {
+         "path": "adherends.load_in.name",
+         "unit": null,
+         "value": "aluminium plate"
+        },
+        {
+         "path": "adherends.load_in.modulus",
+         "unit": "GPa",
+         "value": 70.0
+        },
+        {
+         "path": "adherends.load_out.modulus",
+         "unit": "GPa",
+         "value": 70.0
+        },
+        {
+         "path": "steps.count",
+         "unit": null,
+         "value": 1
+        },
+        {
+         "path": "steps.1.length",
+         "unit": "mm",
+         "value": 40.0
+        },
+        {
+         "path": "steps.1.load_in_thickness",
+         "unit": "mm",
+         "value": 3.0
+        },
+        {
+         "path": "steps.1.load_out_thickness",
+         "unit": "mm",
+         "value": 3.0
+        },
+        {
+         "path": "adhesives.1.shear_modulus",
+         "unit": "MPa",
+         "value": 800.0
+        },
+        {
+         "path": "adhesives.1.shear_strength",
+         "unit": "MPa",
+         "value": 35.0
+        },
+        {
+         "path": "applied.load",
+         "unit": "N/mm",
+         "value": 300.0
+        },
+        {
+         "path": "adhesives.1.thickness",
+         "unit": "mm",
+         "value": 0.2
+        }
+       ]
+      },
+      "question": null,
+      "state": "done",
+      "note": null
+     },
+     {
+      "n": 2,
+      "role": "Report",
+      "tool": "answer",
+      "line": "Answer: what is the largest shear stress? (read as: the largest shear stress)",
+      "quote": "What is the largest shear stress?",
+      "regions": [],
+      "change": {
+       "asks": "peak",
+       "form": "number"
+      },
+      "question": "What is the largest shear stress?",
+      "state": "planned",
+      "note": null
+     }
+    ],
+    "done": [
+     "State the joint: in mm-MPa (mm, MPa, N/mm); the load-out adherend: “aluminium strap”, 70 GPa (70000 MPa); the load-in adherend: “aluminium plate”, 70 GPa (70000 MPa); 1 step; step 1: 40 mm long, load-in 3 mm, load-out 3 mm; adhesive 1: shear modulus 800 MPa, shear strength 35 MPa, 0.2 mm thick; the load 300 N/mm"
+    ],
+    "base": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+    "question": null,
+    "unread": [],
+    "reason": null,
+    "writer": "anthropic",
+    "model": "claude-opus-5-5",
+    "job": null,
+    "version": null,
+    "requests_left": 28,
+    "created_at": "2026-11-26T09:00:00+00:00",
+    "approved_at": "2026-11-26T09:00:00+00:00",
+    "withheld": false,
+    "run_id": null,
+    "cases": [],
+    "case": null
+   },
+   "joint": {
+    "units": "mm-MPa",
+    "adherends": {
+     "load_out": {
+      "name": "aluminium strap",
+      "modulus": 70000.0
+     },
+     "load_in": {
+      "name": "aluminium plate",
+      "modulus": 70000.0
+     }
+    },
+    "steps": [
+     {
+      "length": 40.0,
+      "load_in_thickness": 3.0,
+      "load_out_thickness": 3.0
+     }
+    ],
+    "adhesives": [
+     {
+      "shear_modulus": 800.0,
+      "shear_strength": 35.0,
+      "thickness": 0.2
+     }
+    ],
+    "applied": {
+     "load": 300.0
+    }
+   },
+   "report": {
+    "units": {
+     "force": "N/mm",
+     "stress": "MPa",
+     "length": "mm",
+     "modulus": "MPa"
+    },
+    "adherends": {
+     "load_in": "aluminium plate",
+     "load_out": "aluminium strap"
+    },
+    "length": 40.0,
+    "divisions": 1,
+    "axis": {
+     "from": "load_in",
+     "offset": 0.0
+    },
+    "width": null,
+    "total": null,
+    "adhesives": [
+     {
+      "name": null,
+      "at_load": {
+       "load": 300.0,
+       "peak_shear": {
+        "value": 29.30083137258865,
+        "step": 1,
+        "end": "start",
+        "x": 0.0,
+        "at": 0.0
+       },
+       "stations": [
+        {
+         "x": 0.0,
+         "at": 0.0,
+         "step": 1,
+         "fraction": 0.0,
+         "shear": 29.30083137258865
+        },
+        {
+         "x": 40.0,
+         "at": 40.0,
+         "step": 1,
+         "fraction": 1.0,
+         "shear": 29.30083137258865
+        }
+       ],
+       "boundaries": [
+        {
+         "x": 0.0,
+         "at": 0.0,
+         "load_in_force": 300.0,
+         "load_out_force": 0.0
+        },
+        {
+         "x": 40.0,
+         "at": 40.0,
+         "load_in_force": 0.0,
+         "load_out_force": 300.0
+        }
+       ],
+       "step_loads": [
+        {
+         "step": 1,
+         "load": 300.0,
+         "average_shear": 7.5,
+         "transfer_length": 5.123475382979798
+        }
+       ],
+       "places": [],
+       "curve": [
+        {
+         "x": 0.0,
+         "shear": 29.30083137258865,
+         "load_in_force": 300.0,
+         "load_out_force": 0.0
+        },
+        {
+         "x": 0.5555555555555556,
+         "shear": 26.292428837060417,
+         "load_in_force": 284.57254082634785,
+         "load_out_force": 15.427459173652169
+        },
+        {
+         "x": 1.1111111111111112,
+         "shear": 23.593470165999424,
+         "load_in_force": 270.7289082113809,
+         "load_out_force": 29.271091788619103
+        },
+        {
+         "x": 1.6666666666666665,
+         "shear": 21.172190465930562,
+         "load_in_force": 258.3061720887601,
+         "load_out_force": 41.693827911239914
+        },
+        {
+         "x": 2.2222222222222223,
+         "shear": 19.00009293452383,
+         "load_in_force": 247.15812536986434,
+         "load_out_force": 52.84187463013564
+        },
+        {
+         "x": 2.7777777777777777,
+         "shear": 17.051613472764902,
+         "load_in_force": 237.15356318658,
+         "load_out_force": 62.846436813420006
+        },
+        {
+         "x": 3.333333333333333,
+         "shear": 15.303819813033355,
+         "load_in_force": 228.1747386999412,
+         "load_out_force": 71.82526130005878
+        },
+        {
+         "x": 3.8888888888888893,
+         "shear": 13.736141622032493,
+         "load_in_force": 220.11597730054854,
+         "load_out_force": 79.88402269945145
+        },
+        {
+         "x": 4.444444444444445,
+         "shear": 12.330128402066917,
+         "load_in_force": 212.88243289085432,
+         "load_out_force": 87.11756710914571
+        },
+        {
+         "x": 5.0,
+         "shear": 11.069232341332158,
+         "load_in_force": 206.38897161160924,
+         "load_out_force": 93.61102838839075
+        },
+        {
+         "x": 5.555555555555555,
+         "shear": 9.93861355751292,
+         "load_in_force": 200.55916987469735,
+         "load_out_force": 99.44083012530267
+        },
+        {
+         "x": 6.111111111111112,
+         "shear": 8.924965442540683,
+         "load_in_force": 195.32441490988995,
+         "load_out_force": 104.67558509011005
+        },
+        {
+         "x": 6.666666666666666,
+         "shear": 8.016358052938156,
+         "load_in_force": 190.62309723957335,
+         "load_out_force": 109.37690276042666
+        },
+        {
+         "x": 7.222222222222222,
+         "shear": 7.202097702562271,
+         "load_in_force": 186.39988557742896,
+         "load_out_force": 113.60011442257102
+        },
+        {
+         "x": 7.777777777777779,
+         "shear": 6.47260110524864,
+         "load_in_force": 182.60507561712237,
+         "load_out_force": 117.39492438287762
+        },
+        {
+         "x": 8.333333333333334,
+         "shear": 5.81928258610251,
+         "load_in_force": 179.1940050466886,
+         "load_out_force": 120.80599495331141
+        },
+        {
+         "x": 8.88888888888889,
+         "shear": 5.234453033990572,
+         "load_in_force": 176.12652790373573,
+         "load_out_force": 123.87347209626428
+        },
+        {
+         "x": 9.444444444444445,
+         "shear": 4.7112294059736755,
+         "load_in_force": 173.36654208498666,
+         "load_out_force": 126.63345791501334
+        },
+        {
+         "x": 10.0,
+         "shear": 4.24345371860961,
+         "load_in_force": 170.88156444927097,
+         "load_out_force": 129.11843555072903
+        },
+        {
+         "x": 10.555555555555555,
+         "shear": 3.8256205727091714,
+         "load_in_force": 168.64234851321976,
+         "load_out_force": 131.35765148678024
+        },
+        {
+         "x": 11.11111111111111,
+         "shear": 3.4528123585615487,
+         "load_in_force": 166.62254024020442,
+         "load_out_force": 133.37745975979558
+        },
+        {
+         "x": 11.666666666666666,
+         "shear": 3.120641379038956,
+         "load_in_force": 164.7983678713905,
+         "load_out_force": 135.2016321286095
+        },
+        {
+         "x": 12.222222222222223,
+         "shear": 2.8251982094091073,
+         "load_in_force": 163.14836214843157,
+         "load_out_force": 136.85163785156843
+        },
+        {
+         "x": 12.777777777777779,
+         "shear": 2.563005686085969,
+         "load_in_force": 161.65310363501493,
+         "load_out_force": 138.34689636498507
+        },
+        {
+         "x": 13.333333333333332,
+         "shear": 2.3309779827978683,
+         "load_in_force": 160.29499416340815,
+         "load_out_force": 139.70500583659185
+        },
+        {
+         "x": 13.888888888888888,
+         "shear": 2.1263842925275447,
+         "load_in_force": 159.05804971608782,
+         "load_out_force": 140.94195028391218
+        },
+        {
+         "x": 14.444444444444445,
+         "shear": 1.9468166877854867,
+         "load_in_force": 157.92771230481014,
+         "load_out_force": 142.07228769518986
+        },
+        {
+         "x": 15.0,
+         "shear": 1.7901617809539592,
+         "load_in_force": 156.89067863306863,
+         "load_out_force": 143.10932136693137
+        },
+        {
+         "x": 15.555555555555557,
+         "shear": 1.654575851163421,
+         "load_in_force": 155.93474352541307,
+         "load_out_force": 144.06525647458693
+        },
+        {
+         "x": 16.11111111111111,
+         "shear": 1.5384631449617394,
+         "load_in_force": 155.04865628090116,
+         "load_out_force": 144.95134371909884
+        },
+        {
+         "x": 16.666666666666668,
+         "shear": 1.4404570953899045,
+         "load_in_force": 154.22198826006053,
+         "load_out_force": 145.77801173993947
+        },
+        {
+         "x": 17.22222222222222,
+         "shear": 1.3594042384256841,
+         "load_in_force": 153.4450101469505,
+         "load_out_force": 146.5549898530495
+        },
+        {
+         "x": 17.77777777777778,
+         "shear": 1.2943506375027554,
+         "load_in_force": 152.7085774417831,
+         "load_out_force": 147.2914225582169
+        },
+        {
+         "x": 18.333333333333332,
+         "shear": 1.2445306563312242,
+         "load_in_force": 152.00402283642873,
+         "load_out_force": 147.99597716357127
+        },
+        {
+         "x": 18.88888888888889,
+         "shear": 1.2093579478833227,
+         "load_in_force": 151.32305420614068,
+         "load_out_force": 148.67694579385932
+        },
+        {
+         "x": 19.444444444444443,
+         "shear": 1.1884185534908227,
+         "load_in_force": 150.6576570169312,
+         "load_out_force": 149.3423429830688
+        },
+        {
+         "x": 20.0,
+         "shear": 1.1814660308352682,
+         "load_in_force": 150.0,
+         "load_out_force": 150.0
+        },
+        {
+         "x": 20.555555555555557,
+         "shear": 1.1884185534908227,
+         "load_in_force": 149.3423429830688,
+         "load_out_force": 150.6576570169312
+        },
+        {
+         "x": 21.11111111111111,
+         "shear": 1.2093579478833227,
+         "load_in_force": 148.67694579385932,
+         "load_out_force": 151.32305420614068
+        },
+        {
+         "x": 21.666666666666668,
+         "shear": 1.2445306563312242,
+         "load_in_force": 147.99597716357127,
+         "load_out_force": 152.00402283642873
+        },
+        {
+         "x": 22.22222222222222,
+         "shear": 1.2943506375027554,
+         "load_in_force": 147.2914225582169,
+         "load_out_force": 152.7085774417831
+        },
+        {
+         "x": 22.77777777777778,
+         "shear": 1.3594042384256841,
+         "load_in_force": 146.5549898530495,
+         "load_out_force": 153.4450101469505
+        },
+        {
+         "x": 23.333333333333332,
+         "shear": 1.4404570953899036,
+         "load_in_force": 145.77801173993947,
+         "load_out_force": 154.22198826006053
+        },
+        {
+         "x": 23.88888888888889,
+         "shear": 1.5384631449617394,
+         "load_in_force": 144.95134371909884,
+         "load_out_force": 155.04865628090116
+        },
+        {
+         "x": 24.444444444444446,
+         "shear": 1.6545758511634217,
+         "load_in_force": 144.06525647458693,
+         "load_out_force": 155.93474352541307
+        },
+        {
+         "x": 25.0,
+         "shear": 1.7901617809539598,
+         "load_in_force": 143.10932136693137,
+         "load_out_force": 156.89067863306863
+        },
+        {
+         "x": 25.555555555555557,
+         "shear": 1.9468166877854887,
+         "load_in_force": 142.07228769518986,
+         "load_out_force": 157.92771230481014
+        },
+        {
+         "x": 26.11111111111111,
+         "shear": 2.1263842925275447,
+         "load_in_force": 140.94195028391218,
+         "load_out_force": 159.05804971608782
+        },
+        {
+         "x": 26.666666666666664,
+         "shear": 2.330977982797866,
+         "load_in_force": 139.70500583659185,
+         "load_out_force": 160.29499416340815
+        },
+        {
+         "x": 27.22222222222222,
+         "shear": 2.563005686085969,
+         "load_in_force": 138.34689636498507,
+         "load_out_force": 161.65310363501493
+        },
+        {
+         "x": 27.777777777777775,
+         "shear": 2.8251982094091073,
+         "load_in_force": 136.85163785156843,
+         "load_out_force": 163.14836214843157
+        },
+        {
+         "x": 28.333333333333336,
+         "shear": 3.120641379038956,
+         "load_in_force": 135.20163212860945,
+         "load_out_force": 164.79836787139055
+        },
+        {
+         "x": 28.88888888888889,
+         "shear": 3.4528123585615504,
+         "load_in_force": 133.37745975979558,
+         "load_out_force": 166.62254024020442
+        },
+        {
+         "x": 29.444444444444446,
+         "shear": 3.825620572709173,
+         "load_in_force": 131.3576514867802,
+         "load_out_force": 168.6423485132198
+        },
+        {
+         "x": 30.0,
+         "shear": 4.2434537186096115,
+         "load_in_force": 129.11843555072903,
+         "load_out_force": 170.88156444927097
+        },
+        {
+         "x": 30.555555555555557,
+         "shear": 4.711229405973677,
+         "load_in_force": 126.63345791501337,
+         "load_out_force": 173.36654208498663
+        },
+        {
+         "x": 31.111111111111114,
+         "shear": 5.234453033990575,
+         "load_in_force": 123.87347209626428,
+         "load_out_force": 176.12652790373573
+        },
+        {
+         "x": 31.666666666666668,
+         "shear": 5.819282586102513,
+         "load_in_force": 120.8059949533114,
+         "load_out_force": 179.1940050466886
+        },
+        {
+         "x": 32.22222222222222,
+         "shear": 6.47260110524864,
+         "load_in_force": 117.39492438287762,
+         "load_out_force": 182.60507561712237
+        },
+        {
+         "x": 32.77777777777777,
+         "shear": 7.202097702562268,
+         "load_in_force": 113.60011442257102,
+         "load_out_force": 186.39988557742896
+        },
+        {
+         "x": 33.333333333333336,
+         "shear": 8.016358052938154,
+         "load_in_force": 109.37690276042666,
+         "load_out_force": 190.62309723957335
+        },
+        {
+         "x": 33.888888888888886,
+         "shear": 8.924965442540673,
+         "load_in_force": 104.67558509011005,
+         "load_out_force": 195.32441490988995
+        },
+        {
+         "x": 34.44444444444444,
+         "shear": 9.93861355751292,
+         "load_in_force": 99.44083012530265,
+         "load_out_force": 200.55916987469735
+        },
+        {
+         "x": 35.0,
+         "shear": 11.069232341332162,
+         "load_in_force": 93.61102838839075,
+         "load_out_force": 206.38897161160924
+        },
+        {
+         "x": 35.55555555555556,
+         "shear": 12.330128402066917,
+         "load_in_force": 87.11756710914575,
+         "load_out_force": 212.88243289085426
+        },
+        {
+         "x": 36.111111111111114,
+         "shear": 13.736141622032502,
+         "load_in_force": 79.88402269945145,
+         "load_out_force": 220.11597730054854
+        },
+        {
+         "x": 36.666666666666664,
+         "shear": 15.303819813033355,
+         "load_in_force": 71.8252613000588,
+         "load_out_force": 228.1747386999412
+        },
+        {
+         "x": 37.22222222222223,
+         "shear": 17.051613472764906,
+         "load_in_force": 62.846436813420006,
+         "load_out_force": 237.15356318658
+        },
+        {
+         "x": 37.77777777777778,
+         "shear": 19.00009293452383,
+         "load_in_force": 52.841874630135656,
+         "load_out_force": 247.15812536986434
+        },
+        {
+         "x": 38.333333333333336,
+         "shear": 21.17219046593057,
+         "load_in_force": 41.69382791123987,
+         "load_out_force": 258.30617208876015
+        },
+        {
+         "x": 38.888888888888886,
+         "shear": 23.593470165999424,
+         "load_in_force": 29.271091788619117,
+         "load_out_force": 270.7289082113809
+        },
+        {
+         "x": 39.44444444444444,
+         "shear": 26.292428837060413,
+         "load_in_force": 15.427459173652052,
+         "load_out_force": 284.57254082634796
+        },
+        {
+         "x": 40.0,
+         "shear": 29.30083137258865,
+         "load_in_force": 0.0,
+         "load_out_force": 300.0
+        }
+       ]
+      },
+      "elastic_limit_load": 358.35160669955945,
+      "elastic_limit_total": null,
+      "reserve": {
+       "factor": 1.194505355665198,
+       "percent": 19.45053556651981,
+       "above": 58.35160669955943
+      },
+      "at_limit": {
+       "load": 358.35160669955945,
+       "peak_shear": {
+        "value": 35.0,
+        "step": 1,
+        "end": "start",
+        "x": 0.0,
+        "at": 0.0
+       },
+       "stations": [
+        {
+         "x": 0.0,
+         "at": 0.0,
+         "step": 1,
+         "fraction": 0.0,
+         "shear": 35.0
+        },
+        {
+         "x": 40.0,
+         "at": 40.0,
+         "step": 1,
+         "fraction": 1.0,
+         "shear": 35.0
+        }
+       ],
+       "boundaries": [
+        {
+         "x": 0.0,
+         "at": 0.0,
+         "load_in_force": 358.35160669955945,
+         "load_out_force": 0.0
+        },
+        {
+         "x": 40.0,
+         "at": 40.0,
+         "load_in_force": 0.0,
+         "load_out_force": 358.35160669955945
+        }
+       ],
+       "step_loads": [
+        {
+         "step": 1,
+         "load": 358.35160669955945,
+         "average_shear": 8.958790167488985,
+         "transfer_length": 5.123475382979798
+        }
+       ],
+       "places": [],
+       "curve": [
+        {
+         "x": 0.0,
+         "shear": 35.0,
+         "load_in_force": 358.35160669955945,
+         "load_out_force": 0.0
+        },
+        {
+         "x": 0.5555555555555556,
+         "shear": 31.406447059314765,
+         "load_in_force": 339.9234240923257,
+         "load_out_force": 18.428182607233705
+        },
+        {
+         "x": 1.1111111111111112,
+         "shear": 28.182526472013382,
+         "load_in_force": 323.3871307918863,
+         "load_out_force": 34.96447590767312
+        },
+        {
+         "x": 1.6666666666666665,
+         "shear": 25.2902949027177,
+         "load_in_force": 308.5481059614002,
+         "load_out_force": 49.8035007381592
+        },
+        {
+         "x": 2.2222222222222223,
+         "shear": 22.695712768425206,
+         "load_in_force": 295.23170445047344,
+         "load_out_force": 63.11990224908599
+        },
+        {
+         "x": 2.7777777777777777,
+         "shear": 20.368243615950522,
+         "load_in_force": 283.28120134145473,
+         "load_out_force": 75.07040535810467
+        },
+        {
+         "x": 3.333333333333333,
+         "shear": 18.280494728803514,
+         "load_in_force": 272.55594740458696,
+         "load_out_force": 85.79565929497252
+        },
+        {
+         "x": 3.8888888888888893,
+         "shear": 16.407894733693453,
+         "load_in_force": 262.9297137529844,
+         "load_out_force": 95.42189294657501
+        },
+        {
+         "x": 4.444444444444445,
+         "shear": 14.728404412308503,
+         "load_in_force": 254.28920621516258,
+         "load_out_force": 104.06240048439686
+        },
+        {
+         "x": 5.0,
+         "shear": 13.222257314823683,
+         "load_in_force": 246.53273194029978,
+         "load_out_force": 111.81887475925964
+        },
+        {
+         "x": 5.555555555555555,
+         "shear": 11.871727122335932,
+         "load_in_force": 239.5690025430922,
+         "load_out_force": 118.78260415646722
+        },
+        {
+         "x": 6.111111111111112,
+         "shear": 10.66091902024166,
+         "load_in_force": 233.3160597020348,
+         "load_out_force": 125.0355469975246
+        },
+        {
+         "x": 6.666666666666666,
+         "shear": 9.575582627164467,
+         "load_in_force": 227.7003105661582,
+         "load_out_force": 130.65129613340125
+        },
+        {
+         "x": 7.222222222222222,
+         "shear": 8.602944277734652,
+         "load_in_force": 222.65566161761902,
+         "load_out_force": 135.6959450819404
+        },
+        {
+         "x": 7.777777777777779,
+         "shear": 7.731556685303981,
+         "load_in_force": 218.12274079630117,
+         "load_out_force": 140.22886590325825
+        },
+        {
+         "x": 8.333333333333334,
+         "shear": 6.951164215228673,
+         "load_in_force": 214.04819873136606,
+         "load_out_force": 144.30340796819337
+        },
+        {
+         "x": 8.88888888888889,
+         "shear": 6.252582183079684,
+         "load_in_force": 210.38408085572829,
+         "load_out_force": 147.96752584383117
+        },
+        {
+         "x": 9.444444444444445,
+         "shear": 5.6275887572029255,
+         "load_in_force": 207.08726301367253,
+         "load_out_force": 151.2643436858869
+        },
+        {
+         "x": 10.0,
+         "shear": 5.0688281933965795,
+         "load_in_force": 204.11894391910187,
+         "load_out_force": 154.23266278045756
+        },
+        {
+         "x": 10.555555555555555,
+         "shear": 4.569724262844068,
+         "load_in_force": 201.44418849099787,
+         "load_out_force": 156.90741820856155
+        },
+        {
+         "x": 11.11111111111111,
+         "shear": 4.124402854408754,
+         "load_in_force": 199.03151669146416,
+         "load_out_force": 159.32009000809526
+        },
+        {
+         "x": 11.666666666666666,
+         "shear": 3.7276228403724625,
+         "load_in_force": 196.85253302725948,
+         "load_out_force": 161.49907367229994
+        },
+        {
+         "x": 12.222222222222223,
+         "shear": 3.3747143919549067,
+         "load_in_force": 194.88159235430678,
+         "load_out_force": 163.47001434525265
+        },
+        {
+         "x": 12.777777777777779,
+         "shear": 3.061524018630045,
+         "load_in_force": 193.09549805192663,
+         "load_out_force": 165.2561086476328
+        },
+        {
+         "x": 13.333333333333332,
+         "shear": 2.7843656843897135,
+         "load_in_force": 191.4732290145127,
+         "load_out_force": 166.87837768504673
+        },
+        {
+         "x": 13.888888888888888,
+         "shear": 2.5399774256265055,
+         "load_in_force": 189.99569224752824,
+         "load_out_force": 168.3559144520312
+        },
+        {
+         "x": 14.444444444444445,
+         "shear": 2.3254829600581455,
+         "load_in_force": 188.64549815604832,
+         "load_out_force": 169.7061085435111
+        },
+        {
+         "x": 15.0,
+         "shear": 2.1383578348566536,
+         "load_in_force": 187.40675588114792,
+         "load_out_force": 170.9448508184115
+        },
+        {
+         "x": 15.555555555555557,
+         "shear": 1.9763997155690103,
+         "load_in_force": 186.26488627538498,
+         "load_out_force": 172.08672042417444
+        },
+        {
+         "x": 16.11111111111111,
+         "shear": 1.8377024661503218,
+         "load_in_force": 185.2064503162289,
+         "load_out_force": 173.14515638333052
+        },
+        {
+         "x": 16.666666666666668,
+         "shear": 1.720633715049176,
+         "load_in_force": 184.2189909379776,
+         "load_out_force": 174.13261576158183
+        },
+        {
+         "x": 17.22222222222222,
+         "shear": 1.6238156433134496,
+         "load_in_force": 183.29088642063303,
+         "load_out_force": 175.0607202789264
+        },
+        {
+         "x": 17.77777777777778,
+         "shear": 1.5461087686057047,
+         "load_in_force": 182.41121361022354,
+         "load_out_force": 175.94039308933588
+        },
+        {
+         "x": 18.333333333333332,
+         "shear": 1.4865985342771713,
+         "load_in_force": 181.56961936076917,
+         "load_out_force": 176.78198733879026
+        },
+        {
+         "x": 18.88888888888889,
+         "shear": 1.4445845456629027,
+         "load_in_force": 180.75619868485012,
+         "load_out_force": 177.5954080147093
+        },
+        {
+         "x": 19.444444444444443,
+         "shear": 1.4195723269166753,
+         "load_in_force": 179.96137817869484,
+         "load_out_force": 178.39022852086458
+        },
+        {
+         "x": 20.0,
+         "shear": 1.4112675013692322,
+         "load_in_force": 179.17580334977973,
+         "load_out_force": 179.17580334977973
+        },
+        {
+         "x": 20.555555555555557,
+         "shear": 1.4195723269166753,
+         "load_in_force": 178.39022852086455,
+         "load_out_force": 179.96137817869487
+        },
+        {
+         "x": 21.11111111111111,
+         "shear": 1.4445845456629027,
+         "load_in_force": 177.5954080147093,
+         "load_out_force": 180.75619868485012
+        },
+        {
+         "x": 21.666666666666668,
+         "shear": 1.4865985342771713,
+         "load_in_force": 176.78198733879026,
+         "load_out_force": 181.56961936076917
+        },
+        {
+         "x": 22.22222222222222,
+         "shear": 1.5461087686057047,
+         "load_in_force": 175.94039308933586,
+         "load_out_force": 182.41121361022357
+        },
+        {
+         "x": 22.77777777777778,
+         "shear": 1.6238156433134496,
+         "load_in_force": 175.0607202789264,
+         "load_out_force": 183.29088642063303
+        },
+        {
+         "x": 23.333333333333332,
+         "shear": 1.7206337150491748,
+         "load_in_force": 174.13261576158183,
+         "load_out_force": 184.2189909379776
+        },
+        {
+         "x": 23.88888888888889,
+         "shear": 1.8377024661503218,
+         "load_in_force": 173.14515638333052,
+         "load_out_force": 185.2064503162289
+        },
+        {
+         "x": 24.444444444444446,
+         "shear": 1.976399715569011,
+         "load_in_force": 172.08672042417444,
+         "load_out_force": 186.26488627538498
+        },
+        {
+         "x": 25.0,
+         "shear": 2.138357834856654,
+         "load_in_force": 170.94485081841148,
+         "load_out_force": 187.40675588114794
+        },
+        {
+         "x": 25.555555555555557,
+         "shear": 2.325482960058148,
+         "load_in_force": 169.7061085435111,
+         "load_out_force": 188.64549815604832
+        },
+        {
+         "x": 26.11111111111111,
+         "shear": 2.5399774256265055,
+         "load_in_force": 168.3559144520312,
+         "load_out_force": 189.99569224752824
+        },
+        {
+         "x": 26.666666666666664,
+         "shear": 2.7843656843897113,
+         "load_in_force": 166.87837768504673,
+         "load_out_force": 191.4732290145127
+        },
+        {
+         "x": 27.22222222222222,
+         "shear": 3.061524018630045,
+         "load_in_force": 165.2561086476328,
+         "load_out_force": 193.09549805192663
+        },
+        {
+         "x": 27.777777777777775,
+         "shear": 3.3747143919549067,
+         "load_in_force": 163.47001434525262,
+         "load_out_force": 194.8815923543068
+        },
+        {
+         "x": 28.333333333333336,
+         "shear": 3.7276228403724625,
+         "load_in_force": 161.49907367229991,
+         "load_out_force": 196.8525330272595
+        },
+        {
+         "x": 28.88888888888889,
+         "shear": 4.124402854408756,
+         "load_in_force": 159.32009000809526,
+         "load_out_force": 199.03151669146416
+        },
+        {
+         "x": 29.444444444444446,
+         "shear": 4.56972426284407,
+         "load_in_force": 156.90741820856152,
+         "load_out_force": 201.4441884909979
+        },
+        {
+         "x": 30.0,
+         "shear": 5.068828193396581,
+         "load_in_force": 154.23266278045756,
+         "load_out_force": 204.11894391910187
+        },
+        {
+         "x": 30.555555555555557,
+         "shear": 5.627588757202928,
+         "load_in_force": 151.26434368588693,
+         "load_out_force": 207.0872630136725
+        },
+        {
+         "x": 31.111111111111114,
+         "shear": 6.252582183079687,
+         "load_in_force": 147.96752584383117,
+         "load_out_force": 210.38408085572829
+        },
+        {
+         "x": 31.666666666666668,
+         "shear": 6.951164215228676,
+         "load_in_force": 144.30340796819334,
+         "load_out_force": 214.04819873136609
+        },
+        {
+         "x": 32.22222222222222,
+         "shear": 7.731556685303981,
+         "load_in_force": 140.22886590325825,
+         "load_out_force": 218.12274079630117
+        },
+        {
+         "x": 32.77777777777777,
+         "shear": 8.602944277734649,
+         "load_in_force": 135.6959450819404,
+         "load_out_force": 222.65566161761902
+        },
+        {
+         "x": 33.333333333333336,
+         "shear": 9.575582627164463,
+         "load_in_force": 130.65129613340122,
+         "load_out_force": 227.7003105661582
+        },
+        {
+         "x": 33.888888888888886,
+         "shear": 10.66091902024165,
+         "load_in_force": 125.03554699752462,
+         "load_out_force": 233.3160597020348
+        },
+        {
+         "x": 34.44444444444444,
+         "shear": 11.871727122335932,
+         "load_in_force": 118.78260415646719,
+         "load_out_force": 239.56900254309224
+        },
+        {
+         "x": 35.0,
+         "shear": 13.222257314823688,
+         "load_in_force": 111.81887475925966,
+         "load_out_force": 246.53273194029975
+        },
+        {
+         "x": 35.55555555555556,
+         "shear": 14.728404412308503,
+         "load_in_force": 104.0624004843969,
+         "load_out_force": 254.28920621516252
+        },
+        {
+         "x": 36.111111111111114,
+         "shear": 16.407894733693464,
+         "load_in_force": 95.42189294657501,
+         "load_out_force": 262.9297137529844
+        },
+        {
+         "x": 36.666666666666664,
+         "shear": 18.280494728803514,
+         "load_in_force": 85.79565929497255,
+         "load_out_force": 272.5559474045869
+        },
+        {
+         "x": 37.22222222222223,
+         "shear": 20.36824361595053,
+         "load_in_force": 75.07040535810468,
+         "load_out_force": 283.28120134145473
+        },
+        {
+         "x": 37.77777777777778,
+         "shear": 22.695712768425206,
+         "load_in_force": 63.11990224908601,
+         "load_out_force": 295.23170445047344
+        },
+        {
+         "x": 38.333333333333336,
+         "shear": 25.29029490271771,
+         "load_in_force": 49.80350073815917,
+         "load_out_force": 308.54810596140027
+        },
+        {
+         "x": 38.888888888888886,
+         "shear": 28.182526472013382,
+         "load_in_force": 34.964475907673126,
+         "load_out_force": 323.3871307918863
+        },
+        {
+         "x": 39.44444444444444,
+         "shear": 31.40644705931476,
+         "load_in_force": 18.428182607233584,
+         "load_out_force": 339.92342409232583
+        },
+        {
+         "x": 40.0,
+         "shear": 35.0,
+         "load_in_force": 0.0,
+         "load_out_force": 358.35160669955945
+        }
+       ]
+      },
+      "above_lowest": null
+     }
+    ]
+   },
+   "run_id": "5d1f2c3a-7777-4888-9999-000000000005"
+  }
+ },
+ "changed": {
+  "plan": {
+   "id": "5d1f2c3a-7777-4888-9999-000000000006",
+   "kind": "joint",
+   "project": null,
+   "ask": "make the overlap 50 mm",
+   "state": "proposed",
+   "steps": [
+    {
+     "n": 1,
+     "role": "Setup",
+     "tool": "describe",
+     "line": "Describe the joint: step 1: 50 mm long",
+     "quote": "make the overlap 50 mm",
+     "regions": [],
+     "change": {
+      "action": "describe",
+      "stated": [
+       {
+        "path": "steps.1.length",
+        "value": 50.0,
+        "unit": "mm"
+       }
+      ],
+      "whole": false
+     },
+     "question": null,
+     "state": "planned",
+     "note": null
+    }
+   ],
+   "done": [
+    "Describe the joint: step 1: 50 mm long"
+   ],
+   "base": "22c9703a9b33029315af6f294aaa8b6e570dfcf5727fe0b7da8df398b855957a",
+   "question": null,
+   "unread": [],
+   "reason": null,
+   "writer": "anthropic",
+   "model": "claude-opus-5-5",
+   "job": null,
+   "version": null,
+   "requests_left": 27,
+   "created_at": "2026-11-26T09:00:00+00:00",
+   "approved_at": null,
+   "withheld": false,
+   "run_id": "5d1f2c3a-7777-4888-9999-000000000007",
+   "cases": [],
+   "case": null
+  },
+  "approved": {
+   "plan": {
+    "id": "5d1f2c3a-7777-4888-9999-000000000006",
+    "kind": "joint",
+    "project": null,
+    "ask": "make the overlap 50 mm",
+    "state": "done",
+    "steps": [
+     {
+      "n": 1,
+      "role": "Setup",
+      "tool": "describe",
+      "line": "Describe the joint: step 1: 50 mm long",
+      "quote": "make the overlap 50 mm",
+      "regions": [],
+      "change": {
+       "whole": false,
+       "action": "describe",
+       "stated": [
+        {
+         "path": "steps.1.length",
+         "unit": "mm",
+         "value": 50.0
+        }
+       ]
+      },
+      "question": null,
+      "state": "done",
+      "note": null
+     }
+    ],
+    "done": [
+     "Describe the joint: step 1: 50 mm long"
+    ],
+    "base": "22c9703a9b33029315af6f294aaa8b6e570dfcf5727fe0b7da8df398b855957a",
+    "question": null,
+    "unread": [],
+    "reason": null,
+    "writer": "anthropic",
+    "model": "claude-opus-5-5",
+    "job": null,
+    "version": null,
+    "requests_left": 27,
+    "created_at": "2026-11-26T09:00:00+00:00",
+    "approved_at": "2026-11-26T09:00:00+00:00",
+    "withheld": false,
+    "run_id": null,
+    "cases": [],
+    "case": null
+   },
+   "joint": {
+    "units": "mm-MPa",
+    "adherends": {
+     "load_out": {
+      "name": "aluminium strap",
+      "modulus": 70000.0
+     },
+     "load_in": {
+      "name": "aluminium plate",
+      "modulus": 70000.0
+     }
+    },
+    "steps": [
+     {
+      "length": 50.0,
+      "load_in_thickness": 3.0,
+      "load_out_thickness": 3.0
+     }
+    ],
+    "adhesives": [
+     {
+      "shear_modulus": 800.0,
+      "shear_strength": 35.0,
+      "thickness": 0.2
+     }
+    ],
+    "applied": {
+     "load": 300.0
+    }
+   },
+   "report": {
+    "units": {
+     "force": "N/mm",
+     "stress": "MPa",
+     "length": "mm",
+     "modulus": "MPa"
+    },
+    "adherends": {
+     "load_in": "aluminium plate",
+     "load_out": "aluminium strap"
+    },
+    "length": 50.0,
+    "divisions": 1,
+    "axis": {
+     "from": "load_in",
+     "offset": 0.0
+    },
+    "width": null,
+    "total": null,
+    "adhesives": [
+     {
+      "name": null,
+      "at_load": {
+       "load": 300.0,
+       "peak_shear": {
+        "value": 29.280385184781483,
+        "step": 1,
+        "end": "start",
+        "x": 0.0,
+        "at": 0.0
+       },
+       "stations": [
+        {
+         "x": 0.0,
+         "at": 0.0,
+         "step": 1,
+         "fraction": 0.0,
+         "shear": 29.280385184781483
+        },
+        {
+         "x": 50.0,
+         "at": 50.0,
+         "step": 1,
+         "fraction": 1.0,
+         "shear": 29.280385184781483
+        }
+       ],
+       "boundaries": [
+        {
+         "x": 0.0,
+         "at": 0.0,
+         "load_in_force": 300.0,
+         "load_out_force": 0.0
+        },
+        {
+         "x": 50.0,
+         "at": 50.0,
+         "load_in_force": 0.0,
+         "load_out_force": 300.0
+        }
+       ],
+       "step_loads": [
+        {
+         "step": 1,
+         "load": 300.0,
+         "average_shear": 6.0,
+         "transfer_length": 5.123475382979798
+        }
+       ],
+       "places": [],
+       "curve": [
+        {
+         "x": 0.0,
+         "shear": 29.280385184781483,
+         "load_in_force": 300.0,
+         "load_out_force": 0.0
+        },
+        {
+         "x": 0.6944444444444444,
+         "shear": 25.569344555223985,
+         "load_in_force": 280.98405872808735,
+         "load_out_force": 19.015941271912656
+        },
+        {
+         "x": 1.3888888888888888,
+         "shear": 22.32877192674642,
+         "load_in_force": 264.37818346901463,
+         "load_out_force": 35.621816530985335
+        },
+        {
+         "x": 2.0833333333333335,
+         "shear": 19.499041769113504,
+         "load_in_force": 249.8768312737851,
+         "load_out_force": 50.12316872621491
+        },
+        {
+         "x": 2.7777777777777777,
+         "shear": 17.028087925995628,
+         "load_in_force": 237.21318176436705,
+         "load_out_force": 62.78681823563295
+        },
+        {
+         "x": 3.472222222222222,
+         "shear": 14.870445613857925,
+         "load_in_force": 226.1542277215804,
+         "load_out_force": 73.84577227841959
+        },
+        {
+         "x": 4.166666666666667,
+         "shear": 12.986414884058986,
+         "load_in_force": 216.49648782460716,
+         "load_out_force": 83.50351217539286
+        },
+        {
+         "x": 4.861111111111111,
+         "shear": 11.34133015612184,
+         "load_in_force": 208.06226265786526,
+         "load_out_force": 91.93773734213472
+        },
+        {
+         "x": 5.555555555555555,
+         "shear": 9.904922381816192,
+         "load_in_force": 200.6963650969338,
+         "load_out_force": 99.30363490306621
+        },
+        {
+         "x": 6.25,
+         "shear": 8.650762104068807,
+         "load_in_force": 194.26326491364577,
+         "load_out_force": 105.73673508635423
+        },
+        {
+         "x": 6.944444444444444,
+         "shear": 7.555773163159129,
+         "load_in_force": 188.64459506196897,
+         "load_out_force": 111.35540493803101
+        },
+        {
+         "x": 7.638888888888889,
+         "shear": 6.599808102545151,
+         "load_in_force": 183.73697376110982,
+         "load_out_force": 116.26302623889019
+        },
+        {
+         "x": 8.333333333333334,
+         "shear": 5.765277461918338,
+         "load_in_force": 179.4501023028442,
+         "load_out_force": 120.5498976971558
+        },
+        {
+         "x": 9.027777777777779,
+         "shear": 5.036826136595117,
+         "load_in_force": 175.7051035833222,
+         "load_out_force": 124.29489641667782
+        },
+        {
+         "x": 9.722222222222221,
+         "shear": 4.401050848358154,
+         "load_in_force": 172.43307078884686,
+         "load_out_force": 127.56692921115314
+        },
+        {
+         "x": 10.416666666666666,
+         "shear": 3.8462535292985462,
+         "load_in_force": 169.5737995318962,
+         "load_out_force": 130.4262004681038
+        },
+        {
+         "x": 11.11111111111111,
+         "shear": 3.3622260809983358,
+         "load_in_force": 167.07468010908516,
+         "load_out_force": 132.92531989091484
+        },
+        {
+         "x": 11.805555555555557,
+         "shear": 2.9400625486889984,
+         "load_in_force": 164.88972949895722,
+         "load_out_force": 135.11027050104278
+        },
+        {
+         "x": 12.5,
+         "shear": 2.571995254448821,
+         "load_in_force": 162.97874528866663,
+         "load_out_force": 137.02125471133337
+        },
+        {
+         "x": 13.194444444444446,
+         "shear": 2.2512518743408236,
+         "load_in_force": 161.30656596206387,
+         "load_out_force": 138.69343403793613
+        },
+        {
+         "x": 13.888888888888888,
+         "shear": 1.9719308297550022,
+         "load_in_force": 159.8424239387155,
+         "load_out_force": 140.1575760612845
+        },
+        {
+         "x": 14.583333333333334,
+         "shear": 1.7288927001942032,
+         "load_in_force": 158.55937945997675,
+         "load_out_force": 141.44062054002325
+        },
+        {
+         "x": 15.277777777777779,
+         "shear": 1.517665659532664,
+         "load_in_force": 157.4338249057968,
+         "load_out_force": 142.5661750942032
+        },
+        {
+         "x": 15.972222222222225,
+         "shear": 1.334363195803705,
+         "load_in_force": 156.44505042183937,
+         "load_out_force": 143.55494957816063
+        },
+        {
+         "x": 16.666666666666668,
+         "shear": 1.1756126005862186,
+         "load_in_force": 155.57486286459314,
+         "load_out_force": 144.42513713540686
+        },
+        {
+         "x": 17.36111111111111,
+         "shear": 1.038492912216878,
+         "load_in_force": 154.80725105317936,
+         "load_out_force": 145.19274894682064
+        },
+        {
+         "x": 18.055555555555557,
+         "shear": 0.9204811710024245,
+         "load_in_force": 154.12809116859512,
+         "load_out_force": 145.87190883140488
+        },
+        {
+         "x": 18.750000000000004,
+         "shear": 0.819405997544643,
+         "load_in_force": 153.5248868798288,
+         "load_out_force": 146.4751131201712
+        },
+        {
+         "x": 19.444444444444443,
+         "shear": 0.7334076400335959,
+         "load_in_force": 152.98653941524913,
+         "load_out_force": 147.01346058475087
+        },
+        {
+         "x": 20.13888888888889,
+         "shear": 0.6609037553917347,
+         "load_in_force": 152.50314334865323,
+         "load_out_force": 147.49685665134677
+        },
+        {
+         "x": 20.833333333333332,
+         "shear": 0.6005602946525603,
+         "load_in_force": 152.06580434249994,
+         "load_out_force": 147.93419565750006
+        },
+        {
+         "x": 21.52777777777778,
+         "shear": 0.551266956873829,
+         "load_in_force": 151.6664754948604,
+         "load_out_force": 148.3335245051396
+        },
+        {
+         "x": 22.22222222222222,
+         "shear": 0.5121167599449423,
+         "load_in_force": 151.29780927892125,
+         "load_out_force": 148.70219072107875
+        },
+        {
+         "x": 22.916666666666668,
+         "shear": 0.4823893523977102,
+         "load_in_force": 150.95302235077213,
+         "load_out_force": 149.04697764922787
+        },
+        {
+         "x": 23.611111111111114,
+         "shear": 0.46153775916298967,
+         "load_in_force": 150.6257707379841,
+         "load_out_force": 149.3742292620159
+        },
+        {
+         "x": 24.305555555555557,
+         "shear": 0.44917831739923625,
+         "load_in_force": 150.3100331124865,
+         "load_out_force": 149.6899668875135
+        },
+        {
+         "x": 25.0,
+         "shear": 0.44508361721534084,
+         "load_in_force": 150.0,
+         "load_out_force": 150.0
+        },
+        {
+         "x": 25.694444444444446,
+         "shear": 0.44917831739923625,
+         "load_in_force": 149.6899668875135,
+         "load_out_force": 150.3100331124865
+        },
+        {
+         "x": 26.388888888888893,
+         "shear": 0.4615377591629894,
+         "load_in_force": 149.3742292620159,
+         "load_out_force": 150.6257707379841
+        },
+        {
+         "x": 27.083333333333332,
+         "shear": 0.4823893523977102,
+         "load_in_force": 149.04697764922787,
+         "load_out_force": 150.95302235077213
+        },
+        {
+         "x": 27.777777777777775,
+         "shear": 0.5121167599449421,
+         "load_in_force": 148.70219072107875,
+         "load_out_force": 151.29780927892125
+        },
+        {
+         "x": 28.472222222222225,
+         "shear": 0.551266956873829,
+         "load_in_force": 148.3335245051396,
+         "load_out_force": 151.6664754948604
+        },
+        {
+         "x": 29.166666666666668,
+         "shear": 0.6005602946525599,
+         "load_in_force": 147.93419565750006,
+         "load_out_force": 152.06580434249994
+        },
+        {
+         "x": 29.861111111111107,
+         "shear": 0.6609037553917345,
+         "load_in_force": 147.49685665134677,
+         "load_out_force": 152.50314334865323
+        },
+        {
+         "x": 30.555555555555557,
+         "shear": 0.7334076400335959,
+         "load_in_force": 147.01346058475087,
+         "load_out_force": 152.98653941524913
+        },
+        {
+         "x": 31.25,
+         "shear": 0.819405997544643,
+         "load_in_force": 146.4751131201712,
+         "load_out_force": 153.5248868798288
+        },
+        {
+         "x": 31.94444444444445,
+         "shear": 0.9204811710024252,
+         "load_in_force": 145.87190883140488,
+         "load_out_force": 154.12809116859512
+        },
+        {
+         "x": 32.63888888888889,
+         "shear": 1.038492912216878,
+         "load_in_force": 145.19274894682064,
+         "load_out_force": 154.80725105317936
+        },
+        {
+         "x": 33.333333333333336,
+         "shear": 1.1756126005862193,
+         "load_in_force": 144.42513713540686,
+         "load_out_force": 155.57486286459314
+        },
+        {
+         "x": 34.02777777777778,
+         "shear": 1.334363195803706,
+         "load_in_force": 143.55494957816063,
+         "load_out_force": 156.44505042183937
+        },
+        {
+         "x": 34.72222222222222,
+         "shear": 1.517665659532664,
+         "load_in_force": 142.5661750942032,
+         "load_out_force": 157.4338249057968
+        },
+        {
+         "x": 35.41666666666667,
+         "shear": 1.7288927001942038,
+         "load_in_force": 141.44062054002325,
+         "load_out_force": 158.55937945997675
+        },
+        {
+         "x": 36.111111111111114,
+         "shear": 1.9719308297550022,
+         "load_in_force": 140.1575760612845,
+         "load_out_force": 159.8424239387155
+        },
+        {
+         "x": 36.805555555555564,
+         "shear": 2.2512518743408267,
+         "load_in_force": 138.69343403793613,
+         "load_out_force": 161.30656596206387
+        },
+        {
+         "x": 37.50000000000001,
+         "shear": 2.5719952544488223,
+         "load_in_force": 137.02125471133337,
+         "load_out_force": 162.97874528866663
+        },
+        {
+         "x": 38.19444444444445,
+         "shear": 2.9400625486889993,
+         "load_in_force": 135.11027050104278,
+         "load_out_force": 164.88972949895722
+        },
+        {
+         "x": 38.888888888888886,
+         "shear": 3.3622260809983344,
+         "load_in_force": 132.92531989091484,
+         "load_out_force": 167.07468010908516
+        },
+        {
+         "x": 39.58333333333333,
+         "shear": 3.8462535292985436,
+         "load_in_force": 130.4262004681038,
+         "load_out_force": 169.5737995318962
+        },
+        {
+         "x": 40.27777777777778,
+         "shear": 4.401050848358154,
+         "load_in_force": 127.56692921115315,
+         "load_out_force": 172.43307078884683
+        },
+        {
+         "x": 40.97222222222222,
+         "shear": 5.036826136595117,
+         "load_in_force": 124.29489641667783,
+         "load_out_force": 175.70510358332217
+        },
+        {
+         "x": 41.666666666666664,
+         "shear": 5.765277461918332,
+         "load_in_force": 120.5498976971558,
+         "load_out_force": 179.4501023028442
+        },
+        {
+         "x": 42.361111111111114,
+         "shear": 6.599808102545151,
+         "load_in_force": 116.26302623889019,
+         "load_out_force": 183.73697376110982
+        },
+        {
+         "x": 43.05555555555556,
+         "shear": 7.5557731631591265,
+         "load_in_force": 111.35540493803101,
+         "load_out_force": 188.64459506196897
+        },
+        {
+         "x": 43.75,
+         "shear": 8.650762104068807,
+         "load_in_force": 105.73673508635423,
+         "load_out_force": 194.26326491364577
+        },
+        {
+         "x": 44.44444444444444,
+         "shear": 9.904922381816192,
+         "load_in_force": 99.30363490306621,
+         "load_out_force": 200.6963650969338
+        },
+        {
+         "x": 45.138888888888886,
+         "shear": 11.34133015612183,
+         "load_in_force": 91.93773734213472,
+         "load_out_force": 208.06226265786526
+        },
+        {
+         "x": 45.833333333333336,
+         "shear": 12.986414884058986,
+         "load_in_force": 83.50351217539291,
+         "load_out_force": 216.4964878246071
+        },
+        {
+         "x": 46.52777777777778,
+         "shear": 14.870445613857925,
+         "load_in_force": 73.84577227841957,
+         "load_out_force": 226.1542277215804
+        },
+        {
+         "x": 47.22222222222223,
+         "shear": 17.028087925995646,
+         "load_in_force": 62.786818235632964,
+         "load_out_force": 237.21318176436705
+        },
+        {
+         "x": 47.91666666666667,
+         "shear": 19.499041769113504,
+         "load_in_force": 50.12316872621491,
+         "load_out_force": 249.8768312737851
+        },
+        {
+         "x": 48.611111111111114,
+         "shear": 22.32877192674642,
+         "load_in_force": 35.62181653098535,
+         "load_out_force": 264.37818346901463
+        },
+        {
+         "x": 49.30555555555556,
+         "shear": 25.56934455522401,
+         "load_in_force": 19.01594127191254,
+         "load_out_force": 280.98405872808746
+        },
+        {
+         "x": 50.0,
+         "shear": 29.280385184781483,
+         "load_in_force": 0.0,
+         "load_out_force": 300.0
+        }
+       ]
+      },
+      "elastic_limit_load": 358.6018398916892,
+      "elastic_limit_total": null,
+      "reserve": {
+       "factor": 1.195339466305631,
+       "percent": 19.533946630563094,
+       "above": 58.601839891689245
+      },
+      "at_limit": {
+       "load": 358.6018398916893,
+       "peak_shear": {
+        "value": 35.0,
+        "step": 1,
+        "end": "start",
+        "x": 0.0,
+        "at": 0.0
+       },
+       "stations": [
+        {
+         "x": 0.0,
+         "at": 0.0,
+         "step": 1,
+         "fraction": 0.0,
+         "shear": 35.0
+        },
+        {
+         "x": 50.0,
+         "at": 50.0,
+         "step": 1,
+         "fraction": 1.0,
+         "shear": 35.0
+        }
+       ],
+       "boundaries": [
+        {
+         "x": 0.0,
+         "at": 0.0,
+         "load_in_force": 358.6018398916893,
+         "load_out_force": 0.0
+        },
+        {
+         "x": 50.0,
+         "at": 50.0,
+         "load_in_force": 0.0,
+         "load_out_force": 358.6018398916893
+        }
+       ],
+       "step_loads": [
+        {
+         "step": 1,
+         "load": 358.6018398916893,
+         "average_shear": 7.172036797833785,
+         "transfer_length": 5.123475382979798
+        }
+       ],
+       "places": [],
+       "curve": [
+        {
+         "x": 0.0,
+         "shear": 35.0,
+         "load_in_force": 358.6018398916893,
+         "load_out_force": 0.0
+        },
+        {
+         "x": 0.6944444444444444,
+         "shear": 30.56404667442623,
+         "load_in_force": 335.871334800422,
+         "load_out_force": 22.730505091267297
+        },
+        {
+         "x": 1.3888888888888888,
+         "shear": 26.690462318177218,
+         "load_in_force": 316.0216767307042,
+         "load_out_force": 42.58016316098511
+        },
+        {
+         "x": 2.0833333333333335,
+         "shear": 23.30797418176334,
+         "load_in_force": 298.68763813694846,
+         "load_out_force": 59.914201754740816
+        },
+        {
+         "x": 2.7777777777777777,
+         "shear": 20.354345533664972,
+         "load_in_force": 283.55027809087915,
+         "load_out_force": 75.05156180081015
+        },
+        {
+         "x": 3.472222222222222,
+         "shear": 17.775230523795845,
+         "load_in_force": 270.3310738674761,
+         "load_out_force": 88.27076602421323
+        },
+        {
+         "x": 4.166666666666667,
+         "shear": 15.52317423673457,
+         "load_in_force": 258.78679621330946,
+         "load_out_force": 99.81504367837985
+        },
+        {
+         "x": 4.861111111111111,
+         "shear": 13.55673953601464,
+         "load_in_force": 248.7050340037947,
+         "load_out_force": 109.8968058878946
+        },
+        {
+         "x": 5.555555555555555,
+         "shear": 11.839744633678865,
+         "load_in_force": 239.9002859444489,
+         "load_out_force": 118.70155394724038
+        },
+        {
+         "x": 6.25,
+         "shear": 10.340597356614584,
+         "load_in_force": 232.21054740466678,
+         "load_out_force": 126.39129248702254
+        },
+        {
+         "x": 6.944444444444444,
+         "shear": 9.031713860377042,
+         "load_in_force": 225.4943295828159,
+         "load_out_force": 133.1075103088734
+        },
+        {
+         "x": 7.638888888888889,
+         "shear": 7.8890110950159,
+         "load_in_force": 219.62805615621673,
+         "load_out_force": 138.97378373547255
+        },
+        {
+         "x": 8.333333333333334,
+         "shear": 6.891463684433347,
+         "load_in_force": 214.50378951517268,
+         "load_out_force": 144.09805037651662
+        },
+        {
+         "x": 9.027777777777779,
+         "shear": 6.02071706599186,
+         "load_in_force": 210.02724474446396,
+         "load_out_force": 148.57459514722532
+        },
+        {
+         "x": 9.722222222222221,
+         "shear": 5.26074977226038,
+         "load_in_force": 206.1160548101813,
+         "load_out_force": 152.485785081508
+        },
+        {
+         "x": 10.416666666666666,
+         "shear": 4.597578640987874,
+         "load_in_force": 202.6982550318749,
+         "load_out_force": 155.9035848598144
+        },
+        {
+         "x": 11.11111111111111,
+         "shear": 4.019001529259424,
+         "load_in_force": 199.71095895477788,
+         "load_out_force": 158.89088093691143
+        },
+        {
+         "x": 11.805555555555557,
+         "shear": 3.5143727978550805,
+         "load_in_force": 197.0992012585634,
+         "load_out_force": 161.5026386331259
+        },
+        {
+         "x": 12.5,
+         "shear": 3.074407434793469,
+         "load_in_force": 194.81492641251614,
+         "load_out_force": 163.78691347917314
+        },
+        {
+         "x": 13.194444444444446,
+         "shear": 2.6910102139941117,
+         "load_in_force": 192.8161044686875,
+         "load_out_force": 165.78573542300177
+        },
+        {
+         "x": 13.888888888888888,
+         "shear": 2.357126745630964,
+         "load_in_force": 191.0659577239026,
+         "load_out_force": 167.53588216778667
+        },
+        {
+         "x": 14.583333333333334,
+         "shear": 2.06661367754984,
+         "load_in_force": 189.53228402144063,
+         "load_out_force": 169.06955587024868
+        },
+        {
+         "x": 15.277777777777779,
+         "shear": 1.8141256594961581,
+         "load_in_force": 188.1868642413493,
+         "load_out_force": 170.41497565034
+        },
+        {
+         "x": 15.972222222222225,
+         "shear": 1.5950169903298768,
+         "load_in_force": 187.00494307739902,
+         "load_out_force": 171.5968968142903
+        },
+        {
+         "x": 16.666666666666668,
+         "shear": 1.4052561385669053,
+         "load_in_force": 185.9647735471345,
+         "load_out_force": 172.6370663445548
+        },
+        {
+         "x": 17.36111111111111,
+         "shear": 1.241351563451503,
+         "load_in_force": 185.04721685414924,
+         "load_out_force": 173.55462303754007
+        },
+        {
+         "x": 18.055555555555557,
+         "shear": 1.1002874716904203,
+         "load_in_force": 184.23539024017415,
+         "load_out_force": 174.36644965151515
+        },
+        {
+         "x": 18.750000000000004,
+         "shear": 0.9794683277926467,
+         "load_in_force": 183.51435634756697,
+         "load_out_force": 175.08748354412234
+        },
+        {
+         "x": 19.444444444444443,
+         "shear": 0.8766710970222309,
+         "load_in_force": 182.8708483765693,
+         "load_out_force": 175.73099151512
+        },
+        {
+         "x": 20.13888888888889,
+         "shear": 0.7900043422493436,
+         "load_in_force": 182.2930259803103,
+         "load_out_force": 176.30881391137902
+        },
+        {
+         "x": 20.833333333333332,
+         "shear": 0.7178734220943439,
+         "load_in_force": 181.7702574061004,
+         "load_out_force": 176.8315824855889
+        },
+        {
+         "x": 21.52777777777778,
+         "shear": 0.6589511500214921,
+         "load_in_force": 181.2929238744825,
+         "load_out_force": 177.3089160172068
+        },
+        {
+         "x": 22.22222222222222,
+         "shear": 0.6121533745187563,
+         "load_in_force": 180.8522425966769,
+         "load_out_force": 177.74959729501242
+        },
+        {
+         "x": 22.916666666666668,
+         "shear": 0.5766190310465978,
+         "load_in_force": 180.44010517399397,
+         "load_out_force": 178.16173471769534
+        },
+        {
+         "x": 23.611111111111114,
+         "shear": 0.551694298717785,
+         "load_in_force": 180.04892840581627,
+         "load_out_force": 178.55291148587304
+        },
+        {
+         "x": 24.305555555555557,
+         "shear": 0.5369205701960643,
+         "load_in_force": 179.67151476106136,
+         "load_out_force": 178.93032513062795
+        },
+        {
+         "x": 25.0,
+         "shear": 0.5320260134635653,
+         "load_in_force": 179.30091994584464,
+         "load_out_force": 179.30091994584464
+        },
+        {
+         "x": 25.694444444444446,
+         "shear": 0.5369205701960643,
+         "load_in_force": 178.93032513062798,
+         "load_out_force": 179.67151476106133
+        },
+        {
+         "x": 26.388888888888893,
+         "shear": 0.5516942987177845,
+         "load_in_force": 178.55291148587307,
+         "load_out_force": 180.04892840581624
+        },
+        {
+         "x": 27.083333333333332,
+         "shear": 0.5766190310465978,
+         "load_in_force": 178.16173471769537,
+         "load_out_force": 180.44010517399394
+        },
+        {
+         "x": 27.777777777777775,
+         "shear": 0.6121533745187561,
+         "load_in_force": 177.74959729501245,
+         "load_out_force": 180.85224259667686
+        },
+        {
+         "x": 28.472222222222225,
+         "shear": 0.6589511500214921,
+         "load_in_force": 177.30891601720683,
+         "load_out_force": 181.29292387448248
+        },
+        {
+         "x": 29.166666666666668,
+         "shear": 0.7178734220943435,
+         "load_in_force": 176.83158248558894,
+         "load_out_force": 181.77025740610037
+        },
+        {
+         "x": 29.861111111111107,
+         "shear": 0.7900043422493431,
+         "load_in_force": 176.30881391137902,
+         "load_out_force": 182.2930259803103
+        },
+        {
+         "x": 30.555555555555557,
+         "shear": 0.8766710970222309,
+         "load_in_force": 175.73099151512002,
+         "load_out_force": 182.87084837656928
+        },
+        {
+         "x": 31.25,
+         "shear": 0.9794683277926467,
+         "load_in_force": 175.08748354412236,
+         "load_out_force": 183.51435634756695
+        },
+        {
+         "x": 31.94444444444445,
+         "shear": 1.1002874716904212,
+         "load_in_force": 174.36644965151518,
+         "load_out_force": 184.23539024017413
+        },
+        {
+         "x": 32.63888888888889,
+         "shear": 1.241351563451503,
+         "load_in_force": 173.5546230375401,
+         "load_out_force": 185.0472168541492
+        },
+        {
+         "x": 33.333333333333336,
+         "shear": 1.405256138566906,
+         "load_in_force": 172.63706634455482,
+         "load_out_force": 185.96477354713448
+        },
+        {
+         "x": 34.02777777777778,
+         "shear": 1.595016990329878,
+         "load_in_force": 171.59689681429032,
+         "load_out_force": 187.004943077399
+        },
+        {
+         "x": 34.72222222222222,
+         "shear": 1.8141256594961581,
+         "load_in_force": 170.41497565034004,
+         "load_out_force": 188.18686424134927
+        },
+        {
+         "x": 35.41666666666667,
+         "shear": 2.0666136775498405,
+         "load_in_force": 169.06955587024868,
+         "load_out_force": 189.53228402144063
+        },
+        {
+         "x": 36.111111111111114,
+         "shear": 2.357126745630964,
+         "load_in_force": 167.5358821677867,
+         "load_out_force": 191.06595772390259
+        },
+        {
+         "x": 36.805555555555564,
+         "shear": 2.691010213994115,
+         "load_in_force": 165.7857354230018,
+         "load_out_force": 192.81610446868748
+        },
+        {
+         "x": 37.50000000000001,
+         "shear": 3.0744074347934705,
+         "load_in_force": 163.78691347917317,
+         "load_out_force": 194.81492641251612
+        },
+        {
+         "x": 38.19444444444445,
+         "shear": 3.5143727978550814,
+         "load_in_force": 161.50263863312594,
+         "load_out_force": 197.09920125856337
+        },
+        {
+         "x": 38.888888888888886,
+         "shear": 4.019001529259422,
+         "load_in_force": 158.89088093691146,
+         "load_out_force": 199.71095895477785
+        },
+        {
+         "x": 39.58333333333333,
+         "shear": 4.59757864098787,
+         "load_in_force": 155.90358485981443,
+         "load_out_force": 202.69825503187488
+        },
+        {
+         "x": 40.27777777777778,
+         "shear": 5.26074977226038,
+         "load_in_force": 152.48578508150806,
+         "load_out_force": 206.11605481018125
+        },
+        {
+         "x": 40.97222222222222,
+         "shear": 6.02071706599186,
+         "load_in_force": 148.57459514722538,
+         "load_out_force": 210.0272447444639
+        },
+        {
+         "x": 41.666666666666664,
+         "shear": 6.891463684433342,
+         "load_in_force": 144.09805037651665,
+         "load_out_force": 214.50378951517266
+        },
+        {
+         "x": 42.361111111111114,
+         "shear": 7.8890110950159,
+         "load_in_force": 138.97378373547258,
+         "load_out_force": 219.6280561562167
+        },
+        {
+         "x": 43.05555555555556,
+         "shear": 9.03171386037704,
+         "load_in_force": 133.10751030887343,
+         "load_out_force": 225.49432958281588
+        },
+        {
+         "x": 43.75,
+         "shear": 10.340597356614584,
+         "load_in_force": 126.39129248702255,
+         "load_out_force": 232.21054740466676
+        },
+        {
+         "x": 44.44444444444444,
+         "shear": 11.839744633678865,
+         "load_in_force": 118.7015539472404,
+         "load_out_force": 239.9002859444489
+        },
+        {
+         "x": 45.138888888888886,
+         "shear": 13.556739536014625,
+         "load_in_force": 109.89680588789462,
+         "load_out_force": 248.70503400379468
+        },
+        {
+         "x": 45.833333333333336,
+         "shear": 15.52317423673457,
+         "load_in_force": 99.81504367837994,
+         "load_out_force": 258.78679621330934
+        },
+        {
+         "x": 46.52777777777778,
+         "shear": 17.775230523795845,
+         "load_in_force": 88.27076602421323,
+         "load_out_force": 270.3310738674761
+        },
+        {
+         "x": 47.22222222222223,
+         "shear": 20.35434553366499,
+         "load_in_force": 75.05156180081022,
+         "load_out_force": 283.5502780908791
+        },
+        {
+         "x": 47.91666666666667,
+         "shear": 23.30797418176334,
+         "load_in_force": 59.914201754740844,
+         "load_out_force": 298.68763813694846
+        },
+        {
+         "x": 48.611111111111114,
+         "shear": 26.690462318177218,
+         "load_in_force": 42.58016316098516,
+         "load_out_force": 316.02167673070414
+        },
+        {
+         "x": 49.30555555555556,
+         "shear": 30.564046674426258,
+         "load_in_force": 22.730505091267172,
+         "load_out_force": 335.8713348004221
+        },
+        {
+         "x": 50.0,
+         "shear": 35.0,
+         "load_in_force": 0.0,
+         "load_out_force": 358.6018398916893
+        }
+       ]
+      },
+      "above_lowest": null
+     }
+    ]
+   },
+   "run_id": "5d1f2c3a-7777-4888-9999-000000000008"
+  }
+ },
+ "why": {
+  "plan": {
+   "id": "5d1f2c3a-7777-4888-9999-000000000009",
+   "kind": "joint",
+   "project": null,
+   "ask": "Why is the shear stress highest at the ends of the bond?",
+   "state": "proposed",
+   "steps": [
+    {
+     "n": 1,
+     "role": "Report",
+     "tool": "answer",
+     "line": "Answer: why is the shear stress highest at the ends of the bond? (read as: the largest shear stress)",
+     "quote": "Why is the shear stress highest at the ends of the bond?",
+     "regions": [],
+     "change": {
+      "asks": "peak",
+      "form": "explanation"
+     },
+     "question": "Why is the shear stress highest at the ends of the bond?",
+     "state": "planned",
+     "note": null
+    }
+   ],
+   "done": [],
+   "base": "9988bb90a6e883b14cd29c9a8de8b30e719b1fb138e8d084e474126e5177ff95",
+   "question": null,
+   "unread": [],
+   "reason": null,
+   "writer": "anthropic",
+   "model": "claude-opus-5-5",
+   "job": null,
+   "version": null,
+   "requests_left": 26,
+   "created_at": "2026-11-26T09:00:00+00:00",
+   "approved_at": null,
+   "withheld": false,
+   "run_id": "5d1f2c3a-7777-4888-9999-000000000010",
+   "cases": [],
+   "case": null
+  },
+  "approved": {
+   "plan": {
+    "id": "5d1f2c3a-7777-4888-9999-000000000009",
+    "kind": "joint",
+    "project": null,
+    "ask": "Why is the shear stress highest at the ends of the bond?",
+    "state": "running",
+    "steps": [
+     {
+      "n": 1,
+      "role": "Report",
+      "tool": "answer",
+      "line": "Answer: why is the shear stress highest at the ends of the bond? (read as: the largest shear stress)",
+      "quote": "Why is the shear stress highest at the ends of the bond?",
+      "regions": [],
+      "change": {
+       "asks": "peak",
+       "form": "explanation"
+      },
+      "question": "Why is the shear stress highest at the ends of the bond?",
+      "state": "planned",
+      "note": null
+     }
+    ],
+    "done": [],
+    "base": "9988bb90a6e883b14cd29c9a8de8b30e719b1fb138e8d084e474126e5177ff95",
+    "question": null,
+    "unread": [],
+    "reason": null,
+    "writer": "anthropic",
+    "model": "claude-opus-5-5",
+    "job": null,
+    "version": null,
+    "requests_left": 26,
+    "created_at": "2026-11-26T09:00:00+00:00",
+    "approved_at": "2026-11-26T09:00:00+00:00",
+    "withheld": false,
+    "run_id": null,
+    "cases": [],
+    "case": null
+   },
+   "joint": {
+    "units": "mm-MPa",
+    "adherends": {
+     "load_out": {
+      "name": "aluminium strap",
+      "modulus": 70000.0
+     },
+     "load_in": {
+      "name": "aluminium plate",
+      "modulus": 70000.0
+     }
+    },
+    "steps": [
+     {
+      "length": 50.0,
+      "load_in_thickness": 3.0,
+      "load_out_thickness": 3.0
+     }
+    ],
+    "adhesives": [
+     {
+      "shear_modulus": 800.0,
+      "shear_strength": 35.0,
+      "thickness": 0.2
+     }
+    ],
+    "applied": {
+     "load": 300.0
+    }
+   },
+   "report": {
+    "units": {
+     "force": "N/mm",
+     "stress": "MPa",
+     "length": "mm",
+     "modulus": "MPa"
+    },
+    "adherends": {
+     "load_in": "aluminium plate",
+     "load_out": "aluminium strap"
+    },
+    "length": 50.0,
+    "divisions": 1,
+    "axis": {
+     "from": "load_in",
+     "offset": 0.0
+    },
+    "width": null,
+    "total": null,
+    "adhesives": [
+     {
+      "name": null,
+      "at_load": {
+       "load": 300.0,
+       "peak_shear": {
+        "value": 29.280385184781483,
+        "step": 1,
+        "end": "start",
+        "x": 0.0,
+        "at": 0.0
+       },
+       "stations": [
+        {
+         "x": 0.0,
+         "at": 0.0,
+         "step": 1,
+         "fraction": 0.0,
+         "shear": 29.280385184781483
+        },
+        {
+         "x": 50.0,
+         "at": 50.0,
+         "step": 1,
+         "fraction": 1.0,
+         "shear": 29.280385184781483
+        }
+       ],
+       "boundaries": [
+        {
+         "x": 0.0,
+         "at": 0.0,
+         "load_in_force": 300.0,
+         "load_out_force": 0.0
+        },
+        {
+         "x": 50.0,
+         "at": 50.0,
+         "load_in_force": 0.0,
+         "load_out_force": 300.0
+        }
+       ],
+       "step_loads": [
+        {
+         "step": 1,
+         "load": 300.0,
+         "average_shear": 6.0,
+         "transfer_length": 5.123475382979798
+        }
+       ],
+       "places": [],
+       "curve": [
+        {
+         "x": 0.0,
+         "shear": 29.280385184781483,
+         "load_in_force": 300.0,
+         "load_out_force": 0.0
+        },
+        {
+         "x": 0.6944444444444444,
+         "shear": 25.569344555223985,
+         "load_in_force": 280.98405872808735,
+         "load_out_force": 19.015941271912656
+        },
+        {
+         "x": 1.3888888888888888,
+         "shear": 22.32877192674642,
+         "load_in_force": 264.37818346901463,
+         "load_out_force": 35.621816530985335
+        },
+        {
+         "x": 2.0833333333333335,
+         "shear": 19.499041769113504,
+         "load_in_force": 249.8768312737851,
+         "load_out_force": 50.12316872621491
+        },
+        {
+         "x": 2.7777777777777777,
+         "shear": 17.028087925995628,
+         "load_in_force": 237.21318176436705,
+         "load_out_force": 62.78681823563295
+        },
+        {
+         "x": 3.472222222222222,
+         "shear": 14.870445613857925,
+         "load_in_force": 226.1542277215804,
+         "load_out_force": 73.84577227841959
+        },
+        {
+         "x": 4.166666666666667,
+         "shear": 12.986414884058986,
+         "load_in_force": 216.49648782460716,
+         "load_out_force": 83.50351217539286
+        },
+        {
+         "x": 4.861111111111111,
+         "shear": 11.34133015612184,
+         "load_in_force": 208.06226265786526,
+         "load_out_force": 91.93773734213472
+        },
+        {
+         "x": 5.555555555555555,
+         "shear": 9.904922381816192,
+         "load_in_force": 200.6963650969338,
+         "load_out_force": 99.30363490306621
+        },
+        {
+         "x": 6.25,
+         "shear": 8.650762104068807,
+         "load_in_force": 194.26326491364577,
+         "load_out_force": 105.73673508635423
+        },
+        {
+         "x": 6.944444444444444,
+         "shear": 7.555773163159129,
+         "load_in_force": 188.64459506196897,
+         "load_out_force": 111.35540493803101
+        },
+        {
+         "x": 7.638888888888889,
+         "shear": 6.599808102545151,
+         "load_in_force": 183.73697376110982,
+         "load_out_force": 116.26302623889019
+        },
+        {
+         "x": 8.333333333333334,
+         "shear": 5.765277461918338,
+         "load_in_force": 179.4501023028442,
+         "load_out_force": 120.5498976971558
+        },
+        {
+         "x": 9.027777777777779,
+         "shear": 5.036826136595117,
+         "load_in_force": 175.7051035833222,
+         "load_out_force": 124.29489641667782
+        },
+        {
+         "x": 9.722222222222221,
+         "shear": 4.401050848358154,
+         "load_in_force": 172.43307078884686,
+         "load_out_force": 127.56692921115314
+        },
+        {
+         "x": 10.416666666666666,
+         "shear": 3.8462535292985462,
+         "load_in_force": 169.5737995318962,
+         "load_out_force": 130.4262004681038
+        },
+        {
+         "x": 11.11111111111111,
+         "shear": 3.3622260809983358,
+         "load_in_force": 167.07468010908516,
+         "load_out_force": 132.92531989091484
+        },
+        {
+         "x": 11.805555555555557,
+         "shear": 2.9400625486889984,
+         "load_in_force": 164.88972949895722,
+         "load_out_force": 135.11027050104278
+        },
+        {
+         "x": 12.5,
+         "shear": 2.571995254448821,
+         "load_in_force": 162.97874528866663,
+         "load_out_force": 137.02125471133337
+        },
+        {
+         "x": 13.194444444444446,
+         "shear": 2.2512518743408236,
+         "load_in_force": 161.30656596206387,
+         "load_out_force": 138.69343403793613
+        },
+        {
+         "x": 13.888888888888888,
+         "shear": 1.9719308297550022,
+         "load_in_force": 159.8424239387155,
+         "load_out_force": 140.1575760612845
+        },
+        {
+         "x": 14.583333333333334,
+         "shear": 1.7288927001942032,
+         "load_in_force": 158.55937945997675,
+         "load_out_force": 141.44062054002325
+        },
+        {
+         "x": 15.277777777777779,
+         "shear": 1.517665659532664,
+         "load_in_force": 157.4338249057968,
+         "load_out_force": 142.5661750942032
+        },
+        {
+         "x": 15.972222222222225,
+         "shear": 1.334363195803705,
+         "load_in_force": 156.44505042183937,
+         "load_out_force": 143.55494957816063
+        },
+        {
+         "x": 16.666666666666668,
+         "shear": 1.1756126005862186,
+         "load_in_force": 155.57486286459314,
+         "load_out_force": 144.42513713540686
+        },
+        {
+         "x": 17.36111111111111,
+         "shear": 1.038492912216878,
+         "load_in_force": 154.80725105317936,
+         "load_out_force": 145.19274894682064
+        },
+        {
+         "x": 18.055555555555557,
+         "shear": 0.9204811710024245,
+         "load_in_force": 154.12809116859512,
+         "load_out_force": 145.87190883140488
+        },
+        {
+         "x": 18.750000000000004,
+         "shear": 0.819405997544643,
+         "load_in_force": 153.5248868798288,
+         "load_out_force": 146.4751131201712
+        },
+        {
+         "x": 19.444444444444443,
+         "shear": 0.7334076400335959,
+         "load_in_force": 152.98653941524913,
+         "load_out_force": 147.01346058475087
+        },
+        {
+         "x": 20.13888888888889,
+         "shear": 0.6609037553917347,
+         "load_in_force": 152.50314334865323,
+         "load_out_force": 147.49685665134677
+        },
+        {
+         "x": 20.833333333333332,
+         "shear": 0.6005602946525603,
+         "load_in_force": 152.06580434249994,
+         "load_out_force": 147.93419565750006
+        },
+        {
+         "x": 21.52777777777778,
+         "shear": 0.551266956873829,
+         "load_in_force": 151.6664754948604,
+         "load_out_force": 148.3335245051396
+        },
+        {
+         "x": 22.22222222222222,
+         "shear": 0.5121167599449423,
+         "load_in_force": 151.29780927892125,
+         "load_out_force": 148.70219072107875
+        },
+        {
+         "x": 22.916666666666668,
+         "shear": 0.4823893523977102,
+         "load_in_force": 150.95302235077213,
+         "load_out_force": 149.04697764922787
+        },
+        {
+         "x": 23.611111111111114,
+         "shear": 0.46153775916298967,
+         "load_in_force": 150.6257707379841,
+         "load_out_force": 149.3742292620159
+        },
+        {
+         "x": 24.305555555555557,
+         "shear": 0.44917831739923625,
+         "load_in_force": 150.3100331124865,
+         "load_out_force": 149.6899668875135
+        },
+        {
+         "x": 25.0,
+         "shear": 0.44508361721534084,
+         "load_in_force": 150.0,
+         "load_out_force": 150.0
+        },
+        {
+         "x": 25.694444444444446,
+         "shear": 0.44917831739923625,
+         "load_in_force": 149.6899668875135,
+         "load_out_force": 150.3100331124865
+        },
+        {
+         "x": 26.388888888888893,
+         "shear": 0.4615377591629894,
+         "load_in_force": 149.3742292620159,
+         "load_out_force": 150.6257707379841
+        },
+        {
+         "x": 27.083333333333332,
+         "shear": 0.4823893523977102,
+         "load_in_force": 149.04697764922787,
+         "load_out_force": 150.95302235077213
+        },
+        {
+         "x": 27.777777777777775,
+         "shear": 0.5121167599449421,
+         "load_in_force": 148.70219072107875,
+         "load_out_force": 151.29780927892125
+        },
+        {
+         "x": 28.472222222222225,
+         "shear": 0.551266956873829,
+         "load_in_force": 148.3335245051396,
+         "load_out_force": 151.6664754948604
+        },
+        {
+         "x": 29.166666666666668,
+         "shear": 0.6005602946525599,
+         "load_in_force": 147.93419565750006,
+         "load_out_force": 152.06580434249994
+        },
+        {
+         "x": 29.861111111111107,
+         "shear": 0.6609037553917345,
+         "load_in_force": 147.49685665134677,
+         "load_out_force": 152.50314334865323
+        },
+        {
+         "x": 30.555555555555557,
+         "shear": 0.7334076400335959,
+         "load_in_force": 147.01346058475087,
+         "load_out_force": 152.98653941524913
+        },
+        {
+         "x": 31.25,
+         "shear": 0.819405997544643,
+         "load_in_force": 146.4751131201712,
+         "load_out_force": 153.5248868798288
+        },
+        {
+         "x": 31.94444444444445,
+         "shear": 0.9204811710024252,
+         "load_in_force": 145.87190883140488,
+         "load_out_force": 154.12809116859512
+        },
+        {
+         "x": 32.63888888888889,
+         "shear": 1.038492912216878,
+         "load_in_force": 145.19274894682064,
+         "load_out_force": 154.80725105317936
+        },
+        {
+         "x": 33.333333333333336,
+         "shear": 1.1756126005862193,
+         "load_in_force": 144.42513713540686,
+         "load_out_force": 155.57486286459314
+        },
+        {
+         "x": 34.02777777777778,
+         "shear": 1.334363195803706,
+         "load_in_force": 143.55494957816063,
+         "load_out_force": 156.44505042183937
+        },
+        {
+         "x": 34.72222222222222,
+         "shear": 1.517665659532664,
+         "load_in_force": 142.5661750942032,
+         "load_out_force": 157.4338249057968
+        },
+        {
+         "x": 35.41666666666667,
+         "shear": 1.7288927001942038,
+         "load_in_force": 141.44062054002325,
+         "load_out_force": 158.55937945997675
+        },
+        {
+         "x": 36.111111111111114,
+         "shear": 1.9719308297550022,
+         "load_in_force": 140.1575760612845,
+         "load_out_force": 159.8424239387155
+        },
+        {
+         "x": 36.805555555555564,
+         "shear": 2.2512518743408267,
+         "load_in_force": 138.69343403793613,
+         "load_out_force": 161.30656596206387
+        },
+        {
+         "x": 37.50000000000001,
+         "shear": 2.5719952544488223,
+         "load_in_force": 137.02125471133337,
+         "load_out_force": 162.97874528866663
+        },
+        {
+         "x": 38.19444444444445,
+         "shear": 2.9400625486889993,
+         "load_in_force": 135.11027050104278,
+         "load_out_force": 164.88972949895722
+        },
+        {
+         "x": 38.888888888888886,
+         "shear": 3.3622260809983344,
+         "load_in_force": 132.92531989091484,
+         "load_out_force": 167.07468010908516
+        },
+        {
+         "x": 39.58333333333333,
+         "shear": 3.8462535292985436,
+         "load_in_force": 130.4262004681038,
+         "load_out_force": 169.5737995318962
+        },
+        {
+         "x": 40.27777777777778,
+         "shear": 4.401050848358154,
+         "load_in_force": 127.56692921115315,
+         "load_out_force": 172.43307078884683
+        },
+        {
+         "x": 40.97222222222222,
+         "shear": 5.036826136595117,
+         "load_in_force": 124.29489641667783,
+         "load_out_force": 175.70510358332217
+        },
+        {
+         "x": 41.666666666666664,
+         "shear": 5.765277461918332,
+         "load_in_force": 120.5498976971558,
+         "load_out_force": 179.4501023028442
+        },
+        {
+         "x": 42.361111111111114,
+         "shear": 6.599808102545151,
+         "load_in_force": 116.26302623889019,
+         "load_out_force": 183.73697376110982
+        },
+        {
+         "x": 43.05555555555556,
+         "shear": 7.5557731631591265,
+         "load_in_force": 111.35540493803101,
+         "load_out_force": 188.64459506196897
+        },
+        {
+         "x": 43.75,
+         "shear": 8.650762104068807,
+         "load_in_force": 105.73673508635423,
+         "load_out_force": 194.26326491364577
+        },
+        {
+         "x": 44.44444444444444,
+         "shear": 9.904922381816192,
+         "load_in_force": 99.30363490306621,
+         "load_out_force": 200.6963650969338
+        },
+        {
+         "x": 45.138888888888886,
+         "shear": 11.34133015612183,
+         "load_in_force": 91.93773734213472,
+         "load_out_force": 208.06226265786526
+        },
+        {
+         "x": 45.833333333333336,
+         "shear": 12.986414884058986,
+         "load_in_force": 83.50351217539291,
+         "load_out_force": 216.4964878246071
+        },
+        {
+         "x": 46.52777777777778,
+         "shear": 14.870445613857925,
+         "load_in_force": 73.84577227841957,
+         "load_out_force": 226.1542277215804
+        },
+        {
+         "x": 47.22222222222223,
+         "shear": 17.028087925995646,
+         "load_in_force": 62.786818235632964,
+         "load_out_force": 237.21318176436705
+        },
+        {
+         "x": 47.91666666666667,
+         "shear": 19.499041769113504,
+         "load_in_force": 50.12316872621491,
+         "load_out_force": 249.8768312737851
+        },
+        {
+         "x": 48.611111111111114,
+         "shear": 22.32877192674642,
+         "load_in_force": 35.62181653098535,
+         "load_out_force": 264.37818346901463
+        },
+        {
+         "x": 49.30555555555556,
+         "shear": 25.56934455522401,
+         "load_in_force": 19.01594127191254,
+         "load_out_force": 280.98405872808746
+        },
+        {
+         "x": 50.0,
+         "shear": 29.280385184781483,
+         "load_in_force": 0.0,
+         "load_out_force": 300.0
+        }
+       ]
+      },
+      "elastic_limit_load": 358.6018398916892,
+      "elastic_limit_total": null,
+      "reserve": {
+       "factor": 1.195339466305631,
+       "percent": 19.533946630563094,
+       "above": 58.601839891689245
+      },
+      "at_limit": {
+       "load": 358.6018398916893,
+       "peak_shear": {
+        "value": 35.0,
+        "step": 1,
+        "end": "start",
+        "x": 0.0,
+        "at": 0.0
+       },
+       "stations": [
+        {
+         "x": 0.0,
+         "at": 0.0,
+         "step": 1,
+         "fraction": 0.0,
+         "shear": 35.0
+        },
+        {
+         "x": 50.0,
+         "at": 50.0,
+         "step": 1,
+         "fraction": 1.0,
+         "shear": 35.0
+        }
+       ],
+       "boundaries": [
+        {
+         "x": 0.0,
+         "at": 0.0,
+         "load_in_force": 358.6018398916893,
+         "load_out_force": 0.0
+        },
+        {
+         "x": 50.0,
+         "at": 50.0,
+         "load_in_force": 0.0,
+         "load_out_force": 358.6018398916893
+        }
+       ],
+       "step_loads": [
+        {
+         "step": 1,
+         "load": 358.6018398916893,
+         "average_shear": 7.172036797833785,
+         "transfer_length": 5.123475382979798
+        }
+       ],
+       "places": [],
+       "curve": [
+        {
+         "x": 0.0,
+         "shear": 35.0,
+         "load_in_force": 358.6018398916893,
+         "load_out_force": 0.0
+        },
+        {
+         "x": 0.6944444444444444,
+         "shear": 30.56404667442623,
+         "load_in_force": 335.871334800422,
+         "load_out_force": 22.730505091267297
+        },
+        {
+         "x": 1.3888888888888888,
+         "shear": 26.690462318177218,
+         "load_in_force": 316.0216767307042,
+         "load_out_force": 42.58016316098511
+        },
+        {
+         "x": 2.0833333333333335,
+         "shear": 23.30797418176334,
+         "load_in_force": 298.68763813694846,
+         "load_out_force": 59.914201754740816
+        },
+        {
+         "x": 2.7777777777777777,
+         "shear": 20.354345533664972,
+         "load_in_force": 283.55027809087915,
+         "load_out_force": 75.05156180081015
+        },
+        {
+         "x": 3.472222222222222,
+         "shear": 17.775230523795845,
+         "load_in_force": 270.3310738674761,
+         "load_out_force": 88.27076602421323
+        },
+        {
+         "x": 4.166666666666667,
+         "shear": 15.52317423673457,
+         "load_in_force": 258.78679621330946,
+         "load_out_force": 99.81504367837985
+        },
+        {
+         "x": 4.861111111111111,
+         "shear": 13.55673953601464,
+         "load_in_force": 248.7050340037947,
+         "load_out_force": 109.8968058878946
+        },
+        {
+         "x": 5.555555555555555,
+         "shear": 11.839744633678865,
+         "load_in_force": 239.9002859444489,
+         "load_out_force": 118.70155394724038
+        },
+        {
+         "x": 6.25,
+         "shear": 10.340597356614584,
+         "load_in_force": 232.21054740466678,
+         "load_out_force": 126.39129248702254
+        },
+        {
+         "x": 6.944444444444444,
+         "shear": 9.031713860377042,
+         "load_in_force": 225.4943295828159,
+         "load_out_force": 133.1075103088734
+        },
+        {
+         "x": 7.638888888888889,
+         "shear": 7.8890110950159,
+         "load_in_force": 219.62805615621673,
+         "load_out_force": 138.97378373547255
+        },
+        {
+         "x": 8.333333333333334,
+         "shear": 6.891463684433347,
+         "load_in_force": 214.50378951517268,
+         "load_out_force": 144.09805037651662
+        },
+        {
+         "x": 9.027777777777779,
+         "shear": 6.02071706599186,
+         "load_in_force": 210.02724474446396,
+         "load_out_force": 148.57459514722532
+        },
+        {
+         "x": 9.722222222222221,
+         "shear": 5.26074977226038,
+         "load_in_force": 206.1160548101813,
+         "load_out_force": 152.485785081508
+        },
+        {
+         "x": 10.416666666666666,
+         "shear": 4.597578640987874,
+         "load_in_force": 202.6982550318749,
+         "load_out_force": 155.9035848598144
+        },
+        {
+         "x": 11.11111111111111,
+         "shear": 4.019001529259424,
+         "load_in_force": 199.71095895477788,
+         "load_out_force": 158.89088093691143
+        },
+        {
+         "x": 11.805555555555557,
+         "shear": 3.5143727978550805,
+         "load_in_force": 197.0992012585634,
+         "load_out_force": 161.5026386331259
+        },
+        {
+         "x": 12.5,
+         "shear": 3.074407434793469,
+         "load_in_force": 194.81492641251614,
+         "load_out_force": 163.78691347917314
+        },
+        {
+         "x": 13.194444444444446,
+         "shear": 2.6910102139941117,
+         "load_in_force": 192.8161044686875,
+         "load_out_force": 165.78573542300177
+        },
+        {
+         "x": 13.888888888888888,
+         "shear": 2.357126745630964,
+         "load_in_force": 191.0659577239026,
+         "load_out_force": 167.53588216778667
+        },
+        {
+         "x": 14.583333333333334,
+         "shear": 2.06661367754984,
+         "load_in_force": 189.53228402144063,
+         "load_out_force": 169.06955587024868
+        },
+        {
+         "x": 15.277777777777779,
+         "shear": 1.8141256594961581,
+         "load_in_force": 188.1868642413493,
+         "load_out_force": 170.41497565034
+        },
+        {
+         "x": 15.972222222222225,
+         "shear": 1.5950169903298768,
+         "load_in_force": 187.00494307739902,
+         "load_out_force": 171.5968968142903
+        },
+        {
+         "x": 16.666666666666668,
+         "shear": 1.4052561385669053,
+         "load_in_force": 185.9647735471345,
+         "load_out_force": 172.6370663445548
+        },
+        {
+         "x": 17.36111111111111,
+         "shear": 1.241351563451503,
+         "load_in_force": 185.04721685414924,
+         "load_out_force": 173.55462303754007
+        },
+        {
+         "x": 18.055555555555557,
+         "shear": 1.1002874716904203,
+         "load_in_force": 184.23539024017415,
+         "load_out_force": 174.36644965151515
+        },
+        {
+         "x": 18.750000000000004,
+         "shear": 0.9794683277926467,
+         "load_in_force": 183.51435634756697,
+         "load_out_force": 175.08748354412234
+        },
+        {
+         "x": 19.444444444444443,
+         "shear": 0.8766710970222309,
+         "load_in_force": 182.8708483765693,
+         "load_out_force": 175.73099151512
+        },
+        {
+         "x": 20.13888888888889,
+         "shear": 0.7900043422493436,
+         "load_in_force": 182.2930259803103,
+         "load_out_force": 176.30881391137902
+        },
+        {
+         "x": 20.833333333333332,
+         "shear": 0.7178734220943439,
+         "load_in_force": 181.7702574061004,
+         "load_out_force": 176.8315824855889
+        },
+        {
+         "x": 21.52777777777778,
+         "shear": 0.6589511500214921,
+         "load_in_force": 181.2929238744825,
+         "load_out_force": 177.3089160172068
+        },
+        {
+         "x": 22.22222222222222,
+         "shear": 0.6121533745187563,
+         "load_in_force": 180.8522425966769,
+         "load_out_force": 177.74959729501242
+        },
+        {
+         "x": 22.916666666666668,
+         "shear": 0.5766190310465978,
+         "load_in_force": 180.44010517399397,
+         "load_out_force": 178.16173471769534
+        },
+        {
+         "x": 23.611111111111114,
+         "shear": 0.551694298717785,
+         "load_in_force": 180.04892840581627,
+         "load_out_force": 178.55291148587304
+        },
+        {
+         "x": 24.305555555555557,
+         "shear": 0.5369205701960643,
+         "load_in_force": 179.67151476106136,
+         "load_out_force": 178.93032513062795
+        },
+        {
+         "x": 25.0,
+         "shear": 0.5320260134635653,
+         "load_in_force": 179.30091994584464,
+         "load_out_force": 179.30091994584464
+        },
+        {
+         "x": 25.694444444444446,
+         "shear": 0.5369205701960643,
+         "load_in_force": 178.93032513062798,
+         "load_out_force": 179.67151476106133
+        },
+        {
+         "x": 26.388888888888893,
+         "shear": 0.5516942987177845,
+         "load_in_force": 178.55291148587307,
+         "load_out_force": 180.04892840581624
+        },
+        {
+         "x": 27.083333333333332,
+         "shear": 0.5766190310465978,
+         "load_in_force": 178.16173471769537,
+         "load_out_force": 180.44010517399394
+        },
+        {
+         "x": 27.777777777777775,
+         "shear": 0.6121533745187561,
+         "load_in_force": 177.74959729501245,
+         "load_out_force": 180.85224259667686
+        },
+        {
+         "x": 28.472222222222225,
+         "shear": 0.6589511500214921,
+         "load_in_force": 177.30891601720683,
+         "load_out_force": 181.29292387448248
+        },
+        {
+         "x": 29.166666666666668,
+         "shear": 0.7178734220943435,
+         "load_in_force": 176.83158248558894,
+         "load_out_force": 181.77025740610037
+        },
+        {
+         "x": 29.861111111111107,
+         "shear": 0.7900043422493431,
+         "load_in_force": 176.30881391137902,
+         "load_out_force": 182.2930259803103
+        },
+        {
+         "x": 30.555555555555557,
+         "shear": 0.8766710970222309,
+         "load_in_force": 175.73099151512002,
+         "load_out_force": 182.87084837656928
+        },
+        {
+         "x": 31.25,
+         "shear": 0.9794683277926467,
+         "load_in_force": 175.08748354412236,
+         "load_out_force": 183.51435634756695
+        },
+        {
+         "x": 31.94444444444445,
+         "shear": 1.1002874716904212,
+         "load_in_force": 174.36644965151518,
+         "load_out_force": 184.23539024017413
+        },
+        {
+         "x": 32.63888888888889,
+         "shear": 1.241351563451503,
+         "load_in_force": 173.5546230375401,
+         "load_out_force": 185.0472168541492
+        },
+        {
+         "x": 33.333333333333336,
+         "shear": 1.405256138566906,
+         "load_in_force": 172.63706634455482,
+         "load_out_force": 185.96477354713448
+        },
+        {
+         "x": 34.02777777777778,
+         "shear": 1.595016990329878,
+         "load_in_force": 171.59689681429032,
+         "load_out_force": 187.004943077399
+        },
+        {
+         "x": 34.72222222222222,
+         "shear": 1.8141256594961581,
+         "load_in_force": 170.41497565034004,
+         "load_out_force": 188.18686424134927
+        },
+        {
+         "x": 35.41666666666667,
+         "shear": 2.0666136775498405,
+         "load_in_force": 169.06955587024868,
+         "load_out_force": 189.53228402144063
+        },
+        {
+         "x": 36.111111111111114,
+         "shear": 2.357126745630964,
+         "load_in_force": 167.5358821677867,
+         "load_out_force": 191.06595772390259
+        },
+        {
+         "x": 36.805555555555564,
+         "shear": 2.691010213994115,
+         "load_in_force": 165.7857354230018,
+         "load_out_force": 192.81610446868748
+        },
+        {
+         "x": 37.50000000000001,
+         "shear": 3.0744074347934705,
+         "load_in_force": 163.78691347917317,
+         "load_out_force": 194.81492641251612
+        },
+        {
+         "x": 38.19444444444445,
+         "shear": 3.5143727978550814,
+         "load_in_force": 161.50263863312594,
+         "load_out_force": 197.09920125856337
+        },
+        {
+         "x": 38.888888888888886,
+         "shear": 4.019001529259422,
+         "load_in_force": 158.89088093691146,
+         "load_out_force": 199.71095895477785
+        },
+        {
+         "x": 39.58333333333333,
+         "shear": 4.59757864098787,
+         "load_in_force": 155.90358485981443,
+         "load_out_force": 202.69825503187488
+        },
+        {
+         "x": 40.27777777777778,
+         "shear": 5.26074977226038,
+         "load_in_force": 152.48578508150806,
+         "load_out_force": 206.11605481018125
+        },
+        {
+         "x": 40.97222222222222,
+         "shear": 6.02071706599186,
+         "load_in_force": 148.57459514722538,
+         "load_out_force": 210.0272447444639
+        },
+        {
+         "x": 41.666666666666664,
+         "shear": 6.891463684433342,
+         "load_in_force": 144.09805037651665,
+         "load_out_force": 214.50378951517266
+        },
+        {
+         "x": 42.361111111111114,
+         "shear": 7.8890110950159,
+         "load_in_force": 138.97378373547258,
+         "load_out_force": 219.6280561562167
+        },
+        {
+         "x": 43.05555555555556,
+         "shear": 9.03171386037704,
+         "load_in_force": 133.10751030887343,
+         "load_out_force": 225.49432958281588
+        },
+        {
+         "x": 43.75,
+         "shear": 10.340597356614584,
+         "load_in_force": 126.39129248702255,
+         "load_out_force": 232.21054740466676
+        },
+        {
+         "x": 44.44444444444444,
+         "shear": 11.839744633678865,
+         "load_in_force": 118.7015539472404,
+         "load_out_force": 239.9002859444489
+        },
+        {
+         "x": 45.138888888888886,
+         "shear": 13.556739536014625,
+         "load_in_force": 109.89680588789462,
+         "load_out_force": 248.70503400379468
+        },
+        {
+         "x": 45.833333333333336,
+         "shear": 15.52317423673457,
+         "load_in_force": 99.81504367837994,
+         "load_out_force": 258.78679621330934
+        },
+        {
+         "x": 46.52777777777778,
+         "shear": 17.775230523795845,
+         "load_in_force": 88.27076602421323,
+         "load_out_force": 270.3310738674761
+        },
+        {
+         "x": 47.22222222222223,
+         "shear": 20.35434553366499,
+         "load_in_force": 75.05156180081022,
+         "load_out_force": 283.5502780908791
+        },
+        {
+         "x": 47.91666666666667,
+         "shear": 23.30797418176334,
+         "load_in_force": 59.914201754740844,
+         "load_out_force": 298.68763813694846
+        },
+        {
+         "x": 48.611111111111114,
+         "shear": 26.690462318177218,
+         "load_in_force": 42.58016316098516,
+         "load_out_force": 316.02167673070414
+        },
+        {
+         "x": 49.30555555555556,
+         "shear": 30.564046674426258,
+         "load_in_force": 22.730505091267172,
+         "load_out_force": 335.8713348004221
+        },
+        {
+         "x": 50.0,
+         "shear": 35.0,
+         "load_in_force": 0.0,
+         "load_out_force": 358.6018398916893
+        }
+       ]
+      },
+      "above_lowest": null
+     }
+    ]
+   },
+   "run_id": "5d1f2c3a-7777-4888-9999-000000000011"
+  }
+ }
+}

@@ -32,7 +32,7 @@ from typing import Any
 from anisotropy_engine.layup_text import LAYUP_WRITTEN, MOST_LAYUP_PLIES, layup_parts  # noqa: F401  (read here by the planners too)
 
 from .plate_proposals import EDGE_NORMAL
-from .proposals import (_NUMBER, _POWER, number_of, COUPON_UNITS, HIDDEN_ENDINGS, HIDDEN_KEYS, _plain, _written, as_given, coupon_converted, line_load_total,
+from .proposals import (_NUMBER, _POWER, _TEN_ALONE, number_of, COUPON_UNITS, HIDDEN_ENDINGS, HIDDEN_KEYS, _plain, _written, as_given, coupon_converted, line_load_total,
                         line_load_unit, unit_named)
 
 REPO = Path(__file__).resolve().parents[3]
@@ -396,7 +396,7 @@ def _decimal(value: Any) -> Decimal | None:
     text = str(value).strip().replace("−", "-")
     if THOUSANDS.fullmatch(text):  # "52,000", "1,250.5": one number written with thousands separators (ADR-0143 amendment 2)
         text = text.replace(",", "")
-    if _POWER.fullmatch(text):  # "18.2 x 10^6": one number times a power of ten (ADR-0139 amendment 8)
+    if _POWER.fullmatch(text) or _TEN_ALONE.fullmatch(text):  # "18.2 x 10^6": one number times a power of ten (ADR-0139 amendment 8), or "10^7"
         return number_of(text)
     if not NUMBER.match(text):
         return None

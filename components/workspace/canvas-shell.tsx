@@ -10,7 +10,7 @@ import { WORKSPACE_ROOT } from "@/lib/workspaces";
 import { CanvasSlotsProvider, type CanvasSlots, type FreeArea, type SlotName } from "./canvas-slots";
 import { PANEL_EVENT } from "./panels/step-panel";
 import { Earlier } from "./earlier";
-import { ChatTop, useChatView, ViewSwitch } from "./view-switch";
+import { ChatTop, TalkView, useChatView, ViewSwitch } from "./view-switch";
 import type { WorkViews } from "@/lib/work-view";
 
 /** The icon of each tab of a model tree on the icon rail (ADR-0111 amendment 3), by its id without the wing's `wing-`, the repair's
@@ -293,7 +293,7 @@ export function CanvasShell({ title, kind, tree, stage, assistant, status, stage
     // assistant on the right, a status line at the foot. The details open beside the results under the model, so the model, the answer
     // and the chat all stay in sight. Below 900 px it is the narrow layout of layout D under the bar.
     return (
-      <CanvasSlotsProvider value={slots}>
+      <TalkView.Provider value={chatView}><CanvasSlotsProvider value={slots}>
         <div ref={shell} className="ws-shell cv-shell" data-layout="docked" data-view={chatView ? "chat" : "model"} data-side={side ? "open" : "closed"} data-tree={treeOpen ? "open" : "closed"} data-assistant={assistantOpen ? "open" : "closed"}
           data-details={details ? "open" : "closed"} data-results={results} data-testid="workspace-shell">
           {chatTop}{earlier}
@@ -356,12 +356,12 @@ export function CanvasShell({ title, kind, tree, stage, assistant, status, stage
             {foot ? <span className="cv-foot-r">{foot}</span> : null}
           </footer>
         </div>
-      </CanvasSlotsProvider>
+      </CanvasSlotsProvider></TalkView.Provider>
     );
   }
 
   return (
-    <CanvasSlotsProvider value={slots}>
+    <TalkView.Provider value={chatView}><CanvasSlotsProvider value={slots}>
       <div ref={shell} className="ws-shell cv-shell" data-layout="canvas" data-view={chatView ? "chat" : "model"} data-side={side ? "open" : "closed"} data-tree={treeOpen ? "open" : "closed"} data-assistant={assistantOpen ? "open" : "closed"}
         data-details={details ? "open" : "closed"} data-results={results} data-testid="workspace-shell">
         {chatTop}{earlier}
@@ -430,6 +430,6 @@ export function CanvasShell({ title, kind, tree, stage, assistant, status, stage
         {chat}
         </div>
       </div>
-    </CanvasSlotsProvider>
+    </CanvasSlotsProvider></TalkView.Provider>
   );
 }

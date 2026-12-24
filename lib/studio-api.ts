@@ -5,7 +5,7 @@
 import { StoreError, type ConversationKind, type ConversationListed, type ConversationStore, type KeptEntry, type StoreFault } from "./conversation";
 import { readSizeLimits, type SizeLimits } from "./size-limits";
 import type { RepairAnswer, RepairBond, RepairDescription, RepairPliesJob, RepairShape, RepairSolve } from "./repair";
-import type { JointAnswer, JointCheck, JointCheckAsk, JointReport, JointTable } from "./joint";
+import { jointSent, type JointAnswer, type JointCheck, type JointCheckAsk, type JointReport, type JointTable } from "./joint";
 import type { RepairChange, RepairChangePreview, RepairSweep, RepairSweepAnswer } from "./repair-chat";
 import type { WingAnswer, WingDescription, WingFeCheck, WingShape } from "./wing";
 import type { PartRepair, PartRepairAsk, PartRepairJob } from "./part-repair";
@@ -1788,7 +1788,7 @@ export function readJointPlanApproval(payload: unknown): JointPlanApproval {
 }
 
 export async function askJointPlan(apiBase: string, ask: string, joint: JointTable, signal?: AbortSignal): Promise<Plan> {
-  return readPlanOutput(await call(`${base(apiBase)}${JOINT_PLANS}`, { method: "POST", headers, body: JSON.stringify({ ask, joint }), signal }, "the plan"));
+  return readPlanOutput(await call(`${base(apiBase)}${JOINT_PLANS}`, { method: "POST", headers, body: JSON.stringify({ ask, joint: jointSent(joint) }), signal }, "the plan"));
 }
 
 export async function readJointPlan(apiBase: string, plan: string, signal?: AbortSignal): Promise<Plan> {
@@ -1798,7 +1798,7 @@ export async function readJointPlan(apiBase: string, plan: string, signal?: Abor
 /** A joint's plan approved with the joint the page holds and the plan's `base`: a 409 when the joint changed since, or the plan was
  * approved already. */
 export async function approveJointPlan(apiBase: string, plan: string, joint: JointTable, digest: string | null, signal?: AbortSignal): Promise<JointPlanApproval> {
-  const payload = await call(`${jointPlanOf(apiBase, plan)}/approve`, { method: "POST", headers, body: JSON.stringify({ joint, base: digest }), signal },
+  const payload = await call(`${jointPlanOf(apiBase, plan)}/approve`, { method: "POST", headers, body: JSON.stringify({ joint: jointSent(joint), base: digest }), signal },
     "approving the plan");
   return readJointPlanApproval(payload);
 }

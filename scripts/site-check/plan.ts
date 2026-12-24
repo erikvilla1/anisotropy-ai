@@ -46,6 +46,7 @@ export const NOT_OFFERED: Partial<Record<Page, string>> = {
   "repair-settled": "settling a repair's load on three meshes is three jobs of minutes that count against a sign-in's jobs for the day: the check starts none",
   part: "a part's page starts from a STEP file dropped on it, and the check has none to drop (ADR-0172)",
   joint: "the check does not set up the bonded joint's page yet (ADR-0184); the real-model run asks its plans of the API",
+  "joint-new": "the check does not set up the bonded joint's page yet (ADR-0184); the real-model run asks its plans of the API",
 };
 
 /** A full run's planner questions (ADR-0144, step 4): each keeps its page's project on the site, so the site can plan on it, and asks

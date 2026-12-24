@@ -56,7 +56,11 @@ TOOLS: tuple[Tool, ...] = (
                         "adhesive's shear stress at the steps' starts and ends, or at every station); forces (the "
                         "load each adherend carries at the steps' ends); steps (the load each step passes from one adherend to the "
                         "other); place (the shear stress or an adherend's load at a step's middle or at positions that are not the "
-                        "steps' ends); outside (what the calculation leaves out); whole (the result as a whole)"}),
+                        "steps' ends); outside (what the calculation leaves out); whole (the result as a whole)",
+                "form": "what the answer should look like to the engineer: number (a value, or a few of them, and where), curve (how a "
+                        "value runs along the joint or over a range: along, distribution, profile, plot, against), comparison (two or "
+                        "more cases side by side: which is better, one against the other), explanation (why something is so, or what "
+                        "it means)"}),
     Tool(group="joint", name="check", kind="starts_run", fits=FITS, doors=PLANNER,
          words=("Check the hand-worked answer by a finite element model of the joint as a solid, after the description, and only when the "
                 "sentence asks for such a check: a finite element or 3D model of the joint, or its answer verified by one. The solid needs "

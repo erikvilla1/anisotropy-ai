@@ -5,6 +5,7 @@ import "../workspace.css";
 import "../canvas.css";
 import "../repair.css";
 import "../joint.css";
+import "../answer-card.css";
 
 export const metadata: Metadata = {
   title: "Bonded joint",

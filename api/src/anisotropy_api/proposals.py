@@ -125,16 +125,22 @@ _CANONICAL = {name.lower(): name for name in [*UNITS, *COUPON_UNITS] if name not
 # (`part_planner.FORCE_UNITS`)
 PART_UNITS = ("bar", "mbar", "atm", "kgf", "MN")
 _CANONICAL |= {name.lower(): name for name in PART_UNITS}
-# a number, with an exponent written as e6 or as a power of ten ("18.2 x 10^6", "2.1×10^-3"; ADR-0139 amendment 8): one number, read by
-# `number_of`
+# a number, with an exponent written as e6 or as a power of ten ("18.2 x 10^6", "2.1×10^-3"; ADR-0139 amendment 8), or a power of ten on its
+# own ("10^7 psi"): one number, read by `number_of`
 _TENS = r"\s*[x×*·]\s*10\s*(?:\^|\*\*)\s*\(?\s*[-+−]?\d{1,3}\s*\)?"
-_NUMBER = re.compile(rf"(?<![A-WYZa-wyz_\d.])[-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][-+]?\d+|{_TENS}(?![\d.]))?")
+_TEN = r"10\s*(?:\^|\*\*)\s*\(?\s*[-+−]?\d{1,3}\s*\)?"
+_NUMBER = re.compile(rf"(?<![A-WYZa-wyz_\d.])[-+]?(?:{_TEN}(?![\d.])|\d+(?:\.\d*)?|\.\d+)(?:[eE][-+]?\d+|{_TENS}(?![\d.]))?")
 _POWER = re.compile(r"([-+]?(?:\d+(?:\.\d*)?|\.\d+))\s*[x×*·]\s*10\s*(?:\^|\*\*)\s*\(?\s*([-+−]?\d{1,3})\s*\)?")
 
 
+_TEN_ALONE = re.compile(r"([-+]?)10\s*(?:\^|\*\*)\s*\(?\s*([-+−]?\d{1,3})\s*\)?")
+
+
 def number_of(token: str) -> Decimal | None:
-    """A number as written: plain digits, with an exponent (2e6), or times a power of ten ("18.2 x 10^6"); None when it is none."""
+    """A number as written: plain digits, with an exponent (2e6), times a power of ten ("18.2 x 10^6"), or a power of ten alone ("10^7"); None when it is none."""
     t = token.strip()
+    if alone := _TEN_ALONE.fullmatch(t):
+        t = f"{alone[1]}1 x 10^{alone[2]}"
     power = _POWER.fullmatch(t)
     try:
         value = Decimal(power.group(1)).scaleb(int(power.group(2).replace("−", "-"))) if power else Decimal(t)
@@ -234,7 +240,7 @@ def lost_sign(value: Decimal, *texts: str) -> str | None:
 
 def _decimal(text: str) -> Decimal | None:
     t = _plain(text)
-    if _POWER.fullmatch(t):
+    if _POWER.fullmatch(t) or _TEN_ALONE.fullmatch(t):
         return number_of(t)
     if not re.fullmatch(r"[-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[-+]?\d+)?", t):
         return None

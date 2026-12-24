@@ -1,44 +1,38 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowUp, MessagesSquare } from "lucide-react";
+import { ArrowUp, Grid3x3, MessagesSquare } from "lucide-react";
 import { takeHandoff } from "@/lib/handoff";
-import { MAX_MESSAGE, analyzeJoint, approveJointPlan, askJointPlan, assistantInfo, checkJoint, readJointCheckAsk, noPlanner, readJointPlan, reportJointPlanStep, StudioError,
+import { MAX_MESSAGE, approveJointPlan, askJointPlan, assistantInfo, noPlanner, readJointPlan, StudioError,
   type AssistantInfo, type Plan } from "@/lib/studio-api";
 import { approvedOnward, currentStage, jointRequests, movesOn, noStages, type AgentRequest } from "@/lib/agent-requests";
 import { lastStopped } from "@/lib/worked-with";
-import { planCount } from "@/lib/plan-steps";
 import { StageCard } from "./stage-card";
-import { askedOf, JOINT_OPENED, jointAnswer, jointHelp, jointPlaceAnswer, routeJointAsk, withPlaceAsked, type JointSaid } from "@/lib/joint-chat";
-import { jointCheckSaid, type JointTable } from "@/lib/joint";
-import { JOINT_PAGE_RUNS, kindReports, kindViews, newKindFlow, readyToAnswer, refusalLines, waitingWords, type KindFlow } from "@/lib/plan-kinds";
+import { JOINT_OPENED, jointAnswer, jointHelp, routeJointAsk, type JointQuestion, type JointSaid } from "@/lib/joint-chat";
+import { CHECK_ASK, checkNeeds, formOf, formSaid, jointWorked, NO_JOINT, peaksAtEnd, STATE_IT, stillWorked, type JointForm, type JointWorked } from "@/lib/joint-card";
+import { jointSent } from "@/lib/joint";
+import { newKindFlow, type KindFlow, type PlanAnswer } from "@/lib/plan-kinds";
+import { showModel, showsChat } from "@/lib/work-view";
 import { keepUnits } from "@/lib/number-format";
-import { PlanAnswerBlock, PlanFrame, PlanWaiting } from "@/components/studio/plan-card";
 import { tabStorage } from "@/components/studio/project-context";
 import { flowBack, flowsBack, askedBack } from "@/lib/kept-plans";
 import { KeptEntryView, useKeptTalk, type KeptWordsEntry } from "./conversation";
+import { JointAnswerCard, type JointCardAnswer } from "./joint-answer-card";
+import { askAtPlace, Doing, explained, JointPlanCard, JointTalkCard, OldAnswer } from "./joint-plan";
 import { useJoint } from "./joint-context";
-
-/** A question at a place the stations do not hold (ADR-0184 amendment 4): the engine is asked for the joint the page holds with that
- * place reported, and the answer is worded from its reply. Nothing the page holds changes. */
-async function askAtPlace(apiBaseUrl: string, joint: JointTable, question: string): Promise<JointSaid> {
-  const asked = withPlaceAsked(joint, question);
-  if (!asked) return jointHelp();
-  if (!apiBaseUrl) {
-    return { kind: "help", heading: "Not reachable from this page", lines: ["A value at a place is worked out by the analysis service, which this page cannot reach."] };
-  }
-  try {
-    return jointPlaceAnswer((await analyzeJoint(apiBaseUrl, { joint: asked })).report, question);
-  } catch (error) {
-    return { kind: "help", heading: "That place can't be answered", lines: [error instanceof StudioError ? error.message : "Try again."] };
-  }
-}
+import { useNewest } from "./use-newest";
+import { useTalkView } from "./view-switch";
 
 type Entry =
   | { id: number; role: "user"; text: string }
   | { id: number; role: "assistant"; said: JointSaid }
-  /** a sentence planned by the API (ADR-0184 amendment 2), its card and where it stands; `said` is the message as typed */
-  | { id: number; role: "plan"; said: string; flow: KindFlow }
+  /** a sentence planned by the API (ADR-0184 amendment 2), its card and where it stands; `said` is the message as typed; `talk`, asked in
+   * the conversation, where it is worked at once and answered as part of the talk (amendment 31) */
+  | { id: number; role: "plan"; said: string; flow: KindFlow; talk?: boolean }
+  /** answers given in the conversation with what they were worked with (amendment 31), drawn from that whatever the joint is now */
+  | { id: number; role: "card"; answers: JointCardAnswer[]; worked: JointWorked; prose?: PlanAnswer["prose"] }
+  /** values asked for by the page itself, for the sentence `ask` the next message completes */
+  | { id: number; role: "ask"; ask: string; text: string }
   /** a sentence worked as stages of agents (ADR-0191 amendment 11): the request as the API holds it, each working stage's plan as the
    * page carries it, by the stage's number, and whether the engineer approved it (one approval a request, amendment 8) */
   | { id: number; role: "request"; said: string; request: AgentRequest; flows: Record<number, KindFlow>; problem: string | null; approved: boolean }
@@ -49,21 +43,35 @@ type Entry =
 function entryBack(e: Entry): Entry | null {
   if (e.role === "plan") return { ...e, flow: flowBack(e.flow, "joint") };
   if (e.role === "request") return { ...e, flows: flowsBack(e.flows, "joint") };
-  return e.role === "user" || e.role === "assistant" || e.role === "problem" ? e : null;
+  return e.role === "user" || e.role === "assistant" || e.role === "problem" || e.role === "card" || e.role === "ask" ? e : null;
 }
+
+/** The question answered last before an entry, and what was said: a change stated alone is answered for the question it follows. */
+function answeredBefore(entries: Entry[], id: number): JointCardAnswer | null {
+  for (const e of entries.slice(0, entries.findIndex((x) => x.id === id)).reverse()) {
+    if (e.role === "card") return e.answers.at(-1) ?? null;
+    const given = e.role === "plan" ? Object.values(e.flow.answers).filter((a) => a.state === "done" && a.asks && a.heading).at(-1) : null;
+    if (given) return { said: { kind: "answer", heading: given.heading!, lines: given.more, asks: given.asks as JointQuestion }, form: formOf(given.form), question: given.question ?? "" };
+  }
+  return null;
+}
+
+/** Whether the page shows its conversation now, as its address says. */
+const talking = (): boolean => typeof window !== "undefined" && showsChat(window.location.search);
 
 /** The joint's chat (ADR-0184 amendment 2), under the answer in words: where a model reads, a sentence that states the joint or changes
  * it is planned by the API with the joint the page holds and shown on the plan's card, approved once; the joint the approval leaves
  * becomes the page's. A question of the result is answered from the engine's answer the page holds. With no model, what cannot be read
- * here is said plainly. Nothing changes until Approve. */
+ * here is said plainly. Beside the model nothing changes until Approve; in the conversation asking is the approval, and each answer is given
+ * there with its drawing, its graph and its working (amendment 31). */
 export function JointChat() {
-  const { apiBaseUrl, joint, opened, answer, replace, setUnchanged } = useJoint();
+  const { apiBaseUrl, joint, empty, opened, answer, stale, working, replace, restart, setUnchanged } = useJoint();
   const [entries, setEntries] = useState<Entry[]>([]);
   const [input, setInput] = useState("");
   const [model, setModel] = useState<AssistantInfo | null>(null);
   const [modelKnown, setModelKnown] = useState(!apiBaseUrl);
   const [planning, setPlanning] = useState(false);
-  const [placing, setPlacing] = useState(false); // a question at a place, asked of the engine
+  const [placing, setPlacing] = useState<string | null>(null); // what is being asked of the engine or of our pages, for a question answered here
   const next = useRef(1);
   const composer = useRef<HTMLTextAreaElement>(null);
   const plannerOff = useRef(false); // no planner here, or the day's plans are used: messages are read by the page's patterns
@@ -74,8 +82,10 @@ export function JointChat() {
   const [changing, setChanging] = useState<{ id: number; n: number } | null>(null);
   const live = useRef({ entries, joint, answer });
   live.current = { entries, joint, answer };
+  const [due, setDue] = useState<{ question: string; asks?: JointQuestion; form: JointForm }[] | null>(null); // answered on the joint as it is, once it is worked
   const stopped = lastStopped(entries);
   useEffect(() => { setUnchanged(stopped === null ? null : live.current.joint); }, [stopped, setUnchanged]);
+  const onTalk = useTalkView();
   const nextId = () => { next.current += 1; return next.current; };
   /** A plan's flow changed on its entry: the plan's own entry, or (with `stage`) the plan of that stage of a request's entry. */
   const updateFlow = useCallback((id: number, change: (flow: KindFlow) => KindFlow, stage?: number) =>
@@ -89,11 +99,12 @@ export function JointChat() {
   // a talk opened again goes on from where it stood, on its own joint: a question back waits for its answer, a request for its next step
   useEffect(() => {
     if (!opened) return;
-    planAsking.current = askedBack(live.current.entries);
+    const lastSaid = live.current.entries.at(-1);
+    planAsking.current = lastSaid?.role === "ask" ? lastSaid.ask : askedBack(live.current.entries);
     for (const e of live.current.entries) if (e.role === "request" && movesOn(e.request)) void drive(e.id, e.request);
   }, [opened]); // eslint-disable-line react-hooks/exhaustive-deps
   /** the joint the page holds now, as it goes with every call of a request */
-  const held = () => ({ joint: live.current.joint });
+  const held = () => ({ joint: jointSent(live.current.joint) });
 
   useEffect(() => {
     if (!apiBaseUrl) return;
@@ -111,14 +122,19 @@ export function JointChat() {
     const { prompt, setUp } = takeHandoff(tabStorage());
     if (setUp && setUp !== prompt) {
       const asked = nextId(), opened = nextId();
-      setEntries((list) => [...list, { id: asked, role: "user", text: setUp }, { id: opened, role: "assistant", said: JOINT_OPENED }]);
+      setEntries((list) => [...list, { id: asked, role: "user", text: setUp }, { id: opened, role: "assistant", said: empty ? { ...JOINT_OPENED, lines: STATE_IT } : JOINT_OPENED }]);
     }
     if (prompt) send(prompt);
   }, [modelKnown, opened]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // a message sent before the page has read its conversation goes as soon as it has
+  const [early, setHeld] = useState(false);
+  useEffect(() => { if (early && modelKnown && opened) { setHeld(false); send(); } }, [early, modelKnown, opened]); // eslint-disable-line react-hooks/exhaustive-deps
+
   function send(typed?: string) {
     const message = (typed ?? input).trim();
     if (!message) return;
+    if (!modelKnown || !opened) { setInput(message); setHeld(true); return; } // stays in the box until the page can take it
     if (typed === undefined) setInput("");
     if (changing) { void changeFor(message, changing); return; }
     const planner = !!apiBaseUrl && !!model?.proposes && !plannerOff.current;
@@ -133,17 +149,28 @@ export function JointChat() {
   /** A message answered by the page's own patterns; a question at a place, by the engine at that place. */
   function answerHere(message: string) {
     const ask = routeJointAsk(message, false);
-    if (ask.route === "joint-place") {
+    if (ask.route === "joint-place" && !empty) {
       setEntries((list) => [...list, { id: nextId(), role: "user", text: message }]);
-      setPlacing(true);
+      setPlacing("Working the joint out at that place");
       void askAtPlace(apiBaseUrl, live.current.joint, message).then((said) => {
-        setPlacing(false);
-        setEntries((list) => [...list, { id: nextId(), role: "assistant", said }]);
+        setPlacing(null);
+        const held = live.current.answer;
+        setEntries((list) => [...list, talking() && said.kind === "answer" && held ? { id: nextId(), role: "card", answers: [{ said, form: "number", question: message }], worked: jointWorked(held) } : { id: nextId(), role: "assistant", said }]);
       });
       return;
     }
     const held = live.current.answer;
-    const said = ask.route === "joint-answer" ? jointAnswer(ask.asks, held ? held.report : null, message) : jointHelp();
+    const said: JointSaid = ask.route !== "joint-help" && !held && empty ? NO_JOINT
+      : ask.route === "joint-answer" ? jointAnswer(ask.asks, held ? held.report : null, message) : jointHelp();
+    if (talking() && said.kind === "answer" && held && !stale) {
+      const form = formSaid(message), answers = [{ said, form, question: message }], worked = jointWorked(held);
+      setEntries((list) => [...list, { id: nextId(), role: "user", text: message }]);
+      const card = (prose: PlanAnswer["prose"]) => setEntries((list) => [...list, { id: nextId(), role: "card", answers, worked, prose }]);
+      if (form !== "explanation") { card(null); return; }
+      setPlacing("Finding why");
+      void explained(apiBaseUrl, message).then((prose) => { setPlacing(null); card(prose); });
+      return;
+    }
     setEntries((list) => [...list, { id: nextId(), role: "user", text: message }, { id: nextId(), role: "assistant", said }]);
   }
 
@@ -159,8 +186,9 @@ export function JointChat() {
     };
     setPlanning(true);
     // where requests are worked as stages (ADR-0191 amendment 11), the sentence is listed as stages of agents first; one the
-    // orchestrator does not list is planned as before
-    if (model?.stages === true && !stagesOff.current) {
+    // orchestrator does not list is planned as before. In the conversation it is planned at once: a joint has one agent, so a list adds a call
+    const talk = talking();
+    if (!talk && model?.stages === true && !stagesOff.current) {
       let request: AgentRequest | null = null;
       try { request = await jointRequests.ask(apiBaseUrl, ask, held()); }
       catch (error) { if (noStages(error)) stagesOff.current = true; }
@@ -187,7 +215,7 @@ export function JointChat() {
     if (plan.state === "unavailable") { usual(); return; }
     if (plan.state === "capped") plannerOff.current = true;
     if (plan.state === "question") planAsking.current = ask;
-    setEntries((list) => [...list, { id: nextId(), role: "plan", said: said ?? ask, flow: newKindFlow(plan) }]);
+    setEntries((list) => [...list, { id: nextId(), role: "plan", said: said ?? ask, flow: newKindFlow(plan), ...(talk ? { talk } : {}) }]);
   }
 
   /** The plan approved with the joint the page holds: the server makes its description with the engine and works the joint it leaves,
@@ -201,10 +229,11 @@ export function JointChat() {
     const updateFlow = (at: number, change: (flow: KindFlow) => KindFlow) => updateFlowAt(at, change, stageN);
     const plan = flow.plan;
     updateFlow(id, (f) => ({ ...f, stage: "approving", problem: null, since: Date.now() }));
+    const before = live.current.joint;
     try {
-      const approval = await approveJointPlan(apiBaseUrl, plan.id, live.current.joint, plan.base);
+      const approval = await approveJointPlan(apiBaseUrl, plan.id, before, plan.base);
       replace(approval.joint);
-      updateFlow(id, (f) => ({ ...f, stage: "approved", plan: approval.plan, left: JSON.stringify(approval.joint) }));
+      updateFlow(id, (f) => ({ ...f, stage: "approved", before, plan: approval.plan, left: JSON.stringify(approval.joint) }));
     } catch (error) {
       if (error instanceof StudioError && error.status === 409) {
         let now: Plan | null = null;
@@ -281,6 +310,39 @@ export function JointChat() {
     }
   }, [entries]); // eslint-disable-line react-hooks/exhaustive-deps -- each stage once, as the entries change
 
+  // asked in the conversation, a plan is worked as it arrives: asking is the approval (amendment 31)
+  const begun = useRef(new Set<number>());
+  useEffect(() => {
+    for (const e of entries) {
+      if (e.role !== "plan" || !e.talk || e.flow.stage !== "proposed" || e.flow.plan.state !== "proposed" || e.flow.problem || begun.current.has(e.id)) continue;
+      begun.current.add(e.id);
+      void approve(e.id);
+    }
+  }, [entries]); // eslint-disable-line react-hooks/exhaustive-deps -- each plan once, as it arrives
+
+  // questions answered again on the joint as it is now, once the engine has worked it
+  useEffect(() => {
+    if (!due || !answer || stale || working) return;
+    setDue(null);
+    void Promise.all(due.map(async (d): Promise<JointCardAnswer> => ({ form: d.form, question: d.question,
+      said: d.asks === "place" ? await askAtPlace(apiBaseUrl, answer.joint, d.question) : jointAnswer(d.asks, answer.report, d.question) }))).then((answers) =>
+      setEntries((list) => [...list, { id: nextId(), role: "card", answers, worked: jointWorked(answer) }]));
+  }, [due, answer, stale, working, apiBaseUrl]); // eslint-disable-line react-hooks/exhaustive-deps
+  const again = (answers: JointCardAnswer[]) => setDue(answers.map((a) => ({ question: a.question, asks: a.said.asks, form: a.form })));
+
+  /** "Start from the example": the example's values, answered whole. */
+  function fromExample() {
+    restart();
+    setDue([{ question: "", asks: "whole", form: "number" }]);
+  }
+
+  /** "Check with a 3D model": the values it needs besides are asked for here, and the plan is made with the engineer's answer. */
+  function askCheck() {
+    planAsking.current = CHECK_ASK;
+    setEntries((list) => [...list, { id: nextId(), role: "user", text: "Check with a 3D model" }, { id: nextId(), role: "ask", ask: CHECK_ASK, text: checkNeeds(live.current.joint) }]);
+    window.setTimeout(() => composer.current?.focus(), 0);
+  }
+
   /** "Change" on a waiting stage: the next message says what to change in it. */
   function beginChange(id: number, n: number) {
     setChanging({ id, n });
@@ -314,18 +376,34 @@ export function JointChat() {
     window.setTimeout(() => composer.current?.focus(), 0);
   }
 
+  // the engineer's newest message at the top of the talk, with its answer under it as it comes
+  const newest = useNewest(entries.filter((e) => e.role === "user").length, `${entries.length} ${planning} ${placing} ${entries.map((e) => (e.role === "plan" ? `${e.flow.stage}${Object.values(e.flow.answers).map((a) => a.state)}` : "")).join()}`);
+  const newestAsk = entries.findLastIndex((e) => e.role === "user");
+  // what can be asked next of the answer that stands: a check by a 3D model, where a model reads the values it needs, and why
+  const last = entries.at(-1), lastAnswers = last?.role === "card" ? last.answers.map((a) => a.said.asks) : last?.role === "plan" && last.talk ? Object.values(last.flow.answers).filter((a) => a.state === "done").map((a) => a.asks) : [];
+  const lastWorked = last?.role === "card" ? last.worked : last?.role === "plan" ? last.flow.worked : null;
+  const stands = !!lastWorked && lastAnswers.length > 0 && stillWorked(lastWorked, joint), reads = !!model?.proposes && !plannerOff.current;
+  const next3d = stands && reads && joint.applied?.shear === undefined && !joint.temperature && !Object.values(last?.role === "plan" ? last.flow.answers : {}).some((a) => a.beside);
+  const nextWhy = stands && reads && lastAnswers.some((a) => a === "peak" || a === "whole") && peaksAtEnd(lastWorked) && !(last?.role === "card" && last.answers.some((a) => a.form === "explanation")) && !(last?.role === "plan" && Object.values(last.flow.answers).some((a) => a.form === "explanation"));
   return (
     <div className="wing-chat repair-chat" data-testid="joint-chat" ref={talk}>
       {entries.length || planning || placing ? (
         <div className="wing-chat-scroll" aria-live="polite" aria-relevant="additions">
-          {entries.map((e) => e.role === "user"
-            ? <div className="chat-user" key={e.id} data-entry={e.id}>{e.text}</div>
+          {entries.map((e, k) => e.role === "user"
+            ? <div className="chat-user" key={e.id} ref={k === newestAsk ? newest : undefined} data-entry={e.id}>{e.text}</div>
             : e.role === "kept" ? <KeptEntryView key={e.id} kept={e.kept} />
             : (
               <div className="chat-assistant" key={e.id} data-entry={e.id} data-testid="joint-chat-answer" data-kind={e.role === "assistant" ? e.said.kind : e.role}>
                 <span className="message-avatar" aria-hidden="true"><MessagesSquare size={15} /></span>
                 <div>
-                  {e.role === "request" ? (
+                  {e.role === "card" ? (
+                    <JointAnswerCard worked={e.worked} answers={e.answers} prose={e.prose} old={stillWorked(e.worked, joint) ? undefined : <OldAnswer onAgain={() => again(e.answers)} />} />
+                  ) : e.role === "ask" ? (
+                    <div className="ac-ask"><p data-testid="plan-question">{keepUnits(e.text)}</p></div>
+                  ) : e.role === "plan" && e.talk ? (
+                    <JointTalkCard flow={e.flow} last={answeredBefore(entries, e.id)} onFlow={(change) => updateFlow(e.id, change)} onApprove={() => void approve(e.id)} onEdit={() => edit(e.id, e.flow.plan.ask)}
+                      onPlanAgain={() => void planFor(null, e.flow.plan.ask)} onUsual={() => answerHere(e.said)} onUndo={() => { if (e.flow.before) replace(e.flow.before); }} onAgain={again} />
+                  ) : e.role === "request" ? (
                     <StageCard request={e.request} problem={e.problem} approved={e.approved} changing={changing?.id === e.id ? changing.n : null} onKeep={() => setChanging(null)}
                       planOf={(stage) => (e.flows[stage.n] ? (
                         <JointPlanCard flow={e.flows[stage.n]} onFlow={(change) => updateFlow(e.id, change, stage.n)} onApprove={() => void approve(e.id, stage.n)}
@@ -338,132 +416,43 @@ export function JointChat() {
                   ) : e.role === "problem" ? (
                     <><h4>{e.title}</h4><p className="chat-problem" role="alert" data-testid="plan-failed">{e.text}</p></>
                   ) : (
-                    <><h4 data-testid="joint-chat-heading">{keepUnits(e.said.heading)}</h4>{e.said.lines.map((line) => <p key={line}>{keepUnits(line)}</p>)}</>
+                    <><h4 data-testid="joint-chat-heading">{keepUnits(e.said.heading)}</h4>{e.said.lines.map((line) => <p key={line}>{keepUnits(line)}</p>)}
+                      {empty && (e.said.kind === "opened" || e.said.heading === NO_JOINT.heading) ? <p><button type="button" className="ac-link" onClick={fromExample} data-testid="joint-example-chat">Start from an example</button></p> : null}</>
                   )}
                 </div>
               </div>
             ))}
           {planning ? (
             <div className="chat-assistant"><span className="message-avatar" aria-hidden="true"><MessagesSquare size={15} /></span>
-              <div><p className="chat-typing" data-testid="chat-planning">Planning the steps…</p></div></div>
+              <div>{talking() ? <Doing done={[]} now="Reading your message" /> : <p className="chat-typing" data-testid="chat-planning">Planning the steps…</p>}</div></div>
           ) : null}
           {placing ? (
             <div className="chat-assistant"><span className="message-avatar" aria-hidden="true"><MessagesSquare size={15} /></span>
-              <div><p className="chat-typing" data-testid="joint-chat-placing">Working the joint out at that place…</p></div></div>
+              <div><p className="chat-typing" data-testid="joint-chat-placing">{placing}…</p></div></div>
           ) : null}
         </div>
+      ) : onTalk && empty && opened ? (
+        <div className="wing-chat-scroll ac-start" data-testid="joint-chat-start"><h2>State a bonded joint</h2>{STATE_IT.map((line) => <p key={line}>{line}</p>)}
+          <p><button type="button" className="ac-link" onClick={fromExample} data-testid="joint-example-chat">Start from an example</button></p></div>
       ) : null}
       <div className="chat-foot">
+        {next3d || nextWhy ? (
+          <div className="ac-next" data-testid="joint-next">
+            {next3d ? <button type="button" className="ac-next-first" onClick={askCheck} data-testid="joint-next-check"><Grid3x3 size={15} aria-hidden="true" /> Check with a 3D model</button> : null}
+            <button type="button" onClick={showModel} data-testid="joint-next-fea">Show it in FEA</button>
+            {nextWhy ? <button type="button" onClick={() => send("Why is the shear stress highest at the ends of the bond?")} data-testid="joint-next-why">Why is it highest at the ends?</button> : null}
+          </div>
+        ) : null}
         <form className="chat-composer chat-studio-composer" onSubmit={(e) => { e.preventDefault(); send(); }}>
           <textarea ref={composer} aria-label="Message the joint assistant" rows={2} maxLength={MAX_MESSAGE} value={input} onChange={(e) => setInput(e.target.value)}
-            placeholder={changing ? `Say what to change in stage ${changing.n}` : "State the joint in words, or ask about it, e.g. “where is the shear stress highest?”"}
+            placeholder={changing ? `Say what to change in stage ${changing.n}` : onTalk ? (empty ? "State the joint, or ask" : "Ask, or say what to change") : "State the joint in words, or ask about it, e.g. “where is the shear stress highest?”"}
             onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send(); } }} />
           <div className="composer-footer">
-            <span className="chat-note">Nothing changes until you tap Approve</span>
+            <span className="chat-note">{onTalk ? "Every number is worked by our solver" : "Nothing changes until you tap Approve"}</span>
             <button className="send-button" type="submit" disabled={!input.trim()} aria-label="Send message"><ArrowUp size={18} /></button>
           </div>
         </form>
       </div>
     </div>
-  );
-}
-
-/** A joint's plan on the coupon's card: its steps, Approve and Edit; once approved, each answer step answered from the engine's answer
- * to the joint the plan left, as the page answers a question, and reported; and a check step run on that joint by its solid model. */
-function JointPlanCard({ flow, onFlow, onApprove, onEdit, onPlanAgain, onUsual, stage: inStage }: {
-  flow: KindFlow;
-  onFlow: (update: (flow: KindFlow) => KindFlow) => void;
-  onApprove: () => void;
-  onEdit: () => void;
-  onPlanAgain: () => void;
-  onUsual: () => void;
-  /** the plan is a stage's (ADR-0191 amendment 11): its steps under their agents' names, and a word to the stage card once every
-   * step has ended and been reported, so the request can go on */
-  stage?: { agents: Record<number, string>; onEnded: () => void };
-}) {
-  const { apiBaseUrl, joint, answer, stale, working, setChecked } = useJoint();
-  const { plan, stage } = flow;
-  const views = useMemo(() => kindViews(plan, { approved: stage === "approved", check: null, answers: flow.answers }), [plan, stage, flow.answers]);
-
-  // each answer, once the description is made and the page has worked the joint the plan left
-  const leftNow = flow.left !== null && JSON.stringify(joint) === flow.left;
-  useEffect(() => {
-    if (stage !== "approved") return;
-    for (const step of plan.steps) {
-      if (step.tool !== "answer" || flow.answers[step.n] || !readyToAnswer(views, step.n, JOINT_PAGE_RUNS)) continue;
-      if (flow.left !== null && !leftNow) {
-        onFlow((f) => ({ ...f, answers: { ...f.answers, [step.n]: { state: "failed", heading: "The joint changed before this was answered", more: [], note: null } } }));
-        continue;
-      }
-      if (!answer || stale || working) continue;
-      const question = step.question ?? plan.ask;
-      const ended = (said: JointSaid) => onFlow((f) => ({ ...f, answers: { ...f.answers, [step.n]: { state: said.kind === "answer" ? "done" : "failed",
-        heading: said.heading, more: said.lines, note: null } } }));
-      const asks = askedOf(question, step.change?.asks); // what the plan's reader said it asks, however it is worded (amendment 15)
-      if (asks === "place") { // asked of the engine at that place, on the joint the plan left
-        onFlow((f) => ({ ...f, answers: { ...f.answers, [step.n]: { state: "running", heading: null, more: [], note: null } } }));
-        void askAtPlace(apiBaseUrl, joint, question).then(ended);
-        continue;
-      }
-      ended(jointAnswer(asks, answer.report, question));
-    }
-  }, [stage, plan, views, flow.answers, flow.left, leftNow, answer, stale, working, onFlow, apiBaseUrl, joint]);
-
-  // the check of the hand answer by the solid model (ADR-0231 amendment 4): the page's own run, started once on the joint the plan
-  // left, with the width and the Poisson's ratios the plan's step holds; kept with the answers by its step, and reported as it ends
-  const checking = useRef(new Set<number>());
-  useEffect(() => {
-    if (stage !== "approved" || !apiBaseUrl) return;
-    for (const step of plan.steps) {
-      if (step.tool !== "check" || flow.answers[step.n] || checking.current.has(step.n) || !readyToAnswer(views, step.n)) continue;
-      const failed = (heading: string) => onFlow((f) => ({ ...f, answers: { ...f.answers, [step.n]: { state: "failed", heading, more: [], note: null } } }));
-      if (flow.left !== null && !leftNow) { failed("The joint changed before this was checked"); continue; }
-      if (!answer || stale || working) continue;
-      const ask = readJointCheckAsk(step.change);
-      if (!ask) { failed("This check's values could not be read. Ask for the check again."); continue; }
-      checking.current.add(step.n);
-      onFlow((f) => ({ ...f, answers: { ...f.answers, [step.n]: { state: "running", heading: null, more: [], note: null } } }));
-      void checkJoint(apiBaseUrl, joint, ask).then((check) => {
-        const said = jointCheckSaid(check);
-        setChecked(check, joint); // the stage draws the solid model and sets the two answers side by side
-        onFlow((f) => ({ ...f, answers: { ...f.answers, [step.n]: { state: check.report.hand_assumptions.agrees ? "done" : "failed", heading: said.heading, more: said.lines, note: null } } }));
-      }).catch((error: unknown) => failed(error instanceof StudioError ? error.message : "The check could not be run. Try again in a minute."));
-    }
-  }, [stage, plan, views, flow.answers, flow.left, leftNow, answer, stale, working, onFlow, apiBaseUrl, joint, setChecked]);
-
-  // each answer is reported to the plan as it ends; a report that does not go through is not tried again
-  const sent = useRef(new Set<string>());
-  useEffect(() => {
-    if (stage !== "approved" || !apiBaseUrl) return;
-    const due = kindReports("joint", views, flow.reported).filter((r) => !sent.current.has(`${r.n}:${r.state}`));
-    if (!due.length) return;
-    for (const r of due) {
-      sent.current.add(`${r.n}:${r.state}`);
-      void reportJointPlanStep(apiBaseUrl, plan.id, r.n, r.state, r.note).catch(() => undefined);
-    }
-    onFlow((f) => ({ ...f, reported: { ...f.reported, ...Object.fromEntries(due.map((r) => [r.n, r.state])) } }));
-  }, [views, stage, flow.reported, apiBaseUrl, plan.id, onFlow]);
-
-  // a stage's plan, once every step has ended and the page has reported its own: the stage card asks for the request's next step
-  const closed = useRef(false);
-  const onEnded = inStage?.onEnded;
-  useEffect(() => {
-    if (!onEnded || closed.current || stage !== "approved" || !planCount(views).ended) return;
-    if (kindReports("joint", views, flow.reported).length) return;
-    closed.current = true;
-    onEnded();
-  }, [onEnded, stage, views, flow.reported]);
-
-  const reasons = refusalLines(plan.reason);
-  return (
-    <PlanFrame plan={plan} stage={stage} views={views} problem={flow.problem} reasons={reasons.length ? reasons : undefined} approveLabel="Approve"
-      agents={inStage?.agents} inStage={!!inStage} editLabel={inStage ? "Change" : undefined}
-      waiting={<PlanWaiting words={waitingWords(plan)} since={flow.since} />}
-      onApprove={onApprove} onEdit={onEdit} onPlanAgain={onPlanAgain} onUsual={() => { onFlow((f) => ({ ...f, stage: "edited" })); onUsual(); }}>
-      {plan.steps.filter((s) => s.tool === "answer" || s.tool === "check").map((s) => {
-        const given = flow.answers[s.n];
-        return given && given.state !== "running" ? <PlanAnswerBlock key={s.n} n={s.n} answer={{ ...given, heading: given.heading && keepUnits(given.heading) }} /> : null;
-      })}
-    </PlanFrame>
   );
 }

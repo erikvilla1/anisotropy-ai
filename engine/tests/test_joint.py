@@ -538,3 +538,30 @@ def test_plies_in_each_step_that_do_not_fit_what_else_is_stated_are_refused():
                          ([e for e in _patch(none("adherends.load_out.plies", 12)) if "per_step" not in e["path"]], "state how many each step takes")):
         with pytest.raises(ValueError, match=words):
             describe_joint(None, wrong, whole=True)
+
+
+def test_each_step_says_its_average_shear_and_the_length_the_bond_hands_load_across_over():
+    """One lap has a closed form: the average is the load over the length, and lambda^2 = G/eta (1/S_in + 1/S_out), so the peak is the
+    average times (lambda L / 2) / tanh(lambda L / 2) between equal adherends (Volkersen)."""
+    lap = {"units": "mm-MPa", "adherends": {"load_in": {"modulus": 70000}, "load_out": {"modulus": 70000}},
+           "steps": [{"length": 40, "load_in_thickness": 3, "load_out_thickness": 3}],
+           "adhesives": [{"shear_modulus": 800, "thickness": 0.2, "shear_strength": 35}], "applied": {"load": 300}}
+    state = joint_report(joint_from_dict(lap))["adhesives"][0]["at_load"]
+    step = state["step_loads"][0]
+    rate = math.sqrt(800 / 0.2 * 2 / (70000 * 3))
+    assert step["average_shear"] == pytest.approx(300 / 40, rel=1e-12)
+    assert step["transfer_length"] == pytest.approx(1 / rate, rel=1e-12)
+    half = 40 / step["transfer_length"] / 2
+    assert state["peak_shear"]["value"] == pytest.approx(step["average_shear"] * half / math.tanh(half), rel=1e-9)
+    # what the strap has taken by a place along the bond, P/2 (1 + sinh(lambda (x - L/2)) / sinh(lambda L/2)), at every point of the curve
+    for point in state["curve"]:
+        taken = 150 * (1 + math.sinh((point["x"] - 20) / step["transfer_length"]) / math.sinh(half))
+        assert point["load_out_force"] == pytest.approx(taken, abs=1e-7) and point["load_in_force"] == pytest.approx(300 - taken, abs=1e-7)
+    # the same joint in inches says the same length and the same stress
+    inch, psi = 25.4, 0.006894757293168361
+    us = {"units": "psi", "adherends": {"load_in": {"modulus": 70000 / psi}, "load_out": {"modulus": 70000 / psi}},
+          "steps": [{"length": 40 / inch, "load_in_thickness": 3 / inch, "load_out_thickness": 3 / inch}],
+          "adhesives": [{"shear_modulus": 800 / psi, "thickness": 0.2 / inch}], "applied": {"load": 300 / psi / inch}}
+    other = joint_report(joint_from_dict(us))["adhesives"][0]["at_load"]["step_loads"][0]
+    assert other["transfer_length"] * inch == pytest.approx(step["transfer_length"], rel=1e-6)
+    assert other["average_shear"] * psi == pytest.approx(step["average_shear"], rel=1e-6)

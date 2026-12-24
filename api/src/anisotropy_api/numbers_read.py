@@ -33,10 +33,10 @@ def _divided(top: Decimal, bottom: Decimal) -> str | None:
     return _plain_digits(value) if value == round(value, 6) else None
 
 
-# a power of ten in raised figures ("5×10⁻⁶"), and one whose raised figures came down to the line when it was pasted ("5x10-6 in/in/°F"), read
+# a power of ten in raised figures ("5×10⁻⁶", "10⁷"), and one whose raised figures came down to the line when it was pasted ("5x10-6 in/in/°F"), read
 # only before a strain or a "per", where "10-6" is no range
 _RAISED = str.maketrans("⁰¹²³⁴⁵⁶⁷⁸⁹⁻⁺", "0123456789-+")
-_RAISED_POWER = re.compile(r"(?<=\d)(\s*[x×*·]\s*10)([⁻⁺]?[⁰¹²³⁴⁵⁶⁷⁸⁹]{1,2})")
+_RAISED_POWER = re.compile(r"((?<=\d)\s*[x×*·]\s*10|(?<![\w.,])10)([⁻⁺]?[⁰¹²³⁴⁵⁶⁷⁸⁹]{1,2})")
 _FALLEN_POWER = re.compile(r"(?<=\d)(\s*[x×*·]\s*10)\s?([-−]\d{1,2})(?=\s*(?:/\s*(?:°|º|deg|[CFK]\b)|per\s|(?:in|mm|cm|m)\.?\s*/\s*(?:in|mm|cm|m)\b|strain|1\s*/))")
 
 

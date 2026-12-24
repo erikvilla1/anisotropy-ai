@@ -15,8 +15,8 @@ export function AnswerSteps({ steps }: { steps?: string[] }) {
 /** An answer's heading, its leading value set large as the approved mockup shows "41.8 MPa" (ADR-0159), for an answer that marks the
  * model; the words are the heading's own, unchanged. */
 export function Figured({ heading, large }: { heading: string; large: boolean }) {
-  const found = large ? /^(\d[\d,.]*\s(?:MPa|GPa|kPa|psi|ksi|mm|in|N\/mm|lbf\/in|kg|lb|°))\s(.+)$/.exec(heading) : null;
-  return found ? <><span className="chat-figure">{found[1]}</span> {keepUnits(found[2])}</> : <>{keepUnits(heading)}</>;
+  const found = large ? /^(\d[\d,.]*\s(?:MPa|GPa|kPa|psi|ksi|mm|in|N\/mm|lbf\/in|kg|lb|°))(,?)\s(.+)$/.exec(heading) : null;
+  return found ? <><span className="chat-figure">{found[1]}</span>{found[2]} {keepUnits(found[3])}</> : <>{keepUnits(heading)}</>;
 }
 
 /** An answer's two taps (ADR-0159): the part it names shown on the model again, and its one next step. */

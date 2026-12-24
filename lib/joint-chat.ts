@@ -5,8 +5,7 @@
 import { askedLevel, levelWords, unitOf as unitOfLoad } from "./asked-level";
 import { askedStep, askedStress } from "./asked-stress";
 import { shown, unitText } from "./repair";
-import { failSaid, firstIsPly, BREAKS_LEAVE_OUT, breakLines, expectedSaid, whatFirst, atLimit, temperatureLines, TEMPERATURE_IS, waysSaid, COMBINED_IS, combinedLines, THROUGH_BOUNDS, thicknessesSaid, thicknessLine, transverseLines, limitSaid, loadSaid, endsFirst, largestAt, stateLoadSaid, yieldsFirst, aboveLowestLine, adhesiveLine, adhesiveName, adherendName, jointHeadline, jointTotals, reserveLine, JOINT_IS, JOINT_LEAVES_OUT, peakPlace, positionSaid, failureLines, loadStated, notAStrength, NOT_A_STRENGTH, strainSaid, yieldedLength, yieldedSaid, type JointPlace, type JointPlaceFirst,
-  type JointPlaceAnswer, type JointReport, type JointState } from "./joint";
+import { failSaid, firstIsPly, BREAKS_LEAVE_OUT, breakLines, expectedSaid, whatFirst, atLimit, temperatureLines, TEMPERATURE_IS, waysSaid, COMBINED_IS, combinedLines, THROUGH_BOUNDS, thicknessesSaid, thicknessLine, transverseLines, limitSaid, loadSaid, endsFirst, largestAt, stateLoadSaid, yieldsFirst, aboveLowestLine, adhesiveLine, adhesiveName, adherendName, jointHeadline, jointTotals, reserveLine, JOINT_IS, JOINT_LEAVES_OUT, peakPlace, positionSaid, failureLines, loadStated, notAStrength, NOT_A_STRENGTH, strainSaid, yieldedLength, yieldedSaid, type JointPlace, type JointPlaceFirst, type JointPlaceAnswer, type JointReport, type JointState, type JointBasis } from "./joint";
 
 /** Who answers (amendment 4 adds `joint-place`: a question at a place the stations do not hold, asked of the engine at that place). */
 export const JOINT_ROUTES = ["joint-plan", "joint-answer", "joint-place", "joint-help"] as const;
@@ -307,6 +306,12 @@ function stateOf(report: JointReport, index: number, asked: StateAsked = null): 
   if (asked === "limit" && atLimit) return atLimit;
   if (a.at_load) return { state: a.at_load, at: `at ${stateLoadSaid(a.at_load, report)}` };
   return atLimit;
+}
+
+/** The load a question's answer is drawn at: the one its words are answered at, as `stateOf` picks it. */
+export function basisOf(report: JointReport, question: string): JointBasis {
+  const state = stateOf(report, 0, stateAsked(question))?.state, a = report.adhesives[0];
+  return state && state === a.at_load ? "load" : state && state === a.at_failure ? "failure" : "limit";
 }
 
 /** Where a place is, in words: "at the middle of step 2 (12 mm)", "at 12.7 mm, in step 2". */
@@ -800,8 +805,7 @@ export function jointAnswer(asks: JointQuestion | undefined, report: JointReport
 
 /** What the chat says under words that only asked for a bonded joint, carried from the page that opened this one (ADR-0124
  * amendment 1): the page they opened is the answer. */
-export const JOINT_OPENED: JointSaid = { kind: "opened", heading: "Bonded joint",
-  lines: ["Say what to change in the joint shown here, or ask about it."] };
+export const JOINT_OPENED: JointSaid = { kind: "opened", heading: "Bonded joint", lines: ["Say what to change in the joint shown here, or ask about it."] };
 
 /** What the chat says to a message it cannot read here: where a model reads, a sentence is planned; with none, the tree is where the
  * joint changes. */
