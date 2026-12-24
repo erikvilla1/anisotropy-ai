@@ -13,6 +13,7 @@ import { shapeRepair, StudioError } from "@/lib/studio-api";
 import { readNumber, readNumbers } from "@/lib/wing";
 import { REPAIR_CAD_HREF, REPAIR_HREF } from "@/lib/workspaces";
 import { StepPanel } from "./panels/step-panel";
+import { useConversation } from "./conversation";
 import { pliesUnderWay, useRepair } from "./repair-context";
 
 function idOf(path: string): string { return `repair-${path.replace(/[._]/g, "-")}`; }
@@ -206,8 +207,9 @@ function MaterialFields({ table }: { table: MaterialTable }) {
 /** The cover plies' angles: their reach past the widest cut, and whether there are any, are shaped in CAD (ADR-0157). */
 function CoverFields() {
   const { repair } = useRepair();
+  const { href } = useConversation();
   if (valueAt(repair, "cover") === undefined) {
-    return <p className="studio-hint" data-testid="repair-cover-none">No cover plies: the patch ends level with the laminate at the widest cut. <Link href={REPAIR_CAD_HREF}>Add them in CAD</Link>, with their angles and their reach.</p>;
+    return <p className="studio-hint" data-testid="repair-cover-none">No cover plies: the patch ends level with the laminate at the widest cut. <Link href={href(REPAIR_CAD_HREF)}>Add them in CAD</Link>, with their angles and their reach.</p>;
   }
   return (
     <>
@@ -222,6 +224,7 @@ function CoverFields() {
  * the repair file states them, read only here; Edit in CAD opens the same repair there, where each change is shown before it is kept. */
 export function RepairFromCad() {
   const { repair } = useRepair();
+  const { href } = useConversation();
   const kind = kindOf(repair);
   const unit = REPAIR_UNIT_LABELS[unitsOf(repair)].length;
   const length = (path: string) => { const v = valueAt(repair, path); return typeof v === "number" ? `${shown(v, 6)} ${unit}` : "–"; };
@@ -243,7 +246,7 @@ export function RepairFromCad() {
     <div className="ws-from-cad" data-testid="repair-from-cad">
       <div className="ws-from-cad-head">
         <p className="ws-tree-caption">From CAD</p>
-        <Link href={REPAIR_CAD_HREF} className="studio-text-button" data-testid="edit-in-cad">Edit in CAD <ArrowUpRight size={13} aria-hidden="true" /></Link>
+        <Link href={href(REPAIR_CAD_HREF)} className="studio-text-button" data-testid="edit-in-cad">Edit in CAD <ArrowUpRight size={13} aria-hidden="true" /></Link>
       </div>
       <dl className="ws-tree-values" aria-label="The repair's shape from CAD">
         {rows.map(([key, label, value]) => <div key={key} data-key={key}><dt>{label}</dt><dd>{value}</dd></div>)}
@@ -349,6 +352,7 @@ const SOLID_KINDS: readonly RegionKind[] = ["parent", "patch", "cover", "adhesiv
  * from the description as it stands, by the fea package's shape builder. */
 function OutputPanel() {
   const { apiBaseUrl, repair, answer, stale, problem } = useRepair();
+  const { href } = useConversation();
   const [building, setBuilding] = useState(false);
   const [note, setNote] = useState("");
   const [shape, setShape] = useState<RepairShape | null>(null);
@@ -371,7 +375,7 @@ function OutputPanel() {
     <StepPanel id="repair-report" step={kindOf(repair) === "external" ? 8 : 9} title="Report and shape" note="PDF · STEP" open={false}>
       <p className="studio-hint">The report lays this repair out for paper: what it is, its slice, the hand calculation, the solved slice when there is one, and what the analysis is not. Print it or save it as a PDF from there.</p>
       <div className="studio-buttons">
-        {ready ? <Link className="studio-button" href={`${REPAIR_HREF}/report`} target="_blank" rel="noopener" data-testid="repair-report-link">Open the report</Link>
+        {ready ? <Link className="studio-button" href={href(`${REPAIR_HREF}/report`)} target="_blank" rel="noopener" data-testid="repair-report-link">Open the report</Link>
           : <button type="button" className="studio-button" disabled data-testid="repair-report-link">Open the report</button>}
         <button type="button" className="studio-button" onClick={() => void build()} disabled={!ready || building || !apiBaseUrl} data-testid="repair-step">Download STEP</button>
       </div>

@@ -1,0 +1,162 @@
+/** What a bonded joint's answer in the conversation shows beside its words (ADR-0184 amendment 31): the values it was worked with, the
+ * steps of the working and which drawing leads. Every number is stated by the engineer or answered by the engine (ADR-0001); this file
+ * words and picks, and computes nothing. Pure, so `tests/joint-card.test.ts` holds it. */
+import { JOINT_CRITERIA, JOINT_UNIT_LABELS, adherendName, adhesiveName, jointHeadline, stateLoadSaid, stateOf, degreesOf, type JointAnswer, type JointBasis, type JointCheck, type JointReport, type JointTable } from "./joint";
+import { basisOf, type JointQuestion, type JointSaid } from "./joint-chat";
+import { shown, unitText } from "./repair";
+
+/** What an answer was worked with, kept with it: the joint, the engine's report on it and the engine's version. */
+export type JointWorked = { joint: JointTable; report: JointReport; engine_version: string };
+/** The form an answer takes, as the plan says it: the question decides it (`FORMS_OF` in the API's joint planner). */
+export const JOINT_FORMS = ["number", "curve", "explanation", "comparison"] as const;
+export type JointForm = (typeof JOINT_FORMS)[number];
+export const formOf = (value: unknown): JointForm => (JOINT_FORMS.includes(value as JointForm) ? value as JointForm : "number");
+
+/** The form a question asks for in its own words, where the page reads it without a plan: why it is so, how it runs along the bond, or the value. */
+export const formSaid = (question: string): JointForm => (/^\s*(?:so\s+|and\s+|but\s+)?(?:why|how come|explain)\b|\bexplain (?:why|how)\b/i.test(question) ? "explanation"
+  : /\b(?:plot|graph|curve|diagram|distribution)\b/i.test(question) ? "curve" : "number");
+
+/** The answer as it is kept with the conversation: the curves to six figures, which draws the same line in a third of the room. */
+export function jointWorked(answer: Pick<JointAnswer, "joint" | "report" | "engine_version">): JointWorked {
+  const six = (value: unknown): unknown => (typeof value === "number" ? Number(value.toPrecision(6)) : Array.isArray(value) ? value.map(six)
+    : typeof value === "object" && value !== null ? Object.fromEntries(Object.entries(value).map(([k, v]) => [k, six(v)])) : value);
+  const small = (value: unknown, key = ""): unknown => (key === "curve" || key === "strain_curve" ? six(value) : Array.isArray(value) ? value.map((v) => small(v))
+    : typeof value === "object" && value !== null ? Object.fromEntries(Object.entries(value).map(([k, v]) => [k, small(v, k)])) : value);
+  return { joint: answer.joint, report: small(answer.report) as JointReport, engine_version: answer.engine_version };
+}
+
+/** Whether the joint is still the one an answer was worked with. */
+export const stillWorked = (worked: JointWorked, joint: JointTable): boolean => JSON.stringify(worked.joint) === JSON.stringify(joint);
+
+/** Whether the bond's largest shear stress is at its two ends alike, at the load the answer is given at. */
+function sameAtBothEnds(report: JointReport): boolean {
+  const state = report.adhesives[0] && stateOf(report.adhesives[0], figuresAt(report, "")), first = state?.boundaries[0], last = state?.boundaries.at(-1);
+  if (!state || !first || !last) return false;
+  const most = Math.abs(state.peak_shear.value), at = (x: number) => Math.max(...state.stations.filter((s) => Math.abs(s.x - x) < 1e-9 * report.length).map((s) => Math.abs(s.shear)));
+  return Math.abs(at(first.x) - most) < 1e-6 * most && Math.abs(at(last.x) - most) < 1e-6 * most;
+}
+
+/** The words of an answer as its card sets them: `lead` first and large, `second` under it, then the rest. A largest stress is said with
+ * whether the adhesive stays elastic, which the engine's answer holds and the question is nearly always after. */
+export function cardWords(said: JointSaid, report: JointReport | null, alone: boolean): { lead: string; second: string | null; rest: string[] } {
+  const [first, ...rest] = said.lines;
+  if (said.kind !== "answer" || !report) return { lead: said.heading, second: null, rest: said.lines };
+  if (said.asks === "peak" && report.adhesives.length === 1) {
+    const found = /^([\d.,]+ \S+), (.+)$/.exec(said.heading), at = /^The largest shear stress in the adhesive, (.+), by hand\.$/.exec(first ?? "");
+    const second = alone && report.adhesives[0].elastic_limit_load !== null ? `${jointHeadline(report)}.` : null;
+    if (found && at) return { lead: `The largest shear stress is ${found[1]}, ${sameAtBothEnds(report) ? `at both ends of the ${report.adhesives[0].at_load?.boundaries.length === 2 ? "overlap" : "bond"}` : found[2]}`,
+      second, rest: second?.includes(at[1]) ? rest : said.lines };
+    return { lead: said.heading, second, rest: said.lines };
+  }
+  return { lead: said.heading, second: first ?? null, rest };
+}
+
+/** One value the answer was worked with: what it is, and the value as typed with its unit. */
+export type ValueRow = { is: string; value: string };
+const PLY_VALUES = ["E1", "E2", "G12", "nu12", "F1t", "F1c", "F2t", "F2c", "F6"] as const; // as the joint's panel names them (amendment 29)
+/** Every value of the joint in words, in the order an engineer states them. */
+export function valueRows(joint: JointTable): ValueRow[] {
+  const unit = JOINT_UNIT_LABELS[joint.units], degrees = degreesOf(joint.units);
+  const rows: ValueRow[] = [];
+  const add = (is: string, value: unknown, of = "") => { if (typeof value === "number") rows.push({ is, value: `${shown(value, 6)}${of ? ` ${of}` : ""}` }); };
+  const layup = (is: string, value: string | number[] | undefined) => { if (value !== undefined) rows.push({ is, value: Array.isArray(value) ? `[${value.join("/")}]` : value }); };
+  const name = { load_in: joint.adherends.load_in.name ?? "the part the load comes in through", load_out: joint.adherends.load_out.name ?? "the part the load leaves through" };
+  const cap = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
+  for (const side of ["load_in", "load_out"] as const) {
+    const row = joint.adherends[side], who = cap(name[side]);
+    add(`${who}: modulus`, row.modulus, unit.modulus); add(`${who}: in-plane shear modulus`, row.shear_modulus, unit.modulus);
+    add(`${who}: strength in tension`, row.tension_strength, unit.stress); add(`${who}: strength in compression`, row.compression_strength, unit.stress);
+    layup(`${who}: layup`, row.layup); add(`${who}: ply thickness`, row.ply_thickness, unit.length);
+    for (const key of PLY_VALUES) add(`${who}: ply ${key}`, row[key], key === "nu12" ? "" : key.startsWith("E") || key.startsWith("G") ? unit.modulus : unit.stress);
+    if (row.library) rows.push({ is: `${who}: ply`, value: "from the material library" });
+    if (row.plies_dropped_at) rows.push({ is: `${who}: its plies end`, value: row.plies_dropped_at === "bond" ? "next to the bond" : "at the outside" });
+    add(`${who}: transverse shear modulus`, row.transverse_shear_modulus, unit.modulus); add(`${who}: thermal expansion`, row.thermal_expansion, `per ${degrees}`);
+  }
+  joint.steps.forEach((s, k) => {
+    const at = joint.steps.length > 1 ? `Step ${k + 1}` : "Overlap";
+    add(`${at}: length`, s.length, unit.length); add(`${at}: thickness of ${name.load_in}`, s.load_in_thickness, unit.length); add(`${at}: thickness of ${name.load_out}`, s.load_out_thickness, unit.length);
+    layup(`${at}: layup of ${name.load_in} there`, s.load_in_layup); layup(`${at}: layup of ${name.load_out} there`, s.load_out_layup);
+    add(`${at}: modulus of ${name.load_in} there`, s.load_in_modulus, unit.modulus); add(`${at}: modulus of ${name.load_out} there`, s.load_out_modulus, unit.modulus);
+  });
+  joint.adhesives.forEach((a, k) => {
+    const who = cap(a.name ?? (joint.adhesives.length > 1 ? `adhesive ${k + 1}` : "adhesive"));
+    add(`${who}: shear modulus`, a.shear_modulus, unit.stress); add(`${who}: thickness`, a.thickness, unit.length);
+    add(`${who}: shear strength`, a.shear_strength, unit.stress); add(`${who}: plastic shear strain`, a.plastic_strain);
+  });
+  add("Load along the joint", joint.applied?.load, unit.load); add("Shear load in its plane", joint.applied?.shear, unit.load); add("Width the load acts on", joint.applied?.width, unit.length);
+  add("Temperature change", joint.temperature?.change, degrees); add("Cure temperature", joint.temperature?.cure, degrees); add("Service temperature", joint.temperature?.service, degrees);
+  if (joint.check?.criterion) rows.push({ is: "Plies checked by", value: JOINT_CRITERIA[joint.check.criterion] });
+  add("Interaction term f12*", joint.check?.f12_star);
+  return rows;
+}
+
+/** How the answer was worked, a line each and a row for each step: the method's one equation, then the engine's own numbers in the order it
+ * works them. Null where the answer says no average or transfer length (two loads at once, or an answer from before they were given). */
+export type JointWorking = { lines: string[]; head: string[]; rows: string[][] };
+export function jointWorking(report: JointReport, basis: JointBasis, index = 0): JointWorking | null {
+  const answer = report.adhesives[index], state = answer && stateOf(answer, basis), steps = state?.step_loads;
+  if (!state || !steps?.length || steps.some((s) => typeof s.average_shear !== "number" || typeof s.transfer_length !== "number")) return null;
+  const force = unitText(report.units.force), stress = unitText(report.units.stress), length = unitText(report.units.length);
+  const at = (step: number, fraction: number) => state.stations.find((s) => s.step === step && s.fraction === fraction) ?? (fraction === 0 ? state.stations.find((s) => s.step === step - 1 && s.fraction === 1) : undefined);
+  const several = report.adhesives.length > 1, stretch = report.loading === "shear" ? "1/(G₁t₁) + 1/(G₂t₂)" : "1/(E₁t₁) + 1/(E₂t₂)", own = report.loading === "shear" ? "G₁, G₂ and t each part's in-plane shear modulus and thickness" : "E and t each part's modulus and thickness";
+  return {
+    lines: [
+      `${several ? `${adhesiveName(answer, index)}, at` : "At"} ${stateLoadSaid(state, report)}, the adhesive hands the load from ${adherendName(report, "load_in").replace(/^The /, "the ")} to ${adherendName(report, "load_out").replace(/^The /, "the ")}.`,
+      `In each step it does so over a transfer length 1/λ from the ends, with ${answer.transverse
+        ? `λ² = K · (${stretch}): K is how stiff in shear the adhesive and each part's share of its thickness are together, ${own}.`
+        : `λ² = G/η · (${stretch}): G and η are the adhesive's shear modulus and thickness, ${own}.`}`,
+      "The shorter 1/λ is beside the step, the more the stress crowds to its ends and the less the middle carries.",
+    ],
+    head: ["Step", `Load passed (${force})`, `Average shear (${stress})`, `1/λ (${length})`, `At its start (${stress})`, `At its end (${stress})`],
+    rows: steps.map((s) => [String(s.step), shown(Math.abs(s.load)), shown(Math.abs(s.average_shear!)), shown(s.transfer_length!), shown(Math.abs(at(s.step, 0)?.shear ?? NaN)), shown(Math.abs(at(s.step, 1)?.shear ?? NaN))]),
+  };
+}
+
+/** The drawings of an answer, the one that answers the question first. */
+export type JointFigure = "sketch" | "shear" | "strain" | "forces" | "envelope" | "thickness";
+export function jointFigures(asks: JointQuestion | undefined, form: JointForm, report: JointReport): JointFigure[] {
+  if (asks === "outside") return [];
+  if (asks === "combined" && report.adhesives.some((a) => a.interaction)) return ["sketch", "envelope"];
+  if (asks === "bondline" && report.adhesives.some((a) => a.bondline)) return ["thickness", "sketch"];
+  if (asks === "yielded" && report.adhesives.some((a) => a.at_load?.strain_curve ?? a.at_limit?.strain_curve)) return ["sketch", "shear", "strain"];
+  if (asks === "forces" || asks === "steps") return ["sketch", "forces"];
+  if (form === "explanation") return ["shear", "forces"];
+  if (form === "curve" || asks === "stations") return ["shear", "sketch"];
+  return ["sketch", "shear"];
+}
+export const figuresAt = (report: JointReport, question: string): JointBasis => basisOf(report, question);
+
+/** What the hand calculation is, in the small line under the answer. */
+export function cardMethod(report: JointReport): string {
+  return ["Hand calculation", "shear lag", ...(report.temperature ? ["temperature change included"] : []), "peel not included"].join(" · ");
+}
+
+/** The hand answer's shear along the bond beside the solid model's, from a check's report (ADR-0231 amendment 5): the places the report sets
+ * side by side, and every column of the model's bricks. Null where the check gives no such answer. */
+export function besideOf(check: JointCheck): { unit: string; length: string; hand: { x: number; y: number }[]; solid: { x: number; y: number }[]; ends: number[] } | null {
+  const { solid, beside, units } = check.report;
+  if (!solid || !beside) return null;
+  return { unit: unitText(units.stress), length: unitText(units.length), hand: beside.places.map((p) => ({ x: p.x, y: p.hand })), solid: solid.along.map((p) => ({ x: p.x, y: p.shear })),
+    ends: [0, ...beside.places.filter((p) => p.at === "end").map((p) => p.x)] };
+}
+
+/** What a check of the hand answer by a 3D model needs beside the joint, asked for by code when the button is tapped (ADR-0231 amendment 4). */
+export function checkNeeds(joint: JointTable): string {
+  const needs = [...(joint.adhesives.length > 1 ? ["which adhesive to check"] : []), ...(joint.applied?.width === undefined ? ["the joint's width"] : []),
+    "the Poisson's ratio of each part and of the adhesive"];
+  return `The 3D model also needs ${needs.length > 1 ? `${needs.slice(0, -1).join(", ")} and ${needs[needs.length - 1]}` : needs[0]}. What are they?`;
+}
+/** The sentence the button stands for: planned with the values the engineer then gives. */
+export const CHECK_ASK = "Check the hand answer with a 3D solid model";
+
+/** What a joint still to be stated is asked for: every value one needs, none of them filled in. */
+export const STATE_IT = ["State the joint in one message: each part's modulus and thickness, the length of the overlap or of each step, the adhesive's thickness and shear modulus, and the load.",
+  "With the adhesive's shear strength, you also get the load at which it yields. A value you leave out is asked for, never filled in."];
+/** What a question of the result is told while no joint is stated. */
+export const NO_JOINT: JointSaid = { kind: "help", heading: "No joint is stated yet", lines: STATE_IT };
+
+/** Whether the bond's largest shear stress is at one of its two ends, at the load the answer is given at. */
+export function peaksAtEnd(worked: JointWorked): boolean {
+  const { report } = worked, state = report.adhesives[0] && stateOf(report.adhesives[0], figuresAt(report, ""));
+  return !!state && state.stations.length > 0 && [0, report.length].some((end) => Math.abs(state.peak_shear.x - end) < 1e-6 * report.length);
+}

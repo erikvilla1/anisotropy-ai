@@ -31,14 +31,27 @@ async function playJoints(page: Page, refuse: (body: Sent) => string | null = ()
   return sent;
 }
 
-test("a bonded joint is picked at the FEA start and opens on the example, saying what the answer leaves out before any number", async ({ page }) => {
+/** The page opens with no joint stated (amendment 31): the tests of what it does with one start from its example, by its button. */
+async function openExample(page: Page): Promise<void> {
+  await page.goto("/workspace/joint");
+  await page.getByTestId("joint-example").click();
+}
+
+test("a bonded joint is picked at the FEA start and opens with none stated; the example is a tap away, saying what the answer leaves out before any number", async ({ page }) => {
   const errors: string[] = [];
   page.on("pageerror", pageErrors(errors));
   const sent = await playJoints(page);
   await page.goto("/workspace/fea");
   await page.getByTestId("fea-start-kinds").locator("[data-kind=joint]").click();
-  await expect(page).toHaveURL(/\/workspace\/joint\/?$/);
+  await expect(page).toHaveURL(/\/workspace\/joint\/?(?:\?c=[^&]*)?$/);
   await expect(page.locator(".cv-kind > span")).toHaveText("FEA · Bonded joint");
+  // nothing is stated, so nothing is worked and no value is shown that the engineer did not give
+  await expect(page.getByTestId("joint-stage")).toHaveAttribute("data-state", "empty");
+  await expect(page.getByTestId("joint-steps-0-length")).toHaveValue("");
+  await expect(page.getByTestId("joint-headline")).toHaveCount(0);
+  await page.waitForTimeout(700);
+  expect(sent).toEqual([]);
+  await page.getByTestId("joint-example").click();
   const scope = page.getByTestId("joint-stage").getByTestId("joint-scope");
   await expect(scope).toContainText("Peel, and the bending from the offset between the two adherends' load paths");
   await expect(scope).toContainText("An adhesive that yields");
@@ -58,7 +71,7 @@ test("a bonded joint is picked at the FEA start and opens on the example, saying
 
 test("a change is worked at once, steps and adhesives are added, and with no load each adhesive is shown at its own limit", async ({ page }) => {
   const sent = await playJoints(page);
-  await page.goto("/workspace/joint");
+  await openExample(page);
   await expect(page.getByTestId("joint-headline")).toBeVisible();
   await page.getByTestId("joint-steps-0-length").fill("10");
   await expect.poll(() => sent.at(-1)?.joint?.steps?.[0]?.length).toBe(10);
@@ -84,7 +97,7 @@ test("Details shows every adhesive's forces at the steps' boundaries and the loa
   const errors: string[] = [];
   page.on("pageerror", pageErrors(errors));
   const sent = await playJoints(page, () => null, (body) => ((body.joint?.adhesives?.length ?? 1) > 1 ? TWO : LOADED));
-  await page.goto("/workspace/joint");
+  await openExample(page);
   await expect(page.getByTestId("joint-headline")).toBeVisible();
   await page.getByTestId("joint-adhesive-add").click();
   await page.getByTestId("joint-adhesives-1-name").fill("paste adhesive");
@@ -115,7 +128,7 @@ test("Details shows every adhesive's forces at the steps' boundaries and the loa
 
 test("a joint the engine refuses says so in its words and keeps the last answer", async ({ page }) => {
   await playJoints(page, (body) => (body.joint?.steps?.[1] && !("length" in body.joint.steps[1]) ? "Step 2 is missing: length" : null));
-  await page.goto("/workspace/joint");
+  await openExample(page);
   await expect(page.getByTestId("joint-headline")).toBeVisible();
   await page.getByTestId("joint-steps-1-length").fill("");
   await expect(page.getByTestId("joint-answer").getByRole("alert")).toContainText("Step 2 is missing: length");
@@ -150,7 +163,7 @@ test("with a model reading, a joint stated in words is planned, approved once, b
     }
     return reply(404, { detail: "not in this scenario" });
   });
-  await page.goto("/workspace/joint");
+  await openExample(page);
   await expect(page.getByTestId("joint-headline")).toBeVisible();
   const chat = page.getByTestId("joint-chat");
 
@@ -199,7 +212,7 @@ test("the answer says it is still the example's, and that a stopped request chan
     if (path.endsWith("/approve")) return reply(200, approval);
     return reply(200, approval.plan);
   });
-  await page.goto("/workspace/joint");
+  await openExample(page);
   const basis = page.getByTestId("answer-basis");
   await expect(basis).toHaveText("This is our example joint, not yours: every value here is the example's.");
   const chat = page.getByTestId("joint-chat"), box = chat.getByLabel("Message the joint assistant");
@@ -236,27 +249,27 @@ test("a joint stated at the FEA start opens the joint's page, and its sentence i
   const box = page.getByLabel("Message the FEA assistant");
   await box.fill(said);
   await box.press("Enter");
-  await expect(page).toHaveURL(/\/workspace\/joint\/?$/); // a joint, though a panel is a plate's word too
+  await expect(page).toHaveURL(/\/workspace\/joint\/?(?:\?c=[^&]*)?$/); // a joint, though a panel is a plate's word too
   const chat = page.getByTestId("joint-chat");
   await expect(chat.getByTestId("plan-card").last()).toHaveAttribute("data-state", "proposed", { timeout: 15_000 });
   await expect(chat.locator(".chat-user").first()).toHaveText(said);
   expect(asked.map((a) => a.ask)).toEqual([said]);
 
-  // the pick says the kind only: the page opens with its example and nothing is asked
+  // the pick says the kind only: the page opens with no joint stated and nothing is asked
   await page.goto("/workspace/fea");
   await page.locator(".ws-start-kind[data-kind=joint]").click();
-  await expect(page).toHaveURL(/\/workspace\/joint\/?$/);
-  await expect(page.getByTestId("joint-headline")).toBeVisible();
+  await expect(page).toHaveURL(/\/workspace\/joint\/?(?:\?c=[^&]*)?$/);
+  await expect(page.getByTestId("joint-stage")).toHaveAttribute("data-state", "empty");
   expect(asked).toHaveLength(1);
 
   // words that only ask for a joint head its talk, answered by the page they opened, and nothing is asked (ADR-0124 amendment 1)
   await page.goto("/workspace/fea");
   await page.getByLabel("Message the FEA assistant").fill("set up a bonded joint");
   await page.getByLabel("Message the FEA assistant").press("Enter");
-  await expect(page).toHaveURL(/\/workspace\/joint\/?$/);
+  await expect(page).toHaveURL(/\/workspace\/joint\/?(?:\?c=[^&]*)?$/);
   await expect(page.getByTestId("joint-chat").locator(".chat-user").first()).toHaveText("set up a bonded joint");
   await expect(page.getByTestId("joint-chat-answer").first()).toHaveAttribute("data-kind", "opened");
-  await expect(page.getByTestId("joint-chat-answer").first()).toContainText("Bonded joint");
+  await expect(page.getByTestId("joint-chat-answer").first()).toContainText("A value you leave out is asked for, never filled in.");
   expect(asked).toHaveLength(1);
   expect(errors).toEqual([]);
 });
@@ -280,7 +293,7 @@ test("a question at a place is worked out there by hand on the joint the page ho
     }
     return reply(404, { detail: "not in this scenario" });
   });
-  await page.goto("/workspace/joint");
+  await openExample(page);
   await expect(page.getByTestId("joint-headline")).toBeVisible();
   const chat = page.getByTestId("joint-chat");
   const box = chat.getByLabel("Message the joint assistant");
@@ -338,7 +351,7 @@ test("a joint stated in words is worked as a stage on the table the page holds, 
     }
     return reply(404, { detail: "not in this scenario" });
   });
-  await page.goto("/workspace/joint");
+  await openExample(page);
   await expect(page.getByTestId("joint-headline")).toBeVisible();
   const chat = page.getByTestId("joint-chat");
   const box = chat.getByLabel("Message the joint assistant");
@@ -397,7 +410,7 @@ test("a check of the hand answer by the solid model is planned with what the sen
     }
     return reply(404, { detail: "not in this scenario" });
   });
-  await page.goto("/workspace/joint");
+  await openExample(page);
   await expect(page.getByTestId("joint-headline")).toBeVisible();
   const chat = page.getByTestId("joint-chat");
   const box = chat.getByLabel("Message the joint assistant");
@@ -450,7 +463,7 @@ test("an adhesive with a plastic strain is worked to the load it fails at: the h
     if (!body.joint?.adhesives?.[0]?.plastic_strain) return LOADED;
     return (body.joint.applied as { load: number }).load > 1000 ? PAST : YIELDS;
   });
-  await page.goto("/workspace/joint");
+  await openExample(page);
   await expect(page.getByTestId("joint-headline")).toBeVisible();
   await expect(page.getByTestId("joint-basis-failure")).toHaveCount(0);
   await expect(page.getByTestId("joint-strain-chart")).toHaveCount(0);
@@ -484,7 +497,7 @@ test("a shear load beside the load along the joint: the two parts of the stress,
     if (!(body.joint?.applied as { shear?: number } | undefined)?.shear) return (body.joint?.adherends as { load_in: { modulus: number } }).load_in.modulus === 90000 ? HELD : LOADED;
     return BOTH;
   });
-  await page.goto("/workspace/joint");
+  await openExample(page);
   await expect(page.getByTestId("joint-headline")).toBeVisible();
   await expect(page.getByTestId("joint-two-loads")).toHaveCount(0);
   await page.getByTestId("joint-adherends-load-in-shear-modulus").fill("12000");
@@ -517,7 +530,7 @@ test("the adherends' shear through their thickness and a range of bondlines: bot
     if (!(body.joint?.bondline as { to?: number } | undefined)?.to) return LOADED;
     return (body.joint?.adherends as { load_out: { transverse_shear_modulus?: number } }).load_out.transverse_shear_modulus ? THICK : BONDLINES;
   });
-  await page.goto("/workspace/joint");
+  await openExample(page);
   await expect(page.getByTestId("joint-headline")).toBeVisible();
   await page.getByTestId("joint-bondline-from").fill("0.05");
   await page.getByTestId("joint-bondline-to").fill("1");
@@ -546,7 +559,7 @@ test("a temperature change beside the load: its own part of the stress, each way
     const joint = body.joint as { temperature?: { service?: number }; applied?: { load?: number } } | undefined;
     return joint?.temperature?.service === undefined ? LOADED : joint.applied?.load === undefined ? ALONE : COOLED;
   });
-  await page.goto("/workspace/joint");
+  await openExample(page);
   await expect(page.getByTestId("joint-headline")).toBeVisible();
   await expect(page.getByTestId("joint-temperature")).toHaveCount(0);
   await page.getByTestId("joint-adherends-load-in-thermal-expansion").fill("2e-6");
@@ -566,5 +579,55 @@ test("a temperature change beside the load: its own part of the stress, each way
   await expect(page.getByTestId("joint-basis-load")).toHaveText("After the temperature change");
   await expect(page.getByTestId("joint-chart").locator("[data-part=temperature]")).toHaveCount(0);
   expect(bannedIn(await page.getByTestId("joint-stage").innerText())).toEqual([]);
+  expect(errors).toEqual([]);
+});
+
+test("with the adherends' strengths stated the joint's expected failure load leads, with what fails first and what is not checked", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", pageErrors(errors));
+  const BREAKS = read("example-breaks"), MISSING = read("example-breaks-missing");
+  const sent = await playJoints(page, () => null, (body) => {
+    const sides = body.joint?.adherends as Record<"load_in" | "load_out", { tension_strength?: number }> | undefined;
+    if (sides?.load_out.tension_strength === undefined) return LOADED;
+    return sides.load_in.tension_strength === undefined ? MISSING : BREAKS;
+  });
+  await openExample(page);
+  await expect(page.getByTestId("joint-headline")).toBeVisible();
+  await expect(page.getByTestId("joint-breaks")).toHaveCount(0);
+  await page.getByTestId("joint-adherends-load-out-tension-strength").fill("260");
+  await expect(page.getByTestId("joint-breaks")).toContainText("is not checked: its strength in tension is not stated");
+  await page.getByTestId("joint-adherends-load-in-tension-strength").fill("500");
+  await expect.poll(() => (sent.at(-1)?.joint?.adherends as { load_in: object } | undefined)?.load_in).toMatchObject({ tension_strength: 500 });
+  await expect(page.getByTestId("joint-headline")).toHaveText("The joint is expected to fail at 450.4 N/mm: the right laminate breaks first, at the end of step 1 (8 mm)");
+  await expect(page.getByTestId("joint-breaks")).toContainText("Expected to fail at 450.4 N/mm: the right laminate breaks first, at the end of step 1 (8 mm).");
+  await expect(page.getByTestId("joint-breaks")).toContainText("the bending of a joint or a patch bonded on one side");
+  expect(bannedIn(await page.getByTestId("joint-stage").innerText())).toEqual([]);
+  expect(errors).toEqual([]);
+});
+
+test("an adherend stated by its plies leads with the first ply to fail, and goes back to one modulus", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", pageErrors(errors));
+  const PLIES = read("example-plies");
+  const sent = await playJoints(page, () => null, (body) => (body.joint?.adherends as { load_out: { F6?: number } } | undefined)?.load_out.F6 === undefined ? LOADED : PLIES);
+  await openExample(page);
+  await expect(page.getByTestId("joint-headline")).toBeVisible();
+  await page.getByTestId("joint-load-out-plies").locator("summary").click();
+  await page.getByTestId("joint-adherends-load-out-layup").fill("[0/45/-45/90]s");
+  await expect(page.getByTestId("joint-adherends-load-out-modulus")).toHaveValue("");
+  await page.getByTestId("joint-adherends-load-out-plies-dropped-at").selectOption("bond");
+  for (const [key, value] of Object.entries({ "ply-thickness": "0.25", E1: "150000", E2: "9000", G12: "5000", nu12: "0.3", F1t: "1900", F1c: "1300", F2t: "55", F2c: "190", F6: "85" })) {
+    await page.getByTestId(`joint-adherends-load-out-${key}`).fill(value);
+  }
+  await expect.poll(() => (sent.at(-1)?.joint?.adherends as { load_out: object } | undefined)?.load_out).toMatchObject({ layup: "[0/45/-45/90]s", plies_dropped_at: "bond", E1: 150000, F6: 85 });
+  await expect(page.getByTestId("joint-headline")).toHaveText("The joint is expected to start failing at 659.5 N/mm: ply 2 (90°) of the right laminate fails first, at the end of step 3 (24 mm)");
+  await expect(page.getByTestId("joint-breaks")).toContainText("in tension across its fibres by maximum stress");
+  await expect(page.getByTestId("joint-breaks")).toContainText("This is where the laminate's damage begins");
+  expect(bannedIn(await page.getByTestId("joint-stage").innerText())).toEqual([]);
+  await page.getByTestId("joint-check-criterion").selectOption("tsai_wu");
+  await expect.poll(() => (sent.at(-1)?.joint as { check?: object } | undefined)?.check).toEqual({ criterion: "tsai_wu" });
+  await page.getByTestId("joint-load-out-no-plies").click();
+  await expect(page.getByTestId("joint-check-criterion")).toHaveCount(0);
+  await expect.poll(() => (sent.at(-1)?.joint?.adherends as { load_out: object } | undefined)?.load_out).toEqual({ name: "right laminate" });
   expect(errors).toEqual([]);
 });

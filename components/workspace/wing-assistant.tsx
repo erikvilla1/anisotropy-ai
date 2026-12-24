@@ -3,7 +3,7 @@
 import { answerWords, CHECK_WORDS, marginText, whereWords, type WingCheckName, type WingReport } from "@/lib/wing";
 import { WingChat } from "./wing-chat";
 import { useWing } from "./wing-context";
-import { showPanel } from "./panels/step-panel";
+import { openPanel } from "./panels/step-panel";
 
 /** What raises each check's margin, in general words: no number, and not a design for this wing. */
 const WHAT_RAISES: Record<WingCheckName, { why: string; raise: string[]; panel: string }> = {
@@ -41,7 +41,7 @@ function Governing({ report }: { report: WingReport }) {
       <p>{advice.why}</p>
       <p className="studio-hint">What usually raises it:</p>
       <ul>{advice.raise.map((r) => <li key={r}>{r}</li>)}</ul>
-      <button type="button" className="studio-text-button" onClick={() => showPanel(advice.panel)}>Open {advice.panel === "wing-layup" ? "Layup" : "Geometry"}</button>
+      <button type="button" className="studio-text-button" onClick={() => openPanel(advice.panel)}>Open {advice.panel === "wing-layup" ? "Layup" : "Geometry"}</button>
     </div>
   );
 }
@@ -59,7 +59,7 @@ export function WingAssistant() {
           <p className="wing-verdict"><strong>{answerWords(answer.report).verdict}.</strong></p>
           <Governing report={answer.report} />
           {answer.report.not_run.length ? (
-            <p className="studio-hint">{answer.report.not_run.length} case{answer.report.not_run.length === 1 ? "" : "s"} wait for inputs: the list is under the results. <button type="button" className="studio-text-button" onClick={() => showPanel("wing-loads")}>Open Loads</button></p>
+            <p className="studio-hint">{answer.report.not_run.length} case{answer.report.not_run.length === 1 ? "" : "s"} wait for inputs: the list is under the results. <button type="button" className="studio-text-button" onClick={() => openPanel("wing-loads")}>Open Loads</button></p>
           ) : null}
           <p className="studio-hint">This is the hand calculation: the box between the spars as a thin-walled beam, worked in a fraction of a second on every change.</p>
         </>

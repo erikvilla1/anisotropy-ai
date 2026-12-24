@@ -9,6 +9,9 @@ import {
 import { WORKSPACE_ROOT } from "@/lib/workspaces";
 import { CanvasSlotsProvider, type CanvasSlots, type FreeArea, type SlotName } from "./canvas-slots";
 import { PANEL_EVENT } from "./panels/step-panel";
+import { Earlier } from "./earlier";
+import { ChatTop, TalkView, useChatView, ViewSwitch } from "./view-switch";
+import type { WorkViews } from "@/lib/work-view";
 
 /** The icon of each tab of a model tree on the icon rail (ADR-0111 amendment 3), by its id without the wing's `wing-`, the repair's
  * `repair-` or the part's `part-` prefix; a tab not listed takes the plain square. */
@@ -52,14 +55,18 @@ const typing = (target: EventTarget | null) => {
  * through slots (`canvas-slots.tsx`), and the model is framed in the part of the window the floating panels leave clear. The tree is open
  * while a project is set up and closes once when `results` first turns true; the engineer's own opening or closing stands after that. T
  * opens and closes the tree, / puts the cursor in the chat, Esc closes the details and then the tree. Below 900 px the card and the chat are
- * one sheet under the model, switched between by two buttons; the tree opens over the page. */
+ * one sheet under the model, switched between by two buttons; the tree opens over the page.
+ * As its conversation (ADR-0124 amendment 4) the same chat fills the page, with the earlier ones on its left and Chat, CAD and FEA over it;
+ * the model, its tree and its card stay as they are behind it. */
 export function CanvasShell({ title, kind, tree, stage, assistant, status, stages = [], results = false, keepTree = false, blankTabs = [], report = null,
-  layout = "float", badge = null, files = null, foot = null }: {
+  layout = "float", badge = null, files = null, foot = null, views }: {
   title: ReactNode; kind: string; tree: ReactNode; stage: ReactNode; assistant: ReactNode;
   /** floating panels over the whole window (layout D, ADR-0134), or docked panels as the rib mock draws them (ADR-0227): a bar across the
    * top with the project's name, the model tree docked on the left, the model in the middle over its results, the assistant on the right
    * and a status line at the foot */
   layout?: "float" | "docked";
+  /** the work's views: Chat, CAD and FEA at the top of the page */
+  views: WorkViews;
   /** docked only: what the project is at, as a short badge beside its name in the top bar */
   badge?: ReactNode;
   /** docked only: the project's files, at the foot of the model tree */
@@ -85,7 +92,10 @@ export function CanvasShell({ title, kind, tree, stage, assistant, status, stage
   const [treeOpen, setTreeOpen] = useState(true);
   const blank = blankTabs.length > 0;
   const docked = layout === "docked";
-  const [assistantOpen, setAssistantOpen] = useState(true);
+  const [chatView, showChat] = useChatView(true);
+  const [side, setSide] = useState(false); // on a narrow screen the earlier conversations open over the chat
+  const [unfolded, setAssistantOpen] = useState(true);
+  const assistantOpen = unfolded || chatView;
   // on a narrow screen the card and the chat are one sheet at the model's foot: the chat while a project is set up, the card from the
   // first results (ADR-0134); on a wide one both show and this changes nothing
   const [sheet, setSheet] = useState<"card" | "chat">("chat");
@@ -132,7 +142,7 @@ export function CanvasShell({ title, kind, tree, stage, assistant, status, stage
   // the card or the tree change size, and given to the scene (its camera) and to the page (its CSS) alike
   useLayoutEffect(() => {
     const root = shell.current;
-    if (!root) return;
+    if (!root || chatView) return; // the model is behind the conversation: framed again when it shows
     const measure = () => {
       const stageBox = root.querySelector<HTMLElement>(".cv-stage")?.getBoundingClientRect();
       if (!stageBox) return;
@@ -158,7 +168,7 @@ export function CanvasShell({ title, kind, tree, stage, assistant, status, stage
     const watch = new ResizeObserver(measure);
     [root, card.current, treeRoot.current].forEach((el) => { if (el) watch.observe(el); });
     return () => watch.disconnect();
-  }, [treeOpen, assistantOpen, docked]);
+  }, [treeOpen, assistantOpen, docked, chatView]);
 
   // the rail's buttons follow the tree as drawn: its panels, their titles and their states
   useEffect(() => {
@@ -208,6 +218,7 @@ export function CanvasShell({ title, kind, tree, stage, assistant, status, stage
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return;
+      if (chatView && event.key !== "/") return; // the tree and the details are the model's
       if (event.key === "Escape") {
         if (details) { setDetails(false); event.preventDefault(); return; }
         // a docked tree is a panel of the page, not one over it: Esc leaves it, except on a narrow screen where it covers the page
@@ -225,10 +236,16 @@ export function CanvasShell({ title, kind, tree, stage, assistant, status, stage
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [details, treeOpen, toggleTree, docked]);
+  }, [details, treeOpen, toggleTree, docked, chatView]);
 
   const slots = useMemo<CanvasSlots>(() => ({ places, register: refs.at, details, setDetails, free }), [places, refs, details, free]);
   const shown = tabs.length ? tabs : blankTabs;
+  const toModel = () => showChat(false);
+  const { here } = views;
+  const other = (view: "cad" | "fea") => (here === view ? toModel : here === "both" ? undefined : views[view]);
+  const viewSwitch = <ViewSwitch view={chatView ? "chat" : here} chat={() => showChat(true)} cad={other("cad")} fea={other("fea")} both={here === "both" ? toModel : undefined} />;
+  const chatTop = chatView ? <ChatTop title={title} views={viewSwitch} side={side} onSide={setSide} /> : null;
+  const earlier = chatView ? <Earlier apiBaseUrl={views.apiBaseUrl} current={views.current} /> : null;
   const stageList = stages.length ? (
     <ol className="cv-stages" aria-label="Stages" data-testid="cv-stages">
       {stages.map((st) => (
@@ -276,10 +293,11 @@ export function CanvasShell({ title, kind, tree, stage, assistant, status, stage
     // assistant on the right, a status line at the foot. The details open beside the results under the model, so the model, the answer
     // and the chat all stay in sight. Below 900 px it is the narrow layout of layout D under the bar.
     return (
-      <CanvasSlotsProvider value={slots}>
-        <div ref={shell} className="ws-shell cv-shell" data-layout="docked" data-tree={treeOpen ? "open" : "closed"} data-assistant={assistantOpen ? "open" : "closed"}
+      <TalkView.Provider value={chatView}><CanvasSlotsProvider value={slots}>
+        <div ref={shell} className="ws-shell cv-shell" data-layout="docked" data-view={chatView ? "chat" : "model"} data-side={side ? "open" : "closed"} data-tree={treeOpen ? "open" : "closed"} data-assistant={assistantOpen ? "open" : "closed"}
           data-details={details ? "open" : "closed"} data-results={results} data-testid="workspace-shell">
-          <header className="cv-top" data-testid="cv-top">
+          {chatTop}{earlier}
+          {chatView ? null : <header className="cv-top" data-testid="cv-top">
             <button type="button" className="cv-top-icon" aria-expanded={treeOpen} aria-controls="ws-rail" onClick={() => toggleTree()} data-testid="tree-toggle"
               title={treeOpen ? "Close the model tree (T)" : "Open the model tree (T)"}>
               <PanelLeft size={17} aria-hidden={true} /><span className="sr-only">{treeOpen ? "Close the model tree" : "Open the model tree"}</span>
@@ -292,11 +310,12 @@ export function CanvasShell({ title, kind, tree, stage, assistant, status, stage
             <span className="cv-crumb-sep cv-crumb-kind" aria-hidden="true">/</span>
             <p className="cv-kind cv-crumb-kind" data-testid="cv-kind"><span>{kind}</span></p>
             {badge ? <span className="cv-badge" data-testid="cv-badge">{badge}</span> : null}
+            {viewSwitch}
             <div className="cv-top-r">
               {stageList}
               <Link className="cv-home" href="/" title="Back to website" data-testid="cv-home"><House size={16} aria-hidden={true} /><span className="sr-only">Back to website</span></Link>
             </div>
-          </header>
+          </header>}
 
           <aside ref={treeRoot} className="cv-tree ws-rail" id="ws-rail" aria-label="Model tree" data-testid="ws-rail" hidden={!treeOpen}>
             <div className="cv-tree-top">
@@ -337,18 +356,21 @@ export function CanvasShell({ title, kind, tree, stage, assistant, status, stage
             {foot ? <span className="cv-foot-r">{foot}</span> : null}
           </footer>
         </div>
-      </CanvasSlotsProvider>
+      </CanvasSlotsProvider></TalkView.Provider>
     );
   }
 
   return (
-    <CanvasSlotsProvider value={slots}>
-      <div ref={shell} className="ws-shell cv-shell" data-layout="canvas" data-tree={treeOpen ? "open" : "closed"} data-assistant={assistantOpen ? "open" : "closed"}
+    <TalkView.Provider value={chatView}><CanvasSlotsProvider value={slots}>
+      <div ref={shell} className="ws-shell cv-shell" data-layout="canvas" data-view={chatView ? "chat" : "model"} data-side={side ? "open" : "closed"} data-tree={treeOpen ? "open" : "closed"} data-assistant={assistantOpen ? "open" : "closed"}
         data-details={details ? "open" : "closed"} data-results={results} data-testid="workspace-shell">
-        {/* the logo, floating over the model's top left corner: the way back to the projects (ADR-0134 amendment 1) */}
+        {chatTop}{earlier}
+        {chatView ? null : <>
+        {/* the logo, floating over the model's top left corner: the way back to the conversations (ADR-0134 amendment 1) */}
         <Link className="wordmark cv-brand" href={WORKSPACE_ROOT} aria-label="All projects" title="All projects" data-testid="cv-brand">
           <span className="brand-mark" aria-hidden="true" /><span className="brand-name" aria-hidden="true">Anisotropy</span>
         </Link>
+        {viewSwitch}
         <nav ref={rail} className="cv-icons" aria-label="Model tree tabs" data-testid="tree-icons">
           <button type="button" className="cv-icon cv-icon-tree" aria-expanded={treeOpen} aria-controls="ws-rail" onClick={() => toggleTree()} data-testid="tree-toggle"
             title={treeOpen ? "Close the model tree (T)" : "Open the model tree (T)"}>
@@ -366,6 +388,7 @@ export function CanvasShell({ title, kind, tree, stage, assistant, status, stage
           })}
         </nav>
         <Link className="cv-home" href="/" title="Back to website" data-testid="cv-home"><House size={17} aria-hidden={true} /><span className="sr-only">Back to website</span></Link>
+        </>}
 
         <aside ref={treeRoot} className="cv-tree ws-rail" id="ws-rail" aria-label="Model tree" data-testid="ws-rail" hidden={!treeOpen}>
           <div className="cv-tree-top">
@@ -392,7 +415,7 @@ export function CanvasShell({ title, kind, tree, stage, assistant, status, stage
             <div className="cv-col cv-project">
               <div className="cv-project-head">
                 <p className="cv-eyebrow-plain">Project</p>
-                <div className="ws-title cv-title">{title}</div>
+                <div className="ws-title cv-title">{chatView ? null : title}</div>
                 <p className="cv-kind" data-testid="cv-kind"><span>{kind}</span></p>
               </div>
               {stageList}
@@ -407,6 +430,6 @@ export function CanvasShell({ title, kind, tree, stage, assistant, status, stage
         {chat}
         </div>
       </div>
-    </CanvasSlotsProvider>
+    </CanvasSlotsProvider></TalkView.Provider>
   );
 }

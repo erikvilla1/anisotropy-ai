@@ -16,7 +16,10 @@ import { RepairCadProvider, useRepairCad } from "./cad-repair-context";
 import { ValueBox } from "./cad-value-box";
 import { useHandles } from "./use-handles";
 import { StepPanel } from "./panels/step-panel";
-import { RepairProvider, useRepair } from "./repair-context";
+import { ConversationProvider, useConversation } from "./conversation";
+import { draftWaits } from "@/lib/draft";
+import { tabStorage } from "@/components/studio/project-context";
+import { legacyRepair, RepairProvider, useRepair } from "./repair-context";
 
 /** The repair in 3D loads only in the browser, after the page, as the coupon's sketch does (components/studio/sketch.tsx): three.js stays
  * off the path that hydrates the page and shows the check's word on the repair, which on a slow machine it held for seconds. */
@@ -31,22 +34,26 @@ const boxText = (value: number | null | undefined) => (value === null || value =
 
 /** The patch repair on the CAD page (ADR-0157) in layout D (ADR-0134): its tree on the left (template, sizes, steps, plies, what the
  * engine works out, the zones FEA fills), the repair in 3D across the window with a change shown over it, the change's card with Apply
- * under it, and the CAD assistant on the right. It edits the repair this browser keeps, the one the repair's FEA page holds (ADR-0135);
+ * under it, and the CAD assistant on the right. It edits its conversation's repair, the one the repair's FEA page holds (ADR-0235);
  * every change is a typed shape change the API previews (ADR-0151), made the repair's only on Apply. */
 export function RepairCadWorkspace({ apiBaseUrl }: { apiBaseUrl: string }) {
   return (
-    <RepairProvider apiBaseUrl={apiBaseUrl}>
-      <RepairCadProvider>
-        <RepairCadColumns />
-      </RepairCadProvider>
-    </RepairProvider>
+    <ConversationProvider apiBaseUrl={apiBaseUrl} kind="repair" legacy={legacyRepair} begins={() => draftWaits(tabStorage(), "repair")}>
+      <RepairProvider apiBaseUrl={apiBaseUrl}>
+        <RepairCadProvider>
+          <RepairCadColumns apiBaseUrl={apiBaseUrl} />
+        </RepairCadProvider>
+      </RepairProvider>
+    </ConversationProvider>
   );
 }
 
-function RepairCadColumns() {
+function RepairCadColumns({ apiBaseUrl }: { apiBaseUrl: string }) {
+  const { id, href } = useConversation();
   const { repair, setValue } = useRepair();
   return (
     <CanvasShell
+      views={{ here: "cad", fea: href(REPAIR_HREF), current: id, apiBaseUrl }}
       keepTree
       kind={`${workspace("cad").title} · Patch repair`}
       title={<input type="text" aria-label="Repair name" value={typeof repair.title === "string" ? repair.title : ""} placeholder="Untitled repair" onChange={(e) => setValue("title", e.target.value)} data-testid="project-name" />}
@@ -64,6 +71,7 @@ function RepairCadColumns() {
 export function RepairCadStatus() {
   const router = useRouter();
   const { shape, problem, pending } = useRepairCad();
+  const { href } = useConversation();
   useEffect(() => { router.prefetch(REPAIR_HREF); }, [router]);
   const held = repairSendHeld(shape, pending.length);
   return (
@@ -71,7 +79,7 @@ export function RepairCadStatus() {
       <p className="cv-status" data-testid="cad-status" data-state={shape?.judged?.state ?? "reading"}>{problem ?? repairJudgedWords(shape?.judged ?? null)}</p>
       <div className="cad-send">
         <button type="button" className="studio-button studio-button-primary" data-testid="cad-send-fea" disabled={held !== null || !shape} title={held ?? undefined}
-          aria-describedby={held ? "cad-send-held" : undefined} onClick={() => router.push(REPAIR_HREF)}>
+          aria-describedby={held ? "cad-send-held" : undefined} onClick={() => router.push(href(REPAIR_HREF))}>
           Send to FEA <ArrowRight size={14} aria-hidden="true" />
         </button>
         {held && pending.length ? <span id="cad-send-held" className="studio-hint" data-testid="cad-send-held">Apply or discard the change first.</span>

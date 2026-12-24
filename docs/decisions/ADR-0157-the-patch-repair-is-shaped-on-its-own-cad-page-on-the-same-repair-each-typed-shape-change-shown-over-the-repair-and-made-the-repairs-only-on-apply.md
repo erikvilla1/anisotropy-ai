@@ -74,3 +74,9 @@ examples that name the panel. "Wider", "longer" and the like keep naming one siz
 
 **Evidence.** `tests/assistant-questions/cad-repair-shape.json`, three questions ("make the panel bigger", "make the panel 10% larger",
 "the panel 50 mm smaller"), held by `tests/assistant-questions.test.ts`.
+
+## Amendment 2, 2026-12-23 (the page works the repair of the conversation it is opened on; not yet confirmed by the founder)
+
+**Decision.** The page and the repair's FEA page share a conversation ([ADR-0235](ADR-0235-a-conversation-is-kept-on-the-server-with-the-joint-or-patch-it-is-about-and-only-the-person-who-had-it-can-open-it.md)): "Send to FEA" and "Edit in CAD" carry its id in the address, and what was said on one is read on the other in its words. This replaces "the one kept in this browser".
+
+**Evidence.** `tests/browser/cad-repair.spec.ts`.

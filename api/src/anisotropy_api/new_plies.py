@@ -1,0 +1,54 @@
+"""The angles of a repair's new plies where the sentence gives every ply one angle (ADR-0136 amendment 9, "10 plies, all at 0 degrees").
+
+A step added to a patch whose plies are listed needs an angle for each ply it adds, and none is guessed. A sentence that writes one angle
+for every ply has given them all: the model copies that angle once, and how many plies take it is counted here from the repair as it
+stands, never by the model."""
+
+from __future__ import annotations
+
+import re
+from typing import Any
+
+from .proposals import number_of
+
+_EVERY = re.compile(r"\b(?:all|every|each|both)\b", re.I)
+_ANGLE = re.compile(r"(?<![\w.,/±])(?P<angle>[-+−–]?\d+(?:\.\d+)?)(?:\s*(?:°|º|deg(?:rees?)?\b\.?))?(?=\s*(?:$|[,.;:)\]!?]|(?:and|with|in|to|from|along|direction|layers?|plies|ply|orientation|fib(?:re|er)s?)\b))", re.I)
+_MORE = re.compile(r"\s*(?:°|º|deg(?:rees?)?\.?)?\s*(?:,|/|and|or|&)\s*[-+−–±]?\d+(?:\.\d+)?(?!\d|\.\d)\s*(?:°|º|deg|(?=[\]/,;)]|\.(?!\d)|$))", re.I)
+_LAID = re.compile(r"\b(?:pl(?:y|ies)|layers?|laid|fib(?:re|er)s?|angles?|oriented|orientation)\b|°|º|\bdeg", re.I)
+
+
+def one_angle_for_every_ply(angle: float, sentence: str) -> bool:
+    """Whether the sentence writes this one angle for every ply: "all at 0 degrees", "each ply at 45°", "every new ply 0". Not where a
+    second angle follows it ("all at 0 and 90 degrees"), and not a number with another unit ("each step 45 mm")."""
+    for every in _EVERY.finditer(sentence):
+        clause = re.split(r"[;!?\n]|\.(?!\d)", sentence[every.start():], maxsplit=1)[0][:80]
+        found = _ANGLE.search(clause)
+        if found is None or re.search(r"\d", clause[:found.start()]) or not _LAID.search(clause[:found.end()] + clause[found.end():found.end() + 12]):
+            continue
+        if float(number_of(found["angle"]) or 0) == float(angle) and not _MORE.match(clause, found.end("angle")):
+            return True
+    return False
+
+
+def one_angle_written(angle: float, sentence: str) -> bool:
+    """Whether the sentence lays plies at this one angle with no second one after it: "8 plies at 0°", "0° plies", or "unidirectional" for 0."""
+    if angle == 0 and re.search(r"\bunidirectional\b|\bUD\b", sentence):
+        return True
+    for found in re.finditer(r"(?<![\w.,/±])(?P<angle>[-+−–]?\d+(?:\.\d+)?)\s*(?:°|º|deg(?:rees?)?\b)(?!\s*[cfk]\b)", sentence, re.I):
+        around = sentence[max(0, found.start() - 40):found.end() + 20]
+        if float(number_of(found["angle"]) or 0) == float(angle) and re.search(r"\bpl(?:y|ies)\b|\blayers?\b|\blaid\b|\blaminate\b", around, re.I) and not _MORE.match(sentence, found.end("angle")):
+            return True
+    return False
+
+
+def every_new_ply(repair: dict[str, Any], action: str, count: Any, angles: Any, sentence: str) -> list[Any] | None:
+    """The angles of the plies this change of steps adds to `repair`: the one the sentence gives every ply, once for each. As given in any
+    other case, for the engine to judge."""
+    if action not in ("add_steps", "set_steps") or not angles or len(angles) != 1 or not one_angle_for_every_ply(angles[0], sentence):
+        return angles
+    steps = repair.get("steps") if isinstance(repair.get("steps"), dict) else {}
+    held, per = steps.get("count"), steps.get("plies", 1)
+    if not isinstance(held, int) or not isinstance(per, int) or not isinstance(count, int):
+        return angles
+    added = (count if action == "add_steps" else count - held) * per
+    return list(angles) * added if 1 < added <= 40 else angles

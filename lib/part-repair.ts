@@ -13,7 +13,7 @@
 import { shown, type CardVerdict } from "./wing";
 import { customerText } from "./studio-copy";
 import { layupWords, partPlanAnswer, wallName } from "./part-page";
-import { inSentence, NOT_THE_STRENGTH, peakPlace, REPAIR_STORAGE_KEY, type RepairDescription, type RepairReport } from "./repair";
+import { inSentence, NOT_THE_STRENGTH, peakPlace, type RepairDescription, type RepairReport } from "./repair";
 import type { PlanAnswer } from "./plan-kinds";
 import type { PartMap, PartResult, PartSetup, PartSolve, PartWall } from "./studio-api";
 
@@ -268,19 +268,4 @@ export function repairPlanAnswer(question: string, result: PartRepair, map: Part
   }
   if (ABOUT_REPAIR.test(question)) return { state: "done", heading: `${said.heading}.`, more: [said.loads, said.repair, said.direction], note: NOT_THE_STRENGTH };
   return partPlanAnswer(question, result.part_result, map);
-}
-
-// ------------------------------------------------------------------------------------------------------------------ the repair page
-
-/** The repair file written where the repair page keeps its one repair (`REPAIR_STORAGE_KEY`, ADR-0135), as the engine's table: the
- * repair page then opens it and works it at its stated load. False where the browser's storage is blocked. */
-export function writeRepairFile(storage: Pick<Storage, "setItem"> | null, file: RepairDescription): boolean {
-  if (!storage) return false;
-  try { storage.setItem(REPAIR_STORAGE_KEY, JSON.stringify(file)); return true; } catch { return false; }
-}
-
-/** What Open in the repair page says before it replaces another repair the repair page keeps: its title, when it has one. */
-export function replaceWords(kept: RepairDescription): string {
-  const title = typeof kept.title === "string" && kept.title.trim() ? `“${kept.title.trim()}”` : "another repair";
-  return `The repair page keeps ${title}. Opening this repair there replaces it.`;
 }

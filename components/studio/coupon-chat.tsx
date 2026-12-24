@@ -45,12 +45,14 @@ import { placeShown, type PlaceShown } from "@/lib/place-answer";
 import { answerStat, criterionMeasure, holeEdgeStat, CRITERION_NAMES, modeWords, outsideWhere } from "@/lib/studio-answer";
 import { panel, panelOfKey, panelOfStep, panelToFix, type PanelId } from "@/lib/workspace-panels";
 import { tab, TAB_OF_STEP, tabOfKey, tabToFix, type TabId } from "@/lib/model-tree";
-import { revealPanel, showPanel } from "@/components/workspace/panels/step-panel";
+import { openPanel, revealPanel } from "@/components/workspace/panels/step-panel";
 import { takeHandoff } from "@/lib/handoff";
 import { takeConfirmed } from "@/lib/reading";
 import { hasWork, isUuid, projectOfRecord, uploadOf } from "@/lib/project-store";
 import { saysMore, TARGET_TITLES } from "@/lib/work-intent";
 import { SwitchAsk } from "@/components/workspace/switch-ask";
+import { KeptEntryView, useKeptTalk, type KeptWordsEntry } from "@/components/workspace/conversation";
+import { planWaits, requestWaits } from "@/lib/kept-plans";
 import { tabStorage, useProject } from "./project-context";
 import { resultsOnPage } from "./use-imported-model";
 import { runWhen } from "@/lib/run-history";
@@ -69,6 +71,7 @@ const WorkingSteps = dynamic(() => import("./working-steps").then((module) => mo
 /** `stage` marks an entry said while an imported model or a past run had the stage: the conversation about what is shown, which is all
  * the chat shows while it is (ADR-0109 amendment 1). */
 type Entry = { stage?: boolean } & (
+  | KeptWordsEntry // said before the project was opened again (ADR-0235), in the words it had
   | { id: number; role: "user"; text: string }
   | { id: number; role: "assistant"; kind: "text"; title?: string; body?: ReactNode; tone?: "problem" }
   | { id: number; role: "assistant"; kind: "ask"; step: ChatStep | "reopen" }
@@ -102,6 +105,9 @@ type Entry = { stage?: boolean } & (
 type Switchable = "laminate" | "cad" | "wing";
 /** The project's own cards: a question, a check, a run and its results, a proposal, a plan. Their buttons act on the project. */
 const PROJECT_KINDS = new Set(["ask", "check", "job", "result", "proposal", "plan", "request", "suggestion"]);
+const PICKED_UP = "Picked up where you left off";
+/** Whether an entry comes back as it was when the project is opened again (ADR-0235): a message, or a plan or a request still waiting. */
+const goesOn = (e: Entry): boolean => e.role === "user" || (e.role === "assistant" && ((e.kind === "plan" && planWaits(e.flow)) || (e.kind === "request" && requestWaits(e.request, e.flows))));
 type Without<T> = T extends unknown ? Omit<T, "id"> : never;
 type NewEntry = Without<Entry>;
 
@@ -176,7 +182,7 @@ function Chips({ children }: { children: ReactNode }) { return <div className="c
 /** A suggestion that opens a panel on the left: the rows live there (ADR-0062, part 5); a step panel of the full form, or a tab of the
  * model tree (ADR-0111). */
 function PanelLink({ id, children }: { id: PanelId | TabId; children: ReactNode }) {
-  return <button type="button" data-panel={id} onClick={() => showPanel(id)}><SlidersHorizontal size={14} /> {children}</button>;
+  return <button type="button" data-panel={id} onClick={() => openPanel(id)}><SlidersHorizontal size={14} /> {children}</button>;
 }
 
 /** The coupon assistant (ADR-0055; ADR-0062, part 5): a conversation beside the panels, on the one project they share. It offers one-click
@@ -260,6 +266,18 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
     setEntries((list) => [...list, ...made]);
     return made;
   }, []);
+  const talk = useKeptTalk<Entry>("coupon", entries, setEntries, { nextId: () => nextId.current++, restore: (entry) => (goesOn(entry) ? entry : null), words: (entry) => !goesOn(entry),
+    skip: (e) => e.role === "assistant" && (e.kind === "ask" || e.kind === "switch" || (e.kind === "text" && e.title === PICKED_UP)),
+    onRestored: (back) => {
+      for (const e of back) {
+        if (e.role !== "assistant") continue;
+        if (e.kind === "plan" && e.flow.plan.state === "proposed") setProposed(planDrawing(e.flow.plan));
+        if (e.kind === "request" && movesOn(e.request)) void drive(e.id, e.request);
+      }
+      const last = back.at(-1);
+      if (last?.role === "assistant" && last.kind === "plan" && last.flow.plan.state === "question") planAsking.current = last.flow.plan.ask;
+      if (last?.role === "assistant" && last.kind === "request" && last.request.state === "question") planAsking.current = last.request.ask;
+    } });
   const ask = useCallback((step: ChatStep | "reopen") => {
     const [entry] = add({ role: "assistant", kind: "ask", step });
     setActive(entry.id);
@@ -288,7 +306,7 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
     }
     const tensionRows = ["library", "ply_1", "own_name"].some((key) => (start[key] ?? "").trim()); // the tension screen names the test itself
     if (simpleRef.current ? tensionRows : start.test) {
-      add({ role: "assistant", kind: "text", stage: false, title: restored ? "Picked up where you left off" : "Picked up from the panels", // the project's, also when a past run opens with the page
+      add({ role: "assistant", kind: "text", stage: false, title: restored ? PICKED_UP : "Picked up from the panels", // the project's, also when a past run opens with the page
         body: <p>Your inputs are kept. Here is what is still needed.</p> });
       proceed(start);
       return;
@@ -302,7 +320,7 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
     const size = carried !== start ? carriedSize(carried, handoff.rows) : "";
     if (handoff.setUp) { // a blank FEA project set up as a coupon (ADR-0124): the message that did it heads the talk, which reads on
       add(...(handoff.setUp === handoff.prompt ? [] : [{ role: "user", text: handoff.setUp } as NewEntry]),
-        { role: "assistant", kind: "text", title: "Coupon test set up", body: <p data-testid="chat-set-up">The model tree on the left now holds a coupon&apos;s tabs{size ? `, sized from the part: ${size}` : ""}. Ask anything about FEA here too.</p> });
+        { role: "assistant", kind: "text", title: "Coupon test set up", body: <p data-testid="chat-set-up">The model tree now holds a coupon&apos;s tabs{size ? `, sized from the part: ${size}` : ""}. Ask anything about FEA here too.</p> });
     }
     if (handoff.material) {
       setForm({ ...carried, library: handoff.material });
@@ -412,7 +430,7 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
       setActive(null);
       add({ role: "assistant", kind: "text", title: "Fibre tow tests use the panels",
         body: <><p>Enter the fibre, the test and each specimen&apos;s forces on the left, then Calculate.</p>
-          <Chips><button type="button" onClick={() => showPanel("tow-fibre")}><SlidersHorizontal size={14} /> Open The fibre tow</button></Chips></> });
+          <Chips><button type="button" onClick={() => openPanel("tow-fibre")}><SlidersHorizontal size={14} /> Open The fibre tow</button></Chips></> });
       return;
     }
     if (next.test === PLATE_TEST) {
@@ -763,7 +781,7 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
     add({ role: "user", text }, { role: "assistant", kind: "text", title: "All inputs", body: <p data-testid="chat-all-rows">{advanced
       ? "Every row is in the steps on the left; the names and codes are under Advanced, now open."
       : "Every row is in the model tree on the left: open a step, such as Geometry or Mesh, to see or change its rows. The rows chosen for you say why."}</p> });
-    showPanel(advanced ? "advanced" : "test");
+    openPanel(advanced ? "advanced" : "test"); // asked for by words, so the model is shown
   }
 
   function unread(text: string, echoed = false) {
@@ -1587,7 +1605,7 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
       const target = allTests ? panelToFix(item) : tabToFix(item); // the full form's step panel, or the model tree's tab (ADR-0111)
       const title = target ? (allTests ? panel(target as PanelId).title : tab(target as TabId).title) : "";
       const step = stepsFor(item.rows).find((s): s is ChatStep => s !== null);
-      return target ? <button type="button" className="chat-link" data-panel={target} onClick={() => showPanel(target)}>{word} {title}</button>
+      return target ? <button type="button" className="chat-link" data-panel={target} onClick={() => openPanel(target)}>{word} {title}</button>
         : step ? <button type="button" className="chat-link" onClick={() => ask(step)}>Fix</button> : null;
     };
     return (
@@ -1622,7 +1640,7 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
         ) : latest && !ran && result.state === "ready" ? (
           <div className="chat-actions">
             <button type="button" className="chat-primary" onClick={run} disabled={isActive(job?.state)} data-testid="chat-run"><Play size={14} /> Run analysis</button>
-            <button type="button" className="chat-secondary" onClick={() => showPanel(allTests ? "mesh" : "geometry")}><SlidersHorizontal size={14} /> Edit the setup</button>
+            <button type="button" className="chat-secondary" onClick={() => openPanel(allTests ? "mesh" : "geometry")}><SlidersHorizontal size={14} /> Edit the setup</button>
           </div>
         ) : null}
       </div>
@@ -1931,7 +1949,8 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
     // questions, checks, runs and proposals) and what was said before wait behind it, since their buttons would act on the project, not on
     // what is shown (ADR-0109 amendment 1)
     if (shown.readOnly && (!entry.stage || (entry.role === "assistant" && PROJECT_KINDS.has(entry.kind)))) return null;
-    if (entry.role === "user") return <div className="chat-user" key={entry.id}>{entry.text}</div>;
+    if (entry.role === "kept") return <KeptEntryView key={entry.id} kept={entry.kept} />;
+    if (entry.role === "user") return <div className="chat-user" key={entry.id} data-entry={entry.id}>{entry.text}</div>;
     let content: ReactNode;
     if (entry.kind === "ask") {
       const q = QUESTIONS[entry.step];
@@ -1995,7 +2014,7 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
     }
     else content = resultMessage(entry.job);
     return (
-      <div className="chat-assistant" key={entry.id}>
+      <div className="chat-assistant" key={entry.id} data-entry={entry.id}>
         <span className="message-avatar" aria-hidden="true"><MessagesSquare size={15} /></span>
         <div>{content}</div>
       </div>
@@ -2007,11 +2026,11 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
   const onPlateNow = plateNow && !!model?.proposes; // looser words are read by a model only
   const hereNow = plateNow ? here() : [];
   return (
-    <section className="chat-pane" aria-label="FEA assistant" data-testid="coupon-chat">
+    <section className="chat-pane" aria-label="FEA assistant" data-testid="coupon-chat" ref={talk}>
       <div className="chat-pane-top">
         <span><span className="status-dot" /> FEA assistant <span className="chat-tag" data-testid="chat-kind">{TARGET_TITLES.coupon}</span></span>
         <span>
-          {allTests && !shown.readOnly ? <button type="button" className="chat-link" onClick={() => showPanel("advanced")}><TableProperties size={13} /> All inputs</button> : null}
+          {allTests && !shown.readOnly ? <button type="button" className="chat-link" onClick={() => openPanel("advanced")}><TableProperties size={13} /> All inputs</button> : null}
           {shown.readOnly ? null : <button type="button" className="icon-button" aria-label="Start a new coupon" title="Start a new coupon" onClick={startOver}><RotateCcw size={14} /></button>}
         </span>
       </div>

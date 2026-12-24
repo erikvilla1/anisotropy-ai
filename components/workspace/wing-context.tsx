@@ -30,6 +30,8 @@ export type WingContextValue = {
   versions: WingVersions;
   /** The project is kept in this browser and on the server: opened from the list, brought over, or changed. */
   kept: boolean;
+  /** Keeps the project though none of its values was changed: something was asked about it. */
+  keepProject(): void;
   wing: WingDescription;
   /** Counts the times the whole description was replaced (an opened file, the example), so the fields show the new values. */
   revision: number;
@@ -112,6 +114,7 @@ const following = (check: WingFeCheck | null): boolean => check !== null && (che
 export function WingProvider({ apiBaseUrl, children }: { apiBaseUrl: string; children: ReactNode }) {
   const [project, setProject] = useState<WingProject>(OPENING);
   const [keep, setKeep] = useState(false); // the project is kept and sent: opened from the list, brought over, or changed
+  const keepProject = useCallback(() => setKeep(true), []);
   const [fresh, setFresh] = useState(false); // nothing was kept in this browser: the newest wing on the server is offered
   const wing = project.wing;
   const setWing = useCallback((next: WingDescription | ((w: WingDescription) => WingDescription)) => {
@@ -262,7 +265,7 @@ export function WingProvider({ apiBaseUrl, children }: { apiBaseUrl: string; chi
   }, [wing, markChecked]);
 
   const value = useMemo<WingContextValue>(() => ({
-    apiBaseUrl, project, versions, kept: keep, wing, revision, setValue, replace, openFile, answer, stale: answered !== wing, working, problem,
+    apiBaseUrl, project, versions, kept: keep, keepProject, wing, revision, setValue, replace, openFile, answer, stale: answered !== wing, working, problem,
     feCheck, feCheckStale, feProblem, startFeCheck, adoptPlan, wakeChecks, proposals, setProposals,
   }), [apiBaseUrl, project, versions, keep, wing, revision, setValue, replace, openFile, answer, answered, working, problem, feCheck, feCheckStale, feProblem,
     startFeCheck, adoptPlan, wakeChecks, proposals, setProposals]);

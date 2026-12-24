@@ -21,7 +21,7 @@ from pathlib import Path
 
 from contextlib import contextmanager
 
-from sqlalchemy import (BigInteger, Boolean, CheckConstraint, DateTime, Engine, Float, ForeignKey, Integer, Numeric, String, Text, UniqueConstraint, Uuid,
+from sqlalchemy import (JSON, BigInteger, Boolean, CheckConstraint, DateTime, Engine, Float, ForeignKey, Integer, Numeric, String, Text, UniqueConstraint, Uuid,
                         and_, create_engine, delete, func, inspect, select, text, update)
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.engine import make_url
@@ -130,6 +130,10 @@ class JobRow(Base):
     # The answer in a few values, as the run's tool picked it from the summary our engine wrote (ADR-0109, migration 0012): what the list
     # of past analyses shows. None for a job that did not end done, one before the migration, or a result without a criterion.
     answer: Mapped[dict | None] = mapped_column(JSONB)
+    # Identical solves made once (ADR-0234, migration 0039): what the job solves, by its key (`reuse`), None for a job always solved for
+    # itself; and whether its solver took a kept solve in place of its own, which nothing outside this table says.
+    solve_key: Mapped[str | None] = mapped_column(Text)
+    solve_reused: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("false"))
 
     __table_args__ = (CheckConstraint(f"state IN ({_sql_list(JOB_STATES)})", name="jobs_state_known"),)
 
@@ -191,6 +195,34 @@ class ProjectRow(Base):
     updated_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), nullable=False)
 
     __table_args__ = (CheckConstraint(f"kind IN ({_sql_list(PROJECT_KINDS)})", name="projects_kind_known"),)
+
+
+# What a conversation is about (ADR-0235, migration 0040): a bonded joint or a patch repair, whose values it holds itself, or a project of
+# one of the kinds above, whose id it shares and whose values the project holds; or the opening chat's, about no work yet (migration 0041).
+CONVERSATION_KINDS = ("chat", "joint", "repair", *PROJECT_KINDS)
+
+
+class ConversationRow(Base):
+    """A conversation of the workspace (ADR-0235, migration 0040): the talk between an engineer and the assistant, as the page states it,
+    with the joint or the patch it is about. The owner is the signed-in email behind Cloudflare Access (ADR-0056), or, locally, the
+    actor, as a project's is. `revision` counts its saves from 1 and `writer` names the open page that made the last one, so a page that
+    holds an older copy is refused instead of writing over a newer one."""
+
+    __tablename__ = "conversations"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True)
+    kind: Mapped[str] = mapped_column(String(10), nullable=False)
+    name: Mapped[str] = mapped_column(Text, nullable=False, server_default="")
+    actor: Mapped[str] = mapped_column(String(40), nullable=False)
+    user_email: Mapped[str | None] = mapped_column(String(320))
+    content: Mapped[dict] = mapped_column(JSON, nullable=False)  # JSON, not JSONB: read back as written, its keys in the page's order
+    revision: Mapped[int] = mapped_column(Integer, nullable=False)
+    writer: Mapped[str] = mapped_column(String(64), nullable=False)
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    updated_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+    __table_args__ = (CheckConstraint(f"kind IN ({_sql_list(CONVERSATION_KINDS)})", name="conversations_kind_known"),
+                      CheckConstraint("revision >= 1", name="conversations_revision_positive"))
 
 
 VERSION_MAKERS = ("you", "assistant")
@@ -646,7 +678,7 @@ def check_ready(engine: Engine) -> None:
         with engine.connect() as connection:
             connection.execute(text("SELECT 1"))
             for table in (Run.__tablename__, JobRow.__tablename__, ProjectRow.__tablename__, UploadTokenRow.__tablename__, UploadRow.__tablename__,
-                          ModelCallRow.__tablename__, QACheckRow.__tablename__):
+                          ModelCallRow.__tablename__, QACheckRow.__tablename__, ConversationRow.__tablename__):
                 if not inspect(connection).has_table(table):
                     raise RuntimeError(
                         f"The database at {shown} has no '{table}' table. "
@@ -767,12 +799,15 @@ def list_runs(engine: Engine, *, actor: str | None = None, endpoint: str | None 
 # ------------------------------------------------------------------------------------------- the jobs table (ADR-0050 amendment 2)
 
 def insert_job(engine: Engine, *, job_id: uuid.UUID, actor: str, user_email: str | None, inputs: dict, started_at: dt.datetime, process: str,
-               project_id: uuid.UUID | None = None, state: str = "running", source: str | None = None, options: list[str] | None = None) -> None:
+               project_id: uuid.UUID | None = None, state: str = "running", source: str | None = None, options: list[str] | None = None,
+               solve_key: str | None = None) -> None:
     """The row of a job that has just started, or, with the queue, just been queued with its `source` and `options` (migration 0008);
-    `project_id` names the project it was started for, when one was (ADR-0062 part 6)."""
+    `project_id` names the project it was started for, when one was (ADR-0062 part 6), `solve_key` what it solves when an identical
+    solve may stand for its own (ADR-0234)."""
     with Session(engine) as session:
         session.add(JobRow(id=job_id, actor=actor, user_email=user_email, state=state, inputs=inputs, started_at=started_at, process=process,
-                           stages_done=[], stages=[], outputs={}, stored={}, log_tail=[], project_id=project_id, source=source, options=list(options or [])))
+                           stages_done=[], stages=[], outputs={}, stored={}, log_tail=[], project_id=project_id, source=source, options=list(options or []),
+                           solve_key=solve_key))
         session.commit()
 
 
@@ -947,7 +982,82 @@ def delete_project(engine: Engine, project_id: uuid.UUID) -> None:
         # the plans made for the project's requests name them by trace and no project (a part's plan is projectless): gone with them
         asked = select(AgentRequestRow.id).where(AgentRequestRow.project_id == project_id)
         session.execute(delete(AgentPlanRow).where(AgentPlanRow.trace_id.in_(asked)))
+        session.execute(delete(ConversationRow).where(ConversationRow.id == project_id))  # its talk, kept under its id (ADR-0235)
         session.execute(delete(ProjectRow).where(ProjectRow.id == project_id))
+        session.commit()
+
+
+# --------------------------------------------------------------------------------------------- the conversations (ADR-0235)
+
+class ConversationTaken(Exception):
+    """The conversation, or the project of its id, belongs to someone else: answered as if it did not exist."""
+
+
+class ConversationMoved(Exception):
+    """Another open page has saved the conversation since this one read it."""
+
+    def __init__(self, revision: int):
+        super().__init__(f"revision {revision} is newer")
+        self.revision = revision
+
+
+def owns_conversation(row: ConversationRow, actor: str, user_email: str | None) -> bool:
+    """The rule of `owns_project`: the signed-in email behind Access; locally, with no email, the actor that made it."""
+    if user_email is not None:
+        return row.user_email == user_email
+    return row.user_email is None and row.actor == actor
+
+
+def save_conversation(engine: Engine, *, conversation_id: uuid.UUID, kind: str, name: str, actor: str, user_email: str | None, content: dict,
+                      base: int | None, writer: str, now: dt.datetime) -> tuple[ConversationRow, bool]:
+    """The conversation as the page states it now: created when new (True), replaced when it is the requester's own and `base` is the
+    revision it is at, or its last save came from this same page (whose answer may have been lost on the way)."""
+    with Session(engine, expire_on_commit=False) as session:
+        row = session.get(ConversationRow, conversation_id, with_for_update=True)
+        created = row is None
+        if row is None:
+            project = session.get(ProjectRow, conversation_id)
+            if project is not None and not owns_project(project, actor, user_email):
+                raise ConversationTaken(str(conversation_id))
+            row = ConversationRow(id=conversation_id, kind=kind, actor=actor, user_email=user_email, revision=0, created_at=now)
+            session.add(row)
+        elif not owns_conversation(row, actor, user_email):
+            raise ConversationTaken(str(conversation_id))
+        elif row.kind != kind:
+            raise KindChanged(f"conversation {conversation_id} is about a {row.kind}; it does not become one about a {kind}")
+        elif row.revision != base and row.writer != writer:
+            raise ConversationMoved(row.revision)
+        row.name, row.content, row.writer, row.updated_at, row.revision = name, content, writer, now, row.revision + 1
+        try:
+            session.commit()
+        except IntegrityError:  # two pages made it in the same moment: the other's save stands
+            session.rollback()
+            raise ConversationMoved(1) from None
+        return row, created
+
+
+def fetch_conversation(engine: Engine, conversation_id: uuid.UUID) -> ConversationRow | None:
+    with Session(engine, expire_on_commit=False) as session:
+        return session.get(ConversationRow, conversation_id)
+
+
+def list_conversations(engine: Engine, *, actor: str, user_email: str | None, kind: str | None = None, limit: int = 50) -> list:
+    """The requester's conversations, the last changed first, without what was said: the content is read by its id."""
+    statement = select(ConversationRow.id, ConversationRow.kind, ConversationRow.name, ConversationRow.revision, ConversationRow.created_at,
+                       ConversationRow.updated_at).order_by(ConversationRow.updated_at.desc(), ConversationRow.id).limit(limit)
+    if user_email is not None:
+        statement = statement.where(ConversationRow.user_email == user_email)
+    else:
+        statement = statement.where(ConversationRow.user_email.is_(None), ConversationRow.actor == actor)
+    if kind is not None:
+        statement = statement.where(ConversationRow.kind == kind)
+    with Session(engine) as session:
+        return list(session.execute(statement))
+
+
+def delete_conversation(engine: Engine, conversation_id: uuid.UUID) -> None:
+    with Session(engine) as session:
+        session.execute(delete(ConversationRow).where(ConversationRow.id == conversation_id))
         session.commit()
 
 
@@ -1536,11 +1646,30 @@ def latest_done_job(engine: Engine, *, coupon: str, actor: str, user_email: str 
 NAMING_LOCK = 0x616E69736F  # the advisory lock taken while a job names its coupon: "aniso" in ASCII, any fixed number would do
 
 
-def claim_job(engine: Engine, job_id: uuid.UUID, process: str, now: dt.datetime) -> JobRow | None:
+class SolveHeld(RuntimeError):
+    """An identical solve is running in another solver, so this job waits for it (ADR-0234)."""
+
+
+SAME_SOLVE_LOOKS_BACK = dt.timedelta(hours=1)  # how long a solve that ended with nothing kept counts against waiting for another
+SAME_SOLVE_FAILURES = 2  # after this many identical solves failed, the rest no longer take turns
+
+
+def claim_job(engine: Engine, job_id: uuid.UUID, process: str, now: dt.datetime, solve_key: str | None = None) -> JobRow | None:
     """The queued job, now `running` in this process with its first heartbeat and the time of the claim, from which the sweep counts
     the most a job may run (`sweep_stale`); None when the row is not queued (taken already, ended, or unknown), so a message delivered
-    twice runs the job once."""
+    twice runs the job once. With `solve_key`, of a solve nothing is kept of, the job is claimed only when no other running job makes the
+    same solve (`SolveHeld` otherwise, and the row stays queued): of the identical jobs waiting, one at a time is let go, under a lock on
+    the key, so when the first one fails the next solves. They stop taking turns when waiting has shown no use within the last hour: an
+    identical job ended done and nothing was kept of it, or SAME_SOLVE_FAILURES of them did not end done."""
     with Session(engine, expire_on_commit=False) as session:
+        if solve_key is not None:
+            session.execute(text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"), {"key": solve_key})
+            same = [JobRow.solve_key == solve_key, JobRow.id != job_id]
+            running = session.scalar(select(func.count()).select_from(JobRow).where(*same, JobRow.state == "running"))
+            ended = dict(session.execute(select(JobRow.state, func.count()).where(*same, JobRow.finished_at > now - SAME_SOLVE_LOOKS_BACK,
+                                                                                  JobRow.claimed_at.is_not(None)).group_by(JobRow.state)).all())
+            if running and not ended.pop("done", 0) and sum(ended.values()) < SAME_SOLVE_FAILURES:
+                raise SolveHeld(f"another solver makes the solve of job {job_id}")
         claimed = session.execute(update(JobRow).where(JobRow.id == job_id, JobRow.state == "queued")
                                   .values(state="running", process=process, heartbeat_at=now, claimed_at=now, message=None).returning(JobRow.id)).first()
         session.commit()

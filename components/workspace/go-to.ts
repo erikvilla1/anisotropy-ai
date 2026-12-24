@@ -3,6 +3,7 @@
 import { putHandoff, type Handoff } from "@/lib/handoff";
 import { couponProjects, hasWork, laminateProjects, newFeaProject, newLaminateProject, newProject, newWingProject, readProjects, upsert, wingProjects,
   writeProjects, type Project } from "@/lib/project-store";
+import { inThisView } from "@/lib/work-view";
 import { sectionOf, type WorkTarget } from "@/lib/work-intent";
 import { WING_HREF, workspace } from "@/lib/workspaces";
 import { browserStorage, tabStorage } from "@/components/studio/project-context";
@@ -33,5 +34,7 @@ export function goTo(target: WorkTarget, carried: Partial<Handoff>, push: (href:
   const project = projectFor(target, list);
   writeProjects(upsert(list, project), store);
   putHandoff(tabStorage(), carried); // the wing's page reads it too, in its chat (ADR-0124 amendment 1)
-  push(target === "wing" ? WING_HREF : workspace(sectionOf(target)).href);
+  // the work goes on in the view the engineer is in, and CAD by its name is a wish to see it (ADR-0124 amendment 4); a laminate has no views
+  const href = target === "wing" ? WING_HREF : workspace(sectionOf(target)).href;
+  push(target === "cad" || target === "laminate" ? href : inThisView(href, window.location.search));
 }

@@ -66,8 +66,9 @@ from pathlib import Path
 from sqlalchemy import Engine
 from sqlalchemy.exc import OperationalError, SQLAlchemyError
 
+from . import reuse
 from .processes import OWN_GROUP, run_tool, stop_tool
-from .records import (EVERYONE, claim_coupon, claim_job, coupon_owners, coupons_of, fetch_job, insert_job, insert_qa_checks, jobs_started_since, list_jobs,
+from .records import (EVERYONE, SolveHeld, claim_coupon, claim_job, coupon_owners, coupons_of, fetch_job, insert_job, insert_qa_checks, jobs_started_since, list_jobs,
                       lock_timed_out, naming_lock, owns_job, qa_rows, queue_position, running_job_of, sweep_stale, update_job, write_own_job)
 from .storage import ObjectStore, Stopped, content_type, fetch_whole, input_key, job_output_key, owner_key, store_file, store_folder, store_job, sync
 
@@ -86,6 +87,10 @@ CHECK_TIMEOUT_S = 120.0  # a check is one `uv run` start and a model build; a Gm
 # A place read on a stored result (ADR-0181): one `uv run` start, the fields file read (tens of megabytes for a fine mesh round a
 # hole) and a few seconds for a hole's edge
 PLACE_TIMEOUT_S = 60.0
+# How many places are read at once, and how long one waits for its turn (ADR-0181 amendment 10): reading a fine plate's fields takes 2.6 GiB
+# for its seconds, so two and the server's own 1.6 GiB fit the hosted container's 8 GiB and four do not
+PLACES_AT_ONCE = 2
+PLACE_WAIT_S = 120.0
 PROGRESS = "progress.json"
 GATE = "gate"  # the file the tool waits for once it has named the coupon (--gate)
 GATE_GO = "go"
@@ -139,6 +144,7 @@ PART_KINDS = (PART_SOLVE, PART_DESIGN, PART_REPAIR)  # the jobs that open someon
 # address, no model key, no store key, no proxy (ADR-0170 amendment 1). A name is added here only when the solve cannot run without it,
 # and never one whose value is a key or an address with a password in it.
 PART_SOLVE_ENVIRONMENT = frozenset({"ANISOTROPY_CCX", "ANISOTROPY_SOLVER_MEMORY_GIB"})
+KEEP, KEPT = "keep", "kept"  # in a solver's job's folder: its own solve for the next identical job, and the one it was handed (ADR-0234)
 JOBS_PREFIX = "anisotropy-coupon-jobs-"  # a process's own folder of jobs in the temporary folder, when it is given none
 # The container's peak memory, one job per solver container: cgroup v2's file, else cgroup v1's (a Docker host still on v1)
 CGROUP_PEAKS = (Path("/sys/fs/cgroup/memory.peak"), Path("/sys/fs/cgroup/memory/memory.max_usage_in_bytes"))
@@ -435,6 +441,9 @@ class Job:
     ending: bool = False  # the run has ended and its early answer is being removed: nothing more of it is filed (`_live_files`)
     lost: bool = False  # a solver's job whose row is no longer its own (`write_own_job`): nothing more of it is written to the row
     worker: threading.Thread | None = field(default=None, repr=False, compare=False)  # a solver's thread that runs the job (`_solve`)
+    solve_key: str | None = None  # what a solver's job solves, by its key, when its solve may be kept and an identical one taken (ADR-0234)
+    solve_kept: bool = False  # that solve is in the store: filed while the job still ran, so its end files it no more (ADR-0234 amendment 1)
+    keeping: threading.Lock = field(default_factory=threading.Lock, repr=False)  # held while it is being filed
     beat: threading.Event | None = field(default=None, repr=False, compare=False)  # set to end the job's heartbeat and its filing of files
 
     def answer(self) -> dict | None:
@@ -496,7 +505,8 @@ class CouponJobs:
     def __init__(self, command: list[str] | None, recorder: Recorder, root: Path | None = None, studio: list[str] | None = None,
                  store: ObjectStore | None = None, table: Engine | None = None, local_root: Path | None = None, per_day: int | None = None,
                  role: str | None = None, owners_root: Path | None = None, wing: list[str] | None = None, plies: list[str] | None = None,
-                 part: list[str] | None = None, design: list[str] | None = None, repair: list[str] | None = None):
+                 part: list[str] | None = None, design: list[str] | None = None, repair: list[str] | None = None,
+                 reuse: bool = False, solve_fresh: frozenset[str] = frozenset()):
         """`store` is the object store a done job's files go to and `table` the database holding the jobs table (ADR-0050 amendment
         2); None keeps the files on the local disk and the status in this process, as before. `local_root` is where the tool keeps
         the coupons made with no sign-in, .local/fea/ by default, and `owners_root` where each signed-in person's folder of coupons
@@ -506,7 +516,9 @@ class CouponJobs:
         "queue" files jobs for the queue, "solver" runs the queued job it is given; None runs every job here. `wing` is the wing
         check's command line without its arguments (ADR-0119); None refuses a wing's check. `plies` is the same for a repair's ply
         run (ADR-0141 amendment 1), `part` for a part's solve (ADR-0170), `design` for a part's layup design (ADR-0174) and `repair` for a
-        repair on a wall of a part (ADR-0176)."""
+        repair on a wall of a part (ADR-0176). `reuse` makes an identical solve once, with the queue (ADR-0234), but for the signed-in
+        emails in `solve_fresh`, whose jobs are always solved for themselves."""
+        self.reuse, self.solve_fresh = reuse, solve_fresh
         self.command, self.recorder, self.root, self.studio, self.wing, self.plies = command, recorder, root, studio, wing, plies
         self.part, self.design, self.repair = part, design, repair
         self.store, self.table, self.local_root = store, table, local_root or LOCAL_FEA
@@ -525,6 +537,7 @@ class CouponJobs:
         self.lock = threading.Lock()
         self.taking: uuid.UUID | None = None  # the job a solver is taking up: claimed, or about to be, and not yet among `jobs` (`take`)
         self.reports: dict[uuid.UUID, str] = {}  # the reports asked for in this process and not written: "writing" or "failed" (ADR-0064 amendment 3)
+        self.places = threading.BoundedSemaphore(PLACES_AT_ONCE)
         self.typesetting = threading.Lock()  # one report at a time: Tectonic takes a core of this container for its half minute
         # told as a job ends (its id and its state) and after a sweep stopped some (no id): the plans whose run the job was settle it
         # there (ADR-0144 amendment 2). None tells no one.
@@ -719,7 +732,8 @@ class CouponJobs:
                 shutil.rmtree(folder, ignore_errors=True)
         try:
             insert_job(self.table, job_id=job_id, actor=actor, user_email=user_email, inputs=inputs, started_at=now, process=self.process,
-                       project_id=project_id, state="queued", source=source, options=options)
+                       project_id=project_id, state="queued", source=source, options=options,
+                       solve_key=None if values is None else self._solve_key(user_email, lambda: reuse.plate_key(values)))
         except SQLAlchemyError as exc:
             raise JobRefused(f"the job could not be registered in the jobs table, so it was not queued: {str(exc).splitlines()[0]}") from exc
         return Job(job_id, actor, inputs, None, now, state="queued", user_email=user_email, project_id=project_id,
@@ -761,7 +775,14 @@ class CouponJobs:
         if sweep is not None:  # the part solved once for each value listed (ADR-0171 amendment 7)
             request["sweep"] = sweep
         files = {PART_REQUEST: json.dumps(request, ensure_ascii=False, allow_nan=False).encode("utf-8"), PART_STEP: step}
-        return self._start_tool(actor, inputs, user_email, None, files)
+        return self._start_tool(actor, inputs, user_email, None, files, lambda: reuse.part_key(PART_SOLVE, step, request))
+
+    def _solve_key(self, user_email: str | None, key: Callable[[], str | None]) -> str | None:
+        """What a job solves, by its key, when an identical solve may stand for its own (ADR-0234): with the switch on, for a signed-in
+        person who is not one of those whose jobs are always solved for themselves (the founders and the reviewers)."""
+        if not self.reuse or user_email is None or user_email.strip().lower() in self.solve_fresh:
+            return None
+        return key()
 
     def start_part_design(self, actor: str, inputs: dict, step: bytes, part_map: dict, setup: dict, design: dict,
                           element_size_mm: float | None = None, user_email: str | None = None) -> Job:
@@ -804,10 +825,10 @@ class CouponJobs:
         return self.wing, "anisotropy_fea.wing_check", "a wing's check"
 
     def _start_tool(self, actor: str, inputs: dict, user_email: str | None, project_id: uuid.UUID | None,
-                    files: dict[str, bytes] | None = None) -> Job:
+                    files: dict[str, bytes] | None = None, solve_key: Callable[[], str | None] | None = None) -> Job:
         """Start a job that is one tool run (`is_tool_job`) on the description in its inputs, or on `files`, by name, which go beside
         its row: into the job's input folder here, or with the queue into the store under its input keys, from which the solver that
-        takes it fetches them."""
+        takes it fetches them. `solve_key` makes the key of what it solves, for a kind whose solves are reused (ADR-0234)."""
         if self.role == "solver":
             raise JobRefused("this container runs the queued jobs it is given; a job starts through the API's own container")
         command, module, what = self._tool_of(inputs)
@@ -819,7 +840,7 @@ class CouponJobs:
             source = self._file_inputs(job_id, files) if files else None
             try:
                 insert_job(self.table, job_id=job_id, actor=actor, user_email=user_email, inputs=inputs, started_at=now, process=self.process, state="queued",
-                           project_id=project_id, source=source)
+                           project_id=project_id, source=source, solve_key=None if solve_key is None else self._solve_key(user_email, solve_key))
             except SQLAlchemyError as exc:
                 self._forget_stored(job_id, files or {})
                 raise JobRefused(f"the job could not be registered in the jobs table, so it was not queued: {str(exc).splitlines()[0]}") from exc
@@ -994,6 +1015,11 @@ class CouponJobs:
                 state = "stopped"
                 outcome = {**outcome, "status": "stopped", "message": f"the job ended ({outcome.get('message')}) but its files could not be copied "
                                                                       f"to storage: {str(exc).splitlines()[0]}; its result is withheld", "outputs": {}}
+        if state == "done" and job.solve_key is not None:
+            self._keep_solve(job, outcome)
+        if job.solve_key is not None:  # a solve's copies are as large as the solve: gone from this disk whatever the job's end
+            for name in (KEEP, KEPT):
+                shutil.rmtree(job.folder / name, ignore_errors=True)
         try:
             run_id = self.recorder(job, state, outcome)
         except RecordingFailed as exc:  # no result without its receipt (ADR-0026)
@@ -1233,7 +1259,7 @@ class CouponJobs:
     def take(self, job_id: uuid.UUID) -> Job | None:
         """A solver's start: the queued job claimed and run in the background. The job as it stands when this solver has it already
         (running or ended); None when its row is not queued (another solver took it, it ended, or there is none), so a message
-        delivered twice runs the job once."""
+        delivered twice runs the job once. `SolveHeld` when another solver makes the same solve now (ADR-0234)."""
         if self.role != "solver":
             raise JobRefused("this container does not run queued jobs; ANISOTROPY_JOB_ROLE=solver does")
         if self.command is None:
@@ -1256,18 +1282,65 @@ class CouponJobs:
     def _take_up(self, job_id: uuid.UUID) -> Job | None:
         """The queued job claimed and started here, once `take` holds this solver for it; None when its row is not queued."""
         now = dt.datetime.now(dt.timezone.utc)
-        row = claim_job(self.table, job_id, self.process, now)
+        solve_key, kept = self._kept_of(job_id)
+        try:
+            row = claim_job(self.table, job_id, self.process, now, None if kept else solve_key)
+        except SolveHeld:  # an identical solve runs elsewhere: the job stays queued, and a solver that went silent is found (ADR-0234)
+            self.sweep()
+            raise
         if row is None:
             return None
         folder = self._folder() / str(job_id)
         shutil.rmtree(folder, ignore_errors=True)  # a job sent back to the queue and given to this container again starts afresh
         folder.mkdir(parents=True)
-        job = Job(row.id, row.actor, dict(row.inputs), folder, row.started_at, user_email=row.user_email, project_id=row.project_id, claimed_at=now)
+        job = Job(row.id, row.actor, dict(row.inputs), folder, row.started_at, user_email=row.user_email, project_id=row.project_id, claimed_at=now,
+                  solve_key=solve_key)
         job.worker = threading.Thread(target=self._solve, args=(job, row.source, list(row.options)), name=f"coupon-solve-{job.id}", daemon=True)
         with self.lock:
             self.jobs[job.id] = job
         job.worker.start()
         return job
+
+    def _kept_of(self, job_id: uuid.UUID) -> tuple[str | None, bool]:
+        """What a queued job solves, by its key, and whether the store holds that solve (ADR-0234). No key with the switch off here, for a
+        job filed without one, and for one filed by another build of the solver, which this one solves for itself and keeps nothing of."""
+        row = fetch_job(self.table, job_id) if self.reuse else None
+        key = None if row is None else row.solve_key
+        if key is None or key.split("-")[0] != reuse.build():
+            return None, False
+        try:
+            return key, reuse.is_kept(self.store, key)
+        except Exception as exc:  # the store for a moment: the job takes its turn as if nothing were kept
+            print(f"coupon job {job_id}: the store could not say whether its solve is kept: {type(exc).__name__}", flush=True)
+            return key, False
+
+    def _note_reused(self, job: Job) -> None:
+        """The row's own mark that the job took a kept solve (ADR-0234), for us alone; a mark that cannot be written keeps no job."""
+        try:
+            write_own_job(self.table, job.id, self.process, solve_reused=True)
+        except SQLAlchemyError as exc:
+            print(f"coupon job {job.id}: its row was not marked: {type(exc).__name__}", flush=True)
+
+    def _keep_solve(self, job: Job, outcome: dict | None = None) -> None:
+        """A job's own solve into the store for the next identical one (ADR-0234): what a plate's tool left in the job's folder, while the
+        job still runs (no `outcome`, amendment 1) or at its end, or a part's files as its outcome names them. Written before the row's
+        last write, so whoever waits for this job finds it, and once. A solve that cannot be kept is solved again by the next: nothing
+        here may keep the job from ending."""
+        folder = job.folder / KEEP
+        try:
+            with job.keeping:  # the end of the job waits for a filing under way
+                if job.solve_kept:
+                    return
+                if outcome is not None and is_part_solve(job) and outcome.get("repeatable") is True:
+                    reuse.pack_part(folder, job.folder / "model", outcome, job.progress())
+                if folder.is_dir():
+                    started = time.monotonic()
+                    reuse.keep(self.store, job.solve_key, folder, dt.datetime.now(dt.timezone.utc).date())
+                    job.solve_kept = True
+                    if outcome is not None:  # the job's own end was held up by it
+                        job.timings["upload_s"] = round(job.timings.get("upload_s", 0.0) + time.monotonic() - started, 1)
+        except Exception as exc:
+            print(f"coupon job {job.id}: its solve was not kept: {type(exc).__name__}: {str(exc).splitlines()[0] if str(exc) else ''}", flush=True)
 
     def stop(self, job_id: uuid.UUID, reason: str) -> Job | None:
         """A solver's running job stopped with the reason (the per-job timeout); its tool is killed and the job ends `stopped`."""
@@ -1378,6 +1451,12 @@ class CouponJobs:
         job.timings["restore_s"] = round(time.monotonic() - started, 1)
         result, gate = job.folder / "outcome.json", job.folder / GATE
         args = [*self.command, argument, *options, "--result", str(result), "--progress", str(job.folder / PROGRESS), "--gate", str(gate)]
+        kept = job.folder / KEPT
+        if job.solve_key is not None:  # an identical plate's solve handed to the tool, or this one's asked of it for the next (ADR-0234)
+            started = time.monotonic()
+            taken = reuse.fetch(self.store, job.solve_key, kept)
+            job.timings["restore_s"] = round(job.timings["restore_s"] + time.monotonic() - started, 1)
+            args += ["--kept", str(kept)] if taken else ["--keep", str(job.folder / KEEP)]
         with job.log.open("wb") as log:
             # The tool starts outside the naming lock: its Python start-up and the setup check owe nothing to other solvers. It holds
             # before it names the coupon; the lock then covers one sync and the naming, up to the second hold (ADR-0056 amendment 6).
@@ -1412,6 +1491,8 @@ class CouponJobs:
                 process.wait()
                 return {}, waiting
             process.wait()
+        if (kept / reuse.USED).is_file():
+            self._note_reused(job)
         outcome = json.loads(result.read_text(encoding="utf-8")) if result.is_file() else {
             "status": "stopped", "message": f"{Path(self.command[-1]).name} exited with code {process.returncode} and wrote no outcome; the end of "
                                             "its console says why", "coupon": None, "attempt": None, "outputs": {}}
@@ -1427,6 +1508,12 @@ class CouponJobs:
             for name in PART_INPUTS:
                 self.store.get(input_key(str(job.id), name), job.folder / PART_INPUT / name)
         args, result = self._tool_args(job), job.folder / "outcome.json"
+        if job.solve_key is not None and reuse.fetch(self.store, job.solve_key, job.folder / KEPT):  # an identical part's solve (ADR-0234)
+            outcome = reuse.unpack_part(job.folder / KEPT, job.folder / "model", job.folder / PROGRESS)
+            if outcome is not None:
+                job.log.write_text(f"done: {outcome.get('message')}\n", encoding="utf-8")
+                self._note_reused(job)
+                return outcome
         with job.log.open("wb") as log:
             with self.lock:  # as `_solve_steps`: a job stopped before its tool started never starts it
                 if job.stop_reason is not None:
@@ -1600,6 +1687,8 @@ class CouponJobs:
                             job.stored[key] = object_key
                 with self.lock:
                     job.filed = {"outputs": outputs, "result": progress.get("result")}
+                if job.solve_key is not None and not job.solve_kept and reuse.is_whole(job.folder / KEEP):
+                    self._keep_solve(job)  # the solve and its checks are made: whoever waits for it need not wait for the drawings (ADR-0234 am. 1)
             except Exception as exc:  # the store for a moment: the next look tries again
                 print(f"coupon job {job.id}: a running job's file could not be filed: {str(exc).splitlines()[0]}", flush=True)
 
@@ -1641,10 +1730,16 @@ class CouponJobs:
     def place(self, job: Job, place: dict, quantity: str, timeout_s: float | None = None) -> dict:
         """A job's result read at a place named in words (ADR-0181): its fields file, as the run wrote it, asked of the studio tool's
         `place`, which prints {"answers": [...]} or {"refused": reason}. Nothing is solved again. KeyError while the job has no fields
-        yet, FileNotFoundError when they are gone, JobRefused when the tool fails, CheckTimedOut when it outlasts the time allowed."""
+        yet, FileNotFoundError when they are gone, JobRefused when the tool fails, CheckTimedOut when it outlasts the time allowed.
+        PLACES_AT_ONCE are read at a time and the rest wait their turn, so many people's questions together do not fill the memory."""
         fields = self.output_file(job, "fields")
-        done = self._studio(["place", str(fields), "--place", json.dumps(place), "--quantity", quantity], timeout_s or PLACE_TIMEOUT_S,
-                            user_email=job.user_email)
+        if not self.places.acquire(timeout=PLACE_WAIT_S):
+            raise CheckTimedOut("many results are being read just now; ask again in a minute")
+        try:
+            done = self._studio(["place", str(fields), "--place", json.dumps(place), "--quantity", quantity], timeout_s or PLACE_TIMEOUT_S,
+                                user_email=job.user_email)
+        finally:
+            self.places.release()
         try:
             found = json.loads(done.stdout) if done.returncode == 0 else None
         except json.JSONDecodeError:

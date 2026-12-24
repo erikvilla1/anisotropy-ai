@@ -1,6 +1,6 @@
 # ADR-0227: The part page is docked panels as the rib mock draws them, and the start screen is the one approved on 2026-12-07
 
-- Status: Proposed
+- Status: Proposed; its start screen replaced by a conversation, by [ADR-0124](ADR-0124-the-workspace-has-three-sections-fea-cad-and-laminate-fea-opens-blank-and-the-chat-sets-it-up-for-the-work-asked-for.md) amendment 4 (amendment 1 here)
 - Date: 2026-12-11
 - Decided by: Founder, 2026-12-07 ("Yes, as proposed", on the start screen and stage card of the workspace-for-agents proposal); Founder, 2026-12-11 ("why does the workspace still look like this", "what happened to what we planned" and "what about this", with a picture of the live start page and one of the rib mock) | Drafted by: Claude Code
 - Related: [ADR-0134](ADR-0134-the-fea-workspace-is-the-model-across-the-window-with-the-chat-full-height-on-the-right-and-a-results-card-under-the-model.md), [ADR-0124](ADR-0124-the-workspace-has-three-sections-fea-cad-and-laminate-fea-opens-blank-and-the-chat-sets-it-up-for-the-work-asked-for.md), [ADR-0224](ADR-0224-a-study-of-a-size-draws-the-part-again-at-each-value-solves-and-weighs-each-and-picks-the-lightest-that-passes-the-engineers-rules.md), `components/workspace/canvas-shell.tsx`, `components/workspace/part-workspace.tsx`, `components/workspace/part-stage.tsx`, `components/workspace/chooser.tsx`, `app/workspace/canvas.css`, `app/workspace/workspace.css`
@@ -47,3 +47,15 @@ Two pictures were agreed and not built. The start screen of the workspace-for-ag
 
 - The founder, shown the pictures beside the mock, says the part page still does not look like it, or that the frame is worse to work in than layout D.
 - An engineer cannot find the answer of a solve with the details open (they hide the results band while open).
+
+## Amendment 1, 2026-12-23 (the start screen is a conversation; step 2 of the chat-first workspace, "Approve all five steps")
+
+**Context.** This record made the start screen of 2026-12-07: a box, a strip to bring a file, the sections as small links, and the agents
+who work on a project. The founder has since chosen a workspace that opens on a conversation.
+
+**Decision.** `/workspace` is the opening conversation of ADR-0124 amendment 4. The box, the example sentences and the sections as small links
+stay on it, a part's file is brought by the clip beside the box, and the projects are the list on its left. "Who works on it" is no longer
+shown: the plan's stages already name what each agent does when it does it. The docked part page is as this record decided, with the
+views in its bar.
+
+**Evidence.** ADR-0124 amendment 4.

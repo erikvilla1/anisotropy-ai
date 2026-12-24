@@ -173,6 +173,10 @@ test("the robot answers the projects as an API that keeps none, and in a quick r
   // the check's sign-in, so the deploy of 2dbcf8f ran no job
   for (const quick of [true, false]) {
     assert.equal(refusal("GET", "/api/v1/projects", quick), "projects");
+    for (const method of ["GET", "PUT", "DELETE"]) for (const keep of [false, true]) {
+      assert.equal(refusal(method, "/api/v1/conversations", quick, keep), "projects");
+      assert.equal(refusal(method, "/api/v1/conversations/0b3c6a1e-1111-4222-8333-944455556666", quick, keep), "projects");
+    }
     assert.equal(refusal("PUT", "/api/v1/projects/0b3c6a1e-1111-4222-8333-944455556666", quick), "projects");
     assert.equal(refusal("GET", "/api/v1/projects/0b3c6a1e-1111-4222-8333-944455556666", quick), "projects");
   }

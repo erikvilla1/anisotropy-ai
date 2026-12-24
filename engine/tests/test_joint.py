@@ -508,3 +508,60 @@ def test_a_step_is_stated_by_its_length_or_by_positions_not_both_and_the_axis_en
     with pytest.raises(ValueError, match="for each step by its number"):
         describe_joint(None, entries + [{"path": "steps.all.to", "value": 7, "unit": "mm"}], whole=True)
     assert stated_path("steps.2.from") == ("steps", 2, "from") and stated_path("axis.from") == ("axis", None, "from")
+
+
+def _patch(*more: dict) -> list[dict]:
+    """A patch on a uniform sheet, stated by the plies each of its four steps takes."""
+    entry = lambda path, value, unit=None: {"path": path, "value": value, "unit": unit}  # noqa: E731
+    return [entry("units", "psi"), entry("adherends.load_in.modulus", 9.0, "Msi"), entry("adherends.load_out.modulus", 6.0, "Msi"),
+            entry("adherends.load_out.ply_thickness", 0.01, "in"), entry("adherends.load_out.plies_per_step", 3), entry("steps.count", 4),
+            entry("steps.all.length", 0.5, "in"), entry("steps.all.load_in_thickness", 0.1, "in"), entry("adhesives.1.shear_modulus", 90.0, "ksi"),
+            entry("adhesives.1.thickness", 0.006, "in"), entry("applied.load", 700.0, "lb/in"), *more]
+
+
+def test_an_adherend_stated_by_its_plies_in_each_step_is_counted_from_its_own_tip():
+    """ADR-0184 amendment 27: the patch is thinnest at the joint's start, where its tip is; an adherend the load comes in through at the far end."""
+    entries = _patch({"path": "adherends.load_out.plies", "value": 12, "unit": None})
+    table = describe_joint(None, entries, whole=True)
+    assert [row["load_out_thickness"] for row in table["steps"]] == pytest.approx([0.03, 0.06, 0.09, 0.12])
+    assert [row["load_in_thickness"] for row in table["steps"]] == [0.1] * 4
+    assert "3 plies more in each step from its tip, 12 in all, so 0.03, 0.06, 0.09, 0.12 in thick in steps 1 to 4" in "; ".join(described_words(table, entries))
+    turned = [{**e, "path": e["path"].replace("load_out", "x").replace("load_in", "load_out").replace("x", "load_in") if "load_" in e["path"] else e["path"]} for e in entries]
+    assert [row["load_in_thickness"] for row in describe_joint(None, turned, whole=True)["steps"]] == pytest.approx([0.12, 0.09, 0.06, 0.03])
+
+
+def test_plies_in_each_step_that_do_not_fit_what_else_is_stated_are_refused():
+    none = lambda path, value: {"path": path, "value": value, "unit": None}  # noqa: E731
+    for wrong, words in ((_patch(none("adherends.load_out.plies", 10)), "4 steps of 3 plies each are 12 plies, and the load-out adherend is stated with 10"),
+                         (_patch(none("steps.2.load_out_plies", 6)), "thickness is stated once"),
+                         ([e for e in _patch() if "ply_thickness" not in e["path"]], "its ply thickness is stated with them"),
+                         ([e for e in _patch(none("adherends.load_out.plies", 12)) if "per_step" not in e["path"]], "state how many each step takes")):
+        with pytest.raises(ValueError, match=words):
+            describe_joint(None, wrong, whole=True)
+
+
+def test_each_step_says_its_average_shear_and_the_length_the_bond_hands_load_across_over():
+    """One lap has a closed form: the average is the load over the length, and lambda^2 = G/eta (1/S_in + 1/S_out), so the peak is the
+    average times (lambda L / 2) / tanh(lambda L / 2) between equal adherends (Volkersen)."""
+    lap = {"units": "mm-MPa", "adherends": {"load_in": {"modulus": 70000}, "load_out": {"modulus": 70000}},
+           "steps": [{"length": 40, "load_in_thickness": 3, "load_out_thickness": 3}],
+           "adhesives": [{"shear_modulus": 800, "thickness": 0.2, "shear_strength": 35}], "applied": {"load": 300}}
+    state = joint_report(joint_from_dict(lap))["adhesives"][0]["at_load"]
+    step = state["step_loads"][0]
+    rate = math.sqrt(800 / 0.2 * 2 / (70000 * 3))
+    assert step["average_shear"] == pytest.approx(300 / 40, rel=1e-12)
+    assert step["transfer_length"] == pytest.approx(1 / rate, rel=1e-12)
+    half = 40 / step["transfer_length"] / 2
+    assert state["peak_shear"]["value"] == pytest.approx(step["average_shear"] * half / math.tanh(half), rel=1e-9)
+    # what the strap has taken by a place along the bond, P/2 (1 + sinh(lambda (x - L/2)) / sinh(lambda L/2)), at every point of the curve
+    for point in state["curve"]:
+        taken = 150 * (1 + math.sinh((point["x"] - 20) / step["transfer_length"]) / math.sinh(half))
+        assert point["load_out_force"] == pytest.approx(taken, abs=1e-7) and point["load_in_force"] == pytest.approx(300 - taken, abs=1e-7)
+    # the same joint in inches says the same length and the same stress
+    inch, psi = 25.4, 0.006894757293168361
+    us = {"units": "psi", "adherends": {"load_in": {"modulus": 70000 / psi}, "load_out": {"modulus": 70000 / psi}},
+          "steps": [{"length": 40 / inch, "load_in_thickness": 3 / inch, "load_out_thickness": 3 / inch}],
+          "adhesives": [{"shear_modulus": 800 / psi, "thickness": 0.2 / inch}], "applied": {"load": 300 / psi / inch}}
+    other = joint_report(joint_from_dict(us))["adhesives"][0]["at_load"]["step_loads"][0]
+    assert other["transfer_length"] * inch == pytest.approx(step["transfer_length"], rel=1e-6)
+    assert other["average_shear"] * psi == pytest.approx(step["average_shear"], rel=1e-6)

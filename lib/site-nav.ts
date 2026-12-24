@@ -51,10 +51,10 @@ export const MOVED_ADDRESSES: readonly string[] = ["/chat", "/chat/view", "/stud
 const APP_PAGES: readonly string[] = [WORKSPACE_ROOT, ...WORKSPACES.map((w) => w.href), WING_HREF, REPAIR_HREF, WING_CAD_HREF, REPAIR_CAD_HREF,
   PART_HREF, JOINT_HREF, `${REPAIR_HREF}/report`, `${WORKSPACE_ROOT}/fea/view`];
 
-/** The pages in layout D (ADR-0134 amendment 1): the FEA section, the CAD section, the wing's and the repair's pages in each, and the
- * part's page (ADR-0172). They have no header: the model takes the whole window, under a floating logo that leads back to the projects.
+/** The pages in layout D (ADR-0134 amendment 1): the opening conversation (ADR-0124 amendment 4), the FEA section, the CAD section, the wing's and the repair's pages in each, and the
+ * part's page (ADR-0172). They have no header: the model takes the whole window, under a floating logo that leads back to a new conversation.
  * The repair's report is a page for paper and keeps it. */
-const CANVAS_PAGES: readonly string[] = [`${WORKSPACE_ROOT}/fea`, `${WORKSPACE_ROOT}/cad`, WING_HREF, REPAIR_HREF, WING_CAD_HREF, REPAIR_CAD_HREF, // CAD in layout D since ADR-0149
+const CANVAS_PAGES: readonly string[] = [WORKSPACE_ROOT, `${WORKSPACE_ROOT}/fea`, `${WORKSPACE_ROOT}/cad`, WING_HREF, REPAIR_HREF, WING_CAD_HREF, REPAIR_CAD_HREF, // CAD in layout D since ADR-0149
   PART_HREF, JOINT_HREF];
 
 /** True on a page in layout D, which draws no header (ADR-0134 amendment 1). */

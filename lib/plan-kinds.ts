@@ -14,6 +14,8 @@ import { kindOf, pliesProgress, pliesWords, type RepairBond, type RepairPliesJob
 import { refusedWords, solvedLine, solveWords } from "./part-page";
 import { designedLine, designRefusedWords, designWords } from "./part-design";
 import { repairedLine, repairRefusedWords, repairWords, type PartRepairJob } from "./part-repair";
+import type { JointTable } from "./joint";
+import type { JointWorked } from "./joint-card";
 import { answerWords, FE_STOPPED, feProgress, feWords, type WingAnswer, type WingDescription, type WingFeCheck, type WingReport } from "./wing";
 
 export type PlannedKind = "wing" | "repair" | "part" | "joint";
@@ -40,7 +42,13 @@ const capital = (text: string): string => text.charAt(0).toUpperCase() + text.sl
 /** An answer step the page gives: under way, or given in words (`heading` first, the rest under Details), or not given and why. */
 export type PlanAnswer = { state: "running" | "done" | "failed"; heading: string | null; more: string[]; note: string | null;
   /** the place the answer names, marked on the model as it is given: a part's wall and the point on it (ADR-0172 amendment 8) */
-  mark?: PartMark | null };
+  mark?: PartMark | null;
+  /** a bonded joint's answer in its conversation (ADR-0184 amendment 31): the question, what it asks, the form it takes, and the explanation
+   * our pages gave where one was asked for */
+  question?: string; asks?: string; form?: string; prose?: { lines: string[]; from: string | null } | null;
+  /** a joint's check by the solid model: the hand answer's shear and the model's along the bond, for the graph under its words */
+  beside?: JointBeside | null };
+export type JointBeside = { unit: string; length: string; hand: { x: number; y: number }[]; solid: { x: number; y: number }[]; ends: number[] };
 /** A place on a part an answer names: the wall, and the point on it in the part's millimetres, as the result gives it. */
 export type PartMark = { wall: string; at_mm: number[] };
 /** What the page holds of a wing's or a repair's plan as it runs. */
@@ -98,6 +106,9 @@ export type KindFlow = {
   /** a repair plan's plies' run the page started for the plan, as last read, or the words of one it could not start (ADR-0144 amendment 8) */
   plies?: RepairPliesJob | null;
   pliesProblem?: string | null;
+  /** what a joint's answers were worked with, kept with them, and the joint before the plan changed it (ADR-0184 amendment 31) */
+  worked?: JointWorked | null;
+  before?: JointTable | null;
 };
 
 export const newKindFlow = (plan: Plan): KindFlow => ({ plan, stage: "proposed", problem: null, since: null, runs: [], check: null, left: null, answers: {},
