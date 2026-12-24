@@ -4078,7 +4078,8 @@
     "wing",
     "repair",
     "part",
-    "joint"
+    "joint",
+    "bolted"
    ],
    "doors": [
     "mcp"
