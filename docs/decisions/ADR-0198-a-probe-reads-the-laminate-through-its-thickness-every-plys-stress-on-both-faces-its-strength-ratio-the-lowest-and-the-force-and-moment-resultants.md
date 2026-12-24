@@ -116,3 +116,16 @@
 **Decision.** A question of the largest stress that names a direction, a sign, a wall or plies leads with that one, marked on the part. Asked of a ply, it is answered where that ply holds the largest, since it is then the ply's largest too. Where another ply holds it, the page says the ply's own is not kept and offers a point read.
 
 **Evidence.** `npx tsx --test tests/asked-stress.test.ts tests/part-page.test.ts`.
+
+## Amendment 6, 2026-12-24 (the bending stiffness EI a strip's deflection implies; not yet confirmed by the founder)
+
+**Context.** An engineer checks a strip by beam theory: the EI a beam of its length, supports and loads needs to deflect as much. The solve gave the deflection and no EI, and no part of the product may work one out beside the engine's numbers.
+
+**Options.**
+1. The cantilever's formula alone, EI = F L³ / (3 δ). Rejected: right for one support and one load, wrong for the next strip.
+2. The laminate's own bending stiffness times the width. Rejected here: a different number, which the deflection does not enter.
+3. The beam solved for the strip's own supports and loads with a stiffness of 1, its deflection over the strip's (chosen).
+
+**Decision.** `part_beam.implied_stiffness` adds `implied_stiffness` to the part result of a flat rectangular wall with no hole, held along whole edges at one end or both with its sides free, under loads normal to it: forces on its edges, a uniform pressure, its weight, a force at a point near its middle line, a moment about its width on an end. Any other part has none. The deflection is that of the point read that moves most, or the largest where none is read. The seven textbook cases carry their formula. All of the deflection is counted as bending, so transverse shear makes the value read lower than the laminate's own, and the answer says so. The theory is Section 20.21 of `fea/docs/theory.md`.
+
+**Evidence.** `cd fea && uv run pytest tests/test_part_beam.py`: thirteen closed forms given back to 1 part in 100,000, a strip turned through 90 degrees with two loads, every part refused, and a solved cross-ply strip within 2 % of its laminate's own bending stiffness.
