@@ -64,6 +64,7 @@ Notable changes, newest first. Dates are YYYY-MM-DD. Engine versions follow `eng
 - A bonded joint stated in letters, with no values, is answered with its formula: the governing equation, the loads and the shear stress along the bond, where the stress is largest and why, in the letters of the question and with every step it follows from (ADR-0184 amendment 38, proposed). The engine writes it and its tests put values in it and compare it with the solver. A lap, a doubler, a joint pulled and held at the same end, and any of them with an adherend on each face.
 
 ### Fixed
+- Words typed in a message box before the page has finished loading stay in it: on a slow line the start box, a wing's and a part's page emptied it (`components/use-early-words.ts`).
 - A joint's or a repair's problem of several parts is answered for the parts that can be, and the card names the ones that cannot, where one of them refused the whole (ADR-0144 amendment 36). A unit written with a full stop ("0.09 in.") is read, and a long question back is asked.
 - "What is the shear stress at the middle of the joint?" gives the value at the middle, where it gave the ends (ADR-0184 amendment 37).
 - A bonded joint of one overlap, every value stated, was at times answered with a question for its overlap, thicknesses and adhesive (ADR-0184 amendment 31).

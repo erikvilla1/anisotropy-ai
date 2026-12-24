@@ -42,6 +42,7 @@ import { Doing, explained, OldAnswer } from "./talk-parts";
 import { useNewest } from "./use-newest";
 import { useTalkView } from "./view-switch";
 import { openPanel, showPanel } from "./panels/step-panel";
+import { useEarlyWords } from "@/components/use-early-words";
 
 const PANEL_TITLES: Record<string, string> = {
   "repair-laminate": "Laminate", "repair-damage": "the steps", "repair-patch": "Patch", "repair-cover": "Cover plies", "repair-adhesive": "Adhesive", "repair-loads": "Panel and load",
@@ -136,6 +137,7 @@ export function RepairChat() {
   const onTalk = useTalkView();
   const next = useRef(1);
   const composer = useRef<HTMLTextAreaElement>(null);
+  useEarlyWords(composer, setInput);
   const last = useRef<RepairAsk | undefined>(undefined); // what the message before was read as
   const plannerOff = useRef(false); // no planner here, or the day's plans are used: messages are read as before
   const planAsking = useRef<string | null>(null); // the sentence a plan's question back belongs to

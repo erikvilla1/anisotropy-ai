@@ -17,6 +17,7 @@ import { tabStorage } from "@/components/studio/project-context";
 import { goTo } from "./go-to";
 import { useWingCad } from "./cad-wing-context";
 import { DraftLines, DraftNext, toFea, useDraft } from "./draft-card";
+import { useEarlyWords } from "@/components/use-early-words";
 
 type Entry = { id: number; role: "user"; text: string } | { id: number; role: "assistant"; title?: string; body: ReactNode; testid?: string } | KeptWordsEntry;
 
@@ -41,6 +42,8 @@ export function WingCadChat() {
   const cad = useWingCad();
   const [entries, setEntries] = useState<Entry[]>([]);
   const [input, setInput] = useState("");
+  const askBox = useRef<HTMLTextAreaElement>(null);
+  useEarlyWords(askBox, setInput);
   const nextId = useRef(1);
   const latest = useRef(cad);
   latest.current = cad;
@@ -156,7 +159,7 @@ export function WingCadChat() {
         ))}
       </div>
       <form className="chat-composer chat-studio-composer" onSubmit={(e) => { e.preventDefault(); void send(); }}>
-        <textarea aria-label="Message the CAD assistant" rows={2} maxLength={MAX_MESSAGE} value={input} onChange={(e) => setInput(e.target.value)}
+        <textarea ref={askBox} aria-label="Message the CAD assistant" rows={2} maxLength={MAX_MESSAGE} value={input} onChange={(e) => setInput(e.target.value)}
           placeholder="Change the wing, e.g. “move the front spar to 22 %”"
           onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void send(); } }} />
         <div className="composer-footer">
