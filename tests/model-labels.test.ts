@@ -32,6 +32,13 @@ test("a label keeps off the part of the model that is read where it can, and sti
   assert.ok(b.x >= 0 && b.y >= 0 && b.x + b.w <= 800 && b.y + b.h <= 500);
 });
 
+test("two points close together in a room narrower than two labels side by side get one above and one below", () => {
+  const room = { x: 162, y: 60, w: 296, h: 330 }, at = (x: number, y: number) => ({ x, y, w: 183, h: 75, lead: true });
+  const [a, b] = placeLabels([at(263, 240), at(268, 243)], room, [{ x: 162, y: 330, w: 84, h: 84 }]);
+  assert.ok(a.y + a.h < b.y || b.y + b.h < a.y, `one over the other: ${JSON.stringify([a, b])}`);
+  for (const l of [a, b]) assert.ok(l.x >= room.x && l.x + l.w <= room.x + room.w && l.y >= room.y && l.y + l.h <= room.y + room.h);
+});
+
 test("the line from a point ends on the nearest edge of its label", () => {
   assert.deepEqual(edgeOf({ x: 100, y: 100, w: 50, h: 20 }, 80, 200), [100, 120]);
   assert.deepEqual(edgeOf({ x: 100, y: 100, w: 50, h: 20 }, 120, 60), [120, 100]);
