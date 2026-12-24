@@ -23,7 +23,8 @@ from anisotropy_api.settings import ACCESS_AUDIENCE_VARIABLE, ACCESS_TEAM_DOMAIN
 from access_tokens import AUDIENCE, TEAM, key_for, token
 from conftest import TEST_URL, needs_test_database, instructions
 from schema_limits import assert_within_limits
-from test_planner import calls, scripted
+from anisotropy_api.assistant import ClaudeAssistant
+from test_planner import Scripted, calls, scripted
 from test_planner_kinds import contract, run_of
 
 
@@ -700,6 +701,46 @@ def test_a_check_missing_a_value_or_not_keeping_to_the_sentence_is_refused_and_n
     assert not out.ok and any(words in reason for reason in out.reasons), out.reasons
 
 
+@pytest.mark.parametrize("stated", [SOLID[:1], SOLID[1:], []])
+def test_a_check_that_lacks_a_value_holds_back_no_answer_and_is_said_to_need_it(stated):
+    ask = WHOLE_ASK + " " + CHECK_ASK.replace("doubler", "strap")
+    out = checked(plan(*GOOD["steps"], step("check", CHECK_QUOTE, stated=stated)), ask, joint={})
+    assert out.ok, out.reasons
+    assert [s["tool"] for s in out.steps] == [s["tool"] for s in GOOD["steps"]]
+    assert out.unread == [{"quote": CHECK_QUOTE, "reason": "check_values"}]
+    # a value the sentence does not write is still refused, and never listed as a gap
+    invented = checked(plan(*GOOD["steps"], step("check", CHECK_QUOTE, stated=[*SOLID[:3], said("solid.poisson_adhesive", "0.37")])), ask, joint={})
+    assert not invented.ok and "0.37" in invented.reasons[0]
+
+
+def test_a_question_back_for_the_checks_values_alone_is_sent_back_once_where_the_sentence_states_a_joint():
+    ask = WHOLE_ASK + " Check it with a finite element model too."
+    question = "The finite element check needs the width of the joint to model and the adhesive's Poisson's ratio. What are they?"
+    out = checked(plan(question=question), ask, joint={})
+    assert out.question is None and out.reasons == [jp.CHECK_ALONE]
+    asked = ClaudeAssistant("claude-opus-5-5", client=Scripted(plan(question=question), plan(*GOOD["steps"], step("check", "Check it with a finite element model too", stated=[]))))
+    made = jp.make_joint_plan(asked, ask, {}, [])
+    assert made.state == "proposed" and made.unread == [{"quote": "Check it with a finite element model too", "reason": "check_values"}]
+    asked = ClaudeAssistant("claude-opus-5-5", client=Scripted(plan(question=question), plan(question=question)))
+    again = jp.make_joint_plan(asked, ask, {}, [])
+    assert again.state == "question" and again.question == question  # the same question twice is asked
+    # of the joint as it stands, the check may be all that is asked; and a question for a value the joint needs is asked at once
+    assert checked(plan(question=question), "Check it with a finite element model").question == question
+    both = "What are the overlap's length, and the width for the finite element check?"
+    assert checked(plan(question=both), ask, joint={}).question == both
+
+
+def test_a_question_back_may_say_after_it_why_it_is_asked():
+    ask = "A strap is bonded on a plate that runs on under it. What does the bond carry?"
+    question = "How long is the strap from end to end? Its length is needed to work the bond."
+    out = checked(plan(question=question), ask, joint={})
+    assert out.ok and out.question == question
+    decided = checked(plan(question="How long is the strap? It is safe at any length."), ask, joint={})
+    assert not decided.ok and "decides" in decided.reasons[0]
+    stray = checked(plan(question="How long is the strap? A usual one is 40 mm."), ask, joint={})
+    assert not stray.ok and "40" in stray.reasons[0]
+
+
 def test_a_check_asks_no_question_is_planned_once_and_a_description_cannot_state_its_values():
     twice = checked(plan(step("check", CHECK_QUOTE, stated=SOLID), step("check", "20 mm wide", stated=SOLID)), CHECK_ASK)
     assert not twice.ok and "checked once" in twice.reasons[0]
@@ -1161,6 +1202,8 @@ def test_a_ply_only_named_is_asked_for_and_the_page_says_where_its_library_is():
     out = checked(plan(question="What are the T800 ply's thickness, E1, E2, G12 and nu12?"), ask)
     assert out.ok and out.question == f"{jp.PLY_ON_THE_PAGE} What are the T800 ply's thickness, E1, E2, G12 and nu12?"
     assert checked(plan(question="Which laminate is meant?"), ask).question == "Which laminate is meant?"
+    adherends = "What are E1, t1, E2 and t2 of the two adherends?"  # no ply's: the library's plies are no help here
+    assert checked(plan(question=adherends), "Two adherends of E1 and E2 are bonded. What is the shear stress?").question == adherends
     assert "nothing after it" in jp.SPECIALIST.instructions
 
 
