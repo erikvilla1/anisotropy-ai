@@ -111,6 +111,31 @@ def test_a_place_and_what_to_read_there_go_to_the_page_in_its_own_terms():
     assert [a["question"] for a in made.answers] == ["What is the deflection at the center?", "What is σx at (a/2, 100 mm) on the top face?"]
 
 
+def in_a_ply(quote: str, ply: str, **at):
+    spot = place(quote, x="center", y="center", ply=ply, **at)
+    raw = pulled(places=[spot], asks=[ask("ply_stress", f"Find sigma_1 {quote}", component="11", place=quote)], origin={"along": "not_said", "height": "middle", "quote": "z from the middle"},
+                 layups=[layup("[45/-45]s", "[45/-45]_s", first="bottom", first_quote="listed from the bottom")])
+    return built(raw, PULLED.replace("in ply 1 at the center", quote) + " It is listed from the bottom, with z from the middle.")
+
+
+@pytest.mark.parametrize(("quote", "ply", "at", "through"), [
+    ("in the third ply", "third", {}, {"ply": 3}),
+    ("in the third ply", "3", {}, {"ply": 3}),
+    ("in the 3rd ply, at z = 0.2 mm", "3rd", {"z": "0.2", "unit": "mm"}, {"ply": 3, "face": "top"}),
+    ("in the third ply at z = 0", "third", {"z": "0", "unit": "mm"}, {"ply": 3, "face": "bottom"}),
+    ("in the third ply at z = 0.05 mm", "third", {"z": "0.05", "unit": "mm"}, {"ply": 3, "z": 0.05}),
+    ("in the second ply from the top", "second", {}, {"ply": 3}),
+    ("on the top of the second ply from the top", "second from the top", {"face": "top"}, {"ply": 3, "face": "top"})])
+def test_a_ply_named_by_its_order_is_read_at_its_own_face(quote, ply, at, through):
+    made = in_a_ply(quote, ply, **at)
+    assert made.ready and made.answers[0]["read"]["place"]["through"] == through
+
+
+def test_a_height_outside_the_ply_it_is_said_to_be_in_and_a_ply_too_many_are_asked_about():
+    assert "not in ply 3" in str(in_a_ply("in the third ply at z = -0.3 mm", "third", z="-0.3", unit="mm").needs)
+    assert "the laminate has 4" in str(in_a_ply("in the sixth ply", "sixth").needs)
+
+
 def test_a_place_measured_from_the_middle_is_moved_and_one_off_the_plate_is_asked_about():
     stated = SINE.replace("origin at the corner", "origin at the center").replace("(a/2, 100 mm)", "(0, 100 mm)")
     said = {"places": [place("at (0, 100 mm) on the top face", x="0", y="100", unit="mm", face="top")],

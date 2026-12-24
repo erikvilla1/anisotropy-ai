@@ -148,6 +148,8 @@ factor of safety an ask names, the role `F12`, and a mark for a ply thickness gi
   out, never answered by another. Where Tsai-Wu is named with no term, f12* = -0.5 is shown as assumed, with 0 a click away; a term
   with a unit, or outside -1 to 1, is asked about.
 - The library's ply thickness is taken when the words call for the material's usual one, and offered as a pick when they give none.
+- A ply named by its order ("the third ply", "the second ply from the top") is its number, counted from the face the words or the
+  layup name. A height given with it picks that ply's own face; a height outside that ply is asked about.
 - A plate that nothing holds up under a force across it is asked about, as under a pressure, and never held by its corners.
 - A force across the plate goes on the edge the words name, or the only free one; otherwise the card asks which. A load whose
   direction is not said is asked about with the directions that its words allow.

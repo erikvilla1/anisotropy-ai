@@ -23,7 +23,7 @@ from . import setup_tools, specialists
 from .layup_code import NotACode, Stack, expanded, same_code
 from .planner import Checked, Planned, plan_with
 from .planner_kinds import _step
-from .statement_words import Unit, number, says, unit, writes
+from .statement_words import Unit, number, ply_named, says, unit, writes
 
 _LETTERS = re.compile(r"[^a-z0-9]")
 SCHEMA = "anisotropy.statement-reading.v1"
@@ -863,9 +863,12 @@ class _Judge:
             at = [f"{axis} = {entry[axis]}{' ' + entry['unit'] if entry['unit'].strip() and number(entry[axis]) is not None else ''}" for axis in ("x", "y", "z") if entry[axis].strip()]
             face = "" if entry["face"] == "not_said" else f"{entry['face']} of "
             if entry["ply"].strip():
-                at.append(f"{face}ply {entry['ply']}")
-                if number(entry["ply"]) is None or not writes(self.statement, entry["ply"]):
+                named = ply_named(self.statement, entry["ply"], entry["quote"])
+                if named is None:
                     self.refuse(f"the place {entry['quote']!r}: the statement does not write ply {entry['ply']}")
+                else:
+                    entry = {**entry, "ply": str(named[0]), "ply_from": named[1]}
+                at.append(f"{face}ply {entry['ply']}{' from the ' + named[1] if named and named[1] else ''}")
             elif face:
                 at.append("middle of the thickness" if entry["face"] == "middle" else f"{entry['face']} face")
             shown.line(f"{entry['quote']}{': ' + ', '.join(at) if at else ''}", entry["quote"])

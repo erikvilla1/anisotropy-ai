@@ -431,27 +431,41 @@ class _Builder:
         ply, text = number(place["ply"]) if place["ply"].strip() else None, place["z"].strip().lower()
         if ply is not None:
             count = len(self.page_plies)
-            n = int(ply) if self.setup["layup"]["first"] == "bottom" else count + 1 - int(ply)
+            n = int(ply) if (place.get("ply_from") or self.setup["layup"]["first"]) == "bottom" else count + 1 - int(ply)
             if not 1 <= n <= count:
+                self.need("places", f"{place['quote']} names ply {place['ply']}, and the laminate has {count}. Which ply is it?")
                 return None
-            if place["face"] == "middle":
-                low = sum(self.thick[: n - 1], Decimal(0)) - sum(self.thick, Decimal(0)) / 2
+            low = sum(self.thick[: n - 1], Decimal(0)) - sum(self.thick, Decimal(0)) / 2
+            face = {"low": "bottom", "high": "top", "center": "middle"}.get(text, "") if place["face"] == "not_said" else place["face"]
+            if face == "middle":
                 return {"ply": n, "z": float(self.to(low + self.thick[n - 1] / 2, "length"))}
-            return {"ply": n, **({"face": place["face"]} if place["face"] in ("top", "bottom") else {})}
+            z = self._z(text, place["unit"]) if text and not face else None
+            if z is None:
+                return {"ply": n, **({"face": face} if face in ("top", "bottom") else {})}
+            slack = self.thick[n - 1] / 100  # a height printed to a few figures
+            if not low - slack <= z <= low + self.thick[n - 1] + slack:
+                self.need("places", f"{place['quote']}: that height is not in ply {place['ply']} as I count the plies. Which is meant?")
+                return None
+            for edge, side in ((low, "bottom"), (low + self.thick[n - 1], "top")):
+                if abs(z - edge) <= slack:
+                    return {"ply": n, "face": side}
+            return {"ply": n, "z": float(self.to(z, "length"))}
         if place["face"] in ("top", "bottom"):
             return {"z": place["face"]}
         if text in ("low", "high", "center") or place["face"] == "middle":
             return {"z": {"low": "bottom", "high": "top"}.get(text, "mid")}
-        if not text:
-            return None
+        z = self._z(text, place["unit"]) if text else None
+        return None if z is None else {"z": float(self.to(z, "length"))}
+
+    def _z(self, text: str, unit_said: str) -> Decimal | None:
+        """A height as written, a length or a share of the thickness, from the middle of the thickness up."""
         whole = sum(self.thick, Decimal(0))
         share = _share(text)
-        value = share * whole if share is not None else self._length(text, place["unit"])
+        value = share * whole if share is not None else self._length(text, unit_said)
         if value is None:
             return None
         start = self.setup["origin"]["height"]
-        z = value if start == "middle" else value - whole / 2 if start == "bottom" else whole / 2 - abs(value)
-        return {"z": float(self.to(z, "length"))}
+        return value if start == "middle" else value - whole / 2 if start == "bottom" else whole / 2 - abs(value)
 
     # ---- the drawing beside it
 
