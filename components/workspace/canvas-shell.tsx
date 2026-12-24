@@ -17,6 +17,9 @@ export type Stage = { label: string; state: "done" | "now" | "todo" };
 const NARROW = "(max-width: 899px)";
 const sameFree = (a: FreeArea | null, b: FreeArea) => !!a && a.left === b.left && a.right === b.right && a.top === b.top && a.bottom === b.bottom;
 
+/** The height the axes take in the corner of the stage, in pixels. */
+const AXES_ROOM = 96;
+
 const typing = (target: EventTarget | null) => {
   const el = target as HTMLElement | null;
   return !!el && (el.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName));
@@ -113,19 +116,32 @@ export function CanvasShell({ title, kind, tree, stage, assistant, status, stage
       const tools = root.querySelector<HTMLElement>(".cv-view .st-tools")?.getBoundingClientRect(), below = tools?.height ? Math.round(tools.bottom - stageBox.top + 8) : 8;
       // the panels are beside the model: only its tools and its key are over it, at its top left, and at its top right a CAD page's card or
       // a study's parameters; a narrow screen has room beside a narrow key only
-      const key = root.querySelector<HTMLElement>(".cv-view .st-key")?.getBoundingClientRect();
+      const key = [...root.querySelectorAll<HTMLElement>(".cv-view .st-key, .cv-stage .st-key")].map((e) => e.getBoundingClientRect()).find((b) => b.width > 0);
       const over = here === "cad" ? card.current?.getBoundingClientRect() : root.querySelector<HTMLElement>(".cv-over .part-params")?.getBoundingClientRect();
       const wide = stageBox.width >= 640;
       const next: FreeArea = window.matchMedia(NARROW).matches ? { left: key?.width && key.width < 0.3 * stageBox.width ? Math.round(key.right - stageBox.left + 6) : 8, right: 8, top: below, bottom: 8 }
         : { left: key?.width && key.width < 0.4 * stageBox.width ? Math.round(key.right - stageBox.left + 16) : 16, right: over?.width && wide ? Math.round(stageBox.right - over.left + 16) : 16,
           top: Math.max(24, below), bottom: 28 };
       (["left", "right", "top", "bottom"] as const).forEach((edge) => root.style.setProperty(`--free-${edge[0]}`, `${next[edge]}px`));
+      // the axes stand in the corner of the stage under the key, or beside a key that reaches down to them
+      const under = !key?.width || key.bottom + AXES_ROOM < stageBox.bottom - next.bottom;
+      root.style.setProperty("--axes-l", `${under ? 16 : next.left}px`);
       setFree((before) => (sameFree(before, next) ? before : next));
     };
     measure();
     const watch = new ResizeObserver(measure);
-    [root, card.current, treeRoot.current, root.querySelector(".cv-stage > .cv-view")].forEach((el) => { if (el) watch.observe(el); });
-    return () => watch.disconnect();
+    [root, card.current, treeRoot.current].forEach((el) => { if (el) watch.observe(el); });
+    // a key comes with a result and goes with it: it is followed from when it is drawn
+    const stage = root.querySelector(".cv-stage"), followed = new Set<Element>();
+    const follow = () => {
+      const now = stage ? [...stage.querySelectorAll(".cv-view, .st-tools, .st-key")] : [];
+      followed.forEach((el) => { if (!now.includes(el)) { watch.unobserve(el); followed.delete(el); measure(); } });
+      now.forEach((el) => { if (!followed.has(el)) { followed.add(el); watch.observe(el); } });
+    };
+    follow();
+    const drawn = new MutationObserver(follow);
+    if (stage) drawn.observe(stage, { childList: true, subtree: true });
+    return () => { watch.disconnect(); drawn.disconnect(); };
   }, [treeOpen, assistantOpen, chatView, here]);
 
   const toggleTree = useCallback((open?: boolean) => {

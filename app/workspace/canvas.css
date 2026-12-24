@@ -78,7 +78,7 @@
 .cv-stage .studio-panel[data-testid=preview], .cv-stage .studio-panel[data-testid=sketch], .cv-stage .studio-panel[data-testid=cad-part] { padding: 0; border: 0; border-radius: 0; background: transparent; }
 .cv-stage .studio-canvas { height: 100%; border: 0; border-radius: 0; background: transparent; }
 .cv-stage .studio-scene-loading, .cv-stage .studio-webgl-missing { height: 100%; border: 0; border-radius: 0; background: transparent; }
-.cv-stage .studio-triad { left: calc(var(--free-l, 96px) - 10px); bottom: calc(var(--free-b, 220px) - 6px); z-index: 2; }
+.cv-stage .studio-triad { left: calc(var(--axes-l, 96px) - 10px); bottom: calc(var(--free-b, 220px) - 6px); z-index: 2; }
 .cv-stage .studio-live-banner { position: absolute; left: var(--free-l, 96px); right: var(--free-r, 440px); bottom: calc(var(--free-b, 220px) - 8px); z-index: 3; width: max-content;
   max-width: calc(100% - var(--free-l, 96px) - var(--free-r, 440px)); margin: 0 auto; padding: 7px 14px; border: 1px solid var(--cv-hair); border-radius: 999px;
   background: rgba(20, 21, 25, 0.9); backdrop-filter: blur(10px); font-size: 12.5px; }

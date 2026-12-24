@@ -447,6 +447,7 @@
   .cv-shell.cv-work .cv-card-grid:not(:has(> .cv-chart:empty)) { grid-template-columns: minmax(0, 1fr) minmax(252px, 1.4fr); column-gap: 14px; }
   .ml-label { max-width: 190px; }
 }
+@media (min-width: 900px) and (max-width: 1180px) and (max-height: 760px) { .st-key :is(.part-field-legend-n, .part-field-legend-from, .part-field-shows, .cv-legend-note) { display: none; } } /* a short stage keeps the bands */
 @media (min-width: 900px) and (max-height: 760px) { .cv-shell.cv-work .cv-card { max-height: 38dvh; } }
 
 /* a phone, or a narrow window: the model on top, and the chat, the results or the tree under it, picked by three tabs */
