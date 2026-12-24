@@ -161,7 +161,7 @@ function Answer({ answer, stale, problem }: { answer: RepairAnswer; stale: boole
     return x > box.width * 0.55 ? { right: Math.max(8, box.width - x + 16), top } : { left: Math.min(x + 16, Math.max(8, box.width - 330)), top };
   }, [over, pointer]);
   const clicked = useCallback((part: RepairPart | null, at: [number, number, number] | null = null, where: { x: number; y: number } | null = null) => pick(part ? { part, at, pointer: where } : null), [pick]);
-  // an answer of the chat that points at the bond (results plan, slice 5; ADR-0159): the 3D repair shown, coloured by the stress the
+  // an answer of the chat that points at the bond (results plan, slice 5; ADR-0159): the 3D repair shown, coloured by the result the
   // answer names, and the point of the peak picked where the report puts it, its numbers over the model
   useEffect(() => {
     const mark = marks.shown?.mark;
@@ -170,7 +170,7 @@ function Answer({ answer, stale, problem }: { answer: RepairAnswer; stale: boole
     if ("ply" in mark) {
       // a ply named by the answer (ADR-0136 amendment): picked where the report puts it
       const spot = plySpot(report, frame, mark.ply);
-      if (spot) pick({ part: spot.part, at: spot.at });
+      if (spot) { setAsked("used"); pick({ part: spot.part, at: spot.at }); }
       return;
     }
     setAsked(mark.peak);
