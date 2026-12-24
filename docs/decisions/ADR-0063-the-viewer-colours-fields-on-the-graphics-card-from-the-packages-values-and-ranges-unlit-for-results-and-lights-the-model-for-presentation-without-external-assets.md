@@ -202,4 +202,4 @@ Easier: a colour on the plate is the legend's colour for that value; the legend'
 
 **Decision.** On the patch, the parts go apart, the solved colours come in as the parts' own colours go to grey, and the view goes to a new framing in half a second, slowing to its end (`components/studio/motion.tsx`, `FitCamera`). At the end a colour is exactly the legend's again. The engineer taking hold of the view ends its move. Where the device asks for reduced motion everything is at its end at once. The canvas is drawn only while something moves.
 
-**Evidence.** `tests/browser/repair.spec.ts` holds both: nothing on the way with reduced motion, and a move that settles without it. The browser tests run with reduced motion, so a picture is read at rest. No time was measured on a phone yet.
+**Evidence.** `tests/browser/repair.spec.ts` holds both: nothing on the way with reduced motion, and a move that settles without it. The patch's browser tests run with reduced motion, so a picture is read at rest. No time was measured on a phone yet.
