@@ -479,6 +479,12 @@ ANSWERS: dict[str, dict | None] = {
                   at=["200 mm", "80 mm", "0"], value="50", unit="N", direction="-z"),
              step("solve", "solve")),
     "make W1 thinner": plan(question="How much thinner should W1 be, as a total thickness or as plies to take out?"),
+    # an edge named by its length is held to that length (ADR-0171 amendment 30)
+    "Lay up all walls with IM7/8552 [0/90]2s, clamp it along one of its 80 mm ends, put 50 N along -z on the other end and solve":
+        plan(step("layup", "Lay up all walls with IM7/8552 [0/90]2s", walls=["all"], material="im7-8552", layup="[0/90]2s"),
+             step("hold", "clamp it along one of its 80 mm ends", edges=["end-x-low"], holds="clamped"),
+             step("force", "put 50 N along -z on the other end", edges=["end-x-high"], value="50", unit="N", direction="-z"),
+             step("solve", "solve")),
 }
 
 
