@@ -1,21 +1,15 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { OrbitControls } from "@react-three/drei";
 import * as THREE from "three";
-import { modelGround, onModelGround, setModelGround, type ModelGround } from "@/lib/model-ground";
 import { drawnInSoftware, rendererName } from "@/lib/software-gl";
 import { WebGLMissing } from "./webgl-missing";
 
 /** The view every model of the workspace is drawn in (ADR-0063 amendment 6): parallel, as CAD and finite element programs draw, so two lines
  * parallel on the part are parallel on the screen and a size reads the same near and far; a light ground, or a dark one where the engineer
  * picks it; the axes in the corner; and a picture made again only when something moves. */
-
-/** The ground the models stand on, and what changes it. */
-export function useModelGround(): [ModelGround, (ground: ModelGround) => void] {
-  return [useSyncExternalStore(onModelGround, modelGround, () => "light" as const), setModelGround];
-}
 
 type Drawing = { software: boolean } | null;
 let drawing: Drawing | undefined;
@@ -78,9 +72,10 @@ function KeepUp() {
   return null;
 }
 
-export function ModelCanvas({ size, onMissed, axes = ["X", "Y", "Z"], children }: {
+export function ModelCanvas({ size, onMissed, axes = ["X", "Y", "Z"], target = [0, 0, 0], still = false, children }: {
   /** about how far the model reaches from its middle, in its own length */ size: number;
-  onMissed?: () => void; /** what the corner's three axes are called; null leaves them out */ axes?: readonly [string, string, string] | null; children: ReactNode;
+  onMissed?: () => void; /** what the corner's three axes are called; null leaves them out */ axes?: readonly [string, string, string] | null;
+  /** what the view turns about until the model is framed */ target?: readonly [number, number, number]; /** the view held, as while a size is dragged */ still?: boolean; children: ReactNode;
 }) {
   const svg = useRef<SVGSVGElement>(null);
   const [how, setHow] = useState<Drawing | undefined>(undefined);
@@ -90,9 +85,9 @@ export function ModelCanvas({ size, onMissed, axes = ["X", "Y", "Z"], children }
   return (
     <>
       <Canvas orthographic frameloop="demand" dpr={[1, 2]} gl={{ antialias: !how.software, alpha: true, toneMapping: THREE.NoToneMapping }}
-        camera={{ position: [size * 2.6, -size * 4.6, size * 2.8], up: [0, 0, 1], near: 0, far: size * 24, zoom: 1 }} onPointerMissed={onMissed}>
+        camera={{ position: [target[0] + size * 2.6, target[1] - size * 4.6, target[2] + size * 2.8], up: [0, 0, 1], near: 0, far: size * 24, zoom: 1 }} onPointerMissed={onMissed}>
         {children}
-        <OrbitControls makeDefault target={[0, 0, 0]} enableDamping={false} />
+        <OrbitControls makeDefault target={[target[0], target[1], target[2]]} enableDamping={false} enabled={!still} />
         <KeepUp />
         {axes ? <AxesSync svg={svg} /> : null}
       </Canvas>

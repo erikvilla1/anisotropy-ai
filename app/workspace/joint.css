@@ -18,7 +18,7 @@
 /* the joint's solid model as solved (ADR-0231 amendment 5), over the whole of the model's area (ADR-0227 amendment 2): its tools and its key
    at the top left, the setup's words at the bottom left */
 .joint-solid-stage, .joint-solid-stage > .joint-solid { position: absolute; inset: 0; }
-.joint-solid-stage > .joint-solid { height: 100%; border: 0; border-radius: 0; background: transparent; }
+.joint-solid-stage > .joint-solid { height: 100%; border: 0; border-radius: 0; }
 .joint-solid-parts { list-style: none; margin: 0; padding: 0; font-size: 11.5px; color: var(--muted); display: grid; gap: 3px; }
 .joint-solid-parts i { display: inline-block; width: 10px; height: 10px; margin-right: 7px; border-radius: 2px; }
 .joint-solid-setup { position: absolute; z-index: 2; left: 202px; bottom: 10px; max-width: min(48%, 460px); display: grid; gap: 3px; font-size: 12px; line-height: 1.4; color: var(--muted); pointer-events: none; }
@@ -30,13 +30,13 @@
 
 /* the joint in CAD (ADR-0184 amendment 35): its sizes written over the model, and the card one is changed in */
 .joint-sizes { position: absolute; inset: 0; width: 100%; height: 100%; overflow: hidden; pointer-events: none; }
-.joint-sizes .size-line { fill: none; stroke: #d6d8dc; stroke-width: 1.4; }
-.joint-sizes .size-tie { fill: none; stroke: #9a9ea6; stroke-width: 0.9; opacity: 0.75; }
-.joint-sizes .size-head { fill: #d6d8dc; }
-.joint-sizes .size-box { fill: #0f1012; stroke: #3a3d43; }
-.joint-sizes .size-text { fill: #f2f2f2; font: 500 12.5px var(--font); font-variant-numeric: tabular-nums; }
-.joint-sizes .size-line.size-hot { stroke: #ffa13d; stroke-width: 2; }
-.joint-sizes .size-box.size-hot { stroke: #ffa13d; }
+.joint-sizes .size-line { fill: none; stroke: var(--size-line, #d6d8dc); stroke-width: 1.4; }
+.joint-sizes .size-tie { fill: none; stroke: var(--size-tie, #9a9ea6); stroke-width: 0.9; opacity: 0.75; }
+.joint-sizes .size-head { fill: var(--size-line, #d6d8dc); }
+.joint-sizes .size-box { fill: var(--size-box, #0f1012); stroke: var(--size-edge, #3a3d43); }
+.joint-sizes .size-text { fill: var(--size-text, #f2f2f2); font: 500 12.5px var(--font); font-variant-numeric: tabular-nums; }
+.joint-sizes .size-line.size-hot { stroke: var(--size-hot, #ffa13d); stroke-width: 2; }
+.joint-sizes .size-box.size-hot { stroke: var(--size-hot, #ffa13d); }
 .cad-scale { margin: 0; font-size: 12px; color: #a0a0a0; }
 .cad-size-read { cursor: default; }
 .cad-size-name { color: var(--muted); }

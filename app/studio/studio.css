@@ -53,6 +53,14 @@
 /* the X Y Z axes as seen, in the view's lower left corner (ADR-0063 amendment 1) */
 .studio-triad { position: absolute; left: 8px; bottom: 8px; z-index: 1; width: 84px; height: 84px; pointer-events: none; overflow: visible; }
 .studio-triad text { font-family: ui-monospace, monospace; }
+/* an engineering model (ADR-0063 amendment 6): a light ground, or the dark one the engineer picks, and its axes in the corner */
+.studio-canvas.mc.mc { background: linear-gradient(#c5cedb, #e9edf2 55%, #fbfcfd); }
+.studio-canvas.mc.mc[data-ground=dark] { background: linear-gradient(#23272e, #16181c 60%, #111214); }
+.mc-axes path { stroke: currentColor; stroke-width: 1.8; stroke-linejoin: round; }
+.mc-axes path + path, .mc-axes text { fill: currentColor; }
+.mc-axes text { font: 600 12px var(--cv-font, sans-serif); }
+.mc-axes [data-axis=x] { color: #cf2f2f; } .mc-axes [data-axis=y] { color: #23863a; } .mc-axes [data-axis=z] { color: #2258d6; }
+.mc[data-ground=dark] .mc-axes [data-axis=x] { color: #f0716b; } .mc[data-ground=dark] .mc-axes [data-axis=y] { color: #6cc070; } .mc[data-ground=dark] .mc-axes [data-axis=z] { color: #7fabff; }
 /* the view's buttons over the model (ADR-0111 amendment 2): fit, top, and each layer shown (pressed) or hidden */
 .studio-view-tools { position: absolute; top: 8px; right: 8px; z-index: 2; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; max-width: calc(100% - 16px); }
 .studio-view-tools button { padding: 4px 9px; border-radius: 6px; border: 1px solid #383838; background: rgba(20, 20, 20, 0.85); color: #bdbdbd; font-size: 12px; cursor: pointer; }

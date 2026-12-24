@@ -13,7 +13,7 @@ import type { RepairMark, RepairSubject } from "@/lib/repair-chat";
 import { useHover, useModelMarks } from "./model-mark";
 import { CardVerdictLine } from "./card-verdict";
 import { DetailsToggle, Slot, useCanvasSlots } from "./canvas-slots";
-import { useModelGround } from "@/components/studio/model-canvas";
+import { useModelGround } from "@/components/studio/use-model-ground";
 import { CATEGORICAL } from "@/lib/studio-colors";
 import { CardPlot } from "./card-plot";
 import { ModelLegend } from "./model-legend";
@@ -23,7 +23,7 @@ import { pliesUnderWay, useRepair } from "./repair-context";
 import { AnswerBasis } from "./answer-basis";
 import { BondResults, Limits, LapTable, PliesResults, SizesTable, SliceResults } from "./repair-details";
 import { RepairBond } from "./repair-answer-card";
-import { StageHint, StageMenu, StageTools, ToolGroup } from "./stage-tools";
+import { groundGroup, StageHint, StageMenu, StageTools, ToolGroup } from "./stage-tools";
 import { BondChart, ForceChart, HeldCurve, LetGoChart, LoadCurve, sliceCaption, SliceDrawing, SliceLegend } from "./repair-drawings";
 
 /** How tall the bond's graph in the band under the model is drawn. */
@@ -198,14 +198,11 @@ function Answer({ answer, stale, problem }: { answer: RepairAnswer; stale: boole
             { id: "home", label: "Isometric", title: "The repair", onPick: lookFrom("home"), testId: "repair-look-home" },
             { id: "section", label: "Front, on the cut", title: "Square on to the cut along the load", onPick: lookFrom("section"), testId: "repair-look-section" },
             ...(peak && !plain ? [{ id: "peak", label: "Close-up on the peak", title: `Where the ${RESULT_WORDS[shows].toLowerCase()} is largest`, onPick: lookFrom("peak"), testId: "repair-look-peak" }] : []),
-            { id: "top", label: "Top", title: "The panel from above, behind the cut", onPick: lookFrom("top"), testId: "repair-look-top" }] }]} />
+            { id: "top", label: "Top", title: "The panel from above, behind the cut", onPick: lookFrom("top"), testId: "repair-look-top" }] }, groundGroup(ground, setGround)]} />
           <StageMenu label="More" testId="repair-menu-more" end groups={[
             larger.k > 1 ? { label: "Thickness", items: [
               { id: "larger", label: `Thickness drawn ${larger.k} times`, on: !thick, onPick: () => setThick(false), testId: "repair-thick-larger" },
               { id: "true", label: "True thickness", on: thick, onPick: () => setThick(true), testId: "repair-thick-true" }] } : null,
-            { label: "Background", items: [
-              { id: "light", label: "Light background", on: ground === "light", onPick: () => setGround("light"), testId: "model-ground-light" },
-              { id: "dark", label: "Dark background", on: ground === "dark", onPick: () => setGround("dark"), testId: "model-ground-dark" }] },
             { items: [{ id: "drawings", label: "Drawings", title: "The slice and the bond's graph drawn flat", onPick: () => setShown3d(false), testId: "repair-show-drawings" }] }]}>
             <label>Pick a part
               <select value={picked ? String(picked.part.region) : ""} data-testid="repair-part-pick" onChange={(e) => pick(e.target.value === "" ? null : { part: { region: Number(e.target.value), point: null } })}>

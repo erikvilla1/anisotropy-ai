@@ -136,6 +136,23 @@ export function elementEdges(nodes: number[][], quads: number[][], height: numbe
   return out;
 }
 
+/** A plate's own edges, as pairs of points: the outline of its top and bottom faces, round its holes too, and an upright where the outline
+ * turns a corner. A line between two elements is no edge of the part. */
+export function outlineOf(nodes: number[][], quads: number[][], thickness: number, heights?: number[] | null): number[] {
+  const out: number[] = [], way = new Map<number, [number, number]>(), corners = new Set<number>(), at = (n: number, side: number) => [nodes[n][0], nodes[n][1], (heights ? heights[n] : 0) + (side * thickness) / 2];
+  for (const [a, b] of boundaryEdges(quads)) {
+    for (const side of [1, -1]) out.push(...at(a, side), ...at(b, side));
+    const x = nodes[b][0] - nodes[a][0], y = nodes[b][1] - nodes[a][1], long = Math.hypot(x, y) || 1, now: [number, number] = [x / long, y / long];
+    for (const n of [a, b]) {
+      const was = way.get(n);
+      if (was && Math.abs(was[0] * now[0] + was[1] * now[1]) < 0.87) corners.add(n); // more than 30 degrees
+      way.set(n, now);
+    }
+  }
+  for (const n of corners) out.push(...at(n, 1), ...at(n, -1));
+  return out;
+}
+
 /** Node coordinates moved by their in-plane displacement times a display scale. */
 export function deformedPositions(nodes: number[][], displacement: number[][], scale: number): number[][] {
   return nodes.map(([x, y], i) => [x + scale * displacement[i][0], y + scale * displacement[i][1]]);

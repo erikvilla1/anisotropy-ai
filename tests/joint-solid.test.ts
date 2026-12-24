@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { besideTable, meshesTable, type JointCheckReport } from "../lib/joint";
 import { BANDS } from "../lib/part-field";
 import {
-  bandOfValue, GLUE_DRAWN, placing, readSolidView, skinColours, SOLID_PLAIN, solidBox, solidCounts, solidDisplays, solidMarks, solidScale, solidSetupWords, solidSkins,
+  bandOfValue, GLUE_DRAWN, placing, readSolidView, skinColours, SOLID_PLAIN, SOLID_QUIET, solidBox, solidCounts, solidDisplays, solidMarks, solidScale, solidSetupWords, solidSkins,
   solidTicks, thicknessDrawn, type JointSolidView,
 } from "../lib/joint-solid";
 
@@ -78,8 +78,8 @@ test("a face takes its brick's band where its part has a value of what is shown,
   const glue = view.parts[1], colours = skinColours(view, skins[1], "shear", scale);
   const face = skins[1].brick.findIndex((b) => glue.shear[b] === scale.high);
   assert.deepEqual(Array.from(colours.slice(12 * face, 12 * face + 3)), rgb(BANDS.at(-1)!));
-  assert.deepEqual(Array.from(skinColours(view, skins[0], "shear", scale).slice(0, 3)), rgb(SOLID_PLAIN.load_out)); // an adherend, plain
-  assert.notDeepEqual(Array.from(skinColours(view, skins[0], "axial", solidScale(view, "axial", report.units.stress)).slice(0, 3)), rgb(SOLID_PLAIN.load_out));
+  assert.deepEqual(Array.from(skinColours(view, skins[0], "shear", scale).slice(0, 3)), rgb(SOLID_QUIET.load_out)); // an adherend, plain
+  assert.notDeepEqual(Array.from(skinColours(view, skins[0], "axial", solidScale(view, "axial", report.units.stress)).slice(0, 3)), rgb(SOLID_QUIET.load_out));
   assert.deepEqual(Array.from(skinColours(view, skins[1], "materials", null).slice(0, 3)), rgb(SOLID_PLAIN.adhesive));
 });
 

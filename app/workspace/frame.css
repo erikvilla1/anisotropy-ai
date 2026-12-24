@@ -297,14 +297,9 @@
 .st-key .part-field-shows { max-width: none; padding: 6px 0 0; background: none; font-size: 11.5px; line-height: 1.4; }
 .st-key-scene:empty { display: none; }
 
-/* an engineering model (ADR-0063 amendment 6): a light ground, or the dark one the engineer picks, and what stands over it to match */
-.cv-stage .mc { position: absolute; inset: 0; background: linear-gradient(#c5cedb, #e9edf2 55%, #fbfcfd); }
-.cv-stage .mc[data-ground=dark] { background: linear-gradient(#23272e, #16181c 60%, #111214); }
-.mc-axes path { stroke-width: 1.8; stroke-linejoin: round; }
-.mc-axes text { font: 600 12px var(--cv-font, inherit); }
-.mc-axes [data-axis=x] { color: #cf2f2f; } .mc-axes [data-axis=y] { color: #23863a; } .mc-axes [data-axis=z] { color: #2258d6; }
-.mc[data-ground=dark] .mc-axes [data-axis=x] { color: #f0716b; } .mc[data-ground=dark] .mc-axes [data-axis=y] { color: #6cc070; } .mc[data-ground=dark] .mc-axes [data-axis=z] { color: #7fabff; }
-.mc-axes path { stroke: currentColor; } .mc-axes path + path, .mc-axes text { fill: currentColor; }
+
+.cv-stage .repair-model { position: absolute; inset: 0; }
+/* what stands over a model on the light ground (ADR-0063 amendment 6) */
 .cv-stage:has(.mc[data-ground=light]) :is(.cv-view, .st-over, .cv-over, .ml, .ml-hover, .st-hint) { --text: #14181d; --muted: #46505c; --line: #97a1ae; --cv-hair: #aab3bf; --cv-line-2: #97a1ae; --cv-soft-2: #e8ecf1; }
 .cv-stage:has(.mc[data-ground=light]) .st-menu-button { border-color: #8f99a6; background: #fff; color: #14181d; }
 .cv-stage:has(.mc[data-ground=light]) .st-menu-button:is(:hover, [aria-expanded=true]) { border-color: #5d6875; background: #eef1f5; }
@@ -325,7 +320,12 @@
 .cv-stage:has(.mc[data-ground=light]) .ml-held { fill: #0b7285; }
 .cv-stage:has(.mc[data-ground=light]) .ml-picked { stroke: #1d4ed8; }
 .cv-stage:has(.mc[data-ground=light]) .ml-hover::before { background: #1d4ed8; border-color: #fff; }
-.cv-stage:has(.mc[data-ground=light]) .st-hint { color: #46505c; }
+.cv-work .cv-stage .mc:has(+ .studio-scene-key) .mc-axes { bottom: calc(var(--free-b, 220px) + 26px); }
+.cv-stage:has(.mc[data-ground=light]) :is(.st-hint, .studio-scene-key) { color: #46505c; }
+.cv-stage:has(.mc[data-ground=light]) :is(.part-field-probe, .part-field-shows) { border-color: #97a1ae; background: rgba(255, 255, 255, 0.97); color: #14181d; }
+.cv-stage:has(.mc[data-ground=light]) .st-key .part-field-shows { background: none; }
+.cv-stage:has(.mc[data-ground=light]) .joint-solid-setup { --text: #14181d; --muted: #46505c; }
+.cv-stage:has(.mc[data-ground=light]) .joint-sizes { --size-line: #14181d; --size-tie: #6b7581; --size-box: #fff; --size-edge: #97a1ae; --size-text: #14181d; --size-hot: #c2540a; }
 .cv-stage:has(.mc) .st-key { width: 190px; }
 .st-key .part-field-legend-from { margin: -4px 0 6px; font-size: 11.5px; color: var(--muted); }
 

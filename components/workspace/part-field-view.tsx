@@ -4,6 +4,7 @@ import { useEffect, useMemo } from "react";
 import { useThree, type ThreeEvent } from "@react-three/fiber";
 import * as THREE from "three";
 import { BANDS, displays, NO_VALUE, PLAIN, stripCoordinates, ticks, topNote, type Display, type PartField, type Scale } from "@/lib/part-field";
+import { BandScale } from "./model-legend";
 import { StageMenu } from "./stage-tools";
 
 /** The part's result field in 3D (ADR-0223): the solved mesh, each element coloured in twelve bands by what is shown, its edges, and the
@@ -29,8 +30,8 @@ function strip(plain: boolean): THREE.DataTexture {
 
 export type Probe = { element: number; point: [number, number, number]; x: number; y: number };
 
-/** The solved mesh, four drawn corners an element so an element can hold one colour, coloured on the strip by what is shown, with its
- * edges when asked. Point at an element for its values; click it to name its wall. */
+/** The solved mesh, four drawn corners an element so an element can hold one colour, coloured on the strip by what is shown with
+ * no light on it, so a colour is the legend's own, with its edges when asked. Point at an element for its values; click it to name its wall. */
 export function FieldMesh({ field, display, scale, edges, onProbe, onPick }: {
   field: PartField; display: Display; scale: Scale | null; edges: boolean;
   onProbe: (probe: Probe | null) => void; onPick: (wall: string | null, event: ThreeEvent<MouseEvent>) => void;
@@ -91,7 +92,7 @@ export function FieldMesh({ field, display, scale, edges, onProbe, onPick }: {
     <>
       <mesh geometry={geometry} onPointerMove={probe} onPointerOut={() => onProbe(null)}
         onClick={(event) => onPick(event.faceIndex === undefined || event.faceIndex === null ? null : field.walls[field.wallOf[Math.floor(event.faceIndex / 2)]] ?? null, event)}>
-        <meshLambertMaterial map={texture} side={THREE.DoubleSide} toneMapped={false} polygonOffset polygonOffsetFactor={1} polygonOffsetUnits={1} />
+        <meshBasicMaterial map={texture} side={THREE.DoubleSide} toneMapped={false} polygonOffset polygonOffsetFactor={1} polygonOffsetUnits={1} />
       </mesh>
       {edges ? <primitive object={lines} /> : null}
     </>
@@ -116,10 +117,7 @@ export function FieldLegend({ field, display, scale }: { field: PartField; displ
     <div className="part-field-legend" data-testid="part-field-legend" data-shows={display} data-top={values[0]}
       aria-label={`${scale.title}${scale.unit ? `, ${scale.unit}` : ""}, from ${values[values.length - 1]} to ${values[0]}`}>
       <div className="part-field-legend-t">{scale.title}{scale.unit ? `, ${scale.unit}` : ""}</div>
-      <div className="part-field-legend-b">
-        <div className="part-field-legend-sw" aria-hidden="true">{[...BANDS].reverse().map((c) => <i key={c} style={{ background: c }} />)}</div>
-        <div className="part-field-legend-v">{values.map((t, i) => <span key={i} style={{ top: i * 12 - 6 }} data-testid={i === 0 ? "part-field-top" : undefined}>{t}</span>)}</div>
-      </div>
+      <BandScale ticks={values} topTestId="part-field-top" />
       {note ? <div className="part-field-legend-n" data-testid="part-field-top-note">{note}</div> : null}
       {display === "used" && field.used && field.used.percent.some((p) => !Number.isFinite(p))
         ? <div className="part-field-legend-n"><i className="part-field-grey" style={{ background: NO_VALUE }} aria-hidden="true" />No strength ratio</div> : null}

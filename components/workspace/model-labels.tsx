@@ -55,7 +55,7 @@ export function ModelLabelsSync({ marks, layer, free }: { marks: ModelMarksDrawn
     const names = [...el.querySelectorAll<HTMLElement>(".ml-label")];
     if (sizes.current?.of !== marks || sizes.current.w !== size.width) {
       // the key and the buttons lie over the model too: a label stands clear of them
-      const own = el.getBoundingClientRect(), over = [...(el.closest(".cv-shell")?.querySelectorAll(".st-key, .st-menu, .st-group") ?? [])].map((e) => { const b = e.getBoundingClientRect(); return { x: b.left - own.left, y: b.top - own.top, w: b.width, h: b.height }; });
+      const own = el.getBoundingClientRect(), over = [...(el.closest(".cv-shell")?.querySelectorAll(".st-key, .st-menu, .st-group, .mc-axes") ?? [])].map((e) => { const b = e.getBoundingClientRect(); return { x: b.left - own.left, y: b.top - own.top, w: b.width, h: b.height }; });
       sizes.current = { of: marks, w: size.width, boxes: names.map((e) => ({ w: e.offsetWidth, h: e.offsetHeight })), over };
     }
     const boxes = sizes.current.boxes, points = marks.labels.map((l): [number, number, boolean] => { const [x, y, on] = seen(l.at); return [x, y, on && x >= 0 && y >= 0 && x <= size.width && y <= size.height]; });

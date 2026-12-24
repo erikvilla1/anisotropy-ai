@@ -26,21 +26,36 @@ const rgb = (hex: string) => new THREE.Vector3(...([1, 3, 5].map((k) => parseInt
 
 const OUTSIDE_VERTEX = /* glsl */ `
   varying vec3 vAt; varying vec3 vFacing; varying vec3 vOwn;
+  #ifdef USE_COLOR
+    varying vec3 vPaint;
+  #endif
   void main() {
+    #ifdef USE_COLOR
+      vPaint = color;
+    #endif
     vec4 world = modelMatrix * vec4(position, 1.0);
     vAt = world.xyz; vOwn = normal; vFacing = normalMatrix * normal;
     gl_Position = projectionMatrix * viewMatrix * world;
   }`;
 const OUTSIDE_FRAGMENT = /* glsl */ `
-  uniform vec3 uPlain; uniform float uCut, uPicked, uDim;
+  uniform vec3 uPlain; uniform float uCut, uPicked, uDim, uEven, uOpacity;
   varying vec3 vAt; varying vec3 vFacing; varying vec3 vOwn;
+  #ifdef USE_COLOR
+    varying vec3 vPaint;
+  #endif
   void main() {
     if (vAt.y < uCut) discard;
+    #ifdef USE_COLOR
+      if (uEven > 0.5) { gl_FragColor = vec4(mix(vPaint, vec3(1.0), 0.3 * uPicked), uOpacity); return; } // a result's colour, as the legend has it
+      vec3 own = vPaint;
+    #else
+      vec3 own = uPlain;
+    #endif
     vec3 n = normalize(gl_FrontFacing ? vFacing : -vFacing);
     float lit = 0.74 + 0.20 * max(dot(n, normalize(vec3(-0.30, 0.35, 1.0))), 0.0) + 0.10 * max(normalize(vOwn).z, 0.0);
-    vec3 c = mix(uPlain, ${PICKED}, 0.8 * uPicked);
+    vec3 c = mix(own, ${PICKED}, 0.8 * uPicked);
     c = mix(c, vec3(0.885, 0.90, 0.92), 0.78 * uDim);
-    gl_FragColor = vec4(min(c * lit, 1.0), 1.0);
+    gl_FragColor = vec4(min(c * lit, 1.0), uOpacity);
   }`;
 
 const CUT_VERTEX = /* glsl */ `
@@ -71,9 +86,10 @@ const CUT_FRAGMENT = /* glsl */ `
 // a face stands a hair behind its own edges, so an edge is whole and not broken by the face it bounds
 const BEHIND = { polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 } as const;
 
-export function outsideMaterial(): THREE.ShaderMaterial {
-  return new THREE.ShaderMaterial({ vertexShader: OUTSIDE_VERTEX, fragmentShader: OUTSIDE_FRAGMENT, side: THREE.DoubleSide, toneMapped: false, ...BEHIND,
-    uniforms: { uPlain: { value: rgb(PART_COLORS.body) }, uCut: { value: -1e9 }, uPicked: { value: 0 }, uDim: { value: 0 } } });
+/** `painted` takes each corner's own colour (its `color` attribute, as the screen's) in place of one for the part. */
+export function outsideMaterial(painted = false): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({ vertexColors: painted, vertexShader: OUTSIDE_VERTEX, fragmentShader: OUTSIDE_FRAGMENT, side: THREE.DoubleSide, toneMapped: false, ...BEHIND,
+    uniforms: { uPlain: { value: rgb(PART_COLORS.body) }, uCut: { value: -1e9 }, uPicked: { value: 0 }, uDim: { value: 0 }, uEven: { value: 0 }, uOpacity: { value: 1 } } });
 }
 export function cutMaterial(): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({ vertexShader: CUT_VERTEX, fragmentShader: CUT_FRAGMENT, side: THREE.DoubleSide, toneMapped: false, ...BEHIND,
@@ -91,3 +107,10 @@ export function setBands(material: THREE.ShaderMaterial, colors: readonly string
   at.forEach((v, i) => v.copy(rgb(colors[Math.min(i, colors.length - 1)])));
   material.uniforms.uCount.value = Math.min(BANDS, colors.length); material.uniforms.uLow.value = low; material.uniforms.uHigh.value = high;
 }
+
+/** The colours of what is drawn over a model, on the light ground and the dark one: what holds it, its load, the faces bonded, the model as it
+ * was under a change, a size being dragged, and what is picked. */
+export const OVER_COLORS = {
+  light: { held: "#0b7285", load: "#c2370b", bond: "#c2188f", was: "#5b6672", moved: "#1d4ed8", picked: "#1d4ed8", ring: "#14181d" },
+  dark: { held: "#38c6d9", load: "#f5a524", bond: "#ff4fd8", was: "#a3abb6", moved: "#8ab4ff", picked: "#8ab4ff", ring: "#f4f4f5" },
+} as const;
