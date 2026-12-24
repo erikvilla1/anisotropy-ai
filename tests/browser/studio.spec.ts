@@ -1219,12 +1219,28 @@ test.describe("the model tree", () => {
     expect(browserErrors).toEqual([]);
   });
 
+  test("how to add a boundary condition of one's own follows what is offered here, also when it is asked before the API has said it", async ({ page }) => {
+    await mockApi(page, { checks: [], solves: [] }, { allTests: false, plates: true });
+    let offer = () => {};
+    const said = new Promise<void>((resolve) => { offer = resolve; });
+    await page.route("**/v1/coupon-tests", async (route) => { await said; await route.fallback(); });
+    await page.goto("/workspace/fea?for=coupon");
+    const message = page.getByLabel("Message the coupon assistant", { exact: true });
+    await message.fill("add a boundary condition");
+    await message.press("Enter");
+    const answer = page.getByTestId("chat-applied");
+    await expect(answer).toContainText("Change the load under Loads.");
+    offer();
+    await expect(answer).toContainText("name the edge or the face");
+  });
+
   test("an engineer applies boundary conditions of their own to a tension coupon, by a sentence or by the tree's button: the test's grips are kept (ADR-0089 amendment 8)", async ({ page }) => {
     const browserErrors: string[] = [];
     page.on("pageerror", (error) => browserErrors.push(error.message));
     const calls = { checks: [] as unknown[], solves: [] as unknown[] };
     await mockApi(page, calls, { allTests: false, plates: true });
     await page.goto("/workspace/fea?for=coupon");
+    await expect(page.getByTestId("coupon-chat").locator(".chat-assistant").first()).toBeVisible(); // the API has said what is offered here
     const screen = page.getByTestId("tension-screen");
     await page.getByLabel("Material", { exact: true }).selectOption("im7-8552");
     await page.getByLabel("Layup, bottom ply first", { exact: true }).fill("[45/0/-45/90]s");

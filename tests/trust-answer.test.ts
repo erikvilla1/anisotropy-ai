@@ -106,3 +106,19 @@ test("whether the elements or the theory suit the part, and how large the error 
     "how big could the error be?"]) assert.equal(asksTrust(text), true, text);
   for (const text of ["use shell elements of 2 mm", "suggest a suitable layup", "how big is the plate?"]) assert.equal(asksTrust(text), false, text);
 });
+
+test("a plate thin for a shell is told how well shell theory holds, in the heading, unless the mesh alone is asked about (ADR-0099 amendment 16)", () => {
+  const s = SETTLED.summary;
+  const thin = (share: number, more: object = {}): Fields => ({ ...SETTLED, summary: { ...s, deflection: null, shell_thickness: { shear_share: share, limit: 0.05, thick: false }, ...more } as Fields["summary"] });
+  const answer = said(thin(0.0004), "Can a shell model be trusted here?");
+  assert.equal(answer.title, "Yes: shell theory holds to about 1 %; the mesh settled.");
+  assert.match(answer.lines.join(" "), /Thin for a shell: .* stores 0\.04 % as much energy as its bending, so shell theory gives .* within about 1 % of a solid model/);
+  assert.equal(said(thin(0.0004), "how far can a shell be trusted for it?").title, "Shell theory holds to about 1 %; the mesh settled.");
+  assert.equal(said(thin(0.02), "how accurate are these?").title, "Shell theory holds to a few percent; the mesh settled.");
+  for (const share of [0.0004, 0.02]) for (const ask of ["can I trust it?", "How far can this result be trusted?"]) assert.ok(said(thin(share), ask).title.length <= 60);
+  // the mesh alone; a hole, whose edge stress is local; a mesh not settled; a result that says nothing of its thickness
+  assert.equal(said(thin(0.0004), "has the mesh converged?").title, "Yes: every value followed has settled over 5 meshes.");
+  assert.doesNotMatch(said(thin(0.0004, { hole_edge: { value: 1, element: 0, label: "1", xy: [0, 0] } }), "how accurate is it?").title, /theory/);
+  assert.doesNotMatch(said({ ...CORNER, summary: { ...CORNER.summary, deflection: null } as Fields["summary"] }, "how accurate is it?").title, /theory/);
+  assert.doesNotMatch(said(thin(0.0004, { shell_thickness: null }), "how accurate is it?").title, /theory/);
+});

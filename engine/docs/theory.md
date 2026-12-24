@@ -1120,7 +1120,7 @@ A lap may instead end at a plane of symmetry that both adherends cross, as under
 
 For one step of length $`L`$ this gives $`N(L) = P\,(1 - 1/\cosh\lambda L)`$ and $`\tau(0) = P\,\lambda\tanh\lambda L`$: the outer adherend never takes more than its share $`P`$, and takes all of it only when the step is long.
 
-A doubler is bonded to an adherend that is not cut: the inner adherend runs on past both ends of the bond, and the outer one, the doubler, ends at both (`with_doubler`, ADR-0130 amendment 8). The equation is the same, and only the force at the far end changes: the doubler's tip is free there too, and the inner adherend carries the whole load at each end,
+A doubler is bonded to an adherend that is not cut: the inner adherend runs on past both ends of the bond, and the outer one, the doubler, ends at both (ADR-0130 amendment 8). Such a bond is computed by `with_doubler`. The equation is the same, and only the force at the far end changes: the doubler's tip is free there too, and the inner adherend carries the whole load at each end,
 
 ```math
 N_0 = 0, \qquad N_m = 0
@@ -1136,7 +1136,7 @@ so the doubler takes at most its share $`P = T S_o / (S_o + S_i)`$, in its middl
 
 <!-- code: with_doubler, taken_load -->
 
-The solution for one step is also written in letters, for a joint stated with no values, by `joint_formula` (`joint_formula.py`, ADR-0184 amendment 38). It writes the solution above with the end forces put in: $`N_a = 0, N_b = T`$ for a lap and $`N_a = N_b = 0`$ for a doubler. With $`N_a = 0`$ the lap's stress at the end the load comes in at and at the other is
+The solution for one step written in letters, for a joint stated with no values, is computed by `joint_formula` (`joint_formula.py`, ADR-0184 amendment 38). It writes the solution above with the end forces put in: $`N_a = 0, N_b = T`$ for a lap and $`N_a = N_b = 0`$ for a doubler. With $`N_a = 0`$ the lap's stress at the end the load comes in at and at the other is
 
 ```math
 \tau = \lambda\left[\frac{T}{2}\coth\lambda c \pm \left(P - \frac{T}{2}\right)\tanh\lambda c\right]

@@ -6,7 +6,7 @@
  * package's, and a verdict only compares the study's own estimate with its own mark.
  */
 import type { BendStudy, Fields, HoleStudy, PlateStudy } from "./studio-api";
-import { checkShownOf, firstMeshOf, offBy, thickShellLine, verificationOf } from "./studio-copy";
+import { checkShownOf, firstMeshOf, offBy, shareWords, thickShellLine, verificationOf } from "./studio-copy";
 
 /** One value followed over a study's meshes: the part page's `PartStudied` shape (ADR-0189 amendment 2). `left` is the error estimated
  * left in the last, a fraction; null where the study gives none of this value's own. */
@@ -21,7 +21,20 @@ export type MeshLine = { verdict: "pass" | "warning" | "stop"; line: string };
  * under; `mesh` is the result's own line on its mesh where no study followed a value (a preview, a coupon's convergence study). */
 export type Trust = { meshes: number; numbers: StudiedValue[]; model: ModelLimit[]; mark: number | null; mesh: MeshLine | null; preview: boolean;
   /** the model's own limit in a few words, said after the mesh's in the heading where the model has one: it can outweigh the mesh */
-  doubt: string | null };
+  doubt: string | null;
+  /** how well shell theory itself holds on a plate thin for a shell, in the heading's words ("about 1 %"); null where it is not known */
+  theory: string | null };
+
+/** Below this share of its bending energy in the shear through its thickness, a laminate's shell answer is within about one percent of the
+ * three-dimensional one (ADR-0099 amendment 16); from there to the limit a thick laminate is told from, within a few percent. */
+export const CLOSE_TO_SOLID = 0.005;
+/** How well shell theory holds on a pressed plate whose laminate is thin for a shell. Null on a thick one, which has its own line; on one
+ * with a hole or bent over noses, where the stress that matters is local; and where the result does not say how thick it is for a shell. */
+function theoryHolds(fields: Fields): string | null {
+  const s = fields.summary, thickness = s.shell_thickness;
+  if (!s.plate_study || !thickness || thickness.thick || s.hole_edge || fields.mesh.node_sets.Hole) return null;
+  return thickness.shear_share < CLOSE_TO_SOLID ? "about 1 %" : "a few percent";
+}
 
 const TRUST = new RegExp([
   String.raw`\bhow\s+(?:far|much|well)\s+(?:can|could|should|do|may|would)\s+(?:i|we|you|one)\s+(?:trust|rely\s+on|believe)`,
@@ -47,6 +60,9 @@ const TRUST = new RegExp([
   String.raw`\b(?:converged?|convergence)\b`,
   String.raw`\b(?:has|have|is|are|did)\s+(?:it|they|the\s+(?:mesh|answers?|results?|values?|numbers?))\s+(?:settled|converged)\b`,
 ].join("|"), "i");
+
+/** A question of the mesh alone, which the shell theory is no part of the answer to. */
+const OF_THE_MESH = /\b(?:mesh\w*|converge\w*|settled?|elements?\s+(?:fine|small)\b)/i;
 
 /** Whether a message asks how far the result can be trusted: its accuracy, its mesh's convergence, the error left. */
 export const asksTrust = (text: string): boolean => TRUST.test(text);
@@ -128,6 +144,13 @@ function limitsOf(fields: Fields, result: string | null, print: (value: number) 
         + "stretch of the plate's middle carries part of the load, and a linear solve overstates the deflection. Solving it with nonlinear "
         + "geometry says by how much." });
   }
+  const holds = theoryHolds(fields);
+  if (holds && s.shell_thickness) {
+    out.push({ kind: "theory limit", share: s.shell_thickness.shear_share,
+      says: `Thin for a shell: the shear through the laminate's thickness stores ${shareWords(s.shell_thickness.shear_share)} as much energy as its `
+        + `bending, so shell theory gives the deflection and the largest ply stresses within ${holds} of a solid model, away from edges, corners `
+        + "and concentrated loads. This says nothing of the material constants or the supports it was given." });
+  }
   const check = verificationOf(result, s.calculix ?? null, true, firstMeshOf(s));
   if (check) {
     const shown = checkShownOf(check, thick);
@@ -148,7 +171,7 @@ export function trustOf(fields: Fields, result: string | null, preview: boolean,
     s.deflection?.past_linear && !s.followed ? "it deflects past where a linear solve holds" : null].filter((d): d is string => d !== null);
   return { meshes: study && !preview ? study.meshes : 1, numbers, model: limitsOf(fields, preview ? null : result, print),
     mark: study && !preview ? study.mark : null, mesh: numbers.length ? null : meshLine, preview,
-    doubt: doubts.length ? doubts.join(", and ") : null };
+    doubt: doubts.length ? doubts.join(", and ") : null, theory: preview || doubts.length ? null : theoryHolds(fields) };
 }
 
 /** The answer as the chat says it: how many of the values followed settled, and the model's own limit where it has one, as the heading,
@@ -185,7 +208,11 @@ export function trustAnswer(trust: Trust, print: (value: number) => string, ques
     : all ? "every value followed has settled" : held === 0 ? `none of the ${weighed.length} values followed has settled`
       : `${held} of the ${weighed.length} values followed ${held === 1 ? "has" : "have"} settled`;
   const short = lead ? `${lead}${body}` : `${body.charAt(0).toUpperCase()}${body.slice(1)}`;
-  const title = `${short}${short.length + over.length < 60 ? over : ""}.`;
+  // on a plate thin for a shell the theory's own error is known too, and said with the mesh's unless the mesh alone is asked about
+  // (ADR-0099 amendment 16)
+  const both = all && trust.theory && !OF_THE_MESH.test(question);
+  const title = both ? `${asked ? "Yes: shell" : "Shell"} theory holds to ${trust.theory}; the mesh settled.`
+    : `${short}${short.length + over.length < 60 ? over : ""}.`;
   const names = trust.numbers.map((n) => `the ${n.name}`);
   const followed = names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
   return { title, lines: [

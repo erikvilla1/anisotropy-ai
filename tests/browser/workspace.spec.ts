@@ -1298,6 +1298,30 @@ test("a row typed while a CAD file's sizes are being applied keeps what was type
   expect(browserErrors).toEqual([]);
 });
 
+test("a project named before the server's list answers stays the one on the page, where the browser reads an answer it has called off all the same (ADR-0062 part 6)", async ({ page }) => {
+  const store: Record<string, Record<string, unknown>> = {};
+  await quietApi(page, store);
+  // a browser may finish reading an answer whose request was called off meanwhile; played here by a fetch that is never called off
+  await page.addInitScript(() => {
+    const real = window.fetch.bind(window);
+    window.fetch = (input, init) => real(input, { ...init, signal: undefined });
+  });
+  let release: () => void = () => {};
+  const named = new Promise<void>((resolve) => { release = resolve; });
+  await page.route(API, async (route) => {
+    if (route.request().method() === "GET" && new URL(route.request().url()).pathname === "/v1/projects") await named;
+    return route.fallback();
+  });
+  await page.goto("/workspace/fea?for=coupon");
+  const name = page.getByTestId("project-name");
+  await name.fill("Panel I am naming");
+  const answered = page.waitForResponse((r) => new URL(r.url()).pathname === "/v1/projects" && r.request().method() === "GET");
+  release();
+  await answered;
+  await expect.poll(() => Object.values(store).map((p) => p.name).sort(), { timeout: 15_000 }).toEqual(["From the server", "Panel I am naming"]);
+  await expect(name).toHaveValue("Panel I am naming"); // before, the server's newest project took its place under the engineer's hands
+});
+
 /** The third review's scenario: a CAD file's sizes applied while the engineer goes to the projects page, whose list answers before the
  * change is made; the answer then comes to no page. `behindMs`: how far the played service's clock, which stamps its copies, is behind
  * this browser's, which stamps the page's own. */

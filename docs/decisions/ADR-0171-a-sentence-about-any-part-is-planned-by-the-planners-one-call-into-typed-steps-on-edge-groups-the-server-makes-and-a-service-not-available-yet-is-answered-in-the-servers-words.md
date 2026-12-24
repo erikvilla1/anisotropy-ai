@@ -498,3 +498,15 @@ Two part bank questions (148).
   `layup_asked.thicker_question` holds the words, for the part's plan and for the list of a request's stages, which asks first on the site (`orchestrator.check_stages`). A part drawn at named sizes keeps the model's question, since "thicker" may mean one of its sizes.
 
 **Evidence.** `cd api && uv run pytest tests/test_part_planner_up_and_layup.py`: sentences made up for the tests, each sense accepted and its opposite refused. Two questions added to the part planner's bank. The instructions are unchanged. A real model, asked as the site asks on the first two fixes (run 51211279497, 2026-12-23), planned the design with its answer and wrote the hung mass "along -z"; it showed that the list of stages still asked how thick, which the shared function now covers.
+
+## Amendment 30, 2026-12-24 (an edge the words name by its length is one of that length; not yet confirmed by the founder)
+
+**Context.** A plate "bolted solidly along one of its 80 mm ends" was clamped along its 120 mm side. The model sees each edge group's length, and nothing held its choice to the length the words give. The point read, the droop and every stress then followed the wrong hold.
+
+**Options.**
+1. Ask the planner's instructions for more care. Rejected: the length is a number in the sentence, so code can hold the choice to it.
+2. Refuse a step whose words name an edge by a length that no edge chosen has, when the part has edges of that length, and name them (chosen).
+
+**Decision.** `_edge_length_reason` in `part_planner.py` reads "one of its 80 mm ends", "its 12 in back edge" and "the two 8 cm sides" from the step's own quote, for a support, a force and a moment. An edge fits when its own length, or its group's edges together, is within 1 % of the length named. The reason goes back to the planner, which corrects the step once, as for any other refusal. Nothing is said when the words name no edge by its length ("an 80 mm edge distance"), when no edge of the part has the length, or when "the 200 mm end" is the end standing at 200 mm. The words the model reads are unchanged.
+
+**Evidence.** `cd api && uv run pytest tests/test_part_planner_words.py`: each wording on a made-up panel, the wrong edge refused with the right ones named and the right edge taken.
