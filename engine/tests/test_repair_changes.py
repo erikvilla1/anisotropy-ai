@@ -284,12 +284,26 @@ def test_the_number_of_steps_is_swept_over_every_grouping_of_the_same_plies():
     assert [row["value"] for row in sweep_repair(EXTERNAL, RepairSweep(quantity="steps"))["rows"]] == [1, 2, 3, 6]
 
 
+def test_values_an_engineer_lists_are_worked_as_listed_beside_the_repair_as_it_stands():
+    sweep = sweep_repair(EXAMPLE, RepairSweep(quantity="step_length", values=(15, 8, 1), unit="mm"))
+    assert [row["value"] for row in sweep["rows"]] == [1, 8, 12.5, 15] and [row["current"] for row in sweep["rows"]] == [False, False, True, False]
+    for row in sweep["rows"]:
+        assert row["elastic_limit_load"] == worked(edited(EXAMPLE, "steps", "length", row["value"]))["lap"]["answer"]["elastic_limit_load"]
+    assert sweep["words"][0] == "The step length at 1, 8, 12.5 and 15 mm, each worked by hand under 100 N/mm."
+    inches = sweep_repair(EXAMPLE, RepairSweep(quantity="step_length", values=(0.5, 1), unit="in"))
+    assert [row["value"] for row in inches["rows"]] == [12.5, 12.7, 25.4]
+
+
 def test_what_a_sweep_refuses():
     bare = {key: value for key, value in copy.deepcopy(EXAMPLE).items() if key != "applied"}
-    with pytest.raises(RepairError, match="A sweep needs a load per unit width"):
-        sweep_repair(bare, RepairSweep(quantity="step_length"))
     no_strength = copy.deepcopy(EXAMPLE)
     del no_strength["adhesive"]["shear_strength"]
+    with pytest.raises(RepairError, match="A sweep needs a load per unit width.*or the adhesive's shear strength"):
+        sweep_repair({key: value for key, value in no_strength.items() if key != "applied"}, RepairSweep(quantity="step_length"))
+    unloaded = sweep_repair(bare, RepairSweep(quantity="step_length", values=(8, 20)))  # with no load: its elastic limit load alone (amendment 11)
+    loaded = sweep_repair(EXAMPLE, RepairSweep(quantity="step_length", values=(8, 20)))
+    assert unloaded["load"] is None and [row["peak_shear"] for row in unloaded["rows"]] == [None] * 3
+    assert [row["elastic_limit_load"] for row in unloaded["rows"]] == pytest.approx([row["elastic_limit_load"] for row in loaded["rows"]], rel=1e-9)
     with pytest.raises(RepairError, match="needs the adhesive's shear strength"):
         sweep_repair(no_strength, RepairSweep(quantity="step_length", load=200))
     assert sweep_repair(no_strength, RepairSweep(quantity="step_length"))["rows"][0]["elastic_limit_load"] is None  # a table without limit loads
@@ -300,7 +314,8 @@ def test_what_a_sweep_refuses():
     with pytest.raises(RepairError, match="No value of the range could be worked"):
         sweep_repair(EXAMPLE, RepairSweep(quantity="bondline", start=0.5, end=1))
     for wrong in (dict(quantity="step_length", start=5), dict(quantity="step_length", start=9, end=3), dict(quantity="steps", start=1, end=4),
-                  dict(quantity="step_length", unit="mm"), dict(quantity="step_length", load_unit="N/mm"), dict(quantity="load"),
+                  dict(quantity="step_length", unit="mm"), dict(quantity="step_length", start=3, end=9, values=(4,)), dict(quantity="steps", values=(2,)),
+                  dict(quantity="step_length", values=()), dict(quantity="step_length", values=(0,)), dict(quantity="step_length", load_unit="N/mm"), dict(quantity="load"),
                   dict(quantity="step_length", load=0), dict(quantity="step_length", start=-1, end=3)):
         with pytest.raises(ValidationError):
             RepairSweep(**wrong)

@@ -413,7 +413,8 @@ STATED = {"kind": "the repair's kind (flush unless said, or external)", "damage"
           "patch": "the patch (its angles, its overlap past the hole and its shape)", "pocket": "the pocket (what fills the deepest step)",
           "adhesive": "the adhesive (its shear modulus, the bondline's thickness, and its strengths, Poisson's ratio and fracture energies "
                       "when wanted)", "adherends": "the adherends (the modulus along the load of the one the load comes in through and "
-                                                   "of the one it leaves through)", "applied": "the load per unit width",
+                                                   "of the one it leaves through)", "middle": "the adherend in the middle of a double lap, with its whole thickness and the whole joint's load",
+          "applied": "the load per unit width",
           "parent": "the laminate (its material and its angles, bottom face first)"}
 
 

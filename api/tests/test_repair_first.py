@@ -141,6 +141,14 @@ def test_a_repair_talk_asks_for_what_is_missing_then_answers_and_changes(kinds_a
     unloaded = {key: value for key, value in done["repair"].items() if key != "applied"}
     talk["unloaded"] = {"answer": client.post("/v1/repairs/analyze", json={"repair": unloaded}).json()}
     assert talk["unloaded"]["answer"]["report"]["lap"]["elastic_limit_load"] == pytest.approx(first["report"]["lap"]["answer"]["elastic_limit_load"])
+    # the step length compared, at the values an engineer lists and over a range where none is named (amendment 11)
+    work = lambda sweep: client.post("/v1/repairs/sweeps", json={"repair": done["repair"], "sweep": sweep})  # noqa: E731
+    talk["compared"] = work({"quantity": "step_length", "values": [3, 8, 15], "unit": "mm"}).json()
+    talk["swept"] = work({"quantity": "step_length"}).json()
+    assert [row["value"] for row in talk["compared"]["rows"]] == [3, 8, 12.5, 15] and len(talk["swept"]["rows"]) > 10
+    for row in talk["compared"]["rows"]:
+        held, load = repair_from_dict(done["repair"] | {"steps": done["repair"]["steps"] | {"length": row["value"]}})
+        assert row["elastic_limit_load"] == pytest.approx(repair_report(held, "mm-MPa", load)["lap"]["answer"]["elastic_limit_load"], rel=1e-12)
     # the same repair stated in inches: every value in its own unit, and the same answer once it is put back
     inch, ksi, load = 25.4, 6.894757293168, 0.1751268352464
     held = done["repair"]

@@ -67,7 +67,7 @@ const along = (r: readonly number[], v: readonly number[]) => r.map((x, i) => ({
 
 /** The adhesive's stresses along the bond, from the repair's middle to its edge: by hand, and the solved slice's shear and peel where the
  * answer is read from it. One curve alone has its ends and its largest marked, and stands under the adhesive's strength. */
-export function RepairBond({ worked, slice, hand = true, testId = "repair-card-bond" }: { worked: RepairWorked; slice: SliceLines | null; hand?: boolean; testId?: string }) {
+export function RepairBond({ worked, slice, hand = true, testId = "repair-card-bond", tall }: { worked: Pick<RepairWorked, "report" | "views" | "repair">; slice: SliceLines | null; hand?: boolean; testId?: string; tall?: number }) {
   const { report, views, repair } = worked, stress = unitText(report.units.stress), length = unitText(report.units.length);
   const lap = views.lap, series: PlotSeries[] = [];
   const all = slice?.lines.flatMap((l) => l.shear) ?? lap?.shear ?? [], down = all.length > 0 && all.every((v) => v <= 1e-9);
@@ -81,7 +81,7 @@ export function RepairBond({ worked, slice, hand = true, testId = "repair-card-b
   const points = series[0].points, most = points.reduce((best, p) => (Math.abs(p.y) > Math.abs(best.y) * (1 + 1e-9) ? p : best)), outer = points[points.length - 1];
   const strength = valueAt(repair, "adhesive.shear_strength");
   return (
-    <CardPlot testId={testId} series={series} bounds={boundsOf(views)} unit={stress} across={`${length} from the middle`}
+    <CardPlot testId={testId} tall={tall} series={series} bounds={boundsOf(views)} unit={stress} across={`${length} from the middle`}
       alt={`The adhesive's ${slice ? "shear and peel stress" : "shear stress"} along the bond in ${stress}, from the repair's middle to its edge`}
       limit={!slice && typeof strength === "number" ? { value: strength, label: `adhesive yields, ${shown(strength, 6)} ${stress}` } : null}
       marks={slice ? [] : [most, ...(outer.x - most.x > 0.12 * outer.x ? [outer] : [])].map((p) => ({ x: p.x, y: p.y, text: shown(Math.abs(p.y)) }))} />

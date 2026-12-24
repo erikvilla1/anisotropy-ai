@@ -2398,6 +2398,7 @@ class PlanStep(Contract):
                   # every other step a planner may keep (`tests/test_tool_list.py` holds the list to the planners' tools): a part's
                   # stated material, point force, moment, acceleration, point read and bond of two walls, and its runs; a repair's gauge and weave
                   "material", "point_force", "moment", "acceleration", "probe", "bond_walls", "study", "cases", "buckling", "gauge", "weave",
+                  "compare",  # a bonded joint worked at several values of one input (ADR-0184 amendment 32)
                   "read_statement"]  # a stated problem as read, which the engineer confirms (ADR-0233)
     line: str
     quote: str | None
@@ -3226,6 +3227,33 @@ class JointCheckAnswer(Contract):
     report: dict[str, Any]
 
 
+class JointComparedValue(Contract):
+    """One value a joint is compared at, in the unit it was written in; no unit is the joint's own."""
+
+    value: Annotated[float, Field(allow_inf_nan=False)]
+    unit: Annotated[str, Field(min_length=1, max_length=40)] | None = None
+
+
+class JointCompareRequest(JointRequest):
+    """A bonded joint to work at several values of one of its inputs (ADR-0184 amendment 32): the joint as for the hand calculation, the
+    value's path (`steps.all.length`), and the values; `between` says that two of them are the ends of a range. With none, the engine
+    takes round ones about the value the joint has."""
+
+    path: Annotated[str, Field(min_length=1, max_length=80)]
+    values: Annotated[list[JointComparedValue], Field(max_length=12)] = []
+    between: bool = False
+
+
+class JointCompareAnswer(Contract):
+    """A bonded joint compared at several values of one input (ADR-0184 amendment 32), as `compare_joint` gives it in the joint's units:
+    each value a row worked by hand, with points between them for a graph and where a larger value stops mattering."""
+
+    run_id: str | None = None
+    engine_version: str
+    joint: dict[str, Any]
+    comparison: dict[str, Any]
+
+
 class RepairSolveAnswer(Contract):
     """A repair's slice solved (ADR-0132, ADR-0135): `slice_report` in the file's units (the model and its checks, the bondline's
     stresses, the forces along the slice and at the lap's boundaries beside the hand calculation, the plies, what reaches its limit
@@ -3445,7 +3473,7 @@ class RepairSweepAnswer(Contract):
     sweep: dict[str, Any]
     quantity: dict[str, Any]
     units: dict[str, Any]
-    load: float
+    load: float | None  # null for a repair with no load: swept for its elastic limit load alone (ADR-0136 amendment 11)
     target: float | None
     rows: list[dict[str, Any]]
     pick: int | None

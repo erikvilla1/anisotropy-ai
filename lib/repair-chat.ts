@@ -7,6 +7,7 @@
  * holds, every number as the engine or the solver gave it; a question of why, how or what a thing is from the reference pages the API's search finds. A question that asks for a verdict is told the page gives none,
  * with what it does give. Nothing here computes a result. Pure: no React, no browser, so `tests/repair-chat.test.ts` runs it.
  */
+import { asksWhatItShouldBe } from "./compare-view";
 import {
   ADHESIVE_FIELDS, answerWords, bondWords, elasticLimit, CARRIES_IS_NOT_THE_STRENGTH, COVER_FIELDS, DAMAGE_FIELDS, EXTERNAL_PATCH_FIELDS, FIRST_WORDS, inSentence, kindOf, LET_GO_IS_NOT_THE_STRENGTH,
   NOT_THE_STRENGTH, PANEL_FIELDS, PANEL_HOLDS, peakPlace, pliesNeedsWords, pliesWords, plyBefore, plyName, REPAIR_UNIT_LABELS, repairVerdict, shown, sliceWords, unitsOf, unitText, valueAt,
@@ -58,7 +59,7 @@ export type RepairChange =
   | { action: "add_steps" | "remove_steps" | "set_steps"; count: number; angles?: number[] }
   | { action: "regroup" | "regroup_steps"; count: number };
 /** A sweep as the engine's `RepairSweep` takes it: the range and the load are the message's, each in its unit as written. */
-export type RepairSweep = { quantity: SweepQuantity; start?: number; end?: number; unit?: string; load?: number; load_unit?: string };
+export type RepairSweep = { quantity: SweepQuantity; start?: number; end?: number; values?: number[]; unit?: string; load?: number; load_unit?: string };
 /** What a question of the result asks for. */
 export type RepairTopic = "shear" | "limit" | "elastic" | "peel" | "ply" | "plystress" | "first" | "forces" | "size" | "steps" | "layup" | "stated" | "verdict" | "bond" | "carries"
   | "analysis" | "working";
@@ -280,17 +281,31 @@ const PICKING = /\bsmallest\b|\bfewest\b|\bminimum\b|\bminimal\b|\bleast\b|\bsho
 const RANGE = new RegExp(String.raw`(?:\bfrom|\bbetween)\s+${NUMBER}\s*${UNIT}?\s*(?:to|and|up to|through|until|-)\s*${NUMBER}\s*${UNIT}?`);
 const RANGE_BARE = new RegExp(String.raw`(?<![\w./-])${NUMBER}\s*${UNIT}?\s*(?:to|-)\s*${NUMBER}\s*${UNIT}`);
 
+const BETTER = /\bwhich\b.*\bbetter\b|\bbetter\b.*\bor\b/;
+/** The values a message lists, "8, 10 and 15 mm": two lengths or more with nothing but a comma or a joining word between them. */
+function listOf(values: readonly Written[], text: string): Written[] {
+  let run: Written[] = [], best: Written[] = [];
+  for (const v of values) {
+    const last = run[run.length - 1], joined = last && /^\s*(?:,|,?\s*(?:and|or|vs\.?|versus|against|with)\b)\s*$/.test(text.slice(last.end, v.at));
+    run = v.kind !== null && v.kind !== "length" ? [] : joined ? [...run, v] : [v];
+    if (run.length > best.length) best = run;
+  }
+  return best.length > 1 ? best : [];
+}
+
 /** A message read as a sweep: whole, or with what is missing. Null when the message asks for none. */
 function sweepOf(text: string, kind: RepairKind): RepairAsk | null {
   const range = text.match(RANGE) ?? (SWEEPING.test(text) || PICKING.test(text) ? text.match(RANGE_BARE) : null);
-  const sweeping = SWEEPING.test(text) || (range !== null && !ASKING.test(text)), picking = PICKING.test(text);
+  const should = asksWhatItShouldBe(text) && (STEP_LENGTH.test(text) || BONDLINE.test(text) || OVERLAP.test(text) || /\bsteps\b/.test(text)), list = range ? [] : listOf(written(text), text);
+  const sweeping = SWEEPING.test(text) || (range !== null && !ASKING.test(text)) || should || (BETTER.test(text) && list.length > 0), picking = PICKING.test(text) && !should;
   if (!sweeping && !picking) return null;
   const sweep = (problem: string, asks = true): RepairAsk => ({ route: "repair-sweep", sweep: null, problem, asks });
   let quantity: SweepQuantity | null = null;
-  if (STEP_LENGTH.test(text)) quantity = "step_length";
+  if (/\bhow many (?:plies|steps)\b/.test(text) && should) quantity = "steps";
+  else if (STEP_LENGTH.test(text)) quantity = "step_length";
   else if (BONDLINE.test(text)) quantity = "bondline";
   else if (OVERLAP.test(text)) quantity = /\bpatch\b/.test(text) || (kind === "external" && !/\bcover\b/.test(text)) ? "patch_overlap" : "cover_overlap";
-  else if (/\bsteps\b|\bnumber of steps?\b/.test(text)) quantity = "steps";
+  else if (/\bsteps\b|\bnumber of steps?\b/.test(text)) quantity = list.some((v) => v.kind === "length") || /\bhow long\b/.test(text) ? "step_length" : "steps";
   else if (sweeping && LOAD.test(text) && !picking) {
     return sweep("A sweep of the load would show nothing new: every stress grows in step with the load, and the load at the adhesive's elastic limit does not change with it. Sweep the step length, the number of steps, the bondline's thickness or an overlap.", false);
   } else if (sweeping && DAMAGE.test(text)) {
@@ -309,6 +324,14 @@ function sweepOf(text: string, kind: RepairKind): RepairAsk | null {
     if (!(start < end)) return sweep("A range runs from its smaller value up to its larger one: for example “from 3 to 25 mm”.");
     found.start = start; found.end = end;
     if (units.length) found.unit = units[units.length - 1];
+  }
+  if (list.length && found.quantity !== "steps") { // the values named, each a row of its own (amendment 11)
+    inRange = [list[0].at, list[list.length - 1].end];
+    const units = new Set(list.flatMap((v) => (v.unit ? [v.unit] : [])));
+    if (units.size > 1) return sweep("One unit for the values: for example “compare step lengths of 8, 10 and 15 mm”.");
+    if (list.length > 12) return sweep("At most 12 values at once: for example “compare step lengths of 8, 10 and 15 mm”.");
+    found.values = list.map((v) => v.value);
+    if (units.size) found.unit = [...units][0];
   }
   const outside = values.filter((v) => v.at < inRange[0] || v.at >= inRange[1]);
   const stress = outside.find((v) => v.kind === "other" && /^(?:psi|ksi|Msi|MPa|GPa)$/.test(v.unit ?? ""));
@@ -630,7 +653,7 @@ export function changeLine(found: RepairChange): string {
 /** A sweep as the page read it. */
 export function sweepLine(found: RepairSweep, assumed = false): string {
   const what = found.quantity === "steps" ? "The same plies in every number of steps that divides them"
-    : `${capital(QUANTITY_WORDS[found.quantity])}${found.start !== undefined && found.end !== undefined ? ` from ${shown(found.start)} to ${shown(found.end)}${found.unit ? ` ${found.unit}` : ""}` : ", from a fifth of its value to twice it"}`;
+    : `${capital(QUANTITY_WORDS[found.quantity])}${found.start !== undefined && found.end !== undefined ? ` from ${shown(found.start)} to ${shown(found.end)}${found.unit ? ` ${found.unit}` : ""}` : found.values ? ` at ${found.values.map((v) => shown(v)).join(", ")}${found.unit ? ` ${found.unit}` : ""}` : ", from a fifth of its value to twice it"}`;
   const load = found.load === undefined ? "" : `, for the smallest repair whose adhesive is still elastic at ${shown(found.load)}${found.load_unit ? ` ${found.load_unit}` : " in the repair's own unit"}`;
   return `${what}${load}.${assumed ? " No quantity was named, so the step length is swept: name the number of steps, the bondline or the overlap to sweep another." : ""}`;
 }
@@ -1136,7 +1159,7 @@ export function repairAnswer(ask: RepairAsk, held: RepairHeld): RepairSaid {
       return said("preview", "Preview of a change", [changeLine(ask.change)], { change: ask.change });
     case "repair-sweep":
       if (!ask.sweep) return said(ask.asks ? "ask" : "refused", ask.asks ? "One question" : "Not a sweep the chat runs", [ask.problem ?? ""]);
-      return said("sweep", `Sweep of ${QUANTITY_WORDS[ask.sweep.quantity]}`, [sweepLine(ask.sweep, ask.assumed)], { sweep: ask.sweep });
+      return said("sweep", `Sweep of ${QUANTITY_WORDS[ask.sweep.quantity]}`, [sweepLine(ask.sweep, ask.assumed)], { sweep: ask.sweep, assumed: !!ask.assumed });
     case "repair-command":
       if (ask.command === "solve") {
         return held.needs.length
@@ -1203,7 +1226,7 @@ export type SweepCheck = { state: "solved" | "needs" | "refused" | "failed"; hol
 /** A sweep's answer (`POST /v1/repairs/sweeps`): the engine's rows, pick and sentences, and the pick's check. */
 export type RepairSweepAnswer = {
   run_id: string | null; engine_version: string; sweep: Record<string, unknown>; quantity: { name: SweepQuantity; words: string; unit: string };
-  units: RepairReport["units"]; load: number; target: number | null; rows: SweepRow[]; pick: number | null; picked: RepairDescription | null;
+  units: RepairReport["units"]; load: number | null; target: number | null; rows: SweepRow[]; pick: number | null; picked: RepairDescription | null;
   flat_from: { value: number; elastic_limit_load: number; every_row: boolean } | null; most: { value: number; elastic_limit_load: number } | null;
   words: string[]; answer: string[]; cautions: string[]; check: SweepCheck | null;
 };

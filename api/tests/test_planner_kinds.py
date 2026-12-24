@@ -264,6 +264,20 @@ def test_the_founders_repair_sentence_is_a_sweep_its_own_pick_and_the_solve():
     assert solve["change"] == {"cut_faces": "open"}
 
 
+def test_a_sweep_takes_the_values_the_sentence_lists_and_no_other():
+    ask = "Compare step lengths of 8, 10 and 15 mm"
+    listed = plan(repair_step("sweep", "Compare step lengths of 8, 10 and 15 mm", quantity="step_length", values=["8", "10", "15"], unit="mm"))
+    checked = kinds.check_repair_plan(listed, ask, repair())
+    assert not checked.reasons, checked.reasons
+    [sweep] = checked.steps
+    assert sweep["line"] == "Sweep the step length at 8, 10 and 15 mm"
+    assert sweep["change"] == RepairSweep(quantity="step_length", values=(8, 10, 15), unit="mm").model_dump(mode="json")
+    invented = with_args(listed, 1, values=["8", "10", "12", "15"])
+    assert any("12" in reason for reason in kinds.check_repair_plan(invented, ask, repair()).reasons), "a value the sentence does not have is refused"
+    unsaid = with_args(listed, 1, unit=None)
+    assert kinds.check_repair_plan(unsaid, ask, repair()).reasons, "a unit the sentence has is not left out"
+
+
 def test_the_pick_is_the_sweeps_own_and_never_a_value_the_model_writes():
     given = with_args(REPAIR_GOOD, 2, quantity="step_length", value="300", unit="mm")
     assert kinds.check_repair_plan(given, REPAIR_ASK, repair()).reasons == [

@@ -91,11 +91,13 @@ STEPS: tuple[Tool, ...] = (
           "energies it states.",
           {"table": "parent (the laminate), patch or cover", "choice": "tape or woven"}),
     _step("sweep", "starts_run", "sweep",
-          "Work the repair by hand over a range of one quantity (the step length, the bondline's thickness, the cover plies' or the "
+          "Work the repair by hand over a range of one quantity, or at the values the sentence lists for it (the step length, the bondline's thickness, the cover plies' or the "
           "patch's overlap, or the number of steps the same plies are grouped in). With a load named it picks, by its own rule, the "
           "smallest repair whose adhesive is still elastic at that load.",
           {"quantity": "the quantity to vary, by name: the step length when the sentence names none", "start": "the range's start as written, or null",
-           "end": "the range's end as written, or null", "unit": "the unit of the range as written, or null",
+           "end": "the range's end as written, or null",
+           "values": "the values themselves, each as written, where the sentence lists them in place of a range (8, 10 or 15 mm); or an empty list",
+           "unit": "the unit of the range or of the values as written, or null",
            "load": "the load per unit width the adhesive is to stay elastic at, as written, or null",
            "load_unit": "the unit written beside the load, or null"}),
     _step("use_pick", "changes", "use_pick",

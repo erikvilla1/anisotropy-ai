@@ -145,6 +145,9 @@ export function sliceNeeds(needs: readonly SolveNeed[]): string {
 /** What a repair still to be stated is asked for: every value one needs, none of them filled in. */
 export const STATE_REPAIR = ["State the repair in one message: the laminate's material and layup, the size of the damage, whether the patch is flush in a stepped cut or bonded on top, the number of steps with the plies and the length of each, the adhesive's thickness and shear modulus, and the load.",
   "With the adhesive's shear strength, you also get the load at which it yields. A value you leave out is asked for, never filled in."];
+/** What the conversation offers beside a repair that nothing has been said of yet, as one opened from the example. */
+export const REPAIR_BEGIN = "Every answer is worked by our solver on this repair, and a change you ask for is made on it.";
+export const REPAIR_ASKS = "What is the largest shear stress in the adhesive?";
 /** What a question of the result is told while no repair is stated. */
 export const NO_REPAIR: RepairSaid = { kind: "help", heading: "No repair is stated yet", lines: STATE_REPAIR, data: {} };
 

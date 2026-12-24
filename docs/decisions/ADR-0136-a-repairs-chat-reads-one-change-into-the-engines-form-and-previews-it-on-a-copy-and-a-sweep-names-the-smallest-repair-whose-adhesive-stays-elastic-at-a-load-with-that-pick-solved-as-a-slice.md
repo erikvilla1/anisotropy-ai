@@ -224,3 +224,22 @@ Built as decided, with these additions and differences.
 **Not in it.** A comparison of several values of one input in one answer. The runs of the bond and of the plies are said as before, not on a card of their own.
 
 **Evidence.** `engine/tests/test_repair_missing.py`; `api/tests/test_repair_first.py` (a value left out gives a question and no number; the report equals the engine's for the same repair, in mm and in inches); `tests/repair-card.test.ts`; `tests/browser/repair-answer.spec.ts` (each number on the card equals the solver's). Ten questions in the `repair` bank on a page with no repair stated. A real-model check of the seven it plans is owed.
+
+## Amendment 11, 2026-12-23 (a sweep takes the values an engineer lists, and is answered in the conversation; not yet confirmed by the founder)
+
+**Context.** A sweep took a range only. "Compare step lengths of 8, 10 and 15 mm" was read as a sweep with a load of 8, and answered for that load. "How long should each step be?" went to the reference pages, with no number of the engineer's repair. [ADR-0184](ADR-0184-a-bonded-joint-is-an-analysis-of-its-own-worked-by-hand-on-the-stepped-laps-shear-lag-model-two-adherends-of-any-material-steps-of-their-own-and-each-adhesive-answered.md) amendment 32 answers both for a bonded joint.
+
+**Options.**
+- *A comparison of its own, as for the joint, or the sweep.* (1) A second engine function. Rejected: the sweep already works the repair at every value, finds where it stops mattering and picks to a load. (2) The sweep, given the values (chosen).
+- *A repair with no load.* (1) Refuse the sweep, as before. Rejected: the elastic limit load does not depend on the load, and a repair stated in the conversation may have none. (2) Sweep it for that load alone (chosen).
+
+**Decision.**
+- `RepairSweep.values`: up to 12 values in one unit, in place of a range, each a row beside the repair as it stands. The number of steps takes none, since its values are the ways the plies divide. The planner's `sweep` step takes them too, each checked against the sentence.
+- The page's patterns read two or more lengths joined by commas, "and", "or" or "vs" as the values, never as a load, and read "how long should", "would a thicker one help" and the like as a sweep of that quantity. Two units in one list are asked about.
+- With no load stated, a sweep gives the elastic limit loads and no stress. It is refused only when neither a load nor the adhesive's shear strength is there.
+- In the conversation a sweep is drawn on the joint's `CompareCard`, from `lib/repair-compare.ts`: the graph of the elastic limit load, the rows the answer turns on, and all of them folded. A pick still waits for Apply. Beside the model it looks as before.
+- When the page chose the range or the quantity, the answer says so.
+
+**Not in it.** The assistant's own `sweep_repair` tool still takes a range only.
+
+**Evidence.** `engine/tests/test_repair_changes.py` (each listed value equals the repair worked on its own, in mm and in inches; with no load, the same limit loads); `api/tests/test_planner_kinds.py`; `api/tests/test_repair_first.py`; `tests/repair-chat.test.ts`; `tests/repair-compare.test.ts`; `tests/browser/repair-answer.spec.ts`. Four questions in the `repair` bank, none of which asks a model.

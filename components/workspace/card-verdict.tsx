@@ -7,7 +7,7 @@ export function CardVerdictLine({ verdict, stale }: { verdict: CardVerdict; stal
   return (
     <p className="cv-card-verdict" data-testid="card-verdict" data-tone={verdict.tone} data-stale={stale ? "true" : "false"}>
       <span className="cv-card-verdict-dot" aria-hidden="true" />
-      <span>{verdict.lead} {verdict.text}{verdict.value ? <span className="cv-card-verdict-value">{verdict.value}</span> : null}{verdict.after}
+      <span><span className="cv-card-verdict-lead">{verdict.lead}</span> {verdict.text}{verdict.value ? <span className="cv-card-verdict-value">{verdict.value}</span> : null}{verdict.after}
         {stale ? <span className="cv-card-verdict-note"> Updating for your last change.</span> : null}</span>
     </p>
   );
