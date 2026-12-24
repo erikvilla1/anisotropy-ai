@@ -1,14 +1,17 @@
 "use client";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowUp } from "lucide-react";
 import { HANDOFF_KEY, putHandoff } from "@/lib/handoff";
 import { COUPON_HREF } from "@/lib/workspaces";
+import { useEarlyWords } from "@/components/use-early-words";
 /** The message's key in this tab's storage, which the workspace's assistants read once (ADR-0124, `lib/handoff.ts`). */
 export const handoffKey = HANDOFF_KEY;
 /** A coupon described on the home page opens FEA set up for a coupon, with the description carried to its assistant (ADR-0124). */
 export function HomeComposer() {
   const [prompt, setPrompt] = useState("");
+  const askBox = useRef<HTMLTextAreaElement>(null);
+  useEarlyWords(askBox, setPrompt);
   const router = useRouter();
   function submit() {
     if (!prompt.trim()) return;
@@ -25,7 +28,7 @@ export function HomeComposer() {
           submit();
         }}
       >
-        <textarea
+        <textarea ref={askBox}
           maxLength={4000}
           rows={2}
           aria-label="Describe your engineering question"

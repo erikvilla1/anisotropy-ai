@@ -296,6 +296,23 @@ def test_a_material_by_name_is_the_librarys_a_choice_or_asked_for():
     assert "property_missing" in codes(partly["fields"]["material"])
 
 
+@pytest.mark.parametrize(("name", "quote", "took"), [
+    ("AS4/8552", "", "as4-8552"), ("AS4/8552 PW", "", "as4-8552s-pw"), ("AS4/8552", "woven AS4/8552 fabric", "as4-8552s-pw"),
+    ("T650/5320-1 five-harness satin", "", "t650-5320-1-pw"), ("T650/5320-1 unitape", "", "t650-5320-1"), ("X840/Z60", "", "x840-z60-pw")])
+def test_a_woven_material_is_never_taken_for_the_tape_of_its_name(name, quote, took):
+    said = judged(f"made of {quote or name}", material=[material(name, quote=quote or name)])
+    assert said["setup"]["material"][0]["library"] == took
+
+
+def test_a_name_that_may_be_the_tape_or_the_fabric_is_asked_about_and_one_the_library_lacks_says_so():
+    either = judged("made of T650/5320-1", material=[material("T650/5320-1")])["fields"]["material"]["flags"][0]
+    assert either["code"] == "material_which" and [o["value"] for o in either["choice"]["options"]] == ["t650-5320-1", "t650-5320-1-pw"]
+    elsewhere = judged("made of AS4/8552. Every ply is a plain weave.", material=[material("AS4/8552")])["fields"]["material"]["flags"][0]
+    assert elsewhere["code"] == "material_which", "a weave said apart from the name leaves it open"
+    lacks = judged("made of IM7/8552 twill", material=[material("IM7/8552 twill")])["fields"]["material"]
+    assert lacks["state"] == "missing" and "holds that name only as a tape" in lacks["flags"][0]["words"]
+
+
 # ---- the call
 
 

@@ -24,6 +24,7 @@ import { hasWork } from "@/lib/project-store";
 import { readIntent, saysMore, type WorkTarget } from "@/lib/work-intent";
 import { SwitchAsk } from "@/components/workspace/switch-ask";
 import { tabStorage } from "./project-context";
+import { useEarlyWords } from "@/components/use-early-words";
 
 /** The FEA section's one name, as its tile and header write it (audit fea-screens-10; ADR-0124). */
 const COUPON_WORKSPACE = workspace("fea").title;
@@ -84,6 +85,8 @@ export function LaminateChat({ onBack, onSwitch }: {
   const [reading, setReading] = useState(false);
   const [active, setActive] = useState<number | null>(null);
   const [input, setInput] = useState("");
+  const askBox = useRef<HTMLTextAreaElement>(null);
+  useEarlyWords(askBox, setInput);
   const nextId = useRef(1);
   const body = useRef<HTMLDivElement>(null);
   const draftRef = useRef(draft);
@@ -487,7 +490,7 @@ export function LaminateChat({ onBack, onSwitch }: {
         {solving ? <div className="chat-assistant"><span className="message-avatar" aria-hidden="true"><MessagesSquare size={15} /></span><div><p className="chat-typing">Solving the stack…</p></div></div> : null}
       </div>
       <form className="chat-composer chat-studio-composer" onSubmit={(e) => { e.preventDefault(); send(); }}>
-        <textarea aria-label="Message the laminate assistant" rows={2} maxLength={MAX_MESSAGE} value={input} onChange={(e) => setInput(e.target.value)}
+        <textarea ref={askBox} aria-label="Message the laminate assistant" rows={2} maxLength={MAX_MESSAGE} value={input} onChange={(e) => setInput(e.target.value)}
           placeholder="State the problem or change one thing, e.g. “[0/90]2s, 0.125 mm plies” or “Nx = 100 N/mm, everything else zero”"
           onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send(); } }} />
         <div className="composer-footer">

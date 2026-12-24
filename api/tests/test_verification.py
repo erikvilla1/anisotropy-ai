@@ -220,15 +220,17 @@ def test_words_asked_back_that_do_not_end_as_a_question_are_asked_again_and_then
     sentence = "Is the bracket good?"
     after = "Which value should the result be held against? State it with its unit and where it comes from."
     told = "State the value the result should be held against and where it comes from."
+    # a question that says after it what is wanted is one, and is asked at once (ADR-0144 amendment 37)
+    asked = v.propose(Stored(reading(question=after)), sentence, result(), [])
+    assert (asked.state, asked.question) == ("question", after)
     # the one fault is the ending: the model is asked once more with that reason, and a question it then gives is the one asked
-    model, calls = Stored(reading(question=after), reading(question="Which value should the result be held against?")), []
+    model, calls = Stored(reading(question=told), reading(question="Which value should the result be held against?")), []
     asked = v.propose(model, sentence, result(), calls)
     assert (asked.state, asked.question) == ("question", "Which value should the result be held against?")
     assert len(model.seen) == 2 and model.seen[1][0]["refused"]["reasons"] == [v.NOT_A_QUESTION]
     # given the same way twice, the words are asked as they stand: the engineer is asked, not told the sentence was refused
-    for words in (after, told):
-        kept = v.propose(Stored(reading(question=words), reading(question=words)), sentence, result(), [])
-        assert (kept.state, kept.question, kept.rule, kept.reason) == ("question", words, None, None), words
+    kept = v.propose(Stored(reading(question=told), reading(question=told)), sentence, result(), [])
+    assert (kept.state, kept.question, kept.rule, kept.reason) == ("question", told, None, None)
     # and when the second call gives nothing, the first answer's words are asked
     class Once(Stored):
         def targets(self, view, schema, system):

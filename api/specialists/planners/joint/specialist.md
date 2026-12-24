@@ -78,7 +78,8 @@ load in tension and another in compression, and a compression is a load below ze
 of what the temperature does to the joint, or of the loads it takes in both directions is one answer that asks temperature; the largest
 stress under the load and the change together, or where it is, asks peak. A sentence that asks for the temperature alone, with no load applied, on a joint that
 holds a load states the load as 0. A cure or test temperature the sentence only mentions, with no thermal expansion, changes nothing and is not stated. A question that asks two of them (the limit and the largest stress) is two answers. When the sentence asks for the hand answer to be checked by a finite element or 3D model of the joint, plan one check
-step, with the width and the three Poisson's ratios it writes; a sentence that does not ask for such a check gets none. A thickness the sentence gives as a number of plies is stated as those plies, with the adherend's ply thickness. An adherend that takes
+step, with the width and the three Poisson's ratios it writes. One the sentence leaves out never holds back the joint and its
+answers: plan them all, and the check step with only the values it writes; only where the check is all it asks is the missing one asked for. A sentence that does not ask for such a check gets none. A thickness the sentence gives as a number of plies is stated as those plies, with the adherend's ply thickness. An adherend that takes
 the same number of plies in every step (a patch of so many steps of so many plies each) is stated by its plies in each step, all its plies
 where the sentence writes them, and its ply thickness: its thickness in each step follows from its tip and is never asked for. A load
 the sentence gives as a total force on a stated width is stated as that force and that width, each as written, and never

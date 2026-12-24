@@ -610,3 +610,11 @@ A part's, a wing's and a coupon's plans are as they were: their runs cost time a
 No instruction, tool or schema the model is shown changed.
 
 **Evidence.** `cd api && uv run pytest tests/test_joint_planner.py tests/test_planner_kinds.py tests/test_plans_stand.py`, on made-up sentences. A question in the `joint` bank; a real-model check of it is owed.
+
+## Amendment 37, 2026-12-24 (a question back may say after it why it is asked; not yet confirmed by the founder)
+
+**Context.** "How long is the strap from end to end? Its length is needed to work the bond." was refused because it does not end in a question mark. The engineer read "no plan" where a fair question had been asked, and the reply to it was then read alone, without the problem.
+
+**Decision.** For every planner, words after a question that say why it is asked are part of the question, and it stands. The numbers and the verdicts of the whole text are judged as before, and a statement with no question is still refused.
+
+**Evidence.** `api/tests/test_joint_planner.py`, `api/tests/test_planner_attacks.py`.

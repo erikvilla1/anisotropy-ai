@@ -45,6 +45,11 @@ def test_a_shear_flow_on_the_four_edges_gives_its_own_stress(tmp_path):
     assert stress == pytest.approx(20 / 0.04, rel=1e-3)  # lb/in over four plies of 0.01 in
 
 
+def test_a_force_over_a_free_edge_bends_a_strip_as_a_cantilever(tmp_path):
+    (deflection,) = answers("cantilever", tmp_path)
+    assert deflection == pytest.approx(-0.2 * 200**3 / (3 * 140e3 * 20 / 12), rel=0.01)  # P L^3 / 3 E I, a strip ten times as long as wide
+
+
 def test_an_edge_free_to_slide_along_itself_moves_a_thick_plate_and_hardly_a_thin_one(tmp_path):
     """Why the card asks (ADR-0232 amendment 1): at a hundred times the thickness it may assume, at ten it may not."""
     held = SOLVED["sine"]["values"]

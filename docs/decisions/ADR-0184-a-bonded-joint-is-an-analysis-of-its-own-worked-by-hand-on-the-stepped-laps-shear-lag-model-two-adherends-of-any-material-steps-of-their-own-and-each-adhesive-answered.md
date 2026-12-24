@@ -1,6 +1,6 @@
 # ADR-0184: A bonded joint is an analysis of its own, worked by hand on the stepped lap's shear-lag model: two adherends of any material, steps of their own, and each adhesive answered
 
-- Status: Proposed; the formula of a joint stated in letters since amendment 38; the middle of the bond a place since amendment 37; a doubler on an adherend that is not cut since amendment 36; opened in CAD, its sizes changed on its drawing, since amendment 35; a double lap stated whole since amendment 34; the load it is expected to fail at and what fails first, where its adherends' strengths are stated, since amendment 28; a temperature change, alone or with the load, since amendment 24; the adherends' shear through their thickness, and the answer over a range of bondline thicknesses, since amendment 23; a shear load in the joint's plane, alone or with the load along it, since amendment 22; an adhesive with a stated plastic strain worked to the load it fails at since amendment 21; its page under FEA since amendment 1; a joint stated in words is planned since amendment 2; a joint's words open its page from every start since amendment 3; answers at a place and for each step since amendment 4; every adhesive's forces and each step's load shown under Details since amendment 5; a quantity asked at the elastic limit read as that quantity since amendment 6; places named along every step planned, and what the calculation leaves out answered, since amendment 7; a load stated as a total force on a width divided out by the engine, and a load's unit written in words read, since amendment 9; the limit said beside the load as a number, and three more wordings read, since amendment 10; steps stated by positions, measured from either end, and several positions asked at once since amendment 12; a joint known however it is said since amendment 13
+- Status: Proposed; a finite element check that lacks a value holding back no answer since amendment 39; the formula of a joint stated in letters since amendment 38; the middle of the bond a place since amendment 37; a doubler on an adherend that is not cut since amendment 40; opened in CAD, its sizes changed on its drawing, since amendment 35; a double lap stated whole since amendment 34; the load it is expected to fail at and what fails first, where its adherends' strengths are stated, since amendment 28; a temperature change, alone or with the load, since amendment 24; the adherends' shear through their thickness, and the answer over a range of bondline thicknesses, since amendment 23; a shear load in the joint's plane, alone or with the load along it, since amendment 22; an adhesive with a stated plastic strain worked to the load it fails at since amendment 21; its page under FEA since amendment 1; a joint stated in words is planned since amendment 2; a joint's words open its page from every start since amendment 3; answers at a place and for each step since amendment 4; every adhesive's forces and each step's load shown under Details since amendment 5; a quantity asked at the elastic limit read as that quantity since amendment 6; places named along every step planned, and what the calculation leaves out answered, since amendment 7; a load stated as a total force on a width divided out by the engine, and a load's unit written in words read, since amendment 9; the limit said beside the load as a number, and three more wordings read, since amendment 10; steps stated by positions, measured from either end, and several positions asked at once since amendment 12; a joint known however it is said since amendment 13
 - Date: 2026-12-08
 - Decided by: Founder, 2026-12-08 ("Offer bonded joints directly", his choice on the card asking whether a customer who states a bonded joint is offered one directly or only through the repair). The table's form, its words, the answer's contents, the slices and what is left for later are the drafter's | Drafted by: Claude Code
 - Related: [ADR-0002](ADR-0002-si-units-inside-the-engine.md), [ADR-0003](ADR-0003-reject-invalid-input.md), [ADR-0026](ADR-0026-run-record-contents-and-startup-policy.md), [ADR-0130](ADR-0130-a-bonded-repairs-hand-calculation-is-the-stepped-lap-as-a-shear-lag-model-in-the-engine-the-patchs-force-at-every-step-boundary-the-adhesives-elastic-limit-and-the-long-overlap-strength-of-a-yielding-adhesive.md), [ADR-0131](ADR-0131-a-stepped-patch-repair-is-one-description-of-a-few-numbers-in-the-engine-its-slice-is-a-set-of-rectangles-and-the-hand-calculation-the-mesh-and-the-step-file-are-all-made-from-them.md), [ADR-0135](ADR-0135-a-stepped-patch-repair-is-worked-on-a-page-of-its-own-under-fea-by-hand-on-every-change-and-as-a-solved-slice-on-request-and-its-report-is-a-page-laid-out-for-paper.md), [ADR-0144](ADR-0144-one-planner-in-the-api-turns-an-engineers-sentence-into-a-plan-of-typed-tool-steps-the-server-checks-it-and-one-approval-applies-it-and-starts-the-run.md), `engine/src/anisotropy_engine/joint.py`, `engine/tests/test_joint.py`, `api/tests/test_joints_api.py`, `engine/docs/theory.md` Section 16
@@ -516,7 +516,59 @@ This replaces amendment 1's order, where what the answer leaves out came before 
 
 **Evidence.** `tests/joint-shape.test.ts`: the shape, its sizes, the dashed edges, the words and the slider, over a double lap and a stepped joint. `tests/browser/cad-joint.spec.ts`: a double lap told in the chat, opened in CAD, its overlap shown at 50 mm, put away, set, answered again, there after a reload and taken back; the views asked for in words; a refused size; a phone. `tests/work-view.test.ts`. Pictures beside the mockup at 1440 x 900, 1568 x 717 and 390 x 844 are kept with the project.
 
-## Amendment 36, 2026-12-24 (a doubler on an adherend that is not cut; not yet confirmed by the founder)
+## Amendment 36, 2026-12-24 (every part of the question is answered again after a change; not yet confirmed by the founder)
+
+**Context.** The first double lap run on the live site asked "What is the peak shear in the bond, and does it yield?", which the reader gave as two answers. After the overlap was changed in CAD, only the second was answered again: the new largest shear stood on the graph and in no sentence. The page kept one answer as "the question answered last" (amendments 31 and 35), and so did the patch repair's ([ADR-0136](ADR-0136-a-repairs-chat-reads-one-change-into-the-engines-form-and-previews-it-on-a-copy-and-a-sweep-names-the-smallest-repair-whose-adhesive-stays-elastic-at-a-load-with-that-pick-solved-as-a-slice.md) amendment 10).
+
+**Decision.** The question answered last is every answer its message was given, in their order. A size set in CAD, a change told in the chat and a change to a patch repair each answer all of them again on the joint or repair as it now is, in one card. Two parts that come to the same words are said once. A part that asked for an explanation is answered with its number, as before, and what only a run gives (a repair's bond let go, the load it carries) is still not run again unasked.
+
+**Evidence.** `tests/browser/cad-joint.spec.ts` and `tests/browser/repair-answer.spec.ts`: a question of two parts, answered in both after a size set in CAD, after a change told in the chat, after a reload, and after a repair's change. Both fail on the page as it was.
+
+## Amendment 37, 2026-12-24 (the middle of the bond is a place; not yet confirmed by the founder)
+
+**Context.** "What is the shear stress at the middle of the joint?" was answered with the values at the ends: the page knew the middle of a numbered step, and no other middle.
+
+**Options.** (1) Read the value off the curve the page draws. Rejected: a drawn curve is not the engine's answer at a point. (2) Ask the engine at the place, as amendment 4 does for a step's (chosen).
+
+**Decision.**
+- The middle of the joint, bond, overlap or doubler, "mid-overlap", "its value at the middle" and "x = L/2" are one place: the step half the whole length falls in, and how far along it. "At the ends and at the middle" is three places.
+- A question that asks for the largest value and the one at the middle is answered with both, the largest first.
+- The middle of a step, of a plate or of a double lap's middle adherend is not this place.
+
+**Evidence.** `tests/joint-chat.test.ts`. A question in the `joint` bank; a real-model check of it is owed.
+
+## Amendment 38, 2026-12-24 (a joint stated in letters is answered with its formula; not yet confirmed by the founder)
+
+**Context.** A joint stated in letters, with no values, was once answered with the numbers of the joint on the page (amendment 40), and since then with a question for its values. The engineer asked for a formula: how the load goes over, where the shear stress is largest and why.
+
+**Options.** (1) Let the model write the derivation. Rejected: a formula is a result, and results are the engine's (ADR-0001); nobody checks the model's. (2) A computer algebra package. Rejected: one more dependency for one equation whose solution is known, and its output has to be tidied. (3) The engine writes the closed form of its own one-step equation as a small tree, which prints itself and also works itself for values (chosen): the tests put values in the very formula shown and compare it with the solver.
+
+**Decision.**
+- `joint_formula` (`engine/src/anisotropy_engine/joint_formula.py`, theory Section 16) writes, for a bond of one step: the balance, the adhesive's shear, each adherend's stretch, the governing equation, the end conditions, the solution, the loads and the shear stress along the bond, at its ends and at its largest, where that is and why.
+- Three ways the adherends may end: a **lap**, a **doubler** (amendment 40) and an **anchor**, where one adherend is pulled and the other held at the same end of the bond. The anchor is written only as a formula; no joint in values has it yet.
+- One adherend may be in the middle with one of the other on each face; the two may be said to be alike, and the formula is then simplified; a shear load in the plane, a temperature change (lap and doubler) and shear through the thickness are written in where their letters are stated.
+- The planner has one more tool, `derive`. Its entries say which letter of the sentence is what, each checked to be a letter the sentence writes. A letter the formula needs and the sentence gives none for is a usual one, and the card says it is ours. A letter of ours is never one the sentence uses for something else: a load Np on a plate p leaves the load the plate carries another letter. One letter stated as two things is refused. No value is taken, asked for or shown.
+- The formula is written as the plan is made and kept in its step, so the step's line shows how each letter was read, and it stands with no joint in values. An answer, a comparison or a check is never made from a joint in letters.
+- "Which formula do you use?" on a joint of one step in values gives the formula of that joint in the usual letters.
+
+**Not done.** A bond of several steps in letters: each step has constants of its own, and they meet in a set of equations, so the planner says a formula is written for one step. The load at which the adhesive yields, or fails, in letters.
+
+**Evidence.** `engine/tests/test_joint_formula.py`: the formulas shown, with values put in, are the solver's answer to a part in a billion for eight joints, and with a shear load, a temperature change and shear through the thickness; the anchor satisfies its own equation and its ends. `api/tests/test_joint_planner.py`, `tests/joint-formula.test.ts`, `tests/browser/joint-answer.spec.ts`. Three questions in the `joint` bank, planned right by the real model (2026-12-24).
+
+## Amendment 39, 2026-12-24 (a finite element check that lacks a value holds back no answer; not yet confirmed by the founder)
+
+**Context.** A joint stated whole, with three questions of its result and a finite element check asked last, was answered with one question: the width and the adhesive's Poisson's ratio for the check. None of the three questions needs either.
+
+**Options.** (1) Tell the planner only. Rejected alone: the planner asked the same question twice. (2) Make the check with a usual width and ratio. Rejected: no value is assumed (ADR-0003). (3) Answer the rest, and say on the card what the check still needs (chosen).
+
+**Decision.**
+- A check step states the values the sentence writes. Where one is missing and the plan has an answer, a comparison or a formula, the check is left out and its words are listed on the card as needing the width and each Poisson's ratio (`check_values`). The line stays once the plan is approved.
+- A question back that asks only for the check's values, of a sentence that states a joint of its own, is given back to the planner once. Asked again, it stands.
+- Where the check is all that is asked, its missing values are asked for, as before. A value the sentence does not write is refused, as before.
+
+**Evidence.** `api/tests/test_joint_planner.py`, `tests/proposals.test.ts`. A question in the `joint` bank; the real model's check of it is owed.
+
+## Amendment 40, 2026-12-24 (a doubler on an adherend that is not cut; not yet confirmed by the founder)
 
 **Context.** A joint was two adherends that each end at the bond. A doubler, or a patch over a plate that carries on under it, had no way to be stated, so the planner stated a lap and the answer was that of another joint. The founder's approved brief of 2026-12-24 names it: "A doubler on a continuous skin was worked as a lap joint".
 
@@ -535,34 +587,3 @@ This replaces amendment 1's order, where what the answer leaves out came before 
 **Not in it.** The 3D check of a doubler. A doubler with a hole or a crack under it. The bending a doubler on one face brings.
 
 **Evidence.** `engine/tests/test_doubler.py`, with the published example of ADR-0130 amendment 8 stated as a joint and both its printed loads read from the answer; `api/tests/test_joint_planner.py`, `tests/joint-card.test.ts`, `tests/joint-shape.test.ts` and `tests/browser/joint-answer.spec.ts`. Two questions in the `joint` bank; a real-model check of them is owed.
-
-## Amendment 37, 2026-12-24 (the middle of the bond is a place; not yet confirmed by the founder)
-
-**Context.** "What is the shear stress at the middle of the joint?" was answered with the values at the ends: the page knew the middle of a numbered step, and no other middle.
-
-**Options.** (1) Read the value off the curve the page draws. Rejected: a drawn curve is not the engine's answer at a point. (2) Ask the engine at the place, as amendment 4 does for a step's (chosen).
-
-**Decision.**
-- The middle of the joint, bond, overlap or doubler, "mid-overlap", "its value at the middle" and "x = L/2" are one place: the step half the whole length falls in, and how far along it. "At the ends and at the middle" is three places.
-- A question that asks for the largest value and the one at the middle is answered with both, the largest first.
-- The middle of a step, of a plate or of a double lap's middle adherend is not this place.
-
-**Evidence.** `tests/joint-chat.test.ts`. A question in the `joint` bank; a real-model check of it is owed.
-
-## Amendment 38, 2026-12-24 (a joint stated in letters is answered with its formula; not yet confirmed by the founder)
-
-**Context.** A joint stated in letters, with no values, was once answered with the numbers of the joint on the page (amendment 36), and since then with a question for its values. The engineer asked for a formula: how the load goes over, where the shear stress is largest and why.
-
-**Options.** (1) Let the model write the derivation. Rejected: a formula is a result, and results are the engine's (ADR-0001); nobody checks the model's. (2) A computer algebra package. Rejected: one more dependency for one equation whose solution is known, and its output has to be tidied. (3) The engine writes the closed form of its own one-step equation as a small tree, which prints itself and also works itself for values (chosen): the tests put values in the very formula shown and compare it with the solver.
-
-**Decision.**
-- `joint_formula` (`engine/src/anisotropy_engine/joint_formula.py`, theory Section 16) writes, for a bond of one step: the balance, the adhesive's shear, each adherend's stretch, the governing equation, the end conditions, the solution, the loads and the shear stress along the bond, at its ends and at its largest, where that is and why.
-- Three ways the adherends may end: a **lap**, a **doubler** (amendment 36) and an **anchor**, where one adherend is pulled and the other held at the same end of the bond. The anchor is written only as a formula; no joint in values has it yet.
-- One adherend may be in the middle with one of the other on each face; the two may be said to be alike, and the formula is then simplified; a shear load in the plane, a temperature change (lap and doubler) and shear through the thickness are written in where their letters are stated.
-- The planner has one more tool, `derive`. Its entries say which letter of the sentence is what, each checked to be a letter the sentence writes. A letter the formula needs and the sentence gives none for is a usual one, and the card says it is ours. A letter of ours is never one the sentence uses for something else: a load Np on a plate p leaves the load the plate carries another letter. One letter stated as two things is refused. No value is taken, asked for or shown.
-- The formula is written as the plan is made and kept in its step, so the step's line shows how each letter was read, and it stands with no joint in values. An answer, a comparison or a check is never made from a joint in letters.
-- "Which formula do you use?" on a joint of one step in values gives the formula of that joint in the usual letters.
-
-**Not done.** A bond of several steps in letters: each step has constants of its own, and they meet in a set of equations, so the planner says a formula is written for one step. The load at which the adhesive yields, or fails, in letters.
-
-**Evidence.** `engine/tests/test_joint_formula.py`: the formulas shown, with values put in, are the solver's answer to a part in a billion for eight joints, and with a shear load, a temperature change and shear through the thickness; the anchor satisfies its own equation and its ends. `api/tests/test_joint_planner.py`, `tests/joint-formula.test.ts`, `tests/browser/joint-answer.spec.ts`. Three questions in the `joint` bank, planned right by the real model (2026-12-24).

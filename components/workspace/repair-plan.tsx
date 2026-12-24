@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, type ReactNode } from "react";
 import { repairReferences, reportRepairPlanStep } from "@/lib/studio-api";
-import { kindReports, kindViews, readyToAnswer, refusalLines, repairPlanAnswer, repairRuns, waitingWords, withSection, type KindFlow,
+import { answersGiven, kindReports, kindViews, readyToAnswer, refusalLines, repairPlanAnswer, repairRuns, saidOnce, waitingWords, withSection, type KindFlow,
   type RepairRuns } from "@/lib/plan-kinds";
 import { bondWords, CARRIES_IS_NOT_THE_STRENGTH, LET_GO_IS_NOT_THE_STRENGTH, NOT_THE_STRENGTH, pliesProgress, pliesWords, sliceWords, type RepairPliesJob } from "@/lib/repair";
 import { PlanAnswerBlock, PlanFrame, PlanWaiting } from "@/components/studio/plan-card";
@@ -37,9 +37,9 @@ const gap = (said: RepairSaid): PlanAnswer => ({ state: "failed", ...(said.kind 
 /** Carries an approved plan on the page, and gives its steps as they stand. A plies' run (amendment 8) takes minutes, so the page starts it
  * as its own job once every step before it is done on the repair the plan left, follows it as the page follows its own, and reports it as
  * it starts and ends. Each answer step is answered as the repair's chat would, and reported. In the conversation (`talk`) each answer
- * keeps what it was worked with, and a repair stated or changed with nothing asked is answered for the question before it (`last`), or
+ * keeps what it was worked with, and a repair stated or changed with nothing asked is answered for every part of the question before it (`last`), or
  * whole (ADR-0136 amendment 10). */
-function useRepairPlan(flow: KindFlow, onFlow: OnFlow, { talk = false, last = null, onRun, onEnded }: { talk?: boolean; last?: RepairCardAnswer | null; onRun?: () => void; onEnded?: () => void }): StepView[] {
+function useRepairPlan(flow: KindFlow, onFlow: OnFlow, { talk = false, last = [], onRun, onEnded }: { talk?: boolean; last?: RepairCardAnswer[]; onRun?: () => void; onEnded?: () => void }): StepView[] {
   const ctx = useRepair();
   const { apiBaseUrl } = ctx;
   const { plan, stage } = flow;
@@ -81,9 +81,11 @@ function useRepairPlan(flow: KindFlow, onFlow: OnFlow, { talk = false, last = nu
     if (talk && plan.steps.every((s) => !ENDS.has(s.tool)) && !flow.answers[0]) {
       if (!leftNow) { answered(onFlow, 0, CHANGED); return; }
       if (!ready || views.some((v) => v.state === "failed")) return;
-      const held = heldOf(ctx), again = last && !["carries", "bond"].includes(last.asks) ? last : null, form = again && again.form !== "explanation" ? again.form : "number";
-      const { found } = questionAnswered(again?.question ?? "", form, held), was = flow.repairBefore ? beforeSaid(flow.repairBefore.report, ctx.answer!.report, isCard(found) ? found.asks : "shear") : null;
-      answered(onFlow, 0, isCard(found) ? asAnswer({ ...found, lines: [...found.lines, ...(was ? [was] : [])] }) : gap(found), { repairWorked: repairWorked(ctx.answer!, held.slice) });
+      const held = heldOf(ctx), before = last.filter((a) => !["carries", "bond"].includes(a.asks));
+      const found = (before.length ? before : [null]).map((again) => questionAnswered(again?.question ?? "", again && again.form !== "explanation" ? again.form : "number", held).found);
+      const lead = found.find(isCard), was = flow.repairBefore && lead ? beforeSaid(flow.repairBefore.report, ctx.answer!.report, lead.asks) : null;
+      const [first, ...also] = saidOnce(found.map((f) => (isCard(f) ? asAnswer(f === lead && was ? { ...f, lines: [...f.lines, was] } : f) : gap(f))), (a) => a.heading);
+      answered(onFlow, 0, also.length ? { ...first, also } : first, { repairWorked: repairWorked(ctx.answer!, held.slice) });
       return;
     }
     for (const step of plan.steps) {
@@ -184,7 +186,7 @@ export function RepairPlanCard({ flow, onFlow, onApprove, onEdit, onPlanAgain, o
 
 /** A repair's plan in its conversation (ADR-0136 amendment 10): what is being done, then the answer itself. A question back is only asked,
  * and what was read of the message is under it. What could not be planned is shown on the plan's card, with its ways on. */
-export function RepairTalkCard({ flow, last, onFlow, onUndo, onAgain, onRun, ...card }: CardActions & { flow: KindFlow; last: RepairCardAnswer | null; onFlow: OnFlow; onUndo: () => void; onAgain: (answers: RepairCardAnswer[]) => void }) {
+export function RepairTalkCard({ flow, last, onFlow, onUndo, onAgain, onRun, ...card }: CardActions & { flow: KindFlow; last: RepairCardAnswer[]; onFlow: OnFlow; onUndo: () => void; onAgain: (answers: RepairCardAnswer[]) => void }) {
   const views = useRepairPlan(flow, onFlow, { talk: true, last, onRun });
   const { repair, working, stale, answer, problem } = useRepair();
   const { plan, stage } = flow, reasons = refusalLines(plan.reason);
@@ -206,7 +208,7 @@ export function RepairTalkCard({ flow, last, onFlow, onUndo, onAgain, onRun, ...
   const read = [described ? "Read the repair" : "Read the question"];
   const running = tools.has("solve") ? "Solving the slice with finite elements, a few seconds" : tools.has("bond") ? "Following the bond until it lets go, about ten seconds" : tools.has("sweep") ? "Working the repair at every value" : "Working it by hand";
   if (stage !== "approved") return <Doing what="repair" done={read} now={running} />;
-  const steps = plan.steps.filter((s) => s.tool === "answer"), given = [...(flow.answers[0] ? [flow.answers[0]] : []), ...steps.flatMap((s) => (flow.answers[s.n] ? [flow.answers[s.n]] : []))];
+  const steps = plan.steps.filter((s) => s.tool === "answer"), given = [...(flow.answers[0] ? answersGiven({ answers: { 0: flow.answers[0] } }) : []), ...steps.flatMap((s) => (flow.answers[s.n] ? [flow.answers[s.n]] : []))];
   const failed = views.filter((v) => v.state === "failed" && v.tool !== "answer"), stopped = views.filter((v) => v.state === "skipped" && v.tool === "answer").length;
   const waits = given.some((a) => a.state === "running") || given.length < Math.max(steps.length - stopped, plan.steps.every((s) => !ENDS.has(s.tool)) && !failed.length ? 1 : 0);
   const right = given.filter((a) => a.state === "done"), wrong = given.filter((a) => a.state === "failed");
