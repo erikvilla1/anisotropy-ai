@@ -64,3 +64,17 @@ def test_a_description_names_all_it_leaves_out_and_keeps_its_own_refusal_where_n
     with pytest.raises(ValueError) as wrong:
         describe_joint(JOINT, [{"path": "steps.1.length", "value": -3, "unit": "mm"}])
     assert not isinstance(wrong.value, MissingValues)
+
+
+def test_every_step_of_a_joint_with_none_yet_is_asked_for_by_number_and_the_one_adhesive_is_not():
+    rows = [("units", "mm-MPa", None), ("adherends.load_in.modulus", 70, "GPa"), ("adherends.load_out.modulus", 70, "GPa"), ("steps.all.length", 20, "mm"), ("steps.all.load_in_thickness", 2, "mm"),
+            ("steps.all.load_out_thickness", 2, "mm"), ("adhesives.all.shear_modulus", 700, "MPa"), ("adhesives.all.thickness", 0.2, "mm"), ("applied.load", 100, "N/mm")]
+    entries = [{"path": path, "value": value, "unit": unit} for path, value, unit in rows]
+    with pytest.raises(MissingValues) as found:
+        describe_joint(None, entries, True)
+    assert found.value.missing == ["the number of steps"]
+    counted = describe_joint(None, [*entries, {"path": "steps.count", "value": 2, "unit": None}], True)
+    assert len(counted["steps"]) == 2 and counted["adhesives"] == [{"shear_modulus": 700, "thickness": 0.2}]
+    thinner = {"path": "steps.2.load_out_thickness", "value": 1, "unit": "mm"}  # a step stated by its number says how many there are
+    for order in ([*entries, thinner], [thinner, *entries]):
+        assert [step["length"] for step in describe_joint(None, order, True)["steps"]] == [20, 20]

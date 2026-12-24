@@ -724,6 +724,7 @@ def check_joint_plan(raw: dict[str, Any], sentence: str, joint: dict[str, Any]) 
                 return out
             kept.append(_step(0, "Solver", tool, line, quote=quote, change=change))
             continue
+        typed = typed | {"stated": _one_overlap(typed["stated"], [] if typed["whole"] else (joint or {}).get("steps") or [], sentence)}
         try:
             table = describe_joint(joint, typed["stated"], typed["whole"])
             stands = table
@@ -761,6 +762,18 @@ def _asks_units_held(quote: str, units: str | None) -> bool:
     for unit in named:
         rest = rest.replace(unit, " ", 1)
     return set(re.findall(r"[^\W\d_]+|\d+", rest)) <= UNITS_ASKED
+
+
+_STEPS = re.compile(r"\bstep(?:s|ped)\b|\b(?:all|each|every|per)\s+step\b", re.I)
+
+
+def _one_overlap(stated: list[dict[str, Any]], steps: list[Any], sentence: str) -> list[dict[str, Any]]:
+    """A joint of one overlap whose values the plan writes for every step ("steps.all.length") with no step there yet: the overlap is the
+    first step (ADR-0184 amendment 31). Where the sentence speaks of steps it is left as it is, and their number is asked for."""
+    paths = [str(entry["path"]) for entry in stated]
+    if steps or any(path == "steps.count" or re.match(r"steps\.\d", path) for path in paths) or _STEPS.search(sentence):
+        return stated
+    return [entry | {"path": re.sub(r"^steps\.all\.", "steps.1.", str(entry["path"]))} for entry in stated]
 
 
 def make_joint_plan(assistant: Any, sentence: str, joint: dict[str, Any], calls: list) -> Planned:
