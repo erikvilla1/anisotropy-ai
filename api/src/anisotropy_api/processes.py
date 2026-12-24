@@ -12,11 +12,17 @@ from __future__ import annotations
 import os
 import signal
 import subprocess
+import threading
 from pathlib import Path
 
 POSIX = os.name == "posix"
 # Popen's arguments that make a tool the leader of its own process group, so the group's id is the tool's process id.
 OWN_GROUP: dict = {"start_new_session": True} if POSIX else {}
+# The tools running side by side on one machine. The API answers more requests than this at once (`main.REQUESTS_AT_ONCE`), since most of
+# them wait for the AI's provider; a tool takes a processor and memory of its own, so a tool past this many waits its turn (ADR-0056
+# amendment 19).
+TOOLS_AT_ONCE = 40
+TOOLS = threading.BoundedSemaphore(TOOLS_AT_ONCE)
 
 
 def stop_tool(process: subprocess.Popen) -> None:
@@ -39,9 +45,10 @@ def stop_tool(process: subprocess.Popen) -> None:
 
 def run_tool(args: list[str], *, timeout_s: float, cwd: str | Path | None = None, env: dict | None = None) -> subprocess.CompletedProcess:
     """`subprocess.run` for a tool with its output kept as text: run to its end, or stopped whole when it outlasts `timeout_s`, and
-    `subprocess.TimeoutExpired` raised as `subprocess.run` raises it."""
-    with subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace", cwd=cwd, env=env,
-                          **OWN_GROUP) as process:
+    `subprocess.TimeoutExpired` raised as `subprocess.run` raises it. The time allowed starts with the tool, not with its wait for one of
+    the TOOLS_AT_ONCE places."""
+    with TOOLS, subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace", cwd=cwd,
+                                 env=env, **OWN_GROUP) as process:
         try:
             out, err = process.communicate(timeout=timeout_s)
         except BaseException:  # the time allowed, or whatever stopped the wait: nothing of the tool is left running
