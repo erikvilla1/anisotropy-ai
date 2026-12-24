@@ -102,3 +102,33 @@ export function edgesOf(report: RepairReport, region: number, frame: RepairFrame
   }
   return Float32Array.from(out);
 }
+
+/** The float written where a face has no value: any real one is above it. */
+export const NO_VALUE = -1e30;
+/** A part's face on the cut as triangles, two for each cell of a block of values, both halves of the slice: each corner has its cell's own
+ * value and its place in the cell, from 0 to 1 each way (−1 where the cell is not an element, so no mesh line is drawn). `cells` is each
+ * pair of triangles' cell and its middle; empty where the face has no cells. */
+export type Cap = { positions: Float32Array; values: Float32Array; corners: Float32Array; cells: { index: number; at: [number, number, number] }[] };
+export type CapBlock = { r: readonly number[]; z: readonly number[]; columns: number; values: readonly number[] | null; solved: boolean };
+
+/** A part's face on the cut y = `y`: the block's cells on the plane the slice is solved on, y = 0, the face plain anywhere else. The half
+ * slice is solved, so each cell is drawn twice, the second its mirror image. */
+export function capOf(report: RepairReport, region: number, frame: RepairFrame, y: number, block: CapBlock | null): Cap {
+  const pos: number[] = [], val: number[] = [], uv: number[] = [], cells: Cap["cells"] = [];
+  const quad = (x0: number, x1: number, z0: number, z1: number, value: number, element: boolean) => {
+    const p = [[x0, z0, 0, 0], [x1, z0, 1, 0], [x1, z1, 1, 1], [x0, z1, 0, 1]];
+    for (const i of [0, 1, 2, 0, 2, 3]) { pos.push(p[i][0], y, p[i][1]); val.push(value); if (element) uv.push(p[i][2], p[i][3]); else uv.push(-1, -1); }
+  };
+  if (block && y === 0) {
+    const layers = block.z.length - 1;
+    for (const side of [1, -1] as const) for (let j = 0; j < layers; j++) for (let i = 0; i < block.columns; i++) {
+      const index = j * block.columns + i, a = side * block.r[i], b = side * block.r[i + 1], z0 = block.z[j] * frame.k, z1 = block.z[j + 1] * frame.k;
+      if (a === b) continue;
+      quad(a, b, z0, z1, block.values?.[index] ?? NO_VALUE, block.solved);
+      cells.push({ index, at: [(a + b) / 2, y, (z0 + z1) / 2] });
+    }
+  } else for (const f of cutFaces(report, frame, y)) if (f.region === region) quad(f.x0, f.x1, f.z0 * frame.k, f.z1 * frame.k, NO_VALUE, false);
+  return { positions: Float32Array.from(pos), values: Float32Array.from(val), corners: Float32Array.from(uv), cells };
+}
+/** The cell a triangle of the face belongs to; null where it has none. */
+export const cellAt = (cap: Cap, face: number) => cap.cells[Math.floor(face / 2)] ?? null;

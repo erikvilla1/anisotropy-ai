@@ -61,7 +61,11 @@ export function ModelLabelsSync({ marks, layer, free }: { marks: ModelMarksDrawn
     const boxes = sizes.current.boxes, points = marks.labels.map((l): [number, number, boolean] => { const [x, y, on] = seen(l.at); return [x, y, on && x >= 0 && y >= 0 && x <= size.width && y <= size.height]; });
     const f = free && size.width - free.left - free.right > 80 && size.height - free.top - free.bottom > 80 ? free : { left: 0, right: 0, top: 0, bottom: 0 };
     const room = { x: f.left + 4, y: f.top + 4, w: size.width - f.left - f.right - 8, h: size.height - f.top - f.bottom - 8 };
-    const placed = placeLabels(marks.labels.map((l, k) => ({ x: points[k][0], y: points[k][1], w: boxes[k]?.w ?? 0, h: boxes[k]?.h ?? 0, lead: !!l.lead })), room, sizes.current.over);
+    const keep: Box[] = (marks.keep ?? []).slice(1).map((b, k) => { // the strip between two of its lines, as a box on the screen
+      const a = marks.keep![k], at = [a.low, a.high, b.low, b.high].map(seen), xs = at.map((p) => p[0]), ys = at.map((p) => p[1]), x = Math.min(...xs), y = Math.min(...ys);
+      return { x, y, w: Math.max(...xs) - x, h: Math.max(...ys) - y };
+    });
+    const placed = placeLabels(marks.labels.map((l, k) => ({ x: points[k][0], y: points[k][1], w: boxes[k]?.w ?? 0, h: boxes[k]?.h ?? 0, lead: !!l.lead })), room, sizes.current.over, keep);
     names.forEach((e, k) => { const b = placed[k]; if (!b) return; e.style.transform = `translate(${b.x.toFixed(1)}px, ${b.y.toFixed(1)}px)`; show(e, points[k][2]); });
     each<SVGLineElement>(".ml-lead", (e, k) => {
       const label = marks.labels[k], b = placed[k];

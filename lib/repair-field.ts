@@ -41,7 +41,7 @@ export const plyLineOf = (values: BondValues | null, region: number, result: Res
 export const resultUnit = (report: RepairReport, result: Result): string => (result === "used" ? "%" : unitText(report.units.stress));
 
 /** What the cut shows of a result: the solved mesh, or the bond's bands where no mesh is kept or none is solved. `bondOnly` leaves the
- * plies plain. Null where nothing is worked. */
+ * plies plain in the bond's own two results. Null where nothing is worked. */
 export function repairField(report: RepairReport, values: BondValues | null, frame: RepairFrame, result: Result, bondOnly = false): RepairField | null {
   if (!values) return null;
   const blocks: FieldBlock[] = [], mesh = values.elements;
@@ -51,7 +51,7 @@ export function repairField(report: RepairReport, values: BondValues | null, fra
       if (region < 0) continue;
       const bond = report.regions[region].kind === "adhesive", layers = part.along.length / part.columns, own = { load: part.along, shear: part.shear, peel: part.through };
       let found: number[] | null = null;
-      if (byElement(result)) found = !bondOnly || bond ? own[result as "load" | "shear" | "peel"] : null;
+      if (byElement(result)) found = !bondOnly || bond || ofPlies(result) ? own[result as "load" | "shear" | "peel"] : null;
       else { const line = plyLineOf(values, region, result); if (line) found = part.along.map((_, i) => line.v[i % part.columns]); }
       if (found && result === "shear") found = found.map(Math.abs); // its size: its sign is the direction along the load
       blocks.push({ region, r: mesh.r.slice(part.column, part.column + part.columns + 1), z: mesh.z.slice(part.layer, part.layer + layers + 1), columns: part.columns, values: found, solved: true });

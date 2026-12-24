@@ -25,6 +25,13 @@ test("a label stands clear of what already lies over the model, and is brought i
   assert.ok(tight.x >= 0 && tight.x + 180 <= 200 && tight.y >= 0 && tight.y + 40 <= 60);
 });
 
+test("a label keeps off the part of the model that is read where it can, and still stands inside the room where it cannot", () => {
+  const read: Box = { x: 200, y: 200, w: 400, h: 90 }, label = { x: 400, y: 240, w: 180, h: 40, lead: true };
+  assert.ok(apart(placeLabels([label], ROOM, [], [read])[0], read));
+  const [b] = placeLabels([label], ROOM, [], [{ x: 0, y: 0, w: 800, h: 500 }]);
+  assert.ok(b.x >= 0 && b.y >= 0 && b.x + b.w <= 800 && b.y + b.h <= 500);
+});
+
 test("the line from a point ends on the nearest edge of its label", () => {
   assert.deepEqual(edgeOf({ x: 100, y: 100, w: 50, h: 20 }, 80, 200), [100, 120]);
   assert.deepEqual(edgeOf({ x: 100, y: 100, w: 50, h: 20 }, 120, 60), [120, 100]);

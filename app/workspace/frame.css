@@ -297,6 +297,38 @@
 .st-key .part-field-shows { max-width: none; padding: 6px 0 0; background: none; font-size: 11.5px; line-height: 1.4; }
 .st-key-scene:empty { display: none; }
 
+/* an engineering model (ADR-0063 amendment 6): a light ground, or the dark one the engineer picks, and what stands over it to match */
+.cv-stage .mc { position: absolute; inset: 0; background: linear-gradient(#c5cedb, #e9edf2 55%, #fbfcfd); }
+.cv-stage .mc[data-ground=dark] { background: linear-gradient(#23272e, #16181c 60%, #111214); }
+.mc-axes path { stroke-width: 1.8; stroke-linejoin: round; }
+.mc-axes text { font: 600 12px var(--cv-font, inherit); }
+.mc-axes [data-axis=x] { color: #cf2f2f; } .mc-axes [data-axis=y] { color: #23863a; } .mc-axes [data-axis=z] { color: #2258d6; }
+.mc[data-ground=dark] .mc-axes [data-axis=x] { color: #f0716b; } .mc[data-ground=dark] .mc-axes [data-axis=y] { color: #6cc070; } .mc[data-ground=dark] .mc-axes [data-axis=z] { color: #7fabff; }
+.mc-axes path { stroke: currentColor; } .mc-axes path + path, .mc-axes text { fill: currentColor; }
+.cv-stage:has(.mc[data-ground=light]) :is(.cv-view, .st-over, .cv-over, .ml, .ml-hover, .st-hint) { --text: #14181d; --muted: #46505c; --line: #97a1ae; --cv-hair: #aab3bf; --cv-line-2: #97a1ae; --cv-soft-2: #e8ecf1; }
+.cv-stage:has(.mc[data-ground=light]) .st-menu-button { border-color: #8f99a6; background: #fff; color: #14181d; }
+.cv-stage:has(.mc[data-ground=light]) .st-menu-button:is(:hover, [aria-expanded=true]) { border-color: #5d6875; background: #eef1f5; }
+.cv-stage:has(.mc[data-ground=light]) .st-menu-button > span { border-color: #46505c; }
+.cv-stage:has(.mc[data-ground=light]) .st-toggle[aria-pressed=true] { border-color: #2a62b8; background: #dce8fa; }
+.cv-stage:has(.mc[data-ground=light]) .st-menu-list { border-color: #97a1ae; background: #fff; box-shadow: 0 12px 30px rgba(25, 35, 50, 0.24); }
+.cv-stage:has(.mc[data-ground=light]) :is(.st-menu-group + .st-menu-group, .st-menu-more) { border-color: #dce1e7; }
+.cv-stage:has(.mc[data-ground=light]) .st-menu-group button:is(:hover, :focus-visible):not([aria-disabled]) { background: #e8ecf1; }
+.cv-stage:has(.mc[data-ground=light]) :is(.st-menu-group small, .st-menu-more label, .st-menu-group button[aria-disabled]) { color: #5b6672; }
+.cv-stage:has(.mc[data-ground=light]) .st-menu-more select { background: #fff; }
+.cv-stage:has(.mc[data-ground=light]) :is(.st-menu-button, .st-menu-list button):focus-visible { outline-color: #2a62b8; }
+.cv-stage:has(.mc[data-ground=light]) .st-key { border-color: #aab3bf; background: rgba(255, 255, 255, 0.95); color: #14181d; }
+.cv-stage:has(.mc[data-ground=light]) .cv-readout { background: rgba(255, 255, 255, 0.97); color: #14181d; box-shadow: 0 12px 30px rgba(25, 35, 50, 0.22); }
+.cv-stage:has(.mc[data-ground=light]) :is(.ml-label, .ml-hover > div) { border-color: #97a1ae; background: rgba(255, 255, 255, 0.97); color: #46505c; }
+.cv-stage:has(.mc[data-ground=light]) :is(.ml-label b, .ml-hover b) { color: #14181d; }
+.cv-stage:has(.mc[data-ground=light]) .ml-lead { stroke: #14181d; }
+.cv-stage:has(.mc[data-ground=light]) .ml-arrow { fill: #c2370b; stroke: #c2370b; }
+.cv-stage:has(.mc[data-ground=light]) .ml-held { fill: #0b7285; }
+.cv-stage:has(.mc[data-ground=light]) .ml-picked { stroke: #1d4ed8; }
+.cv-stage:has(.mc[data-ground=light]) .ml-hover::before { background: #1d4ed8; border-color: #fff; }
+.cv-stage:has(.mc[data-ground=light]) .st-hint { color: #46505c; }
+.cv-stage:has(.mc) .st-key { width: 190px; }
+.st-key .part-field-legend-from { margin: -4px 0 6px; font-size: 11.5px; color: var(--muted); }
+
 /* the laminate's: its stack over the whole of the model's area, its plies in the key, each to be picked */
 .lam-scene { position: absolute; inset: 0; }
 .lam-scene .hero-laminate-canvas { width: 100%; height: 100%; min-height: 0; aspect-ratio: auto; border-radius: 0; }
@@ -452,7 +484,7 @@
   .ml-label span, .ml-label[data-tone=ply] { display: none; }
   .st-group button { min-height: 34px; }
   .st-hint { display: none; }
-  .st-key { width: 118px; padding: 7px 8px; }
+  .st-key, .cv-stage:has(.mc) .st-key { width: 118px; padding: 7px 8px; }
   .st-key :is(.part-field-legend-n, .lam-ply-chips, .part-field-shows, .cv-legend-note) { display: none; } /* the key would lie over half the model */
 }
 @media (max-width: 480px) { .cv-shell.cv-work .cv-title { max-width: 84px; } }
