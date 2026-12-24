@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef } from "react";
+import { flushSync } from "react-dom";
 import { isUuid, projectOfRecord, uploadOf, type Project } from "@/lib/project-store";
 import { listProjects, noProjectStore, putProject, type ProjectUpload } from "@/lib/studio-api";
 
@@ -45,8 +46,12 @@ export function useProjectSync(apiBaseUrl: string, project: Project): void {
   useEffect(() => () => { const item = pending.current; if (item) void send(item); }, [send]);
 }
 
+/** Whether the engineer is in a box of the page now, typed in yet or not. */
+const boxInUse = (): boolean => Boolean(document.activeElement?.matches("input, textarea, select"));
+
 /** For a browser that holds no project of the kind: the newest one on the server, fetched once and handed over; nothing when there is
- * none, when the API keeps no projects, or when the engineer has already started typing. */
+ * none, when the API keeps no projects, or when the engineer has already started: something typed, or a box of the page in use, whose
+ * next words would otherwise go to the project put in its place (its name renamed the server's project). */
 export function useNewestFromServer(apiBaseUrl: string, kind: Project["kind"], wanted: boolean, onFound: (project: Project) => void): void {
   const asked = useRef(false);
   useEffect(() => {
@@ -56,7 +61,7 @@ export function useNewestFromServer(apiBaseUrl: string, kind: Project["kind"], w
     listProjects(apiBaseUrl, controller.signal).then((records) => {
       if (controller.signal.aborted) return; // the engineer started typing: a browser may still finish reading an answer called off
       const found = records.map(projectOfRecord).find((p): p is Project => p !== null && p.kind === kind);
-      if (found) onFound(found);
+      if (found && !boxInUse()) flushSync(() => onFound(found)); // drawn at once: nothing is typed between the look and the change
     }).catch(() => { /* no store, or no answer: the browser's project stands */ });
     return () => controller.abort("replaced");
   }, [apiBaseUrl, kind, wanted]); // eslint-disable-line react-hooks/exhaustive-deps
