@@ -5681,11 +5681,11 @@ def approve_a_joint_plan(plan_id: uuid.UUID, approval: JointApproveRequest, acto
         described = planner.step_of(steps, "describe")
         try:
             left = joint_planner.described(joint, steps)
-            report = joint_report(joint_from_dict(left))
-            if not _finite(report):
+            report = joint_report(joint_from_dict(left)) if left or any(step["tool"] != "derive" for step in steps) else None  # formulas alone need no joint in values
+            if report is not None and not _finite(report):
                 raise FloatingPointError(UNSOLVABLE_JOINT)
             joint = left
-            planner.settle(steps, ("describe",), "done")
+            planner.settle(steps, ("describe", "derive"), "done")
         except (ValueError, TypeError, KeyError, ArithmeticError, np.linalg.LinAlgError) as exc:  # the engine took it when the plan was made
             unsolvable = isinstance(exc, (ArithmeticError, np.linalg.LinAlgError))
             planner.stop_at(steps, described["n"] if described else 1, UNSOLVABLE_JOINT if unsolvable else str(exc) or exc.__class__.__name__)
@@ -5694,7 +5694,7 @@ def approve_a_joint_plan(plan_id: uuid.UUID, approval: JointApproveRequest, acto
             kept = update_plan(engine, plan.id, steps=steps, state=planner.plan_state(steps), updated_at=dt.datetime.now(dt.timezone.utc))
         except SQLAlchemyError as exc:
             raise _database_error(exc) from exc
-        if report is None:  # none was stated before it, so there is no joint to go back to
+        if report is None and any(step["state"] == "failed" for step in steps):  # none was stated before it, so there is no joint to go back to
             raise HTTPException(status_code=422, detail=next((step["note"] for step in steps if step.get("note")), UNSOLVABLE_JOINT))
         return JointApproveOutput(plan=_plan_output(request, engine, kept), joint=joint, report=report)
 
@@ -5704,7 +5704,7 @@ def approve_a_joint_plan(plan_id: uuid.UUID, approval: JointApproveRequest, acto
 def _joint_approval_summary(body: BaseModel) -> dict[str, Any]:
     """A joint approval's record: the plan as it then stands, the joint's table, and each adhesive's headline, never its stations."""
     kept = body.model_dump(mode="json", exclude={"run_id", "report"})
-    kept["adhesives"] = _joint_headline(body.report)
+    kept["adhesives"] = _joint_headline(body.report) if body.report is not None else []
     return kept
 
 

@@ -61,6 +61,7 @@ import { ENABLED, hiddenReason, isTestEnabled, isUnsymmetricLayup, understoodWit
 import { tensionReady, valuesInUse, workspaceValues } from "@/lib/tension-screen";
 import { ANALYSIS_UNAVAILABLE, checkShownOf, checkText, customerText, importProblemWords, runHeadline, runProblem, setWords, stepOfStage, thickShellLine, verificationOf, firstMeshOf, previewNote, previewSentence } from "@/lib/studio-copy";
 import { Slot } from "@/components/workspace/canvas-slots";
+import { useEarlyWords } from "@/components/use-early-words";
 
 const RUN_BY_KEY = "anisotropy.studio.run_by";
 
@@ -252,6 +253,7 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
   const planAsking = useRef<string | null>(null);
   const planJobs = useRef(new Set<string>());
   const composer = useRef<HTMLTextAreaElement>(null);
+  useEarlyWords(composer, setInput);
   const nextId = useRef(1);
   const body = useRef<HTMLDivElement>(null);
   const formRef = useRef(form);

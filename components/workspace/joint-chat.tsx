@@ -8,8 +8,9 @@ import { MAX_MESSAGE, approveJointPlan, askJointPlan, assistantInfo, compareJoin
 import { approvedOnward, currentStage, jointRequests, movesOn, noStages, type AgentRequest } from "@/lib/agent-requests";
 import { lastStopped } from "@/lib/worked-with";
 import { StageCard } from "./stage-card";
-import { JOINT_OPENED, jointAnswer, jointHelp, routeJointAsk, type JointQuestion, type JointSaid } from "@/lib/joint-chat";
+import { JOINT_OPENED, jointAnswer, middleToo, jointHelp, routeJointAsk, type JointQuestion, type JointSaid } from "@/lib/joint-chat";
 import { CHECK_ASK, checkNeeds, formOf, formSaid, JOINT_ASKS, JOINT_BEGIN, jointWorked, NO_JOINT, peaksAtEnd, STATE_IT, stillWorked, type JointForm, type JointWorked } from "@/lib/joint-card";
+import { asksFormula } from "@/lib/joint-formula";
 import { compareAsked, offersOverlap, OVERLAP_ASK, type JointCompareAsk, type JointCompared } from "@/lib/joint-compare";
 import { JOINT_UNIT_LABELS, jointSent, type JointTable } from "@/lib/joint";
 import { jointShape, longerAsk, widthOf } from "@/lib/joint-shape";
@@ -20,12 +21,13 @@ import { tabStorage } from "@/components/studio/project-context";
 import { flowBack, flowsBack, askedBack } from "@/lib/kept-plans";
 import { KeptEntryView, useKeptTalk, type KeptWordsEntry } from "./conversation";
 import { JointAnswerCard, type JointCardAnswer } from "./joint-answer-card";
-import { askAtPlace, JointCompareCard, JointPlanCard, JointTalkCard } from "./joint-plan";
+import { answerWithMiddle, askAtPlace, JointCompareCard, JointPlanCard, JointTalkCard } from "./joint-plan";
 import { Doing, explained, OldAnswer } from "./talk-parts";
 import { useJoint } from "./joint-context";
 import { useJointViews } from "./joint-views";
 import { useNewest } from "./use-newest";
 import { useTalkView } from "./view-switch";
+import { useEarlyWords } from "@/components/use-early-words";
 
 type Entry =
   | { id: number; role: "user"; text: string }
@@ -84,6 +86,7 @@ export function JointChat() {
   const [placing, setPlacing] = useState<string | null>(null); // what is being asked of the engine or of our pages, for a question answered here
   const next = useRef(1);
   const composer = useRef<HTMLTextAreaElement>(null);
+  useEarlyWords(composer, setInput);
   const plannerOff = useRef(false); // no planner here, or the day's plans are used: messages are read by the page's patterns
   const planAsking = useRef<string | null>(null); // the sentence a plan's question back belongs to
   const stagesOff = useRef(false); // requests are not worked as stages here: a sentence is planned as before
@@ -162,7 +165,7 @@ export function JointChat() {
   /** A question of how long or how thick something should be that names no value: the joint is worked at values about its own, with no
    * plan to make. Nothing the page holds changes. */
   function askedToCompare(message: string): boolean {
-    const ask = compareAsked(message, empty ? null : live.current.joint);
+    const ask = asksFormula(message) ? null : compareAsked(message, empty ? null : live.current.joint);
     if (!ask) return false;
     setEntries((list) => [...list, { id: nextId(), role: "user", text: message }, ...(empty ? [{ id: nextId(), role: "assistant" as const, said: NO_JOINT }] : [])]);
     if (!empty) compare(ask);
@@ -196,6 +199,14 @@ export function JointChat() {
       const form = formSaid(message), answers = [{ said, form, question: message }], worked = jointWorked(held);
       setEntries((list) => [...list, { id: nextId(), role: "user", text: message }]);
       const card = (prose: PlanAnswer["prose"]) => setEntries((list) => [...list, { id: nextId(), role: "card", answers, worked, prose }]);
+      if (ask.route === "joint-answer" && middleToo(ask.asks, message)) {
+        setPlacing("Working the joint out at its middle");
+        void answerWithMiddle(apiBaseUrl, live.current.joint, said, ask.asks, message).then((both) => {
+          setPlacing(null);
+          setEntries((list) => [...list, { id: nextId(), role: "card", answers: [{ said: both, form, question: message }], worked, prose: null }]);
+        });
+        return;
+      }
       if (form !== "explanation") { card(null); return; }
       setPlacing("Finding why");
       void explained(apiBaseUrl, message).then((prose) => { setPlacing(null); card(prose); });
@@ -262,8 +273,9 @@ export function JointChat() {
     const before = live.current.joint;
     try {
       const approval = await approveJointPlan(apiBaseUrl, plan.id, before, plan.base);
-      replace(approval.joint);
-      updateFlow(id, (f) => ({ ...f, stage: "approved", before, plan: approval.plan, left: JSON.stringify(approval.joint) }));
+      const left = approval.report ? approval.joint : before; // none in values: the plan only wrote a formula, and the page's table stays as empty as it is
+      replace(left);
+      updateFlow(id, (f) => ({ ...f, stage: "approved", before, plan: approval.plan, left: JSON.stringify(left) }));
     } catch (error) {
       if (error instanceof StudioError && error.status === 409) {
         let now: Plan | null = null;
@@ -355,7 +367,7 @@ export function JointChat() {
     if (!due || !answer || stale || working) return;
     setDue(null);
     void Promise.all(due.map(async (d): Promise<JointCardAnswer> => ({ form: d.form, question: d.question,
-      said: d.asks === "place" ? await askAtPlace(apiBaseUrl, answer.joint, d.question) : jointAnswer(d.asks, answer.report, d.question) }))).then((answers) =>
+      said: d.asks === "place" ? await askAtPlace(apiBaseUrl, answer.joint, d.question) : await answerWithMiddle(apiBaseUrl, answer.joint, jointAnswer(d.asks, answer.report, d.question), d.asks, d.question) }))).then((answers) =>
       setEntries((list) => [...list, { id: nextId(), role: "card", answers: saidOnce(answers, (a) => a.said.heading), worked: jointWorked(answer) }]));
   }, [due, answer, stale, working, apiBaseUrl]); // eslint-disable-line react-hooks/exhaustive-deps
   const again = (answers: JointCardAnswer[]) => setDue(answers.map((a) => ({ question: a.question, asks: a.said.asks, form: a.form })));

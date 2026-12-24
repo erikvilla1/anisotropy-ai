@@ -4,6 +4,7 @@
  * is said plainly, with what to do instead. Every number is the engine's (ADR-0001): this file words the report and computes nothing. */
 import { askedLevel, levelWords, unitOf as unitOfLoad } from "./asked-level";
 import { askedStep, askedStress } from "./asked-stress";
+import { asksFormula } from "./joint-formula";
 import { shown, unitText } from "./repair";
 import { adherendSaid, doublerLines, doublerSaid, takenSaid, failSaid, firstIsPly, BREAKS_LEAVE_OUT, breakLines, expectedSaid, whatFirst, atLimit, temperatureLines, TEMPERATURE_IS, waysSaid, COMBINED_IS, combinedLines, THROUGH_BOUNDS, thicknessesSaid, thicknessLine, transverseLines, limitSaid, loadSaid, endsFirst, largestAt, stateLoadSaid, yieldsFirst, aboveLowestLine, adhesiveLine, adhesiveName, adherendName, jointHeadline, jointTotals, reserveLine, JOINT_IS, JOINT_LEAVES_OUT, peakPlace, positionSaid, failureLines, loadStated, notAStrength, NOT_A_STRENGTH, strainSaid, yieldedLength, yieldedSaid, type JointPlace, type JointPlaceFirst, type JointPlaceAnswer, type JointReport, type JointState, type JointBasis } from "./joint";
 
@@ -91,6 +92,19 @@ const FRACTIONS: Record<string, number> = { start: 0, beginning: 0, end: 1, midd
   halfway: 0.5, "half-way": 0.5, midway: 0.5, "mid-way": 0.5 }; // "midle" too (criterion 10)
 /** The joint's own ends: its start, where the load-out adherend's tip is, and its far end. */
 const JOINT_END = /\b(?:the\s+)?joint'?s\s+(start|far\s+end|end)\b|\b(?:the\s+)?(start|far\s+end|end)\s+of\s+the\s+(?:joint|lap|bond(?:line)?|overlap)\b|\b(tip)\b/i;
+/** The middle of the whole bond (amendment 37): "at the middle of the joint", "mid-overlap", "its value at the middle", "x = L/2". One
+ * step's middle, or a part's, is another place. */
+const BOND_NAMES = "(?:joint|lap|bond(?:\\s*line)?|overlap|doubler|patch|strap|splice|adhesive|film|glue(?:\\s*line)?)(?:\\s+(?:joint|line|length|area))?";
+const MIDDLE_AT = "(?:middle|midle|cent(?:re|er)|mid-?point|mid-?length)";
+const JOINT_MIDDLE = new RegExp(`\\b(?:${MIDDLE_AT}|mid-?way|half-?way)\\s+(?:of|along|through|down)\\s+(?:the\\s+|its\\s+)?(?:whole\\s+|entire\\s+)?${BOND_NAMES}\\b|\\b${BOND_NAMES}(?:'s)?\\s+${MIDDLE_AT}\\b`
+  + `|\\bmid-?\\s?(?:joint|lap|bond(?:line)?|overlap|length|span)\\b|\\b(?:at|in)\\s+(?:the|its)\\s+(?:very\\s+)?${MIDDLE_AT}\\b(?!\\s+(?:of|step|adherend|plate|part|pl(?:y|ies)|laminate|one)\\b)|\\bx\\s*=\\s*[lcℓ]\\s*/\\s*2\\b`, "i");
+/** The bond's ends named beside its middle: "at the ends and at the middle". */
+const BOTH_ENDS = /\b(?:ends|(?:each|either)\s+end)\b/i;
+/** Whether a question names the middle of the whole bond, and no step of its own. */
+export const namesMiddle = (question: string): boolean => JOINT_MIDDLE.test(question) && !STEP_PLACE.test(question) && !EVERY_PLACE.test(question);
+/** The bond's middle, as `withPlaceAsked` puts it on the joint's own steps. */
+const MIDDLE: JointPlace = { step: 0, fraction: 0.5 };
+
 /** A distance from the joint's start: "x = 12", "at 12 mm", "0.3 in from the start". A number with no length unit is a place only after
  * "x =", so "at 250 N/mm" is a load and never a place. */
 const LENGTHS = "(mm|cm|in|inch(?:es)?|m)";
@@ -130,6 +144,7 @@ export function jointPlace(text: string, steps: number): JointPlace | undefined 
   if (named) return stepPlace(named, steps);
   const end = JOINT_END.exec(text);
   if (end) return /end/i.test(end[1] ?? end[2] ?? "") ? { step: Math.max(1, steps), fraction: 1 } : { step: 1, fraction: 0 };
+  if (namesMiddle(text)) return steps === 1 ? { step: 1, fraction: 0.5 } : MIDDLE;
   const distance = X_IS.exec(text) ?? AT_LENGTH.exec(text) ?? LENGTH_FROM.exec(text) ?? LETTER_IS.exec(text);
   if (!distance) return undefined;
   const unit = unitOf(distance[2]);
@@ -163,6 +178,10 @@ export function jointPlaces(text: string, steps: number, loose = false): JointPl
     found.push(...parts.map((part, k) => ({ index: match.index! + k * 1e-3, place: unit ? { x: part.x, unit } : { x: part.x } })));
   }
   for (const match of text.matchAll(new RegExp(STEP_PLACE.source, "gi"))) found.push({ index: match.index!, place: stepPlace(match, steps) });
+  if (!found.length && namesMiddle(text)) {
+    const middle = steps === 1 ? { step: 1, fraction: 0.5 } : MIDDLE;
+    return BOTH_ENDS.test(text) ? [{ step: 1, fraction: 0 }, middle, { step: Math.max(1, steps), fraction: 1 }] : [middle];
+  }
   if (!found.length) { const one = jointPlace(text, steps); return one ? [one] : []; }
   const seen = new Set<string>();
   return found.sort((a, b) => a.index - b.index).map((f) => f.place).filter((place) => { const key = JSON.stringify(place); return seen.has(key) ? false : (seen.add(key), true); }).slice(0, 20);
@@ -206,7 +225,7 @@ export function jointQuestion(text: string): JointQuestion | undefined {
   if (YIELD_LOAD.test(stated) && !FAILURE.test(stated)) return "limit";
   if (OUTSIDE.test(stated)) return heat ? "temperature" : "outside";
   if (BREAKS.test(stated) && !FORCES.test(stated) && !WHICH_ADHESIVE.test(stated)) return "breaks";
-  if (asksAtPlace(text)) return "place";
+  if (asksAtPlace(text) && !(namesMiddle(text) && PEAK.test(text))) return "place"; // the largest and the middle: the largest leads, and the middle stands under it
   if (STEPS.test(text)) return "steps"; // before the limit's "how much load"
   if (PEAK.test(text)) return "peak";
   // "at the elastic limit (load)" names the state a quantity is asked in, not the question: the shear along the joint or the forces
@@ -225,6 +244,11 @@ export function jointQuestion(text: string): JointQuestion | undefined {
 const CHOOSE = /\b(?:keep|stay|choose|chosen|choice|pick|select|use|prefer|recommend|go\s+with|better|best|suit(?:s|ed|able)?)\b/i;
 
 const JOINT_QUESTIONS: readonly JointQuestion[] = ["peak", "limit", "failure", "breaks", "yielded", "combined", "transverse", "bondline", "temperature", "forces", "steps", "stations", "place", "outside", "whole"];
+
+/** A question whose own answer leads and that names the bond's middle beside it: "what are its largest value and its value at the middle?". */
+export const middleToo = (asks: JointQuestion | undefined, question: string): boolean => (asks === "peak" || asks === "stations" || asks === "whole") && namesMiddle(question);
+/** An answer with what the engine gives at the bond's middle under it (`there`, `jointPlaceAnswer`'s). */
+export const withMiddle = (said: JointSaid, there: JointSaid): JointSaid => (said.kind === "answer" && there.kind === "answer" ? { ...said, lines: [`${there.heading}.`, ...said.lines] } : said);
 
 /** What a plan's answer step asks for (ADR-0184 amendment 15). The place the page's own patterns read in the question comes first: it
  * is asked of the engine there. Otherwise what the plan's reader said the question asks (`said`, the step's `asks`), whatever its words;
@@ -260,7 +284,8 @@ export function asksSeveral(text: string): boolean {
 export function routeJointAsk(text: string, modelReads: boolean): JointAsk {
   // a check of the hand answer by a finite element model is the planner's, whatever else the sentence names: it plans the check with
   // the width and the Poisson's ratios stated, or asks for them (ADR-0231 amendment 4). With no model to read it, what can be asked.
-  if (ASKS_CHECK.test(text)) return modelReads ? { route: "joint-plan", text } : { route: "joint-help", text };
+  // so is a formula, or a joint stated in letters: the page's patterns would answer it with the numbers of the joint it holds (amendment 38)
+  if (ASKS_CHECK.test(text) || asksFormula(text)) return modelReads ? { route: "joint-plan", text } : { route: "joint-help", text };
   const asks = jointQuestion(text);
   if (asks === "place") return { route: "joint-place", text, asks }; // asked of the engine at that place, model or not
   const bare = text.replace(/\bsteps?\s+\d+\b/gi, "step"); // "step 2" names a step, not a value
@@ -319,7 +344,8 @@ export function basisOf(report: JointReport, question: string): JointBasis {
 
 /** Where a place is, in words: "at the middle of step 2 (12 mm)", "at 12.7 mm, in step 2". */
 export function placeWords(place: { x: number; at?: number; step: number; fraction: number }, report: JointReport): string {
-  const at = positionSaid(place, report);
+  const at = positionSaid(place, report), first = report.adhesives[0], ends = (first?.at_load ?? first?.at_limit ?? first?.at_failure)?.boundaries ?? [], steps = ends.length - 1;
+  if (Math.abs(place.fraction - 0.5) < 1e-9 && steps === 1 || ![0, 0.5, 1].includes(place.fraction) && ends.length && Math.abs(place.x - Math.max(...ends.map((b) => b.x)) / 2) < 1e-9) return `at the middle of the bond (${at})`;
   if (place.fraction === 0) return `at the start of step ${place.step} (${at})`;
   if (place.fraction === 1) return `at the end of step ${place.step} (${at})`;
   if (Math.abs(place.fraction - 0.5) < 1e-9) return `at the middle of step ${place.step} (${at})`;
@@ -401,12 +427,23 @@ export function namedAdherend(report: JointReport, question: string): "load_in" 
 const theName = (name: string): string => (/^the\b/i.test(name) ? `the${name.slice(3)}` : `the ${name}`);
 const capital = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
 
+/** The step the bond's middle falls in and how far along it: half the steps' lengths, each stated in the joint's own unit. */
+function middleOf(steps: unknown[]): JointPlace {
+  const lengths = steps.map((step) => Number((step as { length?: unknown }).length) || 0);
+  let left = lengths.reduce((sum, length) => sum + length, 0) / 2;
+  for (const [k, length] of lengths.entries()) {
+    if (length > 0 && left <= length) return { step: k + 1, fraction: left / length };
+    left -= length;
+  }
+  return { step: 1, fraction: 0.5 };
+}
+
 /** The table to ask the engine with for a question at a place: the joint the page holds with that one place asked for. Null when the
  * question names no place. */
 export function withPlaceAsked<T extends { stations?: { divisions?: number; at?: JointPlace[] }; steps: unknown[] }>(joint: T, question: string): T | null {
   const strict = jointPlaces(question, joint.steps.length);
   const places = strict.length ? strict : jointPlaces(question, joint.steps.length, true);
-  return places.length ? { ...joint, stations: { ...(joint.stations ?? {}), at: places } } : null;
+  return places.length ? { ...joint, stations: { ...(joint.stations ?? {}), at: places.map((place) => (place === MIDDLE ? middleOf(joint.steps) : place)) } } : null;
 }
 
 /** Whether a question of the largest stress is of an adherend's own, which the shear-lag answer does not give: a stress along it or in
