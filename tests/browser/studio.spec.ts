@@ -3348,7 +3348,8 @@ test("the chat solves a laminate problem with each value in its own unit, and sh
   await expect(page.getByTestId("panel-solve").locator(".studio-badge")).toHaveText("solved");
   await expect(page.getByTestId("panel-units").locator(".studio-badge")).toHaveText("complete");
 
-  await page.getByRole("button", { name: "US customary", exact: true }).click(); // solved again by the engine in the other system
+  await page.getByTestId("laminate-units").click();
+  await page.getByRole("menuitemradio", { name: "US customary" }).click(); // solved again by the engine in the other system
   await expect(results).toHaveAttribute("data-units", "US", { timeout: 15_000 });
   expect(problems).toHaveLength(2);
   expect((problems[1] as { report_units: string; loads: { Nx: unknown } }).report_units).toBe("US");
