@@ -591,7 +591,7 @@ test("with the adherends' strengths stated the joint's expected failure load lea
     if (sides?.load_out.tension_strength === undefined) return LOADED;
     return sides.load_in.tension_strength === undefined ? MISSING : BREAKS;
   });
-  await page.goto("/workspace/joint");
+  await openExample(page);
   await expect(page.getByTestId("joint-headline")).toBeVisible();
   await expect(page.getByTestId("joint-breaks")).toHaveCount(0);
   await page.getByTestId("joint-adherends-load-out-tension-strength").fill("260");
@@ -610,7 +610,7 @@ test("an adherend stated by its plies leads with the first ply to fail, and goes
   page.on("pageerror", pageErrors(errors));
   const PLIES = read("example-plies");
   const sent = await playJoints(page, () => null, (body) => (body.joint?.adherends as { load_out: { F6?: number } } | undefined)?.load_out.F6 === undefined ? LOADED : PLIES);
-  await page.goto("/workspace/joint");
+  await openExample(page);
   await expect(page.getByTestId("joint-headline")).toBeVisible();
   await page.getByTestId("joint-load-out-plies").locator("summary").click();
   await page.getByTestId("joint-adherends-load-out-layup").fill("[0/45/-45/90]s");
