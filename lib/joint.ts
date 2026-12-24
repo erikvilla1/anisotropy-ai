@@ -37,6 +37,9 @@ export type JointAdhesive = { shear_modulus?: number; thickness?: number; shear_
   plastic_strain?: number; name?: string };
 export type JointTable = {
   units: JointUnits;
+  /** A double lap stated whole (amendment 34): the adherend in its middle, bonded on both faces to two of the other. Its thickness is then
+   * the whole of it, the other's one outer one's, and every load the whole joint's; left out, a single bond between the two. */
+  middle?: "load_in" | "load_out";
   adherends: { load_in: JointAdherend; load_out: JointAdherend };
   steps: JointStep[];
   adhesives: JointAdhesive[];
@@ -65,7 +68,10 @@ export type JointValue = number | string;
 
 /** The joint this page keeps: its name, which the engine never reads, its table, and whether the example was put in, so that what is still
  * its is said (`exampleJointSaid`): a value the engineer stated is theirs, also where the example has the same. */
-export type KeptJoint = { title: string; joint: JointTable; example?: boolean };
+export type KeptJoint = { title: string; joint: JointTable; example?: boolean;
+  /** the width its last 3D check was given, in the units it was given in (amendment 35): it is drawn that wide in CAD, and no answer reads it */
+  width?: CheckedWidth };
+export type CheckedWidth = { value: number; units: JointUnits };
 
 export const MAX_STEPS = 50;
 export const MAX_ADHESIVES = 8;
@@ -102,7 +108,8 @@ export function keptJoint(value: unknown): KeptJoint | null {
   const joint = value.joint;
   if (!JOINT_UNITS.includes(joint.units as JointUnits) || !isObject(joint.adherends) || !isObject(joint.adherends.load_in) || !isObject(joint.adherends.load_out)
     || !Array.isArray(joint.steps) || !joint.steps.every(isObject) || !Array.isArray(joint.adhesives) || !joint.adhesives.every(isObject)) return null;
-  return { title: typeof value.title === "string" ? value.title : "", joint: joint as unknown as JointTable, ...(typeof value.example === "boolean" ? { example: value.example } : {}) };
+  return { title: typeof value.title === "string" ? value.title : "", joint: joint as unknown as JointTable, ...(typeof value.example === "boolean" ? { example: value.example } : {}),
+    ...(isObject(value.width) && typeof value.width.value === "number" && value.width.value > 0 && JOINT_UNITS.includes(value.width.units as JointUnits) ? { width: { value: value.width.value, units: value.width.units as JointUnits } } : {}) };
 }
 
 /** The value at a path of the table ("adherends.load_in.modulus", "steps.2.length", "applied.load"), or undefined. */
@@ -281,6 +288,9 @@ export type JointAdhesiveAnswer = { name: string | null; at_load: JointState | n
 export type JointReport = {
   units: { force: string; stress: string; length: string; modulus: string };
   adherends: { load_in: string | null; load_out: string | null };
+  /** Of a double lap (amendment 34): the adherend in its middle, the bonds that share every load of the answer, and what each of the two
+   * outside carries of the load stated; each stress is one bond's. */
+  middle?: "load_in" | "load_out"; bonds?: number; load_each?: number | null;
   /** The load it is answered under, where the adherends state in-plane shear moduli (amendment 22): along the joint, in its plane, or both. */
   loading?: "load" | "shear" | "both";
   /** The temperature change it is worked with (amendment 24), in its own degrees, with the two temperatures where they are stated. */
@@ -444,8 +454,13 @@ export function adhesiveName(answer: { name: string | null }, index: number): st
 
 /** An adherend as the page names it. */
 export function adherendName(report: JointReport, which: "load_in" | "load_out"): string {
-  return report.adherends[which]?.trim() || (which === "load_in" ? "The load-in adherend" : "The load-out adherend");
+  return report.adherends[which]?.trim() || (report.middle ? (report.middle === which ? "The middle adherend" : "The outer adherends") : which === "load_in" ? "The load-in adherend" : "The load-out adherend");
 }
+/** What the loads and the stresses of a double lap are of (amendment 34), or null for a single bond. */
+export const wholeSaid = (report: Pick<JointReport, "middle">): string | null => (report.middle
+  ? "It is a double lap, the same on both sides, so half of it is worked: every load given is the whole joint's, and the shear stress is in each of its two bonds." : null);
+/** The same as one word before a joint's kind: "double lap". */
+export const isDouble = (joint: Pick<JointTable, "middle">): boolean => joint.middle === "load_in" || joint.middle === "load_out";
 
 /** A place's position as the engineer measures it (amendment 12): the engine's `at`, or the distance from the start in an older answer. */
 export const positionOf = (place: { x: number; at?: number }): number => place.at ?? place.x;
@@ -470,9 +485,11 @@ export function peakPlace(peak: JointPeak, report: JointReport): string {
 
 /** An adherend as it is named within a sentence: "the load-in adherend", "the patch". */
 export function adherendSaid(report: JointReport, which: "load_in" | "load_out"): string {
-  const name = adherendName(report, which);
+  const name = adherendName(report, which), outer = report.middle !== undefined && report.middle !== which;
+  if (outer && (!report.adherends[which]?.trim() || /[^s]s$/i.test(name))) return report.adherends[which]?.trim() ? `each of the ${name.replace(/^the\s+/i, "")}` : "each outer adherend"; // the two of a double lap
   return /^the\b/i.test(name) ? `the${name.slice(3)}` : `the ${name}`;
 }
+const sentence = (words: string): string => words.charAt(0).toUpperCase() + words.slice(1);
 const SIDES = ["load_in", "load_out"] as const;
 /** What fails first, in words: "the patch breaks first", "ply 3 (90°) of the patch fails first", "the adhesive fails first". */
 export function whatFirst(breaks: JointBreaks, report: JointReport): string | null {
@@ -507,7 +524,7 @@ export function breakLines(answer: JointAdhesiveAnswer, report: JointReport): st
   if (!b) return [];
   if (b.not_worked) return [b.not_worked === "shear" ? "The adherends' strengths are not checked under a shear load in the joint's plane: they are for a load along it."
     : "The temperature change alone takes the adhesive past its elastic limit, and the load anything breaks at is not worked from there."];
-  const stress = unitText(report.units.stress), upper = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
+  const stress = unitText(report.units.stress);
   const out: string[] = [], first = breaksFirst(b, report);
   if (first) out.push(`Expected to ${failSaid(b)} at ${expectedSaid(answer, report)}: ${first}.`);
   if (firstIsPly(b)) out.push(FIRST_PLY_IS);
@@ -518,7 +535,7 @@ export function breakLines(answer: JointAdhesiveAnswer, report: JointReport): st
       : `No expected failure load: the adhesive reaches its elastic limit first, at ${limitSaid(answer, report)}, and its plastic strain is not stated, so the load it fails at is not known.`);
   }
   for (const side of SIDES) {
-    const row = b.adherends![side], who = upper(adherendSaid(report, side));
+    const row = b.adherends![side], who = sentence(adherendSaid(report, side));
     if (!row.checked) out.push(row.needs?.length ? `${who} is not checked: its ply's ${row.needs.length === 5 ? "strengths are" : `${row.needs.join(row.needs.length === 2 ? " and " : ", ")} ${row.needs.length === 1 ? "is" : "are"}`} not stated.`
       : `${who} is not checked: its strength in ${b.direction} is not stated.`);
     else if (typeof row.load !== "number") out.push(`${who} does not break before the adhesive fails.`);
@@ -562,7 +579,7 @@ export function adhesiveRows(answer: JointAdhesiveAnswer, report: JointReport, c
   if (solid) rows.push({ is: "Largest shear, 3D model", value: `${shown(solid.largest_mean_shear)} ${stress}` });
   rows.push({ is: "Elastic limit", value: answer.temperature?.past ? "past it from the temperature change alone" : ways || (answer.elastic_limit_load !== null ? limitSaid(answer, report) : "needs its shear strength") });
   if (failing || typeof answer.failure_load === "number") rows.push({ is: answer.breaks ? "The adhesive fails at" : "Fails at", value: failing || loadSaid(report, answer.failure_load as number) });
-  if (answer.breaks?.first) rows.push({ is: `Expected to ${failSaid(answer.breaks)} at`, value: `${expectedSaid(answer, report)}: ${whatFirst(answer.breaks, report)}` });
+  if (answer.breaks?.first) rows.push({ is: `Expected to ${failSaid(answer.breaks)} at`, value: `${expectedSaid(answer, report)}${report.adhesives.length > 1 ? `: ${whatFirst(answer.breaks, report)}` : ""}` }); // of one adhesive the headline says what
   const yielded = answer.at_load && yieldedLength(answer.at_load);
   if (yielded) rows.push({ is: "Yielded over", value: `${shown(yielded)} of ${shown(report.length)} ${unitText(report.units.length)}` });
   return rows;
@@ -598,7 +615,7 @@ function breakHeadline(report: JointReport): string | null {
   if (!report.adhesives.every((a) => a.breaks?.first)) {
     // no expected load, but the load stated is past what an adherend takes: said before whether the bond stays elastic
     const broken = applied === undefined ? undefined : SIDES.find((side) => report.adhesives.some((a) => { const load = a.breaks?.adherends?.[side].load; return typeof load === "number" && load < Math.abs(applied); }));
-    return broken ? `${adherendName(report, broken)} is past its ${report.adhesives.some((a) => a.breaks?.adherends?.[broken].ply && !a.breaks!.adherends![broken].ply!.alike) ? "first ply's " : ""}strength at ${loadSaid(report, applied!)}, worked with the bond elastic` : null;
+    return broken ? `${report.middle ? sentence(adherendSaid(report, broken)) : adherendName(report, broken)} is past its ${report.adhesives.some((a) => a.breaks?.adherends?.[broken].ply && !a.breaks!.adherends![broken].ply!.alike) ? "first ply's " : ""}strength at ${loadSaid(report, applied!)}, worked with the bond elastic` : null;
   }
   const low = report.adhesives.map((a, i) => ({ a, i })).reduce((best, next) => (next.a.breaks!.load! < best.a.breaks!.load! ? next : best));
   const left = SIDES.filter((side) => !low.a.breaks!.adherends![side].checked).map((side) => adherendSaid(report, side));

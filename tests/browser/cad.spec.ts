@@ -103,7 +103,7 @@ test("a customer starts a coupon, gives it the standard's sizes by asking, sees 
   const { asked, store } = await api(page, { all: false, plates: false });
   await page.goto("/workspace/cad");
   const cards = page.getByTestId("cad-template-cards");
-  await expect(cards.locator("[data-template]")).toHaveCount(3); // a coupon, a wing and a patch repair: a plate is not offered to a customer
+  await expect(cards.locator("[data-template]")).toHaveCount(4); // a coupon, a wing, a patch repair and a bonded joint: a plate is not offered to a customer
   const box = page.getByLabel("Message the CAD assistant", { exact: true });
   await box.fill("make it 20% longer");
   await box.press("Enter");
@@ -237,7 +237,7 @@ test("a coupon's sizes are dragged on the part: redrawn while a dot moves, sent 
   await expect(width).toHaveAttribute("aria-valuenow", "15");
   await expect(page.getByTestId("cad-handle-length")).toHaveAttribute("aria-valuenow", "250");
   await expect(page.getByTestId("cad-handle-tab_length")).toHaveAttribute("aria-valuenow", "56");
-  await expect(page.getByTestId("cad-handles-hint")).toHaveText("Drag a dot to change a size.");
+  await expect(page.getByTestId("cad-handles-hint")).toHaveText("Drag a dot to change a size, drag beside it to turn");
 
   // the width's dot taken and dragged out to 25 mm: the part is redrawn at each step, and nothing is sent until it is let go
   const sent = asked.previews.length;

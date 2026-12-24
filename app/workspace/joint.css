@@ -27,3 +27,34 @@
 .joint-solid-setup b { color: var(--text); font-weight: 500; }
 .joint-check-words { margin: 6px 0 0; padding-left: 18px; font-size: 12.5px; line-height: 1.5; color: #c9cec9; }
 @media (max-width: 899px), (max-height: 760px) { .joint-solid-setup { display: none; } }
+
+/* the joint in CAD (ADR-0184 amendment 35): its sizes written over the model, and the card one is changed in */
+.joint-sizes { position: absolute; inset: 0; width: 100%; height: 100%; overflow: hidden; pointer-events: none; }
+.joint-sizes .size-line { fill: none; stroke: #d6d8dc; stroke-width: 1.4; }
+.joint-sizes .size-tie { fill: none; stroke: #9a9ea6; stroke-width: 0.9; opacity: 0.75; }
+.joint-sizes .size-head { fill: #d6d8dc; }
+.joint-sizes .size-box { fill: #0f1012; stroke: #3a3d43; }
+.joint-sizes .size-text { fill: #f2f2f2; font: 500 12.5px var(--font); font-variant-numeric: tabular-nums; }
+.joint-sizes .size-line.size-hot { stroke: #ffa13d; stroke-width: 2; }
+.joint-sizes .size-box.size-hot { stroke: #ffa13d; }
+.cad-scale { margin: 0; font-size: 12px; color: #a0a0a0; }
+.cad-size-read { cursor: default; }
+.cad-size-name { color: var(--muted); }
+.cad-size-value { justify-self: end; padding-right: 0; color: var(--cv-value, var(--text)); font-variant-numeric: tabular-nums; }
+.cad-size-value[data-given=false] { color: var(--cv-load, #ffa13d); }
+.size-pick { display: flex; justify-content: space-between; align-items: center; gap: 12px; font-size: 13.5px; }
+.cv-shell .cv-card .size-pick select { min-width: 0; max-width: 170px; height: 28px; margin-left: -4px; padding: 0 2px; border: 1px solid transparent; border-radius: 6px; background: transparent; color: #a0a0a0; font: inherit; cursor: pointer; }
+.cv-shell .cv-card .size-pick select:is(:hover, :focus-visible) { border-color: var(--cv-line-2, #363636); color: var(--text); }
+.size-pick option { background: #191919; color: var(--text); }
+.size-pick output { font-weight: 500; color: var(--text); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.size-slider { width: 100%; height: 28px; margin: 4px 0 6px; accent-color: #d9d9d9; cursor: pointer; }
+.size-card .band-rows { margin: 0; padding-top: 10px; border-top: 1px solid var(--cv-hair); transition: opacity 120ms; }
+.size-card .band-rows[data-working=true] { opacity: 0.45; }
+.size-use { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.size-use button { min-height: 32px; padding: 0 13px; border: 1px solid #3a3a3a; border-radius: 999px; background: none; color: var(--text); font: inherit; font-size: 13px; cursor: pointer; }
+.size-use button:hover:not(:disabled) { border-color: #6a6a6a; }
+.size-use .size-use-first { border-color: #ececec; background: #ececec; color: #111; font-weight: 500; }
+.size-use button:disabled { opacity: 0.5; cursor: default; }
+@media (max-width: 899px) { .size-use button { min-height: 40px; } .cv-shell .cv-card .size-pick select { height: 36px; font-size: 16px; } }
+.chat-act { scroll-margin: 28px 0; display: flex; gap: 8px; align-items: flex-start; margin: 0; font-size: 13px; line-height: 1.5; color: #a0a0a0; }
+.chat-act svg { flex: none; margin-top: 3px; }

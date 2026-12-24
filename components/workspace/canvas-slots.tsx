@@ -7,8 +7,9 @@ import { createPortal } from "react-dom";
  * the legend and the view, the answer), the details opened over the model from the card, the layer over the model (a clicked
  * element's readout), and the View menu's part for how the model is looked at and what is drawn on it (`look`, ADR-0134 amendment 1),
  * which the View menu itself provides. The docked frame (ADR-0227 amendment 2) adds the graph beside the answer in the band under the model
- * (`chart`) and the chat's own buttons in the top bar (`tools`). */
-export type SlotName = "project" | "view" | "answer" | "details" | "over" | "look" | "chart" | "tools";
+ * (`chart`) and the chat's own buttons in the top bar (`tools`); the row of buttons over the model holds the scene's own, from where it is
+ * looked at and what is drawn on it (`show`), which `SceneTools` provides, and the key under it the colours' own (`key`), from `SceneKey`. */
+export type SlotName = "project" | "view" | "answer" | "details" | "over" | "look" | "show" | "key" | "chart" | "tools";
 
 /** The part of the window the model is framed in: its distance in pixels from each edge of the model's area, clear of the rail, the
  * tree, the card and the chat that float over it (ADR-0134 amendment 1). */
@@ -52,10 +53,22 @@ export function DetailsToggle({ open, onToggle }: { open: boolean; onToggle: (op
   );
 }
 
-/** The card's View menu (ADR-0134 amendment 1): one row under the legend, "View" and what is shown, that opens upward over the model. It
- * holds what the stage puts in it and, last, the scene's own part (`look`): how the model is looked at, what is drawn on it, the supports
- * and loads applied. A press anywhere else or Esc puts it away, before Esc closes anything else. */
-export function ViewMenu({ summary, children }: { summary: ReactNode; children?: ReactNode }) {
+/** The place of the scene's own buttons in the row over the model. */
+export function SceneTools() {
+  const slots = useContext(SlotsContext);
+  return <div className="st-scene" ref={slots ? slots.register("show") : undefined} />;
+}
+
+/** The place in the key over the model of the colours a drawing holds itself, where what is shown is chosen on the drawing. */
+export function SceneKey() {
+  const slots = useContext(SlotsContext);
+  return <div className="st-key-scene" ref={slots ? slots.register("key") : undefined} />;
+}
+
+/** The last button of the row over the model (ADR-0227 amendment 3): what is chosen now and then, opened under it. It holds what the stage
+ * puts in it and, last, the scene's own part (`look`): the supports and loads applied. A press anywhere else or Esc puts it away, before Esc
+ * closes anything else. */
+export function ViewMenu({ label = "More", children }: { label?: string; children?: ReactNode }) {
   const slots = useContext(SlotsContext);
   const menu = useRef<HTMLDetailsElement>(null);
   useEffect(() => {
@@ -69,7 +82,7 @@ export function ViewMenu({ summary, children }: { summary: ReactNode; children?:
   }, []);
   return (
     <details className="cv-view-menu" data-testid="view-menu" ref={menu}>
-      <summary><span className="cv-view-k">View</span><span className="cv-view-v">{summary}</span></summary>
+      <summary>{label}</summary>
       <div className="cv-view-menu-body">
         {children}
         <div className="cv-look" ref={slots ? slots.register("look") : undefined} />

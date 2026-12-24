@@ -8,7 +8,10 @@ export type SolidRegion = "load_out" | "adhesive" | "load_in";
 export type JointSolidPart = { region: SolidRegion; cells: number[]; axial: number[]; shear: number[]; peel: number[]; equivalent: number[]; shear_strain?: number[] };
 export type JointSolidView = {
   xs: number[]; ys: number[]; zs: number[]; parts: JointSolidPart[];
-  setup: { held: { x: number }; held_across: { x: number; y: number }; held_through: { z: number }; pulled: { x: number; traction: number } };
+  /** The half of a double lap that was solved (ADR-0231 amendment 6), its heights from the middle plane of the part in its middle: the
+   * page draws the other half as the same turned over. */
+  mirrored?: boolean;
+  setup: { held: { x: number; region?: SolidRegion }; held_across: { x: number; y: number }; held_through: { z: number }; pulled: { x: number; region?: SolidRegion; traction: number } };
 };
 
 const isNumbers = (value: unknown): value is number[] => Array.isArray(value) && value.every((v) => typeof v === "number" && Number.isFinite(v));
@@ -31,6 +34,7 @@ export function readSolidView(payload: unknown): JointSolidView | null {
     }
   }
   const s = p.setup as Record<string, Record<string, unknown>> | undefined;
+  if (p.mirrored !== undefined && typeof p.mirrored !== "boolean") return null;
   if (!s || typeof s.held?.x !== "number" || typeof s.pulled?.x !== "number" || typeof s.pulled?.traction !== "number"
     || typeof s.held_across?.y !== "number" || typeof s.held_through?.z !== "number") return null;
   return payload as JointSolidView;
@@ -39,6 +43,10 @@ export function readSolidView(payload: unknown): JointSolidView | null {
 export type SolidDisplay = "shear" | "peel" | "equivalent" | "strain" | "axial" | "materials";
 export type SolidLook = "whole" | "apart";
 export const SOLID_LOOKS: { id: SolidLook; label: string }[] = [{ id: "whole", label: "As built" }, { id: "apart", label: "Bondline apart" }];
+
+/** The part the model rests on, whose lower face is at height 0: the one held, which of a double lap is the part in its middle. */
+const lowerOf = (view: JointSolidView): SolidRegion => view.setup.held.region ?? "load_out";
+const upperOf = (view: JointSolidView): SolidRegion => (lowerOf(view) === "load_out" ? "load_in" : "load_out");
 
 const partOf = (view: JointSolidView, region: SolidRegion) => view.parts.find((p) => p.region === region) ?? null;
 
@@ -142,9 +150,10 @@ export function solidSkins(view: JointSolidView, place: SolidPlacing): SolidSkin
   const owner = new Map<number, SolidRegion>();
   for (const part of view.parts) for (let c = 0; c < part.cells.length; c += 3) owner.set(key(part.cells[c], part.cells[c + 1], part.cells[c + 2]), part.region);
   const columns = glueColumns(view);
+  const lower = lowerOf(view);
   const height = (region: SolidRegion, i: number, z: number): number => {
-    if (region === "load_out") return z;
-    if (region === "load_in") return z + place.lift;
+    if (region === lower) return z;
+    if (region !== "adhesive") return z + place.lift;
     const column = columns.get(i);
     if (!column) return z;
     return column.base + (z - column.base) * place.glue + (place.lift - (place.glue - 1) * column.thick) / 2;
@@ -157,7 +166,7 @@ export function solidSkins(view: JointSolidView, place: SolidPlacing): SolidSkin
       const x = [xs[i], xs[i + 1]], y = [ys[j], ys[j + 1]], z = [height(part.region, i, zs[k]), height(part.region, i, zs[k + 1])];
       for (const [di, dj, dk] of FACES) {
         const behind = owner.get(key(i + di, j + dj, k + dk));
-        if (behind === part.region) continue;
+        if (behind === part.region || (view.mirrored && dk < 0 && k === 0)) continue; // of a double lap the other half lies behind its middle plane
         let corners: number[];
         if (di) { const X = x[di > 0 ? 1 : 0]; corners = [X, y[0], z[0], X, y[1], z[0], X, y[1], z[1], X, y[0], z[1]]; }
         else if (dj) { const Y = y[dj > 0 ? 1 : 0]; corners = [x[0], Y, z[0], x[1], Y, z[0], x[1], Y, z[1], x[0], Y, z[1]]; }
@@ -167,17 +176,27 @@ export function solidSkins(view: JointSolidView, place: SolidPlacing): SolidSkin
         if (part.region === "adhesive" && dk && behind) bonded.push(...corners);
       }
     }
-    const faces = brick.length;
-    const index = new Uint32Array(6 * faces), edges = new Float32Array(24 * faces);
-    for (let f = 0; f < faces; f++) {
-      index.set([4 * f, 4 * f + 1, 4 * f + 2, 4 * f, 4 * f + 2, 4 * f + 3], 6 * f);
-      for (let e = 0; e < 4; e++) {
-        const a = 12 * f + 3 * e, b = 12 * f + 3 * ((e + 1) % 4);
-        edges.set([positions[a], positions[a + 1], positions[a + 2], positions[b], positions[b + 1], positions[b + 2]], 24 * f + 6 * e);
-      }
+    if (view.mirrored) { // the other half, the same turned over
+      const over = (points: number[]) => points.concat(points.map((v, n) => (n % 3 === 2 ? -v : v)));
+      const [allPositions, allBonded] = [over(positions), over(bonded)];
+      return skinOf(part.region, allPositions, [...brick, ...brick], allBonded);
     }
-    return { region: part.region, positions: new Float32Array(positions), index, brick: new Uint32Array(brick), edges, bonded: new Float32Array(bonded) };
+    return skinOf(part.region, positions, brick, bonded);
   });
+}
+
+/** A part's faces as the page draws them: four corners each, their edges, and which brick each is of. */
+function skinOf(region: SolidRegion, positions: number[], brick: number[], bonded: number[]): SolidSkin {
+  const faces = brick.length;
+  const index = new Uint32Array(6 * faces), edges = new Float32Array(24 * faces);
+  for (let f = 0; f < faces; f++) {
+    index.set([4 * f, 4 * f + 1, 4 * f + 2, 4 * f, 4 * f + 2, 4 * f + 3], 6 * f);
+    for (let e = 0; e < 4; e++) {
+      const a = 12 * f + 3 * e, b = 12 * f + 3 * ((e + 1) % 4);
+      edges.set([positions[a], positions[a + 1], positions[a + 2], positions[b], positions[b + 1], positions[b + 2]], 24 * f + 6 * e);
+    }
+  }
+  return { region, positions: new Float32Array(positions), index, brick: new Uint32Array(brick), edges, bonded: new Float32Array(bonded) };
 }
 
 /** Each face's colour for what is shown, as red, green and blue from 0 to 255 at each of its four corners: its brick's band, or the
@@ -196,11 +215,12 @@ export function skinColours(view: JointSolidView, skin: SolidSkin, display: Soli
 }
 
 export type SolidMarks = {
-  /** where the pull's arrows start, on the load-in adherend's end face; they point away from the joint */
+  /** where the pull's arrows start, on the pulled part's end face; they point away from the joint, `way` along it */
   pulled: [number, number, number][];
-  /** where the end face is held along the joint, on the load-out adherend's far end */
+  way: 1 | -1;
+  /** where the end face is held along the joint, on the other part's far end */
   held: [number, number, number][];
-  /** where the outer face is held through the thickness */
+  /** where the outer face is held through the thickness; none of a double lap, whose middle plane its other half holds */
   through: [number, number, number][];
   /** the line held across the width, at mid-width of the held end */
   across: [[number, number, number], [number, number, number]];
@@ -219,23 +239,26 @@ export function solidMarks(view: JointSolidView, place: SolidPlacing): SolidMark
   const across = [0.2, 0.5, 0.8].map((f) => ys[0] + f * width);
   const grid = ([low, high]: [number, number], x: number, lift: number): [number, number, number][] =>
     across.flatMap((y) => [0.3, 0.7].map((f): [number, number, number] => [x, y, low + f * (high - low) + lift]));
-  const [heldLow, heldHigh] = span("load_out", xs.length - 2);
+  const way = view.setup.pulled.x > view.setup.held.x ? 1 : -1, ends = way > 0 ? [0, xs.length - 2] : [xs.length - 2, 0]; // the columns at the held end and the pulled one
+  const both = (points: [number, number, number][]) => (view.mirrored ? points.concat(points.map(([x, y, z]): [number, number, number] => [x, y, -z])) : points);
+  const [heldLow, heldHigh] = span(lowerOf(view), ends[0]);
   const along = [0.1, 0.3, 0.5, 0.7, 0.9].map((f) => xs[0] + f * (xs[xs.length - 1] - xs[0]));
   const under = new Set<number>(); // the columns with a brick on the outer face
   for (const part of view.parts) for (let c = 0; c < part.cells.length; c += 3) if (part.cells[c + 2] === 0) under.add(part.cells[c]);
   const column = (x: number) => Math.max(0, Math.min(xs.length - 2, xs.findIndex((v) => v > x) - 1));
   return {
-    pulled: grid(span("load_in", 0), view.setup.pulled.x, place.lift),
-    held: grid([heldLow, heldHigh], view.setup.held.x, 0),
-    through: along.filter((x) => under.has(column(x))).map((x): [number, number, number] => [x, ys[0] + width / 2, view.setup.held_through.z]),
-    across: [[view.setup.held_across.x, view.setup.held_across.y, heldLow], [view.setup.held_across.x, view.setup.held_across.y, heldHigh]],
+    pulled: both(grid(span(upperOf(view), ends[1]), view.setup.pulled.x, place.lift)), way,
+    held: both(grid([heldLow, heldHigh], view.setup.held.x, 0)),
+    through: view.mirrored ? [] : along.filter((x) => under.has(column(x))).map((x): [number, number, number] => [x, ys[0] + width / 2, view.setup.held_through.z]),
+    across: [[view.setup.held_across.x, view.setup.held_across.y, view.mirrored ? -heldHigh : heldLow], [view.setup.held_across.x, view.setup.held_across.y, heldHigh]],
   };
 }
 
 /** The box the picture frames: the lattice's ends, with the lift. */
 export function solidBox(view: JointSolidView, place: SolidPlacing): { min: [number, number, number]; max: [number, number, number] } {
   const { xs, ys, zs } = view;
-  return { min: [xs[0], ys[0], zs[0]], max: [xs[xs.length - 1], ys[ys.length - 1], zs[zs.length - 1] + place.lift] };
+  const top = zs[zs.length - 1] + place.lift;
+  return { min: [xs[0], ys[0], view.mirrored ? -top : zs[0]], max: [xs[xs.length - 1], ys[ys.length - 1], top] };
 }
 
 export type SolidSetupLine = { key: "supports" | "load" | "bonding"; label: string; words: string };
@@ -244,9 +267,13 @@ export type SolidSetupLine = { key: "supports" | "load" | "bonding"; label: stri
 export function solidSetupWords(view: JointSolidView, report: { load: number; load_is: string; units: { force: string; stress: string } },
   names: { load_in: string; load_out: string }): SolidSetupLine[] {
   const lower = (name: string) => (name.startsWith("The ") ? `the ${name.slice(4)}` : name);
+  const of = (name: string) => `${name}${name.endsWith("s") ? "'" : "'s"}`;
+  const held = names[lowerOf(view) as "load_in" | "load_out"], pulled = names[upperOf(view) as "load_in" | "load_out"];
   return [
-    { key: "supports", label: "Supports", words: `${names.load_out}'s end face is held along the joint. Its outer face is held through the thickness, and one line at mid-width of the held end is held across the width.` },
-    { key: "load", label: "Load", words: `Tension of ${shown(Math.abs(report.load))} ${unitText(report.units.force)} (${report.load_is}) on ${lower(names.load_in)}'s end face, as an even pull of ${shown(Math.abs(view.setup.pulled.traction))} ${unitText(report.units.stress)}.` },
+    { key: "supports", label: "Supports", words: view.mirrored
+      ? `${of(held)} end face is held along the joint, and one line at its mid-width across the width. The joint is the same on both sides of ${of(lower(held))} middle plane, so half of it was solved with that plane held through the thickness; the other half is drawn as the same.`
+      : `${of(held)} end face is held along the joint. Its outer face is held through the thickness, and one line at mid-width of the held end is held across the width.` },
+    { key: "load", label: "Load", words: `Tension of ${shown(Math.abs(report.load))} ${unitText(report.units.force)} (${report.load_is}) on ${of(lower(pulled))} end face${view.mirrored ? "s together" : ""}, as an even pull of ${shown(Math.abs(view.setup.pulled.traction))} ${unitText(report.units.stress)}.` },
     { key: "bonding", label: "Bonding", words: "The adhesive's bricks share their corners with both adherends: bonded, with no sliding and no contact to open. Before each riser a gap is left free of adhesive." },
   ];
 }
@@ -261,6 +288,6 @@ export function solidCounts(view: JointSolidView): Record<SolidRegion, number> {
 /** How many times its real thickness the model is drawn: 1 until the joint is more than forty times as long as it is thick, then a
  * whole number that brings it back to about twenty-five; said beside the picture when it is not 1. */
 export function thicknessDrawn(view: JointSolidView): number {
-  const long = view.xs[view.xs.length - 1] - view.xs[0], thick = view.zs[view.zs.length - 1] - view.zs[0];
+  const long = view.xs[view.xs.length - 1] - view.xs[0], thick = (view.zs[view.zs.length - 1] - view.zs[0]) * (view.mirrored ? 2 : 1);
   return thick > 0 && long / thick > 40 ? Math.ceil(long / thick / 25) : 1;
 }

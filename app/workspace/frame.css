@@ -34,8 +34,10 @@
 .cv-shell.cv-work .cv-top > .wk-views { padding: 2px; }
 .cv-shell.cv-work .cv-home { position: static; border-radius: 7px; background: none; color: var(--muted); }
 .cv-shell.cv-work .cv-home:hover { color: var(--text); background: var(--cv-soft); }
-.cv-tools:not(:empty) + .cv-new { display: none; } /* a chat with conversations of its own has its own */
+.cv-tools:has(.conv-tools) + .cv-new { display: none; } /* a chat with conversations of its own has its own */
 .cv-tools .conv-tools-box { position: relative; }
+.cv-work .cv-tools .cv-tool { width: 32px; height: 32px; border-radius: 7px; color: var(--muted); }
+.cv-work .cv-tools .cv-tool:hover { background: var(--cv-soft); color: var(--text); }
 .cv-work .cv-tools .conv-tools .icon-button { width: 32px; height: 32px; border-radius: 7px; color: var(--muted); }
 .cv-work .cv-tools .conv-tools .icon-button:hover:not(:disabled) { background: var(--cv-soft); }
 .cv-work .cv-tools .conv-list { left: auto; right: 0; width: min(330px, 86vw); max-height: 60dvh; border-radius: 10px; font-size: 13px; }
@@ -108,6 +110,73 @@
 .cv-work .cv-tree .cad-unit { min-width: 0; margin-left: 1px; font-size: 13px; color: var(--cv-value); }
 .cv-work .cv-tree .ws-tree-lines { padding-left: 0; list-style: none; font-size: 12.5px; color: var(--muted); }
 
+/* what a page puts over its tree, the choices of a step, the buttons of a step and a plate's lists, all as rows of the same tree */
+.cv-work .cv-tree .ws-tree-head { position: sticky; top: 0; z-index: 2; gap: 6px; padding: 6px 8px 8px; background: var(--cv-panel); }
+.cv-work .cv-tree .ws-tree-head .studio-button-primary { min-height: 30px; padding: 0 12px; border-radius: 8px; font-size: 13px; }
+.cv-work .cv-tree .ws-tree-head :is(.studio-hint, .studio-alert, .ws-setup-line) { margin: 0; font-size: 12.5px; }
+.cv-work .cv-tree .ws-tree-head [data-testid=tension-missing] { color: var(--cv-missing); }
+.cv-work .cv-tree .studio-buttons { flex-wrap: wrap; align-items: center; gap: 0 14px; margin: 2px 0 6px; }
+.cv-work .cv-tree .ws-panel-body .studio-buttons .studio-button:not(.studio-button-primary) { min-height: 26px; padding: 0; border: 0; background: none; color: var(--muted); font-size: 12.5px; font-weight: 400; text-align: left; }
+.cv-work .cv-tree .ws-panel-body .studio-buttons .studio-button:not(.studio-button-primary):hover { color: var(--text); }
+.cv-work .cv-tree .ws-question { margin: 0 0 6px; }
+.cv-work .cv-tree > .cv-tree-body > .ws-tree > .ws-question { padding: 6px 0 4px; }
+.cv-work .cv-tree > .cv-tree-body > .ws-tree > .ws-question > :is(legend, .studio-buttons) { padding-inline: 8px; }
+.cv-work .cv-tree .ws-question legend { font-family: var(--font); font-size: 12.5px; font-weight: 500; color: var(--cv-value); }
+.cv-work .cv-tree :is(.ws-choices, .cad-templates) { gap: 1px; margin: 0; }
+.cv-work .cv-tree :is(.ws-choice, .cad-template) { padding: 6px 8px; border: 0; border-radius: 6px; }
+.cv-work .cv-tree .ws-panel-body :is(.ws-choice, .cad-template) { margin-left: -8px; }
+.cv-work .cv-tree :is(.ws-choice, .cad-template):hover { background: var(--cv-soft); }
+.cv-work .cv-tree .ws-choice[data-checked=true] { background: var(--cv-soft); }
+.cv-work .cv-tree .cad-template { gap: 1px; }
+.cv-work .cv-tree .cad-template strong { font-size: 13px; font-weight: 500; }
+.cv-work .cv-tree:not([data-help=true]) .cad-template span { display: none; }
+.cv-work .cv-tree :is(.ws-choice-detail, .cad-template span) { font-size: 12px; line-height: 1.45; }
+.cv-work .cv-tree .ws-tree-caption { margin: 8px 0 2px; font-size: 12px; font-weight: 500; letter-spacing: 0; text-transform: none; color: var(--cv-value); }
+.cv-work .cv-tree > .cv-tree-body > .ws-tree > .ws-tree-caption { margin-inline: 8px; }
+.cv-work .cv-tree .ws-tree-defaults { margin-top: 6px; }
+.cv-work .cv-tree .ws-tree-defaults caption { font-size: 12px; font-weight: 500; letter-spacing: 0; text-transform: none; }
+.cv-work .cv-tree .ws-tree-blank { gap: 0; }
+.cv-work .cv-tree .ws-tree-blank li { min-height: 28px; padding: 0 8px; border: 0; font-family: var(--font); font-size: 13px; }
+.cv-work .cv-tree .chat-inline { justify-content: flex-end; gap: 6px; min-width: 0; }
+.cv-work .cv-tree .chat-inline .studio-text-button { flex: none; }
+.cv-work .cv-tree #tension-layup { max-width: 116px; }
+.cv-work .cv-tree .studio-field:not(:focus-within) .chat-inline > button[type=submit] { display: none; }
+.cv-work .cv-tree .studio-plate h4 { margin: 8px 0 2px; font-size: 12px; font-weight: 500; }
+.cv-work .cv-tree .studio-plate-row { gap: 2px 6px; margin: 0 0 6px; padding: 5px 0 6px; border-bottom: 1px solid var(--cv-soft); }
+.cv-work .cv-tree .studio-plate-row :is(select, input[type=text]) { width: auto; min-width: 0; max-width: 100%; field-sizing: content; min-height: 24px; padding: 2px 4px; border: 1px solid transparent; border-radius: 5px; background: transparent; color: var(--cv-value); font: inherit; font-size: 13px; }
+.cv-work .cv-tree .studio-plate-row select { appearance: none; margin-left: -4px; padding-right: 16px; cursor: pointer;
+  background: no-repeat right 4px center / 7px url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 5'%3E%3Cpath d='M.7.7 4 4 7.3.7' fill='none' stroke='%238d8d8d' stroke-width='1.3'/%3E%3C/svg%3E"); }
+.cv-work .cv-tree .studio-plate-row select option { background: #1b1b1b; color: var(--text); }
+.cv-work .cv-tree .studio-plate-row:hover :is(select, input[type=text]) { border-color: var(--cv-line-2); }
+.cv-work .cv-tree .studio-plate-row :is(select, input[type=text]):focus { border-color: #6a6a6a; outline: 0; }
+.cv-work .cv-tree .studio-plate-row input::placeholder { color: #6e6e6e; }
+.cv-work .cv-tree .studio-plate-dofs { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 3px; width: 100%; }
+.cv-work .cv-tree .studio-plate-dofs label { position: relative; display: grid; place-items: center; min-height: 24px; border: 1px solid var(--cv-hair); border-radius: 5px; font-size: 11.5px; color: var(--muted); cursor: pointer; }
+.cv-work .cv-tree .studio-plate-dofs input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.cv-work .cv-tree .studio-plate-dofs label:has(:checked) { border-color: transparent; background: #333; color: var(--text); }
+.cv-work .cv-tree .studio-plate-dofs label:has(:focus-visible) { outline: 2px solid #8ab4ff; outline-offset: 0; }
+.cv-work .cv-tree .studio-plate-words { margin: 4px 0 0; padding: 0; list-style: none; line-height: 1.5; }
+
+/* a laminate's values, each with its unit's own menu */
+.cv-work .cv-tree :is(.lam-grid3, .chat-rows-grid) { display: block; margin: 0; }
+.cv-work .cv-tree .lam-field { display: grid; grid-template-columns: minmax(72px, 1fr) minmax(0, auto); align-items: center; gap: 0 8px; min-height: 27px; font-size: 13px; color: var(--muted); }
+.cv-work .cv-tree .lam-field.lam-check { display: flex; align-items: flex-start; }
+.cv-work .cv-tree .lam-field small { margin-left: 0; font-size: 12px; }
+.cv-work .cv-tree:not([data-help=true]) .lam-field small { display: none; }
+.cv-work .cv-tree .lam-field-row { display: flex; justify-content: flex-end; gap: 0; }
+.cv-work .cv-tree .lam-field :is(input:not([type=checkbox]), select), .cv-work .cv-tree .ws-layup-notation input { width: auto; min-width: 3.4ch; max-width: 148px; field-sizing: content; min-height: 24px; padding: 2px 4px; border: 1px solid transparent; border-radius: 5px; background-color: transparent;
+  color: var(--cv-value); font: inherit; font-size: 13px; text-align: right; text-overflow: ellipsis; }
+.cv-work .cv-tree .lam-field select:not([type]) { appearance: none; padding-right: 14px; cursor: pointer; background: no-repeat right 3px center / 7px url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 5'%3E%3Cpath d='M.7.7 4 4 7.3.7' fill='none' stroke='%238d8d8d' stroke-width='1.3'/%3E%3C/svg%3E"); }
+.cv-work .cv-tree .lam-field select option { background: #1b1b1b; color: var(--text); text-align: left; }
+.cv-work .cv-tree .lam-field:hover :is(input:not([type=checkbox]), select), .cv-work .cv-tree .ws-layup-notation:hover input { border-color: var(--cv-line-2); }
+.cv-work .cv-tree :is(.lam-field :is(input, select), .ws-layup-notation input):focus { border-color: #6a6a6a; outline: 0; background-color: #0d0d0d; color: var(--text); }
+.cv-work .cv-tree .ws-layup-notation { flex-wrap: wrap; justify-content: space-between; margin: 0; }
+.cv-work .cv-tree .ws-layup-notation input { flex: 1 1 auto; min-width: 0; max-width: 100%; margin-left: -4px; text-align: left; }
+.cv-work .cv-tree .ws-layup-notation .chat-primary { flex: none; min-height: 24px; padding: 0; border: 0; background: none; color: var(--muted); font-size: 12.5px; font-weight: 400; }
+.cv-work .cv-tree .ws-layup-notation .chat-primary:hover { color: var(--text); }
+.cv-work .cv-tree .lam-conditions { gap: 0 10px; padding: 4px 8px; }
+.cv-work .cv-tree .lam-solve-options { gap: 2px; }
+
 /* the model: the middle of the page, its key and its tools over its top left */
 .cv-shell.cv-work > .cv-stage { grid-area: stage; position: relative; inset: auto; background: radial-gradient(ellipse 62% 66% at 50% 46%, #17181b 0%, #101011 58%, #0d0d0d 100%); }
 .cv-shell.cv-work > .cv-stage::after { display: none; }
@@ -125,10 +194,57 @@
 .st-group button:focus-visible { outline: 2px solid #8ab4ff; outline-offset: 0; }
 .st-pick select { height: 32px; max-width: 150px; padding: 0 8px; border: 1px solid #363636; border-radius: 8px; background: rgba(20, 20, 20, 0.88); color: #a0a0a0; font: inherit; font-size: 12.5px; cursor: pointer; }
 .st-pick select:hover { color: var(--text); }
+/* a field's choices as short pickers in the same row, the scene's own buttons, and the menu at the row's end, opened under it */
+.st-picks, .st-scene { display: flex; flex-wrap: wrap; gap: 6px; }
+.st-scene:empty { display: none; }
+.st-picks label { font-size: 0; }
+.st-picks select { height: 32px; max-width: 190px; padding: 0 8px; border: 1px solid #363636; border-radius: 8px; background: rgba(20, 20, 20, 0.88); color: #a0a0a0; font: inherit; font-size: 12.5px; cursor: pointer; }
+.st-picks select:hover { color: var(--text); }
+.st-tools .cv-view-menu { margin: 0; }
+.st-tools .cv-view-menu > summary { gap: 8px; height: 32px; padding: 0 10px; border: 1px solid #363636; border-radius: 8px; background: rgba(20, 20, 20, 0.88); color: #a0a0a0; }
+.st-tools .cv-view-menu > summary:hover, .st-tools .cv-view-menu[open] > summary { color: var(--text); }
+.st-tools .cv-view-menu > summary::after { width: 5px; height: 5px; margin: -3px 0 0; }
+.st-tools .cv-view-menu[open] > summary::after { margin-top: 3px; }
+.st-tools .cv-view-menu-body :is(select, input:not([type=checkbox], [type=radio])) { min-height: 26px; padding: 2px 6px; border: 1px solid var(--cv-line-2); border-radius: 6px; background: #0f0f0f; color: var(--text); font: inherit; font-size: 12.5px; }
+.st-tools .cv-view-menu-body { left: auto; right: 0; top: calc(100% + 6px); bottom: auto; width: 290px; max-height: min(56vh, 460px); border-radius: 10px; background: #191919; }
+.st-tools .cv-look .studio-applied { padding: 0; border: 0; }
+.st-tools .cv-view-menu-body > * + .cv-look:not(:empty) { padding-top: 10px; border-top: 1px solid var(--cv-hair); }
+.st-words { max-width: min(430px, 100%); }
+.st-words h3 { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; margin: 0; font-size: 13px; font-weight: 500; }
+.st-words h3 .studio-badge { padding: 0; border: 0; background: none; color: var(--muted); font-size: 12.5px; font-weight: 400; }
+.st-words p { margin: 2px 0 0; font-size: 12.5px; line-height: 1.45; color: var(--muted); }
+.cv-work .cv-stage .studio-scene-key { left: 14px; right: 260px; bottom: 10px; justify-content: flex-start; margin: 0; color: #a0a0a0; }
+.st-key .cv-legend-head { display: block; }
+.st-key :is(.cv-legend-title, .cv-legend-sub) { display: block; white-space: normal; text-align: left; font-size: 12px; line-height: 1.4; }
+.st-key .cv-legend-title { font-weight: 500; }
+.st-key .studio-legend .studio-legend-bar { height: 9px; margin-top: 6px; }
+.st-key .cv-legend-ends { margin-top: 3px; }
+.st-key .cv-legend-note { margin-top: 4px; font-size: 11.5px; overflow: visible; white-space: normal; text-overflow: clip; }
 .st-key .studio-legend-bar { height: 9px; margin: 2px 0 4px; border-radius: 2px; }
 .st-key .cv-legend-ends { font-size: 11px; }
 .st-hint { position: absolute; z-index: 2; right: 14px; bottom: 10px; margin: 0; font-size: 12px; color: #a0a0a0; pointer-events: none; }
 .st-key { width: 172px; padding: 10px 12px; border: 1px solid var(--cv-hair, #262626); border-radius: 8px; background: rgba(15, 15, 15, 0.82); }
+
+/* the part's: its solved values by element are twelve bands, highest first, beside their numbers (ADR-0223) */
+.st-key .part-roles { display: grid; gap: 3px; margin: 5px 0 0; font-size: 12px; }
+.st-key .part-role-count { margin-left: auto; }
+.st-key .part-roles li { width: 100%; }
+.st-key .part-field-legend { padding: 0; border: 0; background: none; }
+.st-key .part-field-shows { max-width: none; padding: 6px 0 0; background: none; font-size: 11.5px; line-height: 1.4; }
+.st-key-scene:empty { display: none; }
+.st-tools .part-field-tools { display: flex; gap: 6px; }
+.st-tools .part-field-pill { height: 32px; border-color: #363636; background: rgba(20, 20, 20, 0.88); color: #a0a0a0; }
+.st-tools .part-field-pill:hover, .st-tools .part-field-pill[aria-expanded=true] { color: var(--text); background: rgba(20, 20, 20, 0.88); }
+.st-tools .part-field-menu-list { top: 38px; border-color: #363636; background: #191919; }
+
+/* the laminate's: its stack over the whole of the model's area, its plies in the key, each to be picked */
+.lam-scene { position: absolute; inset: 0; }
+.lam-scene .hero-laminate-canvas { width: 100%; height: 100%; min-height: 0; aspect-ratio: auto; border-radius: 0; }
+.st-key .lam-ply-chips { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1px 6px; max-height: min(30vh, 220px); margin: 7px 0 0; overflow-y: auto; scrollbar-width: thin; scrollbar-color: #3a3a3a transparent; }
+.st-key .lam-ply-chips button { display: flex; align-items: center; gap: 6px; min-height: 20px; padding: 0 4px; border: 0; border-radius: 4px; background: none; font-size: 12px; color: #a0a0a0; }
+.st-key .lam-ply-chips button i { flex: none; width: 9px; height: 9px; border-radius: 2px; }
+.st-key .lam-ply-chips button[data-first] { color: var(--text); font-weight: 500; }
+.st-key .lam-ply-chips button:is(:hover, [data-active]) { background: #333; color: var(--text); }
 
 /* the band under the model: the answer and its values, its graph beside it; the details in its place while they are open */
 .cv-shell.cv-work .cv-card { grid-area: card; position: relative; inset: auto; z-index: 3; display: flex; min-height: 0; max-width: none; max-height: min(40dvh, 268px); margin: 0; border-top: 1px solid var(--cv-hair); background: var(--cv-panel); }
@@ -154,7 +270,14 @@
 .cv-work .cv-answer-basis p { font-size: 12px; color: var(--cv-missing); }
 .band-answer h2 + .band-note { margin: 0 0 8px; }
 .band-note { margin: 4px 0 0; font-size: 12px; line-height: 1.45; color: var(--muted); }
-.band-answer .cv-details-toggle, .band-actions .studio-text-button { min-height: 26px; margin-top: 4px; font-size: 12.5px; color: var(--cv-value); }
+.cv-work .cv-card .cv-details-toggle, .band-actions .studio-text-button { min-height: 26px; margin-top: 4px; font-size: 12.5px; color: var(--cv-value); }
+/* the part's answer, in the same rows */
+.cv-work .part-answer { gap: 4px; }
+.cv-work .part-answer-rows { gap: 3px; margin: 0; }
+.cv-work .part-answer-rows > div { display: flex; justify-content: space-between; gap: 14px; font-size: 13px; line-height: 1.45; }
+.cv-work .part-answer-rows dt { flex: 0 1 auto; min-width: 34%; }
+.cv-work .part-answer-rows dd { text-align: right; }
+.cv-work .part-answer .cv-answer-note { font-size: 12px; line-height: 1.45; }
 .band-actions { display: flex; flex-wrap: wrap; gap: 0 14px; }
 .band-plot { min-width: 0; margin: 0; }
 .band-plot figcaption { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; min-height: 28px; font-size: 13px; font-weight: 500; color: var(--cv-value); }
@@ -187,9 +310,9 @@
 .cv-shell.cv-work .cv-details[hidden] { display: none; }
 .cv-shell.cv-work .cv-details-top { padding: 8px 16px; background: var(--cv-panel); font-size: 13px; font-weight: 600; color: var(--cv-value); }
 .cv-shell.cv-work .cv-details-body { gap: 0; padding: 10px 16px 14px; }
-.cv-shell.cv-work .cv-details-body > .studio-panel { margin: 0; padding: 12px 0; border: 0; border-bottom: 1px solid var(--cv-hair); border-radius: 0; background: none; box-shadow: none; }
-.cv-shell.cv-work .cv-details-body > .studio-panel:first-child { padding-top: 2px; }
-.cv-shell.cv-work .cv-details-body > .studio-panel:last-child { border-bottom: 0; }
+.cv-shell.cv-work :is(.cv-details-body, .lam-results) > .studio-panel { margin: 0; padding: 12px 0; border: 0; border-bottom: 1px solid var(--cv-hair); border-radius: 0; background: none; box-shadow: none; }
+.cv-shell.cv-work :is(.cv-details-body, .lam-results) > .studio-panel:first-child { padding-top: 2px; }
+.cv-shell.cv-work :is(.cv-details-body, .lam-results) > .studio-panel:last-child { border-bottom: 0; }
 @container details (min-width: 600px) { .cv-work .part-study-grid { grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); } }
 
 /* the conversation: the same talk and the same answers as in the chat view, in a column */
@@ -197,6 +320,8 @@
 .cv-shell.cv-work .cv-chat .wing-assistant { padding: 14px 14px 0; }
 .cv-shell.cv-work .cv-chat :is(.wing-assistant > h3, .conv-head > h3) { display: none; }
 .cv-shell.cv-work .cv-chat .conv-head:not(:has(.conv-notice)) { display: none; }
+.cv-shell.cv-work .cv-chat .chat-pane-top:not(:has(button, .conv-head)) { display: none; }
+.cv-shell.cv-work .cv-chat .chat-pane-top:not(:has(.conv-head)) > span:first-child { display: none; }
 .cv-shell.cv-work .cv-chat .chat-pane-top:has(> .conv-head):not(:has(.conv-notice)) { display: none; }
 .cv-shell.cv-work .cv-chat .wing-assistant > .conv-head { padding: 0; margin: 0 0 8px; }
 .cv-shell.cv-work .cv-chat .wing-assistant[data-talk=true] { padding: 0; overflow: hidden; }
@@ -248,14 +373,29 @@
   .cv-work .cv-tree .studio-field :is(input, select):not([type=checkbox], [type=radio], [type=file], [type=range]) { min-height: 32px; font-size: 16px; }
   .cv-shell.cv-work .cv-chat .chat-studio-composer textarea { font-size: 16px; }
   .st-tools { flex-wrap: nowrap; max-width: 100%; overflow-x: auto; scrollbar-width: none; }
-  .st-group { flex: none; }
+  .st-group, .st-pick, .st-picks, .st-scene, .st-tools .cv-view-menu { flex: none; }
+  .st-picks, .st-scene { flex-wrap: nowrap; }
+  /* the row scrolls sideways and would cut a menu opened inside it */
+  .st-tools .part-field-menu-list { position: fixed; top: 106px; left: 10px; }
+  .st-tools .cv-view-menu-body { position: fixed; top: 106px; left: 10px; right: 10px; width: auto; max-height: 60dvh; }
   .st-group button { min-height: 34px; }
   .st-hint { display: none; }
   .cv-work .wing-spot > span { max-width: 104px; padding: 2px 6px; font-size: 11px; line-height: 1.3; white-space: normal; }
   .st-key { width: 118px; padding: 7px 8px; }
-  .st-key .part-field-legend-n { display: none; }
+  .st-key :is(.part-field-legend-n, .lam-ply-chips, .part-field-shows, .cv-legend-note) { display: none; } /* the key would lie over half the model */
 }
 @media (max-width: 480px) { .cv-shell.cv-work .cv-title { max-width: 84px; } }
+
+/* nothing started yet: the templates two by two in the middle of the model's area */
+.cv-work .cv-stage .cad-start { inset: 0; padding: 24px; align-content: center; justify-items: center; }
+.cv-work .cv-stage .cad-start h2 { font-size: 18px; font-weight: 500; }
+.cv-work .cv-stage .cad-start p { font-size: 13.5px; line-height: 1.5; }
+.cv-work .cv-stage .cad-templates-big { grid-template-columns: repeat(2, minmax(0, 250px)); gap: 10px; margin-top: 10px; }
+.cv-work .cv-stage .cad-template { align-content: start; padding: 13px 15px; border-color: var(--cv-hair); background: rgba(20, 20, 20, 0.72); }
+.cv-work .cv-stage .cad-template:hover { border-color: var(--cv-line-2); background: #1b1b1b; }
+.cv-work .cv-stage .cad-template strong { font-size: 13.5px; font-weight: 500; }
+.cv-shell.cv-work[data-page=cad] .cv-card:has([data-testid=cad-status][data-state=blank]) { display: none; }
+@media (max-width: 899px) { .cv-work .cv-stage .cad-start { align-content: start; padding: 14px; overflow-y: auto; } .cv-work .cv-stage .cad-templates-big { gap: 8px; } .cv-work .cv-stage .cad-template { padding: 9px 11px; } .cv-work .cv-stage .cad-template span { display: none; } }
 
 /* nothing stated yet: one line and one button in the middle of the model's area */
 .cv-work .cv-stage .wing-waiting { inset: 0; gap: 8px; justify-items: center; text-align: center; padding: 24px; border: 0; background: none; }
@@ -273,3 +413,27 @@
 .joint-show .ac-fig { max-width: 720px; margin: 0 auto; padding: 14px 16px; background: rgba(20, 20, 20, 0.88); }
 .joint-show .ac-fig .studio-hint { margin: 8px 0 0; font-size: 12.5px; line-height: 1.5; }
 @media (max-width: 899px) { .joint-show { padding: 50px 12px 12px; } }
+
+/* a change proposed and not taken yet (ADR-0206 amendment 4): a dashed mark at the row's side, its words under it, no box in a box */
+.cv-work .cv-tree .ws-tree-values > div[data-proposed=true] { padding: 2px 0 2px 8px; border: 0; border-left: 2px dashed #6b6b6b; border-radius: 0; }
+/* a study's parameters keep to the stage's right edge; what is drawn over the model stops at their left */
+.cv-work .cv-over:has(> .part-params) { right: 0; }
+
+.cv-work .cv-tree .ws-tree-source::after { padding: 0; border: 0; font-size: 11px; color: #7d7d7d; }
+/* a summary keeps its words beside its values in a narrow column */
+.cv-work .studio-summary dd { font-family: inherit; }
+.cv-work .cv-chat .studio-summary > div { grid-template-columns: 72px minmax(0, 1fr); font-size: 12.5px; }
+/* a laminate's answer in its details: rows, not a box for each number */
+.cv-work .lam-results .lam-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 4px 32px; margin: 4px 0 10px; }
+.cv-work .lam-results .lam-stats > div { display: flex; flex-direction: row; align-items: baseline; gap: 6px; padding: 0; border: 0; background: none; }
+.cv-work .lam-results .lam-stats span { flex: 1 1 auto; font-size: 13px; }
+.cv-work .lam-results .lam-stats strong { font-family: inherit; font-size: 13px; font-weight: 500; }
+.cv-work .lam-results .lam-stats small { font-size: 12px; }
+/* on a phone a menu of the model's tools opens over the sheet under the model */
+@media (max-width: 899px) { .cv-shell.cv-work .cv-stage:has(details[open] > .cv-view-menu-body, .part-field-menu-list) { z-index: 30; } }
+@media (max-width: 899px) { .cv-work .cv-tree .ws-tree-head { background: var(--cv-ground); } }
+
+/* the files to download open in the band's own column: hung over it, the band would cut them off */
+.cv-shell.cv-work .cv-card .studio-model-tools { flex-direction: column; align-items: stretch; }
+.cv-shell.cv-work .cv-card .studio-model-button { align-self: flex-end; }
+.cv-shell.cv-work .cv-card .studio-model-menu { position: static; order: 1; max-width: none; padding: 4px; border-color: var(--cv-hair); background: none; box-shadow: none; }

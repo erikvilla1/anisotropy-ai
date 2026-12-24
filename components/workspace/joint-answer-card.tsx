@@ -6,7 +6,7 @@
 import type { ReactNode } from "react";
 import { CATEGORICAL } from "@/lib/studio-colors";
 import {
-  adherendName, adhesiveName, basisWords, combinedLines, JOINT_IS, JOINT_LEAVES_OUT, JOINT_UNIT_LABELS, loadStated, positionOf, stateLoadSaid, stateOf,
+  adherendName, adhesiveName, basisWords, combinedLines, isDouble, wholeSaid, JOINT_IS, JOINT_LEAVES_OUT, JOINT_UNIT_LABELS, loadStated, positionOf, stateLoadSaid, stateOf,
   type JointBasis, type JointReport, type JointState, type JointTable,
 } from "@/lib/joint";
 import type { JointQuestion, JointSaid } from "@/lib/joint-chat";
@@ -43,6 +43,7 @@ export function JointSketch({ joint, report, tall = 1, testId = "joint-sketch" }
   const lengths = steps.length <= 6 && steps.every((s) => X(s.length) - X(0) > 34);
   const glue = joint.adhesives.length === 1 && typeof joint.adhesives[0].thickness === "number" ? `adhesive ${shown(joint.adhesives[0].thickness, 6)} ${unit.length}` : `${joint.adhesives.length} adhesives, each on its own`;
   const beside = R + 13 + glue.length * 6.4 <= W; // else under the plate's end, clear of it
+  if (isDouble(joint)) return <div className="ac-plot" ref={box}><DoubleSketch {...{ joint, report, steps, W, H, L, R, X, starts, tail, deep, total, glue, testId, lengths }} /></div>;
   return (
     <div className="ac-plot" ref={box}>
       <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} role="img" data-testid={testId}
@@ -61,6 +62,52 @@ export function JointSketch({ joint, report, tall = 1, testId = "joint-sketch" }
         {shear ? <text x={W - 6} y={14} textAnchor="end">in-plane shear {shown(Math.abs(shear))}</text> : null}
       </svg>
     </div>
+  );
+}
+
+/** A double lap as it was read: the part in the middle, one of the other on each of its faces with a bond between them, and the load on the
+ * one end against its two shares on the other (the engine's `load_each`). */
+function DoubleSketch({ joint, report, steps, W, H, L, R, X, starts, tail, deep, total, glue, testId, lengths }: { joint: JointTable; report: JointReport; steps: Whole[]; W: number; H: number; L: number; R: number;
+  X: (x: number) => number; starts: number[]; tail: number; deep: number; total: number; glue: string; testId: string; lengths: boolean }) {
+  const unit = JOINT_UNIT_LABELS[joint.units], one = steps.length === 1, C = deep + 36, G = 4, inside = joint.middle === "load_in";
+  const mid = (s: Whole) => (inside ? s.load_in_thickness : s.load_out_thickness), out = (s: Whole) => (inside ? s.load_out_thickness : s.load_in_thickness);
+  const per = deep / Math.max(...steps.map((s) => mid(s) / 2 + out(s))), M = (s: Whole) => Math.max(3, (mid(s) / 2) * per), O = (s: Whole) => Math.max(5, out(s) * per);
+  const inner = report.adherends[inside ? "load_in" : "load_out"] ?? "middle part", outer = report.adherends[inside ? "load_out" : "load_in"] ?? "outer part";
+  const load = joint.applied?.load, pull = load === undefined || load >= 0, shear = joint.applied?.shear;
+  // the load-in part runs on past the bond at its start, the load-out one at its end
+  const run = (loadIn: boolean, k: number): [number, number] => [loadIn && !k ? L - tail : X(starts[k]), !loadIn && k === steps.length - 1 ? R + tail : X(starts[k] + steps[k].length)];
+  const strip = (loadIn: boolean, low: (s: Whole) => number, high: (s: Whole) => number) => { // the way along one face and back along the other
+    const go = steps.flatMap((s, k) => run(loadIn, k).map((x): [number, number] => [x, high(s)])), back = steps.flatMap((s, k) => run(loadIn, k).map((x): [number, number] => [x, low(s)])).reverse();
+    return `M${[...go, ...back].map(([x, y]) => `${x.toFixed(1)} ${y.toFixed(1)}`).join("L")}Z`;
+  };
+  const arrow = (x: number, y: number, way: 1 | -1) => <path key={`${x}${y}`} d={`M${x} ${y}h${way * 26}m${way * -7} -4l${way * 7} 4l${way * -7} 4`} className="ac-arrow" />;
+  const left = pull ? L - tail - 6 : L - tail - 32, right = pull ? R + tail + 6 : R + tail + 32, atStart = steps[0], atEnd = steps[steps.length - 1];
+  const free = inside ? atEnd : atStart, away = C + M(free) + G + O(free) / 2, near = 2 * C - away, outX = inside ? right : left, inX = inside ? left : right, wayIn = (inside === pull ? -1 : 1) as 1 | -1;
+  const label = (name: string, t: number) => `${name}${one ? ` ${shown(t, 6)} ${unit.length}` : ""}`, room = R - L + tail - 14;
+  const deepest = Math.max(...steps.map((s) => M(s) + G + O(s))), fits = Math.min(...steps.map((s) => Math.min(2 * M(s), O(s)))) >= 15, dark = inside ? "#0d0d0d" : "#fff", light = inside ? "#fff" : "#0d0d0d";
+  const outMid = ((inside ? L : L - tail) + (inside ? R + tail : R)) / 2, inMid = ((inside ? L - tail : L) + (inside ? R : R + tail)) / 2;
+  return (
+    <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} role="img" data-testid={testId} data-double="true"
+      aria-label={`How the joint was read, from its side: a double lap, ${inner} between two of ${outer}, bonded over ${shown(total)} ${unit.length} on both faces${one ? "" : ` in ${steps.length} steps`}`}>
+      <path d={strip(inside, (s) => C - M(s), (s) => C + M(s))} fill={inside ? LOAD_IN : LOAD_OUT} data-part="middle" />
+      {([1, -1] as const).map((up) => <g key={up}>
+        <path d={strip(!inside, (s) => C + up * (M(s) + G), (s) => C + up * (M(s) + G + O(s)))} fill={inside ? LOAD_OUT : LOAD_IN} data-part="outer" />
+        {steps.map((s, k) => <rect key={k} x={X(starts[k])} width={X(starts[k] + s.length) - X(starts[k])} y={up > 0 ? C + M(s) : C - M(s) - G} height={G} fill={GLUE} />)}
+      </g>)}
+      {load ? <>{arrow(inX, C, wayIn)}{arrow(outX, near, -wayIn as 1 | -1)}{arrow(outX, away, -wayIn as 1 | -1)}
+        <text x={inside ? L - tail - 19 : R + tail + 19} y={C + 20} textAnchor="middle">{shown(Math.abs(load))}</text>
+        {typeof report.load_each === "number" ? <text x={inside ? Math.min(R + tail + 19, W - 30) : Math.max(L - tail - 19, 30)} y={C + 4} textAnchor="middle">{shown(Math.abs(report.load_each))} each</text> : null}</> : null}
+      {fits ? <><text x={inMid} y={C + 4} textAnchor="middle" style={{ fill: light }}>{words(label(inner, mid(steps[0])), room)}</text>
+        {[near, away].map((y) => <text key={y} x={outMid} y={y + 4} textAnchor="middle" style={{ fill: dark }}>{words(label(outer, out(steps[0])), room)}</text>)}</>
+        : <><text x={inside ? L : L - tail} y={C - deepest - 12} className="ac-strong">{words(label(`two of ${outer}`, out(steps[0])), R - L + tail)}</text>
+          <text x={inside ? L - tail : R + tail} y={C + deepest + 18} textAnchor={inside ? "start" : "end"} className="ac-strong">{words(label(inner, mid(steps[0])), R - L + tail)}</text></>}
+      <path d={`M${R - 8} ${C - M(atEnd) - G / 2}L${R + 6} ${C - deepest - 8}`} stroke={GLUE} />
+      <text x={Math.min(R + 8, W - glue.length * 6.4)} y={C - deepest - 12}>{glue}</text>
+      {steps.map((s, k) => <path key={k} d={`M${X(starts[k]).toFixed(1)} ${H - 41}v10M${X(starts[k] + s.length).toFixed(1)} ${H - 41}v10M${X(starts[k]).toFixed(1)} ${H - 36}H${X(starts[k] + s.length).toFixed(1)}`} className="ac-size" />)}
+      {lengths && !one ? steps.map((s, k) => <text key={k} x={X(starts[k] + s.length / 2)} y={H - 18} textAnchor="middle">{shown(s.length, 6)}</text>) : null}
+      <text x={(L + R) / 2} y={H - (lengths && !one ? 3 : 16)} textAnchor="middle" className="ac-strong">{one ? `overlap ${shown(total)} ${unit.length}` : `${steps.length} steps, ${shown(total)} ${unit.length} in all`}</text>
+      {shear ? <text x={W - 6} y={14} textAnchor="end">in-plane shear {shown(Math.abs(shear))}</text> : null}
+    </svg>
   );
 }
 
@@ -91,7 +138,7 @@ export function BondShear({ worked, basis, strain = false, parts = false, tall, 
     <CardPlot testId={testId} tall={tall} series={series} bounds={boundsOf(state)} unit={strain ? "" : stress} across={`${length} along the bond`} position={(x) => x + positionOf(state.boundaries[0]) - state.boundaries[0].x}
       alt={`The adhesive's shear ${strain ? "strain" : `stress in ${stress}`} along the bond, ${basisWords(basis, several, adhesiveName(found[0].a, found[0].i), report)}`}
       limit={!strain && !several && typeof strength === "number" ? { value: strength, label: `adhesive yields, ${shown(strength, 6)} ${stress}` } : null}
-      marks={at.map((p) => ({ x: p.x, y: p.y, text: shown(Math.abs(p.y)) }))} zones={several && !parts ? [] : found.flatMap((s) => (s.state.yielded ?? []).map((z) => ({ from: z.from, to: z.to, color: CATEGORICAL[s.i % CATEGORICAL.length] })))} />
+      marks={at.map((p) => ({ x: p.x, y: p.y, text: shown(Math.abs(p.y), p === least ? 3 : undefined) }))} zones={several && !parts ? [] : found.flatMap((s) => (s.state.yielded ?? []).map((z) => ({ from: z.from, to: z.to, color: CATEGORICAL[s.i % CATEGORICAL.length] })))} />
   );
 }
 
@@ -151,6 +198,6 @@ export function JointAnswerCard({ worked, answers, prose, read = [], old, action
       jointValuesFold(joint, worked.engine_version, read),
       ...(report.adhesives.some((_, i) => jointWorking(report, basis, i)) ? [{ title: "Steps", testId: "joint-card-fold-steps", body: <Working report={report} basis={basis} /> }] : []),
       ...(answers.some((a) => a.said.asks === "stations" || a.form === "curve") ? [{ title: "Every value along the bond", testId: "joint-card-fold-stations", body: <StationsTable report={report} basis={basis} /> }] : []),
-      { title: "Assumptions", testId: "joint-card-fold-assumptions", body: <><p>{JOINT_IS}</p><p>Not in it:</p><ul>{JOINT_LEAVES_OUT.map((line) => <li key={line}>{line}</li>)}</ul></> }]} />
+      { title: "Assumptions", testId: "joint-card-fold-assumptions", body: <><p>{JOINT_IS}</p>{wholeSaid(report) ? <p>{wholeSaid(report)}</p> : null}<p>Not in it:</p><ul>{JOINT_LEAVES_OUT.map((line) => <li key={line}>{line}</li>)}</ul></> }]} />
   );
 }

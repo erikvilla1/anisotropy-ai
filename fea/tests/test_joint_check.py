@@ -145,3 +145,56 @@ def test_the_finest_mesh_is_kept_as_a_pictures_data_with_every_brick_placed_and_
     setup = view["setup"]
     assert setup["held"]["x"] == pytest.approx(view["xs"][-1]) and setup["pulled"]["x"] == pytest.approx(view["xs"][0])
     assert setup["pulled"]["traction"] == pytest.approx(report["load"] / TABLE["steps"][0]["load_in_thickness"])
+
+
+# A double lap stated whole (ADR-0231 amendment 6): a made-up plate of 4 mm stepped between two straps, the plate carrying the load out.
+DOUBLE = {"units": "mm-MPa", "middle": "load_out", "adherends": {"load_in": {"modulus": 60000}, "load_out": {"modulus": 105000}},
+          "steps": [{"length": 8, "load_in_thickness": 2.0, "load_out_thickness": 2.4}, {"length": 10, "load_in_thickness": 1.0, "load_out_thickness": 4.0}],
+          "adhesives": [{"shear_modulus": 800, "thickness": 0.2, "shear_strength": 24}], "applied": {"load": 400}}
+
+
+def turned(table: dict) -> dict:
+    """The same double lap written from its other end: the plate carries the load in."""
+    other = {"load_in": "load_out", "load_out": "load_in"}
+    return table | {"middle": other[table["middle"]], "adherends": {other[side]: row for side, row in table["adherends"].items()},
+                    "steps": [{"length": s["length"], "load_in_thickness": s["load_out_thickness"], "load_out_thickness": s["load_in_thickness"]} for s in reversed(table["steps"])]}
+
+
+@pytest.fixture(scope="module")
+def whole(tmp_path_factory):
+    return check(DOUBLE, 0, out=tmp_path_factory.mktemp("double"), meshes=3, **STATED | {"poisson_load_out": 0.25})
+
+
+@needs_ccx
+def test_a_double_lap_stated_whole_is_checked_as_its_half_with_every_load_the_whole_joints(whole, tmp_path):
+    half = {key: value for key, value in DOUBLE.items() if key != "middle"} | {
+        "steps": [step | {"load_out_thickness": step["load_out_thickness"] / 2} for step in DOUBLE["steps"]], "applied": {"load": 200}}
+    alone = check(half, 0, out=tmp_path, meshes=3, **STATED | {"poisson_load_out": 0.25})
+    assert (whole["middle"], whole["bonds"]) == ("load_out", 2) and whole["load"] == pytest.approx(400) and alone["load"] == pytest.approx(200)
+    assert whole["hand_assumptions"]["agrees"] and whole["hand_assumptions"]["stations"] == alone["hand_assumptions"]["stations"]
+    assert [f["solid"] for f in whole["hand_assumptions"]["forces"]] == pytest.approx([2 * f["solid"] for f in alone["hand_assumptions"]["forces"]])
+    assert whole["solid"]["along"] == alone["solid"]["along"] and whole["beside"] == alone["beside"]
+    assert whole["view"]["mirrored"] is True and "mirrored" not in alone["view"]
+    # and the hand answer beside it is the one the joint's own report gives
+    stations = joint_report(joint_from_dict(DOUBLE | {"stations": {"divisions": PARTS}}))["adhesives"][0]["at_load"]["stations"]
+    assert [place["hand"] for place in whole["beside"]["places"]] == pytest.approx([s["shear"] for s in stations])
+
+
+@needs_ccx
+def test_a_double_lap_whose_middle_carries_the_load_in_is_the_same_joint_from_its_other_end(whole, tmp_path):
+    other = check(turned(DOUBLE), 0, out=tmp_path, meshes=3, **STATED | {"poisson_load_in": 0.25})
+    assert other["hand_assumptions"]["agrees"] and other["middle"] == "load_in"
+    there, here = whole["solid"]["along"], other["solid"]["along"][::-1]
+    assert [c["shear"] for c in here] == pytest.approx([c["shear"] for c in there], rel=1e-9) and [c["peel"] for c in here] == pytest.approx([c["peel"] for c in there], rel=1e-9)
+    assert [c["x"] for c in here] == pytest.approx([18 - c["x"] for c in there]) and [c["step"] for c in here] == [3 - c["step"] for c in there]
+    assert other["beside"]["largest_difference"] == pytest.approx(whole["beside"]["largest_difference"])
+    view, first = other["view"], whole["view"]
+    parts, others = ({part["region"]: part for part in each["parts"]} for each in (view, first))
+    # the plate in the middle is the load-in adherend, its middle plane at height 0, and it is the end held
+    assert {parts["load_in"]["cells"][n + 2] for n in range(0, len(parts["load_in"]["cells"]), 3)} >= {0} and len(parts["load_in"]["cells"]) == len(others["load_out"]["cells"])
+    assert view["xs"] == pytest.approx([18 - x for x in first["xs"][::-1]], abs=1e-5) and view["zs"] == first["zs"]
+    assert (view["setup"]["held"]["region"], view["setup"]["pulled"]["region"]) == ("load_in", "load_out") and view["setup"]["held"]["x"] == pytest.approx(view["xs"][0])
+    assert view["setup"]["pulled"]["traction"] == pytest.approx(first["setup"]["pulled"]["traction"]) and view["setup"]["pulled"]["x"] == pytest.approx(view["xs"][-1])
+    cells = lambda part: sorted(zip(part["cells"][0::3], part["cells"][1::3], part["cells"][2::3], part["shear"], strict=True))  # noqa: E731
+    last = len(view["xs"]) - 2
+    assert cells(parts["adhesive"]) == cells(others["adhesive"] | {"cells": [last - n if k % 3 == 0 else n for k, n in enumerate(others["adhesive"]["cells"])]})

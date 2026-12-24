@@ -82,3 +82,26 @@ The joint's page and the patch's two pages are in it. The other pages keep layou
 **Consequences.** What an answer leaves out is no longer the first thing on the joint's page. It is said in one line beside the values and in full first under Details.
 
 **Evidence.** Pictures beside the mockup at 1440 x 900, 1568 x 717 and 390 x 844, with every difference written down, are kept with the project. `tests/browser/joint.spec.ts`, `repair.spec.ts`, `cad-repair.spec.ts`, `conversation.spec.ts`.
+
+## Amendment 3, 2026-12-23 (the other pages in the one frame, and the floating panels removed; not yet confirmed by the founder)
+
+**Context.** After amendment 2 the coupon, the plate, the coupon's and the wing's CAD pages, the wing, the laminate and the part from a file still had looks of their own: panels floating over the model, three columns under a site header, or the first docked look.
+
+**Options.**
+- *The floating layout.* (1) Keep it beside the docked one. Rejected: two layouts in one component, and no page uses the first. (2) Remove it (chosen): the icon rail, its tabs and the fold and show buttons of the chat go with it.
+- *The tree after a run.* (1) Close it, as layout D did, because it lay over the model. Rejected: it no longer covers anything, and an engineer who has an answer changes a value next. (2) Leave it open on a wide screen; on a phone the first results still take its place (chosen).
+- *What the band's graph shows on each page.* (1) Leave the band to the numbers. Rejected: the graph beside the answer is what the mockup has. (2) Draw what is already in the answer: the largest stress in each ply for a coupon, a plate and a laminate, the strength used in each wall for a part, the lowest margin along the span for a wing (chosen). Each number is the answer's own, or one over its strength ratio.
+- *The laminate's page.* (1) Leave it in three columns, since it has no finite element model. Rejected: it was the last page with the site's header and boxes. (2) The same frame, its view called Laminate beside Chat, since it has no CAD and no FEA (chosen).
+
+**Decision.**
+- Every workspace page is drawn by `canvas-shell.tsx` and `app/workspace/frame.css`. The property `layout` and `components/workspace/shell.tsx` are gone.
+- What an area shows is chosen over the model: short buttons for what is used all the time, and one menu, More, for the rest (`stage-tools.tsx`). The key is under them.
+- The graphs are one component, bars from a line at zero (`band-bars.tsx`), and for the wing its own lines.
+- A wing's part is picked from one list instead of a button for each. A laminate's result units are over its stack. A part's study keeps its parameters over the model's right.
+- The laminate's page draws nothing until the browser's kept problem is read, as the FEA section does.
+
+This replaces what [ADR-0134](ADR-0134-the-fea-workspace-is-the-model-across-the-window-with-the-chat-full-height-on-the-right-and-a-results-card-under-the-model.md) (layout D), [ADR-0062](ADR-0062-the-chat-becomes-a-workspace-product-a-solver-independent-project-three-columns-one-panel-per-step-the-assistant-beside-it.md) (three columns, for the laminate), [ADR-0111](ADR-0111-the-fea-workspace-sets-a-model-up-in-a-model-tree-on-the-left-in-the-words-of-any-finite-element-program-and-the-chat-changes-the-same-tabs.md) amendment 3 (the icon rail), [ADR-0162](ADR-0162-the-wings-stage-is-the-wing-in-3d-its-boxs-walls-coloured-station-by-station-from-the-engines-lowest-ply-margins-a-part-clicked-named-with-its-own-values-and-the-drawings-one-tap-away.md) and [ADR-0223](ADR-0223-a-parts-solve-writes-its-values-by-element-and-node-beside-its-answer-their-largest-held-to-the-answers-own-and-the-parts-3d-view-colours-them-in-twelve-bands.md) say of where things are on the page. What each page can do is unchanged.
+
+**Consequences.** With the tree and the chat open the model has less width than under floating panels, and nothing but its tools and key over it; either can be hidden. A long answer scrolls inside its band.
+
+**Evidence.** Pictures of every page at 1440 x 900, 1568 x 717 and 390 x 844 are kept with the project. `tests/band-bars.test.ts`; `tests/browser/studio.spec.ts`, `workspace.spec.ts`, `wing.spec.ts`, `cad.spec.ts`, `cad-wing.spec.ts`, `part.spec.ts`, `import.spec.ts`.

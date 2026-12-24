@@ -18,18 +18,17 @@ const API = /https?:\/\/[^/]+\/v1\//;
 const pickTest = (page: Page, test: string) => page.getByTestId("question-test").locator(`input[value="${test}"]`).check();
 const pickStandard = (page: Page, designation: string) => page.getByTestId("question-standard").locator(`input[value="${designation}"]`).check();
 const standardChoice = (page: Page, designation: string) => page.getByTestId("question-standard").locator(`input[value="${designation}"]`);
-/** The model tree's flyout, open: it closes once when a run's first results show (ADR-0111 amendment 3). */
+/** The model tree, open: on a wide screen it stays so when a run's first results show (ADR-0227 amendment 3). */
 async function openTree(page: Page) {
   const toggle = page.getByTestId("tree-toggle");
   if ((await toggle.getAttribute("aria-expanded")) !== "true") await toggle.click();
 }
-/** The model tree opened again once a run's first results have closed it (ADR-0111 amendment 3). */
-async function reopenTree(page: Page) {
+/** A run's first results are in, and the model tree is still open beside them (ADR-0227 amendment 3). */
+async function solvedBesideTree(page: Page) {
   await expect(page.getByTestId("results")).toBeVisible({ timeout: 30_000 });
-  await expect(page.getByTestId("tree-toggle")).toHaveAttribute("aria-expanded", "false");
-  await page.getByTestId("tree-toggle").click();
+  await expect(page.getByTestId("tree-toggle")).toHaveAttribute("aria-expanded", "true");
 }
-/** The View menu under the legend, open: what is shown, the contours, the colours, the deformation, the mesh lines, the lighting (ADR-0134). */
+/** The menu More over the model, open: what is shown, the contours, the colours, the deformation, the mesh lines, the lighting (ADR-0134). */
 async function openView(page: Page) {
   const menu = page.getByTestId("view-menu");
   if ((await menu.getAttribute("open")) === null) await menu.locator("summary").click();
@@ -808,7 +807,7 @@ test.describe("the model tree", () => {
     await page.getByTestId("build-button").click();
     await expect.poll(() => calls.solves.length).toBe(1);
     expect((calls.checks.at(-1) as { values: Record<string, unknown> }).values.element_size).toBe(4);
-    await reopenTree(page);
+    await solvedBesideTree(page);
     // a tab of the model lights its part on the model while it is open, and lists it in the words under the model
     const scene = page.getByTestId("studio-scene");
     const conditions = page.getByTestId("panel-conditions");
@@ -1147,7 +1146,7 @@ test.describe("the model tree", () => {
     await expect(page.getByTestId("job-message")).toHaveText("Nonlinear geometry: one solver gives this answer, checked against published large-deflection problems. No second solver checks it.");
     await expect(page.getByTestId("job-progress")).not.toContainText("Report");
     // the answer does not scale: a failure index at the applied load, never a multiple of it
-    await expect(page.getByTestId("answer-short")).toContainText("Failure index 0.1257");
+    await expect(page.getByTestId("answer-short")).toContainText(/Failure index\s*0\.1257/);
     await expect(page.getByTestId("answer-short-followed")).toContainText("largest displacement 1.855 mm against 3.633 mm linear");
     await page.screenshot({ path: ".local/website/screenshots/nonlinear-result.png" });
     await openDetails(page);
@@ -3156,7 +3155,6 @@ test("at phone width the card is one column before the results are in, a run und
   await page.getByTestId("build-button").click();
   await expect(page.getByTestId("job-progress")).toBeVisible({ timeout: 30_000 });
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.getByRole("button", { name: "Close the model tree" }).click(); // on a phone the tree covers the model until it is closed
   await page.getByTestId("sheet-card").click(); // under the model, the project's card and not the assistant
   await expect(page.getByTestId("job-progress")).toBeVisible();
   await expect(page.getByTestId("preview-card")).toBeVisible();
@@ -3181,10 +3179,8 @@ test("at phone width the card is one column before the results are in, a run und
         top: column.getBoundingClientRect().top, bottom: column.getBoundingClientRect().bottom })) };
   });
   expect(card.window).toBe(390);
-  expect(card.columns.map((column) => column.name)).toEqual(["cv-col cv-project", "cv-col cv-view cv-slot"]); // no answer yet
+  expect(card.columns.map((column) => column.name)).toEqual(["cv-col cv-said"]); // no answer yet, and the model's words are over the model
   for (const column of card.columns) expect(Math.abs(column.width - card.inside), column.name).toBeLessThanOrEqual(1); // each as wide as the card
-  expect(card.columns[1].left).toBe(card.columns[0].left);
-  expect(card.columns[1].top).toBeGreaterThanOrEqual(card.columns[0].bottom); // the model's words under the project, not beside it
   expect(card.wide).toEqual([]);
   expect(card.page).toBeLessThanOrEqual(390);
   expect(card.sheet).toBeLessThanOrEqual(390);
@@ -3289,7 +3285,7 @@ test("the chat solves a laminate problem with each value in its own unit, and sh
   await message.fill("[0/45/-45/90]s, 0.125 mm plies");
   await message.press("Enter");
   await expect(question).toHaveAttribute("data-step", "loads");
-  await expect(page.getByTestId("laminate-stack")).toContainText("8 plies"); // the stack is drawn as soon as the layup is given
+  await expect(page.getByTestId("laminate-count")).toHaveText("8 plies, bottom ply first"); // the stack is drawn as soon as the layup is given
   await page.locator("#lam-Nx").fill("100"); // on the Loads panel
   await page.getByLabel("Nx unit", { exact: true }).selectOption("N/mm"); // the system's unit is N/m; the typed value keeps its own
   await page.getByRole("button", { name: "Set the rest to zero", exact: true }).click();
@@ -3314,6 +3310,11 @@ test("the chat solves a laminate problem with each value in its own unit, and sh
   expect([sent.f12_star, sent.report_units]).toEqual([-0.5, "SI"]);
   expect(calls.checks).toHaveLength(0); // no coupon check: this is not a coupon
 
+  // the answer in short in the band under the stack, with the stress in each ply drawn; in full under Details (ADR-0227 amendment 3)
+  await expect(page.getByTestId("laminate-verdict")).toHaveText("Holds: the first ply fails at 3.207 times the loads.");
+  await expect(page.getByTestId("laminate-short")).toContainText("Ply 4 · 90°, Tsai-Wu");
+  await expect(page.getByTestId("laminate-plot").locator("[data-bar]")).toHaveCount(8);
+  await openDetails(page);
   const results = page.getByTestId("laminate-results");
   await expect(results).toHaveAttribute("data-units", "SI");
   await expect(page.getByTestId("lam-eps-x")).toHaveText("1719");
@@ -3652,7 +3653,9 @@ test("the laminate workspace never names its machinery, unsolved or solved, and 
   echo = true;
   await message.fill("solve"); // from the assistant after the rail's refusal: the rail shows one state, the answer's
   await message.press("Enter");
-  await expect(page.getByTestId("laminate-results")).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByTestId("laminate-verdict")).toBeVisible({ timeout: 15_000 });
+  await openDetails(page);
+  await expect(page.getByTestId("laminate-results")).toBeVisible();
   await expect(rail.getByRole("alert")).toHaveCount(0);
   await expect(rail.getByTestId("status")).toHaveText("Solved. Results are under the stack.");
   await expectNoBannedTerms(page, "laminate, solved");

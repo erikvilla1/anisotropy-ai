@@ -33,13 +33,11 @@ function RepairColumns({ apiBaseUrl }: { apiBaseUrl: string }) {
   return (
     // worked on every change, as the wing is: its steps stay open beside the drawings on a wide screen
     <CanvasShell
-      layout="docked"
       badge={!answer ? null : solved ? "Solved" : "Worked by hand"}
       foot={empty ? null : REPAIR_UNIT_WORDS[unitsOf(repair)]}
       note={answer ? `${solved ? "Worked by hand and as a solved slice." : "Worked by hand on every change."} ${keptWords}`.trim() : null}
       views={{ here: "fea", cad: href(REPAIR_CAD_HREF), current: id, apiBaseUrl }}
       results={answer !== null}
-      keepTree
       kind={`${workspace("fea").title} · ${feaKind("repair").title}`}
       title={<input type="text" aria-label="Repair name" value={typeof repair.title === "string" ? repair.title : ""} placeholder="Untitled repair" onChange={(e) => setValue("title", e.target.value)} data-testid="project-name" />}
       status={<RepairStatus />}

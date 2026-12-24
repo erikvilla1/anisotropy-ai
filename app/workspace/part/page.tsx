@@ -3,6 +3,7 @@ import { PartWorkspace } from "@/components/workspace/part-workspace";
 import "../../studio/studio.css";
 import "../workspace.css";
 import "../canvas.css";
+import "../answer-card.css";
 import "../frame.css";
 
 export const metadata: Metadata = {
