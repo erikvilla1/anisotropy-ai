@@ -14,7 +14,7 @@ export type Box = { x: number; y: number; w: number; h: number };
 const meet = (a: Box, b: Box, gap = 4): boolean => a.x < b.x + b.w + gap && b.x < a.x + a.w + gap && a.y < b.y + b.h + gap && b.y < a.y + a.h + gap;
 
 /** Where each label's box goes, in pixels: the first place round its point that is inside `room` and clear of the labels already placed and of
- * every point; where none is, the first of them brought inside the room. The labels are placed in the order given, so the first keeps its
+ * every point; where none is, the one that lies least on them, or the first brought inside the room. The labels are placed in the order given, so the first keeps its
  * place while the model turns, and two whose lines would cross take each other's place. `over` is what already lies over the model. */
 export function placeLabels(labels: readonly { x: number; y: number; w: number; h: number; lead: boolean }[], room: Box, over: readonly Box[] = []): Box[] {
   const taken: Box[] = [...over], points = labels.map((l) => ({ x: l.x - 6, y: l.y - 6, w: 12, h: 12 }));
@@ -24,9 +24,11 @@ export function placeLabels(labels: readonly { x: number; y: number; w: number; 
     const near: Box[] = [];
     if (lead) {
       for (const d of [30, 54, 84, 118, 160]) for (const [sx, sy] of [[1, -1], [-1, -1], [1, 1], [-1, 1]]) near.push({ x: sx > 0 ? x + 0.6 * d : x - 0.6 * d - w, y: sy > 0 ? y + d : y - d - h, w, h });
-    } else for (const [dx, dy] of [[-w / 2, 10], [10, -h / 2], [-w - 10, -h / 2], [-w / 2, -h - 10], [-w / 2, 34], [-w / 2, -h - 34]]) near.push({ x: x + dx, y: y + dy, w, h });
+    } else for (const [dx, dy] of [[-w / 2, 10], [10, -h / 2], [-w - 10, -h / 2], [-w / 2, -h - 10], [-w / 2, 34], [-w / 2, -h - 34], [24, 24], [-w - 24, 24], [24, -h - 24], [-w - 24, -h - 24], [-w / 2, 62], [44, -h / 2], [-w - 44, -h / 2], [-w / 2, -h - 62]]) near.push({ x: x + dx, y: y + dy, w, h });
     const clear = (b: Box) => inside(b) && !taken.some((t) => meet(b, t)) && !points.some((p) => meet(b, p, 0));
-    const box = near.find(clear) ?? near.find((b) => inside(b) && !taken.some((t) => meet(b, t)))
+    const lies = (b: Box) => taken.reduce((sum, t) => sum + Math.max(0, Math.min(b.x + b.w, t.x + t.w) - Math.max(b.x, t.x)) * Math.max(0, Math.min(b.y + b.h, t.y + t.h) - Math.max(b.y, t.y)), 0);
+    const within = near.filter(inside), least = within.length ? within.reduce((best, b) => (lies(b) < lies(best) ? b : best)) : null;
+    const box = near.find(clear) ?? near.find((b) => inside(b) && !taken.some((t) => meet(b, t))) ?? least
       ?? { ...near[0], x: held(near[0].x, room.x, room.w, w), y: held(near[0].y, room.y, room.h, h) };
     taken.push(box);
     return box;

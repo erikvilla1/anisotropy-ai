@@ -88,12 +88,25 @@ export function StageMenu({ label, name, groups, children, testId, end = false }
   );
 }
 
+/** A button over the model that turns one thing on or off by itself, as Pull apart does. */
+export function StageToggle({ on, onToggle, children, title, testId }: { on: boolean; onToggle: () => void; children: ReactNode; title?: string; testId?: string }) {
+  return <button type="button" className="st-menu-button st-toggle" aria-pressed={on} onClick={onToggle} title={title} data-testid={testId}>{children}</button>;
+}
+
 /** Where a model is looked at from, `n` counting the times it was asked, so the same choice frames the model again. */
 export type Look<View extends string = "home" | "top"> = { view: View; n: number };
 
-/** The camera's buttons of a drawing that is only looked at: from its corner, or straight from above. */
+/** The names of the views, the same over every model. */
+export const VIEW_WORDS = { home: "Isometric", section: "Front", top: "Top", peak: "Close-up on the peak" } as const;
+
+/** The View button: where the model is looked at from. */
+export function ViewButton<View extends string>({ views, onLook, testId = "menu-view", names }: { views: readonly View[]; onLook: (view: View) => void; testId?: string; /** the views named otherwise here, and their marks for a test */ names?: Partial<Record<View, { label?: string; title?: string; testId?: string }>> }) {
+  return <StageMenu label="View" testId={testId} groups={[{ items: views.map((id) => ({ id, label: names?.[id]?.label ?? VIEW_WORDS[id as keyof typeof VIEW_WORDS] ?? id, title: names?.[id]?.title, testId: names?.[id]?.testId, onPick: () => onLook(id) })) }]} />;
+}
+
+/** The View button of a drawing that is only looked at: from its corner, or straight from above. */
 export function LookFrom({ setLook }: { setLook: (next: (look: Look) => Look) => void }) {
-  return <ToolGroup label="Look from" value={null} onPick={(view: Look["view"]) => setLook((l) => ({ view, n: l.n + 1 }))} items={[{ id: "home", label: "Iso", title: "The whole part" }, { id: "top", label: "Top", title: "Straight from above" }]} />;
+  return <ViewButton views={["home", "top"] as const} onLook={(view) => setLook((l) => ({ view, n: l.n + 1 }))} names={{ home: { title: "The whole part" }, top: { title: "Straight from above" } }} />;
 }
 
 /** How the model is moved, at the foot of its area. */

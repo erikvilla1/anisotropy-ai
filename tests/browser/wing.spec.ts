@@ -122,7 +122,7 @@ test("a new wing opens on the example and shows the engine's answer, drawings an
   await expect(page.getByTestId("wing-model")).toBeVisible();
   await expect(page.getByTestId("wing-spot")).toHaveText("Lowest margin +0.061");
   await expect(page.getByTestId("wing-legend")).toContainText("Strength used at ultimate load");
-  await page.getByTestId("wing-show-charts").click();
+  await fromMenu(page, "more", "Drawings");
   await expect(page.getByTestId("wing-model")).toHaveCount(0);
   await expect(page.getByTestId("wing-planform")).toBeVisible();
   await expect(page.getByTestId("wing-section")).toBeVisible();
@@ -135,9 +135,21 @@ test("a new wing opens on the example and shows the engine's answer, drawings an
   await expect(page.getByTestId("wing-status")).toHaveText("Worked 34 cases in 0.050 s.");
   await expect(page.getByTestId("wing-not-run")).toHaveCount(0);
   // another case redraws the views from its own row of the answer
-  await page.getByTestId("wing-case").selectOption({ label: "8 Negative high angle of attack, 0 m" });
+  await fromMenu(page, "result", "8 Negative high angle of attack, 0 m");
   await expect(page.getByTestId("wing-views-note")).toContainText("Case 8, Negative high angle of attack");
 });
+
+/** A line of one of the menus over the wing (ADR-0227 amendment 4); a list of things shown or not stays open until it is closed. */
+async function fromMenu(page: Page, menu: "result" | "layers" | "view" | "more", line: string): Promise<void> {
+  await page.getByTestId(`wing-menu-${menu}`).click();
+  await page.locator(".st-menu-list").getByText(line, { exact: true }).click();
+  await page.keyboard.press("Escape");
+}
+async function pickPart(page: Page, name: string): Promise<void> {
+  await page.getByTestId("wing-menu-more").click();
+  await page.getByTestId("wing-part-pick").selectOption(name);
+  await page.keyboard.press("Escape");
+}
 
 /** The middle of the part of the window the model is framed in (ADR-0134 amendment 1): where the camera puts the middle of the wing. */
 async function framedMiddle(page: Page): Promise<{ x: number; y: number }> {
@@ -170,21 +182,20 @@ test("the wing in 3D: a part clicked names its own station's lowest ply margin a
   await expect(part).toContainText("Along the span its lowest is +0.061, at the root, in case 6, Positive high angle of attack, at 0 m.");
   await expect(model).toHaveAttribute("data-picked", "upper skin");
   // a wall picked from the list over the model says its lowest along the span: the spar's is the report's spar check
-  await page.getByTestId("wing-part-pick").selectOption("front web");
+  await pickPart(page, "front web");
   await expect(part.getByTestId("wing-part-title")).toHaveText("Front spar web");
   const spar = ANSWER.report.cases[5].checks["spar plies"];
   await expect(part).toContainText(`Along the span its lowest is ${marginText(spar.margin_ultimate)}, at the root, in case 6, Positive high angle of attack, at 0 m.`);
   // the governing case's deformed shape at true scale, from the report's own tip values
-  await page.getByTestId("wing-deformed").click();
+  await fromMenu(page, "layers", "Bent shape");
   await expect(model).toHaveAttribute("data-shape", "6");
   const six = ANSWER.report.cases[5];
   await expect(page.getByTestId("wing-shape-words")).toHaveText(`Case 6 at true scale: the tip rises ${Number(six.tip_deflection.toPrecision(4))} mm and twists ${Number(six.tip_twist.toPrecision(3))}° nose up.`);
-  await page.getByTestId("wing-case").selectOption({ label: "8 Negative high angle of attack, 0 m" });
+  await fromMenu(page, "result", "8 Negative high angle of attack, 0 m");
   await expect(model).toHaveAttribute("data-shape", "8");
   await expect(page.getByTestId("wing-shape-words")).toContainText("Case 8 at true scale: the tip drops");
-  await page.getByTestId("wing-inside").click();
+  await fromMenu(page, "layers", "See inside");
   await expect(model).toHaveAttribute("data-inside", "true");
-  await expect(page.getByTestId("wing-inside")).toHaveAttribute("aria-pressed", "true");
   await page.getByTestId("wing-part-close").click();
   await expect(part).toHaveCount(0);
   await expect(model).toHaveAttribute("data-picked", "");
@@ -229,7 +240,7 @@ test("an answer that names a part marks it on the 3D wing, and a part clicked be
   await expect(model).toHaveAttribute("data-inside", "false");
 
   // a part asked about from the model: its own numbers in the chat, and the questions after it are about it until it is cleared
-  await page.getByTestId("wing-part-pick").selectOption("front web");
+  await pickPart(page, "front web");
   await expect(part.getByTestId("wing-part-title")).toHaveText("Front spar web");
   await part.getByTestId("wing-part-ask").click();
   await expect(chat.getByTestId("chat-subject")).toContainText("About: Front spar web");
@@ -293,7 +304,7 @@ test("a change is worked once the typing settles, a value that is not a number i
   // the frames drawn as the page settles would stretch the gap between two keystrokes past the time the typing takes to settle
   // (ADR-0162, ADR-0158)
   await expect(page.getByTestId("wing-model")).toHaveAttribute("data-drawn", "true");
-  await page.getByTestId("wing-show-charts").click();
+  await fromMenu(page, "more", "Drawings");
   const before = sent.length;
   // the shape is CAD's (ADR-0156); every other value of the wing is typed here
   const weight = page.getByLabel("Gross weight");
@@ -327,6 +338,7 @@ test("the wing saves as a wing file and a wing file opens through the engine", a
   await page.goto("/workspace/wing");
   await expect(page.getByTestId("card-verdict")).toBeVisible();
   const download = page.waitForEvent("download");
+  await page.getByTestId("panel-wing").locator("> summary").click(); // folded at rest
   await page.getByTestId("wing-save").click();
   const file = await download;
   expect(file.suggestedFilename()).toBe("example-straight-wing.toml");
@@ -543,7 +555,7 @@ test("spar caps are added over the webs, a zone along the span changes their pli
   await expect(caps.getByTestId("wing-rule-cap-at-40-drop_ratio")).toContainText("7.32 mm of run-out at 20 to 1");
   await expect(caps.getByTestId("wing-rule-cap-at-40-drop_cover")).toContainText("The outside ply runs on");
   await expect(page.getByTestId("wing-rules-skin").locator("li")).toHaveCount(4); // the skin itself does not change
-  await page.getByTestId("wing-show-charts").click();
+  await fromMenu(page, "more", "Drawings");
   await expect(page.getByTestId("wing-section").getByTestId("wing-cap-upper-front-spar-cap")).toBeAttached();
   await expect(page.getByTestId("wing-planform").locator("line.wing-change")).toHaveCount(1);
   await expect(page.getByTestId("wing-design")).toContainText("spar caps 1.13");

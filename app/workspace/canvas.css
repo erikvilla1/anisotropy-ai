@@ -247,9 +247,6 @@
 /* The wing in 3D (ADR-0162): across the whole window like every scene, its key and View menu in the card, a clicked part's numbers over it */
 .cv-stage .wing-model-stage { position: absolute; inset: 0; display: block; }
 .cv-stage .wing-model { position: absolute; inset: 0; }
-.wing-spot { position: absolute; top: 0; left: 0; z-index: 2; pointer-events: none; }
-.wing-spot span { display: block; transform: translate(12px, -50%); padding: 4px 9px; border: 1px solid rgba(245, 165, 36, 0.55); border-radius: 8px; background: rgba(20, 20, 23, 0.92); color: #ededee;
-  font-size: 12px; font-weight: 500; white-space: nowrap; }
 /* the repair in 3D (ADR-0158): the peak peel's words in the point clicked's blue, under its mark so the two peaks' words do not meet */
 .repair-spot-peel span { transform: translate(12px, 40%); border-color: rgba(147, 197, 253, 0.55); }
 .wing-card-views .wing-used-legend { margin-top: 0; }
@@ -436,21 +433,7 @@
    replaced on the repair page, and the site's tables two columns wide */
 .part-ring-note { display: flex; align-items: center; gap: 7px; margin: 6px 0 0; white-space: normal; }
 .part-ring-swatch { flex: none; width: 10px; height: 10px; border: 1.5px solid #f4f4f5; border-radius: 50%; }
-.part-spot[data-side="left"] span { transform: translate(calc(-100% - 12px), -50%); } /* past the middle, its words to the left of the mark */
-/* a solve's values by element (ADR-0223): the Display menu, the mesh edges' switch and the twelve bands' legend over the view, top left of
-   the part of the window left clear, as the mockup and Abaqus place them; the probe beside the pointer; the mark's words in white */
-.part-field-tools { display: flex; align-items: center; gap: 6px; }
-.part-field-menu { position: relative; }
-.part-field-pill { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border: 1px solid var(--line); border-radius: 8px;
-  background: rgba(20, 20, 22, 0.86); color: var(--text); font-size: 12.5px; cursor: pointer; }
-.part-field-pill:hover { background: rgba(32, 32, 35, 0.92); }
-.part-field-pill-k { color: var(--muted); }
-.part-field-menu-list { position: absolute; top: 32px; left: 0; z-index: 5; min-width: 190px; padding: 4px; border: 1px solid var(--line); border-radius: 8px;
-  background: #181818; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4); }
-.part-field-menu-item { display: flex; align-items: center; gap: 6px; width: 100%; padding: 6px 8px; border: 0; border-radius: 5px; background: none;
-  color: var(--text); font-size: 12.5px; text-align: left; cursor: pointer; }
-.part-field-menu-item:hover { background: var(--cv-soft-2); }
-.part-field-tick { display: inline-grid; place-items: center; width: 14px; }
+/* a solve's values by element (ADR-0223): the twelve bands' legend and the probe beside the pointer */
 .part-field-legend { padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: rgba(18, 18, 20, 0.94); }
 .part-field-legend-t { margin-bottom: 6px; font-size: 12px; font-weight: 500; color: var(--text); }
 .part-field-legend-b { display: flex; gap: 6px; }
@@ -466,14 +449,6 @@
 .part-field-probe { position: absolute; z-index: 4; padding: 6px 9px; border: 1px solid var(--line); border-radius: 7px; background: rgba(14, 14, 16, 0.94);
   font-size: 12px; line-height: 1.5; white-space: nowrap; pointer-events: none; font-variant-numeric: tabular-nums; }
 .part-field-probe-head { color: var(--muted); }
-.part-field-mark span { border-color: rgba(255, 255, 255, 0.45); transform: translate(-10px, calc(-100% - 10px)); } /* above its mark, off the colours beside it */
-.part-field-mark[data-side="left"] span { transform: translate(calc(-100% + 10px), calc(-100% - 10px)); }
-/* with the values by element shown, where it fails first and the largest fibre stress are said one above and one below their marks
-   (the higher mark's above), so neither lies on the other */
-.part-model .part-spot[data-place="above"] span { transform: translate(-10px, calc(-100% - 10px)); }
-.part-model .part-spot[data-place="above"][data-side="left"] span { transform: translate(calc(-100% + 10px), calc(-100% - 10px)); }
-.part-model .part-spot[data-place="below"] span { transform: translate(-10px, 10px); }
-.part-model .part-spot[data-place="below"][data-side="left"] span { transform: translate(calc(-100% + 10px), 10px); }
 .part-field-key .cv-legend-note { white-space: normal; }
 .part-repair-rows div { grid-template-columns: 124px minmax(0, 1fr); }
 .part-repair-answer > p { margin: 4px 0 0; }
@@ -569,10 +544,6 @@
   .agent-report table, .agent-report figure, .agent-report-verdict, .agent-report tr, .agent-report-stated li { break-inside: avoid; }
   .agent-report-equation .katex-display { overflow: visible; }
 }
-/* the largest fibre stress (ADR-0172 amendment 9): blue, apart from the amber of where it fails first, its words under its mark so the two
- * labels do not cover each other when the marks are near */
-.part-peak span { border-color: rgba(124, 183, 255, 0.6); transform: translate(12px, 75%); }
-.part-peak[data-side="left"] span { transform: translate(calc(-100% - 12px), 75%); }
 /* a study of a size (ADR-0224): in the answer's place, a button for each size with its result's dot, the picked size's numbers and Take;
    in the details, the table and mass against the size, the picked size marked in both; the form a study is started by hand with. The
    dots: green passes, hollow fails a rule, grey not drawn or not solved, the card verdict's own tones */

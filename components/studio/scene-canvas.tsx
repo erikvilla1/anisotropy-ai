@@ -11,7 +11,9 @@ import { PRESENTATION_MATERIAL, PresentationLighting } from "./scene-lighting";
 import { WebGLMissing, webglAvailable } from "./webgl-missing";
 import { FitCamera } from "./fit-camera";
 import { Slot, useCanvasSlots } from "@/components/workspace/canvas-slots";
-import { ToolGroup, ToolToggles } from "@/components/workspace/stage-tools";
+import { ModelLabels, ModelLabelsSync } from "@/components/workspace/model-labels";
+import { StageMenu, ViewButton } from "@/components/workspace/stage-tools";
+import type { ModelLabel, ModelMarksDrawn, Place } from "@/lib/model-labels";
 
 /** A field on the plate (ADR-0063): the package's values, one per node (smooth) or per element (flat), and the scale that colours them. */
 export type SceneField = { by: "node" | "element"; values: (number | null)[]; scale: FieldScale;
@@ -41,6 +43,9 @@ export type SceneProps = {
   /** the colour scale of the field shown: on a rainbow the critical element is outlined in white and the mesh lines are near black
    * (ADR-0063 amendment 1) */
   palette?: Palette;
+  /** the place the page points at, a dot on its element, and what the answer says of the element it is of (ADR-0227 amendment 4) */
+  pointed?: number | null;
+  peak?: { element: number; head: string; note?: string } | null;
 };
 
 const LIFT = 1e-3; // frames sit this fraction of the plate's size above the top face so they are not hidden by it
@@ -276,7 +281,7 @@ const LAYER_WORDS: Record<Layer, string> = { mesh: "Mesh", conditions: "Boundary
 
 export function SceneCanvas(props: SceneProps) {
   const { nodes, quads, thickness, field = null, displacement = null, scale = 1, about = [],
-    highlight = null, picked = null, wireframe = true, onPick, emphasis = null, palette = "classic" } = props;
+    highlight = null, picked = null, wireframe = true, onPick, emphasis = null, palette = "classic", pointed = null, peak = null } = props;
   // every region is drawn on this mesh's own nodes: a node number past its end (a region numbered for another mesh) is left out, so a
   // mismatch above the scene draws less and never throws
   const count = nodes.length;
@@ -285,7 +290,7 @@ export function SceneCanvas(props: SceneProps) {
   const loads = useMemo(() => (props.loads ?? []).map((l) => onMesh(l, count)), [props.loads, count]);
   const proposed = useMemo(() => (props.proposed ? { held: props.proposed.held.map((m) => onMesh(m, count)), loads: props.proposed.loads.map((l) => onMesh(l, count)) } : null),
     [props.proposed, count]);
-  const triad = useRef<SVGSVGElement>(null);
+  const triad = useRef<SVGSVGElement>(null), layer = useRef<HTMLDivElement>(null);
   const canvas = useCanvasSlots(); // in the FEA workspace's layout the model is framed clear of the panels, its tools in the View menu (ADR-0134 amendment 1)
   const overlay = overlayColors(field ? palette : "green"); // before a run the part is grey: the outlines of before
   const [focus, setFocus] = useState<string | null>(null); // the line of the list clicked: its region is drawn bolder
@@ -324,6 +329,21 @@ export function SceneCanvas(props: SceneProps) {
   };
   const shows = (layer: Layer) => !hidden.includes(layer);
   const toggle = (layer: Layer) => setHidden((h) => (h.includes(layer) ? h.filter((l) => l !== layer) : [...h, layer]));
+  // what stands on the model in the workspace: the answer's own place, each load and what holds the part, in the words of the setup
+  const marks = useMemo((): ModelMarksDrawn => {
+    const middle = (element: number): Place | null => {
+      const corners = quads[element];
+      if (!corners) return null;
+      const mean = (of: (n: number) => number) => corners.reduce((sum, n) => sum + of(n), 0) / corners.length;
+      return [mean((n) => xy[n][0]), mean((n) => xy[n][1]), top + mean((n) => heights?.[n] ?? 0)];
+    };
+    const over = (marker: SceneMarker): Place | null => { const box = setBox(xy, marker.nodes); return box ? [(box.min[0] + box.max[0]) / 2, (box.min[1] + box.max[1]) / 2, top + meanHeight(heights, marker.nodes)] : null; };
+    const labels: ModelLabel[] = [], at = peak && middle(peak.element);
+    if (peak && at) labels.push({ id: "peak", at, head: peak.head, note: peak.note, lead: true, tone: "peak", testId: "scene-label-peak" });
+    if (!hidden.includes("loads")) allLoads.forEach((load, i) => { const on = over(load); if (on) labels.push({ id: `load ${i}`, at: on, head: load.label, tone: "load", testId: "scene-label-load" }); });
+    if (!hidden.includes("conditions")) held.forEach((marker, i) => { const on = over(marker); if (on) labels.push({ id: `held ${i}`, at: on, head: marker.label, tone: "held", testId: "scene-label-held" }); });
+    return { labels, arrows: [], held: [], picked: pointed === null ? null : middle(pointed) };
+  }, [quads, xy, heights, top, peak, pointed, held, loaded, loads, hidden]); // eslint-disable-line react-hooks/exhaustive-deps -- allLoads is loaded and loads
   if (webgl === false) return <WebGLMissing />;
   if (webgl === null) return <div className="studio-scene-loading" role="status">Loading the 3D view…</div>;
   return (
@@ -336,10 +356,10 @@ export function SceneCanvas(props: SceneProps) {
       {canvas ? (
         <>
           <Slot name="show">
-            <ToolToggles label="Drawn on the model" items={(["mesh", "conditions", "loads"] as Layer[]).map((layer) => ({ id: layer, label: layer === "conditions" ? "Supports" : LAYER_WORDS[layer],
-              title: `${shows(layer) ? "Hide" : "Show"} ${LAYER_WORDS[layer].toLowerCase()}`, on: shows(layer), onToggle: () => toggle(layer), testId: `show-${layer}` }))} />
-            <ToolGroup label="Look from" value={null} onPick={(at) => setView((v) => ({ view: at, n: v.n + 1 }))}
-              items={[{ id: "home", label: "Iso", title: "The whole model", testId: "view-fit" }, { id: "top", label: "Top", title: "Straight above the model", testId: "view-top" }]} />
+            <StageMenu label="Layers" testId="scene-menu-layers" groups={[{ many: true, items: (["mesh", "conditions", "loads"] as Layer[]).map((layer) => ({ id: layer, label: layer === "conditions" ? "Supports" : LAYER_WORDS[layer],
+              title: `${shows(layer) ? "Hide" : "Show"} ${LAYER_WORDS[layer].toLowerCase()}`, on: shows(layer), onPick: () => toggle(layer), testId: `show-${layer}` })) }]} />
+            <ViewButton views={["home", "top"] as const} testId="scene-menu-view" onLook={(at) => setView((v) => ({ view: at, n: v.n + 1 }))}
+              names={{ home: { title: "The whole model", testId: "view-fit" }, top: { title: "Straight above the model", testId: "view-top" } }} />
           </Slot>
           <Slot name="look"><AppliedList held={held} loads={allLoads} proposed={proposed} about={about} critical={highlight !== null} criticalColor={overlay.critical} focus={focus} onFocus={setFocus} /></Slot>
         </>
@@ -427,7 +447,9 @@ export function SceneCanvas(props: SceneProps) {
         <OrbitControls makeDefault target={[centre[0], centre[1], 0]} enableDamping={false} />
         <FitCamera at={`${placed}|${view.view}|${view.n}`} view={view.view} min={boxMin} max={boxMax} free={canvas?.free ?? null} />
         <TriadSync svg={triad} />
+        {canvas ? <ModelLabelsSync marks={marks} layer={layer} free={canvas.free} /> : null}
       </Canvas>
+      {canvas ? <ModelLabels marks={marks} layer={layer} /> : null}
       {/* the axes as seen, in the view's lower left corner (ADR-0063 amendment 1) */}
       <svg ref={triad} className="studio-triad" viewBox="-40 -40 80 80" aria-hidden="true" data-testid="view-triad">
         {TRIAD.map((t, i) => (

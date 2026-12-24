@@ -15,6 +15,7 @@ import type { RepairPart } from "@/lib/repair-model";
 import { shapeRepair, StudioError } from "@/lib/studio-api";
 import { readNumber, readNumbers } from "@/lib/wing";
 import { REPAIR_CAD_HREF, REPAIR_HREF } from "@/lib/workspaces";
+import { OptionalSet } from "./panels/optional-set";
 import { StepPanel } from "./panels/step-panel";
 import { useConversation } from "./conversation";
 import { useHover, useModelMarks } from "./model-mark";
@@ -81,18 +82,6 @@ function RepairText({ path, label }: { path: string; label: string }) {
       <label htmlFor={id}>{label}</label>
       <input id={id} type="text" autoComplete="off" value={textOf(valueAt(repair, path))} onChange={(e) => setValue(path, e.target.value)} data-testid={id} />
     </div>
-  );
-}
-
-/** Values a solve asks for now and then, folded under one line that says what is given (ADR-0227 amendment 4). */
-function OptionalSet({ title, paths, unit, testId, children }: { title: string; paths: readonly string[]; unit?: string; testId?: string; children: ReactNode }) {
-  const { repair } = useRepair();
-  const given = paths.map((path) => valueAt(repair, path)).filter((v): v is number => typeof v === "number");
-  return (
-    <details className="ws-optional" data-testid={testId}>
-      <summary><span>{title}</span><small>{given.length ? `${given.map((v) => shown(v, 3)).join(", ")}${unit ? ` ${unit}` : ""}` : "not given"}</small></summary>
-      {children}
-    </details>
   );
 }
 
@@ -249,13 +238,13 @@ function MaterialFields({ table }: { table: MaterialTable }) {
           hint: "For the solve of the slice. A unidirectional ply's constants through the thickness follow from it; a fabric states all five in its repair file." }} />
       ) : null}
       {mode !== "laminate" ? (
-        <OptionalSet title="Fracture energies" unit={units.energy} testId={`repair-${table}-energies`} paths={(woven ? WOVEN_ENERGY_FIELDS : ENERGY_FIELDS).map((f) => `${table}.${f.key}`)}>
+        <OptionalSet title="Fracture energies" unit={units.energy} testId={`repair-${table}-energies`} values={(woven ? WOVEN_ENERGY_FIELDS : ENERGY_FIELDS).map((f) => valueAt(repair, `${table}.${f.key}`))}>
           <p className="studio-hint">{woven ? "All five or none" : "All four or none"}: the energy to part a unit area of each crack a ply can hold. With them, and the ply&apos;s strengths, the repair can be carried until its plies and its bond cannot hold the load.</p>
           <div className="wing-grid">{(woven ? WOVEN_ENERGY_FIELDS : ENERGY_FIELDS).map((f) => <RepairNumber key={f.key} field={field(f.key, f.label, "energy", true)} />)}</div>
         </OptionalSet>
       ) : null}
       {mode !== "laminate" ? (
-        <OptionalSet title="Shear damage" testId={`repair-${table}-shear`} paths={SHEAR_FIELDS.map((f) => `${table}.${f.key}`)}>
+        <OptionalSet title="Shear damage" testId={`repair-${table}-shear`} values={SHEAR_FIELDS.map((f) => valueAt(repair, `${table}.${f.key}`))}>
           <p className="studio-hint">The first three, the last three, or all six, as a fabric&apos;s resin is measured: its effective shear stress yields at the yield stress and hardens as yield + C e<sup>n</sup>, and its shear damage begins at S and grows as α ln(stress / S) up to the largest. Stresses in {units.stress}. Only the run that carries the repair until its plies cannot hold the load uses it; without them the ply&apos;s shear stays straight.</p>
           <div className="wing-grid">{SHEAR_FIELDS.map((f) => <RepairNumber key={f.key} field={field(f.key, f.label, f.unit, true)} />)}</div>
         </OptionalSet>

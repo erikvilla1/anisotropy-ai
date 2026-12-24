@@ -508,7 +508,6 @@ test("a solve that cannot be made says so and keeps the page as it was, and a re
   await page.getByTestId("repair-solve-here").click();
   await expect(page.getByTestId("repair-solve-problem")).toHaveText("Analysis is unavailable right now. Your inputs are kept; try again in a minute, and contact us if it continues.");
   await expect(page.getByTestId("repair-rows").locator("dt")).toHaveText(["Largest shear, by hand", "Where"]); // no value of a slice that is not solved
-  await page.locator("#panel-repair-adhesive > summary").click();
   await page.getByTestId("repair-adhesive-poisson").fill("");
   await expect(page.getByTestId("repair-needs")).toHaveText("The solve of the slice still needs the adhesive's Poisson's ratio.");
   await expect(page.getByTestId("repair-solve-button")).toBeDisabled();

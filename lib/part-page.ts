@@ -106,7 +106,7 @@ const edgeList = (on: readonly unknown[], pieces: readonly PieceRow[] = []): str
   return edges.length > 4 ? `${edges.length} edges: ${edges.slice(0, 3).join(", ")}…` : edges.join(", ");
 };
 
-function loadWords(load: PartLoad): string {
+export function loadWords(load: PartLoad): string {
   if (load.is === "pressure" && typeof load.pressure_kPa === "number") {
     const sine = load.distribution === "sine" ? " at the middle, falling as a double half-sine to nothing on the sides" : "";
     const vector = (v: readonly number[]) => `(${v.map((x) => shown(x, 4)).join(", ")})`;

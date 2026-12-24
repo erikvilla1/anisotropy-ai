@@ -35,6 +35,30 @@ async function playJoints(page: Page, refuse: (body: Sent) => string | null = ()
 async function openExample(page: Page): Promise<void> {
   await page.goto("/workspace/joint");
   await page.getByTestId("joint-example").click();
+  await openRows(page);
+}
+
+/** Opens every folded row of the model tree: at rest only the load and the steps are open (ADR-0227 amendment 4). */
+async function openRows(page: Page): Promise<void> {
+  await page.getByTestId("joint-rail").locator("details:not(.joint-own-moduli)").evaluateAll((all) => all.forEach((el) => { (el as HTMLDetailsElement).open = true; }));
+}
+
+/** Whether the model area offers to show something, under More: with one thing to show there is no such button. */
+async function offered(page: Page, line: string): Promise<boolean> {
+  const more = page.getByTestId("joint-menu-more");
+  if (!await more.count()) return false;
+  await more.click();
+  await expect(page.locator(".st-menu-list")).toBeVisible();
+  const has = await page.getByTestId(line).count() > 0;
+  await page.keyboard.press("Escape");
+  return has;
+}
+
+/** A line of one of the menus over the model; a list of things shown or not stays open until it is closed. */
+async function fromMenu(page: Page, menu: string, line: string): Promise<void> {
+  await page.getByTestId(menu).click();
+  await page.locator(".st-menu-list").locator(line).click();
+  await page.keyboard.press("Escape");
 }
 
 test("a bonded joint is picked at the FEA start and opens with none stated; the example is a tap away, its answer in the band under the model and what it leaves out under Details", async ({ page }) => {
@@ -442,11 +466,11 @@ test("a check of the hand answer by the solid model is planned with what the sen
   await expect(page.getByTestId("joint-solid-apart-note")).toContainText("Adhesive drawn 5× its thickness");
   await page.getByTestId("joint-solid-look").click();
   await expect(solid).toHaveAttribute("data-look", "whole");
-  await page.getByTestId("joint-solid-bonding").click();
+  await fromMenu(page, "joint-solid-layers", '[data-testid="joint-solid-bonding"]');
   await expect(page.getByTestId("joint-solid-setup")).toContainText("bonded, with no sliding");
-  await page.getByTestId("joint-solid-display").locator("[data-pick=materials]").click();
+  await fromMenu(page, "joint-solid-display", "[data-pick=materials]");
   await expect(page.getByTestId("joint-solid-legend")).toContainText("Adhesive ·");
-  await page.getByTestId("joint-solid-display").locator("[data-pick=peel]").click();
+  await fromMenu(page, "joint-solid-display", "[data-pick=peel]");
   await expect(page.getByTestId("joint-solid-legend")).toContainText("Adhesive peel stress, MPa");
   await expect(page.getByTestId("joint-beside-chart").locator("polyline[data-series]")).toHaveCount(2);
   await expect(page.getByTestId("joint-check-line")).toContainText("Checked by a solid model: inside the steps within");
@@ -476,7 +500,7 @@ test("an adhesive with a plastic strain is worked to the load it fails at: the h
   await expect(page.getByTestId("joint-headline")).toHaveText("The adhesive has yielded at 700 N/mm but does not fail: its elastic limit is 386.1 N/mm, and it fails at 909.3 N/mm");
   await expect(page.getByTestId("joint-not-strength")).toContainText("Neither load is the joint's strength");
   await expect(page.getByTestId("joint-chart").locator("[data-zone]")).toHaveCount(2);
-  await page.getByTestId("joint-show-strain").click();
+  await fromMenu(page, "joint-menu-more", '[data-testid="joint-show-strain"]');
   await expect(page.getByTestId("joint-strain-chart").locator("polyline")).toHaveCount(1);
   await expect(page.getByTestId("joint-yielded")).toContainText("28 of the 32 mm is still elastic");
   await page.getByTestId("joint-basis-failure").click();
@@ -510,7 +534,7 @@ test("a shear load beside the load along the joint: the two parts of the stress,
   await expect.poll(() => sent.at(-1)?.joint?.applied).toEqual({ load: 250, shear: 120 });
   await expect(page.getByTestId("joint-headline")).toContainText("250 N/mm along the joint with 120 N/mm of in-plane shear");
   await expect(page.getByTestId("joint-chart").locator("[data-part]")).toHaveCount(2);
-  await page.getByTestId("joint-show-both").click();
+  await fromMenu(page, "joint-menu-more", '[data-testid="joint-show-both"]');
   await expect(page.getByTestId("joint-envelope").locator("[data-end]")).toHaveCount(1);
   await expect(page.getByTestId("joint-envelope-load")).toHaveCount(1);
   await expect(page.getByTestId("joint-combined")).toContainText("Both raised together: 0.9193 times the loads stated");
@@ -539,19 +563,19 @@ test("the adherends' shear through their thickness and a range of bondlines: bot
   await expect(page.getByTestId("joint-headline")).toBeVisible();
   await page.getByTestId("joint-bondline-from").fill("0.05");
   await page.getByTestId("joint-bondline-to").fill("1");
-  await page.getByTestId("joint-show-bondline").click();
+  await fromMenu(page, "joint-menu-more", '[data-testid="joint-show-bondline"]');
   await expect(page.getByTestId("joint-bondline-chart").locator("polyline")).toHaveCount(1);
   await expect(page.getByTestId("joint-bondline-ratio")).toHaveCount(0);
-  await expect(page.getByTestId("joint-show-transverse")).toHaveCount(0);
+  expect(await offered(page, "joint-show-transverse")).toBe(false);
   await expect(page.getByTestId("joint-transverse-share")).toHaveCount(0);
   await page.getByTestId("joint-adherends-load-in-transverse-shear-modulus").fill("4000");
   await page.getByTestId("joint-adherends-load-out-transverse-shear-modulus").fill("3500");
   await expect.poll(() => sent.at(-1)?.joint?.bondline).toEqual({ from: 0.05, to: 1 });
-  await page.getByTestId("joint-show-transverse").click();
+  await fromMenu(page, "joint-menu-more", '[data-testid="joint-show-transverse"]');
   await expect(page.getByTestId("joint-transverse")).toContainText("The largest stress with it is 0.7457 times the one without");
   await expect(page.getByTestId("joint-transverse")).toContainText("The one without is the safer limit");
   await expect(page.getByTestId("joint-transverse-share")).toBeVisible();
-  await page.getByTestId("joint-show-bondline").click();
+  await fromMenu(page, "joint-menu-more", '[data-testid="joint-show-bondline"]');
   await expect(page.getByTestId("joint-bondline-chart").locator("polyline")).toHaveCount(2);
   await expect(page.getByTestId("joint-bondline-ratio").locator("polyline")).toHaveCount(1);
   await expect(page.getByTestId("joint-not-strength")).toContainText("without it the elastic limit is 386.1 N/mm");
@@ -569,7 +593,7 @@ test("a temperature change beside the load: its own part of the stress, each way
   });
   await openExample(page);
   await expect(page.getByTestId("joint-headline")).toBeVisible();
-  await expect(page.getByTestId("joint-show-temperature")).toHaveCount(0);
+  expect(await offered(page, "joint-show-temperature")).toBe(false);
   await page.getByTestId("joint-adherends-load-in-thermal-expansion").fill("2e-6");
   await page.getByTestId("joint-adherends-load-out-thermal-expansion").fill("9e-6");
   await page.getByTestId("joint-temperature-cure").fill("120");
@@ -577,7 +601,7 @@ test("a temperature change beside the load: its own part of the stress, each way
   await page.getByTestId("joint-temperature-service").fill("-20");
   await expect.poll(() => sent.at(-1)?.joint?.temperature).toEqual({ cure: 120, service: -20 });
   expect((sent.at(-1)?.joint?.adherends as { load_out: object }).load_out).toMatchObject({ thermal_expansion: 9e-6 });
-  await page.getByTestId("joint-show-temperature").click();
+  await fromMenu(page, "joint-menu-more", '[data-testid="joint-show-temperature"]');
   await expect(page.getByTestId("joint-temperature")).toContainText("The cooling of 140 °C, from 120 to −20 °C, puts 11.72 MPa in the adhesive with no load");
   await expect(page.getByTestId("joint-temperature")).toContainText("345.1 N/mm in tension and 172 N/mm in compression");
   await expect(page.getByTestId("joint-chart").locator("[data-part=temperature]")).toHaveCount(1);
@@ -602,9 +626,9 @@ test("with the adherends' strengths stated the joint's expected failure load lea
   });
   await openExample(page);
   await expect(page.getByTestId("joint-headline")).toBeVisible();
-  await expect(page.getByTestId("joint-show-breaks")).toHaveCount(0);
+  expect(await offered(page, "joint-show-breaks")).toBe(false);
   await page.getByTestId("joint-adherends-load-out-tension-strength").fill("260");
-  await page.getByTestId("joint-show-breaks").click();
+  await fromMenu(page, "joint-menu-more", '[data-testid="joint-show-breaks"]');
   await expect(page.getByTestId("joint-breaks")).toContainText("is not checked: its strength in tension is not stated");
   await page.getByTestId("joint-adherends-load-in-tension-strength").fill("500");
   await expect.poll(() => (sent.at(-1)?.joint?.adherends as { load_in: object } | undefined)?.load_in).toMatchObject({ tension_strength: 500 });
@@ -631,7 +655,7 @@ test("an adherend stated by its plies leads with the first ply to fail, and goes
   }
   await expect.poll(() => (sent.at(-1)?.joint?.adherends as { load_out: object } | undefined)?.load_out).toMatchObject({ layup: "[0/45/-45/90]s", plies_dropped_at: "bond", E1: 150000, F6: 85 });
   await expect(page.getByTestId("joint-headline")).toHaveText("The joint is expected to start failing at 659.5 N/mm: ply 2 (90°) of the right laminate fails first, at the end of step 3 (24 mm)");
-  await page.getByTestId("joint-show-breaks").click();
+  await fromMenu(page, "joint-menu-more", '[data-testid="joint-show-breaks"]');
   await expect(page.getByTestId("joint-breaks")).toContainText("in tension across its fibres by maximum stress");
   await expect(page.getByTestId("joint-breaks")).toContainText("This is where the laminate's damage begins");
   expect(bannedIn(await page.getByTestId("joint-stage").innerText())).toEqual([]);

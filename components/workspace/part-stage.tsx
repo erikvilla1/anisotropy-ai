@@ -176,8 +176,8 @@ export function PartStage() {
   const joint = useJointWork(); // walls bonded along a lap worked by hand beside the part's own solve (ADR-0206 amendment 21)
   const plate = usePlateRun(); // the panel solved by the plate engine beside the part's own solve (ADR-0206 amendment 13)
   // a wall, or a hole, an edge or a corner of one (ADR-0172 amendment 13), and where on the screen it was pointed at or clicked
-  const [pointed, setPointed] = useState<{ pick: PartPick; at: { x: number; y: number } } | null>(null);
-  const [picked, setPicked] = useState<{ pick: PartPick; at: { x: number; y: number } } | null>(null);
+  const [pointed, setPointed] = useState<{ pick: PartPick; at: { x: number; y: number } | null } | null>(null);
+  const [picked, setPicked] = useState<{ pick: PartPick; at: { x: number; y: number } | null } | null>(null);
   // the result the walls are coloured by: the solve's, or the verifying solve of a design applied (ADR-0172 amendment 2)
   const result = shownResult;
   const designed = design?.state === "done" ? design.result : null;
@@ -209,6 +209,7 @@ export function PartStage() {
     && (!pickedSample || pickedSample.field !== null) ? solve.job_id : null, study ? sampled : null);
   const stale = solve?.state === "done" ? result !== null && solvedSetup !== null && solvedAs(JSON.parse(solvedSetup) as PartSetup) !== solvedAs(setup)
     : designed && applied === design?.job_id ? JSON.stringify(designed.setup) !== JSON.stringify(setup) : false;
+  const solvedAt = useMemo(() => (solve?.state === "done" && solvedSetup !== null ? JSON.parse(solvedSetup) as PartSetup : designed ? designed.setup : null), [solve?.state, solvedSetup, designed]);
   const colours = useMemo(() => {
     const out = new Map<string, readonly [number, number, number]>();
     if (!map) return out;
@@ -229,8 +230,8 @@ export function PartStage() {
   const said = wall ? wallWords(wall) : null;
   const solved = wall && result ? result.walls.find((w) => w.id === wall.id) : undefined;
   const box = slots?.places.over?.getBoundingClientRect();
-  const place = shownWall && box ? (() => {
-    const x = shownWall.at.x - box.left, y = shownWall.at.y - box.top;
+  const place = shownWall?.at && box ? (() => {
+    const at = shownWall.at!, x = at.x - box.left, y = at.y - box.top;
     const top = Math.max(8, Math.min(y - 40, box.height - 180));
     return x > box.width * 0.55 ? { right: Math.max(8, box.width - x + 16), top } : { left: Math.min(x + 16, Math.max(8, box.width - 330)), top };
   })() : { left: 12, top: 72 };
@@ -241,7 +242,7 @@ export function PartStage() {
   return (
     <div className="part-stage" data-testid="part-stage" data-shows={result ? "result" : "roles"}>
       {drawing ? (
-        <PartModel3D drawing={drawing} colours={colours} touched={touched} pointed={pointed?.pick ?? null} picked={picked?.pick ?? null} ring={ring} spot={spot} peak={peak}
+        <PartModel3D drawing={drawing} colours={colours} touched={touched} pointed={pointed?.pick ?? null} picked={picked?.pick ?? null} ring={ring} spot={spot} peak={peak} result={repaired ? null : result} solvedSetup={solvedAt}
           field={field} shows={study && pickedSample ? `Shown: ${role ?? study.size} at ${valueWords(pickedSample.value, study.unit)}` : undefined} wallName={(id) => { const w = map.walls.find((x) => x.id === id); return w?.name ? `${id} (${w.name})` : id; }}
           onPoint={(pick, at) => setPointed(pick && at ? { pick, at } : null)} onPick={(pick, at) => setPicked(pick && at ? { pick, at } : null)} />
       ) : <p className="studio-muted wing-canvas-empty" data-testid="part-undrawn">The part was read, but not drawn: its walls are listed in the model tree.</p>}
@@ -326,7 +327,8 @@ export function PartStage() {
         {/* a study's answer is of a size the model is not drawn at: the size is taken, and solved, before the job is signed off */}
         {repaired || designed || study ? null : <CaseControl />}
       </Slot>
-      {result && !repaired && !designed && !study ? <Slot name="chart"><WallPlot result={result} map={map} /></Slot> : null}
+      {result && !repaired && !designed && !study ? <Slot name="chart"><WallPlot result={result} map={map} link={{
+        at: (pointed ?? picked)?.pick.wall ?? null, onAt: (wall) => setPointed(wall ? { pick: { wall }, at: null } : null), onPick: (wall) => setPicked({ pick: { wall }, at: null }) }} /></Slot> : null}
       {plate.job ? <Slot name="details"><PlateResults plate={plate} /></Slot> : null}
       {joint.answer ? <Slot name="details"><JointWorked joint={joint} /></Slot> : null}
       {repaired ? <Slot name="details"><RepairDetails repair={repaired} map={map} /></Slot> : null}

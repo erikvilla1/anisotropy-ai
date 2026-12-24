@@ -1,7 +1,7 @@
 "use client";
 
-import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { Canvas } from "@react-three/fiber";
+import { memo, useEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { Canvas, useThree, type ThreeEvent } from "@react-three/fiber";
 import { OrbitControls } from "@react-three/drei";
 import * as THREE from "three";
 import { BANDS } from "@/lib/part-field";
@@ -11,8 +11,12 @@ import {
 } from "@/lib/joint-solid";
 import { FitCamera, type FitView } from "@/components/studio/fit-camera";
 import { WebGLMissing, webglAvailable } from "@/components/studio/webgl-missing";
-import { Drawn } from "./model-3d-parts";
-import { StageHint, StageTools, ToolGroup, ToolToggles } from "./stage-tools";
+import type { JointCheck } from "@/lib/joint";
+import { columnPlace, columnWords, jointMarks, nearestColumn, type JointPlace } from "@/lib/joint-links";
+import { Drawn, PinSync } from "./model-3d-parts";
+import { ModelLabels, ModelLabelsSync } from "./model-labels";
+import { useHover, useModelMarks, type HoverStore } from "./model-mark";
+import { StageHint, StageMenu, StageToggle, StageTools, ViewButton, type MenuGroup } from "./stage-tools";
 
 const EDGE = "#0c0d10";
 /** The part of the view left clear of the menus and the legend over its top left, where the model is framed. */
@@ -20,7 +24,9 @@ const FREE = { left: 208, right: 20, top: 84, bottom: 64 }, NARROW_FREE = { left
 const SUPPORT = "#38c6d9", LOAD = "#f5a524", BOND = "#ff4fd8";
 
 /** One part's outer faces, each in its brick's colour, with the mesh's edges over them when asked. */
-function Skin({ skin, colours, edges }: { skin: SolidSkin; colours: Uint8Array; edges: boolean }) {
+function Skin({ skin, colours, edges, onAt, onPick }: { skin: SolidSkin; colours: Uint8Array; edges: boolean;
+  /** the adhesive's alone: how far along the bond the pointer is, or null once it leaves, and a press there */
+  onAt?: (x: number | null) => void; onPick?: (x: number) => void }) {
   const geometry = useMemo(() => {
     const g = new THREE.BufferGeometry();
     g.setAttribute("position", new THREE.BufferAttribute(skin.positions, 3));
@@ -44,7 +50,9 @@ function Skin({ skin, colours, edges }: { skin: SolidSkin; colours: Uint8Array; 
   useEffect(() => () => { lines.geometry.dispose(); (lines.material as THREE.Material).dispose(); }, [lines]);
   return (
     <>
-      <mesh geometry={geometry} raycast={() => null}>
+      <mesh geometry={geometry}
+        onPointerMove={(e: ThreeEvent<PointerEvent>) => { e.stopPropagation(); if (onAt && e.pointerType !== "touch") onAt(e.point.x); }} onPointerOut={onAt ? () => onAt(null) : undefined}
+        onClick={(e) => { if (e.delta > 4) return; e.stopPropagation(); onPick?.(e.point.x); }}>
         <meshStandardMaterial vertexColors side={THREE.DoubleSide} roughness={0.7} metalness={0.05} polygonOffset polygonOffsetFactor={1} polygonOffsetUnits={1} />
       </mesh>
       {edges ? <primitive object={lines} /> : null}
@@ -93,21 +101,35 @@ function Hold({ at, back, size }: { at: [number, number, number]; back: [number,
 }
 
 /** The displays' short names on the tools over the model; the legend says each in full. */
-const SHORT: Record<SolidDisplay, string> = { shear: "Shear", peel: "Peel", equivalent: "Equivalent", strain: "Strain", axial: "Along", materials: "Parts" };
-const CAMERAS: { id: FitView; label: string }[] = [{ id: "home", label: "Iso" }, { id: "section", label: "Side" }, { id: "top", label: "Top" }];
+const SHORT: Record<SolidDisplay, string> = { shear: "Shear stress", peel: "Peel stress", equivalent: "Equivalent stress", strain: "Shear strain", axial: "Stress along the joint", materials: "Parts" };
+
+/** The column of bricks the pointer is on, on the model or on the graph: its values beside a dot on the bond. */
+function useOn(hover: HoverStore<JointPlace>, report: JointCheck["report"]) { return useHover(hover, (h) => (h ? nearestColumn(report, h.part.x) : null)); }
+function HoverPin({ hover, report, label }: { hover: HoverStore<JointPlace>; report: JointCheck["report"]; label: RefObject<HTMLDivElement | null> }) {
+  const on = useOn(hover, report), words = on ? columnWords(report, on) : null;
+  return <div ref={label} className="ml-hover" aria-hidden="true" hidden={!words} data-testid="joint-hover" data-side="right">{words ? <div><b>{words.head}</b><span>{words.note}</span></div> : null}</div>;
+}
+function HoverSync({ hover, report, label, place }: { hover: HoverStore<JointPlace>; report: JointCheck["report"]; label: RefObject<HTMLDivElement | null>; place: (x: number) => readonly [number, number, number] | null }) {
+  const on = useOn(hover, report), invalidate = useThree((s) => s.invalidate);
+  const at = useMemo(() => (on ? place(on.x) : null), [on, place]);
+  useEffect(() => { invalidate(); }, [at, invalidate]);
+  return <PinSync at={at} label={label} />;
+}
 
 export type SolidShown = Record<SolidSetupLine["key"], boolean>;
 
 /** The joint's solid model as it was solved (ADR-0231 amendment 5): the finest mesh's bricks, the adhesive a region of its own, each
  * brick in the band of its mean stress; the parts as built or with the bondline opened; the mesh's edges; and the supports, the load
  * and the bonded faces drawn when asked, each said in words beside the picture. Drag to turn, scroll to zoom. */
-export const JointSolid3D = memo(function JointSolid3D({ view, report, names, before = null }: {
+export const JointSolid3D = memo(function JointSolid3D({ view, report, names, more = null }: {
   view: JointSolidView;
-  report: { load: number; load_is: string; units: { force: string; stress: string; length: string } };
+  report: JointCheck["report"];
   names: { load_in: string; load_out: string };
-  /** what the page's stage can show instead, first among the tools */
-  before?: ReactNode;
+  /** what the page's stage can show instead, under More */
+  more?: MenuGroup | null;
 }) {
+  const { hover, picked, pick } = useModelMarks<unknown, unknown, JointPlace>();
+  const layer = useRef<HTMLDivElement>(null), hoverLabel = useRef<HTMLDivElement>(null);
   const holder = useRef<HTMLDivElement>(null);
   const [webgl, setWebgl] = useState<boolean | null>(null);
   useEffect(() => { setWebgl(webglAvailable()); }, []);
@@ -127,9 +149,13 @@ export const JointSolid3D = memo(function JointSolid3D({ view, report, names, be
   const marks = useMemo(() => solidMarks(view, place), [view, place]);
   const lines = useMemo(() => solidSetupWords(view, report, names), [view, report, names]);
   const counts = useMemo(() => solidCounts(view), [view]);
+  const k = thicknessDrawn(view), pickedAt = picked?.part ?? null;
+  const drawn = useMemo(() => jointMarks(view, report, place, k, display, setup, pickedAt), [view, report, place, k, display, setup, pickedAt]);
+  const placeOf = useMemo(() => (x: number) => columnPlace(view, place, k, x), [view, place, k]);
+  const at = useMemo(() => (x: number | null) => { const on = x === null ? null : nearestColumn(report, x); if (hover.get()?.part.x !== on?.x) hover.set(on ? { part: { x: on.x } } : null); }, [report, hover]);
+  const free = narrow ? NARROW_FREE : FREE;
   if (webgl === false) return <WebGLMissing />;
   if (webgl === null) return <div className="studio-scene-loading" role="status">Loading the 3D view…</div>;
-  const k = thicknessDrawn(view);
   const box = solidBox(view, place);
   const long = box.max[0] - box.min[0], thick = (box.max[2] - box.min[2]) * k;
   const mark = Math.min(Math.max(thick * 0.55, long * 0.018), long * 0.04); // the supports' and the load's marks: seen beside the model, never larger than it
@@ -139,14 +165,15 @@ export const JointSolid3D = memo(function JointSolid3D({ view, report, names, be
     <div className="joint-solid-stage">
     <div ref={holder} className="studio-canvas joint-solid" data-testid="joint-solid" data-drawn="false" data-display={display} data-look={look}
       data-bricks={counts.load_in + counts.load_out + counts.adhesive} data-edges={edges ? "true" : "false"} data-camera={camera.view}>
-      <Canvas frameloop="demand" dpr={[1, 2]} gl={{ toneMapping: THREE.NoToneMapping, preserveDrawingBuffer: true }}
+      <Canvas frameloop="demand" dpr={[1, 2]} gl={{ toneMapping: THREE.NoToneMapping, preserveDrawingBuffer: true }} onPointerMissed={() => pick(null)}
         camera={{ position: [long, -2 * long, long], up: [0, 0, 1], fov: 24, near: long / 2000, far: long * 40 }}>
         <ambientLight intensity={1.15} />
         <hemisphereLight args={["#ffffff", "#4a4f58", 0.9]} position={[0, 0, 1]} />
         <directionalLight position={[-2 * long, -4 * long, 6 * long]} intensity={1.3} />
         <directionalLight position={[4 * long, 3 * long, 2 * long]} intensity={0.4} />
         <group scale={[1, 1, k]}>
-          {skins.map((skin, i) => <Skin key={skin.region} skin={skin} colours={colours[i]} edges={edges} />)}
+          {skins.map((skin, i) => <Skin key={skin.region} skin={skin} colours={colours[i]} edges={edges}
+            {...(skin.region === "adhesive" ? { onAt: at, onPick: (x: number) => { const on = nearestColumn(report, x); if (on) pick({ part: { x: on.x } }); } } : {})} />)}
           {setup.bonding ? skins.filter((s) => s.bonded.length).map((skin) => <Bonded key={skin.region} skin={skin} />) : null}
         </group>
         {setup.load ? marks.pulled.map((p, i) => <Arrow key={i} from={[p[0], p[1], p[2] * k]} dir={[marks.way, 0, 0]} length={mark * 2.4} colour={LOAD} />) : null}
@@ -160,19 +187,22 @@ export const JointSolid3D = memo(function JointSolid3D({ view, report, names, be
           </>
         ) : null}
         <OrbitControls makeDefault enableDamping={false} />
-        <FitCamera at={`${long}|${thick}|${look}|${camera.n}`} view={camera.view} min={[box.min[0] - mark * (marks.way < 0 ? 2.6 : 1.2), box.min[1], box.min[2] * k - mark]} max={[box.max[0] + mark * (marks.way < 0 ? 1.2 : 2.6), box.max[1], box.max[2] * k]} free={narrow ? NARROW_FREE : FREE} />
+        <FitCamera at={`${long}|${thick}|${look}|${camera.n}`} view={camera.view} min={[box.min[0] - mark * (marks.way < 0 ? 2.6 : 1.2), box.min[1], box.min[2] * k - mark]} max={[box.max[0] + mark * (marks.way < 0 ? 1.2 : 2.6), box.max[1], box.max[2] * k]} free={free} />
+        <ModelLabelsSync marks={drawn} layer={layer} free={free} />
+        <HoverSync hover={hover} report={report} label={hoverLabel} place={placeOf} />
         <Drawn frame={holder} />
       </Canvas>
+      <ModelLabels marks={drawn} layer={layer} />
+      <HoverPin hover={hover} report={report} label={hoverLabel} />
       <div className="st-over">
         <StageTools testId="joint-solid-tools">
-          {before}
-          <ToolGroup label="What colours the model" value={display} onPick={setDisplay} testId="joint-solid-display" items={displays.map((d) => ({ id: d.id, label: SHORT[d.id], title: d.label }))} />
-          <ToolToggles label="How it is drawn" items={[
-            { id: "apart", label: "Pull apart", title: "The parts lifted off the bondline", on: look === "apart", testId: "joint-solid-look", onToggle: () => { setLook(look === "apart" ? "whole" : "apart"); setCamera((c) => ({ ...c, n: c.n + 1 })); } },
-            { id: "edges", label: "Mesh", title: "The mesh's edges", on: edges, testId: "joint-solid-edges", onToggle: () => setEdges(!edges) },
-            ...lines.map((line) => ({ id: line.key, label: line.label, on: setup[line.key], testId: `joint-solid-${line.key}`, onToggle: () => setSetup((s) => ({ ...s, [line.key]: !s[line.key] })) })),
-          ]} />
-          <ToolGroup label="Look from" value={null} onPick={(next) => setCamera((c) => ({ view: next, n: c.n + 1 }))} testId="joint-solid-camera" items={CAMERAS} />
+          <StageMenu label={SHORT[display]} name="Result" testId="joint-solid-display" groups={[{ items: displays.map((d) => ({ id: d.id, label: d.label, on: d.id === display, onPick: () => setDisplay(d.id) })) }]} />
+          <StageMenu label="Layers" testId="joint-solid-layers" groups={[{ many: true, items: [
+            { id: "edges", label: "Mesh", title: "The mesh's edges", on: edges, testId: "joint-solid-edges", onPick: () => setEdges(!edges) },
+            ...lines.map((line) => ({ id: line.key, label: line.label, on: setup[line.key], testId: `joint-solid-${line.key}`, onPick: () => setSetup((s) => ({ ...s, [line.key]: !s[line.key] })) }))] }]} />
+          <StageToggle on={look === "apart"} title="The parts lifted off the bondline" testId="joint-solid-look" onToggle={() => { setLook(look === "apart" ? "whole" : "apart"); setCamera((c) => ({ ...c, n: c.n + 1 })); }}>Pull apart</StageToggle>
+          <ViewButton views={["home", "section", "top"] as const} testId="joint-solid-camera" onLook={(next) => setCamera((c) => ({ view: next, n: c.n + 1 }))} />
+          {more ? <StageMenu label="More" testId="joint-menu-more" end groups={[more]} /> : null}
         </StageTools>
         <div className="st-key joint-solid-legend" data-testid="joint-solid-legend" data-top={ticks[0] ?? ""}>
           {scale ? (
