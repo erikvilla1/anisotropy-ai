@@ -91,6 +91,24 @@
     },
     "judge": "One describe step stating the whole joint as written, then answers for (a), peak, and (b), limit. Parts (c) and (d) are not planned and are listed among the words not read. No question back, and nothing is refused because of (c) or (d)."
    }
+  },
+  {
+   "ask": "An adherend of modulus E1 and thickness t1 is bonded to one of modulus E2 and thickness t2 over a length 2c, with an adhesive of shear modulus Ga and thickness ta. A load per width N acts. What is the largest shear stress?",
+   "kind": "value",
+   "style": "jargon",
+   "page": "joint",
+   "route": "joint-plan",
+   "offline": "joint-help",
+   "source": "a joint stated in letters with another joint on the page, ADR-0184 amendments 36 and 38, 2026-12-24",
+   "live": {
+    "plan": {
+     "state": "proposed",
+     "tools": [
+      "derive"
+     ]
+    },
+    "judge": "The sentence states a joint of its own in letters and gives no value, while the page holds another joint. One derive step writes its formula: each adherend ends at the bond (a lap), with E1, t1, E2, t2, 2c, Ga, ta and N under what they are. No value is asked for or made up, and nothing is answered from the page's joint."
+   }
   }
  ]
 }
