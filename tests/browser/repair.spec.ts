@@ -604,7 +604,6 @@ test("a bond that cannot be followed says what it needs or why, and the chat sta
   await expect(page.getByTestId("repair-bond-problem")).toHaveText("The bond's run: The panel is too short for the far field: the strain at its end is not the laminate theory's");
   await expect(page.getByTestId("repair-bond-short")).toHaveCount(0);
   // the fields are the repair file's: the two energies, in the load's unit
-  await page.locator("#panel-repair-adhesive > summary").click();
   await expect(page.getByTestId("repair-adhesive-shear-energy")).toHaveValue("2");
   await page.getByTestId("repair-adhesive-peel-energy").fill("");
   await expect(page.getByTestId("repair-bond-needs")).toHaveText("To follow the bond until it lets go, the repair still needs the bond's fracture energy in peel.");
@@ -809,7 +808,6 @@ test("a ply run that is refused or stopped says why, a repair that lacks what it
   await expect(started.getByTestId("repair-chat-carried")).toContainText("It holds 1,169 N/mm and does not hold 1,174 N/mm.");
   await expect(started.getByTestId("repair-chat-carried")).toContainText("Not the repair's strength");
   // the fields are the repair file's: four energies for a typed or a library ply, all or none
-  await page.locator("#panel-repair-laminate > summary").click();
   const energies = page.getByTestId("repair-parent-energies");
   await expect(energies.locator("input")).toHaveCount(4);
   await expect(energies.locator("input").first()).toHaveValue("80");
@@ -857,7 +855,6 @@ test("the repair is saved as a repair file and opened from one through the engin
   await expect(page.getByTestId("repair-headline")).toHaveText("Largest bondline shear 21.33 MPa under 100 N/mm");
   expect(sent.filter((s) => s.toml !== undefined)).toHaveLength(2);
   expect(sent.filter((s) => s.repair && (s.repair as Record<string, unknown>).kind === "external")).toHaveLength(0); // the opened file's answer is not asked for twice
-  await page.locator("#panel-repair-report > summary").click();
   const stepping = page.waitForEvent("download");
   await page.getByTestId("repair-step").click();
   const step = await stepping;
@@ -872,7 +869,6 @@ test("the report lays the repair out for paper: what is stated, the slice, the h
   await openExample(page);
   await page.getByTestId("repair-solve-here").click();
   await expect(page.getByTestId("repair-rows")).toContainText("Largest shear, solved slice");
-  await page.locator("#panel-repair-report > summary").click();
   const opening = page.context().waitForEvent("page");
   await page.getByTestId("repair-report-link").click();
   const report = await opening;

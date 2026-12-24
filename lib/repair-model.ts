@@ -6,15 +6,19 @@
  * and label are that point's own value: each band reaches halfway to its neighbours, never a value between points. */
 
 import { USED_STOPS } from "./wing-model";
-import { inSentence, peakPlace, shown, unitText, valueAt, CRITERION_WORDS, type RegionKind, type RepairDescription, type RepairRegion, type RepairReport, type RepairViews, type SliceReport } from "./repair";
+import { inSentence, peakPlace, shown, unitText, valueAt, CRITERION_WORDS, type RegionKind, type RepairDescription, type RepairRegion, type RepairReport, type RepairViews, type SliceElements, type SliceReport } from "./repair";
 
 export type Rgb = readonly [number, number, number];
 
 /** The values along the bond on one adhesive rectangle (`region`, its index in the report's regions): at each point `r` from the
  * repair's middle, the shear stress and, where the slice is solved, the peel stress (null by hand), in the report's stress unit. */
 export type BondLine = { region: number; r: number[]; shear: number[]; peel: number[] | null };
-/** The bond's values the model colours: the solved slice's or the hand calculation's, at the load they are worked at. */
-export type BondValues = { source: "slice" | "hand"; load: number; lines: BondLine[] };
+/** A ply's values in the solved slice at each of its stations `r` from the repair's middle, each the mean through the ply: its stress along
+ * the load, its stress along its fibres, and the part of its strength used, null where its material has no strengths. */
+export type PlyLine = { region: number; r: number[]; load: number[]; stress: number[]; used: number[] | null };
+/** The values the model colours: the solved slice's or the hand calculation's, at the load they are worked at. `plies` and `elements` are
+ * the solved slice's (ADR-0132 amendment 4), empty and null by hand and for a slice solved before they were kept. */
+export type BondValues = { source: "slice" | "hand"; load: number; lines: BondLine[]; plies: PlyLine[]; elements: SliceElements | null };
 
 /** The bond's values for the repair: the solved slice's when it is given (pass it only when it is of the repair as it is), else the
  * hand calculation's shear along the lap, each step's points on the adhesive rectangle it lies on; null when no load is stated. */
@@ -31,7 +35,12 @@ export function bondValues(report: RepairReport, views: RepairViews, slice: Slic
       const region = adhesive(face.name);
       if (region >= 0) { const g = report.regions[region]; lines.push({ region, r: [(g.r0 + g.r1) / 2], shear: [face.shear], peel: [face.normal] }); }
     }
-    return { source: "slice", load: slice.load, lines };
+    const mesh = slice.elements ?? null, plies: PlyLine[] = [];
+    if (mesh) for (const ply of slice.plies) {
+      const region = report.regions.findIndex((g) => g.name === ply.name), along = ply.along;
+      if (region >= 0 && along) plies.push({ region, r: along.load.map((_, k) => (mesh.r[along.column + k] + mesh.r[along.column + k + 1]) / 2), load: along.load, stress: along.stress, used: along.used ?? null });
+    }
+    return { source: "slice", load: slice.load, lines, plies, elements: mesh };
   }
   const lap = views.lap, steps = report.lap.steps;
   if (!lap || report.lap.load === undefined || !steps.length || lap.r.length % steps.length !== 0) return null;
@@ -58,7 +67,7 @@ export function bondValues(report: RepairReport, views: RepairViews, slice: Slic
     const line = lines.find((l) => l.region === chunk.region);
     if (line) { line.r.push(...chunk.r); line.shear.push(...chunk.shear); } else lines.push({ region: chunk.region, r: [...chunk.r], shear: [...chunk.shear], peel: null });
   }
-  return { source: "hand", load: report.lap.load, lines };
+  return { source: "hand", load: report.lap.load, lines, plies: [], elements: null };
 }
 
 /** The edges of a line's bands along its rectangle's cut, from `from` to `to`: each point's band reaches halfway to its neighbours, the

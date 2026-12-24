@@ -466,6 +466,9 @@ def test_the_report_carries_every_element_and_every_ply_at_every_station(name, r
         along = ply["along"]
         own = next(p for p in elements["parts"] if p["name"] == ply["name"])
         assert along["column"] == own["column"] and len(along["stress"]) == own["columns"]
+        _, values = block(report, ply["name"])  # the ply's mean along the load is its elements' stresses there, by their heights
+        height = np.diff(z)[own["layer"]:own["layer"] + values["along"].shape[0]]
+        assert np.allclose(height @ values["along"] / height.sum(), along["load"], rtol=1e-3, atol=2e-2)
         if ply["strength_ratio"] is None:  # a material with no strengths: its stress along the fibres, and no strength used
             assert "used" not in along and np.abs(along["stress"]).max() > 0
             continue

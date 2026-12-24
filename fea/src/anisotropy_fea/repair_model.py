@@ -641,11 +641,12 @@ class Boundary:
 
 @dataclass(frozen=True)
 class PlyAlong:
-    """A ply at every station it has, each the mean through its thickness: `column` is its first station, `stress_pa` its
-    stress along its fibres (Pa), and `ratio` its strength ratio by the slice's criterion, None when its material has no
+    """A ply at every station it has, each the mean through its thickness: `column` is its first station, `load_pa` its
+    stress along the load, `stress_pa` its stress along its fibres (Pa), and `ratio` its strength ratio by the slice's criterion, None when its material has no
     strengths. The least of `ratio` is the ply's own (`PlyCheck.ratio`)."""
 
     column: int
+    load_pa: np.ndarray
     stress_pa: np.ndarray
     ratio: np.ndarray | None
 
@@ -852,14 +853,15 @@ def slice_answer(model: SliceModel, results: SliceResults, criterion: str = "max
         inside = np.unique(column[rows])
         thickness = np.bincount(column[rows], weights=height[rows], minlength=columns)[inside]
         mean = np.column_stack([np.bincount(column[rows], weights=(full[:, k] * height)[rows], minlength=columns)[inside] / thickness for k in range(6)])
+        carried = np.bincount(column[rows], weights=(along * height)[rows], minlength=columns)[inside] / thickness
         own = ply_axis_stress(model.stiffness[index], part.angle_deg, mean)[:, [0, 1, 5]]  # sigma1, sigma2, tau12 at every station
         if material.lamina.strengths is None:
-            plies.append(PlyCheck(part.name, part.kind, part.angle_deg, None, None, None, None, PlyAlong(int(inside[0]), own[:, 0], None)))
+            plies.append(PlyCheck(part.name, part.kind, part.angle_deg, None, None, None, None, PlyAlong(int(inside[0]), carried, own[:, 0], None)))
             continue
         ratios, modes = scaled_strength_ratios(criterion, material.lamina, own, None)
         k = int(np.argmin(ratios))
         plies.append(PlyCheck(part.name, part.kind, part.angle_deg, float(ratios[k]), modes[k], float(stations[inside][k]),
-                              tuple(float(v) for v in own[k]), PlyAlong(int(inside[0]), own[:, 0], np.asarray(ratios, dtype=float))))
+                              tuple(float(v) for v in own[k]), PlyAlong(int(inside[0]), carried, own[:, 0], np.asarray(ratios, dtype=float))))
     return SliceAnswer(model, results, criterion, stations, patch, laminate, adhesive, equilibrium, far_error, tuple(bond), tuple(faces),
                        peak("shear_pa", np.abs), peak("peel_pa", lambda values: values), tuple(boundaries), lap, tuple(plies),
                        resin_force=resin)
@@ -927,7 +929,7 @@ def slice_report(answer: SliceAnswer, units: str, twin: dict | None = None) -> d
 
     def ply_along(along: PlyAlong) -> dict:
         used = {} if along.ratio is None else {"used": _figures(1 / along.ratio, 6)}  # an unloaded ply's ratio is infinite: none used
-        return {"column": along.column, "stress": _figures(along.stress_pa / stress, 5)} | used
+        return {"column": along.column, "load": _figures(along.load_pa / stress, 5), "stress": _figures(along.stress_pa / stress, 5)} | used
 
     def ply(check: PlyCheck) -> dict:
         return {"name": check.name, "kind": check.kind, "angle": check.angle_deg, "strength_ratio": check.ratio, "mode": check.mode,
