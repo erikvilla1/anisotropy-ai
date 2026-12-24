@@ -213,7 +213,6 @@
    "loads": [
     {
      "quantity": "pressure",
-     "component": "z",
      "value": "1",
      "to": "",
      "unit": "kPa",
@@ -224,6 +223,8 @@
      "varies": false,
      "place": "",
      "case": "",
+     "component": "z",
+     "edge": "not_said",
      "si": "1000"
     }
    ],
@@ -261,6 +262,8 @@
      "place": "at the center",
      "unit": "",
      "method": "",
+     "criterion": "not_said",
+     "safety": "",
      "how": "value"
     },
     {
@@ -270,6 +273,8 @@
      "place": "at (a/2, 100 mm) on the top face",
      "unit": "",
      "method": "",
+     "criterion": "not_said",
+     "safety": "",
      "how": "value"
     }
    ],

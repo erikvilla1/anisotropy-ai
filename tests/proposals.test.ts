@@ -219,6 +219,11 @@ test("a result asked for that a plan does not answer is said, stays on the card 
   assert.ok(line.quote.length <= 165 && line.quote.endsWith(" …") && long.startsWith(line.quote.slice(0, -2)));
 });
 
+test("a finite element check that lacks a value is said to need it, and stays on the card once approved (ADR-0184 amendment 39)", () => {
+  const [line] = unreadLines(leftUnanswered([{ quote: "a finite element check of the same numbers", reason: "check_values" }]));
+  assert.match(line.words, /not made yet.*width.*Poisson's ratio/);
+});
+
 test("a question no page answers yet is said so, and stays on the card once approved; a value not taken does not (ADR-0144 amendment 35)", () => {
   const parts = [{ quote: "(c) What load does the panel fail at, and how?", reason: "not_offered" as const }, { quote: "the failure mode", reason: "not_offered" as const },
     { quote: "Xt = 700 MPa", reason: "not_offered" as const }, { quote: "a bit thicker", reason: "no_value" as const }];

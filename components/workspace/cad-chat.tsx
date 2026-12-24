@@ -19,6 +19,7 @@ import { tabStorage, useProject } from "@/components/studio/project-context";
 import { goTo } from "./go-to";
 import { useCad } from "./cad-context";
 import { DraftLines, DraftNext, toFea, useDraft } from "./draft-card";
+import { useEarlyWords } from "@/components/use-early-words";
 
 /** A message that asks FEA to run or solve: carried there, where its assistant runs a setup that is ready, or checks it. */
 const RUN = /\b(run|solve)\b/i;
@@ -46,6 +47,8 @@ export function CadChat() {
   const cad = useCad();
   const [entries, setEntries] = useState<Entry[]>([]);
   const [input, setInput] = useState("");
+  const askBox = useRef<HTMLTextAreaElement>(null);
+  useEarlyWords(askBox, setInput);
   const nextId = useRef(1);
   const latest = useRef(cad);
   latest.current = cad;
@@ -190,7 +193,7 @@ export function CadChat() {
         ))}
       </div>
       <form className="chat-composer chat-studio-composer" onSubmit={(e) => { e.preventDefault(); void send(); }}>
-        <textarea aria-label="Message the CAD assistant" rows={2} maxLength={MAX_MESSAGE} value={input} onChange={(e) => setInput(e.target.value)}
+        <textarea ref={askBox} aria-label="Message the CAD assistant" rows={2} maxLength={MAX_MESSAGE} value={input} onChange={(e) => setInput(e.target.value)}
           placeholder={blank ? "Say what part to start, e.g. “a coupon”" : "Change the part, e.g. “make it 20 % longer”"}
           onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void send(); } }} />
         <div className="composer-footer">

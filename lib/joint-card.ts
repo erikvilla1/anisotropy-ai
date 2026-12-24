@@ -117,7 +117,7 @@ export function jointWorking(report: JointReport, basis: JointBasis, index = 0):
   };
 }
 
-/** The same of a doubler (ADR-0184 amendment 36), whose bond passes load in over one end and back out over the other. */
+/** The same of a doubler (ADR-0184 amendment 40), whose bond passes load in over one end and back out over the other. */
 function doublerWorking(report: JointReport, answer: JointReport["adhesives"][number], state: NonNullable<ReturnType<typeof stateOf>>, index: number): JointWorking {
   const force = unitText(report.units.force), stress = unitText(report.units.stress), length = unitText(report.units.length), into = adherendSaid(report, "load_out");
   const at = (step: number, fraction: number) => state.stations.find((s) => s.step === step && s.fraction === fraction) ?? (fraction === 0 ? state.stations.find((s) => s.step === step - 1 && s.fraction === 1) : undefined);

@@ -52,6 +52,7 @@ MAX_QUESTION = 200
 MAX_QUESTION_LEFT = 500  # what a question may run to once the model has had its one more try: a long question is still one, and a refusal is none
 MAX_UNREAD = 24  # the words a plan lists as not read: a long problem lists many, and one dropped here was then refused as left out (ADR-0144 amendment 33)
 NOT_PLANNED = "not_planned"  # the server's own reason: a result asked for that no step of the plan answers, said on the card (amendment 33)
+CHECK_VALUES = "check_values"  # the server's own reason: a finite element check asked for without a value the solid needs (ADR-0184 amendment 39)
 MAX_NOTE = 400
 MAX_REASONS = 5  # the reasons a refused plan's answer gives the engineer; the model's one more try is given every one
 MAX_VALUE = 120  # a step's value as written: a number, a choice, a material's id or a mesh's list of numbers
@@ -793,16 +794,21 @@ def said_back(question: str, sentence: str, shown: Shown = NONE_SHOWN) -> str | 
     return words
 
 
+# "How long is the doubler? Its length is needed to work the bond.": a question, then words that say why it is asked. The numbers and
+# the verdicts of both are judged as one text (ADR-0144 amendment 37).
+_REASON_AFTER = re.compile(r"[^?]*\w\s*\?[\"”’')]*\s+[^?]+\.")
+
+
 def asked_back_reason(question: str, sentence: str, shown: Shown = NONE_SHOWN) -> str | None:
     """Why a question asked back cannot stand: too long, a number neither the sentence writes nor the product showed the model by the
     same word (`shown`, ADR-0139 amendment 1), not a question, or words that decide (a verdict, or a design called safe) in what should
-    only ask which region or row is meant (ADR-0139)."""
+    only ask which region or row is meant (ADR-0139). Words after the question that say why it is asked are part of it."""
     if len(question.strip()) > (MAX_QUESTION_LEFT if settling() else MAX_QUESTION):
         return f"the question back is longer than {MAX_QUESTION} characters"
     stray = stray_numbers(question, sentence, shown | _TOLD.get())
     if stray:
         return f"the question back writes {', '.join(stray)}, which the sentence does not"
-    if not question.strip().endswith("?"):
+    if not question.strip().endswith("?") and not _REASON_AFTER.fullmatch(question.strip()):
         return NOT_A_QUESTION
     decided = verdict_stated(question) or (APPROVAL.search(question).group(0) if APPROVAL.search(question) else None)
     if decided:

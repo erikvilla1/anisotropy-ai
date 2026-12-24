@@ -117,6 +117,24 @@ test("a repair stated in the conversation: a value left out is asked for, then t
   expect(errors).toEqual([]);
 });
 
+test("a question of two parts is answered in both again after a change", async ({ page }) => {
+  // the two parts as the reader may give them, each an answer of its own
+  type Steps = { steps: { n: number; tool: string }[] };
+  const parts = (given: unknown) => {
+    const plan = given as Steps, ask = plan.steps.find((s) => s.tool === "answer")!, each = (n: number, question: string) => ({ ...ask, n, question, line: `Answer: ${question}` });
+    return { ...plan, steps: [...plan.steps.filter((s) => s.tool !== "answer"), each(ask.n, "What is the largest shear stress in the adhesive?"), each(ask.n + 1, "At what load does the adhesive yield?")] };
+  };
+  const stated = TALK.stated, approved = stated.approved as { plan: unknown };
+  await play(page, [{ ...stated, plan: parts(stated.plan), approved: { ...approved, plan: parts(approved.plan) } } as unknown as Turn]);
+  await open(page);
+  const heads = (n: number) => page.getByTestId("repair-card").nth(n).getByTestId("repair-card-lead");
+  await say(page, TALK.stated.plan.ask);
+  await expect(heads(0)).toHaveCount(2);
+  await say(page, "make each step 15 mm");
+  await expect(heads(1)).toHaveCount(2);
+  await expect(heads(1).first()).toContainText(peakOf(TALK.changed.answer));
+});
+
 test("why it is so is said in our pages' words over the solver's own graphs, and a question of the result asks no model", async ({ page }) => {
   const sent = await play(page, [TALK.stated]);
   await open(page);

@@ -1635,6 +1635,48 @@ def _one_per_seam(edges: list[Edge], offer: Offer) -> list[Edge]:
     return kept
 
 
+# An edge named by its own length (ADR-0171 amendment 30): "one of its 80 mm ends", "along its 100 mm back edge", "the two 12 in sides".
+# A length of something else beside an edge ("a 5 mm edge distance") names none.
+EDGE_BY_LENGTH = re.compile(r"(?<![\w.])(\d+(?:\.\d+)?)\s*-?\s*(mm|cm|m|in|inch(?:es)?|ft)\.?[\s-]+(?:(?:long|wide|short|longer|shorter|back|front|rear|left|right|top|"
+                            r"bottom|upper|lower|free|loaded|unloaded|far|near|other|opposite|outer|inner|straight)[\s-]+){0,2}(?:ends?|edges?|sides?)\b"
+                            r"(?![\s-]+(?:distance|margin|radius|tabs?|flanges?|spacing|offset|walls?|overlap|laps?|steps?))")
+_EDGE_UNITS = {"mm": 1.0, "cm": 10.0, "m": 1000.0, "in": INCH * 1000, "inch": INCH * 1000, "inches": INCH * 1000, "ft": INCH * 12000}
+SAME_LENGTH = 0.01  # an edge as long as the words say: a size is stated to a figure or two
+
+
+def _edge_length_reason(quote: str, groups: list[str], edges: list[Edge], offer: Offer) -> str | None:
+    """Why a step's edges are not the ones its own words name by their length (ADR-0171 amendment 30): the words say "one of its 80 mm
+    ends" and every edge chosen has another length, while the part has edges of that one. None where the words name no edge by its
+    length, where an edge chosen has it (or the edges of a group make it together), where the number is the place the end chosen
+    stands at ("the 200 mm end" of a strip 200 mm long), or where no edge offered has it."""
+    named = [(float(m.group(1)) * _EDGE_UNITS[m.group(2)], f"{m.group(1)} {m.group(2)}", m.group(0).endswith("end"))
+             for m in EDGE_BY_LENGTH.finditer(_plain(quote))]
+    if not named or not edges or any(edge.hole for edge in edges):
+        return None
+
+    def same(length: float, wanted: float) -> bool:
+        return abs(length - wanted) <= SAME_LENGTH * wanted
+
+    def fits(ident: str, wanted: float) -> bool:
+        group = offer.groups[ident]
+        kept = [e for e in _one_per_seam(group.edges, offer) if not e.hole]
+        return bool(kept) and (all(same(e.length_mm, wanted) for e in kept) or same(sum(e.length_mm for e in kept), wanted))
+
+    for wanted, _, one_end in named:
+        if any(same(e.length_mm, wanted) for e in edges) or any(fits(g, wanted) for g in groups):
+            return None
+        if one_end and any(offer.groups[g].end is not None and offer.groups[g].words.startswith("the end")
+                           and same(offer.groups[g].end[2], wanted) for g in groups):
+            return None
+    for wanted, words, _ in named:
+        right = [g for g in offer.groups if fits(g, wanted)]
+        if right:
+            lengths = " and ".join(dict.fromkeys(f"{_mm(e.length_mm)} mm" for e in edges))
+            return (f"the words name an edge by its length, {words}, and {' and '.join(offer.groups[g].words for g in groups)} is {lengths} long: "
+                    f"the edges that long are {_listed([f'{g} ({offer.groups[g].words})' for g in right])}")
+    return None
+
+
 def _pairs(edges: list[Edge]) -> list[dict[str, str]]:
     return [{"wall": edge.wall, "hole" if edge.hole else "edge": edge.id} for edge in edges]
 
@@ -1842,6 +1884,10 @@ def _typed(tool: str, args: dict[str, Any], sentence: str, offer: Offer, stated:
     if bores and tool in ("force", "moment"):
         out.reasons.append(f"a {tool} is not put on a hole's bore here: a pin's or a bolt's load bears on part of the bore, and one spread "
                            f"evenly round {_id_words(bores)} would not be it; put the {tool} on an edge")
+        return out
+    other_edge = _edge_length_reason(quote, out.groups, edges, offer)
+    if other_edge:
+        out.reasons.append(other_edge)
         return out
     if tool == "free":
         out.change, out.line = {"action": "free", "on": _pairs(edges)}, f"Free {where}"
