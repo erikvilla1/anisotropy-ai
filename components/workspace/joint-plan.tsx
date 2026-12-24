@@ -14,7 +14,7 @@ import { jointCheckSaid, jointEmpty, type JointTable } from "@/lib/joint";
 import { JOINT_PAGE_RUNS, kindReports, kindViews, readyToAnswer, refusalLines, waitingWords, type JointBeside, type KindFlow, type PlanAnswer } from "@/lib/plan-kinds";
 import { keepUnits } from "@/lib/number-format";
 import { customerText } from "@/lib/studio-copy";
-import { showModel } from "@/lib/work-view";
+import { useJointViews } from "./joint-views";
 import { PlanAnswerBlock, PlanFrame, PlanWaiting } from "@/components/studio/plan-card";
 import { AnswerCard } from "./answer-card";
 import { CardFigure, CardPlot } from "./card-plot";
@@ -108,7 +108,7 @@ function useJointPlan(flow: KindFlow, onFlow: OnFlow, talk: boolean, onEnded?: (
       void checkJoint(apiBaseUrl, joint, ask).then((check) => {
         const said = jointCheckSaid(check);
         setChecked(check, joint); // the stage draws the solid model and sets the two answers side by side
-        answered(onFlow, step.n, { state: check.report.hand_assumptions.agrees ? "done" : "failed", heading: said.heading, more: said.lines, note: null, ...(talk ? { beside: besideOf(check) } : {}) });
+        answered(onFlow, step.n, { state: check.report.hand_assumptions.agrees ? "done" : "failed", heading: said.heading, more: said.lines, note: null, ...(talk ? { beside: besideOf(check, answer.report) } : {}) });
       }).catch((error: unknown) => failed(error instanceof StudioError ? error.message : "The check could not be run. Try again in a minute."));
     }
   }, [stage, plan, views, flow.answers, flow.left, leftNow, answer, stale, working, onFlow, apiBaseUrl, joint, setChecked, talk]);
@@ -192,12 +192,12 @@ export function JointCompareCard({ compared, onAgain }: { compared: JointCompare
 
 /** A 3D check's answer: how near the hand answer it came, the two drawn together, and the way to the model itself. */
 function CheckedCard({ given, held }: { given: PlanAnswer; held: boolean }) {
-  const { beside } = given, [first, ...rest] = given.more;
+  const { beside } = given, [first, ...rest] = given.more, show = useJointViews();
   return (
     <AnswerCard testId="joint-check-card" answers={[{ lead: given.heading ?? "", second: null, rest: first ? [first] : [] }]} method="3D solid model · linear elastic · checked against the hand calculation"
       figures={beside ? <CardFigure title="Shear in the bond" note={beside.unit} wide><Beside beside={beside} /></CardFigure> : null}
       folds={rest.length ? [{ title: "What the check found", body: <ul>{rest.map((line) => <li key={line}>{keepUnits(line)}</li>)}</ul> }] : []}
-      actions={held ? <button type="button" onClick={showModel} data-testid="joint-check-show">Show the 3D model in FEA</button> : null} />
+      actions={held ? <button type="button" onClick={() => show("fea")} data-testid="joint-check-show">Show the 3D model in FEA</button> : null} />
   );
 }
 function Beside({ beside }: { beside: JointBeside }) {

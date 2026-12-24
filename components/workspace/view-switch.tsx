@@ -4,7 +4,7 @@ import { createContext, useCallback, useContext, useEffect, useLayoutEffect, use
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Box, Grid3x3, House, Layers, MessageSquare, PanelLeft } from "lucide-react";
-import { SHOW_MODEL, showsChat, VIEW_PARAM } from "@/lib/work-view";
+import { SHOW_CHAT, SHOW_MODEL, showsChat, VIEW_PARAM } from "@/lib/work-view";
 import { WORKSPACE_ROOT } from "@/lib/workspaces";
 
 /** Whether the page shows its conversation, as its address says (`lib/work-view.ts`), and the way to change it. */
@@ -19,8 +19,10 @@ export function useChatView(offered: boolean): [boolean, (chat: boolean) => void
   }, []);
   useEffect(() => { // a button of the chat asked to see something on the model
     const onShow = () => { if (showsChat(window.location.search)) show(false); };
+    const onChat = () => show(true);
     window.addEventListener(SHOW_MODEL, onShow);
-    return () => window.removeEventListener(SHOW_MODEL, onShow);
+    window.addEventListener(SHOW_CHAT, onChat);
+    return () => { window.removeEventListener(SHOW_MODEL, onShow); window.removeEventListener(SHOW_CHAT, onChat); };
   }, [show]);
   return [chat, show];
 }

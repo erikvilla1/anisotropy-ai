@@ -5,7 +5,7 @@ import { CATEGORICAL } from "@/lib/studio-colors";
 import {
   adherendName, adhesiveName, BREAKS_LEAVE_OUT, breakLines, adhesiveRows, besideTable, forcesTable, JOINT_IS, JOINT_LEAVES_OUT, jointCheckSaid, jointHeadline,
   jointTotals, meshesTable, TEMPERATURE_IS, temperatureLines, temperatureTable, COMBINED_IS, THROUGH_BOUNDS, transverseLines,
-  thicknessesSaid, thicknessLine, notAStrength, stateLoadSaid, stateOf, stepLoadsTable, strainSaid, yieldedSaid, loadStated, type JointAnswer,
+  thicknessesSaid, thicknessLine, notAStrength, stateLoadSaid, stateOf, stepLoadsTable, strainSaid, yieldedSaid, loadStated, wholeSaid, type JointAnswer,
   type JointBasis, type JointCheck, type JointReport,
 } from "@/lib/joint";
 import { besideOf, cardMethod } from "@/lib/joint-card";
@@ -24,10 +24,12 @@ import { StageTools, ToolGroup } from "./stage-tools";
 const BAND = 164;
 type Basis = JointBasis;
 /** What the answer is and what it leaves out, before any number (ADR-0184). */
-export function JointScope({ testId = "joint-scope" }: { testId?: string }) {
+export function JointScope({ testId = "joint-scope", report }: { testId?: string; report?: JointReport }) {
+  const whole = report ? wholeSaid(report) : null;
   return (
     <div className="joint-scope" data-testid={testId}>
       <p>{JOINT_IS}</p>
+      {whole ? <p data-testid="joint-whole">{whole}</p> : null}
       <p className="studio-hint">Not in it:</p>
       <ul>{JOINT_LEAVES_OUT.map((line) => <li key={line}>{line}</li>)}</ul>
     </div>
@@ -39,13 +41,10 @@ const HAND = "#e8e8e8", SOLID = CATEGORICAL[0];
 /** The bond's shear along the joint by hand and by the solid model (ADR-0231 amendment 5): the hand answer's curve where the page
  * holds it for the load the check was run at, and the solid's mean shear brick column by brick column. */
 function BesideChart({ check, report, strength }: { check: JointCheck; report: JointReport; strength?: number }) {
-  const beside = besideOf(check);
+  const beside = besideOf(check, report);
   if (!beside) return null;
-  const adhesive = report.adhesives[check.report.adhesive.number - 1] ?? null;
-  const state = adhesive ? stateOf(adhesive, check.report.load_is === "the load stated" ? "load" : "limit") : null;
-  const sameLoad = state !== null && Math.abs(Math.abs(state.load) - Math.abs(check.report.load)) <= 1e-6 * Math.abs(check.report.load);
   const down = [...beside.hand, ...beside.solid].every((p) => p.y <= 0), up = (y: number) => (down ? -y : y); // one that shears one way is drawn upward
-  const hand = (sameLoad && state ? state.curve.map((c) => ({ x: c.x, y: c.shear })) : beside.hand).map((p) => ({ x: p.x, y: up(p.y) }));
+  const hand = beside.hand.map((p) => ({ x: p.x, y: up(p.y) }));
   return (
     <CardPlot testId="joint-beside-chart" tall={BAND} unit={beside.unit} across={`${beside.length} along the bond`} bounds={beside.ends.map((x) => ({ x, label: shown(x, 3) }))}
       alt={`The bond's shear stress along the joint, in ${beside.unit}, by hand and as the solid model's mean through the bondline and across the width`}
@@ -212,7 +211,7 @@ function Answer({ answer, stale, problem, checked, basis: workedWith }: { answer
         <section className="studio-panel wing-answer" data-testid="joint-answer-full">
           <h3>What this answer is</h3>
           <p data-testid="joint-method">{cardMethod(report)}.</p>
-          <JointScope testId="joint-scope-details" />
+          <JointScope testId="joint-scope-details" report={report} />
         </section>
         <section className="studio-panel">
           <h3>Shear stress at the places reported</h3>
