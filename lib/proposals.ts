@@ -29,6 +29,7 @@ const UNREAD_WORDS: Record<UnreadPart["reason"], string> = {
   refers_back: "each message is read on its own, so say the whole change",
   not_read: "a step could not read it as written: set it on the page or say it again, and nothing runs without it",
   past_job: "nothing is copied from a past job, so write out what you want here",
+  check_values: "not made yet: the finite element check also needs the width to model and the Poisson's ratio of each adherend and of the adhesive; ask for it with those",
   not_planned: "this plan does not answer it; ask it on its own once this is worked",
 };
 export type UnreadLine = { quote: string; words: string };
@@ -40,7 +41,7 @@ const asksResult = (p: UnreadPart): boolean => p.reason === "not_offered" && (as
 /** What was asked and a plan does not answer, which its card keeps saying once it is approved and done: the answer beside it is not all
  * that was asked (ADR-0144 amendment 33), whether another plan could answer it or none does yet (amendment 35). The other lines, a value
  * no page takes among them, are choices to make before the approval. */
-export const leftUnanswered = (parts: UnreadPart[]): UnreadPart[] => parts.filter((p) => p.reason === "not_planned" || asksResult(p));
+export const leftUnanswered = (parts: UnreadPart[]): UnreadPart[] => parts.filter((p) => p.reason === "not_planned" || p.reason === "check_values" || asksResult(p));
 /** What is said of a question no page answers yet: it sets nothing, so "set" is not its word (ADR-0144 amendment 35). */
 export const NOT_WORKED_OUT = "not worked out here yet, so it is not in the answer";
 /** A ply's properties through the thickness, which no page uses: each ply is taken in plane stress (ADR-0088 amendment 9). The transverse

@@ -93,7 +93,9 @@ TOOLS: tuple[Tool, ...] = (
          words=("Check the hand-worked answer by a finite element model of the joint as a solid, after the description, and only when the "
                 "sentence asks for such a check: a finite element or 3D model of the joint, or its answer verified by one. The solid needs "
                 "what the joint's table does not state: the width modelled and the Poisson's ratio of each adherend and of the adhesive, "
-                "each as the sentence writes it. Where the sentence leaves one of them out, plan nothing and ask for it: none is assumed."),
+                "each as the sentence writes it. Where the sentence leaves one of them out and asks something else too, "
+                "the step states the ones it writes, and the product says what the check still needs; where the check is all it asks, plan nothing "
+                "and ask for it. None is assumed."),
          takes={"stated": "one entry for each of the solid's values: solid.width with the unit written beside it; solid.poisson_load_in, "
                           "solid.poisson_load_out and solid.poisson_adhesive, each a number with an empty unit; and solid.adhesive, the "
                           "number from 1 of the adhesive checked, only when the sentence says which"}),
