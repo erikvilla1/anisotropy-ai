@@ -467,7 +467,7 @@ def test_what_a_double_lap_leaves_out_is_asked_for_by_the_middle_and_the_outer_a
     assert out.asking == "What are the modulus of each outer adherend and the thickness of the middle adherend?"
 
 
-# ------------------------------------------------------------------------------------------- a doubler on a part that is not cut (amendment 36)
+# ------------------------------------------------------------------------------------------- a doubler on a part that is not cut (amendment 40)
 
 DOUBLER_ASK = ("A 0.04 in skin, E = 10 Msi, runs unbroken under a bonded doubler 0.025 in thick and 3.5 in long of the same metal. The film is 0.006 in thick, G = 80 ksi, and "
                "yields at 5 ksi. The skin carries 1200 lb/in. How much load goes into the doubler?")
@@ -512,7 +512,7 @@ def test_what_a_doubler_leaves_out_is_asked_for_by_the_doubler_and_the_part_unde
     assert out.asking == "What are the modulus of the adherend that runs on under the doubler and the doubler's length?"
 
 
-# ------------------------------------------------------------------------------------------- a joint of letters beside a joint of values (amendment 36)
+# ------------------------------------------------------------------------------------------- a joint of letters beside a joint of values (amendment 40)
 
 @pytest.mark.parametrize("sentence, letters", [
     ("Two plates of moduli E1 and E2 and thicknesses t1 and t2 are bonded over 2c with an adhesive Ga, ta. What is the shear stress?", True),
@@ -991,7 +991,7 @@ STRIP = [said("units", "mm-MPa"), said("doubler", "load_out"), said("adherends.l
 
 @needs_test_database
 def test_a_doubler_told_in_a_conversation_is_answered_with_the_share_it_takes(joints_api, monkeypatch):
-    """A doubler's conversation (amendment 36): the panel runs on past both ends of the strip. The answers the page's own tests play."""
+    """A doubler's conversation (amendment 40): the panel runs on past both ends of the strip. The answers the page's own tests play."""
     asked = "How much of that goes into the strip?"
     scripted(monkeypatch, plan(step("describe", STRIP_ASK.split(" How")[0], stated=STRIP, whole=True), step("answer", asked, question=asked, asks="steps")))
     body = a_joint_plan(joints_api.client, joint={}, ask=STRIP_ASK).json()

@@ -14,7 +14,7 @@ import { asksFormula } from "@/lib/joint-formula";
 import { compareAsked, offersOverlap, OVERLAP_ASK, type JointCompareAsk, type JointCompared } from "@/lib/joint-compare";
 import { JOINT_UNIT_LABELS, jointSent, type JointTable } from "@/lib/joint";
 import { jointShape, longerAsk, widthOf } from "@/lib/joint-shape";
-import { newKindFlow, type KindFlow, type PlanAnswer } from "@/lib/plan-kinds";
+import { answersGiven, newKindFlow, saidOnce, type KindFlow, type PlanAnswer } from "@/lib/plan-kinds";
 import { showsChat, viewAsked } from "@/lib/work-view";
 import { keepUnits } from "@/lib/number-format";
 import { tabStorage } from "@/components/studio/project-context";
@@ -56,14 +56,15 @@ function entryBack(e: Entry): Entry | null {
   return e.role === "user" || e.role === "assistant" || e.role === "problem" || e.role === "card" || e.role === "compared" || e.role === "ask" || e.role === "set" ? e : null;
 }
 
-/** The question answered last before an entry, and what was said: a change stated alone is answered for the question it follows. */
-function answeredBefore(entries: Entry[], id: number): JointCardAnswer | null {
+/** The question answered last before an entry, every part of it, and what was said: a change stated alone is answered for the question it
+ * follows, whole (amendment 36). */
+function answeredBefore(entries: Entry[], id: number): JointCardAnswer[] {
   for (const e of entries.slice(0, entries.findIndex((x) => x.id === id)).reverse()) {
-    if (e.role === "card") return e.answers.at(-1) ?? null;
-    const given = e.role === "plan" ? Object.values(e.flow.answers).filter((a) => a.state === "done" && a.asks && a.heading).at(-1) : null;
-    if (given) return { said: { kind: "answer", heading: given.heading!, lines: given.more, asks: given.asks as JointQuestion }, form: formOf(given.form), question: given.question ?? "" };
+    if (e.role === "card" && e.answers.length) return e.answers;
+    const given = e.role === "plan" ? answersGiven(e.flow).filter((a) => a.state === "done" && a.asks && a.heading) : [];
+    if (given.length) return given.map((a) => ({ said: { kind: "answer", heading: a.heading!, lines: a.more, asks: a.asks as JointQuestion }, form: formOf(a.form), question: a.question ?? "" }));
   }
-  return null;
+  return [];
 }
 
 /** Whether the page shows its conversation now, as its address says. */
@@ -367,16 +368,17 @@ export function JointChat() {
     setDue(null);
     void Promise.all(due.map(async (d): Promise<JointCardAnswer> => ({ form: d.form, question: d.question,
       said: d.asks === "place" ? await askAtPlace(apiBaseUrl, answer.joint, d.question) : await answerWithMiddle(apiBaseUrl, answer.joint, jointAnswer(d.asks, answer.report, d.question), d.asks, d.question) }))).then((answers) =>
-      setEntries((list) => [...list, { id: nextId(), role: "card", answers, worked: jointWorked(answer) }]));
+      setEntries((list) => [...list, { id: nextId(), role: "card", answers: saidOnce(answers, (a) => a.said.heading), worked: jointWorked(answer) }]));
   }, [due, answer, stale, working, apiBaseUrl]); // eslint-disable-line react-hooks/exhaustive-deps
   const again = (answers: JointCardAnswer[]) => setDue(answers.map((a) => ({ question: a.question, asks: a.said.asks, form: a.form })));
 
-  // sizes set in CAD are said here, and the question answered last is answered again on the joint they leave (amendment 35)
+  // sizes set in CAD are said here, and the question answered last is answered again, every part of it, on the joint they leave (amendments 35 and 36)
   useEffect(() => {
     if (!setInCad || !opened) return;
     const { entries: now, joint: after } = live.current, before = answeredBefore([...now, { id: -1, role: "ask", ask: "", text: "" }], -1);
     setEntries((list) => [...list, { id: nextId(), role: "set", text: setInCad.text, before: setInCad.before, after }]);
-    setDue([before ? { question: before.question, asks: before.said.asks, form: before.form } : { question: "", asks: "whole", form: "number" }]);
+    if (before.length) again(before.map((a) => (a.form === "explanation" ? { ...a, form: "number" } : a)));
+    else setDue([{ question: "", asks: "whole", form: "number" }]);
     saidFromCad();
   }, [setInCad, opened]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -438,7 +440,7 @@ export function JointChat() {
   const beside = here === "cad" && !onTalk, longer = longerAsk(joint);
   const newestAsk = entries.findLastIndex(isAsk);
   // what can be asked next of the answer that stands: a check by a 3D model, where a model reads the values it needs, and why
-  const last = entries.at(-1), lastAnswers = last?.role === "card" ? last.answers.map((a) => a.said.asks) : last?.role === "plan" && last.talk ? Object.values(last.flow.answers).filter((a) => a.state === "done").map((a) => a.asks) : [];
+  const last = entries.at(-1), lastAnswers = last?.role === "card" ? last.answers.map((a) => a.said.asks) : last?.role === "plan" && last.talk ? answersGiven(last.flow).filter((a) => a.state === "done").map((a) => a.asks) : [];
   const lastWorked = last?.role === "card" ? last.worked : last?.role === "plan" ? last.flow.worked : null;
   const lastCompared = last?.role === "compared" ? last.compared : last?.role === "plan" && last.talk ? Object.values(last.flow.answers).findLast((a) => a.compared)?.compared ?? null : null;
   const alike = !!lastCompared && JSON.stringify(lastCompared.joint) === JSON.stringify(joint);

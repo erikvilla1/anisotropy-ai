@@ -80,6 +80,8 @@ test("a value at a height says where through the thickness it was read; at an in
   assert.equal(top.basis, "At the middle of the model, (100, 100) mm, at z = 2 mm (0.5 of the thickness h): the top surface (ply 4, top face), in the model's axes (x, y), read from the run's stored result.");
   const both = placeShown(reading({ value: null, values: [-8.25, -1.5], ply: "z = 1 mm (0.25 of the thickness h), the interface between ply 3 and ply 4: both faces" }));
   assert.ok(both.kind === "values" && both.heading === "Ply stress along x: −8.25 MPa on ply 3's top face, −1.5 MPa on ply 4's bottom face");
+  const alike = placeShown(reading({ value: null, values: [-0.60001, -0.60002], ply: "z = 1 mm (0.25 of the thickness h), the interface between ply 3 and ply 4: both faces" }));
+  assert.ok(alike.kind === "values" && alike.heading === "Ply stress along x: −0.6 MPa, the same in ply 3 and ply 4", "one printed value is said once");
   const named = placeShown(reading({ value: 12.5, ply: "ply 3, top face" }));
   assert.ok(named.kind === "values" && named.basis.includes(", in ply 3, top face, in the model's axes"));
 });
