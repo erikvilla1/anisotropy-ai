@@ -3,8 +3,8 @@
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Box, Grid3x3, House, MessageSquare, PanelLeft } from "lucide-react";
-import { SHOW_MODEL, showsChat, VIEW_PARAM } from "@/lib/work-view";
+import { Box, Grid3x3, House, Layers, MessageSquare, PanelLeft } from "lucide-react";
+import { SHOW_CHAT, SHOW_MODEL, showsChat, VIEW_PARAM } from "@/lib/work-view";
 import { WORKSPACE_ROOT } from "@/lib/workspaces";
 
 /** Whether the page shows its conversation, as its address says (`lib/work-view.ts`), and the way to change it. */
@@ -19,8 +19,10 @@ export function useChatView(offered: boolean): [boolean, (chat: boolean) => void
   }, []);
   useEffect(() => { // a button of the chat asked to see something on the model
     const onShow = () => { if (showsChat(window.location.search)) show(false); };
+    const onChat = () => show(true);
     window.addEventListener(SHOW_MODEL, onShow);
-    return () => window.removeEventListener(SHOW_MODEL, onShow);
+    window.addEventListener(SHOW_CHAT, onChat);
+    return () => { window.removeEventListener(SHOW_MODEL, onShow); window.removeEventListener(SHOW_CHAT, onChat); };
   }, [show]);
   return [chat, show];
 }
@@ -33,8 +35,9 @@ export const useTalkView = (): boolean => useContext(TalkView);
 type Go = string | (() => void);
 
 /** Chat, CAD and FEA at the top of the work (ADR-0124 amendment 4): the same conversation and the same values in each. A button shows only
- * where the work has that view; a part from a file has its shape and its analysis on one page, `both`. */
-export function ViewSwitch({ view, chat, cad, fea, both }: { view: "chat" | "cad" | "fea" | "both"; chat: Go; cad?: Go; fea?: Go; both?: Go }) {
+ * where the work has that view; a part from a file has its shape and its analysis on one page, `both`; a
+ * laminate, worked by hand, has neither, and its stack with its answer is the view beside the talk (ADR-0227 amendment 3). */
+export function ViewSwitch({ view, chat, cad, fea, both, laminate }: { view: "chat" | "cad" | "fea" | "both" | "laminate"; chat: Go; cad?: Go; fea?: Go; both?: Go; laminate?: Go }) {
   const router = useRouter();
   const button = (of: typeof view, title: string, Icon: typeof Box, go: Go | undefined) => go === undefined ? null : (
     <button type="button" aria-pressed={view === of} data-testid={`view-${of}`} onClick={() => { if (typeof go === "string") router.push(go); else go(); }}>
@@ -43,7 +46,7 @@ export function ViewSwitch({ view, chat, cad, fea, both }: { view: "chat" | "cad
   );
   return (
     <div className="wk-views" role="group" aria-label="View" data-testid="workspace-views">
-      {button("chat", "Chat", MessageSquare, chat)}{button("cad", "CAD", Box, cad)}{button("fea", "FEA", Grid3x3, fea)}{button("both", "CAD and FEA", Box, both)}
+      {button("chat", "Chat", MessageSquare, chat)}{button("cad", "CAD", Box, cad)}{button("fea", "FEA", Grid3x3, fea)}{button("both", "CAD and FEA", Box, both)}{button("laminate", "Laminate", Layers, laminate)}
     </div>
   );
 }

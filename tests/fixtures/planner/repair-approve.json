@@ -18,6 +18,7 @@
      "load": 300.0,
      "unit": null,
      "start": null,
+     "values": null,
      "quantity": "step_length",
      "load_unit": "N/mm"
     },
@@ -140,6 +141,7 @@
      "quantity": "step_length",
      "start": null,
      "end": null,
+     "values": null,
      "unit": null,
      "load": 300.0,
      "load_unit": "N/mm"

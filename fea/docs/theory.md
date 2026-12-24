@@ -2179,6 +2179,8 @@ Where a step ends, the load-in adherend's ply end stops $`t_a`$ short of the ris
 
 **Supports and load.** $`u_z = 0`$ on $`z = 0`$: half of a joint that is the same on both sides of that face, or a joint backed against bending. $`u_x = 0`$ on the load-out adherend's far end face and $`u_y = 0`$ on its mid-width line. The load-in adherend's end face carries the uniform traction $`N / t_{i,1}`$, which adds up to the load per unit width $`N`$.
 
+A double lap stated whole is solved as its half: $`z = 0`$ is the plane through the middle of the adherend between the other two, that adherend's half thickness fills the lattice up to the bond, and $`N`$ is half the joint's load. Where it is the load-in adherend that lies in the middle, the joint is built turned end for end, $`x \to L - x`$ with the two adherends' parts exchanged, solved as above, and its answer turned back (`SolidJoint.turned`, `turned_back`); the shear is positive read from either end.
+
 **What is read.** At every column of adhesive bricks along $`x`$: the shear $`-\tau_{xz}`$ and the peel $`\sigma_z`$ averaged over the column's integration points through the bondline and across the width, each brick weighed by its width times its thickness, with the extremes at any one point. The mean shear added up along the bond, $`b \sum \bar\tau \, \Delta x`$, is the load less what crosses the adhesive's ends pressed on the risers, a few parts in a hundred; the report states the difference.
 
 At a square corner where a tread meets a riser or the bond ends, the elastic stress has no finite value: the largest value at a point rises with every refinement. It is reported apart from the column means, which do settle.

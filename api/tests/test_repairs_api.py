@@ -455,8 +455,11 @@ def test_a_pick_whose_slice_cannot_be_solved_leaves_the_sweep_whole_and_says_it_
 def test_a_sweep_the_engine_refuses_is_refused_in_its_words():
     unloaded = example()
     unloaded.pop("applied")
-    no_load = client.post(SWEEPS, json={"repair": unloaded, "sweep": {"quantity": "step_length"}})
-    assert no_load.status_code == 422 and no_load.json()["detail"].startswith("A sweep needs a load per unit width")
+    no_load = client.post(SWEEPS, json={"repair": unloaded, "sweep": {"quantity": "step_length", "values": [8, 15], "unit": "mm"}})
+    assert no_load.status_code == 200 and no_load.json()["load"] is None and len(no_load.json()["rows"]) == 3, "its elastic limit load needs none (amendment 11)"
+    unloaded["adhesive"].pop("shear_strength")
+    neither = client.post(SWEEPS, json={"repair": unloaded, "sweep": {"quantity": "step_length"}})
+    assert neither.status_code == 422 and neither.json()["detail"].startswith("A sweep needs a load per unit width")
     no_strength = client.post(SWEEPS, json={"repair": example(adhesive__shear_strength=None), "sweep": {"quantity": "step_length", "load": 200}})
     assert no_strength.status_code == 422 and no_strength.json()["detail"].startswith("A sweep to a load needs the adhesive's shear strength")
     flush = client.post(SWEEPS, json={"repair": example(), "sweep": {"quantity": "patch_overlap"}})

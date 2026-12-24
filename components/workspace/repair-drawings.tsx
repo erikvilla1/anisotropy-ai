@@ -13,7 +13,7 @@ const WIDTH = 720, LEFT = 64, RIGHT = 18;
 /** How far along the slice the drawings reach: a quarter past the repair's edge, or to the panel's end when that comes first. The
  * laminate beyond is uniform and the stresses are the far field's. */
 export function reachOf(views: RepairViews): number {
-  return Math.min(views.half_length, views.outer * 1.25);
+  return Math.min(views.half_length ?? Infinity, views.outer * 1.25);
 }
 const xOf = (reach: number) => (r: number) => LEFT + (Math.min(Math.max(r, 0), reach) / reach) * (WIDTH - LEFT - RIGHT);
 
@@ -64,7 +64,7 @@ export function SliceDrawing({ report, views }: { report: RepairReport; views: R
       <line x1={X(0)} x2={X(0)} y1={top - 12} y2={top + tall + 10} className="repair-middle" />
       <text x={X(0) + 5} y={top - 12} className="wing-label wing-label-small">Middle of the repair</text>
       <text x={WIDTH - RIGHT} y={top - 12} textAnchor="end" className="wing-label wing-label-small">
-        {reach < views.half_length ? `the laminate runs on to the panel's end, ${shown(views.half_length)} ${length} →` : "panel's end"}
+        {views.half_length === null ? "the laminate runs on →" : reach < views.half_length ? `the laminate runs on to the panel's end, ${shown(views.half_length)} ${length} →` : "panel's end"}
       </text>
       {views.boundaries.filter((b) => b.r <= reach).map((b, i) => (
         <g key={`b-${i}`}>

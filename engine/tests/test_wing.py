@@ -451,11 +451,15 @@ def test_a_criterion_the_inputs_cannot_support_is_refused():
 
 
 def test_thirty_four_cases_take_a_fraction_of_a_second():
-    results = [run() for _ in range(3)]
-    assert len(results[0].cases) == 34
-    # About 0.015 s on a laptop; the page reruns it on every change. The best of three: one run alone also times whatever else the
-    # machine is doing, and a shared CI runner once took 0.27 s for it (Tests run 44822791027, 2026-11-20).
-    assert min(result.seconds for result in results) < 0.25
+    # 0.11 to 0.15 s on a quiet four-core machine (2026-12-24); the page reruns it on every change. A run also times whatever else the
+    # machine is doing: a shared CI runner with every core at work took 0.35 s for the best of three. So it is run until one run falls in a
+    # quiet moment, and a calculation that has become slow never does.
+    seconds = []
+    while len(seconds) < 40 and min(seconds, default=1.0) >= 0.25:
+        result = run()
+        assert len(result.cases) == 34
+        seconds.append(result.seconds)
+    assert min(seconds) < 0.25
 
 
 # ----------------------------------------------------------------------------------------------- wing file

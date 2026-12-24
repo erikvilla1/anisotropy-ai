@@ -29,7 +29,7 @@ import numpy as np
 from pydantic import ValidationError
 
 from anisotropy_engine.library import library_material
-from anisotropy_engine.repair import RepairChange, RepairError, regions, repair_from_dict, repair_report
+from anisotropy_engine.repair import PANEL_NEEDED, RepairChange, RepairError, regions, repair_from_dict, repair_report
 from anisotropy_engine.repair.changes import QUANTITIES, _listed, _steps, _system, angle_words, change_repair, in_file_units
 from anisotropy_engine.repair.description import REPAIR_KINDS
 from anisotropy_engine.units import UNIT_SYSTEMS
@@ -176,6 +176,8 @@ def _worked(data: dict[str, Any]):
     worked by hand. Raises the engine's refusal; a result that is not finite is refused as the repair routes refuse it."""
     try:
         repair, load = repair_from_dict(data)
+        if repair.panel_length_m is None or repair.panel_width_m is None:
+            raise RepairError(PANEL_NEEDED)
         report = repair_report(repair, data["units"], load)
     except (ZeroDivisionError, OverflowError, FloatingPointError, np.linalg.LinAlgError) as exc:
         raise RepairError(UNSOLVABLE) from exc

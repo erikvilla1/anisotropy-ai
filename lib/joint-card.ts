@@ -1,7 +1,7 @@
 /** What a bonded joint's answer in the conversation shows beside its words (ADR-0184 amendment 31): the values it was worked with, the
  * steps of the working and which drawing leads. Every number is stated by the engineer or answered by the engine (ADR-0001); this file
  * words and picks, and computes nothing. Pure, so `tests/joint-card.test.ts` holds it. */
-import { JOINT_CRITERIA, JOINT_UNIT_LABELS, adherendName, adhesiveName, jointHeadline, stateLoadSaid, stateOf, degreesOf, type JointAnswer, type JointBasis, type JointCheck, type JointReport, type JointTable } from "./joint";
+import { JOINT_CRITERIA, JOINT_UNIT_LABELS, isDouble, wholeSaid, adherendName, adhesiveName, jointHeadline, stateLoadSaid, stateOf, degreesOf, type JointAnswer, type JointBasis, type JointCheck, type JointReport, type JointTable } from "./joint";
 import { basisOf, type JointQuestion, type JointSaid } from "./joint-chat";
 import { shown, unitText } from "./repair";
 
@@ -60,7 +60,9 @@ export function valueRows(joint: JointTable): ValueRow[] {
   const rows: ValueRow[] = [];
   const add = (is: string, value: unknown, of = "") => { if (typeof value === "number") rows.push({ is, value: `${shown(value, 6)}${of ? ` ${of}` : ""}` }); };
   const layup = (is: string, value: string | number[] | undefined) => { if (value !== undefined) rows.push({ is, value: Array.isArray(value) ? `[${value.join("/")}]` : value }); };
-  const name = { load_in: joint.adherends.load_in.name ?? "the part the load comes in through", load_out: joint.adherends.load_out.name ?? "the part the load leaves through" };
+  const double = isDouble(joint), unnamed = (side: "load_in" | "load_out") => (double ? (joint.middle === side ? "the middle part" : "each outer part") : side === "load_in" ? "the part the load comes in through" : "the part the load leaves through");
+  const name = { load_in: joint.adherends.load_in.name ?? unnamed("load_in"), load_out: joint.adherends.load_out.name ?? unnamed("load_out") };
+  if (double) rows.push({ is: "Double lap, in the middle", value: name[joint.middle!].replace(/^the /, "") });
   const cap = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
   for (const side of ["load_in", "load_out"] as const) {
     const row = joint.adherends[side], who = cap(name[side]);
@@ -105,6 +107,7 @@ export function jointWorking(report: JointReport, basis: JointBasis, index = 0):
       `In each step it does so over a transfer length 1/λ from the ends, with ${answer.transverse
         ? `λ² = K · (${stretch}): K is how stiff in shear the adhesive and each part's share of its thickness are together, ${own}.`
         : `λ² = G/η · (${stretch}): G and η are the adhesive's shear modulus and thickness, ${own}.`}`,
+      ...(wholeSaid(report) ? [`${wholeSaid(report)} The middle part's thickness counts by half on each side.`] : []),
       "The shorter 1/λ is beside the step, the more the stress crowds to its ends and the less the middle carries.",
     ],
     head: ["Step", `Load passed (${force})`, `Average shear (${stress})`, `1/λ (${length})`, `At its start (${stress})`, `At its end (${stress})`],
@@ -128,15 +131,18 @@ export const figuresAt = (report: JointReport, question: string): JointBasis => 
 
 /** What the hand calculation is, in the small line under the answer. */
 export function cardMethod(report: JointReport): string {
-  return ["Hand calculation", "shear lag", ...(report.temperature ? ["temperature change included"] : []), "peel not included"].join(" · ");
+  return ["Hand calculation", "shear lag", ...(report.middle ? ["loads of the whole double lap"] : []), ...(report.temperature ? ["temperature change included"] : []), "peel not included"].join(" · ");
 }
 
-/** The hand answer's shear along the bond beside the solid model's, from a check's report (ADR-0231 amendment 5): the places the report sets
- * side by side, and every column of the model's bricks. Null where the check gives no such answer. */
-export function besideOf(check: JointCheck): { unit: string; length: string; hand: { x: number; y: number }[]; solid: { x: number; y: number }[]; ends: number[] } | null {
+/** The hand answer's shear along the bond beside the solid model's, from a check's report (ADR-0231 amendment 5): every column of the model's
+ * bricks, and the hand answer's own curve where `worked` holds it for the load the check was run at, else the few places the report sets
+ * side by side. Null where the check gives no such answer. */
+export function besideOf(check: JointCheck, worked?: JointReport | null): { unit: string; length: string; hand: { x: number; y: number }[]; solid: { x: number; y: number }[]; ends: number[] } | null {
   const { solid, beside, units } = check.report;
   if (!solid || !beside) return null;
-  return { unit: unitText(units.stress), length: unitText(units.length), hand: beside.places.map((p) => ({ x: p.x, y: p.hand })), solid: solid.along.map((p) => ({ x: p.x, y: p.shear })),
+  const adhesive = worked?.adhesives[check.report.adhesive.number - 1], state = adhesive ? stateOf(adhesive, check.report.load_is === "the load stated" ? "load" : "limit") : null;
+  const same = state && Math.abs(Math.abs(state.load) - Math.abs(check.report.load)) <= 1e-6 * Math.abs(check.report.load);
+  return { unit: unitText(units.stress), length: unitText(units.length), hand: same ? state.curve.map((c) => ({ x: Number(c.x.toPrecision(6)), y: Number(c.shear.toPrecision(6)) })) : beside.places.map((p) => ({ x: p.x, y: p.hand })), solid: solid.along.map((p) => ({ x: p.x, y: p.shear })),
     ends: [0, ...beside.places.filter((p) => p.at === "end").map((p) => p.x)] };
 }
 
@@ -152,6 +158,9 @@ export const CHECK_ASK = "Check the hand answer with a 3D solid model";
 /** What a joint still to be stated is asked for: every value one needs, none of them filled in. */
 export const STATE_IT = ["State the joint in one message: each part's modulus and thickness, the length of the overlap or of each step, the adhesive's thickness and shear modulus, and the load.",
   "With the adhesive's shear strength, you also get the load at which it yields. A value you leave out is asked for, never filled in."];
+/** What the conversation offers beside a joint that nothing has been said of yet, as one opened from the example. */
+export const JOINT_BEGIN = "Every answer is worked by our solver on this joint, and a change you ask for is made on it.";
+export const JOINT_ASKS = "What is the largest shear stress in the adhesive?";
 /** What a question of the result is told while no joint is stated. */
 export const NO_JOINT: JointSaid = { kind: "help", heading: "No joint is stated yet", lines: STATE_IT };
 

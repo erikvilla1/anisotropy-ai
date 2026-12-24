@@ -42,7 +42,7 @@ STEPS: tuple[Tool, ...] = (
           "State the repair, or any part of it, as the sentence describes it in values (ADR-0136 amendment 2): its units, whether "
           "the patch is flush or bonded on top, the material and plies of the laminate, of the patch and of the cover plies, the "
           "steps (how many, the plies in each, their lengths), the hole, the panel, the adhesive and the load. A value the sentence "
-          "leaves out is kept as the repair holds it; a material stated is a new one, and one typed by its constants states its "
+          "leaves out is kept as the repair holds it, and is asked for where no repair is stated yet; a material stated is a new one, and one typed by its constants states its "
           "ply thickness with them.",
           {"stated": "one entry for each value: its path on offer, the value as the sentence writes it (a number, a count in digits "
                      "or a word, a choice by its name on offer, a library material's name as written, or a typed material's name), "
@@ -91,11 +91,13 @@ STEPS: tuple[Tool, ...] = (
           "energies it states.",
           {"table": "parent (the laminate), patch or cover", "choice": "tape or woven"}),
     _step("sweep", "starts_run", "sweep",
-          "Work the repair by hand over a range of one quantity (the step length, the bondline's thickness, the cover plies' or the "
+          "Work the repair by hand over a range of one quantity, or at the values the sentence lists for it (the step length, the bondline's thickness, the cover plies' or the "
           "patch's overlap, or the number of steps the same plies are grouped in). With a load named it picks, by its own rule, the "
           "smallest repair whose adhesive is still elastic at that load.",
           {"quantity": "the quantity to vary, by name: the step length when the sentence names none", "start": "the range's start as written, or null",
-           "end": "the range's end as written, or null", "unit": "the unit of the range as written, or null",
+           "end": "the range's end as written, or null",
+           "values": "the values themselves, each as written, where the sentence lists them in place of a range (8, 10 or 15 mm); or an empty list",
+           "unit": "the unit of the range or of the values as written, or null",
            "load": "the load per unit width the adhesive is to stay elastic at, as written, or null",
            "load_unit": "the unit written beside the load, or null"}),
     _step("use_pick", "changes", "use_pick",
@@ -114,7 +116,10 @@ STEPS: tuple[Tool, ...] = (
           "the bond. For what the whole repair carries or what fails first, plies or bond; the bond alone is the bond step.", {}),
     _step("answer", "reads", None,
           "Answer a question about the result of the sweep, the solve, the bond or the plies' run, from the result's own values, after it.",
-          {"question": "the engineer's question about the result, in one short sentence"}),
+          {"question": "the engineer's question about the result, in one short sentence",
+           "form": "what the answer should look like to the engineer: number (a value, or a few of them, and where), curve (how a value runs "
+                   "along the bond or over a range: along, distribution, profile, plot, against), comparison (two or more cases side by "
+                   "side: which is better, one against the other), explanation (why something is so, or what it means)"}),
 )
 
 # ------------------------------------------------------------------------------------------------------------- the MCP server's tools

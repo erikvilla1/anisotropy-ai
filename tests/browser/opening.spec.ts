@@ -30,7 +30,7 @@ test("a question is answered in the opening chat, the joint asked for next goes 
   await expect(talk.locator(".chat-user")).toHaveText([QUESTION, JOINT]); // the same talk, each message once
   await expect(talk).toContainText("until the answer stops moving");
   await expect(page.getByTestId("ws-stage")).toBeHidden();
-  await expect(page.getByTestId("view-cad")).toHaveCount(0); // a joint has no CAD: no button for it
+  await expect(page.getByTestId("view-cad")).toBeVisible(); // a joint has both views (ADR-0184 amendment 35)
   await expect(side(page)).toHaveCount(1); // one conversation, not the opening one beside the joint's
   await expect(side(page).locator("small")).toHaveText("Joint");
   await expect.poll(() => [...server.rows.values()].map((r) => r.kind)).toEqual(["joint"]);
