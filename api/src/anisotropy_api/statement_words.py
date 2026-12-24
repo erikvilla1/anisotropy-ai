@@ -19,6 +19,9 @@ _WORDS = {w: n for n, w in enumerate("zero one two three four five six seven eig
                                      "seventeen eighteen nineteen twenty".split())} | {
     "a": 1, "an": 1, "single": 1, "double": 2, "twice": 2, "triple": 3, "half": Decimal("0.5"), "thirty": 30, "forty": 40, "fifty": 50, "sixty": 60,
     "seventy": 70, "eighty": 80, "ninety": 90, "hundred": 100}
+_ORDINALS = {w: n for n, w in enumerate("first second third fourth fifth sixth seventh eighth ninth tenth eleventh twelfth thirteenth fourteenth fifteenth "
+                                        "sixteenth seventeenth eighteenth nineteenth twentieth".split(), 1)}
+_ORDINAL = rf"(?:\d+(?:st|nd|rd|th)|{'|'.join(_ORDINALS)})"
 # a power of ten: the sign of a product before the 10, or a space with a caret or a sign after it ("3.4 10-6"). Digits run together are one
 # number: the 10 in 0.34107 or in 1105 is no power
 _POWER = re.compile(r"([+-]?\d[\d,]*\.?\d*|[+-]?\.\d+)(?:\s*[x*]\s*10\s*(?:\^|(?!0))|\s+10\s*(?:\^|(?=\(?\s*[+-])))\s*\(?\s*([+-]?\s*\d{1,2})\s*\)?", re.I)
@@ -87,6 +90,28 @@ def writes(statement: str, value: str) -> bool:
     return any(number(token) == wanted for token in re.findall(r"[+-]?\d[\d,]*\.?\d*(?:e[+-]?\d+)?", held))
 
 
+def ordinal(text: str) -> int | None:
+    """The number a word of order names: "third", "3rd"."""
+    t = text.strip().lower()
+    return _ORDINALS.get(t) or (int(re.sub(r"\D", "", t)) if re.fullmatch(_ORDINAL, t) else None)
+
+
+def ply_named(statement: str, value: str, quote: str) -> tuple[int, str] | None:
+    """The number of a ply named by a number or by its order, "3", "third", "2nd from the top", and the face its words count from, empty
+    where they name none; None when `value` names no ply, or the statement writes neither that number nor that order."""
+    counted = re.compile(rf"\b(?:{_ORDINAL}|(?:ply|layer|lamina)(?:\s+\d+)?)\s+(?:(?:counting|counted)\s+)?from\s+the\s+(top|bottom)\b", re.I)
+    held = re.fullmatch(rf"(?:ply\s+)?({_ORDINAL}|\S+)(?:\s+(?:ply|layer|lamina))?(?:\s+(?:(?:counting|counted)\s+)?from\s+the\s+(?:top|bottom))?", value.strip(), re.I)
+    if held is None:
+        return None
+    n = ordinal(held.group(1)) or number(held.group(1))
+    if n is None or n != int(n) or n < 1:
+        return None
+    if not writes(statement, str(int(n))) and int(n) not in {ordinal(w) for w in re.findall(rf"\b{_ORDINAL}\b", statement, re.I)}:
+        return None
+    side = counted.search(quote) or counted.search(value)
+    return int(n), side.group(1).lower() if side else ""
+
+
 @dataclass(frozen=True)
 class Unit:
     """A unit by what it measures, its size in SI and the system it is of."""
@@ -108,6 +133,7 @@ _ALIKE = {'"': "in", "inch": "in", "inches": "in", "ins": "in", "foot": "ft", "f
           "millimeters": "mm", "millimetres": "mm", "meter": "m", "metre": "m", "meters": "m", "metres": "m", "centimeter": "cm",
           "centimetre": "cm", "centimeters": "cm", "centimetres": "cm", "lbf": "lb", "lbs": "lb", "pound": "lb", "pounds": "lb", "kips": "kip",
           "newton": "n", "newtons": "n", "kilonewton": "kn", "kilonewtons": "kn", "pascal": "pa", "pascals": "pa", "ton": "", "kgs": "kg"}
+_MASSES = {"kg": Decimal(1), "kgs": Decimal(1), "kilogram": Decimal(1), "kilograms": Decimal(1), "gram": Decimal("0.001"), "grams": Decimal("0.001")}
 _MEASURES = {(0, 1): "length", (0, 2): "area", (1, 0): "force", (1, 1): "moment", (1, -1): "force_per_length", (1, -2): "pressure", (1, -3): "force_per_volume"}
 
 
@@ -137,6 +163,8 @@ def unit(text: str) -> Unit | None:
         return Unit("temperature", Decimal(5) / Decimal(9) if temperature == "degF" else Decimal(1), "US" if temperature == "degF" else "SI")
     if per := _per_temperature(printed):
         return per
+    if mass := _MASSES.get(printed.lower().rstrip(".")):
+        return Unit("mass", mass, "SI")
     if share := _SHARES.get(printed.lower()):  # a share or a strain: 1.5 %, 500 με
         return Unit("share", share, "both")
     t = re.sub(r"(?<=[a-z])\.(?=$|[^\w])", "", printed.lower())

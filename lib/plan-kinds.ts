@@ -52,7 +52,9 @@ export type PlanAnswer = { state: "running" | "done" | "failed"; heading: string
   /** a joint's check by the solid model: the hand answer's shear and the model's along the bond, for the graph under its words */
   beside?: JointBeside | null;
   /** a joint's comparison at several values of one input (ADR-0184 amendment 32), with the joint it was worked on */
-  compared?: JointCompared | null };
+  compared?: JointCompared | null;
+  /** the other parts of the question answered again with this one, where a change was stated alone (ADR-0184 amendment 36) */
+  also?: PlanAnswer[] };
 export type JointBeside = { unit: string; length: string; hand: { x: number; y: number }[]; solid: { x: number; y: number }[]; ends: number[] };
 /** A place on a part an answer names: the wall, and the point on it in the part's millimetres, as the result gives it. */
 export type PartMark = { wall: string; at_mm: number[] };
@@ -118,6 +120,13 @@ export type KindFlow = {
   repairWorked?: RepairWorked | null;
   repairBefore?: { repair: RepairDescription; report: RepairReport | null } | null;
 };
+
+/** Every answer a plan's flow holds, in its order, each with the parts answered with it. */
+export const answersGiven = (flow: Pick<KindFlow, "answers">): PlanAnswer[] => Object.values(flow.answers).flatMap((a) => [a, ...(a.also ?? [])]);
+
+/** Answers with each heading said once: two parts of a question can come to the same words on a changed joint or repair. */
+export const saidOnce = <T>(answers: T[], heading: (answer: T) => string | null): T[] =>
+  answers.filter((a, k) => answers.findIndex((b) => heading(b) === heading(a)) === k);
 
 export const newKindFlow = (plan: Plan): KindFlow => ({ plan, stage: "proposed", problem: null, since: null, runs: [], check: null, left: null, answers: {},
   reported: {} });

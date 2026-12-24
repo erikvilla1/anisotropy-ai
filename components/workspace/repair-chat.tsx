@@ -20,7 +20,7 @@ import { beforeSaid, isCard, NO_REPAIR, questionAnswered, REPAIR_ASKS, REPAIR_BE
 import { formOf, formSaid } from "@/lib/joint-card";
 import { showModel, showsChat } from "@/lib/work-view";
 import { pointsAtPick } from "@/lib/ask-words";
-import { newKindFlow, repairRuns, type KindFlow, type PlanAnswer } from "@/lib/plan-kinds";
+import { answersGiven, newKindFlow, repairRuns, saidOnce, type KindFlow, type PlanAnswer } from "@/lib/plan-kinds";
 import { planCase } from "@/lib/plan-steps";
 import { bondWords, CARRIES_IS_NOT_THE_STRENGTH, inSentence, kindOf, LET_GO_IS_NOT_THE_STRENGTH, NOT_THE_STRENGTH, PLIES_NO_ANSWER, pliesProgress, pliesWords, repairEmpty, sameRepair, sliceWords,
   type RepairDescription, type RepairReport } from "@/lib/repair";
@@ -95,14 +95,15 @@ function entryBack(e: Entry): Entry | null {
   return e.role === "user" || e.role === "problem" || e.role === "card" || e.role === "explained" || e.role === "ask" ? e : null;
 }
 
-/** The question answered last before an entry, or last of all: a change stated alone is answered for the question it follows. */
-function answeredBefore(entries: Entry[], id?: number): RepairCardAnswer | null {
+/** The question answered last before an entry, or last of all, every part of it: a change stated alone is answered for the question it
+ * follows, whole (ADR-0184 amendment 36). */
+function answeredBefore(entries: Entry[], id?: number): RepairCardAnswer[] {
   for (const e of (id === undefined ? [...entries] : entries.slice(0, entries.findIndex((x) => x.id === id))).reverse()) {
-    if (e.role === "card") return e.answers.at(-1) ?? null;
-    const given = e.role === "plan" ? Object.values(e.flow.answers).filter((a) => a.state === "done" && a.asks && a.heading).at(-1) : null;
-    if (given) return { heading: given.heading!, lines: given.more, asks: given.asks as RepairTopic, form: formOf(given.form), question: given.question ?? "" };
+    if (e.role === "card" && e.answers.length) return e.answers;
+    const given = e.role === "plan" ? answersGiven(e.flow).filter((a) => a.state === "done" && a.asks && a.heading) : [];
+    if (given.length) return given.map((a) => ({ heading: a.heading!, lines: a.more, asks: a.asks as RepairTopic, form: formOf(a.form), question: a.question ?? "" }));
   }
-  return null;
+  return [];
 }
 
 /** Whether the page shows its conversation now, as its address says. */
@@ -313,10 +314,10 @@ export function RepairChat() {
     });
     return true;
   }
-  /** The question before answered again for the repair as it now is, or the whole answer where none was asked. */
+  /** Every part of the question before answered again for the repair as it now is, or the whole answer where none was asked. */
   function dueAgain(more: Omit<Due, "questions">) {
-    const before = answeredBefore(live.current.entries), again = before && !["carries", "bond"].includes(before.asks) ? before : null;
-    setDue({ questions: [{ question: again?.question ?? "", form: again && again.form !== "explanation" ? again.form : "number" }], ...more });
+    const before = answeredBefore(live.current.entries).filter((a) => !["carries", "bond"].includes(a.asks));
+    setDue({ questions: before.length ? before.map((a) => ({ question: a.question, form: a.form !== "explanation" ? a.form : "number" })) : [{ question: "", form: "number" }], ...more });
   }
 
   /** A message read by the page's own patterns, as before the planner. */
@@ -547,7 +548,7 @@ export function RepairChat() {
     if (problem) { setDue(null); say({ id: nextId(), role: "problem", title: "The repair is not worked", text: problem }); return; }
     if (!answer || stale) return;
     setDue(null);
-    const { held } = live.current, found = due.questions.map((d) => questionAnswered(d.question, d.form, held)), answers = found.flatMap((f) => (isCard(f.found) ? [f.found] : []));
+    const { held } = live.current, found = due.questions.map((d) => questionAnswered(d.question, d.form, held)), answers = saidOnce(found.flatMap((f) => (isCard(f.found) ? [f.found] : [])), (a) => a.heading);
     const said = found.map((f) => f.found).find((f) => !isCard(f)), was = due.was && answers.length ? beforeSaid(due.was.report, answer.report, answers[0].asks) : null;
     if (was) answers[0] = { ...answers[0], lines: [...answers[0].lines, was] };
     const card = (prose?: PlanAnswer["prose"]) => say(answers.length ? { id: nextId(), role: "card", answers, worked: repairWorked(answer, held.slice), prose, read: due.read, was: due.was?.repair }
@@ -623,7 +624,7 @@ export function RepairChat() {
 
   // what can be asked next of the answer that stands: a check by a finite element model, and why the stress is highest where it is
   const latest = entries.findLast((e) => !(e.role === "assistant" && e.said.kind === "checks"));
-  const lastGiven = latest?.role === "card" ? latest.answers : latest?.role === "plan" && latest.talk ? Object.values(latest.flow.answers).filter((a) => a.state === "done" && a.asks) : [];
+  const lastGiven = latest?.role === "card" ? latest.answers : latest?.role === "plan" && latest.talk ? answersGiven(latest.flow).filter((a) => a.state === "done" && a.asks) : [];
   const lastWorked = latest?.role === "card" ? latest.worked : latest?.role === "plan" ? latest.flow.repairWorked : null;
   // a comparison stands on the repair it was worked on, or on its pick once that is taken; not while a pick waits for an answer
   const sweptOn = latest?.role === "assistant" && latest.sweep && (latest.sweep.pick === null || latest.outcome) ? (latest.outcome === "applied" ? latest.sweep.picked : latest.from) : null;

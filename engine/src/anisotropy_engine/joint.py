@@ -52,7 +52,7 @@ adherend's force (the two outside together) and the load a step passes (its two 
 The strengths and the plies stated are used as they are: a load an adherend breaks at is the whole joint's, the middle adherend's layup is
 the whole of it, and in a thinner step its plies have ended at both bonds, as many at each. The two outside are each other's mirror image.
 
-A doubler is bonded to an adherend that is not cut (amendment 36): with `doubler` the load-in adherend runs on past both ends of the bond and carries
+A doubler is bonded to an adherend that is not cut (amendment 40): with `doubler` the load-in adherend runs on past both ends of the bond and carries
 the whole load at each, and the load-out one, its two tips free, carries only what the bond passes into it over one end and back out of it over
 the other (`with_doubler`). Every load of the answer, given or taken, is the load of the adherend that runs on, and every state says what the
 doubler takes of it (`doubler_load`): the most it carries, and where. The steps are the whole doubler's, from one tip to the other. With `middle` = "load_in" as well
@@ -166,7 +166,7 @@ TOP_KEYS = {"units", "middle", "doubler", "adherends", "steps", "adhesives", "ap
 AXIS_ENDS = ("load_in", "load_out")
 MIDDLES = ("load_in", "load_out")  # the adherend in the middle of a double lap (amendment 34)
 SINGLE = "none"  # what a description says in its place to make the joint a single bond again
-DOUBLER = "load_out"  # the adherend that is the doubler where the joint is one on an adherend that runs on (amendment 36)
+DOUBLER = "load_out"  # the adherend that is the doubler where the joint is one on an adherend that runs on (amendment 40)
 MAX_STEPS = 50
 MAX_ADHESIVES = 8
 MAX_DIVISIONS = 20
@@ -676,7 +676,7 @@ def _state(lap: StepLap, scale: float, divisions: int, system: dict, places: lis
                       "shear": lap.shear(k, local) * scale / stress, "load_in_force": (load - out) / force, "load_out_force": out / force})
     peak_x = float(starts[step] + (0 if end == "start" else lap.steps[step].length_m))
     taken = {}
-    if not lap.steps[-1].end_share:  # a doubler (amendment 36): the most it carries of the load, all of it passed by the bond, in place of
+    if not lap.steps[-1].end_share:  # a doubler (amendment 40): the most it carries of the load, all of it passed by the bond, in place of
         # `step_loads`, which are what a lap hands on: over a doubler's step the bond passes load in and back out
         most, k, local = taken_load(lap)
         x = float(starts[k] + lap.steps[k].length_m / 2 + local)
@@ -1047,7 +1047,7 @@ def joint_report(joint: Joint) -> dict:
         # the two outside carries of the load stated where it carries it all
         **({} if joint.middle is None else {"middle": joint.middle, "bonds": joint.bonds,
                                             "load_each": None if joint.load_n_per_m is None else joint.load_n_per_m / (system["N"][0] * joint.bonds)}),
-        **({} if joint.doubler is None else {"doubler": joint.doubler}),  # a doubler on an adherend that runs on past it (amendment 36)
+        **({} if joint.doubler is None else {"doubler": joint.doubler}),  # a doubler on an adherend that runs on past it (amendment 40)
         # the load it is answered under, said where the adherends state in-plane shear moduli (amendment 22)
         **({} if joint.sheared is None else {"loading": joint.loading}),
         # the temperature change, with the two temperatures where they are stated (amendment 24)
@@ -1755,7 +1755,7 @@ def described_words(table: dict, entries: list[dict]) -> list[str]:
             part = words.format(said(row[shown], _keys(name)[shown], entry if shown == key else None)) + (f" ({entry['value']} plies)" if shown != key else "")
             rows.setdefault((name, index), []).append(part)
     out = []
-    # a doubler's joint is said in its own names (amendment 36): the doubler, and the adherend that runs on under it
+    # a doubler's joint is said in its own names (amendment 40): the doubler, and the adherend that runs on under it
     names = (("load-in adherend", "adherend that runs on"), ("load-out adherend", "doubler"), ("load-in ", "adherend "), ("load-out ", "doubler ")) if "doubler" in table else ()
     for where, parts in rows.items():
         if where != ("doubler",):
