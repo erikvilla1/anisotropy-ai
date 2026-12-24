@@ -640,10 +640,21 @@ class Boundary:
 
 
 @dataclass(frozen=True)
+class PlyAlong:
+    """A ply at every station it has, each the mean through its thickness: `column` is its first station, `stress_pa` its
+    stress along its fibres (Pa), and `ratio` its strength ratio by the slice's criterion, None when its material has no
+    strengths. The least of `ratio` is the ply's own (`PlyCheck.ratio`)."""
+
+    column: int
+    stress_pa: np.ndarray
+    ratio: np.ndarray | None
+
+
+@dataclass(frozen=True)
 class PlyCheck:
     """One ply's weakest station: its strength ratio there (the factor on the load at which the ply reaches a strength), the
     mode, where, and the ply's stresses in its own axes there (sigma1, sigma2, tau12, Pa). `ratio` is None for a ply whose
-    material has no strengths."""
+    material has no strengths. `along` is the ply at every station it has (ADR-0132 amendment 4)."""
 
     name: str
     kind: str
@@ -652,6 +663,7 @@ class PlyCheck:
     mode: str | None
     r_m: float | None
     stress_pa: tuple[float, float, float] | None
+    along: PlyAlong | None = None
 
 
 @dataclass(frozen=True)
@@ -836,18 +848,18 @@ def slice_answer(model: SliceModel, results: SliceResults, criterion: str = "max
         if part.kind in ("adhesive", "resin"):  # not a ply: no ply's criterion reads it
             continue
         material = repair.material(part.kind)
-        if material.lamina.strengths is None:
-            plies.append(PlyCheck(part.name, part.kind, part.angle_deg, None, None, None, None))
-            continue
         rows = mesh.region == index
         inside = np.unique(column[rows])
         thickness = np.bincount(column[rows], weights=height[rows], minlength=columns)[inside]
         mean = np.column_stack([np.bincount(column[rows], weights=(full[:, k] * height)[rows], minlength=columns)[inside] / thickness for k in range(6)])
         own = ply_axis_stress(model.stiffness[index], part.angle_deg, mean)[:, [0, 1, 5]]  # sigma1, sigma2, tau12 at every station
+        if material.lamina.strengths is None:
+            plies.append(PlyCheck(part.name, part.kind, part.angle_deg, None, None, None, None, PlyAlong(int(inside[0]), own[:, 0], None)))
+            continue
         ratios, modes = scaled_strength_ratios(criterion, material.lamina, own, None)
         k = int(np.argmin(ratios))
         plies.append(PlyCheck(part.name, part.kind, part.angle_deg, float(ratios[k]), modes[k], float(stations[inside][k]),
-                              tuple(float(v) for v in own[k])))
+                              tuple(float(v) for v in own[k]), PlyAlong(int(inside[0]), own[:, 0], np.asarray(ratios, dtype=float))))
     return SliceAnswer(model, results, criterion, stations, patch, laminate, adhesive, equilibrium, far_error, tuple(bond), tuple(faces),
                        peak("shear_pa", np.abs), peak("peel_pa", lambda values: values), tuple(boundaries), lap, tuple(plies),
                        resin_force=resin)
@@ -867,6 +879,37 @@ def solve_slice(repair: Repair, load_n_per_m: float, *, criterion: str = "max_st
     return slice_answer(model, run_slice_model(model, workdir, ccx, threads), criterion)
 
 
+def _figures(values: np.ndarray, figures: int) -> list[float]:
+    """Numbers as a picture's data carries them, each to `figures` figures."""
+    return [float(f"{value:.{figures}g}") for value in values]
+
+
+def slice_mesh_report(answer: SliceAnswer, units: str) -> dict:
+    """The solved mesh as a picture's data (ADR-0132 amendment 4): its lines along the load (`r`, from the middle outward) and through the
+    thickness (`z`, from the laminate's bottom face), and its parts in the order of the repair's rectangles, each a block of the
+    grid from line `column` and line `layer`, `columns` long. A part's three stresses are its elements' own, in the
+    model's order (along the load, one layer after another): `along` the load, `through` the thickness, and `shear`, positive
+    when it passes tension into the patch, as the bond's is. A part with no element (a cut face left open) is not listed."""
+    system, model, mesh = UNIT_SYSTEMS[units], answer.model, answer.model.mesh
+    length, unit = system["length"][0], system["stress"][0]
+    stress = answer.results.stress
+    along = stress[:, 0] if answer.results.along is None else answer.results.along  # as the forces are summed
+    parts = []
+    for index, part in enumerate(mesh.regions):
+        rows = np.flatnonzero(mesh.region == index)
+        if rows.size == 0:
+            continue
+        rows = rows[np.lexsort((mesh.cell[rows, 0], mesh.cell[rows, 1]))]
+        column, layer = mesh.cell[rows].min(axis=0)
+        columns, layers = mesh.cell[rows].max(axis=0) - (column, layer) + 1
+        if rows.size != columns * layers:
+            raise SliceModelError(f"{part.name} is not one block of the mesh's grid")
+        parts.append({"name": part.name, "column": int(column), "layer": int(layer), "columns": int(columns),
+                      "along": _figures(along[rows] / unit, 4), "through": _figures(stress[rows, 2] / unit, 4),
+                      "shear": _figures(-stress[rows, 3] / unit, 4)})
+    return {"r": _figures(mesh.r_lines_m / length, 7), "z": _figures(mesh.z_lines_m / length, 7), "parts": parts}
+
+
 def slice_report(answer: SliceAnswer, units: str, twin: dict | None = None) -> dict:
     """The solved slice as plain numbers in a unit system (the systems of the engine's units.py): the model, its two checks,
     the far field, the bondline, the forces along the slice and at the lap's boundaries beside the hand calculation, the
@@ -881,6 +924,10 @@ def slice_report(answer: SliceAnswer, units: str, twin: dict | None = None) -> d
 
     def peak(value: Peak) -> dict:
         return {"value": value.value_pa / stress, "r": value.r_m / length, "part": value.name}
+
+    def ply_along(along: PlyAlong) -> dict:
+        used = {} if along.ratio is None else {"used": _figures(1 / along.ratio, 6)}  # an unloaded ply's ratio is infinite: none used
+        return {"column": along.column, "stress": _figures(along.stress_pa / stress, 5)} | used
 
     def ply(check: PlyCheck) -> dict:
         return {"name": check.name, "kind": check.kind, "angle": check.angle_deg, "strength_ratio": check.ratio, "mode": check.mode,
@@ -923,9 +970,10 @@ def slice_report(answer: SliceAnswer, units: str, twin: dict | None = None) -> d
         "elastic_limit_load": None if answer.elastic_limit_load is None else answer.elastic_limit_load / force,
         "peel_limit_load": None if answer.peel_limit_load is None else answer.peel_limit_load / force,
         "criterion": answer.criterion,
-        "plies": [ply(check) for check in answer.plies],
+        "plies": [ply(check) | ({} if check.along is None else {"along": ply_along(check.along)}) for check in answer.plies],
         "first_ply": None if first_ply is None else ply(first_ply) | {"load": answer.first_ply_load / force},
         "first": None if first is None else {"what": first[0], "load": first[1] / force},
+        "elements": slice_mesh_report(answer, units),
     } | gripped
 
 

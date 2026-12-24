@@ -424,6 +424,58 @@ def test_the_report_is_in_the_files_units(example):
         slice_report(example, "furlongs")
 
 
+def block(report, name):
+    part = next(p for p in report["elements"]["parts"] if p["name"] == name)
+    return part, {key: np.array(part[key]).reshape(-1, part["columns"]) for key in ("along", "through", "shear")}
+
+
+@needs_ccx
+@pytest.mark.parametrize("name", ["example", "strip", "pocket", "bonded"])
+def test_the_report_carries_every_element_and_every_ply_at_every_station(name, request):
+    """ADR-0132 amendment 4: what a picture of the solved mesh draws is what the report's own numbers were read from."""
+    answer = request.getfixturevalue(name)
+    report = slice_report(answer, "mm-MPa")
+    mesh, elements = answer.model.mesh, report["elements"]
+    assert len(elements["r"]) == len(mesh.r_lines_m) and len(elements["z"]) == len(mesh.z_lines_m)
+    assert sum(len(p["along"]) for p in elements["parts"]) == report["model"]["elements"] == len(mesh.quads)
+    assert {p["name"] for p in elements["parts"]} == {mesh.regions[i].name for i in np.unique(mesh.region)}
+    r, z = np.array(elements["r"]), np.array(elements["z"])
+    for part in elements["parts"]:  # each block lies on its own rectangle
+        region = next(g for g in mesh.regions if g.name == part["name"])
+        layers = len(part["along"]) // part["columns"]
+        assert r[part["column"]] == pytest.approx(region.r0 * 1e3, abs=1e-5) and r[part["column"] + part["columns"]] == pytest.approx(region.r1 * 1e3, abs=1e-5)
+        assert z[part["layer"]] == pytest.approx(region.z0 * 1e3, abs=1e-5) and z[part["layer"] + layers] == pytest.approx(region.z1 * 1e3, abs=1e-5)
+    # the forces of a station are its elements' stresses along the load times their heights
+    total = np.zeros(len(r) - 1)
+    for part in elements["parts"]:
+        _, values = block(report, part["name"])
+        layers = values["along"].shape[0]
+        total[part["column"]:part["column"] + part["columns"]] += np.diff(z)[part["layer"]:part["layer"] + layers] @ values["along"]
+    assert np.allclose(total, report["load"], rtol=2e-3)
+    # the bond's shear at a station is its elements' mean, with the bond's own sign, and an element at a corner can only be larger
+    line = report["bond"]["lines"][0]
+    part, values = block(report, line["name"])
+    layers = values["shear"].shape[0]
+    height = np.diff(z)[part["layer"]:part["layer"] + layers]
+    middle = (r[:-1] + r[1:])[part["column"]:part["column"] + part["columns"]] / 2
+    at = [int(np.argmin(np.abs(middle - x))) for x in line["r"]]
+    assert np.allclose((height @ values["shear"] / height.sum())[at], line["shear"], rtol=1e-3, atol=1e-2)
+    assert np.allclose((height @ values["through"] / height.sum())[at], line["peel"], rtol=1e-3, atol=1e-2)
+    # the most of a ply's strength used along it is what its strength ratio says, at the station the report names
+    for ply in report["plies"]:
+        along = ply["along"]
+        own = next(p for p in elements["parts"] if p["name"] == ply["name"])
+        assert along["column"] == own["column"] and len(along["stress"]) == own["columns"]
+        if ply["strength_ratio"] is None:  # a material with no strengths: its stress along the fibres, and no strength used
+            assert "used" not in along and np.abs(along["stress"]).max() > 0
+            continue
+        assert len(along["used"]) == own["columns"]
+        k = int(np.argmax(along["used"]))
+        assert along["used"][k] == pytest.approx(1 / ply["strength_ratio"], rel=1e-5)
+        assert along["stress"][k] == pytest.approx(ply["stress"][0], rel=1e-4)
+        assert (r[along["column"] + k] + r[along["column"] + k + 1]) / 2 == pytest.approx(ply["r"], abs=1e-4)
+
+
 @needs_ccx
 def test_a_nearly_incompressible_adhesive_is_solved_and_its_check_still_refuses_another_material():
     """ADR-0132 amendment 2. At a Poisson's ratio of 0.499 the adhesive's stress is the difference of terms hundreds of times its
