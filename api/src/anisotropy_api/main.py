@@ -22,6 +22,7 @@ from typing import Annotated, Any, NamedTuple, TypeVar
 from urllib.parse import unquote
 
 import numpy as np
+from anyio.to_thread import current_default_thread_limiter
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
@@ -238,9 +239,16 @@ def _part_repair_record(job: Job, outcome: dict) -> dict:
             "regions": job.inputs.get("regions"), "elements": summary.get("elements"), "seconds": outcome.get("seconds"), "job_id": str(job.id)}
 
 
+# The requests answered at once (ADR-0056 amendment 19). Each holds a thread until it is answered, and one that asks the AI holds it for
+# seconds while it waits, using no processor. The framework's own 40 were taken up by about 60 people, and everybody else's short
+# requests then waited behind them. The tools that do take a processor are held to `processes.TOOLS_AT_ONCE`.
+REQUESTS_AT_ONCE = 200
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Read the configuration once and refuse to serve without the run records database (ADR-0026)."""
+    current_default_thread_limiter().total_tokens = REQUESTS_AT_ONCE
     settings = load_settings()
     app.state.settings = settings
     app.state.git_commit = git_commit()
