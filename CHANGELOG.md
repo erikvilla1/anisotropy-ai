@@ -56,6 +56,7 @@ Notable changes, newest first. Dates are YYYY-MM-DD. Engine versions follow `eng
 
 ### Fixed
 - With many people at work at once, a short request no longer stands in line behind the ones that wait for the AI: the API answers 200 requests at a time where it answered 40, with up to 40 database connections (ADR-0056 amendment 19, proposed). With 124 made-up people the middle one's extra wait fell from 21 s to 6 s.
+- A request for a boundary condition of one's own, sent to the coupon's chat before the page knew what it may offer, kept the wrong advice; the advice now follows what is offered.
 - A bonded joint of one overlap, every value stated, was at times answered with a question for its overlap, thicknesses and adhesive (ADR-0184 amendment 31).
 - The site's browser test of a page coming out of black counts the lift from its start, not from the first frame a busy runner draws, so it no longer fails by a tenth of a millisecond with the page unchanged.
 - Many people's questions about a place on their plates, asked at once, no longer fill the server's memory (ADR-0181 amendment 10, proposed). Two are read at a time and the rest wait their turn; ten together had some stopped and answered with an error.
