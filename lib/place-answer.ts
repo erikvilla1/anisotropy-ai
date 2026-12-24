@@ -45,7 +45,9 @@ const valueOf = (a: PlaceAnswer): string => {
   if (a.value !== null) return withUnit(a.value, a.unit);
   const plies = a.ply?.match(/between ply (\d+) and ply (\d+)/);
   if (a.values?.length === 2 && plies) {
-    return `${withUnit(a.values[0], a.unit)} on ply ${plies[1]}'s top face, ${withUnit(a.values[1], a.unit)} on ply ${plies[2]}'s bottom face`;
+    const [below, above] = a.values.map((v) => withUnit(v, a.unit));
+    if (below === above) return `${below}, the same in ply ${plies[1]} and ply ${plies[2]}`; // as a shear through the thickness is
+    return `${below} on ply ${plies[1]}'s top face, ${above} on ply ${plies[2]}'s bottom face`;
   }
   return "two values, one each side of the interface (under Details)";
 };
