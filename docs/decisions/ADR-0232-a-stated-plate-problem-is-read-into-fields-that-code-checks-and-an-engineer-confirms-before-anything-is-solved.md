@@ -170,4 +170,5 @@ closed form within 1 % (`fea/tests/test_confirmed_reading.py`). Ten statements a
 bank. The real model read the first eight as meant, 25 of 25 fields for $0.13 (2026-12-24, Assistant check run 51504197753), before the
 form gained the supports' new words. Reading its answers
 by hand showed one needless question, which edges "the other three edges are free" means: edges with nothing held are no longer asked about.
-No statement has yet been asked on the form as it now stands.
+On the form as it now stands it read thirteen, nine of the ten new ones and four older ones, as meant: 58 of 58
+fields for $0.18 (run 51558020409).
