@@ -30,6 +30,17 @@ def one_angle_for_every_ply(angle: float, sentence: str) -> bool:
     return False
 
 
+def one_angle_written(angle: float, sentence: str) -> bool:
+    """Whether the sentence lays plies at this one angle with no second one after it: "8 plies at 0°", "0° plies", or "unidirectional" for 0."""
+    if angle == 0 and re.search(r"\bunidirectional\b|\bUD\b", sentence):
+        return True
+    for found in re.finditer(r"(?<![\w.,/±])(?P<angle>[-+−–]?\d+(?:\.\d+)?)\s*(?:°|º|deg(?:rees?)?\b)(?!\s*[cfk]\b)", sentence, re.I):
+        around = sentence[max(0, found.start() - 40):found.end() + 20]
+        if float(number_of(found["angle"]) or 0) == float(angle) and re.search(r"\bpl(?:y|ies)\b|\blayers?\b|\blaid\b|\blaminate\b", around, re.I) and not _MORE.match(sentence, found.end("angle")):
+            return True
+    return False
+
+
 def every_new_ply(repair: dict[str, Any], action: str, count: Any, angles: Any, sentence: str) -> list[Any] | None:
     """The angles of the plies this change of steps adds to `repair`: the one the sentence gives every ply, once for each. As given in any
     other case, for the engine to judge."""

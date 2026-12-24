@@ -38,6 +38,7 @@ import numpy as np
 from .step_lap import Adhesive, Step, StepLap, elastic_limit_load, step_constants, step_lap
 
 RAISE = 1.6  # the largest strain is raised by at most this factor at a time, each solve starting from the one before
+LEAST_RAISE = 1.001  # and by less where that is too far to be solved from there, down to this factor
 
 
 def _core(a: float, b: float, e: float) -> tuple[float, float, float, float]:
@@ -315,14 +316,21 @@ def _raised(system: _System, lap: YieldingLap, strain: float) -> YieldingLap:
     """The lap with its largest strain raised to `strain` times the elastic one, from a lap solved below it."""
     g, load = lap.strains, lap.load_n_per_m / system.adhesive.strength
     now = float(np.abs(g).max())
-    spans = list(lap.spans)
+    spans, by = list(lap.spans), RAISE
     while now < strain:
-        now = min(strain, now * RAISE)
-        for _ in range(len(g) + 1):  # the boundary that holds the largest strain may change as it rises
-            j = int(np.argmax(np.abs(g)))
-            g, load, spans = system.hold(g, load, j, math.copysign(now, g[j]))
-            if float(np.abs(g).max()) <= now * (1 + 1e-12):
-                break
+        aim, held = min(strain, now * by), (g, load, spans)
+        try:
+            for _ in range(len(g) + 1):  # the boundary that holds the largest strain may change as it rises
+                j = int(np.argmax(np.abs(g)))
+                g, load, spans = system.hold(g, load, j, math.copysign(aim, g[j]))
+                if float(np.abs(g).max()) <= aim * (1 + 1e-12):
+                    break
+        except ValueError:  # too far from the lap before to be found from it: raised by less, from the same one
+            (g, load, spans), by = held, math.sqrt(by)
+            if by < LEAST_RAISE:
+                raise
+            continue
+        now = aim
     return _solved(system, g, load, spans)
 
 

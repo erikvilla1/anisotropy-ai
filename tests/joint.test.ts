@@ -3,7 +3,7 @@ import test from "node:test";
 import { readFileSync } from "node:fs";
 import {
   degreesOf, loadStated, temperatureLines, temperatureTable, waysSaid, adhesiveLine, boundaryName, combinedLines, EXAMPLE_JOINT, forcesTable, JOINT_LEAVES_OUT, jointHeadline, jointTotals, notAStrength, readKeptJoint, stepLoadsTable, valueAt, withAdhesiveAdded,
-  withAdhesiveRemoved, withStepAdded, withStepRemoved, withValue, type JointReport, type JointState,
+  anyPlies, withoutPlies, withAdhesiveRemoved, withStepAdded, withStepRemoved, withValue, type JointReport, type JointState,
 } from "../lib/joint";
 import { shown } from "../lib/repair";
 import { jointAnswer } from "../lib/joint-chat";
@@ -23,6 +23,17 @@ test("a value is set and emptied at its path, and an emptied load or stations ta
   assert.equal("stations" in withValue(divided, "stations.divisions", undefined), false);
   assert.equal(valueAt(withValue(EXAMPLE_JOINT, "adherends.load_out.modulus", 70000), "adherends.load_out.modulus"), 70000);
   assert.equal(withValue(EXAMPLE_JOINT, "units", "US").units, "US");
+});
+
+test("a layup begun takes the place of the adherend's one modulus and strength, and an adherend goes back to one modulus with nothing of its plies left (amendment 29)", () => {
+  const strong = withValue(withValue(EXAMPLE_JOINT, "adherends.load_out.tension_strength", 260), "steps.1.load_out_modulus", 50000);
+  const plied = withValue(withValue(withValue(strong, "adherends.load_out.layup", "[0/90]s"), "adherends.load_out.E1", 150000), "check.criterion", "tsai_wu");
+  assert.deepEqual(plied.adherends.load_out, { name: "right laminate", layup: "[0/90]s", E1: 150000 });
+  assert.equal("load_out_modulus" in plied.steps[1], false);
+  assert.deepEqual(plied.adherends.load_in, EXAMPLE_JOINT.adherends.load_in, "the other adherend is as it was");
+  assert.equal(withValue(withValue(plied, "adherends.load_out.modulus", 70000), "adherends.load_out.layup", "[0/90]2s").adherends.load_out.modulus, 70000, "a modulus stated beside the plies stays");
+  const back = withoutPlies(plied, "load_out");
+  assert.deepEqual([back.adherends.load_out, "check" in back, anyPlies(back, "load_out")], [{ name: "right laminate" }, false, false]);
 });
 
 test("steps and adhesives are added after the last and taken out, never the last one", () => {
