@@ -1,6 +1,7 @@
 "use client";
 
-import { feaKind, workspace } from "@/lib/workspaces";
+import { JOINT_UNIT_WORDS } from "@/lib/joint";
+import { feaKind, JOINT_CAD_HREF, workspace } from "@/lib/workspaces";
 import { CanvasShell } from "./canvas-shell";
 import { ConversationProvider, useConversation, useKeptWords } from "./conversation";
 import { JointAssistant } from "./joint-assistant";
@@ -10,7 +11,7 @@ import { JointStage } from "./joint-stage";
 
 /** The bonded joint's page (ADR-0184): the joint's table as steps in the model tree, the joint drawn from its side and each adhesive's
  * shear stress along it, the answer in the card and in words on the right. Each conversation has its own joint (ADR-0235). A page of the
- * FEA section, "FEA · Bonded joint", in layout D (ADR-0134). */
+ * FEA section, "FEA · Bonded joint", in the one frame of the workspace (ADR-0227 amendment 2). */
 export function JointWorkspace({ apiBaseUrl }: { apiBaseUrl: string }) {
   return (
     <ConversationProvider apiBaseUrl={apiBaseUrl} kind="joint" legacy={legacyJoint}>
@@ -22,13 +23,16 @@ export function JointWorkspace({ apiBaseUrl }: { apiBaseUrl: string }) {
 }
 
 function JointColumns({ apiBaseUrl }: { apiBaseUrl: string }) {
-  const { id } = useConversation();
-  const { title, setTitle, answer } = useJoint();
+  const { id, href } = useConversation();
+  const { title, setTitle, answer, checked, stale, joint } = useJoint();
+  const keptWords = useKeptWords();
   return (
     <CanvasShell
-      views={{ here: "fea", current: id, apiBaseUrl }}
+      badge={!answer ? null : checked?.current && !stale ? "Solved" : "Worked by hand"}
+      foot={JOINT_UNIT_WORDS[joint.units]}
+      note={answer ? `Worked by hand on every change. ${keptWords}`.trim() : null}
+      views={{ here: "fea", cad: href(JOINT_CAD_HREF), current: id, apiBaseUrl }}
       results={answer !== null}
-      keepTree
       kind={`${workspace("fea").title} · ${feaKind("joint").title}`}
       title={<input type="text" aria-label="Joint name" value={title} placeholder="Untitled joint" onChange={(e) => setTitle(e.target.value)} data-testid="project-name" />}
       status={<JointStatus />}

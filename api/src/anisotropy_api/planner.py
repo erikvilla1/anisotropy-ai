@@ -30,6 +30,7 @@ from __future__ import annotations
 
 import contextlib
 import contextvars
+import json
 import re
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
@@ -764,6 +765,24 @@ def no_step_reason(unread: list[dict[str, str]]) -> str:
     return "no step on offer does what the sentence asks" if unread else "the plan has no step and asks no question"
 
 
+# The numbers of the reasons the model was just given with its refused plan ("the bondline (0.2 mm) must be thinner than the plies of one step
+# (0.1829 mm)"): the product's own, shown to it, so the question it then asks may write one by the word that names it (ADR-0139 amendment
+# 10). A number the refused plan wrote itself is not one: a reason that quotes it back does not make it the product's.
+_TOLD: contextvars.ContextVar[Shown] = contextvars.ContextVar("numbers_of_the_reasons_given", default=NONE_SHOWN)
+
+
+@contextlib.contextmanager
+def told(refused: dict[str, Any] | None) -> Iterator[None]:
+    """While this holds, a question back may write the numbers of the reasons `refused` (`{"plan", "reasons"}`) was given back with."""
+    own = set() if refused is None else _numbers(json.dumps(refused["plan"], ensure_ascii=False, default=str))
+    numbers = NONE_SHOWN if refused is None else frozenset((n, word) for n, word in shown_numbers(list(refused["reasons"])) if n not in own)
+    token = _TOLD.set(numbers)
+    try:
+        yield
+    finally:
+        _TOLD.reset(token)
+
+
 def said_back(question: str, sentence: str, shown: Shown = NONE_SHOWN) -> str | None:
     """Words written back as a question that are none, kept when they keep every other rule of a question asked back (no number the
     sentence does not write, nothing decided, short): a refused plan's answer gives them, the engineer's own case in the model's words."""
@@ -779,7 +798,7 @@ def asked_back_reason(question: str, sentence: str, shown: Shown = NONE_SHOWN) -
     only ask which region or row is meant (ADR-0139)."""
     if len(question.strip()) > MAX_QUESTION:
         return f"the question back is longer than {MAX_QUESTION} characters"
-    stray = stray_numbers(question, sentence, shown)
+    stray = stray_numbers(question, sentence, shown | _TOLD.get())
     if stray:
         return f"the question back writes {', '.join(stray)}, which the sentence does not"
     if not question.strip().endswith("?"):
@@ -1725,6 +1744,17 @@ def _without_results(check: Callable[[dict[str, Any]], Checked], reading: Any) -
     return reading, checked
 
 
+def asks_for(missing: list[str]) -> str:
+    """The question for every value the work still needs, made by code: none is filled in (amendment 31)."""
+    listed = missing[0] if len(missing) == 1 else f"{'; '.join(missing[:-1])}; and {missing[-1]}" if any("," in m for m in missing) else \
+        f"{', '.join(missing[:-1])} and {missing[-1]}"
+    return f"What {'is' if len(missing) == 1 else 'are'} {listed}?"
+
+
+def _asks_back(raw: Any) -> bool:
+    return isinstance(raw, dict) and isinstance(raw.get("question"), str) and bool(raw["question"].strip())
+
+
 def plan_with(assistant: Any, calls: list, *, view: Callable[[dict[str, Any] | None], dict[str, Any]], schema: dict[str, Any],
               check: Callable[[dict[str, Any]], Checked], system: str | None = None, reads: bool = False) -> Planned:
     """A plan of any kind: one call to the model with `view(None)` (or with the plan given back to it, `given_back`); when its plan fails `check`, one more with `view({"plan",
@@ -1737,13 +1767,16 @@ def plan_with(assistant: Any, calls: list, *, view: Callable[[dict[str, Any] | N
     reading = _billed(calls, ask(assistant, view(_GIVEN_BACK.get()), schema, system))
     if reading.raw is None:
         return Planned("unavailable", reason=reading.reason, writer="template")
-    checked = check(reading.raw)
+    with told(_GIVEN_BACK.get()):
+        checked = check(reading.raw)
     tried = [reading]
     if checked.final and not checked.ok:  # settled in the server's own words: no more try would change it
         return Planned("refused", unread=checked.unread, reason=checked.said or reason_of(shown_reasons(checked)))
     if not checked.ok:
-        again = _billed(calls, ask(assistant, view({"plan": reading.raw, "reasons": checked.reasons}), schema, system))
-        retried = checked if again.raw is None else check(again.raw)
+        refused = {"plan": reading.raw, "reasons": checked.reasons}
+        again = _billed(calls, ask(assistant, view(refused), schema, system))
+        with told(refused):
+            retried = checked if again.raw is None else check(again.raw)
         if again.raw is not None:
             tried.insert(0, again)
         if not retried.ok:
@@ -1751,7 +1784,9 @@ def plan_with(assistant: Any, calls: list, *, view: Callable[[dict[str, Any] | N
             if stands is None and retried.asking:
                 return Planned("question", question=retried.asking, unread=retried.unread, writer=reading.writer, model=reading.model)
             if stands is None:
-                return Planned("refused", unread=retried.unread, reason=retried.said or reason_of(shown_reasons(retried)))
+                # a question back that cannot stand says nothing of the engineer's case, and why the plan before it was refused does
+                why = checked if _asks_back(again.raw) and not _asks_back(reading.raw) else retried
+                return Planned("refused", unread=retried.unread, reason=retried.said or reason_of(shown_reasons(why)))
             again, retried = stands
         reading, checked = again, retried
     if checked.question is not None:  # with the steps read when the server asked back on what they leave (a part's, ADR-0171 amendment 1)

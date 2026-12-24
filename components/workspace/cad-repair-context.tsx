@@ -39,7 +39,7 @@ const READ_MS = 250; // a settled repair is read this long after its last change
  * and Apply, which makes the API's description after the changes the repair, kept and worked by hand again as any change
  * of it is. Nothing here computes a size. */
 export function RepairCadProvider({ children }: { children: ReactNode }) {
-  const { apiBaseUrl, repair, opened, replace } = useRepair();
+  const { apiBaseUrl, repair, empty, opened, replace } = useRepair();
   const [shape, setShape] = useState<RepairShapeMap | null>(null);
   const [reading, setReading] = useState(!!apiBaseUrl);
   const [problem, setProblem] = useState<string | null>(apiBaseUrl ? null : "The analysis service is not set up on this page.");
@@ -55,6 +55,7 @@ export function RepairCadProvider({ children }: { children: ReactNode }) {
   // the shape, read again whenever the repair settles (a change applied here or on its FEA page); a reading of an older repair is dropped
   useEffect(() => {
     if (!apiBaseUrl || !opened) return;
+    if (empty) { setShape(null); setReading(false); setProblem(null); return; } // nothing is stated yet: nothing to draw
     const controller = new AbortController();
     setReading(true);
     const timer = window.setTimeout(() => {
@@ -65,7 +66,7 @@ export function RepairCadProvider({ children }: { children: ReactNode }) {
     }, READ_MS);
     return () => { window.clearTimeout(timer); controller.abort("replaced"); };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the repair's key stands for the repair
-  }, [apiBaseUrl, key, opened]);
+  }, [apiBaseUrl, key, empty, opened]);
 
   // a preview is of one repair: when the repair changes under it (its kind changed, another opened), the changes shown are previewed
   // again on the repair as it now stands, or put away, with a word, when they no longer can be made

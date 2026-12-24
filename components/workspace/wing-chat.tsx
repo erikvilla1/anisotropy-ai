@@ -11,7 +11,7 @@ import { MAX_MESSAGE, approvePlan, askPlan, assistantInfo, noPlanner, previewWin
 import { NO_WING_RESULT, suggestionPreview, wingSuggestionLines, type WingSuggestion } from "@/lib/wing-suggestion";
 import { wingFoundPreview, wingSearchLines, type WingFound, type WingSearch } from "@/lib/design-search";
 import { previewBasis, previewRows, previewWarnings, readWingAsk, routeWingAsk, subjectAnswer, wingAnswer, withSubject, workingAgain, type WingAsk, type WingChangePreview,
-  asksWingPlan, type WingMark, type WingSaid, type WingSubject, type WingSuggest } from "@/lib/wing-chat";
+  asksWingPlan, WING_ASKS, WING_BEGIN, type WingMark, type WingSaid, type WingSubject, type WingSuggest } from "@/lib/wing-chat";
 import { pointsAtPick } from "@/lib/ask-words";
 import { newKindFlow, wingRuns, type KindFlow } from "@/lib/plan-kinds";
 import { isUuid, uploadOf } from "@/lib/project-store";
@@ -476,7 +476,10 @@ export function WingChat() {
               <div><p className="chat-typing" data-testid="chat-planning">Planning the steps…</p></div></div>
           ) : null}
         </div>
-      ) : null}
+      ) : (
+        <div className="wing-chat-scroll ac-start" data-testid="wing-chat-begin"><h2>Ask, or say what to change</h2><p>{WING_BEGIN}</p>
+          <div className="ac-next">{WING_ASKS.map((ask) => <button key={ask} type="button" onClick={() => send(ask)}>{ask}</button>)}</div></div>
+      )}
       <div className="chat-foot">
         <ChatSubject subject={subject} whole="the whole wing" onClear={() => marks.setSubject(null)} />
         <form className="chat-composer chat-studio-composer" onSubmit={(e) => { e.preventDefault(); send(); }}>

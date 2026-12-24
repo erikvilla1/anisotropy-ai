@@ -84,6 +84,7 @@ export function ModelDownloadMenu() {
   }, [open, busy]);
   useEffect(() => {
     if (!open) return;
+    box.current?.querySelector("[role=menu]")?.scrollIntoView({ block: "nearest" }); // in the band under the model it opens inside a part that scrolls
     const away = (event: MouseEvent) => { if (!box.current?.contains(event.target as Node)) setOpen(false); };
     const key = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;

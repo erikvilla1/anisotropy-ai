@@ -4,8 +4,9 @@
  "is": "joint",
  "name": "Double lap joint",
  "means": "A middle adherend is bonded between two outer straps (or an outer adherend between two inner ones), so the joint is symmetric through its thickness.",
- "carries": "Each bondline takes half the load from the middle adherend into a strap. With the joint symmetric, there is no net offset and the middle adherend does not bend, though each strap still peels at its own end. By that symmetry, one bondline with half the middle adherend's thickness, one strap and half the load works the same as the whole.",
+ "carries": "Each bondline takes half the load from the middle adherend into a strap. With the joint symmetric, there is no net offset and the middle adherend does not bend, though each strap still peels at its own end. By that symmetry it is worked as one bondline between half the middle adherend and one strap under half the load, and every load in the answer is the whole joint's.",
  "states": {
+  "middle": "load_in",
   "adherends": {
    "load_in": {
     "modulus": 60000
@@ -17,12 +18,12 @@
   "steps": [
    {
     "length": 30,
-    "load_in_thickness": 2,
+    "load_in_thickness": 4,
     "load_out_thickness": 2
    }
   ],
   "applied": {
-   "load": 200
+   "load": 400
   }
  },
  "words": [
@@ -33,9 +34,10 @@
   "symmetric lap"
  ],
  "example": {
-  "says": "A 4 mm laminate between two 2 mm straps, each lapping 30 mm, under 400 N/mm: stated as its half, a 2 mm adherend, one strap, 200 N/mm.",
+  "says": "A 4 mm laminate between two 2 mm straps, each lapping 30 mm, under 400 N/mm: stated whole, the laminate in the middle.",
   "setup": {
    "units": "mm-MPa",
+   "middle": "load_in",
    "adherends": {
     "load_in": {
      "modulus": 60000
@@ -47,7 +49,7 @@
    "steps": [
     {
      "length": 30,
-     "load_in_thickness": 2,
+     "load_in_thickness": 4,
      "load_out_thickness": 2
     }
    ],
@@ -59,11 +61,11 @@
     }
    ],
    "applied": {
-    "load": 200
+    "load": 400
    }
   }
  },
- "mistake": "Stating the whole thickness of the middle adherend and the whole load for one bondline. Half of each go to each bondline; stated whole, the shear is wrong.",
+ "mistake": "Halving some of it by hand. Stated whole, a double lap takes the middle adherend's whole thickness, one strap's thickness and the whole load; halving any one of them as well gives the wrong shear.",
  "related": [
   "single-lap-joint",
   "overlap",
@@ -84,5 +86,5 @@
    "when": "the adherends are thick and the straps' end peel limits the load"
   }
  ],
- "check": "That the half model is stated (half the middle thickness, half the load), the shear peak at each end, and the strap's end peel."
+ "check": "That the middle adherend is named and its thickness and the load are the whole joint's, the shear peak at each end, and the strap's end peel."
 }

@@ -1349,7 +1349,7 @@ async function measure(page: Page, path: string) {
       return { x: Math.round(box.x), y: Math.round(box.y), width: Math.round(box.width), height: Math.round(box.height),
         font: `${style.fontSize} ${style.fontWeight} ${style.lineHeight}`, color: style.color, background: style.backgroundColor };
     };
-    const places: Record<string, string> = { tree: "#ws-rail", icons: "[data-testid=tree-icons]", stage: "[data-testid=ws-stage]", card: "[data-testid=ws-card]",
+    const places: Record<string, string> = { tree: "#ws-rail", stage: "[data-testid=ws-stage]", card: "[data-testid=ws-card]",
       chat: "[data-testid=ws-assistant]", tabs: ".cv-sheet-tabs", title: ".cv-title > *", kind: "[data-testid=cv-kind]", verdict: "[data-testid=card-verdict]",
       legend: ".cv-view .cv-legend", legendTitle: ".cv-view .cv-legend-title", answer: ".cv-answer", heading: ".cv-chat .wing-assistant > h3",
       composer: ".cv-chat .chat-studio-composer", treeRow: "#ws-rail .ws-tree-values > div", treeHeading: "#ws-rail .ws-panel-title", treeBody: "#ws-rail .ws-panel-body" };

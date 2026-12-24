@@ -68,11 +68,11 @@ KIND = Kind(moves=_moves, judge=judge, order=_order, counts=_counts, covers=_cov
 def search_repair(data: dict, **bounds) -> dict:
     """The repair as stated and a bounded search from it: the best repairs found (each with its chain of changes in words, the repair file
     it makes and its summary, and whether it carries the load stated), every repair tried, and why none was found when none was. A repair
-    with no first limit by hand (no load, or no shear strength of its adhesive) is answered with the reason and no search."""
+    with no first limit by hand (no shear strength of its adhesive) is answered with the reason and no search."""
     before = judge(data)
     if before["elastic_limit_load"] is None:
         return {"state": "none", "before": before, "best": [], "tried": [], "worked": 0, "rounds": 0, "capped": False, "situations": ["nothing-better"],
-                "reason": "The hand calculation gives no first limit without a load and the adhesive's shear strength: state both first."}
+                "reason": "The hand calculation gives no first limit without the adhesive's shear strength: state it first."}
     found = search(data, KIND, **bounds)
     for row in found["best"]:
         row["changes"] = net(row["changes"])

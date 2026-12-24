@@ -77,6 +77,8 @@ PATCH_SHAPES = ("round", "strip")
 # between them, as a coupon is in a test machine. Only a strip may be gripped: a round repair's panel would bend in
 # three dimensions, which the slice through its middle cannot follow.
 PANEL_HOLDS = ("flat", "ends")
+PANEL_NEEDED = "The repair's shape needs the panel's length, along the load, and its width"  # the solid's and the CAD's, not the hand calculation's
+DRAWN_PAST = 1.25  # how far past the repair's edge a slice of no stated length is drawn, as the page draws a long one
 # How a ply's fibres run (ADR-0197): all along 1 (a unidirectional tape), or both along 1 and along 2 (a woven fabric,
 # its warp and its weft). A ply is a tape unless said.
 WEAVES = ("tape", "woven")
@@ -361,7 +363,8 @@ class Repair:
     the panel's length is then its length free between the grips. A gripped strip may state a gauge (ADR-0196), as its test
     reads it: `gauge_length_m` long, centred on the repair, on the `gauge_face` ("back" or "front"). A flush repair's deepest
     step may be filled with a resin, `pocket` (ADR-0199), in place of patch plies. The patch's plies may part from each other
-    as `delamination` says (ADR-0200); unless said they are one solid."""
+    as `delamination` says (ADR-0200); unless said they are one solid. The panel's length and width may be left unstated: the hand
+    calculation is the bond's alone and uses neither (ADR-0136 amendment 10)."""
 
     parent_material: RepairMaterial
     parent_angles: tuple[float, ...]
@@ -369,8 +372,8 @@ class Repair:
     steps: int
     step_length_m: float
     adhesive: Adhesive
-    panel_length_m: float
-    panel_width_m: float
+    panel_length_m: float | None  # None where the panel is not stated: the hand calculation does not use it, the solve does
+    panel_width_m: float | None
     plies_per_step: int = 1
     patch_material: RepairMaterial | None = None
     patch_angles: tuple[float, ...] | None = None
@@ -401,8 +404,9 @@ class Repair:
         self._step_lengths(set_)
         if not isinstance(self.adhesive, Adhesive):
             raise RepairError("The repair needs its adhesive")
-        set_("panel_length_m", _positive(self.panel_length_m, "The panel's length"))
-        set_("panel_width_m", _positive(self.panel_width_m, "The panel's width"))
+        for name, words in (("panel_length_m", "The panel's length"), ("panel_width_m", "The panel's width")):
+            if getattr(self, name) is not None:
+                set_(name, _positive(getattr(self, name), words))
         if self.kind not in REPAIR_KINDS:
             raise RepairError(f"The kind of repair is one of {', '.join(REPAIR_KINDS)}, got {self.kind!r}")
         if self.patch_shape not in PATCH_SHAPES:
@@ -412,6 +416,8 @@ class Repair:
         if self.panel_held == "ends" and self.patch_shape != "strip":
             raise RepairError("Only a strip can be gripped at its ends and free to bend: a round repair's panel bends in three dimensions, "
                               "which the slice through its middle cannot follow. Make the repair a strip, or hold the panel flat")
+        if self.panel_held == "ends" and self.panel_length_m is None:
+            raise RepairError("A strip gripped at its ends needs its length free between the grips: the panel's length")
         self._gauge(set_)
         if self.pocket is not None and not isinstance(self.pocket, PocketResin):
             raise RepairError("The pocket's resin must be stated as a resin: its Young's modulus and Poisson's ratio")
@@ -463,12 +469,12 @@ class Repair:
         if self.through and self.steps == 1 and not self.cover_angles:
             raise RepairError("One step through every ply leaves no ledge to bond to: give more steps, or cover plies")
         reach = 2 * self.cover_radius_m
-        if self.patch_shape == "strip" and reach >= self.panel_length_m:
+        if self.patch_shape == "strip" and self.panel_length_m is not None and reach >= self.panel_length_m:
             raise RepairError(f"The repair is {reach:g} m long along the load, so the panel must be longer than that (it is "
                               f"{self.panel_length_m:g} m long); a strip runs across the panel's whole width, whatever its width")
-        if self.patch_shape == "round" and reach >= min(self.panel_length_m, self.panel_width_m):
+        if self.patch_shape == "round" and reach >= min(self._panel_sides(), default=math.inf):
             raise RepairError(f"The repair is {reach:g} m across, so the panel must be longer and wider than that "
-                              f"(it is {self.panel_length_m:g} m by {self.panel_width_m:g} m)")
+                              f"(it is {self._panel_words()})")
         self._delamination()
 
     def _delamination(self) -> None:
@@ -575,17 +581,34 @@ class Repair:
         if bondline >= self.step_length_m or bondline >= self.patch_overlap_m:
             raise RepairError("The bondline must be thinner than a step is long and than the patch's overlap")
         reach = 2 * self.patch_radius_m
-        if self.patch_shape == "round" and reach >= min(self.panel_length_m, self.panel_width_m):
+        if self.patch_shape == "round" and reach >= min(self._panel_sides(), default=math.inf):
             raise RepairError(f"The patch is {reach:g} m across, so the panel must be longer and wider than that "
-                              f"(it is {self.panel_length_m:g} m by {self.panel_width_m:g} m)")
-        if self.patch_shape == "strip" and (reach >= self.panel_length_m or self.damage_diameter_m >= self.panel_width_m):
+                              f"(it is {self._panel_words()})")
+        length, width = (math.inf if side is None else side for side in (self.panel_length_m, self.panel_width_m))
+        if self.patch_shape == "strip" and (reach >= length or self.damage_diameter_m >= width):
             raise RepairError(f"A strip patch {reach:g} m long over a hole of {self.damage_diameter_m:g} m needs a panel longer than "
-                              f"the patch and wider than the hole (it is {self.panel_length_m:g} m by {self.panel_width_m:g} m)")
+                              f"the patch and wider than the hole (it is {self._panel_words()})")
+
+    def _panel_sides(self) -> tuple[float, ...]:
+        """The panel's length and width as far as they are stated."""
+        return tuple(side for side in (self.panel_length_m, self.panel_width_m) if side is not None)
+
+    def _panel_words(self) -> str:
+        if self.panel_width_m is None:
+            return f"{self.panel_length_m:g} m long"
+        return f"{self.panel_width_m:g} m wide" if self.panel_length_m is None else f"{self.panel_length_m:g} m by {self.panel_width_m:g} m"
 
     # ------------------------------------------------------------------------------------------------------- sizes
     @property
     def external(self) -> bool:
         return self.kind == "external"
+
+    @property
+    def half_length_m(self) -> float:
+        """How far the half slice reaches from the repair's middle: to the panel's end, or, where the panel's length is not stated, a
+        quarter past the repair's edge, only so that the slice can be drawn."""
+        reach = self.patch_radius_m if self.external else self.cover_radius_m
+        return DRAWN_PAST * reach if self.panel_length_m is None else self.panel_length_m / 2
 
     @property
     def plies(self) -> int:

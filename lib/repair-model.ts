@@ -77,7 +77,7 @@ export type RepairFrame = { a: number; b: number; k: number };
 /** The panel's frame for a repair: its size from the description (the report's rectangles reach the panel's end along the load), and
  * the thickness drawn larger by a power of two that makes it about a fifth of the half length, so the plies can be seen and clicked. */
 export function repairFrame(report: RepairReport, views: RepairViews, repair: RepairDescription): RepairFrame {
-  const a = views.half_length;
+  const a = views.half_length ?? Math.max(...report.regions.map((g) => g.r1)); // no panel stated: as far as the slice is drawn
   const width = valueAt(repair, "panel.width");
   const b = typeof width === "number" && width > 0 ? width / 2 : a;
   const thick = Math.max(...report.regions.map((g) => g.z1)) - Math.min(...report.regions.map((g) => g.z0));

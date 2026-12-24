@@ -174,7 +174,7 @@ export function RepairCadChat() {
       </div>
       <form className="chat-composer chat-studio-composer" onSubmit={(e) => { e.preventDefault(); void send(); }}>
         <textarea aria-label="Message the CAD assistant" rows={2} maxLength={MAX_MESSAGE} value={input} onChange={(e) => setInput(e.target.value)}
-          placeholder="Change the repair, e.g. “add two steps”"
+          placeholder="Ask, or say what to change"
           onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void send(); } }} />
         <div className="composer-footer">
           <span className="chat-note">Enter to send</span>

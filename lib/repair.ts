@@ -177,8 +177,8 @@ export function panelGauge(repair: RepairDescription): { length: number | null; 
   return { length: typeof length === "number" ? length : null, face: valueAt(repair, "panel.gauge_face") === "front" ? "front" : "back" };
 }
 export const PANEL_FIELDS: readonly RepairField[] = [
-  { path: "panel.length", label: "Panel length", unit: "length", hint: "Along the load." },
-  { path: "panel.width", label: "Panel width", unit: "length" },
+  { path: "panel.length", label: "Panel length", unit: "length", optional: true, hint: "Along the load. The hand calculation does not use the panel's size; the 3D view and the solve of the slice do." },
+  { path: "panel.width", label: "Panel width", unit: "length", optional: true },
   { path: "applied.load", label: "Load per unit width", unit: "load", optional: true, hint: "Tension positive. Without it the repair is described and drawn, not worked." },
 ];
 /** A ply material typed in full: every one of these, in the file's units. */
@@ -363,6 +363,15 @@ export function readKeptRepair(text: string | null): RepairDescription | null {
   return null;
 }
 
+/** A conversation's repair before anything of it is stated (ADR-0136 amendment 10): no value is filled in for the engineer. */
+export const EMPTY_REPAIR: RepairDescription = {};
+/** Whether nothing of the repair is stated yet: only its name, its units or where it is from. */
+export const repairEmpty = (repair: RepairDescription): boolean => Object.keys(repair).every((key) => key === "units" || key === "title" || key === "source");
+/** Whether a repair states how long and how wide its panel is, which its 3D view, its shape and its solve need. */
+export const panelStated = (repair: RepairDescription): boolean => typeof valueAt(repair, "panel.length") === "number" && typeof valueAt(repair, "panel.width") === "number";
+/** The load at the adhesive's elastic limit by hand, whether or not a load is stated, or null where the adhesive states no strength. */
+export const elasticLimit = (report: RepairReport): number | null => report.lap.answer?.elastic_limit_load ?? report.lap.elastic_limit_load ?? null;
+
 /** Whether two descriptions are the same repair, value for value. */
 export const sameRepair =(a: RepairDescription | null, b: RepairDescription | null): boolean => a !== null && b !== null && JSON.stringify(a) === JSON.stringify(b);
 
@@ -443,11 +452,14 @@ export type RepairReport = {
   sizes: { thickness: number; patch_thickness: number; depth: number; through: boolean; plies_removed: number; plies_left: number; cut_radii: number[];
     patch_diameter: number; repair_diameter: number };
   patch_layup: number[]; regions: RepairRegion[];
-  areas: Record<RegionKind, number>; volumes: Record<RegionKind, number>; bond_lengths: Record<string, number>;
-  lap: { ends_at_the_middle: boolean; steps: LapStep[]; load?: number; answer?: LapAnswer };
+  /** what each part measures; with no panel stated, nothing of the laminate's extent (ADR-0136 amendment 10) */
+  areas: Partial<Record<RegionKind, number>>; volumes: Partial<Record<RegionKind, number>>; bond_lengths: Record<string, number>;
+  /** `elastic_limit_load` here where no load is stated: the load the adhesive takes to its elastic limit (ADR-0136 amendment 10) */
+  lap: { ends_at_the_middle: boolean; steps: LapStep[]; load?: number; answer?: LapAnswer; elastic_limit_load?: number };
 };
 export type RepairViews = {
-  half_length: number; outer: number; boundaries: { name: string; r: number }[];
+  /** to the panel's end, or null where the panel's length is not stated */
+  half_length: number | null; outer: number; boundaries: { name: string; r: number }[];
   lap?: { r: number[]; shear: number[]; patch_force: number[] };
 };
 export type SolveNeed = { path: string; words: string };
@@ -624,10 +636,14 @@ export function answerWords(report: RepairReport): { headline: string; detail: s
       + (report.patch_shape === "strip" ? `a strip ${shown(sizes.repair_diameter)} ${length} long cut straight across the panel` : `${shown(sizes.repair_diameter)} ${length} across`);
   const facts = [what, `laminate ${shown(sizes.thickness)} ${length} thick`];
   const answer = lap.answer;
+  const stress = unitText(u.stress), force = unitText(u.force);
   if (!answer || lap.load === undefined) {
+    if (lap.elastic_limit_load !== undefined) {
+      return { headline: `The adhesive reaches its elastic limit at ${shown(lap.elastic_limit_load)} ${force}`,
+        detail: `By hand, with no load stated. ${NOT_THE_STRENGTH} State a load per unit width, under Panel and load, for the stress it makes.`, facts };
+    }
     return { headline: "No load stated yet", detail: "The repair is described and drawn. State a load per unit width, under Panel and load, to work the bondline.", facts };
   }
-  const stress = unitText(u.stress), force = unitText(u.force);
   const limit = answer.elastic_limit_load === undefined
     ? "The adhesive states no shear strength, so no elastic limit load is given."
     : `The adhesive reaches its elastic limit in shear at ${shown(answer.elastic_limit_load)} ${force}. ${NOT_THE_STRENGTH}`;
@@ -645,8 +661,11 @@ export function answerWords(report: RepairReport): { headline: string; detail: s
  * adhesive's elastic limit). Every load is the engine's or the solver's; this picks the first and words it. */
 export function repairVerdict(report: RepairReport, runs: { slice?: SliceReport | null; bond?: BondReport | null; plies?: PliesReport | null } = {}): CardVerdict {
   const load = report.lap.load, answer = report.lap.answer;
-  if (load === undefined || !answer) return { lead: "No load stated yet.", text: "State a load per unit width to work the bondline.", value: null, after: "", tone: "none" };
   const force = unitText(report.units.force);
+  if (load === undefined || !answer) {
+    return report.lap.elastic_limit_load === undefined ? { lead: "No load stated yet.", text: "State a load per unit width to work the bondline.", value: null, after: "", tone: "none" }
+      : { lead: "No load stated yet.", text: "By hand, the adhesive reaches its elastic limit at ", value: `${shown(report.lap.elastic_limit_load)} ${force}`, after: ".", tone: "none" };
+  }
   const { slice = null, bond = null, plies = null } = runs;
   const plyFirst = (name: string) => `${upperFirst(inSentence(name))} reaches its strength first, at `;
   let first: { load: number; text: string; after: string; whole: boolean } | null = null;
@@ -1102,6 +1121,24 @@ export function modelWords(report: SliceReport): string {
     + `elements ${shown(m.fine_size, 3)} to ${shown(m.element_size, 3)} ${length} long, in ${shown(m.seconds, 2)} s. `
     + `The forces along the load add up to the load within ${report.checks.equilibrium.toExponential(1)} of it; far from the repair the strain is the laminate theory's within ${report.checks.far_field.toExponential(1)}.`
     + gripped;
+}
+
+/** A repair's answer as rows of a name and a value, for the band under the model (ADR-0227 amendment 2): the hand calculation's, and
+ * beside it the solved slice's where one stands for this repair; the loads at the elastic limit are left to the verdict where one is over the rows. Every value is the engine's or the solver's. */
+export function repairRows(report: RepairReport, slice: SliceReport | null = null, limits = true): { is: string; value: string }[] {
+  const stress = unitText(report.units.stress), force = unitText(report.units.force), answer = report.lap.answer, rows: { is: string; value: string }[] = [];
+  if (answer && report.lap.load !== undefined) {
+    rows.push({ is: "Largest shear, by hand", value: `${shown(Math.abs(answer.peak_shear.value))} ${stress}` }, { is: "Where", value: peakPlace(report).replace(/^at the /, "") });
+  }
+  if (slice) {
+    const u = unitText(slice.units.stress);
+    rows.push({ is: "Largest shear, solved slice", value: `${shown(Math.abs(slice.bond.peak_shear.value))} ${u}` }, { is: "Largest peel, solved slice", value: `${shown(slice.bond.peak_peel.value)} ${u}` });
+  }
+  if (!limits) return rows;
+  const limit = answer?.elastic_limit_load ?? report.lap.elastic_limit_load;
+  if (limit !== undefined) rows.push({ is: slice ? "Elastic limit, by hand" : "Elastic limit", value: `${shown(limit)} ${force}` });
+  if (slice && slice.elastic_limit_load !== null) rows.push({ is: "Elastic limit, solved slice", value: `${shown(slice.elastic_limit_load)} ${unitText(slice.units.force)}` });
+  return rows;
 }
 
 /** The solved slice beside the hand calculation, as the lines the page lists: the bondline's two peaks, each a mean over a square of

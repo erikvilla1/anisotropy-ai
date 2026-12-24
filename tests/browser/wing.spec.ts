@@ -169,9 +169,8 @@ test("the wing in 3D: a part clicked names its own station's lowest ply margin a
   await expect(part).toContainText(`${y} m from the root: lowest ply margin ${marginText(member.margin[station])} at ultimate load, case ${member.case[station]}, ${label}, at 0 m.`);
   await expect(part).toContainText("Along the span its lowest is +0.061, at the root, in case 6, Positive high angle of attack, at 0 m.");
   await expect(model).toHaveAttribute("data-picked", "upper skin");
-  // a wall picked from the View menu's list says its lowest along the span: the spar's is the report's spar check
-  await page.getByTestId("view-menu").locator("summary").click();
-  await page.getByTestId("wing-part-front-web").click();
+  // a wall picked from the list over the model says its lowest along the span: the spar's is the report's spar check
+  await page.getByTestId("wing-part-pick").selectOption("front web");
   await expect(part.getByTestId("wing-part-title")).toHaveText("Front spar web");
   const spar = ANSWER.report.cases[5].checks["spar plies"];
   await expect(part).toContainText(`Along the span its lowest is ${marginText(spar.margin_ultimate)}, at the root, in case 6, Positive high angle of attack, at 0 m.`);
@@ -185,7 +184,7 @@ test("the wing in 3D: a part clicked names its own station's lowest ply margin a
   await expect(page.getByTestId("wing-shape-words")).toContainText("Case 8 at true scale: the tip drops");
   await page.getByTestId("wing-inside").click();
   await expect(model).toHaveAttribute("data-inside", "true");
-  await expect(page.getByTestId("view-menu").locator(".cv-view-v")).toHaveText("3D wing · case 8 shape · inside");
+  await expect(page.getByTestId("wing-inside")).toHaveAttribute("aria-pressed", "true");
   await page.getByTestId("wing-part-close").click();
   await expect(part).toHaveCount(0);
   await expect(model).toHaveAttribute("data-picked", "");
@@ -230,8 +229,7 @@ test("an answer that names a part marks it on the 3D wing, and a part clicked be
   await expect(model).toHaveAttribute("data-inside", "false");
 
   // a part asked about from the model: its own numbers in the chat, and the questions after it are about it until it is cleared
-  await page.getByTestId("view-menu").locator("summary").click();
-  await page.getByTestId("wing-part-front-web").click();
+  await page.getByTestId("wing-part-pick").selectOption("front web");
   await expect(part.getByTestId("wing-part-title")).toHaveText("Front spar web");
   await part.getByTestId("wing-part-ask").click();
   await expect(chat.getByTestId("chat-subject")).toContainText("About: Front spar web");
@@ -350,7 +348,7 @@ test("missing speeds leave their cases out, listed with what they need, and the 
   await expect(page.getByTestId("wing-answer").locator("h2")).toHaveText("Passes the 1 case run");
   await expect(page.getByTestId("card-verdict")).toHaveText("Holds in the 1 case run. Lowest margin +0.061, upper skin at the root.");
   await expect(page.getByTestId("wing-not-run")).toContainText("3 Cruise at 0 m: needs the cruise speed");
-  await expect(page.getByTestId("wing-assistant")).toContainText("1 case wait for inputs");
+  await expect(page.getByTestId("wing-rows")).toContainText("1, 1 waiting for inputs"); // said in the band, beside the answer
 });
 
 test("Download STEP saves the shape the API built from the wing as it stands, and lists each part's thickness (ADR-0116, ADR-0118)", async ({ page }) => {
@@ -662,17 +660,20 @@ test("one change to try is asked in words: the engine's pick with its margins an
   await expect.poll(() => sent.at(-1)?.wing?.spar_caps).toBeTruthy();
   const chat = page.getByTestId("wing-chat");
   const box = chat.getByLabel("Message the wing assistant");
+  await box.fill("How far does the tip bend?"); // something said before, so the talk is longer than its column
+  await box.press("Enter");
+  await expect(chat.getByTestId("wing-chat-answer").last()).toBeVisible();
   await box.fill("what should I change?");
   await box.press("Enter");
   const card = chat.getByTestId("wing-suggestion");
   await expect(card.getByTestId("wing-chat-heading")).toHaveText("Add 2 0° plies to the spar caps from the root to 25 % span");
   await expect(card.getByTestId("wing-suggestion-margins")).toHaveText("Lowest margin +0.894 → +1.114 · 0.0513 kg added, one side");
   await expect(card.getByTestId("wing-suggestion-basis")).toHaveText("The most margin for the mass it adds, of the changes tried.");
-  // the message is brought to the top of the column once its answer has grown it, below the button that hides the panel, so the answer
+  // the message is brought to the top of the column once its answer has grown it, so the answer
   // is read from its first line (before, the column stayed where it was when the message was sent, the answer and its Apply below it)
   await expect.poll(() => page.evaluate(() => {
     const message = [...document.querySelectorAll('[data-testid="wing-chat"] .chat-user')].at(-1)!;
-    const column = message.closest(".wing-assistant")!;
+    const column = message.closest(".wing-chat-scroll")!;
     return column.scrollTop > 0 ? Math.round(message.getBoundingClientRect().top - column.getBoundingClientRect().top) : "not scrolled";
   })).toBe(40);
   expect(suggested.at(-1)?.wing).toEqual(sent.at(-1)?.wing); // the wing as it stands, and nothing else

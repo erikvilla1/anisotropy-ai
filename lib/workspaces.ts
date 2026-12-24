@@ -48,6 +48,8 @@ export const WING_CAD_HREF = `${WORKSPACE_ROOT}/cad/wing`;
 export const REPAIR_HREF = `${WORKSPACE_ROOT}/repair`;
 /** The bonded joint's page (ADR-0184), a page of the FEA section like the repair's: two parts bonded along a stepped lap. */
 export const JOINT_HREF = `${WORKSPACE_ROOT}/joint`;
+/** The bonded joint on the CAD page (ADR-0184 amendment 35): the same joint its FEA page holds, its sizes changed on its drawing. */
+export const JOINT_CAD_HREF = `${WORKSPACE_ROOT}/cad/joint`;
 /** The patch repair on the CAD page (ADR-0157): the same repair the repair's FEA page holds, shaped by typed changes. */
 export const REPAIR_CAD_HREF = `${WORKSPACE_ROOT}/cad/repair`;
 

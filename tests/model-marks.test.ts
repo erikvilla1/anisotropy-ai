@@ -167,7 +167,7 @@ test("the patch analysis: the card's verdict, short, as the heading, the numbers
     assert.deepEqual(bannedIn([said.heading, ...said.lines, ...(said.steps ?? [])].join("\n")), []);
     assert.ok(said.heading.length <= 60, said.heading);
   }
-  assert.equal(repairAnswer(ask, { ...HAND, report: { ...ANSWER.report, lap: { ...ANSWER.report.lap, load: undefined } } }).heading, "No load stated yet");
+  assert.equal(repairAnswer(ask, { ...HAND, report: { ...ANSWER.report, lap: { ...ANSWER.report.lap, load: undefined } } }).heading, "Adhesive limit 237.1 N/mm by hand; no load stated");
 });
 
 test("the peak an answer marks is the part and point the report puts it at, on the cut along the load", () => {

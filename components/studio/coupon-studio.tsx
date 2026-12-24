@@ -7,7 +7,8 @@ import { regionOptions, regionsOfElement, shapeWords, withLoad, withSupport, typ
 import { sketchOf } from "@/lib/studio-sketch";
 import { ANALYSIS_UNAVAILABLE } from "@/lib/studio-copy";
 import { revealPanel } from "@/components/workspace/panels/step-panel";
-import { Slot, useCanvasSlots, ViewMenu } from "@/components/workspace/canvas-slots";
+import { SceneTools, Slot, useCanvasSlots, ViewMenu } from "@/components/workspace/canvas-slots";
+import { StageHint, StageTools } from "@/components/workspace/stage-tools";
 import { JobProgress } from "./job-progress";
 import { ModelDownloadMenu } from "./model-download";
 import { useProject } from "./project-context";
@@ -37,7 +38,13 @@ export function PreviewScene({ preview, onPick, picked, proposed, emphasis = nul
       {canvas ? null : heading}
       <Scene nodes={preview.mesh.nodes} quads={preview.mesh.quads} thickness={preview.geometry.thickness} held={held} loads={loads} proposed={proposed ?? null}
         about={about} onPick={onPick} picked={picked ?? null} emphasis={emphasis} />
-      {canvas ? <Slot name="view"><div className="cv-model-words" data-testid="preview-card">{heading}{words}<ViewMenu summary="The model as set up" /></div></Slot> : words}
+      {canvas ? (
+        <>
+          <Slot name="view"><div className="st-view"><StageTools><SceneTools /><ViewMenu label="Applied" /></StageTools>
+            <div className="st-words" data-testid="preview-card">{heading}{words}</div></div></Slot>
+          <StageHint />
+        </>
+      ) : words}
     </div>
   );
 }
@@ -132,5 +139,5 @@ export function CouponStudio({ apiBaseUrl }: { apiBaseUrl: string }) {
 /** The sketch's words: under it, or in the results card in the FEA workspace's layout (ADR-0134), with its heading. */
 function SketchWords({ canvas, children }: { canvas: boolean; children: ReactNode }) {
   if (!canvas) return <>{children}</>;
-  return <Slot name="view"><div className="cv-model-words" data-testid="sketch-card"><h3>The coupon <span className="studio-badge">sketch, not meshed</span></h3>{children}</div></Slot>;
+  return <><Slot name="view"><div className="st-view"><div className="st-words" data-testid="sketch-card"><h3>The coupon <span className="studio-badge">sketch, not meshed</span></h3>{children}</div></div></Slot><StageHint /></>;
 }

@@ -355,7 +355,7 @@ def main(argv: list[str] | None = None) -> int:
     import json
     import sys
 
-    from anisotropy_engine.repair import RepairError, areas, bond_lengths, repair_from_dict, volumes
+    from anisotropy_engine.repair import PANEL_NEEDED, RepairError, areas, bond_lengths, repair_from_dict, volumes
 
     parser = argparse.ArgumentParser(description="The mesh of a stepped patch repair's slice, and its STEP file")
     parser.add_argument("repair", type=Path, help="the repair, a TOML file (engine/examples/example-patch-repair.toml) or the same table as .json")
@@ -366,6 +366,8 @@ def main(argv: list[str] | None = None) -> int:
     try:
         case = read_repair_file(args.repair)
         repair, _ = repair_from_dict(case)
+        if repair.panel_length_m is None or repair.panel_width_m is None:
+            raise RepairError(PANEL_NEEDED)
         mesh = slice_mesh(repair, None if args.size is None else args.size * MM)
     except (RepairError, ShapeError, OSError) as error:
         print((str(error).splitlines() or [type(error).__name__])[0], file=sys.stderr)

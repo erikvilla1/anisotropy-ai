@@ -355,3 +355,9 @@ mode set to interactive.
 **Decision.** The button begins a conversation on the repair page ([ADR-0235](ADR-0235-a-conversation-is-kept-on-the-server-with-the-joint-or-patch-it-is-about-and-only-the-person-who-had-it-can-open-it.md)) with the wall's repair as its values and opens it. Nothing is replaced, so the question and its two buttons are gone.
 
 **Evidence.** `tests/browser/part.spec.ts`: opened with another repair held, both are listed and each is as it was.
+
+## Amendment 20, 2026-12-23 (the part's page in the workspace's one look; not yet confirmed by the founder)
+
+**Decision.** The part's page takes the look of [ADR-0227 amendment 3](ADR-0227-the-part-page-is-docked-panels-as-the-rib-mock-draws-them-and-the-start-screen-is-the-one-approved-on-2026-12-07.md). What the colours show is picked over the part (Display, Mesh, Iso, Top) and the key is under it; the View menu of [ADR-0223](ADR-0223-a-parts-solve-writes-its-values-by-element-and-node-beside-its-answer-their-largest-held-to-the-answers-own-and-the-parts-3d-view-colours-them-in-twelve-bands.md) is gone. Whether the part holds heads the band, and the strength used in each wall is drawn beside its numbers.
+
+**Evidence.** `tests/browser/part.spec.ts`.

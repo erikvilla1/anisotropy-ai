@@ -11,8 +11,10 @@ import { NOT_THE_STRENGTH } from "@/lib/repair";
 import { LapTable } from "./repair-details";
 import { shown } from "@/lib/wing";
 import { partSolveField, StudioError, type PartDesign, type PartMap, type PartResult, type PartSetup } from "@/lib/studio-api";
-import { displays, leftOutWords, readField, type PartField } from "@/lib/part-field";
-import { DetailsToggle, Slot, useCanvasSlots } from "./canvas-slots";
+import { leftOutWords, readField, type PartField } from "@/lib/part-field";
+import { DetailsToggle, SceneKey, SceneTools, Slot, useCanvasSlots } from "./canvas-slots";
+import { StageHint, StageTools } from "./stage-tools";
+import { WallPlot } from "./wall-plot";
 import { CardVerdictLine } from "./card-verdict";
 import { usePart } from "./part-context";
 import { PartModel3D } from "./part-model-3d";
@@ -130,15 +132,14 @@ function useResultField(apiBaseUrl: string, job: string | null, sample: number |
 }
 
 /** The walls' key: each role in its tone before a solve, or the strength used once solved, the wing's legend; with the solve's values by
- * element drawn, what they show and what was left out of them, the bands' legend being over the view. */
+ * element drawn, their bands and what was left out of them. */
 function Legend({ map, result, field }: { map: PartMap; result: PartResult | null; field: PartField | null }) {
   const tones = roleTones(map);
   if (result && field) {
     return (
       <div className="studio-legend cv-legend part-field-key" data-testid="part-legend" data-shows="field">
-        <div className="cv-legend-head"><span className="cv-legend-title">By element</span>
-          <span className="cv-legend-sub">{(field.elements.length / 4).toLocaleString("en-US")} elements</span></div>
-        <div className="cv-legend-note">{displays(field).filter((d) => d.id !== "plain").map((d) => d.label).join(", ")}: pick one from Display over the part.</div>
+        <SceneKey />
+        <div className="cv-legend-note">{(field.elements.length / 4).toLocaleString("en-US")} elements</div>
         {leftOutWords(field).map((line) => <div key={line} className="cv-legend-note" data-testid="part-field-left-out">{line}</div>)}
       </div>
     );
@@ -244,25 +245,25 @@ export function PartStage() {
           field={field} shows={study && pickedSample ? `Shown: ${role ?? study.size} at ${valueWords(pickedSample.value, study.unit)}` : undefined} wallName={(id) => { const w = map.walls.find((x) => x.id === id); return w?.name ? `${id} (${w.name})` : id; }}
           onPoint={(pick, at) => setPointed(pick && at ? { pick, at } : null)} onPick={(pick, at) => setPicked(pick && at ? { pick, at } : null)} />
       ) : <p className="studio-muted wing-canvas-empty" data-testid="part-undrawn">The part was read, but not drawn: its walls are listed in the model tree.</p>}
-      <Slot name="project">
+      <Slot name="view">
+        <div className="st-view" data-testid="part-card-views">
+          <StageTools testId="part-tools"><SceneTools /></StageTools>
+          <div className="st-key">
+            <Legend map={map} result={result} field={field} />
+            {repaired ? (
+              <p className="cv-legend-note part-ring-note" data-testid="part-ring-note"><span className="part-ring-swatch" aria-hidden="true" />
+                The repair, {shown(repaired.repair.width_mm)} mm across, on {repaired.wall.id}{repaired.wall.name ? ` (${repaired.wall.name})` : ""}</p>
+            ) : null}
+          </div>
+        </div>
+      </Slot>
+      <StageHint>{field ? "Drag to turn, scroll to zoom, point at an element for its values" : "Drag to turn, scroll to zoom, click a hole to change its size"}</StageHint>
+      <Slot name="answer">
         {repaired ? <CardVerdictLine verdict={partRepairVerdict(repaired)} stale={false} />
           : designed ? <CardVerdictLine verdict={designVerdict(designed, map)} stale={false} />
           : result ? <CardVerdictLine verdict={partVerdict(result, map)} stale={stale} />
           : <p className="cv-card-verdict part-says" data-testid="part-says" data-tone="none"><span className="cv-card-verdict-dot" aria-hidden="true" />
             <span>{capital(map.kind.says)}.</span></p>}
-      </Slot>
-      <Slot name="view">
-        <div className="cv-model-words part-card-views" data-testid="part-card-views">
-          <Legend map={map} result={result} field={field} />
-          {repaired ? (
-            <p className="cv-legend-note part-ring-note" data-testid="part-ring-note"><span className="part-ring-swatch" aria-hidden="true" />
-              The repair, {shown(repaired.repair.width_mm)} mm across, on {repaired.wall.id}{repaired.wall.name ? ` (${repaired.wall.name})` : ""}</p>
-          ) : null}
-          <p className="cv-legend-note wing-model-hint">{field ? "Drag to turn the part, scroll to zoom. Point at an element for its values; click it for its wall."
-            : "Drag to turn the part, scroll to zoom. Point at a wall, a hole, an edge or a corner for what it is; click a hole to change its size."}</p>
-        </div>
-      </Slot>
-      <Slot name="answer">
         {repaired ? <RepairCard repair={repaired} map={map} />
           : designed ? <DesignCard design={designed} map={map} choice={design && applied === design.job_id ? "applied" : design && kept === design.job_id ? "kept" : null} />
           : study && sampled !== null ? (wide ? null : studyCard) : words ? (
@@ -325,6 +326,7 @@ export function PartStage() {
         {/* a study's answer is of a size the model is not drawn at: the size is taken, and solved, before the job is signed off */}
         {repaired || designed || study ? null : <CaseControl />}
       </Slot>
+      {result && !repaired && !designed && !study ? <Slot name="chart"><WallPlot result={result} map={map} /></Slot> : null}
       {plate.job ? <Slot name="details"><PlateResults plate={plate} /></Slot> : null}
       {joint.answer ? <Slot name="details"><JointWorked joint={joint} /></Slot> : null}
       {repaired ? <Slot name="details"><RepairDetails repair={repaired} map={map} /></Slot> : null}

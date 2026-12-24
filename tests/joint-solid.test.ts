@@ -109,3 +109,26 @@ test("the two answers side by side and the meshes are tables of the report's own
   assert.equal(meshes.rows.at(-1)![1], report.solid!.meshes.at(-1)!.elements.toLocaleString("en-US"));
   assert.equal(besideTable({ ...report, beside: null }), null);
 });
+
+test("a double lap's solved half is drawn with its other half, held where its report says and marked on both faces", () => {
+  const double = JSON.parse(readFileSync("tests/fixtures/joint/double-check.json", "utf8")).report as JointCheckReport, half = readSolidView(double.view) as JointSolidView;
+  assert.equal(half.mirrored, true);
+  assert.equal(readSolidView({ ...half, mirrored: "yes" }), null);
+  const place = placing(half, "whole"), skins = solidSkins(half, place), top = half.zs.at(-1)!;
+  for (const skin of skins) {
+    const heights = Array.from(skin.positions).filter((_, n) => n % 3 === 2);
+    assert.equal(Math.max(...heights), -Math.min(...heights), `${skin.region} is the same on both sides`);
+    assert.equal(skin.positions.length, 12 * skin.brick.length);
+  }
+  const middle = skins.find((s) => s.region === "load_in")!, onPlane = Array.from({ length: middle.brick.length }, (_, f) => [2, 5, 8, 11].every((n) => middle.positions[12 * f + n] === 0));
+  assert.ok(!onPlane.includes(true), "no face is drawn on the plane the two halves share");
+  const marks = solidMarks(half, place);
+  assert.deepEqual(marks.through, []);
+  assert.equal(marks.way, 1, "the outer plates are pulled away from the middle one");
+  assert.ok(marks.pulled.every((p) => p[0] === half.xs.at(-1)) && marks.pulled.some((p) => p[2] > 0) && marks.pulled.some((p) => p[2] < 0));
+  assert.ok(marks.held.every((p) => p[0] === half.xs[0]));
+  assert.deepEqual([solidBox(half, place).min[2], solidBox(half, place).max[2]], [-top, top]);
+  const lines = solidSetupWords(half, double, { load_in: "Inner plate", load_out: "outer plates" });
+  assert.match(lines[0].words, /^Inner plate's end face is held along the joint.*half of it was solved.*the other half is drawn as the same\.$/);
+  assert.match(lines[1].words, /^Tension of 600 N\/mm \(the load stated\) on outer plates' end faces together, as an even pull of 100 MPa\.$/);
+});

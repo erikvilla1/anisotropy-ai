@@ -8,6 +8,7 @@ import unitTable from "../engine/src/anisotropy_engine/data/units.json";
 import { expandLayup } from "./layup";
 import { libraryOptions, type LibraryOption } from "./material-library-options";
 import { formatNumber } from "./number-format";
+import type { LaminateAnswer } from "./studio-api";
 import { withSymbols } from "./studio-copy";
 
 export type Dimension = "pressure" | "length" | "force_per_length" | "moment_per_length" | "temperature_change" | "expansion";
@@ -392,6 +393,16 @@ export function answerMatches(problem: LaminateProblem, answer: { report_units: 
 
 /** A ply as the results name it (style guide, rule 6): "Ply 4 · 90°", "Ply 3 · −45°"; no plus sign. */
 export const plyLabel = (ply: number, angle: number): string => `Ply ${ply} · ${formatNumber(angle, { zeros: false })}°`;
+
+/** What a laminate's answer comes to, in one sentence: the engine's lowest factor on the loads, or why it has none. */
+export function laminateVerdict(answer: Pick<LaminateAnswer, "facts" | "results">): string {
+  const f = answer.facts, criterion = typeof f.earliest === "string" ? f.earliest : null;
+  if (!criterion) return typeof f.F1t === "number" ? "Solved. No load was applied, so nothing fails." : "Solved. The material has no strengths, so no failure is predicted.";
+  const r = Number(answer.results[`fpf_ratio_${criterion}`]);
+  if (!Number.isFinite(r)) return "Solved. No load of this kind makes a ply fail.";
+  const what = f.thermal_only ? "the temperature change" : typeof f.delta_T === "number" ? "the loads, the temperature change held" : "the loads";
+  return `${r >= 1 ? "Holds" : "Fails"}: the first ply fails at ${formatNumber(r, { zeros: false })} times ${what}.`;
+}
 
 /** The problem in a line each, for the card beside the chat: only what is stated. */
 export function problemLines(draft: LaminateDraft): [string, string][] {

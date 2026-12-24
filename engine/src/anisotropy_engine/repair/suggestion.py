@@ -74,7 +74,7 @@ def suggest(data: dict) -> dict:
 
     limit, stated = before["elastic_limit_load"], before["load"]
     if limit is None:
-        return answer("none", reason="The hand calculation gives no first limit without a load and the adhesive's shear strength: state both first.")
+        return answer("none", reason="The hand calculation gives no first limit without the adhesive's shear strength: state it first.")
     past = stated is not None and stated > limit
     tried: list[dict] = []
     for rule, title, change, why in offers(data):

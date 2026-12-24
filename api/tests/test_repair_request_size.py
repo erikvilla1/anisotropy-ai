@@ -1,5 +1,6 @@
-"""A repair's description is held to one rule wherever a request carries it: the plan request and the approval alike refuse an empty
-description and one bigger than a repair's description can be (VALUES_LIMIT_BYTES), before any digest is worked out."""
+"""A repair's description is held to one rule wherever a request carries it: the plan request and the approval alike refuse one
+bigger than a repair's description can be (VALUES_LIMIT_BYTES), before any digest is worked out,
+and take an empty one, a repair not stated yet (ADR-0136 amendment 10)."""
 
 import pytest
 from pydantic import ValidationError
@@ -23,7 +24,11 @@ def test_a_repair_description_of_ordinary_size_is_taken(kind):
 
 
 @pytest.mark.parametrize("kind", ["plan", "approve"])
-@pytest.mark.parametrize("repair, reason", [({}, "the object is empty"), (HUGE, "a repair's description is far below")])
-def test_an_empty_or_oversized_repair_description_is_refused_in_plain_words(kind, repair, reason):
-    with pytest.raises(ValidationError, match=reason):
-        request(kind, repair)
+def test_an_oversized_repair_description_is_refused_in_plain_words(kind):
+    with pytest.raises(ValidationError, match="a repair's description is far below"):
+        request(kind, HUGE)
+
+
+@pytest.mark.parametrize("kind", ["plan", "approve"])
+def test_an_empty_description_is_a_repair_not_stated_yet(kind):
+    assert request(kind, {}).repair == {}

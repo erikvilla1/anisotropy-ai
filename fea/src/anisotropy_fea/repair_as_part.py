@@ -37,7 +37,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from anisotropy_engine.library import library_material
-from anisotropy_engine.repair import RepairError, repair_from_dict
+from anisotropy_engine.repair import PANEL_NEEDED, RepairError, repair_from_dict
 from anisotropy_engine.units import UNIT_SYSTEMS
 
 from .drawn_part import SCHEMA as DRAWN_SCHEMA
@@ -92,7 +92,9 @@ def part_of_repair(file: dict) -> RepairAsPart:
     """The panel, the setup and the repair of a repair file (see the module), or what the one model cannot state of it. Raises
     `ValueError` in the engine's words for a table that is no repair file."""
     try:
-        repair_from_dict(file)
+        repair, _ = repair_from_dict(file)
+        if repair.panel_length_m is None or repair.panel_width_m is None:
+            raise RepairError(PANEL_NEEDED)
     except RepairError as error:
         raise ValueError(str(error)) from None
     system = UNIT_SYSTEMS[file["units"]]

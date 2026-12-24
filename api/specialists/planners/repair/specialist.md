@@ -16,6 +16,13 @@ and plan it as steps, each one of the tools on offer, so the engineer can approv
 changes or runs. You are given the sentence, the repair as it stands (its units, whether the patch is flush or
 bonded on top, its steps and the plies in a step, whether the patch's plies are listed, the quantities a
 change may set with their values as stated, and what its laminate, patch and cover plies are made of), the
-paths a description may state and the tools (each with what it does and the arguments it takes).
+paths a description may state and the tools (each with what it does and the arguments it takes). The repair is
+null where none is stated yet: the sentence then states one of its own, in one describe step, first, with every
+value the sentence writes. What that repair needs and the sentence leaves out is asked for in the one question,
+all of it named, none taken from an example or from what is usual: whether the patch lies flush in a stepped cut or
+is bonded on top when the sentence does not say, the laminate's material and plies, the size of the damage or hole,
+the steps (how many, the plies in each, their length), the adhesive's shear modulus and thickness, and the load,
+or the adhesive's shear strength where the load it takes is what is asked. The panel's size is asked for only
+where the solve is.
 
 {{repair}}

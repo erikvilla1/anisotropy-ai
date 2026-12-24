@@ -8,7 +8,7 @@ import { thicknessScale, type RepairSketch } from "@/lib/cad-repair";
 import type { Handle } from "@/lib/cad-drag";
 import { HandleDots, HandleTracker, type HandleProps, type HandleView } from "./drag-handles";
 import { useCanvasSlots } from "@/components/workspace/canvas-slots";
-import { FitCamera } from "./fit-camera";
+import { FitCamera, type FitView } from "./fit-camera";
 import { PRESENTATION_MATERIAL, PresentationLighting } from "./scene-lighting";
 import { WebGLMissing, webglAvailable } from "./webgl-missing";
 
@@ -97,8 +97,10 @@ function RepairDragged({ sketch, drag, z }: { sketch: RepairSketch; drag: Handle
  * over the hole), and the cover plies; with a change shown, the repair as changed over the repair as it is, dashed. The thickness is drawn
  * many times over, and the key says how many. Its sizes have drag handles on the laminate's top face (`handles`, ADR-0155 amendment 1):
  * while one is dragged the view stays where it was and the size dragged to is drawn over the repair. Not meshed: FEA builds and meshes it. */
-export function RepairCanvas({ sketch, ghost = null, handles = null, drag = null }: {
+export function RepairCanvas({ sketch, ghost = null, handles = null, drag = null, look = { view: "home", n: 0 } }: {
   sketch: RepairSketch; ghost?: RepairSketch | null; handles?: HandleProps | null; drag?: Handle | null;
+  /** where it is looked at from, `n` counting the times it was asked */
+  look?: { view: FitView; n: number };
 }) {
   const [webgl, setWebgl] = useState<boolean | null>(null);
   const canvas = useCanvasSlots();
@@ -142,7 +144,7 @@ export function RepairCanvas({ sketch, ghost = null, handles = null, drag = null
           {drag ? <RepairDragged sketch={sketch} drag={drag} z={height + size * 2e-3} /> : null}
           {handles?.list.length ? <HandleTracker handles={handles.list} z={top} view={handleView} dots={handleDots} /> : null}
           <OrbitControls makeDefault target={[0, 0, 0]} enableDamping={false} enabled={!hold} />
-          {canvas ? <FitCamera at={`${length}x${width}`} view="home" min={[-length / 2, -width / 2, 0]} max={[length / 2, width / 2, height]} free={canvas.free} /> : null}
+          {canvas ? <FitCamera at={`${length}x${width}|${look.view}|${look.n}`} view={look.view} min={[-length / 2, -width / 2, 0]} max={[length / 2, width / 2, height]} free={canvas.free} /> : null}
         </Canvas>
         {handles?.list.length ? <HandleDots handles={handles} z={top} view={handleView} dots={handleDots} /> : null}
       </div>
