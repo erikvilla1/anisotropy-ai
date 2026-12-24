@@ -1275,7 +1275,8 @@ def describe_joint(data: dict | None, entries: list[dict], whole: bool = False) 
     A step's thickness may be stated as a number of plies, with the adherend's ply thickness: it is multiplied out here, and the
     table keeps the thickness. A row stated whole (an adherend's modulus, a step's length and both thicknesses, an adhesive's shear modulus and thickness) replaces
     the row it falls on, so nothing of the row before is left beside it; a value on its own changes its row. A step or adhesive past the
-    last adds a row. The table is read as `joint_from_dict` reads it, so a value still missing is refused in words, with every value
+    last adds a row. "all" is every row there is or that is stated by number; with none, it is the one adhesive, and of steps their number is
+    asked for. The table is read as `joint_from_dict` reads it, so a value still missing is refused in words, with every value
     that is missing named (`MissingValues`)."""
     if not isinstance(entries, list) or not entries:
         raise ValueError("A description states at least one value")
@@ -1382,6 +1383,12 @@ def describe_joint(data: dict | None, entries: list[dict], whole: bool = False) 
     for side in laid:  # the ply's thickness is the table's where the adherend is stated by its plies
         if side in ply:
             stated.setdefault(("adherends", side), {})["ply_thickness"] = ply[side]
+    uncounted = False  # every step stated alike, and nothing says how many there are
+    for table in ("steps", "adhesives"):
+        if (table, "all") in stated and not out[table]:  # on a joint with no row yet, "all" is of the rows stated by number, or of the first
+            numbers = [index for name, index in stated if name == table and index != "all"]
+            uncounted = uncounted or table == "steps" and not numbers
+            out[table] = [{} for _ in range(max(numbers, default=1))]
     for (table, index), values in stated.items():
         if table == "adherends":
             row = _plies_or_plate(out["adherends"].get(index) if isinstance(out["adherends"].get(index), dict) else {}, values)
@@ -1400,6 +1407,8 @@ def describe_joint(data: dict | None, entries: list[dict], whole: bool = False) 
             row = dict(values) if _WHOLE[table] <= set(values) and index != "all" else {**rows[k - 1], **values}
             rows[k - 1] = _strained_row(row, k, units) if table == "adhesives" else row
     _thick_as_plies(out)
+    if uncounted:
+        raise MissingValues("Every step is stated alike, and not how many there are", ["the number of steps", *joint_missing(out)])
     try:
         Joint(out)  # read as any table is read: what is missing or unknown is refused in words
     except ValueError as exc:
