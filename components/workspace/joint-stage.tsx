@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { CATEGORICAL } from "@/lib/studio-colors";
 import {
-  adherendName, adhesiveName, adhesiveRows, besideTable, forcesTable, JOINT_IS, JOINT_LEAVES_OUT, jointCheckSaid, jointHeadline,
+  adherendName, adhesiveName, BREAKS_LEAVE_OUT, breakLines, adhesiveRows, besideTable, forcesTable, JOINT_IS, JOINT_LEAVES_OUT, jointCheckSaid, jointHeadline,
   jointTotals, meshesTable, TEMPERATURE_IS, temperatureLines, temperatureTable, COMBINED_IS, THROUGH_BOUNDS, transverseLines,
   thicknessesSaid, thicknessLine, notAStrength, stateLoadSaid, stateOf, stepLoadsTable, strainSaid, yieldedSaid, loadStated, wholeSaid, type JointAnswer,
   type JointBasis, type JointCheck, type JointReport,
@@ -100,6 +100,7 @@ function Answer({ answer, stale, problem, checked, basis: workedWith }: { answer
   const shows = [
     ...(solid ? [{ id: "solid" as const, label: "3D model" }] : []), { id: "joint" as const, label: "Joint" },
     ...(yielding.length ? [{ id: "strain" as const, label: "Strain" }] : []),
+    ...(report.adhesives.some((a) => a.breaks) ? [{ id: "breaks" as const, label: "What fails first" }] : []),
     ...(report.temperature ? [{ id: "temperature" as const, label: "Temperature" }] : []),
     ...(report.adhesives.some((a) => a.interaction) ? [{ id: "both" as const, label: "Two loads" }] : []),
     ...(report.adhesives.some((a) => a.transverse) ? [{ id: "transverse" as const, label: "Parts' shear" }] : []),
@@ -133,6 +134,13 @@ function Answer({ answer, stale, problem, checked, basis: workedWith }: { answer
                   <p key={i} className="studio-hint" data-testid="joint-yielded">{report.adhesives.length > 1 ? `${adhesiveName(a, i)}: ` : ""}It has {yieldedSaid(state!, report)}.
                     {" "}The largest shear strain is {strainSaid(state!.peak_strain!.value)}; the adhesive yields at {strainSaid(a.strains!.elastic)} and fails at {strainSaid(a.strains!.failure)}.</p>
                 ))}
+              </figure>
+            ) : null}
+            {show === "breaks" ? (
+              <figure className="ac-fig" data-testid="joint-breaks">
+                <figcaption>What fails first</figcaption>
+                {each((a) => list(breakLines(a, report)))}
+                <p className="studio-hint">{BREAKS_LEAVE_OUT}</p>
               </figure>
             ) : null}
             {show === "temperature" ? (

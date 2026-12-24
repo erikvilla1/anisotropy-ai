@@ -45,6 +45,18 @@ def test_a_table_that_states_enough_another_way_misses_nothing():
     assert joint_missing(sheared | {"adherends": {"load_in": {"shear_modulus": 5000}, "load_out": {}}}) == ["the in-plane shear modulus of the adherend the load leaves through"]
 
 
+def test_an_adherend_stated_by_its_plies_is_asked_for_what_its_plies_lack_and_never_for_a_modulus_of_the_whole():
+    plies = {"layup": "[0/45/-45/90]s", "ply_thickness": 0.25, "E1": 138000, "E2": 9200, "G12": 4800, "nu12": 0.31}
+    step = {"length": 20, "load_in_thickness": 2, "load_out_thickness": 2}
+    whole = JOINT | {"adherends": {"load_in": {"modulus": 70000}, "load_out": plies}, "steps": [step]}
+    assert joint_missing(whole) == [] and Joint(whole)
+    less = {key: value for key, value in plies.items() if key not in ("E2", "ply_thickness")}
+    lacking = whole | {"adherends": {"load_in": {"modulus": 70000}, "load_out": less}, "steps": [{"length": 20, "load_in_thickness": 2}]}
+    assert joint_missing(lacking) == ["the ply thickness of the adherend the load leaves through", "the ply modulus across the fibres of the adherend the load leaves through"]
+    one_angle = lacking | {"adherends": {"load_in": {"modulus": 70000}, "load_out": plies | {"layup": "0"}}}
+    assert joint_missing(one_angle) == ["the thickness of the adherend the load leaves through"]
+
+
 def test_a_description_names_all_it_leaves_out_and_keeps_its_own_refusal_where_nothing_is_missing():
     with pytest.raises(MissingValues) as raised:
         describe_joint({}, [{"path": "applied.load", "value": 100, "unit": "N/mm"}], whole=True)

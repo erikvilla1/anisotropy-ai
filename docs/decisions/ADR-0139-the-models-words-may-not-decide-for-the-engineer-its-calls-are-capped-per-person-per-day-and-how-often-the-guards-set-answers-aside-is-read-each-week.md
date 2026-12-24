@@ -160,3 +160,16 @@ On 2026-11-24 the founder read IBM and Anthropic's guide "Architecting secure en
 **Decision.** `numbers_read.whole_numbers` closes up a number's thousands ("1 500 Pa" as "1500 Pa"), works out a fraction of a unit that ends ("1 1/2 kN" as "1.5 kN", "3/8 in" as "0.375 in") and a length divided by a count ("20 in / 2" as "10 in"). A unit must follow, so a layup ("0/90"), a height ("h/4") and a count of things stay as written; a figure that numbers a thing ("step 2 1/2 in") is no part of the next number; a fraction that does not end ("1/3 in") stays as written, so nothing is rounded unsaid. `planner.decimal_points` calls it for every planner. The part start and the orchestrator keep fractions as written, because the part start reads them exactly. The reader of result questions sees the message the same way, and reads a true minus ("−h/4") as a minus.
 
 **Evidence.** `cd api && uv run pytest tests/test_numbers_read.py`: each form is accepted at its value and refused at a piece of it, on the coupon, the plate, a part and a joint.
+
+## Amendment 10, 2026-12-23 (a question back may write a number of the refusal the model was just given; not yet confirmed by the founder)
+
+**Context.** A flush patch was stated with a bondline thicker than the one ply each step holds. The engine rightly refused it, naming both thicknesses. The model then asked the engineer which to change and wrote the ply's thickness, the product's own number; the question was refused for that number, and the engineer read "the question back writes 0.1829, which the sentence does not" in place of the reason.
+
+**Options.**
+1. Never let a question back write a number the sentence does not. Rejected: the number is ours and says what is wrong.
+2. Let it write any number of the refusal. Rejected: a refusal also quotes back what the model made up.
+3. Let it write a number of the refusal that its refused plan did not write, by the word that names it, as amendment 1 does for the view (chosen).
+
+**Decision.** `planner.plan_with` holds those numbers while it checks the second try (`told`), for every planner. Where the second try is still refused for a question back that cannot stand, the engineer reads why the plan before it was refused.
+
+**Evidence.** `cd api && uv run pytest tests/test_repair_first.py`: the engine's thickness may be asked about, a number the refused plan made up may not, and the engine's reason is the one shown.

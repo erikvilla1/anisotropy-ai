@@ -8,10 +8,10 @@ import pytest
 from anisotropy_engine.joint import describe_joint, described_words, joint_from_dict, joint_missing, joint_report, stated_path
 from anisotropy_engine.joint_compare import compare_joint
 
-ALUMINIUM = {"modulus": 70000, "shear_modulus": 26300, "transverse_shear_modulus": 26300, "thermal_expansion": 23e-6}
-CARBON = {"modulus": 55000, "shear_modulus": 5000, "transverse_shear_modulus": 4000, "thermal_expansion": 2e-6}
+ALUMINIUM = {"modulus": 70000, "shear_modulus": 26300, "transverse_shear_modulus": 26300, "thermal_expansion": 23e-6, "tension_strength": 310, "compression_strength": 280}
+CARBON = {"modulus": 55000, "shear_modulus": 5000, "transverse_shear_modulus": 4000, "thermal_expansion": 2e-6, "tension_strength": 260, "compression_strength": 200}
 LOADS = {"shear_load", "load_in_force", "load_out_force", "load_in_shear", "load_out_shear", "elastic_limit_load", "elastic_limit_total", "elastic_limit_shear", "failure_load",
-         "failure_total", "past_failure", "limit", "above"}
+         "failure_total", "past_failure", "limit", "above", "whole", "total"}
 
 
 def plain(row: dict, *keys: str) -> dict:
@@ -74,7 +74,9 @@ def held_together(whole, half, path=()) -> int:
     (("transverse_shear_modulus",), {"bondline": {"from": 0.1, "to": 0.5, "count": 5}}),
     (("thermal_expansion",), {"temperature": {"change": -40}, "load": 300.0}),
     (("shear_modulus",), {}),
-], ids=["a load", "past the elastic limit", "in compression", "no load", "through the thickness", "after cooling", "two moduli"])
+    (("tension_strength",), {}),
+    (("tension_strength", "compression_strength"), {"load": -600.0}),
+], ids=["a load", "past the elastic limit", "in compression", "no load", "through the thickness", "after cooling", "two moduli", "strengths", "strengths in compression"])
 def test_a_double_lap_stated_whole_is_its_half_with_every_load_twice(keys, more):
     whole, half = lap("load_in", *keys, **more), lap(None, *keys, **more)
     for data in (whole, half):
@@ -94,6 +96,33 @@ def test_a_double_lap_under_a_load_along_it_and_a_shear_load_at_once():
     whole, half = joint_report(joint_from_dict(whole)), joint_report(joint_from_dict(half))
     del whole["middle"], whole["bonds"], whole["load_each"]
     assert held_together(whole, half) > 100
+
+
+PLIES = {"ply_thickness": 0.25, "E1": 150000, "E2": 9000, "G12": 5000, "nu12": 0.3, "F1t": 1900, "F1c": 1300, "F2t": 55, "F2c": 190, "F6": 85}
+
+
+@pytest.mark.parametrize("load", [100.0, -100.0])
+def test_the_middle_adherends_plies_are_those_of_its_whole_thickness_and_end_at_both_bonds(load):
+    """A laminate in the middle, 2 mm of [0/45/-45/90]s and in its thinner step the four plies left when two have ended at each bond: the half
+    that is one bond on its own has the plies from the middle plane out, and takes half the load."""
+    whole, half = lap("load_in", load=load), lap(None, load=load)
+    for data, share, layup in ((whole, 1.0, "[0/45/-45/90]s"), (half, 0.5, "90, -45, 45, 0")):
+        data["adherends"]["load_in"] = PLIES | {"layup": layup, "plies_dropped_at": "bond"}
+        for step, thick in zip(data["steps"], (2.0, 1.0), strict=True):
+            step["load_in_thickness"] = thick * share
+        data["adhesives"] = data["adhesives"][:1]
+    one, other = (joint_report(joint_from_dict(data))["adhesives"][0] for data in (whole, half))
+    broke, alone = (answer["breaks"]["adherends"]["load_in"] for answer in (one, other))
+    assert broke["load"] == pytest.approx(2 * alone["load"], rel=1e-9) and one["breaks"]["load"] == pytest.approx(2 * other["breaks"]["load"], rel=1e-9)
+    assert (broke["step"], broke["ply"]["angle"], broke["ply"]["mode"]) == (alone["step"], alone["ply"]["angle"], alone["ply"]["mode"])
+    assert broke["ply"]["stress"] == pytest.approx(alone["ply"]["stress"], rel=1e-9)
+    assert (broke["ply"]["of"], alone["ply"]["of"]) in ((8, 4), (4, 2))
+    # plies that end elsewhere, or not alike at each bond, are stated for the step
+    for change, step in (({"plies_dropped_at": "outside"}, 1.0), ({}, 1.25)):
+        data = whole | {"adherends": whole["adherends"] | {"load_in": whole["adherends"]["load_in"] | change}, "steps": [whole["steps"][0], whole["steps"][1] | {"load_in_thickness": step}]}
+        with pytest.raises(ValueError, match="in the middle of a double lap and holds . of its 8 plies: they end at both bonds"):
+            joint_from_dict(data)
+        assert joint_from_dict(data | {"steps": [data["steps"][0], data["steps"][1] | {"load_in_layup": "0"}]})
 
 
 def test_the_joint_written_from_its_other_end_is_the_same_joint():

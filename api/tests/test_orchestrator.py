@@ -1075,7 +1075,7 @@ def test_a_repairs_sentence_is_worked_as_stages_on_the_description_the_page_send
             [(set(s), s["agents"], s["state"], s["words"], s["step_agents"]) for s in ours[name]["stages"]], f"{name}: run with {WRITE_CONTRACT}=1"
 
     # a description the engine cannot read is refused in its words, and another person has no such request
-    assert client.post(f"{at}/{rid}/advance", json={"repair": {"title": "x"}}).status_code == 422
+    assert client.post(f"{at}/{rid}/advance", json={"repair": {"title": "x", "kind": "flush"}}).status_code == 422
     from access_tokens import token
     from anisotropy_api import access
     stranger = {access.HEADER: token(email="someone.else@example.com")}

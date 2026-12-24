@@ -3,7 +3,7 @@ import test from "node:test";
 import { readFileSync } from "node:fs";
 import {
   degreesOf, loadStated, temperatureLines, temperatureTable, waysSaid, adhesiveLine, adhesiveRows, boundaryName, combinedLines, EXAMPLE_JOINT, forcesTable, JOINT_LEAVES_OUT, jointHeadline, jointTotals, notAStrength, readKeptJoint, stepLoadsTable, valueAt, withAdhesiveAdded,
-  withAdhesiveRemoved, withStepAdded, withStepRemoved, withValue, type JointReport, type JointState,
+  anyPlies, withoutPlies, withAdhesiveRemoved, withStepAdded, withStepRemoved, withValue, type JointReport, type JointState,
 } from "../lib/joint";
 import { shown } from "../lib/repair";
 import { jointAnswer } from "../lib/joint-chat";
@@ -23,6 +23,17 @@ test("a value is set and emptied at its path, and an emptied load or stations ta
   assert.equal("stations" in withValue(divided, "stations.divisions", undefined), false);
   assert.equal(valueAt(withValue(EXAMPLE_JOINT, "adherends.load_out.modulus", 70000), "adherends.load_out.modulus"), 70000);
   assert.equal(withValue(EXAMPLE_JOINT, "units", "US").units, "US");
+});
+
+test("a layup begun takes the place of the adherend's one modulus and strength, and an adherend goes back to one modulus with nothing of its plies left (amendment 29)", () => {
+  const strong = withValue(withValue(EXAMPLE_JOINT, "adherends.load_out.tension_strength", 260), "steps.1.load_out_modulus", 50000);
+  const plied = withValue(withValue(withValue(strong, "adherends.load_out.layup", "[0/90]s"), "adherends.load_out.E1", 150000), "check.criterion", "tsai_wu");
+  assert.deepEqual(plied.adherends.load_out, { name: "right laminate", layup: "[0/90]s", E1: 150000 });
+  assert.equal("load_out_modulus" in plied.steps[1], false);
+  assert.deepEqual(plied.adherends.load_in, EXAMPLE_JOINT.adherends.load_in, "the other adherend is as it was");
+  assert.equal(withValue(withValue(plied, "adherends.load_out.modulus", 70000), "adherends.load_out.layup", "[0/90]2s").adherends.load_out.modulus, 70000, "a modulus stated beside the plies stays");
+  const back = withoutPlies(plied, "load_out");
+  assert.deepEqual([back.adherends.load_out, "check" in back, anyPlies(back, "load_out")], [{ name: "right laminate" }, false, false]);
 });
 
 test("steps and adhesives are added after the last and taken out, never the last one", () => {
@@ -130,6 +141,13 @@ test("every adhesive's forces at the steps' boundaries and each step's load are 
   assert.match(stepLoadsTable(unnamed, "load")!.caption, /^The load each step passes from the load-in adherend to the load-out adherend,/);
 });
 
+test("what breaks first in a double lap is said of each of the two outside, with the whole joint's load", () => {
+  const lap = answered("double-lap-breaks"), rows = adhesiveRows(lap.adhesives[0], lap);
+  assert.equal(rows.at(-1)!.value, "1,500 N/mm: each of the outer plates breaks first"); // 250 MPa on the two of them, 3 mm each
+  assert.match(jointHeadline(lap), /^The joint is expected to fail at 1,500 N\/mm: each of the outer plates breaks first, at the end of step 1/);
+  assert.match(jointHeadline({ ...lap, adherends: { load_in: null, load_out: null } }), /: each outer adherend breaks first/);
+});
+
 test("the headline and the adhesive's line say the elastic limit and the load it fails at apart, under, between and past the two", () => {
   const ductile = answered("example-ductile"), yields = answered("example-yields"), past = answered("example-past-failure"), two = answered("example-two-ductile");
   assert.equal(jointHeadline(ductile), "The adhesive stays elastic at 250 N/mm: its elastic limit is 386.1 N/mm, and it fails at 909.3 N/mm");
@@ -141,6 +159,9 @@ test("the headline and the adhesive's line say the elastic limit and the load it
   assert.deepEqual(adhesiveRows(yields.adhesives[0], yields).map((r) => r.is), ["Largest shear, by hand", "Where", "Elastic limit", "Fails at", "Yielded over"]);
   assert.deepEqual(adhesiveRows(yields.adhesives[0], yields).slice(-3).map((r) => r.value), ["386.1 N/mm", "909.3 N/mm", "4.001 of 32 mm"]);
   assert.deepEqual(adhesiveRows(past.adhesives[0], past)[0], { is: "The load stated", value: "5,000 N/mm, past its failure" });
+  const breaks = answered("example-breaks"); // with the adherends' strengths, what fails first is a row of its own (ADR-0184 amendment 28)
+  assert.deepEqual(adhesiveRows(breaks.adhesives[0], breaks).slice(-2).map((r) => r.is), ["The adhesive fails at", "Expected to fail at"]);
+  assert.equal(adhesiveRows(breaks.adhesives[0], breaks).at(-1)!.value, "450.4 N/mm: the right laminate breaks first");
   const film = { ...two.adhesives[0], at_load: null, past_failure: 950 }, paste = two.adhesives[1];
   assert.equal(jointHeadline({ ...two, adhesives: [film, { ...paste, at_load: { ...paste.at_load!, load: 950 } }] }), "film adhesive fails before 950 N/mm: it fails at 909.3 N/mm");
   const wide: JointReport = { ...ductile, width: 20, total: { unit: "N", load: 5000 }, adhesives: [{ ...ductile.adhesives[0], elastic_limit_total: 7722, failure_total: 18187 }] };
