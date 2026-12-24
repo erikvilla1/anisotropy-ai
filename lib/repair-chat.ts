@@ -578,13 +578,16 @@ export function asksRepairPlan(message: string, kind: RepairKind = "flush"): boo
   return ((asks.has("change") || asks.has("use")) && (asks.has("sweep") || runs)) || (asks.has("sweep") && runs);
 }
 
+/** A value with its unit: two of them in one message state something of a repair, whatever its question's words ("how does the shear run …"). */
+const VALUES = /\d\s*(?:mm|cm|m|in(?:ch(?:es)?)?|mils?|MPa|GPa|psi|ksi|Msi|kN|N|lbf?|kips?|°|deg(?:rees)?)(?![A-Za-z])/g;
+
 /** Who answers a message on the repair's page: the planner first, for a change or a sweep and another step in one sentence, where a
  * model reads (`planner`); then the page's own patterns (`readRepairAsk`), a fragment leaning on the message before. With no repair stated yet
  * (`empty`, amendment 10) a sentence that states something of one is planned; a question of the result or a command, with no value in it,
  * is told that none is stated. */
 export function routeRepairAsk(message: string, kind: RepairKind, before: RepairAsk | undefined, planner: boolean, empty = false): RepairAsk {
   if (planner && empty) {
-    const read = readRepairAsk(message, kind, before), states = read.route === "repair-unread" || read.route === "repair-change" || (/\d/.test(message) && read.route !== "repair-reference");
+    const read = readRepairAsk(message, kind, before), states = (message.match(VALUES) ?? []).length > 1 || read.route === "repair-unread" || read.route === "repair-change" || (/\d/.test(message) && read.route !== "repair-reference");
     return states || describesRepair(message) ? { route: "repair-plan" } : read;
   }
   return planner && asksRepairPlan(message, kind) ? { route: "repair-plan" } : readRepairAsk(message, kind, before);

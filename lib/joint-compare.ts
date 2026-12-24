@@ -12,7 +12,8 @@ export type CompareAsks = (typeof COMPARE_ASKS)[number];
 export type JointCompareAsk = { path: string; values: { value: number; unit: string | null }[]; between: boolean; asks: CompareAsks };
 type Measure = "peak_shear" | "elastic_limit_load" | "failure_load";
 export type JointComparedRow = { value: number; current: boolean; refused: string | null; typed?: string;
-  adhesives: { name: string | null; peak_shear: number | null; least_shear: number | null; elastic_limit_load: number | null; elastic: boolean | null; failure_load: number | null }[] };
+  adhesives: { name: string | null; peak_shear: number | null; least_shear: number | null; elastic_limit_load: number | null; elastic: boolean | null; failure_load: number | null;
+    /** what fails first at that load, where an adherend's strength is stated (amendment 28) */ first?: "load_in" | "load_out" | "adhesive" | null }[] };
 export type JointComparison = {
   path: string; name: string; unit: string; present: number | null; stated: boolean; rows: JointComparedRow[];
   line: { value: number; adhesives: Record<Measure, number | null>[] }[]; flat: Record<Measure, { from: number; every_row: boolean } | null>[];
@@ -49,7 +50,7 @@ const MEASURES: Record<Measure, { what: string; better: "low" | "high" }> = {
 /** What a comparison leads with: what was asked where every value gives it, else the largest shear, else the limit load. */
 function leads(c: JointComparison, asks: CompareAsks): Measure | null {
   const has = (m: Measure) => c.rows.some((r) => !r.refused) && c.rows.every((r) => r.refused || r.adhesives.every((a) => a[m] !== null));
-  const asked: Measure | null = asks === "limit" ? "elastic_limit_load" : asks === "failure" ? "failure_load" : null;
+  const asked: Measure | null = asks === "limit" ? "elastic_limit_load" : asks === "failure" || /^adherends\..*(?:_strength|\.F(?:[12][tc]|6))$/.test(c.path) ? "failure_load" : null; // an adherend's strength changes nothing else
   return [asked, "peak_shear", "elastic_limit_load", "failure_load"].find((m): m is Measure => m !== null && has(m as Measure)) ?? null;
 }
 
@@ -78,6 +79,12 @@ export function jointCompareView({ ask, joint, comparison: c }: JointCompared): 
   for (const r of c.rows) if (r.refused) rest.push(`${withUnit(at(r), unit)} can't be worked: ${r.refused.replace(/\.$/, "")}.`);
   if (flat && c.path.endsWith(".length")) rest.push("The lightly loaded middle of a longer bond also holds against creep, which this calculation leaves out.");
   if (flat && /^adhesives\..+\.thickness$/.test(c.path)) rest.push("Peel, and the adhesive's own strength, change with its thickness too, which this calculation leaves out.");
+  if (worked.some((r) => r.adhesives.some((a) => a.first))) {
+    const first = worked.map((r) => r.adhesives[0].first), same = first.every((f) => f === first[0]);
+    const what = (f: typeof first[number]) => (f === "adhesive" ? "the adhesive" : (joint.adherends[f ?? "load_in"].name ? `the ${joint.adherends[f ?? "load_in"].name}`.replace(/^the the /i, "the ") : `the part the load ${f === "load_out" ? "leaves" : "comes in"} through`));
+    rest.push(several ? "The load it fails at is where the first part fails, the adhesive or an adherend whose strength is stated." : same ? `At every value ${what(first[0])} fails first.`
+      : `What fails first changes: ${worked.map((r) => `${what(r.adhesives[0].first)} at ${withUnit(at(r), unit)}`).join(", ")}.`);
+  }
   if (!c.stated) rest.push(`You named no values, so these are round ones about yours${c.present === null ? "" : `, ${withUnit(shown(c.present, 6), unit)}`}. Name others and they are worked the same way.`);
   const held = joint.applied?.load ?? joint.applied?.shear;
   const table = compareTable(c, { stress, force, unit, called, several });

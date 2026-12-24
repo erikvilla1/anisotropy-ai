@@ -4,7 +4,7 @@
  * at its own limit, the shear reported at the steps' ends) is listed as our rule's. Nothing is computed here (ADR-0001).
  */
 import { groupsOf, modelRow as row, type OneTree, type TreeGroupId, type TreeRow } from "./one-tree";
-import { JOINT_UNIT_LABELS, JOINT_UNIT_WORDS, valueAt, type JointTable } from "./joint";
+import { anyPlies, JOINT_UNIT_LABELS, JOINT_UNIT_WORDS, valueAt, type JointTable } from "./joint";
 
 type Unit = "length" | "modulus" | "stress" | "load";
 /** Each value of the table the tree lists: its path, its group, its words and the unit it is read in. */
@@ -14,6 +14,11 @@ export function jointPaths(joint: JointTable): { path: string; group: TreeGroupI
     { path: "adherends.load_in.modulus", group: "materials", label: "Load-in adherend's modulus", unit: "modulus" },
     { path: "adherends.load_out.name", group: "materials", label: "Load-out adherend" },
     { path: "adherends.load_out.modulus", group: "materials", label: "Load-out adherend's modulus", unit: "modulus" },
+    ...(["load_in", "load_out"] as const).filter((side) => anyPlies(joint, side)).flatMap((side) => {
+      const whose = side === "load_in" ? "Load-in adherend's" : "Load-out adherend's";
+      return [{ path: `adherends.${side}.layup`, group: "materials" as const, label: `${whose} layup` }, { path: `adherends.${side}.library`, group: "materials" as const, label: `${whose} ply` },
+        { path: `adherends.${side}.ply_thickness`, group: "materials" as const, label: `${whose} ply thickness`, unit: "length" as const }];
+    }),
     ...joint.steps.flatMap((_, k) => [
       { path: `steps.${k}.length`, group: "geometry" as const, label: `Step ${k + 1}: length`, unit: "length" as const },
       { path: `steps.${k}.load_in_thickness`, group: "geometry" as const, label: `Step ${k + 1}: load-in adherend's thickness`, unit: "length" as const },
