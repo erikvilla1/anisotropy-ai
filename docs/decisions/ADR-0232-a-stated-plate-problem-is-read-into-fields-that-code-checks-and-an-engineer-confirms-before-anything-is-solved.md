@@ -126,3 +126,33 @@ answer is unchanged, and no model is asked for it. Such a question asks for no v
 
 **Evidence.** Two statements added to the reader's bank. The real model read both as meant, and ten older ones as before: 79 of 79 fields
 right for $0.27 (2026-12-23, Assistant check run 51450000133).
+
+## Amendment 3, 2026-12-24 (nothing stated is dropped on the way to the setup; not yet confirmed by the founder)
+
+**Context.** A check of the card against published practice problems, and a reading of the code, found stated things that reached
+neither the card's questions nor the setup. A hole's place and the number of holes had no field, so an off-centre hole, or two equal
+ones, became one hole in the middle with nothing said. Two loads in one direction on one edge became the last of them. A named failure
+criterion, Tsai-Wu's interaction term and a factor of safety were left out. A library material's own ply thickness was asked for, and a
+force across the plate on an edge could not be settled on the card.
+
+**Options.** For what the page cannot take: set up the nearest thing it can and say so, which gives an answer to another problem; or
+say on the card that the page does not take it, and set nothing up. For what the words leave out: the usual value, or a question.
+
+**Decision.** The form gains `holes` (how many, and each one's place), the edge a load across the plate acts on, the criterion and the
+factor of safety an ask names, the role `F12`, and a mark for a ply thickness given only as the material's usual one.
+
+- More than one hole, or a hole away from the middle, is said on the card and nothing is set up. A hole whose place is not said is
+  asked about, and the pick fills only what the words leave out.
+- Two different loads in one direction on one place are said, and nothing is set up. One load read twice is one.
+- The question asked of the result names the criterion and the factor of safety. A criterion the page does not work is said to be left
+  out, never answered by another. Where Tsai-Wu is named with no term, f12* = -0.5 is shown as assumed, with 0 a click away; a term
+  with a unit, or outside -1 to 1, is asked about.
+- The library's ply thickness is taken when the words call for the material's usual one, and offered as a pick when they give none.
+- A force across the plate goes on the edge the words name, or the only free one; otherwise the card asks which. A load whose
+  direction is not said is asked about with the directions that its words allow.
+
+**Limits.** The page still takes one hole at the middle and one load a direction on each edge. The form is longer, so a reading costs a
+little more.
+
+**Evidence.** Unit tests of each rule; a strip with a force on its free edge, read, set up by code and solved, gives the cantilever's
+closed form within 1 % (`fea/tests/test_confirmed_reading.py`). Eight statements added to the reader's bank. REAL_MODEL

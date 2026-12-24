@@ -31,6 +31,7 @@ ACROSS = {"x": ("Edge-Left", "Edge-Right"), "y": ("Edge-Bottom", "Edge-Top")}  #
 TILT = {1: 5, 2: 4}  # the tilt that is a movement along x, or y, growing through the thickness
 OWN = {"E1": "own_E1", "E2": "own_E2", "G12": "own_G12", "nu12": "own_nu12", "G13": "G13", "G23": "G23"}
 STRENGTHS = {"Xt": "own_F1t", "Xc": "own_F1c", "Yt": "own_F2t", "Yc": "own_F2c", "S": "own_F6"}
+CRITERIA = {"max_stress": "maximum stress", "tsai_hill": "Tsai-Hill", "tsai_wu": "Tsai-Wu"}  # what the plate's page works
 STRESSES = {"x": ("sigma_x", "σx"), "y": ("sigma_y", "σy"), "xy": ("tau_xy", "τxy"), "xz": ("tau_xz", "τxz"), "yz": ("tau_yz", "τyz"),
             "11": ("S11", "σ1"), "22": ("S22", "σ2"), "12": ("S12", "τ12"), "13": ("S13", "τ13"), "23": ("S23", "τ23")}
 STRAINS = {"11": ("E11", "ε1"), "22": ("E22", "ε2"), "12": ("E12", "γ12")}
@@ -103,6 +104,11 @@ class _Builder:
             self.out.cannot.append("The plate's page takes one hole, and the statement gives several.")
         elif across:
             self.row("hole_diameter", _digits(self.to(across[0], "length")))
+        holes = self.setup.get("holes") or {"count": 1, "at": []}
+        if holes["count"] > 1:
+            self.out.cannot.append(f"The plate's page takes one hole, and the statement has {holes['count']}.")
+        elif any("other" in (at["x"], at["y"]) or [self._along(at, "x"), self._along(at, "y")] != [self.x / 2, self.y / 2] for at in holes["at"]):
+            self.out.cannot.append("The plate's page takes a hole at the middle of the plate, and this one is somewhere else.")
 
     def plies(self) -> None:
         layup = self.setup["layup"]
@@ -153,6 +159,7 @@ class _Builder:
         held = kept[0]
         if held["library"]:
             self.row("library", held["library"])
+            self._interaction()
             return
         self.said = {"own_name": re.sub(r"[^A-Za-z0-9_-]+", "-", held["name"]).strip("-")[:40] or "as-stated", "own_source": "the problem's own statement"}
         sizes = held["sizes"]
@@ -166,6 +173,11 @@ class _Builder:
         if len(strengths) == len(STRENGTHS):
             for key, si in strengths.items():
                 self.row(key, _digits(abs(self.to(si, "stress"))))
+            self._interaction()
+
+    def _interaction(self) -> None:
+        if self.setup.get("f12"):
+            self.row("f12_star", _digits(Decimal(self.setup["f12"])))
 
     # ---- the edges
 
@@ -262,11 +274,20 @@ class _Builder:
                 self.held.get(high, set()).discard(dof)
                 sign = -1 if load["sense"] == "compression" else 1
                 self.pushes.append({"action": "move", "region": high, "dof": dof, "value": _digits(self.to(abs(size), "length") * sign * out)})
+            elif load["on"] == "edges" and component == "z" and kind in ("force_per_length", "stress", "force") and load.get("edge") in ("x_low", "x_high", "y_low", "y_high"):
+                (region,) = SIDES[load["edge"]]
+                total = {"force_per_length": size, "stress": size * thickness, "force": size}[kind] * (1 if kind == "force" else self.y if load["edge"][0] == "x" else self.x)
+                total = abs(total) if load["sense"] == "up" else -abs(total) if load["sense"] == "down" else -total  # pressed down when not said, as a pressure is
+                self.pushes.append({"action": "force", "region": region, "dof": 3, "value": _digits(self.to(total, "force"))})
             elif load["on"] == "edges" and component in ("not_said", "z") and kind in ("force_per_length", "stress", "force"):
                 self.need("loads", f"Which way does the {name} act, along x or along y?")
             else:
                 where = {"patch": " on a part of the face", "point": " at a point"}.get(load["on"], "")
                 self.out.cannot.append(f"The plate's page does not take a {name}{where} yet.")
+        self.pushes = [push for n, push in enumerate(self.pushes) if push not in self.pushes[:n]]  # one load read twice is one
+        acting = [(push["action"], push["region"], push.get("dof")) for push in self.pushes]
+        if len(set(acting)) < len(acting):  # the page keeps one of each, so the other would be lost
+            self.out.cannot.append("The statement gives more than one load in the same direction on the same place, and the plate's page takes one. If they act together, add their sum in words.")
 
     def _pull(self, component: str, total: Decimal) -> None:
         """A load along x or y on the two edges it pulls: on both, equal and opposite, or on the free one where a support holds the other."""
@@ -296,7 +317,7 @@ class _Builder:
             elif kind == "other":
                 self.answer(ask["quote"].strip().rstrip(".?!") + "?", ask["quote"])
             elif kind in ("first_ply_failure", "failure_index", "failure_load"):
-                self.answer("Which ply fails first, and at what load?", ask["quote"])
+                self._failure(ask)
             elif kind == "reliability":  # one question the page knows, whatever the statement's words; a yes or no is answered as one
                 self.answer("Can this result be trusted?" if ask.get("how") == "yes_no" else "How far can this result be trusted?", ask["quote"])
             elif kind == "reaction":
@@ -306,6 +327,17 @@ class _Builder:
         if not self.out.answers:  # nothing is asked, or nothing that this page answers
             self.answer("What is the largest deflection?", None)
             self.answer("Which ply fails first, and at what load?" if self._fails() else "What is the largest ply stress along the fibres?", None)
+
+    def _failure(self, ask: dict[str, Any]) -> None:
+        """The first ply to fail, by the criterion the statement names and beside the factor of safety it wants; one the page does not
+        work is said, never answered by another."""
+        named, safety = ask.get("criterion", "not_said"), ask.get("safety", "").strip()
+        if named == "other":
+            self.out.left.append(f"the first ply to fail by {ask['method'].strip() or 'the criterion named'}")
+            return
+        by = f" by {CRITERIA[named]}" if named in CRITERIA else ""
+        self.answer(f"Which ply fails first{by}, and at how many times the load? A factor of safety of {safety} is wanted." if safety
+                    else f"Which ply fails first{by}, and at what load?", ask["quote"])
 
     def _fails(self) -> bool:
         return any(m["library"] or set(STRENGTHS) <= set(m["sizes"]) for m in self.setup["material"])

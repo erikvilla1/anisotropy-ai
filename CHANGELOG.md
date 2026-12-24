@@ -5,6 +5,7 @@ Notable changes, newest first. Dates are YYYY-MM-DD. Engine versions follow `eng
 ## [Unreleased]
 
 ### Added
+- A stated plate problem's card says when a hole is away from the middle, when there are several, or when two loads act in one direction on one edge, instead of setting up one hole in the middle or the last load (ADR-0232 amendment 3, proposed). It also keeps a named failure criterion, Tsai-Wu's interaction term and a factor of safety, takes or offers a library material's own ply thickness, and asks which edge a force across the plate acts on.
 - Asked how far a thin plate's result can be trusted, the page says how well shell theory itself holds, about 1 % or a few percent, beside whether the mesh settled (ADR-0099 amendment 16, proposed); it spoke of the mesh alone.
 - A power of ten on its own ("E = 10^7 psi", "10⁷ psi") is read as the one number it is, on every page.
 - A bonded joint is stated and answered in its conversation (ADR-0184 amendment 31, proposed): the answer comes first, with how the joint was read, its shear along the bond, and the values, steps and assumptions folded under it. The joint starts empty, and a value left out is asked for, never filled in. An answer keeps the values it was worked with and says when the joint has changed since; "Check with a 3D model" asks for what the solid needs and sets the two answers together.

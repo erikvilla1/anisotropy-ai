@@ -56,6 +56,10 @@ def _size(want: dict[str, Any], setup: dict[str, Any]) -> list[str]:
             had = sorted(float(p["si"]) for p in setup.get("ply_thickness", []) if p["si"])
             if not had or not all(any(_near(w / 1000, h) for h in had) for w in (mm if isinstance(mm, list) else [mm])):
                 out.append(f"the ply thickness is {had} m, not {mm} mm")
+        elif key == "holes":  # how many there are
+            had = (setup.get("holes") or {}).get("count", 0)
+            if had != mm:
+                out.append(f"{had} holes are read, not {mm}")
         elif key in ("face_mm", "core_mm"):  # a sandwich's own layers
             had = ((setup.get("sandwich") or {}).get({"face_mm": "face_sheet", "core_mm": "core"}[key]) or {}).get("si")
             if not _near(mm / 1000, had):
@@ -92,7 +96,7 @@ def _loads(want: dict[str, Any], setup: dict[str, Any]) -> list[str]:
     had = setup.get("loads", [])
     for load in want.get("are", []):
         kinds = load["quantity"].split("|")
-        same = [h for h in had if h["quantity"] in kinds and load.get("component", h["component"]) == h["component"]
+        same = [h for h in had if h["quantity"] in kinds and load.get("component", h["component"]) == h["component"] and load.get("edge", h.get("edge")) == h.get("edge")
                 and ("si" not in load or _near(load["si"], h["si"])) and ("sense" not in load or h["sense"] in load["sense"].split("|"))]
         if not same:
             out.append(f"no load reads {json.dumps(load)}")
@@ -109,6 +113,10 @@ def _places(want: dict[str, Any], setup: dict[str, Any]) -> list[str]:
 def _asks(want: dict[str, Any], setup: dict[str, Any]) -> list[str]:
     had = [a["quantity"] for a in setup.get("asks", [])]
     out = [f"{kind} is not among what is asked: {had}" for kind in want.get("are", []) if not any(k in had for k in kind.split("|"))]
+    for key in ("criterion", "safety"):
+        named = [a.get(key) for a in setup.get("asks", [])]
+        if key in want and want[key] not in named:
+            out.append(f"the {key} asked for is {named}, not {want[key]}")
     if want.get("none") and had:
         out.append(f"{had} is read as asked, and the statement asks for nothing")
     measured = [a["quantity"] for a in setup.get("measured", [])]
@@ -123,6 +131,8 @@ def _material(want: dict[str, Any], setup: dict[str, Any]) -> list[str]:
         for entry in setup.get("material") or []:
             for role, value in entry["sizes"].items() if entry["of"] == of else ():
                 had.setdefault(role, []).append(value["si"])
+        if of == "ply" and "f12" in want and not _near(want["f12"], setup.get("f12")):
+            out.append(f"f12* is {setup.get('f12')}, not {want['f12']}")
         out += [f"{of} {role} is {had.get(role)}, not {value}" for role, value in want.get(key, {}).items() if not any(_near(value, h) for h in had.get(role, []))]
     return out
 

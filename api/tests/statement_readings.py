@@ -27,11 +27,11 @@ def support(where: str, quote: str, deflection: str = "held", rotation: str = "f
 
 def load(quantity: str, value: str, unit: str, quote: str, **more: Any) -> dict[str, Any]:
     return {"quantity": quantity, "component": "not_said", "value": value, "to": "", "unit": unit, "also_value": "", "also_unit": "", "on": "face",
-            "sense": "not_said", "shape": "not_said", "relation": "", "role": "none", "varies": False, "place": "", "case": "", "quote": quote, **more}
+            "sense": "not_said", "shape": "not_said", "relation": "", "role": "none", "varies": False, "place": "", "edge": "not_said", "case": "", "quote": quote, **more}
 
 
 def ask(quantity: str, quote: str, **more: Any) -> dict[str, Any]:
-    return {"quantity": quantity, "component": "not_said", "quote": quote, "place": "", "unit": "", "method": "", "how": "value", **more}
+    return {"quantity": quantity, "component": "not_said", "quote": quote, "place": "", "unit": "", "method": "", "criterion": "not_said", "safety": "", "how": "value", **more}
 
 
 def place(quote: str, **more: Any) -> dict[str, Any]:
@@ -39,12 +39,12 @@ def place(quote: str, **more: Any) -> dict[str, Any]:
 
 
 def material(name: str, given: str = "name_only", *properties: tuple[str, str, str], **more: Any) -> dict[str, Any]:
-    return {"name": name, "of": "ply", "given": given, "sheet": False, "quote": name,
+    return {"name": name, "of": "ply", "given": given, "sheet": False, "usual_ply": False, "quote": name,
             "properties": [{"role": r, "value": v, "unit": u, "also_value": "", "also_unit": ""} for r, v, u in properties], **more}
 
 
 def reading(**more: Any) -> dict[str, Any]:
-    return {"kind": "plate", "part": "", "sizes": [], "layups": [], "zero": {"along": "not_said", "positive": "not_said", "quote": ""}, "supports": [],
+    return {"kind": "plate", "part": "", "sizes": [], "holes": [], "layups": [], "zero": {"along": "not_said", "positive": "not_said", "quote": ""}, "supports": [],
             "loads": [], "not_static": [], "places": [], "origin": {"along": "not_said", "height": "not_said", "quote": ""}, "asks": [], "measured": [], "given_answers": [], "material": [], "elsewhere": [], "cases": [],
             "system": {"name": "not_said", "quote": ""}, "doubts": [], **more}
 

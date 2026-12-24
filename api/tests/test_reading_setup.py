@@ -235,6 +235,103 @@ def test_a_load_the_page_does_not_take_is_said():
     assert made.content is None and made.cannot == ["The plate's page does not take a pressure on a part of the face yet."]
 
 
+def holed(words: str, *holes, **choices):
+    at = {"count": "", "x": "", "y": "", "unit": ""}
+    raw = pulled(holes=[{**at, "quote": words, **h} for h in holes])
+    raw["sizes"].append(size("diameter", "20", "mm", "20 mm", of="hole"))
+    return built(raw, PULLED + f" It has a 20 mm {words}.", **choices)
+
+
+def test_a_hole_goes_to_the_middle_only_when_it_is_there():
+    for words, at in (("hole at the center", {"x": "center", "y": "center"}), ("hole at (100, 50) mm", {"x": "100", "y": "50", "unit": "mm"})):
+        made = holed(words, at)
+        assert made.ready and made.content["form"]["hole_diameter"] == "20", words
+    away = holed("hole at (60, 50) mm", {"x": "60", "y": "50", "unit": "mm"})
+    assert away.content is None and away.cannot == ["The plate's page takes a hole at the middle of the plate, and this one is somewhere else."]
+
+
+@pytest.mark.parametrize("count", ["two", "several"])
+def test_more_than_one_hole_is_never_made_one(count):
+    made = holed(f"dia hole, one of {count}, at the center", {"count": count, "x": "center", "y": "center"})
+    assert made.content is None and "takes one hole" in made.cannot[0]
+
+
+def test_a_hole_whose_place_is_not_said_is_asked_about_and_keeps_what_is_said():
+    shown, _ = judge(pulled(sizes=[*pulled()["sizes"], size("diameter", "20", "mm", "20 mm", of="hole")]), PULLED + " It has a 20 mm hole.")
+    assert "hole_place" in [f["code"] for f in shown["fields"]["size"]["flags"]]
+    assert holed("hole").content is None
+    assert holed("hole", {}, hole_place="center").ready and holed("hole", {}, hole_place="other").cannot
+    assert holed("hole 60 mm from the end", {"x": "60", "unit": "mm"}, hole_place="center").cannot, "a pick fills only what the words leave out"
+
+
+STRONG = " Xt = 1500 MPa, Xc = 1200 MPa, Yt = 50 MPa, Yc = 200 MPa, S = 70 MPa."
+
+
+def failing(words: str, *extra, **asked):
+    of = [("E1", "140", "GPa"), ("E2", "10", "GPa"), ("G12", "5", "GPa"), ("nu12", "0.3", ""), ("Xt", "1500", "MPa"), ("Xc", "1200", "MPa"), ("Yt", "50", "MPa"),
+          ("Yc", "200", "MPa"), ("S", "70", "MPa"), *extra]
+    return pulled(material=[material("", "words", *of, quote="E1 = 140 GPa")], asks=[ask("first_ply_failure", words, **asked)], places=[]), PULLED + STRONG + " " + words
+
+
+def test_the_criterion_its_term_and_the_factor_of_safety_reach_the_setup_and_the_question():
+    made = built(*failing("Use Tsai-Wu with F12* = -0.4 and a factor of safety of 1.5", ("F12", "-0.4", ""), method="Tsai-Wu", criterion="tsai_wu", safety="1.5"))
+    assert made.ready and made.content["form"]["f12_star"] == "-0.4"
+    assert made.answers[0]["question"] == "Which ply fails first by Tsai-Wu, and at how many times the load? A factor of safety of 1.5 is wanted."
+    plain = built(*failing("Which ply fails first by maximum stress?", method="maximum stress", criterion="max_stress"))
+    assert plain.answers[0]["question"] == "Which ply fails first by maximum stress, and at what load?" and not plain.content["form"].get("f12_star")
+    other = built(*failing("Which ply fails first by Hashin?", method="Hashin", criterion="other"))
+    assert other.left == ["the first ply to fail by Hashin"], "never answered by another criterion"
+
+
+def test_a_term_that_is_not_said_is_assumed_and_one_that_is_no_share_is_asked_about():
+    raw, words = failing("Which ply fails first by Tsai-Wu?", method="Tsai-Wu", criterion="tsai_wu")
+    shown, _ = judge(raw, words)
+    assert "f12_assumed" in [f["code"] for f in shown["fields"]["material"]["flags"]]
+    assert built(raw, words).content["form"]["f12_star"] == "-0.5" and built(raw, words, f12="0").content["form"]["f12_star"] == "0"
+    shown, _ = judge(*failing("Tsai-Wu with F12 = -2.1 1/GPa^2", ("F12", "-2.1", "1/GPa^2"), method="Tsai-Wu", criterion="tsai_wu"))
+    assert "property_odd" in [f["code"] for f in shown["fields"]["material"]["flags"]]
+
+
+def test_the_librarys_own_ply_thickness_is_taken_when_the_words_call_for_it_and_offered_otherwise():
+    said = PULLED.replace("plies 0.2 mm thick", "of IM7/8552 with standard ply thickness").replace(MAT, "")
+    raw = pulled(sizes=pulled()["sizes"][:2], material=[{**material("IM7/8552"), "usual_ply": True}])
+    assert built(raw, said).content["form"]["ply_thickness"] == "0.18288"
+    raw["material"][0]["usual_ply"] = False
+    shown, _ = judge(raw, said)
+    (flag,) = [f for f in shown["fields"]["size"]["flags"] if f["code"] == "thickness_missing"]
+    assert flag["choice"]["options"] == [{"value": "yes", "words": "0.18288 mm a ply"}] and built(raw, said).content is None
+    assert built(raw, said, own_ply="yes").content["form"]["ply_thickness"] == "0.18288"
+
+
+def tip(words: str = "A force of 12 N acts down on the free edge", **more):
+    raw = pulled(supports=[support("x_low", "clamped at x = 0", word="clamped", rotation="held", normal="held", along="held")],
+                 loads=[load("force", "12", "N", words, **{"on": "edges", "sense": "down", "component": "z", **more})],
+                 asks=[ask("deflection", "Find the largest deflection")], places=[])
+    return raw, PULLED.replace("is pulled by Nx = 50 N/mm on its ends", f"is clamped at x = 0. {words}").replace("Find sigma_1 in ply 1 at the center", "Find the largest deflection")
+
+
+def test_a_force_across_the_plate_acts_on_the_edge_it_names_or_the_one_picked():
+    made = built(*tip(edge="x_high"))
+    assert made.ready and made.content["plate"]["loads"] == [{"region": "Edge-Right", "kind": "force", "dof": 3, "total": "-12"}]
+    shown, _ = judge(*tip(edge="free_edge"))
+    (flag,) = [f for f in shown["fields"]["loads"]["flags"] if f["code"] == "load_edge"]
+    assert [o["value"] for o in flag["choice"]["options"]] == ["x_high", "y_low", "y_high"], "three edges are free, so it is asked"
+    assert built(*tip(edge="free_edge")).content is None
+    assert built(*tip(edge="free_edge"), load_edge="x_high").content == made.content
+    raw, words = tip(component="not_said", sense="not_said", edge="x_high")
+    assert built(raw, words).content is None and built(raw, words, load_way="z").content == made.content
+    assert built(raw, words, load_way="x").content["plate"]["loads"][0]["dof"] == 1
+
+
+def test_two_loads_in_one_direction_on_one_place_are_never_solved_as_the_last_alone():
+    raw, words = pulled(), PULLED + " A further 30 N/mm is added along x."
+    raw["loads"].append(load("force_per_length", "30", "N/mm", "A further 30 N/mm", component="x", on="edges", sense="tension"))
+    made = built(raw, words)
+    assert made.content is None and "more than one load" in made.cannot[0]
+    raw["loads"][1] = dict(raw["loads"][0])
+    assert built(raw, words).ready, "the same load read twice is one"
+
+
 def test_what_the_page_does_not_answer_is_left_out_by_name():
     made = built(sine(asks=[ask("deflection", "Find the deflection at the center"), ask("frequency", "sigma_x at (a/2, 100 mm)")]), SINE)
     assert made.ready and made.left == ["the natural frequency"] and [a["question"] for a in made.answers] == ["What is the largest deflection?"]
@@ -263,9 +360,21 @@ def sheared(statement=("A panel 10 in x 5 in of [0/90]s, plies 0.01 in thick, 0Â
         material=[material("", "words", ("E1", "20", "Msi"), ("E2", "1.5", "Msi"), ("G12", "0.8", "Msi"), ("nu12", "0.3", ""), quote="E1 = 20 Msi")]), statement)
 
 
+def cantilever():
+    words = ("A strip 200 mm long in x and 20 mm wide, [0]4, plies 0.25 mm thick, 0Â° along x, is clamped at x = 0. A force of 0.2 N spread over the edge "
+             "x = 200 mm presses down. Find the deflection at (200 mm, 10 mm)." + MAT)
+    return built(reading(
+        sizes=[size("length", "200", "mm", "200 mm long in x", axis="x"), size("width", "20", "mm", "20 mm wide"), size("ply_thickness", "0.25", "mm", "plies 0.25 mm thick")],
+        layups=[layup("[0]4", "[0]_4")], zero=ALONG_X, material=PROPERTIES,
+        supports=[support("x_low", "clamped at x = 0", word="clamped", rotation="held", normal="held", along="held")],
+        loads=[load("force", "0.2", "N", "A force of 0.2 N", component="z", on="edges", sense="down", edge="x_high")],
+        asks=[ask("deflection", "Find the deflection at (200 mm, 10 mm)", place="at (200 mm, 10 mm)")],
+        places=[place("at (200 mm, 10 mm)", x="200", y="10", unit="mm")]), words)
+
+
 def test_the_setups_the_fea_package_solves_are_the_ones_made_here():
     """`fea/tests/test_confirmed_reading.py` solves these and holds the answers to closed forms, so the words' meaning is checked to the end."""
-    made = {"sine": built(sine(), SINE), "shear": sheared()}
+    made = {"sine": built(sine(), SINE), "shear": sheared(), "cantilever": cantilever()}
     assert all(m.ready for m in made.values())
     contract("reading-solved.json", {name: {"values": planner.run_values(m.content, False), "reads": [a["read"] for a in m.answers]} for name, m in made.items()})
 
