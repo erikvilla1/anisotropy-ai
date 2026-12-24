@@ -129,6 +129,52 @@ def test_a_formula_has_the_statements_letters_and_says_which_are_ours():
     assert "the panel" in text and "load-in" not in text and not re.search(r"\d", text.replace("x = 0", ""))
 
 
+LETTERS = [  # (load, half length, moduli, thicknesses, adhesive's modulus and thickness), each with a letter our usual ones would also be
+    ("Np", "L", ("Ep", "Er"), ("tp", "tr"), ("Ga", "ta")), ("Nr", "c", ("Ep", "Er"), ("tp", "tr"), ("Ga", "ta")), ("N1", "a", ("E1", "E2"), ("t1", "t2"), ("G", "h")),
+    ("P", "l", ("Ex", "Ey"), ("tx", "ty"), ("Gc", "tc")), ("Fp", "N", ("Ep", "Er"), ("hp", "hr"), ("μ", "η")), ("Ni", "x", ("E", "Y"), ("t", "h"), ("k", "s")),
+    ("No", "λ", ("Ei", "Eo"), ("ti", "to"), ("Ga", "ta"))]
+
+
+@pytest.mark.parametrize("ends, options", [("lap", {}), ("doubler", {}), ("doubler", {"middle": "load_in"}), ("anchor", {})])
+@pytest.mark.parametrize("letters", LETTERS, ids=lambda one: one[0])
+def test_no_letter_stands_for_two_things_whatever_letters_the_statement_uses(ends, options, letters):
+    """The load on a plate p is often N_p, which is also what the load the plate carries would be called: the load carried then has another letter."""
+    load, half, (e1, e2), (t1, t2), (g, t) = letters
+    stated = dict(zip(ALL, (load, half, e1, t1, e2, t2, g, t), strict=True))
+    formula, plain = joint_formula(ends, stated, **options), joint_formula(ends, ALL, **options)
+    shown = [row["latex"] for row in formula["given"]]
+    assert len(set(shown)) == len(shown) and not set(shown) & {"x", r"\lambda"} - {symbol(half).latex()}
+    here, slope = (re.search(pattern, formula["results"][n]["latex"][0])[1] for pattern, n in ((r"\((.+?)\) = ", 2), (r"^(.+?)\^2 = ", -1)))
+    assert here not in shown and slope not in shown
+    values = {symbol(stated[key]).tex: VALUES[symbol(letter).tex] for key, letter in ALL.items()}
+    values[slope] = math.sqrt(formula["trees"]["lambda_squared"].value(values))
+    for x in (-9.0, 2.0):
+        known = values | {here: x}
+        known |= {name: ex.value(known) for name, ex in formula["trees"]["extra"].items()}
+        known[formula["trees"]["force"].tex] = formula["trees"]["load_out"].value(known)
+        there = worked(plain, x)
+        assert {part: formula["trees"][part].value(known) for part in ("load_in", "load_out", "shear", "peak")} == pytest.approx(there)
+
+
+def test_a_letter_of_ours_is_none_the_statement_writes_and_one_letter_is_never_stated_as_two_things():
+    formula = joint_formula("lap", {"load": "Nx"}, taken="A joint of width c carries Nx; its bolts have a pitch t_a. Find its shear stress tau_a along x.")
+    ours = {row["what"]: row["latex"] for row in formula["given"] if row["ours"]}
+    assert (ours["half the bond's length"], ours["the adhesive's thickness"], ours["the adhesive's shear stress"]) == ("h", "t_{adh}", r"\tau_{a}")
+    with pytest.raises(ValueError, match="a letter stands for one"):
+        joint_formula("lap", {"load_in.thickness": "t", "adhesive.thickness": "t"})
+    whole = joint_formula("lap", ALL | {"load_in.force": "Nx"})  # the whole load, stated again as what one adherend carries
+    assert whole["results"][1]["latex"][0].startswith("N_{1}(x) = ")
+
+
+def test_a_joint_with_a_part_on_each_face_says_whose_load_is_given_and_several_parts_are_said_as_several():
+    formula = joint_formula("anchor", ALL, {"load_in": "the central bar", "load_out": "two straps on its faces"}, middle="load_in")
+    assert [result["label"] for result in formula["results"][:2]] == ["Load in the two straps on its faces, on one face", "Load in half of the central bar"]
+    text = " ".join([formula["lead"], formula["peak"], formula["why"], *(step["text"] for step in formula["steps"]), *(row["what"] for row in formula["given"])])
+    assert "the two straps on its faces are held" in text and "the two straps on its faces gain over" in text and "the two straps on its faces' thickness" in text
+    single = joint_formula("doubler", ALL, {"load_in": "the truss", "load_out": "the patch"})
+    assert "The patch ends at both ends of the bond, so it carries nothing there, and the truss carries" in " ".join(step["text"] for step in single["steps"])
+
+
 def test_letters_are_read_as_they_are_written_and_nothing_else_is():
     assert [symbol(w).latex() for w in ("Eo", "E_o", "E_{o}", "tau_a", "τa", "2t", "ΔT", "Delta T", "ℓ", "Gxyo")] == \
         ["E_{o}", "E_{o}", "E_{o}", r"\tau_{a}", r"\tau_{a}", "2t", r"\Delta T", r"\Delta T", r"\ell", "G_{xyo}"]
