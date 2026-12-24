@@ -85,10 +85,13 @@ def test_a_bondline_the_repair_cannot_take_is_refused_in_the_engines_words():
 def test_none_is_said_with_the_reason():
     answer = suggest(with_(with_(FLUSH, "adhesive", "thickness", 0.18), "steps", "length", 25.0 / 2))
     assert answer["state"] == "none" and "long enough" in answer["reason"]
-    unloaded = copy.deepcopy(FLUSH)
+    unlimited = copy.deepcopy(FLUSH)
+    unlimited["adhesive"].pop("shear_strength")
+    answer = suggest(unlimited)
+    assert answer["state"] == "none" and answer["reason"].startswith("The hand calculation gives no first limit without the adhesive's shear strength")
+    unloaded = copy.deepcopy(FLUSH)  # the load at the limit needs no load stated: the answer is the same change
     unloaded.pop("applied")
-    answer = suggest(unloaded)
-    assert answer["state"] == "none" and answer["reason"].startswith("The hand calculation gives no first limit without a load")
+    assert suggest(unloaded)["suggestion"]["change"] == suggest(FLUSH)["suggestion"]["change"]
 
 
 def test_the_repair_given_is_never_changed():

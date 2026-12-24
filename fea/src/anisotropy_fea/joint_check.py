@@ -18,6 +18,9 @@ Three things are done, in this order, and the report (`joint-check.json` in the 
    bond's shear by hand, the solid's mean shear through the bondline and across the width, and their difference as a share of
    the largest hand shear. This difference is not an error of either: it is what the hand calculation leaves out.
 
+A double lap stated whole (`middle`, ADR-0184 amendment 34) is checked on half of it, as it is worked by hand, and every load given is
+the whole joint's.
+
 The report also holds the finest mesh as a picture's data (`view`, ADR-0231 amendment 5): the lattice's lines, each brick's place
 on it by region and its mean stresses, and where the model is held and pulled.
 
@@ -35,7 +38,6 @@ from pathlib import Path
 import numpy as np
 from anisotropy_engine.joint import joint_from_dict
 from anisotropy_engine.repair.step_lap import elastic_limit_load, step_lap
-from anisotropy_engine.units import UNIT_SYSTEMS
 
 from .calculix import find_ccx
 from .joint_settle import settle
@@ -55,7 +57,7 @@ def check(table: dict, adhesive: int, width: float, poisson_load_in: float, pois
           meshes: int = 4, ccx: str | Path | None = None, **mesh) -> dict:
     """The report of the three steps for one adhesive (counted from 0), in the table's units."""
     joint = joint_from_dict(table)
-    system = UNIT_SYSTEMS[joint.units]
+    system = joint.system  # a double lap's unit of load is the whole joint's, on the half that is solved
     length, stress, force = system["length"][0], system["stress"][0], system["N"][0]
     for name, value in (("The width", width), ("The load-in adherend's Poisson's ratio", poisson_load_in),
                         ("The load-out adherend's Poisson's ratio", poisson_load_out), ("The adhesive's Poisson's ratio", poisson_adhesive)):
@@ -89,6 +91,7 @@ def check(table: dict, adhesive: int, width: float, poisson_load_in: float, pois
     held = hand_check(joint, adhesive, out / "hand-assumptions", load_n_per_m=load, ccx=ccx)
     report: dict = {
         "units": {"force": system["N"][1], "stress": system["stress"][1], "length": system["length"][1]},
+        **({} if joint.middle is None else {"middle": joint.middle, "bonds": joint.bonds}),
         "adhesive": {"number": adhesive + 1, "name": name},
         "load": load / force, "load_is": "the adhesive's elastic limit load" if at_limit else "the load stated",
         "stated": {"width": width, "poisson_load_in": poisson_load_in, "poisson_load_out": poisson_load_out, "poisson_adhesive": poisson_adhesive},
@@ -134,7 +137,7 @@ def check(table: dict, adhesive: int, width: float, poisson_load_in: float, pois
     report["beside"] = {"largest_hand_shear": largest_hand / stress, "places": beside,
                         "largest_difference_inside": max(abs(row["difference"]) for row in inside),
                         "largest_difference": max(abs(row["difference"]) for row in beside)}
-    report["view"] = view(model, answer.bricks, length, stress) if answer.bricks is not None else None
+    report["view"] = view(model, answer.bricks, length, stress, mirrored=joint.middle is not None) if answer.bricks is not None else None
     report["headline"] = headline(report)
     return report
 
@@ -143,13 +146,16 @@ def _figures(values, figures: int = 4) -> list[float]:
     return [float(f"{value:.{figures - 1}e}") for value in values]
 
 
-def view(model: SolidJoint, bricks: BrickValues, length: float, stress: float) -> dict:
+def view(model: SolidJoint, bricks: BrickValues, length: float, stress: float, mirrored: bool = False) -> dict:
     """The solved mesh as a picture's data, in the table's units: the lattice's lines along the joint (`xs`, from the joint's
     start), across the width (`ys`) and through the thickness (`zs`, from the load-out adherend's outer face); for each region
     its bricks as places on the lattice (`cells`: i, j, k in turn) and each brick's mean stresses to four figures, with the
     adhesive's shear strain; and `setup`:
     the end face held along the joint, the line held across the width, the face held through the thickness, and the end face
-    pulled with its traction."""
+    pulled with its traction. Of a double lap it is the half that is solved, its heights measured from the middle plane of the
+    adherend in its middle (`mirrored`), and the other half is the same turned over."""
+    middle_first = model.held == "load_in"  # built turned: the load-in adherend's end is the one held, and the load-out one's the one pulled
+    start, far = float(bricks.xs[0] / length), float(bricks.xs[-1] / length)
     parts = []
     for name in REGIONS:
         own = np.nonzero(bricks.region == name)[0]
@@ -159,8 +165,11 @@ def view(model: SolidJoint, bricks: BrickValues, length: float, stress: float) -
             parts[-1]["shear_strain"] = _figures(bricks.values[own, BRICK_VALUES.index("shear")] / model.adhesive_shear_modulus)
     return {
         "xs": _figures(bricks.xs / length, 7), "ys": _figures(bricks.ys / length, 7), "zs": _figures(bricks.zs / length, 7), "parts": parts,
-        "setup": {"held": {"x": float(bricks.xs[-1] / length), "region": "load_out"}, "held_across": {"x": float(bricks.xs[-1] / length), "y": model.width_m / 2 / length},
-                  "held_through": {"z": 0.0}, "pulled": {"x": float(bricks.xs[0] / length), "region": "load_in", "traction": model.load_n_per_m / model.steps[0][3] / stress}},
+        **({"mirrored": True} if mirrored else {}),
+        "setup": {"held": {"x": start if middle_first else far, "region": model.held}, "held_across": {"x": start if middle_first else far, "y": model.width_m / 2 / length},
+                  "held_through": {"z": 0.0},
+                  "pulled": {"x": far, "region": "load_out", "traction": model.load_n_per_m / model.steps[-1][1] / stress} if middle_first else
+                            {"x": start, "region": "load_in", "traction": model.load_n_per_m / model.steps[0][3] / stress}},
     }
 
 

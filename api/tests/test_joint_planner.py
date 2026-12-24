@@ -13,7 +13,7 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import text
 
-from anisotropy_engine.joint import describe_joint, joint_from_dict, joint_report
+from anisotropy_engine.joint import describe_joint, described_words, joint_from_dict, joint_report
 from anisotropy_api import access
 from anisotropy_api import joint_planner as jp
 from anisotropy_api.main import JOINT_PLANS, RUN_ID_HEADER, app
@@ -52,7 +52,7 @@ def step(tool: str, quote: str, **given) -> dict:
     # an answer says what its question asks for (amendment 15): the largest shear stress unless a test says another
     asks = given.get("asks", "peak" if tool == "answer" else None)
     return {"tool": tool, "args": {"stated": given.get("stated", []), "whole": given.get("whole"), "question": given.get("question"), "asks": asks,
-                                   "form": given.get("form")},
+                                   "form": given.get("form"), "between": given.get("between")},
             "quote": quote}
 
 
@@ -432,6 +432,41 @@ def test_a_joint_stated_whole_with_a_value_missing_is_refused_in_the_engines_wor
     assert out.asking == "What is the adhesive's thickness?"
 
 
+# ------------------------------------------------------------------------------------------- a double lap stated whole (amendment 34)
+
+DOUBLE_ASK = ("A double lap joint: a 5 mm titanium plate, E = 110 GPa, between two 2 mm carbon straps, E = 60 GPa, over a 35 mm overlap. The film is 0.2 mm thick, "
+              "G = 750 MPa, and yields at 38 MPa in shear. The plate is pulled at 900 N/mm. What is the peak shear?")
+DOUBLE = [said("middle", "load_in"), said("adherends.load_in.modulus", "110", "GPa"), said("adherends.load_out.modulus", "60", "GPa"), said("steps.1.length", "35", "mm"),
+          said("steps.1.load_in_thickness", "5", "mm"), said("steps.1.load_out_thickness", "2", "mm"), said("adhesives.1.thickness", "0.2", "mm"),
+          said("adhesives.1.shear_modulus", "750", "MPa"), said("adhesives.1.shear_strength", "38", "MPa"), said("applied.load", "900", "N/mm")]
+
+
+def test_a_double_lap_is_stated_whole_in_one_sentence_and_nothing_of_it_is_halved():
+    quote = DOUBLE_ASK.split(" What is")[0]
+    out = jp.check_joint_plan(plan(step("describe", quote, stated=DOUBLE, whole=True), step("answer", "What is the peak shear?", question="What is the peak shear?")), DOUBLE_ASK, {})
+    assert out.ok, out.reasons
+    assert out.steps[0]["line"].startswith("State the joint: a double lap, the load-in adherend in the middle, bonded on both faces; the load-in adherend: 110 GPa (110000 MPa)")
+    table = describe_joint(None, out.steps[0]["change"]["stated"], True)
+    assert table["middle"] == "load_in" and table["steps"][0]["load_in_thickness"] == 5 and table["applied"]["load"] == 900
+    # the page's joint as it stands is then shown as one, and a change keeps it
+    view = jp.joint_view("make the overlap 50 mm", table)
+    assert view["joint"]["middle"] == "load_in" and "middle" not in jp.joint_view("make the overlap 50 mm", held())["joint"]
+    longer = jp.check_joint_plan(plan(step("describe", "make the overlap 50 mm", stated=[said("steps.1.length", "50", "mm")])), "make the overlap 50 mm", table)
+    assert longer.ok and describe_joint(table, longer.steps[0]["change"]["stated"], False)["middle"] == "load_in"
+
+
+def test_what_is_in_the_middle_is_one_of_the_two_adherends():
+    stated = [said("middle", "the titanium plate"), *DOUBLE[1:]]
+    out = jp.check_joint_plan(plan(step("describe", "A double lap joint", stated=stated, whole=True)), DOUBLE_ASK, {})
+    assert out.reasons == ["step 1: middle is one of load_in, load_out or none, with no unit, not 'the titanium plate'"]
+
+
+def test_what_a_double_lap_leaves_out_is_asked_for_by_the_middle_and_the_outer_adherends():
+    stated = [entry for entry in DOUBLE if entry["path"] not in ("adherends.load_out.modulus", "steps.1.load_in_thickness")]
+    out = jp.check_joint_plan(plan(step("describe", "A double lap joint", stated=stated, whole=True), step("answer", "What is the peak shear?", question="What is the peak shear?")), DOUBLE_ASK, {})
+    assert out.asking == "What are the modulus of each outer adherend and the thickness of the middle adherend?"
+
+
 # ------------------------------------------------------------------------------------------- a joint not stated yet (amendment 31)
 
 @pytest.mark.parametrize("left_out, asked", [
@@ -539,10 +574,63 @@ def test_a_check_asks_no_question_is_planned_once_and_a_description_cannot_state
     assert not asking.ok and "a check asks no question" in asking.reasons[0]
     misplaced = checked(plan(step("describe", "20 mm wide", stated=[said("solid.width", "20", "mm")])), CHECK_ASK)
     assert not misplaced.ok and "is not a path a description states" in misplaced.reasons[0]
-    assert jp.JOINT_REPORTED == ("answer", "check") and "check" in jp.JOINT_TOOLS
+    assert jp.JOINT_REPORTED == ("answer", "compare", "check") and "check" in jp.JOINT_TOOLS
     shown = jp.joint_view(CHECK_ASK, held())
     assert {"solid.width", "solid.poisson_adhesive"} <= {path["path"] for path in shown["paths"]}
-    assert [tool["name"] for tool in shown["tools"]] == ["describe", "answer", "check"]
+    assert [tool["name"] for tool in shown["tools"]] == ["describe", "answer", "compare", "check"]
+
+
+# ------------------------------------------------------------------------- one input compared at several values (amendment 32)
+
+def length_of(step_number: object, *values: str, unit: str = "mm") -> list[dict]:
+    return [said(f"steps.{step_number}.length", value, unit) for value in values]
+
+
+def test_a_comparison_keeps_the_values_as_written_and_shows_every_value_it_works():
+    ask = "Which length of step 2 is better, 8, 15 or 20 mm?"
+    out = checked(plan(step("compare", ask, stated=length_of(2, "8", "15", "20"), question=ask, asks="limit")), ask)
+    assert out.ok, out.reasons
+    only, = out.steps
+    assert (only["tool"], only["role"], only["question"]) == ("compare", "Solver", ask)
+    assert only["line"] == "Compare the length of step 2 at 8, 15 and 20 mm, beside the joint's own 12 mm"
+    assert only["change"] == {"action": "compare", "path": "steps.2.length", "values": [{"value": v, "unit": "mm"} for v in (8.0, 15.0, 20.0)], "between": False, "asks": "limit"}
+
+
+def test_a_comparison_that_names_no_value_has_none_and_the_engine_looks_about_the_joints_own():
+    ask = "What would a thicker bondline do?"
+    out = checked(plan(step("compare", ask, stated=[said("adhesives.1.thickness", "")], question=ask)), ask)
+    assert out.ok and out.steps[0]["change"]["values"] == [] and out.steps[0]["line"].endswith("mm, values about its own"), out.reasons
+    range_ask = "How does the peak change with step 1 from 0.4 to 1 in?"
+    ranged = checked(plan(step("compare", range_ask, stated=length_of(1, "0.4", "1", unit="in"), question="How does the peak change?", between=True)), range_ask)
+    assert ranged.ok and ranged.steps[0]["change"]["between"] is True and "10.16 (0.4 in)" in ranged.steps[0]["line"], ranged.reasons
+
+
+def test_a_comparison_of_a_joint_stated_in_the_same_sentence_is_worked_on_that_joint():
+    ask = "make step 1 10 mm long, then compare loads of 100 and 200 N/mm"
+    out = checked(plan(step("describe", "make step 1 10 mm long", stated=length_of(1, "10")),
+                       step("compare", "compare loads of 100 and 200 N/mm", stated=[said("applied.load", "100", "N/mm"), said("applied.load", "200", "N/mm")], question="How do they compare?")), ask)
+    assert out.ok and out.steps[1]["line"] == "Compare the load at 100 and 200 N/mm, beside the joint's own 150 N/mm", out.reasons
+
+
+@pytest.mark.parametrize(("ask", "given", "reason"), [
+    ("compare steps of 8 and 15 mm", {"stated": length_of(1, "8", "16")}, "16 is not a number the sentence writes"),
+    ("compare 8 mm in step 1 and 15 mm in step 2", {"stated": [*length_of(1, "8"), *length_of(2, "15")]}, "every entry of its stated has the same path"),
+    ("compare one step with two", {"stated": [said("steps.count", "one")]}, "is not a value a comparison varies"),
+    ("compare a third step of 8 or 15 mm", {"stated": length_of(3, "8", "15")}, "step 3 is not one of them"),
+    ("compare steps from 8 mm", {"stated": length_of(1, "8"), "between": True}, "between its two ends"),
+    ("compare the steps at 12 mm", {"stated": length_of(1, "12")}, "two different values"),
+    ("compare the steps", {"stated": []}, "varies one value of the joint")])
+def test_a_comparison_the_sentence_does_not_carry_is_refused_with_the_reason(ask, given, reason):
+    out = checked(plan(step("compare", ask, question="Which is better?", **given)), ask)
+    assert not out.ok and reason in " ".join(out.reasons), out.reasons
+
+
+def test_a_comparison_asks_its_question_and_stands_after_the_description():
+    ask = "compare steps of 8 and 15 mm"
+    unasked = checked(plan(step("compare", ask, stated=length_of(1, "8", "15"))), ask)
+    assert not unasked.ok and "names the question it answers" in unasked.reasons[0]
+    late = checked(plan(step("compare", ask, stated=length_of(1, "8", "15"), question="Which is better?"), step("describe", ask, stated=length_of(1, "8"))), ask)
+    assert not late.ok and "before any answer, comparison or check" in late.reasons[0]
 
 
 # ------------------------------------------------------------------------------------------- the routes
@@ -670,6 +758,7 @@ def test_a_conversation_asks_for_what_is_missing_then_answers_changes_explains_a
     change, a why, and the check, each planned on the joint the last one left."""
     client = joints_api.client
     quote, why = "An aluminium strap is bonded to an aluminium plate over an overlap of 40 mm", "Why is the shear stress highest at the ends of the bond?"
+    across = "Which overlap is better, 20, 30 or 60 mm?"
     peak = step("answer", "What is the largest shear stress?", question="What is the largest shear stress?", form="number")
     whole = f"{TALK_ASK}. 0.2 mm"  # as the page joins an answer to the sentence it completes
     turns = [
@@ -677,6 +766,7 @@ def test_a_conversation_asks_for_what_is_missing_then_answers_changes_explains_a
         ("stated", whole, [plan(step("describe", quote, stated=[*TALK, said("adhesives.1.thickness", "0.2", "mm")], whole=True), peak)]),
         ("changed", "make the overlap 50 mm", [plan(step("describe", "make the overlap 50 mm", stated=[said("steps.1.length", "50", "mm")]))]),
         ("why", why, [plan(step("answer", why, question=why, form="explanation"))]),
+        ("compared", across, [plan(step("compare", across, stated=length_of("all", "20", "30", "60"), question="Which overlap is better?"))]),
     ]
     joint: dict = {}
     talk = {}
@@ -695,7 +785,50 @@ def test_a_conversation_asks_for_what_is_missing_then_answers_changes_explains_a
         assert done.json()["report"] == joint_report(joint_from_dict(joint)), "every number is the engine's own"
     assert talk["changed"]["approved"]["joint"]["steps"] == [{"length": 50, "load_in_thickness": 3, "load_out_thickness": 3}]
     assert talk["why"]["plan"]["steps"][0]["change"] == {"asks": "peak", "form": "explanation"}
+    # a comparison is the page's own run on the joint the plan left; with no value named it needs no plan (amendment 32)
+    change = talk["compared"]["plan"]["steps"][0]["change"]
+    for name, on, ask in (("compared", joint, {key: change[key] for key in ("path", "values", "between")}), ("about", talk["stated"]["approved"]["joint"], {"path": "steps.all.length"})):
+        found = client.post("/v1/joints/compare", json={"joint": on, **ask})
+        assert found.status_code == 200, found.text
+        talk.setdefault(name, {})["comparison"] = {**found.json(), "run_id": None}
+    assert [row["value"] for row in talk["compared"]["comparison"]["comparison"]["rows"]] == [20, 30, 50, 60]
     contract("joint-talk.json", talk)
+
+
+DRAWN_ASK = ("Double lap joint pulled at 600 N/mm. Inner plate 6 mm, outer plates 3 mm each, all aluminium, E = 70 GPa. Overlap 40 mm. Adhesive 0.2 mm thick, "
+             "G = 800 MPa, yields at 35 MPa in shear. What is the peak shear in the bond, and does it yield?")
+DRAWN = [said("middle", "load_in"), said("adherends.load_in.name", "Inner plate"), said("adherends.load_out.name", "outer plates"), said("adherends.load_in.modulus", "70", "GPa"),
+         said("adherends.load_out.modulus", "70", "GPa"), said("steps.1.length", "40", "mm"), said("steps.1.load_in_thickness", "6", "mm"), said("steps.1.load_out_thickness", "3", "mm"),
+         said("adhesives.1.thickness", "0.2", "mm"), said("adhesives.1.shear_modulus", "800", "MPa"), said("adhesives.1.shear_strength", "35", "MPa"), said("applied.load", "600", "N/mm")]
+
+
+@needs_test_database
+def test_a_double_lap_told_whole_is_worked_then_checked_then_changed(joints_api, monkeypatch):
+    """A double lap's conversation (amendment 34): stated in one message as it is drawn, its loads the whole joint's; its 3D check planned;
+    and its overlap changed. The answers the page's own tests play."""
+    client = joints_api.client
+    peak, check, longer = "What is the peak shear in the bond, and does it yield?", "25 mm wide, Poisson's ratio 0.33 for the plates and 0.35 for the adhesive", "make the overlap 50 mm"
+    turns = [
+        ("stated", DRAWN_ASK, plan(step("describe", DRAWN_ASK.split(" What")[0], stated=DRAWN, whole=True), step("answer", peak, question=peak, form="number"))),
+        ("check", f"Check the hand answer with a 3D solid model: {check}", plan(step("check", check, stated=[said("solid.width", "25", "mm"), said("solid.poisson_load_in", "0.33"),
+                                                                                  said("solid.poisson_load_out", "0.33"), said("solid.poisson_adhesive", "0.35")]))),
+        ("longer", longer, plan(step("describe", longer, stated=[said("steps.1.length", "50", "mm")]))),
+    ]
+    joint, talk = {}, {}
+    for name, ask, reply in turns:
+        scripted(monkeypatch, reply)
+        body = a_joint_plan(client, joint=joint, ask=ask).json()
+        assert body["state"] == "proposed", body["reason"]
+        done = client.post(f"{JOINT_PLANS}/{body['id']}/approve", json={"joint": joint, "base": body["base"]})
+        assert done.status_code == 200, done.text
+        talk[name] = {"plan": body, "approved": done.json()}
+        joint = done.json()["joint"]
+        assert joint["middle"] == "load_in" and done.json()["report"] == joint_report(joint_from_dict(joint))
+    report = talk["stated"]["approved"]["report"]
+    assert (report["bonds"], report["load_each"]) == (2, 300)
+    assert round(report["adhesives"][0]["at_load"]["peak_shear"]["value"], 1) == 29.3 and round(report["adhesives"][0]["elastic_limit_load"]) == 717
+    assert joint["steps"] == [{"length": 50, "load_in_thickness": 6, "load_out_thickness": 3}]
+    contract("joint-double.json", talk)
 
 
 @needs_test_database
@@ -877,6 +1010,7 @@ def test_a_power_of_ten_on_its_own_is_one_number():
     assert out.ok, out.reasons
     table = describe_joint({}, out.steps[0]["change"]["stated"], True)
     assert {side["modulus"] for side in table["adherends"].values()} == {1e7} and table["adhesives"][0]["shear_modulus"] == 60000
+    assert "10^7 psi" in " ".join(described_words(table, out.steps[0]["change"]["stated"])) and "e+" not in json.dumps(described_words(table, out.steps[0]["change"]["stated"]))
 
 
 def test_a_description_refused_for_one_value_says_which_and_never_asks_for_every_value():

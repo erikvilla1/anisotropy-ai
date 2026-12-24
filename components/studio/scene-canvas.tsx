@@ -11,6 +11,7 @@ import { PRESENTATION_MATERIAL, PresentationLighting } from "./scene-lighting";
 import { WebGLMissing, webglAvailable } from "./webgl-missing";
 import { FitCamera } from "./fit-camera";
 import { Slot, useCanvasSlots } from "@/components/workspace/canvas-slots";
+import { ToolGroup, ToolToggles } from "@/components/workspace/stage-tools";
 
 /** A field on the plate (ADR-0063): the package's values, one per node (smooth) or per element (flat), and the scale that colours them. */
 export type SceneField = { by: "node" | "element"; values: (number | null)[]; scale: FieldScale;
@@ -330,28 +331,29 @@ export function SceneCanvas(props: SceneProps) {
       <div className="studio-canvas" data-testid="studio-scene" data-mode={mode} data-bands={field?.scale.bands ?? ""} data-emphasis={emphasis ?? ""}
         data-palette={field ? palette : ""} data-lit={field ? String(Boolean(field.scale.lit)) : ""}
         data-shown={(["mesh", "conditions", "loads"] as Layer[]).filter(shows).join(" ")} data-view={view.view}>
-      {/* the view's own buttons (ADR-0111 amendment 2): back to the whole model, straight above it, and each layer shown or hidden; in the FEA
-          workspace's layout they are in the card's View menu, with the supports and loads applied (ADR-0134 amendment 1) */}
-      <Slot name="look" here>
+      {/* the view's own buttons (ADR-0111 amendment 2): back to the whole model, straight above it, and each layer shown or hidden; in the
+          workspace's frame they are in the row over the model, with the supports and loads applied in its menu (ADR-0227 amendment 3) */}
+      {canvas ? (
+        <>
+          <Slot name="show">
+            <ToolToggles label="Drawn on the model" items={(["mesh", "conditions", "loads"] as Layer[]).map((layer) => ({ id: layer, label: layer === "conditions" ? "Supports" : LAYER_WORDS[layer],
+              title: `${shows(layer) ? "Hide" : "Show"} ${LAYER_WORDS[layer].toLowerCase()}`, on: shows(layer), onToggle: () => toggle(layer), testId: `show-${layer}` }))} />
+            <ToolGroup label="Look from" value={null} onPick={(at) => setView((v) => ({ view: at, n: v.n + 1 }))}
+              items={[{ id: "home", label: "Iso", title: "The whole model", testId: "view-fit" }, { id: "top", label: "Top", title: "Straight above the model", testId: "view-top" }]} />
+          </Slot>
+          <Slot name="look"><AppliedList held={held} loads={allLoads} proposed={proposed} about={about} critical={highlight !== null} criticalColor={overlay.critical} focus={focus} onFocus={setFocus} /></Slot>
+        </>
+      ) : (
         <div className="studio-view-tools" role="toolbar" aria-label="View">
-          {canvas ? <span>Look from</span> : null}
-          <span className="cv-seg">
-            <button type="button" aria-pressed={canvas ? view.view === "home" : undefined} onClick={() => setView((v) => ({ view: "home", n: v.n + 1 }))} data-testid="view-fit"
-              title="Back to the whole model">{canvas ? "Whole model" : "Fit"}</button>
-            <button type="button" aria-pressed={canvas ? view.view === "top" : undefined} onClick={() => setView((v) => ({ view: "top", n: v.n + 1 }))} data-testid="view-top"
-              title="Straight above the model">Top</button>
-          </span>
+          <button type="button" onClick={() => setView((v) => ({ view: "home", n: v.n + 1 }))} data-testid="view-fit" title="Back to the whole model">Fit</button>
+          <button type="button" onClick={() => setView((v) => ({ view: "top", n: v.n + 1 }))} data-testid="view-top" title="Straight above the model">Top</button>
           <span className="studio-view-sep" aria-hidden="true" />
-          {canvas ? <span>Show</span> : null}
-          <span className="cv-seg">
-            {(["mesh", "conditions", "loads"] as Layer[]).map((layer) => (
-              <button key={layer} type="button" aria-pressed={shows(layer)} onClick={() => toggle(layer)} data-testid={`show-${layer}`}
-                title={`${shows(layer) ? "Hide" : "Show"} ${LAYER_WORDS[layer].toLowerCase()}`}>{LAYER_WORDS[layer]}</button>
-            ))}
-          </span>
+          {(["mesh", "conditions", "loads"] as Layer[]).map((layer) => (
+            <button key={layer} type="button" aria-pressed={shows(layer)} onClick={() => toggle(layer)} data-testid={`show-${layer}`}
+              title={`${shows(layer) ? "Hide" : "Show"} ${LAYER_WORDS[layer].toLowerCase()}`}>{LAYER_WORDS[layer]}</button>
+          ))}
         </div>
-        {canvas ? <AppliedList held={held} loads={allLoads} proposed={proposed} about={about} critical={highlight !== null} criticalColor={overlay.critical} focus={focus} onFocus={setFocus} /> : null}
-      </Slot>
+      )}
       <Canvas frameloop="demand" dpr={[1, 2]} gl={{ toneMapping: THREE.ACESFilmicToneMapping }}
         camera={{ position: [centre[0] + 0.9 * size, centre[1] - 1.1 * size, 0.9 * size], up: [0, 0, 1], fov: 32, near: size / 1000, far: size * 40 }}
         onPointerMissed={() => onPick?.(null)}>

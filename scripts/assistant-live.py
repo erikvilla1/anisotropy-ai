@@ -180,7 +180,8 @@ def ask_readers(questions: list[dict[str, Any]], store: Store, spend: Spend, cli
         from anisotropy_api import planner_kinds
 
         try:
-            repair_from_dict(dict(body["repair"]))
+            if body["repair"]:  # none is stated yet in a new conversation (ADR-0136 amendment 10)
+                repair_from_dict(dict(body["repair"]))
         except (ValueError, TypeError, KeyError, AttributeError) as exc:
             raise RuntimeError(f"/v1/workspace/repair-plans would answer 422: {exc}") from exc
         made = planner_kinds.make_repair_plan(app.state.assistant, body["ask"], dict(body["repair"]), [], list(body.get("cases_done") or []))

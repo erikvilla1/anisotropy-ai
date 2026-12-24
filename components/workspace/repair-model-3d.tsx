@@ -88,10 +88,10 @@ export const RepairModel3D = memo(function RepairModel3D({ report, frame, values
   // the box each view frames: the repair and the panel round it (the home view, as the mockup's), the whole panel from above, or the cut
   // along the load from the middle to a quarter past the repair's edge
   const edge = Math.max(0, ...report.regions.filter((g) => g.kind !== "parent").map((g) => g.r1)) || frame.a;
-  const reach = Math.min(frame.a, edge * 1.25), round = Math.min(frame.a, frame.b, edge * 1.5);
+  const reach = Math.min(frame.a, edge * 1.25), wide = Math.min(frame.a, edge * 2.4), deep = Math.min(frame.b, edge * 1.7);
   const [boxMin, boxMax] = look.view === "section" ? [[0, 0, zLow] as const, [reach, 0, zHigh] as const]
     : look.view === "top" ? [[-frame.a, -frame.b, zLow] as const, [frame.a, frame.b, zHigh] as const]
-      : [[-round, -round, zLow] as const, [round, round, zHigh] as const];
+      : [[-wide, -deep, zLow] as const, [wide, deep, zHigh] as const];
   const size = Math.max(frame.a, frame.b);
   const cell = niceStep(size / 10);
   const click = (event: ThreeEvent<MouseEvent>, mesh: RepairMesh) => {

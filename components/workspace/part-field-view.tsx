@@ -2,9 +2,10 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useThree, type ThreeEvent } from "@react-three/fiber";
-import { Check, ChevronDown, Grid3x3 } from "lucide-react";
+import { Check, ChevronDown } from "lucide-react";
 import * as THREE from "three";
 import { BANDS, displays, NO_VALUE, PLAIN, stripCoordinates, ticks, topNote, type Display, type PartField, type Scale } from "@/lib/part-field";
+import { ToolToggles } from "./stage-tools";
 
 /** The part's result field in 3D (ADR-0223): the solved mesh, each element coloured in twelve bands by what is shown, its edges, and the
  * controls and legend over the view. The values are the field's; every number printed is the answer's (`lib/part-field.ts`). */
@@ -98,7 +99,7 @@ export function FieldMesh({ field, display, scale, edges, onProbe, onPick }: {
   );
 }
 
-/** A pill over the view that opens a short list to pick one from, as the mockup's Display and View. */
+/** A pill over the view that opens a short list to pick one from, as the mockup's Display. */
 function PillMenu<T extends string>({ name, value, items, onPick, testId }: {
   name: string; value: T; items: { id: T; label: string }[]; onPick: (id: T) => void; testId: string;
 }) {
@@ -132,20 +133,15 @@ function PillMenu<T extends string>({ name, value, items, onPick, testId }: {
 
 /** Where the part is looked at from: the page's own view a little above, or square on from above. */
 export type FieldView = "home" | "top";
-const VIEWS: { id: FieldView; label: string }[] = [{ id: "home", label: "Iso" }, { id: "top", label: "Top" }];
 
-/** The Display and View menus and the mesh edges' switch over the view, as Abaqus's and the mockup's: what is shown, from what the field
- * holds, and where from; picking a view frames the part again. */
-export function FieldControls({ field, display, onDisplay, view, onView, edges, onEdges }: {
-  field: PartField; display: Display; onDisplay: (display: Display) => void; view: FieldView; onView: (view: FieldView) => void;
-  edges: boolean; onEdges: (edges: boolean) => void;
+/** What is shown and the mesh edges' switch in the row over the model, what can be picked being what the field holds (ADR-0223). */
+export function FieldControls({ field, display, onDisplay, edges, onEdges }: {
+  field: PartField; display: Display; onDisplay: (display: Display) => void; edges: boolean; onEdges: (edges: boolean) => void;
 }) {
   return (
     <div className="part-field-tools" data-testid="part-field-tools">
       <PillMenu name="Display" value={display} items={displays(field)} onPick={onDisplay} testId="part-field-display" />
-      <PillMenu name="View" value={view} items={VIEWS} onPick={onView} testId="part-field-view" />
-      <button type="button" className="part-field-icon" aria-pressed={edges} aria-label="Mesh edges" title="Mesh edges" onClick={() => onEdges(!edges)}
-        data-testid="part-field-edges"><Grid3x3 size={15} aria-hidden="true" /></button>
+      <ToolToggles label="Drawn on the part" items={[{ id: "edges", label: "Mesh", title: "The elements' edges", on: edges, onToggle: () => onEdges(!edges), testId: "part-field-edges" }]} />
     </div>
   );
 }

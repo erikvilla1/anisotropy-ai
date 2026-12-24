@@ -1,0 +1,439 @@
+/* The one frame of the workspace (ADR-0227 amendment 2), as the mockup the founder chose for the chat-first workspace draws it: a bar across the
+   top with the work's name and Chat, CAD and FEA, the model tree on the left as rows, the model with its key and its tools over it, the
+   answer and its graph in a band under it, the conversation on the right and the units at the foot. Flat near-black panels parted by
+   one-pixel lines; colour only on the model and its graphs. `.cv-work` is on the shell while it shows the model; as the conversation the
+   page keeps the look of `canvas.css`. Below 900 px the model is on top and one of the chat, the results and the tree is under it. */
+.cv-shell.cv-work {
+  --cv-ground: #0d0d0d; --cv-panel: #141414; --cv-panel-solid: #141414; --cv-panel-tree: #141414;
+  --cv-hair: #262626; --cv-soft: #202020; --cv-soft-2: #2b2b2b; --cv-faint: #8d8d8d; --cv-line-2: #363636; --cv-value: #cfcfcf; --cv-missing: #d99a3a;
+  --dk-side: 244px; --dk-right: 376px;
+  display: grid; grid-template-columns: var(--dk-side) minmax(0, 1fr) var(--dk-right); grid-template-rows: 46px minmax(0, 1fr) auto 26px;
+  grid-template-areas: "top top top" "side stage right" "side card right" "foot foot foot"; min-height: 420px; background: var(--cv-ground); font-size: 13px;
+}
+.cv-shell.cv-work[data-tree=closed] { --dk-side: 0px; }
+.cv-shell.cv-work[data-assistant=closed] { --dk-right: 0px; }
+
+/* the bar: the name on the left, the views in the middle, the chat's own buttons on the right */
+.cv-work > .cv-top { grid-area: top; z-index: 12; display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 12px; min-width: 0; padding: 0 12px; border-bottom: 1px solid var(--cv-hair);
+  background: var(--cv-ground); }
+.cv-top-l { display: flex; align-items: center; gap: 9px; min-width: 0; white-space: nowrap; }
+.cv-top-r { display: flex; align-items: center; justify-content: flex-end; gap: 2px; }
+.cv-top-icon { flex: none; width: 32px; height: 32px; display: grid; place-items: center; border: 0; border-radius: 7px; background: none; color: var(--muted); cursor: pointer; }
+.cv-top-icon:hover { color: var(--text); background: var(--cv-soft); }
+.cv-top-icon:focus-visible, .cv-work .conv-tools .icon-button:focus-visible { outline: 2px solid #8ab4ff; outline-offset: 1px; }
+.cv-shell.cv-work .cv-top-l > .cv-brand { --brand-h: 15px; position: static; flex: none; }
+.cv-shell.cv-work .cv-brand .brand-name { font-size: 13px; }
+.cv-crumb-sep { flex: none; color: #6e6e6e; }
+.cv-shell.cv-work .cv-title { flex: 0 1 auto; display: flex; align-items: center; gap: 9px; min-width: 0; overflow: hidden; }
+.cv-shell.cv-work .cv-title input { width: auto; min-width: 9ch; max-width: 260px; field-sizing: content; text-overflow: ellipsis; margin: 0 0 0 -5px; padding: 3px 5px; border-radius: 6px; font-size: 14px; font-weight: 400; letter-spacing: 0; }
+.cv-shell.cv-work .cv-title input:hover, .cv-shell.cv-work .cv-title input:focus { border-color: var(--cv-line-2); background: none; }
+.cv-shell.cv-work .cv-title input::placeholder { color: var(--muted); }
+.cv-shell.cv-work .cv-title > .part-title { padding: 0; overflow: hidden; text-overflow: ellipsis; font-size: 14px; font-weight: 400; letter-spacing: 0; line-height: 1.3; }
+.cv-shell.cv-work .cv-title .part-case-badge { margin: 0; white-space: nowrap; }
+.cv-badge { flex: none; padding: 2px 9px; border: 1px solid var(--cv-line-2, #363636); border-radius: 999px; font-size: 12px; line-height: 1.4; color: #cfcfcf; }
+.cv-shell.cv-work .cv-top > .wk-views { padding: 2px; }
+.cv-shell.cv-work .cv-home { position: static; border-radius: 7px; background: none; color: var(--muted); }
+.cv-shell.cv-work .cv-home:hover { color: var(--text); background: var(--cv-soft); }
+.cv-tools:has(.conv-tools) + .cv-new { display: none; } /* a chat with conversations of its own has its own */
+.cv-tools .conv-tools-box { position: relative; }
+.cv-work .cv-tools .cv-tool { width: 32px; height: 32px; border-radius: 7px; color: var(--muted); }
+.cv-work .cv-tools .cv-tool:hover { background: var(--cv-soft); color: var(--text); }
+.cv-work .cv-tools .conv-tools .icon-button { width: 32px; height: 32px; border-radius: 7px; color: var(--muted); }
+.cv-work .cv-tools .conv-tools .icon-button:hover:not(:disabled) { background: var(--cv-soft); }
+.cv-work .cv-tools .conv-list { left: auto; right: 0; width: min(330px, 86vw); max-height: 60dvh; border-radius: 10px; font-size: 13px; }
+
+/* the tree: a column of rows, what a value is on the left and the value on the right, the box of a value only while it is used */
+.cv-shell.cv-work > .cv-tree { grid-area: side; position: static; width: auto; max-height: none; min-height: 0; display: flex; flex-direction: column; padding: 0; overflow: hidden; border: 0; border-right: 1px solid var(--cv-hair);
+  border-radius: 0; background: var(--cv-panel); box-shadow: none; backdrop-filter: none; -webkit-backdrop-filter: none; }
+.cv-shell.cv-work > .cv-tree[hidden] { display: none; }
+.cv-work .cv-tree-top { position: static; flex: none; gap: 10px; margin: 0; padding: 14px 16px 6px; border: 0; border-radius: 0; background: none; font-size: 13px; font-weight: 600; color: var(--cv-value); }
+.cv-work .cv-tree-top .cv-kind { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; font-weight: 400; color: var(--muted); }
+.cv-work .cv-tree-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 0 8px 12px; scrollbar-width: thin; scrollbar-color: #3a3a3a transparent; }
+.cv-work .cv-tree-foot { margin: 10px 0 0; padding: 12px 8px 0; border-top: 1px solid var(--cv-hair); font-size: 12px; line-height: 1.5; color: var(--muted); }
+.cv-work .cv-files { flex: none; max-height: 32%; overflow-y: auto; padding: 10px 16px 12px; border-top: 1px solid var(--cv-hair); }
+.cv-files-head { margin: 0 0 6px; font-size: 12.5px; font-weight: 600; color: #cfcfcf; }
+.cv-work .cv-tree :is(.ws-rail-panels, .ws-tree) { gap: 0; }
+.cv-work .cv-tree .ws-panel { border-radius: 0; scroll-margin-top: 4px; }
+.cv-work .cv-tree .ws-panel[open] { background: none; }
+.cv-work .cv-tree .ws-panel > summary { gap: 8px; min-height: 30px; padding: 4px 8px; border-radius: 6px; font-size: 13px; font-weight: 500; color: var(--text); }
+.cv-work .cv-tree .ws-panel > summary::before { content: ""; flex: none; width: 6px; height: 6px; margin: 0 3px 0 2px; border-right: 1.5px solid var(--cv-value); border-bottom: 1.5px solid var(--cv-value); transform: rotate(-45deg); }
+.cv-work .cv-tree .ws-panel[open] > summary::before { margin-top: -3px; transform: rotate(45deg); }
+.cv-work .cv-tree .ws-panel-step, .cv-work .cv-tree .ws-panel > summary .studio-badge-pass { display: none; }
+.cv-work .cv-tree .ws-panel-title { flex: none; max-width: 70%; }
+.cv-work .cv-tree .ws-panel-note { font-size: 12px; }
+.cv-work .cv-tree .ws-panel-body { padding: 0 8px 8px 27px; font-size: 13px; }
+/* long words about the values, asked for by the button in the tree's head; what a value still needs is always said */
+.cv-tree-help { margin: -6px -8px -6px auto; }
+.cv-tree-help[aria-pressed="true"] { color: var(--text); background: var(--cv-soft); }
+.cv-work .cv-tree:not([data-help=true]) .studio-hint:not([data-testid], .wing-bad, [role]) { display: none; }
+.cv-work .cv-tree .studio-hint { font-size: 12px; line-height: 1.5; color: var(--muted); }
+.cv-work .cv-tree p.studio-hint { margin: 4px 0 6px; }
+
+.cv-work .cv-tree :is(.wing-grid, .studio-field-grid) { display: block; }
+.cv-work .cv-tree .studio-field { display: grid; grid-template-columns: minmax(90px, 1fr) minmax(0, auto); align-items: center; gap: 0 8px; min-height: 27px; margin: 0; }
+.cv-work .cv-tree .studio-field > :is(label, .studio-label-row) { min-width: 0; font-size: 13px; line-height: 1.3; color: var(--muted); }
+.cv-work .cv-tree .wing-field label small { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; } /* the empty value says it */
+.cv-work .cv-tree .studio-field > :is(.studio-hint, .studio-field-error, p) { grid-column: 1 / -1; margin: 0 0 6px; }
+.cv-work .cv-tree .wing-input { justify-content: flex-end; gap: 0; min-width: 0; }
+.cv-work .cv-tree .wing-unit { min-width: 0; margin-left: 1px; font-size: 13px; color: var(--cv-value); }
+.cv-work .cv-tree .studio-field :is(input:not([type=checkbox], [type=radio], [type=file], [type=range]), select) { width: auto; min-width: 3.4ch; max-width: 148px; field-sizing: content; min-height: 24px; padding: 2px 4px; border: 1px solid transparent; border-radius: 5px; background-color: transparent;
+  color: var(--cv-value); font: inherit; font-size: 13px; text-align: right; text-overflow: ellipsis; }
+.cv-work .cv-tree .studio-field select { appearance: none; margin-right: -4px; padding-right: 16px; max-width: 158px; text-align-last: right; cursor: pointer;
+  background: no-repeat right 4px center / 7px url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 5'%3E%3Cpath d='M.7.7 4 4 7.3.7' fill='none' stroke='%238d8d8d' stroke-width='1.3'/%3E%3C/svg%3E"); }
+.cv-work .cv-tree .studio-field > input:not([type=checkbox]) { margin-right: -4px; }
+.cv-work .cv-tree .studio-field select option { background: #1b1b1b; color: var(--text); text-align: left; }
+.cv-work .cv-tree .studio-field:hover :is(input, select):not([type=checkbox], [type=radio]) { border-color: var(--cv-line-2); }
+.cv-work .cv-tree .studio-field :is(input, select):focus { border-color: #6a6a6a; outline: 0; background-color: #0d0d0d; color: var(--text); }
+.cv-work .cv-tree .studio-field input::placeholder { color: #6e6e6e; opacity: 1; }
+.cv-work .cv-tree .studio-field input[data-needed=true]::placeholder { color: var(--cv-missing); }
+.cv-work .cv-tree .studio-field input[aria-invalid=true]:not(:placeholder-shown) { border-color: #e66767; }
+.cv-work .cv-tree .studio-field input:placeholder-shown + .wing-unit { display: none; }
+.cv-work .cv-tree fieldset { margin: 0; padding: 0; border: 0; }
+.cv-work .cv-tree fieldset + fieldset, .cv-work .cv-tree .wing-grid + fieldset { margin-top: 8px; }
+.cv-work .cv-tree legend { padding: 2px 0; font-family: var(--font); font-size: 12px; font-weight: 500; color: var(--cv-value); }
+.cv-work .cv-tree .ws-panel-body summary { font-size: 12.5px; color: var(--muted); cursor: pointer; }
+.cv-work .cv-tree .studio-text-button { min-height: 26px; font-size: 12.5px; color: var(--muted); text-align: left; }
+.cv-work .cv-tree .studio-text-button:hover { color: var(--text); }
+
+.cv-work .cv-tree .repair-buttons { display: flex; flex-wrap: wrap; gap: 0 14px; margin: 2px 0 6px; }
+.cv-work .cv-tree .repair-buttons .studio-button { min-height: 26px; padding: 0; border: 0; background: none; color: var(--muted); font-size: 12.5px; font-weight: 400; }
+.cv-work .cv-tree .repair-buttons .studio-button:hover { color: var(--text); }
+/* a CAD page's sizes, as the same rows */
+.cv-work .cv-tree .cad-sizes { gap: 0; margin: 0 0 4px; }
+.cv-work .cv-tree .cad-size { grid-template-columns: minmax(82px, 1fr) minmax(0, auto) auto; gap: 0 6px; min-height: 27px; font-size: 13px; }
+.cv-work .cv-tree .cad-size > :last-child:empty { display: none; }
+.cv-work .cv-tree .cad-size > .cad-size-next { grid-column: 1 / -1; justify-self: end; margin-bottom: 3px; }
+.cv-work .cv-tree .cad-size-input { justify-content: flex-end; gap: 0; }
+.cv-work .cv-tree .cad-size-input input { width: auto; min-width: 3.4ch; max-width: 120px; field-sizing: content; min-height: 24px; padding: 2px 4px; border: 1px solid transparent; border-radius: 5px; background: transparent; color: var(--cv-value); font-size: 13px; text-align: right; }
+.cv-work .cv-tree .cad-size:hover .cad-size-input input { border-color: var(--cv-line-2); }
+.cv-work .cv-tree .cad-size-input input:focus { border-color: #6a6a6a; background: #0d0d0d; color: var(--text); }
+.cv-work .cv-tree .cad-unit { min-width: 0; margin-left: 1px; font-size: 13px; color: var(--cv-value); }
+.cv-work .cv-tree .ws-tree-lines { padding-left: 0; list-style: none; font-size: 12.5px; color: var(--muted); }
+
+/* what a page puts over its tree, the choices of a step, the buttons of a step and a plate's lists, all as rows of the same tree */
+.cv-work .cv-tree .ws-tree-head { position: sticky; top: 0; z-index: 2; gap: 6px; padding: 6px 8px 8px; background: var(--cv-panel); }
+.cv-work .cv-tree .ws-tree-head .studio-button-primary { min-height: 30px; padding: 0 12px; border-radius: 8px; font-size: 13px; }
+.cv-work .cv-tree .ws-tree-head :is(.studio-hint, .studio-alert, .ws-setup-line) { margin: 0; font-size: 12.5px; }
+.cv-work .cv-tree .ws-tree-head [data-testid=tension-missing] { color: var(--cv-missing); }
+.cv-work .cv-tree .studio-buttons { flex-wrap: wrap; align-items: center; gap: 0 14px; margin: 2px 0 6px; }
+.cv-work .cv-tree .ws-panel-body .studio-buttons .studio-button:not(.studio-button-primary) { min-height: 26px; padding: 0; border: 0; background: none; color: var(--muted); font-size: 12.5px; font-weight: 400; text-align: left; }
+.cv-work .cv-tree .ws-panel-body .studio-buttons .studio-button:not(.studio-button-primary):hover { color: var(--text); }
+.cv-work .cv-tree .ws-question { margin: 0 0 6px; }
+.cv-work .cv-tree > .cv-tree-body > .ws-tree > .ws-question { padding: 6px 0 4px; }
+.cv-work .cv-tree > .cv-tree-body > .ws-tree > .ws-question > :is(legend, .studio-buttons) { padding-inline: 8px; }
+.cv-work .cv-tree .ws-question legend { font-family: var(--font); font-size: 12.5px; font-weight: 500; color: var(--cv-value); }
+.cv-work .cv-tree :is(.ws-choices, .cad-templates) { gap: 1px; margin: 0; }
+.cv-work .cv-tree :is(.ws-choice, .cad-template) { padding: 6px 8px; border: 0; border-radius: 6px; }
+.cv-work .cv-tree .ws-panel-body :is(.ws-choice, .cad-template) { margin-left: -8px; }
+.cv-work .cv-tree :is(.ws-choice, .cad-template):hover { background: var(--cv-soft); }
+.cv-work .cv-tree .ws-choice[data-checked=true] { background: var(--cv-soft); }
+.cv-work .cv-tree .cad-template { gap: 1px; }
+.cv-work .cv-tree .cad-template strong { font-size: 13px; font-weight: 500; }
+.cv-work .cv-tree:not([data-help=true]) .cad-template span { display: none; }
+.cv-work .cv-tree :is(.ws-choice-detail, .cad-template span) { font-size: 12px; line-height: 1.45; }
+.cv-work .cv-tree .ws-tree-caption { margin: 8px 0 2px; font-size: 12px; font-weight: 500; letter-spacing: 0; text-transform: none; color: var(--cv-value); }
+.cv-work .cv-tree > .cv-tree-body > .ws-tree > .ws-tree-caption { margin-inline: 8px; }
+.cv-work .cv-tree .ws-tree-defaults { margin-top: 6px; }
+.cv-work .cv-tree .ws-tree-defaults caption { font-size: 12px; font-weight: 500; letter-spacing: 0; text-transform: none; }
+.cv-work .cv-tree .ws-tree-blank { gap: 0; }
+.cv-work .cv-tree .ws-tree-blank li { min-height: 28px; padding: 0 8px; border: 0; font-family: var(--font); font-size: 13px; }
+.cv-work .cv-tree .chat-inline { justify-content: flex-end; gap: 6px; min-width: 0; }
+.cv-work .cv-tree .chat-inline .studio-text-button { flex: none; }
+.cv-work .cv-tree #tension-layup { max-width: 116px; }
+.cv-work .cv-tree .studio-field:not(:focus-within) .chat-inline > button[type=submit] { display: none; }
+.cv-work .cv-tree .studio-plate h4 { margin: 8px 0 2px; font-size: 12px; font-weight: 500; }
+.cv-work .cv-tree .studio-plate-row { gap: 2px 6px; margin: 0 0 6px; padding: 5px 0 6px; border-bottom: 1px solid var(--cv-soft); }
+.cv-work .cv-tree .studio-plate-row :is(select, input[type=text]) { width: auto; min-width: 0; max-width: 100%; field-sizing: content; min-height: 24px; padding: 2px 4px; border: 1px solid transparent; border-radius: 5px; background: transparent; color: var(--cv-value); font: inherit; font-size: 13px; }
+.cv-work .cv-tree .studio-plate-row select { appearance: none; margin-left: -4px; padding-right: 16px; cursor: pointer;
+  background: no-repeat right 4px center / 7px url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 5'%3E%3Cpath d='M.7.7 4 4 7.3.7' fill='none' stroke='%238d8d8d' stroke-width='1.3'/%3E%3C/svg%3E"); }
+.cv-work .cv-tree .studio-plate-row select option { background: #1b1b1b; color: var(--text); }
+.cv-work .cv-tree .studio-plate-row:hover :is(select, input[type=text]) { border-color: var(--cv-line-2); }
+.cv-work .cv-tree .studio-plate-row :is(select, input[type=text]):focus { border-color: #6a6a6a; outline: 0; }
+.cv-work .cv-tree .studio-plate-row input::placeholder { color: #6e6e6e; }
+.cv-work .cv-tree .studio-plate-dofs { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 3px; width: 100%; }
+.cv-work .cv-tree .studio-plate-dofs label { position: relative; display: grid; place-items: center; min-height: 24px; border: 1px solid var(--cv-hair); border-radius: 5px; font-size: 11.5px; color: var(--muted); cursor: pointer; }
+.cv-work .cv-tree .studio-plate-dofs input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.cv-work .cv-tree .studio-plate-dofs label:has(:checked) { border-color: transparent; background: #333; color: var(--text); }
+.cv-work .cv-tree .studio-plate-dofs label:has(:focus-visible) { outline: 2px solid #8ab4ff; outline-offset: 0; }
+.cv-work .cv-tree .studio-plate-words { margin: 4px 0 0; padding: 0; list-style: none; line-height: 1.5; }
+
+/* a laminate's values, each with its unit's own menu */
+.cv-work .cv-tree :is(.lam-grid3, .chat-rows-grid) { display: block; margin: 0; }
+.cv-work .cv-tree .lam-field { display: grid; grid-template-columns: minmax(72px, 1fr) minmax(0, auto); align-items: center; gap: 0 8px; min-height: 27px; font-size: 13px; color: var(--muted); }
+.cv-work .cv-tree .lam-field.lam-check { display: flex; align-items: flex-start; }
+.cv-work .cv-tree .lam-field small { margin-left: 0; font-size: 12px; }
+.cv-work .cv-tree:not([data-help=true]) .lam-field small { display: none; }
+.cv-work .cv-tree .lam-field-row { display: flex; justify-content: flex-end; gap: 0; }
+.cv-work .cv-tree .lam-field :is(input:not([type=checkbox]), select), .cv-work .cv-tree .ws-layup-notation input { width: auto; min-width: 3.4ch; max-width: 148px; field-sizing: content; min-height: 24px; padding: 2px 4px; border: 1px solid transparent; border-radius: 5px; background-color: transparent;
+  color: var(--cv-value); font: inherit; font-size: 13px; text-align: right; text-overflow: ellipsis; }
+.cv-work .cv-tree .lam-field select:not([type]) { appearance: none; padding-right: 14px; cursor: pointer; background: no-repeat right 3px center / 7px url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 5'%3E%3Cpath d='M.7.7 4 4 7.3.7' fill='none' stroke='%238d8d8d' stroke-width='1.3'/%3E%3C/svg%3E"); }
+.cv-work .cv-tree .lam-field select option { background: #1b1b1b; color: var(--text); text-align: left; }
+.cv-work .cv-tree .lam-field:hover :is(input:not([type=checkbox]), select), .cv-work .cv-tree .ws-layup-notation:hover input { border-color: var(--cv-line-2); }
+.cv-work .cv-tree :is(.lam-field :is(input, select), .ws-layup-notation input):focus { border-color: #6a6a6a; outline: 0; background-color: #0d0d0d; color: var(--text); }
+.cv-work .cv-tree .ws-layup-notation { flex-wrap: wrap; justify-content: space-between; margin: 0; }
+.cv-work .cv-tree .ws-layup-notation input { flex: 1 1 auto; min-width: 0; max-width: 100%; margin-left: -4px; text-align: left; }
+.cv-work .cv-tree .ws-layup-notation .chat-primary { flex: none; min-height: 24px; padding: 0; border: 0; background: none; color: var(--muted); font-size: 12.5px; font-weight: 400; }
+.cv-work .cv-tree .ws-layup-notation .chat-primary:hover { color: var(--text); }
+.cv-work .cv-tree .lam-conditions { gap: 0 10px; padding: 4px 8px; }
+.cv-work .cv-tree .lam-solve-options { gap: 2px; }
+
+/* the model: the middle of the page, its key and its tools over its top left */
+.cv-shell.cv-work > .cv-stage { grid-area: stage; position: relative; inset: auto; background: radial-gradient(ellipse 62% 66% at 50% 46%, #17181b 0%, #101011 58%, #0d0d0d 100%); }
+.cv-shell.cv-work > .cv-stage::after { display: none; }
+.cv-stage > .cv-view:empty { display: none; }
+.cv-work .cv-stage > .cv-view, .st-over { position: absolute; z-index: 3; top: 10px; left: 12px; pointer-events: none; }
+.st-over, .cv-work .cv-stage > .cv-view { right: 12px; }
+.st-over, .st-view { display: grid; justify-items: start; gap: 10px; }
+:is(.st-over, .st-view) > * > *, :is(.st-over, .st-view) > :not(.st-tools) { pointer-events: auto; }
+.st-tools { display: flex; flex-wrap: wrap; gap: 6px; }
+.st-group { display: inline-flex; gap: 1px; padding: 2px; border: 1px solid #363636; border-radius: 8px; background: rgba(20, 20, 20, 0.88); }
+.st-group button { min-height: 26px; padding: 0 9px; border: 0; border-radius: 5px; background: none; color: #a0a0a0; font: inherit; font-size: 12.5px; white-space: nowrap; cursor: pointer; }
+.st-group button:hover:not(:disabled) { color: var(--text); }
+.st-group button[aria-pressed="true"] { background: #333; color: var(--text); }
+.st-group button:disabled { opacity: 0.45; cursor: default; }
+.st-group button:focus-visible { outline: 2px solid #8ab4ff; outline-offset: 0; }
+.st-pick select { height: 32px; max-width: 150px; padding: 0 8px; border: 1px solid #363636; border-radius: 8px; background: rgba(20, 20, 20, 0.88); color: #a0a0a0; font: inherit; font-size: 12.5px; cursor: pointer; }
+.st-pick select:hover { color: var(--text); }
+/* a field's choices as short pickers in the same row, the scene's own buttons, and the menu at the row's end, opened under it */
+.st-picks, .st-scene { display: flex; flex-wrap: wrap; gap: 6px; }
+.st-scene:empty { display: none; }
+.st-picks label { font-size: 0; }
+.st-picks select { height: 32px; max-width: 190px; padding: 0 8px; border: 1px solid #363636; border-radius: 8px; background: rgba(20, 20, 20, 0.88); color: #a0a0a0; font: inherit; font-size: 12.5px; cursor: pointer; }
+.st-picks select:hover { color: var(--text); }
+.st-tools .cv-view-menu { margin: 0; }
+.st-tools .cv-view-menu > summary { gap: 8px; height: 32px; padding: 0 10px; border: 1px solid #363636; border-radius: 8px; background: rgba(20, 20, 20, 0.88); color: #a0a0a0; }
+.st-tools .cv-view-menu > summary:hover, .st-tools .cv-view-menu[open] > summary { color: var(--text); }
+.st-tools .cv-view-menu > summary::after { width: 5px; height: 5px; margin: -3px 0 0; }
+.st-tools .cv-view-menu[open] > summary::after { margin-top: 3px; }
+.st-tools .cv-view-menu-body :is(select, input:not([type=checkbox], [type=radio])) { min-height: 26px; padding: 2px 6px; border: 1px solid var(--cv-line-2); border-radius: 6px; background: #0f0f0f; color: var(--text); font: inherit; font-size: 12.5px; }
+.st-tools .cv-view-menu-body { left: auto; right: 0; top: calc(100% + 6px); bottom: auto; width: 290px; max-height: min(56vh, 460px); border-radius: 10px; background: #191919; }
+.st-tools .cv-look .studio-applied { padding: 0; border: 0; }
+.st-tools .cv-view-menu-body > * + .cv-look:not(:empty) { padding-top: 10px; border-top: 1px solid var(--cv-hair); }
+.st-words { max-width: min(430px, 100%); }
+.st-words h3 { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; margin: 0; font-size: 13px; font-weight: 500; }
+.st-words h3 .studio-badge { padding: 0; border: 0; background: none; color: var(--muted); font-size: 12.5px; font-weight: 400; }
+.st-words p { margin: 2px 0 0; font-size: 12.5px; line-height: 1.45; color: var(--muted); }
+.cv-work .cv-stage .studio-scene-key { left: 14px; right: 260px; bottom: 10px; justify-content: flex-start; margin: 0; color: #a0a0a0; }
+.st-key .cv-legend-head { display: block; }
+.st-key :is(.cv-legend-title, .cv-legend-sub) { display: block; white-space: normal; text-align: left; font-size: 12px; line-height: 1.4; }
+.st-key .cv-legend-title { font-weight: 500; }
+.st-key .studio-legend .studio-legend-bar { height: 9px; margin-top: 6px; }
+.st-key .cv-legend-ends { margin-top: 3px; }
+.st-key .cv-legend-note { margin-top: 4px; font-size: 11.5px; overflow: visible; white-space: normal; text-overflow: clip; }
+.st-key .studio-legend-bar { height: 9px; margin: 2px 0 4px; border-radius: 2px; }
+.st-key .cv-legend-ends { font-size: 11px; }
+.st-hint { position: absolute; z-index: 2; right: 14px; bottom: 10px; margin: 0; font-size: 12px; color: #a0a0a0; pointer-events: none; }
+.st-key { width: 172px; padding: 10px 12px; border: 1px solid var(--cv-hair, #262626); border-radius: 8px; background: rgba(15, 15, 15, 0.82); }
+
+/* the part's: its solved values by element are twelve bands, highest first, beside their numbers (ADR-0223) */
+.st-key .part-roles { display: grid; gap: 3px; margin: 5px 0 0; font-size: 12px; }
+.st-key .part-role-count { margin-left: auto; }
+.st-key .part-roles li { width: 100%; }
+.st-key .part-field-legend { padding: 0; border: 0; background: none; }
+.st-key .part-field-shows { max-width: none; padding: 6px 0 0; background: none; font-size: 11.5px; line-height: 1.4; }
+.st-key-scene:empty { display: none; }
+.st-tools .part-field-tools { display: flex; gap: 6px; }
+.st-tools .part-field-pill { height: 32px; border-color: #363636; background: rgba(20, 20, 20, 0.88); color: #a0a0a0; }
+.st-tools .part-field-pill:hover, .st-tools .part-field-pill[aria-expanded=true] { color: var(--text); background: rgba(20, 20, 20, 0.88); }
+.st-tools .part-field-menu-list { top: 38px; border-color: #363636; background: #191919; }
+
+/* the laminate's: its stack over the whole of the model's area, its plies in the key, each to be picked */
+.lam-scene { position: absolute; inset: 0; }
+.lam-scene .hero-laminate-canvas { width: 100%; height: 100%; min-height: 0; aspect-ratio: auto; border-radius: 0; }
+.st-key .lam-ply-chips { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1px 6px; max-height: min(30vh, 220px); margin: 7px 0 0; overflow-y: auto; scrollbar-width: thin; scrollbar-color: #3a3a3a transparent; }
+.st-key .lam-ply-chips button { display: flex; align-items: center; gap: 6px; min-height: 20px; padding: 0 4px; border: 0; border-radius: 4px; background: none; font-size: 12px; color: #a0a0a0; }
+.st-key .lam-ply-chips button i { flex: none; width: 9px; height: 9px; border-radius: 2px; }
+.st-key .lam-ply-chips button[data-first] { color: var(--text); font-weight: 500; }
+.st-key .lam-ply-chips button:is(:hover, [data-active]) { background: #333; color: var(--text); }
+
+/* the band under the model: the answer and its values, its graph beside it; the details in its place while they are open */
+.cv-shell.cv-work .cv-card { grid-area: card; position: relative; inset: auto; z-index: 3; display: flex; min-height: 0; max-width: none; max-height: min(40dvh, 268px); margin: 0; border-top: 1px solid var(--cv-hair); background: var(--cv-panel); }
+.cv-shell.cv-work .cv-card-grid { flex: 1 1 auto; display: grid; grid-template-columns: minmax(230px, 1fr) minmax(0, 2fr); column-gap: 26px; align-items: start; min-width: 0; overflow-y: auto; padding: 13px 16px 12px; border: 0; border-radius: 0; background: none;
+  box-shadow: none; backdrop-filter: none; -webkit-backdrop-filter: none; scrollbar-width: thin; scrollbar-color: #3a3a3a transparent; }
+.cv-shell.cv-work .cv-card-grid:has(> .cv-chart:empty) { grid-template-columns: minmax(0, 1fr); }
+.cv-shell.cv-work .cv-card-grid:has(> .cv-chart:empty) > .cv-said { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); gap: 10px 26px; }
+.cv-shell.cv-work .cv-card-grid:has(> .cv-chart:empty):has(.cv-answer:empty) > .cv-said { grid-template-columns: minmax(0, 1fr); }
+.cv-shell.cv-work .cv-project { gap: 8px; }
+.cv-said > .cv-answer:not(:empty) + .cv-project { margin-top: 8px; }
+.cv-shell.cv-work .cv-card-grid:has(> .cv-chart:empty) > .cv-said > .cv-project { margin-top: 0; }
+.cv-work .cv-status { font-size: 12px; }
+/* on a wide screen the page's foot shows what the work is at; the words stay here for a screen reader, and on a phone they are read here */
+@media (min-width: 900px) { .cv-status-row[data-foot=true] .cv-status[data-state=current] { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; } }
+.band-answer { min-width: 0; }
+.band-answer h2 { margin: 0 0 6px; font-family: var(--font); font-size: 15px; font-weight: 600; line-height: 1.32; letter-spacing: -0.005em; color: var(--text); }
+.band-rows { display: grid; gap: 3px; margin: 0 0 6px; font-size: 13px; line-height: 1.45; }
+.band-rows > div { display: flex; justify-content: space-between; gap: 14px; }
+.band-rows dt { flex: none; color: var(--muted); }
+.band-rows dd { margin: 0; color: var(--text); text-align: right; font-variant-numeric: tabular-nums; }
+.band-rows-of dt { color: var(--cv-value); font-weight: 500; }
+.cv-work .cv-answer-basis { margin: 0 0 4px; padding: 0; border: 0; border-radius: 0; background: none; }
+.cv-work .cv-answer-basis p { font-size: 12px; color: var(--cv-missing); }
+.band-answer h2 + .band-note { margin: 0 0 8px; }
+.band-note { margin: 4px 0 0; font-size: 12px; line-height: 1.45; color: var(--muted); }
+.cv-work .cv-card .cv-details-toggle, .band-actions .studio-text-button { min-height: 26px; margin-top: 4px; font-size: 12.5px; color: var(--cv-value); }
+/* the part's answer, in the same rows */
+.cv-work .part-answer { gap: 4px; }
+.cv-work .part-answer-rows { gap: 3px; margin: 0; }
+.cv-work .part-answer-rows > div { display: flex; justify-content: space-between; gap: 14px; font-size: 13px; line-height: 1.45; }
+.cv-work .part-answer-rows dt { flex: 0 1 auto; min-width: 34%; }
+.cv-work .part-answer-rows dd { text-align: right; }
+.cv-work .part-answer .cv-answer-note { font-size: 12px; line-height: 1.45; }
+.band-actions { display: flex; flex-wrap: wrap; gap: 0 14px; }
+.band-plot { min-width: 0; margin: 0; }
+.band-plot figcaption { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; min-height: 28px; font-size: 13px; font-weight: 500; color: var(--cv-value); }
+.band-plot figcaption small { font-size: 12px; font-weight: 400; color: var(--muted); }
+.band-plot .st-group { background: none; }
+.band-plot .st-group button { min-height: 22px; padding: 0 8px; font-size: 12px; }
+:is(.band-plot, .joint-show) .ac-key { display: flex; flex-wrap: wrap; gap: 2px 14px; min-height: 18px; margin: 2px 0 0; font-size: 12px; line-height: 18px; color: #a0a0a0; }
+:is(.band-plot, .joint-show) .ac-key[data-single] { position: absolute; bottom: 0; left: 44px; min-height: 0; margin: 0; }
+.cv-work .cv-card-verdict { display: block; margin: 0 0 8px; padding: 0; border: 0; background: none; font-size: 13px; line-height: 1.45; color: #a0a0a0; }
+.cv-work .cv-card-verdict-dot { display: none; }
+.cv-work .cv-card-verdict-lead { display: block; margin-bottom: 2px; font-size: 15px; font-weight: 600; line-height: 1.32; letter-spacing: -0.005em; color: var(--text); }
+.cv-work .cv-card-verdict-value { font-size: inherit; font-weight: 500; color: var(--text); }
+.cv-shell.cv-work[data-details=open] .cv-card { height: 40dvh; max-height: 40dvh; }
+/* drawings in the model's place, and a CAD page's card over the model at its top right */
+.cv-work .cv-stage .wing-canvas { position: absolute; inset: 0; overflow-y: auto; padding: 58px 28px 28px; scrollbar-width: thin; scrollbar-color: #3a3a3a transparent; }
+.cv-work .cv-stage .wing-canvas > * { padding: 0; }
+.cv-work .cv-stage .wing-figure h3 { font-size: 13px; font-weight: 500; color: var(--cv-value); }
+@media (min-width: 900px) {
+  .cv-shell.cv-work[data-page=cad] .cv-card { grid-area: stage; align-self: start; justify-self: end; width: 292px; max-height: calc(100% - 24px); margin: 12px; border: 1px solid var(--cv-hair); border-radius: 10px; background: rgba(20, 20, 20, 0.92); }
+  .cv-shell.cv-work[data-page=cad] .cv-card .cv-card-grid, .cv-shell.cv-work[data-page=cad] .cv-card .cv-card-grid:has(> .cv-chart:empty) > .cv-said { display: block; }
+}
+.cv-work .cad-change { gap: 6px; padding: 10px 0 0; border: 0; border-top: 1px solid var(--cv-hair); border-radius: 0; background: none; }
+.cv-work .cad-change-table { font-size: 12px; }
+.cv-said:has(.cad-change) .cv-status { display: none; }
+.cv-work .cad-send { margin-top: 8px; }
+.cv-work .cad-send .studio-button { min-height: 32px; padding: 0 12px; border-radius: 8px; font-size: 13px; }
+.cv-shell.cv-work[data-details=open] .cv-card-grid { display: none; }
+.cv-shell.cv-work .cv-details { position: static; flex: 1 1 auto; min-width: 0; max-width: none; height: auto; max-height: none; margin: 0; overflow-y: auto; border: 0; border-radius: 0; background: none; box-shadow: none;
+  container-type: inline-size; container-name: details; }
+.cv-shell.cv-work .cv-details[hidden] { display: none; }
+.cv-shell.cv-work .cv-details-top { padding: 8px 16px; background: var(--cv-panel); font-size: 13px; font-weight: 600; color: var(--cv-value); }
+.cv-shell.cv-work .cv-details-body { gap: 0; padding: 10px 16px 14px; }
+.cv-shell.cv-work :is(.cv-details-body, .lam-results) > .studio-panel { margin: 0; padding: 12px 0; border: 0; border-bottom: 1px solid var(--cv-hair); border-radius: 0; background: none; box-shadow: none; }
+.cv-shell.cv-work :is(.cv-details-body, .lam-results) > .studio-panel:first-child { padding-top: 2px; }
+.cv-shell.cv-work :is(.cv-details-body, .lam-results) > .studio-panel:last-child { border-bottom: 0; }
+@container details (min-width: 600px) { .cv-work .part-study-grid { grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); } }
+
+/* the conversation: the same talk and the same answers as in the chat view, in a column */
+.cv-shell.cv-work .cv-chat { grid-area: right; position: relative; inset: auto; width: auto; border: 0; border-left: 1px solid var(--cv-hair); border-radius: 0; background: var(--cv-panel); box-shadow: none; backdrop-filter: none; -webkit-backdrop-filter: none; }
+.cv-shell.cv-work .cv-chat .wing-assistant { padding: 14px 14px 0; }
+.cv-shell.cv-work .cv-chat :is(.wing-assistant > h3, .conv-head > h3) { display: none; }
+.cv-shell.cv-work .cv-chat .conv-head:not(:has(.conv-notice)) { display: none; }
+.cv-shell.cv-work .cv-chat .chat-pane-top:not(:has(button, .conv-head)) { display: none; }
+.cv-shell.cv-work .cv-chat .chat-pane-top:not(:has(.conv-head)) > span:first-child { display: none; }
+.cv-shell.cv-work .cv-chat .chat-pane-top:has(> .conv-head):not(:has(.conv-notice)) { display: none; }
+.cv-shell.cv-work .cv-chat .wing-assistant > .conv-head { padding: 0; margin: 0 0 8px; }
+.cv-shell.cv-work .cv-chat .wing-assistant[data-talk=true] { padding: 0; overflow: hidden; }
+.cv-shell.cv-work .cv-chat .wing-assistant[data-talk=true] > :not(.wing-chat, .conv-head:not(:has(.conv-notice))) { margin: 14px 14px 0; }
+.cv-shell.cv-work .cv-chat .wing-assistant[data-talk=true] .wing-chat-scroll { flex: 1; min-height: 0; margin: 0; padding: 16px 14px; border: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: #3a3a3a transparent; }
+.cv-shell.cv-work .cv-chat .wing-chat .chat-foot { padding-bottom: 12px; }
+.cv-shell.cv-work .cv-chat .wing-assistant[data-talk=true] .chat-foot { position: relative; margin: auto 0 0; padding-inline: 12px; }
+.cv-shell.cv-work .cv-chat .wing-assistant:not([data-talk=true]) .wing-chat-scroll { margin-top: 0; border-top: 0; }
+.cv-work .cv-chat .ac h3 { font-size: 16px; line-height: 1.3; letter-spacing: -0.005em; }
+.cv-work .cv-chat .ac .ac-second { font-size: 14px; }
+.cv-work .cv-chat .ac .ac-method { font-size: 12.5px; }
+.cv-work .cv-chat .ac p { font-size: 13.5px; }
+.cv-work .cv-chat .ac-figs { gap: 10px; }
+.cv-shell.cv-work .cv-chat .chat-studio-composer { background: #1b1b1b; box-shadow: inset 0 0 0 1px var(--cv-line-2); }
+.cv-shell.cv-work .cv-chat .chat-studio-composer:focus-within { box-shadow: inset 0 0 0 1px #6a6a6a; }
+
+.cv-work > .cv-foot { grid-area: foot; display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 0 12px; overflow: hidden; border-top: 1px solid var(--cv-hair); background: var(--cv-ground); font-size: 12px; color: var(--muted); white-space: nowrap; }
+.cv-foot-hint { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+
+@media (max-width: 1180px) { .cv-shell.cv-work { --dk-side: 212px; --dk-right: 336px; } }
+@media (min-width: 900px) and (max-height: 760px) { .cv-shell.cv-work .cv-card { max-height: 38dvh; } }
+
+/* a phone, or a narrow window: the model on top, and the chat, the results or the tree under it, picked by three tabs */
+@media (max-width: 899px) {
+  .cv-shell.cv-work, .cv-shell.cv-work[data-tree=closed], .cv-shell.cv-work[data-assistant=closed] { grid-template-columns: minmax(0, 1fr); grid-template-rows: 52px minmax(0, 44fr) auto minmax(0, 50fr); grid-template-areas: "top" "stage" "tabs" "under"; }
+  .cv-shell.cv-work[data-under=chat] { grid-template-rows: 52px minmax(0, 30fr) auto minmax(0, 64fr); }
+  .cv-work > .cv-top { grid-template-columns: minmax(0, 1fr) auto auto; gap: 8px; padding: 0 10px; }
+  .cv-work .cv-top-tree, .cv-shell.cv-work .cv-brand .brand-name, .cv-work .cv-top-l > :is(.cv-crumb-sep, .cv-badge), .cv-work .cv-top-chat, .cv-shell.cv-work .cv-home, .cv-work .cv-new, .cv-work > .cv-foot { display: none; }
+  .cv-shell.cv-work .cv-top > .wk-views button { height: 38px; padding: 0 10px; }
+  .cv-work .cv-tools .conv-tools .icon-button { width: 34px; height: 40px; }
+  .cv-shell.cv-work > .cv-sheet { display: contents; }
+  .cv-shell.cv-work .cv-sheet-tabs { grid-area: tabs; display: flex; gap: 0; padding: 0; border-block: 1px solid var(--cv-hair); background: var(--cv-panel); }
+  .cv-shell.cv-work .cv-sheet-tabs button { min-height: 44px; border-radius: 0; background: none; color: var(--muted); font-size: 14px; }
+  .cv-shell.cv-work .cv-sheet-tabs button[aria-pressed="true"] { background: none; color: var(--text); box-shadow: inset 0 -2px 0 var(--text); }
+  .cv-shell.cv-work > .cv-tree, .cv-shell.cv-work .cv-sheet > :is(.cv-card, .cv-chat) { grid-area: under; position: static; width: auto; height: auto; max-height: none; min-height: 0; padding: 0; border: 0; background: var(--cv-ground); }
+  .cv-shell.cv-work > .cv-tree { z-index: 4; }
+  .cv-shell.cv-work[data-under=tree] .cv-sheet > :is(.cv-card, .cv-chat), .cv-shell.cv-work[data-under=chat] .cv-sheet > .cv-card, .cv-shell.cv-work[data-under=card] .cv-sheet > .cv-chat { display: none; }
+  .cv-shell.cv-work .cv-sheet > .cv-card { display: flex; overflow: hidden; }
+  .cv-shell.cv-work .cv-sheet > .cv-chat { display: flex; }
+  .cv-shell.cv-work .cv-sheet > .cv-card .cv-card-grid, .cv-shell.cv-work .cv-card-grid:has(> .cv-chart:empty) > .cv-said { display: block; padding: 14px 16px; }
+  .cv-shell.cv-work .cv-card-grid:has(> .cv-chart:empty) > .cv-said { padding: 0; }
+  .cv-shell.cv-work .cv-card-grid > .cv-chart { margin-top: 14px; }
+  .cv-shell.cv-work[data-details=open] .cv-card { height: auto; }
+  .cv-shell.cv-work[data-details=open] .cv-sheet > .cv-card .cv-card-grid { display: none; }
+  .band-rows { font-size: 14px; }
+  .cv-work .cv-tree-top { min-height: 0; }
+  .cv-work .cv-tree .ws-panel > summary { min-height: 40px; font-size: 14px; }
+  .cv-work .cv-tree :is(.studio-field, .cad-size) { min-height: 38px; }
+  .cv-work .cv-tree .studio-field :is(input, select):not([type=checkbox], [type=radio], [type=file], [type=range]) { min-height: 32px; font-size: 16px; }
+  .cv-shell.cv-work .cv-chat .chat-studio-composer textarea { font-size: 16px; }
+  .st-tools { flex-wrap: nowrap; max-width: 100%; overflow-x: auto; scrollbar-width: none; }
+  .st-group, .st-pick, .st-picks, .st-scene, .st-tools .cv-view-menu { flex: none; }
+  .st-picks, .st-scene { flex-wrap: nowrap; }
+  /* the row scrolls sideways and would cut a menu opened inside it */
+  .st-tools .part-field-menu-list { position: fixed; top: 106px; left: 10px; }
+  .st-tools .cv-view-menu-body { position: fixed; top: 106px; left: 10px; right: 10px; width: auto; max-height: 60dvh; }
+  .st-group button { min-height: 34px; }
+  .st-hint { display: none; }
+  .cv-work .wing-spot > span { max-width: 104px; padding: 2px 6px; font-size: 11px; line-height: 1.3; white-space: normal; }
+  .st-key { width: 118px; padding: 7px 8px; }
+  .st-key :is(.part-field-legend-n, .lam-ply-chips, .part-field-shows, .cv-legend-note) { display: none; } /* the key would lie over half the model */
+}
+@media (max-width: 480px) { .cv-shell.cv-work .cv-title { max-width: 84px; } }
+
+/* nothing started yet: the templates two by two in the middle of the model's area */
+.cv-work .cv-stage .cad-start { inset: 0; padding: 24px; align-content: center; justify-items: center; }
+.cv-work .cv-stage .cad-start h2 { font-size: 18px; font-weight: 500; }
+.cv-work .cv-stage .cad-start p { font-size: 13.5px; line-height: 1.5; }
+.cv-work .cv-stage .cad-templates-big { grid-template-columns: repeat(2, minmax(0, 250px)); gap: 10px; margin-top: 10px; }
+.cv-work .cv-stage .cad-template { align-content: start; padding: 13px 15px; border-color: var(--cv-hair); background: rgba(20, 20, 20, 0.72); }
+.cv-work .cv-stage .cad-template:hover { border-color: var(--cv-line-2); background: #1b1b1b; }
+.cv-work .cv-stage .cad-template strong { font-size: 13.5px; font-weight: 500; }
+.cv-shell.cv-work[data-page=cad] .cv-card:has([data-testid=cad-status][data-state=blank]) { display: none; }
+@media (max-width: 899px) { .cv-work .cv-stage .cad-start { align-content: start; padding: 14px; overflow-y: auto; } .cv-work .cv-stage .cad-templates-big { gap: 8px; } .cv-work .cv-stage .cad-template { padding: 9px 11px; } .cv-work .cv-stage .cad-template span { display: none; } }
+
+/* nothing stated yet: one line and one button in the middle of the model's area */
+.cv-work .cv-stage .wing-waiting { inset: 0; gap: 8px; justify-items: center; text-align: center; padding: 24px; border: 0; background: none; }
+.cv-work .cv-stage .wing-waiting h2 { margin: 0; font-size: 18px; font-weight: 500; }
+.cv-work .cv-stage .wing-waiting p { max-width: 380px; margin: 0; font-size: 13.5px; line-height: 1.5; color: var(--muted); }
+.cv-work .cv-stage .wing-waiting .studio-button { justify-self: center; min-height: 34px; margin-top: 6px; padding: 0 14px; font-size: 13px; }
+.cv-work .cv-chat .ac-start { padding: 18px 16px; }
+.cv-work .cv-chat .ac-start h2 { font-size: 18px; }
+.cv-chat .ac-start .ac-next { justify-content: flex-start; padding: 0; margin-top: 8px; }
+
+/* the joint (ADR-0184 amendment 33): its solid model or its drawing over the whole of the model's area */
+.joint-canvas { position: absolute; inset: 0; display: block; }
+.joint-show { position: absolute; inset: 0; overflow-y: auto; padding: 58px 28px 28px; scrollbar-width: thin; scrollbar-color: #3a3a3a transparent; }
+.joint-show[data-fills=true] { display: grid; align-content: center; }
+.joint-show .ac-fig { max-width: 720px; margin: 0 auto; padding: 14px 16px; background: rgba(20, 20, 20, 0.88); }
+.joint-show .ac-fig .studio-hint { margin: 8px 0 0; font-size: 12.5px; line-height: 1.5; }
+@media (max-width: 899px) { .joint-show { padding: 50px 12px 12px; } }
+
+/* a change proposed and not taken yet (ADR-0206 amendment 4): a dashed mark at the row's side, its words under it, no box in a box */
+.cv-work .cv-tree .ws-tree-values > div[data-proposed=true] { padding: 2px 0 2px 8px; border: 0; border-left: 2px dashed #6b6b6b; border-radius: 0; }
+/* a study's parameters keep to the stage's right edge; what is drawn over the model stops at their left */
+.cv-work .cv-over:has(> .part-params) { right: 0; }
+
+.cv-work .cv-tree .ws-tree-source::after { padding: 0; border: 0; font-size: 11px; color: #7d7d7d; }
+/* a summary keeps its words beside its values in a narrow column */
+.cv-work .studio-summary dd { font-family: inherit; }
+.cv-work .cv-chat .studio-summary > div { grid-template-columns: 72px minmax(0, 1fr); font-size: 12.5px; }
+/* a laminate's answer in its details: rows, not a box for each number */
+.cv-work .lam-results .lam-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 4px 32px; margin: 4px 0 10px; }
+.cv-work .lam-results .lam-stats > div { display: flex; flex-direction: row; align-items: baseline; gap: 6px; padding: 0; border: 0; background: none; }
+.cv-work .lam-results .lam-stats span { flex: 1 1 auto; font-size: 13px; }
+.cv-work .lam-results .lam-stats strong { font-family: inherit; font-size: 13px; font-weight: 500; }
+.cv-work .lam-results .lam-stats small { font-size: 12px; }
+/* on a phone a menu of the model's tools opens over the sheet under the model */
+@media (max-width: 899px) { .cv-shell.cv-work .cv-stage:has(details[open] > .cv-view-menu-body, .part-field-menu-list) { z-index: 30; } }
+@media (max-width: 899px) { .cv-work .cv-tree .ws-tree-head { background: var(--cv-ground); } }
+
+/* the files to download open in the band's own column: hung over it, the band would cut them off */
+.cv-shell.cv-work .cv-card .studio-model-tools { flex-direction: column; align-items: stretch; }
+.cv-shell.cv-work .cv-card .studio-model-button { align-self: flex-end; }
+.cv-shell.cv-work .cv-card .studio-model-menu { position: static; order: 1; max-width: none; padding: 4px; border-color: var(--cv-hair); background: none; box-shadow: none; }

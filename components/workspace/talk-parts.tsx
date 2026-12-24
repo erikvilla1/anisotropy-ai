@@ -1,0 +1,34 @@
+"use client";
+
+/** What the answers of a conversation share (ADR-0184 amendment 31, ADR-0136 amendment 10): what is being done, an explanation from our own
+ * pages, and what an answer says once the values it was worked with have changed. */
+
+import { Check, LoaderCircle } from "lucide-react";
+import { answerGeneral } from "@/lib/studio-api";
+import type { PlanAnswer } from "@/lib/plan-kinds";
+import { generalLines } from "@/lib/result-why";
+
+export type Work = "joint" | "repair";
+
+/** An explanation asked for, in the words of our own pages, or null where they have none to give: the numbers under it stand without. */
+export async function explained(apiBaseUrl: string, question: string): Promise<PlanAnswer["prose"]> {
+  try {
+    const { prose, sources } = generalLines(await answerGeneral(apiBaseUrl, question, []));
+    return prose.length ? { lines: prose, from: sources.length ? `From our pages: ${sources.join("; ")}` : null } : null;
+  } catch { return null; }
+}
+
+/** What is being done, a line each, the last one still going. */
+export function Doing({ what, done, now }: { what: Work; done: string[]; now: string | null }) {
+  return (
+    <ul className="chat-steps ac-doing" data-testid={`${what}-doing`} role="status">
+      {done.map((line) => <li key={line}><Check size={13} aria-hidden="true" /> {line}</li>)}
+      {now ? <li><LoaderCircle size={13} className="plan-spin" aria-hidden="true" /> {now}</li> : null}
+    </ul>
+  );
+}
+
+/** The words under an answer whose joint or repair has changed since, and the way to the same question on it as it is. */
+export function OldAnswer({ what, onAgain }: { what: Work; onAgain: () => void }) {
+  return <>The {what} has changed since, so this answer is for the values it had. <button type="button" onClick={onAgain} data-testid={`${what}-again`}>Answer it for the {what} as it is</button></>;
+}

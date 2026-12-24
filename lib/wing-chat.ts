@@ -965,3 +965,7 @@ export function previewBasis(p: WingChangePreview): string {
 export function previewWarnings(p: WingChangePreview): string[] {
   return p.rules.filter((r) => !r.met).map((r) => `${capital(RULE_PART_WORDS[r.part].replace(/^the /, ""))}${r.at !== null ? ` at ${shown(100 * r.at, 3)} %` : r.span && (r.span[0] > 1e-9 || r.span[1] < 1 - 1e-9) ? `, ${spanText(r.span[0], r.span[1])}` : ""}: ${r.words}`);
 }
+
+/** What the wing's conversation opens with, before anything is said, and the questions it offers. */
+export const WING_BEGIN = "Every answer is read from the hand calculation of this wing, and a change you ask for is shown before it is made.";
+export const WING_ASKS = ["Which part fails first?", "How far does the tip bend?", "What should I change?"];

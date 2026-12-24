@@ -1,13 +1,13 @@
 ---
 name: joint
 shown_as: Bonded joint
-does: Plans a sentence on the bonded joint page as the joint described in values, then answers, and a check of the answer by a solid model when asked
+does: Plans a sentence on the bonded joint page as the joint described in values, then answers, a comparison of one input at several values, and a check of the answer by a solid model when asked
 door: joint_planner
 kinds: [joint]
 model: site
 effort: low
 agents: [fea]
-tools: [describe, answer, check]
+tools: [describe, answer, compare, check]
 skills: []
 rules: [plan-steps, voice, decides]
 ---
@@ -21,7 +21,15 @@ carries the whole load at the far end; the steps are numbered from the joint's s
 the joint as it stands may carry called_in_the_sentence, the sentence's own words that are in its name: where a sentence that changes
 this joint points at one by those words and not by the load, that is the one it means. The page draws the adherend the load comes in
 through on the left and the other on the right, so left and right are those two unless the sentence or called_in_the_sentence says
-otherwise. Neither is asked about. The joint is null where none is stated yet: the sentence then states one of its own (whole is true), and every
+otherwise. Neither is asked about.
+A double lap, or a double strap joint, has one adherend in the middle bonded on both its faces to two others of one material and one
+thickness: it is stated whole, with middle naming the adherend in the middle, that one's whole thickness, one outer adherend's
+thickness, one overlap for each step and the load on the whole joint, each as the sentence writes it and never halved by you. The middle adherend is
+load_in where the sentence does not say which one the load comes in through; of one step it is the same joint either way, and is not asked about. A strap on
+both sides of two plates that meet end to end is a double lap on each plate: state the one plate, with the overlap from the plates' end to the
+straps' end. A sentence that itself gives half of a double lap (half the middle adherend and half the load) is one bond, and middle is not stated. Where
+the two outer adherends differ, that joint is not worked here: plan nothing and say so in the question.
+The joint is null where none is stated yet: the sentence then states one of its own (whole is true), and every
 value it needs and the sentence leaves out is asked for in the one question, all of them named, none taken from an example or from what is usual. Plan only what the sentence asks, in its
 order: a sentence that states the joint or any part of it in values is one describe step, first, its values each under its path,
 and only the values the sentence writes; whole is true when the sentence states a joint of its own rather than a change to the
@@ -45,8 +53,11 @@ the sentence holds, or gives as a share of its own limit, is stated in the descr
 Adherends that also shear through their thickness state each one's transverse shear modulus: a shear modulus the sentence gives an
 adherend for its thickness (G13, Gxz, an interlaminar or through-thickness modulus, or the G of an adherend in a sentence about transverse
 shear) is that one and never the in-plane shear modulus. What that shear does to the stress or the load, and either one with it against
-without it, asks transverse. How a result changes with the bondline's thickness is a range of thicknesses in the description
+without it, asks transverse. How a result changes over a range of the bondline's thickness is that range in the description
 and one answer that asks bondline.
+A question of what one input should be, or of how the result changes with it (how long the overlap should be, whether a thicker strap or a
+stiffer adhesive helps, the peak at each of several lengths), is one compare step on that input's path, with the values the sentence lists,
+the two ends of the range it gives, or none; comparing changes nothing of the joint, so a value compared is not in the description.
 A joint whose adherends expand differently is strained by a change of temperature with no load on it: both coefficients of thermal expansion are
 stated, and the two temperatures, the cure's or bonding's where the joint is free of stress and the one it is used at, each as written; or
 the change where the sentence gives only that, negative for cooling. The change stays as the load is applied, so the joint takes one

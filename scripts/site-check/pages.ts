@@ -83,14 +83,19 @@ const SETUPS: Record<string, Setup> = {
     await expect(page.getByTestId("wing-parts").or(page.getByTestId("wing-answer")).first(), "the wing worked with its spar caps").toBeAttached({ timeout: 90_000 }); // both sit under Details, hidden until opened
     await page.waitForTimeout(2_000); // the change is worked once the typing settles
   },
-  repair: async (page) => {
+  "repair-new": async (page) => { // no repair is stated on a new page (ADR-0136 amendment 10)
     await fresh(page, "/workspace/repair", "Message the repair assistant");
+    await expect(page.getByTestId("repair-start-example"), "a page with no repair stated").toBeVisible({ timeout: 60_000 });
+  },
+  repair: async (page) => {
+    await SETUPS["repair-new"](page);
+    await page.getByTestId("repair-start-example").click();
     await expect(page.getByTestId("repair-headline"), "the example repair worked by hand").toBeAttached({ timeout: 90_000 }); // under Details, hidden until opened
   },
   "repair-solved": async (page) => {
     await SETUPS.repair(page);
     await page.getByTestId("repair-solve-here").click();
-    await expect(page.getByTestId("repair-slice-short"), "the slice solved").toContainText("Solved slice:", { timeout: 240_000 });
+    await expect(page.getByTestId("repair-rows"), "the slice solved").toContainText("solved slice", { timeout: 240_000 });
   },
   "repair-bond": async (page) => { // the example repair solved, then its bond followed until it lets go, on its own button (ADR-0140)
     await SETUPS["repair-solved"](page);
@@ -143,7 +148,7 @@ export async function setUp(page: Page, which: BankPage): Promise<void> {
 export async function stillOn(page: Page, which: BankPage): Promise<boolean> {
   const path = new URL(page.url()).pathname.replace(/\/$/, "");
   const where: Record<string, string> = { start: "/workspace/fea", blank: "/workspace/fea", setup: "/workspace/fea", ready: "/workspace/fea", results: "/workspace/fea",
-    past: "/workspace/fea/view", wing: "/workspace/wing", "wing-caps": "/workspace/wing", repair: "/workspace/repair", "repair-solved": "/workspace/repair", "repair-external": "/workspace/repair",
+    past: "/workspace/fea/view", wing: "/workspace/wing", "wing-caps": "/workspace/wing", repair: "/workspace/repair", "repair-new": "/workspace/repair", "repair-solved": "/workspace/repair", "repair-external": "/workspace/repair",
     "repair-bond": "/workspace/repair", "cad-new": "/workspace/cad", cad: "/workspace/cad", "cad-wing": "/workspace/cad/wing",
     "cad-repair": "/workspace/cad/repair", "cad-repair-external": "/workspace/cad/repair" };
   if (where[which] && path !== where[which]) return false;
@@ -159,7 +164,8 @@ export async function stillOn(page: Page, which: BankPage): Promise<boolean> {
   if (["blank", "setup", "ready", "results", "past"].includes(which) && label !== "Message the coupon assistant") return false;
   if (which === "results") return page.getByTestId("results").isVisible();
   if (which === "past") return page.getByTestId("chat-past").isVisible();
-  if (which === "repair-solved") return (await page.getByTestId("repair-slice-short").textContent())?.includes("Solved slice:") ?? false;
+  if (which === "repair-new") return page.getByTestId("repair-start-example").isVisible();
+  if (which === "repair-solved") return (await page.getByTestId("repair-rows").textContent())?.includes("solved slice") ?? false;
   if (which === "repair-bond") return (await page.getByTestId("repair-bond-short").textContent({ timeout: 5_000 }).catch(() => null))?.includes("Bond followed:") ?? false;
   return true;
 }
