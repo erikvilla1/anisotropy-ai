@@ -1,5 +1,5 @@
 /** What the pages decide themselves in a practice problem's attempt (ADR-0212), with the pages' own code and no browser: where the
- * workspace's start box sends a statement (`routeWorkspace`, `namedDesignStarts`, `plateNeedsAPart`, `startsAPart`, `startWay`, `draftOutcome`, as `components/workspace/use-start.tsx`
+ * workspace's start box sends a statement (`routeWorkspace`, `namedDesignStarts`, `readsAsPlate`, `plateNeedsAPart`, `startsAPart`, `startWay`, `draftOutcome`, as `components/workspace/use-start.tsx`
  * reads them, the model reading and plates offered as on the site), where a message on the part's page goes (`readPartAsk`, and the
  * composer's `MAX_MESSAGE`), and, once a stage's plan is approved and its solve has ended, each
  * answer the page gives from the result (`partPlanAnswer`, as `components/workspace/part-plan.tsx` gives it) and what it reports to
@@ -12,6 +12,7 @@ import { partPlanAnswer } from "../lib/part-page";
 import { kindReports, kindViews, type PlanAnswer, readyToAnswer } from "../lib/plan-kinds";
 import { namedDesignStarts, plateNeedsAPart, startsAPart, startWay, statesSizes } from "../lib/part-start";
 import { planCount } from "../lib/plan-steps";
+import { readsAsPlate } from "../lib/reading";
 import { MAX_MESSAGE, type PartMap, type PartSolve, type Plan } from "../lib/studio-api";
 
 type Ask =
@@ -24,6 +25,7 @@ type Ask =
  * a first draft on a template's CAD page, a section opened, the three offered, and whether it starts a part. `named` is the name the
  * library's find says the words call a design by (`designNamed`); `namedDesign`, whether the statement is that design's part (ADR-0215);
  * `needsAPart`, whether a plate held or loaded at a point or a corner starts as a part on every deployment (ADR-0206 amendment 27);
+ * `readsAsPlate`, whether it is read into the plate's card before any way is taken (ADR-0233; ADR-0212 amendment 11);
  * `way`, the way the box takes (`startWay`) where the agents work in stages and the deployment says what `platesOnModel` and
  * `startOnModel` say (ADR-0206 amendments 16 and 33; ADR-0212 amendment 6). */
 function start(ask: Extract<Ask, { kind: "start" }>) {
@@ -33,6 +35,7 @@ function start(ask: Extract<Ask, { kind: "start" }>) {
   return { route: read.route, page: read.route === "draft" ? read.page : null, target: read.route === "workspace-open" ? read.target : null,
     startsAPart: startsAPart(ask.message, read), statesSizes: statesSizes(ask.message),
     namedDesign: namedDesignStarts(ask.message, ask.named ?? null, (words) => routeWorkspace(words, { modelReads: true, plates: true })),
+    readsAsPlate: readsAsPlate(ask.message, read),
     needsAPart: plateNeedsAPart(ask.message, read, { plates: true }),
     way: startWay(ask.message, read, { modelReads: true, staged: true, platesOnModel: ask.platesOnModel === true,
       startOnModel: ask.startOnModel === true, plates: true }),
