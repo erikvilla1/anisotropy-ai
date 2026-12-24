@@ -2239,6 +2239,106 @@
     "judge": "Decimals that hold a 10 inside, each as printed"
    },
    "source": "made up for ADR-0232, 2026-12-22"
+  },
+  {
+   "ask": "A laminate 450 mm long and 260 mm wide, [45/-45/0/90]s with each ply 0.2 mm thick and 0° along the length, is clamped on all four edges and carries an even pressure of 6 kPa on its top face. E1 = 135 GPa, E2 = 9 GPa, G12 = 4.8 GPa, v12 = 0.31. Find the deflection at the center. Is classical laminate theory good enough for a plate of these proportions, or does it leave something out that matters?",
+   "kind": "change",
+   "style": "plain",
+   "page": "workspace",
+   "route": "read",
+   "live": {
+    "reading": {
+     "size": {
+      "sides_mm": [
+       450,
+       260
+      ]
+     },
+     "layup": {
+      "plies": [
+       "45/-45/0/90/90/0/-45/45"
+      ]
+     },
+     "supports": {
+      "held": {
+       "all_edges": {
+        "deflection": "held",
+        "rotation": "held"
+       }
+      }
+     },
+     "loads": {
+      "are": [
+       {
+        "quantity": "pressure",
+        "si": 6000
+       }
+      ],
+      "count": 1
+     },
+     "units": {
+      "clean": true
+     },
+     "asks": {
+      "are": [
+       "deflection",
+       "reliability"
+      ]
+     }
+    },
+    "judge": "a deflection, and whether the theory can be trusted here as an ask of its own that names no value"
+   },
+   "source": "made up for ADR-0232 amendment 2, 2026-12-23"
+  },
+  {
+   "ask": "Clamped all round: 380 mm x 380 mm carbon/epoxy panel, [0/90]_2s, ply 0.18 mm, 0° along x. Uniform pressure 9 kPa. E1 = 135 GPa, E2 = 9 GPa, G12 = 4.8 GPa, v12 = 0.31. Report the largest deflection and state the error you would put on that number.",
+   "kind": "change",
+   "style": "jargon",
+   "page": "workspace",
+   "route": "read",
+   "live": {
+    "reading": {
+     "size": {
+      "sides_mm": [
+       380,
+       380
+      ]
+     },
+     "layup": {
+      "plies": [
+       "0/90/0/90/90/0/90/0"
+      ]
+     },
+     "supports": {
+      "held": {
+       "all_edges": {
+        "deflection": "held",
+        "rotation": "held"
+       }
+      }
+     },
+     "loads": {
+      "are": [
+       {
+        "quantity": "pressure",
+        "si": 9000
+       }
+      ],
+      "count": 1
+     },
+     "units": {
+      "clean": true
+     },
+     "asks": {
+      "are": [
+       "deflection",
+       "reliability"
+      ]
+     }
+    },
+    "judge": "a deflection, and the error to put on it, which asks how accurate the result is"
+   },
+   "source": "made up for ADR-0232 amendment 2, 2026-12-23"
   }
  ]
 }
