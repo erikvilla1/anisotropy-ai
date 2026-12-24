@@ -37,7 +37,7 @@ from anisotropy_engine.wing.shape_changes import _in_length, length_unit
 from anisotropy_engine.wing.changes import PARTS, PlyChange, change_wing, preview_change as preview_wing_change
 
 from . import new_plies, setup_tools, specialists, tool_list
-from .planner import (MAX_STEPS, NONE_SHOWN, Checked, Planned, Shown, _nullable, _question_reason, _quote_reason, _unread, answer_line, asked_back_reason, asked_unplanned, asks_for,
+from .planner import (MAX_STEPS, NONE_SHOWN, Checked, Planned, Shown, _nullable, _question_reason, _quote_reason, _unread, answer_line, asked_back_reason, asked_unplanned, asks_for, left_out,
                       no_step_reason, own_words, quotes_of, read_cases, run_leaves_out, said_back, settling, decimal_points, plan_with, shown_numbers, stray_numbers)
 from .proposals import _NUMBER, UNREAD_REASONS, line_load_unit, lost_sign, number_of, _plain, _squash, numbers_written, unit_named
 
@@ -647,12 +647,20 @@ def repair_schema() -> dict[str, Any]:
     return schema
 
 
+_DOTTED = re.compile(r"(?<=[A-Za-z])\.(?=\s*(?:$|[/*·,;:)\]-])|\s)")
+
+
+def undotted(text: str) -> str:
+    """Units without the full stop an abbreviation is written with ("0.09 in.", "500 lb./in."): the point of a number stays."""
+    return _DOTTED.sub("", text)
+
+
 def _unit(unit: Any, sentence: str) -> tuple[str | None, str | None]:
     """A unit as the step copies it, in the engine's spelling; or why it is not the sentence's."""
     if unit is None:
         return None, None
-    written = str(unit).strip()
-    if not written or _squash(written) not in _squash(sentence):
+    written = undotted(str(unit).strip())
+    if not written or _squash(written) not in _squash(undotted(sentence)):
         return None, f"the unit {unit} is not written in the sentence"
     named = _squash(written)  # "N/mm²" is MPa there
     return REPAIR_UNITS.get(named, written), None
@@ -668,7 +676,7 @@ def name_written(name: str, sentence: str) -> bool:
 
 def units_beside(sentence: str, number: Decimal) -> list[str | None]:
     """The unit the sentence writes right after each place it writes the number, None where it writes none."""
-    text = _plain(sentence)
+    text = _plain(undotted(sentence))
     found: list[str | None] = []
     for match in _NUMBER.finditer(text):
         value = number_of(match.group())
@@ -690,7 +698,7 @@ def _no_unit(value: Decimal, unit: str | None, sentence: str) -> str | None:
     """Why a value's unit is not the one the sentence writes with it: the value given with none where the sentence writes one everywhere
     (the engine would read it in the file's own unit), or given in a unit written beside another number ("the bondline 0.01 in and each step 10 mm"
     is no 0.01 mm; ADR-0144 amendment 31). A place that writes no unit beside the number says nothing: a range's end has its unit."""
-    text, meant = _plain(sentence), None if unit is None else _unit_meant(unit)
+    text, meant = _plain(undotted(sentence)), None if unit is None else _unit_meant(unit)
     if unit is not None and meant is None:
         return None
     beside = []
@@ -1138,6 +1146,8 @@ def check_repair_plan(raw: dict[str, Any], sentence: str, repair: dict[str, Any]
         quote = step["quote"].strip()
         if tool == "answer":
             reason = _question_reason(args.get("question"), own)
+            if reason and planned and left_out(quote):
+                continue
             if reason:
                 refuse(reason)
             elif not ran and not planned:
@@ -1202,7 +1212,7 @@ def check_repair_plan(raw: dict[str, Any], sentence: str, repair: dict[str, Any]
     # swept, solved or answered with no change while the sentence asks for one no step makes: as a wing's and a coupon's
     changing = [entry for entry in planned if entry[1] in REPAIR_CHANGES or entry[1] == "use_pick"]
     out.reasons += run_leaves_out(out.unread, ran=len(planned) > len(changing), changes=bool(changing), refused=bool(out.reasons))
-    left = None if out.reasons else asked_unplanned(own, quotes_of(steps), out.unread)  # as a coupon's (ADR-0144 amendment 31)
+    left = None if out.reasons else asked_unplanned(own, quotes_of(steps), out.unread, parts=True)  # as a coupon's (ADR-0144 amendment 31)
     if left:
         out.reasons.append(left)
     if len(planned) > MAX_STEPS:

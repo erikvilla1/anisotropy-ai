@@ -8,7 +8,7 @@ import { MAX_MESSAGE, approveJointPlan, askJointPlan, assistantInfo, compareJoin
 import { approvedOnward, currentStage, jointRequests, movesOn, noStages, type AgentRequest } from "@/lib/agent-requests";
 import { lastStopped } from "@/lib/worked-with";
 import { StageCard } from "./stage-card";
-import { JOINT_OPENED, jointAnswer, jointHelp, routeJointAsk, type JointQuestion, type JointSaid } from "@/lib/joint-chat";
+import { JOINT_OPENED, jointAnswer, middleToo, jointHelp, routeJointAsk, type JointQuestion, type JointSaid } from "@/lib/joint-chat";
 import { CHECK_ASK, checkNeeds, formOf, formSaid, JOINT_ASKS, JOINT_BEGIN, jointWorked, NO_JOINT, peaksAtEnd, STATE_IT, stillWorked, type JointForm, type JointWorked } from "@/lib/joint-card";
 import { compareAsked, offersOverlap, OVERLAP_ASK, type JointCompareAsk, type JointCompared } from "@/lib/joint-compare";
 import { JOINT_UNIT_LABELS, jointSent, type JointTable } from "@/lib/joint";
@@ -20,7 +20,7 @@ import { tabStorage } from "@/components/studio/project-context";
 import { flowBack, flowsBack, askedBack } from "@/lib/kept-plans";
 import { KeptEntryView, useKeptTalk, type KeptWordsEntry } from "./conversation";
 import { JointAnswerCard, type JointCardAnswer } from "./joint-answer-card";
-import { askAtPlace, JointCompareCard, JointPlanCard, JointTalkCard } from "./joint-plan";
+import { answerWithMiddle, askAtPlace, JointCompareCard, JointPlanCard, JointTalkCard } from "./joint-plan";
 import { Doing, explained, OldAnswer } from "./talk-parts";
 import { useJoint } from "./joint-context";
 import { useJointViews } from "./joint-views";
@@ -195,6 +195,14 @@ export function JointChat() {
       const form = formSaid(message), answers = [{ said, form, question: message }], worked = jointWorked(held);
       setEntries((list) => [...list, { id: nextId(), role: "user", text: message }]);
       const card = (prose: PlanAnswer["prose"]) => setEntries((list) => [...list, { id: nextId(), role: "card", answers, worked, prose }]);
+      if (ask.route === "joint-answer" && middleToo(ask.asks, message)) {
+        setPlacing("Working the joint out at its middle");
+        void answerWithMiddle(apiBaseUrl, live.current.joint, said, ask.asks, message).then((both) => {
+          setPlacing(null);
+          setEntries((list) => [...list, { id: nextId(), role: "card", answers: [{ said: both, form, question: message }], worked, prose: null }]);
+        });
+        return;
+      }
       if (form !== "explanation") { card(null); return; }
       setPlacing("Finding why");
       void explained(apiBaseUrl, message).then((prose) => { setPlacing(null); card(prose); });
@@ -354,7 +362,7 @@ export function JointChat() {
     if (!due || !answer || stale || working) return;
     setDue(null);
     void Promise.all(due.map(async (d): Promise<JointCardAnswer> => ({ form: d.form, question: d.question,
-      said: d.asks === "place" ? await askAtPlace(apiBaseUrl, answer.joint, d.question) : jointAnswer(d.asks, answer.report, d.question) }))).then((answers) =>
+      said: d.asks === "place" ? await askAtPlace(apiBaseUrl, answer.joint, d.question) : await answerWithMiddle(apiBaseUrl, answer.joint, jointAnswer(d.asks, answer.report, d.question), d.asks, d.question) }))).then((answers) =>
       setEntries((list) => [...list, { id: nextId(), role: "card", answers, worked: jointWorked(answer) }]));
   }, [due, answer, stale, working, apiBaseUrl]); // eslint-disable-line react-hooks/exhaustive-deps
   const again = (answers: JointCardAnswer[]) => setDue(answers.map((a) => ({ question: a.question, asks: a.said.asks, form: a.form })));

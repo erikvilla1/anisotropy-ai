@@ -7,7 +7,7 @@
 import { useEffect, useMemo, useRef, type ReactNode } from "react";
 import { analyzeJoint, checkJoint, compareJoint, readJointCheckAsk, reportJointPlanStep, StudioError } from "@/lib/studio-api";
 import { planCount, type StepView } from "@/lib/plan-steps";
-import { askedOf, jointAnswer, jointHelp, jointPlaceAnswer, withPlaceAsked, type JointQuestion, type JointSaid } from "@/lib/joint-chat";
+import { askedOf, jointAnswer, jointHelp, jointPlaceAnswer, middleToo, withMiddle, withPlaceAsked, type JointQuestion, type JointSaid } from "@/lib/joint-chat";
 import { besideOf, formOf, jointWorked, stillWorked } from "@/lib/joint-card";
 import { jointCompareView, readCompareAsk, type JointCompareAsk, type JointCompared } from "@/lib/joint-compare";
 import { jointCheckSaid, jointEmpty, type JointTable } from "@/lib/joint";
@@ -38,6 +38,11 @@ export async function askAtPlace(apiBaseUrl: string, joint: JointTable, question
   }
 }
 
+/** What a question asks for, with the bond's middle under it where it names that too (ADR-0184 amendment 37). */
+export async function answerWithMiddle(apiBaseUrl: string, joint: JointTable, said: JointSaid, asks: JointQuestion | undefined, question: string): Promise<JointSaid> {
+  return middleToo(asks, question) ? withMiddle(said, await askAtPlace(apiBaseUrl, joint, question)) : said;
+}
+
 type OnFlow = (update: (flow: KindFlow) => KindFlow) => void;
 const answered = (onFlow: OnFlow, n: number, given: PlanAnswer, more: Partial<KindFlow> = {}) => onFlow((f) => ({ ...f, ...more, answers: { ...f.answers, [n]: given } }));
 const RUNNING: PlanAnswer = { state: "running", heading: null, more: [], note: null };
@@ -59,7 +64,7 @@ function useJointPlan(flow: KindFlow, onFlow: OnFlow, talk: boolean, onEnded?: (
       return;
     }
     if (talk && plan.steps.every((s) => s.tool === "describe") && !flow.answers[0] && ready) {
-      const again = last && last.said.asks !== "outside" && last.said.asks !== "place" ? last : null, asks = again?.said.asks ?? "whole", question = again?.question ?? "";
+      const again = last && last.said.asks !== "outside" && last.said.asks !== "place" ? last : null, asks = again?.said.asks, question = again?.question ?? "";
       const said = jointAnswer(asks, answer.report, question), was = again && asks === "peak" && said.heading !== again.said.heading ? [`Before this change: ${again.said.heading.split(", at ")[0]}.`] : [];
       answered(onFlow, 0, { state: "done", heading: said.heading, more: [...said.lines, ...was], note: null, question, asks, form: again && again.form !== "explanation" ? again.form : "number" }, { worked: jointWorked(answer) });
       return;
@@ -85,6 +90,11 @@ function useJointPlan(flow: KindFlow, onFlow: OnFlow, talk: boolean, onEnded?: (
       if (talk && form === "explanation" && asks !== "outside") {
         answered(onFlow, step.n, RUNNING);
         void explained(apiBaseUrl, question).then((prose) => ended(said, prose));
+        continue;
+      }
+      if (middleToo(asks, question)) {
+        answered(onFlow, step.n, RUNNING);
+        void answerWithMiddle(apiBaseUrl, joint, said, asks, question).then(ended);
         continue;
       }
       ended(said);

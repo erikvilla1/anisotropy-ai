@@ -1132,3 +1132,82 @@ def test_a_stepped_joint_that_does_not_say_how_many_steps_it_has_is_asked_that_a
     counted = every_row(ask.replace("in steps", "in 3 steps"), said("steps.count", "3"))
     assert counted.ok, counted.reasons
     assert len(describe_joint({}, counted.steps[0]["change"]["stated"], True)["steps"]) == 3
+
+
+# ------------------------------------------------------------------------------------------- what can be answered is, and the rest is named (ADR-0144 amendment 36)
+
+PARTS_ASK = ("A single-step lap: two steel plates, 200 GPa and 2.5 mm thick each, are bonded over 30 mm. The adhesive is 0.15 mm thick with a shear modulus of 1.1 GPa and it yields at "
+             "32 MPa in shear. The pull is 260 N/mm. (a) What is the largest shear stress in the bond? (b) Apply 40 N/mm of bending at the edge and find the new peel. "
+             "(c) Analyze the plates' own bending for a pull of 410 N/mm")
+LAP = [said("units", "mm-MPa"), said("steps.count", "1"), said("adhesives.count", "1"), said("adherends.load_in.modulus", "200", "GPa"), said("adherends.load_out.modulus", "200", "GPa"),
+       said("steps.1.length", "30", "mm"), said("steps.1.load_in_thickness", "2.5", "mm"), said("steps.1.load_out_thickness", "2.5", "mm"), said("adhesives.1.thickness", "0.15", "mm"),
+       said("adhesives.1.shear_modulus", "1.1", "GPa"), said("adhesives.1.shear_strength", "32", "MPa"), said("applied.load", "260", "N/mm")]
+STATED = step("describe", PARTS_ASK.split(" (a)")[0], stated=LAP, whole=True)
+PEAK_ASKED = step("answer", "What is the largest shear stress in the bond?", question="What is the largest shear stress in the bond?")
+
+
+def planned(monkeypatch, *replies: dict, ask: str = PARTS_ASK, joint: dict | None = None):
+    given = iter(replies)
+    assistant = SimpleNamespace(plan=lambda view, schema, system=None: SimpleNamespace(raw=next(given), reason=None, writer="anthropic", model="scripted", usage=None))
+    monkeypatch.setattr("anisotropy_api.planner._billed", lambda calls, reading: reading)
+    return jp.make_joint_plan(assistant, ask, joint or {}, [])
+
+
+def test_a_part_no_step_plans_is_named_and_the_parts_before_it_are_answered(monkeypatch):
+    raw = plan(STATED, PEAK_ASKED)
+    first = jp.check_joint_plan(raw, PARTS_ASK, {})
+    assert not first.ok and "leaves out words that ask for a step" in first.reasons[0], "asked once more first"
+    made = planned(monkeypatch, raw, raw)
+    assert made.state == "proposed" and [s["tool"] for s in made.steps] == ["describe", "answer"]
+    assert [u["quote"] for u in made.unread if u["reason"] == "not_planned"] == ["Apply 40 N/mm of bending at the edge", "find the new peel", "Analyze the plates' own bending for a pull of 410 N/mm"]
+
+
+def test_what_sets_the_joint_up_before_anything_is_asked_is_never_left_out(monkeypatch):
+    ask = PARTS_ASK.split(" (b)")[0].replace("The pull is 260 N/mm.", "The pull is 260 N/mm. Apply 40 N/mm of shear too.")
+    raw = plan(step("describe", ask.split(" The pull")[0], stated=LAP, whole=True), PEAK_ASKED)
+    made = planned(monkeypatch, raw, raw, ask=ask)
+    assert made.state == "refused" and "Apply 40 N/mm of shear too" in made.reason
+
+
+@pytest.mark.parametrize("wrong", [
+    step("answer", "find the new peel", question="Will it say the peel is fine at 77 MPa?"),
+    step("compare", "find the new peel", question="What is the peel at 55 N/mm?"),
+    step("check", "find the new peel", stated=[said("solid.width", "25", "mm")])])
+def test_one_step_that_cannot_stand_costs_no_other_its_answer(monkeypatch, wrong):
+    raw = plan(STATED, PEAK_ASKED, wrong)
+    made = planned(monkeypatch, raw, raw)
+    assert made.state == "proposed" and [s["tool"] for s in made.steps] == ["describe", "answer"]
+    assert "find the new peel" in [u["quote"] for u in made.unread]
+    alone = planned(monkeypatch, plan(wrong), plan(wrong), joint=held())
+    assert alone.state != "proposed", "a plan with nothing left to answer is none"
+
+
+def test_a_long_question_back_is_asked_once_the_planner_has_had_its_second_try(monkeypatch):
+    long = "What are the overlap's length, the adhesive's thickness, its shear modulus and its shear strength, " * 2 + "and the load on the joint?"
+    assert 200 < len(long) < 500
+    assert not checked(plan(question=long)).ok
+    made = planned(monkeypatch, plan(question=long), plan(question=long))
+    assert made.state == "question" and made.question == long
+    assert planned(monkeypatch, plan(question=long * 3), plan(question=long * 3)).state == "refused"
+
+
+def test_one_step_and_one_adhesive_are_counts_the_sentence_need_not_write():
+    out = jp.check_joint_plan(plan(STATED, PEAK_ASKED), PARTS_ASK.split(" (b)")[0], {})
+    assert out.ok, out.reasons
+    ask = PARTS_ASK.split(" (b)")[0].replace("A single-step lap:", "A lap in steps:")
+    many = jp.check_joint_plan(plan(step("describe", ask.split(" (a)")[0], stated=LAP, whole=True), PEAK_ASKED), ask, {})
+    assert many.reasons == ["step 1: 1 is not a number the sentence writes; a value is copied as written and the tools convert it"]
+
+
+def test_a_unit_written_with_a_full_stop_is_that_unit():
+    ask = ("Two plates, 10 Msi, 0.08 in. and 0.063 in. thick, are bonded over 1.2 in. The film is 0.007 in. thick, G = 110 ksi. The pull is 900 lb./in. What is the largest shear stress?")
+    stated = [said("units", "psi"), said("adherends.load_in.modulus", "10", "Msi"), said("adherends.load_out.modulus", "10", "Msi"), said("steps.1.length", "1.2", "in."),
+              said("steps.1.load_in_thickness", "0.08", "in."), said("steps.1.load_out_thickness", "0.063", "in"), said("adhesives.1.thickness", "0.007", "in."),
+              said("adhesives.1.shear_modulus", "110", "ksi"), said("applied.load", "900", "lb./in.")]
+    asked = "What is the largest shear stress?"
+    out = jp.check_joint_plan(plan(step("describe", ask.split(" What")[0], stated=stated, whole=True), step("answer", asked, question=asked)), ask, {})
+    assert out.ok, out.reasons
+    table = describe_joint({}, out.steps[0]["change"]["stated"], True)
+    assert table["steps"] == [{"length": 1.2, "load_in_thickness": 0.08, "load_out_thickness": 0.063}] and table["applied"]["load"] == 900
+    wrong = [entry if entry["path"] != "steps.1.length" else said("steps.1.length", "1.2", "mm.") for entry in stated]
+    assert not jp.check_joint_plan(plan(step("describe", ask.split(" What")[0], stated=wrong, whole=True)), ask, {}).ok, "a unit the sentence does not write is still refused"

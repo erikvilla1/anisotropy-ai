@@ -24,7 +24,7 @@ from anisotropy_engine.joint import (AXIS_ENDS, ADHEREND_KEYS, ADHESIVE_KEYS, BO
 from anisotropy_engine.joint_compare import MAX_COMPARED, compare_joint, compared_kind
 from anisotropy_engine.units import UNIT_SYSTEMS, UNITS, to_si, units_of
 
-from .planner import MAX_STEPS, Checked, Planned, _nullable, _question_reason, _quote_reason, answer_line, asked_unplanned, asks_for, decimal_points, plan_with, quotes_of, settling, shown_numbers
+from .planner import MAX_STEPS, Checked, Planned, _nullable, _question_reason, _quote_reason, answer_line, asked_unplanned, asks_for, decimal_points, left_out, plan_with, quotes_of, settling, shown_numbers
 from .planner_kinds import REFUSALS, REPAIR_UNITS, _count, _no_unit, _number, _opened, _schema, _step, _unit, name_written, repair_digest
 from .proposals import _NUMBER as NUMBER, line_load_unit, number_of, unit_named
 from . import specialists, tool_list
@@ -341,6 +341,13 @@ def _row_whole(found: tuple[Any, Any, Any], entries: list[Any]) -> bool:
     return all(f"{table}.{index}.{key}" in paths for key in (("modulus",) if table == "adherends" else ("shear_modulus", "thickness")))
 
 
+def _one_of(path: str, entries: list[Any], sentence: str) -> bool:
+    """Whether a count of one is the sentence's though it writes no 1: it speaks of no steps, or adhesives, in the plural, and one row at most is stated."""
+    table = path.partition(".")[0]
+    rows = {str(entry.get("path")).split(".")[1] for entry in entries if isinstance(entry, dict) and str(entry.get("path")).startswith(f"{table}.")}
+    return table in ("steps", "adhesives") and rows <= {"count", "all", "1"} and not re.search(rf"\b{table}\b", sentence, re.I)
+
+
 def _written_word(path: str, written: str, kind: str, sentence: str) -> tuple[str, str | None]:
     """A layup, the side an adherend's plies end at, or a criterion as the engine takes it (amendment 29), or why it is not the sentence's."""
     if kind == "layup":
@@ -412,6 +419,9 @@ def _stated(entries: Any, sentence: str) -> tuple[list[dict[str, Any]], list[str
                 reasons.append(f"{path} {written!r} is not words the sentence writes")
             else:
                 out.append({"path": path, "value": written if kind == "units" else _name_only(written), "unit": None})
+            continue
+        if kind == "count" and written == "1" and unit is None and _one_of(path, entries, sentence):
+            out.append({"path": path, "value": 1, "unit": None})
             continue
         if kind == "count":
             count, reason = _parts(written, sentence) if path == "stations.divisions" else _count(written, sentence, path)
@@ -741,6 +751,8 @@ def check_joint_plan(raw: dict[str, Any], sentence: str, joint: dict[str, Any]) 
                 _question_reason(args.get("question"), sentence)
             if not reason and args.get("asks") not in JOINT_ASKS:
                 reason = f"an answer says what its question asks for: asks is one of {', '.join(JOINT_ASKS)}"
+            if reason and left_out(quote):
+                continue
             if reason:
                 refuse(reason)
             else:
@@ -750,6 +762,8 @@ def check_joint_plan(raw: dict[str, Any], sentence: str, joint: dict[str, Any]) 
             reason = _question_reason(args.get("question"), sentence)
             found, reasons = _compared(args, sentence)
             reasons = [*([reason] if reason else []), *reasons]
+            if reasons and left_out(quote):
+                continue
             for reason in reasons:
                 refuse(reason)
             if not reasons:
@@ -762,6 +776,8 @@ def check_joint_plan(raw: dict[str, Any], sentence: str, joint: dict[str, Any]) 
                 refuse("the joint is checked once, in one step")
             else:
                 found, reasons = _solid(args.get("stated"), sentence)
+                if reasons and left_out(quote):
+                    continue
                 for reason in reasons:
                     refuse(reason)
                 if not reasons:
@@ -782,7 +798,7 @@ def check_joint_plan(raw: dict[str, Any], sentence: str, joint: dict[str, Any]) 
         if not reasons:
             planned.append((index, tool, {"action": "describe", "stated": entries, "whole": whole}, quote))
 
-    left = None if out.reasons else asked_unplanned(sentence, quotes_of(steps), out.unread)  # as a coupon's (ADR-0144 amendment 31)
+    left = None if out.reasons else asked_unplanned(sentence, quotes_of(steps), out.unread, parts=True)  # as a coupon's (ADR-0144 amendment 31)
     if left:
         out.reasons.append(left)
     if len(planned) > MAX_STEPS:
@@ -794,6 +810,8 @@ def check_joint_plan(raw: dict[str, Any], sentence: str, joint: dict[str, Any]) 
     if not joint and planned and "describe" not in seen:  # a description that was refused has its own reason, and is not one that was never made
         out.reasons.append("no joint is stated yet, so there is no result to answer from: describe the one the sentence states, or ask for it")
         out.asking = asks_for(joint_missing({}))
+    if not planned and not out.reasons:
+        out.reasons.append("no step of the plan stands")
     if out.reasons:
         return out
 
@@ -808,6 +826,8 @@ def check_joint_plan(raw: dict[str, Any], sentence: str, joint: dict[str, Any]) 
             try:
                 line = _compare_line(typed[1], stands)
             except REFUSALS as exc:
+                if left_out(quote):
+                    continue
                 out.reasons.append(f"step {index}: {exc}")
                 return out
             kept.append(_step(0, "Solver", tool, line, quote=quote, question=typed[0], change=typed[1]))
@@ -816,6 +836,8 @@ def check_joint_plan(raw: dict[str, Any], sentence: str, joint: dict[str, Any]) 
             try:
                 change, line = _check_change(typed, stands)
             except (ValueError, KeyError, TypeError) as exc:
+                if left_out(quote):
+                    continue
                 out.reasons.append(f"step {index}: {exc}")
                 return out
             kept.append(_step(0, "Solver", tool, line, quote=quote, change=change))

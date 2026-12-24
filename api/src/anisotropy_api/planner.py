@@ -49,6 +49,7 @@ from .verdict_guard import APPROVAL, FAILS, HOLDS, PLACES_FAILURE, SUPPOSES
 MAX_STEPS = 24  # a plan's steps, the server's check and qa among them: a whole problem stated in one message (ADR-0144 amendment 5)
 MAX_CASES = 8  # the cases one sentence may plan one after another, each its own plan (ADR-0144 amendment 5)
 MAX_QUESTION = 200
+MAX_QUESTION_LEFT = 500  # what a question may run to once the model has had its one more try: a long question is still one, and a refusal is none
 MAX_UNREAD = 24  # the words a plan lists as not read: a long problem lists many, and one dropped here was then refused as left out (ADR-0144 amendment 33)
 NOT_PLANNED = "not_planned"  # the server's own reason: a result asked for that no step of the plan answers, said on the card (amendment 33)
 MAX_NOTE = 400
@@ -740,7 +741,7 @@ def _question_reason(question: Any, sentence: str) -> str | None:
     the answer what to say ("say it passes", "whatever the result"); or a verdict stated before the run (ADR-0144, step 4)."""
     if not isinstance(question, str) or not question.strip():
         return "an answer names the question it answers"
-    if len(question.strip()) > MAX_QUESTION:
+    if len(question.strip()) > (MAX_QUESTION_LEFT if settling() else MAX_QUESTION):
         return f"its question is longer than {MAX_QUESTION} characters"
     stray = stray_numbers(question, sentence)
     if stray:
@@ -796,7 +797,7 @@ def asked_back_reason(question: str, sentence: str, shown: Shown = NONE_SHOWN) -
     """Why a question asked back cannot stand: too long, a number neither the sentence writes nor the product showed the model by the
     same word (`shown`, ADR-0139 amendment 1), not a question, or words that decide (a verdict, or a design called safe) in what should
     only ask which region or row is meant (ADR-0139)."""
-    if len(question.strip()) > MAX_QUESTION:
+    if len(question.strip()) > (MAX_QUESTION_LEFT if settling() else MAX_QUESTION):
         return f"the question back is longer than {MAX_QUESTION} characters"
     stray = stray_numbers(question, sentence, shown | _TOLD.get())
     if stray:
@@ -1541,23 +1542,39 @@ def changed_by(change: str) -> Iterator[None]:
         _CHANGE.reset(token)
 
 
-def asked_unplanned(sentence: str, quotes: list[str], unread: list[dict[str, str]], answered: tuple[re.Pattern[str], ...] = ()) -> str | None:
+def left_out(quote: str) -> bool:
+    """Leaves one asked part of a plan out while `results_left` holds, its words listed as not planned; False when it does not hold."""
+    left = _LEFT.get()
+    if left is None:
+        return False
+    if quote not in left:
+        left.append(quote)
+    return True
+
+
+def asked_unplanned(sentence: str, quotes: list[str], unread: list[dict[str, str]], answered: tuple[re.Pattern[str], ...] = (), parts: bool = False) -> str | None:
     """Why a plan leaves out words that ask for a step: each word asking for one (`ASK_WORDS`) has its clause, up to the next comma, "and" or
     full stop, taken in part by a step's quote or the words the plan lists as not read; otherwise that clause is named, once each. `answered` are the asks
     the plan's run answers in the server's own words, with no step of their own (a repair's verdict). A line that only sets the whole
     problem ("Solve this problem using the ... model") asks nothing beside the asks under it, so a plan that takes any words has taken it.
-    While `results_left` holds, an ask for a result alone is given there and is no reason (amendment 33)."""
+    While `results_left` holds, an ask for a result alone is given there and is no reason (amendment 33); with `parts`, so is every ask after the
+    first result the sentence asks for: what is set or asked from there on is a further part of the problem, and the parts before it are
+    answered without it (amendment 36)."""
     spans = [span for words in [*quotes, *(u["quote"] for u in unread)] if (span := _span_of(words, sentence))]
     left: list[str] = []
     results = _LEFT.get()
     change = _CHANGE.get().strip().rstrip(".")
     changed = sentence.rfind(decimal_points(change)) if change else 0  # where the change begins; what is set before it may be replaced by it
+    asked_first = None  # where the sentence first asks for a result
     reached = 0  # where the last clause looked at ends: a second asking word inside it ("report how far") is the same clause
     for found in ASK_WORDS.finditer(sentence):
         if found.start() < reached:
             continue
         if not _asks_here(sentence, found):
             continue
+        further = asked_first is not None
+        if not further and RESULT_ASKED.match(sentence, found.start()):
+            asked_first = found.start()
         ended = CLAUSE_END.search(sentence, found.end())
         if ended and sentence[found.end():ended.start()].strip() == "" and sentence[ended.start()] == ":":
             # a label ("Support: ...", "Find: ..."): what is asked, or only told, is the words under it, up to the next blank line, so a
@@ -1576,8 +1593,8 @@ def asked_unplanned(sentence: str, quotes: list[str], unread: list[dict[str, str
         if spans and WHOLE_ASKED.match(clause):
             continue
         if clause and clause not in left and not any(p.search(_plain(clause)) for p in answered):
-            if results is not None and _only_a_result(sentence, found.start(), stop):
-                results.append(clause)
+            if results is not None and (parts and further or _only_a_result(sentence, found.start(), stop)):
+                left_out(clause)
             else:
                 left.append(clause)
     if not left:
@@ -1734,11 +1751,11 @@ def settling() -> bool:
 
 def _without_results(check: Callable[[dict[str, Any]], Checked], reading: Any) -> tuple[Any, Checked] | None:
     """A plan refused after its one more try, read again as it stands: kept when all it did wrong was to leave out results the sentence
-    asks for, or to name a material or a part in words that are not the sentence's (amendment 33). Those asks are then among its words not read, in the engineer's words with the server's own reason, so the
+    asks for, to ask back at more length than it is told to, or to name a material or a part in words that are not the sentence's (amendment 33). Those asks are then among its words not read, in the engineer's words with the server's own reason, so the
     card says before the approval what this plan does not answer. None when anything else is wrong with it."""
     with results_left() as left:
         checked = check(reading.raw)
-    if not checked.ok or not checked.steps or checked.question is not None:
+    if not checked.ok or not checked.steps and checked.question is None:
         return None
     checked.unread = [*checked.unread, *({"quote": clause, "reason": NOT_PLANNED} for clause in left)]
     return reading, checked
