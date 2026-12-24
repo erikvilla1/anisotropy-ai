@@ -34,6 +34,7 @@ import copy
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -515,7 +516,8 @@ class Attempt:
         plate's page cannot take it, or the card says that something asked is not answered there.
 
         A pick is the engineer's, who knows their problem: the one that builds the key's model, or the nearest to it. It is taken by
-        code, as on the site, so nothing of the key reaches the model, and the record lists each. Only a choice the card leaves open is
+        code, as on the site, so nothing of the key reaches the model, and the record lists each. A reading whose code breaks shows no
+        card, as on the site, and the record keeps the fault. Only a choice the card leaves open is
         picked: what the card assumes stands as the product's own reading, for the grade to find."""
         from anisotropy_api import statement_reader
 
@@ -530,11 +532,16 @@ class Attempt:
 
         while True:
             words = statement_reader.with_added(sentence, said)
-            made = self._read_statement(words)
-            change = made.steps[0]["change"] if made.steps else None
-            if made.state != "proposed" or change is None or change["reading"]["kind"] != "plate":
-                return without(f"no card was shown: {made.reason or 'it is about no plate'}")
-            picks, card, plate = self._picked(change["raw"], words)
+            try:
+                made = self._read_statement(words)
+                change = made.steps[0]["change"] if made.steps else None
+                if made.state != "proposed" or change is None or change["reading"]["kind"] != "plate":
+                    return without(f"no card was shown: {made.reason or 'it is about no plate'}")
+                picks, card, plate = self._picked(change["raw"], words)
+            except (Capture, OverBudget):
+                raise
+            except Exception as exc:  # the reading's code broke: the site's box goes on without its card (`readPlate` in `use-start.tsx`)
+                return without(f"no card was shown, since its reading broke: {exc.__class__.__name__}: {str(exc)[:200]}")
             shown.append({"added": list(said), "picks": picks, "needs": [n["words"] for n in card["needs"]], "cannot": card["cannot"],
                           "left": card["left"], "answers": card["answers"],
                           "fields": {name: {"state": f["state"], "lines": [line["text"] for line in f["lines"]], "flags": [g["words"] for g in f["flags"]]}
@@ -577,7 +584,7 @@ class Attempt:
             plate = None if made is None else self._as_part(made)
             built = {"map": None if plate is None else plate["map"], "setup": None if plate is None else plate["setup"],
                      "part": None if plate is None else plate["drawn"], "solve": {}}
-            faults = len(bank.build_faults(built, key, self.problem["key"]["answers"])[0])
+            faults = len(bank.build_faults(built, key, self.problem["key"]["answers"], exact=True)[0])
             rank = (not card["ready"], built["map"] is None, faults)
             if best is None or rank < best[0]:
                 best = (rank, picks, card, plate)
@@ -634,6 +641,7 @@ class Attempt:
                     return said["answer"]
                 if said["needs"] == "at":
                     ask["at"] = self.tools.plate_at(values, said["with"]["place"], said["with"]["quantity"])
+                    self._read_at(ask["at"], (ran["fields"].get("labels") or {}).get("length", "mm"))
                 elif said["needs"] == "request":
                     ask["request"] = read_request(self.assistant, said["with"], calls)
                 else:
@@ -642,6 +650,20 @@ class Attempt:
             spent = self._spent(calls)
             self.record["calls"] += spent[0]
             self.record["cost_usd"] = round(self.record["cost_usd"] + float(spent[1]), 4)
+
+    def _read_at(self, reading: dict[str, Any] | None, unit: str) -> None:
+        """The points a plate's value was read at, as the points a part's setup marks, for the grade of what was built: the plate's page
+        reads a place from the stored result, so it marks none. The plate and the panel stated from it share their axes."""
+        k = {"mm": 1.0, "cm": 10.0, "m": 1000.0, "in": 25.4}.get(unit)
+        wall = next((w["id"] for w in self.part["map"].get("walls") or []), None)
+        for answer in (reading or {}).get("answers") or []:
+            at = re.findall(r"\((-?[\d.]+(?:e-?\d+)?), (-?[\d.]+(?:e-?\d+)?)\)", answer.get("place") or "")
+            if not at or k is None or wall is None:
+                continue  # a place with no one point, such as the whole of a hole's edge
+            point = [float(at[-1][0]) * k, float(at[-1][1]) * k, 0.0]
+            marked = self.setup.setdefault("probes", [])
+            if all(p["at_mm"] != point for p in marked):
+                marked.append({"id": f"P{len(marked) + 1}", "wall": wall, "at_mm": point})
 
     def _start_read(self, sentence: str, named: str | None = None) -> dict[str, Any]:
         """The start box's reading of a statement (`practice-shown.ts`, `start`), with what the deployment says of the start."""

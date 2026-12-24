@@ -40,7 +40,7 @@ class Page:
 
     def __init__(self, reads: bool = True, ran: dict | None = None):
         self.reads, self.runs, self.asks = reads, [], []
-        self.ran = ran or {"state": "done", "message": "all values agree", "fields": {"summary": {"fpf": {"max_stress": {}, "tsai_hill": {}}}}, "explanation": None}
+        self.ran = ran or {"state": "done", "message": "all values agree", "fields": {"labels": {"length": "in"}, "summary": {"fpf": {"max_stress": {}, "tsai_hill": {}}}}, "explanation": None}
 
     def named(self, words):
         return None
@@ -53,21 +53,21 @@ class Page:
             self.asks.append(dict(ask))
             if "at" not in ask and ask["read"]:
                 return {"needs": "at", "with": ask["read"]}
-            return {"answer": {"state": "done", "heading": f"Said of {ask.get('at', 'the whole plate')}.", "more": [], "note": None}}
+            return {"answer": {"state": "done", "heading": f"Said of {ask['at']['quantity'] if 'at' in ask else 'the whole plate'}.", "more": [], "note": None}}
         return {"route": "draft", "page": "coupon", "readsAsPlate": self.reads, "namedDesign": False, "needsAPart": False, "way": "model"}
 
     def plate(self, values, part_map=None):
         return {"drawn": {"panel": "made up"}, "reasons": [], "left_out": [], "setup": None if part_map is None else {"supports": values["supports"]}}
 
     def draw(self, description):
-        return {"state": "drawn", "map": {"walls": []}, "file_base64": base64.b64encode(b"step").decode()}
+        return {"state": "drawn", "map": {"walls": [{"id": "W1"}]}, "file_base64": base64.b64encode(b"step").decode()}
 
     def run_plate(self, values):
         self.runs.append(values)
         return self.ran
 
     def plate_at(self, values, place, quantity):
-        return quantity
+        return {"quantity": quantity, "answers": [{"place": "the middle of the model, (4, 3) in"}, {"place": "the edge of Hole"}], "refused": None}
 
 
 def attempt_of(statement: str, page: Page, *readings, **problem):
@@ -102,7 +102,9 @@ def test_a_value_the_card_reads_at_a_place_is_read_from_the_plates_own_result():
     raw["places"] = [place("the centre", x="center", y="center")]
     statement = FULL.replace("Find the largest deflection", "Find the deflection at the centre")
     record = attempt_of(statement, page, raw).run()
-    assert page.asks[0]["read"]["quantity"] == "U3" and page.asks[1]["at"] == "U3" and record["answers"][0]["heading"] == "Said of U3."
+    assert page.asks[0]["read"]["quantity"] == "U3" and page.asks[1]["at"]["quantity"] == "U3" and record["answers"][0]["heading"] == "Said of U3."
+    assert [(p["wall"], p["at_mm"]) for p in record["built"]["setup"]["probes"]] == [("W1", [pytest.approx(101.6), pytest.approx(76.2), 0.0])], \
+        "the point read counts as one the setup marks, in mm, and a place with no one point does not"
 
 
 def test_a_plate_whose_run_fails_ends_there_with_its_reason():
@@ -124,7 +126,8 @@ def test_an_open_choice_is_picked_as_the_problems_owner_would_and_the_pick_is_re
     monkeypatch.setattr(run, "key_model", lambda problem, tools: {"slides": True})
     free = {}
 
-    def faults(built, key, answers):  # the key's edges slide: the setup holds nothing along them
+    def faults(built, key, answers, exact=False):  # the key's edges slide: the setup holds nothing along them
+        assert exact, "the pick is the one held as the key's solve holds it"
         held = sum(len(s["dofs"]) for s in built["setup"]["supports"] if s["region"].startswith("Edge-"))
         free[held] = built
         return [("supports", "held")] * held, None
@@ -148,6 +151,16 @@ def test_the_statement_is_opened_without_the_card_where_it_cannot_be_confirmed_o
         assert attempt._front_door(statement, replies) == statement, "the whole statement goes the way it went before the card"
         assert not page.runs and attempt.record["card"]["confirmed"] is False and why in attempt.record["card"]["why"]
         assert attempt.record["questions"] == [], "what the card left open is not asked of whoever opens the statement without it"
+
+
+def test_a_reading_whose_code_breaks_shows_no_card_and_the_statement_goes_on(monkeypatch):
+    def breaks(raw, words):
+        raise TypeError("no size to set up")
+
+    monkeypatch.setattr(run, "card_ways", breaks)
+    attempt = attempt_of(FULL, Page(), full())
+    assert attempt._front_door(FULL, []) == FULL, "the site's box catches the error and goes on without its card"
+    assert attempt.record["card"]["confirmed"] is False and "TypeError: no size to set up" in attempt.record["card"]["why"]
 
 
 def test_a_reply_the_card_did_not_settle_is_still_there_for_the_agents():

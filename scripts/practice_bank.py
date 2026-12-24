@@ -347,11 +347,12 @@ def _fibre_of(zero: list[float], angle: float) -> float:
 DEFAULT_MODES = {"frequencies": 6, "buckling": 4}  # `part_setup.DEFAULT_MODES`: the modes an analysis finds when the setup names none
 
 
-def _held_at(support: dict[str, Any], item: dict[str, Any] | None, part_map: dict[str, Any]) -> tuple[str, ...] | str:
+def _held_at(support: dict[str, Any], item: dict[str, Any] | None, part_map: dict[str, Any], tilt: bool = True) -> tuple[str, ...] | str:
     """The freedoms a support holds at one place, in the attempt's own axes (`part_setup.held_freedoms`); a simply supported straight
-    edge of a flat panel holds the normal, z, and its own line, x or y. A simply supported hole, or an edge of a part from a file, is
-    said in words: it is compared as it is written. One simply supported free in plane holds the normal and the turn along its own
-    line, ry along x or rx along y."""
+    edge of a flat panel holds the normal, z, its own line, x or y, and the turn along that line, ry along x or rx along y, since the
+    line is held through the thickness (ADR-0169 amendment 8); with `tilt` off that turn is left out, as `build_faults` allows. A simply
+    supported hole, or an edge of a part from a file, is said in words: it is compared as it is written. One simply supported free in
+    plane holds the normal and the turn."""
     holds = support.get("holds")
     if holds == "clamped":
         return FREEDOMS
@@ -368,9 +369,9 @@ def _held_at(support: dict[str, Any], item: dict[str, Any] | None, part_map: dic
         x, y = item["centre_mm"][0], item["centre_mm"][1]
         reach = SHARE * max(x1 - x0, y1 - y0)
         if min(abs(y - y0), abs(y - y1)) <= reach:
-            return ("z", "ry") if free else ("x", "z")
+            return ("z", "ry") if free else ("x", "z", "ry") if tilt else ("x", "z")
         if min(abs(x - x0), abs(x - x1)) <= reach:
-            return ("z", "rx") if free else ("y", "z")
+            return ("z", "rx") if free else ("y", "z", "rx") if tilt else ("y", "z")
     return str(holds)
 
 
@@ -396,11 +397,12 @@ def bending_only(setup: dict[str, Any]) -> bool:
     return True
 
 
-def model_reading(part_map: dict[str, Any], setup: dict[str, Any], lay: Lay, key_map: dict[str, Any], bending: bool = False) -> dict[str, Any]:
+def model_reading(part_map: dict[str, Any], setup: dict[str, Any], lay: Lay, key_map: dict[str, Any], bending: bool = False,
+                  tilt: bool = True) -> dict[str, Any]:
     """A setup on its map read in the key's geometry, laid by `lay`: each wall's plies (constants, fibre direction, thickness, from the
     key's bottom face up), what each edge or hole of the key's map is held in (its out-of-plane freedoms alone with `bending`), the loads
     by kind and place with their totals, the criterion and the analysis, and the points read. Places are the key's ids, found as the
-    key's edge or hole whose middle is nearest the attempt's laid; a place with none near is said so."""
+    key's edge or hole whose middle is nearest the attempt's laid; a place with none near is said so. `tilt`: see `_held_at`."""
     (k0, k1) = _box(key_map)
     reach = max(1.0, SHARE * max(k1[k] - k0[k] for k in range(3)))
 
@@ -454,7 +456,7 @@ def model_reading(part_map: dict[str, Any], setup: dict[str, Any], lay: Lay, key
     for support in setup.get("supports") or []:
         moves = lay.vector([float(v) for v in support["moves_mm"]]) if support.get("moves_mm") else None
         for entry in support.get("on") or []:
-            how = _held_at(support, item_of(entry) if "piece" not in entry else None, part_map)
+            how = _held_at(support, item_of(entry) if "piece" not in entry else None, part_map, tilt)
             if not isinstance(how, str):
                 how = tuple(sorted({lay.freedom(f) for f in how} & set(OUT_OF_PLANE if bending else FREEDOMS), key=FREEDOMS.index))
                 if not how:
@@ -610,29 +612,34 @@ def solve_faults(got: dict[str, Any] | None, want: dict[str, Any]) -> list[tuple
     return out
 
 
-def build_faults(got: dict[str, Any], key: dict[str, Any], answers: list[str] | None = None) -> tuple[list[tuple[str, str]], Lay | None]:
+def build_faults(got: dict[str, Any], key: dict[str, Any], answers: list[str] | None = None, exact: bool = False) -> tuple[list[tuple[str, str]], Lay | None]:
     """The model built against the key's, on the way of laying the parts and the key's setup (its own, or one its `same_as` names as
     the same problem) that leave fewest differences: `got` and `key` each hold `map`, `setup` and, for a drawn part, `part` (the
     description); `got` also `solve`, the plan's solve step (mesh_study, sweep); `key` also `same_as`, those other setups with their
     places named. Where `answers` leave the loads' size free (`size_is_free`), the loads are compared in proportion. The way chosen is
-    returned, for the report to read the failing ply on the key's numbering."""
+    returned, for the report to read the failing ply on the key's numbering.
+
+    Whether a simply supported edge can turn along its own line is a choice engineers make both ways, and the answers are held to the
+    key's numbers either way, so either is the key's model; with `exact` it is compared as the solve holds it, to tell the two apart."""
     if got.get("map") is None:
         return [("part", "no part was drawn or brought in")], None
     candidates = lays(got["map"], key["map"])
     if not candidates:
         return part_faults(got.get("part"), key["part"], IDENTITY) or [("part", "the part drawn is not the key's")], None
     proportional = size_is_free(answers)
+    tilts = (True,) if exact else (True, False)
     wants = []
     for setup in [key["setup"], *(key.get("same_as") or [])]:
         bending = _flat(key["map"]) and bending_only(setup)
-        wants.append((bending, model_reading(key["map"], setup, IDENTITY, key["map"], bending)))
+        wants += [(bending, model_reading(key["map"], setup, IDENTITY, key["map"], bending, tilt)) for tilt in tilts]
     best: tuple[list[tuple[str, str]], Lay] | None = None
     for lay in candidates:
         drawn = part_faults(got.get("part"), key["part"], lay) if key.get("part") is not None else []
         for bending, want in wants:
-            faults = drawn + reading_faults(model_reading(got["map"], got["setup"], lay, key["map"], bending), want, proportional)
-            if best is None or len(faults) < len(best[0]):
-                best = (faults, lay)
+            for tilt in tilts:
+                faults = drawn + reading_faults(model_reading(got["map"], got["setup"], lay, key["map"], bending, tilt), want, proportional)
+                if best is None or len(faults) < len(best[0]):
+                    best = (faults, lay)
     faults, lay = best
     return faults + solve_faults(got.get("solve"), key.get("solve") or {}), lay
 

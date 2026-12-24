@@ -187,3 +187,17 @@
 **What the score does not cover.** The page's drawing of the plate and its pictures. Scores before and after this amendment are not comparable for a problem that goes to the card.
 
 **Evidence.** `api/tests/test_practice_run_card.py`, on a made-up plate: a card with nothing open is confirmed, run once and answered with no agent asked; a value the card reads at a place is read from the plate's own result; a run that fails ends there with its reason; a missing ply thickness is settled by the reply; an open choice is picked and recorded; a statement the card cannot answer whole, or that is about no plate, goes on as before with its replies; the plate's values are stated as a part. The fields a run keeps without its arrays gave the same checks, trust answer and answers as the whole file, compared on one real run of 2026-12-24. No evidence yet from a paid run.
+
+## Amendment 12, 2026-12-24 (the card's picks, a reading that breaks and a point read are scored as on the site; not yet confirmed by the founder)
+
+**Context.** The first scored run through the plate's card (amendment 11) marked down two problems for what the run itself did, not the product.
+- A statement that says "simply supported" is asked on its card whether the edges can slide along themselves. The run picks the answer that builds the key's model, and it picked the wrong one: the comparison left out the turn along the edge that the key's own solve holds (ADR-0169 amendment 8). The two answers differ by about 2 % in deflection, more than the 1 % an answer is held to.
+- A statement whose reading broke in code ended there. The site's box catches the error and goes on without the card.
+- The plate's page reads a place from the stored result and marks no point on its model, so a value it did read at the asked place was scored as a point not read.
+
+**Decision.**
+- A simply supported edge is compared with the turn it is held in. For the grade, an edge that leaves that turn free is still the key's: engineers state it both ways, and the numbers decide. For a pick, the two are told apart (`build_faults`, `exact`), since the problem's owner knows which one they mean.
+- A reading whose code breaks shows no card, and the statement goes on as on the site. The record keeps the error, so the fault is reported and not hidden.
+- A point the plate's page read a value at counts as a point the setup marks.
+
+**Checked.** The same plate solved with each answer to the card's question: with the edges held along themselves the lowest strength ratio is the key's to 0.1 %, and with them free it is 1.5 % lower. Tests: `test_practice_bank.py`, `test_practice_run_card.py`.
