@@ -41,17 +41,19 @@ export function RepairCadWorkspace({ apiBaseUrl }: { apiBaseUrl: string }) {
     <ConversationProvider apiBaseUrl={apiBaseUrl} kind="repair" legacy={legacyRepair} begins={() => draftWaits(tabStorage(), "repair")}>
       <RepairProvider apiBaseUrl={apiBaseUrl}>
         <RepairCadProvider>
-          <RepairCadColumns />
+          <RepairCadColumns apiBaseUrl={apiBaseUrl} />
         </RepairCadProvider>
       </RepairProvider>
     </ConversationProvider>
   );
 }
 
-function RepairCadColumns() {
+function RepairCadColumns({ apiBaseUrl }: { apiBaseUrl: string }) {
+  const { id, href } = useConversation();
   const { repair, setValue } = useRepair();
   return (
     <CanvasShell
+      views={{ here: "cad", fea: href(REPAIR_HREF), current: id, apiBaseUrl }}
       keepTree
       kind={`${workspace("cad").title} · Patch repair`}
       title={<input type="text" aria-label="Repair name" value={typeof repair.title === "string" ? repair.title : ""} placeholder="Untitled repair" onChange={(e) => setValue("title", e.target.value)} data-testid="project-name" />}

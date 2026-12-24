@@ -73,3 +73,41 @@ Option 3.
   server says is not this person's is never shown from a browser's copy.
 - Checked against the API run locally behind its sign-in check, two accounts and two browsers: `api/tests/two_accounts.py` with
   `CONVERSATIONS_LIVE=1` and `tests/browser/conversation.spec.ts`, 2 passed.
+
+## Amendment 1, 2026-12-23 (a project's page keeps its talk under the project's id, and two copies of a talk alone are joined; not yet confirmed by the founder)
+
+**Context.** The decision refuses a save on an older copy and merges nothing, because two sizes of one joint cannot both stand. A project's
+conversation holds no values, and one project is often open in two windows, its FEA page and its CAD page.
+
+**Decision.**
+- The coupon's and the plate's, the laminate's, the wing's and the part's chats, their CAD pages and the FEA start keep their talk with
+  the project they show (`ProjectTalk`). The project opened again, here or on another computer, opens with what was said.
+- Two copies of such a talk are joined by entry: what the server has first, then what only this page has. Nothing said is lost and
+  nothing is asked. A joint's or a patch's conversation is still refused and set aside.
+- On these pages a message comes back as a message, and a plan or a staged request comes back with its buttons only while it waits for the
+  engineer. Everything else comes back in the words it showed: its run and its results belong to the project, which has its own.
+- What a page says of itself (a greeting, the question for the next row) is not kept.
+- A wing asked about is kept as a project though none of its values was changed, so that its talk has a place.
+- A part deleted takes its talk along, on the server and in the browser.
+
+**Evidence.** `tests/conversation.test.ts` (two windows' words kept as one; what waits comes back); `tests/browser/conversation.spec.ts`
+(a coupon, a laminate and a wing, and the wing's CAD page going on with the same talk).
+
+## Amendment 2, 2026-12-23 (a conversation about no work yet is kept, and goes on as the conversation of the work it opens; step 2 of the chat-first workspace, "Approve all five steps")
+
+**Context.** With ADR-0124 amendment 4 a talk begins before there is any work, and a message of it opens some.
+
+**Options.** (1) Keep the opening talk as a conversation of its own beside the work's. Rejected: one talk would stand twice in the list, and
+the work would open without what led to it. (2) Change the conversation's kind on the server. Rejected: a joint's and a patch's rows must hold
+values and a project's must have the project's id, so a kind that changes breaks what the table is held to. (3) Hand the talk to the work's
+conversation and delete the opening one once the work's holds it. Chosen.
+
+**Decision.**
+- The kind `chat` holds what was said and no values (migration 0041). A chat with values is refused, as a project's is.
+- When a message opens some work, what was said before it is handed to the work's page through this tab, joined to that page's conversation
+  in the order it was said, and the opening conversation is deleted only after the work's one is kept in this browser.
+- A page opened without a conversation in its address starts a new chat; earlier ones are opened from the list.
+- The list shows the account's conversations with those this browser has not sent yet, and follows what the open page keeps.
+- Going back past migration 0041 is refused while any chat is kept, so that none is deleted by it.
+
+**Evidence.** `tests/conversation.test.ts`, `tests/browser/opening.spec.ts` and `api/tests/test_conversations.py`.

@@ -110,7 +110,7 @@ export type WorkspaceAsk =
   | { route: "workspace-open"; target: WorkTarget } // a section or a kind of work, opened with the message (a patch repair is FEA's)
   | { route: "workspace-pick" }; // it names no section: the three are offered
 
-/** Who takes a sentence typed in the start box: `components/workspace/chooser.tsx` answers by the route this returns. */
+/** Who takes a sentence typed in the start box: `components/workspace/use-start.tsx` answers by the route this returns. */
 export function routeWorkspace(text: string, opts: { modelReads: boolean; plates: boolean }): WorkspaceAsk {
   const page = opts.modelReads ? draftPart(text, opts.plates) : null;
   if (page) return { route: "draft", page };

@@ -1,5 +1,5 @@
 /** What the pages decide themselves in a practice problem's attempt (ADR-0212), with the pages' own code and no browser: where the
- * workspace's start box sends a statement (`routeWorkspace`, `namedDesignStarts`, `plateNeedsAPart`, `startsAPart`, `startWay`, `draftOutcome`, as `components/workspace/chooser.tsx`
+ * workspace's start box sends a statement (`routeWorkspace`, `namedDesignStarts`, `plateNeedsAPart`, `startsAPart`, `startWay`, `draftOutcome`, as `components/workspace/use-start.tsx`
  * reads them, the model reading and plates offered as on the site), where a message on the part's page goes (`readPartAsk`, and the
  * composer's `MAX_MESSAGE`), and, once a stage's plan is approved and its solve has ended, each
  * answer the page gives from the result (`partPlanAnswer`, as `components/workspace/part-plan.tsx` gives it) and what it reports to
@@ -20,7 +20,7 @@ type Ask =
   | { kind: "route"; message: string; asking: boolean }
   | { kind: "plan"; plan: Plan; map: PartMap; solve: PartSolve | null; solveProblem: string | null };
 
-/** The start box's first reading of a statement, as `start()` in the chooser reads it on the site (a model reads, plates are offered):
+/** The start box's first reading of a statement, as `start()` of the opening chat reads it on the site (a model reads, plates are offered):
  * a first draft on a template's CAD page, a section opened, the three offered, and whether it starts a part. `named` is the name the
  * library's find says the words call a design by (`designNamed`); `namedDesign`, whether the statement is that design's part (ADR-0215);
  * `needsAPart`, whether a plate held or loaded at a point or a corner starts as a part on every deployment (ADR-0206 amendment 27);

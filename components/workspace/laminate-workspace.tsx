@@ -5,6 +5,7 @@ import { LaminateProvider, useLaminate } from "@/components/studio/laminate-cont
 import { LaminateChat } from "@/components/studio/laminate-chat";
 import { projectTitle } from "@/lib/project-store";
 import { workspace } from "@/lib/workspaces";
+import { ProjectTalk } from "./conversation";
 import { LaminateRail } from "./laminate-rail";
 import { LaminateStage } from "./laminate-stage";
 import { WorkspaceShell } from "./shell";
@@ -25,14 +26,14 @@ export function LaminateWorkspace({ apiBaseUrl }: { apiBaseUrl: string }) {
 }
 
 function LaminateColumns({ onBack, onSwitch }: { onBack: () => void; onSwitch: (target: WorkTarget, carried: string) => void }) {
-  const { project, rename } = useLaminate();
+  const { apiBaseUrl, project, rename } = useLaminate();
   return (
     <WorkspaceShell
       kind={workspace("laminate").title}
       title={<input type="text" aria-label="Project name" value={project.name} placeholder={projectTitle(project)} onChange={(e) => rename(e.target.value)} data-testid="project-name" />}
       rail={<LaminateRail />}
       stage={<LaminateStage />}
-      assistant={<LaminateChat onBack={onBack} onSwitch={onSwitch} />}
+      assistant={<ProjectTalk apiBaseUrl={apiBaseUrl} kind="laminate" id={project.id}><LaminateChat onBack={onBack} onSwitch={onSwitch} /></ProjectTalk>}
     />
   );
 }

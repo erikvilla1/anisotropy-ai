@@ -17,13 +17,18 @@ import { blankForm } from "@/lib/studio-form";
 import { canCarry, putHandoff } from "@/lib/handoff";
 import { JOINT_HREF } from "@/lib/workspaces";
 import { carriedTo, TARGET_TITLES } from "@/lib/work-intent";
+import { askedBack, planWaits, requestWaits } from "@/lib/kept-plans";
+import { inThisView } from "@/lib/work-view";
 import { tabStorage } from "@/components/studio/project-context";
 import { goTo } from "./go-to";
+import { KeptEntryView, useKeptTalk, type KeptWordsEntry } from "./conversation";
 import { usePart } from "./part-context";
 import { PartPlanCard } from "./part-plan";
 import { StageCard } from "./stage-card";
 
 type Entry =
+  /** said before the part was opened again (ADR-0235), in the words it had */
+  | KeptWordsEntry
   /** a message sent; `pages` when it was answered from our pages rather than planned */
   | { id: number; role: "user"; text: string; pages?: true }
   /** a sentence planned by the API (ADR-0171), its card and where it stands */
@@ -37,6 +42,9 @@ type Entry =
   | { id: number; role: "problem"; title: string; text: string }
   /** the CAD agent's own checks of the part's shape that stand against it, said as a warning when the file is read (ADR-0208 amendment 2) */
   | { id: number; role: "checks"; heading: string; lines: string[]; note: string };
+
+/** Whether an entry comes back as it was: a message, or a plan or a request still waiting. */
+const goesOn = (e: Entry): boolean => e.role === "user" || (e.role === "plan" && planWaits(e.flow)) || (e.role === "request" && requestWaits(e.request, e.flows));
 
 const capital = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
 const NO_PLANS = "Plans are not available on this page right now, so nothing was changed.";
@@ -110,6 +118,11 @@ export function PartChat() {
     const model = modelToName(request, live.current.kept_as, !!live.current.map);
     return model ? { ...held(), project: model } : held();
   };
+  const talk = useKeptTalk<Entry>("part", entries, setEntries, { nextId, restore: (e) => (goesOn(e) ? e : null), words: (e) => !goesOn(e),
+    onRestored: (back) => {
+      planAsking.current = askedBack(back) ?? planAsking.current;
+      for (const e of back) if (e.role === "request" && movesOn(e.request)) void drive(e.id, e.request);
+    } });
   // a new part starts a new conversation: the plans before were of another part. The part a request's own first stage drew is that
   // request's part: its conversation stays, and its later stages are asked for on the map just read
   useEffect(() => {
@@ -175,7 +188,7 @@ export function PartChat() {
       return;
     }
     // a bonded joint goes as the start box and the FEA start send one (ADR-0184 amendment 3): its words left for the joint's assistant
-    if (page === "joint") { putHandoff(tabStorage(), carriedTo("joint", ask)); router.push(JOINT_HREF); return; }
+    if (page === "joint") { putHandoff(tabStorage(), carriedTo("joint", ask)); router.push(inThisView(JOINT_HREF, window.location.search)); return; }
     goTo(page, carriedTo(page, ask, couponReads), router.push);
   }
 
@@ -495,7 +508,7 @@ export function PartChat() {
   return (
     <div className="studio-panel wing-assistant part-assistant" data-testid="part-assistant">
       <h3>Part assistant</h3>
-      <div className="wing-chat part-chat" data-testid="part-chat">
+      <div className="wing-chat part-chat" data-testid="part-chat" ref={talk}>
         <div className="wing-chat-scroll" aria-live="polite" aria-relevant="additions">
           {map ? (
             <div className="chat-assistant" data-testid="part-read">
@@ -539,10 +552,10 @@ export function PartChat() {
           ) : <p className="studio-muted" data-testid="part-chat-empty">{stages
             ? "Bring a part as a STEP file, or describe it with its sizes, then tell me what to do with it."
             : "Bring a part as a STEP file, then tell me what to do with it."}</p>}
-          {entries.map((e) => e.role === "user"
-            ? <div className="chat-user" key={e.id} ref={e.id === lastAsked ? newest : undefined}>{e.text}</div>
+          {entries.map((e) => e.role === "kept" ? <KeptEntryView key={e.id} kept={e.kept} /> : e.role === "user"
+            ? <div className="chat-user" key={e.id} data-entry={e.id} ref={e.id === lastAsked ? newest : undefined}>{e.text}</div>
             : (
-              <div className="chat-assistant" key={e.id} data-testid="part-chat-answer" data-kind={e.role}>
+              <div className="chat-assistant" key={e.id} data-entry={e.id} data-testid="part-chat-answer" data-kind={e.role}>
                 <span className="message-avatar" aria-hidden="true"><MessagesSquare size={15} /></span>
                 <div>
                   {e.role === "request" ? (

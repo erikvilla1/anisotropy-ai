@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  beginWith, bringLegacy, ConversationKeeper, copies, COPIES_KEPT, firstWords, fitted, lastOf, newCopy, NOT_NOW, NOT_YOURS, openConversation, readCopy, saidIn, SAVE_MS, sendLeftovers,
-  SET_ASIDE, setLast, StoreError, writeCopy, type ConversationCopy, type ConversationRead, type ConversationStore, type KeptEntry, type KeptState, type StorageLike, type StoreFault, type Where,
+  beginWith, bringLegacy, ConversationKeeper, copies, COPIES_KEPT, firstWords, fitted, goOn, handTalk, joined, lastOf, newCopy, NOT_NOW, NOT_YOURS, openConversation, openTalk, readCopy, saidIn, SAVE_MS, sendLeftovers,
+  SET_ASIDE, setLast, StoreError, takeTalk, writeCopy, type ConversationCopy, type ConversationRead, type ConversationStore, type KeptEntry, type KeptState, type StorageLike, type StoreFault, type Where,
 } from "../lib/conversation";
-import { askedBack, closedWhileApproved, flowBack } from "../lib/kept-plans";
+import { askedBack, closedWhileApproved, flowBack, planWaits, requestWaits } from "../lib/kept-plans";
+import type { AgentRequest } from "../lib/agent-requests";
 import type { KindFlow } from "../lib/plan-kinds";
 
 /** Conversations as the API keeps them (api/tests/test_conversations.py holds the API to the same): one person's, a save on an older
@@ -14,7 +15,7 @@ class Server {
   fault: StoreFault | null = null;
   puts = 0;
   store: ConversationStore = {
-    list: async (kind) => { this.check(); return [...this.rows.values()].filter((r) => r.kind === kind).sort((a, b) => b.updated_at.localeCompare(a.updated_at)); },
+    list: async (kind) => { this.check(); return [...this.rows.values()].filter((r) => !kind || r.kind === kind).sort((a, b) => b.updated_at.localeCompare(a.updated_at)); },
     get: async (id) => { this.check(); const row = this.rows.get(id); if (!row) throw new StoreError("gone"); return structuredClone(row); },
     put: async (copy) => {
       this.puts += 1;
@@ -154,6 +155,25 @@ test("a conversation the server does not give is never shown from this browser's
   assert.equal(readCopy(here, id), null);
 });
 
+test("a project's talk has the project's id, and what two windows say in it is kept as one", async () => {
+  const server = new Server(), here = new Box(), there = new Box();
+  const a = where(server, here, "a"), b = where(server, there, "b");
+  const one = keeperOf((await openTalk("p1", "wing", a)).copy, a), two = keeperOf((await openTalk("p1", "wing", b)).copy, b);
+  assert.equal(one.keeper.copy.id, "p1");
+  one.keeper.keepTalk([user("from a", "e1")]);
+  await settled();
+  two.keeper.keepTalk([user("from b", "e2")]); // on a copy older than a's
+  await settled(); await settled();
+  const words = () => (server.rows.get("p1")!.content.entries as KeptEntry[]).map((e) => e.id);
+  assert.deepEqual([words(), two.states.at(-1)], [["e1", "e2"], "account"]);
+  two.keeper.keepTalk([user("from b", "e2"), user("more", "e3")]); // the page shows its own; the other's stays
+  await settled();
+  assert.deepEqual(words(), ["e1", "e2", "e3"]);
+  one.keeper.end(); two.keeper.end();
+  assert.deepEqual((await openTalk("p1", "wing", where(server, here, "c"))).copy.entries.map((e) => e.id), ["e1", "e2", "e3"]);
+  assert.deepEqual(joined([user("old", "e1")], [user("new", "e1"), user("x", "e4")]).map((e) => e.said[0]), [{ kind: "text", text: "new" }, { kind: "text", text: "x" }]);
+});
+
 test("while the server keeps no records the conversation is kept in the browser, and one with no room says so", async () => {
   const server = new Server();
   server.fault = "off";
@@ -231,6 +251,15 @@ test("a plan goes on as it stood: an answer being worked is worked again, and an
   assert.equal(askedBack([{ role: "plan", flow }, { role: "assistant" }]), null);
 });
 
+test("on a project's page a plan or a request comes back with its buttons only while it waits for the engineer", () => {
+  assert.ok(planWaits({ stage: "proposed", plan: { state: "proposed" } }) && planWaits({ stage: "proposed", plan: { state: "question" } }));
+  assert.ok(!planWaits({ stage: "approved", plan: { state: "approved" } }) && !planWaits({ stage: "proposed", plan: { state: "refused" } }));
+  const waiting = { state: "waiting", stages: [{ n: 1, state: "waiting", onlyReads: false }] } as unknown as AgentRequest;
+  assert.ok(requestWaits(waiting, { 1: { stage: "proposed" } }));
+  assert.ok(!requestWaits(waiting, { 1: { stage: "approved" } }), "its run is the project's to follow");
+  assert.ok(!requestWaits({ ...waiting, state: "done" } as unknown as AgentRequest, {}));
+});
+
 test("an entry's words are read as headings, lines, items and rows, without its buttons and drawings", () => {
   type Made = { nodeType: number; textContent: string; tagName?: string; childNodes: Made[]; children?: Made[]; classList: { contains(c: string): boolean };
     getAttribute(name: string): string | null; querySelector(q: string): Made | null };
@@ -252,4 +281,43 @@ test("an entry's words are read as headings, lines, items and rows, without its 
     { kind: "heading", text: "Largest shear 29.3 MPa" }, { kind: "text", text: "At both ends, 123." }, { kind: "item", text: "FEA Solve the joint" },
     { kind: "text", text: "Details" }, { kind: "row", cells: ["Step 1", "22.66 MPa"] }, { kind: "text", text: "\\tau = G\\gamma" },
   ]);
+});
+
+test("what was said in the opening chat goes on in the work it opened, once and on that page alone", async () => {
+  const server = new Server(), storage = new Box(), tab = new Box(), at = where(server, storage);
+  const opening: ConversationCopy = { ...newCopy("chat", at.writer, () => "opening"), entries: [user("why do laps peel?")], name: "why do laps peel?" };
+  writeCopy(storage, opening); setLast(storage, "chat", "opening");
+  await server.store.put(opening, false);
+
+  handTalk(tab, { from: "opening", to: "/workspace/joint/?view=chat", entries: opening.entries });
+  const handed = takeTalk(tab, "/workspace/joint");
+  assert.ok(handed);
+  assert.equal(takeTalk(tab, "/workspace/joint"), null, "it is taken once");
+
+  const joint: ConversationCopy = { ...newCopy("joint", at.writer, () => "joint-1"), entries: [{ ...user("set up a joint", "e2"), at: "2026-12-23T00:01:00Z" }] };
+  const on = goOn({ copy: joint, where: "new", notice: null }, handed, at);
+  assert.deepEqual(on.copy.entries.map((e) => e.id), ["e1", "e2"], "in the order it was said");
+  assert.equal(on.copy.name, "why do laps peel?");
+  assert.equal(on.copy.unsent, true);
+  assert.equal(readCopy(storage, "opening"), null, "the opening conversation is this one now");
+  assert.equal(lastOf(storage, "chat"), null);
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.equal(server.rows.has("opening"), false);
+});
+
+test("a talk left for another page is let go, and one with nothing said is not left at all", () => {
+  const tab = new Box();
+  handTalk(tab, { from: "opening", to: "/workspace/repair", entries: [user("a patch")] });
+  assert.equal(takeTalk(tab, "/workspace/joint"), null);
+  assert.equal(takeTalk(tab, "/workspace/repair"), null);
+  handTalk(tab, { from: null, to: "/workspace/repair", entries: [] });
+  assert.equal(tab.length, 0);
+  tab.setItem("anisotropy-talk-handed", "{not json");
+  assert.equal(takeTalk(tab, "/workspace/repair"), null);
+});
+
+test("where this browser has no room for the longer talk, both conversations stay as they were", () => {
+  const server = new Server(), full = new Box(1), at = where(server, full);
+  const found = { copy: newCopy("joint", at.writer, () => "joint-1"), where: "new" as const, notice: null };
+  assert.equal(goOn(found, { from: "opening", to: "/workspace/joint", entries: [user("a joint")] }, at), found);
 });

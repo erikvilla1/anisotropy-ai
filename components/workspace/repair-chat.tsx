@@ -33,7 +33,7 @@ import { heldOf, pliesUnderWay, useRepair } from "./repair-context";
 import { RepairPlanCard } from "./repair-plan";
 import { StageCard } from "./stage-card";
 import { Outcome, Sweep, type Worked } from "./repair-sweep";
-import { showPanel } from "./panels/step-panel";
+import { openPanel, showPanel } from "./panels/step-panel";
 
 const PANEL_TITLES: Record<string, string> = {
   "repair-laminate": "Laminate", "repair-damage": "the steps", "repair-patch": "Patch", "repair-cover": "Cover plies", "repair-adhesive": "Adhesive", "repair-loads": "Panel and load",
@@ -597,7 +597,7 @@ function Answer({ entry, stale, current, onApply, onDismiss, onUndo, onPick, onS
         {said.offer === "bond" ? <button type="button" className="studio-button" onClick={onFollow} data-testid="repair-chat-bond">Follow the bond</button> : null}
         {said.offer === "plies" ? <button type="button" className="studio-button" onClick={onCarry} data-testid="repair-chat-plies">Carry the repair</button> : null}
         {said.offer === "report" ? <Link className="studio-button" href={href(`${REPAIR_HREF}/report`)} target="_blank" rel="noopener">Open the report</Link> : null}
-        {said.panel ? <button type="button" className="studio-text-button" onClick={() => showPanel(said.panel!)}>Open {PANEL_TITLES[said.panel] ?? "the step"}</button> : null}
+        {said.panel ? <button type="button" className="studio-text-button" onClick={() => openPanel(said.panel!)}>Open {PANEL_TITLES[said.panel] ?? "the step"}</button> : null}
       </div>
     </>
   );

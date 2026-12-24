@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { test, expect, type Page, type Route } from "@playwright/test";
+import { openedInChat } from "./views";
 import { bannedIn } from "../../lib/studio-copy";
 
 /** The repair's page and its report (ADR-0135), with the API played from the engine's and the solver's own answers to the two examples
@@ -832,7 +833,7 @@ test("words typed in the start box reach the repair's chat through the FEA start
     const box = page.getByRole("textbox", { name: "What do you want to work on?" });
     await box.fill(typed);
     await box.press("Enter");
-    await expect(page).toHaveURL(/\/workspace\/repair\/?(?:\?c=[^&]*)?$/);
+    await openedInChat(page, "repair");
     const chat = page.getByTestId("repair-chat");
     await expect(chat.locator(".chat-user").first()).toHaveText(typed); // the words came with it
     const answer = chat.getByTestId("repair-chat-answer").first();

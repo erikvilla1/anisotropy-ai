@@ -1,8 +1,8 @@
 "use client";
 
-import { feaKind, workspace } from "@/lib/workspaces";
+import { feaKind, REPAIR_CAD_HREF, workspace } from "@/lib/workspaces";
 import { CanvasShell } from "./canvas-shell";
-import { ConversationProvider, useKeptWords } from "./conversation";
+import { ConversationProvider, useConversation, useKeptWords } from "./conversation";
 import { ModelMarksProvider } from "./model-mark";
 import { RepairAssistant } from "./repair-assistant";
 import { legacyRepair, RepairProvider, useRepair } from "./repair-context";
@@ -18,18 +18,20 @@ export function RepairWorkspace({ apiBaseUrl }: { apiBaseUrl: string }) {
       <RepairProvider apiBaseUrl={apiBaseUrl}>
         {/* one selection shared by the chat and the 3D model (results plan, slice 5; ADR-0159) */}
         <ModelMarksProvider>
-          <RepairColumns />
+          <RepairColumns apiBaseUrl={apiBaseUrl} />
         </ModelMarksProvider>
       </RepairProvider>
     </ConversationProvider>
   );
 }
 
-function RepairColumns() {
+function RepairColumns({ apiBaseUrl }: { apiBaseUrl: string }) {
+  const { id, href } = useConversation();
   const { repair, setValue, answer } = useRepair();
   return (
     // worked on every change, as the wing is: its steps stay open beside the drawings on a wide screen
     <CanvasShell
+      views={{ here: "fea", cad: href(REPAIR_CAD_HREF), current: id, apiBaseUrl }}
       results={answer !== null}
       keepTree
       kind={`${workspace("fea").title} · ${feaKind("repair").title}`}

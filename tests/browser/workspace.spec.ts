@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { test, expect } from "@playwright/test";
+import { openedInChat } from "./views";
 import { printed } from "../../lib/studio-colors";
 import { HANDOFF_KEY } from "../../lib/handoff";
 import { newProject, PROJECTS_KEY } from "../../lib/project-store";
@@ -64,15 +65,15 @@ test("a model kept on the server is listed with the projects, what it holds coun
   await page.goto("/workspace");
   const row = page.getByTestId("workspace-projects").locator(`[data-project="${id}"]`);
   await expect(row).toHaveAttribute("data-kind", "model");
-  await expect(row.locator("td").nth(0)).toHaveText("bracket.step");
-  await expect(row.locator("td").nth(1)).toHaveText("FEA · Part");
-  await expect(row.locator("td").nth(2)).toHaveText("2 layups, 1 support, 0 loads");
+  await expect(row.locator(".wk-item-name")).toHaveText("bracket.step");
+  await expect(row.locator("small")).toHaveText("Part");
+  await expect(row.locator(".wk-item-about")).toHaveText("2 layups, 1 support, 0 loads");
   await expect(page.getByTestId("workspace-projects")).toContainText("From the server"); // the other kinds' projects stay listed
   // waited for as the click is made: the part's page takes the id out of its address again when the project cannot be opened
-  await Promise.all([page.waitForURL(new RegExp(`/workspace/part/?\\?project=${id}$`)), row.getByRole("button", { name: "Open" }).click()]);
+  await Promise.all([page.waitForURL(new RegExp(`/workspace/part/?\\?view=chat&project=${id}$`)), row.getByTestId("workspace-open").click()]);
 });
 
-test("the workspace opens on the start box, the three sections as small links and the projects, the server's among them, and FEA opens blank in three columns (ADR-0062, ADR-0124, ADR-0227)", async ({ page }) => {
+test("the workspace opens on the start box, the three sections as small links and the projects on the left, the server's among them, and FEA opens blank in three columns (ADR-0062, ADR-0124, ADR-0227)", async ({ page }) => {
   const store: Record<string, Record<string, unknown>> = {};
   await quietApi(page, store);
   await page.goto("/workspace");
@@ -81,13 +82,9 @@ test("the workspace opens on the start box, the three sections as small links an
   await expect(tiles.locator("[data-workspace]")).toHaveText(["FEA", "CAD", "Laminate"]); // the founder's order; each section's one name
   await expect(tiles.locator("[data-workspace=cad]")).toHaveAttribute("title", /^Make the part from a template/); // built, no longer planned (ADR-0149)
   await expect(tiles.locator("[data-workspace=cad]")).not.toHaveAttribute("data-planned", "true");
-  // the approved start screen (ADR-0227): a strip to bring a file, and the agents who work on a project
-  await expect(page.getByTestId("workspace-file")).toContainText("Bring a file");
-  await expect(page.getByTestId("workspace-part")).toHaveText("STEP part");
-  await expect(page.getByTestId("workspace-agents").locator("li")).toHaveText(["CAD", "Composite", "Layup", "FEA", "Optimization", "Repair", "Verification", "Report"]);
+  await expect(page.getByTestId("workspace-part")).toHaveText("Bring a part (STEP)"); // the clip beside the box
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("What do you want to work on?");
   await expect(page.getByRole("textbox", { name: "What do you want to work on?" })).toBeVisible();
-  await expect(page.getByTestId("projects-source")).toHaveText("Saved to your account and in this browser.");
   await expect(page.getByTestId("workspace-projects")).toHaveAttribute("data-source", "server"); // the list is the browser's merged with the server's (part 6)
   await expect(page.getByTestId("workspace-projects")).toContainText("From the server"); // a project this browser never held
   await tiles.locator("[data-workspace=fea]").click();
@@ -121,8 +118,8 @@ test("the workspace opens on the start box, the three sections as small links an
   await page.getByRole("link", { name: "All projects" }).click(); // the project is kept in this browser, under its name
   await expect(page).toHaveURL(/\/workspace\/?$/);
   await expect(page.getByTestId("workspace-projects")).toContainText("OHT study");
-  await page.getByTestId("workspace-projects").getByRole("button", { name: "Open" }).first().click();
-  await expect(page).toHaveURL(/\/workspace\/fea\/?$/);
+  await page.getByTestId("workspace-projects").getByTestId("workspace-open").first().click();
+  await openedInChat(page, "fea");
   await expect(page.getByTestId("project-name")).toHaveValue("OHT study");
 
   await page.getByRole("link", { name: "All projects" }).click(); // a laminate project is kept beside it and opens its own workspace (part 5)
@@ -135,17 +132,17 @@ test("the workspace opens on the start box, the three sections as small links an
   await page.getByLabel("Stated in", { exact: true }).selectOption("mm-MPa"); // on the panel, named by its visible label (WCAG 2.5.3): the assistant moves on
   await expect(page.getByTestId("ws-assistant").getByTestId("chat-question")).toHaveAttribute("data-step", "material");
   await page.getByRole("link", { name: "All projects" }).click();
-  const rows = page.getByTestId("workspace-projects").locator("tbody tr");
+  const rows = page.getByTestId("workspace-projects").locator("li");
   await expect(rows).toHaveCount(3); // the laminate, the coupon, and the server's
   await expect(rows.first()).toHaveAttribute("data-kind", "laminate");
   await expect(rows.first()).toContainText("ABD check");
   await expect(rows.nth(2)).toContainText("From the server");
   await expect(rows.nth(2)).toContainText("Unnotched compression: not offered yet"); // kept and listed, not offered (ADR-0089)
-  await expect(rows.first().locator("td").nth(1)).toHaveText("Laminate");
-  await expect(rows.nth(1).locator("td").nth(1)).toHaveText("FEA · Coupon test");
+  await expect(rows.first().locator("small")).toHaveText("Laminate");
+  await expect(rows.nth(1).locator("small")).toHaveText("Coupon");
   await expect.poll(() => Object.values(store).some((p) => p.name === "ABD check" && p.kind === "laminate"), { timeout: 10_000 }).toBe(true);
-  await rows.nth(1).getByRole("button", { name: "Open" }).click(); // the coupon project, untouched
-  await expect(page).toHaveURL(/\/workspace\/fea\/?$/);
+  await rows.nth(1).getByTestId("workspace-open").click(); // the coupon project, untouched
+  await openedInChat(page, "fea");
   await expect(page.getByTestId("project-name")).toHaveValue("OHT study");
 });
 
@@ -189,15 +186,15 @@ test("your analyses lists the finished runs with their answers, and one opens ag
   await page.goto("/workspace");
   const list = page.getByTestId("workspace-analyses");
   await expect(list).toHaveAttribute("data-state", "listed");
-  const rows = list.locator("tbody tr");
+  const rows = list.locator("li");
   await expect(rows).toHaveCount(2); // the two finished runs, newest first; the stopped one has nothing to open
   await expect(rows.first()).toContainText("IM7-UNT-L1");
   await expect(rows.first().getByTestId("analysis-answer")).toHaveText(`Holds at ${printed(verdict.factor)} × the applied load`);
   await expect(rows.first()).toContainText(`ply ${first.ply} (${first.angle}°) · Tsai-Hill · gauge section`);
   await expect(rows.nth(1)).toContainText("IM7-UNT-L2");
-  await expect(rows.nth(1).getByTestId("analysis-answer")).toHaveText("–"); // a run from before the answer was kept says none, never a guess
+  await expect(rows.nth(1).getByTestId("analysis-answer")).toHaveCount(0); // a run from before the answer was kept says none, never a guess
 
-  await rows.first().getByRole("button", { name: "Open" }).click();
+  await rows.first().getByRole("button").click();
   await expect(page).toHaveURL(/\/workspace\/fea\/?$/); // no id in the address: the run to open passes through this tab's storage
   await expect(page.getByTestId("past-banner")).toContainText("Past run of IM7-UNT-L1");
   await expect(page.getByTestId("past-banner")).toContainText("Shown as it was solved.");
@@ -264,11 +261,11 @@ test("the start box opens the section a message asks for, with the message, and 
   const pick = page.getByTestId("workspace-pick");
   await expect(pick.locator("[data-workspace]")).toHaveText(["FEA", "CAD", "Laminate"]);
   await box.fill("I want to test an IM7/8552 unnotched tension coupon");
-  await expect(pick).toHaveCount(0); // a new message: the question goes
   await box.press("Enter");
-  await expect(page).toHaveURL(/\/workspace\/fea\/?$/);
+  await openedInChat(page, "fea");
   const chat = page.getByTestId("coupon-chat");
-  await expect(chat.locator(".chat-user")).toHaveText(["I want to test an IM7/8552 unnotched tension coupon"]); // the message heads the talk, once
+  await expect(chat.locator(".chat-user")).toHaveText(["hello there", "I want to test an IM7/8552 unnotched tension coupon"]); // the same talk goes on there, each message once
+  await expect(chat).toContainText("Which section should take this?"); // what was asked, in its words: its buttons were answered
   await expect(chat.getByTestId("chat-set-up")).toBeVisible();
   await expect(chat.locator(".chat-understood").last()).toContainText("IM7 / 8552"); // and is read, as it says more than the kind
 
@@ -343,7 +340,8 @@ test("FEA answers a question before anything is set up, and is set up as a coupo
   await expect(page.getByTestId("ws-rail").getByTestId("tension-screen")).toBeVisible(); // set up in place: same project, same name
   await expect(page.getByTestId("project-name")).toHaveValue("Coupons for the class");
   const chat = page.getByTestId("coupon-chat");
-  await expect(chat.locator(".chat-user").first()).toHaveText("I want to test some coupons");
+  await expect(chat.locator(".chat-user").first()).toHaveText("What is a mesh convergence study?"); // the talk goes on in the project it set up (ADR-0235)
+  await expect(chat.locator(".chat-user").filter({ hasText: "I want to test some coupons" })).toHaveCount(1); // once
   await expect(chat.getByTestId("chat-set-up")).toBeVisible();
   await expect(chat.getByTestId("chat-question")).toHaveAttribute("data-step", "material"); // the message said no more, so it is not read again
   await expect.poll(() => Object.values(store).find((p) => p.name === "Coupons for the class")?.content, { timeout: 10_000 })
@@ -398,9 +396,9 @@ test("a switch to another section goes at once from an empty project and asks fi
   await expect(page.getByTestId("laminate-chat").locator(".chat-user").first()).toHaveText("let's do a hand calc of [0/90]s instead"); // carried
   await expect(page.getByTestId("chat-switch")).toHaveCount(0);
   await page.getByRole("link", { name: "All projects" }).click();
-  await expect(page.getByTestId("workspace-projects").locator("tbody tr[data-kind=fea]").first()).toContainText("im7-8552"); // kept as it was, its material by the library's id
+  await expect(page.getByTestId("workspace-projects").locator("li[data-kind=fea]").first()).toContainText("im7-8552"); // kept as it was, its material by the library's id
 
-  await page.getByTestId("workspace-projects").locator("tbody tr[data-kind=laminate]").first().getByRole("button", { name: "Open" }).click();
+  await page.getByTestId("workspace-projects").locator("li[data-kind=laminate]").first().getByTestId("workspace-open").click();
   await laminate.fill("I want to test some coupons"); // the laminate holds nothing of the engineer's yet: FEA opens at once
   await laminate.press("Enter");
   await expect(page).toHaveURL(/\/workspace\/fea\/?$/);
@@ -1362,8 +1360,8 @@ async function appliedWhileAway(page: import("@playwright/test").Page, behindMs:
   const kept = () => page.evaluate((key) => (JSON.parse(window.localStorage.getItem("anisotropy.projects.v1") ?? "[]") as { id: string; form: Record<string, string> }[])
     .find((p) => p.id === key)?.form.length, id);
   await expect.poll(kept, { timeout: 15_000 }).toBe("300"); // before the third review's fix it stayed 250
-  await page.getByTestId("workspace-projects").locator("tbody tr", { hasText: "Panel from a file" }).getByRole("button", { name: "Open" }).click();
-  await expect(page).toHaveURL(/\/workspace\/fea\/?$/);
+  await page.getByTestId("workspace-projects").locator("li", { hasText: "Panel from a file" }).getByTestId("workspace-open").click();
+  await openedInChat(page, "fea");
   await expect(page.getByTestId("project-name")).toHaveValue("Panel from a file");
   await page.getByTestId("panel-geometry").evaluate((panel) => { (panel as HTMLDetailsElement).open = true; });
   await expect(page.locator("#studio-length")).toHaveValue("300");
@@ -1489,11 +1487,11 @@ test("a projects list read by the service before a CAD file's sizes were applied
   await expect.poll(() => state.answered, { timeout: 15_000 }).toBe(true);
   await expect.poll(browserCopy, { timeout: 15_000 }).toEqual({ test: "plate", length: "300" }); // Apply's answer, in this browser
   releaseList();
-  await expect(page.getByTestId("projects-source")).toHaveText("Saved to your account and in this browser.", { timeout: 15_000 });
+  await expect(page.getByTestId("workspace-projects")).toHaveAttribute("data-source", "server", { timeout: 15_000 });
   await page.waitForTimeout(1_000); // the list's answer is drawn, and stored as it is drawn
   expect(await browserCopy()).toEqual({ test: "plate", length: "300" }); // before the fourth review's fix the list put 250 back
-  await page.getByTestId("workspace-projects").locator("tbody tr", { hasText: "Panel from a file" }).getByRole("button", { name: "Open" }).click();
-  await expect(page).toHaveURL(/\/workspace\/fea\/?$/);
+  await page.getByTestId("workspace-projects").locator("li", { hasText: "Panel from a file" }).getByTestId("workspace-open").click();
+  await openedInChat(page, "fea");
   await page.getByTestId("panel-geometry").evaluate((panel) => { (panel as HTMLDetailsElement).open = true; });
   await expect(page.locator("#studio-length")).toHaveValue("300");
   await page.waitForTimeout(3_000); // the page keeps the project on the service a moment after it opens

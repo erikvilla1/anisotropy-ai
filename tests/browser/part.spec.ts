@@ -742,7 +742,7 @@ test("a solve on a setup not ready is asked back with what was read listed above
   expect(asked.approvals).toHaveLength(0);
 });
 
-test("the chooser and the FEA import both offer the one entry, Bring a part (STEP), and a file that is not STEP is refused before it is sent", async ({ page }) => {
+test("the opening chat and the FEA import both offer the one entry, Bring a part (STEP), and a file that is not STEP is refused before it is sent", async ({ page }) => {
   const asked = await api(page, WING, [], planner("part-approve"));
   await page.goto("/workspace");
   await page.getByTestId("workspace-part").click();

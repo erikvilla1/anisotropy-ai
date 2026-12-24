@@ -7,12 +7,14 @@ import { changeFails, FAILS_NEXT, shownHeading } from "@/lib/cad-change";
 import { cadAnswer, cadExamples, routeCadAsk, type CadSaid } from "@/lib/cad-chat";
 import { applicable, judgedWords, type ShapePreview } from "@/lib/cad-shape";
 import { takeDraft, type Draft } from "@/lib/draft";
+import { KeptEntryView, useKeptTalk, type KeptWordsEntry } from "./conversation";
 import { putHandoff, takeHandoff } from "@/lib/handoff";
 import { applyMessage } from "@/lib/studio-chat";
 import { blankForm, PLATE_TEST } from "@/lib/studio-form";
 import { besidesFea, saysMore } from "@/lib/work-intent";
 import { JOINT_HREF, REPAIR_CAD_HREF, WING_CAD_HREF, workspace } from "@/lib/workspaces";
 import { MAX_MESSAGE } from "@/lib/studio-api";
+import { inThisView } from "@/lib/work-view";
 import { tabStorage, useProject } from "@/components/studio/project-context";
 import { goTo } from "./go-to";
 import { useCad } from "./cad-context";
@@ -23,7 +25,7 @@ const RUN = /\b(run|solve)\b/i;
 /** What the coupon's FEA chat reads as rows of its setup (a material, a layup, a load), as the start screen judges it. */
 const couponReads = (text: string): boolean => applyMessage({ ...blankForm(), date: "" }, text).understood.length > 0;
 
-type Entry = { id: number; role: "user"; text: string } | { id: number; role: "assistant"; title?: string; body: ReactNode; testid?: string };
+type Entry = { id: number; role: "user"; text: string } | { id: number; role: "assistant"; title?: string; body: ReactNode; testid?: string } | KeptWordsEntry;
 
 /** Why the part could not be read, as an answer: its first sentence the heading, the rest under it. */
 function firstSentence(words: string): [string, string] {
@@ -49,6 +51,8 @@ export function CadChat() {
   latest.current = cad;
   const add = (entry: Omit<Extract<Entry, { role: "assistant" }>, "id"> | Omit<Extract<Entry, { role: "user" }>, "id">) =>
     setEntries((list) => [...list, { ...entry, id: nextId.current++ } as Entry]);
+  const talk = useKeptTalk<Entry>("cad", entries, setEntries, { nextId: () => nextId.current++, restore: (e) => (e.role === "user" ? e : null), words: (e) => e.role !== "user",
+    skip: (e) => e.role === "assistant" && e.testid === "cad-hello" });
   const reply = (title: string, body: ReactNode = null, testid = "cad-reply") => add({ role: "assistant", title, body, testid });
   const blank = project.analysis === "none";
 
@@ -135,7 +139,7 @@ export function CadChat() {
         // a patch repair too (ADR-0157): the repair this browser keeps, the one the repair's FEA page holds
         if (ask.target === "repair") { router.push(REPAIR_CAD_HREF); return; }
         // a bonded joint is worked on its own FEA page, with the sentence when it says more than the kind (ADR-0184 amendment 3)
-        if (ask.target === "joint") { putHandoff(tabStorage(), { prompt: saysMore(text) ? text : "" }); router.push(JOINT_HREF); return; }
+        if (ask.target === "joint") { putHandoff(tabStorage(), { prompt: saysMore(text) ? text : "" }); router.push(inThisView(JOINT_HREF, window.location.search)); return; }
         goTo(ask.target, { prompt: text }, router.push);
         return;
       case "cad-change": {
@@ -175,11 +179,11 @@ export function CadChat() {
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
-    <section className="chat-pane" aria-label="CAD assistant" data-testid="cad-chat">
+    <section className="chat-pane" aria-label="CAD assistant" data-testid="cad-chat" ref={talk}>
       <div className="chat-pane-top"><span><span className="status-dot" /> CAD assistant</span></div>
       <div className="chat-scroll" aria-live="polite" aria-relevant="additions">
-        {entries.map((e) => e.role === "user" ? <div className="chat-user" key={e.id}>{e.text}</div> : (
-          <div className="chat-assistant" key={e.id} data-testid={e.testid}>
+        {entries.map((e) => e.role === "kept" ? <KeptEntryView key={e.id} kept={e.kept} /> : e.role === "user" ? <div className="chat-user" key={e.id} data-entry={e.id}>{e.text}</div> : (
+          <div className="chat-assistant" key={e.id} data-entry={e.id} data-testid={e.testid}>
             <span className="message-avatar" aria-hidden="true"><MessagesSquare size={15} /></span>
             <div>{e.title ? <h4>{e.title}</h4> : null}{e.body}</div>
           </div>

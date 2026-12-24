@@ -198,8 +198,8 @@ class ProjectRow(Base):
 
 
 # What a conversation is about (ADR-0235, migration 0040): a bonded joint or a patch repair, whose values it holds itself, or a project of
-# one of the kinds above, whose id it shares and whose values the project holds.
-CONVERSATION_KINDS = ("joint", "repair", *PROJECT_KINDS)
+# one of the kinds above, whose id it shares and whose values the project holds; or the opening chat's, about no work yet (migration 0041).
+CONVERSATION_KINDS = ("chat", "joint", "repair", *PROJECT_KINDS)
 
 
 class ConversationRow(Base):
