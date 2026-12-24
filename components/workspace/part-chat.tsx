@@ -25,6 +25,7 @@ import { KeptEntryView, useKeptTalk, type KeptWordsEntry } from "./conversation"
 import { usePart } from "./part-context";
 import { PartPlanCard } from "./part-plan";
 import { StageCard } from "./stage-card";
+import { useEarlyWords } from "@/components/use-early-words";
 
 type Entry =
   /** said before the part was opened again (ADR-0235), in the words it had */
@@ -68,6 +69,7 @@ export function PartChat() {
     propose(flows.filter((f) => f.stage === "proposed" || f.stage === "approving").map((f) => f.plan));
   }, [entries, propose]);
   const composer = useRef<HTMLTextAreaElement>(null);
+  useEarlyWords(composer, setInput);
   const planAsking = useRef<string | null>(null); // the sentence a plan's question back belongs to
   const [stages, setStages] = useState(false); // the API works a sentence as stages of agents (ADR-0191)
   const stagesOff = useRef(false); // requests are not worked as stages here after all: a sentence is planned as before

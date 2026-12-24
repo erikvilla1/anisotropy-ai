@@ -518,3 +518,36 @@ def test_a_free_end_that_droops_is_read_at_the_tip():
     out = _cantilever("skin-panel-surface", "How far does the free end droop?", "How far does the free end droop?", ["end-x-low"])
     assert out.ok, out.reasons
     assert next(s for s in out.steps if s["tool"] == "probe")["change"]["at_mm"] == [200.0, 40.0, 0.0]
+
+
+# An edge named by its own length (ADR-0171 amendment 30): the panel is 200 by 80 mm, so its ends are 80 mm and its long edges 200 mm.
+
+
+@pytest.mark.parametrize(("words", "edges", "right"), [
+    ("rigidly bolted along one of its 80 mm ends", ["end-y-low"], ["end-x-low", "end-x-high"]),
+    ("rigidly bolted along its 200 mm back edge", ["end-x-low"], ["end-y-low", "end-y-high"]),
+    ("the two 8 cm sides are clamped", ["end-y-low", "end-y-high"], ["end-x-low", "end-x-high"]),
+])
+def test_an_edge_the_words_name_by_its_length_is_not_taken_for_one_of_another_length(words, edges, right):
+    out = checked(plan(step("hold", words, edges=edges, holds="clamped"), service=None), words)
+    reason = next(r for r in out.reasons if "name an edge by its length" in r)
+    assert not out.ok and all(ident in reason for ident in right)
+    out = checked(plan(step("hold", words, edges=right[:1], holds="clamped"), service=None), words)
+    assert out.ok, out.reasons
+
+
+@pytest.mark.parametrize(("words", "edges"), [
+    ("clamped along the 200 mm end", ["end-x-high"]),               # the end at x = 200 mm
+    ("clamped along its 65 mm edge", ["end-x-low"]),                # no edge is that long: nothing better to name
+    ("clamped along the edge, with an 80 mm edge distance to the bolts", ["end-y-low"]),
+    ("clamped along the long edge of the 80 mm wide panel", ["end-y-low"]),
+])
+def test_a_length_that_names_no_edge_leaves_the_planners_edge_alone(words, edges):
+    out = checked(plan(step("hold", words, edges=edges, holds="clamped"), service=None), words)
+    assert out.ok, out.reasons
+
+
+def test_a_force_on_an_edge_named_by_its_length_is_held_to_it_too():
+    words = "50 N straight down (-z) along the free 80 mm end"
+    out = checked(plan(step("force", words, edges=["end-y-high"], value="50", unit="N", direction="-z"), service=None), words)
+    assert not out.ok and any("name an edge by its length" in r for r in out.reasons)

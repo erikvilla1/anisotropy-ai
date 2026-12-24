@@ -28,6 +28,7 @@ import { StageCard } from "./stage-card";
 import { wingProposals, type WingProposal } from "@/lib/wing-proposal";
 import { advanceRequest, approvedOnward, askRequest, changeStage, currentStage, movesOn, noStages, readRequest, type AgentRequest } from "@/lib/agent-requests";
 import { openPanel } from "./panels/step-panel";
+import { useEarlyWords } from "@/components/use-early-words";
 
 const PANEL_TITLES: Record<string, string> = {
   "wing-layup": "Layup", "wing-material": "Material", "wing-loads": "Loads", "wing-geometry": "Geometry", "wing-shape": "Shape for CAD",
@@ -88,6 +89,7 @@ export function WingChat() {
   const [planning, setPlanning] = useState(false);
   const next = useRef(1);
   const composer = useRef<HTMLTextAreaElement>(null);
+  useEarlyWords(composer, setInput);
   const plannerOff = useRef(false); // no planner here, or the day's plans are used: messages are read as before
   const planAsking = useRef<string | null>(null); // the sentence a plan's question back belongs to
   const stagesOff = useRef(false); // requests are not worked as stages here: a sentence is planned as before

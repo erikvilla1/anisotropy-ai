@@ -16,6 +16,7 @@ import { inThisView } from "@/lib/work-view";
 import { tabStorage, useProject } from "@/components/studio/project-context";
 import { goTo } from "./go-to";
 import { couponReads, libraryName, offersOf, TheoryAnswer, theoryAnswer } from "./theory-answer";
+import { useEarlyWords } from "@/components/use-early-words";
 
 /** Sets the open FEA project up for a kind of work in place (ADR-0124): its name and history stay, the kind's own chat takes over with
  * the message that set it up at its head, and the message itself when it says more than the kind. A wing is a project of its own kind
@@ -99,6 +100,8 @@ export function FeaStartChat() {
   const setUp = useSetUp();
   const [entries, setEntries] = useState<Entry[]>([]);
   const [input, setInput] = useState("");
+  const askBox = useRef<HTMLTextAreaElement>(null);
+  useEarlyWords(askBox, setInput);
   const [asking, setAsking] = useState(false);
   const busy = useRef(false); // a question in flight: read by chips made before it was asked
   const nextId = useRef(1);
@@ -213,7 +216,7 @@ export function FeaStartChat() {
         {asking ? <div className="chat-assistant"><span className="message-avatar" aria-hidden="true"><MessagesSquare size={15} /></span><div><p className="chat-typing" data-testid="fea-start-reading">Reading your question…</p></div></div> : null}
       </div>
       <form className="chat-composer chat-studio-composer" onSubmit={(e) => { e.preventDefault(); void send(); }}>
-        <textarea aria-label="Message the FEA assistant" rows={2} maxLength={MAX_MESSAGE} value={input} onChange={(e) => setInput(e.target.value)}
+        <textarea ref={askBox} aria-label="Message the FEA assistant" rows={2} maxLength={MAX_MESSAGE} value={input} onChange={(e) => setInput(e.target.value)}
           placeholder="Ask about FEA, or say what to analyse, e.g. “I want to test some coupons”"
           onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void send(); } }} />
         <div className="composer-footer">

@@ -20,6 +20,7 @@ import { ConversationHead } from "./conversation-menu";
 import { useRepairCad } from "./cad-repair-context";
 import { useRepair } from "./repair-context";
 import { DraftLines, DraftNext, toFea, useDraft } from "./draft-card";
+import { useEarlyWords } from "@/components/use-early-words";
 
 type Entry = { id: number; role: "user"; text: string } | { id: number; role: "assistant"; title?: string; body: ReactNode; testid?: string } | KeptWordsEntry;
 
@@ -45,6 +46,8 @@ export function RepairCadChat() {
   const { repair, changeKind, opened, replace } = useRepair();
   const [entries, setEntries] = useState<Entry[]>([]);
   const [input, setInput] = useState("");
+  const askBox = useRef<HTMLTextAreaElement>(null);
+  useEarlyWords(askBox, setInput);
   const nextId = useRef(1);
   const latest = useRef({ cad, repair });
   latest.current = { cad, repair };
@@ -173,7 +176,7 @@ export function RepairCadChat() {
         ))}
       </div>
       <form className="chat-composer chat-studio-composer" onSubmit={(e) => { e.preventDefault(); void send(); }}>
-        <textarea aria-label="Message the CAD assistant" rows={2} maxLength={MAX_MESSAGE} value={input} onChange={(e) => setInput(e.target.value)}
+        <textarea ref={askBox} aria-label="Message the CAD assistant" rows={2} maxLength={MAX_MESSAGE} value={input} onChange={(e) => setInput(e.target.value)}
           placeholder="Ask, or say what to change"
           onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void send(); } }} />
         <div className="composer-footer">

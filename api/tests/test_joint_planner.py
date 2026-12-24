@@ -23,7 +23,8 @@ from anisotropy_api.settings import ACCESS_AUDIENCE_VARIABLE, ACCESS_TEAM_DOMAIN
 from access_tokens import AUDIENCE, TEAM, key_for, token
 from conftest import TEST_URL, needs_test_database, instructions
 from schema_limits import assert_within_limits
-from test_planner import calls, scripted
+from anisotropy_api.assistant import ClaudeAssistant
+from test_planner import Scripted, calls, scripted
 from test_planner_kinds import contract, run_of
 
 
@@ -467,7 +468,7 @@ def test_what_a_double_lap_leaves_out_is_asked_for_by_the_middle_and_the_outer_a
     assert out.asking == "What are the modulus of each outer adherend and the thickness of the middle adherend?"
 
 
-# ------------------------------------------------------------------------------------------- a doubler on a part that is not cut (amendment 36)
+# ------------------------------------------------------------------------------------------- a doubler on a part that is not cut (amendment 40)
 
 DOUBLER_ASK = ("A 0.04 in skin, E = 10 Msi, runs unbroken under a bonded doubler 0.025 in thick and 3.5 in long of the same metal. The film is 0.006 in thick, G = 80 ksi, and "
                "yields at 5 ksi. The skin carries 1200 lb/in. How much load goes into the doubler?")
@@ -512,7 +513,7 @@ def test_what_a_doubler_leaves_out_is_asked_for_by_the_doubler_and_the_part_unde
     assert out.asking == "What are the modulus of the adherend that runs on under the doubler and the doubler's length?"
 
 
-# ------------------------------------------------------------------------------------------- a joint of letters beside a joint of values (amendment 36)
+# ------------------------------------------------------------------------------------------- a joint of letters beside a joint of values (amendment 40)
 
 @pytest.mark.parametrize("sentence, letters", [
     ("Two plates of moduli E1 and E2 and thicknesses t1 and t2 are bonded over 2c with an adhesive Ga, ta. What is the shear stress?", True),
@@ -698,6 +699,46 @@ def test_a_check_is_planned_with_the_width_and_the_poissons_ratios_the_sentence_
 def test_a_check_missing_a_value_or_not_keeping_to_the_sentence_is_refused_and_nothing_is_assumed(stated, ask, words):
     out = checked(plan(step("check", CHECK_QUOTE, stated=stated)), ask)
     assert not out.ok and any(words in reason for reason in out.reasons), out.reasons
+
+
+@pytest.mark.parametrize("stated", [SOLID[:1], SOLID[1:], []])
+def test_a_check_that_lacks_a_value_holds_back_no_answer_and_is_said_to_need_it(stated):
+    ask = WHOLE_ASK + " " + CHECK_ASK.replace("doubler", "strap")
+    out = checked(plan(*GOOD["steps"], step("check", CHECK_QUOTE, stated=stated)), ask, joint={})
+    assert out.ok, out.reasons
+    assert [s["tool"] for s in out.steps] == [s["tool"] for s in GOOD["steps"]]
+    assert out.unread == [{"quote": CHECK_QUOTE, "reason": "check_values"}]
+    # a value the sentence does not write is still refused, and never listed as a gap
+    invented = checked(plan(*GOOD["steps"], step("check", CHECK_QUOTE, stated=[*SOLID[:3], said("solid.poisson_adhesive", "0.37")])), ask, joint={})
+    assert not invented.ok and "0.37" in invented.reasons[0]
+
+
+def test_a_question_back_for_the_checks_values_alone_is_sent_back_once_where_the_sentence_states_a_joint():
+    ask = WHOLE_ASK + " Check it with a finite element model too."
+    question = "The finite element check needs the width of the joint to model and the adhesive's Poisson's ratio. What are they?"
+    out = checked(plan(question=question), ask, joint={})
+    assert out.question is None and out.reasons == [jp.CHECK_ALONE]
+    asked = ClaudeAssistant("claude-opus-5-5", client=Scripted(plan(question=question), plan(*GOOD["steps"], step("check", "Check it with a finite element model too", stated=[]))))
+    made = jp.make_joint_plan(asked, ask, {}, [])
+    assert made.state == "proposed" and made.unread == [{"quote": "Check it with a finite element model too", "reason": "check_values"}]
+    asked = ClaudeAssistant("claude-opus-5-5", client=Scripted(plan(question=question), plan(question=question)))
+    again = jp.make_joint_plan(asked, ask, {}, [])
+    assert again.state == "question" and again.question == question  # the same question twice is asked
+    # of the joint as it stands, the check may be all that is asked; and a question for a value the joint needs is asked at once
+    assert checked(plan(question=question), "Check it with a finite element model").question == question
+    both = "What are the overlap's length, and the width for the finite element check?"
+    assert checked(plan(question=both), ask, joint={}).question == both
+
+
+def test_a_question_back_may_say_after_it_why_it_is_asked():
+    ask = "A strap is bonded on a plate that runs on under it. What does the bond carry?"
+    question = "How long is the strap from end to end? Its length is needed to work the bond."
+    out = checked(plan(question=question), ask, joint={})
+    assert out.ok and out.question == question
+    decided = checked(plan(question="How long is the strap? It is safe at any length."), ask, joint={})
+    assert not decided.ok and "decides" in decided.reasons[0]
+    stray = checked(plan(question="How long is the strap? A usual one is 40 mm."), ask, joint={})
+    assert not stray.ok and "40" in stray.reasons[0]
 
 
 def test_a_check_asks_no_question_is_planned_once_and_a_description_cannot_state_its_values():
@@ -991,7 +1032,7 @@ STRIP = [said("units", "mm-MPa"), said("doubler", "load_out"), said("adherends.l
 
 @needs_test_database
 def test_a_doubler_told_in_a_conversation_is_answered_with_the_share_it_takes(joints_api, monkeypatch):
-    """A doubler's conversation (amendment 36): the panel runs on past both ends of the strip. The answers the page's own tests play."""
+    """A doubler's conversation (amendment 40): the panel runs on past both ends of the strip. The answers the page's own tests play."""
     asked = "How much of that goes into the strip?"
     scripted(monkeypatch, plan(step("describe", STRIP_ASK.split(" How")[0], stated=STRIP, whole=True), step("answer", asked, question=asked, asks="steps")))
     body = a_joint_plan(joints_api.client, joint={}, ask=STRIP_ASK).json()
@@ -1161,6 +1202,8 @@ def test_a_ply_only_named_is_asked_for_and_the_page_says_where_its_library_is():
     out = checked(plan(question="What are the T800 ply's thickness, E1, E2, G12 and nu12?"), ask)
     assert out.ok and out.question == f"{jp.PLY_ON_THE_PAGE} What are the T800 ply's thickness, E1, E2, G12 and nu12?"
     assert checked(plan(question="Which laminate is meant?"), ask).question == "Which laminate is meant?"
+    adherends = "What are E1, t1, E2 and t2 of the two adherends?"  # no ply's: the library's plies are no help here
+    assert checked(plan(question=adherends), "Two adherends of E1 and E2 are bonded. What is the shear stress?").question == adherends
     assert "nothing after it" in jp.SPECIALIST.instructions
 
 

@@ -678,9 +678,9 @@ function changePart(report: JointReport, state: JointState): string[] {
   return b && state.yielded === undefined ? [`${shown(b.temperature)} ${stress(report)} of it is from the temperature change and ${shown(b.load)} ${stress(report)} from the load.`] : [];
 }
 
-/** A question of what the bond passes into a doubler, or the doubler takes (amendment 36). */
+/** A question of what the bond passes into a doubler, or the doubler takes (amendment 40). */
 const PASSED = /\b(?:pass(?:es|ed|ing)?|transfer(?:s|red|ring)?|hand(?:s|ed)?\s+over|shed(?:s|ding)?|go(?:es)?|put)\b|\b(?:into|in|by|through)\s+(?:the\s+|each\s+)?doublers?\b|\bdoublers?\s+(?:\w+\s+)?(?:carr(?:y|ies)|takes?|picks?\s+up)\b/i;
-/** What a doubler's bond passes, first where the question asks it and under the answer to any other (amendment 36). */
+/** What a doubler's bond passes, first where the question asks it and under the answer to any other (amendment 40). */
 function withDoubler(said: JointSaid, report: JointReport, question: string): JointSaid {
   if (said.kind !== "answer" || !said.asks || !["peak", "limit", "failure", "breaks", "forces", "steps", "whole"].includes(said.asks)) return said;
   const several = report.adhesives.length > 1, lines = report.adhesives.flatMap((a, i) => [...(several ? [`${adhesiveName(a, i)}:`] : []), ...doublerLines(a, report)]);
