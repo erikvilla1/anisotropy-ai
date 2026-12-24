@@ -8,7 +8,7 @@ Ply angles are counted from the coupon's length, the direction of the pull: the 
 
 ## Why plies at different angles carry different stresses
 
-The plies are bonded, so in the gauge section they stretch together: every ply of an element has the same strain. The stress a ply carries is its own stiffness times that strain, and a ply is far stiffer along its fibres than across them. A 0-degree ply meets the pull with its fibres, so it carries a large stress along the fibres. A 90-degree ply meets the same stretch across its fibres, where it is soft, so it carries a small stress across the fibres. A 45-degree ply sees the stretch partly along, partly across and partly as shear.
+The plies are bonded, so in the gauge section they stretch together: every ply of an element has the same strain. The stress a ply carries is its own stiffness times that strain, and a ply is far stiffer along its fibres than across them. A 0-degree ply meets the pull with its fibres, so it carries a large stress along the fibres, and with it most of the load. A 90-degree ply meets the same stretch across its fibres, where it is soft, so it carries a small stress across the fibres. A 45-degree ply sees the stretch partly along, partly across and partly as shear.
 
 This is why the largest tension along the fibres is found in a 0-degree ply when the layup has one, and why the 0-degree plies carry most of the coupon's load.
 
