@@ -515,3 +515,11 @@ This replaces amendment 1's order, where what the answer leaves out came before 
 **Not in it.** Dragging a face of the model, adding a step or changing the kind of joint in CAD, and a STEP file of the joint: the first two are done in the chat or in FEA.
 
 **Evidence.** `tests/joint-shape.test.ts`: the shape, its sizes, the dashed edges, the words and the slider, over a double lap and a stepped joint. `tests/browser/cad-joint.spec.ts`: a double lap told in the chat, opened in CAD, its overlap shown at 50 mm, put away, set, answered again, there after a reload and taken back; the views asked for in words; a refused size; a phone. `tests/work-view.test.ts`. Pictures beside the mockup at 1440 x 900, 1568 x 717 and 390 x 844 are kept with the project.
+
+## Amendment 36, 2026-12-24 (every part of the question is answered again after a change; not yet confirmed by the founder)
+
+**Context.** The first double lap run on the live site asked "What is the peak shear in the bond, and does it yield?", which the reader gave as two answers. After the overlap was changed in CAD, only the second was answered again: the new largest shear stood on the graph and in no sentence. The page kept one answer as "the question answered last" (amendments 31 and 35), and so did the patch repair's ([ADR-0136](ADR-0136-a-repairs-chat-reads-one-change-into-the-engines-form-and-previews-it-on-a-copy-and-a-sweep-names-the-smallest-repair-whose-adhesive-stays-elastic-at-a-load-with-that-pick-solved-as-a-slice.md) amendment 10).
+
+**Decision.** The question answered last is every answer its message was given, in their order. A size set in CAD, a change told in the chat and a change to a patch repair each answer all of them again on the joint or repair as it now is, in one card. Two parts that come to the same words are said once. A part that asked for an explanation is answered with its number, as before, and what only a run gives (a repair's bond let go, the load it carries) is still not run again unasked.
+
+**Evidence.** `tests/browser/cad-joint.spec.ts` and `tests/browser/repair-answer.spec.ts`: a question of two parts, answered in both after a size set in CAD, after a change told in the chat, after a reload, and after a repair's change. Both fail on the page as it was.
