@@ -841,7 +841,7 @@ def check_joint_plan(raw: dict[str, Any], sentence: str, joint: dict[str, Any]) 
             formula: dict[str, Any] = {}
             if not reasons:
                 try:
-                    formula = joint_formula(**asked)
+                    formula = joint_formula(**asked, taken=sentence)
                 except ValueError as exc:
                     reasons = [str(exc)]
             reasons = [*([reason] if reason else []), *reasons]

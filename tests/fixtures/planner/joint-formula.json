@@ -153,17 +153,17 @@
       },
       {
        "latex": "N_{s}",
-       "what": "the load the strap carries, per unit width",
+       "what": "the load in the strap, per unit width",
        "ours": true
       },
       {
        "latex": "N_{p}",
-       "what": "the load the skin carries, per unit width",
+       "what": "the load in the skin, per unit width",
        "ours": true
       }
      ],
      "notes": [
-      "x is measured along the bond from its middle. A positive shear stress hands load from the skin to the strap; with the other sign convention every shear stress changes its sign."
+      "$x$ is measured along the bond from its middle. A positive shear stress hands load from the skin to the strap; with the other sign convention every shear stress changes its sign."
      ],
      "assumed": "Each adherend only stretches along the load, evenly through its thickness, and the adhesive only shears, evenly through its thickness; both are linear elastic. Bending of the joint and peel are not in it."
     },
@@ -257,17 +257,17 @@
        },
        {
         "ours": true,
-        "what": "the load the strap carries, per unit width",
+        "what": "the load in the strap, per unit width",
         "latex": "N_{s}"
        },
        {
         "ours": true,
-        "what": "the load the skin carries, per unit width",
+        "what": "the load in the skin, per unit width",
         "latex": "N_{p}"
        }
       ],
       "notes": [
-       "x is measured along the bond from its middle. A positive shear stress hands load from the skin to the strap; with the other sign convention every shear stress changes its sign."
+       "$x$ is measured along the bond from its middle. A positive shear stress hands load from the skin to the strap; with the other sign convention every shear stress changes its sign."
       ],
       "steps": [
        {
