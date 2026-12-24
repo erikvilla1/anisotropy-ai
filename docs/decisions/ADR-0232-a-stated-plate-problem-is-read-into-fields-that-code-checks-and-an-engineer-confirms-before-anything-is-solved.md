@@ -148,6 +148,7 @@ factor of safety an ask names, the role `F12`, and a mark for a ply thickness gi
   out, never answered by another. Where Tsai-Wu is named with no term, f12* = -0.5 is shown as assumed, with 0 a click away; a term
   with a unit, or outside -1 to 1, is asked about.
 - The library's ply thickness is taken when the words call for the material's usual one, and offered as a pick when they give none.
+- A plate that nothing holds up under a force across it is asked about, as under a pressure, and never held by its corners.
 - A force across the plate goes on the edge the words name, or the only free one; otherwise the card asks which. A load whose
   direction is not said is asked about with the directions that its words allow.
 
@@ -155,4 +156,7 @@ factor of safety an ask names, the role `F12`, and a mark for a ply thickness gi
 little more.
 
 **Evidence.** Unit tests of each rule; a strip with a force on its free edge, read, set up by code and solved, gives the cantilever's
-closed form within 1 % (`fea/tests/test_confirmed_reading.py`). Eight statements added to the reader's bank; the real model has not yet been asked them.
+closed form within 1 % (`fea/tests/test_confirmed_reading.py`). Eight statements added to the reader's
+bank: the real model read all eight as meant, 25 of 25 fields for $0.13 (2026-12-24, Assistant check run 51504197753). Reading its answers
+by hand showed one needless question, which edges "the other three edges are free" means: edges with nothing held are no longer asked about.
+The older statements have not been asked again on the longer form.

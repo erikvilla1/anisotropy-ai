@@ -2615,9 +2615,18 @@
       "are": [
        "deflection"
       ]
+     },
+     "supports": {
+      "held": {
+       "x_low": {
+        "deflection": "held",
+        "rotation": "held"
+       }
+      },
+      "clean": true
      }
     },
-    "judge": "a force across the plate on the edge where x ends, pressing down"
+    "judge": "a force across the plate on the edge where x ends, pressing down; the other edges are free and nothing is asked of them"
    },
    "source": "made up for ADR-0232 amendment 3, 2026-12-24"
   }

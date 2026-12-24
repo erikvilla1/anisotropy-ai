@@ -323,6 +323,21 @@ def test_a_force_across_the_plate_acts_on_the_edge_it_names_or_the_one_picked():
     assert built(raw, words, load_way="x").content["plate"]["loads"][0]["dof"] == 1
 
 
+def test_a_force_across_a_plate_that_nothing_holds_up_is_not_solved_on_its_corners():
+    raw, words = tip(edge="x_high")
+    raw["supports"] = [support("x_low", "clamped at x = 0", word="clamped", deflection="free", rotation="free")]
+    made = built(raw, words)
+    assert made.content is None and "tip or fall away" in made.needs[0]["words"]
+
+
+def test_the_other_edges_said_to_be_free_ask_nothing():
+    raw, words = tip(edge="x_high")
+    raw["supports"].append(support("other", "the other edges are free", word="free", deflection="free", rotation="free"))
+    words += " Here the other edges are free."
+    assert "which_edge" not in [f["code"] for f in judge(raw, words)[0]["fields"]["supports"]["flags"]]
+    assert built(raw, words).content == built(*tip(edge="x_high")).content
+
+
 def test_two_loads_in_one_direction_on_one_place_are_never_solved_as_the_last_alone():
     raw, words = pulled(), PULLED + " A further 30 N/mm is added along x."
     raw["loads"].append(load("force_per_length", "30", "N/mm", "A further 30 N/mm", component="x", on="edges", sense="tension"))

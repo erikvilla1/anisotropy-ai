@@ -224,7 +224,7 @@ class _Builder:
         ends = {"Edge-Left": ((0, 0), (0, y)), "Edge-Right": ((x, 0), (x, y)), "Edge-Bottom": ((0, 0), (x, 0)), "Edge-Top": ((0, y), (x, y))}
         rows = [_drift_row(d, at, x + y) for region, dofs in self.held.items() for d in sorted(dofs)
                 for at in ends.get(region, ((x / 2, 0), (x / 2, y), (0, y / 2)))]
-        if _rank([r for r in rows if any(r[3:])]) < 3 and any(p["action"] == "pressure" for p in self.pushes):
+        if _rank([r for r in rows if any(r[3:])]) < 3 and any(p["action"] == "pressure" or p.get("dof") == 3 for p in self.pushes):
             self.need("supports", "As I read the supports, the plate would tip or fall away under this load. How are its edges held?")
             return
         boxes, held = [], []

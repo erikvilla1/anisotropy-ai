@@ -665,9 +665,12 @@ class _Judge:
                 shown.flag("fixture", f"The support is a test rig ({entry['word'] or entry['quote']}). I read what it holds as shown.")
             if entry["deflection"] == "not_said" or entry["rotation"] == "not_said":
                 shown.flag("support_unclear", f"The words for {where} do not say whether it can {'deflect' if entry['deflection'] == 'not_said' else 'rotate'}.")
+            free = entry["deflection"] == entry["rotation"] == "free" and "held" not in (entry["normal"], entry["along"])
             if entry["where"] in ("one_edge", "opposite_edge", "corner", "other"):
+                if free:  # "the other three edges are free": nothing is held there, so which they are changes nothing
+                    continue
                 shown.flag("which_edge", f"Which edge is meant by {entry['quote']}?")
-            if "not_said" in (entry["normal"], entry["along"]) and where not in sliding:
+            if "not_said" in (entry["normal"], entry["along"]) and where not in sliding and not free:
                 silent.append(where)
             held.append({k: entry[k] for k in ("where", "deflection", "rotation", "normal", "along", "through")})
         self.setup["supports"] = held
