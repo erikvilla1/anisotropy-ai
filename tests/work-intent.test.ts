@@ -16,8 +16,8 @@ test("the workspace has three sections, FEA, CAD and Laminate, in that order, an
   assert.deepEqual(WORKSPACES.map((w) => w.href), ["/workspace/fea", "/workspace/cad", "/workspace/laminate"]);
   assert.equal("planned" in workspace("cad"), false); // built: the part made from a template (ADR-0149)
   // the wing, the repair and the bonded joint on their own pages under FEA (ADR-0118 amendment 1, ADR-0135, ADR-0184)
-  assert.deepEqual(FEA_KINDS.map((k) => k.id), ["coupon", "wing", "repair", "joint"]);
-  assert.deepEqual(FEA_KINDS.map((k) => k.href), [undefined, "/workspace/wing", "/workspace/repair", "/workspace/joint"]);
+  assert.deepEqual(FEA_KINDS.map((k) => k.id), ["coupon", "wing", "repair", "joint", "bolted"]);
+  assert.deepEqual(FEA_KINDS.map((k) => k.href), [undefined, "/workspace/wing", "/workspace/repair", "/workspace/joint", "/workspace/bolted"]);
   assert.deepEqual(ASKED_KINDS, ["coupon", "wing"]); // a model is offered only the kinds whose page it has been taught
   assert.equal(COUPON_HREF, "/workspace/fea?for=coupon");
 });
@@ -171,7 +171,7 @@ test("a bonded joint is asked for by its own words, after a repair's: what is jo
   }
   // words that are not a joint's: a joint of a wing's or a mesh's, a coupon
   for (const text of ["the joint stiffness of the wing root", "an open-hole coupon", "a laminate of [0/90]s", ""]) assert.equal(readJoint(text), null, text);
-  assert.deepEqual(SAID_KINDS.map((k) => k.id), ["coupon", "wing", "repair", "joint"], "every kind is offered as words, since each is read");
+  assert.deepEqual(SAID_KINDS.map((k) => k.id), ["coupon", "wing", "repair", "joint", "bolted"], "every kind is offered as words, since each is read");
   for (const kind of SAID_KINDS) assert.equal(routeStart(`Set up a ${kind.title.toLowerCase()}`).route, "set-up", kind.title);
 });
 

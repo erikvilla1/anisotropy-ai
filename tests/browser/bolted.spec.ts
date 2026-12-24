@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { test, expect, type Page, type Route } from "@playwright/test";
 import { bannedIn } from "../../lib/studio-copy";
-import { ready } from "./conversations-api";
+import { Conversations, ready } from "./conversations-api";
 import { pageErrors } from "./page-errors";
 
 /** The bolted joint's conversation (ADR-0236), with the API played from the plans and answers the server wrote for its own tests
@@ -10,12 +10,13 @@ type Fixture = { proposed: { id: string; ask: string }; approved: { bolted: Reco
 const fixture = (name: string): Fixture => JSON.parse(readFileSync(`tests/fixtures/planner/bolted-${name}.json`, "utf-8"));
 type Sent = { ask?: string; bolted?: unknown };
 
-async function play(page: Page, names: string[], proposes = true): Promise<{ plans: Sent[]; approvals: Sent[] }> {
+async function play(page: Page, names: string[], proposes = true, kept: Conversations | null = null): Promise<{ plans: Sent[]; approvals: Sent[] }> {
   const sent = { plans: [] as Sent[], approvals: [] as Sent[] }, waiting = names.map(fixture);
   let now: Fixture | undefined;
   await page.route(/\/v1\/.*/, (route: Route) => {
     const path = new URL(route.request().url()).pathname, post = route.request().method() === "POST";
     const reply = (status: number, body: unknown) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
+    if (kept && path.startsWith("/v1/conversations")) { const [status, body] = kept.call("a", route.request().method(), path, route.request().method() === "PUT" ? route.request().postDataJSON() : null); return reply(status, body); }
     if (path === "/v1/workspace/assistant") return reply(200, { proposes, provider: proposes ? "stub" : null, model: null });
     if (path === "/v1/workspace/bolted-plans" && post) { sent.plans.push(route.request().postDataJSON() as Sent); now = waiting.shift(); return now ? reply(200, now.proposed) : reply(503, { detail: "No more in this scenario" }); }
     if (/^\/v1\/workspace\/bolted-plans\/[^/]+\/approve$/.test(path)) { sent.approvals.push(route.request().postDataJSON() as Sent); return reply(200, now!.approved); }
@@ -98,10 +99,17 @@ test("a patch says it is not checked against a published test, and a joint chang
 });
 
 test("the conversation is there again after a reload, and in the list of earlier ones", async ({ page }) => {
-  await play(page, ["rows"]);
+  const server = new Conversations();
+  await play(page, ["missing", "rows"], true, server);
   await open(page);
+  await say(page, "A bolted joint of mine");
+  await expect(page.getByTestId("bolted-asks")).toBeVisible();
+  // kept in the account with nothing worked yet, under its first words
+  await expect.poll(() => [...server.rows.values()].map((r) => [r.kind, r.name, (r.content as { values: unknown }).values])).toEqual([["bolted", "A bolted joint of mine", { bolted: {} }]]);
   await say(page, fixture("rows").proposed.ask);
   await expect(cards(page)).toHaveCount(1);
+  await expect.poll(() => [...server.rows.values()].map((r) => r.name)).toEqual(["Bolted joint, 4 rows of 0.3125 in bolts"]);
+  await page.evaluate(() => localStorage.clear()); // as on another computer
   await expect(page).toHaveURL(/\?c=/);
   await page.waitForTimeout(900);
   await page.reload();

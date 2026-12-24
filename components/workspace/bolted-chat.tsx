@@ -49,7 +49,6 @@ export function BoltedChat({ apiBaseUrl, onTitle }: { apiBaseUrl: string; onTitl
     read.current = true;
     setTable(keptBolted(opened.values));
   }, [opened]);
-  const hold = useCallback((now: BoltedTable, title: string) => { setTable(now); keepValues(boltedEmpty(now) ? null : { bolted: now }, title); }, [keepValues]);
 
   useEffect(() => {
     if (!apiBaseUrl) return;
@@ -60,7 +59,11 @@ export function BoltedChat({ apiBaseUrl, onTitle }: { apiBaseUrl: string; onTitl
 
   const answers = entries.filter((e): e is Extract<Entry, { role: "answer" }> => e.role === "answer");
   const stands = answers.findLast((e) => sameBolted(e.worked.table, table)); // the last answer for the joint as it is
-  useEffect(() => { onTitle(stands ? boltedTitle(stands.worked.report) : "Bolted joint"); }, [stands, onTitle]);
+  const title = stands ? boltedTitle(stands.worked.report) : "";
+  useEffect(() => { onTitle(title || "Bolted joint"); }, [title, onTitle]);
+  // kept from the first message on, an empty joint too: until one is worked the conversation is named by its first words
+  const begun = entries.some((e) => e.role === "user");
+  useEffect(() => { if (opened && read.current && begun) keepValues({ bolted: table }, title); }, [opened, begun, table, title, keepValues]);
 
   // a sentence carried from the start is sent once, as typed here; words that only asked for a bolted joint head the talk
   const carried = useRef(false);
@@ -111,7 +114,7 @@ export function BoltedChat({ apiBaseUrl, onTitle }: { apiBaseUrl: string; onTitl
       if (!said.report) { add({ role: "ask", ask, text: said.question ?? "Which values does the joint have?", read: lines, missing: said.missing }); return; }
       const asked = plan.steps.filter((s) => s.tool === "answer").map((s) => asksOf((s.change as { asks?: unknown } | null)?.asks));
       const compared = Object.values(said.compared), changed = !sameBolted(table, said.bolted);
-      hold(said.bolted, boltedTitle(said.report));
+      setTable(said.bolted);
       add({ role: "answer", worked: { table: said.bolted, report: said.report, engine_version: said.engine_version }, asked: asked.length ? [...new Set(asked)] : compared.length ? [] : ["whole"], compared, read: lines,
         before: changed && !boltedEmpty(table) ? table : null, left: unreadLines(leftUnanswered(plan.unread)) });
     } catch (error) {
@@ -124,8 +127,7 @@ export function BoltedChat({ apiBaseUrl, onTitle }: { apiBaseUrl: string; onTitl
   const askStanding = (say: string, asks: BoltedAsks) => { if (stands && !doing) add({ role: "user", text: say }, { role: "answer", worked: stands.worked, asked: [asks], compared: [], read: [], before: null, left: [] }); };
   function undo(e: Extract<Entry, { role: "answer" }>) {
     if (!e.before) return;
-    const was = answers.findLast((a) => sameBolted(a.worked.table, e.before!));
-    hold(e.before, was ? boltedTitle(was.worked.report) : "Bolted joint");
+    setTable(e.before);
     add({ role: "said", title: "", lines: ["Undone. The joint is as it was before that change."] });
   }
   const fill = (say: string) => { setInput(say); window.setTimeout(() => composer.current?.focus(), 0); };
