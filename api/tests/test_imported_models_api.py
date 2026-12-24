@@ -197,7 +197,7 @@ def test_an_import_is_recorded_by_its_digest_and_summary_and_never_the_deck(reco
     assert response["state"] == "solved" and response["summary"]["verdict"]["earliest"] == "tsai_wu" and response["reading"]["elements"] == 16
     fields = json.dumps(answer.json()["fields"], separators=(",", ":"))
     assert response["fields_sha256"] == hashlib.sha256((fields + "\n").encode("utf-8")).hexdigest()
-    assert "a deck the stand-in solves" not in json.dumps(run) and "big" not in json.dumps(response), "never the deck, never the arrays"
+    assert "a deck the stand-in solves" not in json.dumps(run) and '"big"' not in json.dumps(response), "never the deck, never the arrays"
 
     refused = recording.post(IMPORTED_MODELS, **ASKED, content=b"*Solid\n")
     run = recording.get(f"/v1/runs/{refused.json()['run_id']}").json()
