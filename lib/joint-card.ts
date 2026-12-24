@@ -1,7 +1,7 @@
 /** What a bonded joint's answer in the conversation shows beside its words (ADR-0184 amendment 31): the values it was worked with, the
  * steps of the working and which drawing leads. Every number is stated by the engineer or answered by the engine (ADR-0001); this file
  * words and picks, and computes nothing. Pure, so `tests/joint-card.test.ts` holds it. */
-import { JOINT_UNIT_LABELS, adherendName, adhesiveName, jointHeadline, stateLoadSaid, stateOf, degreesOf, type JointAnswer, type JointBasis, type JointCheck, type JointReport, type JointTable } from "./joint";
+import { JOINT_CRITERIA, JOINT_UNIT_LABELS, adherendName, adhesiveName, jointHeadline, stateLoadSaid, stateOf, degreesOf, type JointAnswer, type JointBasis, type JointCheck, type JointReport, type JointTable } from "./joint";
 import { basisOf, type JointQuestion, type JointSaid } from "./joint-chat";
 import { shown, unitText } from "./repair";
 
@@ -53,21 +53,29 @@ export function cardWords(said: JointSaid, report: JointReport | null, alone: bo
 
 /** One value the answer was worked with: what it is, and the value as typed with its unit. */
 export type ValueRow = { is: string; value: string };
+const PLY_VALUES = ["E1", "E2", "G12", "nu12", "F1t", "F1c", "F2t", "F2c", "F6"] as const; // as the joint's panel names them (amendment 29)
 /** Every value of the joint in words, in the order an engineer states them. */
 export function valueRows(joint: JointTable): ValueRow[] {
   const unit = JOINT_UNIT_LABELS[joint.units], degrees = degreesOf(joint.units);
   const rows: ValueRow[] = [];
   const add = (is: string, value: unknown, of = "") => { if (typeof value === "number") rows.push({ is, value: `${shown(value, 6)}${of ? ` ${of}` : ""}` }); };
+  const layup = (is: string, value: string | number[] | undefined) => { if (value !== undefined) rows.push({ is, value: Array.isArray(value) ? `[${value.join("/")}]` : value }); };
   const name = { load_in: joint.adherends.load_in.name ?? "the part the load comes in through", load_out: joint.adherends.load_out.name ?? "the part the load leaves through" };
   const cap = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
   for (const side of ["load_in", "load_out"] as const) {
     const row = joint.adherends[side], who = cap(name[side]);
     add(`${who}: modulus`, row.modulus, unit.modulus); add(`${who}: in-plane shear modulus`, row.shear_modulus, unit.modulus);
+    add(`${who}: strength in tension`, row.tension_strength, unit.stress); add(`${who}: strength in compression`, row.compression_strength, unit.stress);
+    layup(`${who}: layup`, row.layup); add(`${who}: ply thickness`, row.ply_thickness, unit.length);
+    for (const key of PLY_VALUES) add(`${who}: ply ${key}`, row[key], key === "nu12" ? "" : key.startsWith("E") || key.startsWith("G") ? unit.modulus : unit.stress);
+    if (row.library) rows.push({ is: `${who}: ply`, value: "from the material library" });
+    if (row.plies_dropped_at) rows.push({ is: `${who}: its plies end`, value: row.plies_dropped_at === "bond" ? "next to the bond" : "at the outside" });
     add(`${who}: transverse shear modulus`, row.transverse_shear_modulus, unit.modulus); add(`${who}: thermal expansion`, row.thermal_expansion, `per ${degrees}`);
   }
   joint.steps.forEach((s, k) => {
     const at = joint.steps.length > 1 ? `Step ${k + 1}` : "Overlap";
     add(`${at}: length`, s.length, unit.length); add(`${at}: thickness of ${name.load_in}`, s.load_in_thickness, unit.length); add(`${at}: thickness of ${name.load_out}`, s.load_out_thickness, unit.length);
+    layup(`${at}: layup of ${name.load_in} there`, s.load_in_layup); layup(`${at}: layup of ${name.load_out} there`, s.load_out_layup);
     add(`${at}: modulus of ${name.load_in} there`, s.load_in_modulus, unit.modulus); add(`${at}: modulus of ${name.load_out} there`, s.load_out_modulus, unit.modulus);
   });
   joint.adhesives.forEach((a, k) => {
@@ -77,6 +85,8 @@ export function valueRows(joint: JointTable): ValueRow[] {
   });
   add("Load along the joint", joint.applied?.load, unit.load); add("Shear load in its plane", joint.applied?.shear, unit.load); add("Width the load acts on", joint.applied?.width, unit.length);
   add("Temperature change", joint.temperature?.change, degrees); add("Cure temperature", joint.temperature?.cure, degrees); add("Service temperature", joint.temperature?.service, degrees);
+  if (joint.check?.criterion) rows.push({ is: "Plies checked by", value: JOINT_CRITERIA[joint.check.criterion] });
+  add("Interaction term f12*", joint.check?.f12_star);
   return rows;
 }
 

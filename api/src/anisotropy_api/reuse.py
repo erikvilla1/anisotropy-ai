@@ -33,6 +33,7 @@ OWN_ROWS = frozenset({"filled_by", "date", "notes"})  # a form's rows that reach
 PLATE = "plate"  # the coupon form's test whose solves are reused; the others are solved each time (ADR-0234)
 KEPT_DAYS = 7
 USED = "used"  # what the run tool leaves in a kept solve's folder when it took it (anisotropy_fea.kept_solve.USED)
+WHOLE = "kept.json"  # what the run tool writes last of a solve it leaves (anisotropy_fea.kept_solve.MANIFEST): with it, the solve is whole
 MANIFEST = re.compile(r"kept-(\d{8})\.json")  # written last: a folder without one is no kept solve
 ROOT = Path(__file__).resolve().parents[3]
 # what a solve reads of the repository: any change to one of these files is another solver
@@ -103,6 +104,14 @@ def is_kept(store: ObjectStore, key: str) -> bool:
     """Whether the store holds that solve whole."""
     prefix = prefix_of(key)
     return any(MANIFEST.fullmatch(name.removeprefix(prefix)) for name in store.keys(prefix))
+
+
+def is_whole(folder: Path) -> bool:
+    """Whether the run tool has left its solve in the folder and has finished writing it."""
+    try:
+        return isinstance(json.loads((folder / WHOLE).read_text(encoding="utf-8")), dict)
+    except (OSError, ValueError):
+        return False
 
 
 def keep(store: ObjectStore, key: str, folder: Path, today: dt.date) -> None:

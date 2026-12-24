@@ -139,7 +139,7 @@ def test_an_answer_says_what_its_question_asks_for_and_the_step_carries_it_to_th
         assert words in jp.SPECIALIST.instructions
     for missing in (None, "", "shear", "Stations"):
         refused = checked(plan(step("answer", ask, question=ask, asks=missing)), ask)
-        assert not refused.ok and "asks is one of limit, failure, yielded, combined, transverse, bondline, temperature, peak, stations, forces, steps, place, outside, whole" in refused.reasons[0]
+        assert not refused.ok and "asks is one of limit, failure, breaks, yielded, combined, transverse, bondline, temperature, peak, stations, forces, steps, place, outside, whole" in refused.reasons[0]
     assert jp.joint_schema()["properties"]["steps"]["items"]["properties"]["args"]["properties"]["asks"]["anyOf"][0]["enum"] == list(jp.JOINT_ASKS)
     assert "chosen by what the question wants and not by its words" in jp.SPECIALIST.instructions
     assert all(kind in jp.JOINT_TOOL_WORDS["answer"][1]["asks"] for kind in jp.JOINT_ASKS)
@@ -557,7 +557,7 @@ def test_a_comparison_keeps_the_values_as_written_and_shows_every_value_it_works
     assert out.ok, out.reasons
     only, = out.steps
     assert (only["tool"], only["role"], only["question"]) == ("compare", "Solver", ask)
-    assert only["line"] == "Compare the length of step 2 at 8, 12, 15 and 20 mm"
+    assert only["line"] == "Compare the length of step 2 at 8, 15 and 20 mm, beside the joint's own 12 mm"
     assert only["change"] == {"action": "compare", "path": "steps.2.length", "values": [{"value": v, "unit": "mm"} for v in (8.0, 15.0, 20.0)], "between": False, "asks": "limit"}
 
 
@@ -574,7 +574,7 @@ def test_a_comparison_of_a_joint_stated_in_the_same_sentence_is_worked_on_that_j
     ask = "make step 1 10 mm long, then compare loads of 100 and 200 N/mm"
     out = checked(plan(step("describe", "make step 1 10 mm long", stated=length_of(1, "10")),
                        step("compare", "compare loads of 100 and 200 N/mm", stated=[said("applied.load", "100", "N/mm"), said("applied.load", "200", "N/mm")], question="How do they compare?")), ask)
-    assert out.ok and out.steps[1]["line"] == "Compare the load at 100, 150 and 200 N/mm", out.reasons
+    assert out.ok and out.steps[1]["line"] == "Compare the load at 100 and 200 N/mm, beside the joint's own 150 N/mm", out.reasons
 
 
 @pytest.mark.parametrize(("ask", "given", "reason"), [
@@ -831,3 +831,119 @@ def test_the_units_asked_for_an_answer_that_is_in_them_are_not_said_to_be_left_o
     for left in ("Report the stresses in ksi.", "Report the stress at 3 mm in MPa.", "Report the failure load in N/mm.", "Report the stresses."):
         out = checked(plan(answer, unread=[{"quote": left, "reason": "not_offered"}]), f"Where is the shear stress highest? {left}")
         assert out.ok and [u["quote"] for u in out.unread] == [left], left
+
+
+def test_a_repair_with_its_parts_strengths_is_stated_and_asked_what_breaks_first():
+    """ADR-0184 amendment 28: each adherend's strength goes on the joint as written, and the question is the joint's failure, not its adhesive's."""
+    ask = ("The panel breaks at 62 ksi in tension and the patch at 48 ksi. At what load does the repair fail, and which part goes first?")
+    strengths = lambda unit: [said("adherends.load_in.tension_strength", "62", unit), said("adherends.load_out.tension_strength", "48", "ksi")]  # noqa: E731
+    question = "At what load does the repair fail, and which part goes first?"
+    out = checked(plan(step("describe", "The panel breaks at 62 ksi in tension and the patch at 48 ksi", stated=strengths("ksi")), step("answer", question, question=question, asks="breaks")), ask)
+    assert out.ok, out.reasons
+    assert out.steps[1]["change"] == {"asks": "breaks", "form": "number"} and "(read as: the load the joint is expected to fail at, and what breaks first)" in out.steps[1]["line"]
+    assert not checked(plan(step("describe", "The panel breaks at 62 ksi in tension and the patch at 48 ksi", stated=strengths("MPa"))), ask).ok
+
+
+PLIED_ASK = ("The patch is a [0/45/-45/90]s laminate of 0.125 mm plies: E1 = 140 GPa, E2 = 9 GPa, G12 = 5 GPa, nu12 = 0.3, with ply strengths Xt = 1800 MPa, "
+             "Xc = 1200 MPa, Yt = 50 MPa, Yc = 180 MPa and S = 80 MPa. The plies next to the adhesive end first from step to step. Check the plies by Tsai-Hill. "
+             "Which ply fails first?")
+
+
+def plied(**other) -> list[dict]:
+    values = {"layup": ("[0/45/-45/90]s", ""), "ply_thickness": ("0.125", "mm"), "E1": ("140", "GPa"), "E2": ("9", "GPa"), "G12": ("5", "GPa"), "nu12": ("0.3", ""),
+              "F1t": ("1800", "MPa"), "F1c": ("1200", "MPa"), "F2t": ("50", "MPa"), "F2c": ("180", "MPa"), "F6": ("80", "MPa"), "plies_dropped_at": ("bond", ""), **other}
+    return [said(f"adherends.load_out.{key}", *value) for key, value in values.items() if value] + [said("check.criterion", "tsai_hill")] \
+        + [said("steps.1.load_out_plies", "4"), said("steps.2.load_out_plies", "8")]
+
+
+def plied_plan(ask: str = PLIED_ASK, stated: list[dict] | None = None):
+    ask = ask + " It has 4 plies in step 1 and 8 plies in step 2."
+    return checked(plan(step("describe", "The patch is a", stated=plied() if stated is None else stated),
+                        step("answer", "Which ply fails first?", question="Which ply fails first?", asks="breaks")), ask)
+
+
+def test_an_adherend_is_stated_by_its_plies_and_asked_which_fails_first():
+    """Amendment 29: the layup copied and read by the engine, the ply's values with their units, and no modulus worked out by the model."""
+    out = plied_plan()
+    assert out.ok, out.reasons
+    table = describe_joint(held(), out.steps[0]["change"]["stated"], False)
+    patch = table["adherends"]["load_out"]
+    assert patch["layup"] == "[0/45/-45/90]s" and patch["E1"] == 140000 and patch["nu12"] == 0.3 and "modulus" not in patch
+    assert table["check"] == {"criterion": "tsai_hill"} and [s["load_out_thickness"] for s in table["steps"]] == [0.5, 1.0]
+    rows = joint_report(joint_from_dict(table))["adhesives"][0]["breaks"]["adherends"]
+    assert rows["load_out"]["ply"]["of"] == 4 or rows["load_out"]["ply"]["of"] == 8
+
+
+@pytest.mark.parametrize("change, reason", [
+    ({"layup": ("[0/45/-45/90]", "")}, "is not a layup the sentence writes"),  # its s left out: half the laminate
+    ({"layup": ("[0/90]s", "")}, "is not a layup the sentence writes"),
+    ({"layup": ("quasi-isotropic", "")}, "is not a layup that can be read"),
+    ({"layup": ("0", "")}, "is not a layup the sentence writes"),
+    ({"E1": ("140000", "MPa")}, "140000"),
+    ({"nu12": ("0.3", "MPa")}, "takes no unit"),
+    ({"plies_dropped_at": ("top", "")}, "is one of bond, outside"),
+])
+def test_a_ply_value_that_is_not_the_sentences_is_refused(change, reason):
+    out = plied_plan(stated=plied(**change))
+    assert not out.ok and any(reason in r for r in out.reasons), out.reasons
+
+
+def test_what_the_sentence_does_not_say_of_its_plies_is_not_stated():
+    silent = PLIED_ASK.replace("The plies next to the adhesive end first from step to step. ", "")
+    assert any("on which side the plies end" in r for r in plied_plan(silent).reasons)
+    unnamed = PLIED_ASK.replace(" Check the plies by Tsai-Hill.", "")
+    assert any("does not name tsai_hill" in r for r in plied_plan(unnamed).reasons)
+
+
+@pytest.mark.parametrize("words, value, kept", [
+    ("[0/45/-45/90] symmetric", "[0/45/-45/90]s", True), ("[0/45/-45/90] symmetric", "[0/45/-45/90]", False),
+    ("0/45/-45/90", "0/45/-45/90", True), ("0/45/-45/90", "[0/45/-45/90]s", False), ("[0/±45/90]2s", "[0/45/-45/90]2s", True),
+    ("[0 / 90]4", "[0/90]4", True), ("[0/90]4", "[0/90]2", False), ("8 plies, all at 0 degrees", "0", True), ("8 plies at 45°", "45", True),
+    ("8 plies at 0° and 90°", "0", False), ("a unidirectional laminate", "0", True), ("a unidirectional laminate", "90", False), ("a ply cured at 90 deg F", "90", False)])
+def test_a_layup_is_the_sentences_ply_for_ply(words, value, kept):
+    assert (jp.layup_written(value, f"The patch is {words}, bonded on.", "adherends.load_out.layup") is None) is kept
+
+
+def test_a_joint_of_plies_is_shown_with_its_layup_and_no_material_name():
+    joint = held()
+    joint["adherends"]["load_out"] = {"name": "secret", "layup": "0", "library": "ply-id", "dataset": "d", "ply_thickness": 0.2, "nu12": 0.3}
+    row = jp.joint_view("which ply fails first?", joint)["joint"]["adherends"]["load_out"]
+    assert row["layup"] == "0" and row["ply_from_the_library"] is True and row["ply_thickness"] == "0.2 mm" and row["nu12"] == 0.3 and "ply-id" not in str(row)
+
+
+def test_a_ply_only_named_is_asked_for_and_the_page_says_where_its_library_is():
+    """The model asks and says nothing after its question, which would be refused; the server says before it where the page has the ply."""
+    ask = "Swap the right laminate for [0/90]4 made of T800 prepreg and tell me which ply cracks first."
+    out = checked(plan(question="What are the T800 ply's thickness, E1, E2, G12 and nu12?"), ask)
+    assert out.ok and out.question == f"{jp.PLY_ON_THE_PAGE} What are the T800 ply's thickness, E1, E2, G12 and nu12?"
+    assert checked(plan(question="Which laminate is meant?"), ask).question == "Which laminate is meant?"
+    assert "nothing after it" in jp.SPECIALIST.instructions
+
+
+POWER_ASK = ("A 0.030 in 7075-T6 skin has a doubler bonded to it over 4 in, with E = 10^7 psi for both. The doubler is 0.020 in thick. The adhesive is 0.005 in thick, "
+             "G = 6.0 x 10^4 psi, its shear strength is 6000 psi. What load does the bond stay elastic to?")
+
+
+def powered(modulus: str = "10^7", overlap: str = "4"):
+    stated = [said("units", "psi"), said("adherends.load_in.modulus", modulus, "psi"), said("adherends.load_out.modulus", modulus, "psi"), said("steps.1.length", overlap, "in"),
+              said("steps.1.load_in_thickness", "0.030", "in"), said("steps.1.load_out_thickness", "0.020", "in"), said("adhesives.1.thickness", "0.005", "in"),
+              said("adhesives.1.shear_modulus", "6.0 x 10^4", "psi"), said("adhesives.1.shear_strength", "6000", "psi")]
+    ask = "What load does the bond stay elastic to?"
+    return checked(plan(step("describe", "A 0.030 in 7075-T6 skin has a doubler bonded to it over 4 in", stated=stated, whole=True), step("answer", ask, question=ask, asks="limit")),
+                   POWER_ASK, joint={})
+
+
+def test_a_power_of_ten_on_its_own_is_one_number():
+    """"E = 10^7 psi" names no number before the power: it is still one value, as "6.0 x 10^4 psi" is."""
+    out = powered()
+    assert out.ok, out.reasons
+    table = describe_joint({}, out.steps[0]["change"]["stated"], True)
+    assert {side["modulus"] for side in table["adherends"].values()} == {1e7} and table["adhesives"][0]["shear_modulus"] == 60000
+
+
+def test_a_description_refused_for_one_value_says_which_and_never_asks_for_every_value():
+    """With no joint stated yet, a description that states the joint with one value misread is not a joint left unstated: the engineer gave
+    every value, so the reason is the one value's and nothing is asked."""
+    out = powered(overlap="4.5")
+    assert not out.ok and out.asking is None
+    assert out.reasons == ["step 1: 4.5 is not a number the sentence writes; a value is copied as written and the tools convert it"]

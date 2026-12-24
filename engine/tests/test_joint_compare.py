@@ -126,3 +126,13 @@ def test_a_joint_that_cannot_be_read_is_refused_before_anything_is_compared():
 def test_what_may_be_compared_is_the_numbers_a_joint_states():
     assert compared_kind("steps.2.load_in_thickness") == "length" and compared_kind("adherends.load_out.modulus") == "modulus"
     assert compared_kind("temperature.change") == "delta_T" and compared_kind("units") is None and compared_kind("adherends.load_in.thermal_expansion") is None
+
+
+def test_with_an_adherends_strength_stated_the_load_it_fails_at_is_the_joints_and_names_what_goes_first():
+    """Amendment 28's answer in every row: a short overlap fails in the adhesive, below the fully plastic load 35 MPa x 5 mm, a long one in
+    the plate, at its strength times its thickness."""
+    given = lap(adhesives=[LAP["adhesives"][0] | {"plastic_strain": 0.2}], adherends={"load_in": {"name": "plate", "modulus": 70000, "tension_strength": 100}, "load_out": {"modulus": 70000}})
+    rows = {row["value"]: row["adhesives"][0] for row in compare_joint(given, "steps.all.length", [{"value": 5}, {"value": 60}])["rows"]}
+    assert rows[5]["first"] == "adhesive" and rows[5]["failure_load"] == pytest.approx(175, rel=0.01)
+    assert rows[40]["first"] == rows[60]["first"] == "load_in" and rows[60]["failure_load"] == pytest.approx(300, rel=1e-9)
+    assert all(row["adhesives"][0]["first"] is None for row in compare_joint(lap(), "steps.all.length", [{"value": 5}])["rows"])

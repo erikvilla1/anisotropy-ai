@@ -96,6 +96,7 @@ def _worked(data: dict, path: str, value: float, current: bool) -> dict:
     for answer in report["adhesives"]:
         state = answer["at_load"]
         limit, reserve = answer["elastic_limit_load"], answer["reserve"]
+        breaks = answer.get("breaks") or {}  # what fails first, where an adherend's strength is stated (amendment 28)
         adhesives.append({
             "name": answer["name"],
             "peak_shear": None if state is None else abs(state["peak_shear"]["value"]),
@@ -103,7 +104,9 @@ def _worked(data: dict, path: str, value: float, current: bool) -> dict:
             "elastic_limit_load": None if limit is None else abs(limit),
             # whether the adhesive stays elastic at the load stated: None with no strength or no load to say it by
             "elastic": None if reserve is None else reserve["factor"] >= 1,
-            "failure_load": answer.get("failure_load"),
+            # the joint's: the least load anything fails at, and what does; the adhesive's own where no adherend's strength is stated
+            "failure_load": answer.get("failure_load") if breaks.get("first") is None else breaks["load"],
+            "first": breaks.get("first"),
         })
     return {**row, "adhesives": adhesives}
 
