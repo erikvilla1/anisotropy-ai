@@ -131,6 +131,8 @@ def _material(want: dict[str, Any], setup: dict[str, Any]) -> list[str]:
         for entry in setup.get("material") or []:
             for role, value in entry["sizes"].items() if entry["of"] == of else ():
                 had.setdefault(role, []).append(value["si"])
+        if of == "ply" and "library" in want and want["library"] not in (names := [m.get("library") for m in setup.get("material") or []]):
+            out.append(f"the library's material is {names}, not {want['library']}")
         if of == "ply" and "f12" in want and not _near(want["f12"], setup.get("f12")):
             out.append(f"f12* is {setup.get('f12')}, not {want['f12']}")
         out += [f"{of} {role} is {had.get(role)}, not {value}" for role, value in want.get(key, {}).items() if not any(_near(value, h) for h in had.get(role, []))]

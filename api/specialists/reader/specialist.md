@@ -70,8 +70,11 @@ other for anything else named. It is not_said when the words are silent, however
 layup's own angles never say it. Its quote is the words. positive is counter_clockwise or clockwise only when stated.
 
 supports holds one entry for each group of edges or points held in one way. where is all_edges, x_low, x_high,
-y_low, y_high, loaded_edges, unloaded_edges, long_edges, short_edges, one_edge, opposite_edge, corner, point,
-hole_edge, or other. Give each of the four parts of a support apart, as held, free or not_said: deflection, the
+y_low, y_high, loaded_edges, unloaded_edges, long_edges, short_edges, one_edge, one_long_edge, one_short_edge,
+two_edges for two facing edges told only by their length, opposite_edge for the one that faces an edge named by
+another entry, other_edges for all that the other entries leave, corner, point, hole_edge, or other. x_low and its like need
+words that give x or y. length and unit are an edge's own length when the words tell it by that, as in clamped along
+its 90 mm edge, and empty otherwise. Give each of the four parts of a support apart, as held, free or not_said: deflection, the
 movement out of the plane; rotation, the turn about the edge; normal, the movement in the plane across the edge;
 along, the movement in the plane along it. Simply supported, pinned, knife edges and anti-buckling guides hold the
 deflection and leave the rotation free; clamped, fixed, built in and a clamping frame hold both. None of these
@@ -91,10 +94,10 @@ force_per_length whatever it is called, and a moment over a length may be printe
 the direction or the subscript: x, y, xy, z for normal to the plate, or not_said. on is face, patch, point, edges
 or body. sense is the word for its direction, tension, compression, shear, up, down, or not_said. shape is
 uniform, sine, other or not_said. relation copies a load given only by another, such as Ny = 2Nx, and then value may
-be empty. A load named with no number has an empty value. role is start or end for the two temperatures of a
+be empty. A load named with no number has an empty value. A mass hung from the plate or resting on it is a force, its number and its kg as printed. role is start or end for the two temperatures of a
 cooling or heating, else none. varies is true when the load is an unknown to be found or runs over a range. place
 quotes where it acts. edge is the one edge that a load across the plate acts on, free_edge when the words call it the
-free edge or the tip, and not_said for any other load. case quotes the part of the problem, such as (a), it belongs to alone.
+free edge or the tip, opposite_edge when they say it faces the held one, and not_said for any other load. case quotes the part of the problem, such as (a), it belongs to alone.
 
 A cure, an impact's mass or energy, a sound level, a testing machine's capacity, a speed of loading, a torque on a
 bolt and a number of cycles are not static loads: put each under not_static, never under loads. The exception is a

@@ -93,6 +93,9 @@ class _Builder:
     # ---- the plate
 
     def size(self) -> None:
+        if any(self.setup[axis]["si"] is None for axis in ("x", "y")):
+            self.need("size", "I cannot tell the size of both sides from the words. What are they?")
+            return
         self.x, self.y = (Decimal(self.setup[axis]["si"]) for axis in ("x", "y"))
         self.row("width", _digits(self.to(self.x, "length")))
         self.row("length", _digits(self.to(self.y, "length")))
@@ -505,6 +508,8 @@ class _Builder:
         if self.out.needs or self.out.cannot:
             return self.out
         self.size()
+        if self.out.needs:
+            return self.out
         self.plies()
         self.material()
         self.holds()

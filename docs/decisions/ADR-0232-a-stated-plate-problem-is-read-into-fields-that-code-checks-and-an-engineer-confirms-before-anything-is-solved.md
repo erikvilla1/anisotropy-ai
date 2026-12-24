@@ -150,6 +150,14 @@ factor of safety an ask names, the role `F12`, and a mark for a ply thickness gi
 - The library's ply thickness is taken when the words call for the material's usual one, and offered as a pick when they give none.
 - A ply named by its order ("the third ply", "the 2nd ply counted from the top") is its number, counted from the face the words or the
   layup name. A height given with it picks that ply's own face; a height outside that ply is asked about.
+- A material whose words say it is woven is matched with the library's fabrics alone, one said to be a tape with its tapes alone; a name
+  that fits both is asked about, and so is one where only the rest of the statement speaks of a weave. Before, a fabric's name was taken
+  for the tape of the same fibre and resin, and its answer was wrong with nothing said. A row is woven when its E2 is near its E1.
+- A side given as so many times the thickness is worked out from the plies, or asked for. Before, it broke the setup.
+- `supports` can say one long or one short edge, an edge's own length, the edge that faces another, and all the others. Of two facing
+  edges alike either is taken, since the plate turned half round is the same plate; it is asked with a pick where something else is
+  placed along the plate, or where the words fit more edges.
+- A mass hung from the plate is a force, its weight at 9.80665 m/s², and the card shows it.
 - A plate that nothing holds up under a force across it is asked about, as under a pressure, and never held by its corners.
 - A force across the plate goes on the edge the words name, or the only free one; otherwise the card asks which. A load whose
   direction is not said is asked about with the directions that its words allow.
@@ -157,8 +165,9 @@ factor of safety an ask names, the role `F12`, and a mark for a ply thickness gi
 **Limits.** The page still takes one hole at the middle and one load a direction on each edge. The form is longer, so a reading costs a
 little more.
 
-**Evidence.** Unit tests of each rule; a strip with a force on its free edge, read, set up by code and solved, gives the cantilever's
-closed form within 1 % (`fea/tests/test_confirmed_reading.py`). Eight statements added to the reader's
-bank: the real model read all eight as meant, 25 of 25 fields for $0.13 (2026-12-24, Assistant check run 51504197753). Reading its answers
+**Evidence.** A paid run of 17 practice problems on the live card (2026-12-24) showed the last faults. Unit tests of each rule; a strip with a force on its free edge, read, set up by code and solved, gives the cantilever's
+closed form within 1 % (`fea/tests/test_confirmed_reading.py`). Ten statements added to the reader's
+bank. The real model read the first eight as meant, 25 of 25 fields for $0.13 (2026-12-24, Assistant check run 51504197753), before the
+form gained the supports' new words. Reading its answers
 by hand showed one needless question, which edges "the other three edges are free" means: edges with nothing held are no longer asked about.
-The older statements have not been asked again on the longer form.
+No statement has yet been asked on the form as it now stands.

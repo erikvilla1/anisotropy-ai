@@ -45,7 +45,7 @@ LAYERS = ("ply", "core", "other")  # what a material is of: only a ply's goes in
 SIZE_WHAT = ("length", "width", "side", "thickness", "ply_thickness", "diameter", "radius", "ratio")
 SAID = ("held", "free", "not_said")
 EDGES = ("all_edges", "x_low", "x_high", "y_low", "y_high", "loaded_edges", "unloaded_edges", "long_edges", "short_edges", "one_edge",
-         "opposite_edge", "corner", "point", "hole_edge", "other")
+         "one_long_edge", "one_short_edge", "two_edges", "opposite_edge", "other_edges", "corner", "point", "hole_edge", "other")
 QUANTITIES = ("pressure", "force", "force_per_length", "moment_per_length", "stress", "displacement", "temperature_change", "temperature", "other")
 MEASURED = {"pressure": "pressure", "stress": "pressure", "force": "force", "force_per_length": "force_per_length",
             "moment_per_length": "moment_per_length", "displacement": "length", "temperature_change": "temperature", "temperature": "temperature"}
@@ -57,7 +57,14 @@ ASKS = ("deflection", "stress", "strain", "ply_stress", "ply_strain", "curvature
         "reliability", "other")
 NO_LOAD = frozenset({"stiffness", "laminate_constants", "thermal_expansion"})  # what a laminate has with no load on it
 CRITERIA = ("not_said", "max_stress", "tsai_hill", "tsai_wu", "other")  # the failure criterion an ask names
-LOADED_EDGES = ("not_said", "x_low", "x_high", "y_low", "y_high", "free_edge")
+LOADED_EDGES = ("not_said", "x_low", "x_high", "y_low", "y_high", "free_edge", "opposite_edge")
+SIDES = {"x_low": "The edge where x starts", "x_high": "The edge where x ends", "y_low": "The edge where y starts", "y_high": "The edge where y ends"}
+FACING = {"x_low": "x_high", "x_high": "x_low", "y_low": "y_high", "y_high": "y_low"}
+# how a material's name says that its plies are woven, or that they are not
+WOVEN = re.compile(r"\b(?:\d*k[- ]?)?(?:plain[- ]weave|pw|(?:[458]|four|five|eight)[- ]?(?:hs|h|harness)(?:[- ]satin)?|satin(?:[- ]weave)?|twill(?:[- ]weave)?|woven|weave|"
+                   r"(?<!crimp )(?:fabric|cloth))(?:\s+\d+k)?\b", re.I)
+TAPE = re.compile(r"\b(?:(?:slit[- ]|uni)?tape|unidirectional|uni|ud)\b", re.I)
+GRAVITY = Decimal("9.80665")  # m/s^2, standard
 HOWS = ("value", "plot", "compare", "find_load", "yes_no")
 GIVEN = ("words", "elsewhere", "name_only", "not_given")
 SYMBOLS = {"F12": "f12*", "nu12": "ν12", "alpha1": "α1", "alpha2": "α2"}
@@ -89,7 +96,7 @@ def schema() -> dict[str, Any]:
                times_of=_one(("none", "length", "width", "thickness", "diameter")), only_for=text, quote=text)
     layup = _of(form=_one(("code", "list", "class")), written=text, code=text, plies=_many(_of(angle=text, thickness=text, unit=text, material=text)),
                 first=_one(("bottom", "top", "not_said")), first_quote=text, count=text, count_quote=text, case=text)
-    support = _of(where=_one(EDGES), deflection=_one(SAID), rotation=_one(SAID), normal=_one(SAID), along=_one(SAID),
+    support = _of(where=_one(EDGES), deflection=_one(SAID), rotation=_one(SAID), normal=_one(SAID), along=_one(SAID), length=text, unit=text,
                   through=_one(("yes", "no", "not_said")), word=text, fixture=flag, quote=text)
     load = _of(quantity=_one(QUANTITIES), component=_one(("x", "y", "xy", "z", "not_said")), value=text, to=text, unit=text, also_value=text,
                also_unit=text, on=_one(("face", "patch", "point", "edges", "body")),
@@ -305,7 +312,8 @@ class _Judge:
                 name = f"{'hole ' if of == 'hole' else ''}{what}"
                 shown.flag("several", f"The statement gives several sizes for the {name}: {', '.join(q.text for q, _ in many)}. Which one should I set up?")
             if of == "hole":
-                self.setup.setdefault("hole", []).extend({"what": e["what"], "si": None if q.si is None else str(q.si), "text": q.text} for q, e in many)
+                self.setup.setdefault("hole", []).extend({"what": e["what"], "si": None if (si := self._worked(q, e, found)[0]) is None else str(si), "text": q.text}
+                                                           for q, e in many)
 
     def _holes(self, sized: bool, shown: Shown) -> None:
         """How many holes there are and where, so that none is moved or left out: the setup takes one, at the plate's middle."""
@@ -375,8 +383,30 @@ class _Judge:
         if entry["times_of"] == "none":
             return got.si, None
         base = next((q.si for (_, w), many in found.items() if w == entry["times_of"] for q, e in many if e["times_of"] == "none"), None)
+        if base is None and entry["times_of"] == "thickness":
+            base = self._by_plies(found)
         times = got.value * (got.known.si if got.known is not None and got.known.measures == "share" else 1)
         return None if base is None else times * base, base
+
+    def _by_plies(self, found: dict) -> Decimal | None:
+        """The laminate's thickness from its plies, where the words give a ply's thickness and one count of plies; None when they do not."""
+        each = [q.si for (of, w), many in found.items() if w == "ply_thickness" and of in ("part", "larger", "free") for q, e in many if e["times_of"] == "none"
+                and not e["only_for"].strip()]
+        own = self._own_ply()[1]
+        ply = each[0] if len(each) == 1 else own if not each else None
+        pick = self.choices.get("layup", "")
+        entries = self.raw["layups"][int(pick): int(pick) + 1] if pick.isdigit() else self.raw["layups"]
+        counts = set()
+        for entry in entries:
+            if entry["form"] == "list":
+                counts.add(0 if any(p["thickness"].strip() for p in entry["plies"]) else len(entry["plies"]))
+                continue
+            try:
+                counts.add(len(expanded(entry["code"]).plies))
+            except NotACode:
+                counts.add(0)
+        count = counts.pop() if len(counts) == 1 else 0
+        return ply * count if ply is not None and count else None
 
     def _one_size(self, many: list, found: dict) -> bool:
         """Whether every way the statement gives one size comes to the same size."""
@@ -399,6 +429,9 @@ class _Judge:
         for got, entry in sides:
             size, base = self._worked(got, entry, found)
             made.append(size)
+            if size is None and entry["times_of"] != "none":
+                self.shown["size"].flag("size_missing", f"The {entry['what'].replace('_', ' ')} is given as {got.text} times the {entry['times_of']}, and I cannot tell the "
+                                        f"{entry['times_of']} from the words. What is it?", "missing")
             if base is not None and size is not None:
                 share = got.known is not None and got.known.measures == "share"
                 self.shown["size"].line(f"{got.text} {'of' if share else 'times'} {_mm(base)} is {_mm(size)}", entry["quote"])
@@ -462,14 +495,31 @@ class _Judge:
         if not made and not self._some_thickness():
             self._no_thickness()
 
-    def _no_thickness(self) -> None:
+    def _library(self, entry: dict[str, Any]) -> list[dict[str, Any]]:
+        """The library's materials that a named one may be: with its weave where the name, or its quote, says it is woven or a tape, and
+        of either kind where only the rest of the statement speaks of a weave."""
+        words = f"{entry['name']} {entry['quote']}"
+        woven, tape = bool(WOVEN.search(words)), bool(TAPE.search(words))
+        if woven == tape:
+            return library_named(entry["name"], both=woven or bool(WOVEN.search(self.statement)))
+        return library_named(entry["name"], woven)
+
+    def _own_ply(self) -> tuple[dict[str, Any] | None, Decimal | None]:
+        """The library's row of the one material named that holds a ply's thickness, and that thickness in SI where the words, or a pick,
+        call for it."""
         plies = [m for m in self.raw["material"] if m["of"] == "ply" and m["given"] in ("elsewhere", "name_only")]
-        rows = library_named(plies[0]["name"]) if len(plies) == 1 else []
+        rows = self._library(plies[0]) if len(plies) == 1 else []
         rows = [row for row in rows if row["Id"] == self.choices.get("material")] or rows
-        held = rows[0].get("Ply thickness (mm)") if len(rows) == 1 else None
-        if held is not None:
-            thick = Decimal(str(held)).quantize(Decimal("0.00001")).normalize()
-            if plies[0].get("usual_ply") or self.choices.get("own_ply") == "yes":
+        if len(rows) != 1 or rows[0].get("Ply thickness (mm)") is None:
+            return None, None
+        wanted = plies[0].get("usual_ply") or self.choices.get("own_ply") == "yes"
+        return rows[0], _row_ply(rows[0]) / 1000 if wanted else None
+
+    def _no_thickness(self) -> None:
+        row, own = self._own_ply()
+        if row is not None:
+            rows, thick = [row], _row_ply(row)
+            if own is not None:
                 self.setup["ply_thickness"] = [{"text": f"{thick} mm", "si": str(thick / 1000), "only_for": ""}]
                 self.shown["size"].line(f"Each ply {thick} mm, as the library gives for {rows[0]['Name']}")
             else:
@@ -641,7 +691,7 @@ class _Judge:
         sliding: list[str] = []
         bends, slides = self._bends_only(), self.choices.get("slides")
         picked = self.choices.get("supports")
-        for entry in self.raw["supports"] or ([_ALL_EDGES | {"rotation": "held" if picked == "clamped" else "free"}] if picked in ("simple", "clamped") else []):
+        for entry in self._told_edges(shown) or ([_ALL_EDGES | {"rotation": "held" if picked == "clamped" else "free"}] if picked in ("simple", "clamped") else []):
             where = entry["where"].replace("_", " ")
             self.quoted(entry["quote"], f"the support of {where}", needed=picked is None)
             if entry["where"] == "point":
@@ -666,10 +716,11 @@ class _Judge:
             if entry["deflection"] == "not_said" or entry["rotation"] == "not_said":
                 shown.flag("support_unclear", f"The words for {where} do not say whether it can {'deflect' if entry['deflection'] == 'not_said' else 'rotate'}.")
             free = entry["deflection"] == entry["rotation"] == "free" and "held" not in (entry["normal"], entry["along"])
-            if entry["where"] in ("one_edge", "opposite_edge", "corner", "other"):
+            if entry["where"] not in self._KNOWN:
                 if free:  # "the other three edges are free": nothing is held there, so which they are changes nothing
                     continue
-                shown.flag("which_edge", f"Which edge is meant by {entry['quote']}?")
+                if not any(f["code"] == "which_edge" and "choice" in f for f in shown.flags):  # one pick settles the others
+                    shown.flag("which_edge", f"Which edge is meant by {entry['quote']}?")
             if "not_said" in (entry["normal"], entry["along"]) and where not in sliding and not free:
                 silent.append(where)
             held.append({k: entry[k] for k in ("where", "deflection", "rotation", "normal", "along", "through")})
@@ -710,6 +761,84 @@ class _Judge:
                 shown.flag("through_assumed", "The statement holds an edge from moving along itself and does not say at which height. I take the whole "
                            "thickness.", "assumed", key="through", options=[("yes", "The whole thickness"), ("no", "Mid-thickness only")])
 
+    _KNOWN = frozenset({"all_edges", *SIDES, "loaded_edges", "unloaded_edges", "long_edges", "short_edges", "hole_edge", "point"})
+
+    def _pairs(self, which: str, length: Decimal | None = None) -> list[tuple[str, str]]:
+        """The pairs of facing edges that are the longer ones, the shorter ones, or as long as told; both pairs when nothing tells them apart."""
+        pairs = {"y": ("x_low", "x_high"), "x": ("y_low", "y_high")}  # by the side each runs along
+        x, y = ((self.setup.get(a) or {}).get("si") for a in ("x", "y"))
+        if x is None or y is None or (which == "" and length is None):
+            return list(pairs.values())
+        sides = {"x": Decimal(x), "y": Decimal(y)}
+        want = length if length is not None else max(sides.values()) if which == "long" else min(sides.values())
+        return [pairs[a] for a in ("y", "x") if want > 0 and abs(sides[a] / want - 1) <= APART]
+
+    def _told_edges(self, shown: Shown) -> list[dict[str, Any]]:
+        """The supports with each edge the words tell by its length, by the edge that faces it or as the rest put on x and y. Of two facing
+        edges either may be the one meant: the plate turned half round is the same plate. So one is taken, unless something else is
+        placed along the plate; then it is asked. What the words do not settle keeps its name, and is asked about."""
+        made = [dict(entry) for entry in self.raw["supports"]]
+        loads = [e for e in self.raw["loads"] if e["on"] == "edges"]
+        ways = {e["component"] for e in loads if e["component"] in ("x", "y")}
+        used = {e["where"] for e in made if e["where"] in SIDES} | {e.get("edge") for e in loads if e.get("edge") in SIDES}
+        used |= self._long_short(made, ways)
+        placed = any(p[axis].strip() not in ("", "center") for p in self.raw["places"] for axis in ("x", "y"))
+        picked = False  # one pick settles one support
+        for e in made:
+            if e["where"] not in ("one_edge", "one_long_edge", "one_short_edge", "two_edges"):
+                continue
+            size, known = number(e["length"]) if e.get("length", "").strip() else None, unit(e["unit"]) if e.get("unit", "").strip() else None
+            if size is not None and not writes(self.statement, e["length"]):
+                self.refuse(f"the support {e['quote']!r}: the statement does not write the length {e['length']}")
+            long = size * known.si if size is not None and known is not None and known.measures == "length" else None
+            pairs = self._pairs({"one_long_edge": "long", "one_short_edge": "short"}.get(e["where"], ""), long)
+            if e["where"] == "two_edges":
+                pick = next((p for p in pairs if p[0][0] == self.choices.get("edge")), pairs[0] if len(pairs) == 1 else None)
+                if pick:
+                    e["where"], e["with"] = pick
+                    used |= set(pick)
+                else:
+                    shown.flag("which_edge", f"Which edges are meant by {e['quote']}?", key="edge", options=[("x", "The two at the ends of x"), ("y", "The two at the ends of y")])
+                continue
+            may = [edge for pair in pairs for edge in pair if edge not in used]
+            pick = None
+            if len(may) == 1 or (len(pairs) == 1 and len(may) == 2 and not placed):
+                pick = may[0]
+                if len(may) == 2:
+                    shown.line(f"Either of the two facing edges gives the same plate, so I take {SIDES[pick][0].lower()}{SIDES[pick][1:]}")
+            elif not picked and self.choices.get("edge") in may:
+                pick, picked = self.choices["edge"], True
+            if pick:
+                e["where"] = pick
+                used.add(pick)
+            elif may and not picked and not any(f["code"] == "which_edge" for f in shown.flags) and not (
+                    e["deflection"] == e["rotation"] == "free" and not any(o["where"] in ("other_edges", "opposite_edge") for o in made)):
+                shown.flag("which_edge", f"Which edge is meant by {e['quote']}?", key="edge", options=[(edge, SIDES[edge]) for edge in may])
+        for e in made:
+            single = [o["where"] for o in made if o is not e and o["where"] in SIDES and "with" not in o]
+            if e["where"] == "opposite_edge" and len(single) == 1:
+                e["where"] = FACING[single[0]]
+                used.add(e["where"])
+        rest = [edge for edge in SIDES if edge not in {w for e in made for w in (e["where"], e.get("with"))} | self._long_short(made, ways)]
+        out = []
+        for e in made:
+            both = e.pop("with", None)
+            if e["where"] == "other_edges" and rest and len(made) > 1 and all(o is e or o["where"] in self._KNOWN for o in made):
+                out += [{**e, "where": edge} for edge in rest]
+                continue
+            out += [e, {**e, "where": both}] if both else [e]
+        return out
+
+    def _long_short(self, made: list[dict[str, Any]], ways: set[str]) -> set[str]:
+        """The edges that supports named by their length or their load hold."""
+        found: set[str] = set()
+        for e in made:
+            if e["where"] in ("long_edges", "short_edges") and len(pairs := self._pairs(e["where"].split("_")[0])) == 1:
+                found |= set(pairs[0])
+            if e["where"] in ("loaded_edges", "unloaded_edges") and len(ways) == 1:
+                found |= {"x_low", "x_high"} if (ways == {"x"}) == (e["where"] == "loaded_edges") else {"y_low", "y_high"}
+        return found
+
     def _bends_only(self) -> bool:
         """Whether nothing the statement says makes the plate stretch in its plane: every layup symmetric, and every load across the plate."""
         made, each = self.setup.get("layups", []), self.setup.get("ply_thicknesses", [])
@@ -749,7 +878,8 @@ class _Judge:
             axis = {"x": " x", "y": " y", "xy": " xy", "z": "", "not_said": ""}[entry["component"]]
             what = f"{name}{axis}"
             self.quoted(entry["quote"], f"the {what}")
-            got = self.quantity(entry, what, "loads", MEASURED.get(entry["quantity"]))
+            hung = entry["quantity"] == "force" and (mass := unit(entry["unit"]) if entry["unit"].strip() else None) is not None and mass.measures == "mass"
+            got = self.quantity(entry, what, "loads", None if hung else MEASURED.get(entry["quantity"]))
             if entry["quantity"] == "temperature" and got is not None and entry["role"] in ("start", "end"):
                 ends[entry["role"]] = got
                 shown.line(f"{'From' if entry['role'] == 'start' else 'To'} {got.text}", entry["quote"])
@@ -778,9 +908,13 @@ class _Judge:
                 shown.line(f"{what.capitalize()} {entry['value']}{to} {entry['unit']}".rstrip() + f"{sense}{place}{relation}{case}", entry["quote"])
                 if got.to is not None:
                     shown.flag("several", f"The {what} runs from {entry['value']} to {entry['to']} {entry['unit']}, so this is a set of runs.")
+            si = None if got is None else got.si
+            if hung and si is not None:
+                si *= GRAVITY
+                shown.line(f"Its weight is {_plain(si)} N, at 9.80665 m/s²", entry["quote"])
             way, edge = self._over_an_edge(entry, what, shown)
             kept.append({**{k: entry[k] for k in ("quantity", "value", "to", "unit", "on", "sense", "shape", "relation", "varies", "place", "case")},
-                         "component": way, "edge": edge, "si": None if got is None or got.si is None else str(got.si)})
+                         "component": way, "edge": edge, "si": None if si is None else str(si)})
         if ends:
             self._change(ends, shown, kept)
         for quote in self.raw["not_static"]:
@@ -811,12 +945,16 @@ class _Judge:
                 shown.flag("load_way", f"The words do not say which way the {what} acts.", key="load_way", options=[(k, ways[k]) for k in may])
         if way != "z":
             return way, edge
-        names = {"x_low": "The edge where x starts", "x_high": "The edge where x ends", "y_low": "The edge where y starts", "y_high": "The edge where y ends"}
-        if edge in ("not_said", "free_edge"):
+        names = SIDES
+        if edge not in names:
             held = {side for s in self.setup.get("supports", []) if s["deflection"] == "held" for side in (names if s["where"] == "all_edges" else [s["where"]])}
             free = [side for side in names if side not in held]
             if edge == "free_edge" and len(free) == 1 and held <= set(names):
                 edge = free[0]
+            elif edge == "opposite_edge" and len(held) == 1 and held <= set(names):
+                edge = FACING[next(iter(held))]
+            elif edge == "opposite_edge" and any(f["code"] == "which_edge" for f in self.shown["supports"].flags):
+                return way, "not_said"  # which edge is held is asked first, and settles this one
             elif self.choices.get("load_edge") in names:
                 edge = self.choices["load_edge"]
             else:
@@ -1001,7 +1139,7 @@ class _Judge:
 
     def _held(self, entry: dict[str, Any], shown: Shown) -> str | None:
         """The library's material a name alone stands for, by its letters and digits: one, a choice of several, or none."""
-        found = library_named(entry["name"])
+        found = self._library(entry)
         pick = self.choices.get("material")
         chosen = next((row for row in found if row["Id"] == pick), found[0] if len(found) == 1 else None)
         name = entry["name"] or "the material"
@@ -1014,7 +1152,9 @@ class _Judge:
         elif entry["given"] == "elsewhere":
             shown.flag("material_elsewhere", f"The properties of {name} are in a table or a source I do not have.", "missing")
         else:
-            shown.flag("material_by_name", f"Only the name {name} is given, and the library does not hold it. What are its E1, E2, G12 and ν12?", "missing")
+            shown.flag("material_by_name", f"Only the name {name} is given, and the library "
+                       f"{'holds that name only as a ' + ('tape' if WOVEN.search(name + ' ' + entry['quote']) else 'fabric') if library_named(entry['name']) else 'does not hold it'}. "
+                       "What are its E1, E2, G12 and ν12?", "missing")
         return None
 
     def _through_shear(self, entry: dict[str, Any], sizes: dict[str, dict[str, Any]], shown: Shown) -> None:
@@ -1087,15 +1227,27 @@ class _Judge:
             self.shown[entry["field"]].flag("doubt", f"{entry['quote']}: {WHY_WORDS[entry['why']]}.{other}")
 
 
-def library_named(name: str) -> list[dict[str, Any]]:
+def _row_ply(row: dict[str, Any]) -> Decimal:
+    return Decimal(str(row["Ply thickness (mm)"])).quantize(Decimal("0.00001")).normalize()
+
+
+def _bare_name(name: str) -> str:
+    """A material's letters and digits with the words of its weave or its tape left out, so that two of one fibre and resin are alike."""
+    return _LETTERS.sub("", TAPE.sub(" ", WOVEN.sub(" ", name)).lower())
+
+
+def library_named(name: str, woven: bool | None = None, both: bool = False) -> list[dict[str, Any]]:
     """The library's materials whose name or id holds the letters and digits of `name`, or the other way round; the exact ones alone when
-    there are some."""
-    asked = _LETTERS.sub("", name.lower())
+    there are some. With `woven`, those that are woven, or those that are not; with `both`, near names too, since one of another weave may be
+    meant. A row is woven when its E2 is near its E1."""
+    asked = _bare_name(name)
     if len(asked) < 4:
         return []
-    rows = [(row, [_LETTERS.sub("", str(row[key]).lower()) for key in ("Id", "Name")]) for row in setup_tools.form_definition()["library"]]
+    rows = [(row, [_bare_name(str(row[key])) for key in ("Id", "Name")]) for row in setup_tools.form_definition()["library"]
+            if woven is None or (row["E2 (MPa)"] > row["E1 (MPa)"] / 2) == woven]
     exact = [row for row, held in rows if asked in held]
-    return exact or [row for row, held in rows if any(h in asked or asked in h for h in held)]
+    near = [row for row, held in rows if any(h in asked or asked in h for h in held)]
+    return near if both else exact or near
 
 
 def judge(raw: dict[str, Any], statement: str, choices: dict[str, str] | None = None, last: bool = False) -> tuple[dict[str, Any], list[str]]:

@@ -363,6 +363,68 @@ def test_the_other_edges_said_to_be_free_ask_nothing():
     assert built(raw, words).content == built(*tip(edge="x_high")).content
 
 
+def slender(stated: str = "40", **more):
+    raw = pulled(sizes=[size("length", stated, "", f"{stated} times the thickness", axis="x", times_of="thickness"), *pulled()["sizes"][1:]], **more)
+    return raw, PULLED.replace("200 mm long in x", f"{stated} times the thickness long in x")
+
+
+def test_a_side_given_as_so_many_times_the_thickness_is_worked_out_from_the_plies_or_asked_for():
+    made = built(*slender())
+    assert made.ready and made.content["form"]["width"] == "32", "40 times four plies of 0.2 mm"
+    raw, words = slender(layups=[layup("[45/-45]s", "[45/-45]_s"), layup("[0]8", "[0]_8")])
+    open_ = built(raw, words + " Another is [0]8.")
+    assert open_.content is None and "cannot tell the thickness" in str(open_.needs)
+    assert built(raw, words + " Another is [0]8.", layup="0").content["form"]["width"] == "32"
+
+
+def held_at(*supports, words="", **more):
+    raw, base = tip(**{"edge": "opposite_edge", **more})
+    raw["supports"] = list(supports)
+    return raw, base + " " + words
+
+
+CLAMP = {"word": "clamped", "rotation": "held", "normal": "held", "along": "held"}
+
+
+def test_an_edge_told_by_its_length_is_that_edge_and_either_of_two_alike_is_taken():
+    for where, more in (("one_short_edge", {}), ("one_edge", {"length": "100", "unit": "mm"})):
+        raw, words = held_at(support(where, "clamped at x = 0", **CLAMP, **more))
+        shown, reasons = judge(raw, words)
+        made = reading_setup.built(shown)
+        assert reasons == [] and made.ready and held(made)["Edge-Left"] == [1, 2, 3, 4, 5], where
+        assert [(p["region"], p["dof"]) for p in made.content["plate"]["loads"]] == [("Edge-Right", 3)]
+    long = built(*held_at(support("one_long_edge", "clamped at x = 0", **CLAMP)))
+    assert "Edge-Bottom" in held(long) and long.content["plate"]["loads"][0]["region"] == "Edge-Top"
+
+
+def test_which_of_two_facing_edges_is_asked_where_something_is_placed_along_the_plate():
+    raw, words = held_at(support("one_short_edge", "clamped at x = 0", **CLAMP), words="Look at x = 150 mm.")
+    raw["places"] = [place("at x = 150 mm", x="150", unit="mm")]
+    raw["asks"] = [ask("deflection", "Look at x = 150 mm", place="at x = 150 mm")]
+    shown, _ = judge(raw, words)
+    (flag,) = [f for f in shown["fields"]["supports"]["flags"] if f["code"] == "which_edge"]
+    assert [o["value"] for o in flag["choice"]["options"]] == ["x_low", "x_high"] and built(raw, words).content is None
+    made = built(raw, words, edge="x_high")
+    assert "Edge-Right" in held(made) and made.content["plate"]["loads"][0]["region"] == "Edge-Left"
+
+
+def test_the_edges_the_rest_leave_are_the_other_edges():
+    simple = {"word": "simply supported", "normal": "free", "along": "held"}
+    raw, words = held_at(support("one_long_edge", "clamped at x = 0", deflection="free", rotation="free"), support("other_edges", "clamped at x = 0", **simple), edge="free_edge")
+    made = built(raw, words)
+    assert {r for r in held(made) if r.startswith("Edge")} == {"Edge-Left", "Edge-Right", "Edge-Top"} and made.content["plate"]["loads"][0]["region"] == "Edge-Bottom"
+    both, words = held_at(support("two_edges", "clamped at x = 0", length="100", unit="mm", **CLAMP), edge="y_low")
+    assert {r for r in held(built(both, words)) if r.startswith("Edge")} == {"Edge-Left", "Edge-Right"}
+
+
+def test_a_hung_mass_is_its_weight():
+    raw, words = tip("A 2 kg mass hangs from the free edge", edge="x_high", sense="not_said")
+    raw["loads"][0] |= {"value": "2", "unit": "kg"}
+    shown, _ = judge(raw, words)
+    assert "Its weight is 19.6133 N, at 9.80665 m/s²" in [line["text"] for line in shown["fields"]["loads"]["lines"]]
+    assert built(raw, words).content["plate"]["loads"] == [{"region": "Edge-Right", "kind": "force", "dof": 3, "total": "-19.6133"}]
+
+
 def test_two_loads_in_one_direction_on_one_place_are_never_solved_as_the_last_alone():
     raw, words = pulled(), PULLED + " A further 30 N/mm is added along x."
     raw["loads"].append(load("force_per_length", "30", "N/mm", "A further 30 N/mm", component="x", on="edges", sense="tension"))

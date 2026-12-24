@@ -2629,6 +2629,94 @@
     "judge": "a force across the plate on the edge where x ends, pressing down; the other edges are free and nothing is asked of them"
    },
    "source": "made up for ADR-0232 amendment 3, 2026-12-24"
+  },
+  {
+   "ask": "A bench strip of T650/5320-1 plain weave, 260 mm x 90 mm, [0]6 with 0° along the 260 mm side, standard ply thickness, is clamped along its 90 mm edge, and a 1.5 kg mass is hung evenly along the opposite edge. How far does it sag at most?",
+   "kind": "change",
+   "style": "plain",
+   "page": "workspace",
+   "route": "read",
+   "live": {
+    "reading": {
+     "size": {
+      "sides_mm": [
+       260,
+       90
+      ],
+      "ply_mm": 0.19558,
+      "clean": true
+     },
+     "supports": {
+      "held": {
+       "x_low|x_high": {
+        "deflection": "held",
+        "rotation": "held"
+       }
+      },
+      "clean": true
+     },
+     "loads": {
+      "are": [
+       {
+        "quantity": "force",
+        "component": "z",
+        "si": 14.709975
+       }
+      ],
+      "count": 1,
+      "clean": true
+     },
+     "asks": {
+      "are": [
+       "deflection"
+      ]
+     },
+     "material": {
+      "library": "t650-5320-1-pw"
+     }
+    },
+    "judge": "the plain weave and never the tape of that name; one short edge clamped, told by its length; the mass on the edge facing it is a load across the plate"
+   },
+   "source": "made up for ADR-0232 amendment 3, 2026-12-24"
+  },
+  {
+   "ask": "square laminate, side = 60 times its thickness, [0/90]2s, plies .125 mm, 0 along x. three edges simply supported and one edge free, uniform pressure 3 kPa. max deflection? E1=135GPa E2=9GPa G12=4.8GPa nu12=.31",
+   "kind": "change",
+   "style": "typo",
+   "page": "workspace",
+   "route": "read",
+   "live": {
+    "reading": {
+     "size": {
+      "sides_mm": [
+       60,
+       60
+      ],
+      "ply_mm": 0.125
+     },
+     "supports": {
+      "marked": [
+       "which_edge"
+      ]
+     },
+     "loads": {
+      "are": [
+       {
+        "quantity": "pressure",
+        "si": 3000
+       }
+      ],
+      "count": 1
+     },
+     "asks": {
+      "are": [
+       "deflection"
+      ]
+     }
+    },
+    "judge": "the side is worked out from eight plies; which edge is free is not said, and is asked"
+   },
+   "source": "made up for ADR-0232 amendment 3, 2026-12-24"
   }
  ]
 }

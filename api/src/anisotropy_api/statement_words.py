@@ -133,6 +133,7 @@ _ALIKE = {'"': "in", "inch": "in", "inches": "in", "ins": "in", "foot": "ft", "f
           "millimeters": "mm", "millimetres": "mm", "meter": "m", "metre": "m", "meters": "m", "metres": "m", "centimeter": "cm",
           "centimetre": "cm", "centimeters": "cm", "centimetres": "cm", "lbf": "lb", "lbs": "lb", "pound": "lb", "pounds": "lb", "kips": "kip",
           "newton": "n", "newtons": "n", "kilonewton": "kn", "kilonewtons": "kn", "pascal": "pa", "pascals": "pa", "ton": "", "kgs": "kg"}
+_MASSES = {"kg": Decimal(1), "kgs": Decimal(1), "kilogram": Decimal(1), "kilograms": Decimal(1), "gram": Decimal("0.001"), "grams": Decimal("0.001")}
 _MEASURES = {(0, 1): "length", (0, 2): "area", (1, 0): "force", (1, 1): "moment", (1, -1): "force_per_length", (1, -2): "pressure", (1, -3): "force_per_volume"}
 
 
@@ -162,6 +163,8 @@ def unit(text: str) -> Unit | None:
         return Unit("temperature", Decimal(5) / Decimal(9) if temperature == "degF" else Decimal(1), "US" if temperature == "degF" else "SI")
     if per := _per_temperature(printed):
         return per
+    if mass := _MASSES.get(printed.lower().rstrip(".")):
+        return Unit("mass", mass, "SI")
     if share := _SHARES.get(printed.lower()):  # a share or a strain: 1.5 %, 500 με
         return Unit("share", share, "both")
     t = re.sub(r"(?<=[a-z])\.(?=$|[^\w])", "", printed.lower())

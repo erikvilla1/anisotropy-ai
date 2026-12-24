@@ -21,7 +21,7 @@ def ply(angle: str, thickness: str = "", unit: str = "", material: str = "") -> 
 
 
 def support(where: str, quote: str, deflection: str = "held", rotation: str = "free", **more: Any) -> dict[str, Any]:
-    return {"where": where, "deflection": deflection, "rotation": rotation, "normal": "not_said", "along": "not_said", "through": "not_said",
+    return {"where": where, "deflection": deflection, "rotation": rotation, "normal": "not_said", "along": "not_said", "length": "", "unit": "", "through": "not_said",
             "word": "", "fixture": False, "quote": quote, **more}
 
 
