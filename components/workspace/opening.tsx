@@ -18,6 +18,7 @@ import { goTo } from "./go-to";
 import { offersOf, TheoryAnswer } from "./theory-answer";
 import { useStart, type StartAnswer } from "./use-start";
 import { ChatTop, ViewSwitch } from "./view-switch";
+import { useEarlyWords } from "@/components/use-early-words";
 
 /** `/workspace` (ADR-0124 amendment 4): a new conversation, with the earlier ones on the left and Chat, CAD and FEA at the top. A message
  * is answered here, asked back about, or opens its work, which goes on as the same conversation on the work's own page. */
@@ -49,6 +50,8 @@ function OpeningChat({ apiBaseUrl }: { apiBaseUrl: string }) {
   const { id, pass, notice } = useConversation();
   const [entries, setEntries] = useState<Entry[]>([]);
   const [said, setSaid] = useState("");
+  const askBox = useRef<HTMLTextAreaElement>(null);
+  useEarlyWords(askBox, setSaid);
   const [side, setSide] = useState(false); // on a narrow screen the list opens over the chat
   const nextId = useRef(1);
   const thread = useRef<HTMLDivElement>(null);
@@ -144,7 +147,7 @@ function OpeningChat({ apiBaseUrl }: { apiBaseUrl: string }) {
         <form className="wk-ask-box" onSubmit={(e) => { e.preventDefault(); send(); }}>
           {/* any part of the engineer's own, as a STEP file: read into its walls and solved on the part's page (ADR-0172) */}
           <Link href={PART_HREF} className="wk-icon" data-testid="workspace-part" title={PART_ENTRY}><Paperclip size={17} aria-hidden="true" /><span className="sr-only">{PART_ENTRY}</span></Link>
-          <textarea aria-label="What do you want to work on?" rows={1} maxLength={MAX_MESSAGE} value={said} placeholder={asksBack ? "Your answer" : begun ? "Ask, or state a problem" : "e.g. “a 300 mm coupon of IM7/8552 [0/90]2s, pull it 1 mm”"}
+          <textarea ref={askBox} aria-label="What do you want to work on?" rows={1} maxLength={MAX_MESSAGE} value={said} placeholder={asksBack ? "Your answer" : begun ? "Ask, or state a problem" : "e.g. “a 300 mm coupon of IM7/8552 [0/90]2s, pull it 1 mm”"}
             onChange={(e) => setSaid(e.target.value)}
             onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send(); } }} />
           <button className="send-button" type="submit" disabled={!said.trim() || !!busy} aria-label="Start"><ArrowUp size={18} /></button>

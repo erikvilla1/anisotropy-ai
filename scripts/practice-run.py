@@ -2,7 +2,8 @@
 the answers the page shows, and graded step by step (`practice_bank.py`): read, build, solve, report.
 
 No browser and no database. A problem with no file is typed in the workspace's start box, whose own reading decides where it goes
-(a template's first draft asked for where the box asks for one, a part started where it states sizes); a problem with a file is
+(a layered plate stated with its sizes is read into the plate's card and confirmed there, ADR-0233; a template's first draft asked for
+where the box asks for one, a part started where it states sizes); a problem with a file is
 brought to the part's page and typed in its chat. The part's request is followed in this process as the part's page and the API follow it (ADR-0191
 amendment 11, ADR-0206 amendments 9 and 10): the orchestrator lists the stages (`orchestrator.make_stages`); the cad agent's stage is
 planned by the start's planner and drawn by the fea package as `/v1/part-requests/{id}/stages/{n}/draw` draws it; each later stage is
@@ -33,6 +34,8 @@ import copy
 import hashlib
 import json
 import os
+import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -59,7 +62,7 @@ MOST_ROUNDS = 40  # replay rounds: each asks at most one request of each attempt
 RUN: dict[str, Any] = {}
 # where the attempt working in this thread adds up its time (`Attempt._timed`): each attempt runs in one thread of the pool
 LOCAL = threading.local()
-TIMED_TOOLS = ("draw", "map", "solve")  # the tools whose seconds count: the page's own reading runs in the browser in no time
+TIMED_TOOLS = ("draw", "map", "solve", "run")  # the tools whose seconds count: the page's own reading runs in the browser in no time
 
 
 class Ended(Exception):
@@ -118,6 +121,9 @@ CODE_BEHIND = {
     "solve": ("fea/src", "api/src", "api/specialists"),
     "named": ("api/src", "library", "api/embedding-model.json"),
     "shown": ("lib", "scripts/practice-shown.ts"),
+    "plate": ("fea/src", "scripts/practice-plate.py"),
+    "run": ("fea/src", "fea/tools"),
+    "at": ("fea/src", "fea/tools"),
 }
 
 
@@ -149,6 +155,7 @@ class Tools:
         self.folder = folder / "tools"
         self.code = {kind: code_mark(paths) for kind, paths in CODE_BEHIND.items()}  # once a run: the code stands still while it works
         self.live = LiveSolver(studio_command(), Path(tempfile.mkdtemp(prefix="practice-live-")), 0)
+        self.runs = Path(tempfile.mkdtemp(prefix="practice-runs-"))  # each plate's fields file, while this run works
         self.locks: dict[str, threading.Lock] = {}
         self.lock = threading.Lock()
 
@@ -270,6 +277,79 @@ class Tools:
         return self._kept("shown", ask, make)
 
 
+    def plate(self, values: dict[str, Any], part_map: dict[str, Any] | None = None) -> dict[str, Any]:
+        """A plate's values stated as a part (`scripts/practice-plate.py`): the panel to draw, and with its map the part's setup."""
+        ask = {"plate": values, "map": part_map}
+
+        def make() -> dict[str, Any]:
+            with tempfile.TemporaryDirectory(prefix="practice-plate-") as held:
+                path = Path(held) / "ask.json"
+                path.write_text(json.dumps(ask, ensure_ascii=False), encoding="utf-8")
+                done = subprocess.run(["uv", "run", "--project", "fea", "--extra", "mesh", "python", "scripts/practice-plate.py", str(path)], cwd=ROOT,
+                                      env={**os.environ, "ANISOTROPY_ALL_TESTS": "on"}, check=True, capture_output=True, text=True)
+            return json.loads(done.stdout)
+
+        return self._kept("plate", ask, make)
+
+    def run_plate(self, values: dict[str, Any]) -> dict[str, Any]:
+        """A plate run as its page runs it (`run_coupon.py`, the command of `/v1/coupon-jobs`): its state, its one line, its fact sheet
+        and its fields without the arrays of nodes and elements, which are a hundred megabytes and which no answer reads but the value
+        at a place (`plate_at`), from the file itself."""
+        return self._kept("run", values, lambda: self._run_plate(values))
+
+    def _run_plate(self, values: dict[str, Any]) -> dict[str, Any]:
+        from anisotropy_api.coupon_jobs import runner_command
+
+        command = runner_command()
+        if command is None:
+            raise RuntimeError("uv is not on PATH: no plate can be run")
+        with tempfile.TemporaryDirectory(prefix="practice-plate-run-") as held:
+            folder = Path(held)
+            (folder / "values.json").write_text(json.dumps(values, ensure_ascii=False), encoding="utf-8")
+            try:
+                done = subprocess.run([*command, str(folder / "values.json"), "--run-by", "practice", "--no-pdf", "--every-test", "--result", str(folder / "outcome.json")],
+                                      cwd=ROOT / "fea", env={**os.environ, "ANISOTROPY_COUPONS_ROOT": str(folder / "root")}, capture_output=True, text=True,
+                                      timeout=SOLVE_TIMEOUT_S)
+            except subprocess.TimeoutExpired:
+                return {"state": "stopped", "message": "the run took too long", "fields": None, "explanation": None}
+            outcome = json.loads((folder / "outcome.json").read_text(encoding="utf-8")) if (folder / "outcome.json").exists() else {}
+            files = outcome.get("outputs") or {}
+            if outcome.get("status") != "done" or "fields" not in files:
+                said = outcome.get("message") or " | ".join((done.stderr or done.stdout).strip().splitlines()[-3:])
+                return {"state": "failed", "message": said, "fields": None, "explanation": None}
+            os.replace(shutil.move(files["fields"], self.runs / f"{digest(values)}.part"), self.runs / f"{digest(values)}.json")
+            explanation = json.loads(Path(files["explanation"]).read_text(encoding="utf-8")) if "explanation" in files else None
+        fields = json.loads((self.runs / f"{digest(values)}.json").read_text(encoding="utf-8"))
+        return {"state": "done", "message": outcome.get("result") or outcome.get("message"), "fields": without_arrays(fields),
+                "explanation": explanation}
+
+    def plate_at(self, values: dict[str, Any], place: dict[str, Any], quantity: str) -> dict[str, Any] | None:
+        """A plate's stored result read at a place, as `/v1/coupon-jobs/{id}/at` reads it; None where the reader fails."""
+        from anisotropy_api.coupon_jobs import studio_command
+
+        def make() -> dict[str, Any] | None:
+            fields = self.runs / f"{digest(values)}.json"
+            if not fields.exists():  # the run is one an earlier practice run kept: its fields are made again, the same
+                self._run_plate(values)
+            done = subprocess.run([*studio_command(), "place", str(fields), "--place", json.dumps(place), "--quantity", quantity], cwd=ROOT / "fea",
+                                  capture_output=True, text=True, timeout=SOLVE_TIMEOUT_S)
+            if done.returncode != 0:
+                return None
+            found = json.loads(done.stdout)
+            return {"job_id": "practice", "quantity": quantity, "answers": found.get("answers") or [], "refused": found.get("refused")}
+
+        return self._kept("at", {"values": values, "place": place, "quantity": quantity}, make)
+
+
+def without_arrays(fields: dict[str, Any]) -> dict[str, Any]:
+    """A run's fields with what the page's answers read of them: the summary, the units and what the mesh holds by name."""
+    mesh, ply = fields["mesh"], fields["element"].get("ply") or {}
+    return {"units": fields["units"], "labels": fields["labels"], "summary": fields["summary"],
+            "mesh": {**{k: mesh.get(k) for k in ("plies", "angles", "ply_thickness", "gauge_elements", "node_count", "element_count")},
+                     "node_sets": {name: [] for name in mesh.get("node_sets") or {}}, "element_labels": []},
+            "element": {"ply": {k: [] for k in ("transverse_shear_12", "transverse_shear_xy") if ply.get(k)}}}
+
+
 class TimedModel(StoredModel):
     """The store's answers, as `StoredModel` gives them, each told to the attempt working in this thread with the seconds it took when
     it was sent alone (None for a batch's) and its output tokens."""
@@ -357,6 +437,8 @@ class Attempt:
             self.part, self.setup = {"map": read["map"], "file": data, "description": None}, copy.deepcopy(EMPTY_SETUP)
         else:
             message, typed = self._front_door(message, replies), False  # the part's page plans a carried statement as it is
+            if message is None:  # confirmed on the plate's card, solved and answered there: nothing is left to plan
+                return
         while True:
             routed = self.tools.shown({"kind": "route", "message": message, "asking": asking is not None})["route"] if typed else "plan"
             typed = True
@@ -373,9 +455,10 @@ class Attempt:
             message, asking, stage_asked = replies.pop(0), ask, (ask if by_stage else None)
 
     # the start box --------------------------------------------------------------------------------------------------------------
-    def _front_door(self, sentence: str, replies: list[str]) -> str:
+    def _front_door(self, sentence: str, replies: list[str]) -> str | None:
         """The statement as the workspace's start box takes it (`use-start.tsx`, `start` and `draft`, the way `startWay` decides): a
-        part started where the words name a design of the library before any other kind of work (ADR-0215), where a plate is held or
+        part started where the words name a design of the library before any other kind of work (ADR-0215); a layered plate stated with
+        its sizes read into its card, where `None` is returned once it is confirmed (ADR-0233); a part started where a plate is held or
         loaded at a point or a corner (ADR-0206 amendment 27), where the deployment starts a plate stated with its sizes on the one model
         (amendment 16), or where it works a statement that names no section there (amendment 33); a template's first draft asked for
         where the box reads one, opened on its CAD page when it is made; a part started where the sentence states sizes, the statement
@@ -387,6 +470,9 @@ class Attempt:
         if read.get("namedDesign"):  # a statement that names a design of the library is that part, whatever else it would open (ADR-0215)
             self.record["start"] = {"design named": named}
             return sentence
+        # a layered plate with its sizes is read into fields and shown to confirm before any other way is taken (ADR-0233)
+        if read.get("readsAsPlate") and self._plate_card(sentence, replies):
+            return None
         if read.get("needsAPart"):  # a plate held or loaded at a point or a corner, which its page cannot state (ADR-0206 amendment 27)
             self.record["start"] = {"held or loaded at a point": True}
             return sentence
@@ -421,6 +507,163 @@ class Attempt:
         where = read["asBefore"] if drafting else read["target"]
         self.record["routed"] = f"the {where} page (the start box)" if where else "the start box's three sections"
         raise Ended(f"the start box {'opened the ' + where + ' page' if where else 'offered the three sections'}, not the part's agents")
+
+    # the plate's card ---------------------------------------------------------------------------------------------------------------
+    def _plate_card(self, sentence: str, replies: list[str]) -> bool:
+        """The statement read into the plate's card (`/v1/workspace/readings`) and worked as an engineer works the card: a choice it
+        offers picked, what it is missing said with the problem's next reply, then confirmed, run and answered. False where the page
+        shows no card, or where the engineer opens the statement without it: something is still open with nothing left to say, the
+        plate's page cannot take it, or the card says that something asked is not answered there.
+
+        A pick is the engineer's, who knows their problem: the one that builds the key's model, or the nearest to it. It is taken by
+        code, as on the site, so nothing of the key reaches the model, and the record lists each. A reading whose code breaks shows no
+        card, as on the site, and the record keeps the fault. Only a choice the card leaves open is
+        picked: what the card assumes stands as the product's own reading, for the grade to find."""
+        from anisotropy_api import statement_reader
+
+        self.at = "read"
+        said: list[str] = []
+        shown: list[dict[str, Any]] = []
+        self.record["card"] = {"shown": shown, "confirmed": False, "why": None}
+
+        def without(why: str) -> bool:
+            self.record["card"]["why"] = why
+            return False
+
+        while True:
+            words = statement_reader.with_added(sentence, said)
+            try:
+                made = self._read_statement(words)
+                change = made.steps[0]["change"] if made.steps else None
+                if made.state != "proposed" or change is None or change["reading"]["kind"] != "plate":
+                    return without(f"no card was shown: {made.reason or 'it is about no plate'}")
+                picks, card, plate = self._picked(change["raw"], words)
+            except (Capture, OverBudget):
+                raise
+            except Exception as exc:  # the reading's code broke: the site's box goes on without its card (`readPlate` in `use-start.tsx`)
+                return without(f"no card was shown, since its reading broke: {exc.__class__.__name__}: {str(exc)[:200]}")
+            shown.append({"added": list(said), "picks": picks, "needs": [n["words"] for n in card["needs"]], "cannot": card["cannot"],
+                          "left": card["left"], "answers": card["answers"],
+                          "fields": {name: {"state": f["state"], "lines": [line["text"] for line in f["lines"]], "flags": [g["words"] for g in f["flags"]]}
+                                     for name, f in card["fields"].items()}})
+            if card["ready"]:
+                break
+            if card["cannot"]:
+                return without("the plate's page does not take it: " + " ".join(card["cannot"]))
+            if len(said) >= len(replies):
+                return without("something was still open, and the problem has no reply left: " + " ".join(n["words"] for n in card["needs"]))
+            said.append(replies[len(said)])
+        if card["left"]:
+            return without("the card does not answer: " + "; ".join(card["left"]))
+        del replies[:len(said)]
+        self.record["questions"] += [" ".join(before["needs"]) for before in shown[:-1]]  # each was answered with a reply
+        self.record["card"]["confirmed"] = True
+        self._confirmed(card, plate)
+        return True
+
+    def _read_statement(self, words: str) -> Any:
+        from anisotropy_api import statement_reader
+
+        calls: list[Any] = []
+        try:
+            return statement_reader.make_reading(self.assistant, words, calls)
+        finally:
+            spent = self._spent(calls)
+            self.record["calls"] += spent[0]
+            self.record["cost_usd"] = round(self.record["cost_usd"] + float(spent[1]), 4)
+
+    def _picked(self, raw: dict[str, Any], words: str) -> tuple[dict[str, str], dict[str, Any], dict[str, Any] | None]:
+        """The card's open choices picked: the picks, the card with them, and the plate it comes to (`_as_part`) where it is ready."""
+        ways = card_ways(raw, words)
+        if len(ways) == 1:
+            picks, card, made = ways[0]
+            return picks, card, None if made is None else self._as_part(made)
+        key = key_model(self.problem, self.tools)
+        best = None
+        for picks, card, made in ways:
+            plate = None if made is None else self._as_part(made)
+            built = {"map": None if plate is None else plate["map"], "setup": None if plate is None else plate["setup"],
+                     "part": None if plate is None else plate["drawn"], "solve": {}}
+            faults = len(bank.build_faults(built, key, self.problem["key"]["answers"], exact=True)[0])
+            rank = (not card["ready"], built["map"] is None, faults)
+            if best is None or rank < best[0]:
+                best = (rank, picks, card, plate)
+        return best[1:]
+
+    def _as_part(self, made: dict[str, Any]) -> dict[str, Any]:
+        """The plate's values as a part (`Tools.plate`), its panel drawn and its setup on the panel's map; `problem` where they are none."""
+        values = made["values"]
+        stated = self.tools.plate(values)
+        nothing = {**made, "drawn": None, "map": None, "file": None, "setup": None}
+        if stated["drawn"] is None:
+            return {**nothing, "problem": "; ".join(stated["reasons"])}
+        drawn = self.tools.draw(stated["drawn"])
+        if drawn["state"] != "drawn":
+            return {**nothing, "problem": str(drawn.get("problem"))}
+        setup = {k: v for k, v in self.tools.plate(values, drawn["map"])["setup"].items() if k != "criterion"}  # a part states one: see `_confirmed`
+        return {**made, "drawn": stated["drawn"], "map": drawn["map"], "file": base64.b64decode(drawn["file_base64"]), "problem": None, "setup": setup}
+
+    def _confirmed(self, card: dict[str, Any], plate: dict[str, Any] | None) -> None:
+        """The confirmed plate run as its page runs it, and each question the card lists answered as its card answers it (`plan-card.tsx`,
+        by `practice-shown.ts`). For the grade of what was built, the plate is stated as a part."""
+        self.at = "build"
+        if plate is None or plate["map"] is None:
+            raise Ended(f"the confirmed plate could not be stated as a part: {'it has no values' if plate is None else plate['problem']}")
+        self.part = {"map": plate["map"], "file": plate["file"], "description": plate["drawn"]}
+        self.solve_asked = {"mesh_study": True, "sweep": None}  # a plate's run studies its mesh until the answer settles
+        self.at = "solve"
+        ran = self.tools.run_plate(plate["values"])
+        # a plate is judged by every criterion it has the strengths and the terms for: the key's is one of them, or it is not built
+        worked = list(((ran["fields"] or {}).get("summary") or {}).get("fpf") or {})
+        wanted = self.problem["key"].get("setup", {}).get("criterion") or "max_stress"
+        self.setup = {**plate["setup"], "criterion": wanted if wanted in worked or not worked else worked[0]}
+        if ran["state"] != "done":
+            self.record["job"] = {"job_id": "", "state": ran["state"], "message": ran["message"], "problem": ran["message"], "result": None}
+            raise Ended(f"the plate's run ended {ran['state']}: {ran['message']}")
+        checks = self.tools.shown({"kind": "plate", "result": ran["message"], "fields": ran["fields"]})["checks"]
+        self.record["job"] = {"job_id": "", "state": "done", "message": ran["message"], "problem": None, "result": {"checks": [
+            {"name": PLATE_CHECKS[c["id"]], "passed": c["verdict"] != "stop" if c["id"] in ("reference", "place") else c["verdict"] == "pass", "says": c["line"]}
+            for c in checks]}}
+        self.at = "report"
+        for n, asked in enumerate(plate["answers"], start=1):
+            self.record["answers"].append({"stage": 0, "n": n, "question": asked["question"], **self._plate_answer(plate["values"], ran, asked)})
+
+    def _plate_answer(self, values: dict[str, Any], ran: dict[str, Any], asked: dict[str, Any]) -> dict[str, Any]:
+        """One question's answer, the page asking the API on the way for what it needs: a place read in words
+        (`/v1/workspace/result-questions`), the value there, the answer in words (`/v1/workspace/result-answers`)."""
+        ask = {"kind": "plate answer", "result": ran["message"], "fields": ran["fields"], "explanation": ran["explanation"],
+               "question": asked["question"], "quote": asked["quote"], "read": asked["read"]}
+        calls: list[Any] = []
+        try:
+            while True:
+                said = self.tools.shown(ask)
+                if "answer" in said:
+                    return said["answer"]
+                if said["needs"] == "at":
+                    ask["at"] = self.tools.plate_at(values, said["with"]["place"], said["with"]["quantity"])
+                    self._read_at(ask["at"], (ran["fields"].get("labels") or {}).get("length", "mm"))
+                elif said["needs"] == "request":
+                    ask["request"] = read_request(self.assistant, said["with"], calls)
+                else:
+                    ask["words"] = answer_in_words(self.assistant, asked["question"], said["with"], calls)
+        finally:
+            spent = self._spent(calls)
+            self.record["calls"] += spent[0]
+            self.record["cost_usd"] = round(self.record["cost_usd"] + float(spent[1]), 4)
+
+    def _read_at(self, reading: dict[str, Any] | None, unit: str) -> None:
+        """The points a plate's value was read at, as the points a part's setup marks, for the grade of what was built: the plate's page
+        reads a place from the stored result, so it marks none. The plate and the panel stated from it share their axes."""
+        k = {"mm": 1.0, "cm": 10.0, "m": 1000.0, "in": 25.4}.get(unit)
+        wall = next((w["id"] for w in self.part["map"].get("walls") or []), None)
+        for answer in (reading or {}).get("answers") or []:
+            at = re.findall(r"\((-?[\d.]+(?:e-?\d+)?), (-?[\d.]+(?:e-?\d+)?)\)", answer.get("place") or "")
+            if not at or k is None or wall is None:
+                continue  # a place with no one point, such as the whole of a hole's edge
+            point = [float(at[-1][0]) * k, float(at[-1][1]) * k, 0.0]
+            marked = self.setup.setdefault("probes", [])
+            if all(p["at_mm"] != point for p in marked):
+                marked.append({"id": f"P{len(marked) + 1}", "wall": wall, "at_mm": point})
 
     def _start_read(self, sentence: str, named: str | None = None) -> dict[str, Any]:
         """The start box's reading of a statement (`practice-shown.ts`, `start`), with what the deployment says of the start."""
@@ -709,6 +952,79 @@ def spent_line(dollars: Decimal | float, budget: float, sent: int, stored: int) 
     """What the run spent, in one line that names no problem: printed in every run's log, the held-back run's too, whose report stays in
     its artifact, so the keeper of the day's cap can read it."""
     return f"Spent ${float(dollars):.2f} of ${budget:.2f}: {sent} requests sent, {stored} answered from the store."
+
+
+# a plate run's own checks (`readQa`) by the names a part's solve gives the same ones (`practice_bank.solve_step_faults`)
+PLATE_CHECKS = {"reference": "second solver", "mesh": "displacement", "equilibrium": "equilibrium", "place": "where it is read"}
+MOST_WAYS = 64  # of picking a card's open choices: the rest are not tried
+
+
+def card_ways(raw: dict[str, Any], words: str) -> list[tuple[dict[str, str], dict[str, Any], dict[str, Any] | None]]:
+    """Every way of picking the choices a card leaves open, each pick taken as the site takes it (`/choices`): the picks, the card with
+    them, and the plate's values and the questions it answers where it is ready. A pick may settle another choice or open one, so each is taken on the card the last
+    one left. One way, with no pick, where nothing is open."""
+    from anisotropy_api import reading_setup, setup_tools, statement_reader
+
+    ways, waiting = [], [{}]
+    while waiting and len(ways) < MOST_WAYS:
+        picks = waiting.pop()
+        reading, _ = statement_reader.judge(raw, words, picks, last=True)
+        choice = next((flag["choice"] for shown in reading["fields"].values() for flag in shown["flags"]
+                       if flag["state"] in ("missing", "check") and flag.get("choice") and flag["choice"]["key"] not in picks), None)
+        if choice is not None and reading["kind"] == "plate":
+            waiting += [{**picks, choice["key"]: option["value"]} for option in reversed(choice["options"])]  # the first offered is tried first
+            continue
+        made = reading_setup.built(reading, picks)
+        ways.append((picks, reading_setup.card(reading, picks),
+                     None if made.content is None else {"values": setup_tools.plate_values(made.content), "answers": made.answers}))
+    return ways
+
+
+def read_request(assistant: Any, offer: dict[str, Any], calls: list[Any]) -> dict[str, Any] | None:
+    """A question about a result read into a request, as `main.read_result_question` reads it; None where nothing was read."""
+    from anisotropy_api.result_questions import model_view, question_guard, question_schema
+
+    view = model_view(offer["message"], list(offer["quantities"]), offer["plies"], offer["gauge"], offer["picked"], offer["hole"])
+    reading = assistant.read_question(view, question_schema([q["key"] for q in view["quantities"]], [r["key"] for r in view["regions"]], offer["hole"]))
+    if reading.call is not None:
+        calls.append(reading.call)
+    return None if reading.raw is None else question_guard(reading.raw, offer["message"], view).request
+
+
+def answer_in_words(assistant: Any, question: str, sheet: dict[str, Any], calls: list[Any]) -> dict[str, Any]:
+    """A question about a result answered in words from its fact sheet and our theory pages, as `main.answer_result_question` answers it:
+    kept by the same guard, asked once more where the guard says the model can mend it."""
+    from anisotropy_api.assistant import model_view_of_facts
+    from anisotropy_api.result_answers import SECTIONS_SHOWN, answer_guard, answer_schema, answer_view
+    from anisotropy_api.theory import find
+
+    facts = model_view_of_facts(sheet)
+    found = [section for section, _ in find(question, limit=SECTIONS_SHOWN)]
+    view, schema = answer_view(question, facts, found), answer_schema([s.id for s in found])
+
+    def asked(shown: dict[str, Any]) -> Any:
+        reading = assistant.answer_question(shown, schema)
+        if reading.call is not None:
+            calls.append(reading.call)
+        return reading
+
+    def said(prose: list[str], sections: Any, covered: bool, withheld: bool, reason: str | None) -> dict[str, Any]:
+        return {"run_id": None, "writer": "model", "model": None, "prose": prose, "covered": covered, "withheld": withheld, "reason": reason,
+                "sources": [{"id": s.id, "document": s.document, "title": s.title} for s in sections]}
+
+    reading = asked(view)
+    if reading.raw is None:
+        return said([], found, False, False, reading.reason)
+    kept = answer_guard(reading.raw, question, facts, found)
+    if kept.again:
+        second = asked({**view, "refused": {"answer": str(reading.raw.get("answer", "")), "reason": kept.reason}})
+        if second.raw is not None:
+            mended = answer_guard(second.raw, question, facts, found)
+            if not kept.prose or (mended.prose and not mended.again):
+                kept = mended
+    if not kept.prose:
+        return said([], found, False, kept.withheld, kept.reason)
+    return said(list(kept.prose), kept.sources, kept.covered, False, None)
 
 
 def with_answer(sentence: str, answer: str) -> str:

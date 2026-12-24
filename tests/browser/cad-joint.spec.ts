@@ -96,6 +96,36 @@ test("the joint told in the chat opens in CAD, a size is shown there first, then
   expect(errors).toEqual([]);
 });
 
+test("a question of two parts is answered in both again, after a size set in CAD and after a change told in the chat", async ({ page }) => {
+  // the two parts as the reader may give them, each an answer of its own
+  const parts = (given: unknown) => {
+    const plan = given as { steps: object[] }, [set, ask] = plan.steps, each = (n: number, question: string, asks: string) => ({ ...ask, n, question, line: `Answer: ${question}`, change: { asks, form: "number" } });
+    return { ...plan, steps: [set, each(2, "What is the peak shear in the bond?", "peak"), each(3, "Does it yield?", "limit")] };
+  };
+  const two = { ...DOUBLE.stated, plan: parts(DOUBLE.stated.plan), approved: { ...DOUBLE.stated.approved, plan: parts(DOUBLE.stated.approved.plan) } } as unknown as Turn;
+  const back = { ...DOUBLE.longer, plan: { ...DOUBLE.longer.plan, id: "5d1f2c3a-7777-4888-9999-000000000017" } } as Turn;
+  await play(page, [two, back]);
+  const heads = (n: number) => page.getByTestId("joint-card").nth(n).getByTestId("joint-card-lead");
+  await toCad(page, () => page.getByTestId("joint-next-cad").click());
+  await expect(heads(0)).toHaveCount(2);
+  await page.getByTestId("cad-size-slider").fill("50");
+  await page.getByTestId("cad-size-use").click();
+  await expect(heads(1)).toHaveCount(2);
+  await expect(heads(1).first()).toContainText("The largest shear stress is");
+  await expect(heads(1).last()).toContainText("elastic");
+  // the same change told in the chat, from the joint as it was
+  await page.getByTestId("joint-set-undo").click();
+  await page.getByTestId("view-chat").click();
+  await say(page, DOUBLE.longer.plan.ask);
+  await expect(heads(2)).toHaveCount(2);
+  await expect(heads(2).first()).toContainText("The largest shear stress is");
+  await expect(heads(2).last()).toContainText("elastic");
+  // and kept whole
+  await page.waitForTimeout(600);
+  await page.reload();
+  await expect(heads(2)).toHaveCount(2);
+});
+
 test("'show me in CAD' and 'show it in FEA' open the views with nothing asked of the model, and the 3D check run once stays with the joint", async ({ page }) => {
   const sent = await play(page, [DOUBLE.stated, DOUBLE.check]);
   await toCad(page, () => say(page, "Show me in CAD"));

@@ -19,6 +19,7 @@ from test_plate_step import Drawn
 
 from anisotropy_fea import part_job, part_settle, part_shell, part_solve
 from anisotropy_fea.calculix import CalculixError
+from anisotropy_fea.part_beam import implied_stiffness
 from anisotropy_fea.part_field import FILE as FIELD_FILE
 from anisotropy_fea.part_field import OUTPUT_KEY as FIELD_KEY
 from anisotropy_fea.part_files import ABAQUS_FILE, ANSYS_FILE
@@ -82,6 +83,8 @@ def test_the_job_writes_the_part_result_the_solve_answers_and_its_stages_as_they
     assert direct["solver"]["name"] == SOLVER  # our shell answers a part with no hole (ADR-0182 amendment 4)
     *checks, twin = written["checks"]  # the solve's own answer, and CalculiX's check of it on the same mesh last among its checks
     standing = written.pop("standing")  # the checks read into one standing, last (ADR-0186 amendment 1)
+    direct["implied_stiffness"] = implied_stiffness(direct, mapped, bent_strip())  # and the EI its deflection implies (ADR-0198 amendment 6)
+    assert written["implied_stiffness"]["formula"] == "F L^3 / (3 delta)"
     assert written["schema"] == SCHEMA and untimed({**written, "checks": checks}) == untimed(direct)
     verdicts = {c["name"]: c["verdict"] for c in standing["checks"]}
     assert standing["schema"] == "anisotropy.part-standing.v1" and verdicts["second solver"] == "pass"
