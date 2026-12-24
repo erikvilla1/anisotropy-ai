@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { routeWorkspace } from "../lib/draft";
 import { CONFIRMED_KEY, putConfirmed, readReading, readsAsPlate, showsCard, takeConfirmed, type Confirmed } from "../lib/reading";
 import { readPlanOutput } from "../lib/studio-api";
+import { asksTrust } from "../lib/trust-answer";
 
 // ADR-0233: a stated plate problem read into fields, shown to confirm before anything is set up. The fixtures are the API's own answers
 // (api/tests/test_reading_setup.py writes them).
@@ -87,4 +88,10 @@ test("an answer that names what it reads keeps the place and the quantity, and n
   const steps = plan.steps.map((s: { tool: string }) => ({ ...s, read }));
   const got = readPlanOutput({ ...plan, steps });
   for (const s of got.steps) assert.deepEqual(s.read, s.tool === "answer" ? read : undefined);
+});
+
+test("the questions the API writes for how far a result can be trusted are ones the page answers as that", () => {
+  const written = readFileSync("api/src/anisotropy_api/reading_setup.py", "utf8").match(/"[^"]*result be trusted\?"/g) ?? [];
+  assert.equal(written.length, 2);
+  for (const question of written) assert.ok(asksTrust(question), question);
 });

@@ -52,20 +52,30 @@ THROUGH, BONDLINES = {"load_in": 4000, "load_out": 3500}, {"from": 0.05, "to": 1
 # the example with laminates that differ, cooled from its cure (ADR-0184 amendment 24): under its load; with none and its film's plastic
 # strain, so it is worked to the load it fails at each way; and cooled so far that the change alone takes the film past its elastic limit
 EXPANSION, COOLED = {"load_in": 2e-6, "load_out": 9e-6}, {"cure": 120, "service": -20}
+# the example with its laminates' strengths along the joint (ADR-0184 amendment 28): what breaks first beside a film worked to its failure, on
+# a width; a load past it; a film with no plastic strain and one laminate's strength not stated; and both adhesives
+STRENGTHS = {"load_in": {"tension_strength": 500, "compression_strength": 400}, "load_out": {"tension_strength": 260}}
 HELD_MODULI = {"load_in": 90000, "load_out": 45000}
 # a double lap stated whole (ADR-0184 amendment 34): one plate between two, bonded on both faces, as it is first stated and with a longer
-# overlap; and a double strap joint in two steps, whose load leaves through the middle
+# overlap; and a double strap joint in two steps, whose load leaves through the middle; and the lap with an adhesive that yields and plates
+# whose strengths are stated, so the two outside break first
 DOUBLE = {"units": "mm-MPa", "middle": "load_in", "adherends": {"load_in": {"name": "inner plate", "modulus": 70000}, "load_out": {"name": "outer plates", "modulus": 70000}},
           "steps": [{"length": 40, "load_in_thickness": 6, "load_out_thickness": 3}], "adhesives": [{"shear_modulus": 800, "thickness": 0.2, "shear_strength": 35}], "applied": {"load": 600}}
 DOUBLES = {"double-lap": DOUBLE, "double-lap-longer": {**DOUBLE, "steps": [{**DOUBLE["steps"][0], "length": 50}]},
-           "double-strap": {**DOUBLE, "middle": "load_out", "steps": [{"length": 15, "load_in_thickness": 3, "load_out_thickness": 4}, {"length": 15, "load_in_thickness": 1.5, "load_out_thickness": 8}]}}
+           "double-strap": {**DOUBLE, "middle": "load_out", "steps": [{"length": 15, "load_in_thickness": 3, "load_out_thickness": 4}, {"length": 15, "load_in_thickness": 1.5, "load_out_thickness": 8}]},
+           "double-lap-breaks": {**DOUBLE, "adherends": {side: {**row, "tension_strength": strength} for (side, row), strength in zip(DOUBLE["adherends"].items(), (320, 250), strict=True)},
+                                 "adhesives": [{**DOUBLE["adhesives"][0], "plastic_strain": 0.4}]}}
+# the example with its right laminate stated by its plies (ADR-0184 amendment 29): which ply fails first, past it under a larger load, the
+# same with every ply at one angle and checked by another criterion, and a ply whose strengths are not all stated
+PLIED = {"layup": "[0/45/-45/90]s", "plies_dropped_at": "bond", "ply_thickness": 0.25, "E1": 150000, "E2": 9000, "G12": 5000, "nu12": 0.3,
+         "F1t": 1900, "F1c": 1300, "F2t": 55, "F2c": 190, "F6": 85}
 
 
 def fixtures() -> dict[str, dict]:
     """Each fixture's name and its answer: the example under its load, the example with no load (each adhesive at its limit), the
     example with a place asked for (`PLACES`), the example with a second adhesive (`SECOND_ADHESIVE`), and the example measured from
     its other end with several positions asked (`OWN_AXIS`); and the example whose film yields, alone and beside a second (`YIELDING`); and the example sheared in
-    its plane (`SHEARED`), or through its adherends' thickness and over a range of bondlines (`THROUGH`, `BONDLINES`), or cooled from its cure (`COOLED`); and double
+    its plane (`SHEARED`), or through its adherends' thickness and over a range of bondlines (`THROUGH`, `BONDLINES`), or cooled from its cure (`COOLED`), held against its laminates' strengths (`STRENGTHS`) or one's plies (`PLIED`); and double
     laps stated whole (`DOUBLES`)."""
     joint = json.loads(EXAMPLE.read_text(encoding="utf-8"))
     unloaded = {key: value for key, value in joint.items() if key != "applied"}
@@ -85,6 +95,19 @@ def fixtures() -> dict[str, dict]:
     sheared |= {"example-cooled": answer({**laid, "applied": joint["applied"], "temperature": COOLED}),
                 "example-cooled-alone": answer({**laid, "adhesives": film["adhesives"], "temperature": COOLED}),
                 "example-cooled-past": answer({**laid, "applied": joint["applied"], "temperature": {"change": -600}})}
+    strong = {side: {**row, **STRENGTHS[side]} for side, row in joint["adherends"].items()}
+    half = {**strong, "load_in": joint["adherends"]["load_in"]}
+    sheared |= {"example-breaks": answer({**film, "adherends": strong, "applied": {**joint["applied"], "width": 25}}),
+                "example-broken": answer({**film, "adherends": strong, "applied": {"load": 2000}}),
+                "example-breaks-missing": answer({**joint, "adherends": half}),
+                "example-two-breaks": answer({**joint, "adherends": strong, "adhesives": [film["adhesives"][0], {**SECOND_ADHESIVE, "plastic_strain": 0.02}]})}
+    pulled = {**film, "applied": joint["applied"]}
+    laminate = lambda ply: {"load_in": strong["load_in"], "load_out": {"name": joint["adherends"]["load_out"]["name"], **ply}}  # noqa: E731
+    one_angle = {key: value for key, value in PLIED.items() if key != "plies_dropped_at"} | {"layup": "0", "F1t": 300}
+    sheared |= {"example-plies": answer({**pulled, "adherends": laminate(PLIED)}),
+                "example-plies-past": answer({**film, "adherends": laminate(PLIED), "applied": {"load": 2000}}),
+                "example-plies-alike": answer({**pulled, "adherends": laminate(one_angle), "check": {"criterion": "tsai_wu", "f12_star": -0.5}}),
+                "example-plies-missing": answer({**pulled, "adherends": laminate({key: value for key, value in PLIED.items() if key not in ("F2t", "F6")})})}
     return {"example-answer": answer(joint), "example-limit": answer(unloaded), **asked, "example-two-adhesives": two, "example-own-axis": own,
             "example-ductile": answer(film), **yields, "example-two-ductile": ductile, **sheared, **{name: answer(whole) for name, whole in DOUBLES.items()}}
 

@@ -1,7 +1,7 @@
 /** A bonded joint in CAD (ADR-0184 amendment 35): the sizes its table holds, the shape they make and the sizes written on it. Nothing here is
  * worked out about the joint's strength: every number of an answer is the engine's (ADR-0001). */
 
-import { adhesiveName, isDouble, JOINT_UNIT_LABELS, valueAt, type JointReport, type JointTable, type JointValue } from "./joint";
+import { adhesiveName, expectedSaid, failSaid, isDouble, JOINT_UNIT_LABELS, valueAt, type JointReport, type JointTable, type JointValue } from "./joint";
 import { shown } from "./repair";
 
 type Side = "load_in" | "load_out";
@@ -176,7 +176,7 @@ export function typedSize(typed: string, unit: string): number | string {
 }
 
 /** What an answer says of the joint's bond, for the card a size is changed in: the largest stress, the middle of a bond in one step, and the
- * load it stays elastic to; for each adhesive. */
+ * load it stays elastic to, and the one it is expected to fail at where the parts' strengths are stated; for each adhesive. */
 export function shapeRows(report: JointReport): { is: string; value: string }[] {
   const several = report.adhesives.length > 1, stress = report.units.stress, force = report.units.force;
   return report.adhesives.flatMap((a, i) => {
@@ -187,6 +187,7 @@ export function shapeRows(report: JointReport): { is: string; value: string }[] 
       if (middle) rows.push({ is: said("Middle of the bond"), value: `${shown(Math.abs(middle.shear), 3)} ${stress}` });
     }
     if (typeof a.elastic_limit_load === "number") rows.push({ is: said("Elastic limit"), value: `${shown(a.elastic_limit_load)} ${force}` });
+    if (a.breaks?.first) rows.push({ is: said(`Expected to ${failSaid(a.breaks)}`), value: expectedSaid(a, report)! });
     return rows;
   });
 }

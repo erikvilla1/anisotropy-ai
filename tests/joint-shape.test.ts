@@ -117,6 +117,8 @@ test("the card's rows are the engine's own numbers: the peak, the middle of a bo
   assert.deepEqual(shapeRows(DOUBLE.stated.approved.report).map((r) => r.is), ["Peak shear", "Middle of the bond", "Elastic limit"]);
   assert.deepEqual(shapeRows(DOUBLE.stated.approved.report).map((r) => r.value), ["29.3 MPa", "1.18 MPa", "716.7 N/mm"]);
   const stepped = JSON.parse(readFileSync(new URL("./fixtures/joint/example-answer.json", import.meta.url), "utf8")) as { report: JointReport };
+  const strong = JSON.parse(readFileSync(new URL("./fixtures/joint/double-lap-breaks.json", import.meta.url), "utf8")).report;
+  assert.deepEqual(shapeRows(strong).at(-1), { is: "Expected to fail", value: "1,500 N/mm" });
   assert.deepEqual(shapeRows(stepped.report).map((r) => r.is), ["Peak shear", "Elastic limit"]); // several steps have no one middle
 });
 
