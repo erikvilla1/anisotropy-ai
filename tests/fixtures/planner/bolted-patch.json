@@ -1,0 +1,444 @@
+{
+ "proposed": {
+  "id": "5d1f2c3a-7777-4888-9999-000000000001",
+  "kind": "bolted",
+  "project": null,
+  "ask": "A 2.5 mm aluminium skin has a 25 mm hole covered by a 3 mm aluminium patch on one face, held by two rows of 5 mm bolts on each side of the hole, 25 mm apart both ways, 12 mm from the patch end. Skin and patch are 71 GPa, the bolts 205 GPa. Does the layout meet the design rules?",
+  "state": "proposed",
+  "steps": [
+   {
+    "n": 1,
+    "role": "Setup",
+    "tool": "describe",
+    "line": "State the joint: in mm-MPa; a bolted patch over a hole; the bolts in single shear; the skin: name skin, thickness 2.5 mm; the patch: name patch, thickness 3 mm; both plates: material metal, modulus 71.0 GPa (71000 MPa); the hole it covers: diameter 25 mm; 2 rows of bolts on each side of the hole; the bolts: diameter 5 mm, modulus 205.0 GPa (205000 MPa); the layout: spacing across the load 25 mm, distance to the plate's end 12 mm; every row: spacing to the next row 25 mm",
+    "quote": "A 2.5 mm aluminium skin has a 25 mm hole covered by a 3 mm aluminium patch on one face",
+    "regions": [],
+    "change": {
+     "action": "describe",
+     "stated": [
+      {
+       "path": "units",
+       "value": "mm-MPa",
+       "unit": null
+      },
+      {
+       "path": "kind",
+       "value": "patch",
+       "unit": null
+      },
+      {
+       "path": "shear",
+       "value": "single",
+       "unit": null
+      },
+      {
+       "path": "members.inner.name",
+       "value": "skin",
+       "unit": null
+      },
+      {
+       "path": "members.outer.name",
+       "value": "patch",
+       "unit": null
+      },
+      {
+       "path": "members.inner.thickness",
+       "value": 2.5,
+       "unit": "mm"
+      },
+      {
+       "path": "members.outer.thickness",
+       "value": 3.0,
+       "unit": "mm"
+      },
+      {
+       "path": "members.all.material",
+       "value": "metal",
+       "unit": null
+      },
+      {
+       "path": "patch.hole_diameter",
+       "value": 25.0,
+       "unit": "mm"
+      },
+      {
+       "path": "rows.count",
+       "value": 2,
+       "unit": null
+      },
+      {
+       "path": "bolt.diameter",
+       "value": 5.0,
+       "unit": "mm"
+      },
+      {
+       "path": "layout.pitch",
+       "value": 25.0,
+       "unit": "mm"
+      },
+      {
+       "path": "rows.all.spacing",
+       "value": 25.0,
+       "unit": "mm"
+      },
+      {
+       "path": "layout.edge_distance",
+       "value": 12.0,
+       "unit": "mm"
+      },
+      {
+       "path": "members.all.modulus",
+       "value": 71.0,
+       "unit": "GPa"
+      },
+      {
+       "path": "bolt.modulus",
+       "value": 205.0,
+       "unit": "GPa"
+      }
+     ],
+     "whole": true
+    },
+    "question": null,
+    "state": "planned",
+    "note": null
+   },
+   {
+    "n": 2,
+    "role": "Report",
+    "tool": "answer",
+    "line": "Answer: does the layout meet the design rules? (read as: the layout beside the design rules)",
+    "quote": "Does the layout meet the design rules?",
+    "regions": [],
+    "change": {
+     "asks": "rules"
+    },
+    "question": "Does the layout meet the design rules?",
+    "state": "planned",
+    "note": null
+   }
+  ],
+  "done": [
+   "State the joint: in mm-MPa; a bolted patch over a hole; the bolts in single shear; the skin: name skin, thickness 2.5 mm; the patch: name patch, thickness 3 mm; both plates: material metal, modulus 71.0 GPa (71000 MPa); the hole it covers: diameter 25 mm; 2 rows of bolts on each side of the hole; the bolts: diameter 5 mm, modulus 205.0 GPa (205000 MPa); the layout: spacing across the load 25 mm, distance to the plate's end 12 mm; every row: spacing to the next row 25 mm"
+  ],
+  "base": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+  "question": null,
+  "unread": [],
+  "reason": null,
+  "writer": "anthropic",
+  "model": "claude-opus-5-5",
+  "job": null,
+  "version": null,
+  "requests_left": 29,
+  "created_at": "2026-11-26T09:00:00+00:00",
+  "approved_at": null,
+  "withheld": false,
+  "run_id": "5d1f2c3a-7777-4888-9999-000000000002",
+  "cases": [],
+  "case": null
+ },
+ "approved": {
+  "plan": {
+   "id": "5d1f2c3a-7777-4888-9999-000000000001",
+   "kind": "bolted",
+   "project": null,
+   "ask": "A 2.5 mm aluminium skin has a 25 mm hole covered by a 3 mm aluminium patch on one face, held by two rows of 5 mm bolts on each side of the hole, 25 mm apart both ways, 12 mm from the patch end. Skin and patch are 71 GPa, the bolts 205 GPa. Does the layout meet the design rules?",
+   "state": "done",
+   "steps": [
+    {
+     "n": 1,
+     "role": "Setup",
+     "tool": "describe",
+     "line": "State the joint: in mm-MPa; a bolted patch over a hole; the bolts in single shear; the skin: name skin, thickness 2.5 mm; the patch: name patch, thickness 3 mm; both plates: material metal, modulus 71.0 GPa (71000 MPa); the hole it covers: diameter 25 mm; 2 rows of bolts on each side of the hole; the bolts: diameter 5 mm, modulus 205.0 GPa (205000 MPa); the layout: spacing across the load 25 mm, distance to the plate's end 12 mm; every row: spacing to the next row 25 mm",
+     "quote": "A 2.5 mm aluminium skin has a 25 mm hole covered by a 3 mm aluminium patch on one face",
+     "regions": [],
+     "change": {
+      "whole": true,
+      "action": "describe",
+      "stated": [
+       {
+        "path": "units",
+        "unit": null,
+        "value": "mm-MPa"
+       },
+       {
+        "path": "kind",
+        "unit": null,
+        "value": "patch"
+       },
+       {
+        "path": "shear",
+        "unit": null,
+        "value": "single"
+       },
+       {
+        "path": "members.inner.name",
+        "unit": null,
+        "value": "skin"
+       },
+       {
+        "path": "members.outer.name",
+        "unit": null,
+        "value": "patch"
+       },
+       {
+        "path": "members.inner.thickness",
+        "unit": "mm",
+        "value": 2.5
+       },
+       {
+        "path": "members.outer.thickness",
+        "unit": "mm",
+        "value": 3.0
+       },
+       {
+        "path": "members.all.material",
+        "unit": null,
+        "value": "metal"
+       },
+       {
+        "path": "patch.hole_diameter",
+        "unit": "mm",
+        "value": 25.0
+       },
+       {
+        "path": "rows.count",
+        "unit": null,
+        "value": 2
+       },
+       {
+        "path": "bolt.diameter",
+        "unit": "mm",
+        "value": 5.0
+       },
+       {
+        "path": "layout.pitch",
+        "unit": "mm",
+        "value": 25.0
+       },
+       {
+        "path": "rows.all.spacing",
+        "unit": "mm",
+        "value": 25.0
+       },
+       {
+        "path": "layout.edge_distance",
+        "unit": "mm",
+        "value": 12.0
+       },
+       {
+        "path": "members.all.modulus",
+        "unit": "GPa",
+        "value": 71.0
+       },
+       {
+        "path": "bolt.modulus",
+        "unit": "GPa",
+        "value": 205.0
+       }
+      ]
+     },
+     "question": null,
+     "state": "done",
+     "note": null
+    },
+    {
+     "n": 2,
+     "role": "Report",
+     "tool": "answer",
+     "line": "Answer: does the layout meet the design rules? (read as: the layout beside the design rules)",
+     "quote": "Does the layout meet the design rules?",
+     "regions": [],
+     "change": {
+      "asks": "rules"
+     },
+     "question": "Does the layout meet the design rules?",
+     "state": "done",
+     "note": null
+    }
+   ],
+   "done": [
+    "State the joint: in mm-MPa; a bolted patch over a hole; the bolts in single shear; the skin: name skin, thickness 2.5 mm; the patch: name patch, thickness 3 mm; both plates: material metal, modulus 71.0 GPa (71000 MPa); the hole it covers: diameter 25 mm; 2 rows of bolts on each side of the hole; the bolts: diameter 5 mm, modulus 205.0 GPa (205000 MPa); the layout: spacing across the load 25 mm, distance to the plate's end 12 mm; every row: spacing to the next row 25 mm"
+   ],
+   "base": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+   "question": null,
+   "unread": [],
+   "reason": null,
+   "writer": "anthropic",
+   "model": "claude-opus-5-5",
+   "job": null,
+   "version": null,
+   "requests_left": 29,
+   "created_at": "2026-11-26T09:00:00+00:00",
+   "approved_at": "2026-11-26T09:00:00+00:00",
+   "withheld": false,
+   "run_id": null,
+   "cases": [],
+   "case": null
+  },
+  "bolted": {
+   "units": "mm-MPa",
+   "bolt": {
+    "diameter": 5.0,
+    "modulus": 205000.0
+   },
+   "rows": [
+    {
+     "spacing": 25.0
+    },
+    {}
+   ],
+   "members": {
+    "inner": {
+     "material": "metal",
+     "modulus": 71000.0,
+     "name": "skin",
+     "thickness": 2.5
+    },
+    "outer": {
+     "material": "metal",
+     "modulus": 71000.0,
+     "name": "patch",
+     "thickness": 3.0
+    }
+   },
+   "kind": "patch",
+   "shear": "single",
+   "patch": {
+    "hole_diameter": 25.0
+   },
+   "layout": {
+    "pitch": 25.0,
+    "edge_distance": 12.0
+   }
+  },
+  "report": {
+   "kind": "patch",
+   "shear": "single",
+   "names": {
+    "inner": "the skin",
+    "outer": "the patch"
+   },
+   "units": {
+    "length": "mm",
+    "stress": "MPa",
+    "load": "N/mm",
+    "force": "N"
+   },
+   "strip": {
+    "width": 25.0,
+    "across": [
+     1,
+     1
+    ],
+    "whole": false
+   },
+   "failure": null,
+   "checks": [],
+   "not_checked": [
+    "the bolts in shear",
+    "the skin in bearing",
+    "the skin in tension across the holes",
+    "the patch in bearing",
+    "the patch in tension across the holes",
+    "shear-out behind the holes of the skin and the patch"
+   ],
+   "asks": [
+    "the bolts' shear strength",
+    "the bearing strength of the skin",
+    "the tension strength of the skin",
+    "the bearing strength of the patch",
+    "the tension strength of the patch"
+   ],
+   "at": null,
+   "rows": [
+    {
+     "row": 1,
+     "bolts": 1,
+     "share": 0.5079393701556201
+    },
+    {
+     "row": 2,
+     "bolts": 1,
+     "share": 0.49206062984437987
+    }
+   ],
+   "rules": [
+    {
+     "rule": "end_distance",
+     "words": "holes to the plate's end, along the load",
+     "value": 2.4,
+     "limit": "at least 2 D",
+     "meets": true,
+     "source": "MIL-HDBK-17-3F, volume 3, 12.3.1.2 (C-23) and 8.3.4.3.4"
+    },
+    {
+     "rule": "spacing_across",
+     "words": "bolt to bolt, across the load",
+     "value": 5.0,
+     "limit": "at least 4 D",
+     "meets": true,
+     "source": "MIL-HDBK-17-3F, volume 3, 8.3.4.3.4"
+    },
+    {
+     "rule": "spacing_along",
+     "words": "row to row, along the load",
+     "value": 5.0,
+     "limit": "at least 4 D",
+     "meets": true,
+     "source": "MIL-HDBK-17-3F, volume 3, 8.3.4.3.4"
+    }
+   ],
+   "assumptions": [
+    "The strip through the middle of the hole is worked: the skin is cut there, so its whole load passes through the bolts into the patch and back. The load the skin carries around the hole is left out, which is on the safe side for the patch.",
+    "This part has not been checked against a published test of a bolted patch.",
+    "The plates are held flat: the bending from a patch on one side is left out, and it lowers the real strength.",
+    "The first bolt or hole to fail is taken as the end of the joint. Metal plates that yield can pass some load on to the other bolts; that is not counted.",
+    "Each bolt's stiffness is by Huth's formula on the whole joint, with its constants for bolted metal plates, chosen here from the plates.",
+    "The net section at each row carries all the load in the plate there at the concentration of a loaded hole, which is on the safe side where most of it passes the bolt by.",
+    "The holes are taken at the bolts' own diameter, as no hole diameter is stated.",
+    "The stress concentration is by NASA CR-144899's formula, from the hole's diameter, the width for each bolt and the distance to the plate's end, the elastic value in full: a composite relieves part of it and a metal yields at the hole first, so the net section is on the safe side."
+   ],
+   "spread": 1.0158787403112401,
+   "stiffness": {
+    "method": "whole_joint",
+    "bolt": 40979.437101054624,
+    "words": "Huth's formula on the whole joint",
+    "inner": [
+     177500.0
+    ],
+    "outer": [
+     213000.0
+    ]
+   },
+   "patch": {
+    "rows_each_side": 2,
+    "hole": 25.0,
+    "length": 123.0
+   },
+   "drawing": {
+    "inner_thickness": 2.5,
+    "outer_thickness": 3.0,
+    "bolt": 5.0,
+    "hole": 5.0,
+    "rows": [
+     0.0,
+     25.0
+    ],
+    "strip": 25.0,
+    "across": [
+     1,
+     1
+    ],
+    "pitch": 25.0,
+    "end": 12.0,
+    "covers": 25.0
+   }
+  },
+  "missing": [],
+  "question": null,
+  "compared": {},
+  "engine_version": "0.1.0",
+  "run_id": "5d1f2c3a-7777-4888-9999-000000000003"
+ }
+}

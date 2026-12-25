@@ -103,6 +103,11 @@
    "derive",
    "check"
   ],
+  "bolted": [
+   "describe",
+   "answer",
+   "compare"
+  ],
   "part-start": [
    "panel",
    "hole"
