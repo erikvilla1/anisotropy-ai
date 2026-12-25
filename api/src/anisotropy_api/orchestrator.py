@@ -100,7 +100,9 @@ def library_designs(found: list[dict[str, Any]] | None) -> list[dict[str, str]]:
 OPENS: dict[str, str] = {
     "coupon": ("A test of a specimen by a test method: a strip cut from a laminate and loaded as a test machine loads it (pulled, "
                "pushed, sheared, or bent on supports), with its sizes, layup and load stated. The one model has no test method's "
-               "supports or fixture. The coupon page sets up the tests it runs (`runs`) and says plainly which others it does not run yet."),
+               "supports or fixture. The coupon page sets up the tests it runs (`runs`) and says plainly which others it does not run yet. "
+               "It stops at the first ply failure: a strip or a coupon pulled past it, its damage followed progressively, its fracture "
+               "energies stated or its load against displacement asked up to the peak, is a part worked here, not this page's."),
     "joint": ("A bonded joint asked on its own, with no part to draw: two adherends joined by an adhesive over one lap or over "
               "steps, however the joining is said (bonded, glued, stepped onto, spliced), stated by each step's length or where it "
               "ends, each adherend's thickness there and its modulus, the adhesive's thickness, shear modulus and shear strength, "
@@ -108,6 +110,16 @@ OPENS: dict[str, str] = {
               "carries along the joint; or the same joint stated in letters and asked for its formula or its derivation. The joint page works it by hand on the shear-lag model. Walls of a part bonded along a lap, "
               "where the part's own shape is to be drawn and solved, are worked here."),
 }
+
+
+# a specimen followed past its first ply failure, which the coupon page does not do (ADR-0191 amendment 35): the start box's own words
+# for it (`pulledToFailure`, lib/part-start.ts), so a sentence it sends to the part is not sent back to the coupon page
+PAST_FIRST_PLY = re.compile(r"\bfracture\s+(?:energy|energies|toughness(?:es)?)\b|\bprogressive(?:ly)?\b[^.;]{0,40}\b(?:damag\w*|fail\w*)"
+                            r"|\b(?:damag\w*|fail\w*)\b[^.;]{0,40}\bprogressive(?:ly)?\b|\b(?:past|beyond|after)\s+(?:the\s+)?first[\s-]+ply\b"
+                            r"|\b(?:load|force)s?[\s-]*(?:-|–|/|against|versus|vs\.?)?[\s-]*(?:displacement|deflection|extension|movement|move)\b"
+                            r"[^.;]{0,60}\b(?:failure|breaks?|broken|peak|ultimate|largest)\b", re.IGNORECASE)
+BENT_TEST = re.compile(r"\b(?:three|four|3|4)[\s-]?(?:point|pt)\b|\bbend(?:ing|s)?\b|\bflex(?:ure|ural)\b|\bshort[\s-]+beam\b|\brollers?\b",
+                       re.IGNORECASE)
 
 
 def pages_runs(page: str) -> list[str]:
@@ -432,6 +444,9 @@ def check_stages(raw: dict[str, Any], sentence: str, kind: str, part_held: bool 
         if part_held or opens not in OPENS:
             found.reasons.append(f"opens names {opens!r}, which is not a page on offer here" if isinstance(opens, str) and opens
                                  else "opens names no page")
+        elif opens == "coupon" and PAST_FIRST_PLY.search(sentence) and not BENT_TEST.search(sentence):
+            found.reasons.append("opens names the coupon page, which stops at the first ply failure, and the sentence asks for what comes "
+                                 "after it: the strip is a part worked here, its shape the first stage")
         if listed or question is not None:
             found.reasons.append("the list opens a page of its own and also lists stages or asks a question: it does one of the three")
         if found.ok:

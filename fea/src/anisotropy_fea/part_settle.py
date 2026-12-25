@@ -312,7 +312,8 @@ def settle_pull(first: Solved, run: Callable[..., Solved], step_path: Path | str
         return {"size_mm": size, "rows": max(done.model.laid_across.values(), default=0), "elements": int(done.answer["mesh"]["elements"]),
                 "seconds": round(seconds, 2), "largest_force_n": float(pull["largest_force_n"]), "at_move_mm": float(pull["at_move_mm"]),
                 "first_fibre_force_n": None if fibre is None else float(fibre["force_n"]),
-                "softens": bool(found.get("mesh_settled")) and found.get("stopped") != "solves"}
+                "softens": bool(found.get("mesh_settled")) and found.get("stopped") != "solves", "spread": found.get("stopped") == "solves",
+                "needed_mm": found.get("element_needed_mm")}
 
     def tried(size: float) -> dict | None:
         size = sized(size)
@@ -330,7 +331,11 @@ def settle_pull(first: Solved, run: Callable[..., Solved], step_path: Path | str
             series.append(made)
     series.append(entry(sized(size0), first, float(first.answer.get("seconds") or 0.0)))
     size, finer = size0, 0
-    while sum(e["softens"] for e in series) < 3 and finer < PULL_FINER:
+    # none is tried past a mesh over whose rows the break spread, which a finer one does the more, nor where even the finest that would
+    # be tried is longer than the plies can soften in (ADR-0205 amendment 6)
+    while sum(e["softens"] for e in series) < 3 and finer < PULL_FINER and not series[-1]["spread"]:
+        if series[-1]["needed_mm"] and size / RATIO ** (PULL_FINER - finer) > series[-1]["needed_mm"]:
+            break
         size = size / RATIO
         if expected_elements(part_map, size, round_a_hole) + narrow_elements(part_map, size, rows_at(size, size0, rows0)) > most:
             break
@@ -414,8 +419,10 @@ def pull_study(chosen: list[dict], found: dict, series: list[dict], progressive:
                          "as the break spread, a rise that grows as the elements shrink: the force at the first fibre break is the "
                          "steadier number")
     if too_long:
-        says += ("; " + ", ".join(f"{e['size_mm']:.3g}" for e in too_long) + " mm was solved too and left out: its elements are longer "
-                 "than its plies can soften in where the failure gathers")
+        listed = ", ".join(f"{e['size_mm']:.3g} mm ({e['largest_force_n']:,.5g} N)" for e in too_long if e not in chosen)
+        if listed:
+            says += (f"; solved too and left out: {listed}, where the elements are longer than the plies can soften in where the failure "
+                     "gathers, or the break spread")
     keep = ("size_mm", "rows", "elements", "seconds", "largest_force_n", "at_move_mm", "first_fibre_force_n")
     return {"settled": settled, "says": says, "meshes": [{k: e[k] for k in keep} for e in chosen], "left": left, "begins_at": begins,
             "quantities": [{k: q.get(k) for k in ("what", "values", "left", "order", "order_used", "safety", "monotone", "settled")}

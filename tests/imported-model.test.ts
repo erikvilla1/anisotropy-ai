@@ -183,5 +183,8 @@ test("on a model followed to failure the chat's questions of its failure are the
     assert.doesNotMatch([said.title, ...said.lines].join(" "), /\bthe part\b/i);
   }
   assert.deepEqual(importedPullAnswer(words, "what is the peak load").lines[0], "Largest force on Pulled 19,760 N at a move of 1.751 mm, on this mesh: not settled.");
+  // the first failure is at one point; the answer says beside it where the crack has spread over its ply (ADR-0205 amendment 6)
+  assert.match(importedPullAnswer(words, "when does it first fail").lines.join(" "),
+    /That is at the worst point of a ply\. Matrix tension has begun over half of the 90 degree plies at [\d,]+ N at a move of [\d.]+ mm\./);
   assert.match(firstSolveNote(words), /first solve, at the whole move stated with no ply failed.*largest force is 19,760 N at a move of 1.751 mm/);
 });

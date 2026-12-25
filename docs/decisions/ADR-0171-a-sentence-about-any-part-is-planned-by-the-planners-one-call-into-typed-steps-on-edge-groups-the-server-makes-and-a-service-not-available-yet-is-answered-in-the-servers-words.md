@@ -532,3 +532,12 @@ Two part bank questions (148).
 
 **Not built.** The default mesh of a part with holes makes a pull take minutes (each softening step is one solve); a strip with no hole takes seconds. The curve's panel, the stage table and the picture of each ply's failures come next, in the same record.
 
+## Amendment 32, 2026-12-25 (fracture energies stated once for two modes, or value first; not yet confirmed by the founder)
+
+**Context.** Amendment 31 reads a sentence's four fracture energies by fixed patterns, each mode with its own value. Engineers state them shorter: "480 lbf/in for the fibre in tension and in compression and 1.6 lbf/in for the matrix". Such a sentence was planned rightly in everything else and then asked for the four energies it had stated.
+
+**Options.** (a) Let the model write the values: rejected, a number the server does not read from the sentence itself is never set. (b) More patterns, each held to an energy's word or unit so that a load per width is not read as one (chosen).
+
+**Decision.** `part_planner.SHARED_ENERGIES`: one value for a fibre's or a matrix's two modes, two values with "in tension and in compression" after them, and the value before or after its words. A mode stated on its own is read as before and wins.
+
+**Evidence.** `cd api && uv run pytest tests/test_part_planner_pull.py`: made-up sentences in lbf/in, kJ/m² and J/m², and loads per width beside strengths that must not be read.
