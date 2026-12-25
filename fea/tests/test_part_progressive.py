@@ -14,11 +14,13 @@ from pathlib import Path
 
 import pytest
 from test_facet_damage import ply_discount
-from test_part_probes import CROSS_PLY, MATERIAL, PLY_MM, WIDTH
+from test_facet_softening import laminate_by_hand
+from test_part_probes import CROSS_PLY, LENGTH, MATERIAL, PLY_MM, WIDTH, edge_at
 from test_part_wall_stresses import PULL, free_to_narrow, strip  # noqa: F401 (the strip fixture)
 
 from anisotropy_engine.library import library_material
 from anisotropy_fea import part_damage, part_solve
+from anisotropy_fea.part_job import headline
 from anisotropy_fea.part_setup import PartSetupRefused, check_part_setup
 from anisotropy_fea.part_standing import standing_of
 
@@ -54,11 +56,14 @@ def test_the_check_names_what_a_progressive_analysis_needs(strip):  # noqa: F811
     assert not check_part_setup(mapped, made)["problems"]
     no_load = copy.deepcopy(made) | {"loads": []}
     says = {p["where"]: p["says"] for p in check_part_setup(mapped, no_load)["problems"]}
-    assert "raises the loads until the part fails" in says["loads"]
+    assert "state at least one load, or moves_mm on a support" in says["loads"]
     moved = copy.deepcopy(made)
     moved["supports"][0]["moves_mm"] = [0.1, 0.0, 0.0]
     says = {p["where"]: p["says"] for p in check_part_setup(mapped, moved)["problems"]}
-    assert "raises only the loads" in says["S1"]
+    assert "not both together" in says["loads"]  # the loads are raised, or the moves
+    says = {p["where"]: p["says"] for p in check_part_setup(mapped, moved | {"loads": []})["problems"]}
+    assert "softened by their fracture energies" in says["S1"] and "crack band" in says["S1"]  # a pull needs the crack band
+    assert not check_part_setup(mapped, moved | {"loads": [], "law": "crack band"})["problems"]
     with_modes = copy.deepcopy(made) | {"modes": 3}
     with pytest.raises(part_solve.PartSolveRefused):
         part_solve.read_setup(mapped, with_modes)
@@ -183,3 +188,78 @@ def test_the_crack_band_asks_for_the_energies_of_a_material_without_published_on
     made = free_to_narrow(mapped, analysis="progressive", law="crack band")
     with pytest.raises(part_solve.PartSolveRefused, match="none are known for"):
         part_solve.solve(path, mapped, made, element_size_mm=5.0)
+
+
+def pulled_by_its_end(mapped: dict, move_mm: float = 4.0, **more) -> dict:
+    """The strip free to narrow with no load on it, its end at x = LENGTH held along x and moved by `move_mm`: a coupon pulled by
+    its grip, its plies softened by their fracture energies."""
+    made = free_to_narrow(mapped, analysis="progressive", law="crack band") | {"loads": []}
+    made["supports"].append({"id": "S3", "on": [{"wall": "W1", "edge": edge_at(mapped, LENGTH)["id"]}], "holds": "held",
+                             "freedoms": ["x"], "moves_mm": [move_mm, 0.0, 0.0]})
+    return made | more
+
+
+@pytest.mark.parametrize("size", [5.0, 2.5])
+def test_a_strip_pulled_by_a_moved_support_answers_its_curve_its_stiffness_and_its_largest_force_as_laminate_theory(strip, size):  # noqa: F811
+    """Free to narrow, the strip is in one state all over, so laminate theory worked by hand gives the curve: the stiffness it
+    starts at, the move and the force at which the 90 degree plies crack, and the largest force, where the 0 degree fibres break.
+    The moved end shares a corner with the symmetry edge, listed before it: that node moves with the end."""
+    path, mapped = strip
+    solved = part_solve.solve(path, mapped, pulled_by_its_end(mapped), element_size_mm=size)
+    found = solved.answer["progressive"]
+    by_hand = laminate_by_hand(list(reversed(CROSS_PLY)), library_material(MATERIAL).lamina, PLY_MM * 1e-3)
+    first, last = by_hand[0], by_hand[-1]  # (the strain along the strip, the force per width just before, the ply, the mode)
+    assert first[3] == "matrix tension" and last[3] == "fibre tension"
+    assert found["raised"] == "moves" and found["law"] == "crack band" and [m["support"] for m in found["moved"]] == ["S3"]
+    pull = found["moved"][0]
+    assert pull["along"] == [1.0, 0.0, 0.0] and pull["stated_move_mm"] == 4.0
+    assert pull["start_stiffness_n_per_mm"] == pytest.approx(first[1] * WIDTH * 1e-3 / (first[0] * LENGTH), rel=1e-4)
+    assert pull["first_failure"]["move_mm"] == pytest.approx(first[0] * LENGTH, rel=1e-4)
+    assert pull["first_failure"]["force_n"] == pytest.approx(first[1] * WIDTH * 1e-3, rel=1e-4)
+    assert pull["largest_force_n"] == pytest.approx(last[1] * WIDTH * 1e-3, rel=2e-3)
+    assert pull["at_move_mm"] == pytest.approx(last[0] * LENGTH, rel=2e-3)
+    assert found["ultimate_factor"] == pytest.approx(pull["at_move_mm"] / 4.0, rel=1e-5)
+    # the curve starts at rest, rises to the largest force and is followed down to under half of it, its move turning back
+    curve = pull["curve"]
+    assert curve[0] == {"move_mm": 0.0, "force_n": 0.0}
+    top = max(range(len(curve)), key=lambda i: curve[i]["force_n"])
+    assert curve[top] == {"move_mm": pull["at_move_mm"], "force_n": pull["largest_force_n"]}
+    assert curve[-1]["force_n"] < found["followed_down_to"] * pull["largest_force_n"] and curve[-1]["move_mm"] < pull["at_move_mm"]
+    assert found["stopped"] == "gave way" and found["force_fell"] is True
+    # the stages in their order: the 90 degree plies crack, then the largest force, where the 0 degree fibres begin to break
+    assert [(s["what"], s["when"]) for s in found["stages"]][:3] == [
+        ("matrix tension begins in the 90 degree plies", "before"), ("the largest force", "at"),
+        ("fibre tension begins in the 0 degree plies", "at")]
+    assert found["stages"][0]["move_mm"] == pytest.approx(first[0] * LENGTH, rel=1e-4)
+    assert found["first_fibre_failure"]["when"] == "at" and found["first_fibre_failure"]["angle_degrees"] == 0.0
+    cracks = [e for e in found["events"] if e["mode"] == "matrix tension" and e["when"] == "before"]
+    assert {e["ply"] for e in cracks} == {k + 1 for k, a in enumerate(CROSS_PLY) if a == 90}
+    assert all(e["elements"] == solved.answer["mesh"]["elements"] for e in cracks)  # every element, the strip in one state
+    assert "starts at a stiffness of" in found["says"] and "The force is largest at" in found["says"] and "e+" not in found["says"]
+    check = next(c for c in solved.answer["checks"] if c["name"] == "ultimate load")
+    assert check["passed"] is True and "at a move of" in check["says"] and "within the 4 mm stated" in check["says"]
+    assert "the part carries at most" in headline(solved.answer) and "times the loads" not in headline(solved.answer)
+    standing = standing_of(solved.answer, mapped, pulled_by_its_end(mapped))
+    assert "Pulled by S3" in standing["opening"] and "largest force" in standing["opening"]
+
+
+def test_a_pull_stated_short_of_the_break_is_followed_past_it_all_the_same(strip):  # noqa: F811
+    """The stated move is only the scale of the pull: a quarter of it answers the same forces at the same moves, the largest force
+    past the move stated, and the check says so."""
+    path, mapped = strip
+    whole = part_solve.solve(path, mapped, pulled_by_its_end(mapped), element_size_mm=5.0).answer["progressive"]["moved"][0]
+    solved = part_solve.solve(path, mapped, pulled_by_its_end(mapped, move_mm=1.0), element_size_mm=5.0)
+    short = solved.answer["progressive"]["moved"][0]
+    assert short["largest_force_n"] == pytest.approx(whole["largest_force_n"], rel=1e-6)
+    assert short["at_move_mm"] == pytest.approx(whole["at_move_mm"], rel=1e-6) and short["at_move_mm"] > 1.0
+    assert solved.answer["progressive"]["ultimate_factor"] > 1
+    check = next(c for c in solved.answer["checks"] if c["name"] == "ultimate load")
+    assert "past the 1 mm stated" in check["says"]
+
+
+def test_a_pull_pushed_the_other_way_presses_the_strip_to_failure(strip):  # noqa: F811
+    path, mapped = strip
+    found = part_solve.solve(path, mapped, pulled_by_its_end(mapped, move_mm=-4.0), element_size_mm=5.0).answer["progressive"]
+    pull = found["moved"][0]
+    assert pull["along"] == [-1.0, 0.0, 0.0] and pull["largest_force_n"] > 0  # the support's force on the part along its move
+    assert found["first_fibre_failure"]["mode"] == "fibre compression"

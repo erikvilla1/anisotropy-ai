@@ -200,12 +200,13 @@ def pulled(angles, size: float, narrowing: bool = True, **more):
     return found, [(f * PULL, -r[left, 0].sum()) for (f, _, _), r in zip(found.curve, found.reactions)]
 
 
-def laminate_by_hand(angles) -> list[tuple[float, float, int, str]]:
+def laminate_by_hand(angles, lamina=None, ply: float | None = None) -> list[tuple[float, float, int, str]]:
     """Laminate theory worked on its own for a strip free to narrow, pulled along x: each failure's strain along x, the force per
     width just before it (N/m), its ply and its mode, to the first fibre failure. A ply whose matrix has failed keeps `DISCOUNT`
     of E2 and G12 (the elements here are too long for a matrix crack's energy, so it fails at once); a mode is read with the
-    stress its ply would carry undamaged."""
-    st = CARBON.strengths
+    stress its ply would carry undamaged. `lamina` and `ply`, the plies' material and thickness (m), are this file's without them."""
+    lamina, ply = lamina or CARBON, ply or PLY
+    st = lamina.strengths
     cracked = [False] * len(angles)
     events = []
     for _ in range(len(angles) + 1):
@@ -213,17 +214,17 @@ def laminate_by_hand(angles) -> list[tuple[float, float, int, str]]:
         turned = []
         for a, gone in zip(angles, cracked, strict=True):
             keep = DISCOUNT if gone else 1.0
-            E1, E2, G12, nu12 = CARBON.E1, CARBON.E2 * keep, CARBON.G12 * keep, CARBON.nu12
+            E1, E2, G12, nu12 = lamina.E1, lamina.E2 * keep, lamina.G12 * keep, lamina.nu12
             under = 1 - nu12 * nu12 * E2 / E1
             Q = np.array([[E1 / under, nu12 * E2 / under, 0.0], [nu12 * E2 / under, E2 / under, 0.0], [0.0, 0.0, G12]])
             c, s = np.cos(np.radians(a)), np.sin(np.radians(a))
             T = np.array([[c * c, s * s, c * s], [s * s, c * c, -c * s], [-2 * c * s, 2 * c * s, c * c - s * s]])  # strain to the ply's axes
-            A += T.T @ Q @ T * PLY
+            A += T.T @ Q @ T * ply
             turned.append(T)
         strain = np.array([1.0, *np.linalg.solve(A[1:, 1:], -A[1:, 0])])  # no force across the strip and no shear force
-        under = 1 - CARBON.nu12**2 * CARBON.E2 / CARBON.E1
-        whole = np.array([[CARBON.E1 / under, CARBON.nu12 * CARBON.E2 / under, 0.0],
-                          [CARBON.nu12 * CARBON.E2 / under, CARBON.E2 / under, 0.0], [0.0, 0.0, CARBON.G12]])
+        under = 1 - lamina.nu12**2 * lamina.E2 / lamina.E1
+        whole = np.array([[lamina.E1 / under, lamina.nu12 * lamina.E2 / under, 0.0],
+                          [lamina.nu12 * lamina.E2 / under, lamina.E2 / under, 0.0], [0.0, 0.0, lamina.G12]])
         reach = []
         for k, T in enumerate(turned):
             for m, index in enumerate(hashin_index(*(whole @ T @ strain), st)):

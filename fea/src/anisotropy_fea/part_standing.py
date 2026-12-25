@@ -440,7 +440,14 @@ def opening(result: dict, checks: list[dict], governing: dict | None, trusted: b
             first += (f" Lowest buckling factor {_num(float(lowest), 4)} (mode 1; it moves most on {moves.get('wall')}, "
                       f"{moves.get('how')}).")
     found = result.get("progressive") if result.get("analysis") == "progressive" else None
-    if isinstance(found, dict) and found.get("first_failure_factor") is not None:  # ADR-0205
+    pull = (found.get("moved") or [None])[0] if isinstance(found, dict) and found.get("raised") == "moves" else None
+    if pull is not None and found.get("first_failure_factor") is not None and pull.get("largest_force_n") is not None:
+        # pulled by its supports (ADR-0205 amendment 3): the move and the force, not factors on loads there are none of
+        first += (f" Pulled by {pull['support']}: first ply failure by Hashin at a move of "
+                  f"{_num(float(pull['first_failure']['move_mm']), 4)} mm, {_num(float(pull['first_failure']['force_n']), 5)} N; "
+                  f"largest force {_num(float(pull['largest_force_n']), 5)} N at {_num(float(pull['at_move_mm']), 4)} mm"
+                  + ("." if found.get("ultimate_settled") else " on this mesh, not settled."))
+    elif isinstance(found, dict) and found.get("first_failure_factor") is not None:  # ADR-0205
         first += f" First ply failure by Hashin at {_num(float(found['first_failure_factor']), 4)} times the loads"
         ultimate = found.get("ultimate_factor")
         if ultimate is None:
