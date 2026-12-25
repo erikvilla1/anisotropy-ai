@@ -7,7 +7,9 @@
   after the approval and reports it (`JOINT_REPORTED`).
 - `check`: the hand-worked answer checked by the joint's solid model (ADR-0231 amendment 4), with the width and the Poisson's ratios
   the sentence states; the page runs it on `POST /v1/joints/check` after the approval and reports it (`JOINT_REPORTED`).
-- `derive`: the formula of a joint stated in letters (ADR-0184 amendment 38), written by the engine as the plan is made and kept in its step.
+- `cases`: several joints worked side by side (ADR-0238), each the described joint with what differs in it, over a range of one input where the
+  sentence asks; the page runs it on `POST /v1/joints/cases` after the approval and reports it (`JOINT_REPORTED`).
+- `derive`: the formula of a joint stated in letters (ADR-0184 amendment 38), or the equations of one of several steps (ADR-0238), written by the engine as the plan is made and kept in its step.
 
 None is carried by the plan's own route. `joint_planner.JOINT_TOOL_WORDS` is made from these by `tool_list.step_words`, so the planner shows
 exactly these words, the words it showed before the move (held by `api/tests/test_specialists.py` and the request comparison).
@@ -37,7 +39,7 @@ TOOLS: tuple[Tool, ...] = (
          words=("Answer a question about the joint's result, after the description: the adhesive's shear stress along the joint and its "
                 "largest, the shear stress and each adherend's force at one place (a step's start, middle or end, or a position along the "
                 "joint as the sentence measures it), or at each of several positions it lists, each adherend's force at every step's end, the load each step passes, each adhesive's "
-                "elastic limit load, the load an adhesive that yields fails at, the load the joint is expected to fail at and what breaks first (an adherend, its first ply where it is stated by its plies, or the adhesive) and where, how much of it has yielded, how a load along the joint and a shear load in its plane limit each other, what the adherends' shear through their thickness changes, how the result changes with the bondline's thickness, what a temperature change does alone and with the load in tension and in compression, and what the calculation leaves out."),
+                "elastic limit load, the load an adhesive that yields fails at, the load the joint is expected to fail at and what breaks first (an adherend, its first ply where it is stated by its plies, or the adhesive) and where, how much of it has yielded, how a load along the joint and a shear load in its plane limit each other, what the adherends' shear through their thickness changes, how the result changes with the bondline's thickness, what a temperature change does alone and with the load in tension and in compression, each step's constants and the equations of the loads where the steps meet, the load at a stated shear strain, and what the calculation leaves out."),
          takes={"question": "the engineer's question about the result, in one short sentence; a question at a place names that place, or "
                             "the positions it lists, each as the sentence writes it",
                 "asks": "what the question asks for, whatever words it uses for a step, an adherend or the adhesive: limit (the load "
@@ -58,7 +60,9 @@ TOOLS: tuple[Tool, ...] = (
                         "in tension and in compression); peak (the largest shear stress and where it is); stations (the "
                         "adhesive's shear stress at the steps' starts and ends, or at every station); forces (the "
                         "load each adherend carries at the steps' ends); steps (the load each step passes from one adherend to the "
-                        "other); place (the shear stress or an adherend's load at a step's middle or at positions that are not the "
+                        "other); equations (each step's constants, such as its lambda, and the equations of the loads where the steps meet, set up with the joint's "
+                        "values, before or beside their solution); design (the load that brings the adhesive to a shear strain the sentence states, and that load "
+                        "beside the elastic limit and the failure load); place (the shear stress or an adherend's load at a step's middle or at positions that are not the "
                         "steps' ends); outside (what the calculation leaves out); whole (the result as a whole)",
                 "form": "what the answer should look like to the engineer: number (a value, or a few of them, and where), curve (how a "
                         "value runs along the joint or over a range: along, distribution, profile, plot, against), comparison (two or "
@@ -79,10 +83,29 @@ TOOLS: tuple[Tool, ...] = (
                 "question": "the engineer's question about the comparison, in one short sentence",
                 "asks": "what the question is after: limit (the load the adhesive yields at), failure (the load it fails at), peak (the largest "
                         "shear stress), or whole when it names none of them"}),
+    Tool(group="joint", name="cases", kind="reads", fits=FITS, doors=PLANNER,
+         words=("Work two or more joints side by side, after the description: the described joint and others that differ from it in one value or in "
+                "several, or in their number of steps. For a sentence that states more than one joint, one joint in two versions (stepped and plain, "
+                "as built and with one ply more, thin and thick), or one joint at several values of an input that take two values each, and asks each "
+                "one's results, their ratio, or both on one graph; and for how each of them changes over a range of one more input, as one curve each. "
+                "It gives for every one the shear stress and both adherends' loads at each step's ends and along the bond, the largest and where, the elastic limit "
+                "and where the adhesive yields first, the failure load, each adherend's own load, and the ratios, so what is asked of each of them is this one step. "
+                "One value alone, varied for what it should be, is a compare step. The joint described is not changed."),
+         takes={"cases": "one entry for each joint: name, the words the sentence calls it by, or an empty string; and stated, one entry for each value in which it "
+                         "differs from the joint described, under the same paths as a description, each value and unit as the sentence writes them. The joint "
+                         "described itself is the entry with an empty stated. A joint with another number of steps states steps.count and every step's length and "
+                         "thicknesses. null or empty in every other step",
+                "stated": "only where the sentence asks for the joints over a range of one more input: two entries under that input's one path, the range's two ends "
+                          "as the sentence writes them; an empty list otherwise",
+                "question": "the engineer's question about the joints, in one short sentence",
+                "asks": "what the question is after: peak (the largest shear stress), limit (the load the adhesive yields at), failure (the load it fails at), "
+                        "breaks (what fails first, and at what load), transverse (the adherends' shear through their thickness, with it over without it), stations "
+                        "(the shear stress along the bond), forces (each adherend's load along it), or whole when it names several or none"}),
     Tool(group="joint", name="derive", kind="reads", fits=FITS, doors=PLANNER,
-         words=("Write the formula of a bond of one step in letters, with no value in it: the governing equation and its end conditions, the load in each "
+         words=("Write the formula of a bond in letters, with no value in it. Of one step: the governing equation and its end conditions, the load in each "
                 "adherend and the adhesive's shear stress along the bond, at its ends and at its largest, where the largest is and why, each with the "
-                "steps it follows from. For a sentence that states a joint in letters, or that asks for an equation, an expression, a derivation or the "
+                "steps it follows from. Of several steps: the loads at the joint's ends, each step's constants, and the matrix of the loads where the steps meet, with what each "
+                "of its rows says, its entries, and what they come to when the steps are long. For a sentence that states a joint in letters, or that asks for an equation, an expression, a derivation or the "
                 "formula used. One step gives all of these for one joint; a sentence of two joints, or of one joint with and without a change of "
                 "temperature, has one for each."),
          takes={"stated": "one entry for each letter the sentence writes, under its symbol. path, the value the letter as written (Eo, t_1, 2Nx, ΔT) with an "

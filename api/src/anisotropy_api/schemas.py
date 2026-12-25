@@ -2399,7 +2399,7 @@ class PlanStep(Contract):
                   "describe", "set", "add_steps", "remove_steps", "set_steps", "regroup", "regroup_steps", "sweep", "use_pick", "solve", "bond", "plies",
                   "template", "scale", "add", "feature", "add_rib", "remove_rib", "move_rib", "fea", "design", "repair", "coupon", "panel", "hole", "use_design", "change_size", "carry",
                   # every other step a planner may keep (`tests/test_tool_list.py` holds the list to the planners' tools): a part's
-                  # stated material, point force, moment, acceleration, point read and bond of two walls, and its runs; a repair's gauge and weave
+                  # stated material, point force, moment, acceleration, point read and bond of two walls, and its runs; a repair's gauge and weave; a bonded joint's `cases`, several of them side by side (ADR-0238)
                   "material", "point_force", "moment", "acceleration", "probe", "bond_walls", "study", "cases", "buckling", "gauge", "weave",
                   "compare",  # a bonded joint worked at several values of one input (ADR-0184 amendment 32)
                   "derive",  # a bonded joint's formula in letters (ADR-0184 amendment 38)
@@ -3311,6 +3311,47 @@ class JointCompareAnswer(Contract):
     engine_version: str
     joint: dict[str, Any]
     comparison: dict[str, Any]
+
+
+class JointStated(Contract):
+    """One value stated for a joint under its path, as `describe_joint` takes it: a number in its unit, or a word."""
+
+    path: Annotated[str, Field(min_length=1, max_length=80)]
+    value: Annotated[float, Field(allow_inf_nan=False)] | Annotated[str, Field(min_length=1, max_length=200)]
+    unit: Annotated[str, Field(min_length=1, max_length=40)] | None = None
+
+
+class JointCase(Contract):
+    """One of several joints worked side by side (ADR-0238): its name, and what differs in it from the joint given; nothing is that joint itself."""
+
+    name: Annotated[str, Field(min_length=1, max_length=120)] | None = None
+    stated: Annotated[list[JointStated], Field(max_length=200)] = []
+
+
+class JointCasesRange(Contract):
+    """One more input every one of the joints is worked over, between its two ends."""
+
+    path: Annotated[str, Field(min_length=1, max_length=80)]
+    from_: Annotated[JointComparedValue, Field(alias="from")]
+    to: JointComparedValue
+
+
+class JointCasesRequest(JointRequest):
+    """Several bonded joints to work side by side (ADR-0238): the joint as for the hand calculation, the cases that differ from it, and, where they are
+    asked over a range of one more input, that range."""
+
+    cases: Annotated[list[JointCase], Field(min_length=1, max_length=8)]
+    against: JointCasesRange | None = None
+
+
+class JointCasesAnswer(Contract):
+    """Several bonded joints worked side by side (ADR-0238), as `joint_cases` gives them in the joint's units: each case's loads, stresses and curve, each
+    over the least of theirs, and the curves over the range."""
+
+    run_id: str | None = None
+    engine_version: str
+    joint: dict[str, Any]
+    found: dict[str, Any]
 
 
 class RepairSolveAnswer(Contract):

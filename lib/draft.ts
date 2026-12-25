@@ -89,8 +89,8 @@ export function draftPart(text: string, plates: boolean): DraftPage | null {
   if (!asksToStart(said)) return plates && isFeaPlate(said) && statesValues(said) && !readRepair(said) && !REPAIR_WORDS.test(said)
     && !readJoint(said) && !readBolted(said) ? "coupon" : null;
   if (readBolted(said)) return null; // a bolted joint has no CAD template: its own page reads the sentence (ADR-0236)
-  if (readRepair(said) === "start" || REPAIR_WORDS.test(said)) return "repair"; // "a patch bonded on top over a hole" too, which FEA does not read as a repair yet
   if (readJoint(said)) return null; // a bonded joint has no CAD template: its own page reads the sentence (ADR-0184 amendment 3)
+  if (readRepair(said) === "start" || REPAIR_WORDS.test(said)) return "repair"; // "a patch bonded on top over a hole" too, which FEA does not read as a repair yet
   const intent = readIntent(said);
   if (intent?.target === "wing") return "wing";
   if (intent?.target === "coupon") return OTHER_TEST.test(said) ? null : "coupon";

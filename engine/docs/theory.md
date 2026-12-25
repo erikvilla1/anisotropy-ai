@@ -1110,7 +1110,15 @@ Both displacements are continuous from one step to the next, so the shear stress
 (\alpha_k - \beta_k)\,N_{k-1} + (\alpha_k + \beta_k + \alpha_{k+1} + \beta_{k+1})\,N_k + (\alpha_{k+1} - \beta_{k+1})\,N_{k+1} = 2\alpha_k P_k + 2\alpha_{k+1} P_{k+1}, \qquad N_0 = 0, \quad N_m = T
 ```
 
-<!-- code: boundary_forces, step_lap -->
+These equations, their matrix and right side with the known end force moved to the right, are computed by `boundary_equations`; an answer gives each row with its numbers. Where every step is long, $`\lambda c > 3`$ and more, $`\tanh`$ and $`\coth`$ are both within half a percent of 1, so $`\alpha = \beta = \lambda/2`$, the terms beside the diagonal vanish and each load stands alone:
+
+```math
+N_k \to \frac{\lambda_k P_k + \lambda_{k+1} P_{k+1}}{\lambda_k + \lambda_{k+1}}
+```
+
+For a joint stated in letters the same rows are written by `stepped_formula` (`joint_formula_steps.py`, ADR-0238) in the statement's letters, for a lap or a doubler of 2 to 20 steps.
+
+<!-- code: boundary_forces, boundary_equations, step_lap -->
 
 A lap may instead end at a plane of symmetry that both adherends cross, as under the middle of a patch over a cavity that does not go through every ply (Section 17). The two halves pull alike, so nothing slips there and the shear stress is zero. The outer adherend's force at the end, $`N_m`$, is then one more unknown, and its equation is the shear stress at the end of the last step set to zero:
 
@@ -1187,7 +1195,11 @@ for strains past the yield in the positive sense ($`p`$ or $`q`$ is zero at an e
 
 The largest strain is held and the load found, not the other way round, because the load of a short lap stops rising while its strain goes on. `failure_lap` raises the largest strain from $`\gamma_e`$, where the lap is elastic, to $`\gamma_e + \gamma_p`$, where the adhesive parts: the load there is the one the adhesive fails at. `yielding_lap` finds the state under a given load: the elastic answer up to the elastic limit, past it the largest strain that gives the load, and none above the load the adhesive fails at. Each gives the lengths that have yielded and the strain and the stress anywhere. For a long uniform overlap the failure load is $`T_{\max}`$ above; for one step between adherends of one stiffness it is $`\tau_p\,(2p + (2/\lambda)\tanh(\lambda e/2))`$; and a lap short enough to yield all along carries $`\tau_p L`$ and no more. It is the failure of the adhesive in shear, not of the joint: peel, or an adherend, may break first. The states are those of a load that only rises.
 
-<!-- code: failure_lap, yielding_lap -->
+A load may be asked for at a shear strain between the two, such as an allowable of $`\gamma_e + \tfrac14\gamma_p`$. The lap there is computed by `strained_lap`, which raises the largest strain to it in the same way (ADR-0238); at or below $`\gamma_e`$ it is that share of the elastic limit load. For one step the load of a long overlap at that strain is $`T_{\max}`$ with the plastic strain asked for in place of $`\gamma_p`$, the most a longer bond could add.
+
+Several joints set side by side are each worked by all of this on their own by `joint_cases` (`joint_cases.py`, ADR-0238).
+
+<!-- code: failure_lap, yielding_lap, strained_lap -->
 
 A lap may also be sheared in its plane, by a shear load per unit width $`T_{xy}`$ along the bond's own length, alone or with $`T`$; the lap under both is computed by `combined_lap` (`repair/combined_lap.py`, ADR-0130 amendment 3). Each adherend then shears in its plane, and the slip between the two is along the bond's length, so the equations are the ones above with each adherend's in-plane shear modulus $`G_{xy}`$ in place of $`E`$ (Kim and Kedward, DOT/FAA/AR-01/7, 2001):
 
@@ -1257,7 +1269,7 @@ r(T) = \max_x \frac{|\sigma(x)|}{X}
 
 is computed by `worst_stress`, and the load at which $`r(T) = 1`$ is computed by `break_load` (`repair/plate_failure.py`, ADR-0130 amendment 6). While the adhesive is elastic every stress is a constant, the temperature change's, and a part in proportion to $`T`$, so $`r`$ is the largest of a set of straight lines and passes 1 once from below; with no temperature change the load is $`T / r(T)`$ at any $`T`$. Past the adhesive's elastic limit the forces are those of `yielding_lap`, and the load is searched for between that limit and the load the adhesive fails at. The least of the two adherends' loads and the adhesive's is the load the lap is expected to fail at, and which of the three gives it is what fails first.
 
-An adherend that carries the whole load, the inner one at the lap's start or the outer one at its end, takes no more than $`X\,t`$ there whatever the adhesive does; that load is computed by `whole_load`. Where the adhesive's plastic strain is not stated the lap is worked elastic past its limit too, and the answer is marked so: it is what the adherend would break at were the bond to hold that far, not a load the lap is known to reach.
+An adherend that carries the whole load, the inner one at the lap's start or the outer one at its end, takes no more than $`X\,t`$ there whatever the adhesive does; that load is computed by `whole_load`. Where the adhesive's plastic strain is not stated the lap is worked elastic past its limit too, and the answer is marked so: it is what the adherend would break at were the bond to hold that far, not a load the lap is known to reach. Where the plastic strain is stated and the adhesive fails first, that same elastic load is given beside the adhesive's own, said to be what the adherend would take in a bond that held (ADR-0238).
 
 <!-- code: worst_stress, whole_load, break_load -->
 
@@ -1286,6 +1298,8 @@ A lap after a temperature change is checked in `engine/tests/test_temperature_la
 The load that breaks an adherend is checked in `engine/tests/test_plate_failure.py`: on stepped laps in tension and in compression, with a temperature change and without, and past the adhesive's yield, the lap's equations marched by Runge-Kutta from its start give each adherend's largest stress as its strength at the load found, within 0.1 %; on random laps a search along the whole lap finds no lower load; a published worked example, a doubler on an aluminium skin (NASA CR-112238, 1973, Example 2), breaks in the skin with the 900 lb/in through the bond its report prints; and a laminate joined by one ply of patch on each face breaks in the patch within 2 % of the load a report draws (DOT/FAA/AR-00/46, 2001, figure 59). Two and three plies of patch are not matched: the report draws loads 4 to 28 % of its own value above this model's, and its tests are 1 to 21 % above this model's. The adhesive constants it prints do not give its own drawn curves: at the shortest lap, yielded all along, they carry 1,000 lbf where the curve is at about 1,230.
 
 A doubler is checked in `engine/tests/test_doubler.py`: a stepped one's equations marched by Runge-Kutta from its first tip leave no force at its far one, elastic, past the yield and at failure, pulled and pressed, with a temperature change and without; one step is the closed form above; and the published worked example (NASA CR-112238, 1973, Example 2) gives both loads its report prints through the bond, 900 lb/in as the skin gives out and 3842 lb/in as the adhesive does.
+
+The equations of a stepped lap are checked in `engine/tests/test_joint_equations.py`, against a four-step joint's constants and rows written there, and in letters in `engine/tests/test_joint_formula_steps.py`: values put in the entries an engineer reads give the matrix the solver solves and its loads, for laps of two to seven steps and a doubler, and the shear stress is one on both sides of every place where steps meet. The load at a stated strain is the closed form of a yielded lap, and joints side by side are checked in `engine/tests/test_joint_cases.py` against closed forms and each joint worked alone.
 
 An adherend stated by its plies is checked in `engine/tests/test_ply_failure.py`: a flat laminate worked there from the plies' stiffnesses, with nothing of the engine's, finds the same first ply, mode and load within 0.1 %, in tension and in compression; plies all along the load answer as one strength does, elastic and past the yield; and the plies a step holds follow from its thickness and from the side they end at.
 
