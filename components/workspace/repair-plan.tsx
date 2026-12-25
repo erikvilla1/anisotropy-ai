@@ -20,7 +20,7 @@ import { AnswerCard } from "./answer-card";
 import { heldOf, useRepair } from "./repair-context";
 import { RepairAnswerCard, SliceCard } from "./repair-answer-card";
 import { Sweep } from "./repair-sweep";
-import { Doing, explained, OldAnswer } from "./talk-parts";
+import { Doing, explained, NotAnswered, OldAnswer } from "./talk-parts";
 
 const SERVER_RUNS = new Set(["sweep", "solve", "bond"]);
 const RUNS = new Set([...SERVER_RUNS, "plies"]); // what makes the button "Approve and run"
@@ -232,6 +232,7 @@ export function RepairTalkCard({ flow, last, onFlow, onUndo, onAgain, onRun, ...
       {runs.solve ? <SliceCard solve={runs.solve} check={runs.check} worked={worked ?? (answer && !stale ? repairWorked(answer) : null)} actions={<button type="button" onClick={showModel} data-testid="repair-slice-show">Show it in FEA</button>} /> : null}
       {runs.bond || plies?.state === "done" ? <RepairPlanRuns runs={{ ...runs, sweep: null, solve: null }} plies={plies} /> : null}
       {tools.has("plies") && plies && plies.state !== "done" && plies.state !== "stopped" && plies.state !== "refused" ? <Doing what="repair" done={[]} now={pliesProgress(plies)} /> : null}
+      {waits ? null : <NotAnswered parts={plan.unread} />}
     </>
   );
 }

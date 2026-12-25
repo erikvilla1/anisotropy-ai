@@ -23,7 +23,7 @@ import { CompareCard, CompareTable } from "./compare-card";
 import { JointFormulaCard } from "./joint-formula-card";
 import { readFormula } from "@/lib/joint-formula";
 import { useJoint } from "./joint-context";
-import { Doing, explained, OldAnswer } from "./talk-parts";
+import { Doing, explained, NotAnswered, OldAnswer } from "./talk-parts";
 
 /** A question at a place the stations do not hold (ADR-0184 amendment 4): the engine is asked for the joint the page holds with that
  * place reported, and the answer is worded from its reply. Nothing the page holds changes. */
@@ -274,6 +274,7 @@ export function JointTalkCard({ flow, last, onFlow, onUndo, onAgain, onCompare, 
         : waits ? null : <Doing key={c.n} what="joint" done={answers.length ? [] : read} now="Working it by hand at each value" />))}
       {checks.map((c) => (c.given && c.given.state !== "running" ? <CheckedCard key={c.n} given={c.given} held={!!checked?.current} /> : waits ? null
         : <Doing key={c.n} what="joint" done={[]} now="Solving the 3D model on several meshes, about a minute" />))}
+      {waits ? null : <NotAnswered parts={plan.unread} />}
     </>
   );
 }

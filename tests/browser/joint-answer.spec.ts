@@ -20,6 +20,8 @@ const DOUBLE = JSON.parse(readFileSync("tests/fixtures/planner/joint-double.json
 const DOUBLER = JSON.parse(readFileSync("tests/fixtures/planner/joint-doubler.json", "utf-8")) as Record<"stated", Turn>;
 // a joint stated in letters and answered with its formula (amendment 38)
 const FORMULA = JSON.parse(readFileSync("tests/fixtures/planner/joint-formula.json", "utf-8")) as { proposed: Turn["plan"]; approved: { joint: Record<string, unknown> } };
+// what the adherends' shear does to the largest stress, with the moduli and the overlap not given (amendment 41)
+const EFFECT = JSON.parse(readFileSync("tests/fixtures/planner/joint-shear-effect.json", "utf-8")) as { proposed: Turn["plan"]; approved: { joint: Record<string, unknown> } };
 const DOUBLE_CHECK = JSON.parse(readFileSync("tests/fixtures/joint/double-check.json", "utf-8"));
 
 type Sent = { asked: { ask: string; joint: unknown }[]; approved: { joint: unknown }[]; reported: string[]; explained: string[]; checked: unknown[]; compared: { joint: unknown; path: string; values: { value: number }[] }[] };
@@ -328,5 +330,49 @@ test("a joint told in letters is answered with its formula in those letters, wit
   await expect(chat.getByTestId("joint-card")).toHaveCount(1);
   await expect(card.locator(".katex").first()).toBeVisible();
   expect(sent.asked).toHaveLength(2);
+  expect(errors).toEqual([]);
+});
+
+test("what an answer leaves out of the message is named under it, in the message's own words", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", pageErrors(errors));
+  const unread = [{ quote: "What does the joint weigh?", reason: "not_offered" }, { quote: "a finite element check of it", reason: "check_values" }];
+  const approved = TALK.stated.approved as { plan: object };
+  await play(page, [{ plan: { ...TALK.stated.plan, unread }, approved: { ...approved, plan: { ...approved.plan, unread } } }, TALK.changed]);
+  await open(page);
+  await say(page, TALK.stated.plan.ask);
+  const chat = page.getByTestId("joint-chat"), left = chat.getByTestId("not-answered");
+  await expect(chat.getByTestId("joint-card")).toHaveCount(1);
+  await expect(left).toContainText("Not in this answer");
+  await expect(left).toContainText("What does the joint weigh?");
+  await expect(left).toContainText("not worked out here yet, so it is not in the answer");
+  await expect(left).toContainText("the finite element check also needs the width to model");
+  if (process.env.PLANNER_SHOTS) await page.screenshot({ path: `${process.env.PLANNER_SHOTS}/not-answered.png`, fullPage: true });
+  await say(page, TALK.changed.plan.ask); // nothing left out of this one, so nothing more is said
+  await expect(chat.getByTestId("joint-card")).toHaveCount(2);
+  await expect(left).toHaveCount(1);
+  expect(bannedIn(await chat.innerText())).toEqual([]);
+  expect(errors).toEqual([]);
+});
+
+test("a ratio that needs no modulus, overlap or load is answered from the values the message gives", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", pageErrors(errors));
+  await play(page, [{ plan: EFFECT.proposed, approved: EFFECT.approved }]);
+  await open(page);
+  await say(page, EFFECT.proposed.ask);
+  const chat = page.getByTestId("joint-chat"), card = chat.getByTestId("joint-formula-card");
+  await expect(card.getByTestId("joint-formula-card-lead")).toContainText(/falls to 0\.\d+ of what it is without the adherends' shear: a factor of \d\.\d+, or \d+(\.\d+)?\s% lower/);
+  await expect(card).toContainText("of a long bond, from the values stated");
+  await expect(card.getByTestId("joint-formulas")).toContainText("With a quarter of each thickness");
+  await expect(card.locator(".katex-error")).toHaveCount(0);
+  await card.getByTestId("joint-formula-given").locator("summary").click();
+  await expect(card.getByTestId("joint-formula-letters")).toContainText("the adhesive's shear modulus, 880 MPa");
+  for (const width of [390, 1280]) {
+    await page.setViewportSize({ width, height: 900 });
+    expect(await card.evaluate((el) => el.scrollWidth <= el.clientWidth + 1), `the card is no wider than its place at ${width}`).toBe(true);
+    if (process.env.PLANNER_SHOTS) await card.screenshot({ path: `${process.env.PLANNER_SHOTS}/effect-${width}.png` });
+  }
+  expect(bannedIn(await chat.innerText())).toEqual([]);
   expect(errors).toEqual([]);
 });
