@@ -350,6 +350,20 @@ def _at_yield(steps: list[Step], adhesive: Adhesive, sign: float) -> tuple[_Syst
     return system, _solved(system, g, limit / adhesive.strength, system.residual(g, limit / adhesive.strength)[1])
 
 
+def strained_lap(steps: list[Step], adhesive: Adhesive, strain: float, sign: float = 1.0) -> StepLap | YieldingLap:
+    """The lap at the load that brings its largest shear strain to `strain`: `step_lap`'s own answer up to the elastic strain, and past it the
+    lap with its adhesive yielded, whatever plastic strain the adhesive is said to take. `sign` is 1 in tension and -1 in compression."""
+    if isinstance(strain, bool) or not isinstance(strain, (int, float)) or not math.isfinite(strain) or strain <= 0:
+        raise ValueError(f"The shear strain wanted must be a positive, finite number, got {strain!r}")
+    way, over = math.copysign(1.0, sign), strain / adhesive.elastic_strain
+    if over <= 1 and not any(step.mismatch for step in steps):
+        return step_lap(steps, adhesive, way * over * elastic_limit_load(step_lap(steps, adhesive, way)))
+    if over < 1:
+        raise ValueError("After a temperature change the load is worked for a shear strain at the elastic limit or past it")
+    system, lap = _at_yield(steps, adhesive, way)
+    return _raised(system, lap, over)
+
+
 def failure_lap(steps: list[Step], adhesive: Adhesive, sign: float = 1.0) -> YieldingLap:
     """The lap at the load its adhesive fails at: where its largest shear strain reaches the elastic strain and the plastic strain the
     adhesive can take beyond it (`Adhesive.plastic_strain`). `sign` is 1 in tension and -1 in compression. With no plastic strain it is

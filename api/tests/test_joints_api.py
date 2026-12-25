@@ -286,3 +286,23 @@ def test_the_tools_refusal_is_passed_on_a_failure_says_nothing_of_itself_and_a_l
     assert late.status_code == 504 and late.json()["detail"] == "The joint's check took too long"
     monkeypatch.setattr(fake_check, "joint_check_command", lambda: None)
     assert client.post(CHECK, json={"toml": TOML, **SOLID}).status_code == 503
+
+
+# ---------------------------------------------------------------- several joints side by side (ADR-0238)
+
+def test_several_joints_are_worked_side_by_side_as_each_is_alone_and_a_wrong_one_is_refused_in_the_engines_words():
+    joint = json.loads((Path(__file__).parents[2] / "lib" / "joint-example.json").read_text(encoding="utf-8"))
+    thicker = {"path": "adhesives.1.thickness", "value": 0.02, "unit": "in"}
+    ask = {"joint": joint, "cases": [{"name": "as it is", "stated": []}, {"stated": [thicker]}], "against": {"path": "steps.2.length", "from": {"value": 4}, "to": {"value": 0.8, "unit": "in"}}}
+    done = client.post("/v1/joints/cases", json=ask)
+    assert done.status_code == 200, done.text
+    found = done.json()["found"]
+    assert done.json()["joint"] == joint and [(case["name"], case["refused"]) for case in found["cases"]] == [("as it is", None), (None, None)]
+    for case in found["cases"]:
+        report = client.post(ENDPOINT, json={"joint": case["joint"]}).json()["report"]["adhesives"][0]
+        assert case["adhesives"][0]["elastic_limit_load"] == pytest.approx(report["elastic_limit_load"], rel=1e-12) and case["adhesives"][0]["curve"] == report["at_load"]["curve"]
+    assert found["against"]["rows"][0]["value"] == 4 and found["against"]["rows"][-1]["value"] == pytest.approx(20.32)
+    for wrong, words in ((ask | {"cases": [{"stated": []}, {"stated": []}]}, "they are one joint"), (ask | {"cases": [{"stated": []}] * 9}, "at most 8"), (ask | {"cases": []}, "at least 1"),
+                         (ask | {"joint": {"units": "mm-MPa"}}, "missing"), (ask | {"against": ask["against"] | {"path": "steps.count"}}, "worked over")):
+        refused = client.post("/v1/joints/cases", json=wrong)
+        assert refused.status_code == 422 and words in json.dumps(refused.json()["detail"]), refused.text

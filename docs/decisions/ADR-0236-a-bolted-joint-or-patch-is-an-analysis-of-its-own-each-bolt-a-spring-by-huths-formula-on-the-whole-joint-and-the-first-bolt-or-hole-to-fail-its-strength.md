@@ -1,0 +1,72 @@
+# ADR-0236: A bolted joint or patch is an analysis of its own: each bolt a spring by Huth's formula on the whole joint, and the first bolt or hole to fail its strength
+
+- Status: Proposed
+- Date: 2026-12-24
+- Decided by: Founder, 2026-12-24 ("yes to all", on the brief that asks for one row of bolts, several rows, a bolted patch with design-rule checks, and all of it in the chat). The table, the formulas and what is left out are the drafter's; that the whole-joint loads lead and the half-joint method stands second is the project coordinator's word of the same day, easily changed | Drafted by: Claude Code
+- Related: [ADR-0001](ADR-0001-deterministic-engine.md), [ADR-0003](ADR-0003-reject-invalid-input.md), [ADR-0184](ADR-0184-a-bonded-joint-is-an-analysis-of-its-own-worked-by-hand-on-the-stepped-laps-shear-lag-model-two-adherends-of-any-material-steps-of-their-own-and-each-adhesive-answered.md), [ADR-0130](ADR-0130-a-bonded-repairs-hand-calculation-is-the-stepped-lap-as-a-shear-lag-model-in-the-engine-the-patchs-force-at-every-step-boundary-the-adhesives-elastic-limit-and-the-long-overlap-strength-of-a-yielding-adhesive.md), `engine/src/anisotropy_engine/bolted.py`, `engine/tests/test_bolted.py`, `engine/docs/theory.md` Section 19
+- Area: engine, api, assistant, website
+
+## Context
+
+- A joint held by bolts, or a patch bolted over a hole, could not be stated in the product. It was the largest gap among the repair problems tried in December 2026.
+- A bonded joint is an analysis of its own (ADR-0184). A bolted one shares its plates and its load with it and nothing else: no adhesive, no steps, and strengths a bonded joint does not have.
+- Out of the brief: bolts and adhesive sharing the load, fatigue, and full 3D contact at the bolts.
+
+## Options considered
+
+1. **More values in the bonded joint's table.** Rejected: the two have few values in common, every rule of the bonded table would need an exception, and the words given to the assistant would grow for both.
+2. **A table and a calculation of their own (chosen)**, reached by the same way of working: the words a sentence states are checked by the server, the engine works the numbers, a value left out is asked for.
+3. **Bolts' loads by a finite element model.** Not now: the published hand method agrees with the measured loads, and it answers at once.
+
+How stiff a bolt is, in several rows:
+
+1. **Huth's formula on the whole joint (chosen, leads).** Within 5 % of the end bolts' loads NACA measured in three joints (TN 1051).
+2. **The half-joint method**, the same formula on half the middle plate and one outer plate. 4 to 9 % above the same measurements, so on the safe side for the end bolts. It is taught and used, so it stands beside the first in double shear, by its name, and leads where the engineer states it.
+3. **NACA's own formula** (TN 1051). The best on its own tests, but for steel bolts in aluminium alone. An engineer can state a bolt's stiffness.
+
+The stress concentration at a loaded hole, where none is stated:
+
+1. **NASA CR-144899's formula (chosen)**, printed there and in CR-3711, with the plate's end in it.
+2. **W/d + d/W**, worked where the engineer asks for it.
+3. **A composite's relief** of the elastic value (1 + C (Kte - 1)): worked where C is stated. C is a laminate's own, so it is not assumed; without it the net section is on the safe side, and the answer says so.
+
+## Decision
+
+- **The table** (`anisotropy_engine.bolted`): the shear, single or double; the inner and the outer member, each a thickness and, where stated, a modulus, its strengths in tension, bearing and in-plane shear, its own Kte and whether it is metal or composite; the bolt's diameter, its hole's, modulus, shear strength or stiffness; the spacing across the load or the width, the distances to the end and the side; the rows, each its bolts and the spacing to the next; the load.
+- **The answer** (`bolted_report`): the failure load per width, and in all where the width is stated, with what fails first and where; every other check's load; each row's share, the load on one bolt and the stresses at its holes; the layout beside the published design rules; what was assumed and what was not checked.
+- **A strength is asked for, never assumed.** Without one its check is left out and named. Single or double shear, the sizes and, in several rows, the moduli are needed before anything is worked.
+- **The first bolt or hole to fail ends the joint.** Metal plates that yield even the bolts' loads out; a composite does not (MIL-HDBK-17-3F, volume 3, 6.3.2.3), so it is not counted for either.
+- **A bolted patch** is the strip through the middle of the hole, one side of it worked as a joint with the skin as its inner member. The answer says that no published test of a bolted patch stands behind it.
+- **Per bolt and per width, hole and bolt** are kept apart in the table, the answer and its words: a load on one bolt is never given without saying so, and a size in bolt diameters is multiplied out by the engine.
+- **Slices.** 1, this record: the engine. 2, the API, the assistant's words and the conversation: the answer, the drawing and the bolts' loads as a graph.
+
+## As built, 2026-12-24 (slice 2, the API and the conversation)
+
+- **The plan.** `bolted_planner.py` with three tools (`tool_groups/bolted.py`: describe, answer, compare) reads a sentence into the table's values, each quoted from the sentence; the engine writes the table. `POST /v1/workspace/bolted-plans` plans, and `/{plan_id}/approve` makes the changes, works the joint and carries every step at once, so the page reports none. A joint with a value missing comes back with its names and one question, and nothing half-stated is kept. Migration 0042 lets a plan and a conversation be about a bolted joint.
+- **The page.** `/workspace/bolted` is a conversation alone (`components/workspace/bolted-*.tsx`, `lib/bolted.ts`): asking is the approval, as in the bonded joint's (ADR-0184 amendment 31). It has no CAD or FEA view, since the hand calculation has no model to show; each answer carries its own drawing instead.
+- **The answer.** The load it fails at and by what comes first; the joint is drawn from its side and from above with its rows numbered; several rows show a bar for the load on each bolt with the half-joint method as a line across it, one row a bar for each way of failing. The values, every row, the design rules and the assumptions fold under it. What can be asked next is answered from the same report, with no model.
+- **Said beside the number, never folded:** that a metal's tension across the holes counts the full elastic stress concentration and so reads low, and that no published test of a bolted patch stands behind a patch's answer.
+- **The way there.** A bolted joint's, patch's or repair's words, rows of bolts, and plates bolted together open it from the start, FEA and CAD (`readBolted`), before a bonded repair's words are read. A bracket's, a wing's or a coupon's bolts do not.
+- **Its questions** are in `tests/assistant-questions/bolted.json`; the real model has not been asked them yet.
+
+- **After the first whole problems were typed in (2026-12-25).** One bolt, or bolts in one line along the load, is read as one across, and where the width is stated only the bolts in each row are asked for. An open design part beside parts that can be worked is listed as not read; it is asked back about only where it is all that is asked. A strength said to equal another is stated with that number. A joint in double shear also gives its load on half of it, since a hand calculation often works half. How to lower a bolt's load, with no value to try, is answered in words from the theory pages.
+
+## Why (evidence)
+
+- `cd engine && uv run pytest -q tests/test_bolted.py`: 40 passed.
+- One row: eleven of NASA CR-144899's single-bolt tests (https://ntrs.nasa.gov/citations/19770008495, table II), three widths, all fail the way the calculation says and within 9 % of its load. The laminate's strength is the report's own, the relief 0.26 another programme's (CR-3711, https://ntrs.nasa.gov/citations/19870001542), the bearing strength the mean of the widest specimens'.
+- Several rows: NACA TN 1051 (https://ntrs.nasa.gov/citations/19930081668), its five-bolt example within 0.002 of the load and its measured end bolts within 5 %. AIAA 2004-1703 (https://ntrs.nasa.gov/citations/20040070823), its three- and four-bolt joints within 0.035 of the load.
+- Huth's constants: Altair Inspire's documentation of the method; the original paper (1986) was not read. UNVERIFIED against it.
+- Design rules: MIL-HDBK-17-3F, volume 3, 8.3.4.3.4 and 12.3.1.2 rule C-23; NASA CR-3710 for the bolt's diameter.
+- A bolted patch: no evidence yet. The one public test found (NASA, https://ntrs.nasa.gov/citations/20140010013) failed away from its patch, in a stiffened panel.
+
+## Consequences
+
+- Bolted joints and patches can be answered in the chat, at once and with no solver.
+- A joint in single shear bends, and that is left out and said. It lowers the real strength.
+- A laminate is stated by its modulus and strengths, not by its plies.
+
+## How we will know it was wrong
+
+- A published joint of this kind whose bolt loads are more than 10 % from ours, or that fails in another way than the one named.
+- A published bolted patch that fails below the load given.
