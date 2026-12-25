@@ -51,7 +51,16 @@ judged by its own checks as on one mesh. The answer is the finest mesh's, and th
 factor settled, the error left, or that it is not known from this mesh. The corners' check asks the same of the factor: where the
 tie holds nothing in the static solution and in mode 1's shape (`tie_share_of`), nothing is solved again; otherwise the finest mesh
 is solved again with its joints held as on the first judged, and a lowest factor that moves past the mark is not known to better
-than how the part's corners are modelled. A part's natural frequencies and its plies followed to failure keep their one mesh.
+than how the part's corners are modelled. A part's natural frequencies and its plies followed to failure keep their one mesh,
+
+but for a part pulled to failure by a support that moves (ADR-0205 amendment 4), whose largest force is what the answer is asked
+for: it is solved on the two coarser meshes as well, and the largest force and the move it is at are judged on the three by the
+same rule, each against itself (`settle_pull`). A mesh whose elements are longer than its plies can soften in where the failure
+gathers fails them at once, as a ply discount, and is not one of the three: where a coarser mesh is such, or the answer's own, the
+series goes finer in its place, `PULL_FINER` meshes at most. The answer is the finest of the three, and its check of the ultimate
+load says the three forces, the error left and whether the force settled; where it did not, it says where the fibres first break
+if that is a point whose stress has no value in the model (the end of a held edge), since a break that begins there begins
+earlier on every finer mesh, and whether the fibres first broke before the largest force, a rise that grows as the elements shrink.
 """
 
 from __future__ import annotations
@@ -65,7 +74,7 @@ import numpy as np
 
 from . import facet_shell, hole_study, part_hole_study
 from .part_shell import ELEMENT as OUR_ELEMENT
-from .part_standing import standing_of
+from .part_standing import NEAR_ELEMENTS, _distance, _singular_places, standing_of
 from .stopwatch import timed
 from .part_solve import GROWN_SPARE, HOLE_CHECK, MESH_CHECK, MM, PartSolveRefused, PartTooLarge, Solved, _and, expected_elements, most_elements_for, \
     narrow_elements, solve
@@ -92,6 +101,9 @@ BUCKLING_CHECK = "buckling factor"  # the check's name in a buckling answer: whe
 FACTOR_QUANTITY = "part lowest buckling factor"  # what a buckling answer's series is in `hole_study.FORMAL_ORDERS`
 FACTORS = (("lowest", "lowest_factor", "the lowest buckling factor"), ("reversed", "reversed_lowest_factor", "the loads reversed"))  # what a
 # buckling answer's series judges: its name, its key in the answer's `buckling`, its words
+PULL_CHECK = "ultimate load"  # the check of a pull's largest force (`part_damage.pulled_check`), which the study of its meshes joins
+PULL_QUANTITY = "part pull largest force"  # what a pull's series is in `hole_study.FORMAL_ORDERS`: no order is shown for it yet
+PULL_FINER = 2  # the most meshes finer than the answer's a pull's study solves, where a coarser mesh's elements are too long to soften
 
 
 def applies(solved: Solved) -> bool:
@@ -112,6 +124,14 @@ def factors_of(solved: Solved) -> dict[str, float | None]:
     """A buckling answer's factors the study judges (`FACTORS`), each None where the solve found none."""
     found = solved.answer.get("buckling") or {}
     return {name: (None if found.get(key) is None else float(found[key])) for name, key, _ in FACTORS}
+
+
+def pulled(solved: Solved) -> bool:
+    """Whether the solve is a part pulled to failure by a support that moves, on our shell, with a largest force (ADR-0205 am. 3)."""
+    found = solved.answer.get("progressive") or {}
+    moved = found.get("moved") or []
+    return (solved.setup.analysis == "progressive" and found.get("raised") == "moves" and solved.answer["mesh"]["element"] == OUR_ELEMENT
+            and bool(moved) and moved[0].get("largest_force_n") is not None)
 
 
 def rows_at(size_mm: float, size0_mm: float, rows0: int) -> int:
@@ -136,6 +156,8 @@ def settle(step_path: Path | str, part_map: dict, setup: dict, element_size_mm: 
     stands in for `part_solve.solve` (a test's)."""
     run = solve_at or solve
     first = part_hole_study.settle(step_path, part_map, setup, element_size_mm, workdir, ccx, most_elements, on_stage, solve_at=solve_at)
+    if pulled(first):  # a part pulled to failure: its largest force on three meshes (ADR-0205 amendment 4)
+        return settle_pull(first, run, step_path, part_map, setup, workdir, ccx, most_elements, on_stage)
     if not applies(first):
         return first
     stage = on_stage or (lambda _: None)
@@ -265,6 +287,140 @@ def settle(step_path: Path | str, part_map: dict, setup: dict, element_size_mm: 
     name = BUCKLING_CHECK if buckling else DISPLACEMENT_CHECK
     answered.answer["checks"] = [c for c in answered.answer["checks"] if c.get("name") != name] + [check]
     return answered
+
+
+def settle_pull(first: Solved, run: Callable[..., Solved], step_path: Path | str, part_map: dict, setup: dict,
+                workdir: Path | str | None, ccx: str | None, most_elements: int | None,
+                on_stage: Callable[[str], None] | None) -> Solved:
+    """A part pulled to failure by a support that moves, solved on the two coarser meshes too, and its largest force judged on three
+    (see the module). Returns the finest of the three judged, its check of the ultimate load joined with the study's."""
+    from .part_damage import pulled_words
+
+    (on_stage or (lambda _: None))(REFINE_STAGE)
+    began = time.perf_counter()
+    size0, rows0, round_a_hole = first.model.element_size_mm, first.model.across, first.model.round_a_hole
+    rule = f"the answer's {size0:g} mm, {RATIO:g} times a step, to see whether the largest force of the pull settles"
+    plies_of = {wall: len(region.plies) for region in first.setup.regions for wall in region.walls}
+    most = most_elements_for(most_elements or STUDY_MOST, [plies_of[wall["id"]] for wall in part_map["walls"]],
+                             [float(wall["area_mm2"]) for wall in part_map["walls"]])
+    solved: dict[float, Solved] = {sized(size0): first}
+    series: list[dict] = []
+
+    def entry(size: float, done: Solved, seconds: float) -> dict:
+        found = done.answer["progressive"]
+        pull, fibre = found["moved"][0], found.get("first_fibre_failure")
+        return {"size_mm": size, "rows": max(done.model.laid_across.values(), default=0), "elements": int(done.answer["mesh"]["elements"]),
+                "seconds": round(seconds, 2), "largest_force_n": float(pull["largest_force_n"]), "at_move_mm": float(pull["at_move_mm"]),
+                "first_fibre_force_n": None if fibre is None else float(fibre["force_n"]),
+                "softens": bool(found.get("mesh_settled")) and found.get("stopped") != "solves"}
+
+    def tried(size: float) -> dict | None:
+        size = sized(size)
+        started = time.perf_counter()
+        try:
+            solved[size] = run(step_path, part_map, setup, size, workdir, ccx, most_elements, None, round_a_hole=round_a_hole,
+                               size_rule=rule, across=rows_at(size, size0, rows0))
+        except PartSolveRefused:  # a mesh the mesher cannot make, or one past the ceiling: the series does without it
+            return None
+        return entry(size, solved[size], time.perf_counter() - started) if pulled(solved[size]) else None
+
+    for step in range(COARSER, 0, -1):  # the coarser meshes, the coarsest first: each a fraction of the answer's cost
+        made = tried(size0 * RATIO**step)
+        if made is not None:
+            series.append(made)
+    series.append(entry(sized(size0), first, float(first.answer.get("seconds") or 0.0)))
+    size, finer = size0, 0
+    while sum(e["softens"] for e in series) < 3 and finer < PULL_FINER:
+        size = size / RATIO
+        if expected_elements(part_map, size, round_a_hole) + narrow_elements(part_map, size, rows_at(size, size0, rows0)) > most:
+            break
+        made = tried(size)
+        if made is None:
+            break
+        series.append(made)
+        finer += 1
+    chosen = [e for e in series if e["softens"]][-3:] or series[-1:]
+    answered = solved[chosen[-1]["size_mm"]]
+    found = judged_pull(chosen)
+    progressive = answered.answer["progressive"]
+    check = next(c for c in answered.answer["checks"] if c.get("name") == PULL_CHECK)
+    study = pull_study(chosen, found, series, progressive, part_map, setup, time.perf_counter() - began, own=answered is first)
+    check.update({"settled": bool(check.get("settled")) and study["settled"], "says": f"{check['says']}; {study['says']}",
+                  "meshes": study["meshes"], "quantities": study["quantities"], "left": study["left"], "mark": hole_study.SETTLED,
+                  "ratio": RATIO, "study_seconds": study["seconds"], "begins_at": study["begins_at"]})
+    progressive["ultimate_settled"] = check["settled"]
+    progressive["meshes"] = study["meshes"]
+    progressive["meshes_settled"] = study["settled"]
+    progressive["says"] = pulled_words(progressive, progressive["mesh_settled"], progressive["element_needed_mm"],
+                                       progressive["may_read_high_measured_percent"] is not None, study=study["says"])
+    return answered
+
+
+def judged_pull(three: list[dict]) -> dict:
+    """The estimate on three meshes of a pull's largest force and of the move it is at, each judged against itself by
+    `share_estimate`; settled when both are. Fewer than three cannot be estimated."""
+    if len(three) < 3:
+        return {"settled": False, "quantities": [], "left": None, "order": None}
+    sizes = [e["size_mm"] for e in three]
+    quantities = []
+    for what, key in (("largest force", "largest_force_n"), ("its move", "at_move_mm")):
+        values = [e[key] for e in three]
+        quantities.append({"what": what, "values": [round(v, 6) for v in values],
+                           **share_estimate(values, sizes, abs(values[-1]) or 1.0, PULL_QUANTITY)})
+    lefts = [q["left"] for q in quantities]
+    worst = max(quantities, key=lambda q: math.inf if q["left"] is None else q["left"])
+    return {"settled": all(q["settled"] for q in quantities), "quantities": quantities,
+            "left": None if any(v is None for v in lefts) else max(lefts), "order": worst.get("order")}
+
+
+def pull_study(chosen: list[dict], found: dict, series: list[dict], progressive: dict, part_map: dict, setup: dict,
+               seconds: float, own: bool = True) -> dict:
+    """What the study of a pull's meshes says: the forces it read, the error left, whether the largest force settled, and where it did
+    not, where the fibres first break if that is a point whose stress has no value in the model. `own`: the finest judged is the mesh
+    the part was first solved on."""
+    settled = bool(found["settled"]) and len(chosen) == 3
+    at = ", ".join(f"{e['size_mm']:.3g}" for e in chosen)
+    forces = ", ".join(f"{e['largest_force_n']:,.5g}" if e["largest_force_n"] < 1e5 else f"{e['largest_force_n']:,.0f}" for e in chosen)
+    moves = ", ".join(f"{e['at_move_mm']:.4g}" for e in chosen)
+    of = f"the largest force read {forces} N at moves of {moves} mm with elements of {at} mm"
+    left = found.get("left")
+    estimated = ("the three do not move one way with shrinking steps, so the error left cannot be estimated" if left is None
+                 else f"the error left in the last is estimated at {100 * left:.2g} % of it")
+    begins = None
+    too_long = [e for e in series if not e["softens"]]
+    if len(chosen) < 3:
+        says = (f"the largest force is one mesh's, not known to have settled: {of}, and too few meshes could be solved whose elements "
+                "are short enough for their plies to soften in")
+    elif settled:
+        says = (f"solved on {'two coarser meshes as well' if own else 'three meshes'}, the largest force had settled: {of}, and "
+                f"{estimated}, under the {100 * hole_study.SETTLED:g} % taken as settled")
+    else:
+        values = [e["largest_force_n"] for e in chosen]
+        spread = (max(values) - min(values)) / abs(values[-1])
+        says = (f"solved on three meshes, the largest force has not settled: {of}, within {100 * spread:.2g} % of one another, and "
+                f"{estimated}"
+                + ("" if left is None else f", past the {100 * hole_study.SETTLED:g} % taken as settled"))
+        fibre = progressive.get("first_fibre_failure")
+        if fibre is not None:
+            point, reach = np.asarray(fibre["at_mm"], dtype=float), NEAR_ELEMENTS * chosen[-1]["size_mm"]
+            begins = next((words for what, words, a, b, _ in _singular_places(part_map, setup)
+                           if what == "support end" and _distance(point, a, b) <= reach), None)
+            if begins is not None:
+                says += (f"; its fibres first break at {begins}, where the stress rises each time the mesh is refined, so the break "
+                         "begins earlier on a finer mesh: where the test holds the part free to narrow, hold it along the pull alone "
+                         "there, or model its tabs")
+            if fibre.get("when") == "before":
+                says += (f"; the fibres first broke at {fibre['force_n']:,.5g} N, before the largest force, and the part carried more "
+                         "as the break spread, a rise that grows as the elements shrink: the force at the first fibre break is the "
+                         "steadier number")
+    if too_long:
+        says += ("; " + ", ".join(f"{e['size_mm']:.3g}" for e in too_long) + " mm was solved too and left out: its elements are longer "
+                 "than its plies can soften in where the failure gathers")
+    keep = ("size_mm", "rows", "elements", "seconds", "largest_force_n", "at_move_mm", "first_fibre_force_n")
+    return {"settled": settled, "says": says, "meshes": [{k: e[k] for k in keep} for e in chosen], "left": left, "begins_at": begins,
+            "quantities": [{k: q.get(k) for k in ("what", "values", "left", "order", "order_used", "safety", "monotone", "settled")}
+                           for q in found["quantities"]],
+            "seconds": round(seconds, 1)}
 
 
 def steady(before: Solved, last: Solved, part_map: dict, setup: dict) -> bool:

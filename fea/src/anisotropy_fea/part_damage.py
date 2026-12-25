@@ -30,6 +30,7 @@ from .facet_damage import COLLAPSE, DISCOUNT, MODES, progressive_failure
 from .facet_softening import FELL, Energies, Softening, soften_to_failure
 from .mesh import KernelError
 from .part_shell import our_holds, our_loads, our_shell, solve_model_kept, solve_refusal
+from .part_setup import PUBLISHED_ENERGIES
 from .part_solve import MM, PartModel, PartSolveRefused, Setup, Solved, _mm_point, _round
 
 MOST_EVENTS = 60  # failures the answer lists, the first ones; the rest are counted
@@ -46,15 +47,6 @@ STOPPED_WORDS = {
     "gave way": "the loads could rise no further: the plies softened until the part gave way",
     "no load reaches a mode": "no load brings any ply to a failure mode",
 }
-# Fracture energies a library material's plies take where the setup states none, each with its source (J/m^2: fibre tension and
-# compression, matrix mode I and mode II), measured on the material itself.
-PUBLISHED_ENERGIES = {
-    "im7-8552": ((81.5e3, 106.3e3, 277.4, 787.9),
-                 "Camanho, Maimí and Dávila (2007), Prediction of size effects in notched laminates using continuum damage mechanics, "
-                 "Composites Science and Technology 67, Tables 3 and 5 (G1+, G1-, G2+ and G6 measured on IM7/8552)"),
-}
-
-
 def solve_progressive(model: PartModel, stated: Setup, part_map: dict, stage: Callable[[str], None], began: float) -> Solved:
     """The part's answer to its loads on our shell, then its plies followed to failure as the loads rise (see the module): the stages
     `solve` and `read` of `part_solve.solve`."""
@@ -210,9 +202,10 @@ def energies_of(stated: Setup) -> tuple[list[list[Energies]], list[dict], list[s
 
 
 def crack_band_answer(found: Softening, model: PartModel, stated: Setup, shell, used: list[dict],
-                      pulls: list[dict] | None = None) -> dict:
+                      pulls: list[dict] | None = None, from_bottom: bool = False) -> dict:
     """The answer's `progressive` for plies softened by their fracture energies (ADR-0205 amendment 1); `pulls`, where the moves of
-    the supports were raised and not the loads, each moved support's `pulls_of` (amendment 3)."""
+    the supports were raised and not the loads, each moved support's `pulls_of` (amendment 3). `from_bottom`, where each region
+    lists its plies bottom first and numbers them so, as a model read from a file does (`imported_pull`), and not from side A."""
     centre = shell.nodes[shell.elements].mean(axis=1)
     base = np.asarray(shell.section_of, dtype=int)
     ultimate, first = found.ultimate_factor, found.first_factor
@@ -239,7 +232,8 @@ def crack_band_answer(found: Softening, model: PartModel, stated: Setup, shell, 
                     rows[np.argsort(onset[rows, k, m])]
                 damage = found.damage[rows, k, m] if found.damage is not None else np.zeros(rows.size)
                 event = {"factor": _round(float(onset[order[0], k, m])), "walls": sorted({str(w) for w in model.wall_of[rows]}),
-                         "ply": len(region.plies) - k, "angle_degrees": region.plies[len(region.plies) - 1 - k].angle_deg,
+                         "ply": k + 1 if from_bottom else len(region.plies) - k,
+                         "angle_degrees": region.plies[k if from_bottom else len(region.plies) - 1 - k].angle_deg,
                          "mode": mode, "elements": int(rows.size), "softened_through": int((damage >= 0.99).sum()),
                          "at_mm": _mm_point(centre[order[0]])}
                 if pulls is not None:
@@ -369,8 +363,9 @@ PULLED_STOPPED_WORDS = {
 }
 
 
-def pulled_words(found: dict, settled: bool, needed: float | None, coarse: bool) -> str:
-    """A part pulled by its supports, in a few sentences: its stiffness, the first ply failure, the largest force and how it broke."""
+def pulled_words(found: dict, settled: bool, needed: float | None, coarse: bool, study: str | None = None) -> str:
+    """A part pulled by its supports, in a few sentences: its stiffness, the first ply failure, the largest force and how it broke;
+    `study`, what the study of its meshes says of the largest force (`part_settle.pull_study`), in place of the one mesh's words."""
     pull = found["moved"][0]
     if found["first_failure_factor"] is None or pull["largest_force_n"] is None:
         return "No ply reached a failure mode: " + STOPPED_WORDS.get(found["stopped"], found["stopped"]) + "."
@@ -402,11 +397,14 @@ def pulled_words(found: dict, settled: bool, needed: float | None, coarse: bool)
         return said
     teeth = (f" The matrix cracks soften in coarse steps, which may read the largest force high by a few per cent "
              f"({round(100 * MATRIX_TEETH_HIGH)} % on the one panel measured) whatever the mesh, so it is not settled." if coarse else "")
+    if study is not None and settled:
+        return said + f" {study[0].upper()}{study[1:]}." + teeth
     if settled:
         return said + (" Each crack takes its fracture energy whatever the element's size, so the largest force does not hang on the "
                        "mesh as a ply discount's does; a finer mesh still refines it.") + teeth
     return said + (f" Some elements are longer than their ply can soften in, so they failed at once, as a ply discount: the largest "
-                   f"force is not settled until the elements there are at most {needed:.3g} mm.") + teeth
+                   f"force is not settled until the elements there are at most {needed:.3g} mm.") + teeth \
+        + ("" if study is None else f" {study[0].upper()}{study[1:]}.")
 
 
 def _and_words(words: list[str]) -> str:

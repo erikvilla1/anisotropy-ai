@@ -66,7 +66,8 @@ def test_the_reading_counts_what_was_taken_and_names_what_was_skipped():
     assert reading["element_types"] == {"S4R": 16} and reading["layup"] == "[0/30/-30/30/0]s" and reading["step"] == "Step-1"
     assert reading["sections"] == [{"element_set": "Layup-A-1", "plies": 10, "symmetric": True, "thickness": pytest.approx(1.8288),
                                     "materials": ["IM7-8552"], "rotation_deg": 0.0}]
-    assert reading["materials"] == [{"name": "IM7-8552", "kind": "lamina", "strengths": True}]
+    assert reading["materials"] == [{"name": "IM7-8552", "kind": "lamina", "strengths": True, "softens": False}]
+    assert reading["procedure"] == "static" and reading["moves"] == []  # no amplitude, no velocity: the move is the file's own number
     assert any("*preprint" in line for line in reading["skipped"]) and all(line.startswith("line ") for line in reading["skipped"])
     assert any("reference node" in note for note in reading["notes"])  # the reader's own note on this deck
     assert len(reading["sha256"]) == 64 and reading["warnings"] == []

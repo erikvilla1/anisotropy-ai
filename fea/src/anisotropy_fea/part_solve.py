@@ -3472,7 +3472,7 @@ def read_answer(model: PartModel, setup: Setup, applied: Applied, dat: str, part
                  **refined_mesh(model),
                  "quality": mesh_quality(mesh.nodes / MM, mesh.elements, model.wall_of, {w["id"]: w["at_mm"] for w in walls_out})},
         "displacement": {"largest_mm": _round(size_u[worst] / MM), "at_mm": _mm_point(mesh.nodes[worst]), "wall": str(model.wall_of[first]),
-                         "vector_mm": _mm_point(u[worst])},
+                         "vector_mm": _mm_point(u[worst]), "out_of_plane": out_of_plane_most(mesh.nodes, mesh.elements, u, model.wall_of)},
         "walls": walls_out,
         **bonds_answer(model),
         "first_ply_failure": first_ply_failure(setup, walls_out),
@@ -4446,6 +4446,19 @@ def _where(placed: Placed | None) -> dict:
     """Where a point force went on, or a probe was read: the point of its element's mid-surface (mm), and how far the point stated
     lies from it (mm); nothing for a load that has no point."""
     return {} if placed is None else {"at_mm": _mm_point(placed.point), "off_mm": round(placed.off_m / MM, 6) + 0.0}
+
+
+def out_of_plane_most(nodes: np.ndarray, elements: np.ndarray, u: np.ndarray, wall_of: np.ndarray) -> dict:
+    """The largest displacement out of the walls' own surface and the wall it is on (ADR-0186 amendment 7): at each element's corners,
+    the displacement along the element's normal, the cross product of its diagonals. A part stretched in its own plane moves far
+    and out of its plane not at all."""
+    corners = np.asarray(elements)[:, :4]
+    xyz = nodes[corners]
+    normal = np.cross(xyz[:, 2] - xyz[:, 0], xyz[:, 3] - xyz[:, 1])
+    normal /= np.maximum(np.linalg.norm(normal, axis=1), 1e-300)[:, None]
+    across = np.abs(np.einsum("eni,ei->en", u[corners][:, :, :3], normal)).max(axis=1)
+    worst = int(np.argmax(across))
+    return {"largest_mm": _round(float(across[worst]) / MM), "wall": str(wall_of[worst])}
 
 
 def _mm_point(point: np.ndarray) -> list[float]:

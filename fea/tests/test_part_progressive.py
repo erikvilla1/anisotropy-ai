@@ -19,7 +19,7 @@ from test_part_probes import CROSS_PLY, LENGTH, MATERIAL, PLY_MM, WIDTH, edge_at
 from test_part_wall_stresses import PULL, free_to_narrow, strip  # noqa: F401 (the strip fixture)
 
 from anisotropy_engine.library import library_material
-from anisotropy_fea import part_damage, part_solve
+from anisotropy_fea import part_damage, part_map, part_settle, part_setup, part_solve
 from anisotropy_fea.part_job import headline
 from anisotropy_fea.part_setup import PartSetupRefused, check_part_setup
 from anisotropy_fea.part_standing import standing_of
@@ -188,6 +188,17 @@ def test_the_crack_band_asks_for_the_energies_of_a_material_without_published_on
     made = free_to_narrow(mapped, analysis="progressive", law="crack band")
     with pytest.raises(part_solve.PartSolveRefused, match="none are known for"):
         part_solve.solve(path, mapped, made, element_size_mm=5.0)
+    # the setup's check says so before any solve, so an agent can ask for them: under loads the ply discount is the other way
+    assert not check_part_setup(mapped, made)["problems"]
+    monkeypatch.setattr(part_setup, "PUBLISHED_ENERGIES", {})
+    says = {p["where"]: p["says"] for p in check_part_setup(mapped, made)["problems"]}
+    assert "none are known for im7-8552: state its four fracture energies" in says["fracture_energies"]
+    assert says["fracture_energies"].endswith("or follow the plies by the ply discount, which needs none")
+    says = {p["where"]: p["says"] for p in check_part_setup(mapped, pulled_by_its_end(mapped))["problems"]}
+    assert says["fracture_energies"].endswith("matrix mode one and matrix mode two)")
+    stated = pulled_by_its_end(mapped, fracture_energies=[{"material": "im7-8552", "fibre_tension_kj_m2": 80.0, "fibre_compression_kj_m2": 100.0,
+                                                           "matrix_mode_one_kj_m2": 0.3, "matrix_mode_two_kj_m2": 0.8}])
+    assert not check_part_setup(mapped, stated)["problems"]
 
 
 def pulled_by_its_end(mapped: dict, move_mm: float = 4.0, **more) -> dict:
@@ -263,3 +274,110 @@ def test_a_pull_pushed_the_other_way_presses_the_strip_to_failure(strip):  # noq
     pull = found["moved"][0]
     assert pull["along"] == [-1.0, 0.0, 0.0] and pull["largest_force_n"] > 0  # the support's force on the part along its move
     assert found["first_fibre_failure"]["mode"] == "fibre compression"
+
+
+def test_a_pull_free_to_narrow_reads_one_largest_force_on_three_meshes_and_says_it_settled(strip):  # noqa: F811
+    """The study of a pull's meshes (ADR-0205 amendment 4): in one state all over, the strip breaks at laminate theory's force on
+    every mesh whose elements are short enough to soften, so the three read the same and the largest force has settled. The
+    coarsest mesh tried fails its fibres at once, its elements longer than their energy allows: it is left out and said."""
+    path, mapped = strip
+    made = pulled_by_its_end(mapped)
+    solved = part_settle.settle(path, mapped, made, element_size_mm=5.0)
+    found = solved.answer["progressive"]
+    by_hand = laminate_by_hand(list(reversed(CROSS_PLY)), library_material(MATERIAL).lamina, PLY_MM * 1e-3)
+    assert [m["size_mm"] for m in found["meshes"]] == pytest.approx([7.5, 5.0, 5.0 / 1.5], rel=1e-5)
+    assert [m["largest_force_n"] for m in found["meshes"]] == pytest.approx([by_hand[-1][1] * WIDTH * 1e-3] * 3, rel=2e-3)
+    assert found["meshes_settled"] is True and found["ultimate_settled"] is True
+    check = next(c for c in solved.answer["checks"] if c["name"] == "ultimate load")
+    assert check["settled"] is True and check["left"] == pytest.approx(0.0, abs=1e-6) and check["begins_at"] is None
+    assert "the largest force had settled" in check["says"] and "left out" in check["says"]
+    assert "the largest force had settled" in found["says"] and "does not hang on the mesh" not in found["says"]
+    standing = standing_of(solved.answer, mapped, made)
+    verdicts = {c["name"]: c["verdict"] for c in standing["checks"]}
+    assert verdicts["ultimate load"] == "pass"
+    assert verdicts["linear"] == "pass"  # stretched 4 mm in its own plane, 2.7 times its thickness: it does not stiffen for that
+
+
+def test_a_pull_held_by_clamped_grips_says_its_largest_force_has_not_settled_and_where_its_fibres_first_break(strip):  # noqa: F811
+    """Clamped grips hold the strip's width, so its fibres first break at a grip's corner, a point whose stress has no value in the
+    model: the largest force falls a little on each finer mesh by steps that do not shrink. The answer says not settled, how far
+    apart the three lie, and names the corner and the grip that would take it away."""
+    path, mapped = strip
+    made = pulled_by_its_end(mapped)
+    made["supports"] = [{"id": "S1", "on": [{"wall": "W1", "edge": edge_at(mapped, 0.0)["id"]}], "holds": "clamped"},
+                        {"id": "S3", "on": [{"wall": "W1", "edge": edge_at(mapped, LENGTH)["id"]}], "holds": "clamped",
+                         "moves_mm": [4.0, 0.0, 0.0]}]
+    solved = part_settle.settle(path, mapped, made, element_size_mm=5.0)
+    found = solved.answer["progressive"]
+    forces = [m["largest_force_n"] for m in found["meshes"]]
+    assert forces[0] > forces[1] > forces[2] and (forces[0] - forces[2]) / forces[2] < 0.005  # falling, within half a per cent
+    assert found["meshes_settled"] is False and found["ultimate_settled"] is False
+    check = next(c for c in solved.answer["checks"] if c["name"] == "ultimate load")
+    assert check["settled"] is False and "an end of the clamped edge" in check["begins_at"]
+    assert "has not settled" in check["says"] and "of one another" in check["says"] and "free to narrow" in check["says"]
+    assert standing_of(solved.answer, mapped, made)["opening"].count("not settled") >= 1
+
+
+def mesh(size, force, move, fibre=None, softens=True):
+    return {"size_mm": size, "rows": 0, "elements": 100, "seconds": 0.1, "largest_force_n": force, "at_move_mm": move,
+            "first_fibre_force_n": fibre if fibre is not None else force, "softens": softens}
+
+
+def test_three_forces_closing_one_way_settle_and_three_that_turn_back_do_not():
+    closing = [mesh(9.0, 1010.0, 1.01), mesh(6.0, 1002.0, 1.002), mesh(4.0, 1000.4, 1.0004)]
+    found = part_settle.judged_pull(closing)
+    assert found["settled"] is True and found["left"] < 0.005 and [q["what"] for q in found["quantities"]] == ["largest force", "its move"]
+    turning = [mesh(9.0, 1000.0, 1.0), mesh(6.0, 980.0, 0.98), mesh(4.0, 995.0, 0.995)]
+    found = part_settle.judged_pull(turning)
+    assert found["settled"] is False
+    assert part_settle.judged_pull(closing[:2]) == {"settled": False, "quantities": [], "left": None, "order": None}
+
+
+def test_a_study_whose_fibres_broke_before_the_largest_force_names_the_first_break_as_the_steadier_number():
+    turning = [mesh(9.0, 1000.0, 1.0), mesh(6.0, 980.0, 0.98), mesh(4.0, 995.0, 0.995, fibre=930.0)]
+    progressive = {"first_fibre_failure": {"at_mm": [50.0, 5.0, 0.0], "force_n": 930.0, "when": "before"}}
+    study = part_settle.pull_study(turning, part_settle.judged_pull(turning), turning, progressive, {"walls": []}, {}, 1.0)
+    assert study["settled"] is False and study["begins_at"] is None
+    assert "before the largest force" in study["says"] and "the steadier number" in study["says"]
+    assert [m["largest_force_n"] for m in study["meshes"]] == [1000.0, 980.0, 995.0]
+
+
+PULLED_PAGE = Path(__file__).resolve().parents[2] / "tests/fixtures/part-page/pulled-strip.json"
+
+
+def test_the_pages_fixture_of_a_pull_is_what_the_solve_answers_today(strip):  # noqa: F811
+    """tests/fixtures/part-page/pulled-strip.json holds the two pulls the part page's tests read (tests/part-page.test.ts, ADR-0171
+    amendment 31): this library's strip of [0/90]2s IM7/8552, 200 by 20 mm, pulled 4 mm by its end, once with clamped grips (the
+    largest force not settled, its fibres first breaking at a grip's corner) and once free to narrow (settled), each on three
+    meshes with the standing the job writes (the clamped setup is the one the part planner makes of the sentence in
+    api/tests/test_part_plans_api.py, held equal there), and the strip drawn as the reader draws it for the page's browser test (tests/browser/
+    part.spec.ts, ADR-0172 amendment 22). Rewrite it with  ANISOTROPY_WRITE_FIXTURES=1 uv run pytest
+    tests/test_part_progressive.py -k pages_fixture  after a change to what a pull answers, and run the page's tests again."""
+    import os
+
+    path, mapped = strip
+    free = pulled_by_its_end(mapped)
+    clamped = copy.deepcopy(free)
+    clamped["supports"] = [{"id": "S1", "on": [{"wall": "W1", "edge": edge_at(mapped, 0.0)["id"]}], "holds": "clamped"},
+                           {"id": "S2", "on": [{"wall": "W1", "edge": edge_at(mapped, LENGTH)["id"]}], "holds": "clamped",
+                            "moves_mm": [4.0, 0.0, 0.0]}]
+    today = {"about": "A made-up strip of [0/90]2s IM7/8552, 200 by 20 mm, pulled 4 mm by its end and followed to failure by the "
+                      "crack band on three meshes: with clamped grips, and free to narrow. Written by "
+                      "fea/tests/test_part_progressive.py.",
+             "read": {"map": mapped, "drawing": part_map.read_part(path)[1]}}
+    for name, made in (("clamped", clamped), ("free", free)):
+        answer = part_settle.settle(path, mapped, made, element_size_mm=5.0).answer
+        today[name] = {"setup": made, "result": answer | {"standing": standing_of(answer, mapped, made)}}
+    if os.environ.get("ANISOTROPY_WRITE_FIXTURES") == "1":
+        PULLED_PAGE.write_text(json.dumps(today, indent=1, ensure_ascii=False) + "\n", encoding="utf-8", newline="\n")
+    kept = json.loads(PULLED_PAGE.read_text(encoding="utf-8"))
+    assert kept["read"]["map"] == json.loads(json.dumps(mapped)) and len(kept["read"]["drawing"]["walls"]) == len(mapped["walls"])
+    for name in ("clamped", "free"):
+        ours, theirs = today[name]["result"]["progressive"], kept[name]["result"]["progressive"]
+        assert set(theirs) == set(ours), name
+        assert theirs["ultimate_settled"] is ours["ultimate_settled"] and len(theirs["meshes"]) == len(ours["meshes"]) == 3
+        pulled, held = ours["moved"][0], theirs["moved"][0]
+        assert held["largest_force_n"] == pytest.approx(pulled["largest_force_n"], rel=1e-4)
+        assert held["at_move_mm"] == pytest.approx(pulled["at_move_mm"], rel=1e-4)
+        assert held["start_stiffness_n_per_mm"] == pytest.approx(pulled["start_stiffness_n_per_mm"], rel=1e-4)
+        assert [s["what"] for s in theirs["stages"]] == [s["what"] for s in ours["stages"]]

@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import dataclasses
 import re
+import time
 import warnings
 from pathlib import Path
 from typing import Any
@@ -21,8 +22,10 @@ import numpy as np
 from .abaqus_reader import HANDLERS, IGNORED_KEYWORDS, UNUSED_KEYWORDS, parse_deck, tokenize
 from .explain import explanation
 from .fields import field_data
+from .imported_pull import follow, softens
 from .kernel import solve_deck
 from .mesh import KernelError, Mesh, mesh_from_deck
+from .continuum_shell import CONTINUUM_SHELL_TYPES
 from .model import (
     SUPPORTED_ELEMENT_TYPES,
     Deck,
@@ -79,15 +82,14 @@ UNREAD_WORDS = {
     "solid section": "solid or plane-element sections", "beam section": "beams", "beam general section": "beams", "membrane section": "membranes",
     "shell general section": "a shell stated by its stiffness matrix", "cohesive section": "cohesive elements", "rigid surface": "a rigid surface",
     "transverse shear": "a stated transverse shear stiffness", "transverse shear stiffness": "a stated transverse shear stiffness",
-    "section controls": "element controls (hourglass or distortion settings)", "hourglass stiffness": "element controls (hourglass or distortion settings)",
+    "hourglass stiffness": "element controls (hourglass or distortion settings)",
     "nodal thickness": "a thickness stated node by node", "distribution": "values that vary over the mesh (a distribution)",
     "distribution table": "values that vary over the mesh (a distribution)", "rebar layer": "rebar layers",
     "fail strain": "strain limits (failure is judged from the stress limits)", "plastic": "plasticity", "hyperelastic": "a hyperelastic material", "viscoelastic": "a viscoelastic material", "creep": "creep",
-    "damage initiation": "damage (Hashin or another damage model)", "damage evolution": "damage (Hashin or another damage model)",
-    "damage stabilization": "damage (Hashin or another damage model)", "user material": "a user material", "depvar": "a user material",
+    "user material": "a user material", "depvar": "a user material",
     "dflux": "heat loads", "dsflux": "heat loads", "cflux": "heat loads", "film": "heat loads", "sfilm": "heat loads",
     "temperature": "a temperature field", "initial conditions": "initial conditions", "field": "field variables",
-    "amplitude": "a load that follows an amplitude curve", "buckle": "a buckling step", "frequency": "a frequency step", "dynamic": "a dynamic step",
+    "buckle": "a buckling step", "frequency": "a frequency step",
     "heat transfer": "a heat transfer step", "coupled temperature-displacement": "a heat transfer step", "visco": "a time-dependent material step",
     "steady state dynamics": "a dynamic step", "modal dynamic": "a dynamic step", "complex frequency": "a frequency step",
     "include": "another file brought in by name", "parameter": "values computed by parameters", "system": "a local coordinate system for nodes",
@@ -98,7 +100,7 @@ UNREAD_WORDS = {
 
 # An element type that is not read, by how its name starts (longest first where two fit), in an engineer's words.
 ELEMENT_WORDS = (
-    ("SC", "continuum shell elements"), ("STRI", "triangular shell elements"), ("S3", "triangular shell elements"), ("S8", "second-order shell elements"),
+    ("SC6", "triangular continuum shell elements"), ("SC", "continuum shell elements"), ("STRI", "triangular shell elements"), ("S3", "triangular shell elements"), ("S8", "second-order shell elements"),
     ("S9", "second-order shell elements"), ("SAX", "axisymmetric shell elements"), ("C3D", "solid elements"), ("CPS", "plane-stress elements"),
     ("CPE", "plane-strain elements"), ("CAX", "axisymmetric elements"), ("M3D", "membrane elements"), ("R3D", "rigid elements"), ("COH", "cohesive elements"),
     ("B2", "beam elements"), ("B3", "beam elements"), ("PIPE", "beam elements"), ("T2", "truss elements"), ("T3", "truss elements"),
@@ -125,7 +127,7 @@ def unread(text: str) -> list[dict[str, Any]]:
         written = "*" + block.name.title()
         if block.name == "element":
             kind = (block.params.get("type") or "").upper()
-            if kind and kind not in SUPPORTED_ELEMENT_TYPES:
+            if kind and kind not in SUPPORTED_ELEMENT_TYPES + CONTINUUM_SHELL_TYPES:
                 note(next((words for start, words in ELEMENT_WORDS if kind.startswith(start)), "elements of another type"), kind, block.line)
         elif block.name == "step":
             steps += 1
@@ -149,7 +151,8 @@ def unread_message(found: list[dict[str, Any]]) -> str:
     def times(entry: dict[str, Any]) -> str:
         return f", {len(entry['lines'])} times" if len(entry["lines"]) > 1 else ""
 
-    shells = ". It reads flat four-node shells (" + ", ".join(SUPPORTED_ELEMENT_TYPES) + ")" if any(e["keyword"].isalnum() for e in found) else ""
+    shells = (". It reads flat four-node shells (" + ", ".join(SUPPORTED_ELEMENT_TYPES) + ") and one layer of continuum shells ("
+              + ", ".join(CONTINUUM_SHELL_TYPES) + ")" if any(e["keyword"].isalnum() for e in found) else "")
     if len(found) == 1:
         entry = found[0]
         named = keyword(entry).rstrip(", ")
@@ -207,7 +210,8 @@ def reading(deck: Deck, units: str, warned: list[str]) -> dict[str, Any]:
     types: dict[str, int] = {}
     for part in deck.parts.values():
         if part.elements is not None:
-            types[part.elements.element_type] = types.get(part.elements.element_type, 0) + len(part.elements) * sum(i.part == part.name for i in deck.instances.values())
+            kind = part.source_type or part.elements.element_type  # continuum shells are counted as the file writes them
+            types[kind] = types.get(kind, 0) + len(part.elements) * sum(i.part == part.name for i in deck.instances.values())
     sections = []
     for part in deck.parts.values():
         for section in part.sections:
@@ -215,9 +219,15 @@ def reading(deck: Deck, units: str, warned: list[str]) -> dict[str, Any]:
             sections.append({"element_set": section.elset, "plies": len(plies), "symmetric": section.symmetric,
                              "thickness": length(sum(layer.thickness for layer in plies)), "materials": sorted({layer.material for layer in plies}),
                              "rotation_deg": float(section.rotation_deg)})
-    materials = [{"name": m.name, "kind": None if m.elastic is None else m.elastic.kind.lower(), "strengths": m.fail_stress is not None}
+    materials = [{"name": m.name, "kind": None if m.elastic is None else m.elastic.kind.lower(),
+                  "strengths": m.fail_stress is not None or m.hashin is not None,
+                  # Hashin's damage with the energies its modes soften by: the model is then followed to failure (amendment 9)
+                  "softens": m.hashin is not None and m.hashin.energies is not None}
                  for m in deck.materials.values()]
     steps = list(deck.steps)
+    moves = [{"set": _target_name(b.target), "dof": b.dof_first, "move": length(b.value), "amplitude": b.amplitude,
+              "velocity": None if b.velocity is None else length(b.velocity), "over": steps[0].time if b.velocity is not None and steps else None}
+             for b in all_boundaries(deck) if b.value != 0.0 and b.dof_first <= 3 and (b.amplitude is not None or b.velocity is not None)]
     return {
         "heading": deck.heading.strip(), "sha256": deck.source_sha256, "units": units, "unit_labels": UNIT_LABEL[units],
         "parts": len(deck.parts), "instances": len(deck.instances),
@@ -228,6 +238,9 @@ def reading(deck: Deck, units: str, warned: list[str]) -> dict[str, Any]:
         "node_sets": len(deck.nsets), "element_sets": len(deck.elsets), "couplings": len(deck.couplings),
         "sections": sections, "layup": layup_words(deck), "materials": materials,
         "step": steps[0].name if steps else None,
+        # "explicit": a `*Dynamic, Explicit` step, read as a slow pull (solved without mass); `moves`, each boundary whose move the
+        # file states by an amplitude or a velocity, with the whole move it comes to
+        "procedure": steps[0].procedure if steps else None, "moves": moves,
         "boundaries": len(all_boundaries(deck)),
         "concentrated_loads": sum(load.edge is None for step in steps for load in step.cloads), "pressures": sum(len(step.dloads) for step in steps),
         "edge_loads": sum(len(step.edge_loads) for step in steps),
@@ -339,8 +352,9 @@ def model_preview(deck: Deck, mesh: Mesh, units: str, name: str, criteria: list[
             z += layer.thickness
         first = deck.materials.get(layers[0].material)
         if first is not None and first.elastic is not None:
-            e, f = first.elastic, first.fail_stress
-            strengths = None if f is None else {"F1t": stress(f.Xt), "F1c": stress(f.Xc), "F2t": stress(f.Yt), "F2c": stress(f.Yc), "F6": stress(f.S)}
+            e, f, h = first.elastic, first.fail_stress, first.hashin
+            strengths = {"F1t": stress(f.Xt), "F1c": stress(f.Xc), "F2t": stress(f.Yt), "F2c": stress(f.Yc), "F6": stress(f.S)} if f is not None else \
+                None if h is None else {"F1t": stress(h.Xt), "F1c": stress(h.Xc), "F2t": stress(h.Yt), "F2c": stress(h.Yc), "F6": stress(h.SL)}
             material = {"name": first.name, "source": f"as stated in {name}", "rights": "user-supplied", "E1": stress(e.E1), "E2": stress(e.E2),
                         "G12": stress(e.G12), "nu12": float(e.nu12), "G13": stress(e.G13 if e.G13 is not None else e.G12),
                         "G23": stress(e.G23 if e.G23 is not None else e.G12), "strengths": strengths, "f12_star": None if f is None else f.f_star,
@@ -361,10 +375,28 @@ def model_preview(deck: Deck, mesh: Mesh, units: str, name: str, criteria: list[
     }
 
 
+FIRST_SOLVE = ("The colours on the model and the numbers under them are the model's at the whole move the file states, with no ply "
+               "failed: the first solve. What the model carries as its plies fail is the curve's.")
+
+
+def pull_of(deck: Deck, units: str) -> dict[str, Any]:
+    """A model whose plies soften, followed to failure (`imported_pull.follow`), as the import answers it: the part-result's
+    `progressive` and its check of the largest force, each section's plies as the file lists them, the units the forces and moves
+    are shown in beside N and mm where the file is written in inches, and what the fields beside it are."""
+    clock = time.perf_counter()
+    found = follow(deck)
+    lab = UNIT_LABEL[units]
+    shown = {"force": lab["force"], "length": lab["length"]} if lab["length"] == "in" else None
+    return {"analysis": "progressive", "progressive": found["progressive"], "checks": [found["check"]], "regions": found["regions"],
+            "shown_in": shown, "first_solve": FIRST_SOLVE, "seconds": round(time.perf_counter() - clock, 3)}
+
+
 def import_model(content: bytes, name: str, units: str) -> dict[str, Any]:
     """One imported file, start to end: `state` is `refused` (the reader or the unit statement refused it; `problem` says why and on
     which line), `read` (taken, but our kernel could not solve it as it stands; `problem` says why) or `solved`. A taken model has its
-    `reading` and `preview`; a solved one its `fields` (with the answer in its summary) and its `explanation` too."""
+    `reading` and `preview`; a solved one its `fields` (with the answer in its summary) and its `explanation` too. A model whose
+    plies soften by fracture energies is followed to failure as its boundary moves (`imported_pull`, amendment 9): its `pull` holds
+    that answer, and its fields are then the model's at the whole move stated with no ply failed."""
     name = Path(name).name or "model.inp"
     try:
         deck, warned = read_text(decoded(content), units, name)
@@ -377,6 +409,7 @@ def import_model(content: bytes, name: str, units: str) -> dict[str, Any]:
         solution = solve_deck(deck)
         coupon = {"designation": Path(name).stem, "title": deck.heading.strip() or name, "kind": KIND, "test": TEST, "layup": layup_words(deck)}
         data = field_data(deck, solution, units, coupon=coupon)
+        pull = pull_of(deck, units) if softens(deck) else None
     except (KernelError, DeckError) as exc:
         result["problem"] = {"message": plain(str(exc)), "line": int(found.group(1)) if (found := _LINE.search(str(exc))) else None, "unread": []}
         try:
@@ -388,4 +421,6 @@ def import_model(content: bytes, name: str, units: str) -> dict[str, Any]:
     result["preview"] = model_preview(deck, solution.mesh, units, name, list(data["summary"]["fpf"]))
     result["fields"] = data
     result["explanation"] = explanation(data["summary"], coupon, units, data["labels"])
+    if pull is not None:
+        result["pull"] = pull
     return result

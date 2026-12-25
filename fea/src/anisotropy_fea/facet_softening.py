@@ -85,12 +85,15 @@ MOST_SOLVES = 4000
 @dataclass(frozen=True)
 class Energies:
     """A ply material's fracture energies per unit crack area, J/m^2: fibre tension and compression (longitudinal fracture), matrix
-    mode I and mode II (transverse fracture)."""
+    mode I and mode II (transverse fracture). With `by_mode` the two matrix energies are stated for Hashin's modes and not for the
+    crack's opening and sliding, as Abaqus's damage evolution states them: the first is matrix tension's whatever its shear, the
+    second matrix compression's."""
 
     fibre_tension: float
     fibre_compression: float
     matrix_mode_one: float
     matrix_mode_two: float
+    by_mode: bool = False
 
 
 @dataclass
@@ -234,12 +237,14 @@ def line_energy(d: np.ndarray, ratio: np.ndarray) -> np.ndarray:
 def soften_to_failure(shell: FacetShell, plies: Sequence[list[Ply]], energies: Sequence[Energies], held: dict[tuple[int, int], float],
                       forces: np.ndarray | None = None, pressure: np.ndarray | None = None, ties: Sequence[Tie] = (),
                       glued: Sequence[Glued] = (), stage: Callable[[str], None] | None = None,
-                      axes: Mapping[int, np.ndarray] | None = None, fell: float = FELL) -> Softening:
+                      axes: Mapping[int, np.ndarray] | None = None, fell: float = FELL,
+                      across: Sequence[Sequence[float | None]] | None = None) -> Softening:
     """The loads (and the held values, a moving support's moves) raised until the part can carry no more, its plies softening by
     their fracture energies in teeth, one step at a time (see the module). `plies[s]` are section s's engine plies, bottom first,
     each with its lamina's strengths; `energies[s][k]` is ply k's material's; `axes`, the nodes held in their own
     (`facet_shell.solve_facet`); `fell`, under moves alone, the share of its largest force the curve is followed down to once fibres
-    break and the cracks run at a held move."""
+    break and the cracks run at a held move; `across[s][k]`, ply k's transverse shear strength where its material states one
+    (`facet_damage.hashin_ratios`)."""
     base = np.asarray(shell.section_of, dtype=int)
     ne, count = shell.element_count, max(len(stack) for stack in plies)
     for s, stack in enumerate(plies):
@@ -265,6 +270,7 @@ def soften_to_failure(shell: FacetShell, plies: Sequence[list[Ply]], energies: S
     too_long = np.zeros((ne, count, 4), dtype=bool)
     longest = np.full((ne, count, 4), np.inf)
     energy = np.zeros((ne, count, 4))
+    mixed = np.ones((ne, count), dtype=bool)  # matrix tension's energy is the share of mode I and mode II its normal and shear work take
     thickness = np.zeros((ne, count))
     angle = np.zeros((ne, count))  # each ply's fibres from its element's x axis, rad
     for s, stack in enumerate(plies):
@@ -272,6 +278,7 @@ def soften_to_failure(shell: FacetShell, plies: Sequence[list[Ply]], energies: S
         for k in range(len(stack)):
             e_ = energies[s][k]
             energy[members, k] = [e_.fibre_tension, e_.fibre_compression, e_.matrix_mode_one, e_.matrix_mode_two]
+            mixed[members, k] = not e_.by_mode
             thickness[members, k] = stack[k].thickness_m
             angle[members, k] = np.radians(stack[k].angle_deg)
     out = Softening(first_factor=None, ultimate_factor=None, stopped="solves")
@@ -307,7 +314,7 @@ def soften_to_failure(shell: FacetShell, plies: Sequence[list[Ply]], energies: S
         return out
     start = compliance(unit)
     none = np.zeros((ne, count), dtype=bool)
-    out.first_factor = float(_reach(unit, [list(stack) for stack in plies], plies, base, none, none).min())
+    out.first_factor = float(_reach(unit, [list(stack) for stack in plies], plies, base, none, none, across).min())
     if not np.isfinite(out.first_factor):
         out.stopped = "no load reaches a mode"
         out.first_factor = None
@@ -340,7 +347,7 @@ def soften_to_failure(shell: FacetShell, plies: Sequence[list[Ply]], energies: S
                 delta, sigma, shear = equivalent(eps, sig, length[members])
                 sigma_at[members, k], delta_at[members, k], shear_at[members, k] = sigma, delta, shear
                 fresh = tooth[members, k] == 0
-                start_at = hashin_ratios(sig, ply.material.strengths)
+                start_at = hashin_ratios(sig, ply.material.strengths, None if across is None else across[s][k])
                 going = (tooth[members, k] > 0) & (tooth[members, k] < last[members, k])
                 with np.errstate(divide="ignore", invalid="ignore"):
                     next_at = np.where(delta > 0, delta0[members, k] * reach[members, k] / delta, np.inf)
@@ -401,7 +408,7 @@ def soften_to_failure(shell: FacetShell, plies: Sequence[list[Ply]], energies: S
         new = now & (tooth == 0)
         if new.any():
             g = energy.copy()
-            g[:, :, 2] = (1 - shear_at[:, :, 2]) * energy[:, :, 2] + shear_at[:, :, 2] * energy[:, :, 3]
+            g[:, :, 2] = np.where(mixed, (1 - shear_at[:, :, 2]) * energy[:, :, 2] + shear_at[:, :, 2] * energy[:, :, 3], energy[:, :, 2])
             d0 = delta_at[new] * trigger[new]
             s0 = sigma_at[new] * trigger[new]
             wanted = 2 * g[new] / np.maximum(s0 * d0, 1e-300)

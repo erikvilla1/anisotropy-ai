@@ -1408,6 +1408,14 @@ def _progressive(stated: _Setup, layups: dict[str, _Layup | None], problem) -> N
         problem("loads", "A progressive failure analysis raises the loads until the part fails, or the moves of a support that moves "
                          "its edges: state at least one load, or moves_mm on a support")
     used = {ply.material for region in stated.regions for ply in region.plies}
+    if stated.law == "crack band":  # each ply softens by its own material's energies: the setup's, else the library's published ones
+        lacking = sorted({ply.material for region in stated.regions for ply in region.plies if not ply.core
+                          and ply.material not in stated.fracture and ply.material.split("/")[0] not in stated.fracture
+                          and ply.material.split("/")[0] not in PUBLISHED_ENERGIES})
+        if lacking:
+            problem("fracture_energies", f"The crack band softens each ply by its fracture energies, and none are known for {_and(lacking)}: "
+                                         "state its four fracture energies (fibre tension, fibre compression, matrix mode one and matrix "
+                                         "mode two)" + ("" if moved else ", or follow the plies by the ply discount, which needs none"))
     for material in sorted(set(stated.fracture) - used):
         problem("fracture_energies", f"The setup states fracture energies for {material}, which no ply is made of: state them for a "
                                      "material of the plies")
@@ -1805,6 +1813,13 @@ def _load_cases(stated: _Setup, problem) -> None:
             problem(case.id, f"{case.id} has a factor past {LARGEST_FACTOR:g}, the most a case multiplies a pattern by here")
 
 
+# Fracture energies a library material's plies take where the setup states none, each with its source (J/m^2: fibre tension and
+# compression, matrix mode I and mode II), measured on the material itself.
+PUBLISHED_ENERGIES = {
+    "im7-8552": ((81.5e3, 106.3e3, 277.4, 787.9),
+                 "Camanho, Maimí and Dávila (2007), Prediction of size effects in notched laminates using continuum damage mechanics, "
+                 "Composites Science and Technology 67, Tables 3 and 5 (G1+, G1-, G2+ and G6 measured on IM7/8552)"),
+}
 LAWS = ("ply discount", "crack band")  # a progressive analysis's: failed plies dropped at once, or softened by their fracture energies
 
 

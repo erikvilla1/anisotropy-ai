@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState, type DragEvent } from "react";
 import { FileUp, X } from "lucide-react";
 import { STEP_ACCEPT } from "@/lib/step-file";
 import { USED_GRADIENT } from "@/lib/wing-model";
+import { pullStacks } from "@/lib/part-progressive";
 import { EXAMPLE_PART, SECOND_RUNNING, partPeakSpot, partSpot, partVerdict, resultWords, roleTones, solvedAs, standingWords, usedRgb, wallWords } from "@/lib/part-page";
 import { designAnswer, designRows, designVerdict, massWords, roundRows, stoppedWords } from "@/lib/part-design";
 import { partRepairAnswer, partRepairVerdict, repairCardRows, repairRows, siteRows, type PartRepair } from "@/lib/part-repair";
@@ -14,6 +15,7 @@ import { partSolveField, StudioError, type PartDesign, type PartMap, type PartRe
 import { leftOutWords, readField, type PartField } from "@/lib/part-field";
 import { DetailsToggle, SceneKey, SceneTools, Slot, useCanvasSlots } from "./canvas-slots";
 import { StageHint, StageTools } from "./stage-tools";
+import { PullDetails, PullPlot } from "./part-pull";
 import { WallPlot } from "./wall-plot";
 import { CardVerdictLine } from "./card-verdict";
 import { usePart } from "./part-context";
@@ -150,7 +152,10 @@ function Legend({ map, result, field }: { map: PartMap; result: PartResult | nul
         <div className="cv-legend-head"><span className="cv-legend-title">Strength used</span></div>
         <div className="studio-legend-bar" style={{ background: USED_GRADIENT }} aria-hidden="true" />
         <div className="cv-legend-ends" aria-hidden="true"><span>0 %</span><span>50 %</span><span>100 %</span></div>
-        <div className="cv-legend-note">One over each wall&apos;s lowest strength ratio, under the loads stated. Red past 100 %: a ply fails.</div>
+        {/* a pull has no loads: its first solve is at the whole move stated with no ply failed (ADR-0172 amendment 22) */}
+        <div className="cv-legend-note" data-testid="part-legend-note">{result.analysis === "progressive" && result.progressive?.raised === "moves"
+          ? "One over each wall's lowest strength ratio, at the whole move stated with no ply failed. Red past 100 %: a ply fails before that move."
+          : "One over each wall's lowest strength ratio, under the loads stated. Red past 100 %: a ply fails."}</div>
       </div>
     );
   }
@@ -171,7 +176,7 @@ function Legend({ map, result, field }: { map: PartMap; result: PartResult | nul
  * pointed at or picked named over the model; the part's kind under its name, or the verdict once solved; the walls' key; and the
  * answer in short with the full tables under Details. Every number is the result's as the fea package answered it. */
 export function PartStage() {
-  const { apiBaseUrl, map, drawing, solve, setup, solvedSetup, touched, design, applied, kept, repair, shownResult } = usePart();
+  const { apiBaseUrl, map, drawing, solve, setup, solvedSetup, solvedIn, touched, design, applied, kept, repair, shownResult } = usePart();
   const slots = useCanvasSlots();
   const joint = useJointWork(); // walls bonded along a lap worked by hand beside the part's own solve (ADR-0206 amendment 21)
   const plate = usePlateRun(); // the panel solved by the plate engine beside the part's own solve (ADR-0206 amendment 13)
@@ -222,7 +227,9 @@ export function PartStage() {
   // it (ADR-0227), beside the overview under the model; on a narrow one the answer in the results sheet
   const studyCard = study && sampled !== null
     ? <SizeStudyCard study={study} picked={sampled} onPick={onPick} details={slots ? <DetailsToggle open={slots.details} onToggle={slots.setDetails} /> : null} /> : null;
-  const words = result ? resultWords(result, map) : null;
+  // a pull's forces and moves are also said in the units its sentence wrote them in (ADR-0171 amendment 31)
+  const units = solve && solvedIn?.job === solve.job_id ? solvedIn.units : null;
+  const words = result ? resultWords(result, map, units) : null;
   const standing = result ? standingWords(result) : null;
   const shownWall = picked ?? pointed;
   const wall = shownWall && isWall(shownWall.pick) ? map.walls.find((w) => w.id === shownWall.pick.wall) : undefined;
@@ -262,7 +269,7 @@ export function PartStage() {
       <Slot name="answer">
         {repaired ? <CardVerdictLine verdict={partRepairVerdict(repaired)} stale={false} />
           : designed ? <CardVerdictLine verdict={designVerdict(designed, map)} stale={false} />
-          : result ? <CardVerdictLine verdict={partVerdict(result, map)} stale={stale} />
+          : result ? <CardVerdictLine verdict={partVerdict(result, map, units)} stale={stale} />
           : <p className="cv-card-verdict part-says" data-testid="part-says" data-tone="none"><span className="cv-card-verdict-dot" aria-hidden="true" />
             <span>{capital(map.kind.says)}.</span></p>}
         {repaired ? <RepairCard repair={repaired} map={map} />
@@ -273,6 +280,14 @@ export function PartStage() {
               {words.buckling ? (
                 <div data-testid="part-answer-buckling"><dt>Lowest buckling factor</dt><dd>{words.buckling.lowest}</dd></div>
               ) : null}
+              {words.progressive ? (
+                <>
+                  <div data-testid="part-answer-largest"><dt>{words.progressive.pulled ? `Largest force on ${words.progressive.support}` : "Carries at most"}</dt><dd>{words.progressive.largest}</dd></div>
+                  <div data-testid="part-answer-first"><dt>First ply failure</dt><dd>{words.progressive.first ?? "None within what was stated"}</dd></div>
+                  {words.progressive.stiffness ? <div data-testid="part-answer-stiffness"><dt>Stiffness at the start</dt><dd>{words.progressive.stiffness}</dd></div> : null}
+                  {words.progressive.order ? <div data-testid="part-answer-order"><dt>Order of failure</dt><dd>{capital(words.progressive.order)}</dd></div> : null}
+                </>
+              ) : null}
               <div data-testid="part-answer-displacement"><dt>Largest displacement</dt><dd>{words.displacement}</dd></div>
               {words.probes.map((p) => (
                 <div key={p.id} data-testid="part-answer-probe" data-probe={p.id}><dt>{p.id} moves</dt><dd>{p.moved}, {p.where}</dd></div>
@@ -281,7 +296,8 @@ export function PartStage() {
                 <div data-testid="part-answer-lowest"><dt>Lowest strength ratio</dt>
                   <dd>{words.walls[0].ratio} on {words.walls[0].name ? `${words.walls[0].id} (${words.walls[0].name})` : words.walls[0].id}: {words.walls[0].ply.toLowerCase()}, {words.walls[0].mode}{words.walls[0].where ? `, ${words.walls[0].where}` : ""}</dd></div>
               ) : null}
-              {words.supports.map((s) => (
+              {/* a pull's first solve is at the whole move stated with no ply failed: its reactions are in the details, said as that */}
+              {(words.progressive?.pulled ? [] : words.supports).map((s) => (
                 <div key={s.id} data-testid="part-answer-support"><dt>{s.id}, {s.holds.toLowerCase()}</dt><dd>Force {s.force} · moment {s.moment}</dd></div>
               ))}
             </dl>
@@ -300,6 +316,8 @@ export function PartStage() {
               </div>
             ) : null}
             {words.buckling ? <p className="cv-answer-note" data-testid="part-buckling-note">{words.buckling.note}</p> : null}
+            {words.progressive?.unsettled ? <p className="cv-answer-note studio-alert" role="status" data-testid="part-progressive-unsettled">{words.progressive.unsettled}</p> : null}
+            {words.progressive ? <p className="cv-answer-note" data-testid="part-progressive-note">{words.progressive.note}</p> : null}
             <p className="cv-answer-note" data-testid="part-balance" data-passed={words.balance.passed ? "true" : "false"}>{words.balance.line}</p>
             {words.mesh ? <p className="cv-answer-note studio-alert" role="status" data-testid="part-mesh" data-walls={words.mesh.walls.join(" ")}>{words.mesh.line}</p> : null}
             {words.holes && !words.holes.known ? (
@@ -327,7 +345,9 @@ export function PartStage() {
         {/* a study's answer is of a size the model is not drawn at: the size is taken, and solved, before the job is signed off */}
         {repaired || designed || study ? null : <CaseControl />}
       </Slot>
-      {result && !repaired && !designed && !study ? <Slot name="chart"><WallPlot result={result} map={map} link={{
+      {/* a pull's curve takes the band (ADR-0172 amendment 22): the answer is its largest force, and each wall's strength used is of the first solve */}
+      {words?.progressive?.pulled && !repaired && !designed && !study ? <Slot name="chart"><PullPlot words={words.progressive} units={units} /></Slot>
+        : result && !repaired && !designed && !study ? <Slot name="chart"><WallPlot result={result} map={map} link={{
         at: (pointed ?? picked)?.pick.wall ?? null, onAt: (wall) => setPointed(wall ? { pick: { wall }, at: null } : null), onPick: (wall) => setPicked({ pick: { wall }, at: null }) }} /></Slot> : null}
       {plate.job ? <Slot name="details"><PlateResults plate={plate} /></Slot> : null}
       {joint.answer ? <Slot name="details"><JointWorked joint={joint} /></Slot> : null}
@@ -337,8 +357,8 @@ export function PartStage() {
       {words && result && !designed && !repaired ? (
         <Slot name="details">
           <section className="studio-panel" data-testid="part-details">
-            <p className="cv-eyebrow">Part · static, linear{words.buckling ? ", then linear buckling" : ""}{study ? ` · at ${valueWords(study.samples[study.shown].value, study.unit)}, ${study.best === study.shown ? "the lightest size that passes" : "the first size solved"}` : ""}</p>
-            <h2>Largest displacement {words.displacement}</h2>
+            <p className="cv-eyebrow">Part · static, linear{words.buckling ? ", then linear buckling" : ""}{words.progressive ? ", then followed to failure" : ""}{study ? ` · at ${valueWords(study.samples[study.shown].value, study.unit)}, ${study.best === study.shown ? "the lightest size that passes" : "the first size solved"}` : ""}</p>
+            <h2 data-testid="part-details-heading">{words.progressive ? `${words.progressive.pulled ? `Largest force on ${words.progressive.support}` : "Carries at most"} ${words.progressive.largest}` : `Largest displacement ${words.displacement}`}</h2>
             <p className="studio-muted" data-testid="part-basis">{words.basis}</p>
             {stale ? <p className="studio-alert" role="status">The setup changed since this solve: these numbers are for the setup as it was.</p> : null}
             {words.buckling && words.buckling.modes.length ? (
@@ -348,8 +368,9 @@ export function PartStage() {
               </table>
             ) : null}
           </section>
+          {words.progressive ? <PullDetails words={words.progressive} stacks={pullStacks(result, solvedAt, units)} /> : null}
           <section className="studio-panel">
-            <h3>Each wall&apos;s lowest strength ratio</h3>
+            <h3>Each wall&apos;s lowest strength ratio{words.progressive ? ", before any ply fails" : ""}</h3>
             <div className="studio-table-scroll">
               <table className="studio-table studio-table-compact" data-testid="part-walls-table">
                 <thead><tr><th scope="col">Wall</th><th scope="col" className="studio-num-head">Strength ratio</th><th scope="col">Ply</th><th scope="col">Mode</th></tr></thead>
@@ -406,7 +427,7 @@ export function PartStage() {
             </section>
           ) : null}
           <section className="studio-panel">
-            <h3>The supports&apos; reactions</h3>
+            <h3>The supports&apos; reactions{words.progressive?.pulled ? " at the whole move stated, with no ply failed" : ""}</h3>
             <div className="studio-table-scroll">
               <table className="studio-table studio-table-compact" data-testid="part-supports-table">
                 <thead><tr><th scope="col">Support</th><th scope="col">Force</th><th scope="col">Moment</th></tr></thead>
