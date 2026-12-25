@@ -98,7 +98,7 @@ function boltsSaid(report: BoltedReport, table: BoltedTable): BoltedSaid {
   return {
     lead: `${rowWords(most)} ${most.length > 1 ? "carry" : "carries"} the most: ${load === undefined ? percent(top.share) + " of the load" : `${shown(load)} ${unit.force} on each bolt${at}`}`,
     second: load === undefined ? null : `That is ${percent(top.share)} of the load${top.bolts > 1 ? ` in the row's ${top.bolts} bolts` : ""}.`,
-    rest: [...(half ? [`${cap(half.words)} gives ${rowWords(inHalf).toLowerCase()} the most: ${half.bolt_loads ? `${shown(half.bolt_loads[halfTop])} ${unit.force} on each bolt` : `${percent(half.shares[halfTop])} of the load`}.`] : []), ...cautions(report, table)],
+    rest: [...(report.shear === "double" && report.kind === "joint" && load !== undefined ? [`On half of the joint that is ${shown(load / 2)} ${unit.force}.`] : []), ...(half ? [`${cap(half.words)} gives ${rowWords(inHalf).toLowerCase()} the most: ${half.bolt_loads ? `${shown(half.bolt_loads[halfTop])} ${unit.force} on each bolt` : `${percent(half.shares[halfTop])} of the load`}.`] : []), ...cautions(report, table)],
   };
 }
 

@@ -36,7 +36,8 @@ test("the most loaded bolts lead, with the half-joint method second and named so
   const report = ROWS.report!, said = boltedSaid("bolts", report, ROWS.bolted), most = mostLoaded(report);
   assert.deepEqual(most, [1, 4], "an even joint carries most at both ends");
   assert.match(said.lead, /^Rows 1 and 4 carry the most: [\d,.]+ lb on each bolt at 3,?000 lb\/in$/);
-  assert.match(said.rest[0], /^The half-joint method gives rows 1 and 4 the most: [\d,.]+ lb on each bolt\.$/);
+  assert.match(said.rest[0], /^On half of the joint that is [\d,.]+ lb\.$/); // half a symmetric joint is how a hand calculation often works it
+  assert.match(said.rest[1], /^The half-joint method gives rows 1 and 4 the most: [\d,.]+ lb on each bolt\.$/);
   const { bars, unit, other } = boltBars(report);
   assert.equal(unit, "lb");
   assert.equal(other, "The half-joint method");
