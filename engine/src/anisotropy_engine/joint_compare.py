@@ -79,6 +79,11 @@ def _round(value: float) -> float:
     return short if math.isclose(short, value, rel_tol=1e-9) else float(f"{value:.2g}")
 
 
+def compared_name(data: dict, path: str) -> str:
+    """The value at a path a comparison varies, in the words a comparison calls it by."""
+    return _named(data, stated_path(path))
+
+
 def _ends(low: float, high: float) -> list[float]:
     """The ends of a range and the round values between them."""
     part = round_increment(high - low, BETWEEN)

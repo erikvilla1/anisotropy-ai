@@ -683,6 +683,51 @@ def test_the_words_that_say_an_adhesive_takes_no_plastic_strain(words, brittle):
     assert bool(jp._BRITTLE.search(words)) is brittle
 
 
+def test_how_a_joint_set_beside_another_is_built_is_its_cases_and_asks_for_no_step():
+    built = "I could also make it with a 45 mm overlap."
+    asked = "Which stays elastic to the higher load?"
+    case = step("cases", asked, question=asked, asks="limit", cases=[{"name": None, "stated": []}, {"name": None, "stated": [said("steps.all.length", "45", "mm")]}])
+    assert checked(plan(case), f"{built} {asked}").ok, checked(plan(case), f"{built} {asked}").reasons
+    # what no case states is still a step left out, and so is a model
+    for other in ("I could also make it with a 60 mm overlap.", "Then add a graph of the peel in the 45 mm one."):
+        assert "leaves out words that ask for a step" in " ".join(checked(plan(case), f"{built} {other} {asked}").reasons), other
+
+
+def test_the_steps_of_a_joint_set_beside_a_plain_one_are_not_the_plain_ones():
+    told = "Two steel plates, 200 GPa and 3 mm thick each, overlap by 36 mm with 0.15 mm of an adhesive, G = 1.1 GPa, 32 MPa in shear."
+    stated = [said("adherends.load_in.modulus", "200", "GPa"), said("adherends.load_out.modulus", "200", "GPa"), said("steps.all.length", "36", "mm"), said("steps.all.load_in_thickness", "3", "mm"),
+              said("steps.all.load_out_thickness", "3", "mm"), said("adhesives.1.thickness", "0.15", "mm"), said("adhesives.1.shear_modulus", "1.1", "GPa"), said("adhesives.1.shear_strength", "32", "MPa")]
+    asked = "Machined as two steps of 18 mm, 2 mm and then 1 mm of the first plate and the other way round in the second, how much more would it carry before it yields?"
+    steps = [said("steps.count", "two"), said("steps.all.length", "18", "mm"), said("steps.1.load_in_thickness", "2", "mm"), said("steps.2.load_in_thickness", "1", "mm"), said("steps.1.load_out_thickness", "1", "mm"),
+             said("steps.2.load_out_thickness", "2", "mm")]
+    out = checked(plan(step("describe", told, stated=stated, whole=True), step("cases", asked, question=asked, asks="limit", cases=[{"name": None, "stated": []}, {"name": None, "stated": steps}])), f"{told} {asked}", {})
+    assert out.ok and [one["length"] for one in jp.described({}, out.steps)["steps"]] == [36], out.reasons
+
+
+def test_a_value_given_only_as_the_ones_to_compare_is_not_asked_for():
+    told = "Two steel plates, 200 GPa and 2.5 mm thick each, are bonded with 0.15 mm of an adhesive, G = 1.1 GPa, 32 MPa in shear."
+    one = [said("adherends.load_in.modulus", "200", "GPa"), said("adherends.load_out.modulus", "200", "GPa"), said("steps.all.load_in_thickness", "2.5", "mm"), said("steps.all.load_out_thickness", "2.5", "mm"),
+           said("adhesives.1.thickness", "0.15", "mm"), said("adhesives.1.shear_modulus", "1.1", "GPa"), said("adhesives.1.shear_strength", "32", "MPa")]
+    asked = "How does its elastic limit change for overlaps of 20, 30 and 40 mm?"
+    compares = step("compare", asked, question=asked, asks="limit", stated=[said("steps.all.length", value, "mm") for value in ("20", "30", "40")])
+    out = checked(plan(step("describe", told, stated=one, whole=True), compares), f"{told} {asked}", {})
+    assert out.ok and jp.described({}, out.steps)["steps"][0]["length"] == 20, out.reasons
+    assert out.steps[0]["line"].endswith("; the overlap is given as values to compare, and stands at the first") and out.steps[1]["line"] == "Compare the overlap at 20, 30 and 40 mm"
+    # a range the joints are worked over is the same; one end of it is the joint's
+    ranged = "How does its elastic limit change with a film from 0.1 to 0.6 mm thick, with a 30 mm overlap and with a 50 mm one?"
+    whole = [entry for entry in one if entry["path"] != "adhesives.1.thickness"] + [said("steps.all.length", "30", "mm")]
+    cases = step("cases", ranged, question=ranged, asks="limit", cases=[{"name": None, "stated": []}, {"name": None, "stated": [said("steps.all.length", "50", "mm")]}],
+                 stated=[said("adhesives.1.thickness", "0.1", "mm"), said("adhesives.1.thickness", "0.6", "mm")])
+    words = told.replace("0.15 mm of ", "")
+    out = checked(plan(step("describe", words, stated=whole, whole=True), cases), f"{words} {ranged}", {})
+    assert out.ok and jp.described({}, out.steps)["adhesives"][0]["thickness"] == 0.1, out.reasons
+    # asked of the joint itself too, or with another value missing, it is asked for as before
+    peak = "What load does it stay elastic to?"
+    out = checked(plan(step("describe", told, stated=one, whole=True), compares, step("answer", peak, question=peak, asks="limit")), f"{told} {asked} {peak}", {})
+    assert not out.ok and out.asking == "What is the overlap's length?"
+    assert not checked(plan(step("describe", told, stated=one[1:], whole=True), compares), f"{told} {asked}", {}).ok
+
+
 def test_the_joint_alone_is_worked_over_a_range():
     asked = "How does its elastic limit change with a paste from 0.1 mm to 0.9 mm thick?"
     ends = [said("adhesives.1.thickness", "0.1", "mm"), said("adhesives.1.thickness", "0.9", "mm")]

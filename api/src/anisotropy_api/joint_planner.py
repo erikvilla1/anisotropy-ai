@@ -26,7 +26,7 @@ from typing import Any
 from anisotropy_engine.joint import (AXIS_ENDS, ADHEREND_KEYS, ADHESIVE_KEYS, BONDLINE_KEYS, CHECK_KEYS, DOUBLER, DROPPED_AT, HELD_KEYS, JOINT_CRITERIA, MAX_ADHESIVES, MIDDLES, PLY_KEYS,
                                       SINGLE, STEP_KEYS, STEP_LAYUPS, TEMPERATURE_KEYS, MissingValues, describe_joint, described_words, joint_missing, stated_path)
 from anisotropy_engine.joint_cases import MAX_CASES, joint_cases
-from anisotropy_engine.joint_compare import MAX_COMPARED, compare_joint, compared_kind
+from anisotropy_engine.joint_compare import MAX_COMPARED, compare_joint, compared_kind, compared_name
 from anisotropy_engine.joint_formula import ALIKE, AT, ENDS, LOADINGS, MIDDLES as MIDDLE_SIDES, ORIGINS, SYMBOLS, adherend_shear_effect, joint_formula, symbol, symbol_in
 from anisotropy_engine.joint_formula_steps import stepped_formula
 from anisotropy_engine.units import UNIT_SYSTEMS, UNITS, to_si, units_of
@@ -912,13 +912,18 @@ ROWS_ASKED = re.compile(r"^(?!.*(?:\b(?:temperature|thermal\w*|plot\w*|graph\w*|
 
 
 def _taken(steps: list[Any]) -> tuple[re.Pattern[str], ...]:
-    """The words that ask for no step beside the plan's own (amendment 41): how an answer is set out, what a stepped joint's equations give, and a load a description states being put
-    on ("add to this a load of 500 lb/in"), whose question is asked in the words after it."""
+    """The words that ask for no step beside the plan's own (amendment 41): how an answer is set out, what a stepped joint's equations give, a load a description states being put
+    on ("add to this a load of 500 lb/in"), whose question is asked in the words after it, and how a joint set beside another is built ("I could make it in
+    three steps of 15 mm"), which its case states."""
     loads = [str(entry.get("value") or "").strip() for step in steps if isinstance(step, dict) and step.get("tool") == "describe" and isinstance(step.get("args"), dict)
              for entry in step["args"].get("stated") or [] if isinstance(entry, dict) and str(entry.get("path") or "").startswith("applied.")]
     stepped = any(isinstance(step, dict) and step.get("tool") == "derive" and isinstance(step.get("args"), dict)
                   and any(isinstance(entry, dict) and entry.get("path") == "symbol.steps" for entry in step["args"].get("stated") or []) for step in steps)
-    return (SHOWN_HOW, *([ROWS_ASKED] if stepped else []), *(re.compile(rf"^(?:add|apply|include|put)\b.*(?<![\d.,]){re.escape(load)}(?![\d]|[.,]\d)", re.I) for load in loads if load))
+    built = {str(entry.get("value") or "").strip() for step in steps if isinstance(step, dict) and step.get("tool") == "cases" and isinstance(step.get("args"), dict)
+             for case in step["args"].get("cases") or [] if isinstance(case, dict) for entry in case.get("stated") or [] if isinstance(entry, dict)}
+    return (SHOWN_HOW, *([ROWS_ASKED] if stepped else []), *(re.compile(rf"^(?:add|apply|include|put)\b.*(?<![\d.,]){re.escape(load)}(?![\d]|[.,]\d)", re.I) for load in loads if load),
+            *(re.compile(rf"^(?:make|build|change|replace|swap|use|add|increase|reduce|cut|set)\b(?!.*\b(?:model|mesh|plot|graph|report|elements?)\b).*(?<![\w.,]){re.escape(value)}(?!\w|[.,]\d)", re.I | re.S)
+              for value in sorted(built) if value))
 
 
 def _shear_effect(table: dict[str, Any], planned: list[tuple[int, str, Any, str]]) -> dict[str, Any] | None:
@@ -1091,6 +1096,9 @@ def check_joint_plan(raw: dict[str, Any], sentence: str, joint: dict[str, Any]) 
     kept = []
     stands = joint  # the joint a check is made of: the one the description leaves
     described = next((typed["stated"] for _, tool, typed, _ in planned if tool == "describe"), [])
+    # the steps the sentence speaks of are another joint's, where one set beside the joint described states how many it has: this one has its overlap alone
+    beside = any(entry["path"] == "steps.count" for _, tool, typed, _ in planned if tool == "cases" for case in typed[1]["cases"] for entry in case["stated"])
+    spoken = "" if beside else sentence
     for index, tool, typed, quote in planned:
         if tool == "answer":
             kept.append(_step(0, "Report", tool, f"{answer_line(typed[0])} (read as: {ASKS_WORDS[typed[1]]})", quote=quote, question=typed[0],
@@ -1121,7 +1129,7 @@ def check_joint_plan(raw: dict[str, Any], sentence: str, joint: dict[str, Any]) 
                 return out
             kept.append(_step(0, "Solver", tool, line, quote=quote, change=change))
             continue
-        typed = typed | {"stated": _one_overlap(typed["stated"], [] if typed["whole"] else (joint or {}).get("steps") or [], sentence)}
+        typed, compared = typed | {"stated": _one_overlap(typed["stated"], [] if typed["whole"] else (joint or {}).get("steps") or [], spoken)}, []
         try:
             table = describe_joint(joint, typed["stated"], typed["whole"])
             stands = table
@@ -1130,13 +1138,17 @@ def check_joint_plan(raw: dict[str, Any], sentence: str, joint: dict[str, Any]) 
             if effect:  # the ratio asked for needs none of what is missing (amendment 41)
                 kept = [effect]
                 break
-            out.reasons.append(f"step {index}: {exc}. The joint still needs {', '.join(exc.missing)}: state each one the sentence writes, or ask for it")
-            out.asking = asks_for(exc.missing)
-            return out
+            filled = _with_the_first_compared(joint, typed, planned, spoken)
+            if filled is None:
+                out.reasons.append(f"step {index}: {exc}. The joint still needs {', '.join(exc.missing)}: state each one the sentence writes, or ask for it")
+                out.asking = asks_for(exc.missing)
+                return out
+            typed, stands, compared = filled
+            table = stands
         except REFUSALS as exc:
             out.reasons.append(f"step {index}: {exc}")
             return out
-        words = "; ".join(described_words(table, typed["stated"]))
+        words = "; ".join([*described_words(table, typed["stated"]), *(f"the {name} is given as values to compare, and stands at the first" for name in compared)])
         kept.append(_step(0, "Setup", tool, f"{'Describe the joint' if not typed['whole'] else 'State the joint anew' if joint else 'State the joint'}: {words}", quote=quote,
                           change=typed))
     for n, step in enumerate(kept, start=1):
@@ -1175,6 +1187,26 @@ def _one_overlap(stated: list[dict[str, Any]], steps: list[Any], sentence: str) 
     if steps or any(path == "steps.count" or re.match(r"steps\.\d", path) for path in paths) or _STEPS.search(sentence):
         return stated
     return [entry | {"path": re.sub(r"^steps\.all\.", "steps.1.", str(entry["path"]))} for entry in stated]
+
+
+def _with_the_first_compared(joint: dict[str, Any] | None, typed: dict[str, Any], planned: list[tuple], sentence: str) -> tuple[dict[str, Any], dict[str, Any], list[str]] | None:
+    """A joint that lacks a value the sentence gives only as the ones to compare, or as a range ("how does the limit change for overlaps of 20, 30 and
+    40 mm?"), with the first of them for its own (ADR-0238): what its description states, its table, and what such a value is called. None where it
+    lacks another value too, or where an answer is asked of the joint itself, which would be worked at a value nobody gave it."""
+    if any(tool not in ("describe", "compare", "cases", "derive") for _, tool, _, _ in planned):
+        return None
+    kinds = {(path.partition(".")[0], path.rpartition(".")[2]) for entry in typed["stated"] if (path := str(entry["path"]))}
+    first: dict[str, dict[str, Any]] = {}
+    for _, tool, asked, _ in planned:
+        over = (asked[1]["path"], asked[1]["values"]) if tool == "compare" else (asked[1]["against"]["path"], [asked[1]["against"]["from"]]) if tool == "cases" and asked[1]["against"] else (None, [])
+        if over[0] and over[1] and (over[0].partition(".")[0], over[0].rpartition(".")[2]) not in kinds:
+            first.setdefault(over[0], {"path": over[0], **over[1][0]})
+    stated = _one_overlap([*typed["stated"], *first.values()], [] if typed["whole"] else (joint or {}).get("steps") or [], sentence)
+    try:
+        table = describe_joint(joint, stated, typed["whole"])
+    except REFUSALS:
+        return None
+    return typed | {"stated": stated}, table, [compared_name(table, path) for path in first]
 
 
 def make_joint_plan(assistant: Any, sentence: str, joint: dict[str, Any], calls: list) -> Planned:
