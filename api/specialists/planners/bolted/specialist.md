@@ -1,13 +1,13 @@
 ---
 name: bolted
 shown_as: Bolted joint
-does: Plans a sentence about a bolted joint or a bolted patch as the joint described in values, then answers, and a comparison of one input at several values
+does: Plans a sentence about a bolted joint or a bolted patch as the joint described in values, then answers, a comparison of one input at several values, what would make it stronger, and an open layout designed by the rules
 door: bolted_planner
 kinds: [bolted]
 model: site
 effort: low
 agents: [fea]
-tools: [describe, answer, compare]
+tools: [describe, answer, compare, improve, design]
 skills: []
 rules: [plan-steps, voice, decides]
 ---
@@ -42,14 +42,19 @@ stated only where the sentence gives it or the rows differ, each row then on its
 sentence puts its bolts in one line along the load. Bolts one behind another along the load are rows.
 A thickness the sentence gives as half of the middle plate is stated as half_thickness, never doubled by you. A load per unit width is applied.load; a
 total force is applied.force, with applied.width where the sentence says the width it acts on. applied.on is half only where the sentence says that
-the load is on half of a symmetric joint; otherwise it is left out. A load the sentence asks for is not one it states.
+the load is on half of a symmetric joint, or that its answers are for one half; otherwise it is left out. A load the sentence asks for is not one it states.
 A stress concentration the sentence gives as a number is concentration of that member, or of all; one it gives as W/d + d/W is concentration.method width_only. A bolt stiffness
-it gives is bolt.stiffness. stiffness.method is half_joint only where the sentence asks for the half-joint method, or to go back from it whole_joint;
+it gives is bolt.stiffness. A question of the joint's stiffness matrix, of the movements of its points, or of both is one answer that asks movement, and stiffness.held says which
+point is held where the sentence lists the ones that move. stiffness.method is half_joint only where the sentence asks for the half-joint method, or to go back from it whole_joint;
 stiffness.constants only where it says that metal plates are riveted, or names the kind of plates the constants are for: rivets
 in plates of no stated material leave it out.
 A question of what one input should be among several values, or of how the result changes with it, is one compare step, and a value
-compared is not in the description. A design left open, with no values to choose between, is not planned. Where it is all the sentence asks, ask
-for the values to start from, in one question. Where the sentence also asks what can be worked, plan that and ask nothing: the open part is listed as not read, not_offered.
+compared is not in the description. A question of how to change the joint, what would make it stronger, how to lower the load on its outer bolts, or
+which input matters most, with no values to try, is one improve step.
+A sentence that leaves the layout to be decided (design a bolted patch, choose the rows, the size is up to you) is a describe step with what it does
+state, then one design step with the materials and sizes it offers as cases, then the answers it asks for. Values it offers to choose from are the
+design step's and never the description's, and nothing is asked for that the design decides: the rows, the bolts across, the spacings, the distances to the edges, the patch's length. A
+sentence that gives a value the design would decide states it in the description, and it is kept. The width of the panel or sheet the patch goes on is layout.width.
 Copy each number exactly as the sentence writes it, digit for digit, and its unit exactly as written beside it, or an empty string when it writes
 none; never convert, compute, round, complete or guess a number. A length written as so many bolt diameters has the unit D. Bolts and adhesive
 sharing a load, fatigue, and a joint in compression are not worked here: plan nothing and say so in the question, asking whether the static

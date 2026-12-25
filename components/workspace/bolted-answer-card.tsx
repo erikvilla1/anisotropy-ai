@@ -4,13 +4,14 @@
  * failing, and the values, every row, the design rules and the assumptions folded under them. Drawn from what was kept with the answer. */
 
 import type { ReactNode } from "react";
-import { boltedAnswers, boltedCompareView, boltedGraph, boltedMethod, boltedValues, rowsTable, ruleRows, RULES_HEAD, type BoltedAsks, type BoltedCompared, type BoltedReport, type BoltedWorked } from "@/lib/bolted";
+import { boltedAnswers, boltedCompareView, boltedDesignView, boltedGraph, boltedMethod, boltedValues, matrixTables, rowsTable, ruleRows, RULES_HEAD, type BoltedAsks, type BoltedCompared, type BoltedReport, type BoltedWorked, type BoltedWorkedOut } from "@/lib/bolted";
 import { unitText } from "@/lib/repair";
 import { AnswerCard } from "./answer-card";
 import { BoltedDrawing } from "./bolted-drawing";
 import { BoltLoads, FailureLoads } from "./bolted-figures";
 import { CardFigure } from "./card-plot";
 import { CompareCard, CompareTable } from "./compare-card";
+import { ImproveCard } from "./improve-card";
 
 const valuesFold = ({ table, report, engine_version }: BoltedWorked, read: string[]) => ({ title: "Values", testId: "bolted-values", body: (
   <><dl className="ac-values">{boltedValues(table, report).map((r) => <div key={r.is}><dt>{r.is}</dt><dd>{r.value}</dd></div>)}</dl>
@@ -27,11 +28,13 @@ function Graph({ graph, report }: { graph: "bolts" | "modes"; report: BoltedRepo
 /** `asked` is what each question asks for, in the order asked. */
 export function BoltedAnswerCard({ worked, asked, read = [], old, actions }: { worked: BoltedWorked; asked: BoltedAsks[]; read?: string[]; old?: ReactNode; actions?: ReactNode }) {
   const { table, report } = worked, answers = boltedAnswers(asked, report, table);
-  const graphs = [...new Set(asked.map((a) => boltedGraph(a, report)))].filter((g): g is "bolts" | "modes" => g !== null), draws = asked.some((a) => a !== "outside");
+  const graphs = [...new Set(asked.map((a) => boltedGraph(a, report)))].filter((g): g is "bolts" | "modes" => g !== null), draws = asked.some((a) => a !== "outside"), matrix = asked.includes("movement") ? matrixTables(report) : null;
   return (
     <AnswerCard testId="bolted-card" answers={answers} method={boltedMethod(report)} old={old} actions={actions}
       figures={draws ? <><CardFigure title="How I read it" note={`${unitText(report.units.length)}, thickness drawn larger`}><BoltedDrawing report={report} /></CardFigure>
-        {graphs.map((graph) => <Graph key={graph} graph={graph} report={report} />)}</> : null}
+        {graphs.map((graph) => <Graph key={graph} graph={graph} report={report} />)}
+        {matrix ? <><CardFigure wide title="Stiffness matrix" note={matrix.note}><CompareTable table={matrix.matrix} /></CardFigure>
+          {matrix.moves ? <CardFigure title="Movement of each point" note={matrix.movesNote}><CompareTable table={matrix.moves} /></CardFigure> : null}</> : null}</> : null}
       folds={[
         valuesFold(worked, read),
         { title: report.rows.length > 1 ? "Every row" : "Loads and stresses", testId: "bolted-rows", body: <CompareTable table={rowsTable(report)} /> },
@@ -40,6 +43,13 @@ export function BoltedAnswerCard({ worked, asked, read = [], old, actions }: { w
         { title: "Assumptions", testId: "bolted-assumptions", body: <ul>{report.assumptions.map((line) => <li key={line}>{line}</li>)}</ul> },
       ]} />
   );
+}
+
+/** What a plan's step worked beside the answer: what would help, a layout chosen, or several values of one input. */
+export function BoltedExtraCard({ out, worked, old }: { out: BoltedWorkedOut; worked: BoltedWorked; old?: ReactNode }) {
+  if (out.kind === "improve") return <ImproveCard found={out} method={boltedMethod(worked.report)} old={old} folds={[valuesFold(worked, [])]} />;
+  if (out.kind === "design") return <CompareCard testId="bolted-design" view={boltedDesignView(out, worked.report)} old={old} />;
+  return <BoltedCompareCard compared={out} worked={worked} old={old} />;
 }
 
 export function BoltedCompareCard({ compared, worked, old }: { compared: BoltedCompared; worked: BoltedWorked; old?: ReactNode }) {

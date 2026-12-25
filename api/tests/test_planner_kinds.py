@@ -347,7 +347,7 @@ def test_a_repair_described_in_words_is_one_step_the_engine_writes_and_an_answer
     assert view["repair"]["materials"] == {"parent": {"material": "the library's im7-8552", "plies": 8, "weave": "tape", "ply_thickness": "0.18288 mm"},
                                            "patch": None, "cover": {"material": "the laminate's", "plies": 1, "weave": None, "ply_thickness": "0.18288 mm"}}
     assert view["repair"]["panel"] == {"shape": "round", "held": "flat", "gauge": None, "gauge_face": None}  # only a strip is gripped (ADR-0219)
-    assert {p["path"] for p in view["paths"]} == set(STATED_PATHS) and "glass" not in json.dumps(view["repair"])
+    assert {p["path"] for p in view["paths"]} == set(STATED_PATHS) - {"adhesive.library"} and "glass" not in json.dumps(view["repair"])  # that one only where typical values are asked for (ADR-0240)
 
 
 def test_the_bond_is_followed_only_when_the_sentence_asks_past_the_adhesives_elastic_limit():

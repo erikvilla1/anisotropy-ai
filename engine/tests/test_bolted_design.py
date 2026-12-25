@@ -1,0 +1,115 @@
+"""What makes a bolted joint stronger, and a layout worked out by the design rules (ADR-0236 amendment 1): every trial a whole joint, the
+rules kept, the strongest or the lightest chosen, and nothing made up that nobody stated."""
+
+import pytest
+
+from anisotropy_engine.bolted import Bolted, MissingValues, bolted_report, describe_bolted
+from anisotropy_engine.bolted_design import design_bolted, design_limits, improve_bolted
+from anisotropy_engine.improve import ranked
+
+from test_bolted import four_rows, one_row, stated
+
+
+def failure(table: dict) -> float:
+    return bolted_report(Bolted(table))["failure"]["load"]
+
+
+def skin(**changes) -> dict:
+    """A skin with a hole, the bolts for its patch, and no patch."""
+    return {"units": "mm-MPa", "kind": "patch", "shear": "single",
+            "members": {"inner": {"thickness": 2.5, "modulus": 52000.0, "tension_strength": 420.0, "bearing_strength": 480.0, "material": "composite"}},
+            "bolt": {"diameter": 5.0, "modulus": 110000.0, "shear_strength": 620.0}, "layout": {"width": 120.0}, "patch": {"hole_diameter": 30.0}} | changes
+
+
+SHEET = [stated("members.outer.modulus", 71, "GPa"), stated("members.outer.tension_strength", 430, "MPa"), stated("members.outer.material", "metal"),
+         *(stated("members.outer.thickness", size, "mm") for size in (1.0, 1.6, 2.5, 3.2))]
+
+
+def test_every_trial_is_the_joint_worked_with_that_value():
+    table = one_row()
+    found = improve_bolted(table, "failure")
+    assert found["present"] == pytest.approx(failure(table)) and found["unit"] == "N/mm"
+    for row in found["rows"]:
+        for option in row["options"]:
+            if "refused" not in option:
+                changed = describe_bolted(table, [stated(row["path"], option["value"])])
+                assert option["result"] == pytest.approx(failure(changed)) and option["ratio"] == pytest.approx(option["result"] / found["present"])
+    gains = [row["gain"] for row in found["rows"]]
+    assert gains == sorted(gains, reverse=True) and gains[0] > 0
+    assert all(row["best"] is None or row["best"]["rules_missed"] == [] for row in found["rows"]), "what is put forward keeps the design rules"
+
+
+def test_the_load_on_the_most_loaded_bolt_is_lowered_at_the_same_load():
+    table = four_rows(members={"inner": {"thickness": 6.0, "modulus": 70000.0}, "outer": {"thickness": 1.5, "modulus": 70000.0}})
+    found = improve_bolted(table, "bolts")
+    now = bolted_report(Bolted(table))
+    assert found["present"] == pytest.approx(max(row["bolt_load"] for row in now["rows"])) and found["at"] == pytest.approx(250)
+    by = {row["path"]: row for row in found["rows"]}
+    assert by["members.outer.thickness"]["best"]["value"] == 2.25, "outer plates nearer the middle one's stiffness even the bolts out"
+    assert not any(path.endswith("strength") for path in by), "a strength moves no load"
+    no_load = improve_bolted({key: value for key, value in table.items() if key != "applied"}, "bolts")
+    assert [row["path"] for row in no_load["rows"]] == [row["path"] for row in found["rows"]] and no_load["rows"][0]["gain"] == pytest.approx(found["rows"][0]["gain"])
+
+
+def test_what_would_help_needs_what_it_is_about():
+    with pytest.raises(MissingValues) as lacking:
+        improve_bolted(four_rows(), "failure")
+    assert "the bolts' shear strength" in lacking.value.missing
+    with pytest.raises(ValueError, match="goal"):
+        improve_bolted(one_row(), "looks")
+
+
+def test_the_inputs_are_ranked_by_what_helps_and_a_refused_value_keeps_its_reason():
+    def work(entry, value):
+        if value == 9:
+            raise ValueError("too wide")
+        return {"result": value * entry["by"], "rules_missed": ["a rule"] if value == 4 else []}
+    rows = ranked(10.0, [{"name": "a", "by": 1, "values": [9, 10.1]}, {"name": "b", "by": 5, "values": [1, 3]}, {"name": "c", "by": 9, "values": [1, 4]}], work, higher=True)
+    assert [row["name"] for row in rows] == ["b", "a", "c"] and [row["matters"] for row in rows] == ["strong", "little", "strong"]
+    assert rows[1]["options"][0] == {"value": 9, "refused": "too wide"} and rows[2]["best"] is None
+
+
+def test_a_patch_is_laid_out_by_the_rules_and_the_strongest_with_the_fewest_bolts_is_chosen():
+    found = design_bolted(skin(), [{"name": "aluminium", "stated": SHEET}])
+    report, chosen = found["report"], found["chosen"]
+    assert all(rule["meets"] for rule in report["rules"] if rule["rule"] != "bolt_diameter")
+    assert chosen["load"] == pytest.approx(failure(found["table"])) == pytest.approx(report["failure"]["load"])
+    assert [line["thickness"] for line in found["options"]] and {line["thickness"] for line in found["options"]} == {1.0, 1.6, 2.5, 3.2}
+    assert chosen["load"] >= max(line["load"] for line in found["options"]) * 0.98 and sum(line["chosen"] for line in found["options"]) == 1
+    assert chosen["length"] == pytest.approx(30 + 4 * 15 + 2 * (chosen["rows"] - 1) * 20) == pytest.approx(report["patch"]["length"])
+    # every other layout the rules allow is no more than a fiftieth stronger
+    for rows in range(1, 7):
+        for across in range(1, 6):
+            pitch = 120 / across if 60 / across >= 12.5 + 1.524 else (120 - 2 * (12.5 + 1.524)) / (across - 1)
+            laid = found["table"] | {"layout": found["table"]["layout"] | {"pitch": pitch}, "rows": [{"bolts": across, "spacing": 20.0}] * (rows - 1) + [{"bolts": across}]}
+            if pitch >= 20:
+                assert failure(laid) <= chosen["load"] / 0.98
+
+
+def test_a_patch_of_the_skins_own_material_takes_the_skins_values_and_says_so():
+    found = design_bolted(skin(), [{"name": "the same laminate", "stated": []}])
+    assert found["table"]["members"]["outer"] == found["table"]["members"]["inner"]
+    assert set(found["taken"]) == {"thickness", "modulus", "strength in tension", "strength in bearing"}
+    with pytest.raises(MissingValues) as lacking:  # another material's values are asked for, never taken from the skin
+        design_bolted(skin(), [{"name": "steel", "stated": [stated("members.outer.modulus", 200, "GPa")]}])
+    assert lacking.value.missing
+
+
+def test_a_design_is_held_to_what_is_stated():
+    limits = design_limits([stated("design.longest", 9, "cm"), stated("design.load", 60, "N/mm"), stated("design.aim", "lightest")], "mm-MPa")
+    assert limits == {"longest": pytest.approx(90), "load": pytest.approx(60), "aim": "lightest"}
+    light = design_bolted(skin(), [{"name": "aluminium", "stated": SHEET}], limits)
+    strong = design_bolted(skin(), [{"name": "aluminium", "stated": SHEET}], {"load": 60.0, "aim": "strongest"})
+    assert design_bolted(skin(), [{"name": "aluminium", "stated": SHEET}], {"load": 60.0})["aim"] == "lightest", "a load to carry and no more said"
+    assert light["need"]["met"] and light["chosen"]["load"] >= 60 and light["chosen"]["length"] <= 90 + 1e-9
+    assert light["chosen"]["thickness"] * light["chosen"]["length"] < strong["chosen"]["thickness"] * strong["chosen"]["length"]
+    beyond = design_bolted(skin(), [{"name": "aluminium", "stated": SHEET}], {"load": 1e5})
+    assert beyond["need"] == {"load": 1e5, "met": False, "any": False}
+    kept = design_bolted(skin(rows=[{"spacing": 25.0}, {}]), [{"name": "aluminium", "stated": SHEET}])
+    assert kept["chosen"]["rows"] == 2 and kept["table"]["rows"][0]["spacing"] == 25.0, "what the engineer stated stands"
+    with pytest.raises(ValueError, match="does not fit|No layout"):
+        design_bolted(skin(layout={"width": 20.0}), [{"name": "aluminium", "stated": SHEET}])
+    with pytest.raises(MissingValues):
+        design_bolted(skin(layout={}), [{"name": "aluminium", "stated": SHEET}])
+    with pytest.raises(ValueError, match="one of its units"):
+        design_limits([stated("design.longest", 9, "MPa")], "mm-MPa")

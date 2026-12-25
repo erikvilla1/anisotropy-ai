@@ -30,13 +30,13 @@ from pydantic import ValidationError
 
 from anisotropy_engine.repair import MissingRepairValues, RepairChange, RepairSweep, bond_needs, ply_needs, preview_change as preview_repair_change, repair_from_dict, repair_missing, \
     repair_unstated, solve_needs, sweep_repair
-from anisotropy_engine.library import library_material, list_datasets
+from anisotropy_engine.library import library_adhesive, library_material, list_datasets
 from anisotropy_engine.repair.changes import CHOICES, QUANTITIES, STATED_PATHS, Stated
 from anisotropy_engine.units import UNIT_SYSTEMS
 from anisotropy_engine.wing.shape_changes import _in_length, length_unit
 from anisotropy_engine.wing.changes import PARTS, PlyChange, change_wing, preview_change as preview_wing_change
 
-from . import new_plies, setup_tools, specialists, tool_list
+from . import new_plies, setup_tools, specialists, tool_list, typical_values
 from .planner import (MAX_STEPS, NONE_SHOWN, Checked, Planned, Shown, _nullable, _question_reason, _quote_reason, _unread, answer_line, asked_back_reason, asked_unplanned, asks_for, left_out,
                       no_step_reason, own_words, quotes_of, read_cases, run_leaves_out, said_back, settling, decimal_points, plan_with, shown_numbers, stray_numbers)
 from .proposals import _NUMBER, UNREAD_REASONS, line_load_unit, lost_sign, number_of, _plain, _squash, numbers_written, unit_named
@@ -495,7 +495,8 @@ PATH_WORDS = {
     "patch.overlap": "how far a patch bonded on top reaches past the hole's edge", "patch.shape": "round or strip",
     "adhesive.shear_modulus": "the adhesive's shear modulus (a new adhesive)", "adhesive.thickness": "the bondline's thickness",
     "adhesive.shear_strength": "the adhesive's shear strength or allowable shear stress", "adhesive.poisson": "the adhesive's Poisson's ratio",
-    "adhesive.peel_strength": "the adhesive's peel strength", "panel.length": "the panel's length along the load",
+    "adhesive.peel_strength": "the adhesive's peel strength", "adhesive.library": "the library's adhesive whose published values fill what the sentence leaves out, by its id "
+    "in the list of typical: only where the sentence asks for typical or published values", "panel.length": "the panel's length along the load",
     "panel.width": "the panel's width", "panel.held": "how the panel is held under its load: flat (on its back face) or ends (a strip "
     "gripped at its two ends, as in a test machine, free to bend between them; the panel's length is then its length between the grips)",
     "panel.gauge": "the length of a gauge centred on the repair of a strip gripped at its ends, as its test reads it (an extensometer's "
@@ -567,9 +568,11 @@ def repair_view(ask: str, repair: dict[str, Any], refused: dict[str, Any] | None
                    "units": repair.get("units"), "patch": "bonded on top" if repair.get("kind") == "external" else "flush",
                    "steps": steps.get("count"), "plies_per_step": steps.get("plies", 1), "patch_plies_listed": isinstance(patch.get("layup"), list),
                    "quantities": quantities, "materials": _materials_held(repair), "panel": _panel_held(repair)},
-        "paths": [{"path": path, "is": PATH_WORDS[path]} for path in STATED_PATHS],
+        "paths": [{"path": path, "is": PATH_WORDS[path]} for path in STATED_PATHS if path != "adhesive.library" or typical_values.asked(ask)],
         "tools": [{"name": name, "does": REPAIR_TOOL_WORDS[name][0], "takes": dict(REPAIR_TOOL_WORDS[name][1])} for name in REPAIR_TOOLS],
         "cases_done": list(cases_done or [])}
+    if typical_values.asked(ask):  # published values stand in for what the sentence leaves out only where it asks for them (ADR-0240)
+        view["typical"] = typical_values.shown()
     if refused is not None:
         view["refused"] = {"plan": refused["plan"], "reasons": list(refused["reasons"])}
     return view
@@ -829,6 +832,35 @@ def _typed_with(path: str, entries: list[Any]) -> bool:
     return any(isinstance(e, dict) and e.get("path") in (f"{table}.E", f"{table}.E1") for e in entries)
 
 
+def _kind_of(path: str) -> str:
+    return typical_values.ADHESIVE if path == "adhesive.library" else typical_values.PLY
+
+
+def typical_notes(change: RepairChange, sentence: str) -> list[str]:
+    """What the library filled in where the sentence asks for typical values, for the step's line: whose values, typical, and where they are published."""
+    if change.stated is None or not typical_values.asked(sentence):
+        return []
+    paths = {entry.path for entry in change.stated}
+    said = []
+    for entry in change.stated:
+        if STATED_PATHS[entry.path] == "library":
+            used = [role for role in ("shear_modulus", "shear_strength", "thickness") if f"adhesive.{role}" not in paths] if entry.path == "adhesive.library" else None
+            if used != []:
+                note = typical_values.words(entry.text, _kind_of(entry.path), sentence, used)
+                said += [note] if note not in said else []
+    return said
+
+
+def _bond_line_filled(change: RepairChange) -> str | None:
+    """The question for a bond line the library filled in that is too thick for the repair's steps; None where the sentence gave it."""
+    stated = {entry.path: entry for entry in change.stated or []}
+    if "adhesive.library" not in stated or "adhesive.thickness" in stated:
+        return None
+    held = library_adhesive(stated["adhesive.library"].text)
+    tested = held.value("thickness")
+    return f"{held.name} was tested with a bond line of {tested.source_value:g} {tested.source_unit}, thicker than one step's plies here. What is the adhesive's thickness in this repair?"
+
+
 def _described(entries: Any, sentence: str, held: dict[str, tuple[Decimal, str]] | None = None,
                plies: dict[str, tuple[Decimal, str]] | None = None) -> tuple[RepairChange | None, list[str]]:
     """A description in the engine's form (`RepairChange` of `Stated` values): every path on offer, every number and count the
@@ -853,6 +885,12 @@ def _described(entries: Any, sentence: str, held: dict[str, tuple[Decimal, str]]
                 reasons.append(f"{said} is one of {', '.join(CHOICES[path])}, not {written!r}")
             elif kind == "words" and not name_written(written, sentence) and settling() and _typed_with(path, entries):
                 stated.append({"path": path, "text": f"The {path_said(path).split(chr(39))[0].removeprefix('the ')} material as described"})
+            elif kind == "library" and (path == "adhesive.library" or _squash(written) not in _squash(sentence) and typical_values.asked(sentence)):
+                record, reason = typical_values.record(written, _kind_of(path), sentence)  # the library's published values, asked for (ADR-0240)
+                if reason:
+                    reasons.append(reason)
+                else:
+                    stated.append({"path": path, "text": record})
             elif kind == "library" and (not written or _squash(written) not in _squash(sentence)) or kind == "words" and not name_written(written, sentence):
                 reasons.append(f"{said} {written!r} is not words the sentence writes")
             elif kind == "library" and _library_id(written) is None:
@@ -1206,7 +1244,7 @@ def check_repair_plan(raw: dict[str, Any], sentence: str, repair: dict[str, Any]
         for reason in reasons:
             refuse(reason)
         if change is not None:
-            said[index] = named_tables(args.get("stated"), plies) if tool == "describe" else []
+            said[index] = named_tables(args.get("stated"), plies) + typical_notes(change, own) if tool == "describe" else []
             planned.append((index, tool, change, quote, None))
 
     # swept, solved or answered with no change while the sentence asks for one no step makes: as a wing's and a coupon's
@@ -1272,9 +1310,11 @@ def check_repair_plan(raw: dict[str, Any], sentence: str, repair: dict[str, Any]
                 kept.append(_step(0, "Report", tool, answer_line(asked), quote=quote, question=asked, change=typed))
         except MissingRepairValues as exc:
             out.reasons.append(f"step {index}: {exc}: state each one the sentence writes, or ask for it")
-            out.asking = asks_for(exc.missing)
+            out.asking = typical_values.none_held(asks_for(exc.missing), exc.missing, own)
             return out
         except REFUSALS as exc:
+            if tool == "describe" and typical_values.THICKER in str(exc) and (filled := _bond_line_filled(typed)):
+                out.asking = filled  # the bond line its test was made with does not fit this repair, so the repair's own is asked for (ADR-0240)
             out.reasons.append(f"step {index}: {in_words(str(exc)) or exc.__class__.__name__}")
             return out
     for n, step in enumerate(kept, start=1):

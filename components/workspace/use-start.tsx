@@ -4,7 +4,7 @@ import { useRef, useState, type ReactNode } from "react";
 import { opening, projectOfRecord, readProjects, writeProjects } from "@/lib/project-store";
 import { StudioError, approvePlan, askDraft, askPartStart, assistantInfo, chooseInReading, confirmReading, designNamed, drawPart, readStatement, type AssistantInfo, type Offered } from "@/lib/studio-api";
 import { browserStorage, tabStorage } from "@/components/studio/project-context";
-import { draftOutcome, putDraft, routeWorkspace, withAnswer, type Draft, type WorkspaceAsk } from "@/lib/draft";
+import { draftOutcome, putDraft, routeWorkspace, withAnswer, withoutDraft, type Draft, type WorkspaceAsk } from "@/lib/draft";
 import { namedDesignStarts, putPartStart, startOutcome, startWay, statesSizes, type PartStart } from "@/lib/part-start";
 import { canCarry, putHandoff } from "@/lib/handoff";
 import { putConfirmed, readsAsPlate, showsCard, type Reading, type ReadingCardData } from "@/lib/reading";
@@ -105,10 +105,12 @@ export function useStart({ apiBaseUrl, offered, openWork, onAnswer }: {
     try {
       const outcome = draftOutcome(await askDraft(apiBaseUrl, sentence));
       if (outcome.show === "open") { openDraft(outcome.draft); return; }
-      // no template makes it: a statement of sizes is read for the shape of its part before the box answers as it did
-      if (outcome.show === "as-before") { if (statesSizes(sentence)) await startPart(sentence, () => asBefore(sentence)); else asBefore(sentence); return; }
+      // no template makes it: a statement of sizes is read for the shape of its part before the box answers as it did, and a repair opens its own page
+      const next = withoutDraft(sentence, statesSizes(sentence));
+      if (outcome.show === "as-before") { if (next === "part") await startPart(sentence, () => asBefore(sentence)); else asBefore(sentence); return; }
       const say = () => setDraftSaid({ heading: outcome.heading, words: outcome.words, answers: outcome.show === "question" ? sentence : null, sentence, from: "draft" });
-      if (outcome.show === "refused" && statesSizes(sentence)) { await startPart(sentence, say); return; }
+      if (outcome.show === "refused" && next === "part") { await startPart(sentence, say); return; }
+      if (outcome.show === "refused" && statesSizes(sentence)) { asBefore(sentence); return; } // a repair stated with its sizes: its page reads it
       say();
     } catch {
       asBefore(sentence); // no draft here now: the sentence is opened as before

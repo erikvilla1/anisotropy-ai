@@ -1236,6 +1236,8 @@ In a bond long beside $`1/\lambda`$ the largest stress is $`T\lambda`$ times a s
 
 It holds within 2 % where the bond is five times $`1/\lambda`$ or longer. A shorter bond gains less.
 
+An answer with these moduli also states each step's shear parameter, the $`\lambda`$ without the adherends' shear over the one with it, $`\sqrt{1 + s\,(G/\eta)(t_o/G_{t,o} + t_i/G_{t,i})}`$, the inverse of the ratio above (ADR-0238 amendment 4). Beside the share worked it gives the same numbers with the other share in use, a quarter beside a third: the two are what texts differ by.
+
 <!-- code: adherend_shear_effect -->
 <!-- code: with_adherend_shear -->
 
@@ -1302,6 +1304,14 @@ A doubler is checked in `engine/tests/test_doubler.py`: a stepped one's equation
 The equations of a stepped lap are checked in `engine/tests/test_joint_equations.py`, against a four-step joint's constants and rows written there, and in letters in `engine/tests/test_joint_formula_steps.py`: values put in the entries an engineer reads give the matrix the solver solves and its loads, for laps of two to seven steps and a doubler, and the shear stress is one on both sides of every place where steps meet. The load at a stated strain is the closed form of a yielded lap, and joints side by side are checked in `engine/tests/test_joint_cases.py` against closed forms and each joint worked alone.
 
 An adherend stated by its plies is checked in `engine/tests/test_ply_failure.py`: a flat laminate worked there from the plies' stiffnesses, with nothing of the engine's, finds the same first ply, mode and load within 0.1 %, in tension and in compression; plies all along the load answer as one strength does, elastic and past the yield; and the plies a step holds follow from its thickness and from the side they end at.
+
+**What would make a bond stronger** is found by trying it, computed by `improve_joint` (`joint_design.py`, ADR-0238 amendment 4). Every input, a length, a thickness, a modulus, the adhesive's shear modulus, strength and plastic strain, is moved by itself to 1.5 times its value and to its value over 1.5; a plain overlap is also cut into two and three equal steps, each adherend tapered evenly to its tip. Each is a whole joint worked as above, by the load it fails at or by the largest shear stress under the load stated. An input that moves the answer by a tenth or more makes a strong difference, one that moves it by less than 3 % next to none (`improve.py`). Two inputs moved at once are not tried.
+
+**A bond left open** is chosen in the same way, computed by `design_joint`. A patch given by its ply starts at its tip with one ply and gains one in each step, up to 16; one of a stated thickness is one overlap. The full thickness reaches the length past the damage that the statement asks for, or one and a half times and twice that, and each ply drop is 1.1, 1.5 or 2 times the least one stated. Where a length has no rule it is a number of transfer lengths, $`3/\lambda`$, $`5/\lambda`$ or $`8/\lambda`$ past the damage and $`2/\lambda`$ or $`4/\lambda`$ for a drop. A laminate given by its modulus along the load is worked by that and its own strength, whatever its ply is said to be; one given by its ply and angles alone is worked from its plies (Section 6 for the modulus), the angles repeated in their order as plies are added. Every one that fits is worked with every material on offer, for the lowest of the adhesive's load and the adherends'; no patch more than 1.5 times as stiff as the part, $`E t`$ against $`E t`$, is taken further. The one of the least material within 5 % of the strongest is chosen or, where a load is asked for and the strongest is not, the lightest that carries it. Peel at the tips, the bending of a one-sided patch and the load that goes round the damage are left out, and the answer says so.
+
+<!-- code: improve_joint, design_joint -->
+
+Checks: `engine/tests/test_joint_design.py`. The joint chosen, worked by itself, gives the load the design states; no material on offer and no number of plies tried carries more where the strongest is asked for; and every length keeps to the limits stated.
 
 ## 17. Stepped patch repair (`repair/`)
 
@@ -1498,6 +1508,8 @@ A bolt's stiffness $`K`$ is stated, or found by Huth's formula, computed by `hut
 
 with $`a = 2/3, b = 3.0`$ for bolted metal, $`a = 2/5, b = 2.2`$ for riveted metal and $`a = 2/3, b = 4.2`$ for bolted graphite/epoxy. In double shear $`t_i`$ is the middle plate's whole thickness and $`K`$ the whole bolt's. The half-joint method takes the same formula, $`n = 2`$ kept, on half the middle plate and one outer plate, and doubles it. It makes the bolts stiffer, so its end bolts carry more.
 
+The same springs and bars can be written as one matrix, computed by `stiffness_matrix`: the points are the inner and the outer member at every row, each bar and each bolt adds its stiffness to the two points it joins, and one point is held, the outer member's last row or, where asked for, the inner member's first. With $`u`$ the points' movements along the load and $`f`$ the load on the free end, $`K u = f`$, and the load on a bolt row is $`m_r K\,(u_{i,r} - u_{o,r})`$, the same as from the equations above (ADR-0236 amendment 1). A joint in double shear whose loads are counted on half of it, half the middle plate and one cover plate, is answered so: every load is half of the whole joint's, and every stress the same.
+
 **The checks.** A joint fails in one of four ways. In bearing the bolt crushes the plate at the hole's wall. Across the net section the plate parts between the holes, where the hole raises the stress at its edge. In shear-out the bolt tears a piece out of the plate's end, which an edge distance large enough prevents. Or the bolt itself is sheared. The bypass load is what a plate carries past a bolt to the next one. With $`P_r = N B s_r / m_r`$ on a bolt of row $`r`$, $`D`$ the hole's diameter, $`w = B / m_r`$ the width for each bolt and $`f_r`$ the share of the load the member carries through its section at the row ($`1 - S_{r-1}`$ in the inner member, $`S_r`$ in the outer), the stresses are, with $`t`$ the member's thickness, both outer plates' together:
 
 ```math
@@ -1510,7 +1522,7 @@ The shear-out length is counted to the plate's end or, for a hole behind another
 K_{te} = 2 + \left(\frac{w}{D} - 1\right) - 1.5\,\frac{w/D - 1}{w/D + 1}\,\Theta, \qquad \Theta = 1.5 - \frac{0.5}{e/w} \ \ (e \le w), \qquad \Theta = 1 \ \ (e \ge w)
 ```
 
-or $`K_{te} = w/D + D/w`$ where the engineer asks for it. Fibrous composites relieve part of the peak before they fail: $`K_{tc} = 1 + C\,(K_{te} - 1)`$ where the engineer states $`C`$; it is never assumed.
+or $`K_{te} = w/D + D/w`$ where the engineer asks for it. Fibrous composites relieve part of the peak before they fail: $`K_{tc} = 1 + C\,(K_{te} - 1)`$ where the engineer states $`C`$; it is never assumed. A metal member with a strength in tension and none in bearing is checked in bearing at its strength in tension, which is below what metals bear at, and the answer says so.
 
 Each stress grows with $`N`$, so each check has the load at which it reaches its strength, computed by `Bolted.checks`; the lowest of them is the joint's failure load. The first bolt or hole to fail ends the joint: no load is moved to the other bolts.
 
@@ -1518,7 +1530,11 @@ Each stress grows with $`N`$, so each check has the load at which it reaches its
 
 **A bolted patch.** The strip through the middle of the hole is worked. The skin is cut there, so its whole load passes into the patch through the rows on one side of the hole and back through those on the other, which are their mirror image: one side is a bolted joint with the skin as its inner member. The load that flows around the hole is left out.
 
-Checks: `engine/tests/test_bolted.py`. Eleven single-bolt tests of NASA CR-144899 (table II, quasi-isotropic graphite/epoxy), at three widths, fail the way the calculation says and within 9 % of its load, with $`C = 0.26`$ from another programme (CR-3711) and one bearing strength for all. The five-bolt example of NACA TN 1051 (appendix B) is reproduced within 0.002 of the load, and the end bolts' loads it measured in three joints within 5 %; the half-joint method is 4 to 9 % above the measurements. The rows of the three- and four-bolt joints of AIAA 2004-1703, solved there around each hole, are within 0.035 of the load. No published strength of a bolted patch has been compared.
+**What would make it stronger, and a layout left open** (`bolted_design.py`, ADR-0236 amendment 1). Every input is moved by itself as Section 16 does for a bond, with a row and a bolt across more and fewer, computed by `improve_bolted`, and ranked by the load the joint fails at or by the load on its most loaded bolt; a value that breaks a design rule the joint met is marked and not proposed. A layout left open is computed by `design_bolted`: the spacings and the distances to the edges are the least that the published rules ask for, computed by `rule_distances`, and one to six rows, every number of bolts that fits across the width, and every material and thickness on offer are worked. The one with the fewest bolts and then the least material within 2 % of the strongest is chosen or, where a load is asked for and the strongest is not, the lightest that carries it.
+
+<!-- code: stiffness_matrix, rule_distances, improve_bolted, design_bolted -->
+
+Checks: `engine/tests/test_bolted.py`, `engine/tests/test_bolted_design.py`. Eleven single-bolt tests of NASA CR-144899 (table II, quasi-isotropic graphite/epoxy), at three widths, fail the way the calculation says and within 9 % of its load, with $`C = 0.26`$ from another programme (CR-3711) and one bearing strength for all. The five-bolt example of NACA TN 1051 (appendix B) is reproduced within 0.002 of the load, and the end bolts' loads it measured in three joints within 5 %; the half-joint method is 4 to 9 % above the measurements. The rows of the three- and four-bolt joints of AIAA 2004-1703, solved there around each hole, are within 0.035 of the load. No published strength of a bolted patch has been compared.
 
 ## Not modeled yet
 
