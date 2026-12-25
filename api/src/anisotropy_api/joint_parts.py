@@ -29,6 +29,12 @@ _ITS_OWN = re.compile(r"\b(?:temperature\w*|thermal\w*|cur(?:e|ed|ing)|heat\w*|c
                       r"cost|optim\w*|best|recommend\w*|design|how\s+long|minimum|shortest|deriv\w*|formulas?|equations?|expressions?|explain|why|assum\w*|λ|lambda)\b", re.I)
 # What says, with no number, that another joint than the plan's is meant: a part that begins "if the paste were twice as thick"
 _ANOTHER = re.compile(r"\b(?:if|twice|doubled|doubling|halved?|halving|instead|thicker|thinner|longer|shorter|stiffer|softer|increas\w*|decreas\w*|reduc\w*|chang\w*|replac\w*|remov\w*|redesign\w*|another)\b", re.I)
+# How a problem is to be solved, which asks nothing beside what is asked of it: "solve numerically", "analyze half of the joint by symmetry"
+_HOW = re.compile(r"(?:solve|analy[sz]e|work|model|treat|consider|find)\b(?=.*\b(?:numerically|analytically|exactly|iterat\w*|by\s+hand|symmetr\w*|half|1/2|closed[\s-]form)(?!\w))", re.I | re.S)
+_ANSWERED = re.compile(r"\b(?:ratio|compar\w+|plot|loads?|stress\w*|strains?|strengths?|values?|sizes?|lengths?)\b", re.I)
+_PLACES = re.compile(r"\d*\.?\d+\s*[<≤]=?\s*x\s*[<≤]=?\s*\d*\.?\d+|(?<![\d.])1/2(?![\d.])", re.I)  # "0 < x < 80", "1/2 of the joint": no value of the joint's
+_UNKNOWNS = re.compile(r"\bunknowns?\b", re.I)
+_MODE = re.compile(r"\bmodes?\s+of\s+failure\b|\bfailure\s+modes?\b|\b(?:fails|breaks)\s+first\b", re.I)
 _AT_FAILURE = re.compile(r"\bfail|\bultimate\b|\bbreak", re.I)
 _AT_LIMIT = re.compile(r"\belastic\s+limit|\byield", re.I)
 _EXAMPLE = re.compile(r"\(\s*(?:e\.\s?g\.|i\.\s?e\.|for example|such as)[^)]*\)?", re.I)
@@ -78,7 +84,7 @@ class Parts:
         """Whether the words from the last step's quote, or from the part's beginning, to the clause's end write a number no step works with."""
         begins = self.starts[self.part(start)]
         after = max([begins, *(end for *_, (at, end) in self.steps if begins <= at and end <= start)])
-        said = _FACTOR.sub(" ", _EXAMPLE.sub(" ", self.sentence[after:stop]))
+        said = _FACTOR.sub(" ", _PLACES.sub(" ", _EXAMPLE.sub(" ", self.sentence[after:stop])))
         said = re.sub(r"^\s*\(?\w[).]\s", " ", said) if after == begins else said  # the part's own mark
         return not {abs(value) for value in numbers_written(said)} <= self.numbers
 
@@ -122,7 +128,7 @@ class Parts:
     def given(self, start: int, stop: int) -> bool:
         """Whether a step of the plan gives what the clause asks for, though it quotes other words."""
         clause, part = self.sentence[start:stop], self.part(start)
-        if self.drawn(start, stop):
+        if self.drawn(start, stop) or self._told(start, stop):
             return True
         topic = self._topic(clause)
         if _ITS_OWN.search(clause) or topic is None and not _SIDE_BY_SIDE.search(clause) or self._another(start, stop):
@@ -132,6 +138,16 @@ class Parts:
                 return True
         # the words before the first part say what the parts ask for
         return part == 0 and len(self.starts) > 1 and any(at > 0 and (tool in ("cases", "ranged", "compare") or tool == "answer" and topic in _ANSWER_GIVES.get(asks, ())) for tool, asks, at, _ in self.steps)
+
+    def _told(self, start: int, stop: int) -> bool:
+        """Whether an answer of the clause's own part gives it by the way: how the problem is to be solved, the unknown loads its equations are solved for, or
+        which part fails first, beside the load each breaks at."""
+        clause, part = self.sentence[start:stop], self.part(start)
+        here = {asks for tool, asks, at, _ in self.steps if at == part}
+        if not here or self._another(start, stop):
+            return False
+        return (bool(_HOW.match(clause)) and not _ANSWERED.search(clause) or bool(_UNKNOWNS.search(clause)) and bool(here & {"equations", "forces", "steps", "whole"})
+                or bool(_MODE.search(clause)) and "breaks" in here)
 
     def met(self, quote: str) -> bool:
         """Whether words the plan lists as not read are in its answer all the same: a drawing its step draws, or the most a longer bond carries, beside
