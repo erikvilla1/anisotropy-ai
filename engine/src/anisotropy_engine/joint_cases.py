@@ -17,7 +17,7 @@ given is not changed.
 
 import math
 
-from .joint import _shears, _value, describe_joint, described_words, joint_from_dict, joint_report, stated_path
+from .joint import _shears, _value, describe_joint, described_words, joint_from_dict, joint_report, other_share, stated_path
 from .joint_compare import _ends, _named, compared_kind
 from .units import UNIT_SYSTEMS
 
@@ -119,8 +119,11 @@ def _over_range(tables: list[dict | None], data: dict, against: dict) -> dict:
             for (_, adhesive), yields in zip(joint.adhesives, joint.yields, strict=True):
                 own = _shears(joint, adhesive, yields, joint.share, joint.system)
                 plain = None if joint.share is None else _shears(joint, adhesive, yields, None, joint.system)
+                second = None if joint.share is None else other_share(joint.share)
+                other = None if plain is None or not plain["per_load"] else _shears(joint, adhesive, yields, second, joint.system)
                 each.append({"peak_shear": own["peak"], "elastic_limit_load": own["limit"], "failure_load": own.get("failure"),
-                             "ratio": None if plain is None or not plain["per_load"] else own["per_load"] / plain["per_load"]})
+                             "ratio": None if other is None else own["per_load"] / plain["per_load"],
+                             "other": None if other is None else {"share": second, "ratio": other["per_load"] / plain["per_load"]}})
             row.append(each)
         rows.append({"value": value, "round": round_one, "cases": row})
     if all(each is None for row in rows for each in row["cases"]):

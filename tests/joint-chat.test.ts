@@ -611,7 +611,7 @@ test("what the adherends' shear through their thickness changes is said with it 
 test("the answer against the bondline's thickness gives what is asked at both ends of the range and five thicknesses worked", () => {
   const peak = say("How does the peak stress change with the bondline thickness?", THICK);
   assert.equal(peak.heading, "19.96 MPa at 0.05 mm, 11 MPa at 1 mm");
-  assert.match(peak.lines[0], /^At 0\.05 mm: largest shear stress 19\.96 MPa, elastic limit 438\.3 N\/mm, stress 0\.5217 times that without the adherends' shear\.$/);
+  assert.match(peak.lines[0], /^At 0\.05 mm: largest shear stress 19\.96 MPa, elastic limit 438\.3 N\/mm, stress 0\.5217 times that without the adherends' shear \(0\.5713 with a quarter of each thickness\)\.$/);
   assert.equal(peak.lines.filter((line) => line.startsWith("At ")).length, 5);
   assert.equal(say("how does the ratio to the Volkersen answer vary with bond thickness?", THICK).heading, "0.5217 at 0.05 mm, 0.9655 at 1 mm");
   // and the graph beside it is that ratio's (ADR-0238 amendment 1)
@@ -697,7 +697,7 @@ test("asked what breaks first or what load the joint fails at, the least load is
   // no plastic strain: both loads, what is missing, and no failure load; the laminate with no strength is said not to be checked
   const none = say("What breaks first?", MISSING);
   assert.equal(none.heading, "The adhesive reaches its shear strength first, at 386.1 N/mm");
-  assert.match(none.lines[0], /its plastic strain is not stated/);
+  assert.match(none.lines[0], /^Where the adhesive is brittle, the joint fails there, at 386\.1 N\/mm\. With its plastic shear strain stated/);
   assert.ok(none.lines.includes("The left laminate is not checked: its strength in tension is not stated."));
   assert.ok(none.lines.some((line) => /^The right laminate would break at 450\.3 N\/mm, .* if the bond held that far and stayed elastic\.$/.test(line)), none.lines.join(" | "));
   assert.match(jointHeadline(MISSING), /^The adhesive stays elastic at 250 N\/mm/);
@@ -756,4 +756,12 @@ test("a joint worked with the library's typical values says so in each answer, b
     assert.equal(jointAnswer(asks, report).lines.at(-1), "Worked with typical published values for Film A, not design values. The plan names their source.", asks);
     assert.ok(!jointAnswer(asks, EXAMPLE.report).lines.some((l) => /typical/.test(l)), asks);
   }
+});
+
+test("what would make the joint stronger, with no value to try, is worked by a plan and not answered with the load it has (ADR-0238 amendment 4)", () => {
+  for (const text of ["How could I raise the load it fails at?", "How do I lower the peak shear stress?", "What can we do to increase the elastic limit?"]) {
+    assert.equal(routeJointAsk(text, true).route, "joint-plan", text);
+    assert.equal(routeJointAsk(text, false).route, "joint-answer", `${text} with no model`);
+  }
+  assert.equal(routeJointAsk("What load does it fail at?", true).route, "joint-answer");
 });

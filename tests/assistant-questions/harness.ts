@@ -793,7 +793,7 @@ export function talk(question: Question, modelReads: boolean): { route: AnyRoute
       continue;
     }
     if (question.page in BOLTED_HELD) { // the bolted joint's conversation (bolted-chat.tsx, ADR-0236)
-      const route: BoltedAsk["route"] = asksWhy(text) ? "general" : modelReads ? "bolted-plan" : "bolted-unread";
+      const route: BoltedAsk["route"] = asksWhy(text, Object.keys(BOLTED_HELD[question.page]).length > 0) ? "general" : modelReads ? "bolted-plan" : "bolted-unread";
       const routed: BoltedAsk = { route };
       last = { route, routed, said: route === "general" ? said("said", "Answered from our pages") : route === "bolted-plan" ? said("plan", "Planned with the bolted joint of the conversation")
         : said("said", "Not read", ["Sentences can't be read here right now, so nothing was worked. Try again later."]) };

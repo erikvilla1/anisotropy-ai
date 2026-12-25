@@ -5,33 +5,34 @@ import { shown, unitText } from "./repair";
 
 export type ImproveOption = { value: number; refused?: string; result?: number; ratio?: number; first?: string; row?: number; rules_missed?: string[] };
 export type ImproveRow = { path: string; name: string; unit: string; from: number; options: ImproveOption[]; best: ImproveOption | null; moves: number; gain: number; matters: "strong" | "some" | "little" };
-export type Improved = { kind: "improve"; refused?: string; goal: "failure" | "limit" | "bolts"; present: number; unit: string; half?: boolean; at?: number | null; first?: string | null; rows: ImproveRow[] };
+export type Improved = { kind: "improve"; refused?: string; goal: "failure" | "limit" | "bolts" | "peak"; present: number; unit: string; half?: boolean; at?: number | null; first?: string | null; rows: ImproveRow[] };
 
 /** What the numbers are, for each goal: what it is called, and a sentence with one of its values. */
 const GOAL: Record<Improved["goal"], { what: string; is: (value: string) => string; column: string }> = {
   failure: { what: "the load it fails at", is: (v) => `it fails at ${v}`, column: "Fails at" },
   limit: { what: "the elastic limit load", is: (v) => `the adhesive yields at ${v}`, column: "Yields at" },
+  peak: { what: "the largest shear stress", is: (v) => `the largest shear stress is ${v}`, column: "Largest stress" },
   bolts: { what: "the load on the most loaded bolt", is: (v) => `the most loaded bolt carries ${v}`, column: "Most on a bolt" } };
-const valueOf = (row: ImproveRow, value: number) => withUnit(shown(value, 4), unitText(row.unit));
+const valueOf = (row: ImproveRow, value: number) => (row.unit === "times" ? `${shown(value, 3)} ×` : withUnit(shown(value, 4), unitText(row.unit)));
 const COUNT = /^(?:number of|bolts across)/;
 /** A change in words: "the thickness of each outer plate at 3.75 mm in place of 2.5 mm", "4 rows in place of 3". */
-const changed = (row: ImproveRow, value: number): string => (COUNT.test(row.name) ? `${shown(value)} ${row.name.replace(/^number of /, "")} in place of ${shown(row.from)}` : `the ${row.name} at ${valueOf(row, value)} in place of ${valueOf(row, row.from)}`);
+const changed = (row: ImproveRow, value: number): string => (row.unit === "times" ? `the ${row.name} ${shown(value, 3)} times what it is` : COUNT.test(row.name) ? `${shown(value)} ${row.name.replace(/^number of /, "")} in place of ${shown(row.from)}` : `the ${row.name} at ${valueOf(row, value)} in place of ${valueOf(row, row.from)}`);
 
 export type ImproveBar = { name: string; low: number; high: number; strong: boolean; said: string };
 export type ImproveView = { lead: string; second: string | null; rest: string[]; bars: ImproveBar[]; present: number; unit: string; what: string; table: CompareView["table"] };
 
 export function improveView(found: Improved): ImproveView {
-  const goal = GOAL[found.goal], unit = unitText(found.unit), half = found.half ? " on half of the joint" : "", num = (v: number) => withUnit(shown(v), unit);
+  const goal = GOAL[found.goal], lowers = found.goal === "bolts" || found.goal === "peak", unit = unitText(found.unit), half = found.half ? " on half of the joint" : "", num = (v: number) => withUnit(shown(v), unit);
   const helps = found.rows.filter((r) => r.best), top = helps[0], strong = found.rows.filter((r) => r.matters === "strong"), little = found.rows.filter((r) => r.matters === "little");
   const missed = found.rows.flatMap((r) => r.options.filter((o) => o.rules_missed?.length).map((o) => ({ r, o })));
-  const at = found.goal === "bolts" && typeof found.at === "number" ? ` at the same load` : "";
+  const at = lowers && typeof found.at === "number" ? ` at the same load` : "";
   return {
-    lead: top ? `${cap(changed(top, top.best!.value))} helps most: ${goal.is(num(top.best!.result!))}${half}, not ${num(found.present)}` : `No one change ${found.goal === "bolts" ? "lowers" : "raises"} ${goal.what} by itself`,
+    lead: top ? `${cap(changed(top, top.best!.value))} helps most: ${goal.is(num(top.best!.result!))}${half}, not ${num(found.present)}` : `No one change ${lowers ? "lowers" : "raises"} ${goal.what} by itself`,
     second: helps.length > 1 ? `Next: ${helps.slice(1, 3).map((r) => `${changed(r, r.best!.value)}, ${num(r.best!.result!)}`).join("; ")}.` : null,
     rest: [
-      ...(strong.length ? [`What makes a strong difference: ${listed(strong.map((r) => `the ${r.name}`))}.`] : []),
+      ...(strong.length && strong.length <= 5 ? [`What makes a strong difference: ${listed(strong.map((r) => `the ${r.name}`))}.`] : []),
       ...(little.length ? [`What makes next to none: ${listed(little.map((r) => `the ${r.name}`))}.`] : []),
-      ...(found.first && found.goal !== "bolts" ? [`It fails first by ${found.first} now, so what is weaker there is what counts.`] : []),
+      ...(found.first && !lowers ? [`It fails first by ${found.first} now, so what is weaker there is what counts.`] : []),
       ...(missed.length ? [`Past a design rule: ${listed(missed.map(({ r, o }) => `${r.name} ${valueOf(r, o.value)}`))}.`] : []),
       `Each input is tried by itself, about half as much again and a third less, with everything else as it is${at}.`],
     bars: found.rows.map((r) => {

@@ -579,7 +579,7 @@ test("the adherends' shear through their thickness and a range of bondlines: bot
   await expect(page.getByTestId("joint-transverse-share")).toBeVisible();
   await fromMenu(page, "joint-menu-more", '[data-testid="joint-show-bondline"]');
   await expect(page.getByTestId("joint-bondline-chart").locator("polyline")).toHaveCount(2);
-  await expect(page.getByTestId("joint-bondline-ratio").locator("polyline")).toHaveCount(1);
+  await expect(page.getByTestId("joint-bondline-ratio").locator("polyline")).toHaveCount(2); // the ratio with a third of each thickness, and with a quarter
   await expect(page.getByTestId("joint-not-strength")).toContainText("without it the elastic limit is 386.1 N/mm");
   expect(bannedIn(await page.getByTestId("joint-stage").innerText())).toEqual([]);
   expect(errors).toEqual([]);

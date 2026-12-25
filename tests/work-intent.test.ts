@@ -259,3 +259,14 @@ test("a repair no template drafts opens the repair's page, and any other stateme
   assert.equal(withoutDraft("A plate 300 mm by 100 mm with a 20 mm hole, pulled at 200 MPa", true), "part");
   assert.equal(withoutDraft("A plate with a hole", false), "as-before");
 });
+
+test("a patch bonded onto a part and asked to be designed from its rules opens the bonded joint's page; one let into the part stays a repair (ADR-0238 amendment 4)", () => {
+  const onTop = ["Design a bonded repair for a carbon panel 2.4 mm thick, E = 60 GPa, with a hole 40 mm long. The patch is external and one-sided, wet layup glass at 0.25 mm a ply. The adhesive has G = 800 MPa and 35 MPa in shear, 0.2 mm thick. Each ply drop takes at least 8 mm. Give the number of plies and the load it carries.",
+    "Size an external patch bonded over a 20 mm crack in a 2 mm aluminium skin. Adhesive shear modulus 900 MPa, shear strength 30 MPa. It must carry 150 N/mm."];
+  for (const text of onTop) { assert.equal(readRepair(text), null, text); assert.deepEqual(routeStart(text), { route: "set-up", kind: "joint" }, text); }
+  const inPlace = ["Design a flush scarf repair for a 3 mm carbon skin with a 40 mm hole, adhesive shear strength 35 MPa and 0.15 mm thick.",
+    "Design a bonded patch repair for a 3 mm carbon skin with a 40 mm hole.",
+    "An external patch 2 mm thick is bonded over a 40 mm hole in a 3 mm skin, adhesive shear strength 35 MPa. What load does the repair take?",
+    "An external patch is bonded over a 40 mm hole in a 3 mm skin, adhesive shear strength 35 MPa. Does it reach the design load of 200 N/mm?"];
+  for (const text of inPlace) assert.deepEqual(routeStart(text), { route: "set-up", kind: "repair" }, text);
+});

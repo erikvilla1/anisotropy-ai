@@ -66,7 +66,7 @@ PATH_WORDS: dict[str, str] = {
 }
 # What a design step may be held to, beside its materials and sizes on offer.
 DESIGN_WORDS = {"design.longest": "how long the patch may be at most, along the load", "design.load": "the load per unit width it has to carry",
-                "design.aim": "lightest where the sentence wants the lightest that carries that load, strongest otherwise"}
+                "design.aim": "strongest where the sentence wants the most load it can hold, lightest where it wants the least weight; left out where it says neither"}
 BOLTED_TOOL_WORDS: dict[str, tuple[str, dict[str, str]]] = tool_list.step_words("bolted_planner", BOLTED_TOOLS, "bolted")
 
 

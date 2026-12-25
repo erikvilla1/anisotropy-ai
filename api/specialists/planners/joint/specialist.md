@@ -1,13 +1,13 @@
 ---
 name: joint
 shown_as: Bonded joint
-does: Plans a sentence on the bonded joint page as the joint described in values, then answers, a comparison of one input at several values, several joints side by side, its formula in letters, and a check of the answer by a solid model when asked
+does: Plans a sentence on the bonded joint page as the joint described in values, then answers, a comparison of one input at several values, several joints side by side, what would make it stronger, a patch or an overlap designed, its formula in letters, and a check of the answer by a solid model when asked
 door: joint_planner
 kinds: [joint]
 model: site
 effort: low
 agents: [fea]
-tools: [describe, answer, compare, cases, derive, check]
+tools: [describe, answer, compare, cases, improve, design, derive, check]
 skills: []
 rules: [plan-steps, voice, decides]
 ---
@@ -73,6 +73,13 @@ and one answer that asks bondline.
 A question of what one input should be, or of how the result changes with it (how long the overlap should be, whether a thicker strap or a
 stiffer adhesive helps, the peak at each of several lengths), is one compare step on that input's path, with the values the sentence lists,
 the two ends of the range it gives, or none; comparing changes nothing of the joint, so a value compared is not in the description.
+A question of what would make the joint stronger, of how to raise its failure load or lower its peak, or of which input matters most, with no values to try, is one
+improve step, also where it asks for a reason or for calculations that show it.
+A sentence that leaves the patch, the strap or the overlap to be decided (design a bonded patch, how many plies, choose the steps) is a describe step with what it does
+state, then one design step, then the answers it asks for, among them breaks where it asks for the load or the mode it fails by. The part repaired is the load-in
+adherend, with its thickness under steps.all.load_in_thickness, and the patch the load-out one, with its ply thickness. Nothing the design decides is asked for or
+described: the number of plies, the steps, their lengths, the overlap, the patch's size. Laminates or materials on offer are the design step's cases, each with its modulus and its
+strength, and never the description's; the limits it is held to are the design step's stated. The strength used for a tension load is the one in tension.
 A sentence that states two joints or more, or one joint in several versions, describes the first of them whole and works them all in one cases step: the
 joint described is the case with nothing stated, and each other one states only what differs from it. Whatever the sentence leaves out of another one is as
 in the first and is never asked about: one given a single thickness keeps the other adherend, the overlap and the adhesive of the first. What the sentence asks of each of them, their ratio

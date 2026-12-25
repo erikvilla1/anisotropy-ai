@@ -99,7 +99,8 @@ def test_a_design_is_held_to_what_is_stated():
     limits = design_limits([stated("design.longest", 9, "cm"), stated("design.load", 60, "N/mm"), stated("design.aim", "lightest")], "mm-MPa")
     assert limits == {"longest": pytest.approx(90), "load": pytest.approx(60), "aim": "lightest"}
     light = design_bolted(skin(), [{"name": "aluminium", "stated": SHEET}], limits)
-    strong = design_bolted(skin(), [{"name": "aluminium", "stated": SHEET}], {"load": 60.0})
+    strong = design_bolted(skin(), [{"name": "aluminium", "stated": SHEET}], {"load": 60.0, "aim": "strongest"})
+    assert design_bolted(skin(), [{"name": "aluminium", "stated": SHEET}], {"load": 60.0})["aim"] == "lightest", "a load to carry and no more said"
     assert light["need"]["met"] and light["chosen"]["load"] >= 60 and light["chosen"]["length"] <= 90 + 1e-9
     assert light["chosen"]["thickness"] * light["chosen"]["length"] < strong["chosen"]["thickness"] * strong["chosen"]["length"]
     beyond = design_bolted(skin(), [{"name": "aluminium", "stated": SHEET}], {"load": 1e5})

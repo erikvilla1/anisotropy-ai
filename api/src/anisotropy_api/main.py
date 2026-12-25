@@ -5830,7 +5830,7 @@ def approve_a_joint_plan(plan_id: uuid.UUID, approval: JointApproveRequest, acto
             if report is not None and not _finite(report):
                 raise FloatingPointError(UNSOLVABLE_JOINT)
             joint = left
-            planner.settle(steps, ("describe", "derive"), "done")
+            planner.settle(steps, ("describe", "design", "improve", "derive"), "done")  # the last three were worked with the plan
         except (ValueError, TypeError, KeyError, ArithmeticError, np.linalg.LinAlgError) as exc:  # the engine took it when the plan was made
             unsolvable = isinstance(exc, (ArithmeticError, np.linalg.LinAlgError))
             planner.stop_at(steps, described["n"] if described else 1, UNSOLVABLE_JOINT if unsolvable else str(exc) or exc.__class__.__name__)

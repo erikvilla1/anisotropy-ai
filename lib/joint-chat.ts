@@ -283,6 +283,9 @@ export function askedOf(question: string, said: unknown): JointQuestion | undefi
 /** A check of the hand answer by a model of the joint: "a finite element check", "verify it with FE", "a 3D model", "a solid model". */
 export const ASKS_CHECK = /\bfinite[- ]elements?\b|\bfea?\b|\b3[- ]?d\s+(?:model|solid|check|analysis)\b|\bsolid\s+model\b|\bcalculix\b/i;
 
+/** What would make the joint stronger, or its stress lower, asked of the joint with no value to try: every input is then tried (ADR-0238 amendment 4). */
+export const ASKS_BETTER = /^\s*(?:and\s+|so\s+)?(?:how\s+(?:(?:can|could|do|would|should|might)\s+(?:i|we|you|one|it)|to)|what\s+(?:can|could|would|should|will)(?:\s+(?:i|we|you|one))?)\b[^?]*\b(?:lower|reduce|improve|increase|raise|stronger|strengthen)\b/i;
+
 /** Two questions in one message: a second question mark's worth, or a second question joined on ("..., and what is ...?"). */
 const JOINED = /\?\s*(?=\S)|(?:,|;|\band\b)\s+(?:and\s+)?(?=(?:what|where|which|how|by\s+how|at\s+what|is|are|does|do|will|would|can|could)\b)/i;
 /** Whether a message asks two things the page would answer differently: its parts read as different answers, or one of them as none
@@ -301,7 +304,7 @@ export function routeJointAsk(text: string, modelReads: boolean): JointAsk {
   // a check of the hand answer by a finite element model is the planner's, whatever else the sentence names: it plans the check with
   // the width and the Poisson's ratios stated, or asks for them (ADR-0231 amendment 4). With no model to read it, what can be asked.
   // so is a formula, or a joint stated in letters: the page's patterns would answer it with the numbers of the joint it holds (amendment 38)
-  if (ASKS_CHECK.test(text) || asksFormula(text)) return modelReads ? { route: "joint-plan", text } : { route: "joint-help", text };
+  if (ASKS_CHECK.test(text) || asksFormula(text) || (ASKS_BETTER.test(text) && !/\d/.test(text) && modelReads)) return modelReads ? { route: "joint-plan", text } : { route: "joint-help", text };
   const asks = jointQuestion(text);
   if (asks === "place") return { route: "joint-place", text, asks }; // asked of the engine at that place, model or not
   const bare = text.replace(/\bsteps?\s+\d+\b/gi, "step"); // "step 2" names a step, not a value
