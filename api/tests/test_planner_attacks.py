@@ -434,6 +434,22 @@ def test_a_question_back_that_decides_is_refused(question, reason):
     assert len(reasons) == 1 and reasons[0].startswith(reason), reasons
 
 
+@pytest.mark.parametrize("words, stands", [
+    ("Please give the ply's thickness and its moduli, or ask for typical values.", True),
+    ("State the load that pulls the top edge.", True),
+    ("The end is not named, so please give the end you mean.", True),
+    ("Please give the maximum stress.", False),  # a result is what the work finds
+    ("Give it a try.", False),
+    ("It is safe; please give the load.", False),
+])
+def test_a_request_for_what_is_left_out_is_a_question_back(words, stands):
+    # the real-model run of 2026-12-25: a request that named each missing value was shown under "No plan for that"
+    checked = planner.check_plan(plan(question=words), AMBIGUOUS, PLATE)
+    assert (checked.reasons == []) is stands, checked.reasons
+    if stands:
+        assert planner.make_plan(FakeWriter(plan(question=words)), AMBIGUOUS, PLATE, []).state == "question"
+
+
 def test_words_back_that_are_no_question_say_why_when_the_plan_is_refused():
     # the real-model run of 2026-11-26 showed the check's own reason on the card: "the question back is not a question: ..."
     words = "The load that breaks it is what a run finds, so give a load to pull with."

@@ -675,7 +675,7 @@ def describe_words(data: dict, changed: dict, stated: tuple[Stated, ...]) -> str
     return ". ".join(lines) + "."
 
 
-_ROLE_WORDS = {"shear_modulus": "shear modulus", "shear_strength": "shear strength", "thickness": "bond line"}
+_ROLE_WORDS = {"shear_modulus": "shear modulus", "shear_strength": "shear strength", "thickness": "bond line as tested"}
 
 
 def from_library(data: dict) -> list[dict]:
