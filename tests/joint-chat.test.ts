@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { askedOf, jointAnswer, jointPlace, jointPlaceAnswer, jointPlaces, jointPositions, jointQuestion, middleToo, routeJointAsk, withMiddle, withPlaceAsked } from "../lib/joint-chat";
+import { askedOf, asksBondlineRatio, jointAnswer, jointPlace, jointPlaceAnswer, jointPlaces, jointPositions, jointQuestion, middleToo, routeJointAsk, withMiddle, withPlaceAsked } from "../lib/joint-chat";
 import { type JointTable, forcesTable, jointCheckSaid, jointHeadline, positionHead, type JointCheck } from "../lib/joint";
 import { shown } from "../lib/repair";
 import { JOINT_PAGE_RUNS, kindReports, kindViews, readyToAnswer, waitingWords } from "../lib/plan-kinds";
-import { readJoint, routeStart } from "../lib/work-intent";
+import { readJoint, readRepair, routeStart } from "../lib/work-intent";
 import { namedDesignStarts } from "../lib/part-start";
 import { routeWorkspace } from "../lib/draft";
 import { readJointCheckAsk, readJointPlanApproval, readPlanOutput } from "../lib/studio-api";
@@ -376,6 +376,16 @@ test("a bonded joint is known however it is said, and the part it names first do
   for (const not of ["a coupon with glued tabs, the load stepped up to 5 kN in four steps", "the adhesive is cured, then the load is stepped through three levels"])
     assert.equal(readJoint(not), null, not);
 
+  // a patch whose bond is what is to be worked, by the name of its calculation or of its two parts, with its values, is a bonded joint (ADR-0238 amendment 1)
+  for (const worked of ["Work this step lap repair patch by the shear lag model. Skin: E = 24 GPa, 0.5 mm thick. The patch, E = 19 GPa, goes on in 2 steps of 14 mm. Adhesive 0.2 mm thick, G = 650 MPa.",
+    "An external repair patch of 3 steps, each 15 mm. Inner adherend 1.2 mm, outer adherend 0.4, 0.8 and 1.2 mm. Adhesive 0.15 mm, 900 MPa in shear. Plot the shear stress along the bond.",
+    "Work this stepped repair patch by the shear lag model: skin E = 24 GPa, 1.2 mm thick; patch E = 19 GPa, on in 2 steps of 14 mm, 0.6 mm more in each; adhesive 0.2 mm thick, G = 650 MPa."]) {
+    assert.deepEqual([readJoint(worked), readRepair(worked)], ["start", null], worked);
+    assert.deepEqual([routeStart(worked), route(worked)], [{ route: "set-up", kind: "joint" }, { route: "workspace-open", target: "fea" }], worked);
+  }
+  for (const repair of ["Design a flush repair in 4 steps of 12 mm for a 30 mm hole, adhesive 0.15 mm thick, 900 MPa in shear", "draw a step lap repair patch by the shear lag model"]) assert.notEqual(readRepair(repair), null, repair);
+  assert.equal(readJoint("How much shear lag is there in a 3 mm skin between stringers 150 mm apart?"), null, "the lag in a panel is no bond");
+
   assert.deepEqual(jointPositions("the shear stress at stations 0, 8 and 16"), [{ x: 0 }, { x: 8 }, { x: 16 }]);
   assert.deepEqual(jointPositions("each step in 4 stations"), []);
   assert.equal(jointQuestion("the force remaining in the left laminate at stations 8 and 16"), "place");
@@ -604,6 +614,9 @@ test("the answer against the bondline's thickness gives what is asked at both en
   assert.match(peak.lines[0], /^At 0\.05 mm: largest shear stress 19\.96 MPa, elastic limit 438\.3 N\/mm, stress 0\.5217 times that without the adherends' shear\.$/);
   assert.equal(peak.lines.filter((line) => line.startsWith("At ")).length, 5);
   assert.equal(say("how does the ratio to the Volkersen answer vary with bond thickness?", THICK).heading, "0.5217 at 0.05 mm, 0.9655 at 1 mm");
+  // and the graph beside it is that ratio's (ADR-0238 amendment 1)
+  assert.deepEqual(["how does the ratio to the Volkersen answer vary with bond thickness?", "How does the peak stress change with the bondline thickness?"].map((text) => asksBondlineRatio(THICK, text)), [true, false]);
+  assert.equal(asksBondlineRatio(BONDLINES, "how does the ratio to the Volkersen answer vary with bond thickness?"), false, "with no transverse shear stated there is no ratio");
   assert.equal(say("how does the elastic limit depend on the adhesive thickness?", THICK).heading, "438.3 N/mm at 0.05 mm, 795.8 N/mm at 1 mm");
   assert.equal(say("would a thicker bondline help?", BONDLINES).heading, "38.26 MPa at 0.05 mm, 11.39 MPa at 1 mm");
   const one = say("would a thicker bondline help?", EXAMPLE.report);

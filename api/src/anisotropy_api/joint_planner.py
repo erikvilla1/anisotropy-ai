@@ -35,6 +35,7 @@ from .planner import CHECK_VALUES, MAX_STEPS, Checked, Planned, _nullable, _ques
 from .planner_kinds import REFUSALS, REPAIR_UNITS, _count, _no_unit, _number, _opened, _schema, _step, _unit, name_written, repair_digest
 from .proposals import _NUMBER as NUMBER, line_load_unit, number_of, unit_named
 from . import specialists, tool_list
+from .joint_parts import Parts
 from .written_layup import dropped_side_written, layup_written
 
 # The planner of api/specialists/planners/joint (ADR-0185 amendment 5): its instructions, and its tools from the one tool list.
@@ -719,6 +720,28 @@ def _compared(args: dict[str, Any], sentence: str) -> tuple[dict[str, Any], list
     return {"action": "compare", "path": path, "values": [{"value": entry["value"], "unit": entry["unit"]} for entry in values], "between": between, "asks": asks}, reasons
 
 
+SIDE_BY_SIDE = 4  # the most values a comparison is worked at as joints of their own
+
+
+def _each_worked(change: dict[str, Any]) -> dict[str, Any] | None:
+    """A comparison at two to four values the sentence lists, as joints side by side (ADR-0238 amendment 1): where the sentence asks how each runs along its
+    bond, or how much of it has yielded, the load at each value alone does not answer it. None for a range, or values nobody gave."""
+    if change["between"] or not 2 <= len(change["values"]) <= SIDE_BY_SIDE:
+        return None
+    return {"action": "cases", "cases": [{"name": None, "stated": [{"path": change["path"], **value}]} for value in change["values"]], "against": None, "asks": change["asks"],
+            "of": {"path": change["path"], "values": change["values"]}}
+
+
+def _named_by_value(change: dict[str, Any], joint: dict[str, Any]) -> dict[str, Any]:
+    """Joints that differ in one value, each called by it: "45 mm overlap"."""
+    of, unit = change["of"], UNIT_SYSTEMS[joint["units"]]
+    called = compared_name(joint, of["path"])
+    kind = compared_kind(of["path"])
+    path = re.sub(r"^steps\.all\.", "steps.1.", of["path"]) if len(joint["steps"]) == 1 else of["path"]  # "step 1: 45 mm long" of a joint of one step
+    names = [" ".join(part for part in (f"{value['value']:g}", value["unit"] or (unit[kind][1] if kind in unit else ""), called) if part) for value in of["values"]]
+    return {key: kept for key, kept in change.items() if key != "of"} | {"cases": [{"name": name, "stated": [{**value, "path": path}]} for value, name in zip(of["values"], names, strict=True)]}
+
+
 def _compare_line(change: dict[str, Any], joint: dict[str, Any]) -> str:
     """The comparison as its step shows it, worked once here so one the engine refuses is no plan: "Compare the overlap at 20, 30, 40 and 60 mm",
     and the joint's own value, where it is none of them, apart."""
@@ -731,6 +754,18 @@ def _compare_line(change: dict[str, Any], joint: dict[str, Any]) -> str:
         return f"Compare the {found['name']} at {', '.join(values[:-1])} and {values[-1]}{' ' if found['unit'] else ''}{found['unit']}, beside the joint's own {present:.6g}{' ' if found['unit'] else ''}{found['unit']}"
     about = "" if found["stated"] else ", values about its own"
     return f"Compare the {found['name']} at {', '.join(values[:-1])} and {values[-1]}{' ' if found['unit'] else ''}{found['unit']}{about}"
+
+
+def _range_of(stated: Any) -> Any:
+    """A range's two ends as the entries of one path: the description's own words for a range of the bondline's thickness (bondline.from and bondline.to) say the
+    same, and a first end written with no unit ("0.1 to 0.5 mm") has the second's (ADR-0238 amendment 1)."""
+    if not isinstance(stated, list) or len(stated) != 2 or not all(isinstance(entry, dict) for entry in stated):
+        return stated
+    ends = sorted(stated, key=lambda entry: entry.get("path") == "bondline.to") if {entry.get("path") for entry in stated} == {"bondline.from", "bondline.to"} else None
+    first, last = ends or stated
+    if ends:
+        first, last = ({**entry, "path": "adhesives.all.thickness"} for entry in ends)
+    return [first if str(first.get("unit") or "").strip() else {**first, "unit": last.get("unit")}, last]
 
 
 def _cased(args: dict[str, Any], sentence: str) -> tuple[dict[str, Any], list[str]]:
@@ -747,7 +782,7 @@ def _cased(args: dict[str, Any], sentence: str) -> tuple[dict[str, Any], list[st
         reasons += [f"its case {number}: {reason}" for reason in wrong]
         name = str(case.get("name") or "").strip()
         cases.append({"name": _name_only(name) if name and name_written(name, sentence) else None, "stated": entries})
-    against, stated = None, args.get("stated") or []
+    against, stated = None, _range_of(args.get("stated") or [])
     if stated:
         ends, wrong = _stated(stated, sentence)
         paths = {entry["path"] for entry in ends}
@@ -1005,7 +1040,8 @@ def check_joint_plan(raw: dict[str, Any], sentence: str, joint: dict[str, Any]) 
             for reason in reasons:
                 refuse(reason)
             if not reasons:
-                planned.append((index, tool, (args["question"].strip(), found), quote))
+                several = _each_worked(found) if Parts([], sentence).along(quote) else None
+                planned.append((index, "cases" if several else tool, (args["question"].strip(), several or found), quote))
             continue
         if tool == "cases":
             reason = _question_reason(args.get("question"), sentence)
@@ -1069,8 +1105,9 @@ def check_joint_plan(raw: dict[str, Any], sentence: str, joint: dict[str, Any]) 
         if not reasons:
             planned.append((index, tool, {"action": "describe", "stated": _own_units(entries, whole), "whole": whole}, quote))
 
+    parts = Parts([steps[index - 1] | {"tool": tool} for index, tool, _, _ in planned], sentence)  # a comparison worked as joints side by side is read as that
     planned.sort(key=lambda step: step[1] != "describe")  # described first, whatever formula was written before it
-    left = None if out.reasons else asked_unplanned(sentence, quotes_of(steps), out.unread, _taken(steps), parts=True)  # as a coupon's (ADR-0144 amendment 31)
+    left = None if out.reasons else asked_unplanned(sentence, quotes_of(steps), out.unread, _taken(steps), parts=True, given=parts.given)  # as a coupon's (ADR-0144 amendment 31)
     if left:
         out.reasons.append(left)
     if len(planned) > MAX_STEPS:
@@ -1107,6 +1144,8 @@ def check_joint_plan(raw: dict[str, Any], sentence: str, joint: dict[str, Any]) 
         if tool in ("compare", "cases"):
             if tool == "cases":
                 typed = (typed[0], typed[1] | {"cases": _plies_carried(typed[1]["cases"], described)})
+                if "of" in typed[1]:
+                    typed = (typed[0], _named_by_value(typed[1], stands))
             try:
                 line = (_compare_line if tool == "compare" else _cases_line)(typed[1], stands)
             except REFUSALS as exc:
@@ -1154,7 +1193,7 @@ def check_joint_plan(raw: dict[str, Any], sentence: str, joint: dict[str, Any]) 
     for n, step in enumerate(kept, start=1):
         step["n"] = n
     out.steps = kept
-    out.unread = [left for left in out.unread if not _asks_units_held(left["quote"], stands.get("units"))]
+    out.unread = [left for left in out.unread if not _asks_units_held(left["quote"], stands.get("units")) and not parts.met(left["quote"])]
     return out
 
 
@@ -1198,7 +1237,7 @@ def _with_the_first_compared(joint: dict[str, Any] | None, typed: dict[str, Any]
     kinds = {(path.partition(".")[0], path.rpartition(".")[2]) for entry in typed["stated"] if (path := str(entry["path"]))}
     first: dict[str, dict[str, Any]] = {}
     for _, tool, asked, _ in planned:
-        over = (asked[1]["path"], asked[1]["values"]) if tool == "compare" else (asked[1]["against"]["path"], [asked[1]["against"]["from"]]) if tool == "cases" and asked[1]["against"] else (None, [])
+        over = (asked[1]["path"], asked[1]["values"]) if tool == "compare" else (asked[1]["of"]["path"], asked[1]["of"]["values"]) if tool == "cases" and "of" in asked[1] else (asked[1]["against"]["path"], [asked[1]["against"]["from"]]) if tool == "cases" and asked[1]["against"] else (None, [])
         if over[0] and over[1] and (over[0].partition(".")[0], over[0].rpartition(".")[2]) not in kinds:
             first.setdefault(over[0], {"path": over[0], **over[1][0]})
     stated = _one_overlap([*typed["stated"], *first.values()], [] if typed["whole"] else (joint or {}).get("steps") or [], sentence)

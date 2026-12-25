@@ -736,6 +736,85 @@ def test_the_joint_alone_is_worked_over_a_range():
     assert "worked over a range" in " ".join(checked(plan(step("cases", asked, question=asked, asks="limit", cases=[{"name": None, "stated": []}])), asked).reasons)
 
 
+LETTERED = ("Two laps of aluminium, E = 71 GPa, are bonded over 28 mm with 0.18 mm of a paste, G = 850 MPa, 30 MPa in shear, with a plastic shear strain of 0.4. Lap M has two plates of 4 mm. "
+            "Lap N has an outer plate of 6 mm. Find what each lap carries.\n(a) What load does each lap fail at?\n(b) Plot the shear stress along the overlap in each.\n"
+            "(c) What is the ratio of the two failure loads?")
+LAP_M = [said("adherends.load_in.modulus", "71", "GPa"), said("adherends.load_out.modulus", "71", "GPa"), said("steps.1.length", "28", "mm"), said("steps.1.load_in_thickness", "4", "mm"),
+         said("steps.1.load_out_thickness", "4", "mm"), said("adhesives.1.thickness", "0.18", "mm"), said("adhesives.1.shear_modulus", "850", "MPa"), said("adhesives.1.shear_strength", "30", "MPa"),
+         said("adhesives.1.plastic_strain", "0.4")]
+LAPS = [{"name": "Lap M", "stated": []}, {"name": "Lap N", "stated": [said("steps.1.load_out_thickness", "6", "mm")]}]
+FIRST = "What load does each lap fail at?"
+
+
+def lettered(more: str = "", *steps, asks: str = "whole", stated: tuple = (), unread=()):
+    return checked(plan(step("describe", LETTERED.split(" Find")[0], stated=LAP_M, whole=True), step("cases", FIRST, question=FIRST, asks=asks, cases=LAPS, stated=list(stated)), *steps, unread=unread),
+                   LETTERED + more, {})
+
+
+def test_joints_side_by_side_take_every_part_that_asks_for_what_they_show():
+    out = lettered()  # the load in (a), its plot in (b), the ratio of the two in (c), and the words before (a)
+    assert out.ok and [s["tool"] for s in out.steps] == ["describe", "cases"] and not out.unread, out.reasons
+    # what the plan itself lists as not read, and its step draws, is not said to be missing from the answer
+    drawn = {"quote": "Plot the shear stress along the overlap in each", "reason": "not_offered"}
+    assert not lettered("", step("cases", "What is the ratio of the two failure loads?", question=FIRST, asks="failure", cases=LAPS), unread=[drawn]).unread
+    # another joint, another calculation or a formula is still a part of its own
+    for part in ("(d) Find the load each lap fails at with an overlap of 44 mm.", "(d) Find the load each lap fails at if the paste is made softer.", "(d) Find the peel stress at the ends of each lap.",
+                 "(d) Find a formula for the shear stress in each lap.", "(d) Plot the shear stress in each lap at failure."):
+        assert "leaves out words that ask for a step" in " ".join(lettered("\n" + part).reasons), part
+
+
+def test_joints_side_by_side_are_drawn_at_one_load_and_a_part_that_names_another_is_its_own():
+    failed = "\n(d) Plot the shear stress in each lap at failure."
+    assert not lettered(failed, asks="failure").reasons, "asked what they fail at, they are drawn there"
+    for part in ("(d) Plot the shear stress in each lap at its elastic limit.", "(d) Plot the load each plate carries along the overlap."):
+        assert "leaves out words that ask for a step" in " ".join(lettered("\n" + part, asks="failure").reasons), part
+        assert not lettered("\n" + part).reasons, part
+
+
+def test_joints_worked_over_a_range_do_not_draw_how_each_runs_along_its_bond():
+    ends = (said("adhesives.1.thickness", "0.1", "mm"), said("adhesives.1.thickness", "0.5", "mm"))
+    told = "\n(d) Work each with the paste from 0.1 mm to 0.5 mm."
+    out = lettered(told, stated=ends)
+    assert "Plot the shear stress along the overlap in each" in " ".join(out.reasons), "its graph is against the paste's thickness"
+
+
+def test_the_most_a_longer_bond_carries_is_part_of_the_load_it_fails_at():
+    quote = {"quote": "Compare the load with the simplified solution for a long overlap (tanh = 1)", "reason": "not_offered"}
+    asked = f"{LETTERED.split(' Find')[0]} What load does lap M fail at? {quote['quote']}."
+    one = plan(step("describe", LETTERED.split(" Find")[0], stated=LAP_M, whole=True), step("answer", "What load does lap M fail at?", question="What load does lap M fail at?", asks="failure"), unread=[quote])
+    out = checked(one, asked, {})
+    assert out.ok and not out.unread, out.reasons or out.unread
+    limit = plan(one["steps"][0], one["steps"][1] | {"args": one["steps"][1]["args"] | {"asks": "limit"}}, unread=[quote])
+    assert [u["quote"] for u in checked(limit, asked, {}).unread] == [quote["quote"]], "an answer that does not hold it leaves it out"
+
+
+def test_a_comparison_whose_part_asks_for_each_profile_is_joints_side_by_side():
+    told = LETTERED.split(" Lap N")[0]
+    asked = "Work it for overlaps of 18, 28 and 40 mm: what load does each fail at, and how long is the plastic zone?"
+    compares = step("compare", asked, question=asked, asks="failure", stated=[said("steps.all.length", value, "mm") for value in ("18", "28", "40")])
+    described = step("describe", told, stated=LAP_M, whole=True)
+    out = checked(plan(described, compares), f"{told} {asked}", {})
+    assert out.ok, out.reasons
+    assert out.steps[1]["tool"] == "cases" and [case["name"] for case in out.steps[1]["change"]["cases"]] == ["18 mm overlap", "28 mm overlap", "40 mm overlap"]
+    assert out.steps[1]["change"]["cases"][2]["stated"] == [{"path": "steps.1.length", "value": 40.0, "unit": "mm"}] and out.steps[1]["change"]["asks"] == "failure"
+    # with no such words it is the comparison it was, and so is one of more values than stand side by side
+    plain = "What load does it fail at for overlaps of 18, 28 and 40 mm?"
+    assert checked(plan(described, compares | {"quote": plain} | {"args": compares["args"] | {"question": plain}}), f"{told} {plain}", {}).steps[1]["tool"] == "compare"
+    many = "For overlaps of 18, 22, 28, 34 and 40 mm, how long is the plastic zone?"
+    five = step("compare", many, question=many, asks="failure", stated=[said("steps.all.length", value, "mm") for value in ("18", "22", "28", "34", "40")])
+    assert checked(plan(described, five), f"{told} {many}", {}).steps[1]["tool"] == "compare"
+
+
+def test_a_range_of_the_paste_said_as_the_descriptions_own_is_the_cases_range():
+    asked = "What load does each lap stay elastic to with the paste from 0.1 to 0.5 mm?"
+    words = LETTERED.split(" Find")[0] + " " + asked
+    made = plan(step("describe", LETTERED.split(" Find")[0], stated=LAP_M, whole=True),
+                step("cases", asked, question=asked, asks="limit", cases=LAPS, stated=[said("bondline.from", "0.1"), said("bondline.to", "0.5", "mm")]))
+    out = checked(made, words, {})
+    assert out.ok, out.reasons
+    assert out.steps[1]["change"]["against"] == {"path": "adhesives.all.thickness", "from": {"value": 0.1, "unit": "mm"}, "to": {"value": 0.5, "unit": "mm"}}
+
+
 DESIGN_ASK = "The paste takes a plastic shear strain of 0.3. What load brings it to its elastic strain and 25% of the plastic one, and what load to a shear strain of 0.2?"
 
 

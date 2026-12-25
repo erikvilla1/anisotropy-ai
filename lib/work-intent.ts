@@ -78,14 +78,20 @@ export function readBolted(text: string): "start" | "about" | null {
   return !QUESTION.test(said) || ASKS_FOR.test(said) ? "start" : "about";
 }
 
+/** The calculation of one bond asked for by its name, or by the name of its two parts, with its numbers (ADR-0238 amendment 1): "work this stepped patch by
+ * the shear lag model, skin E 24 GPa ..." states a bonded joint though it mends something, and there is no shape in it to draw. */
+const BOND_BY_NAME = /\b(?:shear[- ]?lag|volkersen|hart[- ]smith|adherends?)\b/i;
+const statesBond = (said: string): boolean => BOND_BY_NAME.test(said) && statesValues(said) && (saysJoint(said) || saysRepair(said));
+const saysRepair = (said: string): boolean => REPAIR.test(said) || (LAP.test(said) && MENDS.test(said));
+
 /** Whether a message asks to work on a patch repair ("start"), only asks about one ("about"), or names none (null): the same rule as
  * `readIntent`'s, a statement naming the work asks for it and a question does not unless it asks for the work itself. "Repair" said
  * alone or nearly so is a pick. */
 export function readRepair(text: string): "start" | "about" | null {
   const said = text.trim();
-  if (!said || saysBolted(said)) return null;
+  if (!said || saysBolted(said) || statesBond(said)) return null;
   if (words(said) <= 3 && /\brepairs?\b/i.test(said) && !/\?\s*$/.test(said)) return "start";
-  if (!REPAIR.test(said) && !(LAP.test(said) && MENDS.test(said))) return null;
+  if (!saysRepair(said)) return null;
   return !QUESTION.test(said) || ASKS_FOR.test(said) ? "start" : "about";
 }
 
@@ -105,13 +111,16 @@ const BOND_NAMED = /\b(?:adhesives?|glues?|glue[- ]?lines?|bond[- ]?(?:lines?|la
 const saysJoint = (said: string): boolean => JOINT.test(said) || (bondedOver(said) && BOND_NAMED.test(said));
 
 /** Whether a message asks to work on a bonded joint ("start"), only asks about one ("about"), or names none (null), by `readRepair`'s
- * rule. A repair's words win: a stepped or scarf repair is a repair, whatever it joins, and so is a lap said with what it mends. "Joint"
- * said alone is a pick. */
+ * rule. A repair's words win: a stepped or scarf repair is a repair, whatever it joins, and so is a lap said with what it mends, unless its bond is
+ * what the message states to be worked (`statesBond`). "Joint" said alone is a pick. */
 export function readJoint(text: string): "start" | "about" | null {
   const said = text.trim();
-  if (!said || saysBolted(said) || readRepair(said) || MENDS.test(said)) return null;
-  if (/^(a |the )?j(oi|io)nts?[.!]?$/i.test(said)) return "start";
-  if (!saysJoint(said)) return null;
+  if (!said || saysBolted(said)) return null;
+  if (!statesBond(said)) {
+    if (readRepair(said) || MENDS.test(said)) return null;
+    if (/^(a |the )?j(oi|io)nts?[.!]?$/i.test(said)) return "start";
+    if (!saysJoint(said)) return null;
+  }
   return !QUESTION.test(said) || ASKS_FOR.test(said) ? "start" : "about";
 }
 

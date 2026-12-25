@@ -10,7 +10,7 @@ import {
   adherendName, adhesiveName, basisWords, combinedLines, isDouble, wholeSaid, JOINT_IS, JOINT_LEAVES_OUT, JOINT_UNIT_LABELS, loadStated, positionOf, stateLoadSaid, stateOf,
   type JointBasis, type JointReport, type JointState, type JointTable,
 } from "@/lib/joint";
-import type { JointQuestion, JointSaid } from "@/lib/joint-chat";
+import { asksBondlineRatio, type JointQuestion, type JointSaid } from "@/lib/joint-chat";
 import { cardMethod, cardWords, equationsShown, figuresAt, figuresOf, jointWorking, valueRows, type JointDrawn, type JointForm, type JointWorked } from "@/lib/joint-card";
 import { keepUnits } from "@/lib/number-format";
 import { shown, unitText } from "@/lib/repair";
@@ -215,7 +215,7 @@ export function JointAnswerCard({ worked, answers, prose, read = [], old, action
       case "shear": return <CardFigure key={key} title="Shear in the bond" note={under(at, stress)}><BondShear worked={worked} basis={at} /></CardFigure>;
       case "strain": return <CardFigure key={key} title="Shear strain in the bond" note={under(at, "")}><BondShear worked={worked} basis={at} strain /></CardFigure>;
       case "forces": return <CardFigure key={key} title="Load each part carries" note={under(at, force)}><PartForces report={report} basis={at} /></CardFigure>;
-      case "thickness": return <CardFigure key={key} title="Against the bondline's thickness"><ThicknessChart report={report} /></CardFigure>;
+      case "thickness": return <CardFigure key={key} title="Against the bondline's thickness"><ThicknessChart report={report} ratio={answers.some((a) => a.said.asks === "bondline" && asksBondlineRatio(report, a.question))} /></CardFigure>;
       case "transverse": return <CardFigure key={key} title="Shear in the bond over its average" note="the adherends shearing through their thickness, and not"><ThroughShear report={report} /></CardFigure>;
       case "equations": return report.adhesives.map((_, i) => (equationsShown(report, i) ? <CardFigure key={`${key} ${i}`} title={`The equations${report.adhesives.length > 1 ? `, ${adhesiveName(report.adhesives[i], i)}` : ""}`} wide><StepEquations report={report} index={i} /></CardFigure> : null));
       case "envelope": return <CardFigure key={key} title="The two loads together" note={force} wide>{report.adhesives.map((a, i) => (combinedLines(a, report).length ? <EnvelopeChart key={i} answer={a} index={i} report={report} /> : null))}</CardFigure>;
