@@ -1,19 +1,23 @@
 """The day's cap on calls to the model per person, and the weekly counts of what the guards set aside (ADR-0139), against the test
 database. A stub plays the model, as test_model_costs.py does; nothing here calls one."""
 
+import ast
+import dataclasses
 import datetime as dt
 import importlib.util
 import json
+from decimal import Decimal
 from pathlib import Path
 
 import pytest
 from alembic import command
 from fastapi.testclient import TestClient
 from sqlalchemy import inspect, text
+from sqlalchemy.exc import OperationalError
 
-from anisotropy_api import access
-from anisotropy_api.assistant import CHECKED_MODELS, DAILY_LIMIT_REASON, ClaudeAssistant, LimitedAssistant
-from anisotropy_api.main import app
+from anisotropy_api import access, main
+from anisotropy_api.assistant import CHECKED_MODELS, DAILY_LIMIT_REASON, ClaudeAssistant, LimitedAssistant, TemplateAssistant
+from anisotropy_api.main import MODEL_CALLS_HEADER, MODEL_LEFT_HEADER, app
 from anisotropy_api.planner import PLAN_LIMIT_REASON
 from anisotropy_api.records import model_calls_since, record_model_calls
 from anisotropy_api.settings import (ACCESS_AUDIENCE_VARIABLE, ACCESS_TEAM_DOMAIN_VARIABLE, DATABASE_VARIABLE, MODEL_CALLS_PER_DAY_VARIABLE,
@@ -113,14 +117,84 @@ def test_past_the_day_s_cap_a_person_gets_the_template_and_the_reason_and_no_cal
 
 
 @needs_test_database
-def test_a_request_with_no_email_a_service_token_of_ours_is_never_capped(capped, empty_runs):
+def test_a_request_with_no_email_a_service_token_of_ours_is_not_counted_by_a_person_s_cap(capped, empty_runs):
     before = app.state.assistant
     app.state.assistant = ClaudeAssistant("claude-opus-5-5", client=Billing(*[answer(WORDS) for _ in range(3)]))
     try:
         writers = [capped.post("/v1/laminates/solve", json=homework(), headers={access.HEADER: service_token()}).json()["writer"] for _ in range(3)]
     finally:
         app.state.assistant = before
-    assert writers == ["anthropic"] * 3  # the site check keeps a budget of its own (ADR-0138)
+    assert writers == ["anthropic"] * 3  # the site check has the month's dollars of our own checks instead (ADR-0138 amendment 7)
+
+
+def _solved(client, **headers) -> str:
+    answered = client.post("/v1/laminates/solve", json=homework(), headers=headers)
+    assert answered.status_code == 200, answered.text
+    return answered.json()["writer"]
+
+
+@needs_test_database
+def test_our_own_checks_stop_at_the_month_s_dollars_on_the_site_itself_and_no_person_does(capped, empty_runs, monkeypatch):
+    """Whatever route a check's page calls: every call to the model passes this one place (ADR-0138 amendment 7)."""
+    monkeypatch.setattr(app.state, "settings", dataclasses.replace(app.state.settings, checks_model_usd_per_month=Decimal("0.05")))
+    now = dt.datetime.now(dt.timezone.utc)
+    last_month = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0) - dt.timedelta(seconds=1)
+    record_model_calls(empty_runs, [_call(answered_at=last_month, cost_usd=Decimal("9"))], actor="test", user_email=None, run_id=None)
+    record_model_calls(empty_runs, [_call(answered_at=now, cost_usd=Decimal("9"))], actor="browser", user_email=OTHER, run_id=None)
+    record_model_calls(empty_runs, [_call(answered_at=now, cost_usd=Decimal("9"))], actor="check", user_email=None, run_id=None, source="check")
+    check, person = {access.HEADER: service_token()}, {access.HEADER: token(email=EMAIL)}
+    left = lambda headers: capped.get("/v1/workspace/assistant", headers=headers).headers.get(MODEL_LEFT_HEADER)
+    client = Billing(*[answer(WORDS) for _ in range(3)])  # two for the check at $0.03, one for the engineer
+    monkeypatch.setattr(app.state, "assistant", ClaudeAssistant("claude-opus-5-5", client=client))
+    assert left(check) == "0.050000"  # neither last month's call, a customer's, nor an answer check's is counted
+    assert [_solved(capped, **check) for _ in range(3)] == ["anthropic", "anthropic", "template"]
+    assert left(check) == "0.000000"
+    assert _solved(capped, **person) == "anthropic" and left(person) is None  # a customer is neither stopped nor told
+    assert client.responses == []
+
+
+@needs_test_database
+def test_a_call_with_no_price_counts_on_the_high_side_and_a_sum_that_cannot_be_read_leaves_nothing(capped, empty_runs, monkeypatch):
+    monkeypatch.setattr(app.state, "settings", dataclasses.replace(app.state.settings, checks_model_usd_per_month=Decimal("0.05")))
+    now = dt.datetime.now(dt.timezone.utc)
+    record_model_calls(empty_runs, [_call(answered_at=now, cost_usd=None)], actor="test", user_email=None, run_id=None)
+    monkeypatch.setattr(app.state, "assistant", ClaudeAssistant("claude-opus-5-5", client=Billing()))
+    check = {access.HEADER: service_token()}
+    assert capped.get("/v1/workspace/assistant", headers=check).headers[MODEL_LEFT_HEADER] == "0.010000"
+
+    def unread(*_):
+        raise OperationalError("SELECT", {}, Exception("the database is away"))
+    monkeypatch.setattr(main, "checks_model_spent", unread)
+    assert capped.get("/v1/workspace/assistant", headers=check).headers[MODEL_LEFT_HEADER] == "0.000000"
+    assert _solved(capped, **check) == "template"  # nothing asked: the stub has no answer to give
+
+
+@needs_test_database
+def test_a_request_that_asks_for_no_model_gets_none_and_nothing_a_request_says_turns_one_on(capped, empty_runs, monkeypatch):
+    client = Billing(answer(WORDS))
+    monkeypatch.setattr(app.state, "assistant", ClaudeAssistant("claude-opus-5-5", client=client))
+    for who in ({access.HEADER: service_token()}, {access.HEADER: token(email=EMAIL)}):
+        assert _solved(capped, **who, **{MODEL_CALLS_HEADER: "off"}) == "template"
+    assert len(client.responses) == 1  # nothing was asked
+    assert _solved(capped, **{access.HEADER: service_token(), MODEL_CALLS_HEADER: "on"}) == "anthropic"
+    monkeypatch.setattr(app.state, "assistant", TemplateAssistant())
+    assert _solved(capped, **{access.HEADER: service_token(), MODEL_CALLS_HEADER: "on"}) == "template"
+
+
+def test_every_call_to_the_model_a_request_makes_passes_the_one_place_that_limits_it():
+    """A route that took the model from the application itself would pass by the caps and the "off" header, as the site check's first
+    budget was passed by (ADR-0138 amendment 7). Only the place that limits it, the start of the API and the page's question of whether a
+    model is there may name it."""
+    source = (ROOT / "api" / "src" / "anisotropy_api" / "main.py").read_text(encoding="utf-8")
+    tree = ast.parse(source)
+    names = set()
+    for function in (node for node in ast.walk(tree) if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))):
+        for node in ast.walk(function):
+            direct = isinstance(node, ast.Attribute) and node.attr == "assistant" and ast.unparse(node.value).endswith("app.state")
+            fetched = isinstance(node, ast.Call) and ast.unparse(node.func) == "getattr" and len(node.args) > 1 and ast.unparse(node.args[1]) == "'assistant'"
+            if direct or fetched:
+                names.add(function.name)
+    assert names == {"lifespan", "_assistant", "workspace_assistant"}
 
 
 @needs_test_database

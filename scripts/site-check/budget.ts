@@ -30,7 +30,21 @@ export function monthSpent(ledger: readonly Entry[], now: Date): number {
   return ledger.filter((e) => e.at.slice(0, 7) === month).reduce((sum, e) => sum + e.site + e.judge, 0);
 }
 
-/** A run's spending: what the site's model has cost so far, measured from each answer, against the run's cap. */
+/** What an answer of the site says it spent, by any route: its cost header, or nothing when it has none (the API writes one whenever a
+ * request with no signed-in email called the model, api/main.py). A reader's route that answers without one is counted at the first guess. */
+export function answerCost(header: string | undefined | null, reader: boolean): { dollars: number; calls: number } {
+  return header || reader ? headerCost(header, 1) : { dollars: 0, calls: 0 };
+}
+
+/** What the site says our own checks may still spend on its model this month (`X-Anisotropy-Model-Left`, ADR-0138 amendment 7), or null
+ * when it does not say (a site with no limit set). A header that cannot be read leaves nothing. */
+export function modelLeft(header: string | undefined | null): number | null {
+  if (header === undefined || header === null) return null;
+  return /^\s*\d+(\.\d+)?\s*$/.test(header) ? Number(header) : 0;
+}
+
+/** A run's spending: what the site's model has cost so far, measured from every answer of the site, whatever asked for it, against the
+ * run's cap. */
 export class Budget {
   site = 0;
   questions = 0;
@@ -48,13 +62,17 @@ export class Budget {
     return this.site + this.next + this.judging * JUDGE_EACH <= this.cap;
   }
 
-  /** A question's measured cost. */
-  add(dollars: number): void {
+  /** What an answer of the site cost, as it comes: a question's, a page's being set up, or one that came late. */
+  spend(dollars: number): void {
     this.site += dollars;
+  }
+
+  /** One more question the site's model was asked for. */
+  asked(): void {
     this.questions += 1;
   }
 
-  /** What is left for the judge. */
+  /** What is left, for the site's model and the judge. */
   get left(): number {
     return Math.max(0, this.cap - this.site);
   }

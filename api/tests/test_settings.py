@@ -285,6 +285,28 @@ def test_a_cap_on_calls_with_records_off_is_refused_not_ignored():
         load_settings({**OFF, MODEL_CALLS_PER_DAY_VARIABLE: "100"})
 
 
+from decimal import Decimal
+
+from anisotropy_api.settings import CHECKS_MODEL_USD_VARIABLE
+
+
+def test_our_own_checks_have_no_monthly_limit_unless_one_is_set_in_dollars():
+    assert load_settings(ON).checks_model_usd_per_month is None and load_settings(OFF).checks_model_usd_per_month is None
+    assert load_settings({**ON, CHECKS_MODEL_USD_VARIABLE: " 5 "}).checks_model_usd_per_month == Decimal(5)
+    assert load_settings({**ON, CHECKS_MODEL_USD_VARIABLE: "0"}).checks_model_usd_per_month == Decimal(0)  # none at all is a limit too
+
+
+@pytest.mark.parametrize("value", ["-1", "five", "1e3", "2.505", "$5", "nan"])
+def test_a_monthly_limit_that_is_not_dollars_is_refused(value):
+    with pytest.raises(RuntimeError, match=CHECKS_MODEL_USD_VARIABLE):
+        load_settings({**ON, CHECKS_MODEL_USD_VARIABLE: value})
+
+
+def test_a_monthly_limit_with_records_off_is_refused_not_ignored():
+    with pytest.raises(RuntimeError, match="needs run records on"):
+        load_settings({**OFF, CHECKS_MODEL_USD_VARIABLE: "5"})
+
+
 # ------------------------------------------------------------------------------- the job queue (ADR-0056 amendment 3)
 
 from anisotropy_api.settings import JOB_ROLE_VARIABLE
