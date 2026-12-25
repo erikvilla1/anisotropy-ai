@@ -112,6 +112,7 @@ ENOUGH = 0.95  # a step is long enough when the hand calculation's elastic limit
 MOST_STEPS = 20  # steps of a suggested patch: thicker damage is cut two plies or more to a step
 PATCH_ROOM = 0.9  # a suggested patch reaches this share of the way to the nearest edge, hole or joint at most
 
+SWALLOWED_MM = 1e-3  # a hole drawn at the damage's own size is the damage: its size in the file is a rounded one
 MOST_ELEMENTS = 30_000  # the part's own mesh, a hosted solve's ceiling for 8 plies (`part_job.MOST_ELEMENTS`)
 AROUND = {"undamaged": 32, "damaged": 64, "repaired": 32}  # elements round the place (64 against 32 moves the adhesive's peak 0.2 %)
 FIRST_ROW_MM = 0.4  # the first row of elements at each end of a step, where the adhesive's shear peaks
@@ -323,6 +324,20 @@ def read_patch(patch, damage: Damage, load_direction: float, room_mm: float) -> 
         given.why["cut_from"] = (f"the damage is on {_side_words(damage.side)}" if not damage.through
                                  else "the damage goes through the wall, so either side will do: say which side can be reached")
     return suggested_patch(given, damage, steps, per, length, across, load_direction, room_mm)
+
+
+def read_asked(asked, setup: dict, part_map: dict) -> tuple[Damage, Patch | None]:
+    """What is asked of a damaged part, {"damage", "patch"?, "repaired"?}, read without meshing or solving anything, as the job reads
+    it: the damage and, unless `repaired` is false, the patch with what is stated of it (its suggested values stand on the load at the
+    damage and on the room round it, which only the solve finds, so they are not the job's own yet)."""
+    asked = _object(asked, "What is asked of a damaged part", ("damage",), ("patch", "repaired"))
+    repaired = asked.get("repaired", True)
+    if not isinstance(repaired, bool):
+        raise DamagedPartRefused("repaired is true or false: whether the part is worked with a patch too")
+    if not repaired and "patch" in asked:
+        raise DamagedPartRefused("The request states a patch and asks for no repair: leave one of them out")
+    damage = read_damage(asked["damage"], setup, part_map)
+    return damage, read_patch(asked.get("patch"), damage, 0.0, math.inf) if repaired else None
 
 
 def read_adhesive(value) -> tuple[dict, dict[str, str]]:
@@ -981,7 +996,7 @@ def work_damage(step_path: Path | str, part_map: dict, setup: dict, damage: dict
                 on_stage: Callable[[str, str | None], None] | None = None) -> tuple[dict, dict[str, State]]:
     """The damaged part's answer (`anisotropy.damaged-part.v1`, see the module) and its states as solved, for what the page draws.
     `patch` holds what the engineer states of the patch, the rest suggested; with `repaired` False only the undamaged and the damaged
-    part are worked. `on_stage` is told each stage (`check`, `mesh`, `undamaged`, `damaged`, `patch`, `repaired`) as it begins. Raises
+    part are worked, and where no patch can be cut there the answer holds them with `no_patch`, the sentence that says why. `on_stage` is told each stage (`check`, `mesh`, `undamaged`, `damaged`, `patch`, `repaired`) as it begins. Raises
     `DamagedPartRefused` (a `part_solve.PartSolveRefused`) in a plain sentence."""
     began = time.monotonic()
     tell = on_stage or (lambda _stage, _step: None)
@@ -989,9 +1004,7 @@ def work_damage(step_path: Path | str, part_map: dict, setup: dict, damage: dict
     step_path = Path(step_path)
     surface_walls(part_map)
     setup_ready(part_map, setup)
-    read = read_damage(damage, setup, part_map)
-    if repaired:  # what is stated of the patch is read before anything is solved
-        read_patch(patch, read, 0.0, math.inf)
+    read, _ = read_asked({"damage": damage, "repaired": repaired, **({} if patch is None else {"patch": patch})}, setup, part_map)
     d0 = POINT_DISTANCE_MM if point_distance_mm is None else _positive(point_distance_mm, "The distance from a hole's edge")
     if not POINT_DISTANCE_RANGE[0] <= d0 <= POINT_DISTANCE_RANGE[1]:
         raise DamagedPartRefused(f"The distance from a hole's edge the fibres are read at is from {POINT_DISTANCE_RANGE[0]:g} to "
@@ -1003,7 +1016,7 @@ def work_damage(step_path: Path | str, part_map: dict, setup: dict, damage: dict
     normal /= np.linalg.norm(normal)
     # Holes the damage swallows are gone with it; every other line of the wall must lie clear of it.
     swallowed = tuple(h["id"] for h in wall.get("holes") or []
-                      if np.linalg.norm(np.subtract(h["centre_mm"], read.at_mm)) + _hole_reach(h) <= read.diameter_mm / 2)
+                      if np.linalg.norm(np.subtract(h["centre_mm"], read.at_mm)) + _hole_reach(h) <= read.diameter_mm / 2 + SWALLOWED_MM)
     used = {ident for support in stated.supports for w, ident in support.on if w == read.wall}
     used |= {ident for load in stated.loads if load.kind in ("edge force", "edge moment") for w, ident in load.on if w == read.wall}
     if set(swallowed) & used:
@@ -1063,15 +1076,20 @@ def work_damage(step_path: Path | str, part_map: dict, setup: dict, damage: dict
     tell("damaged", None)
     model, radius = circle(beside, "damaged")
     states["damaged"] = solve_state("damaged", model, stated, part_map, read, None, spot, normal, radius, d0, matrix)
-    chosen = None
+    chosen, no_patch = None, None
     if repaired:
         tell("patch", None)
-        chosen = read_patch(patch, read, there.direction, room)
-        reach = chosen.reach_mm(read)
-        model, radius = circle(reach, "repaired")
+        try:
+            chosen = read_patch(patch, read, there.direction, room)
+        except DamagedPartRefused as refused:  # what the damaged part carries stands on its own, whatever patch fits
+            no_patch = str(refused)
+    if chosen is not None:
+        model, radius = circle(chosen.reach_mm(read), "repaired")
         tell("repaired", None)
         states["repaired"] = solve_state("repaired", model, stated, part_map, read, chosen, spot, normal, radius, d0, matrix)
     answer = answer_of(states, read, chosen, stated, spot, there, matrix, d0, room)
+    if no_patch is not None:
+        answer["no_patch"] = no_patch
     answer["seconds"] = round(time.monotonic() - began, 1)
     return answer, states
 
@@ -1147,10 +1165,11 @@ def answer_of(states: dict[str, State], damage: Damage, patch: Patch | None, sta
         if state.glue is not None:
             row["adhesive"] = limit(state.glue)
         rows.append(row)
-    whole = states["undamaged"].carries["factor"]
+    whole = states["undamaged"].carries.get("factor")
     for row in rows:
-        if whole and row["carries"]["factor"]:
-            row["of_undamaged"] = _round(row["carries"]["factor"] / whole)
+        carried = states[row["is"]].carries.get("factor")
+        if whole and carried and math.isfinite(whole) and math.isfinite(carried):
+            row["of_undamaged"] = _round(carried / whole)
     out = {"schema": SCHEMA, "state": "worked", "damage": {**damage.said(), "at_mm": _mm_point(spot), "nearest_line_mm": _round(room_mm)},
            "loads": loads, "at_damage": {unit: _round(size), "sense": "bending" if there.bending else "tension" if there.size > 0 else "compression",
                                          "direction_degrees": _round(there.direction), "strain": _round(abs(there.strain))},

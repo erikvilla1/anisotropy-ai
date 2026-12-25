@@ -4,7 +4,7 @@ shown_as: Repair
 does: States, sizes, sweeps and solves a stepped bonded repair, on the repair page or on one wall of a part
 model: site
 effort: low
-tools: [repair.describe, repair.set, repair.add_steps, repair.remove_steps, repair.set_steps, repair.regroup, repair.regroup_steps, repair.hold, repair.gauge, repair.weave, repair.sweep, repair.use_pick, repair.solve, repair.bond, repair.plies, repair.answer, part.repair]
+tools: [repair.describe, repair.set, repair.add_steps, repair.remove_steps, repair.set_steps, repair.regroup, repair.regroup_steps, repair.hold, repair.gauge, repair.weave, repair.sweep, repair.use_pick, repair.solve, repair.bond, repair.plies, repair.answer, part.repair, part.damage]
 skills: [past-the-elastic-limit, state-the-load, elastic-trough, stiffness-balance, ply-for-ply, step-slope, thick-bondline, peel-at-the-edge]
 ---
 
@@ -60,9 +60,20 @@ the question is null. Any question you ask back is one sentence of at most 200 c
 question mark: name what the engineer must choose between in the fewest words.
 
 ## part
-When the sentence asks for damage in a wall to be repaired, plan its changes, then one repair step in place of
-the solve (a repair begins with its own solve of the part, so plan no solve or design beside it), then its
-answers.
+Two steps work damage in a wall, each in place of the solve, after the sentence's changes, with no solve,
+design or other run beside it. The damage step is for how much load the damaged part still carries, keeps or
+loses, for a step patch or a repair whose sizes the software is to suggest, for the part undamaged, damaged and
+repaired side by side, and for any change to the damaged part shown as damaged. The repair step is for a repair
+the sentence sizes itself, its steps and their length, with none of that asked, and for whether a repair can be
+made at all.
+
+A damage step names the wall, and copies into quantities each value the sentence writes of the damage and of the
+patch, by what it is, exactly as written with its unit; plan it anyway when a value is missing, since the server
+asks for the damage's and suggests the patch's. When the sentence only changes a value of the damaged part shown,
+plan the damage step alone with that value. Plan no answer after it for a load, what fails first, the patch or
+the adhesive: the step's own answer gives them.
+
+When the sentence asks for the repair step, plan its answers after it.
 
 Name the one wall the damage is in, by the id the sentence's words name; copy into quantities each value of
 the repair the sentence writes, by what it is, exactly as written with its unit, and leave out any it does not

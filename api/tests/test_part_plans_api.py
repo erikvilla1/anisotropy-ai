@@ -460,7 +460,7 @@ def test_a_repair_on_the_wing_as_the_page_holds_it_is_checked_at_approval_and_re
     named = client.post(f"{PART_PLANS}/{plan_id}/steps/2", json={"state": "done"})
     assert named.status_code == 422 and named.json()["detail"] == "A report of the repair names the part-repair job it was carried by."
     wrong = client.post(f"{PART_PLANS}/{plan_id}/steps/1", json={"state": "done", "job": repair_job()})
-    assert wrong.status_code == 422 and wrong.json()["detail"] == "Only the solve, the design or the repair names its job; step 1 is none of them."
+    assert wrong.status_code == 422 and wrong.json()["detail"] == "Only the solve, the design, the repair or the damaged part names its job; step 1 is none of them."
     job = repair_job("running")
     assert client.post(f"{PART_PLANS}/{plan_id}/steps/2", json={"state": "running", "job": job}).status_code == 200
     early = client.post(f"{PART_PLANS}/{plan_id}/steps/2", json={"state": "done", "job": job})

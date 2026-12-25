@@ -33,6 +33,7 @@ from anisotropy_fea.damaged_part import (
     held_by_matrix,
     load_carried,
     read_adhesive,
+    read_asked,
     read_damage,
     read_patch,
     state_field,
@@ -405,6 +406,26 @@ def test_damage_at_an_edge_at_a_hole_or_off_the_wall_is_refused(worked, asked, w
     path, part_map, setup, *_ = worked
     with pytest.raises(PartSolveRefused, match=words):
         work_damage(path, part_map, setup, asked)
+
+
+@needs_gmsh
+def test_where_no_patch_fits_the_damaged_part_is_still_answered_with_why(worked):
+    path, part_map, setup, *_ = worked
+    answer, states = work_damage(path, part_map, setup, damage((22, 100), 30))
+    assert [r["is"] for r in answer["states"]] == ["undamaged", "damaged"] and "patch" not in answer and set(states) == {"undamaged", "damaged"}
+    assert "does not fit" in answer["no_patch"] and row(answer, "damaged")["carries"]["factor"] > 0
+
+
+def test_what_is_asked_is_read_before_anything_is_solved(flat):
+    _, part_map, setup = flat
+    asked = damage((100, 100), 20)
+    read, patch = read_asked({"damage": asked, "patch": {"steps": 2}}, setup, part_map)
+    assert read.diameter_mm == 20 and patch.steps == 2
+    assert read_asked({"damage": asked, "repaired": False}, setup, part_map)[1] is None
+    with pytest.raises(DamagedPartRefused, match="leave one of them out"):
+        read_asked({"damage": asked, "patch": {"steps": 2}, "repaired": False}, setup, part_map)
+    with pytest.raises(DamagedPartRefused, match="true or false"):
+        read_asked({"damage": asked, "repaired": "no"}, setup, part_map)
 
 
 @needs_gmsh

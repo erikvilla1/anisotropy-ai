@@ -138,7 +138,8 @@ PART_INPUTS = (PART_REQUEST, PART_STEP)
 PART_FORGOTTEN = (*PART_INPUTS, PART_EARLY)  # what goes from the store as a part's run ends: its inputs and its early answer
 PART_DESIGN = "part_design"  # the kind of a part's layup design (ADR-0174): a part's job like its solve, its design beside the map and setup
 PART_REPAIR = "part_repair"  # the kind of a repair on a wall of a part (ADR-0176): a part's job like its solve, its repair beside the map and setup
-PART_KINDS = (PART_SOLVE, PART_DESIGN, PART_REPAIR)  # the jobs that open someone else's STEP file, from files beside their rows
+PART_DAMAGE = "part_damage"  # the kind of a damaged part and its patch (ADR-0237): what is asked of it goes beside the map and setup
+PART_KINDS = (PART_SOLVE, PART_DESIGN, PART_REPAIR, PART_DAMAGE)  # the jobs that open someone else's STEP file, from files beside their rows
 # What a part's solve reads beside the names a STEP file's reader is given (`live.step_environment`, ADR-0147): where CalculiX is and the
 # memory of the machine it solves on. It opens someone else's STEP file, so it is given those and nothing else of this process: no database
 # address, no model key, no store key, no proxy (ADR-0170 amendment 1). A name is added here only when the solve cannot run without it,
@@ -307,6 +308,13 @@ def part_repair_command() -> list[str] | None:
     return None if uv is None else [uv, "run", "--project", str(FEA), "--extra", "mesh", "python", "-m", "anisotropy_fea.part_repair"]
 
 
+def part_damage_command() -> list[str] | None:
+    """`uv run --project fea --extra mesh python -m anisotropy_fea.damaged_part`, a damaged part as a job (ADR-0237), or None when uv is
+    not on PATH. It needs Gmsh to mesh the part; its solves are our own shell's."""
+    uv = shutil.which("uv")
+    return None if uv is None else [uv, "run", "--project", str(FEA), "--extra", "mesh", "python", "-m", "anisotropy_fea.damaged_part"]
+
+
 def repair_shape_command() -> list[str] | None:
     """`uv run --project fea --extra mesh python -m anisotropy_fea.repair_shape`, a repair's STEP file and the table of its solids
     (ADR-0131, ADR-0135); None when uv is not on PATH."""
@@ -348,15 +356,20 @@ def is_part_repair(job: "Job") -> bool:
     return (job.inputs or {}).get("kind") == PART_REPAIR
 
 
+def is_part_damage(job: "Job") -> bool:
+    """Whether a job is a damaged part and its patch (ADR-0237), as its row's inputs say."""
+    return (job.inputs or {}).get("kind") == PART_DAMAGE
+
+
 def is_part_job(job: "Job") -> bool:
-    """Whether a job opens someone else's STEP file from the files beside its row: a part's solve, its layup design or a repair on one of
-    its walls (`PART_KINDS`)."""
+    """Whether a job opens someone else's STEP file from the files beside its row: a part's solve, its layup design, a repair on one of
+    its walls or the part damaged (`PART_KINDS`)."""
     return (job.inputs or {}).get("kind") in PART_KINDS
 
 
 def is_tool_job(job: "Job") -> bool:
     """Whether a job is one tool run naming no coupon: a wing's check or a repair's ply run on a description it carries in its row, or
-    a part's solve, layup design or repair on the files beside it. Such a job takes no gate and no coupon's folder, and its report is stored under
+    a part's solve, layup design, repair or damaged part on the files beside it. Such a job takes no gate and no coupon's folder, and its report is stored under
     the job's own key."""
     return is_wing(job) or is_repair_plies(job) or is_part_job(job)
 
@@ -506,6 +519,7 @@ class CouponJobs:
                  store: ObjectStore | None = None, table: Engine | None = None, local_root: Path | None = None, per_day: int | None = None,
                  role: str | None = None, owners_root: Path | None = None, wing: list[str] | None = None, plies: list[str] | None = None,
                  part: list[str] | None = None, design: list[str] | None = None, repair: list[str] | None = None,
+                 damage: list[str] | None = None,
                  reuse: bool = False, solve_fresh: frozenset[str] = frozenset()):
         """`store` is the object store a done job's files go to and `table` the database holding the jobs table (ADR-0050 amendment
         2); None keeps the files on the local disk and the status in this process, as before. `local_root` is where the tool keeps
@@ -520,7 +534,7 @@ class CouponJobs:
         emails in `solve_fresh`, whose jobs are always solved for themselves."""
         self.reuse, self.solve_fresh = reuse, solve_fresh
         self.command, self.recorder, self.root, self.studio, self.wing, self.plies = command, recorder, root, studio, wing, plies
-        self.part, self.design, self.repair = part, design, repair
+        self.part, self.design, self.repair, self.damage = part, design, repair, damage
         self.store, self.table, self.local_root = store, table, local_root or LOCAL_FEA
         self.owners_root = owners_root or (OWNERS_FEA if local_root is None else local_root.with_name(local_root.name + "-owners"))
         if per_day is not None and table is None:
@@ -810,6 +824,19 @@ class CouponJobs:
         files = {PART_REQUEST: json.dumps(request, ensure_ascii=False, allow_nan=False).encode("utf-8"), PART_STEP: step}
         return self._start_tool(actor, inputs, user_email, None, files)
 
+    def start_part_damage(self, actor: str, inputs: dict, step: bytes, part_map: dict, setup: dict, damaged: dict,
+                          element_size_mm: float | None = None, user_email: str | None = None) -> Job:
+        """Start a damaged part (ADR-0237) as a part's solve is started: `inputs` hold the kind and the receipt alone; the STEP file and
+        the request, {step, part_map, setup, damage, patch?, repaired?, element_size_mm?} as `anisotropy_fea.damaged_part` reads it, go
+        beside the row, never in it."""
+        if inputs.get("kind") != PART_DAMAGE or any(key in inputs for key in ("part_map", "setup", "damage", "patch", "file", "file_base64")):
+            raise ValueError("a damaged part starts from its kind and a receipt; the file and what it works travel beside its row")
+        request = {"step": PART_STEP, "part_map": part_map, "setup": setup, **damaged}
+        if element_size_mm is not None:
+            request["element_size_mm"] = element_size_mm
+        files = {PART_REQUEST: json.dumps(request, ensure_ascii=False, allow_nan=False).encode("utf-8"), PART_STEP: step}
+        return self._start_tool(actor, inputs, user_email, None, files)
+
     def _tool_of(self, job_or_inputs) -> tuple[list[str] | None, str, str]:
         """A tool job's command line without its arguments (None where it cannot run here), the module it runs and what to call
         it in a message."""
@@ -822,6 +849,8 @@ class CouponJobs:
             return self.design, "anisotropy_fea.part_design", "a part's layup design"
         if inputs.get("kind") == PART_REPAIR:
             return self.repair, "anisotropy_fea.part_repair", "a part's repair"
+        if inputs.get("kind") == PART_DAMAGE:
+            return self.damage, "anisotropy_fea.damaged_part", "a damaged part"
         return self.wing, "anisotropy_fea.wing_check", "a wing's check"
 
     def _start_tool(self, actor: str, inputs: dict, user_email: str | None, project_id: uuid.UUID | None,
