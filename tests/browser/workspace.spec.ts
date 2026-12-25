@@ -1322,6 +1322,27 @@ test("a project named before the server's list answers stays the one on the page
   await expect(name).toHaveValue("Panel I am naming"); // before, the server's newest project took its place under the engineer's hands
 });
 
+test("a project whose name box is being typed in when the server's list answers is not changed for the server's newest: the words go to no other project (ADR-0062 part 6)", async ({ page }) => {
+  const store: Record<string, Record<string, unknown>> = {};
+  await quietApi(page, store);
+  let release: () => void = () => {};
+  const focused = new Promise<void>((resolve) => { release = resolve; });
+  await page.route(API, async (route) => {
+    if (route.request().method() === "GET" && new URL(route.request().url()).pathname === "/v1/projects") await focused;
+    return route.fallback();
+  });
+  await page.goto("/workspace/fea");
+  const name = page.getByTestId("project-name");
+  await name.click(); // in the box, nothing typed yet
+  const answered = page.waitForResponse((r) => new URL(r.url()).pathname === "/v1/projects" && r.request().method() === "GET");
+  release();
+  await answered;
+  await page.waitForTimeout(500); // the page has done with the answer what it does
+  await page.keyboard.type("Panel I am naming"); // before, the box held "From the server" by now, and the words were added to that project's name
+  await expect(name).toHaveValue("Panel I am naming");
+  await expect.poll(() => Object.values(store).map((p) => p.name).sort(), { timeout: 15_000 }).toEqual(["From the server", "Panel I am naming"]);
+});
+
 /** The third review's scenario: a CAD file's sizes applied while the engineer goes to the projects page, whose list answers before the
  * change is made; the answer then comes to no page. `behindMs`: how far the played service's clock, which stamps its copies, is behind
  * this browser's, which stamps the page's own. */
