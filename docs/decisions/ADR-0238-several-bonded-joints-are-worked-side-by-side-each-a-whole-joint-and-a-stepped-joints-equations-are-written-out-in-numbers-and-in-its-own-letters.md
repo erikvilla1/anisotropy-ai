@@ -1,0 +1,82 @@
+# ADR-0238: Several bonded joints are worked side by side, each a whole joint, and a stepped joint's equations are written out in numbers and in its own letters
+
+- Status: Proposed; one step takes every part its answer gives since amendment 1
+- Date: 2026-12-25
+- Decided by: Founder, 2026-12-24 ("Start all four", on the brief that asks for the missing plots, ratios and part loads, the step matrix, and two joints compared in one message). How each is stated, worked and shown is the drafter's | Drafted by: Claude Code
+- Related: [ADR-0001](ADR-0001-deterministic-engine.md), [ADR-0003](ADR-0003-reject-invalid-input.md), [ADR-0130](ADR-0130-a-bonded-repairs-hand-calculation-is-the-stepped-lap-as-a-shear-lag-model-in-the-engine-the-patchs-force-at-every-step-boundary-the-adhesives-elastic-limit-and-the-long-overlap-strength-of-a-yielding-adhesive.md), [ADR-0184](ADR-0184-a-bonded-joint-is-an-analysis-of-its-own-worked-by-hand-on-the-stepped-laps-shear-lag-model-two-adherends-of-any-material-steps-of-their-own-and-each-adhesive-answered.md) (its amendments 32, 38 and 41 left these out), `engine/src/anisotropy_engine/joint_cases.py`, `engine/src/anisotropy_engine/joint_formula_steps.py`, `engine/src/anisotropy_engine/joint.py`, `engine/docs/theory.md` Section 16
+- Area: engine, api, assistant, website
+
+## Context
+
+- An engineer often asks about two joints at once: a stepped one and a plain one of the same length, two strap thicknesses, a repair with a ply more. The conversation answered one and named the other as left out (ADR-0184 amendment 41). Its comparison changed one input at a time, and a stepped joint and a plain one differ in several.
+- A joint of several steps is worked from one equation at each place where two steps meet. The answer gave the loads and not the equations, and a joint stated in letters was refused where it had more than one step (ADR-0184 amendment 38).
+- A design rule often names a shear strain and asks for the load: "the elastic strain and a quarter of the plastic one". The answer gave the load at the elastic limit and at failure, and none between.
+- Some statements could not be put in the table: a middle plate written 2t, an adhesive "linear to failure", a change counted in the plies the description states.
+
+## Options considered
+
+Several joints in one message:
+
+1. **The comparison with more than one input a value.** Rejected: a case with another number of steps is no value of an input, and a graph against one input has no place for it.
+2. **A joint page for each.** Rejected: the question is how they differ, and that is then left to the engineer.
+3. **Cases: each a whole joint, stated by what differs from the joint described (chosen).** Each is worked by the same calculation as a joint alone, so its numbers are the ones its own page gives.
+
+The equations of a stepped joint in letters:
+
+1. **Written by the language model.** Rejected: a term with the wrong sign reads as well as a right one (ADR-0001).
+2. **A fixed text for a joint of N steps.** Rejected: which loads are known, what the ends set and the statement's letters change from joint to joint.
+3. **Written by the engine from the joint's ends and letters, as trees the tests put numbers in (chosen).**
+
+A bond that breaks before an adherend: what the adherend would take:
+
+1. **Nothing**, as before. It hides how far the adherend is from its strength, which is what the engineer asks to see beside the bond's load.
+2. **The load it would break at in a bond that held, said as such (chosen).**
+
+## Decision
+
+- **Joints side by side** (`joint_cases`, `POST /v1/joints/cases`): up to eight. A case is the joint described with what the sentence says differs, by the same paths a description takes; one with nothing stated is the joint itself. A case that cannot be worked says why and stops none of the others. The answer leads with the measure asked for, larger first and by how many times, one graph with a curve for each, and a table.
+- **What they are drawn at.** The load stated; with none, each at its own elastic limit. Asked what they fail at, joints whose adhesive yields first are drawn at the load each fails at, with the strain and the lengths that have yielded. Under a load a brittle adhesive does not reach, the stress is given as what it would be if the bond held, and the answer says so.
+- **Over a range.** The cases, or the joint alone, can be worked over a range of one more input, such as the adhesive's thickness: every point drawn is worked, none is interpolated.
+- **The equations in numbers.** Each step's λ and the load its adherend tends to in a long step, and the equation at each place where steps meet, with its coefficients and its right side. They are the elastic bond's: under the load stated, or at the elastic limit where that load is past it.
+- **The equations in letters** (`stepped_formula`): for a lap or a doubler of 2 to 20 steps, in the letters of the statement and its names for the places. What the ends set, each step's λ, what each row says and at which place, its entries, and what they come to when the steps are long. Up to four rows are written out; more are written by their general row.
+- **A strain asked for.** `design_strain` is a whole shear strain and `design_share` a share of the plastic strain past the elastic one. The answer gives the load that brings the adhesive there, how many times the elastic limit it is, and the joint under it. For one step it also says what the longest overlap would carry.
+- **Stated as it is written.** `load_in_half_thickness` and `load_out_half_thickness` take the t of a plate written 2t and the engine doubles it. A plastic strain of 0 may be stated from words, "linear to failure" or "brittle", and from nothing else. A case counted in plies keeps the description's ply thickness.
+- **A value given only as the ones to compare**, or as a range, is not asked for: the joint described stands at the first of them, and its step says so. Where an answer is asked of the joint itself too, it is asked for as before.
+- **An adherend the bond fails before** has `held`: the load it would break at in a bond that held and stayed elastic.
+- **Not in it.** The equations in letters of a joint that changes temperature, whose adherends shear through their thickness or that has yielded. A strain asked for in the letters. More than one input as the range of the cases.
+
+## Why (evidence)
+
+- `cd engine && uv run pytest -q tests/test_joint_cases.py tests/test_joint_equations.py tests/test_joint_formula_steps.py tests/test_plate_failure.py`: 59 passed.
+- The cases: Volkersen's closed form for one step, the closed form of a double lap whose bond yields from both ends, and each joint worked on its own.
+- The equations in numbers: a four-step joint's constants and rows written in the test by hand. In letters: values put in the entries the engineer reads give the matrix and the loads the solver solves, for 2 to 7 steps, a lap and a doubler, either adherend's loads and from either end.
+- The strain asked for: the closed form of a yielded lap, and Hart-Smith's strength of a long overlap as the bound a longer bond does not pass.
+- Reading a sentence: `api/tests/test_joint_planner.py`, with sentences and values made up for it. The page: `tests/joint-cases.test.ts`, `tests/joint-chat.test.ts`, `tests/browser/joint-answer.spec.ts`.
+- The questions added to the `joint` bank have not been asked of the real model yet.
+
+## Consequences
+
+- A comparison of whole joints, and the working of a stepped joint, are answered in one message with no model computing anything.
+- An answer of eight joints with their curves is larger to keep with the conversation; its curves are kept to six figures.
+- The assistant's words for the joint grow by two tools' arguments, so each reading costs a little more.
+
+## How we will know it was wrong
+
+- Engineers ask for more than eight joints, or for a range of two inputs at once.
+- The real-model check shows a case stated as a change of the joint itself, or the joint's own values left out of a case.
+
+## Amendment 1, 2026-12-25 (one step answers every part it gives; a bond asked for by its calculation is a joint)
+
+**Context.** Problems in lettered parts were asked of the real model on the site. Most of its first plans were right and were refused all the same: a step takes the part it quotes, and a graph or a ratio asked for in the next part had no step of its own, though the answer holds it. The model was asked again at twice the cost, wrote a card for each part, and the answer still said "not in this answer" of what stood above it. A comparison at a few overlaps gave the loads and no curves where the curves were asked for. A patch to be worked by the shear lag model opened the shape drafts, which refused it.
+
+**Options.** (1) Tell the model to quote every part: rejected, its instructions are paid for in every request, and its plans were right. (2) Drop the check that every ask is planned: rejected, it is what keeps a part from being left out in silence. (3) Say what each step's answer holds, and count a part as taken where a step of the plan gives it (chosen).
+
+**Decision.**
+
+- **Parts** (`joint_parts.Parts`). An ask in words no step quotes is taken where a step of the same part draws it or works it, or where joints set side by side before it show it: their table has every load of each and the ratios. Their graph is drawn at one load, so a part that asks for it at another, at the failure of an adhesive that yields first or at its elastic limit, is a part of its own. So is one that states a value no step works with, that changes the joint in words, that asks along the bond of joints worked over a range, or that asks for another calculation, a design, a formula or a reason. The most a bond carries however long is part of every answer on the load its adhesive fails at.
+- **A comparison at two to four values** is worked as joints side by side where its part asks how each runs along its bond, or how much of it has yielded. Each is named by its value.
+- **A range of the bondline** said with the description's own two ends is the range of the joints side by side.
+- **What has yielded** is answered and drawn at the strain the question names. A question of the ratio the adherends' shear makes over a range of bondlines draws that ratio.
+- **Where it starts.** A statement with values that names the shear lag model, Volkersen, Hart-Smith or its two adherends is a bonded joint, though it repairs something: the exception to "a repair's words win" ([ADR-0184](ADR-0184-a-bonded-joint-is-an-analysis-of-its-own-worked-by-hand-on-the-stepped-laps-shear-lag-model-two-adherends-of-any-material-steps-of-their-own-and-each-adhesive-answered.md) amendment 13). A repair to be drawn or designed is a repair as before.
+
+**Evidence.** `api/tests/test_joint_planner.py`, `tests/joint-cases.test.ts` and `tests/joint-chat.test.ts`, with values made up for them. The plans the real model had written stand on its first try under these rules, with nothing said to be missing that the answer holds. Two questions of our own were added to the banks, and the one asked of the model was first planned by hand through these rules. Over every text of the question banks and of our own collection, one statement changed where it starts, the patch this was written for. The real model has not been asked again yet.

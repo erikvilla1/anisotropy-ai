@@ -13,7 +13,7 @@ from anisotropy_api.main import app
 from anisotropy_api.result_answers import MAX_ANSWER, SECTIONS_SHOWN
 from anisotropy_api.schemas import MAX_MESSAGE
 from anisotropy_api.settings import DATABASE_VARIABLE, RECORDING_VARIABLE
-from anisotropy_api.theory import GAPS, Section, find, find_at_start
+from anisotropy_api.theory import GAPS, PART_BESIDE, Section, find, find_at_start
 
 from conftest import TEST_URL, needs_test_database, instructions
 from test_result_answers import StubClient
@@ -138,11 +138,22 @@ SOFTENED = "fea:20-a-part-s-walls-solved-on-our-own-shell-20-19-a-part-s-plies-s
 ])
 def test_a_gap_is_said_only_after_the_parts_own_theory_was_looked_in(question, first):
     """The pages of no one subject find their list of what is not modeled for these; the part's theory holds the answer, so its
-    sections lead and the list is shown last (ADR-0124 amendment 5)."""
-    assert find(question, limit=SECTIONS_SHOWN)[0][0].title == GAPS
+    sections lead, and everything the plain pages found stays behind them (ADR-0124 amendment 5)."""
+    plain = [section for section, _ in find(question, limit=SECTIONS_SHOWN)]
+    assert plain[0].title == GAPS
     found = [section for section, _ in find_at_start(question, limit=SECTIONS_SHOWN)]
-    assert found[0].id == first and found[-1].title == GAPS and len(found) == SECTIONS_SHOWN
-    assert all(section.subject in ("part", "our-shell") for section in found[:-1])
+    assert found[0].id == first and found[PART_BESIDE:] == plain and len(found) == PART_BESIDE + SECTIONS_SHOWN
+    assert all(section.subject in ("part", "our-shell") for section in found[:PART_BESIDE])
+
+
+def test_a_question_of_what_is_not_modeled_still_reads_every_list_it_found():
+    """Both pages' lists hold what a repair leaves out in hot and wet conditions; the part's sections are placed beside them and
+    take the place of neither."""
+    question = "can the repair model hot wet conditions or fatigue"
+    plain = [section for section, _ in find(question, limit=SECTIONS_SHOWN)]
+    assert {section.id for section in plain} >= {"fea:not-modeled-yet", "engine:not-modeled-yet"}
+    found = [section for section, _ in find_at_start(question, limit=SECTIONS_SHOWN)]
+    assert found[-len(plain):] == plain
 
 
 def test_a_question_the_pages_answer_finds_what_it_found_before():
@@ -154,7 +165,7 @@ def test_the_endpoint_shows_the_parts_theory_ahead_of_the_list_of_gaps(monkeypat
     monkeypatch.setattr(app.state, "assistant", TemplateAssistant(), raising=False)
     body = client.post("/v1/workspace/questions", json={"question": "How do I find what load my panel finally carries after its first ply fails?",
                                                         "kinds": ["coupon"]}).json()
-    assert body["sources"][0]["id"] == FOLLOWED and body["sources"][-1]["title"] == GAPS
+    assert body["sources"][0]["id"] == FOLLOWED and GAPS in [source["title"] for source in body["sources"]]
 
 
 def test_the_list_of_gaps_no_longer_says_a_ply_cannot_soften_or_a_pull_has_no_mesh_study():
@@ -218,3 +229,13 @@ def test_a_question_is_recorded_with_the_kinds_offered_and_the_model(recording, 
     run = recording.get(f"/v1/runs/{body['run_id']}").json()
     assert run["endpoint"] == "/v1/workspace/questions" and run["inputs"] == ASKED
     assert run["llm_provider"] == "anthropic" and run["llm_model_version"] == "claude-opus-5-5" and run["response"]["prose"] == [GOOD]
+
+
+def test_a_bolted_joints_question_is_answered_from_its_own_theory_and_any_other_as_before(monkeypatch):
+    # ADR-0236: a page names its subject, whose sections stay out of a search that names none
+    monkeypatch.setattr(app.state, "assistant", TemplateAssistant(), raising=False)
+    first = lambda question, **about: [s["id"] for s in client.post("/v1/workspace/questions", json={"question": question, **about}).json()["sources"]][:1]  # noqa: E731
+    for question in ("Why do the end bolts carry more than the middle ones?", "what is bearing?", "What does net section mean?", "what is the half-joint method?"):
+        assert first(question, about="repair") == ["engine:19-bolted-joint"] != first(question), question
+    assert first("what is a first ply failure envelope?", about="repair")  # what its own pages do not hold, every page is asked
+    assert client.post("/v1/workspace/questions", json={"question": "why?", "about": "wing"}).status_code == 422

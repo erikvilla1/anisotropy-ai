@@ -6,17 +6,18 @@
 import { Check, LoaderCircle } from "lucide-react";
 import { answerGeneral } from "@/lib/studio-api";
 import type { PlanAnswer } from "@/lib/plan-kinds";
-import { notAnswered } from "@/lib/proposals";
+import { notAnswered, type UnreadLine } from "@/lib/proposals";
 import { generalLines } from "@/lib/result-why";
 import type { UnreadPart } from "@/lib/studio-api";
 import { UnreadList } from "@/components/studio/proposal-card";
 
-export type Work = "joint" | "repair";
+export type Work = "joint" | "repair" | "bolted";
 
-/** An explanation asked for, in the words of our own pages, or null where they have none to give: the numbers under it stand without. */
-export async function explained(apiBaseUrl: string, question: string): Promise<PlanAnswer["prose"]> {
+/** An explanation asked for, in the words of our own pages, or null where they have none to give: the numbers under it stand without.
+ * `about` names the subject whose pages are searched first. */
+export async function explained(apiBaseUrl: string, question: string, about?: "repair"): Promise<PlanAnswer["prose"]> {
   try {
-    const { prose, sources } = generalLines(await answerGeneral(apiBaseUrl, question, []));
+    const { prose, sources } = generalLines(await answerGeneral(apiBaseUrl, question, [], undefined, about));
     return prose.length ? { lines: prose, from: sources.length ? `From our pages: ${sources.join("; ")}` : null } : null;
   } catch { return null; }
 }
@@ -38,5 +39,10 @@ export function OldAnswer({ what, onAgain }: { what: Work; onAgain: () => void }
 
 /** What was asked or stated and is not in the answer above it, each in the message's own words with why (ADR-0144 amendment 38). */
 export function NotAnswered({ parts }: { parts: UnreadPart[] }) {
-  return parts.length ? <div className="ac-gap" data-testid="not-answered"><p><strong>Not in this answer</strong></p><UnreadList lines={notAnswered(parts)} /></div> : null;
+  return <NotInAnswer lines={notAnswered(parts)} />;
+}
+
+/** The same, from the lines kept with an answer. */
+export function NotInAnswer({ lines }: { lines: UnreadLine[] }) {
+  return lines.length ? <div className="ac-gap" data-testid="not-answered"><p><strong>Not in this answer</strong></p><UnreadList lines={lines} /></div> : null;
 }

@@ -197,9 +197,9 @@ class ProjectRow(Base):
     __table_args__ = (CheckConstraint(f"kind IN ({_sql_list(PROJECT_KINDS)})", name="projects_kind_known"),)
 
 
-# What a conversation is about (ADR-0235, migration 0040): a bonded joint or a patch repair, whose values it holds itself, or a project of
+# What a conversation is about (ADR-0235, migration 0040): a bonded joint, a patch repair or a bolted joint (migration 0042), whose values it holds itself, or a project of
 # one of the kinds above, whose id it shares and whose values the project holds; or the opening chat's, about no work yet (migration 0041).
-CONVERSATION_KINDS = ("chat", "joint", "repair", *PROJECT_KINDS)
+CONVERSATION_KINDS = ("chat", "joint", "repair", "bolted", *PROJECT_KINDS)
 
 
 class ConversationRow(Base):
@@ -256,8 +256,8 @@ class ModelVersionRow(Base):
 PLAN_STATES = ("proposed", "question", "refused", "unavailable", "capped", "approved", "running", "done", "stopped")
 PLANS_UNCOUNTED = ("capped", "unavailable")
 # A draft, like a repair's plan, names no project (ADR-0163), and nor does a part's plan, whose map and setup the page holds (ADR-0171).
-PLAN_KINDS = ("coupon", "plate", "wing", "repair", "draft", "part", "joint")
-PROJECTLESS_KINDS = ("repair", "draft", "part", "joint")
+PLAN_KINDS = ("coupon", "plate", "wing", "repair", "draft", "part", "joint", "bolted")
+PROJECTLESS_KINDS = ("repair", "draft", "part", "joint", "bolted")
 
 
 class AgentPlanRow(Base):
@@ -1189,6 +1189,11 @@ def fetch_joint_plan(engine: Engine, plan_id: uuid.UUID) -> AgentPlanRow | None:
     return _projectless_plan(engine, plan_id, "joint")
 
 
+def fetch_bolted_plan(engine: Engine, plan_id: uuid.UUID) -> AgentPlanRow | None:
+    """A bolted joint's plan by its id (ADR-0236), as a bonded joint's."""
+    return _projectless_plan(engine, plan_id, "bolted")
+
+
 def update_plan(engine: Engine, plan_id: uuid.UUID, **fields) -> AgentPlanRow:
     """A few columns of a plan moved: its state and steps as its approval runs them, its job."""
     with Session(engine, expire_on_commit=False) as session:
@@ -1457,6 +1462,11 @@ def approve_joint_plan(engine: Engine, plan_id: uuid.UUID, *, base: str, steps: 
     """A bonded joint's plan approved, once (ADR-0184 amendment 2), as a repair's is: still `proposed`, worked out on the joint the
     approval carries (`base`, its digest), and set `approved` with its steps. The page holds the joint, so no project changes."""
     return _approve_projectless(engine, plan_id, "joint", STALE_JOINT, base=base, steps=steps, now=now)
+
+
+def approve_bolted_plan(engine: Engine, plan_id: uuid.UUID, *, base: str, steps: list, now: dt.datetime) -> AgentPlanRow:
+    """A bolted joint's plan approved, once (ADR-0236), as a bonded joint's is: on the joint the approval carries (`base`, its digest)."""
+    return _approve_projectless(engine, plan_id, "bolted", STALE_JOINT, base=base, steps=steps, now=now)
 
 
 def fetch_version(engine: Engine, project_id: uuid.UUID, n: int | None) -> ModelVersionRow | None:
