@@ -96,7 +96,7 @@ K1, B, TITLE_WEIGHT = 1.5, 0.75, 3
 # a heading that names a file of the wing (`wing/`, `wing_model.py`), of the repair (`repair/`, `repair/step_lap.py`, `repair_model.py`) or of
 # the part agent (`part_solve.py`) gives its subject; one that names our own shell for a part's walls (`facet_shell.py`, ADR-0182) gives
 # "our-shell", which the part's chat searches since a part's answer comes from that shell (ADR-0182 amendment 4)
-SUBJECT_FILES = (("wing", re.compile(r"\(`wing[/_][^`]*`\)\s*$")), ("repair", re.compile(r"\(`repair[/_][^`]*`\)\s*$")),
+SUBJECT_FILES = (("wing", re.compile(r"\(`wing[/_][^`]*`\)\s*$")), ("repair", re.compile(r"\(`(?:repair[/_][^`]*|bolted\.py)`\)\s*$")),
                  ("our-shell", re.compile(r"\(`(?:facet_shell|part_shell)\.py`\)\s*$")),
                  ("part", re.compile(r"\(`part[/_][^`]*`\)\s*$")))
 MAX_SECTION_CHARS = 6000  # what one section may hand a model; a longer one is cut at a paragraph
@@ -648,16 +648,19 @@ def find(question: str, among: tuple[Section, ...] | None = None, limit: int = 2
     return fused(question, scored, among)[:limit]
 
 
+PART_BESIDE = 2  # how many sections of the part's theory are placed ahead of what the plain pages found
+
+
 def find_at_start(question: str, limit: int = 2) -> list[tuple[Section, float]]:
     """What a question asked before anything is set up finds (ADR-0124 amendment 5): the pages of no one subject, as `find` reads
     them. Where their best match is a page's list of what is not modeled yet, or there is none, the part's own theory is searched
-    as well and its best sections lead, the list last: a gap is said only after the part's pages were looked in, since what the
-    coupon's pages leave out a part's may hold."""
+    as well and its best sections are placed ahead of everything the plain pages found, which all stays: a gap is said only after
+    the part's pages were looked in, since what the coupon's pages leave out a part's may hold, and a question of what is not
+    modeled still reads every list it found."""
     plain = find(question, limit=limit)
     if plain and plain[0][0].title != GAPS:
         return plain
-    part = find(question, among=part_theory_sections(), limit=limit - 1 if plain and limit > 1 else limit)
-    return (part + plain[:1])[:limit] if part else plain
+    return find(question, among=part_theory_sections(), limit=PART_BESIDE) + plain
 
 
 # Words and meaning together (ADR-0178, proposed). Where every section searched is of these subjects (the wing's search and the part's),

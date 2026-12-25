@@ -34,7 +34,9 @@ export const JOINT_CRITERIA: Record<JointCriterion, string> = { max_stress: "max
 export const hasPlies = (joint: JointTable, side: "load_in" | "load_out"): boolean => joint.adherends[side].layup !== undefined;
 export type JointAdhesive = { shear_modulus?: number; thickness?: number; shear_strength?: number;
   /** The shear strain it takes past its elastic limit before it fails, a ratio (amendment 21); left out, it is answered up to its elastic limit. */
-  plastic_strain?: number; name?: string };
+  plastic_strain?: number; name?: string;
+  /** A shear strain its load is asked at (ADR-0238): the whole strain, or the share of the plastic one past its elastic strain. */
+  design_strain?: number; design_share?: number };
 export type JointTable = {
   units: JointUnits;
   /** A double lap stated whole (amendment 34): the adherend in its middle, bonded on both faces to two of the other. Its thickness is then
@@ -245,7 +247,7 @@ export type JointInteraction = {
 type Worked = { peak: number | null; limit: number | null; failure?: number };
 /** What the adherends' shear through their thickness changes (amendment 23): the answer with it, without it, and with the other share of
  * each thickness in use, each with its largest stress over the one without (`ratio`) and over the average along the joint. */
-export type JointTransverse = { share: number } & Record<"with" | "without" | "other", Worked & { ratio: number | null; over_average: number | null; share?: number }>;
+export type JointTransverse = { share: number; /** the shear stress over the average along the bond, each way (ADR-0238) */ profile?: { x: number; with: number; without: number; other: number }[] } & Record<"with" | "without" | "other", Worked & { ratio: number | null; over_average: number | null; share?: number }>;
 /** One bondline thickness of the range asked for, with the ratio and the answer without the adherends' shear where they have it. */
 export type JointThickness = { thickness: number } & Worked & { ratio?: number | null; without?: Worked };
 /** What a temperature change does to one adhesive (amendment 24): the largest stress from it alone and where; whether that is past its
@@ -257,9 +259,16 @@ export type JointTemperature = { peak: { value: number } & JointPlaceFirst; past
   boundaries: ({ temperature: number; load: number; shear: number } & JointPlaceFirst)[]; curve: number[] };
 type JointWay = { limit: number | null; failure?: number } & Partial<JointPlaceFirst>;
 type Beside = { factor: number; percent: number; above: number };
+/** The equations a joint's step loads are solved from, with their numbers (ADR-0238): under this load, each step's λ and the load `long_load` the load-out
+ * adherend carries far from the ends of a long step; a row for each place two steps meet, its unknowns numbered from 1 at the joint's start; and the
+ * load-out adherend's load at each place, the known ones at both ends among them. */
+export type JointEquations = { load: number; constants: { step: number; lambda: number; long_load: number }[];
+  rows: { after_step: number; x: number; at?: number; terms: { number: number; times: number }[]; value: number }[]; loads: number[] };
+/** The load that brings the adhesive's largest shear strain to the one asked for (ADR-0238), and the joint under it; `load` is null where that is not worked. */
+export type JointDesign = { strain: number; elastic: number; share: number | null; load: number | null; total?: number | null; over_limit?: Beside; reserve?: Beside | null; state?: JointState };
 /** An adherend held against its strength (amendment 28): the load it breaks at and where, null where the adhesive fails before it; not
  * `checked` where no strength is stated for the load's direction. `past_limit`: the bond was worked elastic there, past its elastic limit. */
-export type JointBreak = { checked: boolean; strength?: number; whole?: number | null; /** what the bond passes into a doubler as this adherend breaks (amendment 40) */ doubler_load?: number; load?: number | null; total?: number | null; reserve?: Beside | null; stress?: number;
+export type JointBreak = { checked: boolean; strength?: number; whole?: number | null; /** where the adhesive fails before it: the load it would break at in a bond that held and stayed elastic (ADR-0238) */ held?: { load: number; step: number; end: "start" | "inside" | "end"; x: number; at?: number }; /** what the bond passes into a doubler as this adherend breaks (amendment 40) */ doubler_load?: number; load?: number | null; total?: number | null; reserve?: Beside | null; stress?: number;
   step?: number; end?: "start" | "inside" | "end"; x?: number; at?: number; past_limit?: boolean; other_sign_unchecked?: boolean;
   /** An adherend of plies (amendment 29): the criterion, the first ply to fail there and how, or the ply's strengths its check needs. */
   criterion?: JointCriterion; needs?: string[];
@@ -288,6 +297,9 @@ export type JointAdhesiveAnswer = { name: string | null; at_load: JointState | n
   elastic_limit_shear?: number | null; interaction?: JointInteraction;
   /** What fails first, where an adherend's strength is stated (amendment 28). */
   breaks?: JointBreaks;
+  /** The load at a shear strain asked for; what a lap of one step carries however long its overlap, at its failure and at that strain; and the equations
+   * its step loads come from (ADR-0238). */
+  design?: JointDesign; long_bond?: { failure: number; design?: number }; equations?: JointEquations;
   transverse?: JointTransverse; bondline?: JointThickness[]; temperature?: JointTemperature };
 export type JointReport = {
   units: { force: string; stress: string; length: string; modulus: string };
@@ -536,7 +548,7 @@ const MODE_WORDS: Record<string, string> = { "longitudinal tension": "in tension
 export const firstIsPly = (breaks: JointBreaks | undefined): boolean => Boolean(breaks?.first && breaks.first !== "adhesive" && breaks.adherends![breaks.first].ply && !breaks.adherends![breaks.first].ply!.alike);
 /** "fail", or "start failing" where a laminate's first ply goes. */
 export const failSaid = (breaks: JointBreaks | undefined): string => (firstIsPly(breaks) ? "start failing" : "fail");
-const breakPlace = (row: JointBreak, report: JointReport): string =>
+const breakPlace = (row: Pick<JointBreak, "end" | "step" | "x" | "at">, report: JointReport): string =>
   `${row.end === "inside" ? `inside step ${row.step}` : `at the ${row.end} of step ${row.step}`} (${positionSaid({ x: row.x!, at: row.at }, report)})`;
 /** The load the joint is expected to fail at with one adhesive, as it is said; null where it is not worked out. */
 export const expectedSaid = (answer: JointAdhesiveAnswer, report: JointReport): string | null =>
@@ -562,7 +574,8 @@ export function breakLines(answer: JointAdhesiveAnswer, report: JointReport): st
     const row = b.adherends![side], who = sentence(adherendSaid(report, side));
     if (!row.checked) out.push(row.needs?.length ? `${who} is not checked: its ply's ${row.needs.length === 5 ? "strengths are" : `${row.needs.join(row.needs.length === 2 ? " and " : ", ")} ${row.needs.length === 1 ? "is" : "are"}`} not stated.`
       : `${who} is not checked: its strength in ${b.direction} is not stated.`);
-    else if (typeof row.load !== "number") out.push(`${who} does not break before the adhesive fails.`);
+    else if (typeof row.load !== "number") out.push(row.held ? `${who} does not break before the adhesive fails: it would at ${loadSaid(report, row.held.load)}, ${breakPlace(row.held, report)}, if the bond held that far and stayed elastic.`
+      : `${who} does not break before the adhesive fails.`);
     else if (row.ply) {
       const [along, across, shear] = row.ply.stress.map((s) => shown(s)), held = beyond ? ", if the bond held that far and stayed elastic" : "";
       out.push(`${who}: ${row.ply.alike ? `its ${angleSaid(row.ply.angle)} plies` : `its first ply, ${plySaid(row.ply)} of the ${row.ply.of} there from the bottom face,`} ${beyond ? "would fail" : `fail${row.ply.alike ? "" : "s"}`} at ${loadSaid(report, row.load)}, ${breakPlace(row, report)}, ${MODE_WORDS[row.ply.mode] ? `${MODE_WORDS[row.ply.mode]} by ${JOINT_CRITERIA[row.criterion!]}` : `by ${JOINT_CRITERIA[row.criterion!]}`}${held}. Its stresses there: ${along} along its fibres, ${across} across them and ${shear} in shear, in ${stress}.`);
@@ -830,12 +843,13 @@ export function jointTotals(report: JointReport): string | null {
   return `On the ${shown(report.width)} ${unitText(report.units.length)} width: ${said(report.total.load)} applied${limits}${failures}${expected}`;
 }
 
-/** Which load the result is shown at: the load stated, each adhesive's own elastic limit load, or the load each fails at (amendment 21). */
-export type JointBasis = "load" | "limit" | "failure";
+/** Which load the result is shown at: the load stated, each adhesive's own elastic limit load, the load each fails at (amendment 21), or the one that
+ * brings it to the shear strain asked for (ADR-0238). */
+export type JointBasis = "load" | "limit" | "failure" | "design";
 
-/** The state an adhesive is shown in: under the load stated, at its own elastic limit load, or at the load it fails at. */
+/** The state an adhesive is shown in: under the load stated, at its own elastic limit load, at the load it fails at, or at the strain asked for. */
 export const stateOf = (answer: JointAdhesiveAnswer, basis: JointBasis): JointState | null =>
-  (basis === "load" ? answer.at_load : basis === "limit" ? answer.at_limit : answer.at_failure ?? null);
+  (basis === "load" ? answer.at_load : basis === "limit" ? answer.at_limit : basis === "design" ? answer.design?.state ?? null : answer.at_failure ?? null);
 
 /** A table of the answer as the page shows it under Details: its caption, its column heads and its rows, every cell in words. With
  * `groups`, the heads after the leading ones sit under a row of group heads, each over `span` columns, so a wide table stays narrow. */
@@ -851,6 +865,7 @@ export function basisWords(basis: JointBasis, several: boolean, first: string, r
   if (basis === "load" && report?.temperature) return `${loadStated(report) === undefined ? "after the temperature change alone" : "under the load stated and the temperature change"}${several ? ", with each adhesive" : ""}`;
   if (basis === "load") return several ? "under the load stated, with each adhesive" : "under the load stated";
   if (basis === "failure") return several ? "each adhesive at the load it fails at" : `at the load ${first} fails at`;
+  if (basis === "design") return several ? "each adhesive at the shear strain asked for" : `at the load that brings ${first} to the shear strain asked for`;
   return several ? "each adhesive at its own elastic limit load" : `at ${first}'s elastic limit load`;
 }
 

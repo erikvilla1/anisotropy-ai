@@ -159,13 +159,17 @@ yet". Sections 20.18 and 20.19 hold both. The list's own line on plies followed 
    route, 62 then find another first section, and "what is a shell element?" finds a part's mesh section ahead of the flat shell's own.
 2. *Correct the list's line and change no search.* Rejected: the model is then told the truth about the gap and still not shown how.
 3. *Search the part's theory only where the best match of the other pages is a list of what is not modeled, or there is none; its
-   best sections then lead and the list stays last (chosen).* 14 of the 102 questions are of this kind. A gap is said only after the
-   part's pages were looked in, and a true gap is still in sight.
+   two best sections then lead, and everything the other pages found stays behind them (chosen).* 14 of the 102 questions are of this
+   kind. A gap is said only after the part's pages were looked in, and a true gap is still in sight. A first form put the part's
+   sections in the place of two of the three found: the real-model check then read "can the repair model hot wet conditions or
+   fatigue" as worse, since the second list that held its answer no longer reached the model. Nothing found is displaced now.
 
 **Decision.** Option 3: `theory.find_at_start`, called by `POST /v1/workspace/questions`. The reference pages, the wing's and the
 repair's stay with their own chats. The line of "Not modeled yet" on plies followed to failure now names Sections 19.14 and 20.19 and
 says which mesh study is still missing.
 
 **Evidence.** `cd api && uv run pytest tests/test_general_answers.py tests/test_theory.py`: the two questions find 20.18 and 20.19
-first with the list last, "what is a shell element?" finds what it found before, and the endpoint returns them. The two answers of a
-real model wait for the check at the merge desk.
+first with everything the plain pages found behind them, the question on hot and wet conditions still finds both lists,
+"what is a shell element?" finds what it found before, and the endpoint returns them. A real model read the two questions as right
+on the first form (run 51736660853); the form as it stands waits for the check to ask them and the question on hot and wet
+conditions again.

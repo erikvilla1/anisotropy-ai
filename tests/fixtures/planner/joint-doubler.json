@@ -786,6 +786,21 @@
       "elastic_limit_total": null,
       "reserve": null,
       "at_limit": null,
+      "equations": {
+       "load": 220.0,
+       "constants": [
+        {
+         "step": 1,
+         "lambda": 0.2531057091414573,
+         "long_load": 85.85365853658537
+        }
+       ],
+       "rows": [],
+       "loads": [
+        0.0,
+        0.0
+       ]
+      },
       "above_lowest": null
      }
     ]
