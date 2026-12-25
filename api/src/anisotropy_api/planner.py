@@ -1503,6 +1503,8 @@ STILL_ASKED = re.compile(r"(?:run|re-run|rerun|solve|analy[sz]e|give|report|find
 _LEFT: contextvars.ContextVar[list[str] | None] = contextvars.ContextVar("the results a plan leaves out", default=None)
 # the asking words that only ask what the result says; "solve", "check", "analyse" and "run" may ask for the run itself
 RESULT_ASKED = re.compile(r"(?:give|report|find|compute|calculate|plot|determine|tell|show|i\s+need|we\s+need|what|how)\b", re.IGNORECASE)
+# "solve for the unknown loads" asks what the result says, of a problem worked by hand; of a plate it may ask for the run itself
+SOLVED_FOR = re.compile(r"solve\s+for\b", re.IGNORECASE)
 # a hold or a loading said inside such a clause ("find the sag with the left edge clamped") is this problem's own setup: with the clause
 # left out, what is worked would be another problem
 SETS_UP = re.compile(r"\b(?:clamped|supported|held|pinned|fixed|restrained|loaded|pulled|pushed|pressed|bent|heated|cooled|applied|with|without)\b", re.IGNORECASE)
@@ -1510,11 +1512,11 @@ SETS_UP = re.compile(r"\b(?:clamped|supported|held|pinned|fixed|restrained|loade
 SUPPOSED = re.compile(r"\b(?:if|were)\b[^.?!]*\b(?:increased|decreased|reduced|raised|lowered|changed|doubled|halved|tripled|replaced|added|removed)\b", re.IGNORECASE)
 
 
-def _only_a_result(sentence: str, start: int, stop: int) -> bool:
+def _only_a_result(sentence: str, start: int, stop: int, parts: bool = False) -> bool:
     """Whether the clause left out only asks what the result says (amendment 33): it opens on such a word, and what it says of the setup
     is nothing, or a case of its own supposed in the question. A number written nowhere else in the sentence is a value no step read."""
     clause = sentence[start:stop]
-    if not RESULT_ASKED.match(clause):
+    if not (RESULT_ASKED.match(clause) or parts and SOLVED_FOR.match(clause)):
         return False
     if SUPPOSED.search(clause):
         return True
@@ -1590,7 +1592,7 @@ def asked_unplanned(sentence: str, quotes: list[str], unread: list[dict[str, str
         if not _asks_here(sentence, found):
             continue
         further = asked_first is not None
-        if not further and RESULT_ASKED.match(sentence, found.start()):
+        if not further and (RESULT_ASKED.match(sentence, found.start()) or parts and SOLVED_FOR.match(sentence, found.start())):
             asked_first = found.start()
         ended = CLAUSE_END.search(sentence, found.end())
         if ended and sentence[found.end():ended.start()].strip() == "" and sentence[ended.start()] == ":":
@@ -1610,7 +1612,7 @@ def asked_unplanned(sentence: str, quotes: list[str], unread: list[dict[str, str
         if spans and WHOLE_ASKED.match(clause):
             continue
         if clause and clause not in left and not any(p.search(_plain(clause)) for p in answered) and not (given and given(found.start(), stop)):
-            if results is not None and (parts and further or _only_a_result(sentence, found.start(), stop)):
+            if results is not None and (parts and further or _only_a_result(sentence, found.start(), stop, parts)):
                 left_out(clause)
             else:
                 left.append(clause)
