@@ -56,8 +56,9 @@ _LONG = re.compile(r"\btanh\b|\b(?:simplif\w*|approximat\w*|long|infinite\w*)[\s
 # stress and where, and the free-body diagram it starts from
 _IN_LETTERS = re.compile(r"\b(?:deriv\w*|formulas?|equations?|expressions?|relation(?:ship)?s?|boundary|conditions?|ode|differential|governing|profile|maximum|largest|peak|where|free[\s-]*body|equilibrium)\b|max\b|[τγλ]", re.I)
 _FREE_BODY = re.compile(r"\bfree[\s-]*body\b|\bfbds?\b", re.I)
-# What a design's own card gives (amendment 4): the plies and their angles, the steps and their lengths, the size of the whole, how it is laid out
-_LAID_OUT = re.compile(r"\b(?:design\w*|pl(?:y|ies)|angles?|lay-?ups?|layers?|steps?|lengths?|widths?|sizes?|dimensions?|overlaps?|patch|sketch|drawing|materials?|recommend\w*|choos\w*|select\w*|specif\w*|minimi[sz]\w*|maximi[sz]\w*|mass|weight)\b", re.I)
+# What a design's own card gives (amendment 4): the plies and their angles, the steps and their lengths, the size of the whole, how it is laid out, and the zones a rule sizes it by
+_LAID_OUT = re.compile(r"\b(?:design\w*|pl(?:y|ies)|angles?|lay-?ups?|layers?|steps?|lengths?|widths?|sizes?|dimensions?|overlaps?|patch|sketch|drawing|materials?|recommend\w*|choos\w*|select\w*|specif\w*|minimi[sz]\w*|maximi[sz]\w*|mass|weight"
+                       r"|(?:plastic|elastic)\s+(?:zones?|regions?)|transfer\s+lengths?)\b", re.I)
 # How an improvement is to be shown, beside the question it answers: "explain", "demonstrate with some additional calculations"
 _SHOWN_WHY = re.compile(r"(?:explain|demonstrate|show|discuss|comment|justify|support|give|provide)\b", re.I)
 _THERMAL = re.compile(r"\b(?:temperature|thermal\w*)\b", re.I)

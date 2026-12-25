@@ -223,9 +223,9 @@ def numbers_written(text: str) -> list[Decimal]:
     return out
 
 
-# what gives the number after it a minus, or either sign, in words or marks: "minus 5", "negative 5", "\u00b145", "+/-45"
+# what gives the number after it a minus, or either sign, in words or marks: "minus 5", "negative 5", "\u00b145", "+/-45", "+-45"
 _MINUS_WORD = re.compile(r"\b(?:minus|negative)\s+$")
-_EITHER_SIGN = re.compile(r"(?:\u00b1|\+\s*/\s*-?|\bplus\s*(?:-|/|or)\s*minus)\s*$")
+_EITHER_SIGN = re.compile(r"(?:\u00b1|\+\s*/\s*-?|\+-|\bplus\s*(?:-|/|or)\s*minus)\s*$")
 
 
 def lost_sign(value: Decimal, *texts: str) -> str | None:

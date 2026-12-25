@@ -199,3 +199,8 @@ def test_a_place_turned_to_the_corner_is_no_longer_said_to_be_measured_from_the_
     for tail in (", measured from the plate's centre", " measured from its centre", ""):
         asked = planner.from_corner(f"What is the deflection at x = 0 mm, y = 100 mm{tail}?", said, content)
         assert asked == "What is the deflection at x = 150 mm (x = 0 mm from the centre), y = 300 mm (y = 100 mm from the centre)?"
+
+
+@pytest.mark.parametrize("text", ["[+-45/0/+-45]s", "[±45/0]s", "+/-45 plies", "a +-45 cover"])
+def test_a_ply_of_either_sign_loses_none(text):
+    assert lost_sign(Decimal(45), text) is None and lost_sign(Decimal(45), "[-45/0]s") == "-45"

@@ -450,6 +450,17 @@ def test_a_request_for_what_is_left_out_is_a_question_back(words, stands):
         assert planner.make_plan(FakeWriter(plan(question=words)), AMBIGUOUS, PLATE, []).state == "question"
 
 
+@pytest.mark.parametrize("question, stands", [
+    ("How many steps: 12 (1.20 in of taper at 0.1 in) or 16 (one per ply)?", True),  # 1.20 / 0.1, both beside it
+    ("How many steps are there, 12 or 16?", False),  # not said what it was worked from
+    ("How many steps: 13 (1.20 in of taper at 0.1 in) or 16?", False),
+    ("Is each step 0.075 in (1.20 in over 16 plies)?", False),  # a size is never worked out for the engineer
+])
+def test_a_question_back_may_write_a_count_worked_out_in_plain_sight(question, stands):
+    sentence = "A 16-ply skin has a scarf of 1.20 in, about 0.1 in a ply. How strong is it?"
+    assert (planner.asked_back_reason(question, sentence) is None) is stands
+
+
 def test_words_back_that_are_no_question_say_why_when_the_plan_is_refused():
     # the real-model run of 2026-11-26 showed the check's own reason on the card: "the question back is not a question: ..."
     words = "The load that breaks it is what a run finds, so give a load to pull with."

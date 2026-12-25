@@ -134,3 +134,16 @@ A bond that breaks before an adherend: what the adherend would take:
 - **An adhesive with no plastic strain stated** reads "where the adhesive is brittle, the joint fails there", with the load, in place of "no expected failure load".
 
 **Evidence.** `engine/tests/test_joint_design.py`, `api/tests/test_joint_planner.py`, `tests/joint-design.test.ts`, `tests/joint-cases.test.ts` and `tests/work-intent.test.ts`, with values made up for them. The plans the real model had written stand under these rules with nothing falsely named as missing. Three questions of our own were added to the bank and planned by hand through these rules. The real model has not been asked them yet. Asked for a whole patch design, it wrote the right plan with the single ply's values beside the laminates' own, and was refused; that plan now stands as it was written.
+
+## Amendment 5, 2026-12-25 (the shortest overlap by a stated design rule; not yet confirmed by the founder)
+
+**Context.** A real message gave a doubler, its adhesive and both strengths, and asked for the doubler's width by a rule: its plastic zone and, beside that, three transfer lengths (3/λ). No length was stated, since the length was the question. The planner asked for one, and asked for a trial length when told there was none.
+
+**Options.**
+1. Compare a list of lengths and let the engineer read off the shortest. Rejected: it needs a first length, and it does not follow the rule asked for.
+2. Search for the length at which the bond just carries the load. Rejected as the only way: a rule keeps an elastic zone in the middle on purpose, so its length is longer.
+3. A limit of the design step of amendment 4 that takes the rule as stated (chosen).
+
+**Decision.** `design.transfer_lengths` is the elastic part of the rule, as so many 1/λ. `design_joint` works the joint with a bond as long as one likes and takes the load it develops: the least that anything breaks at, or the load asked for. A doubler's bond passes the doubler's share of that load. The plastic zone is what the bond passes over the adhesive's shear strength, on each of its bonds, and the overlap is that and the elastic part; a doubler reaches it on each side of its middle. The joint of that length is then solved as any other, and is the joint of the conversation. The card says the length, its two parts, the load passed, the most a bond long enough can pass, and that the rule has no margin of its own. With no rule stated, amendment 4's choice stands. A patch built up of plies takes no such rule.
+
+**Evidence.** `engine/tests/test_joint_design.py` holds the length, the load passed and the most a long bond passes against closed forms, for a lap, a doubler and a doubler on each face; at that length the yielding bond's own solution does develop the load. `api/tests/test_joint_planner.py` and `tests/joint-design.test.ts` hold the plan and the card. One question added to the bank. No evidence yet from the real model.

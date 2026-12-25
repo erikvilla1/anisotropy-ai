@@ -47,7 +47,8 @@ JOINT_ARGS = ("stated", "whole", "question", "asks", "form", "between", "cases")
 DESIGN_WORDS = {"design.damage": "how long the damage, the hole or the cut is along the load, which the patch covers", "design.longest": "how long the whole patch, or the overlap of a lap, may be at most, along the load",
                 "design.width": "how wide the patch is, across the load", "design.ledge": "how far the smallest ply reaches past the damage at least, or the least overlap of a lap, as a length",
                 "design.ledge_thicknesses": "the same as so many thicknesses of the part repaired, a number with no unit", "design.drop": "how much longer each ply is than the next on each side, at least: a ply drop's length",
-                "design.load": "the load per unit width it has to carry at least", "design.aim": "strongest where the sentence wants the most load it can hold, lightest where it wants the least weight; left out where it says neither"}
+                "design.transfer_lengths": "the elastic part of a design rule the sentence gives for the shortest overlap or doubler, as so many 1/lambda (3 for 3/lambda): the plastic zone "
+                                           "is worked out and added to it, never by you", "design.load": "the load per unit width it has to carry at least", "design.aim": "strongest where the sentence wants the most load it can hold, lightest where it wants the least weight; left out where it says neither"}
 # What an answer's question asks for, as the model that read the sentence says it (ADR-0184 amendment 15): the page answers by this,
 # so a question is answered for what it asks however it is worded. The page's own names for its answers (`lib/joint-chat.ts`).
 JOINT_ASKS = ("limit", "failure", "breaks", "yielded", "combined", "transverse", "bondline", "temperature", "peak", "stations", "forces", "steps", "equations", "design", "place", "outside", "whole")
@@ -391,10 +392,11 @@ IMPROVE_LINE = {"failure": "Try each input higher and lower, and rank what raise
 def _design_line(options: list[dict[str, Any]], held: list[dict[str, Any]]) -> str:
     """A design step in words: what is chosen from, and what it is held to, as the sentence wrote them."""
     said = {"damage": "over damage {} long", "longest": "no longer than {}", "width": "{} wide", "ledge": "at least {} past the damage", "ledge_thicknesses": "at least {} thicknesses past the damage",
-            "drop": "at least {} for each ply dropped", "load": "to carry at least {}", "aim": "the {} of them"}
+            "drop": "at least {} for each ply dropped", "load": "to carry at least {}", "aim": "the {} of them", "transfer_lengths": "the plastic zone and {}/λ long"}
     named = [option["name"] for option in options if option["name"]]
     limits = [said[entry["path"].rpartition(".")[2]].format(f"{entry['value']:g} {entry['unit'] or ''}".strip() if isinstance(entry["value"], (int, float)) else entry["value"]) for entry in held]
-    return "; ".join(["Choose the plies and the lengths of the bond by working each one", *([f"choose from {', '.join(named)}"] if named else []), *limits])
+    ruled = any(entry["path"] == "design.transfer_lengths" for entry in held)
+    return "; ".join(["Size the shortest overlap by the rule stated" if ruled else "Choose the plies and the lengths of the bond by working each one", *([f"choose from {', '.join(named)}"] if named else []), *limits])
 
 
 def _kind(found: tuple[str, Any, str]) -> str | None:

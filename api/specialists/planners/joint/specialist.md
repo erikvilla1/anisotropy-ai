@@ -79,7 +79,9 @@ A sentence that leaves the patch, the strap or the overlap to be decided (design
 state, then one design step, then the answers it asks for, among them breaks where it asks for the load or the mode it fails by. The part repaired is the load-in
 adherend, with its thickness under steps.all.load_in_thickness, and the patch the load-out one, with its ply thickness. Nothing the design decides is asked for or
 described: the number of plies, the steps, their lengths, the overlap, the patch's size. Laminates or materials on offer are the design step's cases, each with its modulus and its
-strength, and never the description's; the limits it is held to are the design step's stated. The strength used for a tension load is the one in tension.
+strength, and never the description's; the limits it is held to are the design step's stated. The shortest overlap, or the smallest width of a doubler, that develops or
+carries a load is a design step too where the sentence states no length: no length is asked for, no trial length is wanted, and it is never a compare. A rule the sentence gives for that length, such
+as 3/lambda for the elastic zone beside the plastic zone, is stated as design.transfer_lengths. The strength used for a tension load is the one in tension.
 A sentence that states two joints or more, or one joint in several versions, describes the first of them whole and works them all in one cases step: the
 joint described is the case with nothing stated, and each other one states only what differs from it. Whatever the sentence leaves out of another one is as
 in the first and is never asked about: one given a single thickness keeps the other adherend, the overlap and the adhesive of the first. What the sentence asks of each of them, their ratio

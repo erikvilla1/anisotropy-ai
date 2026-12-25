@@ -6,6 +6,7 @@ makes the description on the joint the page holds and works it by hand. The cont
 client plays the model, as api/tests/test_planner.py does: nothing here calls a model. Every joint and sentence here is our own."""
 
 import json
+import math
 import re
 import uuid
 from types import SimpleNamespace
@@ -1888,6 +1889,25 @@ def test_a_patch_left_open_is_chosen_and_becomes_the_joint_every_answer_is_of():
     assert asked.reasons and "shear strength" in asked.asking
     wrong = jp.check_joint_plan(patch_plan(held=[*PATCH_RULES[:2], said("design.drop", "9", "mm")]), PATCH_ASK, {})
     assert any("9" in reason for reason in wrong.reasons)
+
+
+RULED_ASK = ("A 1.6 mm steel sheet has a 1.0 mm steel doubler bonded on it, both 200 GPa and 400 MPa in tension. The adhesive is 0.2 mm thick, G = 500 MPa, 30 MPa in shear, and takes 12 times its elastic "
+             "strain past yield. (a) How much load does the bond pass into the doubler at most? (b) What is the smallest doubler, from its middle to its edge, that develops it? Take 3/lambda for the elastic zone and add the plastic zone.")
+RULED = [said("doubler", "load_out"), said("adherends.load_in.modulus", "200", "GPa"), said("adherends.load_out.modulus", "200", "GPa"), said("adherends.load_in.tension_strength", "400", "MPa"),
+         said("adherends.load_out.tension_strength", "400", "MPa"), said("steps.1.load_in_thickness", "1.6", "mm"), said("steps.1.load_out_thickness", "1.0", "mm"), said("adhesives.1.thickness", "0.2", "mm"),
+         said("adhesives.1.shear_modulus", "500", "MPa"), said("adhesives.1.shear_strength", "30", "MPa"), said("adhesives.1.plastic_ratio", "12")]
+
+
+def test_a_doubler_with_no_length_is_sized_by_the_rule_the_sentence_gives():
+    """ADR-0238 amendment 5: the smallest one is what is asked for, so no length is asked back."""
+    ruled = lambda *held: plan(step("describe", RULED_ASK.split(" (a)")[0], stated=RULED, whole=True), step("answer", "How much load does the bond pass into the doubler at most", question="How much load does the bond pass into the doubler?", asks="breaks"),  # noqa: E731
+                               step("design", "What is the smallest doubler, from its middle to its edge, that develops it", question="What is the smallest doubler that develops it?", stated=list(held)))
+    made = jp.check_joint_plan(ruled(said("design.transfer_lengths", "3")), RULED_ASK, {})
+    assert not made.reasons and not made.unread and [s["tool"] for s in made.steps] == ["describe", "design", "answer"]
+    rule = made.steps[1]["change"]["found"]["rule"]
+    assert rule["each"] == pytest.approx(400 * 1.6 / 2.6 / 30 + 3 / math.sqrt(500 / 0.2 / 200000 * (1 / 1.6 + 1)), rel=1e-5)
+    assert jp.described({}, made.steps)["steps"][0]["length"] == pytest.approx(2 * rule["each"], rel=1e-5) and "3/λ" in made.steps[1]["line"]
+    assert any("4" in reason for reason in jp.check_joint_plan(ruled(said("design.transfer_lengths", "4.5")), RULED_ASK, {}).reasons), "a rule the sentence does not give is refused"
 
 
 def test_what_would_raise_the_load_is_every_input_tried_and_takes_the_reasons_it_asks_for():
