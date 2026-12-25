@@ -31,11 +31,13 @@ export type PlotMark = { x: number; y: number; text: string; color?: string;
   under?: boolean };
 
 /** `bounds` are the places along the length marked under it, each with what to call it; `limit` a value the curve is held against. */
-export function CardPlot({ series, bounds, unit, across, limit, marks = [], zones = [], alt, testId, position = (x) => x, tall = 184, cursor, onCursor, onPick }: {
+export function CardPlot({ series, bounds, unit, across, limit, marks = [], zones = [], alt, testId, position = (x) => x, tall = 184, log = false, cursor, onCursor, onPick }: {
   series: PlotSeries[]; bounds: { x: number; label: string }[]; unit: string; across: string; limit?: { value: number; label: string } | null;
   marks?: PlotMark[]; zones?: { from: number; to: number; color: string }[]; alt: string; testId: string; position?: (x: number) => number;
   /** how tall it is drawn, where not as in an answer of the talk */
   tall?: number;
+  /** the length across is drawn by its ratios, for a range of many times its smallest value */
+  log?: boolean;
   /** the point the page points at, on this graph or elsewhere, and what is said of it; the page then follows the pointer itself, through
    * `onCursor`, and keeps the point a press picks */
   cursor?: { x: number; y: number | null; said: string } | null; onCursor?: (x: number | null) => void; onPick?: (x: number) => void;
@@ -44,14 +46,14 @@ export function CardPlot({ series, bounds, unit, across, limit, marks = [], zone
   const [own, setOwn] = useState<number | null>(null);
   const at = onCursor ? cursor?.x ?? null : own;
   const H = tall, L = 44, R = 14, T = 12, B = 38;
-  const first = bounds[0].x, last = bounds[bounds.length - 1].x, long = last - first || 1;
+  const first = bounds[0].x, last = bounds[bounds.length - 1].x, along = (x: number) => (log ? Math.log(x / first) : x - first), long = along(last) || 1;
   const all = series.flatMap((s) => s.points.map((p) => p.y));
   const top = Math.max(0, ...all), low = Math.min(0, ...all);
   const held = limit && limit.value <= 4 * Math.max(top, -low) ? limit : null; // one far above the curve would flatten it: the words say it
   const high = Math.max(top, held?.value ?? 0), pad = (high - low || 1) * 0.08, max = high + pad, min = low < 0 ? low - pad : 0;
-  const X = (x: number) => L + ((x - first) / long) * (W - L - R), Y = (y: number) => T + (1 - (y - min) / (max - min)) * (H - T - B);
-  const near = (s: PlotSeries, x: number) => s.points.reduce((best, p) => (Math.abs(p.x - x) < Math.abs(best.x - x) ? p : best));
-  const under = (e: { clientX: number; currentTarget: SVGSVGElement }): number | null => { const x = first + ((e.clientX - e.currentTarget.getBoundingClientRect().left - L) / (W - L - R)) * long; return x < first || x > last ? null : x; };
+  const X = (x: number) => L + (along(x) / long) * (W - L - R), Y = (y: number) => T + (1 - (y - min) / (max - min)) * (H - T - B);
+  const near = (s: PlotSeries, x: number) => s.points.reduce((best, p) => (Math.abs(along(p.x) - along(x)) < Math.abs(along(best.x) - along(x)) ? p : best));
+  const under = (e: { clientX: number; currentTarget: SVGSVGElement }): number | null => { const by = ((e.clientX - e.currentTarget.getBoundingClientRect().left - L) / (W - L - R)) * long, x = log ? first * Math.exp(by) : first + by; return x < first || x > last ? null : x; };
   // the places' names that fit, from both ends in, so none is written over another
   const room = 7;
   let reach = -Infinity;

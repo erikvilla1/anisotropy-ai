@@ -14,8 +14,9 @@ export type JointRoute = (typeof JOINT_ROUTES)[number];
 /** What a question of the result asks: where the shear stress is largest, the elastic limit load, the load the adhesive fails at and how
  * much of it has yielded (amendment 21), the load the joint is expected to fail at and what breaks first (amendment 28), how a load along the joint and a shear load in its plane limit each other (amendment 22), what the adherends' shear through their thickness and the bondline's thickness change (amendment 23), what a temperature change does (amendment 24), each adherend's force at the steps'
  * ends, the load each step passes, the shear stress at every station, the values at a place named in words, what the calculation
- * leaves out, or the answer whole. */
-export type JointQuestion = "peak" | "limit" | "failure" | "breaks" | "yielded" | "combined" | "transverse" | "bondline" | "temperature" | "forces" | "steps" | "stations" | "place" | "outside" | "whole";
+ * leaves out, or the answer whole; and, as the plan's reader alone says (ADR-0238), the equations the step loads come from, and the load at a shear
+ * strain asked for. */
+export type JointQuestion = "peak" | "limit" | "failure" | "design" | "breaks" | "equations" | "yielded" | "combined" | "transverse" | "bondline" | "temperature" | "forces" | "steps" | "stations" | "place" | "outside" | "whole";
 export type JointAsk = { route: JointRoute; text: string; asks?: JointQuestion };
 export type JointSaid = { kind: "answer" | "help" | "opened"; heading: string; lines: string[]; asks?: JointQuestion };
 
@@ -243,7 +244,7 @@ export function jointQuestion(text: string): JointQuestion | undefined {
 /** A choice among the adhesives asked for: "which should stay", "which one should I use", "the better choice", "paste or film?". */
 const CHOOSE = /\b(?:keep|stay|choose|chosen|choice|pick|select|use|prefer|recommend|go\s+with|better|best|suit(?:s|ed|able)?)\b/i;
 
-const JOINT_QUESTIONS: readonly JointQuestion[] = ["peak", "limit", "failure", "breaks", "yielded", "combined", "transverse", "bondline", "temperature", "forces", "steps", "stations", "place", "outside", "whole"];
+const JOINT_QUESTIONS: readonly JointQuestion[] = ["peak", "limit", "failure", "design", "breaks", "equations", "yielded", "combined", "transverse", "bondline", "temperature", "forces", "steps", "stations", "place", "outside", "whole"];
 
 /** A question whose own answer leads and that names the bond's middle beside it: "what are its largest value and its value at the middle?". */
 export const middleToo = (asks: JointQuestion | undefined, question: string): boolean => (asks === "peak" || asks === "stations" || asks === "whole") && namesMiddle(question);
@@ -336,9 +337,14 @@ function stateOf(report: JointReport, index: number, asked: StateAsked = null): 
   return atLimit;
 }
 
-/** The load a question's answer is drawn at: the one its words are answered at, as `stateOf` picks it. */
-export function basisOf(report: JointReport, question: string): JointBasis {
-  const state = stateOf(report, 0, stateAsked(question))?.state, a = report.adhesives[0];
+/** The load a question's answer is drawn at: the one its words are answered at, as `stateOf` picks it; a load asked for, the failure's or a strain's, is
+ * the load it is drawn at (ADR-0238). */
+export function basisOf(report: JointReport, question: string, asks?: JointQuestion): JointBasis {
+  const a = report.adhesives[0];
+  if (asks === "design" && a.design?.state) return "design";
+  if (asks === "failure" && a.at_failure && !YES_NO.test(question.trim())) return "failure";
+  if (asks === "equations" && a.equations && !(a.at_load && sameLoad(a.at_load.load, a.equations.load))) return "limit";
+  const state = stateOf(report, 0, stateAsked(question))?.state;
   return state && state === a.at_load ? "load" : state && state === a.at_failure ? "failure" : "limit";
 }
 
@@ -352,6 +358,7 @@ export function placeWords(place: { x: number; at?: number; step: number; fracti
   return `at ${at}, in step ${place.step}`;
 }
 
+const sameLoad = (a: number, b: number): boolean => Math.abs(Math.abs(a) - Math.abs(b)) <= 1e-9 * Math.abs(b);
 const NO_LOAD: JointSaid = { kind: "help", heading: "No load to answer at", lines: ["State the load, or the adhesive's shear strength, in the model tree."] };
 const MOST = 1 - 1e-9; // two steps that pass the same load to the last bits pass the most together
 
@@ -520,7 +527,9 @@ function failureAnswer(report: JointReport & { asked?: string }, question: strin
     const limit = jointAnswer("limit", report, question);
     // below every elastic limit the adhesive has not even yielded: that answers whether it fails there; past one, nothing here does
     const elastic = yesNo && report.adhesives.every((a) => a.elastic_limit_load !== null && Math.abs(load) <= Math.abs(a.elastic_limit_load));
-    return { ...limit, asks, heading: elastic ? `${holds ? "Yes" : "No"}, ${report.adhesives.length > 1 ? "every adhesive" : "the adhesive"} stays elastic at ${at}` : "The load it fails at is not worked out",
+    // the load it first reaches its strength at is known, and said before what is missing for the one it fails at
+    const [only] = report.adhesives, reaches = report.adhesives.length === 1 && only.elastic_limit_load !== null && !report.temperature ? `The adhesive reaches its shear strength at ${limitSaid(only, report)}` : "The load it fails at is not worked out";
+    return { ...limit, asks, heading: elastic ? `${holds ? "Yes" : "No"}, ${report.adhesives.length > 1 ? "every adhesive" : "the adhesive"} stays elastic at ${at}` : reaches,
       lines: [...(elastic ? [] : [needsPlastic(report)]), ...limit.lines, ...(elastic ? [needsPlastic(report)] : [])] };
   }
   const said = (a: JointReport["adhesives"][number]) => loadSaid(report, a.failure_load as number);
@@ -538,7 +547,7 @@ function failureAnswer(report: JointReport & { asked?: string }, question: strin
       : fail.length ? `${holds ? "No" : "Yes"}, the adhesive fails before ${at}` : holds ? `Yes, the adhesive ${yields}holds at ${at}` : `No, the adhesive ${yields}does not fail at ${at}`;
     const zones = yieldedSaid(a.at_failure!, report);
     return { kind: "answer", heading, asks, lines: [...unlike, ...(judges ? [`It fails at ${said(a)}, by hand.`] : [`Where its shear strain reaches ${strainSaid(a.strains!.failure)}, ${peakPlace(a.at_failure!.peak_strain!, report)}, by hand.`]),
-      ...failureLines(a, report), ...eachWay, ...(zones ? [`At that load it has ${zones}.`] : []), ...onWidth(report), notAStrength(report)] };
+      ...failureLines(a, report), ...eachWay, ...(zones ? [`At that load it has ${zones}.`] : []), ...longBondLines(a, report, "failure"), ...designLines(a, report), ...onWidth(report), notAStrength(report)] };
   }
   const ranked = [...worked].sort((x, y) => (x.a.failure_load as number) - (y.a.failure_load as number));
   const low = ranked[0], high = ranked[ranked.length - 1];
@@ -551,6 +560,55 @@ function failureAnswer(report: JointReport & { asked?: string }, question: strin
     ...worked.map(({ a, i }) => `${adhesiveName(a, i)}: ${said(a)}, ${a.failure_over_limit ? `${shown(a.failure_over_limit.factor)} times ` : "beside "}its elastic limit, ${shown(Math.abs(a.elastic_limit_load!))} ${unit}${a.failure_reserve ? `, ${shown(a.failure_reserve.factor)} times the load stated` : ""}.`), ...missing,
     ...(more && more.above > 0 ? [`${adhesiveName(high.a, high.i)}'s is ${shown(more.percent)} % above ${adhesiveName(low.a, low.i)}'s (${shown(more.above)} ${unit} more).`] : []),
     ...onWidth(report), notAStrength(report)] };
+}
+
+/** What a lap of one step carries however long its overlap (ADR-0238), at its adhesive's failure or at the strain asked for. */
+function longBondLines(a: JointReport["adhesives"][number], report: JointReport, at: "failure" | "design"): string[] {
+  const most = a.long_bond?.[at];
+  return typeof most === "number" ? [`However long the overlap, ${at === "failure" ? "the bond carries" : "it is brought to that strain by"} ${loadSaid(report, most)}${at === "failure" ? " at most" : " or less"}.`] : [];
+}
+/** What a strain asked for is, as a share of the plastic one where it is past the elastic. */
+const designStrain = (d: NonNullable<JointReport["adhesives"][number]["design"]>): string => (d.share !== null && d.share > 0 && d.share < 1 - 1e-9 ? `its elastic strain, ${strainSaid(d.elastic)}, and ${shown(100 * d.share, 3)} % of its plastic one`
+  : d.strain < d.elastic * (1 - 1e-9) ? `below its elastic strain, ${strainSaid(d.elastic)}` : d.share !== null && d.share >= 1 - 1e-9 ? "the strain it fails at" : `past its elastic strain, ${strainSaid(d.elastic)}`);
+/** The load at a strain asked for, under the answer to what it fails at. */
+const designLines = (a: JointReport["adhesives"][number], report: JointReport): string[] => (typeof a.design?.load === "number" ? [`At ${loadSaid(report, a.design.load)} its shear strain is ${strainSaid(a.design.strain)}, ${designStrain(a.design)}.`] : []);
+
+/** The load that brings the adhesive to a shear strain asked for (ADR-0238), beside its elastic limit, the load stated and the load it fails at. */
+function designAnswer(report: JointReport): JointSaid {
+  const asks = "design" as const, worked = report.adhesives.map((a, i) => ({ a, i })).filter(({ a }) => a.design), several = report.adhesives.length > 1;
+  if (!worked.length) return { kind: "answer", heading: "No shear strain is stated to find the load at", asks,
+    lines: ["State the shear strain, or the share of the plastic strain past its elastic one, and the load that brings the adhesive to it is worked out.", `${jointHeadline(report)}.`] };
+  const why = report.loading === "both" ? "Two loads act at once, and past the elastic limit they are not worked together." : "The temperature change is not worked past the elastic limit together with a load.";
+  const lines = ({ a }: typeof worked[number]): string[] => {
+    const d = a.design!, zones = d.state && yieldedSaid(d.state, report);
+    if (typeof d.load !== "number") return [why];
+    return [`That strain is ${designStrain(d)}.`, ...(d.over_limit && d.over_limit.factor > 1 ? [`The load is ${shown(d.over_limit.factor)} times its elastic limit, ${limitSaid(a, report)}.`] : []),
+      ...(d.reserve ? [`It is ${shown(d.reserve.factor)} times the load stated.`] : []), ...(zones ? [`At that load it has ${zones}.`] : []), ...longBondLines(a, report, "design"),
+      ...(typeof a.failure_load === "number" ? [`It fails at ${loadSaid(report, a.failure_load)}, where its shear strain is ${strainSaid(a.strains!.failure)}.`] : [])];
+  };
+  const said = ({ a }: typeof worked[number]) => (typeof a.design!.load === "number" ? `${loadSaid(report, a.design!.load)}, where its shear strain reaches ${strainSaid(a.design!.strain)}` : "not worked out");
+  if (!several) return { kind: "answer", heading: typeof worked[0].a.design!.load === "number" ? said(worked[0]) : "The load at that strain is not worked out", asks, lines: [...lines(worked[0]), ...onWidth(report), notAStrength(report)] };
+  return { kind: "answer", heading: "The load at the strain asked for, with each adhesive", asks, lines: [...worked.flatMap((w) => [`${adhesiveName(w.a, w.i)}: ${said(w)}.`, ...lines(w).slice(0, 2)]), ...onWidth(report), notAStrength(report)] };
+}
+
+/** The equations the step loads are solved from (ADR-0238), in words beside the matrix the card sets: the loads they give, each step's λ and C. */
+function equationsAnswer(report: JointReport): JointSaid {
+  const asks = "equations" as const, worked = report.adhesives.map((a, i) => ({ a, i })).filter(({ a }) => a.equations), several = report.adhesives.length > 1;
+  if (!worked.length) return { kind: "answer", heading: "The steps' equations are not worked here", asks,
+    lines: [report.loading === "both" ? "Two loads act at once, and each has equations of its own: ask with one of them." : "State the load, or the adhesive's shear strength to work them at its elastic limit.", `${jointHeadline(report)}.`] };
+  const out = adherendSaid(report, "load_out"), length = unitText(report.units.length), list = (values: number[]) => { const each = values.map((v) => shown(v)); return each.length > 1 ? `${each.slice(0, -1).join(", ")} and ${each[each.length - 1]}` : each[0]; };
+  const lines = ({ a }: typeof worked[number]): string[] => {
+    const e = a.equations!, one = e.constants.length === 1, at = a.at_load && sameLoad(a.at_load.load, e.load) ? `at ${loadSaid(report, e.load)}` : `at its elastic limit, ${loadSaid(report, e.load)}`;
+    return [`${one ? "" : `Solved ${at}, `}${one ? `Worked ${at}, ` : ""}by hand.`,
+      one ? `λ is ${shown(e.constants[0].lambda)} per ${length}, and C, what ${out} would carry far from the ends of a long bond, is ${shown(e.constants[0].long_load)} ${force(report)}.`
+        : `λ of steps 1 to ${e.constants.length}: ${list(e.constants.map((c) => c.lambda))} per ${length}. C, what ${out} would carry far from the ends of a long step: ${list(e.constants.map((c) => c.long_load))} ${force(report)}.`,
+      ...(one ? ["With one step there is no place where steps meet, so there is nothing to solve: the loads at its two ends are the known ones."] : ["Each equation says that the adhesive's shear stress is the same from both steps where they meet."])];
+  };
+  const inner = (e: NonNullable<JointReport["adhesives"][number]["equations"]>) => e.loads.slice(1, -1);
+  const { a } = worked[0], e = a.equations!, few = inner(e).length <= 4;
+  const heading = several ? "The step loads and their equations, with each adhesive" : !inner(e).length ? `λ is ${shown(e.constants[0].lambda)} per ${length}, with one step`
+    : `${few ? `${list(inner(e))} ${force(report)}` : `From ${shown(inner(e)[0])} to ${shown(inner(e).at(-1)!)} ${force(report)}`} in ${out}, where the steps meet`;
+  return { kind: "answer", heading, asks, lines: worked.flatMap((w) => [...(several ? [`${adhesiveName(w.a, w.i)}${inner(w.a.equations!).length ? `: ${list(inner(w.a.equations!))} ${force(report)} in ${out}, where the steps meet` : ""}.`] : []), ...lines(w)]) };
 }
 
 /** The load the joint is expected to fail at and what breaks first (amendment 28): that first, or Yes or No where the question asks of a load,
@@ -578,7 +636,7 @@ function breaksAnswer(report: JointReport, question: string): JointSaid {
   }
   if (several) return { kind: "answer", heading: "What fails first with each adhesive", asks, lines };
   return { kind: "answer", heading: found ? `${expectedSaid(first, report)}, where ${whatFirst(first.breaks!, report)}`
-    : first.breaks!.missing.includes("plastic_strain") ? `Not worked out past the adhesive's elastic limit, ${limitSaid(first, report)}` : "The load it is expected to fail at is not worked out", asks, lines };
+    : first.breaks!.missing.includes("plastic_strain") ? `The adhesive reaches its shear strength first, at ${limitSaid(first, report)}` : "The load it is expected to fail at is not worked out", asks, lines };
 }
 
 /** What the adhesive does past its elastic limit under two loads at once is not worked (amendment 22): said, with what each alone fails
@@ -715,6 +773,8 @@ function lapAnswer(asks: JointQuestion | undefined, report: JointReport | null, 
   if (!report) return { kind: "help", heading: "No answer yet", lines: ["The joint is answered once every value it needs is in the model tree."] };
   let asked: "tension" | "compression" | undefined;
   if (asks === "transverse") return transverseAnswer(report, question);
+  if (asks === "design") return designAnswer(report);
+  if (asks === "equations") return equationsAnswer(report);
   if (asks === "bondline") return bondlineAnswer(report, question);
   if (asks === "temperature") return temperatureAnswer(report, question);
   if (asks === "limit") { const way = turned(report, question); report = way; asked = way.asked; }
@@ -821,6 +881,12 @@ function lapAnswer(asks: JointQuestion | undefined, report: JointReport | null, 
     if (!found) return NO_LOAD;
     if (!loads?.length) return { kind: "help", heading: "Not in this answer", lines: ["Each adherend's force at every step's end is: ask “what force does each adherend carry?”"] };
     const each = loads.map((l) => `Step ${l.step}: ${shown(Math.abs(l.load))} ${force(report)}`);
+    // what the load-out adherend carries where the steps meet, and the adhesive's stress at each step's ends, beside what each step passes (ADR-0238)
+    const { boundaries, stations } = found.state, inner = boundaries.slice(1, -1), out = adherendSaid(report, "load_out");
+    const inTurn = (values: number[]) => { const each = values.map((v) => shown(v)); return each.length > 1 ? `${each.slice(0, -1).join(", ")} and ${each[each.length - 1]}` : each[0]; };
+    const shears = boundaries.flatMap((b) => stations.filter((s) => Math.abs(s.x - b.x) <= 1e-9 * report.length).slice(0, 1).map((s) => Math.abs(s.shear)));
+    const met = !inner.length || inner.length > 7 ? [] : [`${capital(out)} ${/[^s]s$/.test(out) ? "carry" : "carries"} ${inTurn(inner.map((b) => b.load_out_force))} ${force(report)} where the steps meet.`,
+      ...(shears.length === boundaries.length ? [`The adhesive's shear stress at the steps' ends, in order: ${inTurn(shears)} ${unitText(report.units.stress)}.`] : [])];
     const through = `Passed from ${theName(adherendName(report, "load_in"))} to ${theName(adherendName(report, "load_out"))} through each step's adhesive, ${found.at}, by hand.`;
     const named = /\bstep\s+(\d+)\b/i.exec(question);
     const one = named ? loads.find((l) => l.step === Number(named[1])) : undefined;
@@ -831,7 +897,7 @@ function lapAnswer(asks: JointQuestion | undefined, report: JointReport | null, 
       const named = most.length === 1 ? `Step ${most[0]} passes` : `Steps ${most.slice(0, -1).join(", ")} and ${most[most.length - 1]} pass`;
       return { kind: "answer", heading: `${named} the most: ${shown(top)} ${force(report)}${most.length > 1 ? " each" : ""}`, asks, lines: [through, ...each] };
     }
-    return { kind: "answer", heading: `The load each step passes, ${found.at}`, asks, lines: [through, ...each,
+    return { kind: "answer", heading: `The load each step passes, ${found.at}`, asks, lines: [through, ...each, ...met,
       ...(several ? [`For ${adhesiveName(report.adhesives[0], 0)}; ask at a place for the others.`] : [])] };
   }
   if (asks === "stations") {

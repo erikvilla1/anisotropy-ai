@@ -15,7 +15,7 @@ const Lines = ({ latex }: { latex: string[] }) => <>{latex.map((line) => <Typese
 function Results({ formula }: { formula: JointFormula }) {
   return (
     <div className="ac-fig" data-wide data-testid="joint-formulas">
-      {formula.results.map((part: FormulaPart) => <section key={part.label} className="ac-formula-part"><h4>{part.label}</h4><Lines latex={part.latex} /></section>)}
+      {formula.results.map((part: FormulaPart) => <section key={part.label} className="ac-formula-part"><h4><Lettered text={part.label} /></h4>{part.text ? <p><Lettered text={part.text} /></p> : null}<Lines latex={part.latex} /></section>)}
       <p><Lettered text={formula.peak} /></p>
     </div>
   );
@@ -37,7 +37,7 @@ export function JointFormulaCard({ formula }: { formula: JointFormula }) {
     <AnswerCard testId="joint-formula-card" answers={[{ lead: formula.lead, second: null, rest: [formula.why] }]} method={formula.method ?? IN_LETTERS}
       figures={<Results formula={formula} />}
       folds={[
-        { title: "How it follows", testId: "joint-formula-steps", body: <ol className="ac-derivation">{formula.steps.map((step) => <li key={step.title}><strong>{step.title}</strong><p>{step.text}</p><Lines latex={step.latex} /></li>)}</ol> },
+        { title: "How it follows", testId: "joint-formula-steps", body: <ol className="ac-derivation">{formula.steps.map((step) => <li key={step.title}><strong><Lettered text={step.title} /></strong><p><Lettered text={step.text} /></p><Lines latex={step.latex} /></li>)}</ol> },
         { title: "What each letter is", testId: "joint-formula-given", body: <Letters formula={formula} /> },
         { title: "What it leaves out", body: <p>{formula.assumed}</p> }]} />
   );

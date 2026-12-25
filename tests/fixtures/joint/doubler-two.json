@@ -1823,6 +1823,21 @@
       -2.1
      ]
     },
+    "equations": {
+     "load": 1000.0000000000001,
+     "constants": [
+      {
+       "step": 1,
+       "lambda": 11.832159566199232,
+       "long_load": 571.4285714285714
+      }
+     ],
+     "rows": [],
+     "loads": [
+      0.0,
+      0.0
+     ]
+    },
     "breaks": {
      "direction": "tension",
      "load": 2250.0,
