@@ -3,6 +3,7 @@ import { test, expect, type Page } from "@playwright/test";
 import { pageErrors } from "./page-errors";
 import { EXAMPLE_PART, roleTones, usedRgb } from "../../lib/part-page";
 import type { PartMap, PartResult } from "../../lib/studio-api";
+import { drawnAsLegend } from "./pixels";
 
 // The part's page (ADR-0172): a STEP file dropped, the part read and drawn with what each wall is, a sentence planned, approved, solved
 // and its result shown. The API is played from its own answers: the map, the drawing and the solve as it was polled
@@ -1276,6 +1277,7 @@ test("a solve's values by element colour the part in twelve bands, its legend to
   await expect(page.getByTestId("part-field-top-note")).toHaveText(`Top: 100 / ${ratio}, the lowest strength ratio`);
   await expect(page.getByTestId("part-field-legend").locator(".part-field-legend-v span")).toHaveCount(13);
   await expect(page.getByTestId("part-spot")).toContainText(`ratio ${ratio}`);
+  await drawnAsLegend(page, model, page.getByTestId("part-field-legend"), 60);
 
   // a probe: the element under the pointer, its wall and its values, pointed at where the part fails first (its mark's place on the view)
   const frame = (await model.boundingBox())!;

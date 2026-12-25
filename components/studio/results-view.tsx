@@ -10,7 +10,7 @@ import { FollowedPanel } from "./followed-panel";
 import { customerText, downloadable, previewBanner, setWords, shownSentence } from "@/lib/studio-copy";
 import { useAllTests, type FieldView, type Place } from "./project-context";
 import { formatNumber } from "@/lib/number-format";
-import { DEFAULT_PALETTE, isPalette, legendGradient, legendTicks, overlayColors, PALETTES, percentChange, printed, scaleFor, settled, type Palette, type Scale } from "@/lib/studio-colors";
+import { DEFAULT_PALETTE, isPalette, bandColors, legendGradient, legendTicks, overlayColors, PALETTES, percentChange, printed, scaleFor, settled, type Palette, type Scale } from "@/lib/studio-colors";
 import { suggestedScale } from "@/lib/studio-geometry";
 import { AbaqusCard } from "./abaqus-card";
 import { JobFiles, namingOf } from "./job-files";
@@ -21,6 +21,7 @@ import type { ProposedInputs } from "./project-context";
 import { remember, remembered } from "./local";
 import { DetailsToggle, SceneTools, Slot, useCanvasSlots, ViewMenu } from "@/components/workspace/canvas-slots";
 import { PlyPlot } from "@/components/workspace/ply-plot";
+import { BandScale } from "@/components/workspace/model-legend";
 import { StageHint, StageTools } from "@/components/workspace/stage-tools";
 
 /** The contour choices: the smooth ramp, or bands of one flat colour each with no line between them (ADR-0063). Twelve by default, as
@@ -44,8 +45,12 @@ export function Legend({ scale, label, unit, by, bands = 0, lit = false, card = 
     return (
       <div className="studio-legend cv-legend" data-testid="legend" data-source={scale.source} data-bands={bands}>
         <div className="cv-legend-head" aria-hidden="true"><span className="cv-legend-title">{head.title}</span><span className="cv-legend-sub" title={sub}>{sub}</span></div>
-        <div className="studio-legend-bar" style={{ background: legendGradient(scale, bands) }} aria-hidden="true" />
-        <div className="cv-legend-ends" aria-hidden="true"><span>{end(scale.ends[0])}</span><span>{end(scale.ends[1])}</span></div>
+        {bands ? <div aria-hidden="true"><BandScale colors={bandColors(scale, bands)} ticks={legendTicks(scale, bands + 1).reverse().map(end)} /></div> : (
+          <>
+            <div className="studio-legend-bar" style={{ background: legendGradient(scale, bands) }} aria-hidden="true" />
+            <div className="cv-legend-ends" aria-hidden="true"><span>{end(scale.ends[0])}</span><span>{end(scale.ends[1])}</span></div>
+          </>
+        )}
         {/* its own line, so the grey of the clamped tabs is never cut off with the field's name (ADR-0063 amendment 4) */}
         {note ? <div className="cv-legend-note" aria-hidden="true" title={note}>{note}</div> : null}
         <p className="sr-only">{sentence}{note ? ` · ${note}` : ""}</p>
@@ -810,7 +815,7 @@ export function ResultsView({ fields, explanation, job, apiBase, preview, live =
   const [wireframe, setWireframe] = useState(true);
   const [contours, setContours] = useState(DEFAULT_CONTOURS);
   const [palette, setPalette] = useState<Palette>(DEFAULT_PALETTE);
-  const [lit, setLit] = useState(true); // results lit, as the founder's chosen look; off, every colour is the legend's exactly (ADR-0063 amendment 2)
+  const [lit, setLit] = useState(false); // every colour is the legend's exactly; lit, the shading changes them, which the legend says (ADR-0063 amendment 6)
   const [thick, setThick] = useState(false); // the plate drawn thicker than it is, said on screen (ADR-0063 amendment 2)
   const [picked, setPicked] = useState<number | null>(null);
   const [pointed, setPointed] = useState<number | null>(null); // the element of the ply's value the pointer is on in the graph

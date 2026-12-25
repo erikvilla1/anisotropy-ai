@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useModelGround } from "@/components/studio/use-model-ground";
+import type { ModelGround } from "@/lib/model-ground";
 
 /** The tools over the model at its top left (ADR-0227 amendment 2): groups of short buttons, each group one choice, as the mockup the
  * founder chose for the chat-first workspace draws them. */
@@ -93,15 +95,20 @@ export function StageToggle({ on, onToggle, children, title, testId }: { on: boo
   return <button type="button" className="st-menu-button st-toggle" aria-pressed={on} onClick={onToggle} title={title} data-testid={testId}>{children}</button>;
 }
 
+/** The ground the models stand on, light or dark, as the lines of a menu: the same choice over every model (ADR-0063 amendment 6). */
+export const groundGroup = (ground: ModelGround, onPick: (ground: ModelGround) => void): MenuGroup => ({ label: "Background", items: (["light", "dark"] as const).map((id) => ({
+  id: `ground-${id}`, label: id === "light" ? "Light background" : "Dark background", on: ground === id, onPick: () => onPick(id), testId: `model-ground-${id}` })) });
+
 /** Where a model is looked at from, `n` counting the times it was asked, so the same choice frames the model again. */
 export type Look<View extends string = "home" | "top"> = { view: View; n: number };
 
 /** The names of the views, the same over every model. */
 export const VIEW_WORDS = { home: "Isometric", section: "Front", top: "Top", peak: "Close-up on the peak" } as const;
 
-/** The View button: where the model is looked at from. */
+/** The View button: where the model is looked at from, and the ground it stands on. */
 export function ViewButton<View extends string>({ views, onLook, testId = "menu-view", names }: { views: readonly View[]; onLook: (view: View) => void; testId?: string; /** the views named otherwise here, and their marks for a test */ names?: Partial<Record<View, { label?: string; title?: string; testId?: string }>> }) {
-  return <StageMenu label="View" testId={testId} groups={[{ items: views.map((id) => ({ id, label: names?.[id]?.label ?? VIEW_WORDS[id as keyof typeof VIEW_WORDS] ?? id, title: names?.[id]?.title, testId: names?.[id]?.testId, onPick: () => onLook(id) })) }]} />;
+  const [ground, setGround] = useModelGround();
+  return <StageMenu label="View" testId={testId} groups={[{ items: views.map((id) => ({ id, label: names?.[id]?.label ?? VIEW_WORDS[id as keyof typeof VIEW_WORDS] ?? id, title: names?.[id]?.title, testId: names?.[id]?.testId, onPick: () => onLook(id) })) }, groundGroup(ground, setGround)]} />;
 }
 
 /** The View button of a drawing that is only looked at: from its corner, or straight from above. */

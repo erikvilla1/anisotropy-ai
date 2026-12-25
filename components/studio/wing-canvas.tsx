@@ -1,8 +1,7 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
-import { Canvas } from "@react-three/fiber";
-import { Edges, Line, OrbitControls } from "@react-three/drei";
+import { useMemo, useRef } from "react";
+import { Edges, Line } from "@react-three/drei";
 import * as THREE from "three";
 import { nacaOutline, surfaceAt, type WingSketch } from "@/lib/cad-wing";
 import type { Handle } from "@/lib/cad-drag";
@@ -10,15 +9,12 @@ import { HandleDots, HandleTracker, type HandleProps, type HandleView } from "./
 import { useCanvasSlots } from "@/components/workspace/canvas-slots";
 import type { Look } from "@/components/workspace/stage-tools";
 import { FitCamera } from "./fit-camera";
-import { PRESENTATION_MATERIAL, PresentationLighting } from "./scene-lighting";
-import { WebGLMissing, webglAvailable } from "./webgl-missing";
+import { ModelCanvas } from "./model-canvas";
+import { useModelGround } from "./use-model-ground";
+import { EDGE_COLOR, OVER_COLORS, PART_COLORS } from "./part-material";
+import { PartShade } from "./part-shade";
 
-const EDGE_COLOR = "#b4b4b4";
-const SPAR_COLOR = "#c8b37a";
-const RIB_COLOR = "#a9c3d6";
-const CAP_COLOR = "#d98a4a";
-const GHOST_COLOR = "#8f949b"; // the wing as it is, dashed under a change shown over it (ADR-0149, ADR-0156)
-const DRAG_COLOR = "#f2f2f2"; // the size a dot is dragged to (ADR-0155 amendment 1)
+const SPAR_COLOR = PART_COLORS.bonded, RIB_COLOR = PART_COLORS.resin, CAP_COLOR = "#c2700a";
 
 type P = [number, number, number];
 
@@ -48,10 +44,10 @@ function useWingParts(s: WingSketch) {
 }
 
 /** The wing as it is, dashed, under a change shown over it: its root and tip outlines, its spars on the upper skin and its ribs. */
-function WingGhost({ ghost }: { ghost: WingSketch }) {
+function WingGhost({ ghost, color }: { ghost: WingSketch; color: string }) {
   const { outline, upper } = useWingParts(ghost);
   const c = ghost.chord, b = ghost.halfSpan, size = Math.max(b, c);
-  const dash = { dashed: true, dashSize: size / 80, gapSize: size / 120, color: GHOST_COLOR, lineWidth: 1.5 } as const;
+  const dash = { dashed: true, dashSize: size / 80, gapSize: size / 120, color, lineWidth: 1.5 } as const;
   const ring = (y: number): P[] => [...outline, outline[0]].map(([x, z]) => [x, y, z]);
   const lift = size * 2e-3;
   return (
@@ -68,10 +64,10 @@ function WingGhost({ ghost }: { ghost: WingSketch }) {
 
 /** Where a dot is dragged to, drawn over the wing as it is: the tip at the half span dragged to, the root and the tip at the chord dragged
  * to, a spar at its place, a rib at its place. Only the size dragged moves: what else it moves is the API's to say on release. */
-function WingDragged({ sketch, drag }: { sketch: WingSketch; drag: Handle }) {
+function WingDragged({ sketch, drag, color }: { sketch: WingSketch; drag: Handle; color: string }) {
   const { outline, upper } = useWingParts(sketch);
   const c = sketch.chord, b = sketch.halfSpan, v = drag.value;
-  const line = { color: DRAG_COLOR, lineWidth: 2 } as const;
+  const line = { color, lineWidth: 2.5 } as const;
   const ring = (y: number, k = 1): P[] => [...outline, outline[0]].map(([x, z]) => [x * k, y, z * k]);
   if (drag.key === "half_span") return <group name="wing-dragged"><Line points={ring(v)} {...line} /><Line points={[[0, 0, 0], [0, v, 0]]} {...line} /><Line points={[[c, 0, 0], [c, v, 0]]} {...line} /></group>;
   if (drag.key === "chord") {
@@ -92,9 +88,8 @@ function WingDragged({ sketch, drag }: { sketch: WingSketch; drag: Handle }) {
 export function WingCanvas({ sketch, ghost = null, handles = null, drag = null, look = { view: "home", n: 0 } }: {
   sketch: WingSketch; ghost?: WingSketch | null; handles?: HandleProps | null; drag?: Handle | null; look?: Look;
 }) {
-  const [webgl, setWebgl] = useState<boolean | null>(null);
+  const [ground] = useModelGround(), over = OVER_COLORS[ground];
   const canvas = useCanvasSlots();
-  useEffect(() => { setWebgl(webglAvailable()); }, []);
   const parts = useWingParts(sketch);
   const handleView = useRef<HandleView>(null);
   const handleDots = useRef(new Map<string, HTMLDivElement>());
@@ -104,28 +99,25 @@ export function WingCanvas({ sketch, ghost = null, handles = null, drag = null, 
   const size = Math.max(span, chord);
   const depth = 0.2 * chord;
   const centre = [chord / 2, span / 2] as const;
-  if (webgl === false) return <WebGLMissing />;
-  if (webgl === null) return <div className="studio-scene-loading" role="status">Loading the 3D view…</div>;
   const lift = size * 1e-3;
   return (
     <div className="studio-scene-wrap">
-      <div className="studio-canvas" data-testid="wing-scene" data-mode="presentation">
-        <Canvas frameloop="demand" dpr={[1, 2]} gl={{ toneMapping: THREE.ACESFilmicToneMapping }}
-          camera={{ position: [centre[0] + 0.9 * size, centre[1] - 1.1 * size, 0.9 * size], up: [0, 0, 1], fov: 32, near: size / 1000, far: size * 40 }}>
-          {canvas ? null : <color attach="background" args={["#0d0d0d"]} />}
-          <PresentationLighting size={size} centre={centre} floor={-depth} />
+      <div className="mc studio-canvas" data-testid="wing-scene" data-ground={ground} data-mode="presentation">
+        <ModelCanvas size={size} target={[centre[0], centre[1], 0]} still={hold}>
           <mesh geometry={parts.skin} name="skin">
-            <meshPhysicalMaterial {...PRESENTATION_MATERIAL} color="#c3cad3" transparent opacity={0.2} depthWrite={false} side={THREE.DoubleSide} />
-            <Edges color={EDGE_COLOR} threshold={25} />
+            <PartShade color={PART_COLORS.body} opacity={0.3} />
+            <Edges color={over.was} threshold={25} />
           </mesh>
           {parts.spars.map((s, i) => (
             <mesh key={`spar${i}`} geometry={s.geometry} name={i === 0 ? "front-spar" : "rear-spar"}>
-              <meshStandardMaterial color={SPAR_COLOR} roughness={0.7} side={THREE.DoubleSide} />
+              <PartShade color={SPAR_COLOR} />
+              <Edges color={EDGE_COLOR} threshold={25} />
             </mesh>
           ))}
           {sketch.ribs.map((f, i) => (
             <mesh key={`rib${i}`} geometry={parts.rib} position={[0, f * b, 0]} name={`rib-${i + 1}`}>
-              <meshStandardMaterial color={RIB_COLOR} roughness={0.7} side={THREE.DoubleSide} />
+              <PartShade color={RIB_COLOR} />
+              <Edges color={EDGE_COLOR} threshold={25} />
             </mesh>
           ))}
           {sketch.caps ? parts.spars.map((s, i) => {
@@ -137,19 +129,18 @@ export function WingCanvas({ sketch, ghost = null, handles = null, drag = null, 
               </group>
             ));
           }) : null}
-          {ghost ? <WingGhost ghost={ghost} /> : null}
-          {drag ? <WingDragged sketch={sketch} drag={drag} /> : null}
+          {ghost ? <WingGhost ghost={ghost} color={over.was} /> : null}
+          {drag ? <WingDragged sketch={sketch} drag={drag} color={over.moved} /> : null}
           {handles?.list.length ? <HandleTracker handles={handles.list} z={0} view={handleView} dots={handleDots} /> : null}
-          <OrbitControls makeDefault target={[centre[0], centre[1], 0]} enableDamping={false} enabled={!hold} />
-          {canvas ? <FitCamera at={`${chord}x${span}|${look.view}|${look.n}`} view={look.view} min={[0, 0, -depth]} max={[chord, span, depth]} free={canvas.free} /> : null}
-        </Canvas>
+          <FitCamera at={`${chord}x${span}|${look.view}|${look.n}`} view={look.view} min={[0, 0, -depth]} max={[chord, span, depth]} free={canvas?.free ?? null} />
+        </ModelCanvas>
         {handles?.list.length ? <HandleDots handles={handles} z={0} view={handleView} dots={handleDots} /> : null}
       </div>
       <p className="studio-scene-key">
         <span><span className="studio-key-swatch" style={{ borderColor: SPAR_COLOR }} aria-hidden="true" /> the spar webs</span>
         {sketch.ribs.length ? <span><span className="studio-key-swatch" style={{ borderColor: RIB_COLOR }} aria-hidden="true" /> the ribs</span> : null}
         {sketch.caps ? <span><span className="studio-key-swatch" style={{ borderColor: CAP_COLOR }} aria-hidden="true" /> the spar caps&apos; edges</span> : null}
-        {ghost ? <span data-testid="sketch-ghost-key"><span className="studio-key-swatch" style={{ borderColor: GHOST_COLOR, borderStyle: "dashed" }} aria-hidden="true" /> the wing as it is now</span> : null}
+        {ghost ? <span data-testid="sketch-ghost-key"><span className="studio-key-swatch" style={{ borderColor: over.was, borderStyle: "dashed" }} aria-hidden="true" /> the wing as it is now</span> : null}
       </p>
     </div>
   );

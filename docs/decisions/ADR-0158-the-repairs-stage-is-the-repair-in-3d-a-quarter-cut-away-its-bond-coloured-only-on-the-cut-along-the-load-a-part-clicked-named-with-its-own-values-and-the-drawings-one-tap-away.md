@@ -1,6 +1,6 @@
 # ADR-0158: The repair's stage is the repair in 3D, a quarter cut away, its bond coloured only on the cut along the load, a part clicked named with its own values, and the drawings one tap away
 
-- Status: Proposed
+- Status: Proposed; the repair cut in half along the load as plain solids, with the solved mesh and any of five results on the cut, since amendment 1
 - Date: 2026-12-02
 - Decided by: Founder, 2026-12-01: on the mockup, "the model needs to looks more interactive and not 2D, actual wing analysis, rotate the model where needed" and "the math should be right"; on the build plan, "ok sounds good, continue". The plan is the Claude Doc "Results through the assistant: build plan for the wing and the patch repair"; this record is its slice 4, "the panel with its stepped hole and a quarter cut away; the slice's shear and peel only on the cut along the load; thickness drawn larger, and the page says how much". The colour scales, the words, the plain colours and the controls are the drafter's | Drafted by: Claude Code
 - Related: [ADR-0162](ADR-0162-the-wings-stage-is-the-wing-in-3d-its-boxs-walls-coloured-station-by-station-from-the-engines-lowest-ply-margins-a-part-clicked-named-with-its-own-values-and-the-drawings-one-tap-away.md) (the wing's, the same rules), [ADR-0131](ADR-0131-a-stepped-patch-repair-is-one-description-of-a-few-numbers-in-the-engine-its-slice-is-a-set-of-rectangles-and-the-hand-calculation-the-mesh-and-the-step-file-are-all-made-from-them.md) (the rectangles), [ADR-0132](ADR-0132-a-repairs-slice-is-solved-in-calculix-as-a-plane-of-eight-node-elements-held-flat-with-the-laminates-far-field-width-strain-and-its-bondline-and-plies-are-read-back-as-means-by-the-engine.md) (the solved slice), [ADR-0135](ADR-0135-a-stepped-patch-repair-is-worked-on-a-page-of-its-own-under-fea-by-hand-on-every-change-and-as-a-solved-slice-on-request-and-its-report-is-a-page-laid-out-for-paper.md) (the repair's page), [ADR-0161](ADR-0161-a-wings-and-a-repairs-project-card-carries-a-one-sentence-verdict-under-its-stages-and-the-repairs-names-the-first-limit-of-the-most-complete-run-made.md) (the card's verdict), [ADR-0063](ADR-0063-the-viewer-colours-fields-on-the-graphics-card-from-the-packages-values-and-ranges-unlit-for-results-and-lights-the-model-for-presentation-without-external-assets.md) (the 3D viewer), `lib/repair-model.ts`, `components/workspace/repair-model-3d.tsx`, `components/workspace/repair-stage.tsx`
@@ -65,3 +65,23 @@
 - A colour on the cut disagrees with the value the chart or the part's words give at that point.
 - An engineer reads the plain adhesive round the ring as unloaded, or the colours as a value off the slice's plane.
 - The view is slow to turn on a laptop, or a click names a part other than the one under the pointer.
+
+## Amendment 1, 2026-12-24 (the repair cut in half, its solved mesh on the cut, and five results; the step approved by the founder in its brief, the details the drafter's)
+
+**Context.** A quarter cut away left two faces, of which one is solved, and coloured only the adhesive, a layer a tenth of a millimetre thick. The founder approved the brief's three steps ("Approve all three steps", 2026-12-23) after a mockup of the whole cut coloured.
+
+**Options.**
+
+1. *Colours carried round the patch.* Rejected again: only the cut along the load is solved.
+2. *The quarter cut, with the plies coloured on one of its faces.* Rejected: the other face, plain, reads as a result of nothing.
+3. *Cut in half along the load, the whole cut drawn from the solved mesh.* Chosen.
+
+**Decision.**
+
+- `lib/cut-face.ts` makes each rectangle of the slice a solid, its edges and its face on the cut from one function, so that a cut anywhere is made the same way. Each face is drawn once.
+- Five results: the stress along the load, the adhesive's shear and its peel, the stress along each ply's fibres, and the strength used; or none, in the parts' own colours. A result that is not there names its reason on its button. By hand there is the shear alone, and no mesh lines (`lib/repair-field.ts`).
+- Each element is one flat colour, or each ply at each station. The peak's label gives the solver's own reading, a mean over a square of adhesive, and the legend says a single element reads higher.
+- The thickness is drawn a stated power of two times over, or true.
+- The pointer reads the element or the solved point it is on, and the graph is of the same result.
+
+**Evidence.** `tests/cut-face.test.ts` and `tests/repair-field.test.ts` against the example's own solve; `tests/browser/repair.spec.ts`, where the colour on the picture is the band of the value the pointer reads for three results.

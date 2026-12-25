@@ -100,11 +100,14 @@ export function legendTicks(scale: Pick<Scale, "min" | "max">, count = 5): numbe
   return Array.from({ length: count }, (_, i) => scale.min + (scale.max - scale.min) * i / (count - 1));
 }
 
+/** The bands' own colours, lowest first: each the ramp's at its middle, as the results material paints it. */
+export function bandColors(scale: Pick<Scale, "stops">, bands: number): string[] {
+  return Array.from({ length: bands }, (_, i) => `rgb(${ramp(scale.stops, (i + 0.5) / bands).map((c) => Math.round(c * 255)).join(" ")})`);
+}
 /** The legend's bar: the smooth ramp, or one flat step per band, the colour of the band's centre, as the results material paints it. */
 export function legendGradient(scale: Pick<Scale, "stops">, bands: number): string {
   if (!bands) return `linear-gradient(to right, ${scale.stops.join(", ")})`;
-  const css = (rgb: RGB) => `rgb(${rgb.map((c) => Math.round(c * 255)).join(" ")})`;
-  const steps = Array.from({ length: bands }, (_, i) => `${css(ramp(scale.stops, (i + 0.5) / bands))} ${(100 * i) / bands}% ${(100 * (i + 1)) / bands}%`);
+  const steps = bandColors(scale, bands).map((color, i) => `${color} ${(100 * i) / bands}% ${(100 * (i + 1)) / bands}%`);
   return `linear-gradient(to right, ${steps.join(", ")})`;
 }
 

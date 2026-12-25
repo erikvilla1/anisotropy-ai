@@ -30,6 +30,8 @@ export type CouponRun = {
   live: LiveAnswer | null;
   liveFor: string | null;
   living: boolean;
+  /** The rows the last full run was started with, while no live answer has come since: once it is done they need no preview. */
+  ranFor: string | null;
   /** When the live answer and the full run's fields arrived: the page shows the newer. */
   liveAt: number;
   fieldsAt: number;
@@ -75,6 +77,7 @@ export function useCouponRun(apiBaseUrl: string, projectId: string | null = null
   const [live, setLive] = useState<LiveAnswer | null>(null);
   const [liveFor, setLiveFor] = useState<string | null>(null);
   const [living, setLiving] = useState(false);
+  const [ranFor, setRanFor] = useState<string | null>(null);
   const [liveAt, setLiveAt] = useState(0);
   const [fieldsAt, setFieldsAt] = useState(0);
   // The rows the shown check answered, and a count of explicit checks: a live answer for rows already checked, or one sent before the latest
@@ -126,7 +129,7 @@ export function useCouponRun(apiBaseUrl: string, projectId: string | null = null
     liveAbort.current?.abort("superseded"); liveAbort.current = null; setLiving(false); // the full run supersedes a live answer still on its way
     const started = await startSolve(apiBaseUrl, values, runBy, replace, undefined, projectId);
     retries.current = 0;
-    setJob(started);
+    setJob(started); setRanFor(liveKey(values));
     return started;
   }, [apiBaseUrl, projectId]);
 
@@ -134,7 +137,7 @@ export function useCouponRun(apiBaseUrl: string, projectId: string | null = null
     setProblem(""); setFields(null); setExplanation(null); setLoadedJob(null); fieldsLoaded.current = null; readFor.current = null;
     liveAbort.current?.abort("superseded"); liveAbort.current = null; setLiving(false); // as `solve`: the run supersedes a live answer on its way
     retries.current = 0;
-    setJob(started);
+    setJob(started); setRanFor(null);
   }, []);
 
   const solveLive = useCallback(async (values: StudioValues, key: string) => {
@@ -147,7 +150,7 @@ export function useCouponRun(apiBaseUrl: string, projectId: string | null = null
     try {
       const answer = await liveSolve(apiBaseUrl, values, controller.signal, projectId);
       if (controller.signal.aborted) return;
-      setLive(answer); setLiveFor(key); setLiveAt(Date.now()); setProblem("");
+      setLive(answer); setLiveFor(key); setRanFor(null); setLiveAt(Date.now()); setProblem("");
       if (checkedKey.current !== key && checks.current === checksBefore) { setChecked(answer); checkedKey.current = key; }
     } catch (error) {
       if (controller.signal.aborted) return;
@@ -178,7 +181,7 @@ export function useCouponRun(apiBaseUrl: string, projectId: string | null = null
     setChecked(null); setJob(null); setFields(null); setExplanation(null); setLoadedJob(null); setProblem(""); fieldsLoaded.current = null; readFor.current = null;
     setUnset([]);
     checkedKey.current = null;
-    liveAbort.current?.abort("reset"); liveAbort.current = null; setLive(null); setLiveFor(null); setLiving(false);
+    liveAbort.current?.abort("reset"); liveAbort.current = null; setLive(null); setLiveFor(null); setLiving(false); setRanFor(null);
   }, []);
 
   useEffect(() => {
@@ -215,6 +218,6 @@ export function useCouponRun(apiBaseUrl: string, projectId: string | null = null
     })();
   }, [job, apiBaseUrl, tick]);
 
-  return { checking, checked, job, fields, explanation, loadedJob, problem, live, liveFor, living, liveAt, fieldsAt, solveLive, dropLive, cancelLive, check, solve,
+  return { checking, checked, job, fields, explanation, loadedJob, problem, live, liveFor, ranFor, living, liveAt, fieldsAt, solveLive, dropLive, cancelLive, check, solve,
     follow, clearChecked, clearResults, reset, setProblem, unset, setUnset };
 }
