@@ -25,7 +25,7 @@ closed again by an engineer, or withdrawn. A solve that does not list a fault th
 
 - `what` is shown to a job's owner. Say what was wrong in our solver in plain words. Never say where it was found.
 - `touches` narrows which jobs are pulled back, by what a job's model states: the analysis its setup asks, a load's kind (`is`), a
-  support's kind (`holds`), and the kind of part our reader names. A job is touched when it has one of the names under every key
+  support's kind (`holds`, or `moved` for a job with a support that moves its edges), and the kind of part our reader names. A job is touched when it has one of the names under every key
   given. Leave a key out to narrow nothing by it; `{}` touches every job. When in doubt, narrow less: a job pulled back wrongly
   costs one more solve, and a job left in memory wrongly is a wrong starting point.
 - `record` names the decision record of the fix. It may be left out.

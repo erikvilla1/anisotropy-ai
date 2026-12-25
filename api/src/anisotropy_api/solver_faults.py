@@ -11,8 +11,9 @@ solved (`touching`). A solve older than these lists has none, so every fault tha
 (`features` None) is touched by every fault. Both are the cautious side: a memory is set aside sooner than trusted wrongly.
 
 What a fault touches is told by what a model states before any solve, so it can be asked of an open model too (`touches`): the kind
-of analysis, the kinds of load and of support in its setup, and the kind of part our reader names. A key left out narrows nothing; a
-fault with no key touches every job.
+of analysis, the kinds of load and of support in its setup, and the kind of part our reader names. A support that moves its edges
+(`moves_mm`, not all zero) is also of the kind `moved` (`MOVED`, amendment 10), so a fault of moved supports touches the jobs that
+have one and no other. A key left out narrows nothing; a fault with no key touches every job.
 
 Nothing here calls a model, solves, or changes a row: it reads files and compares.
 """
@@ -30,8 +31,9 @@ SCHEMA = "anisotropy.solver-fault.v1"
 REPO = Path(__file__).resolve().parents[3]
 FOLDER = REPO / "library" / "solver-faults"
 # What a fault may narrow by, each a list of which the job must have one: the analysis the setup asks, a load's kind (`is`), a
-# support's kind (`holds`), and the kind of part our reader names (`part_map.kind.is`).
+# support's kind (`holds`, and `MOVED` where it moves its edges), and the kind of part our reader names (`part_map.kind.is`).
 TOUCHES = ("analysis", "loads", "supports", "part_kinds")
+MOVED = "moved"
 KEYS = frozenset({"schema", "id", "found", "what", "touches", "record"})
 ID = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
 ID_MOST = 60
@@ -94,15 +96,19 @@ def fixed_here(folder: Path | None = None) -> list[str]:
 
 
 def features(model: dict[str, Any] | None) -> dict[str, Any] | None:
-    """What a fault is asked of a model: its analysis, its loads' and supports' kinds and its part's kind. None for no model."""
+    """What a fault is asked of a model: its analysis, its loads' and supports' kinds (with `MOVED` where a support moves its edges)
+    and its part's kind. None for no model."""
     if not isinstance(model, dict):
         return None
     setup = model.get("setup") if isinstance(model.get("setup"), dict) else {}
     part_map = model.get("part_map") if isinstance(model.get("part_map"), dict) else {}
     kind = part_map.get("kind")
+    supports = [support for support in setup.get("supports") or [] if isinstance(support, dict)]
+    moved = any(isinstance(support.get("moves_mm"), list) and any(isinstance(m, (int, float)) and m != 0 for m in support["moves_mm"])
+                for support in supports)
     return {"analysis": [str(setup.get("analysis", "static"))],
             "loads": sorted({str(load["is"]) for load in setup.get("loads") or [] if isinstance(load, dict) and load.get("is")}),
-            "supports": sorted({str(support["holds"]) for support in setup.get("supports") or [] if isinstance(support, dict) and support.get("holds")}),
+            "supports": sorted({str(support["holds"]) for support in supports if support.get("holds")} | ({MOVED} if moved else set())),
             "part_kinds": [kind["is"]] if isinstance(kind, dict) and isinstance(kind.get("is"), str) else []}
 
 
