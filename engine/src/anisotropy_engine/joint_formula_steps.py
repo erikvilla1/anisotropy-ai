@@ -148,7 +148,6 @@ def stepped_formula(count: int, places: tuple[str, ...] = (), ends: str = "lap",
 
     # the loads at the steps' ends are written of one adherend: the load-out one, unless the statement names the load-in one's alone
     carry = "load_in" if "load_in.force" in per and "load_out.force" not in per else "load_out"
-    other = "load_out" if carry == "load_in" else "load_in"
     index = {side: next((per[key].stem[-1:] for key in (f"{side}.thickness", f"{side}.modulus") if key in per and per[key].stem), usual) for side, usual in (("load_in", "i"), ("load_out", "o"))}
     index = index if index["load_in"] != index["load_out"] and not {*index.values()} & {*_RUNNING} else {"load_in": "i", "load_out": "o"}
     taken_letters = {*used, *((one.base, one.stem) for one in ours.values())}
@@ -205,7 +204,7 @@ def stepped_formula(count: int, places: tuple[str, ...] = (), ends: str = "lap",
     rows = {k: row(k) for k in range(1, count)}
     long_rows = {k: (_sum(lam(k), lam(k + 1)), _sum(Mul((lam(k), far.at(k))), Mul((lam(k + 1), far.at(k + 1))))) for k in rows}
 
-    fo, fi, ta, x = force, _Per(symbol("N" + index[other]), index[other], running), shear.latex(), symbol(free("x", "s", "z", asked=True)).latex()
+    fo, ta, x = force, shear.latex(), symbol(free("x", "s", "z", asked=True)).latex()
     named_place = lambda p: places[p - 1] if places else "the joint's start" if p == 1 else "the joint's far end" if p == count + 1 else f"the end of step {p - 1}"  # noqa: E731
     at_place = lambda p: rf"\ \text{{at {named_place(p)}}}"  # noqa: E731
     meets = lambda k: f"{places[k]}, where steps {k} and {k + 1} meet" if places else f"where steps {k} and {k + 1} meet"  # noqa: E731
@@ -261,7 +260,7 @@ def stepped_formula(count: int, places: tuple[str, ...] = (), ends: str = "lap",
         {"title": "The row of the matrix", "text": "Put the two shear stresses in, and collect what multiplies each load.",
          "latex": [rf"-{off(k).latex()}\,{fo.at(k).latex()} + \left({_sum(Mul((lam(k), Fn('coth', theta(k)))), Mul((lam(n), Fn('coth', theta(n))))).latex()}\right){fo.at(n).latex()} - {off(n).latex()}\,{fo.at(f'{running}+2').latex()} = "
                    rf"{_sum(Mul((lam(k), Fn('tanh', half_theta(k)), far.at(k))), Mul((lam(n), Fn('tanh', half_theta(n)), far.at(n)))).latex()}",
-                   rf"\coth 2z - \frac{{1}}{{\sinh 2z}} = \tanh z"]},
+                   r"\coth 2z - \frac{1}{\sinh 2z} = \tanh z"]},
         {"title": "Long steps", "text": f"At ${half_theta(k).latex()} = {LONG}$ the hyperbolic terms are already within half a percent of what they come to.",
          "latex": [rf"{long_when}: \qquad \coth({theta(k).latex()}) \to 1, \qquad \frac{{1}}{{\sinh({theta(k).latex()})}} \to 0, \qquad \tanh({half_theta(k).latex()}) \to 1"]},
     ]

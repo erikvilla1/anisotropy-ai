@@ -33,6 +33,7 @@ from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
 from anisotropy_engine.cases import compare, engine_results, first_ply_failures, solve_case, validate_case_inputs
 from anisotropy_engine.joint import joint_from_dict, joint_report
+from anisotropy_engine.joint_cases import joint_cases
 from anisotropy_engine.joint_compare import compare_joint
 from anisotropy_engine.laminate import Ply, abd_matrices
 from anisotropy_engine.library import library_material, list_datasets
@@ -88,7 +89,7 @@ from .schemas import (
     SetupSearchReceipt,
     AbaqusExchange, AnalysisRequest, AnalysisResponse, AssistantInfo, CaseRequest, CouponTests, CaseResponse, ComparisonOutput, CouponCheckRequest, CouponCheckResponse, CouponJobOutput,
     CouponModelReceipt, ImportedModelReceipt, ImportedModelResponse, ImportedShapeReceipt, ImportedShapeRequest, ImportedShapeResponse, PartDrawingReceipt, PartDrawingRequest, PartDrawingResponse, PartMapReceipt, PartMapRequest, PartMapResponse, PartMatchRequest, PartRedrawRequest, PartMatchResponse, PartJointResponse, PartPlateResponse, PartReadingRequest, PartReadingResponse, PartSetupReceipt, PartSetupRequest, PartSetupResponse, PartDesignOutput, PartDesignReceipt, PartDesignRequest, PartRepairOutput, PartRepairReceipt, PartRepairRequest, PartSolveOutput, PartSolveReceipt, PartSolveRequest, PartJobRequest, LiveSolveResponse, ModelProgram, ModelUnits, TowTestRequest, TowTestResponse, WingAnswer, WingChangePreview, WingChangeRequest, WingSuggestion, RepairSuggestion, WingCheckOutput, WingCheckRequest, WingShapeChangesOutput, WingShapeChangesRequest,
-    WingRequest, WingShapeAnswer, JointAnswer, JointCheckAnswer, JointCheckRequest, JointCompareAnswer, JointCompareRequest, JointRequest, RepairAnswer, RepairBondAnswer, RepairChangePreview, RepairChangeRequest, RepairPliesOutput, RepairPliesRequest, RepairRequest, RepairShapeAnswer, RepairSolveAnswer, RepairSolveRequest,
+    WingRequest, WingShapeAnswer, JointAnswer, JointCasesAnswer, JointCasesRequest, JointCheckAnswer, JointCheckRequest, JointCompareAnswer, JointCompareRequest, JointRequest, RepairAnswer, RepairBondAnswer, RepairChangePreview, RepairChangeRequest, RepairPliesOutput, RepairPliesRequest, RepairRequest, RepairShapeAnswer, RepairSolveAnswer, RepairSolveRequest,
     RepairSweepAnswer, RepairSweepRequest,
     CouponJobRequest, CouponSummary, CouponValuesOutput, ExplainReceipt, ExplainRequest, ExplainResponse, FirstPlyFailureOutput, LaminateAnswer,
     LaminateProblem,
@@ -4635,6 +4636,31 @@ def compare_joint_endpoint(problem: JointCompareRequest, actor: Actor, request: 
     if run_id is not None:
         response.headers[RUN_ID_HEADER] = str(run_id)
     return JointCompareAnswer(run_id=None if run_id is None else str(run_id), engine_version=version("anisotropy-engine"), joint=data, comparison=found)
+
+
+JOINT_CASES = "/v1/joints/cases"
+
+
+@app.post(JOINT_CASES, response_model=JointCasesAnswer)
+def joint_cases_endpoint(problem: JointCasesRequest, actor: Actor, request: Request, response: Response) -> JointCasesAnswer:
+    """Several bonded joints worked by hand side by side (ADR-0238), each a whole joint of its own, in tens of milliseconds, over a range of one input too.
+    Nothing is kept or changed. Recorded with its actor: each case's name, what differs in it and its headline numbers."""
+    try:
+        data = tomllib.loads(problem.toml) if problem.toml is not None else problem.joint
+        found = joint_cases(data, [case.model_dump() for case in problem.cases], None if problem.against is None else problem.against.model_dump(by_alias=True))
+        if not _finite(found):
+            raise FloatingPointError("Non-finite result")
+    except (ValueError, TypeError, KeyError, tomllib.TOMLDecodeError, np.linalg.LinAlgError, FloatingPointError, OverflowError, ZeroDivisionError) as exc:
+        detail = (str(exc) or exc.__class__.__name__) if not isinstance(exc, (FloatingPointError, OverflowError, ZeroDivisionError, np.linalg.LinAlgError)) \
+            else UNSOLVABLE_JOINT
+        run_id = _record(request, actor, problem, error=detail)
+        raise HTTPException(status_code=422, detail=detail, headers=_run_header(run_id)) from exc
+    kept = [{key: case[key] for key in ("name", "differs", "refused")} | {"adhesives": [{key: row[key] for key in ("peak_shear", "elastic_limit_load", "failure_load", "expected_load", "first")} for row in case["adhesives"]]}
+            for case in found["cases"]]
+    run_id = _record(request, actor, problem, response={"cases": kept})
+    if run_id is not None:
+        response.headers[RUN_ID_HEADER] = str(run_id)
+    return JointCasesAnswer(run_id=None if run_id is None else str(run_id), engine_version=version("anisotropy-engine"), joint=data, found=found)
 
 
 # ----------------------------------------------------------------------------- a request worked as stages (ADR-0191)

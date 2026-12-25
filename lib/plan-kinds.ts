@@ -26,13 +26,13 @@ export type PlannedKind = "wing" | "repair" | "part" | "joint";
  * solve, its layup's design or a repair on one of its walls, the page's own run, as it starts with its job and as it ends (ADR-0171,
  * ADR-0172, amendments 2 and 3), and each answer. */
 export const REPORTED: Record<PlannedKind, ReadonlySet<string>> = {
-  wing: new Set(["check", "answer"]), repair: new Set(["plies", "answer"]), part: new Set(["solve", "design", "repair", "answer"]), joint: new Set(["answer", "compare", "check"]),
+  wing: new Set(["check", "answer"]), repair: new Set(["plies", "answer"]), part: new Set(["solve", "design", "repair", "answer"]), joint: new Set(["answer", "compare", "cases", "check"]),
 };
 /** A bonded joint's check of its hand answer by the solid model (ADR-0231 amendment 4), the page's own run of about a minute, and its
  * comparison at several values of one input (ADR-0184 amendment 32), of a moment: each started on the joint the plan left and kept with
  * the answers by its step. It ends on its own: an answer of the hand result does not wait
  * for it, and one that fails stops no other step. */
-export const JOINT_PAGE_RUNS: ReadonlySet<string> = new Set(["check", "compare"]);
+export const JOINT_PAGE_RUNS: ReadonlySet<string> = new Set(["check", "compare", "cases"]);
 const NO_TOOLS: ReadonlySet<string> = new Set();
 /** A part's own runs, the page's to start and follow: its solve, its layup's design (ADR-0173) or a repair on one of its walls (slice 6),
  * which a plan holds in place of a solve. */
