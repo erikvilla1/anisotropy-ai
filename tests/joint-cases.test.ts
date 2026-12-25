@@ -69,6 +69,7 @@ test("a brittle adhesive fails where another yields, and is said to once, with t
   const broken = words(jointCasesView({ ask: { ...EACH.ask, asks: "breaks" }, found }));
   assert.match(broken, /would break at 900 N\/mm in both, if the bond held that far\./);
   assert.match(broken, /would break at 710 N\/mm in Joint P and 720 N\/mm in Joint Q/);
+  assert.match(words(jointCasesView({ ask: { ...EACH.ask, asks: "whole" }, found })), /would break at 710 N\/mm in Joint P/, "joints asked for as a whole say it too");
   // under a load it fails below, the stress shown is what it would be if it held
   const past = changed(found, (f) => { for (const c of f.cases) { const a = c.adhesives[0]; a.basis = "load"; a.load = 380; a.elastic = a.failure_load! > 380; a.peak_shear = 32 * 380 / a.failure_load!; } });
   assert.match(words(jointCasesView({ ask: EACH.ask, found: past })), /Joint Q fails below the load stated: the stress given for it is what it would be if the adhesive held\./);
@@ -101,6 +102,8 @@ test("a case is named as the engineer named it, and by its place where they did 
   // a value or a number of plies is what a joint has, a describing word needs its noun, and a heading's capitals are none of a name's
   assert.deepEqual(["l = 30 mm", "8th ply", "plain", "4-step lap", "Plain Joint", "Type C"].map((name) => caseSaid(named(name))), ["the joint with l = 30 mm", "the joint with the 8th ply", "the plain joint", "the 4-step lap", "the plain joint", "Type C"]);
   assert.deepEqual([caseName(named(null, [])), caseSaid(named(null, []))], ["As described", "the joint as described"]);
+  // joints told apart by one value are named by it, and a letter's own case is its meaning (amendment 1)
+  assert.deepEqual([caseSaid(named("28 mm overlap")), caseSaid(named("8 mm overlap")), caseName(named("t = 0.2 mm")), caseName(named("28 mm overlap"))], ["the joint with a 28 mm overlap", "the joint with an 8 mm overlap", "t = 0.2 mm", "28 mm overlap"]);
 });
 
 test("an answer kept with its conversation draws the same curves in less room", () => {
@@ -138,6 +141,16 @@ test("the load at a strain asked for says what the strain is, beside the elastic
   assert.ok(text.includes(`${shown(a.design!.over_limit!.factor)} times its elastic limit`) && text.includes(`It fails at ${shown(a.failure_load!)} N/mm`), text);
   const none = structuredClone(STEPS); delete none.adhesives[0].design;
   assert.equal(jointAnswer("design", none, "?").heading, "No shear strain is stated to find the load at");
+});
+
+test("what has yielded is answered and drawn at the strain the question names (ADR-0238 amendment 1)", () => {
+  const a = STEPS.adhesives[0], ask = (question: string) => jointAnswer("yielded", STEPS, question);
+  for (const question of ["how large is the plastic zone at the elastic strain plus 25% of the plastic one?", "how long is the plastic zone at that strain?", "plastic zone at the allowable strain?"]) {
+    assert.ok([ask(question).heading, ...ask(question).lines].join(" ").includes(`${shown(a.design!.load!)} N/mm`), question);
+    assert.equal(basisOf(STEPS, question, "yielded"), "design", question);
+  }
+  assert.equal(basisOf(STEPS, "how long is the plastic zone at failure?", "yielded"), "failure");
+  assert.notEqual(basisOf(STEPS, "how long is the plastic zone of the 25 mm step?", "yielded"), "design", "a length is no part of a strain");
 });
 
 test("each figure is drawn at the load its own answer is given at, and none twice", () => {

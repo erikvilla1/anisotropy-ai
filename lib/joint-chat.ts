@@ -39,6 +39,12 @@ const YIELDED = /\b(?:plastic|yield(?:ed|ing)?)\s+(?:zones?|regions?|lengths?|pa
 /** The two loads at once, or one's limit with the other held (amendment 22): "the envelope", "under combined shear and tension", "how much
  * shear can it take with the tension held?", "von Mises". */
 const COMBINED = /\b(?:shear\s+and\s+(?:the\s+)?(?:tension|compression|pull|push|load)|(?:tension|compression|pull|push|load)\s+and\s+(?:the\s+)?(?:in-plane\s+)?shear)\b[^.?]*\b(?:together|at\s+once|at\s+the\s+same\s+time|interact\w*|combine\w*)\b|\b(?:combined|both)\s+loads?\b|\bloads?\s+(?:combined|together|at\s+once)\b|\bcombined\s+(?:in[- ]plane\s+)?(?:shear|tension|loading|stress)\b|\benvelope\b|\binteraction\b|\bvon\s+mises\b|\bshear\b[^.?]*\b(?:with|under|besides?)\s+(?:the\s+|a\s+)?(?:tension|pull|axial|load\s+along)|\b(?:tension|pull|axial\s+load|load\s+along\s+the\s+joint)\b[^.?]*\b(?:with|under|besides?)\s+(?:the\s+|an?\s+)?(?:in[- ]plane\s+)?shear\b|\bwith\b[^.?]*\b(?:tension|shear|load|pull)\s+held\b|\bin[- ]plane\s+shear\b[^.?]*\blimit|\blimit\b[^.?]*\bin[- ]plane\s+shear\b/i;
+/** Whether a question over the range of bondlines asks how far the adherends' shear lowers the largest stress: its answer and its graph are then that ratio. */
+export function asksBondlineRatio(report: JointReport, question: string): boolean {
+  const rows = report.adhesives[0]?.bondline ?? [];
+  return rows.length > 0 && [rows[0], rows[rows.length - 1]].every((r) => typeof r.ratio === "number") && (ASKS_RATIO.test(question) || TRANSVERSE.test(question));
+}
+
 /** The answer against the bondline's thickness (amendment 23): "how does the peak change with the bond thickness", "a thicker bondline". */
 const BONDLINE = /\b(?:bond(?:[- ]?line)?|adhesive|glue(?:[- ]?line)?|film)(?:'s)?\s+thickness(?:es)?\b(?=[^?]*\b(?:range|vary|varies|changes?|affects?|effect)\b)|\b(?:chang\w*|var(?:y|ies)|against|versus|vs\.?|affect\w*|effect|depends?|function|over|range)\b[^.?]*\b(?:bond(?:[- ]?line)?|adhesive|glue(?:[- ]?line)?|film)(?:'s)?\s+thickness(?:es)?\b|\b(?:thicker|thinner)\s+(?:bond(?:[- ]?line)?|adhesive|glue(?:[- ]?line)?|film)\b/i;
 /** The adherends' shear through their thickness (amendment 23): "what does transverse shear change", "without the adherends' shear". */
@@ -75,8 +81,17 @@ const AT_LIMIT = /\b(?:at|on\s+reaching)\s+(?:its|the|their|each(?:\s+[\w-]+)?['
 /** The answer at the load the adhesive fails at: "at failure", "when it fails", "at the ultimate load" (amendment 21). */
 const AT_FAILURE = /\b(?:at|on|upon|just\s+before)\s+(?:the\s+|its\s+)?(?:point\s+of\s+)?(?:failure|failing|break(?:ing)?|ultimate|the\s+load\s+it\s+fails\s+at)(?:\s+loads?)?\b|\bwhen\s+(?:it|the\s+(?:adhesive|bond|joint))\s+(?:fails|breaks)\b/i;
 /** The state a question asks for in its own words: at the failure, at the elastic limit, or neither. */
-type StateAsked = "limit" | "failure" | null;
+type StateAsked = "limit" | "failure" | "design" | null;
+/** Whether a question names the strain the joint states a load at: by its value, by its part of the plastic strain, or as an allowable one (ADR-0238 amendment 1). */
+function designAsked(question: string, report: JointReport): boolean {
+  const designed = report.adhesives.flatMap((a) => (a.design?.state ? [a.design] : []));
+  if (!designed.length || AT_FAILURE.test(question) || AT_LIMIT.test(question)) return false;
+  const numbers = [...question.matchAll(/(?<![\w.])(\d*\.?\d+)(?![\d.])\s*(%)?(?!\s*(?:in|inch|inches|mm|cm|m|mils?|[km]?si|[kmg]?pa|lb|n|kn)\b)/gi)].map((m) => Number(m[1]) / (m[2] ? 100 : 1)), near = (value: number | null) => value !== null && numbers.some((n) => Math.abs(n - value) <= 0.005 * value);
+  return designed.some((d) => near(d.share) || near(d.strain)) || /\b(?:allowable|allowed|design|permitted|that|stated)\s+(?:shear\s+)?strain\b/i.test(question);
+}
 const stateAsked = (question: string): StateAsked => (AT_FAILURE.test(question) ? "failure" : AT_LIMIT.test(question) ? "limit" : null);
+/** The state a question of what has yielded is answered in and drawn at: at the strain it names, as its words say, and with no load stated at the failure. */
+const yieldedIn = (question: string, report: JointReport): StateAsked => (designAsked(question, report) ? "design" : stateAsked(question) ?? (loadStated(report) === undefined ? "failure" : null));
 /** A question without the words that name the state it is asked in. */
 const withoutState = (text: string): string => text.replace(new RegExp(`(?:${AT_LIMIT.source})(?:\\s+loads?)?`, "gi"), " ").replace(new RegExp(AT_FAILURE.source, "gi"), " ");
 /** A step's named place: "the middle of step 2", "step 3's end", "halfway along step 1". */
@@ -333,6 +348,7 @@ function stateOf(report: JointReport, index: number, asked: StateAsked = null): 
   if ((asked === "failure" || (past && asked === null)) && atFailure) return atFailure;
   const atLimit = a.at_limit ? { state: a.at_limit, at: `at its elastic limit, ${stateLoadSaid(a.at_limit, report)}` } : null;
   if (asked === "limit" && atLimit) return atLimit;
+  if (asked === "design" && a.design?.state) return { state: a.design.state, at: `at ${stateLoadSaid(a.design.state, report)}, where its shear strain is ${strainSaid(a.design.strain)}` };
   if (a.at_load) return { state: a.at_load, at: `at ${stateLoadSaid(a.at_load, report)}` };
   return atLimit;
 }
@@ -344,7 +360,8 @@ export function basisOf(report: JointReport, question: string, asks?: JointQuest
   if (asks === "design" && a.design?.state) return "design";
   if (asks === "failure" && a.at_failure && !YES_NO.test(question.trim())) return "failure";
   if (asks === "equations" && a.equations && !(a.at_load && sameLoad(a.at_load.load, a.equations.load))) return "limit";
-  const state = stateOf(report, 0, stateAsked(question))?.state;
+  const state = stateOf(report, 0, asks === "yielded" ? yieldedIn(question, report) : stateAsked(question))?.state;
+  if (state && state === a.design?.state) return "design";
   return state && state === a.at_load ? "load" : state && state === a.at_failure ? "failure" : "limit";
 }
 
@@ -691,7 +708,7 @@ function bondlineAnswer(report: JointReport, question: string): JointSaid {
   if (!report.adhesives.some((a) => a.bondline)) return { kind: "answer", heading: "One bondline thickness is worked for this joint", asks,
     lines: ["State the thinnest and the thickest bondline, such as “work it from 0.05 to 1 mm of bondline”, and each adhesive is worked over that range.", `${jointHeadline(report)}.`] };
   const rows = report.adhesives[0].bondline!, ends = [rows[0], rows[rows.length - 1]];
-  const ratio = ends.every((r) => typeof r.ratio === "number") && (ASKS_RATIO.test(question) || TRANSVERSE.test(question));
+  const ratio = asksBondlineRatio(report, question);
   const failure = ends.every((r) => typeof r.failure === "number") && /\bfail|\bstrength\b/i.test(question);
   const value = ratio ? (r: typeof rows[number]) => shown(r.ratio!) : failure ? (r: typeof rows[number]) => `${shown(r.failure!)} ${force(report)}`
     : ends.every((r) => r.peak !== null) && (!ASKS_LOAD.test(question) || ends[0].limit === null) ? (r: typeof rows[number]) => `${shown(r.peak!)} ${stress(report)}` : (r: typeof rows[number]) => `${shown(r.limit!)} ${force(report)}`;
@@ -706,7 +723,7 @@ function yieldedAnswer(report: JointReport, question: string): JointSaid {
   const asks = "yielded" as const, length = unitText(report.units.length);
   const worked = report.adhesives.map((a, i) => ({ a, i })).filter(({ a }) => a.strains);
   if (!worked.length) return { kind: "answer", heading: "Yielding is not worked out for this joint", asks, lines: [report.temperature && pastFromChange(report) ? PAST_FROM_CHANGE : needsPlastic(report), `${jointHeadline(report)}.`] };
-  const asked = stateAsked(question) ?? (loadStated(report) === undefined ? "failure" : null);
+  const asked = yieldedIn(question, report);
   const strains = /\bstrains?\b/i.test(question) && !/\byield|\bplastic\s+(?:zone|region|length)/i.test(withoutState(question));
   const parts = worked.map(({ a, i }) => {
     const found = stateOf(report, i, asked)!, zones = found.state.yielded ?? [], peak = found.state.peak_strain!;

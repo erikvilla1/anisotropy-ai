@@ -1,6 +1,6 @@
 # ADR-0238: Several bonded joints are worked side by side, each a whole joint, and a stepped joint's equations are written out in numbers and in its own letters
 
-- Status: Proposed
+- Status: Proposed; one step takes every part its answer gives since amendment 1
 - Date: 2026-12-25
 - Decided by: Founder, 2026-12-24 ("Start all four", on the brief that asks for the missing plots, ratios and part loads, the step matrix, and two joints compared in one message). How each is stated, worked and shown is the drafter's | Drafted by: Claude Code
 - Related: [ADR-0001](ADR-0001-deterministic-engine.md), [ADR-0003](ADR-0003-reject-invalid-input.md), [ADR-0130](ADR-0130-a-bonded-repairs-hand-calculation-is-the-stepped-lap-as-a-shear-lag-model-in-the-engine-the-patchs-force-at-every-step-boundary-the-adhesives-elastic-limit-and-the-long-overlap-strength-of-a-yielding-adhesive.md), [ADR-0184](ADR-0184-a-bonded-joint-is-an-analysis-of-its-own-worked-by-hand-on-the-stepped-laps-shear-lag-model-two-adherends-of-any-material-steps-of-their-own-and-each-adhesive-answered.md) (its amendments 32, 38 and 41 left these out), `engine/src/anisotropy_engine/joint_cases.py`, `engine/src/anisotropy_engine/joint_formula_steps.py`, `engine/src/anisotropy_engine/joint.py`, `engine/docs/theory.md` Section 16
@@ -64,3 +64,19 @@ A bond that breaks before an adherend: what the adherend would take:
 
 - Engineers ask for more than eight joints, or for a range of two inputs at once.
 - The real-model check shows a case stated as a change of the joint itself, or the joint's own values left out of a case.
+
+## Amendment 1, 2026-12-25 (one step answers every part it gives; a bond asked for by its calculation is a joint)
+
+**Context.** Problems in lettered parts were asked of the real model on the site. Most of its first plans were right and were refused all the same: a step takes the part it quotes, and a graph or a ratio asked for in the next part had no step of its own, though the answer holds it. The model was asked again at twice the cost, wrote a card for each part, and the answer still said "not in this answer" of what stood above it. A comparison at a few overlaps gave the loads and no curves where the curves were asked for. A patch to be worked by the shear lag model opened the shape drafts, which refused it.
+
+**Options.** (1) Tell the model to quote every part: rejected, its instructions are paid for in every request, and its plans were right. (2) Drop the check that every ask is planned: rejected, it is what keeps a part from being left out in silence. (3) Say what each step's answer holds, and count a part as taken where a step of the plan gives it (chosen).
+
+**Decision.**
+
+- **Parts** (`joint_parts.Parts`). An ask in words no step quotes is taken where a step of the same part draws it or works it, or where an earlier step works those joints as a whole. It is never taken where the part writes a value no step works with, where it asks along the bond of joints worked over a range, where it asks for a drawing at the failure of an adhesive that yields first and the joints were worked as a whole, or where it asks for another calculation, a design, a formula or a reason. The most a bond carries however long is part of every answer on the load its adhesive fails at.
+- **A comparison at two to four values** is worked as joints side by side where its part asks how each runs along its bond, or how much of it has yielded. Each is named by its value.
+- **A range of the bondline** said with the description's own two ends is the range of the joints side by side.
+- **What has yielded** is answered and drawn at the strain the question names. A question of the ratio the adherends' shear makes over a range of bondlines draws that ratio.
+- **Where it starts.** A statement with values that names the shear lag model, Volkersen, Hart-Smith or its two adherends is a bonded joint, though it repairs something: the exception to "a repair's words win" ([ADR-0184](ADR-0184-a-bonded-joint-is-an-analysis-of-its-own-worked-by-hand-on-the-stepped-laps-shear-lag-model-two-adherends-of-any-material-steps-of-their-own-and-each-adhesive-answered.md) amendment 13). A repair to be drawn or designed is a repair as before.
+
+**Evidence.** `api/tests/test_joint_planner.py`, `tests/joint-cases.test.ts` and `tests/joint-chat.test.ts`, with values made up for them. The plans the real model had written stand on its first try under these rules, with nothing said to be missing that the answer holds. Over every text of the question banks and of our own collection, one statement changed where it starts, the patch this was written for. The real model has not been asked again yet.
