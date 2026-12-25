@@ -61,7 +61,7 @@ export type CasesTable = { caption: string; head: string[]; rows: string[][] };
 export type JointCasesView = { lead: string; second: string | null; rest: string[]; method: string; figures: CasesFigure[]; tables: CasesTable[]; folds: { title: string; table: CasesTable }[] };
 
 /** A case as a label names it: its own name, "as described" for the joint itself, or its place in the list. */
-export const caseName = (c: JointCase): string => (c.name ? cap(bareName(c.name)) : c.differs.length ? `Joint ${c.number}` : "As described");
+export const caseName = (c: JointCase): string => (c.name ? (/=/.test(c.name) ? bareName(c.name) : cap(bareName(c.name))) : c.differs.length ? `Joint ${c.number}` : "As described");
 const bareName = (name: string): string => name.replace(/^(?:the|an?)\s+(?=\S)/i, "");
 /** A name that is a value or a count of plies ("l = 30 mm", "5th ply", "four plies") is what the joint has, not what it is. */
 const isValue = (bare: string): boolean => /=|\bpl(?:y|ies)\b|^[\d.]+\s*(?:in|inch|inches|mm|cm|m|ft|mils?|[kM]?si|psi|[kMG]?Pa|N|lb|%|°)(?![\w-])/i.test(bare);
@@ -75,7 +75,8 @@ export function caseSaid(c: JointCase): string {
   const said = /\s(?:joints?|laps?|patch|strap|repair|design|configuration|splice)$/i.test(bare) ? bare.replace(/\b[A-Z](?=[a-z])/g, (l) => l.toLowerCase()) : bare;
   return /^[A-Z]/.test(said) ? said : `the ${said}${/(?:ed|plain|single|double|long|short|thick|thin|baseline|original|straight|flush)$/.test(said) ? " joint" : ""}`;
 }
-const withValue = (bare: string): string => `with ${/^\d+(?:st|nd|rd|th)\b/.test(bare) ? "the " : ""}${bare}`;
+/** "with l = 30 mm", "with the 5th ply", "with 45 mm", "with a 45 mm overlap". */
+const withValue = (bare: string): string => `with ${/^\d+(?:st|nd|rd|th)\b/.test(bare) ? "the " : /^[\d.]+ \S+ [a-z]/i.test(bare) ? (/^(?:8|11(?![\d])|18(?![\d]))/.test(bare) ? "an " : "a ") : ""}${bare}`;
 /** Where a value of a case is: "in Type A", "in the stepped joint", "with l = 30 mm". */
 const inCase = (c: JointCase): string => (c.name && isValue(bareName(c.name)) ? withValue(bareName(c.name)) : `in ${caseSaid(c)}`);
 
@@ -138,7 +139,7 @@ export function jointCasesView({ ask, found }: Pick<JointCased, "ask" | "found">
       rest.push(`${beside(m)}.`);
     }
     if (past.length && !several) rest.push(`${cap(listed(past.map(caseSaid)))} ${past.length > 1 ? "fail" : "fails"} below the load stated: the stress given for ${past.length > 1 ? "them" : "it"} is what it would be if the adhesive held.`);
-    if (!several) rest.push(...(atFailure ? yieldedThen(worked, { force, length }) : []), ...yieldsWhere(worked, found), ...(past.length ? [] : holds(worked)), ...first(worked, found), ...(ask.asks === "breaks" ? partLoads(worked, found, force) : []));
+    if (!several) rest.push(...(atFailure ? yieldedThen(worked, { force, length }) : []), ...yieldsWhere(worked, found), ...(past.length ? [] : holds(worked)), ...first(worked, found), ...(ask.asks === "breaks" || ask.asks === "whole" ? partLoads(worked, found, force) : []));
     const short = worked.filter((c) => c.adhesives.some((a) => a.missing.includes("plastic_strain")));
     if ((ask.asks === "failure" || ask.asks === "breaks") && worked.some((c) => c.adhesives.some((a) => a.failure_load === null))) rest.push(short.length || worked.every((c) => c.adhesives.every((a) => a.elastic_limit_load !== null))
       ? "Where the adhesive is brittle, that is the load it fails at. State its plastic shear strain, and the load it fails at past its yield is worked out too." : "State the adhesive's shear strength and its plastic shear strain, and the load it fails at is worked out too.");
