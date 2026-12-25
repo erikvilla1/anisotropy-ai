@@ -17,6 +17,8 @@ stepped lap's shear-lag model of ADR-0130 for each adhesive stated, one at a tim
                 load_in_thermal_expansion, load_out_thermal_expansion, load_in_layup, load_out_layup
     [[adhesives]]  shear_modulus, thickness, shear_strength (optional), name (optional)
                    plastic_strain (optional)  # the shear strain it takes past its elastic limit, a ratio (0.5 is 50 %), before it fails
+                   design_strain or design_share (optional)  # a shear strain the load is asked at: the whole strain, or the share of the plastic
+                                     # strain used past the elastic one (0.25 is the elastic strain and a quarter of the plastic one)
     [applied]   load (optional)      # along the joint, per unit width, tension positive
                 shear (optional)     # the in-plane shear load, per unit width
                 width (optional)     # the width the load acts on: the answer then gives each load as a total on it too
@@ -70,6 +72,14 @@ stress stays at its strength until its shear strain reaches the elastic strain a
 answer then also gives the load it fails at and the joint there (`failure_load`, `at_failure`), with the shear strain and the lengths
 that have yielded; under the load stated it is solved as yielded where that load is past the elastic limit, and has no state under a
 load past the one it fails at (`past_failure`). An adhesive with no plastic strain is answered as before.
+
+A design strain (ADR-0238) is a shear strain the engineer allows the adhesive, at its elastic limit or past it and short of its failure: `design` gives the
+load that brings the largest strain there and the joint under it (`strained_lap`). `long_bond` is what a lap of one step carries at that strain and
+at its failure however long its overlap (`long_overlap_strength`, Hart-Smith's closed form), beside the solved ones: what a longer overlap could add.
+
+`equations` (ADR-0238) are the steps' own constants and the equations the loads between them are solved from (`boundary_equations`), with their numbers: for
+each step its lambda and the load the load-out adherend tends to in a long one (`long_load`), and for each boundary between two steps the row that
+makes the shear stress one there, as what each load is multiplied by and what they add up to, the known load at the joint's end on the right.
 
 A shear load in the plane (amendment 22) is worked by the same equations with the in-plane shear moduli in place of the moduli, so a
 joint under it alone is answered as any other (`loading` is "shear"). Under both loads the adhesive's shear stress is the root of the
@@ -133,9 +143,9 @@ from .library import library_material
 from .repair.combined_lap import CombinedLap, combined_lap, least
 from .repair.plate_failure import Strength, break_load, taken_load, unstated, whole_load
 from .repair.ply_failure import laminate_modulus, ply_limits, stack_strength
-from .repair.step_lap import (ADHEREND_SHARE, Adhesive, Step, StepLap, at_boundaries, elastic_limit_load, elastic_range, step_constants,
-                              step_lap, with_adherend_shear, with_doubler, with_temperature)
-from .repair.yielding_lap import YieldingLap, failure_lap, yielding_lap
+from .repair.step_lap import (ADHEREND_SHARE, Adhesive, Step, StepLap, at_boundaries, boundary_equations, elastic_limit_load, elastic_range, long_overlap_strength,
+                              step_constants, step_lap, with_adherend_shear, with_doubler, with_temperature)
+from .repair.yielding_lap import YieldingLap, failure_lap, strained_lap, yielding_lap
 from .units import DEG_F, LBF, UNIT_SYSTEMS, to_si, units_of
 
 ADHEREND_KEYS = {"modulus": "modulus", "shear_modulus": "modulus", "transverse_shear_modulus": "modulus", "thermal_expansion": "alpha",
@@ -157,7 +167,7 @@ STEP_KEYS = {"length": "length", "load_in_thickness": "length", "load_out_thickn
              "load_in_transverse_shear_modulus": "modulus", "load_out_transverse_shear_modulus": "modulus",
              "load_in_thermal_expansion": "alpha", "load_out_thermal_expansion": "alpha"}
 STEP_REQUIRED = {"length", "load_in_thickness", "load_out_thickness"}
-ADHESIVE_KEYS = {"shear_modulus": "stress", "thickness": "length", "shear_strength": "stress", "plastic_strain": "strain", "name": None}
+ADHESIVE_KEYS = {"shear_modulus": "stress", "thickness": "length", "shear_strength": "stress", "plastic_strain": "strain", "design_strain": "strain", "design_share": "portion", "name": None}
 APPLIED_KEYS = {"load": "N", "shear": "N", "width": "length"}
 HELD_KEYS = {"load": "N", "load_share": "share", "shear": "N", "shear_share": "share"}
 BONDLINE_KEYS = {"from": "length", "to": "length", "count": "count"}
@@ -316,6 +326,8 @@ class Joint:
 
         # the adhesives worked past their elastic limit: those with a plastic strain stated (amendment 21)
         self.yields = ["plastic_strain" in row for row in given]
+        # the shear strain each one's load is asked at besides, None where none is stated (ADR-0238)
+        self.designs = [self._design(row, number, adhesive) for number, (row, (_, adhesive)) in enumerate(zip(given, self.adhesives, strict=True), 1)]
 
         applied = data.get("applied")
         applied = None if applied is None else _table(applied, "The applied load", set(APPLIED_KEYS), set())
@@ -574,6 +586,31 @@ class Joint:
             raise ValueError(f"{name} is what it takes past its elastic limit, so its shear strength is stated with it")
         return value
 
+    @staticmethod
+    def _design(stated: dict, number: int, adhesive: Adhesive) -> float | None:
+        """The shear strain an adhesive's load is asked at (ADR-0238), None where none is stated: the whole strain as stated, or its elastic strain
+        and the share stated of its plastic one."""
+        if "design_strain" not in stated and "design_share" not in stated:
+            return None
+        name = f"Adhesive {number}'s design strain"
+        if "design_strain" in stated and "design_share" in stated:
+            raise ValueError(f"{name} is stated once: as a whole shear strain, or as a share of the plastic strain")
+        if adhesive.shear_strength_pa is None:
+            raise ValueError(f"{name} is held beside its elastic strain, so its shear strength is stated with it")
+        if "design_share" in stated:
+            share = _number(stated["design_share"], name, positive=False)
+            if "plastic_strain" not in stated:
+                raise ValueError(f"{name} is a share of its plastic strain, so its plastic strain is stated with it")
+            if not 0 <= share <= 1:
+                raise ValueError(f"{name} uses a share of its plastic strain from 0 to 1 (0.25 is a quarter), got {share:g}")
+            return adhesive.elastic_strain + share * adhesive.plastic_strain
+        strain, failure = _number(stated["design_strain"], name), adhesive.elastic_strain + adhesive.plastic_strain
+        if "plastic_strain" in stated and strain > failure * (1 + 1e-9):
+            raise ValueError(f"{name}, {strain:g}, is above the strain it fails at, {failure:.4g}: its elastic strain and its plastic one together")
+        if strain > MAX_PLASTIC_STRAIN:
+            raise ValueError(f"{name} is a ratio up to {MAX_PLASTIC_STRAIN:g} (0.5 is 50 %), got {strain:g}")
+        return strain
+
     def _places(self, given: object, system: dict) -> list[tuple[int, float]]:
         """The places asked for, each as its step and how far along it: a step and a fraction of it, or a distance from the joint's start in
         the table's length unit or the unit it names, read as a position on the joint's axis (`from_position`). A distance on a boundary between two steps is the end of the first, as the stations
@@ -743,6 +780,50 @@ def _yielding(joint: Joint, adhesive: Adhesive, lap: StepLap, limit: float, syst
     }
 
 
+def _designed(joint: Joint, adhesive: Adhesive, strain: float, limit: float | None, yields: bool, system: dict) -> dict:
+    """The load that brings an adhesive's largest shear strain to the one asked for (ADR-0238), with its total on a width stated, that load beside the
+    elastic limit (`over_limit`) and beside the load stated (`reserve`), the share of the plastic strain it uses, and the joint under it (`state`). None
+    for the load where two loads act at once or a temperature change has the adhesive past its elastic limit, which are not worked past it."""
+    force = system["N"][0]
+    over = strain - adhesive.elastic_strain
+    out = {"strain": strain, "elastic": adhesive.elastic_strain, "share": over / adhesive.plastic_strain if yields and adhesive.plastic_strain and over >= -1e-12 else None}
+    if joint.loading == "both" or limit is None or joint.change_k and over < 0:
+        return out | {"load": None}
+    lap = strained_lap(joint.steps, adhesive, strain, 1.0 if joint.load_n_per_m is None else joint.load_n_per_m)
+    load = abs(lap.load_n_per_m)
+    return out | {"load": load / force, "total": None if joint.width_m is None else load * joint.width_m / joint.total_n, "over_limit": _reserve(load, limit, force),
+                  "reserve": None if joint.load_n_per_m is None else _reserve(load, abs(joint.load_n_per_m), force),
+                  "state": _state(lap, 1.0, joint.divisions, system, joint.places, joint.position) | _strained(lap, 1.0, system, joint.position)}
+
+
+def _long_bond(joint: Joint, adhesive: Adhesive, design: float | None, system: dict) -> dict | None:
+    """What a lap of one step would carry at its adhesive's failure, and at the strain asked for, however long its overlap (ADR-0238), by the closed form of
+    a long bond (`long_overlap_strength`). None where that form does not hold: several steps, a doubler, a temperature change, two loads at once,
+    or adherends that shear through their thickness."""
+    if len(joint.steps) != 1 or joint.doubler or joint.change_k or joint.loading == "both" or joint.share is not None:
+        return None
+    step, force = joint.steps[0], system["N"][0]
+    carries = lambda plastic: long_overlap_strength(step.outer_stiffness, step.inner_stiffness, replace(adhesive, plastic_strain=plastic)) / force  # noqa: E731
+    past = None if design is None else design - adhesive.elastic_strain
+    return {"failure": carries(adhesive.plastic_strain), **({} if past is None or past < 0 else {"design": carries(past)})}
+
+
+def _equations(joint: Joint, adhesive: Adhesive, load: float, system: dict) -> dict:
+    """The steps' constants and the equations the loads at their borders are solved from, with their numbers, under a load in N/m (ADR-0238). The
+    unknowns are what the load-out adherend carries at each border, `number` 2 for the one after step 1; `loads` are all of them, the known ones
+    at the joint's two ends among them."""
+    force, length = system["N"][0], system["length"][0]
+    steps = joint.steps
+    lap = step_lap(steps, adhesive, load)
+    constants = [step_constants(step, adhesive, load) for step in steps]
+    matrix, right = boundary_equations(steps, adhesive, load) if len(steps) > 1 else (np.zeros((0, 0)), np.zeros(0))
+    rows = [{"after_step": k + 1, "x": float(lap.starts[k + 1]) / length, "at": _tidy(joint.position(float(lap.starts[k + 1])) / length),
+             "terms": [{"number": n + 2, "times": float(matrix[k, n]) * length} for n in range(max(0, k - 1), min(len(right), k + 2))],
+             "value": float(right[k]) * length / force} for k in range(len(right))]
+    return {"load": load / force, "constants": [{"step": k + 1, "lambda": lam * length, "long_load": shared / force} for k, (lam, shared) in enumerate(constants)],
+            "rows": rows, "loads": [float(out) / force for out in lap.forces]}
+
+
 def _place(joint: Joint, boundaries, system: dict) -> dict:
     """A step boundary (from 0) as a place of the answer: the first of `boundaries`, and beside it (`also`) the others that yield, or
     reach the largest stress, at once."""
@@ -902,7 +983,14 @@ def _through(joint: Joint, adhesive: Adhesive, yields: bool, system: dict) -> di
         each = row.pop("per_load")
         # the average is the load's alone, which says nothing of a bond the temperature strains with no load
         row |= {"ratio": each / plain if plain else None, "over_average": None if average is None else each / average}
-    return {"share": joint.share, **found, "other": found["other"] | {"share": other}}
+    if joint.loading == "both" or joint.change_k:
+        return {"share": joint.share, **found, "other": found["other"] | {"share": other}}
+    # the shear stress along the bond over its average, with that shear, without it and with the other share (ADR-0238): the same under any load
+    length = system["length"][0]
+    laps = {name: step_lap(joint.through(joint.loading, share), adhesive, joint.length_m) for name, share in (("with", joint.share), ("without", None), ("other", other))}
+    drawn = {name: _along(lap, 1.0, _curve_parts(lap), length, 1.0) for name, lap in laps.items()}
+    profile = [{"x": place["x"], **{name: rows[k]["shear"] for name, rows in drawn.items()}} for k, place in enumerate(drawn["with"])]
+    return {"share": joint.share, **found, "other": found["other"] | {"share": other}, "profile": profile}
 
 
 def _by_thickness(joint: Joint, adhesive: Adhesive, yields: bool, system: dict) -> list[dict]:
@@ -990,7 +1078,7 @@ def joint_report(joint: Joint) -> dict:
     total = joint.total_n
     answers = []
     two = joint.stretched is not None and joint.sheared is not None and not joint.change_k
-    for (name, adhesive), yields in zip(joint.adhesives, joint.yields, strict=True):
+    for (name, adhesive), yields, design in zip(joint.adhesives, joint.yields, joint.designs, strict=True):
         has_strength = adhesive.shear_strength_pa is not None
         combined = combined_lap(joint.stretched, joint.sheared, adhesive) if two else None
         warmed = _warmed(joint, adhesive, yields, system) if joint.change_k else None
@@ -1022,7 +1110,16 @@ def joint_report(joint: Joint) -> dict:
             **({"transverse": _through(joint, adhesive, yields, system)} if joint.share is not None else {}),
             **({"temperature": warmed["temperature"]} if warmed is not None else {}),
             **({"bondline": _by_thickness(joint, adhesive, yields, system)} if joint.thicknesses_m else {}),
+            **({} if design is None else {"design": _designed(joint, adhesive, design, limit, yields, system)}),
         })
+        long_bond = _long_bond(joint, adhesive, design, system) if yields else None
+        if long_bond is not None:
+            answers[-1]["long_bond"] = long_bond
+        # the equations are the elastic bond's: under the load stated where the adhesive is still elastic there, else at its elastic limit
+        solved = joint.load_n_per_m if joint.load_n_per_m is not None and not (yields and limit is not None and abs(joint.load_n_per_m) > limit) \
+            else None if limit is None else math.copysign(limit, joint.load_n_per_m or 1.0)
+        if joint.loading != "both" and solved is not None:
+            answers[-1]["equations"] = _equations(joint, adhesive, solved, system)
         if any(joint.strengths.values()) or any(joint.plies.values()):
             failure = answers[-1].get("failure_load")
             answers[-1]["breaks"] = _breaks(joint, adhesive, yields, limit, None if failure is None else abs(failure) * system["N"][0], system)
@@ -1158,7 +1255,7 @@ def _in_units(data: dict, units: str) -> dict:
     def convert(row: dict, kinds: dict) -> None:
         for key, kind in kinds.items():
             value = row.get(key)
-            if kind not in (None, "strain", "share", "poisson") and isinstance(value, (int, float)) and not isinstance(value, bool):  # a strain has no unit
+            if kind not in (None, "strain", "share", "portion", "poisson") and isinstance(value, (int, float)) and not isinstance(value, bool):  # a strain has no unit
                 row[key] = _degrees(value, old["delta_T"][1], units) if kind == "temperature" else _tidy(value * old[kind][0] / new[kind][0])
 
     for row in (out.get("adherends") or {}).values():
@@ -1207,10 +1304,10 @@ def _value(entry: dict, kind: str | None, units: str, where: str) -> object:
         if unit is not None or isinstance(value, bool) or not isinstance(value, (int, float)) or value != int(value) or value < 1:
             raise ValueError(f"{where} is a whole number of 1 or more, with no unit")
         return int(value)
-    if kind == "part":
-        number = _number(value, where)
+    if kind in ("part", "portion"):
+        number = _number(value, where, positive=kind == "part")
         if unit not in (None, "%", "percent"):
-            raise ValueError(f"{where} is a share of the thickness, as a ratio or a percentage, not in {unit!r}")
+            raise ValueError(f"{where} is a share of the {'thickness' if kind == 'part' else 'plastic strain'}, as a ratio or a percentage, not in {unit!r}")
         return number if unit is None else _tidy(number / 100)
     number = _number(value, where, positive=kind not in ("N", "force", "position", "strain", "ratio", "share", "alpha", "delta_T", "temperature"))
     if kind == "share":
@@ -1715,6 +1812,9 @@ def described_words(table: dict, entries: list[dict]) -> list[str]:
         elif key == "half_length":
             length = table[name][0 if index == "all" else index - 1]["length"]
             rows.setdefault((name, index), []).append(f"half length {said(length / 2, 'length', entry)}, so {length:.6g} {system['length'][1]} long")
+        elif key in ("design_strain", "design_share"):
+            typed = f"{_as_typed(entry['value'])}{' ' + str(entry['unit']).strip() if entry.get('unit') else ''}"
+            rows.setdefault((name, index), []).append(f"its load at a shear strain of {typed}" if key == "design_strain" else f"its load at the elastic strain and {typed} of the plastic one")
         elif key in ("plastic_strain", *_STRAINS["adhesives"]):
             held = f"plastic strain {table[name][0 if index == 'all' else index - 1]['plastic_strain']:.6g}"
             typed = f"{_as_typed(entry['value'])}{' ' + str(entry['unit']).strip() if entry.get('unit') else ''}"
