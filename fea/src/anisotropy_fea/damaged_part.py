@@ -1231,11 +1231,19 @@ def patch_answer(patch: Patch, damage: Damage) -> dict:
 
 # ------------------------------------------------------------------------------------------------------- what a page draws of each state
 
-def state_field(state: State, part_map: dict, criterion: str) -> dict:
+def field_load(answer: dict) -> float:
+    """The factor on the setup's loads every state's field is drawn at: what the damaged part carries, so the three pictures are of one
+    load and can be compared. Loads stated as 1, or as a guess, would leave the colours near nothing or far past the strength."""
+    factor = next(row for row in answer["states"] if row["is"] == "damaged")["carries"]["factor"]
+    return factor if factor is not None and math.isfinite(factor) and factor > 0 else 1.0
+
+
+def state_field(state: State, part_map: dict, criterion: str, factor: float = 1.0) -> dict:
     """A state's values element by element on the mesh it was solved on, as a part's own result field holds them (`part_field`,
-    `anisotropy.part-field.v1`): each element's strength used at the loads as stated, its ply and angle, and the displacement; its `shows`
-    names the state. The patch's elements lie on the patch's own surface and carry the wall `patch`; `adhesive_used` gives, on them, the
-    adhesive's shear under each as a share of its strength (percent)."""
+    `anisotropy.part-field.v1`), at `factor` times the setup's loads: each element's strength used, its ply and angle, and the
+    displacement; its `shows` names the state and the factor. The values go with the load: the solve is linear, its walls' pull being
+    that of the load the state carries. The patch's elements lie on the patch's own surface and carry the wall `patch`; `adhesive_used`
+    gives, on them, the adhesive's shear under each as a share of its strength (percent), and where it is largest."""
     from .part_field import SCHEMA as FIELD_SCHEMA
     from .part_field import array
 
@@ -1245,24 +1253,26 @@ def state_field(state: State, part_map: dict, criterion: str) -> dict:
     index = {wall: k for k, wall in enumerate(walls)}
     lowest = state.lowest
     with np.errstate(divide="ignore"):
-        percent = np.where(np.isfinite(lowest.ratio), 100.0 / lowest.ratio, 0.0)
+        percent = np.where(np.isfinite(lowest.ratio), 100.0 * factor / lowest.ratio, 0.0)
     at = int(np.argmax(percent))
-    moved = np.asarray(state.solution.displacement[:corners, :3], dtype=float) / MM
+    moved = factor * np.asarray(state.solution.displacement[:corners, :3], dtype=float) / MM
     size = np.linalg.norm(moved, axis=1)
     edges = np.linalg.norm(np.diff(model.mesh.nodes[model.mesh.elements[:, [0, 1, 2, 3, 0]]], axis=1), axis=2)
     out = {
-        "schema": FIELD_SCHEMA, "analysis": "static", "shows": {"state": state.name},
+        "schema": FIELD_SCHEMA, "analysis": "static", "shows": {"state": state.name, "factor": _round(factor)},
         "mesh": {"nodes_mm": array(model.mesh.nodes[:corners] / MM, "float32"), "elements": array(model.mesh.elements[:, :4], "uint32"),
                  "wall_of": array([index[str(wall)] for wall in model.wall_of], "uint16"), "walls": walls, "element": "S4",
                  "element_size_mm": _round(float(np.median(edges[state.site.ring_of < 0])) / MM)},
         "strength_used": {"percent": array(percent, "float32"), "ply": array(lowest.ply, "uint16"),
                           "toward_side_a": array(lowest.toward_side_a, "uint8"), "angle_degrees": array(lowest.angle, "float32"),
-                          "criterion": criterion, "lowest_ratio": float(lowest.ratio[at]), "largest_percent": float(percent[at]), "element": at,
+                          "criterion": criterion, "lowest_ratio": float(lowest.ratio[at] / factor), "largest_percent": float(percent[at]), "element": at,
                           "wall": str(model.wall_of[at])},
         "displacement": {"mm": array(moved, "float32"), "largest_mm": float(size.max()), "node": int(np.argmax(size))},
         "mode": None, "left_out": []}
     if state.glue_used is not None:
-        out["adhesive_used"] = {"percent": array(state.glue_used, "float32"), "largest_percent": float(np.nanmax(state.glue_used))}
+        glue = factor * np.asarray(state.glue_used, dtype=float)
+        most = int(np.nanargmax(glue))
+        out["adhesive_used"] = {"percent": array(glue, "float32"), "largest_percent": float(glue[most]), "element": most}
     return out
 
 
@@ -1353,9 +1363,10 @@ def main(argv: list[str] | None = None) -> int:
     report = args.out / REPORT
     _write(report, answer)
     outputs = {OUTPUT_KEY: str(report.resolve())}
+    shown_at = field_load(answer)
     for name, state in states.items():
         path = args.out / f"{name}-field.json"
-        path.write_text(json.dumps(state_field(state, asked["part_map"], answer["criterion"]), separators=(",", ":"), allow_nan=False),
+        path.write_text(json.dumps(state_field(state, asked["part_map"], answer["criterion"], shown_at), separators=(",", ":"), allow_nan=False),
                         encoding="utf-8")
         outputs[FIELD_KEY.format(state=name)] = str(path.resolve())
     summary = {"state": answer["state"], "patched": "repaired" in states, "elements": max(row["elements"] for row in answer["states"]),

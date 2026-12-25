@@ -30,6 +30,7 @@ from anisotropy_fea.damaged_part import (
     SCHEMA,
     DamagedPartRefused,
     even_groups,
+    field_load,
     held_by_matrix,
     load_carried,
     read_adhesive,
@@ -337,7 +338,7 @@ def test_each_states_field_says_what_its_answer_does(worked):
         field = state_field(state, part_map, answer["criterion"])
         used = read_array(field["strength_used"]["percent"])
         elements = read_array(field["mesh"]["elements"])
-        assert len(used) == len(elements) == row(answer, name)["elements"] and field["shows"] == {"state": name}
+        assert len(used) == len(elements) == row(answer, name)["elements"] and field["shows"] == {"state": name, "factor": 1.0}
         assert field["strength_used"]["largest_percent"] >= 100 / row(answer, name)["starts"]["factor"] * (1 - 1e-6) or name == "repaired"
         ply = read_array(field["strength_used"]["ply"])
         assert ply.min() >= 1 and ply.max() <= 8
@@ -346,6 +347,20 @@ def test_each_states_field_says_what_its_answer_does(worked):
     glue = read_array(field["adhesive_used"]["percent"])
     assert np.isfinite(glue[patch]).all() and np.isnan(glue[~patch]).all()
     assert set(field["mesh"]["walls"]) == {"W1", "patch"}
+
+
+def test_every_states_field_is_drawn_at_the_load_the_damaged_part_carries(worked):
+    _, part_map, _, _, answer, states = worked
+    factor = field_load(answer)
+    assert factor == row(answer, "damaged")["carries"]["factor"]
+    plain, field = (state_field(states["repaired"], part_map, answer["criterion"], f) for f in (1.0, factor))
+    assert field["shows"] == {"state": "repaired", "factor": factor}
+    for part, key, largest in (("strength_used", "percent", "largest_percent"), ("displacement", "mm", "largest_mm"), ("adhesive_used", "percent", "largest_percent")):
+        assert field[part][largest] == pytest.approx(factor * plain[part][largest], rel=1e-6)
+        assert read_array(field[part][key]) == pytest.approx(factor * read_array(plain[part][key]), rel=1e-5, nan_ok=True)
+    assert field["strength_used"]["largest_percent"] == pytest.approx(100 / field["strength_used"]["lowest_ratio"], rel=1e-6)
+    glue = read_array(field["adhesive_used"]["percent"])
+    assert glue[field["adhesive_used"]["element"]] == np.nanmax(glue)
 
 
 @needs_gmsh
