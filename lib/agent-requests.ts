@@ -305,6 +305,17 @@ export function notPlacedWords(request: AgentRequest): string | null {
   return `Written in your message and used by no step: ${left.join(", ")}. Say what ${left.length === 1 ? "it is" : "they are"} for, and ${left.length === 1 ? "it is" : "they are"} planned.`;
 }
 
+/** What the page says of a sentence that was never read, where there is no part yet to plan it on: the assistant could not be reached or
+ * the day's limit is reached. Null when the request was answered, so the page says what the part itself lacks. */
+export function unreadWords(request: Pick<AgentRequest, "state" | "reason"> | null): { title: string; text: string } | null {
+  if (request && request.state !== "unavailable" && request.state !== "capped") return null;
+  if (request?.state === "capped") {
+    const said = customerText(request.reason);
+    return { title: "Today's requests are used", text: `${said ? `${said[0].toUpperCase()}${said.slice(1)}. ` : ""}You can ask again after midnight UTC.` };
+  }
+  return { title: "Your message was not read", text: "The assistant that reads messages can't be reached right now, so nothing was worked. Nothing is wrong with your message: send it again later." };
+}
+
 export function endedWords(request: AgentRequest): string | null {
   if (request.state === "done" || !requestEnded(request)) return null;
   if (request.state === "question") return customerText(request.question) ?? "Which part do you mean?";

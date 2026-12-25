@@ -462,3 +462,13 @@ Known limit: the rule reads quantities as amendment 16's check does. A statement
 **Decision.** What the coupon page takes says so (`OPENS["coupon"]`), and code holds it (`PAST_FIRST_PLY`): an answer that opens the coupon page for a sentence with fracture energies, damage followed progressively, or a load against a displacement up to failure or a peak is refused with that reason and asked once more. A bending test stays the page's. The start box's own rule is ADR-0206 amendment 39.
 
 **Evidence.** `api/tests/test_orchestrator.py`; a question in `tests/assistant-questions/orchestrator.json`. No evidence yet from a real model.
+
+## Amendment 36, 2026-12-25 (a quote that begins at a value carries the words that name the value; not yet confirmed by the founder)
+
+**Context.** A stage's planner reads the stage's quotes, not the sentence. On the live site one of three asks of the same pull to failure was asked back for the four fracture energies it states: the list had quoted "… lbf/in for the fibre in tension and in compression" without the words "fracture energies" before it. A force per length with no name is no energy to the patterns that read one (ADR-0171 amendment 32), and rightly so: it may be a load across a width.
+
+**Options.** (a) Read a force per length said of the fibre as an energy with no name. Rejected: the same words state a load. (b) Tell the lister to quote a value's name. Rejected as the only fix: it already quoted it two times in three, and a sentence is not a check. (c) Give a working stage the whole sentence. Not taken here: stages share a sentence so that each planner works only its own part. (d) Begin such a quote where its clause begins, by code (chosen).
+
+**Decision.** `orchestrator.named`, after `joined`: a quote that begins at a value is begun at the start of its clause instead, in the sentence's own words. Left as quoted: a length, an angle or a per cent, since what it measures is written after it; a value the sentence writes twice; one with another number before it in its clause; one whose words this stage or another quotes already; and one that would pass the longest quote.
+
+**Evidence.** `cd api && uv run pytest tests/test_orchestrator.py`: the made-up sentence cut as the live list cut it is read for all four energies, as the whole sentence is, and for none without the change. No evidence yet from a real model.

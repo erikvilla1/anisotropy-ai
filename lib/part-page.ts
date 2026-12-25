@@ -179,10 +179,10 @@ export function planTouches(plan: Plan): { walls: Set<string>; edges: Set<string
   return { walls, edges };
 }
 
-/** The solve's stages in plain words, as the job names them; `settle`, the study of a part's holes (ADR-0169 amendment 6, ADR-0182
- * amendment 8); `refine`, the study of its displacement (ADR-0182 amendment 10). */
+/** The solve's stages in plain words, as the job names them; `settle`, the study of a part's holes or, on a part
+ * pulled to failure, of its largest force (ADR-0169 amendment 6, ADR-0182 amendment 8, ADR-0205 amendment 4); `refine`, the study of its displacement (ADR-0182 amendment 10). */
 const STAGE_WORDS: Record<string, string> = { check: "Checking the setup", mesh: "Meshing the walls", solve: "Solving", read: "Reading the result",
-  settle: "Refining the mesh round the holes until the answer settles", refine: "Refining the whole mesh until the answer settles",
+  settle: "Solving on more meshes until the answer settles", refine: "Refining the whole mesh until the answer settles",
   twin: "Checking with a second solver" };
 
 /** Why a solve did not end done, fit to show: the solve's own sentence (a part past the elements a solve here takes, a setup that leaves
