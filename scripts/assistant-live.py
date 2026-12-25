@@ -561,6 +561,7 @@ def run() -> int:
     mcp = [q for q in questions if q["mcp"] and not args.no_mcp]
     try:
         readings, still = ask_readers(readers, store, spend, client, batch=not args.now, dry=args.dry_run, agents_plan=args.agents_plan)
+        print('READINGS', json.dumps(readings, ensure_ascii=False, default=str)[:20000])  # probe: before the judge
         chosen, still_staged = ask_orchestrator(staged, store, spend, client, batch=not args.now, dry=args.dry_run) if staged else ({}, {})
         written, still_reported = ask_reports(reported, store, spend, client, batch=not args.now, dry=args.dry_run) if reported else ({}, {})
         records = still_reported.pop("records", {}) if not args.dry_run else {}
