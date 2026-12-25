@@ -1,8 +1,8 @@
 "use client";
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { analyzeRepair, followRepairBond, getRepairPlies, solveRepair, startRepairPlies, StudioError } from "@/lib/studio-api";
-import { EMPTY_REPAIR, EXAMPLE_REPAIR, EXTERNAL_REPAIR, kindOf, pliesProgress, readKeptRepair, repairEmpty, REPAIR_STORAGE_KEY, sameRepair, withKindKept, withValue, type RepairAnswer, type RepairKind, type RepairBond, type RepairDescription, type RepairPliesJob, type RepairSolve, type RepairValue,
+import { analyzeRepair, followRepairBond, getRepairPlies, scaleRepairSolve, solveRepair, startRepairPlies, StudioError } from "@/lib/studio-api";
+import { EMPTY_REPAIR, EXAMPLE_REPAIR, EXTERNAL_REPAIR, goesWithLoad, kindOf, pliesProgress, readKeptRepair, repairEmpty, REPAIR_STORAGE_KEY, sameRepair, withKindKept, withValue, type RepairAnswer, type RepairKind, type RepairBond, type RepairDescription, type RepairPliesJob, type RepairSolve, type RepairValue,
   type SolveNeed } from "@/lib/repair";
 import type { RepairHeld } from "@/lib/repair-chat";
 import { exampleRepairSaid, unchangedSaid } from "@/lib/worked-with";
@@ -101,6 +101,8 @@ export type RepairContextValue = {
   /** The last solved slice (ADR-0132), and whether the repair or the cut faces' choice has changed since it was solved. */
   solve: RepairSolve | null;
   solveStale: boolean;
+  /** Only the load changed since, and the solved slice is being worked for it (ADR-0132 amendment 5): what is shown is still the load before. */
+  solveFollows: boolean;
   solving: boolean;
   /** Why the slice was not solved, in the engine's, the solver's or the page's words, or empty. */
   solveProblem: string;
@@ -172,6 +174,8 @@ export function RepairProvider({ apiBaseUrl, first = EMPTY_REPAIR, children }: {
   const [working, setWorking] = useState(false);
   const [problem, setProblem] = useState("");
   const [kept, setKept] = useState<KeptSolve | null>(null);
+  const [solvedAs, setSolvedAs] = useState<KeptSolve | null>(null); // the solve itself, which the slice at every other load is worked from
+  const [unscaled, setUnscaled] = useState<RepairDescription | null>(null); // the repair the slice could not be worked for
   const [solving, setSolving] = useState(false);
   const [solveProblem, setSolveProblem] = useState("");
   const [cutFaces, setCutFacesState] = useState<CutFaces>("open");
@@ -195,7 +199,7 @@ export function RepairProvider({ apiBaseUrl, first = EMPTY_REPAIR, children }: {
     const found = keptRepairValues(conversation.values);
     if (found) {
       setRepairState(found.repair); setExample(found.example); setKeep(true);
-      if (found.solve) { setKept(found.solve); setCutFacesState(found.solve.cutFaces); }
+      if (found.solve) { setKept(found.solve); setSolvedAs(found.solve); setCutFacesState(found.solve.cutFaces); }
       setKeptBond(found.bond); setKeptPlies(found.plies);
     }
     setRevision((r) => r + 1);
@@ -260,7 +264,7 @@ export function RepairProvider({ apiBaseUrl, first = EMPTY_REPAIR, children }: {
     try {
       const solve = await solveRepair(apiBaseUrl, started, faces);
       const next = { repair: started, cutFaces: faces, solve };
-      setKept(next); setKeep(true);
+      setKept(next); setSolvedAs(next); setKeep(true);
     } catch (error) {
       setSolveProblem(error instanceof StudioError ? error.message : "The slice could not be solved. Try again.");
     } finally {
@@ -370,12 +374,25 @@ export function RepairProvider({ apiBaseUrl, first = EMPTY_REPAIR, children }: {
   const bondNeeds = answer?.bond_needs ?? null;
   const setCutFaces = useCallback((choice: CutFaces) => setCutFacesState(choice), []);
   const solveStale = useMemo(() => kept !== null && (!sameRepair(kept.repair, repair) || kept.cutFaces !== cutFaces), [kept, repair, cutFaces]);
+  // a slice held flat goes with its load, so a load changed alone is worked from the solve by the service, as the hand calculation is
+  // worked again; where it cannot be, the slice is stale as after any change
+  const solveFrom = solveStale && solvedAs && solvedAs.cutFaces === cutFaces && unscaled !== repair && goesWithLoad(solvedAs.repair, solvedAs.solve.report, repair) ? solvedAs : null;
+  useEffect(() => {
+    if (!solveFrom || !apiBaseUrl) return;
+    if (sameRepair(solveFrom.repair, repair)) { setKept(solveFrom); return; }
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => {
+      scaleRepairSolve(apiBaseUrl, repair, solveFrom, controller.signal).then((solve) => setKept({ repair, cutFaces: solveFrom.cutFaces, solve }))
+        .catch(() => { if (!controller.signal.aborted) setUnscaled(repair); });
+    }, REPAIR_SETTLE_MS);
+    return () => { window.clearTimeout(timer); controller.abort("replaced"); };
+  }, [apiBaseUrl, repair, solveFrom]);
   const adoptPlan = useCallback(({ repair: next, solve, bond }: { repair: RepairDescription; solve: { cutFaces: CutFaces; solve: RepairSolve } | null;
     bond: RepairBond | null }) => {
     replace(next);
     if (solve) {
       const solved: KeptSolve = { repair: next, cutFaces: solve.cutFaces, solve: solve.solve };
-      setKept(solved); setCutFacesState(solve.cutFaces); setSolveProblem("");
+      setKept(solved); setSolvedAs(solved); setCutFacesState(solve.cutFaces); setSolveProblem("");
     }
     if (bond) {
       const followed: KeptBond = { repair: next, bond };
@@ -385,11 +402,11 @@ export function RepairProvider({ apiBaseUrl, first = EMPTY_REPAIR, children }: {
 
   const value = useMemo<RepairContextValue>(() => ({
     apiBaseUrl, repair, empty: repairEmpty(repair), restart, revision, opened, setValue, replace, changeKind, openFile, answer, stale: !repairEmpty(repair) && answered !== repair, working, problem,
-    solve: kept?.solve ?? null, solveStale, solving, solveProblem, cutFaces, setCutFaces, solveSlice,
+    solve: kept?.solve ?? null, solveStale, solveFollows: solveFrom !== null, solving, solveProblem, cutFaces, setCutFaces, solveSlice,
     bond: keptBond?.bond ?? null, bondStale, following, bondProblem, bondNeeds, followBond,
     plies: keptPlies?.run ?? null, pliesFiner: keptPlies?.finer ?? null, pliesSettle: keptPlies?.settle ?? null, pliesSettleAsked: keptPlies?.settleAsked === true,
     pliesStale, carrying, pliesProblem, pliesNeeds, carryPlies, settlePlies, adoptPlan, basis: [unchangedOn === repair ? unchangedSaid("repair") : null, example ? exampleRepairSaid(repair) : null], setUnchanged,
-  }), [apiBaseUrl, repair, restart, revision, opened, setValue, replace, changeKind, openFile, answer, answered, working, problem, kept, solveStale, solving, solveProblem, cutFaces,
+  }), [apiBaseUrl, repair, restart, revision, opened, setValue, replace, changeKind, openFile, answer, answered, working, problem, kept, solveStale, solveFrom, solving, solveProblem, cutFaces,
     setCutFaces, solveSlice, keptBond, bondStale, following, bondProblem, bondNeeds, followBond, keptPlies, pliesStale, carrying, pliesProblem, pliesNeeds,
     carryPlies, settlePlies, adoptPlan, unchangedOn, example]);
   return <RepairContext.Provider value={value}>{children}</RepairContext.Provider>;

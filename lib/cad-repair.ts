@@ -319,4 +319,20 @@ export function repairHandles(shape: RepairShapeMap, sketch: RepairSketch, z: nu
 }
 
 /** The typed change a handle let go at `value` stands for: the size set, in the repair's own unit, as if typed. */
+/** The step length's slider: from one fine step up to where the repair, its steps this long, still stands on the panel, and no more than three
+ * times the length it has. Null where the repair has one step or states none. The engine's check says which of them may be built. */
+export function stepSpan(shape: RepairShapeMap | null, sketch: RepairSketch | null): { value: number; min: number; max: number; step: number; unit: string } | null {
+  const value = shape ? sizeValue(shape, "step_length") : null, n = sketch?.steps.length ?? 0;
+  if (!sketch || value === null || !(value > 0) || n < 2) return null;
+  const { fine } = REPAIR_STEPS[sketch.unit] ?? REPAIR_STEPS.mm, reach = Math.max(sketch.steps[0].radius, sketch.cover?.radius ?? 0);
+  const room = value + (Math.min(sketch.length, sketch.width) / 2 - reach) / (n - 1), max = Math.floor(Math.min(room, 3 * value) / fine + 1e-9) * fine;
+  return { value, min: fine, max: Math.max(max, value), step: fine, unit: sketch.unit };
+}
+export const stepChange = (value: number, step: number): RepairShapeChange => ({ action: "set", size: "step_length", value: Number(sizeText(value, step)) });
+/** Changes shown with a size set once more: where the last of them set the same size, the new one is in its place. */
+export const setAgain = (before: RepairShapeChange[], next: RepairShapeChange): RepairShapeChange[] => {
+  const last = before[before.length - 1];
+  return [...(last?.action === "set" && next.action === "set" && last.size === next.size ? before.slice(0, -1) : before), next];
+};
+
 export const repairDragChange = (h: Handle, value: number): RepairShapeChange => ({ action: "set", size: h.key, value: Number(sizeText(value, h.step)) });

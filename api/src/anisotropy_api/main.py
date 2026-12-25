@@ -67,7 +67,7 @@ from .live import LiveBusy, LiveRefused, LiveSolver, LiveTimedOut, StepRead
 from .model_costs import ModelCall
 from .processes import run_tool
 from .coupon_jobs import (EVERY_TEST, FEA, FILE_ALIASES, LOCAL_FEA, NEUTRAL_DECKS, OWNERS_FEA, CheckTimedOut, CouponJobs, Job, JobBusy, JobLimited, JobNotDone, JobRefused, NoDocument, NotOffered, RecordingFailed,
-                          SolverBusy, UnknownCoupon, PART_DESIGN, PART_EARLY_KEY, PART_REPAIR, PART_SOLVE, REPAIR_PLIES, WING, is_part_design, is_part_repair, is_part_solve, is_repair_plies, is_wing, neutral_deck, part_design_command, part_job_command, part_repair_command, joint_check_command, repair_bond_command, repair_model_command, repair_plies_command, repair_shape_command, runner_command, studio_command, wing_check_command,
+                          SolverBusy, UnknownCoupon, PART_DESIGN, PART_EARLY_KEY, PART_REPAIR, PART_SOLVE, REPAIR_PLIES, WING, is_part_design, is_part_repair, is_part_solve, is_repair_plies, is_wing, neutral_deck, part_design_command, part_job_command, part_repair_command, joint_check_command, slice_scale_command, repair_bond_command, repair_model_command, repair_plies_command, repair_shape_command, runner_command, studio_command, wing_check_command,
                           wing_shape_command)
 from .records import (ACTORS, EVERYONE, STATUSES, ConversationMoved, ConversationTaken, SolveHeld, KindChanged, ProjectTaken, QARecordError, add_version, apply_setup, check_ready, list_versions, mark_version_run, claim_pairing_code, connect, count_uploads, delete_upload, fetch_pairing_code,
                       fetch_qa_checks, model_calls_since, qa_counts, qa_rows, qa_verdict, PlanTaken, STALE_JOINT, STALE_PART, STALE_PLAN, STALE_REPAIR, add_plan, approve_joint_plan, approve_part_plan, approve_plan, approve_repair_plan, edit_plan, fetch_joint_plan, fetch_part_plan, fetch_plan, fetch_repair_plan, fetch_version, owns_plan, plans_since, settle_plan_runs, update_plan, add_request, edit_request, fetch_any_plan, fetch_request, trace_calls, add_report, fetch_report, list_reports,
@@ -88,7 +88,7 @@ from .schemas import (
     SetupSearchReceipt,
     AbaqusExchange, AnalysisRequest, AnalysisResponse, AssistantInfo, CaseRequest, CouponTests, CaseResponse, ComparisonOutput, CouponCheckRequest, CouponCheckResponse, CouponJobOutput,
     CouponModelReceipt, ImportedModelReceipt, ImportedModelResponse, ImportedShapeReceipt, ImportedShapeRequest, ImportedShapeResponse, PartDrawingReceipt, PartDrawingRequest, PartDrawingResponse, PartMapReceipt, PartMapRequest, PartMapResponse, PartMatchRequest, PartRedrawRequest, PartMatchResponse, PartJointResponse, PartPlateResponse, PartReadingRequest, PartReadingResponse, PartSetupReceipt, PartSetupRequest, PartSetupResponse, PartDesignOutput, PartDesignReceipt, PartDesignRequest, PartRepairOutput, PartRepairReceipt, PartRepairRequest, PartSolveOutput, PartSolveReceipt, PartSolveRequest, PartJobRequest, LiveSolveResponse, ModelProgram, ModelUnits, TowTestRequest, TowTestResponse, WingAnswer, WingChangePreview, WingChangeRequest, WingSuggestion, RepairSuggestion, WingCheckOutput, WingCheckRequest, WingShapeChangesOutput, WingShapeChangesRequest,
-    WingRequest, WingShapeAnswer, JointAnswer, JointCheckAnswer, JointCheckRequest, JointCompareAnswer, JointCompareRequest, JointRequest, RepairAnswer, RepairBondAnswer, RepairChangePreview, RepairChangeRequest, RepairPliesOutput, RepairPliesRequest, RepairRequest, RepairShapeAnswer, RepairSolveAnswer, RepairSolveRequest,
+    WingRequest, WingShapeAnswer, JointAnswer, JointCheckAnswer, JointCheckRequest, JointCompareAnswer, JointCompareRequest, JointRequest, RepairAnswer, RepairBondAnswer, RepairChangePreview, RepairChangeRequest, RepairPliesOutput, RepairPliesRequest, RepairRequest, RepairShapeAnswer, RepairSolveAnswer, RepairScaleRequest, RepairSolveRequest,
     RepairSweepAnswer, RepairSweepRequest,
     CouponJobRequest, CouponSummary, CouponValuesOutput, ExplainReceipt, ExplainRequest, ExplainResponse, FirstPlyFailureOutput, LaminateAnswer,
     LaminateProblem,
@@ -4513,6 +4513,7 @@ def wing_check(job_id: uuid.UUID, request: Request) -> WingCheckOutput:
 
 REPAIRS = "/v1/repairs/analyze"
 REPAIR_SOLVE = "/v1/repairs/solve"
+REPAIR_SCALE = "/v1/repairs/scale"
 REPAIR_SHAPE = "/v1/repairs/shape"
 REPAIR_SOLVE_TIMEOUT_S = 120.0  # CalculiX solves the example's slice in about 3 s; a cold start of the fea environment takes a few more
 REPAIR_REFUSED, REPAIR_STOPPED = 2, 3  # anisotropy_fea.repair_shape.REFUSED and repair_model.STOPPED: the repair was refused; the solver failed
@@ -5864,6 +5865,41 @@ def solve_repair_endpoint(problem: RepairSolveRequest, actor: Actor, request: Re
     run_id = _record(request, actor, problem, response={"headline": headline, "model": report.get("model"), "checks": report.get("checks"),
                                                         "peak_shear": report.get("bond", {}).get("peak_shear"), "peak_peel": report.get("bond", {}).get("peak_peel"),
                                                         "first": report.get("first")})
+    if run_id is not None:
+        response.headers[RUN_ID_HEADER] = str(run_id)
+    return RepairSolveAnswer(run_id=None if run_id is None else str(run_id), headline=headline, report=report)
+
+
+REPAIR_SCALED = "slice-scaled.json"  # anisotropy_fea.slice_scale.REPORT, in the folder the tool is given
+REPAIR_SCALE_TIMEOUT_S = 20.0  # it takes a tenth of a second
+REPAIR_CHANGED = "The repair changed in more than its load, so its slice is solved again"
+
+
+@app.post(REPAIR_SCALE, response_model=RepairSolveAnswer)
+def scale_repair_endpoint(problem: RepairScaleRequest, actor: Actor, request: Request, response: Response) -> RepairSolveAnswer:
+    """A solved slice's answer at another load (ADR-0132 amendment 5): a slice held flat goes with its load, so the fea package's
+    `slice_scale` works every number of the solve's own report at the new load, in place of a solve. The engine reads both repairs; one
+    that changed in more than its load, cut faces taken otherwise, a strip gripped at its ends and a pull turned into a push are refused
+    in words, and the page then offers to solve again. Recorded with its actor: the repair, the load it was solved at and the headline."""
+    data, _, load = _repair_read(request, actor, stated := RepairSolveRequest(repair=problem.repair, toml=problem.toml, cut_faces=problem.cut_faces))
+    before, _, solved_at = _repair_read(request, actor, RepairSolveRequest(repair=problem.solved_for, cut_faces=problem.cut_faces))
+
+    def refused(detail: str, status: int = 422) -> HTTPException:
+        return HTTPException(status_code=status, detail=detail, headers=_run_header(_record(request, actor, stated, error=detail)))
+
+    but_load = [{key: value for key, value in table.items() if key != "applied"} | {"applied": {k: v for k, v in table.get("applied", {}).items() if k != "load"}}
+                for table in (data, before)]
+    model = problem.report.get("model")
+    if load is None or solved_at is None or but_load[0] != but_load[1] or not isinstance(model, dict) or model.get("cut_faces") != problem.cut_faces:
+        raise refused(REPAIR_CHANGED)
+    ended, report = _repair_tool_report(slice_scale_command(), {"report": problem.report, "load": data["applied"]["load"]}, [], REPAIR_SCALED,
+                                        "the slice's scaling", REPAIR_SCALE_TIMEOUT_S)
+    if ended == "refused":
+        raise refused(report)
+    if ended != "solved":
+        raise refused("The slice could not be worked at this load right now. Solve it again.", 503)
+    headline = report.pop("headline")
+    run_id = _record(request, actor, stated, response={"headline": headline, "scaled_from": report.get("scaled_from")})
     if run_id is not None:
         response.headers[RUN_ID_HEADER] = str(run_id)
     return RepairSolveAnswer(run_id=None if run_id is None else str(run_id), headline=headline, report=report)

@@ -1,6 +1,6 @@
 # ADR-0158: The repair's stage is the repair in 3D, a quarter cut away, its bond coloured only on the cut along the load, a part clicked named with its own values, and the drawings one tap away
 
-- Status: Proposed; the repair cut in half along the load as plain solids, with the solved mesh and any of five results on the cut, since amendment 1
+- Status: Proposed; the repair cut in half along the load as plain solids, with the solved mesh and any of five results on the cut, since amendment 1; the cut moved by a slider and the parts pulled apart, since amendment 2
 - Date: 2026-12-02
 - Decided by: Founder, 2026-12-01: on the mockup, "the model needs to looks more interactive and not 2D, actual wing analysis, rotate the model where needed" and "the math should be right"; on the build plan, "ok sounds good, continue". The plan is the Claude Doc "Results through the assistant: build plan for the wing and the patch repair"; this record is its slice 4, "the panel with its stepped hole and a quarter cut away; the slice's shear and peel only on the cut along the load; thickness drawn larger, and the page says how much". The colour scales, the words, the plain colours and the controls are the drafter's | Drafted by: Claude Code
 - Related: [ADR-0162](ADR-0162-the-wings-stage-is-the-wing-in-3d-its-boxs-walls-coloured-station-by-station-from-the-engines-lowest-ply-margins-a-part-clicked-named-with-its-own-values-and-the-drawings-one-tap-away.md) (the wing's, the same rules), [ADR-0131](ADR-0131-a-stepped-patch-repair-is-one-description-of-a-few-numbers-in-the-engine-its-slice-is-a-set-of-rectangles-and-the-hand-calculation-the-mesh-and-the-step-file-are-all-made-from-them.md) (the rectangles), [ADR-0132](ADR-0132-a-repairs-slice-is-solved-in-calculix-as-a-plane-of-eight-node-elements-held-flat-with-the-laminates-far-field-width-strain-and-its-bondline-and-plies-are-read-back-as-means-by-the-engine.md) (the solved slice), [ADR-0135](ADR-0135-a-stepped-patch-repair-is-worked-on-a-page-of-its-own-under-fea-by-hand-on-every-change-and-as-a-solved-slice-on-request-and-its-report-is-a-page-laid-out-for-paper.md) (the repair's page), [ADR-0161](ADR-0161-a-wings-and-a-repairs-project-card-carries-a-one-sentence-verdict-under-its-stages-and-the-repairs-names-the-first-limit-of-the-most-complete-run-made.md) (the card's verdict), [ADR-0063](ADR-0063-the-viewer-colours-fields-on-the-graphics-card-from-the-packages-values-and-ranges-unlit-for-results-and-lights-the-model-for-presentation-without-external-assets.md) (the 3D viewer), `lib/repair-model.ts`, `components/workspace/repair-model-3d.tsx`, `components/workspace/repair-stage.tsx`
@@ -85,3 +85,21 @@
 - The pointer reads the element or the solved point it is on, and the graph is of the same result.
 
 **Evidence.** `tests/cut-face.test.ts` and `tests/repair-field.test.ts` against the example's own solve; `tests/browser/repair.spec.ts`, where the colour on the picture is the band of the value the pointer reads for three results.
+
+## Amendment 2, 2026-12-24 (the cut moved, the parts pulled apart; the step approved by the founder in its brief, the details the drafter's)
+
+**Context.** One cut shows the middle of the repair only, and the parts of a flush patch hide each other. The mockup the founder approved moves the cut and lifts the parts.
+
+**Options.**
+
+1. *Values carried to a cut off the middle.* Rejected: only the cut through the middle is solved.
+2. *Every part's shape made again at each place of the cut.* Rejected: the outside is left out in front of the cut by the graphics card, so only the faces on the cut and the edges need it.
+3. *The faces drawn again at each place, plain anywhere but the middle.* Chosen.
+
+**Decision.**
+
+- A slider under the model moves the cut from the whole panel to near its far side, in forty steps each way from the middle, so the solved cut is always one of its places. Off the middle there is no value, no peak and no mesh line, and the legend says which cut is solved. A result picked, a solved point, a row of the answer or the chat's mark brings the cut back to the middle.
+- Pull apart lifts each part by its order in the stack (`liftsOf` in `lib/repair-view.ts`): the laminate stays, and the adhesive of one step goes as one. A label, the picked point and what the pointer is on go with their part. A slider sets how far.
+- The faces of the cut before are given back to the graphics card at each place.
+
+**Evidence.** `tests/repair-view.test.ts` on both examples and on a patch of 66 plies; `tests/browser/repair.spec.ts`, which counts the buffers the page holds as the cut goes back and forth: no more after four rounds than after one.

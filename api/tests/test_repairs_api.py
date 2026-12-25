@@ -215,6 +215,33 @@ def test_a_solve_that_outlasts_its_time_is_ended_and_said_so(fake_tools, monkeyp
     assert late.status_code == 504 and late.json()["detail"] == "The solve of the slice took too long"
 
 
+SCALE = "/v1/repairs/scale"
+SOLVED = {"units": {"length": "mm", "stress": "MPa", "force": "N/mm"}, "load": 100.0, "model": {"hold": "bottom", "cut_faces": "open"}, "checks": {"equilibrium": 0.0},
+          "far_field": {"strain_x": 1e-3}, "bond": {"peak_shear": {"value": 11.5, "r": 37.3}, "peak_peel": {"value": 4.1, "r": 62.4}, "lines": [], "cut_faces": []},
+          "forces": {"r": [5.0], "patch": [40.0]}, "boundaries": [], "hand": {"peak_shear": 12.65, "elastic_limit_load": 237.1}, "elastic_limit_load": 260.8,
+          "plies": [], "first_ply": None, "first": {"what": "adhesive", "load": 260.8}}
+
+
+@pytest.mark.skipif(not (ROOT / "fea" / ".venv").is_dir(), reason="the fea environment is not installed here")
+def test_a_solved_slice_answers_at_another_load_without_a_solve(monkeypatch):
+    """ADR-0132 amendment 5, through the fea package's own tool: it needs no solver."""
+    import anisotropy_api.main as main_module
+    sent = {"repair": example(applied__load=200.0), "solved_for": example(), "report": SOLVED}
+    answer = client.post(SCALE, json=sent)
+    assert answer.status_code == 200, answer.text
+    body = answer.json()
+    assert (body["report"]["load"], body["report"]["scaled_from"], body["report"]["bond"]["peak_shear"]["value"], body["report"]["elastic_limit_load"]) == (200.0, 100.0, 23.0, 260.8)
+    assert body["headline"].startswith("Under 200 N/mm: largest bondline shear 23 MPa") and "headline" not in body["report"]
+    changed = "The repair changed in more than its load, so its slice is solved again"
+    for over, words in ((dict(repair=example(applied__load=200.0, adhesive__thickness=0.12)), changed), (dict(cut_faces="bonded"), changed), (dict(report={"load": 100.0}), changed),
+                        (dict(repair=example(applied__load=-200.0)), "A pull and a push do not reach a ply's strengths alike, so the slice is solved again"),
+                        (dict(report=SOLVED | {"model": {"hold": "ends", "cut_faces": "open"}}), "A strip gripped at its ends stiffens as it is pulled, so its slice is solved again at each load")):
+        refused = client.post(SCALE, json=sent | over)
+        assert refused.status_code == 422 and refused.json()["detail"] == words, refused.text
+    monkeypatch.setattr(main_module, "slice_scale_command", lambda: None)
+    assert client.post(SCALE, json=sent).status_code == 503
+
+
 def test_without_the_tools_the_solve_and_the_shape_are_unavailable(monkeypatch):
     import anisotropy_api.main as main_module
     monkeypatch.setattr(main_module, "repair_model_command", lambda: None)

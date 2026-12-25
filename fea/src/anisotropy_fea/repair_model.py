@@ -73,6 +73,7 @@ from anisotropy_engine.units import UNIT_SYSTEMS
 from .bond_solver import point_gradients
 from .calculix import CalculixError, parse_dat, run_calculix
 from .repair_shape import MM, REFUSED, SliceMesh, read_repair_file, slice_mesh
+from .slice_scale import FIRST_WORDS, headline
 from .wing_shape import ShapeError
 
 MPA = 1e6
@@ -987,26 +988,6 @@ def gauge_report(gauge: dict, units: str) -> dict:
     return {"length": gauge["length"] / length, "face": gauge["face"], "strain": gauge["strain"], "modulus": gauge["modulus"] / modulus,
             "modulus_unit": system["modulus"][1], "from": gauge["from"], "to": gauge["to"], "thickness": gauge["thickness"] / length,
             "loads": [load / force for load in gauge["loads"]]}
-
-
-FIRST_WORDS = {"adhesive": "the adhesive reaches its elastic limit in shear", "peel": "the bondline's peel stress reaches the peel strength",
-               "ply": "a ply reaches a strength"}
-
-
-def headline(report: dict) -> str:
-    """The solve in one line."""
-    u, bond = report["units"], report["bond"]
-    line = (f"Under {report['load']:g} {u['force']}: largest bondline shear {abs(bond['peak_shear']['value']):.4g} {u['stress']} "
-            f"(hand calculation {report['hand']['peak_shear']:.4g}), largest peel {bond['peak_peel']['value']:.4g} {u['stress']}")
-    if report.get("deflection") is not None:
-        line += f"; gripped at its ends, it bends {abs(report['deflection']):.3g} {u['length']} at its middle"
-    if report.get("gauge") is not None:
-        gauge = report["gauge"]
-        line += (f"; its {gauge['length']:g} {u['length']} gauge on the {gauge['face']} face reads {gauge['strain']:.4%}, a modulus of "
-                 f"{gauge['modulus']:.4g} {gauge['modulus_unit']} from {gauge['from']:.1%} to {gauge['to']:.1%}")
-    if report["first"] is not None:
-        line += f"; first, {FIRST_WORDS[report['first']['what']]} at {report['first']['load']:.4g} {u['force']}"
-    return line
 
 
 def main(argv: list[str] | None = None) -> int:

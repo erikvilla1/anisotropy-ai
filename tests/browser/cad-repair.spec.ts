@@ -203,3 +203,24 @@ test("the panel's end is dragged out and the cut's edge stepped by the keyboard:
   expect(asked.previews.at(-1)).toEqual([{ action: "set", size: "damage", value: 30 }]);
   await expect(page.getByTestId("cad-apply")).toBeEnabled();
 });
+
+test("the step length's slider shows each length over the repair, worked by hand, in the place of the last, and back where it was leaves no change (ADR-0157 amendment)", async ({ page }) => {
+  const asked = await api(page);
+  await page.goto("/workspace/cad/repair");
+  const slider = page.getByTestId("cad-step-slider"), said = page.getByTestId("cad-step-slider-said"), change = page.getByTestId("cad-change-lines");
+  await expect(said).toHaveText("12.5 mm");
+  await expect(page.getByTestId("cad-part-summary")).toBeVisible();
+  await slider.fill("16");
+  await expect(said).toHaveText("16 mm"); // before the change is worked out
+  await expect(change).toHaveText("Step length (mm): 12.5 → 16");
+  await expect(page.getByTestId("cad-part-summary")).toContainText("Largest shear, by hand"); // the change is worked by hand before it is applied
+  await slider.fill("18.5");
+  await expect(change).toHaveText("Step length (mm): 12.5 → 18.5");
+  expect(asked.previews.at(-1)).toEqual([{ action: "set", size: "step_length", value: 18.5 }]);
+  await slider.fill("12.5");
+  await expect(page.getByTestId("cad-change")).toHaveCount(0);
+  await slider.fill("16");
+  await page.getByTestId("cad-apply").click();
+  await expect(page.getByTestId("cad-done")).toHaveText("Applied: Step length (mm): 12.5 → 16.");
+  await expect(said).toHaveText("16 mm");
+});

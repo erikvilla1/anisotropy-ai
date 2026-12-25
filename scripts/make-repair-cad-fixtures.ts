@@ -30,6 +30,8 @@ const cases: { name: string; repair: RepairDescription; changes: unknown[] }[] =
   { name: "strip", repair: external, changes: [{ action: "feature", feature: "strip", on: true }] },
   { name: "flush-strip", repair: flush, changes: [{ action: "feature", feature: "strip", on: true }] },
   { name: "hole-dragged", repair: flush, changes: [{ action: "set", size: "damage", value: 30 }] },
+  { name: "steps-slid", repair: flush, changes: [{ action: "set", size: "step_length", value: 16 }] },
+  { name: "steps-slid-on", repair: flush, changes: [{ action: "set", size: "step_length", value: 18.5 }] },
 ];
 
 async function main() {

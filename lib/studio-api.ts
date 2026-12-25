@@ -1092,6 +1092,13 @@ export async function solveRepair(apiBaseUrl: string, repair: RepairDescription,
   return readRepairSolve(await call(`${base(apiBaseUrl)}/v1/repairs/solve`, { method: "POST", headers, body, signal }, "the solve of the slice"));
 }
 
+/** The same slice's answer at the repair's load, worked by the service from the solve's own report (ADR-0132 amendment 5): a moment. It
+ * refuses, in words, a repair that changed in more than its load and a slice that does not go with it. */
+export async function scaleRepairSolve(apiBaseUrl: string, repair: RepairDescription, solved: { repair: RepairDescription; cutFaces: "open" | "bonded"; solve: RepairSolve }, signal?: AbortSignal): Promise<RepairSolve> {
+  const body = JSON.stringify({ repair, cut_faces: solved.cutFaces, solved_for: solved.repair, report: solved.solve.report });
+  return readRepairSolve(await call(`${base(apiBaseUrl)}/v1/repairs/scale`, { method: "POST", headers, body, signal }, "the slice at another load"));
+}
+
 /** A solved slice as `/v1/repairs/solve` answers it, checked; a plan's `solve` run answers the same, with no run id (ADR-0144, step 5). */
 export function readRepairSolve(payload: unknown): RepairSolve {
   const report = isObject(payload) ? payload.report : null;
