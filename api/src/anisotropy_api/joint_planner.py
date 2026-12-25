@@ -24,7 +24,7 @@ from typing import Any
 from anisotropy_engine.joint import (AXIS_ENDS, ADHEREND_KEYS, ADHESIVE_KEYS, BONDLINE_KEYS, CHECK_KEYS, DOUBLER, DROPPED_AT, HELD_KEYS, JOINT_CRITERIA, MAX_ADHESIVES, MIDDLES, PLY_KEYS,
                                       SINGLE, STEP_KEYS, STEP_LAYUPS, TEMPERATURE_KEYS, MissingValues, describe_joint, described_words, joint_missing, stated_path)
 from anisotropy_engine.joint_compare import MAX_COMPARED, compare_joint, compared_kind
-from anisotropy_engine.joint_formula import ALIKE, AT, ENDS, LOADINGS, MIDDLES as MIDDLE_SIDES, ORIGINS, SYMBOLS, joint_formula, symbol, symbol_in
+from anisotropy_engine.joint_formula import ALIKE, AT, ENDS, LOADINGS, MIDDLES as MIDDLE_SIDES, ORIGINS, SYMBOLS, adherend_shear_effect, joint_formula, symbol, symbol_in
 from anisotropy_engine.units import UNIT_SYSTEMS, UNITS, to_si, units_of
 
 from .planner import CHECK_VALUES, MAX_STEPS, Checked, Planned, _nullable, _question_reason, _quote_reason, answer_line, asked_unplanned, asks_for, decimal_points, left_out, plan_with, quotes_of, settling, shown_numbers
@@ -383,6 +383,19 @@ def _written_word(path: str, written: str, kind: str, sentence: str) -> tuple[st
 
 CRITERION_WRITTEN = {"max_stress": re.compile(r"\bmax(?:imum)?[\s_-]*stress\b", re.I), "tsai_hill": re.compile(r"\btsai[\s_-]*hill\b", re.I),
                      "tsai_wu": re.compile(r"\btsai[\s_-]*wu\b", re.I)}
+
+
+_MEASURED = {name for kind in ("modulus", "length", "N") for name in units_of(kind)}  # what says which units a joint is stated in
+_INCH_POUND = {"in", "psi", "ksi", "Msi", "lb/in", "kip/in"}
+
+
+def _own_units(entries: list[dict[str, Any]], whole: bool) -> list[dict[str, Any]]:
+    """A joint stated whole with every length, modulus and load in inches and pounds, and no unit system named, is answered in those: with none
+    named the engine's own millimetres would answer it (amendment 41)."""
+    carried = {entry["unit"] for entry in entries if entry["unit"] in _MEASURED}
+    if not whole or any(entry["path"] == "units" for entry in entries) or not carried or not carried <= _INCH_POUND:
+        return entries
+    return [{"path": "units", "value": "US", "unit": None}, *entries]
 
 
 def _stated(entries: Any, sentence: str) -> tuple[list[dict[str, Any]], list[str]]:
@@ -778,6 +791,33 @@ def _doubler_unsaid(entries: list[dict[str, Any]], sentence: str) -> list[str]:
             f"the doubler the load-out adherend, or as {SINGLE} where that adherend ends at the bond and hands its whole load over"]
 
 
+# How an answer is to be set out ("show all derivation steps clearly", "show your work"): every answer and every formula gives its steps
+SHOWN_HOW = re.compile(r"^(?:clearly\s+)?(?:show|give|include|list|state)\s+(?:all\s+|each\s+|every\s+|your\s+|the\s+|of\s+)*(?:(?:derivation|calculation|solution|intermediate|working)\s+)?(?:work|working|steps?|derivations?)\b(?!\s*\d)", re.I)
+
+
+def _taken(steps: list[Any]) -> tuple[re.Pattern[str], ...]:
+    """The words that ask for no step beside the plan's own (amendment 41): how an answer is set out, and a load a description states being put
+    on ("add to this a load of 500 lb/in"), whose question is asked in the words after it."""
+    loads = [str(entry.get("value") or "").strip() for step in steps if isinstance(step, dict) and step.get("tool") == "describe" and isinstance(step.get("args"), dict)
+             for entry in step["args"].get("stated") or [] if isinstance(entry, dict) and str(entry.get("path") or "").startswith("applied.")]
+    return (SHOWN_HOW, *(re.compile(rf"^(?:add|apply|include|put)\b.*(?<![\d.,]){re.escape(load)}(?![\d]|[.,]\d)", re.I) for load in loads if load))
+
+
+def _shear_effect(table: dict[str, Any], planned: list[tuple[int, str, Any, str]]) -> dict[str, Any] | None:
+    """A joint with values missing, asked only what the adherends' shear through their thickness does to the largest stress (amendment 41): of
+    a long bond that ratio needs the thicknesses and the shear moduli alone, so it is given as its formula with the values stated in it. None
+    where anything else is asked, or a value the ratio needs is missing too."""
+    asked = [step for step in planned if step[1] != "describe"]
+    if not asked or any(tool != "answer" or typed[1] != "transverse" for _, tool, typed, _ in asked):
+        return None
+    formula = adherend_shear_effect(table)
+    if formula is None:
+        return None
+    _, _, (question, _, _), quote = asked[0]
+    change = {"action": "derive"} | {key: formula[key] for key in (*FORMULA_KEPT, "method")}
+    return _step(0, "Report", "derive", f"Work what the adherends' shear through their thickness does to the largest shear stress of a long bond, from {formula['from']}", quote=quote, question=question, change=change)
+
+
 # A joint's quantities as letters: "Eo", "E_1", "Ga", "t_i", "thickness to", "2c", "Nx", "τa"; and a number with a joint's unit beside it.
 _SYMBOL = re.compile(r"(?<![\w^])(?:E_?(?:[a-z]{1,2}|\d)?|G_?(?:[a-z]{1,2}|\d)|t_?[ias\d]|t_o|(?<=thickness )(?:t|to|h|η)(?=\s*[,.;)]|\s+and\b)|2?[cLlℓ]|N_?[xoi]y?|τ_?\w*|tau_?\w*|λ|η|[αγ]_?\w?|Δ_?T)(?![\w'’])")
 _VALUED = re.compile(r"\d\s*(?:[- ]?(?:in|inch|inches|mm|cm|m|ft|mil|mils|psi|ksi|msi|pa|kpa|mpa|gpa|lbf?|lbs|kips?|n|kn|plies)\b|\")", re.I)
@@ -883,7 +923,7 @@ def check_joint_plan(raw: dict[str, Any], sentence: str, joint: dict[str, Any]) 
         if args.get("question"):
             refuse("a description asks no question: an answer step asks it, after the description")
             continue
-        if before:
+        if before - {"derive"}:  # a formula in letters is of no joint in values, so one written before the description takes nothing from it (amendment 41)
             refuse("the joint is described once, in one step, before any answer, comparison or check")
             continue
         whole = args.get("whole") is True or not joint  # with none stated yet, the sentence states one of its own
@@ -893,9 +933,10 @@ def check_joint_plan(raw: dict[str, Any], sentence: str, joint: dict[str, Any]) 
         for reason in reasons:
             refuse(reason)
         if not reasons:
-            planned.append((index, tool, {"action": "describe", "stated": entries, "whole": whole}, quote))
+            planned.append((index, tool, {"action": "describe", "stated": _own_units(entries, whole), "whole": whole}, quote))
 
-    left = None if out.reasons else asked_unplanned(sentence, quotes_of(steps), out.unread, parts=True)  # as a coupon's (ADR-0144 amendment 31)
+    planned.sort(key=lambda step: step[1] != "describe")  # described first, whatever formula was written before it
+    left = None if out.reasons else asked_unplanned(sentence, quotes_of(steps), out.unread, _taken(steps), parts=True)  # as a coupon's (ADR-0144 amendment 31)
     if left:
         out.reasons.append(left)
     if len(planned) > MAX_STEPS:
@@ -953,6 +994,10 @@ def check_joint_plan(raw: dict[str, Any], sentence: str, joint: dict[str, Any]) 
             table = describe_joint(joint, typed["stated"], typed["whole"])
             stands = table
         except MissingValues as exc:
+            effect = _shear_effect(exc.table, planned) if typed["whole"] else None
+            if effect:  # the ratio asked for needs none of what is missing (amendment 41)
+                kept = [effect]
+                break
             out.reasons.append(f"step {index}: {exc}. The joint still needs {', '.join(exc.missing)}: state each one the sentence writes, or ask for it")
             out.asking = asks_for(exc.missing)
             return out

@@ -6,7 +6,10 @@
 import { Check, LoaderCircle } from "lucide-react";
 import { answerGeneral } from "@/lib/studio-api";
 import type { PlanAnswer } from "@/lib/plan-kinds";
+import { notAnswered, type UnreadLine } from "@/lib/proposals";
 import { generalLines } from "@/lib/result-why";
+import type { UnreadPart } from "@/lib/studio-api";
+import { UnreadList } from "@/components/studio/proposal-card";
 
 export type Work = "joint" | "repair" | "bolted";
 
@@ -32,4 +35,14 @@ export function Doing({ what, done, now }: { what: Work; done: string[]; now: st
 /** The words under an answer whose joint or repair has changed since, and the way to the same question on it as it is. */
 export function OldAnswer({ what, onAgain }: { what: Work; onAgain: () => void }) {
   return <>The {what} has changed since, so this answer is for the values it had. <button type="button" onClick={onAgain} data-testid={`${what}-again`}>Answer it for the {what} as it is</button></>;
+}
+
+/** What was asked or stated and is not in the answer above it, each in the message's own words with why (ADR-0144 amendment 38). */
+export function NotAnswered({ parts }: { parts: UnreadPart[] }) {
+  return <NotInAnswer lines={notAnswered(parts)} />;
+}
+
+/** The same, from the lines kept with an answer. */
+export function NotInAnswer({ lines }: { lines: UnreadLine[] }) {
+  return lines.length ? <div className="ac-gap" data-testid="not-answered"><p><strong>Not in this answer</strong></p><UnreadList lines={lines} /></div> : null;
 }

@@ -10,6 +10,8 @@ export type JointFormula = {
   /** each letter, what it is, and whether it is ours rather than the message's */
   given: { latex: string; what: string; ours: boolean }[];
   notes: string[]; assumed: string;
+  /** how it was worked, where it is more than letters: with the values the message states in it (amendment 41) */
+  method?: string;
 };
 
 const isLines = (value: unknown): value is string[] => Array.isArray(value) && value.every((line) => typeof line === "string");
@@ -22,8 +24,11 @@ export function readFormula(change: unknown): JointFormula | null {
   if (![c.lead, c.peak, c.why, c.assumed].every((line) => typeof line === "string") || !isLines(c.notes)) return null;
   if (!rowsOf(c.results, ["label", "latex"]) || !rowsOf(c.steps, ["title", "text", "latex"]) || !rowsOf(c.given, ["latex", "what"])) return null;
   if (![...c.results!, ...c.steps!].every((row) => isLines(row.latex))) return null;
-  return { lead: c.lead!, peak: c.peak!, why: c.why!, results: c.results!, steps: c.steps!, given: c.given!, notes: c.notes, assumed: c.assumed! };
+  return { lead: c.lead!, peak: c.peak!, why: c.why!, results: c.results!, steps: c.steps!, given: c.given!, notes: c.notes, assumed: c.assumed!, ...(typeof c.method === "string" ? { method: c.method } : {}) };
 }
+
+/** What the card says of how a formula was worked. */
+export const IN_LETTERS = "Hand calculation · linear elastic · in letters, no values";
 
 /** A line whose letters stand between dollar signs, in its parts: words, then letters, and so on. */
 export const lettered = (text: string): { text: string; math: boolean }[] => text.split("$").map((part, k) => ({ text: part, math: k % 2 === 1 })).filter((part) => part.text);

@@ -244,3 +244,12 @@ test("how long each step should be is worked at several lengths, and values name
   await expect(card.nth(0).getByTestId("repair-again")).toBeVisible();
   expect(errors).toEqual([]);
 });
+
+test("what a repair's answer leaves out of the message is named under it", async ({ page }) => {
+  const unread = [{ quote: "What will the repair cost?", reason: "not_offered" }], stated = TALK.stated, approved = stated.approved as { plan: object };
+  await play(page, [{ ...stated, plan: { ...stated.plan, unread }, approved: { ...approved, plan: { ...approved.plan, unread } } } as unknown as Turn]);
+  await open(page);
+  await say(page, stated.plan.ask);
+  await expect(page.getByTestId("repair-card")).toHaveCount(1);
+  await expect(page.getByTestId("not-answered")).toContainText("What will the repair cost?");
+});
