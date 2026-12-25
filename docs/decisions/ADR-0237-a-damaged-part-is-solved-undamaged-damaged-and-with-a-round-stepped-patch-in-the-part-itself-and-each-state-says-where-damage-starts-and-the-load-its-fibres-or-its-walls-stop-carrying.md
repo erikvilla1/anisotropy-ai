@@ -1,0 +1,94 @@
+# ADR-0237: A damaged part is solved undamaged, damaged and with a round stepped patch in the part itself, and each state says where damage starts and the load its fibres or its walls stop carrying
+
+- Status: Proposed
+- Date: 2026-12-25
+- Decided by: Founder, 2026-12-25 ("Go", on the brief that asks for damage on a part in words, the load it can still carry, a step patch whose steps, step length, plies and size are suggested and can be changed, and one answer with the three loads side by side). The rules, their constants and what is left out are the drafter's | Drafted by: Claude Code
+- Related: [ADR-0175](ADR-0175-a-repair-on-any-wall-of-a-part-is-cut-from-that-walls-own-layup-along-the-largest-principal-running-load-within-its-reach-clear-of-the-walls-edges-and-joints-and-worked-by-hand-from-one-solve-without-it.md) and [ADR-0176](ADR-0176-a-repair-on-one-wall-of-a-part-runs-as-a-job-like-its-design-read-with-the-setup-by-the-fea-packages-own-reader-and-the-planner-plans-it-only-on-values-the-sentences-words-tie-to-what-they-are.md) (a repair on one wall by hand, from one solve without it), [ADR-0130](ADR-0130-a-bonded-repairs-hand-calculation-is-the-stepped-lap-as-a-shear-lag-model-in-the-engine-the-patchs-force-at-every-step-boundary-the-adhesives-elastic-limit-and-the-long-overlap-strength-of-a-yielding-adhesive.md) (the stepped lap), [ADR-0136](ADR-0136-a-repairs-chat-reads-one-change-into-the-engines-form-and-previews-it-on-a-copy-and-a-sweep-names-the-smallest-repair-whose-adhesive-stays-elastic-at-a-load-with-that-pick-solved-as-a-slice.md) (what an elastic limit may be called), [ADR-0182](ADR-0182-a-parts-walls-are-solved-on-our-own-shell-set-in-each-elements-axes-six-freedoms-a-node-the-drilling-rotation-tied-by-a-penalty-so-curved-and-joined-walls-keep-laminate-theory.md) (our own shell), [ADR-0171](ADR-0171-a-sentence-about-any-part-is-planned-by-the-planners-one-call-into-typed-steps-on-edge-groups-the-server-makes-and-a-service-not-available-yet-is-answered-in-the-servers-words.md) and [ADR-0172](ADR-0172-a-part-is-worked-on-a-page-of-its-own-its-step-file-held-in-the-pages-memory-each-wall-drawn-by-role-every-sentence-planned-in-the-chat-and-one-approval-that-sets-it-up-and-solves-it.md) (the part's planner and page), [ADR-0191](ADR-0191-an-orchestrator-lists-a-sentences-work-as-stages-of-agents-each-stage-a-plan-of-the-projects-planner-on-words-quoted-from-the-sentence-or-from-what-an-earlier-stage-found.md) (stages)
+- Area: engine, fea, api, assistant, website
+
+## Context
+
+- An engineer brings a part, says where it is damaged and how it is loaded, and wants three loads: what it carried, what it still carries, and what it carries once repaired, with the repair itself.
+- The product had the last part only, and only half of it. A repair on one wall (ADR-0175) needs every size of the patch and every value of the adhesive stated, one material and one ply thickness in the wall, and answers with the adhesive's elastic limit by hand. Nothing said what the part carries with the damage left open, and nothing suggested a patch.
+- A published test shows what is asked: DOT/FAA/TC-24/38 (2024), panel 2, a flat panel 40 by 24 in of 19 plies with a 3.50 in hole and a stepped patch, pulled until it broke.
+- Out of the brief: STL files, curved skins, damage read from photographs, bolted patches.
+
+## Options considered
+
+How the repaired part is solved:
+
+1. **The patch round, as it is, in the part, on our own shell (chosen).** Two layers of shell elements, the wall's plies left under each step and the patch's over them, glued through the adhesive. Load that goes round the repair is in the answer, and so is the bending of a patch cut from one side. A run takes about half a minute.
+2. **A slice through the middle, by hand** (ADR-0175). Kept beside the answer as a check. It cannot say what the part carries: load that goes round the repair is not in it.
+3. **Every ply and the adhesive as solids in the part.** Rejected for now: the elements of one repair fill the time a hosted run has, and the repair page's own solid model already looks at one repair in that detail.
+
+What "the load it can still carry" is:
+
+4. **The first fibres to break, read beside a hole's edge a set distance away (chosen).** Whitney and Nuismer's point stress rule on each ply's fibres, as Camanho, Maimi and Davila state it for a laminate of any layup (NASA, NTRS 20070035071).
+5. **The first ply to reach a criterion.** Shown as where damage starts, never as the load carried: at the edge of a hole it comes long before the part breaks, at half the load on the published panel.
+6. **Following the plies as they fail** (ADR-0205). Rejected for this answer: it takes many times as long, and it needs fracture energies that most engineers cannot state. It is what to check this rule against.
+
+What the repaired part carries:
+
+7. **Two loads, and the answer between them (chosen):** the adhesive's elastic limit, and the load the fibres break at if the bond holds past it. It is called an estimate.
+8. **One load, from a yielding or failing adhesive.** Not now: a published round of coupon tests came out lower than our bonded repair's failure calculation, and until that is settled a single number would claim more than we know.
+
+How the patch is suggested:
+
+9. **From the slice by hand at the load where the damage is (chosen):** quick enough to try every step length, and the reason can be said in a sentence.
+10. **By solving several patches in the part.** Rejected: each is half a minute, and the engineer changes one value and asks again.
+
+## Decision
+
+- **The damage** is a round place on one flat wall: its middle, its diameter, and its depth, through the wall or a number of plies from one side. Damaged plies carry nothing. A hole the file already has inside that circle goes with it.
+- **Three states** are solved under the same loads on the part as it is set up: undamaged, damaged, repaired. The mesh of the place is laid by us in circles (`site_mesh.py`), fine where the stress turns, and joined to the part's own mesh node for node.
+- **Each state is solved again with the pull of its own loads**, because a thin wall pulled in its plane straightens and one pushed bends more. The pull is taken at the load the state carries, and the two are brought within 2 % of each other.
+- **Each state says two loads**, as factors on every load of the setup: where damage starts (the first ply by the setup's criterion, or the adhesive's elastic limit), and what it carries (the first fibres to break, or the load its walls buckle at where that is lower). A laminate whose load no fibres hold carries its first failure and no more.
+- **The point distance is 0.75 mm** and can be changed (`point_distance_mm`). It is an assumption: the distance the same report measured on one hole size of IM7/8552. It is not fitted to any part.
+- **The patch** is suggested where it is not stated, each value with its reason: one ply to a step, up to 20 steps; the shortest step of a short list (6 to 25 mm) that gives 95 % of the elastic limit of the longest that fits; the strongest film adhesive in shear of the library's, FM 300, with a bond line of 0.2 mm. The engineer states any of them, or how wide the patch is, and the rest follow. New plies take the angles of those they replace; cover plies are added only where asked.
+- **The answer never calls the elastic limit a strength.** It keeps ADR-0136's sentence, "Not the repair's strength: the adhesive yields before it fails."
+- **A pressure is worked while the wall moves less than half its thickness.** Past that a wall held at its edges carries by stretching, which these solves do not follow, and the part is refused with how far it would move. The first version answered such a wall, and gave the damaged part more load than the undamaged one.
+- **What is refused, in a sentence:** damage at an edge, a support or a load, on a curved wall, or in two places; a wall whose material states no strength; a patch that does not fit. Where no patch fits, the damaged part is still answered.
+- **In words** (`part_damage_plan.py`): the sentence's own words are read for the place, the width, the depth and every size of the patch, and each value is used only where the sentence ties it to what it is. What is missing is asked for once. A later sentence that changes one value ("use 8 steps", "make the hole 100 mm") keeps the others. With no size of load stated, the answer is worked from a load of 1 in the unit asked for.
+- **The engineer confirms the damage before anything is solved:** the plan draws it on the model at its place, size and depth, and the run waits for a tap, also where the orchestrator would run a stage by itself.
+- **A repair with every value stated by hand stays the repair of ADR-0175.** Its words, its route and its answer are not changed by this record.
+
+## Why (evidence)
+
+All with `cd fea && uv run pytest -q tests/test_damaged_part.py` unless another place is named.
+
+| What | Against | Difference |
+| --- | --- | --- |
+| Strength with an open hole of 2, 4, 6, 8, 10 mm | measured, NTRS 20070035071 | +15, +5, 0, +7.5, +2 % |
+| The same, 4 and 10 mm | the report's own formula, its equation (12) | under 1 % |
+| The adhesive's peak shear, the wall held flat as the slice holds it | the engine's stepped lap (ADR-0130) | under 3 % |
+| Buckling load of a pushed plate | the part's own buckling solve | under 1 % |
+| A place meshed with no damage in it | the plain solve of the same part | under 0.2 % |
+
+- The 2 mm hole is the known limit of a point stress rule: it reads small holes high.
+- **The published panel** (DOT/FAA/TC-24/38, Section 2.2.2, Table 1), with IM7/8552 from the library standing in for its material, whose values the report does not give: the damaged panel carries 5,580 microstrain, and the report puts notched structure at 4,000 to 6,000. The repaired panel's adhesive reaches its elastic limit at 4,980 and its fibres break at 11,420 if the bond holds; the panel broke at 7,777, between the two, and the report's own prediction was 8,604. The test holds this, and nothing was changed to reach it. This is a wide range, which is why the answer says estimate.
+- Left to suggest a patch for that panel, the software gives 19 steps of 6 mm, 12.0 in across; the drawing prints 12.00 in.
+- The report prints that panel's plies in one order in the text and in another on the drawing. The text's is used.
+- A second flat part, 400 by 250 mm with a hole of its own and damage off the middle, is worked by the same words and the same code. On the development container each run took 27 to 30 s.
+- The page and the planner were tried on both with a scripted plan in the model's place. The real model's reading of these sentences: no evidence yet; nine questions for it are in `tests/assistant-questions/`.
+
+## Consequences
+
+- The brief's question can be asked in one conversation, from the STEP file to the patch.
+- Our own shell gains a stiffness a caller adds (`solve_facet(added=...)`), used here for the walls' own pull; without it every other solve is as it was.
+- The materials are the library's or the engineer's own, never a guess at the part's: the answer names the ones it used.
+- The answer is not kept with the part when the page is opened again, the patch is not yet written as a STEP file, and no tool of the MCP server works a damaged part. Each is a later slice.
+- Not in it: fatigue, moisture and temperature; plies parting round the damage; the load the bond lets go at; a wall that carries by stretching under pressure; a curved wall.
+
+## How we will know it was wrong
+
+- A published test of a laminate with an open hole of 4 mm or more whose strength is more than 15 % from ours with its own material.
+- A published repaired panel that breaks below the adhesive's elastic limit or above the load the fibres break at.
+- A repaired part's load that moves by more than 5 % when the place's mesh is made twice as fine.
+
+## As built (2026-12-25)
+
+- **Solver:** `fea/src/anisotropy_fea/damaged_part.py` and `site_mesh.py`; a job of the same runner as a part's solve, writing the answer (`anisotropy.damaged-part.v1`) and a field for each state. `fea/docs/theory.md`, Section 20.22.
+- **API:** `POST /v1/part-damages` with `{file_base64, part_map, setup, damage, patch?, repaired?}`, `GET /v1/part-damages/{job_id}` and `/field?state=undamaged|damaged|repaired`. A setup's check (`/v1/part-setups`) reads the same under `damaged`, without solving. A state's field is drawn at the load the damaged part carries, so the three pictures compare.
+- **Words:** one tool, `damage`, offered on a part's page; the orchestrator lists it for the repair service as a stage that waits for the engineer. A plan not yet run is changed by a sentence like an answer is, the value just stated standing over the one it replaces.
+- **Page:** the damage drawn in the plan; the three loads as bars with what fails first; the patch drawn over the part with its steps in a table; each state's stress in the FEA view, and the adhesive's use on the patch.
+- **Found while building:** the adhesive was drawn at the mean of an element's corners, 13 % under the answer's own peak; it is now drawn at its most. A part's 0 degree direction turned with a hole off its middle (ADR-0167 amendment 19).
