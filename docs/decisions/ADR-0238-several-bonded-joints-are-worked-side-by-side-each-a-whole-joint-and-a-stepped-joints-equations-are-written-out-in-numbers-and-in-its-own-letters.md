@@ -80,3 +80,13 @@ A bond that breaks before an adherend: what the adherend would take:
 - **Where it starts.** A statement with values that names the shear lag model, Volkersen, Hart-Smith or its two adherends is a bonded joint, though it repairs something: the exception to "a repair's words win" ([ADR-0184](ADR-0184-a-bonded-joint-is-an-analysis-of-its-own-worked-by-hand-on-the-stepped-laps-shear-lag-model-two-adherends-of-any-material-steps-of-their-own-and-each-adhesive-answered.md) amendment 13). A repair to be drawn or designed is a repair as before.
 
 **Evidence.** `api/tests/test_joint_planner.py`, `tests/joint-cases.test.ts` and `tests/joint-chat.test.ts`, with values made up for them. The plans the real model had written stand on its first try under these rules, with nothing said to be missing that the answer holds. Two questions of our own were added to the banks, and the one asked of the model was first planned by hand through these rules. Over every text of the question banks and of our own collection, one statement changed where it starts, the patch this was written for. The real model has not been asked again yet.
+
+## Amendment 2, 2026-12-25 (a patch built up from its tip is no doubler, and millimetres are answered in N/mm)
+
+**Context.** The joint bank was asked of the real model on the merged version: 18 of 19 plans were right. The one that was not stated a patch of so many plies in each step as a doubler, which the engine refuses, because a doubler has two tips and the plies gained in each step say one. The engineer was left with no answer. In another, the plan named the SI system for a joint in millimetres and MPa, whose loads here come back in N/m.
+
+**Options.** For the patch: (1) more words in the planner's instructions, paid for in every request; (2) read the doubler out where the sentence never says it and the patch gains its plies step by step (chosen), with the step saying that the patch takes the whole load over. For the units: (1) leave SI, which is right and reads a thousand times larger; (2) millimetres and N/mm where neither the sentence nor the joint on the page names SI or a load per metre (chosen).
+
+**Decision.** As chosen above. A patch the sentence itself calls a doubler is still refused, and the refusal now says what a number of plies in each step means.
+
+**Evidence.** `api/tests/test_joint_planner.py`, with values made up for it.

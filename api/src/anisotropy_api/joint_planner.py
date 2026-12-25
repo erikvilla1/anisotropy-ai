@@ -409,12 +409,16 @@ CRITERION_WRITTEN = {"max_stress": re.compile(r"\bmax(?:imum)?[\s_-]*stress\b", 
 
 _MEASURED = {name for kind in ("modulus", "length", "N") for name in units_of(kind)}  # what says which units a joint is stated in
 _INCH_POUND = {"in", "psi", "ksi", "Msi", "lb/in", "kip/in"}
+_PER_METRE = re.compile(r"\bSI\b|\b[kM]?N\s*/\s*m\b|\b[kM]?N\s+per\s+met(?:re|er)\b")
 
 
-def _own_units(entries: list[dict[str, Any]], whole: bool) -> list[dict[str, Any]]:
+def _own_units(entries: list[dict[str, Any]], whole: bool, sentence: str, held: str | None = None) -> list[dict[str, Any]]:
     """A joint stated whole with every length, modulus and load in inches and pounds, and no unit system named, is answered in those: with none
-    named the engine's own millimetres would answer it (amendment 41)."""
+    named the engine's own millimetres would answer it (amendment 41). So is one in millimetres whose plan names SI, which neither
+    the sentence nor the joint on the page does: SI's loads here are in N/m, and a joint of millimetres is asked for in N/mm (ADR-0238 amendment 2)."""
     carried = {entry["unit"] for entry in entries if entry["unit"] in _MEASURED}
+    if whole and held != "SI" and "mm" in carried and not _PER_METRE.search(sentence):
+        return [{**entry, "value": "mm-MPa"} if entry["path"] == "units" and entry["value"] == "SI" else entry for entry in entries]
     if not whole or any(entry["path"] == "units" for entry in entries) or not carried or not carried <= _INCH_POUND:
         return entries
     return [{"path": "units", "value": "US", "unit": None}, *entries]
@@ -936,6 +940,14 @@ def _doubler_unsaid(entries: list[dict[str, Any]], sentence: str) -> list[str]:
             f"the doubler the load-out adherend, or as {SINGLE} where that adherend ends at the bond and hands its whole load over"]
 
 
+def _from_its_tip(entries: list[dict[str, Any]], sentence: str) -> list[dict[str, Any]]:
+    """A description that states a doubler and the plies it gains in each step, from a sentence that never says doubler, without the doubler (ADR-0238 amendment 2):
+    a patch of so many plies in each step is built up from its tip to its full thickness, and takes the whole load over there. A doubler has two tips."""
+    if _DOUBLER.search(sentence) or not any(entry["path"] == "adherends.load_out.plies_per_step" for entry in entries):
+        return entries
+    return [entry for entry in entries if (entry["path"], entry["value"]) != ("doubler", DOUBLER)]
+
+
 # How an answer is to be set out ("show all derivation steps clearly", "show your work"): every answer and every formula gives its steps
 SHOWN_HOW = re.compile(r"^(?:clearly\s+)?(?:show|give|include|list|state)\s+(?:all\s+|each\s+|every\s+|your\s+|the\s+|of\s+)*(?:(?:derivation|calculation|solution|intermediate|working)\s+)?(?:work|working|steps?|derivations?)\b(?!\s*\d)", re.I)
 
@@ -1000,6 +1012,7 @@ def check_joint_plan(raw: dict[str, Any], sentence: str, joint: dict[str, Any]) 
             out.question, out.reasons = None, [CHECK_ALONE]
         return out
     planned: list[tuple[int, str, Any, str]] = []  # (step, tool, its description or its question, its quote)
+    over = False  # whether the description's patch is built up from its tip, and so no doubler
     seen: set[str] = set()  # the tools of the steps before, kept or refused: a description comes first
     for index, step in enumerate(steps, start=1):
         def refuse(reason: str, index: int = index) -> None:
@@ -1098,12 +1111,14 @@ def check_joint_plan(raw: dict[str, Any], sentence: str, joint: dict[str, Any]) 
             continue
         whole = args.get("whole") is True or not joint  # with none stated yet, the sentence states one of its own
         entries, reasons = _stated(args.get("stated"), sentence)
+        if len(built := _from_its_tip(entries, sentence)) < len(entries):
+            entries, over = built, True
         if not reasons:
             reasons = [*_named_without_value(entries, whole), *(_doubler_unsaid(entries, sentence) if whole else [])]
         for reason in reasons:
             refuse(reason)
         if not reasons:
-            planned.append((index, tool, {"action": "describe", "stated": _own_units(entries, whole), "whole": whole}, quote))
+            planned.append((index, tool, {"action": "describe", "stated": _own_units(entries, whole, sentence, joint.get("units")), "whole": whole}, quote))
 
     parts = Parts([steps[index - 1] | {"tool": tool} for index, tool, _, _ in planned], sentence)  # a comparison worked as joints side by side is read as that
     planned.sort(key=lambda step: step[1] != "describe")  # described first, whatever formula was written before it
@@ -1187,7 +1202,8 @@ def check_joint_plan(raw: dict[str, Any], sentence: str, joint: dict[str, Any]) 
         except REFUSALS as exc:
             out.reasons.append(f"step {index}: {exc}")
             return out
-        words = "; ".join([*described_words(table, typed["stated"]), *(f"the {name} is given as values to compare, and stands at the first" for name in compared)])
+        words = "; ".join([*described_words(table, typed["stated"]), *(f"the {name} is given as values to compare, and stands at the first" for name in compared),
+                           *(["the load-out adherend is built up from its tip and takes the whole load over"] if over else [])])
         kept.append(_step(0, "Setup", tool, f"{'Describe the joint' if not typed['whole'] else 'State the joint anew' if joint else 'State the joint'}: {words}", quote=quote,
                           change=typed))
     for n, step in enumerate(kept, start=1):

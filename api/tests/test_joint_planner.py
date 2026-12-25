@@ -508,6 +508,35 @@ def test_a_sentence_that_says_doubler_is_never_worked_as_a_lap_without_saying_so
     assert wrong.reasons == ["step 1: doubler is load_out or none, with no unit, not 'the strip': the doubler is stated as the load-out adherend"]
 
 
+BUILT_UP = ("A 3 mm steel sheet, 200 GPa, carries a bonded glass patch, 45 GPa: 10 plies of 0.25 mm in 5 steps of 2 plies each, every step 16 mm long. The adhesive is 0.2 mm thick, G = 800 MPa, 30 MPa in "
+            "shear. What load does the adhesive stay elastic to?")
+
+
+def built_up(ask: str = BUILT_UP, *more: dict):
+    stated = [*more, said("doubler", "load_out"), said("adherends.load_in.modulus", "200", "GPa"), said("adherends.load_out.modulus", "45", "GPa"), said("adherends.load_out.ply_thickness", "0.25", "mm"),
+              said("adherends.load_out.plies_per_step", "2"), said("steps.count", "5"), said("steps.all.length", "16", "mm"), said("steps.all.load_in_thickness", "3", "mm"), said("adhesives.1.thickness", "0.2", "mm"),
+              said("adhesives.1.shear_modulus", "800", "MPa"), said("adhesives.1.shear_strength", "30", "MPa")]
+    asked = "What load does the adhesive stay elastic to?"
+    return checked(plan(step("describe", ask.split(" What")[0], stated=stated, whole=True), step("answer", asked, question=asked, asks="limit")), ask, {})
+
+
+def test_a_patch_built_up_by_plies_in_each_step_is_a_lap_from_its_tip_though_its_plan_says_doubler():
+    out = built_up()
+    assert out.ok, out.reasons
+    table = describe_joint(None, out.steps[0]["change"]["stated"], True)
+    assert "doubler" not in table and [one["load_out_thickness"] for one in table["steps"]] == [0.5, 1.0, 1.5, 2.0, 2.5]
+    assert out.steps[0]["line"].endswith("; the load-out adherend is built up from its tip and takes the whole load over"), "and the step says so"
+    # one the sentence itself calls a doubler has two tips, and is asked for by its steps
+    told = built_up(BUILT_UP.replace("a bonded glass patch", "a bonded glass doubler"))
+    assert "takes the whole load over: a lap, with no doubler stated" in " ".join(told.reasons)
+
+
+def test_a_joint_in_millimetres_whose_plan_names_si_is_answered_in_newtons_a_millimetre():
+    units = lambda out: describe_joint(None, out.steps[0]["change"]["stated"], True)["units"]
+    assert units(built_up(BUILT_UP, said("units", "SI"))) == "mm-MPa"
+    assert units(built_up(BUILT_UP.replace(" What", " Work in SI units. What"), said("units", "SI"))) == "SI", "asked for, it is kept"
+
+
 def test_what_a_doubler_leaves_out_is_asked_for_by_the_doubler_and_the_part_under_it():
     out = on_the_skin([entry for entry in ON_THE_SKIN if entry["path"] not in ("steps.1.length", "adherends.load_in.modulus")])
     assert out.asking == "What are the modulus of the adherend that runs on under the doubler and the doubler's length?"
