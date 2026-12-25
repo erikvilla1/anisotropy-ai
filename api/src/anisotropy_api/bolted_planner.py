@@ -181,6 +181,15 @@ def _stated(entries: Any, sentence: str) -> tuple[list[dict[str, Any]], list[str
     return out, reasons
 
 
+def _constants_said(entries: list[dict[str, Any]], sentence: str, table: dict[str, Any]) -> list[dict[str, Any]]:
+    """The entries without constants for metal plates where nothing says that a plate is metal, neither the sentence nor the joint: rivets alone
+    do not say it, and the engine then says which it chose and why. A sentence that states nothing else keeps them."""
+    metal = re.search(r"\bmetal|\bconstants?\b|\bhuth", sentence, re.I) or any(e["value"] == "metal" for e in entries if str(e["path"]).endswith(".material")) \
+        or any(member.get("material") == "metal" for member in (table.get("members") or {}).values())
+    kept = [e for e in entries if metal or not (e["path"] == "stiffness.constants" and str(e["value"]).endswith("_metal"))]
+    return kept or entries
+
+
 def _with_units(entries: list[dict[str, Any]], table: dict[str, Any], whole: bool) -> list[dict[str, Any]]:
     """The entries with a unit system where none is stated: the one the sentence's own units belong to. Every value keeps the unit it was written in."""
     if any(entry["path"] == "units" for entry in entries) or table.get("units") and not whole:
@@ -263,7 +272,7 @@ def check_bolted_plan(raw: dict[str, Any], sentence: str, table: dict[str, Any])
             for reason in reasons:
                 refuse(reason)
             continue
-        entries = _with_units(entries, table, whole)
+        entries = _with_units(_constants_said(entries, sentence, {} if whole else table), table, whole)
         bare = _bare(entries) if whole else []
         if bare and not any(entry["path"] == "units" for entry in entries):
             out.reasons.append(f"step {index}: the sentence writes no units, so {', '.join(bare)} cannot be read: ask which units its values are in")

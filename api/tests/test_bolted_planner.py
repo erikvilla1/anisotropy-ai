@@ -131,6 +131,17 @@ def test_one_bolt_across_is_read_where_the_bolts_stand_in_one_line(words, reads)
     assert (out == [{"path": "rows.all.bolts", "value": 1, "unit": None}]) is reads and bool(reasons) is not reads
 
 
+def test_rivets_alone_do_not_make_the_plates_metal():
+    riveted, other = {"path": "stiffness.constants", "value": "riveted_metal", "unit": None}, {"path": "rows.count", "value": 1, "unit": None}
+    metal = {"path": "members.all.material", "value": "metal", "unit": None}
+    assert bp._constants_said([riveted, other], "Two plates with one row of rivets", {}) == [other]
+    assert bp._constants_said([riveted, other, metal], "Two aluminium plates with one row of rivets", {}) == [riveted, other, metal]
+    assert riveted in bp._constants_said([riveted, other], "Rivets, one row", {"members": {"inner": {"material": "metal"}}})
+    assert riveted in bp._constants_said([riveted, other], "Use Huth's constants for riveted plates", {})
+    composite = riveted | {"value": "bolted_composite"}
+    assert bp._constants_said([composite, other], "one row of bolts", {}) == [composite, other]
+
+
 def test_rows_in_bolt_diameters_and_a_fraction_are_read():
     found = table_of(ROWS_PLAN, READ_ROWS)
     table = found["table"]
