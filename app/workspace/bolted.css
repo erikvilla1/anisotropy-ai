@@ -1,0 +1,17 @@
+/* The bolted joint's drawing and graphs (ADR-0236): the drawing on a light sheet as the workspace's models are, the graphs on the card's own. */
+.bd { border-radius: 7px; background: linear-gradient(#c3cedb, #eef1f5 62%, #f8f9fa); }
+.ac-plot.bd svg text { fill: #1b2027; }
+.ac-plot.bd svg .bd-name { fill: #46505c; }
+.bd-edge { stroke: #46505c; stroke-width: 1; }
+.bd-hidden { fill: none; stroke: #46505c; stroke-width: 1.2; stroke-dasharray: 5 4; }
+.bd-size { fill: none; stroke: #46505c; }
+.bd-load { fill: none; stroke: #c2570c; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+.bd-other { stroke: #ececec; stroke-width: 2; }
+.ac-key .bd-swatch { width: 10px; height: 10px; border: 0; border-radius: 2px; background: #3987e5; }
+.ac-key .bd-other-key { width: 16px; border-top: 2px solid #ececec; }
+.bolted-examples { display: grid; gap: 8px; margin: 10px 0 0; }
+.bolted-examples button { display: grid; gap: 3px; padding: 12px 14px; border: 1px solid #363636; border-radius: 10px; background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.bolted-examples button:hover { background: #202020; }
+.bolted-examples button:focus-visible { outline: 2px solid #8ab4ff; outline-offset: 2px; }
+.bolted-examples strong { font-size: 14px; font-weight: 500; }
+.bolted-examples span { display: -webkit-box; overflow: hidden; font-size: 13px; line-height: 1.45; color: #a0a0a0; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }

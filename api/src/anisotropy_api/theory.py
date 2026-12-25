@@ -96,7 +96,7 @@ K1, B, TITLE_WEIGHT = 1.5, 0.75, 3
 # a heading that names a file of the wing (`wing/`, `wing_model.py`), of the repair (`repair/`, `repair/step_lap.py`, `repair_model.py`) or of
 # the part agent (`part_solve.py`) gives its subject; one that names our own shell for a part's walls (`facet_shell.py`, ADR-0182) gives
 # "our-shell", which the part's chat searches since a part's answer comes from that shell (ADR-0182 amendment 4)
-SUBJECT_FILES = (("wing", re.compile(r"\(`wing[/_][^`]*`\)\s*$")), ("repair", re.compile(r"\(`repair[/_][^`]*`\)\s*$")),
+SUBJECT_FILES = (("wing", re.compile(r"\(`wing[/_][^`]*`\)\s*$")), ("repair", re.compile(r"\(`(?:repair[/_][^`]*|bolted\.py)`\)\s*$")),
                  ("our-shell", re.compile(r"\(`(?:facet_shell|part_shell)\.py`\)\s*$")),
                  ("part", re.compile(r"\(`part[/_][^`]*`\)\s*$")))
 MAX_SECTION_CHARS = 6000  # what one section may hand a model; a longer one is cut at a paragraph

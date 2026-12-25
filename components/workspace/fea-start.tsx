@@ -11,7 +11,7 @@ import { MAX_MESSAGE } from "@/lib/studio-api";
 import { carriedTo, offerCarries, routeStart, TARGET_TITLES, type WorkTarget } from "@/lib/work-intent";
 import { putPartStart } from "@/lib/part-start";
 import { privateAnswerOnStart } from "@/lib/chat-private";
-import { FEA_KINDS, feaKind, JOINT_HREF, PART_ENTRY, PART_HREF, REPAIR_HREF, SAID_KINDS, type FeaKind } from "@/lib/workspaces";
+import { BOLTED_HREF, FEA_KINDS, feaKind, JOINT_HREF, PART_ENTRY, PART_HREF, REPAIR_HREF, SAID_KINDS, type FeaKind } from "@/lib/workspaces";
 import { inThisView } from "@/lib/work-view";
 import { tabStorage, useProject } from "@/components/studio/project-context";
 import { goTo } from "./go-to";
@@ -31,6 +31,7 @@ function useSetUp() {
     if (kind === "wing") { goTo("wing", carriedTo("wing", said), router.push); return; }
     if (kind === "repair") { putHandoff(tabStorage(), carriedTo("repair", said)); router.push(inThisView(REPAIR_HREF, window.location.search)); return; }
     if (kind === "joint") { putHandoff(tabStorage(), carriedTo("joint", said)); router.push(inThisView(JOINT_HREF, window.location.search)); return; }
+    if (kind === "bolted") { putHandoff(tabStorage(), carriedTo("bolted", said)); router.push(BOLTED_HREF); return; }
     putHandoff(tabStorage(), carriedTo("coupon", said, couponReads));
     setAnalysis(kind);
   }, [setAnalysis, router]);
@@ -127,9 +128,9 @@ export function FeaStartChat() {
         <div className="chat-chips">{offer("coupon")}{offer("wing")}</div></> });
   }
 
-  /** A page of its own, offered under an answer to a question that names a patch repair or a bonded joint: the model reading the question
-   * is not taught either (ADR-0135, ADR-0184). It opens with the message when the message says a number (`offerCarries`). */
-  const offerPage = (kind: "repair" | "joint", asked: string) => (
+  /** A page of its own, offered under an answer to a question that names a patch repair, a bonded or a bolted joint: the model reading the question
+   * is taught none of them (ADR-0135, ADR-0184, ADR-0236). It opens with the message when the message says a number (`offerCarries`). */
+  const offerPage = (kind: "repair" | "joint" | "bolted", asked: string) => (
     <button type="button" key={kind} data-testid="fea-start-offer" data-target={kind} onClick={() => setUp(kind, offerCarries(feaKind(kind).title, asked))}><Plus size={14} /> Open {feaKind(kind).title}</button>
   );
 

@@ -1462,6 +1462,50 @@ For a laminate that is balanced and symmetric ($`A_{16} = A_{26} = 0`$, $`\mathb
 
 Checks: `engine/tests/test_repair_solid.py`. The case of `engine/validation/repair_solid_cases/`, a ply different in all three directions turned 30° and a laminate $`[0/30/-30/90]`$ of it, is worked without the engine by `turned_solid_ply` in `engine/validation/closed_forms.py`, from the orthotropic solid's stiffnesses written out and the textbook's term-by-term rotation, with no matrix inverse and no tensor rotation; the engine agrees within $`10^{-9}`$. A ply in its own axes returns its nine constants; a turned ply free through its thickness equals `rotation.py`'s transformed reduced stiffness at seven angles; a quarter turn swaps the ply's axes, turning back returns the stiffness, and an isotropic stiffness does not change; the far field of a balanced symmetric laminate equals `response.py`'s answer under the load alone, and that of an unbalanced one still carries the load; a ply's own stresses equal the laminate theory's when it is free through its thickness. Constants that do not make a material, a missing constant and a file that states them wrongly are refused in words.
 
+## 19. Bolted joint (`bolted.py`)
+
+<!-- also: bolted patch, fastener, rivet, end bolts carry more, bearing, net section, shear-out, edge distance, bypass load, stress concentration at a bolt hole, half-joint method, rows of bolts -->
+
+Two plates held by bolts in one or several rows, in tension, or a skin with a hole in it and the patch bolted over it (ADR-0236). The load $`N`$ per unit width comes in through the inner member and leaves through the outer one. In double shear there are two outer members, one on each face, so the bolt is cut on $`n = 2`$ planes; in single shear $`n = 1`$. A strip of width $`B`$ is worked: the joint's whole width with the $`m_r`$ bolts counted across it in row $`r`$, or one pitch with one bolt.
+
+**The bolts' loads.** Bolts in one row share its load equally. With several rows each bolt is a spring between the two members, and each member a bar between the rows. Row $`r`$ passes the share $`s_r`$ of the load, with slip $`s_r / (m_r K)`$ for a unit load. Between rows $`r`$ and $`r + 1`$, a distance $`L_r`$ apart, the inner member stretches by the force still in it and the outer by the force already passed to it, computed by `spring_loads`:
+
+```math
+\frac{s_r}{m_r K} - \frac{s_{r+1}}{m_{r+1} K} = \frac{1 - S_r}{k_{i,r}} - \frac{S_r}{k_{o,r}}, \qquad S_r = \sum_{j \le r} s_j, \qquad S_{last} = 1, \qquad k_{i,r} = \frac{E_i t_i B}{L_r}, \quad k_{o,r} = \frac{n E_o t_o B}{L_r}
+```
+
+The end bolts carry the most because the plates stretch. Beside the first row one member still carries the whole load and stretches a lot, while the other has only begun to take it and hardly stretches, so the two slide past each other there and push that bolt further than the next one. The same happens at the last row with the members' parts exchanged. In the middle both members carry about half the load and stretch alike, so the middle bolts are pushed less. Stiffer plates stretch less and softer bolts give more, and either evens the load out. Each row added takes less off the end bolts than the one before, since the load still enters at the ends.
+
+A bolt's stiffness $`K`$ is stated, or found by Huth's formula, computed by `huth_stiffness`:
+
+```math
+\frac{1}{K} = \left(\frac{t_i + t_o}{2 d}\right)^{a} \frac{b}{n} \left(\frac{1}{t_i E_i} + \frac{1}{n\,t_o E_o} + \frac{1}{2\,t_i E_b} + \frac{1}{2 n\,t_o E_b}\right)
+```
+
+with $`a = 2/3, b = 3.0`$ for bolted metal, $`a = 2/5, b = 2.2`$ for riveted metal and $`a = 2/3, b = 4.2`$ for bolted graphite/epoxy. In double shear $`t_i`$ is the middle plate's whole thickness and $`K`$ the whole bolt's. The half-joint method takes the same formula, $`n = 2`$ kept, on half the middle plate and one outer plate, and doubles it. It makes the bolts stiffer, so its end bolts carry more.
+
+**The checks.** A joint fails in one of four ways. In bearing the bolt crushes the plate at the hole's wall. Across the net section the plate parts between the holes, where the hole raises the stress at its edge. In shear-out the bolt tears a piece out of the plate's end, which an edge distance large enough prevents. Or the bolt itself is sheared. The bypass load is what a plate carries past a bolt to the next one. With $`P_r = N B s_r / m_r`$ on a bolt of row $`r`$, $`D`$ the hole's diameter, $`w = B / m_r`$ the width for each bolt and $`f_r`$ the share of the load the member carries through its section at the row ($`1 - S_{r-1}`$ in the inner member, $`S_r`$ in the outer), the stresses are, with $`t`$ the member's thickness, both outer plates' together:
+
+```math
+\tau_{bolt} = \frac{P_r}{n \pi d^2 / 4}, \qquad \sigma_{br} = \frac{P_r}{d\,t}, \qquad \sigma_{net} = K_{te} \frac{N B f_r}{t (B - m_r D)}, \qquad \tau_{so} = \frac{P_r}{2 t\,(e - D/2)}
+```
+
+The shear-out length is counted to the plate's end or, for a hole behind another, to the next hole's edge, and is checked only where the member's in-plane shear strength is stated. $`K_{te}`$ is stated for the member, or found for an isotropic strip loaded by a bolt, computed by `loaded_hole_concentration` (NASA CR-144899, equations (1) and (2); printed again in CR-3711):
+
+```math
+K_{te} = 2 + \left(\frac{w}{D} - 1\right) - 1.5\,\frac{w/D - 1}{w/D + 1}\,\Theta, \qquad \Theta = 1.5 - \frac{0.5}{e/w} \ \ (e \le w), \qquad \Theta = 1 \ \ (e \ge w)
+```
+
+or $`K_{te} = w/D + D/w`$ where the engineer asks for it. Fibrous composites relieve part of the peak before they fail: $`K_{tc} = 1 + C\,(K_{te} - 1)`$ where the engineer states $`C`$; it is never assumed.
+
+Each stress grows with $`N`$, so each check has the load at which it reaches its strength, computed by `Bolted.checks`; the lowest of them is the joint's failure load. The first bolt or hole to fail ends the joint: no load is moved to the other bolts.
+
+<!-- code: spring_loads, huth_stiffness, loaded_hole_concentration, Bolted.checks -->
+
+**A bolted patch.** The strip through the middle of the hole is worked. The skin is cut there, so its whole load passes into the patch through the rows on one side of the hole and back through those on the other, which are their mirror image: one side is a bolted joint with the skin as its inner member. The load that flows around the hole is left out.
+
+Checks: `engine/tests/test_bolted.py`. Eleven single-bolt tests of NASA CR-144899 (table II, quasi-isotropic graphite/epoxy), at three widths, fail the way the calculation says and within 9 % of its load, with $`C = 0.26`$ from another programme (CR-3711) and one bearing strength for all. The five-bolt example of NACA TN 1051 (appendix B) is reproduced within 0.002 of the load, and the end bolts' loads it measured in three joints within 5 %; the half-joint method is 4 to 9 % above the measurements. The rows of the three- and four-bolt joints of AIAA 2004-1703, solved there around each hole, are within 0.035 of the load. No published strength of a bolted patch has been compared.
+
 ## Not modeled yet
 
 - Moisture effects, and elastic properties that change with temperature
@@ -1469,6 +1513,7 @@ Checks: `engine/tests/test_repair_solid.py`. The case of `engine/validation/repa
 - Through-thickness and interlaminar stresses (the interlaminar shear is read from the plies' equilibrium in `fea/docs/theory.md` Section 8.6)
 - Holes and other geometry that needs finite element analysis
 - For a bonded lap: peel and bending, the bond's progressive failure, what its adherends carry after their first ply fails (Section 16)
+- For a bolted joint: compression, the bending of a joint in single shear, bolts and adhesive sharing the load, yielding that evens the bolts' loads out, clearance, fatigue, bolt bending and pull-through (Section 19)
 - For a patch repair: the load that flows around a repair or past the hole beside an external patch, a scarf, flush patch plies of another thickness (Section 17); its slice is solved in `fea/` (ADR-0132), elastic and held flat, and what that leaves out is listed in `fea/docs/theory.md`
 - Hashin failure criteria
 - Ply drops in the stiffness: a change of layup is a step in the section, with no taper over the run-out; a drop's own stresses

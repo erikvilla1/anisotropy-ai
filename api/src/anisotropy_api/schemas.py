@@ -1246,10 +1246,12 @@ class TheorySource(Contract):
 
 class GeneralQuestionRequest(Contract):
     """A question asked in the FEA section before anything is set up (ADR-0124): the question, and the kinds of work the page offers to
-    set up, which the model may name. No result, no rows and no name go with it."""
+    set up, which the model may name. `about` is the subject of the page that asks, whose own theory is searched first: "repair" for a
+    bolted joint's (ADR-0236). No result, no rows and no name go with it."""
 
     question: Annotated[str, Field(min_length=1, max_length=MAX_MESSAGE)]
     kinds: Annotated[list[Literal["coupon", "wing"]], Field(max_length=4)] = []
+    about: Literal["repair"] | None = None
 
 
 class GeneralAnswerResponse(Contract):
@@ -1534,7 +1536,7 @@ class ProjectOutput(Contract):
 
 CONVERSATION_LIMIT_BYTES = 2_000_000  # a long talk with its plans and cards is some hundreds of kilobytes; the page drops the oldest cards first
 CONVERSATION_ENTRIES = 2_000
-ConversationKind = Literal["chat", "joint", "repair", "fea", "laminate", "wing", "model"]
+ConversationKind = Literal["chat", "joint", "repair", "bolted", "fea", "laminate", "wing", "model"]
 
 
 class ConversationInput(Contract):
@@ -1558,7 +1560,7 @@ class ConversationInput(Contract):
                 not isinstance(entry, dict) or not isinstance(entry.get("id"), str) or not isinstance(entry.get("said"), list) for entry in entries):
             raise ValueError(f"a conversation's `entries` are a list of at most {CONVERSATION_ENTRIES}, each an object with its `id` and what it `said` as a list")
         values = self.content.get("values")
-        if self.kind in ("joint", "repair"):
+        if self.kind in ("joint", "repair", "bolted"):
             if not isinstance(values, dict):
                 raise ValueError("a conversation about a joint or a patch holds its `values` as an object")
         elif values is not None:
@@ -2513,7 +2515,7 @@ class PlanOutput(Contract):
     checks (`refused`), as the guards' weekly view reads it (ADR-0139); `run_id` names the run record of the request that answered with it."""
 
     id: str
-    kind: Literal["coupon", "plate", "wing", "repair", "draft", "part", "joint"]
+    kind: Literal["coupon", "plate", "wing", "repair", "draft", "part", "joint", "bolted"]
     project: str | None
     ask: str
     state: PlanState
@@ -2667,6 +2669,45 @@ class JointApproveOutput(Contract):
     plan: PlanOutput
     joint: dict[str, Any]
     report: dict[str, Any] | None  # none where the plan only wrote a formula and no joint is stated in values (ADR-0184 amendment 38)
+    run_id: str | None = None
+
+
+class BoltedPlanRequest(PlanRequest):
+    """An engineer's sentence on a bolted joint or patch (ADR-0236) with the joint's table as the conversation holds it, as a bonded joint's
+    comes. The table may be empty, or lack values still to be stated."""
+
+    bolted: dict[str, Any]
+
+    @model_validator(mode="after")
+    def stated(self) -> Self:
+        _joint_held(self.bolted)
+        return self
+
+
+class BoltedApproveRequest(Contract):
+    """A bolted joint's plan approved: the table as the page holds it now, whose digest must be the plan's `base`, and that `base`."""
+
+    bolted: dict[str, Any]
+    base: Annotated[str, Field(min_length=64, max_length=64)]
+
+    @model_validator(mode="after")
+    def stated(self) -> Self:
+        _joint_held(self.bolted)
+        return self
+
+
+class BoltedApproveOutput(Contract):
+    """What the approval did: the plan as it then stands; the table its description leaves, which the page takes as the joint it holds;
+    the joint worked by hand (`bolted_report`), or null with what is still `missing` and the one `question` that asks for it; and each
+    comparison by its step's number (`compare_bolted`, or why it was refused)."""
+
+    plan: PlanOutput
+    bolted: dict[str, Any]
+    report: dict[str, Any] | None
+    missing: list[str]
+    question: str | None
+    compared: dict[int, dict[str, Any]]
+    engine_version: str
     run_id: str | None = None
 
 
