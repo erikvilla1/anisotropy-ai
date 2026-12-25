@@ -182,3 +182,13 @@ def test_a_question_is_recorded_with_the_kinds_offered_and_the_model(recording, 
     run = recording.get(f"/v1/runs/{body['run_id']}").json()
     assert run["endpoint"] == "/v1/workspace/questions" and run["inputs"] == ASKED
     assert run["llm_provider"] == "anthropic" and run["llm_model_version"] == "claude-opus-5-5" and run["response"]["prose"] == [GOOD]
+
+
+def test_a_bolted_joints_question_is_answered_from_its_own_theory_and_any_other_as_before(monkeypatch):
+    # ADR-0236: a page names its subject, whose sections stay out of a search that names none
+    monkeypatch.setattr(app.state, "assistant", TemplateAssistant(), raising=False)
+    first = lambda question, **about: [s["id"] for s in client.post("/v1/workspace/questions", json={"question": question, **about}).json()["sources"]][:1]  # noqa: E731
+    for question in ("Why do the end bolts carry more than the middle ones?", "what is bearing?", "What does net section mean?", "what is the half-joint method?"):
+        assert first(question, about="repair") == ["engine:19-bolted-joint"] != first(question), question
+    assert first("what is a first ply failure envelope?", about="repair")  # what its own pages do not hold, every page is asked
+    assert client.post("/v1/workspace/questions", json={"question": "why?", "about": "wing"}).status_code == 422

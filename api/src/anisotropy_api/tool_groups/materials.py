@@ -4,7 +4,7 @@ suggestions, each defined once.
 - The library (`GET /v1/materials`, `GET /v1/materials/{material_id}`): the MCP server's `list_materials` and `material_values`, written
   there by hand (`list_materials` adds what the coupon form's library takes, which no route answers), with their words here.
 - The one search (`POST /v1/workspace/theory-sections`, `about="all"`, ADR-0211): `search_references`, the MCP server's by hand, for any
-  project, the bonded joint's too: every page of every subject, the library's materials in words only and our own worked examples, each
+  project, the bonded and the bolted joint's too: every page of every subject, the library's materials in words only and our own worked examples, each
   with its source. A material found is described, never valued: its values stay with `material_values`.
 - Laminate theory (`/v1/laminates/response`, `/v1/laminates/solve`, `/v1/laminates/prescribed-curvature`): called by the calculator and the
   chat's laminate mode, and listed so an agent's file can name them (slice 2); `solve_laminate` is the MCP server's too (ADR-0210), its
@@ -50,7 +50,7 @@ LIBRARY: tuple[Tool, ...] = (
          words="The values the engine would use for a library material, in SI units, each with the page of its source.",
          input={"type": "object", "properties": {"material_id": MATERIAL_ID, "dataset": DATASET}, "required": ["material_id"]},
          route=Route(method="GET", path="/v1/materials/{material_id}")),
-    Tool(group="materials", name="search_references", kind="reads", fits=(*ALL, "joint"), doors=("mcp",),
+    Tool(group="materials", name="search_references", kind="reads", fits=(*ALL, "joint", "bolted"), doors=("mcp",),
          words=("One search of everything Anisotropy has written, for any project: the theory and reference pages of every subject, the "
                 "library's materials described in words, our own worked examples, published finite element examples set up in our form, "
                 "what each support and load means and how a part's setup states it, each kind of bonded repair and joint, and the named "

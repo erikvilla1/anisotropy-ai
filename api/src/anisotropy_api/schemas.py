@@ -1246,10 +1246,12 @@ class TheorySource(Contract):
 
 class GeneralQuestionRequest(Contract):
     """A question asked in the FEA section before anything is set up (ADR-0124): the question, and the kinds of work the page offers to
-    set up, which the model may name. No result, no rows and no name go with it."""
+    set up, which the model may name. `about` is the subject of the page that asks, whose own theory is searched first: "repair" for a
+    bolted joint's (ADR-0236). No result, no rows and no name go with it."""
 
     question: Annotated[str, Field(min_length=1, max_length=MAX_MESSAGE)]
     kinds: Annotated[list[Literal["coupon", "wing"]], Field(max_length=4)] = []
+    about: Literal["repair"] | None = None
 
 
 class GeneralAnswerResponse(Contract):
@@ -1534,7 +1536,7 @@ class ProjectOutput(Contract):
 
 CONVERSATION_LIMIT_BYTES = 2_000_000  # a long talk with its plans and cards is some hundreds of kilobytes; the page drops the oldest cards first
 CONVERSATION_ENTRIES = 2_000
-ConversationKind = Literal["chat", "joint", "repair", "fea", "laminate", "wing", "model"]
+ConversationKind = Literal["chat", "joint", "repair", "bolted", "fea", "laminate", "wing", "model"]
 
 
 class ConversationInput(Contract):
@@ -1558,7 +1560,7 @@ class ConversationInput(Contract):
                 not isinstance(entry, dict) or not isinstance(entry.get("id"), str) or not isinstance(entry.get("said"), list) for entry in entries):
             raise ValueError(f"a conversation's `entries` are a list of at most {CONVERSATION_ENTRIES}, each an object with its `id` and what it `said` as a list")
         values = self.content.get("values")
-        if self.kind in ("joint", "repair"):
+        if self.kind in ("joint", "repair", "bolted"):
             if not isinstance(values, dict):
                 raise ValueError("a conversation about a joint or a patch holds its `values` as an object")
         elif values is not None:
@@ -2397,7 +2399,7 @@ class PlanStep(Contract):
                   "describe", "set", "add_steps", "remove_steps", "set_steps", "regroup", "regroup_steps", "sweep", "use_pick", "solve", "bond", "plies",
                   "template", "scale", "add", "feature", "add_rib", "remove_rib", "move_rib", "fea", "design", "repair", "coupon", "panel", "hole", "use_design", "change_size", "carry",
                   # every other step a planner may keep (`tests/test_tool_list.py` holds the list to the planners' tools): a part's
-                  # stated material, point force, moment, acceleration, point read and bond of two walls, and its runs; a repair's gauge and weave
+                  # stated material, point force, moment, acceleration, point read and bond of two walls, and its runs; a repair's gauge and weave; a bonded joint's `cases`, several of them side by side (ADR-0238)
                   "material", "point_force", "moment", "acceleration", "probe", "bond_walls", "study", "cases", "buckling", "gauge", "weave",
                   "compare",  # a bonded joint worked at several values of one input (ADR-0184 amendment 32)
                   "derive",  # a bonded joint's formula in letters (ADR-0184 amendment 38)
@@ -2513,7 +2515,7 @@ class PlanOutput(Contract):
     checks (`refused`), as the guards' weekly view reads it (ADR-0139); `run_id` names the run record of the request that answered with it."""
 
     id: str
-    kind: Literal["coupon", "plate", "wing", "repair", "draft", "part", "joint"]
+    kind: Literal["coupon", "plate", "wing", "repair", "draft", "part", "joint", "bolted"]
     project: str | None
     ask: str
     state: PlanState
@@ -2667,6 +2669,45 @@ class JointApproveOutput(Contract):
     plan: PlanOutput
     joint: dict[str, Any]
     report: dict[str, Any] | None  # none where the plan only wrote a formula and no joint is stated in values (ADR-0184 amendment 38)
+    run_id: str | None = None
+
+
+class BoltedPlanRequest(PlanRequest):
+    """An engineer's sentence on a bolted joint or patch (ADR-0236) with the joint's table as the conversation holds it, as a bonded joint's
+    comes. The table may be empty, or lack values still to be stated."""
+
+    bolted: dict[str, Any]
+
+    @model_validator(mode="after")
+    def stated(self) -> Self:
+        _joint_held(self.bolted)
+        return self
+
+
+class BoltedApproveRequest(Contract):
+    """A bolted joint's plan approved: the table as the page holds it now, whose digest must be the plan's `base`, and that `base`."""
+
+    bolted: dict[str, Any]
+    base: Annotated[str, Field(min_length=64, max_length=64)]
+
+    @model_validator(mode="after")
+    def stated(self) -> Self:
+        _joint_held(self.bolted)
+        return self
+
+
+class BoltedApproveOutput(Contract):
+    """What the approval did: the plan as it then stands; the table its description leaves, which the page takes as the joint it holds;
+    the joint worked by hand (`bolted_report`), or null with what is still `missing` and the one `question` that asks for it; and each
+    comparison by its step's number (`compare_bolted`, or why it was refused)."""
+
+    plan: PlanOutput
+    bolted: dict[str, Any]
+    report: dict[str, Any] | None
+    missing: list[str]
+    question: str | None
+    compared: dict[int, dict[str, Any]]
+    engine_version: str
     run_id: str | None = None
 
 
@@ -3270,6 +3311,47 @@ class JointCompareAnswer(Contract):
     engine_version: str
     joint: dict[str, Any]
     comparison: dict[str, Any]
+
+
+class JointStated(Contract):
+    """One value stated for a joint under its path, as `describe_joint` takes it: a number in its unit, or a word."""
+
+    path: Annotated[str, Field(min_length=1, max_length=80)]
+    value: Annotated[float, Field(allow_inf_nan=False)] | Annotated[str, Field(min_length=1, max_length=200)]
+    unit: Annotated[str, Field(min_length=1, max_length=40)] | None = None
+
+
+class JointCase(Contract):
+    """One of several joints worked side by side (ADR-0238): its name, and what differs in it from the joint given; nothing is that joint itself."""
+
+    name: Annotated[str, Field(min_length=1, max_length=120)] | None = None
+    stated: Annotated[list[JointStated], Field(max_length=200)] = []
+
+
+class JointCasesRange(Contract):
+    """One more input every one of the joints is worked over, between its two ends."""
+
+    path: Annotated[str, Field(min_length=1, max_length=80)]
+    from_: Annotated[JointComparedValue, Field(alias="from")]
+    to: JointComparedValue
+
+
+class JointCasesRequest(JointRequest):
+    """Several bonded joints to work side by side (ADR-0238): the joint as for the hand calculation, the cases that differ from it, and, where they are
+    asked over a range of one more input, that range."""
+
+    cases: Annotated[list[JointCase], Field(min_length=1, max_length=8)]
+    against: JointCasesRange | None = None
+
+
+class JointCasesAnswer(Contract):
+    """Several bonded joints worked side by side (ADR-0238), as `joint_cases` gives them in the joint's units: each case's loads, stresses and curve, each
+    over the least of theirs, and the curves over the range."""
+
+    run_id: str | None = None
+    engine_version: str
+    joint: dict[str, Any]
+    found: dict[str, Any]
 
 
 class RepairSolveAnswer(Contract):

@@ -27,7 +27,7 @@ BETWEEN = 6  # a range is cut in at most this many round parts
 LINE_POINTS = 24
 _ANSWERS = ("peak_shear", "elastic_limit_load", "failure_load")  # what is drawn against the value, and judged flat
 # What may be compared: the values a joint states as numbers of its own, with what each is.
-_numbers = lambda keys: {key: kind for key, kind in keys.items() if kind not in (None, "alpha")}  # noqa: E731
+_numbers = lambda keys: {key: kind for key, kind in keys.items() if kind not in (None, "alpha", "portion")}  # noqa: E731
 _COMPARED = {"adherends": _numbers(ADHEREND_KEYS), "steps": _numbers(STEP_KEYS), "adhesives": _numbers(ADHESIVE_KEYS),
              "applied": {"load": "N", "shear": "N"}, "temperature": {"change": "delta_T"}}
 
@@ -77,6 +77,11 @@ def _round(value: float) -> float:
     """A value as short as it is looked at: three figures where it has no more (37.5, 225), two otherwise (half of 12.7 is 6.4)."""
     short = float(f"{value:.3g}")
     return short if math.isclose(short, value, rel_tol=1e-9) else float(f"{value:.2g}")
+
+
+def compared_name(data: dict, path: str) -> str:
+    """The value at a path a comparison varies, in the words a comparison calls it by."""
+    return _named(data, stated_path(path))
 
 
 def _ends(low: float, high: float) -> list[float]:
