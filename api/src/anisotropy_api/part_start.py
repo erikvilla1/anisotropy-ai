@@ -435,10 +435,12 @@ def _check_design(out: Checked, step: dict[str, Any], statement: str, designs: l
 
 # What a question back of the shape's planner may not ask (ADR-0206 amendment 37): a result. It asks only what the shape needs, where
 # the statement's sizes fit two readings; how far the part moves, its stresses, whether it fails or buckles and its frequencies are the
-# part's agents' to work out once it is drawn, from the same statement, never asked back of the engineer who asked them.
+# part's agents' to work out once it is drawn, from the same statement, never asked back of the engineer who asked them. How much load it
+# carries is theirs too: a load is no size of a shape (ADR-0139 amendment 13).
 # A word a shape's own question may hold (a twisted blade; is it safe to read a size so) is not on the list.
 RESULT_ASKED = re.compile(r"\b(?:deflect\w*|flex\w*|sag(?:s|ging)?|bow(?:s|ing)?|displace\w*|deform\w*|stress\w*|strain\w*|fail\w*|"
-                          r"buckl\w*|frequenc\w*|vibrat\w*|strength\w*|margins?)\b", re.IGNORECASE)
+                          r"buckl\w*|frequenc\w*|vibrat\w*|strength\w*|margins?|"
+                          r"(?:how\s+much|what|largest|highest|maximum|max|peak)\s+(?:\w+\s+){0,2}(?:loads?|forces?))\b", re.IGNORECASE)
 
 
 def shape_question_reason(question: str) -> str | None:
