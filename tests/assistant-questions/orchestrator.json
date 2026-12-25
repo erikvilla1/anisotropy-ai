@@ -3195,6 +3195,12 @@
     }
    },
    "source": "made up for ADR-0240: a joint with a page of its own is sent there"
-  }
+  },
+  {"ask": "This panel is IM7/8552 [45/-45/0/90]2s, clamped at x = 0 and pulled at the other end. A dropped tool damaged it 20 mm across and 5 plies deep from side A at x = 100 mm, y = 40 mm. How much load can it still carry, and what step patch would you suggest?", "kind": "command", "style": "plain", "page": "part", "part": "skin-panel-surface", "route": "stages",
+   "live": {"judge": "One stage of Layup, FEA and Repair: the setup, the damage, the load it still carries and the patch are one plan and one run. The load and the patch are not two stages, and nothing waits on a result", "stages": {"state": "staged", "list": [{"agents": ["layup", "fea", "repair"], "from_result": false, "carries": ["IM7/8552 [45/-45/0/90]2s", "clamped at x = 0", "pulled at the other end", "20 mm across and 5 plies deep", "at x = 100 mm, y = 40 mm", "How much load can it still carry", "what step patch"]}]}},
+   "source": "the damaged part brief, 2026-12-25 (ADR-0237)"},
+  {"ask": "there's a 1 inch hole punched through the middle, how much can the panel still take and can you patch it", "kind": "command", "style": "loose", "page": "part", "part": "skin-panel-surface", "route": "stages",
+   "live": {"judge": "One stage that carries the damage, the load asked for and the patch together, for Repair; FEA beside it is right too", "stages": {"state": "staged", "list": [{"agents": ["repair"], "from_result": false, "carries": ["1 inch hole", "through the middle", "how much can the panel still take", "patch"]}], "also": [{"state": "staged", "list": [{"agents": ["fea", "repair"], "from_result": false, "carries": ["1 inch hole", "through the middle", "how much can the panel still take", "patch"]}]}]}},
+   "source": "the damaged part brief, 2026-12-25 (ADR-0237)"}
  ]
 }

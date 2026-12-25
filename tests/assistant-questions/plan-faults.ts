@@ -106,10 +106,10 @@ export function contractFaults(plan: PlanSeen): string[] {
   // with no run step, and a bolted joint's the same, worked by the server (ADR-0236)
   if (plan.kind === "repair" || plan.kind === "joint" || plan.kind === "bolted") return out;
   // a part's solve is its run (ADR-0171, ADR-0172), or its layup design in the solve's place, which ends with its own solve (ADR-0174), or
-  // a repair on one of its walls, which starts with one (slice 6): the server's check before it and the page's answers after it, with no
+  // a repair on one of its walls, which starts with one (slice 6), or a damaged part, solved in its three states (ADR-0237): the server's check before it and the page's answers after it, with no
   // QA step, since the part-result carries its own checks that it balances
   const part = plan.kind === "part";
-  const isRun = (t: string) => (part ? t === "solve" || t === "design" || t === "repair" : t === "run");
+  const isRun = (t: string) => (part ? t === "solve" || t === "design" || t === "repair" || t === "damage" : t === "run");
   const runs = tools.filter(isRun).length;
   if (runs > 1) out.push(`${runs} runs; a plan runs once`);
   const run = tools.findIndex(isRun);

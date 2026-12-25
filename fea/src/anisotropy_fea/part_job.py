@@ -164,8 +164,13 @@ def headline(answer: dict) -> str:
     if answer.get("analysis") == "progressive":  # the static answer's line, and its plies followed to failure (ADR-0205)
         found = answer.get("progressive") or {}
         first, ultimate = found.get("first_failure_factor"), found.get("ultimate_factor")
-        said = ("no ply failed" if first is None else f"the first ply fails at {first:.4g} times the loads"
-                + ("" if ultimate is None else f" and the part carries at most {ultimate:.4g} times them"))
+        pull = (found.get("moved") or [None])[0] if found.get("raised") == "moves" else None
+        if pull is not None and first is not None and pull.get("largest_force_n") is not None:  # pulled by its supports (amendment 3)
+            said = (f"pulled by {pull['support']}, the first ply fails at a move of {pull['first_failure']['move_mm']:.4g} mm and the "
+                    f"part carries at most {pull['largest_force_n']:.5g} N, at {pull['at_move_mm']:.4g} mm")
+        else:
+            said = ("no ply failed" if first is None else f"the first ply fails at {first:.4g} times the loads"
+                    + ("" if ultimate is None else f" and the part carries at most {ultimate:.4g} times them"))
         return f"{headline({**answer, 'analysis': 'static'})}; {said}"
     if answer.get("core_shear"):  # the plies' line, and the cores' shear (ADR-0169 amendment 14)
         rows = answer["core_shear"]

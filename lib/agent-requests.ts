@@ -199,10 +199,12 @@ export const requestEnded = (request: AgentRequest): boolean => !["staged", "wor
 
 /** The working stages the page approves by itself, once the engineer has approved the request (ADR-0191 amendment 8: one approval a
  * request): each whose plan is proposed and not yet sent for approval, by the stage's number. `flows` says where the page's copy of
- * each stage's plan stands. */
+ * each stage's plan stands. A plan of damage on the part waits all the same (ADR-0237): the damage is drawn on the model, and the
+ * engineer says it is the one meant before anything is solved with it. */
 export function approvedOnward(request: AgentRequest, approved: boolean, flows: Record<number, { stage: string; problem: string | null }>): number[] {
   if (!approved || request.state !== "waiting") return [];
-  return request.stages.filter((s) => !s.onlyReads && s.state === "waiting" && s.plan?.state === "proposed" && flows[s.n]?.stage === "proposed" && !flows[s.n].problem)
+  return request.stages.filter((s) => !s.onlyReads && s.state === "waiting" && s.plan?.state === "proposed" && flows[s.n]?.stage === "proposed" && !flows[s.n].problem
+    && !s.plan.steps.some((step) => step.tool === "damage"))
     .map((s) => s.n);
 }
 

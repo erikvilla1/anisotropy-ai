@@ -315,6 +315,10 @@
 .cv-stage .repair-model { position: absolute; inset: 0; }
 /* what stands over a model on the light ground (ADR-0063 amendment 6) */
 .cv-stage:has(.mc[data-ground=light]) :is(.st-view, .st-key, .cv-view, .st-over, .cv-over, .cv-readout, .ml, .ml-hover, .st-hint) { --text: #14181d; --muted: #46505c; --line: #97a1ae; --cv-hair: #aab3bf; --cv-line-2: #97a1ae; --cv-soft-2: #e8ecf1; }
+.cv-stage:has(.mc[data-ground=light]) .st-tools .st-group { border-color: #8f99a6; background: #fff; }
+.cv-stage:has(.mc[data-ground=light]) .st-tools .st-group button { color: #46505c; }
+.cv-stage:has(.mc[data-ground=light]) .st-tools .st-group button:hover:not(:disabled) { color: #14181d; }
+.cv-stage:has(.mc[data-ground=light]) .st-tools .st-group button[aria-pressed="true"] { background: #dce8fa; color: #14181d; }
 .cv-stage:has(.mc[data-ground=light]) .st-sliders label { border-color: #9aa5b1; background: #fff; color: #14181d; }
 .cv-stage:has(.mc[data-ground=light]) .st-sliders output { color: #46505c; }
 .cv-stage:has(.mc[data-ground=light]) .st-sliders .st-range::-webkit-slider-runnable-track { background: #7b8592; }

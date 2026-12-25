@@ -9,7 +9,7 @@ import type { Fields, GeneralAnswer, ProposalAnswer, ResultAnswer, ResultReading
 import { ASKING, askedOfResult, asksUnread, modelAsksResults, resultOnceSolved, routeMessage, ROUTES, type ChatRoute, type ChatState, type RouteName } from "../../lib/chat-route";
 import { aboutAnswer, checkTitle, unreadWords } from "../../lib/chat-about";
 import { modelFileAnswer } from "../../lib/model-file";
-import { EMPTY_PART_SETUP, MODEL_FILE_LABELS } from "../../lib/studio-api";
+import { EMPTY_PART_SETUP, MODEL_FILE_LABELS, readImportedPull, type ImportedPull } from "../../lib/studio-api";
 import { answerResultQuestion, comparisonNote, describeElement, elementWhere, extremeLines, extremesNote, RESULT_COLUMNS, questionFrom, resultOffer, resultUnit, thresholdVerdict, valueLines, type ResultQuestion } from "../../lib/result-question";
 import { confirmsFailure, contradictsFailure, decidesNote, failureAnswer, failureLines, failureVerdict, marginNote, missingLine } from "../../lib/result-failure";
 import { summaryAnswer } from "../../lib/result-summary";
@@ -55,6 +55,7 @@ import { routeWorkspace, WORKSPACE_ROUTES, type WorkspaceAsk } from "../../lib/d
 import { PART_ROUTES, readPartAsk, type PartAsk } from "../../lib/part-chat";
 import { partPlanAnswer } from "../../lib/part-page";
 import type { PartResult } from "../../lib/studio-api";
+import { firstSolveNote, importedPullAnswer, progressiveWords, pullState } from "../../lib/part-progressive";
 import { asksSuggestion, NO_RESULT_YET, readSuggestion, suggestionLines, suggestionOnApply, type Suggestion } from "../../lib/result-suggestion";
 import { refusalLines } from "../../lib/plan-kinds";
 
@@ -66,7 +67,7 @@ export const KINDS = ["value", "which", "yes-no", "what-is", "why", "change", "c
  * program's words, units, or a bare word or two. */
 export const STYLES = ["plain", "typo", "fragment", "loose", "jargon", "units", "terse"] as const;
 /** What is on the page when it is asked. */
-export const PAGES = ["blank", "setup", "ready", "results", "hole-settled", "hole-unsettled", "bend-settled", "bend-unsettled", "bend-unsymmetric", "imported", "past", "plate", "plate-ksi", "plate-results", "plate-linear", "plate-followed", "plate-shear", "plate-settled", "plate-corner", "start", "wing", "wing-caps",
+export const PAGES = ["blank", "setup", "ready", "results", "hole-settled", "hole-unsettled", "bend-settled", "bend-unsettled", "bend-unsymmetric", "imported", "imported-pull", "past", "plate", "plate-ksi", "plate-results", "plate-linear", "plate-followed", "plate-shear", "plate-settled", "plate-corner", "start", "wing", "wing-caps",
   "repair", "repair-solved", "repair-external", "repair-bond", "repair-plies", "repair-settled", "cad-new", "cad", "cad-sized", "cad-plate", "cad-tabs", "cad-open-hole", "cad-wing",
   "cad-repair", "cad-repair-external", "workspace", "part", "hole-results", "joint", "joint-new", "repair-new", "bolted", "bolted-new"] as const;
 /** Every way a message is answered: the coupon chat's routes (`lib/chat-route.ts`), then those of the FEA assistant of a blank project
@@ -222,6 +223,9 @@ export type Question = {
    * (tests/fixtures/part-page/<name>.json, the setup a plan's approval left on that part, whose map must be the question's part); with
    * none, the empty setup of a part just read (`EMPTY_PART_SETUP`). */
   setup?: string;
+  /** On page "part", with a `setup`: the page holds the damage and the patch its fixture was asked for (`asked`), as the page keeps those of
+   * the last damaged part it worked and sends them with a sentence (ADR-0237). */
+  damaged?: true;
   /** On page "part": the engineer's own closed jobs on parts like this one are shown to the planner beside the sentence, as the API
    * shows them where memory at the start is on (ADR-0222 amendment 5): the made-up ones tests/fixtures/past-jobs/at-start.json keeps
    * for the question's part. The right plan follows the sentence, whatever a past job had (the exam against blind copying). */
@@ -397,6 +401,13 @@ export function partSetup(question: Question): Record<string, unknown> {
   if (!question.setup) return structuredClone(EMPTY_PART_SETUP);
   return JSON.parse(readFileSync(`tests/fixtures/part-page/${question.setup}.json`, "utf8")).setup;
 }
+/** The damage and the patch the page holds (`Question.damaged`), as it sends them with a sentence on the part. */
+export function partDamaged(question: Question): { damaged?: Record<string, unknown> } {
+  if (!question.damaged) return {};
+  const asked = question.setup ? JSON.parse(readFileSync(`tests/fixtures/part-page/${question.setup}.json`, "utf8")).asked : null;
+  if (!asked) throw new Error(`“${question.ask}” is asked of a damaged part and names no fixture of one in tests/fixtures/part-page/`);
+  return { damaged: asked };
+}
 /** A part solved (`Question.solved`): the result of the setup's fixture, its last poll's, and the map it was solved on. */
 export function partSolved(question: Question): { result: PartResult; map: Record<string, unknown> } {
   if (!question.setup) throw new Error(`“${question.ask}” is asked of a part solved and names no setup of tests/fixtures/part-page/`);
@@ -415,6 +426,11 @@ function partAnswerSaid(answer: ReturnType<typeof partPlanAnswer>): Said {
 const NO_PART_PLANS = "Plans are not available on this page right now, so nothing was changed.";
 const RESULTS = { fields: studio("fields.json") as Fields, facts: !!studio("explanation.json").facts, explanation: studio("explanation.json") };
 const IMPORTED = { fields: imported("fields.json") as Fields, facts: !!imported("explanation.json").facts, explanation: imported("explanation.json") };
+/** An imported model followed to failure (ADR-0105 amendment 2): the file of made-up values in fea/tests/fixtures/imported-pull, as the
+ * fea package answers it (fea/tests/test_imported_pull.py keeps the fixture today's answer). */
+const pulled = (name: string) => JSON.parse(readFileSync(`tests/fixtures/studio-import-pull/${name}`, "utf8"));
+const IMPORTED_PULL = { fields: pulled("fields.json") as Fields, facts: !!pulled("explanation.json").facts, explanation: pulled("explanation.json"),
+  pull: readImportedPull(pulled("pull.json")) };
 /** An open-hole coupon's results (ADR-0030 amendment 13), as the page reads them: the example coupon's results with a study of the rows
  * round a hole in their summary, from tests/fixtures/studio-open-hole/hole-studies.json. Page "hole-settled": the study of a coupon of the
  * ASTM D5766 proportions in the example's [45/0/-45/90]s, run by the product's path, which settled on its third mesh; page
@@ -481,7 +497,7 @@ const SUGGESTIONS = JSON.parse(readFileSync("tests/fixtures/suggestion/answers.j
 const SUGGESTED: Partial<Record<Page, Suggestion>> = { results: readSuggestion(SUGGESTIONS.example.answer), "plate-results": readSuggestion(SUGGESTIONS.plate.answer) };
 
 /** The page a question is asked on: the setup, the results shown and the chat's state, with or without a model reading. */
-export type Scene = { form: StudioForm; fields: Fields | null; facts: Record<string, unknown> | null; state: ChatState; past: boolean; imported: boolean;
+export type Scene = { form: StudioForm; fields: Fields | null; facts: Record<string, unknown> | null; state: ChatState; past: boolean; imported: boolean; pull: ImportedPull | null;
   picked: number | null; ansys: boolean; suggestion: Suggestion | null };
 
 export function scene(question: Question, modelReads: boolean): Scene {
@@ -489,6 +505,7 @@ export function scene(question: Question, modelReads: boolean): Scene {
   const results = question.page === "results" || question.page === "past" ? RESULTS : question.page === "hole-settled" ? HOLE_SETTLED : question.page === "hole-unsettled" ? HOLE_UNSETTLED
     : question.page === "bend-settled" ? BEND_SETTLED : question.page === "bend-unsettled" ? BEND_UNSETTLED : question.page === "bend-unsymmetric" ? BEND_UNSYMMETRIC
     : question.page === "imported" ? IMPORTED
+    : question.page === "imported-pull" ? IMPORTED_PULL
     : question.page === "plate-results" ? PLATE_RESULTS : question.page === "plate-linear" ? PLATE_LINEAR : question.page === "plate-followed" ? PLATE_FOLLOWED
     : question.page === "hole-results" ? HOLE_RESULTS : question.page === "plate-shear" ? PLATE_SHEAR : question.page === "plate-settled" ? PLATE_SETTLED
     : question.page === "plate-corner" ? PLATE_CORNER : null;
@@ -502,12 +519,14 @@ export function scene(question: Question, modelReads: boolean): Scene {
     : question.page === "hole-results" ? { ...example, test: "open-hole tension", length: "150", width: "36", hole_diameter: "6" }
     : solved ? { ...example, test: PLATE_TEST, length: "200", width: "200", ...followedRow(question.page === "plate-followed") } : example;
   const fields = results?.fields ?? null;
+  const brought = question.page === "imported" || question.page === "imported-pull";
+  const pull = question.page === "imported-pull" ? IMPORTED_PULL.pull : null;
   const picked = question.picked !== undefined && fields ? fields.mesh.element_labels.findIndex((l) => l.split(".").pop() === String(question.picked)) : -1;
   return {
-    form, fields, facts: factsOf(results?.explanation) ?? null, past: question.page === "past", imported: question.page === "imported", picked: picked >= 0 ? picked : null,
+    form, fields, facts: factsOf(results?.explanation) ?? null, past: question.page === "past", imported: brought, pull, picked: picked >= 0 ? picked : null,
     ansys: question.ansys === true, suggestion: fields ? SUGGESTED[question.page] ?? null : null,
     state: {
-      form, readOnly: question.page === "imported" || question.page === "past", results: !!fields, facts: !!results?.facts, api: true, modelReads,
+      form, readOnly: brought || question.page === "past", pull: pullState(pull), results: !!fields, facts: !!results?.facts, api: true, modelReads,
       onPlate: (plateToSetUp(question.page) || solved) && modelReads, ready: question.page !== "blank" && question.page !== "setup", step: question.asking === "plan" ? null : (question.asking as ChatState["step"]) ?? null,
       about: null, thread: null, sections: true, plates: true, plate: emptyPlate(), here: [],
       // the project is kept on the server, as on the hosted site, so a sentence of a change and a run is planned there once it holds a
@@ -558,6 +577,13 @@ function valueOnly(s: Scene, question: ResultQuestion): Said {
     : said("extremes", `Largest in ${answer.region}`, [...blocks.map((b) => `${b.headline} · ${b.facts.join(" · ")}`), ...(note ? [note] : [])], data);
 }
 
+/** A value read from the fields of an imported model followed to failure says they are its first solve, with the pull's largest force
+ * beside it, as `firstSolveOf` in coupon-chat.tsx adds it under the same four answers (ADR-0105 amendment 2). */
+function firstSolved(answer: Said, s: Scene): Said {
+  const words = s.pull ? progressiveWords(s.pull, s.pull.shown_in) : null;
+  return words && ["values", "extremes", "summary", "failure"].includes(answer.kind) ? { ...answer, lines: [...answer.lines, firstSolveNote(words)] } : answer;
+}
+
 /** The page's own answer to a message on a scene, and the route it took: no model writes any of it. */
 export function pageAnswer(text: string, s: Scene, routed: ChatRoute): Said {
   switch (routed.route) {
@@ -574,6 +600,12 @@ export function pageAnswer(text: string, s: Scene, routed: ChatRoute): Said {
     case "about": {
       const answer = aboutAnswer(routed.topic, text, { form: s.form, results: !!s.fields, readOnly: s.state.readOnly });
       return said("about", answer.title, answer.lines, { topic: routed.topic });
+    }
+    case "pull": { // as answerPull in coupon-chat.tsx: the pull's own numbers, spoken of as a model
+      const words = s.pull ? progressiveWords(s.pull, s.pull.shown_in) : null;
+      if (!words) return said("refused", "This model was not followed to failure");
+      const answer = importedPullAnswer(words, text);
+      return said("pull", answer.title, [...answer.lines, answer.note], { settled: words.settled });
     }
     case "followed": { // as answerFollowed in coupon-chat.tsx: the switch is set at once, a question of it changes nothing (ADR-0142)
       const answer = followedAnswer(routed.ask, s.form, s.fields, printed, text);
@@ -818,7 +850,7 @@ export function talk(question: Question, modelReads: boolean): { route: AnyRoute
       continue;
     }
     const routed = routeMessage(text, s.state);
-    const answer = pageAnswer(text, s, routed);
+    const answer = firstSolved(pageAnswer(text, s, routed), s);
     if ((routed.route === "value" || routed.route === "follow-up") && (answer.kind === "values" || answer.kind === "extremes")) {
       s.state = { ...s.state, thread: routed.question, about: null };
     }
@@ -890,7 +922,7 @@ function rules(question: Question, answer: Said): string[] {
 
 /** A request the page sends a model's reader in the API, as the page builds it (coupon-chat.tsx): the reading of a question of the results,
  * the setup's proposals, or the answer in words to a question of why; a plan on a kept project (`plans`), a first draft (`drafts`), or a
- * plan on a part the page holds (`part-plans`, part-chat.tsx: `{ask, part_map, setup}`, ADR-0171), or on the repair the page holds
+ * plan on a part the page holds (`part-plans`, part-chat.tsx: `{ask, part_map, setup}`, ADR-0171, with the `damaged` part it holds, ADR-0237), or on the repair the page holds
  * (`repair-plans`, repair-chat.tsx: `{ask, repair}`, ADR-0144 build step 5). */
 export type ModelRequest = { reader: "result-questions" | "proposals" | "result-answers" | "questions" | "plans" | "drafts" | "part-plans" | "repair-plans" | "joint-plans" | "bolted-plans";
   body: Record<string, unknown> };
@@ -915,7 +947,7 @@ export function modelRequests(question: Question): ModelRequest[] {
     const ask = asked ? `${asked.replace(/[.\s]+$/, "")}. ${question.ask}` : question.ask;
     // a part is not a kept project: its map and the setup the page holds go with the sentence (askPartPlan in lib/studio-api.ts)
     // with `past`, the jobs the API itself would find and show the planner go with it (ADR-0222 amendment 5): the reader has no database
-    if (question.page === "part") return [{ reader: "part-plans", body: { ask, part_map: partMap(question), setup: partSetup(question),
+    if (question.page === "part") return [{ reader: "part-plans", body: { ask, part_map: partMap(question), setup: partSetup(question), ...partDamaged(question),
       ...(question.past ? { past_jobs: pastJobs(question) } : {}) } }];
     // a blank coupon takes the test its statement names before the plan is made, as the coupon chat sets it (ADR-0144 amendment 11)
     const test = "test" in routed && typeof routed.test === "string" ? routed.test : null;

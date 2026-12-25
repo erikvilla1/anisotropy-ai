@@ -156,6 +156,46 @@ def test_a_strip_pulled_by_moving_its_end_along_its_length_carries_its_stiffness
     assert abs(reactions["S2"]["force_N"][0]) == pytest.approx(force, rel=0.02)
 
 
+@pytest.mark.parametrize("shell", SHELLS)
+def test_a_moved_end_moves_the_corner_it_shares_with_a_symmetry_edge_listed_before_it(strip, shell):
+    """A quarter model: the long edge at y = 0 a symmetry plane, listed first, and the end at x = LENGTH held along x and moved.
+    The corner the two share is held across by the plane and moved along by the end, so the strip, free to narrow, stretches evenly:
+    every node moves as its place along the strip, and the end carries the laminate's stiffness times the stretch. Counted with the
+    plane alone, the corner would stay where it was while its neighbours moved (ADR-0193 amendment 6)."""
+    from anisotropy_engine.engineering import engineering_constants
+
+    path, mapped = strip
+    stretch_mm = 0.1
+    lower = next(e for e in mapped["walls"][0]["edges"] if abs(e["centre_mm"][1]) < 1e-6)
+    root = next(e for e in mapped["walls"][0]["edges"] if abs(e["centre_mm"][0]) < 1e-6)
+    stated = setup(mapped, [])
+    stated["supports"] = [
+        {"id": "S1", "on": [{"wall": "W1", "edge": lower["id"]}], "holds": "symmetry", "normal": "y"},
+        {"id": "S2", "on": [{"wall": "W1", "edge": root["id"]}], "holds": "held", "freedoms": ["x", "z", "ry"]},
+        {"id": "S3", "on": [{"wall": "W1", "edge": tip(mapped)["id"]}], "holds": "held", "freedoms": ["x"],
+         "moves_mm": [stretch_mm, 0.0, 0.0]}]
+    solved = part_solve.solve(path, mapped, stated, element_size_mm=5.0, shell=shell)
+    nodes = solved.model.mesh.nodes
+    assert solved.displacements[:, 0] == pytest.approx(nodes[:, 0] / (LENGTH * 1e-3) * stretch_mm * 1e-3, abs=1e-4 * stretch_mm * 1e-3)
+    thickness = PLY_MM * len(CROSS_PLY) * 1e-3
+    force = engineering_constants(engine_laminate()).Ex * thickness * WIDTH * 1e-3 * stretch_mm / LENGTH
+    reactions = {s["id"]: s for s in solved.answer["supports"]}
+    assert reactions["S3"]["force_N"][0] == pytest.approx(force, rel=1e-3)
+    # the held end takes it all back; its corner on the plane is counted with the plane, listed first, as a shared node is
+    assert reactions["S1"]["force_N"][0] + reactions["S2"]["force_N"][0] == pytest.approx(-force, rel=1e-3)
+    assert abs(reactions["S1"]["force_N"][0]) < force / 20
+    owned, _ = part_solve.held_nodes(solved.model, read_setup(mapped, stated))
+    corner = int(np.argmin(np.linalg.norm(nodes - np.array([LENGTH, 0.0, 0.0]) * 1e-3, axis=1)))
+    assert corner in owned["S3"].tolist() and corner not in owned["S1"].tolist()
+    # a node the moved end shares with a support that holds the same translation stays with the first that lists it, as before
+    clamped = setup(mapped, [])
+    clamped["supports"] = [{"id": "S1", "on": [{"wall": "W1", "edge": lower["id"]}], "holds": "pinned"},
+                           {"id": "S3", "on": [{"wall": "W1", "edge": tip(mapped)["id"]}], "holds": "held", "freedoms": ["x"],
+                            "moves_mm": [stretch_mm, 0.0, 0.0]}]
+    owned, _ = part_solve.held_nodes(solved.model, read_setup(mapped, clamped))
+    assert corner in owned["S1"].tolist() and corner not in owned["S3"].tolist()
+
+
 def test_the_deck_the_files_and_the_reading_carry_a_support_that_moves_and_the_check_refuses_a_move_it_does_not_hold(strip):
     from anisotropy_fea.part_files import abaqus_file, ansys_file
     from anisotropy_fea.part_setup import PartSetupRefused

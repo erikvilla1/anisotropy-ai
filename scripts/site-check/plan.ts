@@ -33,6 +33,7 @@ export const NOT_OFFERED: Partial<Record<Page, string>> = {
   "plate-settled": "a plate is set up on a founder's sign-in only, and the check signs in as a customer",
   "plate-corner": "a plate is set up on a founder's sign-in only, and the check signs in as a customer",
   imported: "a model is imported on a founder's sign-in only, and the check signs in as a customer",
+  "imported-pull": "a model is imported on a founder's sign-in only, and the check signs in as a customer",
   "plate-linear": "a plate is set up on a founder's sign-in only, and the check signs in as a customer",
   "plate-followed": "a plate is set up on a founder's sign-in only, and the check signs in as a customer",
   "plate-shear": "a plate is set up on a founder's sign-in only, and the check signs in as a customer",

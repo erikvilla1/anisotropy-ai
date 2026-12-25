@@ -27,12 +27,16 @@ axes, with the stress it would carry undamaged (the effective stress):
   softening one where its equivalent displacement reaches the place set for its next tooth. Every tooth reached within
   `TOGETHER` of that factor is taken (0.2 % for a fibre mode, whose cracks set the ultimate load; 3 % for a matrix mode, whose
   cracks spread over many elements), and the part is solved again. No iteration, so nothing can settle while a crack still runs.
+  A fibre crack starts along one line across the fibres (amendment 2): of the elements reaching a fibre mode for the first time in
+  a step, those on the plane through the first across its ply's fibres; the rest follow as the crack loads them. A part in one
+  state all over would otherwise soften in every element together, nothing unloading, and carry on past its strength.
 - Each started mode follows the straight softening line from (delta0, sigma0) to deltaf = 2 G / sigma0, whose energy released by
   damage d is known in closed form (`line_energy`). At each step the energy the part gives up (its moves, the work-conjugate of
   its loads, held: 1/2 f^2 C (1 - C/C') under loads, C the compliance) is shared among the teeth taken as each would release it at
   a held strain, and each mode's next tooth is placed where, given up in the same proportion, its energy reaches the line's by
   that tooth's damage; the last tooth takes the rest of G. So each mode releases G per unit of crack area whatever the tooth size
-  and the element's size (checked on a pulled strip to 0.1 %).
+  and the element's size (checked on a pulled strip to 0.1 %). No tooth is placed above `BELOW` of the mode's stress at onset: a
+  softening mode does not carry its strength again, which the energy alone would have it do where nothing unloads into it.
 - Where the element is too long for its energy (deltaf <= delta0: the line would snap back) the mode fails at once, as a ply
   discount, and the answer names the largest element that would soften.
 - The ply keeps E1 (1 - df), E2 (1 - dm), G12 (1 - ds) and nu12 (1 - df), df and dm the larger of each pair's modes and
@@ -45,8 +49,12 @@ part has given way once, its fibres breaking, a step reaches its tooth only belo
 load a little as it runs; a part under its loads does not follow its curve back up from a deep fall, but matrix cracks alone that
 dip it as they run across a ply stop where the fibres still carry the loads), or once it is `COLLAPSE` times softer under its
 loads than at the start (what it carries after, on the plies'
-residual stiffness, is not a load it takes). Where only moving supports load the part, the whole curve is followed until it is
-that soft and every crack started has opened, and the ultimate is the move at the largest force.
+residual stiffness, is not a load it takes). Where only moving supports load the part (amendment 2), the force is the one the moves
+work against, the ultimate is the move at the largest force, and the curve is followed until the part is that soft and every crack
+started has opened ("traced"); or it is that soft, the cracks of the last step have opened and the next tooth needs the supports
+moved further than they have been (the cracks left part open in what unloaded are not opened by pulling the broken part on); or,
+with fibres breaking, the curve has turned back under the move of its largest force and the force is under `FELL` of the largest
+(the cracks run with the supports held, and the rest of the fall is not followed). Matrix cracks never end it alone.
 
 SI units throughout (fracture energies in J/m^2).
 """
@@ -69,18 +77,23 @@ TOOTH = (0.6, 0.6, 0.3, 0.3)  # each tooth of a mode's saw-tooth leaves it this 
 TOGETHER = (0.002, 0.002, 0.03, 0.03)  # a mode's teeth reached within this share above the lowest factor are taken in the same step
 COLLAPSE = 10.0  # the part has given way once it is this many times softer under its loads than at the start
 GAVE_WAY = 0.8  # under loads, with fibres breaking, the part has given way once a step reaches its tooth below this share of its largest
+BELOW = 0.999  # a softening mode's later teeth are placed at this share of its onset's stress at most
+FELL = 0.5  # under moves, with fibres breaking and cracks running at a held move, it has given way once its force is below this share
 MOST_SOLVES = 4000
 
 
 @dataclass(frozen=True)
 class Energies:
     """A ply material's fracture energies per unit crack area, J/m^2: fibre tension and compression (longitudinal fracture), matrix
-    mode I and mode II (transverse fracture)."""
+    mode I and mode II (transverse fracture). With `by_mode` the two matrix energies are stated for Hashin's modes and not for the
+    crack's opening and sliding, as Abaqus's damage evolution states them: the first is matrix tension's whatever its shear, the
+    second matrix compression's."""
 
     fibre_tension: float
     fibre_compression: float
     matrix_mode_one: float
     matrix_mode_two: float
+    by_mode: bool = False
 
 
 @dataclass
@@ -89,6 +102,9 @@ class Softening:
     ultimate_factor: float | None
     stopped: str  # "gave way", "free to move", "traced", "solves"
     curve: list[tuple[float, float, float]] = field(default_factory=list)  # (factor, largest displacement m, work of the loads /factor)
+    pull: list[float] = field(default_factory=list)  # under moves, each curve point's force on the moved supports times their stated moves, J
+    step: np.ndarray | None = None  # (ne, plies, 4) the curve point each mode was first reached at, -1 where it was not
+    at_ultimate: np.ndarray | None = None  # (ne, plies, 4) each mode's damage just before the step of the ultimate load
     damage: np.ndarray | None = None  # (ne, plies, 4) each mode's damage at the ultimate load (or the last converged factor)
     onset: np.ndarray | None = None  # (ne, plies, 4) the factor each mode was first reached at, inf where it was not
     too_long: np.ndarray | None = None  # (ne, plies, 4) modes whose element was too long to soften, failed at once
@@ -174,20 +190,29 @@ def equivalent(strain: np.ndarray, stress: np.ndarray, length: np.ndarray) -> tu
     return delta, sigma, shear
 
 
-def _sections(shell: FacetShell, plies: Sequence[list[Ply]], base: np.ndarray, damage: np.ndarray) -> FacetShell:
-    """The shell with each damaged element's laminate as its plies' damage leaves it, an undamaged one its base section."""
+def _sections(shell: FacetShell, plies: Sequence[list[Ply]], base: np.ndarray, damage: np.ndarray,
+              known: dict[tuple[int, bytes], Laminate] | None = None) -> FacetShell:
+    """The shell with each damaged element's laminate as its plies' damage leaves it, an undamaged one its base section. Elements of
+    one section at one damage share a laminate, kept in `known` from solve to solve."""
     damaged = np.flatnonzero(damage.reshape(len(base), -1).max(axis=1) > 0)
+    known = {} if known is None else known
     sections = list(shell.sections)
     section_of = base.copy()
+    placed: dict[tuple[int, bytes], int] = {}
     for e in damaged:
         s = int(base[e])
-        stack = [ply.model_copy(update={"material": softened(ply.material, damage[e, k])}) if damage[e, k].any() else ply
-                 for k, ply in enumerate(plies[s])]
-        A, B, D = abd_matrices(stack)
-        A0 = abd_matrices(list(plies[s]))[0]
-        left = float(np.trace(A[:2, :2]) / max(np.trace(A0[:2, :2]), 1e-300))
-        section_of[e] = len(sections)
-        sections.append(Laminate(A=A, B=B, D=D, H=shell.sections[s].H * left))
+        key = (s, damage[e].tobytes())
+        if key not in placed:
+            if key not in known:
+                stack = [ply.model_copy(update={"material": softened(ply.material, damage[e, k])}) if damage[e, k].any() else ply
+                         for k, ply in enumerate(plies[s])]
+                A, B, D = abd_matrices(stack)
+                A0 = abd_matrices(list(plies[s]))[0]
+                left = float(np.trace(A[:2, :2]) / max(np.trace(A0[:2, :2]), 1e-300))
+                known[key] = Laminate(A=A, B=B, D=D, H=shell.sections[s].H * left)
+            placed[key] = len(sections)
+            sections.append(known[key])
+        section_of[e] = placed[key]
     return FacetShell(shell.nodes, shell.elements, section_of, tuple(sections), shell.reference)
 
 
@@ -212,11 +237,14 @@ def line_energy(d: np.ndarray, ratio: np.ndarray) -> np.ndarray:
 def soften_to_failure(shell: FacetShell, plies: Sequence[list[Ply]], energies: Sequence[Energies], held: dict[tuple[int, int], float],
                       forces: np.ndarray | None = None, pressure: np.ndarray | None = None, ties: Sequence[Tie] = (),
                       glued: Sequence[Glued] = (), stage: Callable[[str], None] | None = None,
-                      axes: Mapping[int, np.ndarray] | None = None) -> Softening:
+                      axes: Mapping[int, np.ndarray] | None = None, fell: float = FELL,
+                      across: Sequence[Sequence[float | None]] | None = None) -> Softening:
     """The loads (and the held values, a moving support's moves) raised until the part can carry no more, its plies softening by
     their fracture energies in teeth, one step at a time (see the module). `plies[s]` are section s's engine plies, bottom first,
     each with its lamina's strengths; `energies[s][k]` is ply k's material's; `axes`, the nodes held in their own
-    (`facet_shell.solve_facet`)."""
+    (`facet_shell.solve_facet`); `fell`, under moves alone, the share of its largest force the curve is followed down to once fibres
+    break and the cracks run at a held move; `across[s][k]`, ply k's transverse shear strength where its material states one
+    (`facet_damage.hashin_ratios`)."""
     base = np.asarray(shell.section_of, dtype=int)
     ne, count = shell.element_count, max(len(stack) for stack in plies)
     for s, stack in enumerate(plies):
@@ -234,6 +262,7 @@ def soften_to_failure(shell: FacetShell, plies: Sequence[list[Ply]], energies: S
         return table[which, at]
     tooth = np.zeros((ne, count, 4), dtype=int)
     onset = np.full((ne, count, 4), np.inf)
+    step = np.full((ne, count, 4), -1, dtype=int)
     delta0 = np.zeros((ne, count, 4))
     ratio = np.zeros((ne, count, 4))  # each started mode's straight line: displacement at failure over the onset's
     reach = np.ones((ne, count, 4))  # the equivalent displacement, over the onset's, at which each mode takes its next tooth
@@ -241,18 +270,23 @@ def soften_to_failure(shell: FacetShell, plies: Sequence[list[Ply]], energies: S
     too_long = np.zeros((ne, count, 4), dtype=bool)
     longest = np.full((ne, count, 4), np.inf)
     energy = np.zeros((ne, count, 4))
+    mixed = np.ones((ne, count), dtype=bool)  # matrix tension's energy is the share of mode I and mode II its normal and shear work take
     thickness = np.zeros((ne, count))
+    angle = np.zeros((ne, count))  # each ply's fibres from its element's x axis, rad
     for s, stack in enumerate(plies):
         members = np.flatnonzero(base == s)
         for k in range(len(stack)):
             e_ = energies[s][k]
             energy[members, k] = [e_.fibre_tension, e_.fibre_compression, e_.matrix_mode_one, e_.matrix_mode_two]
+            mixed[members, k] = not e_.by_mode
             thickness[members, k] = stack[k].thickness_m
+            angle[members, k] = np.radians(stack[k].angle_deg)
     out = Softening(first_factor=None, ultimate_factor=None, stopped="solves")
+    laminates: dict[tuple[int, bytes], Laminate] = {}
 
     def solve(d: np.ndarray) -> FacetSolution:
         out.solves += 1
-        return solve_facet(_sections(shell, plies, base, d), dict(held), None if forces is None else np.asarray(forces),
+        return solve_facet(_sections(shell, plies, base, d, laminates), dict(held), None if forces is None else np.asarray(forces),
                            pressure=pressure, ties=ties, glued=glued, axes=axes)
 
     def compliance(solution: FacetSolution) -> float:
@@ -280,12 +314,14 @@ def soften_to_failure(shell: FacetShell, plies: Sequence[list[Ply]], energies: S
         return out
     start = compliance(unit)
     none = np.zeros((ne, count), dtype=bool)
-    out.first_factor = float(_reach(unit, [list(stack) for stack in plies], plies, base, none, none).min())
+    out.first_factor = float(_reach(unit, [list(stack) for stack in plies], plies, base, none, none, across).min())
     if not np.isfinite(out.first_factor):
         out.stopped = "no load reaches a mode"
         out.first_factor = None
         return out
     largest, peak = 0.0, None
+    # under moves: the largest move reached, the largest force and the move it was at, and a crack of the last step still opening
+    furthest, most, at_most, ran = 0.0, 0.0, 0.0, False
     while out.solves < MOST_SOLVES:
         # a load path broken: the part is COLLAPSE times softer than at the start (under moves alone, once every crack started has
         # opened); what it carries after on the plies' residual stiffness is not a load it takes
@@ -311,7 +347,7 @@ def soften_to_failure(shell: FacetShell, plies: Sequence[list[Ply]], energies: S
                 delta, sigma, shear = equivalent(eps, sig, length[members])
                 sigma_at[members, k], delta_at[members, k], shear_at[members, k] = sigma, delta, shear
                 fresh = tooth[members, k] == 0
-                start_at = hashin_ratios(sig, ply.material.strengths)
+                start_at = hashin_ratios(sig, ply.material.strengths, None if across is None else across[s][k])
                 going = (tooth[members, k] > 0) & (tooth[members, k] < last[members, k])
                 with np.errstate(divide="ignore", invalid="ignore"):
                     next_at = np.where(delta > 0, delta0[members, k] * reach[members, k] / delta, np.inf)
@@ -326,12 +362,29 @@ def soften_to_failure(shell: FacetShell, plies: Sequence[list[Ply]], energies: S
             # dip it too as they run across a ply, but they stop where the fibres still carry the loads, so the curve goes on
             out.stopped = "gave way"
             break
+        before = compliance(unit)
+        pull = factor / before if loads_moves else 0.0  # the force on the moved supports times their stated moves
+        if loads_moves and broken and factor > furthest and not ran:
+            # broken, its running cracks opened, and the next tooth only where the supports move further than they have: the cracks
+            # left started in what unloaded are not opened by pulling its remains apart on the plies' residual stiffness
+            out.stopped = "gave way"
+            break
         # the state just before this step's teeth, at the load that reaches them
         state = scaled(unit, factor)
-        before = compliance(unit)
         out.curve.append((factor, float(np.linalg.norm(state.displacement[:, :3], axis=1).max()), before))
         out.reactions.append(state.reaction.copy())
         out.last = state
+        if loads_moves:
+            out.pull.append(pull)
+            if factor < at_most and pull < fell * most and (tooth[:, :, :2] > 0).any():
+                # fibres breaking, the curve turned back under the move of its largest force (the cracks run at a held move), and
+                # the force under `fell` of the largest: the part has given way; the rest of its fall is not followed
+                out.stopped = "gave way"
+                break
+            if pull > most:
+                most, at_most = pull, factor
+                out.at_ultimate = damage.copy()
+            furthest = max(furthest, factor)
         if factor >= largest:
             largest = factor
             peak = (damage.copy(), onset.copy(), too_long.copy(), longest.copy())
@@ -339,10 +392,23 @@ def soften_to_failure(shell: FacetShell, plies: Sequence[list[Ply]], energies: S
             stage(f"plies soften at {factor:.4g} times the loads")
         # every tooth reached within TOGETHER of the lowest is taken: a mode reached for the first time starts its softening line
         now = trigger <= factor * (1 + together)
+        # a fibre crack starts along one line across the fibres: where many elements reach the mode together (a part in one state
+        # all over) those on the line through the first, across its ply's fibres, start it, and the rest follow only as it loads
+        # them. Softening spread over them all, one behind another along the fibres, would carry on past the strength
+        starting = now & (tooth == 0)
+        starting[:, :, 2:] = False
+        if starting.any():
+            where = np.nonzero(starting)
+            lowest = int(np.argmin(trigger[starting]))
+            e0, k0 = int(where[0][lowest]), int(where[1][lowest])
+            frames = unit.frames
+            fibres = np.cos(angle[e0, k0]) * frames.rotation[e0, 0] + np.sin(angle[e0, k0]) * frames.rotation[e0, 1]
+            starting[np.abs((frames.centre - frames.centre[e0]) @ fibres) <= 0.5 * length[e0]] = False
+            now &= ~starting
         new = now & (tooth == 0)
         if new.any():
             g = energy.copy()
-            g[:, :, 2] = (1 - shear_at[:, :, 2]) * energy[:, :, 2] + shear_at[:, :, 2] * energy[:, :, 3]
+            g[:, :, 2] = np.where(mixed, (1 - shear_at[:, :, 2]) * energy[:, :, 2] + shear_at[:, :, 2] * energy[:, :, 3], energy[:, :, 2])
             d0 = delta_at[new] * trigger[new]
             s0 = sigma_at[new] * trigger[new]
             wanted = 2 * g[new] / np.maximum(s0 * d0, 1e-300)
@@ -352,11 +418,13 @@ def soften_to_failure(shell: FacetShell, plies: Sequence[list[Ply]], energies: S
             longest[new] = length[np.nonzero(new)[0]] * wanted  # the element length at which the line would snap back
             # under loads a mode first reached on a dip, as cracks run on at the load the part holds, is reached at that load
             onset[new] = trigger[new] if loads_moves else np.maximum(trigger[new], largest)
+            step[new] = len(out.curve) - 1
             reach[new] = 1.0
         at = np.zeros_like(trigger)
         at[now] = delta_at[now] * factor / np.maximum(delta0[now], 1e-300)  # where each tooth taken is, over its onset
         was = d_of(tooth)
         tooth[now] = np.where(too_long[now], last[now], tooth[now] + 1)
+        ran = bool((now & (tooth < last)).any())
         damage = d_of(tooth) * (tooth > 0)
         try:
             unit = solve(damage)
@@ -383,15 +451,18 @@ def soften_to_failure(shell: FacetShell, plies: Sequence[list[Ply]], energies: S
             step_next = d_of(following, which) - d_of(tooth[going], which)
             amplified = max(share, 1.0)  # a tooth at a held strain releases least: the part's unloading only adds to it
             wanted_reach = np.sqrt(np.maximum(target, 0.0) / np.maximum(amplified * step_next, 1e-300))
+            # a softening mode never carries its onset's stress again: where nothing unloads into it (one state all over, the
+            # share one) the energy alone would place the tooth above its strength
+            wanted_reach = np.minimum(wanted_reach, BELOW / (1.0 - d_of(tooth[going], which)))
             reach[idx] = np.maximum(wanted_reach, at[going])  # never back below where the last tooth was taken
     if out.curve:
-        if loads_moves and out.reactions:
-            forces_seen = [float(np.abs(r[:, :3]).sum()) for r in out.reactions]
-            out.ultimate_factor = out.curve[int(np.argmax(forces_seen))][0]  # the moves at the largest force
+        if loads_moves and out.pull:
+            out.ultimate_factor = out.curve[int(np.argmax(out.pull))][0]  # the moves at the largest force
         elif out.stopped in ("gave way", "free to move", "every ply failed"):
             out.ultimate_factor = largest
     if peak is not None and not loads_moves:
         damage, onset, too_long, longest = peak
+        out.at_ultimate = damage
     out.damage = damage
-    out.onset, out.too_long, out.longest = onset, too_long, longest
+    out.onset, out.too_long, out.longest, out.step = onset, too_long, longest, step
     return out

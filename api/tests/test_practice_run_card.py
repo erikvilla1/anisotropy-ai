@@ -107,6 +107,18 @@ def test_a_value_the_card_reads_at_a_place_is_read_from_the_plates_own_result():
         "the point read counts as one the setup marks, in mm, and a place with no one point does not"
 
 
+def test_a_plate_judged_by_tsai_wu_is_stated_as_a_part_with_its_interaction_term():
+    ran = {"state": "done", "message": "all values agree", "fields": {"summary": {"fpf": {"max_stress": {}, "tsai_wu": {}}}}, "explanation": None}
+    key = {"answers": ["displacement"], "setup": {"criterion": "tsai_wu", "f12_star": -0.4}}
+    raw, words = full(), " Xt = 2000 MPa, Xc = 1200 MPa, Yt = 50 MPa, Yc = 200 MPa, S = 80 MPa. Find the first ply to fail by Tsai-Wu."
+    raw["material"][0]["properties"] += [{"role": r, "value": v, "unit": "MPa", "also_value": "", "also_unit": ""}
+                                         for r, v in (("Xt", "2000"), ("Xc", "1200"), ("Yt", "50"), ("Yc", "200"), ("S", "80"))]
+    raw["asks"].append(ask("first_ply_failure", "Find the first ply to fail by Tsai-Wu", method="Tsai-Wu", criterion="tsai_wu"))
+    built = attempt_of(FULL + words, Page(ran=ran), raw, key=key).run()["built"]
+    assert built["setup"]["criterion"] == "tsai_wu" and built["setup"]["f12_star"] == -0.5, "the term the card took, not the key's"
+    assert built["marks_points"] is False
+
+
 def test_a_plate_whose_run_fails_ends_there_with_its_reason():
     record = attempt_of(FULL, Page(ran={"state": "failed", "message": "the mesh is too coarse", "fields": None, "explanation": None}), full()).run()
     assert record["job"]["state"] == "failed" and record["answers"] == [] and "the mesh is too coarse" in record["ended"]
