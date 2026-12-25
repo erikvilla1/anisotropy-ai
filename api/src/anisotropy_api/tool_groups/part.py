@@ -82,6 +82,23 @@ STEPS: tuple[Tool, ...] = (
                 'freedoms': 'with held, the freedoms held, of x, y and z (translations along the part\'s axes) and rx, ry and rz (turns '
                             'about them), such as ["z"] for out-of-plane only and ["z", "rx", "ry"] for built in but free to slide '
                             'in the plane, on a wall lying in x and y; [] for any other kind and tool'}),
+    Tool(group=GROUP, name='move', kind='changes', fits=PART, doors=PART_PLANNER, carries='move',
+         words=('Move edges a set distance along one direction, as the moving grip of a test machine or a displacement applied to an '
+                'end does ("pulled 2 mm", "displaced 0.05 in along x", "a prescribed displacement"): a support on those edges whose '
+                'translation along that direction is the distance, not zero. It takes the place of the support those edges had. A '
+                'part moved so and asked for its failure, its largest force or its force against displacement takes no force step '
+                'beside the move: a progressive step after it pulls the part by this move.'),
+         takes={'edges': 'the edge groups moved, by id (an end, or one edge of a wall\'s own outline)',
+                'walls': 'the walls whose edges in those groups are moved, or null for all of them',
+                'holds': 'how the moved edges are held beside their move: clamped when the words grip, clamp or fix them (a grip holds '
+                         'every other translation and every turn), pinned when they pin them, held when the words only move them along '
+                         'the direction or leave them free to narrow or to slide the other ways; never simply supported',
+                'freedoms': 'with held, the freedoms held: the moved axis, such as ["x"], and any other the words hold; [] for clamped '
+                            'and pinned',
+                'value': 'the distance moved as the sentence writes it',
+                'unit': 'the unit written beside it (mm, cm, m or in)',
+                'direction': 'the direction the edges move along: +x, -x, +y, -y, +z or -z; a pull on an end moves it away from the '
+                             'part, a push toward it'}),
     Tool(group=GROUP, name='force', kind='changes', fits=PART, doors=PART_PLANNER, carries='force',
          words='A force on edges, the total spread evenly along them; it takes the place of a force on the same edges along the same axis.',
          takes={'edges': 'the edge groups, by id (never a hole\'s bore)',
@@ -203,6 +220,16 @@ STEPS: tuple[Tool, ...] = (
                 'it asks the load that buckles the part and gives none, as a force step with a null value in the unit it asks. It '
                 'stands in place of the solve. The software checks the setup first.'),
          takes={}),
+    Tool(group=GROUP, name='progressive', kind='starts_run', fits=PART, doors=PART_PLANNER, carries='progressive', service='static_check',
+         words=('Follow the part\'s plies to failure one after another, past the first, when the sentence asks its ultimate or peak '
+                'load, the most it carries, its progressive failure or damage, or its load against displacement to failure. Pulled '
+                'by a move step, with no force stated: the force against the move from rest until the part has broken, the '
+                'stiffness it starts at, the first damage, the largest force and the move it is at, and each ply\'s failure in '
+                'order, on three meshes to say whether the largest force settled. With forces or pressures stated: the factor on '
+                'them at the first ply failure and at the ultimate load. The fracture energies the sentence writes are read by the '
+                'software as written, so copy them in no step; it asks for them when a pull needs them and neither the sentence '
+                'nor the library gives them. It stands in place of the solve. The software checks the setup first.'),
+         takes={}),
     Tool(group=GROUP, name='design', kind='starts_run', fits=PART, doors=PART_PLANNER, carries='design', service='layup_design',
          words=("Design the layup of the walls' regions for the loads on the part (the layup design service): the lightest symmetric, "
                 'balanced stack of the angles allowed that reaches the lowest strength ratio the sentence states, solved again until it '
@@ -230,6 +257,27 @@ STEPS: tuple[Tool, ...] = (
                               "step_length, plies_per_step, shear_modulus, adhesive_thickness and shear_strength (the adhesive's), "
                               "patch_layup and patch_overlap (an external patch's), cover_layup and cover_overlap (a flush repair's cover "
                               'plies); leave out what it does not write, and [] for any other tool'}),
+    Tool(group=GROUP, name='damage', kind='starts_run', fits=PART, doors=PART_PLANNER, carries='damage', service='repair',
+         words=('Work what a damaged part still carries, and a step patch for it (the repair service): the part is solved undamaged, with '
+                'the damage and with a stepped patch in its place, each with the load it carries and what fails first. It stands in place '
+                'of the solve. Plan it when the sentence asks how much load the part can still carry, keeps or loses with damage in a '
+                'wall, asks for a step patch or a repair and leaves its sizes to the software, wants the part undamaged, damaged and '
+                'repaired side by side, or changes the damage or the patch of the damaged part shown as damaged. The load is a force or '
+                'pressure step before it, with a null value where the sentence asks the load and gives none. The software checks the '
+                'setup first, suggests every size of the patch the sentence does not write, and asks only for where the damage is, how '
+                'wide and how deep.'),
+         takes={'walls': 'the one wall the damage is in, by id, as the sentence names it, or null when it names none',
+                'edges': 'when the sentence places the damage by how far it is from ends or edges, the edge group each distance is measured '
+                         'from, in the order the distances are written; when the damage is at a hole the wall already has, that '
+                         "hole's group; null otherwise",
+                'side': 'side_a or side_b when the sentence says which side the damage is on or the patch is cut from; null when it says none',
+                'quantities': 'each value the sentence writes of the damage and of the patch, by what it is, copied exactly as written with '
+                              'its unit: damage (how wide the damage or the hole is), at (where its middle is: its coordinates, the words '
+                              'for the middle of the wall, or the distances from ends or edges, all of them in one copy), depth (how deep '
+                              'it goes, such as "through the thickness", "4 plies deep" or "1 mm deep"), steps (how many), step_length, '
+                              'plies_per_step, patch_width (how wide the whole patch is), adhesive_name, shear_modulus, adhesive_thickness '
+                              "and shear_strength (the adhesive's), cover_layup and cover_overlap (cover plies over the patch); leave out "
+                              'what it does not write, never a size of your own, and [] when it writes none'}),
     Tool(group=GROUP, name='answer', kind='reads', fits=PART, doors=PART_PLANNER, carries='answer',
          words="Answer a question about the result of the solve, from the result's own values, after it.",
          takes={'question': "the engineer's question about the result, in one short sentence"}),

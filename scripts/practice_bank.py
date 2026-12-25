@@ -616,8 +616,10 @@ def build_faults(got: dict[str, Any], key: dict[str, Any], answers: list[str] | 
     """The model built against the key's, on the way of laying the parts and the key's setup (its own, or one its `same_as` names as
     the same problem) that leave fewest differences: `got` and `key` each hold `map`, `setup` and, for a drawn part, `part` (the
     description); `got` also `solve`, the plan's solve step (mesh_study, sweep); `key` also `same_as`, those other setups with their
-    places named. Where `answers` leave the loads' size free (`size_is_free`), the loads are compared in proportion. The way chosen is
-    returned, for the report to read the failing ply on the key's numbering.
+    places named. Where `answers` leave the loads' size free (`size_is_free`), the loads are compared in proportion. A page that marks
+    no points on its model (`got` `marks_points` false) is held to the points it did read a value at: one the key has not is a fault,
+    and a key's point it did not read is none, since the report holds the value given to the key's. The way chosen is returned, for
+    the report to read the failing ply on the key's numbering.
 
     Whether a simply supported edge can turn along its own line is a choice engineers make both ways, and the answers are held to the
     key's numbers either way, so either is the key's model; with `exact` it is compared as the solve holds it, to tell the two apart."""
@@ -637,7 +639,10 @@ def build_faults(got: dict[str, Any], key: dict[str, Any], answers: list[str] | 
         drawn = part_faults(got.get("part"), key["part"], lay) if key.get("part") is not None else []
         for bending, want in wants:
             for tilt in tilts:
-                faults = drawn + reading_faults(model_reading(got["map"], got["setup"], lay, key["map"], bending, tilt), want, proportional)
+                read = model_reading(got["map"], got["setup"], lay, key["map"], bending, tilt)
+                if not got.get("marks_points", True) and all(any(_distance(p, q) <= want["reach"] for q in want["probes"]) for p in read["probes"]):
+                    read["probes"] = want["probes"]
+                faults = drawn + reading_faults(read, want, proportional)
                 if best is None or len(faults) < len(best[0]):
                     best = (faults, lay)
     faults, lay = best

@@ -15,6 +15,7 @@ import type { RepairWorked } from "./repair-card";
 import { refusedWords, solvedLine, solveWords } from "./part-page";
 import { designedLine, designRefusedWords, designWords } from "./part-design";
 import { repairedLine, repairRefusedWords, repairWords, type PartRepairJob } from "./part-repair";
+import { damagedLine, damageRefusedWords, damageWords, NO_WORDS, type DamageSaid, type PartDamageJob } from "./part-damage";
 import type { JointTable } from "./joint";
 import type { JointWorked } from "./joint-card";
 import type { JointCompared } from "./joint-compare";
@@ -24,10 +25,10 @@ import { answerWords, FE_STOPPED, feProgress, feWords, type WingAnswer, type Win
 export type PlannedKind = "wing" | "repair" | "part" | "joint";
 /** The steps the page reports, by kind: on a wing its check as the job ends, and each answer; on a repair its plies' run, the page's own job,
  * as it starts and as it ends (ADR-0144 amendment 8), and each answer; on a bonded joint each answer and its check as it ends; on a part its
- * solve, its layup's design or a repair on one of its walls, the page's own run, as it starts with its job and as it ends (ADR-0171,
+ * solve, its layup's design, a repair on one of its walls or a damaged part (ADR-0237), the page's own run, as it starts with its job and as it ends (ADR-0171,
  * ADR-0172, amendments 2 and 3), and each answer. */
 export const REPORTED: Record<PlannedKind, ReadonlySet<string>> = {
-  wing: new Set(["check", "answer"]), repair: new Set(["plies", "answer"]), part: new Set(["solve", "design", "repair", "answer"]), joint: new Set(["answer", "compare", "cases", "check"]),
+  wing: new Set(["check", "answer"]), repair: new Set(["plies", "answer"]), part: new Set(["solve", "design", "repair", "damage", "answer"]), joint: new Set(["answer", "compare", "cases", "check"]),
 };
 /** A bonded joint's check of its hand answer by the solid model (ADR-0231 amendment 4), the page's own run of about a minute, and its
  * comparison at several values of one input (ADR-0184 amendment 32) or several joints side by side (ADR-0238), of a moment: each started on the joint the plan left and kept with
@@ -35,9 +36,9 @@ export const REPORTED: Record<PlannedKind, ReadonlySet<string>> = {
  * for it, and one that fails stops no other step. */
 export const JOINT_PAGE_RUNS: ReadonlySet<string> = new Set(["check", "compare", "cases"]);
 const NO_TOOLS: ReadonlySet<string> = new Set();
-/** A part's own runs, the page's to start and follow: its solve, its layup's design (ADR-0173) or a repair on one of its walls (slice 6),
- * which a plan holds in place of a solve. */
-export const PART_RUNS: ReadonlySet<string> = new Set(["solve", "design", "repair"]);
+/** A part's own runs, the page's to start and follow: its solve, its layup's design (ADR-0173), a repair on one of its walls (slice 6) or
+ * the part damaged and repaired (ADR-0237), which a plan holds in place of a solve. */
+export const PART_RUNS: ReadonlySet<string> = new Set(["solve", "design", "repair", "damage"]);
 /** A repair plan's plies' run: a job of minutes the page starts on the repair the plan left, and follows, as a part's runs. */
 export const REPAIR_PAGE_RUNS: ReadonlySet<string> = new Set(["plies"]);
 const ENDED = new Set<StepState>(["done", "failed", "skipped"]);
@@ -78,6 +79,10 @@ export type KindProgress = {
   /** a repair on a part's wall as last read, once the page started it, and the words of one it could not start (ADR-0172 amendment 3) */
   repair?: PartRepairJob | null;
   repairProblem?: string | null;
+  /** a damaged part as last read, once the page started it, the words of one it could not start, and how its ask wrote its loads (ADR-0237) */
+  damage?: PartDamageJob | null;
+  damageProblem?: string | null;
+  damageSaid?: DamageSaid;
   /** the part's map, for a design's and a repair's words: its walls by what they are */
   map?: PartMap | null;
   /** a repair plan's plies' run as last read, once the page started it, and the words of one it could not start (ADR-0144 amendment 8);
@@ -113,6 +118,9 @@ export type KindFlow = {
   /** a repair on a part's wall the page started for the plan, as last read, or the words of one it could not start (ADR-0172 amendment 3) */
   repair?: PartRepairJob | null;
   repairProblem?: string | null;
+  /** a damaged part the page started for the plan, as last read, or the words of one it could not start (ADR-0237) */
+  damage?: PartDamageJob | null;
+  damageProblem?: string | null;
   /** a repair plan's plies' run the page started for the plan, as last read, or the words of one it could not start (ADR-0144 amendment 8) */
   plies?: RepairPliesJob | null;
   pliesProblem?: string | null;
@@ -167,6 +175,15 @@ export function kindViews(plan: Plan, p: KindProgress): StepView[] {
       else if (job.state === "done" && job.result) { state = "done"; note = repairedLine(job.result, p.map ?? null); }
       else if (job.state === "done") { state = "failed"; note = "The repair ended, but its answer could not be read. Approve the plan again to work it again."; }
       else { state = "failed"; note = repairRefusedWords(job); }
+    } else if (p.approved && !ENDED.has(step.state) && step.tool === "damage" && p.damage !== undefined) {
+      const job = p.damage;
+      if (stopped) { state = "skipped"; note = null; }
+      else if (p.damageProblem) { state = "failed"; note = p.damageProblem; }
+      else if (!job) { state = "planned"; note = null; }
+      else if (job.state === "queued" || job.state === "running") { state = "running"; note = damageWords(job); }
+      else if (job.state === "done" && job.result) { state = "done"; note = damagedLine(job.result, p.map ?? null, p.damageSaid ?? NO_WORDS); }
+      else if (job.state === "done") { state = "failed"; note = "The run ended, but its answer could not be read. Approve the plan again to solve it again."; }
+      else { state = "failed"; note = damageRefusedWords(job); }
     } else if (p.approved && !ENDED.has(step.state) && step.tool === "plies" && p.plies !== undefined) {
       const job = p.plies;
       if (stopped) { state = "skipped"; note = null; }

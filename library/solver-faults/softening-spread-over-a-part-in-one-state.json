@@ -1,0 +1,12 @@
+{
+  "schema": "anisotropy.solver-fault.v1",
+  "id": "softening-spread-over-a-part-in-one-state",
+  "found": "2026-12-25",
+  "what": "A progressive failure analysis whose plies soften by their fracture energies (the crack band) read the ultimate load high where the part was in one state over many elements and the elements were short: the softening spread over all of them instead of gathering into one crack. The ply discount was not affected.",
+  "touches": {
+    "analysis": [
+      "progressive"
+    ]
+  },
+  "record": "ADR-0205 amendment 2"
+}

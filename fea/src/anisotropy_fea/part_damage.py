@@ -7,21 +7,30 @@ stopped, the failures between them (the factor, the walls, the ply counted from 
 how many elements and where the first lies, and whether the failure spread at a constant load), and the largest displacement at
 each factor. Its check "ultimate load" passes where the ultimate factor is more than one.
 
+With no load and a support that moves its edges (amendment 3) the moves are raised instead, by the crack band alone: the part is
+pulled or pushed by its supports until it has broken. The factors are then on the stated moves, and `progressive` holds `raised`
+"moves" and `moved`: for each moved support the direction it moves along, the force it puts on the part along it against its move
+(from nothing, through the largest force, down to where the part has broken), the stiffness it starts at, the first ply failure
+and the largest force with the move it is at; `stages`, each mode of each ply angle where it first begins, in the order they
+begin, with the largest force among them; and `first_fibre_failure`.
+
 The ultimate load of a ply discount depends on the mesh where the failure starts at a peak of stress (a hole's edge, a point
 force, a held edge's end): the answer says so, and a mesh study settles it.
 """
 
 from __future__ import annotations
 
+import math
 import time
 from collections.abc import Callable
 
 import numpy as np
 
 from .facet_damage import COLLAPSE, DISCOUNT, MODES, progressive_failure
-from .facet_softening import Energies, Softening, soften_to_failure
+from .facet_softening import FELL, Energies, Softening, soften_to_failure
 from .mesh import KernelError
 from .part_shell import our_holds, our_loads, our_shell, solve_model_kept, solve_refusal
+from .part_setup import PUBLISHED_ENERGIES
 from .part_solve import MM, PartModel, PartSolveRefused, Setup, Solved, _mm_point, _round
 
 MOST_EVENTS = 60  # failures the answer lists, the first ones; the rest are counted
@@ -38,15 +47,6 @@ STOPPED_WORDS = {
     "gave way": "the loads could rise no further: the plies softened until the part gave way",
     "no load reaches a mode": "no load brings any ply to a failure mode",
 }
-# Fracture energies a library material's plies take where the setup states none, each with its source (J/m^2: fibre tension and
-# compression, matrix mode I and mode II), measured on the material itself.
-PUBLISHED_ENERGIES = {
-    "im7-8552": ((81.5e3, 106.3e3, 277.4, 787.9),
-                 "Camanho, Maimí and Dávila (2007), Prediction of size effects in notched laminates using continuum damage mechanics, "
-                 "Composites Science and Technology 67, Tables 3 and 5 (G1+, G1-, G2+ and G6 measured on IM7/8552)"),
-}
-
-
 def solve_progressive(model: PartModel, stated: Setup, part_map: dict, stage: Callable[[str], None], began: float) -> Solved:
     """The part's answer to its loads on our shell, then its plies followed to failure as the loads rise (see the module): the stages
     `solve` and `read` of `part_solve.solve`."""
@@ -54,24 +54,34 @@ def solve_progressive(model: PartModel, stated: Setup, part_map: dict, stage: Ca
     solving = time.perf_counter()
     ours = our_shell(model, stated)
     loads = our_loads(model, stated, ours)
-    _, held, axes = our_holds(model, stated, ours)
+    owned, held, axes = our_holds(model, stated, ours)
+    moved = [support for support in stated.supports if support.moves_m is not None]
+    pulled = bool(moved) and not stated.loads  # no load: the moves of the supports are raised (amendment 3)
+    if pulled and stated.law != "crack band":
+        raise PartSolveRefused("A part pulled to failure by a moving support is followed with its plies softened by their fracture "
+                               "energies: state \"law\": \"crack band\"")
     if stated.law == "crack band":  # every ply softened by its fracture energies (ADR-0205 amendment 1)
         energies, used, lacking = energies_of(stated)
         if lacking:
             raise PartSolveRefused(f"The crack band softens each ply by its fracture energies, and none are known for {', '.join(lacking)}: "
                                    "state them in the setup's fracture_energies, or ask for the ply discount")
         try:
-            found = soften_to_failure(ours.shell, ours.plies, energies, held, loads.forces, pressure=loads.pressure, ties=model.ties,
-                                      glued=model.glued, stage=stage, axes=axes)
+            found = soften_to_failure(ours.shell, ours.plies, energies, held, None if pulled else loads.forces,
+                                      pressure=None if pulled else loads.pressure, ties=model.ties, glued=model.glued, stage=stage,
+                                      axes=axes)
         except KernelError as exc:
             raise solve_refusal(exc) from exc
         answer = solved.answer
         answer["analysis"] = "progressive"
-        answer["progressive"] = crack_band_answer(found, model, stated, ours.shell, used)
+        answer["progressive"] = crack_band_answer(found, model, stated, ours.shell, used,
+                                                  pulls_of(found, moved, owned) if pulled else None)
         said = answer["progressive"]
-        answer["checks"].append(ultimate_check(found.ultimate_factor, found.stopped, said["ultimate_settled"], found.first_factor,
-                                               said["element_needed_mm"], law="crack band",
-                                               high_percent=said["may_read_high_measured_percent"]))
+        if pulled:
+            answer["checks"].append(pulled_check(said))
+        else:
+            answer["checks"].append(ultimate_check(found.ultimate_factor, found.stopped, said["ultimate_settled"], found.first_factor,
+                                                   said["element_needed_mm"], law="crack band",
+                                                   high_percent=said["may_read_high_measured_percent"]))
         answer["solver"]["seconds"] = round(answer["solver"]["seconds"] + time.perf_counter() - solving, 3)
         answer["seconds"] = round(time.perf_counter() - began, 3)
         return solved
@@ -191,28 +201,45 @@ def energies_of(stated: Setup) -> tuple[list[list[Energies]], list[dict], list[s
     return per_section, list(used.values()), sorted(lacking)
 
 
-def crack_band_answer(found: Softening, model: PartModel, stated: Setup, shell, used: list[dict]) -> dict:
-    """The answer's `progressive` for plies softened by their fracture energies (ADR-0205 amendment 1)."""
+def crack_band_answer(found: Softening, model: PartModel, stated: Setup, shell, used: list[dict],
+                      pulls: list[dict] | None = None, from_bottom: bool = False) -> dict:
+    """The answer's `progressive` for plies softened by their fracture energies (ADR-0205 amendment 1); `pulls`, where the moves of
+    the supports were raised and not the loads, each moved support's `pulls_of` (amendment 3). `from_bottom`, where each region
+    lists its plies bottom first and numbers them so, as a model read from a file does (`imported_pull`), and not from side A."""
     centre = shell.nodes[shell.elements].mean(axis=1)
     base = np.asarray(shell.section_of, dtype=int)
     ultimate, first = found.ultimate_factor, found.first_factor
     onset = found.onset if found.onset is not None else np.zeros((0, 0, 4))
     reached = np.isfinite(onset) & (onset <= (ultimate if ultimate is not None else np.inf) * (1 + 1e-9))
+    began = found.step if found.step is not None else np.full(onset.shape, -1)
+    top = int(np.argmax(found.pull)) if pulls is not None and found.pull else None  # the curve point of the largest force
+    if pulls is not None:
+        # a part pulled by its supports is followed past its largest force, where its move may turn back: a mode is reached by the
+        # curve point it began at, not by its factor, and what began after the largest force is listed too, marked so
+        listed = began >= 0
+        reached = listed & (began <= (top if top is not None else -1))
+    else:
+        listed = reached
     events = []
     for s, region in enumerate(stated.regions):
         members = np.flatnonzero(base == s)
         for k in range(len(region.plies)):
             for m, mode in enumerate(MODES):
-                rows = members[reached[members, k, m]] if members.size else members
+                rows = members[listed[members, k, m]] if members.size else members
                 if not rows.size:
                     continue
-                order = rows[np.argsort(onset[rows, k, m])]
+                order = rows[np.lexsort((onset[rows, k, m], began[rows, k, m]))] if pulls is not None else \
+                    rows[np.argsort(onset[rows, k, m])]
                 damage = found.damage[rows, k, m] if found.damage is not None else np.zeros(rows.size)
-                events.append({"factor": _round(float(onset[order[0], k, m])), "walls": sorted({str(w) for w in model.wall_of[rows]}),
-                               "ply": len(region.plies) - k, "angle_degrees": region.plies[len(region.plies) - 1 - k].angle_deg,
-                               "mode": mode, "elements": int(rows.size), "softened_through": int((damage >= 0.99).sum()),
-                               "at_mm": _mm_point(centre[order[0]])})
-    events.sort(key=lambda e: e["factor"])
+                event = {"factor": _round(float(onset[order[0], k, m])), "walls": sorted({str(w) for w in model.wall_of[rows]}),
+                         "ply": k + 1 if from_bottom else len(region.plies) - k,
+                         "angle_degrees": region.plies[k if from_bottom else len(region.plies) - 1 - k].angle_deg,
+                         "mode": mode, "elements": int(rows.size), "softened_through": int((damage >= 0.99).sum()),
+                         "at_mm": _mm_point(centre[order[0]])}
+                if pulls is not None:
+                    event.update(_at_point(pulls[0], int(began[order[0], k, m]), top))
+                events.append(event)
+    events.sort(key=(lambda e: (e["curve_point"], e["factor"])) if pulls is not None else (lambda e: e["factor"]))
     # an element longer than its ply can soften in fails at once, as a ply discount: that hangs on the mesh only where the failure
     # stops short of its whole wall section (as F7a's settled rule): one state all over a section is the same on any mesh
     too_long = found.too_long if found.too_long is not None else np.zeros_like(reached)
@@ -232,8 +259,11 @@ def crack_band_answer(found: Softening, model: PartModel, stated: Setup, shell, 
     coarse = ultimate is not None and bool(gathered.any())
     mesh_settled = ultimate is not None and not short.any()
     settled = mesh_settled and not coarse
-    return {
+    if pulls is not None and found.stopped == "solves":
+        settled = mesh_settled = False  # the force had not fallen when the solves ran out: what is largest so far is no ultimate
+    out = {
         "law": "crack band",
+        "raised": "loads" if pulls is None else "moves",
         "first_failure_factor": None if first is None else _round(first),
         "ultimate_factor": None if ultimate is None else _round(ultimate),
         "ultimate_settled": settled,
@@ -248,8 +278,173 @@ def crack_band_answer(found: Softening, model: PartModel, stated: Setup, shell, 
         "curve": [{"factor": _round(f), "largest_displacement_mm": _round(u / MM)} for f, u, _ in found.curve],
         "energy_cracks_took_j": _round(found.dissipated),
         "solves": found.solves,
-        "says": crack_band_words(first, ultimate, found.stopped, events, mesh_settled, needed, coarse),
     }
+    if pulls is None:
+        out["says"] = crack_band_words(first, ultimate, found.stopped, events, mesh_settled, needed, coarse)
+        return out
+    fibre = next((e for e in events if e["mode"] in MODES[:2]), None)
+    fell = bool(found.pull) and found.pull[-1] < FELL * max(found.pull)
+    out.update({
+        "moved": [{key: value for key, value in pull.items() if key != "forces"} for pull in pulls],
+        "stages": stages_of(events, pulls[0], top),
+        "first_fibre_failure": None if fibre is None else {key: fibre[key] for key in (
+            "factor", "move_mm", "force_n", "when", "ply", "angle_degrees", "mode", "walls", "at_mm")},
+        "followed_down_to": FELL,
+        "force_fell": fell,
+    })
+    out["says"] = pulled_words(out, mesh_settled, needed, coarse)
+    return out
+
+
+def pulls_of(found: Softening, moved: list, owned: dict[str, np.ndarray]) -> list[dict]:
+    """Each moved support's pull as its moves are raised (amendment 3): the direction it moves along, its stated move, and at each
+    point of the curve the force it puts on the part along that direction (N; positive where it does work on the part), with the
+    stiffness the part starts at, the first ply failure and the largest force. The first point is the part at rest."""
+    first = found.first_factor
+    top = int(np.argmax(found.pull)) if found.pull else None
+    out = []
+    for support in moved:
+        move = np.asarray(support.moves_m, dtype=float)
+        stated = float(np.linalg.norm(move))
+        along = move / stated
+        nodes = owned[support.id]
+        forces = [float((reaction[nodes, :3] @ along).sum()) for reaction in found.reactions]
+        factors = [point[0] for point in found.curve]
+        stiffness = forces[0] / (factors[0] * stated) if forces else None  # N/m: the part is linear up to its first tooth
+        out.append({
+            "support": support.id,
+            "along": [_round(float(v)) for v in along],
+            "stated_move_mm": _round(stated / MM),
+            "start_stiffness_n_per_mm": None if stiffness is None else _round(stiffness * MM),
+            "first_failure": None if first is None or stiffness is None else {
+                "move_mm": _round(first * stated / MM), "force_n": _round(stiffness * first * stated)},
+            "largest_force_n": None if top is None else _round(forces[top]),
+            "at_move_mm": None if top is None else _round(factors[top] * stated / MM),
+            "curve": [{"move_mm": 0.0, "force_n": 0.0}] + [{"move_mm": _round(f * stated / MM), "force_n": _round(force)}
+                                                         for f, force in zip(factors, forces, strict=True)],
+            "forces": forces,
+        })
+    return out
+
+
+def _at_point(pull: dict, point: int, top: int | None) -> dict:
+    """Where on the first moved support's curve a mode began: the curve point, its move and force, and whether that is before, at
+    or after the largest force."""
+    here = pull["curve"][point + 1]  # the curve's first point is the part at rest
+    when = "before" if top is None or point < top else "at" if point == top else "after"
+    return {"curve_point": point + 1, "move_mm": here["move_mm"], "force_n": here["force_n"], "when": when}
+
+
+def stages_of(events: list[dict], pull: dict, top: int | None) -> list[dict]:
+    """The pull's stages in the order they come: each mode of each ply angle where it first begins, and the largest force among
+    them, each with the first moved support's move and force there. What begins at the largest force is what ends its rise."""
+    stages, seen, placed = [], set(), top is None
+    for event in events:
+        key = (event["angle_degrees"], event["mode"])
+        if key in seen:
+            continue
+        seen.add(key)
+        if not placed and event["when"] != "before":
+            stages.append({"what": "the largest force", "move_mm": pull["at_move_mm"], "force_n": pull["largest_force_n"],
+                           "when": "at"})
+            placed = True
+        stages.append({"what": f"{event['mode']} begins in the {event['angle_degrees']:g} degree plies", "move_mm": event["move_mm"],
+                       "force_n": event["force_n"], "when": event["when"]})
+    if not placed:
+        stages.append({"what": "the largest force", "move_mm": pull["at_move_mm"], "force_n": pull["largest_force_n"], "when": "at"})
+    return stages
+
+
+PULLED_STOPPED_WORDS = {
+    "traced": "every crack that began has opened and the part is in two: its curve was followed to the end",
+    "solves": "it stopped after its most solves before the force had fallen, so the largest force is at least this",
+    "free to move": "the part came free to move: its softened plies left nothing holding it",
+    "every ply failed": "every ply had failed",
+}
+
+
+def pulled_words(found: dict, settled: bool, needed: float | None, coarse: bool, study: str | None = None) -> str:
+    """A part pulled by its supports, in a few sentences: its stiffness, the first ply failure, the largest force and how it broke;
+    `study`, what the study of its meshes says of the largest force (`part_settle.pull_study`), in place of the one mesh's words."""
+    pull = found["moved"][0]
+    if found["first_failure_factor"] is None or pull["largest_force_n"] is None:
+        return "No ply reached a failure mode: " + STOPPED_WORDS.get(found["stopped"], found["stopped"]) + "."
+    others = len(found["moved"]) - 1
+    said = (f"The moves of {pull['support']}" + (f" and {others} more" if others else "") + " are raised until the part has broken; "
+            f"the forces are {pull['support']}'s on the part along its move. The part starts at a stiffness of "
+            f"{_figures(pull['start_stiffness_n_per_mm'])} N/mm. The first ply failure, by Hashin at the worst point of a ply, is at a move "
+            f"of {_figures(pull['first_failure']['move_mm'])} mm, {_figures(pull['first_failure']['force_n'])} N. ")
+    head = found["events"][0] if found["events"] else None
+    if head:
+        said += (f"The plies begin to soften where an element's middle reaches a mode, first at {_figures(head['move_mm'])} mm, by "
+                 f"{head['mode']} in ply {head['ply']} ({head['angle_degrees']:g} degrees) of {', '.join(head['walls'])}. ")
+    said += f"The force is largest at {_figures(pull['largest_force_n'])} N, at a move of {_figures(pull['at_move_mm'])} mm"
+    ends = [stage["what"] for stage in found["stages"] if stage["when"] == "at" and stage["what"] != "the largest force"]
+    if ends:
+        said += f", where {_and_words(ends)}"
+    fibre = found["first_fibre_failure"]
+    if fibre is not None and fibre["when"] == "before":
+        said += (f"; the first fibres had broken at {_figures(fibre['move_mm'])} mm, {_figures(fibre['force_n'])} N, in the "
+                 f"{fibre['angle_degrees']:g} degree plies, and the part carried more as the break spread")
+    said += ". "
+    if found["stopped"] == "gave way":
+        said += (f"Past it the force fell under {FELL:g} of its largest with fibres breaking: the part has broken, and the rest of its "
+                 "fall is not followed." if found["force_fell"] else
+                 "Past it the part has broken: its cracks have opened, and pulling its remains further apart is not followed.")
+    else:
+        said += f"Past it {PULLED_STOPPED_WORDS.get(found['stopped'], found['stopped'])}."
+    if found["stopped"] == "solves":
+        return said
+    teeth = (f" The matrix cracks soften in coarse steps, which may read the largest force high by a few per cent "
+             f"({round(100 * MATRIX_TEETH_HIGH)} % on the one panel measured) whatever the mesh, so it is not settled." if coarse else "")
+    if study is not None and settled:
+        return said + f" {study[0].upper()}{study[1:]}." + teeth
+    if settled:
+        return said + (" Each crack takes its fracture energy whatever the element's size, so the largest force does not hang on the "
+                       "mesh as a ply discount's does; a finer mesh still refines it.") + teeth
+    return said + (f" Some elements are longer than their ply can soften in, so they failed at once, as a ply discount: the largest "
+                   f"force is not settled until the elements there are at most {needed:.3g} mm.") + teeth \
+        + ("" if study is None else f" {study[0].upper()}{study[1:]}.")
+
+
+def _and_words(words: list[str]) -> str:
+    return words[0] if len(words) == 1 else ", ".join(words[:-1]) + " and " + words[-1]
+
+
+def _figures(value: float, figures: int = 4) -> str:
+    """A number in words at so many figures, never as a power of ten: 36,590 and 0.6922."""
+    if not value:
+        return "0"
+    rounded = float(f"{value:.{figures}g}")
+    places = max(0, figures - 1 - math.floor(math.log10(abs(rounded))))
+    said = f"{rounded:,.{places}f}"
+    return said.rstrip("0").rstrip(".") if "." in said else said
+
+
+def pulled_check(found: dict) -> dict:
+    """The result's own check of a pull's largest force: passed where the curve was followed past it (the force fell, or the part
+    came apart), so the largest force is the part's and not only the largest so far; `settled` as the crack band's."""
+    pull = found["moved"][0]
+    if found["first_failure_factor"] is None or pull["largest_force_n"] is None:
+        return {"name": "ultimate load", "passed": True, "factor": None, "settled": False,
+                "says": "no ply failed: " + STOPPED_WORDS.get(found["stopped"], found["stopped"])}
+    force, move, stated = pull["largest_force_n"], pull["at_move_mm"], pull["stated_move_mm"]
+    if found["stopped"] == "solves":
+        return {"name": "ultimate load", "passed": False, "factor": found["ultimate_factor"], "settled": False,
+                "says": f"the largest force was not reached: {PULLED_STOPPED_WORDS['solves']} ({_figures(force)} N at {_figures(move)} mm)"}
+    says = (f"the part carries at most {_figures(force)} N on {pull['support']}, at a move of {_figures(move)} mm "
+            f"({'past' if move > stated else 'within'} the {_figures(stated)} mm stated), by its plies softened by their fracture energies")
+    if not found["ultimate_settled"]:
+        why = []
+        if found["element_needed_mm"]:
+            why.append("some elements where the failure gathers are longer than their plies can soften in, so they failed at once; "
+                       f"it needs elements of at most {found['element_needed_mm']:.3g} mm there")
+        if found["may_read_high_measured_percent"]:
+            why.append("the matrix cracks soften in coarse steps, which may read it high by a few per cent whatever the mesh "
+                       f"({found['may_read_high_measured_percent']:g} % measured on one panel, not a limit)")
+        says += "; the largest force is not settled: " + "; and ".join(why or ["the failure gathers into some elements"])
+    return {"name": "ultimate load", "passed": True, "factor": found["ultimate_factor"], "settled": found["ultimate_settled"],
+            "says": says}
 
 
 def crack_band_words(first: float | None, ultimate: float | None, stopped: str, events: list[dict], settled: bool,

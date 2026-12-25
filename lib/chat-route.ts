@@ -1,4 +1,5 @@
 import { aboutAsked, cadValueEdit, type AboutTopic } from "./chat-about";
+import { asksOfPull } from "./part-progressive";
 import { asksFailure, namesCriterion } from "./result-failure";
 import { summaryAsked, type SummaryQuantity } from "./result-summary";
 import { asksElement, readFollowUp, readResultQuestion, type ResultQuestion } from "./result-question";
@@ -52,7 +53,7 @@ const CHECK = /^\s*(?:check|chek|chekc|cehck|chcek|chck|chk|check\s+setup|check\
 
 /** Every route a message can take, in the order `routeMessage` tries them. A new route is a new way of answering, and the question banks
  * must ask at least one question that takes it (`tests/assistant-questions.test.ts`). */
-export const ROUTES = ["start-over", "model-file", "term", "about", "followed", "plan", "trust", "working", "why", "why-none", "suggest", "place", "summary", "value", "failure", "element", "follow-up", "read-only",
+export const ROUTES = ["start-over", "model-file", "term", "about", "pull", "followed", "plan", "trust", "working", "why", "why-none", "suggest", "place", "summary", "value", "failure", "element", "follow-up", "read-only",
   "ready", "plate-edit", "setup-fixed", "run", "check", "full-form", "section", "name", "general", "model", "unread", "patterns"] as const;
 export type RouteName = (typeof ROUTES)[number];
 /** What the coupon chat opens when asked for by name (ADR-0124): another section, or the wing's page under FEA (ADR-0118 amendment 1). */
@@ -63,6 +64,7 @@ export type ChatRoute =
   | { route: "model-file"; program: ModelProgram | null } // the model as a file for the engineer's own program, by the same buttons as the menu (ADR-0129)
   | { route: "term"; term: TermQuestion } // what an Abaqus word means, or this model's boundary conditions and loads (ADR-0110)
   | { route: "about"; topic: AboutTopic } // who the assistant is, the units, what is offered: fixed words (ADR-0121 amendment 2)
+  | { route: "pull" } // an imported model followed to failure is on the page: its largest force, its curve, the order its plies fail in and the stiffness it starts at are the pull's (ADR-0105 amendment 2)
   // a change and a run or an answer asked in one sentence, planned by the API into steps the engineer approves once (ADR-0144); `reply`
   // when it answers the plan's own question, and is planned again with the sentence it answers
   /** `test`: on a blank coupon, the test the statement names, which the page sets before the plan is made (ADR-0144 amendment 11) */
@@ -101,6 +103,9 @@ export type ChatState = {
   form: StudioForm;
   /** An imported model or a past run has the stage. */
   readOnly: boolean;
+  /** The imported model on the stage was followed to failure (ADR-0105 amendment 2); `stiffness`, whether its pull has a stiffness it
+   * starts at to say. */
+  pull?: { stiffness: boolean } | null;
   /** Results are on the page. */
   results: boolean;
   /** The results carry a fact sheet (`explanation.facts`), which a question of why is answered from. */
@@ -295,6 +300,10 @@ export function routeMessage(typed: string, s: ChatState): ChatRoute {
   const whole = statesSetup(text, s.form, s.results) && asksStatement(text);
   const topic = whole ? null : aboutAsked(text, s.readOnly, stepControlShown(s.form, s.api));
   if (topic) return { route: "about", topic };
+  // an imported model followed to failure: what it carries at most, its curve, the order of failure and the stiffness it starts at are
+  // the pull's to say. The fields beside it are its first solve, at the whole move with no ply failed, whose reaction is no largest
+  // force (ADR-0105 amendment 2); every other question of a value is still the fields'
+  if (s.pull && asksOfPull(text, { stiffness: s.pull.stiffness ? "" : null }) && !asksWhy(text) && !namesCriterion(text)) return { route: "pull" };
   // the Analysis step's switch ("turn on nonlinear geometry", "make it linear", "is nlgeom on?"): set at once by the page, and a question
   // of it changes nothing (ADR-0142). An imported model's step is the file's and a past run's is as it was solved, so neither is read here
   const followed = s.readOnly ? null : followedAsked(text, isQuestion(text), s.results && followsShape(s.form));

@@ -48,6 +48,15 @@ With `--references` it writes what the part's chat is answered from for a questi
 cover (part-references.json). It needs no STEP file; `--api` names another address of the API.
 
     python scripts/make-part-page-fixtures.py --references --api http://127.0.0.1:8783
+
+With `--damage` it writes a damaged part (ADR-0237): the skin panel with its damage as the plan's approval left it
+(tests/fixtures/planner/part-approve-damage.json), solved undamaged, damaged and with a step patch as the page polls it, with the values
+by element of the damaged and the repaired state as GET /v1/part-damages/{id}/field answers them (part-damage.json); and a plate stated
+in inches with the damage right through it and nothing said of the patch, its answer alone (part-damage-inches.json).
+
+plate-surface.step is one flat face, 609.6 by 406.4 mm, its corner at the origin.
+
+    python scripts/make-part-page-fixtures.py <folder with skin-panel-surface.step and plate-surface.step> --damage
 """
 import base64
 import json
@@ -200,6 +209,55 @@ def drawn() -> None:
           sorted(answer["features"]), {h["id"]: h.get("diameter_mm") for h in again["map"]["walls"][0]["holes"]})
 
 
+def damage(folder: Path) -> None:
+    """The skin panel damaged and patched as the plan's approval left it, and a plate in inches: each run as the page polls it."""
+    name = "skin-panel-surface"
+    step = base64.b64encode((folder / f"{name}.step").read_bytes()).decode()
+    _, _, read = asked("POST", "/v1/part-maps", {"file_base64": step})
+    read["run_id"] = None
+    approved = json.loads((PLANNER / "part-approve-damage.json").read_text(encoding="utf-8"))
+    run = next(s["damage"] for s in approved["plan"]["steps"] if "damage" in s)
+    polls = polled({"file_base64": step, "part_map": read["map"], "setup": approved["setup"], **run}, "/v1/part-damages")
+    assert polls[-1]["state"] == "done", polls[-1]
+    fields = {}  # the undamaged state's is drawn as the damaged one's is: left out, to keep the file small
+    for state in ("damaged", "repaired"):
+        status, _, fields[state] = asked("GET", f"/v1/part-damages/{polls[-1]['job_id']}/field?state={state}")
+        assert status == 200, fields[state]
+    about = ("Answers of the API for the page's tests of a damaged part (ADR-0237), from the fea test library's public part "
+             f"{name}; written by scripts/make-part-page-fixtures.py --damage from a running API")
+    with open(OUT / "part-damage.json", "w", encoding="utf-8", newline="\n") as f:
+        json.dump({"about": about, "read": read, "setup": approved["setup"], "asked": run, "polls": polls, "fields": fields}, f,
+                  ensure_ascii=False, separators=(",", ":"))
+        f.write("\n")
+
+    step = base64.b64encode((folder / "plate-surface.step").read_bytes()).decode()
+    _, _, plate = asked("POST", "/v1/part-maps", {"file_base64": step})
+    wall = plate["map"]["walls"][0]
+    x = [e["centre_mm"][0] for e in wall["edges"]]
+    y = [e["centre_mm"][1] for e in wall["edges"]]
+    edge = {"left": wall["edges"][x.index(min(x))]["id"], "right": wall["edges"][x.index(max(x))]["id"],
+            "low": wall["edges"][y.index(min(y))]["id"], "high": wall["edges"][y.index(max(y))]["id"]}
+    angles = (45, -45, 0, 90, 45, -45, 0, 90, 90, 0, -45, 45, 90, 0, -45, 45)
+    setup = {"schema": "anisotropy.part-setup.v1",
+             "regions": [{"id": "R1", "walls": [wall["id"]], "zero_degrees": [1, 0, 0],
+                          "plies": [{"material": "im7-8552", "angle_degrees": a, "thickness_mm": 0.18288} for a in angles]}],
+             "supports": [{"id": "S1", "on": [{"wall": wall["id"], "edge": edge["left"]}], "holds": "clamped"},
+                          {"id": "S2", "on": [{"wall": wall["id"], "edge": edge[k]} for k in ("low", "high")], "holds": "simply supported, free in plane"}],
+             "loads": [{"id": "L1", "is": "edge force", "on": [{"wall": wall["id"], "edge": edge["right"]}], "force_N": [4.4482216152605, 0, 0]}]}
+    middle = [(min(x) + max(x)) / 2, (min(y) + max(y)) / 2, 0]
+    run = {"damage": {"wall": wall["id"], "at_mm": middle, "diameter_mm": 50.8, "depth": "through"}, "repaired": True}
+    inches = polled({"file_base64": step, "part_map": plate["map"], "setup": setup, **run}, "/v1/part-damages")
+    assert inches[-1]["state"] == "done", inches[-1]
+    written("part-damage-inches", "The API's answer on a damaged plate asked for in inches (ADR-0237), 24 by 16 in with a 2 in hole of damage in "
+            "its middle; written by scripts/make-part-page-fixtures.py --damage from a running API",
+            {"map": plate["map"], "setup": setup, "asked": run, "done": inches[-1]})
+    for done in (polls[-1], inches[-1]):
+        answer = done["result"]
+        print([(s["is"], round(s["carries"]["factor"], 1), s["of_undamaged"], s["elements"]) for s in answer["states"]],
+              {k: answer.get("patch", {}).get(k) for k in ("steps", "plies_per_step", "step_length_mm", "across_mm")}, answer.get("no_patch"))
+    print([(p["state"], p.get("stage")) for p in polls], sorted(fields["repaired"]), Path(OUT / "part-damage.json").stat().st_size)
+
+
 def polled(started_with: dict, route: str = "/v1/part-repairs") -> list[dict]:
     """A job started and polled until it ends: each state and stage once, and the end; the run ids taken out. Polled often, since the
     check, the site and the hand working each take a second or two."""
@@ -280,6 +338,8 @@ if __name__ == "__main__":
         drawn()
     elif "--study" in sys.argv[1:]:
         study()
+    elif "--damage" in sys.argv[2:]:
+        damage(Path(sys.argv[1]))
     elif "--field" in sys.argv[2:]:
         field(Path(sys.argv[1]))
     elif "--repairs" in sys.argv[2:]:

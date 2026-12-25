@@ -136,7 +136,7 @@ def test_the_isotropic_plate_uses_a_homogeneous_section_and_a_node_target_with_a
 
 def test_the_supported_keyword_list_is_what_the_readme_documents():
     assert SUPPORTED_KEYWORDS == (
-        "assembly", "boundary", "cload", "coupling", "dload", "dsload", "elastic", "element", "elset", "end assembly", "end instance", "end part",
-        "end step", "fail stress", "heading", "instance", "kinematic", "material", "node", "nset", "orientation", "part",
-        "shell section", "static", "step", "surface", "transverse shear stiffness",
+        "amplitude", "assembly", "boundary", "cload", "coupling", "damage evolution", "damage initiation", "dload", "dsload", "dynamic", "elastic",
+        "element", "elset", "end assembly", "end instance", "end part", "end step", "fail stress", "heading", "instance", "kinematic", "material",
+        "node", "nset", "orientation", "part", "section controls", "shell section", "static", "step", "surface", "transverse shear stiffness",
     )

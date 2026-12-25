@@ -117,3 +117,13 @@ def test_by_stages_the_sentence_is_listed_and_its_stage_planned_by_its_agents_al
     # the sentence asked whole is planned with the planner whole, as before
     whole = model(plan)
     assert live.part_plans(app.state.assistant, sent)["state"] == "proposed" and instructions(whole.asked[0]) == pp.SPECIALIST.instructions
+
+
+def test_by_stages_a_size_of_the_patch_said_alone_goes_to_the_part_planner_as_the_route_sends_it(model):
+    """ADR-0237: with a damaged part held, the orchestrator, which is not shown it, is not asked what "2 steps" are of."""
+    from test_part_damage_plan import HELD, PANEL, SETUP, said
+    from test_part_planner import plan, step
+    only = model(plan(step("damage", "use 2 steps", walls=["W1"], quantities=said(steps="2 steps")), service="repair"))
+    answer = live.part_plans(app.state.assistant, {"ask": "use 2 steps", "part_map": part_map(PANEL), "setup": SETUP, "damaged": HELD}, by_stages=True)
+    assert (answer["state"], answer["stages"], len(only.asked)) == ("proposed", [["repair"]], 1), answer
+    assert [s["tool"] for s in answer["steps"]] == ["check", "damage"] and answer["steps"][-1]["damage"]["patch"] == {"steps": 2}

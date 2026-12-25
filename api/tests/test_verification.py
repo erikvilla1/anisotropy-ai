@@ -451,7 +451,7 @@ def test_cannot_match_says_the_gap_what_was_checked_and_what_only_the_engineer_c
 # ------------------------------------------------------------------------------------------------- what a round may offer, and the agent
 
 def test_no_step_a_round_may_offer_changes_what_was_stated_and_each_is_a_tool_its_agent_owns():
-    assert v.NEVER >= {"material", "layup", "force", "point_force", "pressure", "hold", "free", "unload", "criterion", "design"}
+    assert v.NEVER >= {"material", "layup", "force", "point_force", "pressure", "hold", "move", "free", "unload", "criterion", "design"}
     by_id = {tool.id: tool for tool in tool_list.every()}
     for key, fix in v.FIXES.items():
         assert fix.key == key and fix.kind == "change" and fix.tool not in v.NEVER and fix.words

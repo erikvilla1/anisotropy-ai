@@ -8,7 +8,7 @@ import re
 import pytest
 
 from anisotropy_api import solver_faults
-from anisotropy_api.solver_faults import FaultRefused, checked, features, touches, touching
+from anisotropy_api.solver_faults import FaultRefused, checked, faults, features, touches, touching
 
 GOOD = {"schema": solver_faults.SCHEMA, "id": "clamped-edge-free-to-turn", "found": "2026-12-11",
         "what": "A made-up fault: a clamped edge was left free to turn about its own line, so the part read too soft.",
@@ -89,6 +89,20 @@ def test_a_fault_touches_a_job_by_what_its_model_states():
     assert touches({**GOOD, "touches": {}}, of)  # a fault that narrows by nothing touches every job
     assert touches({**GOOD, "touches": {"part_kinds": ["tube"]}}, None)  # a job that keeps no model is touched by every fault
     assert features(None) is None and features({"setup": None}) == {"analysis": ["static"], "loads": [], "supports": [], "part_kinds": []}
+    # a support that moves its edges is also of the kind "moved" (amendment 10), so a fault of moved supports touches no other job
+    pulled = {"setup": {"supports": [{"id": "S1", "holds": "clamped"}, {"id": "S2", "holds": "held", "moves_mm": [0.0, 1.5, 0.0]}]}}
+    assert features(pulled)["supports"] == ["clamped", "held", "moved"] and touches({**GOOD, "touches": {"supports": ["moved"]}}, features(pulled))
+    assert not touches({**GOOD, "touches": {"supports": ["moved"]}}, of)
+    still = {"setup": {"supports": [{"id": "S1", "holds": "held", "moves_mm": [0.0, 0.0, 0.0]}, {"id": "S2", "holds": "pinned", "moves_mm": None}]}}
+    assert features(still)["supports"] == ["held", "pinned"]
+
+
+def test_the_fault_of_a_moved_support_touches_only_jobs_with_a_support_that_moves():
+    """The repository's own file (ADR-0193 amendment 6): a job with no moved support was never affected, and stays remembered."""
+    (fault,) = [f for f in faults() if f["id"] == "a-moved-support-left-a-shared-corner-behind"]
+    plain = {"setup": {"supports": [{"id": "S1", "holds": "simply supported"}, {"id": "S2", "holds": "symmetry"}], "loads": [{"id": "L1", "is": "pressure"}]}}
+    moved = {"setup": {"supports": [{"id": "S1", "holds": "symmetry"}, {"id": "S2", "holds": "held", "moves_mm": [2.0, 0.0, 0.0]}]}}
+    assert not touches(fault, features(plain)) and touches(fault, features(moved))
 
 
 def test_a_job_is_pulled_back_by_each_fault_its_solve_does_not_list_as_fixed(folder):

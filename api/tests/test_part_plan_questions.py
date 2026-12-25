@@ -51,6 +51,32 @@ BOND_PULL = (step("hold", "clamp the end at x = 0", edges=["end-x-low"], holds="
              step("force", "pull the end at x = 200 with 2 kN", edges=["end-x-high"], value="2", unit="kN", direction="+x"),
              step("solve", "solve"))
 
+# a pull written in inches of a tape stated by its constants (ADR-0171 amendment 31): made-up values
+X_LOW = step("hold", "clamp the end at x = 0", edges=["end-x-low"], holds="clamped")
+PULL_TAPE = ("a carbon tape with E1 = 21 Msi, E2 = 1.4 Msi, G12 = 0.8 Msi, nu12 = 0.3, F1t = 350 ksi, F1c = 200 ksi, F2t = 7 ksi, "
+             "F2c = 30 ksi and F6 = 12 ksi")
+PULL_US = (f"The panel is {PULL_TAPE}. Lay up [0/45/-45/90]s of it on all walls, each ply 0.006 in thick, clamp the end at x = 0, clamp the "
+           "end at x = 200 and pull it 0.12 in along x.")
+PULL_ENERGIES = "Its fracture energies are Gft = 480 lbf/in, Gfc = 480 lbf/in, Gmt = 1.6 lbf/in and Gmc = 1.6 lbf/in."
+PULL_ASK = "What is the peak load and when does the first damage begin?"
+PULL_US_STEPS = (
+    step("material", PULL_TAPE, quantities=[{"what": what, "text": f"{what} = {value}"} for what, value in (
+        ("E1", "21 Msi"), ("E2", "1.4 Msi"), ("G12", "0.8 Msi"), ("nu12", "0.3"), ("F1t", "350 ksi"), ("F1c", "200 ksi"), ("F2t", "7 ksi"),
+        ("F2c", "30 ksi"), ("F6", "12 ksi"))]),
+    step("layup", "Lay up [0/45/-45/90]s of it on all walls, each ply 0.006 in thick", walls=["all"], material="stated", layup="[0/45/-45/90]s",
+         value="0.006", unit="in"),
+    X_LOW,
+    step("move", "clamp the end at x = 200 and pull it 0.12 in along x", edges=["end-x-high"], holds="clamped", value="0.12", unit="in",
+         direction="+x"),
+    step("progressive", "What is the peak load"),
+    # two things asked are two answers, as the real model plans them
+    step("answer", "What is the peak load", question="What is the peak load?"),
+    step("answer", "when does the first damage begin?", question="When does the first damage begin?"))
+def said(**values: str) -> list[dict[str, str]]:
+    """Each value a step copies from its sentence, by what it is."""
+    return [{"what": what, "text": text} for what, text in values.items()]
+
+
 # What a good model answers for each question of the bank (none where the server answers before any model is asked).
 SHEAR_ASK = ("Clamp the ends at x = 0 and x = 200 and lay the panel up [0/45/-45/90]s of a tape with E1 = 138 GPa, E2 = 9.0 GPa, "
              "G12 = 5.5 GPa, G13 = 5.2 GPa, G23 = 3.2 GPa, nu12 = 0.3, 1.2 mm thick in total; press side A with 2 kPa and solve")
@@ -485,6 +511,69 @@ ANSWERS: dict[str, dict | None] = {
              step("hold", "clamp it along one of its 80 mm ends", edges=["end-x-low"], holds="clamped"),
              step("force", "put 50 N along -z on the other end", edges=["end-x-high"], value="50", unit="N", direction="-z"),
              step("solve", "solve")),
+    # a part pulled to failure (ADR-0171 amendment 31): a move step states the support that moves, a progressive step follows the plies
+    # to failure in place of the solve, and no step copies a fracture energy: the server reads them from the sentence
+    f"{PANEL_LAYUP['quote']}, clamp the end at x = 0, clamp the end at x = 200 and pull it 3 mm along x, then find the ultimate load and "
+    "the load at first damage":
+        plan(PANEL_LAYUP, X_LOW, step("move", "clamp the end at x = 200 and pull it 3 mm along x", edges=["end-x-high"], holds="clamped",
+                                      value="3", unit="mm", direction="+x"),
+             step("progressive", "find the ultimate load and the load at first damage"),
+             step("answer", "find the ultimate load", question="What is the ultimate load?"),
+             step("answer", "the load at first damage", question="What is the load at first damage?")),
+    f"{PULL_US} {PULL_ENERGIES} {PULL_ASK}": plan(*PULL_US_STEPS),
+    f"{PULL_US} {PULL_ASK}": plan(*PULL_US_STEPS),
+    f"{PANEL_LAYUP['quote']}, clamp the end at x = 0, pull the end at x = 200 with 2 kN and follow the plies to failure: what is the "
+    "ultimate load?":
+        plan(PANEL_LAYUP, X_LOW, step("force", "pull the end at x = 200 with 2 kN", edges=["end-x-high"], value="2", unit="kN", direction="+x"),
+             step("progressive", "follow the plies to failure"),
+             step("answer", "what is the ultimate load?", question="What is the ultimate load?")),
+    "IM7/8552 [0/90]2s on all walls; encastre the end at x = 0; displace the end at x = 200 by 2.5 mm in +x, held along x only so the "
+    "width is free to contract; progressive failure, give the load-displacement curve":
+        plan(step("layup", "IM7/8552 [0/90]2s on all walls", walls=["all"], material="im7-8552", layup="[0/90]2s"),
+             step("hold", "encastre the end at x = 0", edges=["end-x-low"], holds="clamped"),
+             step("move", "displace the end at x = 200 by 2.5 mm in +x, held along x only so the width is free to contract",
+                  edges=["end-x-high"], holds="held", freedoms=["x"], value="2.5", unit="mm", direction="+x"),
+             step("progressive", "progressive failure, give the load-displacement curve"),
+             step("answer", "give the load-displacement curve", question="What is the load-displacement curve?")),
+    f"{PANEL_LAYUP['quote']}, clamp the end at x = 0, clamp the end at x = 200 and move it 1 mm along x, then solve":
+        plan(PANEL_LAYUP, X_LOW, step("move", "clamp the end at x = 200 and move it 1 mm along x", edges=["end-x-high"], holds="clamped",
+                                      value="1", unit="mm", direction="+x"),
+             step("solve", "then solve")),
+    "0.15 in pull to failure on the end at x = 200, clamped there, other end at x = 0 clamped, [0/90]2s IM7/8552 on all walls, peak load "
+    "in lbf?":
+        plan(step("layup", "[0/90]2s IM7/8552 on all walls", walls=["all"], material="im7-8552", layup="[0/90]2s"),
+             step("hold", "other end at x = 0 clamped", edges=["end-x-low"], holds="clamped"),
+             step("move", "0.15 in pull to failure on the end at x = 200, clamped there", edges=["end-x-high"], holds="clamped", value="0.15",
+                  unit="in", direction="+x"),
+             step("progressive", "pull to failure"),
+             step("answer", "peak load in lbf?", question="What is the peak load in lbf?")),
+    # a damaged part (ADR-0237): where, how wide and how deep, what is stated of the patch, and a change of what the page last ran
+    "This panel is IM7/8552 [45/-45/0/90]2s, clamped at x = 0 and pulled at the other end. A dropped tool damaged it 20 mm across and 5 "
+    "plies deep from side A at x = 100 mm, y = 40 mm. How much load can it still carry, and what step patch would you suggest?":
+        plan(step("layup", "This panel is IM7/8552 [45/-45/0/90]2s", walls=["all"], material="im7-8552", layup="[45/-45/0/90]2s"),
+             step("hold", "clamped at x = 0", edges=["end-x-low"], holds="clamped"),
+             step("force", "pulled at the other end", edges=["end-x-high"], direction="+x", unit="N"),
+             step("damage", "A dropped tool damaged it 20 mm across and 5 plies deep from side A at x = 100 mm, y = 40 mm", walls=["W1"], side="side_a",
+                  quantities=said(damage="20 mm across", at="x = 100 mm, y = 40 mm", depth="5 plies deep")), service="repair"),
+    "im7-8552 [0/45/90/-45]2s all over, clamped at x=0, pulled with 10,000 lbf at the other end. theres a 0.75 in hole of battle damage at "
+    "x = 4 in, y = 1.5 in. what can it carry as it is, no patch":
+        plan(step("layup", "im7-8552 [0/45/90/-45]2s all over", walls=["all"], material="im7-8552", layup="[0/45/90/-45]2s"),
+             step("hold", "clamped at x=0", edges=["end-x-low"], holds="clamped"),
+             step("force", "pulled with 10,000 lbf at the other end", edges=["end-x-high"], direction="+x", value="10,000", unit="lbf"),
+             step("damage", "theres a 0.75 in hole of battle damage at x = 4 in, y = 1.5 in", walls=["W1"],
+                  quantities=said(damage="0.75 in", at="x = 4 in, y = 1.5 in")), service="repair"),
+    "something hit it and there is a dent, how much load can it still take?":
+        plan(step("damage", "something hit it and there is a dent, how much load can it still take?", walls=["W1"]), service="repair"),
+    "There is a burn 1 inch wide in the middle of the panel, right through. Work out a step patch 60 mm across for it":
+        plan(step("damage", "There is a burn 1 inch wide in the middle of the panel, right through", walls=["W1"],
+                  quantities=said(damage="1 inch wide", at="in the middle of the panel", depth="right through", patch_width="60 mm across")), service="repair"),
+    "use 2 steps": plan(step("damage", "use 2 steps", walls=["W1"], quantities=said(steps="2 steps")), service="repair"),
+    "try it with FM 73 and make every step 5 mm long":
+        plan(step("damage", "try it with FM 73 and make every step 5 mm long", walls=["W1"],
+                  quantities=said(adhesive_name="FM 73", step_length="5 mm long")), service="repair"),
+    "what if the damage was 30 mm wide and went right through":
+        plan(step("damage", "what if the damage was 30 mm wide and went right through", walls=["W1"],
+                  quantities=said(damage="30 mm wide", depth="right through")), service="repair"),
 }
 
 
@@ -508,7 +597,8 @@ def test_each_question_is_planned_as_its_bank_says(question, monkeypatch):
     answer = ANSWERS[question["ask"]]
     monkeypatch.setattr(app.state, "assistant", None, raising=False)  # the app has not started here: `scripted` sets it
     model = scripted(monkeypatch, *([answer, answer] if answer is not None else []))
-    offer = pp.read_offer(part_map(question["part"]), page_setup(question["setup"]) if "setup" in question else empty())
+    damaged = json.loads((PAGES / f"{question['setup']}.json").read_text(encoding="utf-8"))["asked"] if question.get("damaged") else None
+    offer = pp.read_offer(part_map(question["part"]), page_setup(question["setup"]) if "setup" in question else empty(), damaged)
     made = pp.make_part_plan(app.state.assistant, question["ask"], offer, checker, [])
     want = question["live"]["plan"]
     states = want["state"] if isinstance(want["state"], list) else [want["state"]]

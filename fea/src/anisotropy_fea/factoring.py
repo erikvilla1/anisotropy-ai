@@ -57,11 +57,17 @@ class LUFactor:
     def pivots(self):
         return np.abs(self.factor.U.diagonal())
 
+    @property
+    def negative(self) -> bool:
+        """Whether a pivot is negative: K is then not positive definite (its pivots stay on the diagonal, so they carry its signs)."""
+        return bool((self.factor.U.diagonal() < 0).any())
+
 
 class CholeskyFactor:
     """CHOLMOD's Cholesky factors, K = L L' after its own fill-reducing ordering."""
 
     library = CHOLMOD
+    negative = False  # a matrix that is not positive definite is refused as it is factored
 
     def __init__(self, K):
         cholmod = cholmod_module()

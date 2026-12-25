@@ -714,27 +714,30 @@ def facet_states(shell: FacetShell, displacement: np.ndarray, points=((0.0, 0.0)
 
 def solve_facet(shell: FacetShell, held: dict[tuple[int, int], float], forces: np.ndarray | None = None, pressure: np.ndarray | None = None,
                 traction: np.ndarray | None = None, ties: Sequence[Tie] = (), glued: Sequence[Glued] = (),
-                axes: Mapping[int, np.ndarray] | None = None) -> FacetSolution:
+                axes: Mapping[int, np.ndarray] | None = None, added: csr_matrix | None = None) -> FacetSolution:
     """Every node's displacements and rotations and the reactions, and every element's strains and section forces at its centroid.
     `held` maps (node, dof) to the value it is held at, dof 0 to 5 in the global axes (u_x, u_y, u_z, theta_x, theta_y, theta_z), or
     in the node's own axes where `axes` gives them (node -> (3, 3), its axes as rows; see the module); `forces` (n, 6) are nodal forces
     (N) and moments (N m) in the global axes; `pressure` (ne,) and `traction` (ne, 3) are as `facet_pressure_loads` and
     `facet_traction_loads` take them; `ties` bond nodes of one wall to another's elements (`Tie`), and a tied node may not be held;
-    `glued` bond them through an adhesive layer (`Glued`). A shell that can move as a rigid body is refused."""
+    `glued` bond them through an adhesive layer (`Glued`). `added` (6 n, 6 n) is a stiffness of the caller's own put beside the shell's,
+    such as the pull of the walls' own loads as they deflect (`facet_modes.assemble_geometric`, ADR-0237); where the two together no
+    longer hold the shell in place, it is refused. A shell that can move as a rigid body is refused."""
     n = shell.node_count
     f = np.zeros((n, DOFS)) if forces is None else np.array(forces, dtype=float).reshape(n, DOFS)
     if pressure is not None:
         f += facet_pressure_loads(shell, pressure)
     if traction is not None:
         f += facet_traction_loads(shell, traction)
-    return solve_facet_many(shell, [(held, f)], ties, glued, axes)[0]
+    return solve_facet_many(shell, [(held, f)], ties, glued, axes, added)[0]
 
 
 def solve_facet_many(shell: FacetShell, loads: Sequence[tuple[dict[tuple[int, int], float], np.ndarray]], ties: Sequence[Tie] = (),
-                     glued: Sequence[Glued] = (), axes: Mapping[int, np.ndarray] | None = None) -> list[FacetSolution]:
+                     glued: Sequence[Glued] = (), axes: Mapping[int, np.ndarray] | None = None, added: csr_matrix | None = None
+                     ) -> list[FacetSolution]:
     """`solve_facet` for several loadings of one shell held at the same freedoms, its stiffness assembled and factored once (a setup's
     load cases, ADR-0169 amendment 13): each loading its held values (the same (node, dof) keys, each loading's own values) and its
-    nodal forces and moments (n, 6); `axes`, the nodes held in their own, as `solve_facet` takes them."""
+    nodal forces and moments (n, 6); `axes`, the nodes held in their own, and `added`, as `solve_facet` takes them."""
     n = shell.node_count
     if not loads:
         return []
@@ -749,6 +752,8 @@ def solve_facet_many(shell: FacetShell, loads: Sequence[tuple[dict[tuple[int, in
         K_all = assemble_facet(shell)
     if glued:
         K_all = K_all + assemble_glue(n, glued)
+    if added is not None:
+        K_all = K_all + added
     size = DOFS * n
     held_dofs = np.array(sorted(DOFS * node + dof for node, dof in keys), dtype=int)
     if held_dofs.size and (held_dofs.min() < 0 or held_dofs.max() >= size or any(not 0 <= dof < DOFS for _, dof in keys)):
@@ -775,6 +780,8 @@ def solve_facet_many(shell: FacetShell, loads: Sequence[tuple[dict[tuple[int, in
         except RuntimeError as exc:
             raise KernelError(f"the stiffness matrix is singular ({exc}); a wall can move as a rigid body. Hold it somewhere") from None
         pivots = factor.pivots
+        if added is not None and factor.negative:
+            raise KernelError("the shell buckles under the loads it carries: its stiffness with their pull is not positive")
         if pivots.min() <= SINGULAR_PIVOT_RATIO * pivots.max():
             raise KernelError(f"the stiffness matrix is singular to working precision (smallest scaled pivot {pivots.min():.2g} against "
                               f"{pivots.max():.2g}); a wall can move as a rigid body. Hold it somewhere")

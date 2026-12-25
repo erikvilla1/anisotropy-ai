@@ -3,6 +3,7 @@ import { test, expect, type Page } from "@playwright/test";
 import { pageErrors } from "./page-errors";
 import { EXAMPLE_PART, roleTones, usedRgb } from "../../lib/part-page";
 import type { PartMap, PartResult } from "../../lib/studio-api";
+import { shown } from "../../lib/wing";
 import { drawnAsLegend } from "./pixels";
 
 // The part's page (ADR-0172): a STEP file dropped, the part read and drawn with what each wall is, a sentence planned, approved, solved
@@ -27,13 +28,18 @@ const REFERENCES: Record<string, unknown> = JSON.parse(readFileSync("tests/fixtu
 const WING = recorded("product-wing");
 const PANEL = recorded("skin-panel-surface");
 const WING_STRESSES = recorded("product-wing-stresses");
+// a made-up strip pulled to failure, as the fea package answers it today (written and held by fea/tests/test_part_progressive.py)
+const PULLED = JSON.parse(readFileSync("tests/fixtures/part-page/pulled-strip.json", "utf8")) as {
+  read: { map: unknown; drawing: { walls: { id: string }[] } }; clamped: { setup: unknown; result: Record<string, unknown> } };
 // any bytes do: the API is played, and the page sends the file back as it was dropped
 const FILE = Buffer.from("ISO-10303-21;\nHEADER;\nFILE_NAME('example wing');\nENDSEC;\nDATA;\nENDSEC;\nEND-ISO-10303-21;\n");
 
 type Asked = { maps: Record<string, unknown>[]; plans: Record<string, unknown>[]; approvals: Record<string, unknown>[];
   solves: Record<string, unknown>[]; designs: Record<string, unknown>[]; repairs: Record<string, unknown>[]; analyzed: Record<string, unknown>[];
   steps: { n: number; body: Record<string, unknown> }[]; searched: Record<string, unknown>[]; models: (string | null)[]; redrawings: Record<string, unknown>[];
-  drawings: Record<string, unknown>[] };
+  drawings: Record<string, unknown>[]; damages: Record<string, unknown>[]; states: (string | null)[] };
+/** A damaged part as the API answers it (ADR-0237), with each state's values by element, or refused at its start (422). */
+type Damaging = Designing & { fields?: Record<string, unknown> };
 /** A layup's design as the API answers it (ADR-0173), or a repair on a wall (slice 6): polled from its start to its end, or refused at its
  * start (422) with a sentence. */
 type Designing = { polls: Record<string, unknown>[] } | { refused: string };
@@ -42,14 +48,16 @@ type Repairing = Designing & { analyze?: Record<string, unknown> };
 /** The API as the page meets it: the part read, each plan in turn, its approval, the solve (or the design, or the repair) started and
  * polled to its end, and the repair page's hand calculation of a repair opened there. */
 async function api(page: Page, part: Recorded, plans: unknown[], approval: Record<string, unknown>, polls = part.polls, design?: Designing,
-  repair?: Repairing): Promise<Asked> {
-  const asked: Asked = { maps: [], plans: [], approvals: [], solves: [], designs: [], repairs: [], analyzed: [], steps: [], searched: [], models: [], redrawings: [], drawings: [] };
-  let polled = 0, designPolled = 0, repairPolled = 0;
+  repair?: Repairing, damage?: Damaging): Promise<Asked> {
+  const asked: Asked = { maps: [], plans: [], approvals: [], solves: [], designs: [], repairs: [], analyzed: [], steps: [], searched: [], models: [], redrawings: [], drawings: [], damages: [], states: [] };
+  let polled = 0, designPolled = 0, repairPolled = 0, damagePolled = 0;
   const job = String(polls[0].job_id);
   const designs = design && "polls" in design ? design.polls : null;
   const designJob = designs ? String(designs[0].job_id) : null;
   const repairs = repair && "polls" in repair ? repair.polls : null;
   const repairJob = repairs ? String(repairs[0].job_id) : null;
+  const damages = damage && "polls" in damage ? damage.polls : null;
+  const damageJob = damages ? String(damages[0].job_id) : null;
   await page.route(/\/v1\/.*/, (route) => {
     const request = route.request();
     const path = new URL(request.url()).pathname;
@@ -94,6 +102,17 @@ async function api(page: Page, part: Recorded, plans: unknown[], approval: Recor
       return json(repairs![0], 202, { Location: `/v1/part-repairs/${repairJob}` });
     }
     if (repairs && path === `/v1/part-repairs/${repairJob}`) { repairPolled = Math.min(repairPolled + 1, repairs.length - 1); return json(repairs[repairPolled]); }
+    if (path === "/v1/part-damages" && request.method() === "POST" && damage) {
+      asked.damages.push(request.postDataJSON());
+      if ("refused" in damage) return json({ detail: { state: "refused", problem: damage.refused, check: null } }, 422);
+      return json(damages![0], 202, { Location: `/v1/part-damages/${damageJob}` });
+    }
+    if (damages && path === `/v1/part-damages/${damageJob}`) { damagePolled = Math.min(damagePolled + 1, damages.length - 1); return json(damages[damagePolled]); }
+    if (damages && path === `/v1/part-damages/${damageJob}/field`) {
+      const state = new URL(request.url()).searchParams.get("state"), kept = damage?.fields?.[state ?? ""];
+      asked.states.push(state);
+      return kept ? json(kept) : json({ detail: "This run kept no values of that state." }, 404);
+    }
     if (path === "/v1/repairs/analyze" && repair?.analyze) { asked.analyzed.push(request.postDataJSON()); return json(repair.analyze); }
     if (path === "/v1/workspace/theory-sections" && request.method() === "POST") {
       const body = request.postDataJSON() as { question: string };
@@ -342,6 +361,88 @@ test("a STEP file dropped is drawn with each wall's role; a sentence is planned,
   await expect(page.getByTestId("part-model-file-saved")).toContainText("Saved the Abaqus input file (.inp).");
   expect(asked.models).toEqual(["abaqus"]);
   // nothing of the solver's own checks is shown: their sentences name the tool
+  await expect(page.locator("body")).not.toContainText("CalculiX");
+  expect(errors).toEqual([]);
+});
+
+test("a strip pulled to failure shows its force against its move with the stages numbered, the stages in a table and each ply's failures drawn (ADR-0172 amendment 22)", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", pageErrors(errors));
+  // the plan and its approval are the API's contract for this sentence (api/tests/test_part_plans_api.py), which also holds that the
+  // setup they leave is the one the answer played here was solved from
+  const plan = planner("part-plan-pull"), approval = planner("part-approve-pull");
+  const strip: Recorded = { read: { run_id: null, state: "read", problem: null, seconds: 0.4, ...PULLED.read } as Recorded["read"], setup: PULLED.clamped.setup,
+    polls: PANEL.polls.map((poll, k, all) => (k < all.length - 1 ? poll : { ...poll, message: "Followed to failure", result: PULLED.clamped.result })) };
+  const asked = await api(page, strip, [plan], approval);
+  await drop(page, "strip.step");
+  await expect(page.getByTestId("part-model")).toHaveAttribute("data-drawn", "true");
+  await say(page, "Lay up IM7/8552 [0/90]2s on the strip, clamp the end at x = 0, clamp the end at x = 200 and pull it 4 mm along x, and find the peak load and the load-displacement curve");
+  const card = page.getByTestId("plan-card");
+  await expect(card).toHaveAttribute("data-state", "proposed");
+  await expect(card.locator("li[data-step='3']")).toHaveAttribute("data-tool", "move");
+  await expect(card.locator("li[data-step='5']")).toContainText("Pull the part to failure by its support that moves");
+  await page.getByTestId("plan-approve").click();
+  // the solve is sent the setup the approval left with what the plan's solve step adds: followed to failure by the crack band
+  await expect.poll(() => asked.solves.length).toBe(1);
+  expect(asked.solves[0].setup).toEqual(PULLED.clamped.setup);
+  const solveStep = card.locator("li[data-step='5']");
+  await expect(solveStep).toHaveAttribute("data-state", "done", { timeout: 30_000 });
+  await expect(solveStep).toContainText("Followed to failure: largest force on S2 36,510 N at a move of 3.131 mm; first ply failure at 17,370 N at a move of 1.411 mm; the largest force has not settled");
+
+  // the answer leads with the largest force and the first ply failure, and says that the largest force has not settled
+  await expect(page.getByTestId("card-verdict")).toHaveText("Not settled yet. Largest force on S2 36,510 N at a move of 3.131 mm. First ply failure at 17,370 N at a move of 1.411 mm. Not settled on 3 meshes.");
+  await expect(page.getByTestId("part-answer-largest")).toHaveText("Largest force on S236,510 N at a move of 3.131 mm");
+  await expect(page.getByTestId("part-answer-stiffness")).toHaveText("Stiffness at the start12,310 N/mm");
+  await expect(page.getByTestId("part-progressive-unsettled")).toContainText("the largest force has not settled");
+
+  // on the part, the grip that moves is labelled with the largest force it reaches; the first solve's reactions, at the whole move with
+  // no ply failed, label no support, and the legend says what the colours are of
+  await expect(page.getByTestId("part-label-held").locator("xpath=..")).toHaveText(["S1: clamped", "S2: clamped, movedlargest force 36,510 N"]);
+  await expect(page.getByTestId("part-answer-support")).toHaveCount(0);
+  await expect(page.getByTestId("part-legend-note")).toHaveText("One over each wall's lowest strength ratio, at the whole move stated with no ply failed. Red past 100 %: a ply fails before that move.");
+
+  // the band under the part holds the curve in place of the walls' bars: the way up, the fall past the largest force, each stage numbered
+  const plot = page.getByTestId("pull-plot");
+  await expect(plot).toBeVisible();
+  await expect(plot.locator("figcaption")).toHaveText("Force on S2 against its move N against mm, stages numbered as in Details");
+  await expect(page.getByTestId("wall-plot")).toHaveCount(0);
+  const curve = page.getByTestId("pull-curve");
+  await expect(curve.locator("polyline")).toHaveCount(2);
+  await expect(curve.locator("circle.ac-dot")).toHaveCount(3);
+  await expect(curve.locator("g > circle.ac-dot + text")).toHaveText(["1", "2, 3", "4"]);
+  await expect(curve).toHaveAttribute("aria-label", /^The force on S2 against its move, in N against mm: it rises to 36,510 N at a move of 3\.131 mm, then falls\. 4 stages are numbered on it/);
+  await page.screenshot({ path: ".local/website/screenshots/part-pull.png" });
+  // pointing at the curve reads the solve's own nearest point
+  const box = (await curve.boundingBox())!;
+  await page.mouse.move(box.x + box.width * 0.5, box.y + box.height * 0.5);
+  await expect(page.getByTestId("pull-curve-readout")).toHaveText(/^[\d,]+ N at a move of [\d.]+ mm(, the largest force)?$/);
+  await page.mouse.move(box.x + box.width - 16, box.y + box.height * 0.5);
+  await expect(page.getByTestId("pull-curve-readout")).toHaveText("36,510 N at a move of 3.131 mm, the largest force");
+
+  // the details: the stages in a table numbered as on the curve, the laminate ply by ply, the three meshes and the solve's own account
+  await page.getByTestId("details-toggle").click();
+  await expect(page.getByTestId("part-details-heading")).toHaveText("Largest force on S2 36,510 N at a move of 3.131 mm");
+  await expect(page.getByTestId("part-basis")).toHaveText(/static, linear, then followed to failure by the crack band$/);
+  const stages = page.getByTestId("part-pull-stages").locator("tbody tr");
+  await expect(stages).toHaveText(["1Matrix tension begins in the 90 degree plies1.42 mm17,480 Nbefore the largest force", "2The largest force3.131 mm36,510 N",
+    "3Fibre tension begins in the 0 degree plies3.131 mm36,510 Nat the largest force", "4Matrix tension begins in the 0 degree plies2.129 mm24,590 Nafter the largest force"]);
+  await expect(stages.nth(1)).toHaveAttribute("data-peak", "true");
+  await expect(page.getByTestId("part-pull-stiffness")).toHaveText("The part starts at a stiffness of 12,310 N/mm. Its first ply failure, at the worst point of a ply, is at 17,370 N at a move of 1.411 mm.");
+  const plies = page.getByTestId("part-pull-plies").locator("li[data-ply]");
+  await expect(plies).toHaveCount(8);
+  expect(await plies.evaluateAll((all) => all.map((li) => `${li.getAttribute("data-ply")} ${li.getAttribute("data-state")}`)))
+    .toEqual(["1 fibre", "2 matrix", "3 fibre", "4 matrix", "5 matrix", "6 fibre", "7 matrix", "8 fibre"]);
+  await expect(plies.nth(1)).toHaveText("290°matrix tension from 1.42 mm, 17,480 N, before the largest force");
+  await expect(page.getByTestId("part-pull-plies-says")).toHaveText("8 of 8 plies failed: 4 in their fibres, 4 in their matrix alone.");
+  await expect(page.getByTestId("part-pull-meshes").locator("tbody tr")).toHaveText(["7.5 mm39236,560 N3.136 mm", "5 mm88036,540 N3.134 mm", "3.33 mm1,98436,510 N3.131 mm"]);
+  await expect(page.getByTestId("part-pull-settled")).toContainText("the largest force has not settled");
+  await expect(page.getByTestId("part-pull-energies")).toContainText("im7-8552: fibre tension 81.5");
+  await expect(page.getByTestId("part-pull-account")).toContainText("no delamination between plies");
+  await expect(page.getByTestId("part-supports-table").locator("xpath=ancestor::section[1]/h3")).toHaveText("The supports' reactions at the whole move stated, with no ply failed");
+  for (const part of ["stages", "plies", "meshes"]) {
+    await page.getByTestId(`part-pull-${part}`).scrollIntoViewIfNeeded();
+    await page.getByTestId(`part-pull-${part}`).screenshot({ path: `.local/website/screenshots/part-pull-${part}.png` });
+  }
   await expect(page.locator("body")).not.toContainText("CalculiX");
   expect(errors).toEqual([]);
 });
@@ -1121,6 +1222,107 @@ test("a repair the API refuses at its start (422) says its sentence in the chat 
   await expect(page.getByTestId("part-legend")).toHaveAttribute("data-shows", "roles");
 });
 
+// Damage on a wall of a part (ADR-0237): the damage drawn on the model with the plan and confirmed by approving it, the run polled as a
+// solve's is, the part's load undamaged, damaged and patched side by side, the patch and each state over the model, and a follow-up that
+// changes one size. The API's own answers on the library's public skin panel, damaged four plies deep (tests/fixtures/part-page/part-damage.json,
+// written by scripts/make-part-page-fixtures.py --damage), and the plan and its approval (tests/fixtures/planner/part-*-damage.json).
+const DAMAGE = part("part-damage");
+const DAMAGED_PANEL = { ...PANEL, read: DAMAGE.read } as Recorded;
+const DAMAGE_PLAN = planner("part-plan-damage"), DAMAGE_APPROVAL = planner("part-approve-damage");
+const DAMAGE_STATES = DAMAGE.polls.at(-1).result.states;
+const kN = (newtons: number): string => `${shown(newtons / 1e3)} kN`;
+
+test("damage on a part: drawn before it is approved, solved in stages, its three loads side by side, the patch and each state over the model, and a follow-up keeps it (ADR-0237)", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", pageErrors(errors));
+  // the follow-up's plan: the same damage, two of the patch's sizes now stated
+  const again = { ...DAMAGE_PLAN, id: "5d1f2c3a-7777-4888-9999-000000000002", ask: "Make it 2 steps, each 8 mm long",
+    steps: [{ ...DAMAGE_PLAN.steps[3], n: 1 }, { ...DAMAGE_PLAN.steps[4], n: 2, damage: { ...DAMAGE_PLAN.steps[4].damage, patch: { steps: 2, step_length_mm: 8 } } }], done: [] };
+  const asked = await api(page, DAMAGED_PANEL, [DAMAGE_PLAN, again], DAMAGE_APPROVAL, PANEL.polls, undefined, undefined, { polls: DAMAGE.polls, fields: DAMAGE.fields });
+  await drop(page, "panel.step");
+  const model = page.getByTestId("part-model");
+  await expect(model).toHaveAttribute("data-drawn", "true");
+  await say(page, DAMAGE_PLAN.ask);
+
+  // the damage drawn on the model and asked about, with nothing solved
+  const card = page.getByTestId("plan-card");
+  await expect(card.locator("li[data-step='5'] .plan-line")).toHaveText(DAMAGE_PLAN.steps[4].line);
+  await expect(model).toHaveAttribute("data-place", "W1 100,40,0 24");
+  await expect(page.getByTestId("part-damage-note")).toHaveText("Damage 24 mm across, 4 plies deep from side A of W1 (Skin panel). Not solved yet: approve the plan if this is the damage.");
+  await expect(page.getByTestId("part-damage-confirm")).toContainText("The damage is drawn on the model.");
+  await expect(page.getByTestId("part-tree-damage")).toContainText("Damage 24 mm across, 4 plies deep from side A of W1 (Skin panel)");
+  expect(asked.damages).toHaveLength(0);
+  await page.getByTestId("plan-approve").click();
+
+  // the run started with the file, the map, the setup the approval left and the step's request as the server wrote it
+  await expect.poll(() => asked.damages.length).toBe(1);
+  expect(asked.damages[0]).toEqual({ file_base64: FILE.toString("base64"), part_map: DAMAGE.read.map, setup: DAMAGE_APPROVAL.setup, ...DAMAGE_PLAN.steps[4].damage });
+  expect([asked.solves.length, asked.repairs.length]).toEqual([0, 0]);
+  const step = card.locator("li[data-step='5']");
+  await expect(step.getByTestId("plan-step-note")).toHaveText("Solving it with the damage", { timeout: 20_000 });
+  await expect(step).toHaveAttribute("data-state", "done", { timeout: 30_000 });
+  const job = String(DAMAGE.polls[0].job_id);
+  await expect.poll(() => asked.steps.map((s) => `${s.n} ${s.body.state} ${s.body.job ?? "-"}`)).toEqual([`5 running ${job}`, `5 done ${job}`]);
+
+  const [undamaged, damaged, patched] = DAMAGE_STATES.map((s: { carries: { factor: number } }) => s.carries.factor);
+  // the answer, short first: the damaged part's load, the patch's as an estimate, the three states side by side
+  const answer = page.getByTestId("part-damage-answer");
+  await expect(answer.getByTestId("part-damage-heading")).toHaveText(`The damage takes no load from the part: it carries ${kN(damaged)}.`);
+  await expect(answer.getByTestId("part-damage-patch")).toHaveText(`With the patch it carries up to ${kN(patched)}, 100 % of the undamaged part's, if the bond holds. The adhesive starts to yield at ${kN(DAMAGE_STATES[2].adhesive.factor)}.`);
+  await expect(answer.getByTestId("part-damage-table").locator("tr[data-row='carries']")).toHaveText(`Load it carries${kN(undamaged)}${kN(damaged)}up to ${kN(patched)}`);
+  await expect(answer.getByTestId("part-damage-sizes")).toHaveText("The patch: 4 steps of 1 ply, each 6 mm long, 60 mm across, cut from side A, bonded with FM 300, 0.2 mm thick.");
+  await expect(answer.getByTestId("part-damage-basis")).toContainText("An estimate: the load the bond lets go at is not worked, so test the repair before you rely on it.");
+  await expect(answer.getByTestId("part-damage-basis")).toContainText("not the repair's strength");
+  await expect(page.getByTestId("part-card-answer")).toHaveAttribute("data-shows", "damage");
+
+  // over the model: the patch first, then each state at the load the damaged part carries, its values read once
+  const views = page.getByTestId("part-damage-views");
+  await expect(model).toHaveAttribute("data-patch", "4");
+  await expect(model).toHaveAttribute("data-circles", "3");
+  await expect(page.getByTestId("part-patch-note")).toContainText("its thickness drawn");
+  await views.getByRole("button", { name: "With the patch" }).click();
+  await expect(model).toHaveAttribute("data-elements", String(DAMAGE_STATES[2].elements), { timeout: 20_000 });
+  await expect(model).toHaveAttribute("data-patch", "");
+  await expect(page.getByTestId("part-field-shows")).toHaveText(`With the patch, at ${kN(damaged)}: what the damaged part carries`);
+  await views.getByRole("button", { name: "Damaged", exact: true }).click();
+  await expect(page.getByTestId("part-field-shows")).toHaveText(`Damaged, at ${kN(damaged)}: what the damaged part carries`);
+  await views.getByRole("button", { name: "With the patch" }).click();
+  await expect(page.getByTestId("part-field-shows")).toHaveText(`With the patch, at ${kN(damaged)}: what the damaged part carries`);
+  expect(asked.states).toEqual(["repaired", "damaged"]); // read once each
+
+  // the details: the patch cut through its middle, its steps and what the answer rests on
+  await page.getByTestId("details-toggle").click();
+  await expect(page.getByTestId("part-damage-section")).toBeVisible();
+  await expect(page.getByTestId("part-damage-steps").locator("tbody tr")).toHaveCount(4);
+  await expect(page.getByTestId("part-damage-rests")).toContainText("Beside a hole the fibres are read 0.75 mm from its edge");
+  await page.getByTestId("details-close").click();
+  await expect(page.getByTestId("part-tree-damage")).toContainText("4 steps, 60 mm across");
+  for (const word of ["CalculiX", "max_stress", "MITC4"]) await expect(page.locator("body")).not.toContainText(word);
+
+  // a sentence about the patch alone is planned on the damage the page holds
+  await say(page, again.ask);
+  await expect.poll(() => asked.plans.length).toBe(2);
+  expect(asked.plans[0].damaged).toBeUndefined();
+  expect(asked.plans[1].damaged).toEqual(DAMAGE_PLAN.steps[4].damage);
+  expect(asked.plans[1].setup).toEqual(DAMAGE_APPROVAL.setup);
+  await expect(page.getByTestId("plan-approve").last()).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test("damage the API refuses at its start (422) says its sentence in the chat, reports its step skipped, and the damage stays drawn nowhere as solved (ADR-0237)", async ({ page }) => {
+  const refusal = "The damage reaches 12 mm from its middle, and an edge of wall W1 is 9 mm away: damage at an edge, a hole or a joint is not worked yet";
+  const asked = await api(page, DAMAGED_PANEL, [DAMAGE_PLAN], DAMAGE_APPROVAL, PANEL.polls, undefined, undefined, { refused: refusal });
+  await drop(page, "panel.step");
+  await expect(page.getByTestId("part-model")).toHaveAttribute("data-drawn", "true");
+  await say(page, DAMAGE_PLAN.ask);
+  await page.getByTestId("plan-approve").click();
+  await expect(page.getByTestId("part-damage-refused")).toHaveText(refusal);
+  await expect(page.getByTestId("part-damage-refused")).toHaveAttribute("data-state", "failed");
+  await expect.poll(() => asked.steps.map((s) => `${s.n} ${s.body.state} ${s.body.job ?? "-"}`)).toEqual(["5 skipped -"]);
+  await expect(page.getByTestId("part-damage-answer")).toHaveCount(0);
+  await expect(page.getByTestId("part-damage-views")).toHaveCount(0);
+});
+
 /** Pictures of the part's page beside the wing's at the same window sizes, for a review: taken only when PART_SHOTS names the folder they
  * go to. Each page is shown as an engineer leaves it: the part solved, the wing worked on its example. */
 test("a flat panel is offered the plate engine: the server states it as a plate, the plate's own check and run follow, and its results sit in the details", async ({ page }) => {
@@ -1785,6 +1987,31 @@ test("a file no design is, rebuilt from itself as named sizes, is proposed dashe
   await expect(page.getByTestId("part-design-offer")).toHaveCount(0);
   expect(asked.matches).toHaveLength(1);
   expect(asked.designs).toEqual([]);
+  expect(errors).toEqual([]);
+});
+
+test("asked to work a part its file draws as a solid, the chat says to take the sizes rebuilt from it, and puts the message back to be sent on that drawing (ADR-0237)", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", pageErrors(errors));
+  const ask = "clamp the end at x = 0, pull the other; there is a 20 mm hole right through the middle. How much can it carry?";
+  const solid = { ...planner("part-plan-proposed"), ask, state: "refused", steps: [], question: null,
+    reason: "This part is drawn as solids (W1): this solve takes walls drawn as surfaces at their mid-thickness, and solids are not solved yet." };
+  const asked = await api(page, PANEL, [solid], planner("part-approve"));
+  await keeping(page);
+  await library(page, REBUILT as unknown as typeof MATCH);
+  await drop(page, "bracket.step");
+  await expect(page.getByTestId("part-design-offer")).toBeVisible();
+  const box = page.getByRole("textbox", { name: "Message the part assistant" });
+  await box.fill(ask);
+  await box.press("Enter");
+  const first = page.getByTestId("part-solid-first");
+  await expect(first).toContainText("draw the part at its walls' mid-thickness, which can be solved");
+  await expect(first).toContainText("x across the part and y along it");
+  await first.getByTestId("part-solid-take").click();
+  await expect(page.getByTestId("part-design-offer")).toHaveCount(0);
+  await expect(first).toHaveCount(0);
+  await expect(box).toHaveValue(ask);
+  expect(asked.plans).toHaveLength(1); // nothing is sent until the engineer sends it
   expect(errors).toEqual([]);
 });
 
