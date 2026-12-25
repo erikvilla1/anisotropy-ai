@@ -29,8 +29,8 @@ def said(path: str, value: str, unit: str = "") -> dict:
     return {"path": path, "value": value, "unit": unit}
 
 
-def step(tool: str, quote: str, stated=(), whole=None, question=None, asks=None) -> dict:
-    return {"tool": tool, "args": {"stated": list(stated), "whole": whole, "question": question, "asks": asks}, "quote": quote}
+def step(tool: str, quote: str, stated=(), whole=None, question=None, asks=None, cases=None) -> dict:
+    return {"tool": tool, "args": {"stated": list(stated), "whole": whole, "question": question, "asks": asks, "cases": cases}, "quote": quote}
 
 
 def plan(*steps, question=None, unread=()) -> dict:
@@ -68,6 +68,31 @@ PATCH = [said("kind", "patch"), said("shear", "single"), said("members.inner.nam
 PATCH_PLAN = plan(step("describe", "A 2.5 mm aluminium skin has a 25 mm hole covered by a 3 mm aluminium patch on one face", PATCH, True),
                   step("answer", "Does the layout meet the design rules?", question="Does the layout meet the design rules?", asks="rules"))
 
+HALF_ASK = ("A steel middle plate, 2t = 9 mm thick, sits between two steel cover plates of 3.2 mm, 205 GPa all, with three rows of 10 mm titanium bolts, 114 GPa, 45 mm apart across the load "
+            "and 42 mm between rows. The load on the half joint is 700 N on each line of bolts. (a) Write the joint's stiffness matrix with the load end held. (b) What load does each bolt "
+            "carry? (c) How could the load on the end bolts be lowered, and what matters most?")
+HALF = [said("shear", "double"), said("members.inner.name", "middle plate"), said("members.outer.name", "cover plates"), said("members.inner.thickness", "9", "mm"),
+        said("members.outer.thickness", "3.2", "mm"), said("members.all.material", "metal"), said("members.all.modulus", "205", "GPa"), said("rows.count", "three"),
+        said("bolt.diameter", "10", "mm"), said("bolt.modulus", "114", "GPa"), said("layout.pitch", "45", "mm"), said("rows.all.spacing", "42", "mm"),
+        said("applied.force", "700", "N"), said("applied.on", "half"), said("stiffness.held", "first_inner")]
+HALF_PLAN = plan(step("describe", "A steel middle plate, 2t = 9 mm thick, sits between two steel cover plates of 3.2 mm", HALF, True),
+                 step("answer", "Write the joint's stiffness matrix with the load end held", question="What is the joint's stiffness matrix?", asks="movement"),
+                 step("answer", "What load does each bolt carry?", question="What load does each bolt carry?", asks="bolts"),
+                 step("improve", "How could the load on the end bolts be lowered, and what matters most?", question="What lowers the load on the end bolts?", asks="bolts"))
+
+DESIGN_ASK = ("Design a bolted patch for a carbon/epoxy skin 3.2 mm thick and 160 mm wide with a 40 mm hole: E 56 GPa, 480 MPa in tension and 510 MPa in bearing. Use 6 mm steel bolts, "
+              "200 GPa and 660 MPa in shear, and a patch on one face, either of the same laminate or of titanium, E 114 GPa, 880 MPa in tension and 1300 MPa in bearing, in 1.6, 2.0 or 2.5 mm. "
+              "The patch may be 260 mm long at most. The rows and the layout are yours to choose. What load does it fail at, and how?")
+DESIGN = [said("kind", "patch"), said("shear", "single"), said("members.inner.name", "skin"), said("members.inner.material", "composite"), said("members.inner.thickness", "3.2", "mm"),
+          said("layout.width", "160", "mm"), said("patch.hole_diameter", "40", "mm"), said("members.inner.modulus", "56", "GPa"), said("members.inner.tension_strength", "480", "MPa"),
+          said("members.inner.bearing_strength", "510", "MPa"), said("bolt.diameter", "6", "mm"), said("bolt.modulus", "200", "GPa"), said("bolt.shear_strength", "660", "MPa")]
+CHOICES = [{"name": "the same laminate", "stated": []},
+           {"name": "titanium", "stated": [said("members.outer.material", "metal"), said("members.outer.modulus", "114", "GPa"), said("members.outer.tension_strength", "880", "MPa"),
+                                           said("members.outer.bearing_strength", "1300", "MPa"), *(said("members.outer.thickness", size, "mm") for size in ("1.6", "2.0", "2.5"))]}]
+DESIGN_PLAN = plan(step("describe", "a carbon/epoxy skin 3.2 mm thick and 160 mm wide with a 40 mm hole", DESIGN, True),
+                   step("design", "The rows and the layout are yours to choose", [said("design.longest", "260", "mm")], question="Which patch and layout are best?", cases=CHOICES),
+                   step("answer", "What load does it fail at, and how?", question="What load does the patch fail at, and how?", asks="failure"))
+
 
 def with_entry(raw: dict, at: str, **changed) -> dict:
     copied = json.loads(json.dumps(raw))
@@ -95,7 +120,7 @@ def test_the_model_sees_the_joints_values_and_never_its_names():
     view = bp.bolted_view("What fails first?", table)
     shown = json.dumps(view["joint"])
     assert "straps" not in shown and view["joint"]["bolt"]["diameter"] == "8 mm" and view["joint"]["members"]["inner"]["tension_strength"] == "450 MPa"
-    assert [tool["name"] for tool in view["tools"]] == ["describe", "answer", "compare"] == list(bp.BOLTED_TOOLS)
+    assert [tool["name"] for tool in view["tools"]] == ["describe", "answer", "compare", "improve", "design"] == list(bp.BOLTED_TOOLS)
     assert bp.bolted_view("x", {})["joint"] is None
     schema = bp.bolted_schema()
     assert_within_limits(schema)
@@ -107,6 +132,8 @@ def test_every_path_the_model_is_shown_is_one_the_engine_takes_and_the_other_way
     for path in bp.PATH_WORDS:
         for plate in ("inner", "outer", "all"):
             assert bolted.bolted_path(path.replace("<plate>", plate).replace("<n>", "1")) is not None, path
+    from anisotropy_engine.bolted_design import DESIGN_PATHS
+    assert set(bp.DESIGN_WORDS) == set(DESIGN_PATHS) and [row["path"] for row in bp.bolted_view("x", {})["design_paths"]] == list(bp.DESIGN_WORDS)
 
 
 # ------------------------------------------------------------------------------------------- sentences read whole
@@ -202,6 +229,43 @@ def test_a_comparison_is_worked_and_the_joint_not_changed():
     assert found["table"] == table and len(found["compared"][1]["rows"]) == 3
 
 
+def test_a_joint_on_half_gives_its_matrix_and_what_lowers_the_end_bolts():
+    found = table_of(HALF_PLAN, HALF_ASK)
+    report, tried = found["report"], found["compared"][4]
+    assert report["half"] and sum(row["bolt_load"] for row in report["rows"]) == pytest.approx(700)
+    assert len(report["matrix"]["points"]) == 5 and report["matrix"]["held"] == "first_inner" and report["matrix"]["points"][0] == {"member": "outer", "row": 1}
+    assert tried["kind"] == "improve" and tried["present"] == pytest.approx(max(row["bolt_load"] for row in report["rows"])) and tried["rows"][0]["gain"] > 0
+    lacking = table_of(plan(HALF_PLAN["steps"][0], step("improve", "How could the load on the end bolts be lowered", question="What makes it stronger?", asks="failure"),
+                            unread=[{"quote": "Write the joint's stiffness matrix with the load end held", "reason": "not_offered"}, {"quote": "What load does each bolt carry?", "reason": "not_offered"}]), HALF_ASK)
+    assert "shear strength" in lacking["compared"][2]["refused"]
+
+
+def test_a_layout_left_open_is_designed_and_becomes_the_joint():
+    checked = bp.check_bolted_plan(DESIGN_PLAN, DESIGN_ASK, {})
+    assert not checked.reasons and checked.steps[1]["line"] == ("Lay out the rows, the bolts across and the distances by the design rules; choose from the same laminate, titanium; no longer than 260 mm")
+    found = bp.worked({}, checked.steps)
+    design = found["compared"][2]
+    assert found["missing"] == [] and design["kind"] == "design" and "table" not in design
+    assert found["table"]["members"]["outer"]["thickness"] == design["chosen"]["thickness"] and len(found["table"]["rows"]) == design["chosen"]["rows"]
+    assert found["report"]["failure"]["load"] == pytest.approx(design["chosen"]["load"]) and design["chosen"]["length"] <= 260 + 1e-6
+    assert len(design["options"]) == 4 and all(rule["meets"] for rule in found["report"]["rules"] if rule["rule"] != "bolt_diameter")
+    # what a design needs and nobody stated is asked for, with the rest kept
+    short = json.loads(json.dumps(DESIGN_PLAN))
+    short["steps"][0]["args"]["stated"] = [entry for entry in DESIGN if entry["path"] != "layout.width"]
+    asked = bp.worked({}, bp.check_bolted_plan(short, DESIGN_ASK, {}).steps)
+    assert asked["report"] is None and asked["missing"] == ["the width of the skin"] and asked["table"]["bolt"]["diameter"] == 6
+
+
+@pytest.mark.parametrize("change, word", [
+    (lambda args: args["cases"][1]["stated"].append(said("members.outer.thickness", "4.1", "mm")), "option 2: 4.1"),
+    (lambda args: args["stated"].append(said("layout.pitch", "40", "mm")), "not a path a design is held to"),
+    (lambda args: args["stated"].append(said("design.aim", "prettiest")), "strongest, lightest")])
+def test_a_design_of_values_the_sentence_does_not_write_is_refused(change, word):
+    raw = json.loads(json.dumps(DESIGN_PLAN))
+    change(raw["steps"][1]["args"])
+    assert any(word in reason for reason in bp.check_bolted_plan(raw, DESIGN_ASK, {}).reasons)
+
+
 # ------------------------------------------------------------------------------------------- the routes
 
 def a_plan(client, ask: str, bolted: dict | None = None, **headers):
@@ -212,12 +276,12 @@ def a_plan(client, ask: str, bolted: dict | None = None, **headers):
 
 @needs_test_database
 @pytest.mark.parametrize("name, raw, ask", [("row", ROW_PLAN, ROW_ASK), ("rows", ROWS_PLAN, ROWS_ASK), ("patch", PATCH_PLAN, PATCH_ASK),
-                                            ("missing", without(ROW_PLAN, "layout.pitch"), ROW_ASK)])
+                                            ("missing", without(ROW_PLAN, "layout.pitch"), ROW_ASK), ("half", HALF_PLAN, HALF_ASK), ("design", DESIGN_PLAN, DESIGN_ASK)])
 def test_a_joint_is_planned_approved_and_worked(joints_api, monkeypatch, name, raw, ask):  # noqa: F811
     model = scripted(monkeypatch, raw)
     client = joints_api.client
     body = a_plan(client, ask)
-    assert (body["state"], body["kind"], body["project"], [s["tool"] for s in body["steps"]]) == ("proposed", "bolted", None, ["describe", "answer"])
+    assert (body["state"], body["kind"], body["project"], [s["tool"] for s in body["steps"]]) == ("proposed", "bolted", None, [s["tool"] for s in raw["steps"]])
     assert len(model.asked) == 1 and len(calls(joints_api.engine)) == 1 and instructions(model.asked[0]) == bp.SPECIALIST.instructions
     with joints_api.engine.connect() as connection:
         named = connection.execute(text("SELECT planner, planner_version, agents FROM agent_plans WHERE id = :id"), {"id": body["id"]}).one()
@@ -230,7 +294,7 @@ def test_a_joint_is_planned_approved_and_worked(joints_api, monkeypatch, name, r
     assert done.status_code == 200, done.text
     approved = done.json()
     contract(f"bolted-{name}.json", {"proposed": body, "approved": approved})
-    assert approved["plan"]["state"] == "done" and [s["state"] for s in approved["plan"]["steps"]] == ["done", "done"]
+    assert approved["plan"]["state"] == "done" and {s["state"] for s in approved["plan"]["steps"]} == {"done"}
     if name == "missing":
         assert approved["report"] is None and approved["question"].endswith("?") and approved["bolted"]["bolt"]["diameter"] == 8
     else:

@@ -3133,7 +3133,8 @@
            "peak_shear": null,
            "elastic_limit_load": 199.52860360476024,
            "failure_load": null,
-           "ratio": null
+           "ratio": null,
+           "other": null
           }
          ],
          [
@@ -3141,7 +3142,8 @@
            "peak_shear": null,
            "elastic_limit_load": 179.83800261510072,
            "failure_load": null,
-           "ratio": null
+           "ratio": null,
+           "other": null
           }
          ]
         ]
@@ -3155,7 +3157,8 @@
            "peak_shear": null,
            "elastic_limit_load": 242.18307169137802,
            "failure_load": null,
-           "ratio": null
+           "ratio": null,
+           "other": null
           }
          ],
          [
@@ -3163,7 +3166,8 @@
            "peak_shear": null,
            "elastic_limit_load": 218.24291045937292,
            "failure_load": null,
-           "ratio": null
+           "ratio": null,
+           "other": null
           }
          ]
         ]
@@ -3177,7 +3181,8 @@
            "peak_shear": null,
            "elastic_limit_load": 278.09676048451337,
            "failure_load": null,
-           "ratio": null
+           "ratio": null,
+           "other": null
           }
          ],
          [
@@ -3185,7 +3190,8 @@
            "peak_shear": null,
            "elastic_limit_load": 250.55293621207682,
            "failure_load": null,
-           "ratio": null
+           "ratio": null,
+           "other": null
           }
          ]
         ]
@@ -3199,7 +3205,8 @@
            "peak_shear": null,
            "elastic_limit_load": 309.4692860981982,
            "failure_load": null,
-           "ratio": null
+           "ratio": null,
+           "other": null
           }
          ],
          [
@@ -3207,7 +3214,8 @@
            "peak_shear": null,
            "elastic_limit_load": 278.7740950299213,
            "failure_load": null,
-           "ratio": null
+           "ratio": null,
+           "other": null
           }
          ]
         ]
@@ -3221,7 +3229,8 @@
            "peak_shear": null,
            "elastic_limit_load": 337.44741030667893,
            "failure_load": null,
-           "ratio": null
+           "ratio": null,
+           "other": null
           }
          ],
          [
@@ -3229,7 +3238,8 @@
            "peak_shear": null,
            "elastic_limit_load": 303.96226270022737,
            "failure_load": null,
-           "ratio": null
+           "ratio": null,
+           "other": null
           }
          ]
         ]
@@ -3243,7 +3253,8 @@
            "peak_shear": null,
            "elastic_limit_load": 362.7296637646334,
            "failure_load": null,
-           "ratio": null
+           "ratio": null,
+           "other": null
           }
          ],
          [
@@ -3251,7 +3262,8 @@
            "peak_shear": null,
            "elastic_limit_load": 326.76345473966,
            "failure_load": null,
-           "ratio": null
+           "ratio": null,
+           "other": null
           }
          ]
         ]
@@ -3265,7 +3277,8 @@
            "peak_shear": null,
            "elastic_limit_load": 385.78710921386886,
            "failure_load": null,
-           "ratio": null
+           "ratio": null,
+           "other": null
           }
          ],
          [
@@ -3273,7 +3286,8 @@
            "peak_shear": null,
            "elastic_limit_load": 347.6125257211634,
            "failure_load": null,
-           "ratio": null
+           "ratio": null,
+           "other": null
           }
          ]
         ]
@@ -3287,7 +3301,8 @@
            "peak_shear": null,
            "elastic_limit_load": 392.66339124350884,
            "failure_load": null,
-           "ratio": null
+           "ratio": null,
+           "other": null
           }
          ],
          [
@@ -3295,7 +3310,8 @@
            "peak_shear": null,
            "elastic_limit_load": 353.84338993179534,
            "failure_load": null,
-           "ratio": null
+           "ratio": null,
+           "other": null
           }
          ]
         ]
@@ -3309,7 +3325,8 @@
            "peak_shear": null,
            "elastic_limit_load": 406.96053934793355,
            "failure_load": null,
-           "ratio": null
+           "ratio": null,
+           "other": null
           }
          ],
          [
@@ -3317,7 +3334,8 @@
            "peak_shear": null,
            "elastic_limit_load": 366.82189378534395,
            "failure_load": null,
-           "ratio": null
+           "ratio": null,
+           "other": null
           }
          ]
         ]
@@ -3331,7 +3349,8 @@
            "peak_shear": null,
            "elastic_limit_load": 426.509161337822,
            "failure_load": null,
-           "ratio": null
+           "ratio": null,
+           "other": null
           }
          ],
          [
@@ -3339,7 +3358,8 @@
            "peak_shear": null,
            "elastic_limit_load": 384.626745305618,
            "failure_load": null,
-           "ratio": null
+           "ratio": null,
+           "other": null
           }
          ]
         ]
@@ -3353,7 +3373,8 @@
            "peak_shear": null,
            "elastic_limit_load": 444.6374677069908,
            "failure_load": null,
-           "ratio": null
+           "ratio": null,
+           "other": null
           }
          ],
          [
@@ -3361,7 +3382,8 @@
            "peak_shear": null,
            "elastic_limit_load": 401.2104000012355,
            "failure_load": null,
-           "ratio": null
+           "ratio": null,
+           "other": null
           }
          ]
         ]
@@ -3375,7 +3397,8 @@
            "peak_shear": null,
            "elastic_limit_load": 461.5112497781798,
            "failure_load": null,
-           "ratio": null
+           "ratio": null,
+           "other": null
           }
          ],
          [
@@ -3383,7 +3406,8 @@
            "peak_shear": null,
            "elastic_limit_load": 416.71963139048154,
            "failure_load": null,
-           "ratio": null
+           "ratio": null,
+           "other": null
           }
          ]
         ]
@@ -3397,7 +3421,8 @@
            "peak_shear": null,
            "elastic_limit_load": 477.2677537025303,
            "failure_load": null,
-           "ratio": null
+           "ratio": null,
+           "other": null
           }
          ],
          [
@@ -3405,7 +3430,8 @@
            "peak_shear": null,
            "elastic_limit_load": 431.2744708350606,
            "failure_load": null,
-           "ratio": null
+           "ratio": null,
+           "other": null
           }
          ]
         ]
@@ -3419,7 +3445,8 @@
            "peak_shear": null,
            "elastic_limit_load": 492.0224603262719,
            "failure_load": null,
-           "ratio": null
+           "ratio": null,
+           "other": null
           }
          ],
          [
@@ -3427,7 +3454,8 @@
            "peak_shear": null,
            "elastic_limit_load": 444.9747789893158,
            "failure_load": null,
-           "ratio": null
+           "ratio": null,
+           "other": null
           }
          ]
         ]
@@ -3441,7 +3469,8 @@
            "peak_shear": null,
            "elastic_limit_load": 505.8738077926442,
            "failure_load": null,
-           "ratio": null
+           "ratio": null,
+           "other": null
           }
          ],
          [
@@ -3449,7 +3478,8 @@
            "peak_shear": null,
            "elastic_limit_load": 457.90482022801024,
            "failure_load": null,
-           "ratio": null
+           "ratio": null,
+           "other": null
           }
          ]
         ]
@@ -3463,7 +3493,8 @@
            "peak_shear": null,
            "elastic_limit_load": 518.9065997268792,
            "failure_load": null,
-           "ratio": null
+           "ratio": null,
+           "other": null
           }
          ],
          [
@@ -3471,7 +3502,8 @@
            "peak_shear": null,
            "elastic_limit_load": 470.1365482735317,
            "failure_load": null,
-           "ratio": null
+           "ratio": null,
+           "other": null
           }
          ]
         ]
@@ -3485,7 +3517,8 @@
            "peak_shear": null,
            "elastic_limit_load": 528.0293173351057,
            "failure_load": null,
-           "ratio": null
+           "ratio": null,
+           "other": null
           }
          ],
          [
@@ -3493,7 +3526,8 @@
            "peak_shear": null,
            "elastic_limit_load": 478.73911345578693,
            "failure_load": null,
-           "ratio": null
+           "ratio": null,
+           "other": null
           }
          ]
         ]
@@ -3507,7 +3541,8 @@
            "peak_shear": null,
            "elastic_limit_load": 531.1945387445267,
            "failure_load": null,
-           "ratio": null
+           "ratio": null,
+           "other": null
           }
          ],
          [
@@ -3515,7 +3550,8 @@
            "peak_shear": null,
            "elastic_limit_load": 481.73202906117314,
            "failure_load": null,
-           "ratio": null
+           "ratio": null,
+           "other": null
           }
          ]
         ]
@@ -3529,7 +3565,8 @@
            "peak_shear": null,
            "elastic_limit_load": 542.80215711628,
            "failure_load": null,
-           "ratio": null
+           "ratio": null,
+           "other": null
           }
          ],
          [
@@ -3537,7 +3574,8 @@
            "peak_shear": null,
            "elastic_limit_load": 492.74526782898016,
            "failure_load": null,
-           "ratio": null
+           "ratio": null,
+           "other": null
           }
          ]
         ]
@@ -3551,7 +3589,8 @@
            "peak_shear": null,
            "elastic_limit_load": 553.7863191408044,
            "failure_load": null,
-           "ratio": null
+           "ratio": null,
+           "other": null
           }
          ],
          [
@@ -3559,7 +3598,8 @@
            "peak_shear": null,
            "elastic_limit_load": 503.2236137014139,
            "failure_load": null,
-           "ratio": null
+           "ratio": null,
+           "other": null
           }
          ]
         ]
@@ -3573,7 +3613,8 @@
            "peak_shear": null,
            "elastic_limit_load": 564.197411135605,
            "failure_load": null,
-           "ratio": null
+           "ratio": null,
+           "other": null
           }
          ],
          [
@@ -3581,7 +3622,8 @@
            "peak_shear": null,
            "elastic_limit_load": 513.2088576630998,
            "failure_load": null,
-           "ratio": null
+           "ratio": null,
+           "other": null
           }
          ]
         ]
@@ -3595,7 +3637,8 @@
            "peak_shear": null,
            "elastic_limit_load": 574.0802983366917,
            "failure_load": null,
-           "ratio": null
+           "ratio": null,
+           "other": null
           }
          ],
          [
@@ -3603,7 +3646,8 @@
            "peak_shear": null,
            "elastic_limit_load": 522.7381035086054,
            "failure_load": null,
-           "ratio": null
+           "ratio": null,
+           "other": null
           }
          ]
         ]
@@ -3617,7 +3661,8 @@
            "peak_shear": null,
            "elastic_limit_load": 583.4751043955454,
            "failure_load": null,
-           "ratio": null
+           "ratio": null,
+           "other": null
           }
          ],
          [
@@ -3625,7 +3670,8 @@
            "peak_shear": null,
            "elastic_limit_load": 531.8444676953097,
            "failure_load": null,
-           "ratio": null
+           "ratio": null,
+           "other": null
           }
          ]
         ]
@@ -3639,7 +3685,8 @@
            "peak_shear": null,
            "elastic_limit_load": 592.4178535104506,
            "failure_load": null,
-           "ratio": null
+           "ratio": null,
+           "other": null
           }
          ],
          [
@@ -3647,7 +3694,8 @@
            "peak_shear": null,
            "elastic_limit_load": 540.5576482101767,
            "failure_load": null,
-           "ratio": null
+           "ratio": null,
+           "other": null
           }
          ]
         ]
@@ -3661,7 +3709,8 @@
            "peak_shear": null,
            "elastic_limit_load": 600.9410045805329,
            "failure_load": null,
-           "ratio": null
+           "ratio": null,
+           "other": null
           }
          ],
          [
@@ -3669,7 +3718,8 @@
            "peak_shear": null,
            "elastic_limit_load": 548.9043917443197,
            "failure_load": null,
-           "ratio": null
+           "ratio": null,
+           "other": null
           }
          ]
         ]
@@ -3683,7 +3733,8 @@
            "peak_shear": null,
            "elastic_limit_load": 609.0738993560312,
            "failure_load": null,
-           "ratio": null
+           "ratio": null,
+           "other": null
           }
          ],
          [
@@ -3691,7 +3742,8 @@
            "peak_shear": null,
            "elastic_limit_load": 556.9088809195338,
            "failure_load": null,
-           "ratio": null
+           "ratio": null,
+           "other": null
           }
          ]
         ]
@@ -3705,7 +3757,8 @@
            "peak_shear": null,
            "elastic_limit_load": 610.3241504481487,
            "failure_load": null,
-           "ratio": null
+           "ratio": null,
+           "other": null
           }
          ],
          [
@@ -3713,7 +3766,8 @@
            "peak_shear": null,
            "elastic_limit_load": 558.1429324984285,
            "failure_load": null,
-           "ratio": null
+           "ratio": null,
+           "other": null
           }
          ]
         ]
@@ -3727,7 +3781,8 @@
            "peak_shear": null,
            "elastic_limit_load": 616.8431412861873,
            "failure_load": null,
-           "ratio": null
+           "ratio": null,
+           "other": null
           }
          ],
          [
@@ -3735,7 +3790,8 @@
            "peak_shear": null,
            "elastic_limit_load": 564.5930579445501,
            "failure_load": null,
-           "ratio": null
+           "ratio": null,
+           "other": null
           }
          ]
         ]
@@ -3749,7 +3805,8 @@
            "peak_shear": null,
            "elastic_limit_load": 624.2729179458869,
            "failure_load": null,
-           "ratio": null
+           "ratio": null,
+           "other": null
           }
          ],
          [
@@ -3757,7 +3814,8 @@
            "peak_shear": null,
            "elastic_limit_load": 571.9768972009912,
            "failure_load": null,
-           "ratio": null
+           "ratio": null,
+           "other": null
           }
          ]
         ]
@@ -3771,7 +3829,8 @@
            "peak_shear": null,
            "elastic_limit_load": 631.385277106312,
            "failure_load": null,
-           "ratio": null
+           "ratio": null,
+           "other": null
           }
          ],
          [
@@ -3779,7 +3838,8 @@
            "peak_shear": null,
            "elastic_limit_load": 579.0786364147309,
            "failure_load": null,
-           "ratio": null
+           "ratio": null,
+           "other": null
           }
          ]
         ]
@@ -3793,7 +3853,8 @@
            "peak_shear": null,
            "elastic_limit_load": 638.200364406954,
            "failure_load": null,
-           "ratio": null
+           "ratio": null,
+           "other": null
           }
          ],
          [
@@ -3801,7 +3862,8 @@
            "peak_shear": null,
            "elastic_limit_load": 585.914973953627,
            "failure_load": null,
-           "ratio": null
+           "ratio": null,
+           "other": null
           }
          ]
         ]
@@ -3815,7 +3877,8 @@
            "peak_shear": null,
            "elastic_limit_load": 644.7366289861515,
            "failure_load": null,
-           "ratio": null
+           "ratio": null,
+           "other": null
           }
          ],
          [
@@ -3823,7 +3886,8 @@
            "peak_shear": null,
            "elastic_limit_load": 592.5012382005716,
            "failure_load": null,
-           "ratio": null
+           "ratio": null,
+           "other": null
           }
          ]
         ]
@@ -3837,7 +3901,8 @@
            "peak_shear": null,
            "elastic_limit_load": 651.0110021970861,
            "failure_load": null,
-           "ratio": null
+           "ratio": null,
+           "other": null
           }
          ],
          [
@@ -3845,7 +3910,8 @@
            "peak_shear": null,
            "elastic_limit_load": 598.8515337385513,
            "failure_load": null,
-           "ratio": null
+           "ratio": null,
+           "other": null
           }
          ]
         ]
@@ -3859,7 +3925,8 @@
            "peak_shear": null,
            "elastic_limit_load": 657.0390535794128,
            "failure_load": null,
-           "ratio": null
+           "ratio": null,
+           "other": null
           }
          ],
          [
@@ -3867,7 +3934,8 @@
            "peak_shear": null,
            "elastic_limit_load": 604.9788681515419,
            "failure_load": null,
-           "ratio": null
+           "ratio": null,
+           "other": null
           }
          ]
         ]
@@ -3881,7 +3949,8 @@
            "peak_shear": null,
            "elastic_limit_load": 662.835127504811,
            "failure_load": null,
-           "ratio": null
+           "ratio": null,
+           "other": null
           }
          ],
          [
@@ -3889,7 +3958,8 @@
            "peak_shear": null,
            "elastic_limit_load": 610.8952625202179,
            "failure_load": null,
-           "ratio": null
+           "ratio": null,
+           "other": null
           }
          ]
         ]
@@ -3903,7 +3973,8 @@
            "peak_shear": null,
            "elastic_limit_load": 666.0899651789603,
            "failure_load": null,
-           "ratio": null
+           "ratio": null,
+           "other": null
           }
          ],
          [
@@ -3911,7 +3982,8 @@
            "peak_shear": null,
            "elastic_limit_load": 614.2285382829133,
            "failure_load": null,
-           "ratio": null
+           "ratio": null,
+           "other": null
           }
          ]
         ]
@@ -3925,7 +3997,8 @@
            "peak_shear": null,
            "elastic_limit_load": 668.4124633182024,
            "failure_load": null,
-           "ratio": null
+           "ratio": null,
+           "other": null
           }
          ],
          [
@@ -3933,7 +4006,8 @@
            "peak_shear": null,
            "elastic_limit_load": 616.6118481230843,
            "failure_load": null,
-           "ratio": null
+           "ratio": null,
+           "other": null
           }
          ]
         ]
@@ -3947,7 +4021,8 @@
            "peak_shear": null,
            "elastic_limit_load": 673.7833013189688,
            "failure_load": null,
-           "ratio": null
+           "ratio": null,
+           "other": null
           }
          ],
          [
@@ -3955,7 +4030,8 @@
            "peak_shear": null,
            "elastic_limit_load": 622.1389514042648,
            "failure_load": null,
-           "ratio": null
+           "ratio": null,
+           "other": null
           }
          ]
         ]
@@ -3969,7 +4045,8 @@
            "peak_shear": null,
            "elastic_limit_load": 678.9589765413826,
            "failure_load": null,
-           "ratio": null
+           "ratio": null,
+           "other": null
           }
          ],
          [
@@ -3977,7 +4054,8 @@
            "peak_shear": null,
            "elastic_limit_load": 627.4861689110609,
            "failure_load": null,
-           "ratio": null
+           "ratio": null,
+           "other": null
           }
          ]
         ]
@@ -3991,7 +4069,8 @@
            "peak_shear": null,
            "elastic_limit_load": 683.9500019805118,
            "failure_load": null,
-           "ratio": null
+           "ratio": null,
+           "other": null
           }
          ],
          [
@@ -3999,7 +4078,8 @@
            "peak_shear": null,
            "elastic_limit_load": 632.6624336169137,
            "failure_load": null,
-           "ratio": null
+           "ratio": null,
+           "other": null
           }
          ]
         ]
@@ -4013,7 +4093,8 @@
            "peak_shear": null,
            "elastic_limit_load": 688.7661426538574,
            "failure_load": null,
-           "ratio": null
+           "ratio": null,
+           "other": null
           }
          ],
          [
@@ -4021,7 +4102,8 @@
            "peak_shear": null,
            "elastic_limit_load": 637.6760738130627,
            "failure_load": null,
-           "ratio": null
+           "ratio": null,
+           "other": null
           }
          ]
         ]
@@ -4035,7 +4117,8 @@
            "peak_shear": null,
            "elastic_limit_load": 693.4164816782522,
            "failure_load": null,
-           "ratio": null
+           "ratio": null,
+           "other": null
           }
          ],
          [
@@ -4043,7 +4126,8 @@
            "peak_shear": null,
            "elastic_limit_load": 642.5348655631639,
            "failure_load": null,
-           "ratio": null
+           "ratio": null,
+           "other": null
           }
          ]
         ]
@@ -4057,7 +4141,8 @@
            "peak_shear": null,
            "elastic_limit_load": 697.9094793671044,
            "failure_load": null,
-           "ratio": null
+           "ratio": null,
+           "other": null
           }
          ],
          [
@@ -4065,7 +4150,8 @@
            "peak_shear": null,
            "elastic_limit_load": 647.2460795604582,
            "failure_load": null,
-           "ratio": null
+           "ratio": null,
+           "other": null
           }
          ]
         ]
@@ -4079,7 +4165,8 @@
            "peak_shear": null,
            "elastic_limit_load": 702.2530262078765,
            "failure_load": null,
-           "ratio": null
+           "ratio": null,
+           "other": null
           }
          ],
          [
@@ -4087,7 +4174,8 @@
            "peak_shear": null,
            "elastic_limit_load": 651.8165230997528,
            "failure_load": null,
-           "ratio": null
+           "ratio": null,
+           "other": null
           }
          ]
         ]
@@ -4101,7 +4189,8 @@
            "peak_shear": null,
            "elastic_limit_load": 706.4544904582726,
            "failure_load": null,
-           "ratio": null
+           "ratio": null,
+           "other": null
           }
          ],
          [
@@ -4109,7 +4198,8 @@
            "peak_shear": null,
            "elastic_limit_load": 656.2525777711264,
            "failure_load": null,
-           "ratio": null
+           "ratio": null,
+           "other": null
           }
          ]
         ]

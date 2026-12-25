@@ -29,7 +29,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, SerializerFunctionWrapHandler, model_serializer, model_validator
 
-from ..library import library_material
+from ..library import cited, find_dataset, library_adhesive, library_material
 from ..units import UNIT_SYSTEMS, to_si
 from .description import GAUGE_FACES, PANEL_HOLDS, PATCH_SHAPES, REPAIR_KINDS, WEAVES, RepairError
 from .repair_file import ENERGIES, EVERY_ENERGY, STRENGTHS, THROUGH, WOVEN_ENERGIES
@@ -66,7 +66,7 @@ STATED_PATHS: dict[str, str] = {
     "cover.overlap": "length", "patch.overlap": "length", "patch.shape": "choice", "panel.held": "choice",
     "panel.gauge": "length", "panel.gauge_face": "choice",
     "adhesive.shear_modulus": "stress", "adhesive.thickness": "length", "adhesive.shear_strength": "stress", "adhesive.poisson": "ratio",
-    "adhesive.peel_strength": "stress", "panel.length": "length", "panel.width": "length", "applied.load": "N",
+    "adhesive.peel_strength": "stress", "adhesive.library": "library", "panel.length": "length", "panel.width": "length", "applied.load": "N",
 }
 StatedPath = Literal[tuple(STATED_PATHS)]  # type: ignore[valid-type]
 REPEATED = ("steps.length", *(f"{table}.layup" for table in MATERIAL_TABLES))  # a list: a value stated once for each of its items
@@ -566,7 +566,13 @@ def describe_repair(data: dict, stated: tuple[Stated, ...]) -> dict:
         changed.setdefault("panel", {})["gauge_face"] = one["panel.gauge_face"].text
     adhesive = {path.split(".", 1)[1]: entry for path, entry in one.items() if path.startswith("adhesive.")}
     if adhesive:
-        table = {} if "shear_modulus" in adhesive else dict(changed.get("adhesive") or {})
+        library = adhesive.pop("library", None)
+        table = {} if "shear_modulus" in adhesive or library else dict(changed.get("adhesive") or {})
+        if library:  # the library's adhesive (ADR-0240): its published values, and the ones stated beside it in their place
+            record = library_adhesive(library.text.strip())
+            for item in record.values:
+                table[item.role] = tidy(item.value / _system(changed)[FILE_KINDS["adhesive"][item.role]][0])
+            table["library"] = record.material_id
         for key, entry in adhesive.items():
             table[key] = entry.value if STATED_PATHS[f"adhesive.{key}"] == "ratio" else number(f"adhesive.{key}")
         changed["adhesive"] = table
@@ -663,10 +669,37 @@ def describe_words(data: dict, changed: dict, stated: tuple[Stated, ...]) -> str
         parts = [f"{words} {shown(stated_here[key]) if key == 'poisson' else value(f'adhesive.{key}', stated_here[key], length if key == 'thickness' else stress)}"
                  for key, words in (("shear_modulus", "shear modulus"), ("thickness", "bondline"), ("shear_strength", "shear strength"),
                                     ("poisson", "Poisson's ratio"), ("peel_strength", "peel strength")) if key in stated_here]
-        lines.append("The adhesive: " + ", ".join(parts))
+        lines.append(f"The adhesive{', ' + library_adhesive(stated_here['library']).name if 'adhesive.library' in paths else ''}: " + ", ".join(parts))
     if "applied.load" in paths:
         lines.append(f"The load {value('applied.load', changed['applied']['load'], system['N'][1])}")
     return ". ".join(lines) + "."
+
+
+_ROLE_WORDS = {"shear_modulus": "shear modulus", "shear_strength": "shear strength", "thickness": "bond line as tested"}
+
+
+def from_library(data: dict) -> list[dict]:
+    """The published values a repair whose adhesive is the library's was worked with (ADR-0240), for its answers to name: each adhesive value still at
+    its record's own, as its source prints it, and each ply material that is the library's, with where it is published. Empty where the adhesive is not
+    the library's, or none of its values is."""
+    adhesive = data.get("adhesive") if isinstance(data.get("adhesive"), dict) else {}
+    if "library" not in adhesive:
+        return []
+    record, system = library_adhesive(adhesive["library"]), _system(data)
+    held = [item for item in record.values if isinstance(adhesive.get(item.role), (int, float))
+            and math.isclose(adhesive[item.role] * system[FILE_KINDS["adhesive"][item.role]][0], item.value, rel_tol=1e-6)]
+    if not held:
+        return []
+    out = [{"of": "the adhesive", "name": record.name, "citation": record.citation, "page": held[0].printed_page or held[0].page, "conditions": record.conditions,
+            "values": [{"is": "apparent shear strength" if item.key == "tau-apparent" else _ROLE_WORDS[item.role], "value": item.source_value, "unit": item.source_unit} for item in held]}]
+    for table in MATERIAL_TABLES:
+        stated = data.get(table) if isinstance(data.get(table), dict) else {}
+        if "library" in stated:
+            ply, source = library_material(stated["library"], stated.get("dataset")), find_dataset(stated["library"], stated.get("dataset"))["source"]
+            first = ply.values[0]
+            out.append({"of": f"{TABLE_WORDS[table]}'s plies" if not TABLE_WORDS[table].endswith("s") else TABLE_WORDS[table], "name": ply.name, "citation": cited(source),
+                        "page": first.printed_page or first.page, "conditions": find_dataset(stated["library"], stated.get("dataset"))["conditions"], "values": []})
+    return out
 
 
 def summary(data: dict, report: dict) -> dict:

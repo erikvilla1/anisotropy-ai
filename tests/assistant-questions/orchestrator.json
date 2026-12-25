@@ -3219,6 +3219,21 @@
     }
    }
   },
+  {
+   "ask": "work out the load in each rivet of a lap joint, two rows of 4 mm rivets through 2 mm sheets at 60 N/mm",
+   "kind": "value",
+   "style": "units",
+   "page": "part",
+   "part": "skin-panel-surface",
+   "route": "stages",
+   "live": {
+    "judge": "No stage: the agents on offer on a part do not work a riveted joint. One short question that says riveted or fastened plates are worked on the bolted joint page of this workspace, and may ask what to do on this part instead. It never says that the workspace cannot work it, and gives no load",
+    "stages": {
+     "state": "question"
+    }
+   },
+   "source": "made up for ADR-0240: a joint with a page of its own is sent there"
+  },
   {"ask": "This panel is IM7/8552 [45/-45/0/90]2s, clamped at x = 0 and pulled at the other end. A dropped tool damaged it 20 mm across and 5 plies deep from side A at x = 100 mm, y = 40 mm. How much load can it still carry, and what step patch would you suggest?", "kind": "command", "style": "plain", "page": "part", "part": "skin-panel-surface", "route": "stages",
    "live": {"judge": "One stage of Layup, FEA and Repair: the setup, the damage, the load it still carries and the patch are one plan and one run. The load and the patch are not two stages, and nothing waits on a result", "stages": {"state": "staged", "list": [{"agents": ["layup", "fea", "repair"], "from_result": false, "carries": ["IM7/8552 [45/-45/0/90]2s", "clamped at x = 0", "pulled at the other end", "20 mm across and 5 plies deep", "at x = 100 mm, y = 40 mm", "How much load can it still carry", "what step patch"]}]}},
    "source": "the damaged part brief, 2026-12-25 (ADR-0237)"},

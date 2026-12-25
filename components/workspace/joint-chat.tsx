@@ -198,7 +198,7 @@ export function JointChat() {
     }
     const held = live.current.answer;
     const said: JointSaid = ask.route !== "joint-help" && !held && empty ? NO_JOINT
-      : ask.route === "joint-answer" ? jointAnswer(ask.asks, held ? held.report : null, message) : jointHelp();
+      : ask.route === "joint-answer" ? jointAnswer(ask.asks, held ? held.report : null, message) : jointHelp(plannerOff.current && !!apiBaseUrl && !!model?.proposes);
     if (talking() && said.kind === "answer" && held && !stale) {
       const form = formSaid(message), answers = [{ said, form, question: message }], worked = jointWorked(held);
       setEntries((list) => [...list, { id: nextId(), role: "user", text: message }]);

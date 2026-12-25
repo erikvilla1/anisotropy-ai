@@ -97,6 +97,7 @@ const ncampRecords: Record<string, { id: string; name: string }> = {
   "tc380-data": { id: "t1100gc-tc380", name: "T1100GC / TC380" }, "tc380-stats": { id: "t1100gc-tc380", name: "T1100GC / TC380" },
   "ep2190-data": { id: "ims65-ep2190", name: "IMS65 / EP2190" }, "ep2190-stats": { id: "ims65-ep2190", name: "IMS65 / EP2190" },
   "im7-nasa-2023": { id: "im7-8552", name: "IM7 / 8552" }, // NASA/TM-20230001560, second IM7 / 8552 dataset
+  "t300-5208-nasa-1999": { id: "t300-5208", name: "T300 / 5208" }, "metlbond-329-nasa-1972": { id: "metlbond-329", name: "Metlbond 329" }, // ADR-0240
   "as4pw-data": { id: "as4-8552s-pw", name: "AS4 PW / 8552S" }, "as4pw-stats": { id: "as4-8552s-pw", name: "AS4 PW / 8552S" },
   "t650pw-data": { id: "t650-5320-1-pw", name: "T650 PW / 5320-1" }, "t650pw-stats": { id: "t650-5320-1-pw", name: "T650 PW / 5320-1" },
   "tc250-data": { id: "hts40-tc250", name: "HTS40 PW / TC250" }, "tc250-stats": { id: "hts40-tc250", name: "HTS40 PW / TC250" },

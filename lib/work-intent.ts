@@ -57,17 +57,34 @@ const MENDS = /\b(repair(s|ed|ing)?|patch(es|ed)?|damage[ds]?)\b/i;
  * plates bolted to or through one another; rows of bolts; or bolts said with what they do in a joint. A bracket's, a wing's or a coupon's
  * bolts are read so only by the first: they are a part's holes or its supports. */
 const BOLTED = /\b(?:bolted|riveted|mechanically[- ]fastened)\b(?:[\s-]+[\w/-]+){0,3}?[\s-]+(?:j(?:oi|io)nts?|patch(?:es)?|repairs?|connections?|splices?|laps?|doublers?)\b/i;
-const FASTENERS = /\b(?:bolts?|rivets?|fasteners?)\b(?![- ]holes?\b)/i;
+const FASTENERS = /\b(?:bolts?|rivets?|fasteners?|lockbolts?|hi-?loks?|machine screws?)\b(?![- ]holes?\b)/i;
 const BOLTED_TO = /\b(?:bolted|riveted|fastened)\s+(?:together|to|onto|on|between|through|over|across)\b/i;
 const PLATES = /\b(?:plates?|straps?|skins?|sheets?|patch(?:es)?|laminates?|panels?|doublers?|splices?|laps?|joints?)\b/i;
 const BOLT_ROWS = /\brows? of\b(?:\s+\S+){0,5}?\s+(?:bolts?|rivets?|fasteners?)\b/i;
 const BOLT_WORK = /\b(?:bearing|shear[- ]?out|tear[- ]?out|net[- ]section|bypass|edge distance|rows?|(?:each|per|every) (?:bolt|rivet|fastener)|shar(?:e|es|ed|ing)|(?:single|double) shear)\b/i;
 const OTHER_PART = /\b(?:wings?|brackets?|coupons?|spars?|flanges?)\b/i;
-export const saysBolted = (said: string): boolean => BOLTED.test(said)
-  || !OTHER_PART.test(said) && (BOLT_ROWS.test(said) || BOLTED_TO.test(said) && PLATES.test(said) || FASTENERS.test(said) && BOLT_WORK.test(said));
-
 /** A bolted joint is stated by how many bolts it has as much as by its sizes. */
-const BOLT_COUNT = /\b(?:\d+|two|three|four|five|six|seven|eight|nine|ten|twelve)\s+(?:[\w./-]+\s+){0,5}?(?:bolts|rivets|fasteners)\b/i;
+const BOLT_COUNT = /\b(?:\d+|two|three|four|five|six|seven|eight|nine|ten|twelve)\s+(?:[\w./-]+\s+){0,5}?(?:bolts|rivets|fasteners|lockbolts|hi-?loks|machine screws)\b/i;
+/** What joins the parts decides the page, not where else a fastener is named (ADR-0240). Cut or separate parts said to be joined or spliced, with the
+ * fasteners named, are a bolted joint whatever part was cut ("the cut channel flange is joined by two plates, six bolts a side"); so is a
+ * patch, strap, doubler or splice said with how many fasteners hold it. A bracket held by its bolts joins nothing here. */
+const SPLICED = /\b(?:splic(?:e|es|ed|ing)|butt[- ]?join(?:t|ts|ed)|join(?:s|ed|ing)?\s+(?:together|by|with|end to end|across|through|over|using))\b/i;
+const HELD_ON = /\b(?:patch(?:es)?|straps?|doublers?|splices?|splice plates?)\b/i;
+/** A bond stated by its own words: a part bonded to another, or the adhesive between them. Beside one, a rivet or a bolt that is only a place ("clear
+ * of the bolts at the edge") does not make the bond a bolted joint; fasteners said to hold the parts, or counted, still do. */
+const BOND_SAID = /\b(?:bonded|glued|cemented|adhered|co-?cured)\b/i;
+/** How many fasteners there are, and not a size written before their name: "25 mm from a line of bolts" counts none. */
+const BOLTS_COUNTED = /\b(?:\d+(?!\.\d)(?!\s*(?:mm|cm|m|in|inch(?:es)?|"|%|k?N|lbf?|kips?|MPa|GPa|k?psi|Msi)\b)|two|three|four|five|six|seven|eight|nine|ten|twelve)\s+(?:(?!from\b|of\b|to\b|at\b|with\b|by\b)[\w./-]+\s+){0,5}?(?:bolts|rivets|fasteners|lockbolts|hi-?loks|machine screws)\b/i;
+const boltsHold = (said: string): boolean => BOLTED_TO.test(said) && PLATES.test(said) || BOLTS_COUNTED.test(said)
+  || /\b(?:each|per|every)\s+(?:bolt|rivet|fastener)\b|\bbolt bearing\b|\b(?:and|also|then)\s+(?:bolted|riveted)\b/i.test(said);
+export const saysBolted = (said: string): boolean => {
+  if (BOLTED.test(said)) return true;
+  if (BOND_SAID.test(said) && !boltsHold(said)) return false;
+  if (FASTENERS.test(said) && (SPLICED.test(said) && (PLATES.test(said) || /\b(?:spars?|caps?|flanges?|webs?|stringers?|stiffeners?|channels?|angles?)\b/i.test(said)) && !/\bwings?\b/i.test(said)
+    || HELD_ON.test(said) && BOLTS_COUNTED.test(said) && !/\b(?:brackets?|wings?)\b/i.test(said))) return true;
+  return !OTHER_PART.test(said) && (BOLT_ROWS.test(said) || BOLTED_TO.test(said) && PLATES.test(said) || FASTENERS.test(said) && BOLT_WORK.test(said));
+};
+
 const statesBolts = (text: string): boolean => statesValues(text) || BOLT_COUNT.test(text) && (text.match(STATED_VALUE) ?? []).length === 1;
 
 /** Whether a message asks to work on a bolted joint or patch ("start"), only asks about one ("about"), or names none (null), by
@@ -78,11 +95,26 @@ export function readBolted(text: string): "start" | "about" | null {
   return !QUESTION.test(said) || ASKS_FOR.test(said) ? "start" : "about";
 }
 
+/** The sentences of a statement: a point inside a number ("0.5 mm") ends none. */
+const sentences = (said: string): string[] => said.split(/(?<!\d)[.?!]+(?!\d)|\n+/);
+
 /** The calculation of one bond asked for by its name, or by the name of its two parts, with its numbers (ADR-0238 amendment 1): "work this stepped patch by
  * the shear lag model, skin E 24 GPa ..." states a bonded joint though it mends something, and there is no shape in it to draw. */
 const BOND_BY_NAME = /\b(?:shear[- ]?lag|volkersen|hart[- ]smith|adherends?)\b/i;
-const statesBond = (said: string): boolean => BOND_BY_NAME.test(said) && statesValues(said) && (saysJoint(said) || saysRepair(said));
-const saysRepair = (said: string): boolean => REPAIR.test(said) || (LAP.test(said) && MENDS.test(said));
+/** A patch bonded onto the outside of a part and asked to be designed, its adhesive given by its own shear (ADR-0238 amendment 4): its plies and
+ * the lengths they end at are worked as a bond in steps. A patch let into the part, scarfed or flush, is the repair page's to design. */
+const DESIGNS = /\b(?:design|size|dimension)\s+(?:me\s+)?(?:a|an|the|this|its|our|one)\b(?!\s+(?:load|limit|strain|is|was))/i;
+const ON_TOP = /\b(?:external(?:ly)?|(?:one|single|two|both|double)[- ]sided?|on top of|ply[- ]?drops?|(?:each|every|a|one) ply (?:drop|ends?|dropped))\b/i;
+const LET_IN = /\b(?:scarf(?:ed)?|flush|sanded|recess(?:ed)?|inlaid|machined (?:in|out))\b/i;
+const ADHESIVE_SHEAR = /\b(?:G_?a?|Ga|τ\w*|tau\w*|shear (?:modulus|strength|stress))\b|\d\s*(?:MPa|psi|ksi) in shear\b/i;
+const designsBond = (said: string): boolean => DESIGNS.test(said) && ON_TOP.test(said) && !LET_IN.test(said) && BOND_WORD.test(said)
+  && sentences(said).some((part) => BOND_NAMED.test(part)) && ADHESIVE_SHEAR.test(said);
+const BOND_WORD = /\bbond(?:ed|ing|s)?\b/i;
+const statesBond = (said: string): boolean => statesValues(said) && (saysJoint(said) || saysRepair(said)) && (BOND_BY_NAME.test(said) || designsBond(said));
+/** A doubler or a strap bonded on, in one sentence: a joint of its own, or a repair where the statement says what it mends (ADR-0240). */
+const BONDED_DOUBLER = /\b(?:doublers?|straps?|splice plates?|cover plates?)\b/i;
+const doublerBonded = (said: string): boolean => sentences(said).some((part) => BOND_SAID.test(part) && BONDED_DOUBLER.test(part));
+const saysRepair = (said: string): boolean => REPAIR.test(said) || ((LAP.test(said) || doublerBonded(said)) && MENDS.test(said));
 
 /** Whether a message asks to work on a patch repair ("start"), only asks about one ("about"), or names none (null): the same rule as
  * `readIntent`'s, a statement naming the work asks for it and a question does not unless it asks for the work itself. "Repair" said
@@ -105,10 +137,9 @@ const JOINT = /\b(bonded ((step(ped)?|lap(ped)?) )?(j(oi|io)nts?|splices?|laps?|
 // "stepped" joins only onto or into a part: a load stepped up to a value, or stepped through its levels, joins nothing
 const BONDED_TO = /\b(?:(?:bonded|glued|cemented|adhered|stuck|spliced|lapped)\s+(?:(?:in|on)?to|together|along|across|over|through|by|with)|stepped\s+(?:in|on)\s?to)\b/i;
 const OVER_STEPS = /\b(?:steps?|stepped|laps?|overlaps?)\b/i;
-/** One sentence of the statement says both: a point inside a number ("0.5 mm") ends no sentence. */
-const bondedOver = (said: string): boolean => said.split(/(?<!\d)[.?!]+(?!\d)|\n+/).some((part) => BONDED_TO.test(part) && OVER_STEPS.test(part));
-const BOND_NAMED = /\b(?:adhesives?|glues?|glue[- ]?lines?|bond[- ]?(?:lines?|layers?)|shear[- ]lag)\b/i;
-const saysJoint = (said: string): boolean => JOINT.test(said) || (bondedOver(said) && BOND_NAMED.test(said));
+const bondedOver = (said: string): boolean => sentences(said).some((part) => BONDED_TO.test(part) && OVER_STEPS.test(part));
+const BOND_NAMED = /\b(?:adhesives?|epoxy (?:film|paste)s?|glues?|glue[- ]?lines?|bond[- ]?(?:lines?|layers?)|shear[- ]lag)\b/i;
+const saysJoint = (said: string): boolean => JOINT.test(said) || ((bondedOver(said) || doublerBonded(said)) && BOND_NAMED.test(said));
 
 /** Whether a message asks to work on a bonded joint ("start"), only asks about one ("about"), or names none (null), by `readRepair`'s
  * rule. A repair's words win: a stepped or scarf repair is a repair, whatever it joins, and so is a lap said with what it mends, unless its bond is

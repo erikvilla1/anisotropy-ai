@@ -18,13 +18,14 @@ type Basis = JointBasis;
 
 /** Each adhesive over the range of bondline thicknesses asked for (amendment 23), the thickness on a ratio scale since a thin bond changes
  * fastest: its elastic limit load, or its largest stress where it states no strength, dashed without the adherends' shear; or, with
- * `ratio`, the largest stress with that shear over the one without. */
+ * `ratio`, the largest stress with that shear over the one without, dashed with the other share of each thickness in use. */
 export function ThicknessChart({ report, ratio = false }: { report: JointReport; ratio?: boolean }) {
   const limits = report.adhesives.every((a) => a.bondline?.every((r) => r.limit !== null));
   const value = (row: { peak: number | null; limit: number | null }) => (limits ? row.limit : row.peak);
   const series = report.adhesives.flatMap((a, i) => {
     const rows = a.bondline ?? [], points = (of: (r: JointThickness) => number | null | undefined) => rows.map((r) => ({ x: r.thickness, y: of(r) })).filter((p): p is { x: number; y: number } => typeof p.y === "number");
-    return ratio ? [{ i, name: adhesiveName(a, i), dashed: false, points: points((r) => r.ratio) }]
+    const share = report.adhesives[i].transverse?.share, other = rows[0]?.other?.share, of = (value: number) => `${shown(value, 3)} of each thickness shearing`;
+    return ratio ? [{ i, name: share === undefined ? adhesiveName(a, i) : `${adhesiveName(a, i)}, ${of(share)}`, dashed: false, points: points((r) => r.ratio) }, ...(other === undefined ? [] : [{ i, name: `${adhesiveName(a, i)}, ${of(other)}`, dashed: true, points: points((r) => r.other?.ratio) }])]
       : [{ i, name: adhesiveName(a, i), dashed: false, points: points(value) }, { i, name: `${adhesiveName(a, i)}, without the adherends' shear`, dashed: true, points: points((r) => (r.without ? value(r.without) : null)) }];
   }).filter((s) => s.points.length > 1);
   if (!series.length) return null;

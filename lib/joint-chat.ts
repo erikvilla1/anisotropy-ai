@@ -283,6 +283,9 @@ export function askedOf(question: string, said: unknown): JointQuestion | undefi
 /** A check of the hand answer by a model of the joint: "a finite element check", "verify it with FE", "a 3D model", "a solid model". */
 export const ASKS_CHECK = /\bfinite[- ]elements?\b|\bfea?\b|\b3[- ]?d\s+(?:model|solid|check|analysis)\b|\bsolid\s+model\b|\bcalculix\b/i;
 
+/** What would make the joint stronger, or its stress lower, asked of the joint with no value to try: every input is then tried (ADR-0238 amendment 4). */
+export const ASKS_BETTER = /^\s*(?:and\s+|so\s+)?(?:how\s+(?:(?:can|could|do|would|should|might)\s+(?:i|we|you|one|it)|to)|what\s+(?:can|could|would|should|will)(?:\s+(?:i|we|you|one))?)\b[^?]*\b(?:lower|reduce|improve|increase|raise|stronger|strengthen)\b/i;
+
 /** Two questions in one message: a second question mark's worth, or a second question joined on ("..., and what is ...?"). */
 const JOINED = /\?\s*(?=\S)|(?:,|;|\band\b)\s+(?:and\s+)?(?=(?:what|where|which|how|by\s+how|at\s+what|is|are|does|do|will|would|can|could)\b)/i;
 /** Whether a message asks two things the page would answer differently: its parts read as different answers, or one of them as none
@@ -301,7 +304,7 @@ export function routeJointAsk(text: string, modelReads: boolean): JointAsk {
   // a check of the hand answer by a finite element model is the planner's, whatever else the sentence names: it plans the check with
   // the width and the Poisson's ratios stated, or asks for them (ADR-0231 amendment 4). With no model to read it, what can be asked.
   // so is a formula, or a joint stated in letters: the page's patterns would answer it with the numbers of the joint it holds (amendment 38)
-  if (ASKS_CHECK.test(text) || asksFormula(text)) return modelReads ? { route: "joint-plan", text } : { route: "joint-help", text };
+  if (ASKS_CHECK.test(text) || asksFormula(text) || (ASKS_BETTER.test(text) && !/\d/.test(text) && modelReads)) return modelReads ? { route: "joint-plan", text } : { route: "joint-help", text };
   const asks = jointQuestion(text);
   if (asks === "place") return { route: "joint-place", text, asks }; // asked of the engine at that place, model or not
   const bare = text.replace(/\bsteps?\s+\d+\b/gi, "step"); // "step 2" names a step, not a value
@@ -774,6 +777,19 @@ function withDoubler(said: JointSaid, report: JointReport, question: string): Jo
 
 /** A question of the result answered from the engine's answer (`asks`), or the answer whole. */
 export function jointAnswer(asks: JointQuestion | undefined, report: JointReport | null, question = ""): JointSaid {
+  return withTypical(answered(asks, report, question), report);
+}
+
+/** An answer worked with the library's typical values says so, by the names the plan gave them (ADR-0240). */
+const TYPICAL = / \(typical values\)$/;
+function withTypical(said: JointSaid, report: JointReport | null): JointSaid {
+  if (!report || said.kind !== "answer" || said.lines.some((line) => line.startsWith("Worked with typical"))) return said;
+  const names = [...report.adhesives.map((a) => a.name), report.adherends.load_in, report.adherends.load_out]
+    .filter((name): name is string => !!name && TYPICAL.test(name)).map((name) => name.replace(TYPICAL, ""));
+  return names.length ? { ...said, lines: [...said.lines, `Worked with typical published values for ${[...new Set(names)].join(" and ")}, not design values. The plan names their source.`] } : said;
+}
+
+function answered(asks: JointQuestion | undefined, report: JointReport | null, question = ""): JointSaid {
   if (!report?.doubler) return lapAnswer(asks, report, question);
   return withDoubler(asks === "steps" ? { ...lapAnswer("forces", report, question), asks: "steps" } : lapAnswer(asks, report, question), report, question);
 }
@@ -954,8 +970,9 @@ function lapAnswer(asks: JointQuestion | undefined, report: JointReport | null, 
 export const JOINT_OPENED: JointSaid = { kind: "opened", heading: "Bonded joint", lines: ["Say what to change in the joint shown here, or ask about it."] };
 
 /** What the chat says to a message it cannot read here: where a model reads, a sentence is planned; with none, the tree is where the
- * joint changes. */
-export function jointHelp(): JointSaid {
+ * joint changes. `refused`: a model reads here and could not be asked just now, which is no fault of the message (ADR-0238 amendment 4). */
+export function jointHelp(refused = false): JointSaid {
+  if (refused) return { kind: "help", heading: "Sentences can't be read here right now", lines: ["Nothing was worked. Try again later."] };
   return { kind: "help", heading: "Not a question I can read here",
     lines: ["Change the joint in the model tree at left: it is worked again on every change.",
       "Ask “where is the shear stress highest?”, “what is the shear stress at the middle of step 2?” or “how much load does each step pass?”"] };

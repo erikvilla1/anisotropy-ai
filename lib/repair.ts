@@ -474,6 +474,8 @@ export type RepairReport = {
   areas: Partial<Record<RegionKind, number>>; volumes: Partial<Record<RegionKind, number>>; bond_lengths: Record<string, number>;
   /** `elastic_limit_load` here where no load is stated: the load the adhesive takes to its elastic limit (ADR-0136 amendment 10) */
   lap: { ends_at_the_middle: boolean; steps: LapStep[]; load?: number; answer?: LapAnswer; elastic_limit_load?: number };
+  /** the library's typical published values the repair is worked with, where the sentence asked for them (ADR-0240) */
+  from_library?: { of: string; name: string; citation: string; page: number; conditions: string; values: { is: string; value: number; unit: string }[] }[];
 };
 export type RepairViews = {
   /** to the panel's end, or null where the panel's length is not stated */

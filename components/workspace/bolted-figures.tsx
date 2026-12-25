@@ -39,7 +39,7 @@ export function BoltLoads({ report }: { report: BoltedReport }) {
         <text x={W - R} y={H - 4} textAnchor="end">{report.kind === "patch" ? "row, from the patch's edge" : "row, from the end the load comes in at"}</text>
       </svg>
       <p className="ac-key" data-testid="bolt-loads-key">
-        {other ? <><span><i className="bd-swatch" />Each bolt a spring in the whole joint</span><span><i className="bd-other-key" />{other}</span></> : null}
+        {other ? <><span><i className="bd-swatch" />{report.stiffness?.method === "half_joint" ? "The half-joint method" : "Each bolt a spring in the whole joint"}</span><span><i className="bd-other-key" />{other}</span></> : null}
         {pointed ? <span className="ac-readout">{pointed.said}</span> : null}
       </p>
     </div>

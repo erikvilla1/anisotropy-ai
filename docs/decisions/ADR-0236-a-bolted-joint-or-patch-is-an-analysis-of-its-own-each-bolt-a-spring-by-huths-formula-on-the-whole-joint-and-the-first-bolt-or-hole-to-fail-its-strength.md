@@ -1,6 +1,6 @@
 # ADR-0236: A bolted joint or patch is an analysis of its own: each bolt a spring by Huth's formula on the whole joint, and the first bolt or hole to fail its strength
 
-- Status: Proposed
+- Status: Proposed; a joint's stiffness matrix, its loads on half of it, what would make it stronger and a layout designed by the rules since amendment 1
 - Date: 2026-12-24
 - Decided by: Founder, 2026-12-24 ("yes to all", on the brief that asks for one row of bolts, several rows, a bolted patch with design-rule checks, and all of it in the chat). The table, the formulas and what is left out are the drafter's; that the whole-joint loads lead and the half-joint method stands second is the project coordinator's word of the same day, easily changed | Drafted by: Claude Code
 - Related: [ADR-0001](ADR-0001-deterministic-engine.md), [ADR-0003](ADR-0003-reject-invalid-input.md), [ADR-0184](ADR-0184-a-bonded-joint-is-an-analysis-of-its-own-worked-by-hand-on-the-stepped-laps-shear-lag-model-two-adherends-of-any-material-steps-of-their-own-and-each-adhesive-answered.md), [ADR-0130](ADR-0130-a-bonded-repairs-hand-calculation-is-the-stepped-lap-as-a-shear-lag-model-in-the-engine-the-patchs-force-at-every-step-boundary-the-adhesives-elastic-limit-and-the-long-overlap-strength-of-a-yielding-adhesive.md), `engine/src/anisotropy_engine/bolted.py`, `engine/tests/test_bolted.py`, `engine/docs/theory.md` Section 19
@@ -70,3 +70,20 @@ The stress concentration at a loaded hole, where none is stated:
 
 - A published joint of this kind whose bolt loads are more than 10 % from ours, or that fails in another way than the one named.
 - A published bolted patch that fails below the load given.
+
+## Amendment 1, 2026-12-25 (the stiffness matrix, half of the joint, what makes it stronger, and a layout left open)
+
+**Context.** Whole engineering problems on bolted joints were asked of the real model on the site. No value it gave was wrong. What it left out was: the joint's stiffness matrix and the movements at each row; the loads counted on half of a joint in double shear, which it gave beside the whole joint's instead of first; how to change the joint so that its outer bolts carry less; and a patch whose rows, spacings and size were for the answer to choose, for which it asked the engineer for the rows.
+
+**Options.** For what makes a joint stronger: (1) a rule of thumb in words, rejected, it gives no size of the gain and is not always so; (2) the slope of the answer with each input, rejected, a number of rows has none and a slope says nothing of where another way of failing takes over; (3) each input tried at values that a designer would try, each a whole joint worked anew (chosen). For an open layout: (1) an optimizer over continuous sizes, rejected, rows and bolts are whole numbers and the design rules fix the sizes at once; (2) every layout at the rules' least distances worked and the best taken (chosen).
+
+**Decision.**
+
+- **The stiffness matrix** (`stiffness_matrix`, up to 8 rows) is in the answer with the movement of each plate at each row, reduced by the point held: the plate the load leaves through at its last row, or the first row of the other where the sentence says so. The loads it gives are the ones the answer had.
+- **Half of the joint.** Where the sentence counts its loads on half of a joint in double shear, the answer leads with those, by the half-joint method unless another is asked for, and the whole joint's load stands beside.
+- **Bearing of a metal** whose bearing strength is not stated is checked at its strength in tension, and said to be. It is on the safe side: metals bear at more. The rule that a strength is never assumed stands for composites and for every other strength.
+- **What would make it stronger** (`improve_bolted`): each input at 1.5 times and at 1/1.5 of its value, a row and a bolt more and fewer, ranked by the load it fails at or the load on the most loaded bolt. A change that breaks a design rule is shown and not proposed. The card has the best change first, bars for every input, and the whole table folded.
+- **An open layout** (`design_bolted`): the rows, the bolts across and the distances by the rules, over the materials and thicknesses the sentence offers. A patch said to be of the skin's own material takes the skin's values, and the answer says so. A plate's strength or a modulus left out is still asked for. Where a load is asked for and no more is said, the lightest layout that carries it is chosen; otherwise the one with the least material among the strongest.
+- **The layout chosen is the joint of the conversation**, so every later question is of it.
+
+**Evidence.** `engine/tests/test_bolted.py`, `engine/tests/test_bolted_design.py`, `api/tests/test_bolted_planner.py` and `tests/bolted.test.ts`, with values made up for them. The matrix's bolt loads are the springs'. The plans the real model had written stand under these rules, and hold every part asked for. Three questions of our own were added to the bank. The real model has not been asked them yet.

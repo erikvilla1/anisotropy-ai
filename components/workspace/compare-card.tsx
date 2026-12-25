@@ -26,6 +26,6 @@ export function CompareCard({ view, folds = [], old, actions, testId = "compare-
   return (
     <AnswerCard testId={testId} answers={[{ lead: view.lead, second: view.second, rest: view.rest }]} method={view.method} old={old} actions={actions} folds={folds}
       figures={<>{graph ? <CardFigure title={graph.title} note={graph.note}><CardPlot testId="compare-plot" series={graph.series} bounds={graph.bounds} unit={graph.unit} across={graph.across} limit={graph.limit} marks={graph.marks} alt={graph.alt} /></CardFigure> : null}
-        <CompareTable table={view.table} /></>} />
+        {graph ? <CompareTable table={view.table} /> : <div className="ac-table-wide"><CompareTable table={view.table} /></div>}</>} />
   );
 }

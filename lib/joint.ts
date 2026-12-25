@@ -247,9 +247,9 @@ export type JointInteraction = {
 type Worked = { peak: number | null; limit: number | null; failure?: number };
 /** What the adherends' shear through their thickness changes (amendment 23): the answer with it, without it, and with the other share of
  * each thickness in use, each with its largest stress over the one without (`ratio`) and over the average along the joint. */
-export type JointTransverse = { share: number; /** the shear stress over the average along the bond, each way (ADR-0238) */ profile?: { x: number; with: number; without: number; other: number }[] } & Record<"with" | "without" | "other", Worked & { ratio: number | null; over_average: number | null; share?: number }>;
-/** One bondline thickness of the range asked for, with the ratio and the answer without the adherends' shear where they have it. */
-export type JointThickness = { thickness: number } & Worked & { ratio?: number | null; without?: Worked };
+export type JointTransverse = { share: number; /** the shear stress over the average along the bond, each way (ADR-0238) */ profile?: { x: number; with: number; without: number; other: number }[] } & Record<"with" | "without" | "other", Worked & { ratio: number | null; over_average: number | null; share?: number; /** each step's λ without that shear over its λ with it (ADR-0238 amendment 4) */ parameter?: number[] }>;
+/** One bondline thickness of the range asked for, with the ratio and the answer without the adherends' shear where they have it, and the ratio with the other share of each thickness. */
+export type JointThickness = { thickness: number } & Worked & { ratio?: number | null; without?: Worked; other?: Worked & { share: number; ratio: number | null } };
 /** What a temperature change does to one adhesive (amendment 24): the largest stress from it alone and where; whether that is past its
  * elastic limit, which leaves no limit to give (null with no shear strength); the loads it stays elastic between; its limit each way with
  * where it yields first and the load it fails at; the stress and the limits without the change; at every step boundary the stress from the
@@ -568,7 +568,7 @@ export function breakLines(answer: JointAdhesiveAnswer, report: JointReport): st
   const beyond = !b.first && b.missing.some((m) => m === "plastic_strain" || m === "shear_strength");
   if (beyond) {
     out.push(b.missing.includes("shear_strength") ? "No expected failure load: the adhesive's shear strength is not stated, so it is not known whether it fails first."
-      : `No expected failure load: the adhesive reaches its elastic limit first, at ${limitSaid(answer, report)}, and its plastic strain is not stated, so the load it fails at is not known.`);
+      : `Where the adhesive is brittle, the joint fails there, at ${limitSaid(answer, report)}. With its plastic shear strain stated, the load past its yield is worked out too.`);
   }
   for (const side of SIDES) {
     const row = b.adherends![side], who = sentence(adherendSaid(report, side));
@@ -785,6 +785,13 @@ export function temperatureTable(answer: JointAdhesiveAnswer, index: number, rep
 }
 
 const shareSaid = (share: number): string => (Math.abs(share - 1 / 3) < 1e-3 ? "a third" : Math.abs(share - 1 / 4) < 1e-9 ? "a quarter" : `${shown(share)}`);
+/** The shear parameter by name (ADR-0238 amendment 4): how many times λ falls when the adherends shear too, with the share worked and with the other. */
+function parameterLine(t: JointTransverse): string[] {
+  const own = t.with.parameter, other = t.other.parameter;
+  if (!own?.length || !other?.length) return [];
+  const each = (values: number[]) => (values.every((v) => Math.abs(v - values[0]) < 1e-9 * v) ? shown(values[0]) : values.map((v, k) => `${shown(v)} in step ${k + 1}`).join(", "));
+  return [`The shear parameter α = √(1 + (Ga/ta) · share · (t₁/G₁ + t₂/G₂)) is ${each(own)} with ${shareSaid(t.share)} of each thickness and ${each(other)} with ${shareSaid(t.other.share!)}: λ is that many times smaller than without that shear.`];
+}
 /** What the adherends' shear through their thickness changes for one adhesive, a sentence each (amendment 23). */
 export function transverseLines(answer: JointAdhesiveAnswer, report: JointReport): string[] {
   const t = answer.transverse;
@@ -793,12 +800,12 @@ export function transverseLines(answer: JointAdhesiveAnswer, report: JointReport
   const said = (w: Worked & { over_average: number | null }) => [...(w.peak === null ? [] : [`largest shear stress ${shown(w.peak)} ${stress}`]), ...(w.over_average === null ? [] : [`${shown(w.over_average)} times the average`]),
     ...(w.limit === null ? [] : [`elastic limit ${loadSaid(report, w.limit)}`]), ...(typeof w.failure === "number" ? [`fails at ${loadSaid(report, w.failure)}`] : [])].join(", ");
   return [`With it, ${shareSaid(t.share)} of each thickness shearing with the bond: ${said(t.with)}.`, `Without it: ${said(t.without)}.`,
-    ...(t.with.ratio === null ? [] : [`The largest stress with it is ${shown(t.with.ratio)} times the one without.`]), `With ${shareSaid(t.other.share!)} of each thickness instead, as some texts take: ${said(t.other)}.`];
+    ...(t.with.ratio === null ? [] : [`The largest stress with it is ${shown(t.with.ratio)} times the one without.`]), `With ${shareSaid(t.other.share!)} of each thickness instead, as some texts take: ${said(t.other)}.`, ...parameterLine(t)];
 }
 /** One bondline thickness of the range, in words. */
 export function thicknessLine(row: JointThickness, report: JointReport): string {
   const parts = [...(row.peak === null ? [] : [`largest shear stress ${shown(row.peak)} ${unitText(report.units.stress)}`]), ...(row.limit === null ? [] : [`elastic limit ${loadSaid(report, row.limit)}`]),
-    ...(typeof row.failure === "number" ? [`fails at ${loadSaid(report, row.failure)}`] : []), ...(typeof row.ratio === "number" ? [`stress ${shown(row.ratio)} times that without the adherends' shear`] : [])];
+    ...(typeof row.failure === "number" ? [`fails at ${loadSaid(report, row.failure)}`] : []), ...(typeof row.ratio === "number" ? [`stress ${shown(row.ratio)} times that without the adherends' shear${typeof row.other?.ratio === "number" ? ` (${shown(row.other.ratio)} with ${shareSaid(row.other.share)} of each thickness)` : ""}`] : [])];
   return `At ${shown(row.thickness)} ${unitText(report.units.length)}: ${parts.join(", ")}`;
 }
 /** The rows of a range said in words: its two ends and three between, of the many the chart draws. */

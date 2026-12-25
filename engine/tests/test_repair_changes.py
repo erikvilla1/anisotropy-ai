@@ -538,7 +538,7 @@ def test_new_steps_on_listed_lengths_need_their_lengths_and_the_reader_refuses_w
 
 
 def test_a_stated_value_is_a_path_on_offer_once_with_a_number_or_words_as_its_kind():
-    assert len(STATED_PATHS) == 74 and "patch.weave" in STATED_PATHS and "steps.length" in STATED_PATHS and "panel.held" in STATED_PATHS and "panel.gauge_face" in STATED_PATHS and "applied.load" in STATED_PATHS
+    assert len(STATED_PATHS) == 75 and "patch.weave" in STATED_PATHS and "steps.length" in STATED_PATHS and "panel.held" in STATED_PATHS and "panel.gauge_face" in STATED_PATHS and "applied.load" in STATED_PATHS
     with pytest.raises(ValidationError, match="once"):
         RepairChange(action="describe", stated=(said("damage.diameter", 10.0), said("damage.diameter", 12.0)))
     for bad in (dict(path="kind", text="scarf"), dict(path="units", value=1.0), dict(path="steps.count", value=2.5), dict(path="parent.nu", value=0.3, unit="MPa"),
@@ -629,3 +629,19 @@ def test_a_weave_belongs_to_a_material_so_a_library_record_of_the_other_weave_or
         described(said("patch.weave", text="woven"))
     out = described(said("parent.weave", text="tape"))
     assert "weave" not in out["parent"] and repair_from_dict(out)[0].parent_material.weave == "tape"
+
+
+def test_an_adhesive_of_the_library_fills_what_is_not_stated_and_the_answer_says_whose_values_they_are():
+    """ADR-0240: the record's published values, each in the file's unit; a value stated beside it wins, and is no longer said to be the library's."""
+    from anisotropy_engine.repair import from_library
+
+    out = described(said("adhesive.library", text="ea-9695"), said("adhesive.thickness", 0.15, "mm"))
+    assert out["adhesive"]["library"] == "ea-9695" and out["adhesive"]["thickness"] == 0.15
+    assert out["adhesive"]["shear_modulus"] == pytest.approx(0.1416e6 * PSI / 1e6, rel=1e-6) and out["adhesive"]["shear_strength"] == pytest.approx(6481.6 * PSI / 1e6, rel=1e-6)
+    said_of = from_library(out)
+    assert [item["name"] for item in said_of][0] == "EA 9695" and [value["value"] for value in said_of[0]["values"]] == [0.1416, 6.4816]
+    assert "AR-02/97" in said_of[0]["citation"] and said_of[0]["page"] == 14
+    repair_from_dict(out)  # the file is read as any other
+    assert from_library(EXAMPLE) == [] and "library" not in described(said("adhesive.shear_modulus", 800.0, "MPa"), said("adhesive.thickness", 0.15, "mm"))["adhesive"]
+    with pytest.raises((RepairError, ValueError)):
+        described(said("adhesive.library", text="im7-8552"))

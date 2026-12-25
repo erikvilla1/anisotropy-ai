@@ -4952,6 +4952,55 @@
    "takes_for": {}
   },
   {
+   "id": "joint.improve",
+   "name": "improve",
+   "group": "joint",
+   "kind": "reads",
+   "fits": [
+    "joint"
+   ],
+   "doors": [
+    "joint_planner"
+   ],
+   "words": "Try every input of the joint higher and lower, one at a time, and rank them by what they do to the load the joint fails at, or to the adhesive's largest shear stress. For a question of what would make the joint stronger, how to raise its failure load, how to lower its peak, or which input matters most, where the sentence gives no values to try. The joint itself is not changed.",
+   "takes": {
+    "question": "the engineer's question, in one short sentence",
+    "asks": "failure (to raise the load it fails at) or peak (to lower the largest shear stress under the load stated)"
+   },
+   "input": null,
+   "route": null,
+   "carries": null,
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "joint.design",
+   "name": "design",
+   "group": "joint",
+   "kind": "changes",
+   "fits": [
+    "joint"
+   ],
+   "doors": [
+    "joint_planner"
+   ],
+   "words": "Design a bonded patch, strap or lap whose size is open: how many plies and the length of each step, or the length of the overlap, for each material on offer. Every one is worked as a whole joint and the best becomes the joint. For a sentence that leaves the patch or the overlap to be decided. What it does state, the part, the patch's material and ply thickness and the adhesive, is the description before it.",
+   "takes": {
+    "cases": "one entry for each material or layup the sentence offers to choose from: name, its words for it; and stated, its values under the description's paths. null where it offers one or none, and in every other step but cases",
+    "stated": "what the design is held to, each under one of design_paths, and only what the sentence writes; an empty list where it writes none",
+    "question": "the engineer's question, in one short sentence"
+   },
+   "input": null,
+   "route": null,
+   "carries": null,
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
    "id": "joint.derive",
    "name": "derive",
    "group": "joint",
@@ -5036,7 +5085,7 @@
    "words": "Answer a question about the result, after the description: the load the joint fails at, what fails first and where; the load for each way of failing; the load on each bolt; the stresses in a plate at its holes; the layout beside the design rules; the bolts' stiffness and how far the plates move; and what the calculation assumes and leaves out.",
    "takes": {
     "question": "the engineer's question about the result, in one short sentence",
-    "asks": "what the question asks for: failure (the load it fails at, how it fails, what fails first, its strength or margin); modes (the load for each way of failing); bolts (the load or share each bolt or row carries, and which carries most); stress (the largest or each net section stress, the bearing stress, or the load a plate carries past a row); rules (edge distance, spacing and the other design rules); movement (the bolts' stiffness, the plates' stiffness between rows, displacements); outside (what is assumed or left out); whole (the result as a whole)"
+    "asks": "what the question asks for: failure (the load it fails at, how it fails, what fails first, its strength or margin); modes (the load for each way of failing); bolts (the load or share each bolt or row carries, and which carries most); stress (the largest or each net section stress, the bearing stress, or the load a plate carries past a row); rules (edge distance, spacing and the other design rules); movement (the bolts' stiffness, the plates' stiffness between rows, the joint's stiffness matrix, displacements: one answer gives them all); outside (what is assumed or left out); whole (the result as a whole)"
    },
    "input": null,
    "route": null,
@@ -5061,6 +5110,55 @@
    "takes": {
     "stated": "two entries or more, all under the one path that is varied (rows.count, layout.pitch, members.outer.thickness, bolt.diameter), each value and unit as the sentence writes them",
     "question": "the engineer's question about the comparison, in one short sentence"
+   },
+   "input": null,
+   "route": null,
+   "carries": null,
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "bolted.improve",
+   "name": "improve",
+   "group": "bolted",
+   "kind": "reads",
+   "fits": [
+    "bolted"
+   ],
+   "doors": [
+    "bolted_planner"
+   ],
+   "words": "Try every input of the joint higher and lower, one at a time, and rank them by what they do to the load it fails at or to the load on its most loaded bolt. For a question of what would make the joint stronger, what would lower the load on the outer bolts, how to change it, or which input matters most, where the sentence gives no values to try. The joint itself is not changed.",
+   "takes": {
+    "question": "the engineer's question, in one short sentence",
+    "asks": "failure (to raise the load it fails at) or bolts (to lower the load on the most loaded bolts, or to share it more evenly)"
+   },
+   "input": null,
+   "route": null,
+   "carries": null,
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "bolted.design",
+   "name": "design",
+   "group": "bolted",
+   "kind": "changes",
+   "fits": [
+    "bolted"
+   ],
+   "doors": [
+    "bolted_planner"
+   ],
+   "words": "Design a bolted joint or patch whose layout is open: the rows, the bolts across, the spacings and the distances to the edges are laid out by the design rules, and each material and thickness on offer is worked with every such layout. The best becomes the joint. For a sentence that leaves the size or the layout to be decided. What it does state, the skin, the bolts, the width and the hole, is the description before it.",
+   "takes": {
+    "cases": "one entry for each material or plate the sentence offers to choose from: name, its words for it; and stated, its values under the description's paths, where several values under one path are the sizes on offer (each thickness one entry). One of the skin's own material has an empty stated. null where nothing is offered, and in every other step",
+    "stated": "what the design is held to, each under one of design_paths, and only what the sentence writes; an empty list where it writes none",
+    "question": "the engineer's question, in one short sentence"
    },
    "input": null,
    "route": null,

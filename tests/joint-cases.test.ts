@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { cardWords, equationsShown, figuresOf, jointFigures } from "../lib/joint-card";
-import { caseName, casesKept, caseSaid, jointCasesView, readCasesAsk, type JointCase, type JointCasesFound } from "../lib/joint-cases";
+import { caseName, casesKept, caseSaid, jointCasesView, readCasesAsk, sameCases, togetherView, type JointCase, type JointCasesFound } from "../lib/joint-cases";
 import { basisOf, jointAnswer } from "../lib/joint-chat";
 import { lettered } from "../lib/joint-formula";
 import type { JointReport, JointTable } from "../lib/joint";
@@ -174,4 +174,20 @@ test("each figure is drawn at the load its own answer is given at, and none twic
 
 test("the words of an answer in letters hold their letters between dollar signs", () => {
   assert.deepEqual(lettered("In step $k$").map((part) => [part.math, part.text]), [[false, "In step "], [true, "k"]]);
+});
+
+test("the same joints asked for two things are one card, and nothing in it is said, drawn or listed twice (ADR-0238 amendment 4)", () => {
+  const cased = { ...EACH, joint: FIXTURE.cases.approved.joint, engine_version: "x" }, view = jointCasesView(EACH), same = togetherView([view, view]);
+  assert.ok(sameCases(cased, { ...cased, ask: { ...cased.ask, asks: "limit" } }));
+  assert.ok(!sameCases(cased, { ...cased, ask: { ...cased.ask, cases: cased.ask.cases.slice(0, 1) } }));
+  assert.deepEqual([same.also, same.figures.length, same.tables.length], [[], view.figures.length, view.tables.length]);
+  const limit = togetherView([view, jointCasesView({ ...EACH, ask: { ...EACH.ask, asks: "peak" } })]);
+  assert.equal(new Set(limit.figures.map((f) => f.title)).size, limit.figures.length);
+});
+
+test("the ratio to the answer without the adherends' shear is given with the other share of their thickness too (ADR-0238 amendment 4)", () => {
+  const rated = (share: number | null) => changed(RANGE.found, (f) => f.against!.rows.forEach((row, k) => row.cases.forEach((each) => each?.forEach((a) => { a.ratio = 0.5 + 0.01 * k; a.other = share === null ? null : { share, ratio: 0.55 + 0.01 * k }; }))));
+  const said = (share: number | null) => words(jointCasesView({ ask: { ...RANGE.ask, asks: "transverse" }, found: rated(share) }));
+  assert.match(said(0.25), /With a quarter of each thickness instead: [^.]*0\.55/);
+  assert.doesNotMatch(said(null), /each thickness instead/);
 });
