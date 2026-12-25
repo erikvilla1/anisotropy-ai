@@ -67,7 +67,8 @@ A question of what one input should be, or of how the result changes with it (ho
 stiffer adhesive helps, the peak at each of several lengths), is one compare step on that input's path, with the values the sentence lists,
 the two ends of the range it gives, or none; comparing changes nothing of the joint, so a value compared is not in the description.
 A sentence that states two joints or more, or one joint in several versions, describes the first of them whole and works them all in one cases step: the
-joint described is the case with nothing stated, and each other one states only what differs from it. What the sentence asks of each of them, their ratio
+joint described is the case with nothing stated, and each other one states only what differs from it. Whatever the sentence leaves out of another one is as
+in the first and is never asked about: one given a single thickness keeps the other adherend, the overlap and the adhesive of the first. What the sentence asks of each of them, their ratio
 and a graph of them together are that one step. What it asks of the first alone is an answer step beside it. A second set of versions the sentence asks later on, such as
 both joints again with a longer overlap, is a cases step of its own, whose cases are then those versions, each with all that differs from the joint described. Where the sentence asks how each of several joints changes over
 a range of one input, that range is the same step's stated.

@@ -382,11 +382,19 @@ def _row_whole(found: tuple[Any, Any, Any], entries: list[Any]) -> bool:
     return all(f"{table}.{index}.{key}" in paths for key in (("modulus",) if table == "adherends" else ("shear_modulus", "thickness")))
 
 
+# a joint said in words to have no steps: "the same patch without the steps", "a non-stepped joint", "a plain lap", "a 6-ply patch of uniform thickness"
+_UNSTEPPED = re.compile(r"\b(?:without|no|non|not|un|zero)[\s-]*(?:(?:any|the|its|these|those|such|being)\s+)*step(?:s|ped|ping)?\b"
+                        r"|\b(?:plain|simple|straight|ordinary|regular|conventional|uniform|constant)\s+(?:[\w-]+\s+){0,3}?(?:one|laps?|joints?|patch|strap|splice|bond|overlap|doubler|repair)\b"
+                        r"|\b(?:uniform|constant|full|equal)[\s-]+thickness\b|\bsingle[\s-]+(?:step|lap|overlap)\b", re.I)
+
+
 def _one_of(path: str, entries: list[Any], sentence: str) -> bool:
-    """Whether a count of one is the sentence's though it writes no 1: it speaks of no steps, or adhesives, in the plural, and one row at most is stated."""
+    """Whether a count of one is the sentence's though it writes no 1, and one row at most is stated: it speaks of no steps, or adhesives, in the plural,
+    or of a joint with no steps beside a stepped one (ADR-0238 amendment 3)."""
     table = path.partition(".")[0]
     rows = {str(entry.get("path")).split(".")[1] for entry in entries if isinstance(entry, dict) and str(entry.get("path")).startswith(f"{table}.")}
-    return table in ("steps", "adhesives") and rows <= {"count", "all", "1"} and not re.search(rf"\b{table}\b", sentence, re.I)
+    said = not re.search(rf"\b{table}\b", sentence, re.I) or table == "steps" and bool(_UNSTEPPED.search(sentence))
+    return table in ("steps", "adhesives") and rows <= {"count", "all", "1"} and said
 
 
 def _written_word(path: str, written: str, kind: str, sentence: str) -> tuple[str, str | None]:
@@ -822,15 +830,23 @@ def _plies_carried(cases: list[dict[str, Any]], described: list[dict[str, Any]])
     """The cases with the plies their description states, which the joint keeps as thicknesses and a sentence says once: the ply's thickness, for a case
     counted in the same plies ("the same with five plies"), and the plies gained in each step, for one with more steps or more plies in all."""
     held = {entry["path"]: entry for entry in described if entry["path"].endswith((".ply_thickness", ".plies_per_step"))}
+    for side in ("load_in", "load_out"):  # plies counted step by step, as many more in each: 1, 2 and 3, or 2, 4 and 6
+        plies = {int(stated_path(entry["path"])[1]): entry["value"] for entry in described if re.fullmatch(rf"steps\.\d+\.{side}_plies", entry["path"])}
+        if len(plies) > 1 and all(plies.get(n) == n * plies.get(1, 0) for n in range(1, len(plies) + 1)):
+            held.setdefault(f"adherends.{side}.plies_per_step", {"path": f"adherends.{side}.plies_per_step", "value": plies[1], "unit": None})
     out = []
     for case in cases:
+        if any(entry["path"] == "steps.count" and entry["value"] == 1 for entry in case["stated"]):  # with no steps left, the plies in all are that step's
+            of = {f"adherends.{side}.plies": f"steps.1.{side}_plies" for side in ("load_in", "load_out")}
+            case = case | {"stated": [entry | {"path": of.get(entry["path"], entry["path"])} for entry in case["stated"]]}
         paths = {entry["path"] for entry in case["stated"]}
         carried = []
         for side in ("load_in", "load_out"):
             at, steps = f"adherends.{side}.", [path for path in paths if path.startswith("steps.")]
             counted = any(path.endswith(f".{side}_plies") for path in steps)
             thick = any(path.endswith((f".{side}_thickness", f".{side}_half_thickness")) for path in steps)
-            grows = not counted and not thick and bool({f"{at}plies", "steps.count"} & paths) and f"{at}plies_per_step" in held | dict.fromkeys(paths)
+            more = f"{at}plies" in paths or any(entry["path"] == "steps.count" and entry["value"] > 1 for entry in case["stated"])
+            grows = not counted and not thick and more and f"{at}plies_per_step" in held | dict.fromkeys(paths)
             carried += [*([f"{at}ply_thickness"] if counted or grows else []), *([f"{at}plies_per_step"] if grows else [])]
         out.append(case | {"stated": [*(held[path] for path in carried if path in held and path not in paths), *case["stated"]]})
     return out

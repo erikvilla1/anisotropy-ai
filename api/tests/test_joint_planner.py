@@ -832,6 +832,65 @@ def test_a_case_with_a_step_more_gains_its_plies_as_the_patch_described_does():
     assert [one["load_out_thickness"] for one in table["steps"]] == [0.4, 0.8, 1.2, 1.6]
 
 
+def test_a_case_with_a_step_more_that_says_every_step_again_keeps_the_skin_it_does_not_say(monkeypatch):
+    # the plies counted step by step, and the skin's one thickness said of the joint described only (amendment 3)
+    counted = [entry for entry in GROWN_STATED if not entry["path"].endswith("plies_per_step")] + [said(f"steps.{n}.load_out_plies", str(n)) for n in (1, 2, 3)]
+    more = [entry for entry in MORE if entry["path"] != "steps.all.load_in_thickness"] + [said(f"steps.{n}.load_out_plies", str(n)) for n in (1, 2, 3, 4)]
+    monkeypatch.setitem(globals(), "GROWN_STATED", counted)
+    monkeypatch.setitem(globals(), "MORE", more)
+    out = grown("forces", "breaks")
+    assert out.ok and not out.unread, out.reasons or out.unread
+    table = describe_joint(jp.described({}, out.steps), out.steps[-1]["change"]["cases"][1]["stated"], False)
+    assert [(one["length"], one["load_in_thickness"], one["load_out_thickness"]) for one in table["steps"]] == [(15, 2, 0.4), (15, 2, 0.8), (15, 2, 1.2), (40, 2, 1.6)]
+
+
+@pytest.mark.parametrize("stated", [[], [said("adherends.load_out.plies", "3")], [said("steps.1.length", "70", "mm"), said("steps.1.load_out_plies", "3")]])
+@pytest.mark.parametrize("counted", [False, True])
+def test_a_patch_beside_the_same_with_no_steps_has_all_its_plies_however_they_are_said(monkeypatch, stated, counted):
+    if counted:
+        monkeypatch.setitem(globals(), "GROWN_STATED", [entry for entry in GROWN_STATED if not entry["path"].endswith("plies_per_step")] + [said(f"steps.{n}.load_out_plies", str(n)) for n in (1, 2, 3)])
+    monkeypatch.setitem(globals(), "MORE", [said("steps.count", "one"), *stated])
+    ask = GROWN.replace("Work it with a 4th ply too, a step of 15 mm more at the tip", "Work it with a 4th ply too, or rather with its 3 plies in one step of 70 mm")
+    out = grown("forces", "breaks", ask=ask)
+    assert out.ok, out.reasons
+    table = describe_joint(jp.described({}, out.steps), out.steps[-1]["change"]["cases"][1]["stated"], False)
+    assert table["steps"] == [{"length": 70, "load_in_thickness": 2, "load_out_thickness": 1.2}]
+
+
+BUILT_IN_STEPS = ("A 2 mm aluminium panel, E = 71 GPa, is cracked right through and carries 160 N/mm. Its bonded carbon patch, 130 GPa, is built up in 3 steps from the tip: 2 plies over 12 mm, 4 plies over 12 mm, then 6 plies "
+                  "over 30 mm, 0.3 mm a ply. The paste is 0.15 mm thick, G = 900 MPa, 35 MPa in shear. Compare its largest shear stress with that of the same patch without the steps. What would a fourth step give, 8 plies over the last "
+                  "30 mm, with the third step then 12 mm long?")
+
+
+def beside_no_steps(ask: str = BUILT_IN_STEPS, plain: str = "without the steps"):
+    stated = [said("adherends.load_in.modulus", "71", "GPa"), said("adherends.load_out.modulus", "130", "GPa"), said("adherends.load_out.ply_thickness", "0.3", "mm"), said("steps.count", "3"), said("steps.1.length", "12", "mm"),
+              said("steps.2.length", "12", "mm"), said("steps.3.length", "30", "mm"), *(said(f"steps.{n}.load_out_plies", str(2 * n)) for n in (1, 2, 3)), said("steps.all.load_in_thickness", "2", "mm"),
+              said("adhesives.1.thickness", "0.15", "mm"), said("adhesives.1.shear_modulus", "900", "MPa"), said("adhesives.1.shear_strength", "35", "MPa"), said("applied.load", "160", "N/mm")]
+    cases = [{"name": None, "stated": []}, {"name": plain, "stated": [said("steps.count", "1")]},
+             {"name": "fourth step", "stated": [said("steps.count", "4"), said("steps.3.length", "12", "mm"), said("steps.4.length", "30", "mm"), said("steps.4.load_out_plies", "8")]}]
+    return checked(plan(step("describe", ask.split(" Compare")[0], stated=stated, whole=True), step("cases", "Compare its largest shear stress", question="How do the three compare?", asks="peak", cases=cases)), ask, {})
+
+
+@pytest.mark.parametrize("plain", ["without the steps", "without any steps", "of constant thickness", "with no steps", "in a plain lap"])
+def test_a_joint_with_no_steps_is_one_step_though_the_sentence_writes_no_1(plain):
+    out = beside_no_steps(BUILT_IN_STEPS.replace("without the steps", plain), plain)
+    assert out.ok, out.reasons
+    table = describe_joint(jp.described({}, out.steps), out.steps[1]["change"]["cases"][1]["stated"], False)
+    assert table["steps"] == [{"length": 54, "load_in_thickness": 2, "load_out_thickness": 1.8}]
+
+
+def test_a_count_of_one_is_still_the_sentences_words():
+    out = beside_no_steps(BUILT_IN_STEPS.replace("without the steps", "with a softer paste"), "with a softer paste")
+    assert "1 is not a number the sentence writes" in " ".join(out.reasons)
+
+
+def test_a_question_that_names_a_joint_the_step_works_is_answered_by_it():
+    assert beside_no_steps().ok, "what a fourth step gives is in the table of the three"
+    # what else is asked of that joint is not
+    for asked in ("What would a fourth step weigh, 8 plies", "What is the best length of a fourth step, 8 plies", "What would a fourth step give at 120 °C, 8 plies", "What would a fourth step cost, 8 plies"):
+        assert "leaves out words that ask for a step" in " ".join(beside_no_steps(BUILT_IN_STEPS.replace("What would a fourth step give, 8 plies", asked)).reasons), asked
+
+
 def test_joints_side_by_side_are_drawn_at_one_load_and_a_part_that_names_another_is_its_own():
     failed = "\n(d) Plot the shear stress in each lap at failure."
     assert not lettered(failed, asks="failure").reasons, "asked what they fail at, they are drawn there"

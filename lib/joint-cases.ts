@@ -63,8 +63,10 @@ export type JointCasesView = { lead: string; second: string | null; rest: string
 /** A case as a label names it: its own name, "as described" for the joint itself, or its place in the list. */
 export const caseName = (c: JointCase): string => (c.name ? (/=/.test(c.name) ? bareName(c.name) : cap(bareName(c.name))) : c.differs.length ? `Joint ${c.number}` : "As described");
 const bareName = (name: string): string => name.replace(/^(?:the|an?)\s+(?=\S)/i, "");
-/** A name that is a value or a count of plies ("l = 30 mm", "5th ply", "four plies") is what the joint has, not what it is. */
-const isValue = (bare: string): boolean => /=|\bpl(?:y|ies)\b|^[\d.]+\s*(?:in|inch|inches|mm|cm|m|ft|mils?|[kM]?si|psi|[kMG]?Pa|N|lb|%|°)(?![\w-])/i.test(bare);
+const JOINT_NOUN = /\b(?:joints?|laps?|patch(?:es)?|straps?|repairs?|designs?|configurations?|splices?|versions?|doublers?)\b/i;
+/** A name that is a value, a count of plies or steps, or what it is without ("l = 30 mm", "5th ply", "four plies", "without the steps") is what the joint has,
+ *  not what it is; one that says the joint itself ("the 4-ply patch", "a lap having 4 plies") is not. */
+const isValue = (bare: string): boolean => /=|^(?:with|without|having)\s/i.test(bare) || (/(?:^|\s)(?:pl(?:y|ies)\b|steps?$)/i.test(bare) && !JOINT_NOUN.test(bare)) || /^[\d.]+\s*(?:in|inch|inches|mm|cm|m|ft|mils?|[kM]?si|psi|[kMG]?Pa|N|lb|%|°)(?![\w-])/i.test(bare);
 /** The same within a sentence: "the stepped joint", "Joint P", "the joint with l = 30 mm". A name ending in a letter or a number of its own takes no article. */
 export function caseSaid(c: JointCase): string {
   if (!c.name) return c.differs.length ? `joint ${c.number}` : "the joint as described";
@@ -73,10 +75,15 @@ export function caseSaid(c: JointCase): string {
   if (/(?:^|\s)(?:[A-Z]|[a-z]|\d+|[ivx]+)$/.test(bare) || /^(?:my|our|your|this|that|its)\s/i.test(bare)) return bare;
   // a heading's capitals ("Step-Lap Joint") are not a name's
   const said = /\s(?:joints?|laps?|patch|strap|repair|design|configuration|splice)$/i.test(bare) ? bare.replace(/\b[A-Z](?=[a-z])/g, (l) => l.toLowerCase()) : bare;
-  return /^[A-Z]/.test(said) ? said : `the ${said}${/(?:ed|plain|single|double|long|short|thick|thin|baseline|original|straight|flush)$/.test(said) ? " joint" : ""}`;
+  return /^[A-Z]/.test(said) ? said : `the ${said}${/(?:ed|plain|single|double|long|short|thick|thin|baseline|original|straight|flush|-ply|-step)$/.test(said) ? " joint" : ""}`;
 }
-/** "with l = 30 mm", "with the 5th ply", "with 45 mm", "with a 45 mm overlap". */
-const withValue = (bare: string): string => `with ${/^\d+(?:st|nd|rd|th)\b/.test(bare) ? "the " : /^[\d.]+ \S+ [a-z]/i.test(bare) ? (/^(?:8|11(?![\d])|18(?![\d]))/.test(bare) ? "an " : "a ") : ""}${bare}`;
+/** "with l = 30 mm", "with the 5th ply", "with 45 mm", "with a 45 mm overlap", "with an additional ply", "without the steps". */
+function withValue(bare: string): string {
+  if (/^(?:with|without|having)\s/i.test(bare)) return bare;
+  const counted = /^(?:\d+(?:st|nd|rd|th)|first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|last)\b/i.test(bare);
+  const single = /^[\d.]+ \S+ [a-z]/i.test(bare) || (/\s(?:ply|step)$/i.test(bare) && !/^(?:one|\d)/i.test(bare));
+  return `with ${counted ? "the " : single ? (/^(?:8|11(?![\d])|18(?![\d])|[aeiou])/i.test(bare) ? "an " : "a ") : ""}${bare}`;
+}
 /** Where a value of a case is: "in Type A", "in the stepped joint", "with l = 30 mm". */
 const inCase = (c: JointCase): string => (c.name && isValue(bareName(c.name)) ? withValue(bareName(c.name)) : `in ${caseSaid(c)}`);
 
@@ -221,7 +228,8 @@ function summary(found: JointCasesFound, worked: JointCase[], { stress, force, l
     { head: `Expected to fail at, ${force}`, of: (c, k) => value(c.adhesives[k].expected_load) },
   ];
   const lines = found.adhesives.flatMap((_, k) => rows.map((r) => ({ head: several ? `${r.head}, ${glue(k)}` : r.head, cells: worked.map((c) => r.of(c, k)) })).filter((r, n) => r.cells.some((cell) => cell !== null) && !(k && (n === 0 || r.head.startsWith("Bond,")))));
-  const caption = "The joints side by side.", cell = (text: string | null) => text ?? "–";
+  const first = worked.find((c) => !c.differs.length), taken = first && worked.some((c) => c.differs.length) ? ` What is not stated of another one is as in ${caseSaid(first)}.` : "";
+  const caption = `The joints side by side.${taken}`, cell = (text: string | null) => text ?? "–";
   if (worked.length <= 3) return { caption, head: ["", ...worked.map(caseName)], rows: lines.map((r) => [r.head, ...r.cells.map(cell)]) };
   return { caption, head: ["Joint", ...lines.map((r) => r.head)], rows: worked.map((c, n) => [caseName(c), ...lines.map((r) => cell(r.cells[n]))]) };
 }

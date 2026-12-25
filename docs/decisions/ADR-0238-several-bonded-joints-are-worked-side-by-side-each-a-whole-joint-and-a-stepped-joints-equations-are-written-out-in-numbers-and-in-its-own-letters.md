@@ -1,6 +1,6 @@
 # ADR-0238: Several bonded joints are worked side by side, each a whole joint, and a stepped joint's equations are written out in numbers and in its own letters
 
-- Status: Proposed; one step takes every part its answer gives since amendment 1
+- Status: Proposed; one step takes every part its answer gives since amendment 1, and what is left out of another joint is as in the first since amendment 3
 - Date: 2026-12-25
 - Decided by: Founder, 2026-12-24 ("Start all four", on the brief that asks for the missing plots, ratios and part loads, the step matrix, and two joints compared in one message). How each is stated, worked and shown is the drafter's | Drafted by: Claude Code
 - Related: [ADR-0001](ADR-0001-deterministic-engine.md), [ADR-0003](ADR-0003-reject-invalid-input.md), [ADR-0130](ADR-0130-a-bonded-repairs-hand-calculation-is-the-stepped-lap-as-a-shear-lag-model-in-the-engine-the-patchs-force-at-every-step-boundary-the-adhesives-elastic-limit-and-the-long-overlap-strength-of-a-yielding-adhesive.md), [ADR-0184](ADR-0184-a-bonded-joint-is-an-analysis-of-its-own-worked-by-hand-on-the-stepped-laps-shear-lag-model-two-adherends-of-any-material-steps-of-their-own-and-each-adhesive-answered.md) (its amendments 32, 38 and 41 left these out), `engine/src/anisotropy_engine/joint_cases.py`, `engine/src/anisotropy_engine/joint_formula_steps.py`, `engine/src/anisotropy_engine/joint.py`, `engine/docs/theory.md` Section 16
@@ -96,3 +96,21 @@ A bond that breaks before an adherend: what the adherend would take:
 - **Millimetres are answered in N/mm** where neither the sentence nor the joint on the page names SI or a load per metre.
 
 **Evidence.** `api/tests/test_joint_planner.py`, with values made up for it. The plans of both checks, read again under these rules, stand on the first try.
+
+## Amendment 3, 2026-12-25 (what is left out of another joint is as in the first)
+
+**Context.** Two more real-model checks. Asked for two laps, the first with two plates of 4 mm and the second with "an outer plate of 6 mm", the model asked back what the second one's other plate was, whether it had a middle plate and which plate the load came in through. The instructions said that a case states only what differs. They did not say what the rest of it is. Asked for a patch with one ply more, the model stated every step of it again with its plies, and not the skin under it, which is one thickness everywhere. The engine found the added step's skin missing, and that part was left out of the answer.
+
+**Options.** (1) Ask, as it did: rejected, questions about a joint the engineer has mostly described. (2) Take the rest from the joint described first and say so where the joints stand side by side (chosen). A wrong guess is seen there and put right in one sentence.
+
+**Decision.**
+
+- **The planner** is told that whatever the sentence leaves out of another joint is as in the first, and is not asked about. A value missing from the joint described first is asked for as before.
+- **A step added to a joint** with one adherend's thickness keeps the other's, where that is the same in every step before (`describe_joint`). It holds for a joint changed in the conversation too. A thickness that varies from step to step is asked for as before, as are a length, both thicknesses left out, and an adherend with a layup or a modulus of its own in a step.
+- **A stepped joint cut to one step** is the joint with no steps: as long as all of them, and each adherend as thick as where it is thickest. Before, the first step alone was kept, which leaves the load-out adherend at its thinnest. No answer of the real model fell into this. It was found, with the next three, by stating problems in other ways by hand. A patch's plies stated in all are then the plies of its one step.
+- **A patch counted step by step**, as many plies more in each, gains the same in a version with a step more, as one stated by its plies per step does (amendment 2).
+- **"Without the steps"**, "non-stepped", "a plain lap", "of constant thickness": the joint has one step, though the sentence writes no 1.
+- **A question that names a joint** a step sets beside the others ("and what would a fourth step give") is answered by that step, though it quotes the question before. A drawing, another load, a weight or a design of that joint is asked for by its own words.
+- **The table of the joints** says what is not stated is as in the first, by its name. "What differs" no longer lists a value said again that is the first joint's own. A name that says the joint is that joint, whatever plies it goes on to count.
+
+**Evidence.** `engine/tests/test_joint.py`, `engine/tests/test_joint_cases.py`, `api/tests/test_joint_planner.py` and `tests/joint-cases.test.ts`, with values made up for them. The plan the real model wrote for the patch stands under these rules on its first try, with every part. The real model was asked again with these rules: the two laps are planned with nothing asked back, a single joint's missing value is still asked for, and the patch problem is answered whole in one call.

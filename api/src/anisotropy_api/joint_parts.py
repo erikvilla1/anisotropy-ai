@@ -25,7 +25,7 @@ _SIDE_BY_SIDE = re.compile(r"\b(?:ratio|compar\w+|versus|vs|together|both|each)\
 _DRAWS = re.compile(r"(?:(?:re-?)?plot|draw|graph|sketch|show|indicate|label|mark)\b", re.I)
 _DRAWING = re.compile(r"\b(?:plots?|graphs?|curves?|profiles?|diagrams?)\b", re.I)
 # What no step of a hand answer in values gives by the way: another calculation, a choice, a formula or a reason is a step of its own or no step
-_ITS_OWN = re.compile(r"\b(?:temperature\w*|thermal\w*|cur(?:e|ed|ing)|heat\w*|cool\w*|peel\w*|bend\w*|moments?|buckl\w*|weights?|mass|fatigue|cycl\w*|finite|elements?|fe[am]?|mesh\w*|solid|"
+_ITS_OWN = re.compile(r"\b(?:temperature\w*|thermal\w*|cur(?:e|ed|ing)|heat\w*|cool\w*|peel\w*|bend\w*|moments?|buckl\w*|weigh\w*|mass|heav\w*|light(?:er|est)|fatigue|cycl\w*|finite|elements?|fe[am]?|mesh\w*|solid|"
                       r"cost|optim\w*|best|recommend\w*|design|how\s+long|minimum|shortest|deriv\w*|formulas?|equations?|expressions?|explain|why|assum\w*|λ|lambda)\b", re.I)
 # What says, with no number, that another joint than the plan's is meant: a part that begins "if the paste were twice as thick"
 _ANOTHER = re.compile(r"\b(?:if|twice|doubled|doubling|halved?|halving|instead|thicker|thinner|longer|shorter|stiffer|softer|increas\w*|decreas\w*|reduc\w*|chang\w*|replac\w*|remov\w*|redesign\w*|another)\b", re.I)
@@ -35,6 +35,8 @@ _ANSWERED = re.compile(r"\b(?:ratio|compar\w+|plot|loads?|stress\w*|strains?|str
 _PLACES = re.compile(r"\d*\.?\d+\s*[<≤]=?\s*x\s*[<≤]=?\s*\d*\.?\d+|(?<![\d.])1/2(?![\d.])", re.I)  # "0 < x < 80", "1/2 of the joint": no value of the joint's
 _UNKNOWNS = re.compile(r"\bunknowns?\b", re.I)
 _MODE = re.compile(r"\bmodes?\s+of\s+failure\b|\bfailure\s+modes?\b|\b(?:fails|breaks)\s+first\b", re.I)
+# What asks of a joint what it comes to, and nothing in particular: "what would a fourth step give", "and what about Lap N"
+_COMES_TO = re.compile(r"\b(?:giv(?:e|es|en)|do|does|bring|help|gain|buy|happens?|chang\w*|(?:how|what)\s+about|look\s+like)\b", re.I)
 _AT_FAILURE = re.compile(r"\bfail|\bultimate\b|\bbreak", re.I)
 _AT_LIMIT = re.compile(r"\belastic\s+limit|\byield", re.I)
 _EXAMPLE = re.compile(r"\(\s*(?:e\.\s?g\.|i\.\s?e\.|for example|such as)[^)]*\)?", re.I)
@@ -63,6 +65,7 @@ class Parts:
     def __init__(self, steps: list[Any], sentence: str) -> None:
         self.sentence, self.starts = sentence, part_starts(sentence)
         self.steps: list[tuple[str, str, int, tuple[int, int]]] = []  # (tool, "ranged" for cases over a range; asks; the part its quote begins in; its span)
+        self.named: list[tuple[str, int]] = []  # each joint a step sets beside others, by its name in the sentence's words; the part that step's quote begins in
         self.numbers: set[Decimal] = set()  # every number a step works with
         self.yields = False  # whether the adhesive has a plastic strain, and so another curve at its failure than at its elastic limit
         self.loaded = False  # whether a load is stated, which the curves are then drawn at
@@ -76,6 +79,7 @@ class Parts:
             if span and step.get("tool") != "describe":
                 tool = "ranged" if step.get("tool") == "cases" and step["args"].get("stated") else str(step.get("tool"))  # joints over a range are drawn against it, not along the bond
                 self.steps.append((tool, str(step["args"].get("asks") or ""), self.part(span[0]), span))
+                self.named += [(str(case["name"]).strip(), self.part(span[0])) for case in step["args"].get("cases") or [] if isinstance(case, dict) and case.get("name")]
 
     def part(self, at: int) -> int:
         return sum(start <= at for start in self.starts) - 1
@@ -128,7 +132,7 @@ class Parts:
     def given(self, start: int, stop: int) -> bool:
         """Whether a step of the plan gives what the clause asks for, though it quotes other words."""
         clause, part = self.sentence[start:stop], self.part(start)
-        if self.drawn(start, stop) or self._told(start, stop):
+        if self.drawn(start, stop) or self._told(start, stop) or self._named(start, stop):
             return True
         topic = self._topic(clause)
         if _ITS_OWN.search(clause) or topic is None and not _SIDE_BY_SIDE.search(clause) or self._another(start, stop):
@@ -138,6 +142,16 @@ class Parts:
                 return True
         # the words before the first part say what the parts ask for
         return part == 0 and len(self.starts) > 1 and any(at > 0 and (tool in ("cases", "ranged", "compare") or tool == "answer" and topic in _ANSWER_GIVES.get(asks, ())) for tool, asks, at, _ in self.steps)
+
+    def _named(self, start: int, stop: int) -> bool:
+        """Whether the clause asks after a joint that a step of its own part sets beside the others, by the name that step gives it: "and what would a fourth
+        step give". A drawing, or something else to be worked of that joint, is asked for by its own words."""
+        clause, part = self.sentence[start:stop], self.part(start)
+        if _DRAWS.match(clause) or _DRAWING.search(clause) or _ITS_OWN.search(clause) or self._another(start, stop):
+            return False
+        if not (self._topic(clause) or _SIDE_BY_SIDE.search(clause) or _COMES_TO.search(clause)):
+            return False
+        return any(at == part and len(name) > 1 and re.search(rf"(?<!\w){re.escape(name)}(?!\w)", clause, re.I) for name, at in self.named)
 
     def _told(self, start: int, stop: int) -> bool:
         """Whether an answer of the clause's own part gives it by the way: how the problem is to be solved, the unknown loads its equations are solved for, or
