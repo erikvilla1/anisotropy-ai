@@ -61,6 +61,12 @@ test("what our own checks may spend on the model reaches the API's container and
   assert.match(readFileSync("wrangler.jsonc", "utf8"), new RegExp(`"ANISOTROPY_CHECKS_MODEL_USD_PER_MONTH": "${MONTH_CAP}"`), "the site holds the robot to the month its own ledger does");
 });
 
+test("what a day's sets of problems may spend on the model reaches the API's container and never a solver's (ADR-0241)", () => {
+  const set = { ANISOTROPY_BATCH_MODEL_USD_PER_DAY: "4", DATABASE_URL: "postgresql://u:p@h/db" };
+  assert.equal(containerEnvironment(set).ANISOTROPY_BATCH_MODEL_USD_PER_DAY, "4");
+  assert.ok(!("ANISOTROPY_BATCH_MODEL_USD_PER_DAY" in solverEnvironment(set)));
+});
+
 test("a solver's server shuts down within seconds of its host's stop and the API's never on that bound (ADR-0056 amendment 16)", () => {
   const set = { DATABASE_URL: "postgresql://u:p@h/db" };
   assert.equal(solverEnvironment(set).UVICORN_TIMEOUT_GRACEFUL_SHUTDOWN, "10", "uvicorn reads --timeout-graceful-shutdown from it");
