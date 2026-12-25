@@ -20,7 +20,7 @@ from anisotropy_engine.bolted import (CONCENTRATIONS, DIAMETERS, HUTH, METHODS, 
                                       bolted_report, bolted_words, compare_bolted, describe_bolted)
 from anisotropy_engine.units import UNIT_SYSTEMS
 
-from . import specialists, tool_list
+from . import specialists, tool_list, typical_values
 from .joint_planner import _name_only, _spelled
 from .planner import MAX_STEPS, Checked, Planned, _nullable, _question_reason, _quote_reason, answer_line, asked_unplanned, asks_for, decimal_points, left_out, plan_with, quotes_of, shown_numbers
 from .planner_kinds import REFUSALS, _count, _no_unit, _number, _opened, _schema, _step, _unit, name_written, repair_digest
@@ -284,7 +284,7 @@ def check_bolted_plan(raw: dict[str, Any], sentence: str, table: dict[str, Any])
                 bolted_report(Bolted(stands))
         except MissingValues as exc:
             out.reasons.append(f"step {index}: {exc}")
-            out.asking = asks_for(exc.missing)
+            out.asking = typical_values.none_held(asks_for(exc.missing), exc.missing, sentence)
             continue
         except REFUSALS as exc:
             refuse(str(exc))
