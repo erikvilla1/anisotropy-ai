@@ -12,11 +12,13 @@ from __future__ import annotations
 
 import numpy as np
 import pytest
-from test_facet_damage import CARBON, PLY, laminate, plies_of
+from test_facet_damage import CARBON, PLY, hashin_index, laminate, plies_of
+from test_facet_damage import strip as loaded_strip
 from test_facet_ties import grid
 
 from anisotropy_engine.lamina import Strengths
 from anisotropy_fea.facet_shell import DOFS, FacetShell
+from anisotropy_fea.facet_damage import DISCOUNT, MODES
 from anisotropy_fea.facet_softening import Energies, characteristic_lengths, equivalent, soften_to_failure, softened
 
 BAR, WIDE = 0.02, 0.004  # the strip, m
@@ -25,13 +27,13 @@ WEAKER = 0.95
 ENERGIES = Energies(fibre_tension=G_FIBRE, fibre_compression=G_FIBRE, matrix_mode_one=300.0, matrix_mode_two=800.0)
 
 
-def pulled_strip(size: float, end_move: float = 2e-4):
+def pulled_strip(size: float, end_move: float = 2e-4, angles=(0, 0)):
     along, across = round(BAR / size), round(WIDE / size)
     nodes, elements, index = grid(along, across, lambda s, t: (BAR * s, WIDE * t, 0.0))
-    strong = plies_of([0, 0])
+    strong = plies_of(list(angles))
     weak_lamina = CARBON.model_copy(update={"strengths": Strengths(**{**CARBON.strengths.model_dump(),
                                                                       "F1t": WEAKER * CARBON.strengths.F1t})})
-    weak = plies_of([0, 0], lamina=weak_lamina)
+    weak = plies_of(list(angles), lamina=weak_lamina)
     centre = np.asarray(nodes)[np.asarray(elements)].mean(axis=1)[:, 0]
     section_of = ((centre > BAR / 2 - size) & (centre < BAR / 2)).astype(int)  # the row of elements just short of the middle
     assert section_of.sum() == across
@@ -162,3 +164,156 @@ def test_a_centre_crack_grows_at_the_load_fracture_mechanics_gives_on_two_meshes
     found, closed = centre_crack(5e-3, size, 50e3)
     assert found.stopped == "gave way"
     assert found.ultimate_factor == pytest.approx(closed, rel=0.03)
+
+
+# A laminate pulled by a grip that moves (ADR-0205 amendment 2): a strip 60 mm by 12 mm, one end held and the other moved along it.
+LONG, BROAD = 0.06, 0.012
+PULL = 1e-3  # the stated move, m
+LAMINATE_ENERGIES = Energies(fibre_tension=100e3, fibre_compression=100e3, matrix_mode_one=300.0, matrix_mode_two=800.0)
+CROSS, QUASI = [0, 90, 90, 0], [0, 45, 90, -45, -45, 90, 45, 0]
+
+
+def gripped(angles, size: float, narrowing: bool = True):
+    """The strip, its plies, what holds it and the held end's nodes: both ends held out of plane and in their turns, the far end
+    moved by `PULL` along the strip. `narrowing` leaves the ends free to narrow (one corner held across), so the strip is in one
+    state all over; otherwise both grips hold their width, as clamped tabs do."""
+    along, across = round(LONG / size), round(BROAD / size)
+    nodes, elements, index = grid(along, across, lambda s, t: (LONG * s, BROAD * t, 0.0))
+    stack = plies_of(angles)
+    shell = FacetShell(nodes=nodes, elements=elements, section_of=np.zeros(len(elements), int), sections=(laminate(stack),),
+                       reference=np.array([1.0, 0.0, 0.0]))
+    held = {}
+    for j in range(across + 1):
+        for end in (0, along):
+            for dof in ((0, 2, 3, 4, 5) if narrowing else range(6)):
+                held[(index(end, j), dof)] = 0.0
+        held[(index(along, j), 0)] = PULL
+    if narrowing:
+        held[(index(0, 0), 1)] = 0.0
+    return shell, [stack], held, [index(0, j) for j in range(across + 1)]
+
+
+def pulled(angles, size: float, narrowing: bool = True, **more):
+    """The run, and its curve as (the grip's move m, the force on the held end N) at each step."""
+    shell, stacks, held, left = gripped(angles, size, narrowing)
+    found = soften_to_failure(shell, stacks, [[LAMINATE_ENERGIES] * len(angles)], held, **more)
+    return found, [(f * PULL, -r[left, 0].sum()) for (f, _, _), r in zip(found.curve, found.reactions)]
+
+
+def laminate_by_hand(angles) -> list[tuple[float, float, int, str]]:
+    """Laminate theory worked on its own for a strip free to narrow, pulled along x: each failure's strain along x, the force per
+    width just before it (N/m), its ply and its mode, to the first fibre failure. A ply whose matrix has failed keeps `DISCOUNT`
+    of E2 and G12 (the elements here are too long for a matrix crack's energy, so it fails at once); a mode is read with the
+    stress its ply would carry undamaged."""
+    st = CARBON.strengths
+    cracked = [False] * len(angles)
+    events = []
+    for _ in range(len(angles) + 1):
+        A = np.zeros((3, 3))
+        turned = []
+        for a, gone in zip(angles, cracked, strict=True):
+            keep = DISCOUNT if gone else 1.0
+            E1, E2, G12, nu12 = CARBON.E1, CARBON.E2 * keep, CARBON.G12 * keep, CARBON.nu12
+            under = 1 - nu12 * nu12 * E2 / E1
+            Q = np.array([[E1 / under, nu12 * E2 / under, 0.0], [nu12 * E2 / under, E2 / under, 0.0], [0.0, 0.0, G12]])
+            c, s = np.cos(np.radians(a)), np.sin(np.radians(a))
+            T = np.array([[c * c, s * s, c * s], [s * s, c * c, -c * s], [-2 * c * s, 2 * c * s, c * c - s * s]])  # strain to the ply's axes
+            A += T.T @ Q @ T * PLY
+            turned.append(T)
+        strain = np.array([1.0, *np.linalg.solve(A[1:, 1:], -A[1:, 0])])  # no force across the strip and no shear force
+        under = 1 - CARBON.nu12**2 * CARBON.E2 / CARBON.E1
+        whole = np.array([[CARBON.E1 / under, CARBON.nu12 * CARBON.E2 / under, 0.0],
+                          [CARBON.nu12 * CARBON.E2 / under, CARBON.E2 / under, 0.0], [0.0, 0.0, CARBON.G12]])
+        reach = []
+        for k, T in enumerate(turned):
+            for m, index in enumerate(hashin_index(*(whole @ T @ strain), st)):
+                if index > 0 and not (m >= 2 and cracked[k]):
+                    reach.append((1 / np.sqrt(index), k, MODES[m]))
+        lowest = min(r for r, _, _ in reach)
+        now = [(k, mode) for r, k, mode in reach if r <= lowest * (1 + 1e-9)]
+        events += [(lowest, float(A[0] @ strain) * lowest, k, mode) for k, mode in now]
+        if any(mode.startswith("fibre") for _, mode in now):
+            return events
+        for k, _ in now:
+            cracked[k] = True
+    raise AssertionError("no fibre failed")
+
+
+@pytest.mark.parametrize("angles", [CROSS, QUASI])
+@pytest.mark.parametrize("size", [6e-3, 3e-3])
+def test_a_laminate_pulled_by_its_grip_cracks_and_breaks_where_laminate_theory_says_on_two_meshes(angles, size):
+    """Free to narrow, the strip is in one state all over: its matrix cracks at laminate theory's moves, ply group by ply group, each
+    dropping its stiffness while the pull goes on, and its largest force is where the 0 degree fibres break. The fibre crack starts
+    along one line of elements, the force falls with the curve turning back, and the run ends there."""
+    found, curve = pulled(angles, size)
+    by_hand = laminate_by_hand(angles)
+    assert by_hand[-1][3] == "fibre tension" and angles[by_hand[-1][2]] == 0
+    first, last = by_hand[0], by_hand[-1]
+    assert curve[0][0] == pytest.approx(first[0] * LONG, rel=1e-4) and curve[0][1] == pytest.approx(first[1] * BROAD, rel=1e-4)
+    top = int(np.argmax([force for _, force in curve]))
+    assert curve[top][0] == pytest.approx(last[0] * LONG, rel=1e-3) and curve[top][1] == pytest.approx(last[1] * BROAD, rel=1e-3)
+    assert found.ultimate_factor * PULL == pytest.approx(curve[top][0])
+    assert curve[top][1] > 1.5 * curve[0][1]  # the matrix cracks are not the end
+    assert curve[1][1] / curve[1][0] < 0.97 * curve[0][1] / curve[0][0]  # and each drops the strip's stiffness
+    # the order: every matrix crack of laminate theory before the fibres, each in every element at once, the fibres along one line
+    for strain, _, k, mode in (event for event in by_hand if not event[3].startswith("fibre")):
+        steps = found.step[:, k, MODES.index(mode)]
+        assert (steps >= 0).all() and steps.max() < top
+        assert curve[int(steps.min())][0] == pytest.approx(strain * LONG, rel=1e-3)
+    fibres = found.step[:, by_hand[-1][2], 0]
+    assert (fibres == top).sum() == round(BROAD / size)  # one line across the fibres starts the crack
+    assert found.at_ultimate is not None and not found.at_ultimate[:, :, :2].any()  # no fibre damage yet at the largest force
+    assert found.stopped == "gave way" and curve[-1][1] < 0.5 * curve[top][1] and curve[-1][0] < curve[top][0]
+    assert found.solves < 60
+
+
+def test_one_state_all_over_carries_its_strength_and_no_more_on_a_fine_mesh():
+    """A strip of 0 degree plies under a force, its elements far shorter than its fibres' energy lets them soften in: every
+    element reaches its strength together. One line of them starts the crack and the strip carries its strength, 600 N/mm. (Softened
+    all together, with each tooth placed by its energy alone, it read 779.5.)"""
+    shell, plies, held, forces = loaded_strip([0, 0], along=32, across=8)
+    energies = Energies(fibre_tension=400e3, fibre_compression=400e3, matrix_mode_one=300.0, matrix_mode_two=800.0)
+    found = soften_to_failure(shell, plies, [[energies] * 2], held, forces)
+    assert found.stopped == "gave way"
+    assert found.ultimate_factor == pytest.approx(CARBON.strengths.F1t * 2 * PLY / 1000.0, rel=1e-6)
+    assert (found.step[:, 0, 0] == 0).sum() == 8
+
+
+def test_a_force_and_a_moved_grip_break_a_laminate_at_the_same_force():
+    """The cross ply strip under a force per width, and pulled by its grip: the largest force per width is the same."""
+    shell, plies, held, forces = loaded_strip(CROSS)
+    loaded = soften_to_failure(shell, plies, [[LAMINATE_ENERGIES] * 4], held, forces)
+    _, curve = pulled(CROSS, 6e-3)
+    assert loaded.stopped == "gave way"
+    assert loaded.ultimate_factor * 1000.0 == pytest.approx(max(force for _, force in curve) / BROAD, rel=1e-3)
+
+
+def test_grips_that_hold_the_width_break_the_fibres_at_their_corners_and_the_run_ends_once_the_force_has_halved():
+    """Clamped grips keep the strip from narrowing, so the stress peaks at their corners and the fibres break there a little
+    sooner than in the strip free to narrow. The crack then runs with the grip held: the curve turns back, and it is followed
+    until the force is under half its largest (`fell`), not to the end. Followed only to 0.8, the largest force is the same."""
+    free, free_curve = pulled(QUASI, 3e-3)
+    found, curve = pulled(QUASI, 3e-3, narrowing=False)
+    top = int(np.argmax([force for _, force in curve]))
+    largest = max(force for _, force in free_curve)
+    assert 0.95 * largest < curve[top][1] < largest
+    assert found.stopped == "gave way" and found.solves < 80
+    assert curve[-1][1] < 0.5 * curve[top][1] and min(move for move, _ in curve[top:]) < curve[top][0]
+    assert all(force >= 0.5 * curve[top][1] for _, force in curve[top:-1])
+    sooner, _ = pulled(QUASI, 3e-3, narrowing=False, fell=0.8)
+    assert sooner.ultimate_factor == found.ultimate_factor and sooner.solves < found.solves
+
+
+@pytest.mark.parametrize("size", [1e-3, 0.5e-3])
+def test_a_broken_strip_is_not_pulled_on_to_open_the_cracks_left_in_what_unloaded(size):
+    """A cross ply strip with a weaker row: its 90 degree plies crack all over, then the weaker row's fibres soften to nothing while
+    the rest unloads, its matrix cracks left part open. The run ends there, the strip broken, and its largest force and the energy
+    its fibre crack took (G times its area, with a little from the matrix cracks) are the same on both meshes: it is not pulled on
+    by its plies' residual stiffness to the stronger rows' strength."""
+    shell, stacks, held, left = pulled_strip(size, angles=CROSS)
+    found = soften_to_failure(shell, stacks, [[ENERGIES] * 4, [ENERGIES] * 4], held)
+    end_move = next(v for v in held.values() if v != 0.0)
+    curve = [(f * end_move, -r[left, 0].sum()) for (f, _, _), r in zip(found.curve, found.reactions)]
+    assert found.stopped in ("traced", "gave way") and found.solves < 60
+    assert max(force for _, force in curve) == pytest.approx(2320.6, rel=1e-3)
+    assert 0.99 < found.dissipated / (G_FIBRE * WIDE * 2 * PLY) < 1.03

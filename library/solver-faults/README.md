@@ -32,5 +32,5 @@ closed again by an engineer, or withdrawn. A solve that does not list a fault th
 
 A file is never edited to narrow it after it has merged, and never deleted: a solve lists the faults its build had fixed by id.
 
-No fault is listed yet. The files are held strictly by `api/src/anisotropy_api/solver_faults.py`; `api/tests/test_solver_faults.py`
+The files are held strictly by `api/src/anisotropy_api/solver_faults.py`; `api/tests/test_solver_faults.py`
 reads every file here.
