@@ -157,6 +157,17 @@ def test_a_pull_of_a_material_with_no_energies_known_asks_for_them_once_in_the_s
      "fracture energy of 0.25 kJ/m2 and transverse shear fracture energy of 0.75 kJ/m2", (92.0, 80.0, 0.25, 0.75)),
     ("G1t = 500 lb/in, G1c = 450 lb/in, G2t = 1.5 in-lbf/in^2, G2c = 4 in·lb/in²", (500 * LBF_IN, 450 * LBF_IN, 1.5 * LBF_IN, 4 * LBF_IN)),
     ("GIIc = 0.79 N/mm, which is a mode II fracture toughness of 790 J/m^2", (None, None, None, 0.79)),
+    # said once for more than one way of failing (ADR-0171 amendment 32)
+    ("fracture energies 480 lbf/in for the fibre in tension and in compression and 1.6 lbf/in for the matrix in tension and in compression",
+     (480 * LBF_IN, 480 * LBF_IN, 1.6 * LBF_IN, 1.6 * LBF_IN)),
+    ("fibre tension and compression 90 kJ/m2, matrix tension and compression 0.4 kJ/m2", (90.0, 90.0, 0.4, 0.4)),
+    ("fiber fracture energy 90 N/mm in both tension and compression, matrix fracture energy 0.4 N/mm in both tension and compression", (90.0, 90.0, 0.4, 0.4)),
+    ("fracture energies of 90 and 70 kJ/m2 for the fibre in tension and compression and 0.3 and 0.9 kJ/m2 for the matrix in tension and shear",
+     (90.0, 70.0, 0.3, 0.9)),
+    ("90 kJ/m2 in fibre tension, 70 kJ/m2 in fibre compression, 0.3 kJ/m2 in matrix tension and 0.9 kJ/m2 in matrix compression", (90.0, 70.0, 0.3, 0.9)),
+    ("the fibre has 90 kJ/m^2 in tension and 70 kJ/m^2 in compression; the matrix has 300 J/m^2 in tension and 900 J/m^2 in compression",
+     (90.0, 70.0, 0.3, 0.9)),
+    ("fibre tension 90 kJ/m2, fibre compression 70 kJ/m2, matrix tension 300 J/m2, matrix compression 900 J/m2", (90.0, 70.0, 0.3, 0.9)),
 ])
 def test_the_four_energies_are_read_by_their_labels_with_a_unit_of_their_own_or_of_their_list(written, read):
     found, reasons = pp.stated_energies(written)
@@ -167,7 +178,9 @@ def test_the_four_energies_are_read_by_their_labels_with_a_unit_of_their_own_or_
 @pytest.mark.parametrize("written", [
     "G12 = 5.3 GPa and G13 = 5.3 GPa", "longitudinal tensile strength 2326 MPa, transverse tensile strength 62 MPa", "F1t = 2326 MPa",
     "Gft = 81.5 with no unit", "the fibre tension is 2 kN and the matrix shear is 3 kN", "mode 1 at 12 Hz and mode 2 at 31 Hz",
-    "a shear of 80 lbf/in^2 and G1c = 100 psi"])
+    "a shear of 80 lbf/in^2 and G1c = 100 psi", "strengths of 2300 and 1400 MPa for the fibre in tension and compression",
+    "the fibre tension and compression strengths are 2300 and 1400 MPa",
+    "pull it at 100 N/mm for the fibre in tension", "100 N/mm of matrix compression on the end"])
 def test_a_modulus_a_strength_or_a_number_with_no_energys_unit_is_no_fracture_energy(written):
     assert pp.stated_energies(written) == ({}, [])
 

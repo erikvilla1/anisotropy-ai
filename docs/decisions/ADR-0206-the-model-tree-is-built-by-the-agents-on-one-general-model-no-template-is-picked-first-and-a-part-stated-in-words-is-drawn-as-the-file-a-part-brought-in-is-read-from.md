@@ -487,3 +487,13 @@ Proof per step: the solver's input from a problem stated the new way is byte for
 **Decision.** `wrangler.jsonc` sets `ANISOTROPY_START_ON_MODEL` to "on". A statement in the start box that names no section starts on the one model, and a question or a word of no work is answered, with no pick of a section. `ANISOTROPY_PLATES_ON_MODEL` keeps no line. "off" or no line puts the pick back.
 
 **Evidence.** The answer checker's real-model re-grade on main a9abe3c6 (workflow run 49225214898): the bracket question holds and the tube question holds. One question outside the gate (a tube spar) is weak on a word of its CAD line, not on where the statement starts. `npx tsx --test tests/worker-routing.test.ts`: 9 passed.
+
+## Amendment 39, 2026-12-25 (a strip or a coupon to be followed to failure starts as a part, whatever it is called; not yet confirmed by the founder)
+
+**Context.** "Pull a tension coupon to failure", with its fracture energies, opened the coupon page, which stops at the first ply failure. The same coupon called "a flat strip" was first read as a plate for the plate's page, and shown on a card that could not take it.
+
+**Options.** (a) Teach the coupon page to follow a coupon to failure: a second way to the same solve. (b) Send the sentence where the ability is (chosen).
+
+**Decision.** `pulledToFailure` (`lib/part-start.ts`): a statement with sizes and with fracture energies, damage followed progressively, "past first ply failure", or a load against a movement up to failure or a peak starts as a part, before the plate's card (`readsAsPlate`) and before the coupon page, where the stages are on. A bending test, a repair, a bonded joint and a bolted joint keep their pages, and so does a coupon asked only for its first ply failure.
+
+**Evidence.** `tests/part-start.test.ts`; the rewording bank of coupon tests (`tests/rewordings.test.ts`) is unchanged.

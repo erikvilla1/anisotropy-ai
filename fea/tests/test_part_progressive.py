@@ -19,7 +19,7 @@ from test_part_probes import CROSS_PLY, LENGTH, MATERIAL, PLY_MM, WIDTH, edge_at
 from test_part_wall_stresses import PULL, free_to_narrow, strip  # noqa: F401 (the strip fixture)
 
 from anisotropy_engine.library import library_material
-from anisotropy_fea import part_damage, part_map, part_settle, part_setup, part_solve
+from anisotropy_fea import facet_softening, part_damage, part_map, part_settle, part_setup, part_solve
 from anisotropy_fea.part_job import headline
 from anisotropy_fea.part_setup import PartSetupRefused, check_part_setup
 from anisotropy_fea.part_standing import standing_of
@@ -318,9 +318,71 @@ def test_a_pull_held_by_clamped_grips_says_its_largest_force_has_not_settled_and
     assert standing_of(solved.answer, mapped, made)["opening"].count("not settled") >= 1
 
 
+def clamped_pull(mapped: dict, **more) -> dict:
+    """The strip pulled 4 mm by a clamped end, the other clamped: grips that hold its width."""
+    made = pulled_by_its_end(mapped, **more)
+    made["supports"] = [{"id": "S1", "on": [{"wall": "W1", "edge": edge_at(mapped, 0.0)["id"]}], "holds": "clamped"},
+                        {"id": "S3", "on": [{"wall": "W1", "edge": edge_at(mapped, LENGTH)["id"]}], "holds": "clamped", "moves_mm": [4.0, 0.0, 0.0]}]
+    return made
+
+
+def test_a_pull_with_no_size_given_takes_elements_its_fibre_cracks_can_soften_over_laid_in_rows(strip):  # noqa: F811
+    """The default mesh of a pull (ADR-0205 amendment 6): a share of the length at which a fibre crack of the plies' fracture energy
+    would snap back, 2 G E1 / X^2, the shorter of tension's and compression's. Its three meshes then all soften, and the break
+    gathers into a row of elements. Any other analysis, and a size given, is as before."""
+    path, mapped = strip
+    lamina = library_material(MATERIAL).lamina
+    strengths = lamina.strengths
+    stated = {"material": MATERIAL, "fibre_tension_kj_m2": 90.0, "fibre_compression_kj_m2": 60.0, "matrix_mode_one_kj_m2": 0.3,
+              "matrix_mode_two_kj_m2": 0.8}
+    made = clamped_pull(mapped, fracture_energies=[stated])
+    snaps = min(2 * 90e3 * lamina.E1 / strengths.F1t**2, 2 * 60e3 * lamina.E1 / strengths.F1c**2) * 1e3  # mm
+    size, rule = part_solve.pull_element_size(mapped, part_solve.read_setup(mapped, made))
+    assert 0.95 * part_solve.PULL_BAND * snaps < size <= part_solve.PULL_BAND * snaps and 2.25 * size < snaps
+    assert "snap back" in rule
+    solved = part_settle.settle(path, mapped, made)
+    found = solved.answer["progressive"]
+    assert solved.answer["mesh"]["element_size_mm"] == pytest.approx(size)
+    assert [m["softens"] for m in found["meshes"] if "softens" in m] == [] and len(found["meshes"]) == 3 and found["stopped"] == "gave way"
+    forces = [m["largest_force_n"] for m in found["meshes"]]
+    assert max(forces) / min(forces) < 1.03
+    # the 90 degree plies crack across at laminate theory's force, all at once: no stage of its own says where that has spread
+    begun = next(s for s in found["stages"] if s["what"] == "matrix tension begins in the 90 degree plies")
+    by_hand = laminate_by_hand(list(reversed(CROSS_PLY)), library_material(MATERIAL).lamina, PLY_MM * 1e-3)[0]
+    assert begun["force_n"] == pytest.approx(by_hand[1] * WIDTH * 1e-3, rel=0.05)
+    assert not any("over half of the 90" in s["what"] for s in found["stages"])
+    static = free_to_narrow(mapped)
+    assert part_solve.pull_element_size(mapped, part_solve.read_setup(mapped, static)) is None
+
+
+def test_a_break_that_spreads_over_many_rows_is_not_followed_for_ever(monkeypatch):
+    """Elements far shorter than a fibre crack's snap-back length let the break spread, and the force hangs just under its largest.
+    The run ends once it has gone as long again without a new largest force, and says the largest is at least that."""
+    from test_facet_softening import pulled
+
+    whole, _ = pulled((0, 90, 90, 0), 1e-3, narrowing=False)
+    monkeypatch.setattr(facet_softening, "FELL", 0.0)  # a force that never falls far enough
+    monkeypatch.setattr(facet_softening, "PATIENCE", 20)  # and the wait shorter, for the test
+    hung, _ = pulled((0, 90, 90, 0), 1e-3, narrowing=False)
+    assert hung.stopped == "solves" and hung.ultimate_factor == pytest.approx(whole.ultimate_factor, rel=1e-9)
+
+
+def test_no_finer_mesh_is_tried_where_none_that_would_be_is_short_enough_for_the_plies(strip):  # noqa: F811
+    """A fibre energy so small that its plies soften over a third of a millimetre: two finer meshes would not reach it, so the study
+    keeps the answer's own mesh, says how short its elements would have to be, and gives what the coarser meshes read."""
+    path, mapped = strip
+    stated = {"material": MATERIAL, "fibre_tension_kj_m2": 5.0, "fibre_compression_kj_m2": 5.0, "matrix_mode_one_kj_m2": 0.3,
+              "matrix_mode_two_kj_m2": 0.8}
+    solved = part_settle.settle(path, mapped, clamped_pull(mapped, fracture_energies=[stated]), element_size_mm=4.0)
+    found = solved.answer["progressive"]
+    assert solved.answer["mesh"]["element_size_mm"] == pytest.approx(4.0) and found["element_needed_mm"] < 4.0 / 1.5**2
+    assert len(found["meshes"]) == 1 and found["ultimate_settled"] is False
+    assert "solved too and left out: 9 mm (" in found["says"] and "6 mm (" in found["says"]
+
+
 def mesh(size, force, move, fibre=None, softens=True):
     return {"size_mm": size, "rows": 0, "elements": 100, "seconds": 0.1, "largest_force_n": force, "at_move_mm": move,
-            "first_fibre_force_n": fibre if fibre is not None else force, "softens": softens}
+            "first_fibre_force_n": fibre if fibre is not None else force, "softens": softens, "spread": False, "needed_mm": None}
 
 
 def test_three_forces_closing_one_way_settle_and_three_that_turn_back_do_not():

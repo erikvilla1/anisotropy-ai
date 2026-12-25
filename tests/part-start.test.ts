@@ -2,7 +2,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { routeWorkspace } from "../lib/draft";
-import { PART_START_KEY, bytesOf, holdsOrLoadsAtAPoint, lengthsIn, plateNeedsAPart, plateStartsOnModel, putPartStart, startOutcome, startsAPart, statesSizes, takePartStart, unplacedGoesTo } from "../lib/part-start";
+import { PART_START_KEY, bytesOf, holdsOrLoadsAtAPoint, lengthsIn, plateNeedsAPart, plateStartsOnModel, pulledToFailure, putPartStart, startOutcome, startWay, startsAPart, statesSizes, takePartStart, unplacedGoesTo } from "../lib/part-start";
+import { readsAsPlate } from "../lib/reading";
 import { readPartDrawn, readPlanOutput } from "../lib/studio-api";
 
 // ADR-0206 amendment 2: a whole problem with no file, sent from the start box, read for the shape of its part, drawn and handed to the part's page
@@ -182,4 +183,32 @@ test("where the deployment says so, a statement that names no section goes to th
     assert.notEqual(routeWorkspace(placed, READS).route, "workspace-pick");
     assert.equal(to(placed), "pick");
   }
+});
+
+test("a strip or a coupon followed past its first ply failure starts as a part, whatever it is called; a test the coupon page runs does not (ADR-0206 amendment 39)", () => {
+  const says = { modelReads: true, staged: true, platesOnModel: false, startOnModel: true, plates: true };
+  const read = (text: string) => routeWorkspace(text, { modelReads: true, plates: true });
+  const way = (text: string, on = says) => startWay(text, read(text), on);
+  for (const pull of [
+    "Pull a tension coupon to failure: 7 in by 1.2 in, [0/45/90/-45]s, fracture energies 480 lbf/in for the fibre and 1.6 lbf/in for the matrix. One end is clamped and the other moves 0.15 in.",
+    "Tensile specimen 180 x 25 mm, eight plies of 0.15 mm, [0/60/-60]s. The grip moves 4 mm. Follow the damage progressively and give me the peak load.",
+    "Progressive failure of a 200 mm by 20 mm glass/epoxy strip pulled 5 mm by its end",
+    "A 150 mm x 25 mm carbon coupon, [0/90]2s, stretched by 3 mm: plot force against displacement up to the peak",
+    "How much more does this 150 x 25 mm tension coupon carry past first ply failure? [45/0/-45/90]s",
+  ]) {
+    assert.equal(pulledToFailure(pull), true, pull);
+    assert.ok(["part", "part-or-draft"].includes(way(pull)), `${way(pull)}: ${pull}`);
+    assert.equal(readsAsPlate(pull, read(pull)), false, `no plate's card first: ${pull}`);
+  }
+  for (const other of [
+    "Tension test of a 250 x 25 mm coupon of IM7/8552, [45/0/-45/90]2s, 30 kN: what strain?",
+    "Pull a 250 mm x 25 mm coupon with 20 kN: at what load does the first ply fail?",
+    "Three-point bending of a 120 x 15 mm beam: load against deflection to failure",
+    "Repair a 30 mm hole in a 300 x 200 mm panel with a stepped patch and follow the damage progressively",
+    "What is progressive failure analysis?",
+  ]) assert.equal(pulledToFailure(other), false, other);
+  // with no stages nothing changes: the coupon keeps its page
+  const coupon = "Pull a tension coupon 180 x 25 mm to failure, fracture energies 80 kJ/m2 and 0.3 kJ/m2";
+  assert.notEqual(way(coupon), "draft");
+  assert.equal(way(coupon, { ...says, staged: false }), "draft");
 });

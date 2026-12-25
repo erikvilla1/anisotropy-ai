@@ -1,0 +1,90 @@
+"""One shell solved again as its laminates change (`facet_steps`, ADR-0205 amendment 6): every step's answer is the direct solve's,
+with walls tied and glued and an edge held in axes of its own, and a run of many small steps does not factor at each."""
+
+from __future__ import annotations
+
+from dataclasses import replace
+
+import numpy as np
+import pytest
+from test_facet_glue import doubled_strip
+from test_facet_shell import grid, isotropic
+from test_facet_softening import pulled_strip
+
+from anisotropy_fea.facet_shell import DOFS, FacetShell, solve_facet
+from anisotropy_fea.facet_steps import SteppedShell
+from anisotropy_fea.mesh import KernelError
+
+FIELDS = ("displacement", "reaction", "strain", "curvature", "shear_strain", "section_force", "moment", "shear_force")
+
+
+def alike(ours, theirs) -> None:
+    for name in FIELDS:
+        a, b = getattr(ours, name), getattr(theirs, name)
+        assert np.abs(a - b).max() <= 1e-7 * max(np.abs(b).max(), 1e-30) or np.abs(b).max() < 1e-9 * scale_of(theirs, name), name
+
+
+def scale_of(solution, name: str) -> float:
+    """The largest of the fields of one kind, so that one which is zero but for rounding is measured beside its fellows."""
+    kinds = {"reaction": ("reaction",), "displacement": ("displacement",), "strain": ("strain",), "shear_strain": ("strain",),
+             "curvature": ("curvature", "strain"), "section_force": ("section_force",), "moment": ("section_force",), "shear_force": ("section_force",)}
+    return max(float(np.abs(getattr(solution, k)).max()) for k in kinds[name])
+
+
+def weakened(shell: FacetShell, elements: list[int], share: float) -> FacetShell:
+    """The shell with some elements' laminates at a share of their stiffness, each its own section."""
+    sections, section_of = list(shell.sections), np.array(shell.section_of)
+    for element in elements:
+        whole = shell.sections[shell.section_of[element]]
+        sections.append(replace(whole, A=share * whole.A, B=share * whole.B, D=share * whole.D, H=share * whole.H))
+        section_of[element] = len(sections) - 1
+    return replace(shell, sections=tuple(sections), section_of=section_of)
+
+
+def test_each_step_of_a_pulled_strip_is_the_direct_solve():
+    shell, _, held, _ = pulled_strip(1e-3)
+    steps = SteppedShell(held)
+    count = shell.element_count
+    for k, share in enumerate((1.0, 0.8, 0.3, 1e-3, 1e-3, 0.6)):
+        now = weakened(shell, [(7 * k + 3) % count, (11 * k + 5) % count], share)
+        alike(steps.solve(now), solve_facet(now, dict(held)))
+
+
+def test_many_small_steps_keep_the_factors_and_stay_the_direct_solve():
+    shell, _, held, _ = pulled_strip(0.5e-3)
+    steps = SteppedShell(held)
+    for share in np.linspace(1.0, 0.5, 25):
+        now = weakened(shell, [40, 41], float(share))
+        last = steps.solve(now)
+    alike(last, solve_facet(now, dict(held)))
+    assert steps.factored < 5 and steps.iterations > 25
+
+
+def test_walls_glued_together_step_as_they_solve():
+    shell, held, forces, glued = doubled_strip(6, levers=True)[:4]
+    steps = SteppedShell(held, forces, glued=glued)
+    for share in (1.0, 0.5, 0.05):
+        now = weakened(shell, [4, 5, shell.element_count - 2], share)
+        alike(steps.solve(now), solve_facet(now, dict(held), forces, glued=glued))
+
+
+def test_an_edge_held_in_its_own_axes_steps_as_it_solves():
+    """A plate pressed on its face, one edge held along its own normal turned 30 degrees in the plane."""
+    nodes, elements, index = grid(6, 4, lambda s, t: (0.06 * s, 0.04 * t, 0.0))
+    shell = FacetShell(nodes=nodes, elements=elements, section_of=np.zeros(len(elements), int), sections=(isotropic(70e9, 0.3, 1e-3),),
+                       reference=np.array([1.0, 0.0, 0.0]))
+    held = {(index(0, j), dof): 0.0 for j in range(5) for dof in range(DOFS)}
+    c, s = np.cos(np.pi / 6), np.sin(np.pi / 6)
+    axes = {index(6, j): np.array([[c, s, 0.0], [-s, c, 0.0], [0.0, 0.0, 1.0]]) for j in range(5)}
+    held |= {(node, dof): 1e-6 if dof == 0 else 0.0 for node in axes for dof in (0, 2)}
+    pressure = np.full(len(elements), 2e3)
+    steps = SteppedShell(held, pressure=pressure, axes=axes)
+    for share in (1.0, 0.4, 0.01):
+        now = weakened(shell, [8, 13], share)
+        alike(steps.solve(now), solve_facet(now, dict(held), pressure=pressure, axes=axes))
+
+
+def test_a_shell_that_may_move_as_a_rigid_body_is_refused():
+    shell, _, held, _ = pulled_strip(1e-3)
+    with pytest.raises(KernelError):
+        SteppedShell({key: value for key, value in held.items() if key[1] != 1}).solve(shell)

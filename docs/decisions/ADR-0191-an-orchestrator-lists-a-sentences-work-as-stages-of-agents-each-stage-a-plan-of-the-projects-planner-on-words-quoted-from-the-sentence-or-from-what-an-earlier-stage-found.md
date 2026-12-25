@@ -454,3 +454,11 @@ Known limit: the rule reads quantities as amendment 16's check does. A statement
 **Decision.** `check_stages(..., whole=True)`, as `make_stages` calls it, does not count the quotes of a lone stage that works; a quote that is not the sentence's words still refuses the list, so the lister reads it again. A stage that only reads, and every list of two stages or more, is held to them as before.
 
 **Evidence.** `api/tests/test_plans_stand.py`, `api/tests/test_orchestrator.py`.
+
+## Amendment 35, 2026-12-25 (a specimen followed past its first ply failure is a part, not the coupon page's own work; not yet confirmed by the founder)
+
+**Context.** Amendment 21 lets the list of stages answer that a test of a specimen is the coupon page's work. That page stops at the first ply failure. A coupon to be followed past it, which a part can be since ADR-0205 amendment 3, was sent there, where its fracture energies are "not something you can set here yet".
+
+**Decision.** What the coupon page takes says so (`OPENS["coupon"]`), and code holds it (`PAST_FIRST_PLY`): an answer that opens the coupon page for a sentence with fracture energies, damage followed progressively, or a load against a displacement up to failure or a peak is refused with that reason and asked once more. A bending test stays the page's. The start box's own rule is ADR-0206 amendment 39.
+
+**Evidence.** `api/tests/test_orchestrator.py`; a question in `tests/assistant-questions/orchestrator.json`. No evidence yet from a real model.

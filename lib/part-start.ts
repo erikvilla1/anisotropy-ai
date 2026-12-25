@@ -70,6 +70,17 @@ export function unplacedGoesTo(text: string, ask: WorkspaceAsk, opts: { startOnM
   return saysNoWord(text) || isQuestion(text.trim()) ? "fea" : "model";
 }
 
+const TO_FAILURE = /\bfracture (?:energy|energies|toughness(?:es)?)\b|\bprogressive(?:ly)?\b[^.;]{0,40}\b(?:damag\w*|fail\w*)|\b(?:damag\w*|fail\w*)\b[^.;]{0,40}\bprogressive(?:ly)?\b|\b(?:past|beyond|after)\s+(?:the\s+)?first[- ]ply(?:[- ]failure)?\b|\b(?:load|force)s?[- ]*(?:-|–|\/|against|versus|vs\.?)?[- ]*(?:displacement|deflection|extension|movement|move)\b[^.;]{0,60}\b(?:failure|breaks?|broken|peak|ultimate|largest)\b/i;
+const BENT_TEST = /\b(?:three|four|3|4)[- ]?(?:point|pt)\b|\bbend(?:ing|s)?\b|\bflex(?:ure|ural)\b|\bshort[- ]beam\b|\brollers?\b/i;
+
+/** Whether a statement asks for a specimen or a strip to be followed past its first ply failure to the load it finally carries, whatever
+ * it is called: its fracture energies, damage followed progressively, or its load against its movement up to the peak. The coupon's page
+ * and the plate's page stop at the first ply; a part is pulled to failure (ADR-0206 amendment 39). A repair, a joint and a bending test
+ * keep the pages that read them. */
+export function pulledToFailure(text: string): boolean {
+  return statesSizes(text) && TO_FAILURE.test(text) && !BENT_TEST.test(text) && !readRepair(text) && !readJoint(text) && !readBolted(text);
+}
+
 /** What the deployment says of the start (the API's `/v1/assistant`): a model reads (`proposes`), the agents work in stages, plates and
  * every unplaced statement start on the one model; and whether the plate's page is offered. */
 export type StartSays = { modelReads: boolean; staged: boolean; platesOnModel: boolean; startOnModel: boolean; plates: boolean };
@@ -80,6 +91,8 @@ export type StartSays = { modelReads: boolean; staged: boolean; platesOnModel: b
  * assistant or the pick of a section. The start box (`components/workspace/use-start.tsx`) does what this says, and the rewording bank
  * (`tests/rewordings.test.ts`) holds its many phrasings of each test to it, so the words decide one place in code. */
 export function startWay(text: string, ask: WorkspaceAsk, says: StartSays): "part-or-draft" | "draft" | "part" | "open" | "model" | "fea" | "pick" {
+  // a strip or a coupon to be followed past its first ply failure is a part, which the page its other words name cannot follow so far
+  if (says.staged && says.modelReads && pulledToFailure(text)) return ask.route === "draft" ? "part-or-draft" : "part";
   // a plate with its sizes starts on the one model where the deployment says so, drawn and set up by the stages (ADR-0206 amendment 16),
   // and a plate held or loaded at a point or a corner starts there on every deployment: the plate's page cannot state that place (amendment 27)
   const onModel = plateStartsOnModel(text, ask, { platesOnModel: says.platesOnModel, plates: says.plates })
