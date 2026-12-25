@@ -22,13 +22,16 @@ const DOUBLER = JSON.parse(readFileSync("tests/fixtures/planner/joint-doubler.js
 const FORMULA = JSON.parse(readFileSync("tests/fixtures/planner/joint-formula.json", "utf-8")) as { proposed: Turn["plan"]; approved: { joint: Record<string, unknown> } };
 // what the adherends' shear does to the largest stress, with the moduli and the overlap not given (amendment 41)
 const EFFECT = JSON.parse(readFileSync("tests/fixtures/planner/joint-shear-effect.json", "utf-8")) as { proposed: Turn["plan"]; approved: { joint: Record<string, unknown> } };
+// two joints in one message, over a range too; a joint of three steps with its equations and the load at a strain; and one of four steps in letters (ADR-0238)
+type Found = { joint: unknown; found: { cases: { adhesives: { elastic_limit_load: number }[] }[]; beside: { elastic_limit_load: number[] }[]; against: { rows: { value: number; round: boolean; cases: { elastic_limit_load: number }[][] }[] } | null } };
+const SIDE = JSON.parse(readFileSync("tests/fixtures/planner/joint-cases.json", "utf-8")) as Record<"steps" | "letters", Turn> & { cases: Turn & { found: Found[] } };
 const DOUBLE_CHECK = JSON.parse(readFileSync("tests/fixtures/joint/double-check.json", "utf-8"));
 
-type Sent = { asked: { ask: string; joint: unknown }[]; approved: { joint: unknown }[]; reported: string[]; explained: string[]; checked: unknown[]; compared: { joint: unknown; path: string; values: { value: number }[] }[] };
+type Sent = { asked: { ask: string; joint: unknown }[]; approved: { joint: unknown }[]; reported: string[]; explained: string[]; checked: unknown[]; compared: { joint: unknown; path: string; values: { value: number }[] }[]; cased: { joint: unknown; cases: unknown[]; against: unknown }[] };
 /** Plays the API: `turns` are the plans in the order they are asked for. */
 async function play(page: Page, turns: { plan: unknown; approved?: unknown }[]): Promise<Sent> {
-  const sent: Sent = { asked: [], approved: [], reported: [], explained: [], checked: [], compared: [] };
-  const reports = [...Object.values(TALK).map((t) => ("approved" in t ? t.approved : undefined)), ...Object.values(DOUBLE).map((t) => t.approved), DOUBLER.stated.approved, APPROVED_CHECK].filter(Boolean);
+  const sent: Sent = { asked: [], approved: [], reported: [], explained: [], checked: [], compared: [], cased: [] };
+  const reports = [...Object.values(TALK).map((t) => ("approved" in t ? t.approved : undefined)), ...Object.values(DOUBLE).map((t) => t.approved), DOUBLER.stated.approved, SIDE.cases.approved, SIDE.steps.approved, APPROVED_CHECK].filter(Boolean);
   await page.route(/\/v1\/.*/, (route: Route) => {
     const request = route.request(), path = new URL(request.url()).pathname;
     const reply = (status: number, body: unknown) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
@@ -46,6 +49,11 @@ async function play(page: Page, turns: { plan: unknown; approved?: unknown }[]):
       const asked = request.postDataJSON() as Sent["compared"][number];
       sent.compared.push(asked);
       return reply(200, { ...(asked.values.length ? TALK.compared : TALK.about).comparison, joint: asked.joint });
+    }
+    if (path === "/v1/joints/cases") {
+      const asked = request.postDataJSON() as Sent["cased"][number];
+      sent.cased.push(asked);
+      return reply(200, { ...SIDE.cases.found[asked.against ? 1 : 0], joint: asked.joint });
     }
     if (path === "/v1/joints/check") { sent.checked.push(request.postDataJSON()); const { headline, report } = (request.postDataJSON() as { joint: { middle?: string } }).joint.middle ? DOUBLE_CHECK : CHECK; return reply(200, { run_id: null, headline, report }); }
     const plans = /^\/v1\/workspace\/joint-plans(?:\/([^/]+))?(\/approve|\/steps\/\d+)?$/.exec(path);
@@ -372,6 +380,81 @@ test("a ratio that needs no modulus, overlap or load is answered from the values
     await page.setViewportSize({ width, height: 900 });
     expect(await card.evaluate((el) => el.scrollWidth <= el.clientWidth + 1), `the card is no wider than its place at ${width}`).toBe(true);
     if (process.env.PLANNER_SHOTS) await card.screenshot({ path: `${process.env.PLANNER_SHOTS}/effect-${width}.png` });
+  }
+  expect(bannedIn(await chat.innerText())).toEqual([]);
+  expect(errors).toEqual([]);
+});
+
+test("two joints told in one message are answered side by side: their loads, the ratio, one graph for both, and the range asked for", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", pageErrors(errors));
+  const sent = await play(page, [SIDE.cases, TALK.changed]);
+  await open(page);
+  await say(page, SIDE.cases.plan.ask);
+  const chat = page.getByTestId("joint-chat"), cards = chat.getByTestId("joint-cases");
+  await expect(cards).toHaveCount(2);
+  const [each, over] = SIDE.cases.found.map((f) => f.found), limit = (k: number) => shown(each.cases[k].adhesives[0].elastic_limit_load);
+  expect(space(await cards.first().getByTestId("joint-cases-lead").innerText())).toBe(`Joint P's adhesive yields at ${limit(0)} N/mm, ${shown(each.beside[0].elastic_limit_load[0])} times Joint Q's ${limit(1)} N/mm`);
+  await expect(cards.first().getByTestId("cases-shear").locator("polyline")).toHaveCount(2);
+  await expect(cards.first().getByTestId("cases-forces").locator("polyline")).toHaveCount(2);
+  await expect(cards.first().getByTestId("compare-table").first()).toContainText("Joint Q");
+  await expect(cards.last().getByTestId("cases-against").locator("polyline")).toHaveCount(2);
+  for (const row of over.against!.rows.filter((r) => r.round)) await expect(cards.last().getByTestId("compare-table").first()).toContainText(shown(row.cases[1][0].elastic_limit_load));
+  // each is asked of the engine once, on the joint the plan left, with what differs in it
+  expect(sent.cased).toHaveLength(2);
+  expect(sent.cased.map((c) => c.cases.length)).toEqual([2, 2]);
+  expect(JSON.stringify(sent.cased[0].joint)).toBe(JSON.stringify(SIDE.cases.approved.joint));
+  await expect.poll(() => sent.reported.filter((state) => state === "done")).toHaveLength(2);
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: process.env.PLANNER_SHOTS ? 3200 : 900 }); // a shot holds the whole card
+    for (const [k, name] of ["each", "range"].entries()) {
+      expect(await cards.nth(k).evaluate((el) => el.scrollWidth <= el.clientWidth + 1), `the card is no wider than its place at ${width}`).toBe(true);
+      if (process.env.PLANNER_SHOTS) await cards.nth(k).screenshot({ path: `${process.env.PLANNER_SHOTS}/cases-${name}-${width}.png` });
+    }
+  }
+  await page.setViewportSize({ width: 1280, height: 900 });
+  expect(bannedIn(await chat.innerText())).toEqual([]);
+
+  // a reload keeps both, and a joint changed since marks them old, with a way to work them again on the joint as it is
+  await page.reload();
+  await expect(cards).toHaveCount(2);
+  expect(sent.cased).toHaveLength(2);
+  await say(page, TALK.changed.plan.ask);
+  await expect(cards.first()).toHaveAttribute("data-state", "old");
+  await cards.first().getByTestId("joint-again").click();
+  await expect(cards).toHaveCount(3);
+  await expect(cards.last()).toHaveAttribute("data-state", "current");
+  expect(errors).toEqual([]);
+});
+
+test("a joint of three steps shows the equations its loads come from, and the load at a strain asked for with both its curves", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", pageErrors(errors));
+  await play(page, [SIDE.steps, SIDE.letters]);
+  await open(page);
+  await say(page, SIDE.steps.plan.ask);
+  const chat = page.getByTestId("joint-chat"), card = chat.getByTestId("joint-card");
+  const film = (SIDE.steps.approved.report as unknown as { adhesives: { equations: { loads: number[]; constants: { lambda: number; long_load: number }[] }; design: { load: number } }[] }).adhesives[0];
+  await expect(card.getByTestId("joint-card-answer")).toHaveCount(2);
+  await expect(card.getByTestId("joint-card-lead").first()).toContainText(`${shown(film.equations.loads[1])} and ${shown(film.equations.loads[2])} N/mm`);
+  await expect(card.getByTestId("joint-card-lead").last()).toContainText(`${shown(film.design.load)} N/mm`);
+  for (const c of film.equations.constants) await expect(card.getByTestId("joint-card-constants")).toContainText(shown(c.long_load));
+  await expect(card.getByTestId("joint-card-equations").locator(".katex")).toHaveCount(3);
+  await expect(card.locator(".katex-error")).toHaveCount(0);
+  await expect(card.getByTestId("joint-card-shear")).toBeVisible();
+  await expect(card.getByTestId("joint-card-strain")).toBeVisible();
+  // the same joint's equations in letters, for any number of steps
+  await say(page, SIDE.letters.plan.ask);
+  const formula = chat.getByTestId("joint-formula-card");
+  await expect(formula.getByTestId("joint-formulas")).toContainText("where steps 2 and 3 meet");
+  await expect(formula.locator(".katex-error")).toHaveCount(0);
+  await expect(formula.getByTestId("joint-formulas")).not.toContainText("$");
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: process.env.PLANNER_SHOTS ? 3200 : 900 }); // a shot holds the whole card
+    for (const [name, one] of [["steps", card], ["letters", formula]] as const) {
+      expect(await one.evaluate((el) => el.scrollWidth <= el.clientWidth + 1), `the ${name} card is no wider than its place at ${width}`).toBe(true);
+      if (process.env.PLANNER_SHOTS) await one.screenshot({ path: `${process.env.PLANNER_SHOTS}/${name}-${width}.png` });
+    }
   }
   expect(bannedIn(await chat.innerText())).toEqual([]);
   expect(errors).toEqual([]);

@@ -1103,6 +1103,50 @@ def test_a_double_lap_told_whole_is_worked_then_checked_then_changed(joints_api,
     contract("joint-double.json", talk)
 
 
+THREE_ASK = ("A titanium plate, 110 GPa, meets a carbon laminate, 65 GPa, in three steps of 12 mm each. The plate is 4, 2.5 and 1 mm thick in steps 1 to 3, and the laminate 1, 2.5 and 4 mm. The film is 0.15 mm "
+             "thick, G = 600 MPa, with a shear strength of 38 MPa and a plastic shear strain of 0.4. Give the loads where the steps meet with the equations they come from, and the load that brings the film to its "
+             "elastic strain and 25% of its plastic one.")
+THREE = [said("adherends.load_in.name", "titanium plate"), said("adherends.load_out.name", "carbon laminate"), said("adherends.load_in.modulus", "110", "GPa"), said("adherends.load_out.modulus", "65", "GPa"),
+         said("steps.count", "three"), said("steps.all.length", "12", "mm"), *(said(f"steps.{k}.load_in_thickness", t, "mm") for k, t in enumerate(("4", "2.5", "1"), start=1)),
+         *(said(f"steps.{k}.load_out_thickness", t, "mm") for k, t in enumerate(("1", "2.5", "4"), start=1)), said("adhesives.1.name", "film"), said("adhesives.1.thickness", "0.15", "mm"),
+         said("adhesives.1.shear_modulus", "600", "MPa"), said("adhesives.1.shear_strength", "38", "MPa"), said("adhesives.1.plastic_strain", "0.4"), said("adhesives.1.design_share", "25", "%")]
+
+
+@needs_test_database
+def test_two_joints_a_joint_in_steps_and_one_in_letters_as_the_page_shows_them(joints_api, monkeypatch):
+    """ADR-0238: two joints in one message, worked side by side and over a range; a joint of three steps with its equations and the load at a strain; and
+    a joint of four steps in letters. The answers the page's own tests play."""
+    client, talk = joints_api.client, {}
+    equations, design = "Give the loads where the steps meet with the equations they come from", "the load that brings the film to its elastic strain and 25% of its plastic one"
+    letters = [said(entry["path"], entry["value"], entry["unit"]) for entry in STEPPED]
+    turns = [
+        ("cases", CASES_ASK, plan(step("describe", CASES_STATE, stated=CASES_LAP, whole=True), step("cases", EACH, question=EACH, asks="limit", cases=CASES),
+                                  step("cases", RANGE, question="How does each change with the paste's thickness?", asks="limit", cases=CASES,
+                                       stated=[said("adhesives.1.thickness", "0.05", "mm"), said("adhesives.1.thickness", "1", "mm")]))),
+        ("steps", THREE_ASK, plan(step("describe", THREE_ASK.split(" Give")[0], stated=THREE, whole=True), step("answer", equations, question="What are the loads where the steps meet, and the equations they come from?", asks="equations"),
+                                  step("answer", design, question=f"What is {design}?", asks="design"))),
+        ("letters", STEPPED_ASK, plan(step("derive", STEPPED_ASK, stated=letters, question="What are the equations of the loads where the steps meet?"))),
+    ]
+    for name, ask, reply in turns:
+        scripted(monkeypatch, reply)
+        body = a_joint_plan(client, joint={}, ask=ask).json()
+        assert body["state"] == "proposed", body["reason"]
+        done = client.post(f"{JOINT_PLANS}/{body['id']}/approve", json={"joint": {}, "base": body["base"]})
+        assert done.status_code == 200, done.text
+        talk[name] = {"plan": body, "approved": done.json()}
+    joint = talk["cases"]["approved"]["joint"]
+    talk["cases"]["found"] = []
+    for made in talk["cases"]["plan"]["steps"][1:]:
+        worked = client.post("/v1/joints/cases", json={"joint": joint, "cases": made["change"]["cases"], "against": made["change"]["against"]})
+        assert worked.status_code == 200, worked.text
+        talk["cases"]["found"].append({**worked.json(), "run_id": None})
+    each, over = (one["found"] for one in talk["cases"]["found"])
+    assert [case["name"] for case in each["cases"]] == ["Joint P", "Joint Q"] and each["against"] is None and over["against"]["name"] == "adhesive thickness"
+    film = talk["steps"]["approved"]["report"]["adhesives"][0]
+    assert film["elastic_limit_load"] < film["design"]["load"] < film["failure_load"] and round(film["design"]["share"], 9) == 0.25 and len(film["equations"]["rows"]) == 2
+    contract("joint-cases.json", talk)
+
+
 STRIP_ASK = ("A 2.5 mm aluminium panel, 72 GPa, runs on unbroken under a bonded reinforcing strip of the same metal, 1.6 mm thick and 90 mm long. The paste is 0.2 mm thick, "
              "G 900 MPa. The panel carries 220 N/mm. How much of that goes into the strip?")
 STRIP = [said("units", "mm-MPa"), said("doubler", "load_out"), said("adherends.load_in.name", "aluminium panel"), said("adherends.load_out.name", "reinforcing strip"),

@@ -498,7 +498,7 @@ test("the load it fails at is answered first, beside the elastic limit and the l
   // an adhesive with no plastic strain: within its elastic limit it does not fail, and past that nothing is guessed
   assert.equal(say("will it fail at this load?", EXAMPLE.report).heading, "No, the adhesive stays elastic at 250 N/mm");
   const unknown = say("at what load does the adhesive fail?", EXAMPLE.report);
-  assert.equal(unknown.heading, "The load it fails at is not worked out");
+  assert.equal(unknown.heading, "The adhesive reaches its shear strength at 386.1 N/mm", "what is known first, then what the failure load needs");
   assert.match(unknown.lines[0], /^State the adhesive's plastic shear strain/);
   assert.match(unknown.lines.join(" "), /386\.1 N\/mm/);
 });
@@ -679,7 +679,7 @@ test("asked what breaks first or what load the joint fails at, the least load is
   assert.match(jointHeadline(BROKEN), /^The joint fails before 2,000 N\/mm: it is expected to fail at 450\.4 N\/mm, where the right laminate breaks first/);
   // no plastic strain: both loads, what is missing, and no failure load; the laminate with no strength is said not to be checked
   const none = say("What breaks first?", MISSING);
-  assert.equal(none.heading, "Not worked out past the adhesive's elastic limit, 386.1 N/mm");
+  assert.equal(none.heading, "The adhesive reaches its shear strength first, at 386.1 N/mm");
   assert.match(none.lines[0], /its plastic strain is not stated/);
   assert.ok(none.lines.includes("The left laminate is not checked: its strength in tension is not stated."));
   assert.ok(none.lines.some((line) => /^The right laminate would break at 450\.3 N\/mm, .* if the bond held that far and stayed elastic\.$/.test(line)), none.lines.join(" | "));

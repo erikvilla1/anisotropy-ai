@@ -18,6 +18,7 @@ import { repairedLine, repairRefusedWords, repairWords, type PartRepairJob } fro
 import type { JointTable } from "./joint";
 import type { JointWorked } from "./joint-card";
 import type { JointCompared } from "./joint-compare";
+import type { JointCased } from "./joint-cases";
 import { answerWords, FE_STOPPED, feProgress, feWords, type WingAnswer, type WingDescription, type WingFeCheck, type WingReport } from "./wing";
 
 export type PlannedKind = "wing" | "repair" | "part" | "joint";
@@ -29,7 +30,7 @@ export const REPORTED: Record<PlannedKind, ReadonlySet<string>> = {
   wing: new Set(["check", "answer"]), repair: new Set(["plies", "answer"]), part: new Set(["solve", "design", "repair", "answer"]), joint: new Set(["answer", "compare", "cases", "check"]),
 };
 /** A bonded joint's check of its hand answer by the solid model (ADR-0231 amendment 4), the page's own run of about a minute, and its
- * comparison at several values of one input (ADR-0184 amendment 32), of a moment: each started on the joint the plan left and kept with
+ * comparison at several values of one input (ADR-0184 amendment 32) or several joints side by side (ADR-0238), of a moment: each started on the joint the plan left and kept with
  * the answers by its step. It ends on its own: an answer of the hand result does not wait
  * for it, and one that fails stops no other step. */
 export const JOINT_PAGE_RUNS: ReadonlySet<string> = new Set(["check", "compare", "cases"]);
@@ -53,6 +54,8 @@ export type PlanAnswer = { state: "running" | "done" | "failed"; heading: string
   beside?: JointBeside | null;
   /** a joint's comparison at several values of one input (ADR-0184 amendment 32), with the joint it was worked on */
   compared?: JointCompared | null;
+  /** several joints worked side by side (ADR-0238), with the joint they are cases of */
+  cased?: JointCased | null;
   /** the other parts of the question answered again with this one, where a change was stated alone (ADR-0184 amendment 36) */
   also?: PlanAnswer[] };
 export type JointBeside = { unit: string; length: string; hand: { x: number; y: number }[]; solid: { x: number; y: number }[]; ends: number[] };

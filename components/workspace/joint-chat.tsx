@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowUp, Box, Grid3x3, MessagesSquare } from "lucide-react";
 import { takeHandoff } from "@/lib/handoff";
-import { MAX_MESSAGE, approveJointPlan, askJointPlan, assistantInfo, compareJoint, noPlanner, readJointPlan, StudioError,
+import { MAX_MESSAGE, approveJointPlan, askJointPlan, assistantInfo, casesJoint, compareJoint, noPlanner, readJointPlan, StudioError,
   type AssistantInfo, type Plan } from "@/lib/studio-api";
 import { approvedOnward, currentStage, jointRequests, movesOn, noStages, type AgentRequest } from "@/lib/agent-requests";
 import { lastStopped } from "@/lib/worked-with";
@@ -12,6 +12,7 @@ import { JOINT_OPENED, jointAnswer, middleToo, jointHelp, routeJointAsk, type Jo
 import { CHECK_ASK, checkNeeds, formOf, formSaid, JOINT_ASKS, JOINT_BEGIN, jointWorked, NO_JOINT, peaksAtEnd, STATE_IT, stillWorked, type JointForm, type JointWorked } from "@/lib/joint-card";
 import { asksFormula } from "@/lib/joint-formula";
 import { compareAsked, offersOverlap, OVERLAP_ASK, type JointCompareAsk, type JointCompared } from "@/lib/joint-compare";
+import type { JointCased, JointCasesAsk } from "@/lib/joint-cases";
 import { JOINT_UNIT_LABELS, jointSent, type JointTable } from "@/lib/joint";
 import { jointShape, longerAsk, widthOf } from "@/lib/joint-shape";
 import { answersGiven, newKindFlow, saidOnce, type KindFlow, type PlanAnswer } from "@/lib/plan-kinds";
@@ -21,7 +22,7 @@ import { tabStorage } from "@/components/studio/project-context";
 import { flowBack, flowsBack, askedBack } from "@/lib/kept-plans";
 import { KeptEntryView, useKeptTalk, type KeptWordsEntry } from "./conversation";
 import { JointAnswerCard, type JointCardAnswer } from "./joint-answer-card";
-import { answerWithMiddle, askAtPlace, JointCompareCard, JointPlanCard, JointTalkCard } from "./joint-plan";
+import { answerWithMiddle, askAtPlace, JointCasesCard, JointCompareCard, JointPlanCard, JointTalkCard } from "./joint-plan";
 import { Doing, explained, OldAnswer } from "./talk-parts";
 import { useJoint } from "./joint-context";
 import { useJointViews } from "./joint-views";
@@ -39,6 +40,8 @@ type Entry =
   | { id: number; role: "card"; answers: JointCardAnswer[]; worked: JointWorked; prose?: PlanAnswer["prose"] }
   /** one value of the joint compared at several, asked with no value in it and worked here (amendment 32) */
   | { id: number; role: "compared"; compared: JointCompared }
+  /** several joints side by side, asked again of the joint as it is (ADR-0238) */
+  | { id: number; role: "cased"; cased: JointCased }
   /** values asked for by the page itself, for the sentence `ask` the next message completes */
   | { id: number; role: "ask"; ask: string; text: string }
   /** a sentence worked as stages of agents (ADR-0191 amendment 11): the request as the API holds it, each working stage's plan as the
@@ -53,7 +56,7 @@ type Entry =
 function entryBack(e: Entry): Entry | null {
   if (e.role === "plan") return { ...e, flow: flowBack(e.flow, "joint") };
   if (e.role === "request") return { ...e, flows: flowsBack(e.flows, "joint") };
-  return e.role === "user" || e.role === "assistant" || e.role === "problem" || e.role === "card" || e.role === "compared" || e.role === "ask" || e.role === "set" ? e : null;
+  return e.role === "user" || e.role === "assistant" || e.role === "problem" || e.role === "card" || e.role === "compared" || e.role === "cased" || e.role === "ask" || e.role === "set" ? e : null;
 }
 
 /** The question answered last before an entry, every part of it, and what was said: a change stated alone is answered for the question it
@@ -171,10 +174,11 @@ export function JointChat() {
     if (!empty) compare(ask);
     return true;
   }
-  function compare(ask: JointCompareAsk) {
-    setPlacing("Working the joint at each value");
-    void compareJoint(apiBaseUrl, live.current.joint, ask)
-      .then((compared): Entry => ({ id: nextId(), role: "compared", compared }))
+  function compare(ask: JointCompareAsk | JointCasesAsk) {
+    const cases = "cases" in ask;
+    setPlacing(cases ? "Working each joint" : "Working the joint at each value");
+    void (cases ? casesJoint(apiBaseUrl, live.current.joint, ask).then((cased): Entry => ({ id: nextId(), role: "cased", cased }))
+      : compareJoint(apiBaseUrl, live.current.joint, ask).then((compared): Entry => ({ id: nextId(), role: "compared", compared })))
       .catch((error: unknown): Entry => ({ id: nextId(), role: "problem", title: "Not compared", text: error instanceof StudioError ? error.message : "The comparison could not be worked. Try again." }))
       .then((entry) => { setPlacing(null); setEntries((list) => [...list, entry]); });
   }
@@ -463,6 +467,8 @@ export function JointChat() {
                     <JointAnswerCard worked={e.worked} answers={e.answers} prose={e.prose} old={stillWorked(e.worked, joint) ? undefined : <OldAnswer what="joint" onAgain={() => again(e.answers)} />} />
                   ) : e.role === "compared" ? (
                     <JointCompareCard compared={e.compared} onAgain={compare} />
+                  ) : e.role === "cased" ? (
+                    <JointCasesCard cased={e.cased} onAgain={compare} />
                   ) : e.role === "set" ? (
                     <div className="chat-act" ref={k === newestAsk && !arrived ? newest : undefined} data-testid="joint-set-in-cad"><Box size={14} aria-hidden="true" /> <span>{keepUnits(e.text)}{JSON.stringify(joint) === JSON.stringify(e.after)
                       ? <> <button type="button" className="ac-link" onClick={() => replace(e.before)} data-testid="joint-set-undo">Undo</button></> : null}</span></div>

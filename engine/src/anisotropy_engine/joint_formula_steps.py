@@ -193,7 +193,7 @@ def stepped_formula(count: int, places: tuple[str, ...] = (), ends: str = "lap",
     def row(k: int) -> tuple[dict[int, Ex], Ex]:
         """The equation where steps k and k + 1 meet: what multiplies each unknown, by its place, and the right side."""
         entries: dict[int, Ex] = {k + 1: _sum(Mul((lam(k), Fn("coth", theta(k)))), Mul((lam(k + 1), Fn("coth", theta(k + 1)))))}
-        known: list[Ex] = [Mul((lam(j), Fn("tanh", half_theta(j)), far.at(j))) for j in (k, k + 1)]
+        known: list[Ex] = [Mul((lam(j), far.at(j), Fn("tanh", half_theta(j)))) for j in (k, k + 1)]
         for place, step in ((k, k), (k + 2, k + 1)):
             if 2 <= place <= count:
                 entries[place] = Sum(((-1, off(step)),))
@@ -235,7 +235,7 @@ def stepped_formula(count: int, places: tuple[str, ...] = (), ends: str = "lap",
         long_lines = [", \\qquad ".join([*(f"{cell(r, c)} = {long_rows[r][0].latex() if c == r else '0'}" for c in range(1, count)), f"{right(r)} = {long_rows[r][1].latex()}"]) for r in rows]
     else:
         general = [rf"{entry}_{{{k},{k}-1}} = -{off(k).latex()}", rf"{entry}_{{{k},{k}}} = {_sum(Mul((lam(k), Fn('coth', theta(k)))), Mul((lam(n), Fn('coth', theta(n))))).latex()}",
-                   rf"{entry}_{{{k},{n}}} = -{off(n).latex()}", rf"{right_is}_{{{k}}} = {_sum(Mul((lam(k), Fn('tanh', half_theta(k)), far.at(k))), Mul((lam(n), Fn('tanh', half_theta(n)), far.at(n)))).latex()}"]
+                   rf"{entry}_{{{k},{n}}} = -{off(n).latex()}", rf"{right_is}_{{{k}}} = {_sum(Mul((lam(k), far.at(k), Fn('tanh', half_theta(k)))), Mul((lam(n), far.at(n), Fn('tanh', half_theta(n))))).latex()}"]
         extra = [f"{right_is}_{{{r}}} \\text{{ also has }} {Mul((off(step), edge)).latex()}" for r, step, edge in ((1, 1, edges[0]), (count - 1, count, edges[1])) if edge != _NONE]
         results.append({"label": f"Row ${k}$, where steps ${k}$ and ${n}$ meet", "text": "The adhesive's shear stress at the end of one step is the one at the start of the next: neither adherend's displacement jumps there, so the adhesive's shear strain does not either. Every entry not written is zero.", "latex": general + extra})
         long_lines = [rf"{entry}_{{{k},{k}}} = {_sum(lam(k), lam(n)).latex()}, \qquad {right_is}_{{{k}}} = {_sum(Mul((lam(k), far.at(k))), Mul((lam(n), far.at(n)))).latex()}"]
@@ -259,7 +259,7 @@ def stepped_formula(count: int, places: tuple[str, ...] = (), ends: str = "lap",
          "latex": [rf"{ta} = \frac{{{glue.whole.latex()}}}{{{bond.whole.latex()}}}\left({move}_{{{index_u['load_out']}}} - {move}_{{{index_u['load_in']}}}\right), \qquad {ta}\big|_{{\text{{end of step }} {k}}} = {ta}\big|_{{\text{{start of step }} {n}}}"]},
         {"title": "The row of the matrix", "text": "Put the two shear stresses in, and collect what multiplies each load.",
          "latex": [rf"-{off(k).latex()}\,{fo.at(k).latex()} + \left({_sum(Mul((lam(k), Fn('coth', theta(k)))), Mul((lam(n), Fn('coth', theta(n))))).latex()}\right){fo.at(n).latex()} - {off(n).latex()}\,{fo.at(f'{running}+2').latex()} = "
-                   rf"{_sum(Mul((lam(k), Fn('tanh', half_theta(k)), far.at(k))), Mul((lam(n), Fn('tanh', half_theta(n)), far.at(n)))).latex()}",
+                   rf"{_sum(Mul((lam(k), far.at(k), Fn('tanh', half_theta(k)))), Mul((lam(n), far.at(n), Fn('tanh', half_theta(n))))).latex()}",
                    r"\coth 2z - \frac{1}{\sinh 2z} = \tanh z"]},
         {"title": "Long steps", "text": f"At ${half_theta(k).latex()} = {LONG}$ the hyperbolic terms are already within half a percent of what they come to.",
          "latex": [rf"{long_when}: \qquad \coth({theta(k).latex()}) \to 1, \qquad \frac{{1}}{{\sinh({theta(k).latex()})}} \to 0, \qquad \tanh({half_theta(k).latex()}) \to 1"]},
