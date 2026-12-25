@@ -4,7 +4,7 @@ import { FileBox } from "lucide-react";
 import { solveWords } from "@/lib/part-page";
 import { designWords } from "@/lib/part-design";
 import { repairWords } from "@/lib/part-repair";
-import { damageWords } from "@/lib/part-damage";
+import { damageStands, damageWords } from "@/lib/part-damage";
 import { workspace } from "@/lib/workspaces";
 import { ProjectTalk } from "./conversation";
 import { CanvasShell, type Stage } from "./canvas-shell";
@@ -71,7 +71,7 @@ function PartStatus() {
     : !map ? ["waiting", "Drop a STEP file of the part on the model's area."]
     : damage && (damage.job.state === "queued" || damage.job.state === "running") ? ["working", `${damageWords(damage.job)}…`]
     : damage?.job.state === "done" && damage.job.result ? ["current", `Solved undamaged, damaged${damage.job.result.patch ? " and with a step patch. Say what to change of the patch, such as “use 8 steps”." : ". Ask for a step patch, or tell the assistant what to change."}`]
-    : damage ? ["stale", damageWords(damage.job)]
+    : damage ? ["stale", `${damageStands(damage.job)}.`]
     : repair && (repair.state === "queued" || repair.state === "running") ? ["working", `${repairWords(repair)}…`]
     : repair?.state === "done" && repair.result ? ["current", "Repair worked by hand. Open it in the repair page to solve its slice, or tell the assistant what to change."]
     : repair ? ["stale", repairWords(repair)]

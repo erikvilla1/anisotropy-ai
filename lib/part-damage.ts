@@ -139,11 +139,17 @@ export const DAMAGE_STAGE_WORDS: Readonly<Record<string, string>> = {
   patch: "Choosing the patch", repaired: "Solving it with the patch",
 };
 
+/** The solver's own sentence with its full stop, which it leaves out. */
+const ended = (words: string | null): string | null => (words && !/[.?!]$/.test(words) ? `${words}.` : words);
+
 /** Why a damaged part did not end done, fit to show. */
 export function damageRefusedWords(job: Pick<PartDamageJob, "state" | "problem" | "message">): string {
-  if (job.state === "failed") return customerText(job.problem) ?? "The damage could not be worked on this part. Check the place and the sizes, then approve the plan again.";
+  if (job.state === "failed") return ended(customerText(job.problem)) ?? "The damage could not be worked on this part. Check the place and the sizes, then approve the plan again.";
   return customerText(job.message) ?? "The run stopped before it finished. Approve the plan again to start it again.";
 }
+
+/** Where the run stands, for the model's key: a refusal is said once, in the chat. */
+export const damageStands = (job: PartDamageJob): string => (job.state === "failed" || job.state === "stopped" ? "Not solved: the chat says why" : damageWords(job));
 
 /** Where the run stands, in a few words. */
 export function damageWords(job: PartDamageJob): string {

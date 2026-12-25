@@ -1030,8 +1030,8 @@ def _site_refusal(line, damage: Damage, names: dict) -> str:
 
 
 def _stretch_refusal(moves_m: float, thickness_m: float, damage: Damage, names: dict) -> str:
-    return (f"The loads push {_wall_words(names[damage.wall], lower=True)} across its plane, and before its fibres break it would move {_shown(moves_m / MM)} mm, "
-            f"{_shown(moves_m / thickness_m)} times its thickness. Past about half its thickness a wall stiffens as it stretches, which is not worked "
+    return (f"The loads push {_wall_words(names[damage.wall], lower=True)} across its plane, and before its fibres break it would move about {_shown(float(f'{moves_m / MM:.2g}'))} mm, "
+            f"{_shown(float(f'{moves_m / thickness_m:.2g}'))} times its thickness. Past about half its thickness a wall stiffens as it stretches, which is not worked "
             "here yet, so no load can be given. Loads along the wall, a pull, a push or a shear on its edges, are worked")
 
 

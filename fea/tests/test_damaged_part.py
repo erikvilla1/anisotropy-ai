@@ -434,7 +434,7 @@ def test_a_pressure_is_worked_only_while_the_wall_stays_near_its_plane(tmp_path)
     for state in thick["states"]:
         assert 0 < state["moves_out_of_plane_mm"] < 0.5 * 8
     assert row(thick, "damaged")["of_undamaged"] < 1 and not any("stretches" in line for line in thick["basis"])
-    with pytest.raises(DamagedPartRefused, match=r"it would move [\d.]+ mm, [\d.]+ times its thickness.*not worked here yet"):
+    with pytest.raises(DamagedPartRefused, match=r"it would move about [\d.]+ mm, [\d.]+ times its thickness.*not worked here yet"):
         work_damage(path, part_map, pressed(part_map, 120, 80, 100, 0.125), asked, repaired=False)
 
 

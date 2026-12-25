@@ -10,7 +10,7 @@ import { setupMarks } from "../lib/part-links";
 import { bucklingLoadWords } from "../lib/part-page";
 import { displays, markWords, probeLines, readField, scaleOf } from "../lib/part-field";
 import {
-  circlePoints, damageAnswer, damagedLine, damageRows, damageSaid, damageSaidIn, damageTree, damageVerdict, damageWaiting, damageWords, drawnAsk, drawnResult, loadName, loadShown, loadsShown,
+  circlePoints, damageAnswer, damagedLine, damageRows, damageSaid, damageSaidIn, damageStands, damageTree, damageVerdict, damageWaiting, damageWords, drawnAsk, drawnResult, loadName, loadShown, loadsShown,
   readDamageAsk, readDamagedPart, said, saysInches, stateOf, suggestedRows, type DamagedPart, type DamageSaid, type PartDamageAsk, type PartDamageJob,
 } from "../lib/part-damage";
 import { bannedIn } from "../lib/studio-copy";
@@ -46,6 +46,13 @@ test("a damaged part's job is read as a solve's is, its stages said in words, an
   const alone = readDamagedPart({ ...rest, states: states.filter((s) => s.is !== "repaired"), no_patch: "No step fits between the damage and the hole H1." })!;
   assert.equal(alone.patch, null);
   assert.equal(damageAnswer(alone, MAP, SAID).patch, "No patch was solved. No step fits between the damage and the hole H1.", "a part with no patch that fits is still answered, with why");
+});
+
+test("a run that was refused says why once, in the chat, with its full stop; the model's key says only that", () => {
+  const failed = { ...DONE, state: "failed" as const, result: null, problem: "The patch does not fit there", message: null };
+  assert.equal(damageWords(failed), "The patch does not fit there.");
+  assert.equal(damageStands(failed), "Not solved: the chat says why");
+  assert.equal(damageStands(DONE), "Solved");
 });
 
 test("the ask is read from the plan as the server wrote it, and one that is not whole is none", () => {

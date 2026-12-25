@@ -8,7 +8,7 @@ import { EXAMPLE_PART, SECOND_RUNNING, partPeakSpot, partSpot, partVerdict, resu
 import { designAnswer, designRows, designVerdict, massWords, roundRows, stoppedWords } from "@/lib/part-design";
 import { partRepairAnswer, partRepairVerdict, repairCardRows, repairRows, siteRows, type PartRepair } from "@/lib/part-repair";
 import { NOT_THE_STRENGTH } from "@/lib/repair";
-import { damageSaid, damageVerdict, damageWaiting, damageWords, drawnAsk, drawnResult, loadShown, loadsShown, said as both, stateOf, STATE_WORDS } from "@/lib/part-damage";
+import { damageSaid, damageStands, damageVerdict, damageWaiting, drawnAsk, drawnResult, loadShown, loadsShown, said as both, stateOf, STATE_WORDS } from "@/lib/part-damage";
 import { DamageCard, DamageDetails, DamageViews, useDamageField, type DamageView } from "./part-damage";
 import { patchDrawn } from "./part-damage-3d";
 import { LapTable } from "./repair-details";
@@ -275,7 +275,7 @@ export function PartStage() {
             <Legend map={map} result={placeSaid || answered ? null : result} field={drawnField} />
             {placeSaid ? (
               <p className="cv-legend-note part-ring-note" data-testid="part-damage-note" data-state={placeSaid.state}><span className="part-ring-swatch part-damage-swatch" aria-hidden="true" />
-                {placeSaid.words}{placeSaid.state === "proposed" ? ". Not solved yet: approve the plan if this is the damage." : damage ? `. ${damageWords(damage.job)}` : ""}</p>
+                {placeSaid.words}{placeSaid.state === "proposed" ? ". Not solved yet: approve the plan if this is the damage." : damage ? `. ${damageStands(damage.job)}` : ""}</p>
             ) : null}
             {answered && damageAt && damageShown === "patch" ? (
               <p className="cv-legend-note part-ring-note" data-testid="part-patch-note"><span className="part-ring-swatch" aria-hidden="true" />
