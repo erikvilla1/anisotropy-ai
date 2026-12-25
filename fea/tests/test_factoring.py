@@ -5,7 +5,7 @@ import pytest
 from scipy.sparse import diags, eye, kron
 
 from anisotropy_fea import factoring
-from anisotropy_fea.factoring import CHOLMOD, SUPERLU, SWITCH, CholeskyFactor, LUFactor, chosen, factor
+from anisotropy_fea.factoring import CHOLMOD, REPAIR_SWITCH, SUPERLU, SWITCH, CholeskyFactor, LUFactor, SamePlaces, chosen, factor
 
 installed = pytest.mark.skipif(factoring.cholmod_module() is None, reason="the fast extra (scikit-sparse) is not installed")
 
@@ -70,3 +70,52 @@ def test_a_free_body_shows_in_the_pivots(monkeypatch):
     except RuntimeError:
         return
     assert pivots.min() <= 1e-9 * pivots.max()
+
+
+def test_a_repairs_runs_have_a_switch_of_their_own(monkeypatch):
+    """`ANISOTROPY_REPAIR_FACTOR` names the library of a repair's runs alone (ADR-0141 amendment 9); unset, they follow the other."""
+    monkeypatch.setattr(factoring, "cholmod_module", lambda: object())
+    monkeypatch.delenv(SWITCH, raising=False)
+    monkeypatch.setenv(REPAIR_SWITCH, CHOLMOD)
+    assert chosen(repairs=True) == CHOLMOD and chosen() == SUPERLU
+    monkeypatch.setenv(REPAIR_SWITCH, SUPERLU)
+    monkeypatch.setenv(SWITCH, CHOLMOD)
+    assert chosen(repairs=True) == SUPERLU and chosen() == CHOLMOD
+    monkeypatch.delenv(REPAIR_SWITCH)
+    assert chosen(repairs=True) == CHOLMOD
+
+
+@pytest.mark.parametrize("library", [SUPERLU, pytest.param(CHOLMOD, marks=installed)])
+def test_matrices_of_the_same_places_are_solved_one_after_another(monkeypatch, library):
+    """Each turn's answer is that turn's own, whatever came before: new numbers in the same places, then a matrix of other places."""
+    monkeypatch.setenv(REPAIR_SWITCH, library)
+    solver, rng = SamePlaces(), np.random.default_rng(5)
+    for n in (20, 20, 20, 12, 20):
+        K = grid_stiffness(n)
+        scale = diags(rng.uniform(0.01, 1.0, K.shape[0]))
+        K = (scale @ K @ scale).tocsc()  # symmetric and positive definite still
+        rhs = rng.normal(size=K.shape[0])
+        reference = LUFactor(K).solve(rhs)
+        assert np.abs(solver.solve(K, rhs) - reference).max() <= 1e-9 * np.abs(reference).max()
+    assert solver.library == library and solver.by_superlu == (0 if library == CHOLMOD else 5)
+
+
+@installed
+def test_superlu_answers_the_turn_whose_matrix_is_not_positive_definite_and_cholmod_the_next(monkeypatch):
+    monkeypatch.setenv(REPAIR_SWITCH, CHOLMOD)
+    solver, K = SamePlaces(), grid_stiffness(8)
+    pressed = K.copy()
+    pressed.data = np.where(np.isclose(pressed.data, 4.0), 1.0, pressed.data)  # the same places, some of its directions pressed past rest
+    rhs = np.arange(1.0, K.shape[0] + 1)
+    for matrix, by_superlu in ((K, 0), (pressed, 1), (K, 1)):
+        assert np.abs(matrix @ solver.solve(matrix, rhs) - rhs).max() <= 1e-9 * rhs.max()
+        assert solver.by_superlu == by_superlu
+
+
+@installed
+def test_an_answer_that_does_not_hold_in_the_equations_is_not_kept(monkeypatch):
+    monkeypatch.setenv(REPAIR_SWITCH, CHOLMOD)
+    monkeypatch.setattr(factoring, "RESIDUAL_ALLOWED", 0.0)
+    solver, K = SamePlaces(), grid_stiffness(8)
+    rhs = np.random.default_rng(1).normal(size=K.shape[0])
+    assert np.allclose(K @ solver.solve(K, rhs), rhs) and solver.by_superlu == 1

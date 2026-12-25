@@ -55,6 +55,7 @@ REPORT = "repair-plies.json"
 SHORTEN = 0.4
 RISE = 1.15  # the load is raised by this much at a time while the slice holds it
 WITHIN = 0.005  # of the load: how near the largest load held and the smallest not held are brought
+LEVEL = 1e-9  # of the largest: elements this near it are level with it, and the first of them is the one named
 MESH_STEP = 0.8  # each mesh of a study has elements this much shorter than the one before
 EQUILIBRIUM_TOLERANCE = 1e-3  # of the load: how nearly the plies' forces must add up to it at the largest load held
 STAGES = ("build", "soften", "raise", "close")  # a job's steps: the model, the first softening held, the load raised, the largest closed in on
@@ -141,6 +142,12 @@ class RepairPliesModel:
         at = self.place(element)
         scale, label = unit_system(units)["length"]
         return f"{PART_WORDS[at['kind']]}, ply {at['ply']} at {at['angle']:g} degrees, {at['r'] / scale:.3g} {label} from the middle"
+
+
+def _first_of_most(near: np.ndarray) -> int:
+    """The element (or pair) with the most, the first of those level with it: in an even strain many are, and the last digits of a
+    solve, which differ from one equation solver to another, do not then choose the ply that is named (ADR-0141 amendment 9)."""
+    return int(np.argmax(near >= near.max() * (1 - LEVEL)))
 
 
 def _too_many(elements: int, most: int, size_m: float, units: str, at_least: bool = False) -> BondRunError:
@@ -398,13 +405,13 @@ def run_plies(repair: Repair, *, element_size_m: float | None = None, fine_m: fl
     place, crack, event, pair = None, "bond", "bond_softens", None
     if ply_first:
         way = max(each, key=lambda name: float(each[name].max()))
-        element = int(np.argmax(each[way]))
+        element = _first_of_most(each[way])
         event = "shear" if way == "matrix" and plies.woven[element] else way
         crack = {"fibre_tension": "fibre", "fibre_compression": "fibre", "shear_yield": "shear_yield", "shear_softening": "shear_softening"}.get(event, event.split("_")[0])
         place = built.place(element)
         onset_words = ONSET_WORDS[crack] + built.where(element, units)
     else:
-        pair = int(np.argmax(built.model.law.index(*built.model.jumps(first.displacement))))
+        pair = _first_of_most(built.model.law.index(*built.model.jumps(first.displacement)))
         if built.built.bond[pair]:
             onset_words = "the bond, " + built.built.stretches[0].name if len(built.built.stretches) == 1 else "the bond"
         else:  # the patch's plies parting first (ADR-0200)
@@ -485,12 +492,12 @@ def failure_order(answer: PliesAnswer) -> list[dict]:
                 damage = np.zeros(len(own)) if state.bond is None else np.where(own == bonds, state.bond, 0.0)
                 seen = damage >= 1 if parts else damage > 0
                 if seen.any():
-                    pair = int(np.flatnonzero(seen)[0]) if parts else int(np.argmax(damage))
+                    pair = int(np.flatnonzero(seen)[0]) if parts else _first_of_most(damage)
                     order.append({"what": what, "load": state.load, "after": before, "place": pair_place(pair), "known": True})
             else:
                 damage = state.crack(what, built.plies.woven)
                 if (damage > 0).any():
-                    order.append({"what": what, "load": state.load, "after": before, "place": built.place(int(np.argmax(damage))),
+                    order.append({"what": what, "load": state.load, "after": before, "place": built.place(_first_of_most(damage)),
                                   "known": what not in BREAK_EVENTS})
     return order
 
@@ -562,7 +569,7 @@ def failed_table(answer: PliesAnswer) -> dict:
         damage = state.crack(name, built.plies.woven)
         begun = int((damage > 0).sum())
         if begun:
-            plies.append({"crack": name, "elements": begun, "through": int((damage >= 1).sum()), "worst": built.place(int(np.argmax(damage)))})
+            plies.append({"crack": name, "elements": begun, "through": int((damage >= 1).sum()), "worst": built.place(_first_of_most(damage))})
     table = {"bond": {"softening": state.softening_m, "parted": state.parted_m, "length": built.built.bond_length_m}, "plies": plies,
              "elements": int(built.plies.damages.sum())}  # the plies' elements: a pocket's resin is not a ply (ADR-0199)
     if built.built.interfaces:  # where the patch's plies may part (ADR-0200)

@@ -47,6 +47,21 @@ RUN apt-get update && apt-get source calculix-ccx=2.21-1 && rm -rf /var/lib/apt/
       LIBS="-lspooles -lpthread -larpack -llapack -lblas -L/opt/calculix-pardiso/lib -lmkl_rt -Wl,-rpath,/opt/calculix-pardiso/lib -lm -lc" \
  && cp ccx_2.21 /opt/calculix-pardiso/ccx
 
+# ---- CHOLMOD for a repair's plies run (ADR-0141 amendment 9): scikit-sparse is published as source only, so it is built here, at the
+# version and checksum fea/uv.lock names, against Ubuntu's SuiteSparse and OpenBLAS. auditwheel puts those libraries inside the wheel under
+# names of their own, so the image gains no system BLAS: Ubuntu's `ccx` keeps the one it always had.
+FROM ubuntu:${UBUNTU} AS cholmod
+ARG SCIKIT_SPARSE=https://files.pythonhosted.org/packages/57/d1/8456849062eb0fa5bcede0d3ca867abd03bde960c47563677ebf32b134bd/scikit_sparse-0.5.1.tar.gz
+ARG SCIKIT_SPARSE_SHA256=4adece3f378ac9185d17ba93482ea19ba87e55b1088d385f0c24bca8984afc08
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl gcc g++ libc6-dev libsuitesparse-dev libopenblas0-pthread \
+ && rm -rf /var/lib/apt/lists/*
+COPY --from=ghcr.io/astral-sh/uv:0.13.0 /uv /uvx /usr/local/bin/
+ENV UV_PYTHON_PREFERENCE=only-managed
+WORKDIR /build
+RUN curl -fsSL -o scikit_sparse-0.5.1.tar.gz "$SCIKIT_SPARSE" && echo "$SCIKIT_SPARSE_SHA256  scikit_sparse-0.5.1.tar.gz" | sha256sum -c - \
+ && uv python install 3.12 && uv build --wheel --python 3.12 -o built scikit_sparse-0.5.1.tar.gz \
+ && uvx --python 3.12 --with patchelf==0.19.3.0 auditwheel==6.8.2 repair -w /wheels built/*.whl
+
 # ---- The image.
 FROM ubuntu:${UBUNTU}
 # CalculiX 2.21 from Ubuntu, as CI runs it; the libraries the Gmsh wheel links (`ldd libgmsh.so`: GL, GLU, X11 pieces, fontconfig,
@@ -88,6 +103,13 @@ RUN --mount=type=cache,target=/home/app/.cache/uv,uid=1001,gid=1001 \
 COPY --chown=app:app . .
 RUN --mount=type=cache,target=/home/app/.cache/uv,uid=1001,gid=1001 \
     uv sync --locked --no-dev --project api && uv sync --locked --extra mesh --project fea
+
+# CHOLMOD beside the locked packages, for a repair's plies run and nothing else (ADR-0141 amendment 9): `ANISOTROPY_FACTOR`, which a part's
+# solve reads, stays unset. The build stops here if it cannot be loaded, since a run would otherwise fall back to SuperLU without a word.
+COPY --from=cholmod /wheels /tmp/wheels
+RUN uv pip install --no-deps --python fea/.venv /tmp/wheels/*.whl
+ENV ANISOTROPY_REPAIR_FACTOR=cholmod
+RUN fea/.venv/bin/python -c "from anisotropy_fea.factoring import chosen; assert (chosen(), chosen(repairs=True)) == ('superlu', 'cholmod')"
 
 # Nothing syncs at run time: `uv run` starts the environment it finds (the API starts the coupon tool with it, ADR-0050).
 ENV UV_NO_SYNC=1 UV_FROZEN=1
