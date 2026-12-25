@@ -1,10 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { couponHandoff, PART_REFERENCE_HINT, partReferenceAnswer, readPartAsk } from "../lib/part-chat";
+import { couponHandoff, drawnAsSolid, PART_REFERENCE_HINT, partReferenceAnswer, readPartAsk, SOLID_FIRST } from "../lib/part-chat";
 import { MAX_MESSAGE, readPlanOutput } from "../lib/studio-api";
 import { readReferences } from "../lib/studio-api";
-import { bannedIn } from "../lib/studio-copy";
+import { bannedIn, customerText } from "../lib/studio-copy";
 
 // The part's chat (ADR-0172, ADR-0127 amendment 1): which messages it answers from our reference pages and which it plans, and what it
 // shows from the sections the API found. The sections are the API's own answers (tests/fixtures/part-page/part-references.json, written by
@@ -29,6 +29,16 @@ test("a question of rules or theory is answered from our pages; a change, a run 
     "what is the buckling load of the panel?", "at what load does the bay buckle?", "what compression makes the web buckle",
     "how much can I press the end before it buckles", "what are its buckling factors?"]) {
     assert.deepEqual(readPartAsk(asked), { route: "plan" }, asked);
+  }
+  // damage on this part by its size, and the load this part carries, are planned though they say impact or delamination (ADR-0237)
+  for (const asked of ["An impact damaged a round area 30 mm across, 5 plies deep from the top, at x = 160 mm, y = 120 mm. How much pressure can it still carry, and what step patch would you suggest?",
+    "there is a 3.5 in hole right through the middle", "a 20 mm delamination under the third ply near the left end", "how much load can it still carry with the damage?",
+    "what load can the panel take with a step patch?", "the impact went 4 plies deep, 25 mm wide, what is the residual strength"]) {
+    assert.deepEqual(readPartAsk(asked), { route: "plan" }, asked);
+  }
+  for (const asked of ["does the check include impact damage?", "does the check include a 30 mm delamination between plies", "why does impact damage lower the strength",
+    "what is a step patch", "is delamination modelled", "what does it mean that a 20 mm hole is modelled as an ellipse"]) {
+    assert.deepEqual(readPartAsk(asked), { route: "part-reference" }, asked);
   }
   // a message that answers the plan's question back is planned again with it, whatever it says
   assert.deepEqual(readPartAsk("why does it matter which end is the root?", true), { route: "plan" });
@@ -89,4 +99,13 @@ test("a part opened as the open-hole coupon carries the coupon's sizes and every
   assert.equal(couponHandoff({ change: { ...step.change, length_mm: 1234.56789 } }, ["x"])!.rows.length, "1234.57");
   assert.equal(couponHandoff({ change: null }, ["anything"]), null);
   assert.equal(couponHandoff({ change: { action: "layup" } }, ["anything"]), null);
+});
+
+test("a part drawn as a solid is told from every other refusal by the solve's own sentence, and the chat says what to take first (ADR-0237)", () => {
+  const source = readFileSync("fea/src/anisotropy_fea/part_solve.py", "utf8");
+  const said = /f"(This part is drawn as solids \(\{named\}\)[^"]*)"\s*"([^"]*)"/.exec(source);
+  assert.ok(said, "the solve's sentence is where the page's rule reads it from");
+  assert.ok(drawnAsSolid(`${said[1].replace("{named}", "W1")}${said[2]}.`));
+  for (const other of [null, undefined, "", "The part has no support.", "The wall is not one this solve takes."]) assert.ok(!drawnAsSolid(other), String(other));
+  assert.equal(customerText(SOLID_FIRST), SOLID_FIRST);
 });

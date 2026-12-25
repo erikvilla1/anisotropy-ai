@@ -25,7 +25,7 @@ understand instead of guessing:
   to name no other document (`_NAMES_SAFE`): the kernel reads names with an assembly's documents and would open any other file one of
   them names.
 - each wall says the way it runs (`along`: its length's direction) and the part its own axes (`axes`: the principal directions of all
-  its curves, longest first, with its size along each), and from the map alone `part_roles.py` adds what each wall does (`role`: a
+  its curves, longest first, with its size along each; on a plate with holes off its middle, laid along its sides, `_along_the_plate`), and from the map alone `part_roles.py` adds what each wall does (`role`: a
   skin, a spar, a rib, a stiffener, a leg, a bend...) and what the part is (`kind`: a plate, an angle, a stiffened panel, a box, a
   wing...), with the facts that decided it and what the shape cannot tell (ADR-0167 amendment 2).
 
@@ -82,6 +82,7 @@ BETWEEN = 3  # points checked inside the body between a point and the face acros
 SAME_THICKNESS = 0.01  # two thicknesses are one when they differ by less than this share of the larger
 SIZE_TOLERANCE_MM = 1e-6  # a nanometre, as `plate_step`: closer than this is the same size
 TOUCH_MM = 1e-3  # two bodies closer than a micrometre touch
+TURNED_BY_CUTS = 10.0  # degrees a hole off a plate's middle may turn its principal directions by, for them to be laid along its sides again
 MOST_FACES = 4000  # faces read in one file; a larger file is refused by its count, not read for minutes
 MOST_BODIES = 500
 DIGITS = 6  # decimals of a millimetre kept in the map: a nanometre
@@ -432,6 +433,7 @@ def _map(gmsh, names: bool, most_triangles: int | None = None) -> tuple[dict, di
         drawn = _tessellate(gmsh, [tag for faces_drawn in own_sides.values() for tag in faces_drawn] + [t for tags in sheets for t in tags],
                             most_triangles)
     _write_sheets(gmsh, mapped, sheets, named)  # last: it cuts the surfaces where they meet
+    mapped["axes"] = _along_the_plate(gmsh, mapped["axes"], mapped["walls"])
     describe(mapped)  # what each wall does and what the part is, from the map alone (part_roles.py)
     return mapped, None if drawn is None else _drawing(mapped, drawn, faces, most_triangles, own_sides)
 
@@ -446,6 +448,37 @@ def _axes(gmsh) -> list[dict]:
         points.append(np.asarray(model.getValue(1, curve, list(np.linspace(low[0], high[0], 9))), dtype=float).reshape(-1, 3))
     spans, axes = _principal(np.vstack(points) if points else np.zeros((0, 3)))
     return [{"direction": _direction(axis), "size_mm": _mm(float(span))} for span, axis in zip(spans, axes, strict=True)]
+
+
+def _along_the_plate(gmsh, axes: list[dict], walls: list[dict]) -> list[dict]:
+    """The part's axes laid along its largest wall, on a part of flat walls whose largest has a straight side running its length and lies
+    within `TURNED_BY_CUTS` of them. The principal directions of points along the curves turn with every hole that is off the middle: a
+    400 by 250 mm plate with one 20 mm hole near a corner had its length 4.6 degrees off its own long sides, and with it 0 degrees of a
+    layup nobody gave a direction. A part with a curved wall, or whose walls lie across its principal directions, keeps them."""
+    if not walls or any((w.get("shape") or {}).get("is") != "flat" or not w.get("along") or not w.get("normal") for w in walls):
+        return axes
+    largest = max(walls, key=lambda w: w.get("area_mm2") or 0.0)
+    along, normal = (np.asarray(largest[key], dtype=float) for key in ("along", "normal"))
+    frame = np.asarray([along, np.cross(normal, along), normal])
+    old = np.asarray([axis["direction"] for axis in axes], dtype=float)
+    share = np.abs(old @ frame.T)
+    nearest = np.argmax(share, axis=1)
+    if len(set(nearest.tolist())) != 3 or share[np.arange(3), nearest].min() < math.cos(math.radians(TURNED_BY_CUTS)):
+        return axes
+    model, points, straight = gmsh.model, [], 0.0
+    for _, curve in model.getEntities(1):
+        low, high = model.getParametrizationBounds(1, curve)
+        at = np.asarray(model.getValue(1, curve, list(np.linspace(low[0], high[0], 9))), dtype=float).reshape(-1, 3)
+        points.append(at)
+        if model.getType(1, curve) == "Line":
+            way = at[-1] - at[0]
+            if np.linalg.norm(np.cross(way, along)) <= 1e-6 * np.linalg.norm(way):
+                straight = max(straight, float(np.linalg.norm(way)))
+    if straight < 0.5 * float(largest["size_mm"][0]):
+        return axes
+    spans = np.ptp(np.vstack(points) @ frame.T, axis=0)
+    order = sorted(nearest.tolist(), key=lambda k: -round(float(spans[k]), 6))  # as long one way as another: the order it had
+    return [{"direction": _direction(_pointed(frame[k])), "size_mm": _mm(float(spans[k]))} for k in order]
 
 
 def _sample(gmsh, face: _Face) -> None:

@@ -22,7 +22,7 @@ export function ModelTree({ tree, testId, names = {}, under = {} }: {
       {tree.groups.map((group) => {
         const shared = group.rows.every((r) => !r.proposed && r.source === group.rows[0].source) ? sourceWords(group.rows[0]) : null;
         const count = group.rows.filter((r) => !r.proposed).length;
-        const note = [group.id === "geometry" ? `${count} walls` : null, shared].filter(Boolean).join(" · ");
+        const note = [group.id === "geometry" ? `${count} ${count === 1 ? "wall" : "walls"}` : null, shared].filter(Boolean).join(" · ");
         return (
           <StepPanel key={group.id} id={`tree-${group.id}`} title={group.title} note={note || undefined}>
             {group.caption ? <p className="ws-tree-caption" data-testid={`${testId}-caption`}>{group.caption}</p> : null}

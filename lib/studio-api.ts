@@ -12,6 +12,7 @@ import { casesKept, type JointCased, type JointCasesAsk, type JointCasesFound } 
 import type { RepairChange, RepairChangePreview, RepairSweep, RepairSweepAnswer } from "./repair-chat";
 import type { WingAnswer, WingDescription, WingFeCheck, WingShape } from "./wing";
 import type { PartRepair, PartRepairAsk, PartRepairJob } from "./part-repair";
+import { readDamagedPart, type DamagedStateName, type PartDamageAsk, type PartDamageJob } from "./part-damage";
 import type { PlyChange, WingChangePreview } from "./wing-chat";
 import type { Checklist, StudioValues } from "./studio-form";
 import { readReading, type Reading } from "./reading";
@@ -1583,6 +1584,9 @@ export type PlanStep = { n: number; role: PlanRole; tool: string; line: string; 
   design?: PartDesignAsk | null;
   /** a part's repair step's request (slice 6, ADR-0172 amendment 3), held as the server wrote it and sent back with the repair as it is */
   repair?: PartRepairAsk | null;
+  /** a part's damage step's request (ADR-0237): the damage, the patch's stated values and whether it is repaired, held as the server
+   * wrote it and sent back with the run, and with every later sentence, as it is */
+  damage?: Record<string, unknown> | null;
   /** a part's solve the page asks on three meshes, each finer by 1.5 (ADR-0189 amendment 2) */
   mesh_study?: boolean;
   /** a part's solve the page asks once for each value listed (ADR-0171 amendment 7), held as the server wrote it */
@@ -1634,7 +1638,7 @@ export type PlanRun = { n: number; tool: string; answer: unknown };
 export type PlanApproval = { plan: Plan; project: ProjectRecord; version: unknown; job: JobStatus | null; check: Checklist | null; runs: PlanRun[] };
 
 const wholeNumber = (v: unknown): v is number => typeof v === "number" && Number.isInteger(v);
-const SOLVER_TOOLS = new Set(["check", "run", "analyze", "compare", "cases", "sweep", "solve", "bond", "plies", "design", "repair"]);
+const SOLVER_TOOLS = new Set(["check", "run", "analyze", "compare", "cases", "sweep", "solve", "bond", "plies", "design", "repair", "damage"]);
 
 const readShownIn = (value: unknown): PlanProgressive["shown_in"] =>
   (isObject(value) && isText(value.force) && isText(value.length) ? { force: value.force, length: value.length } : null);
@@ -1648,6 +1652,7 @@ function readPlanStep(value: unknown): PlanStep | null {
     regions: Array.isArray(value.regions) ? value.regions.filter(isText) : [], change, question: isText(value.question) ? value.question : null,
     state: (STEP_STATES as readonly unknown[]).includes(value.state) ? value.state as StepState : "planned", note: isText(value.note) ? value.note : null,
     ...(isObject(value.design) ? { design: value.design } : {}), ...(value.tool === "repair" && isObject(value.repair) ? { repair: value.repair } : {}),
+    ...(value.tool === "damage" && isObject(value.damage) ? { damage: value.damage } : {}),
     ...(value.tool === "solve" && value.mesh_study === true ? { mesh_study: true } : {}),
     ...(value.tool === "solve" && isObject(value.sweep) ? { sweep: value.sweep as PartSweep } : {}),
     ...(value.tool === "solve" && value.analysis === "buckling" ? { analysis: "buckling" as const } : {}),
@@ -2320,6 +2325,11 @@ export function readPartRepairJob(payload: unknown): PartRepairJob {
   return readPartJob(payload, "the part's repair", readPartRepair);
 }
 
+/** A damaged part as `/v1/part-damages` answers it (ADR-0237), checked as a solve's job is; its answer is read when it is done. */
+export function readPartDamageJob(payload: unknown): PartDamageJob {
+  return readPartJob(payload, "the damaged part", readDamagedPart);
+}
+
 /** A part read from its STEP file (ADR-0167): the map and its drawing, or the refusal's sentence. The file's name is not sent. */
 export async function readPartFile(apiBase: string, file: Blob, signal?: AbortSignal): Promise<PartRead> {
   if (file.size > MAX_STEP_BYTES) throw new StudioError(`This file is larger than ${MAX_STEP_BYTES / 1e6} MB, the largest CAD file read.`);
@@ -2446,8 +2456,8 @@ const PART_PLANS = "/v1/part-plans";
 const partPlanOf = (apiBase: string, plan: string) => `${base(apiBase)}${PART_PLANS}/${encodeURIComponent(plan)}`;
 
 /** The engineer's sentence planned on the part the page holds (ADR-0171): a part is not a kept project, so its map and setup go with it. */
-export async function askPartPlan(apiBase: string, ask: string, partMap: PartMap, setup: PartSetup, signal?: AbortSignal): Promise<Plan> {
-  return readPlanOutput(await call(`${base(apiBase)}${PART_PLANS}`, { method: "POST", headers, body: JSON.stringify({ ask, part_map: partMap, setup }), signal },
+export async function askPartPlan(apiBase: string, ask: string, partMap: PartMap, setup: PartSetup, damaged: PartDamageAsk | null = null, signal?: AbortSignal): Promise<Plan> {
+  return readPlanOutput(await call(`${base(apiBase)}${PART_PLANS}`, { method: "POST", headers, body: JSON.stringify({ ask, part_map: partMap, setup, ...(damaged ? { damaged } : {}) }), signal },
     "the plan"));
 }
 
@@ -2536,6 +2546,34 @@ export async function startPartRepair(apiBase: string, file: Blob, partMap: Part
 export async function readPartRepairState(apiBase: string, job: string, signal?: AbortSignal): Promise<PartRepairJob> {
   return readPartRepairJob(await call(`${base(apiBase)}/v1/part-repairs/${encodeURIComponent(job)}`, { method: "GET", headers, signal }, "reading the repair",
     "This repair is no longer kept. Start it again."));
+}
+
+/** A damaged part started (ADR-0237) on the file, its map and the setup the approval left, as the plan's damage step asks (sent as the
+ * server wrote it): the part solved as it was, with the damage and, where it is asked for, with a step patch; the job as it then
+ * stands. A setup not ready, or a damage or a patch the fea package's reader refuses, is refused (422) with its sentence. */
+export async function startPartDamage(apiBase: string, file: Blob, partMap: PartMap, setup: PartSetup, asked: PartDamageAsk, signal?: AbortSignal): Promise<PartDamageJob> {
+  const body = JSON.stringify({ file_base64: base64Of(new Uint8Array(await file.arrayBuffer())), part_map: partMap, setup, ...asked });
+  const response = await send(`${base(apiBase)}/v1/part-damages`, { method: "POST", headers, body, signal });
+  const text = await response.text();
+  if (response.status === 422) {
+    let detail: unknown = null;
+    try { detail = (JSON.parse(text) as { detail?: unknown }).detail; } catch { /* read below as any refusal */ }
+    const said = isObject(detail) ? [detail.problem, detail.reason].find(isText) : isText(detail) ? detail : undefined;
+    if (said !== undefined) throw new StudioError(customerText(said) ?? "The damage cannot be worked on this setup.", 422);
+  }
+  return readPartDamageJob(answered(response, text, "starting the damaged part"));
+}
+
+/** A damaged part as it stands now. */
+export async function readPartDamageState(apiBase: string, job: string, signal?: AbortSignal): Promise<PartDamageJob> {
+  return readPartDamageJob(await call(`${base(apiBase)}/v1/part-damages/${encodeURIComponent(job)}`, { method: "GET", headers, signal }, "reading the damaged part",
+    "This run is no longer kept. Start it again."));
+}
+
+/** One state of a done damaged part by element and node, at the load the damaged part carries, as a solve's own field is. */
+export async function partDamageField(apiBase: string, job: string, state: DamagedStateName, signal?: AbortSignal): Promise<unknown> {
+  return call(`${base(apiBase)}/v1/part-damages/${encodeURIComponent(job)}/field?state=${state}`, { method: "GET", headers, signal }, "the values by element",
+    "This run kept no values by element. Solve it again to see them.");
 }
 
 /** A done part solve's model as a file for the engineer's own program (ADR-0180): the Abaqus or the Ansys input file of the mesh, plies,

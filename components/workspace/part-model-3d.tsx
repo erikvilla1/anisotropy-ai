@@ -5,7 +5,7 @@ import type { ThreeEvent } from "@react-three/fiber";
 import { Line } from "@react-three/drei";
 import * as THREE from "three";
 import type { PartDrawing, PartResult, PartSetup } from "@/lib/studio-api";
-import { partMarks } from "@/lib/part-links";
+import { partMarks, setupMarks } from "@/lib/part-links";
 import { firstDisplay, markWords, nearestCorner, probeLines, scaleOf, showsWords, type Display, type PartField } from "@/lib/part-field";
 import { drawnCorners, drawnHoles, isWall, nearestPick, pickKey, type DrawnHole, type PartPick } from "@/lib/part-pick";
 import { FitCamera } from "@/components/studio/fit-camera";
@@ -16,7 +16,9 @@ import { OVER_COLORS } from "@/components/studio/part-material";
 import { PartShade } from "@/components/studio/part-shade";
 import { Slot, useCanvasSlots } from "./canvas-slots";
 import { ModelLabels, ModelLabelsSync } from "./model-labels";
-import { LookFrom, StageMenu } from "./stage-tools";
+import { LookFrom, StageMenu, ViewButton } from "./stage-tools";
+import { DamagePlace, placeBox } from "./part-damage-3d";
+import type { DamageDrawn } from "@/lib/part-damage";
 import { Drawn } from "./model-3d-parts";
 import { FieldLegend, FieldMesh, FieldResult, type FieldView, type Probe } from "./part-field-view";
 
@@ -140,13 +142,17 @@ export function ringPoints(drawing: PartDrawing, ring: PartRing): [number, numbe
  * fails first is marked, its words beside the mark (amendment 7). Point at a wall to name it; click it to keep it named. Drag to turn,
  * scroll to zoom. With a solve's result field (ADR-0223), the solved mesh is drawn in the walls' place, each element coloured in twelve
  * bands by what the Display menu shows, with its legend, its edges and a probe of the element pointed at; clicking it names its wall. */
-export function PartModel3D({ drawing, colours, touched, pointed, picked, ring = null, spot = null, peak = null, field = null, result = null, solvedSetup = null, shows, wallName = (id) => id, onPoint, onPick }: {
+export function PartModel3D({ drawing, colours, touched, pointed, picked, ring = null, place = null, patch = false, at = null, spot = null, peak = null, field = null, result = null, solvedSetup = null, shows, wallName = (id) => id, onPoint, onPick }: {
   drawing: PartDrawing;
   colours: Map<string, readonly [number, number, number]>;
   touched: { walls: Set<string>; edges: Set<string> } | null;
   /** what the pointer is on and what was clicked: a wall, or a hole, an edge or a corner of one (ADR-0172 amendment 13) */
   pointed: PartPick | null; picked: PartPick | null;
   ring?: PartRing | null;
+  /** damage on a wall (ADR-0237): where a plan says it is, before anything is solved, or as it was solved, with its patch's circles; and
+   * whether the patch itself is drawn, lifted off the wall */
+  place?: DamageDrawn | null; patch?: boolean;
+  /** the size of each load the field of a damaged part is drawn at, by the load's id: its loads and supports are then marked from the setup */ at?: ReadonlyMap<string, string> | null;
   /** where it fails first, once solved: the point in the part's millimetres and its words */
   spot?: { at: [number, number, number]; words: string } | null;
   /** where the largest fibre stress is, once solved with it: its point and words (ADR-0172 amendment 9) */
@@ -170,7 +176,8 @@ export function PartModel3D({ drawing, colours, touched, pointed, picked, ring =
   const [shownAs, setShownAs] = useState<{ field: PartField; display: Display } | null>(null);
   const [edges, setEdges] = useState(true);
   const [probe, setProbe] = useState<Probe | null>(null);
-  const [look, setLook] = useState<{ view: FieldView; n: number }>({ view: "home", n: 0 }); // each pick frames the part again
+  const [picks, setLook] = useState<{ view: FieldView; n: number }>({ view: "home", n: 0 }); // each pick frames the part again
+  const look = patch && !picks.n ? { view: "place" as const, n: 0 } : picks; // a patch is first seen close up, until a view is picked
   const display: Display | null = field ? (shownAs?.field === field ? shownAs.display : firstDisplay(field)) : null;
   const scale = useMemo(() => (field && display ? scaleOf(field, display) : null), [field, display]);
   const mark = useMemo(() => {
@@ -192,7 +199,14 @@ export function PartModel3D({ drawing, colours, touched, pointed, picked, ring =
   }, [drawing]);
   const strengthMarks = !field || display === "used" || display === "plain"; // where it fails first, beside the strength it is read from
   const free = canvas?.free ?? null;
-  const drawn = useMemo(() => partMarks(result, solvedSetup, drawing, { spot: strengthMarks ? spot : null, peak: strengthMarks ? peak : null, mark }, setup), [result, solvedSetup, drawing, strengthMarks, spot, peak, mark, setup]);
+  const drawn = useMemo(() => at
+    ? setupMarks(solvedSetup, drawing, at, { mark }, setup)
+    : partMarks(result, solvedSetup, drawing, { spot: strengthMarks ? spot : null, peak: strengthMarks ? peak : null, mark }, setup), [result, solvedSetup, drawing, strengthMarks, spot, peak, mark, setup, at]);
+  const box = useMemo(() => (place ? placeBox(place, patch) : null), [place, patch]);
+  // the part with the patch lifted off it, or the damage alone, close up; the part as it was framed where neither is drawn
+  const close = look.view === "place" && box !== null;
+  const [low, high] = useMemo((): [[number, number, number], [number, number, number]] => (close && box ? box
+    : box && patch ? [min.map((v, i) => Math.min(v, box[0][i])) as [number, number, number], max.map((v, i) => Math.max(v, box[1][i])) as [number, number, number]] : [min, max]), [close, box, patch, min, max]);
   const size = Math.max(max[0] - min[0], max[1] - min[1], max[2] - min[2], 1e-3);
   const centre: [number, number, number] = [(min[0] + max[0]) / 2, (min[1] + max[1]) / 2, (min[2] + max[2]) / 2];
   // a point on a wall picks the corner, the hole's rim or the edge within the pointer's reach there, else the wall (ADR-0172 amendment 13)
@@ -211,6 +225,7 @@ export function PartModel3D({ drawing, colours, touched, pointed, picked, ring =
       data-holes={drawnHoles(drawing).length} data-corners={drawnCorners(drawing).length}
       data-colours={[...colours].map(([id, rgb]) => `${id} ${rgb.join(",")}`).join("; ")}
       data-ring={ring && circle ? `${ring.wall} ${ring.at.join(",")} ${ring.diameter}` : ""} data-spot={spot && strengthMarks ? spot.at.join(",") : ""}
+      data-place={place ? `${place.wall} ${place.at.join(",")} ${place.diameter}` : ""} data-circles={place ? place.circles.length : ""} data-patch={place && patch && place.steps.length ? place.steps.length : ""}
       data-peak={peak && strengthMarks ? peak.at.join(",") : ""} data-field={field && display ? display : ""}
       data-elements={field ? field.elements.length / 4 : ""}>
       <ModelCanvas size={size} target={centre} onMissed={() => onPick(null, null)}>
@@ -231,18 +246,21 @@ export function PartModel3D({ drawing, colours, touched, pointed, picked, ring =
           ? <Line key={`${e.wall}:${e.edge}`} points={pointsOf(e.points)} color={TOUCHED} lineWidth={3} raycast={() => null} />
           : field && lit(e.wall) ? <Line key={`${e.wall}:${e.edge}`} points={pointsOf(e.points)} color={over.picked} lineWidth={2} raycast={() => null} /> : <EdgeLine key={`${e.wall}:${e.edge}`} points={e.points} />))}
         {circle ? <Line points={circle} color={over.ring} lineWidth={2.5} depthTest={false} renderOrder={10} transparent raycast={() => null} /> : null}
-        <FitCamera at={`${drawing.walls.length}|${size}|${field ? "field" : ""}|${look.view}|${look.n}`} view={look.view} min={min} max={max} free={free} />
+        {place ? <DamagePlace place={place} patch={patch} ring={over.ring} fill={!field} /> : null}
+        <FitCamera at={`${drawing.walls.length}|${size}|${field && !place ? "field" : ""}|${look.view}|${look.n}|${patch ? "patch" : ""}`} view={close ? "home" : look.view === "place" ? "home" : look.view} min={low} max={high} free={free} />
         <ModelLabelsSync marks={drawn} layer={layer} free={free} />
         <Drawn frame={frame} />
       </ModelCanvas>
       <ModelLabels marks={drawn} layer={layer} />
       <Slot name="show">
         {field && display ? <FieldResult field={field} display={display} onDisplay={(next) => setShownAs({ field, display: next })} /> : null}
-        {result ? <StageMenu label="Layers" testId="part-menu-layers" groups={[{ many: true, items: [
+        {result || at ? <StageMenu label="Layers" testId="part-menu-layers" groups={[{ many: true, items: [
           ...(field ? [{ id: "edges", label: "Mesh lines", title: "The elements' edges", on: edges, onPick: () => setEdges(!edges), testId: "part-field-edges" }] : []),
           { id: "loads", label: "Loads", on: setup.loads, onPick: () => setSetup((s) => ({ ...s, loads: !s.loads })) },
           { id: "supports", label: "Supports", on: setup.supports, onPick: () => setSetup((s) => ({ ...s, supports: !s.supports })) }] }]} /> : null}
-        <LookFrom setLook={setLook} />
+        {place ? <ViewButton views={["home", "top", "place"] as const} onLook={(view) => setLook((l) => ({ view, n: l.n + 1 }))}
+          names={{ home: { title: "The whole part" }, top: { title: "Straight from above" }, place: { label: "Close-up on the damage", title: "The damage and its patch, filling the view" } }} />
+          : <LookFrom setLook={(next) => setLook((l) => next(l.view === "place" ? { view: "home", n: l.n } : { view: l.view, n: l.n }))} />}
       </Slot>
       {field && display ? (
         <Slot name="key">

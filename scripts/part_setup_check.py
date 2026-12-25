@@ -27,10 +27,13 @@ def check_module() -> ModuleType:
     return module
 
 
-def checker(part_map: dict, setup: dict) -> dict:
-    """The setup's check as the planner calls it (`part_planner.Checker`): the check, or CheckRefused in the check's words."""
+def checker(part_map: dict, setup: dict, damaged: dict | None = None) -> dict:
+    """The setup's check as the planner calls it (`part_planner.Checker`): the check, or CheckRefused in the check's words. A damaged part
+    asked for on the setup (ADR-0237) is taken as read: its own reader needs the fea package's solver, which this environment has not
+    (`api/tests/test_part_damages_api.py` runs it with the real tools)."""
     module = check_module()
     try:
-        return module.check_part_setup(part_map, setup)
+        check = module.check_part_setup(part_map, setup)
     except module.PartSetupRefused as exc:
         raise part_planner.CheckRefused(str(exc)) from exc
+    return check if damaged is None else {**check, "damaged": {"state": "read"}}

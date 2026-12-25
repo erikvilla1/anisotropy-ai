@@ -2,6 +2,7 @@
 
 import { useMemo } from "react";
 import { partTree } from "@/lib/one-tree";
+import { damageTree, damageWaiting } from "@/lib/part-damage";
 import { DRAWN_FILE_NAME } from "@/lib/part-start";
 import { REBUILT_WITHIN_MM } from "@/lib/rebuilt-part";
 import { ModelTree, type TreeNames } from "./one-tree";
@@ -13,15 +14,16 @@ import { SizeLimitsCard } from "./part-size-limits";
 const NAMES: TreeNames = { geometry: { list: "part-tree-walls", row: "data-wall" }, materials: { list: "part-tree-materials", row: "data-material" },
   layups: { list: "part-tree-regions", row: "data-region" }, connections: { list: "part-tree-connections", row: "data-connection" }, supports: { list: "part-tree-supports", row: "data-support" },
   loads: { list: "part-tree-loads", row: "data-load" }, reads: { list: "part-tree-probes", row: "data-probe" },
-  analysis: { list: "part-tree-analysis", row: "data-analysis" }, design: { list: "part-tree-design", row: "data-size" } };
+  analysis: { list: "part-tree-analysis", row: "data-analysis" }, design: { list: "part-tree-design", row: "data-size" }, damage: { list: "part-tree-damage", row: "data-damage" } };
 
 /** The part's model tree (ADR-0172), read-only, drawn as the one tree (ADR-0206 amendment 4): the part as the file was read, then what
  * the approved plans left, each with where it came from, then what a plan proposes and nobody approved yet. It changes only by a plan
  * approved in the chat. */
 export function PartRail() {
-  const { map, file, setup, check, sources, proposals, libraryDesign, takeDesign, leaveDesign } = usePart();
-  const tree = useMemo(() => (map ? partTree({ map, setup, check, fileName: file?.name ?? null, drawn: file?.name === DRAWN_FILE_NAME, sources, proposals, design: libraryDesign }) : null),
-    [map, setup, check, file, sources, proposals, libraryDesign]);
+  const { map, file, setup, check, sources, proposals, libraryDesign, damage, takeDesign, leaveDesign } = usePart();
+  const damaged = useMemo(() => damageTree(damage ? { asked: damage.asked, result: damage.job.result, inches: damage.said.inches } : null, damageWaiting(proposals), map), [damage, proposals, map]);
+  const tree = useMemo(() => (map ? partTree({ map, setup, check, fileName: file?.name ?? null, drawn: file?.name === DRAWN_FILE_NAME, sources, proposals, design: libraryDesign, damage: damaged }) : null),
+    [map, setup, check, file, sources, proposals, libraryDesign, damaged]);
   if (!tree) {
     return (
       <div className="studio-form ws-rail-panels ws-tree" data-testid="part-rail">

@@ -434,14 +434,14 @@ def nearest_line(mesh, wall_of: np.ndarray, wall: str, site_m: np.ndarray, kinds
     return Line(float(distance[k]), found[k], lines[k][2], lines[k][3])
 
 
-def nearest_map_edge(step_path: Path, part_map: dict, wall: str, site_m: np.ndarray) -> Line | None:
+def nearest_map_edge(step_path: Path, part_map: dict, wall: str, site_m: np.ndarray, leaving_out: tuple[str, ...] = ()) -> Line | None:
     """The part map's edge or hole of a wall nearest the site, by the file's own curves, exactly: the file is read again as the solve
     reads it, and each curve's point nearest the site found by the kernel. The walls it meets are the map's (an edge's `meets`; a hole
-    meets none). None when the map gives the wall no edge and no hole."""
+    meets none). The holes `leaving_out` names are not measured. None when the map gives the wall no edge and no hole."""
     from .wing_shape import _gmsh, _quiet
 
     found = next(w for w in part_map["walls"] if w["id"] == wall)
-    lines = [(edge, "edge") for edge in found.get("edges", [])] + [(hole, "hole") for hole in found.get("holes", [])]
+    lines = [(edge, "edge") for edge in found.get("edges", [])] + [(hole, "hole") for hole in found.get("holes", []) if hole["id"] not in leaving_out]
     if not lines:
         return None
     gmsh = _gmsh()

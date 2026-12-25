@@ -1046,3 +1046,18 @@ def test_a_curved_outlines_box_runs_along_its_longest_reach_wherever_the_file_li
     assert turned["size_mm"] == pytest.approx(flat["size_mm"], abs=1e-5)
     assert flat["size_mm"][0] == pytest.approx(450.306, abs=1e-3)  # from the trailing edge's upper end to the nose's farthest point
     assert abs(flat["along"][0]) > 0.9999  # along the chord, near enough
+
+
+@needs_gmsh
+@pytest.mark.parametrize("turned", [0.0, 30.0])
+def test_a_hole_off_the_middle_does_not_turn_a_plates_length(tmp_path, turned):
+    """The plate's first axis is where 0 degrees of a layup points when nobody says: along its long sides, wherever its holes are."""
+    def build(occ):
+        sheet = occ.addRectangle(0, 0, 0, 400, 250)
+        plate, _ = occ.cut([(2, sheet)], [(2, occ.addDisk(320, 190, 0, 10, 10))])
+        occ.rotate(plate, 0, 0, 0, 0, 0, 1, math.radians(turned))
+
+    axes = read_part_map(Drawn(tmp_path).write(build, "plate.step"))["axes"]
+    c, s = math.cos(math.radians(turned)), math.sin(math.radians(turned))
+    assert axes[0]["direction"] == pytest.approx([c, s, 0], abs=1e-6) and axes[1]["direction"] == pytest.approx([-s, c, 0], abs=1e-6)
+    assert [axis["size_mm"] for axis in axes] == pytest.approx([400, 250, 0], abs=1e-6)

@@ -16,6 +16,7 @@ import pytest
 from anisotropy_engine.repair.description import RepairError
 from anisotropy_engine.repair.repair_file import repair_from_dict
 from anisotropy_engine.repair.solid import ply_compliance
+from anisotropy_fea import repair_plies
 from anisotropy_fea.bond_solver import BondModel
 from anisotropy_fea.ply_damage import Damage, Held, Holder, PlyDamage, largest_load
 from anisotropy_fea.repair_bond import build_bond_model, run_bond
@@ -612,9 +613,12 @@ def yielding():
     return run_plies(repair_from_dict(small(parent={"layup": [0, 45, 45, 0], **SOFT}))[0])
 
 
-def test_a_ply_whose_shear_softens_early_softens_first_and_the_slice_carries_less(yielding, angled) -> None:
+def test_a_ply_whose_shear_softens_early_softens_first_and_the_slice_gives_more(yielding, angled) -> None:
     """A low shear law in the 45 degree plies: the first softening is their shear's, at the load and place the run says, the
-    order has their shear yielding later, what had failed counts them, and the slice carries less than with linear plies."""
+    order has their shear yielding later, what had failed counts them, and the slice stretches more under the same load than
+    with linear plies. The fibres along the load set the load both carry, so that hardly moves: it lies within 1 %, about what
+    the load's step moves it by here (ADR-0141 amendment 8: 645.9 and 651.1 N/mm with linear plies, 646.8 and 646.6 with these,
+    at steps of 15 and 5 %)."""
     assert yielding.onset_event == "shear_softening" and yielding.onset_crack == "shear_softening"
     assert yielding.onset_words.startswith("the shear softening of ") and yielding.onset_place["angle"] == 45.0
     assert yielding.onset < angled.onset
@@ -624,7 +628,10 @@ def test_a_ply_whose_shear_softens_early_softens_first_and_the_slice_carries_les
     rows = {row["crack"]: row for row in failed_table(yielding)["plies"]}
     assert rows["shear_yield"]["elements"] > 0 and rows["shear_softening"]["elements"] >= rows["shear_yield"]["elements"]
     assert any(line.startswith(f"{rows['shear_softening']['elements']} of the ") and "softened in shear, the worst in" in line for line in what_failed(yielding))
-    assert yielding.load < angled.load and yielding.equilibrium_error < 1e-3
+    load = 0.95 * min(yielding.load, angled.load)
+    moved, linear = (float(np.interp(load, [one.load for one in run.levels], [one.end_movement_m for one in run.levels])) for run in (yielding, angled))
+    assert moved > 1.005 * linear
+    assert yielding.load == pytest.approx(angled.load, rel=0.01) and yielding.equilibrium_error < 1e-3
     json.dumps(plies_report(yielding, "mm-MPa"))
 
 
@@ -731,8 +738,9 @@ def _strip(layup, hold):
     return repair_from_dict(case)[0]
 
 
-# Gripped at its ends, the strip is stiffened by its pull (ADR-0195), on its stretch as well as on its bending, as a
-# large-rotation solve is: what it reads departs from small-strain laminate theory by a part of the order of its strain.
+# Gripped at its ends, the strip is stiffened by its pull as it turns and not as it stretches (ADR-0195 amendment 1), so a
+# strip pulled evenly, which does not turn, reads as it does held flat but beside the grip, whose edge keeps the plies there
+# from thinning as they stretch.
 GRIPS = pytest.mark.parametrize("hold", [None, "ends"], ids=["held flat", "gripped at its ends"])
 
 
@@ -741,9 +749,9 @@ def test_a_strip_of_plies_at_45_degrees_alone_pulled_returns_the_plies_shear_law
     """ADR-0141 amendment 4: a strip is free across its width station by station, and as its plies yield its width strain
     follows them. A [45/-45]s strip pulled is the standard test of a ply's shear: its plies' shear stress is half the stress
     along the strip, and their shear strain the strain along it less the strain across it. Its run returns the stated law,
-    the elastic line and then the yield's curve, within the hold's tolerance held flat, and within three times its shear strain
-    gripped at its ends (measured: about twice it). Held at the width strain of the undamaged
-    laminate, as it was before, its plies read 0.37 of the law's shear strain at a shear stress of 184 MPa."""
+    the elastic line and then the yield's curve, within the hold's tolerance, held flat and gripped at its ends alike. Held at the
+    width strain of the undamaged laminate, as it was before, its plies read 0.37 of the law's shear strain at a shear stress
+    of 184 MPa."""
     repair = _strip([45, -45, -45, 45], hold)
     built, holder, states = _held_states(repair, np.linspace(10e3, 80e3, 8), hold=hold)
     plies = built.plies
@@ -751,9 +759,9 @@ def test_a_strip_of_plies_at_45_degrees_alone_pulled_returns_the_plies_shear_law
     for load, damage, displacement in states:
         own = plies.own_strain(displacement, load, damage.plies, holder._pulled)
         tau, shear = load / repair.thickness_m / 2, float(np.abs(own[:, 5]).mean())
-        # pulled evenly: every element alike (gripped, the stiffening's share at the grip's edge differs by a part in 10^4)
+        # pulled evenly: every element alike (gripped, those at the grip's edge differ by a part in 10^4)
         assert np.abs(own[:, 5]).std() < (1e-9 if hold is None else 1e-4) * shear
-        assert tau == pytest.approx(_shear_of(shear), rel=1e-4 if hold is None else 3 * shear)
+        assert tau == pytest.approx(_shear_of(shear), rel=1e-4)
     assert np.abs(damage.plies[5]).max() > 0.1 * np.abs(own[:, 5]).max()  # into the yield: more than a tenth of the strain is plastic
 
 
@@ -761,7 +769,7 @@ def test_a_strip_of_plies_at_45_degrees_alone_pulled_returns_the_plies_shear_law
 def test_a_strip_of_plies_at_0_90_and_45_degrees_follows_laminate_theory_with_the_45s_secant_stiffness(hold) -> None:
     """Before any ply cracks, a [0/90/45/-45]s strip whose 45s yield strains along the load, and its 45s shear, as laminate
     theory gives them with the 45s' shear modulus their secant one on the stated law at that strain, within a part in a million
-    held flat; gripped at its ends, within one and a half times its strain (measured: 0.92 of it)."""
+    held flat, and gripped at its ends within two parts in ten thousand (measured: 1.5, from the elements at the grip's edge)."""
     from anisotropy_engine.laminate import Ply
     from anisotropy_engine.response import Loads, midplane_response
 
@@ -776,10 +784,26 @@ def test_a_strip_of_plies_at_0_90_and_45_degrees_follows_laminate_theory_with_th
         laminate = [Ply(material=material.model_copy(update={"G12": secant}) if abs(angle) == 45 else material, angle_deg=angle,
                         thickness_m=repair.ply_thickness_m) for angle in repair.parent_angles]
         strain, _ = midplane_response(laminate, Loads(Nx=load))
-        within = 1e-6 if hold is None else 1.5 * strain[0]
+        within = 1e-6 if hold is None else 2e-4
         assert float(own[plies.angle_deg == 0, 0].mean()) == pytest.approx(strain[0], rel=within)
         assert shear == pytest.approx(abs(strain[0] - strain[1]), rel=within)
     assert np.abs(damage.plies[5]).max() > 0  # the 45s have yielded
+
+
+def test_a_plain_strip_gripped_at_its_ends_breaks_at_the_load_it_does_held_flat() -> None:
+    """ADR-0195 amendment 1: a symmetric laminate with nothing bonded on, pulled at its two ends, does not bend, so gripped it
+    is the strip held flat and its plies break at the same load, and at that load it comes apart. The stiffening by its pull
+    once resisted its stretch too, with the stress it had before any ply broke, and the strip then held every load tried.
+    Its plies' forces add up to the load at every station up to the last load held, with nothing else carrying any."""
+    repair, _ = repair_from_dict(_gripped())
+    loads = {}
+    for hold in ("bottom", "ends"):
+        built = build_plies_model(repair, unrepaired=True, hold=hold)
+        held, failed, _ = largest_load(built.model, tied=built.end, solves=1000)
+        assert failed.why == "parted" and failed.load <= 1.005 * held[-1].load
+        assert np.allclose(repair_plies._forces_along(built, held[-1]), held[-1].load, rtol=1e-6, atol=0.0)
+        loads[hold] = held[-1].load
+    assert loads["ends"] == pytest.approx(loads["bottom"], rel=0.005)  # as near as each is found
 
 
 def test_what_keeps_the_loads_from_being_settled_is_counted_and_said(answer) -> None:

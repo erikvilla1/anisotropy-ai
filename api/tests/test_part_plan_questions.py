@@ -72,6 +72,10 @@ PULL_US_STEPS = (
     # two things asked are two answers, as the real model plans them
     step("answer", "What is the peak load", question="What is the peak load?"),
     step("answer", "when does the first damage begin?", question="When does the first damage begin?"))
+def said(**values: str) -> list[dict[str, str]]:
+    """Each value a step copies from its sentence, by what it is."""
+    return [{"what": what, "text": text} for what, text in values.items()]
+
 
 # What a good model answers for each question of the bank (none where the server answers before any model is asked).
 SHEAR_ASK = ("Clamp the ends at x = 0 and x = 200 and lay the panel up [0/45/-45/90]s of a tape with E1 = 138 GPa, E2 = 9.0 GPa, "
@@ -543,6 +547,33 @@ ANSWERS: dict[str, dict | None] = {
                   unit="in", direction="+x"),
              step("progressive", "pull to failure"),
              step("answer", "peak load in lbf?", question="What is the peak load in lbf?")),
+    # a damaged part (ADR-0237): where, how wide and how deep, what is stated of the patch, and a change of what the page last ran
+    "This panel is IM7/8552 [45/-45/0/90]2s, clamped at x = 0 and pulled at the other end. A dropped tool damaged it 20 mm across and 5 "
+    "plies deep from side A at x = 100 mm, y = 40 mm. How much load can it still carry, and what step patch would you suggest?":
+        plan(step("layup", "This panel is IM7/8552 [45/-45/0/90]2s", walls=["all"], material="im7-8552", layup="[45/-45/0/90]2s"),
+             step("hold", "clamped at x = 0", edges=["end-x-low"], holds="clamped"),
+             step("force", "pulled at the other end", edges=["end-x-high"], direction="+x", unit="N"),
+             step("damage", "A dropped tool damaged it 20 mm across and 5 plies deep from side A at x = 100 mm, y = 40 mm", walls=["W1"], side="side_a",
+                  quantities=said(damage="20 mm across", at="x = 100 mm, y = 40 mm", depth="5 plies deep")), service="repair"),
+    "im7-8552 [0/45/90/-45]2s all over, clamped at x=0, pulled with 10,000 lbf at the other end. theres a 0.75 in hole of battle damage at "
+    "x = 4 in, y = 1.5 in. what can it carry as it is, no patch":
+        plan(step("layup", "im7-8552 [0/45/90/-45]2s all over", walls=["all"], material="im7-8552", layup="[0/45/90/-45]2s"),
+             step("hold", "clamped at x=0", edges=["end-x-low"], holds="clamped"),
+             step("force", "pulled with 10,000 lbf at the other end", edges=["end-x-high"], direction="+x", value="10,000", unit="lbf"),
+             step("damage", "theres a 0.75 in hole of battle damage at x = 4 in, y = 1.5 in", walls=["W1"],
+                  quantities=said(damage="0.75 in", at="x = 4 in, y = 1.5 in")), service="repair"),
+    "something hit it and there is a dent, how much load can it still take?":
+        plan(step("damage", "something hit it and there is a dent, how much load can it still take?", walls=["W1"]), service="repair"),
+    "There is a burn 1 inch wide in the middle of the panel, right through. Work out a step patch 60 mm across for it":
+        plan(step("damage", "There is a burn 1 inch wide in the middle of the panel, right through", walls=["W1"],
+                  quantities=said(damage="1 inch wide", at="in the middle of the panel", depth="right through", patch_width="60 mm across")), service="repair"),
+    "use 2 steps": plan(step("damage", "use 2 steps", walls=["W1"], quantities=said(steps="2 steps")), service="repair"),
+    "try it with FM 73 and make every step 5 mm long":
+        plan(step("damage", "try it with FM 73 and make every step 5 mm long", walls=["W1"],
+                  quantities=said(adhesive_name="FM 73", step_length="5 mm long")), service="repair"),
+    "what if the damage was 30 mm wide and went right through":
+        plan(step("damage", "what if the damage was 30 mm wide and went right through", walls=["W1"],
+                  quantities=said(damage="30 mm wide", depth="right through")), service="repair"),
 }
 
 
@@ -566,7 +597,8 @@ def test_each_question_is_planned_as_its_bank_says(question, monkeypatch):
     answer = ANSWERS[question["ask"]]
     monkeypatch.setattr(app.state, "assistant", None, raising=False)  # the app has not started here: `scripted` sets it
     model = scripted(monkeypatch, *([answer, answer] if answer is not None else []))
-    offer = pp.read_offer(part_map(question["part"]), page_setup(question["setup"]) if "setup" in question else empty())
+    damaged = json.loads((PAGES / f"{question['setup']}.json").read_text(encoding="utf-8"))["asked"] if question.get("damaged") else None
+    offer = pp.read_offer(part_map(question["part"]), page_setup(question["setup"]) if "setup" in question else empty(), damaged)
     made = pp.make_part_plan(app.state.assistant, question["ask"], offer, checker, [])
     want = question["live"]["plan"]
     states = want["state"] if isinstance(want["state"], list) else [want["state"]]

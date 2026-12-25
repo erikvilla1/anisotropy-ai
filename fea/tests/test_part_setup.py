@@ -674,7 +674,7 @@ def test_the_tool_reads_a_design_asked_for_on_the_setup_by_the_designs_own_reade
         assert answer["state"] == "ready" and answer["design"]["state"] == "refused" and answer["design"]["problem"].startswith(said), answer
     request.write_text(json.dumps({"part_map": maps["stiffened-skin-surfaces"], "setup": skin_and_stiffener(), "solve": True}), encoding="utf-8")
     subprocess.run([sys.executable, str(STUDIO), "part-setup", str(request), "--out", str(out)], capture_output=True, timeout=180)
-    assert json.loads((out / "part-setup.json").read_text(encoding="utf-8"))["problem"] == 'The request has "solve", which it does not take: it takes part_map, setup, design, repair'
+    assert json.loads((out / "part-setup.json").read_text(encoding="utf-8"))["problem"] == 'The request has "solve", which it does not take: it takes part_map, setup, design, repair, damaged'
 
 
 REPAIR = {"wall": "W1", "at": {"lowest_strength_ratio": True}, "damage_diameter_mm": 10.0, "kind": "flush", "cut_from": "side_a", "steps": 2,

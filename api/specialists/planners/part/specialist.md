@@ -7,7 +7,7 @@ kinds: [part]
 model: site
 effort: low
 agents: [composite, fea, layup, repair]
-tools: [material, layup, hold, move, force, point_force, moment, pressure, acceleration, criterion, free, unload, probe, bond_walls, solve, study, cases, buckling, progressive, design, repair, answer, coupon]
+tools: [material, layup, hold, move, force, point_force, moment, pressure, acceleration, criterion, free, unload, probe, bond_walls, solve, study, cases, buckling, progressive, design, repair, damage, answer, coupon]
 skills: []
 rules: [plan-steps, voice, decides]
 ---

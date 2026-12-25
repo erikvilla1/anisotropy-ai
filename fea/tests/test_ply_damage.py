@@ -247,6 +247,48 @@ def test_a_crack_is_driven_from_the_point_that_takes_it_furthest() -> None:
     assert np.allclose(strain[plies.fibre_follows], 2.0 * 0.5e-3 * gauss, rtol=1e-9)
 
 
+def test_a_break_begins_at_the_strain_its_strongest_point_reached_the_strength_at_whatever_the_load_step() -> None:
+    """ADR-0141 amendment 8: an element pulled and bent at once strains its fibres more at one face than at its middle. The
+    load is raised by a step, so the break is found a little past the load at which the most strained point reached the
+    strength, by up to the step; the mean strain it begins at is the one at that load, the same for a step of a thousandth
+    and one of 15 %. Its line then gives the damage the strains found call for."""
+    model, _ = bar(count=10, rows=1)
+    plies = model.plies
+    z = model.nodes[:, 1] - model.nodes[:, 1].mean()
+    bent = np.zeros(2 * len(model.nodes))
+    bent[0::2] = (1e-3 - 1.0 * z) * model.nodes[:, 0]  # an even strain of 1e-3 and a bend of 0.5e-3 at the faces of a 1 mm bar
+    none = plies.begin()
+    mean = plies.nearness_each(plies.own_strain(bent, 1.0, none), none)["fibre_tension"]
+    most = plies.nearness_each(plies.own_strain(bent, 1.0, none), none, plies.own_points(bent, 1.0, none))["fibre_tension"]
+    assert (most > 1.2 * mean).all() and (mean > 0).all()
+    k = int(np.argmax(most))
+    seen = []
+    for past in (1.001, 1.05, 1.15):
+        load = past / float(most[k])  # the load found at, `past` times the one at which the element's most strained point is at the strength
+        _, onsets = plies.damage_and_onsets(load * plies.own_strain(bent, 1.0, none), none, load * plies.own_points(bent, 1.0, none), plies.begin_onsets())
+        seen.append(float(onsets[0][k]))
+    assert np.allclose(seen, mean[k] / most[k], rtol=1e-9)
+
+
+@pytest.mark.parametrize("rise", [1.02, 1.05, 1.15, 1.4])
+def test_a_bar_pulled_and_bent_breaks_at_one_load_whatever_the_loads_step(rise) -> None:
+    """ADR-0141 amendment 8, worked by hand: a bar one element thick, pulled by P and bent by a couple in proportion to it, has
+    the same stress in every element, P/t and half as much again at its faces. An integration point sits at 1/sqrt(3) of the
+    half thickness, so the most strained one is at the strength F when P/t = F / (1 + 0.5 / sqrt(3)). The bar can carry no more:
+    from there its weakest column softens under a load that does not fall. Taken from the load it was found at, the break
+    began too strong by up to the load's step, and the bar held that much more: 14.9 % at a step of 15 %."""
+    model, thickness = bar(count=10, rows=1)
+    end = np.flatnonzero(np.isclose(model.nodes[:, 0], model.nodes[:, 0].max()))
+    bottom, _, top = end[np.argsort(model.nodes[end, 1])]
+    # a stress of -0.5 Pa on the bottom face to 0.5 Pa on the top, as forces on the quadratic edge's nodes
+    model.unit_load[2 * bottom] -= 0.5 * thickness / 6
+    model.unit_load[2 * top] += 0.5 * thickness / 6
+    held, failed, holder = largest_load(model, rise=rise, within=0.002)
+    by_hand = 0.99 * F1T / (1 + 0.5 / np.sqrt(3))  # the weaker column's strength
+    assert holder.onset_load == pytest.approx(by_hand, rel=1e-6)
+    assert held[-1].load == pytest.approx(by_hand, rel=0.003) and failed.load == pytest.approx(by_hand, rel=0.003)
+
+
 def test_a_crack_whose_plane_holds_the_load_is_not_followed() -> None:
     """A matrix crack in a 0 degree ply and a fibre break in a 90 degree ply lie along the load: a slice along the load
     cannot hold them, and they are left out."""

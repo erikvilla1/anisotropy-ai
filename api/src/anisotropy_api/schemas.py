@@ -2281,6 +2281,34 @@ class PartRepairOutput(PartSolveOutput):
     repair's strength), `failed` with `problem`, the repair's or the solve's own sentence, or `stopped` with what to do."""
 
 
+class PartDamageRequest(PartJobRequest):
+    """A damaged part started as a job (ADR-0237): a part's solve's request, `damage` (`wall`, `at_mm`, `diameter_mm` and `depth`), what
+    the engineer states of the patch (`patch`; each value left out is suggested by the job) and `repaired`, false for the damaged part
+    alone. Judged by the fea package's own reader (`damaged_part.read_asked`) before any job starts, never here."""
+
+    damage: dict[str, Any]
+    patch: dict[str, Any] | None = None
+    repaired: bool = True
+
+    def asked(self) -> dict[str, Any]:
+        """What is asked of the part, as the fea package's reader takes it."""
+        return {"damage": self.damage, **({} if self.patch is None else {"patch": self.patch}), "repaired": self.repaired}
+
+
+class PartDamageReceipt(PartJobReceipt):
+    """What a damaged part keeps of its request (ADR-0237), as a part's solve keeps its own, and the SHA-256 of the damage and the patch
+    as sent: never the file, the map, the setup, the damage or the patch."""
+
+    damage_sha256: str
+
+
+class PartDamageOutput(PartSolveOutput):
+    """A damaged part as it stands (ADR-0237), in a part's solve's fields: `queued`, `running` with its stage (check, mesh, undamaged,
+    damaged, patch, repaired), `done` with `result`, the damaged part (`anisotropy.damaged-part.v1`: the load each state starts to fail
+    at and carries, the patch with why each suggested value was chosen, what the numbers rest on and what is not in them), `failed`
+    with `problem`, the reader's or the solve's own sentence, or `stopped` with what to do."""
+
+
 class ImportedShapeResponse(Contract):
     """A flat panel read from a STEP file, as the fea package answered it, and what it would change (ADR-0147). `state` is `read` or
     `refused`; a refusal's `problem` says what the file holds, and `check` carries the plate's own check's words when it is the sizes
@@ -2405,6 +2433,7 @@ class PlanStep(Contract):
                   # every other step a planner may keep (`tests/test_tool_list.py` holds the list to the planners' tools): a part's
                   # stated material, point force, moment, acceleration, point read and bond of two walls, and its runs; a repair's gauge and weave; a bonded joint's `cases`, several of them side by side (ADR-0238)
                   "material", "point_force", "moment", "acceleration", "probe", "bond_walls", "study", "cases", "buckling", "progressive", "gauge", "weave",
+                  "damage",  # a damaged part worked undamaged, damaged and with a step patch (ADR-0237)
                   "compare",  # a bonded joint worked at several values of one input (ADR-0184 amendment 32)
                   "derive",  # a bonded joint's formula in letters (ADR-0184 amendment 38)
                   "read_statement"]  # a stated problem as read, which the engineer confirms (ADR-0233)
@@ -2417,6 +2446,7 @@ class PlanStep(Contract):
     note: str | None
     design: dict[str, Any] | None = None
     repair: dict[str, Any] | None = None
+    damage: dict[str, Any] | None = None  # a part's damage, its patch and whether it is repaired, as the page sends them (ADR-0237): on that step alone
     mesh_study: bool | None = None  # a part's solve the page asks on three meshes (ADR-0189 amendment 2): true on that step alone
     sweep: dict[str, Any] | None = None  # a part's solve the page asks once per value listed (ADR-0171 amendment 7): on that step alone
     # a part's solve the page asks as buckling (ADR-0171 amendment 11) or with its plies followed to failure (amendment 31): on that step alone
@@ -2436,7 +2466,7 @@ class PlanStep(Contract):
         `mesh_study` key (or `sweep`, ADR-0171 amendment 7, a worked-out value's `derived`, ADR-0207 amendment 2, or `read`, ADR-0233), so no other kind's
         contract changes."""
         out = handler(self)
-        for key in ("design", "repair", "mesh_study", "sweep", "analysis", "progressive", "derived", "read"):
+        for key in ("design", "repair", "damage", "mesh_study", "sweep", "analysis", "progressive", "derived", "read"):
             if out.get(key) is None:
                 out.pop(key, None)
         return out
@@ -2779,6 +2809,8 @@ class PartPlanRequest(PlanRequest):
 
     part_map: dict[str, Any]
     setup: dict[str, Any]
+    # the damage and the patch of the damaged part the page last ran (ADR-0237): a sentence that changes one value keeps the others
+    damaged: dict[str, Any] | None = None
 
 
 def _map_with_setup(part_map: Any, setup: Any) -> None:
@@ -2817,6 +2849,7 @@ class PartRequestIn(PlanRequest):
     setup: dict[str, Any] | None = None
     project: uuid.UUID | None = None
     design: PartDesignHeld | None = None
+    damaged: dict[str, Any] | None = None  # the damaged part the page last ran, as a part's plan takes it (ADR-0237)
 
     @model_validator(mode="after")
     def held(self) -> Self:
@@ -2837,6 +2870,7 @@ class PartAdvanceIn(Contract):
     # the kept model the drawn part became (ADR-0206 amendment 10): a request asked before its part is named on it once, from here on
     project: uuid.UUID | None = None
     design: PartDesignHeld | None = None
+    damaged: dict[str, Any] | None = None  # the damaged part the page last ran, as a part's plan takes it (ADR-0237)
     # the part's latest done solve, as the page holds it (ADR-0221 amendment 1): what a Verification stage reads when no earlier
     # stage of the request solved the part
     job_id: Annotated[str | None, Field(pattern=r"^[0-9a-fA-F-]{32,36}$")] = None
