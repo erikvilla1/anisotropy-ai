@@ -106,6 +106,10 @@ test("a case is named as the engineer named it, and by its place where they did 
   // a value or a number of plies is what a joint has, a describing word needs its noun, and a heading's capitals are none of a name's
   assert.deepEqual(["l = 30 mm", "8th ply", "plain", "4-step lap", "Plain Joint", "Type C"].map((name) => caseSaid(named(name))), ["the joint with l = 30 mm", "the joint with the 8th ply", "the plain joint", "the 4-step lap", "the plain joint", "Type C"]);
   assert.deepEqual([caseName(named(null, [])), caseSaid(named(null, []))], ["As described", "the joint as described"]);
+  // a name that says the joint is that joint, whatever plies it goes on to count, and what a joint has takes the article it lacks (ADR-0238 amendment 3)
+  assert.deepEqual(["a plain lap having 6 plies", "the 6-ply patch", "6-ply"].map((name) => caseSaid(named(name))), ["the plain lap having 6 plies", "the 6-ply patch", "the 6-ply joint"]);
+  assert.deepEqual(["extra ply", "thicker ply", "fourth step", "one more ply", "four plies", "3 steps", "without the steps"].map((name) => caseSaid(named(name))),
+    ["the joint with an extra ply", "the joint with a thicker ply", "the joint with the fourth step", "the joint with one more ply", "the joint with four plies", "the joint with 3 steps", "the joint without the steps"]);
   // joints told apart by one value are named by it, and a letter's own case is its meaning (amendment 1)
   assert.deepEqual([caseSaid(named("28 mm overlap")), caseSaid(named("8 mm overlap")), caseName(named("t = 0.2 mm")), caseName(named("28 mm overlap"))], ["the joint with a 28 mm overlap", "the joint with an 8 mm overlap", "t = 0.2 mm", "28 mm overlap"]);
 });
