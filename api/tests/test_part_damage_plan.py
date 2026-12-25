@@ -1,0 +1,231 @@
+"""A damaged part's step of the part's plan (ADR-0237, `part_damage_plan.py`): the sentence's words for where a wall is damaged, how wide
+and how deep, and the sizes of the patch it states, read into what `POST /v1/part-damages` takes; what is asked back; what a follow-up
+keeps of the run before; and what is refused. No model is called: each plan is what a model might answer, written here. The damage's own
+reader (the fea package's) is stood in for, and `test_part_damages_api.py` runs it."""
+
+from __future__ import annotations
+
+import pytest
+
+from anisotropy_api import part_damage_plan as dp
+from anisotropy_api import part_planner as pp
+
+from part_check import checker, empty, part_map
+from test_part_planner import plan, step
+
+PANEL = "skin-panel-surface"  # 200 by 80 mm in the xy plane, facing +z, with a 10 mm hole H1 at (50, 40) and a 16 mm hole H2 at (150, 40)
+SET = "This panel is IM7/8552 [45/-45/0/90]2s, clamped at x = 0 and pulled at the other end. "
+SETUP = {**empty(),
+         "regions": [{"id": "R1", "walls": ["W1"], "zero_degrees": [1, 0, 0],
+                      "plies": [{"angle_degrees": a, "material": "im7-8552", "thickness_mm": 0.18288} for a in [45, -45, 0, 90] * 2 + [90, 0, -45, 45] * 2]}],
+         "supports": [{"id": "S1", "on": [{"wall": "W1", "edge": "E4"}], "holds": "clamped"}],
+         "loads": [{"id": "L1", "is": "edge force", "on": [{"wall": "W1", "edge": "E2"}], "force_N": [1, 0, 0]}]}
+HELD = {"damage": {"wall": "W1", "at_mm": [100, 40, 0], "diameter_mm": 24, "depth": "through"}, "patch": {"steps": 12}, "repaired": True}
+
+
+def said(**words) -> list[dict]:
+    return [{"what": what, "text": text} for what, text in words.items()]
+
+
+def planned(sentence: str, copied: dict, *more: dict, name: str = PANEL, setup: dict | None = None, damaged: dict | None = None, check=checker, **args):
+    """The sentence's plan with one damage step that copies those words, on a panel already set up."""
+    offer = pp.read_offer(part_map(name), SETUP if setup is None else setup, damaged)
+    given = {"walls": ["W1"], "quantities": said(**copied), **args}
+    return pp.check_part_plan(plan(step("damage", sentence, **given), *more, service="repair"), sentence, offer, check)
+
+
+def request(out) -> dict:
+    assert not out.reasons and out.question is None, (out.reasons, out.question)
+    assert [s["tool"] for s in out.steps] == ["check", "damage"]
+    return out.steps[-1]["damage"]
+
+
+def test_a_whole_sentence_sets_the_part_up_finds_its_load_on_a_reference_load_and_works_the_damage():
+    ask = SET + "There is a 1 in hole in the middle. How much can it still carry, and what step patch would you suggest?"
+    offer = pp.read_offer(part_map(PANEL), empty())
+    out = pp.check_part_plan(plan(
+        step("layup", "This panel is IM7/8552 [45/-45/0/90]2s", walls=["all"], material="im7-8552", layup="[45/-45/0/90]2s"),
+        step("hold", "clamped at x = 0", edges=["end-x-low"], holds="clamped"),
+        step("force", "pulled at the other end", edges=["end-x-high"], direction="+x", unit="N"),
+        step("damage", "There is a 1 in hole in the middle", walls=["W1"], quantities=said(damage="1 in", at="in the middle")),
+        step("answer", "How much can it still carry", question="How much can it still carry?"),
+        step("answer", "what step patch would you suggest", question="What step patch do you suggest?"), service="repair"), ask, offer, checker)
+    assert not out.reasons and out.question is None, (out.reasons, out.question)
+    assert [s["tool"] for s in out.steps] == ["layup", "hold", "force", "check", "damage"], "the loads and the patch are the run's own answer: no step asks them"
+    assert "the factor on it is the load the part carries" in out.steps[2]["line"]
+    last = out.steps[-1]
+    assert last["damage"] == {"damage": {"wall": "W1", "at_mm": [100.0, 40.0, 0.0], "diameter_mm": 25.4, "depth": "through"}, "repaired": True}
+    assert last["regions"] == ["W1"] and last["role"] == "Solver"
+    assert last["line"].startswith("Damage in W1: 1 in (25.4 mm) across, right through the wall, centred at the middle of the wall (x = 100, y = 40, z = 0 mm). ")
+    assert "The software suggests the number of steps, their length and the adhesive from the load at the damage and says why." in last["line"]
+    assert last["line"].endswith("Not the repair's strength: the adhesive yields before it fails.")
+
+
+@pytest.mark.parametrize(("sentence", "copied", "args", "at", "across"), [
+    ("a 24 mm hole at x = 100 mm, y = 40 mm: what load does it still carry", {"damage": "24 mm", "at": "x = 100 mm, y = 40 mm"}, {}, [100, 40, 0], 24),
+    ("a 24 mm hole at (100, 40, 0) mm: what load does it still carry", {"damage": "24 mm", "at": "(100, 40, 0) mm"}, {}, [100, 40, 0], 24),
+    ("a 1 in hole at x = 4 in, y = 1.5 in: what load does it still carry", {"damage": "1 in", "at": "x = 4 in, y = 1.5 in"}, {}, [101.6, 38.1, 0], 25.4),
+    ("a 20 mm hole 60 mm from the clamped end and 30 mm from the side at y = 0: what load does it still carry",
+     {"damage": "20 mm", "at": "60 mm from the clamped end and 30 mm from the side at y = 0"}, {"edges": ["end-x-low", "end-y-low"]}, [60, 30, 0], 20),
+    ("a 20 mm hole 60 mm from the loaded end: what load does it still carry", {"damage": "20 mm", "at": "60 mm from the loaded end"},
+     {"edges": ["end-x-high"]}, [140, 40, 0], 20),
+    ("the hole near the pulled end is damage: how much load can the panel still carry", {}, {"edges": ["hole-W1-H2"]}, [150, 40, 0], 16),
+])
+def test_where_the_damage_is_and_how_wide_are_read_from_the_words(sentence, copied, args, at, across):
+    damage = request(planned(sentence, copied, **args))["damage"]
+    assert damage["at_mm"] == pytest.approx(at) and damage["diameter_mm"] == pytest.approx(across) and damage["depth"] == "through"
+
+
+def test_a_place_given_by_one_distance_says_it_is_taken_midway_across():
+    out = planned("a 20 mm hole 60 mm from the loaded end: what load does it still carry", {"damage": "20 mm", "at": "60 mm from the loaded end"},
+                  edges=["end-x-high"])
+    assert "centred 60 mm from the end at x = 200 mm and midway across (x = 140, y = 40, z = 0 mm)" in out.steps[-1]["line"]
+
+
+@pytest.mark.parametrize(("words", "copied", "depth", "line"), [
+    ("right through the wall", {"depth": "right through the wall"}, "through", "right through the wall"),
+    ("4 plies deep", {"depth": "4 plies deep"}, {"plies": 4, "from": "side_a"}, "4 plies deep from side A (facing +z), the software's choice"),
+    ("four plies deep on side B", {"depth": "four plies deep"}, {"plies": 4, "from": "side_b"}, "4 plies deep from side B (facing -z), centred"),
+    ("4 plies deep from the bottom", {}, {"plies": 4, "from": "side_b"}, "4 plies deep from side B (facing -z), centred"),
+    ("1 mm deep from the top", {"depth": "1 mm deep"}, {"plies": 6, "from": "side_a"}, "1 mm deep, which reaches into 6 of the wall's 16 plies from side A"),
+    ("0.05 in deep", {"depth": "0.05 in deep"}, {"plies": 7, "from": "side_a"}, "0.05 in (1.27 mm) deep, which reaches into 7 of the wall's 16 plies"),
+    ("half the thickness deep", {"depth": "half the thickness deep"}, {"plies": 8, "from": "side_a"}, "half the thickness deep, which reaches into 8 of"),
+    ("16 plies deep", {"depth": "16 plies deep"}, "through", "through all 16 plies"),
+])
+def test_how_deep_the_damage_goes_is_read_in_plies_from_its_side(words, copied, depth, line):
+    out = planned(f"an impact damaged 24 mm at x = 100 mm, y = 40 mm, {words}: what load does it still carry",
+                  {"damage": "24 mm", "at": "x = 100 mm, y = 40 mm", **copied}, side="side_b" if "side B" in words else None)
+    assert request(out)["damage"]["depth"] == depth and line in out.steps[-1]["line"]
+
+
+@pytest.mark.parametrize(("sentence", "copied", "asked"), [
+    ("there is damage in the middle: what load does it still carry", {"at": "in the middle"}, ("how wide the damage is", "how deep it goes")),
+    ("there is a 24 mm hole in it: what load does it still carry", {"damage": "24 mm"}, ("where its middle is",)),
+    ("a dent 24 mm wide in the middle: what load does it still carry", {"damage": "24 mm wide", "at": "in the middle"}, ("how deep it goes",)),
+    ("a 24 mm hole in the middle, not all the way through: what load does it still carry", {"damage": "24 mm", "at": "in the middle"}, ("how deep it goes",)),
+])
+def test_what_the_damage_lacks_is_asked_back_once_and_nothing_is_assumed(sentence, copied, asked):
+    out = planned(sentence, copied)
+    assert not out.reasons and out.question.startswith("To work the load the part still carries I need ")
+    assert all(words in out.question for words in asked) and out.question.endswith("?")
+    assert not [s for s in out.steps if s["tool"] == "damage"]
+
+
+@pytest.mark.parametrize(("words", "copied", "patch", "line"), [
+    ("a step patch of 8 steps, each 6 mm long", {"steps": "8 steps", "step_length": "6 mm long"}, {"steps": 8, "step_length_mm": 6}, "(8 steps, steps 6 mm long)"),
+    ("a stepped patch 70 mm across", {"patch_width": "70 mm across"}, {"across_mm": 70}, "(70 mm across at its widest cut)"),
+    ("a 2.75 in wide step patch", {"patch_width": "2.75 in wide"}, {"across_mm": 69.85}, "(2.75 in (69.85 mm) across at its widest cut)"),
+    ("a step patch with 2 plies per step", {"plies_per_step": "2 plies per step"}, {"plies_per_step": 2}, "(2 plies a step)"),
+    ("a step patch bonded with FM 73 film", {"adhesive_name": "FM 73 film"}, {"adhesive": {"name": "FM 73"}}, "(bonded with FM 73 film)"),
+    ("a step patch with an adhesive of shear modulus 800 MPa and shear strength 35 MPa, 0.15 mm thick",
+     {"shear_modulus": "shear modulus 800 MPa", "shear_strength": "shear strength 35 MPa", "adhesive_thickness": "0.15 mm thick"},
+     {"adhesive": {"shear_modulus_MPa": 800, "shear_strength_MPa": 35, "thickness_mm": 0.15}}, "bonded with an adhesive (shear modulus 800 MPa"),
+    ("a step patch with cover plies [45/-45] reaching 12 mm past it", {"cover_layup": "[45/-45]", "cover_overlap": "12 mm past it"},
+     {"cover": {"angles_degrees": [45, -45], "overlap_mm": 12}}, "cover plies [45/-45] reaching 12 mm past the widest cut"),
+    ("a step patch", {}, None, "and with a step patch."),
+])
+def test_the_patchs_stated_sizes_are_read_and_the_others_are_left_to_the_software(words, copied, patch, line):
+    out = planned(f"a 24 mm hole in the middle: what does it still carry, and with {words}", {"damage": "24 mm", "at": "in the middle", **copied})
+    assert request(out).get("patch") == patch and line in out.steps[-1]["line"], out.steps[-1]["line"]
+
+
+def test_a_size_the_sentence_writes_is_read_even_when_the_step_leaves_it_out():
+    out = planned("a 24 mm hole in the middle: what does it carry with a patch 60 mm across and 8 steps", {"damage": "24 mm", "at": "in the middle"})
+    assert request(out)["patch"] == {"steps": 8, "across_mm": 60}
+
+
+def test_no_patch_is_worked_when_the_sentence_wants_none():
+    out = planned("a 24 mm hole in the middle: what load does it still carry without a patch", {"damage": "24 mm", "at": "in the middle"})
+    assert request(out)["repaired"] is False and "with no patch" in out.steps[-1]["line"] and "suggests" not in out.steps[-1]["line"]
+
+
+@pytest.mark.parametrize(("sentence", "copied", "damage", "patch"), [
+    ("use 8 steps", {"steps": "8 steps"}, {}, {"steps": 8}),
+    ("make the patch 60 mm across", {"patch_width": "60 mm across"}, {}, {"steps": 12, "across_mm": 60}),
+    ("2 plies per step instead", {"plies_per_step": "2 plies per step"}, {}, {"plies_per_step": 2}),
+    ("make the hole 30 mm", {"damage": "30 mm"}, {"diameter_mm": 30}, {"steps": 12}),
+    ("move the damage to x = 90 mm, y = 40 mm", {"at": "x = 90 mm, y = 40 mm"}, {"at_mm": [90, 40, 0]}, {"steps": 12}),
+    ("what if it goes only 4 plies deep", {"depth": "4 plies deep"}, {"depth": {"plies": 4, "from": "side_a"}}, None),
+    ("cut the steps from side B", {}, {}, {"steps": 12, "cut_from": "side_b"}),
+    ("use EA 9696 instead", {"adhesive_name": "EA 9696"}, {}, {"steps": 12, "adhesive": {"name": "EA 9696"}}),
+    ("go back to your suggested patch", {}, {}, None),
+])
+def test_a_follow_up_changes_the_value_it_states_and_keeps_the_rest(sentence, copied, damage, patch):
+    out = planned(sentence, copied, damaged=HELD, walls=None, side="side_b" if "side B" in sentence else None)
+    made = request(out)
+    assert made["damage"] == {**HELD["damage"], **damage} and made.get("patch") == patch
+
+
+def test_of_a_patchs_width_and_its_steps_length_the_one_just_stated_stands():
+    wide = {**HELD, "patch": {"steps": 8, "across_mm": 60}}
+    assert request(planned("make the steps 5 mm long", {"step_length": "5 mm long"}, damaged=wide))["patch"] == {"steps": 8, "step_length_mm": 5}
+
+
+@pytest.mark.parametrize(("sentence", "copied", "args", "why"), [
+    ("a 24 mm hole in the middle: what does it still carry", {"damage": "25 mm", "at": "in the middle"}, {}, "not words of the sentence"),
+    ("pulled by 24 mm of movement; it is hurt in the middle: what does it still carry", {"damage": "24 mm", "at": "in the middle"}, {},
+     "nothing beside 24 mm in the sentence says it is how wide the damage is"),
+    ("a 24 mm hole in the middle, 8 steps: what does it still carry", {"damage": "24 mm", "at": "in the middle", "plies_per_step": "8"}, {},
+     "is the plies a step"),
+    ("a 24 mm hole in the middle: what does it still carry with a patch 60 mm across", {"damage": "24 mm", "at": "in the middle", "patch_width": "24 mm"}, {},
+     "the sentence gives how wide the patch is as 60 mm, not 24 mm"),
+    ("a 24 mm hole in the middle: what does it still carry", {"damage": "24 mm", "at": "in the middle"}, {"side": "side_b"},
+     "the sentence does not say which side the damage is on"),
+    ("a 24 mm hole 60 mm from the end: what does it still carry", {"damage": "24 mm", "at": "60 mm from the end"}, {},
+     "names, in the same order, the end or the edge each one is measured from"),
+])
+def test_a_value_the_sentence_does_not_say_is_refused(sentence, copied, args, why):
+    out = planned(sentence, copied, **args)
+    assert any(why in reason for reason in out.reasons), out.reasons
+
+
+def test_what_the_damages_own_reader_refuses_is_said_in_its_words_and_not_planned_again():
+    def refuses(part, setup, damaged=None):
+        return checker(part, setup) if damaged is None else {**checker(part, setup), "damaged": {"state": "refused", "problem": "W1 is curved, and damage is worked on a flat wall only for now"}}
+
+    out = planned("a 24 mm hole in the middle: what does it still carry", {"damage": "24 mm", "at": "in the middle"}, check=refuses)
+    assert out.final and out.said == "W1 is curved, and damage is worked on a flat wall only for now." and not out.steps
+
+
+def test_the_reader_is_given_the_setup_the_plan_leaves_and_what_the_page_will_send():
+    given = []
+
+    def seen(part, setup, damaged=None):
+        given.append((setup, damaged))
+        return checker(part, setup, damaged)
+
+    out = planned("a 24 mm hole in the middle: what does it still carry", {"damage": "24 mm", "at": "in the middle"}, check=seen)
+    assert given[-1] == (SETUP, request(out))
+
+
+def test_a_setup_not_ready_is_asked_back_in_the_checks_words():
+    out = planned("a 24 mm hole in the middle: what does it still carry", {"damage": "24 mm", "at": "in the middle"}, setup={**SETUP, "loads": []})
+    assert out.question.startswith("The setup is not ready to work the damaged part: ") and out.question.endswith("What should be added first?")
+
+
+def test_one_run_a_plan_and_no_answer_of_another_result():
+    ask = "a 24 mm hole in the middle: what does it still carry; solve it; how far does the end move"
+    copied = {"damage": "24 mm", "at": "in the middle"}
+    assert any("in one run" in reason for reason in planned(ask, copied, step("solve", "solve it")).reasons)
+    assert any("another result is read from a solve of its own" in reason
+               for reason in planned(ask, copied, step("answer", "how far does the end move", question="How far does the end move?")).reasons)
+
+
+def test_a_library_material_that_lacks_strengths_is_asked_for_them():
+    partial = next(m for m in pp.ply_materials() if pp.library_partial(m) is not None and pp.ply_materials()[m]["ply_mm"])
+    name = pp.ply_materials()[partial]["name"]
+    ask = f"Lay it up with {name} [0/90]2s. A 24 mm hole in the middle: what does it still carry with a step patch"
+    offer = pp.read_offer(part_map(PANEL), SETUP)
+    out = pp.check_part_plan(plan(step("layup", f"Lay it up with {name} [0/90]2s", walls=["all"], material=partial, layup="[0/90]2s"),
+                                  step("damage", "A 24 mm hole in the middle", walls=["W1"], quantities=said(damage="24 mm", at="in the middle")),
+                                  service="repair"), ask, offer, checker)
+    assert not out.reasons and "strength" in out.question
+
+
+def test_the_view_shows_the_damaged_part_the_page_holds_and_one_that_is_not_a_run_is_refused():
+    offer = pp.read_offer(part_map(PANEL), SETUP, HELD)
+    assert pp.part_view("use 8 steps", offer)["damaged"] == HELD
+    assert "damaged" not in pp.part_view("use 8 steps", pp.read_offer(part_map(PANEL), SETUP))
+    for wrong in ({}, {"damage": {}}, {**HELD, "damage": {**HELD["damage"], "at_mm": [1, 2]}}, {**HELD, "patch": 3}, "x"):
+        with pytest.raises(dp.DamagedHeldRefused):
+            pp.read_offer(part_map(PANEL), SETUP, wrong)

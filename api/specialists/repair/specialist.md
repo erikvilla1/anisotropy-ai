@@ -73,7 +73,7 @@ asks for the damage's and suggests the patch's. When the sentence only changes a
 plan the damage step alone with that value. Plan no answer after it for a load, what fails first, the patch or
 the adhesive: the step's own answer gives them.
 
-When the sentence asks for the repair step, plan its answers after it.
+After a repair step, plan its answers.
 
 Name the one wall the damage is in, by the id the sentence's words name; copy into quantities each value of
 the repair the sentence writes, by what it is, exactly as written with its unit, and leave out any it does not

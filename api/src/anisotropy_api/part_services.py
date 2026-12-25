@@ -60,13 +60,10 @@ SERVICES: tuple[Service, ...] = (
         name="Repair",
         answers="How a stepped repair of damage in one wall of the part works by hand at the wall's own load there: the wall's largest "
                 "in-plane load at the repair from one static solve of the part as set up, and the load at which the repair's adhesive "
-                "leaves its elastic range, beside it. Not the repair's strength: the adhesive yields before it fails. And what a damaged "
-                "part still carries: the part solved undamaged, damaged and with a step patch the software suggests, the loads side by side.",
-        gives="the wall's largest in-plane load at a repair and the adhesive's elastic limit load there, worked by hand, and the load a "
-              "damaged part still carries with and without a step patch",
+                "leaves its elastic range, beside it. Not the repair's strength: the adhesive yields before it fails.",
+        gives="the wall's largest in-plane load at a repair and the adhesive's elastic limit load there, worked by hand",
         needs=("the static check's setup", "the wall the damage is in, where it is and its diameter",
-               "the repair's steps and each step's length", "the adhesive's shear modulus, thickness and shear strength",
-               "for what a damaged part still carries, only where the damage is, how wide and how deep"),
+               "the repair's steps and each step's length", "the adhesive's shear modulus, thickness and shear strength"),
         available=True,
     ),
 )

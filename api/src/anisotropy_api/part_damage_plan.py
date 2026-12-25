@@ -32,7 +32,7 @@ from typing import Any
 from . import part_planner as pp
 from .planner import shown
 from .planner_kinds import _count
-from .proposals import _BOTTOM_FIRST, _TOP_FIRST, _plain, _squash, _written
+from .proposals import _plain, _squash, _written
 from .setup_tools import LAYUP_WRITTEN
 from .setup_tools import measures as _measures
 
@@ -77,6 +77,7 @@ FROM = re.compile(rf"{_N}{_U}\s*(?:in\s+)?(?:(?:away|up|down|along|across|inboar
 TWO = {axis: re.compile(rf"(?<![a-z0-9]){axis}\s*=\s*([-+]?(?:\d+(?:\.\d*)?|\.\d+)){_U}") for axis in "xyz"}
 TOP = re.compile(r"\b(?:top|upper)\s+(?:side|face|surface|skin|plies|ply|\w+\s+plies)\b|\bfrom\s+(?:the\s+top|above)\b|\bon\s+(?:the\s+)?top\b")
 BOTTOM = re.compile(r"\b(?:bottom|lower|under)\s*(?:side|face|surface|skin|plies|ply|\w+\s+plies)\b|\bfrom\s+(?:the\s+bottom|below|underneath)\b")
+LISTED_FROM = re.compile(r"\b(?:listed|written|read|given|stacked|counted|laid\s+up|starting|layup|stack)\s+(?:\w+\s+)?from\s+(?:the\s+)?(?:top|bottom)(?:\s+(?:down|up|ply|to\s+(?:the\s+)?(?:top|bottom)))?")
 NO_PATCH = re.compile(r"\b(?:no|without\s+(?:a|any|the)?|not|don't|do\s+not)\s*(?:\w+\s+){0,2}(?:patch|repair)\w*\b|\bunrepaired\b|\bas\s+(?:it\s+)?is\b")
 A_PATCH = re.compile(r"\b(?:patch|repair)\w*\b")
 AGAIN = re.compile(r"\b(?:your|the\s+software'?s|the\s+suggested)\s+(?:own\s+)?(?:suggest\w*|choice|values?|patch|sizes?)\b|\bsuggest\w*\s+(?:it|them|the\s+(?:patch|steps?|sizes?))\b|"
@@ -90,7 +91,7 @@ ANSWERED = re.compile(r"\b(?:carr\w*|loads?|strengths?|strong\w*|hold\w*|take|wi
 CARRIES_ASKED = re.compile(r"\bhow\s+much\b[^.?!;]*\b(?:carr\w*|take|hold|withstand|bear|support|left|lost|loses?)\b|\bwhat\s+(?:\w+\s+){0,3}(?:load|force|pull|tension|compression|pressure)\b|"
                            r"\b(?:load|strength|capacity)\s+(?:it|the\s+\w+|this(?:\s+\w+)?)\s+(?:can\s+)?(?:still\s+)?(?:carr\w*|has|take\w*|hold\w*)\b|\bstill\s+(?:carr\w*|take|hold)\b|"
                            r"\b(?:remaining|residual)\s+(?:strength|load|capacity)\b")
-ASKS = {"wall": "the wall the damage is in", "damage": "how wide the damage is, with its unit",
+ASKS = {"wall": "the wall the damage is in", "damage": "how wide the damage is (with its unit)",
         "at": "where its middle is (a point x and y with its unit, the wall's middle, or how far it is from two edges)",
         "depth": "how deep it goes (right through, or how many plies from which side)", "side": "which side it is on"}
 BASIS = ("The load each carries is where its first fibres break or it buckles, worked from the part's own finite element model. "
@@ -319,14 +320,14 @@ def _place(args: dict[str, Any], given: dict[str, str], text: str, offer: pp.Off
         if hole is None or len(holes) > 1 or hole.centre_mm is None:
             out.reasons.append(f"{holes[0]} is no hole of {wall.id} with a centre: the damage is at one hole of its own wall")
             return
-        out.at, out.at_words = list(hole.centre_mm), f"hole {hole.id} ({_point_words(list(hole.centre_mm))})"
+        out.at, out.at_words = list(hole.centre_mm), f"at hole {hole.id} ({_point_words(list(hole.centre_mm))})"
         if out.diameter is None and "damage" not in given and hole.shape == "round" and hole.length_mm > 0:  # as wide as the hole it is
             across = hole.length_mm / math.pi
             out.diameter, out.diameter_words = Decimal(repr(round(across, 6))), f"{pp._mm(across)} mm"
         return
     point = pp.read_point(words or text)
     if point.mm is not None:
-        out.at, out.at_words = [float(v) for v in point.mm], point.words
+        out.at, out.at_words = [float(v) for v in point.mm], f"at {point.words}"
         return
     two = {k: m for k, axis in enumerate("xyz") if (m := TWO[axis].search(words or text)) is not None}
     if len(two) == 2:
@@ -336,18 +337,18 @@ def _place(args: dict[str, Any], given: dict[str, str], text: str, offer: pp.Off
             out.asks.append("at")
             return
         named = ", ".join(f"{'xyz'[k]} = {_written(number)} {unit}" for k, (number, unit) in numbers.items())
-        out.at, out.at_words = found, named if all(unit == "mm" for _, unit in numbers.values()) else f"{named} ({_point_words(found)})"
+        out.at, out.at_words = found, f"at {named}" + ("" if all(unit == "mm" for _, unit in numbers.values()) else f" ({_point_words(found)})")
         return
     if copied is not None and _by_distances(args, text, copied, offer, wall, out):
         return
     if copied is not None and MIDDLE.search(words):
         middle, said = middle_of(next(w for w in offer.part_map["walls"] if w.get("id") == wall.id))
         if middle is not None:
-            out.at, out.at_words = middle, f"{said} ({_point_words(middle)})"
+            out.at, out.at_words = middle, f"at {said} ({_point_words(middle)})"
             return
     if copied is None and before is not None and before["damage"]["wall"] == out.wall:
         out.at = [float(v) for v in before["damage"]["at_mm"]]
-        out.at_words, out.kept = _point_words(out.at), True
+        out.at_words, out.kept = f"at {_point_words(out.at)}", True
         return
     out.asks.append("at")
 
@@ -360,9 +361,8 @@ def _side(args: dict[str, Any], text: str, offer: pp.Offer, out: DamageRead) -> 
     if wall.normal is not None and abs(wall.normal[2]) > 0.5:
         up = "side_a" if wall.normal[2] > 0 else "side_b"
         down = "side_b" if up == "side_a" else "side_a"
-        layups = _TOP_FIRST.search(text) or _BOTTOM_FIRST.search(text)  # "listed from the top down" says a layup's order, not a side
-        if not layups:
-            sides |= ({up} if TOP.search(text) else set()) | ({down} if BOTTOM.search(text) else set())
+        words = LISTED_FROM.sub(" ", text)  # "listed from the top down" says a layup's order, not a side
+        sides |= ({up} if TOP.search(words) else set()) | ({down} if BOTTOM.search(words) else set())
     given = args.get("side")
     if len(sides) > 1:
         out.asks.append("side")
@@ -423,7 +423,7 @@ def _depth(given: dict[str, str], text: str, before: dict[str, Any] | None, out:
                            f"{out.depth.get('plies')} {'ply' if out.depth.get('plies') == 1 else 'plies'} deep")
         out.kept = True
         return
-    if out.at_words.startswith("hole ") or HOLE.search(text):
+    if out.at_words.startswith("at hole ") or HOLE.search(text):
         out.depth, out.depth_words = "through", "right through the wall"
         return
     out.asks.append("depth")
@@ -437,6 +437,10 @@ def _counted(what: str, pattern: re.Pattern, given: dict[str, str], text: str, s
         return None
     copied = given.get(what)
     if copied is not None and not said:
+        words = _plain(copied)
+        if not re.search(r"\bsteps?\b", words) or (re.search(r"\b(?:ply|plies|layers?)\b", words) is None) != (what == "steps"):
+            out.reasons.append(f"nothing in the sentence says {shown(copied, 'that')} is {WORDS[what]}")
+            return None
         count, reason = _count(copied, sentence, WORDS[what].removeprefix("the "))
         if reason:
             out.reasons.append(reason)
@@ -466,7 +470,7 @@ def _patch(given: dict[str, str], text: str, sentence: str, before: dict[str, An
         if steps is None:
             held_patch.pop("steps", None)
     if width is not None:
-        stated["across_mm"], out.patch_words["across_mm"] = float(width), f"{width_words} across its widest cut"
+        stated["across_mm"], out.patch_words["across_mm"] = float(width), f"{width_words} across at its widest cut"
         held_patch.pop("step_length_mm", None)
     if length is not None:
         stated["step_length_mm"], out.patch_words["step_length_mm"] = float(length), f"steps {length_words} long"
@@ -588,6 +592,9 @@ def _plies_deep(read: DamageRead, setup: dict[str, Any], offer: pp.Offer) -> Non
             chosen = "" if side else ", the software's choice as the sentence names no side"
             read.side_words = f" from {_face(side or 'side_a', read, offer)}{chosen}"
             read.patch.pop("cut_from", None)  # a partial damage is cut from its own side
+            for key in ("steps", "plies_per_step"):  # kept from a deeper damage: suggested again, as no step is cut in plies that are sound
+                if key not in read.patch_words and read.patch.get(key, 0) > read.depth["plies"]:
+                    read.patch.pop(key)
 
 
 def question(read: DamageRead, offer: pp.Offer) -> str | None:
@@ -621,11 +628,12 @@ def line(read: DamageRead, sentence: str, offer: pp.Offer) -> str:
     """The step's line, short first: the damage as read, then what is worked, the patch's stated values and the ones left to the
     software, and what the run rests on."""
     wall = pp._walls_words([read.wall], sentence, offer)
-    lead = f"Damage in {wall}: {read.diameter_words} across, {read.depth_words}{read.side_words}, its middle at {read.at_words}."
+    lead = f"Damage in {wall}: {read.diameter_words} across, {read.depth_words}{read.side_words}, centred {read.at_words}."
     if not read.repaired:
         return f"{lead} Work the load the part carries undamaged and with the damage, with no patch. {BASIS.split(' Not the ')[0]}"
     words, patch = read.patch_words, read.patch
     said = [words[key] for key in ("steps", "plies_per_step", "step_length_mm", "across_mm", "adhesive", "cover") if key in words]
+    said += [f"cut from {_face(patch['cut_from'], read, offer)}"] if read.side is not None and "cut_from" in patch else []
     kept = []
     if "steps" in patch and "steps" not in words:
         kept.append(f"{patch['steps']} steps")
@@ -634,16 +642,17 @@ def line(read: DamageRead, sentence: str, offer: pp.Offer) -> str:
     if "step_length_mm" in patch and "step_length_mm" not in words:
         kept.append(f"steps {pp._mm(patch['step_length_mm'])} mm long")
     if "across_mm" in patch and "across_mm" not in words:
-        kept.append(f"{pp._mm(patch['across_mm'])} mm across")
+        kept.append(f"{pp._mm(patch['across_mm'])} mm across at its widest cut")
     if "adhesive" in patch and "adhesive" not in words:
         kept.append(f"its adhesive{' ' + str(patch['adhesive']['name']) if isinstance(patch['adhesive'], dict) and patch['adhesive'].get('name') else ''}")
     if "cover" in patch and "cover" not in words:
         kept.append("its cover plies")
-    cut = f", cut from {_face(patch['cut_from'], read, offer)}" if "cut_from" in patch else ""
+    if "cut_from" in patch and read.side is None:
+        kept.append(f"cut from {_face(patch['cut_from'], read, offer)}")
     left = [name for name, there in (("the number of steps", "steps" in patch or "plies_per_step" in patch),
                                      ("their length", "step_length_mm" in patch or "across_mm" in patch),
                                      ("the adhesive", "adhesive" in patch)) if not there]
-    stated = f" with {pp._listed(said)}" if said else ""
-    before = f"; kept from before: {pp._listed(kept)}" if kept else ""
+    inside = "; ".join([", ".join(said)] * bool(said) + [f"kept from before: {', '.join(kept)}"] * bool(kept))
+    stated = f" ({inside})" if inside else ""
     suggested = f" The software suggests {pp._listed(left)} from the load at the damage and says why." if left else ""
-    return (f"{lead} Work the load the part carries undamaged, with the damage, and with a step patch{stated}{cut}{before}.{suggested} {BASIS}")
+    return (f"{lead} Work the load the part carries undamaged, with the damage, and with a step patch{stated}.{suggested} {BASIS}")
