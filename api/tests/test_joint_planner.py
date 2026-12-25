@@ -508,6 +508,35 @@ def test_a_sentence_that_says_doubler_is_never_worked_as_a_lap_without_saying_so
     assert wrong.reasons == ["step 1: doubler is load_out or none, with no unit, not 'the strip': the doubler is stated as the load-out adherend"]
 
 
+BUILT_UP = ("A 3 mm steel sheet, 200 GPa, carries a bonded glass patch, 45 GPa: 10 plies of 0.25 mm in 5 steps of 2 plies each, every step 16 mm long. The adhesive is 0.2 mm thick, G = 800 MPa, 30 MPa in "
+            "shear. What load does the adhesive stay elastic to?")
+
+
+def built_up(ask: str = BUILT_UP, *more: dict):
+    stated = [*more, said("doubler", "load_out"), said("adherends.load_in.modulus", "200", "GPa"), said("adherends.load_out.modulus", "45", "GPa"), said("adherends.load_out.ply_thickness", "0.25", "mm"),
+              said("adherends.load_out.plies_per_step", "2"), said("steps.count", "5"), said("steps.all.length", "16", "mm"), said("steps.all.load_in_thickness", "3", "mm"), said("adhesives.1.thickness", "0.2", "mm"),
+              said("adhesives.1.shear_modulus", "800", "MPa"), said("adhesives.1.shear_strength", "30", "MPa")]
+    asked = "What load does the adhesive stay elastic to?"
+    return checked(plan(step("describe", ask.split(" What")[0], stated=stated, whole=True), step("answer", asked, question=asked, asks="limit")), ask, {})
+
+
+def test_a_patch_built_up_by_plies_in_each_step_is_a_lap_from_its_tip_though_its_plan_says_doubler():
+    out = built_up()
+    assert out.ok, out.reasons
+    table = describe_joint(None, out.steps[0]["change"]["stated"], True)
+    assert "doubler" not in table and [one["load_out_thickness"] for one in table["steps"]] == [0.5, 1.0, 1.5, 2.0, 2.5]
+    assert out.steps[0]["line"].endswith("; the load-out adherend is built up from its tip and takes the whole load over"), "and the step says so"
+    # one the sentence itself calls a doubler has two tips, and is asked for by its steps
+    told = built_up(BUILT_UP.replace("a bonded glass patch", "a bonded glass doubler"))
+    assert "takes the whole load over: a lap, with no doubler stated" in " ".join(told.reasons)
+
+
+def test_a_joint_in_millimetres_whose_plan_names_si_is_answered_in_newtons_a_millimetre():
+    units = lambda out: describe_joint(None, out.steps[0]["change"]["stated"], True)["units"]
+    assert units(built_up(BUILT_UP, said("units", "SI"))) == "mm-MPa"
+    assert units(built_up(BUILT_UP.replace(" What", " Work in SI units. What"), said("units", "SI"))) == "SI", "asked for, it is kept"
+
+
 def test_what_a_doubler_leaves_out_is_asked_for_by_the_doubler_and_the_part_under_it():
     out = on_the_skin([entry for entry in ON_THE_SKIN if entry["path"] not in ("steps.1.length", "adherends.load_in.modulus")])
     assert out.asking == "What are the modulus of the adherend that runs on under the doubler and the doubler's length?"
@@ -761,6 +790,46 @@ def test_joints_side_by_side_take_every_part_that_asks_for_what_they_show():
     for part in ("(d) Find the load each lap fails at with an overlap of 44 mm.", "(d) Find the load each lap fails at if the paste is made softer.", "(d) Find the peel stress at the ends of each lap.",
                  "(d) Find a formula for the shear stress in each lap.", "(d) Plot the shear stress in each lap at failure."):
         assert "leaves out words that ask for a step" in " ".join(lettered("\n" + part).reasons), part
+
+
+GROWN = ("A 2 mm steel skin, 200 GPa, is cracked right through and gets a bonded steel patch of 0.4 mm plies, 200 GPa, in 3 steps of 1 ply each: 15 mm, 15 mm and 40 mm long. The adhesive is 0.2 mm thick, G = 800 MPa, 32 MPa in "
+         "shear, and is linear to failure. The skin breaks at 420 MPa and the patch at 390 MPa. The load is 180 N/mm.\n"
+         "(a) Analyze half of the joint by symmetry (0 < x < 70 mm) and solve for the unknown loads. Plot the load in the patch.\n(b) Solve by hand. What load does the joint fail at, and what is the failure mode?\n"
+         "(c) Work it with a 4th ply too, a step of 15 mm more at the tip.")
+GROWN_STATED = [said("adherends.load_in.modulus", "200", "GPa"), said("adherends.load_out.modulus", "200", "GPa"), said("adherends.load_in.tension_strength", "420", "MPa"), said("adherends.load_out.tension_strength", "390", "MPa"),
+                said("adherends.load_out.ply_thickness", "0.4", "mm"), said("adherends.load_out.plies_per_step", "1"), said("steps.count", "3"), said("steps.1.length", "15", "mm"), said("steps.2.length", "15", "mm"),
+                said("steps.3.length", "40", "mm"), said("steps.all.load_in_thickness", "2", "mm"), said("adhesives.1.thickness", "0.2", "mm"), said("adhesives.1.shear_modulus", "800", "MPa"),
+                said("adhesives.1.shear_strength", "32", "MPa"), said("adhesives.1.plastic_strain", "0"), said("applied.load", "180", "N/mm")]
+MORE = [said("steps.count", "4"), said("steps.1.length", "15", "mm"), said("steps.2.length", "15", "mm"), said("steps.3.length", "15", "mm"), said("steps.4.length", "40", "mm"), said("steps.all.load_in_thickness", "2", "mm")]
+
+
+def grown(*asks: str, ask: str = GROWN):
+    quotes = {"forces": "Plot the load in the patch", "breaks": "What load does the joint fail at", "limit": "What load does the joint fail at"}
+    return checked(plan(step("describe", ask.split("\n")[0], stated=GROWN_STATED, whole=True), *(step("answer", quotes[one], question=quotes[one] + "?", asks=one) for one in asks),
+                        step("cases", "Work it with a 4th ply too", question="What does a 4th ply change?", asks="stations", cases=[{"name": None, "stated": []}, {"name": "4th ply", "stated": MORE}])), ask, {})
+
+
+def test_how_a_problem_is_solved_its_unknowns_and_which_part_fails_first_are_in_the_answers_beside_them():
+    out = grown("forces", "breaks")
+    assert out.ok and not out.unread, out.reasons or out.unread
+    # an answer on the adhesive alone does not say which part fails first, and half a joint of other values is another joint
+    assert "what is the failure mode" in " ".join(grown("forces", "limit").reasons)
+    other = grown("forces", "breaks", ask=GROWN.replace("Analyze half of the joint by symmetry", "Analyze half of the joint by symmetry with a 5 mm skin"))
+    assert "5 mm skin" in " ".join(other.reasons)
+
+
+def test_the_unknowns_no_step_solves_for_are_named_and_cost_no_answer_beside_them(monkeypatch):
+    ask = PARTS_ASK.split(" (b)")[0].replace("What is the largest", "Solve for the unknown end loads. What is the largest")
+    raw = plan(step("describe", ask.split(" The pull")[0], stated=LAP, whole=True), PEAK_ASKED)
+    made = planned(monkeypatch, raw, raw, ask=ask)
+    assert made.state == "proposed" and [u["quote"] for u in made.unread] == ["Solve for the unknown end loads"], made.reason
+
+
+def test_a_case_with_a_step_more_gains_its_plies_as_the_patch_described_does():
+    out = grown("forces", "breaks")
+    case = out.steps[-1]["change"]["cases"][1]
+    table = describe_joint(jp.described({}, out.steps), case["stated"], False)
+    assert [one["load_out_thickness"] for one in table["steps"]] == [0.4, 0.8, 1.2, 1.6]
 
 
 def test_joints_side_by_side_are_drawn_at_one_load_and_a_part_that_names_another_is_its_own():

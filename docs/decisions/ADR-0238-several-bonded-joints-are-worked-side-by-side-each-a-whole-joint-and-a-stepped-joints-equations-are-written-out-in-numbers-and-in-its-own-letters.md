@@ -80,3 +80,19 @@ A bond that breaks before an adherend: what the adherend would take:
 - **Where it starts.** A statement with values that names the shear lag model, Volkersen, Hart-Smith or its two adherends is a bonded joint, though it repairs something: the exception to "a repair's words win" ([ADR-0184](ADR-0184-a-bonded-joint-is-an-analysis-of-its-own-worked-by-hand-on-the-stepped-laps-shear-lag-model-two-adherends-of-any-material-steps-of-their-own-and-each-adhesive-answered.md) amendment 13). A repair to be drawn or designed is a repair as before.
 
 **Evidence.** `api/tests/test_joint_planner.py`, `tests/joint-cases.test.ts` and `tests/joint-chat.test.ts`, with values made up for them. The plans the real model had written stand on its first try under these rules, with nothing said to be missing that the answer holds. Two questions of our own were added to the banks, and the one asked of the model was first planned by hand through these rules. Over every text of the question banks and of our own collection, one statement changed where it starts, the patch this was written for. The real model has not been asked again yet.
+
+## Amendment 2, 2026-12-25 (right plans that were still refused)
+
+**Context.** Two real-model checks of the merged version. The joint bank: 18 of 19 plans were right; one stated a patch of so many plies in each step as a doubler, which the engine refuses, because a doubler has two tips, and the engineer was left with no answer. Two problems in lettered parts: both plans had every part and both were refused once more, one of them for good, over "solve for the unknown loads", "analyze half of the joint by symmetry", "solve numerically" and "what is the failure mode", all of which their answers hold. A joint in millimetres and MPa, planned in SI, came back in N/m.
+
+**Options.** (1) More words in the planner's instructions: rejected, as in amendment 1. (2) Take what the model writes for what it means where only one meaning can be worked (chosen).
+
+**Decision.**
+
+- **How a problem is to be solved** (numerically, by hand, by symmetry, half of the joint) asks nothing beside the part's own asks. Unknowns are taken by the part's equations or loads, and the failure mode by the answer on what breaks first. Values no step works with still make a part of its own.
+- **"Solve for ..."** in a problem worked by hand asks what the result says. Left out on the second try, it is named beside the answers and costs none of them ([ADR-0144](ADR-0144-one-planner-in-the-api-turns-an-engineers-sentence-into-a-plan-of-typed-tool-steps-the-server-checks-it-and-one-approval-applies-it-and-starts-the-run.md) amendment 33). Of a plate it may still ask for the run itself.
+- **A case with more steps or more plies in all** gains its plies in each step as the description's patch does.
+- **A patch that gains its plies step by step**, from a sentence that never says doubler, is built up from its tip, and its step says that it takes the whole load over. One the sentence calls a doubler is still refused, and the refusal says what the plies in each step mean.
+- **Millimetres are answered in N/mm** where neither the sentence nor the joint on the page names SI or a load per metre.
+
+**Evidence.** `api/tests/test_joint_planner.py`, with values made up for it. The plans of both checks, read again under these rules, stand on the first try.

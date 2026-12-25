@@ -1557,7 +1557,8 @@ def describe_joint(data: dict | None, entries: list[dict], whole: bool = False) 
             raise ValueError(f"{_where(table, index, key)} is stated once: whole, or by half of it")
         stated.setdefault((table, index), {})[key] = value
     if out.get("doubler") and tapered["plies_per_step"]:
-        raise ValueError("A doubler's thickness is stated for each of its steps, from one tip to the other: a number of plies more in each step is a lap's, from one tip")
+        raise ValueError("A doubler's thickness is stated for each of its steps, from one tip to the other. An adherend that takes a number of plies more in each step "
+                         "is built up from its tip to its full thickness and takes the whole load over: a lap, with no doubler stated")
     _taper(tapered["plies_per_step"], tapered["plies"], ply, stated, len(out["steps"]))
     if ends:
         lengths, offset = _lengths(ends, (out.get("axis") or {}).get("from", "load_in"), stated, len(out["steps"]),
