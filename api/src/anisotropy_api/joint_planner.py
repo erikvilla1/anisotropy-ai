@@ -820,19 +820,28 @@ def _cases_line(change: dict[str, Any], joint: dict[str, Any]) -> str:
 
 def _plies_carried(cases: list[dict[str, Any]], described: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """The cases with the plies their description states, which the joint keeps as thicknesses and a sentence says once: the ply's thickness, for a case
-    counted in the same plies ("the same with five plies"), and the plies gained in each step, for one with more steps or more plies in all."""
+    counted in the same plies ("the same with five plies"), and the plies gained in each step, for one with more steps or more plies in all; or those
+    in all as the one step's, for one with no steps left."""
     held = {entry["path"]: entry for entry in described if entry["path"].endswith((".ply_thickness", ".plies_per_step"))}
+    for side in ("load_in", "load_out"):  # plies counted step by step, as many more in each: 1, 2 and 3, or 2, 4 and 6
+        plies = {int(stated_path(entry["path"])[1]): entry["value"] for entry in described if re.fullmatch(rf"steps\.\d+\.{side}_plies", entry["path"])}
+        if len(plies) > 1 and all(plies.get(n) == n * plies.get(1, 0) for n in range(1, len(plies) + 1)):
+            held.setdefault(f"adherends.{side}.plies_per_step", {"path": f"adherends.{side}.plies_per_step", "value": plies[1], "unit": None})
     out = []
     for case in cases:
         paths = {entry["path"] for entry in case["stated"]}
-        carried = []
+        carried, one = [], any(entry["path"] == "steps.count" and entry["value"] == 1 for entry in case["stated"])
         for side in ("load_in", "load_out"):
             at, steps = f"adherends.{side}.", [path for path in paths if path.startswith("steps.")]
             counted = any(path.endswith(f".{side}_plies") for path in steps)
             thick = any(path.endswith((f".{side}_thickness", f".{side}_half_thickness")) for path in steps)
             grows = not counted and not thick and bool({f"{at}plies", "steps.count"} & paths) and f"{at}plies_per_step" in held | dict.fromkeys(paths)
-            carried += [*([f"{at}ply_thickness"] if counted or grows else []), *([f"{at}plies_per_step"] if grows else [])]
-        out.append(case | {"stated": [*(held[path] for path in carried if path in held and path not in paths), *case["stated"]]})
+            gained = held.get(f"{at}plies_per_step")
+            if one:  # nothing is gained with no steps left: the plies in all are that step's, and with none stated it is the joint's own at its thickest
+                gained = next((entry | {"path": f"{at}plies_per_step"} for entry in case["stated"] if entry["path"] == f"{at}plies"), None)
+                grows = grows and gained is not None
+            carried += [*([held.get(f"{at}ply_thickness")] if counted or grows else []), *([gained] if grows else [])]
+        out.append(case | {"stated": [*(entry for entry in carried if entry and entry["path"] not in paths), *case["stated"]]})
     return out
 
 

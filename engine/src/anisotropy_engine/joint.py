@@ -1445,7 +1445,8 @@ def describe_joint(data: dict | None, entries: list[dict], whole: bool = False) 
     A step's thickness may be stated as a number of plies, with the adherend's ply thickness: it is multiplied out here, and the
     table keeps the thickness. A row stated whole (an adherend's modulus, a step's length and both thicknesses, an adhesive's shear modulus and thickness) replaces
     the row it falls on, so nothing of the row before is left beside it; a value on its own changes its row. A step or adhesive past the
-    last adds a row. "all" is every row there is or that is stated by number; with none, it is the one adhesive, and of steps their number is
+    last adds a row, and a step added with one adherend's thickness keeps the other's where that is the same in every step before; steps cut to one are
+    the joint with no steps, as long and as thick as it is in all. "all" is every row there is or that is stated by number; with none, it is the one adhesive, and of steps their number is
     asked for. The table is read as `joint_from_dict` reads it, so a value still missing is refused in words, with every value
     that is missing named (`MissingValues`)."""
     if not isinstance(entries, list) or not entries:
@@ -1487,7 +1488,7 @@ def describe_joint(data: dict | None, entries: list[dict], whole: bool = False) 
             if count > limit:
                 raise ValueError(f"A joint has at most {limit} {table}, got {count}")
             rows = out[table]
-            out[table] = rows[:count] + [{} for _ in range(count - len(rows))]
+            out[table] = [_unstepped(rows)] if table == "steps" and count == 1 < len(rows) else rows[:count] + [{} for _ in range(count - len(rows))]
     ply = {index: _value(entry, "length", units, _where(table, index, key)) for (table, index, key), entry in read if key == "ply_thickness"}
     laid = {index for (table, index, key), _ in read if table == "adherends" and key in PLY_KEYS and key != "ply_thickness"}  # adherends stated by their plies
     for side, row in out["adherends"].items():  # an adherend that has its plies keeps their thickness, and counts in it
@@ -1595,6 +1596,7 @@ def describe_joint(data: dict | None, entries: list[dict], whole: bool = False) 
                 rows.append({})
             row = dict(values) if _WHOLE[table] <= set(values) and index != "all" else {**rows[k - 1], **values}
             rows[k - 1] = _strained_row(row, k, units) if table == "adhesives" else row
+    _even_thickness(out["steps"], 0 if whole else len(held.get("steps") or []))
     _thick_as_plies(out)
     if uncounted:
         raise MissingValues("Every step is stated alike, and not how many there are", ["the number of steps", *joint_missing(out)], out)
@@ -1606,6 +1608,29 @@ def describe_joint(data: dict | None, entries: list[dict], whole: bool = False) 
             raise MissingValues(str(exc), missing, out) from exc
         raise
     return out
+
+
+def _unstepped(steps: list[dict]) -> dict:
+    """The one step a stepped joint has once it is said to have no steps (ADR-0238 amendment 3): as long as all of them, and each adherend as thick as where it is
+    thickest, with what that step states of it. The first step alone would leave the load-out adherend at its thinnest."""
+    row = {} if any("length" not in step for step in steps) else {"length": _tidy(sum(step["length"] for step in steps))}
+    for side, ends in (("load_in", steps), ("load_out", steps[::-1])):  # each is whole at its own end, where the others are alike
+        full = max(ends, key=lambda step: step.get(f"{side}_thickness") or 0)
+        row |= {key: value for key, value in full.items() if key.startswith(side)}
+    return row
+
+
+def _even_thickness(steps: list[dict], before: int) -> None:
+    """A step added to the `before` a joint had, stated with one adherend's thickness only: the other keeps the thickness it has in every step before
+    (ADR-0238 amendment 3), as a skin under a patch that gets one more ply. One that differs from step to step, or has a layup or a modulus of its own in one,
+    is asked for as before, and so are both where neither is stated."""
+    for row in steps[before:] if before else ():
+        for side, other in (("load_in", "load_out"), ("load_out", "load_in")):
+            key, found = f"{side}_thickness", [step.get(f"{side}_thickness") for step in steps[:before]]
+            own = {f"{side}_layup", f"{side}_modulus"}
+            if key not in row and f"{other}_thickness" in row and found[0] is not None and len(set(found)) == 1 and not own & set().union(row, *steps[:before]):
+                row[key] = found[0]
+                break
 
 
 def _plies_or_plate(row: dict, values: dict) -> dict:
@@ -1864,7 +1889,7 @@ def described_words(table: dict, entries: list[dict]) -> list[str]:
                      "length": "{} long", "thickness": "{} thick", "load_in_thickness": "load-in {}", "load_out_thickness": "load-out {}",
                      "load_in_modulus": "load-in modulus {}", "load_out_modulus": "load-out modulus {}", "shear_modulus": "in-plane shear modulus {}" if name == "adherends" else "shear modulus {}",
                      "shear_strength": "shear strength {}", "tension_strength": "tension strength {}", "compression_strength": "compression strength {}", "modulus": "{}", "name": "{}"}[shown]
-            part = words.format(said(row[shown], _keys(name)[shown], entry if shown == key else None)) + (f" ({entry['value']} plies)" if shown != key else "")
+            part = words.format(said(row[shown], _keys(name)[shown], entry if shown == key else None)) + (f" ({entry['value']:g} {'ply' if entry['value'] == 1 else 'plies'})" if shown != key else "")
             rows.setdefault((name, index), []).append(part)
     out = []
     # a doubler's joint is said in its own names (amendment 40): the doubler, and the adherend that runs on under it

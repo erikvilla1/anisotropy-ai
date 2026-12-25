@@ -5,7 +5,7 @@ import math
 
 import pytest
 
-from anisotropy_engine.joint import joint_from_dict, joint_report
+from anisotropy_engine.joint import describe_joint, joint_from_dict, joint_report
 from anisotropy_engine.joint_cases import MAX_CASES, joint_cases
 
 STEPPED = {"units": "mm-MPa", "adherends": {"load_in": {"name": "titanium lug", "modulus": 110000}, "load_out": {"name": "carbon skin", "modulus": 62000}},
@@ -65,6 +65,31 @@ def test_with_no_load_stated_each_case_is_at_its_own_elastic_limit_and_says_wher
 def test_one_case_alone_is_set_beside_the_joint_itself():
     found = joint_cases(STEPPED, [{"name": "thicker film", "stated": [state("adhesives.1.thickness", 0.012, "in")]}])
     assert [case["name"] for case in found["cases"]] == [None, "thicker film"] and found["cases"][1]["joint"]["adhesives"][0]["thickness"] == pytest.approx(0.3048)
+
+
+def test_a_case_with_one_ply_step_more_keeps_the_skin_and_says_only_what_differs():
+    """A patch of 0.4 mm plies on a 2 mm skin, one more in each step; then the same with a step more, every step said again and the skin not (ADR-0238 amendment 3)."""
+    ply = [state("adherends.load_out.ply_thickness", 0.4, "mm")]
+    patch = {"units": "mm-MPa", "adherends": {"load_in": {"modulus": 200000}, "load_out": {"modulus": 200000}}, "adhesives": [{"shear_modulus": 800, "thickness": 0.2, "shear_strength": 32}],
+             "steps": [{"length": length, "load_in_thickness": 2, "load_out_thickness": 0.4 * plies} for length, plies in ((15, 1), (15, 2), (40, 3))], "applied": {"load": 180}}
+    patch = describe_joint(patch, [*ply, *(state(f"steps.{n}.load_out_plies", n) for n in (1, 2, 3))])
+    lengths = (15, 15, 15, 40)
+    more = [*ply, state("steps.count", 4), *(state(f"steps.{n}.length", length, "mm") for n, length in enumerate(lengths, 1)), *(state(f"steps.{n}.load_out_plies", float(n)) for n in (1, 2, 3, 4))]
+    _, grown = joint_cases(patch, [{"stated": []}, {"name": "one ply more", "stated": more}])["cases"]
+    whole = describe_joint(patch, [*more, state("steps.all.load_in_thickness", 2, "mm")])
+    assert grown["refused"] is None and grown["joint"] == whole
+    assert grown["differs"] == ["4 steps", "step 3: 15 mm long", "step 4: 40 mm long, load-out 1.6 mm (4 plies)"]
+    # the joint said again whole differs in nothing, and one ply is one
+    again = [*ply, state("steps.count", 3), state("steps.2.length", 15, "mm"), state("steps.3.load_out_plies", 3)]
+    same, single = joint_cases(patch, [{"stated": again}, {"name": "one ply", "stated": [*ply, state("steps.2.load_out_plies", 1)]}])["cases"]
+    assert same["differs"] == [] and single["differs"] == ["step 2: load-out 0.4 mm (1 ply)"]
+
+
+def test_a_stepped_joint_beside_the_same_with_no_steps_is_the_plain_lap_stated_whole():
+    """Its number of steps alone is enough: what the one step is comes from the stepped joint, and is said (ADR-0238 amendment 3)."""
+    _, short, whole = joint_cases(STEPPED, [{"stated": []}, {"name": "no steps", "stated": [state("steps.count", 1)]}, {"name": "stated", "stated": PLAIN}])["cases"]
+    assert short["joint"] == whole["joint"] and short["adhesives"] == whole["adhesives"]
+    assert short["differs"] == ["1 step", "step 1: 65 mm long, load-in 5 mm, load-out 6 mm"]
 
 
 def test_a_case_that_cannot_be_worked_keeps_its_reason_and_stops_none_of_the_others():

@@ -832,6 +832,31 @@ def test_a_case_with_a_step_more_gains_its_plies_as_the_patch_described_does():
     assert [one["load_out_thickness"] for one in table["steps"]] == [0.4, 0.8, 1.2, 1.6]
 
 
+def test_a_case_with_a_step_more_that_says_every_step_again_keeps_the_skin_it_does_not_say(monkeypatch):
+    # the plies counted step by step, and the skin's one thickness said of the joint described only (amendment 3)
+    counted = [entry for entry in GROWN_STATED if not entry["path"].endswith("plies_per_step")] + [said(f"steps.{n}.load_out_plies", str(n)) for n in (1, 2, 3)]
+    more = [entry for entry in MORE if entry["path"] != "steps.all.load_in_thickness"] + [said(f"steps.{n}.load_out_plies", str(n)) for n in (1, 2, 3, 4)]
+    monkeypatch.setitem(globals(), "GROWN_STATED", counted)
+    monkeypatch.setitem(globals(), "MORE", more)
+    out = grown("forces", "breaks")
+    assert out.ok and not out.unread, out.reasons or out.unread
+    table = describe_joint(jp.described({}, out.steps), out.steps[-1]["change"]["cases"][1]["stated"], False)
+    assert [(one["length"], one["load_in_thickness"], one["load_out_thickness"]) for one in table["steps"]] == [(15, 2, 0.4), (15, 2, 0.8), (15, 2, 1.2), (40, 2, 1.6)]
+
+
+@pytest.mark.parametrize("stated", [[], [said("adherends.load_out.plies", "3")], [said("steps.1.length", "70", "mm"), said("steps.1.load_out_plies", "3")]])
+@pytest.mark.parametrize("counted", [False, True])
+def test_a_patch_beside_the_same_with_no_steps_has_all_its_plies_however_they_are_said(monkeypatch, stated, counted):
+    if counted:
+        monkeypatch.setitem(globals(), "GROWN_STATED", [entry for entry in GROWN_STATED if not entry["path"].endswith("plies_per_step")] + [said(f"steps.{n}.load_out_plies", str(n)) for n in (1, 2, 3)])
+    monkeypatch.setitem(globals(), "MORE", [said("steps.count", "one"), *stated])
+    ask = GROWN.replace("Work it with a 4th ply too, a step of 15 mm more at the tip", "Work it with a 4th ply too, or rather with its 3 plies in one step of 70 mm")
+    out = grown("forces", "breaks", ask=ask)
+    assert out.ok, out.reasons
+    table = describe_joint(jp.described({}, out.steps), out.steps[-1]["change"]["cases"][1]["stated"], False)
+    assert table["steps"] == [{"length": 70, "load_in_thickness": 2, "load_out_thickness": 1.2}]
+
+
 def test_joints_side_by_side_are_drawn_at_one_load_and_a_part_that_names_another_is_its_own():
     failed = "\n(d) Plot the shear stress in each lap at failure."
     assert not lettered(failed, asks="failure").reasons, "asked what they fail at, they are drawn there"

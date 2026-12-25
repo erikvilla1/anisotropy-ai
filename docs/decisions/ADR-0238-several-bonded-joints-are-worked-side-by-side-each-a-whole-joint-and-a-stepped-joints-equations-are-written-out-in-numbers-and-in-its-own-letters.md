@@ -99,10 +99,16 @@ A bond that breaks before an adherend: what the adherend would take:
 
 ## Amendment 3, 2026-12-25 (what is left out of another joint is as in the first)
 
-**Context.** Asked for two laps, the first with two plates of 4 mm and the second with "an outer plate of 6 mm", the real model asked back what the second one's other plate was, whether it had a middle plate and which plate the load came in through. The instructions said that a case states only what differs. They did not say what the rest of it is.
+**Context.** Two more real-model checks. Asked for two laps, the first with two plates of 4 mm and the second with "an outer plate of 6 mm", the model asked back what the second one's other plate was, whether it had a middle plate and which plate the load came in through. The instructions said that a case states only what differs. They did not say what the rest of it is. Asked for a patch with one ply more, the model stated every step of it again with its plies, and not the skin under it, which is one thickness everywhere. The engine found the added step's skin missing, and that part was left out of the answer.
 
-**Options.** (1) Ask, as it did: rejected, three questions about a joint the engineer has mostly described. (2) Take the rest from the joint described first and say so where the joints stand side by side (chosen). A wrong guess is seen there and put right in one sentence.
+**Options.** (1) Ask, as it did: rejected, questions about a joint the engineer has mostly described. (2) Take the rest from the joint described first and say so where the joints stand side by side (chosen). A wrong guess is seen there and put right in one sentence.
 
-**Decision.** The planner is told that whatever the sentence leaves out of another joint is as in the first, and is not asked about. The table of the joints says it too, naming the first joint. A value missing from the joint described first is asked for as before.
+**Decision.**
 
-**Evidence.** `tests/joint-cases.test.ts` for the words on the page. The question that showed it is in the joint bank and is asked of the real model again before this is merged.
+- **The planner** is told that whatever the sentence leaves out of another joint is as in the first, and is not asked about. A value missing from the joint described first is asked for as before.
+- **A step added to a joint** with one adherend's thickness keeps the other's, where that is the same in every step before (`describe_joint`). It holds for a joint changed in the conversation too. A thickness that varies from step to step is asked for as before, as are a length, both thicknesses left out, and an adherend with a layup or a modulus of its own in a step.
+- **A stepped joint cut to one step** is the joint with no steps: as long as all of them, and each adherend as thick as where it is thickest. Before, the first step alone was kept, which leaves the load-out adherend at its thinnest. No answer of the real model fell into this. It was found by stating the same problem in other ways by hand. A patch's plies stated in all are then the plies of its one step.
+- **A patch counted step by step**, as many plies more in each, gains the same in a version with a step more, as one stated by its plies per step does (amendment 2).
+- **The table of the joints** says what is not stated is as in the first, by its name. "What differs" no longer lists a value said again that is the first joint's own.
+
+**Evidence.** `engine/tests/test_joint.py`, `engine/tests/test_joint_cases.py`, `api/tests/test_joint_planner.py` and `tests/joint-cases.test.ts`, with values made up for them. The plan the real model wrote for the patch stands under these rules on its first try, with every part. The question on the two laps is in the joint bank and is asked of the real model again before this is merged.
