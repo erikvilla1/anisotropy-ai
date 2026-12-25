@@ -1,10 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { couponHandoff, PART_REFERENCE_HINT, partReferenceAnswer, readPartAsk } from "../lib/part-chat";
+import { couponHandoff, drawnAsSolid, PART_REFERENCE_HINT, partReferenceAnswer, readPartAsk, SOLID_FIRST } from "../lib/part-chat";
 import { MAX_MESSAGE, readPlanOutput } from "../lib/studio-api";
 import { readReferences } from "../lib/studio-api";
-import { bannedIn } from "../lib/studio-copy";
+import { bannedIn, customerText } from "../lib/studio-copy";
 
 // The part's chat (ADR-0172, ADR-0127 amendment 1): which messages it answers from our reference pages and which it plans, and what it
 // shows from the sections the API found. The sections are the API's own answers (tests/fixtures/part-page/part-references.json, written by
@@ -99,4 +99,13 @@ test("a part opened as the open-hole coupon carries the coupon's sizes and every
   assert.equal(couponHandoff({ change: { ...step.change, length_mm: 1234.56789 } }, ["x"])!.rows.length, "1234.57");
   assert.equal(couponHandoff({ change: null }, ["anything"]), null);
   assert.equal(couponHandoff({ change: { action: "layup" } }, ["anything"]), null);
+});
+
+test("a part drawn as a solid is told from every other refusal by the solve's own sentence, and the chat says what to take first (ADR-0237)", () => {
+  const source = readFileSync("fea/src/anisotropy_fea/part_solve.py", "utf8");
+  const said = /f"(This part is drawn as solids \(\{named\}\)[^"]*)"\s*"([^"]*)"/.exec(source);
+  assert.ok(said, "the solve's sentence is where the page's rule reads it from");
+  assert.ok(drawnAsSolid(`${said[1].replace("{named}", "W1")}${said[2]}.`));
+  for (const other of [null, undefined, "", "The part has no support.", "The wall is not one this solve takes."]) assert.ok(!drawnAsSolid(other), String(other));
+  assert.equal(customerText(SOLID_FIRST), SOLID_FIRST);
 });

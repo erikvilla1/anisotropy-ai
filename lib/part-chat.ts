@@ -97,3 +97,10 @@ export function couponHandoff(step: { change: Record<string, unknown> | null }, 
     ? { units: "mm-MPa", test, standard: NO_STANDARD, length, width, tab_length: "0", hole_diameter: hole } : {};
   return { setUp: prompt, prompt, rows };
 }
+
+/** Whether a plan was refused because the file draws the part as a solid (`part_solve.surface_walls`' sentence): a part is solved on
+ * surfaces at its walls' mid-thickness, and the sizes rebuilt from a solid file draw it so (ADR-0226). */
+export const drawnAsSolid = (reason: string | null | undefined): boolean => /^This part is drawn as solids\b/.test(reason ?? "");
+/** What the chat says then, where those sizes are on offer: the drawing's axes are its own, so a place the message names may move. */
+export const SOLID_FIRST = "The named sizes read from your file draw the part at its walls' mid-thickness, which can be solved. That drawing has its own axes, "
+  + "x across the part and y along it, so check any x or y in your message on the model before you send it again.";

@@ -4,7 +4,7 @@ The part map (`part_map`, ADR-0167) names a part's walls and their edges; a setu
 a consultant or the agent) gives every wall a layup and puts supports on edges and loads on edges and walls. This solves the part and
 answers `anisotropy.part-result.v1`: the largest displacement, each wall's lowest strength ratio and where it lies, each support's
 reaction, and the checks that the answer balances. Version 1 solves walls drawn as surfaces at their mid-thickness (ADR-0167
-amendment 1); a part with solid walls is refused, solids being solved in a later slice. The setup is first checked against the map
+amendment 1); a part with solid walls is refused. The setup is first checked against the map
 by slice 2's check (`part_setup.check_part_setup`, ADR-0168), and a setup it does not answer `ready` is refused with every problem the
 check names; what only the solve can find (a 0 degree direction standing on a curved wall somewhere, a file that is not its map's) is
 refused here.
@@ -924,7 +924,7 @@ def surface_walls(part_map: dict) -> dict[str, dict]:
     if solids or blocks:
         named = ", ".join(solids) if solids else ", ".join(str(b) for b in blocks)
         raise PartSolveRefused(f"This part is drawn as solids ({named}): this solve takes walls drawn as surfaces at their mid-thickness, "
-                               "and solids are solved in a later slice")
+                               "and solids are not solved yet")
     if not walls:
         raise PartSolveRefused("The part map holds no wall to solve")
     return walls
@@ -1469,7 +1469,7 @@ def _check_against_map(gmsh, part_map: dict) -> None:
     model = gmsh.model
     if model.getEntities(3):
         raise PartSolveRefused("This file holds solids: this solve takes walls drawn as surfaces at their mid-thickness, and solids are "
-                               "solved in a later slice")
+                               "not solved yet")
     faces = {tag for _, tag in model.getEntities(2)}
     curves = {tag for _, tag in model.getEntities(1)}
     mapped = set()

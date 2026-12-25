@@ -482,7 +482,7 @@ def test_a_point_force_or_a_probe_outside_its_walls_outline_is_refused_before_th
 @needs_gmsh
 def test_a_part_drawn_as_solids_is_refused_until_solids_are_solved(parts):
     said = refusal(parts, "solid", setup(["W1"], CROSS_PLY, clamped(("W1", "E1")), pulled((0, 0, 1), ("W1", "E2"))))
-    assert "drawn as solids (W1)" in said and "solids are solved in a later slice" in said
+    assert "drawn as solids (W1)" in said and "solids are not solved yet" in said
 
 
 @needs_gmsh

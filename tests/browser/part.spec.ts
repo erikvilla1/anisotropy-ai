@@ -1905,6 +1905,31 @@ test("a file no design is, rebuilt from itself as named sizes, is proposed dashe
   expect(errors).toEqual([]);
 });
 
+test("asked to work a part its file draws as a solid, the chat says to take the sizes rebuilt from it, and puts the message back to be sent on that drawing (ADR-0237)", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", pageErrors(errors));
+  const ask = "clamp the end at x = 0, pull the other; there is a 20 mm hole right through the middle. How much can it carry?";
+  const solid = { ...planner("part-plan-proposed"), ask, state: "refused", steps: [], question: null,
+    reason: "This part is drawn as solids (W1): this solve takes walls drawn as surfaces at their mid-thickness, and solids are not solved yet." };
+  const asked = await api(page, PANEL, [solid], planner("part-approve"));
+  await keeping(page);
+  await library(page, REBUILT as unknown as typeof MATCH);
+  await drop(page, "bracket.step");
+  await expect(page.getByTestId("part-design-offer")).toBeVisible();
+  const box = page.getByRole("textbox", { name: "Message the part assistant" });
+  await box.fill(ask);
+  await box.press("Enter");
+  const first = page.getByTestId("part-solid-first");
+  await expect(first).toContainText("draw the part at its walls' mid-thickness, which can be solved");
+  await expect(first).toContainText("x across the part and y along it");
+  await first.getByTestId("part-solid-take").click();
+  await expect(page.getByTestId("part-design-offer")).toHaveCount(0);
+  await expect(first).toHaveCount(0);
+  await expect(box).toHaveValue(ask);
+  expect(asked.plans).toHaveLength(1); // nothing is sent until the engineer sends it
+  expect(errors).toEqual([]);
+});
+
 test("taking a rebuilt part's sizes moves the model onto the drawing that proved it, its setup carried and what was not said (ADR-0226 amendment 1)", async ({ page }) => {
   const errors: string[] = [];
   page.on("pageerror", pageErrors(errors));

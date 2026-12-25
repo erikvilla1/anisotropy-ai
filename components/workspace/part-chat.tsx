@@ -7,7 +7,7 @@ import { MAX_MESSAGE, approvePartPlan, askPartPlan, assistantInfo, noPlanner, pa
 import { damageSaidIn, readDamageAsk } from "@/lib/part-damage";
 import { approvedOnward, currentStage, drawPartStage, modelToName, movesOn, noStages, partRequests, statesShape, type AgentRequest, type OpenedPage } from "@/lib/agent-requests";
 import { newKindFlow, type KindFlow } from "@/lib/plan-kinds";
-import { couponHandoff, partReferenceAnswer, readPartAsk } from "@/lib/part-chat";
+import { couponHandoff, drawnAsSolid, partReferenceAnswer, readPartAsk, SOLID_FIRST } from "@/lib/part-chat";
 import { customerText } from "@/lib/studio-copy";
 import { checksToWarn, readOwnChecks } from "@/lib/agent-checks";
 import { BUCKLING_MODES, EXAMPLE_PART } from "@/lib/part-page";
@@ -44,6 +44,13 @@ type Entry =
   | { id: number; role: "problem"; title: string; text: string }
   /** the CAD agent's own checks of the part's shape that stand against it, said as a warning when the file is read (ADR-0208 amendment 2) */
   | { id: number; role: "checks"; heading: string; lines: string[]; note: string };
+
+/** The message of a plan refused because the file draws the part as a solid; null for any other answer. */
+function solidRefused(entry: Entry): string | null {
+  if (entry.role === "plan") return entry.flow.plan.state === "refused" && drawnAsSolid(entry.flow.plan.reason) ? entry.flow.plan.ask : null;
+  if (entry.role !== "request") return null;
+  return Object.values(entry.flows).some((flow) => flow.plan.state === "refused" && drawnAsSolid(flow.plan.reason)) ? entry.request.ask : null;
+}
 
 /** Whether an entry comes back as it was: a message, or a plan or a request still waiting. */
 const goesOn = (e: Entry): boolean => e.role === "user" || (e.role === "plan" && planWaits(e.flow)) || (e.role === "request" && requestWaits(e.request, e.flows));
@@ -600,6 +607,16 @@ export function PartChat() {
                     </div>
                   )
                     : <><h4>{e.title}</h4><p className="chat-problem" role="alert" data-testid="plan-failed">{e.text}</p></>}
+                  {/* a solid file refused by the solve: the sizes rebuilt from it draw it as surfaces, which it takes (ADR-0226, ADR-0237) */}
+                  {libraryDesign?.proposed && solidRefused(e) !== null ? (
+                    <div data-testid="part-solid-first">
+                      <p>{SOLID_FIRST}</p>
+                      <div className="studio-buttons">
+                        <button type="button" className="studio-text-button" data-testid="part-solid-take"
+                          onClick={() => { const ask = solidRefused(e); void takeDesign(); setInput(ask ?? ""); composer.current?.focus(); }}>Use these named sizes and write my message again</button>
+                      </div>
+                    </div>
+                  ) : null}
                 </div>
               </div>
             ))}
