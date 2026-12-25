@@ -196,6 +196,15 @@ def of_subject(subject: str = "") -> tuple[Section, ...]:
     return tuple(section for section in sections() if section.subject == subject)
 
 
+PART_THEORY = ("part", "our-shell")  # the part's own theory: where a question asked at the start is looked up before a gap is said
+GAPS = "Not modeled yet"  # the title of a page's list of what it leaves out
+
+
+def part_theory_sections() -> tuple[Section, ...]:
+    """The part's own theory (ADR-0124 amendment 5): what a part's answer is computed by, without the reference pages."""
+    return tuple(section for section in sections() if section.subject in PART_THEORY)
+
+
 def wing_sections() -> tuple[Section, ...]:
     """What the wing's chat searches: the wing's theory and the three reference pages (ADR-0127)."""
     return tuple(section for section in sections() if section.subject in WING_SUBJECTS)
@@ -637,6 +646,18 @@ def find(question: str, among: tuple[Section, ...] | None = None, limit: int = 2
             scored.append((section, round(score, 6)))
     scored.sort(key=lambda pair: (-pair[1], pair[0].id))
     return fused(question, scored, among)[:limit]
+
+
+def find_at_start(question: str, limit: int = 2) -> list[tuple[Section, float]]:
+    """What a question asked before anything is set up finds (ADR-0124 amendment 5): the pages of no one subject, as `find` reads
+    them. Where their best match is a page's list of what is not modeled yet, or there is none, the part's own theory is searched
+    as well and its best sections lead, the list last: a gap is said only after the part's pages were looked in, since what the
+    coupon's pages leave out a part's may hold."""
+    plain = find(question, limit=limit)
+    if plain and plain[0][0].title != GAPS:
+        return plain
+    part = find(question, among=part_theory_sections(), limit=limit - 1 if plain and limit > 1 else limit)
+    return (part + plain[:1])[:limit] if part else plain
 
 
 # Words and meaning together (ADR-0178, proposed). Where every section searched is of these subjects (the wing's search and the part's),
