@@ -194,19 +194,11 @@ def step_constants(step: Step, adhesive: Adhesive, load_n_per_m: float) -> tuple
     return lam, shared + step.mismatch * so * si / (so + si) if step.mismatch else shared
 
 
-def boundary_forces(steps: list[Step], adhesive: Adhesive, load_n_per_m: float, inner_continues: bool = False) -> np.ndarray:
-    """The outer adherend's force per unit width (N/m) at every step boundary, from its tip (zero) to the lap's end: the shear
-    stress at the end of each step equals the one at the start of the next.
-
-    The lap ends where the inner adherend does, and the outer adherend carries the whole load there, or at a doubler's other tip, where
-    it carries none (`Step.end_share`). With `inner_continues`
-    it ends instead at a plane of symmetry that both adherends cross, the middle of a patch over a laminate that is not cut
-    through: the shear stress is zero there, and the force the outer adherend has reached is part of the answer."""
+def boundary_equations(steps: list[Step], adhesive: Adhesive, load_n_per_m: float, inner_continues: bool = False) -> tuple[np.ndarray, np.ndarray]:
+    """The equations the outer adherend's forces at the step boundaries are solved from, as a matrix (1/m) and its right side (N/m^2): one row for
+    each boundary between two steps, that the shear stress at the end of the one equals the one at the start of the next. The known force at the
+    lap's end is on the right. With `inner_continues` the last row is that end, where the shear stress is zero (`boundary_forces`)."""
     m = len(steps)
-    forces = np.zeros(m + 1)
-    forces[m] = steps[-1].end_share * load_n_per_m
-    if m == 1 and not inner_continues:
-        return forces
     lam, shared = np.array([step_constants(step, adhesive, load_n_per_m) for step in steps]).T
     t = np.tanh(lam * np.array([step.length_m for step in steps]) / 2)
     a, b = lam * t / 2, lam / (2 * t)  # tau at a step's end = (a - b) N_start + (a + b) N_end - 2 a P; at its start, mirrored
@@ -225,9 +217,26 @@ def boundary_forces(steps: list[Step], adhesive: Adhesive, load_n_per_m: float, 
             matrix[-1, -2] = a[-1] - b[-1]
         matrix[-1, -1] = a[-1] + b[-1]
         right[-1] = 2 * a[-1] * shared[-1]
-    else:
-        right[-1] -= (a[-1] - b[-1]) * forces[m]
-    forces[1:size + 1] = np.linalg.solve(matrix, right)
+    elif size:
+        right[-1] -= (a[-1] - b[-1]) * (steps[-1].end_share * load_n_per_m)
+    return matrix, right
+
+
+def boundary_forces(steps: list[Step], adhesive: Adhesive, load_n_per_m: float, inner_continues: bool = False) -> np.ndarray:
+    """The outer adherend's force per unit width (N/m) at every step boundary, from its tip (zero) to the lap's end: the shear
+    stress at the end of each step equals the one at the start of the next (`boundary_equations`).
+
+    The lap ends where the inner adherend does, and the outer adherend carries the whole load there, or at a doubler's other tip, where
+    it carries none (`Step.end_share`). With `inner_continues`
+    it ends instead at a plane of symmetry that both adherends cross, the middle of a patch over a laminate that is not cut
+    through: the shear stress is zero there, and the force the outer adherend has reached is part of the answer."""
+    m = len(steps)
+    forces = np.zeros(m + 1)
+    forces[m] = steps[-1].end_share * load_n_per_m
+    if m == 1 and not inner_continues:
+        return forces
+    matrix, right = boundary_equations(steps, adhesive, load_n_per_m, inner_continues)
+    forces[1:len(right) + 1] = np.linalg.solve(matrix, right)
     return forces
 
 

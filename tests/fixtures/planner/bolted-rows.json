@@ -1,0 +1,509 @@
+{
+ "proposed": {
+  "id": "5d1f2c3a-7777-4888-9999-000000000001",
+  "kind": "bolted",
+  "project": null,
+  "ask": "Two titanium straps 0.15 in thick clamp a titanium plate 0.3 in thick with four rows of 5/16 in steel bolts, 5D apart across and 4D along the load. Titanium is 16 Msi, the bolts 29 Msi. The load is 3000 lb/in. How do the bolts share it?",
+  "state": "proposed",
+  "steps": [
+   {
+    "n": 1,
+    "role": "Setup",
+    "tool": "describe",
+    "line": "State the joint: in US; the bolts in double shear, through one plate between two; each outer plate: name titanium straps, thickness 0.15 in; the middle plate: thickness 0.3 in, name titanium plate; both plates: material metal, modulus 16 Msi; 4 rows of bolts; the bolts: diameter 0.3125 in, modulus 29 Msi; the layout: spacing across the load 5.0 bolt diameters (1.5625 in); every row: spacing to the next row 4.0 bolt diameters (1.25 in); the load: 3000 lb/in on the whole joint",
+    "quote": "Two titanium straps 0.15 in thick clamp a titanium plate 0.3 in thick with four rows of 0.3125 in steel bolts",
+    "regions": [],
+    "change": {
+     "action": "describe",
+     "stated": [
+      {
+       "path": "units",
+       "value": "US",
+       "unit": null
+      },
+      {
+       "path": "shear",
+       "value": "double",
+       "unit": null
+      },
+      {
+       "path": "members.outer.name",
+       "value": "titanium straps",
+       "unit": null
+      },
+      {
+       "path": "members.outer.thickness",
+       "value": 0.15,
+       "unit": "in"
+      },
+      {
+       "path": "members.inner.thickness",
+       "value": 0.3,
+       "unit": "in"
+      },
+      {
+       "path": "members.inner.name",
+       "value": "titanium plate",
+       "unit": null
+      },
+      {
+       "path": "members.all.material",
+       "value": "metal",
+       "unit": null
+      },
+      {
+       "path": "rows.count",
+       "value": 4,
+       "unit": null
+      },
+      {
+       "path": "bolt.diameter",
+       "value": 0.3125,
+       "unit": "in"
+      },
+      {
+       "path": "layout.pitch",
+       "value": 5.0,
+       "unit": "D"
+      },
+      {
+       "path": "rows.all.spacing",
+       "value": 4.0,
+       "unit": "D"
+      },
+      {
+       "path": "members.all.modulus",
+       "value": 16.0,
+       "unit": "Msi"
+      },
+      {
+       "path": "bolt.modulus",
+       "value": 29.0,
+       "unit": "Msi"
+      },
+      {
+       "path": "applied.load",
+       "value": 3000.0,
+       "unit": "lb/in"
+      }
+     ],
+     "whole": true
+    },
+    "question": null,
+    "state": "planned",
+    "note": null
+   },
+   {
+    "n": 2,
+    "role": "Report",
+    "tool": "answer",
+    "line": "Answer: how do the bolts share the load? (read as: the load on each bolt)",
+    "quote": "How do the bolts share it?",
+    "regions": [],
+    "change": {
+     "asks": "bolts"
+    },
+    "question": "How do the bolts share the load?",
+    "state": "planned",
+    "note": null
+   }
+  ],
+  "done": [
+   "State the joint: in US; the bolts in double shear, through one plate between two; each outer plate: name titanium straps, thickness 0.15 in; the middle plate: thickness 0.3 in, name titanium plate; both plates: material metal, modulus 16 Msi; 4 rows of bolts; the bolts: diameter 0.3125 in, modulus 29 Msi; the layout: spacing across the load 5.0 bolt diameters (1.5625 in); every row: spacing to the next row 4.0 bolt diameters (1.25 in); the load: 3000 lb/in on the whole joint"
+  ],
+  "base": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+  "question": null,
+  "unread": [],
+  "reason": null,
+  "writer": "anthropic",
+  "model": "claude-opus-5-5",
+  "job": null,
+  "version": null,
+  "requests_left": 29,
+  "created_at": "2026-11-26T09:00:00+00:00",
+  "approved_at": null,
+  "withheld": false,
+  "run_id": "5d1f2c3a-7777-4888-9999-000000000002",
+  "cases": [],
+  "case": null
+ },
+ "approved": {
+  "plan": {
+   "id": "5d1f2c3a-7777-4888-9999-000000000001",
+   "kind": "bolted",
+   "project": null,
+   "ask": "Two titanium straps 0.15 in thick clamp a titanium plate 0.3 in thick with four rows of 5/16 in steel bolts, 5D apart across and 4D along the load. Titanium is 16 Msi, the bolts 29 Msi. The load is 3000 lb/in. How do the bolts share it?",
+   "state": "done",
+   "steps": [
+    {
+     "n": 1,
+     "role": "Setup",
+     "tool": "describe",
+     "line": "State the joint: in US; the bolts in double shear, through one plate between two; each outer plate: name titanium straps, thickness 0.15 in; the middle plate: thickness 0.3 in, name titanium plate; both plates: material metal, modulus 16 Msi; 4 rows of bolts; the bolts: diameter 0.3125 in, modulus 29 Msi; the layout: spacing across the load 5.0 bolt diameters (1.5625 in); every row: spacing to the next row 4.0 bolt diameters (1.25 in); the load: 3000 lb/in on the whole joint",
+     "quote": "Two titanium straps 0.15 in thick clamp a titanium plate 0.3 in thick with four rows of 0.3125 in steel bolts",
+     "regions": [],
+     "change": {
+      "whole": true,
+      "action": "describe",
+      "stated": [
+       {
+        "path": "units",
+        "unit": null,
+        "value": "US"
+       },
+       {
+        "path": "shear",
+        "unit": null,
+        "value": "double"
+       },
+       {
+        "path": "members.outer.name",
+        "unit": null,
+        "value": "titanium straps"
+       },
+       {
+        "path": "members.outer.thickness",
+        "unit": "in",
+        "value": 0.15
+       },
+       {
+        "path": "members.inner.thickness",
+        "unit": "in",
+        "value": 0.3
+       },
+       {
+        "path": "members.inner.name",
+        "unit": null,
+        "value": "titanium plate"
+       },
+       {
+        "path": "members.all.material",
+        "unit": null,
+        "value": "metal"
+       },
+       {
+        "path": "rows.count",
+        "unit": null,
+        "value": 4
+       },
+       {
+        "path": "bolt.diameter",
+        "unit": "in",
+        "value": 0.3125
+       },
+       {
+        "path": "layout.pitch",
+        "unit": "D",
+        "value": 5.0
+       },
+       {
+        "path": "rows.all.spacing",
+        "unit": "D",
+        "value": 4.0
+       },
+       {
+        "path": "members.all.modulus",
+        "unit": "Msi",
+        "value": 16.0
+       },
+       {
+        "path": "bolt.modulus",
+        "unit": "Msi",
+        "value": 29.0
+       },
+       {
+        "path": "applied.load",
+        "unit": "lb/in",
+        "value": 3000.0
+       }
+      ]
+     },
+     "question": null,
+     "state": "done",
+     "note": null
+    },
+    {
+     "n": 2,
+     "role": "Report",
+     "tool": "answer",
+     "line": "Answer: how do the bolts share the load? (read as: the load on each bolt)",
+     "quote": "How do the bolts share it?",
+     "regions": [],
+     "change": {
+      "asks": "bolts"
+     },
+     "question": "How do the bolts share the load?",
+     "state": "done",
+     "note": null
+    }
+   ],
+   "done": [
+    "State the joint: in US; the bolts in double shear, through one plate between two; each outer plate: name titanium straps, thickness 0.15 in; the middle plate: thickness 0.3 in, name titanium plate; both plates: material metal, modulus 16 Msi; 4 rows of bolts; the bolts: diameter 0.3125 in, modulus 29 Msi; the layout: spacing across the load 5.0 bolt diameters (1.5625 in); every row: spacing to the next row 4.0 bolt diameters (1.25 in); the load: 3000 lb/in on the whole joint"
+   ],
+   "base": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+   "question": null,
+   "unread": [],
+   "reason": null,
+   "writer": "anthropic",
+   "model": "claude-opus-5-5",
+   "job": null,
+   "version": null,
+   "requests_left": 29,
+   "created_at": "2026-11-26T09:00:00+00:00",
+   "approved_at": "2026-11-26T09:00:00+00:00",
+   "withheld": false,
+   "run_id": null,
+   "cases": [],
+   "case": null
+  },
+  "bolted": {
+   "units": "US",
+   "bolt": {
+    "diameter": 0.3125,
+    "modulus": 29.0
+   },
+   "rows": [
+    {
+     "spacing": 1.25
+    },
+    {
+     "spacing": 1.25
+    },
+    {
+     "spacing": 1.25
+    },
+    {}
+   ],
+   "members": {
+    "inner": {
+     "material": "metal",
+     "modulus": 16.0,
+     "thickness": 0.3,
+     "name": "titanium plate"
+    },
+    "outer": {
+     "material": "metal",
+     "modulus": 16.0,
+     "name": "titanium straps",
+     "thickness": 0.15
+    }
+   },
+   "shear": "double",
+   "layout": {
+    "pitch": 1.5625
+   },
+   "applied": {
+    "load": 3000.0
+   }
+  },
+  "report": {
+   "kind": "joint",
+   "shear": "double",
+   "names": {
+    "inner": "the titanium plate",
+    "outer": "the titanium straps"
+   },
+   "units": {
+    "length": "in",
+    "stress": "ksi",
+    "load": "lb/in",
+    "force": "lb"
+   },
+   "strip": {
+    "width": 1.5625,
+    "across": [
+     1,
+     1,
+     1,
+     1
+    ],
+    "whole": false
+   },
+   "failure": null,
+   "checks": [],
+   "not_checked": [
+    "the bolts in shear",
+    "the titanium plate in bearing",
+    "the titanium plate in tension across the holes",
+    "the titanium straps in bearing",
+    "the titanium straps in tension across the holes",
+    "shear-out behind the holes of the titanium plate and the titanium straps"
+   ],
+   "asks": [
+    "the bolts' shear strength",
+    "the bearing strength of the titanium plate",
+    "the tension strength of the titanium plate",
+    "the bearing strength of the titanium straps",
+    "the tension strength of the titanium straps"
+   ],
+   "at": {
+    "load": 2999.9999999999995,
+    "what": "applied"
+   },
+   "rows": [
+    {
+     "row": 1,
+     "bolts": 1,
+     "share": 0.3016159030566842,
+     "bolt_load": 1413.824545578207,
+     "inner": {
+      "load": 2999.9999999999995,
+      "bearing": 15.080795152834208,
+      "average": 12.500000000000002
+     },
+     "outer": {
+      "load": 904.8477091700524,
+      "bearing": 15.080795152834208,
+      "average": 3.770198788208552
+     }
+    },
+    {
+     "row": 2,
+     "bolts": 1,
+     "share": 0.19838409694331588,
+     "bolt_load": 929.9254544217932,
+     "inner": {
+      "load": 2095.1522908299476,
+      "bearing": 9.919204847165792,
+      "average": 8.729801211791449
+     },
+     "outer": {
+      "load": 1499.9999999999998,
+      "bearing": 9.919204847165792,
+      "average": 6.250000000000001
+     }
+    },
+    {
+     "row": 3,
+     "bolts": 1,
+     "share": 0.19838409694331582,
+     "bolt_load": 929.9254544217928,
+     "inner": {
+      "load": 1499.9999999999998,
+      "bearing": 9.91920484716579,
+      "average": 6.250000000000001
+     },
+     "outer": {
+      "load": 2095.1522908299476,
+      "bearing": 9.91920484716579,
+      "average": 8.729801211791449
+     }
+    },
+    {
+     "row": 4,
+     "bolts": 1,
+     "share": 0.3016159030566842,
+     "bolt_load": 1413.824545578207,
+     "inner": {
+      "load": 904.8477091700524,
+      "bearing": 15.080795152834208,
+      "average": 3.770198788208552
+     },
+     "outer": {
+      "load": 2999.9999999999995,
+      "bearing": 15.080795152834208,
+      "average": 12.500000000000002
+     }
+    }
+   ],
+   "rules": [
+    {
+     "rule": "spacing_across",
+     "words": "bolt to bolt, across the load",
+     "value": 5.0,
+     "limit": "at least 4 D",
+     "meets": true,
+     "source": "MIL-HDBK-17-3F, volume 3, 8.3.4.3.4"
+    },
+    {
+     "rule": "spacing_along",
+     "words": "row to row, along the load",
+     "value": 4.0,
+     "limit": "at least 4 D",
+     "meets": true,
+     "source": "MIL-HDBK-17-3F, volume 3, 8.3.4.3.4"
+    }
+   ],
+   "assumptions": [
+    "The first bolt or hole to fail is taken as the end of the joint. Metal plates that yield can pass some load on to the other bolts; that is not counted.",
+    "Each bolt's stiffness is by Huth's formula on the whole joint, with its constants for bolted metal plates, chosen here from the plates.",
+    "The net section at each row carries all the load in the plate there at the concentration of a loaded hole, which is on the safe side where most of it passes the bolt by.",
+    "The holes are taken at the bolts' own diameter, as no hole diameter is stated."
+   ],
+   "spread": 1.2064636122267367,
+   "stiffness": {
+    "method": "whole_joint",
+    "bolt": 1561089.9417436367,
+    "words": "Huth's formula on the whole joint",
+    "inner": [
+     5999999.999999999,
+     5999999.999999999,
+     5999999.999999999
+    ],
+    "outer": [
+     5999999.999999999,
+     5999999.999999999,
+     5999999.999999999
+    ]
+   },
+   "movement": {
+    "inner": [
+     0.002077540015046511,
+     0.001531927439309545,
+     0.0011413024393095452,
+     0.0009056650150465106
+    ],
+    "outer": [
+     0.0011718750000000004,
+     0.0009362375757369657,
+     0.0005456125757369656,
+     0.0
+    ]
+   },
+   "other": {
+    "method": "half_joint",
+    "words": "the half-joint method",
+    "bolt": 2727475.3536071368,
+    "shares": [
+     0.3281289904324923,
+     0.17187100956750773,
+     0.17187100956750773,
+     0.32812899043249233
+    ],
+    "bolt_loads": [
+     1538.1046426523076,
+     805.6453573476924,
+     805.6453573476924,
+     1538.1046426523076
+    ]
+   },
+   "drawing": {
+    "inner_thickness": 0.3,
+    "outer_thickness": 0.15,
+    "bolt": 0.3125,
+    "hole": 0.3125,
+    "rows": [
+     0.0,
+     1.25,
+     2.5,
+     3.75
+    ],
+    "strip": 1.5625,
+    "across": [
+     1,
+     1,
+     1,
+     1
+    ],
+    "pitch": 1.5625,
+    "end": null,
+    "covers": null
+   }
+  },
+  "missing": [],
+  "question": null,
+  "compared": {},
+  "engine_version": "0.1.0",
+  "run_id": "5d1f2c3a-7777-4888-9999-000000000003"
+ }
+}

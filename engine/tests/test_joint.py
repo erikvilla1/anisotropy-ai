@@ -438,6 +438,21 @@ def test_a_step_stated_by_half_its_length_is_the_joint_stated_by_the_whole():
         describe_joint(None, [*entries, {"path": "steps.1.from", "value": 0, "unit": "mm"}, {"path": "steps.1.to", "value": 18, "unit": "mm"}], whole=True)
 
 
+def test_a_middle_plate_stated_by_half_its_thickness_is_the_joint_stated_by_the_whole():
+    # ADR-0238: the plate a sentence writes as 2t, with t given
+    rest = [entry for entry in _one_step() if entry["path"] != "steps.1.load_in_thickness"] + [{"path": "steps.1.length", "value": 18, "unit": "mm"}, {"path": "middle", "value": "load_in", "unit": None}]
+    whole = describe_joint(None, [*rest, {"path": "steps.1.load_in_thickness", "value": 5, "unit": "mm"}], whole=True)
+    halved = [*rest, {"path": "steps.1.load_in_half_thickness", "value": 0.25, "unit": "cm"}]
+    assert describe_joint(None, halved, whole=True) == whole
+    assert any("load-in twice 0.25 cm (2.5 mm), so 5 mm" in line for line in described_words(whole, halved)), described_words(whole, halved)
+    every = describe_joint({**whole, "steps": whole["steps"] * 2}, [{"path": "steps.all.load_out_half_thickness", "value": 2, "unit": None}])
+    assert [step["load_out_thickness"] for step in every["steps"]] == [4, 4]
+    for again in ({"path": "steps.1.load_in_thickness", "value": 5, "unit": "mm"},):
+        for both in ([*halved, again], [again, *halved]):
+            with pytest.raises(ValueError, match="Step 1's load-in thickness is stated once: whole, or by half of it"):
+                describe_joint(None, both, whole=True)
+
+
 def _one_step() -> list[dict]:
     """A joint of one step but for its length: made-up values."""
     return [{"path": path, "value": value, "unit": unit} for path, value, unit in (

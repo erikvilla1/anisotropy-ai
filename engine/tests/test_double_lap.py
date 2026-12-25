@@ -11,7 +11,7 @@ from anisotropy_engine.joint_compare import compare_joint
 ALUMINIUM = {"modulus": 70000, "shear_modulus": 26300, "transverse_shear_modulus": 26300, "thermal_expansion": 23e-6, "tension_strength": 310, "compression_strength": 280}
 CARBON = {"modulus": 55000, "shear_modulus": 5000, "transverse_shear_modulus": 4000, "thermal_expansion": 2e-6, "tension_strength": 260, "compression_strength": 200}
 LOADS = {"shear_load", "load_in_force", "load_out_force", "load_in_shear", "load_out_shear", "elastic_limit_load", "elastic_limit_total", "elastic_limit_shear", "failure_load",
-         "failure_total", "past_failure", "limit", "above", "whole", "total"}
+         "failure_total", "past_failure", "limit", "above", "whole", "total", "long_load"}
 
 
 def plain(row: dict, *keys: str) -> dict:
@@ -35,6 +35,10 @@ def lap(middle: str | None, *keys: str, load=600.0, **more) -> dict:
 def is_load(path: tuple) -> bool:
     """Whether a number of an answer, by its keys, is a load of the joint: twice its half's in the joint stated whole."""
     key, above = path[-1], [part for part in path[:-1] if isinstance(part, str)]
+    if "equations" in above:  # what each load is multiplied by is the bond's; what a row adds up to is a load's
+        return key in ("load", "long_load", "value") or above[-1] == "loads"
+    if "long_bond" in above:
+        return True
     if key == "shear" and "interaction" in above:  # the shear load a step boundary takes
         return True
     if key in ("shear", "average_shear", "peak", "ratio", "factor", "percent", "thickness") or "strains" in above:

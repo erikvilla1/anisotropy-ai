@@ -20,7 +20,7 @@ export const formSaid = (question: string): JointForm => (/^\s*(?:so\s+|and\s+|b
 export function jointWorked(answer: Pick<JointAnswer, "joint" | "report" | "engine_version">): JointWorked {
   const six = (value: unknown): unknown => (typeof value === "number" ? Number(value.toPrecision(6)) : Array.isArray(value) ? value.map(six)
     : typeof value === "object" && value !== null ? Object.fromEntries(Object.entries(value).map(([k, v]) => [k, six(v)])) : value);
-  const small = (value: unknown, key = ""): unknown => (key === "curve" || key === "strain_curve" ? six(value) : Array.isArray(value) ? value.map((v) => small(v))
+  const small = (value: unknown, key = ""): unknown => (key === "curve" || key === "strain_curve" || key === "profile" ? six(value) : Array.isArray(value) ? value.map((v) => small(v))
     : typeof value === "object" && value !== null ? Object.fromEntries(Object.entries(value).map(([k, v]) => [k, small(v, k)])) : value);
   return { joint: answer.joint, report: small(answer.report) as JointReport, engine_version: answer.engine_version };
 }
@@ -85,6 +85,7 @@ export function valueRows(joint: JointTable): ValueRow[] {
     const who = cap(a.name ?? (joint.adhesives.length > 1 ? `adhesive ${k + 1}` : "adhesive"));
     add(`${who}: shear modulus`, a.shear_modulus, unit.stress); add(`${who}: thickness`, a.thickness, unit.length);
     add(`${who}: shear strength`, a.shear_strength, unit.stress); add(`${who}: plastic shear strain`, a.plastic_strain);
+    add(`${who}: shear strain its load is asked at`, a.design_strain); if (typeof a.design_share === "number") rows.push({ is: `${who}: share of its plastic strain its load is asked at`, value: `${shown(100 * a.design_share, 6)} %` });
   });
   add("Load along the joint", joint.applied?.load, unit.load); add("Shear load in its plane", joint.applied?.shear, unit.load); add("Width the load acts on", joint.applied?.width, unit.length);
   add("Temperature change", joint.temperature?.change, degrees); add("Cure temperature", joint.temperature?.cure, degrees); add("Service temperature", joint.temperature?.service, degrees);
@@ -136,18 +137,59 @@ function doublerWorking(report: JointReport, answer: JointReport["adhesives"][nu
 }
 
 /** The drawings of an answer, the one that answers the question first. */
-export type JointFigure = "sketch" | "shear" | "strain" | "forces" | "envelope" | "thickness";
+export type JointFigure = "sketch" | "shear" | "strain" | "forces" | "envelope" | "thickness" | "equations" | "transverse";
 export function jointFigures(asks: JointQuestion | undefined, form: JointForm, report: JointReport): JointFigure[] {
   if (asks === "outside") return [];
   if (asks === "combined" && report.adhesives.some((a) => a.interaction)) return ["sketch", "envelope"];
   if (asks === "bondline" && report.adhesives.some((a) => a.bondline)) return ["thickness", "sketch"];
   if (asks === "yielded" && report.adhesives.some((a) => a.at_load?.strain_curve ?? a.at_limit?.strain_curve)) return ["sketch", "shear", "strain"];
+  if (asks === "equations" && report.adhesives.some((a) => a.equations)) return ["equations", "forces", "sketch"];
+  if (asks === "design" && report.adhesives.some((a) => a.design?.state)) return ["sketch", "shear", ...(report.adhesives.some((a) => a.design?.state?.strain_curve) ? ["strain" as const] : [])];
+  if (asks === "failure" && report.adhesives.some((a) => a.at_failure)) return ["sketch", "shear", "strain"];
+  if (asks === "transverse" && report.adhesives.some((a) => a.transverse?.profile)) return ["transverse", "sketch"];
   if (asks === "forces" || asks === "steps") return ["sketch", "forces"];
   if (form === "explanation") return ["shear", "forces"];
   if (form === "curve" || asks === "stations") return ["shear", "sketch"];
   return ["sketch", "shear"];
 }
-export const figuresAt = (report: JointReport, question: string): JointBasis => basisOf(report, question);
+export const figuresAt = (report: JointReport, question: string, asks?: JointQuestion): JointBasis => basisOf(report, question, asks);
+
+/** The drawings of a card's answers, each at the load its own answer is given at, and none drawn twice: with several loads asked for, the curve at each. */
+export type JointDrawn = { figure: JointFigure; basis: JointBasis };
+export function figuresOf(report: JointReport, answers: { asks: JointQuestion | undefined; form: JointForm; question: string }[]): JointDrawn[] {
+  const placeless = new Set<JointFigure>(["sketch", "envelope", "thickness", "equations", "transverse"]), found = new Map<string, JointDrawn>();
+  for (const { asks, form, question } of answers) {
+    const basis = figuresAt(report, question, asks);
+    for (const figure of jointFigures(asks, form, report)) { const key = placeless.has(figure) ? figure : `${figure} ${basis}`; if (!found.has(key)) found.set(key, { figure, basis }); }
+  }
+  // a plot asked for is drawn for every load asked about, and each more thing asked has room for two of its own; else the first four say it
+  return [...found.values()].slice(0, answers.some((a) => a.form === "curve") ? 8 : Math.min(8, 4 + 2 * (answers.length - 1)));
+}
+
+/** A step's equations as the card typesets them (ADR-0238): what each letter is, the matrix with its numbers, and the loads it gives. */
+export type EquationsShown = { constants: { head: string[]; rows: string[][] }; latex: string[]; notes: string[] };
+export function equationsShown(report: JointReport, index: number): EquationsShown | null {
+  const e = report.adhesives[index]?.equations;
+  if (!e) return null;
+  const force = unitText(report.units.force), length = unitText(report.units.length), out = adherendSaid(report, "load_out"), n = e.loads.length, tex = (value: number) => shown(value).replace("\u2212", "-").replace(/ × 10([⁻⁰¹²³⁴⁵⁶⁷⁸⁹]+)/, (_, power: string) => `\\times 10^{${[...power].map((c) => (c === "⁻" ? "-" : String("⁰¹²³⁴⁵⁶⁷⁸⁹".indexOf(c)))).join("")}}`);
+  const constants = { head: ["Step", `λ, 1/${length}`, `C, ${force}`], rows: e.constants.map((c) => [String(c.step), shown(c.lambda), shown(c.long_load)]) };
+  const notes = [`N₁ to N${sub(n)} are the loads in ${out}, from where the load comes in to the end of step ${n - 1}: N₁ = ${shown(e.loads[0])} and N${sub(n)} = ${shown(e.loads[n - 1])} ${force}, the ends of the bond.`,
+    `C is what ${out} would carry far from the ends of a long step, and 2c is the step's length.`];
+  if (!e.rows.length) return { constants, latex: [], notes };
+  const times = (row: JointEquationRow, number: number) => row.terms.find((t) => t.number === number)?.times ?? 0, unknown = e.rows.map((r) => r.after_step + 1);
+  // up to six places the whole matrix stands on the card; more are a line each
+  const solved = unknown.map((number, k) => `N_{${number}} = ${tex(e.loads[k + 1])}`);
+  const small = unknown.length <= 6, column = (rows: string[]) => `\\begin{Bmatrix} ${rows.join(" \\\\ ")} \\end{Bmatrix}`;
+  const numbers = small ? [`\\begin{bmatrix} ${e.rows.map((r) => unknown.map((number) => tex(times(r, number))).join(" & ")).join(" \\\\ ")} \\end{bmatrix} ${column(unknown.map((number) => `N_{${number}}`))} = ${column(e.rows.map((r) => tex(r.value)))}`]
+    : e.rows.map((r) => `${r.terms.map((t, k) => `${k && t.times >= 0 ? "+ " : ""}${tex(t.times)}\\,N_{${t.number}}`).join(" ")} = ${tex(r.value)}`);
+  return { constants, notes, latex: [
+    // an operator goes with the term after it, so a narrow page breaks before a minus and never cuts it off
+    [`-\\frac{\\lambda_{k}}{\\sinh 2\\lambda_{k}c_{k}}\\,N_{k}`, `+(\\lambda_{k}\\coth 2\\lambda_{k}c_{k}`, `+\\lambda_{k+1}\\coth 2\\lambda_{k+1}c_{k+1})\\,N_{k+1}`, `-\\frac{\\lambda_{k+1}}{\\sinh 2\\lambda_{k+1}c_{k+1}}\\,N_{k+2}`,
+      `=\\lambda_{k}C_{k}\\tanh\\lambda_{k}c_{k}`, `+\\lambda_{k+1}C_{k+1}\\tanh\\lambda_{k+1}c_{k+1}`].map((term, t) => (t ? `\\;\\mathord{${term[0]}}\\;${term.slice(1)}` : term)).join("\\allowbreak "),
+    ...numbers, ...(small ? [solved.join(", \\quad ")] : [])] };
+}
+type JointEquationRow = NonNullable<JointReport["adhesives"][number]["equations"]>["rows"][number];
+const sub = (n: number): string => [...String(n)].map((d) => "₀₁₂₃₄₅₆₇₈₉"[Number(d)]).join("");
 
 /** What the hand calculation is, in the small line under the answer. */
 export function cardMethod(report: JointReport): string {

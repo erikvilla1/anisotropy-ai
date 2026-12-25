@@ -1812,6 +1812,24 @@
       0.4437500000000001
      ]
     },
+    "long_bond": {
+     "failure": 3150.0
+    },
+    "equations": {
+     "load": 600.0,
+     "constants": [
+      {
+       "step": 1,
+       "lambda": 0.19518001458970666,
+       "long_load": 300.0
+      }
+     ],
+     "rows": [],
+     "loads": [
+      0.0,
+      600.0
+     ]
+    },
     "breaks": {
      "direction": "tension",
      "load": 1500.0,

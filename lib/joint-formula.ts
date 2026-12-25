@@ -1,7 +1,8 @@
 /** A bonded joint's formula in letters (ADR-0184 amendment 38): as the engine wrote it into the plan's step, and whether a message asks for one.
  * Nothing here writes or changes a formula. Pure, so `tests/joint-formula.test.ts` holds it. */
 
-export type FormulaPart = { label: string; latex: string[] };
+/** `label` and `text`, what the formula says, hold their letters between dollar signs. */
+export type FormulaPart = { label: string; latex: string[]; text?: string };
 export type FormulaStep = { title: string; text: string; latex: string[] };
 export type JointFormula = {
   /** where the shear stress is largest, that place in letters, and why it is there; `peak` and `notes` hold their letters between dollar signs */
