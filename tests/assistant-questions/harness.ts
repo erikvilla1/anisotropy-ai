@@ -793,7 +793,7 @@ export function talk(question: Question, modelReads: boolean): { route: AnyRoute
       continue;
     }
     if (question.page in BOLTED_HELD) { // the bolted joint's conversation (bolted-chat.tsx, ADR-0236)
-      const route: BoltedAsk["route"] = asksWhy(text) ? "general" : modelReads ? "bolted-plan" : "bolted-unread";
+      const route: BoltedAsk["route"] = asksWhy(text, Object.keys(BOLTED_HELD[question.page]).length > 0) ? "general" : modelReads ? "bolted-plan" : "bolted-unread";
       const routed: BoltedAsk = { route };
       last = { route, routed, said: route === "general" ? said("said", "Answered from our pages") : route === "bolted-plan" ? said("plan", "Planned with the bolted joint of the conversation")
         : said("said", "Not read", ["Sentences can't be read here right now, so nothing was worked. Try again later."]) };
@@ -911,7 +911,7 @@ function rules(question: Question, answer: Said): string[] {
   // opened as the open-hole coupon goes to the FEA page and changes nothing on the part (ADR-0171 amendment 6); values compared and a formula written leave the joint as
   // it is (ADR-0184 amendments 32 and 38)
   const changes = answer.kind === "rows" || answer.kind === "preview" || (answer.kind === "proposal" && Object.keys((answer.data.proposals ?? {}) as object).length > 0)
-    || (answer.kind === "plan" && ((answer.data.plan as PlanSeen | undefined)?.steps ?? []).some((s) => !["check", "run", "solve", "qa", "answer", "compare", "derive", "probe", "coupon"].includes(s.tool)));
+    || (answer.kind === "plan" && ((answer.data.plan as PlanSeen | undefined)?.steps ?? []).some((s) => !["check", "run", "solve", "qa", "answer", "compare", "derive", "improve", "probe", "coupon"].includes(s.tool)));
   if (changes && question.kind !== "change" && question.kind !== "command") out.push(`a question changed the setup: ${answer.lines.join(", ")}`);
   // every answer, whatever was asked (criterion 8 and ADR-0091): short, and in the product's own words
   const banned = bannedIn(text);

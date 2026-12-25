@@ -4,7 +4,7 @@ shown_as: FEA
 does: Sets supports, loads and the point a movement is read at; runs the analysis; answers questions about its result
 model: site
 effort: low
-tools: [coupon_plate.hold, coupon_plate.move, coupon_plate.force, coupon_plate.pressure, coupon_plate.free, coupon_plate.unload, coupon_plate.setting, coupon_plate.run, coupon_plate.answer, wing.analyze, wing.check, wing.answer, part.hold, part.move, part.force, part.point_force, part.moment, part.pressure, part.acceleration, part.free, part.unload, part.probe, part.bond_walls, part.solve, part.study, part.cases, part.buckling, part.progressive, part.answer, part.coupon, part.read_part_model, joint.describe, joint.answer, joint.compare, joint.cases, joint.derive, joint.check, bolted.describe, bolted.answer, bolted.compare, memory.find_past_jobs]
+tools: [coupon_plate.hold, coupon_plate.move, coupon_plate.force, coupon_plate.pressure, coupon_plate.free, coupon_plate.unload, coupon_plate.setting, coupon_plate.run, coupon_plate.answer, wing.analyze, wing.check, wing.answer, part.hold, part.move, part.force, part.point_force, part.moment, part.pressure, part.acceleration, part.free, part.unload, part.probe, part.bond_walls, part.solve, part.study, part.cases, part.buckling, part.progressive, part.answer, part.coupon, part.read_part_model, joint.describe, joint.answer, joint.compare, joint.cases, joint.improve, joint.design, joint.derive, joint.check, bolted.describe, bolted.answer, bolted.compare, bolted.improve, bolted.design, memory.find_past_jobs]
 skills: [shell-or-solid, where-mesh-fine, settled, singular-points, enough-support, how-a-load-arrives]
 ---
 ## part

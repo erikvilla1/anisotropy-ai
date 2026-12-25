@@ -411,7 +411,8 @@
    "asks": [],
    "at": {
     "load": 504.23071291799243,
-    "what": "failure"
+    "what": "failure",
+    "strip_force": 18152.30566504773
    },
    "rows": [
     {

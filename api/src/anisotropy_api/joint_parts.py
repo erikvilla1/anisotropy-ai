@@ -16,14 +16,14 @@ from .planner import _span_of, part_starts
 from .proposals import numbers_written
 
 # What a result along a bond or of a joint is called, by what gives it.
-_FAILS = r"\b(?:fail\w*|strengths?|carr(?:y|ies)|capacity|ultimate|break\w*|breaks?|weaker|stronger|elastic\s+limit)\b"
+_FAILS = r"\b(?:fail\w*|strengths?|carr(?:y|ies)|capacity|ultimate|break\w*|breaks?|weaker|stronger|el(?:astic)?\.?\s*limit)\b"
 _SHEAR = r"\b(?:shear|stress\w*|strains?|peaks?|peeks?|plastic|yield\w*)\b|[τγ]"
 _LOADS = r"\b(?:resultants?|forces?|loads?)\b"
 _TOPICS = tuple((name, re.compile(words, re.I)) for name, words in (("fails", _FAILS), ("shear", _SHEAR), ("loads", _LOADS)))
 _SIDE_BY_SIDE = re.compile(r"\b(?:ratio|compar\w+|versus|vs|together|both|each)\b", re.I)
 # What asks for a drawing, and what a drawing is
 _DRAWS = re.compile(r"(?:(?:re-?)?plot|draw|graph|sketch|show|indicate|label|mark)\b", re.I)
-_DRAWING = re.compile(r"\b(?:plots?|graphs?|curves?|profiles?|diagrams?)\b", re.I)
+_DRAWING = re.compile(r"\b(?:plots?|graphs?|curves?|profiles?|diagrams?|envelopes?)\b", re.I)
 # What no step of a hand answer in values gives by the way: another calculation, a choice, a formula or a reason is a step of its own or no step
 _ITS_OWN = re.compile(r"\b(?:temperature\w*|thermal\w*|cur(?:e|ed|ing)|heat\w*|cool\w*|peel\w*|bend\w*|moments?|buckl\w*|weigh\w*|mass|heav\w*|light(?:er|est)|fatigue|cycl\w*|finite|elements?|fe[am]?|mesh\w*|solid|"
                       r"cost|optim\w*|best|recommend\w*|design|how\s+long|minimum|shortest|deriv\w*|formulas?|equations?|expressions?|explain|why|assum\w*|λ|lambda)\b", re.I)
@@ -43,12 +43,25 @@ _EXAMPLE = re.compile(r"\(\s*(?:e\.\s?g\.|i\.\s?e\.|for example|such as)[^)]*\)?
 _FACTOR = re.compile(r"(?<![\w.])\d+(?:\.\d+)?\s*(?=[τλγησα]|[clℓ]\b)", re.I)  # "2 τ l", "2c": no value of a joint's
 # What each answer's card gives beside what it is asked for (`lib/joint-card.ts`): the shear stress along the bond, or the loads in the parts
 _ANSWER_GIVES = {"limit": {"fails", "shear"}, "failure": {"fails", "shear"}, "breaks": {"fails", "shear"}, "yielded": {"shear"}, "design": {"fails", "shear"}, "peak": {"shear"},
-                 "stations": {"shear"}, "transverse": {"fails", "shear"}, "forces": {"loads"}, "steps": {"loads"}, "equations": {"loads"}, "whole": {"fails", "shear", "loads"}}
+                 "stations": {"shear"}, "transverse": {"fails", "shear"}, "forces": {"loads"}, "steps": {"loads"}, "equations": {"loads"}, "whole": {"fails", "shear", "loads"},
+                 "combined": {"fails", "shear"}}
 # What a comparison at several values of one input does not show: how each of them runs along its bond, and how much of it has yielded
 _ALONG = re.compile(r"\b(?:profiles?|distributions?)\b|\balong\s+(?:the\s+|its\s+|their\s+)?(?:bond\w*|overlaps?|joints?|laps?)\b|\b(?:vs\.?|versus|against)\s+x\b|\(\s*x\s*\)"
                     r"|\b(?:plastic|yielded|elastic)\s+(?:zones?|regions?|lengths?|parts?)\b", re.I)
 # The most a bond carries however long, as a text's simplified solution has it: part of every answer on the load an adhesive fails at
 _LONG = re.compile(r"\btanh\b|\b(?:simplif\w*|approximat\w*|long|infinite\w*)[\s-]+(?:\w+[\s-]+)?(?:solution|overlap|equation|formula|joint|bond)\b", re.I)
+
+
+# What one derivation in letters gives of its joint, whichever lettered part asks for it (amendment 4): the equation, what holds at the ends, each formula, the largest
+# stress and where, and the free-body diagram it starts from
+_IN_LETTERS = re.compile(r"\b(?:deriv\w*|formulas?|equations?|expressions?|relation(?:ship)?s?|boundary|conditions?|ode|differential|governing|profile|maximum|largest|peak|where|free[\s-]*body|equilibrium)\b|max\b|[τγλ]", re.I)
+_FREE_BODY = re.compile(r"\bfree[\s-]*body\b|\bfbds?\b", re.I)
+# What a design's own card gives (amendment 4): the plies and their angles, the steps and their lengths, the size of the whole, how it is laid out
+_LAID_OUT = re.compile(r"\b(?:design\w*|pl(?:y|ies)|angles?|lay-?ups?|layers?|steps?|lengths?|widths?|sizes?|dimensions?|overlaps?|patch|sketch|drawing|materials?|recommend\w*|choos\w*|select\w*|specif\w*|minimi[sz]\w*|maximi[sz]\w*|mass|weight)\b", re.I)
+# How an improvement is to be shown, beside the question it answers: "explain", "demonstrate with some additional calculations"
+_SHOWN_WHY = re.compile(r"(?:explain|demonstrate|show|discuss|comment|justify|support|give|provide)\b", re.I)
+_THERMAL = re.compile(r"\b(?:temperature|thermal\w*)\b", re.I)
+_SETS_CASE = re.compile(r"(?:analy[sz]e|consider|take|treat|model|examine)\b", re.I)
 
 
 def _entries(args: Any) -> list[dict[str, Any]]:
@@ -132,7 +145,7 @@ class Parts:
     def given(self, start: int, stop: int) -> bool:
         """Whether a step of the plan gives what the clause asks for, though it quotes other words."""
         clause, part = self.sentence[start:stop], self.part(start)
-        if self.drawn(start, stop) or self._told(start, stop) or self._named(start, stop):
+        if self.drawn(start, stop) or self._told(start, stop) or self._named(start, stop) or self._whole(start, stop):
             return True
         topic = self._topic(clause)
         if _ITS_OWN.search(clause) or topic is None and not _SIDE_BY_SIDE.search(clause) or self._another(start, stop):
@@ -142,6 +155,21 @@ class Parts:
                 return True
         # the words before the first part say what the parts ask for
         return part == 0 and len(self.starts) > 1 and any(at > 0 and (tool in ("cases", "ranged", "compare") or tool == "answer" and topic in _ANSWER_GIVES.get(asks, ())) for tool, asks, at, _ in self.steps)
+
+    def _whole(self, start: int, stop: int) -> bool:
+        """Whether a step that answers for its joint as a whole gives the clause, whichever part it is asked in (amendment 4): one derivation in letters, one answer on two loads together,
+        one design; and in its own part, an input's ranking gives its reasons, and joints side by side the case the part only sets."""
+        clause, part = self.sentence[start:stop], self.part(start)
+        kinds = {tool for tool, *_ in self.steps}
+        numbers = {abs(value) for value in numbers_written(clause)}
+        if "derive" in kinds and not numbers and _IN_LETTERS.search(clause) and not _THERMAL.search(clause):
+            return True
+        if "design" in kinds and _LAID_OUT.search(clause):
+            return True
+        if any(tool == "answer" and asks == "combined" for tool, asks, *_ in self.steps) and (self._topic(clause) or re.search(r"\b(?:envelope|interaction)\b", clause, re.I)) and not _THERMAL.search(clause) and not self._new_value(start, stop):
+            return True
+        here = {tool for tool, _, at, _ in self.steps if at == part}
+        return bool("improve" in here and _SHOWN_WHY.match(clause)) or bool(here and numbers and numbers <= self.numbers and _SETS_CASE.match(clause))
 
     def _named(self, start: int, stop: int) -> bool:
         """Whether the clause asks after a joint that a step of its own part sets beside the others, by the name that step gives it: "and what would a fourth
@@ -169,7 +197,7 @@ class Parts:
         span = _span_of(quote, self.sentence)
         if span is None:
             return False
-        if self.drawn(*span):
+        if self.drawn(*span) or _FREE_BODY.search(quote) and any(tool == "derive" for tool, *_ in self.steps):
             return True
         part = self.part(span[0])
         return bool(_LONG.search(quote)) and not _ITS_OWN.search(_LONG.sub(" ", quote)) and any(at == part and asks == "failure" for _, asks, at, _ in self.steps)

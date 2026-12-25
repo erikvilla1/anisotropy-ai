@@ -101,7 +101,16 @@ const sentences = (said: string): string[] => said.split(/(?<!\d)[.?!]+(?!\d)|\n
 /** The calculation of one bond asked for by its name, or by the name of its two parts, with its numbers (ADR-0238 amendment 1): "work this stepped patch by
  * the shear lag model, skin E 24 GPa ..." states a bonded joint though it mends something, and there is no shape in it to draw. */
 const BOND_BY_NAME = /\b(?:shear[- ]?lag|volkersen|hart[- ]smith|adherends?)\b/i;
-const statesBond = (said: string): boolean => BOND_BY_NAME.test(said) && statesValues(said) && (saysJoint(said) || saysRepair(said));
+/** A patch bonded onto the outside of a part and asked to be designed, its adhesive given by its own shear (ADR-0238 amendment 4): its plies and
+ * the lengths they end at are worked as a bond in steps. A patch let into the part, scarfed or flush, is the repair page's to design. */
+const DESIGNS = /\b(?:design|size|dimension)\s+(?:me\s+)?(?:a|an|the|this|its|our|one)\b(?!\s+(?:load|limit|strain|is|was))/i;
+const ON_TOP = /\b(?:external(?:ly)?|(?:one|single|two|both|double)[- ]sided?|on top of|ply[- ]?drops?|(?:each|every|a|one) ply (?:drop|ends?|dropped))\b/i;
+const LET_IN = /\b(?:scarf(?:ed)?|flush|sanded|recess(?:ed)?|inlaid|machined (?:in|out))\b/i;
+const ADHESIVE_SHEAR = /\b(?:G_?a?|Ga|τ\w*|tau\w*|shear (?:modulus|strength|stress))\b|\d\s*(?:MPa|psi|ksi) in shear\b/i;
+const designsBond = (said: string): boolean => DESIGNS.test(said) && ON_TOP.test(said) && !LET_IN.test(said) && BOND_WORD.test(said)
+  && sentences(said).some((part) => BOND_NAMED.test(part)) && ADHESIVE_SHEAR.test(said);
+const BOND_WORD = /\bbond(?:ed|ing|s)?\b/i;
+const statesBond = (said: string): boolean => statesValues(said) && (saysJoint(said) || saysRepair(said)) && (BOND_BY_NAME.test(said) || designsBond(said));
 /** A doubler or a strap bonded on, in one sentence: a joint of its own, or a repair where the statement says what it mends (ADR-0240). */
 const BONDED_DOUBLER = /\b(?:doublers?|straps?|splice plates?|cover plates?)\b/i;
 const doublerBonded = (said: string): boolean => sentences(said).some((part) => BOND_SAID.test(part) && BONDED_DOUBLER.test(part));

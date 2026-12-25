@@ -499,6 +499,8 @@ def joint_formula(ends: str = "lap", symbols: dict[str, str] | None = None, name
     where = "its middle" if origin == "middle" else "its start"
     notes.append(f"${here.tex}$ is measured along the bond from {where}. A positive shear stress hands load from {said['load_in']} to {said['load_out']}; with the other sign convention every shear stress changes its sign.")
     return {"lead": lead, "peak": f"The largest shear stress is {peak_at}.", "why": why, "results": results, "steps": steps, "given": given, "notes": notes, "assumed": ASSUMED,
+            # the letters of the free-body diagram the balance of a short length is read from (ADR-0238 amendment 4)
+            "free_body": {"load_out": {"name": _capital(said["load_out"]), "load": fo}, "load_in": {"name": _capital(said["load_in"]), "load": fi}, "shear": ta, "along": here.tex},
             "ends": ends, "said": {key: _what(key, said, loading, False, middle) for key in stated}, "trees": trees}
 
 
