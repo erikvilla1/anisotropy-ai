@@ -2,7 +2,8 @@
 
 The run (`scripts/assistant-live.py`) writes `spend.json` in its store: each call's model and usage block, whether it was in a half-price
 batch, and which of the check's three features it was (`check_reader`, `check_judge`, `check_mcp`). This prices each call at the list in
-`anisotropy_api.model_costs` (a batch at half) and writes one row each, with no person and the actor `check`. The database is the one
+`anisotropy_api.model_costs` (a batch at half), or keeps the cost the entry states, as a benchmark run's calls do (each priced by the API
+that made it), and writes one row each, with no person and the actor `check`. The database is the one
 the cost report reads: the address is the variable `CHECK_COST_DATABASE_URL`, a secret of the workflow. Without it nothing is written
 and the run says so; a database that cannot be reached is a warning, never a failed check.
 
@@ -41,6 +42,8 @@ def calls_of(entries: list[dict]) -> list:
         cost = price(tokens, fast=str(usage.get("speed") or "").lower() == "fast")  # a call in fast mode at the fast list (ADR-0225)
         if cost is not None and entry.get("batch"):
             cost *= BATCH_FACTOR
+        if entry.get("cost_usd") is not None:
+            cost = Decimal(str(entry["cost_usd"]))
         calls.append(ModelCall(
             feature=str(entry["feature"]), answered_at=dt.datetime.fromisoformat(entry["at"]), model=model, effort=None,
             input_tokens=tokens.input, output_tokens=tokens.output, thinking_tokens=None, cache_read_tokens=tokens.cache_read,

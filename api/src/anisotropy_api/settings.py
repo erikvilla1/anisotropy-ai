@@ -31,6 +31,10 @@ DRIVER = "postgresql+psycopg"
 ASSISTANT_PROVIDER_VARIABLE = "ANISOTROPY_ASSISTANT_PROVIDER"
 ASSISTANT_MODEL_VARIABLE = "ANISOTROPY_ASSISTANT_MODEL"
 CREDENTIAL_VARIABLES = ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN")  # what the Anthropic SDK reads; one of them must be present
+# The credential our own testing on the site spends (ADR-0138 amendment 8): the site check's requests, and those of an exam of the product's
+# AI, which say so by the actor `test`. Its own key, with a monthly limit of its own in the provider's console, so testing stops there and a
+# customer's question never does. Unset, they ask with the credential above, as on a founder's machine.
+TESTING_CREDENTIAL_VARIABLE = "ANTHROPIC_API_KEY_TESTING"
 PROVIDERS = ("anthropic",)
 # Cloudflare Access in front of the API (ADR-0056): the team's domain, <team>.cloudflareaccess.com, which issues the tokens and
 # publishes the keys, and the application's audience tag. Both or neither.
@@ -127,6 +131,7 @@ class AssistantSettings:
     model: str | None
     fast: tuple[str, ...] = ()  # the features whose calls ask for fast mode (ADR-0225)
     models: Mapping[str, str] = field(default_factory=dict)  # the features asked of another model than `model` (ADR-0225 amendment 3)
+    testing_key: str | None = field(default=None, repr=False)  # what our own testing asks with (ADR-0138 amendment 8); never printed
 
     @property
     def on(self) -> bool:
@@ -570,7 +575,8 @@ def assistant_settings(environ: Mapping[str, str]) -> AssistantSettings:
         raise RuntimeError(f"{ASSISTANT_PROVIDER_VARIABLE}={provider} needs a credential: set {' or '.join(CREDENTIAL_VARIABLES)}, or unset "
                            f"{ASSISTANT_PROVIDER_VARIABLE} to run with the template writer only")
     models = feature_models(environ)
-    return AssistantSettings(provider, model, fast_features(environ, model, models), models)
+    return AssistantSettings(provider, model, fast_features(environ, model, models), models,
+                             environ.get(TESTING_CREDENTIAL_VARIABLE, "").strip() or None)
 
 
 def feature_models(environ: Mapping[str, str]) -> dict[str, str]:

@@ -11,6 +11,7 @@ a file, a deck or the team's own constants.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import math
 import re
@@ -496,6 +497,17 @@ class LimitedAssistant(TemplateAssistant):
         return self._reading()
 
 
+# How long after the provider refused a key for its spending limit the key counts as spent (ADR-0138 amendment 8): a check of ours is told
+# so and asks no more, and a limit the founder raises is found again within the hour.
+LIMIT_REFUSAL_S = 3600.0
+
+
+def spending_limit(message: str) -> bool:
+    """Whether the provider's refusal says the key's own spending limit is reached ("You have reached your specified workspace API usage
+    limits"), which no retry changes, rather than a request it could not take."""
+    return "usage limit" in message.lower()
+
+
 def _sentences(text: str) -> tuple[str, ...]:
     parts = [p.strip() for p in re.split(r"(?<=[.!?])\s+|\n+", text.strip()) if p.strip()]
     return tuple(parts)
@@ -513,6 +525,12 @@ class ClaudeAssistant:
         self._client = client
         self._factory = client_factory
         self.fast = frozenset(fast)  # the features whose calls ask for fast mode (ADR-0225); none unless the deployment names them
+        self._limit_refused_at: float | None = None  # when the provider last refused the key for its spending limit
+
+    @property
+    def limit_reached(self) -> bool:
+        """Whether the provider refused this key for its spending limit within the hour."""
+        return self._limit_refused_at is not None and time.monotonic() - self._limit_refused_at < LIMIT_REFUSAL_S
 
     @property
     def client(self) -> Any:
@@ -564,9 +582,13 @@ class ClaudeAssistant:
                 response = self.client.beta.messages.create(**request)
         except anthropic.AuthenticationError as exc:
             return None, f"the model's credential was refused: {exc.message}", None
-        except anthropic.RateLimitError:
+        except anthropic.RateLimitError as exc:
+            if spending_limit(exc.message):
+                self._limit_refused_at = time.monotonic()
             return None, "the model is rate limited; the template's prose stands", None
         except anthropic.APIStatusError as exc:
+            if spending_limit(exc.message):
+                self._limit_refused_at = time.monotonic()
             return None, f"the model answered with an error ({exc.status_code}): {exc.message}", None
         except anthropic.APIConnectionError:
             return None, "the model could not be reached; the template's prose stands", None
@@ -581,7 +603,21 @@ class ClaudeAssistant:
         text = answer.strip()
         if not text:
             return None, "the model answered with no text; the template's prose stands", call
+        self._limit_refused_at = None
         return text, None, call
+
+    def asked_sha256(self, kind: str, seen: dict[str, Any], template: list[str]) -> str:
+        """The digest of what an explanation of `seen` would ask, the model, the effort, the instructions and every word sent: two
+        explanations with one digest are the same question, so the answer kept for the first is the second's (ADR-0052 amendment 3)."""
+        feature, system, user, _ = self._setup_asked(seen, template) if kind == "setup" else self._result_asked(seen, template)
+        asked = json.dumps([self.model_for(feature), EFFORT, system, user], ensure_ascii=False)
+        return hashlib.sha256(asked.encode("utf-8")).hexdigest()
+
+    def still_stands(self, kind: str, seen: dict[str, Any], template: list[str], prose: list[str]) -> bool:
+        """Whether an explanation kept from an earlier request passes the guards as they are now, which a release may have tightened."""
+        *_, facts = self._setup_asked(seen, template) if kind == "setup" else self._result_asked(seen, template)
+        text = " ".join(prose)
+        return bool(prose) and number_guard(text, facts).ok and verdict_guard(text, facts).ok
 
     def _draft(self, feature: str, system: str, user: str, facts: dict[str, Any], template: list[str]) -> Draft:
         text, reason, call = self._ask(feature, system, user)
@@ -596,16 +632,26 @@ class ClaudeAssistant:
             return Draft(tuple(template), "template", None, withheld=True, offending=words.offending, reason=words.reason, call=call)
         return Draft(_sentences(text), self.name, self.model_for(feature), call=call)
 
-    def explain_setup(self, checklist: dict[str, Any], template: list[str]) -> Draft:
+    @staticmethod
+    def _setup_asked(checklist: dict[str, Any], template: list[str]) -> tuple[str, str, str, dict[str, Any]]:
+        """What an explanation of a setup asks, the feature, the instructions and the message, and the facts its guards read."""
         view = model_view_of_checklist(checklist)
         user = "The setup check:\n" + json.dumps(view, ensure_ascii=False, indent=1) + "\n\nThe template's sentences:\n" + "\n".join(template)
         facts = {"items": [item["message"] for item in view["items"]] + [row for item in view["items"] for row in item["rows"]]}
-        return self._draft("explain_setup", SETUP_SYSTEM, user, facts, template)
+        return "explain_setup", SETUP_SYSTEM, user, facts
 
-    def explain_result(self, facts: dict[str, Any], template: list[str]) -> Draft:
+    @staticmethod
+    def _result_asked(facts: dict[str, Any], template: list[str]) -> tuple[str, str, str, dict[str, Any]]:
+        """The same of a result."""
         view = model_view_of_facts(facts)
         user = "The fact sheet:\n" + json.dumps(view, ensure_ascii=False, indent=1) + "\n\nThe template's sentences:\n" + "\n".join(template)
-        return self._draft("explain_result", RESULT_SYSTEM, user, view, template)
+        return "explain_result", RESULT_SYSTEM, user, view
+
+    def explain_setup(self, checklist: dict[str, Any], template: list[str]) -> Draft:
+        return self._draft(*self._setup_asked(checklist, template), template)
+
+    def explain_result(self, facts: dict[str, Any], template: list[str]) -> Draft:
+        return self._draft(*self._result_asked(facts, template), template)
 
     def explain_laminate(self, facts: dict[str, Any], template: list[str]) -> Draft:
         """A laminate problem's answer (ADR-0060): the fact sheet is the API's, in the reporting units, and the guard reads it as any other."""
@@ -692,11 +738,19 @@ class ClaudeAssistant:
         return self._read("choose_tools", TOOL_CHOICE_SYSTEM, view, tool_choice_schema(names), TOOL_CHOICE_MAX_TOKENS)
 
 
-def assistant_for(provider: str | None, model: str | None, fast: Iterable[str] = (), models: Mapping[str, str] | None = None) -> Assistant:
+def _client_with(key: str) -> Any:
+    """The provider's client asking with `key`, loaded at its first call as the site's own is."""
+    import anthropic
+
+    return anthropic.Anthropic(api_key=key)
+
+
+def assistant_for(provider: str | None, model: str | None, fast: Iterable[str] = (), models: Mapping[str, str] | None = None,
+                  key: str | None = None) -> Assistant:
     """The writer the settings name: the template when the assistant is off; `fast`, the features whose calls ask for fast mode;
-    `models`, the features asked of another model than `model`."""
+    `models`, the features asked of another model than `model`; `key`, a credential of its own in place of the environment's."""
     if provider is None:
         return TemplateAssistant()
     if provider == PROVIDER_ANTHROPIC:
-        return ClaudeAssistant(model or "", fast=fast, models=models)
+        return ClaudeAssistant(model or "", client_factory=None if key is None else lambda: _client_with(key), fast=fast, models=models)
     raise ValueError(f"unknown assistant provider {provider!r}")

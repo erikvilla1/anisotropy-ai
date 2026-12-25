@@ -1,17 +1,26 @@
 name: Assistant check
+run-name: "Assistant check, pull request ${{ inputs.pull }}${{ inputs.missed && ', what it missed' || '' }}"
 
 # The real-model check of the assistant (ADR-0121, check 2), started by hand from the Actions tab before a feature is merged: every
 # question of the banks that a model reads is asked of the API's readers (its planner among them, ADR-0144: a plan is made, never approved)
 # and of an MCP client with the site's models, and the report lands on the run's page. Answers are kept from one run to the next (the run's "assistant-answers" artifact), so a run pays only for
 # the questions, instructions or models that changed; the rest goes in one batch at half price, or with "fast" all at once at full
 # price, for a report in minutes rather than when the batch ends. It needs the repository secret
-# ANTHROPIC_API_KEY_QUESTION_CHECKER (or ANTHROPIC_API_KEY), which only the founder sets: a key of its own, with its own spend limit.
+# ANTHROPIC_API_KEY_QUESTION_CHECKER, which only the founder sets: the testing key, with a monthly limit of its own.
 # Since 2026-12-07 (the founder: "massively reduce how much is being spent", ADR-0121 amendment 16) a run spends at most $1, $0.50 unless
 # raised, and asks the MCP client only when told to: it is started only for a pull request that changes what a model is shown (its
-# instructions, tools, schema or the plan's steps), on the banks that watch the change.
+# instructions, tools, schema or the plan's steps), on the banks that watch the change. Since 2026-12-25 (ADR-0121 amendment 21) a pull
+# request is asked each question once, right before it ships; a run after that, with "missed", asks only the ones that did not hold.
 on:
   workflow_dispatch:
     inputs:
+      pull:
+        description: "The pull request this check is for, by its number: it is asked each question once, right before it ships"
+        required: true
+      missed:
+        description: "Ask only the questions that did not hold when last asked, or were never asked: for a later head of the same pull request"
+        type: boolean
+        default: false
       features:
         description: "Banks to run, by feature, separated by commas (empty: every bank)"
         default: ""
@@ -69,14 +78,12 @@ jobs:
       - name: The answers the last runs kept
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          for run in $(gh run list --repo "$GITHUB_REPOSITORY" --workflow assistant-live.yml --status completed --limit 5 --json databaseId --jq '.[].databaseId'); do
-            gh run download "$run" --repo "$GITHUB_REPOSITORY" --name assistant-answers --dir assistant-live && echo "Answers from run $run." && break
-          done
-          true
+        run: scripts/ci-kept-answers.sh assistant-live.yml assistant-answers assistant-live
       - name: Ask the model
         env:
-          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY_QUESTION_CHECKER || secrets.ANTHROPIC_API_KEY }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY_QUESTION_CHECKER }}
+          PULL: ${{ inputs.pull }}
+          MISSED: ${{ inputs.missed }}
           FEATURES: ${{ inputs.features }}
           ONLY: ${{ inputs.only }}
           BUDGET: ${{ inputs.budget }}
@@ -87,13 +94,14 @@ jobs:
           # the founder's ceiling, 2026-12-07: a run spends at most a dollar; a bigger re-ask is split by bank
           [[ "$BUDGET" =~ ^[0-9]*\.?[0-9]+$ ]] && awk -v b="$BUDGET" 'BEGIN { exit !(b > 0 && b <= 1) }' \
             || { echo "::error::The budget is a number of dollars above 0 and at most 1"; exit 2; }
+          [[ "$PULL" =~ ^[1-9][0-9]{0,6}$ ]] || { echo "::error::pull is the number of the pull request the check is for"; exit 2; }
           [[ "$ONLY" =~ ^[0-9,]*$ ]] || { echo "::error::Only lists question numbers, separated by commas"; exit 2; }
           if [ -n "$MODEL" ]; then
             # a model id, nothing else: the input reaches the API's settings and the report
             [[ "$MODEL" =~ ^claude-[a-z0-9-]{1,60}$ ]] || { echo "::error::The model input is not a model id such as claude-sonnet-5-5"; exit 2; }
             export ANISOTROPY_ASSISTANT_MODEL="$MODEL"
           fi
-          uv run --project api python scripts/assistant-live.py --store assistant-live --features "$FEATURES" --only "$ONLY" --budget "$BUDGET" $([ "$FAST" = "true" ] && echo --now) $([ "$MCP" = "true" ] || echo --no-mcp)
+          uv run --project api python scripts/assistant-live.py --store assistant-live --pull "$PULL" $([ "$MISSED" = "true" ] && echo --missed) --features "$FEATURES" --only "$ONLY" --budget "$BUDGET" $([ "$FAST" = "true" ] && echo --now) $([ "$MCP" = "true" ] || echo --no-mcp)
       - name: What the run cost, kept in the cost table (ADR-0120 amendment 3)
         if: always()
         env:

@@ -1,6 +1,6 @@
 # ADR-0212: A practice problem is worked whole by the product's own agents in one process, and graded step by step against its key's own model
 
-- Status: Proposed; steps B and C of the practice loop (the runner and the scorer)
+- Status: Proposed; steps B and C of the practice loop (the runner and the scorer); no longer run against a real model since amendment 14
 - Date: 2026-12-10
 - Decided by: Founder, 2026-12-10 ("Yes, start steps A to C", on the practice-loop plan: a practice set, a runner that works each problem whole through the agents, and a score kept over time) | Drafted by: Claude Code
 - Related: [ADR-0121](ADR-0121-the-assistant-is-held-to-question-banks-per-feature-checked-free-on-every-pull-request-and-by-a-real-model-before-a-feature-merges.md) (the question banks, the answer store and the spend cap), [ADR-0191](ADR-0191-an-orchestrator-lists-a-sentences-work-as-stages-of-agents-each-stage-a-plan-of-the-projects-planner-on-words-quoted-from-the-sentence-or-from-what-an-earlier-stage-found.md) amendment 11 (a request's stages on the part's page), [ADR-0206](ADR-0206-the-model-tree-is-built-by-the-agents-on-one-general-model-no-template-is-picked-first-and-a-part-stated-in-words-is-drawn-as-the-file-a-part-brought-in-is-read-from.md) amendments 9 and 10 (a part stated in words alone), `scripts/practice_bank.py`, `scripts/practice-run.py`, `scripts/practice-shown.ts`, `api/tests/test_practice_bank.py`, `.github/workflows/practice-run.yml`, `tests/practice-problems/` (the problems, from the practice set's own pull request)
@@ -215,3 +215,9 @@
 - What is built records whether its page marks points (`marks_points`). A page that marks none is held to the points it did read a value at: one the key has not is still a fault. A key's point it did not read is none, since the report step holds the value given to the key's within its share. A part's page marks its points, and is held to them as before.
 
 **Checked.** `test_practice_bank.py::test_a_page_that_marks_no_points_is_held_only_to_the_points_it_read`, `test_practice_run_card.py::test_a_plate_judged_by_tsai_wu_is_stated_as_a_part_with_its_interaction_term`.
+
+## Amendment 14, 2026-12-25 (the practice set is no longer run against a real model; confirmed by the founder)
+
+**Decision.** By the founder, 2026-12-25, of a list of the paid tests with what each would change to: "Yes let's do the cuts, fix code, find any bugs etc". The "Practice run" workflow is removed, the measure of ADR-0222 amendment 6 that it could run with it, and so are the held-back problems' runs. What holds the agents to whole problems from here is a new benchmark's exam and the real repair and joint problems, which are asked again only where the product missed.
+
+**What stays.** The problems, their keys and the scorer (`tests/practice-problems`, `scripts/practice-run.py`), which the tests read and which cost nothing: `--references` solves the keys alone and `--dry-run` says what a run would send. Bringing the runs back takes the workflow from the repository's history and the founder's word.

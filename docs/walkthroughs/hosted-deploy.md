@@ -47,6 +47,8 @@ npx wrangler secret put ANISOTROPY_ASSISTANT_PROVIDER   # anthropic; leave both 
 npx wrangler secret put ANTHROPIC_API_KEY               # from console.anthropic.com, with a spend limit set there
 ```
 
+The site has a second model key, `ANTHROPIC_API_KEY_TESTING`, for our own testing on it: the site check and the exams of its AI ask with it, so its limit in the provider's console is the most testing can spend, and a customer's question never waits on it (ADR-0138 amendment 8). It is not set by hand: each deploy sends it from the repository's secret `ANTHROPIC_API_KEY_QUESTION_CHECKER`, the key the answer checks use. To change the key, change that secret and deploy.
+
 The model itself is not a secret: `ANISOTROPY_SITE_MODEL` in `wrangler.jsonc` names it (ADR-0121 amendment 19), over an `ANISOTROPY_ASSISTANT_MODEL` secret left from before.
 
 `ANISOTROPY_REUSE_SOLVES` there makes identical plates and parts once (ADR-0234). It is `on`; `off` with a deploy brings every run back to its own solve.

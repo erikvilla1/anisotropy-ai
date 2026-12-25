@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { answerCost, Budget, headerCost, modelLeft, modelSlots, monthSpent, runCap, FIRST_GUESS } from "../scripts/site-check/budget";
+import { answerCost, Budget, headerCost, modelLeft, modelSlots, monthSpent, noTestingKey, runCap, FIRST_GUESS } from "../scripts/site-check/budget";
 import type { CardPlan } from "../scripts/site-check/chat";
 import { fixedChecks, fixedVerdict, planChecks, repairClaims, type Seen } from "../scripts/site-check/grade";
 import { failureText } from "../scripts/site-check/issue";
@@ -465,4 +465,20 @@ test("a run that tried pages and set up none checked nothing, and says the first
   assert.equal(nothingSetUp([failed("fea", "set up once, then lost")], [{ asked: true }, { asked: false }]), null, "a page that was set up and later lost had its questions asked");
   assert.equal(nothingSetUp([], []), null, "a run that planned nothing");
   assert.equal(nothingSetUp([left], []), null);
+});
+
+test("a site where our testing has no key of its own is asked nothing of its model, and a closed budget spends nothing more (ADR-0138 amendment 8)", () => {
+  assert.equal(noTestingKey("testing"), null);
+  assert.equal(noTestingKey(undefined), null, "a local site, with no sign-in in front of it, says nothing");
+  assert.match(noTestingKey("site") ?? "", /has no testing key/);
+  const budget = new Budget(0.5, 0);
+  assert.deepEqual([budget.fits(), budget.left], [true, 0.5]);
+  budget.close();
+  assert.deepEqual([budget.fits(), budget.left], [false, 0]);
+  assert.equal(modelsNow(false, { modelRead: true }, budget.left), "none");
+});
+
+test("the full round is asked once a week, and only the round after a deploy runs otherwise", () => {
+  const workflow = readFileSync(new URL("../.github/workflows/site-check.yml", import.meta.url), "utf8");
+  assert.deepEqual(workflow.match(/- cron: "[^"]*"/g), ['- cron: "23 15 * * 1"']);
 });
