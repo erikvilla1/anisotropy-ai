@@ -1,0 +1,49 @@
+"use client";
+
+/** A bolted joint's answer in its conversation (ADR-0236): the words, how the joint was read, the load on each bolt or for each way of
+ * failing, and the values, every row, the design rules and the assumptions folded under them. Drawn from what was kept with the answer. */
+
+import type { ReactNode } from "react";
+import { boltedAnswers, boltedCompareView, boltedGraph, boltedMethod, boltedValues, rowsTable, ruleRows, RULES_HEAD, type BoltedAsks, type BoltedCompared, type BoltedReport, type BoltedWorked } from "@/lib/bolted";
+import { unitText } from "@/lib/repair";
+import { AnswerCard } from "./answer-card";
+import { BoltedDrawing } from "./bolted-drawing";
+import { BoltLoads, FailureLoads } from "./bolted-figures";
+import { CardFigure } from "./card-plot";
+import { CompareCard, CompareTable } from "./compare-card";
+
+const valuesFold = ({ table, report, engine_version }: BoltedWorked, read: string[]) => ({ title: "Values", testId: "bolted-values", body: (
+  <><dl className="ac-values">{boltedValues(table, report).map((r) => <div key={r.is}><dt>{r.is}</dt><dd>{r.value}</dd></div>)}</dl>
+    {read.map((line) => <p key={line} className="ac-rest">Read from your message: {line.replace(/^(?:State|Change) the joint(?: anew)?: /, "")}.</p>)}
+    <p className="ac-rest">Worked by our bolted joint solver, version {engine_version}.</p></>
+) });
+
+function Graph({ graph, report }: { graph: "bolts" | "modes"; report: BoltedReport }) {
+  if (graph === "modes") return <CardFigure title="Load for each way of failing" note={unitText(report.units.load)}><FailureLoads report={report} /></CardFigure>;
+  const loads = report.rows.every((r) => r.bolt_load !== undefined);
+  return <CardFigure title="Load on each bolt" note={loads ? `${unitText(report.units.force)}, ${report.at?.what === "failure" ? "at the load it fails at" : "at your load"}` : "% of the load"}><BoltLoads report={report} /></CardFigure>;
+}
+
+/** `asked` is what each question asks for, in the order asked. */
+export function BoltedAnswerCard({ worked, asked, read = [], old, actions }: { worked: BoltedWorked; asked: BoltedAsks[]; read?: string[]; old?: ReactNode; actions?: ReactNode }) {
+  const { table, report } = worked, answers = boltedAnswers(asked, report, table);
+  const graphs = [...new Set(asked.map((a) => boltedGraph(a, report)))].filter((g): g is "bolts" | "modes" => g !== null), draws = asked.some((a) => a !== "outside");
+  return (
+    <AnswerCard testId="bolted-card" answers={answers} method={boltedMethod(report)} old={old} actions={actions}
+      figures={draws ? <><CardFigure title="How I read it" note={`${unitText(report.units.length)}, thickness drawn larger`}><BoltedDrawing report={report} /></CardFigure>
+        {graphs.map((graph) => <Graph key={graph} graph={graph} report={report} />)}</> : null}
+      folds={[
+        valuesFold(worked, read),
+        { title: report.rows.length > 1 ? "Every row" : "Loads and stresses", testId: "bolted-rows", body: <CompareTable table={rowsTable(report)} /> },
+        ...(report.rules.length ? [{ title: "Design rules", testId: "bolted-rules", body: <><CompareTable table={{ caption: "The layout beside the design rules", head: RULES_HEAD, rows: ruleRows(report).map((cells, k) => ({ cells, own: report.rules[k].meets === false })) }} />
+          <p className="ac-rest">D is the bolt&apos;s diameter. From {[...new Set(report.rules.map((r) => r.source))].join("; ")}.</p></> }] : []),
+        { title: "Assumptions", testId: "bolted-assumptions", body: <ul>{report.assumptions.map((line) => <li key={line}>{line}</li>)}</ul> },
+      ]} />
+  );
+}
+
+export function BoltedCompareCard({ compared, worked, old }: { compared: BoltedCompared; worked: BoltedWorked; old?: ReactNode }) {
+  const view = boltedCompareView(compared, worked.report);
+  if (!view) return <div className="ac-gap" data-testid="bolted-gap"><p><strong>These values could not be compared</strong></p>{compared.refused || compared.rows?.[0]?.refused ? <p>{compared.refused ?? compared.rows![0].refused}</p> : null}</div>;
+  return <CompareCard testId="bolted-compare" view={view} old={old} folds={[valuesFold(worked, [])]} />;
+}

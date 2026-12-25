@@ -1110,7 +1110,15 @@ Both displacements are continuous from one step to the next, so the shear stress
 (\alpha_k - \beta_k)\,N_{k-1} + (\alpha_k + \beta_k + \alpha_{k+1} + \beta_{k+1})\,N_k + (\alpha_{k+1} - \beta_{k+1})\,N_{k+1} = 2\alpha_k P_k + 2\alpha_{k+1} P_{k+1}, \qquad N_0 = 0, \quad N_m = T
 ```
 
-<!-- code: boundary_forces, step_lap -->
+These equations, their matrix and right side with the known end force moved to the right, are computed by `boundary_equations`; an answer gives each row with its numbers. Where every step is long, $`\lambda c > 3`$ and more, $`\tanh`$ and $`\coth`$ are both within half a percent of 1, so $`\alpha = \beta = \lambda/2`$, the terms beside the diagonal vanish and each load stands alone:
+
+```math
+N_k \to \frac{\lambda_k P_k + \lambda_{k+1} P_{k+1}}{\lambda_k + \lambda_{k+1}}
+```
+
+For a joint stated in letters the same rows are written by `stepped_formula` (`joint_formula_steps.py`, ADR-0238) in the statement's letters, for a lap or a doubler of 2 to 20 steps.
+
+<!-- code: boundary_forces, boundary_equations, step_lap -->
 
 A lap may instead end at a plane of symmetry that both adherends cross, as under the middle of a patch over a cavity that does not go through every ply (Section 17). The two halves pull alike, so nothing slips there and the shear stress is zero. The outer adherend's force at the end, $`N_m`$, is then one more unknown, and its equation is the shear stress at the end of the last step set to zero:
 
@@ -1187,7 +1195,11 @@ for strains past the yield in the positive sense ($`p`$ or $`q`$ is zero at an e
 
 The largest strain is held and the load found, not the other way round, because the load of a short lap stops rising while its strain goes on. `failure_lap` raises the largest strain from $`\gamma_e`$, where the lap is elastic, to $`\gamma_e + \gamma_p`$, where the adhesive parts: the load there is the one the adhesive fails at. `yielding_lap` finds the state under a given load: the elastic answer up to the elastic limit, past it the largest strain that gives the load, and none above the load the adhesive fails at. Each gives the lengths that have yielded and the strain and the stress anywhere. For a long uniform overlap the failure load is $`T_{\max}`$ above; for one step between adherends of one stiffness it is $`\tau_p\,(2p + (2/\lambda)\tanh(\lambda e/2))`$; and a lap short enough to yield all along carries $`\tau_p L`$ and no more. It is the failure of the adhesive in shear, not of the joint: peel, or an adherend, may break first. The states are those of a load that only rises.
 
-<!-- code: failure_lap, yielding_lap -->
+A load may be asked for at a shear strain between the two, such as an allowable of $`\gamma_e + \tfrac14\gamma_p`$. The lap there is computed by `strained_lap`, which raises the largest strain to it in the same way (ADR-0238); at or below $`\gamma_e`$ it is that share of the elastic limit load. For one step the load of a long overlap at that strain is $`T_{\max}`$ with the plastic strain asked for in place of $`\gamma_p`$, the most a longer bond could add.
+
+Several joints set side by side are each worked by all of this on their own by `joint_cases` (`joint_cases.py`, ADR-0238).
+
+<!-- code: failure_lap, yielding_lap, strained_lap -->
 
 A lap may also be sheared in its plane, by a shear load per unit width $`T_{xy}`$ along the bond's own length, alone or with $`T`$; the lap under both is computed by `combined_lap` (`repair/combined_lap.py`, ADR-0130 amendment 3). Each adherend then shears in its plane, and the slip between the two is along the bond's length, so the equations are the ones above with each adherend's in-plane shear modulus $`G_{xy}`$ in place of $`E`$ (Kim and Kedward, DOT/FAA/AR-01/7, 2001):
 
@@ -1257,7 +1269,7 @@ r(T) = \max_x \frac{|\sigma(x)|}{X}
 
 is computed by `worst_stress`, and the load at which $`r(T) = 1`$ is computed by `break_load` (`repair/plate_failure.py`, ADR-0130 amendment 6). While the adhesive is elastic every stress is a constant, the temperature change's, and a part in proportion to $`T`$, so $`r`$ is the largest of a set of straight lines and passes 1 once from below; with no temperature change the load is $`T / r(T)`$ at any $`T`$. Past the adhesive's elastic limit the forces are those of `yielding_lap`, and the load is searched for between that limit and the load the adhesive fails at. The least of the two adherends' loads and the adhesive's is the load the lap is expected to fail at, and which of the three gives it is what fails first.
 
-An adherend that carries the whole load, the inner one at the lap's start or the outer one at its end, takes no more than $`X\,t`$ there whatever the adhesive does; that load is computed by `whole_load`. Where the adhesive's plastic strain is not stated the lap is worked elastic past its limit too, and the answer is marked so: it is what the adherend would break at were the bond to hold that far, not a load the lap is known to reach.
+An adherend that carries the whole load, the inner one at the lap's start or the outer one at its end, takes no more than $`X\,t`$ there whatever the adhesive does; that load is computed by `whole_load`. Where the adhesive's plastic strain is not stated the lap is worked elastic past its limit too, and the answer is marked so: it is what the adherend would break at were the bond to hold that far, not a load the lap is known to reach. Where the plastic strain is stated and the adhesive fails first, that same elastic load is given beside the adhesive's own, said to be what the adherend would take in a bond that held (ADR-0238).
 
 <!-- code: worst_stress, whole_load, break_load -->
 
@@ -1286,6 +1298,8 @@ A lap after a temperature change is checked in `engine/tests/test_temperature_la
 The load that breaks an adherend is checked in `engine/tests/test_plate_failure.py`: on stepped laps in tension and in compression, with a temperature change and without, and past the adhesive's yield, the lap's equations marched by Runge-Kutta from its start give each adherend's largest stress as its strength at the load found, within 0.1 %; on random laps a search along the whole lap finds no lower load; a published worked example, a doubler on an aluminium skin (NASA CR-112238, 1973, Example 2), breaks in the skin with the 900 lb/in through the bond its report prints; and a laminate joined by one ply of patch on each face breaks in the patch within 2 % of the load a report draws (DOT/FAA/AR-00/46, 2001, figure 59). Two and three plies of patch are not matched: the report draws loads 4 to 28 % of its own value above this model's, and its tests are 1 to 21 % above this model's. The adhesive constants it prints do not give its own drawn curves: at the shortest lap, yielded all along, they carry 1,000 lbf where the curve is at about 1,230.
 
 A doubler is checked in `engine/tests/test_doubler.py`: a stepped one's equations marched by Runge-Kutta from its first tip leave no force at its far one, elastic, past the yield and at failure, pulled and pressed, with a temperature change and without; one step is the closed form above; and the published worked example (NASA CR-112238, 1973, Example 2) gives both loads its report prints through the bond, 900 lb/in as the skin gives out and 3842 lb/in as the adhesive does.
+
+The equations of a stepped lap are checked in `engine/tests/test_joint_equations.py`, against a four-step joint's constants and rows written there, and in letters in `engine/tests/test_joint_formula_steps.py`: values put in the entries an engineer reads give the matrix the solver solves and its loads, for laps of two to seven steps and a doubler, and the shear stress is one on both sides of every place where steps meet. The load at a stated strain is the closed form of a yielded lap, and joints side by side are checked in `engine/tests/test_joint_cases.py` against closed forms and each joint worked alone.
 
 An adherend stated by its plies is checked in `engine/tests/test_ply_failure.py`: a flat laminate worked there from the plies' stiffnesses, with nothing of the engine's, finds the same first ply, mode and load within 0.1 %, in tension and in compression; plies all along the load answer as one strength does, elastic and past the yield; and the plies a step holds follow from its thickness and from the side they end at.
 
@@ -1462,6 +1476,50 @@ For a laminate that is balanced and symmetric ($`A_{16} = A_{26} = 0`$, $`\mathb
 
 Checks: `engine/tests/test_repair_solid.py`. The case of `engine/validation/repair_solid_cases/`, a ply different in all three directions turned 30° and a laminate $`[0/30/-30/90]`$ of it, is worked without the engine by `turned_solid_ply` in `engine/validation/closed_forms.py`, from the orthotropic solid's stiffnesses written out and the textbook's term-by-term rotation, with no matrix inverse and no tensor rotation; the engine agrees within $`10^{-9}`$. A ply in its own axes returns its nine constants; a turned ply free through its thickness equals `rotation.py`'s transformed reduced stiffness at seven angles; a quarter turn swaps the ply's axes, turning back returns the stiffness, and an isotropic stiffness does not change; the far field of a balanced symmetric laminate equals `response.py`'s answer under the load alone, and that of an unbalanced one still carries the load; a ply's own stresses equal the laminate theory's when it is free through its thickness. Constants that do not make a material, a missing constant and a file that states them wrongly are refused in words.
 
+## 19. Bolted joint (`bolted.py`)
+
+<!-- also: bolted patch, fastener, rivet, end bolts carry more, bearing, net section, shear-out, edge distance, bypass load, stress concentration at a bolt hole, half-joint method, rows of bolts -->
+
+Two plates held by bolts in one or several rows, in tension, or a skin with a hole in it and the patch bolted over it (ADR-0236). The load $`N`$ per unit width comes in through the inner member and leaves through the outer one. In double shear there are two outer members, one on each face, so the bolt is cut on $`n = 2`$ planes; in single shear $`n = 1`$. A strip of width $`B`$ is worked: the joint's whole width with the $`m_r`$ bolts counted across it in row $`r`$, or one pitch with one bolt.
+
+**The bolts' loads.** Bolts in one row share its load equally. With several rows each bolt is a spring between the two members, and each member a bar between the rows. Row $`r`$ passes the share $`s_r`$ of the load, with slip $`s_r / (m_r K)`$ for a unit load. Between rows $`r`$ and $`r + 1`$, a distance $`L_r`$ apart, the inner member stretches by the force still in it and the outer by the force already passed to it, computed by `spring_loads`:
+
+```math
+\frac{s_r}{m_r K} - \frac{s_{r+1}}{m_{r+1} K} = \frac{1 - S_r}{k_{i,r}} - \frac{S_r}{k_{o,r}}, \qquad S_r = \sum_{j \le r} s_j, \qquad S_{last} = 1, \qquad k_{i,r} = \frac{E_i t_i B}{L_r}, \quad k_{o,r} = \frac{n E_o t_o B}{L_r}
+```
+
+The end bolts carry the most because the plates stretch. Beside the first row one member still carries the whole load and stretches a lot, while the other has only begun to take it and hardly stretches, so the two slide past each other there and push that bolt further than the next one. The same happens at the last row with the members' parts exchanged. In the middle both members carry about half the load and stretch alike, so the middle bolts are pushed less. Stiffer plates stretch less and softer bolts give more, and either evens the load out. Each row added takes less off the end bolts than the one before, since the load still enters at the ends.
+
+A bolt's stiffness $`K`$ is stated, or found by Huth's formula, computed by `huth_stiffness`:
+
+```math
+\frac{1}{K} = \left(\frac{t_i + t_o}{2 d}\right)^{a} \frac{b}{n} \left(\frac{1}{t_i E_i} + \frac{1}{n\,t_o E_o} + \frac{1}{2\,t_i E_b} + \frac{1}{2 n\,t_o E_b}\right)
+```
+
+with $`a = 2/3, b = 3.0`$ for bolted metal, $`a = 2/5, b = 2.2`$ for riveted metal and $`a = 2/3, b = 4.2`$ for bolted graphite/epoxy. In double shear $`t_i`$ is the middle plate's whole thickness and $`K`$ the whole bolt's. The half-joint method takes the same formula, $`n = 2`$ kept, on half the middle plate and one outer plate, and doubles it. It makes the bolts stiffer, so its end bolts carry more.
+
+**The checks.** A joint fails in one of four ways. In bearing the bolt crushes the plate at the hole's wall. Across the net section the plate parts between the holes, where the hole raises the stress at its edge. In shear-out the bolt tears a piece out of the plate's end, which an edge distance large enough prevents. Or the bolt itself is sheared. The bypass load is what a plate carries past a bolt to the next one. With $`P_r = N B s_r / m_r`$ on a bolt of row $`r`$, $`D`$ the hole's diameter, $`w = B / m_r`$ the width for each bolt and $`f_r`$ the share of the load the member carries through its section at the row ($`1 - S_{r-1}`$ in the inner member, $`S_r`$ in the outer), the stresses are, with $`t`$ the member's thickness, both outer plates' together:
+
+```math
+\tau_{bolt} = \frac{P_r}{n \pi d^2 / 4}, \qquad \sigma_{br} = \frac{P_r}{d\,t}, \qquad \sigma_{net} = K_{te} \frac{N B f_r}{t (B - m_r D)}, \qquad \tau_{so} = \frac{P_r}{2 t\,(e - D/2)}
+```
+
+The shear-out length is counted to the plate's end or, for a hole behind another, to the next hole's edge, and is checked only where the member's in-plane shear strength is stated. $`K_{te}`$ is stated for the member, or found for an isotropic strip loaded by a bolt, computed by `loaded_hole_concentration` (NASA CR-144899, equations (1) and (2); printed again in CR-3711):
+
+```math
+K_{te} = 2 + \left(\frac{w}{D} - 1\right) - 1.5\,\frac{w/D - 1}{w/D + 1}\,\Theta, \qquad \Theta = 1.5 - \frac{0.5}{e/w} \ \ (e \le w), \qquad \Theta = 1 \ \ (e \ge w)
+```
+
+or $`K_{te} = w/D + D/w`$ where the engineer asks for it. Fibrous composites relieve part of the peak before they fail: $`K_{tc} = 1 + C\,(K_{te} - 1)`$ where the engineer states $`C`$; it is never assumed.
+
+Each stress grows with $`N`$, so each check has the load at which it reaches its strength, computed by `Bolted.checks`; the lowest of them is the joint's failure load. The first bolt or hole to fail ends the joint: no load is moved to the other bolts.
+
+<!-- code: spring_loads, huth_stiffness, loaded_hole_concentration, Bolted.checks -->
+
+**A bolted patch.** The strip through the middle of the hole is worked. The skin is cut there, so its whole load passes into the patch through the rows on one side of the hole and back through those on the other, which are their mirror image: one side is a bolted joint with the skin as its inner member. The load that flows around the hole is left out.
+
+Checks: `engine/tests/test_bolted.py`. Eleven single-bolt tests of NASA CR-144899 (table II, quasi-isotropic graphite/epoxy), at three widths, fail the way the calculation says and within 9 % of its load, with $`C = 0.26`$ from another programme (CR-3711) and one bearing strength for all. The five-bolt example of NACA TN 1051 (appendix B) is reproduced within 0.002 of the load, and the end bolts' loads it measured in three joints within 5 %; the half-joint method is 4 to 9 % above the measurements. The rows of the three- and four-bolt joints of AIAA 2004-1703, solved there around each hole, are within 0.035 of the load. No published strength of a bolted patch has been compared.
+
 ## Not modeled yet
 
 - Moisture effects, and elastic properties that change with temperature
@@ -1469,6 +1527,7 @@ Checks: `engine/tests/test_repair_solid.py`. The case of `engine/validation/repa
 - Through-thickness and interlaminar stresses (the interlaminar shear is read from the plies' equilibrium in `fea/docs/theory.md` Section 8.6)
 - Holes and other geometry that needs finite element analysis
 - For a bonded lap: peel and bending, the bond's progressive failure, what its adherends carry after their first ply fails (Section 16)
+- For a bolted joint: compression, the bending of a joint in single shear, bolts and adhesive sharing the load, yielding that evens the bolts' loads out, clearance, fatigue, bolt bending and pull-through (Section 19)
 - For a patch repair: the load that flows around a repair or past the hole beside an external patch, a scarf, flush patch plies of another thickness (Section 17); its slice is solved in `fea/` (ADR-0132), elastic and held flat, and what that leaves out is listed in `fea/docs/theory.md`
 - Hashin failure criteria
 - Ply drops in the stiffness: a change of layup is a step in the section, with no taper over the run-out; a drop's own stresses

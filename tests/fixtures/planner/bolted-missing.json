@@ -1,0 +1,311 @@
+{
+ "proposed": {
+  "id": "5d1f2c3a-7777-4888-9999-000000000001",
+  "kind": "bolted",
+  "project": null,
+  "ask": "An aluminium plate 7 mm thick is held between two aluminium straps 4 mm thick by one row of 8 mm bolts in 8.2 mm holes, spaced 36 mm across the load, 20 mm from the plate ends. The plates' strengths are 450 MPa in tension, 850 MPa in bearing and 270 MPa in shear, the bolts' shear strength is 640 MPa. What load does it fail at?",
+  "state": "proposed",
+  "steps": [
+   {
+    "n": 1,
+    "role": "Setup",
+    "tool": "describe",
+    "line": "State the joint: in mm-MPa; the bolts in double shear, through one plate between two; the middle plate: name plate, thickness 7 mm; each outer plate: name straps, thickness 4 mm; both plates: material metal, tension strength 450 MPa, bearing strength 850 MPa, shear strength 270 MPa; 1 row of bolts; the bolts: diameter 8 mm, hole diameter 8.2 mm, shear strength 640 MPa; the layout: distance to the plate's end 20 mm",
+    "quote": "An aluminium plate 7 mm thick is held between two aluminium straps 4 mm thick by one row of 8 mm bolts",
+    "regions": [],
+    "change": {
+     "action": "describe",
+     "stated": [
+      {
+       "path": "units",
+       "value": "mm-MPa",
+       "unit": null
+      },
+      {
+       "path": "shear",
+       "value": "double",
+       "unit": null
+      },
+      {
+       "path": "members.inner.name",
+       "value": "plate",
+       "unit": null
+      },
+      {
+       "path": "members.outer.name",
+       "value": "straps",
+       "unit": null
+      },
+      {
+       "path": "members.inner.thickness",
+       "value": 7.0,
+       "unit": "mm"
+      },
+      {
+       "path": "members.outer.thickness",
+       "value": 4.0,
+       "unit": "mm"
+      },
+      {
+       "path": "members.all.material",
+       "value": "metal",
+       "unit": null
+      },
+      {
+       "path": "rows.count",
+       "value": 1,
+       "unit": null
+      },
+      {
+       "path": "bolt.diameter",
+       "value": 8.0,
+       "unit": "mm"
+      },
+      {
+       "path": "bolt.hole_diameter",
+       "value": 8.2,
+       "unit": "mm"
+      },
+      {
+       "path": "layout.edge_distance",
+       "value": 20.0,
+       "unit": "mm"
+      },
+      {
+       "path": "members.all.tension_strength",
+       "value": 450.0,
+       "unit": "MPa"
+      },
+      {
+       "path": "members.all.bearing_strength",
+       "value": 850.0,
+       "unit": "MPa"
+      },
+      {
+       "path": "members.all.shear_strength",
+       "value": 270.0,
+       "unit": "MPa"
+      },
+      {
+       "path": "bolt.shear_strength",
+       "value": 640.0,
+       "unit": "MPa"
+      }
+     ],
+     "whole": true
+    },
+    "question": null,
+    "state": "planned",
+    "note": null
+   },
+   {
+    "n": 2,
+    "role": "Report",
+    "tool": "answer",
+    "line": "Answer: what load does the joint fail at? (read as: the load it fails at, and what fails first)",
+    "quote": "What load does it fail at?",
+    "regions": [],
+    "change": {
+     "asks": "failure"
+    },
+    "question": "What load does the joint fail at?",
+    "state": "planned",
+    "note": null
+   }
+  ],
+  "done": [
+   "State the joint: in mm-MPa; the bolts in double shear, through one plate between two; the middle plate: name plate, thickness 7 mm; each outer plate: name straps, thickness 4 mm; both plates: material metal, tension strength 450 MPa, bearing strength 850 MPa, shear strength 270 MPa; 1 row of bolts; the bolts: diameter 8 mm, hole diameter 8.2 mm, shear strength 640 MPa; the layout: distance to the plate's end 20 mm"
+  ],
+  "base": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+  "question": null,
+  "unread": [],
+  "reason": null,
+  "writer": "anthropic",
+  "model": "claude-opus-5-5",
+  "job": null,
+  "version": null,
+  "requests_left": 29,
+  "created_at": "2026-11-26T09:00:00+00:00",
+  "approved_at": null,
+  "withheld": false,
+  "run_id": "5d1f2c3a-7777-4888-9999-000000000002",
+  "cases": [],
+  "case": null
+ },
+ "approved": {
+  "plan": {
+   "id": "5d1f2c3a-7777-4888-9999-000000000001",
+   "kind": "bolted",
+   "project": null,
+   "ask": "An aluminium plate 7 mm thick is held between two aluminium straps 4 mm thick by one row of 8 mm bolts in 8.2 mm holes, spaced 36 mm across the load, 20 mm from the plate ends. The plates' strengths are 450 MPa in tension, 850 MPa in bearing and 270 MPa in shear, the bolts' shear strength is 640 MPa. What load does it fail at?",
+   "state": "done",
+   "steps": [
+    {
+     "n": 1,
+     "role": "Setup",
+     "tool": "describe",
+     "line": "State the joint: in mm-MPa; the bolts in double shear, through one plate between two; the middle plate: name plate, thickness 7 mm; each outer plate: name straps, thickness 4 mm; both plates: material metal, tension strength 450 MPa, bearing strength 850 MPa, shear strength 270 MPa; 1 row of bolts; the bolts: diameter 8 mm, hole diameter 8.2 mm, shear strength 640 MPa; the layout: distance to the plate's end 20 mm",
+     "quote": "An aluminium plate 7 mm thick is held between two aluminium straps 4 mm thick by one row of 8 mm bolts",
+     "regions": [],
+     "change": {
+      "whole": true,
+      "action": "describe",
+      "stated": [
+       {
+        "path": "units",
+        "unit": null,
+        "value": "mm-MPa"
+       },
+       {
+        "path": "shear",
+        "unit": null,
+        "value": "double"
+       },
+       {
+        "path": "members.inner.name",
+        "unit": null,
+        "value": "plate"
+       },
+       {
+        "path": "members.outer.name",
+        "unit": null,
+        "value": "straps"
+       },
+       {
+        "path": "members.inner.thickness",
+        "unit": "mm",
+        "value": 7.0
+       },
+       {
+        "path": "members.outer.thickness",
+        "unit": "mm",
+        "value": 4.0
+       },
+       {
+        "path": "members.all.material",
+        "unit": null,
+        "value": "metal"
+       },
+       {
+        "path": "rows.count",
+        "unit": null,
+        "value": 1
+       },
+       {
+        "path": "bolt.diameter",
+        "unit": "mm",
+        "value": 8.0
+       },
+       {
+        "path": "bolt.hole_diameter",
+        "unit": "mm",
+        "value": 8.2
+       },
+       {
+        "path": "layout.edge_distance",
+        "unit": "mm",
+        "value": 20.0
+       },
+       {
+        "path": "members.all.tension_strength",
+        "unit": "MPa",
+        "value": 450.0
+       },
+       {
+        "path": "members.all.bearing_strength",
+        "unit": "MPa",
+        "value": 850.0
+       },
+       {
+        "path": "members.all.shear_strength",
+        "unit": "MPa",
+        "value": 270.0
+       },
+       {
+        "path": "bolt.shear_strength",
+        "unit": "MPa",
+        "value": 640.0
+       }
+      ]
+     },
+     "question": null,
+     "state": "done",
+     "note": null
+    },
+    {
+     "n": 2,
+     "role": "Report",
+     "tool": "answer",
+     "line": "Answer: what load does the joint fail at? (read as: the load it fails at, and what fails first)",
+     "quote": "What load does it fail at?",
+     "regions": [],
+     "change": {
+      "asks": "failure"
+     },
+     "question": "What load does the joint fail at?",
+     "state": "done",
+     "note": null
+    }
+   ],
+   "done": [
+    "State the joint: in mm-MPa; the bolts in double shear, through one plate between two; the middle plate: name plate, thickness 7 mm; each outer plate: name straps, thickness 4 mm; both plates: material metal, tension strength 450 MPa, bearing strength 850 MPa, shear strength 270 MPa; 1 row of bolts; the bolts: diameter 8 mm, hole diameter 8.2 mm, shear strength 640 MPa; the layout: distance to the plate's end 20 mm"
+   ],
+   "base": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+   "question": null,
+   "unread": [],
+   "reason": null,
+   "writer": "anthropic",
+   "model": "claude-opus-5-5",
+   "job": null,
+   "version": null,
+   "requests_left": 29,
+   "created_at": "2026-11-26T09:00:00+00:00",
+   "approved_at": "2026-11-26T09:00:00+00:00",
+   "withheld": false,
+   "run_id": null,
+   "cases": [],
+   "case": null
+  },
+  "bolted": {
+   "units": "mm-MPa",
+   "bolt": {
+    "diameter": 8.0,
+    "hole_diameter": 8.2,
+    "shear_strength": 640.0
+   },
+   "rows": [
+    {}
+   ],
+   "members": {
+    "inner": {
+     "material": "metal",
+     "tension_strength": 450.0,
+     "bearing_strength": 850.0,
+     "shear_strength": 270.0,
+     "name": "plate",
+     "thickness": 7.0
+    },
+    "outer": {
+     "material": "metal",
+     "tension_strength": 450.0,
+     "bearing_strength": 850.0,
+     "shear_strength": 270.0,
+     "name": "straps",
+     "thickness": 4.0
+    }
+   },
+   "shear": "double",
+   "layout": {
+    "edge_distance": 20.0
+   }
+  },
+  "report": null,
+  "missing": [
+   "the spacing of the bolts across the load, or the joint's width and the bolts in each row"
+  ],
+  "question": "What is the spacing of the bolts across the load, or the joint's width and the bolts in each row?",
+  "compared": {},
+  "engine_version": "0.1.0",
+  "run_id": "5d1f2c3a-7777-4888-9999-000000000003"
+ }
+}
