@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { approvedOnward, currentStage, endedWords, laterWork, factLines, modelToName, movesOn, notPlacedWords, readAgentRequest, requestEnded, stageHeading, stageMark, stageNote, statesShape, verificationAsks, verificationRound } from "../lib/agent-requests";
+import { approvedOnward, currentStage, endedWords, laterWork, factLines, modelToName, movesOn, notPlacedWords, readAgentRequest, requestEnded, stageHeading, stageMark, stageNote, statesShape, unreadWords, verificationAsks, verificationRound } from "../lib/agent-requests";
 import { asksWingPlan, asksWingStages, routeWingAsk } from "../lib/wing-chat";
 import { proposalLabel, proposalOutline, stretchWords, wingProposals } from "../lib/wing-proposal";
 
@@ -228,4 +228,15 @@ test("a round's question is checked further from the stage, to the round limit; 
   // any other stage holds no verification
   assert.equal(at("staged").stages[0].verifying, null);
   assert.equal(verificationAsks(at("staged").stages[0]), null);
+});
+
+test("a sentence never read is said as that, with nothing of the service's own error; one answered is left to the page", () => {
+  const away = unreadWords({ state: "unavailable", reason: "the model answered with an error (400): 'request_id': 'req_01'" });
+  assert.equal(away?.title, "Your message was not read");
+  assert.doesNotMatch(away?.text ?? "", /req_01|400|STEP/);
+  assert.deepEqual(unreadWords(null), away);
+  assert.equal(unreadWords({ state: "capped", reason: "the day's limit of planned requests for this sign-in is reached" })?.text,
+    "The day's limit of planned requests for this sign-in is reached. You can ask again after midnight UTC.");
+  assert.equal(unreadWords({ state: "refused", reason: "no part work is stated" }), null);
+  assert.equal(unreadWords({ state: "staged", reason: null }), null);
 });

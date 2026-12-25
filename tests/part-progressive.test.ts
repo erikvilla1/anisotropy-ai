@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { readPartRead, readPlanOutput, type PartDrawing, type PartMap, type PartResult, type PartSetup } from "../lib/studio-api";
 import { partPlanAnswer, partVerdict, resultWords, solvedAs, solvedLine, standingWords } from "../lib/part-page";
-import { forceShown, moveShown, progressiveWords, pullGraph, pullNear, pullStacks, stiffnessShown, unitsAsked } from "../lib/part-progressive";
+import { forceShown, moveShown, progressiveAnswer, progressiveWords, pullGraph, pullNear, pullStacks, stiffnessShown, unitsAsked } from "../lib/part-progressive";
 import { partMarks } from "../lib/part-links";
 import { bannedIn } from "../lib/studio-copy";
 
@@ -182,4 +182,15 @@ test("a pull's moved support is labelled with the largest force it reaches, and 
   assert.ok(linear > pulled.largest_force_n);
   const answer = partPlanAnswer("what are the reactions at the supports?", clamped, map);
   assert.match(answer.note ?? "", /^These are the reactions at the whole move stated with no ply failed\. The largest force S2 reaches is 36,510 N at a move of 3\.131 mm\.$/);
+});
+
+test("asked of the first failure alone, the lead gives where it begins and where it has spread over half of a ply", () => {
+  const words = progressiveWords(free)!;
+  const spread = "matrix tension has begun over half of the 90 degree plies at 9,000 N at a move of 0.8 mm";
+  const said = progressiveAnswer({ ...words, spread }, "what are the load and movement when the first ply fails?");
+  assert.equal(said.heading, `First ply failure: ${words.first}, at the worst point of a ply; ${spread}`);
+  assert.ok(!said.more.some((line) => line.includes("worst point")), "said once");
+  assert.equal(progressiveAnswer({ ...words, spread: null }, "when does the first ply fail?").heading, `First ply failure: ${words.first}`);
+  // asked of the peak, the first failure stays under it with where it has spread
+  assert.ok(progressiveAnswer({ ...words, spread }, "what is the peak load?").more.some((line) => line.startsWith("That is at the worst point of a ply. Matrix tension")));
 });
