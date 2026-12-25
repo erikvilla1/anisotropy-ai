@@ -6,7 +6,7 @@
  * the day's planned requests, the start box opens the work as before (ADR-0124). Pure: `tests/draft.test.ts` runs it in Node. */
 
 import type { Plan } from "./studio-api";
-import { asksToStart, readIntent, readJoint, readRepair, sectionOf, statesValues, type WorkTarget } from "./work-intent";
+import { asksToStart, readIntent, readBolted, readJoint, readRepair, sectionOf, statesValues, type WorkTarget } from "./work-intent";
 
 /** The templates a draft starts from, as the API names them, and the CAD page each is made on. */
 export const DRAFT_TEMPLATES = ["coupon", "plate", "wing", "repair", "repair_on_top"] as const;
@@ -87,9 +87,10 @@ export function draftPart(text: string, plates: boolean): DraftPage | null {
   // answer, as the start box reads a problem stated so (ADR-0124 amendment 2; ADR-0163 amendment 6): "a 250 x 500 mm panel, ..., what
   // is its deflection?" is drafted, "what is a plate?" is not. A coupon, a wing or a repair asked about keeps the start box's own way.
   if (!asksToStart(said)) return plates && isFeaPlate(said) && statesValues(said) && !readRepair(said) && !REPAIR_WORDS.test(said)
-    && !readJoint(said) ? "coupon" : null;
-  if (readRepair(said) === "start" || REPAIR_WORDS.test(said)) return "repair"; // "a patch bonded on top over a hole" too, which FEA does not read as a repair yet
+    && !readJoint(said) && !readBolted(said) ? "coupon" : null;
+  if (readBolted(said)) return null; // a bolted joint has no CAD template: its own page reads the sentence (ADR-0236)
   if (readJoint(said)) return null; // a bonded joint has no CAD template: its own page reads the sentence (ADR-0184 amendment 3)
+  if (readRepair(said) === "start" || REPAIR_WORDS.test(said)) return "repair"; // "a patch bonded on top over a hole" too, which FEA does not read as a repair yet
   const intent = readIntent(said);
   if (intent?.target === "wing") return "wing";
   if (intent?.target === "coupon") return OTHER_TEST.test(said) ? null : "coupon";
@@ -114,6 +115,7 @@ export type WorkspaceAsk =
 export function routeWorkspace(text: string, opts: { modelReads: boolean; plates: boolean }): WorkspaceAsk {
   const page = opts.modelReads ? draftPart(text, opts.plates) : null;
   if (page) return { route: "draft", page };
+  if (readBolted(text)) return { route: "workspace-open", target: "fea" }; // the FEA assistant opens the bolted joint's page, or answers about it (ADR-0236)
   if (readRepair(text)) return { route: "workspace-open", target: "fea" }; // the FEA assistant opens the repair's page, or answers about it (ADR-0135)
   if (readJoint(text)) return { route: "workspace-open", target: "fea" }; // and the bonded joint's, with the sentence (ADR-0184 amendment 3)
   const intent = readIntent(text);

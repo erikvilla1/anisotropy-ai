@@ -1280,6 +1280,21 @@
         }
        ]
       },
+      "equations": {
+       "load": 600.0,
+       "constants": [
+        {
+         "step": 1,
+         "lambda": 0.19518001458970666,
+         "long_load": 300.0
+        }
+       ],
+       "rows": [],
+       "loads": [
+        0.0,
+        600.0
+       ]
+      },
       "above_lowest": null
      }
     ]
@@ -2416,6 +2431,21 @@
          "load_in_force": 0.0,
          "load_out_force": 716.7032133991189
         }
+       ]
+      },
+      "equations": {
+       "load": 600.0,
+       "constants": [
+        {
+         "step": 1,
+         "lambda": 0.19518001458970666,
+         "long_load": 300.0
+        }
+       ],
+       "rows": [],
+       "loads": [
+        0.0,
+        600.0
        ]
       },
       "above_lowest": null
@@ -3564,6 +3594,21 @@
          "load_in_force": 0.0,
          "load_out_force": 717.2036797833786
         }
+       ]
+      },
+      "equations": {
+       "load": 600.0,
+       "constants": [
+        {
+         "step": 1,
+         "lambda": 0.19518001458970666,
+         "long_load": 300.0
+        }
+       ],
+       "rows": [],
+       "loads": [
+        0.0,
+        600.0
        ]
       },
       "above_lowest": null

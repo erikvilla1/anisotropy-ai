@@ -1312,6 +1312,21 @@
         }
        ]
       },
+      "equations": {
+       "load": 300.0,
+       "constants": [
+        {
+         "step": 1,
+         "lambda": 0.19518001458970666,
+         "long_load": 150.0
+        }
+       ],
+       "rows": [],
+       "loads": [
+        0.0,
+        300.0
+       ]
+      },
       "above_lowest": null
      }
     ]
@@ -2456,6 +2471,21 @@
         }
        ]
       },
+      "equations": {
+       "load": 300.0,
+       "constants": [
+        {
+         "step": 1,
+         "lambda": 0.19518001458970666,
+         "long_load": 150.0
+        }
+       ],
+       "rows": [],
+       "loads": [
+        0.0,
+        300.0
+       ]
+      },
       "above_lowest": null
      }
     ]
@@ -3580,6 +3610,21 @@
          "load_in_force": 0.0,
          "load_out_force": 358.6018398916893
         }
+       ]
+      },
+      "equations": {
+       "load": 300.0,
+       "constants": [
+        {
+         "step": 1,
+         "lambda": 0.19518001458970666,
+         "long_load": 150.0
+        }
+       ],
+       "rows": [],
+       "loads": [
+        0.0,
+        300.0
        ]
       },
       "above_lowest": null
@@ -4738,6 +4783,21 @@
          "load_in_force": 0.0,
          "load_out_force": 358.6018398916893
         }
+       ]
+      },
+      "equations": {
+       "load": 300.0,
+       "constants": [
+        {
+         "step": 1,
+         "lambda": 0.19518001458970666,
+         "long_load": 150.0
+        }
+       ],
+       "rows": [],
+       "loads": [
+        0.0,
+        300.0
        ]
       },
       "above_lowest": null
