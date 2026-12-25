@@ -88,6 +88,10 @@ A_PATCH = re.compile(r"\b(?:patch|repair)\w*\b")
 AGAIN = re.compile(r"\b(?:your|the\s+software'?s|the\s+suggested)\s+(?:own\s+)?(?:suggest\w*|choice|values?|patch|sizes?)\b|\bsuggest\w*\s+(?:it|them|the\s+(?:patch|steps?|sizes?))\b|"
                    r"\b(?:you|the\s+software)\s+(?:choose|pick|decide|suggest)\b")
 NO_COVER = re.compile(r"\b(?:no|without(?:\s+(?:any|the))?|drop|remove|leave\s+(?:out|off))\s+(?:the\s+)?(?:cover|cap)\s+(?:ply|plies|layers?)\b")
+# The words beside a size of the patch that add nothing to it ("make it", "can you try", "instead"): `patch_alone`.
+BESIDE = frozenset("a about again all also an and are at be but can change could cut do each every for from give go have how i if in instead is it its just let "
+                   "like long make me now number of ok on only patch please rather repair s same set should step stepped steps switch take than that the then there "
+                   "this to try us use want was we were what wide with work would yes you".split())
 # What the run answers on its own card, so no answer step asks it: the loads side by side, what fails first, and the patch.
 ANSWERED = re.compile(r"\b(?:carr\w*|loads?|strengths?|strong\w*|hold\w*|take|withstand|bear|fail\w*|break\w*|safe\w*|margins?|patch\w*|repair\w*|steps?|plies|"
                       r"adhesive\w*|bond\w*|damag\w*|undamaged|holes?|lost|loses?|left|drop\w*|knock\w*|reduc\w*|compar\w*|before\s+and\s+after|elastic|yield\w*|"
@@ -625,6 +629,26 @@ def _plies_deep(read: DamageRead, setup: dict[str, Any], offer: pp.Offer) -> Non
             for key in ("steps", "plies_per_step"):  # kept from a deeper damage: suggested again, as no step is cut in plies that are sound
                 if key not in read.patch_words and read.patch.get(key, 0) > read.depth["plies"]:
                     read.patch.pop(key)
+
+
+def patch_alone(sentence: str, offer: pp.Offer) -> str | None:
+    """The sizes of the patch a sentence states when it says nothing else, in its own words ("2 steps"), while the page holds a damaged
+    part they can be of: "use 2 steps" is then a change of that part's patch, and a question back of what the steps are asks for what
+    the page shows. None with no damaged part held, or where any other word or number stands beside them, so what else it may say is
+    left to the planner."""
+    if offer.damaged is None or TOOL not in pp.tools_on_offer(offer):
+        return None
+    text = REPLACED.sub(" ", FROM_TO.sub(r"\3\2", _plain(sentence)))
+    sizes: list[list[int]] = []  # where the sizes stand, those that share words ("3 steps, each 10 mm") as one
+    for start, end in sorted(match.span() for pattern in (pp.STEPS_SAID, pp.PLIES_PER_STEP, *WIDTH_SAID, *LENGTH_SAID) for match in pattern.finditer(text)):
+        if sizes and start < sizes[-1][1]:
+            sizes[-1][1] = max(sizes[-1][1], end)
+        else:
+            sizes.append([start, end])
+    left = "".join(" " if any(start <= at < end for start, end in sizes) else letter for at, letter in enumerate(text))
+    if not sizes or any(word not in BESIDE for word in re.findall(r"[^\W_]+", left)):
+        return None
+    return pp._listed([text[start:end].strip() for start, end in sizes])
 
 
 def question(read: DamageRead, offer: pp.Offer) -> str | None:

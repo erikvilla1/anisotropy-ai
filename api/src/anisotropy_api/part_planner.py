@@ -4761,6 +4761,12 @@ def check_part_plan(raw: dict[str, Any], sentence: str, offer: Offer, checker: C
     if steps is None:
         if out.question and "layup" in tools_on_offer(offer):  # in the server's words where it asks how thick (ADR-0171 amendment 29)
             out.question = thicker_question(sentence, out.question, "design" in tools_on_offer(offer)) or out.question
+        sizes = damaged_part.patch_alone(sentence, offer) if out.question else None
+        if sizes is not None:  # "use 2 steps" beside a damaged part is of its patch: planned, not asked back (ADR-0237)
+            out.question = None
+            out.reasons.append(f"the question back asks what the page shows: the sentence says only \"{sizes}\", a size of the step patch of the part "
+                               "shown as damaged. Plan the damage step alone with it, and ask nothing")
+            out.asking = f"Should the step patch of the damaged part have {sizes}?"
         return out
     if "coupon" in tools_on_offer(offer) and any(isinstance(step, dict) and step.get("tool") == "coupon" for step in steps):
         return _coupon_plan(out, steps, sentence, offer)

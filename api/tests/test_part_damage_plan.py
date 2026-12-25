@@ -261,3 +261,25 @@ def test_the_view_shows_the_damaged_part_the_page_holds_and_one_that_is_not_a_ru
     for wrong in ({}, {"damage": {}}, {**HELD, "damage": {**HELD["damage"], "at_mm": [1, 2]}}, {**HELD, "patch": 3}, "x"):
         with pytest.raises(dp.DamagedHeldRefused):
             pp.read_offer(part_map(PANEL), SETUP, wrong)
+
+
+@pytest.mark.parametrize(("sentence", "sizes"), [
+    ("use 2 steps", "2 steps"), ("make it 3 steps, each 10 mm", "3 steps, each 10 mm"), ("what if we try 6 steps instead of 8?", "6 steps"),
+    ("make the patch 10.7 in across", "patch 10.7 in across"), ("a 2-step patch please", "2-step"), ("two plies a step", "two plies a step"),
+])
+def test_a_size_of_the_patch_said_alone_beside_a_damaged_part_is_planned_and_not_asked_back(sentence, sizes):
+    asks = plan(service=None, question="Steps of what: load steps in the analysis, or something else on the part?")
+    beside = pp.read_offer(part_map(PANEL), SETUP, HELD)
+    out = pp.check_part_plan(asks, sentence, beside, checker)
+    assert out.question is None and f'the sentence says only "{sizes}", a size of the step patch' in out.reasons[0]
+    assert out.asking == f"Should the step patch of the damaged part have {sizes}?", "asked in the end, should the model ask twice"
+    alone = pp.check_part_plan(asks, sentence, pp.read_offer(part_map(PANEL), SETUP), checker)
+    assert alone.question and not alone.reasons, "with no damaged part on the page the question stands"
+
+
+@pytest.mark.parametrize("sentence", [
+    "solve it in 2 load steps", "use 2 steps for the other hole", "why does the patch have 8 steps?", "use 2 steps and 5 mm", "make it 30 mm", "use thicker plies",
+])
+def test_a_question_back_stands_where_the_words_say_more_than_a_size_of_the_patch(sentence):
+    out = pp.check_part_plan(plan(service=None, question="What should it be changed to?"), sentence, pp.read_offer(part_map(PANEL), SETUP, HELD), checker)
+    assert out.question == "What should it be changed to?" and not out.reasons
