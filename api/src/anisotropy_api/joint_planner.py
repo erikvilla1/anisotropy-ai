@@ -819,14 +819,20 @@ def _cases_line(change: dict[str, Any], joint: dict[str, Any]) -> str:
 
 
 def _plies_carried(cases: list[dict[str, Any]], described: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """The cases with the ply thickness their description states, for a case whose thickness is counted in the same plies ("the same with five plies"): the
-    joint keeps its thicknesses and not the ply's, and a sentence says that once."""
-    held = {entry["path"]: entry for entry in described if entry["path"].endswith(".ply_thickness")}
+    """The cases with the plies their description states, which the joint keeps as thicknesses and a sentence says once: the ply's thickness, for a case
+    counted in the same plies ("the same with five plies"), and the plies gained in each step, for one with more steps or more plies in all."""
+    held = {entry["path"]: entry for entry in described if entry["path"].endswith((".ply_thickness", ".plies_per_step"))}
     out = []
     for case in cases:
         paths = {entry["path"] for entry in case["stated"]}
-        sides = [side for side in ("load_in", "load_out") if any(path.startswith("steps.") and path.endswith(f".{side}_plies") for path in paths)]
-        out.append(case | {"stated": [*(held[path] for side in sides if (path := f"adherends.{side}.ply_thickness") in held and path not in paths), *case["stated"]]})
+        carried = []
+        for side in ("load_in", "load_out"):
+            at, steps = f"adherends.{side}.", [path for path in paths if path.startswith("steps.")]
+            counted = any(path.endswith(f".{side}_plies") for path in steps)
+            thick = any(path.endswith((f".{side}_thickness", f".{side}_half_thickness")) for path in steps)
+            grows = not counted and not thick and bool({f"{at}plies", "steps.count"} & paths) and f"{at}plies_per_step" in held | dict.fromkeys(paths)
+            carried += [*([f"{at}ply_thickness"] if counted or grows else []), *([f"{at}plies_per_step"] if grows else [])]
+        out.append(case | {"stated": [*(held[path] for path in carried if path in held and path not in paths), *case["stated"]]})
     return out
 
 

@@ -81,12 +81,18 @@ A bond that breaks before an adherend: what the adherend would take:
 
 **Evidence.** `api/tests/test_joint_planner.py`, `tests/joint-cases.test.ts` and `tests/joint-chat.test.ts`, with values made up for them. The plans the real model had written stand on its first try under these rules, with nothing said to be missing that the answer holds. Two questions of our own were added to the banks, and the one asked of the model was first planned by hand through these rules. Over every text of the question banks and of our own collection, one statement changed where it starts, the patch this was written for. The real model has not been asked again yet.
 
-## Amendment 2, 2026-12-25 (a patch built up from its tip is no doubler, and millimetres are answered in N/mm)
+## Amendment 2, 2026-12-25 (right plans that were still refused)
 
-**Context.** The joint bank was asked of the real model on the merged version: 18 of 19 plans were right. The one that was not stated a patch of so many plies in each step as a doubler, which the engine refuses, because a doubler has two tips and the plies gained in each step say one. The engineer was left with no answer. In another, the plan named the SI system for a joint in millimetres and MPa, whose loads here come back in N/m.
+**Context.** Two real-model checks of the merged version. The joint bank: 18 of 19 plans were right; one stated a patch of so many plies in each step as a doubler, which the engine refuses, because a doubler has two tips, and the engineer was left with no answer. Two problems in lettered parts: both plans had every part and both were refused once more, one of them for good, over "solve for the unknown loads", "analyze half of the joint by symmetry", "solve numerically" and "what is the failure mode", all of which their answers hold. A joint in millimetres and MPa, planned in SI, came back in N/m.
 
-**Options.** For the patch: (1) more words in the planner's instructions, paid for in every request; (2) read the doubler out where the sentence never says it and the patch gains its plies step by step (chosen), with the step saying that the patch takes the whole load over. For the units: (1) leave SI, which is right and reads a thousand times larger; (2) millimetres and N/mm where neither the sentence nor the joint on the page names SI or a load per metre (chosen).
+**Options.** (1) More words in the planner's instructions: rejected, as in amendment 1. (2) Take what the model writes for what it means where only one meaning can be worked (chosen).
 
-**Decision.** As chosen above. A patch the sentence itself calls a doubler is still refused, and the refusal now says what a number of plies in each step means.
+**Decision.**
 
-**Evidence.** `api/tests/test_joint_planner.py`, with values made up for it.
+- **How a problem is to be solved** (numerically, by hand, by symmetry, half of the joint) asks nothing beside the part's own asks. Unknowns are taken by the part's equations or loads, and the failure mode by the answer on what breaks first. Values no step works with still make a part of its own.
+- **"Solve for ..."** in a problem worked by hand asks what the result says. Left out on the second try, it is named beside the answers and costs none of them ([ADR-0144](ADR-0144-one-planner-in-the-api-turns-an-engineers-sentence-into-a-plan-of-typed-tool-steps-the-server-checks-it-and-one-approval-applies-it-and-starts-the-run.md) amendment 33). Of a plate it may still ask for the run itself.
+- **A case with more steps or more plies in all** gains its plies in each step as the description's patch does.
+- **A patch that gains its plies step by step**, from a sentence that never says doubler, is built up from its tip, and its step says that it takes the whole load over. One the sentence calls a doubler is still refused, and the refusal says what the plies in each step mean.
+- **Millimetres are answered in N/mm** where neither the sentence nor the joint on the page names SI or a load per metre.
+
+**Evidence.** `api/tests/test_joint_planner.py`, with values made up for it. The plans of both checks, read again under these rules, stand on the first try.

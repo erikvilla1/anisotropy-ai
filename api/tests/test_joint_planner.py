@@ -792,6 +792,46 @@ def test_joints_side_by_side_take_every_part_that_asks_for_what_they_show():
         assert "leaves out words that ask for a step" in " ".join(lettered("\n" + part).reasons), part
 
 
+GROWN = ("A 2 mm steel skin, 200 GPa, is cracked right through and gets a bonded steel patch of 0.4 mm plies, 200 GPa, in 3 steps of 1 ply each: 15 mm, 15 mm and 40 mm long. The adhesive is 0.2 mm thick, G = 800 MPa, 32 MPa in "
+         "shear, and is linear to failure. The skin breaks at 420 MPa and the patch at 390 MPa. The load is 180 N/mm.\n"
+         "(a) Analyze half of the joint by symmetry (0 < x < 70 mm) and solve for the unknown loads. Plot the load in the patch.\n(b) Solve by hand. What load does the joint fail at, and what is the failure mode?\n"
+         "(c) Work it with a 4th ply too, a step of 15 mm more at the tip.")
+GROWN_STATED = [said("adherends.load_in.modulus", "200", "GPa"), said("adherends.load_out.modulus", "200", "GPa"), said("adherends.load_in.tension_strength", "420", "MPa"), said("adherends.load_out.tension_strength", "390", "MPa"),
+                said("adherends.load_out.ply_thickness", "0.4", "mm"), said("adherends.load_out.plies_per_step", "1"), said("steps.count", "3"), said("steps.1.length", "15", "mm"), said("steps.2.length", "15", "mm"),
+                said("steps.3.length", "40", "mm"), said("steps.all.load_in_thickness", "2", "mm"), said("adhesives.1.thickness", "0.2", "mm"), said("adhesives.1.shear_modulus", "800", "MPa"),
+                said("adhesives.1.shear_strength", "32", "MPa"), said("adhesives.1.plastic_strain", "0"), said("applied.load", "180", "N/mm")]
+MORE = [said("steps.count", "4"), said("steps.1.length", "15", "mm"), said("steps.2.length", "15", "mm"), said("steps.3.length", "15", "mm"), said("steps.4.length", "40", "mm"), said("steps.all.load_in_thickness", "2", "mm")]
+
+
+def grown(*asks: str, ask: str = GROWN):
+    quotes = {"forces": "Plot the load in the patch", "breaks": "What load does the joint fail at", "limit": "What load does the joint fail at"}
+    return checked(plan(step("describe", ask.split("\n")[0], stated=GROWN_STATED, whole=True), *(step("answer", quotes[one], question=quotes[one] + "?", asks=one) for one in asks),
+                        step("cases", "Work it with a 4th ply too", question="What does a 4th ply change?", asks="stations", cases=[{"name": None, "stated": []}, {"name": "4th ply", "stated": MORE}])), ask, {})
+
+
+def test_how_a_problem_is_solved_its_unknowns_and_which_part_fails_first_are_in_the_answers_beside_them():
+    out = grown("forces", "breaks")
+    assert out.ok and not out.unread, out.reasons or out.unread
+    # an answer on the adhesive alone does not say which part fails first, and half a joint of other values is another joint
+    assert "what is the failure mode" in " ".join(grown("forces", "limit").reasons)
+    other = grown("forces", "breaks", ask=GROWN.replace("Analyze half of the joint by symmetry", "Analyze half of the joint by symmetry with a 5 mm skin"))
+    assert "5 mm skin" in " ".join(other.reasons)
+
+
+def test_the_unknowns_no_step_solves_for_are_named_and_cost_no_answer_beside_them(monkeypatch):
+    ask = PARTS_ASK.split(" (b)")[0].replace("What is the largest", "Solve for the unknown end loads. What is the largest")
+    raw = plan(step("describe", ask.split(" The pull")[0], stated=LAP, whole=True), PEAK_ASKED)
+    made = planned(monkeypatch, raw, raw, ask=ask)
+    assert made.state == "proposed" and [u["quote"] for u in made.unread] == ["Solve for the unknown end loads"], made.reason
+
+
+def test_a_case_with_a_step_more_gains_its_plies_as_the_patch_described_does():
+    out = grown("forces", "breaks")
+    case = out.steps[-1]["change"]["cases"][1]
+    table = describe_joint(jp.described({}, out.steps), case["stated"], False)
+    assert [one["load_out_thickness"] for one in table["steps"]] == [0.4, 0.8, 1.2, 1.6]
+
+
 def test_joints_side_by_side_are_drawn_at_one_load_and_a_part_that_names_another_is_its_own():
     failed = "\n(d) Plot the shear stress in each lap at failure."
     assert not lettered(failed, asks="failure").reasons, "asked what they fail at, they are drawn there"
