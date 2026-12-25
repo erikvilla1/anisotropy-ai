@@ -141,3 +141,15 @@ test("on a phone the answer, its drawing and its graph fit the width", async ({ 
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   for (const id of ["bolted-drawing", "bolt-loads"]) { const box = (await page.getByTestId(id).boundingBox())!; expect(box.x).toBeGreaterThanOrEqual(0); expect(box.x + box.width).toBeLessThanOrEqual(390); }
 });
+
+test("what a message asks and the answer leaves out is named under the answer, with why", async ({ page }) => {
+  await play(page, []);
+  const rows = JSON.parse(readFileSync("tests/fixtures/planner/bolted-rows.json", "utf-8")), unread = [{ quote: "the stiffness matrix", reason: "not_offered" }];
+  await page.route(/\/v1\/workspace\/bolted-plans(\/[^/]+\/approve)?$/, (route) => route.fulfill({ status: 200, contentType: "application/json",
+    body: JSON.stringify(route.request().url().endsWith("/approve") ? { ...rows.approved, plan: { ...rows.approved.plan, unread } } : { ...rows.proposed, unread }) }));
+  await open(page);
+  await say(page, `${rows.proposed.ask} Give the stiffness matrix too.`);
+  await expect(page.getByTestId("not-answered")).toContainText("Not in this answer");
+  await expect(page.getByTestId("not-answered")).toContainText("the stiffness matrix");
+  await expect(page.getByTestId("not-answered")).toContainText("not worked out here yet");
+});
