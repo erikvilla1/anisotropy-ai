@@ -13,7 +13,7 @@ from anisotropy_api.main import app
 from anisotropy_api.result_answers import MAX_ANSWER, SECTIONS_SHOWN
 from anisotropy_api.schemas import MAX_MESSAGE
 from anisotropy_api.settings import DATABASE_VARIABLE, RECORDING_VARIABLE
-from anisotropy_api.theory import Section, find
+from anisotropy_api.theory import GAPS, Section, find, find_at_start
 
 from conftest import TEST_URL, needs_test_database, instructions
 from test_result_answers import StubClient
@@ -125,6 +125,42 @@ PAGES = [section for section, _ in find(ASKED["question"], limit=SECTIONS_SHOWN)
 
 def test_the_question_finds_the_shell_sections_of_our_own_pages():
     assert len(PAGES) == SECTIONS_SHOWN and all(section.id.startswith("fea:8-") for section in PAGES)
+
+
+FOLLOWED = "fea:20-a-part-s-walls-solved-on-our-own-shell-20-18-a-part-s-plies-followed-to-failure"
+SOFTENED = "fea:20-a-part-s-walls-solved-on-our-own-shell-20-19-a-part-s-plies-softened-by-their-fracture-energies"
+
+
+@pytest.mark.parametrize(("question", "first"), [
+    ("How do I find what load my panel finally carries after its first ply fails, and which plies fail on the way?", FOLLOWED),
+    ("The ultimate load my panel carries at its hole changes as I refine the mesh. How do I get one that settles, and which fracture "
+     "energies does it use?", SOFTENED),
+])
+def test_a_gap_is_said_only_after_the_parts_own_theory_was_looked_in(question, first):
+    """The pages of no one subject find their list of what is not modeled for these; the part's theory holds the answer, so its
+    sections lead and the list is shown last (ADR-0124 amendment 5)."""
+    assert find(question, limit=SECTIONS_SHOWN)[0][0].title == GAPS
+    found = [section for section, _ in find_at_start(question, limit=SECTIONS_SHOWN)]
+    assert found[0].id == first and found[-1].title == GAPS and len(found) == SECTIONS_SHOWN
+    assert all(section.subject in ("part", "our-shell") for section in found[:-1])
+
+
+def test_a_question_the_pages_answer_finds_what_it_found_before():
+    assert [section for section, _ in find_at_start(ASKED["question"], limit=SECTIONS_SHOWN)] == PAGES
+    assert find_at_start("zzzz qqqq", limit=SECTIONS_SHOWN) == []
+
+
+def test_the_endpoint_shows_the_parts_theory_ahead_of_the_list_of_gaps(monkeypatch):
+    monkeypatch.setattr(app.state, "assistant", TemplateAssistant(), raising=False)
+    body = client.post("/v1/workspace/questions", json={"question": "How do I find what load my panel finally carries after its first ply fails?",
+                                                        "kinds": ["coupon"]}).json()
+    assert body["sources"][0]["id"] == FOLLOWED and body["sources"][-1]["title"] == GAPS
+
+
+def test_the_list_of_gaps_no_longer_says_a_ply_cannot_soften_or_a_pull_has_no_mesh_study():
+    gaps = next(section for section in find("plies followed to failure not modeled", limit=40) if section[0].id == "fea:not-modeled-yet")[0]
+    line = next(line for line in gaps.text.splitlines() if line.startswith("- For plies followed to failure"))
+    assert "20.19" in line and "solved on three meshes" in line and "a ply that softens over a fracture energy (the discount is at once)" not in line
 
 
 def test_with_no_model_no_answer_is_written_and_the_sections_found_are_named(monkeypatch):
