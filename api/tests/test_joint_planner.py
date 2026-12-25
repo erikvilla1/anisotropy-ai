@@ -1344,3 +1344,83 @@ def test_a_unit_written_with_a_full_stop_is_that_unit():
     assert table["steps"] == [{"length": 1.2, "load_in_thickness": 0.08, "load_out_thickness": 0.063}] and table["applied"]["load"] == 900
     wrong = [entry if entry["path"] != "steps.1.length" else said("steps.1.length", "1.2", "mm.") for entry in stated]
     assert not jp.check_joint_plan(plan(step("describe", ask.split(" What")[0], stated=wrong, whole=True)), ask, {}).ok, "a unit the sentence does not write is still refused"
+
+
+# ------------------------------------------------------------------------------------------- what a recheck found (amendment 41)
+
+LAP_WORDS = "A 1.6 mm steel strip (200 GPa) is bonded to a 2.4 mm titanium one (110 GPa) over 30 mm with 0.25 mm of a film of G 750 MPa. The pull is 180 N/mm."
+LAP_STATED = [said("adherends.load_out.modulus", "200", "GPa"), said("adherends.load_in.modulus", "110", "GPa"), said("steps.1.length", "30", "mm"), said("steps.1.load_out_thickness", "1.6", "mm"),
+              said("steps.1.load_in_thickness", "2.4", "mm"), said("adhesives.1.thickness", "0.25", "mm"), said("adhesives.1.shear_modulus", "750", "MPa"), said("applied.load", "180", "N/mm")]
+
+
+def test_a_formula_written_before_the_description_costs_no_part_of_the_plan():
+    ask = f"(a) {LETTERS_ASK} Show all derivation steps clearly. (b) {LAP_WORDS} What is the largest shear stress?"
+    derive, describe = step("derive", LETTERS_ASK, stated=LETTERS, question="What is the shear stress along the bond?"), step("describe", LAP_WORDS, stated=LAP_STATED, whole=True)
+    peak = step("answer", "What is the largest shear stress?", question="What is the largest shear stress?")
+    out = checked(plan(derive, describe, peak), ask, {})
+    assert out.ok, out.reasons
+    assert [s["tool"] for s in out.steps] == ["describe", "derive", "answer"] and out.unread == []
+    # an answer before the description is still of no joint
+    assert "described once, in one step, before any answer" in " ".join(checked(plan(peak, describe, derive), ask, {}).reasons)
+
+
+@pytest.mark.parametrize("words, stands", [
+    ("Show your work.", True), ("Show each step.", True), ("Add to this an applied load of 180 N/mm.", True),
+    ("Show the load each step carries.", False), ("Add to this an applied load of 95 N/mm.", False), ("Find the elastic limit load.", False)])
+def test_how_an_answer_is_set_out_and_a_load_that_is_stated_ask_for_no_step(words, stands):
+    ask = f"{LAP_WORDS} What is the largest shear stress? {words}"
+    out = checked(plan(step("describe", LAP_WORDS, stated=LAP_STATED, whole=True), step("answer", "What is the largest shear stress?", question="What is the largest shear stress?")), ask, {})
+    assert out.ok is stands, out.reasons
+
+
+INCHES = "A 0.05 in skin and a 0.04 in strap, both 10.5 Msi, are bonded over 1.5 in with 0.006 in of a film of G 95 ksi. The pull is 640 lb/in. What is the largest shear stress?"
+INCHES_STATED = [said("adherends.load_in.modulus", "10.5", "Msi"), said("adherends.load_out.modulus", "10.5", "Msi"), said("steps.1.length", "1.5", "in"), said("steps.1.load_in_thickness", "0.05", "in"),
+                 said("steps.1.load_out_thickness", "0.04", "in"), said("adhesives.1.thickness", "0.006", "in"), said("adhesives.1.shear_modulus", "95", "ksi"), said("applied.load", "640", "lb/in")]
+
+
+def test_a_joint_stated_in_inches_with_no_unit_system_named_is_answered_in_inches():
+    asked = "What is the largest shear stress?"
+
+    def units(stated, ask=INCHES, joint=None, whole=True):
+        out = checked(plan(step("describe", ask.split(" What")[0], stated=stated, whole=whole), step("answer", asked, question=asked)), ask, joint or {})
+        assert out.ok, out.reasons
+        return describe_joint(joint or {}, out.steps[0]["change"]["stated"], out.steps[0]["change"]["whole"])["units"]
+    assert units(INCHES_STATED) == "US"
+    assert units([said("units", "psi"), *INCHES_STATED]) == "psi"  # one that is named stands
+    assert units(LAP_STATED, f"{LAP_WORDS} {asked}") == "mm-MPa"
+    mixed = INCHES.replace("1.5 in", "38 mm")
+    assert units([said("steps.1.length", "38", "mm") if entry["path"] == "steps.1.length" else entry for entry in INCHES_STATED], mixed) == "mm-MPa"
+    assert units([said("applied.load", "640", "lb/in")], INCHES, held(), whole=False) == held()["units"]  # a change keeps the joint's own
+
+
+THROUGH = ("A 2.8 mm laminate has a 1.7 mm laminate bonded on each of its faces with 0.2 mm of a film of G 880 MPa. The laminates' transverse shear modulus is 4100 MPa. "
+           "By what factor does the laminates' own shear lower the largest shear stress in the film?")
+THROUGH_ASKED = "By what factor does the laminates' own shear lower the largest shear stress in the film?"
+THROUGH_STATED = [said("middle", "load_in"), said("steps.1.load_in_thickness", "2.8", "mm"), said("steps.1.load_out_thickness", "1.7", "mm"), said("adhesives.1.thickness", "0.2", "mm"),
+                  said("adhesives.1.shear_modulus", "880", "MPa"), said("adherends.load_in.transverse_shear_modulus", "4100", "MPa"), said("adherends.load_out.transverse_shear_modulus", "4100", "MPa")]
+
+
+def through(*more, stated=THROUGH_STATED):
+    return plan(step("describe", THROUGH.split(" By what")[0], stated=stated, whole=True), step("answer", THROUGH_ASKED, question=THROUGH_ASKED, asks="transverse"), *more)
+
+
+def test_the_ratio_the_adherends_shear_makes_is_given_without_the_values_it_does_not_need():
+    out = checked(through(), THROUGH, {})
+    assert out.ok and [s["tool"] for s in out.steps] == ["derive"], out.reasons
+    change = out.steps[0]["change"]
+    ratio = 1 / (1 + 880 / 0.2 * (1.4 + 1.7) / 4100 / 3) ** 0.5
+    assert f"falls to {ratio:.4g} of what it is" in change["lead"] and "from the values stated" in change["method"]
+    # a value the ratio itself needs is asked for, and so is every value where something else is asked too
+    for raw in (through(stated=THROUGH_STATED[:4] + THROUGH_STATED[5:]), through(step("answer", THROUGH_ASKED, question="What is the largest shear stress?"))):
+        asked = checked(raw, THROUGH, {})
+        assert not asked.ok and asked.asking
+
+
+@needs_test_database
+def test_a_ratio_with_values_missing_is_planned_and_done_with_no_joint_made(joints_api, monkeypatch):
+    scripted(monkeypatch, through())
+    client = joints_api.client
+    body = a_joint_plan(client, ask=THROUGH, joint={}).json()
+    done = client.post(f"{JOINT_PLANS}/{body['id']}/approve", json={"joint": {}, "base": body["base"]}).json()
+    assert done["joint"] == {} and done["plan"]["state"] == "done"
+    contract("joint-shear-effect.json", {"proposed": body, "approved": done})

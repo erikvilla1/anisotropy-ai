@@ -1270,11 +1270,11 @@ def _applied(stated: dict[str, dict], held: object, units: str) -> dict:
 
 class MissingValues(ValueError):
     """A joint that cannot be worked for want of values nobody stated: `missing` names each in an engineer's words, so that all of them
-    are asked for at once and none is filled in (ADR-0184 amendment 31)."""
+    are asked for at once and none is filled in (ADR-0184 amendment 31). `table` is the joint as far as it is stated."""
 
-    def __init__(self, message: str, missing: list[str]):
+    def __init__(self, message: str, missing: list[str], table: dict | None = None):
         super().__init__(message)
-        self.missing = missing
+        self.missing, self.table = missing, table or {}
 
 
 def _counted_thickness(adherend: dict, own: object) -> bool:
@@ -1491,13 +1491,13 @@ def describe_joint(data: dict | None, entries: list[dict], whole: bool = False) 
             rows[k - 1] = _strained_row(row, k, units) if table == "adhesives" else row
     _thick_as_plies(out)
     if uncounted:
-        raise MissingValues("Every step is stated alike, and not how many there are", ["the number of steps", *joint_missing(out)])
+        raise MissingValues("Every step is stated alike, and not how many there are", ["the number of steps", *joint_missing(out)], out)
     try:
         Joint(out)  # read as any table is read: what is missing or unknown is refused in words
     except ValueError as exc:
         missing = joint_missing(out)
         if missing:
-            raise MissingValues(str(exc), missing) from exc
+            raise MissingValues(str(exc), missing, out) from exc
         raise
     return out
 

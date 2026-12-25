@@ -59,7 +59,9 @@ the sentence holds, or gives as a share of its own limit, is stated in the descr
 Adherends that also shear through their thickness state each one's transverse shear modulus: a shear modulus the sentence gives an
 adherend for its thickness (G13, Gxz, an interlaminar or through-thickness modulus, or the G of an adherend in a sentence about transverse
 shear) is that one and never the in-plane shear modulus. What that shear does to the stress or the load, and either one with it against
-without it, asks transverse. How a result changes over a range of the bondline's thickness is that range in the description
+without it, asks transverse. Where that is all the sentence asks, as a factor, a ratio or a percentage, it needs only the two thicknesses, both transverse
+shear moduli and the adhesive's thickness and shear modulus: describe the joint with the values the sentence gives and ask back for no modulus along the
+load, no overlap and no load, since the ratio is the same for any of them. How a result changes over a range of the bondline's thickness is that range in the description
 and one answer that asks bondline.
 A question of what one input should be, or of how the result changes with it (how long the overlap should be, whether a thicker strap or a
 stiffer adhesive helps, the peak at each of several lengths), is one compare step on that input's path, with the values the sentence lists,
