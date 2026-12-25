@@ -5,7 +5,7 @@
  * Pure but for the tab's storage: `tests/reading.test.ts` runs it in Node. */
 
 import type { WorkspaceAsk } from "./draft";
-import { statesSizes } from "./part-start";
+import { pulledToFailure, statesSizes } from "./part-start";
 import { readBolted, readJoint, readRepair } from "./work-intent";
 import type { JobStatus, Plan } from "./studio-api";
 
@@ -76,6 +76,7 @@ const PLIES = /\[[^\]\d]{0,6}[+\-−±]?\d[^\]]*\]|\b(ply|plies|lamina(e|te[sd]?
  * plate goes on as before. */
 export function readsAsPlate(statement: string, ask: WorkspaceAsk): boolean {
   if (!statesSizes(statement) || !PLIES.test(statement) || readRepair(statement) || readJoint(statement) || readBolted(statement)) return false;
+  if (pulledToFailure(statement)) return false; // followed to its largest load, which a part is and the reader's plate is not
   if (ask.route === "draft") return ask.page === "coupon" && !couponOfATest(statement);
   if (ask.route === "workspace-open") return !(["wing", "repair", "joint", "coupon", "cad"] as string[]).includes(ask.target);
   return true;

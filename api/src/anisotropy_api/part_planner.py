@@ -240,6 +240,27 @@ ENERGY_UNIT = re.compile(r"\s*(?:(?P<kj>kj\s*/\s*m\s*(?:\^?\s*2|²))|(?P<j>j\s*/
 ENERGY_UNITS = {"kj": ("kJ/m^2", Decimal(1)), "j": ("J/m^2", Decimal("0.001")), "nmm": ("N/mm", Decimal(1)), "nm": ("N/m", Decimal("0.001")),
                 "lbin": ("lbf/in", Decimal(repr(LBF)) / Decimal(repr(INCH)) / 1000)}
 ENERGY_UNITS_SAID = "kJ/m^2, J/m^2, N/mm or lbf/in"
+# The same energies said of the fibre or the matrix once for more than one way of failing ("480 lbf/in for the fibre in tension and in
+# compression", "matrix tension and compression 0.3 kJ/m^2"; ADR-0171 amendment 32): the words before the values, after them, or the
+# fibre before and the ways after. One value is every way's said, and as many values as ways are theirs in order.
+_OF = r"(?P<of>fib(?:re|er)s?|matrix|resin)"
+_WAY = r"(?:tension|tensile|compression|compressive|shear)"
+_WAYS = rf"(?P<ways>{_WAY}(?:\s*(?:,\s*(?:and\s+)?|and|or|/|&)\s*(?:(?:in|for|under)\s+)?{_WAY})*)"
+_IN = r"(?:,?\s*(?:both\s+)?(?:in|for|under|of)\s+(?:both\s+)?)"
+_ENERGY_NAME = r"(?:\s+(?:critical\s+)?(?:fracture\s+)?(?:energ(?:y|ies)|toughness(?:es)?))"
+_ENERGY_NUMBER = r"\d+(?:\.\d*)?|\.\d+"
+_ENERGY_UNIT_WORDS = re.sub(r"\(\?P<\w+>", "(?:", ENERGY_UNIT.pattern)
+_ENERGY_VALUES = (rf"(?P<values>(?<![\w.])(?:{_ENERGY_NUMBER})(?:{_ENERGY_UNIT_WORDS})?"
+                  rf"(?:\s*(?:,\s*(?:and\s+)?|and\s+)(?:{_ENERGY_NUMBER})(?:{_ENERGY_UNIT_WORDS})?)*)")
+_IS = r"\s*(?:=|:)?\s*(?:is|are|of|has|at|each)?\s*"
+SHARED_ENERGIES = (
+    re.compile(rf"\b{_OF}{_ENERGY_NAME}?{_IN}?\s*{_WAYS}{_ENERGY_NAME}?{_IS}{_ENERGY_VALUES}"),
+    re.compile(rf"{_ENERGY_VALUES}\s+(?:each\s+)?(?:(?:for|in|of)\s+)?(?:the\s+)?{_OF}(?:\s+(?:modes?|direction))?{_IN}?\s*{_WAYS}"),
+    re.compile(rf"\b{_OF}{_ENERGY_NAME}?{_IS}{_ENERGY_VALUES}{_IN}{_WAYS}"),
+)
+_ENERGY_SAID = re.compile(r"\benerg(?:y|ies)\b|\btoughness|kj\s*/\s*m|j\s*/\s*m")
+# and what goes on of the same fibre or matrix: ", and 70 kJ/m^2 in compression"
+MORE_OF_IT = re.compile(rf"(?:\s*,\s*(?:and\s+)?|\s+and\s+){_ENERGY_VALUES}{_IN}{_WAYS}")
 # words that move an edge a set distance: the only words a move step stands on (ADR-0171 amendment 31)
 MOVE_SAID = re.compile(r"\b(?:mov\w+|displac\w+|pull\w*|push\w*|stretch\w*|extend\w*|extension|elongat\w+|compress\w*|shorten\w*|stroke|"
                        r"cross[\s-]*head|travel\w*)\b")
@@ -4809,6 +4830,36 @@ def buckling_setup(setup: dict[str, Any]) -> dict[str, Any]:
     return {**setup, "analysis": "buckling", "modes": BUCKLING_MODES}
 
 
+def _shared_energies(plain: str) -> dict[str, set[tuple[Decimal, str, float]]]:
+    """The fracture energies said once for more than one way the fibre or the matrix fails (`SHARED_ENERGIES`), each by the setup's key.
+    A value with no unit takes the last one's of its list. Words with one way only are the labels' own (`ENERGY_LABELS`) where the way
+    stands before the value; here they are read where it stands after ("0.3 kJ/m^2 for the matrix in tension")."""
+    found: dict[str, set[tuple[Decimal, str, float]]] = {}
+    taken: list[tuple[int, int]] = []
+    for pattern in SHARED_ENERGIES:
+        for first in pattern.finditer(plain):
+            if not _ENERGY_SAID.search(plain, 0, first.end()):
+                continue  # "100 N/mm for the fibre in compression" is a load across a width unless energies are spoken of
+            fibre, said = first["of"].startswith("fib"), first
+            while said is not None:
+                start, end = said.span("values")
+                if any(start < e and b < end for b, e in taken):
+                    break  # these values are already another phrase's
+                ways = list(dict.fromkeys(("tension" if way.startswith("tens") else "other") for way in re.findall(_WAY, said["ways"])))
+                plain_numbers = ENERGY_UNIT.sub(lambda m: " " * len(m.group()), said["values"])  # a unit's own "2" is no value
+                values = [(Decimal(n.group()), ENERGY_UNIT.match(said["values"], n.end())) for n in re.finditer(_ENERGY_NUMBER, plain_numbers)]
+                if (fibre and "shear" in said["ways"]) or not values or values[-1][1] is None or len(values) not in (1, len(ways)):
+                    break
+                taken.append((start, end))
+                for way, (number, unit) in zip(ways, values if len(values) > 1 else values * len(ways)):
+                    name, factor = ENERGY_UNITS[(unit or values[-1][1]).lastgroup]
+                    key = ("fibre_tension_kj_m2" if way == "tension" else "fibre_compression_kj_m2") if fibre else (
+                        "matrix_mode_one_kj_m2" if way == "tension" else "matrix_mode_two_kj_m2")
+                    found.setdefault(key, set()).add((number, name, float(number * factor)))
+                said = MORE_OF_IT.match(plain, said.end())
+    return found
+
+
 def stated_energies(sentence: str) -> tuple[dict[str, tuple[Decimal, str, float]], list[str]]:
     """The plies' fracture energies the sentence writes (ADR-0171 amendment 31), read by fixed patterns and never by the model: each
     by the label that says which it is (`ENERGY_LABELS`), a number right after it and an energy's unit, its own or the one after the
@@ -4828,10 +4879,11 @@ def stated_energies(sentence: str) -> tuple[dict[str, tuple[Decimal, str, float]
                 return None
             end = value.end()
 
+    shared = _shared_energies(plain)
     found: dict[str, tuple[Decimal, str, float]] = {}
     reasons: list[str] = []
     for key, pattern in ENERGY_LABELS.items():
-        read = set()
+        read = set(shared.get(key, ()))
         for label in pattern.finditer(plain):
             value = _VALUE.match(plain, label.end())
             unit = unit_after(value.end()) if value else None

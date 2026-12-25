@@ -628,6 +628,7 @@ def solve(step_path: Path | str, part_map: dict, setup: dict, element_size_mm: f
         # node over node (ADR-0204): the rows' grid and the overlap's copied mesh are not put together yet (`build_model`)
     if most_elements is not None and stated.elements == "solid":  # a brick per ply costs more than a shell's ply (ADR-0201)
         most_elements = max(1, most_elements // SOLID_COSTS)
+    pulled = pull_element_size(part_map, stated) if element_size_mm is None and model is None and shell == "ours" else None
     if most_elements is not None:
         plies_of = {wall: len(region.plies) for region in stated.regions for wall in region.walls}
         plies = [plies_of[wall["id"]] for wall in part_map["walls"]]
@@ -635,11 +636,15 @@ def solve(step_path: Path | str, part_map: dict, setup: dict, element_size_mm: f
         lowered = plies if most < most_elements else None
         if element_size_mm is None:  # the rule's size, made larger when the ceiling would refuse it (ADR-0169 amendment 1)
             element_size_mm, size_rule = size_within_ceiling(part_map, most, lowered)
+            if pulled is not None and pulled[0] > element_size_mm:
+                element_size_mm, size_rule, across = *pulled, pull_rows(part_map, pulled[0], across)
         expected = expected_elements(part_map, element_size_mm, round_a_hole)
         if expected > most:
             raise too_many_elements(expected, most, element_size_mm, about=True, plies=lowered)
         if across:
             across = narrow_floor(part_map, element_size_mm, most - expected, most_rows=across)
+    elif pulled is not None and pulled[0] > default_element_size(part_map)[0]:
+        element_size_mm, size_rule, across = *pulled, pull_rows(part_map, pulled[0], across)
     began = time.perf_counter()
     stage("mesh")
     if model is None:
@@ -1392,6 +1397,47 @@ def default_element_size(part_map: dict) -> tuple[float, str]:
     size = float(f"{math.floor(size / 10**exponent)}e{exponent}")  # two figures, rounded down, written as they read (1.4, not 1.4000000000000001)
     return size, (f"the part's {area:.6g} mm2 over about {TARGET_ELEMENTS} elements, and at least {ACROSS_NARROWEST} across its narrowest "
                   f"wall ({narrowest:.6g} mm), to two figures")
+
+
+PULL_BAND = 0.42  # a pull's elements, as a share of the length at which a fibre crack would snap back
+
+
+def pull_element_size(part_map: dict, stated: Setup) -> tuple[float, str] | None:
+    """The element size, mm, for a part pulled to failure by a support that moves, its plies softened by their fracture energies (the
+    crack band, ADR-0205 amendment 6), and where it came from; None for any other setup. A fibre crack of energy G in a ply of
+    strength X and modulus E1 softens over an element shorter than 2 G E1 / X^2, past which its line snaps back, and gathers into one
+    row of elements while they are longer than about a third of it: smaller ones let the break spread over many rows, whose force
+    then neither settles nor falls. `PULL_BAND` of the shortest such length keeps the answer's mesh between the two, and the two
+    coarser meshes of its study (1.5 and 2.25 times it) under the snap-back. Never fewer than `ACROSS_NARROWEST` across the narrowest wall."""
+    from .part_damage import energies_of
+
+    if stated.analysis != "progressive" or stated.law != "crack band" or not any(
+            support.moves_m is not None and np.any(support.moves_m) for support in stated.supports):
+        return None
+    energies, _, lacking = energies_of(stated)
+    if lacking:
+        return None
+    lengths = []
+    for region, stack in zip(stated.regions, energies, strict=True):
+        for ply, energy in zip(reversed(region.plies), stack, strict=True):
+            lamina = ply.lamina
+            if lamina.strengths is not None:
+                lengths += [2.0 * energy.fibre_tension * lamina.E1 / lamina.strengths.F1t**2,
+                            2.0 * energy.fibre_compression * lamina.E1 / lamina.strengths.F1c**2]
+    if not lengths:
+        return None
+    snaps = min(lengths) / MM
+    size = min(PULL_BAND * snaps, min(float(wall["size_mm"][1]) for wall in part_map["walls"]) / ACROSS_NARROWEST)
+    exponent = math.floor(math.log10(size)) - 1
+    size = float(f"{math.floor(size / 10**exponent)}e{exponent}")
+    return size, (f"a pull to failure: {PULL_BAND:g} of the {snaps:.3g} mm at which a fibre crack of the plies' fracture energy would snap "
+                  "back, so a break gathers into one row of elements, to two figures")
+
+
+def pull_rows(part_map: dict, size_mm: float, most: int) -> int:
+    """The rows a pull's narrow walls are laid in: elements about as long as they are wide, a grid the break can run straight across."""
+    narrowest = min(float(wall["size_mm"][1]) for wall in part_map["walls"])
+    return min(most, math.floor(narrowest / size_mm) + 1)
 
 
 def build_model(step_path: Path, part_map: dict, setup: Setup, element_size_mm: float | None, size_rule: str | None = None,

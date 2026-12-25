@@ -1441,6 +1441,21 @@ def test_before_a_part_the_lister_is_shown_the_pages_of_their_own_and_may_open_o
     assert orchestrator.check_stages({**listed(shape), "opens": None}, PANEL, "part", part_held=False).ok
 
 
+PAST_FIRST = ("Pull a glass/epoxy coupon 180 mm by 25 mm, [0/45/90/-45]s of 0.15 mm plies, by moving one clamped end 4 mm, and follow the damage "
+              "progressively to the peak load.")
+
+
+def test_a_coupon_followed_past_its_first_ply_failure_is_not_sent_back_to_the_coupon_page_which_stops_there():
+    """Amendment 35: the start box sends such a sentence to the part, so the page's own work does not take it back."""
+    for asks in (PAST_FIRST, "A 7 in by 1 in tension coupon, fracture energies 480 lbf/in for the fibre and 1.6 lbf/in for the matrix, pulled 0.1 in",
+                 "Tensile specimen, 200 x 20 mm: plot load against displacement up to the peak"):
+        refused = orchestrator.check_stages(OPEN_PAGE, asks, "part", part_held=False)
+        assert not refused.ok and refused.opens is None and "stops at the first ply failure" in " ".join(refused.reasons), asks
+    for asks in (BEND_TEST, "Three-point bending of a 120 x 15 mm beam: load against deflection to failure", "Tension test of a 250 x 25 mm coupon at 30 kN"):
+        assert orchestrator.check_stages(OPEN_PAGE, asks, "part", part_held=False).opens == "coupon", asks
+    assert "is a part worked here" in orchestrator.OPENS["coupon"]
+
+
 def test_a_sentence_that_opens_a_page_ends_done_with_that_page_and_its_reason_and_a_mixed_answer_is_asked_once_more(monkeypatch):
     shape = stage(["cad"], "State the beam", ["120 mm by 15 mm"])
     model = Scripted({**OPEN_PAGE, "stages": [shape]}, OPEN_PAGE)

@@ -3099,7 +3099,7 @@
        "size_mm": 7.5,
        "rows": 14,
        "elements": 392,
-       "seconds": 0.43,
+       "seconds": 0.38,
        "largest_force_n": 36559.1,
        "at_move_mm": 3.13586,
        "first_fibre_force_n": 36559.1
@@ -3108,7 +3108,7 @@
        "size_mm": 5.0,
        "rows": 22,
        "elements": 880,
-       "seconds": 1.14,
+       "seconds": 0.89,
        "largest_force_n": 36539.7,
        "at_move_mm": 3.1342,
        "first_fibre_force_n": 36539.7
@@ -3117,7 +3117,7 @@
        "size_mm": 3.33333,
        "rows": 32,
        "elements": 1984,
-       "seconds": 12.21,
+       "seconds": 3.39,
        "largest_force_n": 36507.7,
        "at_move_mm": 3.13147,
        "first_fibre_force_n": 36507.7
@@ -3156,16 +3156,16 @@
      "left": null,
      "mark": 0.005,
      "ratio": 1.5,
-     "study_seconds": 12.8,
+     "study_seconds": 4.0,
      "begins_at": "an end of the clamped edge W1 E4"
     }
    ],
    "solver": {
     "name": "our shell",
     "version": "0.1.0",
-    "seconds": 11.81
+    "seconds": 2.929
    },
-   "seconds": 12.211,
+   "seconds": 3.388,
    "analysis": "progressive",
    "progressive": {
     "law": "crack band",
@@ -3195,7 +3195,13 @@
       "curve_point": 1,
       "move_mm": 1.4204,
       "force_n": 17480.5,
-      "when": "before"
+      "when": "before",
+      "half_the_ply": {
+       "curve_point": 1,
+       "move_mm": 1.4204,
+       "force_n": 17480.5,
+       "when": "before"
+      }
      },
      {
       "factor": 0.355101,
@@ -3215,7 +3221,13 @@
       "curve_point": 1,
       "move_mm": 1.4204,
       "force_n": 17480.5,
-      "when": "before"
+      "when": "before",
+      "half_the_ply": {
+       "curve_point": 1,
+       "move_mm": 1.4204,
+       "force_n": 17480.5,
+       "when": "before"
+      }
      },
      {
       "factor": 0.355101,
@@ -3235,7 +3247,13 @@
       "curve_point": 1,
       "move_mm": 1.4204,
       "force_n": 17480.5,
-      "when": "before"
+      "when": "before",
+      "half_the_ply": {
+       "curve_point": 1,
+       "move_mm": 1.4204,
+       "force_n": 17480.5,
+       "when": "before"
+      }
      },
      {
       "factor": 0.355101,
@@ -3255,7 +3273,13 @@
       "curve_point": 1,
       "move_mm": 1.4204,
       "force_n": 17480.5,
-      "when": "before"
+      "when": "before",
+      "half_the_ply": {
+       "curve_point": 1,
+       "move_mm": 1.4204,
+       "force_n": 17480.5,
+       "when": "before"
+      }
      },
      {
       "factor": 0.782866,
@@ -3694,7 +3718,7 @@
       "size_mm": 7.5,
       "rows": 14,
       "elements": 392,
-      "seconds": 0.43,
+      "seconds": 0.38,
       "largest_force_n": 36559.1,
       "at_move_mm": 3.13586,
       "first_fibre_force_n": 36559.1
@@ -3703,7 +3727,7 @@
       "size_mm": 5.0,
       "rows": 22,
       "elements": 880,
-      "seconds": 1.14,
+      "seconds": 0.89,
       "largest_force_n": 36539.7,
       "at_move_mm": 3.1342,
       "first_fibre_force_n": 36539.7
@@ -3712,7 +3736,7 @@
       "size_mm": 3.33333,
       "rows": 32,
       "elements": 1984,
-      "seconds": 12.21,
+      "seconds": 3.39,
       "largest_force_n": 36507.7,
       "at_move_mm": 3.13147,
       "first_fibre_force_n": 36507.7
@@ -4269,7 +4293,7 @@
        "size_mm": 7.5,
        "rows": 14,
        "elements": 392,
-       "seconds": 0.45,
+       "seconds": 0.38,
        "largest_force_n": 36587.7,
        "at_move_mm": 3.13834,
        "first_fibre_force_n": 36587.7
@@ -4278,7 +4302,7 @@
        "size_mm": 5.0,
        "rows": 22,
        "elements": 880,
-       "seconds": 1.11,
+       "seconds": 0.88,
        "largest_force_n": 36587.7,
        "at_move_mm": 3.13834,
        "first_fibre_force_n": 36587.7
@@ -4287,7 +4311,7 @@
        "size_mm": 3.33333,
        "rows": 32,
        "elements": 1984,
-       "seconds": 2.97,
+       "seconds": 2.16,
        "largest_force_n": 36587.7,
        "at_move_mm": 3.13834,
        "first_fibre_force_n": 36587.7
@@ -4326,16 +4350,16 @@
      "left": 0.0,
      "mark": 0.005,
      "ratio": 1.5,
-     "study_seconds": 3.6,
+     "study_seconds": 2.7,
      "begins_at": null
     }
    ],
    "solver": {
     "name": "our shell",
     "version": "0.1.0",
-    "seconds": 2.582
+    "seconds": 1.733
    },
-   "seconds": 2.972,
+   "seconds": 2.153,
    "analysis": "progressive",
    "progressive": {
     "law": "crack band",
@@ -4365,7 +4389,13 @@
       "curve_point": 1,
       "move_mm": 1.43651,
       "force_n": 17678.5,
-      "when": "before"
+      "when": "before",
+      "half_the_ply": {
+       "curve_point": 1,
+       "move_mm": 1.43651,
+       "force_n": 17678.5,
+       "when": "before"
+      }
      },
      {
       "factor": 0.359129,
@@ -4385,7 +4415,13 @@
       "curve_point": 1,
       "move_mm": 1.43651,
       "force_n": 17678.5,
-      "when": "before"
+      "when": "before",
+      "half_the_ply": {
+       "curve_point": 1,
+       "move_mm": 1.43651,
+       "force_n": 17678.5,
+       "when": "before"
+      }
      },
      {
       "factor": 0.359129,
@@ -4405,7 +4441,13 @@
       "curve_point": 1,
       "move_mm": 1.43651,
       "force_n": 17678.5,
-      "when": "before"
+      "when": "before",
+      "half_the_ply": {
+       "curve_point": 1,
+       "move_mm": 1.43651,
+       "force_n": 17678.5,
+       "when": "before"
+      }
      },
      {
       "factor": 0.359129,
@@ -4425,7 +4467,13 @@
       "curve_point": 1,
       "move_mm": 1.43651,
       "force_n": 17678.5,
-      "when": "before"
+      "when": "before",
+      "half_the_ply": {
+       "curve_point": 1,
+       "move_mm": 1.43651,
+       "force_n": 17678.5,
+       "when": "before"
+      }
      },
      {
       "factor": 0.784584,
@@ -4438,8 +4486,8 @@
       "elements": 32,
       "softened_through": 0,
       "at_mm": [
-       4.83871,
-       19.6875,
+       85.483871,
+       16.5625,
        0.0
       ],
       "curve_point": 2,
@@ -4458,8 +4506,8 @@
       "elements": 32,
       "softened_through": 0,
       "at_mm": [
-       4.83871,
-       19.6875,
+       85.483871,
+       16.5625,
        0.0
       ],
       "curve_point": 2,
@@ -4478,8 +4526,8 @@
       "elements": 32,
       "softened_through": 0,
       "at_mm": [
-       4.83871,
-       19.6875,
+       85.483871,
+       16.5625,
        0.0
       ],
       "curve_point": 2,
@@ -4498,8 +4546,8 @@
       "elements": 32,
       "softened_through": 0,
       "at_mm": [
-       4.83871,
-       19.6875,
+       85.483871,
+       16.5625,
        0.0
       ],
       "curve_point": 2,
@@ -4621,8 +4669,8 @@
       "W1"
      ],
      "at_mm": [
-      4.83871,
-      19.6875,
+      85.483871,
+      16.5625,
       0.0
      ]
     },
@@ -4634,7 +4682,7 @@
       "size_mm": 7.5,
       "rows": 14,
       "elements": 392,
-      "seconds": 0.45,
+      "seconds": 0.38,
       "largest_force_n": 36587.7,
       "at_move_mm": 3.13834,
       "first_fibre_force_n": 36587.7
@@ -4643,7 +4691,7 @@
       "size_mm": 5.0,
       "rows": 22,
       "elements": 880,
-      "seconds": 1.11,
+      "seconds": 0.88,
       "largest_force_n": 36587.7,
       "at_move_mm": 3.13834,
       "first_fibre_force_n": 36587.7
@@ -4652,7 +4700,7 @@
       "size_mm": 3.33333,
       "rows": 32,
       "elements": 1984,
-      "seconds": 2.97,
+      "seconds": 2.16,
       "largest_force_n": 36587.7,
       "at_move_mm": 3.13834,
       "first_fibre_force_n": 36587.7
