@@ -1,0 +1,247 @@
+"""What makes a bolted joint stronger, and a bolted joint or patch laid out by the published rules (ADR-0236 amendment 1).
+
+`improve_bolted`: every input of a joint tried at half as much again and at one and a half times less, a row or a bolt more and fewer, one at
+a time, and ranked by what it does to the load the joint fails at or to the load on its most loaded bolt (`improve.ranked`).
+
+`design_bolted`: a joint whose layout is open. What is stated stays as stated; the rows, the bolts across, the spacings and the distances to
+the edges are laid out at the published design rules' least distances (`bolted.rule_distances`), and every material and thickness on offer is worked with
+every such layout, each a whole joint. The best is the strongest, with the fewest bolts and then the least material among those within
+`NEAR` of it; or, where a load is asked of it and the strongest is not, the lightest that carries that load. A value nobody states is
+never made up: a plate's strength, a modulus or a thickness left out is asked for, but a patch said to be of the skin's own material takes the skin's,
+and the answer says so.
+"""
+
+from __future__ import annotations
+
+import copy
+import itertools
+
+from .bolted import MAX_ACROSS, Bolted, MissingValues, bolted_kind, bolted_missing, bolted_report, describe_bolted, rule_distances
+from .improve import ranked, tried
+from .units import UNIT_SYSTEMS, to_si, units_of
+
+GOALS = ("failure", "bolts")
+MOST_ROWS = 6
+NEAR = 0.02  # layouts within this of the strongest are as strong as it is: the one with the fewest bolts is taken
+MOST_WORKED = 4000
+
+_NAMES = {"thickness": "thickness", "modulus": "modulus", "tension_strength": "strength in tension", "bearing_strength": "strength in bearing", "shear_strength": "strength in shear"}
+
+
+def _present(data: dict) -> tuple[Bolted, dict]:
+    joint = Bolted(data)
+    return joint, bolted_report(joint)
+
+
+def _highest(report: dict) -> float:
+    return max(row["bolt_load"] for row in report["rows"])
+
+
+def improve_bolted(data: dict, goal: str = GOALS[0]) -> dict:
+    """What raises the load the joint fails at ("failure") or lowers the load on its most loaded bolt ("bolts"): each input tried by itself
+    (`improve.ranked`), with what fails first and the design rules newly missed at each value. The bolts are set beside each other at one load, the one stated or the one the joint fails at now."""
+    if goal not in GOALS:
+        raise ValueError(f"The goal is one of {', '.join(GOALS)}, got {goal!r}")
+    joint, report = _present(data)
+    if goal == "failure" and report["failure"] is None:
+        raise MissingValues("A failure load needs a strength", report["asks"])
+    if goal == "bolts" and report["at"] is None:  # the shares are the same at any load: they are worked at one of 1
+        data = data | {"applied": {**(data.get("applied") or {}), "load": 1.0}}
+        joint, report = _present(data)
+    missed = {rule["rule"] for rule in report["rules"] if rule["meets"] is False}
+    at_whole = report["at"]["load"] * (2 if joint.half else 1) if goal == "bolts" else None
+    table = copy.deepcopy(data)
+    if at_whole is not None:
+        table["applied"] = (table.get("applied") or {}) | {"load": at_whole}
+    present = _highest(report) if goal == "bolts" else report["failure"]["load"]
+    entries: list[dict] = []
+
+    def add(path: str, name: str, value: object, values: list) -> None:
+        kind = bolted_kind(path)
+        entries.append({"path": path, "name": name, "unit": UNIT_SYSTEMS[data["units"]][kind][1] if isinstance(kind, str) and kind in UNIT_SYSTEMS[data["units"]] else "", "from": value, "values": values})
+
+    # where the bolts share the load, their stiffness and the plates' decide who carries most; a strength counts only where the joint fails
+    keys = ("thickness", "modulus") if goal == "bolts" else tuple(_NAMES)
+    for side in ("inner", "outer"):
+        for key in keys:
+            value = (data["members"][side] or {}).get(key)
+            if value is not None and (key != "modulus" or len(joint.rows) > 1):
+                add(f"members.{side}.{key}", f"{_NAMES[key]} of {joint.called(side)}", value, tried(value))
+    for key, name in (("diameter", "bolts' diameter"), ("modulus", "bolts' modulus"), *((("shear_strength", "bolts' shear strength"),) if goal == "failure" else ())):
+        value = data["bolt"].get(key)
+        if value is not None and (key != "modulus" or len(joint.rows) > 1):
+            add(f"bolt.{key}", name, value, tried(value))
+    spacings = {row.get("spacing") for row in data["rows"][:-1]}
+    if len(spacings) == 1:
+        add("rows.all.spacing", "spacing between the rows", next(iter(spacings)), tried(next(iter(spacings))))
+    if "pitch" in data["layout"] and not joint.counted:
+        add("layout.pitch", "spacing across the load", data["layout"]["pitch"], tried(data["layout"]["pitch"]))
+    if goal == "failure" and "edge_distance" in data["layout"]:
+        add("layout.edge_distance", "distance to the plate's end", data["layout"]["edge_distance"], tried(data["layout"]["edge_distance"]))
+    count = len(joint.rows)
+    if count > 1:
+        add("rows.count", "number of rows", count, [count - 1, count + 1])
+    if joint.counted and len(set(joint.across)) == 1 and joint.strip == joint.layout.get("width"):
+        across = joint.across[0]
+        add("rows.all.bolts", "bolts across", across, [value for value in (across - 1, across + 1) if 1 <= value <= MAX_ACROSS])
+
+    def work(entry: dict, value: object) -> dict:
+        changed = [{"path": entry["path"], "value": value, "unit": None}]
+        if entry["path"] == "bolt.diameter" and "hole_diameter" in data["bolt"]:  # the hole keeps its clearance
+            changed.append({"path": "bolt.hole_diameter", "value": value + data["bolt"]["hole_diameter"] - data["bolt"]["diameter"], "unit": None})
+        base = table
+        if entry["path"] == "rows.all.bolts":  # spread anew over the same width
+            base = table | {"layout": {key: held for key, held in table["layout"].items() if key != "pitch"}}
+        found = bolted_report(Bolted(describe_bolted(base, changed)))
+        out = {"result": _highest(found) if goal == "bolts" else found["failure"]["load"], "rules_missed": [rule["words"] for rule in found["rules"] if rule["meets"] is False and rule["rule"] not in missed]}
+        return out | ({"first": found["failure"]["words"]} if goal == "failure" else {"row": max(found["rows"], key=lambda row: row["bolt_load"])["row"]})
+
+    rows = ranked(present, entries, work, higher=goal == "failure")
+    unit = report["units"]["load"] if goal == "failure" else report["units"]["force"]
+    return {"goal": goal, "present": present, "unit": unit, "half": joint.half, "at": report["at"]["load"] if goal == "bolts" else None, "first": None if report["failure"] is None else report["failure"]["words"], "rows": rows}
+
+
+# ---------------------------------------------------------------------------------------------------------------------- a layout to choose
+
+AIMS = ("strongest", "lightest")
+# What a design is held to, under the path a sentence states it by: how long the patch or the lap may be, the load it has to carry, and what is wanted of it.
+DESIGN_PATHS = {"design.longest": "length", "design.load": "N", "design.aim": AIMS}
+
+
+def design_limits(entries: list[dict], units: str, paths: dict = DESIGN_PATHS) -> dict:
+    """The limits stated, each a path of `paths` with a value and the unit it was written in, by name in the units of the table."""
+    out = {}
+    for entry in entries:
+        kind, key = paths.get(entry["path"]), str(entry["path"]).rpartition(".")[2]
+        if kind is None:
+            raise ValueError(f"{entry['path']!r} is not something a design is held to")
+        value, unit, system = entry["value"], entry.get("unit"), UNIT_SYSTEMS[units]
+        if isinstance(kind, tuple):
+            if value not in kind:
+                raise ValueError(f"What the design is for is one of {', '.join(kind)}")
+            out[key] = value
+            continue
+        if not isinstance(value, (int, float)) or value <= 0:
+            raise ValueError(f"The design's {key} is above 0")
+        if kind == "times":  # a plain number of times
+            if unit is not None:
+                raise ValueError(f"The design's {key.replace('_', ' ')} is a number and takes no unit")
+            out[key] = float(value)
+            continue
+        if unit is not None and unit not in units_of(kind):
+            raise ValueError(f"The design's {key} is in {unit!r}, which is not one of its units: {', '.join(units_of(kind))}")
+        out[key] = float(value) if unit is None else to_si(value, unit, kind) / system[kind][0]
+    return out
+
+
+def _candidates(data: dict, options: list[dict]) -> list[dict]:
+    """The tables to lay out: each option's values in the table, and each of several values of one path in turn."""
+    out = []
+    for number, option in enumerate(options, 1):
+        by_path: dict[str, list[dict]] = {}
+        for entry in option["stated"]:
+            by_path.setdefault(entry["path"], []).append(entry)
+        for picked in itertools.product(*by_path.values()):
+            table = describe_bolted(data, list(picked))
+            out.append({"option": number, "name": option.get("name") or "", "table": table})
+    return out
+
+
+def _taken_from_skin(table: dict) -> list[str]:
+    """A patch of the skin's own material: what it leaves out is the skin's, filled in and named; nothing where it states a material of its own."""
+    skin, patch = table["members"]["inner"], table["members"].setdefault("outer", {})
+    own = any(key in patch for key in ("modulus", "tension_strength", "bearing_strength", "material"))
+    keys = ("thickness",) if own else ("thickness", "modulus", "tension_strength", "bearing_strength", "shear_strength", "material")
+    same = own and patch.get("modulus") == skin.get("modulus") and patch.get("tension_strength") == skin.get("tension_strength")
+    if own and not same:
+        return []
+    taken = [key for key in (("thickness", "bearing_strength", "shear_strength", "material") if same else keys) if key not in patch and key in skin]
+    for key in taken:
+        patch[key] = skin[key]
+    return taken
+
+
+def design_bolted(data: dict, options: list[dict] | None = None, limits: dict | None = None) -> dict:
+    """The layout of a bolted joint or patch whose plates and bolts are stated and whose rows, spacings and distances are open: see the
+    module's own words. `options`: the materials or plates on offer, each a name and entries as a description's, where several entries under one path are the values to choose
+    from. `limits`, in the table's units: `longest`, how long the patch may be, `load`, what it has to carry, and `aim`: the "lightest" that carries
+    that load, as where a load is stated and no aim, or the "strongest". Returns the table chosen, its report, what was laid out by which rule, and the best of each option and thickness."""
+    limits = limits or {}
+    table = copy.deepcopy(data)
+    patch = table.get("kind") == "patch"
+    length = UNIT_SYSTEMS[table["units"]]["length"][0]
+    for need, words in ((("members", "inner"), "the skin" if patch else "the plate the load comes in through"),):
+        if not (table.get(need[0]) or {}).get(need[1]):
+            raise MissingValues("The design needs what it joins", [f"{words}'s thickness, modulus and strengths"])
+    if "diameter" not in (table.get("bolt") or {}) and not any(entry["path"] == "bolt.diameter" for option in options or [] for entry in option["stated"]):
+        raise MissingValues("The design needs its bolts", ["the bolts' diameter, or the ones there are to choose from"])
+    width = (table.get("layout") or {}).get("width")
+    if width is None:
+        raise MissingValues("The design needs the width the bolts go in", ["the width of the skin" if patch else "the width of the joint"])
+    found, taken, refused, worked = [], set(), None, 0
+    for candidate in _candidates(table, options or [{"name": "", "stated": []}]):
+        plain = candidate["table"]
+        if patch:
+            taken |= {(candidate["name"], key) for key in _taken_from_skin(plain)}
+        plain.setdefault("shear", "single")
+        diameter = plain["bolt"]["diameter"]
+        rules = rule_distances(diameter, {plain["members"].get(side, {}).get("material") for side in ("inner", "outer")}, length)
+        fixed = len(plain.get("rows") or []) or None
+        spacing = next((row["spacing"] for row in plain.get("rows") or [] if "spacing" in row), None)
+        given = {row.get("bolts") for row in plain.get("rows") or []} - {None}
+        most = int((width - 2 * rules["side"]) / rules["pitch"] + 1e-9) + 1 if width >= 2 * rules["side"] else 0
+        if most < 1:
+            refused = refused or f"One row of bolts does not fit a width of {width:.4g} {UNIT_SYSTEMS[plain['units']]['length'][1]} at the design rules' distances"
+            continue
+        for rows, across in itertools.product([fixed] if fixed else range(1, MOST_ROWS + 1), sorted(given) if len(given) == 1 else range(1, min(most, MAX_ACROSS) + 1)):
+            # spread over the width where that keeps to the rule at the sides, and drawn in to it where it does not
+            pitch = width / across if width / (2 * across) >= rules["side"] else (width - 2 * rules["side"]) / max(across - 1, 1)
+            layout = {"width": width, "pitch": plain["layout"].get("pitch", pitch), "edge_distance": plain["layout"].get("edge_distance", rules["end"])}
+            row = {"bolts": across, "spacing": spacing or rules["row"]}
+            laid = plain | {"layout": layout, "rows": [dict(row) for _ in range(rows - 1)] + [{"bolts": across}]}
+            missing = bolted_missing(laid)
+            if missing:
+                raise MissingValues(f"The design is missing: {'; '.join(missing)}", missing)
+            worked += 1
+            if worked > MOST_WORKED:
+                raise ValueError("There are too many choices to work through at once: give fewer sizes or materials")
+            try:
+                report = bolted_report(Bolted(laid))
+            except ValueError as error:
+                refused = refused or str(error)
+                continue
+            if report["failure"] is None or report["asks"]:
+                raise MissingValues(f"The design is missing: {'; '.join(report['asks'])}", report["asks"])
+            long = report.get("patch", {}).get("length") or 2 * layout["edge_distance"] + (rows - 1) * row["spacing"]
+            if limits.get("longest") is not None and long > limits["longest"] * (1 + 1e-9):
+                continue
+            found.append({"option": candidate["option"], "name": candidate["name"], "table": laid, "report": report, "load": report["failure"]["load"], "length": long, "rows": rows, "across": across,
+                          "bolts": rows * across * (2 if patch else 1), "thickness": laid["members"]["outer"]["thickness"], "area": laid["members"]["outer"]["thickness"] * long,
+                          "missed": [rule["rule"] for rule in report["rules"] if rule["meets"] is False and rule["rule"] != "bolt_diameter"]})
+    kept = [one for one in found if not one["missed"]] or found
+    if not kept:
+        raise ValueError(refused or "No layout fits within the limits stated")
+    need = limits.get("load")
+    carries = [one for one in kept if need is not None and one["load"] >= need]
+
+    def pick(among: list[dict]) -> dict:
+        top = max(one["load"] for one in among)
+        return min((one for one in among if one["load"] >= top * (1 - NEAR)), key=lambda one: (one["bolts"], one["area"], -one["load"]))
+
+    aim = limits.get("aim") or AIMS[0 if need is None else 1]  # a load it has to carry, and no more said, is met with the least material
+    chosen = min(carries, key=lambda one: (one["area"], one["bolts"], -one["load"])) if carries and aim == "lightest" else pick(kept)
+    groups: dict[tuple, list[dict]] = {}
+    for one in kept:
+        groups.setdefault((one["option"], one["name"], one["table"]["bolt"]["diameter"], one["thickness"]), []).append(one)
+    best = [pick(group) for group in groups.values()]
+    line = lambda one: {**{key: one[key] for key in ("name", "thickness", "rows", "across", "bolts", "length", "load")}, "diameter": one["table"]["bolt"]["diameter"], "first": one["report"]["failure"]["words"], "chosen": one is chosen}  # noqa: E731
+    if all(one is not chosen for one in best):
+        best = [chosen if (one["option"], one["thickness"], one["table"]["bolt"]["diameter"]) == (chosen["option"], chosen["thickness"], chosen["table"]["bolt"]["diameter"]) else one for one in best]
+    names = {"thickness": "thickness", "modulus": "modulus", "tension_strength": "strength in tension", "bearing_strength": "strength in bearing", "shear_strength": "strength in shear", "material": "material"}
+    said = [names[key] for name, key in sorted(taken) if name == chosen["name"] and key != "material"]
+    # why no more rows: the same patch with a row more
+    more = next((one for one in found if one["rows"] == chosen["rows"] + 1 and all(one[key] == chosen[key] for key in ("option", "across", "thickness"))), None)
+    return {"table": chosen["table"], "report": chosen["report"], "chosen": line(chosen), "options": [line(one) for one in sorted(best, key=lambda one: (-one["load"], one["bolts"], one["area"]))], "worked": worked,
+            "need": None if need is None else {"load": need, "met": chosen["load"] >= need, "any": bool(carries)}, "aim": aim,
+            "taken": said, "longest": limits.get("longest"), "width": width, "row_more": None if more is None else more["load"],
+            "layout": [{"words": rule["words"], "value": rule["value"], "limit": rule["limit"]} for rule in chosen["report"]["rules"] if rule["rule"] != "bolt_diameter"]}

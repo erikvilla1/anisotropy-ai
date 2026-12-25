@@ -198,5 +198,15 @@
     "sha256": "a4248d3d8c201a03d887f8810774222b1fe4b8d8d71f45bbadc59120a4a4bc15",
     "verification": "PDF downloaded from the U.S. DOT repository (ROSA P); cover, documentation page, Table 1 (printed p. 4), §5.1-5.4 (pp. 9-10) and Tables 2 and 3 (printed pp. 14-15) read; every entered value read twice, by layout and by the page's own text.",
     "rightsEvidence": "FAA report prepared under FAA grant by Wichita State University; the documentation page states the document \"is available to the public through the National Technical Information Service\", and the FAA publishes it on its Technical Center report page. Values with page only; linked, not copied."
+  },
+  "nasa-tp-1999-209107": {
+    "sha256": "3be4f991e62cecac57d47cc76e94a17b4f639eab7ce1e9efabf72112ab43faff",
+    "verification": "PDF downloaded from the NASA Technical Reports Server; printed p. 35 (the panel's description and Table 13) read as text and by eye; every entered value checked against the page picture.",
+    "rightsEvidence": "The NASA Technical Reports Server record 19990052628 states Public Use Permitted with public distribution. Values with page only; linked, not copied."
+  },
+  "nasa-19740022823-corvelli": {
+    "sha256": "009f86da490e536033efd30c837cbfd5e0c45780ede7a8b97c8bb88df597a2d2",
+    "verification": "PDF downloaded from the NASA Technical Reports Server; paper p. 3 (proceedings p. 299) with Table 1 and the test description read as text and by eye; every entered value checked against the page picture.",
+    "rightsEvidence": "The NASA Technical Reports Server record 19740022823 states Public Use Permitted with public distribution. Values with page only; linked, not copied."
   }
 }

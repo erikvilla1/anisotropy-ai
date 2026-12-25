@@ -6,6 +6,7 @@ makes the description on the joint the page holds and works it by hand. The cont
 client plays the model, as api/tests/test_planner.py does: nothing here calls a model. Every joint and sentence here is our own."""
 
 import json
+import re
 import uuid
 from types import SimpleNamespace
 
@@ -1124,7 +1125,7 @@ def test_a_check_asks_no_question_is_planned_once_and_a_description_cannot_state
     assert jp.JOINT_REPORTED == ("answer", "compare", "cases", "check") and "check" in jp.JOINT_TOOLS
     shown = jp.joint_view(CHECK_ASK, held())
     assert {"solid.width", "solid.poisson_adhesive"} <= {path["path"] for path in shown["paths"]}
-    assert [tool["name"] for tool in shown["tools"]] == ["describe", "answer", "compare", "cases", "derive", "check"]
+    assert [tool["name"] for tool in shown["tools"]] == ["describe", "answer", "compare", "cases", "improve", "design", "derive", "check"]
 
 
 # ------------------------------------------------------------------------- one input compared at several values (amendment 32)
@@ -1850,3 +1851,89 @@ def test_a_ratio_with_values_missing_is_planned_and_done_with_no_joint_made(join
     done = client.post(f"{JOINT_PLANS}/{body['id']}/approve", json={"joint": {}, "base": body["base"]}).json()
     assert done["joint"] == {} and done["plan"]["state"] == "done"
     contract("joint-shear-effect.json", {"proposed": body, "approved": done})
+
+
+PATCH_ASK = ("Design a bonded patch for a carbon panel, 2.4 mm thick, E = 60 GPa, 500 MPa in tension, with a hole 40 mm long. The patch is wet layup glass at 0.25 mm a ply, either all 0°, 24 GPa "
+             "and 380 MPa in tension, or half at 45°, 19 GPa and 260 MPa in tension. The paste is 0.2 mm thick, G = 800 MPa, 35 MPa in shear. The smallest ply must reach at least 15 thicknesses of the "
+             "panel past the hole, each ply drop takes at least 8 mm, and the patch may be 300 mm long at most. It has to carry 150 N/mm. Give the number of plies, the steps and their lengths and the total "
+             "size. Predict the failure load and state the failure mode.")
+PATCH_PANEL = [said("adherends.load_in.name", "carbon panel"), said("adherends.load_in.modulus", "60", "GPa"), said("adherends.load_in.tension_strength", "500", "MPa"), said("steps.all.load_in_thickness", "2.4", "mm"),
+               said("adherends.load_out.name", "patch"), said("adherends.load_out.ply_thickness", "0.25", "mm"), said("adhesives.1.thickness", "0.2", "mm"), said("adhesives.1.shear_modulus", "800", "MPa"),
+               said("adhesives.1.shear_strength", "35", "MPa")]
+PATCH_CHOICES = [{"name": name, "stated": [said("adherends.load_out.modulus", modulus, "GPa"), said("adherends.load_out.tension_strength", strength, "MPa")]} for name, modulus, strength in (("all 0°", "24", "380"), ("half at 45°", "19", "260"))]
+PATCH_RULES = [said("design.damage", "40", "mm"), said("design.ledge_thicknesses", "15"), said("design.drop", "8", "mm"), said("design.longest", "300", "mm"), said("design.load", "150", "N/mm")]
+BREAKS_ASK, PATCH_STATE = "Predict the failure load and state the failure mode", "Design a bonded patch for a carbon panel, 2.4 mm thick"
+RAISE_ASK = ("Two aluminium plates, 70 GPa and 3 mm thick, are lapped over 25 mm with 0.2 mm of a paste, G = 900 MPa, 30 MPa in shear. (a) What load does it fail at? (b) How could I "
+             "raise it? Explain. Demonstrate with some numbers.")
+RAISE_LAP = [said("adherends.load_in.modulus", "70", "GPa"), said("adherends.load_out.modulus", "70", "GPa"), said("steps.1.length", "25", "mm"), said("steps.1.load_in_thickness", "3", "mm"), said("steps.1.load_out_thickness", "3", "mm"),
+             said("adhesives.1.thickness", "0.2", "mm"), said("adhesives.1.shear_modulus", "900", "MPa"), said("adhesives.1.shear_strength", "30", "MPa")]
+
+
+def patch_plan(**changed):
+    given = {"stated": PATCH_PANEL, "cases": PATCH_CHOICES, "held": PATCH_RULES} | changed
+    return plan(step("describe", PATCH_STATE, stated=given["stated"], whole=True), step("design", "Give the number of plies", question="Which patch should it be?", stated=given["held"], cases=given["cases"]),
+                step("answer", BREAKS_ASK, question="What load does it fail at, and how?", asks="breaks"))
+
+
+def test_a_patch_left_open_is_chosen_and_becomes_the_joint_every_answer_is_of():
+    """ADR-0238 amendment 4: the description is the whole joint the design chose, and what it was chosen from is kept in its step."""
+    made = jp.check_joint_plan(patch_plan(), PATCH_ASK, {})
+    assert not made.reasons and not made.unread and [s["tool"] for s in made.steps] == ["describe", "design", "answer"]
+    table, found = jp.described({}, made.steps), made.steps[1]["change"]["found"]
+    assert len(table["steps"]) == found["chosen"]["plies"] == 9 and found["aim"] == "lightest" and table["adherends"]["load_out"]["modulus"] == 24000 and found["need"]["met"] is True
+    assert "15 thicknesses past the damage" in made.steps[1]["line"] and "choose from all 0°, half at 45°" in made.steps[1]["line"]
+    # a value the design needs and the sentence leaves out is asked for, and no number is made up for it
+    short = [entry for entry in PATCH_PANEL if entry["path"] != "adhesives.1.shear_strength"]
+    asked = jp.check_joint_plan(patch_plan(stated=short), PATCH_ASK, {})
+    assert asked.reasons and "shear strength" in asked.asking
+    wrong = jp.check_joint_plan(patch_plan(held=[*PATCH_RULES[:2], said("design.drop", "9", "mm")]), PATCH_ASK, {})
+    assert any("9" in reason for reason in wrong.reasons)
+
+
+def test_what_would_raise_the_load_is_every_input_tried_and_takes_the_reasons_it_asks_for():
+    made = jp.check_joint_plan(plan(step("describe", RAISE_ASK.split(" (a)")[0], stated=RAISE_LAP, whole=True), step("answer", "What load does it fail at", question="What load does it fail at?", asks="failure"),
+                                 step("improve", "How could I raise it?", question="How could I raise the load it fails at?", asks="failure")), RAISE_ASK, {})
+    assert not made.reasons and not made.unread and [s["tool"] for s in made.steps] == ["describe", "answer", "improve"]
+    found = made.steps[2]["change"]["found"]
+    assert found["kind"] == "improve" and found["goal"] == "limit" and {"adhesives.1.thickness", "steps.1.length", "steps.count"} <= {row["path"] for row in found["rows"]}
+    # with no strength there is no load to raise, and the step says which value is missing
+    bare = jp.check_joint_plan(plan(step("describe", RAISE_ASK.split(", 70 GPa")[0], stated=[*RAISE_LAP[:-1], said("applied.load", "90", "N/mm")], whole=True), step("improve", "How could I raise the load it fails at", question="How could I raise the load it fails at?", asks="failure")),
+                               RAISE_ASK.replace(", 30 MPa in shear", "").split(" (a)")[0] + " The load is 90 N/mm. How could I raise the load it fails at?", {})
+    assert "shear strength" in bare.steps[1]["change"]["found"]["refused"]
+
+
+@pytest.mark.parametrize("ask, steps, left", [
+    # one answer on the two loads together gives each part its case, and the envelope
+    ("Two plates carry tension and shear at once. (a) Find the in-plane shear elastic limit load Nxy. (b) Find the tension elastic limit load Nx. (c) Calculate the shear limit with 30% of (b) held. State where yielding begins. (d) Plot the envelope of the two.",
+     [("answer", "Find the in-plane shear elastic limit load Nxy", "combined", ["30"])], []),
+    # one derivation in letters gives the equation, the ends, the stress and its largest, and the diagram it starts from
+    ("Show free-body diagrams. (a) Derive the governing equation. (b) State the boundary conditions. (c) Give the shear stress profile. (d) Where is it largest? Give an expression for the maximum.", [("derive", "Derive the governing equation", "", [])], []),
+    # and neither gives another joint, a temperature or a value nobody works with
+    ("(a) Derive the governing equation. (b) Give an expression for the stress a temperature change adds.", [("derive", "Derive the governing equation", "", [])], ["Give an expression for the stress a temperature change adds"]),
+    ("(a) Find the shear limit with the tension held. (b) Calculate the limit for a load of 75 N/mm held.", [("answer", "Find the shear limit with the tension held", "combined", [])], ["Calculate the limit for a load of 75 N/mm held"]),
+])
+def test_a_step_that_answers_for_its_whole_joint_gives_every_part_that_asks_for_it(ask, steps, left):
+    from anisotropy_api.joint_parts import Parts
+    from anisotropy_api.planner import asked_unplanned
+    raw = [step(tool, quote, asks=asks or None, question="?", stated=[said("held.1.load_share", value) for value in numbers]) for tool, quote, asks, numbers in steps]
+    said_left = asked_unplanned(ask, [s["quote"] for s in raw], [], (), parts=True, given=Parts(raw, ask).given) or ""
+    assert re.findall("“([^”]+)”", said_left) == left
+
+
+@needs_test_database
+def test_a_patch_designed_and_a_joint_made_stronger_as_the_page_shows_them(joints_api, monkeypatch):
+    client, talk = joints_api.client, {}
+    for name, ask, reply in (("design", PATCH_ASK, patch_plan()),
+                             ("improve", RAISE_ASK, plan(step("describe", RAISE_ASK.split(" (a)")[0], stated=RAISE_LAP, whole=True), step("answer", "What load does it fail at", question="What load does it fail at?", asks="failure"),
+                                                         step("improve", "How could I raise it?", question="How could I raise the load it fails at?", asks="failure")))):
+        scripted(monkeypatch, reply)
+        body = a_joint_plan(client, joint={}, ask=ask).json()
+        assert body["state"] == "proposed", body["reason"]
+        done = client.post(f"{JOINT_PLANS}/{body['id']}/approve", json={"joint": {}, "base": body["base"]})
+        assert done.status_code == 200, done.text
+        talk[name] = {"plan": body, "approved": done.json()}
+        states = {s["tool"]: s["state"] for s in done.json()["plan"]["steps"]}
+        assert states[name] == "done" and states["answer"] == "planned", "worked with the plan, so there is nothing for the page to run"
+    report, found = talk["design"]["approved"]["report"], talk["design"]["plan"]["steps"][1]["change"]["found"]
+    assert report["adhesives"][0]["elastic_limit_load"] == pytest.approx(found["chosen"]["load"])
+    contract("joint-design.json", talk)

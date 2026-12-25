@@ -219,10 +219,14 @@ def test_the_model_is_asked_once_more_with_the_reasons_and_with_no_model_the_rul
 def test_words_asked_back_that_do_not_end_as_a_question_are_asked_again_and_then_asked_as_they_stand_never_refused_for_a_mark():
     sentence = "Is the bracket good?"
     after = "Which value should the result be held against? State it with its unit and where it comes from."
-    told = "State the value the result should be held against and where it comes from."
+    told = "A value to hold the result against is needed, and where it comes from."
     # a question that says after it what is wanted is one, and is asked at once (ADR-0144 amendment 37)
     asked = v.propose(Stored(reading(question=after)), sentence, result(), [])
     assert (asked.state, asked.question) == ("question", after)
+    # so is a request for it (ADR-0139 amendment 11)
+    request = "State the value the result should be held against and where it comes from."
+    asked = v.propose(Stored(reading(question=request)), sentence, result(), [])
+    assert (asked.state, asked.question) == ("question", request)
     # the one fault is the ending: the model is asked once more with that reason, and a question it then gives is the one asked
     model, calls = Stored(reading(question=told), reading(question="Which value should the result be held against?")), []
     asked = v.propose(model, sentence, result(), calls)

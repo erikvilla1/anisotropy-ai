@@ -971,18 +971,32 @@ def _shears(joint: Joint, adhesive: Adhesive, yields: bool, share: float | None,
     return out | {"per_load": peak / load}
 
 
+def other_share(share: float) -> float:
+    """The other share of an adherend's thickness in use beside the one worked: a quarter beside a third, else a third."""
+    return ADHEREND_SHARE if abs(share - ADHEREND_SHARE) > 1e-3 else OTHER_SHARE
+
+
+def _parameter(joint: Joint, adhesive: Adhesive, share: float | None) -> list[float]:
+    """The shear parameter of each step (ADR-0238 amendment 4): its lambda without the adherends' shear through their thickness over its lambda with
+    it, sqrt(1 + (Ga/ta) share (to/Go + ti/Gi)). In a long step it is how many times that shear lowers the largest stress."""
+    each = lambda own: [step_constants(step, adhesive, 1.0)[0] for step in joint.through(joint.loading if joint.loading != "both" else "load", own)]  # noqa: E731
+    return [plain / own for plain, own in zip(each(None), each(share), strict=True)]
+
+
 def _through(joint: Joint, adhesive: Adhesive, yields: bool, system: dict) -> dict:
     """What the adherends' shear through their thickness does to one adhesive's answer (amendment 23): the largest stress and the limits
     with it, without it and with the other share in use, each with its largest stress over the one without (`ratio`) and over the
-    average along the joint (`over_average`), the load over its length."""
+    average along the joint (`over_average`), the load over its length. `parameter` is the shear parameter of each step (`_parameter`)."""
     average = None if joint.change_k else (1.0 if joint.loading != "both" else math.hypot(joint.load_n_per_m, joint.shear_n_per_m) / abs(joint.load_n_per_m)) / joint.length_m
-    other = ADHEREND_SHARE if abs(joint.share - ADHEREND_SHARE) > 1e-3 else OTHER_SHARE
+    other = other_share(joint.share)
     found = {name: _shears(joint, adhesive, yields, share, system) for name, share in (("with", joint.share), ("without", None), ("other", other))}
     plain = found["without"]["per_load"]
     for row in found.values():
         each = row.pop("per_load")
         # the average is the load's alone, which says nothing of a bond the temperature strains with no load
         row |= {"ratio": each / plain if plain else None, "over_average": None if average is None else each / average}
+    for name, share in (("with", joint.share), ("other", other)):
+        found[name]["parameter"] = _parameter(joint, adhesive, share)
     if joint.loading == "both" or joint.change_k:
         return {"share": joint.share, **found, "other": found["other"] | {"share": other}}
     # the shear stress along the bond over its average, with that shear, without it and with the other share (ADR-0238): the same under any load
@@ -995,9 +1009,10 @@ def _through(joint: Joint, adhesive: Adhesive, yields: bool, system: dict) -> di
 
 def _by_thickness(joint: Joint, adhesive: Adhesive, yields: bool, system: dict) -> list[dict]:
     """One adhesive at each bondline thickness asked for (amendment 23): the thickness, the largest stress under the load stated and the
-    limits, as `_shears` gives them, and, where the adherends shear through their thickness, the same without that (`without`) and the one
-    largest stress over the other (`ratio`)."""
+    limits, as `_shears` gives them, and, where the adherends shear through their thickness, the same without that (`without`), the one
+    largest stress over the other (`ratio`), and the same ratio with the other share in use (`other`, with its `share`)."""
     out = []
+    other = None if joint.share is None else other_share(joint.share)
     for thickness in joint.thicknesses_m:
         glue = replace(adhesive, thickness_m=thickness)
         row = _shears(joint, glue, yields, joint.share, system)
@@ -1006,7 +1021,9 @@ def _by_thickness(joint: Joint, adhesive: Adhesive, yields: bool, system: dict) 
         if joint.share is not None:
             plain = _shears(joint, glue, yields, None, system)
             beside = plain.pop("per_load")
-            row |= {"ratio": each / beside if beside else None, "without": plain}
+            second = _shears(joint, glue, yields, other, system)
+            each_other = second.pop("per_load")
+            row |= {"ratio": each / beside if beside else None, "without": plain, "other": second | {"share": other, "ratio": each_other / beside if beside else None}}
         out.append(row)
     return out
 

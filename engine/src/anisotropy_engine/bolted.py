@@ -13,10 +13,13 @@ way of failing needs, which comes first, and the layout beside the published des
               width       # the joint's whole width, which a total force acts on
               edge_distance, side_distance  # a hole's centre to the plate's end along the load, and to its side; both optional
     [patch]   hole_diameter (optional)  # the hole a patch covers: it sets the patch's length and its drawing, not its strength
+              # a metal whose bearing strength is not stated bears at its tension strength, which is on the safe side, and the answer says so
     [[rows]]  spacing (to the next row, along the load), bolts (how many across the width); the first row is the one the load reaches first
               # in the inner member. A patch's rows are those on one side of its hole; the other side is its mirror image
     [applied] load        # per unit width of the whole joint, tension
-    [stiffness]     method: whole_joint (when not stated) or half_joint; constants: bolted_metal, riveted_metal, bolted_composite
+              on          # "half" where the engineer counts loads on one half of a symmetric joint in double shear: the answer then leads with them
+    [stiffness]     method: whole_joint (when not stated) or half_joint (when not stated and the loads are counted on half); constants: bolted_metal, riveted_metal, bolted_composite
+                    held: the point the stiffness matrix is reduced by, last_outer (when not stated) or first_inner
     [concentration] method: end_distance (when not stated) or width_only; relief: 0 to 1, a composite's share of the elastic excess that stays
 
 The load. A strip of the joint is worked: the whole width where the bolts across it are counted, one pitch otherwise. In one row the
@@ -27,6 +30,8 @@ the members' and the bolts' stiffness: E t B / spacing for a member, and for a b
 
 on the whole joint, with the inner plate's whole thickness, which is the reading that agrees with the bolt loads NACA measured
 (TN 1051). In double shear the half-joint method, the same formula on half the inner plate and one outer plate, is worked beside it.
+
+The same springs and bars written as a matrix over every plate at every row, with one of its points held, are `stiffness_matrix`.
 
 Failing. The load per width at which each check reaches its strength, at every row: a bolt's shear over its planes, a hole's bearing on
 the bolt's diameter, the net section between the holes with the elastic stress concentration Kte on the whole force the member carries
@@ -56,6 +61,9 @@ METHODS = ("whole_joint", "half_joint")  # the first is the one that leads where
 METHOD_WORDS = {"whole_joint": "Huth's formula on the whole joint", "half_joint": "the half-joint method"}
 HUTH = {"bolted_metal": (2 / 3, 3.0), "riveted_metal": (2 / 5, 2.2), "bolted_composite": (2 / 3, 4.2)}  # a and b of Huth's formula
 CONSTANT_WORDS = {"bolted_metal": "bolted metal plates", "riveted_metal": "riveted metal plates", "bolted_composite": "bolted carbon/epoxy plates"}
+HELD = ("last_outer", "first_inner")  # the point the joint's stiffness matrix is reduced by: where the load leaves, or where it comes in
+HALVES = ("whole", "half")
+MATRIX_ROWS = 8  # the matrix is written out up to so many rows of bolts
 CONCENTRATIONS = ("end_distance", "width_only")
 CONCENTRATION_WORDS = {"end_distance": "NASA CR-144899's formula, from the hole's diameter, the width for each bolt and the distance to the plate's end",
                        "width_only": "W/d + d/W"}
@@ -66,7 +74,7 @@ BOLT_KEYS = {"diameter": "length", "hole_diameter": "length", "modulus": "modulu
 LAYOUT_KEYS = {"pitch": "length", "width": "length", "edge_distance": "length", "side_distance": "length"}
 PATCH_KEYS = {"hole_diameter": "length"}
 ROW_KEYS = {"spacing": "length", "bolts": "count"}
-STIFFNESS_KEYS = {"method": METHODS, "constants": tuple(HUTH)}
+STIFFNESS_KEYS = {"method": METHODS, "constants": tuple(HUTH), "held": HELD}
 CONCENTRATION_KEYS = {"method": CONCENTRATIONS, "relief": "share"}
 TOP_KEYS = {"units", "shear", "kind", "members", "bolt", "layout", "patch", "rows", "applied", "stiffness", "concentration"}
 MAX_ROWS = 20
@@ -128,6 +136,35 @@ def spring_loads(inner: list[float], outer: list[float], bolts: list[float]) -> 
     return shares, [at + share / bolt for at, share, bolt in zip(moved, shares, bolts)], moved
 
 
+def stiffness_matrix(inner: list[float], outer: list[float], bolts: list[float], held: str = HELD[0]) -> tuple[list[tuple[str, int]], np.ndarray, list[float]]:
+    """The joint as springs and bars over its points, the inner and the outer member at every row: the points that are free to move, in order
+    along the load, the stiffness matrix on them with the `held` point's row and column taken out, and their movements along the load for a
+    unit load that comes in at the inner member's first row and leaves at the outer member's last. Movements are positive the way the joint
+    stretches, away from the held point."""
+    count = len(bolts)
+    places = {(side, row): 2 * row + (side == "outer") for row in range(count) for side in SIDES}
+    whole = np.zeros((2 * count, 2 * count))
+
+    def spring(one: tuple[str, int], other: tuple[str, int], stiffness: float) -> None:
+        a, b = places[one], places[other]
+        whole[a, a] += stiffness
+        whole[b, b] += stiffness
+        whole[a, b] -= stiffness
+        whole[b, a] -= stiffness
+
+    for row in range(count - 1):
+        spring(("inner", row), ("inner", row + 1), inner[row])
+        spring(("outer", row), ("outer", row + 1), outer[row])
+    for row in range(count):
+        spring(("inner", row), ("outer", row), bolts[row])
+    fixed, pulled = (("inner", 0), ("outer", count - 1)) if held == "first_inner" else (("outer", count - 1), ("inner", 0))
+    free = [place for place in places if place != fixed]
+    kept = [places[place] for place in free]
+    reduced = whole[np.ix_(kept, kept)]
+    load = np.array([1.0 if place == pulled else 0.0 for place in free])
+    return [(side, row + 1) for side, row in free], reduced, [float(value) for value in np.linalg.solve(reduced, load)]
+
+
 class Bolted:
     """A bolted joint or patch read from its table, in SI. A ValueError says what is wrong with it; `MissingValues` what it lacks."""
 
@@ -156,15 +193,23 @@ class Bolted:
         if self.covers is not None and self.layout.get("width", math.inf) <= self.covers:
             raise ValueError("The patch is no wider than the hole it covers")
         self._rows(data["rows"])
-        applied = _table(data.get("applied") or {}, "The load", {"load"}, set())
+        applied = _table(data.get("applied") or {}, "The load", {"load", "on"}, set())
+        self.half = _choice(applied.get("on", HALVES[0]), "What the loads are counted on", HALVES) == "half"
+        if self.half and self.planes == 1:
+            raise ValueError("Only a joint in double shear has two halves for the load to be on")
         self.load = None if applied.get("load") is None else self._load(applied["load"])
         stiffness = self._row(data.get("stiffness") or {}, "The bolts' stiffness", STIFFNESS_KEYS)
-        self.method = stiffness.get("method", METHODS[0])
+        self.method = stiffness.get("method", METHODS[1] if self.half else METHODS[0])  # one who counts loads on half of the joint works it by halves
         materials = {self.members[side].get("material") for side in SIDES}
         self.constants = stiffness.get("constants", "bolted_composite" if "composite" in materials else "bolted_metal")
         self.constants_stated = "constants" in stiffness
+        self.held = stiffness.get("held", HELD[0])
         if self.method == "half_joint" and self.planes == 1:
             raise ValueError("The half-joint method is for bolts in double shear")
+        # a metal bears at no less than its strength in tension: where its bearing strength is not stated it is taken as that, and said to be
+        self.bearing_taken = [side for side, member in self.members.items() if member.get("material") == "metal" and "tension_strength" in member and "bearing_strength" not in member]
+        for side in self.bearing_taken:
+            self.members[side]["bearing_strength"] = self.members[side]["tension_strength"]
         concentration = self._row(data.get("concentration") or {}, "The stress concentration", CONCENTRATION_KEYS)
         self.concentration_method = concentration.get("method", CONCENTRATIONS[0])
         self.relief = concentration.get("relief")
@@ -269,6 +314,11 @@ class Bolted:
             return [1.0], [], []
         stiffness = self.bolt_stiffness(method)
         return spring_loads(self.member_stiffness("inner"), self.member_stiffness("outer"), [stiffness * count for count in self.across])
+
+    def matrix(self) -> tuple[list[tuple[str, int]], np.ndarray, list[float]]:
+        """`stiffness_matrix` of the strip worked, with the whole joint's stiffness."""
+        stiffness = self.bolt_stiffness()
+        return stiffness_matrix(self.member_stiffness("inner"), self.member_stiffness("outer"), [stiffness * count for count in self.across], self.held)
 
     # -- the checks
 
@@ -399,6 +449,20 @@ FORCES = {"N/m": (1.0, "N"), "N/mm": (1.0, "N"), "lb/in": (FORCE_UNITS["lb"], "l
 _CLOSE = 1e-9
 
 
+# In bolt diameters, what each rule asks of a composite and of a metal; the distance to a composite's side is 0.06 in more.
+RULE_LEAST = {"end": {"composite": 3.0, "metal": 2.0}, "side": {"composite": 2.5, "metal": 2.0}, "hole": {"composite": 4.0, "metal": 4.0}}
+SIDE_MORE = 0.06 * INCH  # m
+
+
+def rule_distances(diameter: float, materials: set, length: float = 1.0) -> dict[str, float]:
+    """The least distances the published rules ask for bolts of a diameter, in its unit, which is `length` metres: to the plate's `end` and `side`,
+    and from bolt to bolt across the load (`pitch`) and along it (`row`). A plate of no stated material is given a composite's, the larger."""
+    asked = [material or "composite" for material in materials] or ["composite"]
+    most = lambda rule: max(RULE_LEAST[rule][material] for material in asked) * diameter  # noqa: E731
+    side = max(RULE_LEAST["side"][material] * diameter + (SIDE_MORE / length if material == "composite" else 0.0) for material in asked)
+    return {"end": most("end"), "side": side, "pitch": most("hole"), "row": most("hole")}
+
+
 def _rules(joint: Bolted) -> list[dict]:
     """The layout beside the published design rules, each in bolt diameters: what it is, what the rule asks and whether it is met; None
     where the rule turns on a material nobody stated."""
@@ -413,14 +477,14 @@ def _rules(joint: Bolted) -> list[dict]:
 
     layout = joint.layout
     if "edge_distance" in layout:
-        add("end_distance", "holes to the plate's end, along the load", layout["edge_distance"] / diameter, {"composite": 3.0, "metal": 2.0}, RULE_SOURCES["layout"])
+        add("end_distance", "holes to the plate's end, along the load", layout["edge_distance"] / diameter, RULE_LEAST["end"], RULE_SOURCES["layout"])
     side = layout.get("side_distance")
     if side is None and joint.counted and "width" in layout and "pitch" in layout:
         side = (layout["width"] - (max(joint.across) - 1) * layout["pitch"]) / 2
     if side is not None:
-        add("side_distance", "holes to the plate's side", side / diameter, {"composite": 2.5 + 0.06 * INCH / diameter, "metal": 2.0}, RULE_SOURCES["layout"])
+        add("side_distance", "holes to the plate's side", side / diameter, RULE_LEAST["side"] | {"composite": RULE_LEAST["side"]["composite"] + SIDE_MORE / diameter}, RULE_SOURCES["layout"])
     across = layout.get("pitch") or (joint.strip / max(joint.across) if max(joint.across) > 1 else None)
-    holes = {"composite": 4.0, "metal": 4.0}
+    holes = RULE_LEAST["hole"]
     if across is not None:
         add("spacing_across", "bolt to bolt, across the load", across / diameter, holes, RULE_SOURCES["holes"])
     if joint.spacings:
@@ -454,6 +518,9 @@ def _assumptions(joint: Bolted) -> list[str]:
         out.append("The bolts in one row share its load equally.")
     if "hole_diameter" not in joint.bolt:
         out.append("The holes are taken at the bolts' own diameter, as no hole diameter is stated.")
+    if joint.bearing_taken:
+        out.append(f"No bearing strength is stated for {' and '.join(joint.called(side) for side in joint.bearing_taken)}, so it is taken as the metal's strength in tension. "
+                   "A metal bears at more than that, so bearing is on the safe side.")
     formula = [side for side in SIDES if joint.concentrations(side)[1] != "stated" and joint.concentrations(side)[0][0] is not None]
     if formula:
         out.append(f"The stress concentration is by {CONCENTRATION_WORDS[joint.concentration_method]}"
@@ -485,10 +552,12 @@ def _not_checked(joint: Bolted) -> tuple[list[str], list[str]]:
 
 def bolted_report(joint: Bolted) -> dict:
     """The joint's answer in its own units: the load it fails at and what fails first, every check's load, each row's bolt load and stresses
-    under the load stated (or at the failure load where none is), the layout beside the design rules, and what was assumed or left out."""
+    under the load stated (or at the failure load where none is), all on half of the joint where its loads are counted so (`half`), the layout beside the design rules, and what was assumed or left out."""
     system = joint.system
     stress, length, unit = system["stress"][0], system["length"][0], system["N"][0]
     force, force_unit = FORCES[system["N"][1]]
+    if joint.half:  # every load below is then on half of the joint: half of the whole's
+        unit, force = 2 * unit, 2 * force
     shares, inner_moved, outer_moved = joint.shares()
     checks = joint.checks(shares)
 
@@ -504,12 +573,15 @@ def bolted_report(joint: Bolted) -> dict:
     first = worst(checks)
     at = joint.load if joint.load is not None else first["load"] if first else None
     several = len(joint.rows) > 1
+    halves = joint.planes == 2 and joint.kind == "joint"
 
     def shown(check: dict) -> dict:
         out = {"mode": check["mode"], "member": check["member"], "row": check["row"], "words": words(check), "load": check["load"] / unit, "strength": check["strength"] / stress}
         if joint.width is not None:
             out["force"] = check["load"] * joint.width / force
-        if joint.planes == 2 and joint.kind == "joint":
+        if joint.half:
+            out["on_whole"] = check["load"] / system["N"][0]
+        elif halves:
             out["on_half"] = check["load"] / 2 / unit  # what an engineer who works half of a symmetric joint calls its load
         if check.get("concentration") is not None:
             out["concentration"] = check["concentration"]
@@ -545,10 +617,15 @@ def bolted_report(joint: Bolted) -> dict:
         "strip": {"width": joint.strip / length, "across": joint.across, "whole": joint.strip == joint.layout.get("width") and joint.counted},
         "failure": None if first is None else shown(first),
         "checks": order, "not_checked": left_out, "asks": asks,
-        "at": None if at is None else {"load": at / unit, "what": "applied" if joint.load is not None else "failure"} | ({} if joint.width is None else {"force": at * joint.width / force}),
+        "at": None if at is None else {"load": at / unit, "what": "applied" if joint.load is not None else "failure"} | ({} if joint.width is None else {"force": at * joint.width / force})
+        | {"strip_force": at * joint.strip / force},
         "rows": [row(number) for number in range(1, len(joint.rows) + 1)],
         "rules": _rules(joint), "assumptions": _assumptions(joint),
     }
+    if joint.bearing_taken:
+        report["bearing_taken"] = [joint.called(side) for side in joint.bearing_taken]
+    if joint.half:
+        report["half"] = True
     if joint.width is not None:
         report["width"] = joint.width / length
     if several:
@@ -559,6 +636,8 @@ def bolted_report(joint: Bolted) -> dict:
         if at is not None:
             scale = at * joint.strip / length
             report["movement"] = {"inner": [value * scale for value in inner_moved], "outer": [value * scale for value in outer_moved]}
+        if len(joint.rows) <= MATRIX_ROWS:
+            report["matrix"] = _matrix(joint, at, force)
         if joint.planes == 2 and "stiffness" not in joint.bolt:
             other = METHODS[1 - METHODS.index(joint.method)]
             shares2 = joint.shares(other)[0]
@@ -582,6 +661,21 @@ def bolted_report(joint: Bolted) -> dict:
     return report
 
 
+def _matrix(joint: Bolted, at: float | None, force: float) -> dict:
+    """The joint's stiffness matrix with one point held, and the movement of every point that is free, in the joint's units: on half of the
+    joint where the engineer counts its loads so, which halves every stiffness and leaves the movements as they are."""
+    points, matrix, moved = joint.matrix()
+    length = joint.system["length"][0]
+    scale = force / length  # `force` is twice its unit where the loads are on half
+    unit_of = lambda value: float(value) / scale  # noqa: E731
+    out = {"held": joint.held, "half": joint.half, "points": [{"member": side, "row": row} for side, row in points], "rows": [[unit_of(value) for value in line] for line in matrix],
+           "bolt": [unit_of(joint.bolt_stiffness() * count) for count in joint.across],
+           **{side: [unit_of(value) for value in joint.member_stiffness(side)] for side in SIDES}}
+    if at is not None:
+        out |= {"force": at * joint.strip / force, "movement": [value * at * joint.strip / length for value in moved]}
+    return out
+
+
 def _drawing(joint: Bolted) -> dict:
     """What the drawing needs, in the joint's length unit: thicknesses, the rows' places along the load from the first, the holes across."""
     length = joint.system["length"][0]
@@ -599,7 +693,7 @@ def _drawing(joint: Bolted) -> dict:
 # --------------------------------------------------------------------------------------------------------------- a joint stated in values
 
 _GROUPS = {"members": {**MEMBER_KEYS, "half_thickness": "length"}, "bolt": BOLT_KEYS, "layout": LAYOUT_KEYS, "patch": PATCH_KEYS, "rows": ROW_KEYS,
-           "applied": {"load": "N", "force": "force", "width": "length", "on": ("whole", "half")}, "stiffness": STIFFNESS_KEYS, "concentration": CONCENTRATION_KEYS}
+           "applied": {"load": "N", "force": "force", "width": "length", "on": HALVES}, "stiffness": STIFFNESS_KEYS, "concentration": CONCENTRATION_KEYS}
 DIAMETERS = "D"  # a length stated as so many bolt diameters: W = 5d is 5 D
 
 
@@ -734,8 +828,12 @@ def describe_bolted(data: dict | None, entries: list[dict], whole: bool = False)
     for side in SIDES if any(name == "concentration" and key == "method" for name, _index, key in stated) else ():
         if (("members", side, "concentration") not in stated) and (("members", "all", "concentration") not in stated):
             ((table.get("members") or {}).get(side) or {}).pop("concentration", None)
+    if table.get("shear") != "double" and "on" in (table.get("applied") or {}) and "on" not in loads:
+        table["applied"].pop("on")
     if loads:
         _applied(table, loads, system)
+    if not table.get("applied", True):
+        table.pop("applied")
     return table
 
 
@@ -743,7 +841,7 @@ def _applied(table: dict, loads: dict, system: dict) -> None:
     """The load a description states, as the table keeps it: per unit width of the whole joint."""
     if "load" in loads and "force" in loads:
         raise ValueError("The load is stated once: per unit width, or as a total force")
-    twice = loads.get("on") == "half"
+    twice = loads.get("on", (table.get("applied") or {}).get("on")) == "half"  # once counted on half, the next load is too, until the sentence says otherwise
     if twice and table.get("shear") != "double":
         raise ValueError("Only a joint in double shear has two halves for the load to be on")
     layout = table.get("layout") or {}
@@ -757,9 +855,16 @@ def _applied(table: dict, loads: dict, system: dict) -> None:
     else:
         if "width" in loads:
             table["layout"] = layout | {"width": loads["width"]}
+        if twice:
+            table["applied"] = (table.get("applied") or {}) | {"on": "half"}
+        elif "on" in loads:
+            (table.get("applied") or {}).pop("on", None)
         return
+    held = {"on": "half"} if twice else {}
     if load:
-        table["applied"] = {"load": _tidy(2 * load) if twice else load}
+        table["applied"] = {"load": _tidy(2 * load) if twice else load} | held
+    elif held:
+        table["applied"] = held
     else:
         table.pop("applied", None)
 
@@ -804,8 +909,8 @@ def bolted_words(table: dict, entries: list[dict]) -> list[str]:
             parts["kind"] = ["a bolted patch over a hole" if patch else "a bolted joint"]
         elif name == "applied":
             if key not in ("load", "force"):
-                parts.setdefault("applied", [])  # the width it acts on, or its half: said with the load itself
-            elif not table.get("applied"):
+                parts.setdefault("applied", ["loads counted on half of the joint"] if key == "on" and entry["value"] == "half" and "load" not in table["applied"] else [])  # else said with the load itself
+            elif "load" not in (table.get("applied") or {}):
                 parts["applied"] = ["no load"]
             else:
                 worked, half = f"{table['applied']['load']:.6g} {system['N'][1]} on the whole joint", any(bolted_path(e["path"])[2] == "on" and e["value"] == "half" for e in entries)

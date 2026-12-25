@@ -37,7 +37,7 @@ from anisotropy_engine.joint_cases import joint_cases
 from anisotropy_engine.joint_compare import compare_joint
 from anisotropy_engine.laminate import Ply, abd_matrices
 from anisotropy_engine.library import library_material, list_datasets
-from anisotropy_engine.repair import RepairChange, RepairSweep, bond_needs, pick_check, ply_needs, preview_change as preview_repair_change, repair_from_dict, repair_report, repair_standing, repair_unstated, repair_views, solve_needs, sweep_repair
+from anisotropy_engine.repair import RepairChange, RepairSweep, bond_needs, from_library, pick_check, ply_needs, preview_change as preview_repair_change, repair_from_dict, repair_report, repair_standing, repair_unstated, repair_views, solve_needs, sweep_repair
 from anisotropy_engine.response import midplane_response, prescribed_curvature_response
 from anisotropy_engine.summary import first_ply_failure_summary, laminate_summary
 from anisotropy_engine.wing.analysis import analyze_wing
@@ -4708,6 +4708,8 @@ def analyze_repair_endpoint(problem: RepairRequest, actor: Actor, request: Reque
     data, repair, load = _repair_read(request, actor, problem)
     try:
         report = repair_report(repair, data["units"], load)
+        if published := from_library(data):  # an answer worked with the library's typical values says so (ADR-0240)
+            report["from_library"] = published
         views = repair_views(repair, data["units"], load)
         standing = _repair_standing(repair, data["units"], load)
         if not (_finite(report) and _finite(views)):
@@ -5866,7 +5868,7 @@ def approve_a_joint_plan(plan_id: uuid.UUID, approval: JointApproveRequest, acto
             if report is not None and not _finite(report):
                 raise FloatingPointError(UNSOLVABLE_JOINT)
             joint = left
-            planner.settle(steps, ("describe", "derive"), "done")
+            planner.settle(steps, ("describe", "design", "improve", "derive"), "done")  # the last three were worked with the plan
         except (ValueError, TypeError, KeyError, ArithmeticError, np.linalg.LinAlgError) as exc:  # the engine took it when the plan was made
             unsolvable = isinstance(exc, (ArithmeticError, np.linalg.LinAlgError))
             planner.stop_at(steps, described["n"] if described else 1, UNSOLVABLE_JOINT if unsolvable else str(exc) or exc.__class__.__name__)

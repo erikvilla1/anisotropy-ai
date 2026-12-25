@@ -28,7 +28,7 @@ export type JointCasedAdhesive = Record<Exclude<Measure, "peak_shear">, number |
   boundaries: { x: number; at?: number; shear: number; load_in_force: number; load_out_force: number }[]; curve: { x: number; shear: number; load_in_force?: number; load_out_force?: number }[];
 };
 export type JointCase = { name: string | null; number: number; differs: string[]; refused: string | null; joint: JointTable | null; length?: number; steps?: number; adhesives: JointCasedAdhesive[] };
-type Ranged = { peak_shear: number | null; elastic_limit_load: number | null; failure_load: number | null; ratio: number | null };
+type Ranged = { peak_shear: number | null; elastic_limit_load: number | null; failure_load: number | null; ratio: number | null; /** the same ratio with the other share of each thickness in use (ADR-0238 amendment 4) */ other?: { share: number; ratio: number } | null };
 export type JointCasesFound = {
   units: { force: string; stress: string; length: string; modulus: string }; adherends: Record<Side, string | null>; loading?: "load" | "shear" | "both"; middle?: Side; doubler?: "load_out";
   adhesives: (string | null)[]; cases: JointCase[]; /** for each adhesive, each measure of every case over the least of theirs */ beside: Partial<Record<Measure, (number | null)[]>>[];
@@ -106,6 +106,18 @@ function leads(found: JointCasesFound, asks: CasesAsks): Measure | null {
   const lead = order.filter((m) => m !== "peak_shear" || !atOwn).find(has);
   if (lead === "elastic_limit_load" && brittle(worked)) return "failure_load";
   return lead ?? (has("peak_shear") ? "peak_shear" : null);
+}
+
+/** Whether two asks set the same joints side by side: one card then answers both (ADR-0238 amendment 4). */
+export const sameCases = (a: JointCased, b: JointCased): boolean => JSON.stringify([a.joint, a.ask.cases, a.ask.against]) === JSON.stringify([b.joint, b.ask.cases, b.ask.against]);
+/** The same joints asked for several things: each answer after the other, no sentence said twice, and each drawing and table once. */
+export function togetherView(views: JointCasesView[]): JointCasesView & { also: { lead: string; second: string | null; rest: string[] }[] } {
+  const [first, ...others] = views, told = new Set([first.lead, first.second, ...first.rest].map((line) => line?.replace(/\.$/, "").toLowerCase()));
+  const fresh = (line: string) => { const key = line.replace(/\.$/, "").toLowerCase(); return told.has(key) ? false : (told.add(key), true); };
+  const drawn = new Set(first.figures.map((f) => f.title)), tabled = new Set(first.tables.map((t) => t.caption));
+  const also = others.map((v) => ({ lead: fresh(v.lead) ? v.lead : null, rest: [...(v.second ? [v.second] : []), ...v.rest].filter(fresh) })).flatMap((v) => { const [lead, ...rest] = [...(v.lead ? [v.lead] : []), ...v.rest]; return lead ? [{ lead: lead.replace(/\.$/, ""), second: rest[0] ?? null, rest: rest.slice(1) }] : []; });
+  const figures = [...first.figures, ...others.flatMap((v) => v.figures.filter((f) => (drawn.has(f.title) ? false : (drawn.add(f.title), true))))], tables = [...first.tables, ...others.flatMap((v) => v.tables.filter((t) => (tabled.has(t.caption) ? false : (tabled.add(t.caption), true))))];
+  return { ...first, also, figures, tables, folds: first.folds.filter((f) => !tables.some((t) => t.caption === f.table.caption)) };
 }
 
 /** Several joints side by side as their card shows them. */
@@ -260,13 +272,14 @@ function profiles(found: JointCasesFound, cases: JointCase[], asks: CasesAsks, {
 }
 
 /** The share of each adherend's thickness that shears with the bond, a third where the joint states none. */
-const shareSaid = (joint: JointTable | null | undefined): string => { const share = joint?.transverse?.share ?? 1 / 3; return Math.abs(share - 1 / 3) < 1e-9 ? "a third" : Math.abs(share - 1 / 4) < 1e-9 ? "a quarter" : `${shown(share)}`; };
+const shareSaid = (joint: JointTable | null | undefined): string => portionSaid(joint?.transverse?.share ?? 1 / 3);
+const portionSaid = (share: number): string => (Math.abs(share - 1 / 3) < 1e-9 ? "a third" : Math.abs(share - 1 / 4) < 1e-9 ? "a quarter" : `${shown(share)}`);
 
 /** Every case over the range of one more input: how what is asked runs, a line for each on one graph, and the table of the round values. */
 function overRange(found: JointCasesFound, asks: CasesAsks): { lead: string; rest: string[]; figure: CasesFigure; table: CasesTable } {
   const over = found.against!, stress = unitText(found.units.stress), force = unitText(found.units.force), unit = unitText(over.unit), worked = found.cases.filter((c) => !c.refused);
-  const has = (m: keyof Ranged) => over.rows.some((r) => worked.every((c) => typeof r.cases[c.number - 1]?.[0]?.[m] === "number"));
-  const order: (keyof Ranged)[] = asks === "transverse" ? ["ratio", "peak_shear", "elastic_limit_load"] : asks === "failure" || asks === "breaks" ? ["failure_load", "elastic_limit_load", "peak_shear"] : asks === "limit" ? ["elastic_limit_load", "failure_load", "peak_shear"]
+  const has = (m: Exclude<keyof Ranged, "other">) => over.rows.some((r) => worked.every((c) => typeof r.cases[c.number - 1]?.[0]?.[m] === "number"));
+  const order: Exclude<keyof Ranged, "other">[] = asks === "transverse" ? ["ratio", "peak_shear", "elastic_limit_load"] : asks === "failure" || asks === "breaks" ? ["failure_load", "elastic_limit_load", "peak_shear"] : asks === "limit" ? ["elastic_limit_load", "failure_load", "peak_shear"]
     : asks === "whole" ? ["ratio", "elastic_limit_load", "peak_shear"] : ["peak_shear", "ratio", "elastic_limit_load"];
   const m = order.find(has) ?? "elastic_limit_load", is = m === "peak_shear" ? stress : m === "ratio" ? "" : force;
   const what = m === "ratio" ? "largest shear stress over the one without the adherends' shear" : MEASURES[m].what, short = m === "ratio" ? "ratio of the largest stresses" : what;
@@ -279,7 +292,10 @@ function overRange(found: JointCasesFound, asks: CasesAsks): { lead: string; res
   const table: CasesTable = { caption: `The ${what}${alone ? "" : " of each joint"} over the ${over.name}.`, head: [`${cap(over.name)}${unit ? `, ${unit}` : ""}`, ...worked.map((c) => (alone ? `${cap(short)}${is ? `, ${is}` : ""}` : `${caseName(c)}${is ? `, ${is}` : ""}`))],
     rows: over.rows.filter((r) => r.round).map((r) => [shown(r.value, 6), ...worked.map((c) => { const y = r.cases[c.number - 1]?.[0]?.[m]; return typeof y === "number" ? shown(y) : "–"; })]) };
   const turned = lines.filter((_, k) => ways[k] === "turns").map((l) => { const best = l.points.reduce((a, b) => (m === "peak_shear" || m === "ratio" ? b.y < a.y : b.y > a.y) ? b : a); return `${alone ? "It" : cap(inCase(l.c)).concat(" it")} is ${m === "peak_shear" || m === "ratio" ? "lowest" : "highest"} at ${withUnit(shown(best.x, 6), unit)}.`; });
-  return { lead, rest: [...(m === "ratio" ? [`It is the largest shear stress over the one without the adherends' shear through their thickness, ${shareSaid(worked[0]?.joint)} of each thickness shearing with the bond.`] : []), ...lines.map((l) => (alone ? `It goes ${runs(l)}.` : `${caseName(l.c)}: ${runs(l)}.`)), ...turned], table,
-    figure: { key: "against", wide: true, title: `${cap(short)} against the ${over.name}`, note: is, series: lines.map((l, k) => ({ name: caseName(l.c), color: CATEGORICAL[k % CATEGORICAL.length], points: l.points.map(({ x, y }) => ({ x, y })) })),
+  // the other share of each thickness in use: said for every joint, and drawn beside the one joint's own line
+  const other = (c: JointCase) => over.rows.flatMap((r) => { const o = r.cases[c.number - 1]?.[0]?.other; return o ? [{ x: r.value, y: o.ratio, share: o.share }] : []; }), seconds = m === "ratio" ? lines.map((l) => ({ c: l.c, points: other(l.c) })).filter((l) => l.points.length > 1) : [];
+  const secondShare = seconds.length ? [`With ${portionSaid(seconds[0].points[0].share)} of each thickness instead: ${seconds.map((l) => `${alone ? "" : `${inCase(l.c)} `}${runs({ c: l.c, points: l.points.map((p) => ({ ...p, round: true })) })}`).join("; ")}.`] : [];
+  return { lead, rest: [...(m === "ratio" ? [`It is the largest shear stress over the one without the adherends' shear through their thickness, ${shareSaid(worked[0]?.joint)} of each thickness shearing with the bond.`, ...secondShare] : []), ...lines.map((l) => (alone ? `It goes ${runs(l)}.` : `${caseName(l.c)}: ${runs(l)}.`)), ...turned], table,
+    figure: { key: "against", wide: true, title: `${cap(short)} against the ${over.name}`, note: is, series: lines.map((l, k) => ({ name: caseName(l.c), color: CATEGORICAL[k % CATEGORICAL.length], points: l.points.map(({ x, y }) => ({ x, y })) })).concat(alone ? seconds.map((l) => ({ name: `With ${portionSaid(l.points[0].share)} of each thickness`, color: CATEGORICAL[0], points: l.points.map(({ x, y }) => ({ x, y })), dash: "3 4" })) : []),
       bounds: over.rows.filter((r) => r.round).map((r) => ({ x: r.value, label: shown(r.value, 6) })), unit: is, across: unit ? `${unit} of ${over.name}` : over.name, log: over.wide, limit: null, alt: `The ${what}${alone ? "" : " of each joint"} against the ${over.name}` } };
 }

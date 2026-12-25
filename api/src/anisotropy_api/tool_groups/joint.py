@@ -9,6 +9,8 @@
   the sentence states; the page runs it on `POST /v1/joints/check` after the approval and reports it (`JOINT_REPORTED`).
 - `cases`: several joints worked side by side (ADR-0238), each the described joint with what differs in it, over a range of one input where the
   sentence asks; the page runs it on `POST /v1/joints/cases` after the approval and reports it (`JOINT_REPORTED`).
+- `improve`: every input of the joint tried higher and lower and ranked by what it does (`improve_joint`, ADR-0238 amendment 4), and `design`: a patch or a
+  lap whose plies and lengths are open, chosen by working each one (`design_joint`). Both are worked by the engine as the plan is made and kept in their step.
 - `derive`: the formula of a joint stated in letters (ADR-0184 amendment 38), or the equations of one of several steps (ADR-0238), written by the engine as the plan is made and kept in its step.
 
 None is carried by the plan's own route. `joint_planner.JOINT_TOOL_WORDS` is made from these by `tool_list.step_words`, so the planner shows
@@ -101,6 +103,20 @@ TOOLS: tuple[Tool, ...] = (
                 "asks": "what the question is after: peak (the largest shear stress), limit (the load the adhesive yields at), failure (the load it fails at), "
                         "breaks (what fails first, and at what load), transverse (the adherends' shear through their thickness, with it over without it), stations "
                         "(the shear stress along the bond), forces (each adherend's load along it), or whole when it names several or none"}),
+    Tool(group="joint", name="improve", kind="reads", fits=FITS, doors=PLANNER,
+         words=("Try every input of the joint higher and lower, one at a time, and rank them by what they do to the load the joint fails at, or to the adhesive's largest shear stress. "
+                "For a question of what would make the joint stronger, how to raise its failure load, how to lower its peak, or which input matters most, where the sentence gives no "
+                "values to try. The joint itself is not changed."),
+         takes={"question": "the engineer's question, in one short sentence",
+                "asks": "failure (to raise the load it fails at) or peak (to lower the largest shear stress under the load stated)"}),
+    Tool(group="joint", name="design", kind="changes", fits=FITS, doors=PLANNER,
+         words=("Design a bonded patch, strap or lap whose size is open: how many plies and the length of each step, or the length of the overlap, for each material on offer. Every one "
+                "is worked as a whole joint and the best becomes the joint. For a sentence that leaves the patch or the overlap to be decided. What it does state, the part, the "
+                "patch's material and ply thickness and the adhesive, is the description before it."),
+         takes={"cases": "one entry for each material or layup the sentence offers to choose from: name, its words for it; and stated, its values under the description's paths. "
+                         "null where it offers one or none, and in every other step but cases",
+                "stated": "what the design is held to, each under one of design_paths, and only what the sentence writes; an empty list where it writes none",
+                "question": "the engineer's question, in one short sentence"}),
     Tool(group="joint", name="derive", kind="reads", fits=FITS, doors=PLANNER,
          words=("Write the formula of a bond in letters, with no value in it. Of one step: the governing equation and its end conditions, the load in each "
                 "adherend and the adhesive's shear stress along the bond, at its ends and at its largest, where the largest is and why, each with the "
