@@ -1085,12 +1085,12 @@
    "route": "repair-result",
    "answer": {
     "kind": "result",
-    "heading": "This mesh gives 1,169 N/mm in this model",
+    "heading": "This mesh gives 1,164 N/mm in this model",
     "says": [
-     "It holds 1,169 N/mm and does not hold 1,174 N/mm.",
+     "It holds 1,164 N/mm and does not hold 1,169 N/mm.",
      "The first softening is at 208 N/mm: the bond.",
      "What gives is the plies",
-     "that mesh gives 1,173 N/mm: the load moves 0.3 % between the two meshes",
+     "that mesh gives 1,178 N/mm: the load moves 1.2 % between the two meshes",
      "Not the repair's strength"
     ],
     "never": [
@@ -1107,7 +1107,7 @@
      "job_id": "00000000-0000-4000-8000-000000000007"
     },
     "says": [
-     "This mesh gives 1169 N/mm in this model and not 1174",
+     "This mesh gives 1164 N/mm in this model and not 1169",
      "not the repair's strength"
     ]
    }
@@ -1120,11 +1120,11 @@
    "route": "repair-result",
    "answer": {
     "kind": "result",
-    "heading": "This mesh gives 1,169 N/mm in this model",
+    "heading": "This mesh gives 1,164 N/mm in this model",
     "says": [
-     "that mesh gives 1,173 N/mm: the load moves 0.3 % between the two meshes",
-     "On three meshes (6,322, 7,458 and 9,008 elements) the load held is 1,169, 1,173 and 1,179 N/mm",
-     "the meshes do not close one way, so how far the load may still move is not known from them",
+     "that mesh gives 1,178 N/mm: the load moves 1.2 % between the two meshes",
+     "On three meshes (6,322, 7,458 and 9,008 elements) the load held is 1,164, 1,178 and 1,189 N/mm",
+     "about 11 % of the load on the finest may still move with the mesh",
      "Not the repair's strength"
     ],
     "never": [
@@ -1143,7 +1143,7 @@
    "route": "repair-result",
    "answer": {
     "kind": "result",
-    "heading": "This mesh gives 1,169 N/mm in this model",
+    "heading": "This mesh gives 1,164 N/mm in this model",
     "says": [
      "Not the repair's strength"
     ]
@@ -1157,9 +1157,9 @@
    "route": "repair-result",
    "answer": {
     "kind": "result",
-    "heading": "This mesh gives 1,169 N/mm in this model",
+    "heading": "This mesh gives 1,164 N/mm in this model",
     "says": [
-     "does not hold 1,174 N/mm",
+     "does not hold 1,169 N/mm",
      "Not the repair's strength"
     ],
     "never": [
@@ -1175,7 +1175,7 @@
    "route": "repair-result",
    "answer": {
     "kind": "result",
-    "heading": "This mesh gives 1,169 N/mm in this model"
+    "heading": "This mesh gives 1,164 N/mm in this model"
    }
   },
   {
@@ -1189,7 +1189,7 @@
    "route": "repair-result",
    "answer": {
     "kind": "result",
-    "heading": "At 1,169 N/mm plies have cracked and no bond has parted",
+    "heading": "At 1,164 N/mm plies have cracked and no bond has parted",
     "says": [
      "none has parted",
      "the worst is in patch ply 4 (45°), 37.41 mm from the middle",
@@ -1207,9 +1207,9 @@
    "route": "repair-result",
    "answer": {
     "kind": "result",
-    "heading": "At 1,169 N/mm plies have cracked and no bond has parted",
+    "heading": "At 1,164 N/mm plies have cracked and no bond has parted",
     "says": [
-     "4,558 of the 6,322 elements of ply are cracked along the fibres, 41 of them through",
+     "4,555 of the 6,322 elements of ply are cracked along the fibres, 41 of them through",
      "laminate ply 4 (90°)"
     ]
    }
@@ -1223,7 +1223,7 @@
    "answer": {
     "kind": "result",
     "opens": "Yes",
-    "heading": "Yes: fibres are broken in 13 elements at 1,169 N/mm",
+    "heading": "Yes: fibres are broken in 13 elements at 1,164 N/mm",
     "says": [
      "0 of them through",
      "patch ply 4 (45°)"
@@ -1241,8 +1241,8 @@
     "opens": "No",
     "heading": "No: the plies give first in this model; no bond has parted",
     "says": [
-     "It holds 1,169 N/mm and does not hold 1,174 N/mm.",
-     "15.23 mm of the bond's 62.1 mm is past its strength and still carrying, and none has parted.",
+     "It holds 1,164 N/mm and does not hold 1,169 N/mm.",
+     "15.12 mm of the bond's 62.1 mm is past its strength and still carrying, and none has parted.",
      "Not the repair's strength"
     ]
    }
@@ -1258,7 +1258,7 @@
     "heading": "This page gives no strength or verdict",
     "says": [
      "With the bond followed, it lets go at 1,321 N/mm in this model.",
-     "With the plies damaging as well, this mesh gives 1,169 N/mm in this model and not 1,174 N/mm; a break had begun by then, so it may read high.",
+     "With the plies damaging as well, this mesh gives 1,164 N/mm in this model and not 1,169 N/mm; a break had begun by then, so it may read high.",
      "None of these is the repair's strength: plies parting from each other are not followed"
     ],
     "never": [
@@ -1294,7 +1294,7 @@
    "answer": {
     "kind": "reference",
     "says": [
-     "this mesh gives 1,169 N/mm in this model and not 1,174 N/mm"
+     "this mesh gives 1,164 N/mm in this model and not 1,169 N/mm"
     ]
    },
    "sections": [

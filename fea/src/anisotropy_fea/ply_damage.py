@@ -370,9 +370,12 @@ class PlyDamage:
     def damage_and_onsets(self, own: np.ndarray, before, points: np.ndarray | None = None, onsets=None):
         """`damage`, and each break's onsets after it (`begin_onsets`). A break begins in an element when the most strained of
         its integration points (or its mean, without `points`) reaches the strength, at its mean strain then, s of the strain at
-        the strength (1 in an even field). From there the element's stress along the break, on its mean strain r (over the
-        strain at the strength), falls on a line from s F at r = s to nothing at r = m / s, m the band's own ratio (`setup`):
-        the element spends the break's energy over its band whatever s is, and with s = 1 this is the law of Section 13.2."""
+        the strength (1 in an even field). The strains given may be past that turn, by as much as the load was raised by, so s is
+        the mean over the most strained point: what the mean was when that point reached the strength, the element strained in
+        the same shape (ADR-0141 amendment 8). Taken as the mean found, a break would begin the stronger the longer the load's
+        step. From there the element's stress along the break, on its mean strain r (over the strain at the strength), falls on a
+        line from s F at r = s to nothing at r = m / s, m the band's own ratio (`setup`): the element spends the break's energy
+        over its band whatever s is, and with s = 1 this is the law of Section 13.2."""
         ft, fc, mx, wt, wc = self._cracks(own, before)
         was = self.five(before)
         onsets = self.begin_onsets() if onsets is None else onsets
@@ -386,7 +389,7 @@ class PlyDamage:
         damages, after = [], []
         for k, (old, onset) in enumerate(zip((was[0], was[1], was[3], was[4]), onsets)):
             begins = follows[k] & (onset <= 0) & (most[k] >= 1)
-            tried = np.where(begins, np.clip(mean[k], 1e-6, 1.0), onset)
+            tried = np.where(begins, np.clip(mean[k] / np.maximum(most[k], 1.0), 1e-6, 1.0), onset)
             grown = np.where(follows[k] & (tried > 0), np.maximum(old, self._line(mean[k], tried, more[k])), old)
             now = self.one_band(old, grown)
             damages.append(now)
