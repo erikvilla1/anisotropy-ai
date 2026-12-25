@@ -1,6 +1,6 @@
 # ADR-0138: A robot asks the question banks on the live site in a browser as a customer, grades each answer by fixed checks then a small model, and opens an issue only when one fails
 
-- Status: Proposed; a full run asks the planner on a project of the page's own kept on the site since amendment 4; the robot signs in for Access's cookie before it opens a page, and a run that set up no page fails, since amendment 5; a run spends at most $0.50 and a month $5 since amendment 6
+- Status: Proposed; a full run asks the planner on a project of the page's own kept on the site since amendment 4; the robot signs in for Access's cookie before it opens a page, and a run that set up no page fails, since amendment 5; a run spends at most $0.50 and a month $5 since amendment 6; the site itself holds our checks to the month's $5 and asks no model for a request that says so, whatever its route, since amendment 7
 - Date: 2026-11-24
 - Decided by: Founder, 2026-11-24 ("Is there a way to create an automatic agent that goes through the website and goes through quesitons to make sure the output we are getting is good?" and "let's do it let me know what you need", on the robot; "make sure it doesn't create any risks on data, impose any data leaks, no hacking leaks, needs to be safe", on its safety; "doesn't have to be every night i'd do 1$ a run but every 4 days", on how often and at what cost) | Drafted by: Claude Code
 - Related: [ADR-0121](ADR-0121-the-assistant-is-held-to-question-banks-per-feature-checked-free-on-every-pull-request-and-by-a-real-model-before-a-feature-merges.md), [ADR-0114](ADR-0114-ci-lints-the-python-runs-every-browser-spec-in-three-engines-and-on-a-phone-pins-its-actions-and-checks-the-site-after-each-deploy.md), [ADR-0120](ADR-0120-each-call-to-the-language-model-is-kept-as-a-row-with-who-asked-what-for-the-tokens-billed-and-their-cost-read-through-three-views.md), [ADR-0091](ADR-0091-the-workspace-speaks-to-the-customer-in-the-products-own-words-mapped-in-the-page-and-guarded-by-a-test.md), [ADR-0136](ADR-0136-a-repairs-chat-reads-one-change-into-the-engines-form-and-previews-it-on-a-copy-and-a-sweep-names-the-smallest-repair-whose-adhesive-stays-elastic-at-a-load-with-that-pick-solved-as-a-slice.md); `scripts/site-check/`, `scripts/site-check-judge.py`, `.github/workflows/site-check.yml`, `api/src/anisotropy_api/main.py` (`_cost_header`), `tests/site-check.test.ts`, `docs/agents/skills/chat-answer-quality/SKILL.md`
@@ -136,3 +136,26 @@ Where a page's state on the live site differs from the bank's example of it by d
 **Decision.** `RUN_CAP` is $0.50 and `MONTH_CAP` $5 (`scripts/site-check/budget.ts`); the workflow's cap is $0.50 unless raised. A full run asks the questions the site reads with a model that fit the cap, as before.
 
 **Evidence.** `npx tsx --test tests/site-check.test.ts`: 25 pass (2026-12-07).
+
+## Amendment 7, 2026-12-25 (the site holds our checks to the month's dollars and asks no model for a request that says so; the robot counts every answer's cost; not yet confirmed by the founder)
+
+**Context.** The quick run after each deploy was to spend nothing on the site and the full runs at most $5 a month. The API's own rows (`model_calls`, ADR-0120) show that in December the quick runs asked the model after most deploys and that both caps were passed, while each run's report said it had spent nothing or a fraction. Three causes:
+
+- The robot stopped and counted the calls of a list of routes, those of November. Routes made since (a request listed as stages, a part's start, the words over a past run's results) are not on it.
+- What the page asked while the robot was setting it up was thrown away with the reset before each question. The words over a past run's results are asked for each time the page is opened, and the robot opens it again for each of its questions.
+- The API counted no request of a service token (ADR-0139), so nothing outside the robot could stop it.
+
+**Options.**
+1. Add the new routes to the list. Rejected: the next route falls off it again, and nobody is told.
+2. Stop the check after a deploy. Rejected: its questions are the page's own and need no model.
+3. Say on each request that no model may be asked, have the API keep to it in the one place every model call passes, and have the API hold our checks to the month's dollars (chosen).
+
+**Decision.**
+- A request with the header `X-Anisotropy-Model-Calls: off` is answered as by a site with no model, whatever its route (`_assistant`, `api/src/anisotropy_api/main.py`). Anyone may ask for less; nothing a request says turns a model on. A test holds that no route takes the model from anywhere else.
+- `ANISOTROPY_CHECKS_MODEL_USD_PER_MONTH` in `wrangler.jsonc`, 5, is the most the requests with no signed-in email may spend on the model in a calendar month (UTC): the live calls of `model_calls`, a call with no price counted at $0.04. Past it they are answered as by a site with no model. A sum that cannot be read counts as past it. No signed-in person is counted or stopped by it.
+- The robot sends the header on every request, except while a full run asks a question: then a question a model reads may ask any route, and one the page answers itself the readers' routes alone. Nothing a page does while it is set up, and nothing past the run's cap, may ask a model (`modelsNow`, `modelHeader`, `scripts/site-check/routes.ts`).
+- It counts the cost on every answer of the site as it comes, of any route and at any time, and a quick run whose answers cost anything prints an error. A full run's cap is also no more than what the site says our checks have left this month (`X-Anisotropy-Model-Left` on `/v1/workspace/assistant`).
+
+**What this changes at first.** December's limit is already passed, so once this is live the site asks no model for our checks until January, and a full run before then leaves the model's questions for the next one.
+
+**Evidence.** The built page, the API and Postgres on one machine, with a stand-in for the model's API that counts what asks it (no paid call), the robot in quick mode on the banks `design-library`, `reference-search` and `sections` (2026-12-25): before, 36 calls and a report of $0.000; after, no call, with the same grade for every question. A full run on `design-library` and `reference-search` counted $0.088, the sum of its rows in `model_calls`. With the site's limit $0.07 away, the full run took that as its cap and stopped under it, and the robot of before this amendment was stopped by the site at the limit. `cd api && uv run pytest tests/test_assistant_guards.py tests/test_settings.py tests/test_model_costs.py`: 124 pass. `npx tsx --test tests/site-check.test.ts tests/worker-routing.test.ts`: all pass. Not tried here: a page of results or a past run, which needs CalculiX, and the live site, which the first quick run after the deploy shows.

@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { ArrowUp, MessagesSquare } from "lucide-react";
 import { MAX_MESSAGE, approvePartPlan, askPartPlan, assistantInfo, noPlanner, partReferences, readPartPlan, reportPartPlanStep, StudioError, type Plan, type ReferenceSection } from "@/lib/studio-api";
 import { damageSaidIn, readDamageAsk } from "@/lib/part-damage";
-import { approvedOnward, currentStage, drawPartStage, modelToName, movesOn, noStages, partRequests, statesShape, type AgentRequest, type OpenedPage } from "@/lib/agent-requests";
+import { approvedOnward, currentStage, drawPartStage, modelToName, movesOn, noStages, partRequests, statesShape, unreadWords, type AgentRequest, type OpenedPage } from "@/lib/agent-requests";
 import { newKindFlow, type KindFlow } from "@/lib/plan-kinds";
 import { couponHandoff, drawnAsSolid, partReferenceAnswer, readPartAsk, SOLID_FIRST } from "@/lib/part-chat";
 import { customerText } from "@/lib/studio-copy";
@@ -213,12 +213,17 @@ export function PartChat() {
     // with no part, the sentence is still asked where it is worked as stages (ADR-0206 amendment 9): the first stage states its shape
     if (!apiBaseUrl || (!part && !(stages && !stagesOff.current))) { noPart(); return; }
     setPlanning(true);
+    let unread: ReturnType<typeof unreadWords> = null;
     // where requests are worked as stages (ADR-0191 amendment 11), the sentence is listed as stages of agents first; one the
     // orchestrator does not list is planned as before
     if (stages && !stagesOff.current) {
       let request: AgentRequest | null = null;
       try { request = await partRequests.ask(apiBaseUrl, ask, live.current.kept_as ? { ...held(), project: live.current.kept_as } : held()); } // with the kept model, the request is deleted with it
-      catch (error) { if (noStages(error)) stagesOff.current = true; }
+      catch (error) {
+        if (noStages(error)) stagesOff.current = true;
+        else unread = { ...unreadWords(null)!, ...(error instanceof StudioError ? { text: error.message } : {}) };
+      }
+      if (request) unread = unreadWords(request);
       if (request?.opens && !part) { setPlanning(false); openPage(request.opens, ask); return; }
       if (request && (request.stages.length || request.state === "question")) {
         setPlanning(false);
@@ -229,7 +234,13 @@ export function PartChat() {
         return;
       }
     }
-    if (!part) { setPlanning(false); noPart(); return; }
+    if (!part) {
+      setPlanning(false);
+      const words = unread;
+      if (words) setEntries((list) => [...list, { id: nextId(), role: "problem", ...words }]);
+      else noPart();
+      return;
+    }
     let plan: Plan;
     try {
       plan = await askPartPlan(apiBaseUrl, ask, part, live.current.setup, live.current.damaged);

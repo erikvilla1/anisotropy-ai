@@ -23,14 +23,36 @@ export const APPROVE_PATHS = /\/v1\/projects\/[^/]+\/plans\/[^/]+\/(?:approve|st
 
 export type Refused = "projects" | "model" | "analysis" | "approve";
 
+/** Which of the page's requests may ask the site's model: `none`; `readers`, those of MODEL_PATHS alone, whose cost is a reading's; `any`,
+ * whatever route the page takes. */
+export type Models = "none" | "readers" | "any";
+
+/** What the robot lets the site's model be asked for now (ADR-0138 amendment 7). Nothing in a quick run, while a page is being set up, or
+ * once the run's cap is reached. While a full run asks a question a model reads, whatever the page sends; while it asks one the page
+ * answers itself, the readers alone, which a page may still turn to. A route made later is off until a question of the model's asks it. */
+export function modelsNow(quick: boolean, asking: { modelRead: boolean } | null, left: number): Models {
+  if (quick || !asking || left <= 0) return "none";
+  return asking.modelRead ? "any" : "readers";
+}
+
+/** Tells the site to ask no model for a request, whatever its route (`MODEL_CALLS_HEADER`, api/src/anisotropy_api/main.py). */
+export const MODELS_OFF = { "x-anisotropy-model-calls": "off" };
+
+/** The header a request to the site carries for `models`: none when it may ask a model. */
+export function modelHeader(models: Models, path: string): Record<string, string> {
+  return models === "any" || (models === "readers" && MODEL_PATHS.test(path)) ? {} : MODELS_OFF;
+}
+
 /** Why the robot answers a request itself, or null when it goes to the site. The projects and the conversations are always answered as by an API that keeps
- * none, so every run starts as a new customer and stores nothing; a quick run also answers the model's routes and the requests that start
- * an analysis "unavailable": it spends nothing on the site and leaves the day's analyses to the deploy check.
+ * none, so every run starts as a new customer and stores nothing; a quick run also answers the requests that start an analysis "unavailable"
+ * and leaves the day's analyses to the deploy check. The readers' routes are answered "unavailable" while no model may be asked (`models`),
+ * so a question the page sends there waits for a run that may. That nothing is spent then is not this list's to hold, which knows the
+ * routes of its day only: `modelHeader` holds it, on every request.
  *
  * `keep`: the browser of a full run's planner questions (ADR-0144, step 4), where the page's own project is kept by its id so the site can
  * plan on it. The list of projects is still answered "none", so the page never opens another run's project; a plan may be asked for, and
  * nothing that starts an analysis or approves a plan reaches the site. A plan is approved nowhere, in any run. */
-export function refusal(method: string, path: string, quick: boolean, keep = false): Refused | null {
+export function refusal(method: string, path: string, quick: boolean, keep = false, models: Models = quick ? "none" : "any"): Refused | null {
   if (APPROVE_PATHS.test(path)) return "approve";
   if (CONVERSATION_PATHS.test(path)) return "projects";
   const kept = keep && !quick;
@@ -38,7 +60,7 @@ export function refusal(method: string, path: string, quick: boolean, keep = fal
   if (method !== "POST") return null;
   if (PLAN_PATHS.test(path)) return kept ? null : "projects"; // no project kept, so no planner: the page reads the sentence as before
   if (ANALYSIS_PATHS.test(path) && (quick || kept)) return "analysis";
-  if (quick && MODEL_PATHS.test(path)) return "model";
+  if (models === "none" && MODEL_PATHS.test(path)) return "model";
   return null;
 }
 
