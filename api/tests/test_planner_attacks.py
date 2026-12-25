@@ -274,7 +274,7 @@ def test_a_material_the_sentence_names_is_kept_and_the_model_is_shown_the_librar
         assert kept.ok, (sentence, kept.reasons)
         assert kept.steps[0]["change"] == {"action": "row", "key": "library", "value": "as4-8552"}
     [row] = [r for r in planner.plan_view(STEEL, COUPON)["rows"] if r["key"] == "library"]
-    assert row["choices"] == list(planner.library()) and "steel" not in row["choices"] and len(row["choices"]) == 22
+    assert row["choices"] == list(planner.library()) and "steel" not in row["choices"] and len(row["choices"]) == 23
     assert planner.library()["as4-8552"] == "AS4 / 8552"
     woven = "use as4-8552s-pw and run"  # holds the letters of as4-8552 too: the longer one is the one named
     picked = planner.check_plan(plan(step("material", "use as4-8552s-pw", key="library", value="as4-8552"), step("run", "run")), woven, COUPON)
@@ -432,6 +432,22 @@ AMBIGUOUS = "fix the end and pull it with 2 kN"
 def test_a_question_back_that_decides_is_refused(question, reason):
     reasons = planner.check_plan(plan(question=question), AMBIGUOUS, PLATE).reasons
     assert len(reasons) == 1 and reasons[0].startswith(reason), reasons
+
+
+@pytest.mark.parametrize("words, stands", [
+    ("Please give the ply's thickness and its moduli, or ask for typical values.", True),
+    ("State the load that pulls the top edge.", True),
+    ("The end is not named, so please give the end you mean.", True),
+    ("Please give the maximum stress.", False),  # a result is what the work finds
+    ("Give it a try.", False),
+    ("It is safe; please give the load.", False),
+])
+def test_a_request_for_what_is_left_out_is_a_question_back(words, stands):
+    # the real-model run of 2026-12-25: a request that named each missing value was shown under "No plan for that"
+    checked = planner.check_plan(plan(question=words), AMBIGUOUS, PLATE)
+    assert (checked.reasons == []) is stands, checked.reasons
+    if stands:
+        assert planner.make_plan(FakeWriter(plan(question=words)), AMBIGUOUS, PLATE, []).state == "question"
 
 
 def test_words_back_that_are_no_question_say_why_when_the_plan_is_refused():

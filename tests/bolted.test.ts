@@ -1,7 +1,8 @@
 import { test } from "node:test";
 import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
-import { answeredAsk, asksOf, asksWhy, boltBars, boltedAnswers, boltedCompareView, boltedGraph, boltedNext, boltedSaid, boltedTitle, boltedValues, keptBolted, modeBars, mostLoaded, PATCH_NOT_TESTED, rowsTable, ruleRows, type BoltedAsks } from "../lib/bolted";
+import { answeredAsk, asksOf, asksWhy, boltBars, boltedAnswers, boltedCompareView, boltedDesignView, boltedGraph, boltedNext, boltedSaid, boltedTitle, boltedValues, keptBolted, matrixTables, modeBars, mostLoaded, PATCH_NOT_TESTED, rowsTable, ruleRows, type BoltedAsks } from "../lib/bolted";
+import { improveView } from "../lib/improve";
 import { readBolted, readJoint, readRepair, routeStart } from "../lib/work-intent";
 import { routeWorkspace } from "../lib/draft";
 import { routeCadAsk } from "../lib/cad-chat";
@@ -11,7 +12,7 @@ import { readBoltedApproval, readPlanOutput } from "../lib/studio-api";
 // ADR-0236: a bolted joint's answer in words, bars and rows, from the engine's own reports (api/tests/test_bolted_planner.py writes them)
 const fixture = (name: string) => JSON.parse(readFileSync(new URL(`./fixtures/planner/bolted-${name}.json`, import.meta.url), "utf-8"));
 const approved = (name: string) => readBoltedApproval(fixture(name).approved);
-const ROW = approved("row"), ROWS = approved("rows"), PATCH = approved("patch"), MISSING = approved("missing");
+const ROW = approved("row"), ROWS = approved("rows"), PATCH = approved("patch"), HALF = approved("half"), DESIGN = approved("design"), MISSING = approved("missing");
 const ALL: BoltedAsks[] = ["failure", "modes", "bolts", "stress", "rules", "movement", "outside", "whole"];
 
 test("a plan and its answer are read as the API writes them, and an answer with a value missing holds no report", () => {
@@ -65,7 +66,7 @@ test("the bars, the rows and the values hold the engine's numbers, and no word a
   const bars = modeBars(ROW.report!);
   assert.deepEqual(bars.map((b) => b.load), [...bars.map((b) => b.load)].sort((a, b) => a - b));
   assert.equal(bars[0].strong, true);
-  for (const { report, bolted } of [ROW, ROWS, PATCH]) {
+  for (const { report, bolted } of [ROW, ROWS, PATCH, HALF, DESIGN]) {
     const table = rowsTable(report!);
     assert.ok(table.rows.every((r) => r.cells.length === table.head.length));
     assert.equal(table.rows.length, report!.rows.length);
@@ -141,4 +142,56 @@ test("a stress asked for is said in both plates, and a movement asked for is in 
 test("a bolted joint told by its bolts and one size opens its page; a question about bolts does not", () => {
   assert.deepEqual(routeStart("I have a bolted patch over a 60 mm hole in a skin, one plate held by 24 blind fasteners. How much load can it carry?"), { route: "set-up", kind: "bolted" });
   assert.equal(routeStart("How do four bolts share the load in a bolted joint?").route, "general");
+});
+
+test("a joint whose loads are counted on half is answered on half of it, its matrix written out with the point it is held at", () => {
+  const report = HALF.report!, bolts = boltedSaid("bolts", report, HALF.bolted), tables = matrixTables(report)!;
+  assert.match(bolts.lead, /^Row 3 carries the most: [\d,.]+ N on each bolt at [\d,.]+ N\/mm on half of the joint$/);
+  assert.ok(!bolts.rest.some((l) => l.startsWith("On half")), "the load is on half already");
+  assert.equal(boltedGraph("movement", report), null);
+  assert.equal(tables.matrix.rows.length, 5);
+  assert.ok(tables.matrix.rows.every((r) => r.cells.length === 6 && tables.matrix.head.length === 6));
+  assert.deepEqual(tables.matrix.head.slice(1, 3), ["Cover plates 1", "Middle plate 2"]);
+  assert.match(tables.note, /^N\/mm on half of the joint, the middle plate at row 1 held$/);
+  assert.equal(tables.moves!.rows.length, 5);
+  assert.equal(matrixTables(ROW.report!), null, "one row has no bars between its rows");
+});
+
+test("what would help leads with the change that helps most and keeps the design rules, every trial in its table", () => {
+  const found = Object.values(HALF.compared)[0];
+  assert.ok(found.kind === "improve");
+  const view = improveView(found), top = found.rows[0];
+  assert.match(view.lead, /^4 rows in place of 3 helps most: the most loaded bolt carries [\d,.]+ N on half of the joint, not [\d,.]+ N$/);
+  assert.equal(top.best!.rules_missed!.length, 0);
+  assert.ok(view.rest.some((l) => l.startsWith("What makes a strong difference: ")) && view.rest.some((l) => l.startsWith("What makes next to none: ")));
+  assert.equal(view.table.rows.length, found.rows.reduce((n, r) => n + r.options.length, 0));
+  assert.equal(view.table.rows.filter((r) => r.own).length, 1);
+  assert.ok(view.bars.every((b) => b.low <= found.present && b.high >= found.present));
+  for (const line of [view.lead, view.second!, ...view.rest, ...view.table.rows.flatMap((r) => r.cells)]) { assert.deepEqual(bannedIn(line), [], line); assert.doesNotMatch(line, /undefined|NaN|null/, line); }
+  const none = improveView({ ...found, rows: found.rows.map((r) => ({ ...r, best: null, gain: 0 })) });
+  assert.equal(none.lead, "No one change lowers the load on the most loaded bolt by itself");
+});
+
+test("a layout left open is answered with the one chosen, the rules it keeps and the best of each choice", () => {
+  const design = Object.values(DESIGN.compared)[0];
+  assert.ok(design.kind === "design");
+  const view = boltedDesignView(design, DESIGN.report!);
+  assert.match(view.lead, /^Use a [\d.]+ mm patch of .+ with \d rows? of \d bolts on each side of the hole: it fails at [\d,.]+ N\/mm$/);
+  assert.ok(view.rest.some((l) => l.startsWith("By the design rules: ")));
+  assert.equal(view.table.rows.length, 4);
+  assert.equal(view.table.rows.filter((r) => r.own).length, 1);
+  assert.match(boltedDesignView({ ...design, need: { load: 1e4, met: false, any: false } }, DESIGN.report!).rest[0], /^That is below the 10,000 N\/mm you asked for: nothing on offer carries it\.$/);
+  for (const line of [view.lead, view.second!, ...view.rest]) assert.deepEqual(bannedIn(line), [], line);
+});
+
+test("a metal's bearing taken from its tension strength is said beside the load it decides", () => {
+  const report = { ...ROW.report!, bearing_taken: [ROW.report!.names.inner], failure: { ...ROW.report!.failure!, mode: "bearing" as const, member: "inner" as const } };
+  assert.ok(boltedSaid("failure", report, ROW.bolted).rest.some((l) => l.startsWith("No bearing strength was stated for ")));
+  assert.ok(!boltedSaid("failure", ROW.report!, ROW.bolted).rest.some((l) => l.startsWith("No bearing strength")));
+});
+
+test("with a joint that stands, what would help is worked on it and not looked up", () => {
+  assert.equal(asksWhy("How would I lower the load on the outer bolts?"), true);
+  assert.equal(asksWhy("How would I lower the load on the outer bolts?", true), false);
+  assert.equal(asksWhy("Why do the end bolts carry the most?", true), true);
 });

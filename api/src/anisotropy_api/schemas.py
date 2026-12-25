@@ -2438,6 +2438,7 @@ class PlanStep(Contract):
                   "damage",  # a damaged part worked undamaged, damaged and with a step patch (ADR-0237)
                   "compare",  # a bonded joint worked at several values of one input (ADR-0184 amendment 32)
                   "derive",  # a bonded joint's formula in letters (ADR-0184 amendment 38)
+                  "improve",  # every input of a joint tried, and ranked by what it helps (ADR-0236 amendment 1)
                   "read_statement"]  # a stated problem as read, which the engineer confirms (ADR-0233)
     line: str
     quote: str | None

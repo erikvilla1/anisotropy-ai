@@ -25,4 +25,13 @@ the steps (how many, the plies in each, their length), the adhesive's shear modu
 or the adhesive's shear strength where the load it takes is what is asked. The panel's size is asked for only
 where the solve is.
 
+Typical or published values are taken only when the sentence asks for them, and then the view lists under typical the
+library's adhesives and plies that have them. State each one the sentence leaves out by its record: adhesive.library for
+the adhesive's, and the library path of the laminate, the patch or the cover for a ply's, with the record's id from that list and
+no unit; the values the sentence does write go under their own paths beside it, and win. Where the sentence names the
+product, take that product's record. Where it names only a kind, take a record of that kind: a film adhesive for a film or
+where no kind is said, a paste for a paste or a wet lay-up, and a ply of the family and the form it names. Where it names a product the list does not
+hold, take none in its place: say in the question that the library holds no published values for that product, and ask
+for them. Never write a typical number yourself.
+
 {{repair}}

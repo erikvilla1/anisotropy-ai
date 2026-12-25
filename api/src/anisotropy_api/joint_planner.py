@@ -27,6 +27,7 @@ from anisotropy_engine.joint import (AXIS_ENDS, ADHEREND_KEYS, ADHESIVE_KEYS, BO
                                       SINGLE, STEP_KEYS, STEP_LAYUPS, TEMPERATURE_KEYS, MissingValues, describe_joint, described_words, joint_missing, stated_path)
 from anisotropy_engine.joint_cases import MAX_CASES, joint_cases
 from anisotropy_engine.joint_compare import MAX_COMPARED, compare_joint, compared_kind, compared_name
+from anisotropy_engine.joint_design import AIMS, DESIGN_PATHS, GOALS, design_joint, improve_joint
 from anisotropy_engine.joint_formula import ALIKE, AT, ENDS, LOADINGS, MIDDLES as MIDDLE_SIDES, ORIGINS, SYMBOLS, adherend_shear_effect, joint_formula, symbol, symbol_in
 from anisotropy_engine.joint_formula_steps import stepped_formula
 from anisotropy_engine.units import UNIT_SYSTEMS, UNITS, to_si, units_of
@@ -34,7 +35,7 @@ from anisotropy_engine.units import UNIT_SYSTEMS, UNITS, to_si, units_of
 from .planner import CHECK_VALUES, MAX_STEPS, Checked, Planned, _nullable, _question_reason, _quote_reason, answer_line, asked_unplanned, asks_for, decimal_points, left_out, plan_with, quotes_of, settling, shown_numbers
 from .planner_kinds import REFUSALS, REPAIR_UNITS, _count, _no_unit, _number, _opened, _schema, _step, _unit, name_written, repair_digest
 from .proposals import _NUMBER as NUMBER, line_load_unit, number_of, unit_named
-from . import specialists, tool_list
+from . import specialists, tool_list, typical_values
 from .joint_parts import Parts
 from .written_layup import dropped_side_written, layup_written
 
@@ -42,6 +43,11 @@ from .written_layup import dropped_side_written, layup_written
 SPECIALIST = specialists.load("joint")
 JOINT_TOOLS = SPECIALIST.tools_offered("joint")
 JOINT_ARGS = ("stated", "whole", "question", "asks", "form", "between", "cases")
+# What a design step is held to, beside the materials on offer (ADR-0238 amendment 4), each under a path of its own.
+DESIGN_WORDS = {"design.damage": "how long the damage, the hole or the cut is along the load, which the patch covers", "design.longest": "how long the whole patch, or the overlap of a lap, may be at most, along the load",
+                "design.width": "how wide the patch is, across the load", "design.ledge": "how far the smallest ply reaches past the damage at least, or the least overlap of a lap, as a length",
+                "design.ledge_thicknesses": "the same as so many thicknesses of the part repaired, a number with no unit", "design.drop": "how much longer each ply is than the next on each side, at least: a ply drop's length",
+                "design.load": "the load per unit width it has to carry at least", "design.aim": "strongest where the sentence wants the most load it can hold, lightest where it wants the least weight; left out where it says neither"}
 # What an answer's question asks for, as the model that read the sentence says it (ADR-0184 amendment 15): the page answers by this,
 # so a question is answered for what it asks however it is worded. The page's own names for its answers (`lib/joint-chat.ts`).
 JOINT_ASKS = ("limit", "failure", "breaks", "yielded", "combined", "transverse", "bondline", "temperature", "peak", "stations", "forces", "steps", "equations", "design", "place", "outside", "whole")
@@ -228,6 +234,14 @@ SYMBOL_WORDS = {
 }
 PATH_WORDS |= SYMBOL_WORDS
 
+# Offered only where the sentence asks for typical or published values (ADR-0240): each names a record of the library, and code fills in its values.
+TYPICAL_WORDS = {
+    "adhesives.<n>.library": "the library's adhesive whose published values fill what the sentence leaves out of that adhesive, by its id in the list of typical, with no unit; "
+                             "with every value the sentence does write for it under its own path",
+    "adherends.load_in.library": "the library's ply whose published values fill what the sentence leaves out of the load-in adherend's ply, by its id in the list of typical, with no "
+                                 "unit; with its layup as the sentence writes it", "adherends.load_out.library": "the same for the load-out adherend"}
+_TYPICAL_PATH = re.compile(r"(?P<row>adhesives\.(?:[1-9]\d?|all)|adherends\.load_(?:in|out))\.library")
+
 JOINT_TOOL_WORDS: dict[str, tuple[str, dict[str, str]]] = tool_list.step_words("joint_planner", JOINT_TOOLS, "joint")
 
 
@@ -317,6 +331,10 @@ def joint_view(ask: str, joint: dict[str, Any], refused: dict[str, Any] | None =
     view: dict[str, Any] = {
         "sentence": ask, "joint": _held(joint, ask) if joint else None, "paths": [{"path": path, "is": words} for path, words in PATH_WORDS.items()],
         "tools": [{"name": name, "does": JOINT_TOOL_WORDS[name][0], "takes": dict(JOINT_TOOL_WORDS[name][1])} for name in JOINT_TOOLS]}
+    if typical_values.asked(ask):  # published values stand in for what the sentence leaves out only where it asks for them (ADR-0240)
+        view["paths"] += [{"path": path, "is": words} for path, words in TYPICAL_WORDS.items()]
+        view["typical"] = typical_values.shown()
+    view["design_paths"] = [{"path": path, "is": words} for path, words in DESIGN_WORDS.items()]
     if refused is not None:
         view["refused"] = {"plan": refused["plan"], "reasons": list(refused["reasons"])}
     return view
@@ -331,6 +349,52 @@ def joint_schema() -> dict[str, Any]:
                                        "form": _nullable({"type": "string", "enum": list(JOINT_FORMS)}), "between": _nullable({"type": "boolean"}),
                                        "cases": _nullable({"type": "array", "items": {"type": "object", "properties": {"name": text, "stated": {"type": "array", "items": entry}},
                                                                                       "required": ["name", "stated"], "additionalProperties": False}})})
+
+
+def _design_held(entries: Any, sentence: str) -> tuple[list[dict[str, Any]], list[str]]:
+    """What a design is held to, in the engine's form: every value the sentence's with its unit as written; or why not."""
+    out: list[dict[str, Any]] = []
+    reasons: list[str] = []
+    for n, entry in enumerate(entries if isinstance(entries, list) else [], start=1):
+        path = entry.get("path") if isinstance(entry, dict) else None
+        if path not in DESIGN_PATHS:
+            reasons.append(f"its value {n} is under {path!r}; a design is held to {', '.join(DESIGN_PATHS)}")
+            continue
+        written, unit = str(entry.get("value") or "").strip(), str(entry.get("unit") or "").strip() or None
+        kind = DESIGN_PATHS[path]
+        if kind is AIMS:
+            if unit is not None or written not in AIMS:
+                reasons.append(f"{path} is one of {', '.join(AIMS)}, with no unit, not {written!r}")
+            else:
+                out.append({"path": path, "value": written, "unit": None})
+            continue
+        value, reason = _number(written, sentence, path)
+        if reason:
+            reasons.append(reason)
+            continue
+        if kind == "times":
+            out.append({"path": path, "value": float(value), "unit": None})  # "20X the thickness": the model may write the X as its unit
+            continue
+        converted, unit_reason = _unit(unit, sentence)
+        converted = converted if unit_reason else _spelled(converted, kind)
+        missing = None if unit_reason else _no_unit(value, converted, sentence)
+        if unit_reason or missing:
+            reasons.append(f"{path}: {unit_reason or missing}")
+        else:
+            out.append({"path": path, "value": float(value), "unit": converted})
+    return out, reasons
+
+
+IMPROVE_LINE = {"failure": "Try each input higher and lower, and rank what raises the load the joint fails at", "peak": "Try each input higher and lower, and rank what lowers the largest shear stress"}
+
+
+def _design_line(options: list[dict[str, Any]], held: list[dict[str, Any]]) -> str:
+    """A design step in words: what is chosen from, and what it is held to, as the sentence wrote them."""
+    said = {"damage": "over damage {} long", "longest": "no longer than {}", "width": "{} wide", "ledge": "at least {} past the damage", "ledge_thicknesses": "at least {} thicknesses past the damage",
+            "drop": "at least {} for each ply dropped", "load": "to carry at least {}", "aim": "the {} of them"}
+    named = [option["name"] for option in options if option["name"]]
+    limits = [said[entry["path"].rpartition(".")[2]].format(f"{entry['value']:g} {entry['unit'] or ''}".strip() if isinstance(entry["value"], (int, float)) else entry["value"]) for entry in held]
+    return "; ".join(["Choose the plies and the lengths of the bond by working each one", *([f"choose from {', '.join(named)}"] if named else []), *limits])
 
 
 def _kind(found: tuple[str, Any, str]) -> str | None:
@@ -418,6 +482,31 @@ CRITERION_WRITTEN = {"max_stress": re.compile(r"\bmax(?:imum)?[\s_-]*stress\b", 
 _MEASURED = {name for kind in ("modulus", "length", "N") for name in units_of(kind)}  # what says which units a joint is stated in
 _INCH_POUND = {"in", "psi", "ksi", "Msi", "lb/in", "kip/in"}
 _PER_METRE = re.compile(r"\bSI\b|\b[kM]?N\s*/\s*m\b|\b[kM]?N\s+per\s+met(?:re|er)\b")
+
+
+def _typical(entries: Any, sentence: str) -> tuple[Any, list[dict[str, Any]], list[str], list[str]]:
+    """A description's entries with those that name a library record taken out, the record's published values they stand for (ADR-0240), what the step
+    says of them, and why one is not taken. What the sentence states of the same row stays the sentence's."""
+    named = [entry for entry in entries if isinstance(entry, dict) and _TYPICAL_PATH.fullmatch(str(entry.get("path")))] if isinstance(entries, list) else []
+    if not named:
+        return entries, [], [], []
+    rest, filled, said, reasons = [entry for entry in entries if entry not in named], [], [], []
+    stated = {str(entry.get("path")) for entry in rest if isinstance(entry, dict)}
+    stated |= {f"adhesives.{number}.{path.split('.')[2]}" for path in stated if path.startswith("adhesives.all.") for number in range(1, MAX_ADHESIVES + 1)}
+    for entry in named:
+        row = _TYPICAL_PATH.fullmatch(entry["path"])["row"]
+        kind = typical_values.ADHESIVE if row.startswith("adhesives.") else typical_values.PLY
+        record, reason = typical_values.record(str(entry.get("value") or "").strip(), kind, sentence)
+        if reason:
+            reasons.append(reason)
+            continue
+        values = typical_values.filled(record, kind, row, stated)
+        filled += values
+        roles = {"ply_thickness": "tply"}
+        used = [roles.get(key, key) for key in (value["path"].rpartition(".")[2] for value in values) if key != "name"]
+        note = typical_values.words(record, kind, sentence, used) if used else None
+        said += [note] if note and note not in said else []
+    return rest, filled, said, reasons
 
 
 def _own_units(entries: list[dict[str, Any]], whole: bool, sentence: str, held: str | None = None) -> list[dict[str, Any]]:
@@ -1035,6 +1124,7 @@ def check_joint_plan(raw: dict[str, Any], sentence: str, joint: dict[str, Any]) 
         return out
     planned: list[tuple[int, str, Any, str]] = []  # (step, tool, its description or its question, its quote)
     over = False  # whether the description's patch is built up from its tip, and so no doubler
+    published: list[str] = []  # what the library filled in, said on the description's line (ADR-0240)
     seen: set[str] = set()  # the tools of the steps before, kept or refused: a description comes first
     for index, step in enumerate(steps, start=1):
         def refuse(reason: str, index: int = index) -> None:
@@ -1089,6 +1179,31 @@ def check_joint_plan(raw: dict[str, Any], sentence: str, joint: dict[str, Any]) 
             if not reasons:
                 planned.append((index, tool, (args["question"].strip(), found), quote))
             continue
+        if tool == "improve":
+            reason = _question_reason(args.get("question"), sentence)
+            if reason and not left_out(quote):
+                refuse(reason)
+            elif not reason:
+                planned.append((index, tool, (args["question"].strip(), args.get("asks") if args.get("asks") in GOALS else GOALS[0]), quote))
+            continue
+        if tool == "design":
+            if "design" in before:
+                refuse("a joint is designed once, in one step, with every material on offer as its cases")
+                continue
+            held, reasons = _design_held(args.get("stated"), sentence)
+            options = []
+            for n, case in enumerate(args.get("cases") or [], start=1):
+                name = str((case if isinstance(case, dict) else {}).get("name") or "").strip()
+                entries, wrong = _stated(case.get("stated"), sentence) if isinstance(case, dict) and case.get("stated") else ([], [])
+                reasons += [f"option {n}: {reason}" for reason in wrong]
+                options.append({"name": _name_only(name)[:80] if name and name_written(name, sentence) else f"choice {n}", "stated": entries})
+            if reasons:
+                if not left_out(quote):
+                    for reason in reasons:
+                        refuse(reason)
+                continue
+            planned.append((index, tool, (str(args.get("question") or "").strip() or None, options, held), quote))
+            continue
         if tool == "derive":
             reason = _question_reason(args.get("question"), sentence)
             asked, reasons = _formula(args, sentence, joint)
@@ -1105,7 +1220,7 @@ def check_joint_plan(raw: dict[str, Any], sentence: str, joint: dict[str, Any]) 
                 refuse(reason)
             if not reasons:
                 line = _derive_line(formula, asked)
-                change = {"action": "derive"} | {key: formula[key] for key in FORMULA_KEPT}
+                change = {"action": "derive"} | {key: formula[key] for key in (*FORMULA_KEPT, "free_body") if key in formula}
                 planned.append((index, tool, (args["question"].strip(), change, line), quote))
             continue
         if tool == "check":
@@ -1132,18 +1247,23 @@ def check_joint_plan(raw: dict[str, Any], sentence: str, joint: dict[str, Any]) 
             refuse("the joint is described once, in one step, before any answer, comparison or check")
             continue
         whole = args.get("whole") is True or not joint  # with none stated yet, the sentence states one of its own
-        entries, reasons = _stated(args.get("stated"), sentence)
+        written, typical, notes, reasons = _typical(args.get("stated"), sentence)
+        entries = []
+        if written or not typical:
+            entries, wrong = _stated(written, sentence)
+            reasons = [*reasons, *wrong]
         if len(built := _from_its_tip(entries, sentence)) < len(entries):
             entries, over = built, True
         if not reasons:
-            reasons = [*_named_without_value(entries, whole), *(_doubler_unsaid(entries, sentence) if whole else [])]
+            reasons = [*_named_without_value([*entries, *typical], whole), *(_doubler_unsaid(entries, sentence) if whole else [])]
         for reason in reasons:
             refuse(reason)
         if not reasons:
-            planned.append((index, tool, {"action": "describe", "stated": _own_units(entries, whole, sentence, joint.get("units")), "whole": whole}, quote))
+            planned.append((index, tool, {"action": "describe", "stated": [*_own_units(entries, whole, sentence, joint.get("units")), *typical], "whole": whole}, quote))
+            published = notes
 
     parts = Parts([steps[index - 1] | {"tool": tool} for index, tool, _, _ in planned], sentence)  # a comparison worked as joints side by side is read as that
-    planned.sort(key=lambda step: step[1] != "describe")  # described first, whatever formula was written before it
+    planned.sort(key=lambda step: (step[1] != "describe", step[1] != "design"))  # described first, whatever formula was written before it, then designed: every answer is the chosen joint's
     left = None if out.reasons else asked_unplanned(sentence, quotes_of(steps), out.unread, _taken(steps), parts=True, given=parts.given)  # as a coupon's (ADR-0144 amendment 31)
     if left:
         out.reasons.append(left)
@@ -1173,7 +1293,38 @@ def check_joint_plan(raw: dict[str, Any], sentence: str, joint: dict[str, Any]) 
     # the steps the sentence speaks of are another joint's, where one set beside the joint described states how many it has: this one has its overlap alone
     beside = any(entry["path"] == "steps.count" for _, tool, typed, _ in planned if tool == "cases" for case in typed[1]["cases"] for entry in case["stated"])
     spoken = "" if beside else sentence
+    design = next(((typed, quote) for _, tool, typed, quote in planned if tool == "design"), None)
+    chosen = None  # the bond a design step chose, made before the description it belongs to
     for index, tool, typed, quote in planned:
+        if design and chosen is None and (tool == "describe" or "describe" not in seen):
+            whole, stated = (typed["whole"], typed["stated"]) if tool == "describe" else (False, [])
+            try:
+                chosen = design_joint(joint or None, stated, design[0][1], design[0][2], whole)
+            except MissingValues as exc:
+                out.reasons.append(f"step {index}: {exc}. The design still needs {', '.join(exc.missing)}: state each one the sentence writes, or ask for it")
+                out.asking = typical_values.none_held(asks_for(exc.missing), exc.missing, sentence)
+                return out
+            except REFUSALS as exc:
+                out.reasons.append(f"step {index}: {exc}")
+                return out
+            stands, made = chosen["table"], {"action": "describe", "stated": chosen["stated"], "whole": whole}
+            kept.append(_step(0, "Setup", "describe", f"{'State the joint' if whole else 'Describe the joint'}: {'; '.join(described_words(stands, chosen['stated']))}" + "".join(f". {note}." for note in published),
+                              quote=quote, change=made))
+            if tool == "describe":
+                continue
+        if tool == "design":
+            found = {key: value for key, value in (chosen or {}).items() if key not in ("table", "report", "stated")}
+            kept.append(_step(0, "Solver", tool, _design_line(typed[1], typed[2]), quote=quote, question=typed[0], change={"action": "design", "found": found}))
+            continue
+        if tool == "improve":  # worked as the plan is made and kept in its step, as a formula is
+            try:
+                worked = improve_joint(stands, typed[1])
+            except MissingValues as exc:
+                worked = {"goal": typed[1], "refused": f"{exc}. State {', '.join(exc.missing)}."}
+            except REFUSALS as exc:
+                worked = {"goal": typed[1], "refused": str(exc)}
+            kept.append(_step(0, "Solver", tool, IMPROVE_LINE[typed[1]], quote=quote, question=typed[0], change={"action": "improve", "found": {"kind": "improve", **worked}}))
+            continue
         if tool == "answer":
             kept.append(_step(0, "Report", tool, f"{answer_line(typed[0])} (read as: {ASKS_WORDS[typed[1]]})", quote=quote, question=typed[0],
                               change={"asks": typed[1], "form": typed[2]}))
@@ -1217,7 +1368,7 @@ def check_joint_plan(raw: dict[str, Any], sentence: str, joint: dict[str, Any]) 
             filled = _with_the_first_compared(joint, typed, planned, spoken)
             if filled is None:
                 out.reasons.append(f"step {index}: {exc}. The joint still needs {', '.join(exc.missing)}: state each one the sentence writes, or ask for it")
-                out.asking = asks_for(exc.missing)
+                out.asking = typical_values.none_held(asks_for(exc.missing), exc.missing, sentence)
                 return out
             typed, stands, compared = filled
             table = stands
@@ -1225,7 +1376,7 @@ def check_joint_plan(raw: dict[str, Any], sentence: str, joint: dict[str, Any]) 
             out.reasons.append(f"step {index}: {exc}")
             return out
         words = "; ".join([*described_words(table, typed["stated"]), *(f"the {name} is given as values to compare, and stands at the first" for name in compared),
-                           *(["the load-out adherend is built up from its tip and takes the whole load over"] if over else [])])
+                           *(["the load-out adherend is built up from its tip and takes the whole load over"] if over else [])]) + "".join(f". {note}." for note in published)
         kept.append(_step(0, "Setup", tool, f"{'Describe the joint' if not typed['whole'] else 'State the joint anew' if joint else 'State the joint'}: {words}", quote=quote,
                           change=typed))
     for n, step in enumerate(kept, start=1):

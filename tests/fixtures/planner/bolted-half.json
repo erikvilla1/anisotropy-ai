@@ -1,0 +1,944 @@
+{
+ "proposed": {
+  "id": "5d1f2c3a-7777-4888-9999-000000000001",
+  "kind": "bolted",
+  "project": null,
+  "ask": "A steel middle plate, 2t = 9 mm thick, sits between two steel cover plates of 3.2 mm, 205 GPa all, with three rows of 10 mm titanium bolts, 114 GPa, 45 mm apart across the load and 42 mm between rows. The load on the half joint is 700 N on each line of bolts. (a) Write the joint's stiffness matrix with the load end held. (b) What load does each bolt carry? (c) How could the load on the end bolts be lowered, and what matters most?",
+  "state": "proposed",
+  "steps": [
+   {
+    "n": 1,
+    "role": "Setup",
+    "tool": "describe",
+    "line": "State the joint: in mm-MPa; the bolts in double shear, through one plate between two; the middle plate: name middle plate, thickness 9 mm; each outer plate: name cover plates, thickness 3.2 mm; both plates: material metal, modulus 205.0 GPa (205000 MPa); 3 rows of bolts; the bolts: diameter 10 mm, modulus 114.0 GPa (114000 MPa); the layout: spacing across the load 45 mm; every row: spacing to the next row 42 mm; the load: 700.0 N on half of it (31.1111 N/mm on the whole joint); the bolts' stiffness: held first inner",
+    "quote": "A steel middle plate, 2t = 9 mm thick, sits between two steel cover plates of 3.2 mm",
+    "regions": [],
+    "change": {
+     "action": "describe",
+     "stated": [
+      {
+       "path": "units",
+       "value": "mm-MPa",
+       "unit": null
+      },
+      {
+       "path": "shear",
+       "value": "double",
+       "unit": null
+      },
+      {
+       "path": "members.inner.name",
+       "value": "middle plate",
+       "unit": null
+      },
+      {
+       "path": "members.outer.name",
+       "value": "cover plates",
+       "unit": null
+      },
+      {
+       "path": "members.inner.thickness",
+       "value": 9.0,
+       "unit": "mm"
+      },
+      {
+       "path": "members.outer.thickness",
+       "value": 3.2,
+       "unit": "mm"
+      },
+      {
+       "path": "members.all.material",
+       "value": "metal",
+       "unit": null
+      },
+      {
+       "path": "members.all.modulus",
+       "value": 205.0,
+       "unit": "GPa"
+      },
+      {
+       "path": "rows.count",
+       "value": 3,
+       "unit": null
+      },
+      {
+       "path": "bolt.diameter",
+       "value": 10.0,
+       "unit": "mm"
+      },
+      {
+       "path": "bolt.modulus",
+       "value": 114.0,
+       "unit": "GPa"
+      },
+      {
+       "path": "layout.pitch",
+       "value": 45.0,
+       "unit": "mm"
+      },
+      {
+       "path": "rows.all.spacing",
+       "value": 42.0,
+       "unit": "mm"
+      },
+      {
+       "path": "applied.force",
+       "value": 700.0,
+       "unit": "N"
+      },
+      {
+       "path": "applied.on",
+       "value": "half",
+       "unit": null
+      },
+      {
+       "path": "stiffness.held",
+       "value": "first_inner",
+       "unit": null
+      }
+     ],
+     "whole": true
+    },
+    "question": null,
+    "state": "planned",
+    "note": null
+   },
+   {
+    "n": 2,
+    "role": "Report",
+    "tool": "answer",
+    "line": "Answer: what is the joint's stiffness matrix? (read as: the stiffness matrix and the plates' movement)",
+    "quote": "Write the joint's stiffness matrix with the load end held",
+    "regions": [],
+    "change": {
+     "asks": "movement"
+    },
+    "question": "What is the joint's stiffness matrix?",
+    "state": "planned",
+    "note": null
+   },
+   {
+    "n": 3,
+    "role": "Report",
+    "tool": "answer",
+    "line": "Answer: what load does each bolt carry? (read as: the load on each bolt)",
+    "quote": "What load does each bolt carry?",
+    "regions": [],
+    "change": {
+     "asks": "bolts"
+    },
+    "question": "What load does each bolt carry?",
+    "state": "planned",
+    "note": null
+   },
+   {
+    "n": 4,
+    "role": "Solver",
+    "tool": "improve",
+    "line": "Try each input higher and lower, and rank what lowers the load on the most loaded bolt",
+    "quote": "How could the load on the end bolts be lowered, and what matters most?",
+    "regions": [],
+    "change": {
+     "action": "improve",
+     "goal": "bolts"
+    },
+    "question": "What lowers the load on the end bolts?",
+    "state": "planned",
+    "note": null
+   }
+  ],
+  "done": [
+   "State the joint: in mm-MPa; the bolts in double shear, through one plate between two; the middle plate: name middle plate, thickness 9 mm; each outer plate: name cover plates, thickness 3.2 mm; both plates: material metal, modulus 205.0 GPa (205000 MPa); 3 rows of bolts; the bolts: diameter 10 mm, modulus 114.0 GPa (114000 MPa); the layout: spacing across the load 45 mm; every row: spacing to the next row 42 mm; the load: 700.0 N on half of it (31.1111 N/mm on the whole joint); the bolts' stiffness: held first inner"
+  ],
+  "base": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+  "question": null,
+  "unread": [],
+  "reason": null,
+  "writer": "anthropic",
+  "model": "claude-opus-5-5",
+  "job": null,
+  "version": null,
+  "requests_left": 29,
+  "created_at": "2026-11-26T09:00:00+00:00",
+  "approved_at": null,
+  "withheld": false,
+  "run_id": "5d1f2c3a-7777-4888-9999-000000000002",
+  "cases": [],
+  "case": null
+ },
+ "approved": {
+  "plan": {
+   "id": "5d1f2c3a-7777-4888-9999-000000000001",
+   "kind": "bolted",
+   "project": null,
+   "ask": "A steel middle plate, 2t = 9 mm thick, sits between two steel cover plates of 3.2 mm, 205 GPa all, with three rows of 10 mm titanium bolts, 114 GPa, 45 mm apart across the load and 42 mm between rows. The load on the half joint is 700 N on each line of bolts. (a) Write the joint's stiffness matrix with the load end held. (b) What load does each bolt carry? (c) How could the load on the end bolts be lowered, and what matters most?",
+   "state": "done",
+   "steps": [
+    {
+     "n": 1,
+     "role": "Setup",
+     "tool": "describe",
+     "line": "State the joint: in mm-MPa; the bolts in double shear, through one plate between two; the middle plate: name middle plate, thickness 9 mm; each outer plate: name cover plates, thickness 3.2 mm; both plates: material metal, modulus 205.0 GPa (205000 MPa); 3 rows of bolts; the bolts: diameter 10 mm, modulus 114.0 GPa (114000 MPa); the layout: spacing across the load 45 mm; every row: spacing to the next row 42 mm; the load: 700.0 N on half of it (31.1111 N/mm on the whole joint); the bolts' stiffness: held first inner",
+     "quote": "A steel middle plate, 2t = 9 mm thick, sits between two steel cover plates of 3.2 mm",
+     "regions": [],
+     "change": {
+      "whole": true,
+      "action": "describe",
+      "stated": [
+       {
+        "path": "units",
+        "unit": null,
+        "value": "mm-MPa"
+       },
+       {
+        "path": "shear",
+        "unit": null,
+        "value": "double"
+       },
+       {
+        "path": "members.inner.name",
+        "unit": null,
+        "value": "middle plate"
+       },
+       {
+        "path": "members.outer.name",
+        "unit": null,
+        "value": "cover plates"
+       },
+       {
+        "path": "members.inner.thickness",
+        "unit": "mm",
+        "value": 9.0
+       },
+       {
+        "path": "members.outer.thickness",
+        "unit": "mm",
+        "value": 3.2
+       },
+       {
+        "path": "members.all.material",
+        "unit": null,
+        "value": "metal"
+       },
+       {
+        "path": "members.all.modulus",
+        "unit": "GPa",
+        "value": 205.0
+       },
+       {
+        "path": "rows.count",
+        "unit": null,
+        "value": 3
+       },
+       {
+        "path": "bolt.diameter",
+        "unit": "mm",
+        "value": 10.0
+       },
+       {
+        "path": "bolt.modulus",
+        "unit": "GPa",
+        "value": 114.0
+       },
+       {
+        "path": "layout.pitch",
+        "unit": "mm",
+        "value": 45.0
+       },
+       {
+        "path": "rows.all.spacing",
+        "unit": "mm",
+        "value": 42.0
+       },
+       {
+        "path": "applied.force",
+        "unit": "N",
+        "value": 700.0
+       },
+       {
+        "path": "applied.on",
+        "unit": null,
+        "value": "half"
+       },
+       {
+        "path": "stiffness.held",
+        "unit": null,
+        "value": "first_inner"
+       }
+      ]
+     },
+     "question": null,
+     "state": "done",
+     "note": null
+    },
+    {
+     "n": 2,
+     "role": "Report",
+     "tool": "answer",
+     "line": "Answer: what is the joint's stiffness matrix? (read as: the stiffness matrix and the plates' movement)",
+     "quote": "Write the joint's stiffness matrix with the load end held",
+     "regions": [],
+     "change": {
+      "asks": "movement"
+     },
+     "question": "What is the joint's stiffness matrix?",
+     "state": "done",
+     "note": null
+    },
+    {
+     "n": 3,
+     "role": "Report",
+     "tool": "answer",
+     "line": "Answer: what load does each bolt carry? (read as: the load on each bolt)",
+     "quote": "What load does each bolt carry?",
+     "regions": [],
+     "change": {
+      "asks": "bolts"
+     },
+     "question": "What load does each bolt carry?",
+     "state": "done",
+     "note": null
+    },
+    {
+     "n": 4,
+     "role": "Solver",
+     "tool": "improve",
+     "line": "Try each input higher and lower, and rank what lowers the load on the most loaded bolt",
+     "quote": "How could the load on the end bolts be lowered, and what matters most?",
+     "regions": [],
+     "change": {
+      "goal": "bolts",
+      "action": "improve"
+     },
+     "question": "What lowers the load on the end bolts?",
+     "state": "done",
+     "note": null
+    }
+   ],
+   "done": [
+    "State the joint: in mm-MPa; the bolts in double shear, through one plate between two; the middle plate: name middle plate, thickness 9 mm; each outer plate: name cover plates, thickness 3.2 mm; both plates: material metal, modulus 205.0 GPa (205000 MPa); 3 rows of bolts; the bolts: diameter 10 mm, modulus 114.0 GPa (114000 MPa); the layout: spacing across the load 45 mm; every row: spacing to the next row 42 mm; the load: 700.0 N on half of it (31.1111 N/mm on the whole joint); the bolts' stiffness: held first inner"
+   ],
+   "base": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+   "question": null,
+   "unread": [],
+   "reason": null,
+   "writer": "anthropic",
+   "model": "claude-opus-5-5",
+   "job": null,
+   "version": null,
+   "requests_left": 29,
+   "created_at": "2026-11-26T09:00:00+00:00",
+   "approved_at": "2026-11-26T09:00:00+00:00",
+   "withheld": false,
+   "run_id": null,
+   "cases": [],
+   "case": null
+  },
+  "bolted": {
+   "units": "mm-MPa",
+   "bolt": {
+    "diameter": 10.0,
+    "modulus": 114000.0
+   },
+   "rows": [
+    {
+     "spacing": 42.0
+    },
+    {
+     "spacing": 42.0
+    },
+    {}
+   ],
+   "members": {
+    "inner": {
+     "material": "metal",
+     "modulus": 205000.0,
+     "name": "middle plate",
+     "thickness": 9.0
+    },
+    "outer": {
+     "material": "metal",
+     "modulus": 205000.0,
+     "name": "cover plates",
+     "thickness": 3.2
+    }
+   },
+   "shear": "double",
+   "layout": {
+    "pitch": 45.0
+   },
+   "stiffness": {
+    "held": "first_inner"
+   },
+   "applied": {
+    "load": 31.1111111112,
+    "on": "half"
+   }
+  },
+  "report": {
+   "kind": "joint",
+   "shear": "double",
+   "names": {
+    "inner": "the middle plate",
+    "outer": "the cover plates"
+   },
+   "units": {
+    "length": "mm",
+    "stress": "MPa",
+    "load": "N/mm",
+    "force": "N"
+   },
+   "strip": {
+    "width": 45.0,
+    "across": [
+     1,
+     1,
+     1
+    ],
+    "whole": false
+   },
+   "failure": null,
+   "checks": [],
+   "not_checked": [
+    "the bolts in shear",
+    "the middle plate in bearing",
+    "the middle plate in tension across the holes",
+    "the cover plates in bearing",
+    "the cover plates in tension across the holes",
+    "shear-out behind the holes of the middle plate and the cover plates"
+   ],
+   "asks": [
+    "the bolts' shear strength",
+    "the bearing strength of the middle plate",
+    "the tension strength of the middle plate",
+    "the bearing strength of the cover plates",
+    "the tension strength of the cover plates"
+   ],
+   "at": {
+    "load": 15.5555555556,
+    "what": "applied",
+    "strip_force": 700.000000002
+   },
+   "rows": [
+    {
+     "row": 1,
+     "bolts": 1,
+     "share": 0.3315707751621768,
+     "bolt_load": 232.0995426141869,
+     "inner": {
+      "load": 15.5555555556,
+      "bearing": 5.1577676136485975,
+      "average": 4.444444444457142
+     },
+     "outer": {
+      "load": 5.157767613648598,
+      "bearing": 7.253110706693338,
+      "average": 2.072317344769526
+     }
+    },
+    {
+     "row": 2,
+     "bolts": 1,
+     "share": 0.2580862303353266,
+     "bolt_load": 180.6603612352448,
+     "inner": {
+      "load": 10.397787941951401,
+      "bearing": 4.014674694116551,
+      "average": 2.970796554843257
+     },
+     "outer": {
+      "load": 9.17244230776515,
+      "bearing": 5.645636288601398,
+      "average": 3.685356284369926
+     }
+    },
+    {
+     "row": 3,
+     "bolts": 1,
+     "share": 0.4103429945024965,
+     "bolt_load": 287.24009615256824,
+     "inner": {
+      "load": 6.383113247834851,
+      "bearing": 6.383113247834849,
+      "average": 1.8237466422385284
+     },
+     "outer": {
+      "load": 15.5555555556,
+      "bearing": 8.976253004767758,
+      "average": 6.250000000017857
+     }
+    }
+   ],
+   "rules": [
+    {
+     "rule": "spacing_across",
+     "words": "bolt to bolt, across the load",
+     "value": 4.5,
+     "limit": "at least 4 D",
+     "meets": true,
+     "source": "MIL-HDBK-17-3F, volume 3, 8.3.4.3.4"
+    },
+    {
+     "rule": "spacing_along",
+     "words": "row to row, along the load",
+     "value": 4.2,
+     "limit": "at least 4 D",
+     "meets": true,
+     "source": "MIL-HDBK-17-3F, volume 3, 8.3.4.3.4"
+    }
+   ],
+   "assumptions": [
+    "The first bolt or hole to fail is taken as the end of the joint. Metal plates that yield can pass some load on to the other bolts; that is not counted.",
+    "Each bolt's stiffness is by the half-joint method, with its constants for bolted metal plates, chosen here from the plates.",
+    "The net section at each row carries all the load in the plate there at the concentration of a loaded hole, which is on the safe side where most of it passes the bolt by.",
+    "The holes are taken at the bolts' own diameter, as no hole diameter is stated."
+   ],
+   "half": true,
+   "spread": 1.2310289835074895,
+   "stiffness": {
+    "method": "half_joint",
+    "bolt": 359281.66619088117,
+    "words": "the half-joint method",
+    "inner": [
+     988392.8571428573,
+     988392.8571428573
+    ],
+    "outer": [
+     702857.1428571428,
+     702857.1428571428
+    ]
+   },
+   "movement": {
+    "inner": [
+     0.0015634929340220152,
+     0.001090097710648618,
+     0.0007994844245683321
+    ],
+    "outer": [
+     0.0009174829522856363,
+     0.0005872600258020371,
+     0.0
+    ]
+   },
+   "matrix": {
+    "held": "first_inner",
+    "half": true,
+    "points": [
+     {
+      "member": "outer",
+      "row": 1
+     },
+     {
+      "member": "inner",
+      "row": 2
+     },
+     {
+      "member": "outer",
+      "row": 2
+     },
+     {
+      "member": "inner",
+      "row": 3
+     },
+     {
+      "member": "outer",
+      "row": 3
+     }
+    ],
+    "rows": [
+     [
+      1062138.809048024,
+      0.0,
+      -702857.1428571428,
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      2336067.380476596,
+      -359281.66619088117,
+      -988392.8571428573,
+      0.0
+     ],
+     [
+      -702857.1428571428,
+      -359281.66619088117,
+      1764995.951905167,
+      0.0,
+      -702857.1428571428
+     ],
+     [
+      0.0,
+      -988392.8571428573,
+      0.0,
+      1347674.5233337386,
+      -359281.66619088117
+     ],
+     [
+      0.0,
+      0.0,
+      -702857.1428571428,
+      -359281.66619088117,
+      1062138.809048024
+     ]
+    ],
+    "bolt": [
+     359281.66619088117,
+     359281.66619088117,
+     359281.66619088117
+    ],
+    "inner": [
+     988392.8571428573,
+     988392.8571428573
+    ],
+    "outer": [
+     702857.1428571428,
+     702857.1428571428
+    ],
+    "force": 700.000000002,
+    "movement": [
+     0.0006460099817363787,
+     0.0004733952233733971,
+     0.0009762329082199778,
+     0.0007640085094536828,
+     0.0015634929340220152
+    ]
+   },
+   "other": {
+    "method": "whole_joint",
+    "words": "Huth's formula on the whole joint",
+    "bolt": 187109.03670560545,
+    "shares": [
+     0.3288852461090251,
+     0.2893921803135277,
+     0.38172257357744716
+    ],
+    "bolt_loads": [
+     230.21967227697533,
+     202.57452622004817,
+     267.2058015049764
+    ]
+   },
+   "drawing": {
+    "inner_thickness": 9.0,
+    "outer_thickness": 3.2,
+    "bolt": 10.0,
+    "hole": 10.0,
+    "rows": [
+     0.0,
+     42.0,
+     84.0
+    ],
+    "strip": 45.0,
+    "across": [
+     1,
+     1,
+     1
+    ],
+    "pitch": 45.0,
+    "end": null,
+    "covers": null
+   }
+  },
+  "missing": [],
+  "question": null,
+  "compared": {
+   "4": {
+    "kind": "improve",
+    "goal": "bolts",
+    "present": 287.24009615256824,
+    "unit": "N",
+    "half": true,
+    "at": 15.5555555556,
+    "first": null,
+    "rows": [
+     {
+      "path": "rows.count",
+      "name": "number of rows",
+      "unit": "",
+      "from": 3,
+      "options": [
+       {
+        "value": 2,
+        "result": 367.97952769448864,
+        "rules_missed": [],
+        "row": 2,
+        "ratio": 1.2810869116929813
+       },
+       {
+        "value": 4,
+        "result": 260.21890007820843,
+        "rules_missed": [],
+        "row": 4,
+        "ratio": 0.9059281888695392
+       }
+      ],
+      "best": {
+       "value": 4,
+       "result": 260.21890007820843,
+       "rules_missed": [],
+       "row": 4,
+       "ratio": 0.9059281888695392
+      },
+      "moves": 0.2810869116929813,
+      "gain": 0.09407181113046081,
+      "matters": "strong"
+     },
+     {
+      "path": "members.outer.thickness",
+      "name": "thickness of the cover plates",
+      "unit": "mm",
+      "from": 3.2,
+      "options": [
+       {
+        "value": 2.13,
+        "result": 326.9123055080019,
+        "rules_missed": [],
+        "row": 3,
+        "ratio": 1.1381151513553376
+       },
+       {
+        "value": 4.8,
+        "result": 260.64266154037745,
+        "rules_missed": [],
+        "row": 1,
+        "ratio": 0.9074034754602522
+       }
+      ],
+      "best": {
+       "value": 4.8,
+       "result": 260.64266154037745,
+       "rules_missed": [],
+       "row": 1,
+       "ratio": 0.9074034754602522
+      },
+      "moves": 0.13811515135533758,
+      "gain": 0.09259652453974776,
+      "matters": "strong"
+     },
+     {
+      "path": "members.outer.modulus",
+      "name": "modulus of the cover plates",
+      "unit": "MPa",
+      "from": 205000.0,
+      "options": [
+       {
+        "value": 137000.0,
+        "result": 325.7243973741995,
+        "rules_missed": [],
+        "row": 3,
+        "ratio": 1.1339795583454695
+       },
+       {
+        "value": 308000.0,
+        "result": 261.8815469676096,
+        "rules_missed": [],
+        "row": 1,
+        "ratio": 0.911716541232846
+       }
+      ],
+      "best": {
+       "value": 308000.0,
+       "result": 261.8815469676096,
+       "rules_missed": [],
+       "row": 1,
+       "ratio": 0.911716541232846
+      },
+      "moves": 0.13397955834546948,
+      "gain": 0.08828345876715404,
+      "matters": "strong"
+     },
+     {
+      "path": "members.inner.modulus",
+      "name": "modulus of the middle plate",
+      "unit": "MPa",
+      "from": 205000.0,
+      "options": [
+       {
+        "value": 137000.0,
+        "result": 265.7842892768864,
+        "rules_missed": [],
+        "row": 1,
+        "ratio": 0.9253035799560325
+       },
+       {
+        "value": 308000.0,
+        "result": 315.9727640014906,
+        "rules_missed": [],
+        "row": 3,
+        "ratio": 1.1000301428448935
+       }
+      ],
+      "best": {
+       "value": 137000.0,
+       "result": 265.7842892768864,
+       "rules_missed": [],
+       "row": 1,
+       "ratio": 0.9253035799560325
+      },
+      "moves": 0.10003014284489353,
+      "gain": 0.07469642004396748,
+      "matters": "strong"
+     },
+     {
+      "path": "members.inner.thickness",
+      "name": "thickness of the middle plate",
+      "unit": "mm",
+      "from": 9.0,
+      "options": [
+       {
+        "value": 6.0,
+        "result": 266.72943130564397,
+        "rules_missed": [],
+        "row": 1,
+        "ratio": 0.9285940050791865
+       },
+       {
+        "value": 13.5,
+        "result": 312.74435632571493,
+        "rules_missed": [],
+        "row": 3,
+        "ratio": 1.0887907381830149
+       }
+      ],
+      "best": {
+       "value": 6.0,
+       "result": 266.72943130564397,
+       "rules_missed": [],
+       "row": 1,
+       "ratio": 0.9285940050791865
+      },
+      "moves": 0.08879073818301486,
+      "gain": 0.07140599492081345,
+      "matters": "some"
+     },
+     {
+      "path": "bolt.diameter",
+      "name": "bolts' diameter",
+      "unit": "mm",
+      "from": 10.0,
+      "options": [
+       {
+        "value": 6.67,
+        "result": 278.2317975739201,
+        "rules_missed": [],
+        "row": 3,
+        "ratio": 0.9686384362792326
+       },
+       {
+        "value": 15.0,
+        "result": 297.1417038163711,
+        "rules_missed": [
+         "bolt to bolt, across the load",
+         "row to row, along the load"
+        ],
+        "row": 3,
+        "ratio": 1.0344715372137447
+       }
+      ],
+      "best": {
+       "value": 6.67,
+       "result": 278.2317975739201,
+       "rules_missed": [],
+       "row": 3,
+       "ratio": 0.9686384362792326
+      },
+      "moves": 0.03447153721374474,
+      "gain": 0.03136156372076737,
+      "matters": "some"
+     },
+     {
+      "path": "bolt.modulus",
+      "name": "bolts' modulus",
+      "unit": "MPa",
+      "from": 114000.0,
+      "options": [
+       {
+        "value": 76000.0,
+        "result": 280.06968130938736,
+        "rules_missed": [],
+        "row": 3,
+        "ratio": 0.9750368596194443
+       },
+       {
+        "value": 171000.0,
+        "result": 293.4403119979289,
+        "rules_missed": [],
+        "row": 3,
+        "ratio": 1.021585481722118
+       }
+      ],
+      "best": {
+       "value": 76000.0,
+       "result": 280.06968130938736,
+       "rules_missed": [],
+       "row": 3,
+       "ratio": 0.9750368596194443
+      },
+      "moves": 0.024963140380555693,
+      "gain": 0.024963140380555693,
+      "matters": "little"
+     },
+     {
+      "path": "layout.pitch",
+      "name": "spacing across the load",
+      "unit": "mm",
+      "from": 45.0,
+      "options": [
+       {
+        "value": 30.0,
+        "result": 201.57603585692075,
+        "rules_missed": [
+         "bolt to bolt, across the load"
+        ],
+        "row": 3,
+        "ratio": 0.7017684458295584
+       },
+       {
+        "value": 67.5,
+        "result": 411.12730141403927,
+        "rules_missed": [],
+        "row": 3,
+        "ratio": 1.4313019210092035
+       }
+      ],
+      "best": null,
+      "moves": 0.4313019210092035,
+      "gain": 0.0,
+      "matters": "strong"
+     },
+     {
+      "path": "rows.all.spacing",
+      "name": "spacing between the rows",
+      "unit": "mm",
+      "from": 42.0,
+      "options": [
+       {
+        "value": 28.0,
+        "result": 274.0848676093595,
+        "rules_missed": [
+         "row to row, along the load"
+        ],
+        "row": 3,
+        "ratio": 0.9542012806728023
+       },
+       {
+        "value": 63.0,
+        "result": 302.3640537853811,
+        "rules_missed": [],
+        "row": 3,
+        "ratio": 1.0526526687443376
+       }
+      ],
+      "best": null,
+      "moves": 0.052652668744337605,
+      "gain": 0.0,
+      "matters": "some"
+     }
+    ]
+   }
+  },
+  "engine_version": "0.1.0",
+  "run_id": "5d1f2c3a-7777-4888-9999-000000000003"
+ }
+}

@@ -799,6 +799,16 @@ def said_back(question: str, sentence: str, shown: Shown = NONE_SHOWN) -> str | 
 # the verdicts of both are judged as one text (ADR-0144 amendment 37).
 _REASON_AFTER = re.compile(r"[^?]*\w\s*\?[\"”’')]*\s+[^?]+\.")
 
+# "Please give the T800 ply's thickness and its moduli.": a request for what the sentence leaves out asks as a question does, with no
+# question mark (ADR-0139 amendment 11). What it asks for is read as if after "What is", so a result asked of the engineer is still refused.
+_REQUEST = re.compile(r"(?:^\s*|\bplease\s+)(?:give|state|provide|specify|supply|enter)\s+(?:me\s+)?(?P<what>(?:the|its|their|your|a|an|each|both|all)\b[^?]+)$", re.IGNORECASE)
+
+
+def requests(question: str) -> bool:
+    """Whether words back ask for something the sentence leaves out as a request, not as a question: "Please give the ply's thickness."."""
+    found = _REQUEST.search(question.strip())
+    return bool(found) and not asks_a_result(f"What is {found['what']}")
+
 
 def asked_back_reason(question: str, sentence: str, shown: Shown = NONE_SHOWN) -> str | None:
     """Why a question asked back cannot stand: too long, a number neither the sentence writes nor the product showed the model by the
@@ -809,7 +819,7 @@ def asked_back_reason(question: str, sentence: str, shown: Shown = NONE_SHOWN) -
     stray = stray_numbers(question, sentence, shown | _TOLD.get())
     if stray:
         return f"the question back writes {', '.join(stray)}, which the sentence does not"
-    if not question.strip().endswith("?") and not _REASON_AFTER.fullmatch(question.strip()):
+    if not question.strip().endswith("?") and not _REASON_AFTER.fullmatch(question.strip()) and not requests(question):
         return NOT_A_QUESTION
     decided = verdict_stated(question) or (APPROVAL.search(question).group(0) if APPROVAL.search(question) else None)
     if decided:

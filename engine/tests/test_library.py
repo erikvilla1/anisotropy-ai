@@ -11,15 +11,15 @@ from anisotropy_engine.units import DEG_F, INCH, PSI
 CASES = Path(__file__).parents[1] / "validation" / "cases"
 
 
-def test_library_file_is_a_schema_1_export_with_the_48_public_materials():
+def test_library_file_is_a_schema_1_export_with_the_50_public_materials():
     data = load_library()
     assert data["schemaVersion"] == 1
     ids = {d["materialId"] for d in data["datasets"]}
-    assert len(ids) == 48
+    assert len(ids) == 50
     assert len({d["datasetId"] for d in data["datasets"]}) == len(data["datasets"])
     summaries = list_datasets()
     assert {s["material_id"] for s in summaries} == ids
-    assert sum(s["primary"] for s in summaries) == 48
+    assert sum(s["primary"] for s in summaries) == 50
 
 
 def test_im7_8552_measured_means_convert_printed_units_to_si():
@@ -232,3 +232,27 @@ def test_an_adhesive_is_listed_with_its_hot_wet_dataset_and_never_read_as_a_ply(
     assert values["tau-apparent"] == 5.0003 and values["G-adhesive"] == 0.0826
     with pytest.raises(ValueError, match="no elastic input set"):
         library_material("fm-300")
+
+
+def test_a_library_adhesive_gives_the_values_a_bond_is_worked_with_and_leaves_out_what_its_source_does_not_give():
+    # ADR-0240: Metlbond 329 from NASA report 19740022823 p. 3 (9,400 psi, 0.34 Msi, 0.008 in), EA 9396 at 180 °F from DOT/FAA/AR-02/97, which gives no modulus
+    from anisotropy_engine.library import library_adhesive, list_adhesives, list_plies
+
+    held = library_adhesive("metlbond-329")
+    assert held.value("shear_modulus").value == pytest.approx(0.34e6 * PSI) and held.value("shear_strength").value == pytest.approx(9400 * PSI)
+    assert held.value("thickness").value == pytest.approx(0.008 * 0.0254) and all(item.page and held.citation for item in held.values)
+    dry = library_adhesive("ea-9396", next(d["datasetId"] for d in load_library()["datasets"] if d["materialId"] == "ea-9396" and d["environment"]["code"] == "ETD"))
+    assert dry.value("shear_modulus") is None and dry.value("shear_strength") is not None
+    with pytest.raises(ValueError, match="not an adhesive"):
+        library_adhesive("im7-8552")
+    assert len(list_adhesives()) == 19 and {row["form"] for row in list_adhesives()} == {"Film adhesive", "Paste adhesive"}
+    assert "t300-5208" in {row["id"] for row in list_plies()} and not {row["id"] for row in list_plies()} & {row["id"] for row in list_adhesives()}
+
+
+def test_t300_5208_is_the_ply_as_its_nasa_report_prints_it():
+    # NASA/TP-1999-209107 Table 13, printed p. 35
+    held = library_material("t300-5208")
+    assert held.lamina.E1 == pytest.approx(19.0e6 * PSI) and held.lamina.E2 == pytest.approx(1.89e6 * PSI) and held.lamina.G12 == pytest.approx(0.93e6 * PSI)
+    assert held.lamina.nu12 == 0.38 and held.value("tply").source_value == 0.00535
+    assert [held.value(role).source_value for role in ("F1t", "F1c", "F2t", "F2c", "F6")] == [200, 165, 11.74, 27.41, 10]
+    assert held.value("E1").printed_page == 35 and held.value("E1").page == 41

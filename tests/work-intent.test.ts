@@ -1,7 +1,8 @@
 import { test } from "node:test";
 import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
-import { besidesFea, nameAt, offerCarries, readIntent, readJoint, readRepair, routeStart, saysMore, saysNoWord, sectionOf, statesValues, TARGET_TITLES } from "../lib/work-intent";
+import { besidesFea, nameAt, offerCarries, readBolted, readIntent, readJoint, readRepair, routeStart, saysMore, saysNoWord, sectionOf, statesValues, TARGET_TITLES } from "../lib/work-intent";
+import { withoutDraft } from "../lib/draft";
 import { readWingAsk } from "../lib/wing-chat";
 import { privateAsked } from "../lib/chat-private";
 import { PART_TITLE } from "../lib/workspaces";
@@ -237,4 +238,35 @@ test("a joint or a repair stated with its numbers is set up though it asks a que
   }
   assert.equal(offerCarries("Bonded joint", "  is 0.2 mm a normal adhesive thickness for a bonded joint? "), "is 0.2 mm a normal adhesive thickness for a bonded joint?");
   assert.equal(offerCarries("Bonded joint", "what is a double lap joint?"), "Bonded joint");
+});
+
+test("what holds the parts together decides the page, not where else a fastener or a part is named (ADR-0240)", () => {
+  const bonded = ["A 1.5 mm titanium strap is bonded with 0.2 mm of epoxy film on a 3 mm aluminium panel, its end 25 mm from a line of bolts. The panel carries 180 N/mm. What load does the strap pick up?",
+    "A steel doubler 2 mm thick is bonded to a glass laminate, clear of the fasteners at the edge. Adhesive G = 800 MPa, 0.15 mm thick. Where is the shear largest?"];
+  for (const text of bonded) { assert.equal(readBolted(text), null, text); assert.deepEqual(routeStart(text), { route: "set-up", kind: "joint" }, text); }
+  const fastened = ["The cut flange of a channel is joined by two steel plates, six 5 mm bolts a side. The load is 30 kN. What does each bolt carry?",
+    "A stringer cut in two is spliced with an aluminium angle and ten 4.8 mm lockbolts on each side of the cut, 22 kN in tension. Does it hold?",
+    "A 2 mm patch over a 30 mm hole is held by 16 machine screws of 4 mm. The skin carries 90 N/mm. What fails first?",
+    "A strap is bonded and riveted over a crack with 12 rivets of 4 mm, 100 N/mm. How much does each rivet take?"];
+  for (const text of fastened) assert.deepEqual(routeStart(text), { route: "set-up", kind: "bolted" }, text);
+  // a part held by its bolts, or a wing's, is a part still
+  for (const text of ["A bracket held by four 8 mm bolts carries 2 kN", "A wing 2 m long, its spar joined with bolts at the root"]) assert.notDeepEqual(routeStart(text), { route: "set-up", kind: "bolted" }, text);
+});
+
+test("a repair no template drafts opens the repair's page, and any other statement of sizes is read for its part (ADR-0240)", () => {
+  const repair = "A 3 mm carbon skin with a 40 mm hole gets a flush scarf repair, 20:1, adhesive 0.15 mm. The coupon is 300 mm long. What load does it take?";
+  assert.equal(withoutDraft(repair, true), "as-before");
+  assert.equal(withoutDraft("A plate 300 mm by 100 mm with a 20 mm hole, pulled at 200 MPa", true), "part");
+  assert.equal(withoutDraft("A plate with a hole", false), "as-before");
+});
+
+test("a patch bonded onto a part and asked to be designed from its rules opens the bonded joint's page; one let into the part stays a repair (ADR-0238 amendment 4)", () => {
+  const onTop = ["Design a bonded repair for a carbon panel 2.4 mm thick, E = 60 GPa, with a hole 40 mm long. The patch is external and one-sided, wet layup glass at 0.25 mm a ply. The adhesive has G = 800 MPa and 35 MPa in shear, 0.2 mm thick. Each ply drop takes at least 8 mm. Give the number of plies and the load it carries.",
+    "Size an external patch bonded over a 20 mm crack in a 2 mm aluminium skin. Adhesive shear modulus 900 MPa, shear strength 30 MPa. It must carry 150 N/mm."];
+  for (const text of onTop) { assert.equal(readRepair(text), null, text); assert.deepEqual(routeStart(text), { route: "set-up", kind: "joint" }, text); }
+  const inPlace = ["Design a flush scarf repair for a 3 mm carbon skin with a 40 mm hole, adhesive shear strength 35 MPa and 0.15 mm thick.",
+    "Design a bonded patch repair for a 3 mm carbon skin with a 40 mm hole.",
+    "An external patch 2 mm thick is bonded over a 40 mm hole in a 3 mm skin, adhesive shear strength 35 MPa. What load does the repair take?",
+    "An external patch is bonded over a 40 mm hole in a 3 mm skin, adhesive shear strength 35 MPa. Does it reach the design load of 200 N/mm?"];
+  for (const text of inPlace) assert.deepEqual(routeStart(text), { route: "set-up", kind: "repair" }, text);
 });

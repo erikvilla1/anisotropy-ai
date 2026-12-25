@@ -6,7 +6,7 @@ import { StoreError, type ConversationKind, type ConversationListed, type Conver
 import { readSizeLimits, type SizeLimits } from "./size-limits";
 import type { RepairAnswer, RepairBond, RepairDescription, RepairPliesJob, RepairShape, RepairSolve } from "./repair";
 import { jointSent, type JointAnswer, type JointCheck, type JointCheckAsk, type JointReport, type JointTable } from "./joint";
-import type { BoltedCompared, BoltedReport, BoltedTable } from "./bolted";
+import type { BoltedWorkedOut, BoltedReport, BoltedTable } from "./bolted";
 import type { JointCompareAsk, JointCompared, JointComparison } from "./joint-compare";
 import { casesKept, type JointCased, type JointCasesAsk, type JointCasesFound } from "./joint-cases";
 import type { RepairChange, RepairChangePreview, RepairSweep, RepairSweepAnswer } from "./repair-chat";
@@ -1895,13 +1895,13 @@ export async function reportJointPlanStep(apiBase: string, plan: string, n: numb
 /** A bolted joint's plans (ADR-0236): a sentence planned with the values its conversation holds, approved once with them, the server making
  * the description and working it. A value the joint cannot be worked without comes back in `missing`, with one question for all of them. */
 const BOLTED_PLANS = "/v1/workspace/bolted-plans";
-export type BoltedApproval = { plan: Plan; bolted: BoltedTable; report: BoltedReport | null; missing: string[]; question: string | null; compared: Record<string, BoltedCompared>; engine_version: string };
+export type BoltedApproval = { plan: Plan; bolted: BoltedTable; report: BoltedReport | null; missing: string[]; question: string | null; compared: Record<string, BoltedWorkedOut>; engine_version: string };
 
 export function readBoltedApproval(payload: unknown): BoltedApproval {
   if (!isObject(payload) || !isObject(payload.bolted) || payload.report !== null && (!isObject(payload.report) || !Array.isArray(payload.report.rows) || !isObject(payload.report.drawing))) throw unreadable("the answer");
   return { plan: readPlanOutput(payload.plan), bolted: payload.bolted as BoltedTable, report: payload.report as unknown as BoltedReport | null,
     missing: Array.isArray(payload.missing) ? payload.missing.filter(isText) : [], question: isText(payload.question) ? payload.question : null,
-    compared: isObject(payload.compared) ? payload.compared as Record<string, BoltedCompared> : {}, engine_version: isText(payload.engine_version) ? payload.engine_version : "" };
+    compared: isObject(payload.compared) ? payload.compared as Record<string, BoltedWorkedOut> : {}, engine_version: isText(payload.engine_version) ? payload.engine_version : "" };
 }
 
 export async function askBoltedPlan(apiBase: string, ask: string, bolted: BoltedTable, signal?: AbortSignal): Promise<Plan> {

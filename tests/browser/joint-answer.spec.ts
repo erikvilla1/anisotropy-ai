@@ -314,6 +314,7 @@ test("a joint told in letters is answered with its formula in those letters, wit
   await expect(card.getByTestId("joint-formula-card-lead")).toHaveText("The adhesive's shear stress is largest at both ends of the strap");
   await expect(card.getByTestId("joint-formulas").locator(".katex")).not.toHaveCount(0);
   await expect(card.getByTestId("joint-formulas")).toContainText("Shear stress in the adhesive");
+  await expect(card.getByText("Free-body diagram")).toBeVisible();
   await expect(card.locator(".katex-error")).toHaveCount(0);
   await expect(chat.getByTestId("joint-card")).toHaveCount(0); // no joint in values, so no numbers
   expect(sent.asked[0].joint).toEqual({});
@@ -456,6 +457,37 @@ test("a joint of three steps shows the equations its loads come from, and the lo
       if (process.env.PLANNER_SHOTS) await one.screenshot({ path: `${process.env.PLANNER_SHOTS}/${name}-${width}.png` });
     }
   }
+  expect(bannedIn(await chat.innerText())).toEqual([]);
+  expect(errors).toEqual([]);
+});
+
+test("a joint told while the model cannot be asked is not called unreadable (ADR-0238 amendment 4)", async ({ page }) => {
+  await play(page, [TALK.stated]);
+  await page.route(/\/v1\/workspace\/joint-plans$/, (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ...TALK.stated.plan, state: "unavailable", steps: [] }) }));
+  await open(page);
+  await say(page, TALK.stated.plan.ask);
+  const chat = page.getByTestId("joint-chat");
+  await expect(chat).toContainText("Sentences can't be read here right now");
+  await expect(chat).not.toContainText("Not a question I can read here");
+});
+
+test("a patch asked to be designed is answered with its plies, steps and size, and what would raise a joint's load with each input tried (ADR-0238 amendment 4)", async ({ page }) => {
+  const errors: string[] = [], made = JSON.parse(readFileSync("tests/fixtures/planner/joint-design.json", "utf-8"));
+  page.on("pageerror", pageErrors(errors));
+  await play(page, [made.design, made.improve]);
+  await open(page);
+  await say(page, made.design.plan.ask);
+  const chat = page.getByTestId("joint-chat"), card = chat.getByTestId("joint-design");
+  await expect(card).toContainText("on each side of the damage");
+  await expect(card).toContainText("That is above the 150 N/mm asked for.");
+  await expect(chat.getByTestId("joint-card")).toHaveCount(1); // the patch chosen is the joint on the page, answered as any other
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    expect(await card.evaluate((el) => el.scrollWidth <= el.clientWidth + 1), `the card is no wider than its place at ${width}`).toBe(true);
+  }
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await say(page, made.improve.plan.ask);
+  await expect(chat.getByTestId("improve-card")).toContainText("helps most");
   expect(bannedIn(await chat.innerText())).toEqual([]);
   expect(errors).toEqual([]);
 });

@@ -8,6 +8,7 @@ import { textbookPages, textbookSource } from "./textbook-source";
 import { houseStyle, propertySymbol } from "./property-symbols";
 import { rightsPolicy, type SourceRights } from "./source-rights";
 import { adhesiveDatasets, adhesiveMaterials } from "./adhesive-materials";
+import { nasaMetlbond329, nasaT300 } from "./nasa-report-materials";
 import { environmentDatasets } from "./qualification-environments";
 
 export type CitedProperty = {
@@ -225,7 +226,7 @@ export const chenX840PW: CitedMaterial = {
 
 const baseline = (publishedReferences as MaterialFeed["releases"]).map(supplierMaterial);
 const as4Textbook = textbookMaterials.find(m => m.id === "as4-3501")!;
-export const curatedMaterials: CitedMaterial[] = [as4Textbook, qualifiedCarbon, qualifiedCarbonIM7Normalized, qualifiedT650, qualifiedBT250, qualifiedTC380, qualifiedEP2190, qualifiedMTM45HTS40, qualifiedNCT4708, qualified3960, qualifiedTC1225, qualifiedAS4PW, qualifiedT650PW, qualifiedTC250, handbookT650976, agp, chenX840PW, qualifiedGlass, handbookEA9396, ...adhesiveMaterials,
+export const curatedMaterials: CitedMaterial[] = [as4Textbook, qualifiedCarbon, qualifiedCarbonIM7Normalized, qualifiedT650, qualifiedBT250, qualifiedTC380, qualifiedEP2190, qualifiedMTM45HTS40, qualifiedNCT4708, qualified3960, qualifiedTC1225, qualifiedAS4PW, qualifiedT650PW, qualifiedTC250, handbookT650976, nasaT300, agp, chenX840PW, qualifiedGlass, handbookEA9396, ...adhesiveMaterials, nasaMetlbond329,
   baseline.find(m => m.id === "m55j")!, baseline.find(m => m.id === "nomex-aramid")!, aluminum,
   baseline.find(m => m.id === "divinycell-h45")!, baseline.find(m => m.id === "divinycell-h250")!, ...textbookMaterials.filter(m => m.id !== "as4-3501")];
 
@@ -320,7 +321,7 @@ export function materialDatasets(material: CitedMaterial): CitedMaterial[] {
  * two equal. */
 export const couponWorkspaceMaterialIds: ReadonlySet<string> = new Set([
   "7781-5245c", "7781-ea9396", "agp370-3501-6s", "as4-3501", "as4-8552", "as4-8552s-pw", "as4-apc2", "hts40-mtm45-1", "hts40-tc250",
-  "im6g-3501-6", "im7-8552", "im7-977-3", "im7-bt250e-6", "ims65-ep2190", "m10e-3783", "mr60h-nct4708", "t1100g-3960", "t1100gc-tc380",
+  "im6g-3501-6", "im7-8552", "im7-977-3", "im7-bt250e-6", "ims65-ep2190", "m10e-3783", "mr60h-nct4708", "t1100g-3960", "t1100gc-tc380", "t300-5208",
   "t650-5320-1", "t650-5320-1-pw", "t700gc-tc1225", "x840-z60-pw",
 ]);
 

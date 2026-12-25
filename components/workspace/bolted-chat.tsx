@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowUp, MessagesSquare } from "lucide-react";
-import { answeredAsk, asksOf, asksWhy, boltedEmpty, boltedNext, boltedTitle, BOLTED_EXAMPLES, BOLTED_START, keptBolted, sameBolted, type BoltedAsks, type BoltedCompared, type BoltedTable, type BoltedWorked } from "@/lib/bolted";
+import { answeredAsk, asksOf, asksWhy, boltedEmpty, boltedNext, boltedTitle, BOLTED_EXAMPLES, BOLTED_START, keptBolted, sameBolted, type BoltedAsks, type BoltedTable, type BoltedWorked, type BoltedWorkedOut } from "@/lib/bolted";
 import { takeHandoff } from "@/lib/handoff";
 import { keepUnits } from "@/lib/number-format";
 import { refusalLines } from "@/lib/plan-kinds";
@@ -10,7 +10,7 @@ import { notAnswered, unreadLines, type UnreadLine } from "@/lib/proposals";
 import { approveBoltedPlan, askBoltedPlan, assistantInfo, MAX_MESSAGE, noPlanner, StudioError, type AssistantInfo } from "@/lib/studio-api";
 import { customerText } from "@/lib/studio-copy";
 import { tabStorage } from "@/components/studio/project-context";
-import { BoltedAnswerCard, BoltedCompareCard } from "./bolted-answer-card";
+import { BoltedAnswerCard, BoltedExtraCard } from "./bolted-answer-card";
 import { KeptEntryView, useConversation, useKeptTalk, type KeptWordsEntry } from "./conversation";
 import { Doing, explained, NotInAnswer } from "./talk-parts";
 import { useNewest } from "./use-newest";
@@ -21,7 +21,7 @@ type Entry =
   /** values or words asked for, with the sentence the next message completes and what it is asked for */
   | { id: number; role: "ask"; ask: string; text: string; read: string[]; missing: string[] }
   /** an answer with what it was worked with; `before` is what the conversation held until then, for Undo */
-  | { id: number; role: "answer"; worked: BoltedWorked; asked: BoltedAsks[]; compared: BoltedCompared[]; read: string[]; before: BoltedTable | null; left: UnreadLine[] }
+  | { id: number; role: "answer"; worked: BoltedWorked; asked: BoltedAsks[]; compared: BoltedWorkedOut[]; read: string[]; before: BoltedTable | null; left: UnreadLine[] }
   | KeptWordsEntry;
 type NewEntry = Entry extends infer E ? E extends { id: number } ? Omit<E, "id"> : never : never;
 
@@ -84,7 +84,7 @@ export function BoltedChat({ apiBaseUrl, onTitle }: { apiBaseUrl: string; onTitl
     if (typed === undefined || typed === input) setInput("");
     add({ role: "user", text: message });
     const last = entries.at(-1);
-    if (asksWhy(message) && last?.role !== "ask") {
+    if (asksWhy(message, stands !== undefined) && last?.role !== "ask") {
       setDoing({ done: [], now: "Finding why" });
       const prose = await explained(apiBaseUrl, message, "repair");
       setDoing(null);
@@ -115,7 +115,7 @@ export function BoltedChat({ apiBaseUrl, onTitle }: { apiBaseUrl: string; onTitl
       const asked = plan.steps.filter((s) => s.tool === "answer").map((s) => asksOf((s.change as { asks?: unknown } | null)?.asks));
       const compared = Object.values(said.compared), changed = !sameBolted(table, said.bolted);
       setTable(said.bolted);
-      add({ role: "answer", worked: { table: said.bolted, report: said.report, engine_version: said.engine_version }, asked: asked.length ? [...new Set(asked)] : compared.length ? [] : ["whole"], compared, read: lines,
+      add({ role: "answer", worked: { table: said.bolted, report: said.report, engine_version: said.engine_version }, asked: asked.length ? [...new Set(asked)] : compared.some((c) => c.kind === "design") ? ["failure"] : compared.length ? [] : ["whole"], compared, read: lines,
         before: changed && !boltedEmpty(table) ? table : null, left: notAnswered(plan.unread) });
     } catch (error) {
       if (noPlanner(error)) add({ role: "said", title: "Not read", lines: [NOT_NOW], wrong: true });
@@ -151,9 +151,10 @@ export function BoltedChat({ apiBaseUrl, onTitle }: { apiBaseUrl: string; onTitl
                     <>{e.title ? <h4>{e.title}</h4> : null}{e.lines.map((line) => <p key={line} className={e.wrong ? "chat-problem" : undefined}>{keepUnits(line)}</p>)}<Unread lines={e.unread ?? []} /></>
                   ) : (
                     <>
+                      {e.compared.map((c, n) => c.kind === "design" ? <BoltedExtraCard key={n} out={c} worked={e.worked} old={sameBolted(e.worked.table, table) ? undefined : "The joint has changed since, so this is the design as it was."} /> : null)}
                       {e.asked.length ? <BoltedAnswerCard worked={e.worked} asked={e.asked} read={e.read} old={sameBolted(e.worked.table, table) ? undefined : "The joint has changed since, so this answer is for the values it had."}
                         actions={e.before && sameBolted(e.worked.table, table) && e === answers.at(-1) ? <button type="button" onClick={() => undo(e)} data-testid="bolted-undo">Undo this change</button> : null} /> : null}
-                      {e.compared.map((c, n) => <BoltedCompareCard key={n} compared={c} worked={e.worked} old={sameBolted(e.worked.table, table) ? undefined : "The joint has changed since, so this comparison is for the values it had."} />)}
+                      {e.compared.map((c, n) => c.kind === "design" ? null : <BoltedExtraCard key={n} out={c} worked={e.worked} old={sameBolted(e.worked.table, table) ? undefined : "The joint has changed since, so this comparison is for the values it had."} />)}
                       <NotInAnswer lines={e.left} />
                     </>
                   )}

@@ -13,7 +13,8 @@ units (ADR-0131).
     [cover]     optional: layup (lowest first) and overlap, how far the cover plies reach past the widest cut; and a material as
                 in [parent] when the cover plies are not of the patch's material, with a ply thickness of their own
     [adhesive]  shear_modulus, thickness, shear_strength (optional), poisson and peel_strength (optional, for the solve),
-                peel_energy and shear_energy (optional, to follow the bond until it lets go)
+                peel_energy and shear_energy (optional, to follow the bond until it lets go); `library`, the id of the library's
+                adhesive whose published values these are (ADR-0240), for the answers to name: the numbers beside it are what is worked
     [delamination] optional (ADR-0200): where the patch's plies may part from each other, `between = "plies"` (every two of
                 the patch's plies and cover plies that lie one on the other) or "groups" (only where one group lies on another,
                 a step's plies and the cover plies each one group), and the law between them: `peel_stiffness` and
@@ -243,7 +244,7 @@ def repair_from_dict(data: dict) -> tuple[Repair, float | None]:
     parent = _material_keys(data.get("parent"), "parent", {"layup"})
     damage = _keys(data.get("damage"), "damage", {"diameter"})
     steps = _keys(data.get("steps"), "steps", {"count", "length"}, {"plies"})
-    stated = _keys(data.get("adhesive"), "adhesive", {"shear_modulus", "thickness"}, {"shear_strength", "poisson", "peel_strength", "peel_energy", "shear_energy"})
+    stated = _keys(data.get("adhesive"), "adhesive", {"shear_modulus", "thickness"}, {"shear_strength", "poisson", "peel_strength", "peel_energy", "shear_energy", "library"})
     panel = _keys(data.get("panel", {}), "panel", set(), {"length", "width", "held", "gauge", "gauge_face"})
     if "gauge_face" in panel and "gauge" not in panel:
         raise RepairError("[panel]: gauge_face says which face a gauge reads, and no gauge length is stated")

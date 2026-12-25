@@ -165,7 +165,19 @@
      "notes": [
       "$x$ is measured along the bond from its middle. A positive shear stress hands load from the skin to the strap; with the other sign convention every shear stress changes its sign."
      ],
-     "assumed": "Each adherend only stretches along the load, evenly through its thickness, and the adhesive only shears, evenly through its thickness; both are linear elastic. Bending of the joint and peel are not in it."
+     "assumed": "Each adherend only stretches along the load, evenly through its thickness, and the adhesive only shears, evenly through its thickness; both are linear elastic. Bending of the joint and peel are not in it.",
+     "free_body": {
+      "load_out": {
+       "name": "The strap",
+       "load": "N_{s}"
+      },
+      "load_in": {
+       "name": "The skin",
+       "load": "N_{p}"
+      },
+      "shear": "\\tau_{a}",
+      "along": "x"
+     }
     },
     "question": "What is the shear stress along the bond?",
     "state": "planned",
@@ -356,7 +368,19 @@
          "\\lambda^2 = \\frac{G_{a}}{t_{a}}\\,\\left(\\frac{1}{E_{s}\\,t_{s}} + \\frac{1}{E_{p}\\,t_{p}}\\right)"
         ]
        }
-      ]
+      ],
+      "free_body": {
+       "along": "x",
+       "shear": "\\tau_{a}",
+       "load_in": {
+        "load": "N_{p}",
+        "name": "The skin"
+       },
+       "load_out": {
+        "load": "N_{s}",
+        "name": "The strap"
+       }
+      }
      },
      "question": "What is the shear stress along the bond?",
      "state": "done",

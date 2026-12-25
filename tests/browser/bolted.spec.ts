@@ -153,3 +153,30 @@ test("what a message asks and the answer leaves out is named under the answer, w
   await expect(page.getByTestId("not-answered")).toContainText("the stiffness matrix");
   await expect(page.getByTestId("not-answered")).toContainText("not worked out here yet");
 });
+
+test("a joint counted on half shows its stiffness matrix and movements, and what would lower the end bolts' load", async ({ page }) => {
+  await play(page, ["half"]);
+  await open(page);
+  await say(page, fixture("half").proposed.ask);
+  await expect(page.getByTestId("bolted-card-lead").nth(1)).toHaveText(/on half of the joint$/);
+  await expect(cards(page).getByRole("table", { name: /stiffness matrix over the points/ }).locator("tbody tr")).toHaveCount(5);
+  await expect(cards(page).getByRole("table", { name: "How far each point moves along the load" }).locator("tbody tr")).toHaveCount(5);
+  const improve = page.getByTestId("improve-card");
+  await expect(improve.getByTestId("improve-card-lead")).toHaveText(/helps most: the most loaded bolt carries/);
+  await expect(improve.getByTestId("improve-bars").locator("g[data-strong]")).toHaveCount(9);
+  await improve.getByTestId("improve-table").locator("summary").click();
+  await expect(improve.getByTestId("compare-table").locator("tr[data-own]")).toHaveCount(1);
+  expect(bannedIn(await page.getByTestId("bolted-assistant").innerText())).toEqual([]);
+});
+
+test("a patch left open is designed: the layout chosen leads, the best of each choice under it, then the load it fails at", async ({ page }) => {
+  await play(page, ["design"]);
+  await open(page);
+  await say(page, fixture("design").proposed.ask);
+  const design = page.getByTestId("bolted-design");
+  await expect(design.getByTestId("bolted-design-lead")).toHaveText(/^Use a [\d.]+\smm patch of .+ on each side of the hole: it fails at/);
+  await expect(design.getByTestId("compare-table").locator("tbody tr")).toHaveCount(4);
+  await expect(cards(page).getByTestId("bolted-card-lead")).toHaveText(/^The bolted patch fails at/);
+  await expect(page.getByTestId("bolted-drawing")).toBeVisible();
+  await expect(page.getByTestId("not-in-answer")).toHaveCount(0);
+});

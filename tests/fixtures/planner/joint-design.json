@@ -1,0 +1,4257 @@
+{
+ "design": {
+  "plan": {
+   "id": "5d1f2c3a-7777-4888-9999-000000000001",
+   "kind": "joint",
+   "project": null,
+   "ask": "Design a bonded patch for a carbon panel, 2.4 mm thick, E = 60 GPa, 500 MPa in tension, with a hole 40 mm long. The patch is wet layup glass at 0.25 mm a ply, either all 0°, 24 GPa and 380 MPa in tension, or half at 45°, 19 GPa and 260 MPa in tension. The paste is 0.2 mm thick, G = 800 MPa, 35 MPa in shear. The smallest ply must reach at least 15 thicknesses of the panel past the hole, each ply drop takes at least 8 mm, and the patch may be 300 mm long at most. It has to carry 150 N/mm. Give the number of plies, the steps and their lengths and the total size. Predict the failure load and state the failure mode.",
+   "state": "proposed",
+   "steps": [
+    {
+     "n": 1,
+     "role": "Setup",
+     "tool": "describe",
+     "line": "State the joint: the load-in adherend: “carbon panel”, 60 GPa (60000 MPa), tension strength 500 MPa; every step: load-in 2.4 mm; the load-out adherend: “patch”, plies 0.25 mm thick, 24 GPa (24000 MPa), tension strength 380 MPa; adhesive 1: 0.2 mm thick, shear modulus 800 MPa, shear strength 35 MPa; 9 steps; step 1: 8.8 mm long, load-out 0.25 mm (1 ply); step 2: 8.8 mm long, load-out 0.5 mm (2 plies); step 3: 8.8 mm long, load-out 0.75 mm (3 plies); step 4: 8.8 mm long, load-out 1 mm (4 plies); step 5: 8.8 mm long, load-out 1.25 mm (5 plies); step 6: 8.8 mm long, load-out 1.5 mm (6 plies); step 7: 8.8 mm long, load-out 1.75 mm (7 plies); step 8: 8.8 mm long, load-out 2 mm (8 plies); step 9: 36 mm long, load-out 2.25 mm (9 plies)",
+     "quote": "Design a bonded patch for a carbon panel, 2.4 mm thick",
+     "regions": [],
+     "change": {
+      "action": "describe",
+      "stated": [
+       {
+        "path": "adherends.load_in.name",
+        "value": "carbon panel",
+        "unit": null
+       },
+       {
+        "path": "adherends.load_in.modulus",
+        "value": 60.0,
+        "unit": "GPa"
+       },
+       {
+        "path": "adherends.load_in.tension_strength",
+        "value": 500.0,
+        "unit": "MPa"
+       },
+       {
+        "path": "steps.all.load_in_thickness",
+        "value": 2.4,
+        "unit": "mm"
+       },
+       {
+        "path": "adherends.load_out.name",
+        "value": "patch",
+        "unit": null
+       },
+       {
+        "path": "adherends.load_out.ply_thickness",
+        "value": 0.25,
+        "unit": "mm"
+       },
+       {
+        "path": "adhesives.1.thickness",
+        "value": 0.2,
+        "unit": "mm"
+       },
+       {
+        "path": "adhesives.1.shear_modulus",
+        "value": 800.0,
+        "unit": "MPa"
+       },
+       {
+        "path": "adhesives.1.shear_strength",
+        "value": 35.0,
+        "unit": "MPa"
+       },
+       {
+        "path": "adherends.load_out.modulus",
+        "value": 24.0,
+        "unit": "GPa"
+       },
+       {
+        "path": "adherends.load_out.tension_strength",
+        "value": 380.0,
+        "unit": "MPa"
+       },
+       {
+        "path": "steps.count",
+        "value": 9,
+        "unit": null
+       },
+       {
+        "path": "steps.1.length",
+        "value": 8.8,
+        "unit": null
+       },
+       {
+        "path": "steps.1.load_out_plies",
+        "value": 1,
+        "unit": null
+       },
+       {
+        "path": "steps.2.length",
+        "value": 8.8,
+        "unit": null
+       },
+       {
+        "path": "steps.2.load_out_plies",
+        "value": 2,
+        "unit": null
+       },
+       {
+        "path": "steps.3.length",
+        "value": 8.8,
+        "unit": null
+       },
+       {
+        "path": "steps.3.load_out_plies",
+        "value": 3,
+        "unit": null
+       },
+       {
+        "path": "steps.4.length",
+        "value": 8.8,
+        "unit": null
+       },
+       {
+        "path": "steps.4.load_out_plies",
+        "value": 4,
+        "unit": null
+       },
+       {
+        "path": "steps.5.length",
+        "value": 8.8,
+        "unit": null
+       },
+       {
+        "path": "steps.5.load_out_plies",
+        "value": 5,
+        "unit": null
+       },
+       {
+        "path": "steps.6.length",
+        "value": 8.8,
+        "unit": null
+       },
+       {
+        "path": "steps.6.load_out_plies",
+        "value": 6,
+        "unit": null
+       },
+       {
+        "path": "steps.7.length",
+        "value": 8.8,
+        "unit": null
+       },
+       {
+        "path": "steps.7.load_out_plies",
+        "value": 7,
+        "unit": null
+       },
+       {
+        "path": "steps.8.length",
+        "value": 8.8,
+        "unit": null
+       },
+       {
+        "path": "steps.8.load_out_plies",
+        "value": 8,
+        "unit": null
+       },
+       {
+        "path": "steps.9.length",
+        "value": 36.0,
+        "unit": null
+       },
+       {
+        "path": "steps.9.load_out_plies",
+        "value": 9,
+        "unit": null
+       }
+      ],
+      "whole": true
+     },
+     "question": null,
+     "state": "planned",
+     "note": null
+    },
+    {
+     "n": 2,
+     "role": "Solver",
+     "tool": "design",
+     "line": "Choose the plies and the lengths of the bond by working each one; choose from all 0°, half at 45°; over damage 40 mm long; at least 15 thicknesses past the damage; at least 8 mm for each ply dropped; no longer than 300 mm; to carry at least 150 N/mm",
+     "quote": "Give the number of plies",
+     "regions": [],
+     "change": {
+      "action": "design",
+      "found": {
+       "chosen": {
+        "name": "all 0°",
+        "plies": 9,
+        "lengths": [
+         8.8,
+         8.8,
+         8.8,
+         8.8,
+         8.8,
+         8.8,
+         8.8,
+         8.8,
+         36.0
+        ],
+        "overlap": 106.4,
+        "long": 252.8,
+        "load": 150.79471714487943,
+        "first": "the adhesive reaching its shear strength",
+        "fails": false,
+        "area": 410.40000000000003,
+        "chosen": true
+       },
+       "options": [
+        {
+         "name": "all 0°",
+         "plies": 7,
+         "lengths": [
+          8.8,
+          8.8,
+          8.8,
+          8.8,
+          8.8,
+          8.8,
+          36.0
+         ],
+         "overlap": 88.80000000000001,
+         "long": 217.60000000000002,
+         "load": 128.89553363340906,
+         "first": "the adhesive reaching its shear strength",
+         "fails": false,
+         "area": 288.4,
+         "chosen": false
+        },
+        {
+         "name": "all 0°",
+         "plies": 8,
+         "lengths": [
+          8.8,
+          8.8,
+          8.8,
+          8.8,
+          8.8,
+          8.8,
+          8.8,
+          36.0
+         ],
+         "overlap": 97.60000000000001,
+         "long": 235.20000000000002,
+         "load": 139.99997005440952,
+         "first": "the adhesive reaching its shear strength",
+         "fails": false,
+         "area": 347.2,
+         "chosen": false
+        },
+        {
+         "name": "all 0°",
+         "plies": 9,
+         "lengths": [
+          8.8,
+          8.8,
+          8.8,
+          8.8,
+          8.8,
+          8.8,
+          8.8,
+          8.8,
+          36.0
+         ],
+         "overlap": 106.4,
+         "long": 252.8,
+         "load": 150.79471714487943,
+         "first": "the adhesive reaching its shear strength",
+         "fails": false,
+         "area": 410.40000000000003,
+         "chosen": true
+        },
+        {
+         "name": "all 0°",
+         "plies": 10,
+         "lengths": [
+          8.8,
+          8.8,
+          8.8,
+          8.8,
+          8.8,
+          8.8,
+          8.8,
+          8.8,
+          8.8,
+          36.0
+         ],
+         "overlap": 115.2,
+         "long": 270.4,
+         "load": 161.3419444876888,
+         "first": "the adhesive reaching its shear strength",
+         "fails": false,
+         "area": 478.0,
+         "chosen": false
+        },
+        {
+         "name": "all 0°",
+         "plies": 11,
+         "lengths": [
+          8.8,
+          8.8,
+          8.8,
+          8.8,
+          8.8,
+          8.8,
+          8.8,
+          8.8,
+          8.8,
+          8.8,
+          36.0
+         ],
+         "overlap": 124.0,
+         "long": 288.0,
+         "load": 171.6872732448602,
+         "first": "the adhesive reaching its shear strength",
+         "fails": false,
+         "area": 550.0,
+         "chosen": false
+        },
+        {
+         "name": "half at 45°",
+         "plies": 11,
+         "lengths": [
+          8.8,
+          8.8,
+          8.8,
+          8.8,
+          8.8,
+          8.8,
+          8.8,
+          8.8,
+          8.8,
+          8.8,
+          36.0
+         ],
+         "overlap": 124.0,
+         "long": 288.0,
+         "load": 147.67421782521362,
+         "first": "the adhesive reaching its shear strength",
+         "fails": false,
+         "area": 550.0,
+         "chosen": false
+        }
+       ],
+       "worked": 112,
+       "steps": [
+        {
+         "length": 8.8,
+         "plies": 1,
+         "thickness": 0.25
+        },
+        {
+         "length": 8.8,
+         "plies": 2,
+         "thickness": 0.5
+        },
+        {
+         "length": 8.8,
+         "plies": 3,
+         "thickness": 0.75
+        },
+        {
+         "length": 8.8,
+         "plies": 4,
+         "thickness": 1.0
+        },
+        {
+         "length": 8.8,
+         "plies": 5,
+         "thickness": 1.25
+        },
+        {
+         "length": 8.8,
+         "plies": 6,
+         "thickness": 1.5
+        },
+        {
+         "length": 8.8,
+         "plies": 7,
+         "thickness": 1.75
+        },
+        {
+         "length": 8.8,
+         "plies": 8,
+         "thickness": 2.0
+        },
+        {
+         "length": 36.0,
+         "plies": 9,
+         "thickness": 2.25
+        }
+       ],
+       "need": {
+        "load": 150.0,
+        "met": true,
+        "any": true
+       },
+       "aim": "lightest",
+       "damage": 40.0,
+       "longest": 300.0,
+       "width": null,
+       "ledge": 36.0,
+       "drop": 8.0,
+       "units": {
+        "length": "mm",
+        "force": "N/mm"
+       },
+       "by_plies": [
+        {
+         "name": "all 0°",
+         "points": [
+          {
+           "plies": 1,
+           "load": 43.75
+          },
+          {
+           "plies": 2,
+           "load": 63.09714732061982
+          },
+          {
+           "plies": 3,
+           "load": 78.75
+          },
+          {
+           "plies": 4,
+           "load": 92.6012958872606
+          },
+          {
+           "plies": 5,
+           "load": 105.36395256443149
+          },
+          {
+           "plies": 6,
+           "load": 117.39356881872934
+          },
+          {
+           "plies": 7,
+           "load": 128.89554879819224
+          },
+          {
+           "plies": 8,
+           "load": 139.99999992577295
+          },
+          {
+           "plies": 9,
+           "load": 150.79476930417286
+          },
+          {
+           "plies": 10,
+           "load": 161.3419444876888
+          },
+          {
+           "plies": 11,
+           "load": 171.6872732448602
+          }
+         ]
+        },
+        {
+         "name": "half at 45°",
+         "points": [
+          {
+           "plies": 1,
+           "load": 38.76431327273765
+          },
+          {
+           "plies": 2,
+           "load": 55.68943287579591
+          },
+          {
+           "plies": 3,
+           "load": 69.25260176746069
+          },
+          {
+           "plies": 4,
+           "load": 81.15726545486307
+          },
+          {
+           "plies": 5,
+           "load": 92.04916940241016
+          },
+          {
+           "plies": 6,
+           "load": 102.25246405955166
+          },
+          {
+           "plies": 7,
+           "load": 111.95558133402548
+          },
+          {
+           "plies": 8,
+           "load": 121.27863349369657
+          },
+          {
+           "plies": 9,
+           "load": 130.303225814427
+          },
+          {
+           "plies": 10,
+           "load": 139.08744428831884
+          },
+          {
+           "plies": 11,
+           "load": 147.67421782521362
+          }
+         ]
+        }
+       ],
+       "by_transfer": [],
+       "most": 171.6872732448602,
+       "stiffness": 0.37500000000000006,
+       "ply_aside": false
+      }
+     },
+     "question": "Which patch should it be?",
+     "state": "planned",
+     "note": null
+    },
+    {
+     "n": 3,
+     "role": "Report",
+     "tool": "answer",
+     "line": "Answer: what load does it fail at, and how? (read as: the load the joint is expected to fail at, and what breaks first)",
+     "quote": "Predict the failure load and state the failure mode",
+     "regions": [],
+     "change": {
+      "asks": "breaks",
+      "form": "number"
+     },
+     "question": "What load does it fail at, and how?",
+     "state": "planned",
+     "note": null
+    }
+   ],
+   "done": [
+    "State the joint: the load-in adherend: “carbon panel”, 60 GPa (60000 MPa), tension strength 500 MPa; every step: load-in 2.4 mm; the load-out adherend: “patch”, plies 0.25 mm thick, 24 GPa (24000 MPa), tension strength 380 MPa; adhesive 1: 0.2 mm thick, shear modulus 800 MPa, shear strength 35 MPa; 9 steps; step 1: 8.8 mm long, load-out 0.25 mm (1 ply); step 2: 8.8 mm long, load-out 0.5 mm (2 plies); step 3: 8.8 mm long, load-out 0.75 mm (3 plies); step 4: 8.8 mm long, load-out 1 mm (4 plies); step 5: 8.8 mm long, load-out 1.25 mm (5 plies); step 6: 8.8 mm long, load-out 1.5 mm (6 plies); step 7: 8.8 mm long, load-out 1.75 mm (7 plies); step 8: 8.8 mm long, load-out 2 mm (8 plies); step 9: 36 mm long, load-out 2.25 mm (9 plies)"
+   ],
+   "base": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+   "question": null,
+   "unread": [],
+   "reason": null,
+   "writer": "anthropic",
+   "model": "claude-opus-5-5",
+   "job": null,
+   "version": null,
+   "requests_left": 29,
+   "created_at": "2026-11-26T09:00:00+00:00",
+   "approved_at": null,
+   "withheld": false,
+   "run_id": "5d1f2c3a-7777-4888-9999-000000000002",
+   "cases": [],
+   "case": null
+  },
+  "approved": {
+   "plan": {
+    "id": "5d1f2c3a-7777-4888-9999-000000000001",
+    "kind": "joint",
+    "project": null,
+    "ask": "Design a bonded patch for a carbon panel, 2.4 mm thick, E = 60 GPa, 500 MPa in tension, with a hole 40 mm long. The patch is wet layup glass at 0.25 mm a ply, either all 0°, 24 GPa and 380 MPa in tension, or half at 45°, 19 GPa and 260 MPa in tension. The paste is 0.2 mm thick, G = 800 MPa, 35 MPa in shear. The smallest ply must reach at least 15 thicknesses of the panel past the hole, each ply drop takes at least 8 mm, and the patch may be 300 mm long at most. It has to carry 150 N/mm. Give the number of plies, the steps and their lengths and the total size. Predict the failure load and state the failure mode.",
+    "state": "running",
+    "steps": [
+     {
+      "n": 1,
+      "role": "Setup",
+      "tool": "describe",
+      "line": "State the joint: the load-in adherend: “carbon panel”, 60 GPa (60000 MPa), tension strength 500 MPa; every step: load-in 2.4 mm; the load-out adherend: “patch”, plies 0.25 mm thick, 24 GPa (24000 MPa), tension strength 380 MPa; adhesive 1: 0.2 mm thick, shear modulus 800 MPa, shear strength 35 MPa; 9 steps; step 1: 8.8 mm long, load-out 0.25 mm (1 ply); step 2: 8.8 mm long, load-out 0.5 mm (2 plies); step 3: 8.8 mm long, load-out 0.75 mm (3 plies); step 4: 8.8 mm long, load-out 1 mm (4 plies); step 5: 8.8 mm long, load-out 1.25 mm (5 plies); step 6: 8.8 mm long, load-out 1.5 mm (6 plies); step 7: 8.8 mm long, load-out 1.75 mm (7 plies); step 8: 8.8 mm long, load-out 2 mm (8 plies); step 9: 36 mm long, load-out 2.25 mm (9 plies)",
+      "quote": "Design a bonded patch for a carbon panel, 2.4 mm thick",
+      "regions": [],
+      "change": {
+       "whole": true,
+       "action": "describe",
+       "stated": [
+        {
+         "path": "adherends.load_in.name",
+         "unit": null,
+         "value": "carbon panel"
+        },
+        {
+         "path": "adherends.load_in.modulus",
+         "unit": "GPa",
+         "value": 60.0
+        },
+        {
+         "path": "adherends.load_in.tension_strength",
+         "unit": "MPa",
+         "value": 500.0
+        },
+        {
+         "path": "steps.all.load_in_thickness",
+         "unit": "mm",
+         "value": 2.4
+        },
+        {
+         "path": "adherends.load_out.name",
+         "unit": null,
+         "value": "patch"
+        },
+        {
+         "path": "adherends.load_out.ply_thickness",
+         "unit": "mm",
+         "value": 0.25
+        },
+        {
+         "path": "adhesives.1.thickness",
+         "unit": "mm",
+         "value": 0.2
+        },
+        {
+         "path": "adhesives.1.shear_modulus",
+         "unit": "MPa",
+         "value": 800.0
+        },
+        {
+         "path": "adhesives.1.shear_strength",
+         "unit": "MPa",
+         "value": 35.0
+        },
+        {
+         "path": "adherends.load_out.modulus",
+         "unit": "GPa",
+         "value": 24.0
+        },
+        {
+         "path": "adherends.load_out.tension_strength",
+         "unit": "MPa",
+         "value": 380.0
+        },
+        {
+         "path": "steps.count",
+         "unit": null,
+         "value": 9
+        },
+        {
+         "path": "steps.1.length",
+         "unit": null,
+         "value": 8.8
+        },
+        {
+         "path": "steps.1.load_out_plies",
+         "unit": null,
+         "value": 1
+        },
+        {
+         "path": "steps.2.length",
+         "unit": null,
+         "value": 8.8
+        },
+        {
+         "path": "steps.2.load_out_plies",
+         "unit": null,
+         "value": 2
+        },
+        {
+         "path": "steps.3.length",
+         "unit": null,
+         "value": 8.8
+        },
+        {
+         "path": "steps.3.load_out_plies",
+         "unit": null,
+         "value": 3
+        },
+        {
+         "path": "steps.4.length",
+         "unit": null,
+         "value": 8.8
+        },
+        {
+         "path": "steps.4.load_out_plies",
+         "unit": null,
+         "value": 4
+        },
+        {
+         "path": "steps.5.length",
+         "unit": null,
+         "value": 8.8
+        },
+        {
+         "path": "steps.5.load_out_plies",
+         "unit": null,
+         "value": 5
+        },
+        {
+         "path": "steps.6.length",
+         "unit": null,
+         "value": 8.8
+        },
+        {
+         "path": "steps.6.load_out_plies",
+         "unit": null,
+         "value": 6
+        },
+        {
+         "path": "steps.7.length",
+         "unit": null,
+         "value": 8.8
+        },
+        {
+         "path": "steps.7.load_out_plies",
+         "unit": null,
+         "value": 7
+        },
+        {
+         "path": "steps.8.length",
+         "unit": null,
+         "value": 8.8
+        },
+        {
+         "path": "steps.8.load_out_plies",
+         "unit": null,
+         "value": 8
+        },
+        {
+         "path": "steps.9.length",
+         "unit": null,
+         "value": 36.0
+        },
+        {
+         "path": "steps.9.load_out_plies",
+         "unit": null,
+         "value": 9
+        }
+       ]
+      },
+      "question": null,
+      "state": "done",
+      "note": null
+     },
+     {
+      "n": 2,
+      "role": "Solver",
+      "tool": "design",
+      "line": "Choose the plies and the lengths of the bond by working each one; choose from all 0°, half at 45°; over damage 40 mm long; at least 15 thicknesses past the damage; at least 8 mm for each ply dropped; no longer than 300 mm; to carry at least 150 N/mm",
+      "quote": "Give the number of plies",
+      "regions": [],
+      "change": {
+       "found": {
+        "aim": "lightest",
+        "drop": 8.0,
+        "most": 171.6872732448602,
+        "need": {
+         "any": true,
+         "met": true,
+         "load": 150.0
+        },
+        "ledge": 36.0,
+        "steps": [
+         {
+          "plies": 1,
+          "length": 8.8,
+          "thickness": 0.25
+         },
+         {
+          "plies": 2,
+          "length": 8.8,
+          "thickness": 0.5
+         },
+         {
+          "plies": 3,
+          "length": 8.8,
+          "thickness": 0.75
+         },
+         {
+          "plies": 4,
+          "length": 8.8,
+          "thickness": 1.0
+         },
+         {
+          "plies": 5,
+          "length": 8.8,
+          "thickness": 1.25
+         },
+         {
+          "plies": 6,
+          "length": 8.8,
+          "thickness": 1.5
+         },
+         {
+          "plies": 7,
+          "length": 8.8,
+          "thickness": 1.75
+         },
+         {
+          "plies": 8,
+          "length": 8.8,
+          "thickness": 2.0
+         },
+         {
+          "plies": 9,
+          "length": 36.0,
+          "thickness": 2.25
+         }
+        ],
+        "units": {
+         "force": "N/mm",
+         "length": "mm"
+        },
+        "width": null,
+        "chosen": {
+         "area": 410.40000000000003,
+         "load": 150.79471714487943,
+         "long": 252.8,
+         "name": "all 0°",
+         "fails": false,
+         "first": "the adhesive reaching its shear strength",
+         "plies": 9,
+         "chosen": true,
+         "lengths": [
+          8.8,
+          8.8,
+          8.8,
+          8.8,
+          8.8,
+          8.8,
+          8.8,
+          8.8,
+          36.0
+         ],
+         "overlap": 106.4
+        },
+        "damage": 40.0,
+        "worked": 112,
+        "longest": 300.0,
+        "options": [
+         {
+          "area": 288.4,
+          "load": 128.89553363340906,
+          "long": 217.60000000000002,
+          "name": "all 0°",
+          "fails": false,
+          "first": "the adhesive reaching its shear strength",
+          "plies": 7,
+          "chosen": false,
+          "lengths": [
+           8.8,
+           8.8,
+           8.8,
+           8.8,
+           8.8,
+           8.8,
+           36.0
+          ],
+          "overlap": 88.80000000000001
+         },
+         {
+          "area": 347.2,
+          "load": 139.99997005440952,
+          "long": 235.20000000000002,
+          "name": "all 0°",
+          "fails": false,
+          "first": "the adhesive reaching its shear strength",
+          "plies": 8,
+          "chosen": false,
+          "lengths": [
+           8.8,
+           8.8,
+           8.8,
+           8.8,
+           8.8,
+           8.8,
+           8.8,
+           36.0
+          ],
+          "overlap": 97.60000000000001
+         },
+         {
+          "area": 410.40000000000003,
+          "load": 150.79471714487943,
+          "long": 252.8,
+          "name": "all 0°",
+          "fails": false,
+          "first": "the adhesive reaching its shear strength",
+          "plies": 9,
+          "chosen": true,
+          "lengths": [
+           8.8,
+           8.8,
+           8.8,
+           8.8,
+           8.8,
+           8.8,
+           8.8,
+           8.8,
+           36.0
+          ],
+          "overlap": 106.4
+         },
+         {
+          "area": 478.0,
+          "load": 161.3419444876888,
+          "long": 270.4,
+          "name": "all 0°",
+          "fails": false,
+          "first": "the adhesive reaching its shear strength",
+          "plies": 10,
+          "chosen": false,
+          "lengths": [
+           8.8,
+           8.8,
+           8.8,
+           8.8,
+           8.8,
+           8.8,
+           8.8,
+           8.8,
+           8.8,
+           36.0
+          ],
+          "overlap": 115.2
+         },
+         {
+          "area": 550.0,
+          "load": 171.6872732448602,
+          "long": 288.0,
+          "name": "all 0°",
+          "fails": false,
+          "first": "the adhesive reaching its shear strength",
+          "plies": 11,
+          "chosen": false,
+          "lengths": [
+           8.8,
+           8.8,
+           8.8,
+           8.8,
+           8.8,
+           8.8,
+           8.8,
+           8.8,
+           8.8,
+           8.8,
+           36.0
+          ],
+          "overlap": 124.0
+         },
+         {
+          "area": 550.0,
+          "load": 147.67421782521362,
+          "long": 288.0,
+          "name": "half at 45°",
+          "fails": false,
+          "first": "the adhesive reaching its shear strength",
+          "plies": 11,
+          "chosen": false,
+          "lengths": [
+           8.8,
+           8.8,
+           8.8,
+           8.8,
+           8.8,
+           8.8,
+           8.8,
+           8.8,
+           8.8,
+           8.8,
+           36.0
+          ],
+          "overlap": 124.0
+         }
+        ],
+        "by_plies": [
+         {
+          "name": "all 0°",
+          "points": [
+           {
+            "load": 43.75,
+            "plies": 1
+           },
+           {
+            "load": 63.09714732061982,
+            "plies": 2
+           },
+           {
+            "load": 78.75,
+            "plies": 3
+           },
+           {
+            "load": 92.6012958872606,
+            "plies": 4
+           },
+           {
+            "load": 105.36395256443149,
+            "plies": 5
+           },
+           {
+            "load": 117.39356881872934,
+            "plies": 6
+           },
+           {
+            "load": 128.89554879819224,
+            "plies": 7
+           },
+           {
+            "load": 139.99999992577295,
+            "plies": 8
+           },
+           {
+            "load": 150.79476930417286,
+            "plies": 9
+           },
+           {
+            "load": 161.3419444876888,
+            "plies": 10
+           },
+           {
+            "load": 171.6872732448602,
+            "plies": 11
+           }
+          ]
+         },
+         {
+          "name": "half at 45°",
+          "points": [
+           {
+            "load": 38.76431327273765,
+            "plies": 1
+           },
+           {
+            "load": 55.68943287579591,
+            "plies": 2
+           },
+           {
+            "load": 69.25260176746069,
+            "plies": 3
+           },
+           {
+            "load": 81.15726545486307,
+            "plies": 4
+           },
+           {
+            "load": 92.04916940241016,
+            "plies": 5
+           },
+           {
+            "load": 102.25246405955166,
+            "plies": 6
+           },
+           {
+            "load": 111.95558133402548,
+            "plies": 7
+           },
+           {
+            "load": 121.27863349369657,
+            "plies": 8
+           },
+           {
+            "load": 130.303225814427,
+            "plies": 9
+           },
+           {
+            "load": 139.08744428831884,
+            "plies": 10
+           },
+           {
+            "load": 147.67421782521362,
+            "plies": 11
+           }
+          ]
+         }
+        ],
+        "ply_aside": false,
+        "stiffness": 0.37500000000000006,
+        "by_transfer": []
+       },
+       "action": "design"
+      },
+      "question": "Which patch should it be?",
+      "state": "done",
+      "note": null
+     },
+     {
+      "n": 3,
+      "role": "Report",
+      "tool": "answer",
+      "line": "Answer: what load does it fail at, and how? (read as: the load the joint is expected to fail at, and what breaks first)",
+      "quote": "Predict the failure load and state the failure mode",
+      "regions": [],
+      "change": {
+       "asks": "breaks",
+       "form": "number"
+      },
+      "question": "What load does it fail at, and how?",
+      "state": "planned",
+      "note": null
+     }
+    ],
+    "done": [
+     "State the joint: the load-in adherend: “carbon panel”, 60 GPa (60000 MPa), tension strength 500 MPa; every step: load-in 2.4 mm; the load-out adherend: “patch”, plies 0.25 mm thick, 24 GPa (24000 MPa), tension strength 380 MPa; adhesive 1: 0.2 mm thick, shear modulus 800 MPa, shear strength 35 MPa; 9 steps; step 1: 8.8 mm long, load-out 0.25 mm (1 ply); step 2: 8.8 mm long, load-out 0.5 mm (2 plies); step 3: 8.8 mm long, load-out 0.75 mm (3 plies); step 4: 8.8 mm long, load-out 1 mm (4 plies); step 5: 8.8 mm long, load-out 1.25 mm (5 plies); step 6: 8.8 mm long, load-out 1.5 mm (6 plies); step 7: 8.8 mm long, load-out 1.75 mm (7 plies); step 8: 8.8 mm long, load-out 2 mm (8 plies); step 9: 36 mm long, load-out 2.25 mm (9 plies)"
+    ],
+    "base": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+    "question": null,
+    "unread": [],
+    "reason": null,
+    "writer": "anthropic",
+    "model": "claude-opus-5-5",
+    "job": null,
+    "version": null,
+    "requests_left": 29,
+    "created_at": "2026-11-26T09:00:00+00:00",
+    "approved_at": "2026-11-26T09:00:00+00:00",
+    "withheld": false,
+    "run_id": null,
+    "cases": [],
+    "case": null
+   },
+   "joint": {
+    "units": "mm-MPa",
+    "adherends": {
+     "load_in": {
+      "name": "carbon panel",
+      "modulus": 60000.0,
+      "tension_strength": 500.0
+     },
+     "load_out": {
+      "name": "patch",
+      "modulus": 24000.0,
+      "tension_strength": 380.0
+     }
+    },
+    "steps": [
+     {
+      "load_in_thickness": 2.4,
+      "length": 8.8,
+      "load_out_thickness": 0.25
+     },
+     {
+      "load_in_thickness": 2.4,
+      "length": 8.8,
+      "load_out_thickness": 0.5
+     },
+     {
+      "load_in_thickness": 2.4,
+      "length": 8.8,
+      "load_out_thickness": 0.75
+     },
+     {
+      "load_in_thickness": 2.4,
+      "length": 8.8,
+      "load_out_thickness": 1.0
+     },
+     {
+      "load_in_thickness": 2.4,
+      "length": 8.8,
+      "load_out_thickness": 1.25
+     },
+     {
+      "load_in_thickness": 2.4,
+      "length": 8.8,
+      "load_out_thickness": 1.5
+     },
+     {
+      "load_in_thickness": 2.4,
+      "length": 8.8,
+      "load_out_thickness": 1.75
+     },
+     {
+      "load_in_thickness": 2.4,
+      "length": 8.8,
+      "load_out_thickness": 2.0
+     },
+     {
+      "load_in_thickness": 2.4,
+      "length": 36.0,
+      "load_out_thickness": 2.25
+     }
+    ],
+    "adhesives": [
+     {
+      "thickness": 0.2,
+      "shear_modulus": 800.0,
+      "shear_strength": 35.0
+     }
+    ]
+   },
+   "report": {
+    "units": {
+     "force": "N/mm",
+     "stress": "MPa",
+     "length": "mm",
+     "modulus": "MPa"
+    },
+    "adherends": {
+     "load_in": "carbon panel",
+     "load_out": "patch"
+    },
+    "length": 106.4,
+    "divisions": 1,
+    "axis": {
+     "from": "load_in",
+     "offset": 0.0
+    },
+    "width": null,
+    "total": null,
+    "adhesives": [
+     {
+      "name": null,
+      "at_load": null,
+      "elastic_limit_load": 150.79471714487943,
+      "elastic_limit_total": null,
+      "reserve": null,
+      "at_limit": {
+       "load": 150.79471714487943,
+       "peak_shear": {
+        "value": 35.0,
+        "step": 9,
+        "end": "end",
+        "x": 106.4,
+        "at": 106.4
+       },
+       "stations": [
+        {
+         "x": 0.0,
+         "at": 0.0,
+         "step": 1,
+         "fraction": 0.0,
+         "shear": 5.029041163453421
+        },
+        {
+         "x": 8.8,
+         "at": 8.8,
+         "step": 1,
+         "fraction": 1.0,
+         "shear": 1.9550935385067336
+        },
+        {
+         "x": 17.6,
+         "at": 17.6,
+         "step": 2,
+         "fraction": 1.0,
+         "shear": 1.4312349233131954
+        },
+        {
+         "x": 26.4,
+         "at": 26.4,
+         "step": 3,
+         "fraction": 1.0,
+         "shear": 1.1590763081792776
+        },
+        {
+         "x": 35.2,
+         "at": 35.2,
+         "step": 4,
+         "fraction": 1.0,
+         "shear": 0.9843746196965992
+        },
+        {
+         "x": 44.0,
+         "at": 44.0,
+         "step": 5,
+         "fraction": 1.0,
+         "shear": 0.8595367586934146
+        },
+        {
+         "x": 52.800000000000004,
+         "at": 52.8,
+         "step": 6,
+         "fraction": 1.0,
+         "shear": 0.7642363954644795
+        },
+        {
+         "x": 61.60000000000001,
+         "at": 61.6,
+         "step": 7,
+         "fraction": 1.0,
+         "shear": 0.6866662435065936
+        },
+        {
+         "x": 70.4,
+         "at": 70.4,
+         "step": 8,
+         "fraction": 1.0,
+         "shear": 0.5933372727216901
+        },
+        {
+         "x": 106.4,
+         "at": 106.4,
+         "step": 9,
+         "fraction": 1.0,
+         "shear": 35.0
+        }
+       ],
+       "boundaries": [
+        {
+         "x": 0.0,
+         "at": 0.0,
+         "load_in_force": 150.79471714487943,
+         "load_out_force": 0.0
+        },
+        {
+         "x": 8.8,
+         "at": 8.8,
+         "load_in_force": 142.4247004574229,
+         "load_out_force": 8.370016687456555
+        },
+        {
+         "x": 17.6,
+         "at": 17.6,
+         "load_in_force": 136.84615141122816,
+         "load_out_force": 13.948565733651245
+        },
+        {
+         "x": 26.4,
+         "at": 26.4,
+         "load_in_force": 131.791194633684,
+         "load_out_force": 19.00352251119542
+        },
+        {
+         "x": 35.2,
+         "at": 35.2,
+         "load_in_force": 127.1269217044787,
+         "load_out_force": 23.667795440400724
+        },
+        {
+         "x": 44.0,
+         "at": 44.0,
+         "load_in_force": 122.79408727564267,
+         "load_out_force": 28.000629869236764
+        },
+        {
+         "x": 52.800000000000004,
+         "at": 52.8,
+         "load_in_force": 118.75318374776741,
+         "load_out_force": 32.041533397112005
+        },
+        {
+         "x": 61.60000000000001,
+         "at": 61.6,
+         "load_in_force": 114.97773853518176,
+         "load_out_force": 35.81697860969768
+        },
+        {
+         "x": 70.4,
+         "at": 70.4,
+         "load_in_force": 111.5258006985184,
+         "load_out_force": 39.26891644636103
+        },
+        {
+         "x": 106.4,
+         "at": 106.4,
+         "load_in_force": 0.0,
+         "load_out_force": 150.79471714487943
+        }
+       ],
+       "step_loads": [
+        {
+         "step": 1,
+         "load": 8.370016687456555,
+         "average_shear": 0.9511382599382449,
+         "transfer_length": 1.2
+        },
+        {
+         "step": 2,
+         "load": 5.57854904619469,
+         "average_shear": 0.6339260279766692,
+         "transfer_length": 1.6641005886756872
+        },
+        {
+         "step": 3,
+         "load": 5.054956777544177,
+         "average_shear": 0.5744269065391111,
+         "transfer_length": 2.0
+        },
+        {
+         "step": 4,
+         "load": 4.664272929205303,
+         "average_shear": 0.5300310146824209,
+         "transfer_length": 2.2677868380553634
+        },
+        {
+         "step": 5,
+         "load": 4.33283442883604,
+         "average_shear": 0.4923675487313681,
+         "transfer_length": 2.4913643956121994
+        },
+        {
+         "step": 6,
+         "load": 4.040903527875239,
+         "average_shear": 0.4591935827130953,
+         "transfer_length": 2.6832815729997477
+        },
+        {
+         "step": 7,
+         "load": 3.775445212585672,
+         "average_shear": 0.4290278650665536,
+         "transfer_length": 2.851145779868949
+        },
+        {
+         "step": 8,
+         "load": 3.4519378366633626,
+         "average_shear": 0.39226566325720025,
+         "transfer_length": 3.0
+        },
+        {
+         "step": 9,
+         "load": 111.52580069851838,
+         "average_shear": 3.0979389082921767,
+         "transfer_length": 3.1333978072025612
+        }
+       ],
+       "places": [],
+       "curve": [
+        {
+         "x": 0.0,
+         "shear": 5.029041163453421,
+         "load_in_force": 150.79471714487943,
+         "load_out_force": 0.0
+        },
+        {
+         "x": 0.36666666666666664,
+         "shear": 3.7057564381362367,
+         "load_in_force": 149.20568164122264,
+         "load_out_force": 1.5890355036567865
+        },
+        {
+         "x": 0.7333333333333333,
+         "shear": 2.7311569645497484,
+         "load_in_force": 148.03467752671736,
+         "load_out_force": 2.7600396181620517
+        },
+        {
+         "x": 1.1,
+         "shear": 2.0135398829790234,
+         "load_in_force": 147.17152166567723,
+         "load_out_force": 3.6231954792022125
+        },
+        {
+         "x": 1.4666666666666666,
+         "shear": 1.4853825440241535,
+         "load_in_force": 146.53499724752274,
+         "load_out_force": 4.259719897356692
+        },
+        {
+         "x": 1.8333333333333335,
+         "shear": 1.0969891088567432,
+         "load_in_force": 146.06521186413642,
+         "load_out_force": 4.729505280743001
+        },
+        {
+         "x": 2.2,
+         "shear": 0.8118145252121074,
+         "load_in_force": 145.71796206140573,
+         "load_out_force": 5.076755083473689
+        },
+        {
+         "x": 2.566666666666667,
+         "shear": 0.6030258986069419,
+         "load_in_force": 145.46057410944584,
+         "load_out_force": 5.334143035433575
+        },
+        {
+         "x": 2.933333333333333,
+         "shear": 0.45097770833807327,
+         "load_in_force": 145.26882963764342,
+         "load_out_force": 5.525887507236004
+        },
+        {
+         "x": 3.3000000000000003,
+         "shear": 0.3413633040942458,
+         "load_in_force": 145.12468685870493,
+         "load_out_force": 5.6700302861744865
+        },
+        {
+         "x": 3.666666666666667,
+         "shear": 0.2638687521954874,
+         "load_in_force": 145.0145829651447,
+         "load_out_force": 5.780134179734715
+        },
+        {
+         "x": 4.033333333333334,
+         "shear": 0.21120236799180303,
+         "load_in_force": 144.92815796582906,
+         "load_out_force": 5.866559179050352
+        },
+        {
+         "x": 4.4,
+         "shear": 0.17840862034120494,
+         "load_in_force": 144.8572798846972,
+         "load_out_force": 5.937437260182225
+        },
+        {
+         "x": 4.766666666666667,
+         "shear": 0.16240185147162084,
+         "load_in_force": 144.79527959981021,
+         "load_out_force": 5.999437545069197
+        },
+        {
+         "x": 5.133333333333334,
+         "shear": 0.16167593859115637,
+         "load_in_force": 144.73632332654034,
+         "load_out_force": 6.0583938183390735
+        },
+        {
+         "x": 5.5,
+         "shear": 0.1761625784749006,
+         "load_in_force": 144.67486370004332,
+         "load_out_force": 6.11985344483609
+        },
+        {
+         "x": 5.866666666666666,
+         "shear": 0.20722486061859377,
+         "load_in_force": 144.60511780778995,
+         "load_out_force": 6.189599337089476
+        },
+        {
+         "x": 6.233333333333333,
+         "shear": 0.25778552423875356,
+         "load_in_force": 144.52052305874014,
+         "load_out_force": 6.274194086139295
+        },
+        {
+         "x": 6.6000000000000005,
+         "shear": 0.33260196718825497,
+         "load_in_force": 144.4131196903299,
+         "load_out_force": 6.38159745454953
+        },
+        {
+         "x": 6.966666666666667,
+         "shear": 0.4387138831649817,
+         "load_in_force": 144.27280181158233,
+         "load_out_force": 6.521915333297112
+        },
+        {
+         "x": 7.333333333333334,
+         "shear": 0.5861056466823823,
+         "load_in_force": 144.08636651084083,
+         "load_out_force": 6.708350634038591
+        },
+        {
+         "x": 7.700000000000001,
+         "shear": 0.7886457715035848,
+         "load_in_force": 143.83627155594428,
+         "load_out_force": 6.958445588935135
+        },
+        {
+         "x": 8.066666666666668,
+         "shear": 1.0653918388776062,
+         "load_in_force": 143.49898479529006,
+         "load_out_force": 7.295732349589386
+        },
+        {
+         "x": 8.433333333333334,
+         "shear": 1.4423836800180487,
+         "load_in_force": 143.0427699501972,
+         "load_out_force": 7.7519471946822245
+        },
+        {
+         "x": 8.8,
+         "shear": 1.9550935385067336,
+         "load_in_force": 142.4247004574229,
+         "load_out_force": 8.370016687456555
+        },
+        {
+         "x": 9.166666666666666,
+         "shear": 1.5716567193423792,
+         "load_in_force": 141.78073282370562,
+         "load_out_force": 9.0139843211738
+        },
+        {
+         "x": 9.533333333333335,
+         "shear": 1.2648320689068362,
+         "load_in_force": 141.26280361423892,
+         "load_out_force": 9.531913530640518
+        },
+        {
+         "x": 9.9,
+         "shear": 1.01966307564129,
+         "load_in_force": 140.84566578906995,
+         "load_out_force": 9.94905135580946
+        },
+        {
+         "x": 10.266666666666667,
+         "shear": 0.8241987021162763,
+         "load_in_force": 140.5089854972683,
+         "load_out_force": 10.285731647611119
+        },
+        {
+         "x": 10.633333333333335,
+         "shear": 0.6689108183141689,
+         "load_in_force": 140.23635088056633,
+         "load_out_force": 10.558366264313094
+        },
+        {
+         "x": 11.0,
+         "shear": 0.5462297422497289,
+         "load_in_force": 140.01447205892916,
+         "load_out_force": 10.780245085950272
+        },
+        {
+         "x": 11.366666666666667,
+         "shear": 0.4501752473355541,
+         "load_in_force": 139.83253330045335,
+         "load_out_force": 10.962183844426075
+        },
+        {
+         "x": 11.733333333333333,
+         "shear": 0.3760650495327961,
+         "load_in_force": 139.6816657963901,
+         "load_out_force": 11.113051348489334
+        },
+        {
+         "x": 12.100000000000001,
+         "shear": 0.3202865641664976,
+         "load_in_force": 139.55451534112007,
+         "load_out_force": 11.240201803759337
+        },
+        {
+         "x": 12.466666666666667,
+         "shear": 0.2801208064356342,
+         "load_in_force": 139.44488384315605,
+         "load_out_force": 11.349833301723372
+        },
+        {
+         "x": 12.833333333333336,
+         "shear": 0.2536098514508029,
+         "load_in_force": 139.34742719222461,
+         "load_out_force": 11.447289952654787
+        },
+        {
+         "x": 13.2,
+         "shear": 0.23946139299050961,
+         "load_in_force": 139.25739475462,
+         "load_out_force": 11.53732239025941
+        },
+        {
+         "x": 13.566666666666668,
+         "shear": 0.23698574858562932,
+         "load_in_force": 139.17039779823807,
+         "load_out_force": 11.624319346641357
+        },
+        {
+         "x": 13.933333333333334,
+         "shear": 0.24606224017426412,
+         "load_in_force": 139.0821955589099,
+         "load_out_force": 11.712521585969556
+        },
+        {
+         "x": 14.3,
+         "shear": 0.2671333115143265,
+         "load_in_force": 138.9884885195981,
+         "load_out_force": 11.80622862528134
+        },
+        {
+         "x": 14.666666666666668,
+         "shear": 0.30122609560053093,
+         "load_in_force": 138.88470882561887,
+         "load_out_force": 11.910008319260552
+        },
+        {
+         "x": 15.033333333333333,
+         "shear": 0.35000248341371476,
+         "load_in_force": 138.76579761944444,
+         "load_out_force": 12.02891952543499
+        },
+        {
+         "x": 15.4,
+         "shear": 0.4158401346598019,
+         "load_in_force": 138.62595844102148,
+         "load_out_force": 12.16875870385796
+        },
+        {
+         "x": 15.766666666666667,
+         "shear": 0.5019483794577029,
+         "load_in_force": 138.45837467282757,
+         "load_out_force": 12.336342472051848
+        },
+        {
+         "x": 16.133333333333333,
+         "shear": 0.61252466073386,
+         "load_in_force": 138.25487725620823,
+         "load_out_force": 12.539839888671171
+        },
+        {
+         "x": 16.5,
+         "shear": 0.7529591432833416,
+         "load_in_force": 138.0055464814546,
+         "load_out_force": 12.789170663424828
+        },
+        {
+         "x": 16.866666666666667,
+         "shear": 0.930097463395557,
+         "load_in_force": 137.69822844043284,
+         "load_out_force": 13.096488704446587
+        },
+        {
+         "x": 17.233333333333338,
+         "shear": 1.1525744270696507,
+         "load_in_force": 137.31794257070692,
+         "load_out_force": 13.47677457417252
+        },
+        {
+         "x": 17.6,
+         "shear": 1.4312349233131954,
+         "load_in_force": 136.84615141122816,
+         "load_out_force": 13.948565733651245
+        },
+        {
+         "x": 17.96666666666667,
+         "shear": 1.1966579528955734,
+         "load_in_force": 136.36571596147851,
+         "load_out_force": 14.42900118340093
+        },
+        {
+         "x": 18.333333333333332,
+         "shear": 1.0024147682382425,
+         "load_in_force": 135.96367807729564,
+         "load_out_force": 14.83103906758379
+        },
+        {
+         "x": 18.7,
+         "shear": 0.8419583330921147,
+         "load_in_force": 135.6264869275094,
+         "load_out_force": 15.168230217370017
+        },
+        {
+         "x": 19.06666666666667,
+         "shear": 0.7098804057258052,
+         "load_in_force": 135.34277736340474,
+         "load_out_force": 15.451939781474692
+        },
+        {
+         "x": 19.433333333333334,
+         "shear": 0.6017292521971573,
+         "load_in_force": 135.10298685230543,
+         "load_out_force": 15.691730292573968
+        },
+        {
+         "x": 19.8,
+         "shear": 0.513859599063082,
+         "load_in_force": 134.8990331689787,
+         "load_out_force": 15.895683975900733
+        },
+        {
+         "x": 20.166666666666664,
+         "shear": 0.4433097681299351,
+         "load_in_force": 134.7240419813328,
+         "load_out_force": 16.070675163546642
+        },
+        {
+         "x": 20.533333333333335,
+         "shear": 0.38770185202711316,
+         "load_in_force": 134.5721151485871,
+         "load_out_force": 16.222601996292333
+        },
+        {
+         "x": 20.900000000000002,
+         "shear": 0.3451615659857393,
+         "load_in_force": 134.43813192232025,
+         "load_out_force": 16.356585222559175
+        },
+        {
+         "x": 21.26666666666667,
+         "shear": 0.3142550743978838,
+         "load_in_force": 134.31757634980687,
+         "load_out_force": 16.477140795072533
+        },
+        {
+         "x": 21.633333333333333,
+         "shear": 0.2939406628728214,
+         "load_in_force": 134.20638506221033,
+         "load_out_force": 16.588332082669098
+        },
+        {
+         "x": 22.0,
+         "shear": 0.28353362687964134,
+         "load_in_force": 134.10081031727768,
+         "load_out_force": 16.693906827601765
+        },
+        {
+         "x": 22.366666666666667,
+         "shear": 0.28268319353530463,
+         "load_in_force": 133.99729368034215,
+         "load_out_force": 16.797423464537264
+        },
+        {
+         "x": 22.733333333333334,
+         "shear": 0.291360698678736,
+         "load_in_force": 133.89234608600574,
+         "load_out_force": 16.902371058873676
+        },
+        {
+         "x": 23.1,
+         "shear": 0.30985862073498766,
+         "load_in_force": 133.7824302379376,
+         "load_out_force": 17.012286906941828
+        },
+        {
+         "x": 23.466666666666665,
+         "shear": 0.33880043880552035,
+         "load_in_force": 133.66384138303187,
+         "load_out_force": 17.130875761847566
+        },
+        {
+         "x": 23.833333333333336,
+         "shear": 0.3791616472550735,
+         "load_in_force": 133.53258244137464,
+         "load_out_force": 17.2621347035048
+        },
+        {
+         "x": 24.200000000000003,
+         "shear": 0.43230263509931505,
+         "load_in_force": 133.38422928323098,
+         "load_out_force": 17.410487861648434
+        },
+        {
+         "x": 24.566666666666666,
+         "shear": 0.5000145384048319,
+         "load_in_force": 133.21378161216458,
+         "load_out_force": 17.580935532714854
+        },
+        {
+         "x": 24.933333333333334,
+         "shear": 0.5845796111730607,
+         "load_in_force": 133.01549442825163,
+         "load_out_force": 17.779222716627803
+        },
+        {
+         "x": 25.300000000000004,
+         "shear": 0.6888481495304618,
+         "load_in_force": 132.78268439079685,
+         "load_out_force": 18.012032754082586
+        },
+        {
+         "x": 25.66666666666667,
+         "shear": 0.8163345619823819,
+         "load_in_force": 132.50750455393668,
+         "load_out_force": 18.28721259094275
+        },
+        {
+         "x": 26.033333333333335,
+         "shear": 0.9713358238129782,
+         "load_in_force": 132.1806798825129,
+         "load_out_force": 18.614037262366516
+        },
+        {
+         "x": 26.4,
+         "shear": 1.1590763081792776,
+         "load_in_force": 131.791194633684,
+         "load_out_force": 19.003522511195424
+        },
+        {
+         "x": 26.766666666666666,
+         "shear": 0.9924786565198399,
+         "load_in_force": 131.39759996198214,
+         "load_out_force": 19.397117182897286
+        },
+        {
+         "x": 27.133333333333333,
+         "shear": 0.8518829285667406,
+         "load_in_force": 131.0602017060732,
+         "load_out_force": 19.734515438806227
+        },
+        {
+         "x": 27.5,
+         "shear": 0.7336056603304427,
+         "load_in_force": 130.7701603774189,
+         "load_out_force": 20.02455676746051
+        },
+        {
+         "x": 27.866666666666667,
+         "shear": 0.6345481085939814,
+         "load_in_force": 130.5198771904436,
+         "load_out_force": 20.274839954435834
+        },
+        {
+         "x": 28.23333333333333,
+         "shear": 0.5521150670162741,
+         "load_in_force": 130.30279498213926,
+         "load_out_force": 20.491922162740153
+        },
+        {
+         "x": 28.6,
+         "shear": 0.48414687438556253,
+         "load_in_force": 130.11322642111475,
+         "load_out_force": 20.681490723764686
+        },
+        {
+         "x": 28.96666666666667,
+         "shear": 0.4288628337088871,
+         "load_in_force": 129.94620500534148,
+         "load_out_force": 20.848512139537952
+        },
+        {
+         "x": 29.333333333333332,
+         "shear": 0.38481455977573464,
+         "load_in_force": 129.79735494489015,
+         "load_out_force": 20.99736219998928
+        },
+        {
+         "x": 29.7,
+         "shear": 0.35084803294983224,
+         "load_in_force": 129.66277652071884,
+         "load_out_force": 21.131940624160592
+        },
+        {
+         "x": 30.066666666666663,
+         "shear": 0.326073365037319,
+         "load_in_force": 129.53894391603055,
+         "load_out_force": 21.25577322884888
+        },
+        {
+         "x": 30.433333333333334,
+         "shear": 0.30984148512802506,
+         "load_in_force": 129.42261284348638,
+         "load_out_force": 21.372104301393048
+        },
+        {
+         "x": 30.8,
+         "shear": 0.30172713460279615,
+         "load_in_force": 129.31073554820205,
+         "load_out_force": 21.483981596677378
+        },
+        {
+         "x": 31.166666666666664,
+         "shear": 0.3015177257934769,
+         "load_in_force": 129.2003809596932,
+         "load_out_force": 21.59433618518622
+        },
+        {
+         "x": 31.533333333333328,
+         "shear": 0.30920777240386593,
+         "load_in_force": 129.0886579008326,
+         "load_out_force": 21.70605924404683
+        },
+        {
+         "x": 31.9,
+         "shear": 0.32499874577437726,
+         "load_in_force": 128.9726393419721,
+         "load_out_force": 21.822077802907337
+        },
+        {
+         "x": 32.266666666666666,
+         "shear": 0.3493043532246914,
+         "load_in_force": 128.84928571576566,
+         "load_out_force": 21.945431429113775
+        },
+        {
+         "x": 32.63333333333333,
+         "shear": 0.3827613767615623,
+         "load_in_force": 128.71536528361978,
+         "load_out_force": 22.079351861259653
+        },
+        {
+         "x": 33.0,
+         "shear": 0.42624635611481887,
+         "load_in_force": 128.5673694674542,
+         "load_out_force": 22.227347677425232
+        },
+        {
+         "x": 33.36666666666667,
+         "shear": 0.48089855318000646,
+         "load_in_force": 128.40142092855186,
+         "load_out_force": 22.393296216327585
+        },
+        {
+         "x": 33.733333333333334,
+         "shear": 0.5481497995125318,
+         "load_in_force": 128.21317198525793,
+         "load_out_force": 22.581545159621495
+        },
+        {
+         "x": 34.099999999999994,
+         "shear": 0.62976200884707,
+         "load_in_force": 127.99769070817614,
+         "load_out_force": 22.79702643670329
+        },
+        {
+         "x": 34.46666666666667,
+         "shear": 0.7278733374318003,
+         "load_in_force": 127.74933170867263,
+         "load_out_force": 23.0453854362068
+        },
+        {
+         "x": 34.833333333333336,
+         "shear": 0.8450542015309204,
+         "load_in_force": 127.4615882354793,
+         "load_out_force": 23.333128909400124
+        },
+        {
+         "x": 35.2,
+         "shear": 0.9843746196965992,
+         "load_in_force": 127.1269217044787,
+         "load_out_force": 23.667795440400724
+        },
+        {
+         "x": 35.56666666666667,
+         "shear": 0.8568381635883444,
+         "load_in_force": 126.7899740125396,
+         "load_out_force": 24.004743132339826
+        },
+        {
+         "x": 35.93333333333334,
+         "shear": 0.7478947701602161,
+         "load_in_force": 126.49630287191209,
+         "load_out_force": 24.298414272967335
+        },
+        {
+         "x": 36.3,
+         "shear": 0.6551804091569436,
+         "load_in_force": 126.23953573039546,
+         "load_out_force": 24.555181414483965
+        },
+        {
+         "x": 36.666666666666664,
+         "shear": 0.5766832141622803,
+         "load_in_force": 126.01410083855173,
+         "load_out_force": 24.78061630632771
+        },
+        {
+         "x": 37.03333333333333,
+         "shear": 0.5106998258619799,
+         "load_in_force": 125.81510634485925,
+         "load_out_force": 24.97961080002018
+        },
+        {
+         "x": 37.4,
+         "shear": 0.45579842979369745,
+         "load_in_force": 125.63823414439292,
+         "load_out_force": 25.156483000486507
+        },
+        {
+         "x": 37.76666666666667,
+         "shear": 0.41078768651703135,
+         "load_in_force": 125.47964617758747,
+         "load_out_force": 25.315070967291962
+        },
+        {
+         "x": 38.13333333333334,
+         "shear": 0.37469088000019624,
+         "load_in_force": 125.33590114580281,
+         "load_out_force": 25.45881599907662
+        },
+        {
+         "x": 38.5,
+         "shear": 0.3467247232531386,
+         "load_in_force": 125.20387983645072,
+         "load_out_force": 25.5908373084287
+        },
+        {
+         "x": 38.86666666666667,
+         "shear": 0.32628236129738436,
+         "load_in_force": 125.08071743726654,
+         "load_out_force": 25.713999707612885
+        },
+        {
+         "x": 39.233333333333334,
+         "shear": 0.312920202643519,
+         "load_in_force": 124.96374137097115,
+         "load_out_force": 25.830975773908268
+        },
+        {
+         "x": 39.6,
+         "shear": 0.30634829352436604,
+         "load_in_force": 124.85041330135931,
+         "load_out_force": 25.944303843520125
+        },
+        {
+         "x": 39.96666666666667,
+         "shear": 0.30642402600837754,
+         "load_in_force": 124.73827405236801,
+         "load_out_force": 26.056443092511415
+        },
+        {
+         "x": 40.33333333333333,
+         "shear": 0.31314904346168987,
+         "load_in_force": 124.62489024489027,
+         "load_out_force": 26.169826899989165
+        },
+        {
+         "x": 40.699999999999996,
+         "shear": 0.32666927620854364,
+         "load_in_force": 124.50780149337257,
+         "load_out_force": 26.286915651506852
+        },
+        {
+         "x": 41.06666666666667,
+         "shear": 0.3472781081638889,
+         "load_in_force": 124.38446701638314,
+         "load_out_force": 26.41025012849628
+        },
+        {
+         "x": 41.43333333333334,
+         "shear": 0.3754227431528977,
+         "load_in_force": 124.25221050261989,
+         "load_out_force": 26.542506642259532
+        },
+        {
+         "x": 41.800000000000004,
+         "shear": 0.4117139090640997,
+         "load_in_force": 124.10816203597173,
+         "load_out_force": 26.686555108907697
+        },
+        {
+         "x": 42.16666666666667,
+         "shear": 0.4569391104125787,
+         "load_in_force": 123.94919581942918,
+         "load_out_force": 26.845521325450246
+        },
+        {
+         "x": 42.53333333333334,
+         "shear": 0.5120797168888164,
+         "load_in_force": 123.77186234647652,
+         "load_out_force": 27.022854798402903
+        },
+        {
+         "x": 42.9,
+         "shear": 0.5783322587082035,
+         "load_in_force": 123.57231354811077,
+         "load_out_force": 27.222403596768658
+        },
+        {
+         "x": 43.266666666666666,
+         "shear": 0.6571343908622107,
+         "load_in_force": 123.34621929120594,
+         "load_out_force": 27.44849785367348
+        },
+        {
+         "x": 43.63333333333333,
+         "shear": 0.7501960896856118,
+         "load_in_force": 123.08867341626905,
+         "load_out_force": 27.70604372861039
+        },
+        {
+         "x": 44.0,
+         "shear": 0.8595367586934146,
+         "load_in_force": 122.79408727564267,
+         "load_out_force": 28.000629869236764
+        },
+        {
+         "x": 44.366666666666674,
+         "shear": 0.757317745807323,
+         "load_in_force": 122.49812434557943,
+         "load_out_force": 28.296592799299994
+        },
+        {
+         "x": 44.73333333333334,
+         "shear": 0.6692620241545102,
+         "load_in_force": 122.23699093653642,
+         "load_out_force": 28.557726208343006
+        },
+        {
+         "x": 45.1,
+         "shear": 0.5937227832153087,
+         "load_in_force": 122.00580335399637,
+         "load_out_force": 28.788913790883054
+        },
+        {
+         "x": 45.46666666666667,
+         "shear": 0.529287294613967,
+         "load_in_force": 121.80023794770923,
+         "load_out_force": 28.994479197170193
+        },
+        {
+         "x": 45.833333333333336,
+         "shear": 0.4747504913942804,
+         "load_in_force": 121.61645025115767,
+         "load_out_force": 29.178266893721748
+        },
+        {
+         "x": 46.2,
+         "shear": 0.4290924309612044,
+         "load_in_force": 121.45100308267554,
+         "load_out_force": 29.343714062203887
+        },
+        {
+         "x": 46.56666666666667,
+         "shear": 0.3914592202023162,
+         "load_in_force": 121.30080226357242,
+         "load_out_force": 29.493914881307003
+        },
+        {
+         "x": 46.93333333333334,
+         "shear": 0.36114704605239684,
+         "load_in_force": 121.16303875107043,
+         "load_out_force": 29.631678393808997
+        },
+        {
+         "x": 47.300000000000004,
+         "shear": 0.33758901284212367,
+         "load_in_force": 121.03513610382815,
+         "load_out_force": 29.759581041051284
+        },
+        {
+         "x": 47.66666666666667,
+         "shear": 0.32034454026410647,
+         "load_in_force": 120.91470229755664,
+         "load_out_force": 29.88001484732277
+        },
+        {
+         "x": 48.03333333333334,
+         "shear": 0.30909112367793595,
+         "load_in_force": 120.79948498958738,
+         "load_out_force": 29.99523215529205
+        },
+        {
+         "x": 48.400000000000006,
+         "shear": 0.3036183026561871,
+         "load_in_force": 120.68732939575354,
+         "load_out_force": 30.107387749125895
+        },
+        {
+         "x": 48.76666666666667,
+         "shear": 0.30382372497163723,
+         "load_in_force": 120.57613799180231,
+         "load_out_force": 30.218579153077105
+        },
+        {
+         "x": 49.13333333333333,
+         "shear": 0.30971123241473125,
+         "load_in_force": 120.46383128567705,
+         "load_out_force": 30.33088585920238
+        },
+        {
+         "x": 49.5,
+         "shear": 0.32139093264241514,
+         "load_in_force": 120.34830892703584,
+         "load_out_force": 30.446408217843576
+        },
+        {
+         "x": 49.86666666666667,
+         "shear": 0.3390812584020501,
+         "load_in_force": 120.22741042668058,
+         "load_out_force": 30.56730671819884
+        },
+        {
+         "x": 50.233333333333334,
+         "shear": 0.3631130526418343,
+         "load_in_force": 120.09887475127395,
+         "load_out_force": 30.69584239360548
+        },
+        {
+         "x": 50.60000000000001,
+         "shear": 0.39393575590711355,
+         "load_in_force": 119.96029803768882,
+         "load_out_force": 30.834419107190612
+        },
+        {
+         "x": 50.966666666666676,
+         "shear": 0.4321258117387398,
+         "load_in_force": 119.8090886361672,
+         "load_out_force": 30.98562850871223
+        },
+        {
+         "x": 51.33333333333334,
+         "shear": 0.47839744727050626,
+         "load_in_force": 119.64241864150969,
+         "load_out_force": 31.152298503369735
+        },
+        {
+         "x": 51.7,
+         "shear": 0.5336160306434666,
+         "load_in_force": 119.45717100583613,
+         "load_out_force": 31.337546139043287
+        },
+        {
+         "x": 52.06666666666667,
+         "shear": 0.5988142550463518,
+         "load_in_force": 119.2498812438247,
+         "load_out_force": 31.544835901054736
+        },
+        {
+         "x": 52.43333333333334,
+         "shear": 0.6752114520546109,
+         "load_in_force": 119.01667264020583,
+         "load_out_force": 31.778044504673595
+        },
+        {
+         "x": 52.800000000000004,
+         "shear": 0.7642363954644795,
+         "load_in_force": 118.75318374776741,
+         "load_out_force": 32.041533397112005
+        },
+        {
+         "x": 53.16666666666667,
+         "shear": 0.6797024324582687,
+         "load_in_force": 118.48882587577012,
+         "load_out_force": 32.30589126910932
+        },
+        {
+         "x": 53.53333333333334,
+         "shear": 0.606425434425195,
+         "load_in_force": 118.25336020407343,
+         "load_out_force": 32.541356940806004
+        },
+        {
+         "x": 53.900000000000006,
+         "shear": 0.5431918164775128,
+         "load_in_force": 118.04288704261876,
+         "load_out_force": 32.75183010226067
+        },
+        {
+         "x": 54.26666666666667,
+         "shear": 0.4889543282474586,
+         "load_in_force": 117.85392061749516,
+         "load_out_force": 32.940796527384265
+        },
+        {
+         "x": 54.63333333333334,
+         "shear": 0.4428147097375971,
+         "load_in_force": 117.6833313409196,
+         "load_out_force": 33.111385803959834
+        },
+        {
+         "x": 55.00000000000001,
+         "shear": 0.404008814691219,
+         "load_in_force": 117.52829398023215,
+         "load_out_force": 33.266423164647286
+        },
+        {
+         "x": 55.366666666666674,
+         "shear": 0.3718939551018851,
+         "load_in_force": 117.38624086750133,
+         "load_out_force": 33.40847627737811
+        },
+        {
+         "x": 55.73333333333334,
+         "shear": 0.34593825726685346,
+         "load_in_force": 117.25481937481528,
+         "load_out_force": 33.539897770064144
+        },
+        {
+         "x": 56.1,
+         "shear": 0.32571185310351997,
+         "load_in_force": 117.1318529509816,
+         "load_out_force": 33.662864193897825
+        },
+        {
+         "x": 56.46666666666667,
+         "shear": 0.3108797608429127,
+         "load_in_force": 117.01530507434038,
+         "load_out_force": 33.77941207053905
+        },
+        {
+         "x": 56.833333333333336,
+         "shear": 0.30119633719308125,
+         "load_in_force": 116.90324552469174,
+         "load_out_force": 33.891471620187694
+        },
+        {
+         "x": 57.20000000000001,
+         "shear": 0.296501209091284,
+         "load_in_force": 116.79381841574623,
+         "load_out_force": 34.000898729133205
+        },
+        {
+         "x": 57.56666666666668,
+         "shear": 0.2967166176682534,
+         "load_in_force": 116.68521145866437,
+         "load_out_force": 34.10950568621505
+        },
+        {
+         "x": 57.93333333333334,
+         "shear": 0.30184613043631575,
+         "load_in_force": 116.57562594764005,
+         "load_out_force": 34.21909119723938
+        },
+        {
+         "x": 58.300000000000004,
+         "shear": 0.31197470037312947,
+         "load_in_force": 116.46324697044066,
+         "load_out_force": 34.33147017443875
+        },
+        {
+         "x": 58.66666666666667,
+         "shear": 0.32727007287956744,
+         "load_in_force": 116.34621335054308,
+         "load_out_force": 34.44850379433634
+        },
+        {
+         "x": 59.03333333333334,
+         "shear": 0.3479855639132219,
+         "load_in_force": 116.22258682305817,
+         "load_out_force": 34.57213032182126
+        },
+        {
+         "x": 59.400000000000006,
+         "shear": 0.3744642553078945,
+         "load_in_force": 116.0903199339484,
+         "load_out_force": 34.70439721093103
+        },
+        {
+         "x": 59.76666666666667,
+         "shear": 0.40714467676030297,
+         "load_in_force": 115.9472221308975,
+         "load_out_force": 34.84749501398193
+        },
+        {
+         "x": 60.13333333333334,
+         "shear": 0.44656806858684084,
+         "load_in_force": 115.7909234842425,
+         "load_out_force": 35.00379366063694
+        },
+        {
+         "x": 60.50000000000001,
+         "shear": 0.4933873455333161,
+         "load_in_force": 115.61883543712858,
+         "load_out_force": 35.17588170775083
+        },
+        {
+         "x": 60.866666666666674,
+         "shear": 0.5483779100927697,
+         "load_in_force": 115.42810793484634,
+         "load_out_force": 35.366609210033076
+        },
+        {
+         "x": 61.23333333333334,
+         "shear": 0.6124504944172992,
+         "load_in_force": 115.21558222334389,
+         "load_out_force": 35.57913492153554
+        },
+        {
+         "x": 61.60000000000001,
+         "shear": 0.6866662435065936,
+         "load_in_force": 114.97773853518176,
+         "load_out_force": 35.81697860969768
+        },
+        {
+         "x": 61.966666666666676,
+         "shear": 0.6149485467108258,
+         "load_in_force": 114.73940577309526,
+         "load_out_force": 36.05531137178416
+        },
+        {
+         "x": 62.33333333333334,
+         "shear": 0.5524285596057159,
+         "load_in_force": 114.52565266254673,
+         "load_out_force": 36.26906448233269
+        },
+        {
+         "x": 62.7,
+         "shear": 0.49817117844261377,
+         "load_in_force": 114.33328212458244,
+         "load_out_force": 36.46143502029698
+        },
+        {
+         "x": 63.06666666666667,
+         "shear": 0.4513648822525165,
+         "load_in_force": 114.15941689675388,
+         "load_out_force": 36.635300248125546
+        },
+        {
+         "x": 63.43333333333334,
+         "shear": 0.4113095950268638,
+         "load_in_force": 114.00145649825751,
+         "load_out_force": 36.79326064662192
+        },
+        {
+         "x": 63.80000000000001,
+         "shear": 0.37740621476688146,
+         "load_in_force": 113.8570383348637,
+         "load_out_force": 36.937678810015726
+        },
+        {
+         "x": 64.16666666666667,
+         "shear": 0.3491476527887583,
+         "load_in_force": 113.72400236188568,
+         "load_out_force": 37.07071478299375
+        },
+        {
+         "x": 64.53333333333335,
+         "shear": 0.32611124926064267,
+         "load_in_force": 113.60035877665719,
+         "load_out_force": 37.19435836822224
+        },
+        {
+         "x": 64.9,
+         "shear": 0.3079524515315823,
+         "load_in_force": 113.48425825729896,
+         "load_out_force": 37.31045888758047
+        },
+        {
+         "x": 65.26666666666668,
+         "shear": 0.2943996606999508,
+         "load_in_force": 113.37396430263915,
+         "load_out_force": 37.420752842240276
+        },
+        {
+         "x": 65.63333333333335,
+         "shear": 0.28525016934212033,
+         "load_in_force": 113.26782725957912,
+         "load_out_force": 37.526889885300314
+        },
+        {
+         "x": 66.0,
+         "shear": 0.28036712964248633,
+         "load_in_force": 113.16425964943511,
+         "load_out_force": 37.63045749544431
+        },
+        {
+         "x": 66.36666666666667,
+         "shear": 0.27967750657754087,
+         "load_in_force": 113.06171242421516,
+         "load_out_force": 37.733004720664255
+        },
+        {
+         "x": 66.73333333333333,
+         "shear": 0.28317098554001935,
+         "load_in_force": 112.95865179769896,
+         "load_out_force": 37.83606534718048
+        },
+        {
+         "x": 67.10000000000001,
+         "shear": 0.29089981806458914,
+         "load_in_force": 112.85353630478615,
+         "load_out_force": 37.94118084009328
+        },
+        {
+         "x": 67.46666666666667,
+         "shear": 0.3029796033476206,
+         "load_in_force": 112.74479374599282,
+         "load_out_force": 38.04992339888661
+        },
+        {
+         "x": 67.83333333333334,
+         "shear": 0.3195910172501319,
+         "load_in_force": 112.63079767225723,
+         "load_out_force": 38.1639194726222
+        },
+        {
+         "x": 68.2,
+         "shear": 0.3409825146443943,
+         "load_in_force": 112.50984305834157,
+         "load_out_force": 38.28487408653785
+        },
+        {
+         "x": 68.56666666666668,
+         "shear": 0.36747404552286395,
+         "load_in_force": 112.38012080097944,
+         "load_out_force": 38.41459634389999
+        },
+        {
+         "x": 68.93333333333335,
+         "shear": 0.3994618404508205,
+         "load_in_force": 112.23969066034095,
+         "load_out_force": 38.555026484538466
+        },
+        {
+         "x": 69.30000000000001,
+         "shear": 0.4374243369381431,
+         "load_in_force": 112.08645224010468,
+         "load_out_force": 38.708264904774765
+        },
+        {
+         "x": 69.66666666666669,
+         "shear": 0.4819293353702296,
+         "load_in_force": 111.9181135720883,
+         "load_out_force": 38.876603572791126
+        },
+        {
+         "x": 70.03333333333333,
+         "shear": 0.5336424915284484,
+         "load_in_force": 111.73215683556293,
+         "load_out_force": 39.062560309316495
+        },
+        {
+         "x": 70.4,
+         "shear": 0.5933372727216901,
+         "load_in_force": 111.5258006985184,
+         "load_out_force": 39.26891644636103
+        },
+        {
+         "x": 71.9,
+         "shear": 0.36797629792553027,
+         "load_in_force": 110.81827595045203,
+         "load_out_force": 39.97644119442739
+        },
+        {
+         "x": 73.4,
+         "shear": 0.2285660057705125,
+         "load_in_force": 110.37922208080857,
+         "load_out_force": 40.41549506407086
+        },
+        {
+         "x": 74.9,
+         "shear": 0.1425434028098437,
+         "load_in_force": 110.10608634359632,
+         "load_out_force": 40.688630801283104
+        },
+        {
+         "x": 76.4,
+         "shear": 0.08981561488636076,
+         "load_in_force": 109.93507059964323,
+         "load_out_force": 40.85964654523621
+        },
+        {
+         "x": 77.9,
+         "shear": 0.05806666025957885,
+         "load_in_force": 109.82622955894546,
+         "load_out_force": 40.96848758593396
+        },
+        {
+         "x": 79.39999999999999,
+         "shear": 0.03988072345796168,
+         "load_in_force": 109.754140492376,
+         "load_out_force": 41.04057665250342
+        },
+        {
+         "x": 80.89999999999999,
+         "shear": 0.03100999370842574,
+         "load_in_force": 109.70196507497333,
+         "load_out_force": 41.092752069906105
+        },
+        {
+         "x": 82.4,
+         "shear": 0.029382475391155082,
+         "load_in_force": 109.65751634587028,
+         "load_out_force": 41.13720079900916
+        },
+        {
+         "x": 83.9,
+         "shear": 0.03461801817807432,
+         "load_in_force": 109.61041211841386,
+         "load_out_force": 41.18430502646555
+        },
+        {
+         "x": 85.4,
+         "shear": 0.04793952278064067,
+         "load_in_force": 109.54964994345731,
+         "load_out_force": 41.24506720142211
+        },
+        {
+         "x": 86.9,
+         "shear": 0.07245858204016693,
+         "load_in_force": 109.4610371937968,
+         "load_out_force": 41.33367995108263
+        },
+        {
+         "x": 88.4,
+         "shear": 0.1139022764587278,
+         "load_in_force": 109.32387599740375,
+         "load_out_force": 41.47084114747568
+        },
+        {
+         "x": 89.9,
+         "shear": 0.18195088665909137,
+         "load_in_force": 109.1061286971564,
+         "load_out_force": 41.68858844772303
+        },
+        {
+         "x": 91.4,
+         "shear": 0.2924989812112311,
+         "load_in_force": 108.75693460119763,
+         "load_out_force": 42.0377825436818
+        },
+        {
+         "x": 92.9,
+         "shear": 0.4713680172171407,
+         "load_in_force": 108.1947301112981,
+         "load_out_force": 42.59998703358134
+        },
+        {
+         "x": 94.4,
+         "shear": 0.760337630579302,
+         "load_in_force": 107.28819736822828,
+         "load_out_force": 43.50651977665114
+        },
+        {
+         "x": 95.9,
+         "shear": 1.2269043847205363,
+         "load_in_force": 105.82559146194193,
+         "load_out_force": 44.9691256829375
+        },
+        {
+         "x": 97.4,
+         "shear": 1.9800473938994991,
+         "load_in_force": 103.46528175810471,
+         "load_out_force": 47.32943538677471
+        },
+        {
+         "x": 98.9,
+         "shear": 3.1956833031019403,
+         "load_in_force": 99.65595494813401,
+         "load_out_force": 51.13876219674542
+        },
+        {
+         "x": 100.4,
+         "shear": 5.157756314245424,
+         "load_in_force": 93.50784111596178,
+         "load_out_force": 57.28687602891763
+        },
+        {
+         "x": 101.90000000000002,
+         "shear": 8.32456093067235,
+         "load_in_force": 83.5848842334968,
+         "load_out_force": 67.20983291138263
+        },
+        {
+         "x": 103.4,
+         "shear": 13.435788866516143,
+         "load_in_force": 67.56931295874044,
+         "load_out_force": 83.22540418613899
+        },
+        {
+         "x": 104.9,
+         "shear": 21.685303782824878,
+         "load_in_force": 41.72026329661044,
+         "load_out_force": 109.07445384826899
+        },
+        {
+         "x": 106.4,
+         "shear": 35.0,
+         "load_in_force": 0.0,
+         "load_out_force": 150.79471714487943
+        }
+       ]
+      },
+      "equations": {
+       "load": 150.79471714487943,
+       "constants": [
+        {
+         "step": 1,
+         "lambda": 0.8333333333333334,
+         "long_load": 6.031788685795177
+        },
+        {
+         "step": 2,
+         "lambda": 0.6009252125773316,
+         "long_load": 11.599593626529188
+        },
+        {
+         "step": 3,
+         "lambda": 0.5,
+         "long_load": 16.75496857165327
+        },
+        {
+         "step": 4,
+         "lambda": 0.44095855184409843,
+         "long_load": 21.54210244926849
+        },
+        {
+         "step": 5,
+         "lambda": 0.40138648595974313,
+         "long_load": 25.999089162910245
+        },
+        {
+         "step": 6,
+         "lambda": 0.3726779962499649,
+         "long_load": 30.15894342897588
+        },
+        {
+         "step": 7,
+         "lambda": 0.35073618720610084,
+         "long_load": 34.05042000045665
+        },
+        {
+         "step": 8,
+         "lambda": 0.3333333333333333,
+         "long_load": 37.69867928621986
+        },
+        {
+         "step": 9,
+         "lambda": 0.3191423692521127,
+         "long_load": 41.12583194860349
+        }
+       ],
+       "rows": [
+        {
+         "after_step": 1,
+         "x": 8.8,
+         "at": 8.8,
+         "terms": [
+          {
+           "number": 2,
+           "times": 1.4342899222247587
+          },
+          {
+           "number": 3,
+           "times": -0.006070866296977386
+          }
+         ],
+         "value": 11.920350706068398
+        },
+        {
+         "after_step": 2,
+         "x": 17.6,
+         "at": 17.6,
+         "terms": [
+          {
+           "number": 2,
+           "times": -0.006070866296977386
+          },
+          {
+           "number": 3,
+           "times": 1.1011066331549701
+          },
+          {
+           "number": 4,
+           "times": -0.012279190783254876
+          }
+         ],
+         "value": 15.07469712163964
+        },
+        {
+         "after_step": 3,
+         "x": 26.4,
+         "at": 26.4,
+         "terms": [
+          {
+           "number": 3,
+           "times": -0.012279190783254876
+          },
+          {
+           "number": 4,
+           "times": 0.9414852399181501
+          },
+          {
+           "number": 5,
+           "times": -0.01821215056738103
+          }
+         ],
+         "value": 17.28921739678796
+        },
+        {
+         "after_step": 4,
+         "x": 35.2,
+         "at": 35.2,
+         "terms": [
+          {
+           "number": 4,
+           "times": -0.01821215056738103
+          },
+          {
+           "number": 5,
+           "times": 0.8434079330881291
+          },
+          {
+           "number": 6,
+           "times": -0.023493557727245814
+          }
+         ],
+         "value": 18.957677005624358
+        },
+        {
+         "after_step": 5,
+         "x": 44.0,
+         "at": 44.0,
+         "terms": [
+          {
+           "number": 5,
+           "times": -0.023493557727245814
+          },
+          {
+           "number": 6,
+           "times": 0.7758091987318896
+          },
+          {
+           "number": 7,
+           "times": -0.028098429884435804
+          }
+         ],
+         "value": 20.266788724836527
+        },
+        {
+         "after_step": 6,
+         "x": 52.800000000000004,
+         "at": 52.8,
+         "terms": [
+          {
+           "number": 6,
+           "times": -0.028098429884435804
+          },
+          {
+           "number": 7,
+           "times": 0.7259376060687163
+          },
+          {
+           "number": 8,
+           "times": -0.03209789041928926
+          }
+         ],
+         "value": 21.323730859405416
+        },
+        {
+         "after_step": 7,
+         "x": 61.60000000000001,
+         "at": 61.6,
+         "terms": [
+          {
+           "number": 7,
+           "times": -0.03209789041928926
+          },
+          {
+           "number": 8,
+           "times": 0.6874287518473098
+          },
+          {
+           "number": 9,
+           "times": -0.035580337031799164
+          }
+         ],
+         "value": 22.195953990724682
+        },
+        {
+         "after_step": 8,
+         "x": 70.4,
+         "at": 70.4,
+         "terms": [
+          {
+           "number": 8,
+           "times": -0.035580337031799164
+          },
+          {
+           "number": 9,
+           "times": 0.6543692648605764
+          }
+         ],
+         "value": 24.421991816482894
+        }
+       ],
+       "loads": [
+        0.0,
+        8.370016687456555,
+        13.948565733651245,
+        19.00352251119542,
+        23.66779544040072,
+        28.00062986923676,
+        32.041533397112005,
+        35.816978609697685,
+        39.26891644636105,
+        150.79471714487943
+       ]
+      },
+      "breaks": {
+       "direction": "tension",
+       "load": null,
+       "first": null,
+       "missing": [
+        "plastic_strain"
+       ],
+       "adherends": {
+        "load_in": {
+         "checked": true,
+         "strength": 500.0,
+         "whole": 1200.0,
+         "load": 1199.9999999999998,
+         "total": null,
+         "reserve": null,
+         "stress": 499.99999999999994,
+         "step": 1,
+         "end": "start",
+         "x": 0.0,
+         "at": 0.0,
+         "past_limit": true
+        },
+        "load_out": {
+         "checked": true,
+         "strength": 380.0,
+         "whole": 855.0000000000001,
+         "load": 855.0000000000001,
+         "total": null,
+         "reserve": null,
+         "stress": 380.0,
+         "step": 9,
+         "end": "end",
+         "x": 106.4,
+         "at": 106.4,
+         "past_limit": true
+        }
+       }
+      },
+      "above_lowest": null
+     }
+    ]
+   },
+   "run_id": "5d1f2c3a-7777-4888-9999-000000000003"
+  }
+ },
+ "improve": {
+  "plan": {
+   "id": "5d1f2c3a-7777-4888-9999-000000000004",
+   "kind": "joint",
+   "project": null,
+   "ask": "Two aluminium plates, 70 GPa and 3 mm thick, are lapped over 25 mm with 0.2 mm of a paste, G = 900 MPa, 30 MPa in shear. (a) What load does it fail at? (b) How could I raise it? Explain. Demonstrate with some numbers.",
+   "state": "proposed",
+   "steps": [
+    {
+     "n": 1,
+     "role": "Setup",
+     "tool": "describe",
+     "line": "State the joint: the load-in adherend: 70 GPa (70000 MPa); the load-out adherend: 70 GPa (70000 MPa); step 1: 25 mm long, load-in 3 mm, load-out 3 mm; adhesive 1: 0.2 mm thick, shear modulus 900 MPa, shear strength 30 MPa",
+     "quote": "Two aluminium plates, 70 GPa and 3 mm thick, are lapped over 25 mm with 0.2 mm of a paste, G = 900 MPa, 30 MPa in shear.",
+     "regions": [],
+     "change": {
+      "action": "describe",
+      "stated": [
+       {
+        "path": "adherends.load_in.modulus",
+        "value": 70.0,
+        "unit": "GPa"
+       },
+       {
+        "path": "adherends.load_out.modulus",
+        "value": 70.0,
+        "unit": "GPa"
+       },
+       {
+        "path": "steps.1.length",
+        "value": 25.0,
+        "unit": "mm"
+       },
+       {
+        "path": "steps.1.load_in_thickness",
+        "value": 3.0,
+        "unit": "mm"
+       },
+       {
+        "path": "steps.1.load_out_thickness",
+        "value": 3.0,
+        "unit": "mm"
+       },
+       {
+        "path": "adhesives.1.thickness",
+        "value": 0.2,
+        "unit": "mm"
+       },
+       {
+        "path": "adhesives.1.shear_modulus",
+        "value": 900.0,
+        "unit": "MPa"
+       },
+       {
+        "path": "adhesives.1.shear_strength",
+        "value": 30.0,
+        "unit": "MPa"
+       }
+      ],
+      "whole": true
+     },
+     "question": null,
+     "state": "planned",
+     "note": null
+    },
+    {
+     "n": 2,
+     "role": "Report",
+     "tool": "answer",
+     "line": "Answer: what load does it fail at? (read as: the load the adhesive fails at)",
+     "quote": "What load does it fail at",
+     "regions": [],
+     "change": {
+      "asks": "failure",
+      "form": "number"
+     },
+     "question": "What load does it fail at?",
+     "state": "planned",
+     "note": null
+    },
+    {
+     "n": 3,
+     "role": "Solver",
+     "tool": "improve",
+     "line": "Try each input higher and lower, and rank what raises the load the joint fails at",
+     "quote": "How could I raise it?",
+     "regions": [],
+     "change": {
+      "action": "improve",
+      "found": {
+       "kind": "improve",
+       "goal": "limit",
+       "present": 286.5689142206955,
+       "unit": "N/mm",
+       "at": null,
+       "first": "the adhesive reaching its shear strength",
+       "rows": [
+        {
+         "path": "adhesives.1.shear_strength",
+         "name": "adhesive's shear strength",
+         "unit": "MPa",
+         "from": 30.0,
+         "options": [
+          {
+           "value": 20.0,
+           "result": 191.045942813797,
+           "first": "the adhesive reaching its shear strength",
+           "ratio": 0.6666666666666667
+          },
+          {
+           "value": 45.0,
+           "result": 429.85337133104326,
+           "first": "the adhesive reaching its shear strength",
+           "ratio": 1.5
+          }
+         ],
+         "best": {
+          "value": 45.0,
+          "result": 429.85337133104326,
+          "first": "the adhesive reaching its shear strength",
+          "ratio": 1.5
+         },
+         "moves": 0.5,
+         "gain": 0.5,
+         "matters": "strong"
+        },
+        {
+         "path": "steps.count",
+         "name": "number of steps",
+         "unit": "",
+         "from": 1,
+         "options": [
+          {
+           "value": 2,
+           "result": 339.4694322291093,
+           "first": "the adhesive reaching its shear strength",
+           "ratio": 1.1845996386323798
+          },
+          {
+           "value": 3,
+           "result": 375.2473512458896,
+           "first": "the adhesive reaching its shear strength",
+           "ratio": 1.3094489060907009
+          }
+         ],
+         "best": {
+          "value": 3,
+          "result": 375.2473512458896,
+          "first": "the adhesive reaching its shear strength",
+          "ratio": 1.3094489060907009
+         },
+         "moves": 0.30944890609070086,
+         "gain": 0.30944890609070086,
+         "matters": "strong"
+        },
+        {
+         "path": "adhesives.1.thickness",
+         "name": "adhesive's thickness",
+         "unit": "mm",
+         "from": 0.2,
+         "options": [
+          {
+           "value": 0.133,
+           "result": 235.52015806713672,
+           "first": "the adhesive reaching its shear strength",
+           "ratio": 0.8218621992117241
+          },
+          {
+           "value": 0.3,
+           "result": 344.7392706586609,
+           "first": "the adhesive reaching its shear strength",
+           "ratio": 1.2029890666828107
+          }
+         ],
+         "best": {
+          "value": 0.3,
+          "result": 344.7392706586609,
+          "first": "the adhesive reaching its shear strength",
+          "ratio": 1.2029890666828107
+         },
+         "moves": 0.2029890666828107,
+         "gain": 0.2029890666828107,
+         "matters": "strong"
+        },
+        {
+         "path": "adhesives.1.shear_modulus",
+         "name": "adhesive's shear modulus",
+         "unit": "MPa",
+         "from": 900.0,
+         "options": [
+          {
+           "value": 600.0,
+           "result": 344.7392706586609,
+           "first": "the adhesive reaching its shear strength",
+           "ratio": 1.2029890666828107
+          },
+          {
+           "value": 1350.0,
+           "result": 235.80852342562267,
+           "first": "the adhesive reaching its shear strength",
+           "ratio": 0.8228684680154084
+          }
+         ],
+         "best": {
+          "value": 600.0,
+          "result": 344.7392706586609,
+          "first": "the adhesive reaching its shear strength",
+          "ratio": 1.2029890666828107
+         },
+         "moves": 0.2029890666828107,
+         "gain": 0.2029890666828107,
+         "matters": "strong"
+        },
+        {
+         "path": "steps.1.length",
+         "name": "overlap",
+         "unit": "mm",
+         "from": 25.0,
+         "options": [
+          {
+           "value": 16.7,
+           "result": 272.1167416936906,
+           "first": "the adhesive reaching its shear strength",
+           "ratio": 0.9495682476017798
+          },
+          {
+           "value": 37.5,
+           "result": 289.5812409179423,
+           "first": "the adhesive reaching its shear strength",
+           "ratio": 1.0105117008431939
+          }
+         ],
+         "best": {
+          "value": 37.5,
+          "result": 289.5812409179423,
+          "first": "the adhesive reaching its shear strength",
+          "ratio": 1.0105117008431939
+         },
+         "moves": 0.050431752398220175,
+         "gain": 0.01051170084319386,
+         "matters": "some"
+        },
+        {
+         "path": "load_in.thickness",
+         "name": "thickness of the part the load comes in through",
+         "unit": "mm",
+         "from": 3.0,
+         "options": [
+          {
+           "value": 2.0,
+           "result": 215.14025023260274,
+           "first": "the adhesive reaching its shear strength",
+           "ratio": 0.7507452468027173
+          },
+          {
+           "value": 4.5,
+           "result": 261.4401149453285,
+           "first": "the adhesive reaching its shear strength",
+           "ratio": 0.9123114963683238
+          }
+         ],
+         "best": null,
+         "moves": 0.24925475319728274,
+         "gain": 0.0,
+         "matters": "strong"
+        },
+        {
+         "path": "load_out.thickness",
+         "name": "thickness of the part the load leaves through",
+         "unit": "mm",
+         "from": 3.0,
+         "options": [
+          {
+           "value": 2.0,
+           "result": 215.14025023260274,
+           "first": "the adhesive reaching its shear strength",
+           "ratio": 0.7507452468027173
+          },
+          {
+           "value": 4.5,
+           "result": 261.44011494532856,
+           "first": "the adhesive reaching its shear strength",
+           "ratio": 0.9123114963683239
+          }
+         ],
+         "best": null,
+         "moves": 0.24925475319728274,
+         "gain": 0.0,
+         "matters": "strong"
+        },
+        {
+         "path": "load_in.modulus",
+         "name": "modulus of the part the load comes in through",
+         "unit": "MPa",
+         "from": 70000.0,
+         "options": [
+          {
+           "value": 46700.0,
+           "result": 215.2460903169993,
+           "first": "the adhesive reaching its shear strength",
+           "ratio": 0.751114582341725
+          },
+          {
+           "value": 105000.0,
+           "result": 261.44011494532856,
+           "first": "the adhesive reaching its shear strength",
+           "ratio": 0.9123114963683239
+          }
+         ],
+         "best": null,
+         "moves": 0.248885417658275,
+         "gain": 0.0,
+         "matters": "strong"
+        },
+        {
+         "path": "load_out.modulus",
+         "name": "modulus of the part the load leaves through",
+         "unit": "MPa",
+         "from": 70000.0,
+         "options": [
+          {
+           "value": 46700.0,
+           "result": 215.2460903169993,
+           "first": "the adhesive reaching its shear strength",
+           "ratio": 0.751114582341725
+          },
+          {
+           "value": 105000.0,
+           "result": 261.44011494532856,
+           "first": "the adhesive reaching its shear strength",
+           "ratio": 0.9123114963683239
+          }
+         ],
+         "best": null,
+         "moves": 0.248885417658275,
+         "gain": 0.0,
+         "matters": "strong"
+        }
+       ]
+      }
+     },
+     "question": "How could I raise the load it fails at?",
+     "state": "planned",
+     "note": null
+    }
+   ],
+   "done": [
+    "State the joint: the load-in adherend: 70 GPa (70000 MPa); the load-out adherend: 70 GPa (70000 MPa); step 1: 25 mm long, load-in 3 mm, load-out 3 mm; adhesive 1: 0.2 mm thick, shear modulus 900 MPa, shear strength 30 MPa"
+   ],
+   "base": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+   "question": null,
+   "unread": [],
+   "reason": null,
+   "writer": "anthropic",
+   "model": "claude-opus-5-5",
+   "job": null,
+   "version": null,
+   "requests_left": 28,
+   "created_at": "2026-11-26T09:00:00+00:00",
+   "approved_at": null,
+   "withheld": false,
+   "run_id": "5d1f2c3a-7777-4888-9999-000000000005",
+   "cases": [],
+   "case": null
+  },
+  "approved": {
+   "plan": {
+    "id": "5d1f2c3a-7777-4888-9999-000000000004",
+    "kind": "joint",
+    "project": null,
+    "ask": "Two aluminium plates, 70 GPa and 3 mm thick, are lapped over 25 mm with 0.2 mm of a paste, G = 900 MPa, 30 MPa in shear. (a) What load does it fail at? (b) How could I raise it? Explain. Demonstrate with some numbers.",
+    "state": "running",
+    "steps": [
+     {
+      "n": 1,
+      "role": "Setup",
+      "tool": "describe",
+      "line": "State the joint: the load-in adherend: 70 GPa (70000 MPa); the load-out adherend: 70 GPa (70000 MPa); step 1: 25 mm long, load-in 3 mm, load-out 3 mm; adhesive 1: 0.2 mm thick, shear modulus 900 MPa, shear strength 30 MPa",
+      "quote": "Two aluminium plates, 70 GPa and 3 mm thick, are lapped over 25 mm with 0.2 mm of a paste, G = 900 MPa, 30 MPa in shear.",
+      "regions": [],
+      "change": {
+       "whole": true,
+       "action": "describe",
+       "stated": [
+        {
+         "path": "adherends.load_in.modulus",
+         "unit": "GPa",
+         "value": 70.0
+        },
+        {
+         "path": "adherends.load_out.modulus",
+         "unit": "GPa",
+         "value": 70.0
+        },
+        {
+         "path": "steps.1.length",
+         "unit": "mm",
+         "value": 25.0
+        },
+        {
+         "path": "steps.1.load_in_thickness",
+         "unit": "mm",
+         "value": 3.0
+        },
+        {
+         "path": "steps.1.load_out_thickness",
+         "unit": "mm",
+         "value": 3.0
+        },
+        {
+         "path": "adhesives.1.thickness",
+         "unit": "mm",
+         "value": 0.2
+        },
+        {
+         "path": "adhesives.1.shear_modulus",
+         "unit": "MPa",
+         "value": 900.0
+        },
+        {
+         "path": "adhesives.1.shear_strength",
+         "unit": "MPa",
+         "value": 30.0
+        }
+       ]
+      },
+      "question": null,
+      "state": "done",
+      "note": null
+     },
+     {
+      "n": 2,
+      "role": "Report",
+      "tool": "answer",
+      "line": "Answer: what load does it fail at? (read as: the load the adhesive fails at)",
+      "quote": "What load does it fail at",
+      "regions": [],
+      "change": {
+       "asks": "failure",
+       "form": "number"
+      },
+      "question": "What load does it fail at?",
+      "state": "planned",
+      "note": null
+     },
+     {
+      "n": 3,
+      "role": "Solver",
+      "tool": "improve",
+      "line": "Try each input higher and lower, and rank what raises the load the joint fails at",
+      "quote": "How could I raise it?",
+      "regions": [],
+      "change": {
+       "found": {
+        "at": null,
+        "goal": "limit",
+        "kind": "improve",
+        "rows": [
+         {
+          "best": {
+           "first": "the adhesive reaching its shear strength",
+           "ratio": 1.5,
+           "value": 45.0,
+           "result": 429.85337133104326
+          },
+          "from": 30.0,
+          "gain": 0.5,
+          "name": "adhesive's shear strength",
+          "path": "adhesives.1.shear_strength",
+          "unit": "MPa",
+          "moves": 0.5,
+          "matters": "strong",
+          "options": [
+           {
+            "first": "the adhesive reaching its shear strength",
+            "ratio": 0.6666666666666667,
+            "value": 20.0,
+            "result": 191.045942813797
+           },
+           {
+            "first": "the adhesive reaching its shear strength",
+            "ratio": 1.5,
+            "value": 45.0,
+            "result": 429.85337133104326
+           }
+          ]
+         },
+         {
+          "best": {
+           "first": "the adhesive reaching its shear strength",
+           "ratio": 1.3094489060907009,
+           "value": 3,
+           "result": 375.2473512458896
+          },
+          "from": 1,
+          "gain": 0.30944890609070086,
+          "name": "number of steps",
+          "path": "steps.count",
+          "unit": "",
+          "moves": 0.30944890609070086,
+          "matters": "strong",
+          "options": [
+           {
+            "first": "the adhesive reaching its shear strength",
+            "ratio": 1.1845996386323798,
+            "value": 2,
+            "result": 339.4694322291093
+           },
+           {
+            "first": "the adhesive reaching its shear strength",
+            "ratio": 1.3094489060907009,
+            "value": 3,
+            "result": 375.2473512458896
+           }
+          ]
+         },
+         {
+          "best": {
+           "first": "the adhesive reaching its shear strength",
+           "ratio": 1.2029890666828107,
+           "value": 0.3,
+           "result": 344.7392706586609
+          },
+          "from": 0.2,
+          "gain": 0.2029890666828107,
+          "name": "adhesive's thickness",
+          "path": "adhesives.1.thickness",
+          "unit": "mm",
+          "moves": 0.2029890666828107,
+          "matters": "strong",
+          "options": [
+           {
+            "first": "the adhesive reaching its shear strength",
+            "ratio": 0.8218621992117241,
+            "value": 0.133,
+            "result": 235.52015806713672
+           },
+           {
+            "first": "the adhesive reaching its shear strength",
+            "ratio": 1.2029890666828107,
+            "value": 0.3,
+            "result": 344.7392706586609
+           }
+          ]
+         },
+         {
+          "best": {
+           "first": "the adhesive reaching its shear strength",
+           "ratio": 1.2029890666828107,
+           "value": 600.0,
+           "result": 344.7392706586609
+          },
+          "from": 900.0,
+          "gain": 0.2029890666828107,
+          "name": "adhesive's shear modulus",
+          "path": "adhesives.1.shear_modulus",
+          "unit": "MPa",
+          "moves": 0.2029890666828107,
+          "matters": "strong",
+          "options": [
+           {
+            "first": "the adhesive reaching its shear strength",
+            "ratio": 1.2029890666828107,
+            "value": 600.0,
+            "result": 344.7392706586609
+           },
+           {
+            "first": "the adhesive reaching its shear strength",
+            "ratio": 0.8228684680154084,
+            "value": 1350.0,
+            "result": 235.80852342562267
+           }
+          ]
+         },
+         {
+          "best": {
+           "first": "the adhesive reaching its shear strength",
+           "ratio": 1.0105117008431939,
+           "value": 37.5,
+           "result": 289.5812409179423
+          },
+          "from": 25.0,
+          "gain": 0.01051170084319386,
+          "name": "overlap",
+          "path": "steps.1.length",
+          "unit": "mm",
+          "moves": 0.050431752398220175,
+          "matters": "some",
+          "options": [
+           {
+            "first": "the adhesive reaching its shear strength",
+            "ratio": 0.9495682476017798,
+            "value": 16.7,
+            "result": 272.1167416936906
+           },
+           {
+            "first": "the adhesive reaching its shear strength",
+            "ratio": 1.0105117008431939,
+            "value": 37.5,
+            "result": 289.5812409179423
+           }
+          ]
+         },
+         {
+          "best": null,
+          "from": 3.0,
+          "gain": 0.0,
+          "name": "thickness of the part the load comes in through",
+          "path": "load_in.thickness",
+          "unit": "mm",
+          "moves": 0.24925475319728274,
+          "matters": "strong",
+          "options": [
+           {
+            "first": "the adhesive reaching its shear strength",
+            "ratio": 0.7507452468027173,
+            "value": 2.0,
+            "result": 215.14025023260274
+           },
+           {
+            "first": "the adhesive reaching its shear strength",
+            "ratio": 0.9123114963683238,
+            "value": 4.5,
+            "result": 261.4401149453285
+           }
+          ]
+         },
+         {
+          "best": null,
+          "from": 3.0,
+          "gain": 0.0,
+          "name": "thickness of the part the load leaves through",
+          "path": "load_out.thickness",
+          "unit": "mm",
+          "moves": 0.24925475319728274,
+          "matters": "strong",
+          "options": [
+           {
+            "first": "the adhesive reaching its shear strength",
+            "ratio": 0.7507452468027173,
+            "value": 2.0,
+            "result": 215.14025023260274
+           },
+           {
+            "first": "the adhesive reaching its shear strength",
+            "ratio": 0.9123114963683239,
+            "value": 4.5,
+            "result": 261.44011494532856
+           }
+          ]
+         },
+         {
+          "best": null,
+          "from": 70000.0,
+          "gain": 0.0,
+          "name": "modulus of the part the load comes in through",
+          "path": "load_in.modulus",
+          "unit": "MPa",
+          "moves": 0.248885417658275,
+          "matters": "strong",
+          "options": [
+           {
+            "first": "the adhesive reaching its shear strength",
+            "ratio": 0.751114582341725,
+            "value": 46700.0,
+            "result": 215.2460903169993
+           },
+           {
+            "first": "the adhesive reaching its shear strength",
+            "ratio": 0.9123114963683239,
+            "value": 105000.0,
+            "result": 261.44011494532856
+           }
+          ]
+         },
+         {
+          "best": null,
+          "from": 70000.0,
+          "gain": 0.0,
+          "name": "modulus of the part the load leaves through",
+          "path": "load_out.modulus",
+          "unit": "MPa",
+          "moves": 0.248885417658275,
+          "matters": "strong",
+          "options": [
+           {
+            "first": "the adhesive reaching its shear strength",
+            "ratio": 0.751114582341725,
+            "value": 46700.0,
+            "result": 215.2460903169993
+           },
+           {
+            "first": "the adhesive reaching its shear strength",
+            "ratio": 0.9123114963683239,
+            "value": 105000.0,
+            "result": 261.44011494532856
+           }
+          ]
+         }
+        ],
+        "unit": "N/mm",
+        "first": "the adhesive reaching its shear strength",
+        "present": 286.5689142206955
+       },
+       "action": "improve"
+      },
+      "question": "How could I raise the load it fails at?",
+      "state": "done",
+      "note": null
+     }
+    ],
+    "done": [
+     "State the joint: the load-in adherend: 70 GPa (70000 MPa); the load-out adherend: 70 GPa (70000 MPa); step 1: 25 mm long, load-in 3 mm, load-out 3 mm; adhesive 1: 0.2 mm thick, shear modulus 900 MPa, shear strength 30 MPa"
+    ],
+    "base": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+    "question": null,
+    "unread": [],
+    "reason": null,
+    "writer": "anthropic",
+    "model": "claude-opus-5-5",
+    "job": null,
+    "version": null,
+    "requests_left": 28,
+    "created_at": "2026-11-26T09:00:00+00:00",
+    "approved_at": "2026-11-26T09:00:00+00:00",
+    "withheld": false,
+    "run_id": null,
+    "cases": [],
+    "case": null
+   },
+   "joint": {
+    "units": "mm-MPa",
+    "adherends": {
+     "load_in": {
+      "modulus": 70000.0
+     },
+     "load_out": {
+      "modulus": 70000.0
+     }
+    },
+    "steps": [
+     {
+      "length": 25.0,
+      "load_in_thickness": 3.0,
+      "load_out_thickness": 3.0
+     }
+    ],
+    "adhesives": [
+     {
+      "thickness": 0.2,
+      "shear_modulus": 900.0,
+      "shear_strength": 30.0
+     }
+    ]
+   },
+   "report": {
+    "units": {
+     "force": "N/mm",
+     "stress": "MPa",
+     "length": "mm",
+     "modulus": "MPa"
+    },
+    "adherends": {
+     "load_in": null,
+     "load_out": null
+    },
+    "length": 25.0,
+    "divisions": 1,
+    "axis": {
+     "from": "load_in",
+     "offset": 0.0
+    },
+    "width": null,
+    "total": null,
+    "adhesives": [
+     {
+      "name": null,
+      "at_load": null,
+      "elastic_limit_load": 286.5689142206955,
+      "elastic_limit_total": null,
+      "reserve": null,
+      "at_limit": {
+       "load": 286.5689142206955,
+       "peak_shear": {
+        "value": 30.0,
+        "step": 1,
+        "end": "start",
+        "x": 0.0,
+        "at": 0.0
+       },
+       "stations": [
+        {
+         "x": 0.0,
+         "at": 0.0,
+         "step": 1,
+         "fraction": 0.0,
+         "shear": 30.0
+        },
+        {
+         "x": 25.0,
+         "at": 25.0,
+         "step": 1,
+         "fraction": 1.0,
+         "shear": 30.0
+        }
+       ],
+       "boundaries": [
+        {
+         "x": 0.0,
+         "at": 0.0,
+         "load_in_force": 286.5689142206955,
+         "load_out_force": 0.0
+        },
+        {
+         "x": 25.0,
+         "at": 25.0,
+         "load_in_force": 0.0,
+         "load_out_force": 286.5689142206955
+        }
+       ],
+       "step_loads": [
+        {
+         "step": 1,
+         "load": 286.5689142206955,
+         "average_shear": 11.46275656882782,
+         "transfer_length": 4.830458915396479
+        }
+       ],
+       "places": [],
+       "curve": [
+        {
+         "x": 0.0,
+         "shear": 30.0,
+         "load_in_force": 286.5689142206955,
+         "load_out_force": 0.0
+        },
+        {
+         "x": 0.3472222222222222,
+         "shear": 27.94349249423148,
+         "load_in_force": 276.5136093787649,
+         "load_out_force": 10.055304841930617
+        },
+        {
+         "x": 0.6944444444444444,
+         "shear": 26.031431120256105,
+         "load_in_force": 267.1469956763267,
+         "load_out_force": 19.42191854436879
+        },
+        {
+         "x": 1.0416666666666667,
+         "shear": 24.25393200728429,
+         "load_in_force": 258.42065500252403,
+         "load_out_force": 28.14825921817148
+        },
+        {
+         "x": 1.3888888888888888,
+         "shear": 22.60180686680175,
+         "load_in_force": 250.2894789602836,
+         "load_out_force": 36.279435260411915
+        },
+        {
+         "x": 1.736111111111111,
+         "shear": 21.066515496261133,
+         "load_in_force": 242.71143569097245,
+         "load_out_force": 43.85747852972304
+        },
+        {
+         "x": 2.0833333333333335,
+         "shear": 19.640121632874397,
+         "load_in_force": 235.64735260236574,
+         "load_out_force": 50.92156161832975
+        },
+        {
+         "x": 2.4305555555555554,
+         "shear": 18.315251929304146,
+         "load_in_force": 229.06071387679955,
+         "load_out_force": 57.50820034389592
+        },
+        {
+         "x": 2.7777777777777777,
+         "shear": 17.085057839190252,
+         "load_in_force": 222.91747171278217,
+         "load_out_force": 63.65144250791332
+        },
+        {
+         "x": 3.125,
+         "shear": 15.943180215489525,
+         "load_in_force": 217.18587032433086,
+         "load_out_force": 69.38304389636463
+        },
+        {
+         "x": 3.472222222222222,
+         "shear": 14.883716438629289,
+         "load_in_force": 211.83628178824605,
+         "load_out_force": 74.73263243244944
+        },
+        {
+         "x": 3.8194444444444446,
+         "shear": 13.901189904553206,
+         "load_in_force": 206.84105289078295,
+         "load_out_force": 79.72786132991254
+        },
+        {
+         "x": 4.166666666666667,
+         "shear": 12.990521714935992,
+         "load_in_force": 202.17436218203477,
+         "load_out_force": 84.39455203866073
+        },
+        {
+         "x": 4.513888888888889,
+         "shear": 12.147004423227644,
+         "load_in_force": 197.81208649911144,
+         "load_out_force": 88.75682772158406
+        },
+        {
+         "x": 4.861111111111111,
+         "shear": 11.366277700814514,
+         "load_in_force": 193.73167626814205,
+         "load_out_force": 92.83723795255344
+        },
+        {
+         "x": 5.208333333333333,
+         "shear": 10.644305797510263,
+         "load_in_force": 189.91203894050847,
+         "load_out_force": 96.65687528018702
+        },
+        {
+         "x": 5.555555555555555,
+         "shear": 9.977356679864995,
+         "load_in_force": 186.33342996076752,
+         "load_out_force": 100.23548425992801
+        },
+        {
+         "x": 5.902777777777779,
+         "shear": 9.361982739453728,
+         "load_in_force": 182.97735070264932,
+         "load_out_force": 103.59156351804616
+        },
+        {
+         "x": 6.25,
+         "shear": 8.795002971421141,
+         "load_in_force": 179.82645284554138,
+         "load_out_force": 106.74246137515412
+        },
+        {
+         "x": 6.597222222222223,
+         "shear": 8.273486531159516,
+         "load_in_force": 176.8644486971579,
+         "load_out_force": 109.70446552353759
+        },
+        {
+         "x": 6.944444444444444,
+         "shear": 7.794737584120706,
+         "load_in_force": 174.07602699883364,
+         "load_out_force": 112.49288722186185
+        },
+        {
+         "x": 7.291666666666667,
+         "shear": 7.3562813704473164,
+         "load_in_force": 171.4467737782202,
+         "load_out_force": 115.1221404424753
+        },
+        {
+         "x": 7.638888888888889,
+         "shear": 6.9558514123882595,
+         "load_in_force": 168.96309784025482,
+         "load_out_force": 117.6058163804407
+        },
+        {
+         "x": 7.9861111111111125,
+         "shear": 6.591377798370835,
+         "load_in_force": 166.61216051124845,
+         "load_out_force": 119.95675370944706
+        },
+        {
+         "x": 8.333333333333334,
+         "shear": 6.2609764831671075,
+         "load_in_force": 164.38180927292393,
+         "load_out_force": 122.18710494777156
+        },
+        {
+         "x": 8.680555555555555,
+         "shear": 5.962939548844833,
+         "load_in_force": 162.26051494334445,
+         "load_out_force": 124.30839927735103
+        },
+        {
+         "x": 9.027777777777779,
+         "shear": 5.695726376159533,
+         "load_in_force": 160.23731208000623,
+         "load_out_force": 126.33160214068928
+        },
+        {
+         "x": 9.375000000000002,
+         "shear": 5.457955680750768,
+         "load_in_force": 158.30174229702553,
+         "load_out_force": 128.26717192367
+        },
+        {
+         "x": 9.722222222222221,
+         "shear": 5.248398372975834,
+         "load_in_force": 156.4438002034146,
+         "load_out_force": 130.1251140172809
+        },
+        {
+         "x": 10.069444444444445,
+         "shear": 5.065971204471865,
+         "load_in_force": 154.65388168298892,
+         "load_out_force": 131.91503253770657
+        },
+        {
+         "x": 10.416666666666666,
+         "shear": 4.909731168603959,
+         "load_in_force": 152.92273424855293,
+         "load_out_force": 133.64617997214256
+        },
+        {
+         "x": 10.76388888888889,
+         "shear": 4.778870625854013,
+         "load_in_force": 151.24140921373476,
+         "load_out_force": 135.32750500696073
+        },
+        {
+         "x": 11.11111111111111,
+         "shear": 4.672713128952286,
+         "load_in_force": 149.60121543523448,
+         "load_out_force": 136.967698785461
+        },
+        {
+         "x": 11.458333333333334,
+         "shear": 4.590709926170934,
+         "load_in_force": 147.9936743863703,
+         "load_out_force": 138.5752398343252
+        },
+        {
+         "x": 11.805555555555557,
+         "shear": 4.5324371247041855,
+         "load_in_force": 146.410476329687,
+         "load_out_force": 140.1584378910085
+        },
+        {
+         "x": 12.152777777777779,
+         "shear": 4.497593499472093,
+         "load_in_force": 144.84343736207384,
+         "load_out_force": 141.72547685862168
+        },
+        {
+         "x": 12.5,
+         "shear": 4.485998936021047,
+         "load_in_force": 143.28445711034774,
+         "load_out_force": 143.28445711034774
+        },
+        {
+         "x": 12.847222222222223,
+         "shear": 4.497593499472093,
+         "load_in_force": 141.7254768586217,
+         "load_out_force": 144.84343736207381
+        },
+        {
+         "x": 13.194444444444446,
+         "shear": 4.5324371247041855,
+         "load_in_force": 140.1584378910085,
+         "load_out_force": 146.410476329687
+        },
+        {
+         "x": 13.541666666666666,
+         "shear": 4.590709926170934,
+         "load_in_force": 138.5752398343252,
+         "load_out_force": 147.9936743863703
+        },
+        {
+         "x": 13.888888888888888,
+         "shear": 4.672713128952287,
+         "load_in_force": 136.967698785461,
+         "load_out_force": 149.60121543523448
+        },
+        {
+         "x": 14.236111111111112,
+         "shear": 4.778870625854013,
+         "load_in_force": 135.32750500696076,
+         "load_out_force": 151.24140921373473
+        },
+        {
+         "x": 14.583333333333334,
+         "shear": 4.909731168603961,
+         "load_in_force": 133.64617997214256,
+         "load_out_force": 152.92273424855293
+        },
+        {
+         "x": 14.930555555555554,
+         "shear": 5.065971204471863,
+         "load_in_force": 131.9150325377066,
+         "load_out_force": 154.6538816829889
+        },
+        {
+         "x": 15.277777777777779,
+         "shear": 5.248398372975834,
+         "load_in_force": 130.12511401728094,
+         "load_out_force": 156.44380020341458
+        },
+        {
+         "x": 15.625,
+         "shear": 5.457955680750768,
+         "load_in_force": 128.26717192367002,
+         "load_out_force": 158.3017422970255
+        },
+        {
+         "x": 15.972222222222225,
+         "shear": 5.695726376159536,
+         "load_in_force": 126.3316021406893,
+         "load_out_force": 160.2373120800062
+        },
+        {
+         "x": 16.319444444444446,
+         "shear": 5.962939548844833,
+         "load_in_force": 124.30839927735104,
+         "load_out_force": 162.26051494334445
+        },
+        {
+         "x": 16.666666666666668,
+         "shear": 6.260976483167111,
+         "load_in_force": 122.18710494777159,
+         "load_out_force": 164.3818092729239
+        },
+        {
+         "x": 17.01388888888889,
+         "shear": 6.5913777983708375,
+         "load_in_force": 119.9567537094471,
+         "load_out_force": 166.6121605112484
+        },
+        {
+         "x": 17.36111111111111,
+         "shear": 6.9558514123882595,
+         "load_in_force": 117.6058163804407,
+         "load_out_force": 168.96309784025482
+        },
+        {
+         "x": 17.708333333333336,
+         "shear": 7.356281370447317,
+         "load_in_force": 115.1221404424753,
+         "load_out_force": 171.4467737782202
+        },
+        {
+         "x": 18.055555555555557,
+         "shear": 7.794737584120706,
+         "load_in_force": 112.49288722186186,
+         "load_out_force": 174.07602699883364
+        },
+        {
+         "x": 18.402777777777782,
+         "shear": 8.273486531159524,
+         "load_in_force": 109.70446552353756,
+         "load_out_force": 176.86444869715794
+        },
+        {
+         "x": 18.750000000000004,
+         "shear": 8.795002971421145,
+         "load_in_force": 106.74246137515412,
+         "load_out_force": 179.82645284554138
+        },
+        {
+         "x": 19.097222222222225,
+         "shear": 9.361982739453731,
+         "load_in_force": 103.59156351804617,
+         "load_out_force": 182.97735070264932
+        },
+        {
+         "x": 19.444444444444443,
+         "shear": 9.977356679864995,
+         "load_in_force": 100.23548425992803,
+         "load_out_force": 186.3334299607675
+        },
+        {
+         "x": 19.791666666666664,
+         "shear": 10.644305797510254,
+         "load_in_force": 96.65687528018705,
+         "load_out_force": 189.91203894050844
+        },
+        {
+         "x": 20.13888888888889,
+         "shear": 11.366277700814514,
+         "load_in_force": 92.83723795255344,
+         "load_out_force": 193.73167626814205
+        },
+        {
+         "x": 20.48611111111111,
+         "shear": 12.147004423227644,
+         "load_in_force": 88.75682772158406,
+         "load_out_force": 197.81208649911144
+        },
+        {
+         "x": 20.833333333333332,
+         "shear": 12.99052171493599,
+         "load_in_force": 84.39455203866073,
+         "load_out_force": 202.17436218203477
+        },
+        {
+         "x": 21.180555555555557,
+         "shear": 13.901189904553206,
+         "load_in_force": 79.72786132991256,
+         "load_out_force": 206.84105289078295
+        },
+        {
+         "x": 21.52777777777778,
+         "shear": 14.883716438629284,
+         "load_in_force": 74.73263243244944,
+         "load_out_force": 211.83628178824605
+        },
+        {
+         "x": 21.875,
+         "shear": 15.943180215489525,
+         "load_in_force": 69.38304389636465,
+         "load_out_force": 217.18587032433084
+        },
+        {
+         "x": 22.22222222222222,
+         "shear": 17.085057839190252,
+         "load_in_force": 63.65144250791331,
+         "load_out_force": 222.9174717127822
+        },
+        {
+         "x": 22.569444444444443,
+         "shear": 18.31525192930414,
+         "load_in_force": 57.508200343895936,
+         "load_out_force": 229.06071387679955
+        },
+        {
+         "x": 22.916666666666668,
+         "shear": 19.640121632874397,
+         "load_in_force": 50.92156161832978,
+         "load_out_force": 235.64735260236571
+        },
+        {
+         "x": 23.26388888888889,
+         "shear": 21.066515496261133,
+         "load_in_force": 43.85747852972304,
+         "load_out_force": 242.71143569097245
+        },
+        {
+         "x": 23.611111111111114,
+         "shear": 22.601806866801763,
+         "load_in_force": 36.27943526041194,
+         "load_out_force": 250.28947896028356
+        },
+        {
+         "x": 23.958333333333336,
+         "shear": 24.25393200728429,
+         "load_in_force": 28.1482592181715,
+         "load_out_force": 258.420655002524
+        },
+        {
+         "x": 24.305555555555557,
+         "shear": 26.03143112025609,
+         "load_in_force": 19.42191854436882,
+         "load_out_force": 267.1469956763267
+        },
+        {
+         "x": 24.65277777777778,
+         "shear": 27.94349249423149,
+         "load_in_force": 10.055304841930571,
+         "load_out_force": 276.51360937876495
+        },
+        {
+         "x": 25.0,
+         "shear": 30.0,
+         "load_in_force": 0.0,
+         "load_out_force": 286.5689142206955
+        }
+       ]
+      },
+      "equations": {
+       "load": 286.5689142206955,
+       "constants": [
+        {
+         "step": 1,
+         "lambda": 0.20701966780270628,
+         "long_load": 143.28445711034774
+        }
+       ],
+       "rows": [],
+       "loads": [
+        0.0,
+        286.5689142206955
+       ]
+      },
+      "above_lowest": null
+     }
+    ]
+   },
+   "run_id": "5d1f2c3a-7777-4888-9999-000000000006"
+  }
+ }
+}
