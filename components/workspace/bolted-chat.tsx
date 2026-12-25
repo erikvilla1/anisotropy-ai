@@ -130,7 +130,7 @@ export function BoltedChat({ apiBaseUrl, onTitle }: { apiBaseUrl: string; onTitl
     setTable(e.before);
     add({ role: "said", title: "", lines: ["Undone. The joint is as it was before that change."] });
   }
-  const fill = (say: string) => { setInput(say); window.setTimeout(() => composer.current?.focus(), 0); };
+  const fill = (say: string) => { setInput(say); composer.current?.focus(); }; // at once: Enter pressed right after sends what was filled in
 
   const asked = entries.filter((e) => e.role === "user").length, newestAsk = entries.findLastIndex((e) => e.role === "user");
   const newest = useNewest(asked, `${entries.length} ${doing?.now}`);
