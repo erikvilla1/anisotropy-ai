@@ -758,9 +758,17 @@ def test_joints_side_by_side_take_every_part_that_asks_for_what_they_show():
     drawn = {"quote": "Plot the shear stress along the overlap in each", "reason": "not_offered"}
     assert not lettered("", step("cases", "What is the ratio of the two failure loads?", question=FIRST, asks="failure", cases=LAPS), unread=[drawn]).unread
     # another joint, another calculation or a formula is still a part of its own
-    for part in ("(d) Find the load each lap fails at with an overlap of 44 mm.", "(d) Find the peel stress at the ends of each lap.",
+    for part in ("(d) Find the load each lap fails at with an overlap of 44 mm.", "(d) Find the load each lap fails at if the paste is made softer.", "(d) Find the peel stress at the ends of each lap.",
                  "(d) Find a formula for the shear stress in each lap.", "(d) Plot the shear stress in each lap at failure."):
         assert "leaves out words that ask for a step" in " ".join(lettered("\n" + part).reasons), part
+
+
+def test_joints_side_by_side_are_drawn_at_one_load_and_a_part_that_names_another_is_its_own():
+    failed = "\n(d) Plot the shear stress in each lap at failure."
+    assert not lettered(failed, asks="failure").reasons, "asked what they fail at, they are drawn there"
+    for part in ("(d) Plot the shear stress in each lap at its elastic limit.", "(d) Plot the load each plate carries along the overlap."):
+        assert "leaves out words that ask for a step" in " ".join(lettered("\n" + part, asks="failure").reasons), part
+        assert not lettered("\n" + part).reasons, part
 
 
 def test_joints_worked_over_a_range_do_not_draw_how_each_runs_along_its_bond():

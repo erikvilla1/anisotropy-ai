@@ -378,11 +378,13 @@ test("a bonded joint is known however it is said, and the part it names first do
 
   // a patch whose bond is what is to be worked, by the name of its calculation or of its two parts, with its values, is a bonded joint (ADR-0238 amendment 1)
   for (const worked of ["Work this step lap repair patch by the shear lag model. Skin: E = 24 GPa, 0.5 mm thick. The patch, E = 19 GPa, goes on in 2 steps of 14 mm. Adhesive 0.2 mm thick, G = 650 MPa.",
-    "An external repair patch of 3 steps, each 15 mm. Inner adherend 1.2 mm, outer adherend 0.4, 0.8 and 1.2 mm. Adhesive 0.15 mm, 900 MPa in shear. Plot the shear stress along the bond."]) {
+    "An external repair patch of 3 steps, each 15 mm. Inner adherend 1.2 mm, outer adherend 0.4, 0.8 and 1.2 mm. Adhesive 0.15 mm, 900 MPa in shear. Plot the shear stress along the bond.",
+    "Work this stepped repair patch by the shear lag model: skin E = 24 GPa, 1.2 mm thick; patch E = 19 GPa, on in 2 steps of 14 mm, 0.6 mm more in each; adhesive 0.2 mm thick, G = 650 MPa."]) {
     assert.deepEqual([readJoint(worked), readRepair(worked)], ["start", null], worked);
     assert.deepEqual([routeStart(worked), route(worked)], [{ route: "set-up", kind: "joint" }, { route: "workspace-open", target: "fea" }], worked);
   }
   for (const repair of ["Design a flush repair in 4 steps of 12 mm for a 30 mm hole, adhesive 0.15 mm thick, 900 MPa in shear", "draw a step lap repair patch by the shear lag model"]) assert.notEqual(readRepair(repair), null, repair);
+  assert.equal(readJoint("How much shear lag is there in a 3 mm skin between stringers 150 mm apart?"), null, "the lag in a panel is no bond");
 
   assert.deepEqual(jointPositions("the shear stress at stations 0, 8 and 16"), [{ x: 0 }, { x: 8 }, { x: 16 }]);
   assert.deepEqual(jointPositions("each step in 4 stations"), []);

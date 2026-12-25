@@ -27,6 +27,10 @@ _DRAWING = re.compile(r"\b(?:plots?|graphs?|curves?|profiles?|diagrams?)\b", re.
 # What no step of a hand answer in values gives by the way: another calculation, a choice, a formula or a reason is a step of its own or no step
 _ITS_OWN = re.compile(r"\b(?:temperature\w*|thermal\w*|cur(?:e|ed|ing)|heat\w*|cool\w*|peel\w*|bend\w*|moments?|buckl\w*|weights?|mass|fatigue|cycl\w*|finite|elements?|fe[am]?|mesh\w*|solid|"
                       r"cost|optim\w*|best|recommend\w*|design|how\s+long|minimum|shortest|deriv\w*|formulas?|equations?|expressions?|explain|why|assum\w*|λ|lambda)\b", re.I)
+# What says, with no number, that another joint than the plan's is meant: a part that begins "if the paste were twice as thick"
+_ANOTHER = re.compile(r"\b(?:if|twice|doubled|doubling|halved?|halving|instead|thicker|thinner|longer|shorter|stiffer|softer|increas\w*|decreas\w*|reduc\w*|chang\w*|replac\w*|remov\w*|redesign\w*|another)\b", re.I)
+_AT_FAILURE = re.compile(r"\bfail|\bultimate\b|\bbreak", re.I)
+_AT_LIMIT = re.compile(r"\belastic\s+limit|\byield", re.I)
 _EXAMPLE = re.compile(r"\(\s*(?:e\.\s?g\.|i\.\s?e\.|for example|such as)[^)]*\)?", re.I)
 _FACTOR = re.compile(r"(?<![\w.])\d+(?:\.\d+)?\s*(?=[τλγησα]|[clℓ]\b)", re.I)  # "2 τ l", "2c": no value of a joint's
 # What each answer's card gives beside what it is asked for (`lib/joint-card.ts`): the shear stress along the bond, or the loads in the parts
@@ -55,11 +59,13 @@ class Parts:
         self.steps: list[tuple[str, str, int, tuple[int, int]]] = []  # (tool, "ranged" for cases over a range; asks; the part its quote begins in; its span)
         self.numbers: set[Decimal] = set()  # every number a step works with
         self.yields = False  # whether the adhesive has a plastic strain, and so another curve at its failure than at its elastic limit
+        self.loaded = False  # whether a load is stated, which the curves are then drawn at
         for step in steps:
             if not isinstance(step, dict) or not isinstance(step.get("args"), dict):
                 continue
             span = _span_of(step["quote"], sentence) if isinstance(step.get("quote"), str) and step["quote"].strip() else None
             self.yields = self.yields or any(str(entry.get("path")).endswith("plastic_strain") and any(numbers_written(str(entry.get("value") or ""))) for entry in _entries(step["args"]))
+            self.loaded = self.loaded or any(str(entry.get("path")).startswith("applied.load") for entry in _entries(step["args"]))
             self.numbers |= {abs(value) for entry in _entries(step["args"]) for value in numbers_written(str(entry.get("value") or ""))}
             if span and step.get("tool") != "describe":
                 tool = "ranged" if step.get("tool") == "cases" and step["args"].get("stated") else str(step.get("tool"))  # joints over a range are drawn against it, not along the bond
@@ -79,22 +85,39 @@ class Parts:
     def _topic(self, clause: str) -> str | None:
         return next((name for name, words in _TOPICS if words.search(clause)), None)
 
-    def _as_a_whole(self, tool: str, asks: str, at: int, start: int, clause: str) -> bool:
-        """Whether an earlier step works its joints as a whole, for the parts after it too: drawn at the load stated, or at the elastic limit, which is no
-        drawing at the failure of an adhesive that yields first."""
-        return tool in ("cases", "ranged") and asks == "whole" and at < self.part(start) and not (self.yields and _DRAWS.match(clause) and re.search(r"\bfail|\bultimate\b", clause, re.I))
+    def _another(self, start: int, stop: int) -> bool:
+        """Whether the part, up to the clause's end, means another joint than the plan's: a value no step works with, or words that change the joint and
+        give no value ("a shorter overlap, 45 mm" gives it, and is the joint worked at 45 mm)."""
+        begins = self.starts[self.part(start)]
+        after = max([begins, *(end for *_, (at, end) in self.steps if begins <= at and end <= start)])
+        said = self.sentence[after:stop]
+        return self._new_value(start, stop) or any(not numbers_written(re.split(r"[.;?!]\s", said[found.end():])[0]) for found in _ANOTHER.finditer(said))
+
+    def _beside(self, asks: str, clause: str) -> bool:
+        """Whether joints set side by side show what the clause asks for. The table has every load of each and the ratios; the graph is drawn at one load:
+        the one stated, or the elastic limit, or for an adhesive that yields first, asked what they fail at, the failure, where the parts' loads are not drawn."""
+        if not (_DRAWS.match(clause) or _DRAWING.search(clause)):
+            return True
+        failed = asks in ("failure", "breaks") and self.yields
+        if failed:
+            return not _AT_LIMIT.search(clause) and not (re.search(_LOADS, clause, re.I) and not re.search(_SHEAR, clause, re.I) and not _AT_FAILURE.search(clause))
+        return not ((self.yields or self.loaded) and _AT_FAILURE.search(clause)) and not (self.loaded and _AT_LIMIT.search(clause))
 
     def drawn(self, start: int, stop: int) -> bool:
-        """Whether the clause asks for a drawing of what a step of its own part draws, or joints worked as a whole before it: the stress or the loads along the bond."""
+        """Whether the clause asks for a drawing of what a step of its own part draws, or joints set side by side before it: the stress or the loads along
+        the bond."""
         clause, part = self.sentence[start:stop], self.part(start)
-        if not _DRAWS.match(clause) or _ITS_OWN.search(clause) or self._new_value(start, stop):
+        if not _DRAWS.match(clause) or _ITS_OWN.search(clause) or self._another(start, stop):
             return False
         wants = "shear" if re.search(_SHEAR, clause, re.I) else "loads" if re.search(_LOADS, clause, re.I) else None
         if wants is None and not _DRAWING.search(clause):
             return False
-        along = bool(_ALONG.search(clause))
-        return any((at == part or self._as_a_whole(tool, asks, at, start, clause)) and (tool == "cases" or tool == "ranged" and not along
-                   or tool == "answer" and (gives := _ANSWER_GIVES.get(asks)) is not None and (wants is None or wants in gives)) for tool, asks, at, _ in self.steps)
+        for tool, asks, at, _ in self.steps:
+            if tool == "cases" and at <= part and self._beside(asks, clause) or tool == "ranged" and at == part and not _ALONG.search(clause):
+                return True
+            if tool == "answer" and at == part and (gives := _ANSWER_GIVES.get(asks)) is not None and (wants is None or wants in gives):
+                return True
+        return False
 
     def given(self, start: int, stop: int) -> bool:
         """Whether a step of the plan gives what the clause asks for, though it quotes other words."""
@@ -102,11 +125,10 @@ class Parts:
         if self.drawn(start, stop):
             return True
         topic = self._topic(clause)
-        if _ITS_OWN.search(clause) or topic is None and not _SIDE_BY_SIDE.search(clause) or self._new_value(start, stop):
+        if _ITS_OWN.search(clause) or topic is None and not _SIDE_BY_SIDE.search(clause) or self._another(start, stop):
             return False
-        along = bool(_ALONG.search(clause))
         for tool, asks, at, _ in self.steps:  # joints side by side give their loads, their stresses and the ratios of them
-            if (tool == "cases" or tool == "ranged" and not along) and (at == part or self._as_a_whole(tool, asks, at, start, clause)):
+            if tool == "cases" and at <= part and self._beside(asks, clause) or tool == "ranged" and at == part and not _ALONG.search(clause):
                 return True
         # the words before the first part say what the parts ask for
         return part == 0 and len(self.starts) > 1 and any(at > 0 and (tool in ("cases", "ranged", "compare") or tool == "answer" and topic in _ANSWER_GIVES.get(asks, ())) for tool, asks, at, _ in self.steps)
