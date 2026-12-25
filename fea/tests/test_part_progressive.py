@@ -19,7 +19,7 @@ from test_part_probes import CROSS_PLY, LENGTH, MATERIAL, PLY_MM, WIDTH, edge_at
 from test_part_wall_stresses import PULL, free_to_narrow, strip  # noqa: F401 (the strip fixture)
 
 from anisotropy_engine.library import library_material
-from anisotropy_fea import part_damage, part_solve
+from anisotropy_fea import part_damage, part_settle, part_solve
 from anisotropy_fea.part_job import headline
 from anisotropy_fea.part_setup import PartSetupRefused, check_part_setup
 from anisotropy_fea.part_standing import standing_of
@@ -263,3 +263,69 @@ def test_a_pull_pushed_the_other_way_presses_the_strip_to_failure(strip):  # noq
     pull = found["moved"][0]
     assert pull["along"] == [-1.0, 0.0, 0.0] and pull["largest_force_n"] > 0  # the support's force on the part along its move
     assert found["first_fibre_failure"]["mode"] == "fibre compression"
+
+
+def test_a_pull_free_to_narrow_reads_one_largest_force_on_three_meshes_and_says_it_settled(strip):  # noqa: F811
+    """The study of a pull's meshes (ADR-0205 amendment 4): in one state all over, the strip breaks at laminate theory's force on
+    every mesh whose elements are short enough to soften, so the three read the same and the largest force has settled. The
+    coarsest mesh tried fails its fibres at once, its elements longer than their energy allows: it is left out and said."""
+    path, mapped = strip
+    made = pulled_by_its_end(mapped)
+    solved = part_settle.settle(path, mapped, made, element_size_mm=5.0)
+    found = solved.answer["progressive"]
+    by_hand = laminate_by_hand(list(reversed(CROSS_PLY)), library_material(MATERIAL).lamina, PLY_MM * 1e-3)
+    assert [m["size_mm"] for m in found["meshes"]] == pytest.approx([7.5, 5.0, 5.0 / 1.5], rel=1e-5)
+    assert [m["largest_force_n"] for m in found["meshes"]] == pytest.approx([by_hand[-1][1] * WIDTH * 1e-3] * 3, rel=2e-3)
+    assert found["meshes_settled"] is True and found["ultimate_settled"] is True
+    check = next(c for c in solved.answer["checks"] if c["name"] == "ultimate load")
+    assert check["settled"] is True and check["left"] == pytest.approx(0.0, abs=1e-6) and check["begins_at"] is None
+    assert "the largest force had settled" in check["says"] and "left out" in check["says"]
+    assert "the largest force had settled" in found["says"] and "does not hang on the mesh" not in found["says"]
+    standing = standing_of(solved.answer, mapped, made)
+    verdicts = {c["name"]: c["verdict"] for c in standing["checks"]}
+    assert verdicts["ultimate load"] == "pass"
+    assert verdicts["linear"] == "pass"  # stretched 4 mm in its own plane, 2.7 times its thickness: it does not stiffen for that
+
+
+def test_a_pull_held_by_clamped_grips_says_its_largest_force_has_not_settled_and_where_its_fibres_first_break(strip):  # noqa: F811
+    """Clamped grips hold the strip's width, so its fibres first break at a grip's corner, a point whose stress has no value in the
+    model: the largest force falls a little on each finer mesh by steps that do not shrink. The answer says not settled, how far
+    apart the three lie, and names the corner and the grip that would take it away."""
+    path, mapped = strip
+    made = pulled_by_its_end(mapped)
+    made["supports"] = [{"id": "S1", "on": [{"wall": "W1", "edge": edge_at(mapped, 0.0)["id"]}], "holds": "clamped"},
+                        {"id": "S3", "on": [{"wall": "W1", "edge": edge_at(mapped, LENGTH)["id"]}], "holds": "clamped",
+                         "moves_mm": [4.0, 0.0, 0.0]}]
+    solved = part_settle.settle(path, mapped, made, element_size_mm=5.0)
+    found = solved.answer["progressive"]
+    forces = [m["largest_force_n"] for m in found["meshes"]]
+    assert forces[0] > forces[1] > forces[2] and (forces[0] - forces[2]) / forces[2] < 0.005  # falling, within half a per cent
+    assert found["meshes_settled"] is False and found["ultimate_settled"] is False
+    check = next(c for c in solved.answer["checks"] if c["name"] == "ultimate load")
+    assert check["settled"] is False and "an end of the clamped edge" in check["begins_at"]
+    assert "has not settled" in check["says"] and "of one another" in check["says"] and "free to narrow" in check["says"]
+    assert standing_of(solved.answer, mapped, made)["opening"].count("not settled") >= 1
+
+
+def mesh(size, force, move, fibre=None, softens=True):
+    return {"size_mm": size, "rows": 0, "elements": 100, "seconds": 0.1, "largest_force_n": force, "at_move_mm": move,
+            "first_fibre_force_n": fibre if fibre is not None else force, "softens": softens}
+
+
+def test_three_forces_closing_one_way_settle_and_three_that_turn_back_do_not():
+    closing = [mesh(9.0, 1010.0, 1.01), mesh(6.0, 1002.0, 1.002), mesh(4.0, 1000.4, 1.0004)]
+    found = part_settle.judged_pull(closing)
+    assert found["settled"] is True and found["left"] < 0.005 and [q["what"] for q in found["quantities"]] == ["largest force", "its move"]
+    turning = [mesh(9.0, 1000.0, 1.0), mesh(6.0, 980.0, 0.98), mesh(4.0, 995.0, 0.995)]
+    found = part_settle.judged_pull(turning)
+    assert found["settled"] is False
+    assert part_settle.judged_pull(closing[:2]) == {"settled": False, "quantities": [], "left": None, "order": None}
+
+
+def test_a_study_whose_fibres_broke_before_the_largest_force_names_the_first_break_as_the_steadier_number():
+    turning = [mesh(9.0, 1000.0, 1.0), mesh(6.0, 980.0, 0.98), mesh(4.0, 995.0, 0.995, fibre=930.0)]
+    progressive = {"first_fibre_failure": {"at_mm": [50.0, 5.0, 0.0], "force_n": 930.0, "when": "before"}}
+    study = part_settle.pull_study(turning, part_settle.judged_pull(turning), turning, progressive, {"walls": []}, {}, 1.0)
+    assert study["settled"] is False and study["begins_at"] is None
+    assert "before the largest force" in study["says"] and "the steadier number" in study["says"]
+    assert [m["largest_force_n"] for m in study["meshes"]] == [1000.0, 980.0, 995.0]

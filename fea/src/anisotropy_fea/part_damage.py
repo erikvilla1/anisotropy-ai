@@ -369,8 +369,9 @@ PULLED_STOPPED_WORDS = {
 }
 
 
-def pulled_words(found: dict, settled: bool, needed: float | None, coarse: bool) -> str:
-    """A part pulled by its supports, in a few sentences: its stiffness, the first ply failure, the largest force and how it broke."""
+def pulled_words(found: dict, settled: bool, needed: float | None, coarse: bool, study: str | None = None) -> str:
+    """A part pulled by its supports, in a few sentences: its stiffness, the first ply failure, the largest force and how it broke;
+    `study`, what the study of its meshes says of the largest force (`part_settle.pull_study`), in place of the one mesh's words."""
     pull = found["moved"][0]
     if found["first_failure_factor"] is None or pull["largest_force_n"] is None:
         return "No ply reached a failure mode: " + STOPPED_WORDS.get(found["stopped"], found["stopped"]) + "."
@@ -402,11 +403,14 @@ def pulled_words(found: dict, settled: bool, needed: float | None, coarse: bool)
         return said
     teeth = (f" The matrix cracks soften in coarse steps, which may read the largest force high by a few per cent "
              f"({round(100 * MATRIX_TEETH_HIGH)} % on the one panel measured) whatever the mesh, so it is not settled." if coarse else "")
+    if study is not None and settled:
+        return said + f" {study[0].upper()}{study[1:]}." + teeth
     if settled:
         return said + (" Each crack takes its fracture energy whatever the element's size, so the largest force does not hang on the "
                        "mesh as a ply discount's does; a finer mesh still refines it.") + teeth
     return said + (f" Some elements are longer than their ply can soften in, so they failed at once, as a ply discount: the largest "
-                   f"force is not settled until the elements there are at most {needed:.3g} mm.") + teeth
+                   f"force is not settled until the elements there are at most {needed:.3g} mm.") + teeth \
+        + ("" if study is None else f" {study[0].upper()}{study[1:]}.")
 
 
 def _and_words(words: list[str]) -> str:
