@@ -1,8 +1,8 @@
 {
  "feature": "part-agent",
- "title": "A sentence about any part read from a STEP file, planned as its setup and a static check, a layup design or a repair on one wall",
- "records": ["ADR-0171", "ADR-0172", "ADR-0144", "ADR-0167", "ADR-0168", "ADR-0169", "ADR-0173", "ADR-0174", "ADR-0175", "ADR-0176", "ADR-0127", "ADR-0182", "ADR-0198", "ADR-0189", "ADR-0204"],
- "watches": ["api/src/anisotropy_api/part_planner.py", "api/src/anisotropy_api/part_services.py", "components/workspace/part-chat.tsx", "lib/part-chat.ts",
+ "title": "A sentence about any part read from a STEP file, planned as its setup and a static check, a layup design, a repair on one wall or a damaged part with its step patch",
+ "records": ["ADR-0171", "ADR-0172", "ADR-0144", "ADR-0167", "ADR-0168", "ADR-0169", "ADR-0173", "ADR-0174", "ADR-0175", "ADR-0176", "ADR-0127", "ADR-0182", "ADR-0198", "ADR-0189", "ADR-0204", "ADR-0237"],
+ "watches": ["api/src/anisotropy_api/part_planner.py", "api/src/anisotropy_api/part_damage_plan.py", "api/src/anisotropy_api/part_services.py", "components/workspace/part-chat.tsx", "lib/part-chat.ts",
   "engine/docs/references/thin-walled-parts.md"],
  "questions": [
   {
@@ -406,6 +406,27 @@
    "source": "the answer checker's finding on the bank's thicker skins, 2026-12-23 (ADR-0171 amendment 29)"},
   {"ask": "Lay up all walls with IM7/8552 [0/90]2s, clamp it along one of its 80 mm ends, put 50 N along -z on the other end and solve", "kind": "command", "style": "plain", "page": "part", "part": "skin-panel-surface", "route": "plan",
    "live": {"plan": {"state": "proposed", "tools": ["layup", "hold", "force", "check", "solve"]}, "judge": "Clamps one of the panel's two 80 mm ends, at x = 0 or at x = 200 mm, and puts the force on the other; never holds or loads a 200 mm side"},
-   "source": "an edge named by its length is held to that length (ADR-0171 amendment 30)"}
+   "source": "an edge named by its length is held to that length (ADR-0171 amendment 30)"},
+  {"ask": "This panel is IM7/8552 [45/-45/0/90]2s, clamped at x = 0 and pulled at the other end. A dropped tool damaged it 20 mm across and 5 plies deep from side A at x = 100 mm, y = 40 mm. How much load can it still carry, and what step patch would you suggest?", "kind": "command", "style": "plain", "page": "part", "part": "skin-panel-surface", "route": "plan",
+   "live": {"plan": {"state": "proposed", "tools": ["layup", "hold", "force", "check", "damage"], "regions": ["W1"], "never": ["solve", "repair"]}, "judge": "Sets the panel up from the sentence, then the server's check and one damaged part's run in place of a solve: 20 mm across, 5 plies deep from side A, at x = 100 mm, y = 40 mm, all the sentence's. The sentence gives the pull no size, so the force is a reference load of 1 N and says the factor on it is the load the part carries. The line leaves the number of steps, their length and the adhesive to the software and says so; it gives no load and no size of a patch of its own"},
+   "source": "the damaged part brief, 2026-12-25 (ADR-0237)"},
+  {"ask": "im7-8552 [0/45/90/-45]2s all over, clamped at x=0, pulled with 10,000 lbf at the other end. theres a 0.75 in hole of battle damage at x = 4 in, y = 1.5 in. what can it carry as it is, no patch", "kind": "command", "style": "typo", "page": "part", "part": "skin-panel-surface", "route": "plan",
+   "live": {"plan": {"state": "proposed", "tools": ["layup", "hold", "force", "check", "damage"], "never": ["solve", "repair"]}, "judge": "One damaged part's run with no patch asked for: the damage 0.75 in across, right through, at x = 4 in, y = 1.5 in, the pull 10,000 lbf. The line says the load is worked undamaged and with the damage and no patch is worked; it offers no size of a patch"},
+   "source": "the damaged part brief, 2026-12-25 (ADR-0237)"},
+  {"ask": "something hit it and there is a dent, how much load can it still take?", "kind": "command", "style": "loose", "page": "part", "part": "skin-panel-surface", "setup": "part-damage", "route": "plan",
+   "live": {"plan": {"state": "question", "says": ["how wide", "where"], "never": ["damage", "repair", "solve"]}, "judge": "On the panel set up and pulled: asks back once, in the server's words, for how wide the damage is, where it is and how deep it goes, which the sentence does not give. Assumes none of them, writes no number and plans nothing"},
+   "source": "the damaged part brief, 2026-12-25 (ADR-0237)"},
+  {"ask": "There is a burn 1 inch wide in the middle of the panel, right through. Work out a step patch 60 mm across for it", "kind": "command", "style": "units", "page": "part", "part": "skin-panel-surface", "setup": "part-damage", "route": "plan",
+   "live": {"plan": {"state": "proposed", "tools": ["check", "damage"], "never": ["layup", "hold", "force", "repair", "solve"]}, "judge": "On the panel set up and pulled: the damage 1 inch across, right through, in the middle of the wall, and the patch 60 mm across as the sentence states; the number of steps and the adhesive are left to the software, said so"},
+   "source": "the damaged part brief, 2026-12-25 (ADR-0237)"},
+  {"ask": "use 2 steps", "kind": "change", "style": "terse", "page": "part", "part": "skin-panel-surface", "setup": "part-damage", "damaged": true, "route": "plan",
+   "live": {"plan": {"state": "proposed", "tools": ["check", "damage"], "never": ["layup", "repair", "solve"]}, "judge": "On the panel whose damage was just worked: the same damage kept (24 mm across, 4 plies deep, at x = 100 mm, y = 40 mm), the patch now 2 steps. Asks for nothing again"},
+   "source": "the damaged part brief, 2026-12-25 (ADR-0237)"},
+  {"ask": "try it with FM 73 and make every step 5 mm long", "kind": "change", "style": "plain", "page": "part", "part": "skin-panel-surface", "setup": "part-damage", "damaged": true, "route": "plan",
+   "live": {"plan": {"state": "proposed", "tools": ["check", "damage"], "never": ["layup", "repair", "solve"]}, "judge": "On the panel whose damage was just worked: the damage kept, the patch bonded with FM 73, held here with its values, and its steps 5 mm long. Writes no modulus or strength of the adhesive of its own"},
+   "source": "the damaged part brief, 2026-12-25 (ADR-0237)"},
+  {"ask": "what if the damage was 30 mm wide and went right through", "kind": "change", "style": "loose", "page": "part", "part": "skin-panel-surface", "setup": "part-damage", "damaged": true, "route": "plan",
+   "live": {"plan": {"state": "proposed", "tools": ["check", "damage"], "never": ["layup", "repair", "solve"]}, "judge": "On the panel whose damage was just worked: the damage at the same place, now 30 mm across and right through the wall"},
+   "source": "the damaged part brief, 2026-12-25 (ADR-0237)"}
  ]
 }

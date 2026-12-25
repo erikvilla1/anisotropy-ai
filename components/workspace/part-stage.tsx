@@ -8,6 +8,9 @@ import { EXAMPLE_PART, SECOND_RUNNING, partPeakSpot, partSpot, partVerdict, resu
 import { designAnswer, designRows, designVerdict, massWords, roundRows, stoppedWords } from "@/lib/part-design";
 import { partRepairAnswer, partRepairVerdict, repairCardRows, repairRows, siteRows, type PartRepair } from "@/lib/part-repair";
 import { NOT_THE_STRENGTH } from "@/lib/repair";
+import { damageSaid, damageStands, damageVerdict, damageWaiting, drawnAsk, drawnResult, loadShown, loadsShown, said as both, stateOf, STATE_WORDS } from "@/lib/part-damage";
+import { DamageCard, DamageDetails, DamageViews, useDamageField, type DamageView } from "./part-damage";
+import { patchDrawn } from "./part-damage-3d";
 import { LapTable } from "./repair-details";
 import { shown } from "@/lib/wing";
 import { partSolveField, StudioError, type PartDesign, type PartMap, type PartResult, type PartSetup } from "@/lib/studio-api";
@@ -135,7 +138,7 @@ function useResultField(apiBaseUrl: string, job: string | null, sample: number |
  * element drawn, their bands and what was left out of them. */
 function Legend({ map, result, field }: { map: PartMap; result: PartResult | null; field: PartField | null }) {
   const tones = roleTones(map);
-  if (result && field) {
+  if (field) {
     return (
       <div className="studio-legend cv-legend part-field-key" data-testid="part-legend" data-shows="field">
         <SceneKey />
@@ -171,7 +174,7 @@ function Legend({ map, result, field }: { map: PartMap; result: PartResult | nul
  * pointed at or picked named over the model; the part's kind under its name, or the verdict once solved; the walls' key; and the
  * answer in short with the full tables under Details. Every number is the result's as the fea package answered it. */
 export function PartStage() {
-  const { apiBaseUrl, map, drawing, solve, setup, solvedSetup, touched, design, applied, kept, repair, shownResult } = usePart();
+  const { apiBaseUrl, map, drawing, solve, setup, solvedSetup, touched, design, applied, kept, repair, damage, proposals, shownResult } = usePart();
   const slots = useCanvasSlots();
   const joint = useJointWork(); // walls bonded along a lap worked by hand beside the part's own solve (ADR-0206 amendment 21)
   const plate = usePlateRun(); // the panel solved by the plate engine beside the part's own solve (ADR-0206 amendment 13)
@@ -184,6 +187,23 @@ export function PartStage() {
   // a repair worked on a wall (ADR-0172 amendment 3): its site ringed on the part, its answer in the card, its tables in the details
   const repaired = repair?.state === "done" ? repair.result : null;
   const ring = useMemo(() => (repaired ? { wall: repaired.wall.id, at: repaired.site.at_mm, diameter: repaired.repair.width_mm } : null), [repaired]);
+  // damage on the part (ADR-0237): as a waiting plan says it, drawn before anything is solved; as the run has it; and once solved, the
+  // patch or one of the three states, the one picked
+  const waiting = useMemo(() => damageWaiting(proposals), [proposals]);
+  const worked = damage?.job.state === "done" ? damage.job.result : null;
+  // a plan on other damage takes the model from the answer before it: what is approved is what is drawn
+  const answered = worked && (!waiting || JSON.stringify(waiting.asked.damage) === JSON.stringify(damage!.asked.damage)) ? worked : null;
+  const [damageView, setDamageView] = useState<{ job: string; view: DamageView } | null>(null);
+  const damageShown: DamageView = damage && damageView?.job === damage.job.job_id ? damageView.view : answered?.patch ? "patch" : "damaged";
+  const damageAt = useMemo(() => (answered ? drawnResult(answered, map) : waiting ? drawnAsk(waiting.asked, map) : damage && !worked ? drawnAsk(damage.asked, map) : null),
+    [answered, waiting, damage, worked, map]);
+  const placeDrawn = useMemo(() => (damageAt && answered && (damageShown === "undamaged" || damageShown === "damaged") ? { ...damageAt, circles: [] } : damageAt), [damageAt, answered, damageShown]);
+  const placeSaid = answered ? null : waiting ? { words: damageSaid(waiting.asked.damage, map, waiting.inches), state: "proposed" as const }
+    : damage && !worked ? { words: damageSaid(damage.asked.damage, map, damage.said.inches), state: "asked" as const } : null;
+  const damageField = useDamageField(apiBaseUrl, answered && damage ? damage.job.job_id : null, answered && damageShown !== "patch" ? damageShown : null);
+  // the loads the three states are drawn at, by the load, for their labels on the model
+  const damageLoads = useMemo(() => (answered && damage && damageShown !== "patch" ? loadsShown(stateOf(answered, "damaged")!.carries, damage.said) : null), [answered, damage, damageShown]);
+  const damageSetup = useMemo(() => (damage ? JSON.parse(damage.setup) as PartSetup : null), [damage]);
   // where it fails first, marked once solved (ADR-0172 amendment 8); a repair's site takes its place while a repair is shown
   const spot = useMemo(() => (result && !repaired ? partSpot(result) : null), [result, repaired]);
   const peak = useMemo(() => (result && !repaired ? partPeakSpot(result) : null), [result, repaired]);
@@ -207,6 +227,7 @@ export function PartStage() {
   // each element's values, from the solve's own field, while the solve's result is the one shown (ADR-0223); a study's picked size's own
   const field = useResultField(apiBaseUrl, solve?.state === "done" && result !== null && result === solve.result && !repaired && !designed
     && (!pickedSample || pickedSample.field !== null) ? solve.job_id : null, study ? sampled : null);
+  const drawnField = answered ? (damageShown === "patch" ? null : damageField) : placeSaid?.state === "proposed" ? null : field;
   const stale = solve?.state === "done" ? result !== null && solvedSetup !== null && solvedAs(JSON.parse(solvedSetup) as PartSetup) !== solvedAs(setup)
     : designed && applied === design?.job_id ? JSON.stringify(designed.setup) !== JSON.stringify(setup) : false;
   const solvedAt = useMemo(() => (solve?.state === "done" && solvedSetup !== null ? JSON.parse(solvedSetup) as PartSetup : designed ? designed.setup : null), [solve?.state, solvedSetup, designed]);
@@ -242,15 +263,24 @@ export function PartStage() {
   return (
     <div className="part-stage" data-testid="part-stage" data-shows={result ? "result" : "roles"}>
       {drawing ? (
-        <PartModel3D drawing={drawing} colours={colours} touched={touched} pointed={pointed?.pick ?? null} picked={picked?.pick ?? null} ring={ring} spot={spot} peak={peak} result={repaired ? null : result} solvedSetup={solvedAt}
-          field={field} shows={study && pickedSample ? `Shown: ${role ?? study.size} at ${valueWords(pickedSample.value, study.unit)}` : undefined} wallName={(id) => { const w = map.walls.find((x) => x.id === id); return w?.name ? `${id} (${w.name})` : id; }}
+        <PartModel3D drawing={drawing} colours={colours} touched={touched} pointed={pointed?.pick ?? null} picked={picked?.pick ?? null} ring={ring} place={placeDrawn} patch={!!answered && damageShown === "patch"}
+          spot={placeSaid && damageAt ? { at: damageAt.at, words: placeSaid.words } : spot} peak={placeSaid ? null : peak} result={repaired || placeSaid || answered ? null : result} solvedSetup={damageLoads ? damageSetup : solvedAt} at={damageLoads}
+          field={drawnField} shows={answered && damage && damageShown !== "patch" ? `${STATE_WORDS[damageShown]}, at ${both(loadShown(stateOf(answered, "damaged")!.carries, damage.said))}: what the damaged part carries` : study && pickedSample ? `Shown: ${role ?? study.size} at ${valueWords(pickedSample.value, study.unit)}` : undefined} wallName={(id) => { const w = map.walls.find((x) => x.id === id); return w?.name ? `${id} (${w.name})` : id; }}
           onPoint={(pick, at) => setPointed(pick && at ? { pick, at } : null)} onPick={(pick, at) => setPicked(pick && at ? { pick, at } : null)} />
       ) : <p className="studio-muted wing-canvas-empty" data-testid="part-undrawn">The part was read, but not drawn: its walls are listed in the model tree.</p>}
       <Slot name="view">
         <div className="st-view" data-testid="part-card-views">
-          <StageTools testId="part-tools"><SceneTools /></StageTools>
+          <StageTools testId="part-tools">{answered && damage ? <DamageViews result={answered} view={damageShown} onView={(view) => setDamageView({ job: damage.job.job_id, view })} /> : null}<SceneTools /></StageTools>
           <div className="st-key">
-            <Legend map={map} result={result} field={field} />
+            <Legend map={map} result={placeSaid || answered ? null : result} field={drawnField} />
+            {placeSaid ? (
+              <p className="cv-legend-note part-ring-note" data-testid="part-damage-note" data-state={placeSaid.state}><span className="part-ring-swatch part-damage-swatch" aria-hidden="true" />
+                {placeSaid.words}{placeSaid.state === "proposed" ? ". Not solved yet: approve the plan if this is the damage." : damage ? `. ${damageStands(damage.job)}` : ""}</p>
+            ) : null}
+            {answered && damageAt && damageShown === "patch" ? (
+              <p className="cv-legend-note part-ring-note" data-testid="part-patch-note"><span className="part-ring-swatch" aria-hidden="true" />
+                The patch lifted off the wall and cut open, its thickness drawn {patchDrawn(damageAt).times} times larger. The circles on the wall are its steps; the bond is in amber.</p>
+            ) : null}
             {repaired ? (
               <p className="cv-legend-note part-ring-note" data-testid="part-ring-note"><span className="part-ring-swatch" aria-hidden="true" />
                 The repair, {shown(repaired.repair.width_mm)} mm across, on {repaired.wall.id}{repaired.wall.name ? ` (${repaired.wall.name})` : ""}</p>
@@ -260,12 +290,14 @@ export function PartStage() {
       </Slot>
       <StageHint>{field ? "Drag to turn, scroll to zoom, point at an element for its values" : "Drag to turn, scroll to zoom, click a hole to change its size"}</StageHint>
       <Slot name="answer">
-        {repaired ? <CardVerdictLine verdict={partRepairVerdict(repaired)} stale={false} />
+        {answered && damage ? <CardVerdictLine verdict={damageVerdict(answered, damage.said)} stale={damage.setup !== JSON.stringify(setup)} />
+          : repaired ? <CardVerdictLine verdict={partRepairVerdict(repaired)} stale={false} />
           : designed ? <CardVerdictLine verdict={designVerdict(designed, map)} stale={false} />
           : result ? <CardVerdictLine verdict={partVerdict(result, map)} stale={stale} />
           : <p className="cv-card-verdict part-says" data-testid="part-says" data-tone="none"><span className="cv-card-verdict-dot" aria-hidden="true" />
             <span>{capital(map.kind.says)}.</span></p>}
-        {repaired ? <RepairCard repair={repaired} map={map} />
+        {answered && damage ? <DamageCard result={answered} said={damage.said} />
+          : repaired ? <RepairCard repair={repaired} map={map} />
           : designed ? <DesignCard design={designed} map={map} choice={design && applied === design.job_id ? "applied" : design && kept === design.job_id ? "kept" : null} />
           : study && sampled !== null ? (wide ? null : studyCard) : words ? (
           <section className="cv-answer-short part-answer" data-testid="part-card-answer">
@@ -316,21 +348,22 @@ export function PartStage() {
           </section>
         ) : (
           <section className="cv-answer-short part-answer" data-testid="part-card-answer" data-state="waiting">
-            <p className="cv-answer-note" data-testid="part-walls">{map.walls.length} walls: {roles.join(", ")}.</p>
+            <p className="cv-answer-note" data-testid="part-walls">{map.walls.length} {map.walls.length === 1 ? "wall" : "walls"}: {roles.join(", ")}.</p>
             <p className="cv-answer-note">Tell the assistant what to do with it: the layup, the supports, the loads, then solve.</p>
           </section>
         )}
         <PlateOffer plate={plate} onStarted={() => slots?.setDetails(true)} />
         <JointOffer joint={joint} onWorked={() => slots?.setDetails(true)} />
-        {repaired || designed ? null : <SizeStudyOffer />}
+        {repaired || designed || answered ? null : <SizeStudyOffer />}
         {/* the engineer's sign-off (ADR-0222): shown to a sign-in that may close jobs, and to nobody else */}
         {/* a study's answer is of a size the model is not drawn at: the size is taken, and solved, before the job is signed off */}
-        {repaired || designed || study ? null : <CaseControl />}
+        {repaired || designed || study || answered ? null : <CaseControl />}
       </Slot>
       {result && !repaired && !designed && !study ? <Slot name="chart"><WallPlot result={result} map={map} link={{
         at: (pointed ?? picked)?.pick.wall ?? null, onAt: (wall) => setPointed(wall ? { pick: { wall }, at: null } : null), onPick: (wall) => setPicked({ pick: { wall }, at: null }) }} /></Slot> : null}
       {plate.job ? <Slot name="details"><PlateResults plate={plate} /></Slot> : null}
       {joint.answer ? <Slot name="details"><JointWorked joint={joint} /></Slot> : null}
+      {answered && damage ? <Slot name="details"><DamageDetails result={answered} map={map} said={damage.said} /></Slot> : null}
       {repaired ? <Slot name="details"><RepairDetails repair={repaired} map={map} /></Slot> : null}
       {designed ? <Slot name="details"><DesignDetails design={designed} map={map} /></Slot> : null}
       {study && sampled !== null && !designed && !repaired ? <Slot name="details"><SizeStudyDetails study={study} picked={sampled} onPick={onPick} /></Slot> : null}

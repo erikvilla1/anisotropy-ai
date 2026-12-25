@@ -197,7 +197,7 @@ OWNERS = {
                     "regroup_steps": "repair"},
     "part": {"material": "composite", "layup": "layup", "hold": "fea", "force": "fea", "point_force": "fea", "moment": "fea", "pressure": "fea", "acceleration": "fea",
              "criterion": "composite", "free": "fea", "unload": "fea", "probe": "fea", "bond_walls": "fea", "solve": "fea", "study": "fea", "cases": "fea", "buckling": "fea", "design": "layup",
-             "repair": "repair",
+             "repair": "repair", "damage": "repair",
              "answer": "fea", "coupon": "fea"},
     "repair": {name: "repair" for name in ("describe", "set", "add_steps", "remove_steps", "set_steps", "regroup", "regroup_steps", "hold", "gauge", "weave",
                                            "sweep", "use_pick", "solve", "bond", "plies", "answer")},

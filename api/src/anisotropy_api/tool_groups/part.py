@@ -230,6 +230,27 @@ STEPS: tuple[Tool, ...] = (
                               "step_length, plies_per_step, shear_modulus, adhesive_thickness and shear_strength (the adhesive's), "
                               "patch_layup and patch_overlap (an external patch's), cover_layup and cover_overlap (a flush repair's cover "
                               'plies); leave out what it does not write, and [] for any other tool'}),
+    Tool(group=GROUP, name='damage', kind='starts_run', fits=PART, doors=PART_PLANNER, carries='damage', service='repair',
+         words=('Work what a damaged part still carries, and a step patch for it (the repair service): the part is solved undamaged, with '
+                'the damage and with a stepped patch in its place, each with the load it carries and what fails first. It stands in place '
+                'of the solve. Plan it when the sentence asks how much load the part can still carry, keeps or loses with damage in a '
+                'wall, asks for a step patch or a repair and leaves its sizes to the software, wants the part undamaged, damaged and '
+                'repaired side by side, or changes the damage or the patch of the damaged part shown as damaged. The load is a force or '
+                'pressure step before it, with a null value where the sentence asks the load and gives none. The software checks the '
+                'setup first, suggests every size of the patch the sentence does not write, and asks only for where the damage is, how '
+                'wide and how deep.'),
+         takes={'walls': 'the one wall the damage is in, by id, as the sentence names it, or null when it names none',
+                'edges': 'when the sentence places the damage by how far it is from ends or edges, the edge group each distance is measured '
+                         'from, in the order the distances are written; when the damage is at a hole the wall already has, that '
+                         "hole's group; null otherwise",
+                'side': 'side_a or side_b when the sentence says which side the damage is on or the patch is cut from; null when it says none',
+                'quantities': 'each value the sentence writes of the damage and of the patch, by what it is, copied exactly as written with '
+                              'its unit: damage (how wide the damage or the hole is), at (where its middle is: its coordinates, the words '
+                              'for the middle of the wall, or the distances from ends or edges, all of them in one copy), depth (how deep '
+                              'it goes, such as "through the thickness", "4 plies deep" or "1 mm deep"), steps (how many), step_length, '
+                              'plies_per_step, patch_width (how wide the whole patch is), adhesive_name, shear_modulus, adhesive_thickness '
+                              "and shear_strength (the adhesive's), cover_layup and cover_overlap (cover plies over the patch); leave out "
+                              'what it does not write, never a size of your own, and [] when it writes none'}),
     Tool(group=GROUP, name='answer', kind='reads', fits=PART, doors=PART_PLANNER, carries='answer',
          words="Answer a question about the result of the solve, from the result's own values, after it.",
          takes={'question': "the engineer's question about the result, in one short sentence"}),

@@ -823,8 +823,9 @@ def part_setup_check(request_path: Path, out: Path) -> str:
     the setup is not one: the sentence says which). With a design, the answer also holds `design`, read by the design's own reader and
     its family of stacks (`part_design.read_design`, `candidate_stacks`, ADR-0174): `read` with what it was read as, or `refused` with the
     sentence that says which value and why. With a repair and a ready setup, it holds `repair`, read by the repair's own reader
-    (`part_repair.read_repair`, ADR-0175, ADR-0176) alike, or `unavailable` where the fea package has no repair. A ready setup asked
-    with neither also holds `plate` (ADR-0206 amendment 13): `is` true with the `values` the plate engine takes for the same problem
+    (`part_repair.read_repair`, ADR-0175, ADR-0176) alike, or `unavailable` where the fea package has no repair. With "damaged", {"damage",
+    "patch"?, "repaired"?}, and a ready setup, it holds `damaged`, read by the damaged part's own reader (`damaged_part.read_asked`,
+    ADR-0237). A ready setup asked with none of them also holds `plate` (ADR-0206 amendment 13): `is` true with the `values` the plate engine takes for the same problem
     (`part_as_plate.plate_of`), or false with the `reasons` the model is no plate, and `left_out`, what a plate's values do not hold.
     One that states walls bonded to each other holds `joint` the same way (amendment 17): the table the joint's hand calculation
     takes (`part_as_joint.joint_of`), or the reasons the model is no joint worked by hand.
@@ -834,13 +835,13 @@ def part_setup_check(request_path: Path, out: Path) -> str:
     def answer(state: str, **data) -> str:
         write_json(out / "part-setup.json", {"state": state, **data})
         check = data.get("check")
-        asked = data.get("design") or data.get("repair")
+        run = next((name for name in ("design", "repair", "damaged") if name in data), None)
         said = data.get("problem") or _count_of(len(check["problems"]), "problem")
-        print(f"{state}: {said}" + (f"; the {'design' if 'design' in data else 'repair'} {asked['state']}" if asked else ""))
+        print(f"{state}: {said}" + (f"; the {'damaged part' if run == 'damaged' else run} {data[run]['state']}" if run else ""))
         return state
 
     try:
-        part_map, setup, design, repair = read_request_with_run(request_path.read_bytes())
+        part_map, setup, design, repair, damaged = read_request_with_run(request_path.read_bytes())
         checked = check_part_setup(part_map, setup)
     except PartSetupRefused as exc:
         return answer("refused", problem=str(exc))
@@ -848,6 +849,8 @@ def part_setup_check(request_path: Path, out: Path) -> str:
         return answer(checked["state"], check=checked, design=_design_read(design, setup))
     if repair is not None and checked["state"] == "ready":  # the repair's reader reads the setup's regions: only one the check reads
         return answer(checked["state"], check=checked, repair=_repair_read(repair, setup, part_map))
+    if damaged is not None and checked["state"] == "ready":
+        return answer(checked["state"], check=checked, damaged=_damaged_read(damaged, setup, part_map))
     if checked["state"] == "ready":  # the model as the plate the plate engine takes, or why it is none (ADR-0206 amendment 12)
         from anisotropy_fea.part_as_plate import plate_of
 
@@ -917,6 +920,18 @@ def _repair_read(repair, setup: dict, part_map: dict) -> dict:
     except PartRepairRefused as exc:
         return {"state": "refused", "problem": str(exc)}
     return {"state": "read", **asked.said()}
+
+
+def _damaged_read(damaged, setup: dict, part_map: dict) -> dict:
+    """A damaged part asked for on a ready setup (ADR-0237), as its job will read it: `read` with the damage as it was read, or `refused`
+    with the reader's own sentence."""
+    from anisotropy_fea.damaged_part import DamagedPartRefused, read_asked
+
+    try:
+        read, _ = read_asked(damaged, setup, part_map)
+    except DamagedPartRefused as exc:
+        return {"state": "refused", "problem": str(exc)}
+    return {"state": "read", **read.said()}
 
 
 def _count_of(n: int, one: str) -> str:

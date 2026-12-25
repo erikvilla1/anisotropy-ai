@@ -9,7 +9,7 @@ import { eased, MOVE_MS, reducedMotion } from "./motion";
 /** How much of the part of the window left clear the model fills, across its tighter side: the mockup's (ADR-0134 amendment 1). */
 const FILL = 0.92;
 /** The home view's direction from the model: the mockup's, a little above the plate and along its length (ADR-0134 amendment 1). */
-const HOME = new THREE.Vector3(0.44, -0.77, 0.47).normalize();
+export const HOME = new THREE.Vector3(0.44, -0.77, 0.47).normalize();
 const TOP = new THREE.Vector3(0, -1e-3, 1).normalize(); // a hair off the vertical, so "up" (z) still turns the view
 /** Square on to the plane y = 0 from the side y < 0, a little above and a little along x: a cut along the load, as the repair's (ADR-0158). */
 const SECTION = new THREE.Vector3(0.12, -1, 0.2).normalize();

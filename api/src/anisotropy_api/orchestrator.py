@@ -760,6 +760,13 @@ def make_stages(assistant: Any, sentence: str, kind: str, calls: list, part_held
     return Staged("staged", stages=carry_answer(checked.stages, answer), writer=reading.writer, model=reading.model)
 
 
+def one_stage(agents: list[str], does: str, sentence: str, kind: str) -> Staged | None:
+    """A sentence whose one stage code knows from what the page holds, with no call to the model: the stage as a list of the model's
+    would make it, read by the same checks (`check_stages`), and carrying the whole sentence. None where they refuse it."""
+    found = check_stages({"question": None, "stages": [{"agents": agents, "does": does, "words": [sentence.strip()], "from_result": False}]}, sentence, kind)
+    return Staged("staged", stages=found.stages) if found.ok else None
+
+
 # ----------------------------------------------------------------------------------------------- what a stage found, and the next one
 
 def strings(value: Any) -> list[str]:

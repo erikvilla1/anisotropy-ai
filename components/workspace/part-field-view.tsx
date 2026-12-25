@@ -93,8 +93,8 @@ export function FieldMesh({ field, display, scale, edges, onProbe, onPick }: {
   );
 }
 
-/** Where the part is looked at from: the page's own view a little above, or square on from above. */
-export type FieldView = "home" | "top";
+/** Where the part is looked at from: the page's own view a little above, square on from above, or close up on its damage (ADR-0237). */
+export type FieldView = "home" | "top" | "place";
 
 /** Which result is shown on the part: a button that says it and opens the list, what can be picked being what the field holds (ADR-0223). */
 export function FieldResult({ field, display, onDisplay }: { field: PartField; display: Display; onDisplay: (display: Display) => void }) {
@@ -115,6 +115,7 @@ export function FieldLegend({ field, display, scale }: { field: PartField; displ
       {note ? <div className="part-field-legend-n" data-testid="part-field-top-note">{note}</div> : null}
       {display === "used" && field.used && field.used.percent.some((p) => !Number.isFinite(p))
         ? <div className="part-field-legend-n"><i className="part-field-grey" style={{ background: NO_VALUE }} aria-hidden="true" />No strength ratio</div> : null}
+      {display === "adhesive" ? <div className="part-field-legend-n"><i className="part-field-grey" style={{ background: NO_VALUE }} aria-hidden="true" />No adhesive</div> : null}
     </div>
   );
 }

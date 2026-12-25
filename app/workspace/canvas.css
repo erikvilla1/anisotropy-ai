@@ -454,6 +454,25 @@
 .part-repair-answer > p { margin: 4px 0 0; }
 .part-repair-details .part-repair-table tbody th { width: 34%; white-space: normal; }
 .part-repair-details .part-repair-table td { font-variant-numeric: tabular-nums; }
+/* a layup of many plies wraps in the tree, in place of running out of it */
+.part-tree-rows[data-testid=part-tree-regions] dd, .part-tree-rows [data-proposed=true] dd { white-space: normal; overflow-wrap: anywhere; }
+/* a damaged part (ADR-0237): its three states side by side with a second value under the first, what gives first, the damage's key, and
+   the patch cut through its middle with its steps */
+.part-damage-table td { font-variant-numeric: tabular-nums; vertical-align: top; }
+.part-damage-table td small { display: block; margin-top: 1px; font-size: 11.5px; line-height: 1.4; color: var(--muted); }
+.part-damage-table tbody th { font-weight: 500; }
+.part-damage-answer .part-damage-table { width: 100%; }
+.part-damage-answer .part-damage-table th, .part-damage-answer .part-damage-table td { padding: 6px 6px; white-space: normal; }
+.part-damage-first-head { margin: 10px 0 2px; font-weight: 600; }
+.part-damage-why { margin-top: 8px; }
+.part-damage-why > summary { cursor: pointer; color: var(--muted); }
+.part-damage-why > summary:hover { color: var(--text); }
+.part-ring-swatch.part-damage-swatch { border-color: #e5484d; background: rgba(229, 72, 77, 0.35); }
+.part-damage-section { margin: 12px 0 0; }
+.part-damage-section svg { display: block; width: 100%; height: auto; max-height: 300px; }
+.part-damage-dims line { stroke: #a9aea9; stroke-width: 1; }
+.part-damage-dims text { fill: #d5d8d5; font-family: inherit; font-size: 12px; }
+.part-damage-steps { max-height: 260px; margin-top: 12px; overflow-y: auto; }
 .part-wall-readout { width: min(320px, calc(100% - 16px)); }
 .part-wall-readout p { margin: 6px 0 0; line-height: 1.5; color: color-mix(in srgb, var(--text) 82%, transparent); }
 /* a picked hole's named sizes (ADR-0172 amendment 14): each its design's words over its value, its unit and Draw */

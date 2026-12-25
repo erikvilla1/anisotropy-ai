@@ -38,6 +38,14 @@ const MODELS = new RegExp([
  * answered from our pages. */
 const BUCKLING_ASKED = /\bbuckl\w*\s+(?:loads?|factors?|modes?|shapes?|pressures?|forces?|eigen\w*|multipliers?)\b|\b(?:loads?|factors?|force|pressure|compression)\b[^?.]*\bbuckl\w*|\b(?:at what|how much|when)\b[^?.]*\bbuckl\w*|\bcrippl\w*/i;
 
+/** Damage stated on this part by its size, or the load this part carries asked for (ADR-0237): "an impact damaged a round area 30 mm across",
+ * "a 3.5 in hole in the middle", "how much load can it still carry", "what load does it take with a step patch". Planned, though it says
+ * impact, delamination or buckling. Whether the check includes such damage, and what a step patch is, are still answered from our pages. */
+const DAMAGED = /\b(?:damag\w*|impact\w*|dent\w*|delaminat\w*|disbond\w*|debond\w*|gouge\w*|puncture\w*|crack\w*|hole)\b/i;
+const SIZED = /\d\s*(?:mm|cm|in|inch|inches|["”]|pl(?:y|ies))(?![a-z])/i;
+const CARRIES_ASKED = /\bhow (?:much|many|large an?|big an?|high an?)\b[^?.]*\b(?:carry|carries|hold|holds|take|takes|bear|bears|withstand|withstands|support|supports|stand)\b|\bwhat (?:max\w* |largest |highest )?(?:load|force|pressure|pull|tension|compression|moment)s?\b[^?.]*\b(?:carry|carries|hold|holds|take|takes|bear|bears|withstand|withstands|support|supports)\b|\bresidual strength\b/i;
+const statesDamage = (text: string): boolean => (DAMAGED.test(text) && SIZED.test(text)) || CARRIES_ASKED.test(text);
+
 /** How the part's chat answers a message: from our pages, or planned by the API. `asking` is true when the plan before asked a question
  * back, which this message answers: it is planned again with the sentence it answers, whatever it says. */
 export function readPartAsk(message: string, asking = false): PartAsk {
@@ -45,6 +53,7 @@ export function readPartAsk(message: string, asking = false): PartAsk {
   if (asking || !text) return { route: "plan" };
   if (clauses(text, DOING).some((part) => ASKS_DONE.test(part))) return { route: "plan" }; // a change, a run or an answer asked for
   if (BUCKLING_ASKED.test(text) && !EXPLAINS.test(text) && !/\binclud|\bmodell?(?:ed|ing)\b|\bleaves? out\b|\baccount/.test(text)) return { route: "plan" };
+  if (statesDamage(text) && !/^(?:why|does|do|is|are|explain|define|describe)\b|\bdoes the (?:check|model|solve|answer)\b|\bmodell?(?:ed|ing)\b|\binclud|\baccount|\bwhat does\b[^?.]*\bmean\b/.test(text)) return { route: "plan" };
   return EXPLAINS.test(text) || MODELS.test(text) ? { route: "part-reference" } : { route: "plan" };
 }
 
@@ -88,3 +97,10 @@ export function couponHandoff(step: { change: Record<string, unknown> | null }, 
     ? { units: "mm-MPa", test, standard: NO_STANDARD, length, width, tab_length: "0", hole_diameter: hole } : {};
   return { setUp: prompt, prompt, rows };
 }
+
+/** Whether a plan was refused because the file draws the part as a solid (`part_solve.surface_walls`' sentence): a part is solved on
+ * surfaces at its walls' mid-thickness, and the sizes rebuilt from a solid file draw it so (ADR-0226). */
+export const drawnAsSolid = (reason: string | null | undefined): boolean => /^This part is drawn as solids\b/.test(reason ?? "");
+/** What the chat says then, where those sizes are on offer: the drawing's axes are its own, so a place the message names may move. */
+export const SOLID_FIRST = "The named sizes read from your file draw the part at its walls' mid-thickness, which can be solved. That drawing has its own axes, "
+  + "x across the part and y along it, so check any x or y in your message on the model before you send it again.";

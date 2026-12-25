@@ -500,15 +500,18 @@ def read_request_with_design(data: bytes) -> tuple[dict, dict, object]:
     return top["part_map"], top["setup"], top.get("design")
 
 
-def read_request_with_run(data: bytes) -> tuple[dict, dict, object, object]:
-    """A request to check that may also carry the run asked for on the setup, `{"part_map", "setup", "design"? or "repair"?}`: a layup
-    design (ADR-0174) or a repair on one wall (ADR-0176), never both, since a plan holds one run. The map, the setup, the design and the
-    repair as sent (None for one not sent), read as `read_request` reads a request; each is its own reader's to judge
-    (`part_design.read_design`, `part_repair.read_repair`)."""
-    top = _object(_read_json(data), "The request", ("part_map", "setup"), ("design", "repair"))
+def read_request_with_run(data: bytes) -> tuple[dict, dict, object, object, object]:
+    """A request to check that may also carry the run asked for on the setup, `{"part_map", "setup", "design"? or "repair"? or
+    "damaged"?}`: a layup design (ADR-0174), a repair on one wall (ADR-0176) or a damaged part and its patch (ADR-0237), one at a time,
+    since a plan holds one run. The map, the setup, the design, the repair and the damaged part as sent (None for one not sent), read as
+    `read_request` reads a request; each is its own reader's to judge (`part_design.read_design`, `part_repair.read_repair`,
+    `damaged_part.read_asked`)."""
+    top = _object(_read_json(data), "The request", ("part_map", "setup"), ("design", "repair", "damaged"))
     if "design" in top and "repair" in top:
         raise PartSetupRefused("The request asks for a layup design and a repair together, and one is checked at a time")
-    return top["part_map"], top["setup"], top.get("design"), top.get("repair")
+    if "damaged" in top and ("design" in top or "repair" in top):
+        raise PartSetupRefused("The request asks for a damaged part beside a layup design or a repair, and one is checked at a time")
+    return top["part_map"], top["setup"], top.get("design"), top.get("repair"), top.get("damaged")
 
 
 def _read_json(data: bytes):
