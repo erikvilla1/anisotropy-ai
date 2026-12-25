@@ -679,6 +679,8 @@ def test_a_plans_line_names_a_size_up_to_its_first_comma_unless_two_sizes_would_
     "How much does it flex in the middle?",
     "What is the largest stress in the panel?",
     "Does it buckle under the load?",
+    "How much load does it carry before it comes apart?",
+    "What is the largest force it takes?",
 ])
 def test_a_question_back_that_asks_for_a_result_is_the_agents_work_and_is_refused(question):
     # the shape's planner asks only what the shape needs; a result is worked out once the part is drawn (ADR-0206 amendment 37)
@@ -693,5 +695,6 @@ def test_a_question_back_that_asks_for_a_result_is_the_agents_work_and_is_refuse
 
 def test_a_question_back_of_the_shape_stands_where_it_names_no_result():
     for question in ("Is 300 mm the length or the width?", "Is the 6 mm the hole's diameter or its radius?", "What is the bend radius?",
-                     "Is the blade twisted along its span?", "Is it safe to read the 40 mm as the hole's spacing?"):
+                     "Is the blade twisted along its span?", "Is it safe to read the 40 mm as the hole's spacing?",
+                     "Is the 12 mm hole at the loaded end or at the held one?"):
         assert part_start.shape_question_reason(question) is None, question

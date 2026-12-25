@@ -7911,6 +7911,42 @@
     "shown": []
    },
    "source": "made up for a question back that asks the statement's own result (ADR-0206 amendment 37), 2026-12-14"
+  },
+  {
+   "ask": "How much force can this tie carry before it snaps? Carbon/epoxy, 180 mm x 30 mm, [0/45/-45]s, each ply 0.15 mm, 0 degrees along the 180 mm. One end is held and the other is pulled 3 mm along the length. Follow the damage past the first cracks and give me the largest force.",
+   "kind": "change",
+   "style": "plain",
+   "page": "workspace",
+   "route": "start",
+   "live": {
+    "shape": {
+     "state": "proposed",
+     "steps": [
+      {
+       "tool": "panel",
+       "quote": "180 mm x 30 mm",
+       "args": {
+        "length": "180",
+        "length_unit": "mm",
+        "width": "30",
+        "width_unit": "mm"
+       }
+      }
+     ],
+     "description": {
+      "schema": "anisotropy.drawn-part.v1",
+      "panel": {
+       "length_mm": 180,
+       "width_mm": 30
+      },
+      "holes": []
+     },
+     "leaves": []
+    },
+    "judge": "States one flat strip 180 mm long and 30 mm wide with no hole and asks nothing back: how much force it carries is the question the part's agents answer once it is drawn, never handed back to the engineer",
+    "shown": []
+   },
+   "source": "made up for a question of the statement handed back (ADR-0139 amendment 13), 2026-12-25"
   }
  ]
 }
