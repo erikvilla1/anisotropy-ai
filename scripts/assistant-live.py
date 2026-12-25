@@ -204,6 +204,15 @@ def ask_readers(questions: list[dict[str, Any]], store: Store, spend: Spend, cli
         return {"kind": "joint", "state": made.state, "steps": made.steps, "done": planner.done_lines(made.steps), "question": made.question,
                 "unread": made.unread, "reason": made.reason, "writer": made.writer, "model": made.model}
 
+    def bolted_plans(body: dict[str, Any]) -> dict[str, Any]:
+        """The plan `POST /v1/workspace/bolted-plans` would answer for a sentence on the bolted joint a conversation holds (ADR-0236):
+        one call, one more with the reasons. Nothing is kept."""
+        from anisotropy_api import bolted_planner
+
+        made = bolted_planner.make_bolted_plan(app.state.assistant, body["ask"], dict(body["bolted"]), [])
+        return {"kind": "bolted", "state": made.state, "steps": made.steps, "done": planner.done_lines(made.steps), "question": made.question,
+                "unread": made.unread, "reason": made.reason, "writer": made.writer, "model": made.model}
+
     def post(request: dict[str, Any]) -> dict[str, Any]:
         if request["reader"] == "plans":
             return coupon_plans(app.state.assistant, request["body"])
@@ -211,6 +220,8 @@ def ask_readers(questions: list[dict[str, Any]], store: Store, spend: Spend, cli
             return repair_plans(request["body"])
         if request["reader"] == "joint-plans":
             return joint_plans(request["body"])
+        if request["reader"] == "bolted-plans":
+            return bolted_plans(request["body"])
         if request["reader"] == "drafts":
             return drafts(request["body"])
         if request["reader"] == "part-plans":

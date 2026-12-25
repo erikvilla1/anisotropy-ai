@@ -6,6 +6,7 @@ import { StoreError, type ConversationKind, type ConversationListed, type Conver
 import { readSizeLimits, type SizeLimits } from "./size-limits";
 import type { RepairAnswer, RepairBond, RepairDescription, RepairPliesJob, RepairShape, RepairSolve } from "./repair";
 import { jointSent, type JointAnswer, type JointCheck, type JointCheckAsk, type JointReport, type JointTable } from "./joint";
+import type { BoltedCompared, BoltedReport, BoltedTable } from "./bolted";
 import type { JointCompareAsk, JointCompared, JointComparison } from "./joint-compare";
 import type { RepairChange, RepairChangePreview, RepairSweep, RepairSweepAnswer } from "./repair-chat";
 import type { WingAnswer, WingDescription, WingFeCheck, WingShape } from "./wing";
@@ -741,7 +742,7 @@ export async function getProject(apiBase: string, id: string, signal?: AbortSign
 }
 
 const CONVERSATIONS = "/v1/conversations";
-const CONVERSATION_KINDS: readonly string[] = ["chat", "joint", "repair", "fea", "laminate", "wing", "model"];
+const CONVERSATION_KINDS: readonly string[] = ["chat", "joint", "repair", "bolted", "fea", "laminate", "wing", "model"];
 
 function readListedConversation(payload: unknown): ConversationListed {
   if (!isObject(payload) || typeof payload.id !== "string" || !CONVERSATION_KINDS.includes(String(payload.kind)) || typeof payload.name !== "string"
@@ -1476,8 +1477,8 @@ export function readGeneralAnswer(payload: unknown): GeneralAnswer {
 }
 
 /** A question asked in FEA before anything is set up, answered from our theory pages (ADR-0124); `kinds` are those the page offers. */
-export async function answerGeneral(apiBase: string, question: string, kinds: string[], signal?: AbortSignal): Promise<GeneralAnswer> {
-  const payload = await call(`${base(apiBase)}/v1/workspace/questions`, { method: "POST", headers, body: JSON.stringify({ question, kinds }), signal }, "the answer");
+export async function answerGeneral(apiBase: string, question: string, kinds: string[], signal?: AbortSignal, about?: "repair"): Promise<GeneralAnswer> {
+  const payload = await call(`${base(apiBase)}/v1/workspace/questions`, { method: "POST", headers, body: JSON.stringify({ question, kinds, ...(about ? { about } : {}) }), signal }, "the answer");
   return readGeneralAnswer(payload);
 }
 
@@ -1554,7 +1555,7 @@ export type PlanStep = { n: number; role: PlanRole; tool: string; line: string; 
 /** What a plan plans on: a coupon's or a plate's setup, a wing project, the repair the page holds (ADR-0144, step 5), a first draft of a
  * part from one sentence, made on the CAD page only once applied there (ADR-0163), or any part read from a STEP file, with its map and
  * setup as the part's page holds them (ADR-0171, ADR-0172). */
-export const PLAN_KINDS = ["coupon", "plate", "wing", "repair", "draft", "part", "joint"] as const;
+export const PLAN_KINDS = ["coupon", "plate", "wing", "repair", "draft", "part", "joint", "bolted"] as const;
 export type PlanKind = (typeof PLAN_KINDS)[number];
 export type Plan = {
   id: string;
@@ -1608,10 +1609,10 @@ function readPlanStep(value: unknown): PlanStep | null {
 }
 
 /** A plan as the API answers it, checked: its id, sentence and state are needed, and its project unless it plans on a repair, a part or
- * a bonded joint or is a draft; a step the page cannot read is left out. */
+ * a bonded or a bolted joint or is a draft; a step the page cannot read is left out. */
 export function readPlanOutput(payload: unknown): Plan {
   const kind = isObject(payload) && (PLAN_KINDS as readonly unknown[]).includes(payload.kind) ? payload.kind as PlanKind : null;
-  const projectless = kind === "repair" || kind === "draft" || kind === "part" || kind === "joint";
+  const projectless = kind === "repair" || kind === "draft" || kind === "part" || kind === "joint" || kind === "bolted";
   if (!isObject(payload) || !isText(payload.id) || !(isText(payload.project) || (projectless && payload.project === null)) || !isText(payload.ask)
     || !(PLAN_STATES as readonly unknown[]).includes(payload.state)) throw unreadable("the plan");
   const steps = (Array.isArray(payload.steps) ? payload.steps : []).map(readPlanStep).filter((s): s is PlanStep => s !== null).sort((a, b) => a.n - b.n);
@@ -1834,6 +1835,26 @@ export async function reportJointPlanStep(apiBase: string, plan: string, n: numb
   const payload = await call(`${jointPlanOf(apiBase, plan)}/steps/${n}`, { method: "POST", headers, body: JSON.stringify({ state, note }), signal },
     "reporting the plan's step");
   try { return readPlanOutput(payload); } catch { return null; }
+}
+
+/** A bolted joint's plans (ADR-0236): a sentence planned with the values its conversation holds, approved once with them, the server making
+ * the description and working it. A value the joint cannot be worked without comes back in `missing`, with one question for all of them. */
+const BOLTED_PLANS = "/v1/workspace/bolted-plans";
+export type BoltedApproval = { plan: Plan; bolted: BoltedTable; report: BoltedReport | null; missing: string[]; question: string | null; compared: Record<string, BoltedCompared>; engine_version: string };
+
+export function readBoltedApproval(payload: unknown): BoltedApproval {
+  if (!isObject(payload) || !isObject(payload.bolted) || payload.report !== null && (!isObject(payload.report) || !Array.isArray(payload.report.rows) || !isObject(payload.report.drawing))) throw unreadable("the answer");
+  return { plan: readPlanOutput(payload.plan), bolted: payload.bolted as BoltedTable, report: payload.report as unknown as BoltedReport | null,
+    missing: Array.isArray(payload.missing) ? payload.missing.filter(isText) : [], question: isText(payload.question) ? payload.question : null,
+    compared: isObject(payload.compared) ? payload.compared as Record<string, BoltedCompared> : {}, engine_version: isText(payload.engine_version) ? payload.engine_version : "" };
+}
+
+export async function askBoltedPlan(apiBase: string, ask: string, bolted: BoltedTable, signal?: AbortSignal): Promise<Plan> {
+  return readPlanOutput(await call(`${base(apiBase)}${BOLTED_PLANS}`, { method: "POST", headers, body: JSON.stringify({ ask, bolted }), signal }, "the plan"));
+}
+
+export async function approveBoltedPlan(apiBase: string, plan: string, bolted: BoltedTable, digest: string | null, signal?: AbortSignal): Promise<BoltedApproval> {
+  return readBoltedApproval(await call(`${base(apiBase)}${BOLTED_PLANS}/${encodeURIComponent(plan)}/approve`, { method: "POST", headers, body: JSON.stringify({ bolted, base: digest }), signal }, "working the joint"));
 }
 
 /** Any part brought in as a STEP file (ADR-0167 to ADR-0172): read into its map with a light drawing beside it, planned from a sentence

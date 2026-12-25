@@ -10,7 +10,7 @@ import type { PartMatch, Plan } from "./studio-api";
 import type { Sources } from "./one-tree";
 import { draftsPlate, type WorkspaceAsk } from "./draft";
 import { isQuestion } from "./ask-words";
-import { nameAt, readJoint, readRepair, saysNoWord } from "./work-intent";
+import { nameAt, readBolted, readJoint, readRepair, saysNoWord } from "./work-intent";
 
 const NUMBER = String.raw`\d+(?:[.,]\d+)?`;
 const UNIT = String.raw`\s*(?:mm|cm|m|in|inch|inches|millimet(?:er|re)s?|centimet(?:er|re)s?|met(?:er|re)s?)\b(?!\s*\/)`;
@@ -34,7 +34,7 @@ export const statesSizes = (text: string): boolean => lengthsIn(text) >= 2;
 export function startsAPart(text: string, ask: WorkspaceAsk): boolean {
   if (!statesSizes(text)) return false;
   if (ask.route === "workspace-pick") return true;
-  return ask.route === "workspace-open" && ask.target === "fea" && !readRepair(text) && !readJoint(text);
+  return ask.route === "workspace-open" && ask.target === "fea" && !readRepair(text) && !readJoint(text) && !readBolted(text);
 }
 
 /** Whether a statement that names a design of the library starts as a part (ADR-0215): `named` is the name the library's find says
@@ -48,7 +48,7 @@ export function namedDesignStarts(text: string, named: string | null, route: (wo
   const before = text.slice(0, at);
   // a bonded joint names the two parts it joins before it says how they are joined ("a lug bonded to a boom along a stepped lap"):
   // its words anywhere in the statement make it a joint, not the part named first (ADR-0184 amendment 13)
-  if (readRepair(before) || readJoint(text)) return false;
+  if (readRepair(before) || readJoint(text) || readBolted(text)) return false;
   const ask = route(before);
   return ask.route === "workspace-pick" || (ask.route === "workspace-open" && (ask.target === "fea" || ask.target === "cad"));
 }
