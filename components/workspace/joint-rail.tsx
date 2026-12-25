@@ -213,6 +213,9 @@ function Adhesives() {
             { path: `adhesives.${k}.shear_strength`, label: "Shear strength", unit: "stress", optional: true },
             { path: `adhesives.${k}.plastic_strain`, label: "Plastic shear strain", optional: true,
               hint: "What it takes past its elastic limit before it fails, as a ratio: 0.5 is 50 %." },
+            joint.adhesives[k].design_share !== undefined // the strain its load is asked at is stated once: whole, or as a share of the plastic one
+              ? { path: `adhesives.${k}.design_share`, label: "Its load at this share of the plastic strain", optional: true, hint: "Past its elastic strain, as a ratio: 0.25 is a quarter." }
+              : { path: `adhesives.${k}.design_strain`, label: "Its load at this shear strain", optional: true, hint: "The whole shear strain, as a ratio. The load that brings the adhesive to it is worked out." },
           ]} />
           {joint.adhesives.length > 1 ? (
             <button type="button" className="studio-text-button" onClick={() => removeAdhesive(k)} data-testid="joint-adhesive-remove"><Minus size={14} aria-hidden="true" /> Remove adhesive {k + 1}</button>

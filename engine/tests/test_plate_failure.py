@@ -173,6 +173,10 @@ def test_the_joint_names_what_fails_first_and_the_load_it_fails_at():
     weak = answered(table(adhesives=[{"shear_modulus": 800, "thickness": 0.2, "shear_strength": 20, "plastic_strain": 0.1}]))
     assert weak["breaks"]["first"] == "adhesive" and weak["breaks"]["load"] == weak["failure_load"]
     assert weak["breaks"]["adherends"]["load_out"]["load"] is None and weak["breaks"]["adherends"]["load_out"]["checked"]
+    # beside it, the load each would break at in a bond that held: the one found with no plastic strain stated (ADR-0238)
+    elastic = answered(table(adhesives=[{"shear_modulus": 800, "thickness": 0.2, "shear_strength": 20}]))["breaks"]["adherends"]
+    for side, row in weak["breaks"]["adherends"].items():
+        assert row["held"] == {key: elastic[side][key] for key in ("load", "step", "end", "x", "at")} and row["held"]["load"] > weak["failure_load"]
 
 
 def test_with_no_plastic_strain_an_adherend_past_the_elastic_limit_gives_no_failure_load():

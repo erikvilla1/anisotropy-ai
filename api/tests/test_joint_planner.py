@@ -53,7 +53,7 @@ def step(tool: str, quote: str, **given) -> dict:
     # an answer says what its question asks for (amendment 15): the largest shear stress unless a test says another
     asks = given.get("asks", "peak" if tool == "answer" else None)
     return {"tool": tool, "args": {"stated": given.get("stated", []), "whole": given.get("whole"), "question": given.get("question"), "asks": asks,
-                                   "form": given.get("form"), "between": given.get("between")},
+                                   "form": given.get("form"), "between": given.get("between"), "cases": given.get("cases")},
             "quote": quote}
 
 
@@ -140,7 +140,7 @@ def test_an_answer_says_what_its_question_asks_for_and_the_step_carries_it_to_th
         assert words in jp.SPECIALIST.instructions
     for missing in (None, "", "shear", "Stations"):
         refused = checked(plan(step("answer", ask, question=ask, asks=missing)), ask)
-        assert not refused.ok and "asks is one of limit, failure, breaks, yielded, combined, transverse, bondline, temperature, peak, stations, forces, steps, place, outside, whole" in refused.reasons[0]
+        assert not refused.ok and "asks is one of limit, failure, breaks, yielded, combined, transverse, bondline, temperature, peak, stations, forces, steps, equations, design, place, outside, whole" in refused.reasons[0]
     assert jp.joint_schema()["properties"]["steps"]["items"]["properties"]["args"]["properties"]["asks"]["anyOf"][0]["enum"] == list(jp.JOINT_ASKS)
     assert "chosen by what the question wants and not by its words" in jp.SPECIALIST.instructions
     assert all(kind in jp.JOINT_TOOL_WORDS["answer"][1]["asks"] for kind in jp.JOINT_ASKS)
@@ -568,11 +568,12 @@ def test_a_letter_that_is_not_the_sentences_is_refused(change, words):
     assert not out.ok and words in " ".join(out.reasons), out.reasons
 
 
-def test_which_joint_it_is_is_said_and_a_formula_of_the_joint_on_the_page_is_of_one_step():
+def test_which_joint_it_is_is_said_and_the_joint_on_the_page_has_its_formula_or_its_steps_equations():
     out = derived([entry for entry in LETTERS if entry["path"] != "symbol.ends"])
     assert "says how the joint's adherends end" in " ".join(out.reasons)
     ask = "Which formula gives the shear stress here?"
-    assert "a bond of one step, and this joint has 2" in " ".join(derived([], ask).reasons)
+    stepped = derived([], ask)  # of the joint held, of two steps: its equations (ADR-0238)
+    assert stepped.ok and stepped.steps[0]["line"] == "Write the equations of the loads where the steps meet, for 2 steps, in a lap, in the usual letters", stepped.reasons
     single = held()
     single["steps"] = single["steps"][:1]
     out = derived([], ask, single)
@@ -580,6 +581,171 @@ def test_which_joint_it_is_is_said_and_a_formula_of_the_joint_on_the_page_is_of_
     single["doubler"] = "load_out"
     assert derived([], ask, single).steps[0]["change"]["ends"] == "doubler"
     assert "no joint is stated yet" in " ".join(derived([], ask, {}).reasons)
+
+
+STEPPED_ASK = ("A strap of modulus Es and thickness tsk is bonded to a plate of modulus Ep and thickness tpk over four steps, each 2ck long. The adhesive has shear modulus Ga and thickness ta, and the "
+               "load is Nx. The steps' ends are P, Q, R, S and T. What does the 2nd row of the matrix say, and what are its terms when every step is long?")
+STEPPED = [said("symbol.ends", "lap"), said("symbol.steps", "four"), said("symbol.places", "P, Q, R, S, T"), said("symbol.load_in.modulus", "Ep"), said("symbol.load_in.thickness", "tpk"),
+           said("symbol.load_in.name", "plate"), said("symbol.load_out.modulus", "Es"), said("symbol.load_out.thickness", "tsk"), said("symbol.load_out.name", "strap"),
+           said("symbol.length", "2ck"), said("symbol.adhesive.shear_modulus", "Ga"), said("symbol.adhesive.thickness", "ta"), said("symbol.load", "Nx")]
+
+
+@pytest.mark.parametrize("joint", [{}, None])
+def test_a_joint_of_several_steps_in_letters_has_the_equations_of_the_loads_where_they_meet(joint):
+    """ADR-0238: what each row of the matrix says, at the sentence's own places, and its entries."""
+    out = derived(STEPPED, STEPPED_ASK, joint)
+    assert out.ok, out.reasons
+    made, = out.steps
+    assert made["line"].startswith("Write the equations of the loads where the steps meet, for 4 steps, in a lap: Ep is the plate's modulus; ")
+    rows = {part["label"]: part for part in made["change"]["results"]}
+    assert "neither adherend's displacement jumps at R" in rows["Row 2, at R, where steps 2 and 3 meet"]["text"] and "trees" not in made["change"]
+    assert r"M_{22} = \lambda_{2} + \lambda_{3}" in next(part for label, part in rows.items() if "long" in label)["latex"][1]
+    # letters the sentence does not give the places, and one too few of them, are refused; the second reading goes on without them
+    from anisotropy_api.planner import results_left
+    for places, words in (("P, Q, U, S, T", "names U, which the sentence does not write"), ("P, Q, R, S", "4 steps have 5 ends")):
+        wrong = [entry if entry["path"] != "symbol.places" else said("symbol.places", places) for entry in STEPPED]
+        assert words in " ".join(derived(wrong, STEPPED_ASK, joint).reasons)
+        with results_left():
+            assert derived(wrong, STEPPED_ASK, joint).steps[0]["change"]["results"][1]["label"] == "In step $k$"
+    # a problem's own parts, each asking for what the equations give, are that one step; a graph of them is not
+    parts = STEPPED_ASK.split(" What does")[0] + " (a) What are the strap's loads Ns1 and Ns5 at P and T? (b) State what condition the 2nd row enforces. (c) Give its coefficients."
+    given = step("derive", parts.split(" (a)")[0], stated=STEPPED, question="What does the 2nd row of the matrix say?")
+    assert checked(plan(given), parts, joint).ok, checked(plan(given), parts, joint).reasons
+    assert "Plot the shear stress" in " ".join(checked(plan(given), parts + " (d) Plot the shear stress for each load.", joint).reasons)
+    anchor = [entry if entry["path"] != "symbol.ends" else said("symbol.ends", "anchor") for entry in STEPPED]
+    assert "written for one step" in " ".join(derived(anchor, STEPPED_ASK, joint).reasons)
+
+
+# ------------------------------------------------------------------------------------------- several joints side by side (ADR-0238)
+
+CASES_ASK = ("Joint P is a lap of two 5 mm aluminium plates, E = 70 GPa, 30 mm long, with a paste 0.2 mm thick, G = 900 MPa, shear strength 32 MPa. Joint Q is the same with an outer plate of 8 mm. "
+             "What load does each joint take, and what is the ratio? Then work both again with the paste from 0.05 mm to 1 mm thick.")
+CASES_LAP = [said("adherends.load_in.modulus", "70", "GPa"), said("adherends.load_out.modulus", "70", "GPa"), said("steps.1.length", "30", "mm"), said("steps.1.load_in_thickness", "5", "mm"),
+             said("steps.1.load_out_thickness", "5", "mm"), said("adhesives.1.thickness", "0.2", "mm"), said("adhesives.1.shear_modulus", "900", "MPa"), said("adhesives.1.shear_strength", "32", "MPa")]
+CASES_STATE = "Joint P is a lap of two 5 mm aluminium plates, E = 70 GPa, 30 mm long, with a paste 0.2 mm thick, G = 900 MPa, shear strength 32 MPa"
+CASES = [{"name": "Joint P", "stated": []}, {"name": "Joint Q", "stated": [said("steps.1.load_out_thickness", "8", "mm")]}]
+EACH, RANGE = "What load does each joint take, and what is the ratio?", "Then work both again with the paste from 0.05 mm to 1 mm thick"
+
+
+def side_by_side(cases: list = CASES, over: tuple = (), **more):
+    return checked(plan(step("describe", CASES_STATE, stated=CASES_LAP, whole=True), step("cases", EACH, question=EACH, asks="limit", cases=cases),
+                        step("cases", RANGE, question="How does each change with the paste's thickness?", asks="limit", cases=cases,
+                             stated=list(over) or [said("adhesives.1.thickness", "0.05", "mm"), said("adhesives.1.thickness", "1", "mm")])), CASES_ASK, {})
+
+
+def test_two_joints_in_one_message_are_worked_side_by_side():
+    out = side_by_side()
+    assert out.ok, out.reasons
+    _, each, over = out.steps
+    assert (each["role"], each["tool"], each["line"]) == ("Solver", "cases", "Work 2 joints side by side: 1. “Joint P” (as described); 2. “Joint Q” (step 1: load-out 8 mm)")
+    assert each["change"] == {"action": "cases", "asks": "limit", "against": None,
+                              "cases": [{"name": "Joint P", "stated": []}, {"name": "Joint Q", "stated": [{"path": "steps.1.load_out_thickness", "value": 8.0, "unit": "mm"}]}]}
+    assert over["line"].endswith("over the adhesive thickness from 0.05 to 1 mm") and over["change"]["against"] == {"path": "adhesives.1.thickness", "from": {"value": 0.05, "unit": "mm"}, "to": {"value": 1.0, "unit": "mm"}}
+    assert jp.described({}, out.steps)["steps"][0]["load_out_thickness"] == 5, "the joint described is the one left"
+
+
+def test_a_case_holds_only_what_the_sentence_writes_and_one_the_engine_can_work():
+    made_up = [CASES[0], {"name": "Joint Q", "stated": [said("steps.1.load_out_thickness", "9", "mm")]}]
+    assert "its case 2: " in " ".join(side_by_side(made_up).reasons) and "9" in " ".join(side_by_side(made_up).reasons)
+    # a name the sentence does not write is left out, and the joint is told by what differs in it
+    unnamed = [CASES[0], {"name": "thicker joint", "stated": CASES[1]["stated"]}]
+    assert side_by_side(unnamed).steps[1]["change"]["cases"][1]["name"] is None
+    assert "are its cases" in " ".join(side_by_side([]).reasons)
+    short = [CASES[0], {"name": "Joint Q", "stated": [said("steps.count", "two")]}]
+    assert "case 2 cannot be worked" in " ".join(side_by_side(short).reasons)
+    assert "that input's path twice" in " ".join(side_by_side(over=(said("adhesives.1.thickness", "0.05", "mm"),)).reasons)
+
+
+COUNTED_ASK = ("A patch, 48 GPa, of 0.3 mm plies is bonded on a 2 mm skin, 60 GPa, in two steps of 15 mm: 3 plies, then 6. The film is 0.2 mm thick, G = 700 MPa, with a shear strength of 35 MPa, and is "
+             "linear to failure. What load does it carry, and with 8 plies in the second step?")
+COUNTED = [said("adherends.load_out.name", "patch"), said("adherends.load_out.modulus", "48", "GPa"), said("adherends.load_out.ply_thickness", "0.3", "mm"), said("adherends.load_in.name", "skin"),
+         said("adherends.load_in.modulus", "60", "GPa"), said("steps.count", "two"), said("steps.all.length", "15", "mm"), said("steps.all.load_in_thickness", "2", "mm"), said("steps.1.load_out_plies", "3"),
+         said("steps.2.load_out_plies", "6"), said("adhesives.1.name", "film"), said("adhesives.1.thickness", "0.2", "mm"), said("adhesives.1.shear_modulus", "700", "MPa"), said("adhesives.1.shear_strength", "35", "MPa"),
+         said("adhesives.1.plastic_strain", "0")]
+
+
+def test_a_case_counted_in_plies_is_worked_with_the_ply_the_description_states_and_a_linear_adhesive_has_no_plastic_strain():
+    asked = "What load does it carry, and with 8 plies in the second step?"
+    made = plan(step("describe", COUNTED_ASK.split(" The film")[0], stated=COUNTED, whole=True), step("cases", asked, question=asked, asks="failure", cases=[{"name": "8 plies", "stated": [said("steps.2.load_out_plies", "8")]}]))
+    out = checked(made, COUNTED_ASK, {})
+    assert out.ok, out.reasons
+    assert out.steps[1]["line"] == "Work 2 joints side by side: 1. as described; 2. “8 plies” (step 2: load-out 2.4 mm (8 plies))"
+    assert out.steps[1]["change"]["cases"][0]["stated"][0] == {"path": "adherends.load_out.ply_thickness", "value": 0.3, "unit": "mm"}
+    assert jp.described({}, out.steps)["adhesives"][0]["plastic_strain"] == 0
+    # the nought is the words' own: with none of them, nobody stated it
+    yields = checked(made, COUNTED_ASK.replace("linear to failure", "a paste"), {})
+    assert "0 is not a number the sentence writes" in " ".join(yields.reasons)
+
+
+@pytest.mark.parametrize(("words", "brittle"), [("The film is linear elastic up to failure", True), ("Treat the paste as behaving linearly to failure", True), ("it stays elastic until it fails", True), ("a brittle paste", True),
+                                                ("with no plasticity in the adhesive", True), ("elastic to 32 MPa, then plastic to failure", False), ("Use a linear elastic model. What load does it take to failure?", False)])
+def test_the_words_that_say_an_adhesive_takes_no_plastic_strain(words, brittle):
+    assert bool(jp._BRITTLE.search(words)) is brittle
+
+
+def test_how_a_joint_set_beside_another_is_built_is_its_cases_and_asks_for_no_step():
+    built = "I could also make it with a 45 mm overlap."
+    asked = "Which stays elastic to the higher load?"
+    case = step("cases", asked, question=asked, asks="limit", cases=[{"name": None, "stated": []}, {"name": None, "stated": [said("steps.all.length", "45", "mm")]}])
+    assert checked(plan(case), f"{built} {asked}").ok, checked(plan(case), f"{built} {asked}").reasons
+    # what no case states is still a step left out, and so is a model
+    for other in ("I could also make it with a 60 mm overlap.", "Then add a graph of the peel in the 45 mm one."):
+        assert "leaves out words that ask for a step" in " ".join(checked(plan(case), f"{built} {other} {asked}").reasons), other
+
+
+def test_the_steps_of_a_joint_set_beside_a_plain_one_are_not_the_plain_ones():
+    told = "Two steel plates, 200 GPa and 3 mm thick each, overlap by 36 mm with 0.15 mm of an adhesive, G = 1.1 GPa, 32 MPa in shear."
+    stated = [said("adherends.load_in.modulus", "200", "GPa"), said("adherends.load_out.modulus", "200", "GPa"), said("steps.all.length", "36", "mm"), said("steps.all.load_in_thickness", "3", "mm"),
+              said("steps.all.load_out_thickness", "3", "mm"), said("adhesives.1.thickness", "0.15", "mm"), said("adhesives.1.shear_modulus", "1.1", "GPa"), said("adhesives.1.shear_strength", "32", "MPa")]
+    asked = "Machined as two steps of 18 mm, 2 mm and then 1 mm of the first plate and the other way round in the second, how much more would it carry before it yields?"
+    steps = [said("steps.count", "two"), said("steps.all.length", "18", "mm"), said("steps.1.load_in_thickness", "2", "mm"), said("steps.2.load_in_thickness", "1", "mm"), said("steps.1.load_out_thickness", "1", "mm"),
+             said("steps.2.load_out_thickness", "2", "mm")]
+    out = checked(plan(step("describe", told, stated=stated, whole=True), step("cases", asked, question=asked, asks="limit", cases=[{"name": None, "stated": []}, {"name": None, "stated": steps}])), f"{told} {asked}", {})
+    assert out.ok and [one["length"] for one in jp.described({}, out.steps)["steps"]] == [36], out.reasons
+
+
+def test_a_value_given_only_as_the_ones_to_compare_is_not_asked_for():
+    told = "Two steel plates, 200 GPa and 2.5 mm thick each, are bonded with 0.15 mm of an adhesive, G = 1.1 GPa, 32 MPa in shear."
+    one = [said("adherends.load_in.modulus", "200", "GPa"), said("adherends.load_out.modulus", "200", "GPa"), said("steps.all.load_in_thickness", "2.5", "mm"), said("steps.all.load_out_thickness", "2.5", "mm"),
+           said("adhesives.1.thickness", "0.15", "mm"), said("adhesives.1.shear_modulus", "1.1", "GPa"), said("adhesives.1.shear_strength", "32", "MPa")]
+    asked = "How does its elastic limit change for overlaps of 20, 30 and 40 mm?"
+    compares = step("compare", asked, question=asked, asks="limit", stated=[said("steps.all.length", value, "mm") for value in ("20", "30", "40")])
+    out = checked(plan(step("describe", told, stated=one, whole=True), compares), f"{told} {asked}", {})
+    assert out.ok and jp.described({}, out.steps)["steps"][0]["length"] == 20, out.reasons
+    assert out.steps[0]["line"].endswith("; the overlap is given as values to compare, and stands at the first") and out.steps[1]["line"] == "Compare the overlap at 20, 30 and 40 mm"
+    # a range the joints are worked over is the same; one end of it is the joint's
+    ranged = "How does its elastic limit change with a film from 0.1 to 0.6 mm thick, with a 30 mm overlap and with a 50 mm one?"
+    whole = [entry for entry in one if entry["path"] != "adhesives.1.thickness"] + [said("steps.all.length", "30", "mm")]
+    cases = step("cases", ranged, question=ranged, asks="limit", cases=[{"name": None, "stated": []}, {"name": None, "stated": [said("steps.all.length", "50", "mm")]}],
+                 stated=[said("adhesives.1.thickness", "0.1", "mm"), said("adhesives.1.thickness", "0.6", "mm")])
+    words = told.replace("0.15 mm of ", "")
+    out = checked(plan(step("describe", words, stated=whole, whole=True), cases), f"{words} {ranged}", {})
+    assert out.ok and jp.described({}, out.steps)["adhesives"][0]["thickness"] == 0.1, out.reasons
+    # asked of the joint itself too, or with another value missing, it is asked for as before
+    peak = "What load does it stay elastic to?"
+    out = checked(plan(step("describe", told, stated=one, whole=True), compares, step("answer", peak, question=peak, asks="limit")), f"{told} {asked} {peak}", {})
+    assert not out.ok and out.asking == "What is the overlap's length?"
+    assert not checked(plan(step("describe", told, stated=one[1:], whole=True), compares), f"{told} {asked}", {}).ok
+
+
+def test_the_joint_alone_is_worked_over_a_range():
+    asked = "How does its elastic limit change with a paste from 0.1 mm to 0.9 mm thick?"
+    ends = [said("adhesives.1.thickness", "0.1", "mm"), said("adhesives.1.thickness", "0.9", "mm")]
+    out = checked(plan(step("cases", asked, question=asked, asks="limit", cases=[{"name": None, "stated": []}], stated=ends)), asked)
+    assert out.ok and out.steps[0]["line"].startswith("Work the joint, over the adhesive thickness from "), out.reasons or out.steps[0]["line"]
+    assert "worked over a range" in " ".join(checked(plan(step("cases", asked, question=asked, asks="limit", cases=[{"name": None, "stated": []}])), asked).reasons)
+
+
+DESIGN_ASK = "The paste takes a plastic shear strain of 0.3. What load brings it to its elastic strain and 25% of the plastic one, and what load to a shear strain of 0.2?"
+
+
+@pytest.mark.parametrize(("path", "value", "unit", "words"), [("adhesives.1.design_share", "25", "%", "its load at the elastic strain and 25 % of the plastic one"), ("adhesives.1.design_strain", "0.2", "", "its load at a shear strain of 0.2")])
+def test_a_strain_to_find_the_load_at_is_stated_as_the_sentence_writes_it(path, value, unit, words):
+    asks = "What load brings it to its elastic strain and 25% of the plastic one, and what load to a shear strain of 0.2?"
+    out = checked(plan(step("describe", "The paste takes a plastic shear strain of 0.3", stated=[said("adhesives.1.plastic_strain", "0.3"), said(path, value, unit)]), step("answer", asks, question=asks, asks="design")), DESIGN_ASK)
+    assert out.ok and words in out.steps[0]["line"] and out.steps[1]["line"].endswith("(read as: the load at the shear strain stated)"), (out.reasons, out.steps)
+    unread = checked(plan(step("describe", "The paste takes a plastic shear strain of 0.3", stated=[said("adhesives.1.plastic_strain", "0.3"), said("adhesives.1.design_share", "25")])), DESIGN_ASK)
+    assert "its unit is %" in " ".join(unread.reasons)
 
 
 def test_an_answer_from_a_joint_in_values_is_no_answer_to_one_in_letters_and_the_formula_stands_without_it():
@@ -748,10 +914,10 @@ def test_a_check_asks_no_question_is_planned_once_and_a_description_cannot_state
     assert not asking.ok and "a check asks no question" in asking.reasons[0]
     misplaced = checked(plan(step("describe", "20 mm wide", stated=[said("solid.width", "20", "mm")])), CHECK_ASK)
     assert not misplaced.ok and "is not a path a description states" in misplaced.reasons[0]
-    assert jp.JOINT_REPORTED == ("answer", "compare", "check") and "check" in jp.JOINT_TOOLS
+    assert jp.JOINT_REPORTED == ("answer", "compare", "cases", "check") and "check" in jp.JOINT_TOOLS
     shown = jp.joint_view(CHECK_ASK, held())
     assert {"solid.width", "solid.poisson_adhesive"} <= {path["path"] for path in shown["paths"]}
-    assert [tool["name"] for tool in shown["tools"]] == ["describe", "answer", "compare", "derive", "check"]
+    assert [tool["name"] for tool in shown["tools"]] == ["describe", "answer", "compare", "cases", "derive", "check"]
 
 
 # ------------------------------------------------------------------------- one input compared at several values (amendment 32)
@@ -1022,6 +1188,50 @@ def test_a_double_lap_told_whole_is_worked_then_checked_then_changed(joints_api,
     contract("joint-double.json", talk)
 
 
+THREE_ASK = ("A titanium plate, 110 GPa, meets a carbon laminate, 65 GPa, in three steps of 12 mm each. The plate is 4, 2.5 and 1 mm thick in steps 1 to 3, and the laminate 1, 2.5 and 4 mm. The film is 0.15 mm "
+             "thick, G = 600 MPa, with a shear strength of 38 MPa and a plastic shear strain of 0.4. Give the loads where the steps meet with the equations they come from, and the load that brings the film to its "
+             "elastic strain and 25% of its plastic one.")
+THREE = [said("adherends.load_in.name", "titanium plate"), said("adherends.load_out.name", "carbon laminate"), said("adherends.load_in.modulus", "110", "GPa"), said("adherends.load_out.modulus", "65", "GPa"),
+         said("steps.count", "three"), said("steps.all.length", "12", "mm"), *(said(f"steps.{k}.load_in_thickness", t, "mm") for k, t in enumerate(("4", "2.5", "1"), start=1)),
+         *(said(f"steps.{k}.load_out_thickness", t, "mm") for k, t in enumerate(("1", "2.5", "4"), start=1)), said("adhesives.1.name", "film"), said("adhesives.1.thickness", "0.15", "mm"),
+         said("adhesives.1.shear_modulus", "600", "MPa"), said("adhesives.1.shear_strength", "38", "MPa"), said("adhesives.1.plastic_strain", "0.4"), said("adhesives.1.design_share", "25", "%")]
+
+
+@needs_test_database
+def test_two_joints_a_joint_in_steps_and_one_in_letters_as_the_page_shows_them(joints_api, monkeypatch):
+    """ADR-0238: two joints in one message, worked side by side and over a range; a joint of three steps with its equations and the load at a strain; and
+    a joint of four steps in letters. The answers the page's own tests play."""
+    client, talk = joints_api.client, {}
+    equations, design = "Give the loads where the steps meet with the equations they come from", "the load that brings the film to its elastic strain and 25% of its plastic one"
+    letters = [said(entry["path"], entry["value"], entry["unit"]) for entry in STEPPED]
+    turns = [
+        ("cases", CASES_ASK, plan(step("describe", CASES_STATE, stated=CASES_LAP, whole=True), step("cases", EACH, question=EACH, asks="limit", cases=CASES),
+                                  step("cases", RANGE, question="How does each change with the paste's thickness?", asks="limit", cases=CASES,
+                                       stated=[said("adhesives.1.thickness", "0.05", "mm"), said("adhesives.1.thickness", "1", "mm")]))),
+        ("steps", THREE_ASK, plan(step("describe", THREE_ASK.split(" Give")[0], stated=THREE, whole=True), step("answer", equations, question="What are the loads where the steps meet, and the equations they come from?", asks="equations"),
+                                  step("answer", design, question=f"What is {design}?", asks="design"))),
+        ("letters", STEPPED_ASK, plan(step("derive", STEPPED_ASK, stated=letters, question="What are the equations of the loads where the steps meet?"))),
+    ]
+    for name, ask, reply in turns:
+        scripted(monkeypatch, reply)
+        body = a_joint_plan(client, joint={}, ask=ask).json()
+        assert body["state"] == "proposed", body["reason"]
+        done = client.post(f"{JOINT_PLANS}/{body['id']}/approve", json={"joint": {}, "base": body["base"]})
+        assert done.status_code == 200, done.text
+        talk[name] = {"plan": body, "approved": done.json()}
+    joint = talk["cases"]["approved"]["joint"]
+    talk["cases"]["found"] = []
+    for made in talk["cases"]["plan"]["steps"][1:]:
+        worked = client.post("/v1/joints/cases", json={"joint": joint, "cases": made["change"]["cases"], "against": made["change"]["against"]})
+        assert worked.status_code == 200, worked.text
+        talk["cases"]["found"].append({**worked.json(), "run_id": None})
+    each, over = (one["found"] for one in talk["cases"]["found"])
+    assert [case["name"] for case in each["cases"]] == ["Joint P", "Joint Q"] and each["against"] is None and over["against"]["name"] == "adhesive thickness"
+    film = talk["steps"]["approved"]["report"]["adhesives"][0]
+    assert film["elastic_limit_load"] < film["design"]["load"] < film["failure_load"] and round(film["design"]["share"], 9) == 0.25 and len(film["equations"]["rows"]) == 2
+    contract("joint-cases.json", talk)
+
+
 STRIP_ASK = ("A 2.5 mm aluminium panel, 72 GPa, runs on unbroken under a bonded reinforcing strip of the same metal, 1.6 mm thick and 90 mm long. The paste is 0.2 mm thick, "
              "G 900 MPa. The panel carries 220 N/mm. How much of that goes into the strip?")
 STRIP = [said("units", "mm-MPa"), said("doubler", "load_out"), said("adherends.load_in.name", "aluminium panel"), said("adherends.load_out.name", "reinforcing strip"),
@@ -1074,6 +1284,15 @@ def test_a_step_given_by_half_its_length_is_stated_so_and_the_engine_doubles_it(
     doubled = checked(plan(step("describe", ask, stated=[said("steps.1.length", "16", "mm")])), ask)
     assert not doubled.ok and "16 is not a number the sentence writes" in doubled.reasons[0]
     assert "steps.<n>.half_length" in {p["path"] for p in jp.joint_view(ask, held())["paths"]}
+
+
+def test_a_plate_twice_a_thickness_the_sentence_writes_is_stated_by_that_thickness_and_the_engine_doubles_it():
+    # ADR-0238: "2t thick, t = 1.8 mm" states 1.8, and 3.6 is a number nobody wrote
+    ask = "make the load-in adherend 2t thick with t = 1.8 mm"
+    out = checked(plan(step("describe", ask, stated=[said("steps.all.load_in_half_thickness", "1.8", "mm")])), ask)
+    assert out.ok and "every step: load-in twice 1.8 mm, so 3.6 mm" in out.steps[0]["line"], out.reasons or out.steps[0]["line"]
+    doubled = checked(plan(step("describe", ask, stated=[said("steps.all.load_in_thickness", "3.6", "mm")])), ask)
+    assert not doubled.ok and "3.6 is not a number the sentence writes" in doubled.reasons[0]
 
 
 def test_steps_given_by_positions_are_stated_as_written_and_the_engine_works_the_lengths_out():

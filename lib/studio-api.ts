@@ -8,6 +8,7 @@ import type { RepairAnswer, RepairBond, RepairDescription, RepairPliesJob, Repai
 import { jointSent, type JointAnswer, type JointCheck, type JointCheckAsk, type JointReport, type JointTable } from "./joint";
 import type { BoltedCompared, BoltedReport, BoltedTable } from "./bolted";
 import type { JointCompareAsk, JointCompared, JointComparison } from "./joint-compare";
+import { casesKept, type JointCased, type JointCasesAsk, type JointCasesFound } from "./joint-cases";
 import type { RepairChange, RepairChangePreview, RepairSweep, RepairSweepAnswer } from "./repair-chat";
 import type { WingAnswer, WingDescription, WingFeCheck, WingShape } from "./wing";
 import type { PartRepair, PartRepairAsk, PartRepairJob } from "./part-repair";
@@ -1078,6 +1079,18 @@ export async function compareJoint(apiBaseUrl: string, joint: JointTable, ask: J
   return { ask, joint, comparison: found as unknown as JointComparison, engine_version: payload.engine_version };
 }
 
+/** Several joints worked side by side (ADR-0238), each the joint given with what differs in it, kept with that joint and what was asked. */
+export async function casesJoint(apiBaseUrl: string, joint: JointTable, ask: JointCasesAsk, signal?: AbortSignal): Promise<JointCased> {
+  const body = JSON.stringify({ joint, cases: ask.cases, against: ask.against });
+  const payload = await call(`${base(apiBaseUrl)}/v1/joints/cases`, { method: "POST", headers, body, signal }, "the joints side by side");
+  const found = isObject(payload) ? payload.found : null;
+  if (!isObject(payload) || typeof payload.engine_version !== "string" || !isObject(found) || !isObject(found.units) || !isObject(found.adherends)
+    || ![found.cases, found.beside, found.adhesives].every(Array.isArray) || !(found.cases as unknown[]).every((c) => isObject(c) && Array.isArray(c.adhesives) && Array.isArray(c.differs))) {
+    throw unreadable("the joints side by side: not their answer");
+  }
+  return { ask, joint, found: casesKept(found as unknown as JointCasesFound), engine_version: payload.engine_version };
+}
+
 /** A plan's check step's request, read from its change: null when it is not one (every value a number). */
 export function readJointCheckAsk(change: unknown): JointCheckAsk | null {
   if (!isObject(change) || change.action !== "check") return null;
@@ -1589,7 +1602,7 @@ export type PlanRun = { n: number; tool: string; answer: unknown };
 export type PlanApproval = { plan: Plan; project: ProjectRecord; version: unknown; job: JobStatus | null; check: Checklist | null; runs: PlanRun[] };
 
 const wholeNumber = (v: unknown): v is number => typeof v === "number" && Number.isInteger(v);
-const SOLVER_TOOLS = new Set(["check", "run", "analyze", "compare", "sweep", "solve", "bond", "plies", "design", "repair", "damage"]);
+const SOLVER_TOOLS = new Set(["check", "run", "analyze", "compare", "cases", "sweep", "solve", "bond", "plies", "design", "repair", "damage"]);
 
 function readPlanStep(value: unknown): PlanStep | null {
   if (!isObject(value) || !wholeNumber(value.n) || !isText(value.tool) || !isText(value.line)) return null;

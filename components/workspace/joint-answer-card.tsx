@@ -4,17 +4,21 @@
  * the values and the working folded under them. Drawn from what was kept with the answer, so it stays as it was given. */
 
 import type { ReactNode } from "react";
+import dynamic from "next/dynamic";
 import { CATEGORICAL } from "@/lib/studio-colors";
 import {
   adherendName, adhesiveName, basisWords, combinedLines, isDouble, wholeSaid, JOINT_IS, JOINT_LEAVES_OUT, JOINT_UNIT_LABELS, loadStated, positionOf, stateLoadSaid, stateOf,
   type JointBasis, type JointReport, type JointState, type JointTable,
 } from "@/lib/joint";
 import type { JointQuestion, JointSaid } from "@/lib/joint-chat";
-import { cardMethod, cardWords, figuresAt, jointFigures, jointWorking, valueRows, type JointFigure, type JointForm, type JointWorked } from "@/lib/joint-card";
+import { cardMethod, cardWords, equationsShown, figuresAt, figuresOf, jointWorking, valueRows, type JointDrawn, type JointForm, type JointWorked } from "@/lib/joint-card";
+import { keepUnits } from "@/lib/number-format";
 import { shown, unitText } from "@/lib/repair";
 import { AnswerCard } from "./answer-card";
 import { CardFigure, CardPlot, useWidth, type PlotSeries } from "./card-plot";
 import { EnvelopeChart, ShownTable, StationsTable, ThicknessChart } from "./joint-figures";
+
+const Typeset = dynamic(() => import("./formula-math").then((module) => module.FormulaMath), { ssr: false, loading: () => <span className="chat-note">…</span> });
 
 const LOAD_IN = "#6b7480", LOAD_OUT = "#a7aeb8", GLUE = "#d9a03f";
 type Whole = { length: number; load_in_thickness: number; load_out_thickness: number };
@@ -132,8 +136,8 @@ export function BondShear({ worked, basis, strain = false, parts = false, tall, 
       ...(s.a.temperature && s.state.load !== 0 ? [own(s, "from the temperature change alone", "temperature", "7 4", s.state.curve.map((c, k) => ({ x: c.x, y: s.a.temperature!.curve[k] })))] : [])]))];
   const points = series[0].points, ends = [points[0], points[points.length - 1]], most = points.reduce((best, p) => (Math.abs(p.y) > Math.abs(best.y) * (1 + 1e-9) ? p : best));
   const least = points.reduce((best, p) => (Math.abs(p.y) < Math.abs(best.y) ? p : best));
-  const at = several ? [] : [...ends, ...(ends.includes(most) ? [] : [most]), ...(!strain && ends.every((e) => Math.abs(least.x - e.x) > 0.2 * report.length) ? [least] : [])];
-  const strength = joint.adhesives[found[0].i]?.shear_strength;
+  const strength = joint.adhesives[found[0].i]?.shear_strength, level = (y: number) => !strain && typeof strength === "number" && Math.abs(Math.abs(y) - strength) < 0.02 * strength; // the line it is held against says that one, and would strike its number through
+  const at = several ? [] : [...ends.filter((e) => !level(e.y)), ...(ends.includes(most) || level(most.y) ? [] : [most]), ...(!strain && ends.every((e) => Math.abs(least.x - e.x) > 0.2 * report.length) ? [least] : [])];
   return (
     <CardPlot testId={testId} tall={tall} series={series} bounds={boundsOf(state)} unit={strain ? "" : stress} across={`${length} along the bond`} position={(x) => x + positionOf(state.boundaries[0]) - state.boundaries[0].x}
       alt={`The adhesive's shear ${strain ? "strain" : `stress in ${stress}`} along the bond, ${basisWords(basis, several, adhesiveName(found[0].a, found[0].i), report)}`}
@@ -150,6 +154,29 @@ function PartForces({ report, basis }: { report: JointReport; basis: JointBasis 
     points: state.curve.map((c) => ({ x: c.x, y: c[`${side}_force`] as number })) }));
   return <CardPlot testId="joint-card-forces" series={series} bounds={boundsOf(state)} unit={force} across={`${unitText(report.units.length)} along the bond`}
     alt={`The load each part carries along the bond, in ${force}`} marks={[]} />;
+}
+
+/** The shear stress over the average along the bond, with the adherends' shear through their thickness and without it (ADR-0238), and with the other
+ * share of each thickness some texts take. */
+function ThroughShear({ report }: { report: JointReport }) {
+  const t = report.adhesives[0]?.transverse, rows = t?.profile, state = report.adhesives[0]?.at_load ?? report.adhesives[0]?.at_limit;
+  if (!t || !rows?.length || !state) return null;
+  const line = (key: "with" | "without" | "other") => rows.map((r) => ({ x: r.x, y: r[key] })), share = (value: number) => `${shown(value, 3)} of each thickness`;
+  return <CardPlot testId="joint-card-transverse" unit="times the average" bounds={boundsOf(state)} across={`${unitText(report.units.length)} along the bond`}
+    series={[{ name: `With it, ${share(t.share)}`, points: line("with"), color: CATEGORICAL[0] }, { name: "Without it", points: line("without"), color: CATEGORICAL[1] }, { name: `With ${share(t.other.share!)}`, points: line("other"), color: CATEGORICAL[0], dash: "3 4" }]}
+    alt="The adhesive's shear stress over its average along the bond, with the adherends' shear through their thickness and without it" />;
+}
+
+/** The equations the step loads are solved from, typeset with their numbers, and what each letter is (ADR-0238). */
+function StepEquations({ report, index }: { report: JointReport; index: number }) {
+  const shows = equationsShown(report, index);
+  return shows ? (
+    <div className="ac-equations" data-testid="joint-card-equations">
+      <ShownTable testId="joint-card-constants" table={{ caption: "Each step's constants.", ...shows.constants }} />
+      {shows.latex.map((line) => <Typeset key={line} latex={line} />)}
+      {shows.notes.map((note) => <p key={note} className="ac-rest">{keepUnits(note)}</p>)}
+    </div>
+  ) : null;
 }
 
 function Values({ joint, engine, read }: { joint: JointTable; engine: string; read: string[] }) {
@@ -177,18 +204,21 @@ export type JointCardAnswer = { said: JointSaid; form: JointForm; question: stri
 export function JointAnswerCard({ worked, answers, prose, read = [], old, actions }: { worked: JointWorked; answers: JointCardAnswer[]; prose?: { lines: string[]; from: string | null } | null;
   /** what was read of the message, a line each, with every value as it was written */
   read?: string[]; old?: ReactNode; actions?: ReactNode }) {
-  const { report, joint } = worked, first = answers[0], basis = figuresAt(report, first?.question ?? "");
-  const figures = [...new Set(answers.flatMap((a) => jointFigures(a.said.asks as JointQuestion | undefined, a.form, report)))].slice(0, 4);
-  const stress = unitText(report.units.stress), force = unitText(report.units.force), state = report.adhesives[0] && stateOf(report.adhesives[0], basis);
-  const under = state ? `${stress}, at ${stateLoadSaid(state, report)}` : stress;
-  const draw = (figure: JointFigure): ReactNode => {
+  const { report, joint } = worked, first = answers[0], basis = figuresAt(report, first?.question ?? "", first?.said.asks);
+  const figures = figuresOf(report, answers.map((a) => ({ asks: a.said.asks as JointQuestion | undefined, form: a.form, question: a.question })));
+  const stress = unitText(report.units.stress), force = unitText(report.units.force);
+  const under = (at: JointBasis, unit: string) => { const state = report.adhesives[0] && stateOf(report.adhesives[0], at), said = state ? `at ${stateLoadSaid(state, report)}` : ""; return [unit, said].filter(Boolean).join(", "); };
+  const draw = ({ figure, basis: at }: JointDrawn): ReactNode => {
+    const key = `${figure} ${at}`;
     switch (figure) {
-      case "sketch": return <CardFigure key={figure} title="How I read it" note={`not to scale${loadStated(report) === undefined ? "" : `, load in ${force}`}`}><JointSketch joint={joint} report={report} /></CardFigure>;
-      case "shear": return <CardFigure key={figure} title="Shear in the bond" note={under}><BondShear worked={worked} basis={basis} /></CardFigure>;
-      case "strain": return <CardFigure key={figure} title="Shear strain in the bond"><BondShear worked={worked} basis={basis} strain /></CardFigure>;
-      case "forces": return <CardFigure key={figure} title="Load each part carries" note={force}><PartForces report={report} basis={basis} /></CardFigure>;
-      case "thickness": return <CardFigure key={figure} title="Against the bondline's thickness"><ThicknessChart report={report} /></CardFigure>;
-      case "envelope": return <CardFigure key={figure} title="The two loads together" note={force} wide>{report.adhesives.map((a, i) => (combinedLines(a, report).length ? <EnvelopeChart key={i} answer={a} index={i} report={report} /> : null))}</CardFigure>;
+      case "sketch": return <CardFigure key={key} title="How I read it" note={`not to scale${loadStated(report) === undefined ? "" : `, load in ${force}`}`}><JointSketch joint={joint} report={report} /></CardFigure>;
+      case "shear": return <CardFigure key={key} title="Shear in the bond" note={under(at, stress)}><BondShear worked={worked} basis={at} /></CardFigure>;
+      case "strain": return <CardFigure key={key} title="Shear strain in the bond" note={under(at, "")}><BondShear worked={worked} basis={at} strain /></CardFigure>;
+      case "forces": return <CardFigure key={key} title="Load each part carries" note={under(at, force)}><PartForces report={report} basis={at} /></CardFigure>;
+      case "thickness": return <CardFigure key={key} title="Against the bondline's thickness"><ThicknessChart report={report} /></CardFigure>;
+      case "transverse": return <CardFigure key={key} title="Shear in the bond over its average" note="the adherends shearing through their thickness, and not"><ThroughShear report={report} /></CardFigure>;
+      case "equations": return report.adhesives.map((_, i) => (equationsShown(report, i) ? <CardFigure key={`${key} ${i}`} title={`The equations${report.adhesives.length > 1 ? `, ${adhesiveName(report.adhesives[i], i)}` : ""}`} wide><StepEquations report={report} index={i} /></CardFigure> : null));
+      case "envelope": return <CardFigure key={key} title="The two loads together" note={force} wide>{report.adhesives.map((a, i) => (combinedLines(a, report).length ? <EnvelopeChart key={i} answer={a} index={i} report={report} /> : null))}</CardFigure>;
     }
   };
   const said = answers.map((a) => cardWords(a.said, report, answers.length === 1));
