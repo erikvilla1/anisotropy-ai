@@ -62,7 +62,7 @@ from .general_answers import general_guard, general_schema, general_view
 from .result_answers import SECTIONS_SHOWN, answer_guard, answer_schema, answer_view
 from .result_questions import model_view, question_guard, question_schema
 from .meaning import model as meaning_model
-from .theory import find as find_theory, part_sections, repair_sections, shelf_sections, wing_sections
+from .theory import find as find_theory, find_at_start, part_sections, repair_sections, shelf_sections, wing_sections
 from .live import LiveBusy, LiveRefused, LiveSolver, LiveTimedOut, StepRead
 from .model_costs import ModelCall
 from .processes import run_tool
@@ -7476,13 +7476,14 @@ def answer_result_question(asked: ResultAnswerRequest, actor: Actor, request: Re
 @app.post("/v1/workspace/questions", response_model=GeneralAnswerResponse)
 def answer_general_question(asked: GeneralQuestionRequest, actor: Actor, request: Request, response: Response) -> GeneralAnswerResponse:
     """A question asked in the FEA section before anything is set up, answered in words (ADR-0124): from the sections of our theory pages
-    the question's words find, with the kind of work it asks to set up when it names one of those offered. The model's answer is kept
+    the question's words find (the part's own theory too before a gap is said, amendment 5), with the kind of work it asks to set up
+    when it names one of those offered. The model's answer is kept
     only when every number in it is the question's (the why answers' guard, ADR-0102), and the sections it rests on come back by name.
     With no model, or an answer set aside, no prose comes back and the sections found do, so the page says where to read. Recorded with
     the question and the model's name when one wrote (ADR-0026)."""
     assistant = _assistant(request, actor)
     kinds = list(dict.fromkeys(asked.kinds))
-    found = [section for section, _ in find_theory(asked.question, limit=SECTIONS_SHOWN)]
+    found = [section for section, _ in find_at_start(asked.question, limit=SECTIONS_SHOWN)]
     calls: list[ModelCall] = []
 
     def named(sections) -> list[TheorySource]:
