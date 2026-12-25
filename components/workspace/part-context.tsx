@@ -9,6 +9,7 @@ import {
   type KeptSolve, type ModelDesign, type PartCheck, type PartDesignAsk, type PartDesignJob, type PartDrawing, type PartDrawnAgain, type PartMap, type PartMatch, type PartResult, type PartSetup, type PartSolve, type PartSweep, type Plan,
 } from "@/lib/studio-api";
 import { planTouches } from "@/lib/part-page";
+import type { ShownIn } from "@/lib/part-progressive";
 import { sameHoles, type PartFeatures } from "@/lib/part-pick";
 import { designedCheck } from "@/lib/part-design";
 import { sizeSources, sourcesAfter, sourcesDesigned, type Sources, type TreeDesign } from "@/lib/one-tree";
@@ -64,6 +65,8 @@ export type PartState = {
   /** the solve as last read, and the setup it was started on */
   solve: PartSolve | null;
   solvedSetup: string | null;
+  /** the units the solve's sentence wrote a pull in beside N and mm, and the solve they go with (ADR-0171 amendment 31) */
+  solvedIn: { job: string; units: ShownIn } | null;
   /** the layup's design as last read, and the setup it was started on (ADR-0172 amendment 2); a solve or a design started replaces the
    * one before, as a solve replaces a solve */
   design: PartDesignJob | null;
@@ -117,7 +120,7 @@ export type PartState = {
   adopt(plan: Plan, setup: PartSetup, check: PartCheck | null): void;
   /** the solve started on the file, the map and the setup given (the one a plan just left), then read again until it ends; the job
    * as it starts, or the words of a refusal */
-  startSolve(setup: PartSetup, meshStudy?: boolean, sweep?: PartSweep): Promise<PartSolve>;
+  startSolve(setup: PartSetup, meshStudy?: boolean, sweep?: PartSweep, units?: ShownIn): Promise<PartSolve>;
   /** the layup designed on the file, the map and the setup given, as the plan's design step asks (`design`, sent as the server wrote
    * it), then read again until it ends; the job as it starts, or the words of a refusal */
   startDesign(setup: PartSetup, design: PartDesignAsk): Promise<PartDesignJob>;
@@ -174,6 +177,7 @@ export function PartProvider({ apiBaseUrl, children }: { apiBaseUrl: string; chi
   const [limits, setLimitsNow] = useState<SizeLimits | null>(null); // what the engineer lets change of its sizes (ADR-0224 amendment 1)
   const [solve, setSolve] = useState<PartSolve | null>(null);
   const [solvedSetup, setSolvedSetup] = useState<string | null>(null);
+  const [solvedIn, setSolvedIn] = useState<{ job: string; units: ShownIn } | null>(null);
   const [design, setDesign] = useState<PartDesignJob | null>(null);
   const [designedOn, setDesignedOn] = useState<string | null>(null);
   const [applied, setApplied] = useState<string | null>(null);
@@ -463,7 +467,7 @@ export function PartProvider({ apiBaseUrl, children }: { apiBaseUrl: string; chi
     poll(started);
   }, []);
 
-  const startSolve = useCallback(async (now: PartSetup, meshStudy = false, sweep?: PartSweep): Promise<PartSolve> => {
+  const startSolve = useCallback(async (now: PartSetup, meshStudy = false, sweep?: PartSweep, units: ShownIn = null): Promise<PartSolve> => {
     const { file: held, read: part } = live.current;
     if (!held || !part) throw new StudioError("Bring the part's STEP file first.");
     const n = opened.current;
@@ -471,6 +475,7 @@ export function PartProvider({ apiBaseUrl, children }: { apiBaseUrl: string; chi
     if (n !== opened.current) return started;
     setSolve(started);
     setSolvedSetup(JSON.stringify(now));
+    setSolvedIn({ job: started.job_id, units });
     setDesign(null); setDesignedOn(null); setApplied(null); setKept(null); setRepair(null); setDamage(null);
     follow(started, n, (job) => readPartSolveJob(apiBaseUrl, job), setSolve);
     return started;
@@ -553,10 +558,10 @@ export function PartProvider({ apiBaseUrl, children }: { apiBaseUrl: string; chi
   const designSizes = useMemo(() => named?.sizes ?? [], [named]);
 
   const value = useMemo<PartState>(() => ({
-    apiBaseUrl, file, reading, map: read?.map ?? null, drawing: read?.drawing ?? null, shape: read?.shape ?? null, problem, setup, check, sources, proposals, propose, libraryDesign, takeDesign, notCarried, leaveDesign, modelDesign, limits, setLimits, redraw, fitBondGap, takeSize, kept_as: keptAs, forget, touched, solve, solvedSetup,
+    apiBaseUrl, file, reading, map: read?.map ?? null, drawing: read?.drawing ?? null, shape: read?.shape ?? null, problem, setup, check, sources, proposals, propose, libraryDesign, takeDesign, notCarried, leaveDesign, modelDesign, limits, setLimits, redraw, fitBondGap, takeSize, kept_as: keptAs, forget, touched, solve, solvedSetup, solvedIn,
     design, designedOn, applied, kept, repair, damage, damaged, shownResult, open, adopt, startSolve, startDesign, startRepair, startDamage, applyDesign, keepDesign,
     features, featuresRead, designSizes, readFeatures,
-  }), [features, featuresRead, designSizes, readFeatures, apiBaseUrl, file, reading, read, problem, setup, check, sources, proposals, propose, libraryDesign, takeDesign, notCarried, leaveDesign, modelDesign, limits, setLimits, redraw, fitBondGap, takeSize, keptAs, forget, touched, solve, solvedSetup, design, designedOn, applied, kept, repair, damage, damaged, shownResult, open, adopt,
+  }), [features, featuresRead, designSizes, readFeatures, apiBaseUrl, file, reading, read, problem, setup, check, sources, proposals, propose, libraryDesign, takeDesign, notCarried, leaveDesign, modelDesign, limits, setLimits, redraw, fitBondGap, takeSize, keptAs, forget, touched, solve, solvedSetup, solvedIn, design, designedOn, applied, kept, repair, damage, damaged, shownResult, open, adopt,
     startSolve, startDesign, startRepair, startDamage, applyDesign, keepDesign]);
   return <PartContext.Provider value={value}>{children}</PartContext.Provider>;
 }

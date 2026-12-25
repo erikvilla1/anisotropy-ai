@@ -581,6 +581,22 @@
 .part-study-take { display: flex; gap: 14px; align-items: center; }
 .part-study-take .studio-text-button[data-testid=part-study-take] { color: var(--text); }
 .part-study-details .studio-muted { margin: 0 0 8px; }
+/* a part followed to failure (ADR-0172 amendment 22): each region's laminate drawn ply by ply, its lines along the ply's fibres */
+.pull-stack { margin: 0 0 10px; }
+.pull-stack-name { margin: 0 0 6px; font-size: 12px; color: var(--muted); }
+.pull-stack ol { display: grid; gap: 2px; margin: 0 0 8px; padding: 0; list-style: none; }
+.pull-stack li { display: grid; grid-template-columns: 22px 96px 44px minmax(0, 1fr); align-items: center; gap: 8px; min-height: 22px; font-size: 12.5px; line-height: 1.35; color: var(--muted); font-variant-numeric: tabular-nums; }
+.pull-ply-n { text-align: right; }
+.pull-ply-angle { color: var(--text); text-align: right; }
+.pull-ply-modes { color: var(--text); }
+.pull-stack li[data-state=sound] .pull-ply-modes { color: var(--muted); }
+.pull-ply-bar { --ply-tone: #6f7680; height: 18px; border: 1px solid var(--ply-tone); border-radius: 2px;
+  background: repeating-linear-gradient(var(--ply-turn, 90deg), transparent 0 5px, var(--ply-tone) 5px 6px), color-mix(in srgb, var(--ply-tone) 22%, transparent); }
+.pull-stack li[data-state=matrix] .pull-ply-bar, .pull-key [data-state=matrix] i { --ply-tone: #c98500; }
+.pull-stack li[data-state=fibre] .pull-ply-bar, .pull-key [data-state=fibre] i { --ply-tone: #d95926; }
+.pull-key { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 0; font-size: 12px; color: var(--muted); }
+.pull-key i { --ply-tone: #6f7680; display: inline-block; width: 12px; height: 12px; margin-right: 6px; border: 1px solid var(--ply-tone); border-radius: 2px; background: color-mix(in srgb, var(--ply-tone) 40%, transparent); vertical-align: -2px; }
+@media (max-width: 600px) { .pull-stack li { grid-template-columns: 18px 56px 38px minmax(0, 1fr); } }
 .part-study-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; align-items: start; }
 .part-study-grid .studio-table { width: 100%; }
 .part-study-details tbody tr { cursor: pointer; }

@@ -34,7 +34,7 @@ from anisotropy_api.settings import ACCESS_AUDIENCE_VARIABLE, ACCESS_TEAM_DOMAIN
 
 from access_tokens import AUDIENCE, EMAIL, TEAM, key_for, token
 from conftest import TEST_URL, alembic_config, needs_test_database, instructions
-from part_check import empty, page_setup, part_map, seen, stand_in
+from part_check import PAGES, empty, page_setup, part_map, seen, stand_in
 from test_part_planner import (COUPON_ASK, COUPON_PLAN, DESIGN_ARGS, DESIGN_ASK, MATERIAL_ASK, MATERIAL_PLAN, PANEL_ASK, PANEL_PLAN, REPAIR_ASK, REPAIR_BASIS, REPAIR_VALUES, REPAIRED, VERDICT,
                                WING_ASK, WING_NAMES, WING_PLAN, WING_REPAIR_ASK, plan, repair_not_yet, step)
 from test_planner import calls, has_keys, scripted
@@ -182,6 +182,41 @@ def test_a_panel_plan_with_an_answer_is_reported_by_the_page_step_by_step(parts_
     assert client.post(f"{PART_PLANS}/{plan_id}/steps/5", json={"state": "done", "job": job}).status_code == 200
     answered = client.post(f"{PART_PLANS}/{plan_id}/steps/6", json={"state": "done", "note": "W1, 3.2"})
     assert answered.status_code == 200 and answered.json()["state"] == "done"
+
+
+PULL_LAYUP = "Lay up IM7/8552 [0/90]2s on the strip"
+PULL_GRIP = "clamp the end at x = 200 and pull it 4 mm along x"
+PULL_FIND = "find the peak load and the load-displacement curve"
+PULL_ASK = f"{PULL_LAYUP}, clamp the end at x = 0, {PULL_GRIP}, and {PULL_FIND}"
+
+
+@needs_test_database
+def test_a_pull_to_failure_is_planned_and_approved_as_the_pages_contract_and_leaves_the_setup_the_pages_fixture_solved(parts_api, monkeypatch):
+    """A strip pulled to failure by a grip that moves (ADR-0171 amendment 31, ADR-0172 amendment 22): the plan and its approval as the
+    part page's browser test plays them (tests/browser/part.spec.ts), on the strip the page's fixture reads. The setup the approval
+    leaves, with what the solve's step adds, is the very setup that fixture's clamped pull was solved from
+    (tests/fixtures/part-page/pulled-strip.json, written by fea/tests/test_part_progressive.py), so the page test's answer is the
+    answer to its own sentence."""
+    strip = json.loads((PAGES / "pulled-strip.json").read_text(encoding="utf-8"))
+    mapped, solved = strip["read"]["map"], strip["clamped"]["setup"]
+    scripted(monkeypatch, plan(step("layup", PULL_LAYUP, walls=["all"], material="im7-8552", layup="[0/90]2s"),
+                               step("hold", "clamp the end at x = 0", edges=["end-x-low"], holds="clamped"),
+                               step("move", PULL_GRIP, edges=["end-x-high"], holds="clamped", value="4", unit="mm", direction="+x"),
+                               step("progressive", PULL_FIND)))
+    client = parts_api.client
+    answer = client.post(PART_PLANS, json={"ask": PULL_ASK, "part_map": mapped, "setup": empty()})
+    assert answer.status_code == 200, answer.text
+    body = answer.json()
+    contract("part-plan-pull.json", body)
+    assert body["state"] == "proposed", body["reason"]
+    assert [s["tool"] for s in body["steps"]] == ["layup", "hold", "move", "check", "solve"]
+    solve = body["steps"][4]
+    assert solve["analysis"] == "progressive" and solve["progressive"] == {"setup": {"analysis": "progressive", "law": "crack band"}, "shown_in": None}
+    approved = client.post(f"{PART_PLANS}/{body['id']}/approve", json={"part_map": mapped, "setup": empty(), "base": body["base"]})
+    assert approved.status_code == 200, approved.text
+    done = contract("part-approve-pull.json", approved.json())
+    assert done["check"]["state"] == "ready", done["check"]
+    assert done["setup"] | solve["progressive"]["setup"] == solved, "the page's fixture was solved from this setup"
 
 
 @needs_test_database

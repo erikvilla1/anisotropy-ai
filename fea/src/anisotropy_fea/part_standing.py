@@ -38,7 +38,9 @@ The checks, in the order they are said:
   Along a held edge away from its ends the stress is the bending the support carries, a value a finer mesh settles on: not a warning.
 - `linear`: the largest displacement against the part. Past `LARGE_TURN` of the part's longest side the part turns enough that a linear
   answer no longer follows it; past `LINEAR_SHARE` of the laminate's thickness, where the part is held at two edges or more, it stiffens
-  as it stretches and a linear answer can read high. Either warns, naming the large deflection solve as the check.
+  as it stretches and a linear answer can read high. Either warns, naming the large deflection solve as the check. The second is
+  judged on the largest displacement out of the walls' own surface where the result states it (`displacement.out_of_plane`,
+  amendment 7): a coupon stretched in its own plane by more than half its thickness does not stiffen for it.
 - `shell`: a wall less than `part_reading.THICK_SPAN` times as wide as its laminate is thick warns: a shell holds its shear through the
   thickness to one fixed share.
   A part solved as solid layers (ADR-0201) has no shell: `bricks through the plies` instead, the result's own check, a warning where
@@ -305,6 +307,13 @@ def part_standing(result: dict, part_map: dict, setup: dict) -> dict[str, Any]:
     d = result.get("displacement") or {}
     largest, on = d.get("largest_mm"), d.get("wall")
     t = thickness.get(on)
+    # what stiffens a part as it stretches is its displacement out of its walls' own surface: one stretched in its own plane moves
+    # far and stiffens not at all (amendment 7). A result that does not state it is judged by its largest displacement, as before
+    out = d.get("out_of_plane") if isinstance(d.get("out_of_plane"), dict) else {}
+    across, on_across = out.get("largest_mm"), out.get("wall")
+    t_across = thickness.get(on_across)
+    if not t_across:
+        across = None
     longest = max((float(v) for v in ((reading["shape"].get("box") or {}).get("size_mm") or [])), default=0.0)
     edges_held = len({p.get("piece") or (p.get("wall"), p.get("edge")) for s in setup.get("supports") or [] for p in s.get("on") or []
                       if isinstance(p, dict)})
@@ -316,7 +325,12 @@ def part_standing(result: dict, part_map: dict, setup: dict) -> dict[str, Any]:
         checks.append(_check("linear", "warn", f"the largest displacement, {_num(float(largest))} mm on {on}, is {_num(100 * float(largest) / longest, 2)} % "
                                                f"of the part's longest side, {_num(longest)} mm: past about a tenth the part turns too far "
                                                "for a linear answer to follow it; a large deflection solve checks it", [on]))
-    elif float(largest) > LINEAR_SHARE * t and edges_held >= 2:
+    elif across is not None and float(across) > LINEAR_SHARE * t_across and edges_held >= 2:
+        checks.append(_check("linear", "warn", f"the largest displacement out of a wall's own surface, {_num(float(across))} mm on {on_across}, is "
+                                               f"{_num(float(across) / t_across, 2)} times its laminate's {_num(t_across)} mm thickness: past about half, a part "
+                                               "held at two edges or more stiffens as it stretches and a linear answer can read high; a "
+                                               "large deflection solve checks it", [on_across]))
+    elif across is None and float(largest) > LINEAR_SHARE * t and edges_held >= 2:
         checks.append(_check("linear", "warn", f"the largest displacement, {_num(float(largest))} mm on {on}, is {_num(float(largest) / t, 2)} "
                                                f"times its laminate's {_num(t)} mm thickness: past about half, a part held at two edges or "
                                                "more stiffens as it stretches and a linear answer can read high; a large deflection solve "
@@ -440,7 +454,14 @@ def opening(result: dict, checks: list[dict], governing: dict | None, trusted: b
             first += (f" Lowest buckling factor {_num(float(lowest), 4)} (mode 1; it moves most on {moves.get('wall')}, "
                       f"{moves.get('how')}).")
     found = result.get("progressive") if result.get("analysis") == "progressive" else None
-    if isinstance(found, dict) and found.get("first_failure_factor") is not None:  # ADR-0205
+    pull = (found.get("moved") or [None])[0] if isinstance(found, dict) and found.get("raised") == "moves" else None
+    if pull is not None and found.get("first_failure_factor") is not None and pull.get("largest_force_n") is not None:
+        # pulled by its supports (ADR-0205 amendment 3): the move and the force, not factors on loads there are none of
+        first += (f" Pulled by {pull['support']}: first ply failure by Hashin at a move of "
+                  f"{_num(float(pull['first_failure']['move_mm']), 4)} mm, {_num(float(pull['first_failure']['force_n']), 5)} N; "
+                  f"largest force {_num(float(pull['largest_force_n']), 5)} N at {_num(float(pull['at_move_mm']), 4)} mm"
+                  + ("." if found.get("ultimate_settled") else " on this mesh, not settled."))
+    elif isinstance(found, dict) and found.get("first_failure_factor") is not None:  # ADR-0205
         first += f" First ply failure by Hashin at {_num(float(found['first_failure_factor']), 4)} times the loads"
         ultimate = found.get("ultimate_factor")
         if ultimate is None:

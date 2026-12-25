@@ -48,10 +48,13 @@
    {
     "name": "IM7-8552",
     "kind": "lamina",
-    "strengths": true
+    "strengths": true,
+    "softens": false
    }
   ],
   "step": "Step-1",
+  "procedure": "static",
+  "moves": [],
   "boundaries": 12,
   "concentrated_loads": 0,
   "pressures": 0,

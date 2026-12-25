@@ -694,7 +694,10 @@ class ImportedModelResponse(Contract):
     """A model brought in as an Abaqus deck (ADR-0105), as the fea package answered it. `state` is `refused` (outside what the reader
     takes, or the units; `problem` says why and on which line), `read` (taken, but our kernel could not solve it as it stands;
     `problem` says why) or `solved`. `reading` is what the reader took and skipped; `preview` the model to draw; `fields` and
-    `explanation` the kernel's answer (ADR-0085), a preview with no mesh study and no CalculiX. Nothing of the deck is kept."""
+    `explanation` the kernel's answer (ADR-0085), a preview with no mesh study and no CalculiX. `pull`, where the model's plies
+    soften by fracture energies and a boundary moves it: the model followed to failure, as a part's answer holds a pull (its
+    `progressive`, its check of the largest force, each section's plies and the units to show it in), and the fields are then the
+    model's at the whole move with no ply failed (amendment 9). Nothing of the deck is kept."""
 
     run_id: str | None
     state: Literal["refused", "read", "solved"]
@@ -709,6 +712,7 @@ class ImportedModelResponse(Contract):
     preview: dict[str, Any] | None
     fields: dict[str, Any] | None
     explanation: dict[str, Any] | None
+    pull: dict[str, Any] | None = None
 
 
 class TowTestRequest(CouponCheckRequest):
@@ -2428,7 +2432,7 @@ class PlanStep(Contract):
                   "template", "scale", "add", "feature", "add_rib", "remove_rib", "move_rib", "fea", "design", "repair", "coupon", "panel", "hole", "use_design", "change_size", "carry",
                   # every other step a planner may keep (`tests/test_tool_list.py` holds the list to the planners' tools): a part's
                   # stated material, point force, moment, acceleration, point read and bond of two walls, and its runs; a repair's gauge and weave; a bonded joint's `cases`, several of them side by side (ADR-0238)
-                  "material", "point_force", "moment", "acceleration", "probe", "bond_walls", "study", "cases", "buckling", "gauge", "weave",
+                  "material", "point_force", "moment", "acceleration", "probe", "bond_walls", "study", "cases", "buckling", "progressive", "gauge", "weave",
                   "damage",  # a damaged part worked undamaged, damaged and with a step patch (ADR-0237)
                   "compare",  # a bonded joint worked at several values of one input (ADR-0184 amendment 32)
                   "derive",  # a bonded joint's formula in letters (ADR-0184 amendment 38)
@@ -2445,7 +2449,11 @@ class PlanStep(Contract):
     damage: dict[str, Any] | None = None  # a part's damage, its patch and whether it is repaired, as the page sends them (ADR-0237): on that step alone
     mesh_study: bool | None = None  # a part's solve the page asks on three meshes (ADR-0189 amendment 2): true on that step alone
     sweep: dict[str, Any] | None = None  # a part's solve the page asks once per value listed (ADR-0171 amendment 7): on that step alone
-    analysis: Literal["buckling"] | None = None  # a part's solve the page asks as buckling (ADR-0171 amendment 11): on that step alone
+    # a part's solve the page asks as buckling (ADR-0171 amendment 11) or with its plies followed to failure (amendment 31): on that step alone
+    analysis: Literal["buckling", "progressive"] | None = None
+    # what following the plies to failure adds to the setup the page sends (its `setup`: the analysis, the law, the fracture energies
+    # the sentence wrote) and the units the answer is also shown in (`shown_in`), ADR-0171 amendment 31: on that step alone
+    progressive: dict[str, Any] | None = None
     # a coupon's or a plate's change whose value the server worked out from values the sentence writes (ADR-0207 amendment 2): the
     # working, also said in the step's line; on that step alone
     derived: str | None = None
@@ -2458,7 +2466,7 @@ class PlanStep(Contract):
         `mesh_study` key (or `sweep`, ADR-0171 amendment 7, a worked-out value's `derived`, ADR-0207 amendment 2, or `read`, ADR-0233), so no other kind's
         contract changes."""
         out = handler(self)
-        for key in ("design", "repair", "damage", "mesh_study", "sweep", "analysis", "derived", "read"):
+        for key in ("design", "repair", "damage", "mesh_study", "sweep", "analysis", "progressive", "derived", "read"):
             if out.get(key) is None:
                 out.pop(key, None)
         return out

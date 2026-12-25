@@ -39,11 +39,17 @@ export function partMarks(result: PartResult | null, setup: PartSetup | null, dr
     if (force && size(force) > 0) arrows.push({ at, way: force });
     labels.push({ id: `load ${load.id}`, at, head: `${load.id}: ${stated ? loadWords(stated) : force ? `${shown(size(force), 4)} N` : "load"}`, tone: "load", testId: "part-label-load" });
   }
+  const pulled = result?.analysis === "progressive" && result.progressive?.raised === "moves" ? result.progressive.moved?.[0] : undefined;
   if (result && shows.supports) for (const s of result.supports) {
     const at = place(s.about_mm);
     if (!at) continue;
     held.push(at);
-    labels.push({ id: `held ${s.id}`, at, head: `${s.id}: ${s.holds.toLowerCase()}`, note: s.force_N?.length === 3 ? `carries ${shown(size(s.force_N), 4)} N` : undefined, tone: "held", testId: "part-label-held" });
+    // a part pulled to failure by a support that moves (ADR-0172 amendment 22): that support is labelled with the largest force it
+    // reaches. The first solve's reactions are at the whole move stated with no ply failed, a force the part never carries, so no
+    // support is labelled with one
+    const note = pulled ? (s.id === pulled.support ? `largest force ${shown(pulled.largest_force_n, 4)} N` : undefined)
+      : s.force_N?.length === 3 ? `carries ${shown(size(s.force_N), 4)} N` : undefined;
+    labels.push({ id: `held ${s.id}`, at, head: `${s.id}: ${s.holds.toLowerCase()}${pulled && s.id === pulled.support ? ", moved" : ""}`, note, tone: "held", testId: "part-label-held" });
   }
   return { labels, arrows, held, picked: null };
 }

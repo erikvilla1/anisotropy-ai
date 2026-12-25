@@ -3,6 +3,7 @@
   "material",
   "layup",
   "hold",
+  "move",
   "force",
   "point_force",
   "moment",
@@ -17,6 +18,7 @@
   "study",
   "cases",
   "buckling",
+  "progressive",
   "design",
   "repair",
   "damage",
@@ -49,6 +51,18 @@
     "walls": "the walls whose edges in those groups are held, or null for all of them",
     "holds": "clamped, pinned, simply supported or simply supported, free in plane, as the sentence says, in these words or the supports library's: an edge that rests or sits on a support, or is latched, is simply supported; one gripped, fixed, built in or bolted solidly or rigidly is clamped; one hinged is pinned. A simple support said free in its plane or out-of-plane only (\"simply supported, out-of-plane only\") is simply supported, free in plane, and so is a flat wall's edge simply supported in a sentence that asks for buckling, unless the words hold it along its own line: a simple support holding a side that runs along the load would carry it. held when the sentence names the freedoms held or left free with no simple support: \"held out-of-plane only\" holds the wall's normal alone, and \"built in against rotation but free to slide in the plane\" the wall's normal and the turns about the two in-plane axes, never the turn about the normal, which a thin wall has not",
     "freedoms": "with held, the freedoms held, of x, y and z (translations along the part's axes) and rx, ry and rz (turns about them), such as [\"z\"] for out-of-plane only and [\"z\", \"rx\", \"ry\"] for built in but free to slide in the plane, on a wall lying in x and y; [] for any other kind and tool"
+   }
+  ],
+  "move": [
+   "Move edges a set distance along one direction, as the moving grip of a test machine or a displacement applied to an end does (\"pulled 2 mm\", \"displaced 0.05 in along x\", \"a prescribed displacement\"): a support on those edges whose translation along that direction is the distance, not zero. It takes the place of the support those edges had. A part moved so and asked for its failure, its largest force or its force against displacement takes no force step beside the move: a progressive step after it pulls the part by this move.",
+   {
+    "edges": "the edge groups moved, by id (an end, or one edge of a wall's own outline)",
+    "walls": "the walls whose edges in those groups are moved, or null for all of them",
+    "holds": "how the moved edges are held beside their move: clamped when the words grip, clamp or fix them (a grip holds every other translation and every turn), pinned when they pin them, held when the words only move them along the direction or leave them free to narrow or to slide the other ways; never simply supported",
+    "freedoms": "with held, the freedoms held: the moved axis, such as [\"x\"], and any other the words hold; [] for clamped and pinned",
+    "value": "the distance moved as the sentence writes it",
+    "unit": "the unit written beside it (mm, cm, m or in)",
+    "direction": "the direction the edges move along: +x, -x, +y, -y, +z or -z; a pull on an end moves it away from the part, a push toward it"
    }
   ],
   "force": [
@@ -156,6 +170,10 @@
   ],
   "buckling": [
    "Solve the part as the changes before it leave it, then find the lowest factors on its loads that buckle it, when the sentence asks whether or where the part buckles, its buckling load or its buckling factor: the lowest factor (the part buckles under its loads times that factor) and where each mode moves most, with the static answer beside it. A compression the sentence asks the buckling of is stated as a force or pressure step before it, at the size the sentence writes; when it asks the load that buckles the part and gives none, as a force step with a null value in the unit it asks. It stands in place of the solve. The software checks the setup first.",
+   {}
+  ],
+  "progressive": [
+   "Follow the part's plies to failure one after another, past the first, when the sentence asks its ultimate or peak load, the most it carries, its progressive failure or damage, or its load against displacement to failure. Pulled by a move step, with no force stated: the force against the move from rest until the part has broken, the stiffness it starts at, the first damage, the largest force and the move it is at, and each ply's failure in order, on three meshes to say whether the largest force settled. With forces or pressures stated: the factor on them at the first ply failure and at the ultimate load. The fracture energies the sentence writes are read by the software as written, so copy them in no step; it asks for them when a pull needs them and neither the sentence nor the library gives them. It stands in place of the solve. The software checks the setup first.",
    {}
   ],
   "design": [

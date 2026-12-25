@@ -355,8 +355,10 @@ export function PartChat() {
     if (!solveStep || solveStep.state !== "planned") return;
     try {
       // a buckling step solves the setup with its analysis set to buckling; the page's own setup stays static (ADR-0171 amendment 11)
-      const solved = solveStep.analysis === "buckling" ? { ...approved.setup, analysis: "buckling", modes: BUCKLING_MODES } : approved.setup;
-      const job = await startSolve(solved, solveStep.mesh_study === true, solveStep.sweep);
+      // a progressive step solves it with the analysis, the law and the fracture energies the server wrote (ADR-0171 amendment 31)
+      const solved = solveStep.analysis === "buckling" ? { ...approved.setup, analysis: "buckling", modes: BUCKLING_MODES }
+        : solveStep.analysis === "progressive" && solveStep.progressive ? { ...approved.setup, ...solveStep.progressive.setup } : approved.setup;
+      const job = await startSolve(solved, solveStep.mesh_study === true, solveStep.sweep, solveStep.progressive?.shown_in ?? null);
       updateFlow(id, (f) => ({ ...f, solve: job }));
     } catch (error) {
       updateFlow(id, (f) => ({ ...f, solveProblem: error instanceof StudioError ? error.message : "The solve could not be started. Try again." }));

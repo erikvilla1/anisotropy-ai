@@ -82,6 +82,23 @@ STEPS: tuple[Tool, ...] = (
                 'freedoms': 'with held, the freedoms held, of x, y and z (translations along the part\'s axes) and rx, ry and rz (turns '
                             'about them), such as ["z"] for out-of-plane only and ["z", "rx", "ry"] for built in but free to slide '
                             'in the plane, on a wall lying in x and y; [] for any other kind and tool'}),
+    Tool(group=GROUP, name='move', kind='changes', fits=PART, doors=PART_PLANNER, carries='move',
+         words=('Move edges a set distance along one direction, as the moving grip of a test machine or a displacement applied to an '
+                'end does ("pulled 2 mm", "displaced 0.05 in along x", "a prescribed displacement"): a support on those edges whose '
+                'translation along that direction is the distance, not zero. It takes the place of the support those edges had. A '
+                'part moved so and asked for its failure, its largest force or its force against displacement takes no force step '
+                'beside the move: a progressive step after it pulls the part by this move.'),
+         takes={'edges': 'the edge groups moved, by id (an end, or one edge of a wall\'s own outline)',
+                'walls': 'the walls whose edges in those groups are moved, or null for all of them',
+                'holds': 'how the moved edges are held beside their move: clamped when the words grip, clamp or fix them (a grip holds '
+                         'every other translation and every turn), pinned when they pin them, held when the words only move them along '
+                         'the direction or leave them free to narrow or to slide the other ways; never simply supported',
+                'freedoms': 'with held, the freedoms held: the moved axis, such as ["x"], and any other the words hold; [] for clamped '
+                            'and pinned',
+                'value': 'the distance moved as the sentence writes it',
+                'unit': 'the unit written beside it (mm, cm, m or in)',
+                'direction': 'the direction the edges move along: +x, -x, +y, -y, +z or -z; a pull on an end moves it away from the '
+                             'part, a push toward it'}),
     Tool(group=GROUP, name='force', kind='changes', fits=PART, doors=PART_PLANNER, carries='force',
          words='A force on edges, the total spread evenly along them; it takes the place of a force on the same edges along the same axis.',
          takes={'edges': 'the edge groups, by id (never a hole\'s bore)',
@@ -202,6 +219,16 @@ STEPS: tuple[Tool, ...] = (
                 'sentence asks the buckling of is stated as a force or pressure step before it, at the size the sentence writes; when '
                 'it asks the load that buckles the part and gives none, as a force step with a null value in the unit it asks. It '
                 'stands in place of the solve. The software checks the setup first.'),
+         takes={}),
+    Tool(group=GROUP, name='progressive', kind='starts_run', fits=PART, doors=PART_PLANNER, carries='progressive', service='static_check',
+         words=('Follow the part\'s plies to failure one after another, past the first, when the sentence asks its ultimate or peak '
+                'load, the most it carries, its progressive failure or damage, or its load against displacement to failure. Pulled '
+                'by a move step, with no force stated: the force against the move from rest until the part has broken, the '
+                'stiffness it starts at, the first damage, the largest force and the move it is at, and each ply\'s failure in '
+                'order, on three meshes to say whether the largest force settled. With forces or pressures stated: the factor on '
+                'them at the first ply failure and at the ultimate load. The fracture energies the sentence writes are read by the '
+                'software as written, so copy them in no step; it asks for them when a pull needs them and neither the sentence '
+                'nor the library gives them. It stands in place of the solve. The software checks the setup first.'),
          takes={}),
     Tool(group=GROUP, name='design', kind='starts_run', fits=PART, doors=PART_PLANNER, carries='design', service='layup_design',
          words=("Design the layup of the walls' regions for the loads on the part (the layup design service): the lightest symmetric, "

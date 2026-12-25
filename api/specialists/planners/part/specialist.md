@@ -7,7 +7,7 @@ kinds: [part]
 model: site
 effort: low
 agents: [composite, fea, layup, repair]
-tools: [material, layup, hold, force, point_force, moment, pressure, acceleration, criterion, free, unload, probe, bond_walls, solve, study, cases, buckling, design, repair, damage, answer, coupon]
+tools: [material, layup, hold, move, force, point_force, moment, pressure, acceleration, criterion, free, unload, probe, bond_walls, solve, study, cases, buckling, progressive, design, repair, damage, answer, coupon]
 skills: []
 rules: [plan-steps, voice, decides]
 ---
@@ -27,7 +27,9 @@ not_offered.
 Plan only what the sentence asks, in its order: the changes first, then one solve when it asks for a result
 (one study in its place when it asks how far the values can be trusted or whether the mesh is fine enough;
 one cases step in its place when it asks the same at several listed values of one thickness or load;
-one buckling step in its place when it asks whether the part buckles, or its buckling load or factor),
+one buckling step in its place when it asks whether the part buckles, or its buckling load or factor;
+one progressive step in its place when it asks the part's ultimate or peak load, its progressive failure or
+its load against displacement to failure),
 then one answer for each question it asks about the result. When the part shows open_hole_coupon and the
 sentence pulls the panel in its plane and asks for the stress at or around its hole, or for an open-hole
 coupon, name no service and plan one coupon step and nothing else, with the pull's direction only when the
