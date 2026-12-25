@@ -211,9 +211,10 @@ class Buckling:
     reversed_lowest: float | None  # the lowest factor of the loads reversed, where it is found among the modes searched
 
 
-def element_geometric_facet(shell: FacetShell, elements: np.ndarray, section_force: np.ndarray) -> np.ndarray:
+def element_geometric_facet(shell: FacetShell, elements: np.ndarray, section_force: np.ndarray, across_only: bool = False) -> np.ndarray:
     """k_G (k, 24, 24) in the global axes: L^T P^T k_plate P L, k_plate the integral of dN^T S dN on each of u, v and w of the
-    element's plane, S = [[Nx, Nxy], [Nxy, Ny]] its centroid's membrane forces (N/m, its axes), by the 2 by 2 Gauss rule."""
+    element's plane, S = [[Nx, Nxy], [Nxy, Ny]] its centroid's membrane forces (N/m, its axes), by the 2 by 2 Gauss rule. `across_only`
+    keeps w alone, the forces' pull on a wall as it deflects out of its own plane (von Karman's plate, ADR-0237)."""
     frames = element_frames(shell, elements)
     points = [(float(xi), float(eta)) for xi, eta in GAUSS_POINTS]
     J, det = jacobians_all(frames.xy, points)
@@ -223,19 +224,19 @@ def element_geometric_facet(shell: FacetShell, elements: np.ndarray, section_for
     for g, ((xi, eta), weight) in enumerate(zip(points, GAUSS_WEIGHTS, strict=True)):
         dN = np.linalg.solve(J[g], np.broadcast_to(shape_derivatives(xi, eta), (len(elements), 2, 4)))  # (k, 2, 4) physical
         core = (weight * det[g])[:, None, None] * (dN.transpose(0, 2, 1) @ S @ dN)  # (k, 4, 4)
-        for a in range(3):  # u, v and w of the plane
+        for a in range(2 if across_only else 0, 3):  # u, v and w of the plane
             k_plate[:, a::PLATE, a::PLATE] += core
     L = facet_links(frames)
     return L.transpose(0, 2, 1) @ (PICK.T @ k_plate @ PICK) @ L
 
 
-def assemble_geometric(shell: FacetShell, section_force: np.ndarray) -> csr_matrix:
+def assemble_geometric(shell: FacetShell, section_force: np.ndarray, across_only: bool = False) -> csr_matrix:
     """The global geometric stiffness (6 n by 6 n) of the membrane forces `section_force` (ne, 3), `CHUNK` elements at a time."""
     size = DOFS * shell.node_count
     G = csr_matrix((size, size))
     for start in range(0, shell.element_count, CHUNK):
         chosen = np.arange(start, min(start + CHUNK, shell.element_count))
-        k = element_geometric_facet(shell, chosen, section_force)
+        k = element_geometric_facet(shell, chosen, section_force, across_only)
         r = facet_dofs(shell.elements[chosen])
         rows = np.repeat(r, ELEMENT_DOFS, axis=1).ravel()
         cols = np.tile(r, (1, ELEMENT_DOFS)).ravel()

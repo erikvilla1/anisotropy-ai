@@ -400,6 +400,17 @@ class Refine:
 
 
 @dataclass(frozen=True)
+class Site:
+    """A round place on a flat wall left out of the mesh, for a mesh of its own to be laid in it (`site_mesh`, ADR-0237): the wall, the
+    place's middle and radius (mm), and how many elements lie round it, even, so the two meshes share every node of the circle."""
+
+    wall: str
+    centre_mm: tuple[float, float, float]
+    radius_mm: float
+    around: int
+
+
+@dataclass(frozen=True)
 class Support:
     id: str
     on: tuple[tuple[str, str], ...]  # (wall, edge), or (wall, piece) for a piece
@@ -505,6 +516,7 @@ class PartModel:
     # (`adhesive_layers`, ADR-0204 amendment 1); its connection's bonds entry holds its "layer", the slice of them that are its
     laid_across: dict[str, int] = field(default_factory=dict)  # each narrow wall laid in rows across its narrowest span: its rows (`_lay_across`)
     across: int = 0  # the rows asked across a narrow wall (`ACROSS_OURS`, fewer under a ceiling, more in the displacement's study); 0, none
+    site_nodes: np.ndarray | None = None  # the corner nodes on a `Site`'s circle, whose inside this mesh leaves out (ADR-0237); None, no site
 
 
 # ------------------------------------------------------------------------------------------------------------------------- the solve
@@ -1383,14 +1395,15 @@ def default_element_size(part_map: dict) -> tuple[float, str]:
 
 
 def build_model(step_path: Path, part_map: dict, setup: Setup, element_size_mm: float | None, size_rule: str | None = None,
-                round_a_hole: int = ROUND_A_HOLE, across: int | None = None) -> PartModel:
+                round_a_hole: int = ROUND_A_HOLE, across: int | None = None, site: Site | None = None) -> PartModel:
     """Read the file again, check it against the map, cut the surfaces where they meet, mesh them and orient every element. Without a
     size, the rule's (`default_element_size`); `size_rule` says where a size given here came from, None for the request. Every hole
     gets `round_a_hole` elements round it, or as long as a round hole of its narrowest span gets (`ring_edge`). Each four-sided piece
     of a wall narrower than `across` elements of the size is laid in `across` rows across its narrowest span (`_lay_across`); by
     default `ACROSS_OURS` where our shell answers the part (`answering_shell`, ADR-0182 amendment 9), and 0, none, where CalculiX's
     eight-node shell does, for walls solved as solid layers (ADR-0201) and for a part with walls bonded face to face (ADR-0204), whose
-    overlaps are meshed node over node by constraints the rows' grid is not put together with yet."""
+    overlaps are meshed node over node by constraints the rows' grid is not put together with yet. `site`, a round place on a flat wall,
+    is left out of the mesh, its circle's nodes kept (`PartModel.site_nodes`), for `site_mesh` to lay a mesh of its own in (ADR-0237)."""
     data = step_path.read_bytes()
     if not data.lstrip(b"\xef\xbb\xbf \t\r\n").startswith(HEADER):
         raise PartSolveRefused("This is not a STEP file: a STEP file begins with ISO-10303-21;")
@@ -1407,7 +1420,7 @@ def build_model(step_path: Path, part_map: dict, setup: Setup, element_size_mm: 
         element_size_mm, size_rule = default_element_size(part_map)
     if across is None:
         across = ACROSS_OURS if answering_shell(part_map) == "ours" else 0
-    if setup.elements == "solid" or setup.connections:
+    if setup.elements == "solid" or setup.connections or site is not None:
         across = 0  # solid layers are CalculiX's bricks (ADR-0201); bonded walls' overlaps are meshed node over node (ADR-0204)
 
     gmsh = _gmsh()
@@ -1432,7 +1445,7 @@ def build_model(step_path: Path, part_map: dict, setup: Setup, element_size_mm: 
         gmsh.model.setCurrent("part-as-drawn")
         _check_against_map(gmsh, part_map)
         try:
-            return _mesh_part(gmsh, part_map, setup, element_size_mm, size_rule, round_a_hole, across)
+            return _mesh_part(gmsh, part_map, setup, element_size_mm, size_rule, round_a_hole, across, site)
         except PartSolveRefused:
             raise
         except Exception as exc:  # none of the kernel's words reach a refusal
@@ -1481,7 +1494,7 @@ def _agrees(measured: float, mapped: float) -> bool:
 
 
 def _mesh_part(gmsh, part_map: dict, setup: Setup, element_size_mm: float, size_rule: str | None, round_a_hole: int = ROUND_A_HOLE,
-               across: int = 0) -> PartModel:
+               across: int = 0, site: Site | None = None) -> PartModel:
     model, occ = gmsh.model, gmsh.model.occ
     walls = {wall["id"]: wall for wall in part_map["walls"]}
     face_of = {wall["side_a"]["faces"][0]: wall["id"] for wall in walls.values()}
@@ -1517,8 +1530,8 @@ def _mesh_part(gmsh, part_map: dict, setup: Setup, element_size_mm: float, size_
     # overlap they are meshed alike.
     model.setCurrent("part-solved")
     area_mm2 = {}
-    if len(face_of) > 1 or cuts or setup.connections or boxed:
-        area_mm2 = _fragment(model, occ, walls, face_of, cuts, setup.connections, boxed, near)
+    if len(face_of) > 1 or cuts or setup.connections or boxed or site is not None:
+        area_mm2 = _fragment(model, occ, walls, face_of, cuts, setup.connections, boxed, near, site)
     pieces = [tag for _, tag in model.getEntities(2)]
     curve_points, curve_length = {}, {}
     for _, curve in model.getEntities(1):
@@ -1535,9 +1548,23 @@ def _mesh_part(gmsh, part_map: dict, setup: Setup, element_size_mm: float, size_
                 rings.update(dict.fromkeys(_hole_curves(model, hole, curve_points, near), edge))
     places = _refined_curves(model, walls, setup, tuple(p for p in used_pieces if not p.area), piece_length, near, curve_points)
     model.setCurrent("part-solved")
+    sited, ringed = [], part_map
+    if site is not None:  # the site's circle, meshed as a hole's edge is, with exactly the elements asked round it
+        middle_mm = np.asarray(site.centre_mm, dtype=float)
+        sited = [curve for curve, points in curve_points.items()
+                 if (np.abs(np.linalg.norm(points - middle_mm, axis=1) - site.radius_mm) <= near).all()
+                 and abs(curve_length[curve] - 2 * math.pi * site.radius_mm) <= 1e-6 * curve_length[curve]]
+        if len(sited) != 1:
+            raise PartSolveRefused("The place asked for on the wall could not be cut out of it: it crosses an edge, a hole or another wall")
+        model.mesh.setTransfiniteCurve(sited[0], site.around + 1)
+        circle = {"id": "site", "is": "round", "diameter_mm": 2 * site.radius_mm * round_a_hole / site.around}  # `ring_edge`: its own count
+        if 2 * math.pi * site.radius_mm / site.around < element_size_mm:
+            rings[sited[0]] = 2 * math.pi * site.radius_mm / site.around
+        ringed = {**part_map, "walls": [{**w, "holes": [*(w.get("holes") or []), circle]} if w["id"] == site.wall else w
+                                        for w in part_map["walls"]]}
     laid, laid_extra = _lay_across(gmsh, _pieces_of(model, pieces, face_of, near), part_map, element_size_mm, across) if across else ({}, 0.0)
     try:
-        layered = _generate(gmsh, element_size_mm, rings, ring_elements(part_map, element_size_mm, round_a_hole, finer) + laid_extra, places)
+        layered = _generate(gmsh, element_size_mm, rings, ring_elements(ringed, element_size_mm, round_a_hole, finer) + laid_extra, places)
     except SurfacesNotMeshed as exc:  # whose walls, in words (ADR-0169 amendment 16)
         owners = sorted(_pieces_of(model, exc.surfaces, face_of, near))
         said = ", ".join(owners[:-1]) + f" and {owners[-1]}" if len(owners) > 1 else (owners[0] if owners else "some of its pieces")
@@ -1550,7 +1577,7 @@ def _mesh_part(gmsh, part_map: dict, setup: Setup, element_size_mm: float, size_
             raise
         model.mesh.removeConstraints([])  # the rows' counts, the only constraints set: the walls are meshed at the size alone
         laid = {}
-        layered = _generate(gmsh, element_size_mm, rings, ring_elements(part_map, element_size_mm, round_a_hole, finer), places)
+        layered = _generate(gmsh, element_size_mm, rings, ring_elements(ringed, element_size_mm, round_a_hole, finer), places)
 
     node_tags, coords, _ = model.mesh.getNodes()
     index = {int(tag): k for k, tag in enumerate(node_tags)}
@@ -1638,6 +1665,7 @@ def _mesh_part(gmsh, part_map: dict, setup: Setup, element_size_mm: float, size_
         edge_lines[pair] = np.asarray(segments, dtype=np.int64)
     for hole in holes:  # the hole's corner nodes, in the mesh's numbering (`hole_edge_faces`)
         hole["nodes"] = np.unique(renumber[hole.pop("segments")])
+    site_nodes = None if site is None else np.unique(renumber[lines[sited[0]]])
     areas = _area_elements(mesh, wall_of, [piece for piece in used_pieces if piece.area], area_mm2, near)
     for ident, elements in areas.items():  # a piece of a wall's area: every side of its elements, end, middle, end (ADR-0187 am. 2)
         own = mesh.elements[elements]
@@ -1660,7 +1688,7 @@ def _mesh_part(gmsh, part_map: dict, setup: Setup, element_size_mm: float, size_
                      edge_lines=edge_lines, element_size_mm=float(element_size_mm), size_rule=size_rule,
                      centre=mesh.nodes.mean(axis=0), holes=holes, round_a_hole=int(round_a_hole), layered=bool(layered),
                      pieces=used_pieces, areas=areas, refine=setup.refine, laid_across=laid, across=int(across or 0),
-                     connections=setup.connections, ties=ties, bonds=bonds, glued=glued)
+                     connections=setup.connections, ties=ties, bonds=bonds, glued=glued, site_nodes=site_nodes)
 
 
 def bonds_answer(model: PartModel) -> dict:
@@ -1696,14 +1724,15 @@ TIE_REACH = 1e-6  # a node bonded on lies over an element when its place there i
 
 
 def _fragment(model, occ, walls: dict[str, dict], face_of: dict[int, str], cuts: list, connections: tuple[Connection, ...],
-              boxed: list[Piece] = (), near: float = 0.0) -> dict[str, float]:
+              boxed: list[Piece] = (), near: float = 0.0, site: Site | None = None) -> dict[str, float]:
     """The cut model's surfaces (`_mesh_part`): every face of the map cut where another meets it and at the points `cuts`; and for each
     bonded pair, a copy of the wall bonded on laid on the wall under it and a copy of that wall laid on the wall bonded on, cut with
     them, so each holds the other's outline. A copy's piece that lies on no wall (the doubler over a hole of the skin, or past its
     edge) is taken away; each piece of the wall bonded on that lies over the wall under it is then meshed as that wall's piece under
     it is, node over node (Gmsh's periodic surfaces), where the two pieces are one shape. Each piece of a wall's area in a box (ADR-0187
     amendment 1): the part of the wall's face inside the box, thickened by `near` across a side it has none along (a box drawn in the
-    wall's plane), cut with them, so the wall is cut along the box's outline. Answers each such piece's area (mm2)."""
+    wall's plane), cut with them, so the wall is cut along the box's outline. A `site`'s disc is cut out of its wall and taken away
+    (ADR-0237). Answers each such piece's area (mm2)."""
     faces = {wall_id: wall["side_a"]["faces"][0] for wall_id, wall in walls.items()}
     objects = [(2, tag) for tag in sorted(face_of)]
     tools = [(0, occ.addPoint(*p)) for p in cuts]
@@ -1730,8 +1759,16 @@ def _fragment(model, occ, walls: dict[str, dict], face_of: dict[int, str], cuts:
         occ.translate(up, *(-shift))
         laid.append((connection, shift, len(tools), len(down), len(down) + len(up)))
         tools += down + up
+    if site is not None:
+        disc = occ.addDisk(*site.centre_mm, site.radius_mm, site.radius_mm, zAxis=list(walls[site.wall]["normal"]))
+        tools.append((2, disc))
     _, out = occ.fragment(objects, tools)
     occ.synchronize()
+    if site is not None:  # last of the tools: its pieces lie on the wall, and are taken out of every list below
+        gone = {t for dim, t in out[-1] if dim == 2}
+        out = [[(dim, t) for dim, t in kept_of if not (dim == 2 and t in gone)] for kept_of in out]
+        occ.remove([(2, t) for t in sorted(gone)], recursive=True)
+        occ.synchronize()
     after = {tag: {t for _, t in out[k]} for k, (_, tag) in enumerate(objects)}
     kept = set().union(*after.values())
     copies = {t for k in range(len(objects), len(out)) for _, t in out[k]}
