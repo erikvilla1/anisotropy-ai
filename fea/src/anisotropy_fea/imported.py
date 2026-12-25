@@ -25,6 +25,7 @@ from .fields import field_data
 from .imported_pull import follow, softens
 from .kernel import solve_deck
 from .mesh import KernelError, Mesh, mesh_from_deck
+from .continuum_shell import CONTINUUM_SHELL_TYPES
 from .model import (
     SUPPORTED_ELEMENT_TYPES,
     Deck,
@@ -99,7 +100,7 @@ UNREAD_WORDS = {
 
 # An element type that is not read, by how its name starts (longest first where two fit), in an engineer's words.
 ELEMENT_WORDS = (
-    ("SC", "continuum shell elements"), ("STRI", "triangular shell elements"), ("S3", "triangular shell elements"), ("S8", "second-order shell elements"),
+    ("SC6", "triangular continuum shell elements"), ("SC", "continuum shell elements"), ("STRI", "triangular shell elements"), ("S3", "triangular shell elements"), ("S8", "second-order shell elements"),
     ("S9", "second-order shell elements"), ("SAX", "axisymmetric shell elements"), ("C3D", "solid elements"), ("CPS", "plane-stress elements"),
     ("CPE", "plane-strain elements"), ("CAX", "axisymmetric elements"), ("M3D", "membrane elements"), ("R3D", "rigid elements"), ("COH", "cohesive elements"),
     ("B2", "beam elements"), ("B3", "beam elements"), ("PIPE", "beam elements"), ("T2", "truss elements"), ("T3", "truss elements"),
@@ -126,7 +127,7 @@ def unread(text: str) -> list[dict[str, Any]]:
         written = "*" + block.name.title()
         if block.name == "element":
             kind = (block.params.get("type") or "").upper()
-            if kind and kind not in SUPPORTED_ELEMENT_TYPES:
+            if kind and kind not in SUPPORTED_ELEMENT_TYPES + CONTINUUM_SHELL_TYPES:
                 note(next((words for start, words in ELEMENT_WORDS if kind.startswith(start)), "elements of another type"), kind, block.line)
         elif block.name == "step":
             steps += 1
@@ -150,7 +151,8 @@ def unread_message(found: list[dict[str, Any]]) -> str:
     def times(entry: dict[str, Any]) -> str:
         return f", {len(entry['lines'])} times" if len(entry["lines"]) > 1 else ""
 
-    shells = ". It reads flat four-node shells (" + ", ".join(SUPPORTED_ELEMENT_TYPES) + ")" if any(e["keyword"].isalnum() for e in found) else ""
+    shells = (". It reads flat four-node shells (" + ", ".join(SUPPORTED_ELEMENT_TYPES) + ") and one layer of continuum shells ("
+              + ", ".join(CONTINUUM_SHELL_TYPES) + ")" if any(e["keyword"].isalnum() for e in found) else "")
     if len(found) == 1:
         entry = found[0]
         named = keyword(entry).rstrip(", ")
@@ -208,7 +210,8 @@ def reading(deck: Deck, units: str, warned: list[str]) -> dict[str, Any]:
     types: dict[str, int] = {}
     for part in deck.parts.values():
         if part.elements is not None:
-            types[part.elements.element_type] = types.get(part.elements.element_type, 0) + len(part.elements) * sum(i.part == part.name for i in deck.instances.values())
+            kind = part.source_type or part.elements.element_type  # continuum shells are counted as the file writes them
+            types[kind] = types.get(kind, 0) + len(part.elements) * sum(i.part == part.name for i in deck.instances.values())
     sections = []
     for part in deck.parts.values():
         for section in part.sections:

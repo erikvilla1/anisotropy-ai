@@ -9,7 +9,7 @@ const pulled = (name: string) => JSON.parse(readFileSync(`tests/fixtures/studio-
 const PULL_DECK = readFileSync("fea/tests/fixtures/imported-pull/strip-hashin-explicit.inp");
 const API = /https?:\/\/[^/]+\/v1\//;
 const DECK = readFileSync("fea/checks/decks/coupon-2x8-grips-im7-8552.inp");
-const REFUSAL = "this file holds 2 things that this version does not read: solid elements (C3D8R, line 15); contact (*Contact Pair, line 212, 2 times). It reads flat four-node shells (S4, S4R, S4R5)";
+const REFUSAL = "this file holds 2 things that this version does not read: solid elements (C3D8R, line 15); contact (*Contact Pair, line 212, 2 times). It reads flat four-node shells (S4, S4R, S4R5) and one layer of continuum shells (SC8R)";
 const UNREAD = [{ what: "solid elements", keyword: "C3D8R", lines: [15] }, { what: "contact", keyword: "*Contact Pair", lines: [212, 230] }];
 
 /** The API a model is brought in through (ADR-0105), played from the package's own answer for the public gripped coupon

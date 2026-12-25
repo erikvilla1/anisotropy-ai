@@ -19,6 +19,7 @@ from pathlib import Path
 
 import numpy as np
 
+from .continuum_shell import CONTINUUM_SHELL_TYPES, FACES, MidSurface, mid_surface
 from .model import (
     SUPPORTED_ELEMENT_TYPES,
     Amplitude,
@@ -160,6 +161,41 @@ class _PartBuilder:
     elsets: dict[str, list[int]] = field(default_factory=dict)
     orientations: dict[str, Orientation] = field(default_factory=dict)
     sections: list[ShellSection] = field(default_factory=list)
+    # continuum shells (ADR-0105 amendment 3): their eight nodes as listed, the stack direction a section states, and what
+    # `collapse` made of them
+    solid: list[tuple[int, ...]] = field(default_factory=list)
+    stack: str | None = None
+    stack_line: int = 0
+    source_type: str | None = None
+    source_note: str | None = None
+
+    def collapse(self) -> MidSurface:
+        """The part's continuum shells as four-node shells on their mid-surface (`continuum_shell.mid_surface`): the nodes across the
+        thickness become one, which keeps the bottom node's label, the node sets follow, and each section's plies take their share
+        of the distance between the faces, a continuum shell's layer lines being relative thicknesses."""
+        stack = None
+        if self.stack is not None and self.stack.upper() != "ORIENTATION":
+            if self.stack not in ("1", "2", "3"):
+                raise DeckError(f"line {self.stack_line}: *Shell Section stack direction={self.stack} is not known; 1, 2, 3 or ORIENTATION is")
+            stack = int(self.stack)
+        elif self.stack is None:
+            stack = 3
+        mid = mid_surface(self.name, self.labels, self.xyz, self.solid, stack)
+        self.source_type = self.element_type
+        self.labels, self.xyz, self.connectivity, self.element_type = list(mid.labels), list(mid.xyz), list(mid.connectivity), "S4R"
+        self.nsets = {name: list(dict.fromkeys(mid.kept(label) for label in labels)) for name, labels in self.nsets.items()}
+        scaled = []
+        for k, section in enumerate(self.sections):
+            stated = sum(layer.thickness for layer in section.layers) * (2 if section.symmetric else 1)
+            factor = mid.thickness / stated
+            if abs(factor - 1.0) > 1e-6:
+                scaled.append(f"the plies of section {section.elset!r} are stated as {stated:g} in all and take their shares of {mid.thickness:g}")
+            self.sections[k] = section.model_copy(update={"layers": tuple(layer.model_copy(update={"thickness": layer.thickness * factor})
+                                                                           for layer in section.layers)})
+        self.source_note = (f"part {self.name!r}: {len(mid.connectivity)} continuum shells ({self.source_type}) are read as the shell on their "
+                            f"mid-surface, {mid.thickness:g} thick, the two nodes across the thickness as one"
+                            + ("; " + "; ".join(scaled) if scaled else "") + ". It is drawn in the plane z = 0")
+        return mid
 
     def build(self) -> Part:
         labels = np.asarray(self.labels, dtype=int)
@@ -180,6 +216,7 @@ class _PartBuilder:
             elsets={name: np.asarray(values, dtype=int) for name, values in self.elsets.items()},
             orientations=dict(self.orientations),
             sections=tuple(section.model_copy(update={"rotation_deg": self.rotation_of(section)}) for section in self.sections),
+            source_type=self.source_type, source_note=self.source_note,
         )
 
     def rotation_of(self, section: ShellSection) -> float:
@@ -231,6 +268,11 @@ class _Parser:
         self.steps: list[Step] = []
         self.step: _StepBuilder | None = None
         self.ignored: list[str] = []
+        # parts of continuum shells read as their mid-surface (ADR-0105 amendment 3): what each became, its node sets as the file
+        # lists them, and the thickness under each surface on its faces
+        self.mids: dict[str, MidSurface] = {}
+        self.solid_nsets: dict[str, dict[str, list[int]]] = {}
+        self.face_thickness: dict[str, float] = {}
         self.previous: str | None = None  # the keyword before this one: *Transverse Shear Stiffness belongs to the *Shell Section just above
 
     def run(self) -> Deck:
@@ -255,6 +297,7 @@ class _Parser:
             raise DeckError("the *Assembly has no *End Assembly")
         if self.step is not None:
             raise DeckError(f"line {self.step.line}: *Step {self.step.name!r} has no *End Step")
+        self._mid_surfaces()
         self._placed_parts()
         self._edge_forces()
         self._moves()
@@ -276,6 +319,177 @@ class _Parser:
             source_path=self.source_path,
             amplitudes=dict(self.amplitudes),
         )
+
+    def _mid_surfaces(self) -> None:
+        """What the file states on the nodes of continuum shells, as the shell on their mid-surface takes it (ADR-0105 amendment 3).
+
+        A boundary along x or y must hold both faces alike, and then also holds the turn of the normal that would move one face
+        past the other (about y for x, about x for y); held on one face only it would bend the plate about that face, which is
+        refused. Across the thickness (z) one face is enough: a shell's normal does not stretch. Rotations stated on these nodes
+        are left out, since they have none. A force is the sum over the two faces, which along x or y must carry the same. A
+        coupling must take both faces of every node it takes, and then also couples the normal's turns. The node sets follow
+        their nodes onto the mid-surface, and the assembly's own nodes move with the mid-surface to the plane z = 0."""
+        if not self.mids:
+            return
+
+        def mid_of(key: NodeKey) -> MidSurface | None:
+            instance = self.instances.get(key[0]) if key[0] is not None else None
+            return self.mids.get(instance.part) if instance is not None else None
+
+        def keys_of(target: str | NodeKey) -> list[NodeKey]:
+            """The nodes a target names, as the file lists them: before the two faces become one."""
+            if not isinstance(target, str):
+                return [target]
+            if target in self.nsets:
+                return list(self.nsets[target])
+            instance, dot, name = target.rpartition(".")
+            if dot and instance in self.instances:
+                part = self.instances[instance].part
+                labels = self.solid_nsets.get(part, {}).get(name)
+                if labels is None and part in self.parts:
+                    labels = [int(label) for label in self.parts[part].nsets.get(name, [])]
+                return [(instance, label) for label in labels or []]
+            return []
+
+        def across(key: NodeKey) -> NodeKey | None:
+            mid = mid_of(key)
+            return None if mid is None or key[1] not in mid.partner else (key[0], mid.partner[key[1]])
+
+        def split(target: str | NodeKey, line: int, what: str) -> list[NodeKey]:
+            """The target's nodes on continuum shells; a target that mixes them with other nodes is refused."""
+            keys = keys_of(target)
+            solid = [key for key in keys if across(key) is not None]
+            if solid and len(solid) != len(keys):
+                raise DeckError(f"line {line}: {what} names nodes of continuum shells together with other nodes; state them apart")
+            return solid
+
+        axis = {1: "x", 2: "y"}
+        everything = [(None, list(self.model_boundaries))] + [(k, list(step.boundaries)) for k, step in enumerate(self.steps)]
+        stated: dict[tuple[NodeKey, int], set[tuple[float, float | None, str | None]]] = {}
+        for _, boundaries in everything:
+            for boundary in boundaries:
+                for key in keys_of(boundary.target):
+                    for dof in range(boundary.dof_first, boundary.dof_last + 1):
+                        stated.setdefault((key, dof), set()).add((boundary.value, boundary.velocity, boundary.amplitude))
+        dropped: list[int] = []
+        for k, boundaries in everything:
+            made: list[Boundary] = []
+            for boundary in boundaries:
+                solid = split(boundary.target, boundary.line, "a boundary")
+                if not solid:
+                    made.append(boundary)
+                    continue
+                how = (boundary.value, boundary.velocity, boundary.amplitude)
+                for dof in range(max(boundary.dof_first, 1), min(boundary.dof_last, 2) + 1):
+                    for key in solid:
+                        if how not in stated.get((across(key), dof), set()):
+                            raise DeckError(f"line {boundary.line}: the boundary holds node {key[0]}.{key[1]} along {axis[dof]} and leaves the "
+                                            f"node across the thickness from it ({key[0]}.{across(key)[1]}) free or held another way. Continuum "  # type: ignore[index]
+                                            "shells are read as the shell on their mid-surface, where both faces are held alike")
+                if boundary.dof_last > 3:
+                    dropped.append(boundary.line)
+                if boundary.dof_first > 3:
+                    continue
+                made.append(boundary.model_copy(update={"dof_last": min(boundary.dof_last, 3)}))
+                # both faces alike along x: the normal does not turn about y; along y: not about x
+                made += [Boundary(target=boundary.target, dof_first=turn, dof_last=turn, value=0.0, line=boundary.line)
+                         for dof, turn in ((1, 5), (2, 4)) if boundary.dof_first <= dof <= boundary.dof_last]
+            if k is None:
+                self.model_boundaries = made
+            else:
+                self.steps[k] = self.steps[k].model_copy(update={"boundaries": tuple(made)})
+        if dropped:
+            lines = sorted(set(dropped))
+            self.ignored.append(f"line {lines[0]}: *boundary rotations on continuum shell nodes"
+                                + (f" (and {len(lines) - 1} more lines)" if len(lines) > 1 else "") + " (those nodes have no rotations)")
+
+        for k, step in enumerate(self.steps):
+            force: dict[tuple[NodeKey, int], float] = {}
+            for load in step.cloads:
+                for key in keys_of(load.target):
+                    force[(key, load.dof)] = force.get((key, load.dof), 0.0) + load.value
+            made_loads: list[ConcentratedLoad] = []
+            for load in step.cloads:
+                solid = split(load.target, load.line, "a force")
+                if not solid:
+                    made_loads.append(load)
+                    continue
+                if load.dof > 3:
+                    raise DeckError(f"line {load.line}: a moment on a node of continuum shells, which has no rotations")
+                listed = set(solid)
+                paired = [across(key) in listed for key in solid]
+                if any(paired) and not all(paired):
+                    raise DeckError(f"line {load.line}: the force is on both faces of some continuum shell nodes and on one face of others; "
+                                    "state the two faces alike")
+                if load.dof <= 2:
+                    for key in solid:
+                        other = force.get((across(key), load.dof), 0.0)  # type: ignore[arg-type]
+                        if abs(other - force[(key, load.dof)]) > 1e-9 * max(abs(other), abs(force[(key, load.dof)])):
+                            raise DeckError(f"line {load.line}: the force along {axis[load.dof]} on node {key[0]}.{key[1]} is not the same on "
+                                            "the node across the thickness from it, which bends the plate about its mid-surface: continuum "
+                                            "shells are read with the same force on both faces")
+                # a set with both faces becomes one node for each pair, which then carries the two forces
+                made_loads.append(load.model_copy(update={"value": load.value * (2.0 if all(paired) else 1.0)}))
+            self.steps[k] = self.steps[k].model_copy(update={"cloads": tuple(made_loads)})
+
+        for k, coupling in enumerate(self.couplings):
+            surface = self.surfaces.get(coupling.surface)
+            if not isinstance(surface, NodeSurface):
+                continue
+            solid = split(surface.nset, coupling.line, f"coupling {coupling.name!r}")
+            if not solid:
+                continue
+            listed = set(solid)
+            alone = next((key for key in solid if across(key) not in listed), None)
+            if alone is not None:
+                raise DeckError(f"line {coupling.line}: coupling {coupling.name!r} takes node {alone[0]}.{alone[1]} and not the node across "
+                                "the thickness from it; continuum shells are read with both faces coupled")
+            dofs = {dof for dof in coupling.dofs if dof <= 3}
+            dofs |= {turn for dof, turn in ((1, 5), (2, 4)) if dof in dofs}
+            self.couplings[k] = coupling.model_copy(update={"dofs": frozenset(dofs)})
+
+        for name, keys in self.nsets.items():
+            mapped = [(key[0], mid.kept(key[1])) if (mid := mid_of(key)) is not None else key for key in keys]
+            self.nsets[name] = list(dict.fromkeys(mapped))
+
+        def remapped(target: str | NodeKey) -> str | NodeKey:
+            if isinstance(target, str) or (mid := mid_of(target)) is None:
+                return target
+            return (target[0], mid.kept(target[1]))
+
+        self.model_boundaries = [b.model_copy(update={"target": remapped(b.target)}) for b in self.model_boundaries]
+        for k, step in enumerate(self.steps):
+            self.steps[k] = step.model_copy(update={"boundaries": tuple(b.model_copy(update={"target": remapped(b.target)}) for b in step.boundaries),
+                                                    "cloads": tuple(c.model_copy(update={"target": remapped(c.target)}) for c in step.cloads)})
+
+        # the mid-surface is put in the plane z = 0, and the assembly's own nodes (reference points) move with it
+        thinnest = min(mid.thickness for mid in self.mids.values())
+        levels = {name: self.mids[instance.part].level + instance.translation[2] for name, instance in self.instances.items()
+                  if instance.part in self.mids}
+        if not levels:
+            return
+        level = next(iter(levels.values()))
+        if any(abs(z - level) > 1e-6 * thinnest for z in levels.values()):
+            raise DeckError("the model's parts of continuum shells have their mid-surfaces at different heights "
+                            f"(z = {', '.join(f'{z:g}' for z in sorted(set(levels.values())))}); a flat plate in one plane is read")
+        if abs(level) > 1e-6 * thinnest and any(instance.part not in self.mids for instance in self.instances.values()):
+            raise DeckError(f"the continuum shells' mid-surface is at z = {level:g}, off the plane z = 0 of the model's other shells; "
+                            "a flat plate in one plane is read")
+        for name in levels:
+            x, y, _ = self.instances[name].translation
+            self.instances[name] = self.instances[name].model_copy(update={"translation": (x, y, 0.0)})
+        # A reference point off the mid-surface carries the plate as one on it does only where it cannot turn about x or y: a turn
+        # there would move the plate's nodes in their plane by the offset, and a force on it would bend the plate.
+        placed: list[tuple[float, float, float]] = []
+        for label, (x, y, z) in zip(self.assembly_labels, self.assembly_xyz):
+            off = z - level
+            if abs(off) > 1e-6 * thinnest and not all((0.0, None, None) in stated.get(((None, label), turn), set()) for turn in (4, 5)):
+                raise DeckError(f"reference node {label} stands {abs(off):g} {'above' if off > 0 else 'below'} the plate's mid-surface "
+                                f"(z = {level:g}) with its rotations about x and y free. A move or a force on it would bend the plate "
+                                "about that distance, which a flat plate in its plane does not show: hold its rotations, as a grip does, "
+                                "or put it at the plate's mid-thickness")
+            placed.append((x, y, 0.0))
+        self.assembly_xyz = placed
 
     def _moves(self) -> None:
         """Every boundary's `value` as the whole move its step ends at (ADR-0105 amendment 2): a displacement times its amplitude
@@ -403,6 +617,12 @@ class _Parser:
     def end_part_(self, block: KeywordBlock) -> None:
         if self.part is None:
             raise DeckError(f"line {block.line}: *End Part without *Part")
+        if self.part.element_type in CONTINUUM_SHELL_TYPES:
+            self.solid_nsets[self.part.name] = {name: list(labels) for name, labels in self.part.nsets.items()}
+            self.mids[self.part.name] = self.part.collapse()
+        elif self.part.stack is not None and self.part.element_type is not None:
+            self.ignored.append(f"line {self.part.stack_line}: *shell section stack direction (it is a continuum shell's; a shell's plies are "
+                                "stacked along its normal)")
         self.parts[self.part.name] = self.part.build()
         self.part = None
 
@@ -433,19 +653,24 @@ class _Parser:
         if self.part is None:
             raise DeckError(f"line {block.line}: *Element outside a *Part is not supported")
         element_type = (block.params["type"] or "").upper()
-        if element_type not in SUPPORTED_ELEMENT_TYPES:
+        if element_type not in SUPPORTED_ELEMENT_TYPES + CONTINUUM_SHELL_TYPES:
             raise DeckError(f"line {block.line}: element type {element_type!r} is not supported; anisotropy_fea 0.1 reads "
-                            f"{', '.join(SUPPORTED_ELEMENT_TYPES)} (four-node shells)")
+                            f"{', '.join(SUPPORTED_ELEMENT_TYPES)} (four-node shells) and one layer of {', '.join(CONTINUUM_SHELL_TYPES)} "
+                            "(continuum shells)")
         if self.part.element_type not in (None, element_type):
             raise DeckError(f"line {block.line}: part {self.part.name!r} mixes element types {self.part.element_type} and {element_type}")
         self.part.element_type = element_type
         labels = []
+        solid = element_type in CONTINUUM_SHELL_TYPES
         for tokens, line in zip(block.data, block.data_lines):
-            if len(tokens) != 5:
-                raise DeckError(f"line {line}: a {element_type} element line is `label, n1, n2, n3, n4`")
+            if len(tokens) != (9 if solid else 5):
+                raise DeckError(f"line {line}: a {element_type} element line is `label, n1, n2, n3, n4{', n5, n6, n7, n8' if solid else ''}`")
             values = [self._int(token, line, "an element line entry") for token in tokens]
             self.part.element_labels.append(values[0])
-            self.part.connectivity.append((values[1], values[2], values[3], values[4]))
+            if solid:
+                self.part.solid.append(tuple(values[1:]))
+            else:
+                self.part.connectivity.append((values[1], values[2], values[3], values[4]))
             labels.append(values[0])
         if block.params.get("elset"):
             self.part.elsets.setdefault(block.params["elset"] or "", []).extend(labels)
@@ -523,10 +748,23 @@ class _Parser:
         if "nodal thickness" in block.params:
             raise DeckError(f"line {block.line}: *Shell Section nodal thickness is not supported")
         self._params(block, ("elset", "composite", "orientation", "layup", "symmetric", "material", "offset", "section integration",
-                             "controls"),  # `controls` names a *Section Controls, which is skipped with its reason
+                             "controls",  # `controls` names a *Section Controls, which is skipped with its reason
+                             "stack direction", "thickness modulus", "poisson"),  # a continuum shell's (ADR-0105 amendment 3)
                      required=("elset",))
         if self.part is None:
             raise DeckError(f"line {block.line}: *Shell Section outside a *Part is not supported")
+        if block.params.get("stack direction") is not None:
+            stated = (block.params["stack direction"] or "").strip()
+            if self.part.stack is not None and self.part.stack.upper() != stated.upper():
+                raise DeckError(f"line {block.line}: part {self.part.name!r} stacks its sections along {self.part.stack} and {stated}; one "
+                                "direction for a part is read")
+            if stated.upper() == "ORIENTATION" and block.params.get("orientation") is None:
+                raise DeckError(f"line {block.line}: stack direction=ORIENTATION needs the section's orientation=")
+            self.part.stack, self.part.stack_line = stated, block.line
+        for unused, why in (("thickness modulus", "a shell on the mid-surface does not change its thickness"),
+                            ("poisson", "the change of thickness under load is not followed")):
+            if unused in block.params:
+                self.ignored.append(f"line {block.line}: *shell section {unused} ({why})")
         offset = block.params.get("offset")
         if offset is not None:
             try:
@@ -624,15 +862,15 @@ class _Parser:
             raise DeckError(f"line {block.line}: *Instance names part {part!r}, which is not defined")
         if name in self.instances:
             raise DeckError(f"line {block.line}: instance {name!r} is defined twice")
-        translation, turn, about = self._placement(block, name)
+        translation, turn, about = self._placement(block, name, solid=part in self.mids)
         self.instances[name] = Instance(name=name, part=part, translation=translation, rotation_deg=turn, rotation_about=about)
         self.instance_open = name
 
-    def _placement(self, block: KeywordBlock, name: str) -> tuple[tuple[float, float, float], float, tuple[float, float]]:
+    def _placement(self, block: KeywordBlock, name: str, solid: bool = False) -> tuple[tuple[float, float, float], float, tuple[float, float]]:
         """An instance's first data line is its translation (x, y[, z]); a second line turns the translated part by an angle about the
         axis from point a to point b, both in the assembly's frame. Read: a translation in the plate's plane, and a turn about an axis
         along z, which keeps the plate in its plane; `run` then moves the part's nodes. Refused: a move along z, and a turn about any
-        other axis. Returns the translation, the turn in degrees counterclockwise seen from +z, and the point it turns about."""
+        other axis. A part of continuum shells (`solid`) may be moved along z: its mid-surface is put in the plane z = 0 wherever it stood. Returns the translation, the turn in degrees counterclockwise seen from +z, and the point it turns about."""
         if not block.data:
             return (0.0, 0.0, 0.0), 0.0, (0.0, 0.0)
         if len(block.data) > 2:
@@ -652,7 +890,7 @@ class _Parser:
                     raise DeckError(f"line {rotation_line}: instance {name!r} is turned about an axis that is not along z, which takes the "
                                     "plate out of the plane z = 0; the kernels solve a flat plate in the x-y plane")
                 turn, about = (angle if bz > az else -angle), (ax, ay)
-        if moved[2] != 0.0:
+        if moved[2] != 0.0 and not solid:
             raise DeckError(f"line {line}: instance {name!r} is moved by {moved[2]:g} along z, out of the plane z = 0; "
                             "the kernels solve a flat plate in the x-y plane")
         return (moved[0], moved[1], moved[2]), turn, about
@@ -716,9 +954,26 @@ class _Parser:
                 if len(tokens) != 2:
                     raise DeckError(f"line {line}: an element-based *Surface line is `element set, side`")
             faces = [(tokens[0], tokens[1].upper()) for tokens in block.data]
+            faces = [(elset, self._shell_side(name, elset, side, line)) for (elset, side), line in zip(faces, block.data_lines)]
             self.surfaces[name] = ElementSurface(name=name, elset=faces[0][0], side=faces[0][1], more=tuple(faces[1:]))
         else:
             raise DeckError(f"line {block.line}: *Surface type {kind!r} is not supported")
+
+    def _shell_side(self, surface: str, elset: str, side: str, line: int) -> str:
+        """A face of continuum shells as the shell on their mid-surface names it (ADR-0105 amendment 3): the bottom and the top are
+        its SNEG and SPOS, a side face the edge it stands on. The surface is remembered with the thickness, which a pressure on
+        a side face is spread over. A side of anything else is left as written."""
+        if side not in FACES:
+            return side
+        parts = {self.instances[instance].part for instance, _ in self.elsets.get(elset, []) if instance in self.instances}
+        mids = [self.mids[part] for part in parts if part in self.mids]
+        if not mids:
+            return side
+        if len(mids) != len(parts) or len({(mid.stack, mid.thickness) for mid in mids}) != 1:
+            raise DeckError(f"line {line}: surface {surface!r} lies on element set {elset!r}, which mixes continuum shells with other "
+                            "elements or with continuum shells of another thickness")
+        self.face_thickness[surface] = mids[0].thickness
+        return mids[0].sides[side]
 
     def coupling_(self, block: KeywordBlock) -> None:
         if "influence radius" in block.params:
@@ -1058,7 +1313,7 @@ class _Parser:
                                 f"{'not defined' if surface is None else 'a node surface; a load acts on an element surface'}")
             value = self._float(tokens[2], line, "a surface load")
             sides = {side for _, side in surface.faces}
-            if label == "P":
+            if label == "P" and not (surface.name in self.face_thickness and sides <= set(EDGE_CORNERS)):
                 if not sides <= {"SPOS", "SNEG"}:
                     raise DeckError(f"line {line}: a pressure (P) acts on a shell's face, SPOS or SNEG; surface {surface.name!r} lies on "
                                     f"{', '.join(sorted(sides))}. On an edge the labels are {', '.join(EDGE_LABELS)}")
@@ -1069,6 +1324,10 @@ class _Parser:
                     raise DeckError(f"line {line}: {label} acts on a shell's edge, E1 to E4; surface {surface.name!r} lies on "
                                     f"{', '.join(sorted(sides))}")
                 self.step.edge_loads.append(EdgeLoad(surface=surface.name, label=label, value=value, line=line))
+            elif label == "P" and surface.name in self.face_thickness and sides <= set(EDGE_CORNERS):
+                # a pressure on a side face of continuum shells: the same force on the mid-surface's edge, per length of it, pushing
+                # into the element as a pressure does (ADR-0105 amendment 3)
+                self.step.edge_loads.append(EdgeLoad(surface=surface.name, label="EDNOR", value=value * self.face_thickness[surface.name], line=line))
             else:
                 raise DeckError(f"line {line}: surface load label {tokens[1]!r} is not supported; P on a shell's face and "
                                 f"{', '.join(EDGE_LABELS)} on its edges are")

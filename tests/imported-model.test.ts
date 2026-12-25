@@ -14,7 +14,7 @@ const fixture = (name: string) => JSON.parse(readFileSync(`tests/fixtures/studio
 const answer = (changes: Record<string, unknown> = {}) => ({ run_id: null, ...fixture("import"), solver: "kernel", warm: true, seconds: 0.4, timings: {},
   preview: fixture("preview"), fields: fixture("fields"), explanation: fixture("explanation"), ...changes });
 const refused = { run_id: "r2", state: "refused", name: "solid.inp", units: "mm-MPa", solver: "kernel", warm: true, seconds: 0.1, timings: {},
-  problem: { message: "line 15: this version does not read solid elements (C3D8R). It reads flat four-node shells (S4, S4R, S4R5)", line: 15,
+  problem: { message: "line 15: this version does not read solid elements (C3D8R). It reads flat four-node shells (S4, S4R, S4R5) and one layer of continuum shells (SC8R)", line: 15,
     unread: [{ what: "solid elements", keyword: "C3D8R", lines: [15] }] },
   reading: null, preview: null, fields: null, explanation: null };
 
@@ -80,7 +80,7 @@ test("the units offered for a model are the package's four", () => {
 });
 
 test("why a file was not read is said in the reader's words when they are fit to show, with its line", () => {
-  assert.equal(importProblemWords(refused), "Line 15: this version does not read solid elements (C3D8R). It reads flat four-node shells (S4, S4R, S4R5)");
+  assert.equal(importProblemWords(refused), "Line 15: this version does not read solid elements (C3D8R). It reads flat four-node shells (S4, S4R, S4R5) and one layer of continuum shells (SC8R)");
   // several kinds of thing that are not read: the count, and each on a line of its own with the keyword the file writes and where
   const several = [{ what: "second-order shell elements", keyword: "S8R", lines: [15] }, { what: "contact", keyword: "*Contact Pair", lines: [212, 230] },
     { what: "a tie between surfaces", keyword: "*Tie", lines: [190, 194, 198, 202, 206] }, { what: "the keyword *Thing", keyword: "*Thing", lines: [7] }];
