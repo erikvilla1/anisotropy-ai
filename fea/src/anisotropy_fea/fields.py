@@ -157,12 +157,14 @@ def applied_loading(deck: Deck, solution: Solution) -> dict[str, Any]:
             pressure = max(pressures, key=abs)
             varies = len(set(pressures)) > 1
             where = "on the plate, varying from element to element, largest here," if varies else "on the whole plate,"
+            way = "pressing it down (along -z)" if pressure > 0 else "lifting it (along +z)"
             return {"control": "pressure", "value": pressure, "dof": 3, "set": "the supports", "nodes": [i for i in range(mesh.node_count) if solution.reaction[i, 2] != 0.0],
-                    "direction": f"{where} against its normal" if pressure > 0 else f"{where} along its normal", "total_force": float(forces[2]),
+                    "direction": f"{where} {way}", "total_force": float(forces[2]),
                     **({"varies": True} if varies else {})}
         if forces[2] != 0.0:
             return {"control": "force", "value": float(forces[2]), "dof": 3, "set": "the supports",
-                    "nodes": [i for i in range(mesh.node_count) if solution.reaction[i, 2] != 0.0], "direction": "along z"}
+                    "nodes": [i for i in range(mesh.node_count) if solution.reaction[i, 2] != 0.0],
+                    "direction": "along z, down onto the plate" if forces[2] < 0 else "along z, up"}
     try:
         bottom, top = gripped_groups(deck, solution)
     except KernelError:
@@ -175,7 +177,8 @@ def applied_loading(deck: Deck, solution: Solution) -> dict[str, Any]:
         dof = int(np.argmax(np.abs(forces[:2]))) + 1 if np.any(forces[:2] != 0.0) else 2
         held = [i for i in range(mesh.node_count) if solution.reaction[i, dof - 1] != 0.0]
         if forces[dof - 1] != 0.0:
-            return {"control": "force", "value": float(forces[dof - 1]), "dof": dof, "set": "the supports", "nodes": held, "direction": f"along {'xyz'[dof - 1]}"}
+            return {"control": "force", "value": float(forces[dof - 1]), "dof": dof, "set": "the supports", "nodes": held,
+                    "direction": f"along {'-' if forces[dof - 1] < 0 else '+'}{'xyz'[dof - 1]}"}
         moved = {}
         for boundary in all_boundaries(deck):
             if boundary.value != 0.0 and boundary.dof_first <= 2:
@@ -183,7 +186,8 @@ def applied_loading(deck: Deck, solution: Solution) -> dict[str, Any]:
                     moved[mesh.node(key)] = (boundary.dof_first, boundary.value)
         if moved:
             dof, value = next(iter(moved.values()))
-            return {"control": "displacement", "value": value, "dof": dof, "set": "the moved region", "nodes": sorted(moved), "direction": f"along {'xyz'[dof - 1]}"}
+            return {"control": "displacement", "value": value, "dof": dof, "set": "the moved region", "nodes": sorted(moved),
+                    "direction": f"along {'-' if value < 0 else '+'}{'xyz'[dof - 1]}"}
         return {"control": "force", "value": 0.0, "dof": 2, "set": "the supports", "nodes": held, "direction": "along y"}
     pull = float(np.mean(list(top.values())) - np.mean(list(bottom.values())))
     if pull != 0.0:

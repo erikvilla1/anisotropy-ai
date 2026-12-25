@@ -366,8 +366,11 @@ def model_view_of_checklist(checklist: dict[str, Any]) -> dict[str, Any]:
 
 def model_view_of_facts(facts: dict[str, Any]) -> dict[str, Any]:
     """What the model may see of a fact sheet: every fact but the notes and names the form carries (the sheet holds none today; the rule
-    is stated so a later fact does not slip through), and not the coupon's record name, which the page never shows (audit fea-run-8)."""
-    return {key: value for key, value in facts.items() if key not in ("filled_by", "notes", "date", "designation")}
+    is stated so a later fact does not slip through), and not the coupon's record name, which the page never shows (audit fea-run-8). A
+    result solved before ADR-0099 amendment 17 names the way its supports push `sense`, which an answer once gave as the load's: it is
+    shown under the name it has now."""
+    return {"reaction_sense" if key == "sense" else key: value for key, value in facts.items()
+            if key not in ("filled_by", "notes", "date", "designation")}
 
 
 class TemplateAssistant:

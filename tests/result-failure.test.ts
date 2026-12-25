@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { followedAsked } from "../lib/followed-ask";
-import { appliedLoading, asksFailure, confirmsFailure, failureAnswer, failureLines, failureLoading, failureVerdict, missingLine } from "../lib/result-failure";
+import { appliedLoading, asksFailure, confirmsFailure, failureAnswer, failureLines, failureLoading, failureStepAnswer, failureVerdict, marginNote, missingLine } from "../lib/result-failure";
 import { readResultQuestion, questionFrom } from "../lib/result-question";
 import { asksWhy } from "../lib/result-why";
 import { asksWorking } from "../lib/result-working";
@@ -192,4 +192,40 @@ test("a verdict asked at a load, a multiple of it or a safety factor is that lev
 test("a hold asked at a multiple of the load is the verdict's question, never a question of scaling (ADR-0099 amendment 12)", () => {
   assert.equal(followedAsked("does it hold at twice the load?", true), null);
   assert.equal(followedAsked("if I double the pressure does the stress double?", true), "scales");
+});
+
+test("a plan's step of the first ply to fail names the criterion, the load and the margin, with no model (ADR-0099 amendment 17)", () => {
+  const row = (criterion: string) => fields.summary.fpf_gauge![criterion];
+  const hill = failureStepAnswer("Which ply fails first by Tsai-Hill, and at what load?", fields, print)!;
+  assert.equal(hill.heading, `Ply ${row("tsai_hill").ply} (${row("tsai_hill").angle}°) fails first by Tsai-Hill, at ${print(row("tsai_hill").at_failure!.applied)} mm`);
+  assert.ok(hill.more[0].includes("The coupon holds.") && !hill.more.some((line) => /factor of safety|earlier/.test(line)));
+
+  // the factor of safety wanted: kept or not, and the margin at it, by the criterion named; the one that governs is said beside it
+  const wanted = (factor: string) => failureStepAnswer(`Which ply fails first by maximum stress, and at how many times the load? A factor of safety of ${factor} is wanted.`, fields, print)!;
+  const ratio = row("max_stress").factor;
+  assert.match(wanted("1.5").heading, new RegExp(`fails first by maximum stress, at ${print(ratio)} × the load$`));
+  assert.ok(wanted("1.5").more.includes("The coupon does not keep the factor of safety of 1.5 wanted.") && wanted("1").more.includes("The coupon keeps the factor of safety of 1 wanted."));
+  assert.ok(wanted("1").more.includes(`Margin of safety at a factor of safety of 1: ${print(ratio)} / 1 - 1 = ${print(ratio - 1)}, by maximum stress.`));
+  assert.ok(wanted("1").more.some((line) => line.startsWith("Tsai-Hill is reached earlier, at ")));
+
+  // a criterion the result does not hold is said so and never named as the one it was judged by
+  const wu = failureStepAnswer("Which ply fails first by Tsai-Wu, and at what load?", fields, print)!;
+  assert.ok(!wu.heading.includes("Tsai-Wu") && wu.more.includes(missingLine("Tsai-Wu")));
+
+  // with nonlinear geometry nothing scales: no load at failure, no margin
+  const curved = failureStepAnswer("Which ply fails first by maximum stress, and at how many times the load? A factor of safety of 1.5 is wanted.",
+    JSON.parse(readFileSync("tests/fixtures/studio-followed/fields.json", "utf8")) as Fields, print)!;
+  assert.ok(!/×/.test(curved.heading) && curved.heading.endsWith("by maximum stress") && !curved.more.some((line) => line.startsWith("Margin")));
+
+  // any other question is answered as before
+  for (const text of ["Why does ply 4 fail first?", "Which ply fails first by Hashin, and at what load?", "Which ply fails first and what is the deflection?", "Does it hold at 2 kN?"]) {
+    assert.equal(failureStepAnswer(text, fields, print), null, text);
+  }
+  assert.equal(failureStepAnswer("Which ply fails first?", { ...fields, summary: { ...fields.summary, fpf: {}, fpf_gauge: undefined, verdict: null } } as unknown as Fields, print), null);
+});
+
+test("a margin of safety asked at a stated factor is worked, and without one is said not to be (ADR-0099 amendment 17)", () => {
+  const found = failureAnswer(fields, "what is the margin of safety?")!;
+  assert.match(marginNote("what is the margin of safety with a factor of safety of 1.5?", found, print)!, /^Margin of safety at a factor of safety of 1\.5: /);
+  assert.match(marginNote("what is the margin of safety?", found, print)!, /^No margin of safety is worked out here/);
 });
