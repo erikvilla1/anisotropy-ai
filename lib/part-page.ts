@@ -587,6 +587,12 @@ export function vectorShown(values: readonly number[], figures = 4): string {
 
 /** A solve's result in one line, as the plan's solve step says it and reports it. */
 export function solvedLine(result: PartResult): string {
+  // a part followed to failure is said by its largest force or load, and whether that has settled (ADR-0172 amendment 22)
+  const followed = progressiveWords(result);
+  if (followed) {
+    return `Followed to failure: ${followed.pulled ? `largest force on ${followed.support}` : "the part carries at most"} ${followed.largest}`
+      + `${followed.first ? `; first ply failure at ${followed.first}` : ""}${followed.settled ? "" : `; the largest ${followed.pulled ? "force" : "load"} has not settled`}`;
+  }
   const lowest = wallsByRatio(result)[0];
   const d = result.displacement;
   const ratio = lowest && lowest.lowest_strength_ratio !== null ? `lowest strength ratio ${ratioText(lowest.lowest_strength_ratio)} on ${lowest.id}, ply ${lowest.ply}; ` : "";
@@ -1182,7 +1188,9 @@ export function partPlanAnswer(question: string, result: PartResult, map: PartMa
   }
   if (/(reaction|support|root|clamp|force|moment)/.test(q) && words.supports.length) {
     return { state: "done", heading: words.supports.map((s) => `${s.id}: ${s.force}`).join("; "),
-      more: words.supports.map((s) => `${s.id} moment: ${s.moment}`).concat(words.balance.line), note: null };
+      more: words.supports.map((s) => `${s.id} moment: ${s.moment}`).concat(words.balance.line),
+      // a pull's first solve is linear at the whole move stated: its reactions are not a force the part reaches
+      note: words.progressive?.pulled ? `These are the reactions at the whole move stated with no ply failed. The largest force ${words.progressive.support} reaches is ${words.progressive.largest}.` : null };
   }
   return { state: "failed", heading: "This is not answered from the result yet",
     more: [`Ask which wall has the lowest strength ratio, where it fails first, by which criterion, at what load, whether it holds, the largest displacement, how far a point read moves, the supports' reactions${standing ? ", or whether its checks hold" : ""}.`], note: null };

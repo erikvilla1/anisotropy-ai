@@ -1,9 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { readPartRead, readPlanOutput, type PartMap, type PartResult, type PartSetup } from "../lib/studio-api";
-import { partPlanAnswer, partVerdict, resultWords, solvedAs, standingWords } from "../lib/part-page";
-import { forceShown, moveShown, progressiveWords, stiffnessShown, unitsAsked } from "../lib/part-progressive";
+import { readPartRead, readPlanOutput, type PartDrawing, type PartMap, type PartResult, type PartSetup } from "../lib/studio-api";
+import { partPlanAnswer, partVerdict, resultWords, solvedAs, solvedLine, standingWords } from "../lib/part-page";
+import { forceShown, moveShown, progressiveWords, pullGraph, pullNear, pullStacks, stiffnessShown, unitsAsked } from "../lib/part-progressive";
+import { partMarks } from "../lib/part-links";
 import { bannedIn } from "../lib/studio-copy";
 
 // A part followed to failure on the part's page (ADR-0171 amendment 31): the two pulls of a made-up strip the fea package answers today
@@ -47,11 +48,14 @@ test("a largest force that has not settled is never said as settled: the heading
   assert.ok(words && !words.settled);
   assert.match(words.unsettled ?? "", /has not settled: the largest force read .* within 0\.14 % of one another.*free to narrow/);
   const answer = partPlanAnswer("what is the ultimate load?", clamped, map);
-  assert.match(answer.heading ?? "", /^Largest force on S3 .* N at a move of .* mm, on this mesh: not settled$/);
+  assert.match(answer.heading ?? "", /^Largest force on S2 .* N at a move of .* mm, on this mesh: not settled$/);
   assert.ok(answer.more.includes(words.unsettled!));
   const verdict = partVerdict(clamped, map);
   assert.equal(verdict.lead, "Not settled yet.");
   assert.match(verdict.after, /Not settled on 3 meshes\.$/);
+  // the plan's solve step says the same in one line
+  assert.equal(solvedLine(clamped), `Followed to failure: largest force on S2 ${words.largest}; first ply failure at ${words.first}; the largest force has not settled`);
+  assert.equal(solvedLine(free), `Followed to failure: largest force on S3 ${progressiveWords(free)!.largest}; first ply failure at ${progressiveWords(free)!.first}`);
   // the standing's own alert of the ultimate load is the card's line already: said once
   const alerts = standingWords(clamped)?.alerts ?? [];
   assert.ok(alerts.every((line) => !line.includes("largest force")));
@@ -108,4 +112,74 @@ test("a plan's progressive step is read with its setup keys and units, and a ste
   assert.deepEqual(plan({ analysis: "progressive", progressive: { setup: { analysis: "progressive" }, shown_in: "inches" } }).progressive?.shown_in, null);
   assert.equal(plan({ analysis: "progressive" }).analysis, undefined, "no setup keys: not a progressive step the page can solve");
   assert.equal(plan({ analysis: "buckling" }).progressive, undefined);
+});
+
+test("a pull's curve is drawn from the solve's own points: up to the largest force, past it, and each stage numbered where it is reached", () => {
+  const words = progressiveWords(clamped)!, pulled = clamped.progressive!.moved![0];
+  const graph = pullGraph(words)!;
+  assert.deepEqual([graph.force, graph.move], ["N", "mm"]);
+  // every point of the curve is on one of the two lines, the largest force on both, and none is made up between them
+  assert.deepEqual([...graph.rising, ...graph.falling.slice(1)], pulled.curve.map((q) => ({ x: q.move_mm, y: q.force_n })));
+  assert.deepEqual(graph.rising.at(-1), { x: pulled.at_move_mm, y: pulled.largest_force_n });
+  assert.deepEqual(graph.falling[0], graph.rising.at(-1));
+  assert.equal(graph.reach, Math.max(...pulled.curve.map((q) => q.move_mm)));
+  // the stages are numbered from 1 in the solve's order; the largest force and the fibre failure it begins with share one mark
+  assert.deepEqual(words.stages.map((s) => s.n), [1, 2, 3, 4]);
+  assert.deepEqual(graph.marks.map((m) => [m.text, m.peak, m.under]), [["1", false, false], ["2, 3", true, false], ["4", false, true]]);
+  assert.deepEqual(graph.marks[1], { x: pulled.at_move_mm, y: pulled.largest_force_n, text: "2, 3", peak: true, under: false });
+  assert.match(graph.alt, /^The force on S2 against its move, in N against mm: it rises to .* N at a move of .* mm, then falls\. 4 stages are numbered on it, as in the table of stages\.$/);
+  // a pull written in inches is drawn in pounds against inches, by the units' exact sizes
+  const inches = pullGraph(progressiveWords(clamped, INCHES)!, INCHES)!;
+  assert.deepEqual([inches.force, inches.move], ["lbf", "in"]);
+  assert.ok(Math.abs(inches.rising.at(-1)!.y - pulled.largest_force_n / 4.4482216152605) < 1e-9 && Math.abs(inches.rising.at(-1)!.x - pulled.at_move_mm / 25.4) < 1e-12);
+  // loads raised have no curve of a support's force
+  assert.equal(pullGraph({ ...words, pulled: false }), null);
+});
+
+test("pointing at the curve reads the solve's own nearest point: on the way up to the largest force's move, the largest force beyond it", () => {
+  const words = progressiveWords(clamped)!, pulled = clamped.progressive!.moved![0];
+  const first = pulled.curve[1];
+  assert.deepEqual(pullNear(words, null, first.move_mm + 0.01), { x: first.move_mm, y: first.force_n,
+    said: `${forceShown(first.force_n)} at a move of ${moveShown(first.move_mm)}` });
+  // the strip snaps back past its largest force, so a move beyond it is nearest the largest force itself
+  const beyond = pullNear(words, null, pulled.at_move_mm + 0.5)!;
+  assert.equal(beyond.y, pulled.largest_force_n);
+  assert.match(beyond.said, /, the largest force$/);
+  const inches = pullNear(progressiveWords(clamped, INCHES)!, INCHES, first.move_mm / 25.4)!;
+  assert.ok(Math.abs(inches.x - first.move_mm / 25.4) < 1e-12);
+  assert.match(inches.said, /^[\d,.]+ N \([\d,.]+ lbf\) at a move of [\d.]+ mm \([\d.]+ in\)$/);
+});
+
+test("the laminate is drawn ply by ply from the setup solved: each ply sound, failed in its matrix alone, or in its fibres, with its modes", () => {
+  const setup = PULLED.clamped.setup as PartSetup;
+  const [stack, ...rest] = pullStacks(clamped, setup);
+  assert.equal(rest.length, 0);
+  assert.deepEqual([stack.region, stack.walls], ["R1", ["W1"]]);
+  assert.deepEqual(stack.plies.map((q) => [q.ply, q.angle, q.state]), [[1, "0", "fibre"], [2, "90", "matrix"], [3, "0", "fibre"], [4, "90", "matrix"],
+    [5, "90", "matrix"], [6, "0", "fibre"], [7, "90", "matrix"], [8, "0", "fibre"]]);
+  assert.deepEqual(stack.plies.map((q) => q.degrees), setup.regions[0].plies.map((q) => q.angle_degrees));
+  assert.equal(stack.says, "8 of 8 plies failed: 4 in their fibres, 4 in their matrix alone.");
+  const ninety = stack.plies[1], zero = stack.plies[0];
+  assert.match(ninety.said, /^Ply 2, 90°: matrix tension from a move of 1\.42 mm, before the largest force$/);
+  assert.match(zero.said, /^Ply 1, 0°: fibre tension from a move of 3\.131 mm, at the largest force; matrix tension from a move of .* mm, after the largest force$/);
+  // a ply no event names did not fail, and is drawn as such: here a region on a wall the events never touch
+  const other = pullStacks(clamped, { ...setup, regions: [{ ...setup.regions[0], id: "R2", walls: ["W9"] }] })[0];
+  assert.ok(other.plies.every((q) => q.state === "sound" && q.said.endsWith("did not fail")));
+  assert.equal(other.says, "None of its 8 plies failed.");
+  // nothing to draw without the setup solved, or for a solve that followed nothing to failure
+  assert.deepEqual(pullStacks(clamped, null), []);
+  assert.deepEqual(pullStacks({ ...clamped, analysis: undefined } as PartResult, setup), []);
+  for (const q of stack.plies) assert.deepEqual(bannedIn(q.said), [], q.said);
+});
+
+test("a pull's moved support is labelled with the largest force it reaches, and no support with the first solve's reaction at the whole move", () => {
+  const pulled = clamped.progressive!.moved![0];
+  const drawing = PULLED.read.drawing as PartDrawing;
+  const labels = partMarks(clamped, PULLED.clamped.setup as PartSetup, drawing, { spot: null, peak: null, mark: null }, { loads: true, supports: true }).labels;
+  assert.deepEqual(labels.map((l) => [l.head, l.note]), [["S1: clamped", undefined], ["S2: clamped, moved", `largest force ${forceShown(pulled.largest_force_n).replace(" N", "")} N`]]);
+  // the first solve's reaction is larger than any force the part reaches: it is asked for by name, and then said as what it is
+  const linear = Math.hypot(...(clamped.supports[1].force_N as number[]));
+  assert.ok(linear > pulled.largest_force_n);
+  const answer = partPlanAnswer("what are the reactions at the supports?", clamped, map);
+  assert.match(answer.note ?? "", /^These are the reactions at the whole move stated with no ply failed\. The largest force S2 reaches is 36,510 N at a move of 3\.131 mm\.$/);
 });

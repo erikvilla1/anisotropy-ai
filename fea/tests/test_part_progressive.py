@@ -19,7 +19,7 @@ from test_part_probes import CROSS_PLY, LENGTH, MATERIAL, PLY_MM, WIDTH, edge_at
 from test_part_wall_stresses import PULL, free_to_narrow, strip  # noqa: F401 (the strip fixture)
 
 from anisotropy_engine.library import library_material
-from anisotropy_fea import part_damage, part_settle, part_setup, part_solve
+from anisotropy_fea import part_damage, part_map, part_settle, part_setup, part_solve
 from anisotropy_fea.part_job import headline
 from anisotropy_fea.part_setup import PartSetupRefused, check_part_setup
 from anisotropy_fea.part_standing import standing_of
@@ -349,7 +349,9 @@ def test_the_pages_fixture_of_a_pull_is_what_the_solve_answers_today(strip):  # 
     """tests/fixtures/part-page/pulled-strip.json holds the two pulls the part page's tests read (tests/part-page.test.ts, ADR-0171
     amendment 31): this library's strip of [0/90]2s IM7/8552, 200 by 20 mm, pulled 4 mm by its end, once with clamped grips (the
     largest force not settled, its fibres first breaking at a grip's corner) and once free to narrow (settled), each on three
-    meshes with the standing the job writes. Rewrite it with  ANISOTROPY_WRITE_FIXTURES=1 uv run pytest
+    meshes with the standing the job writes (the clamped setup is the one the part planner makes of the sentence in
+    api/tests/test_part_plans_api.py, held equal there), and the strip drawn as the reader draws it for the page's browser test (tests/browser/
+    part.spec.ts, ADR-0172 amendment 22). Rewrite it with  ANISOTROPY_WRITE_FIXTURES=1 uv run pytest
     tests/test_part_progressive.py -k pages_fixture  after a change to what a pull answers, and run the page's tests again."""
     import os
 
@@ -357,18 +359,19 @@ def test_the_pages_fixture_of_a_pull_is_what_the_solve_answers_today(strip):  # 
     free = pulled_by_its_end(mapped)
     clamped = copy.deepcopy(free)
     clamped["supports"] = [{"id": "S1", "on": [{"wall": "W1", "edge": edge_at(mapped, 0.0)["id"]}], "holds": "clamped"},
-                           {"id": "S3", "on": [{"wall": "W1", "edge": edge_at(mapped, LENGTH)["id"]}], "holds": "clamped",
+                           {"id": "S2", "on": [{"wall": "W1", "edge": edge_at(mapped, LENGTH)["id"]}], "holds": "clamped",
                             "moves_mm": [4.0, 0.0, 0.0]}]
     today = {"about": "A made-up strip of [0/90]2s IM7/8552, 200 by 20 mm, pulled 4 mm by its end and followed to failure by the "
                       "crack band on three meshes: with clamped grips, and free to narrow. Written by "
                       "fea/tests/test_part_progressive.py.",
-             "read": {"map": mapped}}
+             "read": {"map": mapped, "drawing": part_map.read_part(path)[1]}}
     for name, made in (("clamped", clamped), ("free", free)):
         answer = part_settle.settle(path, mapped, made, element_size_mm=5.0).answer
         today[name] = {"setup": made, "result": answer | {"standing": standing_of(answer, mapped, made)}}
     if os.environ.get("ANISOTROPY_WRITE_FIXTURES") == "1":
         PULLED_PAGE.write_text(json.dumps(today, indent=1, ensure_ascii=False) + "\n", encoding="utf-8", newline="\n")
     kept = json.loads(PULLED_PAGE.read_text(encoding="utf-8"))
+    assert kept["read"]["map"] == json.loads(json.dumps(mapped)) and len(kept["read"]["drawing"]["walls"]) == len(mapped["walls"])
     for name in ("clamped", "free"):
         ours, theirs = today[name]["result"]["progressive"], kept[name]["result"]["progressive"]
         assert set(theirs) == set(ours), name

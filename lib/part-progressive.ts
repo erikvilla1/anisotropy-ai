@@ -3,7 +3,7 @@
 // times a unit's exact size where the sentence wrote the pull in inches.
 
 import { shown, type CardVerdict } from "./wing";
-import type { PartProgressive, PartPulled, PartResult } from "./studio-api";
+import type { PartProgressive, PartPulled, PartResult, PartSetup } from "./studio-api";
 
 /** The units a pull's sentence wrote it in, where they are not N and mm (the planner's `shown_in`). */
 export type ShownIn = { force: string; length: string } | null;
@@ -36,7 +36,9 @@ export function stiffnessShown(nPerMm: number, units: ShownIn = null): string {
 const WHEN: Record<string, string> = { before: "before the largest force", at: "at the largest force", after: "after the largest force" };
 
 /** One named point of the curve: what happens, the move and the force, and when beside the largest force. */
-export type PullStage = { what: string; move: string; force: string; when: string; move_mm: number; force_n: number; peak: boolean };
+export type PullStage = { what: string; move: string; force: string; when: string; move_mm: number; force_n: number; peak: boolean;
+  /** its number on the curve and in the table, from 1 in the order the solve reached them */
+  n: number };
 /** One ply of the laminate and each mode it failed in, in the order they began. */
 export type PullPly = { ply: number; angle: string; walls: string[]; modes: { mode: string; move: string; force: string; when: string; fibre: boolean }[] };
 /** A mesh of the three the largest force was read on. */
@@ -85,9 +87,10 @@ function energiesWords(found: PartProgressive): string[] {
 }
 
 /** Each ply's failures, plies in the laminate's order from side A, modes in the order they began. */
-function pliesOf(found: PartProgressive, units: ShownIn): PullPly[] {
+function pliesOf(found: PartProgressive, units: ShownIn, walls: string[] | null = null): PullPly[] {
   const plies = new Map<number, PullPly>();
   for (const e of found.events) {
+    if (walls && !e.walls.some((w) => walls.includes(w))) continue;
     const row = plies.get(e.ply) ?? { ply: e.ply, angle: angle(e.angle_degrees), walls: [], modes: [] };
     for (const w of e.walls) if (!row.walls.includes(w)) row.walls.push(w);
     if (!row.modes.some((m) => m.mode === e.mode)) {
@@ -133,8 +136,8 @@ export function progressiveWords(result: PartResult, units: ShownIn = null): Pro
     first: pulled.first_failure ? at(pulled.first_failure) : null,
     stiffness: pulled.start_stiffness_n_per_mm === null ? null : stiffnessShown(pulled.start_stiffness_n_per_mm, units),
     curve: pulled.curve,
-    stages: (found.stages ?? []).map((s) => ({ what: capital(s.what), move: moveShown(s.move_mm, units), force: forceShown(s.force_n, units),
-      when: WHEN[s.when ?? ""] ?? "", move_mm: s.move_mm, force_n: s.force_n, peak: s.what === "the largest force" })),
+    stages: (found.stages ?? []).map((s, k) => ({ what: capital(s.what), move: moveShown(s.move_mm, units), force: forceShown(s.force_n, units),
+      when: WHEN[s.when ?? ""] ?? "", move_mm: s.move_mm, force_n: s.force_n, peak: s.what === "the largest force", n: k + 1 })),
     meshes: (found.meshes ?? []).map((m) => ({ size: `${shown(m.size_mm, 3)} mm`, elements: m.elements.toLocaleString("en-US"),
       largest: forceShown(m.largest_force_n, units), at: moveShown(m.at_move_mm, units) })),
   };
@@ -195,4 +198,76 @@ export function progressiveAnswer(p: ProgressiveWords, question: string): { head
   if (order && ASKS_ORDER.test(q)) return { heading: order, more: [...stages, ...rest(largest)], note: p.note };
   if (p.first && ASKS_FIRST.test(q) && !/\b(?:ultimate|peak|largest|maximum)\b/.test(q)) return { heading: first, more: rest(largest, stiffness, order), note: p.note };
   return { heading: largest, more: rest(first, stiffness, order), note: p.note };
+}
+
+/** A pull's curve as a graph draws it (ADR-0172 amendment 22): the support's force against its move on the way up to the largest
+ * force and past it, and each stage's number where it is reached (stages reached at one point share a mark). In N and mm, or in the
+ * units the pull's sentence wrote: the solve's own points, times a unit's exact size. */
+export type PullGraph = { force: string; move: string; rising: { x: number; y: number }[]; falling: { x: number; y: number }[];
+  /** `under` where the stage is reached past the largest force: its number is written under the falling line, clear of the rising one */
+  marks: { x: number; y: number; text: string; peak: boolean; under: boolean }[];
+  /** the largest move the curve reaches */
+  reach: number; alt: string };
+
+const sizes = (units: ShownIn): { f: number; l: number; force: string; move: string } => {
+  const f = units ? FORCE_IN_N[units.force] : undefined, l = units ? LENGTH_IN_MM[units.length] : undefined;
+  return units && f && l ? { f, l, force: units.force, move: units.length } : { f: 1, l: 1, force: "N", move: "mm" };
+};
+/** The curve's point of the largest force: the first of them. */
+const topOf = (curve: { force_n: number }[]): number => curve.reduce((best, p, k) => (p.force_n > curve[best].force_n ? k : best), 0);
+
+export function pullGraph(p: ProgressiveWords, units: ShownIn = null): PullGraph | null {
+  if (!p.pulled || p.curve.length < 2) return null;
+  const { f, l, force, move } = sizes(units);
+  const at = (q: { move_mm: number; force_n: number }) => ({ x: q.move_mm / l, y: q.force_n / f });
+  const top = topOf(p.curve);
+  const marks: PullGraph["marks"] = [];
+  for (const s of p.stages) {
+    const here = at(s), same = marks.find((m) => m.x === here.x && m.y === here.y);
+    if (same) { same.text += `, ${s.n}`; same.peak ||= s.peak; } else marks.push({ ...here, text: String(s.n), peak: s.peak, under: s.when === WHEN.after });
+  }
+  return { force, move, rising: p.curve.slice(0, top + 1).map(at), falling: p.curve.slice(top).map(at), marks,
+    reach: Math.max(...p.curve.map((q) => q.move_mm)) / l,
+    alt: `The force on ${p.support} against its move, in ${force} against ${move}: it rises to ${p.largest}${p.curve.length - 1 > top ? ", then falls" : ""}.${
+      p.stages.length ? ` ${p.stages.length} stage${p.stages.length === 1 ? " is" : "s are"} numbered on it, as in the table of stages.` : ""}` };
+}
+
+/** The curve's own point nearest a move pointed at on the graph: on the way up where the move is no more than the largest force's,
+ * past the largest force beyond it. Never a value between two points. */
+export function pullNear(p: ProgressiveWords, units: ShownIn, x: number): { x: number; y: number; said: string } | null {
+  if (!p.pulled || !p.curve.length) return null;
+  const { f, l } = sizes(units), top = topOf(p.curve);
+  const from = x * l <= p.curve[top].move_mm ? 0 : top, to = from === 0 ? top : p.curve.length - 1;
+  let best = from;
+  for (let k = from; k <= to; k += 1) if (Math.abs(p.curve[k].move_mm - x * l) < Math.abs(p.curve[best].move_mm - x * l)) best = k;
+  const q = p.curve[best];
+  return { x: q.move_mm / l, y: q.force_n / f,
+    said: `${forceShown(q.force_n, units)} at a move of ${moveShown(q.move_mm, units)}${best === top ? ", the largest force" : best > top ? ", past the largest force" : ""}` };
+}
+
+/** One ply of a laminate drawn: how far it failed, the modes it failed in and the whole of it in words. */
+export type PullStackPly = { ply: number; angle: string; degrees: number; material: string; state: "sound" | "matrix" | "fibre"; modes: PullPly["modes"]; said: string };
+/** A region's laminate with what following the part to failure found in each ply (ADR-0172 amendment 22): the plies in the layup's
+ * order, ply 1 first, each sound, failed in its matrix alone, or in its fibres. */
+export type PullStack = { region: string; walls: string[]; plies: PullStackPly[]; says: string };
+
+/** Each region's laminate as the setup solved holds it, with each ply's failures on that region's walls. A region none of whose
+ * plies failed is drawn too: that they did not fail is part of the answer. */
+export function pullStacks(result: PartResult, setup: PartSetup | null, units: ShownIn = null): PullStack[] {
+  const found = result.analysis === "progressive" ? result.progressive : undefined;
+  if (!found || !setup) return [];
+  return setup.regions.filter((r) => r.plies.length).map((r) => {
+    const failed = pliesOf(found, units, r.walls);
+    const plies = r.plies.map((ply, k): PullStackPly => {
+      const modes = failed.find((row) => row.ply === k + 1)?.modes ?? [];
+      const state = modes.some((m) => m.fibre) ? "fibre" : modes.length ? "matrix" : "sound";
+      const began = modes.map((m) => `${m.mode} from ${m.force === "–" ? m.move : `a move of ${m.move}`}${m.when ? `, ${m.when}` : ""}`);
+      return { ply: k + 1, angle: angle(ply.angle_degrees), degrees: ply.angle_degrees, material: ply.material, state, modes,
+        said: `Ply ${k + 1}, ${angle(ply.angle_degrees)}°: ${began.length ? began.join("; ") : "did not fail"}` };
+    });
+    const fibre = plies.filter((q) => q.state === "fibre").length, matrix = plies.filter((q) => q.state === "matrix").length;
+    const parts = [...(fibre ? [`${fibre} in ${fibre === 1 ? "its" : "their"} fibres`] : []), ...(matrix ? [`${matrix} in ${matrix === 1 ? "its" : "their"} matrix alone`] : [])];
+    return { region: r.id, walls: r.walls, plies,
+      says: fibre + matrix ? `${fibre + matrix} of ${plies.length} plies failed: ${parts.join(", ")}.` : `None of its ${plies.length} plies failed.` };
+  });
 }
