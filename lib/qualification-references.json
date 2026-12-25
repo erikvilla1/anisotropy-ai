@@ -420,5 +420,33 @@
     "url": "https://rosap.ntl.bts.gov/view/dot/94272/dot_94272_DS1.pdf",
     "accessed": "2026-12-14",
     "rights": "open-publisher"
+  },
+  "t300-5208-nasa-1999": {
+    "id": "nasa-tp-1999-209107",
+    "title": "Progressive Failure Analysis Methodology for Laminated Composite Structures",
+    "authors": "David W. Sleight",
+    "publisher": "NASA Langley Research Center · NASA Technical Reports Server",
+    "date": "1999-03",
+    "revision": "NASA/TP-1999-209107 · Table 13",
+    "page": 41,
+    "printedPage": 35,
+    "role": "Properties used in the report's analysis",
+    "url": "https://ntrs.nasa.gov/api/citations/19990052628/downloads/19990052628.pdf",
+    "accessed": "2026-12-25",
+    "rights": "open-publisher"
+  },
+  "metlbond-329-nasa-1972": {
+    "id": "nasa-19740022823-corvelli",
+    "title": "Design of Bonded Joints in Composite Materials",
+    "authors": "N. Corvelli (Grumman Aerospace Corporation)",
+    "publisher": "NASA Langley Research Center, Symposium on Welding, Bonding, and Fastening · NASA Technical Reports Server",
+    "date": "1972",
+    "revision": "NTRS 19740022823 · Table 1",
+    "page": 3,
+    "printedPage": 299,
+    "role": "Reported adhesive test values",
+    "url": "https://ntrs.nasa.gov/api/citations/19740022823/downloads/19740022823.pdf",
+    "accessed": "2026-12-25",
+    "rights": "open-publisher"
   }
 }

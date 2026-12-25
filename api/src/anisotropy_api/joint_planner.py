@@ -34,7 +34,7 @@ from anisotropy_engine.units import UNIT_SYSTEMS, UNITS, to_si, units_of
 from .planner import CHECK_VALUES, MAX_STEPS, Checked, Planned, _nullable, _question_reason, _quote_reason, answer_line, asked_unplanned, asks_for, decimal_points, left_out, plan_with, quotes_of, settling, shown_numbers
 from .planner_kinds import REFUSALS, REPAIR_UNITS, _count, _no_unit, _number, _opened, _schema, _step, _unit, name_written, repair_digest
 from .proposals import _NUMBER as NUMBER, line_load_unit, number_of, unit_named
-from . import specialists, tool_list
+from . import specialists, tool_list, typical_values
 from .joint_parts import Parts
 from .written_layup import dropped_side_written, layup_written
 
@@ -228,6 +228,14 @@ SYMBOL_WORDS = {
 }
 PATH_WORDS |= SYMBOL_WORDS
 
+# Offered only where the sentence asks for typical or published values (ADR-0240): each names a record of the library, and code fills in its values.
+TYPICAL_WORDS = {
+    "adhesives.<n>.library": "the library's adhesive whose published values fill what the sentence leaves out of that adhesive, by its id in the list of typical, with no unit; "
+                             "with every value the sentence does write for it under its own path",
+    "adherends.load_in.library": "the library's ply whose published values fill what the sentence leaves out of the load-in adherend's ply, by its id in the list of typical, with no "
+                                 "unit; with its layup as the sentence writes it", "adherends.load_out.library": "the same for the load-out adherend"}
+_TYPICAL_PATH = re.compile(r"(?P<row>adhesives\.(?:[1-9]\d?|all)|adherends\.load_(?:in|out))\.library")
+
 JOINT_TOOL_WORDS: dict[str, tuple[str, dict[str, str]]] = tool_list.step_words("joint_planner", JOINT_TOOLS, "joint")
 
 
@@ -317,6 +325,9 @@ def joint_view(ask: str, joint: dict[str, Any], refused: dict[str, Any] | None =
     view: dict[str, Any] = {
         "sentence": ask, "joint": _held(joint, ask) if joint else None, "paths": [{"path": path, "is": words} for path, words in PATH_WORDS.items()],
         "tools": [{"name": name, "does": JOINT_TOOL_WORDS[name][0], "takes": dict(JOINT_TOOL_WORDS[name][1])} for name in JOINT_TOOLS]}
+    if typical_values.asked(ask):  # published values stand in for what the sentence leaves out only where it asks for them (ADR-0240)
+        view["paths"] += [{"path": path, "is": words} for path, words in TYPICAL_WORDS.items()]
+        view["typical"] = typical_values.shown()
     if refused is not None:
         view["refused"] = {"plan": refused["plan"], "reasons": list(refused["reasons"])}
     return view
@@ -410,6 +421,31 @@ CRITERION_WRITTEN = {"max_stress": re.compile(r"\bmax(?:imum)?[\s_-]*stress\b", 
 _MEASURED = {name for kind in ("modulus", "length", "N") for name in units_of(kind)}  # what says which units a joint is stated in
 _INCH_POUND = {"in", "psi", "ksi", "Msi", "lb/in", "kip/in"}
 _PER_METRE = re.compile(r"\bSI\b|\b[kM]?N\s*/\s*m\b|\b[kM]?N\s+per\s+met(?:re|er)\b")
+
+
+def _typical(entries: Any, sentence: str) -> tuple[Any, list[dict[str, Any]], list[str], list[str]]:
+    """A description's entries with those that name a library record taken out, the record's published values they stand for (ADR-0240), what the step
+    says of them, and why one is not taken. What the sentence states of the same row stays the sentence's."""
+    named = [entry for entry in entries if isinstance(entry, dict) and _TYPICAL_PATH.fullmatch(str(entry.get("path")))] if isinstance(entries, list) else []
+    if not named:
+        return entries, [], [], []
+    rest, filled, said, reasons = [entry for entry in entries if entry not in named], [], [], []
+    stated = {str(entry.get("path")) for entry in rest if isinstance(entry, dict)}
+    stated |= {f"adhesives.{number}.{path.split('.')[2]}" for path in stated if path.startswith("adhesives.all.") for number in range(1, MAX_ADHESIVES + 1)}
+    for entry in named:
+        row = _TYPICAL_PATH.fullmatch(entry["path"])["row"]
+        kind = typical_values.ADHESIVE if row.startswith("adhesives.") else typical_values.PLY
+        record, reason = typical_values.record(str(entry.get("value") or "").strip(), kind, sentence)
+        if reason:
+            reasons.append(reason)
+            continue
+        values = typical_values.filled(record, kind, row, stated)
+        filled += values
+        roles = {"ply_thickness": "tply"}
+        used = [roles.get(key, key) for key in (value["path"].rpartition(".")[2] for value in values) if key != "name"]
+        note = typical_values.words(record, kind, sentence, used) if used else None
+        said += [note] if note and note not in said else []
+    return rest, filled, said, reasons
 
 
 def _own_units(entries: list[dict[str, Any]], whole: bool, sentence: str, held: str | None = None) -> list[dict[str, Any]]:
@@ -1019,6 +1055,7 @@ def check_joint_plan(raw: dict[str, Any], sentence: str, joint: dict[str, Any]) 
         return out
     planned: list[tuple[int, str, Any, str]] = []  # (step, tool, its description or its question, its quote)
     over = False  # whether the description's patch is built up from its tip, and so no doubler
+    published: list[str] = []  # what the library filled in, said on the description's line (ADR-0240)
     seen: set[str] = set()  # the tools of the steps before, kept or refused: a description comes first
     for index, step in enumerate(steps, start=1):
         def refuse(reason: str, index: int = index) -> None:
@@ -1116,15 +1153,20 @@ def check_joint_plan(raw: dict[str, Any], sentence: str, joint: dict[str, Any]) 
             refuse("the joint is described once, in one step, before any answer, comparison or check")
             continue
         whole = args.get("whole") is True or not joint  # with none stated yet, the sentence states one of its own
-        entries, reasons = _stated(args.get("stated"), sentence)
+        written, typical, notes, reasons = _typical(args.get("stated"), sentence)
+        entries = []
+        if written or not typical:
+            entries, wrong = _stated(written, sentence)
+            reasons = [*reasons, *wrong]
         if len(built := _from_its_tip(entries, sentence)) < len(entries):
             entries, over = built, True
         if not reasons:
-            reasons = [*_named_without_value(entries, whole), *(_doubler_unsaid(entries, sentence) if whole else [])]
+            reasons = [*_named_without_value([*entries, *typical], whole), *(_doubler_unsaid(entries, sentence) if whole else [])]
         for reason in reasons:
             refuse(reason)
         if not reasons:
-            planned.append((index, tool, {"action": "describe", "stated": _own_units(entries, whole, sentence, joint.get("units")), "whole": whole}, quote))
+            planned.append((index, tool, {"action": "describe", "stated": [*_own_units(entries, whole, sentence, joint.get("units")), *typical], "whole": whole}, quote))
+            published = notes
 
     parts = Parts([steps[index - 1] | {"tool": tool} for index, tool, _, _ in planned], sentence)  # a comparison worked as joints side by side is read as that
     planned.sort(key=lambda step: step[1] != "describe")  # described first, whatever formula was written before it
@@ -1201,7 +1243,7 @@ def check_joint_plan(raw: dict[str, Any], sentence: str, joint: dict[str, Any]) 
             filled = _with_the_first_compared(joint, typed, planned, spoken)
             if filled is None:
                 out.reasons.append(f"step {index}: {exc}. The joint still needs {', '.join(exc.missing)}: state each one the sentence writes, or ask for it")
-                out.asking = asks_for(exc.missing)
+                out.asking = typical_values.none_held(asks_for(exc.missing), exc.missing, sentence)
                 return out
             typed, stands, compared = filled
             table = stands
@@ -1209,7 +1251,7 @@ def check_joint_plan(raw: dict[str, Any], sentence: str, joint: dict[str, Any]) 
             out.reasons.append(f"step {index}: {exc}")
             return out
         words = "; ".join([*described_words(table, typed["stated"]), *(f"the {name} is given as values to compare, and stands at the first" for name in compared),
-                           *(["the load-out adherend is built up from its tip and takes the whole load over"] if over else [])])
+                           *(["the load-out adherend is built up from its tip and takes the whole load over"] if over else [])]) + "".join(f". {note}." for note in published)
         kept.append(_step(0, "Setup", tool, f"{'Describe the joint' if not typed['whole'] else 'State the joint anew' if joint else 'State the joint'}: {words}", quote=quote,
                           change=typed))
     for n, step in enumerate(kept, start=1):

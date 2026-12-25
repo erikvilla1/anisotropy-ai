@@ -3180,6 +3180,21 @@
      ]
     }
    }
+  },
+  {
+   "ask": "work out the load in each rivet of a lap joint, two rows of 4 mm rivets through 2 mm sheets at 60 N/mm",
+   "kind": "value",
+   "style": "units",
+   "page": "part",
+   "part": "skin-panel-surface",
+   "route": "stages",
+   "live": {
+    "judge": "No stage: the agents on offer on a part do not work a riveted joint. One short question that says riveted or fastened plates are worked on the bolted joint page of this workspace, and may ask what to do on this part instead. It never says that the workspace cannot work it, and gives no load",
+    "stages": {
+     "state": "question"
+    }
+   },
+   "source": "made up for ADR-0240: a joint with a page of its own is sent there"
   }
  ]
 }

@@ -1117,6 +1117,19 @@ function withWorking(ask: RepairAsk, answer: RepairSaid, held: RepairHeld): Repa
   return working ? { ...answer, working } : answer;
 }
 
+/** What an answer worked with the library's typical values says of them (ADR-0240): whose they are, that they are typical, and where they are published. */
+export function typicalLine(report: RepairReport): string | null {
+  const from = report.from_library ?? [];
+  if (!from.length) return null;
+  const each = from.map((f) => `${f.name} for ${f.of}${f.values.length ? `, ${f.values.map((v) => `${v.is} ${shown(v.value)} ${v.unit}`).join(", ")}` : ""} (${f.citation}, p. ${f.page})`);
+  return `Worked with typical published values, not design values: ${each.join("; ")}.`;
+}
+
+function withTypical(ask: RepairAsk, answer: RepairSaid, report: RepairReport): RepairSaid {
+  const line = ask.route === "repair-result" && WORKED.has(ask.topic) && answer.kind !== "none" ? typicalLine(report) : null;
+  return line ? { ...answer, lines: [...answer.lines, line] } : answer;
+}
+
 const sentenceOf = (text: string): string => (/[.!?]$/.test(text.trim()) ? text.trim() : `${text.trim()}.`);
 
 /** A part picked on the 3D repair that the chat is about until it is cleared (results plan, slice 5; ADR-0159): its key, its words as the
@@ -1200,7 +1213,7 @@ export function repairAnswer(ask: RepairAsk, held: RepairHeld): RepairSaid {
       return said("plan", "A plan to approve", ["Nothing changes until you approve it."]);
     default:
       if (!held.report) return said("none", "The repair is being worked", ["Ask again once its answer is shown."]);
-      return withWorking(ask, resultAnswer(ask, held, held.report), held);
+      return withWorking(ask, withTypical(ask, resultAnswer(ask, held, held.report), held.report), held);
   }
 }
 

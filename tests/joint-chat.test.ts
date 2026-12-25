@@ -361,7 +361,7 @@ test("a bonded joint is known however it is said, and the part it names first do
   assert.deepEqual(routeStart(unnamed), { route: "set-up", kind: "joint" });
   assert.deepEqual(routeWorkspace(unnamed, { modelReads: true, plates: true }), { route: "workspace-open", target: "fea" });
   assert.equal(readJoint("A strap is bonded to a 2.5 mm skin over three steps. Bondline 0.2 mm."), "start", "a point in a number ends no sentence");
-  for (const not of ["pull a coupon with bonded tabs in 3 steps of 0.5 mm", "a doubler bonded onto the web. Adhesive 0.2 mm. Load it in two steps.",
+  for (const not of ["pull a coupon with bonded tabs in 3 steps of 0.5 mm", "a stiffener bonded onto the web. Adhesive 0.2 mm. Load it in two steps.",
     "a panel with stiffeners, loaded in four steps", "a bonded patch repair over three steps, adhesive 0.2 mm"]) assert.equal(readJoint(not), null, not);
   // the library names a design in the statement's first words; the joint's words come after, and it is still a joint
   const named = "A wing rib bonded to a boom along a stepped lap of three 10 mm steps, adhesive 0.2 mm, 150 N/mm.";
@@ -747,4 +747,13 @@ test("the middle of the bond is a place of its own, asked alone, with the ends, 
   assert.ok(middleToo("peak", both) && !middleToo("peak", "what is the largest shear stress?") && !middleToo("limit", both));
   const there = { kind: "answer" as const, heading: "0.4 MPa, at the middle of the bond (15 mm)", lines: ["By hand."], asks: "place" as const };
   assert.equal(withMiddle(jointAnswer("peak", EXAMPLE.report, both), there).lines[0], "0.4 MPa, at the middle of the bond (15 mm).");
+});
+
+test("a joint worked with the library's typical values says so in each answer, by the name its plan gave them (ADR-0240)", () => {
+  const report = structuredClone(EXAMPLE.report);
+  report.adhesives[0].name = "Film A (typical values)";
+  for (const asks of ["peak", "limit", "stations"] as const) {
+    assert.equal(jointAnswer(asks, report).lines.at(-1), "Worked with typical published values for Film A, not design values. The plan names their source.", asks);
+    assert.ok(!jointAnswer(asks, EXAMPLE.report).lines.some((l) => /typical/.test(l)), asks);
+  }
 });

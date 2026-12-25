@@ -774,6 +774,19 @@ function withDoubler(said: JointSaid, report: JointReport, question: string): Jo
 
 /** A question of the result answered from the engine's answer (`asks`), or the answer whole. */
 export function jointAnswer(asks: JointQuestion | undefined, report: JointReport | null, question = ""): JointSaid {
+  return withTypical(answered(asks, report, question), report);
+}
+
+/** An answer worked with the library's typical values says so, by the names the plan gave them (ADR-0240). */
+const TYPICAL = / \(typical values\)$/;
+function withTypical(said: JointSaid, report: JointReport | null): JointSaid {
+  if (!report || said.kind !== "answer" || said.lines.some((line) => line.startsWith("Worked with typical"))) return said;
+  const names = [...report.adhesives.map((a) => a.name), report.adherends.load_in, report.adherends.load_out]
+    .filter((name): name is string => !!name && TYPICAL.test(name)).map((name) => name.replace(TYPICAL, ""));
+  return names.length ? { ...said, lines: [...said.lines, `Worked with typical published values for ${[...new Set(names)].join(" and ")}, not design values. The plan names their source.`] } : said;
+}
+
+function answered(asks: JointQuestion | undefined, report: JointReport | null, question = ""): JointSaid {
   if (!report?.doubler) return lapAnswer(asks, report, question);
   return withDoubler(asks === "steps" ? { ...lapAnswer("forces", report, question), asks: "steps" } : lapAnswer(asks, report, question), report, question);
 }

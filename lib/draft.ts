@@ -51,6 +51,13 @@ export function draftOutcome(plan: Plan): DraftOutcome {
   return { show: "as-before" };
 }
 
+/** Where a sentence goes when no template drafts it (ADR-0163, ADR-0240): one that states sizes is read for the shape of its part ("part"), and any other is
+ * opened as before. A repair stated by its own words is opened as before too, sizes or not: that is the repair's page, which works it, where a part's
+ * agents hold no patch and would set up the coupon it was tested as. */
+export function withoutDraft(sentence: string, sizes: boolean): "part" | "as-before" {
+  return sizes && !readRepair(sentence) ? "part" : "as-before";
+}
+
 /** A question asked back is answered in the same box: the answer goes with the sentence it answers, as a plan's does (coupon-chat.tsx). */
 export const withAnswer = (sentence: string, answer: string): string => `${sentence.trim().replace(/[.\s]+$/, "")}. ${answer.trim()}`;
 

@@ -36,7 +36,14 @@ the sentence gives none. The load the bond passes into the doubler when the adhe
 the most the bond can pass before it fails is part of the one that asks failure. Where two plates meet end to end under a strap, or the one under it has a hole
 or a crack right through, its load all goes over: that is a lap, and doubler is not stated.
 The joint is null where none is stated yet: the sentence then states one of its own (whole is true), and every
-value it needs and the sentence leaves out is asked for in the one question, all of them named, none taken from an example or from what is usual. Plan only what the sentence asks, in its
+value it needs and the sentence leaves out is asked for in the one question, all of them named, none taken from an example or from what is usual.
+Typical or published values are taken only when the sentence asks for them, and then the view lists under typical the library's adhesives and plies that have
+them. State each one the sentence leaves out by its record: adhesives.<n>.library for an adhesive's, adherends.load_in.library or adherends.load_out.library for an adherend's
+ply beside its layup, with the record's id from that list and no unit; the values the sentence does write go under their own paths beside it, and win. Where the
+sentence names the product, take that product's record. Where it names only a kind, take a record of that kind: a film adhesive for a film or where no kind is
+said, a paste for a paste, and a ply of the family and the form it names. Where it names a product the list does not hold, take none in its place: say in the
+question that the library holds no published values for that product, and ask for them. Never write a typical number yourself, and none for a value the
+records do not hold. Plan only what the sentence asks, in its
 order: a sentence that states the joint or any part of it in values is one describe step, first, its values each under its path,
 and only the values the sentence writes; whole is true when the sentence states a joint of its own rather than a change to the
 joint as it stands, and then nothing of the joint as it stands is kept. Then one answer for each question it asks about the
@@ -51,7 +58,7 @@ An adherend given by its plies, a layup and its ply's moduli, is stated by them 
 layup copied as written, the ply's thickness, E1, E2, G12 and nu12, and the ply's strengths where the sentence writes them. Its angles are
 from the load. Which ply fails first, in which way and at what load asks breaks. A ply strength the sentence leaves out is not asked for; a
 modulus of the ply or its thickness it leaves out is. A ply material it only names, with no values, is not stated: ask for the ply's values,
-in one question and nothing after it. Which side the plies end at from step to step is stated only where the sentence says it.
+in one question and nothing after it, unless the sentence asks for typical values. Which side the plies end at from step to step is stated only where the sentence says it.
 A joint may be pulled or pushed along its length, sheared in its plane, or both at once: a load called in-plane shear, Nxy or a shear flow
 is the shear load, and a tension, a compression or Nx is the load along the joint. A question of the two together, of either one's limit
 in a sentence that works both, or of the limit of one while the other is held, is one answer that asks combined, for all its cases; each load

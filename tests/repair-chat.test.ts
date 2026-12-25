@@ -641,3 +641,11 @@ test("whether the adhesive stays elastic is judged at the load the question name
     ["is it still elastic at 2 kN?", "The adhesive reaches its elastic limit at 237.1 N/mm by hand"]] as const) assert.equal(say(text).heading, said, text);
   assert.equal(say("does it hold at three times the load?").lines[0], "By hand, the adhesive is past its elastic limit at 300 N/mm: it reaches that limit at 237.1 N/mm.");
 });
+
+test("an answer worked with the library's typical values names them, their source and page, and says they are not for design (ADR-0240)", () => {
+  const from_library = [{ of: "the adhesive", name: "Film A", citation: "A public report, 2002", page: 14, conditions: "Room temperature, dry", values: [{ is: "shear modulus", value: 0.12, unit: "Msi" }] }];
+  const held: RepairHeld = { ...HAND, report: { ...ANSWER.report, from_library } }, line = "Worked with typical published values, not design values: Film A for the adhesive, shear modulus 0.12 Msi (A public report, 2002, p. 14).";
+  assert.equal(say("What is the largest shear stress?", held).lines.at(-1), line);
+  assert.ok(!say("What is the largest shear stress?").lines.some((l) => /typical/i.test(l)));
+  assert.deepEqual(bannedIn(line), []);
+});

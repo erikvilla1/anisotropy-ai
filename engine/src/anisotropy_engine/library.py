@@ -268,6 +268,57 @@ def partial_strengths(material_id: str, dataset_id: str | None = None) -> tuple[
     return held, near
 
 
+_ADHESIVE_FAMILY = "Structural adhesive"
+# An adhesive's strength is its ultimate shear stress where the source gives one, else the apparent one of a lap test (ADR-0230).
+_ADHESIVE_KEYS = {"shear_modulus": ("G-adhesive",), "shear_strength": ("tau-ultimate", "tau-apparent"), "thickness": ("bondline",)}
+
+
+@dataclass(frozen=True)
+class LibraryAdhesive:
+    """A structural adhesive of the library (ADR-0230, ADR-0240): the values a bond is worked with, each with its citation. They are what a published
+    test reported, typical and never a design value; a value its source does not give is not here."""
+
+    material_id: str
+    name: str
+    form: str  # "Film adhesive" or "Paste adhesive"
+    dataset_id: str
+    citation: str
+    conditions: str
+    values: tuple[CitedValue, ...]
+
+    def value(self, role: str) -> CitedValue | None:
+        return next((item for item in self.values if item.role == role), None)
+
+
+def library_adhesive(material_id: str, dataset_id: str | None = None) -> LibraryAdhesive:
+    """An adhesive of the library at its record's condition: shear modulus, shear strength and the tested bond line, in SI, as far as its source gives them."""
+    d = find_dataset(material_id, dataset_id)
+    if d.get("family") != _ADHESIVE_FAMILY:
+        raise ValueError(f"{material_id!r} is not an adhesive in the library (its family is {d.get('family')!r})")
+    props = {p["key"]: p for p in d["properties"]}
+    found = {role: _first(props, keys) for role, keys in _ADHESIVE_KEYS.items()}
+    values = tuple(_cite(role, prop, d, {"m", "mm", "in"} if role == "thickness" else _MODULUS_UNITS) for role, prop in found.items() if prop is not None)
+    return LibraryAdhesive(material_id=d["materialId"], name=d["name"], form=d["architecture"], dataset_id=d["datasetId"], citation=cited(d["source"]),
+                           conditions=d["conditions"], values=values)
+
+
+def cited(source: dict) -> str:
+    """A source as an answer names it: who wrote it, its title, its number and its year."""
+    return ", ".join(part for part in (source.get("authors"), source["title"], source["revision"], source["date"] and source["date"][:4]) if part)
+
+
+def list_adhesives() -> list[dict]:
+    """The library's structural adhesives by id and name, film or paste, each once: what may be chosen where typical values are asked for."""
+    return [{"id": d["materialId"], "name": d["name"], "form": d["architecture"]} for d in load_library()["datasets"]
+            if d["primary"] and d.get("family") == _ADHESIVE_FAMILY]
+
+
+def list_plies() -> list[dict]:
+    """The library's plies that can be worked with, by id and name, with their family and how their fibres run."""
+    return [{"id": d["materialId"], "name": d["name"], "family": d["family"], "fibres": d["architecture"]} for d in load_library()["datasets"]
+            if d["primary"] and d["elasticInputs"]]
+
+
 _CORE_FAMILY = "Sandwich cores"
 _CORE_KEYS = {"modulus": ("compression-modulus-nominal",), "shear_modulus": ("shear-modulus-nominal",),
               "shear_strength": ("shear-strength-nominal",), "density": ("density",)}

@@ -54,7 +54,11 @@ stage and ask one short question, ending with a question mark; otherwise the que
 only, the first the work cannot go on without, and offer no other work the sentence did not ask for: when
 nothing on offer does what it asks, say so in the question and ask what to do on the model instead. Asked to order material, the
 question is "Ordering is not something the agents here do: what would you like done on the part?", never one that
-puts a report or a check in its place.
+puts a report or a check in its place. Parts joined by bolts, rivets or other fasteners, one bond line worked by itself
+and a patch or scarf repair each have a page of their own in this workspace: the bolted joint page, the bonded joint page
+and the patch repair page. When the sentence is one of these and no agent on offer can hold it, name that page in the
+question and never say that the workspace cannot work it: "Fastened plates are worked on the bolted joint page: open it
+there, or what would you like done on this part?"
 
 When you are shown a list of yours that was refused and the reasons, give the list again with each reason
 put right.
