@@ -14,9 +14,9 @@ export type RowSource = "said" | "file" | "agent" | "rule";
 export const SOURCE_WORDS: Record<RowSource, string> = { said: "you said", file: "from the file", agent: "agent", rule: "our rule" };
 
 /** The groups, in the order a model is built and read: solver-neutral, the same for every kind of problem. */
-export const TREE_GROUPS = ["geometry", "design", "materials", "layups", "connections", "supports", "loads", "reads", "analysis", "mesh", "record"] as const;
+export const TREE_GROUPS = ["geometry", "design", "damage", "materials", "layups", "connections", "supports", "loads", "reads", "analysis", "mesh", "record"] as const;
 export type TreeGroupId = (typeof TREE_GROUPS)[number];
-export const GROUP_TITLES: Record<TreeGroupId, string> = { geometry: "Geometry", design: "Design", materials: "Materials", layups: "Layups", connections: "Connections",
+export const GROUP_TITLES: Record<TreeGroupId, string> = { geometry: "Geometry", design: "Design", damage: "Damage", materials: "Materials", layups: "Layups", connections: "Connections",
   supports: "Supports",
   loads: "Loads", reads: "Points read", analysis: "Analysis", mesh: "Mesh", record: "Record" };
 
@@ -117,6 +117,8 @@ export type PartModel = {
   sources: Sources; proposals: readonly Plan[];
   /** the library design the part is (ADR-0215), with its named sizes as this part has them; `proposed` while nobody accepted it */
   design?: TreeDesign | null;
+  /** damage stated on a wall and the patch solved for it (ADR-0237), and the damage a plan still waiting proposes */
+  damage?: readonly TreeRow[];
 };
 /** A library design on a model, as the tree lists it: its name, each named size with what it is and whether the file's shape gave
  * its value, and whether it still waits for the engineer's word. */
@@ -226,7 +228,7 @@ export function partTree(model: PartModel): OneTree {
   const ruled = !stated && Boolean(check?.criterion);
   const found: Record<TreeGroupId, TreeRow[]> = {
     geometry: map.walls.map((w) => ({ id: w.id, numbered: true, label: w.name ?? "", value: capital(w.role.is), detail: null, source: shape, quote: null, proposed: false })),
-    design: designRows(model.design, sources),
+    design: designRows(model.design, sources), damage: [...(model.damage ?? [])],
     materials: rows.materials.map((m) => ({ id: m.id, numbered: true, label: m.name, value: m.constants, detail: null, ...from(m.id) })),
     layups: rows.regions.map((r) => ({ id: r.id, numbered: true, label: r.walls, value: r.layup, detail: r.detail, ...from(r.id) })),
     connections: bondRows(setup).map((b) => ({ ...b, ...from(b.id) })),

@@ -11,7 +11,7 @@ const place = (at: readonly number[] | undefined | null): Place | null => (at &&
 
 /** Where a load with no point of its own is labelled: the middle point of the first edge it is on as it is drawn, or the drawn corner of its
  * wall nearest the wall's middle. A place for the words only: the load is on the whole of it. */
-export function loadPlace(load: PartLoad, drawing: PartDrawing): Place | null {
+export function loadPlace(load: PartLoad | Pick<PartLoad, "on" | "wall">, drawing: PartDrawing): Place | null {
   const on = load.on?.[0], edge = on && typeof on === "object" ? drawing.edges.filter((e) => e.wall === on.wall && e.edge === on.edge) : [];
   const flat = edge.length ? edge.reduce((long, e) => (e.points.length > long.length ? e.points : long), edge[0].points) : null;
   if (flat && flat.length >= 6) {
@@ -44,6 +44,27 @@ export function partMarks(result: PartResult | null, setup: PartSetup | null, dr
     if (!at) continue;
     held.push(at);
     labels.push({ id: `held ${s.id}`, at, head: `${s.id}: ${s.holds.toLowerCase()}`, note: s.force_N?.length === 3 ? `carries ${shown(size(s.force_N), 4)} N` : undefined, tone: "held", testId: "part-label-held" });
+  }
+  return { labels, arrows, held, picked: null };
+}
+
+/** The setup's own loads and supports over a damaged part (ADR-0237), which has no solve's result of its own: each load where it is on the
+ * part, its size the one the model is drawn at (`sizes`, by the load's id), and each support by what it holds. */
+export function setupMarks(setup: PartSetup | null, drawing: PartDrawing, sizes: ReadonlyMap<string, string>, own: { mark: Spot | null }, shows: { loads: boolean; supports: boolean }): ModelMarksDrawn {
+  const labels: ModelLabel[] = [], arrows: ModelMarksDrawn["arrows"] = [], held: Place[] = [];
+  if (own.mark) labels.push({ id: "mark", at: own.mark.at, head: own.mark.words, lead: true, tone: "peak", testId: "part-field-mark" });
+  if (shows.loads) for (const load of setup?.loads ?? []) {
+    const at = place(load.at_mm) ?? loadPlace(load, drawing), said = sizes.get(load.id);
+    if (!at || !said) continue;
+    const force = load.is === "pressure" ? null : place(load.force_N);
+    if (force && size(force) > 0) arrows.push({ at, way: force });
+    labels.push({ id: `load ${load.id}`, at, head: `${load.id}: ${said}`, tone: "load", testId: "part-label-load" });
+  }
+  if (shows.supports) for (const s of setup?.supports ?? []) {
+    const at = loadPlace({ on: s.on } as Pick<PartLoad, "on" | "wall">, drawing);
+    if (!at) continue;
+    held.push(at);
+    labels.push({ id: `held ${s.id}`, at, head: `${s.id}: ${s.holds.toLowerCase()}`, tone: "held", testId: "part-label-held" });
   }
   return { labels, arrows, held, picked: null };
 }

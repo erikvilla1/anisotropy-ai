@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowUp, MessagesSquare } from "lucide-react";
 import { MAX_MESSAGE, approvePartPlan, askPartPlan, assistantInfo, noPlanner, partReferences, readPartPlan, reportPartPlanStep, StudioError, type Plan, type ReferenceSection } from "@/lib/studio-api";
+import { damageSaidIn, readDamageAsk } from "@/lib/part-damage";
 import { approvedOnward, currentStage, drawPartStage, modelToName, movesOn, noStages, partRequests, statesShape, type AgentRequest, type OpenedPage } from "@/lib/agent-requests";
 import { newKindFlow, type KindFlow } from "@/lib/plan-kinds";
 import { couponHandoff, partReferenceAnswer, readPartAsk } from "@/lib/part-chat";
@@ -57,7 +58,7 @@ const couponReads = (text: string): boolean => applyMessage({ ...blankForm(), da
  * from our reference pages instead, as the wing's chat answers its own (`readPartAsk`, ADR-0127 amendment 1). It computes nothing:
  * every number it shows is the result's. */
 export function PartChat() {
-  const { apiBaseUrl, map, shape, file, setup, kept_as, adopt, propose, startSolve, startDesign, startRepair, open: openFile, modelDesign, redraw, fitBondGap, libraryDesign, takeDesign, notCarried, leaveDesign } = usePart();
+  const { apiBaseUrl, map, shape, file, setup, kept_as, adopt, propose, startSolve, startDesign, startRepair, startDamage, damaged, open: openFile, modelDesign, redraw, fitBondGap, libraryDesign, takeDesign, notCarried, leaveDesign } = usePart();
   const router = useRouter();
   const [entries, setEntries] = useState<Entry[]>([]);
   const [input, setInput] = useState("");
@@ -101,8 +102,8 @@ export function PartChat() {
   }, [openFile]);
   // the request whose shape stage was just drawn: its conversation is kept as the drawn part's map arrives, and it goes on from there
   const drawnFor = useRef<{ id: number; request: AgentRequest } | null>(null);
-  const live = useRef({ entries, map, setup, kept_as, modelDesign, file });
-  live.current = { entries, map, setup, kept_as, modelDesign, file };
+  const live = useRef({ entries, map, setup, kept_as, modelDesign, file, damaged });
+  live.current = { entries, map, setup, kept_as, modelDesign, file, damaged };
   const nextId = () => { next.current += 1; return next.current; };
   /** A plan's flow changed on its entry: the plan's own entry, or (with `stage`) the plan of that stage of a request's entry. */
   const updateFlow = useCallback((id: number, change: (flow: KindFlow) => KindFlow, stage?: number) =>
@@ -113,8 +114,10 @@ export function PartChat() {
     })), []);
   const updateFlowAt = updateFlow;
   /** what the page holds of the part now, as it goes with every call of a request */
-  // (with the library design the model names, when it names one: its sizes can then be changed by a sentence, ADR-0215)
-  const held = () => (live.current.map ? { part_map: live.current.map, setup: live.current.setup, ...(live.current.modelDesign ? { design: live.current.modelDesign } : {}) } : {});
+  // (with the library design the model names, when it names one: its sizes can then be changed by a sentence, ADR-0215; and with the
+  // damage it was last worked with, which a sentence such as "use 8 steps" then changes, ADR-0237)
+  const held = () => (live.current.map ? { part_map: live.current.map, setup: live.current.setup, ...(live.current.modelDesign ? { design: live.current.modelDesign } : {}),
+    ...(live.current.damaged ? { damaged: live.current.damaged } : {}) } : {});
   /** what goes with a step of that request: what the page holds, and once, the kept model a part drawn for it became */
   const heldFor = (request: AgentRequest) => {
     const model = modelToName(request, live.current.kept_as, !!live.current.map);
@@ -222,7 +225,7 @@ export function PartChat() {
     if (!part) { setPlanning(false); noPart(); return; }
     let plan: Plan;
     try {
-      plan = await askPartPlan(apiBaseUrl, ask, part, live.current.setup);
+      plan = await askPartPlan(apiBaseUrl, ask, part, live.current.setup, live.current.damaged);
     } catch (error) {
       setPlanning(false);
       setEntries((list) => [...list, { id: nextId(), role: "problem", title: "No plan right now",
@@ -239,8 +242,8 @@ export function PartChat() {
   }
 
   /** The plan approved with the map and the setup the page holds: the server makes the changes and checks the setup they leave; the
-   * page takes that setup and, when the plan solves, designs the layup or repairs a wall and its check passed, starts the solve, the
-   * design or the repair with the file it holds (ADR-0172 amendments 2 and 3). A part or a setup changed since the plan (409) changes nothing. */
+   * page takes that setup and, when the plan solves, designs the layup, repairs a wall or works damage and its check passed, starts the
+   * solve, the design, the repair or the damaged part with the file it holds (ADR-0172 amendments 2 and 3, ADR-0237). A part or a setup changed since the plan (409) changes nothing. */
   async function approve(id: number, stageN?: number) {
     const entry = live.current.entries.find((e) => e.id === id);
     const part = live.current.map;
@@ -321,6 +324,23 @@ export function PartChat() {
         updateFlow(id, (f) => ({ ...f, repair: job }));
       } catch (error) {
         updateFlow(id, (f) => ({ ...f, repairProblem: error instanceof StudioError ? error.message : "The repair could not be started. Try again." }));
+      }
+      return;
+    }
+    // damage on the part, in place of a solve (ADR-0237): the damage as drawn and approved, sent as the server wrote it
+    const damageStep = approved.plan.steps.find((s) => s.tool === "damage");
+    if (damageStep) {
+      if (damageStep.state !== "planned") return;
+      try {
+        const asked = readDamageAsk(damageStep.damage);
+        if (!asked) throw new StudioError("The plan does not say where the damage is. Plan it again.");
+        const before = live.current.entries.flatMap((e) => (e.id === id && stageN === undefined ? []
+          : (e.role === "plan" ? [e.flow] : e.role === "request" ? Object.entries(e.flows).filter(([n]) => e.id !== id || Number(n) !== stageN).map(([, f]) => f) : []))
+          .filter((f) => f.stage === "approved").map((f) => f.plan));
+        const job = await startDamage(approved.setup, asked, damageSaidIn([...before, { ...approved.plan, ask: `${entry?.role === "request" ? entry.request.ask : ""} ${plan.ask}` }]));
+        updateFlow(id, (f) => ({ ...f, damage: job }));
+      } catch (error) {
+        updateFlow(id, (f) => ({ ...f, damageProblem: error instanceof StudioError ? error.message : "The damaged part could not be started. Try again." }));
       }
       return;
     }

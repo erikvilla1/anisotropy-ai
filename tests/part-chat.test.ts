@@ -30,6 +30,16 @@ test("a question of rules or theory is answered from our pages; a change, a run 
     "how much can I press the end before it buckles", "what are its buckling factors?"]) {
     assert.deepEqual(readPartAsk(asked), { route: "plan" }, asked);
   }
+  // damage on this part by its size, and the load this part carries, are planned though they say impact or delamination (ADR-0237)
+  for (const asked of ["An impact damaged a round area 30 mm across, 5 plies deep from the top, at x = 160 mm, y = 120 mm. How much pressure can it still carry, and what step patch would you suggest?",
+    "there is a 3.5 in hole right through the middle", "a 20 mm delamination under the third ply near the left end", "how much load can it still carry with the damage?",
+    "what load can the panel take with a step patch?", "the impact went 4 plies deep, 25 mm wide, what is the residual strength"]) {
+    assert.deepEqual(readPartAsk(asked), { route: "plan" }, asked);
+  }
+  for (const asked of ["does the check include impact damage?", "does the check include a 30 mm delamination between plies", "why does impact damage lower the strength",
+    "what is a step patch", "is delamination modelled", "what does it mean that a 20 mm hole is modelled as an ellipse"]) {
+    assert.deepEqual(readPartAsk(asked), { route: "part-reference" }, asked);
+  }
   // a message that answers the plan's question back is planned again with it, whatever it says
   assert.deepEqual(readPartAsk("why does it matter which end is the root?", true), { route: "plan" });
 });
