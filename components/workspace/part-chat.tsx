@@ -543,7 +543,7 @@ export function PartChat() {
             <div className="chat-assistant" data-testid="part-read">
               <span className="message-avatar" aria-hidden="true"><MessagesSquare size={15} /></span>
               <div>
-                <h4>{capital(map.kind.is)}, {map.walls.length} walls</h4>
+                <h4>{capital(map.kind.is)}, {map.walls.length} {map.walls.length === 1 ? "wall" : "walls"}</h4>
                 <p>{capital(map.kind.says)}.</p>
                 {libraryDesign ? (
                   // the library design the file was matched to (ADR-0215), said where the engineer talks as the tree shows it: a

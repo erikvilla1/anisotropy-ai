@@ -348,7 +348,7 @@ export function PartStage() {
           </section>
         ) : (
           <section className="cv-answer-short part-answer" data-testid="part-card-answer" data-state="waiting">
-            <p className="cv-answer-note" data-testid="part-walls">{map.walls.length} walls: {roles.join(", ")}.</p>
+            <p className="cv-answer-note" data-testid="part-walls">{map.walls.length} {map.walls.length === 1 ? "wall" : "walls"}: {roles.join(", ")}.</p>
             <p className="cv-answer-note">Tell the assistant what to do with it: the layup, the supports, the loads, then solve.</p>
           </section>
         )}
