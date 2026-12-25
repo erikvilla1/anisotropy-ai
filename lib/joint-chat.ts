@@ -970,8 +970,9 @@ function lapAnswer(asks: JointQuestion | undefined, report: JointReport | null, 
 export const JOINT_OPENED: JointSaid = { kind: "opened", heading: "Bonded joint", lines: ["Say what to change in the joint shown here, or ask about it."] };
 
 /** What the chat says to a message it cannot read here: where a model reads, a sentence is planned; with none, the tree is where the
- * joint changes. */
-export function jointHelp(): JointSaid {
+ * joint changes. `refused`: a model reads here and could not be asked just now, which is no fault of the message (ADR-0238 amendment 4). */
+export function jointHelp(refused = false): JointSaid {
+  if (refused) return { kind: "help", heading: "Sentences can't be read here right now", lines: ["Nothing was worked. Try again later."] };
   return { kind: "help", heading: "Not a question I can read here",
     lines: ["Change the joint in the model tree at left: it is worked again on every change.",
       "Ask “where is the shear stress highest?”, “what is the shear stress at the middle of step 2?” or “how much load does each step pass?”"] };

@@ -129,6 +129,7 @@ A bond that breaks before an adherend: what the adherend would take:
 - **The free-body diagram** of a short length of the bond stands with a joint in letters, in the statement's own letters: the load at each end of each part and the adhesive's shear between them.
 - **The adherends' own shear** gives its parameter for each step, and the ratio over a range of bondlines is drawn with both shares in use, a third and a quarter of each thickness.
 - **The same joints asked for two things** are one card, and what a formula, a drawing or a set of joints holds is not named as left out.
+- **A model that cannot be asked** just now, as over a spend limit, is said to be so. Before, the page said that the message was not a question it could read.
 - **An adhesive with no plastic strain stated** reads "where the adhesive is brittle, the joint fails there", with the load, in place of "no expected failure load".
 
 **Evidence.** `engine/tests/test_joint_design.py`, `api/tests/test_joint_planner.py`, `tests/joint-design.test.ts`, `tests/joint-cases.test.ts` and `tests/work-intent.test.ts`, with values made up for them. The plans the real model had written stand under these rules with nothing falsely named as missing. Three questions of our own were added to the bank and planned by hand through these rules. The real model has not been asked them yet.

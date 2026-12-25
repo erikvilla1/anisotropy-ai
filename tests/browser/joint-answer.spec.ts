@@ -461,6 +461,16 @@ test("a joint of three steps shows the equations its loads come from, and the lo
   expect(errors).toEqual([]);
 });
 
+test("a joint told while the model cannot be asked is not called unreadable (ADR-0238 amendment 4)", async ({ page }) => {
+  await play(page, [TALK.stated]);
+  await page.route(/\/v1\/workspace\/joint-plans$/, (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ...TALK.stated.plan, state: "unavailable", steps: [] }) }));
+  await open(page);
+  await say(page, TALK.stated.plan.ask);
+  const chat = page.getByTestId("joint-chat");
+  await expect(chat).toContainText("Sentences can't be read here right now");
+  await expect(chat).not.toContainText("Not a question I can read here");
+});
+
 test("a patch asked to be designed is answered with its plies, steps and size, and what would raise a joint's load with each input tried (ADR-0238 amendment 4)", async ({ page }) => {
   const errors: string[] = [], made = JSON.parse(readFileSync("tests/fixtures/planner/joint-design.json", "utf-8"));
   page.on("pageerror", pageErrors(errors));
