@@ -4,6 +4,7 @@ description states and lacks."""
 
 import math
 
+import numpy as np
 import pytest
 
 from anisotropy_engine.bolted import (Bolted, MissingValues, bolted_missing, bolted_path, bolted_report, bolted_words, compare_bolted, describe_bolted, huth_stiffness,
@@ -276,7 +277,8 @@ def test_a_description_is_worked_out_here():
     assert longer["rows"] == [{"spacing": pytest.approx(25.4)}] * 4 + [{}]
     inches = describe_bolted(table, [stated("units", "US")])
     assert answer(inches)["rows"][0]["share"] == pytest.approx(answer(table)["rows"][0]["share"]) and inches["bolt"]["diameter"] == pytest.approx(0.25)
-    assert "applied" not in describe_bolted(table, [stated("applied.load", 0)])
+    assert describe_bolted(table, [stated("applied.load", 0)])["applied"] == {"on": "half"}  # the load is off; the next one is counted as this was
+    assert "applied" not in describe_bolted(four_rows(), [stated("applied.load", 0)])
     assert describe_bolted(table, [stated("shear", "single")], whole=True) == {"units": "mm-MPa", "shear": "single"}
 
 
@@ -318,3 +320,57 @@ def test_values_of_one_input_are_compared():
     assert "refused" in pitches["rows"][0] and pitches["rows"][1]["rules_missed"] and "failure" in pitches["rows"][2]
     with pytest.raises(ValueError, match="2 to 12"):
         compare_bolted(patch(), "rows.count", [1])
+
+
+# --------------------------------------------------------------------------------- the matrix, and loads counted on half (amendment 1)
+
+@pytest.mark.parametrize("held", ["last_outer", "first_inner"])
+def test_the_stiffness_matrix_gives_the_movements_and_the_bolt_loads(held):
+    table = four_rows(members={"inner": {"thickness": 6.0, "modulus": 70000.0}, "outer": {"thickness": 2.0, "modulus": 110000.0}}, stiffness={"held": held})
+    report = answer(table)
+    matrix = report["matrix"]
+    places = [(point["member"], point["row"]) for point in matrix["points"]]
+    assert len(places) == 7 and (("inner", 1) if held == "first_inner" else ("outer", 4)) not in places
+    rows = np.array(matrix["rows"])
+    assert rows == pytest.approx(rows.T) and rows.shape == (7, 7)
+    # each diagonal is the springs that meet at the point: the bolt, and the plate on either side of it
+    bolt, inner, outer = matrix["bolt"], matrix["inner"], matrix["outer"]
+    assert rows[places.index(("inner", 2)), places.index(("inner", 2))] == pytest.approx(bolt[1] + inner[0] + inner[1])
+    assert rows[places.index(("outer", 1)), places.index(("outer", 1))] == pytest.approx(bolt[0] + outer[0])
+    assert inner[0] == pytest.approx(70000 * 6 * 40 / 32) and outer[0] == pytest.approx(110000 * 2 * 2 * 40 / 32)
+    # the matrix times the movements is the load on the one point it comes in at or leaves by, and nothing on the others
+    forces = rows @ np.array(matrix["movement"])
+    pulled = places.index(("outer", 4) if held == "first_inner" else ("inner", 1))
+    assert forces[pulled] == pytest.approx(250 * 40) == pytest.approx(matrix["force"]) and np.delete(forces, pulled) == pytest.approx(np.zeros(6), abs=1e-6)
+    moved = dict(zip(places, matrix["movement"])) | {("inner", 1) if held == "first_inner" else ("outer", 4): 0.0}
+    for row in report["rows"]:
+        slip = abs(moved[("inner", row["row"])] - moved[("outer", row["row"])])
+        assert slip * bolt[row["row"] - 1] == pytest.approx(row["bolt_load"])
+
+
+def test_loads_counted_on_half_are_answered_on_half_by_the_half_joint_method():
+    whole = answer(four_rows(stiffness={"method": "half_joint"}, bolt={"diameter": 8.0, "modulus": 200000.0, "shear_strength": 600.0}))
+    half = answer(four_rows(applied={"load": 250.0, "on": "half"}, bolt={"diameter": 8.0, "modulus": 200000.0, "shear_strength": 600.0}))
+    assert half["half"] and half["stiffness"]["method"] == "half_joint" and "half" not in whole
+    assert [row["bolt_load"] for row in half["rows"]] == pytest.approx([row["bolt_load"] / 2 for row in whole["rows"]])
+    assert half["at"]["load"] == pytest.approx(125) and half["stiffness"]["bolt"] == pytest.approx(whole["stiffness"]["bolt"] / 2)
+    assert half["failure"]["load"] == pytest.approx(whole["failure"]["load"] / 2) and half["failure"]["on_whole"] == pytest.approx(whole["failure"]["load"])
+    assert half["failure"]["margin"] == pytest.approx(whole["failure"]["margin"])
+    assert half["matrix"]["movement"] == pytest.approx(whole["matrix"]["movement"]) and half["matrix"]["force"] == pytest.approx(whole["matrix"]["force"] / 2)
+    assert [row["inner"]["bearing"] for row in half["rows"]] == pytest.approx([row["inner"]["bearing"] for row in whole["rows"]])
+    with pytest.raises(ValueError, match="two halves"):
+        answer(one_row(applied={"on": "half"}))
+    table = describe_bolted(four_rows(), [stated("applied.load", 100, "N/mm"), stated("applied.on", "half")])
+    assert table["applied"] == {"load": 200.0, "on": "half"} and describe_bolted(table, [stated("applied.load", 60)])["applied"] == {"load": 120.0, "on": "half"}
+    assert describe_bolted(table, [stated("shear", "single")])["applied"] == {"load": 200.0}
+
+
+def test_a_metal_with_no_bearing_strength_bears_at_its_tension_strength_and_says_so():
+    table = one_row()
+    del table["members"]["outer"]["bearing_strength"]
+    assert ("bearing", "outer") not in {(check["mode"], check["member"]) for check in answer(table)["checks"]}, "nothing is taken for a plate of no stated material"
+    table["members"]["outer"]["material"] = "metal"
+    report = answer(table)
+    bearing = next(check for check in report["checks"] if (check["mode"], check["member"]) == ("bearing", "outer"))
+    assert bearing["load"] == pytest.approx(500 * 8 * 3 / 40) and report["bearing_taken"] == ["the plate the load leaves through"] and report["asks"] == []
+    assert any("on the safe side" in line and "bearing" in line for line in report["assumptions"])

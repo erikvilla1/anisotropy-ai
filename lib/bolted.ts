@@ -1,17 +1,20 @@
 /** A bolted joint's or patch's answer in words, rows and bars (ADR-0236), from the engine's report. Every number is stated by the engineer
  * or answered by the engine (ADR-0001); this file words, orders and picks, and computes nothing else. Pure, so `tests/bolted.test.ts` holds it. */
 import { cap, listed, withUnit, type CompareView } from "./compare-view";
+import type { Improved } from "./improve";
 import { shown, unitText } from "./repair";
 
 export type BoltedSide = "inner" | "outer";
 export type BoltedTable = { units?: string } & Record<string, unknown>;
 export type BoltedCheck = { mode: "bolt_shear" | "bearing" | "net_section" | "shear_out"; member: BoltedSide | null; row: number; words: string; load: number; strength: number;
-  force?: number; on_half?: number; concentration?: number; stress?: number; margin?: number };
+  force?: number; on_half?: number; on_whole?: number; concentration?: number; stress?: number; margin?: number };
 export type BoltedPlate = { load: number; bearing?: number; average?: number; concentration?: number; peak?: number };
 export type BoltedRow = { row: number; bolts: number; share: number; bolt_load?: number; inner?: BoltedPlate; outer?: BoltedPlate };
 export type BoltedRule = { rule: string; words: string; value: number | null; limit: string; meets: boolean | null; source: string };
 export type BoltedDrawing = { inner_thickness: number; outer_thickness: number; bolt: number; hole: number; rows: number[]; strip: number; across: number[]; pitch: number | null; end: number | null;
   covers: number | null };
+/** The joint as springs and bars: its stiffness matrix on the points free to move, with `held` left out, and how far each moves. */
+export type BoltedMatrix = { held: "last_outer" | "first_inner"; half: boolean; points: { member: BoltedSide; row: number }[]; rows: number[][]; force?: number; movement?: number[] };
 export type BoltedReport = {
   kind: "joint" | "patch"; shear: "single" | "double"; names: Record<BoltedSide, string>;
   units: { length: string; stress: string; load: string; force: string };
@@ -19,6 +22,11 @@ export type BoltedReport = {
   failure: BoltedCheck | null; checks: BoltedCheck[]; not_checked: string[]; asks: string[];
   at: { load: number; what: "applied" | "failure"; force?: number } | null;
   rows: BoltedRow[]; rules: BoltedRule[]; assumptions: string[]; spread?: number;
+  /** every load above is on half of a joint in double shear, as the engineer counts them (amendment 1) */
+  half?: boolean;
+  /** the plates whose bearing strength nobody stated, taken as the metal's strength in tension */
+  bearing_taken?: string[];
+  matrix?: BoltedMatrix;
   stiffness?: { method: string; bolt: number; words: string; inner: number[]; outer: number[] };
   movement?: Record<BoltedSide, number[]>;
   other?: { method: string; words: string; bolt: number; shares: number[]; bolt_loads?: number[]; failure?: { load: number; words: string } | null };
@@ -26,7 +34,13 @@ export type BoltedReport = {
   drawing: BoltedDrawing;
 };
 export type BoltedComparedRow = { value: number | string; refused?: string; failure?: BoltedCheck | null; shares?: number[]; highest_bolt?: number; rules_missed?: string[] };
-export type BoltedCompared = { path: string; unit?: string | null; rows?: BoltedComparedRow[]; refused?: string };
+export type BoltedCompared = { kind?: undefined; path: string; unit?: string | null; rows?: BoltedComparedRow[]; refused?: string };
+/** A layout worked out by the design rules (amendment 1): the one chosen, the best of each material and thickness on offer, and what it was held to. */
+export type BoltedDesignLine = { name: string; thickness: number; rows: number; across: number; bolts: number; length: number; load: number; diameter: number; first: string; chosen: boolean };
+export type BoltedDesign = { kind: "design"; refused?: string; chosen: BoltedDesignLine; options: BoltedDesignLine[]; worked: number; need: { load: number; met: boolean; any: boolean } | null; aim: "strongest" | "lightest";
+  taken: string[]; longest: number | null; width: number; row_more: number | null; layout: { words: string; value: number; limit: string }[] };
+/** What a plan's steps worked beside the answer. */
+export type BoltedWorkedOut = BoltedCompared | BoltedDesign | Improved;
 export type BoltedAsks = "failure" | "modes" | "bolts" | "stress" | "rules" | "movement" | "outside" | "whole";
 const ASKS: readonly string[] = ["failure", "modes", "bolts", "stress", "rules", "movement", "outside", "whole"];
 export const asksOf = (value: unknown): BoltedAsks => (ASKS.includes(String(value)) ? value as BoltedAsks : "whole");
@@ -56,6 +70,7 @@ export function mostLoaded(report: BoltedReport, shares = report.rows.map((r) =>
 const rowWords = (rows: number[]): string => (rows.length > 1 ? `Rows ${listed(rows.map(String))}` : `Row ${rows[0]}`);
 const several = (report: BoltedReport): boolean => report.rows.length > 1;
 const atRow = (check: BoltedCheck, report: BoltedReport): string => (several(report) && check.mode !== "bolt_shear" ? `, at row ${check.row}` : several(report) ? `, in row ${check.row}` : "");
+const onHalf = (report: BoltedReport): string => (report.half ? " on half of the joint" : "");
 const strengthsLeft = (report: BoltedReport): string[] => (report.asks.length ? [`Not checked: ${listed(report.not_checked)}. That needs ${listed(report.asks)}.`] : []);
 export const PATCH_NOT_TESTED = "This is not checked against a published test of a bolted patch, so test it before you rely on it.";
 
@@ -63,7 +78,8 @@ export const PATCH_NOT_TESTED = "This is not checked against a published test of
 function cautions(report: BoltedReport, table: BoltedTable): string[] {
   const { failure } = report, members = table.members as Record<string, { material?: string }> | undefined;
   const metal = failure?.mode === "net_section" && failure.member && failure.concentration && members?.[failure.member]?.material === "metal";
-  return [...(metal ? [`This counts the hole's full elastic stress concentration, ${shown(failure!.concentration!, 3)}. A metal yields there first, so the real load is higher.`] : []),
+  const taken = failure?.mode === "bearing" && failure.member ? report.bearing_taken?.includes(report.names[failure.member]) : false;
+  return [...(taken ? [`No bearing strength was stated for ${report.names[failure!.member!]}, so its strength in tension is used, which is on the safe side. State it for a truer load.`] : []), ...(metal ? [`This counts the hole's full elastic stress concentration, ${shown(failure!.concentration!, 3)}. A metal yields there first, so the real load is higher.`] : []),
     ...(report.kind === "patch" ? [PATCH_NOT_TESTED] : [])];
 }
 
@@ -72,13 +88,13 @@ function failureSaid(report: BoltedReport, table: BoltedTable): BoltedSaid {
   const what = report.kind === "patch" ? "The bolted patch" : "The joint";
   if (!failure) return { lead: "A failure load needs a strength", second: `State ${listed(report.asks)}.`, rest: [...cautions(report, table)] };
   const next = [...checks].sort((a, b) => a.load - b.load).find((c) => c.mode !== failure.mode || c.member !== failure.member);
-  const half = typeof failure.on_half === "number" ? `On half of the joint that is ${shown(failure.on_half)} ${unit.load}.` : null;
+  const half = typeof failure.on_half === "number" ? `On half of the joint that is ${shown(failure.on_half)} ${unit.load}.` : typeof failure.on_whole === "number" ? `On the whole joint that is ${shown(failure.on_whole)} ${unit.load}.` : null;
   const second = at?.what === "applied" && typeof failure.margin === "number"
       ? `At your ${shown(at.load)} ${unit.load} the margin is ${shown(failure.margin, 3)}${failure.margin < 0 ? ", so it fails" : ""}.`
       : typeof failure.force === "number" ? `That is ${shown(failure.force)} ${unit.force} over its whole width.`
       : report.patch?.of_whole_skin ? `That is ${percent(report.patch.of_whole_skin)} of what the skin carries with no hole in it.` : null;
   return {
-    lead: `${what} fails at ${shown(failure.load)} ${unit.load}, by ${failure.words}${atRow(failure, report)}`,
+    lead: `${what} fails at ${shown(failure.load)} ${unit.load}${onHalf(report)}, by ${failure.words}${atRow(failure, report)}`,
     second: second ?? half,
     rest: [...(second && half ? [half] : []), ...(next ? [`Next is ${next.words}, at ${shown(next.load)} ${unit.load}.`] : []), ...strengthsLeft(report), ...cautions(report, table)],
   };
@@ -87,18 +103,18 @@ function failureSaid(report: BoltedReport, table: BoltedTable): BoltedSaid {
 function modesSaid(report: BoltedReport, table: BoltedTable): BoltedSaid {
   if (!report.checks.length) return failureSaid(report, table);
   const unit = unitOf(report), said = failureSaid(report, table);
-  return { lead: said.lead, second: said.second, rest: [...said.rest.filter((line) => line.startsWith("On half ")), ...[...report.checks].sort((a, b) => a.load - b.load).slice(1).map((c) => `${cap(c.words)}: ${shown(c.load)} ${unit.load}`), ...strengthsLeft(report), ...cautions(report, table)] };
+  return { lead: said.lead, second: said.second, rest: [...said.rest.filter((line) => /^On (?:half of|the whole) /.test(line)), ...[...report.checks].sort((a, b) => a.load - b.load).slice(1).map((c) => `${cap(c.words)}: ${shown(c.load)} ${unit.load}`), ...strengthsLeft(report), ...cautions(report, table)] };
 }
 
 function boltsSaid(report: BoltedReport, table: BoltedTable): BoltedSaid {
   const unit = unitOf(report), most = mostLoaded(report), top = report.rows[most[0] - 1], load = top.bolt_load;
-  const at = !report.at ? "" : report.at.what === "applied" ? ` at ${shown(report.at.load)} ${unit.load}` : ` at the ${shown(report.at.load)} ${unit.load} it fails at`;
+  const at = !report.at ? "" : report.at.what === "applied" ? ` at ${shown(report.at.load)} ${unit.load}${onHalf(report)}` : ` at the ${shown(report.at.load)} ${unit.load} it fails at`;
   if (!several(report)) return { lead: load === undefined ? "One row carries the whole load" : `Each bolt carries ${shown(load)} ${unit.force}${at}`, second: null, rest: cautions(report, table) };
   const half = report.other, inHalf = half ? mostLoaded(report, half.shares) : [], halfTop = (inHalf[0] ?? 1) - 1;
   return {
     lead: `${rowWords(most)} ${most.length > 1 ? "carry" : "carries"} the most: ${load === undefined ? percent(top.share) + " of the load" : `${shown(load)} ${unit.force} on each bolt${at}`}`,
     second: load === undefined ? null : `That is ${percent(top.share)} of the load${top.bolts > 1 ? ` in the row's ${top.bolts} bolts` : ""}.`,
-    rest: [...(report.shear === "double" && report.kind === "joint" && load !== undefined ? [`On half of the joint that is ${shown(load / 2)} ${unit.force}.`] : []), ...(half ? [`${cap(half.words)} gives ${rowWords(inHalf).toLowerCase()} the most: ${half.bolt_loads ? `${shown(half.bolt_loads[halfTop])} ${unit.force} on each bolt` : `${percent(half.shares[halfTop])} of the load`}.`] : []), ...cautions(report, table)],
+    rest: [...(report.shear === "double" && report.kind === "joint" && !report.half && load !== undefined ? [`On half of the joint that is ${shown(load / 2)} ${unit.force}.`] : []), ...(half ? [`${cap(half.words)} gives ${rowWords(inHalf).toLowerCase()} the most: ${half.bolt_loads ? `${shown(half.bolt_loads[halfTop])} ${unit.force} on each bolt` : `${percent(half.shares[halfTop])} of the load`}.`] : []), ...cautions(report, table)],
   };
 }
 
@@ -112,7 +128,7 @@ function stressSaid(report: BoltedReport, table: BoltedTable): BoltedSaid {
   const far = net && places.filter((p) => p.side !== net.side && of(p) > 0).reduce<(typeof places)[number] | null>((best, p) => (!best || of(p) > of(best) ? p : best), null);
   return {
     lead: net ? `The largest stress ${peak ? "at a hole" : "between the holes"} is ${shown(value!)} ${unit.stress}, ${where(net)}` : `The largest bearing stress is ${shown(bearing!.bearing!)} ${unit.stress}, ${where(bearing!)}`,
-    second: `That is at ${shown(report.at.load)} ${unit.load}${report.at.what === "failure" ? ", the load it fails at" : ""}.`,
+    second: `That is at ${shown(report.at.load)} ${unit.load}${onHalf(report)}${report.at.what === "failure" ? ", the load it fails at" : ""}.`,
     rest: [...(peak ? [`It is ${shown(peak.average!)} ${unit.stress} on the net section, times a stress concentration of ${shown(peak.concentration!, 3)}.`] : []),
       ...(far ? [`${cap(where(far).replace(/^in /, "In "))} it is at most ${shown(of(far))} ${unit.stress}.`] : []),
       ...(net && bearing ? [`The largest bearing stress is ${shown(bearing.bearing!)} ${unit.stress}, ${where(bearing)}.`] : []), ...cautions(report, table)],
@@ -135,8 +151,20 @@ function movementSaid(report: BoltedReport, table: BoltedTable): BoltedSaid {
   const unit = unitOf(report), { stiffness, movement } = report, each = `${unit.force}/${unit.length}`;
   if (!stiffness) return { lead: "Stiffness needs the moduli", second: "State the modulus of the plates and of the bolts.", rest: [] };
   const far = movement ? Math.max(...movement.inner, ...movement.outer) : null;
-  return { lead: `Each bolt's stiffness is ${shown(stiffness.bolt)} ${each}, by ${stiffness.words}`, second: far && report.at ? `The plates move at most ${shown(far)} ${unit.length} at ${shown(report.at.load)} ${unit.load}.` : null,
-    rest: [...(report.other ? [`${cap(report.other.words)} takes ${shown(report.other.bolt)} ${each}.`] : []), ...cautions(report, table)] };
+  return { lead: `Each bolt's stiffness is ${shown(stiffness.bolt)} ${each}${onHalf(report)}, by ${stiffness.words}`, second: far && report.at ? `The plates move at most ${shown(far)} ${unit.length} at ${shown(report.at.load)} ${unit.load}${onHalf(report)}.` : null,
+    rest: [...(report.matrix ? [`The stiffness matrix and every point's movement are below, with ${heldWords(report)} held.`] : []), ...(report.other ? [`${cap(report.other.words)} takes ${shown(report.other.bolt)} ${each}.`] : []), ...cautions(report, table)] };
+}
+
+const pointName = (report: BoltedReport, { member, row }: { member: BoltedSide; row: number }): string => `${cap(report.names[member].replace(/^the /, ""))} ${row}`;
+const heldWords = (report: BoltedReport): string => (report.matrix?.held === "first_inner" ? `${report.names.inner} at row 1` : `${report.names.outer} at row ${report.rows.length}`);
+/** The joint's stiffness matrix and the movement of each point, as tables; null where the engine writes none. */
+export function matrixTables(report: BoltedReport): { matrix: CompareView["table"]; moves: CompareView["table"] | null; note: string; movesNote: string } | null {
+  const m = report.matrix, unit = unitOf(report);
+  if (!m) return null;
+  const names = m.points.map((p) => pointName(report, p));
+  return { note: `${unit.force}/${unit.length}${onHalf(report)}, ${heldWords(report)} held`, movesNote: m.force === undefined ? "" : `${unit.length}, for ${shown(m.force)} ${unit.force}${onHalf(report)}, ${heldWords(report)} held`,
+    matrix: { caption: `The stiffness matrix over the points that move, with ${heldWords(report)} held`, head: ["", ...names], rows: m.rows.map((row, k) => ({ own: false, cells: [names[k], ...row.map((v) => (v === 0 ? "0" : shown(v).replace(/^-/, "−")))] })) },
+    moves: m.movement ? { caption: "How far each point moves along the load", head: ["Point", `Moves (${unit.length})`], rows: m.movement.map((v, k) => ({ own: false, cells: [names[k], shown(v)] })) } : null };
 }
 
 /** The words of an answer: what was asked, first and large. `whole` answers with what the values stated can tell. */
@@ -159,7 +187,7 @@ export function boltedSaid(asks: BoltedAsks, report: BoltedReport, table: Bolted
 /** The graph an answer leads with: the load on each bolt where there are rows to share it, the load for each way of failing where that was
  * asked or there is one row, or none. */
 export function boltedGraph(asks: BoltedAsks, report: BoltedReport): "bolts" | "modes" | null {
-  if (asks === "outside" || asks === "rules") return null;
+  if (asks === "outside" || asks === "rules" || asks === "movement" && report.matrix) return null;
   if (asks === "modes" && report.checks.length > 1) return "modes";
   if (several(report)) return "bolts";
   return report.checks.length > 1 ? "modes" : null;
@@ -219,7 +247,7 @@ export function boltedValues(table: BoltedTable, report: BoltedReport): { is: st
   const rows = Array.isArray(table.rows) ? table.rows as { spacing?: number; bolts?: number }[] : [], gaps = [...new Set(rows.map((r) => r.spacing).filter((s): s is number => typeof s === "number"))];
   add(report.kind === "patch" ? "Rows of bolts each side of the hole" : "Rows of bolts", rows.length, "");
   if (gaps.length) out.push({ is: "Row to row", value: withUnit(gaps.map((g) => shown(g, 6)).join(", "), units.length) });
-  add("Load", (group("applied")).load, units.load);
+  add(report.half ? "Load on the whole joint" : "Load", (group("applied")).load, units.load);
   return out;
 }
 
@@ -249,6 +277,25 @@ export function boltedCompareView(compared: BoltedCompared, report: BoltedReport
       series: [{ name: cap(name), color: "#3987e5", points: sorted.map((r) => ({ x: Number(r.value), y: is(r) })) }], bounds: sorted.map((r) => ({ x: Number(r.value), label: shown(Number(r.value), 6) })), alt: `${fails ? "The load it fails at" : "The most one bolt carries"} against the ${name}` } : null,
     table: { caption: `The joint at each ${name}`, head: [cap(name), ...(fails ? [`Fails at (${unit.load})`, "First by"] : []), "Most on one bolt"],
       rows: (compared.rows ?? []).map((r) => ({ own: r === best && !flat, cells: r.refused ? [String(r.value), r.refused, ...(fails ? ["", ""] : [])] : [at(r), ...(fails ? [shown(r.failure!.load), r.failure!.words] : []), percent(r.highest_bolt!)] })) },
+  };
+}
+
+/** A layout worked out for a joint left open, in words and one row for each material and thickness on offer. */
+export function boltedDesignView(design: BoltedDesign, report: BoltedReport): CompareView {
+  const unit = unitOf(report), { chosen, need } = design, patch = report.kind === "patch", what = patch ? "patch" : "outer plate", size = (v: number) => `${shown(v, 4)} ${unit.length}`;
+  const named = design.options.some((o) => o.name), sizes = new Set(design.options.map((o) => o.diameter)).size > 1;
+  return {
+    lead: `Use a ${size(chosen.thickness)} ${what}${chosen.name ? ` of ${chosen.name}` : ""} with ${plural(chosen.rows, "row")} of ${chosen.across === 1 ? "one bolt" : `${chosen.across} bolts`}${patch ? " on each side of the hole" : ""}: it fails at ${shown(chosen.load)} ${unit.load}`,
+    second: `The ${patch ? "patch" : "overlap"} is ${size(chosen.length)} long and ${size(design.width)} wide, with ${chosen.bolts} bolts of ${size(chosen.diameter)}. It fails by ${chosen.first}.`,
+    rest: [
+      ...(need ? [need.met ? `That is above the ${shown(need.load)} ${unit.load} you asked for.` : `That is below the ${shown(need.load)} ${unit.load} you asked for: nothing on offer carries it.`] : []),
+      `By the design rules: ${listed(design.layout.map((r) => `${r.words} ${shown(r.value, 3)} D (${r.limit})`))}. D is the bolt's diameter.`,
+      ...(design.row_more !== null ? [design.row_more > chosen.load * 1.02 ? `One more row would carry ${shown(design.row_more)} ${unit.load}.` : "One more row of bolts would add next to nothing, because the first row to fail sees the whole load."] : []),
+      ...(design.taken.length ? [`No ${listed(design.taken)} was stated for the ${what}, so the skin's own is used.`] : []),
+      `It is the ${design.aim === "lightest" ? "lightest that carries the load" : "strongest"} of ${design.worked} layouts worked${design.aim === "lightest" ? "" : ", with the fewest bolts where several are as strong"}.`],
+    method: boltedMethod(report), graph: null,
+    table: { caption: "The best layout for each choice on offer", head: [...(named ? ["Material"] : []), `Thickness (${unit.length})`, ...(sizes ? [`Bolts (${unit.length})`] : []), "Rows × across", `Length (${unit.length})`, `Fails at (${unit.load})`, "First by"],
+      rows: design.options.map((o) => ({ own: o.chosen, cells: [...(named ? [o.name || "As stated"] : []), shown(o.thickness, 4), ...(sizes ? [shown(o.diameter, 4)] : []), `${o.rows} × ${o.across}`, shown(o.length, 4), shown(o.load), o.first] })) },
   };
 }
 
@@ -282,6 +329,6 @@ export function boltedNext(report: BoltedReport, asked: readonly BoltedAsks[]): 
   return all.filter((q) => q.when && !asked.includes(q.asks)).slice(0, 3).map(({ asks, say }) => ({ asks, say }));
 }
 /** A question of why, of what a word means, or of what would help with no value to try, which our own pages answer: one with a number in it
- * is about this joint. */
+ * is about this joint, and with a joint that `stands` what would help is worked on it (amendment 1). */
 const HOW_TO = /^\s*(?:how (?:(?:can|could|do|would|should) (?:i|we|you|one)|to)|what (?:can|could|would|should)(?: (?:i|we|you|one))?)\b.*\b(?:lower|reduce|even out|spread|improve|increase|raise|stronger|strengthen|help)\b/i;
-export const asksWhy = (message: string): boolean => !/\d/.test(message) && (HOW_TO.test(message) || /^\s*(?:why\b|explain\b|what (?:is|does|are) (?:a |an )?(?:bypass|bearing|net[- ]section|shear[- ]?out|stress concentration|half[- ]joint|edge distance|huth)\b[^,]*\b(?:mean|stress|load|method)?\s*\??\s*$)/i.test(message));
+export const asksWhy = (message: string, stands = false): boolean => !/\d/.test(message) && (!stands && HOW_TO.test(message) || /^\s*(?:why\b|explain\b|what (?:is|does|are) (?:a |an )?(?:bypass|bearing|net[- ]section|shear[- ]?out|stress concentration|half[- ]joint|edge distance|huth)\b[^,]*\b(?:mean|stress|load|method)?\s*\??\s*$)/i.test(message));

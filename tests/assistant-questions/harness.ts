@@ -911,7 +911,7 @@ function rules(question: Question, answer: Said): string[] {
   // opened as the open-hole coupon goes to the FEA page and changes nothing on the part (ADR-0171 amendment 6); values compared and a formula written leave the joint as
   // it is (ADR-0184 amendments 32 and 38)
   const changes = answer.kind === "rows" || answer.kind === "preview" || (answer.kind === "proposal" && Object.keys((answer.data.proposals ?? {}) as object).length > 0)
-    || (answer.kind === "plan" && ((answer.data.plan as PlanSeen | undefined)?.steps ?? []).some((s) => !["check", "run", "solve", "qa", "answer", "compare", "derive", "probe", "coupon"].includes(s.tool)));
+    || (answer.kind === "plan" && ((answer.data.plan as PlanSeen | undefined)?.steps ?? []).some((s) => !["check", "run", "solve", "qa", "answer", "compare", "derive", "improve", "probe", "coupon"].includes(s.tool)));
   if (changes && question.kind !== "change" && question.kind !== "command") out.push(`a question changed the setup: ${answer.lines.join(", ")}`);
   // every answer, whatever was asked (criterion 8 and ADR-0091): short, and in the product's own words
   const banned = bannedIn(text);

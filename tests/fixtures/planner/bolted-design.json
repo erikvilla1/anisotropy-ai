@@ -1,0 +1,823 @@
+{
+ "proposed": {
+  "id": "5d1f2c3a-7777-4888-9999-000000000001",
+  "kind": "bolted",
+  "project": null,
+  "ask": "Design a bolted patch for a carbon/epoxy skin 3.2 mm thick and 160 mm wide with a 40 mm hole: E 56 GPa, 480 MPa in tension and 510 MPa in bearing. Use 6 mm steel bolts, 200 GPa and 660 MPa in shear, and a patch on one face, either of the same laminate or of titanium, E 114 GPa, 880 MPa in tension and 1300 MPa in bearing, in 1.6, 2.0 or 2.5 mm. The patch may be 260 mm long at most. The rows and the layout are yours to choose. What load does it fail at, and how?",
+  "state": "proposed",
+  "steps": [
+   {
+    "n": 1,
+    "role": "Setup",
+    "tool": "describe",
+    "line": "State the joint: in mm-MPa; a bolted patch over a hole; the bolts in single shear; the skin: name skin, material composite, thickness 3.2 mm, modulus 56.0 GPa (56000 MPa), tension strength 480 MPa, bearing strength 510 MPa; the layout: width 160 mm; the hole it covers: diameter 40 mm; the bolts: diameter 6 mm, modulus 200.0 GPa (200000 MPa), shear strength 660 MPa",
+    "quote": "a carbon/epoxy skin 3.2 mm thick and 160 mm wide with a 40 mm hole",
+    "regions": [],
+    "change": {
+     "action": "describe",
+     "stated": [
+      {
+       "path": "units",
+       "value": "mm-MPa",
+       "unit": null
+      },
+      {
+       "path": "kind",
+       "value": "patch",
+       "unit": null
+      },
+      {
+       "path": "shear",
+       "value": "single",
+       "unit": null
+      },
+      {
+       "path": "members.inner.name",
+       "value": "skin",
+       "unit": null
+      },
+      {
+       "path": "members.inner.material",
+       "value": "composite",
+       "unit": null
+      },
+      {
+       "path": "members.inner.thickness",
+       "value": 3.2,
+       "unit": "mm"
+      },
+      {
+       "path": "layout.width",
+       "value": 160.0,
+       "unit": "mm"
+      },
+      {
+       "path": "patch.hole_diameter",
+       "value": 40.0,
+       "unit": "mm"
+      },
+      {
+       "path": "members.inner.modulus",
+       "value": 56.0,
+       "unit": "GPa"
+      },
+      {
+       "path": "members.inner.tension_strength",
+       "value": 480.0,
+       "unit": "MPa"
+      },
+      {
+       "path": "members.inner.bearing_strength",
+       "value": 510.0,
+       "unit": "MPa"
+      },
+      {
+       "path": "bolt.diameter",
+       "value": 6.0,
+       "unit": "mm"
+      },
+      {
+       "path": "bolt.modulus",
+       "value": 200.0,
+       "unit": "GPa"
+      },
+      {
+       "path": "bolt.shear_strength",
+       "value": 660.0,
+       "unit": "MPa"
+      }
+     ],
+     "whole": true
+    },
+    "question": null,
+    "state": "planned",
+    "note": null
+   },
+   {
+    "n": 2,
+    "role": "Solver",
+    "tool": "design",
+    "line": "Lay out the rows, the bolts across and the distances by the design rules; choose from the same laminate, titanium; no longer than 260 mm",
+    "quote": "The rows and the layout are yours to choose",
+    "regions": [],
+    "change": {
+     "action": "design",
+     "options": [
+      {
+       "name": "the same laminate",
+       "stated": []
+      },
+      {
+       "name": "titanium",
+       "stated": [
+        {
+         "path": "members.outer.material",
+         "value": "metal",
+         "unit": null
+        },
+        {
+         "path": "members.outer.modulus",
+         "value": 114.0,
+         "unit": "GPa"
+        },
+        {
+         "path": "members.outer.tension_strength",
+         "value": 880.0,
+         "unit": "MPa"
+        },
+        {
+         "path": "members.outer.bearing_strength",
+         "value": 1300.0,
+         "unit": "MPa"
+        },
+        {
+         "path": "members.outer.thickness",
+         "value": 1.6,
+         "unit": "mm"
+        },
+        {
+         "path": "members.outer.thickness",
+         "value": 2.0,
+         "unit": "mm"
+        },
+        {
+         "path": "members.outer.thickness",
+         "value": 2.5,
+         "unit": "mm"
+        }
+       ]
+      }
+     ],
+     "held": [
+      {
+       "path": "design.longest",
+       "value": 260.0,
+       "unit": "mm"
+      }
+     ]
+    },
+    "question": "Which patch and layout are best?",
+    "state": "planned",
+    "note": null
+   },
+   {
+    "n": 3,
+    "role": "Report",
+    "tool": "answer",
+    "line": "Answer: what load does the patch fail at, and how? (read as: the load it fails at, and what fails first)",
+    "quote": "What load does it fail at, and how?",
+    "regions": [],
+    "change": {
+     "asks": "failure"
+    },
+    "question": "What load does the patch fail at, and how?",
+    "state": "planned",
+    "note": null
+   }
+  ],
+  "done": [
+   "State the joint: in mm-MPa; a bolted patch over a hole; the bolts in single shear; the skin: name skin, material composite, thickness 3.2 mm, modulus 56.0 GPa (56000 MPa), tension strength 480 MPa, bearing strength 510 MPa; the layout: width 160 mm; the hole it covers: diameter 40 mm; the bolts: diameter 6 mm, modulus 200.0 GPa (200000 MPa), shear strength 660 MPa"
+  ],
+  "base": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+  "question": null,
+  "unread": [],
+  "reason": null,
+  "writer": "anthropic",
+  "model": "claude-opus-5-5",
+  "job": null,
+  "version": null,
+  "requests_left": 29,
+  "created_at": "2026-11-26T09:00:00+00:00",
+  "approved_at": null,
+  "withheld": false,
+  "run_id": "5d1f2c3a-7777-4888-9999-000000000002",
+  "cases": [],
+  "case": null
+ },
+ "approved": {
+  "plan": {
+   "id": "5d1f2c3a-7777-4888-9999-000000000001",
+   "kind": "bolted",
+   "project": null,
+   "ask": "Design a bolted patch for a carbon/epoxy skin 3.2 mm thick and 160 mm wide with a 40 mm hole: E 56 GPa, 480 MPa in tension and 510 MPa in bearing. Use 6 mm steel bolts, 200 GPa and 660 MPa in shear, and a patch on one face, either of the same laminate or of titanium, E 114 GPa, 880 MPa in tension and 1300 MPa in bearing, in 1.6, 2.0 or 2.5 mm. The patch may be 260 mm long at most. The rows and the layout are yours to choose. What load does it fail at, and how?",
+   "state": "done",
+   "steps": [
+    {
+     "n": 1,
+     "role": "Setup",
+     "tool": "describe",
+     "line": "State the joint: in mm-MPa; a bolted patch over a hole; the bolts in single shear; the skin: name skin, material composite, thickness 3.2 mm, modulus 56.0 GPa (56000 MPa), tension strength 480 MPa, bearing strength 510 MPa; the layout: width 160 mm; the hole it covers: diameter 40 mm; the bolts: diameter 6 mm, modulus 200.0 GPa (200000 MPa), shear strength 660 MPa",
+     "quote": "a carbon/epoxy skin 3.2 mm thick and 160 mm wide with a 40 mm hole",
+     "regions": [],
+     "change": {
+      "whole": true,
+      "action": "describe",
+      "stated": [
+       {
+        "path": "units",
+        "unit": null,
+        "value": "mm-MPa"
+       },
+       {
+        "path": "kind",
+        "unit": null,
+        "value": "patch"
+       },
+       {
+        "path": "shear",
+        "unit": null,
+        "value": "single"
+       },
+       {
+        "path": "members.inner.name",
+        "unit": null,
+        "value": "skin"
+       },
+       {
+        "path": "members.inner.material",
+        "unit": null,
+        "value": "composite"
+       },
+       {
+        "path": "members.inner.thickness",
+        "unit": "mm",
+        "value": 3.2
+       },
+       {
+        "path": "layout.width",
+        "unit": "mm",
+        "value": 160.0
+       },
+       {
+        "path": "patch.hole_diameter",
+        "unit": "mm",
+        "value": 40.0
+       },
+       {
+        "path": "members.inner.modulus",
+        "unit": "GPa",
+        "value": 56.0
+       },
+       {
+        "path": "members.inner.tension_strength",
+        "unit": "MPa",
+        "value": 480.0
+       },
+       {
+        "path": "members.inner.bearing_strength",
+        "unit": "MPa",
+        "value": 510.0
+       },
+       {
+        "path": "bolt.diameter",
+        "unit": "mm",
+        "value": 6.0
+       },
+       {
+        "path": "bolt.modulus",
+        "unit": "GPa",
+        "value": 200.0
+       },
+       {
+        "path": "bolt.shear_strength",
+        "unit": "MPa",
+        "value": 660.0
+       }
+      ]
+     },
+     "question": null,
+     "state": "done",
+     "note": null
+    },
+    {
+     "n": 2,
+     "role": "Solver",
+     "tool": "design",
+     "line": "Lay out the rows, the bolts across and the distances by the design rules; choose from the same laminate, titanium; no longer than 260 mm",
+     "quote": "The rows and the layout are yours to choose",
+     "regions": [],
+     "change": {
+      "held": [
+       {
+        "path": "design.longest",
+        "unit": "mm",
+        "value": 260.0
+       }
+      ],
+      "action": "design",
+      "options": [
+       {
+        "name": "the same laminate",
+        "stated": []
+       },
+       {
+        "name": "titanium",
+        "stated": [
+         {
+          "path": "members.outer.material",
+          "unit": null,
+          "value": "metal"
+         },
+         {
+          "path": "members.outer.modulus",
+          "unit": "GPa",
+          "value": 114.0
+         },
+         {
+          "path": "members.outer.tension_strength",
+          "unit": "MPa",
+          "value": 880.0
+         },
+         {
+          "path": "members.outer.bearing_strength",
+          "unit": "MPa",
+          "value": 1300.0
+         },
+         {
+          "path": "members.outer.thickness",
+          "unit": "mm",
+          "value": 1.6
+         },
+         {
+          "path": "members.outer.thickness",
+          "unit": "mm",
+          "value": 2.0
+         },
+         {
+          "path": "members.outer.thickness",
+          "unit": "mm",
+          "value": 2.5
+         }
+        ]
+       }
+      ]
+     },
+     "question": "Which patch and layout are best?",
+     "state": "done",
+     "note": null
+    },
+    {
+     "n": 3,
+     "role": "Report",
+     "tool": "answer",
+     "line": "Answer: what load does the patch fail at, and how? (read as: the load it fails at, and what fails first)",
+     "quote": "What load does it fail at, and how?",
+     "regions": [],
+     "change": {
+      "asks": "failure"
+     },
+     "question": "What load does the patch fail at, and how?",
+     "state": "done",
+     "note": null
+    }
+   ],
+   "done": [
+    "State the joint: in mm-MPa; a bolted patch over a hole; the bolts in single shear; the skin: name skin, material composite, thickness 3.2 mm, modulus 56.0 GPa (56000 MPa), tension strength 480 MPa, bearing strength 510 MPa; the layout: width 160 mm; the hole it covers: diameter 40 mm; the bolts: diameter 6 mm, modulus 200.0 GPa (200000 MPa), shear strength 660 MPa"
+   ],
+   "base": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+   "question": null,
+   "unread": [],
+   "reason": null,
+   "writer": "anthropic",
+   "model": "claude-opus-5-5",
+   "job": null,
+   "version": null,
+   "requests_left": 29,
+   "created_at": "2026-11-26T09:00:00+00:00",
+   "approved_at": "2026-11-26T09:00:00+00:00",
+   "withheld": false,
+   "run_id": null,
+   "cases": [],
+   "case": null
+  },
+  "bolted": {
+   "units": "mm-MPa",
+   "bolt": {
+    "diameter": 6.0,
+    "modulus": 200000.0,
+    "shear_strength": 660.0
+   },
+   "kind": "patch",
+   "shear": "single",
+   "members": {
+    "inner": {
+     "name": "skin",
+     "material": "composite",
+     "thickness": 3.2,
+     "modulus": 56000.0,
+     "tension_strength": 480.0,
+     "bearing_strength": 510.0
+    },
+    "outer": {
+     "material": "metal",
+     "modulus": 114000.0,
+     "tension_strength": 880.0,
+     "bearing_strength": 1300.0,
+     "thickness": 2.0
+    }
+   },
+   "layout": {
+    "width": 160.0,
+    "pitch": 25.3904,
+    "edge_distance": 18.0
+   },
+   "patch": {
+    "hole_diameter": 40.0
+   },
+   "rows": [
+    {
+     "bolts": 6,
+     "spacing": 24.0
+    },
+    {
+     "bolts": 6
+    }
+   ]
+  },
+  "report": {
+   "kind": "patch",
+   "shear": "single",
+   "names": {
+    "inner": "the skin",
+    "outer": "the patch"
+   },
+   "units": {
+    "length": "mm",
+    "stress": "MPa",
+    "load": "N/mm",
+    "force": "N"
+   },
+   "strip": {
+    "width": 160.0,
+    "across": [
+     6,
+     6
+    ],
+    "whole": true
+   },
+   "failure": {
+    "mode": "net_section",
+    "member": "inner",
+    "row": 1,
+    "words": "tension across the holes in the skin",
+    "load": 264.80020176544764,
+    "strength": 480.0,
+    "force": 42368.03228247162,
+    "concentration": 4.49546485260771
+   },
+   "checks": [
+    {
+     "mode": "net_section",
+     "member": "inner",
+     "row": 1,
+     "words": "tension across the holes in the skin",
+     "load": 264.80020176544764,
+     "strength": 480.0,
+     "force": 42368.03228247162,
+     "concentration": 4.49546485260771
+    },
+    {
+     "mode": "net_section",
+     "member": "outer",
+     "row": 2,
+     "words": "tension across the holes in the patch",
+     "load": 303.4168978562421,
+     "strength": 880.0,
+     "force": 48546.70365699873,
+     "concentration": 4.49546485260771
+    },
+    {
+     "mode": "bearing",
+     "member": "inner",
+     "row": 1,
+     "words": "bearing in the skin",
+     "load": 722.7485345632878,
+     "strength": 510.0,
+     "force": 115639.76553012604
+    },
+    {
+     "mode": "bearing",
+     "member": "outer",
+     "row": 1,
+     "words": "bearing in the patch",
+     "load": 1151.4376163385712,
+     "strength": 1300.0,
+     "force": 184230.01861417136
+    },
+    {
+     "mode": "bolt_shear",
+     "member": null,
+     "row": 1,
+     "words": "shear of the bolts",
+     "load": 1377.374798842552,
+     "strength": 660.0,
+     "force": 220379.96781480833
+    }
+   ],
+   "not_checked": [
+    "shear-out behind the holes of the skin and the patch"
+   ],
+   "asks": [],
+   "at": {
+    "load": 264.80020176544764,
+    "what": "failure",
+    "force": 42368.03228247162,
+    "strip_force": 42368.03228247162
+   },
+   "rows": [
+    {
+     "row": 1,
+     "bolts": 6,
+     "share": 0.5080605251200907,
+     "bolt_load": 3587.587454956248,
+     "inner": {
+      "load": 264.80020176544764,
+      "bearing": 186.85351327897123,
+      "average": 106.77427490542243,
+      "concentration": 4.49546485260771,
+      "peak": 480.0
+     },
+     "outer": {
+      "load": 134.53452956085928,
+      "bearing": 298.96562124635403,
+      "average": 86.79647068442536,
+      "concentration": 4.723922902494332,
+      "peak": 410.0198357218348
+     }
+    },
+    {
+     "row": 2,
+     "bolts": 6,
+     "share": 0.4919394748799094,
+     "bolt_load": 3473.7512587890233,
+     "inner": {
+      "load": 130.26567220458833,
+      "bearing": 180.92454472859495,
+      "average": 52.52648072765659,
+      "concentration": 4.723922902494332,
+      "peak": 248.13104529680407
+     },
+     "outer": {
+      "load": 264.80020176544764,
+      "bearing": 289.4792715657519,
+      "average": 170.8388398486759,
+      "concentration": 4.49546485260771,
+      "peak": 767.9999999999999
+     }
+    }
+   ],
+   "rules": [
+    {
+     "rule": "end_distance",
+     "words": "holes to the plate's end, along the load",
+     "value": 3.0000000000000004,
+     "limit": "at least 3 D",
+     "meets": true,
+     "source": "MIL-HDBK-17-3F, volume 3, 12.3.1.2 (C-23) and 8.3.4.3.4"
+    },
+    {
+     "rule": "side_distance",
+     "words": "holes to the plate's side",
+     "value": 2.7539999999999996,
+     "limit": "at least 2.75 D",
+     "meets": true,
+     "source": "MIL-HDBK-17-3F, volume 3, 12.3.1.2 (C-23) and 8.3.4.3.4"
+    },
+    {
+     "rule": "spacing_across",
+     "words": "bolt to bolt, across the load",
+     "value": 4.231733333333334,
+     "limit": "at least 4 D",
+     "meets": true,
+     "source": "MIL-HDBK-17-3F, volume 3, 8.3.4.3.4"
+    },
+    {
+     "rule": "spacing_along",
+     "words": "row to row, along the load",
+     "value": 4.0,
+     "limit": "at least 4 D",
+     "meets": true,
+     "source": "MIL-HDBK-17-3F, volume 3, 8.3.4.3.4"
+    },
+    {
+     "rule": "bolt_diameter",
+     "words": "the bolt's diameter beside the two plates' thicknesses together",
+     "value": 0.8666666666666666,
+     "limit": "a diameter close to it",
+     "meets": true,
+     "source": "NASA CR-3710"
+    }
+   ],
+   "assumptions": [
+    "The strip through the middle of the hole is worked: the skin is cut there, so its whole load passes through the bolts into the patch and back. The load the skin carries around the hole is left out, which is on the safe side for the patch.",
+    "This part has not been checked against a published test of a bolted patch.",
+    "The plates are held flat: the bending from a patch on one side is left out, and it lowers the real strength.",
+    "The first bolt or hole to fail is taken as the end of the joint. Metal plates that yield can pass some load on to the other bolts; that is not counted.",
+    "Each bolt's stiffness is by Huth's formula on the whole joint, with its constants for bolted carbon/epoxy plates, chosen here from the plates.",
+    "The net section at each row carries all the load in the plate there at the concentration of a loaded hole, which is on the safe side where most of it passes the bolt by.",
+    "The bolts in one row share its load equally.",
+    "The holes are taken at the bolts' own diameter, as no hole diameter is stated.",
+    "The stress concentration is by NASA CR-144899's formula, from the hole's diameter, the width for each bolt and the distance to the plate's end, the elastic value in full: a composite relieves part of it and a metal yields at the hole first, so the net section is on the safe side."
+   ],
+   "width": 160.0,
+   "spread": 1.0161210502401814,
+   "stiffness": {
+    "method": "whole_joint",
+    "bolt": 34655.80125175005,
+    "words": "Huth's formula on the whole joint",
+    "inner": [
+     1194666.6666666667
+    ],
+    "outer": [
+     1520000.0
+    ]
+   },
+   "movement": {
+    "inner": [
+     0.11768207506121717,
+     0.10023577967667409
+    ],
+    "outer": [
+     0.014161529427458871,
+     0.0
+    ]
+   },
+   "matrix": {
+    "held": "last_outer",
+    "half": false,
+    "points": [
+     {
+      "member": "inner",
+      "row": 1
+     },
+     {
+      "member": "outer",
+      "row": 1
+     },
+     {
+      "member": "inner",
+      "row": 2
+     }
+    ],
+    "rows": [
+     [
+      1402601.474177167,
+      -207934.80751050025,
+      -1194666.6666666667
+     ],
+     [
+      -207934.80751050025,
+      1727934.8075105003,
+      0.0
+     ],
+     [
+      -1194666.6666666667,
+      0.0,
+      1402601.474177167
+     ]
+    ],
+    "bolt": [
+     207934.80751050025,
+     207934.80751050025
+    ],
+    "inner": [
+     1194666.6666666667
+    ],
+    "outer": [
+     1520000.0
+    ],
+    "force": 42368.03228247162,
+    "movement": [
+     0.1176820750612172,
+     0.014161529427458878,
+     0.10023577967667413
+    ]
+   },
+   "patch": {
+    "rows_each_side": 2,
+    "hole": 40.0,
+    "length": 160.0,
+    "bolts": 24,
+    "of_whole_skin": 0.17239596469104662
+   },
+   "drawing": {
+    "inner_thickness": 3.2,
+    "outer_thickness": 2.0,
+    "bolt": 6.0,
+    "hole": 6.0,
+    "rows": [
+     0.0,
+     24.0
+    ],
+    "strip": 160.0,
+    "across": [
+     6,
+     6
+    ],
+    "pitch": 25.3904,
+    "end": 18.0,
+    "covers": 40.0
+   }
+  },
+  "missing": [],
+  "question": null,
+  "compared": {
+   "2": {
+    "kind": "design",
+    "chosen": {
+     "name": "titanium",
+     "thickness": 2.0,
+     "rows": 2,
+     "across": 6,
+     "bolts": 24,
+     "length": 160.0,
+     "load": 264.80020176544764,
+     "diameter": 6.0,
+     "first": "tension across the holes in the skin",
+     "chosen": true
+    },
+    "options": [
+     {
+      "name": "titanium",
+      "thickness": 2.0,
+      "rows": 2,
+      "across": 6,
+      "bolts": 24,
+      "length": 160.0,
+      "load": 264.80020176544764,
+      "diameter": 6.0,
+      "first": "tension across the holes in the skin",
+      "chosen": true
+     },
+     {
+      "name": "titanium",
+      "thickness": 2.5,
+      "rows": 2,
+      "across": 6,
+      "bolts": 24,
+      "length": 160.0,
+      "load": 264.80020176544764,
+      "diameter": 6.0,
+      "first": "tension across the holes in the skin",
+      "chosen": false
+     },
+     {
+      "name": "the same laminate",
+      "thickness": 3.2,
+      "rows": 2,
+      "across": 6,
+      "bolts": 24,
+      "length": 160.0,
+      "load": 264.80020176544764,
+      "diameter": 6.0,
+      "first": "tension across the holes in the skin",
+      "chosen": false
+     },
+     {
+      "name": "titanium",
+      "thickness": 1.6,
+      "rows": 2,
+      "across": 6,
+      "bolts": 24,
+      "length": 160.0,
+      "load": 242.73351828499366,
+      "diameter": 6.0,
+      "first": "tension across the holes in the patch",
+      "chosen": false
+     }
+    ],
+    "worked": 144,
+    "need": null,
+    "aim": "strongest",
+    "taken": [],
+    "longest": 260.0,
+    "width": 160.0,
+    "row_more": 264.80020176544764,
+    "layout": [
+     {
+      "words": "holes to the plate's end, along the load",
+      "value": 3.0000000000000004,
+      "limit": "at least 3 D"
+     },
+     {
+      "words": "holes to the plate's side",
+      "value": 2.7539999999999996,
+      "limit": "at least 2.75 D"
+     },
+     {
+      "words": "bolt to bolt, across the load",
+      "value": 4.231733333333334,
+      "limit": "at least 4 D"
+     },
+     {
+      "words": "row to row, along the load",
+      "value": 4.0,
+      "limit": "at least 4 D"
+     }
+    ]
+   }
+  },
+  "engine_version": "0.1.0",
+  "run_id": "5d1f2c3a-7777-4888-9999-000000000003"
+ }
+}
