@@ -30,7 +30,7 @@ from pathlib import Path
 from typing import Any
 
 from . import part_planner as pp
-from .planner import shown
+from .planner import change_words, shown
 from .planner_kinds import _count
 from .proposals import _plain, _squash, _written
 from .setup_tools import LAYUP_WRITTEN
@@ -57,9 +57,14 @@ TABLES = {**{what: pp.LENGTH_UNITS for what in ("damage", "patch_width", "step_l
 WIDTH_SAID = (re.compile(rf"\b(?:patch|repair)\s+(?:(?:is|of|that\s+is|at|to|be|should\s+be|only|about)\s+)*{_N}{_U}\s*(?:across|wide|in\s+diameter|diameter)"),
               re.compile(rf"\b(?:patch|repair)(?:'s)?\s+(?:width|diameter|size)\s+(?:(?:is|of|to|at|=|be)\s*)*{_N}{_U}"),
               re.compile(rf"{_N}{_U}[\s-]+(?:(?:wide|across|diameter|round)[\s-]+)*(?:step(?:ped)?[\s-]+)?patch\b"))
-LENGTH_SAID = (re.compile(rf"{_N}{_U}[\s-]+(?:long[\s-]+)?steps?\b"), re.compile(rf"\bsteps?\s+(?:(?:is|are|of|each|at)\s+)*{_N}{_U}\s*(?:long|each|apiece)?"),
+LENGTH_SAID = (re.compile(rf"\bsteps?,\s+(?:each|all)\s+(?:(?:of|is|are|being)\s+)?{_N}{_U}"), re.compile(rf"\bsteps?,\s+{_N}{_U}\s*(?:long|each|apiece)\b"),
+               re.compile(rf"{_N}{_U}[\s-]+(?:long[\s-]+)?steps?\b"), re.compile(rf"\bsteps?\s+(?:(?:is|are|of|each|at)\s+)*{_N}{_U}\s*(?:long|each|apiece)?"),
                re.compile(rf"\bstep\s+length\s+(?:(?:is|of|to|at|=)\s*)*{_N}{_U}"))
 _COUNT = r"(\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)"
+# A value the words say is replaced: "6 steps instead of 8", "10 mm steps, not 6 mm", "from 8 steps to 6 steps"; and "from 8 steps to 6" is 6 steps.
+REPLACED = re.compile(rf"\b(?:instead\s+of|rather\s+than)\s+(?:the\s+)?{_N}[^,;]*?(?=\s*(?:[,;]|\.(?!\d)|\band\b|$))|\bnot\s+(?:the\s+)?{_N}(?:\s+[a-z]+){{0,3}}(?=\s*(?:[,;]|\.(?!\d)|\bbut\b|$))"
+                      rf"|\bfrom\s+{_N}(?:\s+[a-z]+){{0,3}}\s+(?=to\s+\d)")
+FROM_TO = re.compile(rf"\bfrom\s+{_N}((?:\s+[a-z]+){{1,3}}?)\s+to\s+{_N}(?=\s*(?:[,;]|\.(?!\d)|\band\b|$))")
 PLIES_DEEP = (re.compile(rf"(?<![\w.]){_COUNT}\s+(?:of\s+(?:the|its)\s+(?:\w+\s+)?)?(?:outer\s+|top\s+|bottom\s+|upper\s+|lower\s+|first\s+)?(?:plies|ply|layers?)\s+"
                          r"(?:deep|down|into|damaged|gone|broken|cut|lost|missing|are\s+(?:damaged|gone|broken|cut|lost|missing))\b"),
               re.compile(rf"\b(?:through|into|damag\w+|lost|broke|cuts?|took\s+out|takes\s+out|removed?)\s+(?:the\s+)?(?:top\s+|outer\s+|first\s+|bottom\s+|upper\s+|"
@@ -179,6 +184,17 @@ def _said(patterns: tuple[re.Pattern, ...], text: str) -> list[tuple[Decimal, st
             if value[1] in pp.LENGTH_UNITS and value not in found:
                 found.append(value)
     return found
+
+
+def _now(read, text: str) -> list:
+    """What the words say as they now stand: an engineer's change of a waiting plan before the words it was planned from, and a value
+    they say is replaced ("instead of 8 steps", "from 8 steps to 6") left out."""
+    return _changed(read) or read(REPLACED.sub(" ", FROM_TO.sub(r"\3\2", text)))
+
+
+def _changed(read) -> list:
+    """What an engineer's change of a waiting plan says, or nothing where the plan is made for the first time."""
+    return read(REPLACED.sub(" ", FROM_TO.sub(r"\3\2", _plain(change_words()))))
 
 
 def _value(what: str, given: dict[str, str], text: str, out: DamageRead, said: list[tuple[Decimal, str]] | None = None) -> tuple[Decimal | None, str]:
@@ -384,6 +400,9 @@ def _depth(given: dict[str, str], text: str, before: dict[str, Any] | None, out:
     """How deep the damage goes: so many plies, a length, a share of the thickness, or right through, as the sentence says it; a hole
     goes right through unless its depth is said; else as the page holds it, or asked back."""
     copied = _plain(given["depth"]) if "depth" in given else None
+    change = _plain(change_words())  # a depth the change states stands for the one the plan was made from
+    if (copied is None or copied not in change) and (_said(LENGTH_DEEP, change) or any(p.search(change) for p in (*PLIES_DEEP, SHARE_DEEP, THROUGH))):
+        copied, text = None, change
     words = copied if copied is not None else text
     for pattern in PLIES_DEEP:
         found = pattern.search(words)
@@ -431,7 +450,7 @@ def _depth(given: dict[str, str], text: str, before: dict[str, Any] | None, out:
 
 def _counted(what: str, pattern: re.Pattern, given: dict[str, str], text: str, sentence: str, out: DamageRead) -> int | None:
     """A whole number of the patch as the words write it ("12 steps", "two plies a step"), the step's copy the same."""
-    said = pp._counts_said(text, pattern)
+    said = _now(lambda words: pp._counts_said(words, pattern), text)
     if len(said) > 1:
         out.reasons.append(f"the sentence gives {WORDS[what]} more than once: {pp._listed([str(s) for s in said])}")
         return None
@@ -460,8 +479,19 @@ def _patch(given: dict[str, str], text: str, sentence: str, before: dict[str, An
     stated: dict[str, Any] = {}
     steps = _counted("steps", pp.STEPS_SAID, given, text, sentence, out)
     per = _counted("plies_per_step", pp.PLIES_PER_STEP, given, text, sentence, out)
-    width, width_words = _value("patch_width", given, text, out, _said(WIDTH_SAID, text))
-    length, length_words = _value("step_length", given, text, out, _said(LENGTH_SAID, text))
+    width, width_words = _value("patch_width", given, text, out, _now(lambda words: _said(WIDTH_SAID, words), text))
+    length, length_words = _value("step_length", given, text, out, _now(lambda words: _said(LENGTH_SAID, words), text))
+    # Of two values that fix each other, the one an engineer's change of the plan states stands (see the module).
+    now = {"steps": _changed(lambda words: pp._counts_said(words, pp.STEPS_SAID)), "per": _changed(lambda words: pp._counts_said(words, pp.PLIES_PER_STEP)),
+           "width": _changed(lambda words: _said(WIDTH_SAID, words)), "length": _changed(lambda words: _said(LENGTH_SAID, words))}
+    if now["steps"] and not now["per"]:
+        per = None
+    elif now["per"] and not now["steps"]:
+        steps = None
+    if now["width"] and not now["length"]:
+        length = None
+    elif now["length"] and not now["width"]:
+        width = None
     if steps is not None:
         stated["steps"], out.patch_words["steps"] = steps, f"{steps} {'step' if steps == 1 else 'steps'}"
         held_patch.pop("plies_per_step", None)

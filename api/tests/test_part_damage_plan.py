@@ -9,6 +9,7 @@ import pytest
 
 from anisotropy_api import part_damage_plan as dp
 from anisotropy_api import part_planner as pp
+from anisotropy_api.planner import changed_by
 
 from part_check import checker, empty, part_map
 from test_part_planner import plan, step
@@ -159,6 +160,37 @@ def test_a_follow_up_changes_the_value_it_states_and_keeps_the_rest(sentence, co
 def test_of_a_patchs_width_and_its_steps_length_the_one_just_stated_stands():
     wide = {**HELD, "patch": {"steps": 8, "across_mm": 60}}
     assert request(planned("make the steps 5 mm long", {"step_length": "5 mm long"}, damaged=wide))["patch"] == {"steps": 8, "step_length_mm": 5}
+
+
+@pytest.mark.parametrize(("sentence", "copied", "patch"), [
+    ("use 6 steps instead of 8 steps", {"steps": "6 steps"}, {"steps": 6}),
+    ("use 6 steps rather than the 12 steps you gave, and FM 73", {"steps": "6 steps", "adhesive_name": "FM 73"}, {"steps": 6, "adhesive": {"name": "FM 73"}}),
+    ("change it from 12 steps to 8 steps", {"steps": "8 steps"}, {"steps": 8}),
+    ("change it from 12 steps to 8", {"steps": "8"}, {"steps": 8}),
+    ("make the steps 10 mm long, not 6 mm long", {"step_length": "10 mm long"}, {"steps": 12, "step_length_mm": 10.0}),
+])
+def test_a_value_said_to_be_replaced_is_not_a_second_one(sentence, copied, patch):
+    assert request(planned(sentence, copied, damaged=HELD))["patch"] == patch
+
+
+@pytest.mark.parametrize(("first", "change", "copied", "damage", "patch"), [
+    ("8 steps, each 6 mm long", "use 6 steps", {"steps": "6 steps"}, {}, {"steps": 6, "step_length_mm": 6.0}),
+    ("8 steps, each 6 mm long", "2 plies a step", {"plies_per_step": "2 plies a step"}, {}, {"plies_per_step": 2, "step_length_mm": 6.0}),
+    ("8 steps, each 6 mm long", "make the patch 70 mm across", {"patch_width": "70 mm across"}, {}, {"steps": 8, "across_mm": 70.0}),
+    ("8 steps in damage 4 plies deep", "it is 6 plies deep", {"depth": "6 plies deep"}, {"depth": {"plies": 6, "from": "side_a"}}, {"steps": 8}),
+    ("8 steps in damage 4 plies deep", "it goes right through", {"steps": "8 steps"}, {"depth": "through"}, {"steps": 8}),
+])
+def test_what_a_change_of_the_waiting_plan_states_stands_for_the_words_it_was_planned_from(first, change, copied, damage, patch):
+    """A stage's plan made again reads its own words and then the change (`planner.changed_by`): both hold a number of steps."""
+    with changed_by(change):
+        read = request(planned(f"{first}. {change}.", copied, damaged=HELD))
+    assert read["patch"] == patch and read["damage"] == {**HELD["damage"], **damage}
+
+
+def test_a_copy_of_the_value_a_change_replaced_is_refused():
+    with changed_by("use 6 steps"):
+        out = planned("8 steps, each 6 mm long. use 6 steps.", {"steps": "8 steps"}, damaged=HELD)
+    assert any("gives how many steps" in r or "6, not 8" in r for r in out.reasons), out.reasons
 
 
 @pytest.mark.parametrize(("sentence", "copied", "args", "why"), [

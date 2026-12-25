@@ -1548,6 +1548,11 @@ def changed_by(change: str) -> Iterator[None]:
         _CHANGE.reset(token)
 
 
+def change_words() -> str:
+    """The engineer's change a plan is made again with (`changed_by`), or nothing: a value it states stands for the one it was planned from."""
+    return _CHANGE.get()
+
+
 def left_out(quote: str) -> bool:
     """Leaves one asked part of a plan out while `results_left` holds, its words listed as not planned; False when it does not hold."""
     left = _LEFT.get()

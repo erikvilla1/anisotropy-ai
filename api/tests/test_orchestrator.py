@@ -1180,6 +1180,42 @@ def test_a_parts_sentence_is_worked_as_stages_on_the_map_and_setup_the_page_send
 
 
 @needs_test_database
+def test_a_sentence_about_the_patch_is_worked_as_a_stage_on_the_damage_the_page_holds_and_so_is_a_change_of_its_plan(parts_api, monkeypatch):  # noqa: F811
+    """ADR-0237: the damaged part the page last ran is sent with the request and each step on it, and a value the words change keeps the rest."""
+    from part_check import part_map
+    from test_part_damage_plan import HELD, PANEL, SETUP, said
+    from test_part_planner import plan as part_plan, step
+    monkeypatch.setattr(app.state, "settings", dataclasses.replace(app.state.settings, orchestrator=True))
+    ask = "Make it 8 steps, each 6 mm long, and work the patch again"
+    more = "use 6 steps"
+    model = scripted(monkeypatch, listed(stage(["repair"], "Work the damaged part with 8 steps of 6 mm", ["Make it 8 steps, each 6 mm long"])),
+                     part_plan(step("damage", "Make it 8 steps, each 6 mm long", walls=["W1"], quantities=said(steps="8 steps", step_length="6 mm long")), service="repair"),
+                     part_plan(step("damage", more, walls=["W1"], quantities=said(steps="6 steps")), service="repair"))
+    client, at = parts_api.client, "/v1/part-requests"
+    held = {"part_map": part_map(PANEL), "setup": SETUP, "damaged": HELD}
+    asked = client.post(at, json={"ask": ask, **held})
+    assert asked.status_code == 200, asked.text
+    [run] = [r for r in rows(parts_api.engine, "runs", asked.json()["id"]) if r["endpoint"] == at]
+    assert set(run["inputs"]) == {"ask", "bytes", "sha256"}, "the damage is kept with the plan, not with the run"
+    moved = client.post(f"{at}/{asked.json()['id']}/advance", json=held)
+    assert moved.status_code == 200, moved.text
+    one = moved.json()["stages"][0]
+    assert one["plan"]["state"] == "proposed", one["plan"]
+    [damage] = [s for s in one["plan"]["steps"] if s["tool"] == "damage"]
+    assert damage["damage"] == {**HELD, "patch": {"steps": 8, "step_length_mm": 6.0}}, "the damage kept, the patch's sizes the ones just stated"
+    assert one["step_agents"][str(damage["n"])] == "Repair"
+    assert json.loads(model.asked[1]["messages"][0]["content"])["damaged"]["damage"]["wall"] == "W1", "the planner is shown the damage held"
+    changed = client.post(f"{at}/{asked.json()['id']}/stages/1/change", json={**held, "change": more})
+    assert changed.status_code == 200, changed.text
+    [again] = [s for s in changed.json()["stages"][0]["plan"]["steps"] if s["tool"] == "damage"]
+    assert again["damage"]["damage"] == HELD["damage"] and again["damage"]["patch"]["steps"] == 6
+    # a damaged part that is none is refused before a model is asked
+    broken = client.post(at, json={"ask": ask, **held, "damaged": {"damage": {"wall": "W1"}}})
+    assert broken.status_code == 422, broken.text
+    assert len(model.asked) == 3
+
+
+@needs_test_database
 def test_a_parts_request_asked_on_a_kept_model_goes_with_it_and_is_deleted_with_it_its_plans_too(parts_api, monkeypatch, tmp_path):  # noqa: F811
     from anisotropy_api.storage import FolderStore
     from part_check import empty, part_map
