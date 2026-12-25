@@ -27,6 +27,9 @@ const REFERENCES: Record<string, unknown> = JSON.parse(readFileSync("tests/fixtu
 const WING = recorded("product-wing");
 const PANEL = recorded("skin-panel-surface");
 const WING_STRESSES = recorded("product-wing-stresses");
+// a made-up strip pulled to failure, as the fea package answers it today (written and held by fea/tests/test_part_progressive.py)
+const PULLED = JSON.parse(readFileSync("tests/fixtures/part-page/pulled-strip.json", "utf8")) as {
+  read: { map: unknown; drawing: { walls: { id: string }[] } }; clamped: { setup: unknown; result: Record<string, unknown> } };
 // any bytes do: the API is played, and the page sends the file back as it was dropped
 const FILE = Buffer.from("ISO-10303-21;\nHEADER;\nFILE_NAME('example wing');\nENDSEC;\nDATA;\nENDSEC;\nEND-ISO-10303-21;\n");
 
@@ -342,6 +345,88 @@ test("a STEP file dropped is drawn with each wall's role; a sentence is planned,
   await expect(page.getByTestId("part-model-file-saved")).toContainText("Saved the Abaqus input file (.inp).");
   expect(asked.models).toEqual(["abaqus"]);
   // nothing of the solver's own checks is shown: their sentences name the tool
+  await expect(page.locator("body")).not.toContainText("CalculiX");
+  expect(errors).toEqual([]);
+});
+
+test("a strip pulled to failure shows its force against its move with the stages numbered, the stages in a table and each ply's failures drawn (ADR-0172 amendment 22)", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", pageErrors(errors));
+  // the plan and its approval are the API's contract for this sentence (api/tests/test_part_plans_api.py), which also holds that the
+  // setup they leave is the one the answer played here was solved from
+  const plan = planner("part-plan-pull"), approval = planner("part-approve-pull");
+  const strip: Recorded = { read: { run_id: null, state: "read", problem: null, seconds: 0.4, ...PULLED.read } as Recorded["read"], setup: PULLED.clamped.setup,
+    polls: PANEL.polls.map((poll, k, all) => (k < all.length - 1 ? poll : { ...poll, message: "Followed to failure", result: PULLED.clamped.result })) };
+  const asked = await api(page, strip, [plan], approval);
+  await drop(page, "strip.step");
+  await expect(page.getByTestId("part-model")).toHaveAttribute("data-drawn", "true");
+  await say(page, "Lay up IM7/8552 [0/90]2s on the strip, clamp the end at x = 0, clamp the end at x = 200 and pull it 4 mm along x, and find the peak load and the load-displacement curve");
+  const card = page.getByTestId("plan-card");
+  await expect(card).toHaveAttribute("data-state", "proposed");
+  await expect(card.locator("li[data-step='3']")).toHaveAttribute("data-tool", "move");
+  await expect(card.locator("li[data-step='5']")).toContainText("Pull the part to failure by its support that moves");
+  await page.getByTestId("plan-approve").click();
+  // the solve is sent the setup the approval left with what the plan's solve step adds: followed to failure by the crack band
+  await expect.poll(() => asked.solves.length).toBe(1);
+  expect(asked.solves[0].setup).toEqual(PULLED.clamped.setup);
+  const solveStep = card.locator("li[data-step='5']");
+  await expect(solveStep).toHaveAttribute("data-state", "done", { timeout: 30_000 });
+  await expect(solveStep).toContainText("Followed to failure: largest force on S2 36,510 N at a move of 3.131 mm; first ply failure at 17,370 N at a move of 1.411 mm; the largest force has not settled");
+
+  // the answer leads with the largest force and the first ply failure, and says that the largest force has not settled
+  await expect(page.getByTestId("card-verdict")).toHaveText("Not settled yet. Largest force on S2 36,510 N at a move of 3.131 mm. First ply failure at 17,370 N at a move of 1.411 mm. Not settled on 3 meshes.");
+  await expect(page.getByTestId("part-answer-largest")).toHaveText("Largest force on S236,510 N at a move of 3.131 mm");
+  await expect(page.getByTestId("part-answer-stiffness")).toHaveText("Stiffness at the start12,310 N/mm");
+  await expect(page.getByTestId("part-progressive-unsettled")).toContainText("the largest force has not settled");
+
+  // on the part, the grip that moves is labelled with the largest force it reaches; the first solve's reactions, at the whole move with
+  // no ply failed, label no support, and the legend says what the colours are of
+  await expect(page.getByTestId("part-label-held").locator("xpath=..")).toHaveText(["S1: clamped", "S2: clamped, movedlargest force 36,510 N"]);
+  await expect(page.getByTestId("part-answer-support")).toHaveCount(0);
+  await expect(page.getByTestId("part-legend-note")).toHaveText("One over each wall's lowest strength ratio, at the whole move stated with no ply failed. Red past 100 %: a ply fails before that move.");
+
+  // the band under the part holds the curve in place of the walls' bars: the way up, the fall past the largest force, each stage numbered
+  const plot = page.getByTestId("pull-plot");
+  await expect(plot).toBeVisible();
+  await expect(plot.locator("figcaption")).toHaveText("Force on S2 against its move N against mm, stages numbered as in Details");
+  await expect(page.getByTestId("wall-plot")).toHaveCount(0);
+  const curve = page.getByTestId("pull-curve");
+  await expect(curve.locator("polyline")).toHaveCount(2);
+  await expect(curve.locator("circle.ac-dot")).toHaveCount(3);
+  await expect(curve.locator("g > circle.ac-dot + text")).toHaveText(["1", "2, 3", "4"]);
+  await expect(curve).toHaveAttribute("aria-label", /^The force on S2 against its move, in N against mm: it rises to 36,510 N at a move of 3\.131 mm, then falls\. 4 stages are numbered on it/);
+  await page.screenshot({ path: ".local/website/screenshots/part-pull.png" });
+  // pointing at the curve reads the solve's own nearest point
+  const box = (await curve.boundingBox())!;
+  await page.mouse.move(box.x + box.width * 0.5, box.y + box.height * 0.5);
+  await expect(page.getByTestId("pull-curve-readout")).toHaveText(/^[\d,]+ N at a move of [\d.]+ mm(, the largest force)?$/);
+  await page.mouse.move(box.x + box.width - 16, box.y + box.height * 0.5);
+  await expect(page.getByTestId("pull-curve-readout")).toHaveText("36,510 N at a move of 3.131 mm, the largest force");
+
+  // the details: the stages in a table numbered as on the curve, the laminate ply by ply, the three meshes and the solve's own account
+  await page.getByTestId("details-toggle").click();
+  await expect(page.getByTestId("part-details-heading")).toHaveText("Largest force on S2 36,510 N at a move of 3.131 mm");
+  await expect(page.getByTestId("part-basis")).toHaveText(/static, linear, then followed to failure by the crack band$/);
+  const stages = page.getByTestId("part-pull-stages").locator("tbody tr");
+  await expect(stages).toHaveText(["1Matrix tension begins in the 90 degree plies1.42 mm17,480 Nbefore the largest force", "2The largest force3.131 mm36,510 N",
+    "3Fibre tension begins in the 0 degree plies3.131 mm36,510 Nat the largest force", "4Matrix tension begins in the 0 degree plies2.129 mm24,590 Nafter the largest force"]);
+  await expect(stages.nth(1)).toHaveAttribute("data-peak", "true");
+  await expect(page.getByTestId("part-pull-stiffness")).toHaveText("The part starts at a stiffness of 12,310 N/mm. Its first ply failure, at the worst point of a ply, is at 17,370 N at a move of 1.411 mm.");
+  const plies = page.getByTestId("part-pull-plies").locator("li[data-ply]");
+  await expect(plies).toHaveCount(8);
+  expect(await plies.evaluateAll((all) => all.map((li) => `${li.getAttribute("data-ply")} ${li.getAttribute("data-state")}`)))
+    .toEqual(["1 fibre", "2 matrix", "3 fibre", "4 matrix", "5 matrix", "6 fibre", "7 matrix", "8 fibre"]);
+  await expect(plies.nth(1)).toHaveText("290°matrix tension from 1.42 mm, 17,480 N, before the largest force");
+  await expect(page.getByTestId("part-pull-plies-says")).toHaveText("8 of 8 plies failed: 4 in their fibres, 4 in their matrix alone.");
+  await expect(page.getByTestId("part-pull-meshes").locator("tbody tr")).toHaveText(["7.5 mm39236,560 N3.136 mm", "5 mm88036,540 N3.134 mm", "3.33 mm1,98436,510 N3.131 mm"]);
+  await expect(page.getByTestId("part-pull-settled")).toContainText("the largest force has not settled");
+  await expect(page.getByTestId("part-pull-energies")).toContainText("im7-8552: fibre tension 81.5");
+  await expect(page.getByTestId("part-pull-account")).toContainText("no delamination between plies");
+  await expect(page.getByTestId("part-supports-table").locator("xpath=ancestor::section[1]/h3")).toHaveText("The supports' reactions at the whole move stated, with no ply failed");
+  for (const part of ["stages", "plies", "meshes"]) {
+    await page.getByTestId(`part-pull-${part}`).scrollIntoViewIfNeeded();
+    await page.getByTestId(`part-pull-${part}`).screenshot({ path: `.local/website/screenshots/part-pull-${part}.png` });
+  }
   await expect(page.locator("body")).not.toContainText("CalculiX");
   expect(errors).toEqual([]);
 });

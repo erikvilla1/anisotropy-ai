@@ -128,6 +128,7 @@ from .part_solve import (
     wall_stresses,
     hole_peaks,
     out_of_plane,
+    out_of_plane_most,
     read_setup,
     refined_mesh,
     setup_ready,
@@ -1160,7 +1161,7 @@ def read_our_answer(model: PartModel, setup: Setup, part_map: dict, ours: OurShe
                  "quality": mesh_quality(model.mesh.nodes / MM, model.mesh.elements, model.wall_of, {w["id"]: w["at_mm"] for w in walls_out}),
                  **({"rows_across": dict(model.laid_across)} if model.laid_across else {})},  # each narrow wall's rows (ADR-0182 amendment 9)
         "displacement": {"largest_mm": _round(size_u[worst] / MM), "at_mm": _mm_point(mesh.nodes[worst]), "wall": str(model.wall_of[first]),
-                         "vector_mm": _mm_point(u[worst])},
+                         "vector_mm": _mm_point(u[worst]), "out_of_plane": out_of_plane_most(mesh.nodes, mesh.elements, u, model.wall_of)},
         "walls": walls_out,
         **layer_answers(bonds_answer(model), model, setup, ours, solution),
         **({"core_shear": core_shear_answer(model, setup, part_map, our_core_shear(model, setup, ours, solution, away_from_supports(model, setup) & (beside == len(SINGULAR))))}

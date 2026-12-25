@@ -2,7 +2,7 @@
   "feature": "imported-and-past",
   "title": "Asking about an imported model or a past run, which talking does not change",
   "records": ["ADR-0105", "ADR-0109"],
-  "watches": ["lib/run-history.ts", "lib/project-store.ts"],
+  "watches": ["lib/run-history.ts", "lib/project-store.ts", "lib/part-progressive.ts"],
   "questions": [
     {"ask": "change the width to 30", "kind": "change", "style": "plain", "page": "imported", "route": "read-only", "answer": {"heading": "An imported model is read as it stands"}},
     {"ask": "which ply fails first", "kind": "which", "style": "plain", "page": "imported", "route": "failure", "answer": {"kind": "failure", "heading": "Ply 1 (0°) fails first", "says": ["The coupon fails", "whole model"]}},
@@ -15,6 +15,17 @@
     {"ask": "make it [0/90]2s", "kind": "change", "style": "plain", "page": "past", "route": "read-only", "answer": {"heading": "A past run is shown as it was solved"}},
     {"ask": "run it again with 2 mm", "kind": "change", "style": "loose", "page": "past", "route": "read-only", "answer": {"heading": "A past run is shown as it was solved"}},
     {"ask": "show me the formula", "kind": "what-is", "style": "plain", "page": "past", "route": "working", "answer": {"kind": "working", "criterion": "tsai_hill"}},
-    {"ask": "chnage the mesh", "kind": "change", "style": "typo", "page": "imported", "route": "read-only", "answer": {"heading": "An imported model is read as it stands"}}
+    {"ask": "chnage the mesh", "kind": "change", "style": "typo", "page": "imported", "route": "read-only", "answer": {"heading": "An imported model is read as it stands"}},
+    {"ask": "what is the peak load", "kind": "value", "style": "plain", "page": "imported-pull", "route": "pull", "answer": {"kind": "pull", "heading": "Largest force 19,760 N: not settled", "says": ["Largest force on Pulled 19,760 N at a move of 1.751 mm", "the file's own mesh alone", "First ply failure: 10,390 N", "The model starts at a stiffness of 12,980 N/mm"], "never": ["the part"]}},
+    {"ask": "wats the max load b4 it breaks", "kind": "value", "style": "typo", "page": "imported-pull", "route": "pull", "answer": {"kind": "pull", "heading": "Largest force 19,760 N: not settled", "says": ["on Pulled"]}},
+    {"ask": "in what order do the plies fail", "kind": "which", "style": "plain", "page": "imported-pull", "route": "pull", "answer": {"kind": "pull", "heading": "Order of failure", "says": ["matrix tension in the 90° plies, then matrix tension in the 45° plies", "then fibre tension in the 0° plies", "Fibre tension begins in the 0 degree plies: 19,760 N at a move of 1.751 mm, at the largest force."]}},
+    {"ask": "when does it first fail", "kind": "value", "style": "loose", "page": "imported-pull", "route": "pull", "answer": {"kind": "pull", "heading": "First ply failure: 10,390 N at a move of 0.8006 mm", "says": ["Order of failure: matrix tension in the 90° plies"], "never": ["Tsai-Hill", "The coupon fails"]}},
+    {"ask": "how stiff is it", "kind": "value", "style": "terse", "page": "imported-pull", "route": "pull", "answer": {"kind": "pull", "heading": "The model starts at a stiffness of 12,980 N/mm"}},
+    {"ask": "is the peak settled", "kind": "yes-no", "style": "plain", "page": "imported-pull", "route": "pull", "answer": {"kind": "pull", "says": ["the largest force is not settled: it is read on the file's own mesh alone, and not checked on finer ones", "no delamination between plies"]}},
+    {"ask": "show me the load-displacement curve", "kind": "value", "style": "jargon", "page": "imported-pull", "route": "pull", "answer": {"kind": "pull", "says": ["The curve of Pulled's force against its move, its stages and each ply's failures are in the details."]}},
+    {"ask": "where is sigma 1 highest", "kind": "which", "style": "jargon", "page": "imported-pull", "route": "value", "answer": {"kind": "extremes", "says": ["From the model’s first solve, at the whole move stated with no ply failed", "its largest force is 19,760 N"]}},
+    {"ask": "what is the reaction force", "kind": "value", "style": "plain", "page": "imported-pull", "route": "summary", "answer": {"kind": "summary", "says": ["the moved region", "From the model’s first solve", "its largest force is 19,760 N"]}},
+    {"ask": "which ply fails first by tsai-wu", "kind": "which", "style": "plain", "page": "imported-pull", "route": "failure", "answer": {"kind": "failure", "says": ["From the model’s first solve"]}},
+    {"ask": "what is the peak load", "kind": "value", "style": "plain", "page": "imported", "route": "read-only", "answer": {"heading": "An imported model is read as it stands"}}
   ]
 }

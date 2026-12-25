@@ -57,7 +57,9 @@ material. The setup (`anisotropy.part-setup.v1`) is what the engineer, our consu
   each would buckle the part at, with their shapes (ADR-0202 amendment 1); or "progressive", the answer to the loads and then
   the loads raised until the part can carry no more, its plies failing one after another by Hashin's modes and each failed ply
   discounted where it failed: the first ply failure, the ultimate load and the failures between (ADR-0205; shells only, every
-  ply's strengths stated, no support moved);
+  ply's strengths stated); with no load and a support that moves its edges, its moves are raised instead, the plies softened by
+  their fracture energies ("law": "crack band"): the part pulled or pushed by its supports until it has broken, with the force on
+  each moved support against its move, the stiffness it starts at, the first ply failure and the largest force (amendment 3);
 - `pieces`, optional: named pieces of an edge or a hole (ADR-0187), each with its id (C1, C2, ...), its `wall`, the `edge` or the
   `hole` it is cut from, an optional `name`, and `within_mm`, the box [[x0, y0, z0], [x1, y1, z1]] in the part's axes whose part of the
   edge or hole it is; with no box it is the whole edge or hole. A support or an edge force holds or loads a piece as {"piece": "C1"} in
@@ -1377,8 +1379,9 @@ def _criterion(criterion: str, regions: list[_Region], layups: dict[str, _Layup 
 
 
 def _progressive(stated: _Setup, layups: dict[str, _Layup | None], problem) -> None:
-    """What a progressive failure analysis needs (ADR-0205): the walls as shells, every ply's strengths (a ply fails by them), a
-    load to raise, and no support moved (a move is not a load the factor raises)."""
+    """What a progressive failure analysis needs (ADR-0205): the walls as shells, every ply's strengths (a ply fails by them), and
+    what it raises: the loads, or with no load the moves of the supports that move (amendment 3: the crack band alone follows a
+    part pulled by its supports, since only a softening ply carries on past its strength at a held move)."""
     if stated.elements == "solid":
         problem("elements", "Plies are followed to failure with the walls as shells only for now: solve the part as shells")
     for region in stated.regions:
@@ -1393,13 +1396,26 @@ def _progressive(stated: _Setup, layups: dict[str, _Layup | None], problem) -> N
         if lacking:
             problem(region.id, f"{_and(lacking)} {'states' if len(lacking) == 1 else 'state'} no strengths, and a progressive failure "
                                "analysis fails each ply by its strengths: state them (strengths_MPa) or choose a material that has them")
-    if not stated.loads:
-        problem("loads", "A progressive failure analysis raises the loads until the part fails: state at least one load")
-    for support in stated.supports:
-        if support.moves_mm:
-            problem(support.id, f"{support.id} moves its edges, and a progressive failure analysis raises only the loads: take moves_mm "
-                                "out, or put the move as a load")
+    moved = [support for support in stated.supports if support.moves_mm]
+    if moved and stated.loads:
+        problem("loads", "A progressive failure analysis raises the loads, or the moves of the supports that move, not both together: "
+                         "take the loads out to pull the part by its supports, or moves_mm out to raise the loads")
+    elif moved and stated.law != "crack band":
+        problem(moved[0].id, f"{moved[0].id} moves its edges, and a part pulled to failure by a moving support is followed with its "
+                             "plies softened by their fracture energies: state \"law\": \"crack band\", and fracture_energies for a "
+                             "material the library has none for")
+    elif not moved and not stated.loads:
+        problem("loads", "A progressive failure analysis raises the loads until the part fails, or the moves of a support that moves "
+                         "its edges: state at least one load, or moves_mm on a support")
     used = {ply.material for region in stated.regions for ply in region.plies}
+    if stated.law == "crack band":  # each ply softens by its own material's energies: the setup's, else the library's published ones
+        lacking = sorted({ply.material for region in stated.regions for ply in region.plies if not ply.core
+                          and ply.material not in stated.fracture and ply.material.split("/")[0] not in stated.fracture
+                          and ply.material.split("/")[0] not in PUBLISHED_ENERGIES})
+        if lacking:
+            problem("fracture_energies", f"The crack band softens each ply by its fracture energies, and none are known for {_and(lacking)}: "
+                                         "state its four fracture energies (fibre tension, fibre compression, matrix mode one and matrix "
+                                         "mode two)" + ("" if moved else ", or follow the plies by the ply discount, which needs none"))
     for material in sorted(set(stated.fracture) - used):
         problem("fracture_energies", f"The setup states fracture energies for {material}, which no ply is made of: state them for a "
                                      "material of the plies")
@@ -1797,6 +1813,13 @@ def _load_cases(stated: _Setup, problem) -> None:
             problem(case.id, f"{case.id} has a factor past {LARGEST_FACTOR:g}, the most a case multiplies a pattern by here")
 
 
+# Fracture energies a library material's plies take where the setup states none, each with its source (J/m^2: fibre tension and
+# compression, matrix mode I and mode II), measured on the material itself.
+PUBLISHED_ENERGIES = {
+    "im7-8552": ((81.5e3, 106.3e3, 277.4, 787.9),
+                 "Camanho, Maimí and Dávila (2007), Prediction of size effects in notched laminates using continuum damage mechanics, "
+                 "Composites Science and Technology 67, Tables 3 and 5 (G1+, G1-, G2+ and G6 measured on IM7/8552)"),
+}
 LAWS = ("ply discount", "crack band")  # a progressive analysis's: failed plies dropped at once, or softened by their fracture energies
 
 

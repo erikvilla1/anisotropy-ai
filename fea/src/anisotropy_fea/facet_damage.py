@@ -13,7 +13,12 @@ our facet shell, with the loads as stated scaled by one factor:
 
   (Abaqus's Hashin with alpha 0, and its transverse shear strength taken as half of F2c, which leaves the compression mode its
   quadratic part). Each index is quadratic in the stress, so the factor on the loads that brings a ply face to it is one over its
-  square root: a linear solve at the loads as stated gives every face's factor at once.
+  square root: a linear solve at the loads as stated gives every face's factor at once. Where a ply states its transverse shear
+  strength ST (a model read from a file that states one), matrix compression is Hashin's whole form,
+
+      (s2 / (2 ST))^2 + ((F2c / (2 ST))^2 - 1) s2 / F2c + (t12 / F6)^2
+
+  whose factor is the positive root of a f^2 + b f = 1, a its quadratic part and b its linear one.
 - A ply that fails is discounted where it failed, element by element (the ply discount): a matrix failure leaves it `DISCOUNT` of
   its E2, G12 and nu12, a fibre failure that share of all four. Its strengths stay, so a discounted ply can still fail by fibre.
 - The loads rise to the lowest factor at which an intact mode of any ply of any element is reached; every mode reached there, or
@@ -52,10 +57,11 @@ STEP = 0.01  # failures within this share above the load factor fail with it, as
 MOST_SOLVES = 400  # solves before the analysis stops and says so
 
 
-def hashin_ratios(stress_12: np.ndarray, strengths) -> np.ndarray:
+def hashin_ratios(stress_12: np.ndarray, strengths, across: float | None = None) -> np.ndarray:
     """Each row's factor on its stress that reaches each of Hashin's four modes (n, 4), in `MODES` order: one over the square root
     of the mode's index, infinite where the mode's sign does not hold (fibre tension under a compressed fibre) or its index is
-    nothing."""
+    nothing. `across`, the ply's transverse shear strength where it states one: matrix compression is then Hashin's whole form
+    (see the module), the same as without it where `across` is half of F2c."""
     s = np.asarray(stress_12, dtype=float).reshape(-1, 3)
     s1, s2, t12 = s[:, 0], s[:, 1], s[:, 2]
     index = np.zeros((len(s), 4))
@@ -65,7 +71,15 @@ def hashin_ratios(stress_12: np.ndarray, strengths) -> np.ndarray:
     index[:, 2] = np.where(s2 >= 0, (s2 / strengths.F2t) ** 2 + shear, 0.0)
     index[:, 3] = np.where(s2 < 0, (s2 / strengths.F2c) ** 2 + shear, 0.0)
     with np.errstate(divide="ignore"):
-        return np.where(index > 0, 1.0 / np.sqrt(np.maximum(index, 1e-300)), np.inf)
+        ratio = np.where(index > 0, 1.0 / np.sqrt(np.maximum(index, 1e-300)), np.inf)
+    if across is not None:
+        a = np.where(s2 < 0, (s2 / (2.0 * across)) ** 2 + shear, 0.0)
+        b = np.where(s2 < 0, ((strengths.F2c / (2.0 * across)) ** 2 - 1.0) * s2 / strengths.F2c, 0.0)
+        # a f^2 + b f = 1: f = 2 / (b + sqrt(b^2 + 4 a)), which holds as a goes to nothing (f = 1 / b where b is above it)
+        root = b + np.sqrt(b * b + 4.0 * a)
+        with np.errstate(divide="ignore"):
+            ratio[:, 3] = np.where(root > 0, 2.0 / np.maximum(root, 1e-300), np.inf)
+    return ratio
 
 
 def discounted(lamina: Lamina, fibre: bool, matrix: bool) -> Lamina:
@@ -203,10 +217,10 @@ def _work(solution: FacetSolution, shell: FacetShell, forces: np.ndarray | None,
 
 
 def _reach(solution: FacetSolution, damaged_plies: list[list[Ply]], plies: Sequence[list[Ply]], base: np.ndarray,
-           fibre: np.ndarray, matrix: np.ndarray) -> np.ndarray:
+           fibre: np.ndarray, matrix: np.ndarray, across: Sequence[Sequence[float | None]] | None = None) -> np.ndarray:
     """Each element's ply's factor on the loads that reaches each of its intact modes (ne, plies, 4), the lowest over the ply's two
     faces at the element's four points; infinite for a mode that has failed (both fibre modes once the fibre has, both matrix modes
-    once the matrix has) and for a ply past the element's laminate."""
+    once the matrix has) and for a ply past the element's laminate. `across` as `hashin_ratios` takes it, by section and ply."""
     faces = facet_ply_faces(solution, damaged_plies, IN_PLANE)
     ne, count = fibre.shape
     reach = np.full((ne, count, 4), np.inf)
@@ -216,7 +230,7 @@ def _reach(solution: FacetSolution, damaged_plies: list[list[Ply]], plies: Seque
             rows = np.flatnonzero((section == s) & (faces.ply == k))
             if not rows.size:
                 continue
-            ratio = hashin_ratios(faces.stress_12[rows], ply.material.strengths)
+            ratio = hashin_ratios(faces.stress_12[rows], ply.material.strengths, None if across is None else across[s][k])
             per = np.full((ne, 4), np.inf)
             np.minimum.at(per, faces.element[rows], ratio)
             members = np.flatnonzero(base == s)
