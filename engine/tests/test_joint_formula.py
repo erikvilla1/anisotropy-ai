@@ -7,8 +7,8 @@ import re
 
 import pytest
 
-from anisotropy_engine.joint import joint_from_dict, joint_report
-from anisotropy_engine.joint_formula import SYMBOLS, joint_formula, symbol, symbol_in
+from anisotropy_engine.joint import MissingValues, describe_joint, joint_from_dict, joint_report
+from anisotropy_engine.joint_formula import SYMBOLS, adherend_shear_effect, joint_formula, symbol, symbol_in
 
 ALL = {"load": "Nx", "half_length": "c", "load_in.modulus": "E1", "load_in.thickness": "t1", "load_out.modulus": "E2", "load_out.thickness": "t2",
        "adhesive.shear_modulus": "Ga", "adhesive.thickness": "ta"}
@@ -190,3 +190,47 @@ def test_letters_are_read_as_they_are_written_and_nothing_else_is():
     with pytest.raises(ValueError, match="temperature change"):
         joint_formula("anchor", {"temperature_change": "ΔT"})
     assert set(ALL) <= set(SYMBOLS)
+
+
+# ------------------------------------------------------------------------- what the adherends' shear does, with values missing (amendment 41)
+
+SHEARING = {"units": "mm-MPa", "adherends": {"load_in": {"transverse_shear_modulus": 3900, "name": "skin"}, "load_out": {"transverse_shear_modulus": 5200}},
+            "steps": [{"load_in_thickness": 3.2, "load_out_thickness": 1.8}], "adhesives": [{"shear_modulus": 820, "thickness": 0.18}]}
+
+
+@pytest.mark.parametrize("more", [{}, {"middle": "load_in"}, {"middle": "load_out"}, {"doubler": "load_out"}, {"doubler": "load_out", "middle": "load_in"}, {"transverse": {"share": 0.5}}])
+@pytest.mark.parametrize("moduli", [(70000, 70000), (130000, 21000)])
+def test_the_ratio_a_long_bond_gives_is_the_solvers_for_any_modulus_load_and_length(more, moduli):
+    told = adherend_shear_effect(SHEARING | more)
+    whole = SHEARING | more | {"adherends": {side: row | {"modulus": modulus} for (side, row), modulus in zip(SHEARING["adherends"].items(), moduli, strict=True)},
+                               "steps": [SHEARING["steps"][0] | {"length": 160}], "applied": {"load": 310}}
+    solved = joint_report(joint_from_dict(whole))["adhesives"][0]["transverse"]
+    assert told["ratio"] == pytest.approx(solved["with"]["ratio"], rel=1e-6)
+    assert f"{solved['with']['ratio']:.4g}" in told["lead"] and f"{solved['other']['ratio']:.4g}" in told["why"]
+    assert f"a factor of {1 / told['ratio']:.4g}, or {100 * (1 - told['ratio']):.3g} % lower" in told["lead"]
+
+
+def test_a_bond_five_times_its_transfer_length_is_long_and_a_shorter_one_gains_less():
+    adherends = {side: row | {"modulus": 70000} for side, row in SHEARING["adherends"].items()}
+    transfer = math.sqrt((0.18 / 820 + (3.2 / 3900 + 1.8 / 5200) / 3) / (1 / (70000 * 3.2) + 1 / (70000 * 1.8)))  # 1/λ with that shear
+
+    def solved(length: float) -> float:
+        whole = SHEARING | {"adherends": adherends, "steps": [SHEARING["steps"][0] | {"length": length}], "applied": {"load": 310}}
+        return joint_report(joint_from_dict(whole))["adhesives"][0]["transverse"]["with"]["ratio"]
+    ratio = adherend_shear_effect(SHEARING)["ratio"]
+    assert solved(5 * transfer) == pytest.approx(ratio, rel=0.02)
+    assert solved(2 * transfer) > ratio * 1.1
+
+
+@pytest.mark.parametrize("table_, key", [("steps", "load_in_thickness"), ("adhesives", "thickness"), ("adhesives", "shear_modulus")])
+def test_a_value_the_ratio_needs_and_nobody_stated_gives_no_ratio(table_, key):
+    assert adherend_shear_effect(SHEARING | {table_: [{k: v for k, v in SHEARING[table_][0].items() if k != key}]}) is None
+    assert adherend_shear_effect(SHEARING | {"adherends": {"load_in": {}, "load_out": {"transverse_shear_modulus": 5200}}}) is None
+    assert adherend_shear_effect(SHEARING | {"steps": SHEARING["steps"] * 2}) is None  # each step has a ratio of its own
+
+
+def test_a_joint_with_values_missing_says_what_is_stated_so_far():
+    stated = [{"path": "steps.1.load_in_thickness", "value": 3.2, "unit": "mm"}, {"path": "adhesives.1.shear_modulus", "value": 820.0, "unit": "MPa"}]
+    with pytest.raises(MissingValues) as told:
+        describe_joint({}, stated, True)
+    assert told.value.table["steps"] == [{"load_in_thickness": 3.2}] and told.value.missing

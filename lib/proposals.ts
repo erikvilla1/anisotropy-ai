@@ -44,6 +44,13 @@ const asksResult = (p: UnreadPart): boolean => p.reason === "not_offered" && (as
 export const leftUnanswered = (parts: UnreadPart[]): UnreadPart[] => parts.filter((p) => p.reason === "not_planned" || p.reason === "check_values" || asksResult(p));
 /** What is said of a question no page answers yet: it sets nothing, so "set" is not its word (ADR-0144 amendment 35). */
 export const NOT_WORKED_OUT = "not worked out here yet, so it is not in the answer";
+/** What a conversation says of every part of a message its answer leaves out (ADR-0144 amendment 38): asking is the approval there, so no
+ * card has shown them before the answer. A result is not worked out yet, and a value is one the answer does not use. */
+export const NOT_USED = "not used in this answer";
+export const notAnswered = (parts: UnreadPart[]): UnreadLine[] => unreadLines(parts).map((line, k) => {
+  const part = parts[k];
+  return part.reason !== "not_offered" || line.words === NOT_USED_THROUGH ? line : { ...line, words: asksResult(part) ? NOT_WORKED_OUT : NOT_USED };
+});
 /** A ply's properties through the thickness, which no page uses: each ply is taken in plane stress (ADR-0088 amendment 9). The transverse
  * shear moduli G13 and G23 are not among them: a shell takes them. */
 const THROUGH_THICKNESS = /(?<![a-z0-9])(?:e3|e33|nu13|nu23|ν13|ν23|v13|v23)(?![a-z0-9])/i;

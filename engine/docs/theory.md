@@ -1216,6 +1216,15 @@ The steps with this $`\lambda`$ are computed by `with_adherend_shear`, and every
 
 The correction holds away from the bond's ends. Within about one adherend's thickness of an end the shear stress in the adherend has no room to spread evenly, and the bond carries more than the correction says. Against a solution in two dimensions that keeps the stretch along the load and the shear through the thickness, for adherends 2 mm thick with $`E/G_t = 15`$, the correction is within 16 % from one thickness in, and the largest stress, at the end itself, is 1.7 times what it gives for a bond of 0.1 mm, 1.3 times for one of 0.3 mm and 1.1 times for one of 1 mm. It stays below what the lap without the correction gives. So the two answers bound the largest stress, and the load at the elastic limit lies between their two: the one without the adherends' shear is the lower.
 
+In a bond long beside $`1/\lambda`$ the largest stress is $`T\lambda`$ times a share the two stiffnesses set, so what that shear does to it is the ratio of the two $`\lambda`$, in which the load, the length and the moduli along the load do not stand. For a joint whose moduli, length or load are not stated the ratio is computed by `adherend_shear_effect` (`joint_formula.py`, ADR-0184 amendment 41), with $`t_{o,i}`$ half the thickness of an adherend that has a bond on each face:
+
+```math
+\frac{\tau_{\max}}{\tau_{\max,\,s=0}} = \left(1 + s\,\frac{G}{\eta}\left(\frac{t_o}{G_{t,o}} + \frac{t_i}{G_{t,i}}\right)\right)^{-1/2}
+```
+
+It holds within 2 % where the bond is five times $`1/\lambda`$ or longer. A shorter bond gains less.
+
+<!-- code: adherend_shear_effect -->
 <!-- code: with_adherend_shear -->
 
 Two adherends that expand differently strain the bond when the joint changes temperature, with no load applied: a composite bonded to a metal at its cure temperature and cooled. With $`\alpha_o`$, $`\alpha_i`$ their coefficients of thermal expansion along the lap and $`\Delta T`$ the temperature less the one at which the joint is free of stress, each displacement gains its free strain, $`du_o/dx = N/S_o + \alpha_o\Delta T`$ and $`du_i/dx = (T - N)/S_i + \alpha_i\Delta T`$. The equation above keeps its $`\lambda`$, and only the force the outer adherend carries where nothing slips changes (Hart-Smith, NASA CR-112235, 1973; ADR-0130 amendment 5):
