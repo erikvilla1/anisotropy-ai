@@ -19,7 +19,7 @@ from test_part_probes import CROSS_PLY, LENGTH, MATERIAL, PLY_MM, WIDTH, edge_at
 from test_part_wall_stresses import PULL, free_to_narrow, strip  # noqa: F401 (the strip fixture)
 
 from anisotropy_engine.library import library_material
-from anisotropy_fea import part_damage, part_settle, part_solve
+from anisotropy_fea import part_damage, part_settle, part_setup, part_solve
 from anisotropy_fea.part_job import headline
 from anisotropy_fea.part_setup import PartSetupRefused, check_part_setup
 from anisotropy_fea.part_standing import standing_of
@@ -188,6 +188,17 @@ def test_the_crack_band_asks_for_the_energies_of_a_material_without_published_on
     made = free_to_narrow(mapped, analysis="progressive", law="crack band")
     with pytest.raises(part_solve.PartSolveRefused, match="none are known for"):
         part_solve.solve(path, mapped, made, element_size_mm=5.0)
+    # the setup's check says so before any solve, so an agent can ask for them: under loads the ply discount is the other way
+    assert not check_part_setup(mapped, made)["problems"]
+    monkeypatch.setattr(part_setup, "PUBLISHED_ENERGIES", {})
+    says = {p["where"]: p["says"] for p in check_part_setup(mapped, made)["problems"]}
+    assert "none are known for im7-8552: state its four fracture energies" in says["fracture_energies"]
+    assert says["fracture_energies"].endswith("or follow the plies by the ply discount, which needs none")
+    says = {p["where"]: p["says"] for p in check_part_setup(mapped, pulled_by_its_end(mapped))["problems"]}
+    assert says["fracture_energies"].endswith("matrix mode one and matrix mode two)")
+    stated = pulled_by_its_end(mapped, fracture_energies=[{"material": "im7-8552", "fibre_tension_kj_m2": 80.0, "fibre_compression_kj_m2": 100.0,
+                                                           "matrix_mode_one_kj_m2": 0.3, "matrix_mode_two_kj_m2": 0.8}])
+    assert not check_part_setup(mapped, stated)["problems"]
 
 
 def pulled_by_its_end(mapped: dict, move_mm: float = 4.0, **more) -> dict:
@@ -329,3 +340,41 @@ def test_a_study_whose_fibres_broke_before_the_largest_force_names_the_first_bre
     assert study["settled"] is False and study["begins_at"] is None
     assert "before the largest force" in study["says"] and "the steadier number" in study["says"]
     assert [m["largest_force_n"] for m in study["meshes"]] == [1000.0, 980.0, 995.0]
+
+
+PULLED_PAGE = Path(__file__).resolve().parents[2] / "tests/fixtures/part-page/pulled-strip.json"
+
+
+def test_the_pages_fixture_of_a_pull_is_what_the_solve_answers_today(strip):  # noqa: F811
+    """tests/fixtures/part-page/pulled-strip.json holds the two pulls the part page's tests read (tests/part-page.test.ts, ADR-0171
+    amendment 31): this library's strip of [0/90]2s IM7/8552, 200 by 20 mm, pulled 4 mm by its end, once with clamped grips (the
+    largest force not settled, its fibres first breaking at a grip's corner) and once free to narrow (settled), each on three
+    meshes with the standing the job writes. Rewrite it with  ANISOTROPY_WRITE_FIXTURES=1 uv run pytest
+    tests/test_part_progressive.py -k pages_fixture  after a change to what a pull answers, and run the page's tests again."""
+    import os
+
+    path, mapped = strip
+    free = pulled_by_its_end(mapped)
+    clamped = copy.deepcopy(free)
+    clamped["supports"] = [{"id": "S1", "on": [{"wall": "W1", "edge": edge_at(mapped, 0.0)["id"]}], "holds": "clamped"},
+                           {"id": "S3", "on": [{"wall": "W1", "edge": edge_at(mapped, LENGTH)["id"]}], "holds": "clamped",
+                            "moves_mm": [4.0, 0.0, 0.0]}]
+    today = {"about": "A made-up strip of [0/90]2s IM7/8552, 200 by 20 mm, pulled 4 mm by its end and followed to failure by the "
+                      "crack band on three meshes: with clamped grips, and free to narrow. Written by "
+                      "fea/tests/test_part_progressive.py.",
+             "read": {"map": mapped}}
+    for name, made in (("clamped", clamped), ("free", free)):
+        answer = part_settle.settle(path, mapped, made, element_size_mm=5.0).answer
+        today[name] = {"setup": made, "result": answer | {"standing": standing_of(answer, mapped, made)}}
+    if os.environ.get("ANISOTROPY_WRITE_FIXTURES") == "1":
+        PULLED_PAGE.write_text(json.dumps(today, indent=1, ensure_ascii=False) + "\n", encoding="utf-8", newline="\n")
+    kept = json.loads(PULLED_PAGE.read_text(encoding="utf-8"))
+    for name in ("clamped", "free"):
+        ours, theirs = today[name]["result"]["progressive"], kept[name]["result"]["progressive"]
+        assert set(theirs) == set(ours), name
+        assert theirs["ultimate_settled"] is ours["ultimate_settled"] and len(theirs["meshes"]) == len(ours["meshes"]) == 3
+        pulled, held = ours["moved"][0], theirs["moved"][0]
+        assert held["largest_force_n"] == pytest.approx(pulled["largest_force_n"], rel=1e-4)
+        assert held["at_move_mm"] == pytest.approx(pulled["at_move_mm"], rel=1e-4)
+        assert held["start_stiffness_n_per_mm"] == pytest.approx(pulled["start_stiffness_n_per_mm"], rel=1e-4)
+        assert [s["what"] for s in theirs["stages"]] == [s["what"] for s in ours["stages"]]

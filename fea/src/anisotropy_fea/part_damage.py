@@ -30,6 +30,7 @@ from .facet_damage import COLLAPSE, DISCOUNT, MODES, progressive_failure
 from .facet_softening import FELL, Energies, Softening, soften_to_failure
 from .mesh import KernelError
 from .part_shell import our_holds, our_loads, our_shell, solve_model_kept, solve_refusal
+from .part_setup import PUBLISHED_ENERGIES
 from .part_solve import MM, PartModel, PartSolveRefused, Setup, Solved, _mm_point, _round
 
 MOST_EVENTS = 60  # failures the answer lists, the first ones; the rest are counted
@@ -46,15 +47,6 @@ STOPPED_WORDS = {
     "gave way": "the loads could rise no further: the plies softened until the part gave way",
     "no load reaches a mode": "no load brings any ply to a failure mode",
 }
-# Fracture energies a library material's plies take where the setup states none, each with its source (J/m^2: fibre tension and
-# compression, matrix mode I and mode II), measured on the material itself.
-PUBLISHED_ENERGIES = {
-    "im7-8552": ((81.5e3, 106.3e3, 277.4, 787.9),
-                 "Camanho, Maimí and Dávila (2007), Prediction of size effects in notched laminates using continuum damage mechanics, "
-                 "Composites Science and Technology 67, Tables 3 and 5 (G1+, G1-, G2+ and G6 measured on IM7/8552)"),
-}
-
-
 def solve_progressive(model: PartModel, stated: Setup, part_map: dict, stage: Callable[[str], None], began: float) -> Solved:
     """The part's answer to its loads on our shell, then its plies followed to failure as the loads rise (see the module): the stages
     `solve` and `read` of `part_solve.solve`."""

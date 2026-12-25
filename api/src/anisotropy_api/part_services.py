@@ -38,11 +38,12 @@ SERVICES: tuple[Service, ...] = (
         name="Static check",
         answers="How the part takes the loads stated on it, from one static solve of its surfaces: the largest displacement, each wall's "
                 "lowest strength ratio and the supports' reactions; and, when asked, the lowest factors on those loads that buckle the "
-                "part, from a linear buckling solve after the static one.",
+                "part, from a linear buckling solve after the static one, or the part followed to failure past its first ply: its "
+                "ultimate load with its loads raised, or the force against the move of a support that moves, up to the largest force.",
         gives="the largest displacement, each wall's lowest strength ratio and the supports' reactions under the loads stated on the part, "
-              "and the lowest factors on them that buckle it when asked",
+              "and, when asked, the lowest factors on them that buckle it or the load it carries at most as its plies fail",
         needs=("a part whose walls are drawn at their mid-surface", "a layup on every wall", "at least one support on an edge",
-               "at least one load"),
+               "at least one load, or a support that moves"),
         available=True,
     ),
     Service(

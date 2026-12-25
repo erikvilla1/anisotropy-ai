@@ -171,7 +171,7 @@ function Legend({ map, result, field }: { map: PartMap; result: PartResult | nul
  * pointed at or picked named over the model; the part's kind under its name, or the verdict once solved; the walls' key; and the
  * answer in short with the full tables under Details. Every number is the result's as the fea package answered it. */
 export function PartStage() {
-  const { apiBaseUrl, map, drawing, solve, setup, solvedSetup, touched, design, applied, kept, repair, shownResult } = usePart();
+  const { apiBaseUrl, map, drawing, solve, setup, solvedSetup, solvedIn, touched, design, applied, kept, repair, shownResult } = usePart();
   const slots = useCanvasSlots();
   const joint = useJointWork(); // walls bonded along a lap worked by hand beside the part's own solve (ADR-0206 amendment 21)
   const plate = usePlateRun(); // the panel solved by the plate engine beside the part's own solve (ADR-0206 amendment 13)
@@ -222,7 +222,9 @@ export function PartStage() {
   // it (ADR-0227), beside the overview under the model; on a narrow one the answer in the results sheet
   const studyCard = study && sampled !== null
     ? <SizeStudyCard study={study} picked={sampled} onPick={onPick} details={slots ? <DetailsToggle open={slots.details} onToggle={slots.setDetails} /> : null} /> : null;
-  const words = result ? resultWords(result, map) : null;
+  // a pull's forces and moves are also said in the units its sentence wrote them in (ADR-0171 amendment 31)
+  const units = solve && solvedIn?.job === solve.job_id ? solvedIn.units : null;
+  const words = result ? resultWords(result, map, units) : null;
   const standing = result ? standingWords(result) : null;
   const shownWall = picked ?? pointed;
   const wall = shownWall && isWall(shownWall.pick) ? map.walls.find((w) => w.id === shownWall.pick.wall) : undefined;
@@ -262,7 +264,7 @@ export function PartStage() {
       <Slot name="answer">
         {repaired ? <CardVerdictLine verdict={partRepairVerdict(repaired)} stale={false} />
           : designed ? <CardVerdictLine verdict={designVerdict(designed, map)} stale={false} />
-          : result ? <CardVerdictLine verdict={partVerdict(result, map)} stale={stale} />
+          : result ? <CardVerdictLine verdict={partVerdict(result, map, units)} stale={stale} />
           : <p className="cv-card-verdict part-says" data-testid="part-says" data-tone="none"><span className="cv-card-verdict-dot" aria-hidden="true" />
             <span>{capital(map.kind.says)}.</span></p>}
         {repaired ? <RepairCard repair={repaired} map={map} />
@@ -272,6 +274,14 @@ export function PartStage() {
             <dl className="part-answer-rows">
               {words.buckling ? (
                 <div data-testid="part-answer-buckling"><dt>Lowest buckling factor</dt><dd>{words.buckling.lowest}</dd></div>
+              ) : null}
+              {words.progressive ? (
+                <>
+                  <div data-testid="part-answer-largest"><dt>{words.progressive.pulled ? `Largest force on ${words.progressive.support}` : "Carries at most"}</dt><dd>{words.progressive.largest}</dd></div>
+                  <div data-testid="part-answer-first"><dt>First ply failure</dt><dd>{words.progressive.first ?? "None within what was stated"}</dd></div>
+                  {words.progressive.stiffness ? <div data-testid="part-answer-stiffness"><dt>Stiffness at the start</dt><dd>{words.progressive.stiffness}</dd></div> : null}
+                  {words.progressive.order ? <div data-testid="part-answer-order"><dt>Order of failure</dt><dd>{capital(words.progressive.order)}</dd></div> : null}
+                </>
               ) : null}
               <div data-testid="part-answer-displacement"><dt>Largest displacement</dt><dd>{words.displacement}</dd></div>
               {words.probes.map((p) => (
@@ -300,6 +310,8 @@ export function PartStage() {
               </div>
             ) : null}
             {words.buckling ? <p className="cv-answer-note" data-testid="part-buckling-note">{words.buckling.note}</p> : null}
+            {words.progressive?.unsettled ? <p className="cv-answer-note studio-alert" role="status" data-testid="part-progressive-unsettled">{words.progressive.unsettled}</p> : null}
+            {words.progressive ? <p className="cv-answer-note" data-testid="part-progressive-note">{words.progressive.note}</p> : null}
             <p className="cv-answer-note" data-testid="part-balance" data-passed={words.balance.passed ? "true" : "false"}>{words.balance.line}</p>
             {words.mesh ? <p className="cv-answer-note studio-alert" role="status" data-testid="part-mesh" data-walls={words.mesh.walls.join(" ")}>{words.mesh.line}</p> : null}
             {words.holes && !words.holes.known ? (

@@ -1,0 +1,2342 @@
+{
+ "about": "A made-up strip of [0/90]2s IM7/8552, 200 by 20 mm, pulled 4 mm by its end and followed to failure by the crack band on three meshes: with clamped grips, and free to narrow. Written by fea/tests/test_part_progressive.py.",
+ "read": {
+  "map": {
+   "schema": "anisotropy.part-map.v1",
+   "name": null,
+   "bodies": [
+    {
+     "id": "B1",
+     "name": null,
+     "volume_mm3": null,
+     "area_mm2": 4000.0,
+     "centre_mm": [
+      100.0,
+      10.0,
+      0.0
+     ],
+     "box_mm": [
+      [
+       0.0,
+       0.0,
+       0.0
+      ],
+      [
+       200.0,
+       20.0,
+       0.0
+      ]
+     ],
+     "walls": [
+      "W1"
+     ],
+     "faces": 1,
+     "faces_not_read": [],
+     "is": "surfaces"
+    }
+   ],
+   "walls": [
+    {
+     "id": "W1",
+     "body": "B1",
+     "name": null,
+     "drawn_as": "mid-surface",
+     "thickness_mm": null,
+     "thickness_range_mm": null,
+     "constant_thickness": null,
+     "shape": {
+      "is": "flat"
+     },
+     "area_mm2": 4000.0,
+     "size_mm": [
+      200.0,
+      20.0
+     ],
+     "along": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "centre_mm": [
+      100.0,
+      10.0,
+      0.0
+     ],
+     "normal": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "side_a": {
+      "faces": [
+       1
+      ],
+      "is": "upward",
+      "along_normal": true
+     },
+     "side_b": {
+      "faces": [
+       1
+      ],
+      "along_normal": false
+     },
+     "edges": [
+      {
+       "id": "E1",
+       "curves": [
+        1
+       ],
+       "length_mm": 200.0,
+       "centre_mm": [
+        100.0,
+        0.0,
+        0.0
+       ],
+       "meets": []
+      },
+      {
+       "id": "E2",
+       "curves": [
+        2
+       ],
+       "length_mm": 20.0,
+       "centre_mm": [
+        200.0,
+        10.0,
+        0.0
+       ],
+       "meets": []
+      },
+      {
+       "id": "E3",
+       "curves": [
+        3
+       ],
+       "length_mm": 200.0,
+       "centre_mm": [
+        100.0,
+        20.0,
+        0.0
+       ],
+       "meets": []
+      },
+      {
+       "id": "E4",
+       "curves": [
+        4
+       ],
+       "length_mm": 20.0,
+       "centre_mm": [
+        0.0,
+        10.0,
+        0.0
+       ],
+       "meets": []
+      }
+     ],
+     "holes": [],
+     "loops": [
+      {
+       "is": "outline",
+       "pieces": [
+        {
+         "is": "line",
+         "edge": "E1",
+         "from_mm": [
+          0.0,
+          0.0,
+          0.0
+         ],
+         "to_mm": [
+          200.0,
+          0.0,
+          0.0
+         ]
+        },
+        {
+         "is": "line",
+         "edge": "E2",
+         "from_mm": [
+          200.0,
+          0.0,
+          0.0
+         ],
+         "to_mm": [
+          200.0,
+          20.0,
+          0.0
+         ]
+        },
+        {
+         "is": "line",
+         "edge": "E3",
+         "from_mm": [
+          200.0,
+          20.0,
+          0.0
+         ],
+         "to_mm": [
+          0.0,
+          20.0,
+          0.0
+         ]
+        },
+        {
+         "is": "line",
+         "edge": "E4",
+         "from_mm": [
+          0.0,
+          20.0,
+          0.0
+         ],
+         "to_mm": [
+          0.0,
+          0.0,
+          0.0
+         ]
+        }
+       ]
+      }
+     ],
+     "joins": [],
+     "role": {
+      "is": "panel",
+      "why": "one flat wall",
+      "name_agrees": null
+     }
+    }
+   ],
+   "wall_joins": [],
+   "body_joins": [],
+   "limits": {
+    "slender": 5.0,
+    "taper_degrees": 10.0,
+    "smooth_degrees": 1.0
+   },
+   "axes": [
+    {
+     "direction": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "size_mm": 200.0
+    },
+    {
+     "direction": [
+      0.0,
+      1.0,
+      0.0
+     ],
+     "size_mm": 20.0
+    },
+    {
+     "direction": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "size_mm": 0.0
+    }
+   ],
+   "kind": {
+    "is": "plate",
+    "says": "a flat panel 200 x 20 mm (a surface: its layup gives its thickness)",
+    "why": [
+     "one flat wall, joined to nothing"
+    ],
+    "open": [
+     "the material and layup of W1 (a surface carries none)"
+    ]
+   },
+   "file_unit": "millimetres",
+   "unit_checked": true,
+   "names_read": true
+  }
+ },
+ "clamped": {
+  "setup": {
+   "schema": "anisotropy.part-setup.v1",
+   "regions": [
+    {
+     "id": "R1",
+     "walls": [
+      "W1"
+     ],
+     "zero_degrees": [
+      1,
+      0,
+      0
+     ],
+     "plies": [
+      {
+       "material": "im7-8552",
+       "angle_degrees": 0,
+       "thickness_mm": 0.18288
+      },
+      {
+       "material": "im7-8552",
+       "angle_degrees": 90,
+       "thickness_mm": 0.18288
+      },
+      {
+       "material": "im7-8552",
+       "angle_degrees": 0,
+       "thickness_mm": 0.18288
+      },
+      {
+       "material": "im7-8552",
+       "angle_degrees": 90,
+       "thickness_mm": 0.18288
+      },
+      {
+       "material": "im7-8552",
+       "angle_degrees": 90,
+       "thickness_mm": 0.18288
+      },
+      {
+       "material": "im7-8552",
+       "angle_degrees": 0,
+       "thickness_mm": 0.18288
+      },
+      {
+       "material": "im7-8552",
+       "angle_degrees": 90,
+       "thickness_mm": 0.18288
+      },
+      {
+       "material": "im7-8552",
+       "angle_degrees": 0,
+       "thickness_mm": 0.18288
+      }
+     ]
+    }
+   ],
+   "supports": [
+    {
+     "id": "S1",
+     "on": [
+      {
+       "wall": "W1",
+       "edge": "E4"
+      }
+     ],
+     "holds": "clamped"
+    },
+    {
+     "id": "S3",
+     "on": [
+      {
+       "wall": "W1",
+       "edge": "E2"
+      }
+     ],
+     "holds": "clamped",
+     "moves_mm": [
+      4.0,
+      0.0,
+      0.0
+     ]
+    }
+   ],
+   "loads": [],
+   "analysis": "progressive",
+   "law": "crack band"
+  },
+  "result": {
+   "schema": "anisotropy.part-result.v1",
+   "state": "solved",
+   "mesh": {
+    "elements": 1984,
+    "nodes": 2079,
+    "element_size_mm": 3.33333,
+    "element": "MITC4",
+    "element_size_from": "the answer's 5 mm, 1.5 times a step, to see whether the largest force of the pull settles",
+    "quality": {
+     "elements": 1984,
+     "corner_angle_degrees": {
+      "least": 90.0,
+      "least_wall": "W1",
+      "most": 90.0,
+      "most_wall": "W1"
+     },
+     "aspect_ratio": {
+      "most": 5.161,
+      "wall": "W1",
+      "at_mm": [
+       17.74,
+       2.812,
+       0.0
+      ]
+     },
+     "limits": {
+      "aspect_ratio_most": 10.0,
+      "corner_angle_least_degrees": 10.0,
+      "corner_angle_most_degrees": 160.0
+     },
+     "poor": 0,
+     "poor_on": {},
+     "beside_lowest": [],
+     "says": "All 1,984 elements are well shaped: corners between 90 and 90 degrees, sides at most 5.16 to 1"
+    },
+    "rows_across": {
+     "W1": 32
+    }
+   },
+   "displacement": {
+    "largest_mm": 4.0,
+    "at_mm": [
+     200.0,
+     0.0,
+     0.0
+    ],
+    "wall": "W1",
+    "vector_mm": [
+     4.0,
+     0.0,
+     0.0
+    ],
+    "out_of_plane": {
+     "largest_mm": 1.0608e-18,
+     "wall": "W1"
+    }
+   },
+   "walls": [
+    {
+     "id": "W1",
+     "name": null,
+     "lowest_strength_ratio": 0.353001,
+     "ply": 7,
+     "angle_degrees": 90.0,
+     "at_mm": [
+      0.681693,
+      19.867922,
+      -0.54864
+     ],
+     "criterion": "max_stress",
+     "mode": "transverse tension",
+     "region": "R1",
+     "not_known": {
+      "is": "support end",
+      "walls": []
+     },
+     "away": {
+      "lowest_strength_ratio": 0.355821,
+      "ply": 7,
+      "angle_degrees": 90.0,
+      "at_mm": [
+       0.0,
+       19.0625,
+       -0.54864
+      ],
+      "mode": "transverse tension",
+      "at_held_edge": true
+     },
+     "hot_spots": [
+      {
+       "lowest_strength_ratio": 0.353001,
+       "ply": 7,
+       "angle_degrees": 90.0,
+       "mode": "transverse tension",
+       "at_mm": [
+        0.681693,
+        19.867922,
+        -0.54864
+       ]
+      },
+      {
+       "lowest_strength_ratio": 0.353001,
+       "ply": 7,
+       "angle_degrees": 90.0,
+       "mode": "transverse tension",
+       "at_mm": [
+        0.681693,
+        0.132078,
+        -0.54864
+       ]
+      },
+      {
+       "lowest_strength_ratio": 0.353001,
+       "ply": 7,
+       "angle_degrees": 90.0,
+       "mode": "transverse tension",
+       "at_mm": [
+        199.318307,
+        0.132078,
+        -0.54864
+       ]
+      },
+      {
+       "lowest_strength_ratio": 0.353001,
+       "ply": 7,
+       "angle_degrees": 90.0,
+       "mode": "transverse tension",
+       "at_mm": [
+        199.318307,
+        19.867922,
+        -0.54864
+       ]
+      },
+      {
+       "lowest_strength_ratio": 0.359068,
+       "ply": 7,
+       "angle_degrees": 90.0,
+       "mode": "transverse tension",
+       "at_mm": [
+        8.995726,
+        14.242922,
+        -0.54864
+       ]
+      }
+     ],
+     "ratio_area": {
+      "wall_area_mm2": 4000.0,
+      "below": [
+       {
+        "ratio": 1.0,
+        "share": 1.0
+       },
+       {
+        "ratio": 1.5,
+        "share": 1.0
+       },
+       {
+        "ratio": 2.0,
+        "share": 1.0
+       },
+       {
+        "ratio": 3.0,
+        "share": 1.0
+       }
+      ],
+      "within_of_lowest": [
+       {
+        "times": 1.1,
+        "ratio": 0.388301,
+        "share": 1.0
+       },
+       {
+        "times": 1.5,
+        "ratio": 0.529502,
+        "share": 1.0
+       },
+       {
+        "times": 2.0,
+        "ratio": 0.706002,
+        "share": 1.0
+       }
+      ],
+      "read_from": "each element's lowest ratio over every ply face under its four in-plane points, its area its corners'"
+     },
+     "largest_stress": {
+      "sigma1_tension": {
+       "MPa": 3218.67,
+       "ply": 8,
+       "angle_degrees": 0.0,
+       "face": "toward side B",
+       "at_mm": [
+        2.544113,
+        19.867922,
+        -0.73152
+       ],
+       "at_hole_edge": null,
+       "value_known": false,
+       "why": "it lies at an end of support S1's edges, where a ply's stress has no finite value in this model: the number grows as the mesh is refined there; read a probe a short distance off, or give the real radius or bearing area"
+      },
+      "sigma1_compression": {
+       "MPa": -77.1621,
+       "ply": 7,
+       "angle_degrees": 90.0,
+       "face": "toward side B",
+       "at_mm": [
+        3.225806,
+        20.0,
+        -0.54864
+       ],
+       "at_hole_edge": null,
+       "value_known": false,
+       "why": "it lies at an end of support S1's edges, where a ply's stress has no finite value in this model: the number grows as the mesh is refined there; read a probe a short distance off, or give the real radius or bearing area"
+      },
+      "sigma2_tension": {
+       "MPa": 181.451,
+       "ply": 7,
+       "angle_degrees": 90.0,
+       "face": "toward side B",
+       "at_mm": [
+        0.681693,
+        19.867922,
+        -0.54864
+       ],
+       "at_hole_edge": null,
+       "value_known": false,
+       "why": "it lies at an end of support S1's edges, where a ply's stress has no finite value in this model: the number grows as the mesh is refined there; read a probe a short distance off, or give the real radius or bearing area"
+      },
+      "sigma2_compression": null,
+      "tau12": {
+       "MPa": -16.4101,
+       "ply": 7,
+       "angle_degrees": 90.0,
+       "face": "toward side B",
+       "at_mm": [
+        200.0,
+        19.0625,
+        -0.54864
+       ],
+       "at_hole_edge": null,
+       "value_known": false,
+       "why": "it lies at an end of support S3's edges, where a ply's stress has no finite value in this model: the number grows as the mesh is refined there; read a probe a short distance off, or give the real radius or bearing area"
+      }
+     },
+     "lowest_face": {
+      "ply": 7,
+      "angle_degrees": 90.0,
+      "face": "toward side B",
+      "height_mm": -0.54864,
+      "stress_MPa": [
+       28.8251,
+       181.451,
+       7.03109
+      ],
+      "strength_ratio": 0.353001,
+      "mode": "transverse tension",
+      "value_known": false,
+      "why": "it lies at an end of support S1's edges, where a ply's stress has no finite value in this model: the number grows as the mesh is refined there; read a probe a short distance off, or give the real radius or bearing area"
+     }
+    }
+   ],
+   "first_ply_failure": null,
+   "strength_ratios_missing": null,
+   "supports": [
+    {
+     "id": "S1",
+     "holds": "clamped",
+     "force_N": [
+      -49226.9,
+      5.50813e-11,
+      -6.52413e-28
+     ],
+     "moment_N_mm": [
+      -1.80267e-28,
+      4.36135e-12,
+      1.07247e-09
+     ],
+     "about_mm": [
+      0.0,
+      10.0,
+      0.0
+     ]
+    },
+    {
+     "id": "S3",
+     "holds": "clamped",
+     "force_N": [
+      49226.9,
+      5.6016e-10,
+      -1.71725e-28
+     ],
+     "moment_N_mm": [
+      6.11304e-26,
+      -4.36135e-12,
+      1.39347e-08
+     ],
+     "about_mm": [
+      200.0,
+      10.0,
+      0.0
+     ],
+     "moves_mm": [
+      4.0,
+      0.0,
+      0.0
+     ]
+    }
+   ],
+   "loads": [],
+   "probes": [],
+   "checks": [
+    {
+     "name": "equilibrium",
+     "passed": true,
+     "says": "the supports' reactions balance the applied loads to 6.5e-14 of the forces added up"
+    },
+    {
+     "name": "moment equilibrium",
+     "passed": true,
+     "says": "the supports' moments balance the loads' moments about the part's middle to 1.5e-13 of the moments added up"
+    },
+    {
+     "name": "mesh at small features",
+     "passed": true,
+     "features": [],
+     "walls": [],
+     "says": "at 3.33333 mm every hole has the elements round it that reading the stress beside it takes, every curve is followed closely enough, and every wall is wide enough for its elements"
+    },
+    {
+     "name": "curved walls",
+     "passed": true,
+     "rise": 0.0,
+     "mark": 0.01,
+     "walls": [],
+     "says": "the walls' curvature leaves this answer's displacement within 1 % of a firm joint of rotations inside them (under 0.01 % estimated)"
+    },
+    {
+     "name": "ultimate load",
+     "passed": true,
+     "factor": 0.782866,
+     "settled": false,
+     "says": "the part carries at most 36,510 N on S3, at a move of 3.131 mm (within the 4 mm stated), by its plies softened by their fracture energies; solved on three meshes, the largest force has not settled: the largest force read 36,559, 36,540, 36,508 N at moves of 3.136, 3.134, 3.131 mm with elements of 7.5, 5, 3.33 mm, within 0.14 % of one another, and the three do not move one way with shrinking steps, so the error left cannot be estimated; its fibres first break at an end of the clamped edge W1 E4, where the stress rises each time the mesh is refined, so the break begins earlier on a finer mesh: where the test holds the part free to narrow, hold it along the pull alone there, or model its tabs; 11.2 mm was solved too and left out: its elements are longer than its plies can soften in where the failure gathers",
+     "meshes": [
+      {
+       "size_mm": 7.5,
+       "rows": 14,
+       "elements": 392,
+       "seconds": 0.43,
+       "largest_force_n": 36559.1,
+       "at_move_mm": 3.13586,
+       "first_fibre_force_n": 36559.1
+      },
+      {
+       "size_mm": 5.0,
+       "rows": 22,
+       "elements": 880,
+       "seconds": 1.19,
+       "largest_force_n": 36539.7,
+       "at_move_mm": 3.1342,
+       "first_fibre_force_n": 36539.7
+      },
+      {
+       "size_mm": 3.33333,
+       "rows": 32,
+       "elements": 1984,
+       "seconds": 11.85,
+       "largest_force_n": 36507.7,
+       "at_move_mm": 3.13147,
+       "first_fibre_force_n": 36507.7
+      }
+     ],
+     "quantities": [
+      {
+       "what": "largest force",
+       "values": [
+        36559.1,
+        36539.7,
+        36507.7
+       ],
+       "left": null,
+       "order": null,
+       "order_used": null,
+       "safety": null,
+       "monotone": false,
+       "settled": false
+      },
+      {
+       "what": "its move",
+       "values": [
+        3.13586,
+        3.1342,
+        3.13147
+       ],
+       "left": null,
+       "order": null,
+       "order_used": null,
+       "safety": null,
+       "monotone": false,
+       "settled": false
+      }
+     ],
+     "left": null,
+     "mark": 0.005,
+     "ratio": 1.5,
+     "study_seconds": 12.5,
+     "begins_at": "an end of the clamped edge W1 E4"
+    }
+   ],
+   "solver": {
+    "name": "our shell",
+    "version": "0.1.0",
+    "seconds": 11.453
+   },
+   "seconds": 11.852,
+   "analysis": "progressive",
+   "progressive": {
+    "law": "crack band",
+    "raised": "moves",
+    "first_failure_factor": 0.35287,
+    "ultimate_factor": 0.782866,
+    "ultimate_settled": false,
+    "mesh_settled": true,
+    "may_read_high_measured_percent": null,
+    "stopped": "gave way",
+    "events": [
+     {
+      "factor": 0.355101,
+      "walls": [
+       "W1"
+      ],
+      "ply": 7,
+      "angle_degrees": 90.0,
+      "mode": "matrix tension",
+      "elements": 1984,
+      "softened_through": 1984,
+      "at_mm": [
+       1.612903,
+       19.6875,
+       0.0
+      ],
+      "curve_point": 1,
+      "move_mm": 1.4204,
+      "force_n": 17480.5,
+      "when": "before"
+     },
+     {
+      "factor": 0.355101,
+      "walls": [
+       "W1"
+      ],
+      "ply": 5,
+      "angle_degrees": 90.0,
+      "mode": "matrix tension",
+      "elements": 1984,
+      "softened_through": 1984,
+      "at_mm": [
+       1.612903,
+       19.6875,
+       0.0
+      ],
+      "curve_point": 1,
+      "move_mm": 1.4204,
+      "force_n": 17480.5,
+      "when": "before"
+     },
+     {
+      "factor": 0.355101,
+      "walls": [
+       "W1"
+      ],
+      "ply": 4,
+      "angle_degrees": 90.0,
+      "mode": "matrix tension",
+      "elements": 1984,
+      "softened_through": 1984,
+      "at_mm": [
+       1.612903,
+       19.6875,
+       0.0
+      ],
+      "curve_point": 1,
+      "move_mm": 1.4204,
+      "force_n": 17480.5,
+      "when": "before"
+     },
+     {
+      "factor": 0.355101,
+      "walls": [
+       "W1"
+      ],
+      "ply": 2,
+      "angle_degrees": 90.0,
+      "mode": "matrix tension",
+      "elements": 1984,
+      "softened_through": 1984,
+      "at_mm": [
+       1.612903,
+       19.6875,
+       0.0
+      ],
+      "curve_point": 1,
+      "move_mm": 1.4204,
+      "force_n": 17480.5,
+      "when": "before"
+     },
+     {
+      "factor": 0.782866,
+      "walls": [
+       "W1"
+      ],
+      "ply": 8,
+      "angle_degrees": 0.0,
+      "mode": "fibre tension",
+      "elements": 16,
+      "softened_through": 0,
+      "at_mm": [
+       1.612903,
+       19.6875,
+       0.0
+      ],
+      "curve_point": 2,
+      "move_mm": 3.13147,
+      "force_n": 36507.7,
+      "when": "at"
+     },
+     {
+      "factor": 0.782866,
+      "walls": [
+       "W1"
+      ],
+      "ply": 6,
+      "angle_degrees": 0.0,
+      "mode": "fibre tension",
+      "elements": 16,
+      "softened_through": 0,
+      "at_mm": [
+       1.612903,
+       19.6875,
+       0.0
+      ],
+      "curve_point": 2,
+      "move_mm": 3.13147,
+      "force_n": 36507.7,
+      "when": "at"
+     },
+     {
+      "factor": 0.782866,
+      "walls": [
+       "W1"
+      ],
+      "ply": 3,
+      "angle_degrees": 0.0,
+      "mode": "fibre tension",
+      "elements": 16,
+      "softened_through": 0,
+      "at_mm": [
+       1.612903,
+       19.6875,
+       0.0
+      ],
+      "curve_point": 2,
+      "move_mm": 3.13147,
+      "force_n": 36507.7,
+      "when": "at"
+     },
+     {
+      "factor": 0.782866,
+      "walls": [
+       "W1"
+      ],
+      "ply": 1,
+      "angle_degrees": 0.0,
+      "mode": "fibre tension",
+      "elements": 16,
+      "softened_through": 0,
+      "at_mm": [
+       1.612903,
+       19.6875,
+       0.0
+      ],
+      "curve_point": 2,
+      "move_mm": 3.13147,
+      "force_n": 36507.7,
+      "when": "at"
+     },
+     {
+      "factor": 0.532251,
+      "walls": [
+       "W1"
+      ],
+      "ply": 8,
+      "angle_degrees": 0.0,
+      "mode": "matrix tension",
+      "elements": 10,
+      "softened_through": 10,
+      "at_mm": [
+       4.83871,
+       18.4375,
+       0.0
+      ],
+      "curve_point": 14,
+      "move_mm": 2.12901,
+      "force_n": 24588.2,
+      "when": "after"
+     },
+     {
+      "factor": 0.532251,
+      "walls": [
+       "W1"
+      ],
+      "ply": 6,
+      "angle_degrees": 0.0,
+      "mode": "matrix tension",
+      "elements": 10,
+      "softened_through": 10,
+      "at_mm": [
+       4.83871,
+       18.4375,
+       0.0
+      ],
+      "curve_point": 14,
+      "move_mm": 2.12901,
+      "force_n": 24588.2,
+      "when": "after"
+     },
+     {
+      "factor": 0.532251,
+      "walls": [
+       "W1"
+      ],
+      "ply": 3,
+      "angle_degrees": 0.0,
+      "mode": "matrix tension",
+      "elements": 10,
+      "softened_through": 10,
+      "at_mm": [
+       4.83871,
+       18.4375,
+       0.0
+      ],
+      "curve_point": 14,
+      "move_mm": 2.12901,
+      "force_n": 24588.2,
+      "when": "after"
+     },
+     {
+      "factor": 0.532251,
+      "walls": [
+       "W1"
+      ],
+      "ply": 1,
+      "angle_degrees": 0.0,
+      "mode": "matrix tension",
+      "elements": 10,
+      "softened_through": 10,
+      "at_mm": [
+       4.83871,
+       18.4375,
+       0.0
+      ],
+      "curve_point": 14,
+      "move_mm": 2.12901,
+      "force_n": 24588.2,
+      "when": "after"
+     }
+    ],
+    "events_not_listed": 0,
+    "fracture_energies": [
+     {
+      "material": "im7-8552",
+      "fibre_tension_kj_m2": 81.5,
+      "fibre_compression_kj_m2": 106.3,
+      "matrix_mode_one_kj_m2": 0.2774,
+      "matrix_mode_two_kj_m2": 0.7878999999999999,
+      "from": "Camanho, Maimí and Dávila (2007), Prediction of size effects in notched laminates using continuum damage mechanics, Composites Science and Technology 67, Tables 3 and 5 (G1+, G1-, G2+ and G6 measured on IM7/8552)"
+     }
+    ],
+    "elements_too_long": 0,
+    "element_needed_mm": null,
+    "curve": [
+     {
+      "factor": 0.355101,
+      "largest_displacement_mm": 1.4204
+     },
+     {
+      "factor": 0.782866,
+      "largest_displacement_mm": 3.13147
+     },
+     {
+      "factor": 0.683219,
+      "largest_displacement_mm": 2.73288
+     },
+     {
+      "factor": 0.674799,
+      "largest_displacement_mm": 2.6992
+     },
+     {
+      "factor": 0.666424,
+      "largest_displacement_mm": 2.6657
+     },
+     {
+      "factor": 0.610286,
+      "largest_displacement_mm": 2.44115
+     },
+     {
+      "factor": 0.642294,
+      "largest_displacement_mm": 2.56918
+     },
+     {
+      "factor": 0.647014,
+      "largest_displacement_mm": 2.58806
+     },
+     {
+      "factor": 0.649296,
+      "largest_displacement_mm": 2.59718
+     },
+     {
+      "factor": 0.650348,
+      "largest_displacement_mm": 2.60139
+     },
+     {
+      "factor": 0.646031,
+      "largest_displacement_mm": 2.58412
+     },
+     {
+      "factor": 0.629313,
+      "largest_displacement_mm": 2.51725
+     },
+     {
+      "factor": 0.615742,
+      "largest_displacement_mm": 2.46297
+     },
+     {
+      "factor": 0.532251,
+      "largest_displacement_mm": 2.12901
+     },
+     {
+      "factor": 0.434125,
+      "largest_displacement_mm": 1.7365
+     },
+     {
+      "factor": 0.505621,
+      "largest_displacement_mm": 2.02248
+     },
+     {
+      "factor": 0.524718,
+      "largest_displacement_mm": 2.09887
+     },
+     {
+      "factor": 0.469522,
+      "largest_displacement_mm": 1.87809
+     },
+     {
+      "factor": 0.476301,
+      "largest_displacement_mm": 1.9052
+     },
+     {
+      "factor": 0.434615,
+      "largest_displacement_mm": 1.73846
+     },
+     {
+      "factor": 0.431107,
+      "largest_displacement_mm": 1.72443
+     },
+     {
+      "factor": 0.405541,
+      "largest_displacement_mm": 1.62216
+     },
+     {
+      "factor": 0.373868,
+      "largest_displacement_mm": 1.49547
+     }
+    ],
+    "energy_cracks_took_j": 1.14353,
+    "solves": 23,
+    "moved": [
+     {
+      "support": "S3",
+      "along": [
+       1.0,
+       0.0,
+       0.0
+      ],
+      "stated_move_mm": 4.0,
+      "start_stiffness_n_per_mm": 12306.7,
+      "first_failure": {
+       "move_mm": 1.41148,
+       "force_n": 17370.7
+      },
+      "largest_force_n": 36507.7,
+      "at_move_mm": 3.13147,
+      "curve": [
+       {
+        "move_mm": 0.0,
+        "force_n": 0.0
+       },
+       {
+        "move_mm": 1.4204,
+        "force_n": 17480.5
+       },
+       {
+        "move_mm": 3.13147,
+        "force_n": 36507.7
+       },
+       {
+        "move_mm": 2.73288,
+        "force_n": 31825.4
+       },
+       {
+        "move_mm": 2.6992,
+        "force_n": 31413.5
+       },
+       {
+        "move_mm": 2.6657,
+        "force_n": 31003.7
+       },
+       {
+        "move_mm": 2.44115,
+        "force_n": 28372.5
+       },
+       {
+        "move_mm": 2.56918,
+        "force_n": 29837.2
+       },
+       {
+        "move_mm": 2.58806,
+        "force_n": 30035.1
+       },
+       {
+        "move_mm": 2.59718,
+        "force_n": 30119.9
+       },
+       {
+        "move_mm": 2.60139,
+        "force_n": 30147.7
+       },
+       {
+        "move_mm": 2.58412,
+        "force_n": 29926.9
+       },
+       {
+        "move_mm": 2.51725,
+        "force_n": 29125.6
+       },
+       {
+        "move_mm": 2.46297,
+        "force_n": 28472.6
+       },
+       {
+        "move_mm": 2.12901,
+        "force_n": 24588.2
+       },
+       {
+        "move_mm": 1.7365,
+        "force_n": 20051.6
+       },
+       {
+        "move_mm": 2.02248,
+        "force_n": 23352.5
+       },
+       {
+        "move_mm": 2.09887,
+        "force_n": 24229.6
+       },
+       {
+        "move_mm": 1.87809,
+        "force_n": 21659.7
+       },
+       {
+        "move_mm": 1.9052,
+        "force_n": 21967.1
+       },
+       {
+        "move_mm": 1.73846,
+        "force_n": 20020.3
+       },
+       {
+        "move_mm": 1.72443,
+        "force_n": 19852.8
+       },
+       {
+        "move_mm": 1.62216,
+        "force_n": 18655.8
+       },
+       {
+        "move_mm": 1.49547,
+        "force_n": 17179.3
+       }
+      ]
+     }
+    ],
+    "stages": [
+     {
+      "what": "matrix tension begins in the 90 degree plies",
+      "move_mm": 1.4204,
+      "force_n": 17480.5,
+      "when": "before"
+     },
+     {
+      "what": "the largest force",
+      "move_mm": 3.13147,
+      "force_n": 36507.7,
+      "when": "at"
+     },
+     {
+      "what": "fibre tension begins in the 0 degree plies",
+      "move_mm": 3.13147,
+      "force_n": 36507.7,
+      "when": "at"
+     },
+     {
+      "what": "matrix tension begins in the 0 degree plies",
+      "move_mm": 2.12901,
+      "force_n": 24588.2,
+      "when": "after"
+     }
+    ],
+    "first_fibre_failure": {
+     "factor": 0.782866,
+     "move_mm": 3.13147,
+     "force_n": 36507.7,
+     "when": "at",
+     "ply": 8,
+     "angle_degrees": 0.0,
+     "mode": "fibre tension",
+     "walls": [
+      "W1"
+     ],
+     "at_mm": [
+      1.612903,
+      19.6875,
+      0.0
+     ]
+    },
+    "followed_down_to": 0.5,
+    "force_fell": true,
+    "says": "The moves of S3 are raised until the part has broken; the forces are S3's on the part along its move. The part starts at a stiffness of 12,310 N/mm. The first ply failure, by Hashin at the worst point of a ply, is at a move of 1.411 mm, 17,370 N. The plies begin to soften where an element's middle reaches a mode, first at 1.42 mm, by matrix tension in ply 7 (90 degrees) of W1. The force is largest at 36,510 N, at a move of 3.131 mm, where fibre tension begins in the 0 degree plies. Past it the force fell under 0.5 of its largest with fibres breaking: the part has broken, and the rest of its fall is not followed. Solved on three meshes, the largest force has not settled: the largest force read 36,559, 36,540, 36,508 N at moves of 3.136, 3.134, 3.131 mm with elements of 7.5, 5, 3.33 mm, within 0.14 % of one another, and the three do not move one way with shrinking steps, so the error left cannot be estimated; its fibres first break at an end of the clamped edge W1 E4, where the stress rises each time the mesh is refined, so the break begins earlier on a finer mesh: where the test holds the part free to narrow, hold it along the pull alone there, or model its tabs; 11.2 mm was solved too and left out: its elements are longer than its plies can soften in where the failure gathers.",
+    "meshes": [
+     {
+      "size_mm": 7.5,
+      "rows": 14,
+      "elements": 392,
+      "seconds": 0.43,
+      "largest_force_n": 36559.1,
+      "at_move_mm": 3.13586,
+      "first_fibre_force_n": 36559.1
+     },
+     {
+      "size_mm": 5.0,
+      "rows": 22,
+      "elements": 880,
+      "seconds": 1.19,
+      "largest_force_n": 36539.7,
+      "at_move_mm": 3.1342,
+      "first_fibre_force_n": 36539.7
+     },
+     {
+      "size_mm": 3.33333,
+      "rows": 32,
+      "elements": 1984,
+      "seconds": 11.85,
+      "largest_force_n": 36507.7,
+      "at_move_mm": 3.13147,
+      "first_fibre_force_n": 36507.7
+     }
+    ],
+    "meshes_settled": false
+   },
+   "standing": {
+    "schema": "anisotropy.part-standing.v1",
+    "trusted": false,
+    "governing": {
+     "wall": "W1",
+     "ratio": 0.353001,
+     "ply": 7,
+     "at_mm": [
+      0.681693,
+      19.867922,
+      -0.54864
+     ],
+     "criterion": "max_stress",
+     "mode": "transverse tension"
+    },
+    "checks": [
+     {
+      "name": "balance",
+      "verdict": "pass",
+      "says": "the supports' reactions balance the loads in force and in moment",
+      "walls": []
+     },
+     {
+      "name": "held",
+      "verdict": "pass",
+      "says": "the supports hold the part against every rigid motion",
+      "walls": []
+     },
+     {
+      "name": "mesh at small features",
+      "verdict": "pass",
+      "says": "at 3.33333 mm every hole has the elements round it that reading the stress beside it takes, every curve is followed closely enough, and every wall is wide enough for its elements",
+      "walls": []
+     },
+     {
+      "name": "mesh quality",
+      "verdict": "pass",
+      "says": "all 1,984 elements are well shaped: corners between 90 and 90 degrees, sides at most 5.16 to 1",
+      "walls": []
+     },
+     {
+      "name": "second solver",
+      "verdict": "not run",
+      "says": "no second solver was run for this answer",
+      "walls": []
+     },
+     {
+      "name": "singular point",
+      "verdict": "warn",
+      "says": "W1's lowest strength ratio lies at an end of the clamped edge W1 E4: a stress there can rise each time the mesh is refined, so the value may be the mesh's, not the part's; read it a short distance away, refine the mesh there, or give the real radius or bearing area",
+      "walls": [
+       "W1"
+      ]
+     },
+     {
+      "name": "linear",
+      "verdict": "pass",
+      "says": "the largest displacement, 4 mm on W1, is small enough for a linear answer",
+      "walls": []
+     },
+     {
+      "name": "shell",
+      "verdict": "pass",
+      "says": "every wall is at least 10 times as wide as its laminate is thick",
+      "walls": []
+     },
+     {
+      "name": "ultimate load",
+      "verdict": "warn",
+      "says": "the part carries at most 36,510 N on S3, at a move of 3.131 mm (within the 4 mm stated), by its plies softened by their fracture energies; solved on three meshes, the largest force has not settled: the largest force read 36,559, 36,540, 36,508 N at moves of 3.136, 3.134, 3.131 mm with elements of 7.5, 5, 3.33 mm, within 0.14 % of one another, and the three do not move one way with shrinking steps, so the error left cannot be estimated; its fibres first break at an end of the clamped edge W1 E4, where the stress rises each time the mesh is refined, so the break begins earlier on a finer mesh: where the test holds the part free to narrow, hold it along the pull alone there, or model its tabs; 11.2 mm was solved too and left out: its elements are longer than its plies can soften in where the failure gathers",
+      "walls": [
+       "W1"
+      ]
+     },
+     {
+      "name": "hand value",
+      "verdict": "not run",
+      "says": "no hand value is worked for a part of any shape yet",
+      "walls": []
+     },
+     {
+      "name": "solver warnings",
+      "verdict": "not run",
+      "says": "the solvers' own warnings are not read yet",
+      "walls": []
+     }
+    ],
+    "opening": "Lowest strength ratio 0.353 on W1, ply 7. Pulled by S3: first ply failure by Hashin at a move of 1.411 mm, 17371 N; largest force 36508 N at 3.131 mm on this mesh, not settled. Not to be trusted yet: W1's lowest strength ratio lies at an end of the clamped edge W1 E4: a stress there can rise each time the mesh is refined, so the value may be the mesh's, not the part's; read it a short distance away, refine the mesh there, or give the real radius or bearing area. The part carries at most 36,510 N on S3, at a move of 3.131 mm (within the 4 mm stated), by its plies softened by their fracture energies; solved on three meshes, the largest force has not settled: the largest force read 36,559, 36,540, 36,508 N at moves of 3.136, 3.134, 3.131 mm with elements of 7.5, 5, 3.33 mm, within 0.14 % of one another, and the three do not move one way with shrinking steps, so the error left cannot be estimated; its fibres first break at an end of the clamped edge W1 E4, where the stress rises each time the mesh is refined, so the break begins earlier on a finer mesh: where the test holds the part free to narrow, hold it along the pull alone there, or model its tabs; 11.2 mm was solved too and left out: its elements are longer than its plies can soften in where the failure gathers. The reactions balance the loads; the supports hold the part against every rigid motion; the mesh is fine enough at its small features; its elements are well shaped; the deflection is small enough for a linear answer; every wall is thin enough for a shell. Not checked: second solver, hand value and solver warnings.",
+    "situations": [
+     "peak-at-singular-point",
+     "unsettled"
+    ]
+   }
+  }
+ },
+ "free": {
+  "setup": {
+   "schema": "anisotropy.part-setup.v1",
+   "regions": [
+    {
+     "id": "R1",
+     "walls": [
+      "W1"
+     ],
+     "zero_degrees": [
+      1,
+      0,
+      0
+     ],
+     "plies": [
+      {
+       "material": "im7-8552",
+       "angle_degrees": 0,
+       "thickness_mm": 0.18288
+      },
+      {
+       "material": "im7-8552",
+       "angle_degrees": 90,
+       "thickness_mm": 0.18288
+      },
+      {
+       "material": "im7-8552",
+       "angle_degrees": 0,
+       "thickness_mm": 0.18288
+      },
+      {
+       "material": "im7-8552",
+       "angle_degrees": 90,
+       "thickness_mm": 0.18288
+      },
+      {
+       "material": "im7-8552",
+       "angle_degrees": 90,
+       "thickness_mm": 0.18288
+      },
+      {
+       "material": "im7-8552",
+       "angle_degrees": 0,
+       "thickness_mm": 0.18288
+      },
+      {
+       "material": "im7-8552",
+       "angle_degrees": 90,
+       "thickness_mm": 0.18288
+      },
+      {
+       "material": "im7-8552",
+       "angle_degrees": 0,
+       "thickness_mm": 0.18288
+      }
+     ]
+    }
+   ],
+   "supports": [
+    {
+     "id": "S1",
+     "on": [
+      {
+       "wall": "W1",
+       "edge": "E4"
+      }
+     ],
+     "holds": "held",
+     "freedoms": [
+      "x",
+      "z",
+      "ry"
+     ]
+    },
+    {
+     "id": "S2",
+     "on": [
+      {
+       "wall": "W1",
+       "edge": "E1"
+      }
+     ],
+     "holds": "symmetry",
+     "normal": "y"
+    },
+    {
+     "id": "S3",
+     "on": [
+      {
+       "wall": "W1",
+       "edge": "E2"
+      }
+     ],
+     "holds": "held",
+     "freedoms": [
+      "x"
+     ],
+     "moves_mm": [
+      4.0,
+      0.0,
+      0.0
+     ]
+    }
+   ],
+   "loads": [],
+   "analysis": "progressive",
+   "law": "crack band"
+  },
+  "result": {
+   "schema": "anisotropy.part-result.v1",
+   "state": "solved",
+   "mesh": {
+    "elements": 1984,
+    "nodes": 2079,
+    "element_size_mm": 3.33333,
+    "element": "MITC4",
+    "element_size_from": "the answer's 5 mm, 1.5 times a step, to see whether the largest force of the pull settles",
+    "quality": {
+     "elements": 1984,
+     "corner_angle_degrees": {
+      "least": 90.0,
+      "least_wall": "W1",
+      "most": 90.0,
+      "most_wall": "W1"
+     },
+     "aspect_ratio": {
+      "most": 5.161,
+      "wall": "W1",
+      "at_mm": [
+       17.74,
+       2.812,
+       0.0
+      ]
+     },
+     "limits": {
+      "aspect_ratio_most": 10.0,
+      "corner_angle_least_degrees": 10.0,
+      "corner_angle_most_degrees": 160.0
+     },
+     "poor": 0,
+     "poor_on": {},
+     "beside_lowest": [],
+     "says": "All 1,984 elements are well shaped: corners between 90 and 90 degrees, sides at most 5.16 to 1"
+    },
+    "rows_across": {
+     "W1": 32
+    }
+   },
+   "displacement": {
+    "largest_mm": 4.00002,
+    "at_mm": [
+     200.0,
+     20.0,
+     0.0
+    ],
+    "wall": "W1",
+    "vector_mm": [
+     4.0,
+     -0.01353,
+     0.0
+    ],
+    "out_of_plane": {
+     "largest_mm": 1.48863e-13,
+     "wall": "W1"
+    }
+   },
+   "walls": [
+    {
+     "id": "W1",
+     "name": null,
+     "lowest_strength_ratio": 0.359129,
+     "ply": 2,
+     "angle_degrees": 90.0,
+     "at_mm": [
+      105.76992,
+      17.992922,
+      0.36576
+     ],
+     "criterion": "max_stress",
+     "mode": "transverse tension",
+     "region": "R1",
+     "hot_spots": [
+      {
+       "lowest_strength_ratio": 0.359129,
+       "ply": 2,
+       "angle_degrees": 90.0,
+       "mode": "transverse tension",
+       "at_mm": [
+        105.76992,
+        17.992922,
+        0.36576
+       ]
+      },
+      {
+       "lowest_strength_ratio": 0.359129,
+       "ply": 2,
+       "angle_degrees": 90.0,
+       "mode": "transverse tension",
+       "at_mm": [
+        118.673146,
+        17.992922,
+        0.36576
+       ]
+      },
+      {
+       "lowest_strength_ratio": 0.359129,
+       "ply": 2,
+       "angle_degrees": 90.0,
+       "mode": "transverse tension",
+       "at_mm": [
+        89.640888,
+        15.757078,
+        0.36576
+       ]
+      },
+      {
+       "lowest_strength_ratio": 0.359129,
+       "ply": 2,
+       "angle_degrees": 90.0,
+       "mode": "transverse tension",
+       "at_mm": [
+        129.713951,
+        16.382078,
+        0.36576
+       ]
+      },
+      {
+       "lowest_strength_ratio": 0.359129,
+       "ply": 2,
+       "angle_degrees": 90.0,
+       "mode": "transverse tension",
+       "at_mm": [
+        67.060242,
+        6.382078,
+        0.36576
+       ]
+      }
+     ],
+     "ratio_area": {
+      "wall_area_mm2": 4000.0,
+      "below": [
+       {
+        "ratio": 1.0,
+        "share": 1.0
+       },
+       {
+        "ratio": 1.5,
+        "share": 1.0
+       },
+       {
+        "ratio": 2.0,
+        "share": 1.0
+       },
+       {
+        "ratio": 3.0,
+        "share": 1.0
+       }
+      ],
+      "within_of_lowest": [
+       {
+        "times": 1.1,
+        "ratio": 0.395042,
+        "share": 1.0
+       },
+       {
+        "times": 1.5,
+        "ratio": 0.538693,
+        "share": 1.0
+       },
+       {
+        "times": 2.0,
+        "ratio": 0.718258,
+        "share": 1.0
+       }
+      ],
+      "read_from": "each element's lowest ratio over every ply face under its four in-plane points, its area its corners'"
+     },
+     "largest_stress": {
+      "sigma1_tension": {
+       "MPa": 3186.28,
+       "ply": 1,
+       "angle_degrees": 0.0,
+       "face": "toward side A",
+       "at_mm": [
+        118.673146,
+        17.992922,
+        0.73152
+       ],
+       "at_hole_edge": null,
+       "value_known": true
+      },
+      "sigma1_compression": {
+       "MPa": -50.871,
+       "ply": 2,
+       "angle_degrees": 90.0,
+       "face": "toward side A",
+       "at_mm": [
+        199.318307,
+        0.757078,
+        0.54864
+       ],
+       "at_hole_edge": null,
+       "value_known": true
+      },
+      "sigma2_tension": {
+       "MPa": 178.355,
+       "ply": 2,
+       "angle_degrees": 90.0,
+       "face": "toward side B",
+       "at_mm": [
+        105.76992,
+        17.992922,
+        0.36576
+       ],
+       "at_hole_edge": null,
+       "value_known": true
+      },
+      "sigma2_compression": null,
+      "tau12": null
+     },
+     "lowest_face": {
+      "ply": 2,
+      "angle_degrees": 90.0,
+      "face": "toward side B",
+      "height_mm": 0.36576,
+      "stress_MPa": [
+       -50.871,
+       178.355,
+       -9.06254e-12
+      ],
+      "strength_ratio": 0.359129,
+      "mode": "transverse tension",
+      "value_known": true
+     }
+    }
+   ],
+   "first_ply_failure": null,
+   "strength_ratios_missing": null,
+   "supports": [
+    {
+     "id": "S1",
+     "holds": "held",
+     "force_N": [
+      -49226.0,
+      6.67865e-12,
+      3.20863e-24
+     ],
+     "moment_N_mm": [
+      -8.19955e-14,
+      -1.68371e-22,
+      -3.30403e-10
+     ],
+     "about_mm": [
+      0.0,
+      10.0,
+      0.0
+     ],
+     "freedoms": [
+      "x",
+      "z",
+      "ry"
+     ]
+    },
+    {
+     "id": "S2",
+     "holds": "symmetry",
+     "force_N": [
+      0.0,
+      9.88257e-10,
+      0.0
+     ],
+     "moment_N_mm": [
+      8.19955e-14,
+      0.0,
+      3.80312e-08
+     ],
+     "about_mm": [
+      100.0,
+      0.0,
+      0.0
+     ],
+     "freedoms": [
+      "y",
+      "rx",
+      "rz"
+     ]
+    },
+    {
+     "id": "S3",
+     "holds": "held",
+     "force_N": [
+      49226.0,
+      5.02224e-11,
+      0.0
+     ],
+     "moment_N_mm": [
+      2.38567e-21,
+      0.0,
+      1.6314e-08
+     ],
+     "about_mm": [
+      200.0,
+      10.0,
+      0.0
+     ],
+     "freedoms": [
+      "x"
+     ],
+     "moves_mm": [
+      4.0,
+      0.0,
+      0.0
+     ]
+    }
+   ],
+   "loads": [],
+   "probes": [],
+   "checks": [
+    {
+     "name": "equilibrium",
+     "passed": true,
+     "says": "the supports' reactions balance the applied loads to 6.0e-14 of the forces added up"
+    },
+    {
+     "name": "moment equilibrium",
+     "passed": true,
+     "says": "the supports' moments balance the loads' moments about the part's middle to 1.2e-13 of the moments added up"
+    },
+    {
+     "name": "mesh at small features",
+     "passed": true,
+     "features": [],
+     "walls": [],
+     "says": "at 3.33333 mm every hole has the elements round it that reading the stress beside it takes, every curve is followed closely enough, and every wall is wide enough for its elements"
+    },
+    {
+     "name": "curved walls",
+     "passed": true,
+     "rise": 0.0,
+     "mark": 0.01,
+     "walls": [],
+     "says": "the walls' curvature leaves this answer's displacement within 1 % of a firm joint of rotations inside them (under 0.01 % estimated)"
+    },
+    {
+     "name": "ultimate load",
+     "passed": true,
+     "factor": 0.784584,
+     "settled": true,
+     "says": "the part carries at most 36,590 N on S3, at a move of 3.138 mm (within the 4 mm stated), by its plies softened by their fracture energies; solved on three meshes, the largest force had settled: the largest force read 36,588, 36,588, 36,588 N at moves of 3.138, 3.138, 3.138 mm with elements of 7.5, 5, 3.33 mm, and the error left in the last is estimated at 0 % of it, under the 0.5 % taken as settled; 11.2 mm was solved too and left out: its elements are longer than its plies can soften in where the failure gathers",
+     "meshes": [
+      {
+       "size_mm": 7.5,
+       "rows": 14,
+       "elements": 392,
+       "seconds": 0.48,
+       "largest_force_n": 36587.7,
+       "at_move_mm": 3.13834,
+       "first_fibre_force_n": 36587.7
+      },
+      {
+       "size_mm": 5.0,
+       "rows": 22,
+       "elements": 880,
+       "seconds": 1.13,
+       "largest_force_n": 36587.7,
+       "at_move_mm": 3.13834,
+       "first_fibre_force_n": 36587.7
+      },
+      {
+       "size_mm": 3.33333,
+       "rows": 32,
+       "elements": 1984,
+       "seconds": 3.12,
+       "largest_force_n": 36587.7,
+       "at_move_mm": 3.13834,
+       "first_fibre_force_n": 36587.7
+      }
+     ],
+     "quantities": [
+      {
+       "what": "largest force",
+       "values": [
+        36587.7,
+        36587.7,
+        36587.7
+       ],
+       "left": 0.0,
+       "order": null,
+       "order_used": null,
+       "safety": null,
+       "monotone": true,
+       "settled": true
+      },
+      {
+       "what": "its move",
+       "values": [
+        3.13834,
+        3.13834,
+        3.13834
+       ],
+       "left": 0.0,
+       "order": null,
+       "order_used": null,
+       "safety": null,
+       "monotone": true,
+       "settled": true
+      }
+     ],
+     "left": 0.0,
+     "mark": 0.005,
+     "ratio": 1.5,
+     "study_seconds": 3.8,
+     "begins_at": null
+    }
+   ],
+   "solver": {
+    "name": "our shell",
+    "version": "0.1.0",
+    "seconds": 2.775
+   },
+   "seconds": 3.116,
+   "analysis": "progressive",
+   "progressive": {
+    "law": "crack band",
+    "raised": "moves",
+    "first_failure_factor": 0.359129,
+    "ultimate_factor": 0.784584,
+    "ultimate_settled": true,
+    "mesh_settled": true,
+    "may_read_high_measured_percent": null,
+    "stopped": "gave way",
+    "events": [
+     {
+      "factor": 0.359129,
+      "walls": [
+       "W1"
+      ],
+      "ply": 7,
+      "angle_degrees": 90.0,
+      "mode": "matrix tension",
+      "elements": 1984,
+      "softened_through": 1984,
+      "at_mm": [
+       117.741935,
+       17.8125,
+       0.0
+      ],
+      "curve_point": 1,
+      "move_mm": 1.43651,
+      "force_n": 17678.5,
+      "when": "before"
+     },
+     {
+      "factor": 0.359129,
+      "walls": [
+       "W1"
+      ],
+      "ply": 5,
+      "angle_degrees": 90.0,
+      "mode": "matrix tension",
+      "elements": 1984,
+      "softened_through": 1984,
+      "at_mm": [
+       117.741935,
+       17.8125,
+       0.0
+      ],
+      "curve_point": 1,
+      "move_mm": 1.43651,
+      "force_n": 17678.5,
+      "when": "before"
+     },
+     {
+      "factor": 0.359129,
+      "walls": [
+       "W1"
+      ],
+      "ply": 4,
+      "angle_degrees": 90.0,
+      "mode": "matrix tension",
+      "elements": 1984,
+      "softened_through": 1984,
+      "at_mm": [
+       117.741935,
+       17.8125,
+       0.0
+      ],
+      "curve_point": 1,
+      "move_mm": 1.43651,
+      "force_n": 17678.5,
+      "when": "before"
+     },
+     {
+      "factor": 0.359129,
+      "walls": [
+       "W1"
+      ],
+      "ply": 2,
+      "angle_degrees": 90.0,
+      "mode": "matrix tension",
+      "elements": 1984,
+      "softened_through": 1984,
+      "at_mm": [
+       117.741935,
+       17.8125,
+       0.0
+      ],
+      "curve_point": 1,
+      "move_mm": 1.43651,
+      "force_n": 17678.5,
+      "when": "before"
+     },
+     {
+      "factor": 0.784584,
+      "walls": [
+       "W1"
+      ],
+      "ply": 8,
+      "angle_degrees": 0.0,
+      "mode": "fibre tension",
+      "elements": 32,
+      "softened_through": 0,
+      "at_mm": [
+       4.83871,
+       19.6875,
+       0.0
+      ],
+      "curve_point": 2,
+      "move_mm": 3.13834,
+      "force_n": 36587.7,
+      "when": "at"
+     },
+     {
+      "factor": 0.784584,
+      "walls": [
+       "W1"
+      ],
+      "ply": 6,
+      "angle_degrees": 0.0,
+      "mode": "fibre tension",
+      "elements": 32,
+      "softened_through": 0,
+      "at_mm": [
+       4.83871,
+       19.6875,
+       0.0
+      ],
+      "curve_point": 2,
+      "move_mm": 3.13834,
+      "force_n": 36587.7,
+      "when": "at"
+     },
+     {
+      "factor": 0.784584,
+      "walls": [
+       "W1"
+      ],
+      "ply": 3,
+      "angle_degrees": 0.0,
+      "mode": "fibre tension",
+      "elements": 32,
+      "softened_through": 0,
+      "at_mm": [
+       4.83871,
+       19.6875,
+       0.0
+      ],
+      "curve_point": 2,
+      "move_mm": 3.13834,
+      "force_n": 36587.7,
+      "when": "at"
+     },
+     {
+      "factor": 0.784584,
+      "walls": [
+       "W1"
+      ],
+      "ply": 1,
+      "angle_degrees": 0.0,
+      "mode": "fibre tension",
+      "elements": 32,
+      "softened_through": 0,
+      "at_mm": [
+       4.83871,
+       19.6875,
+       0.0
+      ],
+      "curve_point": 2,
+      "move_mm": 3.13834,
+      "force_n": 36587.7,
+      "when": "at"
+     }
+    ],
+    "events_not_listed": 0,
+    "fracture_energies": [
+     {
+      "material": "im7-8552",
+      "fibre_tension_kj_m2": 81.5,
+      "fibre_compression_kj_m2": 106.3,
+      "matrix_mode_one_kj_m2": 0.2774,
+      "matrix_mode_two_kj_m2": 0.7878999999999999,
+      "from": "Camanho, Maimí and Dávila (2007), Prediction of size effects in notched laminates using continuum damage mechanics, Composites Science and Technology 67, Tables 3 and 5 (G1+, G1-, G2+ and G6 measured on IM7/8552)"
+     }
+    ],
+    "elements_too_long": 0,
+    "element_needed_mm": null,
+    "curve": [
+     {
+      "factor": 0.359129,
+      "largest_displacement_mm": 1.43652
+     },
+     {
+      "factor": 0.784584,
+      "largest_displacement_mm": 3.13834
+     },
+     {
+      "factor": 0.500924,
+      "largest_displacement_mm": 2.0037
+     },
+     {
+      "factor": 0.428629,
+      "largest_displacement_mm": 1.71452
+     },
+     {
+      "factor": 0.310971,
+      "largest_displacement_mm": 1.24389
+     }
+    ],
+    "energy_cracks_took_j": 2.16032,
+    "solves": 5,
+    "moved": [
+     {
+      "support": "S3",
+      "along": [
+       1.0,
+       0.0,
+       0.0
+      ],
+      "stated_move_mm": 4.0,
+      "start_stiffness_n_per_mm": 12306.5,
+      "first_failure": {
+       "move_mm": 1.43651,
+       "force_n": 17678.5
+      },
+      "largest_force_n": 36587.7,
+      "at_move_mm": 3.13834,
+      "curve": [
+       {
+        "move_mm": 0.0,
+        "force_n": 0.0
+       },
+       {
+        "move_mm": 1.43651,
+        "force_n": 17678.5
+       },
+       {
+        "move_mm": 3.13834,
+        "force_n": 36587.7
+       },
+       {
+        "move_mm": 2.0037,
+        "force_n": 23109.9
+       },
+       {
+        "move_mm": 1.71451,
+        "force_n": 19428.3
+       },
+       {
+        "move_mm": 1.24389,
+        "force_n": 13695.7
+       }
+      ]
+     }
+    ],
+    "stages": [
+     {
+      "what": "matrix tension begins in the 90 degree plies",
+      "move_mm": 1.43651,
+      "force_n": 17678.5,
+      "when": "before"
+     },
+     {
+      "what": "the largest force",
+      "move_mm": 3.13834,
+      "force_n": 36587.7,
+      "when": "at"
+     },
+     {
+      "what": "fibre tension begins in the 0 degree plies",
+      "move_mm": 3.13834,
+      "force_n": 36587.7,
+      "when": "at"
+     }
+    ],
+    "first_fibre_failure": {
+     "factor": 0.784584,
+     "move_mm": 3.13834,
+     "force_n": 36587.7,
+     "when": "at",
+     "ply": 8,
+     "angle_degrees": 0.0,
+     "mode": "fibre tension",
+     "walls": [
+      "W1"
+     ],
+     "at_mm": [
+      4.83871,
+      19.6875,
+      0.0
+     ]
+    },
+    "followed_down_to": 0.5,
+    "force_fell": true,
+    "says": "The moves of S3 are raised until the part has broken; the forces are S3's on the part along its move. The part starts at a stiffness of 12,310 N/mm. The first ply failure, by Hashin at the worst point of a ply, is at a move of 1.437 mm, 17,680 N. The plies begin to soften where an element's middle reaches a mode, first at 1.437 mm, by matrix tension in ply 7 (90 degrees) of W1. The force is largest at 36,590 N, at a move of 3.138 mm, where fibre tension begins in the 0 degree plies. Past it the force fell under 0.5 of its largest with fibres breaking: the part has broken, and the rest of its fall is not followed. Solved on three meshes, the largest force had settled: the largest force read 36,588, 36,588, 36,588 N at moves of 3.138, 3.138, 3.138 mm with elements of 7.5, 5, 3.33 mm, and the error left in the last is estimated at 0 % of it, under the 0.5 % taken as settled; 11.2 mm was solved too and left out: its elements are longer than its plies can soften in where the failure gathers.",
+    "meshes": [
+     {
+      "size_mm": 7.5,
+      "rows": 14,
+      "elements": 392,
+      "seconds": 0.48,
+      "largest_force_n": 36587.7,
+      "at_move_mm": 3.13834,
+      "first_fibre_force_n": 36587.7
+     },
+     {
+      "size_mm": 5.0,
+      "rows": 22,
+      "elements": 880,
+      "seconds": 1.13,
+      "largest_force_n": 36587.7,
+      "at_move_mm": 3.13834,
+      "first_fibre_force_n": 36587.7
+     },
+     {
+      "size_mm": 3.33333,
+      "rows": 32,
+      "elements": 1984,
+      "seconds": 3.12,
+      "largest_force_n": 36587.7,
+      "at_move_mm": 3.13834,
+      "first_fibre_force_n": 36587.7
+     }
+    ],
+    "meshes_settled": true
+   },
+   "standing": {
+    "schema": "anisotropy.part-standing.v1",
+    "trusted": true,
+    "governing": {
+     "wall": "W1",
+     "ratio": 0.359129,
+     "ply": 2,
+     "at_mm": [
+      105.76992,
+      17.992922,
+      0.36576
+     ],
+     "criterion": "max_stress",
+     "mode": "transverse tension"
+    },
+    "checks": [
+     {
+      "name": "balance",
+      "verdict": "pass",
+      "says": "the supports' reactions balance the loads in force and in moment",
+      "walls": []
+     },
+     {
+      "name": "held",
+      "verdict": "pass",
+      "says": "the supports hold the part against every rigid motion",
+      "walls": []
+     },
+     {
+      "name": "mesh at small features",
+      "verdict": "pass",
+      "says": "at 3.33333 mm every hole has the elements round it that reading the stress beside it takes, every curve is followed closely enough, and every wall is wide enough for its elements",
+      "walls": []
+     },
+     {
+      "name": "mesh quality",
+      "verdict": "pass",
+      "says": "all 1,984 elements are well shaped: corners between 90 and 90 degrees, sides at most 5.16 to 1",
+      "walls": []
+     },
+     {
+      "name": "second solver",
+      "verdict": "not run",
+      "says": "no second solver was run for this answer",
+      "walls": []
+     },
+     {
+      "name": "singular point",
+      "verdict": "pass",
+      "says": "no wall's lowest strength ratio lies at a point force, the end of a held edge or a joint at an angle",
+      "walls": []
+     },
+     {
+      "name": "linear",
+      "verdict": "pass",
+      "says": "the largest displacement, 4 mm on W1, is small enough for a linear answer",
+      "walls": []
+     },
+     {
+      "name": "shell",
+      "verdict": "pass",
+      "says": "every wall is at least 10 times as wide as its laminate is thick",
+      "walls": []
+     },
+     {
+      "name": "ultimate load",
+      "verdict": "pass",
+      "says": "the part carries at most 36,590 N on S3, at a move of 3.138 mm (within the 4 mm stated), by its plies softened by their fracture energies; solved on three meshes, the largest force had settled: the largest force read 36,588, 36,588, 36,588 N at moves of 3.138, 3.138, 3.138 mm with elements of 7.5, 5, 3.33 mm, and the error left in the last is estimated at 0 % of it, under the 0.5 % taken as settled; 11.2 mm was solved too and left out: its elements are longer than its plies can soften in where the failure gathers",
+      "walls": []
+     },
+     {
+      "name": "hand value",
+      "verdict": "not run",
+      "says": "no hand value is worked for a part of any shape yet",
+      "walls": []
+     },
+     {
+      "name": "solver warnings",
+      "verdict": "not run",
+      "says": "the solvers' own warnings are not read yet",
+      "walls": []
+     }
+    ],
+    "opening": "Lowest strength ratio 0.359 on W1, ply 2. Pulled by S3: first ply failure by Hashin at a move of 1.437 mm, 17678 N; largest force 36588 N at 3.138 mm. The reactions balance the loads; the supports hold the part against every rigid motion; the mesh is fine enough at its small features; its elements are well shaped; no lowest strength ratio sits on a singular point; the deflection is small enough for a linear answer; every wall is thin enough for a shell; it carries its loads as its plies fail one after another. Not checked: second solver, hand value and solver warnings.",
+    "situations": []
+   }
+  }
+ }
+}

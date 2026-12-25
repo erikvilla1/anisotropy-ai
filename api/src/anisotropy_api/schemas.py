@@ -2398,7 +2398,7 @@ class PlanStep(Contract):
                   "template", "scale", "add", "feature", "add_rib", "remove_rib", "move_rib", "fea", "design", "repair", "coupon", "panel", "hole", "use_design", "change_size", "carry",
                   # every other step a planner may keep (`tests/test_tool_list.py` holds the list to the planners' tools): a part's
                   # stated material, point force, moment, acceleration, point read and bond of two walls, and its runs; a repair's gauge and weave
-                  "material", "point_force", "moment", "acceleration", "probe", "bond_walls", "study", "cases", "buckling", "gauge", "weave",
+                  "material", "point_force", "moment", "acceleration", "probe", "bond_walls", "study", "cases", "buckling", "progressive", "gauge", "weave",
                   "compare",  # a bonded joint worked at several values of one input (ADR-0184 amendment 32)
                   "derive",  # a bonded joint's formula in letters (ADR-0184 amendment 38)
                   "read_statement"]  # a stated problem as read, which the engineer confirms (ADR-0233)
@@ -2413,7 +2413,11 @@ class PlanStep(Contract):
     repair: dict[str, Any] | None = None
     mesh_study: bool | None = None  # a part's solve the page asks on three meshes (ADR-0189 amendment 2): true on that step alone
     sweep: dict[str, Any] | None = None  # a part's solve the page asks once per value listed (ADR-0171 amendment 7): on that step alone
-    analysis: Literal["buckling"] | None = None  # a part's solve the page asks as buckling (ADR-0171 amendment 11): on that step alone
+    # a part's solve the page asks as buckling (ADR-0171 amendment 11) or with its plies followed to failure (amendment 31): on that step alone
+    analysis: Literal["buckling", "progressive"] | None = None
+    # what following the plies to failure adds to the setup the page sends (its `setup`: the analysis, the law, the fracture energies
+    # the sentence wrote) and the units the answer is also shown in (`shown_in`), ADR-0171 amendment 31: on that step alone
+    progressive: dict[str, Any] | None = None
     # a coupon's or a plate's change whose value the server worked out from values the sentence writes (ADR-0207 amendment 2): the
     # working, also said in the step's line; on that step alone
     derived: str | None = None
@@ -2426,7 +2430,7 @@ class PlanStep(Contract):
         `mesh_study` key (or `sweep`, ADR-0171 amendment 7, a worked-out value's `derived`, ADR-0207 amendment 2, or `read`, ADR-0233), so no other kind's
         contract changes."""
         out = handler(self)
-        for key in ("design", "repair", "mesh_study", "sweep", "analysis", "derived", "read"):
+        for key in ("design", "repair", "mesh_study", "sweep", "analysis", "progressive", "derived", "read"):
             if out.get(key) is None:
                 out.pop(key, None)
         return out

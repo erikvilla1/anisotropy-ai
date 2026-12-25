@@ -1543,10 +1543,16 @@ export type PlanStep = { n: number; role: PlanRole; tool: string; line: string; 
   mesh_study?: boolean;
   /** a part's solve the page asks once for each value listed (ADR-0171 amendment 7), held as the server wrote it */
   sweep?: PartSweep;
-  /** a part's solve the page asks as buckling (ADR-0171 amendment 11): the setup sent with its analysis set to buckling */
-  analysis?: "buckling";
+  /** a part's solve the page asks as buckling (ADR-0171 amendment 11): the setup sent with its analysis set to buckling; or followed
+   * to failure (ADR-0171 amendment 31): the setup sent with what `progressive` holds laid over it */
+  analysis?: "buckling" | "progressive";
+  /** what a part followed to failure is solved with beside its setup (ADR-0171 amendment 31), as the server wrote it: the analysis, the
+   * law and any fracture energies the sentence states, and the units the sentence wrote the pull in where they are not N and mm */
+  progressive?: PlanProgressive;
   /** the place and the quantity an answer of a confirmed reading reads (ADR-0233), so it is read with no model */
   read?: { place: Record<string, unknown>; quantity: string } };
+/** A progressive step's own setup keys and the units its sentence is in (ADR-0171 amendment 31). */
+export type PlanProgressive = { setup: Record<string, unknown>; shown_in: { force: string; length: string } | null };
 /** What a plan plans on: a coupon's or a plate's setup, a wing project, the repair the page holds (ADR-0144, step 5), a first draft of a
  * part from one sentence, made on the CAD page only once applied there (ADR-0163), or any part read from a STEP file, with its map and
  * setup as the part's page holds them (ADR-0171, ADR-0172). */
@@ -1586,6 +1592,9 @@ export type PlanApproval = { plan: Plan; project: ProjectRecord; version: unknow
 const wholeNumber = (v: unknown): v is number => typeof v === "number" && Number.isInteger(v);
 const SOLVER_TOOLS = new Set(["check", "run", "analyze", "compare", "sweep", "solve", "bond", "plies", "design", "repair"]);
 
+const readShownIn = (value: unknown): PlanProgressive["shown_in"] =>
+  (isObject(value) && isText(value.force) && isText(value.length) ? { force: value.force, length: value.length } : null);
+
 function readPlanStep(value: unknown): PlanStep | null {
   if (!isObject(value) || !wholeNumber(value.n) || !isText(value.tool) || !isText(value.line)) return null;
   const role: PlanRole = (PLAN_ROLES as readonly unknown[]).includes(value.role) ? value.role as PlanRole
@@ -1598,6 +1607,8 @@ function readPlanStep(value: unknown): PlanStep | null {
     ...(value.tool === "solve" && value.mesh_study === true ? { mesh_study: true } : {}),
     ...(value.tool === "solve" && isObject(value.sweep) ? { sweep: value.sweep as PartSweep } : {}),
     ...(value.tool === "solve" && value.analysis === "buckling" ? { analysis: "buckling" as const } : {}),
+    ...(value.tool === "solve" && value.analysis === "progressive" && isObject(value.progressive) && isObject(value.progressive.setup)
+      ? { analysis: "progressive" as const, progressive: { setup: value.progressive.setup, shown_in: readShownIn(value.progressive.shown_in) } } : {}),
     ...(value.tool === "answer" && isObject(value.read) && isObject(value.read.place) && isText(value.read.quantity)
       ? { read: { place: value.read.place, quantity: value.read.quantity } } : {}) };
 }
@@ -1992,11 +2003,36 @@ export type PartResult = {
   analysis?: string;
   /** a buckling solve's factors on the loads (ADR-0202 amendment 1), the lowest first; the rest of the result is its static answer */
   buckling?: PartBuckling;
+  /** a part followed to failure (ADR-0205): what was raised, each ply failure, and under a moved support its force against its move
+   * (amendment 3); the rest of the result is the static answer at the loads and moves stated */
+  progressive?: PartProgressive;
   checks: PartResultCheck[];
   /** The answer's own checks read into one standing (`anisotropy.part-standing.v1`, ADR-0186 amendment 1): absent in a result made
    * before it. Read through `standingOf`, which leaves out one it cannot read. */
   standing?: PartStanding;
 };
+/** A point of a pull's curve: the moved support's move along its direction and its force on the part along it. */
+export type PartPullPoint = { move_mm: number; force_n: number };
+/** A moved support's record in a part followed to failure (ADR-0205 amendment 3): its force against its move, the stiffness the part
+ * starts at, the first ply failure and the largest force. */
+export type PartPulled = { support: string; along: number[]; stated_move_mm: number; start_stiffness_n_per_mm: number | null;
+  first_failure: PartPullPoint | null; largest_force_n: number; at_move_mm: number; curve: PartPullPoint[] };
+/** A ply's failure in a part followed to failure: its walls, ply, angle and mode, the elements it began in, and under a moved
+ * support the move and force it began at, `when` before, at or after the largest force. */
+export type PartPlyEvent = { factor: number; walls: string[]; ply: number; angle_degrees: number; mode: string; elements?: number;
+  move_mm?: number; force_n?: number; when?: string };
+/** One mesh of a pull solved on three (ADR-0205 amendment 4). */
+export type PartPullMesh = { size_mm: number; rows?: number; elements: number; seconds?: number; largest_force_n: number; at_move_mm: number;
+  first_fibre_force_n?: number | null };
+/** A part followed to failure (`part_damage.solve_progressive`, ADR-0205): `raised` is "loads" or "moves"; under moves `moved` holds
+ * each moved support's curve, `stages` the curve's named points in the order they are reached, and `meshes` the three meshes the
+ * largest force was read on. `says` is the answer's own account. */
+export type PartProgressive = { law: string; raised?: string; first_failure_factor: number | null; ultimate_factor: number | null;
+  ultimate_settled?: boolean; meshes_settled?: boolean; stopped?: string; events: PartPlyEvent[]; events_not_listed?: number;
+  moved?: PartPulled[]; stages?: { what: string; move_mm: number; force_n: number; when?: string }[];
+  first_fibre_failure?: (PartPullPoint & { ply: number; angle_degrees: number; mode: string; when?: string }) | null;
+  force_fell?: boolean; followed_down_to?: number | null; meshes?: PartPullMesh[]; elements_too_long?: number; element_needed_mm?: number | null;
+  fracture_energies?: ({ material: string; from?: string } & Record<string, unknown>)[]; says: string };
 /** A buckling solve's answer (ADR-0202 amendment 1): the lowest factor on the loads stated that buckles the part (null when the loads
  * press nothing: they pull more than they press), each mode's factor and the point its shape moves most at, and the lowest factor with
  * every load reversed where the solve found one. */

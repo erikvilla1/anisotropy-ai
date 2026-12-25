@@ -12,6 +12,7 @@ import { askedStress, inPlies, pliesWords, stressWords, type AskedStress } from 
 import { PART_STRESS_KEYS } from "./studio-api";
 import type { PartCheck, PartFirstPlyFailure, PartLoad, PartMap, PartNotKnown, PartRegion, PartProbeHeight, PartResult, PartResultProbe, PartResultWall, PartSetup, PartSolve, PartStanding, PartStressAt, PartStressKey, PartWall, Plan } from "./studio-api";
 import type { PlanAnswer } from "./plan-kinds";
+import { asksOfFailure, progressiveAnswer, progressiveVerdict, progressiveWords, unitsAsked, type ProgressiveWords, type ShownIn } from "./part-progressive";
 
 /** The quiet tones the walls are drawn in by role, in the order the roles first appear in the map: greys with a little colour, so the
  * part reads as its parts without any one of them standing out. */
@@ -255,6 +256,8 @@ export type ResultWords = {
   second: SecondSolver | null;
   /** A buckling solve's factors (ADR-0171 amendment 11); null for an answer to the loads alone. */
   buckling: BucklingWords | null;
+  /** A part followed to failure (ADR-0171 amendment 31); null for an answer to the loads alone. */
+  progressive: ProgressiveWords | null;
   basis: string;
 };
 
@@ -270,10 +273,14 @@ export const BUCKLING_MODES = 4;
 /** What linear buckling of the part as drawn does not establish (the planner's `BUCKLING_BASIS`). */
 export const BUCKLING_NOTE = "Linear buckling of the part as drawn, with the loads' own stresses before it: no imperfection or large displacement, so a real part can buckle at a lower load.";
 
-/** The setup a solve's result is compared with to say it is stale: a buckling solve's analysis and modes are the step's, not the setup's. */
+/** The setup a solve's result is compared with to say it is stale: a buckling solve's analysis and modes are the step's, not the
+ * setup's, and so are a progressive solve's analysis, law and fracture energies (ADR-0171 amendment 31). */
 export const solvedAs = (setup: PartSetup | Record<string, unknown>): string => {
   const { analysis, modes: _modes, ...rest } = setup as Record<string, unknown>;
-  return JSON.stringify(analysis === "buckling" ? rest : setup);
+  if (analysis === "buckling") return JSON.stringify(rest);
+  if (analysis !== "progressive") return JSON.stringify(setup);
+  const { law: _law, fracture_energies: _energies, ...stated } = rest;
+  return JSON.stringify(stated);
 };
 
 export function bucklingWords(result: PartResult, map: PartMap): BucklingWords | null {
@@ -341,7 +348,7 @@ export function standingOf(result: PartResult): PartStanding | null {
 }
 
 /** The checks the results panel already says in lines of their own: the balance, the mesh at small features, the second solver. */
-const SAID_APART = new Set(["balance", "mesh at small features", "second solver"]);
+const SAID_APART = new Set(["balance", "mesh at small features", "second solver", "ultimate load"]);
 
 /** What a result's own checks say before its numbers (ADR-0186 amendment 1), in the product's words: whether it is to be trusted; each
  * check that failed or warned, as it says it; the checks that hold, in one line; and those not run. `alerts` leaves out what the panel
@@ -442,7 +449,7 @@ export function edgePlies(result: PartResult): { line: string; walls: string[] }
 /** Whether the answer is not known from this result's holes: the check did not pass and no ply fails all the same. */
 const holesUnknown = (holes: HoleStress | null): holes is HoleStress => holes !== null && !holes.known && !holes.failsAllTheSame;
 
-export function resultWords(result: PartResult, map: PartMap): ResultWords {
+export function resultWords(result: PartResult, map: PartMap, units: ShownIn = null): ResultWords {
   const named = new Map(map.walls.map((w) => [w.id, w]));
   const d = result.displacement;
   const sorted = wallsByRatio(result);
@@ -476,7 +483,8 @@ export function resultWords(result: PartResult, map: PartMap): ResultWords {
     singular: notKnown(result),
     second: secondSolver(result),
     buckling: bucklingWords(result, map),
-    basis: `${capital(criterionWords(criterion))} criterion, first ply to fail · ${result.mesh.elements.toLocaleString("en-US")} ${elementWords(result)} of ${shown(result.mesh.element_size_mm, 3)} mm · static, linear${result.analysis === "buckling" ? ", then linear buckling" : ""}`,
+    progressive: progressiveWords(result, units),
+    basis: `${capital(criterionWords(criterion))} criterion, first ply to fail · ${result.mesh.elements.toLocaleString("en-US")} ${elementWords(result)} of ${shown(result.mesh.element_size_mm, 3)} mm · static, linear${result.analysis === "buckling" ? ", then linear buckling" : result.analysis === "progressive" && result.progressive ? `, then followed to failure by the ${result.progressive.law}` : ""}`,
   };
 }
 
@@ -618,7 +626,10 @@ const unknownPast = (holes: HoleStress | null, coarse: { walls: string[] } | nul
   (holesUnknown(holes) ? holes.walls.filter((w) => !(coarse?.walls ?? []).includes(w)) : []);
 
 /** The verdict on the project card: the lowest strength ratio, and whether a ply fails under the loads stated. */
-export function partVerdict(result: PartResult, map: PartMap): CardVerdict {
+export function partVerdict(result: PartResult, map: PartMap, units: ShownIn = null): CardVerdict {
+  // a part followed to failure leads with what it carries at most, not with the first ply's ratio (ADR-0171 amendment 31)
+  const followed = progressiveWords(result, units);
+  if (followed) return progressiveVerdict(followed, result.progressive?.ultimate_factor ?? null);
   const lowest = wallsByRatio(result)[0];
   if (!lowest || lowest.lowest_strength_ratio === null) {
     const why = result.strength_ratios_missing ? ` ${result.strength_ratios_missing.charAt(0).toUpperCase()}${result.strength_ratios_missing.slice(1)}.` : "";
@@ -934,7 +945,14 @@ export function partPlanAnswer(question: string, result: PartResult, map: PartMa
   const q = question.toLowerCase();
   const qs = q.replace(CRITERION_NAMED, " "); // the question with the criterion's own name taken out, read for a stress asked
   const safety = safetyAsked(q);
-  const words = resultWords(result, map);
+  // a part followed to failure (ADR-0171 amendment 31): the plan that followed it, or a question on its largest force, its first
+  // failure, its curve or its order of failure, is answered from the pull, in the units the plan's sentence or the question names
+  const followed = (steps ?? []).map((s) => (s as { progressive?: { shown_in?: ShownIn } }).progressive).find((x) => x !== undefined && x !== null);
+  const words = resultWords(result, map, followed?.shown_in ?? unitsAsked(question));
+  if (words.progressive && (followed || asksOfFailure(question, words.progressive)) && !ASKS_BUCKLING.test(q)) {
+    const said = progressiveAnswer(words.progressive, question);
+    return { state: "done", heading: said.heading, more: said.more, note: said.note };
+  }
   const lowest = words.lowest;
   // a load solved at a reference (1 of the unit asked) is the ratio times it: the ratio is then given to the load's four figures in
   // every answer, so the ratio and the load found agree (ADR-0172 amendment 17)
