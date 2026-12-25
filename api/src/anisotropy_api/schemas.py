@@ -428,6 +428,7 @@ UUID_PATTERN = r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0
 
 
 VALUES_LIMIT_BYTES = 200_000  # a values object is a few kilobytes
+SLICE_REPORT_LIMIT_BYTES = FORM_LIMIT_BYTES  # a solved slice with its elements is some hundreds of kilobytes
 
 
 class CouponJobRequest(Contract):
@@ -3191,6 +3192,22 @@ class RepairSolveRequest(RepairRequest):
     cut faces of a flush repair carries load (`bonded`) or nothing (`open`, ADR-0132's choice unless said)."""
 
     cut_faces: Literal["open", "bonded"] = "open"
+
+
+class RepairScaleRequest(RepairRequest):
+    """A solved slice's answer asked for at another load (ADR-0132 amendment 5): the repair at its new load, the repair the slice was
+    solved for (`solved_for`, the same but for its load), and the slice's own report as the solve answered it (`report`)."""
+
+    cut_faces: Literal["open", "bonded"] = "open"
+    solved_for: dict[str, Any]
+    report: dict[str, Any]
+
+    @field_validator("report")
+    @classmethod
+    def report_size(cls, value: dict[str, Any]) -> dict[str, Any]:
+        if len(json.dumps(value)) > SLICE_REPORT_LIMIT_BYTES:
+            raise ValueError(f"The report is over {SLICE_REPORT_LIMIT_BYTES} bytes; a solved slice's is far below")
+        return value
 
 
 class RepairAnswer(Contract):

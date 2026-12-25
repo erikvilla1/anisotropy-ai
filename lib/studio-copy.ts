@@ -78,6 +78,7 @@ export const FAILED_WORDS: Record<string, string> = {
   "the joint calculation": "The joint could not be worked",
   "the joint's check": "The joint's check could not be run",
   "the solve of the slice": "The slice could not be solved",
+  "the slice at another load": "The slice could not be worked for this load",
   "the bond's run": "The bond could not be followed",
   "starting the repair's run": "The repair's run could not be started",
   "the repair's run": "The run's progress could not be read",

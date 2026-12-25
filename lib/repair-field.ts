@@ -115,5 +115,5 @@ export function fieldWords(report: RepairReport, values: BondValues | null, slic
   }
   if (result === "used") note.push("At 100 % a ply reaches a strength.");
   if (result === "peel") note.push("Tension pulls the patch off.");
-  return { title: `${RESULT_WORDS[result]}, ${field.unit}`, from: `${shown(values.load)} ${force}, ${values.source === "slice" ? "solved slice" : "by hand"}`, note: [...note, drawn] };
+  return { title: `${RESULT_WORDS[result]}, ${field.unit}`, from: `${shown(values.load)} ${force}, ${values.source !== "slice" ? "by hand" : slice?.scaled_from === undefined ? "solved slice" : `from the slice solved at ${shown(slice.scaled_from)}`}`, note: [...note, drawn] };
 }

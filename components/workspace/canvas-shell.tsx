@@ -118,14 +118,18 @@ export function CanvasShell({ title, kind, tree, stage, assistant, status, stage
       // a study's parameters; a narrow screen has room beside a narrow key only
       const key = [...root.querySelectorAll<HTMLElement>(".cv-view .st-key, .cv-stage .st-key")].map((e) => e.getBoundingClientRect()).find((b) => b.width > 0);
       const over = here === "cad" ? card.current?.getBoundingClientRect() : root.querySelector<HTMLElement>(".cv-over .part-params")?.getBoundingClientRect();
-      const wide = stageBox.width >= 640;
-      const next: FreeArea = window.matchMedia(NARROW).matches ? { left: key?.width && key.width < 0.3 * stageBox.width ? Math.round(key.right - stageBox.left + 6) : 8, right: 8, top: below, bottom: 8 }
+      const wide = stageBox.width >= 640, narrow = window.matchMedia(NARROW).matches, foot = root.querySelector<HTMLElement>(".cv-stage .st-sliders")?.getBoundingClientRect();
+      // at its foot, the sliders, and on a narrow screen what the colours are of over them
+      const words = foot?.height && narrow ? root.querySelector<HTMLElement>(".cv-stage .studio-scene-key")?.getBoundingClientRect() : undefined;
+      const feet = foot?.height ? Math.round(stageBox.bottom - Math.min(foot.top, words?.height ? words.top : foot.top)) : 0;
+      const next: FreeArea = narrow ? { left: key?.width && key.width < 0.3 * stageBox.width ? Math.round(key.right - stageBox.left + 6) : 8, right: 8, top: below, bottom: feet + 8 }
         : { left: key?.width && key.width < 0.4 * stageBox.width ? Math.round(key.right - stageBox.left + 16) : 16, right: over?.width && wide ? Math.round(stageBox.right - over.left + 16) : 16,
-          top: Math.max(24, below), bottom: 28 };
+          top: Math.max(24, below), bottom: Math.max(28, feet + 10) };
       (["left", "right", "top", "bottom"] as const).forEach((edge) => root.style.setProperty(`--free-${edge[0]}`, `${next[edge]}px`));
       // the axes stand in the corner of the stage under the key, or beside a key that reaches down to them
       const under = !key?.width || key.bottom + AXES_ROOM < stageBox.bottom - next.bottom;
-      root.style.setProperty("--axes-l", `${under ? 16 : next.left}px`);
+      root.style.setProperty("--axes-l", `${under ? 16 : narrow ? -200 : next.left}px`); // on a narrow screen there is no room beside it
+      root.style.setProperty("--feet-l", `${foot && key?.width && !narrow && key.bottom + 6 > foot.top ? next.left - 6 : 14}px`); // the sliders, the same
       setFree((before) => (sameFree(before, next) ? before : next));
     };
     measure();
@@ -134,7 +138,7 @@ export function CanvasShell({ title, kind, tree, stage, assistant, status, stage
     // a key comes with a result and goes with it: it is followed from when it is drawn
     const stage = root.querySelector(".cv-stage"), followed = new Set<Element>();
     const follow = () => {
-      const now = stage ? [...stage.querySelectorAll(".cv-view, .st-tools, .st-key")] : [];
+      const now = stage ? [...stage.querySelectorAll(".cv-view, .st-tools, .st-key, .st-sliders, .studio-scene-key")] : [];
       followed.forEach((el) => { if (!now.includes(el)) { watch.unobserve(el); followed.delete(el); measure(); } });
       now.forEach((el) => { if (!followed.has(el)) { followed.add(el); watch.observe(el); } });
     };

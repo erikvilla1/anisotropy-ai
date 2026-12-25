@@ -1,12 +1,12 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import { ArrowRight, Check, Minus, Plus, X } from "lucide-react";
 import { markedRows } from "@/lib/cad-shape";
 import { anglesText, countOf, countValue, featureOf, lengthText, repairApplicable, repairDragChange, repairHandles, repairJudgedWords, repairSendHeld, repairSketch,
-  repairWords, shortLabel, sizeOf, thicknessScale, typedAngles, typedChange, typedCount, workedRows, type RepairShapeChange, type RepairShapeCount, type RepairShapeMap, type RepairShapeSize } from "@/lib/cad-repair";
+  repairWords, shortLabel, sizeOf, stepChange, stepSpan, thicknessScale, typedAngles, typedChange, typedCount, workedRows, type RepairShapeChange, type RepairShapeCount, type RepairShapeMap, type RepairShapeSize } from "@/lib/cad-repair";
 import { EXAMPLE_REPAIR, kindOf, REPAIR_KINDS, REPAIR_UNIT_WORDS, repairRows, shown, unitsOf, type RepairKind } from "@/lib/repair";
 import { REPAIR_HREF, workspace } from "@/lib/workspaces";
 import { CanvasShell } from "./canvas-shell";
@@ -14,7 +14,7 @@ import { Slot, useCanvasSlots } from "./canvas-slots";
 import { RepairCadChat } from "./cad-repair-chat";
 import { RepairCadProvider, useRepairCad } from "./cad-repair-context";
 import { ValueBox } from "./cad-value-box";
-import { StageHint, StageTools, ViewButton } from "./stage-tools";
+import { StageHint, StageSlider, StageSliders, StageTools, ViewButton } from "./stage-tools";
 import { useHandles } from "./use-handles";
 import type { FitView } from "@/components/studio/fit-camera";
 import { StepPanel } from "./panels/step-panel";
@@ -346,16 +346,42 @@ function PlyLines({ shape }: { shape: RepairShapeMap }) {
 
 // ------------------------------------------------------------------------------------------------------------------ the stage
 
+const SLIDE_MS = 220; // a slider that has stood still this long is taken
+
+/** The steps' length on a slider under the model: each place it stands is shown over the repair as a change, in the place of the last, and
+ * worked by hand; nothing changes until it is applied. What the shape's check or the template refuses is said, and the slider goes back. */
+function StepLength({ onSaid }: { onSaid: (words: string | null) => void }) {
+  const { shape, preview, pending, stage, discard, busy } = useRepairCad();
+  const held = stepSpan(shape, repairSketch(shape)), now = stepSpan(preview?.shape ?? shape, repairSketch(preview?.shape ?? shape))?.value ?? held?.value ?? null;
+  const [at, setAt] = useState<number | null>(null), say = useRef(onSaid);
+  say.current = onSaid;
+  useEffect(() => { setAt(null); }, [now]);
+  const step = held?.step ?? 1, was = held?.value ?? null;
+  useEffect(() => {
+    if (at === null || busy) return; // the change before it is still on its way
+    const timer = window.setTimeout(() => {
+      const only = pending.length === 1 ? pending[0].change : null;
+      if (at === was && only?.action === "set" && only.size === "step_length") { say.current(null); discard(); return; } // back where it was: no change is left
+      void stage([stepChange(at, step)], "you", null, true).then((out) => { say.current(out.ok ? null : out.reasons.join(" ")); if (!out.ok) setAt(null); });
+    }, SLIDE_MS);
+    return () => window.clearTimeout(timer);
+  }, [at, busy, step, was, pending, stage, discard]);
+  if (!held || now === null) return null;
+  const value = at ?? now;
+  return <StageSlider label="Step length" min={held.min} max={Math.max(held.max, now)} step={held.step} value={value} said={lengthText(value, held.unit)} onMove={(v) => setAt(v === now ? null : v)} testId="cad-step-slider" />;
+}
+
 /** The centre of the repair's CAD page: the repair in 3D (the panel seen through, the patch step by step, the cover plies), and a change
  * shown over it with the repair as it is dashed; the change's card, with Apply, under it. */
 export function RepairCadStage() {
-  const { shape, preview, problem, reading, stage, busy } = useRepairCad();
-  const { answer, stale, empty, restart } = useRepair();
+  const { shape, preview, worked, problem, reading, stage, busy } = useRepairCad();
+  const { answer, stale, empty, restart, solve, solveStale } = useRepair();
+  const [slid, setSlid] = useState<string | null>(null);
   const canvas = useCanvasSlots();
   const now = repairSketch(shape);
   const after = preview ? repairSketch(preview.shape) : null;
   const drawn = after ?? now;
-  const rows = answer ? repairRows(answer.report) : [];
+  const hand = after ? worked : answer && !stale ? answer : null, rows = hand ? repairRows(hand.report) : [];
   // the handles stand on the repair drawn, on the laminate's top face as drawn: the change shown, or the repair as it is (ADR-0155 amendment 1)
   const base = preview ? preview.shape : shape;
   const list = base && drawn ? repairHandles(base, drawn, drawn.thickness * thicknessScale(drawn)) : [];
@@ -377,11 +403,14 @@ export function RepairCadStage() {
             <div className="band-answer" data-testid="cad-part-card">
               <h2>{(preview?.shape ?? shape).kind === "external" ? "A patch on top" : "A flush patch"}</h2>
               <p className="band-note" data-testid="cad-part-words">{repairWords(preview?.shape ?? shape)}</p>
-              {answer && !stale && !after && rows.length ? <dl className="band-rows" data-testid="cad-part-summary">{rows.map((r) => <div key={r.is}><dt>{r.is}</dt><dd>{r.value}</dd></div>)}</dl> : null}
+              {rows.length ? <dl className="band-rows" data-testid="cad-part-summary">{rows.map((r) => <div key={r.is}><dt>{r.is}</dt><dd>{r.value}</dd></div>)}</dl> : null}
+              {solve && (solveStale || after) ? <p className="band-note" data-testid="cad-slice-old">The slice was solved for the repair as it was. Solve it again in FEA{after ? " once the change is made" : ""}.</p> : null}
               <RepairChangeCard />
+              {slid ? <p className="studio-field-error" role="alert" data-testid="cad-slide-refused">{slid}</p> : null}
               {said ? <p className="studio-field-error" role="alert" data-testid="cad-drag-refused">{said}</p> : null}
             </div>
           </Slot>
+          <StageSliders><StepLength onSaid={setSlid} /></StageSliders>
           {after ? <StageHint>Dashed: the repair as it is now</StageHint> : <StageHint><span data-testid="cad-handles-hint">{handles ? "Drag a dot to change a size, drag beside it to turn" : "Drag to turn, scroll to zoom"}</span></StageHint>}
         </div>
       ) : (

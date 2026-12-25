@@ -27,7 +27,8 @@ export function ModelLabels({ marks, layer }: { marks: ModelMarksDrawn; layer: R
 /** How long a load's arrow is drawn on the screen, in pixels, where the view is square on to it. */
 const ARROW = 40;
 
-export function ModelLabelsSync({ marks, layer, free }: { marks: ModelMarksDrawn; layer: RefObject<HTMLDivElement | null>; free: FreeArea | null }) {
+/** `up` is how far a part has gone up where a model is pulled apart; with no part, how far the highest has. */
+export function ModelLabelsSync({ marks, layer, free, up }: { marks: ModelMarksDrawn; layer: RefObject<HTMLDivElement | null>; free: FreeArea | null; up?: (part?: number) => number }) {
   const invalidate = useThree((s) => s.invalidate);
   const sizes = useRef<{ of: ModelMarksDrawn; w: number; boxes: { w: number; h: number }[]; over: Box[]; free: FreeArea | null } | null>(null);
   const v = useMemo(() => new THREE.Vector3(), []);
@@ -35,7 +36,7 @@ export function ModelLabelsSync({ marks, layer, free }: { marks: ModelMarksDrawn
   useFrame(({ camera, size }) => {
     const el = layer.current;
     if (!el) return;
-    const seen = (at: Place): [number, number, boolean] => { v.set(at[0], at[1], at[2]).project(camera); return [((v.x + 1) / 2) * size.width, ((1 - v.y) / 2) * size.height, v.z <= 1]; };
+    const seen = (at: Place, more = 0): [number, number, boolean] => { v.set(at[0], at[1], at[2] + more).project(camera); return [((v.x + 1) / 2) * size.width, ((1 - v.y) / 2) * size.height, v.z <= 1]; };
     const each = <E extends Element>(cls: string, put: (e: E, k: number) => void) => el.querySelectorAll<E>(cls).forEach(put);
     const show = (e: SVGElement | HTMLElement, on: boolean) => { e.style.visibility = on ? "visible" : "hidden"; };
     each<SVGPathElement>(".ml-held", (e, k) => { const at = marks.held[k]; if (!at) return; const [x, y, on] = seen(at); e.setAttribute("transform", `translate(${x.toFixed(1)} ${(y + 3).toFixed(1)})`); show(e, on); });
@@ -58,11 +59,11 @@ export function ModelLabelsSync({ marks, layer, free }: { marks: ModelMarksDrawn
       const own = el.getBoundingClientRect(), over = [...(el.closest(".cv-shell")?.querySelectorAll(".st-key, .st-menu, .st-group, .mc-axes") ?? [])].map((e) => { const b = e.getBoundingClientRect(); return { x: b.left - own.left, y: b.top - own.top, w: b.width, h: b.height }; });
       sizes.current = { of: marks, w: size.width, boxes: names.map((e) => ({ w: e.offsetWidth, h: e.offsetHeight })), over, free };
     }
-    const boxes = sizes.current.boxes, points = marks.labels.map((l): [number, number, boolean] => { const [x, y, on] = seen(l.at); return [x, y, on && x >= 0 && y >= 0 && x <= size.width && y <= size.height]; });
+    const boxes = sizes.current.boxes, points = marks.labels.map((l): [number, number, boolean] => { const [x, y, on] = seen(l.at, l.part === undefined ? 0 : up?.(l.part)); return [x, y, on && x >= 0 && y >= 0 && x <= size.width && y <= size.height]; });
     const f = free && size.width - free.left - free.right > 80 && size.height - free.top - free.bottom > 80 ? free : { left: 0, right: 0, top: 0, bottom: 0 };
     const room = { x: f.left + 4, y: f.top + 4, w: size.width - f.left - f.right - 8, h: size.height - f.top - f.bottom - 8 };
     const keep: Box[] = (marks.keep ?? []).slice(1).map((b, k) => { // the strip between two of its lines, as a box on the screen
-      const a = marks.keep![k], at = [a.low, a.high, b.low, b.high].map(seen), xs = at.map((p) => p[0]), ys = at.map((p) => p[1]), x = Math.min(...xs), y = Math.min(...ys);
+      const a = marks.keep![k], at = [seen(a.low), seen(a.high, up?.()), seen(b.low), seen(b.high, up?.())], xs = at.map((p) => p[0]), ys = at.map((p) => p[1]), x = Math.min(...xs), y = Math.min(...ys);
       return { x, y, w: Math.max(...xs) - x, h: Math.max(...ys) - y };
     });
     const placed = placeLabels(marks.labels.map((l, k) => ({ x: points[k][0], y: points[k][1], w: boxes[k]?.w ?? 0, h: boxes[k]?.h ?? 0, lead: !!l.lead })), room, sizes.current.over, keep);
@@ -75,7 +76,7 @@ export function ModelLabelsSync({ marks, layer, free }: { marks: ModelMarksDrawn
       show(e, on && !!label.lead && b.w > 0);
     });
     each<SVGCircleElement>(".ml-dot:not(.ml-picked)", (e, k) => { const p = points[k]; if (!p) return; e.setAttribute("cx", p[0].toFixed(1)); e.setAttribute("cy", p[1].toFixed(1)); show(e, p[2] && !!marks.labels[k]?.lead && (boxes[k]?.w ?? 0) > 0); }); // a label the page leaves out on a small screen takes its dot with it
-    each<SVGCircleElement>(".ml-picked", (e) => { if (!marks.picked) return; const [x, y, on] = seen(marks.picked); e.setAttribute("cx", x.toFixed(1)); e.setAttribute("cy", y.toFixed(1)); show(e, on); });
+    each<SVGCircleElement>(".ml-picked", (e) => { if (!marks.picked) return; const [x, y, on] = seen(marks.picked, marks.pickedPart === undefined ? 0 : up?.(marks.pickedPart)); e.setAttribute("cx", x.toFixed(1)); e.setAttribute("cy", y.toFixed(1)); show(e, on); });
   });
   return null;
 }
