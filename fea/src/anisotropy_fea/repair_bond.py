@@ -37,8 +37,8 @@ from anisotropy_engine.repair import FarField, Repair, RepairError, adhesive_sti
 from anisotropy_engine.units import UNIT_SYSTEMS
 
 from .bond_solver import (
-    FACTOR, BondError, BondLaw, BondModel, PairLaws, Path, bondline_turn, element_strains, follow, point_gradients, point_stresses, solid_stiffness, stress_load,
-    stress_stiffness,
+    FACTOR, BondError, BondLaw, BondModel, PairLaws, Path, bondline_turn, element_strains, follow, point_stresses, solid_stiffness, stress_load,
+    turning_stiffness,
 )
 from .repair_model import (
     BONDED_TO, HOLDS, MOST_ELEMENTS, SliceModel, SliceModelError, SliceResults, _eight_node, _stress_in_slice_axes, _without_cut_faces, across,
@@ -88,7 +88,6 @@ class RepairBondModel:
     end_load: np.ndarray
     width: np.ndarray  # each element's strain across the width under the unit load (`repair_model.width_strains`)
     hold: str = "bottom"  # "ends": a strip gripped at its ends, free to bend, stiffened by its pull (ADR-0195)
-    flat: list[np.ndarray] | None = None  # then: the held-flat stress at each integration point under the unit load
     gauge: np.ndarray | None = None  # a gripped strip's gauge (ADR-0196): times the displacements, how far its two ends move apart
     # where the patch's plies may part (ADR-0200): each length's pairs, after the bond's in the model's order, and their law
     interfaces: tuple[BondStretch, ...] = ()
@@ -210,14 +209,14 @@ def build_bond_model(repair: Repair, *, element_size_m: float | None = None, fin
     numbers in. With `most_elements`, a slice with more elements than that is refused, one far larger before it is meshed, as
     `build_slice_model` refuses it. A strip gripped at its ends (the description's `panel_held`, ADR-0195) is held as the
     elastic solve holds it (`repair_grips`): the grip's edge held through the thickness and moving along the load as one, the
-    unit load one force on it, the bottom face free, and the solids stiffened by the held-flat stress of the unit load times
-    the load factor. With `delamination`, where the repair says its patch's plies may part (ADR-0200) the slice's nodes are
+    unit load one force on it, the bottom face free, and the solids stiffened as they turn by the held-flat stress along the
+    load of the unit load times the load factor (`turning_stiffness`, amendment 1). With `delamination`, where the repair says its patch's plies may part (ADR-0200) the slice's nodes are
     split along every such length and paired there, on the law it states for them (`split_interfaces`). With `unrepaired` it is
     the model of the same panel with no repair (`unrepaired_regions`): its laminate's plies whole, no bond and no pairs, loaded
     and read as the repaired one is, and held flat on its back face (a strip gripped at its ends too: with nothing bonded on, a
     symmetric laminate pulled does not bend, `build_plies_model` refuses any other)."""
     # the panel without its repair is held flat on its back face: with nothing bonded on, a strip of a symmetric laminate pulled
-    # at its ends does not bend, and the stiffening by its pull would hold it together where its plies have broken through
+    # at its ends does not bend, so held flat it is the same strip
     own = "ends" if repair.panel_held == "ends" and not unrepaired else "bottom"
     hold = own if hold is None else hold
     if hold not in HOLDS:
@@ -325,7 +324,6 @@ def build_bond_model(repair: Repair, *, element_size_m: float | None = None, fin
     law = law if plies_law is None else PairLaws.of([bond, plies_law], np.r_[np.zeros(len(pairs) - len(plies_pairs)), np.ones(len(plies_pairs))])
     try:
         model = BondModel(nodes, elements, stiffness, under, over, pair_weight, law, fixed, unit, turn=turn)
-        flat = None
         if hold == "ends":  # the held-flat stress of the unit load, then the grips (ADR-0195)
             across = np.array([solid[index][PLANE, 1] for index in mesh.region]) * width[:, None]
             free = np.setdiff1d(np.arange(model.size), fixed)
@@ -338,7 +336,7 @@ def build_bond_model(repair: Repair, *, element_size_m: float | None = None, fin
             end[2 * grip[0]] = 1.0
             unit = end - width_forces(mesh, nodes, elements, solid, width)
             model = BondModel(nodes, elements, stiffness, under, over, pair_weight, law, np.concatenate([2 * middle, 2 * grip + 1]), unit,
-                              tied=2 * grip, stiffening=stress_stiffness(nodes, elements, flat), turn=turn)
+                              tied=2 * grip, stiffening=turning_stiffness(nodes, elements, flat), turn=turn)
     except BondError as error:
         raise BondRunError(str(error)) from error
     owners = np.array([owner[key] for key in pairs])
@@ -351,7 +349,7 @@ def build_bond_model(repair: Repair, *, element_size_m: float | None = None, fin
             gauge = gauge_row(nodes, elements, element_kinds(mesh), repair.gauge_length_m, repair.gauge_face)
         except SliceModelError as error:
             raise BondRunError(str(error)) from error
-    return RepairBondModel(repair, mesh, model, far, bond, stretches, nodes[under, 0].copy(), tuple(solid), end, width, hold, flat, gauge,
+    return RepairBondModel(repair, mesh, model, far, bond, stretches, nodes[under, 0].copy(), tuple(solid), end, width, hold, gauge,
                            lines, plies_law)
 
 
@@ -484,16 +482,14 @@ def _state(built: RepairBondModel, load: float, displacement: np.ndarray, damage
 
 def _force_along(built: RepairBondModel, load: float, displacement: np.ndarray) -> np.ndarray:
     """The force along the load that the plies carry across every station (N/m): each element's mean stress along the load
-    times its height, summed through the thickness. The bond's pairs carry none."""
+    times its height, summed through the thickness. The bond's pairs carry none, and neither does a gripped strip's stiffening
+    by its pull (`bond_solver.turning_stiffness`)."""
     mesh, model = built.mesh, built.model
     strain = element_strains(model.nodes, model.elements, displacement)
     stress = np.empty(len(strain))
     for index, matrix in enumerate(built.solid):
         rows = mesh.region == index
         stress[rows] = strain[rows] @ matrix[0, PLANE] + matrix[0, 1] * built.width[rows] * load
-    if built.flat is not None:  # a gripped strip: the stress turned with the element (ADR-0195, `repair_grips.along_load`)
-        for gradient, flat in zip(point_gradients(model.nodes, model.elements, displacement), built.flat):
-            stress += load * (flat[:, 0] * gradient[:, 0, 0] + flat[:, 2] * gradient[:, 0, 1]) / 4
     height = np.diff(mesh.z_lines_m)[mesh.cell[:, 1]]
     return np.bincount(mesh.cell[:, 0], weights=stress * height, minlength=len(mesh.r_lines_m) - 1)
 

@@ -17,7 +17,7 @@ import numpy as np
 import pytest
 
 from anisotropy_engine.repair import RepairError, repair_from_dict
-from anisotropy_fea.bond_solver import rectangle, simpson_weights, solid_stiffness, stress_stiffness
+from anisotropy_fea.bond_solver import rectangle, simpson_weights, solid_stiffness, stress_stiffness, turning_stiffness
 from anisotropy_fea.calculix import find_ccx
 from anisotropy_fea.ply_damage import Holder
 from anisotropy_fea.repair_bond import build_bond_model, run_bond
@@ -52,15 +52,17 @@ def gripped():
 
 # ---------------------------------------------------------------- the stiffening, against a closed form
 
+@pytest.mark.parametrize("stiffening", [stress_stiffness, turning_stiffness], ids=["whole", "turning alone"])
 @pytest.mark.parametrize("k_l", [0.0, 1.5, 3.0])
-def test_a_pulled_cantilever_bends_at_its_tip_as_the_tie_rods_closed_form(k_l):
+def test_a_pulled_cantilever_bends_at_its_tip_as_the_tie_rods_closed_form(k_l, stiffening):
     """A cantilever of length L and bending stiffness EI, pulled by P and pushed across at its tip by Q, bends at the tip by
 
         Q / (P k) (k L - tanh k L),  k = sqrt(P / EI),
 
     and by Q L^3 / (3 EI) unpulled (the beam-column in tension; Timoshenko and Gere, Theory of Elastic Stability, the beam
     under a lateral load and an axial force). The plane elements carry the pull as a stress along the strip in every element,
-    the initial-stress matrix of `stress_stiffness`; within 1 %, the rest being shear through the strip's thickness."""
+    the initial-stress matrix of `stress_stiffness` or its turning part alone (`turning_stiffness`, ADR-0195 amendment 1);
+    within 1 %, the rest being shear through the strip's thickness."""
     modulus, length, thick, push = 70e9, 0.2, 0.004, 10.0
     bending = modulus * thick**3 / 12
     pull = (k_l / length) ** 2 * bending
@@ -68,7 +70,7 @@ def test_a_pulled_cantilever_bends_at_its_tip_as_the_tie_rods_closed_form(k_l):
     plane = np.tile(np.diag([modulus, modulus, modulus / 2]), (len(elements), 1, 1))  # Poisson's ratio 0: plane strain is plane stress
     matrix = solid_stiffness(nodes, elements, plane)
     if pull:
-        matrix = matrix + stress_stiffness(nodes, elements, [np.tile([pull / thick, 0.0, 0.0], (len(elements), 1))] * 4)
+        matrix = matrix + stiffening(nodes, elements, [np.tile([pull / thick, 0.0, 0.0], (len(elements), 1))] * 4)
     held = ids[0][ids[0] >= 0]
     tip = ids[-1][ids[-1] >= 0]
     load = np.zeros(2 * len(nodes))
@@ -81,6 +83,23 @@ def test_a_pulled_cantilever_bends_at_its_tip_as_the_tie_rods_closed_form(k_l):
     ours = float(moved[2 * tip + 1].mean())
     want = push * length**3 / (3 * bending) if not pull else push / (pull * k_l / length) * (k_l - math.tanh(k_l))
     assert ours == pytest.approx(want, rel=0.01)
+
+
+def test_the_turning_part_resists_a_turn_as_the_whole_does_and_puts_no_force_along_the_pull():
+    """ADR-0195 amendment 1: turned a little as one, a pulled strip is resisted alike by the initial-stress matrix and by its
+    turning part, in the forces across it. Stretched, the whole matrix answers with a force along the pull, the pull's own
+    times the stretch: a stiffness the plies never had, which a broken ply would keep. The turning part answers with none."""
+    nodes, elements, _ = rectangle(np.linspace(0.0, 0.05, 21), np.linspace(0.0, 0.004, 5))
+    stress = [np.tile([80e6, 0.0, 0.0], (len(elements), 1))] * 4
+    whole, turning = stress_stiffness(nodes, elements, stress), turning_stiffness(nodes, elements, stress)
+    turned, stretched = np.zeros(2 * len(nodes)), np.zeros(2 * len(nodes))
+    turned[1::2] = 1e-3 * nodes[:, 0]
+    stretched[0::2] = 1e-3 * nodes[:, 0]
+    assert np.allclose(turning @ turned, whole @ turned, rtol=1e-12, atol=1e-9)
+    end = nodes[:, 0] > 0.05 - 1e-9
+    assert float((turning @ turned)[1::2][end].sum()) == pytest.approx(80e6 * 0.004 * 1e-3, rel=1e-9)  # the pull times the turn
+    assert float((whole @ stretched)[0::2][end].sum()) == pytest.approx(80e6 * 0.004 * 1e-3, rel=1e-9)
+    assert np.abs(turning @ stretched).max() == 0.0 and abs(turning - turning.T).max() < 1e-6 * abs(turning).max()
 
 
 # ---------------------------------------------------------------- the gripped slice

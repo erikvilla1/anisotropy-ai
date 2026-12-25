@@ -302,6 +302,28 @@ def stress_stiffness(nodes: np.ndarray, elements: np.ndarray, stresses: list[np.
              + stress[:, 2, None, None] * (d1[:, :, None] * d2[:, None, :] + d2[:, :, None] * d1[:, None, :])) * det[:, None, None]
         ke[:, 0::2, 0::2] += g
         ke[:, 1::2, 1::2] += g
+    return _assembled(nodes, elements, ke)
+
+
+def turning_stiffness(nodes: np.ndarray, elements: np.ndarray, stresses: list[np.ndarray]) -> sp.csr_matrix:
+    """The part of `stress_stiffness` that is the solids' turning under the stress along the first axis alone (ADR-0195
+    amendment 1): with S the stress along the first axis at an integration point and g the shape functions' derivatives along
+    that axis there, each element adds, for the movement along the second axis only,
+
+        sum over its points of  g^T S g  times the area weight
+
+    the term a strip pulled along its length resists bending by (von Karman's strain, half the slope squared). The rest of the
+    initial-stress matrix resists stretching. In a solid that stays whole that rest is a part of the order of the strain; but
+    it is the stress of the solids before any damage, so where they break it would go on carrying load through the break. This
+    part puts no force along the first axis, so what the solids carry along it is their own stress's and nothing else's."""
+    ke = np.zeros((len(elements), 16, 16))
+    for (d1, _, det), stress in zip(_point_derivatives(nodes, elements), stresses):
+        ke[:, 1::2, 1::2] += d1[:, :, None] * (stress[:, 0] * det)[:, None, None] * d1[:, None, :]
+    return _assembled(nodes, elements, ke)
+
+
+def _assembled(nodes: np.ndarray, elements: np.ndarray, ke: np.ndarray) -> sp.csr_matrix:
+    """The elements' matrices (m, 16, 16) added into one over every movement."""
     dofs = _element_dofs(elements)
     size = 2 * len(nodes)
     return sp.coo_matrix((ke.ravel(), (np.repeat(dofs, 16, axis=1).ravel(), np.tile(dofs, (1, 16)).ravel())), shape=(size, size)).tocsr()
@@ -318,9 +340,7 @@ def solid_stiffness(nodes: np.ndarray, elements: np.ndarray, stiffness: np.ndarr
     ke = np.zeros((len(elements), 16, 16))
     for b, weight in _strain_matrices(nodes, elements):
         ke += np.einsum("eki,ekl,elj,e->eij", b, stiffness, b, weight)
-    dofs = _element_dofs(elements)
-    size = 2 * len(nodes)
-    return sp.coo_matrix((ke.ravel(), (np.repeat(dofs, 16, axis=1).ravel(), np.tile(dofs, (1, 16)).ravel())), shape=(size, size)).tocsr()
+    return _assembled(nodes, elements, ke)
 
 
 def stress_load(nodes: np.ndarray, elements: np.ndarray, stress: np.ndarray) -> np.ndarray:
@@ -360,8 +380,8 @@ class BondModel:
     for node n along the first axis, 2 n + 1 along the second) and `unit_load` the nodal forces at a load factor of 1.
     `damage` is each pair's at the start (1 where the bond is already gone, as along a crack). `tied` are movements that stay
     one movement (a gripped end that moves as one): the first stands for them all, and takes the sum of their loads.
-    `stiffening` is the initial-stress matrix of a stress that grows with the load factor, per unit of it
-    (`stress_stiffness`, ADR-0195): at a load factor f the solids' matrix is the stiffness plus f times it. `turn` is, for
+    `stiffening` is what a stress that grows with the load factor adds to the solids' matrix as they turn, per unit of it
+    (`turning_stiffness`, ADR-0195): at a load factor f the solids' matrix is the stiffness plus f times it. `turn` is, for
     pairs a bondline's thickness apart, each pair's slip that the bondline's turn gives (one row a pair, one column a
     degree of freedom): the thickness times the slope of the bondline along the first axis, so that a pair turned without
     straining slips nothing, as the adhesive itself does not (`bondline_turn`, ADR-0195)."""
