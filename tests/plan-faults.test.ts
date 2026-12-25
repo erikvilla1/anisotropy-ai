@@ -48,12 +48,12 @@ test("a bonded joint's plan describes the joint, then answers, with no run: the 
 
 test("a part's solve is its run: the server's check before it and the answers after it keep the contract; a QA step or a run on a part does not", () => {
   for (const name of ["part-plan-proposed.json", "part-plan-answered.json", "part-plan-question.json", "part-plan-unavailable.json", "part-plan-not-ready.json",
-    "part-plan-design.json", "part-plan-design-wing.json", "part-plan-design-question.json", "part-plan-repair-wing.json", "part-plan-repair-question.json"]) {
+    "part-plan-design.json", "part-plan-design-wing.json", "part-plan-design-question.json", "part-plan-repair-wing.json", "part-plan-repair-question.json", "part-plan-damage.json"]) {
     assert.deepEqual(contractFaults(planSeen(fixture(name))), [], name);
   }
   assert.equal(planSeen(fixture("part-plan-proposed.json")).kind, "part");
   const step = (tool: string, role = "Setup") => ({ tool, role, state: "planned" });
-  const part = (...tools: string[]) => ({ kind: "part", state: "proposed", steps: tools.map((t) => step(t, t === "answer" ? "Report" : ["check", "solve", "design", "repair"].includes(t) ? "Solver" : "Setup")) });
+  const part = (...tools: string[]) => ({ kind: "part", state: "proposed", steps: tools.map((t) => step(t, t === "answer" ? "Report" : ["check", "solve", "design", "repair", "damage"].includes(t) ? "Solver" : "Setup")) });
   assert.deepEqual(contractFaults(part("layup", "hold", "force", "check", "solve", "answer")), []);
   assert.deepEqual(contractFaults(part("layup", "check")), ["a check or a QA step with no run"], "a check with no solve still has no run");
   assert.deepEqual(contractFaults(part("layup", "solve")), ["the solve does not follow the setup check"]);
@@ -73,6 +73,10 @@ test("a part's solve is its run: the server's check before it and the answers af
   assert.deepEqual(contractFaults(part("layup", "repair")), ["the repair does not follow the setup check"]);
   assert.deepEqual(contractFaults(part("check", "repair", "check", "solve")), ["2 runs; a plan runs once"]);
   assert.deepEqual(contractFaults(part("check", "repair", "layup")), ["the change layup comes after the run"]);
+  // and so does a damaged part, solved undamaged, damaged and with its patch (ADR-0237)
+  assert.deepEqual(contractFaults(part("layup", "hold", "force", "check", "damage")), []);
+  assert.deepEqual(contractFaults(part("layup", "damage")), ["the damage does not follow the setup check"]);
+  assert.deepEqual(contractFaults(part("check", "damage", "check", "repair")), ["2 runs; a plan runs once"]);
   const approvedRepair = planSeen(fixture("part-approve-repair-wing.json").plan as Record<string, unknown>);
   assert.deepEqual(approvedRepair.steps.map((s) => [s.tool, s.role, s.state]), [["layup", "Setup", "done"], ["hold", "Setup", "done"],
     ["pressure", "Setup", "done"], ["check", "Solver", "done"], ["repair", "Solver", "planned"]]);
@@ -166,7 +170,8 @@ test("every sentence on a part's page is planned with the part's map and the set
     const requests = modelRequests(question);
     assert.deepEqual(requests.map((r) => r.reader), ["part-plans"], question.ask);
     const [{ body }] = requests;
-    assert.deepEqual(Object.keys(body), ["ask", "part_map", "setup"], "the body the page posts to /v1/part-plans");
+    assert.deepEqual(Object.keys(body), ["ask", "part_map", "setup", ...(question.damaged ? ["damaged"] : [])], "the body the page posts to /v1/part-plans");
+    if (question.damaged) assert.deepEqual(body.damaged, partFile("part-page", question.setup!).asked, "the damage the page holds goes with the sentence (ADR-0237)");
     assert.equal(body.ask, question.ask);
     assert.deepEqual(body.part_map, partFile("part-agent", question.part!));
     assert.deepEqual(body.setup, question.setup ? partFile("part-page", question.setup).setup : EMPTY_PART_SETUP);
@@ -177,7 +182,7 @@ test("every sentence on a part's page is planned with the part's map and the set
 });
 
 test("each plan the part bank expects keeps a part's contract: the server's check before the solve, answers after it, no QA step", () => {
-  const role = (tool: string) => (tool === "answer" ? "Report" : ["check", "solve", "design"].includes(tool) ? "Solver" : "Setup");
+  const role = (tool: string) => (tool === "answer" ? "Report" : ["check", "solve", "design", "damage"].includes(tool) ? "Solver" : "Setup");
   for (const question of parts.questions.filter((q) => q.route === "plan")) {
     const want = question.live!.plan!;
     const states = [want.state].flat();
@@ -186,7 +191,7 @@ test("each plan the part bank expects keeps a part's contract: the server's chec
     assert.ok(listed, `${question.ask}: a proposed plan names its steps, in order (tools) or as the steps it must have (has)`);
     // the plan the bank describes, as the API would answer it: its steps in order, its regions on the steps that change the setup; the
     // steps it must have in the bank's order, the server's check before the solve as the API adds it
-    const order = want.tools ?? listed.flatMap((tool) => (["solve", "design", "repair"].includes(tool) && !listed.includes("check") ? ["check", tool] : [tool]));
+    const order = want.tools ?? listed.flatMap((tool) => (["solve", "design", "repair", "damage"].includes(tool) && !listed.includes("check") ? ["check", tool] : [tool]));
     const steps = order.map((tool) => ({ tool, role: role(tool), state: "planned", change: role(tool) === "Setup" ? { action: tool } : null,
       regions: role(tool) === "Setup" || tool === "design" ? want.regions ?? [] : [] }));
     const seen: PlanSeen = { kind: "part", state: "proposed", steps, question: null, reason: null, unread: [] };

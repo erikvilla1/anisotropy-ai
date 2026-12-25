@@ -179,21 +179,36 @@ def applied_loading(deck: Deck, solution: Solution) -> dict[str, Any]:
         if forces[dof - 1] != 0.0:
             return {"control": "force", "value": float(forces[dof - 1]), "dof": dof, "set": "the supports", "nodes": held,
                     "direction": f"along {'-' if forces[dof - 1] < 0 else '+'}{'xyz'[dof - 1]}"}
-        moved = {}
-        for boundary in all_boundaries(deck):
-            if boundary.value != 0.0 and boundary.dof_first <= 2:
-                for key in resolve_nodes(deck, boundary.target, boundary.line):
-                    moved[mesh.node(key)] = (boundary.dof_first, boundary.value)
-        if moved:
-            dof, value = next(iter(moved.values()))
-            return {"control": "displacement", "value": value, "dof": dof, "set": "the moved region", "nodes": sorted(moved),
-                    "direction": f"along {'-' if value < 0 else '+'}{'xyz'[dof - 1]}"}
+        moved = _moved_in_plane(deck, mesh)
+        if moved is not None:
+            return moved
         return {"control": "force", "value": 0.0, "dof": 2, "set": "the supports", "nodes": held, "direction": "along y"}
     pull = float(np.mean(list(top.values())) - np.mean(list(bottom.values())))
     if pull != 0.0:
         return {"control": "displacement", "value": pull, "dof": 2, "set": "the top grip", "nodes": sorted(top), "direction": "along the coupon"}
     total = float(sum(load.value for step in deck.steps for load in step.cloads if load.dof == 2))
+    if total == 0.0:
+        # held along y at both ends yet neither pulled nor loaded along y: a model moved along x (a coupon drawn along x, say), whose
+        # answer is the moved boundary's reaction along its move, not the force its held ends take across it (ADR-0105 amendment 2)
+        moved = _moved_in_plane(deck, mesh)
+        if moved is not None:
+            return moved
     return {"control": "force", "value": total, "dof": 2, "set": "the top grip", "nodes": sorted(top), "direction": "along the coupon"}
+
+
+def _moved_in_plane(deck: Deck, mesh) -> dict[str, Any] | None:
+    """A boundary that moves in the plate's plane, as what the deck applies: the first moved node's dof and value, and every moved
+    node, where its reaction is read. None where no boundary moves in the plane."""
+    moved = {}
+    for boundary in all_boundaries(deck):
+        if boundary.value != 0.0 and boundary.dof_first <= 2:
+            for key in resolve_nodes(deck, boundary.target, boundary.line):
+                moved[mesh.node(key)] = (boundary.dof_first, boundary.value)
+    if not moved:
+        return None
+    dof, value = next(iter(moved.values()))
+    return {"control": "displacement", "value": value, "dof": dof, "set": "the moved region", "nodes": sorted(moved),
+            "direction": f"along {'-' if value < 0 else '+'}{'xyz'[dof - 1]}"}
 
 
 def _force_driven_grips(deck: Deck, solution: Solution) -> tuple[dict[int, float], float] | None:

@@ -21,18 +21,21 @@ type Packed = { dtype: Dtype; shape: number[]; base64: string };
 
 export type PartField = {
   analysis: string;
-  /** which of several solves the field is: the governing load case, or a sweep's first value; null for one solve */
-  shows: { load_case: string } | { swept: string | null; value: number; unit: string | null } | null;
+  /** which of several solves the field is: the governing load case, a sweep's first value, or a damaged part's state at that factor on the
+   * loads (ADR-0237); null for one solve */
+  shows: { load_case: string } | { swept: string | null; value: number; unit: string | null } | { state: string; factor: number } | null;
   /** the corner nodes (mm, the part's own axes, 3 a node) and each element's four corners; element k is element k + 1 of the model files */
   nodes: Float32Array; elements: Uint32Array; wallOf: Uint16Array; walls: string[]; element: string; elementSize: number;
   used: { percent: Float32Array; ply: Uint16Array; towardA: Uint8Array; angle: Float32Array; criterion: string | null; lowestRatio: number;
     largestPercent: number; element: number; wall: string } | null;
   moved: { mm: Float32Array; size: Float32Array; largestMm: number; node: number } | null;
   mode: { kind: "buckling" | "natural"; factor: number | null; hz: number | null; size: Float32Array; node: number } | null;
+  /** on a repaired part, the shear in the adhesive under each element of the patch, percent of its strength (ADR-0237); NaN elsewhere */
+  glue: { percent: Float32Array; largestPercent: number; element: number } | null;
   leftOut: string[];
 };
 
-export type Display = "used" | "displacement" | "mode" | "plain";
+export type Display = "used" | "adhesive" | "displacement" | "mode" | "plain";
 
 const BYTES: Record<Dtype, number> = { float32: 4, uint32: 4, uint16: 2, uint8: 1 };
 
@@ -95,12 +98,14 @@ export function readField(payload: unknown): PartField {
     kind: f.kind === "natural" ? "natural" as const : "buckling" as const, factor: typeof f.factor === "number" ? f.factor : null,
     hz: typeof f.hz === "number" ? f.hz : null, size: sizes(shape), node: num(f.node),
   } : null;
-  if ((used && used.element >= count) || (moved && moved.node >= corners) || (mode && mode.node >= corners)) throw new Error("a largest on no element or node");
+  const g = payload.adhesive_used;
+  const glue = isRecord(g) ? { percent: unpack(g.percent, "float32", null, count), largestPercent: num(g.largest_percent), element: num(g.element) } : null;
+  if ((glue && glue.element >= count) || (used && used.element >= count) || (moved && moved.node >= corners) || (mode && mode.node >= corners)) throw new Error("a largest on no element or node");
   const shows = isRecord(payload.shows) ? payload.shows as PartField["shows"] : null;
   return {
     analysis: typeof payload.analysis === "string" ? payload.analysis : "static", shows, nodes, elements, wallOf, walls,
     element: String(mesh.element ?? ""), elementSize: typeof mesh.element_size_mm === "number" ? mesh.element_size_mm : 0,
-    used, moved, mode, leftOut: Array.isArray(payload.left_out) ? payload.left_out.filter((x): x is string => typeof x === "string") : [],
+    used, moved, mode, glue, leftOut: Array.isArray(payload.left_out) ? payload.left_out.filter((x): x is string => typeof x === "string") : [],
   };
 }
 
@@ -108,6 +113,7 @@ export function readField(payload: unknown): PartField {
 export function displays(field: PartField): { id: Display; label: string }[] {
   return [
     ...(field.used ? [{ id: "used" as const, label: "Strength used" }] : []),
+    ...(field.glue ? [{ id: "adhesive" as const, label: "Adhesive" }] : []),
     ...(field.moved ? [{ id: "displacement" as const, label: "Displacement" }] : []),
     ...(field.mode ? [{ id: "mode" as const, label: field.mode.kind === "buckling" ? "Buckling mode 1" : "Mode 1 shape" }] : []),
     { id: "plain", label: "Mesh" },
@@ -127,6 +133,10 @@ export function scaleOf(field: PartField, display: Display): Scale | null {
     for (const v of field.used.percent) if (Number.isFinite(v) && v < low) low = v;
     return { title: "Strength used", low: Number.isFinite(low) ? low : 0, high: field.used.largestPercent, digits: 4, unit: "%",
       note: "100 over each element's lowest strength ratio, its plies' faces read where the answer reads them" };
+  }
+  if (display === "adhesive" && field.glue) {
+    return { title: "Adhesive's shear strength used", low: 0, high: field.glue.largestPercent, digits: 4, unit: "%",
+      note: "The adhesive under each element of the patch, elastic: past 100 % it has begun to yield" };
   }
   if (display === "displacement" && field.moved) {
     let low = Infinity;
@@ -165,6 +175,7 @@ export function ticks(scale: Scale): string[] {
 /** The legend's top and where it comes from, for a reader who compares it with the answer card. */
 export function topNote(field: PartField, display: Display): string | null {
   if (display === "used" && field.used) return `Top: 100 / ${ratioText(field.used.lowestRatio)}, the lowest strength ratio`;
+  if (display === "adhesive" && field.glue) return "Past 100 %: past the adhesive's elastic limit";
   if (display === "displacement" && field.moved) return "Top: the largest displacement";
   return null;
 }
@@ -172,6 +183,9 @@ export function topNote(field: PartField, display: Display): string | null {
 /** The words beside a mark on the part for what is shown, from the answer's own numbers; the strength used's mark is where it fails
  * first, which the page already marks. */
 export function markWords(field: PartField, display: Display): { node: number; words: string } | null {
+  if (display === "adhesive" && field.glue) {
+    return { node: field.elements[4 * field.glue.element], words: `The adhesive is loaded most here: ${shown(field.glue.largestPercent, 4)} %` };
+  }
   if (display === "displacement" && field.moved) return { node: field.moved.node, words: `Largest displacement ${shown(field.moved.largestMm, 3)} mm` };
   if (display === "mode" && field.mode) {
     return { node: field.mode.node, words: field.mode.kind === "buckling" && field.mode.factor !== null
@@ -192,6 +206,7 @@ export function leftOutWords(field: PartField): string[] {
 export function showsWords(field: PartField): string | null {
   const s = field.shows;
   if (!s) return null;
+  if ("state" in s) return null; // the page says a damaged part's state and load in its own words
   if ("load_case" in s) return `Shown: load case ${s.load_case}, the one that governs`;
   return `Shown: ${s.swept ?? "the swept value"} ${shown(s.value, 4)}${s.unit ? ` ${s.unit}` : ""}, the first of the sweep`;
 }
@@ -211,6 +226,10 @@ export function probeLines(field: PartField, display: Display, element: number, 
     const angle = used.angle[element];
     return [head, `Strength used ${shown(element === used.element ? used.largestPercent : p, 4)} %`, `Strength ratio ${Number.isFinite(ratio) ? ratioText(ratio) : "no stress"}`,
       ...(ply ? [`Ply ${ply}${Number.isFinite(angle) ? ` (${angleWords(angle)})` : ""}, ${used.towardA[element] ? "toward side A" : "toward side B"}`] : [])];
+  }
+  if (display === "adhesive" && field.glue) {
+    const p = field.glue.percent[element];
+    return [head, Number.isFinite(p) ? `Adhesive under it: ${shown(p, 4)} % of its shear strength` : "No adhesive here"];
   }
   if (display === "displacement" && field.moved) {
     const value = node === field.moved.node ? field.moved.largestMm : field.moved.size[node];
@@ -247,6 +266,9 @@ export function stripCoordinates(field: PartField, display: Display, scale: Scal
       let u = grey;
       if (scale && display === "used" && field.used) {
         const p = field.used.percent[e];
+        u = Number.isFinite(p) ? at(share(p, scale)) : grey;
+      } else if (scale && display === "adhesive" && field.glue) {
+        const p = field.glue.percent[e];
         u = Number.isFinite(p) ? at(share(p, scale)) : grey;
       } else if (scale && display === "displacement" && field.moved) {
         u = at(share(field.moved.size[field.elements[4 * e + c]], scale));

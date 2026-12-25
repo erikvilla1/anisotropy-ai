@@ -52,6 +52,14 @@ computes a result (ADR-0001) and nothing here calls the model itself: the caller
   `BOND_TIES`, `POISSON`), read without the other steps' quotes; its thickness, shear modulus and Poisson's ratio are asked back
   once in the server's words where the sentence names a layer and leaves one out; with no layer named and no value of one, the walls
   are tied directly. Where the walls lie is the drawing's, so a problem the check finds with a bond is asked back, never refused.
+- A part pulled to failure (amendment 31, ADR-0205 amendments 3 and 4): a `move` step states a support that moves its edges a distance
+  the sentence writes (`_move`): clamped or pinned only as the sentence names it, else held along the move alone, which leaves the
+  part free to narrow. A `progressive` step stands in place of the solve, only on the sentence's own words for a failure past the
+  first ply (`PROGRESSIVE_ASKED`); it takes no argument. What it is solved with is the server's (`following`): the crack band where a
+  support moves or the sentence asks the plies softened, else the ply discount; the fracture energies are read from the sentence by
+  fixed patterns (`stated_energies`: four labels, five units), never copied by the model, and given to the plies' one material; a
+  material with none stated or published is asked for once (`energies_question`). The step carries `progressive`: the setup's keys
+  the page lays over the setup it solves, and the units the sentence wrote the pull in where they are not N and mm.
 """
 
 from __future__ import annotations
@@ -83,7 +91,7 @@ from .tool_groups import part as part_group
 
 MAP_SCHEMA = "anisotropy.part-map.v1"
 SETUP_SCHEMA = "anisotropy.part-setup.v1"
-CHANGES = ("material", "layup", "hold", "force", "point_force", "moment", "pressure", "acceleration", "criterion", "free", "unload", "probe",
+CHANGES = ("material", "layup", "hold", "move", "force", "point_force", "moment", "pressure", "acceleration", "criterion", "free", "unload", "probe",
            "bond_walls")
 # What a model may name, in the order it is shown them: the part planner's file's (ADR-0185, api/specialists/planners/part/); `check` is the
 # server's, before the run.
@@ -94,7 +102,10 @@ TOOLS = SPECIALIST.tools_offered()
 # a study is the solve on three meshes (ADR-0189 amendment 2), and cases the solve once for each value listed of one quantity (ADR-0171
 # amendment 7): the page carries each as its solve
 # buckling is the solve with the factors on the loads that buckle the part found after it (ADR-0202 amendment 1, ADR-0171 amendment 11)
-RUNS = ("solve", "design", "repair", "study", "cases", "buckling")
+# progressive is the solve with the plies followed to failure after it (ADR-0205, ADR-0171 amendment 31): the loads raised, or the part
+# pulled by a support a move step moves
+# a damaged part is solved undamaged, damaged and with a step patch, in one run of its own (ADR-0237)
+RUNS = ("solve", "design", "repair", "damage", "study", "cases", "buckling", "progressive")
 STUDY_ASKS = "How far can I trust the values?"  # the answer a study's plan carries when it asks none (ADR-0189 amendment 5)
 DESIGN_ASKS = "Which layup did the design choose?"  # the answer a design's plan carries when the sentence asks it and no step does (ADR-0171 amendment 29)
 # Whether a sentence asks how far a result can be trusted: the page's own words for that question (`lib/trust-answer.ts`, TRUST), less
@@ -119,7 +130,8 @@ TRUST_ASKED = re.compile("|".join((
     r"\b(?:accuracy|uncertaint(?:y|ies)|error\s+(?:bars?|left|bounds?|estimates?|margin))\b",
     r"\b(?:has|have|is|are|did)\s+(?:it|they|the\s+(?:mesh|answers?|results?|values?|numbers?))\s+(?:settled|converged)\b",
 )), re.IGNORECASE)
-REPORTED = (*RUNS, "answer", "coupon")  # the page carries the run (`POST /v1/part-solves`, `/v1/part-designs` or `/v1/part-repairs`) and the answers
+REPORTED = (*RUNS, "answer", "coupon")  # the page carries the run (`POST /v1/part-solves`, `/v1/part-designs`,
+# `/v1/part-repairs` or `/v1/part-damages`) and the answers
 ARGS = ("walls", "edges", "holds", "material", "layup", "value", "unit", "direction", "side", "zero_degrees", "criterion", "question",
         "target", "most_plies", "angles", "quantities", "at", "distribution", "freedoms")
 # never null in the schema (`part_schema`): empty where a step takes none
@@ -155,6 +167,7 @@ MOST_NAMED_HOLES = 24
 LINES = {"check": "Check the setup before the solve",
          "check design": "Check the setup before the design",
          "check repair": "Check the setup before the repair",
+         "check damage": "Check the setup before the damaged part",
          "solve": "Solve the part: the largest displacement, each wall's lowest strength ratio and the supports' reactions",
          "solve probes": "Solve the part: how far each point read moves and its plies' stresses, then the largest displacement, each "
                          "wall's lowest strength ratio and the supports' reactions",
@@ -167,7 +180,12 @@ LINES = {"check": "Check the setup before the solve",
                   "strength ratio, the largest displacement{read}, each with the error estimated left, and what the model leaves out "
                   "beside the mesh",
          "buckling": "Solve the part, then find the {modes} lowest factors on its loads that buckle it, each with where its shape moves "
-                     "most: the lowest buckling factor (the part buckles under its loads times that factor) and the static answer beside it"}
+                     "most: the lowest buckling factor (the part buckles under its loads times that factor) and the static answer beside it",
+         "pull": "Pull the part to failure by its support that moves: the force against the move from rest until the part has broken, "
+                 "the stiffness it starts at, the first damage, the largest force with the move it is at, and each ply's failure in "
+                 "order, on three meshes to say whether the largest force has settled",
+         "raise": "Raise the loads until the part can carry no more: the factor on them at the first ply failure and at the ultimate "
+                  "load, why it stopped and each ply's failure in order, with the static answer beside it"}
 # What the solve rests on and what it does not establish, after its line, in the results card's own words (`resultWords` in
 # lib/part-page.ts) and what ADR-0169 leaves out: two short sentences of basis, the criterion the setup the plan leaves is checked by
 # (ADR-0171 amendment 1).
@@ -182,6 +200,50 @@ BUCKLING_BASIS = ("Linear buckling of the part as drawn, with the loads' own str
 BUCKLING_MODES = 4  # the factors a buckling solve finds, the lowest first (`part_setup.DEFAULT_MODES`)
 # a sentence that asks for buckling: the only words a buckling step stands on (ADR-0171 amendment 11)
 BUCKLING_ASKED = re.compile(r"\bbuckl\w*|\bcrippl\w*|\beigen\s*(?:value|buckl)\w*")
+# A part followed to failure past its first ply (ADR-0205; ADR-0171 amendment 31): the only words a progressive step stands on. A
+# failure load asked with none of them is the load at the first ply failure, found by a solve (`FAILURE_LOAD_ASKED`).
+PROGRESSIVE_ASKED = re.compile(
+    r"\bprogressive\w*|\bultimate\b|\b(?:peak|maximum|max|largest|highest|greatest)\s+(?:load|force|reaction)\b"
+    r"|\bto\s+(?:final\s+|complete\s+|total\s+|ultimate\s+)?failure\b|\b(?:final|last[\s-]+ply|complete)\s+failure\b"
+    r"|\b(?:load|force)\s*(?:[-/]|\s+(?:vs\.?|versus|against|and)\s+)\s*(?:displacement|deflection|extension|elongation|stroke)\b"
+    r"|\bdamage\s+(?:evolution|progress\w*|growth)\b|\buntil\s+it\s+(?:breaks|fails|has\s+(?:failed|broken))\b|\bbreaking\s+(?:load|force)\b")
+# words that ask the plies softened by their fracture energies while loads are raised; a part pulled by a move always is (ADR-0205 am. 3)
+CRACK_BAND_ASKED = re.compile(r"\bcrack[\s-]+band\b|\bfracture\s+energ\w+|\bsoften\w*|\benergy[\s-]+based\b|\bdamage\s+evolution\b")
+# What following the plies to failure rests on, after its line: the law the solve takes (`part_setup.LAWS`) and what it leaves out
+PROGRESSIVE_BASIS = {
+    "crack band": "Each ply fails by Hashin's modes and softens by its fracture energy over its element's size (a crack band), {energies}. "
+                  "Small displacements, and no delamination between plies",
+    "ply discount": "Each ply fails by Hashin's modes and is discounted where it failed (a ply discount), so the ultimate load can hang "
+                    "on the element size; stating the plies' fracture energies softens them instead. Small displacements, and no "
+                    "delamination between plies"}
+# A ply's four fracture energies as an engineer writes them (ADR-0171 amendment 31), each by the label that says which it is, to the
+# setup's own keys (`part_setup.FRACTURE_KEYS`): the fibre's in tension and compression, the matrix's in tension (mode I) and in
+# shear or compression (mode II). A number after a label counts only with an energy's unit, its own or its list's last.
+_G = r"(?<![a-z0-9])g\s*_?\s*[{(]?\s*"
+_G_END = r"\s*[})]?(?![a-z0-9*])"
+_ENERGY = r"(?:\s+(?:fracture\s+)?(?:energ(?:y|ies)|toughness))?"
+_FIBRE = r"\b(?:fib(?:re|er)s?|longitudinal)\s+"
+_MATRIX = r"\b(?:matrix|transverse)\s+"
+ENERGY_LABELS: dict[str, re.Pattern] = {
+    "fibre_tension_kj_m2": re.compile(rf"{_G}(?:ft|1t|xt){_G_END}|{_FIBRE}(?:tensile|tension){_ENERGY}"),
+    "fibre_compression_kj_m2": re.compile(rf"{_G}(?:fc|1c|xc){_G_END}|{_FIBRE}(?:compressive|compression){_ENERGY}"),
+    "matrix_mode_one_kj_m2": re.compile(rf"{_G}(?:mt|2t|yt|i\s*c){_G_END}|{_MATRIX}(?:tensile|tension){_ENERGY}"
+                                        rf"|\bmode[\s-]*(?:i|1|one){_ENERGY}(?![a-z0-9])"),
+    "matrix_mode_two_kj_m2": re.compile(rf"{_G}(?:mc|2c|yc|ii\s*c|6){_G_END}|{_MATRIX}(?:compressive|compression|shear){_ENERGY}"
+                                        rf"|\bmode[\s-]*(?:ii|2|two){_ENERGY}(?![a-z0-9])"),
+}
+ENERGY_WORDS = {"fibre_tension_kj_m2": "fibre tension", "fibre_compression_kj_m2": "fibre compression",
+                "matrix_mode_one_kj_m2": "matrix tension (mode I)", "matrix_mode_two_kj_m2": "matrix shear (mode II)"}
+# an energy per area as written, to kJ/m^2: a force per length is the same quantity (1 N/mm = 1 kJ/m^2)
+ENERGY_UNIT = re.compile(r"\s*(?:(?P<kj>kj\s*/\s*m\s*(?:\^?\s*2|²))|(?P<j>j\s*/\s*m\s*(?:\^?\s*2|²))|(?P<nmm>n\s*/\s*mm|mj\s*/\s*mm\s*(?:\^?\s*2|²))"
+                         r"|(?P<nm>n\s*/\s*m)|(?P<lbin>(?:in(?:ch)?[\s·.*-]*)?(?:lbf|lbs?)\.?\s*/\s*in(?:ch)?\.?(?:\s*(?:\^?\s*2|²))?))(?![a-z0-9^²])")
+ENERGY_UNITS = {"kj": ("kJ/m^2", Decimal(1)), "j": ("J/m^2", Decimal("0.001")), "nmm": ("N/mm", Decimal(1)), "nm": ("N/m", Decimal("0.001")),
+                "lbin": ("lbf/in", Decimal(repr(LBF)) / Decimal(repr(INCH)) / 1000)}
+ENERGY_UNITS_SAID = "kJ/m^2, J/m^2, N/mm or lbf/in"
+# words that move an edge a set distance: the only words a move step stands on (ADR-0171 amendment 31)
+MOVE_SAID = re.compile(r"\b(?:mov\w+|displac\w+|pull\w*|push\w*|stretch\w*|extend\w*|extension|elongat\w+|compress\w*|shorten\w*|stroke|"
+                       r"cross[\s-]*head|travel\w*)\b")
+FREE_TO_NARROW = re.compile(r"\bfree\s+to\s+(?:narrow|neck|contract|shrink)\w*|\bpoisson\w*\s+contraction\b")
 NOT_READY_LISTED = 3  # problems a question asked back before a solve names; past them, how many more
 # The layup design (ADR-0174), held to what its reader takes (`anisotropy_fea.part_design.read_design`, ADR-0173): the route reads the
 # design again by that reader before any job starts, so a value past these is refused there too.
@@ -204,7 +266,7 @@ MATERIAL_STRENGTHS = ("F1t", "F1c", "F2t", "F2c", "F6")
 # Two walls bonded face to face (ADR-0204, ADR-0171 amendment 9): the adhesive's values, each by what it is, and its name as written.
 BOND_QUANTITIES = ("adhesive_thickness", "shear_modulus", "poisson_ratio", "shear_strength", "peel_strength", "adhesive_name")
 QUANTITIES = (*REPAIR_QUANTITIES, *MATERIAL_QUANTITIES[:-1], "density", "total_thickness", "height", "load_size", "ratio_size",
-              "poisson_ratio", "peel_strength", "adhesive_name", "mass")
+              "poisson_ratio", "peel_strength", "adhesive_name", "mass", "depth", "patch_width")
 MOST_HEIGHTS = 20  # part_setup.MOST_HEIGHTS: the heights one probe reads the plies' stresses at (ADR-0198 amendment 4)
 # A height through a wall as an engineer writes it (ADR-0198 amendment 4), read by fixed patterns: the middle, a face by its side or by
 # up and down, a share of the thickness h along an axis ("z = +h/4", "-3h/8"), or a length along an axis ("z = 0.5 mm"); an axis is the
@@ -505,7 +567,7 @@ class ChangeRefused(ValueError):
         self.index, self.reason = index, reason
 
 
-Checker = Callable[[dict[str, Any], dict[str, Any]], dict[str, Any]]
+Checker = Callable[..., dict[str, Any]]  # (map, setup) to the check, and (map, setup, damaged) with what the damaged part was read as (ADR-0237)
 
 
 # ===================================================================================================== what the planner reads
@@ -581,6 +643,9 @@ class Offer:
     panel: "Panel | None" = None  # the part as an open-hole coupon, when it is one flat rectangular panel with one round hole at its middle
     # the tools of the stage being planned, when a stage's agents plan it alone (ADR-0206 amendment 11); None: every tool of the planner
     stage_tools: tuple[str, ...] | None = None
+    # the damage and the patch of the damaged part the page holds (ADR-0237, `part_damage_plan.held`): what a sentence that changes one of
+    # their values keeps; None before one was run
+    damaged: dict[str, Any] | None = None
 
 
 def nameless(part_map: Any) -> Any:
@@ -735,11 +800,12 @@ def coupon_line(length: float, width: float, hole: float) -> str:
             f"with its {_mm(hole)} mm hole at the centre. The coupon's assistant reads the rest of your message there")
 
 
-def read_offer(part_map: dict[str, Any], setup: dict[str, Any]) -> Offer:
+def read_offer(part_map: dict[str, Any], setup: dict[str, Any], damaged: Any = None) -> Offer:
     """What the planner reads of a map and a setup that the setup's check has read (so their shape is one): the walls with their edges,
     the edge groups, the directions, the library's ply materials, the names (for matching the sentence's words alone). A value the
     planner reads that the check does not (a position, a direction) is skipped where it is not three finite numbers. PartPlanRefused
-    for a map past `MOST_WALLS` walls, or one with no wall."""
+    for a map past `MOST_WALLS` walls, or one with no wall. `damaged` is the damage and patch the page last ran (ADR-0237)."""
+    from . import part_damage_plan
     raw_walls = part_map.get("walls") if isinstance(part_map.get("walls"), list) else []
     if not raw_walls:
         raise PartPlanRefused("The part map holds no wall, so there is nothing to plan on")
@@ -787,7 +853,7 @@ def read_offer(part_map: dict[str, Any], setup: dict[str, Any]) -> Offer:
                 names.append((body["name"], own))
     return Offer(part_map=part_map, setup=setup, nameless_map=nameless(part_map), walls=walls, groups=groups, canonical=canonical,
                  directions=_directions(axes, walls, kind.get("is") == "wing", span), materials=ply_materials(), kind=kind, axes=axes,
-                 span=span, root_open=root_open, names=names, panel=open_hole_panel(part_map))
+                 span=span, root_open=root_open, names=names, panel=open_hole_panel(part_map), damaged=part_damage_plan.held(damaged))
 
 
 def _box(part_map: dict[str, Any], edges: list[Edge]) -> tuple[list[float], list[float]] | None:
@@ -1171,6 +1237,8 @@ def _setup_view(setup: dict[str, Any]) -> dict[str, Any]:
         bores = [k[1] for p in on for k in [_key(p, pieces)] if k[0] != "piece" and str(k[1]).startswith("H")]
         if bores:
             entry["holes"] = bores  # the bores it holds (ADR-0171 amendment 20)
+        if any(s.get("moves_mm") or []):
+            entry["moves_mm"] = s.get("moves_mm")  # the edges it moves a set distance (ADR-0171 amendment 31)
         supports.append(entry)
     loads = []
     for load in setup.get("loads") or []:
@@ -1326,6 +1394,8 @@ def part_view(sentence: str, offer: Offer, refused: dict[str, Any] | None = None
         "setup": _setup_view(offer.setup),
         "tools": [{"name": name, "does": TOOL_WORDS[name][0], "takes": dict(TOOL_WORDS[name][1])} for name in tools_on_offer(offer)],
     }
+    if offer.damaged is not None:
+        view["damaged"] = offer.damaged
     shown = past_jobs_shown(past_jobs)
     if shown:
         view["past_jobs"], view["past_jobs_rule"] = shown, PAST_JOBS_RULE
@@ -1687,9 +1757,10 @@ def _senses(text: str) -> tuple[bool, bool]:
     return bool(UP.search(UP_OF_ITS_VERB.sub(" ", text))), bool(DOWN.search(DOWN_OF_ITS_VERB.sub(" ", text)))
 
 
-def _direction_reasons(direction: str, sign: int, groups: list[str], sentence: str, offer: Offer) -> list[str]:
+def _direction_reasons(direction: str, sign: int, groups: list[str], sentence: str, offer: Offer, what: str = "force") -> list[str]:
     """Why a force's direction is not the sentence's: an axis it does not name (by its letter, by up or down for z, or by a pull or a
-    push on an end along that axis), or a sense it contradicts (up, down, a pull outward, a push inward)."""
+    push on an end along that axis), or a sense it contradicts (up, down, a pull outward, a push inward). A move's likewise (`what`)."""
+    acts = "acts" if what == "force" else "goes"
     text = _plain(sentence)
     axis = direction[1]
     pointing = (1 if direction[0] == "+" else -1) * sign
@@ -1700,19 +1771,19 @@ def _direction_reasons(direction: str, sign: int, groups: list[str], sentence: s
     said = (_axis_said(axis, text) or (axis == "z" and (up or down or bool(VERTICAL.search(text))))
             or (along_ends and (pulled or pushed)))
     if not said:
-        return ["the sentence does not say which way the force acts; a force acts only along a direction the sentence names (x, y or z, "
-                "up or down, or a pull or a push on an end)"]
+        return [f"the sentence does not say which way the {what} {acts}; a {what} {acts} only along a direction the sentence names (x, y "
+                "or z, up or down, or a pull or a push on an end)"]
     effective = ("+" if pointing > 0 else "-") + axis
     if axis == "z" and up != down:
         wanted = "+z" if up else "-z"
         if effective != wanted:
-            return [f"the sentence says {'up' if up else 'down'}, and the step's force points along {effective}"]
+            return [f"the sentence says {'up' if up else 'down'}, and the step's {what} points along {effective}"]
     if along_ends and pulled != pushed:
         outward = {1 if end[1] == "high" else -1 for end in ends}
         if len(outward) == 1:
             wanted = ("+" if outward.pop() * (1 if pulled else -1) > 0 else "-") + axis
             if effective != wanted:
-                return [f"the sentence {'pulls' if pulled else 'pushes'} on the end, and the step's force points along {effective}"]
+                return [f"the sentence {'pulls' if pulled else 'pushes'} on the end, and the step's {what} points along {effective}"]
     return []
 
 
@@ -1817,12 +1888,13 @@ def stated_f12(sentence: str) -> tuple[list[Decimal], list[str]]:
 
 
 def _typed(tool: str, args: dict[str, Any], sentence: str, offer: Offer, stated: dict[str, Any] | None = None,
-           reference: str | None = None, quote: str = "") -> Typed:
+           reference: str | None = None, quote: str = "", strengths: bool = False) -> Typed:
     """A step's change in the setup's own form, every value the sentence's; or why it cannot be one. `stated` is the ply material a
     material step before it in the plan states, for a layup of it. With `reference` (a plan that finds the load the sentence asks for:
     "buckling", the load that buckles the part, or "failure", the load at which its first ply fails), a force or a pressure with no
     value is a reference load of 1 in the unit the sentence asks the load in (`_reference`). `quote` is the
-    step's own words, which a support held in chosen freedoms is read by (`_hold`)."""
+    step's own words, which a support held in chosen freedoms is read by (`_hold`). With `strengths`, the plan's run answers only with
+    every strength of a ply, so a library material that lacks some is asked for them whatever the sentence asks."""
     out = Typed()
     text = _plain(sentence)
     if tool == "material":
@@ -1861,7 +1933,7 @@ def _typed(tool: str, args: dict[str, Any], sentence: str, offer: Offer, stated:
         out.walls = walls
         if tool == "pressure" and reference and _blank(args.get("value")):
             return _pressure_reference(args, walls, sentence, offer, out, reference)
-        return _layup(args, walls, sentence, offer, out, stated) if tool == "layup" else _pressure(args, walls, sentence, offer, out)
+        return _layup(args, walls, sentence, offer, out, stated, strengths) if tool == "layup" else _pressure(args, walls, sentence, offer, out)
     edges, out.groups, where, reasons = _edges(args.get("edges"), walls, offer)
     if reasons:
         out.reasons += reasons
@@ -1877,10 +1949,14 @@ def _typed(tool: str, args: dict[str, Any], sentence: str, offer: Offer, stated:
         out.line = f"Take the loads off {where}" if edges else f"Take the loads off {_id_words(on_walls)}"
         return out
     if not edges:
-        out.reasons.append(f"a {'support' if tool == 'hold' else 'force' if tool == 'force' else 'moment' if tool == 'moment' else 'step freeing edges'} "
+        out.reasons.append(f"a {'support' if tool == 'hold' else 'move' if tool == 'move' else 'force' if tool == 'force' else 'moment' if tool == 'moment' else 'step freeing edges'} "
                            "names the edge groups it goes on")
         return out
     bores = [edge.id for edge in edges if edge.hole]
+    if bores and tool == "move":
+        out.reasons.append(f"a move is not put on a hole's bore here: move an edge, or hold {_id_words(bores)} and put the pin's load on "
+                           "a piece of it")
+        return out
     if bores and tool in ("force", "moment"):
         out.reasons.append(f"a {tool} is not put on a hole's bore here: a pin's or a bolt's load bears on part of the bore, and one spread "
                            f"evenly round {_id_words(bores)} would not be it; put the {tool} on an edge")
@@ -1894,6 +1970,8 @@ def _typed(tool: str, args: dict[str, Any], sentence: str, offer: Offer, stated:
         return out
     if tool == "hold":
         return _hold(args, edges, where, sentence, quote, offer, out)
+    if tool == "move":
+        return _move(args, edges, where, sentence, quote, offer, out)
     if tool == "moment":
         return _moment(args, edges, where, sentence, offer, out)
     if reference and args.get("value") in (None, "", []):
@@ -1941,7 +2019,8 @@ def units_written(sentence: str) -> list[tuple[str, str] | str]:
 
 # The load a plan finds on a reference load of 1 (ADR-0171 amendments 16 and 18), in the line's words: what the factor on it is
 FOUND_ON = {"buckling": "the buckling factor on it is the load that buckles the part",
-            "failure": "the strength ratio on it is the load at which the first ply fails"}
+            "failure": "the strength ratio on it is the load at which the first ply fails",
+            "carried": "the factor on it is the load the part carries"}
 # A load at which the part fails, asked of a static check with no size of it given (ADR-0171 amendment 19): "at what total pull does the
 # first ply fail", "how much can it take", "its failure load"; found on a reference load as a buckling load is
 _LOAD_WORD = r"(?:load|pull|push|force|tension|compression|pressure|moment|weight)"
@@ -1966,7 +2045,7 @@ def _reference(args: dict[str, Any], edges: list[Edge], where: str, sentence: st
     per_width = line_load_unit(text)
     unit = per_width if per_width is not None else unit_named(text)
     written = units_written(sentence)
-    asked = "a buckling load" if finds == "buckling" else "a load at failure"
+    asked = {"buckling": "a buckling load", "carried": "the load the part carries"}.get(finds, "a load at failure")
     if not written and (unit is None or unit == "N") and not text.strip("N "):
         unit = "N"  # no load's unit written anywhere: the solve's own, said in the line
     elif unit not in written or (per_width is None and unit not in FORCE_UNITS):
@@ -2164,6 +2243,71 @@ def _hold(args: dict[str, Any], edges: list[Edge], where: str, sentence: str, qu
     out.change = {"action": "hold", "on": _pairs(edges), "holds": "held", "freedoms": freedoms}
     out.line = f"Hold {where} {_freedom_words(freedoms)} alone" + (f"; free {_freedom_words(free).replace('against turning', 'to turn')}"
                                                                     if free else "")
+    return out
+
+
+def _move(args: dict[str, Any], edges: list[Edge], where: str, sentence: str, quote: str, offer: Offer, out: Typed) -> Typed:
+    """A support that moves its edges a set distance along one direction (ADR-0171 amendment 31; the setup's `moves_mm`, ADR-0193
+    amendment 2): the distance as the sentence writes it with its unit of length, the direction as it names it (an axis, or a pull or a
+    push on an end), on a move the words themselves make (`MOVE_SAID`). Beside the move the edges are clamped or pinned only as the
+    sentence names it, as a support is, or held in chosen freedoms: the moved axis alone needs no more words than the move, any other
+    freedom the words that hold it. A clamp or a pin of edges the words leave free to narrow or to slide is refused."""
+    holds = args.get("holds")
+    said = _plain(quote or sentence)
+    text = _plain(sentence)
+    if holds not in ("clamped", "pinned", "held"):
+        out.reasons.append("edges moved a set distance are clamped, pinned or held in chosen freedoms beside their move, and this step "
+                           "names none of them")
+        return out
+    if not MOVE_SAID.search(said):
+        out.reasons.append("the sentence moves no edge a set distance; a move stands on the sentence's own words for it, such as "
+                           "\"pulled 2 mm\" or \"displaced 0.05 in along x\"")
+        return out
+    number, millimetres, words, reasons = _measure(args.get("value"), args.get("unit"), sentence, LENGTH_UNITS, "move")
+    direction = args.get("direction")
+    if direction not in DIRECTIONS:
+        reasons.append("a move names the direction the edges move along: +x, -x, +y, -y, +z or -z")
+    if reasons:
+        out.reasons += reasons
+        return out
+    if number == 0:
+        out.reasons.append("a move of nothing is a support that holds its edges where they are: a hold step")
+        return out
+    out.reasons += _direction_reasons(direction, -1 if number < 0 else 1, out.groups, sentence, offer, "move") or [
+        r for r in (_sense_lost(number, direction, sentence),) if r]
+    if out.reasons:
+        return out
+    axis = direction[1]
+    if holds == "held":
+        raw = args.get("freedoms")
+        freedoms = [f for f in FREEDOMS if isinstance(raw, list) and f in raw]
+        if not isinstance(raw, list) or not raw or len(freedoms) != len(raw):
+            out.reasons.append("a move held in chosen freedoms lists some of x, y, z, rx, ry and rz, each once")
+        elif axis not in freedoms:
+            out.reasons.append(f"the edges move along {axis}, so the support holds {axis}: its freedoms name it")
+        elif freedoms != [axis] and not HELD_NAMED.search(said):
+            out.reasons.append("the words do not say which other freedoms the moved edges are held in; beside its move a support is "
+                               f"held in more than {axis} only as the sentence names them")
+    elif not HOLD_NAMED[holds].search(text):
+        out.reasons.append(f"the sentence does not say the moved edges are {holds}; beside its move a support is {holds} only as the "
+                           f"sentence names it, else held along {axis} alone")
+    elif FREE_TO_SLIDE.search(said) or FREE_TO_NARROW.search(said):
+        out.reasons.append(f"the words leave the moved edges free to narrow or to slide, and a {'clamp' if holds == 'clamped' else 'pin'} "
+                           f"holds every translation: hold them along {axis} alone (held)")
+    if out.reasons:
+        return out
+    k = AXES.index(axis)
+    moves = [0.0, 0.0, 0.0]
+    moves[k] = float(millimetres) * (1 if direction[0] == "+" else -1)
+    effective = ("+" if moves[k] > 0 else "-") + axis
+    out.change = {"action": "move", "on": _pairs(edges), "holds": holds, "moves_mm": moves, "written": f"{_written(abs(number))} {unit_named(str(args.get('unit')))}"}
+    if holds == "held":
+        out.change["freedoms"] = freedoms
+        free = [f for f in FREEDOMS if f not in freedoms]
+        beside = f"held {_freedom_words(freedoms)} alone" + (f"; free {_freedom_words(free).replace('against turning', 'to turn')}" if free else "")
+    else:
+        beside = f"{holds} beside it: every other translation {'and every turn ' if holds == 'clamped' else ''}held there"
+    out.line = f"A move of {words} {_sense_words(effective, out.groups, sentence, offer)} on {where}, {beside}"
     return out
 
 
@@ -2790,7 +2934,8 @@ def _lined_order(lined: list[tuple[str, Decimal | None]], written: str, walls: l
     return bottom == ups.pop(), None
 
 
-def _layup(args: dict[str, Any], walls: list[str], sentence: str, offer: Offer, out: Typed, stated: dict[str, Any] | None = None) -> Typed:
+def _layup(args: dict[str, Any], walls: list[str], sentence: str, offer: Offer, out: Typed, stated: dict[str, Any] | None = None,
+           strengths: bool = False) -> Typed:
     material = args.get("material")
     own_name = None
     if material == STATED:  # the ply material the sentence states (ADR-0171 amendment 4): a material step before, or the setup's own
@@ -2880,7 +3025,7 @@ def _layup(args: dict[str, Any], walls: list[str], sentence: str, offer: Offer, 
         out.reasons += why
         if not why and len(given) == len(missing):
             completed, strength_words = completed_material(material, offer.materials[material]["name"], given)
-        elif not why and STRENGTH_ASKED.search(_plain(sentence)):
+        elif not why and (strengths or STRENGTH_ASKED.search(_plain(sentence))):
             out.ask = strength_question(material, offer.materials[material]["name"], [role for role in missing if role not in given])
             return out
         elif not why:
@@ -4368,6 +4513,7 @@ def change_part_setup(setup: dict[str, Any], changes: list[dict[str, Any]]) -> t
     - `layup`: a region for each of its 0 degree directions, its walls taken out of every other region; with `completed`, a library
       material completed with stated strengths, that material made one of the setup's own first (in place of one of the same name);
     - `hold`: a support, its edges taken out of every other support (an edge is held one way); held in chosen freedoms with its `freedoms`;
+    - `move`: a support that moves its edges a set distance (`moves_mm`), made as a hold is (ADR-0171 amendment 31);
     - `force`: an edge force, in place of a force on the same edges along the same axis;
     - `moment`: an edge moment (ADR-0193 amendment 3), in place of a moment on the same edges about the same axis (ADR-0171 amendment 19);
     - `point force`: a force at a point of one wall, in place of a force at the same point along the same axis;
@@ -4452,7 +4598,7 @@ def change_part_setup(setup: dict[str, Any], changes: list[dict[str, Any]]) -> t
                                 "zero_degrees": list(group["zero_degrees"])})
                 made.append(ident)
                 made_ids.append(ident)
-        elif action in ("hold", "free"):
+        elif action in ("hold", "move", "free"):
             on = _keys(change["on"])
             supports[:] = _take(supports, partial(_off_edges, on, _pieces(new)), emptied, changed)
             if action == "free":
@@ -4461,7 +4607,8 @@ def change_part_setup(setup: dict[str, Any], changes: list[dict[str, Any]]) -> t
             else:
                 ident = _next_id(setup.get("supports") or [], "S", made_ids)
                 supports.append({"id": ident, "on": _hole_pieces(change["on"], new, made_ids), "holds": change["holds"],
-                                 **({"freedoms": list(change["freedoms"])} if change["holds"] == "held" else {})})
+                                 **({"freedoms": list(change["freedoms"])} if change["holds"] == "held" else {}),
+                                 **({"moves_mm": list(change["moves_mm"])} if action == "move" else {})})
                 made.append(ident)
                 made_ids.append(ident)
         elif action == "force":
@@ -4562,7 +4709,7 @@ def change_part_setup(setup: dict[str, Any], changes: list[dict[str, Any]]) -> t
     return new, effects
 
 
-REPLACED = {"layup": "the layup", "hold": "the support", "force": "the force", "point_force": "the force", "moment": "the moment",
+REPLACED = {"layup": "the layup", "hold": "the support", "move": "the support", "force": "the force", "point_force": "the force", "moment": "the moment",
             "pressure": "the pressure", "acceleration": "the acceleration of those walls",
             "material": "the stated material of that name", "bond_walls": "the bond of those two walls"}
 
@@ -4645,19 +4792,132 @@ def not_ready_question(check: dict[str, Any], run: str = "solve") -> str:
     """The question asked back for a solve (or a design, ADR-0174, or a repair, ADR-0176) the setup is not ready for, in the check's own
     words: its first problems and how many more."""
     problems = [str(p.get("says", "")).rstrip(".") for p in check.get("problems") or [] if isinstance(p, dict)]
-    problems = [p[0].lower() + p[1:] if p[:1].isupper() and p[1:2].islower() else p for p in problems]  # "The setup …", not "W1 …"
+    problems = [p[0].lower() + p[1:] if p[:1].isupper() and (p[1:2].islower() or p[:2] == "A ") else p for p in problems]  # "The setup …", not "W1 …"
     listed = "; ".join(problems[:NOT_READY_LISTED])
     more = len(problems) - NOT_READY_LISTED
     if more > 0:
         listed += f"; and {more} more"
-    doing = {"design": "design its layup", "repair": "work the repair", "buckling": "find its buckling"}.get(run, "solve")
-    return f"The setup is not ready to {doing}: {listed}. What should be added before the {run}?"
+    doing = {"design": "design its layup", "repair": "work the repair", "buckling": "find its buckling",
+             "damage": "work the damaged part", "progressive": "follow its plies to failure"}.get(run, "solve")
+    before = "first" if run == "damage" else f"before the {'solve' if run == 'progressive' else run}"
+    return f"The setup is not ready to {doing}: {listed}. What should be added {before}?"
 
 
 def buckling_setup(setup: dict[str, Any]) -> dict[str, Any]:
     """The setup a buckling step solves (ADR-0171 amendment 11): the setup as the plan leaves it, with its analysis set to buckling and
     the lowest factors found; the page sends it so, and keeps its own setup static."""
     return {**setup, "analysis": "buckling", "modes": BUCKLING_MODES}
+
+
+def stated_energies(sentence: str) -> tuple[dict[str, tuple[Decimal, str, float]], list[str]]:
+    """The plies' fracture energies the sentence writes (ADR-0171 amendment 31), read by fixed patterns and never by the model: each
+    by the label that says which it is (`ENERGY_LABELS`), a number right after it and an energy's unit, its own or the one after the
+    last value of the list it stands in ("Gft 80, Gfc 100, Gmt 0.3 and Gmc 0.8 kJ/m^2"); the number and the unit as written and the
+    value in kJ/m^2 by the fixed table (`ENERGY_UNITS`). And why they are not taken as written: one written twice with two values."""
+    plain = _plain(sentence)
+
+    def unit_after(end: int) -> tuple[str, Decimal] | None:
+        while True:
+            own = ENERGY_UNIT.match(plain, end)
+            if own:
+                return ENERGY_UNITS[own.lastgroup]
+            gap = _LIST_GAP.match(plain, end)
+            label = next((m for m in (pattern.match(plain, gap.end()) for pattern in ENERGY_LABELS.values()) if m), None) if gap else None
+            value = _VALUE.match(plain, label.end()) if label else None
+            if value is None:
+                return None
+            end = value.end()
+
+    found: dict[str, tuple[Decimal, str, float]] = {}
+    reasons: list[str] = []
+    for key, pattern in ENERGY_LABELS.items():
+        read = set()
+        for label in pattern.finditer(plain):
+            value = _VALUE.match(plain, label.end())
+            unit = unit_after(value.end()) if value else None
+            if unit is not None:
+                read.add((Decimal(value.group(1)), unit[0], float(Decimal(value.group(1)) * unit[1])))
+        if len({f"{entry[2]:.6g}" for entry in read}) == 1:  # one value, written in two units or twice
+            read = {sorted(read, key=lambda entry: (entry[1], entry[0]))[0]}
+        if len(read) > 1:
+            reasons.append(f"the sentence writes the {ENERGY_WORDS[key]} fracture energy more than once, with different values")
+        elif read:
+            found[key] = read.pop()
+    return found, reasons
+
+
+def _ply_materials(setup: dict[str, Any]) -> list[str]:
+    """The materials of the setup's plies, each once, a sandwich core's layer aside."""
+    return list(dict.fromkeys(str(ply.get("material")) for region in setup.get("regions") or [] if isinstance(region, dict)
+                              for ply in region.get("plies") or [] if isinstance(ply, dict) and "core" not in ply and ply.get("material")))
+
+
+def _material_name(ident: str, setup: dict[str, Any], offer: Offer) -> str:
+    """A ply material by the name an engineer knows it by: the library's, or the name the setup's own material was stated with."""
+    own = next((m for m in setup.get("materials") or [] if isinstance(m, dict) and m.get("id") == ident), None)
+    if own is not None:
+        return str(own.get("name") or "the stated ply material")
+    return str((offer.materials.get(ident) or {}).get("name") or ident)
+
+
+def moved_supports(setup: dict[str, Any]) -> list[dict[str, Any]]:
+    """The setup's supports that move their edges a set distance."""
+    return [s for s in setup.get("supports") or [] if isinstance(s, dict) and any(s.get("moves_mm") or [])]
+
+
+def following(setup: dict[str, Any], sentence: str, written: str | None = None) -> tuple[dict[str, Any] | None, str | None]:
+    """What a progressive step adds to the setup the plan leaves, as the page sends it to the solve (ADR-0171 amendment 31), or the
+    question asked back in its place. A part with a support that moves is pulled by it, its plies softened by their fracture energies
+    (the crack band; ADR-0205 amendment 3); with loads to raise, the ply discount, or the crack band where the sentence asks for it or
+    writes the energies. The energies are the sentence's (`stated_energies`), all four or none, for the plies' one material; with none
+    written, the library's published ones, which the setup's check answers for. `shown_in` names the units the answer is also shown
+    in where the engineer wrote the move in inches (`written`) or, with no move in the plan, the sentence writes inches or pounds."""
+    energies, reasons = stated_energies(sentence)
+    if reasons:
+        return None, f"{reasons[0][0].upper()}{reasons[0][1:]}: which is it, with its unit ({ENERGY_UNITS_SAID})?"
+    missing = [ENERGY_WORDS[key] for key in ENERGY_LABELS if key not in energies]
+    if energies and missing:
+        return None, (f"The sentence gives the fracture energy of {_listed([ENERGY_WORDS[k] for k in ENERGY_LABELS if k in energies])} and "
+                      f"not of {_listed(missing)}: a ply softens by all four. What {'is it' if len(missing) == 1 else 'are they'}, with "
+                      f"{'its' if len(missing) == 1 else 'their'} unit ({ENERGY_UNITS_SAID})?")
+    pulled = bool(moved_supports(setup))
+    law = "crack band" if pulled or energies or CRACK_BAND_ASKED.search(_plain(sentence)) else "ply discount"
+    adds: dict[str, Any] = {"analysis": "progressive"}
+    said = "the library's published energies for its material"
+    if law == "crack band":
+        adds["law"] = "crack band"
+        materials = _ply_materials(setup)
+        if energies and len(materials) > 1:
+            return None, ("The plies are of more than one material, and the sentence writes one set of fracture energies: which material "
+                          "are they of?")
+        if energies:
+            adds["fracture_energies"] = [{"material": materials[0], **{key: energies[key][2] for key in ENERGY_LABELS}}] if materials else []
+            said = "as the sentence writes them: " + ", ".join(
+                f"{ENERGY_WORDS[key]} {_written(energies[key][0])} {energies[key][1]}"
+                + ("" if energies[key][1] in ("kJ/m^2", "N/mm") else f" ({_number_words(Decimal(repr(energies[key][2])))} kJ/m^2)")
+                for key in ENERGY_LABELS)
+    plain = _plain(sentence)
+    inches = written.endswith(" in") if written else bool(re.search(r"\d\s*(?:in\b|inch)|\b(?:lbf|lbs?|kips?|psi|ksi|msi)\b", plain))
+    return {"setup": adds, "law": law, "pulled": pulled, "energies": said,
+            "shown_in": {"force": "lbf", "length": "in"} if inches else None}, None
+
+
+def energies_question(check: dict[str, Any], setup: dict[str, Any], offer: Offer) -> str | None:
+    """The question asked back where the setup's check finds a ply material with no fracture energies known (its problem on
+    `fracture_energies`), in the server's words, naming each material as an engineer knows it; None where it finds none."""
+    if not any(isinstance(p, dict) and p.get("where") == "fracture_energies" and "none are known" in str(p.get("says")) for p in check.get("problems") or []):
+        return None
+    names = _listed([_material_name(m, setup, offer) for m in _ply_materials(setup)])
+    return (f"Following the plies to failure softens each ply by its fracture energies, and none are known for {names}. What are its four "
+            f"fracture energies, each with its unit ({ENERGY_UNITS_SAID}): fibre tension, fibre compression, matrix tension (mode I) "
+            "and matrix shear (mode II)?")
+
+
+def progressive_line(follows: dict[str, Any]) -> str:
+    """A progressive step's line: what it finds, pulled by a move or with its loads raised, then what its law rests on and leaves out."""
+    basis = PROGRESSIVE_BASIS[follows["law"]].format(energies=follows["energies"])
+    shown = "; forces also in lbf and moves in inches" if follows["shown_in"] and follows["pulled"] else ""
+    return f"{LINES['pull' if follows['pulled'] else 'raise']}{shown}. {basis}"
 
 
 def buckling_line() -> str:
@@ -4693,7 +4953,14 @@ def _second_run(first: str | None, then: str) -> str:
         return {"solve": "the plan solves the part once", "design": "the plan designs the layup once", "study": "the plan studies the mesh once",
                 "cases": "the plan solves one list of cases; another list is asked in a sentence of its own",
                 "repair": "the plan works one repair; another is asked in a sentence of its own",
-                "buckling": "the plan finds the part's buckling once"}[then]
+                "buckling": "the plan finds the part's buckling once",
+                "damage": "the plan works one damaged place; another is asked in a sentence of its own",
+                "progressive": "the plan follows the part to failure once"}[then]
+    if "damage" in (first, then):
+        return ("a damaged part is solved undamaged, damaged and with its patch in one run, so the plan holds no other solve, study, design or "
+                "repair beside it")
+    if "progressive" in (first, then):
+        return "a progressive step solves the part and then follows its plies to failure, so the plan holds no other run beside it"
     if "buckling" in (first, then):
         return "a buckling step solves the part and then finds its buckling, so the plan holds no other run beside it"
     if {first, then} == {"solve", "study"}:
@@ -4730,6 +4997,7 @@ def check_part_plan(raw: dict[str, Any], sentence: str, offer: Offer, checker: C
     if service is not None and not part_services.BY_ID[service].available:
         words = part_services.unavailable_words(service)
         return Checked(reasons=[words], said=words, final=True)
+    from . import part_damage_plan as damaged_part
     # a question back may name the ends on offer by where the file puts them ("the end at x = 0 mm or the end at x = 400 mm?"), and any
     # number the view showed by the word it names it by ("the hole of 16 mm", ADR-0139 amendment 1)
     # The view read here is the one with no past job in it (ADR-0222 amendment 5): a number only a past job wrote is not one the
@@ -4743,6 +5011,12 @@ def check_part_plan(raw: dict[str, Any], sentence: str, offer: Offer, checker: C
     if steps is None:
         if out.question and "layup" in tools_on_offer(offer):  # in the server's words where it asks how thick (ADR-0171 amendment 29)
             out.question = thicker_question(sentence, out.question, "design" in tools_on_offer(offer)) or out.question
+        sizes = damaged_part.patch_alone(sentence, offer) if out.question else None
+        if sizes is not None:  # "use 2 steps" beside a damaged part is of its patch: planned, not asked back (ADR-0237)
+            out.question = None
+            out.reasons.append(f"the question back asks what the page shows: the sentence says only \"{sizes}\", a size of the step patch of the part "
+                               "shown as damaged. Plan the damage step alone with it, and ask nothing")
+            out.asking = f"Should the step patch of the damaged part have {sizes}?"
         return out
     if "coupon" in tools_on_offer(offer) and any(isinstance(step, dict) and step.get("tool") == "coupon" for step in steps):
         return _coupon_plan(out, steps, sentence, offer)
@@ -4753,6 +5027,7 @@ def check_part_plan(raw: dict[str, Any], sentence: str, offer: Offer, checker: C
     run_tool: str | None = None
     design: DesignRead | None = None
     repair: RepairRead | None = None
+    damage: damaged_part.DamageRead | None = None
     cases: CasesRead | None = None
     quotes = [s.get("quote") if isinstance(s, dict) and isinstance(s.get("quote"), str) else "" for s in steps]
     stated: dict[str, Any] | None = None  # the ply material a material step states, for a layup after it
@@ -4761,7 +5036,8 @@ def check_part_plan(raw: dict[str, Any], sentence: str, offer: Offer, checker: C
     # fails, asked of a static check (amendment 19)
     tools = {s.get("tool") for s in steps if isinstance(s, dict)}
     finds_load = ("buckling" if "buckling" in tools and BUCKLING_ASKED.search(_plain(sentence))
-                  else "failure" if tools & {"solve", "study"} and FAILURE_LOAD_ASKED.search(_plain(sentence)) else None)
+                  else "failure" if tools & {"solve", "study"} and FAILURE_LOAD_ASKED.search(_plain(sentence))
+                  else "carried" if "damage" in tools and damaged_part.CARRIES_ASKED.search(_plain(sentence)) else None)
     for index, step in enumerate(steps, start=1):
         def refuse(reason: str, index: int = index) -> None:
             out.reasons.append(f"step {index}: {reason}")
@@ -4799,11 +5075,21 @@ def check_part_plan(raw: dict[str, Any], sentence: str, offer: Offer, checker: C
                 refuse("the sentence asks for no buckling: a buckling step stands on the sentence's own words for it, such as "
                        "\"buckle\" or \"buckling load\"")
                 continue
+            if tool == "progressive" and not PROGRESSIVE_ASKED.search(_plain(sentence)):
+                refuse("the sentence asks for no failure past the first ply: a progressive step stands on the sentence's own words "
+                       "for it, such as \"ultimate load\", \"peak load\", \"progressive failure\" or \"load against displacement\"")
+                continue
             if tool == "repair":
                 repair = _repair_read(args, sentence, offer, quote, quotes[:index - 1] + quotes[index:])
                 for reason in repair.reasons:
                     refuse(reason)
                 if repair.reasons:
+                    continue
+            if tool == "damage":
+                damage = damaged_part.read_step(args, sentence, offer, quote, quotes[:index - 1] + quotes[index:])
+                for reason in damage.reasons:
+                    refuse(reason)
+                if damage.reasons:
                     continue
             planned.append((index, tool, None, quote, None))
             continue
@@ -4812,9 +5098,14 @@ def check_part_plan(raw: dict[str, Any], sentence: str, offer: Offer, checker: C
             if run_tool == "repair" and isinstance(question, str) and (VERDICT_ASKED.search(_plain(question))
                                                                        or ELASTIC_ASKED.search(_plain(question))):
                 continue  # a verdict asked of the repair, in its words or in others: its line answers it (ADR-0176), and no step asks it
+            if run_tool == "damage" and isinstance(question, str) and damaged_part.ANSWERED.search(_plain(question)):
+                continue  # the loads side by side, what fails first and the patch are the run's own answer (ADR-0237)
             reason = _question_reason(question, sentence)
             if reason:
                 refuse(reason)
+            elif run_tool == "damage":
+                refuse("a damaged part's run answers with the loads the part carries undamaged, damaged and repaired, what fails first and "
+                       "the patch; another result is read from a solve of its own, asked in a sentence of its own")
             elif solved_at is None:
                 refuse("an answer reads the result of the solve, so it comes after the solve (or the design or the repair, which each "
                        "solve the part)")
@@ -4829,7 +5120,8 @@ def check_part_plan(raw: dict[str, Any], sentence: str, offer: Offer, checker: C
                 and isinstance(s["args"].get("material"), str) and library_partial(s["args"]["material"]) is not None for s in steps):
             continue  # the strengths a library material lacks, stated: the layup of that material reads them from the sentence itself
         typed = (_bond(args, sentence, offer, quote, quotes[:index - 1] + quotes[index:]) if tool == "bond_walls"
-                 else _typed(tool, args, sentence, offer, stated, reference=finds_load, quote=quote))
+                 else _typed(tool, args, sentence, offer, stated, reference=finds_load, quote=quote,
+                             strengths="damage" in tools))
         if typed.ask is not None and not typed.reasons:
             bond_asked = bond_asked or typed.ask
             continue
@@ -4855,6 +5147,8 @@ def check_part_plan(raw: dict[str, Any], sentence: str, offer: Offer, checker: C
     out.unread = [u for u in out.unread if not _zero_read(str(u.get("quote") or ""), [entry[2] for entry in planned], offer)]
     # and words naming the strength basis a kept layup step took its dataset on (ADR-0171 amendment 25)
     out.unread = [u for u in out.unread if not _basis_read(str(u.get("quote") or ""), [entry[2] for entry in planned])]
+    if run_tool == "progressive":  # the fracture energies the sentence writes are read by the server itself (ADR-0171 amendment 31)
+        out.unread = [u for u in out.unread if not stated_energies(str(u.get("quote") or ""))[0]]
     out.reasons += run_leaves_out(out.unread, ran=solved_at is not None, changes=any(entry[2] is not None for entry in planned),
                                   refused=bool(out.reasons))
     if out.reasons:
@@ -4863,7 +5157,8 @@ def check_part_plan(raw: dict[str, Any], sentence: str, offer: Offer, checker: C
         return Checked(question=bond_asked, unread=out.unread)
     # as a coupon's (ADR-0144 amendment 31): a repair's line answers its verdict and a study's line how far its values can be trusted
     left = asked_unplanned(sentence, quotes_of(steps), listed,
-                           {"repair": (VERDICT_ASKED, ELASTIC_ASKED), "study": (TRUST_ASKED,)}.get(run_tool or "", ()))
+                           {"repair": (VERDICT_ASKED, ELASTIC_ASKED), "study": (TRUST_ASKED,),
+                            "damage": (damaged_part.ANSWERED,)}.get(run_tool or "", ()))
     if left:
         out.reasons.append(left)
         return out
@@ -4905,6 +5200,19 @@ def check_part_plan(raw: dict[str, Any], sentence: str, offer: Offer, checker: C
         except CheckRefused as exc:
             out.reasons.append(f"step {solved_at}: the setup with its buckling is not one the check reads: {exc}")
             return out
+    follows: dict[str, Any] | None = None
+    follows_asked: str | None = None
+    if run_tool == "progressive" and check.get("state") == "ready":
+        # the setup with its plies followed to failure, as the page sends it to the solve (ADR-0171 amendment 31)
+        written = next((typed.change.get("written") for _, tool, typed, _, _ in planned if tool == "move" and typed is not None), None)
+        follows, follows_asked = following(setup, sentence, written)
+        if follows is not None:
+            try:
+                check = checker(offer.nameless_map, {**setup, **follows["setup"]})
+            except CheckRefused as exc:
+                out.reasons.append(f"step {solved_at}: the setup with its plies followed to failure is not one the check reads: {exc}")
+                return out
+            follows_asked = energies_question(check, setup, offer)
     sweep: dict[str, Any] | None = None
     if cases is not None:  # every case's setup made and checked before the plan is kept (ADR-0171 amendment 7)
         sweep, why = case_sweep(cases, setup, effects)
@@ -4949,6 +5257,14 @@ def check_part_plan(raw: dict[str, Any], sentence: str, offer: Offer, checker: C
             kept.append(_step(0, "Solver", "check", LINES["check"]))
             kept.append(_step(0, "Solver", "solve", buckling_line(), quote=quote))
             kept[-1]["analysis"] = "buckling"
+        elif tool == "progressive":  # the page carries it as its solve, with what following the plies to failure adds (amendment 31)
+            if follows_asked is not None or follows is None or check.get("state") != "ready":
+                asked_back = follows_asked or not_ready_question(check, "progressive")
+                break  # the setup's steps read stay beside the question (ADR-0171 amendment 1)
+            kept.append(_step(0, "Solver", "check", LINES["check"]))
+            kept.append(_step(0, "Solver", "solve", progressive_line(follows), quote=quote))
+            kept[-1]["analysis"] = "progressive"
+            kept[-1]["progressive"] = {"setup": follows["setup"], "shown_in": follows["shown_in"]}
         elif tool == "design":  # asked back, once, in the server's words for what the sentence leaves out; else checked, then designed
             asked_back = design_question(design) or (not_ready_question(check, "design") if check.get("state") != "ready" else None)
             choice = _design_choice(design, setup, offer) if asked_back is None else None
@@ -4975,6 +5291,22 @@ def check_part_plan(raw: dict[str, Any], sentence: str, offer: Offer, checker: C
             kept.append(_step(0, "Solver", "check", LINES["check repair"]))
             kept.append(_step(0, "Solver", "repair", repair_line(repair, mended, sentence, offer), quote=quote, regions=[repair.wall]))
             kept[-1]["repair"] = repair_request(repair)
+        elif tool == "damage":  # asked back once for what the sentence leaves out; else read by the job's own reader, then run (ADR-0237)
+            asked_back = damaged_part.question(damage, offer) or (not_ready_question(check, "damage") if check.get("state") != "ready" else None)
+            if asked_back is not None:
+                break
+            request = damaged_part.settle(damage, setup, offer)
+            try:
+                read = checker(offer.nameless_map, setup, request).get("damaged") or {}
+            except CheckRefused as exc:
+                read = {"problem": str(exc)}
+            if read.get("state") != "read":  # settled in the reader's words: no more try would change the damage or the wall
+                out.said, out.final = str(read.get("problem") or "The damage was not read").rstrip(".") + ".", True
+                out.reasons.append(out.said)
+                return out
+            kept.append(_step(0, "Solver", "check", LINES["check damage"]))
+            kept.append(_step(0, "Solver", "damage", damaged_part.line(damage, sentence, offer), quote=quote, regions=[damage.wall]))
+            kept[-1]["damage"] = request
         elif tool == "answer":
             kept.append(_step(0, "Report", "answer", answer_line(asked), quote=quote, question=asked))
         else:

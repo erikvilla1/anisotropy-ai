@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { X } from "lucide-react";
 import { explainJob, sameResults, StudioError, type Convergence, type ExplainAnswer, type Explanation, type CalculixBeside, type Extreme, type Fields, type FirstPlyFailure, type JobStatus,
   type Preview } from "@/lib/studio-api";
@@ -785,7 +785,10 @@ function AnswerShort({ fields, onShow, details, onDetails }: {
 type ReadoutAt = { left?: number; right?: number; top: number } | null;
 
 export function ResultsView({ fields, explanation, job, apiBase, preview, live = null, updating = false, showFiles = true, onPicked, place = null, proposed = null,
-  emphasis = null, view = null, onShown, linearPreview = false }: {
+  emphasis = null, view = null, onShown, linearPreview = false, followed = null }: {
+  /** an imported model followed to failure (ADR-0105 amendment 2): what leads the answer, the graph in the band in place of the plies'
+   * and what opens the details; the fields beside them are then the model's first solve */
+  followed?: { answer: ReactNode; chart: ReactNode; details: ReactNode } | null;
   /** the live answer is a linear one of a plate whose Analysis step asks for nonlinear geometry (ADR-0142): the banner says so */
   linearPreview?: boolean;
   fields: Fields; explanation: Explanation | null; job: JobStatus | null; apiBase: string; preview: Preview | null;
@@ -1026,13 +1029,18 @@ export function ResultsView({ fields, explanation, job, apiBase, preview, live =
             </div>
           </Slot>
           <Slot name="answer">
-            <AnswerShort fields={fields} onShow={show} details={canvas.details} onDetails={canvas.setDetails} />
+            {followed ? (
+              // followed to failure, the answer is the pull's; the first solve's verdict is in the details, under the pull's own
+              <div className="band-answer" data-testid="answer-short">{followed.answer}
+                <div className="band-actions"><DetailsToggle open={canvas.details} onToggle={canvas.setDetails} /></div></div>
+            ) : <AnswerShort fields={fields} onShow={show} details={canvas.details} onDetails={canvas.setDetails} />}
           </Slot>
-          <Slot name="chart"><PlyPlot fields={fields} ply={option.perPly ? choice.ply : null} onPoint={setPointed}
-            onPick={(element, ply) => { pick(element); setChoice((c) => ({ ...c, ply })); }} /></Slot>
+          <Slot name="chart">{followed ? followed.chart : <PlyPlot fields={fields} ply={option.perPly ? choice.ply : null} onPoint={setPointed}
+            onPick={(element, ply) => { pick(element); setChoice((c) => ({ ...c, ply })); }} />}</Slot>
           <StageHint>Drag to turn, scroll to zoom, click an element for its values</StageHint>
           <Slot name="over">{readoutCard}</Slot>
           <Slot name="details">
+            {followed?.details}
             <AnswerCard fields={fields} onShow={show} />
             {rest}
           </Slot>
@@ -1040,6 +1048,7 @@ export function ResultsView({ fields, explanation, job, apiBase, preview, live =
       ) : (
         <>
           <div className="studio-controls" data-testid="field-controls">{primary}{drawing}</div>
+          {followed ? <><div className="band-answer">{followed.answer}</div>{followed.chart}{followed.details}</> : null}
           <AnswerCard fields={fields} onShow={show} />
           {readoutCard ?? hint}
           {rest}

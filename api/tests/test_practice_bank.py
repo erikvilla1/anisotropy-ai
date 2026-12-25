@@ -113,6 +113,15 @@ def test_the_keys_own_model_is_the_key_and_one_drawn_turned_with_its_places_and_
     assert kinds(bank.build_faults(built(turned_map, wrong_end, turned_part), KEY)[0]) == ["supports", "supports"]
 
 
+def test_a_page_that_marks_no_points_is_held_only_to_the_points_it_read():
+    point = lambda *at: {"id": "P1", "wall": "W1", "at_mm": list(at)}  # noqa: E731
+    key = {**KEY, "setup": {**KEY_SETUP, "probes": [point(150, 390, 0)]}}
+    read = lambda marks, *points: kinds(bank.build_faults({**built(model={**KEY_SETUP, "probes": list(points)}), "marks_points": marks}, key)[0])  # noqa: E731
+    assert read(True) == ["probes"], "a part's setup marks the point asked"
+    assert read(False) == [] and read(False, point(150, 390, 0)) == []
+    assert read(False, point(150, 100, 0)) == ["probes"], "a value read somewhere else is a fault either way"
+
+
 def test_a_mirrored_model_and_one_turned_over_are_the_keys_and_a_stack_read_from_the_other_face_alone_is_not():
     mirrored = setup([-a for a in QUASI], [0, 1, 0], KEY_SETUP["supports"], KEY_SETUP["loads"])
     faults, lay = bank.build_faults(built(model=mirrored), KEY)

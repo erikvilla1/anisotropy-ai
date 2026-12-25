@@ -69,9 +69,11 @@ with open(SEEN, "a", encoding="utf-8") as seen:
 out = pathlib.Path(args.out)
 out.mkdir(parents=True)
 try:
-    part_map, setup = check.read_request(data)
+    part_map, setup, _, _, damaged = check.read_request_with_run(data)
     checked = check.check_part_setup(part_map, setup)
     answer = {"state": checked["state"], "check": checked}
+    if damaged is not None and checked["state"] == "ready":  # what the damaged part's own reader finds is `test_part_damages_api.py`'s
+        answer["damaged"] = {"state": "read", "wall": damaged["damage"]["wall"]}
 except check.PartSetupRefused as exc:
     answer = {"state": "refused", "problem": str(exc)}
 (out / "part-setup.json").write_text(json.dumps(answer), encoding="utf-8")

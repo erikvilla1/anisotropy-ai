@@ -1,5 +1,6 @@
 "use client";
 
+import { progressiveWords } from "@/lib/part-progressive";
 import { useState } from "react";
 import { answerStat } from "@/lib/studio-answer";
 import { printed } from "@/lib/studio-colors";
@@ -28,7 +29,7 @@ export const TREE_FIELDS = TREE_GROUPS.flatMap((g) => g.fields.map(([id]) => id)
  * the package wrote); the page computes none. */
 export function ResultsTab({ apiBaseUrl }: { apiBaseUrl: string }) {
   const { run: runner, form, imported, past, shownField, showField } = useProject();
-  const { fields, live, readOnly } = resultsOnPage(runner, imported, past); // an imported model's own results while it is open (ADR-0105)
+  const { fields, live, readOnly, imported: brought } = resultsOnPage(runner, imported, past); // an imported model's own results while it is open (ADR-0105)
   const job = readOnly ? null : runner.job;
   const [ply, setPly] = useState(1);
   const available = downloadable(job, false); // the product's view: the customer's files (D4), once the run has ended (ADR-0064 amendment 2)
@@ -40,6 +41,8 @@ export function ResultsTab({ apiBaseUrl }: { apiBaseUrl: string }) {
   }
   const s = fields.summary, lab = fields.labels;
   const stat = answerStat(fields, printed);
+  // an imported model followed to failure (ADR-0105 amendment 2): its largest force leads, and the rows under it are its first solve's
+  const pull = brought && imported.model?.pull ? progressiveWords(imported.model.pull, imported.model.pull.shown_in) : null;
   const options = fieldOptions(fields);
   const groups = TREE_GROUPS.map((g) => ({ ...g, offered: g.fields.flatMap(([id, chip]) => {
     const o = options.find((x) => x.id === id);
@@ -51,6 +54,15 @@ export function ResultsTab({ apiBaseUrl }: { apiBaseUrl: string }) {
   const shownPly = perPlyShown && shownField ? shownField.ply : ply; // the viewer's ply while it shows a ply's field
   return (
     <div data-testid="tree-results">
+      {pull ? (
+        <>
+          <dl className="ws-tree-answer" data-testid="tree-results-pull" data-settled={pull.settled}>
+            <div><dt>Largest force</dt><dd>{pull.largest}{pull.settled ? "" : ", not settled"}</dd></div>
+            <div><dt>First ply failure</dt><dd>{pull.first ?? "none within the move stated"}</dd></div>
+          </dl>
+          <p className="studio-hint">Followed to failure as its boundary moves. Under it, the first solve: the whole move stated, with no ply failed.</p>
+        </>
+      ) : null}
       <dl className="ws-tree-answer" data-testid="tree-results-answer">
         <div><dt>Reaction</dt><dd>{printed(Math.abs(s.reaction.value))} {lab.force}, {s.reaction.sense}, {setWords(s.reaction.set)}</dd></div>
         <div><dt>Largest displacement</dt><dd>{printed(s.max_displacement.value)} {lab.length}</dd></div>

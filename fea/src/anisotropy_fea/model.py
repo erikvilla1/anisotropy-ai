@@ -99,11 +99,30 @@ class FailStress(Record):
     sigma_biax: float | None = None
 
 
+class HashinDamage(Record):
+    """`*Damage Initiation, criterion=HASHIN` as written, with the `*Damage Evolution, type=ENERGY` under it when the material
+    states one (ADR-0105 amendment 2): the ply's strengths along and across its fibres, in tension and compression, its shear
+    strength along the fibres (SL) and across them (ST, which Hashin's matrix compression takes), and the energy each of the four
+    modes releases per unit of crack area as it softens in a straight line. Without `energies` the damage only begins: the
+    strengths are limits to judge a stress by, and nothing softens."""
+
+    Xt: float
+    Xc: float
+    Yt: float
+    Yc: float
+    SL: float
+    ST: float
+    # fibre tension, fibre compression, matrix tension, matrix compression: a force per length (an energy per area)
+    energies: tuple[float, float, float, float] | None = None
+    line: int
+
+
 class Material(Record):
     name: str
     elastic: Elastic | None
     fail_stress: FailStress | None
     line: int
+    hashin: HashinDamage | None = None
 
 
 @dataclass(frozen=True)
@@ -140,6 +159,10 @@ class Part:
     elsets: dict[str, np.ndarray]
     orientations: dict[str, Orientation]
     sections: tuple[ShellSection, ...]
+    # Where the file's elements were continuum shells read as the shell on their mid-surface (ADR-0105 amendment 3): their type as
+    # written (SC8R), and the reader's note of what was done, in the file's own units. None for a part of shells.
+    source_type: str | None = None
+    source_note: str | None = None
 
 
 class Instance(Record):
@@ -189,12 +212,57 @@ class KinematicCoupling(Record):
     line: int
 
 
+class Amplitude(Record):
+    """`*Amplitude`: a curve of the step's time that a boundary's value is multiplied by, as points (time, amplitude) in the order
+    written. `smooth` joins them by Abaqus's smooth step (level at each point); otherwise by straight lines. Before the first point
+    it is the first value, past the last the last."""
+
+    name: str
+    points: tuple[tuple[float, float], ...]
+    smooth: bool = False
+    line: int
+
+    def at(self, time: float) -> float:
+        """The amplitude at a time."""
+        (t0, a0), (t1, a1) = self.points[0], self.points[-1]
+        if time <= t0:
+            return a0
+        if time >= t1:
+            return a1
+        for (t0, a0), (t1, a1) in zip(self.points, self.points[1:]):
+            if t0 <= time <= t1:
+                xi = (time - t0) / (t1 - t0)
+                return a0 + (a1 - a0) * (xi**3 * (10.0 - 15.0 * xi + 6.0 * xi**2) if self.smooth else xi)
+        return a1
+
+    def area(self, time: float, pieces: int = 64) -> float:
+        """The integral of the amplitude from 0 to a time: what a velocity it multiplies moves by. Each stretch between two points
+        is integrated by Simpson's rule on `pieces` parts, exact for a straight line and to roundoff for a smooth step."""
+        cuts = sorted({0.0, time, *(t for t, _ in self.points if 0.0 < t < time)})
+        total = 0.0
+        for start, end in zip(cuts, cuts[1:]):
+            h = (end - start) / pieces
+            total += h / 3.0 * sum((1 if k in (0, pieces) else 4 if k % 2 else 2) * self.at(start + k * h) for k in range(pieces + 1))
+        return total
+
+    def rises(self, time: float) -> bool:
+        """Whether it starts at nothing and never falls up to a time: a pull that only goes on, never back."""
+        values = [self.at(0.0)] + [a for t, a in self.points if 0.0 < t < time] + [self.at(time)]
+        return values[0] == 0.0 and all(b >= a for a, b in zip(values, values[1:])) and values[-1] > 0.0
+
+
 class Boundary(Record):
+    """A held or moved degree of freedom. `value` is the whole move the step ends at, whatever way the deck states it: a
+    displacement, a displacement times its amplitude at the end of the step, or a velocity over the step's time (times its
+    amplitude's area), with `velocity` then the velocity as written and `amplitude` the curve's name (ADR-0105 amendment 2)."""
+
     target: str | NodeKey  # an assembly node set name, or one node
     dof_first: int
     dof_last: int
     value: float = 0.0
     line: int
+    velocity: float | None = None
+    amplitude: str | None = None
 
 
 class ConcentratedLoad(Record):
@@ -243,6 +311,10 @@ class Step(Record):
     line: int
     dloads: tuple[DistributedLoad, ...] = ()
     edge_loads: tuple[EdgeLoad, ...] = ()  # the record of the deck's edge loads; their forces are in `cloads`
+    # "static", or "explicit" for a `*Dynamic, Explicit` step, which is read as a slow pull: its mass and its rate are left out,
+    # and its time only says how far a velocity moves a boundary and where an amplitude ends (ADR-0105 amendment 2)
+    procedure: Literal["static", "explicit"] = "static"
+    time: float = 1.0  # the step's time period, in the file's unit of time
 
 
 @dataclass(frozen=True)
@@ -263,6 +335,7 @@ class Deck:
     source_path: str | None = None
     units: str | None = None  # None until `to_si` has run; then the system the file was written in
     notes: tuple[str, ...] = ()
+    amplitudes: dict[str, Amplitude] = dataclasses.field(default_factory=dict)
 
 
 def node_name(key: NodeKey) -> str:
@@ -285,6 +358,9 @@ def lamina_of(material: Material) -> Lamina:
     if material.fail_stress is not None:
         f = material.fail_stress
         strengths = Strengths(F1t=abs(f.Xt), F1c=abs(f.Xc), F2t=abs(f.Yt), F2c=abs(f.Yc), F6=abs(f.S))
+    elif material.hashin is not None:  # the strengths its damage begins at are the ply's strengths where it states no others
+        h = material.hashin
+        strengths = Strengths(F1t=abs(h.Xt), F1c=abs(h.Xc), F2t=abs(h.Yt), F2c=abs(h.Yc), F6=abs(h.SL))
     return Lamina(E1=e.E1, E2=e.E2, G12=e.G12, nu12=e.nu12, strengths=strengths)
 
 
@@ -414,6 +490,8 @@ def validate_deck(deck: Deck) -> tuple[str, ...]:
     notes: list[str] = []
     for part in deck.parts.values():
         _validate_part(deck, part)
+        if part.source_note and "@" not in part.name:  # once for a part, not again for each placed copy of it
+            notes.append(part.source_note)
     if deck.assembly_nodes.xyz.size and np.any(deck.assembly_nodes.xyz[:, 2] != 0):
         raise DeckError("assembly nodes have nonzero z coordinates; the membrane model is flat (z = 0)")
     for instance in deck.instances.values():
@@ -608,12 +686,22 @@ def to_si(deck: Deck, units: str, any_system: bool = False) -> Deck:
                 "Xt": f.Xt * stress, "Xc": f.Xc * stress, "Yt": f.Yt * stress, "Yc": f.Yc * stress, "S": f.S * stress,
                 "sigma_biax": None if f.sigma_biax is None else f.sigma_biax * stress,
             })
+        if material.hashin is not None:
+            h = material.hashin
+            update["hashin"] = h.model_copy(update={
+                "Xt": h.Xt * stress, "Xc": h.Xc * stress, "Yt": h.Yt * stress, "Yc": h.Yc * stress, "SL": h.SL * stress, "ST": h.ST * stress,
+                # an energy per area is a stress times a length: what makes the move a ply fails at, 2 G / strength, a length
+                "energies": None if h.energies is None else tuple(g * stress * length for g in h.energies),
+            })
         return material.model_copy(update=update)
 
     def scale_boundary(boundary: Boundary) -> Boundary:
         # Translations (dofs 1 to 3) are lengths; rotations (dofs 4 to 6) are angles in radians, the same in every system. A nonzero
         # value that spans both is refused by validate_deck.
-        return boundary.model_copy(update={"value": boundary.value * length}) if boundary.dof_last <= 3 else boundary
+        if boundary.dof_last > 3:
+            return boundary
+        return boundary.model_copy(update={"value": boundary.value * length,
+                                           "velocity": None if boundary.velocity is None else boundary.velocity * length})
 
     def scale_step(step: Step) -> Step:
         return step.model_copy(update={
