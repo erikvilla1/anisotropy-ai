@@ -748,6 +748,16 @@ def model_calls_since(engine: Engine, user_email: str, since: dt.datetime) -> in
         return session.scalar(statement) or 0
 
 
+def checks_model_spent(engine: Engine, since: dt.datetime, unpriced: Decimal) -> Decimal:
+    """What the site's calls to the model for requests with no signed-in email cost at or after `since`, in US dollars: our own checks',
+    behind a service token (ADR-0138 amendment 7). A call with no price on record counts `unpriced`; the calls of an answer check
+    (`source` "check"), made in no request to the site, are not the site's."""
+    statement = (select(func.coalesce(func.sum(func.coalesce(ModelCallRow.cost_usd, unpriced)), 0))
+                 .where(ModelCallRow.called_at >= since, ModelCallRow.user_email.is_(None), ModelCallRow.source == "live"))
+    with Session(engine) as session:
+        return Decimal(session.scalar(statement) or 0)
+
+
 def record_model_calls(engine: Engine, calls: list[ModelCall], *, actor: str, user_email: str | None, run_id: uuid.UUID | None,
                        trace_id: uuid.UUID | None = None, parent_id: uuid.UUID | None = None, source: str = "live") -> int:
     """One row per call (ADR-0120), in one transaction; returns how many. `source` is "check" for the calls of an answer-check run. A database failure raises; the caller decides. A call made

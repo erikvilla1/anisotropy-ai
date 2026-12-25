@@ -3,8 +3,9 @@ name: Site check
 # The site check (ADR-0138): a robot uses anisotropy.dev in a real browser as a customer does, asks the question banks' questions in the
 # chats (tests/assistant-questions) and grades each answer as it is shown: fixed checks first (every number one the engine sent, the time,
 # the product's words), then the small model as judge for the answers that pass them. After each deploy of main it asks the questions the
-# page answers itself, which cost nothing on the site; every four days it asks every question, the model's too, for at most $0.50 a run
-# and $5 a month (ADR-0138 amendment 6). The full run also asks the planner for three plans in turn (ADR-0144), reads each plan card and never approves one. The founder hears of it only when an answer fails: one issue labelled `site-check`, which closes itself when a later run
+# page answers itself, and tells the site on every request to ask no model for it, so it costs nothing there; every four days it asks
+# every question, the model's too, for at most $0.50 a run and $5 a month (ADR-0138 amendment 6), a limit the site holds itself too
+# (ANISOTROPY_CHECKS_MODEL_USD_PER_MONTH in wrangler.jsonc, amendment 7). The full run also asks the planner for three plans in turn (ADR-0144), reads each plan card and never approves one. The founder hears of it only when an answer fails: one issue labelled `site-check`, which closes itself when a later run
 # passes.
 #
 # Each job holds only what it needs: `ask` has the Access service token and nothing that can write to the repository; `grade`

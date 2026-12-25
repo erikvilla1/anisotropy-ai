@@ -18,14 +18,14 @@
 import { mkdirSync, readFileSync, writeFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { chromium, type BrowserContext, type Page, type Response } from "@playwright/test";
-import { Budget, headerCost, modelSlots, runCap, type Entry } from "./budget";
+import { answerCost, Budget, modelLeft, modelSlots, runCap, type Entry } from "./budget";
 import { ask, chatPane, pageText, type Asked } from "./chat";
 import { fixedChecks } from "./grade";
 import { NumberPool, untraced } from "./numbers";
 import { setUp, stillOn } from "./pages";
 import { moves, NOT_OFFERED, plan, type Mode, type Planned } from "./plan";
 import { nothingSetUp, sameCommit, type PageResult, type QuestionResult } from "./record";
-import { MODEL_PATHS, NO_APPROVAL, NO_PROJECTS, PLAN_PATHS, planOutcome, PROJECT_PATHS, refusal } from "./routes";
+import { MODEL_PATHS, modelHeader, modelsNow, NO_APPROVAL, NO_PROJECTS, PLAN_PATHS, planOutcome, PROJECT_PATHS, refusal, type Models } from "./routes";
 import { runSecrets, scrub, scrubbed } from "./scrub";
 import { accessSession, tokenHeaders } from "./session";
 
@@ -55,15 +55,17 @@ const DEPLOY_WAIT = { total: 300_000, every: 15_000 };
  * run, an approval of a plan or a step report, and in a planner question's browser an analysis, which nobody asked for. */
 type Refusals = { model: number; analysis: number; approve: number };
 /** How a context's requests are answered: `quick`, a quick run's; `keep`, a full run's planner questions', whose page keeps its own project
- * on the site so the site can plan on it (`routes.ts`). */
-type How = { quick: boolean; keep: boolean; refused: Refusals };
+ * on the site so the site can plan on it; `models`, what the site's model may be asked for at this moment (`routes.ts`); `mayAsk`, the
+ * requests that went to the site and may have asked it. */
+type How = { quick: boolean; keep: boolean; refused: Refusals; models: () => Models; mayAsk: WeakSet<object> };
 
 /** A context that reaches the site through Access: the token on the site's own requests, a job's file fetched from the bucket's signed
  * link as a browser would (without the token), the actor relabelled `test`. Nothing is recorded, and the projects are answered as by an API
- * that keeps none (`routes.ts`), but for the page's own project in a planner question's browser. In a quick run a call to the model's
- * routes or one that starts an analysis is answered "unavailable" here and never reaches the site, so a quick run spends nothing there
- * whatever the banks say (2026-11-25: the second run spent $0.37 on questions its banks say the page answers itself) and leaves the
- * day's analyses to the deploy check. An approval of a plan never reaches the site, in any run. */
+ * that keeps none (`routes.ts`), but for the page's own project in a planner question's browser. In a quick run a call to the readers'
+ * routes or one that starts an analysis is answered "unavailable" here and never reaches the site, and leaves the day's analyses to the
+ * deploy check. Every other request tells the site to ask no model for it, unless a question that may ask one is being asked (ADR-0138
+ * amendment 7: a list of the routes that ask a model fell behind the product, and the quick runs spent on the new ones unseen). An
+ * approval of a plan never reaches the site, in any run. */
 const NO_SESSION = { said: false };
 
 async function context(browser: Awaited<ReturnType<typeof chromium.launch>>, site: string, how?: How): Promise<BrowserContext> {
@@ -77,7 +79,11 @@ async function context(browser: Awaited<ReturnType<typeof chromium.launch>>, sit
       const headers: Record<string, string> = { ...sent, ...token };
       if (sent["x-anisotropy-actor"]) headers["x-anisotropy-actor"] = "test";
       const path = new URL(route.request().url()).pathname;
-      const refused = refusal(route.request().method(), path, !!how?.quick, !!how?.keep);
+      const models = how?.models() ?? "none";
+      const off = modelHeader(models, path);
+      Object.assign(headers, off);
+      const refused = refusal(route.request().method(), path, !!how?.quick, !!how?.keep, models);
+      if (!refused && Object.keys(off).length === 0) how?.mayAsk.add(route.request());
       if (refused === "projects") return await route.fulfill(NO_PROJECTS);
       if (refused === "approve") {
         if (how) how.refused.approve += 1;
@@ -124,6 +130,20 @@ async function siteCommit(browser: Awaited<ReturnType<typeof chromium.launch>>, 
   }
 }
 
+/** What the site says our own checks may still spend on its model this month (ADR-0138 amendment 7); null when it does not say. */
+async function siteModelLeft(browser: Awaited<ReturnType<typeof chromium.launch>>, site: string): Promise<number | null> {
+  let ctx: BrowserContext | null = null;
+  try {
+    ctx = await context(browser, site);
+    const answer = await (await ctx.newPage()).goto(`${site}/api/v1/workspace/assistant`, { timeout: 30_000 });
+    return answer?.ok() ? modelLeft(answer.headers()["x-anisotropy-model-left"]) : null;
+  } catch {
+    return null; // the site holds its own limit whatever the robot knows of it
+  } finally {
+    await ctx?.close().catch(() => undefined);
+  }
+}
+
 /** What the site's API answered with while a question was asked: its numbers, its calls to the model and what they cost, and for a
  * planner question how the page's project was kept and what each plan asked for came to (its status and state, never its words). */
 class Listening {
@@ -134,7 +154,9 @@ class Listening {
   kept: number[] = [];
   plans: { status: number; state: string | null }[] = [];
 
-  constructor(private readonly origin: string) {}
+  /** `mayAsk`: the requests that may have asked the site's model (`How`); `spent`: told what every answer of the site cost, those that
+   * came while no question was asked too. */
+  constructor(private readonly origin: string, private readonly mayAsk: WeakSet<object>, private readonly spent: (dollars: number) => void) {}
 
   reset(): void {
     this.calls = 0;
@@ -150,10 +172,12 @@ class Listening {
     const method = response.request().method();
     const ours = url.origin === this.origin;
     const planned = ours && method === "POST" && PLAN_PATHS.test(url.pathname);
-    if (ours && method === "POST" && (MODEL_PATHS.test(url.pathname) || planned)) { // a plan is one call to the model, or two
-      const cost = headerCost(response.headers()["x-anisotropy-model-cost"], 1);
-      this.calls += cost.calls;
+    if (ours) {
+      const reader = method === "POST" && (MODEL_PATHS.test(url.pathname) || planned) && this.mayAsk.has(response.request()); // a plan is one call, or two
+      const cost = answerCost(response.headers()["x-anisotropy-model-cost"], reader);
+      if (reader) this.calls += cost.calls; // whether a model read the question
       this.dollars += cost.dollars;
+      this.spent(cost.dollars);
     }
     if (ours && method === "PUT" && PROJECT_PATHS.test(url.pathname)) this.kept.push(response.status());
     let body: unknown = null;
@@ -199,7 +223,6 @@ async function main(): Promise<number> {
   }
   mkdirSync(join(a.work, "pictures"), { recursive: true });
   const secrets = runSecrets();
-  const budget = new Budget(cap, planned.length);
   const results: QuestionResult[] = skipped.map((s) => ({ ...blankResult({ id: s.id, feature: s.feature, question: s.question, modelRead: false }), reason: s.reason }));
   const pages: PageResult[] = Object.entries(NOT_OFFERED).filter(([page]) => skipped.some((s) => s.page === page))
     .map(([page, reason]) => ({ page, state: "not-offered", seconds: null, reason: reason ?? null, picture: null }));
@@ -209,6 +232,10 @@ async function main(): Promise<number> {
   const quick = a.mode === "quick";
 
   const browser = await chromium.launch();
+  // the site keeps its own count of what our checks spent this month, whoever spent it: the run's cap is no more than what it says is left
+  const left = quick ? null : await siteModelLeft(browser, a.site);
+  const budget = new Budget(left === null ? cap : Math.min(cap, left), planned.length);
+  if (left !== null && left < cap) console.log(`The site says our checks may still spend $${left.toFixed(2)} on its model this month: the run's cap is that.`);
   const origin = new URL(a.site).origin;
   // the banks asked are those of the commit the site runs: a site that has not taken up the deploy yet is waited for, and a site on
   // another commit (a newer deploy, whose own run follows) is asked nothing
@@ -229,10 +256,11 @@ async function main(): Promise<number> {
     if (voided) for (const p of planned) results.push({ ...blankResult(p), reason: "nothing was asked: the site runs another commit" });
     for (const [group, questions] of groups) {
       const which = questions[0].question.page;
-      const how: How = { quick, keep: group.endsWith("|plan"), refused: refusals };
+      let asking: Planned | null = null; // the question being asked, if any: no model is asked for what a page does before it or after it
+      const how: How = { quick, keep: group.endsWith("|plan"), refused: refusals, models: () => modelsNow(quick, asking, budget.left), mayAsk: new WeakSet() };
       let ctx: BrowserContext | null = null;
       let page: Page | null = null;
-      const listening = new Listening(origin);
+      const listening = new Listening(origin, how.mayAsk, (dollars) => budget.spend(dollars));
       const pageErrors: string[] = [];
       const working = new Set<unknown>(); // the page's requests that ask for work (not a GET, which reads or polls)
       const settle = async (): Promise<void> => { // until none has been open for SETTLE.quiet, at most SETTLE.most
@@ -276,7 +304,7 @@ async function main(): Promise<number> {
         results.push(result);
         if (!ready) { result.reason = `the ${which} page could not be set up`; continue; }
         if (p.modelRead && !budget.fits()) {
-          stopped ??= `the run's cap of $${cap.toFixed(2)} was near: $${budget.site.toFixed(2)} spent on the site's model, the judge's share kept back`;
+          stopped ??= `the run's cap of $${budget.cap.toFixed(2)} was near: $${budget.site.toFixed(2)} spent on the site's model, the judge's share kept back`;
           result.reason = "left for the next run: the run's cap was reached";
           continue;
         }
@@ -290,6 +318,7 @@ async function main(): Promise<number> {
         pageErrors.length = 0;
         Object.assign(refusals, { model: 0, analysis: 0, approve: 0 });
         let seen: Asked;
+        asking = p;
         try {
           previous = undefined;
           for (const earlier of q.after ?? []) {
@@ -299,12 +328,15 @@ async function main(): Promise<number> {
           seen = await ask(page!, q.ask, q.route === "run" ? ANSWER_LIMIT.run : p.modelRead ? ANSWER_LIMIT.model : ANSWER_LIMIT.page);
         } catch (error) {
           result.reason = `the chat could not be used: ${error instanceof Error ? error.message.split("\n")[0] : String(error)}`;
+          asking = null;
           ready = await open();
           continue;
         }
-        if (quick && (refusals.model || refusals.analysis)) { // what a quick run does not ask of the site: the full run asks it
+        asking = null;
+        if (refusals.model || (quick && refusals.analysis)) { // what a quick run does not ask of the site, nor a full run past its cap: a later full run asks it
           result.reason = refusals.model
-            ? "the page sent it to a model, though its bank says the page answers it: a quick run spends nothing on the site, so it waits for the full run"
+            ? (quick ? "the page sent it to a model, though its bank says the page answers it: a quick run spends nothing on the site, so it waits for the full run"
+              : "left for the next run: the page sent it to a model, and the run's cap was reached")
             : "the page started an analysis: a quick run leaves the day's analyses of the check's sign-in to the deploy check, so it waits for the full run";
           console.log(`${p.id} ${refusals.model ? "sent to a model" : "started an analysis"} by the page: left for the full run`);
           if (moves(q)) ready = await open();
@@ -317,7 +349,7 @@ async function main(): Promise<number> {
           result.reason = "the site answered that it has no planner here, so the page read the sentence as before: asked again in a later full run";
           result.modelCalls = listening.calls;
           result.cost = listening.dollars;
-          if (listening.calls) budget.add(listening.dollars);
+          if (listening.calls) budget.asked();
           console.log(`${p.id} no planner on the site: not graded`);
           ready = await open();
           continue;
@@ -328,7 +360,7 @@ async function main(): Promise<number> {
         result.seconds = Math.round(seen.seconds * 10) / 10;
         result.modelCalls = listening.calls;
         result.cost = listening.dollars;
-        if (listening.calls) budget.add(listening.dollars);
+        if (listening.calls) budget.asked();
         const pane = await chatPane(page!);
         const picture = `${p.id.replace(/[^\w-]/g, "_")}.jpg`;
         if (pane && await pane.screenshot({ path: join(a.work, "pictures", picture), type: "jpeg", quality: 70 }).then(() => true, () => false)) result.picture = picture;
@@ -356,10 +388,13 @@ async function main(): Promise<number> {
   } finally {
     await browser.close();
   }
-  const run = { site: a.site, mode: a.mode, started: started.toISOString(), finished: new Date().toISOString(), commit, expected: a.expect || null, cap,
+  const run = { site: a.site, mode: a.mode, started: started.toISOString(), finished: new Date().toISOString(), commit, expected: a.expect || null, cap: budget.cap,
     siteSpent: budget.site, stopped, void: voided };
   writeFileSync(join(a.work, "asked.json"), JSON.stringify(scrubbed({ run, pages, questions: results }, secrets), null, 1));
   console.log(`Asked ${results.filter((r) => r.asked).length}; the site's model cost $${budget.site.toFixed(3)}.`);
+  if (quick && budget.site > 0) { // its promise, held by the site too: the answers are told, and the run says loudly that money was spent
+    console.log(`::error::a quick run spends nothing on the site, and the site's answers say this one cost $${budget.site.toFixed(3)}: a route asked a model though the request said not to`);
+  }
   const nothing = voided ? null : nothingSetUp(pages, results);
   if (nothing) { // the run checked nothing: it ends in failure, with what it read kept for whoever looks
     console.log(`::error::no page could be set up: ${nothing}`);

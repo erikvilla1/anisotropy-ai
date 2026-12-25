@@ -1,12 +1,13 @@
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { Budget, headerCost, modelSlots, monthSpent, runCap, FIRST_GUESS } from "../scripts/site-check/budget";
+import { answerCost, Budget, headerCost, modelLeft, modelSlots, monthSpent, runCap, FIRST_GUESS } from "../scripts/site-check/budget";
 import type { CardPlan } from "../scripts/site-check/chat";
 import { fixedChecks, fixedVerdict, planChecks, repairClaims, type Seen } from "../scripts/site-check/grade";
 import { failureText } from "../scripts/site-check/issue";
 import { NumberPool, numbersIn, untraced } from "../scripts/site-check/numbers";
 import { moves, NOT_OFFERED, plan, PLAN_PAGES, PLANS_PER_RUN } from "../scripts/site-check/plan";
-import { NO_APPROVAL, NO_PROJECTS, planOutcome, refusal } from "../scripts/site-check/routes";
+import { modelHeader, modelsNow, MODELS_OFF, NO_APPROVAL, NO_PROJECTS, planOutcome, refusal } from "../scripts/site-check/routes";
 import { combine, html, markdown, stillFailing } from "../scripts/site-check/report";
 import { countOf, nothingSetUp, runFailed, sameCommit, SCHEMA, verdictOf, type QuestionResult } from "../scripts/site-check/record";
 import { scrub, scrubbed } from "../scripts/site-check/scrub";
@@ -220,8 +221,53 @@ test("the cap: the site's cost from each answer's header, a run within its cap a
   assert.equal(modelSlots(1, ledger), Math.floor(0.9 / (0.9 / 40)));
   const budget = new Budget(0.1, 10);
   assert.ok(budget.fits());
-  budget.add(0.05);
+  budget.spend(0.05);
+  budget.asked();
   assert.ok(!budget.fits(), "0.05 spent, 0.05 more likely, 0.01 kept for the judge: over 0.10");
+});
+
+test("a run counts what every answer of the site cost, whatever asked for it (ADR-0138 amendment 7)", () => {
+  // December 2026: the quick runs asked the model through routes the robot's list did not name, and reported nothing spent
+  assert.deepEqual(answerCost("0.030000; calls=1; unpriced=0", false), { dollars: 0.03, calls: 1 }, "a route no list names");
+  assert.deepEqual(answerCost(undefined, false), { dollars: 0, calls: 0 }, "the API writes the header whenever a check's request asked a model");
+  assert.deepEqual(answerCost(undefined, true), { dollars: FIRST_GUESS, calls: 1 }, "a reader's route with no header is counted at the first guess");
+  const budget = new Budget(0.1, 0);
+  budget.spend(0.06); // a page being set up, or an answer that came late: no question's, and spent all the same
+  assert.equal(budget.questions, 0);
+  assert.ok(Math.abs(budget.left - 0.04) < 1e-9);
+  budget.spend(0.06);
+  assert.equal(budget.left, 0);
+  assert.equal(modelLeft(undefined), null, "a site with no limit set says nothing");
+  assert.equal(modelLeft("3.210000"), 3.21);
+  assert.equal(modelLeft("soon"), 0, "what cannot be read leaves nothing");
+});
+
+test("no model may be asked in a quick run, while a page is set up or past the cap, whatever the route (ADR-0138 amendment 7)", () => {
+  const routes = ["/api/v1/coupon-jobs/0b3c6a1e/explain", "/api/v1/workspace/part-starts", "/api/v1/part-requests", "/api/v1/a-route-made-next-year"];
+  for (const asking of [null, { modelRead: false }, { modelRead: true }]) assert.equal(modelsNow(true, asking, 1), "none", "a quick run");
+  assert.equal(modelsNow(false, null, 1), "none", "a page being set up");
+  assert.equal(modelsNow(false, { modelRead: true }, 0), "none", "the cap reached");
+  assert.equal(modelsNow(false, { modelRead: true }, 0.1), "any");
+  assert.equal(modelsNow(false, { modelRead: false }, 0.1), "readers");
+  for (const path of routes) {
+    assert.deepEqual(modelHeader("none", path), MODELS_OFF, path);
+    assert.deepEqual(modelHeader("readers", path), MODELS_OFF, `${path} is no reader's`);
+    assert.deepEqual(modelHeader("any", path), {});
+  }
+  assert.deepEqual(modelHeader("readers", "/api/v1/workspace/result-questions"), {}, "a page may still turn to a reader in a full run");
+  assert.equal(refusal("POST", "/api/v1/workspace/result-questions", false, false, "none"), "model", "a full run past its cap leaves it for the next");
+  const api = readFileSync("api/src/anisotropy_api/main.py", "utf8");
+  assert.match(api, new RegExp(`^MODEL_CALLS_HEADER = "${Object.keys(MODELS_OFF)[0]}"$`, "im"), "the header is the one the API reads");
+  assert.match(api, /^MODEL_LEFT_HEADER = "x-anisotropy-model-left"$/im);
+});
+
+test("every request the robot sends the site says whether a model may be asked, and every answer's cost is counted", () => {
+  // the two places a list of routes stood in for a rule: the run's own words are held, since the browser runs against the live site only
+  const run = readFileSync("scripts/site-check/run.ts", "utf8");
+  const [, handler] = run.split("await ctx.route(");
+  assert.ok(handler.indexOf("modelHeader(models, path)") > 0 && handler.indexOf("modelHeader(models, path)") < handler.indexOf("route.continue({ headers })"));
+  assert.match(run, /how\?\.models\(\) \?\? "none"/, "a context that says nothing asks no model");
+  assert.equal(run.match(/budget\.spend\(/g)?.length, 1, "money is counted in one place, as each answer comes");
 });
 
 // ------------------------------------------------------------------------------------------------------------------- the report

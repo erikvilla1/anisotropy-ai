@@ -71,7 +71,7 @@ from .coupon_jobs import (EVERY_TEST, FEA, FILE_ALIASES, LOCAL_FEA, NEUTRAL_DECK
                           SolverBusy, UnknownCoupon, PART_DAMAGE, PART_DESIGN, PART_EARLY_KEY, PART_REPAIR, PART_SOLVE, REPAIR_PLIES, WING, is_part_damage, is_part_design, is_part_job, is_part_repair, is_part_solve, is_repair_plies, is_wing, neutral_deck, part_design_command, part_damage_command, part_job_command, part_repair_command, joint_check_command, slice_scale_command, repair_bond_command, repair_model_command, repair_plies_command, repair_shape_command, runner_command, studio_command, wing_check_command,
                           wing_shape_command)
 from .records import (ACTORS, EVERYONE, STATUSES, ConversationMoved, ConversationTaken, SolveHeld, KindChanged, ProjectTaken, QARecordError, add_version, apply_setup, check_ready, list_versions, mark_version_run, claim_pairing_code, connect, count_uploads, delete_upload, fetch_pairing_code,
-                      fetch_qa_checks, model_calls_since, qa_counts, qa_rows, qa_verdict, PlanTaken, STALE_JOINT, STALE_PART, STALE_PLAN, STALE_REPAIR, add_plan, approve_bolted_plan, approve_joint_plan, approve_part_plan, approve_plan, approve_repair_plan, edit_plan, fetch_bolted_plan, fetch_joint_plan, fetch_part_plan, fetch_plan, fetch_repair_plan, fetch_version, owns_plan, plans_since, settle_plan_runs, update_plan, add_request, edit_request, fetch_any_plan, fetch_request, trace_calls, add_report, fetch_report, list_reports,
+                      checks_model_spent, fetch_qa_checks, model_calls_since, qa_counts, qa_rows, qa_verdict, PlanTaken, STALE_JOINT, STALE_PART, STALE_PLAN, STALE_REPAIR, add_plan, approve_bolted_plan, approve_joint_plan, approve_part_plan, approve_plan, approve_repair_plan, edit_plan, fetch_bolted_plan, fetch_joint_plan, fetch_part_plan, fetch_plan, fetch_repair_plan, fetch_version, owns_plan, plans_since, settle_plan_runs, update_plan, add_request, edit_request, fetch_any_plan, fetch_request, trace_calls, add_report, fetch_report, list_reports,
                       fetch_project, fetch_run, fetch_upload, git_commit, insert_pairing_code, insert_upload, insert_upload_token, latest_done_job, list_projects, list_runs, list_upload_tokens, list_uploads,
                       live_upload_tokens, name_pairing_token, owns_project, project_jobs, record_model_calls, record_run, revoke_upload_token, stop_orphans, update_project, update_upload,
                       delete_conversation, fetch_conversation, list_conversations, owns_conversation, save_conversation, upsert_project, use_upload_token)
@@ -128,6 +128,12 @@ from .schemas import DesignFindRecorded, DesignFindRequest, DesignFindResponse, 
 RUN_ID_HEADER = "X-Anisotropy-Run-Id"
 # What a request's calls to the model cost, on the answer to a request with no signed-in email only: the site check's service token (ADR-0138)
 MODEL_COST_HEADER = "X-Anisotropy-Model-Cost"
+# "off" on a request: no model is asked for it, whatever its route, so a check of the site that may spend nothing spends nothing on a route
+# made after it too (ADR-0138 amendment 7). Anyone may ask for less; nothing a request says can turn a model on.
+MODEL_CALLS_HEADER = "X-Anisotropy-Model-Calls"
+# What our own checks may still spend on the model this month, in dollars, on /v1/workspace/assistant to a request with no email
+MODEL_LEFT_HEADER = "X-Anisotropy-Model-Left"
+UNPRICED_CALL_USD = Decimal("0.04")  # a call with no price on record, counted on the high side (as scripts/site-check/budget.ts does)
 # "off" on the 503 of an API that keeps no records, so the page tells "this server keeps no projects" from an outage (ADR-0091 amendment 2)
 RECORDS_HEADER = "X-Anisotropy-Records"
 # With the job queue (ADR-0056 amendment 3), a queued job's answer carries its id here; the Worker sends the id to the queue and
@@ -592,18 +598,45 @@ def _email(request: Request) -> str | None:
     return getattr(request.state, "user_email", None)
 
 
+def _checks_left(request: Request) -> Decimal | None:
+    """What our own checks, the requests with no signed-in email, may still spend on the model this calendar month (UTC), in US dollars
+    (ADR-0138 amendment 7); None when no limit is set or this server keeps no records. A sum that cannot be read leaves nothing: a check
+    can wait, and what it would spend could not be written down either."""
+    limit = getattr(getattr(request.app.state, "settings", None), "checks_model_usd_per_month", None)
+    engine = getattr(request.app.state, "records", None)
+    if limit is None or engine is None:
+        return None
+    first = dt.datetime.now(dt.timezone.utc).replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+    try:
+        return max(Decimal(0), limit - checks_model_spent(engine, first, UNPRICED_CALL_USD))
+    except SQLAlchemyError as exc:
+        print(f"the month's spend of our own checks could not be read: {str(exc).splitlines()[0]}", flush=True)
+        return Decimal(0)
+
+
 def _assistant(request: Request, actor: str) -> Assistant:
     """Who writes or reads for this request (ADR-0052): the settings' model, or the template with none. A signed-in person whose
     requests have called the model the day's cap of times since midnight UTC (ADR-0139) gets the template with the reason the page reads,
-    until midnight. With no cap set, no records, no model or no email, nothing is counted: behind Access a request with no email is a
-    service token of ours (the deploy check, the site check, ADR-0138), which keeps a budget of its own. A count that cannot be read
-    leaves the model on: the run's own record then fails and withholds the answer (ADR-0026)."""
+    until midnight. Behind Access a request with no email is a service token of ours (the deploy check, the site check, ADR-0138): it is
+    counted against the month's dollars of our own checks instead (`_checks_left`, ADR-0138 amendment 7) and no person's cap. With no
+    cap set, no records or no model, nothing is counted. A request that asks for no model gets the template. A count that cannot be read
+    leaves the model on for a person, whose run's own record then fails and withholds the answer (ADR-0026), and off for a check."""
     assistant = getattr(request.app.state, "assistant", None) or TemplateAssistant()
+    if isinstance(assistant, TemplateAssistant):
+        return assistant
+    if request.headers.get(MODEL_CALLS_HEADER, "").strip().lower() == "off":
+        return TemplateAssistant()
     settings = getattr(request.app.state, "settings", None)
     cap = getattr(settings, "model_calls_per_user_per_day", None)
     engine = getattr(request.app.state, "records", None)
     email = _email(request)
-    if cap is None or engine is None or email is None or isinstance(assistant, TemplateAssistant):
+    if email is None:
+        left = _checks_left(request)
+        if left is None or left > 0:
+            return assistant
+        print(f"model call capped for the actor {actor}: our own checks have spent the month's dollars", flush=True)
+        return TemplateAssistant()
+    if cap is None or engine is None:
         return assistant
     midnight = dt.datetime.now(dt.timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
     try:
@@ -7523,10 +7556,13 @@ def draw_a_part_stage(request_id: uuid.UUID, n: int, actor: Actor, request: Requ
 
 
 @app.get("/v1/workspace/assistant", response_model=AssistantInfo)
-def workspace_assistant(request: Request) -> AssistantInfo:
+def workspace_assistant(request: Request, response: Response) -> AssistantInfo:
     """Whether a model reads the chat's messages here (ADR-0088); the page asks once. Not a run: nothing is computed or recorded. With a
-    model, whether the Assistant check has been run with it (ADR-0121 amendment 8); the check after a deploy reads it."""
+    model, whether the Assistant check has been run with it (ADR-0121 amendment 8); the check after a deploy reads it. A check of ours,
+    which signs in with no email, is told in a header what it may still spend this month (ADR-0138 amendment 7)."""
     assistant = getattr(request.app.state, "assistant", None) or TemplateAssistant()
+    if _email(request) is None and (left := _checks_left(request)) is not None:
+        response.headers[MODEL_LEFT_HEADER] = f"{left:.6f}"
     proposes = assistant.name != "template"
     model = getattr(assistant, "model", None) if proposes else None
     settings = getattr(request.app.state, "settings", None)
