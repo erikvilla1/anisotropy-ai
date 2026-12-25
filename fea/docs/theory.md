@@ -2119,6 +2119,10 @@ A model read from a file whose plies state Hashin's strengths and fracture energ
 
 <!-- code: holds_of, Amplitude.area -->
 
+A file's part of continuum shells, one element through the thickness (ADR-0105 amendment 3), is the shell on its mid-surface. An element lists its bottom face's four nodes and then its top face's, and its plies are stacked from the bottom to the top along the element direction the section states (the third unless it says otherwise). Each node $`b`$ of the bottom face has one node $`t`$ across the thickness; the pair becomes the node at $`\tfrac12(x_b + x_t)`$, and the thickness is $`h = z_t - z_b`$, the same everywhere on a flat plate. The section's layer thicknesses $`t_k`$ are relative for these elements, so ply $`k`$ is $`h\,t_k / \sum t`$ thick. A shell's normal stays straight and does not stretch, so the two faces move as $`u_{t,b} = u \pm \tfrac{h}{2}\theta`$: both held along x with the same value hold $`u`$ and the turn $`\theta_y`$, both along y hold $`v`$ and $`\theta_x`$, and one face held alone would be a line support off the mid-surface, which is refused. Forces $`F_b`$ and $`F_t`$ along x or y are the force $`F_b + F_t`$ and the moment $`\tfrac{h}{2}(F_t - F_b)`$ on the mid-surface; equal ones are read and unequal ones refused, since the model is solved in its plane. A pressure $`p`$ on a side face is the force per length $`p\,h`$ on the mid-surface's edge. The mid-surface and what the file states on it are computed by `mid_surface` and `_PartBuilder.collapse`.
+
+<!-- code: mid_surface, _PartBuilder.collapse -->
+
 ### 20.20 A part held as a whole where no load pushes it (`part_rigid.py`)
 
 <!-- also: panel resting on beams, simply supported on two edges, rigid body motion, moves without bound, singular stiffness, least restraint, 3-2-1 support, statically determinate hold -->

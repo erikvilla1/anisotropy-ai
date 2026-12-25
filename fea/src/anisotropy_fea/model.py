@@ -159,6 +159,10 @@ class Part:
     elsets: dict[str, np.ndarray]
     orientations: dict[str, Orientation]
     sections: tuple[ShellSection, ...]
+    # Where the file's elements were continuum shells read as the shell on their mid-surface (ADR-0105 amendment 3): their type as
+    # written (SC8R), and the reader's note of what was done, in the file's own units. None for a part of shells.
+    source_type: str | None = None
+    source_note: str | None = None
 
 
 class Instance(Record):
@@ -486,6 +490,8 @@ def validate_deck(deck: Deck) -> tuple[str, ...]:
     notes: list[str] = []
     for part in deck.parts.values():
         _validate_part(deck, part)
+        if part.source_note and "@" not in part.name:  # once for a part, not again for each placed copy of it
+            notes.append(part.source_note)
     if deck.assembly_nodes.xyz.size and np.any(deck.assembly_nodes.xyz[:, 2] != 0):
         raise DeckError("assembly nodes have nonzero z coordinates; the membrane model is flat (z = 0)")
     for instance in deck.instances.values():
