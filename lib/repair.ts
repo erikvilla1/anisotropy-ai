@@ -373,6 +373,24 @@ export const panelStated = (repair: RepairDescription): boolean => typeof valueA
 export const elasticLimit = (report: RepairReport): number | null => report.lap.answer?.elastic_limit_load ?? report.lap.elastic_limit_load ?? null;
 
 /** Whether two descriptions are the same repair, value for value. */
+/** Whether a solved slice answers for `next` by going with its load (ADR-0132 amendment 5): the same repair but for its load, the panel held
+ * flat, and a pull still a pull. The service works the numbers, and refuses where this is wrong. */
+export function goesWithLoad(solved: RepairDescription, slice: SliceReport, next: RepairDescription): boolean {
+  const from = valueAt(solved, "applied.load"), to = valueAt(next, "applied.load");
+  if (typeof from !== "number" || typeof to !== "number" || !(from * to > 0) || slice.model.hold === "ends") return false;
+  return sameRepair(withValue(solved, "applied.load", to), next);
+}
+/** The span and the step of the load's slider: from one step up to a round number past twice the load and past the load by hand at which the
+ * adhesive yields, whichever is more. It keeps the span it had while the load stands inside it, so the slider does not move under a hand. */
+export function loadSpan(load: number, limit: number | null, before: { max: number; step: number } | null = null): { max: number; step: number } {
+  const size = Math.abs(load);
+  if (before && size <= before.max && size >= before.step) return before;
+  const want = Math.max(2 * size, 1.25 * Math.abs(limit ?? 0)), power = 10 ** Math.floor(Math.log10(want));
+  const max = ([1, 1.5, 2, 3, 4, 5, 6, 8, 10].find((n) => n * power >= want * (1 - 1e-9)) ?? 10) * power;
+  const fine = 10 ** Math.floor(Math.log10(max / 100) + 1e-9), step = ([1, 2, 5, 10].find((n) => n * fine >= (max / 100) * (1 - 1e-9)) ?? 10) * fine; // a round step, so a round load is on it
+  return { max: Number(max.toPrecision(3)), step: Number(step.toPrecision(1)) };
+}
+
 export const sameRepair =(a: RepairDescription | null, b: RepairDescription | null): boolean => a !== null && b !== null && JSON.stringify(a) === JSON.stringify(b);
 
 /** A layup as it is read aloud: "[45/0/−45/90]". */
@@ -483,6 +501,8 @@ export type SlicePly = { along?: PlyAlong; name: string; kind: RegionKind; angle
 /** The solved slice (ADR-0132), as `slice_report` gives it in the file's units. */
 export type SliceReport = {
   units: { length: string; stress: string; force: string }; load: number;
+  /** the load the slice was solved at, where this answer is that solve worked for another load (ADR-0132 amendment 5) */
+  scaled_from?: number;
   model: { solver: string; element: string; elements: number; nodes: number; equations: number | null; seconds: number; element_size: number; fine_size: number;
     hold: string; cut_faces: "open" | "bonded"; width?: "far_field" | "free"; strip_width?: number };
   checks: { equilibrium: number; far_field: number };
@@ -1126,6 +1146,7 @@ export function modelWords(report: SliceReport): string {
     ? ` Gripped, the strip bends: its middle moves ${shown(Math.abs(report.deflection), 3)} ${length} ${report.deflection < 0 ? "away from" : "towards"} the patch's side.`
       + (report.twin ? ` A second solve that follows the strip as it turns is within ${(100 * Math.max(report.twin.peak_shear, report.twin.peak_peel, report.twin.deflection, report.twin.gauge ?? 0)).toFixed(1)} % of this one on the largest stresses and the bend${report.twin.gauge !== undefined ? ", and on the gauge's strain" : ""}.` : "")
     : "";
+  const moved = report.scaled_from === undefined ? "" : ` Solved at ${shown(report.scaled_from)} ${unitText(report.units.force)} and worked for this load: a slice held flat goes with its load.`;
   return `Solved as ${m.elements.toLocaleString("en-US")} eight-node plane elements ${heldWords(m.hold)}${acrossWords(m.width)}${m.equations ? `, ${m.equations.toLocaleString("en-US")} equations` : ""}, `
     + `elements ${shown(m.fine_size, 3)} to ${shown(m.element_size, 3)} ${length} long, in ${shown(m.seconds, 2)} s. `
     + `The forces along the load add up to the load within ${report.checks.equilibrium.toExponential(1)} of it; far from the repair the strain is the laminate theory's within ${report.checks.far_field.toExponential(1)}.`

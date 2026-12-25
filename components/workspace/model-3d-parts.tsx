@@ -8,12 +8,12 @@ import * as THREE from "three";
 
 /** Keeps a page element beside a point of the model at every frame drawn: the point projected through the camera (its view offset
  * included), hidden when it is behind the camera. drei's `Html` drew an empty element on this React, so the page moves its own. */
-export function PinSync({ at, label }: { at: readonly [number, number, number] | null; label: RefObject<HTMLDivElement | null> }) {
+export function PinSync({ at, label, up }: { at: readonly [number, number, number] | null; /** how far the part it is on has gone up */ up?: () => number; label: RefObject<HTMLDivElement | null> }) {
   const v = useMemo(() => new THREE.Vector3(), []);
   useFrame(({ camera, size }) => {
     const el = label.current;
     if (!el || !at) return;
-    v.set(at[0], at[1], at[2]).project(camera);
+    v.set(at[0], at[1], at[2] + (up?.() ?? 0)).project(camera);
     el.style.transform = `translate(${((v.x + 1) / 2) * size.width}px, ${((1 - v.y) / 2) * size.height}px)`;
     el.dataset.side = v.x > 0 ? "left" : "right"; // which side of its mark a label may take and stay in view (the part's spot reads it)
     el.style.visibility = v.z > 1 ? "hidden" : "visible";

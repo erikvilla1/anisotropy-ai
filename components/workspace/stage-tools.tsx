@@ -116,5 +116,16 @@ export function LookFrom({ setLook }: { setLook: (next: (look: Look) => Look) =>
   return <ViewButton views={["home", "top"] as const} onLook={(view) => setLook((l) => ({ view, n: l.n + 1 }))} names={{ home: { title: "The whole part" }, top: { title: "Straight from above" } }} />;
 }
 
+/** The sliders at the foot of the model's area: where it is cut, how far its parts are pulled apart, a size of it. */
+export const StageSliders = ({ children }: { children: ReactNode }) => <div className="st-sliders">{children}</div>;
+/** One slider over the model: what it moves, and where it stands in words. */
+export function StageSlider({ label, value, min, max, step, said, onMove, testId }: { label: string; value: number; min: number; max: number; step: number; said: string; onMove: (value: number) => void; testId?: string }) {
+  return (
+    <label><span>{label}</span>
+      <input className="st-range" type="range" min={min} max={max} step={step} value={value} aria-valuetext={said} onChange={(e) => onMove(Number(e.target.value))} data-testid={testId} />
+      <output data-testid={testId ? `${testId}-said` : undefined}>{said}</output></label>
+  );
+}
+
 /** How the model is moved, at the foot of its area. */
 export const StageHint = ({ children = "Drag to turn, scroll to zoom" }: { children?: ReactNode }) => <p className="st-hint">{children}</p>;

@@ -32,6 +32,16 @@ test("a label keeps off the part of the model that is read where it can, and sti
   assert.ok(b.x >= 0 && b.y >= 0 && b.x + b.w <= 800 && b.y + b.h <= 500);
 });
 
+test("a label beside a place under a slanted part goes below the labels there, and not on the part read, where a window is narrow", () => {
+  // the example patch at 1024 by 768: the part read runs down to the right, and the first ply's label is already under it
+  const read = Array.from({ length: 16 }, (_, i): Box => ({ x: 250 + 6.2 * i, y: 206 + 1.7 * i, w: 6.2, h: 27 }));
+  const labels = [{ x: 314, y: 230, w: 190, h: 44, lead: true }, { x: 323, y: 235, w: 190, h: 44, lead: true }, { x: 406, y: 269, w: 79, h: 27, lead: false }, { x: 292, y: 246, w: 106, h: 27, lead: false }];
+  const [peak, ply, , held] = placeLabels(labels, { x: 4, y: 52, w: 468, h: 328 }, [{ x: 12, y: 52, w: 146, h: 216 }, { x: 40, y: 294, w: 56, h: 60 }], read);
+  assert.ok(apart(peak, held));
+  assert.ok(apart(ply, held));
+  for (const r of read) assert.ok(apart(held, r), `the label ${JSON.stringify(held)} is off the part read`);
+});
+
 test("two points close together in a room narrower than two labels side by side get one above and one below", () => {
   const room = { x: 162, y: 60, w: 296, h: 330 }, at = (x: number, y: number) => ({ x, y, w: 183, h: 75, lead: true });
   const [a, b] = placeLabels([at(263, 240), at(268, 243)], room, [{ x: 162, y: 330, w: 84, h: 84 }]);

@@ -686,8 +686,10 @@ test("one change to try is asked in words: the engine's pick with its margins an
   await expect.poll(() => page.evaluate(() => {
     const message = [...document.querySelectorAll('[data-testid="wing-chat"] .chat-user')].at(-1)!;
     const column = message.closest(".wing-chat-scroll")!;
-    return column.scrollTop > 0 ? Math.round(message.getBoundingClientRect().top - column.getBoundingClientRect().top) : "not scrolled";
-  })).toBe(40);
+    // within a pixel of the 40 its style leaves above it: Firefox scrolls to a whole pixel, so a message at a fraction of one rests up to one off
+    const top = message.getBoundingClientRect().top - column.getBoundingClientRect().top;
+    return column.scrollTop > 0 ? (Math.abs(top - 40) <= 1 ? "at the top" : `${top} px down`) : "not scrolled";
+  })).toBe("at the top");
   expect(suggested.at(-1)?.wing).toEqual(sent.at(-1)?.wing); // the wing as it stands, and nothing else
   await expect(card.getByTestId("wing-preview-words")).toHaveText(SUGGESTION.suggestion.words);
   await expect(card.getByTestId("wing-preview-table").locator("tbody tr").first().locator("td").last()).toHaveAttribute("data-better", "true");

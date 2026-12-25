@@ -7,7 +7,7 @@ import {
   ADHESIVE_FIELDS, type MaterialTable, bondNeedsWords, bondWords, COVER_FIELDS, ENERGY_FIELDS, isWoven, SHEAR_FIELDS, THROUGH_FIELDS, WEAVES, withWeave, WOVEN_ENERGY_FIELDS, EXAMPLE_REPAIR, EXTERNAL_PATCH_FIELDS, EXTERNAL_REPAIR, FLUSH_PATCH_FIELD, kindOf, layupText,
   DELAMINATION_FIELDS, DELAMINATION_PLACES, delaminationPlace, withDelamination, materialMode, needsWords, POCKET_FIELDS, POCKET_FILLS, pocketFill, withPocket, GAUGE_FACES, GAUGE_FIELD, PANEL_FIELDS, PANEL_HOLDS, panelGauge, panelHeld, PART_WORDS, pliesFinerLine, pliesLine, pliesSettleLine, SETTLE_OFFER, pliesNeedsWords, REPAIR_KINDS, REPAIR_MATERIALS, REPAIR_UNIT_LABELS, REPAIR_UNIT_WORDS, repairFileName, repairToml, shown,
   STRENGTH_FIELDS, TYPED_MATERIAL_FIELDS, stepLengths, unitsOf, unitText, valueAt, withLaminateMaterial, withLibraryMaterial, withTypedMaterial,
-  type RegionKind, type RepairField, type RepairKind, type RepairShape, type RepairUnitKind, type RepairValue,
+  type RegionKind, type RepairField, type RepairKind, type RepairShape, type RepairUnitKind, type RepairValue, loadSpan,
 } from "@/lib/repair";
 import type { RepairMark, RepairSubject } from "@/lib/repair-chat";
 import { plyRows, type PlyRow } from "@/lib/repair-links";
@@ -42,6 +42,10 @@ function RepairNumber({ field }: { field: RepairField }) {
     shownRevision.current = revision;
     setText(textOf(valueAt(repair, field.path))); setBad("");
   }, [revision, repair, field.path]);
+  const value = valueAt(repair, field.path);
+  useEffect(() => { // the same value moved elsewhere, as the load by its slider
+    if (typeof value === "number") setText((was) => (readNumber(was) === value ? was : textOf(value)));
+  }, [value]);
   const id = idOf(field.path);
   const unit = field.unit === "deg" ? "°" : field.unit ? REPAIR_UNIT_LABELS[unitsOf(repair)][field.unit] : "";
   function typed(next: string) {
@@ -83,6 +87,17 @@ function RepairText({ path, label }: { path: string; label: string }) {
       <input id={id} type="text" autoComplete="off" value={textOf(valueAt(repair, path))} onChange={(e) => setValue(path, e.target.value)} data-testid={id} />
     </div>
   );
+}
+
+/** The load on a slider under its number (step 3 of the workspace's look): the hand calculation and a slice held flat follow it. */
+function LoadSlider() {
+  const { repair, answer, setValue } = useRepair();
+  const load = valueAt(repair, "applied.load"), limit = answer?.report.lap.answer?.elastic_limit_load ?? null, unit = REPAIR_UNIT_LABELS[unitsOf(repair)].load;
+  const span = useRef<{ max: number; step: number; limit: number | null } | null>(null);
+  if (typeof load !== "number" || !Number.isFinite(load) || load === 0) return null;
+  const { max, step } = (span.current = { ...loadSpan(load, limit, span.current?.limit === limit ? span.current : null), limit }), way = load < 0 ? -1 : 1;
+  return <input className="st-range" type="range" aria-label="Load per unit width" aria-valuetext={`${shown(load)} ${unit}`} min={step} max={max} step={step} value={Math.abs(load)}
+    onChange={(e) => setValue("applied.load", way * Number(e.target.value))} data-testid="repair-load-slider" />;
 }
 
 /** A ply's angle as its fibres lie, the load across the tile. */
@@ -309,7 +324,7 @@ export function RepairFromCad() {
  * until it lets go (ADR-0140): what that still needs, and its button; and under that the repair carried until its plies and its
  * bond cannot hold the load (ADR-0141): a job the page starts and follows, with a second run on a finer mesh once it is done. */
 function SolvePanel() {
-  const { repair, answer, stale, working, problem, solve, solveStale, solving, solveProblem, cutFaces, setCutFaces, solveSlice, apiBaseUrl,
+  const { repair, answer, stale, working, problem, solve, solveStale, solveFollows, solving, solveProblem, cutFaces, setCutFaces, solveSlice, apiBaseUrl,
     bond, bondStale, following, bondProblem, bondNeeds, followBond, plies, pliesFiner, pliesSettle, pliesSettleAsked, pliesStale, carrying, pliesProblem, pliesNeeds, carryPlies,
     settlePlies } = useRepair();
   const canCarry = answer !== null && !stale && !problem && pliesNeeds !== null && pliesNeeds.length === 0;
@@ -348,7 +363,7 @@ function SolvePanel() {
         </button>
       </div>
       {solveProblem ? <p className="studio-alert" role="alert" data-testid="repair-solve-problem">{solveProblem}</p> : null}
-      {solve ? <p className="studio-status" role="status" data-testid="repair-solve-status">{solveStale ? "The slice was solved for the repair as it was; it has changed since." : solve.headline}</p> : null}
+      {solve ? <p className="studio-status" role="status" data-testid="repair-solve-status">{solveFollows ? "Working the slice for this load…" : solveStale ? "The slice was solved for the repair as it was; it has changed since." : solve.headline}</p> : null}
       {bondNeeds !== null ? (
         <>
           <p className="studio-hint">Past the adhesive&apos;s elastic limit, the bond can be followed as it softens and parts, until it lets go: about ten seconds. It needs the bond&apos;s two strengths and two fracture energies, on the Adhesive step, and no load.</p>
@@ -543,6 +558,7 @@ export function RepairRail() {
       <RepairFilePanel />
       <StepPanel id="repair-loads" step={2} title="Load" note={at("applied.load") !== undefined ? `${textOf(at("applied.load"))} ${units.load}` : "No load"}>
         <Fields fields={PANEL_FIELDS.filter((f) => f.path === "applied.load")} />
+        <LoadSlider />
         <p className="studio-hint">The load is tension along the panel&apos;s length, per unit of its width, far from the repair.</p>
         <PanelHeld />
       </StepPanel>

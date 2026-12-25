@@ -4,6 +4,10 @@ import { bannedIn } from "../../lib/studio-copy";
 import { shown } from "../../lib/repair";
 import { pageErrors } from "./page-errors";
 
+// The patch's model jumps to its next state instead of gliding to it, as on a device that asks for reduced motion, so a test reads the
+// state and not a picture on the way to it; the test of the motion itself asks for it (`page.emulateMedia`).
+test.use({ reducedMotion: "reduce" });
+
 /** A stepped patch answered in its conversation (ADR-0136 amendment 10). The planner's and the solver's answers are the API's own
  * (tests/fixtures/planner/repair-talk.json, written by api/tests/test_repair_first.py): a repair stated with a value left out, the value
  * given, and a change of one value. */
