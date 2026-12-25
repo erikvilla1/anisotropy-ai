@@ -1014,7 +1014,7 @@ def _by_thickness(joint: Joint, adhesive: Adhesive, yields: bool, system: dict) 
 def _breaks(joint: Joint, adhesive: Adhesive, yields: bool, limit: float | None, failure: float | None, system: dict) -> dict:
     """What fails first with one adhesive (amendment 28), each load in size and in the joint's unit: `adherends`, for each the strength it
     is held against, the load it breaks at and where, None with no strength stated in the load's direction (`checked` says it) or where
-    the adhesive fails before it, and for one of plies the first `ply` to fail there (amendment 29), its number from the bottom of the step's
+    the adhesive fails before it (`held`: the load it would break at in a bond that held and stayed elastic), and for one of plies the first `ply` to fail there (amendment 29), its number from the bottom of the step's
     stack, whether every ply lies `alike` there, its angle, mode and stresses, or the strengths its check `needs`; `load` and `first`, the least load anything fails at and which (an adherend, or "adhesive"), None where
     an adherend breaks past the elastic limit of an adhesive with no plastic strain; and `missing`, what the answer would need."""
     sign = -1.0 if (joint.load_n_per_m or 0.0) < 0 else 1.0
@@ -1027,6 +1027,10 @@ def _breaks(joint: Joint, adhesive: Adhesive, yields: bool, limit: float | None,
     total = None if joint.width_m is None else joint.width_m / joint.total_n
     loads = lambda value: {"load": value / force, "total": None if total is None else value * total,  # noqa: E731
                            "reserve": None if joint.load_n_per_m is None else _reserve(value, abs(joint.load_n_per_m), force)}
+    def where(place) -> dict:
+        x = sum(step.length_m for step in joint.steps[:place.step]) + joint.steps[place.step].length_m / 2 + place.x
+        return {"step": place.step + 1, "end": place.end, "x": _tidy(x / length), "at": _tidy(joint.position(x) / length)}
+
     rows, found = {}, {}
     for side, own in (("load_in", "inner"), ("load_out", "outer")):
         strength, limits = joint.strengths[side], joint.limits.get(side)
@@ -1036,12 +1040,12 @@ def _breaks(joint: Joint, adhesive: Adhesive, yields: bool, limit: float | None,
             continue
         rows[side] = {"checked": True, **({"strength": strength.of(sign) / stress} if limits is None else {"criterion": joint.criterion}), "whole": None if (whole := whole_load(joint.steps, own, strength, sign)) is None else whole / force}
         if (each := break_load(joint.steps, adhesive, own, strength, sign, yields)) is None:
-            rows[side] |= {"load": None}
+            # the load it would break at were the bond to hold that far and stay elastic, to set beside the adhesive's own (ADR-0238)
+            held = break_load(joint.steps, adhesive, own, strength, sign, False)
+            rows[side] |= {"load": None, **({} if held is None else {"held": {"load": abs(held.load_n_per_m) / force, **where(held.place)}})}
             continue
         value, place = abs(each.load_n_per_m), each.place
-        x = sum(step.length_m for step in joint.steps[:place.step]) + joint.steps[place.step].length_m / 2 + place.x
-        rows[side] |= {**loads(value), "stress": place.stress_pa / stress, "step": place.step + 1, "end": place.end,
-                       "x": _tidy(x / length), "at": _tidy(joint.position(x) / length), "past_limit": each.beyond}
+        rows[side] |= {**loads(value), "stress": place.stress_pa / stress, **where(place), "past_limit": each.beyond}
         if limits is not None:  # the ply that fails there, in the stack the step holds
             first = limits[place.step][-1 if place.stress_pa < 0 else 1]
             stack = joint.plies[side]["steps"][place.step]
@@ -1181,8 +1185,9 @@ _PLIES = {"adherends": {"ply_thickness": "length", "plies_per_step": "count", "p
 # Where a step starts and ends, as positions on the engineer's axis (amendment 12): the description works each length out of them here,
 # so a length that is the difference of two written positions is never worked out by whoever reads the sentence.
 _POSITIONS = {"steps": {"from": "position", "to": "position"}}
-# A step stated by half its length, the c of an overlap written 2c (amendment 20): it is doubled here, never by whoever reads the sentence.
-_HALVES = {"steps": {"half_length": "length"}}
+# A step stated by half its length, the c of an overlap written 2c (amendment 20), or by half an adherend's thickness, the t of a middle plate
+# written 2t (ADR-0238): it is doubled here, never by whoever reads the sentence.
+_HALVES = {"steps": {"half_length": "length", "load_in_half_thickness": "length", "load_out_half_thickness": "length"}}
 # An adhesive's plastic strain as a sentence may give it instead (amendment 21): how many times its elastic strain it is, or the whole
 # shear strain it fails at, elastic and plastic together. The engine works the plastic strain out of either, never whoever reads it.
 _STRAINS = {"adhesives": {"plastic_ratio": "ratio", "failure_strain": "strain"}}
@@ -1543,10 +1548,13 @@ def describe_joint(data: dict | None, entries: list[dict], whole: bool = False) 
                 raise ValueError(f"{_where(table, index, key)} are counted in plies, so the {side.replace('_', '-')} adherend's ply thickness "
                                  "is stated with them")
             key, value = f"{side}_thickness", _tidy(value * ply[side])
-        if key == "half_length":
-            key, value = "length", _tidy(2 * value)
+        half = key in _HALVES.get(table, {})
+        if half:
+            key, value = key.replace("half_", ""), _tidy(2 * value)
         if key == "length" and key in stated.get((table, index), {}):
             raise ValueError(f"{'Every step' if index == 'all' else f'Step {index}'} is stated once: by its length, or by half of it")
+        if half and key != "length" and any(at == (table, index, key) for at, _ in read):
+            raise ValueError(f"{_where(table, index, key)} is stated once: whole, or by half of it")
         stated.setdefault((table, index), {})[key] = value
     if out.get("doubler") and tapered["plies_per_step"]:
         raise ValueError("A doubler's thickness is stated for each of its steps, from one tip to the other: a number of plies more in each step is a lap's, from one tip")
@@ -1812,6 +1820,9 @@ def described_words(table: dict, entries: list[dict]) -> list[str]:
         elif key == "half_length":
             length = table[name][0 if index == "all" else index - 1]["length"]
             rows.setdefault((name, index), []).append(f"half length {said(length / 2, 'length', entry)}, so {length:.6g} {system['length'][1]} long")
+        elif key in _HALVES.get(name, {}):
+            thickness = table[name][0 if index == "all" else index - 1][key.replace("half_", "")]
+            rows.setdefault((name, index), []).append(f"{key.removesuffix('_half_thickness').replace('_', '-')} twice {said(thickness / 2, 'length', entry)}, so {thickness:.6g} {system['length'][1]}")
         elif key in ("design_strain", "design_share"):
             typed = f"{_as_typed(entry['value'])}{' ' + str(entry['unit']).strip() if entry.get('unit') else ''}"
             rows.setdefault((name, index), []).append(f"its load at a shear strain of {typed}" if key == "design_strain" else f"its load at the elastic strain and {typed} of the plastic one")

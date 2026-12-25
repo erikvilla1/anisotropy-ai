@@ -607,6 +607,11 @@ def test_a_joint_of_several_steps_in_letters_has_the_equations_of_the_loads_wher
         assert words in " ".join(derived(wrong, STEPPED_ASK, joint).reasons)
         with results_left():
             assert derived(wrong, STEPPED_ASK, joint).steps[0]["change"]["results"][1]["label"] == "In step $k$"
+    # a problem's own parts, each asking for what the equations give, are that one step; a graph of them is not
+    parts = STEPPED_ASK.split(" What does")[0] + " (a) What are the strap's loads Ns1 and Ns5 at P and T? (b) State what condition the 2nd row enforces. (c) Give its coefficients."
+    given = step("derive", parts.split(" (a)")[0], stated=STEPPED, question="What does the 2nd row of the matrix say?")
+    assert checked(plan(given), parts, joint).ok, checked(plan(given), parts, joint).reasons
+    assert "Plot the shear stress" in " ".join(checked(plan(given), parts + " (d) Plot the shear stress for each load.", joint).reasons)
     anchor = [entry if entry["path"] != "symbol.ends" else said("symbol.ends", "anchor") for entry in STEPPED]
     assert "written for one step" in " ".join(derived(anchor, STEPPED_ASK, joint).reasons)
 
@@ -649,6 +654,41 @@ def test_a_case_holds_only_what_the_sentence_writes_and_one_the_engine_can_work(
     short = [CASES[0], {"name": "Joint Q", "stated": [said("steps.count", "two")]}]
     assert "case 2 cannot be worked" in " ".join(side_by_side(short).reasons)
     assert "that input's path twice" in " ".join(side_by_side(over=(said("adhesives.1.thickness", "0.05", "mm"),)).reasons)
+
+
+COUNTED_ASK = ("A patch, 48 GPa, of 0.3 mm plies is bonded on a 2 mm skin, 60 GPa, in two steps of 15 mm: 3 plies, then 6. The film is 0.2 mm thick, G = 700 MPa, with a shear strength of 35 MPa, and is "
+             "linear to failure. What load does it carry, and with 8 plies in the second step?")
+COUNTED = [said("adherends.load_out.name", "patch"), said("adherends.load_out.modulus", "48", "GPa"), said("adherends.load_out.ply_thickness", "0.3", "mm"), said("adherends.load_in.name", "skin"),
+         said("adherends.load_in.modulus", "60", "GPa"), said("steps.count", "two"), said("steps.all.length", "15", "mm"), said("steps.all.load_in_thickness", "2", "mm"), said("steps.1.load_out_plies", "3"),
+         said("steps.2.load_out_plies", "6"), said("adhesives.1.name", "film"), said("adhesives.1.thickness", "0.2", "mm"), said("adhesives.1.shear_modulus", "700", "MPa"), said("adhesives.1.shear_strength", "35", "MPa"),
+         said("adhesives.1.plastic_strain", "0")]
+
+
+def test_a_case_counted_in_plies_is_worked_with_the_ply_the_description_states_and_a_linear_adhesive_has_no_plastic_strain():
+    asked = "What load does it carry, and with 8 plies in the second step?"
+    made = plan(step("describe", COUNTED_ASK.split(" The film")[0], stated=COUNTED, whole=True), step("cases", asked, question=asked, asks="failure", cases=[{"name": "8 plies", "stated": [said("steps.2.load_out_plies", "8")]}]))
+    out = checked(made, COUNTED_ASK, {})
+    assert out.ok, out.reasons
+    assert out.steps[1]["line"] == "Work 2 joints side by side: 1. as described; 2. “8 plies” (step 2: load-out 2.4 mm (8 plies))"
+    assert out.steps[1]["change"]["cases"][0]["stated"][0] == {"path": "adherends.load_out.ply_thickness", "value": 0.3, "unit": "mm"}
+    assert jp.described({}, out.steps)["adhesives"][0]["plastic_strain"] == 0
+    # the nought is the words' own: with none of them, nobody stated it
+    yields = checked(made, COUNTED_ASK.replace("linear to failure", "a paste"), {})
+    assert "0 is not a number the sentence writes" in " ".join(yields.reasons)
+
+
+@pytest.mark.parametrize(("words", "brittle"), [("The film is linear elastic up to failure", True), ("Treat the paste as behaving linearly to failure", True), ("it stays elastic until it fails", True), ("a brittle paste", True),
+                                                ("with no plasticity in the adhesive", True), ("elastic to 32 MPa, then plastic to failure", False), ("Use a linear elastic model. What load does it take to failure?", False)])
+def test_the_words_that_say_an_adhesive_takes_no_plastic_strain(words, brittle):
+    assert bool(jp._BRITTLE.search(words)) is brittle
+
+
+def test_the_joint_alone_is_worked_over_a_range():
+    asked = "How does its elastic limit change with a paste from 0.1 mm to 0.9 mm thick?"
+    ends = [said("adhesives.1.thickness", "0.1", "mm"), said("adhesives.1.thickness", "0.9", "mm")]
+    out = checked(plan(step("cases", asked, question=asked, asks="limit", cases=[{"name": None, "stated": []}], stated=ends)), asked)
+    assert out.ok and out.steps[0]["line"].startswith("Work the joint, over the adhesive thickness from "), out.reasons or out.steps[0]["line"]
+    assert "worked over a range" in " ".join(checked(plan(step("cases", asked, question=asked, asks="limit", cases=[{"name": None, "stated": []}])), asked).reasons)
 
 
 DESIGN_ASK = "The paste takes a plastic shear strain of 0.3. What load brings it to its elastic strain and 25% of the plastic one, and what load to a shear strain of 0.2?"
@@ -1199,6 +1239,15 @@ def test_a_step_given_by_half_its_length_is_stated_so_and_the_engine_doubles_it(
     doubled = checked(plan(step("describe", ask, stated=[said("steps.1.length", "16", "mm")])), ask)
     assert not doubled.ok and "16 is not a number the sentence writes" in doubled.reasons[0]
     assert "steps.<n>.half_length" in {p["path"] for p in jp.joint_view(ask, held())["paths"]}
+
+
+def test_a_plate_twice_a_thickness_the_sentence_writes_is_stated_by_that_thickness_and_the_engine_doubles_it():
+    # ADR-0238: "2t thick, t = 1.8 mm" states 1.8, and 3.6 is a number nobody wrote
+    ask = "make the load-in adherend 2t thick with t = 1.8 mm"
+    out = checked(plan(step("describe", ask, stated=[said("steps.all.load_in_half_thickness", "1.8", "mm")])), ask)
+    assert out.ok and "every step: load-in twice 1.8 mm, so 3.6 mm" in out.steps[0]["line"], out.reasons or out.steps[0]["line"]
+    doubled = checked(plan(step("describe", ask, stated=[said("steps.all.load_in_thickness", "3.6", "mm")])), ask)
+    assert not doubled.ok and "3.6 is not a number the sentence writes" in doubled.reasons[0]
 
 
 def test_steps_given_by_positions_are_stated_as_written_and_the_engine_works_the_lengths_out():

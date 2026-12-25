@@ -881,6 +881,12 @@ function lapAnswer(asks: JointQuestion | undefined, report: JointReport | null, 
     if (!found) return NO_LOAD;
     if (!loads?.length) return { kind: "help", heading: "Not in this answer", lines: ["Each adherend's force at every step's end is: ask “what force does each adherend carry?”"] };
     const each = loads.map((l) => `Step ${l.step}: ${shown(Math.abs(l.load))} ${force(report)}`);
+    // what the load-out adherend carries where the steps meet, and the adhesive's stress at each step's ends, beside what each step passes (ADR-0238)
+    const { boundaries, stations } = found.state, inner = boundaries.slice(1, -1), out = adherendSaid(report, "load_out");
+    const inTurn = (values: number[]) => { const each = values.map((v) => shown(v)); return each.length > 1 ? `${each.slice(0, -1).join(", ")} and ${each[each.length - 1]}` : each[0]; };
+    const shears = boundaries.flatMap((b) => stations.filter((s) => Math.abs(s.x - b.x) <= 1e-9 * report.length).slice(0, 1).map((s) => Math.abs(s.shear)));
+    const met = !inner.length || inner.length > 7 ? [] : [`${capital(out)} ${/[^s]s$/.test(out) ? "carry" : "carries"} ${inTurn(inner.map((b) => b.load_out_force))} ${force(report)} where the steps meet.`,
+      ...(shears.length === boundaries.length ? [`The adhesive's shear stress at the steps' ends, in order: ${inTurn(shears)} ${unitText(report.units.stress)}.`] : [])];
     const through = `Passed from ${theName(adherendName(report, "load_in"))} to ${theName(adherendName(report, "load_out"))} through each step's adhesive, ${found.at}, by hand.`;
     const named = /\bstep\s+(\d+)\b/i.exec(question);
     const one = named ? loads.find((l) => l.step === Number(named[1])) : undefined;
@@ -891,7 +897,7 @@ function lapAnswer(asks: JointQuestion | undefined, report: JointReport | null, 
       const named = most.length === 1 ? `Step ${most[0]} passes` : `Steps ${most.slice(0, -1).join(", ")} and ${most[most.length - 1]} pass`;
       return { kind: "answer", heading: `${named} the most: ${shown(top)} ${force(report)}${most.length > 1 ? " each" : ""}`, asks, lines: [through, ...each] };
     }
-    return { kind: "answer", heading: `The load each step passes, ${found.at}`, asks, lines: [through, ...each,
+    return { kind: "answer", heading: `The load each step passes, ${found.at}`, asks, lines: [through, ...each, ...met,
       ...(several ? [`For ${adhesiveName(report.adhesives[0], 0)}; ask at a place for the others.`] : [])] };
   }
   if (asks === "stations") {

@@ -94,7 +94,57 @@ def test_cases_over_a_range_are_each_worked_at_every_point():
             softer = max(lap_peaks(50, 110000 * 2.5, 62000 * 2, 1, row["value"] / 900 + 4.5 / 3 / G, 420))
             assert each["peak_shear"] == pytest.approx(softer, rel=1e-9) and each["ratio"] == pytest.approx(softer / plain, rel=1e-9)
             assert each["elastic_limit_load"] == pytest.approx(420 * 30 / softer, rel=1e-9) and each["failure_load"] is None
+    # the joint itself alone over a range
+    own, = zip(*(row["cases"] for row in joint_cases(lap, [{"stated": []}], {"path": "adhesives.all.thickness", "from": state("", 0.03), "to": state("", 1.2)})["against"]["rows"]), strict=True)
+    assert [row["peak_shear"] for row, in own] == pytest.approx([max(lap_peaks(50, 110000 * 2.5, 62000 * 2, 1, row["value"] / 900 + 4.5 / 3 / 4000, 420)) for row in against["rows"]], rel=1e-9)
     with pytest.raises(ValueError, match="worked over"):
         joint_cases(lap, [{"stated": through(3000)}], {"path": "steps.count", "from": state("", 1), "to": state("", 3)})
     with pytest.raises(ValueError, match="two different values"):
         joint_cases(lap, [{"stated": through(3000)}], {"path": "adhesives.all.thickness", "from": state("", 0.1), "to": state("", 0.1)})
+
+
+def test_a_thickness_counted_in_plies_is_said_with_their_number_alone():
+    found = joint_cases(STEPPED, [{"stated": []}, {"stated": [state("adherends.load_out.ply_thickness", 0.25, "mm"), state("steps.3.load_out_plies", 32)]}])
+    assert found["cases"][1]["differs"] == ["step 3: load-out 8 mm (32 plies)"] and found["cases"][1]["joint"]["steps"][2]["load_out_thickness"] == 8
+
+
+def double_lap(length: float, inner: float, G: float, eta: float, tau: float, plastic: float) -> tuple[float, float]:
+    """An even double lap whose bond yields from both ends: the load on both bonds together that brings it to its plastic strain, and the length still
+    elastic. Written here: beyond the elastic part's end the strain grows with the constant stress, from the slope the elastic part leaves it."""
+    lam = math.sqrt(2 * G / eta / inner)
+
+    def strain(d: float) -> float:
+        p = (length - d) / 2  # yielded at each end
+        return lam * tau / G * math.tanh(lam * d / 2) * p + lam**2 * tau / G * p**2 / 2
+    low, high = 0.0, length
+    for _ in range(200):
+        d = (low + high) / 2
+        low, high = (d, high) if strain(d) > plastic else (low, d)
+    return 2 * tau * (length - d + 2 / lam * math.tanh(lam * d / 2)), d
+
+
+def test_joints_that_yield_before_they_fail_show_each_at_the_load_it_fails_at():
+    even = {"units": "mm-MPa", "middle": "load_in", "adherends": {side: {"modulus": 72000} for side in ("load_in", "load_out")}, "steps": [{"length": 60, "load_in_thickness": 6, "load_out_thickness": 3}],
+            "adhesives": [{"shear_modulus": 850, "thickness": 0.15, "shear_strength": 33, "plastic_strain": 0.2}]}
+    found = joint_cases(even, [{"stated": []}, {"stated": [state("steps.1.length", 35)]}])
+    for case, length in zip(found["cases"], (60, 35), strict=True):
+        row, = case["adhesives"]
+        load, elastic = double_lap(length, 72000 * 3, 850, 0.15, 33, 0.2)
+        failed = row["at_failure"]
+        assert row["failure_load"] == pytest.approx(load, rel=1e-6) and failed["load"] == row["failure_load"] and failed["elastic_length"] == pytest.approx(elastic, rel=1e-5)
+        assert [zone["length"] for zone in failed["yielded"]] == pytest.approx([(length - elastic) / 2] * 2, rel=1e-5)
+        assert max(failed["strain_curve"]) == pytest.approx(33 / 850 + 0.2) and len(failed["curve"]) == len(failed["strain_curve"])
+        assert row["longest"] >= row["failure_load"]
+    assert found["cases"][0]["adhesives"][0]["longest"] == found["cases"][1]["adhesives"][0]["longest"]
+
+
+def test_a_brittle_bond_past_its_load_is_compared_by_what_its_stress_would_be():
+    lap = STEPPED | {"adhesives": [STEPPED["adhesives"][0] | {"plastic_strain": 0}]}
+    stepped, plain = (case["adhesives"][0] for case in joint_cases(lap, [{"stated": []}, {"stated": PLAIN}])["cases"])
+    peak = max(lap_peaks(65, 110000 * 5, 62000 * 6, 900, 0.15, 420))
+    assert plain["failure_load"] == pytest.approx(420 * 30 / peak) and plain["failure_load"] < 420
+    assert (plain["basis"], plain["load"], plain["elastic"]) == ("load", 420, False) and plain["peak_shear"] == pytest.approx(peak)
+    assert stepped["peak_shear"] == joint_cases(STEPPED, [{"stated": []}, {"stated": PLAIN}])["cases"][0]["adhesives"][0]["peak_shear"]
+    # one that yields first has no such state, and is shown at the load it fails at
+    soft = STEPPED | {"adhesives": [STEPPED["adhesives"][0] | {"plastic_strain": 0.001}]}
+    assert joint_cases(soft, [{"stated": []}, {"stated": PLAIN}])["cases"][1]["adhesives"][0]["basis"] == "failure"

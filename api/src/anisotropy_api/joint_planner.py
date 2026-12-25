@@ -135,6 +135,9 @@ PATH_WORDS = {
                  "the step at the largest positions is step 1; the answers are then given at the sentence's own positions",
     "steps.<n>.load_in_thickness": "the load-in adherend's thickness in that step",
     "steps.<n>.load_out_thickness": "the load-out adherend's thickness in that step",
+    "steps.<n>.load_in_half_thickness": "half of the load-in adherend's thickness in that step, where the sentence gives half: a middle plate it writes as 2t or as twice "
+                                        "another thickness, or half of it on one side of the plane of symmetry; in place of its thickness, which is worked out from it, never by you",
+    "steps.<n>.load_out_half_thickness": "half of the load-out adherend's thickness in that step, the same way",
     "steps.<n>.load_in_plies": "the load-in adherend's thickness in that step as a number of its plies",
     "steps.<n>.load_out_plies": "the load-out adherend's thickness in that step as a number of its plies",
     "steps.<n>.load_in_modulus": "the load-in adherend's own modulus in that step, only where the sentence gives one for it",
@@ -162,7 +165,8 @@ PATH_WORDS = {
     "adhesives.<n>.shear_modulus": "an adhesive's shear modulus", "adhesives.<n>.thickness": "the bondline's thickness",
     "adhesives.<n>.shear_strength": "the adhesive's shear strength or allowable shear stress, where its elastic limit is reached",
     "adhesives.<n>.plastic_strain": "the shear strain the adhesive takes past its elastic limit before it fails (its plastic shear strain, "
-                                    "gamma_p), where the sentence gives one: a ratio as written, or with % where it writes a percentage",
+                                    "gamma_p), where the sentence gives one: a ratio as written, or with % where it writes a percentage; 0 where the sentence says "
+                                    "the adhesive is linear or elastic to failure, or brittle",
     "adhesives.<n>.plastic_ratio": "the plastic shear strain where the sentence gives it as so many times the elastic one (gamma_p / gamma_e "
                                    "= 20, a ductility ratio): that number, in place of plastic_strain, which is worked out from it, never by you",
     "adhesives.<n>.failure_strain": "the whole shear strain the adhesive fails at, elastic and plastic together (gamma_e + gamma_p, a shear "
@@ -335,7 +339,7 @@ def _kind(found: tuple[str, Any, str]) -> str | None:
         return "units"
     if table in ("axis", "middle", "doubler"):
         return table
-    if table == "steps" and key in ("from", "to", "half_length"):
+    if table == "steps" and (key in ("from", "to") or key.startswith("half_") or "_half_" in key):
         return "length"
     if key in ("count", "load_in_plies", "load_out_plies", "plies_per_step", "plies") or table == "stations":
         return "count"
@@ -482,6 +486,9 @@ def _stated(entries: Any, sentence: str) -> tuple[list[dict[str, Any]], list[str
         if path == "applied.load" and re.fullmatch(r"[-+]?0(?:\.0*)?", written) and _NO_LOAD.search(sentence):
             out.append({"path": path, "value": 0.0, "unit": None})  # "with no load applied": the nought is the words'
             continue
+        if kind == "strain" and path.endswith(".plastic_strain") and unit is None and re.fullmatch(r"0(?:\.0*)?", written) and _BRITTLE.search(sentence):
+            out.append({"path": path, "value": 0.0, "unit": None})  # "linear to failure": the nought is the words'
+            continue
         value, reason = _number(written, sentence, path)
         if reason:
             reasons.append(reason)
@@ -518,6 +525,11 @@ _HEATED = re.compile(r"\b(?:heat\w*|warm\w*|hot\w*|ris(?:es?|ing)|rose|increas\w
 
 # a joint asked about under its temperature alone, in words and with no nought written
 _NO_LOAD = re.compile(r"\b(?:no|without\s+(?:any|a|an)?|zero|un)\s*[- ]?(?:\w+\s+){0,2}load(?:s|ed|ing)?\b|\b(?:thermal|temperature)[\s-]+(?:change\s+|effects?\s+|stress(?:es)?\s+)?(?:only|alone)\b|\bonly\s+(?:the\s+|a\s+)?(?:thermal|temperature)\b", re.I)
+
+
+# an adhesive said to take no strain past its elastic one, in words and with no nought written (ADR-0238)
+_BRITTLE = re.compile(r"\b(?:linear(?:ly)?|elastic(?:ally)?)(?:[\s,-]+(?:linear(?:ly)?|elastic(?:ally)?|right|all\s+the\s+way|up|until|til?l?))*\s+(?:to|until|till)\s+(?:its\s+|the\s+|final\s+)*(?:failure|fracture|rupture|break(?:ing|s)?|it\s+(?:fails|breaks|fractures))\b"
+                      r"|\bbrittle\b|\bno\s+(?:plastic\w*|yield\w*|ductil\w*)\b", re.I)
 
 
 def _scale(found: re.Match[str]) -> str:
@@ -760,9 +772,23 @@ def _cases_line(change: dict[str, Any], joint: dict[str, Any]) -> str:
         differs = "; ".join(case["differs"]) or "as described"
         said.append(f"“{case['name']}” ({differs})" if case["name"] else differs)
     over = found["against"]
+    if len(said) == 1:
+        said = ["the joint" if said[0] == "as described" else said[0]]
     unit = "" if not over or not over["unit"] else f" {over['unit']}"
     ends = "" if not over else f", over the {over['name']} from {over['rows'][0]['value']:.6g} to {over['rows'][-1]['value']:.6g}{unit}"
-    return f"Work {len(said)} joints side by side: {'; '.join(f'{n}. {one}' for n, one in enumerate(said, start=1))}{ends}"
+    return f"Work {said[0]}{ends}" if len(said) == 1 else f"Work {len(said)} joints side by side: {'; '.join(f'{n}. {one}' for n, one in enumerate(said, start=1))}{ends}"
+
+
+def _plies_carried(cases: list[dict[str, Any]], described: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The cases with the ply thickness their description states, for a case whose thickness is counted in the same plies ("the same with five plies"): the
+    joint keeps its thicknesses and not the ply's, and a sentence says that once."""
+    held = {entry["path"]: entry for entry in described if entry["path"].endswith(".ply_thickness")}
+    out = []
+    for case in cases:
+        paths = {entry["path"] for entry in case["stated"]}
+        sides = [side for side in ("load_in", "load_out") if any(path.startswith("steps.") and path.endswith(f".{side}_plies") for path in paths)]
+        out.append(case | {"stated": [*(held[path] for side in sides if (path := f"adherends.{side}.ply_thickness") in held and path not in paths), *case["stated"]]})
+    return out
 
 
 def _named_without_value(entries: list[dict[str, Any]], whole: bool) -> list[str]:
@@ -879,12 +905,20 @@ def _doubler_unsaid(entries: list[dict[str, Any]], sentence: str) -> list[str]:
 SHOWN_HOW = re.compile(r"^(?:clearly\s+)?(?:show|give|include|list|state)\s+(?:all\s+|each\s+|every\s+|your\s+|the\s+|of\s+)*(?:(?:derivation|calculation|solution|intermediate|working)\s+)?(?:work|working|steps?|derivations?)\b(?!\s*\d)", re.I)
 
 
+# What the equations of a joint of several steps in letters give of themselves, each part of a problem in its own words (ADR-0238): the loads at its ends and
+# between its steps, what a row says, its entries. A temperature, a value past the elastic limit or a graph is none of them.
+ROWS_ASKED = re.compile(r"^(?!.*(?:\b(?:temperature|thermal\w*|plot\w*|graph\w*|yield\w*|plastic|fail\w*|bend\w*|peel)\b|Δ_?T))"
+                        r".*\b(?:resultants?|loads?|forces?|matrix|rows?|coefficients?|entries|equations?|conditions?|expressions?)\b", re.I | re.S)
+
+
 def _taken(steps: list[Any]) -> tuple[re.Pattern[str], ...]:
-    """The words that ask for no step beside the plan's own (amendment 41): how an answer is set out, and a load a description states being put
+    """The words that ask for no step beside the plan's own (amendment 41): how an answer is set out, what a stepped joint's equations give, and a load a description states being put
     on ("add to this a load of 500 lb/in"), whose question is asked in the words after it."""
     loads = [str(entry.get("value") or "").strip() for step in steps if isinstance(step, dict) and step.get("tool") == "describe" and isinstance(step.get("args"), dict)
              for entry in step["args"].get("stated") or [] if isinstance(entry, dict) and str(entry.get("path") or "").startswith("applied.")]
-    return (SHOWN_HOW, *(re.compile(rf"^(?:add|apply|include|put)\b.*(?<![\d.,]){re.escape(load)}(?![\d]|[.,]\d)", re.I) for load in loads if load))
+    stepped = any(isinstance(step, dict) and step.get("tool") == "derive" and isinstance(step.get("args"), dict)
+                  and any(isinstance(entry, dict) and entry.get("path") == "symbol.steps" for entry in step["args"].get("stated") or []) for step in steps)
+    return (SHOWN_HOW, *([ROWS_ASKED] if stepped else []), *(re.compile(rf"^(?:add|apply|include|put)\b.*(?<![\d.,]){re.escape(load)}(?![\d]|[.,]\d)", re.I) for load in loads if load))
 
 
 def _shear_effect(table: dict[str, Any], planned: list[tuple[int, str, Any, str]]) -> dict[str, Any] | None:
@@ -1056,12 +1090,15 @@ def check_joint_plan(raw: dict[str, Any], sentence: str, joint: dict[str, Any]) 
 
     kept = []
     stands = joint  # the joint a check is made of: the one the description leaves
+    described = next((typed["stated"] for _, tool, typed, _ in planned if tool == "describe"), [])
     for index, tool, typed, quote in planned:
         if tool == "answer":
             kept.append(_step(0, "Report", tool, f"{answer_line(typed[0])} (read as: {ASKS_WORDS[typed[1]]})", quote=quote, question=typed[0],
                               change={"asks": typed[1], "form": typed[2]}))
             continue
         if tool in ("compare", "cases"):
+            if tool == "cases":
+                typed = (typed[0], typed[1] | {"cases": _plies_carried(typed[1]["cases"], described)})
             try:
                 line = (_compare_line if tool == "compare" else _cases_line)(typed[1], stands)
             except REFUSALS as exc:

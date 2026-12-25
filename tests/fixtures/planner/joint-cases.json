@@ -1449,7 +1449,9 @@
            "load_in_force": 0.0,
            "load_out_force": 392.66339124350884
           }
-         ]
+         ],
+         "at_failure": null,
+         "longest": null
         }
        ],
        "length": 30.0,
@@ -1974,7 +1976,9 @@
            "load_in_force": 0.0,
            "load_out_force": 353.84338993179534
           }
-         ]
+         ],
+         "at_failure": null,
+         "longest": null
         }
        ],
        "length": 30.0,
@@ -2566,7 +2570,9 @@
            "load_in_force": 0.0,
            "load_out_force": 392.66339124350884
           }
-         ]
+         ],
+         "at_failure": null,
+         "longest": null
         }
        ],
        "length": 30.0,
@@ -3091,7 +3097,9 @@
            "load_in_force": 0.0,
            "load_out_force": 353.84338993179534
           }
-         ]
+         ],
+         "at_failure": null,
+         "longest": null
         }
        ],
        "length": 30.0,

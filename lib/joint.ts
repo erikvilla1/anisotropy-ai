@@ -268,7 +268,7 @@ export type JointEquations = { load: number; constants: { step: number; lambda: 
 export type JointDesign = { strain: number; elastic: number; share: number | null; load: number | null; total?: number | null; over_limit?: Beside; reserve?: Beside | null; state?: JointState };
 /** An adherend held against its strength (amendment 28): the load it breaks at and where, null where the adhesive fails before it; not
  * `checked` where no strength is stated for the load's direction. `past_limit`: the bond was worked elastic there, past its elastic limit. */
-export type JointBreak = { checked: boolean; strength?: number; whole?: number | null; /** what the bond passes into a doubler as this adherend breaks (amendment 40) */ doubler_load?: number; load?: number | null; total?: number | null; reserve?: Beside | null; stress?: number;
+export type JointBreak = { checked: boolean; strength?: number; whole?: number | null; /** where the adhesive fails before it: the load it would break at in a bond that held and stayed elastic (ADR-0238) */ held?: { load: number; step: number; end: "start" | "inside" | "end"; x: number; at?: number }; /** what the bond passes into a doubler as this adherend breaks (amendment 40) */ doubler_load?: number; load?: number | null; total?: number | null; reserve?: Beside | null; stress?: number;
   step?: number; end?: "start" | "inside" | "end"; x?: number; at?: number; past_limit?: boolean; other_sign_unchecked?: boolean;
   /** An adherend of plies (amendment 29): the criterion, the first ply to fail there and how, or the ply's strengths its check needs. */
   criterion?: JointCriterion; needs?: string[];
@@ -548,7 +548,7 @@ const MODE_WORDS: Record<string, string> = { "longitudinal tension": "in tension
 export const firstIsPly = (breaks: JointBreaks | undefined): boolean => Boolean(breaks?.first && breaks.first !== "adhesive" && breaks.adherends![breaks.first].ply && !breaks.adherends![breaks.first].ply!.alike);
 /** "fail", or "start failing" where a laminate's first ply goes. */
 export const failSaid = (breaks: JointBreaks | undefined): string => (firstIsPly(breaks) ? "start failing" : "fail");
-const breakPlace = (row: JointBreak, report: JointReport): string =>
+const breakPlace = (row: Pick<JointBreak, "end" | "step" | "x" | "at">, report: JointReport): string =>
   `${row.end === "inside" ? `inside step ${row.step}` : `at the ${row.end} of step ${row.step}`} (${positionSaid({ x: row.x!, at: row.at }, report)})`;
 /** The load the joint is expected to fail at with one adhesive, as it is said; null where it is not worked out. */
 export const expectedSaid = (answer: JointAdhesiveAnswer, report: JointReport): string | null =>
@@ -574,7 +574,8 @@ export function breakLines(answer: JointAdhesiveAnswer, report: JointReport): st
     const row = b.adherends![side], who = sentence(adherendSaid(report, side));
     if (!row.checked) out.push(row.needs?.length ? `${who} is not checked: its ply's ${row.needs.length === 5 ? "strengths are" : `${row.needs.join(row.needs.length === 2 ? " and " : ", ")} ${row.needs.length === 1 ? "is" : "are"}`} not stated.`
       : `${who} is not checked: its strength in ${b.direction} is not stated.`);
-    else if (typeof row.load !== "number") out.push(`${who} does not break before the adhesive fails.`);
+    else if (typeof row.load !== "number") out.push(row.held ? `${who} does not break before the adhesive fails: it would at ${loadSaid(report, row.held.load)}, ${breakPlace(row.held, report)}, if the bond held that far and stayed elastic.`
+      : `${who} does not break before the adhesive fails.`);
     else if (row.ply) {
       const [along, across, shear] = row.ply.stress.map((s) => shown(s)), held = beyond ? ", if the bond held that far and stayed elastic" : "";
       out.push(`${who}: ${row.ply.alike ? `its ${angleSaid(row.ply.angle)} plies` : `its first ply, ${plySaid(row.ply)} of the ${row.ply.of} there from the bottom face,`} ${beyond ? "would fail" : `fail${row.ply.alike ? "" : "s"}`} at ${loadSaid(report, row.load)}, ${breakPlace(row, report)}, ${MODE_WORDS[row.ply.mode] ? `${MODE_WORDS[row.ply.mode]} by ${JOINT_CRITERIA[row.criterion!]}` : `by ${JOINT_CRITERIA[row.criterion!]}`}${held}. Its stresses there: ${along} along its fibres, ${across} across them and ${shear} in shear, in ${stress}.`);

@@ -106,7 +106,11 @@ test("at a place the answer is the engine's value there, under the load or at th
 test("each step's load is the engine's, the most named with a tie kept, and the shear at every station listed", () => {
   const each = jointAnswer("steps", EXAMPLE.report, "how much load does each step transfer?");
   assert.equal(each.heading, "The load each step passes, at 250 N/mm");
-  assert.deepEqual(each.lines.slice(1), ["Step 1: 72.18 N/mm", "Step 2: 52.82 N/mm", "Step 3: 52.82 N/mm", "Step 4: 72.18 N/mm"]);
+  assert.deepEqual(each.lines.slice(1, 5), ["Step 1: 72.18 N/mm", "Step 2: 52.82 N/mm", "Step 3: 52.82 N/mm", "Step 4: 72.18 N/mm"]);
+  // and what those come to where the steps meet, with the stress there (ADR-0238)
+  const { boundaries, stations: placed } = EXAMPLE.report.adhesives[0].at_load!;
+  assert.match(each.lines[5], new RegExp(`carries ${shown(boundaries[1].load_out_force)}, ${shown(boundaries[2].load_out_force)} and ${shown(boundaries[3].load_out_force)} N/mm where the steps meet\\.$`));
+  assert.ok(each.lines[6].startsWith(`The adhesive's shear stress at the steps' ends, in order: ${shown(Math.abs(placed[0].shear))}, `) && each.lines.length === 7, each.lines[6]);
   assert.equal(jointAnswer("steps", EXAMPLE.report, "which step carries the most load").heading, "Steps 1 and 4 pass the most: 72.18 N/mm each");
   assert.equal(jointAnswer("steps", EXAMPLE.report, "how much does step 2 pass?").heading, "52.82 N/mm, through step 2");
   assert.equal(jointQuestion("how much load does each step transfer?"), "steps", "not the limit's “how much load”");

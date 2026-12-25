@@ -394,7 +394,7 @@ test("two joints told in one message are answered side by side: their loads, the
   const chat = page.getByTestId("joint-chat"), cards = chat.getByTestId("joint-cases");
   await expect(cards).toHaveCount(2);
   const [each, over] = SIDE.cases.found.map((f) => f.found), limit = (k: number) => shown(each.cases[k].adhesives[0].elastic_limit_load);
-  expect(space(await cards.first().getByTestId("joint-cases-lead").innerText())).toBe(`Joint P's adhesive yields at ${limit(0)} N/mm, ${shown(each.beside[0].elastic_limit_load[0])} times Joint Q's ${limit(1)} N/mm`);
+  expect(space(await cards.first().getByTestId("joint-cases-lead").innerText())).toBe(`The adhesive yields at ${limit(0)} N/mm in Joint P, ${shown(each.beside[0].elastic_limit_load[0])} times the ${limit(1)} N/mm in Joint Q`);
   await expect(cards.first().getByTestId("cases-shear").locator("polyline")).toHaveCount(2);
   await expect(cards.first().getByTestId("cases-forces").locator("polyline")).toHaveCount(2);
   await expect(cards.first().getByTestId("compare-table").first()).toContainText("Joint Q");

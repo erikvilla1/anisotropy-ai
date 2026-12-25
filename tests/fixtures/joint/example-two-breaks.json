@@ -5220,7 +5220,14 @@
        "checked": true,
        "strength": 500.0,
        "whole": 1000.0,
-       "load": null
+       "load": null,
+       "held": {
+        "load": 866.5468367122911,
+        "step": 4,
+        "end": "start",
+        "x": 24.0,
+        "at": 24.0
+       }
       },
       "load_out": {
        "checked": true,
