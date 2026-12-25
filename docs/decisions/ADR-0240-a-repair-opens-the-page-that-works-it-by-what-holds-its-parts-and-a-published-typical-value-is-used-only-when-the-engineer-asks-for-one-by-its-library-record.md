@@ -40,6 +40,7 @@ Typical values:
 
 - Routing: `lib/work-intent.ts`, `lib/draft.ts`, `components/workspace/use-start.tsx`, `api/specialists/orchestrator/specialist.md`.
 - Values: `library_adhesive`, `list_adhesives` and `list_plies` in the engine; `adhesive.library` in a repair's file and description; `from_library` for a repair's answer; `typical_values.py` for both planners; the repair's and the joint's planner words.
+- A film's thickness is the tested specimen's, which can be thicker than a repair's cured bond line, so the line says "bond line as tested".
 - Library export: 50 materials, 126 datasets.
 - No solver or calculation is changed. No migration.
 - Not built: a typical value on the bolted joint's page, where the library holds no metal and no fastener.

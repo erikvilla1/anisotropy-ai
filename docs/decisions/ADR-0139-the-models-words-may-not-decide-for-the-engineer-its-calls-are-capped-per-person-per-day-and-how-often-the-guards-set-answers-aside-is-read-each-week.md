@@ -173,3 +173,16 @@ On 2026-11-24 the founder read IBM and Anthropic's guide "Architecting secure en
 **Decision.** `planner.plan_with` holds those numbers while it checks the second try (`told`), for every planner. Where the second try is still refused for a question back that cannot stand, the engineer reads why the plan before it was refused.
 
 **Evidence.** `cd api && uv run pytest tests/test_repair_first.py`: the engine's thickness may be asked about, a number the refused plan made up may not, and the engine's reason is the one shown.
+
+## Amendment 11, 2026-12-25 (a request for what is left out is a question back; not yet confirmed by the founder)
+
+**Context.** A real-model check asked for a layup change to a ply whose constants the sentence leaves out. The model answered "Please give the T800 ply's thickness, E1, E2, G12 and nu12 ..., or ask for typical values." The words are right, but they end in no question mark, so the check refused them and the chat showed them under "No plan for that".
+
+**Options.**
+1. Tell the models again to end in a question mark. Rejected: every planner's words already say so, and a missing mark is not a fault of what is asked.
+2. Put a question mark after the words. Rejected: "Please give the thickness?" is not the model's sentence nor good English.
+3. Take a request ("please give", or "give", "state", "provide", "specify", "supply" or "enter" at the start, followed by what is wanted) as a question back (chosen).
+
+**Decision.** `planner.requests` reads such words, and `asked_back_reason` keeps every other rule for them: the length, no number the sentence does not write, no verdict. What is asked for is read as if after "What is", so a result asked of the engineer is refused as before. Words that ask for nothing ("Which end do you mean", "so give a load to pull with") are treated as before. The Verification agent no longer asks its model a second time for such a request.
+
+**Evidence.** `cd api && uv run pytest tests/test_planner_attacks.py tests/test_verification.py`.

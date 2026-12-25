@@ -88,7 +88,7 @@ def words(material: str, kind: str, sentence: str, used: list[str] | None = None
     if kind == ADHESIVE:
         held = library_adhesive(material)
         items = [item for item in held.values if used is None or item.role in used]
-        labels = {"shear_modulus": "shear modulus", "shear_strength": "shear strength", "thickness": "bond line"}
+        labels = {"shear_modulus": "shear modulus", "shear_strength": "shear strength", "thickness": "bond line as tested"}
         name, source, conditions = held.name, held.citation, held.conditions
     else:
         held, row = library_material(material), find_dataset(material)
