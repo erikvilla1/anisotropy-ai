@@ -70,7 +70,8 @@ from anisotropy_engine.lamina import Lamina
 from anisotropy_engine.laminate import Ply, abd_matrices, ply_interfaces
 
 from .facet_damage import DISCOUNT, _reach, hashin_ratios
-from .facet_shell import FacetShell, FacetSolution, Glued, Laminate, Tie, solve_facet
+from .facet_shell import FacetShell, FacetSolution, Glued, Laminate, Tie
+from .facet_steps import SteppedShell
 from .mesh import KernelError
 
 TOOTH = (0.6, 0.6, 0.3, 0.3)  # each tooth of a mode's saw-tooth leaves it this share of its stiffness (fibre, fibre, matrix, matrix)
@@ -78,6 +79,8 @@ TOGETHER = (0.002, 0.002, 0.03, 0.03)  # a mode's teeth reached within this shar
 COLLAPSE = 10.0  # the part has given way once it is this many times softer under its loads than at the start
 GAVE_WAY = 0.8  # under loads, with fibres breaking, the part has given way once a step reaches its tooth below this share of its largest
 BELOW = 0.999  # a softening mode's later teeth are placed at this share of its onset's stress at most
+PATIENCE = 300  # under moves, with fibres breaking, the solves the curve is followed past its largest force without falling under `FELL`,
+# or as many as it took to reach it where that is more: the break has spread over many rows of elements and its force hangs there
 FELL = 0.5  # under moves, with fibres breaking and cracks running at a held move, it has given way once its force is below this share
 MOST_SOLVES = 4000
 
@@ -283,11 +286,11 @@ def soften_to_failure(shell: FacetShell, plies: Sequence[list[Ply]], energies: S
             angle[members, k] = np.radians(stack[k].angle_deg)
     out = Softening(first_factor=None, ultimate_factor=None, stopped="solves")
     laminates: dict[tuple[int, bytes], Laminate] = {}
+    stepped = SteppedShell(held, None if forces is None else np.asarray(forces), pressure, ties, glued, axes)
 
     def solve(d: np.ndarray) -> FacetSolution:
         out.solves += 1
-        return solve_facet(_sections(shell, plies, base, d, laminates), dict(held), None if forces is None else np.asarray(forces),
-                           pressure=pressure, ties=ties, glued=glued, axes=axes)
+        return stepped.solve(_sections(shell, plies, base, d, laminates))
 
     def compliance(solution: FacetSolution) -> float:
         from .facet_shell import facet_pressure_loads
@@ -322,6 +325,7 @@ def soften_to_failure(shell: FacetShell, plies: Sequence[list[Ply]], energies: S
     largest, peak = 0.0, None
     # under moves: the largest move reached, the largest force and the move it was at, and a crack of the last step still opening
     furthest, most, at_most, ran = 0.0, 0.0, 0.0, False
+    risen = 0  # the curve's points when the force was last its largest
     while out.solves < MOST_SOLVES:
         # a load path broken: the part is COLLAPSE times softer than at the start (under moves alone, once every crack started has
         # opened); what it carries after on the plies' residual stiffness is not a load it takes
@@ -385,6 +389,10 @@ def soften_to_failure(shell: FacetShell, plies: Sequence[list[Ply]], energies: S
                 most, at_most = pull, factor
                 out.at_ultimate = damage.copy()
             furthest = max(furthest, factor)
+            if pull >= most:
+                risen = len(out.curve)
+            elif (tooth[:, :, :2] > 0).any() and len(out.curve) - risen > max(PATIENCE, risen):
+                break  # `stopped` stays "solves": the largest force so far, said to be at least that
         if factor >= largest:
             largest = factor
             peak = (damage.copy(), onset.copy(), too_long.copy(), longest.copy())

@@ -238,6 +238,9 @@ def crack_band_answer(found: Softening, model: PartModel, stated: Setup, shell, 
                          "at_mm": _mm_point(centre[order[0]])}
                 if pulls is not None:
                     event.update(_at_point(pulls[0], int(began[order[0], k, m]), top))
+                    half = (members.size + 1) // 2  # where the mode had begun in half of the ply, a crack at one place no longer
+                    if rows.size >= half:
+                        event["half_the_ply"] = _at_point(pulls[0], int(began[order[half - 1], k, m]), top)
                 events.append(event)
     events.sort(key=(lambda e: (e["curve_point"], e["factor"])) if pulls is not None else (lambda e: e["factor"]))
     # an element longer than its ply can soften in fails at once, as a ply discount: that hangs on the mesh only where the failure
@@ -336,28 +339,32 @@ def _at_point(pull: dict, point: int, top: int | None) -> dict:
 
 
 def stages_of(events: list[dict], pull: dict, top: int | None) -> list[dict]:
-    """The pull's stages in the order they come: each mode of each ply angle where it first begins, and the largest force among
-    them, each with the first moved support's move and force there. What begins at the largest force is what ends its rise."""
-    stages, seen, placed = [], set(), top is None
+    """The pull's stages in the order they come: each mode of each ply angle where it first begins and, where that is later, where it
+    has begun over half of a ply (a crack begins at a peak of stress, a corner of a held end, at a force that falls as the mesh is
+    refined; the force at which it has spread is the one a test's curve bends at), and the largest force among them, each with the
+    first moved support's move and force there. What begins at the largest force is what ends its rise."""
+    found: dict[tuple, dict] = {}
     for event in events:
-        key = (event["angle_degrees"], event["mode"])
-        if key in seen:
-            continue
-        seen.add(key)
-        if not placed and event["when"] != "before":
-            stages.append({"what": "the largest force", "move_mm": pull["at_move_mm"], "force_n": pull["largest_force_n"],
-                           "when": "at"})
-            placed = True
-        stages.append({"what": f"{event['mode']} begins in the {event['angle_degrees']:g} degree plies", "move_mm": event["move_mm"],
-                       "force_n": event["force_n"], "when": event["when"]})
-    if not placed:
-        stages.append({"what": "the largest force", "move_mm": pull["at_move_mm"], "force_n": pull["largest_force_n"], "when": "at"})
-    return stages
+        for spread in (False, True):
+            at = event.get("half_the_ply") if spread else event
+            key = (event["angle_degrees"], event["mode"], spread)
+            if at is None or (key in found and found[key]["point"] <= at["curve_point"]):
+                continue
+            did = "has begun over half of" if spread else "begins in"
+            found[key] = {"point": at["curve_point"], "what": f"{event['mode']} {did} the {event['angle_degrees']:g} degree plies",
+                          "move_mm": at["move_mm"], "force_n": at["force_n"], "when": at["when"]}
+    listed = [stage for key, stage in found.items() if not key[2] or stage["point"] != found[(*key[:2], False)]["point"]]
+    if top is not None:
+        listed.append({"point": top + 1, "what": "the largest force", "move_mm": pull["at_move_mm"], "force_n": pull["largest_force_n"],
+                       "when": "at"})
+    listed.sort(key=lambda stage: (stage["point"], stage["what"] != "the largest force"))
+    return [{key: value for key, value in stage.items() if key != "point"} for stage in listed]
 
 
 PULLED_STOPPED_WORDS = {
     "traced": "every crack that began has opened and the part is in two: its curve was followed to the end",
-    "solves": "it stopped after its most solves before the force had fallen, so the largest force is at least this",
+    "solves": ("it was followed for as many steps again past its largest force, or for the most steps allowed, and the force had not "
+               "fallen away: the break has spread, so the largest force is at least this"),
     "free to move": "the part came free to move: its softened plies left nothing holding it",
     "every ply failed": "every ply had failed",
 }
@@ -378,6 +385,10 @@ def pulled_words(found: dict, settled: bool, needed: float | None, coarse: bool,
     if head:
         said += (f"The plies begin to soften where an element's middle reaches a mode, first at {_figures(head['move_mm'])} mm, by "
                  f"{head['mode']} in ply {head['ply']} ({head['angle_degrees']:g} degrees) of {', '.join(head['walls'])}. ")
+    spread = next((stage for stage in found["stages"] if "has begun over half of" in stage["what"]), None)
+    if spread:
+        said += (f"{spread['what'][0].upper()}{spread['what'][1:]} at {_figures(spread['move_mm'])} mm, {_figures(spread['force_n'])} N: "
+                 "what begins at one point begins at a lower force on a finer mesh, and this is where it has spread. ")
     said += f"The force is largest at {_figures(pull['largest_force_n'])} N, at a move of {_figures(pull['at_move_mm'])} mm"
     ends = [stage["what"] for stage in found["stages"] if stage["when"] == "at" and stage["what"] != "the largest force"]
     if ends:

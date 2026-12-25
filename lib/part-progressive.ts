@@ -67,6 +67,8 @@ export type ProgressiveWords = {
   unsettled: string | null;
   curve: { move_mm: number; force_n: number }[];
   stages: PullStage[];
+  /** Where that first failure has spread over half of a ply, with its force and move, where it began at one point before. */
+  spread: string | null;
   plies: PullPly[];
   meshes: PullMesh[];
   /** the order the plies fail in: "matrix tension in the 90° plies, then …" */
@@ -134,14 +136,14 @@ export function progressiveWords(result: Followed, units: ShownIn = null): Progr
     const f = found.first_failure_factor, u = found.ultimate_factor;
     return { ...base, pulled: false, largest: u === null ? "not reached within the solves" : `${shown(u, 4)} of the loads stated`,
       value: u === null ? "–" : shown(u, 4), beside: "of the loads stated",
-      first: f === null ? null : `${shown(f, 4)} of the loads stated`, stiffness: null, support: null, curve: [], stages: [], meshes: [] };
+      first: f === null ? null : `${shown(f, 4)} of the loads stated`, spread: null, stiffness: null, support: null, curve: [], stages: [], meshes: [] };
   }
   const at = (p: { move_mm: number; force_n: number }) => `${forceShown(p.force_n, units)} at a move of ${moveShown(p.move_mm, units)}`;
   return {
     ...base, pulled: true, support: pulled.support,
     largest: at({ move_mm: pulled.at_move_mm, force_n: pulled.largest_force_n }),
     value: forceShown(pulled.largest_force_n, units), beside: `at a move of ${moveShown(pulled.at_move_mm, units)}`,
-    first: pulled.first_failure ? at(pulled.first_failure) : null,
+    first: pulled.first_failure ? at(pulled.first_failure) : null, spread: spreadOf(found.stages, at),
     stiffness: pulled.start_stiffness_n_per_mm === null ? null : stiffnessShown(pulled.start_stiffness_n_per_mm, units),
     curve: pulled.curve,
     stages: (found.stages ?? []).map((s, k) => ({ what: capital(s.what), move: moveShown(s.move_mm, units), force: forceShown(s.force_n, units),
@@ -150,6 +152,14 @@ export function progressiveWords(result: Followed, units: ShownIn = null): Progr
       largest: forceShown(m.largest_force_n, units), at: moveShown(m.at_move_mm, units) })),
   };
 }
+
+/** Where the first ply failure has spread: the first stage at which a mode has begun over half of a ply, with its force and its move. The
+ * first ply failure is at one point, the worst, which a finer mesh finds sooner; this is the force a test's curve bends at (ADR-0205
+ * amendment 6). Null where the failure begins over the whole ply at once, or never spreads. */
+const spreadOf = (stages: PartProgressive["stages"], at: (p: { move_mm: number; force_n: number }) => string): string | null => {
+  const spread = (stages ?? []).find((s) => s.what.includes("has begun over half of"));
+  return spread ? `${spread.what} at ${at(spread)}` : null;
+};
 
 /** What following a part to failure rests on and leaves out, by its law, said under its answer (the planner's `PROGRESSIVE_BASIS`). */
 export const PROGRESSIVE_NOTES: Record<string, string> = {
@@ -222,15 +232,16 @@ export function progressiveAnswer(p: ProgressiveWords, question: string): { head
   const q = question.toLowerCase();
   const largest = `${p.pulled ? `Largest force on ${p.support}` : "The part carries at most"} ${p.largest}${p.settled ? "" : p.pulled ? ", on this mesh: not settled" : ": not settled"}`;
   const first = p.first ? `First ply failure: ${p.first}` : "No ply fails within what was stated";
+  const spread = p.first && p.spread ? `That is at the worst point of a ply. ${capital(p.spread)}` : null;
   const stiffness = p.stiffness ? `The part starts at a stiffness of ${p.stiffness}` : null;
   const order = p.order ? `Order of failure: ${p.order}` : null;
   const curve = p.pulled ? `The curve of ${p.support}'s force against its move, its stages and each ply's failures are in the details.` : null;
   const stages = p.stages.map((s) => `${s.what}: ${s.force} at a move of ${s.move}${s.when && !s.peak ? `, ${s.when}` : ""}.`);
   const rest = (...lead: (string | null)[]) => [...lead.flatMap((l) => (l ? [`${l}.`] : [])), ...(p.unsettled ? [p.unsettled] : []), ...(curve ? [curve] : [])];
-  if (stiffness && (ASKS_PULL_STIFFNESS.test(q) || HOW_STIFF.test(q)) && !ASKS_BENDING.test(q)) return { heading: stiffness, more: rest(largest, first), note: p.note };
+  if (stiffness && (ASKS_PULL_STIFFNESS.test(q) || HOW_STIFF.test(q)) && !ASKS_BENDING.test(q)) return { heading: stiffness, more: rest(largest, first, spread), note: p.note };
   if (order && ASKS_ORDER.test(q)) return { heading: order, more: [...stages, ...rest(largest)], note: p.note };
-  if (p.first && (ASKS_FIRST.test(q) || ASKS_FIRST_PLAINLY.test(q)) && !/\b(?:ultimate|peak|largest|maximum)\b/.test(q)) return { heading: first, more: rest(largest, stiffness, order), note: p.note };
-  return { heading: largest, more: rest(first, stiffness, order), note: p.note };
+  if (p.first && (ASKS_FIRST.test(q) || ASKS_FIRST_PLAINLY.test(q)) && !/\b(?:ultimate|peak|largest|maximum)\b/.test(q)) return { heading: first, more: rest(spread, largest, stiffness, order), note: p.note };
+  return { heading: largest, more: rest(first, spread, stiffness, order), note: p.note };
 }
 
 /** The same answer as the workspace chat says it of an imported model (ADR-0105 amendment 2): spoken of as a model, under a title short

@@ -3049,6 +3049,44 @@
    "source": "made up for ADR-0191 amendment 21: a part to draw, hold and load, said with no part yet, is worked on the one model, not sent to the coupon page"
   },
   {
+   "ask": "Pull a glass/epoxy coupon 180 mm by 25 mm, [0/45/90/-45]s of 0.15 mm plies: one end clamped, the other clamped in a grip that moves 4 mm. Follow the damage progressively to the peak load.",
+   "kind": "value",
+   "style": "plain",
+   "page": "workspace",
+   "route": "stages",
+   "live": {
+    "judge": "A specimen followed past its first ply failure, which the coupon page does not do: CAD first and alone states the strip's sizes, then Layup and FEA together carry the layup, the clamped end, the moved grip and the damage followed to the peak load; it never opens the coupon page",
+    "stages": {
+     "state": "staged",
+     "list": [
+      {
+       "agents": [
+        "cad"
+       ],
+       "from_result": false,
+       "carries": [
+        "180 mm by 25 mm"
+       ]
+      },
+      {
+       "agents": [
+        "layup",
+        "fea"
+       ],
+       "from_result": false,
+       "carries": [
+        "[0/45/90/-45]s of 0.15 mm plies",
+        "one end clamped",
+        "a grip that moves 4 mm",
+        "Follow the damage progressively to the peak load"
+       ]
+      }
+     ]
+    }
+   },
+   "source": "made up for ADR-0191 amendment 35: a coupon followed past its first ply failure is worked as a part, not sent to the coupon page"
+  },
+  {
    "ask": "A 400 x 300 mm panel of [0/45/-45/90]s carbon/epoxy, simply supported on all four edges under 5 kPa: centre deflection?",
    "kind": "value",
    "style": "terse",

@@ -189,7 +189,8 @@ test("a file that states damage and a moved boundary is followed to failure: the
   await answer.getByRole("button", { name: /details/i }).click();
   const stages = page.getByTestId("part-pull-stages");
   await expect(stages).toBeVisible();
-  await expect(stages.locator("tbody tr")).toHaveCount(5);
+  await expect(stages.locator("tbody tr")).toHaveCount(8); // where a crack first begins, and where it has spread over half of its ply (ADR-0205 amendment 6)
+  await expect(stages.locator("tbody tr").nth(1)).toContainText("Matrix tension has begun over half of the 90 degree plies");
   await expect(page.getByTestId("part-pull-stiffness")).toContainText("The model starts at a stiffness of 12,980 N/mm.");
   await expect(page.getByTestId("part-pull-plies").locator("li")).toHaveCount(8);
   await expect(page.getByTestId("part-pull-meshes")).toHaveCount(0); // one mesh, the file's: no study to show

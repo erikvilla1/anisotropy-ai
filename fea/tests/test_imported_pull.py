@@ -148,8 +148,12 @@ def test_the_committed_file_is_followed_to_failure_and_says_what_its_one_mesh_ca
     assert reaction["set"] == "the moved region" and reaction["dof"] == 1
     assert pull["start_stiffness_n_per_mm"] * pull["stated_move_mm"] == pytest.approx(abs(reaction["value"]), rel=1e-3)
     order = [stage["what"] for stage in said["stages"]]
-    assert order[:5] == ["matrix tension begins in the 90 degree plies", "matrix tension begins in the 45 degree plies",
+    begins = [what for what in order if "has begun over half of" not in what]
+    assert begins[:5] == ["matrix tension begins in the 90 degree plies", "matrix tension begins in the 45 degree plies",
                          "matrix tension begins in the -45 degree plies", "the largest force", "fibre tension begins in the 0 degree plies"]
+    # a crack that begins at a grip's corner has spread over its ply before the next plies' has, at a larger force (ADR-0205 amendment 6)
+    assert order.index("matrix tension begins in the 90 degree plies") < order.index("matrix tension has begun over half of the 90 degree plies") \
+        < order.index("matrix tension has begun over half of the 45 degree plies") < order.index("the largest force")
     assert 0.5 < pull["at_move_mm"] < pull["stated_move_mm"] and pull["first_failure"]["force_n"] < pull["largest_force_n"]
     # the plies are numbered as the file lists them, bottom first: [45/0/-45/90]s has its 90s at 4 and 5
     assert {e["ply"] for e in said["events"] if e["angle_degrees"] == 90.0} == {4, 5}
