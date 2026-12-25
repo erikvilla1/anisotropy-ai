@@ -7,6 +7,7 @@ import { askedLevel, levelWords, multipleOf, namesLevel, quantitiesIn, type Aske
 import type { CardVerdict } from "./wing";
 import { shown, WING_MATERIALS } from "./wing";
 import { marginRgb } from "./wing-model";
+import { marginWords } from "./result-failure";
 import { customerText } from "./studio-copy";
 import { askedStress, inPlies, pliesWords, stressWords, type AskedStress } from "./asked-stress";
 import { PART_STRESS_KEYS } from "./studio-api";
@@ -742,11 +743,6 @@ export function safetyAsked(question: string): { factor: number; stated: boolean
   return least && /ratio|strength|safety|reserve/.test(q) && Number(least[1]) > 0 ? { factor: Number(least[1]), stated: false } : null;
 }
 
-/** The margin of safety of a strength ratio at a factor of safety, ratio / factor - 1, in words. */
-export function marginWords(ratio: number, factor: number, criterion: string): string {
-  const margin = ratio / factor - 1;
-  return `Margin of safety at a factor of safety of ${shown(factor, 3)}: ${shown(ratio, 3)} / ${shown(factor, 3)} - 1 = ${shown(margin, 3)}, by ${criterion}${margin < 0 ? ": negative, so a ply fails at the loads stated times that factor" : ""}.`;
-}
 /** A criterion named in a question, by the result's own ids. */
 function criterionAsked(q: string): string | null {
   if (/\btsai[\s-]*wu\b/.test(q)) return "tsai_wu";

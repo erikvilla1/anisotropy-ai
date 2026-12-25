@@ -13,7 +13,7 @@
   "applied_unit": "mm",
   "applied_direction": "along the coupon",
   "reaction": 4574.0,
-  "sense": "in tension",
+  "reaction_sense": "in tension",
   "reaction_set": "the top grip",
   "max_displacement": 0.8,
   "max_displacement_node": "25",

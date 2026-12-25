@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Check, Circle, CircleAlert, LoaderCircle, Minus, X } from "lucide-react";
 import { answerResult, readPlace, readResultRequest, reportPlanStep, type Plan, type StepState } from "@/lib/studio-api";
 import { asksPlace, placeAsked, placeShown, placeStepAnswer } from "@/lib/place-answer";
+import { failureStepAnswer } from "@/lib/result-failure";
 import { asksTrust, trustAnswer, trustOf } from "@/lib/trust-answer";
 import { resultOffer } from "@/lib/result-question";
 import { answersDue, planCase, planCount, planDrawing, planPastJobs, stepsToReport, stepViews, type StepView } from "@/lib/plan-steps";
@@ -118,6 +119,9 @@ export function PlanCard({ flow, onFlow, onApprove, onEdit, onPlanAgain, onUsual
         given({ state: "done", heading: said.title, more: said.lines, note: null });
         continue;
       }
+      // the first ply to fail and nothing more: the package's own first-ply failure as the chat gives it, with no model (amendment 17)
+      const first = failureStepAnswer(question, results, printed);
+      if (first) { given(first); continue; }
       // no answer in words: the run's own reading of the question where it asks for the reaction, a displacement or the modulus, else
       // the verdict beside its number as before (ADR-0144 amendment 16)
       const fallback = () => plannedAnswer(question, results, printed);
