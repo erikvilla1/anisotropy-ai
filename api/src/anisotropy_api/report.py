@@ -625,7 +625,7 @@ def coupon_record(kind: str, setup: dict[str, Any], facts: dict[str, Any], *, re
 
     # the results
     followed = bool(facts.get("followed"))
-    value("reaction", "results", f"Reaction at {facts.get('reaction_set', 'the grip')}, {facts.get('sense', '')}".rstrip(", "), "reaction", force,
+    value("reaction", "results", f"Reaction at {facts.get('reaction_set', 'the grip')}, {facts.get('reaction_sense') or facts.get('sense', '')}".rstrip(", "), "reaction", force,
           key=True)
     value("max_displacement", "results", "Largest displacement", "max_displacement", length, key=True)
     earliest = facts.get("earliest")

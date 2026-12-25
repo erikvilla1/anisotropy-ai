@@ -107,7 +107,8 @@ def fact_sheet(summary: dict[str, Any], coupon: dict[str, Any], units: str, labe
         "units": units, "length_unit": labels["length"], "force_unit": labels["force"], "stress_unit": labels["stress"],
         "control": summary["applied"]["control"], "applied": printed(abs(float(summary["applied"]["value"]))), "applied_unit": summary["applied"]["unit"],
         "applied_direction": summary["applied"].get("direction", "along the coupon"),
-        "reaction": printed(abs(float(summary["reaction"]["value"]))), "sense": summary["reaction"]["sense"], "reaction_set": summary["reaction"].get("set", "the top grip"),
+        # which way the supports or the grip push back: named for the reaction, so no reader takes it for the load's own way (ADR-0099 am. 17)
+        "reaction": printed(abs(float(summary["reaction"]["value"]))), "reaction_sense": summary["reaction"]["sense"], "reaction_set": summary["reaction"].get("set", "the top grip"),
         "max_displacement": printed(float(summary["max_displacement"]["value"])), "max_displacement_node": summary["max_displacement"]["label"].rsplit(".", 1)[-1],
         "max_displacement_x": printed(float(summary["max_displacement"]["xy"][0])), "max_displacement_y": printed(float(summary["max_displacement"]["xy"][1])),
         "max_displacement_axis": summary["max_displacement"].get("axis", "y"),
@@ -299,7 +300,7 @@ def result_sentences(facts: dict[str, Any]) -> list[str]:
     named = ", ".join(word for word in (test[:1].upper() + test[1:], facts["layup"]) if word)
     context = [f"{named + ', under' if named else 'Under'} a {facts['control']} of {number(facts['applied'])} {facts['applied_unit']} "
                f"{facts['applied_direction']}: {facts['reaction_set']} {'carry' if facts['reaction_set'] == 'the supports' else 'carries'} "
-               f"{number(facts['reaction'])} {facts['force_unit']}, {facts['sense']}.",
+               f"{number(facts['reaction'])} {facts['force_unit']}, {facts['reaction_sense']}.",
                f"The largest displacement is {number(facts['max_displacement'])} {facts['length_unit']} at node {facts['max_displacement_node']} "
                f"({number(facts['max_displacement_x'])}, {number(facts['max_displacement_y'])} {facts['length_unit']}), mostly "
                f"{AXIS_WORDS.get(facts['max_displacement_axis'], facts['max_displacement_axis'])}.",

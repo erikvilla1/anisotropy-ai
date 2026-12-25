@@ -17,6 +17,7 @@ import { planCount } from "../lib/plan-steps";
 import { readsAsPlate } from "../lib/reading";
 import { resultOffer } from "../lib/result-question";
 import { factsOf, readAt, whyLines } from "../lib/result-why";
+import { failureStepAnswer } from "../lib/result-failure";
 import { plannedAnswer } from "../lib/studio-answer";
 import { type Fields, MAX_MESSAGE, type PartMap, type PartSolve, type PlaceReading, type Plan, type ResultAnswer, type ResultRequest } from "../lib/studio-api";
 import { printed } from "../lib/studio-colors";
@@ -83,16 +84,18 @@ function carried(ask: Extract<Ask, { kind: "plan" }>) {
   };
 }
 
-/** A confirmed plate's answer step given as its card gives it (`plan-card.tsx`; ADR-0212 amendment 11): the trust answer, a value at a
- * place, an answer in words from the run's fact sheet, or the verdict beside its number. What the card asks the API for on the way is
- * asked back (`needs`: the reading of a place in words, the value at it, the answer in words) and given here on the next ask, null
- * where the API could not. */
+/** A confirmed plate's answer step given as its card gives it (`plan-card.tsx`; ADR-0212 amendment 11): the trust answer, the first ply
+ * to fail (ADR-0099 amendment 17), a value at a place, an answer in words from the run's fact sheet, or the verdict beside its number.
+ * What the card asks the API for on the way is asked back (`needs`: the reading of a place in words, the value at it, the answer in
+ * words) and given here on the next ask, null where the API could not. */
 function plateAnswer(ask: Extract<Ask, { kind: "plate answer" }>): { answer: PlanAnswer } | { needs: "request" | "at" | "words"; with: unknown } {
   const { fields, question, result, read } = ask;
   if (asksTrust(question)) {
     const said = trustAnswer(trustOf(fields, result, false, readQa({ result }, fields).checks.find((c) => c.id === "mesh") ?? null, printed), printed, question);
     return { answer: { state: "done", heading: said.title, more: said.lines, note: null } };
   }
+  const first = failureStepAnswer(question, fields, printed);
+  if (first) return { answer: first };
   const facts = factsOf(ask.explanation);
   const inWords = (): ReturnType<typeof plateAnswer> => {
     if (facts && ask.words === undefined) return { needs: "words", with: facts };

@@ -10,7 +10,7 @@ import sys
 
 import pytest
 
-from anisotropy_fea import paths, places
+from anisotropy_fea import explain, paths, places
 
 SOLVED = json.loads((paths.ROOT / "tests" / "fixtures" / "planner" / "reading-solved.json").read_text(encoding="utf-8"))
 
@@ -65,3 +65,14 @@ def test_an_edge_free_to_slide_along_itself_moves_a_thick_plate_and_hardly_a_thi
         return answers("sine", folders[1], ply_thickness=ply, supports=free, regions=corners)[0] / answers("sine", folders[0], ply_thickness=ply)[0] - 1
 
     assert 0 < moved(100) < 0.005 and moved(10) > 0.015
+
+
+@pytest.mark.parametrize("value, load, back", [(-0.2, "along z, down onto the plate", "pushing the plate up"), (0.2, "along z, up", "holding the plate down")])
+def test_the_fact_sheet_says_which_way_the_load_runs_apart_from_the_way_the_supports_push(value, load, back, tmp_path):
+    """ADR-0099 amendment 17: an answer read the supports' push as the load's, since the sheet gave the load no way of its own."""
+    [stated] = SOLVED["cantilever"]["values"]["loads"]
+    answers("cantilever", tmp_path, loads=[{**stated, "total": value}])
+    fields = json.loads((tmp_path / "fields.json").read_text(encoding="utf-8"))
+    facts = explain.fact_sheet(fields["summary"], fields["coupon"], fields["units"], fields["labels"])
+    assert (facts["applied_direction"], facts["reaction_sense"], facts["reaction_set"]) == (load, back, "the supports") and "sense" not in facts
+    assert f"{load}: the supports carry" in " ".join(explain.result_sentences(facts))

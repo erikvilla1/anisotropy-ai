@@ -45786,7 +45786,7 @@
    "value": -0.01,
    "unit": "MPa",
    "dof": 3,
-   "direction": "on the whole plate, along its normal",
+   "direction": "on the whole plate, lifting it (along +z)",
    "total_force": 100.00000000000001
   },
   "max_ply": {
