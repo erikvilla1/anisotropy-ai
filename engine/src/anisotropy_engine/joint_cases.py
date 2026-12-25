@@ -128,6 +128,24 @@ def _over_range(tables: list[dict | None], data: dict, against: dict) -> dict:
     return {"path": path, "name": name, "unit": "" if kind == "strain" else UNIT_SYSTEMS[units][kind][1], "wide": wide, "rows": rows}
 
 
+def _unchanged(data: dict, table: dict, path: str) -> bool:
+    """Whether a value stated for a case is the joint's own: one said again beside those that differ, as every step's is where one step is added."""
+    found = stated_path(path)
+    if found is None or found[0] not in ("adherends", "steps", "adhesives"):
+        return False
+    name, index, key = found
+    if index is None:
+        return len(data[name]) == len(table[name])
+    key = key.replace("half_", "").replace("_plies", "_thickness")
+    rows = [list(each[name]) if name != "adherends" else [each[name].get(index) or {}] for each in (data, table)]
+    if index != "all" and name != "adherends":
+        rows = [each[index - 1:index] for each in rows]
+    values = [{row.get(key) for row in each} for each in rows]
+    if index == "all":  # one value for every step, however many each of the two has
+        return len(values[0]) == 1 and values[0] == values[1] and None not in values[0]
+    return bool(rows[0]) and None not in values[0] and values[0] == values[1]
+
+
 def joint_cases(data: dict, cases: list[dict], against: dict | None = None) -> dict:
     """A joint's cases worked side by side, each {"name" (optional), "stated" (`describe_joint`'s entries, none for the joint itself)}, in the joint's own
     units; see the module's own words. One case alone is set beside the joint itself; the joint itself alone is worked over a range."""
@@ -154,7 +172,11 @@ def joint_cases(data: dict, cases: list[dict], against: dict | None = None) -> d
                 raise ValueError("The joints set side by side hold the same adhesives")
             # a thickness counted in plies is said with their number, so the ply's own thickness beside it is no difference of its own
             counted = {str(entry.get("path")).split(".")[-1].removesuffix("_plies") for entry in stated if str(entry.get("path")).endswith("_plies")}
-            differs = [entry for entry in stated if entry.get("path") not in {f"adherends.{side}.ply_thickness" for side in counted}]
+            differs = [entry for entry in stated if entry.get("path") not in {f"adherends.{side}.ply_thickness" for side in counted} and not _unchanged(data, table, entry["path"])]
+            if len(table["steps"]) == 1 < len(data["steps"]):  # what the one step is, also where only their number is stated
+                said = {str(entry.get("path")).split(".")[-1].replace("half_", "").replace("_plies", "_thickness") for entry in stated if str(entry.get("path")).startswith("steps.")}
+                differs += [{"path": f"steps.1.{key}", "value": value, "unit": None} for key, value in table["steps"][0].items()
+                            if key in ("length", "load_in_thickness", "load_out_thickness") and key not in said and not _unchanged(data, table, f"steps.all.{key}")]
             row |= {"differs": described_words(table, differs) if differs else [], "joint": table, "length": own["length"], "steps": len(table["steps"]),
                     "adhesives": [_worked(own, answer, held) for answer, held in zip(own["adhesives"], _held(table, own), strict=True)]}
         except (ValueError, ArithmeticError) as error:

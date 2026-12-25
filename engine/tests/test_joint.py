@@ -256,6 +256,30 @@ def test_a_count_cuts_or_adds_rows_and_every_step_takes_a_value_stated_for_all()
     assert len(four["steps"]) == 4 and four["steps"][:3] == held["steps"]
 
 
+def test_a_step_added_keeps_the_thickness_an_adherend_has_in_every_step():
+    """ADR-0238 amendment 3: the skin under a patch that gets a step more; what varies from step to step, or is not said of either adherend, is asked for."""
+    skin = joint(steps=[{"length": 15, "load_in_thickness": 2, "load_out_thickness": 0.4}, {"length": 40, "load_in_thickness": 2, "load_out_thickness": 0.8}])
+    added = describe_joint(skin, [said("steps.3.length", 40), said("steps.3.load_out_thickness", 1.2)])
+    assert added["steps"][:2] == skin["steps"] and added["steps"][2] == {"length": 40, "load_in_thickness": 2, "load_out_thickness": 1.2}
+    split = describe_joint(joint(steps=skin["steps"][:1]), [said("steps.count", 2), said("steps.2.length", 9), said("steps.2.load_in_thickness", 1)])
+    assert split["steps"][1] == {"length": 9, "load_in_thickness": 1, "load_out_thickness": 0.4}
+    own = joint(steps=[skin["steps"][0], {**skin["steps"][1], "load_in_modulus": 40000}])
+    for held, stated, missing in ((skin, [said("steps.3.length", 40)], "load_in_thickness, load_out_thickness"), (skin, [said("steps.3.length", 40), said("steps.3.load_in_thickness", 2)], "load_out_thickness"),
+                                  (skin, [said("steps.3.load_out_thickness", 1.2)], "length"), (own, [said("steps.3.length", 40), said("steps.3.load_out_thickness", 1.2)], "load_in_thickness")):
+        with pytest.raises(ValueError, match=f"Step 3 is missing: {missing}$"):
+            describe_joint(held, stated)
+    with pytest.raises(ValueError, match="Step 2 is missing: load_in_thickness"):  # a joint of its own keeps nothing of a step it states first
+        describe_joint(None, [said("adherends.load_in.modulus", 70000), said("adherends.load_out.modulus", 70000), said("adhesives.1.shear_modulus", 800), said("adhesives.1.thickness", 0.2),
+                              said("steps.1.length", 15), said("steps.1.load_in_thickness", 2), said("steps.1.load_out_thickness", 1), said("steps.2.length", 15), said("steps.2.load_out_thickness", 2)], True)
+
+
+def test_steps_cut_to_one_are_the_joint_with_no_steps_as_long_and_as_thick_as_it_is_in_all():
+    held = joint(steps=[{"length": 10, "load_in_thickness": 3, "load_out_thickness": 0.5}, {"length": 12, "load_in_thickness": 2, "load_out_thickness": 1}, {"length": 20, "load_in_thickness": 1, "load_out_thickness": 1.5}])
+    assert describe_joint(held, [said("steps.count", 1)])["steps"] == [{"length": 42, "load_in_thickness": 3, "load_out_thickness": 1.5}]
+    assert describe_joint(held, [said("steps.count", 1), said("steps.1.length", 30), said("steps.all.load_out_thickness", 2)])["steps"] == [{"length": 30, "load_in_thickness": 3, "load_out_thickness": 2}]
+    assert describe_joint(held, [said("steps.count", 2)])["steps"] == held["steps"][:2], "cut to more than one, the first ones are kept"
+
+
 def test_a_row_stated_whole_replaces_the_row_and_a_value_alone_changes_it():
     held = joint(steps=[{"length": 10, "load_in_thickness": 3.0, "load_out_thickness": 0.5, "load_in_modulus": 40000}])
     whole_row = describe_joint(held, [said("steps.1.length", 8), said("steps.1.load_in_thickness", 2), said("steps.1.load_out_thickness", 1)])
