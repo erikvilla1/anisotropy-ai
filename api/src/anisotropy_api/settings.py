@@ -49,6 +49,10 @@ JOBS_PER_DAY_VARIABLE = "ANISOTROPY_JOBS_PER_USER_PER_DAY"
 # requests have called the model that many times since midnight UTC, counted in the model_calls table (ADR-0120), is answered by the
 # page's own patterns and the template until midnight; off unless set. The hosted tier sets it in wrangler.jsonc.
 MODEL_CALLS_PER_DAY_VARIABLE = "ANISOTROPY_MODEL_CALLS_PER_USER_PER_DAY"
+# What our own checks on the hosted site may spend on the model a calendar month (ADR-0138 amendment 7): their requests carry a service
+# token and no email, so the day's cap above does not count them. Past it they are answered as by a site with no model, and no customer
+# is touched. Off unless set; the hosted tier sets it in wrangler.jsonc.
+CHECKS_MODEL_USD_VARIABLE = "ANISOTROPY_CHECKS_MODEL_USD_PER_MONTH"
 # The day's planned requests per person (ADR-0144): a signed-in person who has asked the planner that many times since midnight UTC,
 # counted in the agent_plans table, is answered `capped` with no call to the model until midnight. A request with no email (a service
 # token) is not counted. 30 unless set.
@@ -177,6 +181,7 @@ class Settings:
     storage: StorageSettings = StorageSettings(None, None, None, None)
     jobs_per_user_per_day: int | None = None  # None: no per-user limit, as locally
     model_calls_per_user_per_day: int | None = None  # None: no daily cap on calls to the model, as locally (ADR-0139)
+    checks_model_usd_per_month: Decimal | None = None  # what our own checks on the site may spend on the model a month (ADR-0138 am. 7); None: no limit
     agent_requests_per_user_per_day: int = AGENT_REQUESTS_PER_DAY_DEFAULT  # planned requests per person per day (ADR-0144)
     job_role: str | None = None  # None: jobs run in this process; "queue" or "solver" with the job queue (ADR-0056 amendment 3)
     live_workers: int = LIVE_WORKERS_DEFAULT  # warm live-solve workers (ADR-0086); 0: a fresh process per live solve
@@ -221,6 +226,7 @@ def load_settings(environ: Mapping[str, str] | None = None) -> Settings:
                     allowed_origins=allowed_origins(environ), storage=storage_settings(environ),
                     jobs_per_user_per_day=jobs_per_user_per_day(environ, records_on=switch == "on"),
                     model_calls_per_user_per_day=model_calls_per_user_per_day(environ, records_on=switch == "on"),
+                    checks_model_usd_per_month=checks_model_usd_per_month(environ, records_on=switch == "on"),
                     agent_requests_per_user_per_day=agent_requests_per_user_per_day(environ, records_on=switch == "on"),
                     job_role=job_role(environ, records_on=switch == "on", storage_on=storage_settings(environ).on),
                     live_workers=live_workers(environ), all_tests=all_tests(environ), reuse_solves=reuse_solves(environ),
@@ -428,6 +434,21 @@ def model_calls_per_user_per_day(environ: Mapping[str, str], *, records_on: bool
         raise RuntimeError(f"{MODEL_CALLS_PER_DAY_VARIABLE} counts a person's calls to the model in the model_calls table, which needs run "
                            f"records on; unset it, or set {RECORDING_VARIABLE}=on with {DATABASE_VARIABLE}")
     return int(raw)
+
+
+def checks_model_usd_per_month(environ: Mapping[str, str], *, records_on: bool) -> Decimal | None:
+    """The most our own checks may spend on the model in a calendar month (UTC), in US dollars, or None when unset: the requests with no
+    signed-in email behind Cloudflare Access, a service token's (ADR-0138 amendment 7). Zero keeps them off the model. It adds up the
+    model_calls table, so set with run records off it is refused rather than ignored (ADR-0003)."""
+    raw = environ.get(CHECKS_MODEL_USD_VARIABLE, "").strip()
+    if not raw:
+        return None
+    if not re.fullmatch(r"\d{1,4}(\.\d{1,2})?", raw):
+        raise RuntimeError(f"{CHECKS_MODEL_USD_VARIABLE} must be US dollars a month from 0 to 9999.99, not {raw!r}; unset it for no limit")
+    if not records_on:
+        raise RuntimeError(f"{CHECKS_MODEL_USD_VARIABLE} adds up the calls to the model in the model_calls table, which needs run records on; "
+                           f"unset it, or set {RECORDING_VARIABLE}=on with {DATABASE_VARIABLE}")
+    return Decimal(raw)
 
 
 def agent_requests_per_user_per_day(environ: Mapping[str, str], *, records_on: bool) -> int:

@@ -30,6 +30,7 @@ from __future__ import annotations
 
 import contextlib
 import contextvars
+import difflib
 import json
 import re
 from collections.abc import Callable, Iterator
@@ -823,7 +824,7 @@ def asked_back_reason(question: str, sentence: str, shown: Shown = NONE_SHOWN) -
     decided = verdict_stated(question) or (APPROVAL.search(question).group(0) if APPROVAL.search(question) else None)
     if decided:
         return f"the question back decides (“{decided}”): it only asks which one is meant"
-    if asks_a_result(question):
+    if asks_a_result(question) or hands_back(question, sentence):
         return RESULT_ASKED_BACK
     if asks_of_commas(question, sentence):
         return COMMAS_ASKED_BACK
@@ -855,6 +856,8 @@ _RESULT_ASKED = re.compile(
     r"|what\s+(?:is|are|will\s+be)\s+the\s+(?:(?:maximum|max|peak|largest|highest|resulting|centre|center|tip)\s+)*"
     r"(?:deflection|displacement|stress|strain|margin|failure\s+load|buckling\s+load)\b"
     r"(?!\s+(?:limit|allowable|allowed|criteri\w+|target|required|you\b|to\s+(?:use|apply|check|judge)))"
+    r"|how\s+much\s+(?:\w+\s+){0,2}(?:load|force|pressure|pull)\b[^?]*\b(?:before|until|till|when)\b[^?]*"
+    r"\b(?:fail|break|buckle|crack|rupture|snap|collapse)s?\b"
     r")", re.IGNORECASE)
 RESULT_ASKED_BACK = ("the question back asks the engineer for a result, which the work is to find: it asks only for what the sentence "
                      "leaves out, and otherwise the steps are planned")
@@ -863,6 +866,26 @@ RESULT_ASKED_BACK = ("the question back asks the engineer for a result, which th
 def asks_a_result(question: str) -> bool:
     """Whether a question asked back asks for a result of the analysis and not for something the sentence left out."""
     return _RESULT_ASKED.search(question) is not None
+
+
+# The engineer's own question handed back to them, whatever it asks ("How much load does this strip carry?" answered with "How much load
+# does the strip carry?"): the words that only point are left out, and the rest are the same words in the same order but for a few
+# (ADR-0139 amendment 13). A question of three words or fewer ("Which edge?") shows nothing.
+_POINTING = frozenset("a an the this that these those it its my our your and so then please".split())
+_ASKED = re.compile(r"[^.?!;:\n]+(?:[.](?=\d)[^.?!;:\n]*)*\?")
+SAME_QUESTION = 0.85  # the share of the words two questions hold alike, in order, at which they are one question
+MIN_ASKED_WORDS = 4
+
+
+def _asked_words(question: str) -> list[str]:
+    return [word for word in re.findall(r"\w+(?:[.]\d+)?", question.lower()) if word not in _POINTING]
+
+
+def hands_back(question: str, sentence: str) -> bool:
+    """Whether a question asked back is one the sentence itself asks, in the same words."""
+    words = _asked_words(question)
+    return len(words) >= MIN_ASKED_WORDS and any(
+        difflib.SequenceMatcher(None, words, _asked_words(asked), autojunk=False).ratio() >= SAME_QUESTION for asked in _ASKED.findall(sentence))
 
 
 def _change(tool: str, args: dict[str, Any]) -> dict[str, Any]:

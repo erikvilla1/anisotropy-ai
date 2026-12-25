@@ -15,7 +15,7 @@ import pytest
 from sqlalchemy import text
 
 from anisotropy_api import main as main_module
-from anisotropy_api import orchestrator, setup_tools, specialists, tool_list, trace_spans
+from anisotropy_api import orchestrator, part_planner, setup_tools, specialists, tool_list, trace_spans
 from anisotropy_api import planner_kinds as kinds
 from anisotropy_api.assistant import EFFORT, ClaudeAssistant, LimitedAssistant, TemplateAssistant
 from anisotropy_api.main import RUN_ID_HEADER, app
@@ -922,6 +922,36 @@ def test_quotes_written_with_only_a_space_between_are_one_phrase_however_few_the
                                        "words": pieces, "from_result": False}]}, terse, "part")
     assert checked.reasons == []
     assert checked.stages[0]["words"] == ["AS4/3501-6 [45/-45]s all walls", "clamp x=0", "3 kN at x=150", "solve"]
+
+
+# A made-up pull to failure whose two energies are named once, before the first of them.
+PULLED = ("Pull a strip 180 mm long and 20 mm wide to failure, 8 plies of 0.2 mm, [0/60/-60/90]s. The tape has E1 140 GPa, E2 9 GPa, S 70 MPa, "
+          "and fracture energies 480 lbf/in for the fibre in tension and in compression and 1.9 lbf/in for the matrix in tension and in "
+          "compression. One end is clamped and the other is pulled along the strip.")
+
+
+def test_a_quote_that_begins_at_a_value_carries_the_words_that_name_it():
+    """ADR-0191 amendment 36: a value quoted without its name is no longer known for what it is, so the quote begins where its clause
+    does; the fracture energies are then read by their fixed patterns, as they are from the whole sentence."""
+    cut = ["E1 140 GPa, E2 9 GPa", "480 lbf/in for the fibre in tension and in compression", "1.9 lbf/in for the matrix in tension and in compression"]
+    kept = orchestrator.named(cut, PULLED, ["a strip 180 mm long and 20 mm wide"])
+    assert kept == [cut[0], "fracture energies " + cut[1], cut[2]]
+    assert part_planner.stated_energies(orchestrator.sentence_of(cut))[0] == {}, "with no name, a force per length is no energy"
+    assert part_planner.stated_energies(orchestrator.sentence_of(kept)) == part_planner.stated_energies(PULLED)
+    assert len(part_planner.stated_energies(PULLED)[0]) == 4
+    found = orchestrator.check_stages({"question": None, "stages": [{"agents": ["layup", "fea"], "does": "Set the layup and pull it",
+                                                                    "words": cut, "from_result": False}]}, PULLED, "part")
+    assert found.ok and found.stages[0]["words"] == kept, found.reasons
+
+
+def test_a_quote_is_begun_earlier_only_where_the_words_before_it_name_its_value():
+    said = "A plate 300 mm long under a pressure of 0.4 MPa, 2 kN at x=300; and 2 kN at x=0."
+    assert orchestrator.named(["0.4 MPa"], said, []) == ["0.4 MPa"], "another number stands in its clause: which words are its own is not known"
+    assert orchestrator.named(["0.4 MPa"], said, ["A plate 300 mm long"]) == ["under a pressure of 0.4 MPa"], "no word another stage quotes is taken"
+    assert orchestrator.named(["300 mm long"], said, []) == ["300 mm long"], "what a length measures is written after it"
+    assert orchestrator.named(["2 kN"], said, []) == ["2 kN"], "written twice: which is meant is not known"
+    assert orchestrator.named(["pressure of 0.4 MPa", "0.4 MPa"], said, []) == ["pressure of 0.4 MPa", "0.4 MPa"], "its name is quoted already"
+    assert orchestrator.named(["0.5 MPa", 3], said, []) == ["0.5 MPa", 3], "a quote not written is given back, for the checks to refuse"
 
 
 def test_a_join_takes_in_no_word_another_stage_quotes_nor_makes_a_quote_too_long_nor_reads_a_quote_not_written():

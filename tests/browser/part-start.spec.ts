@@ -423,3 +423,21 @@ test("a sentence that changes a named size of the model's design is a stage of i
   expect(saved.at(-1)?.model.sources.chord_mm).toEqual({ source: "said", quote: "chord 500 mm" });
   expect(new Set(drawn.map((d) => d.path)).size).toBe(2);
 });
+
+for (const [state, title] of [["unavailable", "Your message was not read"], ["capped", "Today's requests are used"]] as const) {
+  test(`with no part and the request ${state}, the page says the message was not read and asks for no file`, async ({ page }) => {
+    const contract = JSON.parse(readFileSync("tests/fixtures/orchestrator/part-request-before-part.json", "utf8"));
+    await api(page, () => PROPOSED);
+    await page.route(/\/v1\/(workspace\/assistant|part-requests.*)$/, (route) => {
+      const json = (body: unknown) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
+      if (new URL(route.request().url()).pathname === "/v1/workspace/assistant") return json({ proposes: true, provider: "anthropic", model: "claude-stand-in", stages: true });
+      return json({ ...contract.staged, stages: [], state, reason: state === "capped" ? "the day's limit of planned requests for this sign-in is reached" : "the model answered with an error (400): 'request_id': 'req_01'" });
+    });
+    await startWith(page, STATEMENT);
+    await expect(page).toHaveURL(/\/workspace\/part\/?(\?[^#]*)?$/);
+    const chat = page.getByTestId("ws-assistant");
+    await expect(chat).toContainText(title);
+    await expect(chat).not.toContainText("STEP file first");
+    await expect(chat).not.toContainText("req_01");
+  });
+}

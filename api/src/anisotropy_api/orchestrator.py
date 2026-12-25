@@ -421,6 +421,38 @@ def joined(words: list[Any], sentence: str, others: list[str], most: int = MAX_Q
     return [sentence[start:end] for start, end in spans]
 
 
+_CLAUSE = re.compile(r"[.;:,!?](?=\s)|\n")  # where a clause ends: a mark and a space after it, so no decimal point
+_JOINS_ON = re.compile(r"(?:\s|(?:and|or|but|then|plus|with)\s)*", re.IGNORECASE)
+
+
+def named(words: list[Any], sentence: str, others: list[str]) -> list[Any]:
+    """A stage's quotes, each that begins at a value carrying the words its clause names the value with (amendment 36). "480 N/m for the
+    fibre in tension", quoted from "... S 90 MPa, and fracture energies 480 N/m for the fibre in tension", has lost what the value is:
+    the planner that is given the quote, and the patterns that read a value by its name, no longer know it. The quote is begun at the
+    start of its clause instead, in the sentence's own words. A length, an angle or a per cent is left as quoted, since what it
+    measures is written after it ("5 mm long"); so is a value the sentence writes twice, one with another number before it in its
+    clause, one whose words a quote holds already, and one that would grow past `MAX_QUOTE`."""
+    spans = [(at, at + len(q.strip())) for q in [*words, *others] if isinstance(q, str) and q.strip() and (at := sentence.find(q.strip())) >= 0]
+    kept: list[Any] = []
+    for quote in words:
+        kept.append(quote)
+        plain = quote.strip() if isinstance(quote, str) else ""
+        if not re.match(r"[-+]?\d", plain) or sentence.count(plain) != 1:
+            continue
+        first = next(iter(account.not_placed(plain, [])), "")
+        if " " not in first or first.rsplit(" ", 1)[1].lower() in SHAPE_UNITS or not plain.startswith(first.split(" ", 1)[0]):
+            continue
+        start = sentence.index(plain)
+        if any(a < start < b for a, b in spans):
+            continue
+        begins = max([0, *(m.end() for m in _CLAUSE.finditer(sentence, 0, start)), *(b for _, b in spans if b <= start)])
+        begins = _JOINS_ON.match(sentence, begins, start).end()
+        name = sentence[begins:start]
+        if re.search(r"[^\W\d_]", name) and not re.search(r"\d", name) and start + len(plain) - begins <= MAX_QUOTE:
+            kept[-1] = sentence[begins:start + len(plain)]
+    return kept
+
+
 def check_stages(raw: dict[str, Any], sentence: str, kind: str, part_held: bool = True, sized: bool = False,
                  plain_lines: bool = False, whole: bool = False) -> Checked:
     """The model's list read by code (the header's rules): a question alone, or one to `MAX_STAGES` stages, each of agents on offer, an
@@ -484,7 +516,8 @@ def check_stages(raw: dict[str, Any], sentence: str, kind: str, part_held: bool 
         from_result = entry.get("from_result") is True
         words = entry.get("words")
         words = list(words) if isinstance(words, list) else []
-        words = joined(words, sentence, [q for m, other in enumerate(listed, 1) if m != n for q in _words_of(other)])
+        others = [q for m, other in enumerate(listed, 1) if m != n for q in _words_of(other)]
+        words = named(joined(words, sentence, others), sentence, others)
         unknown = [a for a in agents if a not in offered]
         if not agents:
             found.reasons.append(f"stage {n} names no agent")
