@@ -55,7 +55,7 @@ test("the ask is read from the plan as the server wrote it, and one that is not 
   assert.deepEqual(readDamageAsk(PANEL.asked), PANEL.asked);
   for (const broken of [null, {}, { damage: { ...PANEL.asked.damage, at_mm: [1, 2] } }, { damage: { ...PANEL.asked.damage, depth: "deep" } }, { damage: { ...PANEL.asked.damage, diameter_mm: "24" } }])
     assert.equal(readDamageAsk(broken), null, JSON.stringify(broken));
-  assert.equal(damageSaid(asked.asked.damage, MAP, false), "Damage 24 mm across, 4 plies deep from side A of W1");
+  assert.equal(damageSaid(asked.asked.damage, MAP, false), "Damage 24 mm across, 4 plies deep from side A of W1 (Skin panel)");
   assert.equal(damageSaid(INCHES.asked.damage, PLATE, true), "Damage 2 in (50.8 mm) across, right through W1");
 });
 
@@ -155,10 +155,10 @@ test("the model tree lists the damage proposed, then the damage held with its pa
   const model = { map: MAP, setup: PANEL.setup, check: null, fileName: "panel.step", drawn: false, sources: {}, proposals: [] };
   const rows = (damage: ReturnType<typeof damageTree>) => partTree({ ...model, damage }).groups.find((g) => g.id === "damage")?.rows.map((r) => [r.label, r.value, r.proposed, r.source]);
   assert.equal(rows(damageTree(null, null, MAP)), undefined, "no damage, no group");
-  assert.deepEqual(rows(damageTree(null, damageWaiting([PROPOSED]), MAP)), [["Proposed", "Damage 24 mm across, 4 plies deep from side A of W1", true, "said"]]);
+  assert.deepEqual(rows(damageTree(null, damageWaiting([PROPOSED]), MAP)), [["Proposed", "Damage 24 mm across, 4 plies deep from side A of W1 (Skin panel)", true, "said"]]);
   const asked = PANEL.asked as PartDamageAsk;
-  assert.deepEqual(rows(damageTree({ asked, result: null, inches: false }, null, MAP)), [["On W1", "24 mm across, 4 plies deep", false, "said"]]);
-  assert.deepEqual(rows(damageTree({ asked, result: SHALLOW, inches: false }, null, MAP)), [["On W1", "24 mm across, 4 plies deep", false, "said"], ["Step patch", "4 steps, 60 mm across", false, "rule"]]);
+  assert.deepEqual(rows(damageTree({ asked, result: null, inches: false }, null, MAP)), [["On W1 (Skin panel)", "24 mm across, 4 plies deep", false, "said"]]);
+  assert.deepEqual(rows(damageTree({ asked, result: SHALLOW, inches: false }, null, MAP)), [["On W1 (Skin panel)", "24 mm across, 4 plies deep", false, "said"], ["Step patch", "4 steps, 60 mm across", false, "rule"]]);
 });
 
 test("the damage is drawn where it was stated before anything is solved, and each step's ring once the patch is", () => {

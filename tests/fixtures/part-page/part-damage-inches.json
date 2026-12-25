@@ -407,10 +407,10 @@
   "repaired": true
  },
  "done": {
-  "job_id": "57173fe3-37e5-49a3-9633-30e1632de8cc",
+  "job_id": "b66cb987-d76d-4c78-a25c-26b4936de7ea",
   "state": "done",
-  "started_at": "2026-12-25T02:47:41.175459+00:00",
-  "finished_at": "2026-12-25T02:48:03.988461+00:00",
+  "started_at": "2026-12-25T02:55:10.459730+00:00",
+  "finished_at": "2026-12-25T02:55:32.067662+00:00",
   "stage": null,
   "stages_done": [
    "check",
@@ -465,7 +465,7 @@
    "at_damage": {
     "running_N_per_mm": 0.0110909,
     "sense": "tension",
-    "direction_degrees": 0.000127524,
+    "direction_degrees": 0.000127302,
     "strain": 6.36373e-08
    },
    "states": [
@@ -510,8 +510,8 @@
       "plies": 16,
       "angle_degrees": 0.0,
       "at_mm": [
-       232.298045,
-       191.816939,
+       232.289418,
+       191.814703,
        -1.09728
       ],
       "in_patch": false,
@@ -569,7 +569,7 @@
     {
      "is": "damaged",
      "starts": {
-      "factor": 40823.0,
+      "factor": 40822.9,
       "is": "ply",
       "wall": "W1",
       "in": "wall W1, 0.125 mm from the damage's edge",
@@ -591,7 +591,7 @@
         "id": "L1",
         "is": "edge force",
         "force_N": [
-         181590.0,
+         181589.0,
          0.0,
          0.0
         ]
@@ -599,7 +599,7 @@
       ]
      },
      "carries": {
-      "factor": 87297.8,
+      "factor": 87297.7,
       "is": "fibres",
       "wall": "W1",
       "in": "wall W1, 0.75 mm from the damage's edge",
@@ -1069,7 +1069,7 @@
     "What the adhesive takes past its elastic limit, and so the load the bond lets go at.",
     "How well the cut and the bond are made."
    ],
-   "seconds": 21.9
+   "seconds": 20.9
   },
   "problem": null
  }

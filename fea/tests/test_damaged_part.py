@@ -206,6 +206,29 @@ def test_a_published_panels_patch_comes_out_at_the_size_its_drawing_prints():
     assert 2 * patch.reach_mm(found) == pytest.approx(12.0 * 25.4)
 
 
+@needs_gmsh
+def test_a_tested_repaired_panel_lies_between_the_two_loads_its_answer_gives(tmp_path):
+    """DOT/FAA/TC-24/38, panel 2 (Section 2.2.2, Table 1): 40 x 24 in, 19 plies of the text's order, 0.1448 in thick, a 3.50 in hole and a
+    stepped patch drawn 12.00 in across. It broke at 7,777 microstrain, and the report puts a panel with its notch open at 4,000 to 6,000.
+    The report's own material values are not public: IM7/8552's, the library's, stand in for them, and nothing here is fitted to the test.
+    """
+    length, width = 1016.0, 609.6
+    order = [45, 45, 90, -45, 45, 0, 45, 90, -45, 0, 0, -45, 90, 45, 0, -45, 90, 45, 45]
+    path, part_map = plate(tmp_path, length, width)
+    setup = pulled(part_map, length, width, order, 1e6, ply_mm=0.1448 * 25.4 / 19, held=("bottom", "top"))
+    hole = damage((length / 2, width / 2), 3.5 * 25.4)
+    # Asked for by its size alone, the patch keeps a ply to a step and the size the drawing prints; so does the size an engineer may ask.
+    found = read_damage(hole, setup, part_map)
+    for across, step in ((12.0 * 25.4, 5.997), (10.7 * 25.4, 5.08)):
+        patch = read_patch({"across_mm": across}, found, 0.0, width / 2)
+        assert patch.groups == (1,) * 19 and patch.step_length_mm == pytest.approx(step, rel=1e-3) and 2 * patch.reach_mm(found) == pytest.approx(across)
+    answer, _ = work_damage(path, part_map, setup, hole)
+    assert answer["patch"]["steps"] == 19 and answer["patch"]["across_mm"] == pytest.approx(12.0 * 25.4, rel=1e-3)  # suggested, not asked for
+    damaged, repaired = row(answer, "damaged"), row(answer, "repaired")
+    assert 4000 < 1e6 * damaged["carries"]["strain"] < 6000
+    assert repaired["adhesive"]["strain"] < 7777e-6 < repaired["carries"]["strain"] < row(answer, "undamaged")["carries"]["strain"]
+
+
 def test_the_films_are_the_products_own_library():
     rows = {row["id"]: row for row in json.loads((REPO / "lib" / "adhesive-shear-data.json").read_text(encoding="utf-8"))}
     for ident, (name, strength, modulus) in FILMS.items():

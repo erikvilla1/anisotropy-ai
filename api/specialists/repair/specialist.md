@@ -1,7 +1,7 @@
 ---
 name: repair
 shown_as: Repair
-does: States, sizes, sweeps and solves a stepped bonded repair, on the repair page or on one wall of a part
+does: States, sizes, sweeps and solves a stepped bonded repair, on the repair page or on one wall of a part; works the load a damaged part still carries, with and without a step patch
 model: site
 effort: low
 tools: [repair.describe, repair.set, repair.add_steps, repair.remove_steps, repair.set_steps, repair.regroup, repair.regroup_steps, repair.hold, repair.gauge, repair.weave, repair.sweep, repair.use_pick, repair.solve, repair.bond, repair.plies, repair.answer, part.repair, part.damage]

@@ -1163,9 +1163,9 @@ test("damage on a part: drawn before it is approved, solved in stages, its three
   const card = page.getByTestId("plan-card");
   await expect(card.locator("li[data-step='5'] .plan-line")).toHaveText(DAMAGE_PLAN.steps[4].line);
   await expect(model).toHaveAttribute("data-place", "W1 100,40,0 24");
-  await expect(page.getByTestId("part-damage-note")).toHaveText("Damage 24 mm across, 4 plies deep from side A of W1. Not solved yet: approve the plan if this is the damage.");
+  await expect(page.getByTestId("part-damage-note")).toHaveText("Damage 24 mm across, 4 plies deep from side A of W1 (Skin panel). Not solved yet: approve the plan if this is the damage.");
   await expect(page.getByTestId("part-damage-confirm")).toContainText("The damage is drawn on the model.");
-  await expect(page.getByTestId("part-tree-damage")).toContainText("Damage 24 mm across, 4 plies deep from side A of W1");
+  await expect(page.getByTestId("part-tree-damage")).toContainText("Damage 24 mm across, 4 plies deep from side A of W1 (Skin panel)");
   expect(asked.damages).toHaveLength(0);
   await page.getByTestId("plan-approve").click();
 

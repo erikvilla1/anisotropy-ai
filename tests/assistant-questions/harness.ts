@@ -219,6 +219,9 @@ export type Question = {
    * (tests/fixtures/part-page/<name>.json, the setup a plan's approval left on that part, whose map must be the question's part); with
    * none, the empty setup of a part just read (`EMPTY_PART_SETUP`). */
   setup?: string;
+  /** On page "part", with a `setup`: the page holds the damage and the patch its fixture was asked for (`asked`), as the page keeps those of
+   * the last damaged part it worked and sends them with a sentence (ADR-0237). */
+  damaged?: true;
   /** On page "part": the engineer's own closed jobs on parts like this one are shown to the planner beside the sentence, as the API
    * shows them where memory at the start is on (ADR-0222 amendment 5): the made-up ones tests/fixtures/past-jobs/at-start.json keeps
    * for the question's part. The right plan follows the sentence, whatever a past job had (the exam against blind copying). */
@@ -390,6 +393,13 @@ export function pastJobs(question: Question): Record<string, unknown>[] {
 export function partSetup(question: Question): Record<string, unknown> {
   if (!question.setup) return structuredClone(EMPTY_PART_SETUP);
   return JSON.parse(readFileSync(`tests/fixtures/part-page/${question.setup}.json`, "utf8")).setup;
+}
+/** The damage and the patch the page holds (`Question.damaged`), as it sends them with a sentence on the part. */
+export function partDamaged(question: Question): { damaged?: Record<string, unknown> } {
+  if (!question.damaged) return {};
+  const asked = question.setup ? JSON.parse(readFileSync(`tests/fixtures/part-page/${question.setup}.json`, "utf8")).asked : null;
+  if (!asked) throw new Error(`“${question.ask}” is asked of a damaged part and names no fixture of one in tests/fixtures/part-page/`);
+  return { damaged: asked };
 }
 /** A part solved (`Question.solved`): the result of the setup's fixture, its last poll's, and the map it was solved on. */
 export function partSolved(question: Question): { result: PartResult; map: Record<string, unknown> } {
@@ -876,7 +886,7 @@ function rules(question: Question, answer: Said): string[] {
 
 /** A request the page sends a model's reader in the API, as the page builds it (coupon-chat.tsx): the reading of a question of the results,
  * the setup's proposals, or the answer in words to a question of why; a plan on a kept project (`plans`), a first draft (`drafts`), or a
- * plan on a part the page holds (`part-plans`, part-chat.tsx: `{ask, part_map, setup}`, ADR-0171), or on the repair the page holds
+ * plan on a part the page holds (`part-plans`, part-chat.tsx: `{ask, part_map, setup}`, ADR-0171, with the `damaged` part it holds, ADR-0237), or on the repair the page holds
  * (`repair-plans`, repair-chat.tsx: `{ask, repair}`, ADR-0144 build step 5). */
 export type ModelRequest = { reader: "result-questions" | "proposals" | "result-answers" | "questions" | "plans" | "drafts" | "part-plans" | "repair-plans" | "joint-plans";
   body: Record<string, unknown> };
@@ -901,7 +911,7 @@ export function modelRequests(question: Question): ModelRequest[] {
     const ask = asked ? `${asked.replace(/[.\s]+$/, "")}. ${question.ask}` : question.ask;
     // a part is not a kept project: its map and the setup the page holds go with the sentence (askPartPlan in lib/studio-api.ts)
     // with `past`, the jobs the API itself would find and show the planner go with it (ADR-0222 amendment 5): the reader has no database
-    if (question.page === "part") return [{ reader: "part-plans", body: { ask, part_map: partMap(question), setup: partSetup(question),
+    if (question.page === "part") return [{ reader: "part-plans", body: { ask, part_map: partMap(question), setup: partSetup(question), ...partDamaged(question),
       ...(question.past ? { past_jobs: pastJobs(question) } : {}) } }];
     // a blank coupon takes the test its statement names before the plan is made, as the coupon chat sets it (ADR-0144 amendment 11)
     const test = "test" in routed && typeof routed.test === "string" ? routed.test : null;

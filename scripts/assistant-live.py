@@ -93,7 +93,7 @@ def node(script: str, *args: str) -> Any:
 
 def part_plans(assistant: Any, body: dict[str, Any], by_stages: bool = False) -> dict[str, Any]:
     """The plan `POST /v1/part-plans` would answer for a sentence on a part (ADR-0171), in the keys of its answer the page reads, from the
-    body the part's page sends (`{ask, part_map, setup}`): the map and the setup checked first, as the route checks them, then one call to
+    body the part's page sends (`{ask, part_map, setup}`, with the `damaged` part it holds, ADR-0237): the map and the setup checked first, as the route checks them, then one call to
     the model and one more with the reasons. The setup's own check runs in this process from its file (`part_setup_check.py`), in the
     API's environment with no fea environment, where the route runs it in a process of the fea package's own. The route keeps the plan in
     the database, which this run has none of; nothing is kept, approved or solved. A body with `past_jobs` (a question of the exam
@@ -106,10 +106,10 @@ def part_plans(assistant: Any, body: dict[str, Any], by_stages: bool = False) ->
     from anisotropy_api import orchestrator, part_planner, planner
     from part_setup_check import checker
 
-    part_map, setup = body["part_map"], body["setup"]
+    part_map, setup, damaged = body["part_map"], body["setup"], body.get("damaged")
     try:
         checker(part_planner.nameless(part_map), setup)
-        offer = part_planner.read_offer(part_map, setup)
+        offer = part_planner.read_offer(part_map, setup, damaged)
     except (part_planner.CheckRefused, part_planner.PartPlanRefused) as exc:
         raise RuntimeError(f"/v1/part-plans would answer 422: {exc}") from exc
     base = part_planner.part_digest(part_map, setup)
@@ -126,7 +126,7 @@ def part_plans(assistant: Any, body: dict[str, Any], by_stages: bool = False) ->
         return answer
     steps: list[dict[str, Any]] = []
     for stage in listed.stages:
-        made = part_planner.make_part_plan(assistant, orchestrator.sentence_of(stage["words"]), part_planner.read_offer(part_map, setup),
+        made = part_planner.make_part_plan(assistant, orchestrator.sentence_of(stage["words"]), part_planner.read_offer(part_map, setup, damaged),
                                            checker, [], stage["agents"], past)
         answer.update(state=made.state, question=made.question, reason=made.reason, writer=made.writer, model=made.model)
         answer["unread"] = [*answer["unread"], *made.unread]
