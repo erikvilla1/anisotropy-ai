@@ -20,6 +20,10 @@ import re
 from dataclasses import dataclass
 from fractions import Fraction
 
+from .joint import OTHER_SHARE
+from .repair.step_lap import ADHEREND_SHARE, Adhesive, Step, step_constants, with_adherend_shear
+from .units import UNIT_SYSTEMS
+
 ENDS = ("lap", "doubler", "anchor")
 LOADINGS = ("along", "shear")
 AT = ("start", "end")
@@ -496,6 +500,65 @@ def joint_formula(ends: str = "lap", symbols: dict[str, str] | None = None, name
     notes.append(f"${here.tex}$ is measured along the bond from {where}. A positive shear stress hands load from {said['load_in']} to {said['load_out']}; with the other sign convention every shear stress changes its sign.")
     return {"lead": lead, "peak": f"The largest shear stress is {peak_at}.", "why": why, "results": results, "steps": steps, "given": given, "notes": notes, "assumed": ASSUMED,
             "ends": ends, "said": {key: _what(key, said, loading, False, middle) for key in stated}, "trees": trees}
+
+
+def adherend_shear_effect(table: dict) -> dict | None:
+    """What the adherends' shear through their thickness does to the adhesive's largest shear stress in a long bond (amendment 41), for a joint's table
+    that need not be whole. There the largest stress is the load times λ times a share the moduli set, so the ratio of the two, with that shear and
+    without it, is the ratio of the two λ (`step_constants`), and each adherend's modulus, the load and the length leave it. It needs one step's two
+    thicknesses, both transverse shear moduli, and one adhesive's thickness and shear modulus: None where one is not stated, or the steps are several.
+    The answer is a formula's as `joint_formula` gives it, with the values stated in it, and `method`, `from` and `ratio`."""
+    steps, glues, sides = table.get("steps") or [], table.get("adhesives") or [], table.get("adherends") or {}
+    if len(steps) != 1 or len(glues) != 1:
+        return None
+    key, step, glue = "transverse_shear_modulus", steps[0], glues[0]
+    thick = {side: step.get(f"{side}_thickness") for side in MIDDLES}
+    through = {side: step.get(f"{side}_{key}", (sides.get(side) or {}).get(key)) for side in MIDDLES}
+    if None in (*thick.values(), *through.values(), glue.get("shear_modulus"), glue.get("thickness")):
+        return None
+    system, middle = UNIT_SYSTEMS[table["units"]], table.get("middle") if table.get("middle") in MIDDLES else None
+    metres = {side: value * system["length"][0] * (0.5 if side == middle else 1.0) for side, value in thick.items()}  # one bond's: half the middle one
+    pascals = {side: value * system["modulus"][0] for side, value in through.items()}
+    lap = [Step(1.0, metres["load_out"], 1.0, metres["load_in"], 1.0)]  # the ratio is the same for every length and every modulus along the load
+    bond = Adhesive(glue["shear_modulus"] * system["stress"][0], glue["thickness"] * system["length"][0], 1.0)
+
+    def ratio(share: float) -> float:
+        return step_constants(with_adherend_shear(lap, [pascals["load_out"]], [pascals["load_in"]], share)[0], bond, 1.0)[0] / step_constants(lap[0], bond, 1.0)[0]
+
+    own = (table.get("transverse") or {}).get("share", ADHEREND_SHARE)
+    other = ADHEREND_SHARE if abs(own - ADHEREND_SHARE) > 1e-3 else OTHER_SHARE  # as the solver's own answer gives it
+    parts = {ADHEREND_SHARE: "a third", OTHER_SHARE: "a quarter", 0.5: "half"}
+    part = lambda share: next((word for at, word in parts.items() if abs(share - at) < 1e-3), f"{share:.4g}")  # noqa: E731
+    falls = ratio(own)
+    usual = {side: f"the {side.replace('_', '-')} adherend" if not middle else "the middle adherend" if side == middle else "each outer adherend" for side in MIDDLES}
+    names = {side: str((sides.get(side) or {}).get("name") or usual[side]) for side in MIDDLES}
+    unit = {kind: system[kind][1] for kind in ("length", "modulus", "stress")}
+    value = lambda amount, kind: f"{amount:.6g} {unit[kind]}"  # noqa: E731
+    letters = {"load_in": ("t_i", "G_i"), "load_out": ("t_o", "G_o")}
+    terms = " + ".join(rf"\frac{{{letters[side][0]}{'/2' if side == middle else ''}}}{{{letters[side][1]}}}" for side in MIDDLES)
+    in_tex = lambda share: Num(Fraction(share).limit_denominator(12)).latex() if abs(float(Fraction(share).limit_denominator(12)) - share) < 1e-4 else f"{share:.4g}"  # noqa: E731
+    under = lambda share: rf"\frac{{1}}{{\sqrt{{1 + {in_tex(share)}\,\frac{{G_a}}{{t_a}}\left({terms}\right)}}}}"  # noqa: E731
+    given = [row for side in MIDDLES for row in (
+        {"latex": letters[side][0], "what": f"{_whose(names[side])} {'whole ' if side == middle else ''}thickness, {value(thick[side], 'length')}", "ours": True},
+        {"latex": letters[side][1], "what": f"{_whose(names[side])} transverse shear modulus, {value(through[side], 'modulus')}", "ours": True})]
+    given += [{"latex": "t_a", "what": f"the adhesive's thickness, {value(glue['thickness'], 'length')}", "ours": True},
+              {"latex": "G_a", "what": f"the adhesive's shear modulus, {value(glue['shear_modulus'], 'stress')}", "ours": True}]
+    lowers = lambda at: f"a factor of {1 / at:.4g}, or {100 * (1 - at):.3g} % lower"  # noqa: E731
+    both = r"\frac{\tau_{\max,\,\text{with}}}{\tau_{\max,\,\text{without}}} = \frac{\lambda_{\text{with}}}{\lambda_{\text{without}}}"
+    return {
+        "lead": f"The largest shear stress falls to {falls:.4g} of what it is without the adherends' shear: {lowers(falls)}",
+        "why": f"The adherends' shear acts as more thickness in the bond, so the load goes over in a longer stretch of it and its peak is lower. This takes {part(own)} of each thickness to shear with the bond; "
+               f"with {part(other)}, as some texts take, it falls to {ratio(other):.4g}: {lowers(ratio(other))}.",
+        "peak": "This is of a bond long beside $1/\\lambda$, five times it or more. There the ratio is the same whatever the load, the length and each adherend's own modulus are, so none of them is asked for. A shorter bond gains less.",
+        "results": [{"label": f"With {part(share)} of each thickness", "latex": [rf"{both} = {under(share)} = {ratio(share):.4g}"]} for share in (own, other)],
+        "steps": [{"title": "The largest stress of a long bond", "text": "At the bond's end the largest shear stress is the load times λ, times a share the two adherends' stiffnesses set.", "latex": [r"\tau_{\max} \propto N_x\,\lambda"]},
+                  {"title": "What that shear changes", "text": "Each adherend's shear through its thickness is in series with the adhesive's, and it is in λ alone.",
+                   "latex": [rf"\lambda^2 = k\left(\frac{{1}}{{E_o t_o}} + \frac{{1}}{{E_i t_i}}\right), \qquad \frac{{1}}{{k_{{\text{{without}}}}}} = \frac{{t_a}}{{G_a}}, \qquad \frac{{1}}{{k_{{\text{{with}}}}}} = \frac{{t_a}}{{G_a}} + {in_tex(own)}\left({terms}\right)"]},
+                  {"title": "The ratio", "text": "The stiffnesses and the load are the same in both, and leave the ratio.", "latex": [rf"{both} = {under(own)}"]}],
+        "given": given, "notes": ["The middle adherend has a bond on each face, so half of its thickness goes with each."] if middle else [],
+        "assumed": ASSUMED + " The bond is long beside the distance the load takes to pass over.",
+        "ends": "doubler" if table.get("doubler") else "lap", "method": "Hand calculation · linear elastic · of a long bond, from the values stated",
+        "from": "the thicknesses and the shear moduli stated", "ratio": falls}
 
 
 def _capital(text: str) -> str:

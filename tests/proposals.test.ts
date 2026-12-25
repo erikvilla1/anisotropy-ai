@@ -6,7 +6,7 @@ import { expandLayup } from "../lib/layup";
 import { parseWrittenLayup } from "../lib/studio-chat";
 import {
   NOT_USED_THROUGH, PLATE_LATER, PLY_THICKNESS_TAKES, TEST_TAKES, alreadySet, plateLater, couponOffer, couponRowsFrom, laminateDraftFrom, laminateOffer, laminateUnit, laminateUnitNeeded,
-  leftUnanswered, NOT_WORKED_OUT, proposalLabel, proposalNote, unreadLines,
+  leftUnanswered, NOT_USED, NOT_WORKED_OUT, notAnswered, proposalLabel, proposalNote, unreadLines,
 } from "../lib/proposals";
 import { readProposalAnswer, type Proposal } from "../lib/studio-api";
 import { asPlate, blankForm, exampleForm, PLATE_TEST } from "../lib/studio-form";
@@ -291,4 +291,10 @@ test("words that lean on a past job are said to copy nothing, not to lean on an 
   assert.equal(line.quote, "same supports as the vent cover");
   assert.equal(line.words, "nothing is copied from a past job, so write out what you want here");
   assert.match(earlier.words, /each message is read on its own/);
+});
+
+test("a conversation's answer names every part of the message it leaves out: a result not worked out yet, and a value not used (ADR-0144 amendment 38)", () => {
+  assert.deepEqual(notAnswered([{ quote: "What does the joint weigh?", reason: "not_offered" }, { quote: "the plain joint is 3 mm by 40 mm", reason: "not_offered" },
+    { quote: "nu23 = 0.45", reason: "not_offered" }, { quote: "what limits it", reason: "not_planned" }]).map((line) => line.words),
+  [NOT_WORKED_OUT, NOT_USED, NOT_USED_THROUGH, unreadLines([{ quote: "what limits it", reason: "not_planned" }])[0].words]);
 });

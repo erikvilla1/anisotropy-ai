@@ -4,7 +4,7 @@
  * why, the formulas, then how they follow, what each letter is and what is left out. Every formula is the engine's, as the plan's step holds it. */
 
 import dynamic from "next/dynamic";
-import { lettered, type FormulaPart, type JointFormula } from "@/lib/joint-formula";
+import { IN_LETTERS, lettered, type FormulaPart, type JointFormula } from "@/lib/joint-formula";
 import { AnswerCard } from "./answer-card";
 
 const Typeset = dynamic(() => import("./formula-math").then((module) => module.FormulaMath), { ssr: false, loading: () => <span className="chat-note">…</span> });
@@ -34,7 +34,7 @@ function Letters({ formula }: { formula: JointFormula }) {
 
 export function JointFormulaCard({ formula }: { formula: JointFormula }) {
   return (
-    <AnswerCard testId="joint-formula-card" answers={[{ lead: formula.lead, second: null, rest: [formula.why] }]} method="Hand calculation · linear elastic · in letters, no values"
+    <AnswerCard testId="joint-formula-card" answers={[{ lead: formula.lead, second: null, rest: [formula.why] }]} method={formula.method ?? IN_LETTERS}
       figures={<Results formula={formula} />}
       folds={[
         { title: "How it follows", testId: "joint-formula-steps", body: <ol className="ac-derivation">{formula.steps.map((step) => <li key={step.title}><strong>{step.title}</strong><p>{step.text}</p><Lines latex={step.latex} /></li>)}</ol> },
