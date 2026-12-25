@@ -99,8 +99,10 @@ export function solidTicks(scale: SolidScale): string[] {
 export const bandOfValue = (value: number, scale: SolidScale): number =>
   Math.min(BANDS.length - 1, Math.max(0, Math.floor(((value - scale.low) / (scale.high - scale.low)) * BANDS.length)));
 
-/** The parts' own colours where no value is shown: the adherends in two quiet tones, the adhesive apart from both. */
-export const SOLID_PLAIN: Record<SolidRegion, string> = { load_out: "#b9bdc4", adhesive: "#e0a43a", load_in: "#5f6b80" };
+/** The parts' own colours where no result is shown, the same in every joint and patch, and the quiet tones they take beside one, so that
+ * only a value is in colour (ADR-0063 amendment 6). */
+export const SOLID_PLAIN: Record<SolidRegion, string> = { load_out: "#6f9bc8", adhesive: "#e2a83b", load_in: "#b8bec7" };
+export const SOLID_QUIET: Record<SolidRegion, string> = { load_out: "#ccd0d6", adhesive: "#b3b0a8", load_in: "#ccd0d6" };
 
 /** How the parts are placed. As built, every brick where it is. Bondline apart: the load-in adherend lifted off, and the adhesive
  * drawn `glue` times its thickness in the opening, so the bondline can be seen; said beside the picture. */
@@ -205,7 +207,7 @@ export function skinColours(view: JointSolidView, skin: SolidSkin, display: Soli
   const part = partOf(view, skin.region)!;
   const values = scale ? shownValues(part, display) : null;
   const rgb = (hex: string): [number, number, number] => [parseInt(hex.slice(1, 3), 16), parseInt(hex.slice(3, 5), 16), parseInt(hex.slice(5, 7), 16)];
-  const bands = BANDS.map(rgb), plain = rgb(SOLID_PLAIN[skin.region]);
+  const bands = BANDS.map(rgb), plain = rgb((scale ? SOLID_QUIET : SOLID_PLAIN)[skin.region]);
   const colours = new Uint8Array(12 * skin.brick.length);
   for (let f = 0; f < skin.brick.length; f++) {
     const c = values && scale ? bands[bandOfValue(values[skin.brick[f]], scale)] : plain;

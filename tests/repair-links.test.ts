@@ -3,7 +3,8 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import { shown, type RepairAnswer, type SliceReport } from "../lib/repair";
 import { bondValues, peakPart, repairFrame } from "../lib/repair-model";
-import { firstPly, hoverWords, linkedRows, nearestPoint, partPlace, plyRows, pointR, pointWords, repairMarks } from "../lib/repair-links";
+import { byElement, ofPlies, repairField, RESULTS } from "../lib/repair-field";
+import { cellPart, firstPly, hoverWords, linkedRows, nearestPoint, partPlace, plyRows, pointR, pointWords, repairMarks } from "../lib/repair-links";
 
 const read = (name: string) => JSON.parse(readFileSync(new URL(`./fixtures/repair/${name}.json`, import.meta.url), "utf8"));
 const CASES = (["example", "external"] as const).map((kind) => {
@@ -24,7 +25,7 @@ test("the pointer on the graph finds the nearest solved point and never a value 
 });
 
 test("where two steps meet at one distance, the larger stress of the two is the one found, and a face's single value is not a point of the bond", () => {
-  const values = { source: "hand" as const, load: 1, lines: [{ region: 0, r: [0, 5], shear: [1, 2], peel: null }, { region: 1, r: [5, 9], shear: [-7, 1], peel: null }, { region: 2, r: [5], shear: [99], peel: null }] };
+  const values = { source: "hand" as const, load: 1, lines: [{ region: 0, r: [0, 5], shear: [1, 2], peel: null }, { region: 1, r: [5, 9], shear: [-7, 1], peel: null }, { region: 2, r: [5], shear: [99], peel: null }], plies: [], elements: null };
   assert.deepEqual(nearestPoint(values, 5.1, "shear"), { region: 1, point: 0 });
   assert.equal(nearestPoint(values, 5, "peel"), null); // no peel by hand
   assert.equal(nearestPoint(null, 5, "shear"), null);
@@ -38,6 +39,20 @@ test("the graph and the model name one solved point with the same value and the 
   }
 });
 
+test("an element of the cut names its own value and the solved point of its station, the one the graph marks", () => {
+  for (const { report, solved, slice, frame } of CASES) for (const key of RESULTS) {
+    const field = repairField(report, solved, frame, key)!;
+    for (const block of field.blocks) for (const cell of [0, Math.floor((block.values?.length ?? 1) / 2), (block.values?.length ?? 1) - 1]) {
+      const part = cellPart(solved, field, block.region, cell), words = hoverWords(report, solved, part, key, field), point = pointWords(report, solved, part, key);
+      if (!block.values) { assert.ok(!/\d (MPa|%)$/.test(words.head) || !!point); continue; }
+      assert.ok(words.head.endsWith(`${shown(block.values[cell])} ${field.unit}`), words.head);
+      if (!byElement(key)) assert.equal(point!.value, `${shown(block.values[cell])} ${field.unit}`, "a station has one value through its ply, on the model and on the graph");
+      else if (point && block.z.length > 2) assert.ok(words.note!.endsWith(`mean through it ${point.value}`));
+      if (ofPlies(key) && point) assert.deepEqual(nearestPoint(solved, pointR(solved, part)!, key, block.region), { region: block.region, point: part.point });
+    }
+  }
+});
+
 test("every label on the model is a value or a condition of the report", () => {
   for (const { report, solved, hand, slice, frame } of CASES) {
     const marks = repairMarks(report, solved, slice, frame, "shear", null), head = (id: string) => marks.labels.find((l) => l.id === id)!.head;
@@ -48,7 +63,8 @@ test("every label on the model is a value or a condition of the report", () => {
     assert.equal(head("held"), "Held flat below");
     // the hand calculation has no support and checks no ply
     assert.deepEqual(repairMarks(report, hand, null, frame, "shear", null).labels.map((l) => l.id), ["peak", "load"]);
-    assert.ok(marks.held.every(([x, , z]) => x >= 0 && x <= frame.a && z === 0));
+    assert.ok(marks.held.every(([x, y, z]) => Math.abs(x) <= frame.a && y === 0 && z === 0));
+    assert.ok(marks.arrows.every(({ at: [x, y] }) => Math.abs(x) === frame.a && y > 0 && y < frame.b), "the load stands on the ends that are drawn, behind the cut");
   }
 });
 
@@ -59,7 +75,7 @@ test("a pull points away from the panel at both ends, a push into it, a gripped 
   const gripped = repairMarks(report, solved, { ...slice, model: { ...slice.model, hold: "ends" } }, frame, "shear", null);
   assert.equal(gripped.labels.find((l) => l.id === "held")!.head, "Gripped at its ends");
   const { load: _, ...lap } = report.lap;
-  assert.deepEqual(repairMarks({ ...report, lap }, null, null, frame, "shear", null), { labels: [], arrows: [], held: [], picked: null });
+  assert.deepEqual(repairMarks({ ...report, lap }, null, null, frame, "shear", null), { labels: [], arrows: [], held: [], picked: null, keep: [] });
 });
 
 test("the list has every ply once, from the top down, with its own angle and reach", () => {

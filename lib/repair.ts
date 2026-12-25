@@ -472,7 +472,14 @@ export type RepairAnswer = { run_id: string | null; engine_version: string; repa
   standing?: unknown };
 
 export type SlicePeak = { value: number; r: number; part: string };
-export type SlicePly = { name: string; kind: RegionKind; angle: number; strength_ratio: number | null; mode: string | null; r: number | null; stress: number[] | null };
+/** A ply at every station the solved slice has of it (ADR-0132 amendment 4), each the mean through its thickness, from the mesh's line
+ * `column` outward: its stress along the load, its stress along its fibres, and the part of its strength used, absent where its material has
+ * no strengths. */
+export type PlyAlong = { column: number; load: number[]; stress: number[]; used?: number[] };
+/** The solved mesh (ADR-0132 amendment 4): its lines along the load and through the thickness, and each part's own elements, one layer
+ * after another from the bottom, `columns` in a layer, from line `column` and line `layer`. */
+export type SliceElements = { r: number[]; z: number[]; parts: { name: string; column: number; layer: number; columns: number; along: number[]; through: number[]; shear: number[] }[] };
+export type SlicePly = { along?: PlyAlong; name: string; kind: RegionKind; angle: number; strength_ratio: number | null; mode: string | null; r: number | null; stress: number[] | null };
 /** The solved slice (ADR-0132), as `slice_report` gives it in the file's units. */
 export type SliceReport = {
   units: { length: string; stress: string; force: string }; load: number;
@@ -495,6 +502,8 @@ export type SliceReport = {
   boundaries: { name: string; r: number; patch: number; laminate: number; adhesive: number; hand_patch: number; resin?: number }[];
   hand: { peak_shear: number; elastic_limit_load: number | null };
   elastic_limit_load: number | null; peel_limit_load: number | null; criterion: string;
+  /** absent from a slice solved before its elements were kept */
+  elements?: SliceElements;
   plies: SlicePly[]; first_ply: (SlicePly & { load: number }) | null; first: { what: "adhesive" | "peel" | "ply"; load: number } | null;
 };
 export type RepairSolve = { run_id: string | null; headline: string; report: SliceReport };

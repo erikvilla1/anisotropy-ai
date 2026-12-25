@@ -1,7 +1,9 @@
+import { BANDS } from "../../lib/part-field";
 import { readFileSync } from "node:fs";
 import { test, expect, type Page, type Route } from "@playwright/test";
 import { openedInChat } from "./views";
 import { bannedIn } from "../../lib/studio-copy";
+import { coloursAt } from "./pixels";
 
 /** The repair's page and its report (ADR-0135), with the API played from the engine's and the solver's own answers to the two examples
  * (tests/fixtures/repair, written by scripts/repair-choices.py and checked against the API by api/tests/test_repairs_api.py). What the
@@ -155,7 +157,8 @@ test("a patch repair is picked at the FEA start and opens with none stated; the 
   // the repair in 3D is the stage (results plan, slice 4; ADR-0158): its bond coloured by hand until the slice is solved
   await expect(page.getByTestId("repair-stage")).toHaveAttribute("data-shows", "model");
   await expect(page.getByTestId("repair-model")).toHaveAttribute("data-source", "hand");
-  await expect(page.getByTestId("repair-legend")).toContainText("Bondline shear at 100 N/mm, by hand");
+  await expect(page.getByTestId("repair-legend")).toContainText("Shear stress, MPa");
+  await expect(page.getByTestId("repair-legend")).toContainText("100 N/mm, by hand");
   await expect(page.getByTestId("repair-legend")).toContainText("Thickness drawn 16 times.");
   await expect(page.getByTestId("repair-spot-shear")).toHaveText("Peak shear 12.65 MPa, by hand");
   await fromMenu(page, "more", "repair-show-drawings");
@@ -249,7 +252,13 @@ test("the slice is solved on request: its stresses join the chart, its tables th
   await page.getByTestId("repair-solve-here").click();
   await expect(page.getByTestId("repair-rows").locator("dt")).toHaveText(["Largest shear, solved slice", "Largest peel, solved slice", "First ply at a strength", "Largest shear, by hand"]);
   await expect(page.getByTestId("repair-rows").locator("dd")).toHaveText(["11.55 MPa", "4.164 MPa", "460.3 N/mm", "12.65 MPa"]);
-  // the graph beside them takes the stress the model shows: the slice's shear under the hand calculation's
+  // the model opens on the stress along the load of every solved element, the graph on the ply that carries the most of it
+  await expect(page.getByTestId("repair-model")).toHaveAttribute("data-colour", "load");
+  await expect(page.getByTestId("repair-model")).toHaveAttribute("data-elements", "6344");
+  await expect(page.getByTestId("repair-spot-load")).toContainText("Largest along the load");
+  await expect(page.getByTestId("repair-chart").locator("polyline[data-series]")).toHaveCount(1);
+  // the graph takes the stress the model shows: the slice's shear under the hand calculation's
+  await fromMenu(page, "result", "repair-colour-shear");
   await expect(page.getByTestId("repair-chart").locator("polyline[data-series]")).toHaveCount(2);
   await expect(page.getByTestId("card-verdict")).toHaveText("Elastic at 100 N/mm. The adhesive reaches its elastic limit in shear first, at 259.8 N/mm on the linear slice; by hand, 237.1 N/mm.");
   expect(solves).toHaveLength(1);
@@ -321,8 +330,8 @@ test("at most four buttons and More stand over the model, each worked by the key
   const result = page.getByTestId("repair-menu-result");
   await result.focus();
   await page.keyboard.press("Enter");
-  await expect(page.getByTestId("repair-colour-shear")).toBeFocused();
-  await page.keyboard.press("ArrowDown");
+  await expect(page.getByTestId("repair-colour-load")).toBeFocused();
+  await page.keyboard.press("ArrowUp");
   await expect(page.getByTestId("repair-colour-peel")).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(result).toBeFocused();
@@ -341,14 +350,14 @@ test("at most four buttons and More stand over the model, each worked by the key
   const chart = (await page.getByTestId("repair-chart").boundingBox())!;
   await page.mouse.move(chart.x + chart.width * 0.35, chart.y + chart.height * 0.5);
   const said = (await page.getByTestId("repair-chart-readout").textContent())!, [, from, value] = /^(.*): shear (.*)$/.exec(said)!;
-  await expect(page.getByTestId("repair-hover")).toContainText(`Shear ${value}`);
+  await expect(page.getByTestId("repair-hover")).toContainText(`Shear stress ${value}`);
   await expect(page.getByTestId("repair-hover")).toContainText(`${from} from the middle`);
   await page.mouse.click(chart.x + chart.width * 0.35, chart.y + chart.height * 0.5);
   await page.mouse.move(5, 5);
   await expect(page.getByTestId("repair-hover")).toBeHidden();
   await expect(page.getByTestId("repair-chart-readout")).toHaveText(said); // a press keeps the point
   await expect(page.getByTestId("repair-part")).toContainText(value);
-  // a ply of the list: lit under the pointer, picked by a press, the patch no longer set aside, and let go by a second press
+  // a ply of the list: lit under the pointer, picked by a press, and let go by a second press
   const ply = page.getByTestId("repair-ply-list").getByRole("button", { name: "Patch 3 0°" });
   await expect(page.getByTestId("repair-ply-list").getByRole("button")).toHaveCount(13);
   await ply.hover();
@@ -368,7 +377,7 @@ test("the repair in 3D: a part clicked or picked names its own values, the bond 
   await expect(model).toHaveAttribute("data-drawn", "true");
   // a click in the middle of the view lands on the repair, and the words are the part's own
   const middle = await framedMiddle(page);
-  await page.mouse.click(middle.x - 70, middle.y - 10); // the middle itself is the edge of the quarter cut away
+  await page.mouse.click(middle.x, middle.y);
   const part = page.getByTestId("repair-part");
   const name = await part.getAttribute("data-part");
   const region = ANSWER.report.regions.find((g: { name: string }) => g.name === name);
@@ -396,10 +405,14 @@ test("the repair in 3D: a part clicked or picked names its own values, the bond 
   await expect(part).toContainText("It is the first ply to reach a strength.");
   await fromMenu(page, "result", "repair-colour-peel");
   await expect(model).toHaveAttribute("data-colour", "peel");
-  await expect(page.getByTestId("repair-legend")).toContainText("Bondline peel at 100 N/mm, solved slice");
-  await expect(model).toHaveAttribute("data-inside", "true"); // the patch and cover set aside, as the page opens
+  await expect(page.getByTestId("repair-legend")).toContainText("Peel stress, MPa");
+  await expect(page.getByTestId("repair-legend")).toContainText("100 N/mm, solved slice");
+  await expect(model).toHaveAttribute("data-inside", "false"); // the patch is there until it is hidden
   await fromMenu(page, "layers", "repair-inside");
-  await expect(model).toHaveAttribute("data-inside", "false");
+  await expect(model).toHaveAttribute("data-inside", "true");
+  await page.keyboard.press("Escape");
+  await fromMenu(page, "layers", "repair-inside");
+  await page.keyboard.press("Escape");
   await fromMenu(page, "view", "repair-look-section");
   await expect(model).toHaveAttribute("data-view", "section");
   await expect(page.getByTestId("repair-menu-result")).toHaveText("Peel stress");
@@ -410,6 +423,40 @@ test("the repair in 3D: a part clicked or picked names its own values, the bond 
   await expect(part).toBeVisible();
   const there = await part.getAttribute("data-part");
   expect(ANSWER.report.regions.some((g: { name: string }) => g.name === there)).toBe(true);
+});
+
+test("each element on the cut has the legend's own colour for the value the pointer reads on it, whatever the result (ADR-0063 amendment 6)", async ({ page }) => {
+  await playRepairs(page);
+  await openExample(page);
+  await page.getByTestId("repair-solve-here").click();
+  const model = page.getByTestId("repair-model");
+  await expect(model).toHaveAttribute("data-source", "slice");
+  await fromMenu(page, "layers", "repair-mesh");
+  await fromMenu(page, "layers", "repair-labels");
+  await fromMenu(page, "view", "repair-look-section");
+  const field = (values: number[][]) => { const all = values.flat(); return { low: Math.min(...all), high: Math.max(...all) }; };
+  type Sent = { along: number[]; through: number[]; shear: number[] };
+  const parts = SOLVE.report.elements.parts as Sent[], middle = await framedMiddle(page);
+  for (const [id, scale] of [["load", field(parts.map((p) => p.along))], ["shear", field(parts.map((p) => p.shear.map(Math.abs)))], ["used", field(SOLVE.report.plies.map((p: { along: { used: number[] } }) => p.along.used.map((v) => 100 * v)))]] as const) {
+    await fromMenu(page, "result", `repair-colour-${id}`);
+    await page.mouse.move(5, 5);
+    await page.waitForTimeout(400);
+    const points = Array.from({ length: 60 }, (_, k) => ({ x: Math.round(middle.x - 150 + 27 * (k % 12)), y: Math.round(middle.y - 38 + 17 * Math.floor(k / 12)) }));
+    const seen = await coloursAt(page, points); // off an edge line and off a label
+    let read = 0;
+    for (const [k, colour] of seen.entries()) {
+      if (!colour) continue;
+      await page.mouse.move(points[k].x, points[k].y);
+      const text = await page.getByTestId("repair-hover").textContent(), value = /^(?:Stress along the load|Shear stress|Strength used) (−?[\d.]+)(?: MPa| %)/.exec(text ?? "");
+      if (!value) continue; // outside the model, or a part with none of the result
+      const v = Number(value[1].replace("−", "-")), at = (12 * (v - scale.low)) / (scale.high - scale.low);
+      if (Math.abs(at - Math.round(at)) < 0.02) continue; // on the edge of a band as the value is rounded
+      const want = BANDS[Math.min(11, Math.max(0, Math.floor(at)))], rgb = [1, 3, 5].map((i) => parseInt(want.slice(i, i + 2), 16));
+      rgb.forEach((c, i) => expect(Math.abs(c - colour[i]), `${id} at ${points[k].x}, ${points[k].y}: ${text} is ${want}, drawn ${colour}`).toBeLessThanOrEqual(1));
+      read += 1;
+    }
+    expect(read, `${id}: enough elements read`).toBeGreaterThan(15);
+  }
 });
 
 test("the patch analysis is answered, its largest shear marked on the 3D repair, and a point clicked becomes what the chat is about (ADR-0159)", async ({ page }) => {

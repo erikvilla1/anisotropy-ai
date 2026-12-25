@@ -1,18 +1,22 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
-import { Canvas, useThree, type ThreeEvent } from "@react-three/fiber";
-import { Grid, Line, OrbitControls } from "@react-three/drei";
+import { useEffect, useMemo, useRef, type RefObject } from "react";
+import { useThree, type ThreeEvent } from "@react-three/fiber";
+import { Line } from "@react-three/drei";
 import * as THREE from "three";
 import type { WingReport, WingViews } from "@/lib/wing";
 import {
-  caseShape, deformed, marginRgb, NO_LOAD_RGB, NOT_WORKED_RGB, stationAt, wingMeshes, type WingMesh, type WingPart,
+  caseShape, deformed, marginRgb, NO_LOAD_RGB, stationAt, wingMeshes, type WingMesh, type WingPart,
 } from "@/lib/wing-model";
 import { FitCamera } from "@/components/studio/fit-camera";
-import { WebGLMissing, webglAvailable } from "@/components/studio/webgl-missing";
+import { EdgeLines } from "@/components/studio/edge-lines";
+import { ModelCanvas } from "@/components/studio/model-canvas";
+import { useModelGround } from "@/components/studio/use-model-ground";
+import { QUIET_COLORS } from "@/components/studio/part-material";
+import { PartShade } from "@/components/studio/part-shade";
 import { useCanvasSlots } from "./canvas-slots";
 import { stationOf, wingHover, wingMarks, wingSpot, type WingPlace } from "@/lib/wing-links";
-import { Drawn, niceStep, PinSync } from "./model-3d-parts";
+import { Drawn, PinSync } from "./model-3d-parts";
 import { ModelLabels, ModelLabelsSync } from "./model-labels";
 import { useHover, type HoverStore } from "./model-mark";
 import { proposalLabel, proposalOutline, type WingProposal } from "@/lib/wing-proposal";
@@ -27,7 +31,7 @@ export function partKey(part: WingPlace | null): string {
   return part.kind === "member" ? part.name : part.kind === "rib" ? `rib ${part.index}` : `${part.edge} edge`;
 }
 
-const PROPOSED = "#fbbf24"; // a change proposed and not approved: dashed, in the mockup's amber
+const PROPOSED = "#c2700a"; // a change proposed and not approved: dashed, in an amber that reads on either ground
 
 /** A proposed change's stretch of the wing, outlined dashed just above the upper skin and drawn over everything, so it reads as
  * a proposal on the wing as it is (ADR-0191 amendment 3). Nothing of the wing's own drawing changes. */
@@ -35,18 +39,15 @@ function ProposedOutline({ points }: { points: [number, number, number][] }) {
   return <Line points={points} color={PROPOSED} lineWidth={2} dashed dashSize={0.035} gapSize={0.022} depthTest={false} transparent renderOrder={5} raycast={() => null} />;
 }
 
-/** The colours of a mesh's corners, from the station each of its triangles carries: a wall's band by its own station's margin, a wall's
- * band nothing loads in the dark of no value, and every part the hand calculation leaves out (the skin ahead of and behind the box, the
- * ribs) in the grey of no result. */
-function cornerColours(mesh: WingMesh, views: WingViews): Float32Array {
+/** The colours of a wall's corners, from the station each of its triangles carries: a band by its own station's margin, and a band nothing
+ * loads in the dark of no value. */
+function cornerColours(mesh: WingMesh, views: WingViews): Uint8Array {
   const member = mesh.part.kind === "member" ? views.members?.find((m) => m.name === (mesh.part as { name: string }).name) ?? null : null;
-  const colours = new Float32Array(mesh.positions.length);
-  const c = new THREE.Color();
+  const colours = new Uint8Array(mesh.positions.length);
   for (let t = 0; t < mesh.stations.length; t++) {
     const s = mesh.stations[t];
-    const rgb = member ? (s >= 0 ? marginRgb(member.margin[s]) : NO_LOAD_RGB) : NOT_WORKED_RGB;
-    c.setRGB(rgb[0] / 255, rgb[1] / 255, rgb[2] / 255, THREE.SRGBColorSpace);
-    for (let k = 0; k < 3; k++) { const v = mesh.index[3 * t + k]; colours[3 * v] = c.r; colours[3 * v + 1] = c.g; colours[3 * v + 2] = c.b; }
+    const rgb = member && s >= 0 ? marginRgb(member.margin[s]) : NO_LOAD_RGB;
+    for (let k = 0; k < 3; k++) colours.set(rgb.map(Math.round), 3 * mesh.index[3 * t + k]);
   }
   return colours;
 }
@@ -58,19 +59,24 @@ function Part({ mesh, views, faded, picked, onClick, onHover }: {
   const geometry = useMemo(() => {
     const g = new THREE.BufferGeometry();
     g.setAttribute("position", new THREE.BufferAttribute(mesh.positions, 3));
-    g.setAttribute("color", new THREE.BufferAttribute(cornerColours(mesh, views), 3));
+    g.setAttribute("color", new THREE.BufferAttribute(cornerColours(mesh, views), 3, true));
     g.setIndex(new THREE.BufferAttribute(mesh.index, 1));
     g.computeVertexNormals();
     return g;
   }, [mesh, views]);
   useEffect(() => () => geometry.dispose(), [geometry]);
+  // the part's own outline: a line between two bands of one wall is no edge, so its corners are taken together where they meet
+  const outline = useMemo(() => { const g = new THREE.EdgesGeometry(geometry, 30), points = g.getAttribute("position").array as Float32Array; g.dispose(); return points; }, [geometry]);
+  const worked = mesh.part.kind === "member"; // the hand calculation leaves out the skin ahead of and behind the box, and the ribs
   return (
+    <>
     <mesh geometry={geometry} onClick={(e) => onClick(e, mesh)} raycast={faded ? () => null : undefined} renderOrder={faded ? 2 : 0}
       onPointerOver={(e) => { e.stopPropagation(); document.body.style.cursor = "pointer"; }} onPointerOut={() => { document.body.style.cursor = ""; onHover(null, mesh); }}
       onPointerMove={(e) => { e.stopPropagation(); onHover(e, mesh); }}>
-      <meshStandardMaterial vertexColors side={THREE.DoubleSide} roughness={0.62} metalness={0} transparent={faded} opacity={faded ? 0.12 : 1}
-        depthWrite={!faded} emissive={picked ? "#ffffff" : "#000000"} emissiveIntensity={picked ? 0.14 : 0} />
+      <PartShade color={QUIET_COLORS.body} painted={worked} even={worked} picked={picked ? 1 : 0} opacity={faded ? 0.12 : 1} />
     </mesh>
+    <EdgeLines points={outline} width={faded ? 0.6 : 1.1} />
+    </>
   );
 }
 
@@ -108,8 +114,7 @@ export function WingModel3D({ views, report, index, shapeCase, inside, look, pic
 }) {
   const layer = useRef<HTMLDivElement>(null), hoverLabel = useRef<HTMLDivElement>(null);
   const frame = useRef<HTMLDivElement>(null);
-  const [webgl, setWebgl] = useState<boolean | null>(null);
-  useEffect(() => { setWebgl(webglAvailable()); }, []);
+  const [ground] = useModelGround();
   useEffect(() => () => { document.body.style.cursor = ""; }, []);
   const canvas = useCanvasSlots();
   const shape = useMemo(() => (shapeCase === null ? null : caseShape(views, report.units, shapeCase)), [views, report.units, shapeCase]);
@@ -132,13 +137,10 @@ export function WingModel3D({ views, report, index, shapeCase, inside, look, pic
     for (let i = 0; i < views.cases.length; i++) for (const w of caseShape(views, report.units, i)?.deflection ?? []) { low = Math.min(low, w); high = Math.max(high, w); }
     return [-low, high];
   }, [views, report.units]);
-  if (webgl === false) return <WebGLMissing />;
-  if (webgl === null) return <div className="studio-scene-loading" role="status">Loading the 3D view…</div>;
   const { airfoil } = views;
   const zLow = Math.min(...airfoil.lower), zHigh = Math.max(...airfoil.upper);
   const boxMin = [0, 0, zLow - drop] as const, boxMax = [views.chord, views.half_span, zHigh + rise] as const;
   const size = Math.max(views.half_span, views.chord);
-  const cell = niceStep(size / 20);
   const click = (event: ThreeEvent<MouseEvent>, mesh: WingMesh) => {
     if (event.delta > 4) return; // a drag that turned the view, not a click
     event.stopPropagation();
@@ -152,28 +154,18 @@ export function WingModel3D({ views, report, index, shapeCase, inside, look, pic
     if (samePlace({ part }) !== samePlace(hover.get())) hover.set({ part });
   };
   return (
-    <div ref={frame} className="studio-canvas wing-model" data-testid="wing-model" data-drawn="false" data-inside={inside ? "true" : "false"} data-shape={shapeCase === null ? "none" : String(report.cases[shapeCase]?.number ?? "")}
+    <div ref={frame} className="mc studio-canvas wing-model" data-testid="wing-model" data-ground={ground} data-drawn="false" data-inside={inside ? "true" : "false"} data-shape={shapeCase === null ? "none" : String(report.cases[shapeCase]?.number ?? "")}
       data-picked={partKey(picked)} data-view={look.view} data-proposed={proposals.length || undefined}>
-      <Canvas frameloop="demand" dpr={[1, 2]} gl={{ toneMapping: THREE.ACESFilmicToneMapping }}
-        camera={{ position: [views.chord * 2, -size, size], up: [0, 0, 1], fov: 32, near: size / 1000, far: size * 40 }}
-        onPointerMissed={() => onPick(null, null, null)}>
-        <ambientLight intensity={0.75} />
-        <hemisphereLight args={["#dfe6f0", "#1a1c20", 0.6]} position={[0, 0, 1]} />
-        <directionalLight position={[views.chord * 3, -size, 3 * size]} intensity={1.5} />
-        <directionalLight position={[-size, size, size]} intensity={0.35} />
-        <Grid position={[views.chord / 2, views.half_span / 2, zLow - drop - 0.04 * size]} rotation={[Math.PI / 2, 0, 0]} args={[1, 1]} infiniteGrid
-          fadeDistance={3 * size} fadeStrength={1.6} cellSize={cell} sectionSize={5 * cell} cellThickness={0.6} sectionThickness={1} cellColor="#202226"
-          sectionColor="#30333a" raycast={() => null} />
+      <ModelCanvas size={size} target={[views.chord / 2, views.half_span / 2, 0]} onMissed={() => onPick(null, null, null)}>
         {meshes.map((mesh) => (
           <Part key={`${mesh.key}|${shapeCase ?? ""}`} mesh={mesh} views={views} faded={inside && mesh.top} picked={partKey(picked) === partKey(mesh.part)} onClick={click} onHover={over} />
         ))}
-        <OrbitControls makeDefault target={[views.chord / 2, views.half_span / 2, 0]} enableDamping={false} />
         <FitCamera at={`${views.half_span}|${views.chord}|${look.view}|${look.n}`} view={look.view} min={boxMin} max={boxMax} free={canvas?.free ?? null} />
         {outlines.map((points, k) => <ProposedOutline key={k} points={points} />)}
         <ModelLabelsSync marks={drawn} layer={layer} free={canvas?.free ?? null} />
         <HoverSync hover={hover} label={hoverLabel} spot={spotOf} />
         <Drawn frame={frame} />
-      </Canvas>
+      </ModelCanvas>
       <ModelLabels marks={drawn} layer={layer} />
       <HoverPin hover={hover} label={hoverLabel} report={report} views={views} index={index} />
     </div>

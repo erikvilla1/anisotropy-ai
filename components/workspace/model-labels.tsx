@@ -29,7 +29,7 @@ const ARROW = 40;
 
 export function ModelLabelsSync({ marks, layer, free }: { marks: ModelMarksDrawn; layer: RefObject<HTMLDivElement | null>; free: FreeArea | null }) {
   const invalidate = useThree((s) => s.invalidate);
-  const sizes = useRef<{ of: ModelMarksDrawn; w: number; boxes: { w: number; h: number }[]; over: Box[] } | null>(null);
+  const sizes = useRef<{ of: ModelMarksDrawn; w: number; boxes: { w: number; h: number }[]; over: Box[]; free: FreeArea | null } | null>(null);
   const v = useMemo(() => new THREE.Vector3(), []);
   useEffect(() => { sizes.current = null; invalidate(); }, [marks, free, invalidate]);
   useFrame(({ camera, size }) => {
@@ -53,15 +53,19 @@ export function ModelLabelsSync({ marks, layer, free }: { marks: ModelMarksDrawn
       show(e, on && L > 6);
     });
     const names = [...el.querySelectorAll<HTMLElement>(".ml-label")];
-    if (sizes.current?.of !== marks || sizes.current.w !== size.width) {
+    if (sizes.current?.of !== marks || sizes.current.w !== size.width || sizes.current.free !== free) {
       // the key and the buttons lie over the model too: a label stands clear of them
-      const own = el.getBoundingClientRect(), over = [...(el.closest(".cv-shell")?.querySelectorAll(".st-key, .st-menu, .st-group") ?? [])].map((e) => { const b = e.getBoundingClientRect(); return { x: b.left - own.left, y: b.top - own.top, w: b.width, h: b.height }; });
-      sizes.current = { of: marks, w: size.width, boxes: names.map((e) => ({ w: e.offsetWidth, h: e.offsetHeight })), over };
+      const own = el.getBoundingClientRect(), over = [...(el.closest(".cv-shell")?.querySelectorAll(".st-key, .st-menu, .st-group, .mc-axes") ?? [])].map((e) => { const b = e.getBoundingClientRect(); return { x: b.left - own.left, y: b.top - own.top, w: b.width, h: b.height }; });
+      sizes.current = { of: marks, w: size.width, boxes: names.map((e) => ({ w: e.offsetWidth, h: e.offsetHeight })), over, free };
     }
     const boxes = sizes.current.boxes, points = marks.labels.map((l): [number, number, boolean] => { const [x, y, on] = seen(l.at); return [x, y, on && x >= 0 && y >= 0 && x <= size.width && y <= size.height]; });
     const f = free && size.width - free.left - free.right > 80 && size.height - free.top - free.bottom > 80 ? free : { left: 0, right: 0, top: 0, bottom: 0 };
     const room = { x: f.left + 4, y: f.top + 4, w: size.width - f.left - f.right - 8, h: size.height - f.top - f.bottom - 8 };
-    const placed = placeLabels(marks.labels.map((l, k) => ({ x: points[k][0], y: points[k][1], w: boxes[k]?.w ?? 0, h: boxes[k]?.h ?? 0, lead: !!l.lead })), room, sizes.current.over);
+    const keep: Box[] = (marks.keep ?? []).slice(1).map((b, k) => { // the strip between two of its lines, as a box on the screen
+      const a = marks.keep![k], at = [a.low, a.high, b.low, b.high].map(seen), xs = at.map((p) => p[0]), ys = at.map((p) => p[1]), x = Math.min(...xs), y = Math.min(...ys);
+      return { x, y, w: Math.max(...xs) - x, h: Math.max(...ys) - y };
+    });
+    const placed = placeLabels(marks.labels.map((l, k) => ({ x: points[k][0], y: points[k][1], w: boxes[k]?.w ?? 0, h: boxes[k]?.h ?? 0, lead: !!l.lead })), room, sizes.current.over, keep);
     names.forEach((e, k) => { const b = placed[k]; if (!b) return; e.style.transform = `translate(${b.x.toFixed(1)}px, ${b.y.toFixed(1)}px)`; show(e, points[k][2]); });
     each<SVGLineElement>(".ml-lead", (e, k) => {
       const label = marks.labels[k], b = placed[k];

@@ -1,17 +1,19 @@
 "use client";
 
-import { memo, useEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
-import { Canvas, useFrame, useThree } from "@react-three/fiber";
-import { Edges, OrbitControls } from "@react-three/drei";
+import { memo, useEffect, useMemo, useRef, type MutableRefObject } from "react";
+import { useFrame, useThree } from "@react-three/fiber";
+import { Edges } from "@react-three/drei";
 import * as THREE from "three";
 import { goneEdges, type JointShape, type ShapeSize } from "@/lib/joint-shape";
 import { FitCamera, type FitView } from "@/components/studio/fit-camera";
-import { WebGLMissing, webglAvailable } from "@/components/studio/webgl-missing";
+import { ModelCanvas } from "@/components/studio/model-canvas";
+import { useModelGround } from "@/components/studio/use-model-ground";
+import { EDGE_COLOR, OVER_COLORS, PART_COLORS } from "@/components/studio/part-material";
+import { PartShade } from "@/components/studio/part-shade";
 import { useCanvasSlots } from "./canvas-slots";
 import { Drawn } from "./model-3d-parts";
 
-const PART = { load_in: "#7c8591", load_out: "#b4b9c2", adhesive: "#d9a03f" } as const;
-const EDGE = "#101216", GHOST = "#ffffff";
+const PART = { load_in: PART_COLORS.body, load_out: PART_COLORS.bonded, adhesive: PART_COLORS.adhesive } as const;
 type P = [number, number, number];
 
 /** One block of the joint: a part in one step, or the bond there, with its edges. */
@@ -19,21 +21,21 @@ function Block({ part, at, size }: { part: keyof typeof PART; at: P; size: P }) 
   return (
     <mesh position={at} raycast={() => null}>
       <boxGeometry args={size} />
-      <meshStandardMaterial color={PART[part]} roughness={0.75} metalness={0.02} polygonOffset polygonOffsetFactor={1} polygonOffsetUnits={1} />
-      <Edges color={part === "adhesive" ? PART.adhesive : EDGE} threshold={15} raycast={() => null} />
+      <PartShade color={PART[part]} />
+      <Edges color={EDGE_COLOR} threshold={15} raycast={() => null} />
     </mesh>
   );
 }
 /** The joint as it is where a change moves it, dashed over the changed one. */
-function Ghost({ was, now }: { was: JointShape; now: JointShape }) {
+function Ghost({ was, now, color }: { was: JointShape; now: JointShape; color: string }) {
   const lines = useMemo(() => {
     const long = was.max[0] - was.min[0], points = goneEdges(was, now).flat().map((p) => new THREE.Vector3(...p));
-    const line = new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(points), new THREE.LineDashedMaterial({ color: GHOST, dashSize: long / 70, gapSize: long / 90, depthTest: false }));
+    const line = new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(points), new THREE.LineDashedMaterial({ color, dashSize: long / 70, gapSize: long / 90, depthTest: false }));
     if (points.length) line.computeLineDistances();
     line.renderOrder = 3;
     line.raycast = () => null;
     return line;
-  }, [was, now]);
+  }, [was, now, color]);
   useEffect(() => () => { lines.geometry.dispose(); lines.material.dispose(); }, [lines]);
   return <primitive object={lines} />;
 }
@@ -94,39 +96,30 @@ export const JointShape3D = memo(function JointShape3D({ shape, ghost, hot, look
   settled: string;
 }) {
   const holder = useRef<HTMLDivElement>(null), layer = useRef<SVGSVGElement>(null);
-  const [webgl, setWebgl] = useState<boolean | null>(null);
-  useEffect(() => { setWebgl(webglAvailable()); }, []);
+  const [ground] = useModelGround();
   const free = useCanvasSlots()?.free ?? null;
   const box = useMemo(() => { // the shape with its sizes, so that none is written outside the view
     const min: P = [...shape.min], max: P = [...shape.max];
     for (const s of shape.sizes) if (s.always) for (const p of [s.from, s.to]) for (const k of [0, 1, 2]) { min[k] = Math.min(min[k], p[k]); max[k] = Math.max(max[k], p[k]); }
     return { min, max };
   }, [shape]);
-  if (webgl === false) return <WebGLMissing />;
-  if (webgl === null) return <div className="studio-scene-loading" role="status">Loading the 3D view…</div>;
   const long = shape.max[0] - shape.min[0];
   // room at the sides for the words of the sizes, which are as large however small the model is drawn
   // the card at the top right of a wide window leaves the model all the width under it
   const under = !!free && free.right > 200;
   const words = free ? { left: free.left + (under ? 70 : 44), right: under ? 90 : free.right + 44, top: under ? Math.max(free.top, 170) : free.top + 12, bottom: free.bottom + 16 } : null;
   return (
-    <div ref={holder} className="studio-canvas joint-shape" data-testid="joint-shape" data-drawn="false" data-blocks={shape.boxes.length} data-look={look.view} data-ghost={ghost ? "true" : "false"}
+    <div ref={holder} className="mc studio-canvas joint-shape" data-testid="joint-shape" data-ground={ground} data-drawn="false" data-blocks={shape.boxes.length} data-look={look.view} data-ghost={ghost ? "true" : "false"}
       data-long={Number((shape.max[0] + shape.min[0]).toPrecision(9))} role="img" aria-label={`The joint in 3D with its sizes: ${shape.sizes.filter((s) => s.always).map((s) => s.text).join("; ")}`}>
-      <Canvas frameloop="demand" dpr={[1, 2]} gl={{ toneMapping: THREE.NoToneMapping, preserveDrawingBuffer: true }}
-        camera={{ position: [long, -2 * long, long], up: [0, 0, 1], fov: 24, near: long / 100, far: long * 40 }}>
-        <ambientLight intensity={1.1} />
-        <hemisphereLight args={["#ffffff", "#4a4f58", 0.9]} position={[0, 0, 1]} />
-        <directionalLight position={[-2 * long, -4 * long, 6 * long]} intensity={1.35} />
-        <directionalLight position={[4 * long, 3 * long, 2 * long]} intensity={0.4} />
+      <ModelCanvas size={long}>
         {shape.boxes.map((b, i) => (
           <Block key={`${i}-${b.x.join()}-${b.z.join()}`} part={b.part} at={[(b.x[0] + b.x[1]) / 2, shape.width / 2, (b.z[0] + b.z[1]) / 2]} size={[b.x[1] - b.x[0], shape.width, b.z[1] - b.z[0]]} />
         ))}
-        {ghost ? <Ghost was={ghost} now={shape} /> : null}
+        {ghost ? <Ghost was={ghost} now={shape} color={OVER_COLORS[ground].was} /> : null}
         <SizeTracker sizes={shape.sizes} hot={hot} layer={layer} card={under ? free.right : 0} />
-        <OrbitControls makeDefault enableDamping={false} />
         <FitCamera at={`${settled}|${look.view}|${look.n}`} look={`${look.view}|${look.n}`} view={look.view} min={box.min} max={box.max} free={words} />
         <Drawn frame={holder} />
-      </Canvas>
+      </ModelCanvas>
       <svg ref={layer} className="joint-sizes" aria-hidden="true" data-testid="joint-sizes" />
     </div>
   );
