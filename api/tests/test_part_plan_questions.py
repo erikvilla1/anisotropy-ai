@@ -69,7 +69,9 @@ PULL_US_STEPS = (
     step("move", "clamp the end at x = 200 and pull it 0.12 in along x", edges=["end-x-high"], holds="clamped", value="0.12", unit="in",
          direction="+x"),
     step("progressive", "What is the peak load"),
-    step("answer", PULL_ASK, question=PULL_ASK))
+    # two things asked are two answers, as the real model plans them
+    step("answer", "What is the peak load", question="What is the peak load?"),
+    step("answer", "when does the first damage begin?", question="When does the first damage begin?"))
 
 # What a good model answers for each question of the bank (none where the server answers before any model is asked).
 SHEAR_ASK = ("Clamp the ends at x = 0 and x = 200 and lay the panel up [0/45/-45/90]s of a tape with E1 = 138 GPa, E2 = 9.0 GPa, "
@@ -512,8 +514,8 @@ ANSWERS: dict[str, dict | None] = {
         plan(PANEL_LAYUP, X_LOW, step("move", "clamp the end at x = 200 and pull it 3 mm along x", edges=["end-x-high"], holds="clamped",
                                       value="3", unit="mm", direction="+x"),
              step("progressive", "find the ultimate load and the load at first damage"),
-             step("answer", "find the ultimate load and the load at first damage",
-                  question="What are the ultimate load and the load at first damage?")),
+             step("answer", "find the ultimate load", question="What is the ultimate load?"),
+             step("answer", "the load at first damage", question="What is the load at first damage?")),
     f"{PULL_US} {PULL_ENERGIES} {PULL_ASK}": plan(*PULL_US_STEPS),
     f"{PULL_US} {PULL_ASK}": plan(*PULL_US_STEPS),
     f"{PANEL_LAYUP['quote']}, clamp the end at x = 0, pull the end at x = 200 with 2 kN and follow the plies to failure: what is the "
@@ -527,7 +529,8 @@ ANSWERS: dict[str, dict | None] = {
              step("hold", "encastre the end at x = 0", edges=["end-x-low"], holds="clamped"),
              step("move", "displace the end at x = 200 by 2.5 mm in +x, held along x only so the width is free to contract",
                   edges=["end-x-high"], holds="held", freedoms=["x"], value="2.5", unit="mm", direction="+x"),
-             step("progressive", "progressive failure, give the load-displacement curve")),
+             step("progressive", "progressive failure, give the load-displacement curve"),
+             step("answer", "give the load-displacement curve", question="What is the load-displacement curve?")),
     f"{PANEL_LAYUP['quote']}, clamp the end at x = 0, clamp the end at x = 200 and move it 1 mm along x, then solve":
         plan(PANEL_LAYUP, X_LOW, step("move", "clamp the end at x = 200 and move it 1 mm along x", edges=["end-x-high"], holds="clamped",
                                       value="1", unit="mm", direction="+x"),
