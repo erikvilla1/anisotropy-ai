@@ -228,8 +228,9 @@ export const asksOfPull = (question: string, p: Pick<ProgressiveWords, "stiffnes
 /** The answer to a question on a part followed to failure (ADR-0171 amendment 31): the largest force and the first ply failure lead,
  * then the stiffness, the order of failure, what stands against the largest force, and where the curve is. A question that asks the
  * stiffness, the first failure or the order leads with that; the first failure's lead gives both where it begins, at one point, and where
- * it has spread, since the point's own force falls on a finer mesh (ADR-0205 amendment 6). */
-export function progressiveAnswer(p: ProgressiveWords, question: string): { heading: string; more: string[]; note: string } {
+ * it has spread, since the point's own force falls on a finer mesh (ADR-0205 amendment 6). With `short`, for a heading of few characters, the
+ * second is the first line under it. */
+export function progressiveAnswer(p: ProgressiveWords, question: string, short = false): { heading: string; more: string[]; note: string } {
   const q = question.toLowerCase();
   const largest = `${p.pulled ? `Largest force on ${p.support}` : "The part carries at most"} ${p.largest}${p.settled ? "" : p.pulled ? ", on this mesh: not settled" : ": not settled"}`;
   const first = p.first ? `First ply failure: ${p.first}` : "No ply fails within what was stated";
@@ -241,14 +242,17 @@ export function progressiveAnswer(p: ProgressiveWords, question: string): { head
   const rest = (...lead: (string | null)[]) => [...lead.flatMap((l) => (l ? [`${l}.`] : [])), ...(p.unsettled ? [p.unsettled] : []), ...(curve ? [curve] : [])];
   if (stiffness && (ASKS_PULL_STIFFNESS.test(q) || HOW_STIFF.test(q)) && !ASKS_BENDING.test(q)) return { heading: stiffness, more: rest(largest, first, spread), note: p.note };
   if (order && ASKS_ORDER.test(q)) return { heading: order, more: [...stages, ...rest(largest)], note: p.note };
-  if (p.first && (ASKS_FIRST.test(q) || ASKS_FIRST_PLAINLY.test(q)) && !/\b(?:ultimate|peak|largest|maximum)\b/.test(q)) return { heading: p.spread ? `${first}, at the worst point of a ply; ${p.spread}` : first, more: rest(largest, stiffness, order), note: p.note };
+  if (p.first && (ASKS_FIRST.test(q) || ASKS_FIRST_PLAINLY.test(q)) && !/\b(?:ultimate|peak|largest|maximum)\b/.test(q)) {
+    return p.spread && !short ? { heading: `${first}, at the worst point of a ply; ${p.spread}`, more: rest(largest, stiffness, order), note: p.note }
+      : { heading: first, more: rest(spread, largest, stiffness, order), note: p.note };
+  }
   return { heading: largest, more: rest(first, spread, stiffness, order), note: p.note };
 }
 
 /** The same answer as the workspace chat says it of an imported model (ADR-0105 amendment 2): spoken of as a model, under a title short
  * enough for a chat's heading (60 characters), with the whole sentence first below it where the title had to be cut. */
 export function importedPullAnswer(p: ProgressiveWords, question: string): { title: string; lines: string[]; note: string } {
-  const said = progressiveAnswer(p, question);
+  const said = progressiveAnswer(p, question, true);
   const heading = asModel(said.heading), more = said.more.map(asModel);
   if (heading.length <= 60) return { title: heading, lines: more, note: said.note };
   const title = heading.startsWith("Order of failure") ? "Order of failure" : heading.startsWith("First ply failure") ? "First ply failure"
