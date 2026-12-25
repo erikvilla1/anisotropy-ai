@@ -125,6 +125,22 @@ def test_a_question_back_that_asks_the_engineer_for_a_result_is_refused_and_one_
         assert asked_back_reason(asked, sentence) is None, asked
 
 
+def test_a_question_of_the_sentence_handed_back_is_refused_and_a_question_of_its_own_stands():
+    """ADR-0139 amendment 13, on made-up cases: the sentence asks it, so it is not what the sentence left out."""
+    from anisotropy_api.planner import RESULT_ASKED_BACK, hands_back
+    sentence = ("How much load does this tie carry before it snaps? Carbon, 120 mm x 20 mm, plies 0.15 mm. Is one end enough to hold it? "
+                "What force does the bolt at 2.5 mm from the edge see, and which ply goes first?")
+    for asked in ("How much load does the tie carry before it snaps?", "How much load does this tie carry?", "Is one end enough to hold it?",
+                  "What force does the bolt at 2.5 mm from the edge see, and which ply goes first?"):
+        assert asked_back_reason(asked, sentence) == RESULT_ASKED_BACK, asked
+    for asked in ("Which end is held?", "Is the 120 mm along the fibres?", "How thick is the tie at the bolt?", "Which bolt?",
+                  "Is the load on one end or on both ends of the tie?"):
+        assert asked_back_reason(asked, sentence) is None, asked
+    assert not hands_back("Which edge?", "Hold it. Which edge?"), "too short to show whose question it is"
+    assert asked_back_reason("How much force will the strap take before it breaks?", "a strap 90 x 15 mm, pull it") == RESULT_ASKED_BACK, "reworded"
+    assert asked_back_reason("How much load does the part see when it is full?", "a tank bracket 90 x 15 mm") is None, "an input"
+
+
 def test_a_question_back_about_commas_is_refused_where_they_are_decimal_commas_and_stands_where_thousands_could_be_meant():
     """ADR-0139 amendment 5, on a made-up sentence: each comma sits between digits in a value with its unit."""
     from anisotropy_api.planner import COMMAS_ASKED_BACK

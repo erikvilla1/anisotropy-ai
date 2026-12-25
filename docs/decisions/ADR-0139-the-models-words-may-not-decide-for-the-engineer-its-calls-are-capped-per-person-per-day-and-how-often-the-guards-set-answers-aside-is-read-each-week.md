@@ -173,3 +173,16 @@ On 2026-11-24 the founder read IBM and Anthropic's guide "Architecting secure en
 **Decision.** `planner.plan_with` holds those numbers while it checks the second try (`told`), for every planner. Where the second try is still refused for a question back that cannot stand, the engineer reads why the plan before it was refused.
 
 **Evidence.** `cd api && uv run pytest tests/test_repair_first.py`: the engine's thickness may be asked about, a number the refused plan made up may not, and the engine's reason is the one shown.
+
+## Amendment 13, 2026-12-25 (a question the sentence itself asks may not be handed back; not yet confirmed by the founder)
+
+**Context.** A statement that opened with its question ("How much load does this tie carry before it snaps?") and then gave the part, its plies and its strengths came back with that question, one word changed. Nothing was drawn. Amendment 4 names the results it knows by their words, and a load carried was not among them, since "how much load" is most often an input.
+
+**Options.**
+1. Add the load to amendment 4's words. Rejected alone: the next question would be worded another way.
+2. Compare the question back with the questions the sentence asks. Amendment 4 rejected this alone, because a reworded question gets past it.
+3. Both (chosen): the words catch a reworded result, the comparison catches the engineer's own question whatever it asks.
+
+**Decision.** `planner.hands_back`, called at the end of `planner.asked_back_reason`: with the words that only point left out ("the", "this"), a question back of four words or more that holds 85 % of its words alike, in order, with a question the sentence asks is refused as amendment 4 refuses a result. `asks_a_result` reads "how much load ... before it breaks" as a result; "how much load does the shelf carry?" stays an input. The shape's planner (ADR-0206 amendment 37) may not ask back for any load. The planner is asked once more, with the reason.
+
+**Evidence.** `cd api && uv run pytest -q tests/test_question_back_numbers.py tests/test_part_start.py`; a new question in `tests/assistant-questions/part-start.json` opens with its own question. No evidence yet from a real model.
