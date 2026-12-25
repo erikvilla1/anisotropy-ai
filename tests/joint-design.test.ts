@@ -24,6 +24,7 @@ test("a patch designed from its rules says the plies, the steps, the size, the l
   assert.equal(bondStepsTable(found).rows.length, found.steps.length);
   const short = bondDesignView({ ...found, need: { load: 999, met: false, any: false } });
   assert.match(short.rest[0], /^That is below the 999 N\/mm asked for: nothing tried carries it\.$/);
+  assert.ok(!view.rest.some((line) => line.includes("its ply's")) && bondDesignView({ ...found, ply_aside: true }).rest.some((line) => line.includes("not by its ply's")));
   assert.equal(readBondDesign({ action: "design", found: { chosen: {} } }), null);
   assert.equal(readBondDesign(null), null);
 });

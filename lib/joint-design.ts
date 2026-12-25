@@ -10,7 +10,7 @@ type Bond = { name: string; plies: number | null; lengths: number[]; overlap: nu
 export type BondDesign = {
   chosen: Bond; options: Bond[]; worked: number; steps: { length: number; plies: number | null; thickness: number }[]; by_plies: { name: string; points: { plies: number; load: number }[] }[];
   need: { load: number; met: boolean; any: boolean } | null; aim: "strongest" | "lightest"; damage: number | null; longest: number | null; width: number | null; ledge: number | null; drop: number | null;
-  by_transfer: string[]; most: number; stiffness: number; units: { length: string; force: string };
+  by_transfer: string[]; most: number; stiffness: number; /** the ply's own values stated beside a laminate's, and not used */ ply_aside?: boolean; units: { length: string; force: string };
 };
 
 /** A plan's design step, read from its change; null when it is not one. */
@@ -45,6 +45,7 @@ export function bondDesignView(d: BondDesign, report?: Pick<JointReport, "adhere
       ...(patch ? [`At its thickest the patch is ${shown(d.stiffness, 3)} times as stiff as ${part}.`] : []),
       ...(d.ledge !== null || d.drop !== null || d.longest !== null ? [`It keeps to ${listed([...(d.ledge === null ? [] : [`at least ${size(d.ledge)} past the damage`]), ...(d.drop === null ? [] : [`more than ${size(d.drop)} for each ply dropped`]), ...(d.longest === null ? [] : [`no more than ${size(d.longest)} in all`])])}.`] : []),
       ...(d.by_transfer.length ? [`No rule for the ${listed(d.by_transfer.map((key) => (key === "ledge" ? (patch ? "length past the damage" : "overlap") : "ply drops")))} was given, so it is set by the joint's own transfer length, 1/λ, over which the adhesive hands the load across.`] : []),
+      ...(d.ply_aside ? ["Each laminate is worked by its own modulus and strength along the load, not by its ply's."] : []),
       `It is ${d.aim === "lightest" && need?.any ? "the lightest that carries the load" : "the one with the least material among those within 5 % of the strongest"}, of ${d.worked} worked.`,
       PATCH_LEAVES_OUT],
     method: `Hand calculation · shear lag · each ${patch ? "patch" : "overlap"} worked on its own · peel not included`,

@@ -125,3 +125,28 @@ def test_the_shear_parameter_is_given_and_the_other_share_stands_beside_the_one_
         assert row["other"]["share"] == 0.25 and row["other"]["ratio"] == pytest.approx(own)
     ranged = joint_cases({key: value for key, value in sheared.items() if key != "bondline"}, [{"stated": []}], {"path": "adhesives.1.thickness", "from": {"value": 0.1, "unit": "mm"}, "to": {"value": 1, "unit": "mm"}})["against"]["rows"]
     assert ranged[0]["cases"][0][0]["other"]["ratio"] == pytest.approx(answer["bondline"][0]["other"]["ratio"])
+
+
+PLY = [state(f"adherends.load_out.{key}", value, unit) for key, value, unit in (("E1", 130, "GPa"), ("E2", 9, "GPa"), ("G12", 5, "GPa"), ("nu12", 0.3, None), ("F1t", 1900, "MPa"), ("F1c", 1100, "MPa"),
+                                                                                  ("F2t", 55, "MPa"), ("F2c", 180, "MPa"), ("F6", 80, "MPa"))]
+
+
+def test_a_laminates_own_modulus_and_strength_are_used_whatever_its_ply_is_said_to_be():
+    plain, both = design_joint(None, PANEL, GLASS, RULES), design_joint(None, [*PANEL, *PLY], [{**one, "stated": [*one["stated"], state("adherends.load_out.layup", "[0/45]")]} for one in GLASS], RULES)
+    assert both["chosen"] == plain["chosen"] and both["ply_aside"] is True and plain["ply_aside"] is False
+    assert "E1" not in both["table"]["adherends"]["load_out"]
+
+
+def test_a_patch_given_by_its_ply_alone_is_worked_from_its_plies_in_the_order_stated():
+    layups = [{"name": name, "stated": [state("adherends.load_out.layup", value)]} for name, value in (("all 0", "0"), ("cross", "[0/90]"))]
+    found = design_joint(None, [*PANEL, *PLY], layups, RULES)
+    assert {row["name"] for row in found["options"]} == {"all 0", "cross"} and found["stiffness"] <= STIFFEST * 1.3
+    again = joint_report(joint_from_dict(found["table"]))["adhesives"][0]
+    assert found["chosen"]["load"] == pytest.approx(min(value for value in (again["elastic_limit_load"], (again["breaks"] or {}).get("load")) if value))
+    cross = design_joint(None, [*PANEL, *PLY], layups[1:], RULES)
+    joint = joint_from_dict(cross["table"])
+    q = 1 / (1 - 0.3**2 * 9 / 130)  # two plies, one each way, held flat: A11, A22 and A12 of the pair by hand
+    a11, a12 = (130 + 9) / 2 * q, 0.3 * 9 * q
+    assert joint.steps[0].outer_modulus_pa == pytest.approx(130e9) and joint.steps[1].outer_modulus_pa == pytest.approx((a11 - a12**2 / a11) * 1e9)
+    with pytest.raises(MissingValues, match="angles of the patch's plies"):
+        design_joint(None, [*PANEL, *PLY], None, RULES)

@@ -21,7 +21,7 @@ from typing import Callable
 
 from .bolted_design import design_limits as _limits
 from .improve import ranked, short, tried
-from .joint import MissingValues, describe_joint, joint_from_dict, joint_report, stated_path
+from .joint import PLY_KEYS, MissingValues, _layup, describe_joint, joint_from_dict, joint_report, stated_path
 from .units import UNIT_SYSTEMS
 
 GOALS = ("failure", "peak")
@@ -162,9 +162,25 @@ def _open(stated: list[dict]) -> tuple[bool, bool]:
 
 def _stiffness(table: dict) -> float:
     """The patch's modulus times its thickness over the part's, where the patch is thickest."""
-    step = table["steps"][-1]
-    each = [step.get(f"{side}_modulus", table["adherends"][side].get("modulus", 0.0)) * step[f"{side}_thickness"] for side in _SIDES]
-    return each[1] / each[0] if each[0] else 0.0
+    step = joint_from_dict(table).steps[-1]
+    return step.outer_modulus_pa * step.outer_thickness_m / (step.inner_modulus_pa * step.inner_thickness_m)
+
+
+def _laminate(base: list[dict], option: dict) -> tuple[list[dict], list[float] | None, bool]:
+    """A material on offer with what the description says of the patch: its entries, the angles its plies repeat where it is worked from its ply, and
+    whether the ply's own values were set aside. A laminate given by its modulus along the load is worked by that and by its strength, whatever
+    the ply is said to be beside it: they are the laminate's own. One given by its ply alone needs its plies' angles."""
+    entries = [*base, *option["stated"]]
+    ply = {f"adherends.load_out.{key}" for key in PLY_KEYS if key != "ply_thickness"}
+    said = {entry["path"]: entry["value"] for entry in entries if entry["path"] in ply}
+    of_ply = set(said) - {"adherends.load_out.layup", "adherends.load_out.plies_dropped_at"}
+    if any(entry["path"] == "adherends.load_out.modulus" for entry in entries):
+        return [entry for entry in entries if entry["path"] not in ply], None, bool(of_ply)
+    if not of_ply:
+        return [entry for entry in entries if entry["path"] not in ply], None, False
+    if "adherends.load_out.layup" not in said:
+        raise MissingValues("The design is missing: the angles of the patch's plies", ["the angles of the patch's plies, or the laminate's modulus along the load and its strength"])
+    return [entry for entry in entries if entry["path"] not in ply or entry["path"] in of_ply], _layup(said["adherends.load_out.layup"], "The patch's layup"), False
 
 
 def design_joint(data: dict | None, stated: list[dict], options: list[dict] | None = None, limits: list[dict] | None = None, whole: bool = True) -> dict:
@@ -184,16 +200,23 @@ def design_joint(data: dict | None, stated: list[dict], options: list[dict] | No
     if held.get("longest") is not None and held.get("damage") is not None and held["longest"] <= held["damage"]:
         raise ValueError("The patch may be no longer than the damage it covers, so no bond is left")
     choices, rows, taken = options or [{"name": "", "stated": []}], [], 0
+    materials = [_laminate(base, option) for option in choices] if ladder else [([*base, *option["stated"]], None, False) for option in choices]
     half = lambda value: None if value is None else (value - held.get("damage", 0.0)) / (2 if held.get("damage") is not None else 1)  # noqa: E731
     room = half(held.get("longest"))  # the overlap there is room for, on each side of the damage
 
     def laid(option: dict, plies: int | None, lengths: list[float]) -> dict:
         count = len(lengths)
-        entries = [*base, *option["stated"], {"path": "steps.count", "value": count, "unit": None}]
+        own, angles, _ = materials[next(k for k, one in enumerate(choices) if one is option)]
+        entries = [*own, {"path": "steps.count", "value": count, "unit": None}]
+        stack = lambda many: "[" + "/".join(f"{angles[k % len(angles)]:g}" for k in range(many)) + "]"  # noqa: E731
+        if plies is not None and angles:  # its plies in the order stated, over and over, the first against the part
+            entries.append({"path": "adherends.load_out.layup", "value": stack(plies), "unit": None})
         for k, length in enumerate(lengths, 1):
             entries.append({"path": f"steps.{k}.length", "value": length, "unit": None})
             if plies is not None:
                 entries.append({"path": f"steps.{k}.load_out_plies", "value": k, "unit": None})
+                if angles and len(set(angles)) > 1:
+                    entries.append({"path": f"steps.{k}.load_out_layup", "value": stack(k), "unit": None})
         return {"entries": entries, "table": describe_joint(data, entries, whole)}
 
     def answered(option: dict, plies: int | None, lengths: list[float]) -> dict:
@@ -268,4 +291,4 @@ def design_joint(data: dict | None, stated: list[dict], options: list[dict] | No
             "damage": held.get("damage"), "longest": held.get("longest"), "width": held.get("width"), "ledge": held.get("ledge"), "drop": held.get("drop"),
             "units": {"length": UNIT_SYSTEMS[units]["length"][1], "force": UNIT_SYSTEMS[units]["N"][1]},
             "by_plies": [{"name": name, "points": [{"plies": plies, "load": max(row["load"] for row in group)} for (own_name, plies), group in groups.items() if own_name == name]} for name in dict.fromkeys(key[0] for key in groups)] if ladder else [],
-            "by_transfer": [key for key, own_length in by_transfer.items() if own_length], "most": max(row["load"] for row in rows), "stiffness": _stiffness(chosen["table"])}
+            "by_transfer": [key for key, own_length in by_transfer.items() if own_length], "most": max(row["load"] for row in rows), "stiffness": _stiffness(chosen["table"]), "ply_aside": any(aside for _, _, aside in materials)}
