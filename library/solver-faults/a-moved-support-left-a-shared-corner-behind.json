@@ -5,10 +5,7 @@
   "what": "A support that moves its edges left a node where it was when an earlier-listed support shared the node and held none of the translations moved, as a symmetry edge listed before a moved end does: the stiffness and the stresses near that corner read far too high. A model with no moved support, or whose moved support shares no node, was not affected.",
   "touches": {
     "supports": [
-      "held",
-      "symmetry",
-      "simply supported",
-      "simply supported, free in plane"
+      "moved"
     ]
   },
   "record": "ADR-0193 amendment 6"
