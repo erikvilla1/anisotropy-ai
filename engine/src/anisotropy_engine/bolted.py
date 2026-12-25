@@ -373,7 +373,7 @@ def bolted_missing(table: dict) -> list[str]:
     if uneven and None in counts:
         out.append("how many bolts each row has")
     if "pitch" not in layout and not ("width" in layout and rows and None not in counts):
-        out.append("the spacing of the bolts across the load, or the joint's width and the bolts in each row")
+        out.append("how many bolts each row has across the width" if "width" in layout and rows else "the spacing of the bolts across the load, or the joint's width and the bolts in each row")
     elif uneven and "width" not in layout:
         out.append("the joint's width")
     if len(rows) > 1:
@@ -509,6 +509,8 @@ def bolted_report(joint: Bolted) -> dict:
         out = {"mode": check["mode"], "member": check["member"], "row": check["row"], "words": words(check), "load": check["load"] / unit, "strength": check["strength"] / stress}
         if joint.width is not None:
             out["force"] = check["load"] * joint.width / force
+        if joint.planes == 2 and joint.kind == "joint":
+            out["on_half"] = check["load"] / 2 / unit  # what an engineer who works half of a symmetric joint calls its load
         if check.get("concentration") is not None:
             out["concentration"] = check["concentration"]
         if joint.load is not None:

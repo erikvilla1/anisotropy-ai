@@ -32,12 +32,14 @@ sentence that only gives values for a joint already stated, or answers what was 
 Leave a value the sentence does not write out, without asking: the server asks for every missing value itself, in one question, and keeps what was
 stated. Ask back only where the words fit two readings that change the joint. No strength, stiffness or factor is ever supplied by you.
 A plate's strengths are its strength in tension along the load (ultimate or yield as the sentence gives it), in bearing, and in shear in its plane.
+A strength the sentence sets equal to another it gives in a number is stated with that number.
 A modulus is the plate's along the load. A bolt's shear strength is its material's, a stress. material is metal or composite, from what the
 sentence says the plate is made of, and is left out where it does not say. The spacing across the load is layout.pitch, whether the sentence calls
 it pitch, spacing or width W for each bolt; the spacing between rows, along the load, is rows.all.spacing. The width of the whole joint or patch is layout.width. The
 distance from a hole's centre to the plate's end along the load is layout.edge_distance; to the side it is layout.side_distance. rows.count is how
 many rows there are along the load, and one bolt or a single line across the load is one row; rows.all.bolts is how many bolts are side by side in a row,
-stated only where the sentence gives it or the rows differ, each row then on its own. Bolts one behind another along the load are rows.
+stated only where the sentence gives it or the rows differ, each row then on its own. A joint of one bolt has 1 across, and so has each row where the
+sentence puts its bolts in one line along the load. Bolts one behind another along the load are rows.
 A thickness the sentence gives as half of the middle plate is stated as half_thickness, never doubled by you. A load per unit width is applied.load; a
 total force is applied.force, with applied.width where the sentence says the width it acts on. applied.on is half only where the sentence says that
 the load is on half of a symmetric joint; otherwise it is left out. A load the sentence asks for is not one it states.
@@ -46,7 +48,8 @@ it gives is bolt.stiffness. stiffness.method is half_joint only where the senten
 stiffness.constants only where it says that metal plates are riveted, or names the kind of plates the constants are for: rivets
 in plates of no stated material leave it out.
 A question of what one input should be among several values, or of how the result changes with it, is one compare step, and a value
-compared is not in the description. A design left open, with no values to choose between, is not planned: ask for the values to start from, in one question.
+compared is not in the description. A design left open, with no values to choose between, is not planned. Where it is all the sentence asks, ask
+for the values to start from, in one question. Where the sentence also asks what can be worked, plan that and ask nothing: the open part is listed as not read, not_offered.
 Copy each number exactly as the sentence writes it, digit for digit, and its unit exactly as written beside it, or an empty string when it writes
 none; never convert, compute, round, complete or guess a number. A length written as so many bolt diameters has the unit D. Bolts and adhesive
 sharing a load, fatigue, and a joint in compression are not worked here: plan nothing and say so in the question, asking whether the static

@@ -4,7 +4,7 @@
  * failing, and the values, every row, the design rules and the assumptions folded under them. Drawn from what was kept with the answer. */
 
 import type { ReactNode } from "react";
-import { boltedCompareView, boltedGraph, boltedMethod, boltedSaid, boltedValues, rowsTable, ruleRows, RULES_HEAD, type BoltedAsks, type BoltedCompared, type BoltedReport, type BoltedWorked } from "@/lib/bolted";
+import { boltedAnswers, boltedCompareView, boltedGraph, boltedMethod, boltedValues, rowsTable, ruleRows, RULES_HEAD, type BoltedAsks, type BoltedCompared, type BoltedReport, type BoltedWorked } from "@/lib/bolted";
 import { unitText } from "@/lib/repair";
 import { AnswerCard } from "./answer-card";
 import { BoltedDrawing } from "./bolted-drawing";
@@ -26,8 +26,7 @@ function Graph({ graph, report }: { graph: "bolts" | "modes"; report: BoltedRepo
 
 /** `asked` is what each question asks for, in the order asked. */
 export function BoltedAnswerCard({ worked, asked, read = [], old, actions }: { worked: BoltedWorked; asked: BoltedAsks[]; read?: string[]; old?: ReactNode; actions?: ReactNode }) {
-  const { table, report } = worked, said = asked.map((a) => boltedSaid(a, report, table)), told = new Set<string>();
-  const answers = said.map((s) => ({ ...s, rest: s.rest.filter((line) => !told.has(line) && !!told.add(line)) })); // a caution is said once
+  const { table, report } = worked, answers = boltedAnswers(asked, report, table);
   const graphs = [...new Set(asked.map((a) => boltedGraph(a, report)))].filter((g): g is "bolts" | "modes" => g !== null), draws = asked.some((a) => a !== "outside");
   return (
     <AnswerCard testId="bolted-card" answers={answers} method={boltedMethod(report)} old={old} actions={actions}

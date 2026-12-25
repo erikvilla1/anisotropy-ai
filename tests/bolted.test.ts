@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
-import { answeredAsk, asksOf, asksWhy, boltBars, boltedCompareView, boltedGraph, boltedNext, boltedSaid, boltedTitle, boltedValues, keptBolted, modeBars, mostLoaded, PATCH_NOT_TESTED, rowsTable, ruleRows, type BoltedAsks } from "../lib/bolted";
+import { answeredAsk, asksOf, asksWhy, boltBars, boltedAnswers, boltedCompareView, boltedGraph, boltedNext, boltedSaid, boltedTitle, boltedValues, keptBolted, modeBars, mostLoaded, PATCH_NOT_TESTED, rowsTable, ruleRows, type BoltedAsks } from "../lib/bolted";
 import { readBolted, readJoint, readRepair, routeStart } from "../lib/work-intent";
 import { routeWorkspace } from "../lib/draft";
 import { routeCadAsk } from "../lib/cad-chat";
@@ -100,8 +100,9 @@ test("an answer to a value asked for goes with the sentence it completes", () =>
 test("what is offered next is not what was just asked, and a why goes to our own pages", () => {
   assert.ok(boltedNext(ROWS.report!, ["bolts"]).every((c) => c.asks !== "bolts"));
   assert.ok(boltedNext(ROW.report!, ["failure"]).some((c) => c.asks === "modes"));
-  for (const why of ["Why do the end bolts carry the most?", "what is bypass load?", "explain the half-joint method"]) assert.equal(asksWhy(why), true, why);
-  for (const not of ["what is the bearing stress in the plate at row 2?", "What load does it fail at?", "why not 4 rows?", "make the bolts bigger"]) assert.equal(asksWhy(not), false, not);
+  for (const why of ["Why do the end bolts carry the most?", "what is bypass load?", "explain the half-joint method",
+    "How would I lower the load on the outer bolts?", "what could I do to reduce the bearing stress?", "how do you spread the load more evenly?"]) assert.equal(asksWhy(why), true, why);
+  for (const not of ["what is the bearing stress in the plate at row 2?", "What load does it fail at?", "why not 4 rows?", "make the bolts bigger", "How much load can it carry?", "how do the bolts share the load here?", "how would 10 mm bolts lower the load?"]) assert.equal(asksWhy(not), false, not);
 });
 
 test("a bolted joint's or patch's words open its page, and a part's bolts do not", () => {
@@ -116,4 +117,27 @@ test("a bolted joint's or patch's words open its page, and a part's bolts do not
   for (const text of ["a bracket with four bolt holes", "a wing skin riveted to the spar", "a bonded patch repair over a bolt hole", "an open-hole coupon", "a stepped-lap bonded joint", "a flange with 8 bolts", "", "a pipe with an 80 mm bolt circle"]) assert.equal(readBolted(text), null, text);
   assert.deepEqual(routeWorkspace("a bolted joint: 6 mm plate, one row of 8 mm bolts, 40 mm apart", { modelReads: true, plates: true }), { route: "workspace-open", target: "fea" });
   assert.deepEqual(routeCadAsk("a bolted joint with two rows of bolts", null, { blank: true, pending: false, plates: true }), { route: "cad-section", target: "bolted" });
+});
+
+test("two asks that lead with the same words are one answer, and a load on a double-shear joint is said on half of it too", () => {
+  const report = ROW.report!, both = boltedAnswers(["failure", "modes"], report, ROW.bolted);
+  assert.equal(both.length, 1);
+  assert.equal(both[0].lead, boltedSaid("modes", report, ROW.bolted).lead);
+  assert.equal(boltedAnswers(["bolts", "movement"], ROWS.report!, ROWS.bolted).length, 2);
+  const halved = { ...report, failure: { ...report.failure!, on_half: report.failure!.load / 2 } };
+  const said = boltedSaid("failure", halved, ROW.bolted), lines = [said.second, ...said.rest].filter((l) => l?.startsWith("On half of the joint that is "));
+  assert.equal(lines.length, 1);
+});
+
+test("a stress asked for is said in both plates, and a movement asked for is in every row", () => {
+  const said = boltedSaid("stress", ROWS.report!, ROWS.bolted);
+  assert.ok(said.rest.some((l) => /^In .+ it is at most [\d,.]+ ksi\.$/.test(l)), said.rest.join(" | "));
+  const table = rowsTable(ROWS.report!);
+  assert.equal(table.head.filter((h) => h.includes("moves (")).length, 2);
+  assert.ok(table.rows.every((r) => r.cells.length === table.head.length));
+});
+
+test("a bolted joint told by its bolts and one size opens its page; a question about bolts does not", () => {
+  assert.deepEqual(routeStart("I have a bolted patch over a 60 mm hole in a skin, one plate held by 24 blind fasteners. How much load can it carry?"), { route: "set-up", kind: "bolted" });
+  assert.equal(routeStart("How do four bolts share the load in a bolted joint?").route, "general");
 });

@@ -241,6 +241,19 @@ def test_everything_missing_is_named_at_once():
     assert bolted_missing(no_end) == []
 
 
+def test_a_stated_width_asks_only_for_the_bolts_across_it():
+    table = one_row(layout={"width": 40.0, "edge_distance": 24.0})
+    assert bolted_missing(table) == ["how many bolts each row has across the width"]
+    table["rows"] = [{"bolts": 1}]
+    assert bolted_missing(table) == []
+
+
+def test_a_double_shear_failure_is_also_given_on_half_of_the_joint():
+    double = answer(one_row(shear="double"))
+    assert double["failure"]["on_half"] == pytest.approx(double["failure"]["load"] / 2)
+    assert "on_half" not in answer(one_row(shear="single"))["failure"]
+
+
 @pytest.mark.parametrize("changes, words", [
     ({"layout": {"pitch": 8.0, "edge_distance": 24.0}}, "wider than the width"), ({"layout": {"pitch": 40.0, "edge_distance": 4.0}}, "run out of the plate"),
     ({"rows": [{"bolts": 3}], "layout": {"pitch": 40.0, "width": 80.0, "edge_distance": 24.0}}, "do not fit"), ({"applied": {"load": -5.0}}, "in tension"),

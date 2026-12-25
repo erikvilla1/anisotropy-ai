@@ -113,7 +113,8 @@ def _in_diameters(value: Any, sentence: str) -> bool:
 
 
 _ONE = {"rows.count": re.compile(r"\b(?:single|one|a|1)[\s-]+(?:line\s+of|row|bolt|fastener|rivet|pin)|\b(?:single|one)[\s-]*(?:bolt|row)", re.I),
-        "bolts": re.compile(r"\b(?:single|one|a|1)[\s-]+(?:bolt|fastener|rivet|pin)|\bsingle[\s-]*bolt", re.I)}
+        "bolts": re.compile(r"\b(?:single|one|a|1)[\s-]+(?:bolt|fastener|rivet|pin)|\bsingle[\s-]*bolt"
+                             r"|\b(?:in|single|one)\s+(?:(?:a|one|single|the|same|straight)\s+)*(?:line|file|column|tandem|series)\b|\bone\s+behind\s+(?:the\s+other|another)", re.I)}
 
 
 def _stated(entries: Any, sentence: str) -> tuple[list[dict[str, Any]], list[str]]:

@@ -49,6 +49,8 @@ The stress concentration at a loaded hole, where none is stated:
 - **The way there.** A bolted joint's, patch's or repair's words, rows of bolts, and plates bolted together open it from the start, FEA and CAD (`readBolted`), before a bonded repair's words are read. A bracket's, a wing's or a coupon's bolts do not.
 - **Its questions** are in `tests/assistant-questions/bolted.json`; the real model has not been asked them yet.
 
+- **After the first whole problems were typed in (2026-12-25).** One bolt, or bolts in one line along the load, is read as one across, and where the width is stated only the bolts in each row are asked for. An open design part beside parts that can be worked is listed as not read; it is asked back about only where it is all that is asked. A strength said to equal another is stated with that number. A joint in double shear also gives its load on half of it, since a hand calculation often works half. How to lower a bolt's load, with no value to try, is answered in words from the theory pages.
+
 ## Why (evidence)
 
 - `cd engine && uv run pytest -q tests/test_bolted.py`: 40 passed.

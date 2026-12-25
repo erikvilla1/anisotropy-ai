@@ -66,6 +66,10 @@ const OTHER_PART = /\b(?:wings?|brackets?|coupons?|spars?|flanges?)\b/i;
 export const saysBolted = (said: string): boolean => BOLTED.test(said)
   || !OTHER_PART.test(said) && (BOLT_ROWS.test(said) || BOLTED_TO.test(said) && PLATES.test(said) || FASTENERS.test(said) && BOLT_WORK.test(said));
 
+/** A bolted joint is stated by how many bolts it has as much as by its sizes. */
+const BOLT_COUNT = /\b(?:\d+|two|three|four|five|six|seven|eight|nine|ten|twelve)\s+(?:[\w./-]+\s+){0,5}?(?:bolts|rivets|fasteners)\b/i;
+const statesBolts = (text: string): boolean => statesValues(text) || BOLT_COUNT.test(text) && (text.match(STATED_VALUE) ?? []).length === 1;
+
 /** Whether a message asks to work on a bolted joint or patch ("start"), only asks about one ("about"), or names none (null), by
  * `readRepair`'s rule. Its words win over a repair's and a bonded joint's: a bolted patch repair is worked as bolts (ADR-0236). */
 export function readBolted(text: string): "start" | "about" | null {
@@ -186,7 +190,7 @@ export function routeStart(text: string, named: string | null = null): StartRout
   // is the adhesive still elastic?" is a joint to work, not a question about joints.
   const stated = statesValues(text);
   const bolted = readBolted(text); // its words are read before a repair's: a bolted patch repair is worked as bolts
-  if (bolted === "start" || (bolted === "about" && stated)) return { route: "set-up", kind: "bolted" };
+  if (bolted === "start" || (bolted === "about" && statesBolts(text))) return { route: "set-up", kind: "bolted" };
   const repair = readRepair(text);
   if (repair === "start" || (repair === "about" && stated)) return { route: "set-up", kind: "repair" };
   // then a bonded joint's: "a step-lap joint between a titanium strap and a carbon panel" is a joint, though a panel is a plate's word

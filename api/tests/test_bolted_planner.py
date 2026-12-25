@@ -122,6 +122,15 @@ def test_one_row_is_read_and_its_failure_worked():
     assert failure["load"] == min(loads.values())
 
 
+@pytest.mark.parametrize("words, reads", [
+    ("Three 8 mm bolts in a line, 40 mm apart along the load, hold two plates 50 mm wide.", True),
+    ("Three 8 mm bolts, one behind the other, hold two plates 50 mm wide.", True),
+    ("Two rows of three 8 mm bolts hold two plates 120 mm wide.", False)])
+def test_one_bolt_across_is_read_where_the_bolts_stand_in_one_line(words, reads):
+    out, reasons = bp._stated([said("rows.all.bolts", "1")], words)
+    assert (out == [{"path": "rows.all.bolts", "value": 1, "unit": None}]) is reads and bool(reasons) is not reads
+
+
 def test_rows_in_bolt_diameters_and_a_fraction_are_read():
     found = table_of(ROWS_PLAN, READ_ROWS)
     table = found["table"]

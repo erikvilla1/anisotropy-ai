@@ -6,7 +6,7 @@ import { shown, unitText } from "./repair";
 export type BoltedSide = "inner" | "outer";
 export type BoltedTable = { units?: string } & Record<string, unknown>;
 export type BoltedCheck = { mode: "bolt_shear" | "bearing" | "net_section" | "shear_out"; member: BoltedSide | null; row: number; words: string; load: number; strength: number;
-  force?: number; concentration?: number; stress?: number; margin?: number };
+  force?: number; on_half?: number; concentration?: number; stress?: number; margin?: number };
 export type BoltedPlate = { load: number; bearing?: number; average?: number; concentration?: number; peak?: number };
 export type BoltedRow = { row: number; bolts: number; share: number; bolt_load?: number; inner?: BoltedPlate; outer?: BoltedPlate };
 export type BoltedRule = { rule: string; words: string; value: number | null; limit: string; meets: boolean | null; source: string };
@@ -72,20 +72,22 @@ function failureSaid(report: BoltedReport, table: BoltedTable): BoltedSaid {
   const what = report.kind === "patch" ? "The bolted patch" : "The joint";
   if (!failure) return { lead: "A failure load needs a strength", second: `State ${listed(report.asks)}.`, rest: [...cautions(report, table)] };
   const next = [...checks].sort((a, b) => a.load - b.load).find((c) => c.mode !== failure.mode || c.member !== failure.member);
-  return {
-    lead: `${what} fails at ${shown(failure.load)} ${unit.load}, by ${failure.words}${atRow(failure, report)}`,
-    second: at?.what === "applied" && typeof failure.margin === "number"
+  const half = typeof failure.on_half === "number" ? `On half of the joint that is ${shown(failure.on_half)} ${unit.load}.` : null;
+  const second = at?.what === "applied" && typeof failure.margin === "number"
       ? `At your ${shown(at.load)} ${unit.load} the margin is ${shown(failure.margin, 3)}${failure.margin < 0 ? ", so it fails" : ""}.`
       : typeof failure.force === "number" ? `That is ${shown(failure.force)} ${unit.force} over its whole width.`
-      : report.patch?.of_whole_skin ? `That is ${percent(report.patch.of_whole_skin)} of what the skin carries with no hole in it.` : null,
-    rest: [...(next ? [`Next is ${next.words}, at ${shown(next.load)} ${unit.load}.`] : []), ...strengthsLeft(report), ...cautions(report, table)],
+      : report.patch?.of_whole_skin ? `That is ${percent(report.patch.of_whole_skin)} of what the skin carries with no hole in it.` : null;
+  return {
+    lead: `${what} fails at ${shown(failure.load)} ${unit.load}, by ${failure.words}${atRow(failure, report)}`,
+    second: second ?? half,
+    rest: [...(second && half ? [half] : []), ...(next ? [`Next is ${next.words}, at ${shown(next.load)} ${unit.load}.`] : []), ...strengthsLeft(report), ...cautions(report, table)],
   };
 }
 
 function modesSaid(report: BoltedReport, table: BoltedTable): BoltedSaid {
   if (!report.checks.length) return failureSaid(report, table);
   const unit = unitOf(report), said = failureSaid(report, table);
-  return { lead: said.lead, second: said.second, rest: [...[...report.checks].sort((a, b) => a.load - b.load).slice(1).map((c) => `${cap(c.words)}: ${shown(c.load)} ${unit.load}`), ...strengthsLeft(report), ...cautions(report, table)] };
+  return { lead: said.lead, second: said.second, rest: [...said.rest.filter((line) => line.startsWith("On half ")), ...[...report.checks].sort((a, b) => a.load - b.load).slice(1).map((c) => `${cap(c.words)}: ${shown(c.load)} ${unit.load}`), ...strengthsLeft(report), ...cautions(report, table)] };
 }
 
 function boltsSaid(report: BoltedReport, table: BoltedTable): BoltedSaid {
@@ -106,11 +108,13 @@ function stressSaid(report: BoltedReport, table: BoltedTable): BoltedSaid {
   if (!places.length || !report.at) return { lead: "Stresses need a load", second: "State the load on the joint, or the strengths to work out the load it fails at.", rest: [] };
   const largest = (key: "peak" | "average" | "bearing") => places.filter((p) => typeof p[key] === "number").reduce<(typeof places)[number] | null>((best, p) => (!best || p[key]! > best[key]! ? p : best), null);
   const peak = largest("peak"), net = peak ?? largest("average"), bearing = largest("bearing"), where = (p: { row: number; side: BoltedSide }) => `in ${report.names[p.side]}${several(report) ? ` at row ${p.row}` : ""}`;
-  const value = net && (net.peak ?? net.average);
+  const value = net && (net.peak ?? net.average), of = (p: (typeof places)[number]) => p.peak ?? p.average ?? 0;
+  const far = net && places.filter((p) => p.side !== net.side && of(p) > 0).reduce<(typeof places)[number] | null>((best, p) => (!best || of(p) > of(best) ? p : best), null);
   return {
     lead: net ? `The largest stress ${peak ? "at a hole" : "between the holes"} is ${shown(value!)} ${unit.stress}, ${where(net)}` : `The largest bearing stress is ${shown(bearing!.bearing!)} ${unit.stress}, ${where(bearing!)}`,
     second: `That is at ${shown(report.at.load)} ${unit.load}${report.at.what === "failure" ? ", the load it fails at" : ""}.`,
     rest: [...(peak ? [`It is ${shown(peak.average!)} ${unit.stress} on the net section, times a stress concentration of ${shown(peak.concentration!, 3)}.`] : []),
+      ...(far ? [`${cap(where(far).replace(/^in /, "In "))} it is at most ${shown(of(far))} ${unit.stress}.`] : []),
       ...(net && bearing ? [`The largest bearing stress is ${shown(bearing.bearing!)} ${unit.stress}, ${where(bearing)}.`] : []), ...cautions(report, table)],
   };
 }
@@ -174,14 +178,25 @@ export function boltBars(report: BoltedReport): { bars: BoltBar[]; unit: string;
 /** The load for each way of failing, the lowest first. */
 export const modeBars = (report: BoltedReport) => [...report.checks].sort((a, b) => a.load - b.load).slice(0, 8).map((c, k) => ({ words: `${cap(c.words)}${several(report) ? `, row ${c.row}` : ""}`, load: c.load, strong: k === 0 }));
 
+/** What each question asks for, answered in turn: two that lead with the same words are one answer, with the fuller of their lines. */
+export function boltedAnswers(asked: readonly BoltedAsks[], report: BoltedReport, table: BoltedTable): BoltedSaid[] {
+  const out: BoltedSaid[] = [], told = new Set<string>();
+  for (const said of asked.map((a) => boltedSaid(a, report, table))) {
+    const at = out.findIndex((s) => s.lead === said.lead);
+    if (at < 0) out.push(said); else if (said.rest.length > out[at].rest.length) out[at] = said;
+  }
+  return out.map((s) => ({ ...s, rest: s.rest.filter((line) => !told.has(line) && !!told.add(line)) })); // a caution is said once
+}
+
 /** Every row of bolts as the engine works it. */
 export function rowsTable(report: BoltedReport): { caption: string; head: string[]; rows: { cells: string[]; own: boolean }[] } {
   const unit = unitOf(report), loads = report.rows.some((r) => r.bolt_load !== undefined), most = mostLoaded(report), num = (v: number | undefined) => (typeof v === "number" ? shown(v) : "–");
   const sides = (["inner", "outer"] as const).filter((side) => report.rows.some((r) => r[side])), name = (side: BoltedSide) => cap(report.names[side].replace(/^the /, ""));
-  return { caption: "Each row of bolts, from the end the load comes in at",
-    head: ["Row", "Bolts", "Share of the load", ...(loads ? [`Each bolt (${unit.force})`] : []), ...sides.flatMap((side) => [`${name(side)}: load (${unit.load})`, `${name(side)}: bearing (${unit.stress})`, `${name(side)}: at the hole (${unit.stress})`])],
+  const moved = report.movement;
+  return { caption: `Each row of bolts, from the end the load comes in at${moved ? `. Movement is along the load, from ${report.names.outer} at the last row` : ""}`,
+    head: ["Row", "Bolts", "Share of the load", ...(loads ? [`Each bolt (${unit.force})`] : []), ...sides.flatMap((side) => [`${name(side)}: load (${unit.load})`, `${name(side)}: bearing (${unit.stress})`, `${name(side)}: at the hole (${unit.stress})`, ...(moved ? [`${name(side)}: moves (${unit.length})`] : [])])],
     rows: report.rows.map((r) => ({ own: several(report) && most.includes(r.row), cells: [String(r.row), String(r.bolts), percent(r.share), ...(loads ? [num(r.bolt_load)] : []),
-      ...sides.flatMap((side) => [num(r[side]?.load), num(r[side]?.bearing), num(r[side]?.peak ?? r[side]?.average)])] })) };
+      ...sides.flatMap((side) => [num(r[side]?.load), num(r[side]?.bearing), num(r[side]?.peak ?? r[side]?.average), ...(moved ? [num(moved[side][r.row - 1])] : [])])] })) };
 }
 
 /** What the calculation is, in the small line under the answer. */
@@ -266,5 +281,7 @@ export function boltedNext(report: BoltedReport, asked: readonly BoltedAsks[]): 
   ];
   return all.filter((q) => q.when && !asked.includes(q.asks)).slice(0, 3).map(({ asks, say }) => ({ asks, say }));
 }
-/** A question of why or of what a word means, which our own pages answer: one with a number in it is about this joint. */
-export const asksWhy = (message: string): boolean => !/\d/.test(message) && /^\s*(?:why\b|explain\b|what (?:is|does|are) (?:a |an )?(?:bypass|bearing|net[- ]section|shear[- ]?out|stress concentration|half[- ]joint|edge distance|huth)\b[^,]*\b(?:mean|stress|load|method)?\s*\??\s*$)/i.test(message);
+/** A question of why, of what a word means, or of what would help with no value to try, which our own pages answer: one with a number in it
+ * is about this joint. */
+const HOW_TO = /^\s*(?:how (?:(?:can|could|do|would|should) (?:i|we|you|one)|to)|what (?:can|could|would|should)(?: (?:i|we|you|one))?)\b.*\b(?:lower|reduce|even out|spread|improve|increase|raise|stronger|strengthen|help)\b/i;
+export const asksWhy = (message: string): boolean => !/\d/.test(message) && (HOW_TO.test(message) || /^\s*(?:why\b|explain\b|what (?:is|does|are) (?:a |an )?(?:bypass|bearing|net[- ]section|shear[- ]?out|stress concentration|half[- ]joint|edge distance|huth)\b[^,]*\b(?:mean|stress|load|method)?\s*\??\s*$)/i.test(message));

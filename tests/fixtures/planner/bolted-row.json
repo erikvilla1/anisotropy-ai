@@ -337,6 +337,7 @@
     "words": "tension across the holes in the plate",
     "load": 504.23071291799243,
     "strength": 450.0,
+    "on_half": 252.11535645899622,
     "concentration": 4.824180554022736
    },
    "checks": [
@@ -347,6 +348,7 @@
      "words": "tension across the holes in the plate",
      "load": 504.23071291799243,
      "strength": 450.0,
+     "on_half": 252.11535645899622,
      "concentration": 4.824180554022736
     },
     {
@@ -356,6 +358,7 @@
      "words": "tension across the holes in the straps",
      "load": 576.2636719062772,
      "strength": 450.0,
+     "on_half": 288.1318359531386,
      "concentration": 4.824180554022736
     },
     {
@@ -364,7 +367,8 @@
      "row": 1,
      "words": "bearing in the plate",
      "load": 1322.2222222222222,
-     "strength": 850.0
+     "strength": 850.0,
+     "on_half": 661.1111111111111
     },
     {
      "mode": "bearing",
@@ -372,7 +376,8 @@
      "row": 1,
      "words": "bearing in the straps",
      "load": 1511.1111111111109,
-     "strength": 850.0
+     "strength": 850.0,
+     "on_half": 755.5555555555554
     },
     {
      "mode": "shear_out",
@@ -380,7 +385,8 @@
      "row": 1,
      "words": "shear-out behind the holes in the plate",
      "load": 1669.4999999999998,
-     "strength": 270.0
+     "strength": 270.0,
+     "on_half": 834.7499999999999
     },
     {
      "mode": "bolt_shear",
@@ -388,7 +394,8 @@
      "row": 1,
      "words": "shear of the bolts",
      "load": 1787.217154042193,
-     "strength": 640.0
+     "strength": 640.0,
+     "on_half": 893.6085770210965
     },
     {
      "mode": "shear_out",
@@ -396,7 +403,8 @@
      "row": 1,
      "words": "shear-out behind the holes in the straps",
      "load": 1908.0,
-     "strength": 270.0
+     "strength": 270.0,
+     "on_half": 954.0
     }
    ],
    "not_checked": [],
