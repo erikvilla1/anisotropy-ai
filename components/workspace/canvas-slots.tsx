@@ -68,7 +68,8 @@ export function SceneKey() {
 /** The last button of the row over the model (ADR-0227 amendment 3): what is chosen now and then, opened under it. It holds what the stage
  * puts in it and, last, the scene's own part (`look`): the supports and loads applied. A press anywhere else or Esc puts it away, before Esc
  * closes anything else. */
-export function ViewMenu({ label = "More", children }: { label?: string; children?: ReactNode }) {
+export function ViewMenu({ label = "More", name, testId = "view-menu", scene = true, children }: { label?: string; /** what the menu is of, where the button says the choice */ name?: string; testId?: string;
+  /** whether it holds the scene's own part */ scene?: boolean; children?: ReactNode }) {
   const slots = useContext(SlotsContext);
   const menu = useRef<HTMLDetailsElement>(null);
   useEffect(() => {
@@ -81,11 +82,11 @@ export function ViewMenu({ label = "More", children }: { label?: string; childre
     return () => { document.removeEventListener("pointerdown", away); document.removeEventListener("keydown", key); };
   }, []);
   return (
-    <details className="cv-view-menu" data-testid="view-menu" ref={menu}>
-      <summary>{label}</summary>
+    <details className="cv-view-menu" data-testid={testId} ref={menu}>
+      <summary aria-label={name ? `${name}: ${label}` : undefined}>{label}</summary>
       <div className="cv-view-menu-body">
         {children}
-        <div className="cv-look" ref={slots ? slots.register("look") : undefined} />
+        {scene ? <div className="cv-look" ref={slots ? slots.register("look") : undefined} /> : null}
       </div>
     </details>
   );

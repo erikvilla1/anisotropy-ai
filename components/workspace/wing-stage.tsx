@@ -8,12 +8,13 @@ import {
   type HandAndModel, type WingAnswer, type WingCheckName, type WingFeCheck, type WingFeReport, type WingReport, type WingViews,
 } from "@/lib/wing";
 import { checkSpot, MEMBER_NAMES, MEMBER_WORDS, partWords, shapeWords, stationAt, USED_GRADIENT, type WingPart } from "@/lib/wing-model";
+import { stationOf, stationSaid, type WingPlace } from "@/lib/wing-links";
 import type { WingMark, WingSubject } from "@/lib/wing-chat";
 import { useWidth } from "./card-plot";
 import { DetailsToggle, Slot, useCanvasSlots } from "./canvas-slots";
 import { CardVerdictLine } from "./card-verdict";
-import { useModelMarks } from "./model-mark";
-import { StageHint, StageTools, ToolGroup, ToolToggles } from "./stage-tools";
+import { useHover, useModelMarks, type HoverStore } from "./model-mark";
+import { StageHint, StageMenu, StageTools, ViewButton, type MenuGroup } from "./stage-tools";
 import { Governing } from "./wing-governing";
 import { useWing } from "./wing-context";
 import { partKey, WingModel3D, type WingLook } from "./wing-model-3d";
@@ -86,8 +87,13 @@ function Planform({ views, margins, governingAt, units }: { views: WingViews; ma
 
 /** The lowest margin of each check along the span: one line a check, zero marked; drawn at the width it is shown, so its words stay the
  * size of the page's. */
-function MarginChart({ views, index, units }: { views: WingViews; index: number; units: string }) {
+function MarginChart({ views, index, units, link }: { views: WingViews; index: number; units: string;
+  /** the place shared with the model (ADR-0227 amendment 4): the pointer finds the nearest station, which the model marks, and the other way */
+  link?: { hover: HoverStore<WingPlace>; picked: WingPlace | null; onPick: (station: number) => void; said: (station: number) => string };
+}) {
   const [box, width] = useWidth(640);
+  const none = useModelMarks<unknown, unknown, WingPlace>().hover;
+  const over = useHover(link?.hover ?? none, (h) => stationOf(h?.part)), at = link ? over ?? stationOf(link.picked) : null;
   const height = 184, left = 74, right = 12, top = 12, bottom = 30;
   const margins = views.cases[index].margins;
   const all = CHECK_NAMES.flatMap((n) => margins[n]).filter((v): v is number => v !== null);
@@ -96,19 +102,30 @@ function MarginChart({ views, index, units }: { views: WingViews; index: number;
   const high = 2;
   const X = (y: number) => left + (y / views.half_span) * (width - left - right);
   const Y = (m: number) => top + (1 - (Math.min(Math.max(m, low), high) - low) / (high - low)) * (height - top - bottom);
+  const under = (e: { clientX: number; currentTarget: SVGSVGElement }): number | null => {
+    const y = ((e.clientX - e.currentTarget.getBoundingClientRect().left - left) / (width - left - right)) * views.half_span;
+    return y < 0 || y > views.half_span ? null : views.stations.reduce((best, s, i) => (Math.abs(s - y) < Math.abs(views.stations[best] - y) ? i : best), 0);
+  };
   const ticks = [...(low <= -0.5 ? [Math.ceil(low * 2) / 2] : []), 0, 1, 2];
   return (
     <div ref={box}>
-    <svg viewBox={`0 0 ${width} ${height}`} className="wing-svg" role="img" aria-label="Lowest margin of each check along the span" data-testid="wing-margin-chart">
+    <svg viewBox={`0 0 ${width} ${height}`} className="wing-svg" role="img" aria-label="Lowest margin of each check along the span" data-testid="wing-margin-chart"
+      {...(link ? { style: { cursor: "pointer" }, onPointerMove: (e: React.PointerEvent<SVGSVGElement>) => { const s = under(e); if (s !== stationOf(link.hover.get()?.part)) link.hover.set(s === null ? null : { part: { kind: "station", station: s } }); },
+        onPointerLeave: () => link.hover.set(null), onClick: (e: React.MouseEvent<SVGSVGElement>) => { const s = under(e); if (s !== null) link.onPick(s); } } : {})}>
       {ticks.map((t) => <g key={t}><line x1={left} x2={width - right} y1={Y(t)} y2={Y(t)} className={t === 0 ? "wing-zero" : "wing-grid"} />
         <text x={left - 6} y={Y(t) + 4} textAnchor="end" className="wing-label wing-label-small">{t === 0 ? "0" : `${t > 0 ? "+" : "−"}${Math.abs(t)}${t === high ? " or more" : ""}`}</text></g>)}
       {CHECK_NAMES.map((name, k) => {
         const points = views.stations.map((y, i) => (margins[name][i] === null ? null : `${X(y).toFixed(1)},${Y(margins[name][i] as number).toFixed(1)}`)).filter(Boolean);
         return points.length ? <polyline key={name} points={points.join(" ")} fill="none" stroke={CATEGORICAL[k]} strokeWidth={2} /> : null;
       })}
+      {at !== null ? <>
+        <line x1={X(views.stations[at])} x2={X(views.stations[at])} y1={top} y2={height - bottom} className="ac-cursor" />
+        {CHECK_NAMES.map((name, k) => { const m = margins[name][at]; return m === null ? null : <circle key={name} cx={X(views.stations[at])} cy={Y(m)} r={3.5} fill={CATEGORICAL[k]} />; })}
+      </> : null}
       <text x={left} y={height - 8} className="wing-label wing-label-small">root</text>
       <text x={width - right} y={height - 8} textAnchor="end" className="wing-label wing-label-small">tip · {units} from the root</text>
     </svg>
+    {link ? <p className="ac-key wing-readout" data-testid="wing-margin-readout">{at !== null ? <span className="ac-readout">{link.said(at)}</span> : null}</p> : null}
     </div>
   );
 }
@@ -330,11 +347,10 @@ function Answer({ answer, stale, problem }: { answer: WingAnswer; stale: boolean
   const [inside, setInside] = useState(false);
   const [bent, setBent] = useState(false);
   const [look, setLook] = useState<WingLook>({ view: "home", n: 0 });
-  const [picked, setPicked] = useState<{ part: WingPart; at: [number, number, number] | null; place: { left?: number; right?: number; top: number | string } } | null>(null);
-  useEffect(() => { setPicked(null); }, [views]); // a part's station is the answer's own: a new answer clears it
   // an answer of the chat that points at the wing (results plan, slice 5; ADR-0159): the 3D wing shown, the case it is about chosen, its
   // shape shown when the answer is about how far the tip goes, and the wall it names picked at its station, its numbers over the model
-  const marks = useModelMarks<WingMark, WingSubject>();
+  const marks = useModelMarks<WingMark, WingSubject, WingPlace>(), { picked, pick: setPicked } = marks;
+  useEffect(() => { setPicked(null); }, [views, setPicked]); // a part's station is the answer's own: a new answer clears it
   useEffect(() => {
     const mark = marks.shown?.mark;
     if (!mark) return;
@@ -344,7 +360,7 @@ function Answer({ answer, stale, problem }: { answer: WingAnswer; stale: boolean
     if (mark.member) setInside(mark.member === "front web" || mark.member === "rear web"); // a web is inside the box: the upper faces set aside to show it
     if (mark.member && mark.station !== null) {
       const part: WingPart = { kind: "member", name: mark.member, station: stationAt(views.stations, mark.station) };
-      setPicked({ part, at: checkSpot(views, mark.member, mark.station, mark.point), place: HOME_PLACE });
+      setPicked({ part, at: checkSpot(views, mark.member, mark.station, mark.point) });
     } else setPicked(null);
   }, [marks.shown?.n]); // eslint-disable-line react-hooks/exhaustive-deps -- a mark is shown once for each time it is asked
   useEffect(() => { marks.setSubject(null); }, [views]); // eslint-disable-line react-hooks/exhaustive-deps -- the chat's subject holds the answer's own numbers: a new answer ends it
@@ -425,57 +441,46 @@ function Answer({ answer, stale, problem }: { answer: WingAnswer; stale: boolean
     // over it; the answer with its values and the margins along the span in the band under it; and the rest (the finite element check, the
     // design, every case) in the details, in the band's place
     const model = shown3d && chosenCase !== undefined && Boolean(views.members?.length);
-    const pickedWords = model && picked ? partWords(report, views, picked.part, index) : null;
+    const part = picked && picked.part.kind !== "station" ? picked.part : null;
+    const pickedWords = model && part ? partWords(report, views, part, index) : null;
     // the part's numbers beside the point clicked, on the side with room, as the coupon's readout (ADR-0134 amendment 1); from the list, top left
-    const pick = (part: WingPart | null, at: [number, number, number] | null = null, pointer: { x: number; y: number } | null = null) => {
-      if (!part) { setPicked(null); return; }
-      const box = slots.places.over?.getBoundingClientRect();
-      let place: { left?: number; right?: number; top: number | string } = HOME_PLACE;
-      if (box && pointer) {
-        const x = pointer.x - box.left, y = pointer.y - box.top;
-        const top = Math.max(8, Math.min(y - 40, box.height - 200));
-        place = x > box.width * 0.55 ? { right: Math.max(8, box.width - x + 16), top } : { left: Math.min(x + 16, Math.max(8, box.width - 330)), top };
-      }
-      setPicked({ part, at, place });
-    };
+    let place: { left?: number; right?: number; top: number | string } = HOME_PLACE;
+    const over = picked?.pointer ? slots.places.over?.getBoundingClientRect() : null;
+    if (over && picked?.pointer) {
+      const x = picked.pointer.x - over.left, y = picked.pointer.y - over.top, top = Math.max(8, Math.min(y - 40, over.height - 200));
+      place = x > over.width * 0.55 ? { right: Math.max(8, over.width - x + 16), top } : { left: Math.min(x + 16, Math.max(8, over.width - 330)), top };
+    }
     const subjectOf = (part: WingPart, words: { title: string; lines: string[] }): WingSubject => ({
       key: partKey(part), title: words.title, lines: words.lines,
       mark: part.kind === "member" && part.station !== null ? { member: part.name, station: views.stations[part.station], point: null, case: index, shape: false } : null,
       part: part.kind === "member" ? (part.name.endsWith("skin") ? "skin" : "spar") : part.kind === "rib" ? "rib" : null,
     });
     const caseWords = (c: WingReport["cases"][number], i: number) => `${c.number} ${c.label}, ${shown(c.altitude, 5)} ${report.units.altitude}${i === governingIndex ? " (governs)" : ""}`;
-    // over the model (ADR-0227 amendment 3): what the area shows, then the 3D wing's own choices, or the drawings' case and check
+    // over the model (ADR-0227 amendment 4): the case and, on the drawings, its check; what is drawn; where from; and under More what the area
+    // shows and the parts by name
+    const cases: MenuGroup = { label: "Case", items: report.cases.map((c, i) => ({ id: `case-${i}`, label: caseWords(c, i), on: i === index, onPick: () => setChosen(i) })) };
+    const checks: MenuGroup = { label: "Check", items: [{ id: "lowest", label: "Lowest of all checks", on: check === "lowest", onPick: () => setCheck("lowest") },
+      ...CHECK_NAMES.map((n) => ({ id: n, label: CHECK_WORDS[n], on: check === n, onPick: () => setCheck(n) }))] };
     const stageTools = chosenCase ? (
       <StageTools>
-        <ToolGroup label="What the model area shows" value={model ? "model" : "drawings"} onPick={(id) => setShown3d(id === "model")} items={[
-          { id: "model", label: "3D wing", disabled: !views.members?.length, title: views.members?.length ? "The wing in 3D" : "Work the wing again to see it in 3D", testId: "wing-show-model" },
-          { id: "drawings", label: "Drawings", testId: "wing-show-charts" }]} />
-        {model ? (
-          <>
-            <ToolToggles label="How it is drawn" items={[
-              { id: "bent", label: "Bent shape", title: "The case's deformed shape at true scale", on: bent, onToggle: () => setBent((b) => !b), testId: "wing-deformed" },
-              { id: "inside", label: "See inside", title: "Set the upper skin aside to see the webs and ribs", on: inside, onToggle: () => setInside((v) => !v), testId: "wing-inside" }]} />
-            <ToolGroup label="Look from" value={null} onPick={(view) => setLook((v) => ({ view, n: v.n + 1 }))} items={[
-              { id: "home", label: "Iso", title: "The whole wing", testId: "wing-look-home" }, { id: "top", label: "Top", title: "Straight from above", testId: "wing-look-top" }]} />
-            <label className="st-pick"><span className="sr-only">Part</span>
-              <select value={picked?.part.kind === "member" ? picked.part.name : ""} data-testid="wing-part-pick"
-                onChange={(e) => pick(e.target.value === "" ? null : { kind: "member", name: e.target.value as typeof MEMBER_NAMES[number], station: null })}>
+        <StageMenu label={`Case ${chosenCase.number}${model || check === "lowest" ? "" : `, ${CHECK_WORDS[check].toLowerCase()}`}`} name="Result" testId="wing-menu-result" groups={[model ? null : checks, cases]} />
+        {model ? <StageMenu label="Layers" testId="wing-menu-layers" groups={[{ many: true, items: [
+          { id: "bent", label: "Bent shape", title: "The case's deformed shape at true scale", on: bent, onPick: () => setBent((b) => !b), testId: "wing-deformed" },
+          { id: "inside", label: "See inside", title: "Set the upper skin aside to see the webs and ribs", on: inside, onPick: () => setInside((v) => !v), testId: "wing-inside" }] }]} /> : null}
+        {model ? <ViewButton views={["home", "top"] as const} testId="wing-menu-view" onLook={(view) => setLook((v) => ({ view, n: v.n + 1 }))}
+          names={{ home: { title: "The whole wing", testId: "wing-look-home" }, top: { title: "Straight from above", testId: "wing-look-top" } }} /> : null}
+        <StageMenu label="More" testId="wing-menu-more" end groups={[{ label: "What the model area shows", items: [
+          { id: "model", label: "3D wing", on: model, disabled: !views.members?.length, title: views.members?.length ? "The wing in 3D" : "Work the wing again to see it in 3D", testId: "wing-show-model", onPick: () => setShown3d(true) },
+          { id: "drawings", label: "Drawings", on: !model, testId: "wing-show-charts", onPick: () => setShown3d(false) }] }]}>
+          {model ? (
+            <label>Part
+              <select value={part?.kind === "member" ? part.name : ""} data-testid="wing-part-pick"
+                onChange={(e) => setPicked(e.target.value === "" ? null : { part: { kind: "member", name: e.target.value as typeof MEMBER_NAMES[number], station: null } })}>
                 <option value="">Pick a part</option>
                 {MEMBER_NAMES.map((name) => <option key={name} value={name}>{MEMBER_WORDS[name]}</option>)}
               </select></label>
-          </>
-        ) : null}
-        <label className="st-pick"><span className="sr-only">Case</span>
-          <select value={index} onChange={(e) => setChosen(Number(e.target.value))} data-testid="wing-case">
-            {report.cases.map((c, i) => <option key={i} value={i}>{caseWords(c, i)}</option>)}
-          </select></label>
-        {model ? null : (
-          <label className="st-pick"><span className="sr-only">Check</span>
-            <select value={check} onChange={(e) => setCheck(e.target.value as CheckChoice)} data-testid="wing-check">
-              <option value="lowest">Lowest of all checks</option>
-              {CHECK_NAMES.map((n) => <option key={n} value={n}>{CHECK_WORDS[n]}</option>)}
-            </select></label>
-        )}
+          ) : null}
+        </StageMenu>
       </StageTools>
     ) : null;
     const modelKey = (
@@ -501,8 +506,8 @@ function Answer({ answer, stale, problem }: { answer: WingAnswer; stale: boolean
     return (
       <div className={`wing-stage${model ? " wing-model-stage" : " wing-canvas"}`} data-testid="wing-stage" data-state={stale ? "stale" : "current"} data-shows={model ? "model" : "charts"}>
         {model ? (
-          <WingModel3D views={views} report={report} shapeCase={bent ? index : null} inside={inside} look={look} picked={picked?.part ?? null} pickedAt={picked?.at ?? null} proposals={proposals}
-            onPick={pick} />
+          <WingModel3D views={views} report={report} index={index} hover={marks.hover} shapeCase={bent ? index : null} inside={inside} look={look} picked={picked?.part ?? null} pickedAt={picked?.at ?? null} proposals={proposals}
+            onPick={(next, at, pointer) => setPicked(next ? { part: next, at, pointer } : null)} />
         ) : chosenCase ? (
           <div className="wing-views wing-canvas-views">
             <figure className="wing-figure wing-figure-planform"><h3>From above</h3><Planform views={views} margins={margins} governingAt={governingAt} units={length} />{planformLegend}</figure>
@@ -514,17 +519,17 @@ function Answer({ answer, stale, problem }: { answer: WingAnswer; stale: boolean
           <div className="st-view" data-testid="wing-card-views">{stageTools}{model ? modelKey : null}</div>
         </Slot>
         {model ? <StageHint>Drag to turn, scroll to zoom, click a part for its numbers</StageHint> : null}
-        {pickedWords && picked ? (
+        {pickedWords && part ? (
           <Slot name="over">
-            <div className="studio-panel studio-readout cv-readout wing-part-readout" data-testid="wing-part" data-part={partKey(picked.part)}
-              data-station={picked.part.kind === "member" && picked.part.station !== null ? String(picked.part.station) : ""} style={picked.place}>
+            <div className="studio-panel studio-readout cv-readout wing-part-readout" data-testid="wing-part" data-part={partKey(part)}
+              data-station={part.kind === "member" && part.station !== null ? String(part.station) : ""} style={place}>
               <h3><span data-testid="wing-part-title">{pickedWords.title}</span>
                 <button type="button" className="icon-button cv-readout-close" onClick={() => setPicked(null)} title="Close" data-testid="wing-part-close">
                   <X size={14} aria-hidden={true} /><span className="sr-only">Close the part&apos;s numbers</span></button></h3>
               {pickedWords.lines.map((line) => <p key={line}>{line}</p>)}
               {/* the part becomes the chat's subject: its numbers answered there, and the questions after it read as about it (ADR-0159) */}
               <button type="button" className="studio-text-button cv-readout-ask" data-testid="wing-part-ask"
-                onClick={() => marks.ask(subjectOf(picked.part, pickedWords))}>Ask about this part</button>
+                onClick={() => marks.ask(subjectOf(part, pickedWords))}>Ask about this part</button>
             </div>
           </Slot>
         ) : null}
@@ -543,7 +548,7 @@ function Answer({ answer, stale, problem }: { answer: WingAnswer; stale: boolean
           <Slot name="chart">
             <figure className="band-plot" data-testid="wing-chart">
               <figcaption><span>Lowest margin along the span <small>case {chosenCase.number}, at ultimate load</small></span></figcaption>
-              <MarginChart views={views} index={index} units={length} />
+              <MarginChart views={views} index={index} units={length} link={{ hover: marks.hover, picked: picked?.part ?? null, onPick: (station) => setPicked({ part: { kind: "station", station } }), said: (station) => stationSaid(report, views, index, station) }} />
               {chartLegend}
             </figure>
           </Slot>

@@ -6,6 +6,7 @@ import { probeTable } from "../../lib/studio-fields";
 import { ANALYSIS_UNAVAILABLE, bannedIn, bannedInAbaqusCard } from "../../lib/studio-copy";
 import { exchangeState, LIMITS, mockExchange, uploadOf } from "./abaqus-api";
 import { hydrated } from "./hydrated";
+import { drawnAsLegend } from "./pixels";
 
 // Each scenario opens its own page and plays the API on it, so the scenarios may run in any order and on any worker, and CI splits
 // them into parts by scenario rather than by file (ADR-0114 amendment 2).
@@ -32,6 +33,18 @@ async function solvedBesideTree(page: Page) {
 async function openView(page: Page) {
   const menu = page.getByTestId("view-menu");
   if ((await menu.getAttribute("open")) === null) await menu.locator("summary").click();
+}
+/** A choice of the first button over the model: the field, and the ply, face or criterion it is read at (ADR-0227 amendment 4). */
+async function pickField(page: Page, label: "Field" | "Ply" | "Face" | "Criterion", value: string) {
+  const menu = page.getByTestId("field-menu");
+  if ((await menu.getAttribute("open")) === null) await menu.locator("summary").click();
+  await menu.getByLabel(label, { exact: true }).selectOption(value);
+}
+/** A line of a menu over the model; the list of what is drawn stays open until it is closed. */
+async function fromScene(page: Page, menu: "layers" | "view", line: string) {
+  await page.getByTestId(`scene-menu-${menu}`).click();
+  await page.getByTestId(line).click();
+  await page.keyboard.press("Escape");
 }
 /** The middle of the part of the window the floating panels leave clear, where the model is framed (ADR-0134 amendment 1); the canvas's
  * own middle where the page has no canvas shell. */
@@ -247,6 +260,11 @@ test("the studio checks a setup, solves it, shows the fields as soon as our engi
   const written = fixture("fields").ranges.failure_index.tsai_hill.nodal as [number, number];
   await expect(page.getByTestId("legend")).toContainText(`${printed(written[0])} to ${printed(written[1])} · 12 bands`);
   await expect(page.getByTestId("legend")).toContainText("grey: clamped in the grips"); // the tabs under the jaws, out of the ends (ADR-0063 amendment 4)
+  // the colours alone: the mesh lines and the grips' clear jaws lie over some of them
+  const over = async () => { await page.getByTestId("scene-menu-layers").click(); for (const id of ["mesh", "conditions", "loads"]) await page.getByTestId(`show-${id}`).click(); await page.keyboard.press("Escape"); };
+  await over();
+  await drawnAsLegend(page, page.getByTestId("studio-scene"), page.getByTestId("legend"), 20);
+  await over();
   await page.getByTestId("studio-scene").locator("canvas").evaluate((canvas) => { canvas.dataset.kept = "yes"; });
   await expect(page.getByTestId("summary-reaction")).toContainText("N (in tension)");
   // the validation table (ADR-0066): laminate theory beside Anisotropy, one row per ply in the fibre axes; the peaks apart, per ply, collapsed
@@ -295,14 +313,16 @@ test("the studio checks a setup, solves it, shows the fields as soon as our engi
   await expect(page.getByTestId("downloads")).toHaveCount(0); // not twice: the centre leaves the files to the left column
   await expect(page.getByTestId("viewer-link")).toHaveAttribute("href", "/workspace/fea/view?job=0f3a2c9e-6b1d-4d2a-9c1e-7a5b3d2f1e00");
   await openView(page); // the field and the ply are chosen in the View menu (ADR-0134 amendment 1)
-  await page.getByLabel("Field", { exact: true }).selectOption("S22");
-  await page.getByLabel("Ply", { exact: true }).selectOption("3");
+  await pickField(page, "Field", "S22");
+  await pickField(page, "Ply", "3");
   await expect(page.getByTestId("legend")).toContainText("Ply stress σ₂ (ply 3, -45°)");
+  await openView(page);
   await page.getByLabel("Shown as", { exact: true }).selectOption("element");
   await expect(page.getByTestId("legend")).toContainText("element values");
   await expect(page.getByTestId("studio-scene").locator("canvas")).toHaveAttribute("data-kept", "yes"); // the field switch uploads values; the mesh and the canvas stay
   const perPly = fixture("fields").ranges.S22.element[2] as [number, number];
   await expect(page.getByTestId("legend")).toContainText(`${printed(perPly[0])} to ${printed(perPly[1])} MPa`);
+  await openView(page);
   await page.getByLabel("Contours", { exact: true }).selectOption("0");
   await expect(page.getByTestId("legend")).toHaveAttribute("data-bands", "0");
   await expect(page.getByTestId("studio-scene")).toHaveAttribute("data-bands", "0");
@@ -327,9 +347,9 @@ test("the studio checks a setup, solves it, shows the fields as soon as our engi
   await probe.getByTestId("probe-axes").selectOption("fibre");
   await expect(probe.getByTestId("probe-table").locator("thead")).toContainText("Tresca");
   await openView(page);
-  await page.getByLabel("Field", { exact: true }).selectOption("tresca");
+  await pickField(page, "Field", "tresca");
   await expect(page.getByLabel("Shown as", { exact: true })).toHaveCount(0); // element values only: no display averages for an invariant
-  await page.getByLabel("Field", { exact: true }).selectOption("SX");
+  await pickField(page, "Field", "SX");
   await expect(page.getByTestId("legend")).toContainText("Ply stress σx (ply 4, 90°)"); // the answer's ply, chosen by its row above
   await expect(page.getByLabel("Shown as", { exact: true })).toHaveCount(0); // element values only, as the invariants
   await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
@@ -405,10 +425,10 @@ test("a three-point bending coupon shows its supports, its deflection and the fa
   await expect(page.getByTestId("answer")).toHaveAttribute("data-basis", "whole"); // no gauge section: the whole model answers (ADR-0085)
   await expect(page.getByTestId("answer-table")).toContainText("bottom face");
   await openView(page);
-  await page.getByLabel("Field", { exact: true }).selectOption("u_z");
+  await pickField(page, "Field", "u_z");
   await expect(page.getByTestId("legend")).toContainText("Deflection w (mm)");
-  await page.getByLabel("Field", { exact: true }).selectOption("S11");
-  await page.getByLabel("Face", { exact: true }).selectOption("1");
+  await pickField(page, "Field", "S11");
+  await pickField(page, "Face", "1");
   await expect(page.getByTestId("legend")).toContainText("top face");
   await expect(page.getByTestId("explanation")).toContainText("under the loading nose", { timeout: 15_000 });
   await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
@@ -463,7 +483,7 @@ test("a plate is stated by its regions: hold an edge, press the face, check and 
   // the chat's result says it too, as the run's panel does (ADR-0053 amendment 5)
   await expect(page.getByTestId("chat-result-thick")).toContainText("Thick for a shell: the shear through the laminate's thickness stores 65.49 %");
   await openView(page);
-  await page.getByLabel("Field", { exact: true }).selectOption("u_z");
+  await pickField(page, "Field", "u_z");
   await expect(page.getByTestId("legend")).toContainText("Deflection w (mm)");
   await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
   await page.screenshot({ path: ".local/website/screenshots/studio-plate.png", fullPage: true });
@@ -856,21 +876,20 @@ test.describe("the model tree", () => {
     await expect(tree.locator("button[data-field=u_z]")).toHaveCount(0); // a coupon pulled in its plane: nothing moves along z, and the step says so
     await expect(tree).toContainText("Nothing moves along z");
     await openView(page); // the viewer's own controls are in the View menu under the legend (ADR-0134 amendment 1)
-    await viewer.getByLabel("Field", { exact: true }).selectOption("u_mag");
+    await pickField(page, "Field", "u_mag");
     await expect(tree.locator("button[data-field=u_mag]")).toHaveAttribute("aria-pressed", "true");
     await expect(tree.locator("button[data-field=S11]")).toHaveAttribute("aria-pressed", "false");
     await tree.locator("button[data-field=S11]").click();
     await page.screenshot({ path: ".local/website/screenshots/model-tree-after-run.png" });
     // the model's own view buttons, in the View menu: a layer hidden and shown, straight above and back (ADR-0111 amendment 2)
     await expect(scene).toHaveAttribute("data-shown", "mesh conditions loads");
-    await openView(page);
-    await page.getByTestId("show-conditions").click();
+    await fromScene(page, "layers", "show-conditions");
     await expect(scene).toHaveAttribute("data-shown", "mesh loads");
-    await expect(page.getByTestId("show-conditions")).toHaveAttribute("aria-pressed", "false");
-    await page.getByTestId("show-conditions").click();
-    await page.getByTestId("view-top").click();
+    await fromScene(page, "layers", "show-conditions");
+    await expect(scene).toHaveAttribute("data-shown", "mesh conditions loads");
+    await fromScene(page, "view", "view-top");
     await expect(scene).toHaveAttribute("data-view", "top");
-    await page.getByTestId("view-fit").click();
+    await fromScene(page, "view", "view-fit");
     await expect(scene).toHaveAttribute("data-view", "home");
     // the run's answer is kept on the version it was made from; two versions compare; going back is a new version (ADR-0113)
     await expect(history).toHaveAttribute("open", ""); // still open from the chat's change
@@ -3351,7 +3370,8 @@ test("the chat solves a laminate problem with each value in its own unit, and sh
   await expect(page.getByTestId("panel-solve").locator(".studio-badge")).toHaveText("solved");
   await expect(page.getByTestId("panel-units").locator(".studio-badge")).toHaveText("complete");
 
-  await page.getByRole("button", { name: "US customary", exact: true }).click(); // solved again by the engine in the other system
+  await page.getByTestId("laminate-units").click();
+  await page.getByRole("menuitemradio", { name: "US customary" }).click(); // solved again by the engine in the other system
   await expect(results).toHaveAttribute("data-units", "US", { timeout: 15_000 });
   expect(problems).toHaveLength(2);
   expect((problems[1] as { report_units: string; loads: { Nx: unknown } }).report_units).toBe("US");

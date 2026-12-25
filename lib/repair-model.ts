@@ -1,20 +1,20 @@
-/** The patch repair in 3D (results plan, slice 4; ADR-0158): the panel with its repair built from the engine's rectangles of the half
- * slice (`RepairReport.regions`, ADR-0131), a quarter cut away so both cuts show, the thickness drawn larger by a stated factor, the
- * bondline's stresses coloured only on the cut along the load (the plane the slice is), and the words of a part clicked on it. The
- * stresses are the solved slice's when it is solved for the repair as it is (ADR-0132), else the hand calculation's shear along the lap
- * (`RepairViews.lap`, ADR-0135). Every value drawn or stated is the engine's or the solver's; this file places them. A point's colour
- * and label are that point's own value: each band reaches halfway to its neighbours, never a value between points. */
+/** The patch repair in 3D (results plan, slice 4; ADR-0158 and its amendment 1): the bond's values, the solved slice's plies and elements,
+ * the panel's frame and the words of a part clicked on it. The values are the solved slice's when it is solved for the repair as it is
+ * (ADR-0132), else the hand calculation's shear along the lap (`RepairViews.lap`, ADR-0135). Every value stated is the engine's or the
+ * solver's; this file places them, and `lib/cut-face.ts` and `lib/repair-field.ts` draw and colour them. A point's words are that point's
+ * own value, never a value between points. */
 
-import { USED_STOPS } from "./wing-model";
-import { inSentence, peakPlace, shown, unitText, valueAt, CRITERION_WORDS, type RegionKind, type RepairDescription, type RepairRegion, type RepairReport, type RepairViews, type SliceReport } from "./repair";
-
-export type Rgb = readonly [number, number, number];
+import { inSentence, peakPlace, shown, unitText, valueAt, CRITERION_WORDS, type RegionKind, type RepairDescription, type RepairRegion, type RepairReport, type RepairViews, type SliceElements, type SliceReport } from "./repair";
 
 /** The values along the bond on one adhesive rectangle (`region`, its index in the report's regions): at each point `r` from the
  * repair's middle, the shear stress and, where the slice is solved, the peel stress (null by hand), in the report's stress unit. */
 export type BondLine = { region: number; r: number[]; shear: number[]; peel: number[] | null };
-/** The bond's values the model colours: the solved slice's or the hand calculation's, at the load they are worked at. */
-export type BondValues = { source: "slice" | "hand"; load: number; lines: BondLine[] };
+/** A ply's values in the solved slice at each of its stations `r` from the repair's middle, each the mean through the ply: its stress along
+ * the load, its stress along its fibres, and the part of its strength used, null where its material has no strengths. */
+export type PlyLine = { region: number; r: number[]; load: number[]; stress: number[]; used: number[] | null };
+/** The values the model colours: the solved slice's or the hand calculation's, at the load they are worked at. `plies` and `elements` are
+ * the solved slice's (ADR-0132 amendment 4), empty and null by hand and for a slice solved before they were kept. */
+export type BondValues = { source: "slice" | "hand"; load: number; lines: BondLine[]; plies: PlyLine[]; elements: SliceElements | null };
 
 /** The bond's values for the repair: the solved slice's when it is given (pass it only when it is of the repair as it is), else the
  * hand calculation's shear along the lap, each step's points on the adhesive rectangle it lies on; null when no load is stated. */
@@ -31,7 +31,12 @@ export function bondValues(report: RepairReport, views: RepairViews, slice: Slic
       const region = adhesive(face.name);
       if (region >= 0) { const g = report.regions[region]; lines.push({ region, r: [(g.r0 + g.r1) / 2], shear: [face.shear], peel: [face.normal] }); }
     }
-    return { source: "slice", load: slice.load, lines };
+    const mesh = slice.elements ?? null, plies: PlyLine[] = [];
+    if (mesh) for (const ply of slice.plies) {
+      const region = report.regions.findIndex((g) => g.name === ply.name), along = ply.along;
+      if (region >= 0 && along) plies.push({ region, r: along.load.map((_, k) => (mesh.r[along.column + k] + mesh.r[along.column + k + 1]) / 2), load: along.load, stress: along.stress, used: along.used ?? null });
+    }
+    return { source: "slice", load: slice.load, lines, plies, elements: mesh };
   }
   const lap = views.lap, steps = report.lap.steps;
   if (!lap || report.lap.load === undefined || !steps.length || lap.r.length % steps.length !== 0) return null;
@@ -58,7 +63,7 @@ export function bondValues(report: RepairReport, views: RepairViews, slice: Slic
     const line = lines.find((l) => l.region === chunk.region);
     if (line) { line.r.push(...chunk.r); line.shear.push(...chunk.shear); } else lines.push({ region: chunk.region, r: [...chunk.r], shear: [...chunk.shear], peel: null });
   }
-  return { source: "hand", load: report.lap.load, lines };
+  return { source: "hand", load: report.lap.load, lines, plies: [], elements: null };
 }
 
 /** The edges of a line's bands along its rectangle's cut, from `from` to `to`: each point's band reaches halfway to its neighbours, the
@@ -84,10 +89,6 @@ export function repairFrame(report: RepairReport, views: RepairViews, repair: Re
   const k = thick > 0 ? Math.max(1, 2 ** Math.round(Math.log2((0.18 * a) / thick))) : 1;
   return { a, b, k };
 }
-
-/** The quarter from 270° to 360° is cut away: the cut at 0° runs along the load, through the repair's middle, and is the plane the
- * slice is; the cut at 270° runs across it. */
-export const CUT_ANGLE = 1.5 * Math.PI;
 
 /** A rectangle of the slice swept about the repair's middle (a ring or a disc) or, for a laminate ply and the parts of a strip patch, a
  * band across the panel's whole width less the disc of its r0, as the engine's volumes take them (`section.py`). */
@@ -119,124 +120,10 @@ export function innerAt(report: RepairReport, g: RepairRegion, frame: RepairFram
   return Math.min(inner, outerAt(report, g, frame, t));
 }
 
-/** The angles the parts are drawn at: every 2.5° from the cut along the load round to the cut across it, and every angle where an edge
- * turns a corner or a ring meets the panel's side, so each straight edge and each corner is drawn where it is. */
-export function sweepAngles(report: RepairReport, frame: RepairFrame): number[] {
-  const out: number[] = [];
-  const n = 108;
-  for (let i = 0; i <= n; i++) out.push((CUT_ANGLE * i) / n);
-  const corner = (hx: number, hy: number) => { const c = Math.atan2(hy, hx); out.push(c, Math.PI - c, Math.PI + c); };
-  corner(frame.a, frame.b);
-  for (const g of report.regions) {
-    if (!isRound(report, g)) corner(g.r1, frame.b);
-    if (cutAcross(report) && g.r0 > 0) corner(g.r0, frame.b);
-    for (const r of isRound(report, g) ? [g.r0, g.r1] : [g.r0]) {
-      if (r > frame.b) { const s = Math.asin(frame.b / r); out.push(s, Math.PI - s, Math.PI + s); }
-      if (r > frame.a) { const c = Math.acos(frame.a / r); out.push(c, Math.PI - c, Math.PI + c); }
-    }
-  }
-  const sorted = out.filter((t) => t >= 0 && t <= CUT_ANGLE).sort((p, q) => p - q);
-  return sorted.filter((t, i) => i === 0 || t - sorted[i - 1] > 1e-9);
-}
-
-/** One part of the 3D repair: a rectangle of the slice (`region`), its corners x along the load, y across it and z up from the panel's
- * bottom face (drawn `k` times larger), in the report's length unit. `index` makes its triangles; `points` gives, for each triangle, the
- * point of the part's bond line whose band it is, or -1 where nothing is worked; `inside` marks a patch or cover ply, set aside to see
- * inside. */
-export type RepairMesh = { region: number; positions: Float32Array; index: Uint32Array; points: Int32Array; inside: boolean };
-
-/** The parts of the repair, each a closed solid: its top and bottom faces, its inner and outer walls and its two cut faces. Only the
- * adhesive's face on the cut along the load carries values, band by band from its line. */
-export function repairMeshes(report: RepairReport, frame: RepairFrame, values: BondValues | null): RepairMesh[] {
-  const T = sweepAngles(report, frame);
-  return report.regions.map((g, region) => {
-    const pos: number[] = [], idx: number[] = [], pts: number[] = [];
-    const z0 = g.z0 * frame.k, z1 = g.z1 * frame.k;
-    const at = (r: number, t: number, z: number) => (t === 0 ? [r, 0, z] : [r * Math.cos(t), r * Math.sin(t), z]);
-    const quad = (corners: number[][], point = -1) => {
-      const base = pos.length / 3;
-      for (const c of corners) pos.push(c[0], c[1], c[2]);
-      idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
-      pts.push(point, point);
-    };
-    const eps = 1e-9 * frame.a;
-    for (let j = 0; j + 1 < T.length; j++) {
-      const ta = T[j], tb = T[j + 1];
-      const oa = outerAt(report, g, frame, ta), ob = outerAt(report, g, frame, tb);
-      const ia = innerAt(report, g, frame, ta), ib = innerAt(report, g, frame, tb);
-      if (oa - ia < eps && ob - ib < eps) continue;
-      for (const z of [z1, z0]) quad([at(ia, ta, z), at(ib, tb, z), at(ob, tb, z), at(oa, ta, z)]);
-      if (g.r0 > 0) quad([at(ia, ta, z0), at(ib, tb, z0), at(ib, tb, z1), at(ia, ta, z1)]);
-      quad([at(oa, ta, z0), at(ob, tb, z0), at(ob, tb, z1), at(oa, ta, z1)]);
-    }
-    // the cut along the load, band by band where the bond is worked, and the cut across it
-    const along = outerAt(report, g, frame, 0);
-    if (along - g.r0 > eps) {
-      const line = values?.lines.find((l) => l.region === region) ?? null;
-      if (line) {
-        const edges = bandEdges(line.r, g.r0, along);
-        for (let i = 0; i < line.r.length; i++) if (edges[i + 1] - edges[i] > eps) quad([at(edges[i], 0, z0), at(edges[i + 1], 0, z0), at(edges[i + 1], 0, z1), at(edges[i], 0, z1)], i);
-      } else quad([at(g.r0, 0, z0), at(along, 0, z0), at(along, 0, z1), at(g.r0, 0, z1)]);
-    }
-    const across = outerAt(report, g, frame, CUT_ANGLE), start = innerAt(report, g, frame, CUT_ANGLE);
-    if (across - start > eps) quad([at(start, CUT_ANGLE, z0), at(across, CUT_ANGLE, z0), at(across, CUT_ANGLE, z1), at(start, CUT_ANGLE, z1)]);
-    return { region, positions: Float32Array.from(pos), index: Uint32Array.from(idx), points: Int32Array.from(pts), inside: g.kind === "patch" || g.kind === "cover" };
-  });
-}
-
-/** A round top for a colour scale at or above the largest value drawn: 1, 1.2, 1.5, 2, 2.5, 3, 4, 5, 6 or 8 times a power of ten. */
-export function scaleTop(largest: number): number {
-  if (!(largest > 0)) return 1;
-  const power = 10 ** Math.floor(Math.log10(largest));
-  const top = [1, 1.2, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10].map((m) => m * power).find((v) => v >= largest * (1 - 1e-12)) ?? 10 * power;
-  return Number(top.toPrecision(6));
-}
-
-/** The tops of the two scales: the largest shear and the largest peel, either way, of every line drawn. */
-export function scaleTops(values: BondValues | null): { shear: number; peel: number | null } {
-  const lines = values?.lines ?? [];
-  const shear = Math.max(0, ...lines.flatMap((l) => l.shear.map(Math.abs)));
-  const peels = lines.flatMap((l) => (l.peel ?? []).map(Math.abs));
-  return { shear: scaleTop(shear), peel: peels.length ? scaleTop(Math.max(...peels)) : null };
-}
-
-function ramp(stops: readonly (readonly [number, Rgb])[], t: number): Rgb {
-  const v = Math.max(stops[0][0], Math.min(stops[stops.length - 1][0], t));
-  for (let i = 0; i + 1 < stops.length; i++) {
-    const [t0, c0] = stops[i], [t1, c1] = stops[i + 1];
-    if (v <= t1) { const f = t1 > t0 ? (v - t0) / (t1 - t0) : 0; return [0, 1, 2].map((j) => c0[j] + (c1[j] - c0[j]) * f) as unknown as Rgb; }
-  }
-  return stops[stops.length - 1][1];
-}
-
-/** The shear's scale, from none to the scale's top, as the approved mockup draws it (the wing's scale: navy, blue, teal, yellow, orange,
- * red). The shear's size is drawn: its sign is the direction along the load, which the colour does not need. */
-export const SHEAR_STOPS = USED_STOPS;
-export function shearRgb(value: number, top: number): Rgb { return ramp(SHEAR_STOPS, Math.abs(value) / top); }
-export const SHEAR_GRADIENT = `linear-gradient(to right, ${SHEAR_STOPS.map(([t, c]) => `rgb(${c.join(",")}) ${t * 100}%`).join(", ")})`;
-
-/** The peel's scale, both ways: compression blue, none pale, tension, which pulls the patch off, orange to red. */
-export const PEEL_STOPS: readonly (readonly [number, Rgb])[] = [[-1, [38, 70, 120]], [-0.5, [45, 125, 190]], [0, [214, 214, 220]], [0.5, [240, 150, 55]], [1, [225, 75, 60]]];
-export function peelRgb(value: number, top: number): Rgb { return ramp(PEEL_STOPS, value / top); }
-export const PEEL_GRADIENT = `linear-gradient(to right, ${PEEL_STOPS.map(([t, c]) => `rgb(${c.join(",")}) ${((t + 1) / 2) * 100}%`).join(", ")})`;
-
-/** The plain colours: the adhesive where nothing is worked, and the plies (the laminate's in two greys, ply by ply, the patch's and the
- * cover's lighter), so that only a worked value is in colour. */
-export const PLAIN_ADHESIVE_RGB: Rgb = [128, 116, 96];
-export const RESIN_RGB: Rgb = [172, 160, 136]; // a pocket's resin (ADR-0199): the adhesive's warm grey, lighter
-export function plainRgb(report: RepairReport, region: number): Rgb {
-  const g = report.regions[region];
-  if (g.kind === "adhesive") return PLAIN_ADHESIVE_RGB;
-  if (g.kind === "cover") return [156, 160, 172];
-  if (g.kind === "resin") return RESIN_RGB;
-  const same = report.regions.filter((h, i) => h.kind === g.kind && i < region).length;
-  if (g.kind === "patch") return same % 2 ? [124, 128, 142] : [138, 142, 156];
-  return same % 2 ? [84, 86, 96] : [100, 102, 112];
-}
-
-/** A part a click names: a rectangle of the slice, and the point of its bond line whose band was clicked on the cut along the load
- * (null off the cut, or when picked from the list). */
-export type RepairPart = { region: number; point: number | null };
+/** A part a click names: a rectangle of the slice, and the point of its line that was clicked on the cut along the load: of its bond line for
+ * an adhesive, of its stations for a ply of the solved slice (null off the cut, or when picked from the list). `cell` is the solved element
+ * under the pointer, in its own part's order. */
+export type RepairPart = { region: number; point: number | null; cell?: number };
 
 /** A rectangle's name as the page writes it: the minus sign of an angle as a minus. */
 export const regionTitle = (g: RepairRegion): string => g.name.replace(/\((-)/, "(−");
@@ -266,6 +153,11 @@ export function partWords(report: RepairReport, values: BondValues | null, slice
       lines.push(`In the solved slice it reaches a strength by ${CRITERION_WORDS[slice.criterion] ?? slice.criterion} at ${shown(ply.strength_ratio * slice.load)} ${force}`
         + `${ply.mode ? `, in ${ply.mode}` : ""}${ply.r !== null ? `, ${from(ply.r)}` : ""}; it is linear, so that is ${shown(ply.strength_ratio)} times the ${shown(slice.load)} ${force} applied.`);
       if (slice.first_ply?.name === g.name) lines.push("It is the first ply to reach a strength.");
+    }
+    const own = values?.plies.find((p) => p.region === part.region), i = part.point;
+    if (own && i !== null && i >= 0 && i < own.r.length) {
+      lines.push(`${from(own.r[i])[0].toUpperCase()}${from(own.r[i]).slice(1)}, the mean through the ply at ${shown(slice!.load)} ${force}: ${shown(own.load[i])} ${stress} along the load, ${shown(own.stress[i])} ${stress} along its fibres`
+        + `${own.used ? `, ${shown(100 * own.used[i])} % of its strength used` : ""}.`);
     }
     return { title, lines };
   }
@@ -341,19 +233,6 @@ export function plySpot(report: RepairReport, frame: RepairFrame, ply: { kind: R
   if (!best) return null;
   const g = report.regions[best.region];
   return { part: { region: best.region, point: null }, at: [Math.min(Math.max(ply.r, g.r0), g.r1), 0, ((g.z0 + g.z1) / 2) * frame.k] };
-}
-
-/** The legend's words for what is coloured: the source, the load, where it is worked and how much larger the thickness is drawn. */
-export function legendWords(report: RepairReport, values: BondValues | null, frame: RepairFrame, colour: "shear" | "peel"): { title: string; note: string } {
-  const force = unitText(report.units.force);
-  const drawn = `Thickness drawn ${frame.k} times.`;
-  if (!values) return { title: "The bond is not worked", note: `No load is stated. ${drawn}` };
-  const source = values.source === "slice" ? "solved slice" : "by hand";
-  const where = values.source === "slice" ? "where the slice is solved" : "where the hand calculation works the lap";
-  return {
-    title: `Bondline ${colour} at ${shown(values.load)} ${force}, ${source}`,
-    note: `Only on the cut along the load, ${where}. Plies and the rest of the adhesive are plain.${colour === "peel" ? " Tension pulls the patch off." : ""} ${drawn}`,
-  };
 }
 
 /** The part and point a peak is at (results plan, slice 5; ADR-0159), so an answer that names it picks it on the model: the solved slice's

@@ -126,7 +126,7 @@ function WingFilePanel() {
   function save() { download(wingToml(wing), wingFileName(wing), "application/toml"); }
   const units = unitsOf(wing);
   return (
-    <StepPanel id="wing" step={1} title="Wing" note={units === "US" ? "in · lb" : "m · N"}>
+    <StepPanel id="wing" step={1} title="Wing" open={false} note={units === "US" ? "in · lb" : "m · N"}>
       <WingText path="title" label="Name" />
       <p className="studio-hint">Values are in {units === "US" ? "inches, pounds and feet of altitude" : "metres, newtons and millimetres for thicknesses"}, as the wing file states them. Speeds are in {textOf(valueAt(wing, "envelope.speed_unit"))}.</p>
       <div className="studio-buttons">
@@ -576,7 +576,7 @@ export function WingRail() {
   return (
     <div className="studio-form ws-rail-panels" data-testid="wing-rail">
       <WingFilePanel />
-      <StepPanel id="wing-geometry" step={2} title="Geometry" note={`${textOf(valueAt(wing, "geometry.half_span"))} × ${textOf(valueAt(wing, "geometry.chord"))} ${unitLabel(wing, "length")}`}>
+      <StepPanel id="wing-geometry" step={2} title="Geometry" open={false} note={`${textOf(valueAt(wing, "geometry.half_span"))} × ${textOf(valueAt(wing, "geometry.chord"))} ${unitLabel(wing, "length")}`}>
         <WingFromCad />
       </StepPanel>
       <MaterialPanel />
@@ -597,7 +597,7 @@ export function WingRail() {
       <StepPanel id="wing-supports" step={7} title="Boundary conditions" note="Root fixed" open={false}>
         <p className="studio-hint">The wing is a cantilever clamped at the root. The hand calculation works it as a beam with a thin-walled box section between the spars.</p>
       </StepPanel>
-      <StepPanel id="wing-solve" step={8} title="Solve" note="Hand calculation" state={answer && !stale && !problem ? "pass" : "none"} word="solved">
+      <StepPanel id="wing-solve" step={8} title="Solve" open={Boolean(problem)} note="Hand calculation" state={answer && !stale && !problem ? "pass" : "none"} word="solved">
         <p className="studio-hint">Worked again on every change, in a fraction of a second.</p>
         {problem ? <p className="studio-alert" role="alert" data-testid="wing-problem">{problem}</p> : null}
         <p className="studio-status" role="status" data-testid="wing-status">{status}</p>

@@ -185,7 +185,6 @@ export const USED_STOPS: readonly [number, readonly [number, number, number]][] 
   [0, [38, 70, 120]], [0.25, [45, 125, 190]], [0.5, [70, 185, 175]], [0.7, [225, 205, 95]], [0.85, [240, 150, 55]], [1, [225, 75, 60]],
 ];
 export const FAILS_RGB: readonly [number, number, number] = [230, 103, 103];
-export const NOT_WORKED_RGB: readonly [number, number, number] = [92, 96, 106];
 export const NO_LOAD_RGB: readonly [number, number, number] = [58, 61, 68];
 
 /** A station's colour from its margin, as red, green and blue from 0 to 255. */

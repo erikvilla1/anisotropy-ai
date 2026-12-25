@@ -1,23 +1,29 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { X } from "lucide-react";
-import { answerWords, bondWords, needsWords, NOT_THE_STRENGTH, panelStated, pliesLine, pliesWords, repairRows, repairVerdict, shown, twoAnswersDiffer, unitText, type RepairAnswer } from "@/lib/repair";
+import { answerWords, bondWords, inSentence, needsWords, NOT_THE_STRENGTH, panelStated, pliesLine, pliesWords, repairVerdict, shown, twoAnswersDiffer, unitText, type RepairAnswer } from "@/lib/repair";
 import {
-  bondValues, legendWords, partWords, peakPart, peakSpots, PEEL_GRADIENT, plySpot, regionTitle, repairFrame, scaleTops, SHEAR_GRADIENT, type RepairPart,
+  bondValues, partWords, peakPart, plySpot, regionTitle, repairFrame, type BondValues, type RepairPart,
 } from "@/lib/repair-model";
-import { sliceLines } from "@/lib/repair-card";
+import { byElement, fieldPeak, fieldTicks, fieldWords, ofPlies, plyLineOf, repairField, resultGap, resultUnit, RESULT_WORDS, RESULTS, type Result } from "@/lib/repair-field";
+import { hoverWords, linkedRows, nearestPoint, partPlace, pointWords, repairMarks } from "@/lib/repair-links";
+import { sliceLines, type SliceLines } from "@/lib/repair-card";
 import type { RepairMark, RepairSubject } from "@/lib/repair-chat";
-import { useModelMarks } from "./model-mark";
+import { useHover, useModelMarks } from "./model-mark";
 import { CardVerdictLine } from "./card-verdict";
 import { DetailsToggle, Slot, useCanvasSlots } from "./canvas-slots";
-import { RepairModel3D, type RepairColour, type RepairLook } from "./repair-model-3d";
+import { useModelGround } from "@/components/studio/use-model-ground";
+import { CATEGORICAL } from "@/lib/studio-colors";
+import { CardPlot } from "./card-plot";
+import { ModelLegend } from "./model-legend";
+import { RepairModel3D, type RepairLook } from "./repair-model-3d";
 import { showPanel } from "./panels/step-panel";
 import { pliesUnderWay, useRepair } from "./repair-context";
 import { AnswerBasis } from "./answer-basis";
 import { BondResults, Limits, LapTable, PliesResults, SizesTable, SliceResults } from "./repair-details";
 import { RepairBond } from "./repair-answer-card";
-import { StageHint, StageTools, ToolGroup, ToolToggles } from "./stage-tools";
+import { groundGroup, StageHint, StageMenu, StageTools, ToolGroup } from "./stage-tools";
 import { BondChart, ForceChart, HeldCurve, LetGoChart, LoadCurve, sliceCaption, SliceDrawing, SliceLegend } from "./repair-drawings";
 
 /** How tall the bond's graph in the band under the model is drawn. */
@@ -53,6 +59,46 @@ export function RepairStage() {
   return <Answer answer={answer} stale={stale} problem={problem} />;
 }
 
+/** The graph of the result shown, on the same place as the model (ADR-0227 amendment 4): along the bond, or along the ply `ply` for a ply's
+ * own result. The pointer finds the nearest solved point, which the model marks too, and what the model points at is marked here; a press
+ * keeps it. */
+function LinkedGraph({ answer, values, slice, shows, model, ply }: { answer: RepairAnswer; values: BondValues | null; slice: SliceLines | null; shows: Result; model: boolean; /** the ply drawn where none is pointed at: the one with the largest value */ ply: number | null }) {
+  const { hover, picked, pick } = useModelMarks<RepairMark, RepairSubject, RepairPart>();
+  const { report, views } = answer, on = useHover(hover, (h) => h?.part ?? null), part = on && on.point !== null ? on : picked?.part ?? null;
+  const plies = ofPlies(shows), region = [picked?.part.region, ply].find((r) => r !== undefined && r !== null && plyLineOf(values, r, shows)) ?? null;
+  const said = pointWords(report, values, part, shows), at = part?.point ?? null, length = unitText(report.units.length);
+  const move = (r: number | null) => { const near = r === null ? null : nearestPoint(values, r, shows, region), now = hover.get()?.part; if (now?.region !== near?.region || now?.point !== near?.point) hover.set(near ? { part: near } : null); };
+  const keep = model ? (r: number) => { const near = nearestPoint(values, r, shows, region); if (near) pick({ part: near }); } : undefined;
+  if (plies) {
+    const line = region === null ? null : plyLineOf(values, region, shows);
+    if (!line || region === null) return null;
+    const g = report.regions[region], from = line.r[0], to = Math.min(line.r[line.r.length - 1], 1.2 * Math.max(...report.regions.filter((h) => h.kind !== "parent").map((h) => h.r1)));
+    const points = line.r.map((x, i) => ({ x, y: line.v[i] })).filter((p) => p.x <= to * (1 + 1e-9)), unit = resultUnit(report, shows);
+    const steps = views.boundaries.map((b) => b.r).filter((r) => r > from && r < to).sort((p, q) => p - q);
+    const own = part?.region === region && at !== null && line.r[at] <= to * (1 + 1e-9); // a point of the ply past what is drawn is said, not marked
+    return (
+      <CardPlot testId="repair-chart" tall={BAND} series={[{ name: regionTitle(g), color: CATEGORICAL[0], points }]} unit={unit} across={`${length} from the middle`}
+        bounds={[{ x: g.r0, label: shown(g.r0, 3) }, ...steps.filter((r) => r > g.r0).map((r) => ({ x: r, label: shown(r, 3) })), { x: to, label: shown(to, 3) }]}
+        alt={`${RESULT_WORDS[shows]} of ${regionTitle(g)} in ${unit}, from the repair's middle outward`}
+        cursor={own && said ? { x: line.r[at], y: line.v[at], said: `${said.from}: ${said.value}` } : null} onCursor={move} onPick={keep} />
+    );
+  }
+  const line = values?.lines.find((l) => l.region === part?.region);
+  const y = line && at !== null && line.r.length > 1 ? (shows === "peel" && line.peel ? line.peel : line.shear)[at] : null;
+  return (
+    <RepairBond worked={{ report, views, repair: answer.repair }} slice={slice} tall={BAND} testId="repair-chart" only={shows === "peel" ? "peel" : "shear"}
+      cursor={said && line && at !== null ? { x: line.r[at], y, said: `${said.from}: ${shows} ${said.value}` } : null} onCursor={move} onPick={keep} />
+  );
+}
+
+/** What the graph draws: the bond's stress, or the one ply's result, its mean through the ply. */
+function GraphTitle({ answer, values, shows, ply }: { answer: RepairAnswer; values: BondValues | null; shows: Result; ply: number | null }) {
+  const { picked } = useModelMarks<RepairMark, RepairSubject, RepairPart>(), report = answer.report, unit = resultUnit(report, shows);
+  if (!ofPlies(shows)) return <figcaption><span>{shows === "peel" ? "Peel" : "Shear"} in the bond, {unit}</span></figcaption>;
+  const region = [picked?.part.region, ply].find((r) => r !== undefined && r !== null && plyLineOf(values, r, shows));
+  return <figcaption><span>{RESULT_WORDS[shows]}, {unit}{region === undefined || region === null ? "" : `, ${inSentence(regionTitle(report.regions[region]))}`}</span></figcaption>;
+}
+
 function Answer({ answer, stale, problem }: { answer: RepairAnswer; stale: boolean; problem: string }) {
   const { report, views, needs } = answer;
   const { solve, solveStale, solving, solveSlice, solveProblem, bond, bondStale, following, followBond, bondProblem, bondNeeds,
@@ -74,103 +120,114 @@ function Answer({ answer, stale, problem }: { answer: RepairAnswer; stale: boole
   // the repair in 3D is the stage, the drawings one tap away (results plan, slice 4; ADR-0158); its bond's values are the solved
   // slice's when it is of the repair as it is, else the hand calculation's
   const [shown3d, setShown3d] = useState(true);
-  const [inside, setInside] = useState(true); // the patch and cover set aside, as the approved mockup opens, so the bond shows
-  const [colourAsked, setColour] = useState<RepairColour>("shear");
+  const [inside, setInside] = useState(false); // the patch and its cover left out, to see the bond and the steps
+  const [asked, setAsked] = useState<Result | "none" | null>(null); // null until one is picked
+  const [mesh, setMesh] = useState(true);
+  const [bondOnly, setBondOnly] = useState(false);
+  const [thick, setThick] = useState(false); // the thickness at the plan's own scale
+  const [ground, setGround] = useModelGround();
   const [look, setLook] = useState<RepairLook>({ view: "home", n: 0 });
-  const [picked, setPicked] = useState<{ part: RepairPart; at: [number, number, number] | null; place: { left?: number; right?: number; top: number | string } } | null>(null);
+  const [labelled, setLabelled] = useState(true);
+  // the one place the page points at: the model, the graph, the plies' list, the rows of the answer and the chat's marks all pick it
+  const marks = useModelMarks<RepairMark, RepairSubject, RepairPart>();
+  const { picked, pick, hover } = marks;
   const fresh = solveStale ? null : slice;
-  const frame = useMemo(() => repairFrame(report, views, answer.repair), [report, views, answer.repair]);
+  const larger = useMemo(() => repairFrame(report, views, answer.repair), [report, views, answer.repair]);
+  const frame = useMemo(() => (thick ? { ...larger, k: 1 } : larger), [larger, thick]);
   const values = useMemo(() => bondValues(report, views, fresh), [report, views, fresh]);
-  useEffect(() => { setPicked(null); }, [values]); // a point is the values' own: new values clear it
-  const spots = useMemo(() => peakSpots(report, values, fresh, frame), [report, values, fresh, frame]);
-  const tops = scaleTops(values);
-  const colour: RepairColour = colourAsked === "peel" && tops.peel !== null ? "peel" : "shear";
+  useEffect(() => { pick(null); hover.set(null); }, [values, pick, hover]); // a point is the values' own: new values clear it
+  // the result asked for, else the stress along the load on the whole solved slice; the bond's shear where the repair as it is worked now
+  // has none of it; none, the parts in their own colours
+  const wants: Result = asked === "none" || asked === null ? "load" : asked, shows: Result = resultGap(wants, values) ? "shear" : wants, plain = asked === "none";
+  const field = useMemo(() => (plain ? null : repairField(report, values, frame, shows, bondOnly)), [plain, report, values, frame, shows, bondOnly]);
   const model = shown3d && sized && slots !== null;
-  const pickedWords = model && picked ? partWords(report, values, fresh, picked.part) : null;
-  // the part's numbers beside the point clicked, on the side with room, as the wing's; from the list, top left. The same function on
-  // every render, so typing elsewhere on the page does not draw the 3D repair again
-  const over = useRef<HTMLElement | null>(null);
-  over.current = slots?.places.over ?? null;
-  const pick = useCallback((part: RepairPart | null, at: [number, number, number] | null = null, pointer: { x: number; y: number } | null = null) => {
-    if (!part) { setPicked(null); return; }
-    const box = over.current?.getBoundingClientRect();
-    let place: { left?: number; right?: number; top: number | string } = HOME_PLACE;
-    if (box && pointer) {
-      const x = pointer.x - box.left, y = pointer.y - box.top;
-      const top = Math.max(8, Math.min(y - 40, box.height - 220));
-      place = x > box.width * 0.55 ? { right: Math.max(8, box.width - x + 16), top } : { left: Math.min(x + 16, Math.max(8, box.width - 330)), top };
-    }
-    setPicked({ part, at, place });
-  }, []);
-  // an answer of the chat that points at the bond (results plan, slice 5; ADR-0159): the 3D repair shown, coloured by the stress the
+  const pickedWords = useMemo(() => {
+    if (!model || !picked) return null;
+    const said = partWords(report, values, fresh, picked.part), own = picked.part.cell === undefined || !field ? null : hoverWords(report, values, { ...picked.part, point: null }, shows, field);
+    return own?.note && byElement(shows) ? { ...said, lines: [`This element: ${own.head.replace(/^./, (c) => c.toLowerCase())}, ${own.note.split(",")[0]}.`, ...said.lines] } : said;
+  }, [model, picked, report, values, fresh, field, shows]);
+  const pickedAt = useMemo(() => (picked ? picked.at ?? partPlace(report, frame, values, picked.part) : null), [picked, report, frame, values]);
+  const peak = useMemo(() => fieldPeak(report, values, fresh, frame, shows, ofPlies(shows) ? null : peakPart(report, values, fresh, shows)), [report, values, fresh, frame, shows]);
+  const drawn = useMemo(() => { const all = repairMarks(report, values, fresh, frame, plain ? null : shows, pickedAt); return labelled ? all : { ...all, labels: all.labels.filter((l) => l.id === "peak"), arrows: [], held: [] }; }, [report, values, fresh, frame, plain, shows, pickedAt, labelled]);
+  // a ply of the patch picked from the list, the answer or the chat is shown, not left out
+  const pickedKind = picked ? report.regions[picked.part.region]?.kind : null;
+  useEffect(() => { if (pickedKind === "patch" || pickedKind === "cover") setInside(false); }, [pickedKind]);
+  // the part's numbers beside the point clicked, on the side with room, as the wing's; picked anywhere else, top left
+  const over = slots?.places.over ?? null, pointer = picked?.pointer ?? null;
+  const pickedPlace = useMemo((): { left?: number; right?: number; top: number | string } => {
+    const box = over?.getBoundingClientRect();
+    if (!box || !pointer) return HOME_PLACE;
+    const x = pointer.x - box.left, y = pointer.y - box.top, top = Math.max(8, Math.min(y - 40, box.height - 220));
+    return x > box.width * 0.55 ? { right: Math.max(8, box.width - x + 16), top } : { left: Math.min(x + 16, Math.max(8, box.width - 330)), top };
+  }, [over, pointer]);
+  const clicked = useCallback((part: RepairPart | null, at: [number, number, number] | null = null, where: { x: number; y: number } | null = null) => pick(part ? { part, at, pointer: where } : null), [pick]);
+  // an answer of the chat that points at the bond (results plan, slice 5; ADR-0159): the 3D repair shown, coloured by the result the
   // answer names, and the point of the peak picked where the report puts it, its numbers over the model
-  const marks = useModelMarks<RepairMark, RepairSubject>();
   useEffect(() => {
     const mark = marks.shown?.mark;
     if (!mark) return;
     setShown3d(true);
     if ("ply" in mark) {
-      // a ply named by the answer (ADR-0136 amendment): picked where the report puts it, the patch shown when the ply is the patch's
+      // a ply named by the answer (ADR-0136 amendment): picked where the report puts it
       const spot = plySpot(report, frame, mark.ply);
-      if (mark.ply.kind !== "parent") setInside(false);
-      if (spot) setPicked({ part: spot.part, at: spot.at, place: HOME_PLACE });
+      if (spot) { setAsked("used"); pick({ part: spot.part, at: spot.at }); }
       return;
     }
-    setColour(mark.peak);
+    setAsked(mark.peak);
     const part = peakPart(report, values, fresh, mark.peak);
-    const at = spots.find((s) => s.key === mark.peak)?.at ?? null;
-    if (part) setPicked({ part, at, place: HOME_PLACE });
+    if (part) pick({ part });
   }, [marks.shown?.n]); // eslint-disable-line react-hooks/exhaustive-deps -- a mark is shown once for each time it is asked
   useEffect(() => { marks.setSubject(null); }, [values]); // eslint-disable-line react-hooks/exhaustive-deps -- the chat's subject holds the values' own numbers: new values end it
-  const legend = legendWords(report, values, frame, colour);
-  const top = colour === "peel" ? tops.peel ?? 1 : tops.shear;
-  const stress = report.units.stress;
+  const legend = fieldWords(report, values, fresh, field, frame, shows);
+  const lookFrom = (view: RepairLook["view"]) => () => setLook((v) => ({ view, n: v.n + 1 }));
+  // four buttons at most over the model, each a short list (ADR-0227 amendment 4)
   const stageTools = (
     <StageTools testId="repair-model-controls">
-      <ToolGroup label="What the model area shows" value={model ? "model" : "drawings"} onPick={(id) => setShown3d(id === "model")} items={[
-        { id: "model", label: "3D repair", disabled: !sized, title: sized ? undefined : "State the panel's length and width to see it in 3D", testId: "repair-show-model" },
-        { id: "drawings", label: "Drawings", testId: "repair-show-drawings" }]} />
       {model ? (
         <>
-          {values ? <ToolGroup label="What colours the bond" value={colour} onPick={setColour} items={[
-            { id: "shear", label: "Shear", testId: "repair-colour-shear" },
-            { id: "peel", label: "Peel", disabled: tops.peel === null, title: tops.peel === null ? "The hand calculation has no peel: solve the slice for it" : "The bond's peel stress", testId: "repair-colour-peel" }]} /> : null}
-          <ToolToggles label="How it is drawn" items={[{ id: "inside", label: "See through the patch", title: "Set the patch and cover aside to see the adhesive and the steps", on: inside, onToggle: () => setInside((v) => !v), testId: "repair-inside" }]} />
-          <ToolGroup label="Look from" value={null} onPick={(view) => setLook((v) => ({ view, n: v.n + 1 }))} items={[
-            { id: "home", label: "Iso", title: "The repair", testId: "repair-look-home" }, { id: "section", label: "Side", title: "Square on to the cut along the load, where the bond is coloured", testId: "repair-look-section" },
-            { id: "top", label: "Top", title: "The whole panel from above", testId: "repair-look-top" }]} />
-          <label className="st-pick"><span className="sr-only">Part</span>
-            <select value={picked ? String(picked.part.region) : ""} data-testid="repair-part-pick" onChange={(e) => (e.target.value === "" ? setPicked(null) : pick({ region: Number(e.target.value), point: null }))}>
-              <option value="">Pick a part</option>
-              {report.regions.map((g, i) => <option key={i} value={i}>{regionTitle(g)}</option>)}
-            </select></label>
+          {values ? <StageMenu label={plain ? "No result" : RESULT_WORDS[shows]} name="Result" testId="repair-menu-result" groups={[{ items: RESULTS.map((id) => {
+            const why = resultGap(id, values);
+            return { id, label: RESULT_WORDS[id], on: !plain && shows === id, onPick: () => setAsked(id), disabled: why !== null, title: why ?? undefined, testId: `repair-colour-${id}` };
+          }) }, { items: [{ id: "none", label: "No result", title: "The parts in their own colors", on: plain, onPick: () => setAsked("none"), testId: "repair-colour-none" }] }]} /> : null}
+          <StageMenu label="Layers" testId="repair-menu-layers" groups={[{ many: true, items: [
+            { id: "inside", label: "Hide the patch", title: "Leave the patch and its cover out, to see the bond and the steps", on: inside, onPick: () => setInside((v) => !v), testId: "repair-inside" },
+            { id: "bond", label: "Result on the bond only", on: bondOnly && !ofPlies(shows), onPick: () => setBondOnly((v) => !v), disabled: !values?.elements || ofPlies(shows), title: !values?.elements ? "Solve the slice to see its plies' values" : ofPlies(shows) ? "This result is of the plies" : undefined, testId: "repair-bond-only" },
+            { id: "mesh", label: "Mesh lines", on: mesh && !!values?.elements, onPick: () => setMesh((v) => !v), disabled: !values?.elements, title: values?.elements ? "The solved elements" : "The hand calculation has no mesh", testId: "repair-mesh" },
+            { id: "labels", label: "Load, support and first ply", on: labelled, onPick: () => setLabelled((v) => !v), testId: "repair-labels" }] }]} />
+          <StageMenu label="View" testId="repair-menu-view" groups={[{ items: [
+            { id: "home", label: "Isometric", title: "The repair", onPick: lookFrom("home"), testId: "repair-look-home" },
+            { id: "section", label: "Front, on the cut", title: "Square on to the cut along the load", onPick: lookFrom("section"), testId: "repair-look-section" },
+            ...(peak && !plain ? [{ id: "peak", label: "Close-up on the peak", title: `Where the ${RESULT_WORDS[shows].toLowerCase()} is largest`, onPick: lookFrom("peak"), testId: "repair-look-peak" }] : []),
+            { id: "top", label: "Top", title: "The panel from above, behind the cut", onPick: lookFrom("top"), testId: "repair-look-top" }] }, groundGroup(ground, setGround)]} />
+          <StageMenu label="More" testId="repair-menu-more" end groups={[
+            larger.k > 1 ? { label: "Thickness", items: [
+              { id: "larger", label: `Thickness drawn ${larger.k} times`, on: !thick, onPick: () => setThick(false), testId: "repair-thick-larger" },
+              { id: "true", label: "True thickness", on: thick, onPick: () => setThick(true), testId: "repair-thick-true" }] } : null,
+            { items: [{ id: "drawings", label: "Drawings", title: "The slice and the bond's graph drawn flat", onPick: () => setShown3d(false), testId: "repair-show-drawings" }] }]}>
+            <label>Pick a part
+              <select value={picked ? String(picked.part.region) : ""} data-testid="repair-part-pick" onChange={(e) => pick(e.target.value === "" ? null : { part: { region: Number(e.target.value), point: null } })}>
+                <option value="">None</option>
+                {report.regions.map((g, i) => <option key={i} value={i}>{regionTitle(g)}</option>)}
+              </select></label>
+          </StageMenu>
         </>
-      ) : null}
+      ) : (
+        <ToolGroup label="What the model area shows" value="drawings" onPick={() => setShown3d(true)} items={[
+          { id: "model", label: "Back to the model", disabled: !sized, title: sized ? undefined : "State the panel's length and width to see it in 3D", testId: "repair-show-model" }]} />
+      )}
     </StageTools>
   );
-  const modelKey = (
-    <div className="st-key" data-testid="repair-legend">
-      <div className="part-field-legend-t">{legend.title}</div>
-      {values ? (
-        <>
-          <div className="studio-legend-bar" style={{ background: colour === "peel" ? PEEL_GRADIENT : SHEAR_GRADIENT }} aria-hidden="true" />
-          <div className="cv-legend-ends" aria-hidden="true">
-            {colour === "peel" ? <><span>−{shown(top)}</span><span>0</span><span>{shown(top)} {stress}</span></>
-              : <><span>0</span><span>{shown(top / 2)}</span><span>{shown(top)} {stress}</span></>}
-          </div>
-        </>
-      ) : null}
-      <div className="part-field-legend-n">{legend.note}</div>
-    </div>
-  );
+  const modelKey = plain && values ? <ModelLegend testId="repair-legend" title="No result shown" ticks={null} notes={[legend.note[legend.note.length - 1]]} />
+    : <ModelLegend testId="repair-legend" title={legend.title} from={legend.from} ticks={field ? fieldTicks(field) : null} notes={legend.note} />;
   // the bond's graph in the band under the model: the hand calculation's shear, and the solved slice's shear and peel once it is solved
   const bondLines = fresh ? sliceLines(fresh) : null;
   const differ = fresh ? twoAnswersDiffer(fresh) : null;
+  const rows = linkedRows(report, values, fresh, frame);
   return (
     <div className={`wing-stage ${model ? "wing-model-stage" : "wing-canvas"} repair-canvas`} data-testid="repair-stage" data-state={stale ? "stale" : "current"} data-shows={model ? "model" : "drawings"}>
       {model ? (
-        <RepairModel3D report={report} frame={frame} values={values} colour={colour} inside={inside} look={look} spots={spots}
-          picked={picked?.part ?? null} pickedAt={picked?.at ?? null} onPick={pick} />
+        <RepairModel3D report={report} frame={frame} values={values} shows={shows} field={field} mesh={mesh} inside={inside} look={look} marks={drawn} hover={hover} peak={peak?.at ?? null}
+          picked={picked?.part ?? null} onPick={clicked} />
       ) : (
         <div className="repair-views">
           <figure className="wing-figure">
@@ -196,9 +253,9 @@ function Answer({ answer, stale, problem }: { answer: RepairAnswer; stale: boole
       {pickedWords && picked ? (
         <Slot name="over">
           <div className="studio-panel studio-readout cv-readout wing-part-readout" data-testid="repair-part" data-part={report.regions[picked.part.region]?.name ?? ""}
-            data-point={picked.part.point === null ? "" : String(picked.part.point)} style={picked.place}>
+            data-point={picked.part.point === null ? "" : String(picked.part.point)} style={pickedPlace}>
             <h3><span data-testid="repair-part-title">{pickedWords.title}</span>
-              <button type="button" className="icon-button cv-readout-close" onClick={() => setPicked(null)} title="Close" data-testid="repair-part-close">
+              <button type="button" className="icon-button cv-readout-close" onClick={() => pick(null)} title="Close" data-testid="repair-part-close">
                 <X size={14} aria-hidden={true} /><span className="sr-only">Close the part&apos;s numbers</span></button></h3>
             {pickedWords.lines.map((line) => <p key={line}>{line}</p>)}
             {/* the part becomes the chat's subject: its numbers answered there, and the questions after it read as about it (ADR-0159) */}
@@ -213,7 +270,11 @@ function Answer({ answer, stale, problem }: { answer: RepairAnswer; stale: boole
           {problem ? <p className="studio-alert" role="alert">{problem} The results shown are for the last repair that could be worked.</p> : null}
           <AnswerBasis lines={basis} />
           <CardVerdictLine stale={stale} verdict={repairVerdict(report, { slice: fresh, bond: bondStale ? null : run, plies: pliesStale ? null : carried })} />
-          <dl className="band-rows" data-testid="repair-rows">{repairRows(report, fresh, false).map((r) => <div key={r.is}><dt>{r.is}</dt><dd>{r.value}</dd></div>)}</dl>
+          <dl className="band-rows" data-testid="repair-rows">{rows.map((r) => (
+            <div key={r.is}><dt>{r.is}</dt><dd>{r.part && model ? (
+              <button type="button" className="band-link" title="Show it on the model" onClick={() => { if (r.shows) setAsked(r.shows); pick({ part: r.part! }); }}>{r.value}</button>
+            ) : r.value}</dd></div>
+          ))}</dl>
           {slice && solveStale ? <p className="band-note" data-testid="repair-slice-short">The slice was solved for the repair as it was. Solve it again for this one.</p>
             : !slice && needs.length ? <p className="band-note" data-testid="repair-slice-short">{needsWords(needs)}</p> : null}
           {solveProblem ? <p className="studio-alert" role="alert">{solveProblem}</p> : null}
@@ -249,8 +310,8 @@ function Answer({ answer, stale, problem }: { answer: RepairAnswer; stale: boole
       <Slot name="chart">
         {views.lap || fresh ? (
           <figure className="band-plot" data-testid="repair-bond-graph">
-            <figcaption><span>{fresh ? "Shear and peel in the bond" : "Shear in the bond"}, {unitText(stress)}</span></figcaption>
-            <RepairBond worked={{ report, views, repair: answer.repair }} slice={bondLines} tall={BAND} testId="repair-chart" />
+            <GraphTitle answer={answer} values={values} shows={shows} ply={peak?.part.region ?? null} />
+            <LinkedGraph answer={answer} values={values} slice={bondLines} shows={shows} model={model} ply={peak?.part.region ?? null} />
           </figure>
         ) : null}
       </Slot>

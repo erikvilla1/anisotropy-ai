@@ -10,7 +10,7 @@ import type { LaminateAnswer } from "@/lib/studio-api";
 import { angleSlots, printed, settled } from "@/lib/studio-colors";
 import { BandBars } from "./band-bars";
 import { DetailsToggle, Slot, useCanvasSlots } from "./canvas-slots";
-import { StageHint, StageTools, ToolGroup } from "./stage-tools";
+import { StageHint, StageMenu, StageTools, ToolGroup } from "./stage-tools";
 
 const degrees = (angle: number) => `${formatNumber(angle, { zeros: false })}°`;
 
@@ -46,8 +46,8 @@ export function LaminateStage() {
         <div className="st-view">
           {answer ? (
             <StageTools testId="laminate-tools">
-              <ToolGroup label="Result units" value={answer.report_units as ReportUnits} onPick={(system) => void solve(system)}
-                items={REPORT_SYSTEMS.map((s) => ({ id: s.id, label: s.title, title: `The results worked again in ${s.detail}`, disabled: solving }))} />
+              <StageMenu label={REPORT_SYSTEMS.find((u) => u.id === answer.report_units)?.title ?? "Units"} name="Result units" testId="laminate-units" groups={[{
+                items: REPORT_SYSTEMS.map((u) => ({ id: u.id, label: u.title, title: `The results worked again in ${u.detail}`, on: u.id === answer.report_units, disabled: solving, onPick: () => void solve(u.id) })) }]} />
             </StageTools>
           ) : null}
           {angles.length ? (

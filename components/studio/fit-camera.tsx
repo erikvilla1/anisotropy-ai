@@ -43,6 +43,22 @@ export function fitView(dir: THREE.Vector3, centre: THREE.Vector3, corners: THRE
   return { target, distance };
 }
 
+/** Square on to the plane y = 0 in a parallel view, where nothing recedes: the cut as it is solved, its edges level. */
+const FRONT = new THREE.Vector3(0, -1, 0);
+
+/** The same for a parallel view: the target that puts the middle of the box's picture at the view's middle, and the zoom, in pixels for a
+ * unit of the model, at which the picture fills `wide` or `high` pixels, whichever is tighter. No rounds: nothing is nearer than anything
+ * else. */
+export function fitParallel(dir: THREE.Vector3, corners: THREE.Vector3[], wide: number, high: number): { target: THREE.Vector3; zoom: number; radius: number } {
+  const z = dir.clone().normalize(), x = new THREE.Vector3().crossVectors(new THREE.Vector3(0, 0, 1), z);
+  if (x.lengthSq() < 1e-12) x.set(1, 0, 0);
+  x.normalize();
+  const y = new THREE.Vector3().crossVectors(z, x), span = (axis: THREE.Vector3) => { const at = corners.map((c) => c.dot(axis)); return [Math.min(...at), Math.max(...at)]; };
+  const [x0, x1] = span(x), [y0, y1] = span(y), [z0, z1] = span(z);
+  const target = new THREE.Vector3().addScaledVector(x, (x0 + x1) / 2).addScaledVector(y, (y0 + y1) / 2).addScaledVector(z, (z0 + z1) / 2);
+  return { target, zoom: Math.min(wide / Math.max(x1 - x0, 1e-9), high / Math.max(y1 - y0, 1e-9)), radius: Math.max(...corners.map((c) => c.distanceTo(target))) };
+}
+
 /** Frames the model in the part of the window the floating panels leave clear (ADR-0134 amendment 1): the projection's middle moved to
  * that part's middle (a view offset, so a turn or a zoom still turns about the model), and the camera put at the distance that fits the
  * model's box in it. It frames again each time `at` changes (the view buttons, a model of another size), and when the clear part changes
@@ -62,15 +78,15 @@ export function FitCamera({ at, look, view, min, max, free }: {
   }, [controls]);
   const freeKey = free ? `${free.left},${free.right},${free.top},${free.bottom}` : "";
   useEffect(() => {
-    const cam = camera as THREE.PerspectiveCamera;
+    const cam = camera as THREE.PerspectiveCamera, flat = (camera as THREE.Camera) as THREE.OrthographicCamera;
     const W = size.width, H = size.height;
-    if (!(W > 0 && H > 0) || !cam.isPerspectiveCamera) return;
+    if (!(W > 0 && H > 0) || !(cam.isPerspectiveCamera || flat.isOrthographicCamera)) return;
     const room = free && W - free.left - free.right > 80 && H - free.top - free.bottom > 80 ? free : null;
     if (room) {
       const cx = (room.left + W - room.right) / 2, cy = (room.top + H - room.bottom) / 2;
       cam.setViewOffset(W, H, W / 2 - cx, H / 2 - cy, W, H);
     } else cam.clearViewOffset();
-    cam.aspect = W / H;
+    if (cam.isPerspectiveCamera) cam.aspect = W / H;
     cam.updateProjectionMatrix();
     const again = framed.current !== at;
     if (again || !moved.current) {
@@ -80,8 +96,12 @@ export function FitCamera({ at, look, view, min, max, free }: {
       const fx = FILL * (room ? (W - room.left - room.right) / W : 1);
       const fy = FILL * (room ? (H - room.top - room.bottom) / H : 1);
       const turned = look !== undefined && look === looked.current && moved.current, about = (controls as unknown as { target?: THREE.Vector3 } | null)?.target;
-      const dir = turned && about ? cam.position.clone().sub(about).normalize() : view === "top" ? TOP : view === "section" ? SECTION : HOME;
-      const { target, distance } = fitView(dir, centre, corners, cam.fov, cam.aspect, fx, fy);
+      const dir = turned && about ? cam.position.clone().sub(about).normalize() : view === "top" ? TOP : view === "section" ? (flat.isOrthographicCamera ? FRONT : SECTION) : HOME;
+      let target: THREE.Vector3, distance: number;
+      if (flat.isOrthographicCamera) { // the zoom sets how large the model is; the camera stands well clear, so that nothing turned towards it is cut off
+        const fit = fitParallel(dir, corners, fx * W, fy * H);
+        target = fit.target; distance = 8 * fit.radius; flat.zoom = fit.zoom; flat.near = 0;
+      } else ({ target, distance } = fitView(dir, centre, corners, cam.fov, cam.aspect, fx, fy));
       cam.position.copy(target).addScaledVector(dir, distance);
       cam.up.set(0, 0, 1);
       cam.lookAt(target);

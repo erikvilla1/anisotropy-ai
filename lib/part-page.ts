@@ -19,7 +19,7 @@ export const ROLE_TONES: readonly (readonly [number, number, number])[] = [
   [128, 142, 163], [146, 158, 136], [166, 152, 138], [140, 135, 165], [134, 160, 156], [165, 139, 146],
 ];
 /** A wall the result does not reach (no ratio): the wing's grey of no result. */
-export const UNSOLVED_RGB: readonly [number, number, number] = [92, 96, 106];
+export const UNSOLVED_RGB: readonly [number, number, number] = [204, 208, 214];
 
 /** Each role's tone, by the order the roles first appear among the walls. */
 export function roleTones(map: PartMap): Map<string, readonly [number, number, number]> {
@@ -106,7 +106,7 @@ const edgeList = (on: readonly unknown[], pieces: readonly PieceRow[] = []): str
   return edges.length > 4 ? `${edges.length} edges: ${edges.slice(0, 3).join(", ")}…` : edges.join(", ");
 };
 
-function loadWords(load: PartLoad): string {
+export function loadWords(load: PartLoad): string {
   if (load.is === "pressure" && typeof load.pressure_kPa === "number") {
     const sine = load.distribution === "sine" ? " at the middle, falling as a double half-sine to nothing on the sides" : "";
     const vector = (v: readonly number[]) => `(${v.map((x) => shown(x, 4)).join(", ")})`;

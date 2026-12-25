@@ -7,7 +7,7 @@ import type { CarbonGrade } from "./carbon-material";
 
 /**
  * The room the laminate view is photographed in: light panels rendered once into an environment map (the approach of
- * `components/studio/scene-lighting.tsx`, ADR-0063, with panels placed for dark carbon), a backdrop, a floor that carries a soft
+ * ADR-0063, with panels placed for dark carbon), a backdrop, a floor that carries a soft
  * contact shadow, and the axes. Nothing is downloaded. The scene is z-up: the plies lie in x and y, the thickness runs along z.
  */
 

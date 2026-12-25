@@ -87,6 +87,7 @@ test("a change typed in the wing's tree is shown over the wing, applied as a ver
   await expect(geometry.locator("[data-key=chord] dd")).toHaveText("0.5 m");
   await expect(geometry.locator("[data-key=airfoil] dd")).toHaveText("NACA 2412");
   await expect(page.getByLabel("Chord", { exact: true })).toHaveCount(0); // the shape is CAD's: no box for it in FEA
+  await page.getByTestId("panel-wing-geometry").locator("> summary").click(); // folded at rest, its size on the closed line
   await geometry.getByTestId("edit-in-cad").click();
   await expect(page).toHaveURL(/\/workspace\/cad\/wing\/?$/);
   await expect(page.getByTestId("cad-size-chord")).toHaveValue("0.5");

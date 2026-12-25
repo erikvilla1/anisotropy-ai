@@ -15,7 +15,7 @@ import { ConversationProvider, useConversation, useKeptWords } from "./conversat
 import { JointAssistant } from "./joint-assistant";
 import { JOINT_SETTLE_MS, JointProvider, legacyJoint, useJoint } from "./joint-context";
 import { StepPanel } from "./panels/step-panel";
-import { StageHint, StageTools, ToolGroup } from "./stage-tools";
+import { StageHint, StageTools, ViewButton } from "./stage-tools";
 
 /** The 3D view loads only in the browser, after the page, as the repair's does. */
 const JointShape3D = dynamic(() => import("./joint-shape-3d").then((module) => module.JointShape3D), {
@@ -23,7 +23,6 @@ const JointShape3D = dynamic(() => import("./joint-shape-3d").then((module) => m
   loading: () => <div className="studio-scene-loading" role="status">Loading the 3D view…</div>,
 });
 
-const CAMERAS: { id: FitView; label: string }[] = [{ id: "home", label: "Iso" }, { id: "section", label: "Side" }, { id: "top", label: "Top" }];
 
 /** Sizes changed and not kept yet: the joint they make, and the engine's answer to it or its refusal. */
 type Draft = { joint: JointTable; answer: JointAnswer | null; problem: string };
@@ -184,7 +183,7 @@ function JointCadStage() {
         <JointShape3D shape={drawn} ghost={after && now && now.scale === after.scale ? now : null} hot={hot} look={look} settled={settled || extent} />
         <Slot name="view">
           <div className="st-view">
-            <StageTools><ToolGroup label="Look from" value={null} onPick={(view) => setLook((v) => ({ view, n: v.n + 1 }))} items={CAMERAS} /></StageTools>
+            <StageTools><ViewButton views={["home", "section", "top"] as const} onLook={(view) => setLook((v) => ({ view, n: v.n + 1 }))} /></StageTools>
             {drawn.scale > 1 ? <p className="cad-scale" data-testid="cad-scale">Thickness drawn {drawn.scale} times over</p> : null}
           </div>
         </Slot>
