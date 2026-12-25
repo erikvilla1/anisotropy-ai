@@ -2576,22 +2576,40 @@ class Hold:
 
 
 def held_nodes(model: PartModel, setup: Setup, whole: bool = True) -> tuple[dict[str, np.ndarray], dict[int, Hold]]:
-    """Each support's nodes (a node on two supports' edges counted with the first that lists it) and every held node's `Hold`: the
+    """Each support's nodes (a node on two supports' edges counted with the first that lists it, or with the one that moves it where
+    the others hold none of the translations it moves, ADR-0193 amendment 6) and every held node's `Hold`: the
     directions all the supports at it hold (`held_directions`), in the part's axes where they lie along them (`node_hold`). With
     `whole`, a part the supports leave free to move as a whole in a way no load pushes it is held at the fewest points that stop it
     too, each where it carries no force (`part_rigid.held_whole`, ADR-0169 amendment 10)."""
     owned, taken = {}, set()
     moves: dict[int, list[np.ndarray]] = defaultdict(list)
     turns: dict[int, list[np.ndarray]] = defaultdict(list)
+    lines, directions = {}, {}
     for support in setup.supports:
-        nodes = np.unique(np.concatenate([model.edge_lines[pair].ravel() for pair in support.on]))
-        for node, (held_moves, held_turns) in held_directions(model, support).items():
+        lines[support.id] = np.unique(np.concatenate([model.edge_lines[pair].ravel() for pair in support.on]))
+        directions[support.id] = held_directions(model, support)
+        for node, (held_moves, held_turns) in directions[support.id].items():
             moves[node] += held_moves
             turns[node] += held_turns
-        mine = np.array([n for n in nodes.tolist() if n not in taken], dtype=np.int64)
+    holds = {node: node_hold(moves[node], turns[node], node) for node in moves}
+    # a support that moves its edges moves every node of them: a node it shares with a support that holds none of the translations
+    # it moves (a symmetry plane's edge meeting a moved end) is counted with it, whichever is listed first, or the node would stay
+    # where it was while its neighbours moved (ADR-0193 amendment 2, corrected by amendment 6)
+    claimed: dict[str, list[int]] = defaultdict(list)
+    for support in setup.supports:
+        if support.moves_m is None:
+            continue
+        sets = [d for d in range(3) if support.moves_m[d] != 0.0]
+        for node in lines[support.id].tolist():
+            others = [v for other in setup.supports if other is not support
+                      for v in directions[other.id].get(node, ([], []))[0]]
+            if node not in taken and others and holds[node].axes is None and not any(abs(v[d]) > SAME_PLANE for v in others for d in sets):
+                claimed[support.id].append(node)
+                taken.add(node)
+    for support in setup.supports:
+        mine = np.array(sorted(claimed[support.id] + [n for n in lines[support.id].tolist() if n not in taken]), dtype=np.int64)
         taken.update(mine.tolist())
         owned[support.id] = mine
-    holds = {node: node_hold(moves[node], turns[node], node) for node in moves}
     for support in setup.supports:  # a move is set along the part's axes (ADR-0193 amendment 2), never along an edge's own
         if support.moves_m is not None and any(holds[n].axes is not None for n in owned[support.id].tolist()):
             raise PartSolveRefused(f"Support {support.id} moves its edges, and another support holds a node of them along an edge's own "
