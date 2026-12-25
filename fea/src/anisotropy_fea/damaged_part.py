@@ -34,6 +34,10 @@ A laminate whose load no fibres hold once its matrix has cracked (`held_by_matri
 repaired part carries lies between two loads: where the adhesive reaches its elastic limit and, if the bond holds past that, where the
 fibres break. Nothing here states the load the bond lets go at.
 
+A load across the wall, a pressure on it, is worked while the wall stays within half its thickness of its plane at the load it carries
+(`part_standing.LINEAR_SHARE`); past that a wall held at its edges carries by stretching, which no state here follows, and the part is
+refused with why.
+
 Not worked: damage at an edge or under a support or a load, damage on a curved wall, two places at once, fatigue, moisture, what the
 adhesive takes past its elastic limit, and plies that part from each other round the damage.
 
@@ -88,6 +92,7 @@ from .part_solve import (
     size_within_ceiling,
     surface_walls,
 )
+from .part_standing import LINEAR_SHARE
 from .site_mesh import PATCH, Glue, Ring, SiteMesh, Stack, graded, lay
 
 SCHEMA = "anisotropy.damaged-part.v1"
@@ -595,6 +600,8 @@ class State:
     near: dict | None
     lowest: Lowest
     buckles: float | None  # the buckling factor, where the walls buckle before the fibres break
+    moves_m: float = 0.0  # how far the damaged wall leaves its own plane at the load the state carries
+    pushed_across: bool = False  # whether the loads push the damaged wall across its plane, not only along it
     glue_used: np.ndarray | None = None  # each element of the patch, percent of the adhesive's shear strength under it; NaN elsewhere
 
 
@@ -787,8 +794,22 @@ def solve_state(name: str, model: PartModel, stated: Setup, part_map: dict, dama
     solution, found, buckles = load_carried(at, buckling)
     if buckles is not None:
         found["carries"] = {"factor": buckles, "is": "buckling", "in": "the part's walls", "at_mm": None}
+    mine = np.unique(site.model.mesh.elements[loaded.wall_of == damage.wall][:, :4])
+    across = float(np.abs(forces[mine, :3] @ normal).sum())
+    pushed = across > 1e-6 * float(np.abs(forces[:, :3]).sum())
+    carried = found["carries"].get("factor") or 0.0
+    moves = 0.0 if buckles is not None or not math.isfinite(carried) else carried * out_of_plane(site.model.mesh.nodes[mine], solution.displacement[mine, :3], normal)
     return State(name, site, solution, ours, found["starts"], found["carries"], found["glue"], found["near"], found["lowest"], buckles,
-                 found["glue_used"])
+                 moves, pushed, found["glue_used"])
+
+
+def out_of_plane(nodes: np.ndarray, displacement: np.ndarray, normal: np.ndarray) -> float:
+    """How far a flat wall leaves a plane as it moves: the range of its nodes' movement along its normal, the wall's own shift and tilt
+    taken out."""
+    moved = displacement @ normal
+    flat = np.column_stack([np.ones(len(nodes)), nodes - nodes.mean(axis=0)])
+    fitted, *_ = np.linalg.lstsq(flat, moved, rcond=None)
+    return float(np.ptp(moved - flat @ fitted))
 
 
 def load_carried(at: Callable[[float | None], tuple[object, dict]], buckling: Callable[[], float | None]) -> tuple[object, dict, float | None]:
@@ -828,6 +849,16 @@ def load_carried(at: Callable[[float | None], tuple[object, dict]], buckling: Ca
     return solution, found, None
 
 
+def _plies_before(have: int, ring: int, patched: bool, damage: Damage, patch: Patch | None) -> tuple[int, int]:
+    """How many of the wall's plies lie on side A's side of a stack of `have` plies at the place, and how many the numbers count: a ply
+    left in a cut wall, or laid in its place, keeps the number it has in the whole wall. A patch with cover plies counts its own."""
+    whole = len(damage.plies)
+    if ring < 0 or have >= whole or (patched and patch is not None and patch.cover_angles):
+        return 0, have
+    cut_from_a = (patch.cut_from if patch is not None else damage.side) == "side_a"
+    return (whole - have if cut_from_a != patched else 0), whole
+
+
 def _limits(solution, ours, reading: PartModel, site: SiteMesh, stated: Setup, rings: list[Ring], keep: np.ndarray, beside: BesideHoles,
             acted: np.ndarray, patch: Patch | None, damage: Damage, normal: np.ndarray, centre: np.ndarray, matrix: bool | None) -> dict:
     """The loads a state's first damage starts at and it carries, as factors, from one solution (see the module)."""
@@ -852,8 +883,9 @@ def _limits(solution, ours, reading: PartModel, site: SiteMesh, stated: Setup, r
         side_a = len(ours.plies[s]) - 1 - int(rows.ply[k])
         ring = int(site.ring_of[element])
         patched = bool(site.patch[element])
+        before, counted = _plies_before(len(ours.plies[s]), ring, patched, damage, patch)
         return {"factor": None, "is": kind, "wall": str(model.wall_of[element]), "in": _where_words(site, rings, element, damage, patch),
-                "ply": side_a + 1, "plies": len(ours.plies[s]), "angle_degrees": float(setup.regions[s].plies[side_a].angle_deg),
+                "ply": before + side_a + 1, "plies": counted, "angle_degrees": float(setup.regions[s].plies[side_a].angle_deg),
                 "at_mm": _mm_point(rows.place[k]), "in_patch": patched, "in_place": ring >= 0,
                 "from_middle_mm": _round(site.radius_m[element] / MM) if ring >= 0 else None}
 
@@ -926,12 +958,13 @@ def _limits(solution, ours, reading: PartModel, site: SiteMesh, stated: Setup, r
         glue_used[bonded] = 100.0 * on_node[model.mesh.elements[bonded][:, :4]].mean(axis=1) / strength
         if starts["factor"] is None or glue["factor"] < starts["factor"]:
             starts = {**glue}
-    return {"starts": starts, "carries": carries, "glue": glue, "near": near_out, "lowest": _lowest(read, count, ours, setup, model),
+    return {"starts": starts, "carries": carries, "glue": glue, "near": near_out, "lowest": _lowest(read, count, ours, setup, site, damage, patch),
             "glue_used": glue_used}
 
 
-def _lowest(read: list, count: int, ours, setup: Setup, model: PartModel) -> Lowest:
-    """Each element's lowest ratio over every ply face read of it (`Lowest`)."""
+def _lowest(read: list, count: int, ours, setup: Setup, site: SiteMesh, damage: Damage, patch: Patch | None) -> Lowest:
+    """Each element's lowest ratio over every ply face read of it (`Lowest`), its ply numbered as the answer numbers it."""
+    model = site.model
     element = np.concatenate([faces.element for faces, _ in read]).astype(np.int64)
     ratio = np.concatenate([np.asarray(values, dtype=float) for _, values in read])
     ply = np.concatenate([faces.ply for faces, _ in read]).astype(np.int64)
@@ -945,6 +978,9 @@ def _lowest(read: list, count: int, ours, setup: Setup, model: PartModel) -> Low
     deep = np.array([len(stack) for stack in ours.plies])
     number[at] = deep[region] - ply[first]
     angle[at] = [setup.regions[s].plies[k - 1].angle_deg for s, k in zip(region.tolist(), number[at].tolist(), strict=True)]
+    stacks = {(r, int(k), bool(on)) for r, k, on in zip(region.tolist(), site.ring_of[at].tolist(), site.patch[at].tolist(), strict=True)}
+    before = {key: _plies_before(len(ours.plies[key[0]]), key[1], key[2], damage, patch)[0] for key in stacks}
+    number[at] += [before[r, int(k), bool(on)] for r, k, on in zip(region.tolist(), site.ring_of[at].tolist(), site.patch[at].tolist(), strict=True)]
     return Lowest(lowest, number, angle, toward)
 
 
@@ -989,6 +1025,12 @@ def _site_refusal(line, damage: Damage, names: dict) -> str:
     what = {"edge": "an edge", "hole": "a hole", "joint": "where another wall meets it"}[line.is_]
     return (f"The damage reaches {_shown(damage.diameter_mm / 2)} mm from its middle, and {what} of {_wall_words(names[damage.wall], lower=True)} is "
             f"{_shown(line.distance_m / MM)} mm away: damage at an edge, a hole or a joint is not worked yet")
+
+
+def _stretch_refusal(moves_m: float, thickness_m: float, damage: Damage, names: dict) -> str:
+    return (f"The loads push {_wall_words(names[damage.wall], lower=True)} across its plane, and before its fibres break it would move {_shown(moves_m / MM)} mm, "
+            f"{_shown(moves_m / thickness_m)} times its thickness. Past about half its thickness a wall stiffens as it stretches, which is not worked "
+            "here yet, so no load can be given. Loads along the wall, a pull, a push or a shear on its edges, are worked")
 
 
 def work_damage(step_path: Path | str, part_map: dict, setup: dict, damage: dict, patch: dict | None = None, repaired: bool = True,
@@ -1069,6 +1111,9 @@ def work_damage(step_path: Path | str, part_map: dict, setup: dict, damage: dict
     model, radius = circle(beside, "undamaged")
     region = next(r for r in stated.regions if r.id == read.region)
     states["undamaged"] = solve_state("undamaged", model, stated, part_map, read, None, spot, normal, radius, d0, None)
+    thickness_m = sum(p.thickness_m for p in read.plies)
+    if states["undamaged"].pushed_across and states["undamaged"].moves_m > LINEAR_SHARE * thickness_m:
+        raise DamagedPartRefused(_stretch_refusal(states["undamaged"].moves_m, thickness_m, read, walls))
     there = load_there(states["undamaged"], region.plies)
     matrix = held_by_matrix(region.plies, there.force)
     if matrix:
@@ -1139,12 +1184,29 @@ def _hole_reach(hole: dict) -> float:
     return float(hole["diameter_mm"]) / 2 if hole.get("is") == "round" else float(np.linalg.norm(hole["size_mm"])) / 2
 
 
+def loads_at(stated: Setup, factor: float) -> list[dict]:
+    """The setup's loads at `factor` times their size, as a part's first ply failure states its own (`part_solve.first_ply_failure`)."""
+    return [{"id": load.id, "is": load.kind,
+             **({"force_N": [_round(v * factor) for v in load.force_N]} if load.force_N is not None else {}),
+             **({"moment_N_mm": [_round(v / MM * factor) for v in load.moment_Nm]} if load.moment_Nm is not None else {}),
+             **({"pressure_kPa": _round(load.pressure_Pa / 1e3 * factor)} if load.pressure_Pa is not None else {}),
+             **({"acceleration_m_s2": [_round(v * factor) for v in load.acceleration]} if load.acceleration is not None else {})}
+            for load in stated.loads]
+
+
+def materials_said(ids: set[str]) -> list[dict]:
+    """The materials whose strengths the answer rests on: each id and, for one of the library's, its name; the setup's own has none."""
+    from anisotropy_engine.library import library_material
+
+    from .part_setup import MATERIAL_ID
+
+    return [{"id": ident, "name": None if MATERIAL_ID.fullmatch(ident) else library_material(ident.split("/")[0]).name} for ident in sorted(ids)]
+
+
 def answer_of(states: dict[str, State], damage: Damage, patch: Patch | None, stated: Setup, spot: np.ndarray, there: LoadThere, matrix: bool,
               d0_mm: float, room_mm: float) -> dict:
     """The one answer: the states side by side, the patch, what the numbers rest on and what is not in them."""
-    loads = [{"id": load.id, "is": load.kind, **({"force_N": [_round(v) for v in load.force_N]} if load.force_N is not None else {}),
-              **({"moment_N_mm": [_round(v / MM) for v in load.moment_Nm]} if load.moment_Nm is not None else {}),
-              **({"pressure_kPa": _round(load.pressure_Pa / 1e3)} if load.pressure_Pa is not None else {})} for load in stated.loads]
+    loads = loads_at(stated, 1.0)
     unit = "moment_N" if there.bending else "running_N_per_mm"  # a moment per width, N mm / mm
     size = abs(there.size) if there.bending else abs(there.size) / 1e3
 
@@ -1152,14 +1214,16 @@ def answer_of(states: dict[str, State], damage: Damage, patch: Patch | None, sta
         factor = found.get("factor")
         if factor is None or not math.isfinite(factor):
             return {**found, "factor": None}
-        return {**found, "factor": _round(factor), unit: _round(size * factor), "strain": _round(abs(there.strain) * factor)}
+        return {**found, "factor": _round(factor), unit: _round(size * factor), "strain": _round(abs(there.strain) * factor),
+                "loads": loads_at(stated, factor)}
 
     rows = []
     for name in STATES:
         state = states.get(name)
         if state is None:
             continue
-        row = {"is": name, "starts": limit(state.starts), "carries": limit(state.carries), "elements": int(len(state.site.model.wall_of))}
+        row = {"is": name, "starts": limit(state.starts), "carries": limit(state.carries), "elements": int(len(state.site.model.wall_of)),
+               "moves_out_of_plane_mm": _round(state.moves_m / MM)}
         if state.near is not None:
             row["near_supports"] = limit(state.near)
         if state.glue is not None:
@@ -1173,7 +1237,8 @@ def answer_of(states: dict[str, State], damage: Damage, patch: Patch | None, sta
     out = {"schema": SCHEMA, "state": "worked", "damage": {**damage.said(), "at_mm": _mm_point(spot), "nearest_line_mm": _round(room_mm)},
            "loads": loads, "at_damage": {unit: _round(size), "sense": "bending" if there.bending else "tension" if there.size > 0 else "compression",
                                          "direction_degrees": _round(there.direction), "strain": _round(abs(there.strain))},
-           "states": rows, "criterion": stated.criterion, "held_by_matrix": matrix, "point_distance_mm": d0_mm}
+           "states": rows, "criterion": stated.criterion, "held_by_matrix": matrix, "point_distance_mm": d0_mm,
+           "materials": materials_said({p.material for r in stated.regions if r.id == damage.region for p in r.plies})}
     if patch is not None:
         out["patch"] = patch_answer(patch, damage)
         if patch.steps > 1 or not damage.through:
@@ -1204,6 +1269,11 @@ def basis_words(answer: dict, patched: bool) -> list[str]:
                    "a distance measured on one carbon and epoxy laminate (NASA, NTRS 20070035071): an assumption you can change.")
     if answer["at_damage"]["sense"] == "compression":
         out.append("The load is compression: the same distance is used, and it has not been checked against a compression test here.")
+    stretched = [row for row in answer["states"] if row["moves_out_of_plane_mm"] > LINEAR_SHARE * damage["wall_thickness_mm"]]
+    if stretched:
+        most = max(stretched, key=lambda row: row["moves_out_of_plane_mm"])
+        out.append(f"At its load the wall leaves its plane by {_shown(most['moves_out_of_plane_mm'])} mm, more than half its thickness: past that a "
+                   "wall stiffens as it stretches, which is not in these loads.")
     if patched:
         out.append("The patch is solved round, in the part, under the part's own loads. The adhesive is elastic up to its shear strength.")
     return out

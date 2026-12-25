@@ -321,6 +321,10 @@ def test_the_answer_has_the_three_states_the_patch_and_what_it_rests_on(worked):
         assert r["starts"]["factor"] <= r["carries"]["factor"] * (1 + 1e-9)
         for limit in (r["starts"], r["carries"]):
             assert limit["strain"] == pytest.approx(answer["at_damage"]["strain"] * limit["factor"], rel=1e-4)
+            assert [load["id"] for load in limit["loads"]] == [load["id"] for load in answer["loads"]]
+            for at, stated in zip(limit["loads"], answer["loads"], strict=True):
+                assert at["force_N"] == pytest.approx([limit["factor"] * v for v in stated["force_N"]], rel=1e-4)
+    assert answer["materials"] == [{"id": MATERIAL, "name": "IM7 / 8552"}]
     assert any("assumption" in line for line in answer["basis"]) and answer["not_worked"]
 
 
@@ -363,6 +367,18 @@ def test_every_states_field_is_drawn_at_the_load_the_damaged_part_carries(worked
     assert glue[field["adhesive_used"]["element"]] == np.nanmax(glue)
 
 
+def test_a_ply_keeps_the_number_it_has_in_the_whole_wall(worked):
+    """Under a step and in the patch a ply is named as the wall's drawing numbers it, not by its place in what is left there."""
+    _, _, setup, _, answer, states = worked
+    wall = [ply["angle_degrees"] for ply in setup["regions"][0]["plies"]]
+    for state in answer["states"]:
+        for limit in (state["starts"], state["carries"], state.get("near_supports")):
+            if limit and limit.get("ply"):
+                assert limit["plies"] == 8 and wall[limit["ply"] - 1] == limit["angle_degrees"], limit
+    for state in states.values():
+        assert [wall[k - 1] for k in state.lowest.ply.tolist()] == state.lowest.angle.tolist()
+
+
 @needs_gmsh
 def test_a_part_and_its_mirror_answer_alike(worked):
     """The same damage counted from side A of the plate laid up the other way round is the plate seen from behind."""
@@ -374,6 +390,28 @@ def test_a_part_and_its_mirror_answer_alike(worked):
         for limit in ("starts", "carries"):
             assert row(one, state)[limit]["factor"] == pytest.approx(row(two, state)[limit]["factor"], rel=1e-3)
     assert row(one, "damaged")["starts"]["ply"] == 9 - row(two, "damaged")["starts"]["ply"]
+
+
+def pressed(part_map: dict, length: float, width: float, kPa: float, ply_mm: float) -> dict:
+    """The plate clamped on all four edges with a pressure on its side A."""
+    out = pulled(part_map, length, width, QUASI, 1.0, ply_mm)
+    out["supports"] = [{"id": "S1", "holds": "clamped", "on": [{"wall": "W1", "edge": edge["id"]} for edge in part_map["walls"][0]["edges"]]}]
+    out["loads"] = [{"id": "L1", "is": "pressure", "on": ["W1"], "pressure_kPa": kPa, "pushes_on": "side_a"}]
+    return out
+
+
+@needs_gmsh
+def test_a_pressure_is_worked_only_while_the_wall_stays_near_its_plane(tmp_path):
+    """A wall held round its edges that moves more than about half its thickness carries by stretching: a linear solve gives a load that is
+    not the part's, and gave the damaged part more than the undamaged one."""
+    path, part_map = plate(tmp_path, 120, 80)
+    asked = damage((60, 40), 16, {"plies": 3, "from": "side_a"})
+    thick, _ = work_damage(path, part_map, pressed(part_map, 120, 80, 100, 1.0), asked, repaired=False)
+    for state in thick["states"]:
+        assert 0 < state["moves_out_of_plane_mm"] < 0.5 * 8
+    assert row(thick, "damaged")["of_undamaged"] < 1 and not any("stretches" in line for line in thick["basis"])
+    with pytest.raises(DamagedPartRefused, match=r"it would move [\d.]+ mm, [\d.]+ times its thickness.*not worked here yet"):
+        work_damage(path, part_map, pressed(part_map, 120, 80, 100, 0.125), asked, repaired=False)
 
 
 @needs_gmsh
