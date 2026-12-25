@@ -43,7 +43,7 @@ function ImportTree({ model, apiBaseUrl }: { model: ImportedModel; apiBaseUrl: s
       </StepPanel>
       <StepPanel id="material" title="Material" step={step("material")} open={false} note={lines.material}>
         <ul className="ws-tree-lines" data-testid="import-materials">
-          {reading.materials.map((m) => <li key={m.name}>{m.name}{m.kind === "lamina" ? ", a ply material" : m.kind ? `, ${m.kind}` : ""}{m.kind === "lamina" && !m.strengths ? " (no strengths)" : ""}</li>)}
+          {reading.materials.map((m) => <li key={m.name}>{m.name}{m.kind === "lamina" ? ", a ply material" : m.kind ? `, ${m.kind}` : ""}{m.kind === "lamina" && !m.strengths ? " (no strengths)" : ""}{m.softens ? ", softening by the file’s fracture energies (Hashin’s modes)" : ""}</li>)}
         </ul>
       </StepPanel>
       <StepPanel id="layup" title="Layup" step={step("layup")} open={false} note={lines.layup}>
@@ -55,7 +55,16 @@ function ImportTree({ model, apiBaseUrl }: { model: ImportedModel; apiBaseUrl: s
         </ul>
       </StepPanel>
       <StepPanel id="step" title="Analysis step" step={step("step")} open={false} note={lines.step}>
-        <p className="studio-hint" data-testid="import-step">{reading.step ?? "No step named"}: one static step, linear, as the file states it.</p>
+        <p className="studio-hint" data-testid="import-step">{reading.step ?? "No step named"}: {reading.procedure === "explicit"
+          ? "one explicit dynamic step, read as a slow pull. It is solved without mass, so it answers the file where the pull is slow enough for the mass not to matter."
+          : "one static step, linear, as the file states it."}</p>
+        {(reading.moves ?? []).length ? (
+          <ul className="ws-import-notes" data-testid="import-moves">{(reading.moves ?? []).map((m) => (
+            <li key={`${m.set}-${m.dof}`}>{m.set} moves {printed(m.move)} {length} along {"xyz"[m.dof - 1]}: {m.velocity !== null && m.over !== null
+              ? `a velocity of ${printed(m.velocity)} ${length} per unit of time over the step’s ${printed(m.over)}${m.amplitude ? `, along the amplitude ${m.amplitude}` : ""}`
+              : `the file’s value at the end of the amplitude ${m.amplitude}`}.</li>
+          ))}</ul>
+        ) : null}
       </StepPanel>
       <StepPanel id="conditions" title="Boundary conditions" step={step("conditions")} open={false} note={lines.conditions} onToggle={lights("conditions")}>
         {applied?.conditions.length ? (
@@ -75,7 +84,8 @@ function ImportTree({ model, apiBaseUrl }: { model: ImportedModel; apiBaseUrl: s
       <StepPanel id="run" title="Solve" step={step("run")} state={model.state === "solved" ? "pass" : "fail"} word="solved" open={model.state !== "solved"}
         note={model.state === "solved" ? `${seconds} s` : undefined}>
         <p className={model.state === "solved" ? "studio-hint" : "studio-alert"} data-testid="import-solve">
-          {model.state === "solved" ? "Solved as the file states it: no mesh study, and not checked against a second solver." : importProblemWords(model)}</p>
+          {model.state === "solved" ? `Solved as the file states it: no mesh study, and not checked against a second solver.${
+            model.pull ? " Then followed to failure as its boundary moves, on the file’s own mesh." : ""}` : importProblemWords(model)}</p>
       </StepPanel>
       <StepPanel id="outputs" title="Results" step={step("outputs")} open={model.state === "solved"} note={model.state === "solved" ? undefined : "none"}>
         <ResultsTab apiBaseUrl={apiBaseUrl} />
@@ -83,7 +93,7 @@ function ImportTree({ model, apiBaseUrl }: { model: ImportedModel; apiBaseUrl: s
       <StepPanel id="import-skipped" title="Left out" note={count(reading.skipped.length, "keyword")} open={false}>
         {reading.skipped.length ? (
           <>
-            <p className="studio-hint">Output requests, and values a linear static step never uses, such as density. None changes a result; anything that would is refused instead.</p>
+            <p className="studio-hint">Output requests, values a static step never uses, such as density, and the settings of a solve that is not made here, each with its reason. Anything that states the model itself is read or refused.</p>
             <ul className="ws-import-notes" data-testid="import-skipped">{reading.skipped.map((line) => <li key={line}>{line}</li>)}</ul>
           </>
         ) : <p className="studio-hint">Every keyword in the file was read.</p>}

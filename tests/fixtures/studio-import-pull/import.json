@@ -1,0 +1,84 @@
+{
+ "state": "solved",
+ "name": "strip-hashin-explicit.inp",
+ "units": "mm-MPa",
+ "problem": null,
+ "reading": {
+  "heading": "",
+  "sha256": "b29eb8c35c3765fb865b2fc785e2b289ebba291b61ddf06611cb5a375475b1c1",
+  "units": "mm-MPa",
+  "unit_labels": {
+   "area": "mm²",
+   "force": "N",
+   "length": "mm",
+   "stress": "MPa",
+   "force_per_length": "N/mm",
+   "modulus": "GPa",
+   "stiffness": "N/mm",
+   "per_length": "1/mm",
+   "moment": "N·mm/mm",
+   "rotation": "rad"
+  },
+  "parts": 1,
+  "instances": 1,
+  "moved": [],
+  "nodes": 105,
+  "reference_nodes": 0,
+  "elements": 80,
+  "element_types": {
+   "S4R": 80
+  },
+  "node_sets": 2,
+  "element_sets": 0,
+  "couplings": 0,
+  "sections": [
+   {
+    "element_set": "All",
+    "plies": 8,
+    "symmetric": true,
+    "thickness": 1.2,
+    "materials": [
+     "Invented-Tape"
+    ],
+    "rotation_deg": 0.0
+   }
+  ],
+  "layup": "[45/0/-45/90]s",
+  "materials": [
+   {
+    "name": "Invented-Tape",
+    "kind": "lamina",
+    "strengths": true,
+    "softens": true
+   }
+  ],
+  "step": "Pull",
+  "procedure": "explicit",
+  "moves": [
+   {
+    "set": "Pulled",
+    "dof": 1,
+    "move": 3.0,
+    "amplitude": null,
+    "velocity": 2.0,
+    "over": 1.5
+   }
+  ],
+  "boundaries": 8,
+  "concentrated_loads": 0,
+  "pressures": 0,
+  "edge_loads": 0,
+  "skipped": [
+   "line 212: *section controls (settings of Abaqus's element and of deleting failed elements; a ply softened through stays, with a thousandth of its stiffness)",
+   "line 219: *damage stabilization (the softening is followed one step at a time, with no viscous regularisation of an iterative solve)",
+   "line 221: *density (mass is not used by a static step)",
+   "line 228: the mass and the rate of *dynamic, explicit (the step is read as a slow pull: solved without mass, at each move in turn)",
+   "line 230: *bulk viscosity (a damping of the explicit solve; the step is solved without mass or damping)",
+   "line 236: *output",
+   "line 237: *element output",
+   "line 239: *output"
+  ],
+  "notes": [],
+  "warnings": []
+ }
+}

@@ -964,6 +964,16 @@ async def _read_model(request: Request) -> bytes:
     return bytes(received)
 
 
+def _pull_record(raw: bytes | None) -> dict[str, Any] | None:
+    """What the run record keeps of an imported model followed to failure: the largest force, its move and whether it settled."""
+    if raw is None:
+        return None
+    found = json.loads(raw).get("progressive") or {}
+    pull = (found.get("moved") or [{}])[0]
+    return {"largest_force_n": pull.get("largest_force_n"), "at_move_mm": pull.get("at_move_mm"), "settled": found.get("ultimate_settled"),
+            "stopped": found.get("stopped")}
+
+
 @app.post(IMPORTED_MODELS, response_model=None, responses={200: {"model": ImportedModelResponse}})
 def import_model(actor: Actor, request: Request, data: Annotated[bytes, Depends(_read_model)], units: ModelUnits,
                  x_anisotropy_model_name: Annotated[str | None, Header(max_length=800)] = None) -> Response:
@@ -972,7 +982,8 @@ def import_model(actor: Actor, request: Request, data: Annotated[bytes, Depends(
     percent-encoded, which so stays out of the address and its logs. The fea package reads it, or
     refuses it with the line, draws it and solves it with our kernel as it stands: nothing is repaired or filled in. The answer is
     the requester's alone and nothing of the deck is kept: the run record holds its name, size and digest, the state, the counts of
-    what was read and the answer's summary. Offered where every test is offered, and to a founder's sign-in (ADR-0089 amendment 6): 403 otherwise. 413 past the size a
+    what was read and the answer's summary. A model whose plies soften by fracture energies is followed to failure as its boundary
+    moves, and `pull` holds that answer (amendment 9); the record keeps its largest force, the move it is at and whether it settled. Offered where every test is offered, and to a founder's sign-in (ADR-0089 amendment 6): 403 otherwise. 413 past the size a
     model may have, 429 when every solver stays busy, 422 when one does not answer in time, 503 when none can run."""
     if not _imports(request):
         raise HTTPException(status_code=403, detail="Importing a model is not offered yet.")
@@ -993,13 +1004,13 @@ def import_model(actor: Actor, request: Request, data: Annotated[bytes, Depends(
     refused = found.state == "refused"  # recorded as a rejection, with the reader's reason
     run_id = _record(request, actor, receipt, error=str((head.get("problem") or {}).get("message", "refused")) if refused else None, response=None if refused else {
         "state": found.state, "solver": "kernel", "warm": found.warm, "seconds": round(found.seconds, 3), "timings": found.timings,
-        "problem": head.get("problem"), "reading": head.get("reading"), "summary": found.summary,
+        "problem": head.get("problem"), "reading": head.get("reading"), "summary": found.summary, "pull": _pull_record(found.raw.get("pull")),
         "fields_sha256": hashlib.sha256(fields).hexdigest() if fields is not None else None})
     first = {"run_id": None if run_id is None else str(run_id), "state": found.state, "name": name, "units": units, "solver": "kernel",
              "warm": found.warm, "seconds": round(found.seconds, 3), "timings": found.timings, "problem": head.get("problem"),
              "reading": head.get("reading")}
     parts = [json.dumps(first)[1:-1].encode("utf-8")]
-    for part in ("preview", "fields", "explanation"):
+    for part in ("preview", "fields", "explanation", "pull"):
         parts.append(f'"{part}":'.encode("utf-8") + (found.raw[part].strip() if part in found.raw else b"null"))
     return Response(content=b"{" + b",".join(parts) + b"}", media_type="application/json", headers=_run_header(run_id))
 

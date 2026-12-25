@@ -202,9 +202,10 @@ def energies_of(stated: Setup) -> tuple[list[list[Energies]], list[dict], list[s
 
 
 def crack_band_answer(found: Softening, model: PartModel, stated: Setup, shell, used: list[dict],
-                      pulls: list[dict] | None = None) -> dict:
+                      pulls: list[dict] | None = None, from_bottom: bool = False) -> dict:
     """The answer's `progressive` for plies softened by their fracture energies (ADR-0205 amendment 1); `pulls`, where the moves of
-    the supports were raised and not the loads, each moved support's `pulls_of` (amendment 3)."""
+    the supports were raised and not the loads, each moved support's `pulls_of` (amendment 3). `from_bottom`, where each region
+    lists its plies bottom first and numbers them so, as a model read from a file does (`imported_pull`), and not from side A."""
     centre = shell.nodes[shell.elements].mean(axis=1)
     base = np.asarray(shell.section_of, dtype=int)
     ultimate, first = found.ultimate_factor, found.first_factor
@@ -231,7 +232,8 @@ def crack_band_answer(found: Softening, model: PartModel, stated: Setup, shell, 
                     rows[np.argsort(onset[rows, k, m])]
                 damage = found.damage[rows, k, m] if found.damage is not None else np.zeros(rows.size)
                 event = {"factor": _round(float(onset[order[0], k, m])), "walls": sorted({str(w) for w in model.wall_of[rows]}),
-                         "ply": len(region.plies) - k, "angle_degrees": region.plies[len(region.plies) - 1 - k].angle_deg,
+                         "ply": k + 1 if from_bottom else len(region.plies) - k,
+                         "angle_degrees": region.plies[k if from_bottom else len(region.plies) - 1 - k].angle_deg,
                          "mode": mode, "elements": int(rows.size), "softened_through": int((damage >= 0.99).sum()),
                          "at_mm": _mm_point(centre[order[0]])}
                 if pulls is not None:

@@ -21,6 +21,7 @@ import numpy as np
 
 from .model import (
     SUPPORTED_ELEMENT_TYPES,
+    Amplitude,
     Boundary,
     ConcentratedLoad,
     Deck,
@@ -34,6 +35,7 @@ from .model import (
     Elements,
     ElementSurface,
     FailStress,
+    HashinDamage,
     Instance,
     KinematicCoupling,
     Layer,
@@ -55,14 +57,25 @@ IGNORED_KEYWORDS = frozenset({
     "node print", "el print", "energy output", "node file", "el file", "monitor", "print", "file format",
 })
 
-# Material properties and limits a linear static step without a temperature change never uses: skipped, each with its reason, and
-# recorded with the output requests. A keyword that could change the answer is never here.
+# Material properties and limits a linear static step without a temperature change never uses, and the settings of a solve that is
+# not made here (an explicit step is read as a slow pull, ADR-0105 amendment 2): skipped, each with its reason, and recorded with
+# the output requests. A keyword that states the model's physics is never here.
 UNUSED_KEYWORDS = {
     "density": "mass is not used by a static step",
     "expansion": "no temperature change is read, so thermal expansion is not used",
     "conductivity": "heat conduction is not used by a static step",
     "specific heat": "heat capacity is not used by a static step",
+    "damage stabilization": "the softening is followed one step at a time, with no viscous regularisation of an iterative solve",
+    "bulk viscosity": "a damping of the explicit solve; the step is solved without mass or damping",
+    "fixed mass scaling": "mass scaling speeds an explicit solve; the step is solved without mass",
+    "variable mass scaling": "mass scaling speeds an explicit solve; the step is solved without mass",
 }
+# What `*Section Controls` may state and be skipped: settings of the element (ours has no hourglass modes to control) and what an
+# explicit solve does with an element that has failed (ours keeps it, softened through). Anything else is refused.
+SECTION_CONTROLS = ("name", "hourglass", "second order accuracy", "distortion control", "kinematic split", "element deletion",
+                    "max degradation", "weight factor", "length ratio")
+# What `*Dynamic, Explicit` may state about how its time is stepped: none of it reaches a step solved without mass.
+EXPLICIT_STEPPING = ("explicit", "direct user control", "element by element", "fixed time incrementation", "scale factor", "improved dt method")
 
 # Named boundary types and the dofs they hold (Abaqus definitions).
 NAMED_BOUNDARIES = {
@@ -184,6 +197,7 @@ class _StepBuilder:
     nlgeom: bool
     line: int
     procedure: str | None = None
+    time: float = 1.0
     boundaries: list[Boundary] = field(default_factory=list)
     cloads: list[ConcentratedLoad] = field(default_factory=list)
     dloads: list[DistributedLoad] = field(default_factory=list)
@@ -212,6 +226,7 @@ class _Parser:
         self.pending_coupling: KeywordBlock | None = None
         self.materials: dict[str, Material] = {}
         self.material: str | None = None
+        self.amplitudes: dict[str, Amplitude] = {}
         self.model_boundaries: list[Boundary] = []
         self.steps: list[Step] = []
         self.step: _StepBuilder | None = None
@@ -242,6 +257,7 @@ class _Parser:
             raise DeckError(f"line {self.step.line}: *Step {self.step.name!r} has no *End Step")
         self._placed_parts()
         self._edge_forces()
+        self._moves()
         return Deck(
             heading=self.heading,
             parts=self.parts,
@@ -258,7 +274,40 @@ class _Parser:
             ignored_keywords=tuple(self.ignored),
             source_sha256=self.source_sha256,
             source_path=self.source_path,
+            amplitudes=dict(self.amplitudes),
         )
+
+    def _moves(self) -> None:
+        """Every boundary's `value` as the whole move its step ends at (ADR-0105 amendment 2): a displacement times its amplitude
+        at the end of the step, or a velocity times the step's time (times the area under its amplitude). A boundary that moves
+        must only go on: an amplitude that starts above nothing or falls is refused, as is a velocity whose amplitude changes sign."""
+        step = self.steps[0] if self.steps else None
+
+        def moved(boundary: Boundary) -> Boundary:
+            if boundary.amplitude is None and boundary.velocity is None:
+                if step is not None and step.procedure == "explicit" and boundary.value != 0.0:
+                    raise DeckError(f"line {boundary.line}: in a *Dynamic, Explicit step a boundary that moves needs an amplitude or a "
+                                    "velocity: a displacement applied all at once is not a slow pull")
+                return boundary
+            curve = None
+            if boundary.amplitude is not None:
+                curve = self.amplitudes.get(boundary.amplitude)
+                if curve is None:
+                    raise DeckError(f"line {boundary.line}: *Boundary names the amplitude {boundary.amplitude!r}, which the deck does not define")
+            time = step.time if step is not None else 1.0
+            if boundary.velocity is not None:
+                if curve is not None and boundary.velocity != 0.0 and (min(a for _, a in curve.points) < 0.0 or curve.area(time) <= 0.0):
+                    raise DeckError(f"line {boundary.line}: the amplitude {curve.name!r} turns the velocity back or leaves it at nothing; "
+                                    "a boundary that only moves on is read")
+                return boundary.model_copy(update={"value": boundary.velocity * (time if curve is None else curve.area(time))})
+            assert curve is not None
+            if boundary.value != 0.0 and not curve.rises(time):
+                raise DeckError(f"line {boundary.line}: the amplitude {curve.name!r} does not start at nothing and only rise to the end of "
+                                "the step; a boundary that only moves on is read")
+            return boundary.model_copy(update={"value": boundary.value * curve.at(time)})
+
+        self.model_boundaries = [moved(b) for b in self.model_boundaries]
+        self.steps = [s.model_copy(update={"boundaries": tuple(moved(b) for b in s.boundaries)}) for s in self.steps]
 
     # -- helpers --
 
@@ -473,7 +522,8 @@ class _Parser:
     def shell_section_(self, block: KeywordBlock) -> None:
         if "nodal thickness" in block.params:
             raise DeckError(f"line {block.line}: *Shell Section nodal thickness is not supported")
-        self._params(block, ("elset", "composite", "orientation", "layup", "symmetric", "material", "offset", "section integration"),
+        self._params(block, ("elset", "composite", "orientation", "layup", "symmetric", "material", "offset", "section integration",
+                             "controls"),  # `controls` names a *Section Controls, which is skipped with its reason
                      required=("elset",))
         if self.part is None:
             raise DeckError(f"line {block.line}: *Shell Section outside a *Part is not supported")
@@ -774,6 +824,84 @@ class _Parser:
             f_star=values[5] if len(values) > 5 else None, sigma_biax=values[6] if len(values) > 6 else None,
         )})
 
+    def damage_initiation_(self, block: KeywordBlock) -> None:
+        """`*Damage Initiation, criterion=HASHIN`: one line `Xt, Xc, Yt, Yc, SL, ST`. `alpha`, the share of the shear in the fibre
+        tension mode, is read at 0 (Abaqus's default, Hashin's 1973 form) and refused at any other value."""
+        self._params(block, ("criterion", "alpha"), required=("criterion",))
+        material = self._open_material(block)
+        criterion = (block.params["criterion"] or "").upper()
+        if criterion != "HASHIN":
+            raise DeckError(f"line {block.line}: *Damage Initiation criterion {block.params['criterion']!r} is not supported; HASHIN (a ply's four "
+                            "modes) is")
+        if material.hashin is not None:
+            raise DeckError(f"line {block.line}: material {material.name!r} has two *Damage Initiation definitions")
+        alpha = block.params.get("alpha")
+        if alpha is not None and self._float(alpha, block.line, "alpha") != 0.0:
+            raise DeckError(f"line {block.line}: *Damage Initiation alpha={alpha} (shear in the fibre tension mode) is not supported; alpha=0 is")
+        if len(block.data) != 1 or len(block.data[0]) != 6:
+            raise DeckError(f"line {block.line}: *Damage Initiation, criterion=HASHIN takes one line `Xt, Xc, Yt, Yc, SL, ST` "
+                            "(a seventh value would be a temperature, which is not supported)")
+        line = block.data_lines[0]
+        values = [abs(self._float(token, line, "a strength")) for token in block.data[0]]
+        if min(values) <= 0.0:
+            raise DeckError(f"line {line}: every strength of *Damage Initiation must be above zero")
+        self.materials[material.name] = material.model_copy(update={"hashin": HashinDamage(
+            Xt=values[0], Xc=values[1], Yt=values[2], Yc=values[3], SL=values[4], ST=values[5], line=block.line)})
+
+    def damage_evolution_(self, block: KeywordBlock) -> None:
+        """`*Damage Evolution, type=ENERGY` under a Hashin `*Damage Initiation`: one line of the four modes' fracture energies,
+        fibre tension, fibre compression, matrix tension, matrix compression, each softening in a straight line."""
+        self._params(block, ("type", "softening"), required=("type",))
+        material = self._open_material(block)
+        if self.previous != "damage initiation" or material.hashin is None:
+            raise DeckError(f"line {block.line}: *Damage Evolution must follow the *Damage Initiation it belongs to")
+        if (block.params["type"] or "").upper() != "ENERGY":
+            raise DeckError(f"line {block.line}: *Damage Evolution type {block.params['type']!r} is not supported; ENERGY (fracture energies) is")
+        if (block.params.get("softening") or "LINEAR").upper() != "LINEAR":
+            raise DeckError(f"line {block.line}: *Damage Evolution softening {block.params['softening']!r} is not supported; LINEAR is")
+        if len(block.data) != 1 or len(block.data[0]) != 4:
+            raise DeckError(f"line {block.line}: *Damage Evolution, type=ENERGY takes one line of four fracture energies: fibre tension, "
+                            "fibre compression, matrix tension, matrix compression")
+        line = block.data_lines[0]
+        energies = tuple(self._float(token, line, "a fracture energy") for token in block.data[0])
+        if min(energies) <= 0.0:
+            raise DeckError(f"line {line}: every fracture energy of *Damage Evolution must be above zero")
+        self.materials[material.name] = material.model_copy(update={"hashin": material.hashin.model_copy(update={"energies": energies})})
+
+    def section_controls_(self, block: KeywordBlock) -> None:
+        """`*Section Controls`: settings of Abaqus's element and of what its explicit solve does with a failed one. Skipped with the
+        reason; a `max degradation` under one, which would leave a failed ply some of its stiffness, is refused."""
+        self._params(block, SECTION_CONTROLS)
+        most = block.params.get("max degradation")
+        if most is not None and self._float(most, block.line, "max degradation") < 0.99:
+            raise DeckError(f"line {block.line}: *Section Controls max degradation={most} is not supported: a ply softened through keeps a "
+                            "thousandth of its stiffness here")
+        self.ignored.append(f"line {block.line}: *section controls (settings of Abaqus's element and of deleting failed elements; a ply "
+                            "softened through stays, with a thousandth of its stiffness)")
+
+    def amplitude_(self, block: KeywordBlock) -> None:
+        """`*Amplitude`: pairs `time, amplitude` over the step's time, joined by straight lines (TABULAR) or by smooth steps."""
+        self._params(block, ("name", "definition", "time", "value"), required=("name",))
+        self._outside_blocks(block, "*Amplitude")
+        name = block.params["name"] or ""
+        if name in self.amplitudes:
+            raise DeckError(f"line {block.line}: amplitude {name!r} is defined twice")
+        definition = re.sub(r"\s+", " ", (block.params.get("definition") or "TABULAR").upper())
+        if definition not in ("TABULAR", "SMOOTH STEP"):
+            raise DeckError(f"line {block.line}: *Amplitude definition {block.params['definition']!r} is not supported; TABULAR and SMOOTH STEP are")
+        if (block.params.get("value") or "RELATIVE").upper() != "RELATIVE":
+            raise DeckError(f"line {block.line}: *Amplitude value={block.params['value']} is not supported; RELATIVE (a factor on the value) is")
+        if re.sub(r"\s+", " ", (block.params.get("time") or "STEP TIME").upper()) not in ("STEP TIME", "TOTAL TIME"):
+            raise DeckError(f"line {block.line}: *Amplitude time={block.params['time']} is not supported")
+        tokens = [(token, line) for row, line in zip(block.data, block.data_lines) for token in row]
+        if len(tokens) < 4 or len(tokens) % 2:
+            raise DeckError(f"line {block.line}: *Amplitude takes pairs `time, amplitude`, at least two")
+        numbers = [self._float(token, line, "an amplitude value") for token, line in tokens]
+        points = tuple(zip(numbers[0::2], numbers[1::2]))
+        if any(later[0] <= earlier[0] for earlier, later in zip(points, points[1:])):
+            raise DeckError(f"line {block.line}: the times of *Amplitude {name!r} must rise")
+        self.amplitudes[name] = Amplitude(name=name, points=points, smooth=definition == "SMOOTH STEP", line=block.line)
+
     def step_(self, block: KeywordBlock) -> None:
         if "perturbation" in block.params:
             raise DeckError(f"line {block.line}: *Step perturbation is not supported")
@@ -799,23 +927,60 @@ class _Parser:
         if len(block.data) > 1:
             raise DeckError(f"line {block.line}: *Static takes at most one data line")
         self.step.procedure = "static"
+        if block.data and len(block.data[0]) >= 2 and block.data[0][1]:  # `first increment, time period, ...`: where an amplitude ends
+            self.step.time = self._period(block.data[0][1], block.data_lines[0])
+
+    def _period(self, token: str, line: int) -> float:
+        period = self._float(token, line, "the step's time period")
+        if period <= 0.0:
+            raise DeckError(f"line {line}: the step's time period must be above zero")
+        return period
+
+    def dynamic_(self, block: KeywordBlock) -> None:
+        """`*Dynamic, Explicit` with one line `, time period`: read as a slow pull (ADR-0105 amendment 2). The step is solved
+        without mass or damping, as a static one; its time says only how far a velocity moves a boundary and where an amplitude
+        ends. A dynamic step of the implicit solver is refused."""
+        if "explicit" not in block.params:
+            raise DeckError(f"line {block.line}: *Dynamic without EXPLICIT (an implicit dynamic step) is not supported")
+        self._params(block, EXPLICIT_STEPPING)
+        if self.step is None:
+            raise DeckError(f"line {block.line}: *Dynamic outside a *Step")
+        if self.step.procedure is not None:
+            raise DeckError(f"line {block.line}: a second procedure in *Step {self.step.name!r}")
+        if len(block.data) != 1 or len(block.data[0]) < 2 or not block.data[0][1]:
+            raise DeckError(f"line {block.line}: *Dynamic, Explicit takes one line `, time period`")
+        self.step.procedure = "explicit"
+        self.step.time = self._period(block.data[0][1], block.data_lines[0])
+        self.ignored.append(f"line {block.line}: the mass and the rate of *dynamic, explicit (the step is read as a slow pull: solved "
+                            "without mass, at each move in turn)")
 
     def end_step_(self, block: KeywordBlock) -> None:
         if self.step is None:
             raise DeckError(f"line {block.line}: *End Step without *Step")
         if self.step.procedure is None:
             raise DeckError(f"line {self.step.line}: *Step {self.step.name!r} has no *Static procedure")
+        if self.step.procedure == "explicit" and (self.step.cloads or self.step.dloads):
+            raise DeckError(f"line {self.step.line}: a force or a pressure in a *Dynamic, Explicit step is not supported: the step is read as "
+                            "a slow pull by a boundary that moves")
         self.steps.append(Step(name=self.step.name, nlgeom=self.step.nlgeom, boundaries=tuple(self.step.boundaries),
                                cloads=tuple(self.step.cloads), dloads=tuple(self.step.dloads), edge_loads=tuple(self.step.edge_loads),
-                               line=self.step.line))
+                               line=self.step.line, procedure=self.step.procedure, time=self.step.time))
         self.step = None
 
     def boundary_(self, block: KeywordBlock) -> None:
-        self._params(block, ("type",))
-        if (block.params.get("type") or "DISPLACEMENT").upper() != "DISPLACEMENT":
+        self._params(block, ("type", "amplitude", "op"))
+        kind = (block.params.get("type") or "DISPLACEMENT").upper()
+        if kind not in ("DISPLACEMENT", "VELOCITY"):
             raise DeckError(f"line {block.line}: *Boundary type {block.params['type']!r} is not supported")
         if self.part is not None or self.instance_open is not None:
             raise DeckError(f"line {block.line}: *Boundary inside a *Part or *Instance is not supported")
+        velocity = kind == "VELOCITY"
+        amplitude = block.params.get("amplitude")
+        if (velocity or amplitude is not None) and self.step is None:
+            raise DeckError(f"line {block.line}: a *Boundary with a velocity or an amplitude belongs inside a *Step")
+        if velocity and (self.step.procedure != "explicit"):
+            raise DeckError(f"line {block.line}: *Boundary, type=VELOCITY is read in a *Dynamic, Explicit step, after its *Dynamic line, where "
+                            "it moves the boundary by the velocity over the step's time")
         for tokens, line in zip(block.data, block.data_lines):
             if len(tokens) < 2:
                 raise DeckError(f"line {line}: a boundary line is `node or set, first dof[, last dof[, value]]` or `node or set, TYPE`")
@@ -828,6 +993,8 @@ class _Parser:
                     raise DeckError(f"line {line}: boundary type {kind!r} is not known")
                 if len(tokens) != 2:
                     raise DeckError(f"line {line}: a named boundary type takes no further values")
+                if velocity:
+                    raise DeckError(f"line {line}: a named boundary type holds; it states no velocity")
                 for dof in NAMED_BOUNDARIES[kind]:
                     self._add_boundary(Boundary(target=target, dof_first=dof, dof_last=dof, value=0.0, line=line))
                 continue
@@ -836,7 +1003,10 @@ class _Parser:
             first = self._int(tokens[1], line, "first dof")
             last = self._int(tokens[2], line, "last dof") if len(tokens) >= 3 and tokens[2] else first
             value = self._float(tokens[3], line, "prescribed value") if len(tokens) == 4 else 0.0
-            self._add_boundary(Boundary(target=target, dof_first=first, dof_last=last, value=value, line=line))
+            if velocity and last > 3 and value != 0.0:
+                raise DeckError(f"line {line}: a velocity of a rotation is not supported")
+            self._add_boundary(Boundary(target=target, dof_first=first, dof_last=last, value=0.0 if velocity else value, line=line,
+                                        velocity=value if velocity else None, amplitude=amplitude))
 
     def _add_boundary(self, boundary: Boundary) -> None:
         if self.step is not None:
@@ -973,6 +1143,11 @@ HANDLERS = {
     "material": _Parser.material_,
     "elastic": _Parser.elastic_,
     "fail stress": _Parser.fail_stress_,
+    "damage initiation": _Parser.damage_initiation_,
+    "damage evolution": _Parser.damage_evolution_,
+    "section controls": _Parser.section_controls_,
+    "amplitude": _Parser.amplitude_,
+    "dynamic": _Parser.dynamic_,
     "step": _Parser.step_,
     "static": _Parser.static_,
     "end step": _Parser.end_step_,

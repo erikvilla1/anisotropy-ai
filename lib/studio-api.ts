@@ -518,7 +518,13 @@ export type ImportReading = {
   parts: number; instances: number; moved?: { instance: string; by: number[]; turned_deg?: number; about?: number[] }[]; nodes: number; reference_nodes: number; elements: number; element_types: Record<string, number>;
   node_sets: number; element_sets: number; couplings: number;
   sections: { element_set: string; plies: number; symmetric: boolean; thickness: number; materials: string[]; rotation_deg: number }[];
-  layup: string; materials: { name: string; kind: string | null; strengths: boolean }[]; step: string | null;
+  layup: string;
+  /** `softens`: the material states Hashin's damage with the energies its modes soften by (ADR-0105 amendment 2). */
+  materials: { name: string; kind: string | null; strengths: boolean; softens?: boolean }[]; step: string | null;
+  /** "explicit" for an explicit dynamic step, read as a slow pull; `moves`, each boundary whose move the file states by an amplitude
+   * or a velocity, with the whole move it comes to (amendment 9). */
+  procedure?: string | null;
+  moves?: { set: string; dof: number; move: number; amplitude: string | null; velocity: number | null; over: number | null }[];
   boundaries: number; concentrated_loads: number; pressures: number; edge_loads?: number; skipped: string[]; notes: string[]; warnings: string[];
 };
 /** One kind of thing a refused file holds that is not read (ADR-0105 amendment 1): in an engineer's words, as the file writes its first,
@@ -531,6 +537,17 @@ export type ImportedModel = {
   run_id: string | null; state: "refused" | "read" | "solved"; name: string; units: string;
   problem: { message: string; line: number | null; unread: UnreadKind[] } | null; reading: ImportReading | null;
   preview: Preview | null; fields: Fields | null; explanation: Explanation | null; seconds: number; warm: boolean;
+  /** A model whose plies soften by fracture energies, followed to failure as its boundary moves (amendment 9); null for any other. */
+  pull: ImportedPull | null;
+};
+/** An imported model followed to failure (ADR-0105 amendment 2), as a part's answer holds a pull: its `progressive` and its check of the
+ * largest force; each section's plies in the file's order, ply 1 the first it lists; the units to show forces and moves in beside N and
+ * mm where the file is written in inches; and what the fields beside it are. The fields are the model's at the whole move the file
+ * states with no ply failed. */
+export type ImportedPull = {
+  analysis: "progressive"; progressive: PartProgressive; checks: PartResultCheck[];
+  regions: { id: string; walls: string[]; plies: { angle_degrees: number; material: string }[] }[];
+  shown_in: { force: string; length: string } | null; first_solve: string;
 };
 /** The unit systems a model may be stated in; a file carries none, so the engineer says. */
 export const MODEL_UNITS = ["mm-MPa", "m-Pa", "in-psi", "in-ksi"] as const;
@@ -558,7 +575,20 @@ export function readImportedModel(payload: unknown): ImportedModel {
   return { run_id: typeof payload.run_id === "string" ? payload.run_id : null, state: payload.state, name: payload.name, units: payload.units, problem, reading,
     preview: payload.preview === null || payload.preview === undefined ? null : readPreview(payload.preview), fields,
     explanation: payload.explanation === null || payload.explanation === undefined ? null : readExplanation(payload.explanation),
-    seconds: typeof payload.seconds === "number" ? payload.seconds : 0, warm: payload.warm === true };
+    seconds: typeof payload.seconds === "number" ? payload.seconds : 0, warm: payload.warm === true, pull: readImportedPull(payload.pull) };
+}
+
+/** The pull of an imported model as the API passes it on; null where the answer holds none or one this page cannot draw. */
+export function readImportedPull(value: unknown): ImportedPull | null {
+  if (!isObject(value) || !isObject(value.progressive) || typeof value.progressive.says !== "string" || !Array.isArray(value.progressive.events)
+    || !Array.isArray(value.checks) || !Array.isArray(value.regions)) return null;
+  const regions = value.regions.filter((r): r is ImportedPull["regions"][number] => isObject(r) && typeof r.id === "string" && Array.isArray(r.walls)
+    && Array.isArray(r.plies) && r.plies.every((p) => isObject(p) && typeof p.angle_degrees === "number" && typeof p.material === "string"));
+  const shown = isObject(value.shown_in) && typeof value.shown_in.force === "string" && typeof value.shown_in.length === "string"
+    ? { force: value.shown_in.force, length: value.shown_in.length } : null;
+  return { analysis: "progressive", progressive: value.progressive as unknown as PartProgressive,
+    checks: value.checks.filter((c): c is PartResultCheck => isObject(c) && typeof c.name === "string" && typeof c.says === "string"),
+    regions, shown_in: shown, first_solve: typeof value.first_solve === "string" ? value.first_solve : "" };
 }
 
 /** Send a model's file to be read and solved as it stands (ADR-0105): the body is the file, the address carries the units stated and a

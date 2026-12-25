@@ -35,7 +35,7 @@ CASES = [
     ("one", "*Restart", "*Dload\nAll, TRVEC, 1.\n*Restart", "label 'TRVEC' is not supported"),
     ("one", "*Restart", "*Dload\n1, P, 1.\n*Restart", "names no instance"),
     ("one", "*Restart", "*Dload\nAll, P, 1.\n*Restart", "element set 'All' is not defined at the assembly level"),
-    ("one", "*Boundary\nTop", "*Boundary, amplitude=Amp-1\nTop", "parameter 'amplitude' is not supported"),
+    ("one", "*Boundary\nTop", "*Boundary, amplitude=Amp-1\nTop", "names the amplitude 'Amp-1', which the deck does not define"),
     ("one", "1, 0., 0., 0.\n2, 25.", "1, 0., 0., 1.\n2, 25.", "z coordinates are not all zero"),
     ("one", "Top, 2, 2, 0.8", "Topp, 2, 2, 0.8", "node set 'Topp' is not defined in the assembly"),
     ("one", "*Elset, elset=All, generate\n1, 1, 1", "*Elset, elset=All, generate\n1, 0, 1", "have no shell section"),

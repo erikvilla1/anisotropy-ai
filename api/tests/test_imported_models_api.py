@@ -47,6 +47,9 @@ def read(deck_path, units, name, out):
     (out / "fields.json").write_text(json.dumps({"summary": summary, "element": {"big": list(range(5000))}}, separators=(",", ":")) + "\n", encoding="utf-8", newline="\n")
     (out / "summary.json").write_text(json.dumps(summary), encoding="utf-8")
     (out / "explanation.json").write_text(json.dumps({"writer": "template", "sentences": ["fails"]}), encoding="utf-8")
+    if first == "*Pull":
+        (out / "pull.json").write_text(json.dumps({"analysis": "progressive", "progressive": {"ultimate_settled": False, "stopped": "gave way", "moved": [
+            {"support": "Pulled", "largest_force_n": 19000.0, "at_move_mm": 1.7}]}, "shown_in": None}), encoding="utf-8")
     return "solved"
 
 parser = argparse.ArgumentParser()
@@ -104,6 +107,22 @@ def test_a_deck_is_answered_with_the_reading_and_the_kernels_fields_as_the_tool_
     assert body["explanation"]["sentences"] == ["fails"] and body["preview"]["mesh"]["nodes"] == [[0, 0]]
     assert body["timings"]["model"] == 0.02 and body["seconds"] > 0 and body["run_id"] is None  # nothing is recorded without the lifespan
     assert answer.headers.get("content-encoding") == "gzip"
+
+
+def test_a_model_followed_to_failure_comes_with_its_pull_and_any_other_without(warm):
+    """ADR-0105 amendment 2: the tool writes pull.json for a model whose plies soften; the answer passes it on as written."""
+    assert client.post(IMPORTED_MODELS, **ASKED, content=DECK).json()["pull"] is None
+    body = client.post(IMPORTED_MODELS, **ASKED, content=b"*Pull\n").json()
+    assert body["state"] == "solved" and body["pull"]["progressive"]["moved"][0] == {"support": "Pulled", "largest_force_n": 19000.0, "at_move_mm": 1.7}
+    assert body["pull"]["shown_in"] is None and body["fields"]["summary"]["verdict"]["earliest"] == "tsai_wu"
+
+
+def test_what_the_record_keeps_of_a_pull_is_its_largest_force_its_move_and_whether_it_settled():
+    from anisotropy_api.main import _pull_record
+
+    assert _pull_record(None) is None
+    raw = json.dumps({"progressive": {"ultimate_settled": False, "stopped": "gave way", "moved": [{"largest_force_n": 19000.0, "at_move_mm": 1.7, "curve": [1, 2]}]}})
+    assert _pull_record(raw.encode()) == {"largest_force_n": 19000.0, "at_move_mm": 1.7, "settled": False, "stopped": "gave way"}
 
 
 def test_nothing_of_the_deck_is_left_on_the_machine(warm, tmp_path):

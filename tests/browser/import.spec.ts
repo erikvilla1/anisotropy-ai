@@ -3,6 +3,10 @@ import { readFileSync } from "node:fs";
 import { bannedInAbaqusCard } from "../../lib/studio-copy";
 
 const fixture = (name: string) => JSON.parse(readFileSync(`tests/fixtures/studio-import/${name}.json`, "utf8"));
+/** The package's answer for the made-up strip whose file states Hashin's strengths, fracture energies and a boundary moved at a
+ * velocity (fea/tests/fixtures/imported-pull; fea/tests/test_imported_pull.py keeps the fixture today's answer). */
+const pulled = (name: string) => JSON.parse(readFileSync(`tests/fixtures/studio-import-pull/${name}.json`, "utf8"));
+const PULL_DECK = readFileSync("fea/tests/fixtures/imported-pull/strip-hashin-explicit.inp");
 const API = /https?:\/\/[^/]+\/v1\//;
 const DECK = readFileSync("fea/checks/decks/coupon-2x8-grips-im7-8552.inp");
 const REFUSAL = "this file holds 2 things that this version does not read: solid elements (C3D8R, line 15); contact (*Contact Pair, line 212, 2 times). It reads flat four-node shells (S4, S4R, S4R5)";
@@ -32,6 +36,9 @@ async function mockApi(page: Page, sent: { url: string; name: string | null; byt
       if (name === "solid.inp") {
         return json({ ...head, state: "refused", name: "solid.inp", units: url.searchParams.get("units"), problem: { message: REFUSAL, line: 15, unread: UNREAD },
           reading: null, preview: null, fields: null, explanation: null });
+      }
+      if (name === "strip-hashin-explicit.inp") { // a file that states damage and a boundary that moves: followed to failure (ADR-0105 amendment 2)
+        return json({ ...head, seconds: 1.1, ...pulled("import"), preview: pulled("preview"), fields: pulled("fields"), explanation: pulled("explanation"), pull: pulled("pull") });
       }
       return json({ ...head, ...fixture("import"), preview: fixture("preview"), fields: fixture("fields"), explanation: fixture("explanation") });
     }
@@ -145,6 +152,73 @@ test("a model brought in as a file is read, solved as it stands and asked about,
   await expect(page.getByTestId("studio-form")).toBeVisible();
   await expect(rail).toHaveCount(0);
   await expect(page.getByTestId("empty-scene")).toBeVisible();
+});
+
+test("a file that states damage and a moved boundary is followed to failure: the largest force leads, with the curve, the stages and each ply (ADR-0105 amendment 2)", async ({ page }) => {
+  const sent: { url: string; name: string | null; bytes: number }[] = [];
+  const others: string[] = [];
+  await mockApi(page, sent, others);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/workspace/fea?for=coupon");
+  await page.getByTestId("import-open").click();
+  const rail = page.getByTestId("import-rail");
+  await page.getByTestId("import-file").setInputFiles({ name: "strip-hashin-explicit.inp", mimeType: "text/plain", buffer: PULL_DECK });
+  await page.getByTestId("import-units").selectOption("mm-MPa");
+  await page.getByTestId("import-send").click();
+  const stage = page.getByTestId("import-stage");
+  await expect(stage).toHaveAttribute("data-state", "solved", { timeout: 20_000 });
+
+  // the answer leads with the pull: the largest force on the boundary that moves, said as not settled on the file's own mesh
+  const answer = page.getByTestId("answer-short"); // the answer, the graph and the details are drawn in the canvas's own places
+  await expect(answer.getByTestId("import-pull-heading")).toHaveText("Largest force 19,760 N");
+  await expect(answer.getByTestId("import-pull-heading")).toHaveAttribute("data-settled", "false");
+  await expect(answer.getByTestId("import-pull")).toContainText("On Pulledat a move of 1.751 mm");
+  await expect(answer.getByTestId("import-pull")).toContainText("First ply failure10,390 N at a move of 0.8006 mm");
+  await expect(answer.getByTestId("import-pull")).toContainText("Starts at12,980 N/mm");
+  await expect(answer.getByTestId("import-pull-note")).toContainText("on the file’s own mesh alone: not settled");
+  await expect(answer.getByTestId("import-pull-note")).toContainText("The colours are the first solve’s");
+  await expect(answer).not.toContainText("Reaction"); // the first solve's reaction, at a move the model does not reach, leads nothing
+  // the band's graph is the force against the move, with its stages numbered
+  const plot = page.getByTestId("pull-plot");
+  await expect(plot).toBeVisible();
+  await expect(plot).toHaveAttribute("data-settled", "false");
+  await expect(page.getByTestId("import-banner")).toContainText("followed to failure");
+  await page.screenshot({ path: ".local/website/screenshots/import-pull.png" });
+
+  // the details open with the stages, each ply and the solve's own account, spoken of as a model
+  await answer.getByRole("button", { name: /details/i }).click();
+  const stages = page.getByTestId("part-pull-stages");
+  await expect(stages).toBeVisible();
+  await expect(stages.locator("tbody tr")).toHaveCount(5);
+  await expect(page.getByTestId("part-pull-stiffness")).toContainText("The model starts at a stiffness of 12,980 N/mm.");
+  await expect(page.getByTestId("part-pull-plies").locator("li")).toHaveCount(8);
+  await expect(page.getByTestId("part-pull-meshes")).toHaveCount(0); // one mesh, the file's: no study to show
+  await expect(page.getByTestId("part-pull-account")).toContainText("How the model was followed to failure");
+  await expect(page.getByTestId("part-pull-energies")).toContainText("Invented-Tape: fibre tension 120, fibre compression 90, matrix tension 1.5, matrix compression 2.5 kJ/m², from the file");
+  await expect(page.getByTestId("import-pull-first-solve")).toBeVisible();
+  await page.screenshot({ path: ".local/website/screenshots/import-pull-details.png" });
+
+  // what was read says so: the materials soften, the step is read as a slow pull, and the move it ends at
+  await expect(page.getByTestId("panel-step").locator(".ws-panel-note")).toHaveText("Explicit, read as a slow pull");
+  await page.getByTestId("panel-step").locator("summary").click();
+  await expect(page.getByTestId("import-moves")).toContainText("Pulled moves 3 mm along x: a velocity of 2 mm per unit of time over the step’s 1.5.");
+  await expect(page.getByTestId("tree-results-pull")).toContainText("Largest force19,760 N at a move of 1.751 mm, not settled");
+  await expect(page.getByTestId("panel-run").locator(".studio-badge")).toHaveText("solved");
+
+  // the chat's questions of its failure are the pull's; a value of the fields says it is the first solve's
+  await expect(page.getByTestId("chat-imported")).toContainText("followed to failure as its boundary moves. Ask about its results: “what is the largest force?”");
+  await say(page, "what is the peak load?");
+  const said = page.getByTestId("chat-pull");
+  await expect(said).toContainText("Largest force on Pulled 19,760 N at a move of 1.751 mm, on this mesh: not settled.");
+  await expect(said).toContainText("First ply failure: 10,390 N at a move of 0.8006 mm.");
+  await expect(said).not.toContainText("the part");
+  await say(page, "where is the stress highest?");
+  await expect(page.getByTestId("chat-extremes")).toBeVisible();
+  await expect(page.getByTestId("chat-first-solve")).toContainText("From the model’s first solve, at the whole move stated with no ply failed. Followed to failure, its largest force is 19,760 N at a move of 1.751 mm.");
+  expect(others.filter((o) => !o.endsWith("/live") && !o.endsWith("/v1/wake") && !o.includes("/v1/conversations"))).toEqual([]);
+  expect(bannedInAbaqusCard(await rail.innerText())).toEqual([]);
+  expect(bannedInAbaqusCard(await page.getByTestId("import-banner").innerText())).toEqual([]);
+  expect(bannedInAbaqusCard(await answer.innerText())).toEqual([]);
 });
 
 test("where one workflow is offered, a model cannot be imported (ADR-0089)", async ({ page }) => {
