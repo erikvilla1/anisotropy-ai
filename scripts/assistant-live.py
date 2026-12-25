@@ -103,7 +103,7 @@ def part_plans(assistant: Any, body: dict[str, Any], by_stages: bool = False) ->
     orchestrator lists its stages, and each working stage is planned by its agents alone on the setup the stages before it leave (their
     changes made as an approval makes them). The answer is the stages' steps in order as one plan, numbered through, so the bank's
     expectations are read against it as against one plan; a stage that asks back or is refused ends it there with that state."""
-    from anisotropy_api import orchestrator, part_planner, planner
+    from anisotropy_api import orchestrator, part_damage_plan, part_planner, planner
     from part_setup_check import checker
 
     part_map, setup, damaged = body["part_map"], body["setup"], body.get("damaged")
@@ -119,7 +119,7 @@ def part_plans(assistant: Any, body: dict[str, Any], by_stages: bool = False) ->
         return {"kind": "part", "state": made.state, "steps": made.steps, "done": planner.done_lines(made.steps),
                 "base": base, "question": made.question, "unread": made.unread, "reason": made.reason,
                 "writer": made.writer, "model": made.model}
-    listed = orchestrator.make_stages(assistant, body["ask"], "part", [])
+    listed = part_damage_plan.stages_known(body["ask"], offer) or orchestrator.make_stages(assistant, body["ask"], "part", [])
     answer = {"kind": "part", "state": listed.state, "steps": [], "done": [], "base": base, "question": listed.question, "unread": [],
               "reason": listed.reason, "writer": listed.writer, "model": listed.model, "stages": [list(s["agents"]) for s in listed.stages]}
     if listed.state != "staged":

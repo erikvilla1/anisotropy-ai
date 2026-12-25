@@ -109,7 +109,7 @@ from .schemas import (
 from .records import delete_project, fetch_projectless_request, stage_question
 from . import planner, planner_kinds, setup_search, setup_tools, shape_tools, suggestions, wing_shape_tools
 from .schemas import LibraryChoice, ModelFileInput, PartRequestIn, ModelFileOutput, JointAdvanceIn, JointStageChangeIn, PartAdvanceIn, PartStageChangeIn, PartStageDrawIn, PartStageRoundIn, RepairAdvanceIn, RepairStageChangeIn
-from . import account, bolted_planner, draft, joint_planner, orchestrator, part_planner, part_start, part_tools, repair_shape_tools, size_study, specialists, tool_list
+from . import account, bolted_planner, draft, joint_planner, orchestrator, part_damage_plan, part_planner, part_start, part_tools, repair_shape_tools, size_study, specialists, tool_list
 from . import reading_setup, statement_reader
 from .records import fetch_reading
 from .schemas import ReadingChoices, ReadingConfirmed, ReadingOutput, ReadingRequest
@@ -5436,9 +5436,10 @@ def _stages_for(request: Request, engine, actor: str, kind: str, ask: str, proje
 
 def _list_a_request(request: Request, response: Response, actor: str, kind: str, ask: str, kept_input: BaseModel, read: Callable[[], None],
                     endpoint: str, project_id: uuid.UUID | None = None, part_held: bool = True, sized: bool = False,
-                    designs: list[dict[str, Any]] | None = None) -> AgentRequestOutput:
+                    designs: list[dict[str, Any]] | None = None, known: Callable[[], orchestrator.Staged | None] = lambda: None) -> AgentRequestOutput:
     """A sentence listed as stages on what the page holds, with no kept project (a repair's, a part's): `read` refuses what was sent
-    before any call to the model; then as a project's request. `kept_input` is what the run record keeps of the body. `designs`: the
+    before any call to the model; then as a project's request. `known` gives the stages code knows from what the page holds, and the
+    model is then not asked for them (ADR-0237). `kept_input` is what the run record keeps of the body. `designs`: the
     library's designs close to a part's sentence with no part yet, shown to the model that lists the stages (ADR-0215 amendment 3)."""
     _orchestrator_on(request)
     engine = _records_engine(request)
@@ -5453,7 +5454,7 @@ def _list_a_request(request: Request, response: Response, actor: str, kind: str,
             made = orchestrator.Staged("capped", reason=planner.PLAN_LIMIT_REASON)
         else:
             part_map = getattr(request.state, "part_map", None)  # a length that is a size of the part held is the part's own
-            made = _stages_for(request, engine, actor, kind, ask, project_id, lambda answer: orchestrator.make_stages(
+            made = _stages_for(request, engine, actor, kind, ask, project_id, lambda answer: known() or orchestrator.make_stages(
                 _assistant(request, actor), ask, kind, calls, part_held, answer=answer, sized=sized,
                 sizes_mm=account.part_lengths(part_map) if kind == "part" and isinstance(part_map, dict) else None, designs=designs))
         now = dt.datetime.now(dt.timezone.utc)
@@ -7378,14 +7379,17 @@ def work_a_part_request(actor: Actor, request: Request, response: Response,
     data = _map_and_setup(problem.part_map, problem.setup) if held else b""
     receipt = PartPlanReceipt(ask=problem.ask, bytes=len(data), sha256=hashlib.sha256(data).hexdigest())
 
+    offers: list[part_planner.Offer] = []  # the part as read, with the damaged part the page holds
+
     def read() -> None:
         if held:
-            _read_part(request, problem.part_map, problem.setup, problem.damaged)
+            offers.append(_read_part(request, problem.part_map, problem.setup, problem.damaged)[1])
 
     # before its part, the model that lists the stages is shown the library's designs close to the sentence (ADR-0215 amendment 3)
     designs = None if held else _designs_for(request, actor, problem.ask)[0]
     return _list_a_request(request, response, actor, "part", problem.ask, receipt, read, PART_REQUESTS, project_id=model_id, part_held=held,
-                           sized=held and _is_sized(request, actor, problem.design), designs=designs)
+                           sized=held and _is_sized(request, actor, problem.design), designs=designs,
+                           known=lambda: part_damage_plan.stages_known(problem.ask, offers[0]) if offers else None)
 
 
 @app.get(PART_REQUESTS + "/{request_id}", response_model=AgentRequestOutput)

@@ -1216,6 +1216,29 @@ def test_a_sentence_about_the_patch_is_worked_as_a_stage_on_the_damage_the_page_
 
 
 @needs_test_database
+def test_a_size_of_the_patch_said_alone_is_a_stage_the_server_knows_and_the_model_that_lists_stages_is_not_asked(parts_api, monkeypatch):  # noqa: F811
+    """ADR-0237: that model is not shown the damaged part the page holds, and asked back what the steps of "use 2 steps" are of."""
+    from part_check import part_map
+    from test_part_damage_plan import HELD, PANEL, SETUP, said
+    from test_part_planner import plan as part_plan, step
+    monkeypatch.setattr(app.state, "settings", dataclasses.replace(app.state.settings, orchestrator=True))
+    ask, asks_back = "use 2 steps", {"question": "Two steps of what: two load steps in the analysis, or something else on the part?", "stages": []}
+    model = scripted(monkeypatch, part_plan(step("damage", ask, walls=["W1"], quantities=said(steps="2 steps")), service="repair"), asks_back)
+    client, at = parts_api.client, "/v1/part-requests"
+    held = {"part_map": part_map(PANEL), "setup": SETUP, "damaged": HELD}
+    asked = client.post(at, json={"ask": ask, **held})
+    assert asked.status_code == 200 and asked.json()["state"] == "staged" and asked.json()["calls"] == 0, asked.text
+    assert [(s["agents"], s["words"], s["approval"]) for s in asked.json()["stages"]] == [(["repair"], [ask], "engineer")]
+    moved = client.post(f"{at}/{asked.json()['id']}/advance", json=held)
+    assert moved.status_code == 200, moved.text
+    [damage] = [s for s in moved.json()["stages"][0]["plan"]["steps"] if s["tool"] == "damage"]
+    assert damage["damage"] == {**HELD, "patch": {"steps": 2}} and len(model.asked) == 1
+    # with no damaged part on the page the sentence is listed by the model, and its question stands
+    alone = client.post(at, json={"ask": ask, "part_map": held["part_map"], "setup": SETUP})
+    assert alone.json()["state"] == "question" and len(model.asked) == 2, alone.text
+
+
+@needs_test_database
 def test_a_parts_request_asked_on_a_kept_model_goes_with_it_and_is_deleted_with_it_its_plans_too(parts_api, monkeypatch, tmp_path):  # noqa: F811
     from anisotropy_api.storage import FolderStore
     from part_check import empty, part_map

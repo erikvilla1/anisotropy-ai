@@ -30,7 +30,7 @@ from pathlib import Path
 from typing import Any
 
 from . import part_planner as pp
-from .planner import change_words, shown
+from .planner import change_words, decimal_points, shown
 from .planner_kinds import _count
 from .proposals import _plain, _squash, _written
 from .setup_tools import LAYUP_WRITTEN
@@ -649,6 +649,15 @@ def patch_alone(sentence: str, offer: pp.Offer) -> str | None:
     if not sizes or any(word not in BESIDE for word in re.findall(r"[^\W_]+", left)):
         return None
     return pp._listed([text[start:end].strip() for start, end in sizes])
+
+
+def stages_known(sentence: str, offer: pp.Offer) -> Any | None:
+    """The one stage of a sentence that says only a size of the patch held (`patch_alone`), for the repair service to plan: the model
+    that lists a request's stages is not shown what the page holds, and asked back what "2 steps" are of. None for any other sentence."""
+    from . import orchestrator
+    if patch_alone(decimal_points(sentence), offer) is None:
+        return None
+    return orchestrator.one_stage(["repair"], "Change the step patch of the damaged part", sentence, "part")
 
 
 def question(read: DamageRead, offer: pp.Offer) -> str | None:
