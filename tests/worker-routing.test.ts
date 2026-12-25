@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 
 import { CONTAINER_VARIABLES, apiPath, containerEnvironment, leftOver, releaseOf, solverEnvironment } from "../worker/routing";
+import { MONTH_CAP } from "../scripts/site-check/budget";
 
 test("the API's paths lose their /api prefix and everything else is the site's", () => {
   assert.equal(apiPath("/api/v1/coupon-jobs"), "/v1/coupon-jobs");
@@ -51,6 +52,13 @@ test("the orchestrator's switch and its cost cap reach the API's container and n
   const solver = solverEnvironment(set);
   assert.equal(solver.DATABASE_URL, "postgresql://u:p@h/db");
   assert.ok(!("ANISOTROPY_ORCHESTRATOR" in solver) && !("ANISOTROPY_ORCHESTRATOR_COST_CAP_USD" in solver));
+});
+
+test("what our own checks may spend on the model reaches the API's container and never a solver's, and the site sets it (ADR-0138 amendment 7)", () => {
+  const set = { ANISOTROPY_CHECKS_MODEL_USD_PER_MONTH: "5", DATABASE_URL: "postgresql://u:p@h/db" };
+  assert.equal(containerEnvironment(set).ANISOTROPY_CHECKS_MODEL_USD_PER_MONTH, "5");
+  assert.ok(!("ANISOTROPY_CHECKS_MODEL_USD_PER_MONTH" in solverEnvironment(set)));
+  assert.match(readFileSync("wrangler.jsonc", "utf8"), new RegExp(`"ANISOTROPY_CHECKS_MODEL_USD_PER_MONTH": "${MONTH_CAP}"`), "the site holds the robot to the month its own ledger does");
 });
 
 test("a solver's server shuts down within seconds of its host's stop and the API's never on that bound (ADR-0056 amendment 16)", () => {
