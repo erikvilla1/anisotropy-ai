@@ -62514,7 +62514,7 @@
    "value": 10000.0,
    "unit": "N",
    "dof": 2,
-   "direction": "along y"
+   "direction": "along +y"
   },
   "max_ply": {
    "S11": {

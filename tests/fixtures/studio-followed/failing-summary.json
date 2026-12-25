@@ -48,7 +48,7 @@
    "value": 1.5,
    "unit": "MPa",
    "dof": 3,
-   "direction": "on the whole plate, against its normal",
+   "direction": "on the whole plate, pressing it down (along -z)",
    "total_force": -60000.000000000015
   },
   "max_ply": {

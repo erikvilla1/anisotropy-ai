@@ -4,6 +4,7 @@
  * model writes a word of it and the page computes nothing (ADR-0051). */
 import { askedLevel, levelWords, multipleOf, namesLevel, unitOf, type AskedLevel, type Dimension } from "./asked-level";
 import { criterionNamed } from "./result-working";
+import { shown } from "./wing";
 import { answerOf, bendStudyWords, CRITERION_NAMES, holePeakWords, holeStudyWords, modeWords, percentOf, plateStudyWords, type Answer, type AnswerRow } from "./studio-answer";
 import type { Fields } from "./studio-api";
 
@@ -116,9 +117,21 @@ export function decidesNote(text: string): string | null {
   return DECIDES.test(text) ? "Whether it may be used, flown or signed off is the engineer's call: this is the analysis's verdict at the applied load." : null;
 }
 
-/** What a question of a margin of safety is told beside the answer: the result gives the load factor, not a margin. */
+/** The margin of safety of a strength ratio at a factor of safety, ratio / factor - 1, in words. */
+export function marginWords(ratio: number, factor: number, criterion: string, print: (value: number) => string = (value) => shown(value, 3)): string {
+  const margin = ratio / factor - 1;
+  return `Margin of safety at a factor of safety of ${print(factor)}: ${print(ratio)} / ${print(factor)} - 1 = ${print(margin)}, by ${criterion}${margin < 0 ? ": negative, so a ply fails at the loads stated times that factor" : ""}.`;
+}
+
+/** A criterion's name inside a sentence: "maximum stress", "Tsai-Wu". */
+const inSentence = (name: string): string => name.replace(/^Maximum/, "maximum");
+
+/** What a question of a margin of safety is told beside the answer: the margin where the question states its factor of safety
+ * (amendment 17), else that the result gives the load factor, not a margin. */
 export function marginNote(text: string, found: FailureAnswer, print: (value: number) => string): string | null {
   if (!/\bmargins?\b/i.test(text)) return null;
+  const safety = askedLevel(text).safety;
+  if (safety !== null && !found.answer.followed && !found.answer.notKnown) return marginWords(found.row.factor, safety, inSentence(found.row.name), print);
   return found.answer.followed // nonlinear geometry: no multiple of the load is the load at failure (ADR-0142)
     ? `No margin of safety is worked out here: the failure index is ${print(found.row.index)} at the applied load, by ${found.row.name}.`
     : `No margin of safety is worked out here: the first ply fails at ${print(found.row.factor)} × the applied load, by ${found.row.name}.`;
@@ -227,4 +240,37 @@ export function failureLines(found: FailureAnswer, print: (value: number) => str
       : answer.bendStudy ? bendStudyWords(answer.bendStudy, true, print) : answer.plateStudy ? plateStudyWords(answer.plateStudy, true, print)
       : answer.holePeak ? holePeakWords(answer.holePeak, print) : null,
   };
+}
+
+/** The question of an answer step that asks the first ply to fail and nothing more, in the words a plan writes it in: a confirmed
+ * reading's own ("Which ply fails first by Tsai-Wu, and at what load?", with the factor of safety wanted after it), or a planner's. */
+const FIRST_PLY_STEP = /^\s*which\s+ply\s+fails\s+first(\s+by\s+[^,?]+)?(?:,?\s+and\s+at\s+(?:what\s+load|(how\s+many\s+times\s+the\s+load)))?\s*\?(\s*a\s+factor\s+of\s+safety\s+of\s+\S+\s+is\s+wanted\.)?\s*$/i;
+
+/** A plan's answer step of the first ply to fail, answered from the package's own first-ply failure as the chat answers it, with no
+ * model (ADR-0099 amendment 17): the ply, the criterion it is judged by and the load in the heading; then the verdict, the margin at a
+ * factor of safety the step states, a criterion reached earlier than the one named, and what is not known. Null for any other question,
+ * one by a criterion the page does not know, and a result with no first-ply failure: those are answered as before. */
+export function failureStepAnswer(question: string, fields: Fields, print: (value: number) => string): { state: "done"; heading: string; more: string[]; note: string } | null {
+  const step = FIRST_PLY_STEP.exec(question);
+  if (!step || (step[1] && !criterionNamed(step[1]))) return null;
+  const found = failureAnswer(fields, step[1] ?? "");
+  if (!found) return null;
+  const { answer, row } = found, lines = failureLines(found, print), by = inSentence(row.name);
+  const safety = step[3] ? askedLevel(step[3]).safety : null, scales = !answer.followed && !answer.notKnown;
+  const load = answer.followed ? null : step[2] || row.applied === null ? `${print(row.factor)} × ${answer.everyLoad ? "every load" : "the load"}` : `${print(Math.abs(row.applied))} ${answer.appliedUnit}`.trim();
+  const first = answer.earliest;
+  const more = [
+    lines.loading,
+    lines.applied,
+    safety === null ? null : !scales ? `Whether it keeps the factor of safety of ${print(safety)} wanted is not worked out here.`
+      : `The ${answer.noun} ${row.factor >= safety ? "keeps" : "does not keep"} the factor of safety of ${print(safety)} wanted.`,
+    safety !== null && scales ? marginWords(row.factor, safety, by, print) : null,
+    row.held,
+    lines.notKnown,
+    first.criterion === row.criterion ? null
+      : `${first.name} is reached earlier, ${answer.followed ? `with a failure index of ${print(first.index)}` : `at ${print(first.factor)} × the load`}, in ${plyWords(first)}.`,
+    found.missing ? missingLine(found.missing) : null,
+  ];
+  return { state: "done", heading: answer.followed ? `${lines.headline}, by ${by}` : `Ply ${row.ply} (${row.angle}°) fails first by ${by}, at ${load}`,
+    more: more.filter((line): line is string => line !== null), note: `${lines.facts.join(" · ")}.` };
 }

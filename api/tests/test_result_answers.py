@@ -428,3 +428,11 @@ def test_the_sections_found_are_recorded_by_their_ids_and_never_their_text(recor
     assert body.headers["X-Anisotropy-Run-Id"] == body.json()["run_id"] and run["actor"] == "assistant"
     assert run["endpoint"] == "/v1/workspace/theory-sections" and run["inputs"] == {"question": ASKED["question"]}
     assert run["response"] == {"sections": [s.id for s in PAGES]}
+
+
+def test_the_way_the_supports_push_is_named_for_them_in_a_result_solved_before_too():
+    """ADR-0099 amendment 17: under its old name, `sense`, an answer gave the supports' push as the load's."""
+    old = {"applied": 6.0, "applied_direction": "along z", "sense": "pushing the plate up", "reaction_set": "the supports"}
+    seen = model_view_of_facts(old)
+    assert seen == {"applied": 6.0, "applied_direction": "along z", "reaction_sense": "pushing the plate up", "reaction_set": "the supports"}
+    assert model_view_of_facts(seen) == seen
