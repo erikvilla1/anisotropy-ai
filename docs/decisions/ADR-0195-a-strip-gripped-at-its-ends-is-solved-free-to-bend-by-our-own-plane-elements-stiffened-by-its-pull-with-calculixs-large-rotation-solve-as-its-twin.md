@@ -1,8 +1,8 @@
 # ADR-0195: A strip gripped at its ends is solved free to bend by our own plane elements stiffened by its pull, with CalculiX's large-rotation solve as its twin
 
-- Status: Proposed
+- Status: Proposed; the bond's and the plies' runs stiffened by the pull's turning part alone since amendment 1 (confirmed by the founder)
 - Date: 2026-12-08
-- Decided by: Founder, 2026-12-08 ("Yes, in this order", on the card for finishing the repair plan, whose slice 6b(i) names a hold gripped at the ends and free to bend) | Drafted by: Claude Code
+- Decided by: Founder, 2026-12-08 ("Yes, in this order", on the card for finishing the repair plan, whose slice 6b(i) names a hold gripped at the ends and free to bend) ; Founder, 2026-12-25 (chose "Yes, fix both" on the card asking whether to fix two solver faults that made a repair's load read high, amendment 1) | Drafted by: Claude Code
 - Related: [ADR-0132](ADR-0132-a-repairs-slice-is-solved-in-calculix-as-a-plane-of-eight-node-elements-held-flat-with-the-laminates-far-field-width-strain-and-its-bondline-and-plies-are-read-back-as-means-by-the-engine.md), [ADR-0131](ADR-0131-a-stepped-patch-repair-is-one-description-of-a-few-numbers-in-the-engine-its-slice-is-a-set-of-rectangles-and-the-hand-calculation-the-mesh-and-the-step-file-are-all-made-from-them.md), [ADR-0140](ADR-0140-a-repairs-bond-is-followed-to-failure-in-a-plane-solver-of-our-own-a-traction-separation-law-across-the-bondline-the-path-followed-by-the-energy-the-bond-spends-checked-against-exact-fracture-answers-and-moose.md), [ADR-0141](ADR-0141-a-repairs-plies-damage-beside-its-bond-a-fibre-break-and-a-matrix-crack-each-softening-over-a-fracture-energy-in-a-band-one-element-wide-and-the-load-is-raised-until-the-slice-cannot-hold-it.md), [ADR-0067](ADR-0067-we-build-on-open-source-solvers-our-kernel-stays-the-fast-path-for-flat-linear-laminates-and-new-physics-comes-from-calculix-under-our-composite-layer.md), `fea/src/anisotropy_fea/repair_grips.py`, `fea/src/anisotropy_fea/bond_solver.py`, `fea/src/anisotropy_fea/repair_model.py`, `engine/src/anisotropy_engine/repair/description.py`
 - Area: fea, engine, website, assistant
 
@@ -65,3 +65,25 @@ Our solve took 4 s with its three limit loads (9 solves), CalculiX's 15 s. On a 
 
 - The twin differs from ours by more than 1 % on the largest shear or the deflection, or 3 % on the peel, on any repair we solve: then the strip turns too far for a linearised stiffening, and the answer must follow the turns.
 - A published coupon's measured bend, or its strain on its two faces, differs from ours by more than its scatter.
+
+## Amendment 1, 2026-12-25 (the bond's and the plies' runs are stiffened by the pull's turning part alone; confirmed by the founder)
+
+**Context.** The initial-stress matrix of `stress_stiffness` acts on both movements: it resists the strip's turning, which is what the pull does to a bent strip, and it resists its stretching, by a part of the order of the strain. It is made from the held-flat stress of the undamaged strip and scaled with the load. While every ply is whole the second part is small and belongs to a large-rotation solve. In the run that carries the plies to failure it does not fall as they break, so a ply broken through still carries load along the strip through it. The run's own check, that the plies' forces add up to the load at every station, counted that share as the plies' own (`along_load`), so it could not see it. The error is on the unsafe side. A plain [0/90]s strip with nothing bonded on, gripped, held every load tried; held flat it breaks between 933 and 937 N/mm. The panel without its repair was already carried held flat for this reason ([ADR-0141](ADR-0141-a-repairs-plies-damage-beside-its-bond-a-fibre-break-and-a-matrix-crack-each-softening-over-a-fracture-energy-in-a-band-one-element-wide-and-the-load-is-raised-until-the-slice-cannot-hold-it.md) amendment 3), but the repair itself was not.
+
+**Options.**
+1. Make the matrix again at every turn of a hold from the stress of the damaged strip. Rejected for now: the matrix must be assembled and factorised at every turn, and on two repairs it moved the load carried by 1 % or less beside option 2 (a trial kept outside the repository).
+2. Keep the turning part alone, σx along the load on the movements through the thickness (von Kármán's term), from the held-flat stress as before (chosen). It puts no force along the load, so a cut carries what its plies carry and nothing else.
+3. Lower the matrix with each element's damage. Rejected: an element's stress along the load does not fall with its damage in the way its stiffness does, so the rule would be made up.
+
+**Decision.** Option 2, for the bond's run and the plies' run (`bond_solver.turning_stiffness`, used by `repair_bond.build_bond_model`). The turned stress is taken out of both runs' sums of the forces along the load (`repair_bond._force_along`, `repair_plies._forces_along`), so the check is now on the plies' stress alone. The elastic slice (`repair_grips`) keeps the whole matrix: nothing breaks in it, and CalculiX's large-rotation solve is its twin.
+
+**Evidence.** `fea/tests/test_repair_plies.py`, `fea/tests/test_repair_grips.py`:
+- the plain [0/90]s strip gripped now breaks between 933.9 and 938.1 N/mm, held flat between 933.3 and 937.4;
+- a pulled cantilever bends at its tip as the closed form gives with the turning part alone as with the whole matrix, within 1 %; turned as one, the two resist alike; stretched, the turning part puts no force along the pull;
+- a yielding [45/-45]s strip gripped returns its plies' shear law within a part in ten thousand, where the law was off by about twice the strain;
+- the bond's model, its bond whole, bends the gripped example at 100 N/mm 0.0968 mm (0.0967 before; the slice 0.0975). Its bond first softens at 197.6 N/mm (198.0 before) and lets go at 1,455 N/mm (1,459 before);
+- the small repair of the tests, made a strip and gripped, carries 335.8 N/mm where it read 479.1 (both amendments of this day, [ADR-0141](ADR-0141-a-repairs-plies-damage-beside-its-bond-a-fibre-break-and-a-matrix-crack-each-softening-over-a-fracture-energy-in-a-band-one-element-wide-and-the-load-is-raised-until-the-slice-cannot-hold-it.md) amendment 8 the other).
+
+**What it does not do.** A run kept with a gripped strip from before this change keeps its load until it is carried again.
+
+**How we will know it was wrong.** A gripped strip of a symmetric laminate with nothing bonded on breaks at another load than held flat, or a large-rotation solve whose plies break gives a gripped repair a load further from ours than the meshes move it.
