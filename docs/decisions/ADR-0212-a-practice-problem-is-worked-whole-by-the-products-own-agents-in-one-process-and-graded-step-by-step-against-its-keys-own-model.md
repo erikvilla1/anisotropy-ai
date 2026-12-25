@@ -201,3 +201,17 @@
 - A point the plate's page read a value at counts as a point the setup marks.
 
 **Checked.** The same plate solved with each answer to the card's question: with the edges held along themselves the lowest strength ratio is the key's to 0.1 %, and with them free it is 1.5 % lower. Tests: `test_practice_bank.py`, `test_practice_run_card.py`.
+
+## Amendment 13, 2026-12-25 (a plate's Tsai-Wu term and a value its page read over the whole plate are graded as the page states them; not yet confirmed by the founder)
+
+**Context.** The second scored run through the plate's card marked down two models that were the key's.
+- A plate judged by Tsai-Wu was stated for the grade with its criterion and without its interaction term f12*, so it differed from a key that states the same term.
+- A cantilever's tip deflection was given right, read as the largest over the plate. The key marks a point at the tip, and the plate's page marks none on its model (amendment 12), so the grade called the point not read.
+
+**Options.** (a) Count the place of the largest value as a point read. Rejected: the largest value of a tip that twists sits at a corner, not at the key's point, though both answer the question asked. (b) Chosen: hold such a page only to the points it did read.
+
+**Decision.**
+- The term the card took is stated with the criterion. It is the card's own, never the key's.
+- What is built records whether its page marks points (`marks_points`). A page that marks none is held to the points it did read a value at: one the key has not is still a fault. A key's point it did not read is none, since the report step holds the value given to the key's within its share. A part's page marks its points, and is held to them as before.
+
+**Checked.** `test_practice_bank.py::test_a_page_that_marks_no_points_is_held_only_to_the_points_it_read`, `test_practice_run_card.py::test_a_plate_judged_by_tsai_wu_is_stated_as_a_part_with_its_interaction_term`.
