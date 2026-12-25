@@ -40,7 +40,8 @@ const STATES: Record<PullStack["plies"][number]["state"], string> = { fibre: "Fi
 /** A pull in the details (ADR-0172 amendment 22): the curve's stages in a table, numbered as on the curve; each region's laminate
  * drawn ply by ply with the modes each failed in; the largest force on each mesh; and the solve's own account with the fracture
  * energies it used. Under loads raised there is no curve: the laminate and the account are shown. */
-export function PullDetails({ words, stacks }: { words: ProgressiveWords; stacks: PullStack[] }) {
+export function PullDetails({ words, stacks, what = "part" }: { words: ProgressiveWords; stacks: PullStack[];
+  /** what was followed: a part, or the model of an imported file (ADR-0105 amendment 2) */ what?: "part" | "model" }) {
   return (
     <>
       {words.stages.length ? (
@@ -56,7 +57,7 @@ export function PullDetails({ words, stacks }: { words: ProgressiveWords; stacks
               ))}</tbody>
             </table>
           </div>
-          {words.stiffness ? <p className="studio-muted" data-testid="part-pull-stiffness">The part starts at a stiffness of {words.stiffness}.{words.first ? ` Its first ply failure, at the worst point of a ply, is at ${words.first}.` : ""}</p> : null}
+          {words.stiffness ? <p className="studio-muted" data-testid="part-pull-stiffness">The {what} starts at a stiffness of {words.stiffness}.{words.first ? ` Its first ply failure, at the worst point of a ply, is at ${words.first}.` : ""}</p> : null}
         </section>
       ) : null}
       {stacks.length ? (
@@ -98,7 +99,7 @@ export function PullDetails({ words, stacks }: { words: ProgressiveWords; stacks
         </section>
       ) : null}
       <section className="studio-panel" data-testid="part-pull-account">
-        <h3>How the part was followed to failure</h3>
+        <h3>How the {what} was followed to failure</h3>
         <p className="studio-muted">{words.says}</p>
         {words.energies.length ? <p className="studio-muted" data-testid="part-pull-energies">Fracture energies used. {words.energies.join("; ")}.</p> : null}
         <p className="studio-muted">{words.note}</p>

@@ -151,7 +151,7 @@ export function importedLines(reading: ImportReading): Record<"geometry" | "mate
     geometry: `${count(reading.parts, "part")}, ${count(reading.instances, "instance")}`,
     material: reading.materials.map((m) => m.name).join(", ") || "none",
     layup: reading.layup ? `${reading.layup}${section ? `, ${count(section.plies, "ply", "plies")}` : ""}` : "none stated",
-    step: "Static, linear",
+    step: reading.procedure === "explicit" ? "Explicit, read as a slow pull" : "Static, linear",
     conditions: `${count(reading.boundaries, "boundary line")}${reading.couplings ? `, ${count(reading.couplings, "coupling")}` : ""}`,
     loads: loads.join(", ") || "by moved supports only",
     mesh: `${count(reading.elements, "element")}, ${count(reading.nodes, "node")}`,

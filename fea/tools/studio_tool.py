@@ -555,7 +555,8 @@ def step_read(step_path: Path, values_path: Path, out: Path, root: Path) -> str:
 
 def imported(deck_path: Path, units: str, out: Path, name: str | None = None, started: float | None = None) -> str:
     """A model brought in as an Abaqus deck (ADR-0105): import.json always, with the state and what was read or why not; preview.json for
-    a deck that was taken; fields.json, summary.json and explanation.json for one our kernel solved. Returns the state. No file is kept."""
+    a deck that was taken; fields.json, summary.json and explanation.json for one our kernel solved; pull.json for one whose plies soften,
+    followed to failure as its boundary moves (amendment 9). Returns the state. No file is kept."""
     clock = time.perf_counter()
     answer = import_model(deck_path.read_bytes(), name or deck_path.name, units)
     seconds = time.perf_counter() - clock
@@ -567,6 +568,8 @@ def imported(deck_path: Path, units: str, out: Path, name: str | None = None, st
         write_compact(out / "fields.json", answer["fields"])
         write_json(out / "summary.json", answer["fields"]["summary"])
         write_json(out / "explanation.json", answer["explanation"])
+        if answer.get("pull") is not None:
+            write_compact(out / "pull.json", answer["pull"])
     timings = ({"imports": IMPORT_SECONDS} if started is None else {}) | {"model": seconds, "total": time.perf_counter() - (_STARTED if started is None else started)}
     write_json(out / "timings.json", timings)
     problem = answer.get("problem")

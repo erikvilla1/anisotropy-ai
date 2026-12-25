@@ -694,7 +694,10 @@ class ImportedModelResponse(Contract):
     """A model brought in as an Abaqus deck (ADR-0105), as the fea package answered it. `state` is `refused` (outside what the reader
     takes, or the units; `problem` says why and on which line), `read` (taken, but our kernel could not solve it as it stands;
     `problem` says why) or `solved`. `reading` is what the reader took and skipped; `preview` the model to draw; `fields` and
-    `explanation` the kernel's answer (ADR-0085), a preview with no mesh study and no CalculiX. Nothing of the deck is kept."""
+    `explanation` the kernel's answer (ADR-0085), a preview with no mesh study and no CalculiX. `pull`, where the model's plies
+    soften by fracture energies and a boundary moves it: the model followed to failure, as a part's answer holds a pull (its
+    `progressive`, its check of the largest force, each section's plies and the units to show it in), and the fields are then the
+    model's at the whole move with no ply failed (amendment 9). Nothing of the deck is kept."""
 
     run_id: str | None
     state: Literal["refused", "read", "solved"]
@@ -709,6 +712,7 @@ class ImportedModelResponse(Contract):
     preview: dict[str, Any] | None
     fields: dict[str, Any] | None
     explanation: dict[str, Any] | None
+    pull: dict[str, Any] | None = None
 
 
 class TowTestRequest(CouponCheckRequest):

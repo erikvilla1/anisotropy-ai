@@ -325,7 +325,7 @@ class LiveSolver:
             if not head_path.is_file():
                 raise LiveRefused("the tool wrote no answer for the model")
             head = json.loads(head_path.read_bytes())
-            raw = {part: (out / f"{part}.json").read_bytes() for part in ("preview", "fields", "explanation") if (out / f"{part}.json").is_file()}
+            raw = {part: (out / f"{part}.json").read_bytes() for part in ("preview", "fields", "explanation", "pull") if (out / f"{part}.json").is_file()}
             summary = json.loads((out / "summary.json").read_bytes()) if (out / "summary.json").is_file() else None
             timings = json.loads((out / "timings.json").read_bytes()) if (out / "timings.json").is_file() else {}
             return ModelAnswer(state=head["state"], head=head, summary=summary, raw=raw, timings=timings, seconds=time.perf_counter() - started, warm=warm)

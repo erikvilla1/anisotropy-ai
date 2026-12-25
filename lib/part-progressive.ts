@@ -3,7 +3,13 @@
 // times a unit's exact size where the sentence wrote the pull in inches.
 
 import { shown, type CardVerdict } from "./wing";
-import type { PartProgressive, PartPulled, PartResult, PartSetup } from "./studio-api";
+import type { PartProgressive, PartPulled, PartResult } from "./studio-api";
+
+/** What of an answer the words of a part followed to failure are read from: a part's result, or an imported model's pull (ADR-0105
+ * amendment 9), which holds the same three. */
+export type Followed = Pick<PartResult, "analysis" | "progressive" | "checks">;
+/** The laminates the plies' picture draws: a part's setup, or an imported model's sections with their plies as the file lists them. */
+export type Laminates = { regions: { id: string; walls: string[]; plies: { angle_degrees: number; material: string }[] }[] };
 
 /** The units a pull's sentence wrote it in, where they are not N and mm (the planner's `shown_in`). */
 export type ShownIn = { force: string; length: string } | null;
@@ -76,8 +82,10 @@ export type ProgressiveWords = {
 /** The check's name in the part-result (`part_damage.ultimate_check`). */
 export const ULTIMATE_CHECK = "ultimate load";
 
+// a part's matrix energies are a crack's opening and sliding; a file states them for Hashin's tension and compression (ADR-0105 amendment 2)
 const ENERGY_KEYS: [string, string][] = [["fibre_tension_kj_m2", "fibre tension"], ["fibre_compression_kj_m2", "fibre compression"],
-  ["matrix_mode_one_kj_m2", "matrix mode one"], ["matrix_mode_two_kj_m2", "matrix mode two"]];
+  ["matrix_mode_one_kj_m2", "matrix mode one"], ["matrix_mode_two_kj_m2", "matrix mode two"],
+  ["matrix_tension_kj_m2", "matrix tension"], ["matrix_compression_kj_m2", "matrix compression"]];
 
 function energiesWords(found: PartProgressive): string[] {
   return (found.fracture_energies ?? []).map((e) => {
@@ -113,7 +121,7 @@ function orderOf(found: PartProgressive): string | null {
   return said.length ? said.join(", then ") : null;
 }
 
-export function progressiveWords(result: PartResult, units: ShownIn = null): ProgressiveWords | null {
+export function progressiveWords(result: Followed, units: ShownIn = null): ProgressiveWords | null {
   const found = result.analysis === "progressive" ? result.progressive : undefined;
   if (!found) return null;
   const check = result.checks.find((c) => c.name === ULTIMATE_CHECK);
@@ -154,6 +162,14 @@ export const ASKS_ULTIMATE = /\b(?:ultimate|peak|largest|maximum|max|highest|fai
 /** A question that asks the stiffness the pull starts at. */
 export const ASKS_PULL_STIFFNESS = /\b(?:initial|start\w*|axial|tensile|elastic)\s+stiffness\b|\bstiffness\b/;
 
+/** A part's sentence of its pull as an imported file's model is spoken of (ADR-0105 amendment 2). */
+export const asModel = (words: string): string => words.replace(/\bthe part\b/g, "the model").replace(/\bThe part\b/g, "The model");
+/** What the chat's routes need of an imported model's pull: whether one is on the page, and whether it has a start stiffness to say. */
+export function pullState(pull: (Followed & { shown_in: ShownIn }) | null): { stiffness: boolean } | null {
+  const words = pull ? progressiveWords(pull, pull.shown_in) : null;
+  return words && words.pulled ? { stiffness: words.stiffness !== null } : null;
+}
+
 /** The card's verdict of a part followed to failure: the largest force and its move, then the first ply failure, and whether the
  * largest has settled. Under loads raised it holds where the part carries the loads stated and more, settled. */
 export function progressiveVerdict(p: ProgressiveWords, factor: number | null): CardVerdict {
@@ -177,9 +193,26 @@ const ASKS_BENDING = /\b(?:bending|flexural|flexure|beam)\b|\bei\b/;
 
 /** Whether a question on a part followed to failure asks what following it found: its largest force or load, its curve, its first
  * failure, the order its plies fail in, or the stiffness a pull starts at. Anything else is the static answer's to say. */
-export const asksOfFailure = (question: string, p: ProgressiveWords): boolean => {
+export const asksOfFailure = (question: string, p: Pick<ProgressiveWords, "stiffness">): boolean => {
   const q = question.toLowerCase();
   return ASKS_ULTIMATE.test(q) || ASKS_ORDER.test(q) || (p.stiffness !== null && ASKS_PULL_STIFFNESS.test(q) && !ASKS_BENDING.test(q));
+};
+
+/** Under a value read from the fields of an imported model that was followed to failure (ADR-0105 amendment 2): the fields are its
+ * first solve, at the whole move the file states with no ply failed, which the model may not reach; the pull's largest force is beside it. */
+export const firstSolveNote = (p: ProgressiveWords): string =>
+  `From the model’s first solve, at the whole move stated with no ply failed. Followed to failure, its largest force is ${p.largest}.`;
+
+/** A question of the first failure in a customer's plainer words, or of the peak alone ("is the peak settled?"), beside those above. */
+const ASKS_FIRST_PLAINLY = /\bfails?\s+first\b|\bfirst\s+(?:to\s+)?fail\w*\b|\bwhen\s+(?:does|will|did)\s+(?:it|the\s+\w+)\s+(?:first\s+)?(?:fail|break|crack)\b/;
+const HOW_STIFF = /\bhow\s+stiff\b/;
+const ASKS_PEAK_ALONE = /\b(?:peak|ultimate)\b(?!\s+(?:stress|strain|displacement|deflection|index|value)\w*)/;
+/** Whether a question on an imported model followed to failure is the pull's to answer (ADR-0105 amendment 2): what `asksOfFailure`
+ * reads, and the first failure or the peak asked plainly. The model's fields beside the pull are its first solve, with no ply failed,
+ * so their first ply failure is another criterion's on another state; a question that names a criterion or asks why is still theirs. */
+export const asksOfPull = (question: string, p: Pick<ProgressiveWords, "stiffness">): boolean => {
+  const q = question.toLowerCase();
+  return asksOfFailure(question, p) || ASKS_FIRST.test(q) || ASKS_FIRST_PLAINLY.test(q) || ASKS_PEAK_ALONE.test(q) || (p.stiffness !== null && HOW_STIFF.test(q));
 };
 
 /** The answer to a question on a part followed to failure (ADR-0171 amendment 31): the largest force and the first ply failure lead,
@@ -194,10 +227,21 @@ export function progressiveAnswer(p: ProgressiveWords, question: string): { head
   const curve = p.pulled ? `The curve of ${p.support}'s force against its move, its stages and each ply's failures are in the details.` : null;
   const stages = p.stages.map((s) => `${s.what}: ${s.force} at a move of ${s.move}${s.when && !s.peak ? `, ${s.when}` : ""}.`);
   const rest = (...lead: (string | null)[]) => [...lead.flatMap((l) => (l ? [`${l}.`] : [])), ...(p.unsettled ? [p.unsettled] : []), ...(curve ? [curve] : [])];
-  if (stiffness && ASKS_PULL_STIFFNESS.test(q) && !ASKS_BENDING.test(q)) return { heading: stiffness, more: rest(largest, first), note: p.note };
+  if (stiffness && (ASKS_PULL_STIFFNESS.test(q) || HOW_STIFF.test(q)) && !ASKS_BENDING.test(q)) return { heading: stiffness, more: rest(largest, first), note: p.note };
   if (order && ASKS_ORDER.test(q)) return { heading: order, more: [...stages, ...rest(largest)], note: p.note };
-  if (p.first && ASKS_FIRST.test(q) && !/\b(?:ultimate|peak|largest|maximum)\b/.test(q)) return { heading: first, more: rest(largest, stiffness, order), note: p.note };
+  if (p.first && (ASKS_FIRST.test(q) || ASKS_FIRST_PLAINLY.test(q)) && !/\b(?:ultimate|peak|largest|maximum)\b/.test(q)) return { heading: first, more: rest(largest, stiffness, order), note: p.note };
   return { heading: largest, more: rest(first, stiffness, order), note: p.note };
+}
+
+/** The same answer as the workspace chat says it of an imported model (ADR-0105 amendment 2): spoken of as a model, under a title short
+ * enough for a chat's heading (60 characters), with the whole sentence first below it where the title had to be cut. */
+export function importedPullAnswer(p: ProgressiveWords, question: string): { title: string; lines: string[]; note: string } {
+  const said = progressiveAnswer(p, question);
+  const heading = asModel(said.heading), more = said.more.map(asModel);
+  if (heading.length <= 60) return { title: heading, lines: more, note: said.note };
+  const title = heading.startsWith("Order of failure") ? "Order of failure" : heading.startsWith("First ply failure") ? "First ply failure"
+    : heading.startsWith("Largest force") ? `Largest force ${p.value}${p.settled ? "" : ": not settled"}` : "Start stiffness";
+  return { title: title.length <= 60 ? title : "Largest force", lines: [`${heading}.`, ...more], note: said.note };
 }
 
 /** A pull's curve as a graph draws it (ADR-0172 amendment 22): the support's force against its move on the way up to the largest
@@ -253,7 +297,7 @@ export type PullStack = { region: string; walls: string[]; plies: PullStackPly[]
 
 /** Each region's laminate as the setup solved holds it, with each ply's failures on that region's walls. A region none of whose
  * plies failed is drawn too: that they did not fail is part of the answer. */
-export function pullStacks(result: PartResult, setup: PartSetup | null, units: ShownIn = null): PullStack[] {
+export function pullStacks(result: Followed, setup: Laminates | null, units: ShownIn = null): PullStack[] {
   const found = result.analysis === "progressive" ? result.progressive : undefined;
   if (!found || !setup) return [];
   return setup.regions.filter((r) => r.plies.length).map((r) => {

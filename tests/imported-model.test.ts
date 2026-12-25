@@ -1,7 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { importModel, MAX_MODEL_BYTES, MODEL_NAME_HEADER, MODEL_UNITS, readImportedModel, readPreview, StudioError } from "../lib/studio-api";
+import { importModel, MAX_MODEL_BYTES, MODEL_NAME_HEADER, MODEL_UNITS, readImportedModel, readImportedPull, readPreview, StudioError } from "../lib/studio-api";
+import { firstSolveNote, importedPullAnswer, progressiveWords, pullStacks, pullState } from "../lib/part-progressive";
+import { routeMessage } from "../lib/chat-route";
+import { scene } from "./assistant-questions/harness";
 import { bannedIn, bannedInAbaqusCard, importProblemWords, importText, importUnreadLines } from "../lib/studio-copy";
 import { resultsOnPage } from "../components/studio/use-imported-model";
 import formDefinition from "../lib/coupon-form-definition.json";
@@ -11,7 +14,7 @@ const fixture = (name: string) => JSON.parse(readFileSync(`tests/fixtures/studio
 const answer = (changes: Record<string, unknown> = {}) => ({ run_id: null, ...fixture("import"), solver: "kernel", warm: true, seconds: 0.4, timings: {},
   preview: fixture("preview"), fields: fixture("fields"), explanation: fixture("explanation"), ...changes });
 const refused = { run_id: "r2", state: "refused", name: "solid.inp", units: "mm-MPa", solver: "kernel", warm: true, seconds: 0.1, timings: {},
-  problem: { message: "line 15: this version does not read solid elements (C3D8R). It reads flat four-node shells (S4, S4R, S4R5)", line: 15,
+  problem: { message: "line 15: this version does not read solid elements (C3D8R). It reads flat four-node shells (S4, S4R, S4R5) and one layer of continuum shells (SC8R)", line: 15,
     unread: [{ what: "solid elements", keyword: "C3D8R", lines: [15] }] },
   reading: null, preview: null, fields: null, explanation: null };
 
@@ -77,7 +80,7 @@ test("the units offered for a model are the package's four", () => {
 });
 
 test("why a file was not read is said in the reader's words when they are fit to show, with its line", () => {
-  assert.equal(importProblemWords(refused), "Line 15: this version does not read solid elements (C3D8R). It reads flat four-node shells (S4, S4R, S4R5)");
+  assert.equal(importProblemWords(refused), "Line 15: this version does not read solid elements (C3D8R). It reads flat four-node shells (S4, S4R, S4R5) and one layer of continuum shells (SC8R)");
   // several kinds of thing that are not read: the count, and each on a line of its own with the keyword the file writes and where
   const several = [{ what: "second-order shell elements", keyword: "S8R", lines: [15] }, { what: "contact", keyword: "*Contact Pair", lines: [212, 230] },
     { what: "a tie between surfaces", keyword: "*Tie", lines: [190, 194, 198, 202, 206] }, { what: "the keyword *Thing", keyword: "*Thing", lines: [7] }];
@@ -115,4 +118,70 @@ test("while a model is open the stage and the assistant are its; closed, the cou
   assert.deepEqual([past.past, past.readOnly, past.live, past.imported, past.fields === model.fields, past.explanation?.sentences[0]], [true, true, false, false, true, "as it was solved"]);
   assert.equal(resultsOnPage(run, { open: true, model }, stored).imported, true); // a model being imported keeps the stage
   assert.equal(resultsOnPage(run, { open: false, model }, { ...stored, open: false }).past, false);
+});
+
+/** The API's answer for the made-up strip of fea/tests/fixtures/imported-pull, whose file states Hashin's strengths, fracture energies
+ * and a boundary moved at a velocity (ADR-0105 amendment 2); fea/tests/test_imported_pull.py keeps the fixture today's answer. */
+const pulled = (name: string) => JSON.parse(readFileSync(`tests/fixtures/studio-import-pull/${name}.json`, "utf8"));
+const followed = (changes: Record<string, unknown> = {}) => ({ run_id: null, ...pulled("import"), solver: "kernel", warm: true, seconds: 1.2, timings: {},
+  preview: pulled("preview"), fields: pulled("fields"), explanation: pulled("explanation"), pull: pulled("pull"), ...changes });
+
+test("a model followed to failure brings its pull: the largest force, the curve, the stages and each ply, in the solve's own numbers", () => {
+  const model = readImportedModel(followed());
+  assert.equal(model.state, "solved");
+  assert.deepEqual([model.reading?.procedure, model.reading?.materials[0].softens], ["explicit", true]);
+  assert.deepEqual(model.reading?.moves, [{ set: "Pulled", dof: 1, move: 3, amplitude: null, velocity: 2, over: 1.5 }]);
+  const pull = model.pull;
+  assert.ok(pull);
+  const words = progressiveWords(pull, pull.shown_in);
+  assert.ok(words?.pulled);
+  const found = pull.progressive.moved![0];
+  // every number said is one the solve wrote, to four figures
+  assert.equal(words.value, `${Number(found.largest_force_n!.toPrecision(4)).toLocaleString("en-US")} N`);
+  assert.equal(words.largest, "19,760 N at a move of 1.751 mm");
+  assert.equal(words.first, "10,390 N at a move of 0.8006 mm");
+  assert.equal(words.stiffness, "12,980 N/mm");
+  assert.equal(words.support, "Pulled");
+  assert.equal(words.settled, false); // the file's own mesh alone
+  assert.match(words.unsettled ?? "", /read on the file's own mesh alone, and not checked on finer ones/);
+  assert.equal(words.order, "matrix tension in the 90° plies, then matrix tension in the 45° plies, then matrix tension in the −45° plies, then fibre tension in the 0° plies");
+  assert.equal(words.curve.length, pull.progressive.moved![0].curve.length);
+  // one energy for each of Hashin's modes, as the file states them
+  assert.deepEqual(words.energies, ["Invented-Tape: fibre tension 120, fibre compression 90, matrix tension 1.5, matrix compression 2.5 kJ/m², from the file"]);
+  // the plies are the file's, bottom first, under its section's name
+  const stacks = pullStacks(pull, pull, pull.shown_in);
+  assert.equal(stacks.length, 1);
+  assert.deepEqual(stacks[0].plies.map((p) => p.angle), ["45", "0", "−45", "90", "90", "−45", "0", "45"]);
+  assert.equal(importText(pull.first_solve), pull.first_solve); // fit to show as written
+  assert.doesNotMatch(pull.progressive.says, /\bthe part\b/i); // spoken of as a model
+  // an answer with no pull, or one this page cannot draw, has none
+  assert.equal(readImportedModel(answer()).pull, null);
+  assert.equal(readImportedModel(followed({ pull: { progressive: {} } })).pull, null);
+  assert.equal(readImportedPull({ ...pulled("pull"), shown_in: { force: "lbf" } })?.shown_in, null);
+});
+
+test("on a model followed to failure the chat's questions of its failure are the pull's; every other is still the fields'", () => {
+  const state = (pull: { stiffness: boolean } | null) => ({ ...scene({ ask: "", kind: "value", style: "plain", page: "imported-pull", route: "pull" } as never, false).state, pull });
+  const on = state({ stiffness: true });
+  for (const ask of ["what is the peak load", "ultimate load?", "largest force it carries", "load-displacement curve", "when does it first fail", "which ply fails first",
+    "what order do the plies fail in", "how stiff is it", "start stiffness", "is the peak settled"]) assert.equal(routeMessage(ask, on).route, "pull", ask);
+  assert.equal(routeMessage("where is the stress highest", on).route, "value");
+  assert.equal(routeMessage("what is the peak stress", on).route, "value");
+  assert.equal(routeMessage("which ply fails first by tsai-wu", on).route, "failure"); // a criterion named is the fields' to answer
+  assert.equal(routeMessage("why does ply 4 fail first", on).route, "why");
+  assert.equal(routeMessage("change the width to 30", on).route, "read-only");
+  assert.equal(routeMessage("what is the bending stiffness", on).route === "pull", false);
+  // with no pull on the page nothing goes to one
+  for (const ask of ["what is the peak load", "which ply fails first", "how stiff is it"]) assert.notEqual(routeMessage(ask, state(null)).route, "pull", ask);
+  assert.equal(pullState(null), null);
+  assert.deepEqual(pullState(readImportedPull(pulled("pull"))), { stiffness: true });
+  // the answer's title fits a chat's heading, and the whole sentence follows where it was cut
+  const words = progressiveWords(readImportedPull(pulled("pull"))!, null)!;
+  for (const ask of ["what is the peak load", "what order do the plies fail in", "when does it first fail", "how stiff is it"]) {
+    const said = importedPullAnswer(words, ask);
+    assert.ok(said.title.length <= 60, said.title);
+    assert.doesNotMatch([said.title, ...said.lines].join(" "), /\bthe part\b/i);
+  }
+  assert.deepEqual(importedPullAnswer(words, "what is the peak load").lines[0], "Largest force on Pulled 19,760 N at a move of 1.751 mm, on this mesh: not settled.");
+  assert.match(firstSolveNote(words), /first solve, at the whole move stated with no ply failed.*largest force is 19,760 N at a move of 1.751 mm/);
 });
