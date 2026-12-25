@@ -801,7 +801,14 @@ def bolted_words(table: dict, entries: list[dict]) -> list[str]:
         elif name == "kind":
             parts["kind"] = ["a bolted patch over a hole" if patch else "a bolted joint"]
         elif name == "applied":
-            parts["applied"] = ([f"the load: {table['applied']['load']:.6g} {system['N'][1]} on the whole joint"] if table.get("applied") else ["no load"])
+            if key not in ("load", "force"):
+                parts.setdefault("applied", [])  # the width it acts on, or its half: said with the load itself
+            elif not table.get("applied"):
+                parts["applied"] = ["no load"]
+            else:
+                worked, half = f"{table['applied']['load']:.6g} {system['N'][1]} on the whole joint", any(bolted_path(e["path"])[2] == "on" and e["value"] == "half" for e in entries)
+                same = key == "load" and entry.get("unit") in (None, system["N"][1]) and not half
+                parts["applied"] = [f"the load: {worked}" if same else f"the load: {entry['value']} {entry.get('unit') or system['N'][1]}{' on half of it' if half else ''} ({worked})"]
         elif key == "count":
             parts["count"] = [f"{len(table['rows'])} {'row' if len(table['rows']) == 1 else 'rows'} of bolts{' on each side of the hole' if patch else ''}"]
         else:
@@ -810,7 +817,7 @@ def bolted_words(table: dict, entries: list[dict]) -> list[str]:
             label = {"pitch": "spacing across the load", "edge_distance": "distance to the plate's end", "side_distance": "distance to the plate's side", "half_thickness": "thickness, from its half",
                      "spacing": "spacing to the next row", "bolts": "bolts across", "concentration": "Kte", "hole_diameter": "hole diameter" if name == "bolt" else "diameter"}.get(key, key.replace("_", " "))
             parts.setdefault(title, []).append(f"{label} {said}")
-    return [", ".join(values) if title in ("units", "shear", "kind", "applied", "count") else f"{title}: {', '.join(values)}" for title, values in parts.items()]
+    return [", ".join(values) if title in ("units", "shear", "kind", "applied", "count") else f"{title}: {', '.join(values)}" for title, values in parts.items() if values]
 
 
 COMPARED = 12

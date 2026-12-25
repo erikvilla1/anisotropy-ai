@@ -1455,6 +1455,8 @@ Checks: `engine/tests/test_repair_solid.py`. The case of `engine/validation/repa
 
 ## 19. Bolted joint (`bolted.py`)
 
+<!-- also: bolted patch, fastener, rivet, end bolts carry more, bearing, net section, shear-out, edge distance, bypass load, stress concentration at a bolt hole, half-joint method, rows of bolts -->
+
 Two plates held by bolts in one or several rows, in tension, or a skin with a hole in it and the patch bolted over it (ADR-0236). The load $`N`$ per unit width comes in through the inner member and leaves through the outer one. In double shear there are two outer members, one on each face, so the bolt is cut on $`n = 2`$ planes; in single shear $`n = 1`$. A strip of width $`B`$ is worked: the joint's whole width with the $`m_r`$ bolts counted across it in row $`r`$, or one pitch with one bolt.
 
 **The bolts' loads.** Bolts in one row share its load equally. With several rows each bolt is a spring between the two members, and each member a bar between the rows. Row $`r`$ passes the share $`s_r`$ of the load, with slip $`s_r / (m_r K)`$ for a unit load. Between rows $`r`$ and $`r + 1`$, a distance $`L_r`$ apart, the inner member stretches by the force still in it and the outer by the force already passed to it, computed by `spring_loads`:
@@ -1462,6 +1464,8 @@ Two plates held by bolts in one or several rows, in tension, or a skin with a ho
 ```math
 \frac{s_r}{m_r K} - \frac{s_{r+1}}{m_{r+1} K} = \frac{1 - S_r}{k_{i,r}} - \frac{S_r}{k_{o,r}}, \qquad S_r = \sum_{j \le r} s_j, \qquad S_{last} = 1, \qquad k_{i,r} = \frac{E_i t_i B}{L_r}, \quad k_{o,r} = \frac{n E_o t_o B}{L_r}
 ```
+
+The end bolts carry the most because the plates stretch. Beside the first row one member still carries the whole load and stretches a lot, while the other has only begun to take it and hardly stretches, so the two slide past each other there and push that bolt further than the next one. The same happens at the last row with the members' parts exchanged. In the middle both members carry about half the load and stretch alike, so the middle bolts are pushed less. Stiffer plates stretch less and softer bolts give more, and either evens the load out. Each row added takes less off the end bolts than the one before, since the load still enters at the ends.
 
 A bolt's stiffness $`K`$ is stated, or found by Huth's formula, computed by `huth_stiffness`:
 
@@ -1471,7 +1475,7 @@ A bolt's stiffness $`K`$ is stated, or found by Huth's formula, computed by `hut
 
 with $`a = 2/3, b = 3.0`$ for bolted metal, $`a = 2/5, b = 2.2`$ for riveted metal and $`a = 2/3, b = 4.2`$ for bolted graphite/epoxy. In double shear $`t_i`$ is the middle plate's whole thickness and $`K`$ the whole bolt's. The half-joint method takes the same formula, $`n = 2`$ kept, on half the middle plate and one outer plate, and doubles it. It makes the bolts stiffer, so its end bolts carry more.
 
-**The checks.** With $`P_r = N B s_r / m_r`$ on a bolt of row $`r`$, $`D`$ the hole's diameter, $`w = B / m_r`$ the width for each bolt and $`f_r`$ the share of the load the member carries through its section at the row ($`1 - S_{r-1}`$ in the inner member, $`S_r`$ in the outer), the stresses are, with $`t`$ the member's thickness, both outer plates' together:
+**The checks.** A joint fails in one of four ways. In bearing the bolt crushes the plate at the hole's wall. Across the net section the plate parts between the holes, where the hole raises the stress at its edge. In shear-out the bolt tears a piece out of the plate's end, which an edge distance large enough prevents. Or the bolt itself is sheared. The bypass load is what a plate carries past a bolt to the next one. With $`P_r = N B s_r / m_r`$ on a bolt of row $`r`$, $`D`$ the hole's diameter, $`w = B / m_r`$ the width for each bolt and $`f_r`$ the share of the load the member carries through its section at the row ($`1 - S_{r-1}`$ in the inner member, $`S_r`$ in the outer), the stresses are, with $`t`$ the member's thickness, both outer plates' together:
 
 ```math
 \tau_{bolt} = \frac{P_r}{n \pi d^2 / 4}, \qquad \sigma_{br} = \frac{P_r}{d\,t}, \qquad \sigma_{net} = K_{te} \frac{N B f_r}{t (B - m_r D)}, \qquad \tau_{so} = \frac{P_r}{2 t\,(e - D/2)}

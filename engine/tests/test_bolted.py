@@ -289,6 +289,14 @@ def test_the_words_of_a_description_say_what_each_value_became():
         "the layout: spacing across the load 5 bolt diameters (1.25 in)", "the load: 900 lb/in on the whole joint"]
 
 
+def test_a_load_is_said_as_it_was_typed_beside_what_it_became():
+    said = lambda table, *entries: bolted_words(describe_bolted(table, list(entries)), list(entries))  # noqa: E731
+    assert said(four_rows(), stated("applied.force", 90, "kN"), stated("applied.width", 210, "mm")) == ["the load: 90 kN (428.571 N/mm on the whole joint)"]
+    assert said(four_rows(), stated("applied.load", 0.25, "kN/mm")) == ["the load: 0.25 kN/mm (250 N/mm on the whole joint)"]
+    assert said(four_rows(), stated("applied.load", 100, "N/mm"), stated("applied.on", "half")) == ["the load: 100 N/mm on half of it (200 N/mm on the whole joint)"]
+    assert said(four_rows(), stated("applied.load", 0)) == ["no load"]
+
+
 def test_values_of_one_input_are_compared():
     compared = compare_bolted(patch(), "rows.count", [1, 2, 3])
     assert [len(row["shares"]) for row in compared["rows"]] == [1, 2, 3]

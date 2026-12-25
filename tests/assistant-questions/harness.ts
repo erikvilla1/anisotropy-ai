@@ -903,7 +903,7 @@ export function modelRequests(question: Question): ModelRequest[] {
   const { route, routed } = talk(question, true);
   // the FEA assistant of a blank project sends a question to the theory pages' reader, with the kinds of work it can set up (ADR-0124);
   // the coupon chat sends one of meaning with no kind, since its work is set up (ADR-0121 amendment 5)
-  if (route === "general") return [{ reader: "questions", body: { question: question.ask, kinds: question.page === "start" ? [...ASKED_KINDS] : [] } }];
+  if (route === "general") return [{ reader: "questions", body: { question: question.ask, kinds: question.page === "start" ? [...ASKED_KINDS] : [], ...(question.page.startsWith("bolted") ? { about: "repair" } : {}) } }];
   if (route === "why") return s.facts ? [{ reader: "result-answers", body: { question: question.ask, facts: s.facts } }] : [];
   // a part and more typed in the start box is drafted first (ADR-0163)
   if (route === "draft") return [{ reader: "drafts", body: { ask: question.ask } }];

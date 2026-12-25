@@ -43,7 +43,8 @@ total force is applied.force, with applied.width where the sentence says the wid
 the load is on half of a symmetric joint; otherwise it is left out. A load the sentence asks for is not one it states.
 A stress concentration the sentence gives as a number is concentration of that member, or of all; one it gives as W/d + d/W is concentration.method width_only. A bolt stiffness
 it gives is bolt.stiffness. stiffness.method is half_joint only where the sentence asks for the half-joint method, or to go back from it whole_joint;
-stiffness.constants only where it names riveted plates or the kind of plates the constants are for.
+stiffness.constants only where it says that metal plates are riveted, or names the kind of plates the constants are for: rivets
+in plates of no stated material leave it out.
 A question of what one input should be among several values, or of how the result changes with it, is one compare step, and a value
 compared is not in the description. A design left open, with no values to choose between, is not planned: ask for the values to start from, in one question.
 Copy each number exactly as the sentence writes it, digit for digit, and its unit exactly as written beside it, or an empty string when it writes

@@ -7524,7 +7524,8 @@ def answer_general_question(asked: GeneralQuestionRequest, actor: Actor, request
     the question and the model's name when one wrote (ADR-0026)."""
     assistant = _assistant(request, actor)
     kinds = list(dict.fromkeys(asked.kinds))
-    found = [section for section, _ in find_theory(asked.question, limit=SECTIONS_SHOWN)]
+    of_page = find_theory(asked.question, among=repair_sections(), limit=SECTIONS_SHOWN) if asked.about == "repair" else []  # a bolted joint's own theory (ADR-0236)
+    found = [section for section, _ in of_page or find_theory(asked.question, limit=SECTIONS_SHOWN)]
     calls: list[ModelCall] = []
 
     def named(sections) -> list[TheorySource]:

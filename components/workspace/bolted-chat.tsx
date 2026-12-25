@@ -86,7 +86,7 @@ export function BoltedChat({ apiBaseUrl, onTitle }: { apiBaseUrl: string; onTitl
     const last = entries.at(-1);
     if (asksWhy(message) && last?.role !== "ask") {
       setDoing({ done: [], now: "Finding why" });
-      const prose = await explained(apiBaseUrl, message);
+      const prose = await explained(apiBaseUrl, message, "repair");
       setDoing(null);
       if (prose) { add({ role: "said", title: "", lines: [...prose.lines, ...(prose.from ? [prose.from] : [])] }); return; }
     }

@@ -1469,8 +1469,8 @@ export function readGeneralAnswer(payload: unknown): GeneralAnswer {
 }
 
 /** A question asked in FEA before anything is set up, answered from our theory pages (ADR-0124); `kinds` are those the page offers. */
-export async function answerGeneral(apiBase: string, question: string, kinds: string[], signal?: AbortSignal): Promise<GeneralAnswer> {
-  const payload = await call(`${base(apiBase)}/v1/workspace/questions`, { method: "POST", headers, body: JSON.stringify({ question, kinds }), signal }, "the answer");
+export async function answerGeneral(apiBase: string, question: string, kinds: string[], signal?: AbortSignal, about?: "repair"): Promise<GeneralAnswer> {
+  const payload = await call(`${base(apiBase)}/v1/workspace/questions`, { method: "POST", headers, body: JSON.stringify({ question, kinds, ...(about ? { about } : {}) }), signal }, "the answer");
   return readGeneralAnswer(payload);
 }
 
