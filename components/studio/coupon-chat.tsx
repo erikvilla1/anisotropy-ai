@@ -39,6 +39,7 @@ import { ASKING, askedOfResult, asksUnread, modelAsksResults, resultOnceSolved, 
 import { aboutAnswer, cadAnswerKind, cadAnswerPoints, checkTitle, unreadWords, type AboutTopic } from "@/lib/chat-about";
 import { modelFileAnswer } from "@/lib/model-file";
 import type { ModelProgram } from "@/lib/studio-api";
+import { firstSolveNote, importedPullAnswer, progressiveWords, pullState } from "@/lib/part-progressive";
 import { ModelFileButtons } from "./model-download";
 import { printed } from "@/lib/studio-colors";
 import { placeShown, type PlaceShown } from "@/lib/place-answer";
@@ -365,7 +366,8 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
     if (brought.state === "solved") {
       add({ role: "assistant", kind: "text", title: "Model imported",
         body: <p data-testid="chat-imported" data-state="solved">{brought.name}: {brought.reading?.elements} elements{brought.reading?.layup ? `, ${brought.reading.layup}` : ""}, solved as the file states it.
-          {" "}Ask about its results: “where is the stress highest?”, “why does it fail there?” or “show me the formula”.</p> });
+          {brought.pull ? " Its plies soften by the file’s fracture energies, so it was then followed to failure as its boundary moves." : ""}
+          {" "}Ask about its results: {brought.pull ? "“what is the largest force?”, “in what order do the plies fail?” or " : ""}“where is the stress highest?”{brought.pull ? "" : ", “why does it fail there?” or “show me the formula”"}.</p> });
     } else {
       add({ role: "assistant", kind: "text", tone: "problem", title: brought.state === "read" ? "Model read, not solved" : "File not read",
         body: <p data-testid="chat-imported" data-state={brought.state}>{brought.name}: {why}</p> });
@@ -657,11 +659,22 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
   }
 
   /** The reaction, the largest displacement or the modulus of the result (ADR-0099 amendment 4), as the result card prints it. */
+  /** Under a value read from the fields of an imported model followed to failure: that they are its first solve, with the pull's
+   * largest force beside it (ADR-0105 amendment 2). Null for every other result. */
+  function firstSolveOf(from: Fields | null): string | null {
+    const model = imported.model;
+    if (!from || !model?.pull || !sameResults(model.fields, from)) return null;
+    const words = progressiveWords(model.pull, model.pull.shown_in);
+    return words ? firstSolveNote(words) : null;
+  }
+
   function answerSummary(text: string, quantity: SummaryQuantity, from: Fields) {
     const said = summaryAnswer(from, quantity, printed);
+    const first = firstSolveOf(from);
     add({ role: "user", text }, { role: "assistant", kind: "text", title: said.title, body: (
       <div data-testid="chat-summary" data-quantity={quantity}>
         {said.lines.map((line, i) => <p key={line} className={i ? "chat-note" : undefined}>{line}</p>)}
+        {first ? <p className="chat-note" data-testid="chat-first-solve">{first}</p> : null}
       </div>
     ) });
   }
@@ -803,6 +816,21 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
 
   /** Who the assistant is, the setup's units, whether inches or a material of one's own are offered, which layup, what a coupon needs,
    * whether von Mises suits a ply (ADR-0121 amendment 2): fixed words, and nothing changes. Another unit system named comes with its switch. */
+  /** A question of an imported model followed to failure (ADR-0105 amendment 2): the largest force and the first ply failure, or the
+   * stiffness or the order asked for, in the pull's own numbers, with what stands against the largest force and what the law leaves out. */
+  function answerPull(text: string) {
+    const pull = imported.model?.pull ?? null;
+    const words = pull ? progressiveWords(pull, pull.shown_in) : null;
+    if (!pull || !words) return;
+    const said = importedPullAnswer(words, text);
+    add({ role: "user", text }, { role: "assistant", kind: "text", title: said.title, body: (
+      <div data-testid="chat-pull" data-settled={words.settled}>
+        {said.lines.map((line, i) => <p key={line} className={i ? "chat-note" : undefined}>{line}</p>)}
+        <p className="chat-note">{said.note}</p>
+      </div>
+    ) });
+  }
+
   function answerAbout(text: string, topic: AboutTopic) {
     const said = aboutAnswer(topic, text, { form: formRef.current, results: !!shown.fields, readOnly: shown.readOnly, inUse: valuesInUse(checked?.checklist ?? null) });
     const named = topic === "units-other" ? unitsNamed(text) : null;
@@ -978,7 +1006,7 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
     proposalAsked.current = null;
     // who answers is the page's fixed order (ADR-0121), in one place the question banks try (lib/chat-route.ts)
     const routed = routeMessage(text, {
-      form: formRef.current, readOnly: shown.readOnly, results: !!shown.fields, facts: !!factsOf(shown.explanation), api: !!apiBaseUrl,
+      form: formRef.current, readOnly: shown.readOnly, pull: pullState(shown.imported ? imported.model?.pull ?? null : null), results: !!shown.fields, facts: !!factsOf(shown.explanation), api: !!apiBaseUrl,
       modelReads: !!modelRef.current?.proposes, onPlate: onPlateNow, ready: checked?.state === "ready", about: about.current, thread: thread.current, sections: !!onSwitch,
       plates: allTests || plates, plate: plateRef.current, here: here().map((r) => r.name),
       step: current && current.role === "assistant" && current.kind === "ask" ? current.step : null,
@@ -992,6 +1020,7 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
       case "model-file": answerModelFile(text, routed.program); return;
       case "term": answerTerm(text, routed.term); return;
       case "about": answerAbout(text, routed.topic); return;
+      case "pull": answerPull(text); return;
       case "followed": answerFollowed(text, routed.ask); return;
       // a reply to the plan's question is planned again with the sentence it answers
       case "plan":
@@ -1754,6 +1783,7 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
         {glance.length ? <p className="chat-note" data-testid="chat-value-facts">{glance.join(" · ")}</p> : null}
         {centre ? <p className="chat-note" data-testid="chat-value-default">No element was named, so this is the gauge centre. Click an element, or ask “where is it highest?”, for another place.</p> : null}
         {caution ? <p className="chat-note" data-testid="chat-value-caution">{caution}</p> : null}
+        {firstSolveOf(from) ? <p className="chat-note" data-testid="chat-first-solve">{firstSolveOf(from)}</p> : null}
         <details className="chat-details"><summary>Details</summary>
           <p className="chat-note" data-testid="chat-values-note">Element {answer.label} at ({printed(answer.centroid[0])}, {printed(answer.centroid[1])} {lab.length}). {answer.note}</p>
         </details>
@@ -1860,6 +1890,7 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
         {decides ? <p className="chat-note" data-testid="chat-failure-decides">{decides}</p> : null}
         <p className="chat-note" data-testid="chat-failure-facts">{lines.facts.join(" · ")}{preview ? ` · ${previewNote(from)}` : ""}</p>
         {found.missing ? <p className="chat-note" data-testid="chat-failure-missing">{missingLine(found.missing)}</p> : null}
+        {firstSolveOf(from) ? <p className="chat-note" data-testid="chat-first-solve">{firstSolveOf(from)}</p> : null}
         <details className="chat-details" data-testid="chat-failure-details"><summary>Details</summary>
           <div className="studio-table-scroll">
             <table className="studio-table studio-table-compact" data-testid="chat-failure-table">
@@ -1923,6 +1954,7 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
         {glance.length ? <p className="chat-note" data-testid="chat-extreme-facts">{glance.join(" · ")}</p> : null}
         {extremesNote(answer) ? <p className="chat-note" data-testid={answer.atGrip ? "chat-extremes-grip" : "chat-extremes-held"}>{extremesNote(answer)}</p> : null}
         {extremeCaution ? <p className="chat-note" data-testid="chat-extremes-caution">{extremeCaution}</p> : null}
+        {firstSolveOf(from) ? <p className="chat-note" data-testid="chat-first-solve">{firstSolveOf(from)}</p> : null}
         <details className="chat-details" data-testid="chat-extremes-details"><summary>Details</summary>
           <div className="studio-table-scroll">
             {single ? (

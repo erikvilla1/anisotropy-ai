@@ -110,13 +110,17 @@ SETUP = {"type": "object", "description": (
     "vibration (then \"loads\": [] and no probes, paths or moving supports; it needs every ply's density), \"analysis\": "
     "\"buckling\" with \"modes\": 1 to 20 (4 when left out) only when the engineer asks whether or at what load the part "
     "buckles (the loads as for a static solve; shells only), \"analysis\": \"progressive\" only when the engineer asks "
-    "what load the part finally carries, its ultimate load, or how its plies fail one after another past the first (the loads as "
-    "for a static solve, at least one; shells only; every ply's strengths; no moving supports), \"fracture_energies\": "
+    "what load the part finally carries, its ultimate or peak load, its load against displacement to failure, or how its plies "
+    "fail one after another past the first (shells only; every ply's strengths; either the loads as for a static solve, at least "
+    "one, which are raised, or no load at all and a support with \"moves_mm\", which pulls or pushes the part by that support as "
+    "a test machine's grip does and needs \"law\": \"crack band\"; never loads and a moving support together), "
+    "\"fracture_energies\": "
     "[{\"material\", \"fibre_tension_kj_m2\", \"fibre_compression_kj_m2\", \"matrix_mode_one_kj_m2\", \"matrix_mode_two_kj_m2\"}] "
-    "with \"analysis\": \"progressive\" only when the engineer states a ply material's fracture energies, \"law\": \"crack band\" "
-    "with \"analysis\": \"progressive\" only when the engineer asks for plies softened by their fracture energies or an ultimate "
-    "load that does not hang on the element size (a library material with published energies takes those; it runs much longer "
-    "than the default ply discount), \"connections\": [{\"id\": \"J1\", \"is\": \"bonded\", \"walls\": "
+    "with \"analysis\": \"progressive\" only when the engineer states a ply material's fracture energies (1 kJ/m^2 is 1 N/mm and "
+    "1 lbf/in is 0.17513 kJ/m^2; where the check says none are known for a material, ask the engineer for its four), \"law\": "
+    "\"crack band\" with \"analysis\": \"progressive\" only when the engineer asks for plies softened by their fracture energies, "
+    "an ultimate load that does not hang on the element size, or a part pulled by a support that moves (a library material with "
+    "published energies takes those; it runs longer than the default ply discount), \"connections\": [{\"id\": \"J1\", \"is\": \"bonded\", \"walls\": "
     "[the wall bonded to, the wall bonded on it], \"name\": optional, \"adhesive\": optional {\"thickness_mm\", "
     "\"shear_modulus_mpa\", \"poisson_ratio\", \"name\", \"shear_strength_mpa\", \"peel_strength_mpa\"}}] only when the map draws two "
     "flat, parallel walls one over the other, each at its mid-surface half their layups' thicknesses apart (and the adhesive's "
@@ -197,7 +201,11 @@ TOOLS: tuple[PartTool, ...] = (
               "whether the ultimate load is settled and, if not, the element size it needs), else each failed ply is discounted where "
               "it failed (law \"ply discount\"): the factor on the loads at the first ply failure (Hashin's) and at the ultimate "
               "load, why it stopped, and each failure in order with its factor, wall, ply, angle, mode (fibre or matrix, tension or "
-              "compression) and place.",
+              "compression) and place; a part pulled by a support that moves (no load, \"raised\": \"moves\") answers instead, for "
+              "that support (\"moved\"), the force it puts on the part against its move from rest until the part has broken (the "
+              "curve, in N and mm), the stiffness the part starts at, the first ply failure, the largest force and the move it is at, "
+              "then the stages of failure in order, the first fibre failure, and whether the largest force settled on three meshes "
+              "(and if not, where the break begins): say the largest force and the first damage first, then the curve.",
         kind="starts_run", service="static_check", method="POST", route="/v1/part-solves",
         input=_input(part_id=PART, setup=SETUP),
         body={"file_base64": {"held": "file", "by": "part_id"}, "part_map": {"held": "map", "by": "part_id"}, "setup": {"from": "setup"}},
