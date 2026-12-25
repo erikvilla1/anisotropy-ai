@@ -1,6 +1,6 @@
 # ADR-0238: Several bonded joints are worked side by side, each a whole joint, and a stepped joint's equations are written out in numbers and in its own letters
 
-- Status: Proposed; one step takes every part its answer gives since amendment 1
+- Status: Proposed; one step takes every part its answer gives since amendment 1, and what is left out of another joint is as in the first since amendment 3
 - Date: 2026-12-25
 - Decided by: Founder, 2026-12-24 ("Start all four", on the brief that asks for the missing plots, ratios and part loads, the step matrix, and two joints compared in one message). How each is stated, worked and shown is the drafter's | Drafted by: Claude Code
 - Related: [ADR-0001](ADR-0001-deterministic-engine.md), [ADR-0003](ADR-0003-reject-invalid-input.md), [ADR-0130](ADR-0130-a-bonded-repairs-hand-calculation-is-the-stepped-lap-as-a-shear-lag-model-in-the-engine-the-patchs-force-at-every-step-boundary-the-adhesives-elastic-limit-and-the-long-overlap-strength-of-a-yielding-adhesive.md), [ADR-0184](ADR-0184-a-bonded-joint-is-an-analysis-of-its-own-worked-by-hand-on-the-stepped-laps-shear-lag-model-two-adherends-of-any-material-steps-of-their-own-and-each-adhesive-answered.md) (its amendments 32, 38 and 41 left these out), `engine/src/anisotropy_engine/joint_cases.py`, `engine/src/anisotropy_engine/joint_formula_steps.py`, `engine/src/anisotropy_engine/joint.py`, `engine/docs/theory.md` Section 16
@@ -96,3 +96,13 @@ A bond that breaks before an adherend: what the adherend would take:
 - **Millimetres are answered in N/mm** where neither the sentence nor the joint on the page names SI or a load per metre.
 
 **Evidence.** `api/tests/test_joint_planner.py`, with values made up for it. The plans of both checks, read again under these rules, stand on the first try.
+
+## Amendment 3, 2026-12-25 (what is left out of another joint is as in the first)
+
+**Context.** Asked for two laps, the first with two plates of 4 mm and the second with "an outer plate of 6 mm", the real model asked back what the second one's other plate was, whether it had a middle plate and which plate the load came in through. The instructions said that a case states only what differs. They did not say what the rest of it is.
+
+**Options.** (1) Ask, as it did: rejected, three questions about a joint the engineer has mostly described. (2) Take the rest from the joint described first and say so where the joints stand side by side (chosen). A wrong guess is seen there and put right in one sentence.
+
+**Decision.** The planner is told that whatever the sentence leaves out of another joint is as in the first, and is not asked about. The table of the joints says it too, naming the first joint. A value missing from the joint described first is asked for as before.
+
+**Evidence.** `tests/joint-cases.test.ts` for the words on the page. The question that showed it is in the joint bank and is asked of the real model again before this is merged.

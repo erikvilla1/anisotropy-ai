@@ -221,7 +221,8 @@ function summary(found: JointCasesFound, worked: JointCase[], { stress, force, l
     { head: `Expected to fail at, ${force}`, of: (c, k) => value(c.adhesives[k].expected_load) },
   ];
   const lines = found.adhesives.flatMap((_, k) => rows.map((r) => ({ head: several ? `${r.head}, ${glue(k)}` : r.head, cells: worked.map((c) => r.of(c, k)) })).filter((r, n) => r.cells.some((cell) => cell !== null) && !(k && (n === 0 || r.head.startsWith("Bond,")))));
-  const caption = "The joints side by side.", cell = (text: string | null) => text ?? "–";
+  const first = worked.find((c) => !c.differs.length), taken = first && worked.some((c) => c.differs.length) ? ` What is not stated of another one is as in ${caseSaid(first)}.` : "";
+  const caption = `The joints side by side.${taken}`, cell = (text: string | null) => text ?? "–";
   if (worked.length <= 3) return { caption, head: ["", ...worked.map(caseName)], rows: lines.map((r) => [r.head, ...r.cells.map(cell)]) };
   return { caption, head: ["Joint", ...lines.map((r) => r.head)], rows: worked.map((c, n) => [caseName(c), ...lines.map((r) => cell(r.cells[n]))]) };
 }

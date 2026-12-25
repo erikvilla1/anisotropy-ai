@@ -42,6 +42,10 @@ test("two joints are answered with the larger load first, how many times the oth
   const table = view.tables[0];
   assert.deepEqual(table.head.slice(1), ["Joint P", "Joint Q"]);
   assert.ok(table.rows.some((row) => row.includes(shown(p.elastic_limit_load!)) && row.includes(shown(q.elastic_limit_load!))));
+  // what the engineer left out of the second is said to be the first's, so a wrong guess is seen
+  assert.equal(table.caption, "The joints side by side. What is not stated of another one is as in Joint P.");
+  const own = changed(EACH.found, (found) => { found.cases[0].name = null; });
+  assert.equal(jointCasesView({ ask: EACH.ask, found: own }).tables[0].caption, "The joints side by side. What is not stated of another one is as in the joint as described.");
 });
 
 test("joints that come to the same are said to, and one that cannot be worked says why beside the ones that can", () => {
