@@ -1,0 +1,1076 @@
+{
+ "about": "The API's answer on a damaged plate asked for in inches (ADR-0237), 24 by 16 in with a 2 in hole of damage in its middle; written by scripts/make-part-page-fixtures.py --damage from a running API",
+ "map": {
+  "schema": "anisotropy.part-map.v1",
+  "name": null,
+  "bodies": [
+   {
+    "id": "B1",
+    "name": null,
+    "volume_mm3": null,
+    "area_mm2": 247741.44,
+    "centre_mm": [
+     304.8,
+     203.2,
+     0.0
+    ],
+    "box_mm": [
+     [
+      0.0,
+      0.0,
+      0.0
+     ],
+     [
+      609.6,
+      406.4,
+      0.0
+     ]
+    ],
+    "walls": [
+     "W1"
+    ],
+    "faces": 1,
+    "faces_not_read": [],
+    "is": "surfaces"
+   }
+  ],
+  "walls": [
+   {
+    "id": "W1",
+    "body": "B1",
+    "name": null,
+    "drawn_as": "mid-surface",
+    "thickness_mm": null,
+    "thickness_range_mm": null,
+    "constant_thickness": null,
+    "shape": {
+     "is": "flat"
+    },
+    "area_mm2": 247741.44,
+    "size_mm": [
+     609.6,
+     406.4
+    ],
+    "along": [
+     1.0,
+     0.0,
+     0.0
+    ],
+    "centre_mm": [
+     304.8,
+     203.2,
+     0.0
+    ],
+    "normal": [
+     0.0,
+     0.0,
+     1.0
+    ],
+    "side_a": {
+     "faces": [
+      1
+     ],
+     "is": "upward",
+     "along_normal": true
+    },
+    "side_b": {
+     "faces": [
+      1
+     ],
+     "along_normal": false
+    },
+    "edges": [
+     {
+      "id": "E1",
+      "curves": [
+       1
+      ],
+      "length_mm": 609.6,
+      "centre_mm": [
+       304.8,
+       0.0,
+       0.0
+      ],
+      "meets": []
+     },
+     {
+      "id": "E2",
+      "curves": [
+       2
+      ],
+      "length_mm": 406.4,
+      "centre_mm": [
+       609.6,
+       203.2,
+       0.0
+      ],
+      "meets": []
+     },
+     {
+      "id": "E3",
+      "curves": [
+       3
+      ],
+      "length_mm": 609.6,
+      "centre_mm": [
+       304.8,
+       406.4,
+       0.0
+      ],
+      "meets": []
+     },
+     {
+      "id": "E4",
+      "curves": [
+       4
+      ],
+      "length_mm": 406.4,
+      "centre_mm": [
+       0.0,
+       203.2,
+       0.0
+      ],
+      "meets": []
+     }
+    ],
+    "holes": [],
+    "loops": [
+     {
+      "is": "outline",
+      "pieces": [
+       {
+        "is": "line",
+        "edge": "E1",
+        "from_mm": [
+         0.0,
+         0.0,
+         0.0
+        ],
+        "to_mm": [
+         609.6,
+         0.0,
+         0.0
+        ]
+       },
+       {
+        "is": "line",
+        "edge": "E2",
+        "from_mm": [
+         609.6,
+         0.0,
+         0.0
+        ],
+        "to_mm": [
+         609.6,
+         406.4,
+         0.0
+        ]
+       },
+       {
+        "is": "line",
+        "edge": "E3",
+        "from_mm": [
+         609.6,
+         406.4,
+         0.0
+        ],
+        "to_mm": [
+         0.0,
+         406.4,
+         0.0
+        ]
+       },
+       {
+        "is": "line",
+        "edge": "E4",
+        "from_mm": [
+         0.0,
+         406.4,
+         0.0
+        ],
+        "to_mm": [
+         0.0,
+         0.0,
+         0.0
+        ]
+       }
+      ]
+     }
+    ],
+    "joins": [],
+    "role": {
+     "is": "panel",
+     "why": "one flat wall",
+     "name_agrees": null
+    }
+   }
+  ],
+  "wall_joins": [],
+  "body_joins": [],
+  "limits": {
+   "slender": 5.0,
+   "taper_degrees": 10.0,
+   "smooth_degrees": 1.0
+  },
+  "axes": [
+   {
+    "direction": [
+     1.0,
+     0.0,
+     0.0
+    ],
+    "size_mm": 609.6
+   },
+   {
+    "direction": [
+     0.0,
+     1.0,
+     0.0
+    ],
+    "size_mm": 406.4
+   },
+   {
+    "direction": [
+     0.0,
+     0.0,
+     1.0
+    ],
+    "size_mm": 0.0
+   }
+  ],
+  "kind": {
+   "is": "plate",
+   "says": "a flat panel 609.6 x 406.4 mm (a surface: its layup gives its thickness)",
+   "why": [
+    "one flat wall, joined to nothing"
+   ],
+   "open": [
+    "the material and layup of W1 (a surface carries none)"
+   ]
+  },
+  "file_unit": "millimetres",
+  "unit_checked": true,
+  "names_read": true
+ },
+ "setup": {
+  "schema": "anisotropy.part-setup.v1",
+  "regions": [
+   {
+    "id": "R1",
+    "walls": [
+     "W1"
+    ],
+    "zero_degrees": [
+     1,
+     0,
+     0
+    ],
+    "plies": [
+     {
+      "material": "im7-8552",
+      "angle_degrees": 45,
+      "thickness_mm": 0.18288
+     },
+     {
+      "material": "im7-8552",
+      "angle_degrees": -45,
+      "thickness_mm": 0.18288
+     },
+     {
+      "material": "im7-8552",
+      "angle_degrees": 0,
+      "thickness_mm": 0.18288
+     },
+     {
+      "material": "im7-8552",
+      "angle_degrees": 90,
+      "thickness_mm": 0.18288
+     },
+     {
+      "material": "im7-8552",
+      "angle_degrees": 45,
+      "thickness_mm": 0.18288
+     },
+     {
+      "material": "im7-8552",
+      "angle_degrees": -45,
+      "thickness_mm": 0.18288
+     },
+     {
+      "material": "im7-8552",
+      "angle_degrees": 0,
+      "thickness_mm": 0.18288
+     },
+     {
+      "material": "im7-8552",
+      "angle_degrees": 90,
+      "thickness_mm": 0.18288
+     },
+     {
+      "material": "im7-8552",
+      "angle_degrees": 90,
+      "thickness_mm": 0.18288
+     },
+     {
+      "material": "im7-8552",
+      "angle_degrees": 0,
+      "thickness_mm": 0.18288
+     },
+     {
+      "material": "im7-8552",
+      "angle_degrees": -45,
+      "thickness_mm": 0.18288
+     },
+     {
+      "material": "im7-8552",
+      "angle_degrees": 45,
+      "thickness_mm": 0.18288
+     },
+     {
+      "material": "im7-8552",
+      "angle_degrees": 90,
+      "thickness_mm": 0.18288
+     },
+     {
+      "material": "im7-8552",
+      "angle_degrees": 0,
+      "thickness_mm": 0.18288
+     },
+     {
+      "material": "im7-8552",
+      "angle_degrees": -45,
+      "thickness_mm": 0.18288
+     },
+     {
+      "material": "im7-8552",
+      "angle_degrees": 45,
+      "thickness_mm": 0.18288
+     }
+    ]
+   }
+  ],
+  "supports": [
+   {
+    "id": "S1",
+    "on": [
+     {
+      "wall": "W1",
+      "edge": "E4"
+     }
+    ],
+    "holds": "clamped"
+   },
+   {
+    "id": "S2",
+    "on": [
+     {
+      "wall": "W1",
+      "edge": "E1"
+     },
+     {
+      "wall": "W1",
+      "edge": "E3"
+     }
+    ],
+    "holds": "simply supported, free in plane"
+   }
+  ],
+  "loads": [
+   {
+    "id": "L1",
+    "is": "edge force",
+    "on": [
+     {
+      "wall": "W1",
+      "edge": "E2"
+     }
+    ],
+    "force_N": [
+     4.4482216152605,
+     0,
+     0
+    ]
+   }
+  ]
+ },
+ "asked": {
+  "damage": {
+   "wall": "W1",
+   "at_mm": [
+    304.8,
+    203.2,
+    0
+   ],
+   "diameter_mm": 50.8,
+   "depth": "through"
+  },
+  "repaired": true
+ },
+ "done": {
+  "job_id": "57173fe3-37e5-49a3-9633-30e1632de8cc",
+  "state": "done",
+  "started_at": "2026-12-25T02:47:41.175459+00:00",
+  "finished_at": "2026-12-25T02:48:03.988461+00:00",
+  "stage": null,
+  "stages_done": [
+   "check",
+   "mesh",
+   "undamaged",
+   "damaged",
+   "patch",
+   "repaired"
+  ],
+  "stages": [
+   "check",
+   "mesh",
+   "undamaged",
+   "damaged",
+   "patch",
+   "repaired"
+  ],
+  "message": "The damaged part is worked",
+  "run_id": null,
+  "result": {
+   "schema": "anisotropy.damaged-part.v1",
+   "state": "worked",
+   "damage": {
+    "wall": "W1",
+    "wall_name": null,
+    "region": "R1",
+    "at_mm": [
+     304.8,
+     203.2,
+     0.0
+    ],
+    "diameter_mm": 50.8,
+    "through": true,
+    "from": null,
+    "plies_lost": 16,
+    "plies": 16,
+    "depth_mm": 2.92608,
+    "wall_thickness_mm": 2.92608,
+    "nearest_line_mm": 203.2
+   },
+   "loads": [
+    {
+     "id": "L1",
+     "is": "edge force",
+     "force_N": [
+      4.44822,
+      0.0,
+      0.0
+     ]
+    }
+   ],
+   "at_damage": {
+    "running_N_per_mm": 0.0110909,
+    "sense": "tension",
+    "direction_degrees": 0.000127524,
+    "strain": 6.36373e-08
+   },
+   "states": [
+    {
+     "is": "undamaged",
+     "starts": {
+      "factor": 121362.0,
+      "is": "ply",
+      "wall": "W1",
+      "in": "wall W1, away from the damage",
+      "ply": 13,
+      "plies": 16,
+      "angle_degrees": 90.0,
+      "at_mm": [
+       48.943224,
+       357.752336,
+       -0.9144
+      ],
+      "in_patch": false,
+      "in_place": false,
+      "from_middle_mm": null,
+      "running_N_per_mm": 1346.01,
+      "strain": 0.00772312,
+      "loads": [
+       {
+        "id": "L1",
+        "is": "edge force",
+        "force_N": [
+         539843.0,
+         0.0,
+         0.0
+        ]
+       }
+      ]
+     },
+     "carries": {
+      "factor": 246850.0,
+      "is": "fibres",
+      "wall": "W1",
+      "in": "wall W1, away from the damage",
+      "ply": 14,
+      "plies": 16,
+      "angle_degrees": 0.0,
+      "at_mm": [
+       232.298045,
+       191.816939,
+       -1.09728
+      ],
+      "in_patch": false,
+      "in_place": false,
+      "from_middle_mm": null,
+      "compression": false,
+      "running_N_per_mm": 2737.8,
+      "strain": 0.0157089,
+      "loads": [
+       {
+        "id": "L1",
+        "is": "edge force",
+        "force_N": [
+         1098040.0,
+         0.0,
+         0.0
+        ]
+       }
+      ]
+     },
+     "elements": 2600,
+     "moves_out_of_plane_mm": 1.00124e-15,
+     "near_supports": {
+      "factor": 178337.0,
+      "is": "fibres",
+      "wall": "W1",
+      "in": "wall W1, away from the damage",
+      "ply": 14,
+      "plies": 16,
+      "angle_degrees": 0.0,
+      "at_mm": [
+       5.441514,
+       401.045324,
+       -1.09728
+      ],
+      "in_patch": false,
+      "in_place": false,
+      "from_middle_mm": null,
+      "running_N_per_mm": 1977.93,
+      "strain": 0.0113489,
+      "loads": [
+       {
+        "id": "L1",
+        "is": "edge force",
+        "force_N": [
+         793284.0,
+         0.0,
+         0.0
+        ]
+       }
+      ]
+     },
+     "of_undamaged": 1.0
+    },
+    {
+     "is": "damaged",
+     "starts": {
+      "factor": 40823.0,
+      "is": "ply",
+      "wall": "W1",
+      "in": "wall W1, 0.125 mm from the damage's edge",
+      "ply": 13,
+      "plies": 16,
+      "angle_degrees": 90.0,
+      "at_mm": [
+       303.555182,
+       177.861154,
+       -0.9144
+      ],
+      "in_patch": false,
+      "in_place": true,
+      "from_middle_mm": 25.525,
+      "running_N_per_mm": 452.765,
+      "strain": 0.00259786,
+      "loads": [
+       {
+        "id": "L1",
+        "is": "edge force",
+        "force_N": [
+         181590.0,
+         0.0,
+         0.0
+        ]
+       }
+      ]
+     },
+     "carries": {
+      "factor": 87297.8,
+      "is": "fibres",
+      "wall": "W1",
+      "in": "wall W1, 0.75 mm from the damage's edge",
+      "ply": 14,
+      "plies": 16,
+      "angle_degrees": 0.0,
+      "at_mm": [
+       303.518426,
+       177.11296,
+       -1.09728
+      ],
+      "in_patch": false,
+      "in_place": true,
+      "from_middle_mm": 26.15,
+      "compression": false,
+      "running_N_per_mm": 968.214,
+      "strain": 0.00555539,
+      "loads": [
+       {
+        "id": "L1",
+        "is": "edge force",
+        "force_N": [
+         388320.0,
+         0.0,
+         0.0
+        ]
+       }
+      ]
+     },
+     "elements": 3576,
+     "moves_out_of_plane_mm": 5.84441e-16,
+     "of_undamaged": 0.353647
+    },
+    {
+     "is": "repaired",
+     "starts": {
+      "factor": 54901.6,
+      "is": "ply",
+      "wall": "W1",
+      "in": "wall W1 under step 14",
+      "ply": 15,
+      "plies": 16,
+      "angle_degrees": -45.0,
+      "at_mm": [
+       269.34149,
+       192.443779,
+       -1.09728
+      ],
+      "in_patch": false,
+      "in_place": true,
+      "from_middle_mm": 37.2333,
+      "running_N_per_mm": 608.91,
+      "strain": 0.00349379,
+      "loads": [
+       {
+        "id": "L1",
+        "is": "edge force",
+        "force_N": [
+         244214.0,
+         0.0,
+         0.0
+        ]
+       }
+      ]
+     },
+     "carries": {
+      "factor": 168387.0,
+      "is": "fibres",
+      "wall": "patch",
+      "in": "the patch over step 9",
+      "ply": 7,
+      "plies": 16,
+      "angle_degrees": 0.0,
+      "at_mm": [
+       246.168068,
+       220.985802,
+       0.38288
+      ],
+      "in_patch": true,
+      "in_place": true,
+      "from_middle_mm": 61.5667,
+      "compression": false,
+      "running_N_per_mm": 1867.57,
+      "strain": 0.0107157,
+      "loads": [
+       {
+        "id": "L1",
+        "is": "edge force",
+        "force_N": [
+         749021.0,
+         0.0,
+         0.0
+        ]
+       }
+      ]
+     },
+     "elements": 8956,
+     "moves_out_of_plane_mm": 0.195835,
+     "adhesive": {
+      "factor": 71652.9,
+      "is": "adhesive",
+      "in": "the adhesive under step 3",
+      "at_mm": [
+       209.270856,
+       242.769467,
+       1.66304
+      ],
+      "from_middle_mm": 103.4,
+      "peak_shear_MPa": 0.00065473,
+      "peak_peel_MPa": 0.000229896,
+      "step": "step 3",
+      "by_step": [
+       {
+        "step": "step 1",
+        "used_percent": 0.000645836
+       },
+       {
+        "step": "step 2",
+        "used_percent": 0.00126404
+       },
+       {
+        "step": "step 3",
+        "used_percent": 0.00139562
+       },
+       {
+        "step": "step 4",
+        "used_percent": 0.000438156
+       },
+       {
+        "step": "step 5",
+        "used_percent": 0.000484623
+       },
+       {
+        "step": "step 6",
+        "used_percent": 0.00113946
+       },
+       {
+        "step": "step 7",
+        "used_percent": 0.00117427
+       },
+       {
+        "step": "step 8",
+        "used_percent": 0.000353939
+       },
+       {
+        "step": "step 9",
+        "used_percent": 0.00117392
+       },
+       {
+        "step": "step 10",
+        "used_percent": 0.00113821
+       },
+       {
+        "step": "step 11",
+        "used_percent": 0.000476204
+       },
+       {
+        "step": "step 12",
+        "used_percent": 0.000429789
+       },
+       {
+        "step": "step 13",
+        "used_percent": 0.00137849
+       },
+       {
+        "step": "step 14",
+        "used_percent": 0.00124387
+       },
+       {
+        "step": "step 15",
+        "used_percent": 0.000632531
+       }
+      ],
+      "running_N_per_mm": 794.698,
+      "strain": 0.0045598,
+      "loads": [
+       {
+        "id": "L1",
+        "is": "edge force",
+        "force_N": [
+         318728.0,
+         0.0,
+         0.0
+        ]
+       }
+      ]
+     },
+     "of_undamaged": 0.682142
+    }
+   ],
+   "criterion": "max_stress",
+   "held_by_matrix": false,
+   "point_distance_mm": 0.75,
+   "materials": [
+    {
+     "id": "im7-8552",
+     "name": "IM7 / 8552"
+    }
+   ],
+   "patch": {
+    "cut_from": "side_a",
+    "steps": 16,
+    "plies_per_step": 1,
+    "step_length_mm": 6.0,
+    "across_mm": 230.8,
+    "with_cover_mm": 230.8,
+    "plies": 16,
+    "depth_mm": 2.92608,
+    "adhesive": {
+     "name": "FM 300",
+     "shear_modulus_MPa": 792.897,
+     "shear_strength_MPa": 46.9133,
+     "source": "DOT/FAA/AR-02/97, Table 2, room temperature, dry",
+     "thickness_mm": 0.2,
+     "poisson": 0.35
+    },
+    "cover": null,
+    "each_step": [
+     {
+      "step": 1,
+      "outer_radius_mm": 115.4,
+      "from_mm": 0.0,
+      "to_mm": 0.18288,
+      "plies": [
+       {
+        "ply": 1,
+        "angle_degrees": 45.0,
+        "material": "im7-8552",
+        "thickness_mm": 0.18288
+       }
+      ]
+     },
+     {
+      "step": 2,
+      "outer_radius_mm": 109.4,
+      "from_mm": 0.18288,
+      "to_mm": 0.36576,
+      "plies": [
+       {
+        "ply": 2,
+        "angle_degrees": -45.0,
+        "material": "im7-8552",
+        "thickness_mm": 0.18288
+       }
+      ]
+     },
+     {
+      "step": 3,
+      "outer_radius_mm": 103.4,
+      "from_mm": 0.36576,
+      "to_mm": 0.54864,
+      "plies": [
+       {
+        "ply": 3,
+        "angle_degrees": 0.0,
+        "material": "im7-8552",
+        "thickness_mm": 0.18288
+       }
+      ]
+     },
+     {
+      "step": 4,
+      "outer_radius_mm": 97.4,
+      "from_mm": 0.54864,
+      "to_mm": 0.73152,
+      "plies": [
+       {
+        "ply": 4,
+        "angle_degrees": 90.0,
+        "material": "im7-8552",
+        "thickness_mm": 0.18288
+       }
+      ]
+     },
+     {
+      "step": 5,
+      "outer_radius_mm": 91.4,
+      "from_mm": 0.73152,
+      "to_mm": 0.9144,
+      "plies": [
+       {
+        "ply": 5,
+        "angle_degrees": 45.0,
+        "material": "im7-8552",
+        "thickness_mm": 0.18288
+       }
+      ]
+     },
+     {
+      "step": 6,
+      "outer_radius_mm": 85.4,
+      "from_mm": 0.9144,
+      "to_mm": 1.09728,
+      "plies": [
+       {
+        "ply": 6,
+        "angle_degrees": -45.0,
+        "material": "im7-8552",
+        "thickness_mm": 0.18288
+       }
+      ]
+     },
+     {
+      "step": 7,
+      "outer_radius_mm": 79.4,
+      "from_mm": 1.09728,
+      "to_mm": 1.28016,
+      "plies": [
+       {
+        "ply": 7,
+        "angle_degrees": 0.0,
+        "material": "im7-8552",
+        "thickness_mm": 0.18288
+       }
+      ]
+     },
+     {
+      "step": 8,
+      "outer_radius_mm": 73.4,
+      "from_mm": 1.28016,
+      "to_mm": 1.46304,
+      "plies": [
+       {
+        "ply": 8,
+        "angle_degrees": 90.0,
+        "material": "im7-8552",
+        "thickness_mm": 0.18288
+       }
+      ]
+     },
+     {
+      "step": 9,
+      "outer_radius_mm": 67.4,
+      "from_mm": 1.46304,
+      "to_mm": 1.64592,
+      "plies": [
+       {
+        "ply": 9,
+        "angle_degrees": 90.0,
+        "material": "im7-8552",
+        "thickness_mm": 0.18288
+       }
+      ]
+     },
+     {
+      "step": 10,
+      "outer_radius_mm": 61.4,
+      "from_mm": 1.64592,
+      "to_mm": 1.8288,
+      "plies": [
+       {
+        "ply": 10,
+        "angle_degrees": 0.0,
+        "material": "im7-8552",
+        "thickness_mm": 0.18288
+       }
+      ]
+     },
+     {
+      "step": 11,
+      "outer_radius_mm": 55.4,
+      "from_mm": 1.8288,
+      "to_mm": 2.01168,
+      "plies": [
+       {
+        "ply": 11,
+        "angle_degrees": -45.0,
+        "material": "im7-8552",
+        "thickness_mm": 0.18288
+       }
+      ]
+     },
+     {
+      "step": 12,
+      "outer_radius_mm": 49.4,
+      "from_mm": 2.01168,
+      "to_mm": 2.19456,
+      "plies": [
+       {
+        "ply": 12,
+        "angle_degrees": 45.0,
+        "material": "im7-8552",
+        "thickness_mm": 0.18288
+       }
+      ]
+     },
+     {
+      "step": 13,
+      "outer_radius_mm": 43.4,
+      "from_mm": 2.19456,
+      "to_mm": 2.37744,
+      "plies": [
+       {
+        "ply": 13,
+        "angle_degrees": 90.0,
+        "material": "im7-8552",
+        "thickness_mm": 0.18288
+       }
+      ]
+     },
+     {
+      "step": 14,
+      "outer_radius_mm": 37.4,
+      "from_mm": 2.37744,
+      "to_mm": 2.56032,
+      "plies": [
+       {
+        "ply": 14,
+        "angle_degrees": 0.0,
+        "material": "im7-8552",
+        "thickness_mm": 0.18288
+       }
+      ]
+     },
+     {
+      "step": 15,
+      "outer_radius_mm": 31.4,
+      "from_mm": 2.56032,
+      "to_mm": 2.7432,
+      "plies": [
+       {
+        "ply": 15,
+        "angle_degrees": -45.0,
+        "material": "im7-8552",
+        "thickness_mm": 0.18288
+       }
+      ]
+     },
+     {
+      "step": 16,
+      "outer_radius_mm": 25.4,
+      "from_mm": 2.7432,
+      "to_mm": 2.92608,
+      "plies": [
+       {
+        "ply": 16,
+        "angle_degrees": 45.0,
+        "material": "im7-8552",
+        "thickness_mm": 0.18288
+       }
+      ]
+     }
+    ],
+    "suggested": {
+     "adhesive": "FM 300 film, the strongest in shear of the films held here, its values from DOT/FAA/AR-02/97, Table 2, room temperature, dry",
+     "bondline": "a film's usual bond line, 0.2 mm",
+     "cut_from": "the damage goes through the wall, so either side will do: say which side can be reached",
+     "steps": "one ply to a step, which puts the least load on each ledge",
+     "step_length": "the shortest that gives 95 % of what a longer step's adhesive carries by hand (1273 of 1294 N/mm at 10 mm)"
+    },
+    "taper": 30.7579,
+    "hand": {
+     "elastic_limit_N_per_mm": 1273.04,
+     "factor": 114782.0
+    }
+   },
+   "basis": [
+    "The damaged plies carry nothing: the damage is a round hole through the wall.",
+    "Each load is a factor on every load of the setup, read away from the supports and the loaded edges, where the stress belongs to how they are drawn.",
+    "What a state carries is the load its first fibres break at. Beside a hole the fibres are read 0.75 mm from its edge, a distance measured on one carbon and epoxy laminate (NASA, NTRS 20070035071): an assumption you can change.",
+    "The patch is solved round, in the part, under the part's own loads. The adhesive is elastic up to its shear strength."
+   ],
+   "not_worked": [
+    "Fatigue, moisture and temperature.",
+    "Plies parting from each other round the damage, and how the damage grows before the part fails.",
+    "How the damage was found: the size and depth are the ones stated.",
+    "What the adhesive takes past its elastic limit, and so the load the bond lets go at.",
+    "How well the cut and the bond are made."
+   ],
+   "seconds": 21.9
+  },
+  "problem": null
+ }
+}

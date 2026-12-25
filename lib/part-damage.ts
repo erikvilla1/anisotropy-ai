@@ -201,6 +201,7 @@ export function loadShown(limit: DamagedLimit, words: DamageSaid): Shown {
   if (words.reference) {
     // a load nobody gave a unit for is found in newtons: written as every other force, in pounds first for a sentence in inches
     if (words.reference.unit === "N" && !words.reference.per_length) return forceShown(limit.factor * words.reference.value, words.inches);
+    if (words.reference.unit === "lbf" && !words.reference.per_length) return forceShown(limit.factor * words.reference.value * LBF, true);
     const text = bucklingLoadWords(limit.factor, words.reference), cut = text.indexOf(" (");
     return cut < 0 ? { value: text, beside: null } : { value: text.slice(0, cut), beside: text.slice(cut + 2, -1) };
   }

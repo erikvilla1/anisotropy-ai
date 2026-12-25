@@ -23,7 +23,7 @@ from sqlalchemy.exc import IntegrityError
 import datetime as dt
 
 from anisotropy_api import access, part_services
-from anisotropy_api.coupon_jobs import PART_DESIGN, PART_REPAIR, PART_SOLVE, Job
+from anisotropy_api.coupon_jobs import PART_DAMAGE, PART_DESIGN, PART_REPAIR, PART_SOLVE, Job
 from anisotropy_api import part_planner as pp
 from anisotropy_api.assistant import TemplateAssistant
 from anisotropy_api.live import LiveSolver
@@ -472,6 +472,41 @@ def test_a_repair_on_the_wing_as_the_page_holds_it_is_checked_at_approval_and_re
     app.state.coupon_jobs.jobs[uuid.UUID(job)].state = "done"
     finished = client.post(f"{PART_PLANS}/{plan_id}/steps/2", json={"state": "done", "job": job})
     assert finished.status_code == 200 and (finished.json()["state"], finished.json()["job"]) == ("done", job)
+
+
+DAMAGE_ASK = ("This panel is IM7/8552 [45/-45/0/90]2s, clamped at x = 0 and pulled at the other end. An impact damaged it 24 mm across and 4 plies "
+              "deep from side A at x = 100 mm, y = 40 mm. How much load can it still carry, and what step patch would you suggest?")
+DAMAGE_STEPS = (step("layup", "This panel is IM7/8552 [45/-45/0/90]2s", walls=["all"], material="im7-8552", layup="[45/-45/0/90]2s"),
+                step("hold", "clamped at x = 0", edges=["end-x-low"], holds="clamped"),
+                step("force", "pulled at the other end", edges=["end-x-high"], direction="+x", unit="N"),
+                step("damage", "An impact damaged it 24 mm across and 4 plies deep from side A at x = 100 mm, y = 40 mm", walls=["W1"],
+                     quantities=[{"what": "damage", "text": "24 mm across"}, {"what": "at", "text": "x = 100 mm, y = 40 mm"},
+                                 {"what": "depth", "text": "4 plies deep from side A"}]))
+
+
+@needs_test_database
+def test_a_panel_set_up_damaged_and_asked_what_it_carries_is_the_pages_damage_contract(parts_api, monkeypatch):
+    """The page's tests of a damaged part run on these two answers of the server, the plan and its approval (ADR-0237), and
+    `scripts/make-part-page-fixtures.py --damage` solves what the approval left."""
+    scripted(monkeypatch, plan(*DAMAGE_STEPS, service="repair"))
+    client = parts_api.client
+    body = asked(client, DAMAGE_ASK, "skin-panel-surface").json()
+    assert body["state"] == "proposed", (body.get("reason"), body.get("question"))
+    kept = contract("part-plan-damage.json", body)
+    has_keys(body, kept)
+    assert [(s["role"], s["tool"]) for s in body["steps"]] == [("Setup", "layup"), ("Setup", "hold"), ("Setup", "force"), ("Solver", "check"),
+                                                              ("Solver", "damage")]
+    asking = {"damage": {"wall": "W1", "at_mm": [100.0, 40.0, 0.0], "diameter_mm": 24.0, "depth": {"plies": 4, "from": "side_a"}}, "repaired": True}
+    assert body["steps"][4]["damage"] == asking and [s["n"] for s in body["steps"] if "damage" in s] == [5]
+    done = contract("part-approve-damage.json", approve(client, body, "skin-panel-surface").json())
+    assert [s["state"] for s in done["plan"]["steps"]] == ["done", "done", "done", "done", "planned"] and done["plan"]["state"] == "running"
+    assert done["check"]["state"] == "ready" and done["plan"]["steps"][4]["damage"] == asking
+    plan_id = body["id"]
+    assert client.post(f"{PART_PLANS}/{plan_id}/steps/5", json={"state": "done", "job": repair_job()}).status_code == 404, "a repair's job is not its job"
+    named = client.post(f"{PART_PLANS}/{plan_id}/steps/5", json={"state": "done"})
+    assert named.status_code == 422 and "names the part-damage job" in named.json()["detail"], named.json()
+    finished = client.post(f"{PART_PLANS}/{plan_id}/steps/5", json={"state": "done", "job": solve_job("done", kind=PART_DAMAGE)})
+    assert finished.status_code == 200 and finished.json()["state"] == "done"
 
 
 @needs_test_database

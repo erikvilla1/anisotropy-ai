@@ -350,6 +350,7 @@ def test_each_states_field_says_what_its_answer_does(worked):
     patch = states["repaired"].site.patch
     glue = read_array(field["adhesive_used"]["percent"])
     assert np.isfinite(glue[patch]).all() and np.isnan(glue[~patch]).all()
+    assert field["adhesive_used"]["largest_percent"] == pytest.approx(100 / row(answer, "repaired")["adhesive"]["factor"], rel=1e-4), "the most drawn is the answer's limit"
     assert set(field["mesh"]["walls"]) == {"W1", "patch"}
 
 

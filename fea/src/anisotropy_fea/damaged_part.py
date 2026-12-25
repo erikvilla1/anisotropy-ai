@@ -602,7 +602,7 @@ class State:
     buckles: float | None  # the buckling factor, where the walls buckle before the fibres break
     moves_m: float = 0.0  # how far the damaged wall leaves its own plane at the load the state carries
     pushed_across: bool = False  # whether the loads push the damaged wall across its plane, not only along it
-    glue_used: np.ndarray | None = None  # each element of the patch, percent of the adhesive's shear strength under it; NaN elsewhere
+    glue_used: np.ndarray | None = None  # each element of the patch, the most the adhesive under it uses, percent of its shear strength; NaN elsewhere
 
 
 @dataclass(frozen=True)
@@ -951,11 +951,13 @@ def _limits(solution, ours, reading: PartModel, site: SiteMesh, stated: Setup, r
                 "step": rings[ring].name,
                 "by_step": [{"step": rings[i].name, "used_percent": _round(100 * float(shear[s.start - offset: s.stop - offset].max()) / strength)}
                             for i, s in sorted(site.glue_of.items(), reverse=True)]}
-        on_node = np.zeros(model.mesh.nodes.shape[0])
-        np.maximum.at(on_node, [g.node for g in mine], shear)
+        # Under each element of the patch, the most its own step's adhesive carries at its nodes, so the largest drawn is the answer's.
         glue_used = np.full(count, np.nan)
-        bonded = np.isin(site.ring_of, list(site.glue_of)) & site.patch
-        glue_used[bonded] = 100.0 * on_node[model.mesh.elements[bonded][:, :4]].mean(axis=1) / strength
+        for i, s in site.glue_of.items():
+            on_node = np.zeros(model.mesh.nodes.shape[0])
+            np.maximum.at(on_node, [g.node for g in mine[s.start - offset: s.stop - offset]], shear[s.start - offset: s.stop - offset])
+            over = (site.ring_of == i) & site.patch
+            glue_used[over] = 100.0 * on_node[model.mesh.elements[over]].max(axis=1) / strength
         if starts["factor"] is None or glue["factor"] < starts["factor"]:
             starts = {**glue}
     return {"starts": starts, "carries": carries, "glue": glue, "near": near_out, "lowest": _lowest(read, count, ours, setup, site, damage, patch),
@@ -1313,7 +1315,7 @@ def state_field(state: State, part_map: dict, criterion: str, factor: float = 1.
     `anisotropy.part-field.v1`), at `factor` times the setup's loads: each element's strength used, its ply and angle, and the
     displacement; its `shows` names the state and the factor. The values go with the load: the solve is linear, its walls' pull being
     that of the load the state carries. The patch's elements lie on the patch's own surface and carry the wall `patch`; `adhesive_used`
-    gives, on them, the adhesive's shear under each as a share of its strength (percent), and where it is largest."""
+    gives, on them, the most the adhesive under each uses of its shear strength (percent), and where that is largest."""
     from .part_field import SCHEMA as FIELD_SCHEMA
     from .part_field import array
 
