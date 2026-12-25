@@ -418,7 +418,8 @@ class Attempt:
         finally:
             LOCAL.sink = None
         self.record["built"] = {"map": None if self.part is None else self.part["map"], "setup": self.solved or self.setup,
-                                "part": None if self.part is None else self.part.get("description"), "solve": self.solve_asked}
+                                "part": None if self.part is None else self.part.get("description"), "solve": self.solve_asked,
+                                "marks_points": not (self.record.get("card") or {}).get("confirmed")}  # a plate's page reads its stored result
         return self.record
 
     def _converse(self) -> None:
@@ -617,6 +618,8 @@ class Attempt:
         worked = list(((ran["fields"] or {}).get("summary") or {}).get("fpf") or {})
         wanted = self.problem["key"].get("setup", {}).get("criterion") or "max_stress"
         self.setup = {**plate["setup"], "criterion": wanted if wanted in worked or not worked else worked[0]}
+        if self.setup["criterion"] == "tsai_wu" and plate["values"].get("f12_star") is not None:  # a part states it beside the criterion
+            self.setup["f12_star"] = float(plate["values"]["f12_star"])
         if ran["state"] != "done":
             self.record["job"] = {"job_id": "", "state": ran["state"], "message": ran["message"], "problem": ran["message"], "result": None}
             raise Ended(f"the plate's run ended {ran['state']}: {ran['message']}")
