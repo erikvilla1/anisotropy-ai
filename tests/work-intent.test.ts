@@ -270,3 +270,33 @@ test("a patch bonded onto a part and asked to be designed from its rules opens t
     "An external patch is bonded over a 40 mm hole in a 3 mm skin, adhesive shear strength 35 MPa. Does it reach the design load of 200 N/mm?"];
   for (const text of inPlace) assert.deepEqual(routeStart(text), { route: "set-up", kind: "repair" }, text);
 });
+
+test("a bond or a pinned hole told only by its values opens its page, whatever it is called (ADR-0184 amendment 43)", () => {
+  const joints = ["Two aluminium sheets, both 1.8 mm thick, 72 GPa, are glued face to face over 22 mm. The epoxy has G = 1 GPa and is 0.18 mm thick. What is the highest shear stress at 110 N/mm?",
+    "A tongue of titanium, 3 mm and 114 GPa, is stuck between two carbon cheeks of 2 mm and 60 GPa. Engagement 40 mm, resin line 0.2 mm, G 0.9 GPa. How hard is the resin sheared at 500 N/mm?",
+    "Longitudinal seam of a pressurised tube: wall 1.5 mm, 70 GPa, 45 mm of overlap, 0.2 mm adhesive with 800 MPa shear modulus. What is the peak shear at 60 N/mm?",
+    "A crack through a 2.2 mm skin, 70 GPa, is covered by a 1.4 mm carbon patch, 120 GPa, bonded 50 mm past it each way. Adhesive 0.2 mm, G = 850 MPa, 32 MPa in shear. What skin load makes the adhesive yield?",
+    "A tube repair is treated as a flat lap: wall and sleeve are 2.5 mm, 26 GPa, the sleeve laps 90 mm past the break each way. The paste is 0.4 mm thick, G = 0.9 GPa. What is its largest shear stress at 12 MPa in the wall?",
+    "A strip of thickness tr and modulus Er is glued to a plate of thickness tp and modulus Ep. With an adhesive of thickness ta and shear modulus Ga, derive the equation for the load in the strip."];
+  for (const text of joints) assert.deepEqual(routeStart(text), { route: "set-up", kind: "joint" }, text);
+  const bolted = ["A 9 mm pin passes 14 kN into a 6 mm thick, 45 mm wide lug. What is the bearing stress on the hole and the stress across the net section?",
+    "Hang 40 kN off an 8 mm steel tab held between two 5 mm cheeks. The bolts are 8 mm, 380 MPa in shear, and the steel bears 330 MPa. How many bolts are needed?",
+    "Six M8 screws attach a strap 60 mm wide and 5 mm thick to a plate; 40 kN in total and all screws loaded alike. Shear stress per screw?"];
+  for (const text of bolted) assert.deepEqual(routeStart(text), { route: "set-up", kind: "bolted" }, text);
+  // not a bond to work: a sandwich, a coupon's bonded tabs, a flush repair, and a question about adhesives
+  const others = ["A sandwich panel with a 10 mm foam core and 1 mm glass skins, 25 GPa, film adhesive 0.1 mm, core shear modulus 30 MPa. How far does it bend?",
+    "A coupon 25 mm wide and 2 mm thick, 60 GPa, with glass tabs bonded on, adhesive shear strength 30 MPa, is pulled to 8 kN",
+    "A flush repair of a 3 mm skin with a 40 mm hole, 20:1, adhesive 0.15 mm thick, G = 800 MPa, 30 MPa in shear. What load does it take?",
+    "What is the shear modulus of an epoxy adhesive?"];
+  for (const text of others) assert.notDeepEqual(routeStart(text), { route: "set-up", kind: "joint" }, text);
+  assert.deepEqual(routeStart("Pull a [0]8 strip, 0.2 mm a ply, 15 mm wide and 130 mm between the grips, with 4 kN. How far does it stretch?"), { route: "set-up", kind: "coupon" });
+});
+
+test("a strip told by its layup and its pull opens the coupon test, and one held as a part is held does not (ADR-0124 amendment 6)", () => {
+  for (const text of ["A 30 mm wide laminate, [45/0/-45/90]s of 0.13 mm plies, has a 5 mm hole in the middle and is pulled with 8 kN. How high does the stress get beside the hole?",
+    "What tension modulus should I expect from a [0/90]2s carbon strip? E1 = 130 GPa, E2 = 9 GPa, G12 = 5 GPa, nu12 = 0.3",
+    "At what load does the first ply crack in a [0/90/90/0] strip 20 mm wide, 0.125 mm plies?"]) assert.deepEqual(routeStart(text), { route: "set-up", kind: "coupon" }, text);
+  for (const text of ["A cantilevered strip, [0/90]s, 0.2 mm plies, sticks out 50 mm with 3 N at its tip",
+    "A 200 x 100 mm plate, [0/90]s, is pulled along one edge with 50 N/mm", "Lay [0/90]2s on every wall, clamp the end at x = 0 and pull the other with 2 kN",
+    "What does a [0/90]s layup look like?"]) assert.notDeepEqual(routeStart(text), { route: "set-up", kind: "coupon" }, text);
+});

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { besideOf, cardMethod, cardWords, checkNeeds, formSaid, jointFigures, jointWorked, jointWorking, peaksAtEnd, stillWorked, valueRows } from "../lib/joint-card";
+import { besideOf, cardMethod, cardWords, cardAnswers, workedOut, checkNeeds, formSaid, jointFigures, jointWorked, jointWorking, peaksAtEnd, stillWorked, valueRows } from "../lib/joint-card";
 import { jointAnswer } from "../lib/joint-chat";
 import { EMPTY_JOINT, jointEmpty, jointSent, type JointAnswer, type JointCheck, type JointTable } from "../lib/joint";
 import { shown } from "../lib/repair";
@@ -119,4 +119,13 @@ test("a doubler on a skin that is not cut is answered with what its bond passes,
   assert.equal(work.rows[0][1], "0.1");
   assert.ok(valueRows(one.joint).some((row) => row.is === "The part that runs on under the doubler" && row.value === "skin"));
   assert.ok(valueRows(one.joint).some((row) => row.is === "Doubler: length" && row.value === "3 in"));
+});
+
+test("a card says a line once over all its answers, and the sizes worked out of the message", () => {
+  const report = LAP.report, twice = cardAnswers([jointAnswer("peak", report, "what is the peak?"), jointAnswer("limit", report, "what is the margin of safety?"), jointAnswer("limit", report, "and the limit?")], report);
+  const lines = twice.flatMap((a) => [...(a.second ? [a.second] : []), ...a.rest]);
+  assert.equal(new Set(lines).size, lines.length);
+  assert.ok(lines.some((l) => /^The margin of safety against the elastic limit is -?[\d.]+\.$/.test(l)));
+  assert.deepEqual(workedOut(["State the joint: 30 mm long. Worked out from your message: 2 × 15 mm = 30 mm; 3 × 1 mm = 3 mm", "no working"]), ["From your message: 2 × 15 mm = 30 mm; 3 × 1 mm = 3 mm."]);
+  assert.deepEqual(workedOut(["State the joint: 30 mm long"]), []);
 });

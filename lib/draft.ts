@@ -6,7 +6,7 @@
  * the day's planned requests, the start box opens the work as before (ADR-0124). Pure: `tests/draft.test.ts` runs it in Node. */
 
 import type { Plan } from "./studio-api";
-import { asksToStart, readIntent, readBolted, readJoint, readRepair, sectionOf, statesValues, type WorkTarget } from "./work-intent";
+import { asksToStart, readIntent, readBolted, readJoint, readRepair, sectionOf, statesValues, type WorkTarget, pulledStrip } from "./work-intent";
 
 /** The templates a draft starts from, as the API names them, and the CAD page each is made on. */
 export const DRAFT_TEMPLATES = ["coupon", "plate", "wing", "repair", "repair_on_top"] as const;
@@ -100,7 +100,8 @@ export function draftPart(text: string, plates: boolean): DraftPage | null {
   if (readRepair(said) === "start" || REPAIR_WORDS.test(said)) return "repair"; // "a patch bonded on top over a hole" too, which FEA does not read as a repair yet
   const intent = readIntent(said);
   if (intent?.target === "wing") return "wing";
-  if (intent?.target === "coupon") return OTHER_TEST.test(said) ? null : "coupon";
+  // a strip told by its layup and its pull is a test to solve on the coupon's page, not a shape to draw (ADR-0124 amendment 6)
+  if (intent?.target === "coupon") return OTHER_TEST.test(said) || (pulledStrip(said) && !/\bcoupons?\b/i.test(said)) ? null : "coupon";
   if (plates && isFeaPlate(said)) return "coupon";
   return null;
 }

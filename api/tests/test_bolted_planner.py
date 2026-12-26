@@ -13,6 +13,7 @@ from sqlalchemy import text
 from anisotropy_engine.bolted import Bolted, bolted_report
 from anisotropy_api import access
 from anisotropy_api import bolted_planner as bp
+from anisotropy_api import planner, planner_kinds
 from anisotropy_api.main import BOLTED_PLANS, RUN_ID_HEADER
 from anisotropy_api.planner import decimal_points
 from anisotropy_api.records import STALE_JOINT
@@ -56,6 +57,15 @@ ROWS = [said("shear", "double"), said("members.outer.name", "titanium straps"), 
         said("applied.load", "3000", "lb/in")]
 ROWS_PLAN = plan(step("describe", "Two titanium straps 0.15 in thick clamp a titanium plate 0.3 in thick with four rows of 0.3125 in steel bolts", ROWS, True),
                  step("answer", "How do the bolts share it?", question="How do the bolts share the load?", asks="bolts"))
+
+# one plate alone, its bolt loads given row by row from the loaded end, and a width worked out of the message (amendment 3)
+LOADS_ASK = ("The bolt loads of a three-row splice are known: 4.6 kN, 2.9 kN and 3.5 kN from the loaded end inwards, 7 mm bolts, one in each row. The strip is a quarter of a 128 mm panel. "
+             "The skin is 3.5 mm thick, 460 MPa in bearing. For each row give the bearing stress in the skin and the load left in it. What is the margin of safety?")
+LOADS_PLAN = plan(step("describe", "The bolt loads of a three-row splice are known: 4.6 kN, 2.9 kN and 3.5 kN from the loaded end inwards", [
+                          said("rows.count", "three"), said("rows.all.bolts", "1"), *(said(f"rows.{n}.bolt_load", load, "kN") for n, load in enumerate(("4.6", "2.9", "3.5"), 1)), said("bolt.diameter", "7", "mm"),
+                          said("layout.pitch", "=128 mm/4"), said("members.inner.thickness", "3.5", "mm"), said("members.inner.bearing_strength", "460", "MPa")], True),
+                  step("answer", "For each row give the bearing stress in the skin and the load left in it", question="What are the bearing stress and the load left in the skin at each row?", asks="stress"),
+                  step("answer", "What is the margin of safety?", question="What is the margin of safety?", asks="failure"))
 
 READ_ROWS = decimal_points(ROWS_ASK)  # as every planner is shown a sentence: a fraction of an inch written out
 
@@ -341,6 +351,40 @@ def test_a_design_of_values_the_sentence_does_not_write_is_refused(change, word)
     assert any(word in reason for reason in bp.check_bolted_plan(raw, DESIGN_ASK, {}).reasons)
 
 
+# ------------------------------------------------------------------------- only what the answer turns on (ADR-0236 amendment 3)
+
+def test_bolt_loads_given_and_one_plate_alone_ask_for_nothing_more():
+    found = bp.check_bolted_plan(LOADS_PLAN, LOADS_ASK, {})
+    assert found.reasons == [] and found.steps[0]["line"].endswith("Worked out from your message: 128 mm / 4 = 32 mm")
+    report = bp.worked({}, found.steps)["report"]
+    assert [round(row["inner"]["bearing"], 1) for row in report["rows"]] == [187.8, 118.4, 142.9] and report["shared"] == "stated"
+    assert [row["inner"]["load"] for row in report["rows"]] == pytest.approx([11000 / 32, 6400 / 32, 3500 / 32])
+
+
+def test_a_question_back_for_a_value_is_sent_back_once_and_the_server_asks_for_what_is_missing(monkeypatch):
+    asked = "What are the outer plates' thickness, their modulus and the bolts' modulus?"
+    out = bp.check_bolted_plan(plan(question=asked), LOADS_ASK, {})
+    assert out.question is None and out.reasons == [planner.VALUES_FIRST]
+    choice = "Is the load on half of the joint, or are the straps' loads the whole ones?"  # which of two readings is meant is asked at once
+    assert bp.check_bolted_plan(plan(question=choice), LOADS_ASK, {}).question == choice
+
+
+@pytest.mark.parametrize("ask, entries, share", [
+    ("Two rows of three 6 mm rivets in single shear share the load equally. Rivets 300 MPa in shear, 9 kN in all. What is the shear stress in each?",
+     [("shear", "single", ""), ("rows.count", "Two", ""), ("rows.all.bolts", "three", ""), ("bolt.diameter", "6", "mm"), ("stiffness.method", "equal", ""), ("bolt.shear_strength", "300", "MPa"), ("applied.force", "9", "kN")], 0.5),
+    ("An M10 bolt in double shear carries 20 kN. What is the shear stress in it?", [("shear", "double", ""), ("rows.count", "=1", ""), ("bolt.diameter", "10", "mm"), ("rows.1.bolt_load", "20", "kN")], 1.0),
+])
+def test_equal_sharing_a_thread_and_a_single_bolt_are_read_as_said(ask, entries, share):
+    asked = ask[ask.index("What is the shear"):]
+    report = table_of(plan(step("describe", ask.split(" share")[0].split(" carries")[0], [said(*entry) for entry in entries], True), step("answer", asked, question=asked, asks="stress")), ask)["report"]
+    assert report["rows"][0]["share"] == pytest.approx(share) and report["rows"][0]["bolt_shear"] > 0
+
+
+def test_a_choice_is_asked_for_in_words_that_read():
+    assert planner.asks_for(["whether the bolts are in single shear or double shear"]) == "Can you tell me whether the bolts are in single shear or double shear?"
+    assert planner.asks_for(["the pitch", "whether it is single"]) == "What is the pitch, and can you tell me whether it is single?"
+
+
 # ------------------------------------------------------------------------------------------- the routes
 
 def a_plan(client, ask: str, bolted: dict | None = None, **headers):
@@ -351,7 +395,7 @@ def a_plan(client, ask: str, bolted: dict | None = None, **headers):
 
 @needs_test_database
 @pytest.mark.parametrize("name, raw, ask", [("row", ROW_PLAN, ROW_ASK), ("rows", ROWS_PLAN, ROWS_ASK), ("patch", PATCH_PLAN, PATCH_ASK),
-                                            ("missing", without(ROW_PLAN, "layout.pitch"), ROW_ASK), ("half", HALF_PLAN, HALF_ASK), ("design", DESIGN_PLAN, DESIGN_ASK)])
+                                            ("missing", without(ROW_PLAN, "layout.pitch"), ROW_ASK), ("half", HALF_PLAN, HALF_ASK), ("design", DESIGN_PLAN, DESIGN_ASK), ("loads", LOADS_PLAN, LOADS_ASK)])
 def test_a_joint_is_planned_approved_and_worked(joints_api, monkeypatch, name, raw, ask):  # noqa: F811
     model = scripted(monkeypatch, raw)
     client = joints_api.client
@@ -387,3 +431,68 @@ def test_a_joint_changed_since_its_plan_is_409(joints_api, monkeypatch):  # noqa
     stale = client.post(f"{BOLTED_PLANS}/{body['id']}/approve", json={"bolted": {"units": "US"}, "base": body["base"]})
     assert stale.status_code == 409 and stale.json()["detail"] == STALE_JOINT
     assert client.post(f"{BOLTED_PLANS}/{uuid.uuid4()}/approve", json={"bolted": {}, "base": body["base"]}).status_code == 404
+
+
+SIZE_ASK = "How many 6 mm rivets, 260 MPa in shear, does a strap joint need in single shear to pass 21 kN?"
+SIZE_PLAN = plan(step("describe", "6 mm rivets, 260 MPa in shear, does a strap joint need in single shear to pass 21 kN", [
+                         said("shear", "single"), said("bolt.diameter", "6", "mm"), said("bolt.shear_strength", "260", "MPa"), said("applied.force", "21", "kN")], True),
+                 step("compare", "How many 6 mm rivets", [said("rows.all.bolts", "needed")], question="How many rivets does it need?"))
+
+
+def test_a_size_asked_for_is_found_and_becomes_the_joints():
+    """ADR-0236 amendment 4: what the question asks for is not asked back for."""
+    checked = bp.check_bolted_plan(SIZE_PLAN, SIZE_ASK, {})
+    assert checked.ok, checked.reasons
+    assert checked.steps[1]["line"] == "Find how many bolts are needed for the load" and checked.steps[1]["change"] == {"action": "size", "path": "rows.all.bolts"}
+    done = bp.worked({}, checked.steps)
+    found = done["compared"][2]
+    assert found["kind"] == "size" and found["value"] == 3 and not done["missing"]  # 21000 / (260 pi 9) = 2.86
+    assert done["report"]["rows"][0]["bolts"] == 3 and done["report"]["failure"]["load"] > 21000
+    modulus = plan(SIZE_PLAN["steps"][0], step("compare", "How many 6 mm rivets", [said("bolt.modulus", "needed")], question="How many rivets does it need?"))
+    assert any("is not a size worked out from the load" in reason for reason in bp.check_bolted_plan(modulus, SIZE_ASK, {}).reasons)
+    unloaded = "How many 6 mm rivets, 260 MPa in shear, does a strap joint need in single shear?"
+    lacks = plan(step("describe", "6 mm rivets, 260 MPa in shear, does a strap joint need in single shear", SIZE_PLAN["steps"][0]["args"]["stated"][:3], True), SIZE_PLAN["steps"][1])
+    checked = bp.check_bolted_plan(lacks, unloaded, {})
+    assert checked.ok, checked.reasons
+    assert bp.worked({}, checked.steps)["missing"] == ["the load the joint has to carry"]
+
+
+def test_the_rows_listed_one_by_one_are_the_count_whether_the_sentence_writes_it_or_not():
+    """ADR-0207 amendment 5: "5 kN on the first bolt, 3 kN on the second and 4 kN on the third" is three rows, and nobody is asked how many."""
+    ask = "The first bolt takes 5 kN, the second 3 kN and the third 4 kN, one bolt per line, 6 mm, 600 MPa in shear, single shear. What is the shear stress in each?"
+    each = [said("shear", "single"), said("rows.all.bolts", "one"), said("rows.1.bolt_load", "5", "kN"), said("rows.2.bolt_load", "3", "kN"), said("rows.3.bolt_load", "4", "kN"),
+            said("bolt.diameter", "6", "mm"), said("bolt.shear_strength", "600", "MPa")]
+    answer = step("answer", "What is the shear stress in each", asks="stress", question="What is the shear stress in each bolt?")
+    for stated in (each, [*each, said("rows.count", "3")]):
+        checked = bp.check_bolted_plan(plan(step("describe", "The first bolt takes 5 kN", stated, True), answer), ask, {})
+        assert checked.ok, checked.reasons
+        assert len(bp.worked({}, checked.steps)["report"]["rows"]) == 3
+    wrong = bp.check_bolted_plan(plan(step("describe", "The first bolt takes 5 kN", [*each, said("rows.count", "7")], True), answer), ask, {})
+    assert any("7 is not a number the sentence writes" in reason for reason in wrong.reasons)
+    gap = [entry for entry in each if entry["path"] != "rows.2.bolt_load"]
+    assert planner_kinds.rows_listed("rows", gap) is None and planner_kinds.rows_listed("rows", each[:3]) is None
+
+
+@pytest.mark.parametrize("count", ["4", "=4", "=2*2", "=2*1", "=4*1"])
+def test_a_count_of_bolts_nobody_stated_is_refused_however_it_is_written(count):
+    """ADR-0207 amendment 6: 1, 2 and 4 are free in a sum of the sentence's own numbers, and are no count by themselves."""
+    ask = "8 mm bolts, 300 MPa in shear, join two plates in single shear in one row. What load do they fail at?"
+    stated = [said("shear", "single"), said("bolt.diameter", "8", "mm"), said("bolt.shear_strength", "300", "MPa"), said("rows.count", "one"), said("rows.all.bolts", count)]
+    raw = plan(step("describe", "8 mm bolts, 300 MPa in shear, join two plates in single shear in one row", stated, True), step("answer", "What load do they fail at?", question="What load?", asks="failure"))
+    assert not bp.check_bolted_plan(raw, ask, {}).ok
+    without = plan(step("describe", "8 mm bolts, 300 MPa in shear, join two plates in single shear in one row", stated[:-1], True), raw["steps"][1])
+    assert bp.worked({}, bp.check_bolted_plan(without, ask, {}).steps)["question"] == "How many bolts are there?"
+
+
+def test_a_force_on_each_bolt_in_a_row_is_no_load_per_inch():
+    ask = "The bolts of two rows carry 5 kN each in the first row and 3 kN each in the second, 6 mm bolts. The plate is 4 mm thick and 500 MPa in bearing. What is the margin of safety?"
+    stated = [said("rows.count", "two"), said("rows.1.bolt_load", "5", "kN"), said("rows.2.bolt_load", "3", "kN"), said("bolt.diameter", "6", "mm"),
+              said("members.inner.thickness", "4", "mm"), said("members.inner.bearing_strength", "500", "MPa")]
+    checked = bp.check_bolted_plan(plan(step("describe", "The bolts of two rows carry 5 kN each in the first row", stated, True), step("answer", "What is the margin of safety?", question="What is the margin?", asks="failure")), ask, {})
+    assert checked.ok, checked.reasons
+
+
+def test_a_count_is_asked_for_in_words_a_person_would_use():
+    from anisotropy_api.planner import asks_for
+    assert asks_for(["how many rows of bolts there are"]) == "How many rows of bolts are there?"
+    assert asks_for(["how many rows of bolts there are on each side of the hole"]) == "How many rows of bolts are there on each side of the hole?"
