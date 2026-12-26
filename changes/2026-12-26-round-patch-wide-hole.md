@@ -1,0 +1,2 @@
+Fixed: A thin round patch over a hole that takes much of the panel's width, in a laminate of mostly 45 degree plies, is no longer given up to 40 % more than its panel can carry (ADR-0141 amendment 13): the load is held to what the plies beside the hole can balance, and the answer says so.
+Fixed: What is said beside a repair whose laminate is not balanced says which answer keeps it from shearing: the solved slice, not the hand calculation (ADR-0141 amendment 12).

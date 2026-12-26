@@ -49,6 +49,7 @@ from .ply_damage import Held, Holder, PlyDamage
 from .repair_bond import PUSHED_REFUSED, BondRunError, RepairBondModel, build_bond_model, check_far_field, gauge_words, unit_system
 from .repair_grips import GAUGE_CHORD, LIMIT_SOLVES
 from .repair_model import MOST_ELEMENTS, across, strip_width
+from .repair_panel import PanelSlip, panel_slip
 from .repair_shape import MM, REFUSED, ShapeError, read_repair_file
 
 REPORT = "repair-plies.json"
@@ -67,6 +68,7 @@ LEVEL = 1e-9  # of the largest: elements this near it are level with it, and the
 MESH_STEP = 0.8  # each mesh of a study has elements this much shorter than the one before
 EQUILIBRIUM_TOLERANCE = 1e-3  # of the load: how nearly the plies' forces must add up to it at the largest load held
 STAGES = ("build", "soften", "raise", "close")  # a job's steps: the model, the first softening held, the load raised, the largest closed in on
+PANEL_SLIPS = "panel"  # why a load is not held: the whole panel comes apart across its width at it (`panel_slip`), not the slice
 OUTPUT_KEY = "repair_plies"  # the key a job's outcome lists the report under
 # a ply's damages as the report names them: a woven ply's warp is its fibre, its weft breaks the same two ways, and its crack
 # between the two slides only, "shear" (ADR-0197); "matrix" is a unidirectional ply's crack along its fibres
@@ -359,6 +361,8 @@ class PliesAnswer:
     chord: dict | None = None
     unrepaired: bool = False  # the panel with no repair (`unrepaired_regions`), carried as the repair is
     flips: int = 0  # holds ended with a crack flipping open and closed, its two states at rest and alike (`Holder.hold`)
+    # a round repair's panel comes apart across its width at no more than this load, which the slice cannot see (`panel_slip`, amendment 13)
+    slip: PanelSlip | None = None
 
     @property
     def load(self) -> float:
@@ -456,10 +460,12 @@ def run_plies(repair: Repair, *, element_size_m: float | None = None, fine_m: fl
         raise BondRunError(str(error)) from error
     check_far_field(built.built, holder.unit, 1.0)
     solves = max(solves, len(built.model.weight))  # one turn a pair at the least (ADR-0200)
+    slip = None if unrepaired else panel_slip(repair, built.built.mesh)
+    most_load = np.inf if slip is None else slip.load  # no load past it is tried: the panel cannot hold it, whatever the slice does
     chord = gauge_chord(built, holder, solves, until)
     stage("soften")
     damage = holder.begin()
-    first = holder.hold(holder.onset_load / (1 + 1e-3), damage, solves, until)
+    first = holder.hold(min(holder.onset_load / (1 + 1e-3), most_load / (1 + WITHIN)), damage, solves, until)
     if first.why == "time":
         raise BondRunError("The run's time came before the slice had been carried to its first softening: a shorter panel makes a model it gets through")
     if not first.held:
@@ -492,6 +498,10 @@ def run_plies(repair: Repair, *, element_size_m: float | None = None, fine_m: fl
             ended = "closed"
             break
         aim = last.load * RISE if not_held is None else 0.5 * (last.load + not_held)
+        if aim >= most_load:
+            stage("close")
+            not_held, why = most_load, PANEL_SLIPS
+            continue
         now = holder.hold(aim, last.damage, solves, until)
         if now.why == "time":  # nothing is known of this load: the answer is what was found before it
             ended = "time"
@@ -511,7 +521,7 @@ def run_plies(repair: Repair, *, element_size_m: float | None = None, fine_m: fl
                            f"(off by {error:.2e} of it)")
     return PliesAnswer(built, time.perf_counter() - started, holder.onset_load, onset_words, _state(built, top),
                        None if not_held is None else float(not_held), why, tuple(_state(built, one) for one in held), holder.solves, error,
-                       ended, place, crack, event, pair, chord, unrepaired, holder.flips)
+                       ended, place, crack, event, pair, chord, unrepaired, holder.flips, slip)
 
 
 # the firsts the order follows: a woven ply's weft breaks and its crack in shear too (ADR-0197), and the patch's plies softening
@@ -767,6 +777,8 @@ def plies_report(answer: PliesAnswer, units: str, study: list[PliesAnswer] | Non
         "checks": {"equilibrium": answer.equilibrium_error},
         "unsettled": unsettled(answer),
     }
+    if answer.slip is not None:
+        report["load"]["panel"] = {"load": answer.slip.load * force, "line": answer.slip.line_deg, "width": repair.panel_width_m * length}
     if answer.chord is not None:
         report["load"]["chord"] = {"from": answer.chord["from"], "to": answer.chord["to"], "modulus": answer.chord["modulus"] / system["modulus"][0],
                                    "modulus_unit": system["modulus"][1]}
@@ -856,6 +868,14 @@ def estimate_words(found: dict | None) -> str:
     return f"; about {found['left']:.1%} of the load may still move with the mesh"
 
 
+def slip_words(report: dict) -> str:
+    """Why no more than the load held is given where the whole panel, not the slice, sets it (ADR-0141 amendment 13)."""
+    u, panel = report["units"], report["load"]["panel"]
+    return (f"the whole panel, {panel['width']:.4g} {u['length']} wide with its hole, holds no more than {panel['load']:.4g}: its plies would part along a "
+            f"line at {panel['line']:.0f} degrees to the load, through the hole from side to side. That limit is worked by hand from the plies' "
+            f"strengths, and the panel may hold less")
+
+
 def _headline(report: dict) -> str:
     u, load = report["units"], report["load"]
     study = report.get("study")
@@ -869,6 +889,8 @@ def _headline(report: dict) -> str:
         return (f"The slice carries at least {load['held']:.4g} {u['force']} in this model{spread}: at {load['not_held']:.4g} its damage was "
                 f"still growing when the hold's turns ran out; {first}.")
     why = ENDED_WORDS.get(report.get("ended", "closed"))
+    if load["why"] == PANEL_SLIPS:
+        return f"The slice carries {load['held']:.4g} {u['force']} in this model{spread}; {slip_words(report)}. In the slice, {first}."
     return (f"The slice carries {load['held']:.4g} {u['force']} in this model and not {load['not_held']:.4g}{spread}"
             + (f": {why}" if why else "") + f"; {first}.")
 
