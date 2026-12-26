@@ -332,7 +332,7 @@ PART_ASKS = {
 def test_the_parts_page_is_searched_only_with_the_parts_theory_and_the_references_and_answers_the_parts_questions_first():
     page = of_subject("part-references")
     assert {s.source for s in page} == {"parts"} and len(page) == 9 and all(s.document == "Thin-walled parts" for s in page)
-    assert set(part_sections()) == set(page) | set(of_subject("part")) | set(of_subject("our-shell")) | set(of_subject("scarf")) | set(of_subject("references")) \
+    assert set(part_sections()) == set(page) | set(of_subject("part")) | set(of_subject("our-shell")) | set(of_subject("references")) \
         | set(of_subject("repair-references"))
     # the chats of the wing and the repair search as before: the page is in neither
     assert not set(page) & (set(wing_sections()) | set(repair_sections()))
