@@ -1,0 +1,1 @@
+Fixed: a stepped repair with more than about twenty steps is solved in CalculiX, where a line of the file that named every part grew past the longest line CalculiX reads and the solve stopped (ADR-0132).
