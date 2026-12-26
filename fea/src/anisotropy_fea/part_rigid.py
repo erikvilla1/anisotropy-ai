@@ -40,7 +40,16 @@ and the part stays, so holding the turn changes nothing. Where it is the moves' 
 squeeze) the part swings away at no load, a strut on two hinges, and it is refused in words. Where the change is neither a multiple
 of the moves' straining part nor nothing, which way the energy goes hangs on the part's stiffness, which is not known before the
 solve, and it is refused too. A buckling factor is found only where no free turn changes anything at the held freedoms: a turn the
-moves act on either way is part of the buckle, and holding it at a point would make the factor that point's (`turned_by_moves`)."""
+moves act on either way is part of the buckle, and holding it at a point would make the factor that point's (`turned_by_moves`).
+
+Where the held freedoms and the moves cannot tell, the solved supports' forces do (ADR-0169 amendment 22). The energy a turn w of the
+whole part releases is the work the forces on the part do in the turn's second-order motion, the angle's square times
+sum f . (1/2) w x (w x r) over the supports' forces f at r: no stiffness is guessed. A solve on our shell holds such a part, solves
+it, and reads that work from its reactions (`turned_by_forces`): where a free turn releases energy the part is refused as swinging
+away, and where none does its answer stands; a pull followed to failure is read again at every step up to its largest force. A solve
+that does not read its reactions so refuses the part as before. With a load on the part beside the move, the load's forces are
+counted with the supports', each kept in its direction as the part turns; a pressure, which follows the wall, and an edge moment
+are not, and such a part is refused."""
 
 from __future__ import annotations
 
@@ -60,6 +69,8 @@ CARRIED_SAYS = ("The supports let the part follow the moves set on it as a whole
 
 SWINGS_SAYS = ("The supports leave the part free to turn as a whole, and the moves set on it push it into that turn: it swings away "
                "from the push and carries no load. Hold the part across the push, at an end or along another edge")
+LATER_SAYS = ("As its plies fail, the forces of the supports come to push the part into a turn of the whole part that the supports leave "
+              "free, before its largest force: hold the part against that turn, across the move at an end or along another edge")
 UNSURE_SAYS = ("The supports leave the part free to turn as a whole in a way that changes how the moves set on it strain it, and "
                "whether it stays where it is cannot be told before it is solved: hold the part against that turn, across the move at "
                "an end or along another edge")
@@ -166,6 +177,14 @@ def turned_by_moves(nodes: np.ndarray, holds: dict, moves: dict[int, np.ndarray]
     if not held or not np.any(turns):
         return None
     rows = np.array([row for _, _, row in held])
+
+    def straining(values: np.ndarray) -> np.ndarray:
+        return values - rows @ np.linalg.lstsq(rows, values, rcond=FREE)[0]
+
+    values = np.array([float(moves[node][freedom - 1]) if node in moves and freedom <= 3 else 0.0 for node, freedom, _ in held])
+    pull = straining(values)
+    if float(np.linalg.norm(pull)) <= CARRIED * float(np.linalg.norm(values)):
+        return None  # the moves strain nothing: no move pushes the part into a turn
     along = rows[:, :3]  # a held translation's direction; a held turn's is nothing here, and a turn about one axis changes no turn
     arms = np.array([(nodes[node] - centre) / size for node, _, _ in held])
     reach, lean = arms @ turns, along @ turns
@@ -176,17 +195,11 @@ def turned_by_moves(nodes: np.ndarray, holds: dict, moves: dict[int, np.ndarray]
     scale = float(np.linalg.norm(change, axis=0).max())
     if scale == 0.0:
         return None
-
-    def straining(values: np.ndarray) -> np.ndarray:
-        return values - rows @ np.linalg.lstsq(rows, values, rcond=FREE)[0]
-
     change = straining(change)
     if float(np.linalg.norm(change, axis=0).max()) <= TURN * scale:
         return None  # every free turn leaves the held freedoms where a motion of the whole part can put them
     if buckling:
         return BUCKLE_SAYS
-    values = np.array([float(moves[node][freedom - 1]) if node in moves and freedom <= 3 else 0.0 for node, freedom, _ in held])
-    pull = straining(values)
     pull = pull / float(np.linalg.norm(pull))
     shares = pull @ change
     if float(np.linalg.norm(change - np.outer(pull, shares), axis=0).max()) > TURN * scale:
@@ -194,6 +207,49 @@ def turned_by_moves(nodes: np.ndarray, holds: dict, moves: dict[int, np.ndarray]
     if float(np.linalg.eigvalsh(shares.reshape(count, count)).max()) > TURN * scale:
         return SWINGS_SAYS
     return None
+
+
+def turned_by_forces(arms: np.ndarray, forces: np.ndarray, free: np.ndarray) -> bool:
+    """Whether a `free` motion of the whole part releases energy under the `forces` (n, 3) on it, each at its arm (n, 3) from one
+    point, m (ADR-0169 amendment 22): the supports' forces of a solve, which balance one another. A turn w by a small angle moves a
+    point at r, beyond its first share, by the angle's square times (1/2) w x (w x r), and the forces' work in that is
+    w . M w with M = (1/2) sum [sym(f r) - (f . r) I]: positive in some free turn beyond `NO_WORK` of the forces' own size, the turn
+    releases energy and the part does not stay."""
+    turns = free[3:]
+    if not np.any(turns):
+        return False
+    size = float((np.linalg.norm(forces, axis=1) * np.linalg.norm(arms, axis=1)).sum())
+    if size == 0.0:
+        return False
+    couple = forces.T @ arms
+    form = 0.5 * (0.5 * (couple + couple.T) - np.trace(couple) * np.eye(3))
+    return float(np.linalg.eigvalsh(turns.T @ form @ turns).max()) > NO_WORK * size
+
+
+def turns_key(setup) -> str:
+    """What a part's free turns and their energy hang on in a setup: its plies, its supports and their moves, and its loads."""
+    return repr((setup.regions, setup.supports, setup.loads))
+
+
+def turns_to_check(model, setup) -> tuple[np.ndarray, np.ndarray] | None:
+    """The free motions of a part whose supports' moves act on a free turn in a way the held freedoms cannot tell (`UNSURE_SAYS`),
+    with the part's centre, for a solve that reads the forces on the part to decide (`turned_by_forces`); None for any other part.
+    With a load on the part too, its forces are counted with the supports' as they stand (the solve's to pass)."""
+    from .part_solve import held_nodes
+
+    if setup.analysis not in ("static", "progressive") or not any(s.moves_m is not None for s in setup.supports):
+        return None
+    owned, holds = held_nodes(model, setup, whole=False)
+    moves = set_moves(setup, owned)
+    nodes = model.mesh.nodes
+    centre, size = scale(nodes[np.unique(model.mesh.elements[:, :4])])
+    flat = flat_normals(model, [n for n, h in holds.items() if max(h.freedoms) > 3])
+    if not setup.loads and carried_whole(nodes, holds, moves, centre, size, flat):
+        return None
+    free = free_motions(held_rows(nodes, holds, centre, size, flat))
+    if free.shape[1] == 0 or turned_by_moves(nodes, holds, moves, free, centre, size, flat) != UNSURE_SAYS:
+        return None
+    return free, centre
 
 
 def free_motions(rows: np.ndarray) -> np.ndarray:
@@ -288,8 +344,10 @@ def rigid_holds(model, setup, holds: dict, moves: dict[int, np.ndarray] | None =
     free = free_motions(held_rows(nodes, holds, centre, size, flat))
     if free.shape[1] == 0:
         return []
-    if not setup.loads:
+    if moved:  # with a load on the part too: a move that pushes it into a free turn does so beside any load
         why = turned_by_moves(nodes, holds, moves or {}, free, centre, size, flat, setup.analysis == "buckling")
+        if why == UNSURE_SAYS and (getattr(model, "turns_stay", None) or (None,))[0] == turns_key(setup):
+            why = None  # the solve of this very setup reads its supports' forces to decide (`turned_by_forces`)
         if why is not None:
             raise TurnedByMoves(why)
     if setup.loads:  # with no load, a support that moves pushes the part only in what it holds, which no free motion is

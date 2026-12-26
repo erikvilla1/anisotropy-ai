@@ -29,6 +29,7 @@ import numpy as np
 from .facet_damage import COLLAPSE, DISCOUNT, MODES, progressive_failure
 from .facet_softening import FELL, Energies, Softening, soften_to_failure
 from .mesh import KernelError
+from .part_rigid import LATER_SAYS, turned_by_forces
 from .part_shell import our_holds, our_loads, our_shell, solve_model_kept, solve_refusal
 from .part_setup import PUBLISHED_ENERGIES
 from .part_solve import MM, PartModel, PartSolveRefused, Setup, Solved, _mm_point, _round
@@ -71,6 +72,11 @@ def solve_progressive(model: PartModel, stated: Setup, part_map: dict, stage: Ca
                                       axes=axes)
         except KernelError as exc:
             raise solve_refusal(exc) from exc
+        if pulled and model.turns_stay is not None and found.pull:  # its free turns hang on its supports' forces (ADR-0169 am. 22)
+            _, free, centre = model.turns_stay
+            arms = ours.shell.nodes - centre
+            if any(turned_by_forces(arms, reaction[:, :3], free) for reaction in found.reactions[: int(np.argmax(found.pull)) + 1]):
+                raise PartSolveRefused(LATER_SAYS)
         answer = solved.answer
         answer["analysis"] = "progressive"
         answer["progressive"] = crack_band_answer(found, model, stated, ours.shell, used,
