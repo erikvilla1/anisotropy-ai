@@ -466,6 +466,11 @@ def test_the_force_on_a_joint_of_known_width_stays_when_it_is_made_narrower():
     three = {**strap, "layout": {"pitch": 32.0}, "rows": [{**row, "bolts": 3} for row in strap["rows"]]}
     closer = answer(describe_bolted(three, [stated("layout.pitch", 24, "mm")], False))
     assert closer["at"]["force"] == pytest.approx(60000) and closer["rows"][0]["bolt_load"] == pytest.approx(9000)
+    # so is a width with the spacing on it, with no bolts counted
+    spaced = {**strap, "layout": {"width": 96.0, "pitch": 32.0}, "rows": [{"bolt_load": row["bolt_load"]} for row in strap["rows"]]}
+    assert answer(spaced)["at"]["force"] == pytest.approx(60000)
+    narrow = answer(describe_bolted(spaced, [stated("layout.width", 60, "mm")], False))
+    assert narrow["at"]["force"] == pytest.approx(60000) and narrow["rows"][0]["bolt_load"] == pytest.approx(9000 * 96 / 60)
 
 
 def test_a_bolts_load_on_half_of_the_joint_is_on_one_plane_of_the_bolt():
