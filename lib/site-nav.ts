@@ -1,5 +1,5 @@
 import { serviceHref, services } from "./services";
-import { JOINT_CAD_HREF, BOLTED_HREF, JOINT_HREF, PART_HREF, REPAIR_CAD_HREF, REPAIR_HREF, WING_CAD_HREF, WING_HREF, WORKSPACE_ROOT, WORKSPACES } from "./workspaces";
+import { JOINT_CAD_HREF, BOLTED_HREF, SCARF_HREF, JOINT_HREF, PART_HREF, REPAIR_CAD_HREF, REPAIR_HREF, WING_CAD_HREF, WING_HREF, WORKSPACE_ROOT, WORKSPACES } from "./workspaces";
 
 /** The site's pages in the order of the audit of 2026-10-31 (ADR-0058). Calculator and Studio left the navigation: the
  * calculator has its own page and the studio is reached from the finite element page. The materials library's link reads
@@ -49,13 +49,13 @@ export const MOVED_ADDRESSES: readonly string[] = ["/chat", "/chat/view", "/stud
  * since ADR-0134), the wing, the repair and the joint on the CAD page (ADR-0156, ADR-0157, ADR-0184 amendment 35), any part from a STEP file (ADR-0172) and the viewer a
  * solved coupon opens in. */
 const APP_PAGES: readonly string[] = [WORKSPACE_ROOT, ...WORKSPACES.map((w) => w.href), WING_HREF, REPAIR_HREF, WING_CAD_HREF, REPAIR_CAD_HREF, JOINT_CAD_HREF,
-  PART_HREF, JOINT_HREF, BOLTED_HREF, `${REPAIR_HREF}/report`, `${WORKSPACE_ROOT}/fea/view`];
+  PART_HREF, JOINT_HREF, BOLTED_HREF, SCARF_HREF, `${REPAIR_HREF}/report`, `${WORKSPACE_ROOT}/fea/view`];
 
 /** The pages in layout D (ADR-0134 amendment 1): the opening conversation (ADR-0124 amendment 4), the FEA section, the CAD section, the wing's and the repair's pages in each, and the
  * part's page (ADR-0172). They have no header: the model takes the whole window, under a floating logo that leads back to a new conversation.
  * The repair's report is a page for paper and keeps it. */
 const CANVAS_PAGES: readonly string[] = [WORKSPACE_ROOT, `${WORKSPACE_ROOT}/fea`, `${WORKSPACE_ROOT}/cad`, WING_HREF, REPAIR_HREF, WING_CAD_HREF, REPAIR_CAD_HREF, JOINT_CAD_HREF, // CAD in layout D since ADR-0149
-  PART_HREF, JOINT_HREF, BOLTED_HREF, `${WORKSPACE_ROOT}/laminate`]; // the laminate page is in the same frame since ADR-0227 amendment 3
+  PART_HREF, JOINT_HREF, BOLTED_HREF, SCARF_HREF, `${WORKSPACE_ROOT}/laminate`]; // the laminate page is in the same frame since ADR-0227 amendment 3
 
 /** True on a page in layout D, which draws no header (ADR-0134 amendment 1). */
 export function isCanvasPath(pathname: string): boolean {

@@ -79,6 +79,7 @@ SOURCES: dict[str, tuple[str, Path]] = {  # by id: the name an engineer reads, a
 SUBJECT_OF = {"rules": "references", "tests": "references", "allowables": "references", "repairs": "repair-references", "parts": "part-references"}
 WING_SUBJECTS = ("wing", "references")  # what the wing's chat searches
 REPAIR_SUBJECTS = ("repair", "repair-references", "repairs-joints")  # what the repair's chat searches (the knowledge entries: ADR-0217)
+SCARF_SUBJECTS = ("scarf", *REPAIR_SUBJECTS)  # what a flush scarf's chat searches (ADR-0243 amendment 3)
 PART_SUBJECTS = ("part", "our-shell", "part-references", "references", "repair-references")  # what the part's chat searches
 HEADING = re.compile(r"^(#{2,3})\s+(.*?)\s*$")
 MARKER = re.compile(r"^<!-- code: .*? -->\n?", re.MULTILINE)  # the line that pairs an equation with its function: the code's, not a reader's
@@ -218,6 +219,11 @@ def repair_sections() -> tuple[Section, ...]:
     """What the repair's chat searches: the repair's theory, the page "Bonded repairs" (ADR-0136) and the repair and joint knowledge
     entries (ADR-0217)."""
     return tuple(section for section in sections() if section.subject in REPAIR_SUBJECTS) + repair_entry_sections()
+
+
+def scarf_sections() -> tuple[Section, ...]:
+    """What a flush scarf's chat searches: the scarf's own theory and all the repair's chat does (ADR-0243 amendment 3)."""
+    return tuple(section for section in sections() if section.subject in SCARF_SUBJECTS) + repair_entry_sections()
 
 
 def part_sections() -> tuple[Section, ...]:

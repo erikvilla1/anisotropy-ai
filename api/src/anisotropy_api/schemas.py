@@ -1261,11 +1261,11 @@ class LibrarySource(TheorySource):
 class GeneralQuestionRequest(Contract):
     """A question asked in the FEA section before anything is set up (ADR-0124): the question, and the kinds of work the page offers to
     set up, which the model may name. `about` is the subject of the page that asks, whose own theory is searched first: "repair" for a
-    bolted joint's (ADR-0236). No result, no rows and no name go with it."""
+    bolted joint's (ADR-0236), "scarf" for a flush scarf's (ADR-0243). No result, no rows and no name go with it."""
 
     question: Annotated[str, Field(min_length=1, max_length=MAX_MESSAGE)]
     kinds: Annotated[list[Literal["coupon", "wing"]], Field(max_length=4)] = []
-    about: Literal["repair"] | None = None
+    about: Literal["repair", "scarf"] | None = None
 
 
 class GeneralAnswerResponse(Contract):

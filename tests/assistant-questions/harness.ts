@@ -37,6 +37,7 @@ import { repairAnswer, REPAIR_ROUTES, routeRepairAsk, type RepairAsk, type Repai
 import { jointAnswer, jointHelp, jointPlaceAnswer, JOINT_ROUTES, routeJointAsk, withPlaceAsked, type JointAsk } from "../../lib/joint-chat";
 import type { JointReport, JointTable } from "../../lib/joint";
 import { asksWhy, type BoltedTable } from "../../lib/bolted";
+import { asksWhy as scarfAsksWhy, type ScarfTable } from "../../lib/scarf";
 import { NO_JOINT } from "../../lib/joint-card";
 import { viewAsked } from "../../lib/work-view";
 import { NO_REPAIR } from "../../lib/repair-card";
@@ -94,8 +95,8 @@ export const PAGES = ["blank", "setup", "ready", "results", "hole-settled", "hol
  * one opens (amendment 31), and page "repair-new" the repair's with no repair stated (ADR-0136 amendment 10). Page "bolted", the
  * bolted joint's conversation holding four rows of bolts, and "bolted-new" with none stated (ADR-0236), plan every sentence with the API where a
  * model reads (`bolted-plan`) but a question of why, which our pages answer; with no model they say that nothing is read (`bolted-unread`).
- * Pages "scarf" and "scarf-new" are the flush scarf's, with one held and with none (ADR-0243 amendment 2): no page shows one yet, so these ask the API's
- * planner alone (`scarf-plan`), and `scarf-unread` is what is said with no model. */
+ * Pages "scarf" and "scarf-new" are the flush scarf's, with one held and with none (ADR-0243 amendment 3): the bolted joint's way, `scarf-plan`
+ * and `scarf-unread`. */
 export const ALL_ROUTES = [...ROUTES, ...START_ROUTES, ...WING_ROUTES, ...REPAIR_ROUTES, ...CAD_ROUTES, ...WING_CAD_ROUTES, ...REPAIR_CAD_ROUTES,
   ...WORKSPACE_ROUTES, ...PART_ROUTES, ...JOINT_ROUTES, "joint-view", "bolted-plan", "bolted-unread", "scarf-plan", "scarf-unread"] as const;
 /** The orchestrator's two calls (ADR-0191 amendment 1): a sentence listed as stages of agents ("stages"), and what a stage that waited
@@ -354,9 +355,9 @@ const REPAIR_HELD: Record<string, RepairHeld> = {
 type BoltedAsk = { route: "general" | "bolted-plan" | "bolted-unread" };
 /** The bolted joint's page (ADR-0236): the values its conversation holds, as the API left them. */
 const BOLTED_HELD: Record<string, BoltedTable> = { "bolted-new": {}, bolted: JSON.parse(readFileSync("tests/fixtures/planner/bolted-rows.json", "utf8")).approved.bolted };
-type ScarfAsk = { route: "scarf-plan" | "scarf-unread" };
-/** A flush scarf's conversation (ADR-0243 amendment 2): the values it holds, as the API left them. */
-const SCARF_HELD: Record<string, Record<string, unknown>> = { "scarf-new": {}, scarf: JSON.parse(readFileSync("tests/fixtures/planner/scarf-slope.json", "utf8")).approved.scarf };
+type ScarfAsk = { route: "general" | "scarf-plan" | "scarf-unread" };
+/** A flush scarf's conversation (scarf-chat.tsx, ADR-0243 amendment 3): the values it holds, as the API left them. */
+const SCARF_HELD: Record<string, ScarfTable> = { "scarf-new": {}, scarf: JSON.parse(readFileSync("tests/fixtures/planner/scarf-slope.json", "utf8")).approved.scarf };
 /** The bonded joint's page (ADR-0184): the engine's answer to the example joint, as the page holds it when a message is answered. */
 const JOINT_HELD: { joint: JointTable; report: JointReport } = JSON.parse(readFileSync("tests/fixtures/joint/example-answer.json", "utf8"));
 /** The engine's answers to the example with a place asked for (amendment 4, `scripts/joint-fixtures.py`): a question at one of these
@@ -751,6 +752,7 @@ export function startAnswer(routed: StartRoute): Said {
       : routed.kind === "repair" ? said("said", "Opens Patch repair", ["The repair's own page under FEA, with the repair this browser holds or the example."], { kind: "repair" })
       : routed.kind === "joint" ? said("said", "Opens Bonded joint", ["The joint's own page under FEA; a sentence that states the joint is planned there."], { kind: "joint" })
       : routed.kind === "bolted" ? said("said", "Opens Bolted joint", ["The bolted joint's own conversation; a sentence that states the joint is worked there."], { kind: "bolted" })
+      : routed.kind === "scarf" ? said("said", "Opens Scarf repair", ["The scarf's own conversation; a sentence that states the scarf is worked there."], { kind: "scarf" })
       : said("said", "Coupon test set up", ["The model tree now holds a coupon's tabs."], { kind: routed.kind });
     case "library-part": return said("said", `Opens ${PART_TITLE}`, ["The part's page, with the sentence: its agents start from the library's design."]);
     case "not-here": return said("said", "You are in FEA", ["Say what to analyse, or ask a question about it."]);
@@ -824,9 +826,9 @@ export function talk(question: Question, modelReads: boolean): { route: AnyRoute
         : said("said", "Not read", ["Sentences can't be read here right now, so nothing was worked. Try again later."]) };
       continue;
     }
-    if (question.page in SCARF_HELD) { // a flush scarf's conversation (ADR-0243 amendment 2)
-      const routed: ScarfAsk = { route: modelReads ? "scarf-plan" : "scarf-unread" };
-      last = { route: routed.route, routed, said: modelReads ? said("plan", "Planned with the scarf of the conversation")
+    if (question.page in SCARF_HELD) { // a flush scarf's conversation (scarf-chat.tsx, ADR-0243 amendment 3)
+      const route: ScarfAsk["route"] = scarfAsksWhy(text) ? "general" : modelReads ? "scarf-plan" : "scarf-unread", routed: ScarfAsk = { route };
+      last = { route, routed, said: route === "general" ? said("said", "Answered from our pages") : modelReads ? said("plan", "Planned with the scarf of the conversation")
         : said("said", "Not read", ["Sentences can't be read here right now, so nothing was worked. Try again later."]) };
       continue;
     }

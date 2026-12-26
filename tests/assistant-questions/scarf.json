@@ -5,6 +5,9 @@
   "ADR-0243"
  ],
  "watches": [
+  "lib/scarf.ts",
+  "components/workspace/scarf-chat.tsx",
+  "components/workspace/scarf-answer-card.tsx",
   "engine/src/anisotropy_engine/scarf.py",
   "engine/src/anisotropy_engine/scarf_description.py",
   "api/src/anisotropy_api/scarf_planner.py",
