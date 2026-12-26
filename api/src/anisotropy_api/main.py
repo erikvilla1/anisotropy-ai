@@ -63,7 +63,8 @@ from .general_answers import general_guard, general_schema, general_view
 from .result_answers import SECTIONS_SHOWN, answer_guard, answer_schema, answer_view
 from .result_questions import model_view, question_guard, question_schema
 from .meaning import model as meaning_model
-from .theory import find as find_theory, find_at_start, find_on_shelf, part_sections, repair_sections, wing_sections
+from .missed import topic_of
+from .theory import find as find_theory, find_for_chat, find_on_shelf, find_worked_repairs, worked_repair_cited, part_sections, repair_sections, wing_sections
 from .live import LiveBusy, LiveRefused, LiveSolver, LiveTimedOut, StepRead
 from .model_costs import ModelCall
 from .processes import run_tool
@@ -96,7 +97,7 @@ from .schemas import (
     LaminateSummaryOutput, LibraryMaterialInput, MaterialProvenance, Paired, PairingCode, PairInput, PrescribedCurvatureRequest, PrescribedCurvatureResponse, ProjectInput, ProjectOutput,
     PlaceAnswer, PlaceRequest, PlaceResponse, QACheckOutput, QARecordOutput,
     ConversationInput, ConversationKind, ConversationListed, ConversationOutput,
-    GeneralAnswerResponse, GeneralQuestionRequest, ProjectRename, ProposalRequest, ProposalResponse, ResultAnswerReceipt, ResultAnswerRequest, ResultAnswerResponse, ResultQuestionRequest, ResultQuestionResponse, TheorySection, TheorySectionsRequest, TheorySectionsResponse, TheorySource, RunOutput, RunSummary, UploadDocument, UploadOutput, UploadTokenCreated, UploadTokenInput, UploadTokenOutput,
+    GeneralAnswerResponse, GeneralQuestionRequest, LibrarySource, ProjectRename, ProposalRequest, ProposalResponse, ResultAnswerReceipt, ResultAnswerRequest, ResultAnswerResponse, ResultQuestionRequest, ResultQuestionResponse, TheorySection, TheorySectionsRequest, TheorySectionsResponse, TheorySource, RunOutput, RunSummary, UploadDocument, UploadOutput, UploadTokenCreated, UploadTokenInput, UploadTokenOutput,
     VerificationResponse, ModelVersionInput, ModelVersionOutput, ProjectChangesRequest, ProjectShapeChangesRequest, SetupChange, SetupChangesOutput, SetupChangesRequest, SetupReadRequest, ShapeChange,
     ShapeChangesOutput, ShapeChangesRequest, ShapeReceipt, SuggestionOutput, SuggestionReceipt, SuggestionRequest, VersionRun,
     DRAWN_PART_LIMIT_BYTES, PART_SETUP_LIMIT_BYTES, PART_SOLVE_BODY_LIMIT, STEP_BODY_LIMIT, STEP_LIMIT_BYTES,
@@ -7796,19 +7797,22 @@ def answer_result_question(asked: ResultAnswerRequest, actor: Actor, request: Re
 @app.post("/v1/workspace/questions", response_model=GeneralAnswerResponse)
 def answer_general_question(asked: GeneralQuestionRequest, actor: Actor, request: Request, response: Response) -> GeneralAnswerResponse:
     """A question asked in the FEA section before anything is set up, answered in words (ADR-0124): from the sections of our theory pages
-    the question's words find (the part's own theory too before a gap is said, amendment 5), with the kind of work it asks to set up
-    when it names one of those offered. The model's answer is kept
+    the question's words find (the part's own theory too before a gap is said, amendment 5), and beside them the one shelf's sections that
+    match it better, a material in words or a worked example among them, and the published repairs it finds (ADR-0242), with the kind of
+    work it asks to set up when it names one of those offered. The model's answer is kept
     only when every number in it is the question's (the why answers' guard, ADR-0102), and the sections it rests on come back by name.
     With no model, or an answer set aside, no prose comes back and the sections found do, so the page says where to read. Recorded with
     the question and the model's name when one wrote (ADR-0026)."""
     assistant = _assistant(request, actor)
     kinds = list(dict.fromkeys(asked.kinds))
     of_page = find_theory(asked.question, among=repair_sections(), limit=SECTIONS_SHOWN) if asked.about == "repair" else []  # a bolted joint's own theory (ADR-0236)
-    found = [section for section, _ in of_page or find_at_start(asked.question, limit=SECTIONS_SHOWN)]
+    airfoil_library.keep_level(getattr(request.app.state, "records", None))  # the shelf's private airfoils, as they are now (ADR-0218 am. 1)
+    found = [section for section, _ in find_for_chat(asked.question, limit=SECTIONS_SHOWN, first=of_page)]  # the shelf beside the pages (ADR-0242)
     calls: list[ModelCall] = []
 
-    def named(sections) -> list[TheorySource]:
-        return [TheorySource(id=s.id, document=s.document, title=s.title) for s in sections]
+    def named(sections) -> list[LibrarySource]:
+        cited = {s.id: worked_repair_cited(s.id) or (None, None) for s in sections}
+        return [LibrarySource(id=s.id, document=s.document, title=s.title, cited=cited[s.id][0], url=cited[s.id][1]) for s in sections]
 
     def compute() -> GeneralAnswerResponse:
         if past_jobs.asks_about_past_jobs(asked.question):  # no page looks past jobs up yet: said so, and no model is asked (ADR-0222 amendment 8)
@@ -7825,8 +7829,13 @@ def answer_general_question(asked: GeneralQuestionRequest, actor: Actor, request
         return GeneralAnswerResponse(run_id=None, writer=reading.writer, model=reading.model, prose=list(kept.prose), sources=named(kept.sources),
                                      covered=kept.covered, withheld=False, reason=None, start=kept.start)
 
+    def recorded(body: GeneralAnswerResponse) -> dict:
+        """The answer as returned, and where our library had nothing for the question, its topic: what the missed list counts (ADR-0242)."""
+        nothing = not found or (body.model is not None and not body.covered)
+        return {**body.model_dump(mode="json", exclude={"run_id"}), **({"missed": topic_of(asked.question)} if nothing else {})}
+
     return _deliver(request, response, actor, asked, compute, llm_of=lambda body: (body.writer, body.model) if body.model else (None, None),
-                    calls=calls)
+                    calls=calls, recorded=recorded)
 
 
 @app.post("/v1/workspace/theory-sections", response_model=TheorySectionsResponse)
@@ -7839,8 +7848,7 @@ def find_theory_sections(asked: TheorySectionsRequest, actor: Actor, request: Re
     every subject, the library's materials in words only and our own worked examples (ADR-0211), with the worked repair examples it finds
     after them, beyond `limit` (ADR-0242). No result is sent here, no model is
     called and nothing is computed: the sections are the documents' text, cut and ranked (`theory.py`). Recorded with its actor
-    (ADR-0026) as the question and the ids of the sections found, never their text, so the questions that find nothing can be read
-    back."""
+    (ADR-0026) as the question and the ids of the sections found, never their text, and one that finds nothing with its topic (`missed.py`, ADR-0242)."""
     # a wing's question: its theory and the reference pages (ADR-0127); a repair's: its theory and the page "Bonded repairs" (ADR-0136);
     # a part's: its theory, its page and both (ADR-0127 amendment 1); any project's: the one shelf (ADR-0211)
     if asked.about == "all":  # the private airfoil store, as it is now (ADR-0218 amendment 1)
@@ -7849,8 +7857,10 @@ def find_theory_sections(asked: TheorySectionsRequest, actor: Actor, request: Re
     else:
         among = {"wing": wing_sections, "repair": repair_sections, "part": part_sections}.get(asked.about, lambda: None)()
         ranked = find_theory(asked.question, among=among, limit=asked.limit)
+        if asked.about == "repair":  # and the published repairs, in places of their own (ADR-0242)
+            ranked += find_worked_repairs(asked.question)
     found = [section for section, _ in ranked]
-    run_id = _record(request, actor, asked, response={"sections": [section.id for section in found]})
+    run_id = _record(request, actor, asked, response={"sections": [section.id for section in found], **({} if found else {"missed": topic_of(asked.question)})})
     if run_id is not None:
         response.headers[RUN_ID_HEADER] = str(run_id)
     return TheorySectionsResponse(run_id=None if run_id is None else str(run_id),

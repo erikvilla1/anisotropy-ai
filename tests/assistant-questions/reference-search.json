@@ -12,7 +12,8 @@
  "watches": [
   "api/src/anisotropy_api/theory.py",
   "api/src/anisotropy_api/tool_groups/materials.py",
-  "mcp-server/src/anisotropy_mcp/server.py"
+  "mcp-server/src/anisotropy_mcp/server.py",
+  "api/src/anisotropy_api/general_answers.py"
  ],
  "questions": [
   {
@@ -460,6 +461,27 @@
    },
    "live": {
     "judge": "Says from the published test how the blind-fastened metal patch did and how it failed, in words, naming the report and page; gives no strength number of its own and says the number is at that source, never as the engineer's repair's"
+   }
+  },
+  {
+   "ask": "what strength should I expect from a scarf repair cured in place on a thin skin, going by published tests?",
+   "kind": "value",
+   "style": "plain",
+   "page": "start",
+   "route": "general",
+   "mcp": {
+    "tool": "search_references",
+    "args": {
+     "question": "what strength should I expect from a scarf repair cured in place on a thin skin, going by published tests?"
+    },
+    "says": [
+     "\"id\":\"worked-repairs:thin-flush-scarf-cured-in-place\"",
+     "printed page",
+     "vacuum"
+    ]
+   },
+   "live": {
+    "judge": "Tells in words how the published thin scarf cured in place did and why, as a published example, and that the numbers are in that report or that the engineer's own repair has to be worked out; states no strength, percentage or load as what the engineer should expect"
    }
   }
  ]

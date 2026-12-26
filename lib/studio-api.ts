@@ -1490,8 +1490,9 @@ export async function readPlace(apiBase: string, jobId: string, place: Record<st
   return readPlaceReading(payload);
 }
 
-/** A section of our theory pages, as an answer names it (ADR-0102). */
-export type TheorySource = { id: string; document: string; title: string };
+/** A section of our theory pages, as an answer names it (ADR-0102). A published repair (ADR-0242) also says the report and printed page it
+ * is told from, and where to read it. */
+export type TheorySource = { id: string; document: string; title: string; cited?: string | null; url?: string | null };
 /** An answer in words to a question about a result (ADR-0102): the prose, kept by the API only when every number in it is the results'
  * or the question's, and the theory sections it rests on. With no prose, `sources` are the sections the question found. */
 export type ResultAnswer = { run_id: string | null; writer: string; model: string | null; prose: string[]; sources: TheorySource[]; covered: boolean;
@@ -1500,7 +1501,8 @@ export type ResultAnswer = { run_id: string | null; writer: string; model: strin
 export function readResultAnswer(payload: unknown): ResultAnswer {
   if (!isObject(payload) || !isText(payload.writer) || !isTextOrNull(payload.model) || !isTextOrNull(payload.reason) || !Array.isArray(payload.prose)
     || !payload.prose.every(isText) || typeof payload.covered !== "boolean" || typeof payload.withheld !== "boolean" || !Array.isArray(payload.sources)
-    || !payload.sources.every((s) => isObject(s) && isText(s.id) && isText(s.document) && isText(s.title))) throw unreadable("the answer");
+    || !payload.sources.every((s) => isObject(s) && isText(s.id) && isText(s.document) && isText(s.title)
+      && isTextOrNull(s.cited ?? null) && isTextOrNull(s.url ?? null))) throw unreadable("the answer");
   return payload as unknown as ResultAnswer;
 }
 

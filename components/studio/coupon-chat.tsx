@@ -52,6 +52,7 @@ import { takeConfirmed } from "@/lib/reading";
 import { hasWork, isUuid, projectOfRecord, uploadOf } from "@/lib/project-store";
 import { saysMore, TARGET_TITLES } from "@/lib/work-intent";
 import { SwitchAsk } from "@/components/workspace/switch-ask";
+import { SourceName } from "@/components/workspace/theory-answer";
 import { KeptEntryView, useKeptTalk, type KeptWordsEntry } from "@/components/workspace/conversation";
 import { planWaits, requestWaits } from "@/lib/kept-plans";
 import { tabStorage, useProject } from "./project-context";
@@ -903,7 +904,7 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
       <div data-testid="chat-general" data-covered={covered}>
         {more.map((line, i) => <p key={i} data-testid="chat-general-sentence">{line}</p>)}
         {!prose.length ? <p>Ask about the setup instead, for example “is it ready to run?”.</p> : covered ? <p className="chat-note">From our theory pages.</p> : null}
-        {covered ? <details><summary>Details</summary><p data-testid="chat-general-sources">Our theory pages: {sources.join("; ")}.</p></details> : null}
+        {covered ? <details><summary>Details</summary><p data-testid="chat-general-sources">Our theory pages: {answer.sources.map((s, i) => <span key={s.id}>{i ? "; " : ""}<SourceName source={s} /></span>)}.</p></details> : null}
       </div>
     ) });
   }

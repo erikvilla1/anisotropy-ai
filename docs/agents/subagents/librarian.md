@@ -24,7 +24,7 @@ You work when you are called, on one batch or one list. You are not a standing j
 ## What you own
 
 - The files under `library/` that explain, their scored questions in `api/tests/fixtures/`, and the free check, `scripts/check-reference-library.py`.
-- The missed list: topics where the search found nothing useful.
+- The missed list, `library/missed-topics.json` from our own questions and `scripts/missed-topics.py --live` from the site's: topics where the library had nothing useful, and how often.
 
 ## Rules
 

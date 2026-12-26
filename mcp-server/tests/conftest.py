@@ -312,7 +312,7 @@ class FakeApi:
             if body.get("about") == "wing":  # the wing's questions: the API's own search of the wing's pages
                 return httpx.Response(200, json={"run_id": None, "sections": wing_sections(body["question"], body.get("limit", 2))})
             if body.get("about") == "repair":  # the repair's questions: the API's own search of the repair's pages
-                return httpx.Response(200, json={"run_id": None, "sections": repair_sections(body["question"], body.get("limit", 2))})
+                return httpx.Response(200, json={"run_id": None, "sections": repair_sections(body["question"], body.get("limit", 2)) + shown(theory().find_worked_repairs(body["question"]))})
             if body.get("about") == "all":  # the one shelf (ADR-0211), and the published repairs after it (ADR-0242)
                 return httpx.Response(200, json={"run_id": None, "sections": shown(theory().find_on_shelf(body["question"], limit=body.get("limit", 3)))})
             return httpx.Response(200, json={"run_id": None, "sections": self.sections})

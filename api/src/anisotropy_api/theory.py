@@ -53,7 +53,7 @@ import math
 import re
 import tomllib
 from dataclasses import dataclass
-from functools import lru_cache
+from functools import cached_property, lru_cache
 from pathlib import Path
 
 try:  # the meaning ranking (ADR-0178): absent when this file is loaded alone by its path, as the MCP server's tests load it
@@ -115,7 +115,7 @@ class Section:
     subject: str = ""  # "wing" or "references", found only when asked for by subject; "" for every other
     also: str = ""  # the other words it is asked by, from its `<!-- also: ... -->` line
 
-    @property
+    @cached_property  # a question is ranked over every section, so each one's words are cut once
     def words(self) -> list[str]:
         return words_of(self.text) + (words_of(self.title) + words_of(self.also)) * TITLE_WEIGHT
 
@@ -310,7 +310,21 @@ def material_section(material_id: str, datasets: list[dict]) -> Section:
         lines.append("; ".join(said) + (f": {words}" if words else "."))
         lines.append(cited(dataset["source"]))
     return Section(f"materials:{material_id}", "materials", "Material library", first["name"], "\n\n".join(lines), "materials",
-                   f"{first['family']}, {first['architecture'].replace(' · ', ', ')}, material")
+                   f"{first['family']}, {first['architecture'].replace(' · ', ', ')}, material, {material_key(first['name'])}")
+
+
+def material_key(name: str) -> str:
+    """A material's whole name as one word its section alone is asked by, however the name is spaced or cut: "IM7 / 8552" is
+    "nameim78552". A name's figures are no words to the search, so without it one adhesive of a maker's numbers is any other (ADR-0242)."""
+    return "name" + re.sub(r"[^a-z0-9]", "", name.lower())
+
+
+def material_names(question: str) -> set[str]:
+    """The whole names of the library's materials a question says, as their sections' words; of a name inside a longer one said ("EA 9396"
+    in "7781/EA 9396") the longer alone."""
+    held = {material_key(section.title) for section in material_sections()}
+    said = {"name" + joined for joined in joined_words(question)} & held
+    return {name for name in said if not any(name[4:] in other[4:] for other in said - {name})}
 
 
 @lru_cache(maxsize=1)
@@ -675,7 +689,7 @@ def by_words(question: str, among: tuple[Section, ...], counted_in: tuple[Sectio
     """Every section of `among` that shares a word with the question, best first, by the words alone (BM25). How rare a word is and how
     long a section is on average are counted over `counted_in`, by default the sections searched, so the scores of two sets counted over
     one of them can be laid side by side."""
-    asked = set(words_of(question)) | set(named_words(question))
+    asked = set(words_of(question)) | set(named_words(question)) | material_names(question)
     if _stored_keys:  # a stored airfoil's name written in pieces ("NACA 64-008A", "64(2)-215"), joined as its section holds it
         asked |= joined_words(question) & _stored_keys
     if not asked or not among:
@@ -728,6 +742,16 @@ def find_on_shelf(question: str, limit: int = 4) -> list[tuple[Section, float]]:
     return find(question, among=shelf_sections(), limit=limit) + find_worked_repairs(question)
 
 
+def worked_repair_cited(section_id: str) -> tuple[str, str | None] | None:
+    """Where a worked repair example is from, short enough to stand beside its name, and its link: "NASA CR-159056 (1979), printed page
+    14". None for any other section, whose document and title are its source."""
+    entry = worked_repairs().get(section_id.removeprefix("worked-repairs:")) if section_id.startswith("worked-repairs:") else None
+    if entry is None:
+        return None
+    source = entry["source"]
+    return f"{source['report']} ({source['year']}{', ' + source['label'] if source.get('label') else ''}), {pages_said(source['pages'])}", source.get("url")
+
+
 PART_BESIDE = 2  # how many sections of the part's theory are placed ahead of what the plain pages found
 
 
@@ -741,6 +765,22 @@ def find_at_start(question: str, limit: int = 2) -> list[tuple[Section, float]]:
     if plain and plain[0][0].title != GAPS:
         return plain
     return find(question, among=part_theory_sections(), limit=PART_BESIDE) + plain
+
+
+CHAT_BESIDE = 2  # how many of the shelf's sections stand beside what the pages of the chat's own subject found
+
+
+def find_for_chat(question: str, limit: int = 2, first: list[tuple[Section, float]] | None = None) -> list[tuple[Section, float]]:
+    """What a question asked in the site's chat finds (ADR-0242): what its own pages found, `first` or as `find_at_start` reads them, all
+    of it and in its order; then up to CHAT_BESIDE sections of the one shelf that match the question better than the best of those, by
+    the shelf's own word counts, so a material, a worked example or another subject's page is found where the pages have less to say; then
+    the published repairs the question finds (`find_worked_repairs`)."""
+    pages = first or find_at_start(question, limit=limit)
+    ranked = by_words(question, shelf_sections())
+    held = {section.id for section, _ in pages}
+    best = max((score for section, score in ranked if section.id in held), default=0.0)
+    beside = [(section, score) for section, score in ranked if section.id not in held and score > best][:CHAT_BESIDE]
+    return pages + beside + find_worked_repairs(question)
 
 
 # Words and meaning together (ADR-0178, proposed). Where every section searched is of these subjects (the wing's search and the part's),

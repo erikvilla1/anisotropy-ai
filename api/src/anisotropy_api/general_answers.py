@@ -3,7 +3,7 @@ of our own theory pages that the question's words find (`theory.find`) go to a m
 schema: the answer, the ids of the sections it rests on, whether they cover the question, and the kind of work the question asks to set
 up, from those the page offers, or none. The guard is the why answers' (ADR-0102): the answer stands only when every number in it is the
 question's, since there is no fact sheet; a number of the theory pages is said in words. A ply named by its angle ("the 90-degree ply")
-is the name of a kind of ply, not a value, and stands. The sections are named by the page from their
+is the name of a kind of ply, not a value, and stands; so does the name of a material or an airfoil shown (ADR-0242). The sections are named by the page from their
 ids, and an id or a kind that was not offered is dropped. The page sets nothing up on the model's word: a kind named is offered as a
 button.
 
@@ -34,6 +34,21 @@ NONE = "none"
 # word, are the names of kinds of ply and no value of a result, so the guard reads past them (ADR-0121 amendment 6). Any other number
 # still needs the question.
 PLY_ANGLE = re.compile(r"(?<![\w.])[±+\-−]?(?:0|15|30|45|60|75|90)(?:\s*°|\s*-?\s*degrees?\b)")
+
+
+# The sections whose title is a name with figures in it: a material ("EA 9396", "IM7 / 8552") or an airfoil ("NACA 2412")
+NAMED = {"materials", "airfoils"}
+
+
+def names_read_past(text: str, found: list[Section]) -> str:
+    """The answer without the names of the materials and airfoils it was shown (ADR-0242): the figures of a name are no value, so the
+    guard reads past them. Only a whole name with a letter in it, as its section's title writes it, however it is spaced: "EA 9396" of
+    "7781 / EA 9396", never "7781" alone."""
+    names = {name for s in found if s.subject in NAMED for name in (s.title, *s.title.split(" / ")) if re.search(r"[A-Za-z]", name) and re.search(r"\d", name)}
+    for name in sorted(names, key=len, reverse=True):
+        pieces = re.findall(r"[A-Za-z]+|\d+(?:\.\d+)?|[^\w\s]", name)
+        text = re.sub(r"(?<!\w)" + r"\s*".join(re.escape(piece) for piece in pieces) + r"(?!\w)", " ", text, flags=re.I)
+    return text
 
 
 def general_schema(ids: list[str], kinds: list[str]) -> dict[str, Any]:
@@ -72,7 +87,7 @@ def general_guard(raw: dict[str, Any], question: str, found: list[Section], kind
         return KeptGeneral(reason="the model's answer held no text", start=start)
     if len(text) > MAX_ANSWER:
         return KeptGeneral(withheld=True, reason="the model's answer was longer than an answer here may be", start=start)
-    guard = number_guard(PLY_ANGLE.sub(" ", text), {"the question": question})
+    guard = number_guard(PLY_ANGLE.sub(" ", names_read_past(text, found)), {"the question": question})
     if not guard.ok:
         return KeptGeneral(withheld=True, reason="the model's answer held numbers that are not in the question: " + ", ".join(guard.offending), start=start)
     words = verdict_guard(text, None)  # no result to hold it to: only that it decides nothing for the engineer (ADR-0139)

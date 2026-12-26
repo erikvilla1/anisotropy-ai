@@ -77,6 +77,10 @@ uv run --project api python scripts/check-reference-library.py --against <the pr
 
 The first is part of the tests, so a wrong entry cannot merge. Run the other two by hand each month and before a batch. "Not checked" means that a site refused a program or the network did not allow it: open those in a browser before you call one broken.
 
+## The missed list
+
+`uv run --project api python scripts/missed-topics.py` counts the topics of our own test questions whose section a chat would not be shown; `--write` keeps the list in `library/missed-topics.json`. With `--live` and the database's address it counts the site's, by topic alone. Work it from the top, and write your own question for a topic: a customer's words are never on the list or in your notes. A topic that is missed often may need a new entry, or only the everyday words added to one we have.
+
 ## Pitfalls
 
 - A page that answers a question must not be pushed down by an example of it. Worked repair examples have places of their own after the pages for that reason (ADR-0242).

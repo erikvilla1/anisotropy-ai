@@ -1,0 +1,62 @@
+{
+ "from": "our own test questions",
+ "asked": 320,
+ "missed": [
+  {
+   "topic": "loads and supports",
+   "questions": 7
+  },
+  {
+   "topic": "adhesives and bond lines",
+   "questions": 6
+  },
+  {
+   "topic": "laminate theory",
+   "questions": 6
+  },
+  {
+   "topic": "mesh and solver",
+   "questions": 6
+  },
+  {
+   "topic": "failure criteria and strength",
+   "questions": 3
+  },
+  {
+   "topic": "stiffeners, spars and ribs",
+   "questions": 3
+  },
+  {
+   "topic": "buckling",
+   "questions": 2
+  },
+  {
+   "topic": "something else",
+   "questions": 2
+  },
+  {
+   "topic": "allowables and test statistics",
+   "questions": 1
+  },
+  {
+   "topic": "bolted joints and fasteners",
+   "questions": 1
+  },
+  {
+   "topic": "cost, time and shop work",
+   "questions": 1
+  },
+  {
+   "topic": "materials",
+   "questions": 1
+  },
+  {
+   "topic": "repairs of bonded patches",
+   "questions": 1
+  },
+  {
+   "topic": "surface preparation",
+   "questions": 1
+  }
+ ]
+}
