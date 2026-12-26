@@ -375,6 +375,35 @@ def crossings(model: WingModel) -> np.ndarray:
     return model.mesh.nodes[held]
 
 
+def core_places(model: WingModel) -> tuple[np.ndarray, np.ndarray]:
+    """Where a section's shear can be read, each element's four places and then its four corners (ne, 8, 3), m, and which of them lie within
+    CROSSING thicknesses of their section of a point where a web crosses a rib (ne, 8)."""
+    corner = model.mesh.nodes[model.mesh.elements[:, :4]]
+    at = np.concatenate([np.einsum("mc,ecx->emx", PLACES, corner), corner], axis=1)
+    points = crossings(model)
+    if not len(points):
+        return at, np.zeros(at.shape[:2], dtype=bool)
+    thickness = np.array([sum(layer.thickness_m for layer in section.layers) for section in model.sections])[model.section_of]
+    return at, cKDTree(points).query(at)[0] <= CROSSING * thickness[:, None]
+
+
+def core_unread(model: WingModel) -> float:
+    """The share, by area, of the cores of a stated shear strength that lies too near a crossing to be read, whatever the elements' size:
+    each element is looked at in eight by eight parts."""
+    cored = np.flatnonzero(np.array([section.transverse is not None and section.layup.core.shear_strength_Pa is not None
+                                     for section in model.sections])[model.section_of])
+    points = crossings(model)
+    if not len(points) or not cored.size:
+        return 0.0
+    corner = model.mesh.nodes[model.mesh.elements[cored, :4]]
+    area = np.linalg.norm(np.cross(corner[:, 2] - corner[:, 0], corner[:, 3] - corner[:, 1]), axis=1) / 2
+    side = (np.arange(8) + 0.5) / 8
+    parts = np.array([[(1 - x) * (1 - y), x * (1 - y), x * y, (1 - x) * y] for x in side for y in side])
+    thickness = np.array([sum(layer.thickness_m for layer in section.layers) for section in model.sections])[model.section_of[cored]]
+    near = cKDTree(points).query(np.einsum("mc,ecx->emx", parts, corner))[0] <= CROSSING * thickness[:, None]
+    return float((area * near.mean(axis=1)).sum() / area.sum())
+
+
 def core_shear(model: WingModel, forces: np.ndarray, from_m: float = 0.0) -> tuple[np.ndarray, np.ndarray]:
     """Each element's largest shear stress in its core, Pa (ne,), nothing where it has none or none of it is read, and where that is
     (ne, 3), m: the shear force over its places, and carried linearly to its corners (CORNERS), through the plies' equilibrium
@@ -388,18 +417,14 @@ def core_shear(model: WingModel, forces: np.ndarray, from_m: float = 0.0) -> tup
     smaller: on the example wing 0.74, 0.83, 0.85 and 0.97 MPa on 20, 10, 5 and 2.5 mm, where outside it is 0.74 to 0.76 (ADR-0117
     amendment 4)."""
     out, where = np.zeros(forces.shape[0]), model.mesh.nodes[model.mesh.elements[:, :4]].mean(axis=1)
-    corner = model.mesh.nodes[model.mesh.elements[:, :4]]
-    at = np.concatenate([np.einsum("mc,ecx->emx", PLACES, corner), corner], axis=1)  # (ne, places and corners, 3)
-    points = crossings(model)
-    near = cKDTree(points).query(at)[0] if len(points) else np.full(at.shape[:2], np.inf)
+    at, near = core_places(model)
     forces = np.concatenate([forces, np.einsum("me,kex->kmx", CORNERS, forces)], axis=1)
     for k, section in enumerate(model.sections):
         cores = [j for j, layer in enumerate(section.layers) if layer.material == "CORE"]
         mine = np.flatnonzero(model.section_of == k)
         if not cores or not mine.size:
             continue
-        thickness = sum(layer.thickness_m for layer in section.layers)
-        read = (at[mine, :, 1] >= from_m) & (near[mine] > CROSSING * thickness)
+        read = (at[mine, :, 1] >= from_m) & ~near[mine]
         profile = _shear_profile(section_plies(section.layup, section.layers))
         size = np.max([np.linalg.norm(forces[mine] @ _shear_of(profile[j][2](t)).T, axis=2) for j in cores for t in CORE_HEIGHTS], axis=0) * read
         most = size.argmax(axis=1)
@@ -821,8 +846,11 @@ def fe_cases(model: WingModel, results: PatternResults, shear_center_m: float) -
             across = shear_forces(model, s, results)
             for found, start in ((checks, root_zone(model)), (root_checks, 0.0)):
                 tau, where = core_shear(model, across, start)
-                core_ratio = np.where(np.isfinite(core_strength), core_strength / np.maximum(tau, 1e-300), np.inf)
-                found.append(_check(CORE_SHEAR, core_ratio, core_mode, np.ones(len(every), dtype=bool), every, model.part_of, no_angle, where, envelope))
+                read = np.isfinite(core_strength) & (tau > 0)
+                if not read.any():  # every place of the cores lies too near a crossing: no margin, never an endless one
+                    continue
+                core_ratio = np.where(read, core_strength / np.maximum(tau, 1e-300), np.inf)
+                found.append(_check(CORE_SHEAR, core_ratio, core_mode, read, every, model.part_of, no_angle, where, envelope))
         out.append(FeCase(case=case, factors=factors, tip_deflection_m=deflection, tip_twist_rad=twist, applied_lift_N=applied,
                           checks=tuple(checks), root_checks=tuple(root_checks)))
     return out

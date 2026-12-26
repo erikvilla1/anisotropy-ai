@@ -35,7 +35,7 @@ from anisotropy_engine.wing.section import box_section
 from anisotropy_engine.wing.wing_file import CORE_WORKED, SPEED_UNITS, WING_UNITS, not_checked
 
 from .wing_model import (
-    CORE_SHEAR, CROSSING, MM, FeBuckling, FeCase, FeCheck, FeSection, ModeResults, WingModel, WingModelError, _outboard_ratio, buckling_cases, build_wing_model, crossings, fe_cases,
+    CORE_SHEAR, CROSSING, MM, FeBuckling, FeCase, FeCheck, FeSection, ModeResults, WingModel, WingModelError, _outboard_ratio, buckling_cases, build_wing_model, core_unread, fe_cases,
     fe_section, flutter_by_altitude, panel_buckling, root_zone, run_modes, run_wing_model, typical_section,
 )
 from .wing_shape import ShapeError
@@ -113,14 +113,18 @@ def core_words(solved: Solved) -> list[str]:
     """Said beside a core's margin: that it is above nothing by less than a finer mesh can move it, and that a core is not judged round the
     points where a web crosses a rib, where the model's shear has no end (`wing_model.core_shear`)."""
     margins = [check.margin_ultimate for case in solved.cases for check in case.checks if check.name == CORE_SHEAR]
-    if not margins:
+    strong = [section for section in solved.model.sections if section.transverse is not None and section.layup.core.shear_strength_Pa is not None]
+    if not strong:
         return []
+    near = f"{CROSSING * max(sum(layer.thickness_m for layer in section.layers) for section in strong) / MM:.0f} mm"
+    if not margins:
+        return [f"The core's shear is not judged on this wing: all of the core lies within {near} of a point where a spar web crosses a rib or in the "
+                "clamped root's zone, where the model cannot settle it. Check it separately."]
     out = []
     if 0 <= min(margins) < CORE_MOVES:
         out.append(f"The core's shear margin of {min(margins):+.2f} is less than a finer mesh can take from it, so take the core as not shown to hold.")
-    if len(crossings(solved.model)):
-        thickest = max(sum(layer.thickness_m for layer in section.layers) for section in solved.model.sections if section.transverse is not None)
-        out.append(f"Within {CROSSING * thickest / MM:.0f} mm of each point where a spar web crosses a rib, the core's shear is not judged: "
+    if share := core_unread(solved.model):
+        out.append(f"Within {near} of each point where a spar web crosses a rib, about {max(1, round(100 * share))} % of the core, its shear is not judged: "
                    "it is highest there and the model cannot settle it. Fill or strengthen the core there, or check it separately.")
     return out
 

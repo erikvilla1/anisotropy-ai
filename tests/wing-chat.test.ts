@@ -103,6 +103,16 @@ test("a finite element check that finds the wing short leads the answer, whateve
   assert.equal(asked("does the web hold?", short(-0.2)).heading, asked("does the web hold?", null).heading, "the example's webs have no core");
   assert.match(asked("does it hold at limit load?", short(-0.2)).heading, /^Core shear −0\.200 by the finite element check, at ultimate load$/);
   assert.equal(asked("what is the tip deflection", short(-0.2)).heading, asked("what is the tip deflection", null).heading);
+  // whether the core holds is the check's to say, never the hand calculation's
+  assert.equal(asked("does the core hold?", null).heading, "The core's shear is not checked by hand");
+  assert.match(asked("does the core hold?", null).lines[0], /the finite element check does that/);
+  const core = Math.min(...check.cases.map((c) => c.core!)), every = (margin: number | null) => ({ ...check, cases: check.cases.map((c) => ({ ...c, core: margin })) });
+  assert.equal(asked("does the core hold?", check).heading, `Yes: core shear +${core.toFixed(3)} by the finite element check`);
+  assert.equal(asked("will the foam core fail?", check).heading, `No: core shear +${core.toFixed(3)} by the finite element check`);
+  assert.equal(asked("does the honeycomb hold?", every(-0.2)).heading, "No: core shear −0.200 by the finite element check");
+  const close = { ...every(0.2), not_checked: ["The core's shear margin of +0.20 is less than a finer mesh can take from it, so take the core as not shown to hold.", ...check.not_checked!] };
+  assert.equal(asked("does the core hold?", close).heading, "Not shown to hold: core shear +0.200 by the finite element check");
+  assert.equal(asked("does the core hold?", every(null)).heading, "The core's shear is not judged");
   const panel = { ...check, buckling: check.buckling.map((b, i) => (i ? b : { ...b, margin_ultimate: -0.3 })) };
   assert.equal(asked("does it pass?", panel).heading, `No: ${check.buckling[0].part.toLowerCase()} buckling −0.300 by the finite element check`);
 });

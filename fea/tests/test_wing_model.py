@@ -16,6 +16,7 @@ from anisotropy_engine.laminate import abd_matrices
 from anisotropy_engine.wing import analyze_wing, wing_from_dict
 from anisotropy_engine.wing.flutter import TypicalSection, flutter_speed
 from anisotropy_engine.wing.section import box_section, member_laminate
+from anisotropy_fea import wing_model
 from anisotropy_fea.calculix import find_ccx
 from anisotropy_fea.mesher import gmsh_available
 from anisotropy_fea.wing_model import (
@@ -284,7 +285,7 @@ def test_panel_buckling_takes_each_bays_own_loads(box_model, solved):
 
 @needs_gmsh
 @needs_ccx
-def test_a_core_without_a_strength_has_no_margin_and_a_foam_core_buckles_the_panels_at_its_crimping_load(box_model, solved):
+def test_a_core_without_a_strength_or_read_nowhere_has_no_margin_and_a_foam_core_buckles_the_panels_at_its_crimping_load(box_model, solved, monkeypatch):
     """The same solve read twice (ADR-0117 amendment 4): the core's margin follows its stated strength, and the panels' loads on a skin
     whose core is a light foam's, a twentieth as stiff in shear, buckle it at the load its shear carries and no more."""
     model, center = box_model, box_section(box_model.wing).shear_center_m
@@ -301,6 +302,9 @@ def test_a_core_without_a_strength_has_no_margin_and_a_foam_core_buckles_the_pan
     crimps = member_laminate(foam.parts["Upper skin"].stack).core_shear
     soft, stiff = (panel_buckling(m, solved, buckling_cases(m))[0] for m in (foam, model))
     assert soft.factor < 0.25 * stiff.factor and soft.factor * -min(soft.loads[:2]) <= crimps * (1 + 1e-9)
+    monkeypatch.setattr(wing_model, "CROSSING", 100.0)  # as on a wing so short between its ribs that all its core lies beside a crossing
+    assert wing_model.core_unread(model) == pytest.approx(1.0)
+    assert all(check.name != "core shear" for c in fe_cases(model, solved, center) for check in (*c.checks, *c.root_checks)), "no margin, not an endless one"
 
 
 @needs_gmsh

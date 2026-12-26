@@ -150,7 +150,7 @@ test("the finite element check is worded from its report: both lowest margins, w
   assert.equal(words.headline, "Away from the clamped root (from 0.046 m out): lowest margin +0.094 by the finite element model, +0.116 by the hand calculation, on B-basis strengths.");
   assert.equal(words.where, "The model's: skin strength, upper skin, 0.0611 m from the root, 0.139 m from the leading edge, 0° ply, longitudinal compression, "
     + "case 6 (Positive high angle of attack). Both are read from 0.046 m out, one web height from the root. The core's lowest margin in shear is +0.445.");
-  assert.deepEqual(words.left, ["Within 22 mm of each point where a spar web crosses a rib, the core's shear is not judged: it is highest there and the model cannot settle it. Fill or strengthen the core there, or check it separately.",
+  assert.deepEqual(words.left, ["Within 22 mm of each point where a spar web crosses a rib, about 2 % of the core, its shear is not judged: it is highest there and the model cannot settle it. Fill or strengthen the core there, or check it separately.",
     "The core of the skins is taken as alike in shear along and across the span: for a honeycomb, give the lower of its two stiffnesses and strengths.",
     "Whether the thin faces of the skins wrinkle on their core, dimple into its cells, crush it or come off it is not checked."], "the core's shear is the check's own (ADR-0117 amendment 4)");
   assert.match(words.root, /At the root itself the model's lowest is −0\.486 \(core shear, upper skin, case 6\)\.$/);

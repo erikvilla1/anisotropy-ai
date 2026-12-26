@@ -980,7 +980,6 @@
  ],
  "not_checked": [
   "The core's shear margin of +0.18 is less than a finer mesh can take from it, so take the core as not shown to hold.",
-  "Within 22 mm of each point where a spar web crosses a rib, the core's shear is not judged: it is highest there and the model cannot settle it. Fill or strengthen the core there, or check it separately.",
   "The core of the skins is taken as alike in shear along and across the span: for a honeycomb, give the lower of its two stiffnesses and strengths.",
   "Whether the thin faces of the skins wrinkle on their core, dimple into its cells, crush it or come off it is not checked."
  ],

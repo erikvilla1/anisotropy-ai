@@ -45,7 +45,7 @@ export type WingAsk =
   // `check`: for the working (ADR-0160), the one check a message names ("the formula for the web buckling margin")
   // `verdict`: what a yes-or-no question is Yes to, and the load it names (ADR-0128 amendment 2)
   // `named`: for a question of the criterion, the one the message names ("what is the tsai-wu there?"), when it names one
-  | { route: "wing-result"; topic: ResultTopic; yesNo: boolean; part?: WingPart | null; decides?: boolean; check?: WingCheckName; named?: string | null; verdict?: AskedVerdict; stress?: AskedStress }
+  | { route: "wing-result"; topic: ResultTopic; yesNo: boolean; part?: WingPart | null; decides?: boolean; core?: boolean; check?: WingCheckName; named?: string | null; verdict?: AskedVerdict; stress?: AskedStress }
   | { route: "wing-rules"; rules: WingRuleName[]; part: WingPart | null; limit: boolean }
   | { route: "wing-strengths"; part: WingPart | null }
   /** A question of why, how or which test: the reference pages answer it, beside the wing's own facts on what it names. */
@@ -270,7 +270,7 @@ export function readWingAsk(message: string): WingAsk {
   if (topic === "criterion") return { route: "wing-result", topic, yesNo, named: criterionNamed(text) };
   if (topic) {
     const decides = topic === "verdict" && DECIDES.test(text), judged = topic === "verdict" || topic === "skin" || topic === "web" || (CHECK_NAMES as readonly string[]).includes(topic);
-    return { route: "wing-result", topic, yesNo, ...(decides ? { decides: true } : {}), ...(judged && (yesNo || decides) ? { verdict: { so: soAsked(text), level: askedLevel(text) } } : {}) };
+    return { route: "wing-result", topic, yesNo, ...(decides ? { decides: true } : {}), ...(topic === "verdict" && CORE.test(text) ? { core: true } : {}), ...(judged && (yesNo || decides) ? { verdict: { so: soAsked(text), level: askedLevel(text) } } : {}) };
   }
   if (/\?$/.test(text) || /^(?:what|how|when|where|which|should)\b/.test(text)) return { route: "wing-reference", topic: null };
   return { route: "wing-unread" };
@@ -322,6 +322,7 @@ const FAILING = String.raw`(?:fail|buckl|break|broke|crack|crush|collaps|snap|ru
 const SO_FIRST = /\bfirst\b|\bgovern|\bcritical\b|\bweakest\b|\bworst\b|\blowest\b/;
 const SO_FAILS = new RegExp(String.raw`\b${FAILING}|\bnegative\b|\bbelow (?:zero|0)\b|\bunsafe\b|\boverload|\btoo (?:thin|weak)\b`);
 const NOT_FAILS = new RegExp(String.raw`(?:\b(?:not|never|without|no|against|before|resists?)|n't)\s+(?:\w+\s+)?${FAILING}`, "g");
+const CORE = /\b(?:core|honeycomb|foam)\b/; // a part of the wing only its finite element check works (ADR-0117 amendment 4)
 const SO_HOLDS = /\b(?:hold|pass|surviv|withst|resist|stay|meet)\w*|\b(?:ok|okay|fine|safe|safely|strong|enough|positive|adequate|sufficient|good|carry|take|bear)\b/;
 
 /** What a yes-or-no question asks to be so: "will the spar break?" that it fails, "does the skin hold without buckling?" that it holds,
@@ -521,11 +522,24 @@ function atLevel(v: ReturnType<typeof wingVerdict>, check: WingCheck, name: Wing
       : `${CHECK_WORDS[name]} ${name.endsWith("buckling") ? "buckles the panel" : "reaches the ply's strength"} at ${shown(check.strength_ratio)} × limit load.` };
 }
 
+/** Whether a wing's core holds, by its check: the core's lowest margin in shear, said to hold only where the check's own words do not say
+ * that a finer mesh could take it (`core_words` in the check). */
+function coreSaid(said: WingSaid, so: AskedVerdict["so"], check: WingFeReport): WingSaid {
+  const margins = check.cases.map((c) => c.core).filter((m): m is number => m !== null), left = check.not_checked ?? [];
+  if (!margins.length) return { ...said, heading: "The core's shear is not judged", lines: left };
+  const low = Math.min(...margins), found = `core shear ${marginText(low)} by the finite element check`;
+  const holds = low < 0 ? false : left.some((line) => line.startsWith("The core's shear margin")) ? null : true;
+  const yes = so === "fails" ? holds === null ? null : !holds : so === "holds" ? holds : null;
+  const heading = holds === null ? `Not shown to hold: ${found}` : yes === null ? capital(found) : `${yes ? "Yes" : "No"}: ${found}`;
+  return { ...said, heading, lines: left };
+}
+
 /** An answer that the hand calculation gives as holding, where the finite element check of the same wing finds a margin under nothing
  * (ADR-0117 amendment 4): the check works what the hand calculation leaves out, a core's shear, so its finding leads and the hand's follows.
  * Any other answer, and a check that finds nothing short, leave it as it was. */
 export function withCheck(said: WingSaid, ask: WingAsk, check: WingFeReport | null, wing: WingDescription | null): WingSaid {
   if (!check || said.kind !== "result" || ask.route !== "wing-result" || !["verdict", "which", "skin", "web"].includes(ask.topic)) return said;
+  if (ask.core && check.core_shear_worked && check.not_checked?.length) return coreSaid(said, ask.verdict?.so ?? null, check);
   const of = ask.topic === "skin" || ask.topic === "web" ? ask.topic : null, layup = of ? wing?.[of === "skin" ? "skin" : "spar"] : null;
   const cored = of === null || (typeof layup === "object" && layup !== null && !Array.isArray(layup) && Number((layup as Record<string, unknown>).core_thickness) > 0);
   const short = feShort(check, of, cored), hand = typeof said.data.margin === "number" ? said.data.margin : null;
@@ -562,6 +576,8 @@ function resultAnswer(ask: Extract<WingAsk, { route: "wing-result" }>, report: W
     case "verdict": case "which": {
       const words = answerWords(report);
       if (!g) return said("none", words.verdict, [words.detail]);
+      // whether the core holds is never the hand calculation's to say: the check's, where there is one (`withCheck`)
+      if (ask.core && report.not_checked?.length) return said("result", "The core's shear is not checked by hand", report.not_checked, { topic: ask.topic });
       const governing = report.cases.find((c) => c.number === g.case && c.altitude === g.altitude);
       const check = governing?.checks[g.check];
       const member = check?.member ? capital(check.member) : CHECK_WORDS[g.check];
