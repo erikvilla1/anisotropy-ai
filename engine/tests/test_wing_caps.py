@@ -12,10 +12,10 @@ from anisotropy_engine.wing.analysis import BEAM_ELEMENTS, Stretch, _beam_nodes,
 from anisotropy_engine.wing.description import SpanSegment, span_segments
 from anisotropy_engine.wing.wing_file import wing_rules
 from anisotropy_engine.units import FOOT, LBF
-from test_wing import example, flat_sided
+from test_wing import NO_CORE, example, flat_sided
 
 CAPS = {"front_width": 0.045, "rear_width": 0.045, "half_stack": [0, 0, 45, -45, 0]}
-SOLID_SKIN = {"skin.core": None, "skin.core_thickness": None}  # a skin of plies only, so the flat box can be summed by hand
+SOLID_SKIN = NO_CORE  # a skin of plies only, so the flat box can be summed by hand
 
 
 def capped(caps: dict | None = None, **changes) -> dict:

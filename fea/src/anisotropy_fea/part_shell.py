@@ -93,6 +93,7 @@ from .part_mesh_quality import mesh_quality
 from .part_pressed import said_beside, said_of_cases
 from .stopwatch import timed
 from .mesh import KernelError, _shear_of, _shear_profile, ply_shear_moduli, shear_stiffness_of_plies
+from .part_rigid import SWINGS_SAYS, turned_by_forces, turns_key, turns_to_check
 from .part_solve import (
     bonds_answer,
     one_held_own,
@@ -702,15 +703,27 @@ def solve_model_kept(model: PartModel, stated: Setup, part_map: dict, stage: Cal
     analysis reads on (ADR-0202 amendment 1)."""
     ours = our_shell(model, stated, drilling)
     loads = our_loads(model, stated, ours)
-    owned, held, axes = our_holds(model, stated, ours)
-    probes = {probe.id: _placed(model, stated, probe.wall, probe.at_m, f"Probe {probe.id}'s point") for probe in stated.probes}
-    path_places(model, stated)  # a path that misses its wall is refused before the solve runs
-    stage("solve")
-    solving = time.perf_counter()
+    # a part whose supports' moves act on a free turn in a way only its solved forces can tell is held for this solve, and its
+    # answer stands only if those forces bear it out (ADR-0169 amendment 22)
+    to_check = turns_to_check(model, stated)
+    if to_check is not None and (np.any(loads.pressure) or loads.moments):
+        to_check = None  # a pressure follows the wall as it turns and a moment's work in a turn is not a force's: not judged, refused
+    model.turns_stay = None if to_check is None else (turns_key(stated), *to_check)
     try:
-        solution = solve_facet(ours.shell, held, loads.forces, pressure=loads.pressure, ties=model.ties, glued=model.glued, axes=axes)
-    except KernelError as exc:
-        raise solve_refusal(exc) from exc
+        owned, held, axes = our_holds(model, stated, ours)
+        probes = {probe.id: _placed(model, stated, probe.wall, probe.at_m, f"Probe {probe.id}'s point") for probe in stated.probes}
+        path_places(model, stated)  # a path that misses its wall is refused before the solve runs
+        stage("solve")
+        solving = time.perf_counter()
+        try:
+            solution = solve_facet(ours.shell, held, loads.forces, pressure=loads.pressure, ties=model.ties, glued=model.glued, axes=axes)
+        except KernelError as exc:
+            raise solve_refusal(exc) from exc
+        if to_check is not None and turned_by_forces(ours.shell.nodes - to_check[1], solution.reaction[:, :3] + loads.nodal, to_check[0]):
+            raise PartSolveRefused(SWINGS_SAYS)
+    except Exception:
+        model.turns_stay = None
+        raise
     seconds = time.perf_counter() - solving
     stage("read")
     return read_kept(model, stated, part_map, ours, loads, owned, solution, probes, seconds, began), solution, held, axes
@@ -747,6 +760,7 @@ def solve_model_cases(model: PartModel, stated: Setup, part_map: dict, stage: Ca
     answered whole, with `governing_case` and every case's row (`part_cases.load_case_row`) as `load_cases`. The supports, and the
     holds a part free to move as a whole takes (ADR-0169 amendment 10), are those of the setup with all its loads, the same in every
     case."""
+    from .part_beside import carries
     from .part_cases import governing, load_case_row
 
     ours = our_shell(model, stated, drilling)
@@ -768,7 +782,7 @@ def solve_model_cases(model: PartModel, stated: Setup, part_map: dict, stage: Ca
         raise solve_refusal(exc) from exc
     seconds = (time.perf_counter() - solving) / len(cases)
     stage("read")
-    rows, answers, best = [], [], None
+    rows, answers, kept, best = [], [], [], None
     for case, own, factors in cases:
         weights = [factors.get(load.id, 0.0) for load in used] + ([1.0] if moved else [])
         solution = combined_solution(solutions, weights)
@@ -776,13 +790,14 @@ def solve_model_cases(model: PartModel, stated: Setup, part_map: dict, stage: Ca
         solved = read_kept(model, own, part_map, ours, loads, owned, solution, probes, seconds, began)
         rows.append(load_case_row(case, solved.answer))
         answers.append(solved.answer)
+        kept.append((case["id"], solution, carries(solved.answer)))
         if governing(rows) == len(rows) - 1:
             best = solved
     assert best is not None
     said_of_cases(best.answer, answers)
     best.answer["governing_case"] = rows[governing(rows)]["id"]
     best.answer["load_cases"] = rows
-    return best
+    return replace(best, cases=tuple(kept))
 
 
 def shear_shares(model: PartModel, solution: FacetSolution) -> tuple[float | None, dict[str, float | None]]:

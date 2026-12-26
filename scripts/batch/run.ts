@@ -11,14 +11,13 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { chromium } from "@playwright/test";
 import { tokenHeaders } from "../site-check/session";
-import { SOLVER_POOL } from "../../worker/solver-queue";
-import { faultList, faultsOf, summaryOf } from "./faults";
+import { LEFT_TO_OTHERS, SOLVER_POOL } from "../../worker/solver-queue";
+import { faultList, faultsOf, summaryOf, type Woken } from "./faults";
 import { judge, type Judged } from "./judge";
 import { missedOf, readProblems, type Problem } from "./problem";
-import { visit, type Site } from "./visit";
+import { BATCH_HEADER, visit, type Site } from "./visit";
 
-/** The solvers a set always leaves to the people on the site. */
-export const LEFT_TO_OTHERS = 10;
+export { LEFT_TO_OTHERS }; // the solvers a set always leaves to the people on the site
 export const AT_ONCE_MOST = SOLVER_POOL - LEFT_TO_OTHERS;
 
 export type Options = { problems: string; site: string; atOnce: number; ai: boolean; minutes: number; missed: string | null; out: string; pictures: boolean };
@@ -57,6 +56,37 @@ export async function atOnce<T, R>(items: readonly T[], size: number, work: (ite
   return results;
 }
 
+/** How long a set waits for its solvers before it begins with those that are ready. */
+export const WAKE_WITHIN_MS = 90_000;
+
+/** The set's solvers are woken before its first problem is asked (ADR-0241 amendment 2). The platform readies sleeping solvers a few at
+ * a time, so of many jobs filed at once the later ones waited over a minute for a solver (the second set on the live site, 2026-12-26).
+ * `ask` asks the site for `wanted` solvers and says how many are awake and free, or null where the site has none to wake (a private
+ * copy runs its own jobs); it is asked again every `pause` until all are, or `within` has passed. An ask that fails is asked again. */
+export async function wakeSolvers(ask: () => Promise<number | null>, wanted: number, within = WAKE_WITHIN_MS, pause = 5000,
+  clock: () => number = Date.now, rest: (ms: number) => Promise<void> = (ms) => new Promise((done) => setTimeout(done, ms))): Promise<Woken | null> {
+  const from = clock();
+  let free = 0;
+  for (;;) {
+    let said: number | null | undefined;
+    try { said = await ask(); } catch { said = undefined; }
+    if (said === null) return null;
+    if (said !== undefined) free = said;
+    if (free >= wanted || clock() - from >= within) return { wanted, free: Math.min(free, wanted), seconds: (clock() - from) / 1000 };
+    await rest(pause);
+  }
+}
+
+/** One ask of the site for `wanted` solvers, as the set's own made-up person number 00: the answer's `free`, null when the site wakes
+ * none or does not count them. Only the status of a refusal is said, never the request, whose headers are the sign-in. */
+export async function askForSolvers(site: Pick<Site, "origin" | "token" | "headers">, run: string, wanted: number): Promise<number | null> {
+  const answer = await fetch(`${site.origin}/api/v1/wake?solvers=${wanted}`, { method: "POST", headers: { ...site.token, ...site.headers, [BATCH_HEADER]: `${run}-00` },
+    redirect: "manual", signal: AbortSignal.timeout(100_000) });
+  if (!answer.ok) throw new Error(`the wake-up's answer was ${answer.status}`);
+  const said = (await answer.json()) as { waking?: unknown; free?: unknown };
+  return said.waking === true && typeof said.free === "number" ? said.free : null;
+}
+
 /** The run's own short name, in every made-up person's address: letters and digits alone (api/src/anisotropy_api/access.py). */
 export const runName = (at = Date.now()) => `b${Math.floor(at / 1000).toString(36)}`;
 export const personOf = (run: string, index: number) => `${run}-${String(index + 1).padStart(2, "0")}`;
@@ -74,6 +104,9 @@ async function main(): Promise<void> {
   const site: Site = { origin: o.site, token, headers: signIn ? { "cf-access-jwt-assertion": signIn } : {}, ai: o.ai, minutes: o.minutes, pictures: o.pictures ? visits : null };
   const run = runName(), began = Date.now();
   console.log(`${problems.length} problems, ${Math.min(o.atOnce, problems.length)} at once, the AI ${o.ai ? "on" : "off"}, as ${run}`);
+  const solvers = Math.min(o.atOnce, problems.length);
+  const woken = solvers > 1 ? await wakeSolvers(() => askForSolvers(site, run, solvers), solvers) : null;
+  if (woken) console.log(`${woken.free} of ${woken.wanted} solvers awake and free after ${Math.round(woken.seconds)} s`);
   const browser = await chromium.launch({ channel: process.env.BROWSER_CHANNEL || undefined, executablePath: process.env.BROWSER_PATH || undefined, args: ["--disable-3d-apis", "--disable-dev-shm-usage"] });
   let done = 0;
   const results = await atOnce(problems, o.atOnce, async (problem, i) => {
@@ -87,9 +120,12 @@ async function main(): Promise<void> {
   const summary = summaryOf(results, seconds);
   // a rerun of the misses keeps the marks of those it did not ask, so the next rerun knows them too
   const kept = before ? before.filter((b) => all.some((p) => p.id === b.id) && !results.some((r) => r.id === b.id)) : [];
-  writeFileSync(join(o.out, "results.json"), JSON.stringify({ run, site: o.site, ai: o.ai, summary, faults: faultsOf(results), results: [...kept, ...results] }, null, 1));
-  writeFileSync(join(o.out, "faults.md"), faultList(`Problems solved at once, ${new Date(began).toISOString().slice(0, 16).replace("T", " ")} UTC`, results, seconds));
-  console.log(JSON.stringify(summary));
+  writeFileSync(join(o.out, "results.json"), JSON.stringify({ run, site: o.site, ai: o.ai, summary, woken, faults: faultsOf(results), results: [...kept, ...results] }, null, 1));
+  const list = faultList(`Problems solved at once, ${new Date(began).toISOString().slice(0, 16).replace("T", " ")} UTC`, results, seconds, woken);
+  writeFileSync(join(o.out, "faults.md"), list);
+  console.log(`\n${list}`); // the list is the run's result, so it stands in the log too: not every reader can open a run's files
+  console.log(JSON.stringify({ ...summary, woken }));
+  if (results.every((r) => r.mark === "crashed" && r.step === "opening the page")) throw new Error("no problem reached the site, so nothing was tried");
 }
 
 if (process.argv[1]?.replace(/\\/g, "/").endsWith("scripts/batch/run.ts")) {

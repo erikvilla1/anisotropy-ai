@@ -723,6 +723,9 @@ export function RepairChat() {
 type Handlers = { onAgain(): void; onApply(next: RepairDescription | null | undefined): void; onDismiss(): void; onUndo(): void; onPick(row: RepairFound): void; onSolve(): void; onFollow(): void; onCarry(): void;
   onShow(mark: RepairMark): void; onSuggest(suggest: RepairSuggest): void };
 
+/** A repair a public report worked or tested (ADR-0242): told whole under the answer, with its report and page. */
+const published = (section: ReferenceSection) => section.id.startsWith("worked-repairs:");
+
 function Answer({ entry, talk, stale, current, onAgain, onApply, onDismiss, onUndo, onPick, onSolve, onFollow, onCarry, onShow, onSuggest, onExample }: { entry: Said; talk: boolean; stale: boolean; current: boolean; onExample?(): void } & Handlers) {
   const { said } = entry;
   const { href } = useConversation();
@@ -772,9 +775,15 @@ function Answer({ entry, talk, stale, current, onAgain, onApply, onDismiss, onUn
         <details className="chat-details" open={false}>
           <summary>From our pages: {first.document}, {first.title}</summary>
           {prose(first.text).slice(1).map((p) => <p key={p.slice(0, 40)}>{p}</p>)}
-          {references.slice(1).map((s) => <p key={s.id} className="chat-note">See also: {s.document}, {s.title}</p>)}
+          {references.slice(1).filter((s) => !published(s)).map((s) => <p key={s.id} className="chat-note">See also: {s.document}, {s.title}</p>)}
         </details>
       ) : null}
+      {references.slice(1).filter(published).map((s) => (
+        <details key={s.id} className="chat-details" data-testid="published-repair">
+          <summary>A published repair: {s.title}</summary>
+          {prose(s.text).map((p) => <p key={p.slice(0, 40)}>{p}</p>)}
+        </details>
+      ))}
       <AnswerTaps marked={!!said.mark} suggest={said.suggest} onShow={() => said.mark && onShow(said.mark)} onSuggest={() => said.suggest && onSuggest(said.suggest)} />
       <div className="chat-actions">
         {said.offer === "solve" ? <button type="button" className="studio-button" onClick={onSolve} data-testid="repair-chat-solve">Solve the slice</button> : null}

@@ -17,8 +17,8 @@ import type { DurableObject } from "cloudflare:workers";
 import { ENQUEUE_HEADER, WAKE_HEADER, apiEnvironment, apiPath, isSolverPath, leftOver, movedLocation, releaseOf, solverEnvironment,
          type ContainerVariable } from "./routing";
 import { BODY_MAX, JOIN_PATH, JOINED, NOT_JOINED, joinAnswer, readJoin, resendRequest } from "./early-access";
-import { OneAtATime, POLL_MS, firstWatch, jobIdOf, retryDelay, solverNames, startInPool, startJob, wakePool, wakeSolver, watchJob, type SolverCall,
-         type StartVerdict, type WakeAnswer, type Watch, type WatchStep } from "./solver-queue";
+import { OneAtATime, POLL_MS, firstWatch, jobIdOf, readySolver, retryDelay, solverNames, startInPool, startJob, wakeCount, wakeMany, wakePool, wakeSolver,
+         watchJob, type Ready, type SolverCall, type StartVerdict, type WakeAnswer, type Watch, type WatchStep } from "./solver-queue";
 
 type WorkerEnv = Env & Partial<Record<ContainerVariable, string>>;
 /** What a job the API filed but the Worker could not queue answers: what happened and what to do, never the cause. */
@@ -123,6 +123,11 @@ export class SolverContainer extends Container<WorkerEnv> {
     return wakeSolver(this.call());
   }
 
+  /** A set's ask (ADR-0241 amendment 2): the same, and `down` when the container gave no answer of its own. */
+  async ready(): Promise<Ready> {
+    return readySolver(this.call());
+  }
+
   /** The timer: one look at the job, then the next look, the job sent back to the queue, or the end. A look that throws is
    * counted as a failed one, so the timer never stops by accident while the job runs. */
   async watch(watch: Watch): Promise<void> {
@@ -187,7 +192,15 @@ export default {
     url.pathname = path;
     const forwarded = new Request(url.toString(), request);
     const answer = await getContainer(env.API, "api").fetch(forwarded);
-    if (answer.headers.get(WAKE_HEADER) !== null) {
+    const wake = answer.headers.get(WAKE_HEADER);
+    if (wake !== null && wakeCount(wake) > 1) {
+      // a set of problems solved at once says how many solvers it needs (ADR-0241 amendment 2): they are started now, and the answer
+      // waits for them and says how many are free, so the set begins once its solvers are awake
+      const woken = await wakeMany((name) => getContainer(env.SOLVER, name).ready(), solverNames(), wakeCount(wake));
+      console.log(`wake-up of a set: ${woken.free} of ${woken.wanted} solvers free, ${woken.busy} busy, ${woken.down} down`);
+      return Response.json({ waking: true, ...woken }, { status: 202 });
+    }
+    if (wake !== null) {
       // the page opened and the API let the request through: the pool's first free solver is started while the answer goes back
       const waking = wakePool((name) => getContainer(env.SOLVER, name).wake(), solverNames())
         .then(({ reason }) => console.log(`wake-up: ${reason}`), (error) => console.log(`wake-up: failed: ${String(error)}`));

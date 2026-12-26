@@ -1,0 +1,102 @@
+{
+ "schema": "anisotropy.worked-repair.v1",
+ "id": "adherend-shear-in-a-double-lap",
+ "name": "Double lap bond: the correction for adherends that are soft in shear through the thickness",
+ "kind": "calculation",
+ "means": "Composite adherends are soft in shear through their thickness. That spreads the load transfer, so the peaks of the classical shear lag solution are too high. The example corrects a double lap joint of unidirectional carbon adherends for it.",
+ "method": [
+  "Work out a shear factor from the bond's shear modulus and thickness, each adherend's thickness and each adherend's shear modulus through the thickness. The outer adherend counts by its whole thickness and the inner one by half.",
+  "Divide the bond's shear modulus by that factor and use the result in the classical solution.",
+  "The peak shear and peel stresses fall by about the square root of the factor."
+ ],
+ "came_out": "The peaks fell by a good part of their classical value.",
+ "lesson": "Leaving the correction out is on the safe side for the peak stress. The handbook gives it for unidirectional adherends only.",
+ "words": [
+  "transverse shear",
+  "interlaminar shear of the adherends",
+  "shear lag correction",
+  "Volkersen",
+  "effective bond modulus",
+  "classical solution too high",
+  "through-thickness shear"
+ ],
+ "source": {
+  "key": "mil-hdbk-17-3f",
+  "report": "MIL-HDBK-17-3F, Volume 3 of 5",
+  "title": "Composite Materials Handbook, Volume 3: Polymer Matrix Composites, Materials Usage, Design, and Analysis",
+  "authors": "U.S. Department of Defense",
+  "year": 2002,
+  "where": "Section 6.2.3.4.4, worked paragraph; Equation 6.2.3.4.4(a)",
+  "pages": [
+   "6-35"
+  ],
+  "url": null,
+  "rights": "Approved for public release, distribution unlimited",
+  "label": "cancelled in 2013"
+ },
+ "values": [
+  {
+   "what": "Thickness of the inner adherend, as worded",
+   "value": "0.1",
+   "unit": "in",
+   "page": "6-35",
+   "is": "given"
+  },
+  {
+   "what": "Thickness of the outer adherend, as worded",
+   "value": "0.2",
+   "unit": "in",
+   "page": "6-35",
+   "is": "given"
+  },
+  {
+   "what": "Bond thickness, t_b",
+   "value": "0.01",
+   "unit": "in",
+   "page": "6-35",
+   "is": "given"
+  },
+  {
+   "what": "Shear modulus of the bond layer, G_b",
+   "value": "150",
+   "unit": "ksi",
+   "page": "6-35",
+   "is": "given"
+  },
+  {
+   "what": "Transverse shear modulus of the adherends, G_xz",
+   "value": "700",
+   "unit": "ksi",
+   "page": "6-35",
+   "is": "given"
+  },
+  {
+   "what": "K_sh",
+   "value": "2.48",
+   "unit": "",
+   "page": "6-35",
+   "is": "result"
+  },
+  {
+   "what": "Square root of K_sh",
+   "value": "1.56",
+   "unit": "",
+   "page": "6-35",
+   "is": "result"
+  },
+  {
+   "what": "Peak shear and peel stresses are lower by about",
+   "value": "36",
+   "unit": "per cent",
+   "page": "6-35",
+   "is": "result"
+  }
+ ],
+ "slips": [
+  "The two adherends' thicknesses are the wrong way round in the source's sentence: its printed factor follows with the thin one outside and the thick one in the middle."
+ ],
+ "checked": {
+  "record": "WE-05",
+  "on": "2026-12-25"
+ }
+}

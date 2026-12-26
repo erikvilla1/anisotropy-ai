@@ -407,6 +407,9 @@ def test_any_projects_question_can_search_the_one_shelf_of_pages_materials_and_w
     assert shelf[0]["id"] == "materials:7781-ea9396" and shelf[0]["document"] == "Material library" and "Source: " in shelf[0]["text"]
     example = client.post("/v1/workspace/theory-sections", json={"question": "is there a worked example of a sandwich wing", "about": "all"}).json()
     assert example["sections"][0]["id"] == "examples:constructed-straight-sandwich-wing" and example["sections"][0]["document"] == "Worked examples"
+    repaired = client.post("/v1/workspace/theory-sections", json={"question": "how was a skin with its hat stiffener cut through repaired", "about": "all", "limit": 4}).json()
+    published = [s for s in repaired["sections"] if s["id"].startswith("worked-repairs:")]  # after the shelf's four, in places of their own (ADR-0242)
+    assert repaired["sections"][4:] == published and published[0]["id"] == "worked-repairs:hat-stiffened-panel-splice"
     for about in ("coupon", "wing", "repair", "part"):
         found = client.post("/v1/workspace/theory-sections", json={"question": asked, "about": about, "limit": 5}).json()["sections"]
         assert not any(s["id"].startswith(("materials:", "examples:")) for s in found), about

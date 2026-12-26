@@ -1,0 +1,12 @@
+{
+  "schema": "anisotropy.solver-fault.v1",
+  "id": "a-pulled-parts-buckling-was-said-to-be-none",
+  "found": "2026-12-26",
+  "what": "A buckling solve of a part mostly pulled, and pressed or sheared less, could answer that no factor on its loads buckles it where one does, and it can lie far below the loads. Every factor it did give stands. Solve it again: the answer now gives the factor, or says up to which there is none.",
+  "touches": {
+    "analysis": [
+      "buckling"
+    ]
+  },
+  "record": "ADR-0202 amendment 6"
+}

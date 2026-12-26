@@ -160,7 +160,7 @@ from .mesh import _shear_of, _shear_profile
 from .part_setup import FREEDOMS, HOLDS, SIMPLY_FREE, TSAI_WU_NEEDS, Adhesive, PartSetupRefused, check_part_setup, held_freedoms, read_fracture_energies, read_law
 from .part_mesh_quality import mesh_quality
 from .part_pressed import said_beside, said_of_cases
-from .part_rigid import held_check, held_whole, set_moves
+from .part_rigid import held_check, held_whole, set_moves, turns_to_check
 from .stopwatch import timed
 from .plate_step import HEADER, NOT_READ, PlateStepRefused, _plain, _refuse_numbers
 from .wing_model import (
@@ -518,6 +518,7 @@ class PartModel:
     laid_across: dict[str, int] = field(default_factory=dict)  # each narrow wall laid in rows across its narrowest span: its rows (`_lay_across`)
     across: int = 0  # the rows asked across a narrow wall (`ACROSS_OURS`, fewer under a ceiling, more in the displacement's study); 0, none
     site_nodes: np.ndarray | None = None  # the corner nodes on a `Site`'s circle, whose inside this mesh leaves out (ADR-0237); None, no site
+    turns_stay: tuple | None = None  # (`part_rigid.turns_key`, free motions, centre): a setup whose free turns its solve reads its supports' forces for (ADR-0169 amendment 22)
 
 
 # ------------------------------------------------------------------------------------------------------------------------- the solve
@@ -571,6 +572,11 @@ class Solved:
     # a buckling solve's mode 1 as our shell's solution, its shape for the displacement (every node's six freedoms), kept for the study
     # of the lowest factor's check of the part's corners, which asks the same of the mode as of the solution (ADR-0202 amendment 4)
     mode_facet: object | None = None
+    # what the check of its buckling asks (`part_beside`, ADR-0202 amendment 7): each load case's id, its solution on our shell and the
+    # factor its plies carry, for a setup with load cases; and the same setup solved on coarser meshes, the coarsest first, where the
+    # displacement's study solved them
+    cases: tuple[tuple[str, object, float | None], ...] = ()
+    coarser: tuple["Solved", ...] = ()
 
 
 def answering_shell(part_map: dict) -> str:
@@ -686,6 +692,10 @@ def solve(step_path: Path | str, part_map: dict, setup: dict, element_size_mm: f
         from .part_solid import solve_solid
 
         return solve_solid(model, stated, part_map, stage, began, workdir, ccx)
+    if shell == "ours" and turns_to_check(model, stated) is not None:  # our shell reads its supports' forces for a free turn its
+        from .part_shell import solve_model  # supports' moves act on, held meanwhile (ADR-0169 amendment 22)
+
+        return solve_model(model, stated, part_map, stage, began, drilling)
     holds = held_nodes(model, stated)[1]
     if one_held_own(holds):  # a node held in its own axes in one displacement slides in CalculiX's transform (ADR-0169 amendment 18)
         if shell == "calculix" and not chosen:

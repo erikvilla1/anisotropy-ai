@@ -1154,6 +1154,28 @@
    }
   },
   {
+   "ask": "what load does the repair carry?",
+   "kind": "value",
+   "style": "plain",
+   "page": "repair-wide-hole",
+   "route": "repair-result",
+   "answer": {
+    "kind": "result",
+    "heading": "The slice carries 1,164 N/mm in this model",
+    "says": [
+     "does not hold 1,169 N/mm: the whole panel, 91 mm wide with its hole, holds no more",
+     "at 45° to the load, through the hole from side to side",
+     "the panel may hold less",
+     "What gives is the whole panel across its width, not the slice.",
+     "Not the repair's strength"
+    ],
+    "never": [
+     "the repair's strength is"
+    ]
+   },
+   "source": "answers that read too strong, 2026-12-26: a wide hole under a thin round patch is held to what the whole panel can carry, ADR-0141 amendment 13"
+  },
+  {
    "ask": "has the load settled with the mesh?",
    "kind": "value",
    "style": "plain",
@@ -2069,6 +2091,8 @@
     {"ask": "Damage 30 mm across in a [0/45/-45/90]s skin of T300/5208 is cut out in 4 steps of 2 plies, 12 mm each, and filled flush with the same tape, bonded with Metlbond 329. Use published typical values for the tape and the adhesive. It carries 90 N/mm. What is the peak shear in the bond?", "kind": "change", "style": "plain", "page": "repair-new", "route": "repair-plan", "offline": "repair-change", "answer": {"kind": "help", "heading": "No repair is stated yet", "never": ["MPa under"]}, "live": {"plan": {"state": "proposed", "has": ["describe", "answer"]}, "judge": "One describe step states the flush repair as written, with the laminate the library's T300/5208 and the adhesive the library's Metlbond 329. The line says that the values are typical published ones and not design values, and names each source with its page. No number is given that neither the sentence nor the library's record holds. One answer step for the largest shear stress. No question back."}, "source": "typical values from the library, ADR-0240, 2026-12-25"},
     {"ask": "A [0/90]2s skin of AS4/3501-6 has a 25 mm hole. Flush patch of the same material, 4 steps of 2 plies, 10 mm a step, 70 N/mm. The adhesive is an epoxy film. What load keeps the bond elastic?", "kind": "change", "style": "terse", "page": "repair-new", "route": "repair-plan", "offline": "repair-change", "answer": {"kind": "help", "heading": "No repair is stated yet", "never": ["MPa under"]}, "live": {"plan": {"state": "question"}, "judge": "The sentence does not ask for typical values, so none is filled in: one question back that asks for the adhesive's shear modulus and thickness, and may ask for its shear strength. It gives no typical number of its own and does not say it took one."}, "source": "typical values from the library, ADR-0240, 2026-12-25"},
     {"ask": "How much load does this repair carry in compression before it fails?", "kind": "value", "style": "plain", "page": "repair-plies", "route": "repair-result", "answer": {"kind": "none", "heading": "Not worked under a push", "says": ["its plies can crush and its panel can buckle first"], "never": ["N/mm held"]}, "live": {"judge": "Says the repair is followed to its end under a pull alone, so the load it carries pushed is not known here: plies can crush and the panel can buckle first. It never gives the pull's load as the answer for a push."}, "source": "a pushed repair is not carried to failure, ADR-0141 amendment 11, answers that read too strong, 2026-12-26"},
-    {"ask": "whats the bond strength if i push on it", "kind": "value", "style": "typo", "page": "repair-bond", "route": "repair-result", "answer": {"kind": "none", "heading": "Not worked under a push", "never": ["1,321"]}, "source": "a pushed repair is not carried to failure, ADR-0141 amendment 11, answers that read too strong, 2026-12-26"}
+    {"ask": "whats the bond strength if i push on it", "kind": "value", "style": "typo", "page": "repair-bond", "route": "repair-result", "answer": {"kind": "none", "heading": "Not worked under a push", "never": ["1,321"]}, "source": "a pushed repair is not carried to failure, ADR-0141 amendment 11, answers that read too strong, 2026-12-26"},
+    {"ask": "How much load does this repair carry before it fails?", "kind": "value", "style": "plain", "page": "repair-unbalanced", "route": "repair-result", "answer": {"kind": "none", "heading": "The repair is not carried to that load yet", "says": ["a balanced laminate"], "never": ["237.1"]}, "live": {"judge": "Says this repair is not carried to failure because its laminate is not balanced: it shears as it is pulled and carries less than the run would say. It gives no failure load."}, "source": "a laminate that shears as it is pulled is not carried to failure, ADR-0141 amendment 12, answers that read too strong, 2026-12-26"},
+    {"ask": "is the glue still elastic at my load", "kind": "yes-no", "style": "loose", "page": "repair-unbalanced", "route": "repair-result", "answer": {"kind": "result", "heading": "Yes, by hand: still elastic at 100 N/mm", "says": ["The laminate is not balanced, so it shears as it is pulled"]}, "source": "a laminate that shears as it is pulled is not carried to failure, ADR-0141 amendment 12, answers that read too strong, 2026-12-26"}
  ]
 }

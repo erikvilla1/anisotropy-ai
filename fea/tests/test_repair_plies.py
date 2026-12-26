@@ -595,7 +595,7 @@ def test_a_load_whose_hold_ran_out_of_turns_is_no_finding_so_the_load_held_is_a_
 
 # ---------------------------------------------------------------- a ply whose shear yields and softens (ADR-0203)
 
-ANGLED = small(parent={"layup": [0, 45, 45, 0]})
+ANGLED = small(parent={"layup": [0, 45, -45, 0]})
 NEVER = {"shear_yield": 1e5, "shear_hardening": 1e3, "shear_hardening_power": 0.5, "shear_damage_onset": 1e5, "shear_damage_rate": 0.3,
          "shear_damage_most": 0.6}
 SOFT = {"shear_yield": 30.0, "shear_hardening": 800.0, "shear_hardening_power": 0.5, "shear_damage_onset": 20.0, "shear_damage_rate": 0.3,
@@ -610,7 +610,7 @@ def angled():
 def test_a_shear_law_that_is_never_reached_gives_the_run_without_it(angled) -> None:
     """Stated far above any shear the slice reaches, the plies' shear stays linear: the same loads within a tenth of a percent
     and the same order as the run whose plies state no shear law. Only the state the run keeps is larger."""
-    never = run_plies(repair_from_dict(small(parent={"layup": [0, 45, 45, 0], **NEVER}))[0])
+    never = run_plies(repair_from_dict(small(parent={"layup": [0, 45, -45, 0], **NEVER}))[0])
     assert len(never.built.plies.begin()) == 8 and len(angled.built.plies.begin()) == 5
     assert never.load == pytest.approx(angled.load, rel=1e-3) and never.not_held == pytest.approx(angled.not_held, rel=1e-3)
     assert [(event["what"], pytest.approx(event["load"], rel=1e-3)) for event in failure_order(never)] == [
@@ -620,7 +620,7 @@ def test_a_shear_law_that_is_never_reached_gives_the_run_without_it(angled) -> N
 
 @pytest.fixture(scope="module")
 def yielding():
-    return run_plies(repair_from_dict(small(parent={"layup": [0, 45, 45, 0], **SOFT}))[0])
+    return run_plies(repair_from_dict(small(parent={"layup": [0, 45, -45, 0], **SOFT}))[0])
 
 
 def test_a_ply_whose_shear_softens_early_softens_first_and_the_slice_gives_more(yielding, angled) -> None:
@@ -630,7 +630,7 @@ def test_a_ply_whose_shear_softens_early_softens_first_and_the_slice_gives_more(
     the load's step moves it by here (ADR-0141 amendment 8: 645.9 and 651.1 N/mm with linear plies, 646.8 and 646.6 with these,
     at steps of 15 and 5 %)."""
     assert yielding.onset_event == "shear_softening" and yielding.onset_crack == "shear_softening"
-    assert yielding.onset_words.startswith("the shear softening of ") and yielding.onset_place["angle"] == 45.0
+    assert yielding.onset_words.startswith("the shear softening of ") and abs(yielding.onset_place["angle"]) == 45.0
     assert yielding.onset < angled.onset
     order = _check_order(yielding)
     whats = [event["what"] for event in order]

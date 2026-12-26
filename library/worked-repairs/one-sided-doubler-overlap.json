@@ -1,0 +1,100 @@
+{
+ "schema": "anisotropy.worked-repair.v1",
+ "id": "one-sided-doubler-overlap",
+ "name": "Shortest overlap of a one-sided bonded doubler on a thin skin",
+ "kind": "calculation",
+ "means": "A thin metal skin carries a doubler bonded to one face only. The load path steps sideways where the doubler ends, so the skin bends there and breaks before its full strength. The example finds the shortest overlap that still lets the skin work at a wanted share of its strength.",
+ "method": [
+  "Take the doubler's thickness over the skin's; it picks the curve to read.",
+  "On that curve of skin efficiency, read the group of terms at the efficiency wanted. The group is the overlap over the skin's thickness, times the square root of the skin's largest stress over its modulus and of its plate bending term, which holds Poisson's ratio.",
+  "Solve the group for the overlap."
+ ],
+ "came_out": "The overlap came out many times the skin's thickness, and a few more points of efficiency asked for a clearly longer one.",
+ "lesson": "The bending of the skin sets this overlap; the bond's own strength is a separate check. The curve is read by eye, so the overlap is no finer than that reading.",
+ "words": [
+  "one-sided doubler",
+  "offset load path",
+  "eccentric load",
+  "skin bending",
+  "skin efficiency",
+  "minimum overlap",
+  "how long a doubler"
+ ],
+ "source": {
+  "key": "nasa-cr-112238",
+  "report": "NASA CR-112238",
+  "title": "Non-classical adhesive-bonded joints in practical aerospace construction",
+  "authors": "L. J. Hart-Smith, Douglas Aircraft Co., for NASA Langley Research Center",
+  "year": 1973,
+  "where": "Example 1; method in section 2.1 (equations 1 to 32) and Figure 2",
+  "pages": [
+   "14",
+   "62"
+  ],
+  "url": "https://ntrs.nasa.gov/citations/19740004442",
+  "rights": "Public use permitted (NASA technical reports server)"
+ },
+ "values": [
+  {
+   "what": "Skin material",
+   "value": "2024-T3",
+   "unit": "aluminium",
+   "page": "14",
+   "is": "given"
+  },
+  {
+   "what": "Skin thickness",
+   "value": "0.025",
+   "unit": "in",
+   "page": "14",
+   "is": "given"
+  },
+  {
+   "what": "Doubler thickness",
+   "value": "0.015",
+   "unit": "in",
+   "page": "14",
+   "is": "given"
+  },
+  {
+   "what": "Required skin efficiency",
+   "value": "90",
+   "unit": "per cent",
+   "page": "14",
+   "is": "given"
+  },
+  {
+   "what": "Value read from Figure 2 for 90 per cent (the bracket of the abscissa)",
+   "value": "14.85",
+   "unit": "",
+   "page": "14",
+   "is": "given"
+  },
+  {
+   "what": "Divisor used in the worked line (the square-root factor of the abscissa)",
+   "value": "0.22168",
+   "unit": "",
+   "page": "14",
+   "is": "given"
+  },
+  {
+   "what": "Smallest overlap for 90 per cent skin efficiency",
+   "value": "1.67",
+   "unit": "in",
+   "page": "14",
+   "is": "result"
+  },
+  {
+   "what": "Overlap needed for 95 per cent skin efficiency",
+   "value": "2.65",
+   "unit": "in",
+   "page": "14",
+   "is": "result"
+  }
+ ],
+ "slips": [],
+ "checked": {
+  "record": "WE-01",
+  "on": "2026-12-25"
+ }
+}

@@ -206,9 +206,14 @@ test("an answer step is answered as each page's chat answers the question, in th
   assert.match(hand.heading ?? "", /[+−]\d\.\d{3}/, "a margin the engine worked");
   const checked = wingPlanAnswer("What is the lowest margin?", analyze!.report, wing, checkAt("done", { report: CHECK_REPORT }));
   assert.deepEqual(checked.more.slice(-2), [feWords(CHECK_REPORT).headline, feWords(CHECK_REPORT).where]);
-  const core = feWords(CHECK_REPORT).left[0];
-  assert.match(core, /^The core of the skins is not checked in shear/);
-  assert.equal(checked.more.filter((line) => line.includes(core)).length, 1, "what the check leaves out is said once, by the hand calculation's own words");
+  const left = feWords(CHECK_REPORT).left, core = left.at(-1);
+  assert.match(left[0], /^The core's shear margin of \+0\.18 is less than a finer mesh can take from it/);
+  assert.match(core!, /^Whether the thin faces of the skins wrinkle on their core, dimple into its cells, crush it or come off it is not checked/);
+  for (const line of left) assert.equal(checked.more.filter((more) => more.includes(line)).length, 1, "what the check leaves out is said once");
+  assert.ok(!checked.more.some((line) => line.includes("by hand: the finite element check does that")), "the check done, its own words stand for the hand calculation's (ADR-0117 amendment 4)");
+  const short = { ...CHECK_REPORT, cases: CHECK_REPORT.cases.map((c: { core: number }) => ({ ...c, core: -0.1 })) };
+  assert.equal(wingPlanAnswer("Does it pass?", analyze!.report, wing, checkAt("done", { report: short })).heading, "No: core shear −0.100 by the finite element check");
+  assert.match(wingPlanAnswer("Does it pass?", analyze!.report, wing, checkAt("done", { report: CHECK_REPORT })).heading ?? "", /^Yes: /);
   const deflection = wingPlanAnswer("How far does the tip move?", analyze!.report, wing, checkAt("done", { report: CHECK_REPORT }));
   assert.equal(deflection.more.at(-1), core);
   assert.equal(wingPlanAnswer("hello there", analyze!.report, wing, null).state, "failed");

@@ -8,6 +8,7 @@ import importlib.util
 import json
 import re
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -96,3 +97,25 @@ def test_every_paid_check_asks_with_the_testing_key_alone():
     for name in asking:
         named = set(re.findall(r"secrets\.(ANTHROPIC\w*)", (WORKFLOWS / name).read_text(encoding="utf-8")))
         assert named == {"ANTHROPIC_API_KEY_QUESTION_CHECKER"}, name
+
+
+def test_the_mcp_half_leaves_the_judge_its_part_of_the_budget_and_a_dry_run_says_what_it_may_cost(live, monkeypatch, tmp_path, capsys):
+    """A run whose MCP half stopped at the budget had nothing left for the judge, so it ended with no report (ADR-0121 amendment 22)."""
+    commands = []
+
+    def run(command, **_):
+        commands.append(command)
+        out = Path(command[command.index("--out") + 1])
+        assert not out.exists()  # an earlier run's answers are not taken for this one's
+        out.write_text(json.dumps({"waiting": 1, "dollars": 0.21} if "--dry-run" in command else {"spent": 0.3, "results": [], "stopped": None}), encoding="utf-8")
+        return SimpleNamespace(returncode=0)
+    monkeypatch.setattr(live.subprocess, "run", run)
+    spend = live.Spend(1.0, spent=0.2)
+    for _ in range(2):
+        assert live.ask_mcp([{"id": "bond#1"}], tmp_path, spend, keep=0.045)["spent"] == 0.3
+    assert commands[-1][commands[-1].index("--budget") + 1] == "0.9550" and commands[-1][commands[-1].index("--spent") + 1] == "0.200000"
+
+    monkeypatch.setattr(live, "node", lambda *_: [{"id": "bond#1", "feature": "bond", "requests": [], "mcp": {"tool": "search_theory", "args": {}}, "live": {}}])
+    monkeypatch.setattr("sys.argv", ["assistant-live.py", "--store", str(tmp_path), "--features", "bond", "--dry-run"])
+    assert live.run() == 0 and "--dry-run" in commands[-1]
+    assert "1 of the MCP questions are not answered from the store, about $0.21 at three turns a question. Nothing was sent." in capsys.readouterr().out

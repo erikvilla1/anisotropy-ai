@@ -17,8 +17,8 @@ top over a hole, cut from one wall's own layup and worked by hand at the load th
 5. The wall's stack, listed from side A in its own axes, is turned into the load's axes and listed from the lowest ply up, the side
    cut from on top, as the engine's repair takes it (`stack_in_load_axes`, `turned`).
 6. The repair file is the engine's repair file, the repair page's own (`anisotropy_engine.repair.repair_file`, mm-MPa; written by
-   `repair_file`), read back by the engine's `repair_from_dict` and worked by hand at the load's size by its `repair_report`
-   (`repair_part`).
+   `repair_file`), read back by the engine's `repair_from_dict` and worked by hand at that load, a push below zero, by its
+   `repair_report` (`repair_part`).
 
 Nothing in the answer is computed but by the engine (the repair, its lap, its elastic limit load) and by `part_solve` (the solve);
 this module finds the site, the load and its direction, and turns the stack. It gives no strength: the adhesive yields before it
@@ -556,7 +556,7 @@ def repair_file(asked: RepairAsked, theta: float, load_n_per_mm: float | None = 
     """The engine's repair table (`anisotropy_engine.repair.repair_file`, mm-MPa) of a repair cut from the wall along a load at
     `theta` degrees from its 0 degree direction: the wall's library material at the setup's ply thickness, its stack in the load's axes
     (`stack_in_load_axes`), the damage, the steps, the cover or the patch turned the same way, the adhesive as written, a square panel
-    (`panel_side_mm`) and, when given, the load's size per unit width."""
+    (`panel_side_mm`) and, when given, the load per unit width, a push below zero."""
     parent = {"library": asked.material, **({"dataset": asked.dataset} if asked.dataset is not None else {}),
               "ply_thickness": asked.ply_thickness_mm, "layup": list(stack_in_load_axes(asked.wall_stack, theta, asked.cut_from))}
     adhesive = {"shear_modulus": asked.adhesive["shear_modulus_MPa"], "thickness": asked.adhesive["thickness_mm"],
@@ -651,14 +651,12 @@ def repair_part(step_path: Path | str, part_map: dict, setup: dict, repair: dict
     sense = "tension" if running > 0 else "compression"
 
     tell("repair", None)
-    size = _round(abs(running))
     title = f"{wall.get('name') or wall['id']} repair, cut from a part's wall"
     # the repair page shows the file's source to the engineer (`components/workspace/repair-report.tsx`): no solver's name in it
     source = (f"Cut from wall {wall['id']}{_named(wall)} of a part solved as it is set up: the wall's own layup in region "
               f"{asked.region}, turned into the axes of its largest principal in-plane running load within {_shown(asked.reach_mm)} mm of the "
-              f"site, {_shown(running)} N/mm at {_shown(direction)} degrees from the wall's 0 degree direction ({sense}); the load stated is "
-              "its size. The adhesive's values are the request's.")
-    file = repair_file(asked, direction, size, title, source)
+              f"site, {_shown(running)} N/mm at {_shown(direction)} degrees from the wall's 0 degree direction ({sense}). The adhesive's values are the request's.")
+    file = repair_file(asked, direction, _round(running), title, source)  # a push keeps its sign: a run that follows a pull alone refuses it
     engine_repair, load_si = _engine_repair(file)
     try:
         report = repair_report(engine_repair, UNITS, load_si)
@@ -682,8 +680,8 @@ def repair_part(step_path: Path | str, part_map: dict, setup: dict, repair: dict
              f"The load across it ({_shown(found.across / 1e3)} N/mm) and the wall's bending there are not in the repair's slice, and the wall "
              "is taken flat at the repair."]
     if sense == "compression":
-        basis.append("The load is compressive: the elastic stepped lap gives the same shear for a load of either sign, so it is worked at "
-                     "its size, and the wall's buckling at the repair is not checked.")
+        basis.append("The load is compressive: the elastic stepped lap gives a shear of the same size for a load of either sign, and the "
+                     "wall's buckling at the repair is not checked.")
     shape = asked.patch_shape if asked.kind == "external" else None
     return {
         "schema": SCHEMA,

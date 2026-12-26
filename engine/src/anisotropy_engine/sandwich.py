@@ -8,8 +8,11 @@ stiffness is taken as zero, the usual assumption for a foam or honeycomb core wh
 hundreds of times below the faces' (Zenkert, An Introduction to Sandwich Construction, 1995,
 Chapter 3). With a core of zero thickness the result is the laminate of the two faces stacked.
 
-Not covered: transverse shear deformation of the core, which lowers the buckling load and adds
-deflection, face wrinkling, core crushing and shear failure of the core.
+The core carries the transverse shear: `core_shear_stiffness`, which lowers the panel's buckling
+load (buckling.py).
+
+Not covered: the deflection the core's shear adds, face wrinkling, core crushing and shear failure
+of the core.
 """
 
 import math
@@ -50,3 +53,14 @@ def sandwich_abd(lower_face: list[Ply], core_thickness_m: float, upper_face: lis
             B += q_bar * (top**2 - bottom**2) / 2
             D += q_bar * (top**3 - bottom**3) / 3
     return A, B, D
+
+
+def core_shear_stiffness(lower_thickness_m: float, core_thickness_m: float, upper_thickness_m: float, shear_modulus_Pa: float) -> float:
+    """The panel's transverse shear stiffness, N/m: G d^2 / c, d the distance between the faces' middles and c the core's thickness.
+    The shear stress is even through the core and falls to nothing across the thin faces, whose own shear is left out (Allen,
+    Analysis and Design of Structural Sandwich Panels, 1969, Chapter 2; Zenkert 1995, Chapter 3)."""
+    for value, name in ((lower_thickness_m, "The lower face's thickness"), (core_thickness_m, "The core's thickness"),
+                        (upper_thickness_m, "The upper face's thickness"), (shear_modulus_Pa, "The core's shear modulus")):
+        if not (math.isfinite(value) and value > 0):
+            raise ValueError(f"{name} must be positive, got {value}")
+    return shear_modulus_Pa * (core_thickness_m + (lower_thickness_m + upper_thickness_m) / 2) ** 2 / core_thickness_m
