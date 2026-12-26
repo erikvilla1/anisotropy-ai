@@ -3277,7 +3277,99 @@ def _constants_written(plain: str) -> tuple[Written, ...]:
         elif after is not None:
             unit, taken = _stress_unit(plain, after.end())
             found.append(Written(what, Decimal(after.group(1)), unit, start, taken))
-    return tuple(found)
+    return tuple(sorted((*found, *_split_written(plain, found)), key=lambda one: one.start))
+
+
+# A name split between the words before its value and the words after it (ADR-0171 amendment 35): "tensile strength 2000 MPa along the
+# fibres and 50 MPa across them", "fibre strength: 335 ksi in tension, 205 ksi in compression". The way and the side a strength is said by:
+_BY_WAY = {"t": r"(?:tension|tensile)", "c": r"(?:compression|compressive)"}
+_BY_SIDE = {"1": r"(?:(?:along|parallel\s+to|with)\s+(?:the\s+)?(?:fib\w*(?:\s+direction)?|them|it)|in\s+the\s+fib\w*(?:\s+direction)?|along"
+              r"|longitudinal(?:ly)?|axial(?:ly)?|lengthwise|fib(?:re|er)s?(?:[\s-]+direction)?)",
+         "2": r"(?:(?:across|perpendicular\s+to|transverse\s+to|normal\s+to)\s+(?:the\s+)?(?:fib\w*(?:\s+direction)?|them|it)"
+              r"|cross[\s-]+fib(?:re|er)|transverse(?:ly)?(?:\s+direction)?|crosswise|across|matrix)"}
+_HALVES = re.compile("|".join([*(rf"(?P<w{k}>\b{said}\b)" for k, said in _BY_WAY.items()), *(rf"(?P<s{k}>\b{said}\b)" for k, said in reversed(_BY_SIDE.items()))]))
+# what may stand between a value and the half of its name: anything else ends the run
+_BETWEEN = re.compile(r"(?:[\s,:=()\[\]–-]|;|\b(?:is|are|of|and|in|for|at|but|only|with|while|when|its?|the|to|under|strengths?|allowables?|values?|loading|direction"
+                      r"|modul\w*|young'?s|elastic|stiffness|ksi|psi|msi|mpa|gpa|loaded)\b)*")
+# the same between a toughness and the half of its name, with the words a toughness is said by
+_BETWEEN_ENERGIES = re.compile(_BETWEEN.pattern.replace(r"strengths?|", r"strengths?|fracture|energ(?:y|ies)|toughness(?:es)?|kj/m\^?2|j/m\^?2|n/mm|lbf/in|", 1))
+_STRENGTH_SAID = re.compile(r"\bstrengths?\b|\ballowables?\b")
+_MODULUS_ALONE = re.compile(r"(?<!shear )\b(?:young'?s\s+|elastic\s+)?modul(?:us|i|uses)\b|(?<!shear )\bstiffness\b")
+_NO_STRENGTH = re.compile(r"\benerg\w*|\btoughness\w*|\bstrains?\b")
+
+
+def _split_written(plain: str, found: list[Written]) -> list[Written]:
+    """The strengths and moduli whose name is split about their values: one half said once ("tensile strength", "along the fibres"), then
+    each value beside its other half, all in one order. Nothing is read across another number, another constant or a word that is none of
+    these, and nothing a full name has read already."""
+    out: list[Written] = []
+    begins = 0
+    for ended in [m.end() for m in _SENTENCE_END.finditer(plain) if plain[m.start()] == "."] + [len(plain)]:
+        lo, hi, begins = begins, ended, ended
+        here = plain[lo:hi]
+        for kind, heading in (("strength", _STRENGTH_SAID.search(here)), ("modulus", _MODULUS_ALONE.search(here))):
+            if not heading:
+                continue
+            energies = next((m.start() + lo for m in _NO_STRENGTH.finditer(here) if m.start() > heading.start()), hi)
+            # tokens: (start, end, "n" with its number and unit | "w" or "s" with its half | "f" a constant read whole, both halves of its name)
+            tokens: list[tuple[int, int, str, Any]] = []
+            read = [one for one in (*found, *out) if one.start < energies and one.end > lo]
+            tokens += [(one.start, one.end, "f", one.what) for one in read]
+            for m in _HALVES.finditer(plain, lo, energies):
+                if not any(one.start <= m.start() < one.end for one in read):
+                    half = str(m.lastgroup)
+                    tokens.append((m.start(), m.end(), half[0], half[1]))
+            for m in _STRESS_NUMBER.finditer(plain, lo, energies):
+                if not any(one.start <= m.start(1) < one.end for one in read):
+                    unit, end = _stress_unit(plain, m.end(1))
+                    tokens.append((m.start(1), end, "n", (Decimal(m.group(1)), unit)))
+            tokens.sort(key=lambda one: one[0])
+            out += _split_runs(plain, tokens, kind, heading.start() + lo)
+    return [one for one in out if not any(one.what == other.what for other in found)]
+
+
+_SPLIT_NAMED = ("E1", "E2", "F1t", "F1c", "F2t", "F2c")
+
+
+def _split_name(one: Written, sentence: str) -> bool:
+    """Whether a constant is read by a name split about its value: the words it stands in do not hold its whole name."""
+    return MATERIAL_SAID[one.what].search(_plain(sentence)[one.start:one.end]) is None
+
+
+def _split_runs(plain: str, tokens: list[tuple[int, int, str, Any]], kind: str, said_at: int, between: re.Pattern = _BETWEEN) -> list[Written]:
+    """The runs of `_split_written`: a half that heads values, and the values each beside the other half."""
+    def joined(a: tuple, b: tuple) -> bool:
+        return a[1] <= b[0] and between.fullmatch(plain, a[1], b[0]) is not None
+
+    out: list[Written] = []
+    head: dict[str, str] = {}  # the halves said last that head what follows: a way, a side or, after a whole name, either
+    n = 0
+    while n < len(tokens):
+        start, end, what, value = tokens[n]
+        if what == "f":
+            head = {"s": value[1], "w": value[2]} if value in ("F1t", "F1c", "F2t", "F2c") else {}
+            n += 1
+            continue
+        pair = tokens[n:n + 2]
+        if len(pair) == 2 and joined(*pair) and {pair[0][2], pair[1][2]} in ({"n", "s"}, {"n", "w"}):
+            (number, unit), half = next(t[3] for t in pair if t[2] == "n"), next(t for t in pair if t[2] != "n")
+            other = "w" if half[2] == "s" else "s"
+            before = tokens[n - 1] if n else None
+            follows = before is not None and joined(before, pair[0])
+            if kind == "modulus" and half[2] == "s" and start > said_at and (follows or before is None or before[1] <= said_at):
+                out.append(Written(f"E{half[3]}", number, unit, pair[0][0], pair[1][1]))
+                n += 2
+                continue
+            # a value first and its half after it, or the half first: "fibre 335 ksi tension", "fibre tension 335 ksi"
+            if kind == "strength" and follows and other in head:
+                side, way = (half[3], head["w"]) if other == "w" else (head["s"], half[3])
+                out.append(Written(f"F{side}{way}", number, unit, pair[0][0], pair[1][1]))
+                n += 2
+                continue
+        head = {what: value} if what in ("w", "s") else {}
+        n += 1
+    seen = [one.what for one in out]
+    return [one for one in out if seen.count(one.what) == 1]
 
 
 def _said_unit(what: str, number: Decimal, sentence: str) -> str:
@@ -3288,19 +3380,25 @@ def _said_unit(what: str, number: Decimal, sentence: str) -> str:
     for one in _constants_written(plain):
         if one.what != what or one.number != number or one.unit:
             continue
-        said = _unit_of_list(plain, one.start, one.end, lambda text: unit_named(text) if unit_named(text) in STRESS_UNITS else None)
+        said = _unit_of_list(plain, one.start, one.end, lambda text: unit_named(text) if unit_named(text) in STRESS_UNITS else None,
+                             _STRENGTH_SAID if what in MATERIAL_STRENGTHS else _MODULUS_ALONE)
         units |= {said} if said else set()
     return units.pop() if len(units) == 1 else ""
 
 
-def _unit_of_list(plain: str, start: int, end: int, named: Callable[[str], str | None]) -> str | None:
+def _unit_of_list(plain: str, start: int, end: int, named: Callable[[str], str | None], about: re.Pattern) -> str | None:
     """The unit said once for a list in the sentence that holds what stands from `start` to `end`: the last one said before it, else the
-    first after it."""
+    first after it, else the one in the list's own heading, which says what it is `about` ("Strengths (MPa): fibre ...; matrix ...")."""
     begins = max((m.end() for m in _SENTENCE_END.finditer(plain, 0, start)), default=0)
     ends = next((m.start() for m in _SENTENCE_END.finditer(plain, end)), len(plain))
     heading = [u for m in _UNIT_SAID.finditer(plain, begins, start) if (u := named(m.group(1)))]
     after = [u for m in _UNIT_SAID.finditer(plain, end, ends) if (u := named(m.group(1)))]
-    return heading[-1] if heading else after[0] if after else None
+    if heading or after:
+        return heading[-1] if heading else after[0]
+    whole = max((m.end() for m in _SENTENCE_END.finditer(plain, 0, start) if plain[m.start()] == "."), default=0)
+    colon = plain.find(":", whole, start)
+    over = [u for m in _UNIT_SAID.finditer(plain, whole, colon) if (u := named(m.group(1)))] if colon >= 0 and about.search(plain, whole, colon) else []
+    return over[0] if len(over) == 1 else None
 
 
 def _labelled(what: str, text: str, sentence: str = "") -> tuple[Decimal | None, str, str]:
@@ -3310,6 +3408,10 @@ def _labelled(what: str, text: str, sentence: str = "") -> tuple[Decimal | None,
     list (`_said_unit`). A copy that pairs a name with a number the sentence gives another name is not taken."""
     plain = _plain(text)
     label = MATERIAL_SAID[what].search(plain)
+    if label is None or what in _SPLIT_NAMED:  # half of its name said once for a list: read where the whole sentence writes it (amendment 35)
+        whole = [one for one in _constants_written(_plain(sentence)) if one.what == what] if sentence else []
+        if len(whole) == 1 and what in _SPLIT_NAMED and _split_name(whole[0], sentence) and whole[0].number in numbers_written(plain):
+            return whole[0].number, whole[0].unit or _said_unit(what, whole[0].number, sentence), ""
     if label is None:
         return None, "", (f"its copy of {MATERIAL_WORDS[what]} has no label that says it is {MATERIAL_WORDS[what]}: a constant is copied "
                           "with its label, as the sentence writes it")
@@ -5025,6 +5127,41 @@ def _shared_energies(plain: str) -> dict[str, set[tuple[Decimal, str, float]]]:
     return found
 
 
+_ENERGY_OF = {"F1t": "fibre_tension_kj_m2", "F1c": "fibre_compression_kj_m2", "F2t": "matrix_mode_one_kj_m2", "F2c": "matrix_mode_two_kj_m2"}
+_BOTH_WAYS = re.compile(r"\b(?:same|equal|identical|alike|both)\s+(?:in|for|under)\s+(?:both\s+)?(?:tension|compression)\s+(?:and|or)\s+(?:in\s+)?(?:tension|compression)\b")
+_ENERGIES_SAID = re.compile(r"\benerg(?:y|ies)\b|\btoughness(?:es)?\b")
+
+
+def _split_energies(plain: str, whole: list[tuple[int, int, str, str]], unit_of_list: Callable[[int, int], tuple[str, Decimal] | None]) -> dict[str, set]:
+    """The toughnesses whose name is split about their values, as a strength's is (`_split_runs`, ADR-0171 amendment 35): "fibre 90 kJ/m^2 in
+    tension and 70 in compression". `whole` are the ones a full name has read, by where each stands."""
+    if not _ENERGIES_SAID.search(plain):
+        return {}
+    tokens: list[tuple[int, int, str, Any]] = []
+    units: dict[int, tuple[str, Decimal] | None] = {}
+    for m in _HALVES.finditer(plain):
+        half = str(m.lastgroup)
+        tokens.append((m.start(), m.end(), half[0], half[1]))
+    for m in _STRESS_NUMBER.finditer(plain):
+        own = ENERGY_UNIT.match(plain, m.end(1))
+        end = own.end() if own else m.end(1)
+        units[m.start(1)] = ENERGY_UNITS[own.lastgroup] if own else unit_of_list(m.start(1), end)
+        tokens.append((m.start(1), end, "n", (Decimal(m.group(1)), str(m.start(1)))))
+    tokens = sorted([t for t in tokens if not any(at <= t[0] < end for at, end, _, _ in whole)] + whole, key=lambda one: one[0])
+    out: dict[str, set] = {}
+    for one in _split_runs(plain, tokens, "strength", 0, _BETWEEN_ENERGIES):
+        unit = units[int(one.unit)]
+        if unit is not None:
+            out.setdefault(_ENERGY_OF[one.what], set()).add((one.number, unit[0], float(one.number * unit[1])))
+    if not out and _BOTH_WAYS.search(plain):  # one value for the fibre and one for the matrix, "the same in tension and compression"
+        said_at = min(m.start() for m in _ENERGIES_SAID.finditer(plain))
+        for one in _split_runs(plain, [t for t in tokens if t[2] != "w"], "modulus", said_at, _BETWEEN_ENERGIES):
+            unit = units[int(one.unit)]
+            for way in "tc" if unit is not None else "":
+                out.setdefault(_ENERGY_OF[f"F{one.what[1]}{way}"], set()).add((one.number, unit[0], float(one.number * unit[1])))
+    return out
+
+
 def stated_energies(sentence: str) -> tuple[dict[str, tuple[Decimal, str, float]], list[str]]:
     """The plies' fracture energies the sentence writes (ADR-0171 amendment 31), read by fixed patterns and never by the model: each
     by the label that says which it is (`ENERGY_LABELS`), a number right after it and an energy's unit, its own or the one after the
@@ -5046,14 +5183,16 @@ def stated_energies(sentence: str) -> tuple[dict[str, tuple[Decimal, str, float]
 
     def unit_of_list(start: int, end: int) -> tuple[str, Decimal] | None:
         """An energy's unit said once for the list, in its heading or after it ("Fracture energies in kJ/m^2: ...")."""
-        said = _unit_of_list(plain, start, end, lambda text: own.lastgroup if (own := ENERGY_UNIT.fullmatch(text)) else None)
+        said = _unit_of_list(plain, start, end, lambda text: own.lastgroup if (own := ENERGY_UNIT.fullmatch(text)) else None, _ENERGIES_SAID)
         return ENERGY_UNITS[said] if said else None
 
     shared = _shared_energies(plain)
     found: dict[str, tuple[Decimal, str, float]] = {}
     reasons: list[str] = []
+    reads: dict[str, set] = {}
+    whole: list[tuple[int, int, str, str]] = []  # where each one read by its whole name stands
     for key, pattern in ENERGY_LABELS.items():
-        read = set(shared.get(key, ()))
+        read = reads[key] = set(shared.get(key, ()))
         for label in pattern.finditer(plain):
             value = _VALUE.match(plain, label.end())
             unit = (unit_after(value.end()) or unit_of_list(label.start(), value.end())) if value else None
@@ -5062,6 +5201,14 @@ def stated_energies(sentence: str) -> tuple[dict[str, tuple[Decimal, str, float]
                 value, unit = before, unit_of_list(before.start(), label.end()) if before else None
             if unit is not None:
                 read.add((Decimal(value.group(1)), unit[0], float(Decimal(value.group(1)) * unit[1])))
+                own = ENERGY_UNIT.match(plain, value.end(1))
+                whole.append((min(label.start(), value.start(1)), max(label.end(), own.end() if own else value.end(1)), "f",
+                              next(short for short, long in _ENERGY_OF.items() if long == key)))
+    if any(not read for read in reads.values()):
+        for key, split in _split_energies(plain, whole, unit_of_list).items():
+            if not reads[key]:
+                reads[key] = split
+    for key, read in reads.items():
         if len({f"{entry[2]:.6g}" for entry in read}) == 1:  # one value, written in two units or twice
             read = {sorted(read, key=lambda entry: (entry[1], entry[0]))[0]}
         if len(read) > 1:
