@@ -8,7 +8,7 @@ How a piece of work goes from a role that builds to the live site. Its point is 
 | --- | --- | --- |
 | A building role | `subagents/fea-solver-developer.md`, `cad-developer.md`, `agent-developer.md`, and a benchmark runner or the answer checker when it fixes a fault | Builds one slice and opens its pull request |
 | Merge desk | `subagents/merge-desk.md` | Watches the checks, merges, watches the deploy |
-| Answer checker | `subagents/answer-checker.md` | Runs the real-model check when the slice changes what a model is shown |
+| Answer checker | `subagents/answer-checker.md` | Runs the real-model check, once and right before it ships, when the slice changes what a model is shown |
 
 ## The steps
 

@@ -1,5 +1,6 @@
 import example from "../api/examples/zero-degree-tension.json";
 import { findLibraryOption } from "./material-library-options";
+import { actorOf } from "./page-actor";
 import { settled } from "./studio-colors";
 import { ANALYSIS_UNAVAILABLE, customerText } from "./studio-copy";
 
@@ -213,7 +214,7 @@ export async function requestAnalysis(baseUrl: string, request: AnalysisRequest,
   try {
     response = await fetch(`${baseUrl.replace(/\/+$/, "")}/v1/laminates/response`, {
       // The actor header names this client in the run record (ADR-0026).
-      method: "POST", headers: { "Content-Type": "application/json", "X-Anisotropy-Actor": "calculator" },
+      method: "POST", headers: { "Content-Type": "application/json", "X-Anisotropy-Actor": actorOf("calculator") },
       // Same-origin credentials carry the Access sign-in cookie to the hosted /api and nothing to another origin (ADR-0056).
       body: JSON.stringify(request), signal, credentials: "same-origin", cache: "no-store",
     });

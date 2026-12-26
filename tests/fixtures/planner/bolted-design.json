@@ -97,7 +97,7 @@
     "n": 2,
     "role": "Solver",
     "tool": "design",
-    "line": "Lay out the rows, the bolts across and the distances by the design rules; choose from the same laminate, titanium; no longer than 260 mm",
+    "line": "Lay out the rows, the bolts across and the distances by the design rules; choose from the same laminate; or titanium, 1.6, 2 or 2.5 mm thick; no longer than 260 mm",
     "quote": "The rows and the layout are yours to choose",
     "regions": [],
     "change": {
@@ -293,7 +293,7 @@
      "n": 2,
      "role": "Solver",
      "tool": "design",
-     "line": "Lay out the rows, the bolts across and the distances by the design rules; choose from the same laminate, titanium; no longer than 260 mm",
+     "line": "Lay out the rows, the bolts across and the distances by the design rules; choose from the same laminate; or titanium, 1.6, 2 or 2.5 mm thick; no longer than 260 mm",
      "quote": "The rows and the layout are yours to choose",
      "regions": [],
      "change": {

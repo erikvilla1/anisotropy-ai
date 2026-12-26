@@ -22,9 +22,10 @@ import { readSuggestion, type Suggestion } from "./result-suggestion";
 import { readRepairSuggestion, type RepairSuggestion } from "./repair-suggestion";
 import { readWingSuggestion, type WingSuggestion } from "./wing-suggestion";
 import { readDesignSearch, type RepairFound, type RepairSearch, type WingFound, type WingSearch } from "./design-search";
+import { actorOf } from "./page-actor";
 import { ANALYSIS_UNAVAILABLE, ANSWER_UNREADABLE, customerText, DOWNLOAD_LABELS, failedText, FILE_URL_KEY, JOB_GONE, RESULTS_UNREADABLE, sentence } from "./studio-copy";
 
-export const ACTOR = "studio";
+export const ACTOR = actorOf("studio");
 export const POLL_MS = 2000;
 /** The most characters of one message to the assistant, as the API takes it (`MAX_MESSAGE` in `api/src/anisotropy_api/schemas.py`, ADR-0144
  * amendment 4): a problem stated whole, with its geometry, materials and load, fits in one message. */

@@ -8,11 +8,13 @@ import sys
 from pathlib import Path
 from types import SimpleNamespace as NS
 
+import anthropic
+import httpx2
 import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
-from assistant_live_common import Spend, Store, for_sending, key_of, resolve  # noqa: E402
+from assistant_live_common import OverBudget, Spend, Store, for_sending, key_of, resolve  # noqa: E402
 
 
 def test_a_batch_the_api_refused_says_why_once_per_reason_and_keeps_nothing(tmp_path):
@@ -106,3 +108,77 @@ def test_a_call_in_fast_mode_is_budgeted_and_counted_at_fast_mode_prices():
     standard.add("claude-opus-5-5", {"input_tokens": 1000, "output_tokens": 500}, batch=False)
     fast.add("claude-opus-5-5", {"input_tokens": 1000, "output_tokens": 500, "speed": "fast"}, batch=False)
     assert fast.dollars == pytest.approx(2 * standard.dollars)
+
+
+def _answered(tokens=1000):
+    """An answer of the API, with its usage."""
+    usage = NS(model_dump=lambda mode: {"input_tokens": tokens, "output_tokens": tokens})
+    return NS(model="claude-opus-5-5", stop_reason="end_turn", content=[], usage=usage)
+
+
+def _refusal(message):
+    return anthropic.BadRequestError(message, response=httpx2.Response(400, request=httpx2.Request("POST", "https://api.anthropic.com/v1/messages")), body=None)
+
+
+LIMIT = "You have reached your specified workspace API usage limits. You will regain access on 2027-01-01 at 00:00 UTC."
+
+
+def _refusing(message, sent):
+    """A client whose batches are all refused, and which counts what is asked one by one."""
+    def refuse(requests):
+        raise _refusal(message)
+
+    def create(**params):
+        sent.append(params)
+        return _answered()
+    return NS(messages=NS(batches=NS(create=refuse), create=create))
+
+
+def test_a_refused_batch_is_sent_at_full_price_only_when_the_full_price_fits_the_budget(tmp_path):
+    """Half the price was held for a batch; refused, its requests were sent at the whole price with nothing more held, and one run passed
+    its budget (ADR-0121 amendment 21)."""
+    wanted = {key: asked("Read the view.", key) for key in "abcd"}
+    half = sum(Spend.estimate(params, True) for params in wanted.values())
+    sent, said = [], []
+    tight = Spend(half * 1.5)
+    with pytest.raises(OverBudget, match="4 new requests would cost about"):
+        resolve(_refusing("The batch is not valid.", sent), wanted, Store(tmp_path / "tight"), tight, batch=True, log=said.append, poll=0)
+    assert sent == [] and tight.dollars == 0 and tight.reserved == 0  # nothing asked, and nothing left held for the next requests
+    assert said == ["The batch was refused (The batch is not valid.); sending the requests at full price instead, if the budget holds it."]
+    wide, store = Spend(half * 2 + 1.0), Store(tmp_path / "wide")
+    resolve(_refusing("The batch is not valid.", sent), wanted, store, wide, batch=True, log=said.append, poll=0)
+    assert len(sent) == 4 and all(store.get(key) for key in wanted) and wide.dollars > 0 and wide.reserved == pytest.approx(0)
+
+
+def test_once_the_key_s_spending_limit_is_reached_the_run_stops_and_asks_nothing_more(tmp_path):
+    wanted = {key: asked("Read the view.", key) for key in "abcd"}
+    sent = []
+    with pytest.raises(OverBudget, match="the key's spending limit is reached"):
+        resolve(_refusing(LIMIT, sent), wanted, Store(tmp_path / "batch"), Spend(5.0), batch=True, log=lambda _: None, poll=0)
+    assert sent == []  # not asked again one by one, which each would be refused
+
+    def create(**params):
+        sent.append(params)
+        raise _refusal(LIMIT)
+    many = {str(n): asked("Read the view.", str(n)) for n in range(60)}
+    spend = Spend(50.0)
+    with pytest.raises(OverBudget, match="the key's spending limit is reached"):
+        resolve(NS(messages=NS(create=create)), many, Store(tmp_path / "each"), spend, batch=False, log=lambda _: None)
+    assert len(sent) < 60 and spend.dollars == 0 and spend.reserved == pytest.approx(0)
+
+
+def test_a_batch_cancelled_for_taking_too_long_keeps_and_counts_what_it_had_answered(tmp_path):
+    """What a cancelled batch had answered is billed: it was neither counted nor kept, so the next run paid for it again."""
+    state = {"status": "in_progress", "cancelled": 0}
+
+    def cancel(ident):
+        state.update(status="ended", cancelled=state["cancelled"] + 1)
+    results = [NS(custom_id="a", result=NS(type="succeeded", message=_answered())), NS(custom_id="b", result=NS(type="canceled"))]
+    batches = NS(create=lambda requests: NS(id="msgbatch_slow"), retrieve=lambda ident: NS(processing_status=state["status"]),
+                 results=lambda ident: iter(results), cancel=cancel)
+    store, spend, said = Store(tmp_path), Spend(5.0), []
+    wanted = {key: asked("Read the view.", key) for key in "ab"}
+    with pytest.raises(RuntimeError, match="1 of 2 answers kept and counted"):
+        resolve(NS(messages=NS(batches=batches)), wanted, store, spend, batch=True, log=said.append, poll=0, wait=0)
+    assert state["cancelled"] == 1 and store.get("a") and store.get("b") is None
+    assert spend.dollars == pytest.approx((1000 * 4 + 1000 * 20) / 1e6 / 2) and len(spend.calls) == 1 and spend.reserved == pytest.approx(0)
