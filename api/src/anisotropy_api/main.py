@@ -49,10 +49,10 @@ from anisotropy_engine.wing.suggestion import suggest as suggest_wing
 from anisotropy_engine.repair.design_search import search_repair
 from anisotropy_engine.shape_standing import drawn_standing, map_standing
 from anisotropy_engine.wing.shape_changes import change_wing_shape, wing_digest, wing_shape_map
-from anisotropy_engine.wing.wing_file import wing_from_dict, wing_report, wing_views
+from anisotropy_engine.wing.wing_file import core_withheld, wing_from_dict, wing_report, wing_views
 
 from .abaqus_coupon import NotABuildScript, coupon_data
-from .access import CONNECTOR_PAIR, CONNECTOR_RUNS, CONNECTOR_UPLOADS, AccessMiddleware
+from .access import CONNECTOR_PAIR, CONNECTOR_RUNS, CONNECTOR_UPLOADS, AccessMiddleware, is_batch_person
 from .access import verifier as access_verifier
 from .assistant import CHECKED_MODELS, PROPOSAL_SCHEMA, Assistant, ClaudeAssistant, LimitedAssistant, TemplateAssistant, assistant_for, model_view_of_facts
 from .laminate_checks import laminate_checks, layup_checks, rule_situations
@@ -72,7 +72,7 @@ from .coupon_jobs import (CHECK_TIMEOUT_S, DESK_WORKERS, EVERY_TEST, FEA, FILE_A
                           SolverBusy, UnknownCoupon, PART_DAMAGE, PART_DESIGN, PART_EARLY_KEY, PART_REPAIR, PART_SOLVE, REPAIR_PLIES, WING, is_part_damage, is_part_design, is_part_job, is_part_repair, is_part_solve, is_repair_plies, is_wing, neutral_deck, part_design_command, part_damage_command, part_job_command, part_repair_command, joint_check_command, slice_scale_command, repair_bond_command, repair_model_command, repair_plies_command, repair_shape_command, runner_command, studio_command, wing_check_command,
                           wing_shape_command)
 from .records import (ACTORS, EVERYONE, STATUSES, ConversationMoved, ConversationTaken, SolveHeld, KindChanged, ProjectTaken, QARecordError, add_version, apply_setup, check_ready, list_versions, mark_version_run, claim_pairing_code, connect, count_uploads, delete_upload, fetch_pairing_code,
-                      checks_model_spent, kept_response, fetch_qa_checks, model_calls_since, qa_counts, qa_rows, qa_verdict, PlanTaken, STALE_JOINT, STALE_PART, STALE_PLAN, STALE_REPAIR, add_plan, approve_bolted_plan, approve_joint_plan, approve_part_plan, approve_plan, approve_repair_plan, edit_plan, fetch_bolted_plan, fetch_joint_plan, fetch_part_plan, fetch_plan, fetch_repair_plan, fetch_version, owns_plan, plans_since, settle_plan_runs, update_plan, add_request, edit_request, fetch_any_plan, fetch_request, trace_calls, add_report, fetch_report, list_reports,
+                      batch_model_spent, checks_model_spent, kept_response, fetch_qa_checks, model_calls_since, qa_counts, qa_rows, qa_verdict, PlanTaken, STALE_JOINT, STALE_PART, STALE_PLAN, STALE_REPAIR, add_plan, approve_bolted_plan, approve_joint_plan, approve_part_plan, approve_plan, approve_repair_plan, edit_plan, fetch_bolted_plan, fetch_joint_plan, fetch_part_plan, fetch_plan, fetch_repair_plan, fetch_version, owns_plan, plans_since, settle_plan_runs, update_plan, add_request, edit_request, fetch_any_plan, fetch_request, trace_calls, add_report, fetch_report, list_reports,
                       fetch_project, fetch_run, fetch_upload, git_commit, insert_pairing_code, insert_upload, insert_upload_token, latest_done_job, list_projects, list_runs, list_upload_tokens, list_uploads,
                       live_upload_tokens, name_pairing_token, owns_project, project_jobs, record_model_calls, record_run, revoke_upload_token, stop_orphans, update_project, update_upload,
                       delete_conversation, fetch_conversation, list_conversations, owns_conversation, save_conversation, upsert_project, use_upload_token)
@@ -667,6 +667,8 @@ def _assistant(request: Request, actor: str) -> Assistant:
             return assistant
         print(f"model call capped for the actor {actor}: our own checks have spent the month's dollars", flush=True)
         return TemplateAssistant()
+    if is_batch_person(email):
+        return _batch_assistant(request, actor)
     if cap is None or engine is None:
         return assistant
     midnight = dt.datetime.now(dt.timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
@@ -679,6 +681,27 @@ def _assistant(request: Request, actor: str) -> Assistant:
         print(f"model call capped for the actor {actor}: {used} today, the cap is {cap}", flush=True)
         return LimitedAssistant(cap)
     return assistant
+
+
+def _batch_assistant(request: Request, actor: str) -> Assistant:
+    """Who answers a made-up person of a set of problems solved at once (ADR-0241): the model asked with our testing's own key while the
+    day's dollars for such sets last, else the template, as on a site with no model. Never the key the customers' questions use, and
+    never a call whose cost could not be counted."""
+    testing = getattr(request.app.state, "testing_assistant", None)
+    engine = getattr(request.app.state, "records", None)
+    limit = getattr(getattr(request.app.state, "settings", None), "batch_model_usd_per_day", Decimal(0))
+    if testing is None or getattr(testing, "limit_reached", False) or engine is None or limit <= 0:
+        return TemplateAssistant()
+    midnight = dt.datetime.now(dt.timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
+    try:
+        spent = batch_model_spent(engine, midnight, UNPRICED_CALL_USD)
+    except SQLAlchemyError as exc:
+        print(f"the day's spend of the sets solved at once could not be read: {str(exc).splitlines()[0]}", flush=True)
+        return TemplateAssistant()
+    if spent < limit:
+        return testing
+    print(f"model call capped for the actor {actor}: the sets solved at once have spent the day's dollars", flush=True)
+    return LimitedAssistant(0)
 
 
 def _owner(request: Request) -> str | None:
@@ -4668,8 +4691,8 @@ def _wing_check_output(jobs: CouponJobs, job: Job) -> WingCheckOutput:
         message = CHECK_STOPPED
     elif state == "done":
         try:
-            report = json.loads(jobs.output_file(job, WING_REPORT).read_text(encoding="utf-8"))
-        except (KeyError, OSError, ValueError, PermissionError) as exc:
+            report = core_withheld(json.loads(jobs.output_file(job, WING_REPORT).read_text(encoding="utf-8")))
+        except (AttributeError, KeyError, OSError, TypeError, ValueError, PermissionError) as exc:
             print(f"wing check {job.id}: its report could not be read: {exc}", flush=True)
             message = CHECK_UNREAD
     return WingCheckOutput(job_id=str(job.id), state=state, wing=(job.inputs or {}).get("wing"), started_at=job.started_at.isoformat(),
@@ -4779,7 +4802,7 @@ def analyze_repair_endpoint(problem: RepairRequest, actor: Actor, request: Reque
     if run_id is not None:
         response.headers[RUN_ID_HEADER] = str(run_id)
     return RepairAnswer(run_id=None if run_id is None else str(run_id), engine_version=version("anisotropy-engine"), repair=data, report=report,
-                        views=views, needs=needs, bond_needs=bond_needs(repair), ply_needs=ply_needs(repair), standing=standing)
+                        views=views, needs=needs, bond_needs=bond_needs(repair, load), ply_needs=ply_needs(repair, load), standing=standing)
 
 
 def _repair_standing(repair, units: str, load: float | None) -> dict[str, Any]:
@@ -6283,8 +6306,8 @@ def follow_repair_bond_endpoint(problem: RepairRequest, actor: Actor, request: R
     given 75 s: a path not followed to its end by then is answered as far as it went, and a slice past 40,000 elements is refused. A run the
     tool refuses is refused in its words; one that fails is said so without them. Recorded with its actor: the description and the
     run's headline numbers, not its curves."""
-    data, repair, _ = _repair_read(request, actor, problem)
-    needs = bond_needs(repair)
+    data, repair, load = _repair_read(request, actor, problem)
+    needs = bond_needs(repair, load)
     if needs:
         detail = "To follow the bond until it lets go the repair needs: " + "; ".join(need["words"] for need in needs) + "."
         run_id = _record(request, actor, problem, error=detail)
@@ -6395,8 +6418,8 @@ def start_repair_plies(problem: RepairPliesRequest, actor: Actor, request: Reque
     file's units. The run is given nine minutes and 40,000 elements: one that needs longer answers with the largest load it held by
     then. The same limits as a coupon run apply: one at a time here, and the hosted tier's per-user limits (409, 429). Its receipt is
     a run record at this address, written when it ends."""
-    data, repair, _ = _repair_read(request, actor, problem)
-    needs = ply_needs(repair)
+    data, repair, load = _repair_read(request, actor, problem)
+    needs = ply_needs(repair, load)
     if needs:
         detail = "To carry the repair until its plies and its bond cannot hold the load it needs: " + "; ".join(need["words"] for need in needs) + "."
         run_id = _record(request, actor, problem, error=detail)

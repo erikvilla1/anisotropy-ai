@@ -310,7 +310,10 @@ export function wingPlanAnswer(question: string, report: WingReport, wing: WingD
   // the check's lowest is read away from the clamped root, the hand calculation's own answer over the whole wing: where goes with it
   const words = check?.state === "done" && check.report ? feWords(check.report) : null;
   const fe = words ? [words.headline, words.where] : [];
-  return { ...given(said, fe), kind: said.kind };
+  const answer = given(said, fe);
+  // what the check leaves out, unless the hand calculation's own words have said it already
+  const left = (words?.left ?? []).filter((line) => !answer.more.some((m) => m.includes(line)));
+  return { ...answer, more: [...answer.more, ...left], kind: said.kind };
 }
 
 /** A repair plan's answer, as the repair's chat answers the question from what the page holds once the plan has run. */

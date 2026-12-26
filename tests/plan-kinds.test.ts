@@ -206,6 +206,11 @@ test("an answer step is answered as each page's chat answers the question, in th
   assert.match(hand.heading ?? "", /[+−]\d\.\d{3}/, "a margin the engine worked");
   const checked = wingPlanAnswer("What is the lowest margin?", analyze!.report, wing, checkAt("done", { report: CHECK_REPORT }));
   assert.deepEqual(checked.more.slice(-2), [feWords(CHECK_REPORT).headline, feWords(CHECK_REPORT).where]);
+  const core = feWords(CHECK_REPORT).left[0];
+  assert.match(core, /^The core of the skins is not checked in shear/);
+  assert.equal(checked.more.filter((line) => line.includes(core)).length, 1, "what the check leaves out is said once, by the hand calculation's own words");
+  const deflection = wingPlanAnswer("How far does the tip move?", analyze!.report, wing, checkAt("done", { report: CHECK_REPORT }));
+  assert.equal(deflection.more.at(-1), core);
   assert.equal(wingPlanAnswer("hello there", analyze!.report, wing, null).state, "failed");
 
   const runs = repairRuns(repairApproval.plan, repairApproval.runs);

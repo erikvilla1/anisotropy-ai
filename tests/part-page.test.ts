@@ -54,7 +54,7 @@ test("the solve's stages are said in plain words, and its end in one line from t
   assert.equal(solveWords({ ...polls(WING)[0], state: "queued" }), "Waiting for a solver");
   const refused: PartSolve = { ...polls(WING)[0], state: "failed", problem: "This part is past the 30,000 elements a solve here takes." };
   assert.equal(solveWords(refused), refused.problem);
-  assert.equal(solvedLine(resultOf(WING)), "Solved: lowest strength ratio 16.9 on W2, ply 4; largest displacement 18.5 mm on W1");
+  assert.equal(solvedLine(resultOf(WING)), "Solved: lowest strength ratio 16.9 on W2, ply 4; largest displacement 18.5 mm on W1; 7 walls are pushed and buckling was not checked");
   // a core's shear, by its ratio where a core states a strength and by its size where none does (ADR-0169 amendment 14)
   const core = { wall: "W1", region: "R1", ply: 3, core: "M1", largest_shear_MPa: 0.0482, at_mm: [1, 2, 0], shear_strength_MPa: 0.2, strength_ratio: 4.15 };
   assert.match(solvedLine({ ...resultOf(WING), core_shear: [core, { ...core, wall: "W2", strength_ratio: 6 }] }), /; core shear ratio 4\.15 on W1$/);
@@ -306,7 +306,7 @@ test("a ratio read at a clamped edge says so; one beside a point where the stres
   assert.equal(words.singular?.line, said.line);
   assert.deepEqual(words.walls.map((w) => [w.id, w.notKnown, w.where]).slice(0, 4),
     [["W2", true, ""], ["W3", true, ""], ["W1", false, "at the held edge"], ["W4", true, ""]]);
-  assert.match(solvedLine(wing), /; the lowest strength ratio of W2, W3 and W4 is not known from this model, beside a point where the stress has no finite value$/);
+  assert.match(solvedLine(wing), /; the lowest strength ratio of W2, W3 and W4 is not known from this model, beside a point where the stress has no finite value; 7 walls are pushed and buckling was not checked$/);
   const asked = partPlanAnswer("Does it hold?", wing, map);
   assert.equal(asked.heading, "Not known from this model: the lowest strength ratio by maximum stress, 17.2, is on W2 (Lower skin), where walls meet at a held edge, where the stress has no finite value.");
   assert.equal(asked.more[0], said.line);
@@ -315,7 +315,7 @@ test("a ratio read at a clamped edge says so; one beside a point where the stres
   const plate: PartResult = { ...before, walls: held.plate.walls };
   assert.equal(notKnown(plate), null);
   assert.equal(edgeRead(held.plate.walls[0]), "at the held edge");
-  assert.equal(partVerdict(plate, mapOf(PANEL)).lead, "Holds.");
+  assert.equal(partVerdict(plate, mapOf(PANEL)).lead, "No ply fails."); // `before` is a wing whose loads push its walls (ADR-0202 amendment 5)
   const point = { ...held.plate.walls[0], at_held_edge: undefined, not_known: { is: "point force", walls: [] } };
   assert.match(notKnown({ ...before, walls: [point] })!.line, /^Beside a point force, the lowest strength ratio of W1 \(4\.94\) is not known from this model: .* so how the real load is spread decides it\.$/);
   for (const [is, place] of Object.entries(SINGULAR_PLACES)) assert.deepEqual(bannedIn(place.place), [], is);
@@ -681,7 +681,9 @@ test("the four result questions are answered from the result: where it fails fir
   assert.match(stress.more[0], /nearest its strength on W2 \(Lower skin\), ply 4 \(90°\): strength ratio 16\.9/);
   // a question of yes or no keeps its verdict, and the ratio's own question its heading
   // asked whether it fails, a ratio above 1 is No (ADR-0172 amendment 12: it was Yes, read as the answer to whether it holds)
-  assert.equal(partPlanAnswer("does it fail?", result, map).heading, "No: the lowest strength ratio is 16.9, on W2 (Lower skin).");
+  // and on a wing whose loads push its walls it is not known until its buckling is checked (ADR-0202 amendment 5); no ply fails either way
+  assert.equal(partPlanAnswer("does it fail?", result, map).heading, "Not known yet: no ply fails, but buckling was not checked");
+  assert.equal(partPlanAnswer("does any ply fail?", result, map).heading, "No: the lowest strength ratio is 16.9, on W2 (Lower skin).");
   assert.match(partPlanAnswer("which wall has the lowest strength ratio?", result, map).heading ?? "", /has the lowest strength ratio, 16\.9\.$/);
   for (const a of [where, criterion, wu, load, stress]) {
     assert.ok((a.heading ?? "").length <= 60, a.heading ?? "");
@@ -795,7 +797,7 @@ test("a buckling solve's answer gives its lowest factor, where it moves most and
   assert.ok(none.more.includes("With every load reversed, the lowest factor is 2.5."));
   const statics = partPlanAnswer("what is the buckling load?", base, map);
   assert.equal(statics.state, "failed");
-  assert.equal(statics.heading, "This result found no buckling: it is the static answer to the loads");
+  assert.equal(statics.heading, "Buckling was not checked: this result is the static answer to the loads");
   assert.equal(resultWords(base, map).buckling, null);
 });
 
@@ -855,7 +857,8 @@ test("a ratio asked by a criterion's name is the ratio, and a stated factor of s
 test("a criterion named before the ratio it judges is the criterion, and a level asked to be reached is a verdict (ADR-0171 amendment 19)", () => {
   const map = mapOf(WING), result = resultOf(WING); // its lowest strength ratio is 16.9 by maximum stress, on W2
   const reach = partPlanAnswer("Does the lowest maximum-stress strength ratio reach the factor of safety of 1.5?", result, map);
-  assert.equal(reach.heading, "Yes: it holds at a factor of safety of 1.5");
+  assert.equal(reach.heading, "Yes: no ply fails at a factor of safety of 1.5"); // its plies alone: buckling is said beside it
+  assert.ok(reach.more.some((line) => line.includes("whether the part buckles before these loads are reached was not checked")));
   assert.equal(reach.more[0], "Margin of safety at a factor of safety of 1.5: 16.9 / 1.5 - 1 = 10.3, by maximum stress.");
   assert.match(partPlanAnswer("does the max stress strength ratio meet a safety factor of 20?", result, map).heading ?? "",
     /^No: it does not hold at a factor of safety of 20$/);
@@ -954,4 +957,29 @@ test("whether a part holds is judged at the load, the multiple or the factor of 
   const two = { ...result, first_ply_failure: { ...result.first_ply_failure!, loads: [...result.first_ply_failure!.loads, { id: "L2", is: "pressure", pressure_kPa: 6.07124 }] } } as PartResult;
   assert.ok(say("Does it hold at 20 kN?", undefined, two).heading!.startsWith("Not compared at 20 kN: "));
   assert.ok(say("Does it hold at ten times the loads?", undefined, two).heading!.startsWith("No: a ply fails at 10 × the load;"));
+});
+
+test("a part whose loads push a wall is never said to hold while its buckling was not checked", () => {
+  const map = mapOf(PANEL), before = resultOf(PANEL);
+  const says = "W1 is pushed by the loads, and whether the part buckles before these loads are reached was not checked: a thin part can buckle at far less than this answer, so ask for the load it buckles at";
+  const walls = before.walls.map((w) => ({ ...w, lowest_strength_ratio: 4.94, not_known: undefined }));
+  const plain: PartResult = { ...before, walls, checks: before.checks.filter((c) => c.name.includes("equilibrium")) };
+  const pushed: PartResult = { ...plain, checks: [...plain.checks, { name: "buckling", passed: false, run: false, walls: ["W1"], says }],
+    standing: { schema: "anisotropy.part-standing.v1", trusted: true, opening: "", checks: [{ name: "buckling", verdict: "warn", says, walls: ["W1"] }] } };
+  assert.equal(partVerdict(plain, map).lead, "Holds.");
+  const verdict = partVerdict(pushed, map);
+  assert.deepEqual([verdict.lead, verdict.value, verdict.tone], ["No ply fails.", "4.94", "none"]);
+  assert.match(verdict.after, /\. The loads push W1, and whether the part buckles was not checked\.$/);
+  assert.match(solvedLine(pushed), /; W1 is pushed and buckling was not checked$/);
+  assert.equal(resultWords(plain, map).unbuckled, null);
+  assert.deepEqual(standingWords(pushed)?.alerts, [`${says}.`]);
+  const held = partPlanAnswer("Does it hold?", pushed, map);
+  assert.equal(held.heading, "Not known yet: no ply fails, but buckling was not checked");
+  assert.ok(held.more[0].startsWith("The lowest strength ratio is 4.94"), held.more[0]);
+  assert.match(partPlanAnswer("Does it hold?", plain, map).heading ?? "", /^Yes: /);
+  assert.ok(partPlanAnswer("At what load does it fail?", pushed, map).more.includes(`${says}.`));
+  // a ply that fails at the loads stated is still said: buckling could only make it worse
+  const fails = { ...pushed, walls: walls.map((w) => ({ ...w, lowest_strength_ratio: 0.8 })) };
+  assert.equal(partVerdict(fails, map).lead, "A ply fails.");
+  for (const line of [verdict.after, held.heading ?? "", solvedLine(pushed), says]) assert.deepEqual(bannedIn(line), [], line);
 });

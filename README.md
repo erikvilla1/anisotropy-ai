@@ -55,6 +55,7 @@ For a laminate, open `/workspace/laminate` or `/calculator`.
 ```text
 api/          The laminate and coupon API (Python, FastAPI)
 app/          Pages, layout and styles (Next.js)
+changes/      What each pull request changed, one small file each, until the changelog is built from them (ADR-0097 amendment 1)
 components/   User interface components
 docker/       Helpers for the solver image (root Dockerfile) and the local database's first-start script (docker-compose.yml)
 docs/         Decision records, theory, evaluations, manuals and the documentation index
