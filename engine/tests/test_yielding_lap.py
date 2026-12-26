@@ -187,7 +187,8 @@ def test_the_load_it_fails_at_is_given_beside_the_elastic_limit_and_the_load_sta
     assert failure == pytest.approx(failure_lap(balanced(40e-3), FILM).load_n_per_m / 1000, rel=1e-12)
     assert answer["failure_total"] == pytest.approx(failure * 25)
     assert answer["failure_over_limit"]["factor"] == pytest.approx(failure / limit)
-    assert answer["failure_reserve"] == {"factor": pytest.approx(failure / 700), "percent": pytest.approx((failure / 700 - 1) * 100), "above": pytest.approx(failure - 700)}
+    assert answer["failure_reserve"] == {"factor": pytest.approx(failure / 700), "percent": pytest.approx((failure / 700 - 1) * 100), "above": pytest.approx(failure - 700),
+                                         "margin": pytest.approx(failure / 700 - 1)}
     assert answer["strains"] == {"elastic": 0.04375, "plastic": 0.4, "failure": pytest.approx(0.44375)}
     under = answer["at_load"]
     assert under["load"] == pytest.approx(700) and under["peak_shear"]["value"] == pytest.approx(35)

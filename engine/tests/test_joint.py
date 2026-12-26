@@ -6,7 +6,7 @@ import re
 
 import pytest
 
-from anisotropy_engine.joint import describe_joint, described_words, joint_from_dict, joint_report, stated_path
+from anisotropy_engine.joint import MissingValues, describe_joint, described_words, joint_from_dict, joint_report, stated_path
 from anisotropy_engine.repair import lap_from_dict, lap_report
 from anisotropy_engine.units import INCH, LBF, PSI
 
@@ -380,7 +380,7 @@ def test_the_limit_is_given_beside_the_load_stated_as_a_factor_a_share_and_a_dif
     # amendment 10: "what is the reserve over the load?" and "by what factor is the load under the limit?" are answered with numbers
     answer = joint_report(joint_from_dict(joint()))["adhesives"][0]
     limit, load = answer["elastic_limit_load"], answer["at_load"]["load"]
-    assert answer["reserve"] == {"factor": pytest.approx(limit / load), "percent": pytest.approx((limit / load - 1) * 100),
+    assert answer["reserve"] == {"factor": pytest.approx(limit / load), "margin": pytest.approx(limit / load - 1), "percent": pytest.approx((limit / load - 1) * 100),
                                  "above": pytest.approx(limit - load)}
     over = joint_report(joint_from_dict(joint(applied={"load": 2 * limit})))["adhesives"][0]["reserve"]
     assert over["factor"] == pytest.approx(0.5) and over["percent"] == pytest.approx(-50) and over["above"] == pytest.approx(-limit)
@@ -604,3 +604,24 @@ def test_each_step_says_its_average_shear_and_the_length_the_bond_hands_load_acr
     other = joint_report(joint_from_dict(us))["adhesives"][0]["at_load"]["step_loads"][0]
     assert other["transfer_length"] * inch == pytest.approx(step["transfer_length"], rel=1e-6)
     assert other["average_shear"] * psi == pytest.approx(step["average_shear"], rel=1e-6)
+
+
+def test_the_average_stands_beside_the_largest_shear_stress():
+    report = joint_report(joint_from_dict(joint()))["adhesives"][0]["at_load"]
+    length = sum(step["length"] for step in joint()["steps"])
+    assert report["average"]["shear"] == pytest.approx(abs(report["load"]) / length)
+    assert report["average"]["times"] == pytest.approx(abs(report["peak_shear"]["value"]) / report["average"]["shear"])
+
+
+def test_a_long_bond_is_one_that_a_longer_one_does_not_change():
+    entries = [{"path": path, "value": value, "unit": unit} for path, value, unit in (
+        ("units", "mm-MPa", None), ("adherends.load_in.modulus", 40, "GPa"), ("adherends.load_out.modulus", 90, "GPa"), ("steps.1.load_in_thickness", 4, "mm"), ("steps.1.load_out_thickness", 2, "mm"),
+        ("steps.1.length", "long", None), ("adhesives.1.shear_modulus", 900, "MPa"), ("adhesives.1.thickness", 0.3, "mm"), ("adhesives.1.shear_strength", 30, "MPa"), ("adhesives.1.plastic_strain", 0.3, None))]
+    table = describe_joint({}, entries, True)
+    twice = {**table, "steps": [{**table["steps"][0], "length": 2 * table["steps"][0]["length"]}]}
+    one, two = (joint_report(joint_from_dict(each))["adhesives"][0] for each in (table, twice))
+    assert one["elastic_limit_load"] == pytest.approx(two["elastic_limit_load"], rel=1e-5) and one["failure_load"] == pytest.approx(two["failure_load"], rel=1e-5)
+    assert any("long, worked at" in line for line in described_words(table, entries))
+    with pytest.raises(MissingValues) as lacks:  # nothing is worked for a bond whose other values are not there
+        describe_joint({}, [entry for entry in entries if entry["path"] != "adhesives.1.thickness"], True)
+    assert lacks.value.missing == ["the adhesive's thickness"] or len(lacks.value.missing) == 1
