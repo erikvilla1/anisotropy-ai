@@ -521,9 +521,39 @@ def main() -> int:
         keep_spend()
 
 
+PULLS_FILE = "pulls.json"  # the questions each pull request was asked, by its number: each question with the last day it was asked, by who answered
+
+
+def checked_pulls(store: Path) -> dict[str, dict[str, str]]:
+    path = store / PULLS_FILE
+    return json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+
+
+def not_asked_for(question: dict[str, Any], had: dict[str, str], mcp: bool) -> bool:
+    """Whether a pull request has not had this question yet: `had` is what it was asked. The MCP client answers for itself, when it is asked."""
+    ident = question["id"]
+    page = any(key.rpartition(":")[0] == ident and not key.endswith(":mcp") for key in had)
+    asks_page = bool(question.get("requests", True))  # a bank of its own is always a model's; one of the pages' says what it sends
+    return (asks_page and not page) or bool(mcp and question.get("mcp") and f"{ident}:mcp" not in had)
+
+
+def kept_verdicts(store: Path) -> dict[str, str]:
+    """What each answer was judged when last asked, by the question's id and who answered it ("coupon-setup#3:chat")."""
+    path = store / "summary.json"
+    return json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+
+
+def to_ask_again(question: str, verdicts: dict[str, str]) -> bool:
+    """Whether a question is asked again after its pull request's check: one of its answers did not hold, or it was never asked."""
+    given = [verdict for key, verdict in verdicts.items() if key.rpartition(":")[0] == question]
+    return not given or any(verdict != "holds" for verdict in given)
+
+
 def run() -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--features", default="", help="banks to run, by feature, comma separated; every live bank when empty")
+    parser.add_argument("--pull", default="", help="the pull request the check is for: it is asked each question once (ADR-0121 amendment 21)")
+    parser.add_argument("--missed", action="store_true", help="ask only the questions that did not hold when last asked, or were never asked")
     parser.add_argument("--budget", type=float, default=0.5, help="the most this run may spend, in dollars")
     parser.add_argument("--store", type=Path, default=ROOT / ".local" / "assistant-live", help="where answers are kept between runs")
     parser.add_argument("--report", type=Path, default=None, help="where the report goes (default: in the store's folder)")
@@ -551,6 +581,24 @@ def run() -> int:
     if unknown:
         print(f"No live question in a bank named {', '.join(sorted(unknown))}.", file=sys.stderr)
         return 2
+    had = checked_pulls(args.store).get(args.pull, {}) if args.pull else {}
+    if args.missed or had:
+        banks = (questions, staged, reported, starts, verified, studied, read)
+        verdicts = kept_verdicts(args.store)
+        questions, staged, reported, starts, verified, studied, read = kept = tuple(
+            [q for q in bank if (to_ask_again(q["id"], verdicts) if args.missed else not_asked_for(q, had, not args.no_mcp))] for bank in banks)
+        count, every = sum(map(len, kept)), sum(map(len, banks))
+        if args.missed:
+            print(f"{count} of {every} questions did not hold when last asked, or were never asked.")
+            if not count:
+                return 0
+        elif count:
+            print(f"{count} of {every} questions are new to pull request {args.pull}; it is not asked the others again.")
+        else:
+            print(f"Pull request {args.pull} had these questions on {max(had.values())}: each is asked once a pull request, right before it ships "
+                  "(ADR-0121 amendment 21). To ask again what did not hold, run it with --missed (\"missed\" in the workflow). Nothing was "
+                  "asked.", file=sys.stderr)
+            return 2
     if not os.environ.get("ANTHROPIC_API_KEY") and not args.dry_run:
         print("ANTHROPIC_API_KEY is not set: the run asks the model with the key the workflow's secret holds.", file=sys.stderr)
         return 2
@@ -683,7 +731,7 @@ def run() -> int:
         rows.append({"key": f"{q['id']}:{side}", "feature": q["feature"], "ask": q["ask"], "where": where, "verdict": verdict, "why": why.rstrip("."),
                      "shown": shown_text, "gap": q.get("gap"), "aside": aside})
     summary = args.store / "summary.json"
-    before = json.loads(summary.read_text(encoding="utf-8")) if summary.exists() else {}
+    before = kept_verdicts(args.store)
     header = [f"# Assistant check with a real model, {datetime.now(timezone.utc):%Y-%m-%d %H:%M} UTC", "",
               f"Readers: {readers_models()[0]}{''.join(f', {n} {m}' for n, m in readers_models()[1].items())}; MCP client: {CLIENT_MODEL}; judge: {JUDGE_MODEL}. "
               f"Spent ${spend.dollars:.2f} of ${args.budget:.2f}: {len(store.sent) + mcp_out.get('sent', 0)} requests sent, "
@@ -694,6 +742,9 @@ def run() -> int:
     out = args.report or args.store / "report.md"
     out.write_text(text, encoding="utf-8")
     summary.write_text(json.dumps({**before, **{r["key"]: r["verdict"] for r in rows}}, ensure_ascii=False, indent=1), encoding="utf-8")
+    if args.pull:
+        today = f"{datetime.now(timezone.utc):%Y-%m-%d}"
+        _write(args.store / PULLS_FILE, {**checked_pulls(args.store), args.pull: {**had, **{r["key"]: today for r in rows}}})
     print(text)
     # an answer that held and now fails changed for a reason: a stored answer is replayed as it was, so only a changed request differs
     worse = [r for r in rows if before.get(r["key"]) == "holds" and r["verdict"] == "fails"]

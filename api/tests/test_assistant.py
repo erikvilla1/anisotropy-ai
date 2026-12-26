@@ -11,8 +11,10 @@ from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import text
+from sqlalchemy.exc import OperationalError
 
-from anisotropy_api.assistant import (ClaudeAssistant, TemplateAssistant, assistant_for, fact_numbers, model_view_of_checklist, number_guard,
+from anisotropy_api.assistant import (ClaudeAssistant, Guard, TemplateAssistant, assistant_for, fact_numbers, model_view_of_checklist, number_guard,
                                       numbers_in)
 from anisotropy_api.coupon_jobs import CouponJobs
 from anisotropy_api.main import app, job_recorder
@@ -367,3 +369,52 @@ def test_an_explanation_is_recorded_with_its_writer(recording, monkeypatch):
     drafted = recording.post(f"/v1/coupon-jobs/{job_id}/explain", json={"kind": "result"}).json()
     run = recording.get(f"/v1/runs/{drafted['run_id']}").json()
     assert run["llm_provider"] == "anthropic" and run["llm_model_version"] == "claude-opus-5-5" and run["response"]["prose"] == ["The top grip carries 16211 N."]
+
+
+@needs_test_database
+def test_a_result_opened_again_is_given_the_explanation_kept_and_the_model_is_asked_only_when_the_question_changed(recording, monkeypatch, empty_runs):
+    """ADR-0052 amendment 3. Each opening of a results page asks for the explanation; the model had been asked each time."""
+    job_id = ended(recording.post("/v1/coupon-jobs", json={"coupon": "IM7-UNT-L1", "run_by": "A. Engineer"}).json()["job_id"], recording)["job_id"]
+    client = StubClient("The top grip carries 16211 N.")
+    monkeypatch.setattr(app.state, "assistant", ClaudeAssistant("claude-opus-5-5", client=client), raising=False)
+    asked = lambda job=job_id, kind="result", **headers: recording.post(f"/v1/coupon-jobs/{job}/explain", json={"kind": kind}, headers=headers).json()
+    first, again = asked(), asked()
+    assert len(client.calls) == 1
+    assert {**first, "run_id": None} == {**again, "run_id": None} and first["run_id"] != again["run_id"]  # each opening keeps its own receipt
+    run = recording.get(f"/v1/runs/{again['run_id']}").json()
+    assert run["llm_model_version"] == "claude-opus-5-5" and len(run["inputs"]["asked_sha256"]) == 64
+    with empty_runs.connect() as connection:
+        assert connection.execute(text("SELECT count(*) FROM model_calls WHERE run_id = :id"), {"id": again["run_id"]}).scalar() == 0
+
+    assert asked(**{"X-Anisotropy-Model-Calls": "off"})["writer"] == "template" and len(client.calls) == 1  # asked for none: the template's own
+    asked(kind="setup")
+    assert len(client.calls) == 2  # another question of the same job
+    other = ended(recording.post("/v1/coupon-jobs", json={"coupon": "IM7-UNT-L1", "run_by": "A. Engineer"}).json()["job_id"], recording)["job_id"]
+    asked(other)
+    assert len(client.calls) == 3  # another job, though its numbers are the same: what is kept is the job's own
+
+    monkeypatch.setattr(app.state, "assistant", ClaudeAssistant("claude-opus-5-6", client=client), raising=False)
+    assert asked()["model"] == "claude-opus-5-6" and len(client.calls) == 4  # another model
+    monkeypatch.setattr("anisotropy_api.assistant.RESULT_SYSTEM", "Other instructions.")
+    asked()
+    assert len(client.calls) == 5  # other instructions
+    asked()
+    assert len(client.calls) == 5
+    monkeypatch.setattr("anisotropy_api.assistant.number_guard", lambda prose, facts: Guard(False, ("16211",)))
+    refused = asked()
+    assert len(client.calls) == 6 and refused["writer"] == "template" and refused["withheld"]  # kept words a stricter guard refuses are not shown
+
+
+@needs_test_database
+def test_a_kept_explanation_that_cannot_be_read_asks_the_model_as_before(recording, monkeypatch):
+    job_id = ended(recording.post("/v1/coupon-jobs", json={"coupon": "IM7-UNT-L1", "run_by": "A. Engineer"}).json()["job_id"], recording)["job_id"]
+    client = StubClient("The top grip carries 16211 N.")
+    monkeypatch.setattr(app.state, "assistant", ClaudeAssistant("claude-opus-5-5", client=client), raising=False)
+
+    def unread(*_, **__):
+        raise OperationalError("SELECT", {}, Exception("the database is away"))
+    monkeypatch.setattr("anisotropy_api.main.kept_response", unread)
+    answers = [recording.post(f"/v1/coupon-jobs/{job_id}/explain", json={"kind": "result"}).json() for _ in range(2)]
+    assert [a["writer"] for a in answers] == ["anthropic"] * 2 and len(client.calls) == 2
+    monkeypatch.setattr("anisotropy_api.main.kept_response", lambda *_, **__: {"writer": "anthropic", "prose": "not a list"})
+    assert recording.post(f"/v1/coupon-jobs/{job_id}/explain", json={"kind": "result"}).json()["writer"] == "anthropic" and len(client.calls) == 3

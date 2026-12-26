@@ -223,60 +223,107 @@ def reply(answer: dict[str, Any]) -> SimpleNamespace:
     return SimpleNamespace(model=answer["model"], stop_reason=answer["stop_reason"], content=content, usage=_attributes(answer["usage"]))
 
 
+def spending_limit(exc: Any) -> bool:
+    """Whether the API's refusal says the key's own spending limit is reached, which no other request of the run will pass either."""
+    return "usage limit" in str(getattr(exc, "message", "")).lower()
+
+
 def resolve(client: Any, wanted: dict[str, dict[str, Any]], store: Store, spend: Spend, *, batch: bool, log: Callable[[str], None] = print,
-            poll: float = 20.0, wait: float = 3 * 3600) -> None:
+            poll: float = 20.0, wait: float = 3 * 3600, after_cancel: float = 15 * 60) -> None:
     """Asks the model every request in `wanted` the store has no answer to, and keeps each answer: in one batch at half price, or else
-    all at once at full price, `AT_ONCE` at a time. Nothing is sent when the estimate would pass the budget. A request the model did not
-    answer is not kept, so the next run asks it again. Safe to call from several threads at once."""
+    all at once at full price, `AT_ONCE` at a time. Nothing is sent when the estimate would pass the budget; a batch the API refuses is
+    sent at full price only when the full price fits it too (ADR-0121 amendment 21). A request the model did not answer is not kept, so
+    the next run asks it again. Safe to call from several threads at once."""
     store.used.update(wanted)
     missing = {key: params for key, params in wanted.items() if store.get(key) is None}
     if not missing:
         return
     batch = batch and len(missing) > 1
-    estimate = sum(Spend.estimate(params, batch) for params in missing.values())
-    spend.reserve(estimate, len(missing))
+    held = sum(Spend.estimate(params, batch) for params in missing.values())
+    spend.reserve(held, len(missing))
     try:
-        _send(client, missing, store, spend, batch=batch, log=log, poll=poll, wait=wait)
+        store.sent.update(missing)
+        if batch:
+            if _in_a_batch(client, missing, store, spend, log=log, poll=poll, wait=wait, after_cancel=after_cancel):
+                return
+            spend.release(held)  # half the price was held, and the requests now cost the whole of it
+            held = 0.0
+            full = sum(Spend.estimate(params, False) for params in missing.values())
+            spend.reserve(full, len(missing))
+            held = full
+        _at_once(client, missing, store, spend, log=log)
     finally:
-        spend.release(estimate)
+        spend.release(held)
 
 
-def _send(client: Any, missing: dict[str, dict[str, Any]], store: Store, spend: Spend, *, batch: bool, log: Callable[[str], None],
-          poll: float, wait: float) -> None:
-    store.sent.update(missing)
+def _in_a_batch(client: Any, missing: dict[str, dict[str, Any]], store: Store, spend: Spend, *, log: Callable[[str], None], poll: float,
+                wait: float, after_cancel: float) -> bool:
+    """The requests in one batch at half price; False when the API refused the batch, so nothing was asked. A batch that does not end in
+    `wait` is cancelled, and what it had answered by then, which is billed, is counted and kept before the run says so."""
     import anthropic  # here, so the module loads where the SDK is not installed
 
-    if batch:
-        try:
-            created = client.messages.batches.create(requests=[{"custom_id": key, "params": for_sending(p)} for key, p in missing.items()])
-        except anthropic.BadRequestError as exc:
-            log(f"The batch was refused ({exc.message}); sending the requests at full price instead.")
+    try:
+        created = client.messages.batches.create(requests=[{"custom_id": key, "params": for_sending(p)} for key, p in missing.items()])
+    except anthropic.APIStatusError as exc:
+        if spending_limit(exc):
+            raise OverBudget(f"the key's spending limit is reached, so nothing more is asked: {exc.message}") from exc
+        if not isinstance(exc, anthropic.BadRequestError):
+            raise
+        log(f"The batch was refused ({exc.message}); sending the requests at full price instead, if the budget holds it.")
+        return False
+    log(f"Batch {created.id}: {len(missing)} requests at half price; checking every {poll:.0f} s.")
+    ended = _ended(client, created.id, poll, wait)
+    if not ended:
+        client.messages.batches.cancel(created.id)
+        log(f"Batch {created.id} did not end in {wait / 3600:.0f} h and is cancelled; reading what it had answered.")
+        if not _ended(client, created.id, poll, after_cancel):
+            raise RuntimeError(f"batch {created.id} did not end in {wait / 3600:.0f} h, nor in the {after_cancel / 60:.0f} min after it was "
+                               "cancelled: what it answered is billed and not counted here")
+    unanswered: dict[str, int] = {}
+    answered = 0
+    for result in client.messages.batches.results(created.id):
+        if result.result.type == "succeeded":
+            message = result.result.message
+            spend.add(missing[result.custom_id]["model"], message.usage.model_dump(mode="json"), batch=True)
+            store.put(result.custom_id, kept(message))
+            answered += 1
         else:
-            log(f"Batch {created.id}: {len(missing)} requests at half price; checking every {poll:.0f} s.")
-            deadline = time.monotonic() + wait
-            while client.messages.batches.retrieve(created.id).processing_status != "ended":
-                if time.monotonic() > deadline:
-                    client.messages.batches.cancel(created.id)
-                    raise RuntimeError(f"batch {created.id} did not end in {wait / 3600:.0f} h; it was cancelled")
-                time.sleep(poll)
-            unanswered: dict[str, int] = {}
-            for result in client.messages.batches.results(created.id):
-                if result.result.type == "succeeded":
-                    message = result.result.message
-                    spend.add(missing[result.custom_id]["model"], message.usage.model_dump(mode="json"), batch=True)
-                    store.put(result.custom_id, kept(message))
-                else:
-                    why = f"{result.result.type}{batch_error(result.result)}"
-                    unanswered[why] = unanswered.get(why, 0) + 1
-            for why, count in unanswered.items():
-                log(f"{'A request' if count == 1 else f'{count} requests'} of the batch came back {why}; asked again next run.")
-            return
+            why = f"{result.result.type}{batch_error(result.result)}"
+            unanswered[why] = unanswered.get(why, 0) + 1
+    for why, count in unanswered.items():
+        log(f"{'A request' if count == 1 else f'{count} requests'} of the batch came back {why}; asked again next run.")
+    if not ended:
+        raise RuntimeError(f"batch {created.id} did not end in {wait / 3600:.0f} h; it was cancelled, with {answered} of {len(missing)} "
+                           "answers kept and counted")
+    return True
+
+
+def _ended(client: Any, ident: str, poll: float, wait: float) -> bool:
+    """Whether the batch ends within `wait` seconds, asked every `poll`."""
+    deadline = time.monotonic() + wait
+    while client.messages.batches.retrieve(ident).processing_status != "ended":
+        if time.monotonic() > deadline:
+            return False
+        time.sleep(poll)
+    return True
+
+
+def _at_once(client: Any, missing: dict[str, dict[str, Any]], store: Store, spend: Spend, *, log: Callable[[str], None]) -> None:
+    """The requests one by one at full price, `AT_ONCE` at a time. Once the key's own spending limit is reached nothing more is sent."""
+    import anthropic
+
+    spent_out: list[str] = []
 
     def one(key: str, params: dict[str, Any]) -> None:
+        if spent_out:
+            return
         started = time.monotonic()
         try:
             message = client.messages.create(**for_sending(params))
         except anthropic.APIStatusError as exc:
+            if spending_limit(exc):
+                spent_out.append(exc.message)
+                return
             log(f"A request was refused ({exc.status_code}: {exc.message}); it is asked again next run.")
             return
         seconds = time.monotonic() - started
@@ -286,10 +333,12 @@ def _send(client: Any, missing: dict[str, dict[str, Any]], store: Store, spend: 
 
     if len(missing) == 1:
         one(*next(iter(missing.items())))
-        return
-    with ThreadPoolExecutor(max_workers=AT_ONCE) as pool:
-        for done in [pool.submit(one, key, params) for key, params in missing.items()]:
-            done.result()
+    else:
+        with ThreadPoolExecutor(max_workers=AT_ONCE) as pool:
+            for done in [pool.submit(one, key, params) for key, params in missing.items()]:
+                done.result()
+    if spent_out:
+        raise OverBudget(f"the key's spending limit is reached, so nothing more is asked: {spent_out[0]}")
 
 
 class Capture(Exception):

@@ -7,7 +7,9 @@ name: Benchmark run
 # every request the page made of the API with its answer, the model's calls and the API's log are written to the log ENCRYPTED to
 # scripts/benchmark-run/transcript-recipient.pem, whose private half only the benchmark runners hold, so the founder's rule that
 # benchmark documentation stays internal holds in a public repository; in the clear are counts, times and the model's cost only.
-# It needs the repository secret ANTHROPIC_API_KEY_QUESTION_CHECKER (or ANTHROPIC_API_KEY), the Assistant check's key.
+# It needs the repository secret ANTHROPIC_API_KEY_QUESTION_CHECKER, the testing key the Assistant check uses. A run is for a benchmark not
+# yet passed (docs/agents/subagents/benchmark-runner.md), it spends at most the budget it is given, which the API built here holds as the
+# site holds our checks' (ADR-0138 amendment 7), and what it spent is kept in the cost table (ADR-0179 amendment 3).
 on:
   workflow_dispatch:
     inputs:
@@ -25,6 +27,10 @@ on:
       calls:
         description: "The most calls to the model the run may make; past it the API answers the usual way, as the site does past its cap"
         default: "80"
+        required: true
+      budget:
+        description: "The most the run may spend on the model, in dollars (at most 3); past it the API answers as the site does past its limit"
+        default: "1"
         required: true
       minutes:
         description: "The most time the conversation may take, solves included"
@@ -58,6 +64,7 @@ jobs:
       STATEMENT: ${{ inputs.statement }}
       REPLIES: ${{ inputs.replies }}
       CALLS: ${{ inputs.calls }}
+      BUDGET: ${{ inputs.budget }}
       MINUTES: ${{ inputs.minutes }}
     steps:
       - name: The commit to build, and the inputs read before anything runs
@@ -68,6 +75,8 @@ jobs:
         run: |
           [[ "$STATEMENT" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,80}$ ]] || { echo "::error::statement is a folder name of tests/benchmark-statements"; exit 2; }
           [[ "$CALLS" =~ ^[1-9][0-9]{0,3}$ ]] || { echo "::error::calls is a whole number from 1 to 9999"; exit 2; }
+          [[ "$BUDGET" =~ ^[0-9]*\.?[0-9]+$ ]] && awk -v b="$BUDGET" 'BEGIN { exit !(b > 0 && b <= 3) }' \
+            || { echo "::error::budget is a number of dollars above 0 and at most 3"; exit 2; }
           [[ "$MINUTES" =~ ^[1-9][0-9]{0,2}$ ]] && [ "$MINUTES" -le 300 ] || { echo "::error::minutes is a whole number up to 300"; exit 2; }
           python3 -c 'import json, os; r = json.loads(os.environ["REPLIES"] or "[]"); assert isinstance(r, list) and all(isinstance(x, str) for x in r)' \
             || { echo "::error::replies is a JSON list of strings"; exit 2; }
@@ -93,7 +102,7 @@ jobs:
       - name: The statements, the runner and its key of this workflow's own commit, over the commit built (a statement written after the live commit can run on it)
         run: |
           git fetch --depth 1 origin "$GITHUB_SHA"
-          git checkout FETCH_HEAD -- tests/benchmark-statements scripts/benchmark-run
+          git checkout FETCH_HEAD -- tests/benchmark-statements scripts/benchmark-run scripts/record-check-spend.py
           test -f "tests/benchmark-statements/$STATEMENT/statement.md" || { echo "::error::no tests/benchmark-statements/$STATEMENT/statement.md"; exit 2; }
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
@@ -127,9 +136,10 @@ jobs:
           NEXT_PUBLIC_ANISOTROPY_API_URL: http://127.0.0.1:8000
       - name: The API with the real model, and the site
         env:
-          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY_QUESTION_CHECKER || secrets.ANTHROPIC_API_KEY }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY_QUESTION_CHECKER }}
           ANISOTROPY_ASSISTANT_PROVIDER: anthropic
           ANISOTROPY_MODEL_CALLS_PER_USER_PER_DAY: ${{ inputs.calls }}
+          ANISOTROPY_CHECKS_MODEL_USD_PER_MONTH: ${{ inputs.budget }}
           ANISOTROPY_GIT_COMMIT: ${{ steps.commit.outputs.sha }}
         run: |
           [ -n "$ANTHROPIC_API_KEY" ] || { echo "::error::no model key: the founder sets ANTHROPIC_API_KEY_QUESTION_CHECKER"; exit 2; }
@@ -155,6 +165,12 @@ jobs:
           psql "postgresql://anisotropy:ci-only@127.0.0.1:5432/anisotropy_benchmark" -c "\copy (select called_at, feature, model, effort, input_tokens, output_tokens, thinking_tokens, cache_read_tokens, cache_write_tokens, stop_reason, seconds, cost_usd from model_calls order by called_at) to 'benchmark-out/model-calls.csv' csv header" || true
           psql "postgresql://anisotropy:ci-only@127.0.0.1:5432/anisotropy_benchmark" -At -c "select 'Model calls: ' || count(*) || ', cost \$' || coalesce(round(sum(cost_usd), 2), 0) from model_calls" || true
           cp api.log preview.log benchmark-out/ 2>/dev/null || true
+          psql "postgresql://anisotropy:ci-only@127.0.0.1:5432/anisotropy_benchmark" -At -c "select coalesce(json_agg(json_build_object('feature', feature, 'model', model, 'at', called_at, 'cost_usd', cost_usd, 'usage', json_build_object('input_tokens', input_tokens, 'output_tokens', output_tokens, 'cache_read_input_tokens', cache_read_tokens, 'cache_creation_input_tokens', cache_write_tokens))), '[]') from model_calls" > "$RUNNER_TEMP/spend.json" || rm -f "$RUNNER_TEMP/spend.json"
+      - name: What the run cost, kept in the cost table (ADR-0120 amendment 3)
+        if: always()
+        env:
+          CHECK_COST_DATABASE_URL: ${{ secrets.CHECK_COST_DATABASE_URL }}
+        run: uv run --project api python scripts/record-check-spend.py "$RUNNER_TEMP/spend.json"
       - name: The run, encrypted to the runners' key (copy from BEGIN CMS to END CMS; scripts/benchmark-run/README.md says how to read it)
         if: always()
         run: |
