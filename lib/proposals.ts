@@ -30,6 +30,7 @@ const UNREAD_WORDS: Record<UnreadPart["reason"], string> = {
   not_read: "a step could not read it as written: set it on the page or say it again, and nothing runs without it",
   past_job: "nothing is copied from a past job, so write out what you want here",
   check_values: "not made yet: the finite element check also needs the width to model and the Poisson's ratio of each adherend and of the adhesive; ask for it with those",
+  not_used: "not used in this answer",
   not_planned: "this plan does not answer it; ask it on its own once this is worked",
 };
 export type UnreadLine = { quote: string; words: string };
