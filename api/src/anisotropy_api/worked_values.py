@@ -28,7 +28,7 @@ from anisotropy_engine.layup_text import layup_angles
 from anisotropy_engine.units import DEG_F, FOOT, INCH, LBF, UNITS
 
 from .planner import decimal_points
-from .proposals import _NUMBER, _plain, number_of, unit_named
+from .proposals import _NUMBER, number_of, unit_named
 from .written_layup import layup_written
 
 Dims = tuple[Fraction, Fraction, Fraction]  # powers of force, length and temperature
