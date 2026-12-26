@@ -32,7 +32,7 @@ from anisotropy_engine.wing.analysis import WingResult
 from anisotropy_engine.wing.description import FlightEnvelope, Wing
 from anisotropy_engine.wing.flutter import TypicalSection
 from anisotropy_engine.wing.section import box_section
-from anisotropy_engine.wing.wing_file import CORE_WORKED, SPEED_UNITS, WING_UNITS, not_checked
+from anisotropy_engine.wing.wing_file import CORE_WORKED, PANELS_WORKED, SPEED_UNITS, WING_UNITS, not_checked
 
 from .wing_model import (
     CORE_SHEAR, CROSSING, MM, FeBuckling, FeCase, FeCheck, FeSection, ModeResults, WingModel, WingModelError, _outboard_ratio, buckling_cases, build_wing_model, core_unread, fe_cases,
@@ -201,6 +201,7 @@ def check_report(solved: Solved, units: str, speed_unit: str) -> dict:
         "cases": rows,
         "not_checked": [*core_words(solved), *not_checked(solved.wing, by_model=True)],
         CORE_WORKED: True,  # the core's shear and its softness in the panels' buckling are in this report (`wing_file.core_withheld`)
+        PANELS_WORKED: True,  # each panel is read under its load where it stands, a long one as an endless plate (`wing_file.panels_withheld`)
         "not_run": len(hand.not_run),
         "modes": [{"number": m.number, "frequency": m.frequency_Hz, "kind": m.kind, "part": m.part} for m in solved.modes.modes],
         "beam": {"shear_center": {"hand": hand.section.shear_center_m / length, "fe": section.shear_center_m / length},

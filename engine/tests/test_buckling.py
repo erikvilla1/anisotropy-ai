@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 
 from anisotropy_engine.buckling import (
-    crimping_factor, is_specially_orthotropic, navier_buckling, plate_bending_stiffness, plate_buckling, ritz_buckling,
+    crimping_factor, is_specially_orthotropic, navier_buckling, plate_bending_stiffness, plate_buckling, ritz_buckling, strip_buckling,
 )
 from anisotropy_engine.lamina import Lamina
 from anisotropy_engine.laminate import Ply, abd_matrices
@@ -197,3 +197,35 @@ def test_a_cores_shear_stiffness_is_its_modulus_over_the_faces_distance():
     assert core_shear_stiffness(1e-3, 10e-3, 3e-3, 15e6) == pytest.approx(15e6 * 12e-3**2 / 10e-3)
     with pytest.raises(ValueError, match="core's shear modulus must be positive"):
         core_shear_stiffness(1e-3, 10e-3, 1e-3, 0.0)
+
+
+# ---------------------------------------------------------------------------------------------------------------- a long plate
+
+ISOTROPIC = np.array([[1.0, 0.3, 0.0], [0.3, 1.0, 0.0], [0.0, 0.0, 0.35]])
+LEANING = np.array([[5.0, 2.0, 1.2], [2.0, 3.0, 1.0], [1.2, 1.0, 2.4]])
+SPANWISE = np.array([[10.0, 0.4, 0.0], [0.4, 1.0, 0.0], [0.0, 0.0, 0.5]])
+CHORDWISE = np.array([[1.0, 0.4, 0.0], [0.4, 10.0, 0.0], [0.0, 0.0, 0.5]])
+
+
+def test_a_long_plate_meets_the_known_loads():
+    """Isotropic, k = N b^2 / (pi^2 D): 4 pressed along, 1 pressed across, 5.34 sheared, and R_c + R_s^2 = 1 under both (Timoshenko and
+    Gere, Theory of Elastic Stability, 2nd ed., Chapter 9)."""
+    k = lambda loads: strip_buckling(ISOTROPIC, 1.0, loads, 12).load_factor / math.pi**2  # noqa: E731
+    assert k([-1, 0, 0]) == pytest.approx(4, rel=1e-3) and k([0, -1, 0]) == pytest.approx(1, rel=1e-9)
+    assert k([0, 0, 1]) == k([0, 0, -1]) == pytest.approx(5.34, rel=2e-3)
+    for shear in (0.25, 0.5, 0.75):
+        assert k([-4 * (1 - shear**2), 0, 5.34 * shear]) == pytest.approx(1, rel=3e-3)
+    for D in (SPANWISE, CHORDWISE):  # Whitney Eq. 5.80
+        closed = 2 * math.pi**2 * (math.sqrt(D[0, 0] * D[1, 1]) + D[0, 1] + 2 * D[2, 2]) / 0.2**2
+        assert strip_buckling(D, 0.2, [-1, 0, 0], 12).load_factor == pytest.approx(closed, rel=1e-3)
+    with pytest.raises(ValueError, match="no buckling"):
+        strip_buckling(ISOTROPIC, 1.0, [1, 0, 0], 12)
+
+
+@pytest.mark.parametrize("D", [ISOTROPIC, LEANING, SPANWISE, CHORDWISE])
+@pytest.mark.parametrize("loads", [[-1, 0, 0], [0, 0, 1], [0, 0, -1], [-1, 0, 0.7], [-1, -0.2, -0.7], [-1, 0.1, 0]])
+def test_a_long_plate_is_at_or_below_a_finite_one_and_the_finite_one_comes_down_to_it(D, loads):
+    for S in (None, 60.0, 15.0):
+        long = strip_buckling(D, 1.0, loads, 12, S).load_factor
+        ratios = [ritz_buckling(D, a, 1.0, loads, terms, S).load_factor / long for a, terms in ((1.0, 12), (3.0, 12), (8.0, 22))]
+        assert min(ratios) > 1 - 2e-3 and ratios[-1] < 1.05, (S, ratios)

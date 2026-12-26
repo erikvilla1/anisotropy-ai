@@ -497,7 +497,7 @@ The stress in the core is then the plies' equilibrium's of Section 8.6, $`\bolds
 
 ### 10.4 Panel buckling
 
-Each skin and web panel between two ribs buckles as a flat plate simply supported on its four edges, under the mean of its in-plane loads in the model. Each element's resultants in the ply axes of its layup ($`x`$ the 0 degree direction) are every layer's stress turned from its fibre axes at $`\theta_k`$ and summed over the layers' thicknesses $`t_k`$, with $`c = \cos\theta_k`$ and $`s = \sin\theta_k`$, computed by `element_loads`:
+Each skin and web panel between two ribs buckles as a flat plate simply supported on its four edges, under its in-plane loads in the model. Each element's resultants in the ply axes of its layup ($`x`$ the 0 degree direction) are every layer's stress turned from its fibre axes at $`\theta_k`$ and summed over the layers' thicknesses $`t_k`$, with $`c = \cos\theta_k`$ and $`s = \sin\theta_k`$, computed by `element_loads`:
 
 ```math
 \begin{aligned}
@@ -506,13 +506,15 @@ N_{xy} &= \sum_k t_k\,\big[(\sigma_1 - \sigma_2)\,s c + \tau_{12}\,(c^2 - s^2)\b
 \end{aligned}
 ```
 
-A panel's load is the area-weighted mean over its elements, and its buckling factor is the engine's Ritz double sine series with the laminate's $`D_{16}`$ and $`D_{26}`$ kept (engine theory, Section 8), with the shear stiffness of its core where it has one, which on a light foam lowers the load many times (the same section, "A soft core"; ADR-0117 amendment 4); a web panel is taken no longer than five times its height, as in the hand calculation. Under each of the cases that bend the wing hardest up and down (both maneuver corners at a load factor bend it equally and differ in torsion, so both are taken), the panel that buckles first is computed by `panel_buckling`, and its margin is the factor over the ultimate factor less one.
+A bay is cut along the span into the fewest equal stretches no longer than the panel is wide, computed by `stretches`, and its load is the largest of theirs, each the area-weighted mean over the stretch's elements: a buckle is about as long as the panel is wide, so it sees the load where it stands. The mean over the whole bay is not that load: without ribs the bay is the span, and a lift's bending moment has a mean of a third of the root's. Against the exact series of a pressed plate whose load falls as $`(1 - x/L)^2`$, on spans of 6 to 22 widths and bays of 1 to 4.9, the stretches read 0.89 to 1.01 of the exact load; the bay's mean read up to 1.98.
+
+A panel's buckling factor, computed by `panel_factor`, is the engine's Ritz double sine series with the laminate's $`D_{16}`$ and $`D_{26}`$ kept (engine theory, Section 8) up to five widths, or five of its own half-waves $`b\,(D_{11}/D_{22})^{1/4}`$ where those are shorter, and past that the endless plate of the same section ("A long plate"), which is at or below the panel's own load. Both take the shear stiffness of its core where it has one, which on a light foam lowers the load many times (the same section, "A soft core"; ADR-0117 amendments 4 and 5). Under each of the cases that bend the wing hardest up and down (both maneuver corners at a load factor bend it equally and differ in torsion, so both are taken), the panel that buckles first is computed by `panel_buckling`, and its margin is the factor over the ultimate factor less one.
 
 CalculiX's own eigenvalue buckling (`*BUCKLE`) is not used for the wing. On a flat plate alone it gives the closed form within 1 %, but on the joined skins, webs and ribs of the example wing with a $`[45/-45/0]_s`$ web its first four modes, from 2.26 times limit load, were each mostly the wing's own static deflection and none a web buckle, while a large-deflection static solution of the same model (`NLGEOM`) buckled the root bay's front web at about 1.6 (ADR-0117).
 
 The panel check is not a lower bound for a web. The mean load leaves out the web's own bending stress, spanwise compression along one edge in a lift case, and on that wing it put the root bay's web at 1.82 times limit load, 8 to 14 % above the large-deflection solution's 1.60 to 1.68; the skins' firmer hold on the web's edges, which the simple supports leave out, did not make up for it. A web's margin therefore stands on the hand calculation's check (engine theory, Section 13, "Checks of every case"), which put the same web at 1.09.
 
-<!-- code: element_loads, panel_buckling -->
+<!-- code: element_loads, stretches, panel_factor, panel_buckling -->
 
 ### 10.5 The wing as a beam, and flutter
 

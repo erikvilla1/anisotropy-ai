@@ -41,6 +41,7 @@ from ..library import library_core, library_material, strength_dataset
 from ..units import FOOT, INCH, LBF, POUND_MASS, PSI
 from .airfoil import Airfoil, naca4
 from .analysis import WingResult
+from .section import box_section
 from .description import (
     Aerodynamics, Aileron, CoreMaterial, FlightEnvelope, GustLoadFactors, GustSpeeds, Layup, SparCaps, Speeds, StrengthSource, Wing,
     WingGeometry, WingMaterial, Zone, even_rib_stations,
@@ -445,6 +446,11 @@ CORE_WITHHELD = "The core is not checked in shear: its strength there is not kno
 PANELS_WITHHELD = "The buckling of its panels is left out: this check was made before the softness of a core was in it. Run the check again to see it."
 
 
+PANELS_WORKED = "panels_by_stretch"  # a report made since ADR-0117 amendment 5 carries it
+LONG_PANELS_WITHHELD = ("The buckling of its panels is left out: this check was made when a panel longer than it is wide read too high in the model. "
+                        "The hand calculation's buckling margins stand. Run the check again to see the model's.")
+
+
 def core_withheld(check: dict, wing: dict | None = None) -> dict:
     """A stored finite element check's report with nothing in it that a core's softness made read far too high. One made before ADR-0117
     amendment 4 (it has no CORE_WORKED) worked its panels' buckling as if a core were stiff in shear, so a cored wing's are taken out and
@@ -465,6 +471,23 @@ def core_withheld(check: dict, wing: dict | None = None) -> dict:
         if (check.get(key) or {}).get("check") == CORE_SHEAR:
             out[key] = {**check[key], "margin_ultimate": None}
     return out
+
+
+def panels_withheld(check: dict, wing: dict | None = None) -> dict:
+    """A stored finite element check's report without the panels' buckling that read too high. One made before ADR-0117 amendment 5 (it has
+    no PANELS_WORKED) took a bay's mean load, and on a bay of many widths a series too short for its waves, so where a skin panel is
+    longer than it is wide the rows are taken out and LONG_PANELS_WITHHELD said. `wing` is the description the check was made from; where
+    it is not known or cannot be read, the panels' lengths are not known either, and the rows go."""
+    if check.get(PANELS_WORKED) or not check.get("buckling"):
+        return check
+    try:
+        described = wing_from_dict(wing)[0]
+        lengths = described.geometry.rib_bays_m or (described.geometry.half_span_m,)
+        if max(lengths) <= min(box_section(described).skin_panel_widths_m) * (1 + 1e-9):
+            return check
+    except (AttributeError, KeyError, TypeError, ValueError):
+        pass
+    return {**check, "buckling": [], "not_checked": [*(check.get("not_checked") or []), LONG_PANELS_WITHHELD]}
 
 
 def wing_report(result: WingResult, units: str, speed_unit: str) -> dict:

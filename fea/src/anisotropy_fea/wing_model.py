@@ -872,6 +872,7 @@ def _check(name, ratios, modes, chosen, element, parts, angle, centroid, envelop
 VIBRATION_MODES = 6
 LOCAL = 0.2  # a mode whose tip moves less than this part of its largest motion is a local one, a panel's or a rib's
 PANEL_RITZ_TERMS = 12  # sine terms per direction in a panel's buckling series
+LONG_PANEL = 5.0  # widths, or half-waves where those are shorter: a longer panel buckles as an endless one, in as many waves as it likes
 
 
 @dataclass(frozen=True)
@@ -896,8 +897,8 @@ class FeBuckling:
     factor: float  # times the case's limit load at which the panel buckles
     margin_ultimate: float
     part: str
-    station_m: float  # the middle of the bay, from the root
-    loads: tuple[float, float, float]  # the bay's mean Nx, Ny, Nxy at limit load, N/m, tension positive, in its ply axes
+    station_m: float  # the middle of the stretch of the bay whose load it is, from the root
+    loads: tuple[float, float, float]  # that stretch's mean Nx, Ny, Nxy at limit load, N/m, tension positive, in its ply axes
 
 
 def case_load(model: WingModel, case: LoadCase) -> np.ndarray:
@@ -1032,17 +1033,41 @@ def bays(model: WingModel) -> list[tuple[str, np.ndarray, float, float, float]]:
     return out
 
 
+def panel_factor(laminate, length_m: float, width_m: float, loads) -> float:
+    """The factor on the loads (Nx, Ny, Nxy) at which a panel simply supported on its four edges buckles: the Ritz series up to
+    LONG_PANEL, and past it the endless plate, at or below the panel's own load. Twelve sines cannot follow a panel of many widths,
+    whose buckles are as long as it is wide: on one of 40 widths the series read 3.3 times too high (ADR-0117 amendment 5)."""
+    from anisotropy_engine.buckling import ritz_buckling, strip_buckling
+
+    half_wave = width_m * (laminate.D[0, 0] / laminate.D[1, 1]) ** 0.25  # a pressed panel's own, of a specially orthotropic laminate
+    if length_m > LONG_PANEL * min(width_m, half_wave):
+        return strip_buckling(laminate.D, width_m, loads, PANEL_RITZ_TERMS, laminate.core_shear).load_factor
+    return ritz_buckling(laminate.D, length_m, width_m, loads, PANEL_RITZ_TERMS, laminate.core_shear).load_factor
+
+
+def stretches(y_m: np.ndarray, length_m: float, width_m: float, middle_m: float) -> list[tuple[np.ndarray, float]]:
+    """A bay cut along the span into the fewest equal stretches no longer than the panel is wide: which of the places `y_m` lie in
+    each, and its middle. A bay no longer than it is wide is one stretch."""
+    count = max(1, math.ceil(length_m / width_m * (1 - 1e-9)))
+    start, step = middle_m - length_m / 2, length_m / count
+    at = np.clip(((y_m - start) / step).astype(int), 0, count - 1)
+    return [(np.nonzero(at == k)[0], start + (k + 0.5) * step) for k in range(count) if (at == k).any()]
+
+
 def panel_buckling(model: WingModel, results: PatternResults, cases: list[LoadCase]) -> list[FeBuckling]:
-    """Under each case, the bay that buckles first: its mean in-plane loads from the model, the plate simply supported on its four
-    edges (the engine's Ritz series with the laminate's bending-twisting coupling and, for a sandwich, its core's transverse shear). CalculiX's own eigenvalue buckling is not
-    used: on the joined shells of a wing it missed the web's buckle (ADR-0117). A web's mean load leaves out its own bending
-    stress, so for a web this is not a lower bound; the hand calculation's web check is the one to trust (fea theory, 10.4)."""
-    from anisotropy_engine.buckling import ritz_buckling
-    from anisotropy_engine.wing.section import WEB_PANEL_ASPECT, member_laminate
+    """Under each case, the bay that buckles first: the plate simply supported on its four edges (`panel_factor`, with the laminate's
+    bending-twisting coupling and, for a sandwich, its core's transverse shear) under the largest of its loads in the model, each the
+    mean over a stretch of the bay no longer than it is wide (`stretches`). A buckle is about that long, so it sees the load where it stands and not the
+    bay's mean, which on a wing without ribs is a third of the root's. CalculiX's own eigenvalue buckling is not used: on the joined
+    shells of a wing it missed the web's buckle (ADR-0117). A web's mean load leaves out its own bending stress, so for a web this is
+    not a lower bound; the hand calculation's web check is the one to trust (fea theory, 10.4)."""
+    from anisotropy_engine.wing.section import member_laminate
 
     panel = {}
+    centre = model.mesh.nodes[model.mesh.elements[:, :4]].mean(axis=1)[:, 1]
     area = 0.5 * np.linalg.norm(np.cross(*(model.mesh.nodes[model.mesh.elements[:, [2, 3]]] - model.mesh.nodes[model.mesh.elements[:, [0, 1]]]).transpose(1, 0, 2)), axis=1)
-    panels = bays(model)
+    panels = [(part, members[inside], length, width, middle) for part, members, length, width, bay_middle in bays(model)
+              for inside, middle in stretches(centre[members], length, width, bay_middle)]
     out = []
     for case in cases:
         factors = case_factors(case, model.wing, model.envelope)
@@ -1052,10 +1077,8 @@ def panel_buckling(model: WingModel, results: PatternResults, cases: list[LoadCa
             mean = (area[members] @ loads[members]) / area[members].sum()
             if part not in panel:
                 panel[part] = member_laminate(model.parts[part].stack)
-            web = model.parts[part].layup == "spar"
-            plate_length = min(length, WEB_PANEL_ASPECT * width) if web else length
             try:
-                factor = ritz_buckling(panel[part].D, plate_length, width, mean, PANEL_RITZ_TERMS, panel[part].core_shear).load_factor
+                factor = panel_factor(panel[part], length, width, mean)
             except ValueError:  # nothing compresses the panel
                 continue
             if best is None or factor < best[0]:

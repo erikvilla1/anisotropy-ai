@@ -15,14 +15,14 @@ import pytest
 from anisotropy_engine.laminate import abd_matrices
 from anisotropy_engine.wing import analyze_wing, wing_from_dict
 from anisotropy_engine.wing.flutter import TypicalSection, flutter_speed
-from anisotropy_engine.wing.section import box_section, member_laminate
+from anisotropy_engine.wing.section import box_section, member_laminate, skin_buckling_load
 from anisotropy_fea import wing_model
 from anisotropy_fea.calculix import find_ccx
 from anisotropy_fea.mesher import gmsh_available
 from anisotropy_fea.wing_model import (
     MAX_LAYERS, PATTERNS, SKINS, WEBS, WingModelError, bays, build_wing_model, buckling_cases, case_factors, check_describable, element_loads,
-    elset_name, fe_cases, fe_section, layers, panel_buckling, read_modes, run_modes, run_wing_model, schrenk_lift, serendipity,
-    strip_pressure, typical_section, web_elements,
+    elset_name, fe_cases, fe_section, layers, panel_buckling, panel_factor, read_modes, run_modes, run_wing_model, schrenk_lift, serendipity,
+    stretches, strip_pressure, typical_section, web_elements,
 )
 from anisotropy_fea.wing_shape import mid_surface_section, reference_depth
 
@@ -277,10 +277,58 @@ def test_panel_buckling_takes_each_bays_own_loads(box_model, solved):
     assert all(b.loads[0] < 0 for b in found)  # the bay that buckles is the one in compression
     hand = analyze_wing(model.wing, model.envelope).cases[5]
     skin = next(check for check in hand.checks if check.name == "skin buckling")
-    assert up.factor == pytest.approx(skin.strength_ratio, rel=0.35)
+    assert up.factor == pytest.approx(skin.strength_ratio, rel=0.05)  # 1.30 times it when the bay's mean load was read
     loads = element_loads(model, results.stress["lift"], results)
     upper = model.part_of == "Upper skin"
     assert loads[upper, 0].mean() < 0 < loads[model.part_of == "Lower skin", 0].mean()
+
+
+@pytest.mark.parametrize("cored", [True, False])
+@pytest.mark.parametrize("half_stack", [[0, 45, -45, 0], [0, 0, 0, 0, 45, -45], [90, 90, 90, 0], [45, -45, -45, 45]])
+def test_a_pressed_panel_of_any_length_buckles_as_the_hand_calculation_says(half_stack, cored):
+    """From 1 to 60 widths long: the model's plate keeps the bending-twisting coupling the hand's drops, so it reads at or below it
+    (12 % at most here), and never high: a series of 12 sines read 3.3 times too high at 40 widths."""
+    wing, _ = example(**{"skin.half_stack": half_stack} | ({} if cored else {"skin.core_thickness": None, "skin.core_density": None,
+                      "skin.core_modulus": None, "skin.core_shear_modulus": None, "skin.core_shear_strength": None}))
+    skin, width = member_laminate(wing.skin), 0.18
+    for widths in (1, 1.7, 2.78, 4, 4.99, 5.01, 7, 10, 12, 22, 40, 60):
+        hand = skin_buckling_load(skin.D, width, widths * width, skin.core_shear)
+        assert 0.88 < panel_factor(skin, widths * width, width, [-1, 0, 0]) / hand < 1.01, widths
+
+
+def test_the_load_of_a_bay_is_read_where_the_buckle_stands():
+    """A pressed orthotropic plate whose load falls along it as a lift's bending moment does, by its exact series: the load at the
+    largest stretch's mean is within a fifth below it and never 3 % above, where the bay's own mean read up to twice too high."""
+    D11, D22, D3 = 4.0, 1.0, 2.0
+    for span in (6.0, 11.0, 22.0):
+        load = lambda x: (1 - x / span) ** 2  # noqa: E731, B023
+        for bay in (1.0, 1.5, 2.0, 2.78, 4.0, 4.9, span):
+            m = np.arange(1, 60) * math.pi / bay
+            x = (np.arange(1200) + 0.5) * bay / 1200
+            slope = np.cos(np.outer(m, x)) * m[:, None]
+            root = 1 / np.sqrt(bay / 2 * (D11 * m**4 + 2 * D3 * m**2 * math.pi**2 + D22 * math.pi**4))
+            exact = 1 / np.linalg.eigvalsh((slope * load(x)) @ slope.T * bay / 1200 * root[:, None] * root)[-1]
+            uniform = min((D11 * a**4 + 2 * D3 * a**2 * math.pi**2 + D22 * math.pi**4) / a**2 for a in m)
+            read = uniform / max(load(x[inside]).mean() for inside, _ in stretches(x, bay, 1.0, bay / 2))
+            assert 0.8 < read / exact < 1.03, (span, bay)
+    places = [(len(inside), middle) for inside, middle in stretches(np.array([0.1, 0.9, 1.1, 2.4]), 2.5, 1.0, 1.25)]
+    assert places == [(1, pytest.approx(2.5 / 6)), (2, pytest.approx(1.25)), (1, pytest.approx(12.5 / 6))]
+
+
+@needs_gmsh
+@needs_ccx
+def test_a_wing_without_ribs_buckles_near_its_root_where_the_hand_calculation_says(tmp_path):
+    data = tomllib.loads(EXAMPLE.read_text(encoding="utf-8"))
+    del data["geometry"]["rib_spacing"], data["rib"]
+    wing, envelope = wing_from_dict(data)
+    model = build_wing_model(wing, envelope, COARSE, skins="box")
+    results = run_wing_model(model, tmp_path)
+    hand = {c.case.number: c for c in analyze_wing(wing, envelope).cases}
+    found = panel_buckling(model, results, buckling_cases(model))
+    assert [b.part for b in found] == ["Upper skin", "Upper skin", "Lower skin", "Lower skin"]
+    for b in found:
+        skin = next(check for check in hand[b.case.number].checks if check.name == "skin buckling")
+        assert b.factor == pytest.approx(skin.strength_ratio, rel=0.06) and b.station_m < 0.1  # 3.3 % above at the root's first stretch
 
 
 @needs_gmsh
