@@ -20,8 +20,9 @@ solve's, and on the membrane forces that solve leaves in the walls finds the low
 buckle the part at (`facet_modes.buckling_modes`). The answer adds `buckling`:
 
 - `modes`, lowest first: each one's `factor` and where its shape moves most (`moves_most`, as a natural mode's);
-- `lowest_factor`, the first one's factor, or null where the loads as stated buckle the part at none of the factors searched (a part
-  only pulled);
+- `lowest_factor`, the first one's factor, or null where the loads as stated do not buckle the part (a part only pulled);
+- `searched_to_factor`, where it is null and the loads press nowhere enough: the factor up to which there is none (ADR-0202 amendment 6),
+  known from the shell's stiffness with the loads on it, not from the modes a search happened to hold;
 - `reversed_lowest_factor`: the lowest factor of the loads reversed, where the search found one: a load that may come either way
   buckles the part at the lower of the two.
 
@@ -177,7 +178,10 @@ def solve_buckling(model: PartModel, stated: Setup, part_map: dict, stage: Calla
     answer = solved.answer
     answer["analysis"] = "buckling"
     answer["buckling"] = {"lowest_factor": lowest, "modes": modes, "reversed_lowest_factor": reversed_lowest}
-    answer["checks"].append(buckling_check(lowest, modes[0]["moves_most"] if modes else None, reversed_lowest))
+    searched_to = None if found.searched_to is None else _round(float(found.searched_to))
+    if searched_to is not None:
+        answer["buckling"]["searched_to_factor"] = searched_to
+    answer["checks"].append(buckling_check(lowest, modes[0]["moves_most"] if modes else None, reversed_lowest, searched_to))
     answer["solver"]["seconds"] = round(answer["solver"]["seconds"] + time.perf_counter() - solving, 3)
     answer["seconds"] = round(time.perf_counter() - began, 3)
     if not modes:
@@ -186,14 +190,15 @@ def solve_buckling(model: PartModel, stated: Setup, part_map: dict, stage: Calla
     return replace(solved, mode_shape=found.shapes[0][:, :3], mode_facet=replace(solution, displacement=found.shapes[0]))
 
 
-def buckling_check(lowest: float | None, moves: dict | None, reversed_lowest: float | None) -> dict:
+def buckling_check(lowest: float | None, moves: dict | None, reversed_lowest: float | None, searched_to: float | None = None) -> dict:
     """The result's own check of its buckling: passed where the loads times its lowest factor are more than the loads (see the module)."""
     turned = ("" if reversed_lowest is None else
               f"; the loads reversed would buckle it at {_said(reversed_lowest)} times, so a load that may come either way buckles it at "
               f"the lower of the two")
     if lowest is None:
+        far = "" if searched_to is None else f" up to {_said(searched_to)} times them"
         return {"name": "buckling", "passed": True, "factor": None,
-                "says": f"the loads as stated buckle the part at none of the factors found: they pull more than they press{turned}"}
+                "says": f"the loads as stated buckle the part at no factor{far}: they pull more than they press{turned}"}
     where = f"(mode 1, on {moves['wall']}, {moves['how']})"
     if lowest > 1:
         says = (f"the loads times {_said(lowest)} buckle the part {where}: it carries them without buckling, as far as a linear buckling "
