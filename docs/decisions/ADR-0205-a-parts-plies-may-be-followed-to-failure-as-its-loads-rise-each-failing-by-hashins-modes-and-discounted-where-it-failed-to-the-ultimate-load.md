@@ -5,6 +5,7 @@
 - Decided by: Founder, 2026-12-07 (the FEA agent must do what an analyst does in Abaqus or Ansys; order F4, F8, F3, F6, F5, F7) | Drafted by: Claude Code
 - Related: ADR-0182 (our shell), ADR-0202 (frequencies and buckling, the other analysis kinds), ADR-0203 (a ply's shear may yield), ADR-0204 (bonded walls), ADR-0186 (standing), ADR-0189 (mesh study)
 - Area: fea, api, assistant
+- Index: A part's plies may be followed to failure as its loads rise, each failing by Hashin's modes and discounted where it failed, to the ultimate load (proposed; slice F7a of the FEA agent; amendment 1, slice F7b: plies softened by their fracture energies, a crack band, on request; amendment 2: a fibre crack starts along one line, a softening mode stays under its strength, and a pull by a moving support ends when the part has broken; amendment 3: a setup with no load and a support that moves pulls the part to failure, answered as the force on each moved support against its move, with its stages; amendment 4: a pull's largest force is read on three meshes and said settled or not, with where its fibres first break; amendment 5: a ply may state its transverse shear strength and its fracture energies by Hashin's modes, as a file read in states them; amendment 6: a pull with no size stated is meshed by its fibres' snap-back length, solved step by step from the last, and says where its first crack has spread; amendment 7: a mode reached with no opening of its own fails at once)
 
 ## Context
 
