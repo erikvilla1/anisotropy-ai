@@ -1,7 +1,7 @@
 /** A bonded joint in CAD (ADR-0184 amendment 35): the sizes its table holds, the shape they make and the sizes written on it. Nothing here is
  * worked out about the joint's strength: every number of an answer is the engine's (ADR-0001). */
 
-import { adhesiveName, expectedSaid, failSaid, isDouble, JOINT_UNIT_LABELS, valueAt, type JointReport, type JointTable, type JointValue } from "./joint";
+import { bentReport, adhesiveName, expectedSaid, failSaid, isDouble, JOINT_UNIT_LABELS, valueAt, type JointReport, type JointTable, type JointValue } from "./joint";
 import { shown } from "./repair";
 
 type Side = "load_in" | "load_out";
@@ -180,16 +180,18 @@ export function typedSize(typed: string, unit: string): number | string {
 /** What an answer says of the joint's bond, for the card a size is changed in: the largest stress, the middle of a bond in one step, and the
  * load it stays elastic to, and the one it is expected to fail at where the parts' strengths are stated; for each adhesive. */
 export function shapeRows(report: JointReport): { is: string; value: string }[] {
-  const several = report.adhesives.length > 1, stress = report.units.stress, force = report.units.force;
-  return report.adhesives.flatMap((a, i) => {
-    const of = several ? `${adhesiveName(a, i)}, ` : "", said = (text: string) => (several ? `${of}${text.toLowerCase()}` : text), state = a.at_load, rows: { is: string; value: string }[] = [];
+  const several = report.adhesives.length > 1, stress = report.units.stress, force = report.units.force, bent = bentReport(report); // its loads with the bending of the overlap in them (ADR-0184 amendment 47)
+  return report.adhesives.flatMap((flat, i) => {
+    const a = bent.adhesives[i];
+    const of = several ? `${adhesiveName(a, i)}, ` : "", said = (text: string) => (several ? `${of}${text.toLowerCase()}` : text), state = flat.at_load, rows: { is: string; value: string }[] = [];
     if (state) {
       rows.push({ is: said("Peak shear"), value: `${shown(Math.abs(state.peak_shear.value))} ${stress}` });
       const long = report.length, middle = state.boundaries.length === 2 ? state.curve.find((c) => Math.abs(c.x - state.curve[0].x - long / 2) <= 1e-6 * long) : undefined;
       if (middle) rows.push({ is: said("Middle of the bond"), value: `${shown(Math.abs(middle.shear), 3)} ${stress}` });
     }
+    if (flat.bent && flat.bending?.at_load) rows.push({ is: said("Peak shear as it bends"), value: `${shown(flat.bending.at_load.peak_shear)} ${stress}` });
     if (typeof a.elastic_limit_load === "number") rows.push({ is: said("Elastic limit"), value: `${shown(a.elastic_limit_load)} ${force}` });
-    if (a.breaks?.first) rows.push({ is: said(`Expected to ${failSaid(a.breaks)}`), value: expectedSaid(a, report)! });
+    if (a.breaks?.first) rows.push({ is: said(`Expected to ${failSaid(a.breaks)}`), value: expectedSaid(a, bent)! });
     return rows;
   });
 }

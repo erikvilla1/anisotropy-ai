@@ -699,7 +699,8 @@ This replaces amendment 1's order, where what the answer leaves out came before 
 - Each adhesive's answer carries `bent` where `bending` is worked: `elastic_limit_load`, `failure_load`, `reserve`, `above_lowest`, `breaks` and what goes with them. In `breaks`, `first` may be `"peel"`; it is null past the elastic limit of an adhesive whose failure is not worked out, as it is of the bond held flat.
 - Whether a joint holds, its elastic limit, the load it fails at and what breaks first are said from `bent`, in the headline, the answers, the band and the card. The last line gives the loads of the bond held flat, which most textbooks print.
 - The shear stress and the forces along the overlap stay those of the bond held flat. Right under them the answer says so, with the largest shear stress, the peel and the loads as the lap bends.
-- A question that sets bending aside ("ignoring bending", "held flat", "by shear lag") gets the bond held flat, said first. A push gets it too, as its bending is not worked, and amendment 45's words with it.
+- A question that sets bending aside ("ignoring bending", "held flat", "by shear lag") gets the bond held flat, said first; words that turn that round ("do not ignore the bending") do not. A question that names a push of a lap that is pulled keeps the bent loads and says that a push is not worked with them.
+- The load at a shear strain asked for is the bond held flat's and says so; where the bent lap fails before it, that load leads. Where one of several adhesives did not settle, the others keep their bent loads and it is named.
 - "What is the peel stress?" and "what is the bending moment?" are answered. Before, they were said not to be in the calculation.
 - A peel strength and a modulus in tension can be stated on the page and in words. Where neither part's strength nor the peel's is stated, the answer still names each as not checked.
 

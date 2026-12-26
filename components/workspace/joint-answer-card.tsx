@@ -7,7 +7,7 @@ import type { ReactNode } from "react";
 import dynamic from "next/dynamic";
 import { CATEGORICAL } from "@/lib/studio-colors";
 import {
-  adherendName, adhesiveName, basisWords, combinedLines, isDouble, wholeSaid, JOINT_IS, JOINT_LEAVES_OUT, JOINT_UNIT_LABELS, loadStated, positionOf, stateLoadSaid, stateOf,
+  adherendName, adhesiveName, basisWords, combinedLines, isDouble, wholeSaid, JOINT_IS, JOINT_LEAVES_OUT, jointIs, jointLeavesOut, JOINT_UNIT_LABELS, loadStated, positionOf, stateLoadSaid, stateOf,
   type JointBasis, type JointReport, type JointState, type JointTable,
 } from "@/lib/joint";
 import { asksBondlineRatio, type JointQuestion, type JointSaid } from "@/lib/joint-chat";
@@ -229,6 +229,6 @@ export function JointAnswerCard({ worked, answers, prose, read = [], old, action
       jointValuesFold(joint, worked.engine_version, read),
       ...(report.adhesives.some((_, i) => jointWorking(report, basis, i)) ? [{ title: "Steps", testId: "joint-card-fold-steps", body: <Working report={report} basis={basis} /> }] : []),
       ...(answers.some((a) => a.said.asks === "stations" || a.form === "curve") ? [{ title: "Every value along the bond", testId: "joint-card-fold-stations", body: <StationsTable report={report} basis={basis} /> }] : []),
-      { title: "Assumptions", testId: "joint-card-fold-assumptions", body: <><p>{JOINT_IS}</p>{wholeSaid(report) ? <p>{wholeSaid(report)}</p> : null}<p>Not in it:</p><ul>{JOINT_LEAVES_OUT.map((line) => <li key={line}>{line}</li>)}</ul></> }]} />
+      { title: "Assumptions", testId: "joint-card-fold-assumptions", body: <><p>{report ? jointIs(report) : JOINT_IS}</p>{wholeSaid(report) ? <p>{wholeSaid(report)}</p> : null}<p>Not in it:</p><ul>{(report ? jointLeavesOut(report) : JOINT_LEAVES_OUT).map((line) => <li key={line}>{line}</li>)}</ul></> }]} />
   );
 }

@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { CATEGORICAL } from "@/lib/studio-colors";
 import {
-  adherendName, bentReport, adhesiveName, breaksLeaveOut, breakLines, adhesiveRows, besideTable, forcesTable, JOINT_IS, JOINT_LEAVES_OUT, jointCheckSaid, jointHeadline,
+  adherendName, bentReport, adhesiveName, breaksLeaveOut, breakLines, adhesiveRows, besideTable, forcesTable, JOINT_IS, JOINT_LEAVES_OUT, jointIs, jointLeavesOut, jointCheckSaid, jointHeadline,
   jointTotals, meshesTable, TEMPERATURE_IS, temperatureLines, temperatureTable, COMBINED_IS, THROUGH_BOUNDS, transverseLines,
   thicknessesSaid, thicknessLine, notAStrength, stateLoadSaid, stateOf, stepLoadsTable, strainSaid, yieldedSaid, loadStated, wholeSaid, type JointAnswer,
   type JointBasis, type JointCheck, type JointReport,
@@ -30,10 +30,10 @@ export function JointScope({ testId = "joint-scope", report }: { testId?: string
   const whole = report ? wholeSaid(report) : null;
   return (
     <div className="joint-scope" data-testid={testId}>
-      <p>{JOINT_IS}</p>
+      <p>{report ? jointIs(report) : JOINT_IS}</p>
       {whole ? <p data-testid="joint-whole">{whole}</p> : null}
       <p className="studio-hint">Not in it:</p>
-      <ul>{JOINT_LEAVES_OUT.map((line) => <li key={line}>{line}</li>)}</ul>
+      <ul>{(report ? jointLeavesOut(report) : JOINT_LEAVES_OUT).map((line) => <li key={line}>{line}</li>)}</ul>
     </div>
   );
 }
