@@ -16,7 +16,20 @@ from test_plate_step import Drawn
 
 from anisotropy_fea.mesher import gmsh_available
 from anisotropy_fea.part_map import read_part_map
-from anisotropy_fea.part_rigid import ANALYSES, NO_WORK, free_motions, held_rows, rigid_holds, scale
+from anisotropy_fea.part_rigid import (
+    ANALYSES,
+    BUCKLE_SAYS,
+    CARRIED,
+    NO_WORK,
+    SWINGS_SAYS,
+    UNSURE_SAYS,
+    carried_whole,
+    free_motions,
+    held_rows,
+    rigid_holds,
+    scale,
+    turned_by_moves,
+)
 from anisotropy_fea.part_solve import Hold, PartSolveRefused, build_model, held_nodes, read_setup, solve
 
 LONG, SHORT = 300.0, 150.0
@@ -143,3 +156,69 @@ def test_the_holds_stop_exactly_the_free_motions_and_only_where_no_load_works_in
     sine = read_setup(mapped, setup(["W1"], CROSS_PLY, [held(low, "simply supported", "S1"), held(high, "simply supported", "S2")],
                                     pressed(distribution="sine")))
     assert [a.axis for a in rigid_holds(model, sine, holds)] == [1]
+
+
+def test_a_part_that_can_follow_its_supports_moves_as_a_whole_is_told_from_one_the_moves_strain():
+    """Without a mesh (ADR-0169 amendment 20): four corners of a made-up sheet, 0.4 m by 0.1 m, each held along x. One end moved
+    and the other kept strains it; both ends moved alike carry it along; so does a move that is a turn in its plane, each corner
+    moved along x by its height times the turn; moved at one end and held nowhere else, it goes with that end; with nothing moved
+    there is no move to follow."""
+    nodes = np.array([[0.0, 0.0, 0.0], [0.0, 0.1, 0.0], [0.4, 0.0, 0.0], [0.4, 0.1, 0.0]])
+    centre, size = scale(nodes)
+    along_x = {k: Hold((1,)) for k in range(4)}
+    pull = np.array([0.003, 0.0, 0.0])
+    assert not carried_whole(nodes, along_x, {2: pull, 3: pull}, centre, size)
+    assert carried_whole(nodes, along_x, dict.fromkeys(range(4), pull), centre, size)
+    turn = 0.02  # radians about z: a point at height y moves along x by -turn * y
+    turned = {k: np.array([-turn * nodes[k, 1], 0.0, 0.0]) for k in range(4)}
+    assert carried_whole(nodes, along_x, turned, centre, size)
+    bent = turned | {3: turned[3] * 1.01}  # one corner a hundredth further: no motion of the whole sheet does that
+    assert not carried_whole(nodes, along_x, bent, centre, size) and CARRIED < 1e-6
+    assert carried_whole(nodes, {2: Hold((1,)), 3: Hold((1,))}, {2: pull, 3: pull}, centre, size)
+    assert not carried_whole(nodes, along_x, {}, centre, size)
+    clamped = {k: Hold((1, 2, 3, 4, 5, 6)) for k in range(4)}  # held every way and moved alike: still carried, and so no pull
+    assert carried_whole(nodes, clamped, dict.fromkeys(range(4), pull), centre, size)
+    assert not carried_whole(nodes, clamped, {2: pull, 3: pull}, centre, size)
+
+
+def turned(nodes: np.ndarray, holds: dict, moves: dict, buckling: bool = False) -> str | None:
+    centre, size = scale(nodes)
+    return turned_by_moves(nodes, holds, moves, free_motions(held_rows(nodes, holds, centre, size)), centre, size, buckling=buckling)
+
+
+def test_a_free_turn_the_moves_push_the_part_into_is_told_from_one_a_pull_holds_and_one_that_changes_nothing():
+    """Without a mesh (ADR-0169 amendment 21). A made-up sheet, 0.4 m by 0.1 m, its four corners held along x, is free to turn
+    about its width: the turn brings its ends nearer. Pulled, that would stretch it more, and it stays; pushed, the turn relieves
+    the squeeze and it swings away, whichever end is moved and by however little; a buckling factor is found for neither. Held out
+    of its plane on three lines and bent by the middle one's move, or held along its axis on two rings of a tube, the free turns
+    change nothing at the held freedoms, and nothing is refused. With one long edge held across the pull as well, a turn about the
+    length and one about the width together shear the sheet in its plane, which is not the moves' own strain: not known."""
+    nodes = np.array([[0.0, 0.0, 0.0], [0.0, 0.1, 0.0], [0.4, 0.0, 0.0], [0.4, 0.1, 0.0]])
+    along_x = {k: Hold((1,)) for k in range(4)}
+    for move in (0.003, 3e-9):
+        out, back = np.array([move, 0.0, 0.0]), np.array([-move, 0.0, 0.0])
+        assert turned(nodes, along_x, {2: out, 3: out}) is None
+        assert turned(nodes, along_x, {0: back, 1: back}) is None  # the other end moved away: a pull all the same
+        assert turned(nodes, along_x, {0: back, 1: back, 2: out, 3: out}) is None
+        assert turned(nodes, along_x, {2: back, 3: back}) == SWINGS_SAYS
+        assert turned(nodes, along_x, {0: out, 1: out}) == SWINGS_SAYS
+        assert turned(nodes, along_x, {2: out, 3: out}, buckling=True) == BUCKLE_SAYS
+        assert turned(nodes, along_x, {2: back, 3: back}, buckling=True) == BUCKLE_SAYS
+    lifted = nodes + np.array([0.0, 0.0, 0.07])  # the same sheet anywhere in space, and turned a quarter about z
+    assert turned(lifted, along_x, {2: back, 3: back}) == SWINGS_SAYS
+    quarter = nodes[:, [1, 0, 2]] * np.array([-1.0, 1.0, 1.0])
+    along_y = {k: Hold((2,)) for k in range(4)}
+    assert turned(quarter, along_y, {2: np.array([0.0, 0.003, 0.0]), 3: np.array([0.0, 0.003, 0.0])}) is None
+    assert turned(quarter, along_y, {2: np.array([0.0, -0.003, 0.0]), 3: np.array([0.0, -0.003, 0.0])}) == SWINGS_SAYS
+    bent = np.array([[x, y, 0.0] for x in (0.0, 0.2, 0.4) for y in (0.0, 0.1)])  # three lines held out of the plane
+    down = np.array([0.0, 0.0, -0.002])
+    across = {k: Hold((3,)) for k in range(6)}
+    assert turned(bent, across, {2: down, 3: down}) is None and turned(bent, across, {2: down, 3: down}, buckling=True) is None
+    ring = np.array([[x, 0.05 * np.cos(a), 0.05 * np.sin(a)] for x in (0.0, 0.4) for a in np.linspace(0.0, 2 * np.pi, 8, endpoint=False)])
+    rings = {k: Hold((1,)) for k in range(16)}
+    squeeze = {k: np.array([-0.001, 0.0, 0.0]) for k in range(8, 16)}
+    assert turned(ring, rings, squeeze) is None and turned(ring, rings, squeeze, buckling=True) is None
+    edge = along_x | {0: Hold((1, 2)), 2: Hold((1, 2))}  # the long edge y = 0 held across the pull too
+    out = np.array([0.003, 0.0, 0.0])
+    assert turned(nodes, edge, {2: out, 3: out}) == UNSURE_SAYS
+

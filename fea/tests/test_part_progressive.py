@@ -254,6 +254,95 @@ def test_a_strip_pulled_by_a_moved_support_answers_its_curve_its_stiffness_and_i
     assert "Pulled by S3" in standing["opening"] and "largest force" in standing["opening"]
 
 
+def gripped_along_the_pull(mapped: dict, move_mm: float = 4.0, **more) -> dict:
+    """The strip as a coupon in a test machine is often stated: each end held along the pull alone, so neither stops it narrowing,
+    the end at x = LENGTH moved by `move_mm`. Nothing stops it sliding across the pull, lifting, or turning about the pull or
+    about its width (ADR-0169 amendment 20)."""
+    made = pulled_by_its_end(mapped, move_mm, **more)
+    made["supports"] = [{"id": "S1", "on": [{"wall": "W1", "edge": edge_at(mapped, 0.0)["id"]}], "holds": "held", "freedoms": ["x"]},
+                        made["supports"][-1] | {"id": "S2"}]
+    return made
+
+
+def test_a_strip_gripped_along_the_pull_alone_is_held_as_a_whole_and_answers_as_laminate_theory(strip):  # noqa: F811
+    """Its supports leave the strip free to move as a whole four ways, and the moves push it in none: it is held there at the
+    fewest points, which the answer says, and it carries what laminate theory worked by hand says, the same as the strip held on
+    a symmetry plane, on three meshes."""
+    path, mapped = strip
+    made = gripped_along_the_pull(mapped)
+    assert not check_part_setup(mapped, made)["problems"]
+    solved = part_settle.settle(path, mapped, made, element_size_mm=5.0)
+    found = solved.answer["progressive"]
+    pull = found["moved"][0]
+    by_hand = laminate_by_hand(list(reversed(CROSS_PLY)), library_material(MATERIAL).lamina, PLY_MM * 1e-3)
+    first, last = by_hand[0], by_hand[-1]
+    assert pull["start_stiffness_n_per_mm"] == pytest.approx(first[1] * WIDTH * 1e-3 / (first[0] * LENGTH), rel=1e-4)
+    assert pull["first_failure"]["move_mm"] == pytest.approx(first[0] * LENGTH, rel=1e-4)
+    assert pull["first_failure"]["force_n"] == pytest.approx(first[1] * WIDTH * 1e-3, rel=1e-4)
+    assert pull["largest_force_n"] == pytest.approx(last[1] * WIDTH * 1e-3, rel=2e-3)
+    assert pull["at_move_mm"] == pytest.approx(last[0] * LENGTH, rel=2e-3)
+    assert found["ultimate_settled"] is True and len(found["meshes"]) == 3
+    on_a_plane = part_solve.solve(path, mapped, pulled_by_its_end(mapped), element_size_mm=5.0).answer["progressive"]["moved"][0]
+    alone = part_solve.solve(path, mapped, made, element_size_mm=5.0).answer["progressive"]["moved"][0]
+    for key in ("start_stiffness_n_per_mm", "largest_force_n", "at_move_mm"):
+        assert alone[key] == pytest.approx(on_a_plane[key], rel=1e-6)
+    whole = next(c for c in solved.answer["checks"] if c["name"] == "held as a whole")
+    assert whole["passed"] is True and len(whole["holds"]) == 4 and "its supports' moves do not push it" in whole["says"]
+    assert sorted({h["along"] for h in whole["holds"]}) == ["y", "z"]  # never along the pull
+    standing = standing_of(solved.answer, mapped, made)
+    held = next(c for c in standing["checks"] if c["name"] == "held")
+    assert held["verdict"] == "pass" and held["says"].startswith("the supports' moves do not push the part")
+    assert "where its supports' moves do not push it" in standing["opening"]
+
+
+def test_a_static_pull_gripped_along_the_pull_alone_reads_the_one_state_of_the_strip(strip):  # noqa: F811
+    path, mapped = strip
+    made = gripped_along_the_pull(mapped) | {"analysis": "static"}
+    del made["law"]
+    answer = part_solve.solve(path, mapped, made, element_size_mm=5.0).answer
+    by_hand = laminate_by_hand(list(reversed(CROSS_PLY)), library_material(MATERIAL).lamina, PLY_MM * 1e-3)
+    assert answer["walls"][0]["lowest_strength_ratio"] == pytest.approx(by_hand[0][0] * LENGTH / 4.0, rel=1e-4)
+    assert any(c["name"] == "held as a whole" for c in answer["checks"])
+
+
+def test_a_pull_the_part_can_follow_as_a_whole_or_one_a_load_pushes_where_it_is_free_is_still_refused(strip):  # noqa: F811
+    """Moved at one end and held nowhere else, or moved alike at both ends, the strip goes with its supports unstrained: no force
+    to answer, said in words. In a static solve, a force across the pull pushes the strip where its grips leave it free: it moves
+    without bound, as before."""
+    path, mapped = strip
+    made = gripped_along_the_pull(mapped)
+    alone = made | {"supports": [made["supports"][1]]}
+    alike = made | {"supports": [made["supports"][0] | {"moves_mm": [4.0, 0.0, 0.0]}, made["supports"][1]]}
+    for carried in (alone, alike, {k: v for k, v in alone.items() if k != "law"} | {"analysis": "static"}):
+        with pytest.raises(part_solve.PartSolveRefused, match="follow the moves set on it as a whole, so the moves strain nothing"):
+            part_solve.solve(path, mapped, carried, element_size_mm=5.0)
+    long_edge = next(e for e in mapped["walls"][0]["edges"] if abs(e["centre_mm"][1]) < 1e-6)
+    pushed = {k: v for k, v in made.items() if k != "law"} | {"analysis": "static", "loads": [{"id": "L1", "is": "edge force", "on": [{"wall": "W1", "edge": long_edge["id"]}], "force_N": [0.0, 50.0, 0.0]}]}
+    with pytest.raises(part_solve.PartSolveRefused, match="moves without bound"):
+        part_solve.solve(path, mapped, pushed, element_size_mm=5.0)
+
+
+def test_a_strip_pushed_by_grips_along_the_push_alone_swings_away_and_is_refused(strip):  # noqa: F811
+    """The same grips with the end moved inward (ADR-0169 amendment 21): nothing stops the strip turning about its width, and a
+    turn relieves the squeeze, so it carries no load, far below the load that crushes its plies. Refused in words when its plies
+    are followed to failure, in a static solve, and whichever end is moved; and its buckling factor, which would be that of
+    wherever the turn was stopped, is not found for a push or a pull. Held out of its plane at both ends as well, no turn is free
+    and it is answered as before."""
+    path, mapped = strip
+    pushed = gripped_along_the_pull(mapped, move_mm=-4.0)
+    static = {k: v for k, v in pushed.items() if k != "law"} | {"analysis": "static"}
+    other_end = pushed | {"supports": [pushed["supports"][0] | {"moves_mm": [4.0, 0.0, 0.0]}, {k: v for k, v in pushed["supports"][1].items() if k != "moves_mm"}]}
+    for made in (pushed, static, other_end):
+        with pytest.raises(part_solve.PartSolveRefused, match="it swings away from the push and carries no load"):
+            part_solve.solve(path, mapped, made, element_size_mm=5.0)
+    for move in (-0.01, 0.01):
+        buckled = {k: v for k, v in gripped_along_the_pull(mapped, move_mm=move).items() if k != "law"} | {"analysis": "buckling"}
+        with pytest.raises(part_solve.PartSolveRefused, match="its buckling factor would be that of wherever the turn was stopped"):
+            part_solve.solve(path, mapped, buckled, element_size_mm=5.0)
+    held_out = pushed | {"supports": [support | {"freedoms": ["x", "z"]} for support in pushed["supports"]]}
+    assert part_solve.solve(path, mapped, held_out, element_size_mm=5.0).answer["progressive"]["moved"][0]["largest_force_n"] > 0
+
+
 def test_a_pull_stated_short_of_the_break_is_followed_past_it_all_the_same(strip):  # noqa: F811
     """The stated move is only the scale of the pull: a quarter of it answers the same forces at the same moves, the largest force
     past the move stated, and the check says so."""
