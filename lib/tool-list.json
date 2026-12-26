@@ -4160,7 +4160,7 @@
    "doors": [
     "mcp"
    ],
-   "words": "One search of everything Anisotropy has written, for any project: the theory and reference pages of every subject, the library's materials described in words, our own worked examples, published finite element examples set up in our form, what each support and load means and how a part's setup states it, each kind of bonded repair and joint, and the named airfoils we hold, each result ending with its source. For why, how, what a thing is, a rule, a method, a test or a basis, which library material suits a use, how a like problem was worked, which support or load fits a part, which repair or joint fits and its usual mistake, or whether an airfoil is held. A material is described, never valued: its values come from material_values by its id. A result explains; its numbers are never the project's.",
+   "words": "One search of everything Anisotropy has written, for any project: the theory and reference pages of every subject, the library's materials described in words, our own worked examples, published finite element examples set up in our form, what each support and load means and how a part's setup states it, each kind of bonded repair and joint, published repairs worked or tested by others, and the named airfoils we hold, each result ending with its source. For why, how, what a thing is, a rule, a method, a test or a basis, which library material suits a use, how a like problem was worked, which support or load fits a part, which repair or joint fits and its usual mistake, or whether an airfoil is held. A material is described, never valued: its values come from material_values by its id. A result explains; its numbers are never the project's.",
    "takes": {},
    "input": {
     "type": "object",
@@ -5106,9 +5106,9 @@
    "doors": [
     "bolted_planner"
    ],
-   "words": "Work the joint at several values of one of its inputs, after the description, and set the answers side by side: the number of rows, the spacing, a thickness, the bolts' diameter, a modulus or a strength. For a question of which of several values does better, or of how the result changes with one. The joint itself is not changed.",
+   "words": "Work the joint at several values of one of its inputs, after the description, and set the answers side by side: the number of rows, the spacing, a thickness, the bolts' diameter, a modulus or a strength. For a question of which of several values does better, or of how the result changes with one; and of how big one has to be, or how many bolts or rows are needed, for the load stated. Values compared change nothing in the joint; a size found becomes the joint's where it had none.",
    "takes": {
-    "stated": "two entries or more, all under the one path that is varied (rows.count, layout.pitch, members.outer.thickness, bolt.diameter), each value and unit as the sentence writes them",
+    "stated": "two entries or more, all under the one path that is varied (rows.count, layout.pitch, members.outer.thickness, bolt.diameter), or one entry with the value needed where the question is how big or how many it has to be; each value and unit as the sentence writes them",
     "question": "the engineer's question about the comparison, in one short sentence"
    },
    "input": null,

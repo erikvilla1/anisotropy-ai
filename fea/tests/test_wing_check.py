@@ -2,6 +2,7 @@
 the hand calculation's own report and the model's, and its units. One coarse solve serves every test; the tests that solve skip
 with a reason when Gmsh or CalculiX is missing."""
 
+import dataclasses
 import json
 import tomllib
 from pathlib import Path
@@ -10,10 +11,11 @@ import pytest
 
 from anisotropy_engine.units import FOOT, INCH, LBF, POUND_MASS
 from anisotropy_engine.wing import analyze_wing, wing_from_dict
-from anisotropy_engine.wing.wing_file import SPEED_UNITS, wing_report
+from anisotropy_engine.wing.wing_file import CORE_WORKED, SPEED_UNITS, wing_report
 from anisotropy_fea.calculix import find_ccx
 from anisotropy_fea.mesher import gmsh_available
 from anisotropy_fea.wing_check import OUTPUT_KEY, REPORT, STAGES, Unchecked, check_report, main, solve_check
+from anisotropy_fea.wing_model import CORE_SHEAR, core_unread
 
 EXAMPLE = Path(__file__).parents[2] / "engine" / "examples" / "example-wing.toml"
 COARSE_MM = 60.0  # as test_wing_model.py: coarse enough for every change's test run
@@ -75,12 +77,42 @@ def test_the_hand_columns_are_the_hand_calculations_own_report(solved):
 @needs_both
 def test_the_lowest_margins_are_the_lowest_of_the_cases_columns(solved):
     report = check_report(solved, "SI", "m/s")
-    fe = min(min(v for v in (row["skin"]["fe"], row["spar"]["fe"], row["rib"], row["core"]) if v is not None) for row in report["cases"])
+    fe = min(min(v for v in (row["skin"]["fe"], row["spar"]["fe"], row["rib"]) if v is not None) for row in report["cases"])
     hand = min(min(row["skin"]["hand"], row["spar"]["hand"]) for row in report["cases"])
     assert report["lowest"]["margin_ultimate"] == pytest.approx(fe, rel=1e-12)
     assert report["lowest_hand"]["margin_ultimate"] == pytest.approx(hand, rel=1e-12)
     assert report["lowest_root"]["margin_ultimate"] == pytest.approx(min(row["root"]["fe"] for row in report["cases"]), rel=1e-12)
     assert report["lowest"]["station"] >= report["root_zone"] * 0.5, "read outboard of the root zone (an element's centre past its edge)"
+
+
+@needs_both
+def test_the_cores_shear_is_in_the_report_and_a_margin_the_mesh_could_move_past_nothing_is_said_not_to_hold(solved):
+    """ADR-0117 amendment 4: every case has its core's margin, the hand answer's sentence that the check does it is gone from the check's
+    own, and a margin on the core smaller than the mesh moves its stress is said to be not shown to hold."""
+    report = check_report(solved, "SI", "m/s")
+    margins = [next(check.margin_ultimate for check in case.checks if check.name == CORE_SHEAR) for case in solved.cases]
+    assert [row["core"] for row in report["cases"]] == pytest.approx(margins, rel=1e-12) and report[CORE_WORKED] is True
+    alike = ("The core of the skins is taken as alike in shear along and across the span: for a honeycomb, give the lower of its two stiffnesses "
+             "and strengths.")
+    faces = "Whether the thin faces of the skins wrinkle on their core, dimple into its cells, crush it or come off it is not checked."
+    share = round(100 * core_unread(solved.model))
+    assert 1 <= share <= 5
+    crossing = (f"Within 22 mm of each point where a spar web crosses a rib, about {share} % of the core, its shear is not judged: it is highest there "
+                "and the model cannot settle it. Fill or strengthen the core there, or check it separately.")
+    assert wing_report(solved.hand, "SI", "m/s")["not_checked"] == ["The core of the skins is not checked in shear by hand: the finite element check does that.", alike, faces]
+
+    def lowered(lowest: float) -> list[str]:
+        cases = [dataclasses.replace(case, checks=tuple(dataclasses.replace(check, margin_ultimate=lowest) if check.name == CORE_SHEAR else check
+                                                        for check in case.checks)) for case in solved.cases]
+        return check_report(dataclasses.replace(solved, cases=cases), "SI", "m/s")["not_checked"]
+    assert lowered(0.5) == [crossing, alike, faces]
+    assert lowered(0.25) == ["The core's shear margin of +0.25 is less than a finer mesh can take from it, so take the core as not shown to hold.",
+                             crossing, alike, faces]
+    unread = [dataclasses.replace(case, checks=tuple(check for check in case.checks if check.name != CORE_SHEAR)) for case in solved.cases]
+    said = check_report(dataclasses.replace(solved, cases=unread), "SI", "m/s")
+    assert {row["core"] for row in said["cases"]} == {None}, "where no place of the core can be read it has no margin"
+    assert said["not_checked"][0].startswith("The core's shear is not judged on this wing: all of the core lies within 22 mm of a point")
+    assert lowered(-0.2) == [crossing, alike, faces], "a core past its strength is the lowest margin itself"
 
 
 @needs_both

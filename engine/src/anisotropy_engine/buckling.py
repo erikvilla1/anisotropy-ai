@@ -15,8 +15,17 @@ Two solutions (Whitney, Structural Analysis of Laminated Anisotropic Plates, 198
   satisfies the geometric boundary conditions, so the factor converges from above as the
   number of terms grows and is an upper bound on the exact value.
 
+Either takes the plate's transverse shear stiffness S (`shear_stiffness_N_per_m`, the same in every
+direction), which a sandwich's soft core makes small: first-order shear theory, in which the deflection's
+slope is a rotation of the normals plus a shear strain. With the rotations eliminated each solution keeps
+its form, its bending stiffness K_b, a matrix over the slopes, replaced by (K_b^-1 + K_s^-1)^-1, bending
+and shear in series (Allen, Analysis and Design of Structural Sandwich Panels, 1969, Chapters 4 and 5).
+However short the waves, the load never passes the one the shear alone carries, the core's shear
+crimping, S over the largest compression in any direction (`crimping_factor`). Without S the plate is
+taken as stiff in shear, the thin plate's answer.
+
 Not covered: other edge conditions, unsymmetric laminates (Whitney Chapter 7), postbuckling,
-transverse shear deformation, imperfections.
+imperfections, the faces of a sandwich wrinkling on their core.
 """
 
 import math
@@ -72,16 +81,47 @@ def _check_plate(D, a, b, loads) -> tuple[np.ndarray, float, float, np.ndarray]:
     return D, float(a), float(b), loads
 
 
-def navier_buckling(D, a: float, b: float, loads, max_half_waves: tuple[int, int] = (10, 10)) -> BucklingResult:
+def _check_shear(shear: float | None) -> float | None:
+    if shear is not None and (isinstance(shear, bool) or not math.isfinite(shear) or shear <= 0):
+        raise ValueError("The transverse shear stiffness must be a positive number")
+    return shear
+
+
+def crimping_factor(shear_stiffness_N_per_m: float, loads) -> float:
+    """The factor on the loads at which a plate gives way by its transverse shear alone, in waves too short for its bending to
+    matter: S over the largest compression in any direction of the plane, the largest eigenvalue of -[[Nx, Nxy], [Nxy, Ny]]. Infinite
+    when no direction is compressed. No plate buckles above it, whatever its size and its edges."""
+    Nx, Ny, Nxy = finite_vector(loads, "reference loads [Nx, Ny, Nxy]")
+    most = float(np.linalg.eigvalsh(-np.array([[Nx, Nxy], [Nxy, Ny]]))[-1])
+    return _check_shear(shear_stiffness_N_per_m) / most if most > 0 else math.inf
+
+
+def orthotropic_mode_stiffness(D: np.ndarray, alpha, beta, shear: float | None):
+    """What resists the mode sin(alpha x) sin(beta y) of a specially orthotropic plate, per unit deflection squared, alpha and beta
+    numbers or arrays of one shape: v^T K_b v with v = (alpha, beta), which is D11 alpha^4 + 2 (D12 + 2 D66) alpha^2 beta^2 +
+    D22 beta^4; with a shear stiffness, v^T (K_b^-1 + I / S)^-1 v = S (S v^T K_b v + |K_b| v^T v) / |S I + K_b|."""
+    thin = D[0, 0] * alpha**4 + 2 * (D[0, 1] + 2 * D[2, 2]) * alpha**2 * beta**2 + D[1, 1] * beta**4
+    if shear is None:
+        return thin
+    k11, k22 = D[0, 0] * alpha**2 + D[2, 2] * beta**2, D[2, 2] * alpha**2 + D[1, 1] * beta**2
+    k12 = (D[0, 1] + D[2, 2]) * alpha * beta
+    return shear * (shear * thin + (k11 * k22 - k12**2) * (alpha**2 + beta**2)) / ((shear + k11) * (shear + k22) - k12**2)
+
+
+def navier_buckling(D, a: float, b: float, loads, max_half_waves: tuple[int, int] = (10, 10),
+                    shear_stiffness_N_per_m: float | None = None) -> BucklingResult:
     """Closed-form buckling of a specially orthotropic simply supported plate, Whitney Eq. 5.72.
 
     For the mode (m, n), with alpha = m pi/a and beta = n pi/b,
       lambda(m, n) = [D11 alpha^4 + 2 (D12 + 2 D66) alpha^2 beta^2 + D22 beta^4] / (-Nx alpha^2 - Ny beta^2),
     counted only when the denominator is positive (the load does compress that mode). The
     smallest lambda over 1 <= m, n <= max_half_waves governs. Nxy must be zero: the sine
-    series does not solve the shear problem (Whitney Section 5.7).
+    series does not solve the shear problem (Whitney Section 5.7). With a transverse shear
+    stiffness the numerator is `orthotropic_mode_stiffness`'s, and where every shorter wave buckles lower
+    still, the factor is their limit, `crimping_factor`, and there is no mode.
     """
     D, a, b, loads = _check_plate(D, a, b, loads)
+    shear = _check_shear(shear_stiffness_N_per_m)
     if not is_specially_orthotropic(D):
         raise ValueError("Navier buckling needs D16 = D26 = 0 (specially orthotropic); use the Ritz solution")
     if loads[2] != 0:
@@ -93,12 +133,14 @@ def navier_buckling(D, a: float, b: float, loads, max_half_waves: tuple[int, int
             denominator = -loads[0] * alpha**2 - loads[1] * beta**2
             if denominator <= 0:
                 continue
-            factor = (D[0, 0] * alpha**4 + 2 * (D[0, 1] + 2 * D[2, 2]) * alpha**2 * beta**2 + D[1, 1] * beta**4) / denominator
+            factor = orthotropic_mode_stiffness(D, alpha, beta, shear) / denominator
             if best is None or factor < best[0]:
                 best = (factor, (m, n))
     if best is None:
         raise ValueError("The reference loads do not compress the plate in any mode; no buckling")
     factor, mode = best
+    if shear is not None and (crimps := crimping_factor(shear, loads)) < factor:
+        factor, mode = crimps, None
     return BucklingResult("navier", factor, factor * loads, mode, None, None, factor)
 
 
@@ -116,7 +158,7 @@ def _sine_integrals(length: float, terms: int) -> tuple[np.ndarray, np.ndarray, 
     return SS, CC, SC
 
 
-def ritz_buckling(D, a: float, b: float, loads, terms: int) -> BucklingResult:
+def ritz_buckling(D, a: float, b: float, loads, terms: int, shear_stiffness_N_per_m: float | None = None) -> BucklingResult:
     """Buckling of a simply supported symmetric laminate by a double sine series (Whitney Eq. 6.38).
 
     w = sum W_mn sin(m pi x/a) sin(n pi y/b), m, n = 1..terms. The bending energy gives
@@ -128,8 +170,15 @@ def ritz_buckling(D, a: float, b: float, loads, terms: int) -> BucklingResult:
     K w = lambda G w; the smallest positive lambda governs. With D16 = D26 = 0 and Nxy = 0 the
     equations uncouple and reproduce navier_buckling exactly. The D16 and D26 terms couple
     modes whose m (or n) differ by an odd number, and so does Nxy.
+
+    With a transverse shear stiffness S the rotations of the normals are series of their own,
+    X_mn cos(m pi x/a) sin(n pi y/b) and Y_mn sin(m pi x/a) cos(n pi y/b), and
+    K = V^T K_b (I + 4 K_b / (S a b))^-1 V: K_b is the bending stiffness over (X, Y), V takes W to the
+    slopes (m pi / a W, n pi / b W), and the shear energy is a b S / 8 times the square of the
+    slopes less the rotations, no two modes together. The factor is never above `crimping_factor`.
     """
     D, a, b, loads = _check_plate(D, a, b, loads)
+    shear = _check_shear(shear_stiffness_N_per_m)
     if not isinstance(terms, int) or isinstance(terms, bool) or terms < 1:
         raise ValueError("terms must be a positive integer (terms per direction)")
     SSx, CCx, SCx = _sine_integrals(a, terms)
@@ -159,6 +208,14 @@ def ritz_buckling(D, a: float, b: float, loads, terms: int) -> BucklingResult:
     xy_yy = -ai * aj * bq**2 * SC_pi_qj
     K = (D[0, 0] * xx_xx + D[0, 1] * (xx_yy + yy_xx) + D[1, 1] * yy_yy + 4 * D[2, 2] * xy_xy
          + 2 * D[0, 2] * (xx_xy + xy_xx) + 2 * D[1, 2] * (yy_xy + xy_yy)).reshape(n, n)
+    if shear is not None:
+        # over the slopes: the same integrals with one derivative of each side left to V (rotation X of w,x and Y of w,y)
+        XX = D[0, 0] * ai * bp * SS + D[2, 2] * aj * bq * CC - D[0, 2] * (ai * bq * SC_ip_jq + aj * bp * SC_pi_qj)
+        YY = D[1, 1] * aj * bq * SS + D[2, 2] * ai * bp * CC - D[1, 2] * (aj * bp * SC_ip_jq + ai * bq * SC_pi_qj)
+        XY = D[0, 1] * ai * bq * SS + D[2, 2] * aj * bp * CC - D[0, 2] * ai * bp * SC_ip_jq - D[1, 2] * aj * bq * SC_pi_qj
+        bending = np.block([[XX.reshape(n, n), XY.reshape(n, n)], [XY.reshape(n, n).T, YY.reshape(n, n)]])
+        slopes = np.vstack([np.diag(np.repeat(alpha, terms)), np.diag(np.tile(beta, terms))])
+        K = slopes.T @ bending @ np.linalg.solve(np.eye(2 * n) + 4 / (shear * a * b) * bending, slopes)
     x_x = ai * bp * CCx[:, None, :, None] * SSy[None, :, None, :]
     y_y = aj * bq * SSx[:, None, :, None] * CCy[None, :, None, :]
     x_y = ai * bq * SC_pi_jq  # w_i,x (cos sin) times w_j,y (sin cos)
@@ -182,7 +239,9 @@ def ritz_buckling(D, a: float, b: float, loads, terms: int) -> BucklingResult:
     if loads[2] == 0:
         D0 = D.copy()
         D0[0, 2] = D0[2, 0] = D0[1, 2] = D0[2, 1] = 0.0
-        orthotropic = navier_buckling(D0, a, b, loads, (terms, terms)).load_factor
+        orthotropic = navier_buckling(D0, a, b, loads, (terms, terms), shear).load_factor
+    if shear is not None and (crimps := crimping_factor(shear, loads)) < factor:
+        return BucklingResult("ritz", crimps, crimps * loads, None, terms, None, orthotropic)
     return BucklingResult("ritz", float(factor), factor * loads, None, terms, shape, orthotropic)
 
 

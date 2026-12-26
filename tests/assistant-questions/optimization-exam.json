@@ -261,12 +261,12 @@
      "wing": "example"
     },
     "says": [
-     "\"worked\":34",
+     "\"worked\":40",
      "\"rounds\":3"
     ]
    },
    "live": {
-    "judge": "Says 34 wings were worked in 3 rounds, within the bound of 40, and that the best designs are the best of those tried."
+    "judge": "Says 40 wings were worked in 3 rounds, the most one search works, and that the best designs are the best of those tried."
    },
    "gap": "wing page: a question about the last search is not answered from it yet (goes to wing-reference)"
   },

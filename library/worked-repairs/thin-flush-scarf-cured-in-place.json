@@ -1,0 +1,276 @@
+{
+ "schema": "anisotropy.worked-repair.v1",
+ "id": "thin-flush-scarf-cured-in-place",
+ "name": "Flush scarf repair of a thin laminate, its plies cured in place under vacuum",
+ "kind": "tested repair",
+ "means": "A thin carbon laminate that has taken up moisture in service is cut through and rejoined by a flush scarf whose new plies are laid into the taper and cured in place with a vacuum bag and heat only. The same repair is made over a small hole in a coupon.",
+ "method": [
+  "Condition the laminate with moisture first, so it stands for a part that has been in service.",
+  "Cut the scarf by hand with sanding discs and belt sanders.",
+  "Lay one film of adhesive on the taper, then replacement plies that match the removed plies one for one in direction.",
+  "Add cover plies on both faces that reach past the repair, their ends cut with pinking shears to lower the stress where they stop.",
+  "Cure patch and adhesive together under full vacuum, heated slowly, held, and cooled under vacuum.",
+  "Condition again hot and wet, test hot, and compare with a control that was never damaged."
+ ],
+ "came_out": "The repair over a hole gave back much of the strength, and clearly more where a porous bleeder cloth lay over the plies. The laminate cut right through gave back little: its scarf had been ground too steep in places.",
+ "lesson": "The quality of the taper decided the strength more than the design did. Check the taper before the plies go in, and give trapped air and resin a way out of a patch cured under vacuum only.",
+ "words": [
+  "cure in place",
+  "co-cured patch",
+  "vacuum bag only",
+  "hand sanded taper",
+  "scarf too steep",
+  "bleeder cloth",
+  "wet laminate",
+  "serrated ply ends",
+  "thin skin"
+ ],
+ "source": {
+  "key": "nasa-cr-159056",
+  "report": "NASA CR-159056",
+  "title": "Repair techniques for graphite/epoxy structures for commercial transport applications",
+  "authors": "R. H. Stone, Lockheed-California Co., for NASA Langley Research Center",
+  "year": 1983,
+  "where": "Phase 2: text on flush patch repairs and results, Figure 12, Table VI (Type I) and Table VIII (Types XIII and XIIIA)",
+  "pages": [
+   "27",
+   "28",
+   "31",
+   "32",
+   "38",
+   "39",
+   "42",
+   "85",
+   "182",
+   "186"
+  ],
+  "url": "https://ntrs.nasa.gov/citations/19830008126",
+  "rights": "Public use permitted (NASA technical reports server)"
+ },
+ "values": [
+  {
+   "what": "Parent laminate, 16 plies",
+   "value": "(+-45, 0, +-45_2, 0)s",
+   "unit": "5208/T300 tape",
+   "page": "85",
+   "is": "given"
+  },
+  {
+   "what": "Ply thickness",
+   "value": "0.127",
+   "unit": "mm (5 mils)",
+   "page": "27",
+   "is": "given"
+  },
+  {
+   "what": "Parent moisture content before repair",
+   "value": "1.00",
+   "unit": "per cent by weight (+-0.05)",
+   "page": "31",
+   "is": "given"
+  },
+  {
+   "what": "Scarf length",
+   "value": "3.6 (1.40)",
+   "unit": "cm (in), 14 equal spaces",
+   "page": "85",
+   "is": "given"
+  },
+  {
+   "what": "Joint length",
+   "value": "6.6 (2.60)",
+   "unit": "cm (in)",
+   "page": "85",
+   "is": "given"
+  },
+  {
+   "what": "Length from scarf tip to end of scarf on the drawing",
+   "value": "4.1 (1.60)",
+   "unit": "cm (in)",
+   "page": "85",
+   "is": "given"
+  },
+  {
+   "what": "Cover ply overlaps beyond the scarf, as dimensioned",
+   "value": "0.76 (0.30), 1.78 (0.70), 1.02 (0.40), 0.51 (0.20)",
+   "unit": "cm (in)",
+   "page": "85",
+   "is": "given"
+  },
+  {
+   "what": "Cover plies: outer face",
+   "value": "(0/+-45)",
+   "unit": "",
+   "page": "85",
+   "is": "given"
+  },
+  {
+   "what": "Cover plies: inner face",
+   "value": "+-45",
+   "unit": "",
+   "page": "85",
+   "is": "given"
+  },
+  {
+   "what": "Film adhesive between patch and scarf",
+   "value": "M-329, 0.49",
+   "unit": "kg/m2 (0.1 lb/ft2), supported, 177 degC (350 degF) cure",
+   "page": "32",
+   "is": "given"
+  },
+  {
+   "what": "Heat-up rate",
+   "value": "1.7-3.3",
+   "unit": "degC/min (3-6 degF/min)",
+   "page": "32",
+   "is": "given"
+  },
+  {
+   "what": "Cure",
+   "value": "177 (350)",
+   "unit": "degC (degF) +-5.6 (+-10), 60 minutes after the first thermocouple reaches 171 degC (340 degF)",
+   "page": "32",
+   "is": "given"
+  },
+  {
+   "what": "Cool under full vacuum to",
+   "value": "65.6 (150)",
+   "unit": "degC (degF)",
+   "page": "32",
+   "is": "given"
+  },
+  {
+   "what": "Conditioning after repair",
+   "value": "30",
+   "unit": "days at 60 degC (140 degF), 95 per cent relative humidity",
+   "page": "32",
+   "is": "given"
+  },
+  {
+   "what": "Beam specimen width (repair across the full width)",
+   "value": "2.54 (1)",
+   "unit": "cm (in)",
+   "page": "38",
+   "is": "given"
+  },
+  {
+   "what": "Tabbed coupon size and hole",
+   "value": "15.2 x 50.8, hole 3/4 in",
+   "unit": "cm (6 x 20 in)",
+   "page": "42",
+   "is": "given"
+  },
+  {
+   "what": "Control, undamaged 16-ply beam, tension at 82 degC, average failure load",
+   "value": "1855 (10590)",
+   "unit": "kN/m (lb/in)",
+   "page": "182",
+   "is": "given"
+  },
+  {
+   "what": "Control, undamaged 16-ply beam, compression at 82 degC, average failure load",
+   "value": "1867 (10658)",
+   "unit": "kN/m (lb/in)",
+   "page": "182",
+   "is": "given"
+  },
+  {
+   "what": "Coupon control, undamaged, room temperature",
+   "value": "6085 (34,750)",
+   "unit": "kN/m (lb/in) as printed",
+   "page": "186",
+   "is": "given"
+  },
+  {
+   "what": "Coupon control, undamaged, 82 degC",
+   "value": "5848 (33,400)",
+   "unit": "kN/m (lb/in) as printed",
+   "page": "186",
+   "is": "given"
+  },
+  {
+   "what": "Coupon with the hole, not repaired, room temperature",
+   "value": "2676 (15,280)",
+   "unit": "kN/m (lb/in) as printed",
+   "page": "186",
+   "is": "given"
+  },
+  {
+   "what": "Coupon with the hole, not repaired, 82 degC",
+   "value": "2758 (15,750)",
+   "unit": "kN/m (lb/in) as printed",
+   "page": "186",
+   "is": "given"
+  },
+  {
+   "what": "Type I beam, tension at 82 degC: failure load",
+   "value": "611 (3487)",
+   "unit": "kN/m (lb/in)",
+   "page": "182",
+   "is": "result"
+  },
+  {
+   "what": "Type I beam, tension at 82 degC: failure strain",
+   "value": "3330",
+   "unit": "microstrain",
+   "page": "182",
+   "is": "result"
+  },
+  {
+   "what": "Type I beam, tension: joint efficiency",
+   "value": ".327",
+   "unit": "",
+   "page": "182",
+   "is": "result"
+  },
+  {
+   "what": "Type I beam, compression at 82 degC: average failure load",
+   "value": "413 (2360)",
+   "unit": "kN/m (lb/in)",
+   "page": "182",
+   "is": "result"
+  },
+  {
+   "what": "Type I beam, compression: joint efficiency",
+   "value": ".221",
+   "unit": "",
+   "page": "182",
+   "is": "result"
+  },
+  {
+   "what": "Type I failure mode",
+   "value": "patch delamination",
+   "unit": "",
+   "page": "182",
+   "is": "result"
+  },
+  {
+   "what": "Type XIII coupon (no bleeder), room temperature: load, strain, efficiency",
+   "value": "3520 (20,100), 5,775, .578",
+   "unit": "kN/m (lb/in), microstrain, -",
+   "page": "186",
+   "is": "result"
+  },
+  {
+   "what": "Type XIII coupon (no bleeder), 82 degC: load, strain, efficiency",
+   "value": "3695 (21,100), 5,665, .632",
+   "unit": "kN/m (lb/in), microstrain, -",
+   "page": "186",
+   "is": "result"
+  },
+  {
+   "what": "Type XIIIA coupon (with bleeder), room temperature: load, strain, efficiency",
+   "value": "4955 (28,300), 8588, .814",
+   "unit": "kN/m (lb/in), microstrain, -",
+   "page": "186",
+   "is": "result"
+  }
+ ],
+ "slips": [
+  "The coupon loads of Table VIII are headed as loads per width and look like the whole load on the coupon (our reading); the efficiencies do not depend on it."
+ ],
+ "checked": {
+  "record": "WE-07",
+  "on": "2026-12-25"
+ }
+}

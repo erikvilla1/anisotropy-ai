@@ -1,0 +1,1 @@
+Fixed: A repair cut from a pushed wall of a part opens as a push on the repair page (ADR-0175 amendment 1, proposed): its repair file stated the load's size alone, so the page followed it as a pull and gave the load a pull carries. It now keeps its sign, and the runs that follow a pull to the repair's end refuse it.

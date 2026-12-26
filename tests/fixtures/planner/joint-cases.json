@@ -370,6 +370,10 @@
       "reserve": null,
       "at_limit": {
        "load": 392.66339124350884,
+       "average": {
+        "shear": 13.088779708116961,
+        "times": 2.4448421253629404
+       },
        "peak_shear": {
         "value": 32.0,
         "step": 1,
@@ -4608,6 +4612,10 @@
       "reserve": null,
       "at_limit": {
        "load": 523.827358893948,
+       "average": {
+        "shear": 14.550759969276333,
+        "times": 2.6115474435861983
+       },
        "peak_shear": {
         "value": 38.0,
         "step": 3,
@@ -5226,6 +5234,7 @@
       "failure_total": null,
       "failure_over_limit": {
        "factor": 2.5693591786913714,
+       "margin": 1.5693591786913714,
        "percent": 156.93591786913714,
        "above": 822.0732737298765
       },
@@ -5233,6 +5242,10 @@
       "past_failure": null,
       "at_failure": {
        "load": 1345.9006326238245,
+       "average": {
+        "shear": 37.38612868399512,
+        "times": 1.0164197614894446
+       },
        "peak_shear": {
         "value": 38.0,
         "step": 3,
@@ -5865,12 +5878,17 @@
        "total": null,
        "over_limit": {
         "factor": 1.9675383813249847,
+        "margin": 0.9675383813249847,
         "percent": 96.75383813249847,
         "above": 506.82307491799236
        },
        "reserve": null,
        "state": {
         "load": 1030.6504338119403,
+        "average": {
+         "shear": 28.62917871699834,
+         "times": 1.3273171534410038
+        },
         "peak_shear": {
          "value": 38.0,
          "step": 3,

@@ -1,0 +1,116 @@
+{
+ "schema": "anisotropy.worked-repair.v1",
+ "id": "thick-laminate-bolted-repair-steps",
+ "name": "Bolted repair of a thick solid laminate step by step, and when to bolt instead of bond",
+ "kind": "procedure",
+ "means": "A thick solid carbon laminate of primary structure is damaged and cannot be repaired well by a bonded scarf. A technicians' handbook gives the general order for a bolted patch, and says when bolting is the better choice.",
+ "method": [
+  "Map the damage by ultrasound: a tap test does not find a delamination deep in a thick laminate.",
+  "Trim the damage to a round hole or a rectangle with large corner radii.",
+  "Make the patch, of aluminium, titanium, steel or precured composite, a little oversize. Put glass cloth between aluminium and carbon.",
+  "Lay out the holes from two centre lines, drill pilots through the patch and hold it with temporary fasteners.",
+  "Back the skin up, drill a little undersize, then ream.",
+  "Use titanium or stainless fasteners, never aluminium in carbon, set wet with sealant, and none that is driven by hammering.",
+  "Seal, paint, and restore the lightning protection."
+ ],
+ "came_out": "The handbook prints the order of work and the layout rules, in fastener diameters, and no strength.",
+ "lesson": "Bolt where the laminate is thick and heavily loaded, where the surface is wet or dirty, or where the patch must come off again. Do not bolt through honeycomb: thin skins bear poorly and the holes let water in.",
+ "words": [
+  "bolt or bond",
+  "bolting instead of bonding",
+  "thick laminate",
+  "primary structure",
+  "ultrasonic inspection",
+  "deep delamination",
+  "fastener material",
+  "titanium fasteners",
+  "ream",
+  "removable patch"
+ ],
+ "source": {
+  "key": "faa-h-8083-31a",
+  "report": "FAA-H-8083-31A, Volume 1",
+  "title": "Aviation Maintenance Technician Handbook - Airframe, Volume 1",
+  "authors": "U.S. Department of Transportation, Federal Aviation Administration, Flight Standards Service",
+  "year": 2018,
+  "where": "Chapter 7, 'Bolted Repairs', 'Repair Procedures' Steps 1 to 8, Figures 7-74 and 7-75",
+  "pages": [
+   "7-44",
+   "7-45",
+   "7-46"
+  ],
+  "url": "https://www.faa.gov/sites/faa.gov/files/regulations_policies/handbooks_manuals/aviation/amt_airframe_hb_vol_1.pdf",
+  "rights": "Work of the U.S. Government",
+  "label": "replaced by FAA-H-8083-31B"
+ },
+ "values": [
+  {
+   "what": "Bolted repairs are normally used on skins thicker than",
+   "value": "0.125-inch",
+   "unit": "so there is enough bearing area",
+   "page": "7-44",
+   "is": "given"
+  },
+  {
+   "what": "Repair fasteners from existing fasteners",
+   "value": "four",
+   "unit": "diameters minimum",
+   "page": "7-45",
+   "is": "given"
+  },
+  {
+   "what": "Edge distance",
+   "value": "three fastener diameters",
+   "unit": "minimum (two is the usual practice for aluminium)",
+   "page": "7-45",
+   "is": "given"
+  },
+  {
+   "what": "Fastener spacing on Figure 7-75",
+   "value": "four to six times",
+   "unit": "the fastener diameter",
+   "page": "7-45",
+   "is": "given"
+  },
+  {
+   "what": "Rows of fasteners on Figure 7-75",
+   "value": "Three rows",
+   "unit": "",
+   "page": "7-45",
+   "is": "given"
+  },
+  {
+   "what": "Corner radius of the repair plate on Figure 7-75",
+   "value": "0.5\"",
+   "unit": "",
+   "page": "7-45",
+   "is": "given"
+  },
+  {
+   "what": "Final drill before reaming",
+   "value": "1/64",
+   "unit": "in undersize",
+   "page": "7-45",
+   "is": "given"
+  },
+  {
+   "what": "Hole tolerance usually recommended",
+   "value": "+0.0025/-0.000",
+   "unit": "inch",
+   "page": "7-45",
+   "is": "given"
+  },
+  {
+   "what": "When the handbook prefers bolting over bonding (Figure 7-74)",
+   "value": "Highly loaded structures",
+   "unit": "with laminate thickness over 0.5 in, wet or contaminated surfaces, or where disassembly is required",
+   "page": "7-44",
+   "is": "result"
+  }
+ ],
+ "slips": [],
+ "checked": {
+  "record": "WE-19",
+  "on": "2026-12-25"
+ }
+}

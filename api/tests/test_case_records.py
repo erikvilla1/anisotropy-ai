@@ -72,10 +72,12 @@ def hosted(empty_runs, monkeypatch, tmp_path):
 
 
 def a_solve(engine, *, email: str | None = FOUNDER, actor: str = "browser", step: bytes = STEP, state: str = "done", receipt: bool = True,
-            kind: str = "part_solve", answer: dict | None = ANSWER, faults_fixed: list | None = None) -> str:
+            kind: str = "part_solve", answer: dict | None = ANSWER, faults_fixed: list | str | None = "today") -> str:
     """A part's solve as its row and its run record stand once it has ended, its answer in the store as the solver left it (none
-    with `answer` None): the job's id. `faults_fixed` is the list of solver faults its build had fixed, as its run record keeps it;
-    with None the solve is older than those lists."""
+    with `answer` None): the job's id. `faults_fixed` is the list of solver faults its build had fixed, as its run record keeps it:
+    every one of the repository's by default, a solve of today's build; with None the solve is older than those lists."""
+    if faults_fixed == "today":
+        faults_fixed = solver_faults.fixed_here()
     job_id = uuid.uuid4()
     inputs = {"kind": kind, "bytes": len(step), "sha256": hashlib.sha256(step).hexdigest(), "setup_sha256": "1" * 64, "walls": 1, "regions": 0}
     insert_job(engine, job_id=job_id, actor=actor, user_email=email, inputs=inputs, started_at=NOW, process="test")
@@ -149,7 +151,7 @@ def test_a_closed_job_is_found_by_its_owner_alone_and_says_who_closed_it_on_whic
     assert body["design_kept"] is True
     assert body["changed_since"] is False and body["withdrawn_at"] is None
     assert body["solver"] == {"engine_version": "0.1.0", "api_version": "0.1.0", "git_commit": "a" * 40, "run": body["solver"]["run"],
-                              "solved_at": (NOW + dt.timedelta(minutes=2)).isoformat(), "faults_fixed": None}
+                              "solved_at": (NOW + dt.timedelta(minutes=2)).isoformat(), "faults_fixed": solver_faults.fixed_here()}
     assert body["pulled_back"] == []
     assert body["agents"] == {"orchestrator": [], "planners": {}, "agents": {}, "models": []}  # set up by hand: no agent took part
     assert case(client, pid).json() == body
@@ -645,13 +647,13 @@ def test_a_solver_fault_fixed_since_a_jobs_solve_pulls_the_job_back_until_it_is_
 @needs_test_database
 def test_a_solve_older_than_the_lists_is_pulled_back_by_every_fault_that_touches_it_and_can_be_withdrawn(hosted, faults):
     client, engine = hosted
-    pid, _ = a_solved_model(client, engine)  # its run record lists no faults at all: solved before the lists were kept
+    pid, _ = a_solved_model(client, engine, faults_fixed=None)  # its run record lists no faults at all: solved before the lists were kept
     assert close(client, pid).status_code == 200 and found(engine) == ["Web plate"]
     said = faults("every-static-solve", {})  # a fault that narrows by nothing touches every job
     back = case(client, pid).json()
     assert back["pulled_back"] == [said] and back["remembered"] is False and found(engine) == []
     # an open model whose last solve is that old cannot be closed on it either
-    other, _ = a_solved_model(client, engine, name="Second plate")
+    other, _ = a_solved_model(client, engine, name="Second plate", faults_fixed=None)
     assert close(client, other).status_code == 422 and case(client, other).json()["status"] == "open"
     # the other way out: the engineer withdraws it, and it is then a withdrawn job like any other
     gone = client.post(f"/v1/projects/{pid}/case/withdraw", json={"why": "solved before the clamped edge was fixed"}, headers=signed())

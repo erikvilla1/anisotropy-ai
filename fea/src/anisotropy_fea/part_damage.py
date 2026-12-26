@@ -29,6 +29,7 @@ import numpy as np
 from .facet_damage import COLLAPSE, DISCOUNT, MODES, progressive_failure
 from .facet_softening import FELL, Energies, Softening, soften_to_failure
 from .mesh import KernelError
+from .part_rigid import LATER_SAYS, turned_by_forces
 from .part_shell import our_holds, our_loads, our_shell, solve_model_kept, solve_refusal
 from .part_setup import PUBLISHED_ENERGIES
 from .part_solve import MM, PartModel, PartSolveRefused, Setup, Solved, _mm_point, _round
@@ -71,6 +72,11 @@ def solve_progressive(model: PartModel, stated: Setup, part_map: dict, stage: Ca
                                       axes=axes)
         except KernelError as exc:
             raise solve_refusal(exc) from exc
+        if pulled and model.turns_stay is not None and found.pull:  # its free turns hang on its supports' forces (ADR-0169 am. 22)
+            _, free, centre = model.turns_stay
+            arms = ours.shell.nodes - centre
+            if any(turned_by_forces(arms, reaction[:, :3], free) for reaction in found.reactions[: int(np.argmax(found.pull)) + 1]):
+                raise PartSolveRefused(LATER_SAYS)
         answer = solved.answer
         answer["analysis"] = "progressive"
         answer["progressive"] = crack_band_answer(found, model, stated, ours.shell, used,
@@ -262,8 +268,8 @@ def crack_band_answer(found: Softening, model: PartModel, stated: Setup, shell, 
     coarse = ultimate is not None and bool(gathered.any())
     mesh_settled = ultimate is not None and not short.any()
     settled = mesh_settled and not coarse
-    if pulls is not None and found.stopped == "solves":
-        settled = mesh_settled = False  # the force had not fallen when the solves ran out: what is largest so far is no ultimate
+    if pulls is not None and found.stopped in NOT_ENDED:
+        settled = mesh_settled = False  # the part had not broken when the run stopped: what is largest so far is no ultimate
     out = {
         "law": "crack band",
         "raised": "loads" if pulls is None else "moves",
@@ -361,8 +367,12 @@ def stages_of(events: list[dict], pull: dict, top: int | None) -> list[dict]:
     return [{key: value for key, value in stage.items() if key != "point"} for stage in listed]
 
 
+NOT_ENDED = ("solves", "bent")  # a pull that stopped before the part had broken: its largest force so far is not known to be the largest
 PULLED_STOPPED_WORDS = {
     "traced": "every crack that began has opened and the part is in two: its curve was followed to the end",
+    "bent": ("the cracked plies let the part bend, and it is more than ten times softer than at the start, held by plies still whole. It is "
+             "not in two: it bends further than this solve can follow, so its largest force is not known, and the one said is the largest until "
+             "there. Hold its ends from turning, or make its laminate the same about its middle"),
     "solves": ("it was followed for as many steps again past its largest force, or for the most steps allowed, and the force had not "
                "fallen away: the break has spread, so the largest force is at least this"),
     "free to move": "the part came free to move: its softened plies left nothing holding it",
@@ -404,7 +414,7 @@ def pulled_words(found: dict, settled: bool, needed: float | None, coarse: bool,
                  "Past it the part has broken: its cracks have opened, and pulling its remains further apart is not followed.")
     else:
         said += f"Past it {PULLED_STOPPED_WORDS.get(found['stopped'], found['stopped'])}."
-    if found["stopped"] == "solves":
+    if found["stopped"] in NOT_ENDED:
         return said
     teeth = (f" The matrix cracks soften in coarse steps, which may read the largest force high by a few per cent "
              f"({round(100 * MATRIX_TEETH_HIGH)} % on the one panel measured) whatever the mesh, so it is not settled." if coarse else "")
@@ -440,9 +450,9 @@ def pulled_check(found: dict) -> dict:
         return {"name": "ultimate load", "passed": True, "factor": None, "settled": False,
                 "says": "no ply failed: " + STOPPED_WORDS.get(found["stopped"], found["stopped"])}
     force, move, stated = pull["largest_force_n"], pull["at_move_mm"], pull["stated_move_mm"]
-    if found["stopped"] == "solves":
+    if found["stopped"] in NOT_ENDED:
         return {"name": "ultimate load", "passed": False, "factor": found["ultimate_factor"], "settled": False,
-                "says": f"the largest force was not reached: {PULLED_STOPPED_WORDS['solves']} ({_figures(force)} N at {_figures(move)} mm)"}
+                "says": f"the largest force was not reached: {PULLED_STOPPED_WORDS[found['stopped']]} ({_figures(force)} N at {_figures(move)} mm)"}
     says = (f"the part carries at most {_figures(force)} N on {pull['support']}, at a move of {_figures(move)} mm "
             f"({'past' if move > stated else 'within'} the {_figures(stated)} mm stated), by its plies softened by their fracture energies")
     if not found["ultimate_settled"]:
