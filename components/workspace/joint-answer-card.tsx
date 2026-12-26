@@ -11,7 +11,7 @@ import {
   type JointBasis, type JointReport, type JointState, type JointTable,
 } from "@/lib/joint";
 import { asksBondlineRatio, type JointQuestion, type JointSaid } from "@/lib/joint-chat";
-import { cardMethod, cardWords, equationsShown, figuresAt, figuresOf, jointWorking, valueRows, type JointDrawn, type JointForm, type JointWorked } from "@/lib/joint-card";
+import { cardMethod, cardAnswers, equationsShown, figuresAt, figuresOf, jointWorking, valueRows, workedOut, type JointDrawn, type JointForm, type JointWorked } from "@/lib/joint-card";
 import { keepUnits } from "@/lib/number-format";
 import { shown, unitText } from "@/lib/repair";
 import { AnswerCard } from "./answer-card";
@@ -221,7 +221,8 @@ export function JointAnswerCard({ worked, answers, prose, read = [], old, action
       case "envelope": return <CardFigure key={key} title="The two loads together" note={force} wide>{report.adhesives.map((a, i) => (combinedLines(a, report).length ? <EnvelopeChart key={i} answer={a} index={i} report={report} /> : null))}</CardFigure>;
     }
   };
-  const said = answers.map((a) => cardWords(a.said, report, answers.length === 1));
+  const said = cardAnswers(answers.map((a) => a.said), report);
+  if (said[0]) said[0] = { ...said[0], rest: [...said[0].rest, ...workedOut(read)] };
   if (prose?.lines.length && said[0]) said[0] = { ...said[0], rest: [...prose.lines, ...(prose.from ? [prose.from] : [])] };
   return (
     <AnswerCard testId="joint-card" answers={said} method={cardMethod(report)} figures={figures.length ? figures.map(draw) : null} old={old} actions={actions} folds={[

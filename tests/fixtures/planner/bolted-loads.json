@@ -1,0 +1,403 @@
+{
+ "proposed": {
+  "id": "5d1f2c3a-7777-4888-9999-000000000001",
+  "kind": "bolted",
+  "project": null,
+  "ask": "The bolt loads of a three-row splice are known: 4.6 kN, 2.9 kN and 3.5 kN from the loaded end inwards, 7 mm bolts, one in each row. The strip is a quarter of a 128 mm panel. The skin is 3.5 mm thick, 460 MPa in bearing. For each row give the bearing stress in the skin and the load left in it. What is the margin of safety?",
+  "state": "proposed",
+  "steps": [
+   {
+    "n": 1,
+    "role": "Setup",
+    "tool": "describe",
+    "line": "State the joint: in mm-MPa; 3 rows of bolts; every row: bolts across 1; row 1: load on each bolt 4.6 kN; row 2: load on each bolt 2.9 kN; row 3: load on each bolt 3.5 kN; the bolts: diameter 7 mm; the layout: spacing across the load 32 mm; the plate the load comes in through: thickness 3.5 mm, bearing strength 460 MPa. Worked out from your message: 128 mm / 4 = 32 mm",
+    "quote": "The bolt loads of a three-row splice are known: 4.6 kN, 2.9 kN and 3.5 kN from the loaded end inwards",
+    "regions": [],
+    "change": {
+     "action": "describe",
+     "stated": [
+      {
+       "path": "units",
+       "value": "mm-MPa",
+       "unit": null
+      },
+      {
+       "path": "rows.count",
+       "value": 3,
+       "unit": null
+      },
+      {
+       "path": "rows.all.bolts",
+       "value": 1,
+       "unit": null
+      },
+      {
+       "path": "rows.1.bolt_load",
+       "value": 4.6,
+       "unit": "kN"
+      },
+      {
+       "path": "rows.2.bolt_load",
+       "value": 2.9,
+       "unit": "kN"
+      },
+      {
+       "path": "rows.3.bolt_load",
+       "value": 3.5,
+       "unit": "kN"
+      },
+      {
+       "path": "bolt.diameter",
+       "value": 7.0,
+       "unit": "mm"
+      },
+      {
+       "path": "layout.pitch",
+       "value": 32.0,
+       "unit": "mm",
+       "worked": "128 mm / 4 = 32 mm"
+      },
+      {
+       "path": "members.inner.thickness",
+       "value": 3.5,
+       "unit": "mm"
+      },
+      {
+       "path": "members.inner.bearing_strength",
+       "value": 460.0,
+       "unit": "MPa"
+      }
+     ],
+     "whole": true
+    },
+    "question": null,
+    "state": "planned",
+    "note": null
+   },
+   {
+    "n": 2,
+    "role": "Report",
+    "tool": "answer",
+    "line": "Answer: what are the bearing stress and the load left in the skin at each row? (read as: the stresses at the holes)",
+    "quote": "For each row give the bearing stress in the skin and the load left in it",
+    "regions": [],
+    "change": {
+     "asks": "stress"
+    },
+    "question": "What are the bearing stress and the load left in the skin at each row?",
+    "state": "planned",
+    "note": null
+   },
+   {
+    "n": 3,
+    "role": "Report",
+    "tool": "answer",
+    "line": "Answer: what is the margin of safety? (read as: the load it fails at, and what fails first)",
+    "quote": "What is the margin of safety?",
+    "regions": [],
+    "change": {
+     "asks": "failure"
+    },
+    "question": "What is the margin of safety?",
+    "state": "planned",
+    "note": null
+   }
+  ],
+  "done": [
+   "State the joint: in mm-MPa; 3 rows of bolts; every row: bolts across 1; row 1: load on each bolt 4.6 kN; row 2: load on each bolt 2.9 kN; row 3: load on each bolt 3.5 kN; the bolts: diameter 7 mm; the layout: spacing across the load 32 mm; the plate the load comes in through: thickness 3.5 mm, bearing strength 460 MPa. Worked out from your message: 128 mm / 4 = 32 mm"
+  ],
+  "base": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+  "question": null,
+  "unread": [],
+  "reason": null,
+  "writer": "anthropic",
+  "model": "claude-opus-5-5",
+  "job": null,
+  "version": null,
+  "requests_left": 29,
+  "created_at": "2026-11-26T09:00:00+00:00",
+  "approved_at": null,
+  "withheld": false,
+  "run_id": "5d1f2c3a-7777-4888-9999-000000000002",
+  "cases": [],
+  "case": null
+ },
+ "approved": {
+  "plan": {
+   "id": "5d1f2c3a-7777-4888-9999-000000000001",
+   "kind": "bolted",
+   "project": null,
+   "ask": "The bolt loads of a three-row splice are known: 4.6 kN, 2.9 kN and 3.5 kN from the loaded end inwards, 7 mm bolts, one in each row. The strip is a quarter of a 128 mm panel. The skin is 3.5 mm thick, 460 MPa in bearing. For each row give the bearing stress in the skin and the load left in it. What is the margin of safety?",
+   "state": "done",
+   "steps": [
+    {
+     "n": 1,
+     "role": "Setup",
+     "tool": "describe",
+     "line": "State the joint: in mm-MPa; 3 rows of bolts; every row: bolts across 1; row 1: load on each bolt 4.6 kN; row 2: load on each bolt 2.9 kN; row 3: load on each bolt 3.5 kN; the bolts: diameter 7 mm; the layout: spacing across the load 32 mm; the plate the load comes in through: thickness 3.5 mm, bearing strength 460 MPa. Worked out from your message: 128 mm / 4 = 32 mm",
+     "quote": "The bolt loads of a three-row splice are known: 4.6 kN, 2.9 kN and 3.5 kN from the loaded end inwards",
+     "regions": [],
+     "change": {
+      "whole": true,
+      "action": "describe",
+      "stated": [
+       {
+        "path": "units",
+        "unit": null,
+        "value": "mm-MPa"
+       },
+       {
+        "path": "rows.count",
+        "unit": null,
+        "value": 3
+       },
+       {
+        "path": "rows.all.bolts",
+        "unit": null,
+        "value": 1
+       },
+       {
+        "path": "rows.1.bolt_load",
+        "unit": "kN",
+        "value": 4.6
+       },
+       {
+        "path": "rows.2.bolt_load",
+        "unit": "kN",
+        "value": 2.9
+       },
+       {
+        "path": "rows.3.bolt_load",
+        "unit": "kN",
+        "value": 3.5
+       },
+       {
+        "path": "bolt.diameter",
+        "unit": "mm",
+        "value": 7.0
+       },
+       {
+        "path": "layout.pitch",
+        "unit": "mm",
+        "value": 32.0,
+        "worked": "128 mm / 4 = 32 mm"
+       },
+       {
+        "path": "members.inner.thickness",
+        "unit": "mm",
+        "value": 3.5
+       },
+       {
+        "path": "members.inner.bearing_strength",
+        "unit": "MPa",
+        "value": 460.0
+       }
+      ]
+     },
+     "question": null,
+     "state": "done",
+     "note": null
+    },
+    {
+     "n": 2,
+     "role": "Report",
+     "tool": "answer",
+     "line": "Answer: what are the bearing stress and the load left in the skin at each row? (read as: the stresses at the holes)",
+     "quote": "For each row give the bearing stress in the skin and the load left in it",
+     "regions": [],
+     "change": {
+      "asks": "stress"
+     },
+     "question": "What are the bearing stress and the load left in the skin at each row?",
+     "state": "done",
+     "note": null
+    },
+    {
+     "n": 3,
+     "role": "Report",
+     "tool": "answer",
+     "line": "Answer: what is the margin of safety? (read as: the load it fails at, and what fails first)",
+     "quote": "What is the margin of safety?",
+     "regions": [],
+     "change": {
+      "asks": "failure"
+     },
+     "question": "What is the margin of safety?",
+     "state": "done",
+     "note": null
+    }
+   ],
+   "done": [
+    "State the joint: in mm-MPa; 3 rows of bolts; every row: bolts across 1; row 1: load on each bolt 4.6 kN; row 2: load on each bolt 2.9 kN; row 3: load on each bolt 3.5 kN; the bolts: diameter 7 mm; the layout: spacing across the load 32 mm; the plate the load comes in through: thickness 3.5 mm, bearing strength 460 MPa. Worked out from your message: 128 mm / 4 = 32 mm"
+   ],
+   "base": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+   "question": null,
+   "unread": [],
+   "reason": null,
+   "writer": "anthropic",
+   "model": "claude-opus-5-5",
+   "job": null,
+   "version": null,
+   "requests_left": 29,
+   "created_at": "2026-11-26T09:00:00+00:00",
+   "approved_at": "2026-11-26T09:00:00+00:00",
+   "withheld": false,
+   "run_id": null,
+   "cases": [],
+   "case": null
+  },
+  "bolted": {
+   "units": "mm-MPa",
+   "bolt": {
+    "diameter": 7.0
+   },
+   "rows": [
+    {
+     "bolts": 1,
+     "bolt_load": 4600.0
+    },
+    {
+     "bolts": 1,
+     "bolt_load": 2900.0
+    },
+    {
+     "bolts": 1,
+     "bolt_load": 3500.0
+    }
+   ],
+   "layout": {
+    "pitch": 32.0
+   },
+   "members": {
+    "inner": {
+     "thickness": 3.5,
+     "bearing_strength": 460.0
+    }
+   }
+  },
+  "report": {
+   "kind": "joint",
+   "shear": "single",
+   "names": {
+    "inner": "the plate",
+    "outer": "the other plate"
+   },
+   "units": {
+    "length": "mm",
+    "stress": "MPa",
+    "load": "N/mm",
+    "force": "N"
+   },
+   "strip": {
+    "width": 32.0,
+    "across": [
+     1,
+     1,
+     1
+    ],
+    "whole": false
+   },
+   "failure": {
+    "mode": "bearing",
+    "member": "inner",
+    "row": 1,
+    "words": "bearing in the plate",
+    "load": 842.1875000000001,
+    "strength": 460.0,
+    "force": 26950.000000000004,
+    "stress": 187.7551020408163,
+    "margin": 1.4500000000000002
+   },
+   "checks": [
+    {
+     "mode": "bearing",
+     "member": "inner",
+     "row": 1,
+     "words": "bearing in the plate",
+     "load": 842.1875000000001,
+     "strength": 460.0,
+     "force": 26950.000000000004,
+     "stress": 187.7551020408163,
+     "margin": 1.4500000000000002
+    }
+   ],
+   "not_checked": [
+    "the bolts in shear",
+    "the other plate",
+    "tension across the holes in the plate",
+    "shear-out behind the holes of the plate"
+   ],
+   "asks": [
+    "the bolts' shear strength",
+    "the thickness and strengths of the other plate",
+    "the tension strength of the plate"
+   ],
+   "at": {
+    "load": 343.75,
+    "what": "applied",
+    "force": 11000.0,
+    "strip_force": 11000.0
+   },
+   "rows": [
+    {
+     "row": 1,
+     "bolts": 1,
+     "share": 0.41818181818181815,
+     "bolt_load": 4600.0,
+     "inner": {
+      "load": 343.75,
+      "bearing": 187.7551020408163,
+      "average": 125.71428571428571
+     }
+    },
+    {
+     "row": 2,
+     "bolts": 1,
+     "share": 0.2636363636363636,
+     "bolt_load": 2899.9999999999995,
+     "inner": {
+      "load": 200.0,
+      "bearing": 118.3673469387755,
+      "average": 73.14285714285714
+     }
+    },
+    {
+     "row": 3,
+     "bolts": 1,
+     "share": 0.3181818181818182,
+     "bolt_load": 3500.0,
+     "inner": {
+      "load": 109.37500000000001,
+      "bearing": 142.85714285714286,
+      "average": 40.0
+     }
+    }
+   ],
+   "rules": [
+    {
+     "rule": "spacing_across",
+     "words": "bolt to bolt, across the load",
+     "value": 4.571428571428571,
+     "limit": "at least 4 D",
+     "meets": true,
+     "source": "MIL-HDBK-17-3F, volume 3, 8.3.4.3.4"
+    }
+   ],
+   "assumptions": [
+    "Each row's part of the load is as you state it.",
+    "The first bolt or hole to fail is taken as the end of the joint. Metal plates that yield can pass some load on to the other bolts; that is not counted.",
+    "The net section at each row carries all the load in the plate there at the concentration of a loaded hole, which is on the safe side where most of it passes the bolt by.",
+    "The holes are taken at the bolts' own diameter, as no hole diameter is stated."
+   ],
+   "width": 32.0,
+   "spread": 1.2545454545454544,
+   "shared": "stated",
+   "drawing": null
+  },
+  "missing": [],
+  "question": null,
+  "compared": {},
+  "engine_version": "0.1.0",
+  "run_id": "5d1f2c3a-7777-4888-9999-000000000003"
+ }
+}
