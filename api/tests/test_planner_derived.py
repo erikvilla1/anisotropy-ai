@@ -3,6 +3,7 @@ out and the plan shows the working (ADR-0207). Every statement here is made up f
 
 from __future__ import annotations
 
+import pytest
 from anisotropy_api import planner
 from conftest import needs_test_database
 from test_planner import COUPON, PLATE, a_plan, planning, project, scripted, step  # noqa: F401  (planning is a fixture)
@@ -200,3 +201,23 @@ def test_a_working_may_carry_its_own_name():
                                   "question": None, "unread": []}, say, {**COUPON, "form": {**COUPON["form"], "control": "force", "value": ""}})
     assert checked.ok, checked.reasons
     assert checked.steps[0]["change"]["value"] == "4500"
+
+
+@pytest.mark.parametrize("typed", ["left out", "before", "after"])
+def test_a_pull_given_as_a_mean_stress_sets_its_own_loading_type(typed):
+    """ADR-0144 amendment 40: the force worked out of the stress says the Loading type, in whatever order the two rows come, though the
+    sentence names no force; the whole plan stands on a page with nothing set."""
+    say = "A strip 20 mm wide and 1.04 mm thick is pulled to a mean stress of 90 MPa. Run it."
+    blank = {**COUPON, "form": {**COUPON["form"], "control": "", "value": ""}}
+    value = with_derived("setting", "mean stress of 90 MPa", derived("working", "= 90 MPa * 20 mm * 1.04 mm"), key="value")
+    control = step("setting", "is pulled to a mean stress of 90 MPa", key="control", value="force")
+    steps = {"left out": [value], "before": [control, value], "after": [value, control]}[typed]
+    checked = planner.check_plan({"steps": [*steps, step("run", "Run it")], "question": None, "unread": []}, say, blank)
+    assert checked.ok, checked.reasons
+    changes = [s["change"] for s in checked.steps if s.get("change")]
+    form = planner.setup_tools.change_setup(blank, changes).content["form"]
+    assert (form["control"], form["value"]) == ("force", "1872")
+    lines = [s["line"] for s in checked.steps if s.get("change")]
+    assert ("a force, so the Loading type is force" in lines[0]) == (typed == "left out")
+    wrong = step("setting", "is pulled to a mean stress of 90 MPa", key="control", value="displacement")
+    assert not planner.check_plan({"steps": [wrong, value, step("run", "Run it")], "question": None, "unread": []}, say, blank).ok

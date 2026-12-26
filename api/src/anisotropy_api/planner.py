@@ -1113,7 +1113,8 @@ def _sizes_unstated(planned: list[tuple[int, str, dict[str, Any] | None, str, st
     quote = next((q for index, tool, _, q, _ in planned if tool == "run"), "")
     metric = units.startswith("mm")
     out: list[tuple[str, str, str | None, str]] = []  # the row, its value, the unit, why
-    if not held("length") and not _NEEDS_LENGTH.search(sentence) and held("control") != "displacement":
+    loading = held("control") or ("value" in rows and setup_tools.loading_of(rows["value"][0].get("unit")))
+    if not held("length") and not _NEEDS_LENGTH.search(sentence) and loading != "displacement":
         width, unit = held("width"), rows["width"][0].get("unit") if "width" in rows else None
         if not width and not held("value") and "hole_diameter" not in rows and (metric or units.startswith("in")):
             width, unit = ("25", "mm") if metric else ("1", "in")
@@ -1332,6 +1333,7 @@ def check_plan(raw: dict[str, Any], sentence: str, content: dict[str, Any], case
     working: dict[int, str] = {}  # each derived value's line, by its step
     assumed: dict[int, str] = {}  # where 0 degrees points, said at a plate's first angles when the sentence does not say it
     listed: list[Decimal] | None = None  # each ply's thickness in mm, bottom first, where the layup is a list of plies that gives them
+    typed: tuple[int, str, str] | None = None  # a Loading type the sentence does not name: its step, its choice and why it cannot stand alone
     counted = False  # whether a step has counted its ply angles from the axis the sentence names
     for index, step in enumerate(steps, start=1):
         def refuse(reason: str, index: int = index) -> None:
@@ -1449,7 +1451,9 @@ def check_plan(raw: dict[str, Any], sentence: str, content: dict[str, Any], case
                 out.unread.append({"quote": quote, "reason": NOT_READ})
             continue
         free = _free_value_reason(change, own) if tool in ROW_TOOLS and not value_reasons and not worked else None
-        if value_reasons or free:
+        if free and not value_reasons and change.get("key") == "control":  # it stands where the plan's own Value is of that type: judged after the steps
+            typed = (index, str(change.get("value")).strip(), free)
+        elif value_reasons or free:
             for reason in [*value_reasons, *([free] if free else [])]:
                 refuse(reason)
             continue
@@ -1478,6 +1482,10 @@ def check_plan(raw: dict[str, Any], sentence: str, content: dict[str, Any], case
                                   + " and ".join(f"{'xy'[slide - 1]} with the tilt about {'yx'[slide - 1]}" for slide in sorted(HEIGHT_TILT)
                                                  if HEIGHT_TILT[slide] in tilts))
         planned.append((index, tool, change, quote, None))
+
+    # "pulled to a mean stress of 90 MPa" names no force; the force worked out of it does (ADR-0144 amendment 40)
+    if typed and not any(change and change.get("key") == "value" and setup_tools.loading_of(change.get("unit")) == typed[1] for _, _, change, _, _ in planned):
+        out.reasons.append(f"step {typed[0]}: {typed[2]}")
 
     for index, _, change, _, _ in planned if listed else []:  # the plies' thicknesses go with the layup's order, bottom ply first
         given = numbers_written(str(change.get("value"))) if change and change.get("key") == "ply_thickness" else []
