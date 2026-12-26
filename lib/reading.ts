@@ -23,6 +23,8 @@ export type ReadingPicture = {
 export type ReadingCardData = {
   kind: string; fields: ReadingField[]; picture: ReadingPicture | null; ready: boolean;
   needs: { field: string; words: string }[]; cannot: string[]; left: string[]; answers: string[];
+  /** A strip whose end is moved and whose failure load is asked: a part is followed there, and the plate's page stops at the first ply. */
+  pastFirstPly: boolean;
 };
 export type Reading = { id: string; state: "proposed" | "refused" | "unavailable" | "capped" | "approved"; statement: string; card: ReadingCardData | null; reason: string | null };
 
@@ -57,7 +59,7 @@ export function readReading(payload: unknown): Reading | null {
   const fields = raw ? raw.fields as Record<string, unknown> : {};
   const names = [...FIELD_ORDER.filter((n) => n in fields), ...Object.keys(fields).filter((n) => !(FIELD_ORDER as readonly string[]).includes(n))];
   const card = raw === null ? null : {
-    kind: text(raw.kind), picture: pictureOf(raw.picture), ready: raw.ready === true, cannot: texts(raw.cannot), left: texts(raw.left), answers: texts(raw.answers),
+    kind: text(raw.kind), picture: pictureOf(raw.picture), ready: raw.ready === true, cannot: texts(raw.cannot), left: texts(raw.left), answers: texts(raw.answers), pastFirstPly: raw.past_first_ply === true,
     needs: records(raw.needs).map((n) => ({ field: text(n.field), words: text(n.words) })),
     fields: names.flatMap((name) => {
       const f = fields[name];
@@ -88,6 +90,10 @@ const couponOfATest = (statement: string): boolean => /\bcoupons?\b|\bASTM\b/i.t
 /** What the start box does with a reading: show the card, or go on as before (no model, the day's requests used, or no plate). */
 export const showsCard = (reading: Reading | null): reading is Reading & { card: ReadingCardData } =>
   reading !== null && reading.state === "proposed" && reading.card !== null && reading.card.kind === "plate";
+
+/** Whether what was read is a part's work and not the plate's: it starts as a part, with no card, whatever words the statement used
+ * (ADR-0206 amendment 40). */
+export const startsAsPart = (reading: Reading | null): boolean => showsCard(reading) && reading.card.pastFirstPly;
 
 /** A confirmed reading's plan, approved in the start box, on its way to its project's page. */
 export type Confirmed = { project: string; statement: string; plan: Plan; job: JobStatus | null; blocked: string[] };
