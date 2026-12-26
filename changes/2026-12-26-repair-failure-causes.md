@@ -1,0 +1,3 @@
+Fixed: A round repair in a laminate of mostly 45 degree plies is no longer given up to twice the load it can carry (ADR-0141 amendment 12): nothing pulls the panel across its width, so it narrows as its plies crack, and the patch with it.
+Fixed: The panel without its repair is no longer said to carry 13 to 20 % more than laminate theory gives it (ADR-0141 amendment 12), so the share of it a repair carries is given higher than before.
+Fixed: A repair in a laminate with more plies at an angle than at its opposite is refused in words by the two runs to failure, and its other answers say that they hold it from shearing (ADR-0141 amendment 12). Plies all at 45 degrees read about 70 % too strong.

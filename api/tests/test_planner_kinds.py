@@ -407,6 +407,15 @@ def test_a_pushed_repair_is_asked_back_and_never_followed_to_its_end():
         assert kinds.check_repair_plan(plan(repair_step(tool, ask)), ask, {**pushed, "applied": {"load": 100}}).question is None
 
 
+def test_a_repair_in_a_laminate_that_shears_as_it_is_pulled_is_asked_back_and_never_followed_to_its_end():
+    # both runs keep the laminate from shearing (ADR-0141 amendment 12): the plan asks for another layup or the elastic answer
+    for tool, ask in (("plies", "carry it until it cannot hold the load"), ("bond", "follow the bond until it lets go")):
+        one_way = {**repair_example(), "parent": {**repair_example()["parent"], "layup": [45] * 8}}
+        asked = kinds.check_repair_plan(plan(repair_step(tool, ask)), ask, one_way)
+        assert asked.question is not None and asked.question.endswith(kinds.ANOTHER_LAYUP), asked.reasons
+        assert "a balanced laminate, with as many plies at each angle as at its opposite" in asked.question
+
+
 def test_a_plies_run_on_a_new_laminate_asks_back_for_what_the_run_needs_in_the_engines_words():
     # a laminate described in words has no strengths or fracture energies: the run needs them, so the plan asks for them in the engine's
     # words (as it asks for a Poisson's ratio), never carrying another material's values over

@@ -23,7 +23,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from anisotropy_engine.joint import (AXIS_ENDS, ADHEREND_KEYS, ADHESIVE_KEYS, BONDLINE_KEYS, CHECK_KEYS, DOUBLER, DROPPED_AT, HELD_KEYS, JOINT_CRITERIA, MAX_ADHESIVES, MIDDLES, PLY_KEYS,
+from anisotropy_engine.joint import (AXIS_ENDS, ADHEREND_KEYS, ADHESIVE_KEYS, BONDLINE_KEYS, CHECK_KEYS, DOUBLER, DROPPED_AT, HELD_KEYS, JOINT_CRITERIA, LONG, MAX_ADHESIVES, MIDDLES, PLY_KEYS,
                                       SINGLE, STEP_KEYS, STEP_LAYUPS, TEMPERATURE_KEYS, MissingValues, describe_joint, described_words, joint_missing, stated_path)
 from anisotropy_engine.joint_cases import MAX_CASES, joint_cases
 from anisotropy_engine.joint_compare import MAX_COMPARED, compare_joint, compared_kind, compared_name
@@ -32,11 +32,12 @@ from anisotropy_engine.joint_formula import ALIKE, AT, ENDS, LOADINGS, MIDDLES a
 from anisotropy_engine.joint_formula_steps import stepped_formula
 from anisotropy_engine.units import UNIT_SYSTEMS, UNITS, to_si, units_of
 
-from .planner import CHECK_VALUES, MAX_STEPS, Checked, Planned, _nullable, _question_reason, _quote_reason, answer_line, asked_unplanned, asks_for, decimal_points, left_out, plan_with, quotes_of, settling, shown_numbers
-from .planner_kinds import REFUSALS, REPAIR_UNITS, _count, _no_unit, _number, _opened, _schema, _step, _unit, name_written, repair_digest
+from .planner import CHECK_VALUES, MAX_STEPS, VALUES_FIRST, Checked, Planned, asks_a_value, _nullable, _question_reason, _quote_reason, answer_line, asked_unplanned, asks_for, decimal_points, left_out, plan_with, quotes_of, settling, shown_numbers
+from .planner_kinds import REFUSALS, REPAIR_UNITS, _count, _no_unit, _number, _opened, _schema, _step, _unit, name_written, repair_digest, rows_listed
 from .proposals import _NUMBER as NUMBER, line_load_unit, number_of, unit_named
 from . import specialists, tool_list, typical_values
 from .joint_parts import Parts
+from .worked_values import is_working, plain_value, worked_entry, workings_said
 from .written_layup import dropped_side_written, layup_written
 
 # The planner of api/specialists/planners/joint (ADR-0185 amendment 5): its instructions, and its tools from the one tool list.
@@ -361,13 +362,20 @@ def _design_held(entries: Any, sentence: str) -> tuple[list[dict[str, Any]], lis
         if path not in DESIGN_PATHS:
             reasons.append(f"its value {n} is under {path!r}; a design is held to {', '.join(DESIGN_PATHS)}")
             continue
-        written, unit = str(entry.get("value") or "").strip(), str(entry.get("unit") or "").strip() or None
+        written, unit = plain_value(str(entry.get("value") or "").strip(), str(entry.get("unit") or "").strip() or None)
         kind = DESIGN_PATHS[path]
         if kind is AIMS:
             if unit is not None or written not in AIMS:
                 reasons.append(f"{path} is one of {', '.join(AIMS)}, with no unit, not {written!r}")
             else:
                 out.append({"path": path, "value": written, "unit": None})
+            continue
+        if is_working(written):
+            entry, reason = worked_entry(path, written, unit, kind, sentence)
+            if reason:
+                reasons.append(reason)
+            else:
+                out.append(entry)
             continue
         value, reason = _number(written, sentence, path)
         if reason:
@@ -457,6 +465,8 @@ _UNSTEPPED = re.compile(r"\b(?:without|no|non|not|un|zero)[\s-]*(?:(?:any|the|it
 def _one_of(path: str, entries: list[Any], sentence: str) -> bool:
     """Whether a count of one is the sentence's though it writes no 1, and one row at most is stated: it speaks of no steps, or adhesives, in the plural,
     or of a joint with no steps beside a stepped one (ADR-0238 amendment 3)."""
+    if path.endswith(".plies_per_step"):  # "every ply runs 12 mm further than the one above it"
+        return bool(re.search(r"\b(?:each|every|one|single)\s+(?:\w+\s+)?(?:ply|layer)\b", sentence, re.I))
     table = path.partition(".")[0]
     rows = {str(entry.get("path")).split(".")[1] for entry in entries if isinstance(entry, dict) and str(entry.get("path")).startswith(f"{table}.")}
     said = not re.search(rf"\b{table}\b", sentence, re.I) or table == "steps" and bool(_UNSTEPPED.search(sentence))
@@ -523,6 +533,11 @@ def _own_units(entries: list[dict[str, Any]], whole: bool, sentence: str, held: 
     return [{"path": "units", "value": "US", "unit": None}, *entries]
 
 
+# a bond with no length given and none needed: "a very long overlap", "long enough that more adds nothing", "an infinitely long joint"
+_LONG_BOND = re.compile(r"\b(?:very|infinite(?:ly)?|sufficiently|semi-?infinite(?:ly)?|extremely|really|arbitrarily)[\s-]+long\b|\binfinite\s+(?:overlap|length|lap|bond|joint)|\blong\s+enough\s+(?:that|for|so)\b"
+                        r"|(?<!mm\s)(?<!in\s)(?<!cm\s)(?<!\dm\s)(?<!inch\s)(?<!inches\s)(?<!mm-)(?<!in-)(?<!inch-)(?<!\")(?<!as\s)(?<!how\s)\blong[\s-]+(?:overlap|lap|bond|bondline|joint)\b|\b(?:overlap|lap|bond\w*|joint)\s+is\s+long\b|\bhowever\s+long\b|\bregardless\s+of\s+(?:the\s+)?(?:overlap|length)", re.I)
+
+
 def _stated(entries: Any, sentence: str) -> tuple[list[dict[str, Any]], list[str]]:
     """A description's entries in the engine's form (`describe_joint`'s): every path on offer, every number and count the sentence's
     with its unit as written, every name words of the sentence, a unit system one on offer; or why not."""
@@ -533,12 +548,30 @@ def _stated(entries: Any, sentence: str) -> tuple[list[dict[str, Any]], list[str
         if not isinstance(entry, dict):
             reasons.append(f"its value {n} is not a path and a value")
             continue
-        path, written, unit = entry.get("path"), str(entry.get("value") or "").strip(), str(entry.get("unit") or "").strip() or None
+        path, (written, unit) = entry.get("path"), plain_value(str(entry.get("value") or "").strip(), str(entry.get("unit") or "").strip() or None)
         found = stated_path(path)
         if found is None:
             reasons.append(f"{path!r} is not a path a description states")
             continue
         kind = _kind(found)
+        if kind == "count" and unit is None and written.lstrip("= ") == "1" and _one_of(path, entries, sentence):
+            out.append({"path": path, "value": 1, "unit": None})
+            continue
+        if path in ("steps.1.length", "steps.all.length") and written.lower() == LONG and unit is None:
+            if _LONG_BOND.search(sentence):
+                out.append({"path": "steps.1.length", "value": LONG, "unit": None})
+            else:
+                reasons.append(f"{path} is {LONG} only where the sentence says that the bond is long, or that a longer one changes nothing")
+            continue
+        if is_working(written):
+            entry, reason = worked_entry(path, written, unit, kind, sentence)
+            if not reason and kind == "delta_T" and (turned := _cooling(entry["value"], sentence)):
+                reason = f"{path}: {turned}"
+            if reason:
+                reasons.append(reason)
+            else:
+                out.append(entry)
+            continue
         if kind == "axis":
             if unit is not None or written not in AXIS_ENDS:
                 reasons.append(f"axis.from is one of {', '.join(AXIS_ENDS)}, with no unit, not {written!r}")
@@ -577,11 +610,9 @@ def _stated(entries: Any, sentence: str) -> tuple[list[dict[str, Any]], list[str
             else:
                 out.append({"path": path, "value": written if kind == "units" else _name_only(written), "unit": None})
             continue
-        if kind == "count" and written == "1" and unit is None and _one_of(path, entries, sentence):
-            out.append({"path": path, "value": 1, "unit": None})
-            continue
         if kind == "count":
-            count, reason = _parts(written, sentence) if path == "stations.divisions" else _count(written, sentence, path)
+            listed = rows_listed(path.partition(".")[0], entries) if path in ("steps.count", "adhesives.count") else None
+            count, reason = (listed, None) if listed and written.lstrip("= ") == str(listed) else _parts(written, sentence) if path == "stations.divisions" else _count(written, sentence, path)
             if reason or unit is not None:
                 reasons.append(reason or f"{path} is a count, and takes no unit")
             else:
@@ -623,7 +654,7 @@ def _stated(entries: Any, sentence: str) -> tuple[list[dict[str, Any]], list[str
 
 # a temperature's scale where a sentence writes one: "°F", "deg C", "degrees Fahrenheit", "300 F", "per K", "177C"
 _SCALE = r"(?:(?:°|º|deg(?:rees?)?\b\.?)\s*(?P<a>[cfk]|celsius|fahrenheit|kelvin)\b|(?P<b>celsius|fahrenheit|kelvin)\b|(?<=[\d/])\s*(?P<c>[cfk])\b|(?<=per)\s+(?P<d>[cfk])\b)"
-_COOLED = re.compile(r"\b(?:cool\w*|chill\w*|cold\w*|drop\w*|fall\w*|fell|decreas\w*)\b", re.I)
+_COOLED = re.compile(r"\b(?:cool\w*|chill\w*|cold\w*|drop\w*|fall\w*|fell|decreas\w*|below\s+(?:that|it|this|(?:the\s+|its\s+)?(?:cur|bond)\w*))\b", re.I)
 _HEATED = re.compile(r"\b(?:heat\w*|warm\w*|hot\w*|ris(?:es?|ing)|rose|increas\w*)\b", re.I)
 
 
@@ -741,7 +772,7 @@ def _solid(entries: Any, sentence: str) -> tuple[dict[str, Any], list[str]]:
         if not isinstance(entry, dict):
             reasons.append(f"its value {n} is not a path and a value")
             continue
-        path, written, unit = entry.get("path"), str(entry.get("value") or "").strip(), str(entry.get("unit") or "").strip() or None
+        path, (written, unit) = entry.get("path"), plain_value(str(entry.get("value") or "").strip(), str(entry.get("unit") or "").strip() or None)
         if path not in SOLID_WORDS:
             reasons.append(f"{path!r} is not a value a check states; they are {', '.join(SOLID_WORDS)}")
             continue
@@ -754,6 +785,13 @@ def _solid(entries: Any, sentence: str) -> tuple[dict[str, Any], list[str]]:
                 reasons.append(reason or f"{path} is a count, and takes no unit")
             else:
                 found[path] = count
+            continue
+        if path == "solid.width" and is_working(written):
+            entry, reason = worked_entry(path, written, unit, "length", sentence)
+            if reason:
+                reasons.append(reason)
+            else:
+                found[path] = (entry["value"], entry["unit"])
             continue
         value, reason = _number(written, sentence, path)
         if reason:
@@ -820,7 +858,7 @@ def _compared(args: dict[str, Any], sentence: str) -> tuple[dict[str, Any], list
     if len(written) > MAX_COMPARED:
         reasons.append(f"at most {MAX_COMPARED} values are compared at once")
     asks = args.get("asks") if args.get("asks") in COMPARE_ASKS else COMPARE_ASKS[0]
-    return {"action": "compare", "path": path, "values": [{"value": entry["value"], "unit": entry["unit"]} for entry in values], "between": between, "asks": asks}, reasons
+    return {"action": "compare", "path": path, "values": [{key: entry[key] for key in ("value", "unit", "worked") if key in entry} for entry in values], "between": between, "asks": asks}, reasons
 
 
 SIDE_BY_SIDE = 4  # the most values a comparison is worked at as joints of their own
@@ -1123,6 +1161,8 @@ def check_joint_plan(raw: dict[str, Any], sentence: str, joint: dict[str, Any]) 
             out.question = f"{PLY_ON_THE_PAGE} {out.question}"
         if out.question and not joint and not settling() and CHECK_ASKED.search(out.question):
             out.question, out.reasons = None, [CHECK_ALONE]
+        elif out.question and not settling() and not PLY_ASKED.search(out.question) and asks_a_value(out.question, sentence):
+            out.question, out.reasons = None, [VALUES_FIRST]
         return out
     planned: list[tuple[int, str, Any, str]] = []  # (step, tool, its description or its question, its quote)
     over = False  # whether the description's patch is built up from its tip, and so no doubler
@@ -1254,6 +1294,8 @@ def check_joint_plan(raw: dict[str, Any], sentence: str, joint: dict[str, Any]) 
         if written or not typical:
             entries, wrong = _stated(written, sentence)
             reasons = [*reasons, *wrong]
+        if whole and not any(entry["path"] in ("applied.load", "applied.shear", "applied.force", "applied.shear_force") for entry in entries):
+            entries = [entry for entry in entries if entry["path"] != "applied.width"]  # a width with no load on it turns nothing here
         if len(built := _from_its_tip(entries, sentence)) < len(entries):
             entries, over = built, True
         if not reasons:
@@ -1310,13 +1352,13 @@ def check_joint_plan(raw: dict[str, Any], sentence: str, joint: dict[str, Any]) 
                 out.reasons.append(f"step {index}: {exc}")
                 return out
             stands, made = chosen["table"], {"action": "describe", "stated": chosen["stated"], "whole": whole}
-            kept.append(_step(0, "Setup", "describe", f"{'State the joint' if whole else 'Describe the joint'}: {'; '.join(described_words(stands, chosen['stated']))}" + "".join(f". {note}." for note in published),
+            kept.append(_step(0, "Setup", "describe", f"{'State the joint' if whole else 'Describe the joint'}: {'; '.join(described_words(stands, chosen['stated']))}" + workings_said(stated) + "".join(f". {note}." for note in published),
                               quote=quote, change=made))
             if tool == "describe":
                 continue
         if tool == "design":
             found = {key: value for key, value in (chosen or {}).items() if key not in ("table", "report", "stated")}
-            kept.append(_step(0, "Solver", tool, _design_line(typed[1], typed[2]), quote=quote, question=typed[0], change={"action": "design", "found": found}))
+            kept.append(_step(0, "Solver", tool, _design_line(typed[1], typed[2]) + workings_said([*(entry for option in typed[1] for entry in option["stated"]), *typed[2]]), quote=quote, question=typed[0], change={"action": "design", "found": found}))
             continue
         if tool == "improve":  # worked as the plan is made and kept in its step, as a formula is
             try:
@@ -1343,6 +1385,7 @@ def check_joint_plan(raw: dict[str, Any], sentence: str, joint: dict[str, Any]) 
                     continue
                 out.reasons.append(f"step {index}: {exc}")
                 return out
+            line += workings_said(typed[1]["values"] if tool == "compare" else [entry for case in typed[1]["cases"] for entry in case["stated"]])
             kept.append(_step(0, "Solver", tool, line, quote=quote, question=typed[0], change=typed[1]))
             continue
         if tool == "derive":
@@ -1378,7 +1421,7 @@ def check_joint_plan(raw: dict[str, Any], sentence: str, joint: dict[str, Any]) 
             out.reasons.append(f"step {index}: {exc}")
             return out
         words = "; ".join([*described_words(table, typed["stated"]), *(f"the {name} is given as values to compare, and stands at the first" for name in compared),
-                           *(["the load-out adherend is built up from its tip and takes the whole load over"] if over else [])]) + "".join(f". {note}." for note in published)
+                           *(["the load-out adherend is built up from its tip and takes the whole load over"] if over else [])]) + workings_said(typed["stated"]) + "".join(f". {note}." for note in published)
         kept.append(_step(0, "Setup", tool, f"{'Describe the joint' if not typed['whole'] else 'State the joint anew' if joint else 'State the joint'}: {words}", quote=quote,
                           change=typed))
     for n, step in enumerate(kept, start=1):

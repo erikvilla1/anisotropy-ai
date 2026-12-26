@@ -80,6 +80,10 @@
     "name": "film adhesive",
     "at_load": {
      "load": 250.0,
+     "average": {
+      "shear": 7.8125,
+      "times": 7.018418013438684
+     },
      "peak_shear": {
       "value": 54.83139072998972,
       "step": 1,
