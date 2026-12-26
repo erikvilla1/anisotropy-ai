@@ -5,6 +5,10 @@ The slice and the bond are the bond run's own (`repair_bond`, ADR-0140); what is
 raised from the first softening of anything, bond or ply, until the slice cannot hold it, and what the run gives is the
 largest load it does hold, the smallest it does not, and what had failed at the largest.
 
+A crack in the bond, or between the patch's plies, runs only where its end has several elements to soften over. A thin or brittle
+bond softens over far less than an element that suits the plies, and its crack would stop at that element's edge: there the
+bond's strength is lowered and its energy kept (`running_laws`, amendment 10).
+
 A ply's crack softens over a band of elements one element wide (`ply_damage`), so an element must be short enough along
 the load for its crack to soften in it at all: `longest_element` is that length, and the run shortens its elements to it.
 The load's own direction matters, so a crack whose plane holds it is not followed: in a 0 degree ply the matrix crack, in a
@@ -39,7 +43,7 @@ from anisotropy_engine.repair.repair_file import ply_needs, repair_from_dict
 from anisotropy_engine.repair.solid import ply_compliance, resin_stiffness
 from anisotropy_engine.units import UNIT_SYSTEMS
 
-from .bond_solver import BondError, BondModel
+from .bond_solver import BondError, BondModel, PairLaws, running_strength
 from .hole_study import SETTLED, estimate as grid_estimate, settled as grid_settled
 from .ply_damage import Held, Holder, PlyDamage
 from .repair_bond import PUSHED_REFUSED, BondRunError, RepairBondModel, build_bond_model, check_far_field, gauge_words, unit_system
@@ -53,6 +57,10 @@ REPORT = "repair-plies.json"
 # example repair gave 852 N/mm at four fifths of the bound against 1,186 to 1,206 N/mm on three finer meshes, ADR-0141). At
 # this fraction a crack softens over at least two and a half times the strain at which it begins.
 SHORTEN = 0.4
+# Of the length a bond's crack softens over (`bond_solver.softening_length`), the longest element it runs through at the bond's own
+# strength; in a longer one the strength is lowered until the length fits (ADR-0141 amendment 10). The crack's end was
+# seen to soften over about 0.7 of that length, so it always has three elements or more to soften in.
+RUNNING = 0.2
 RISE = 1.15  # the load is raised by this much at a time while the slice holds it
 WITHIN = 0.005  # of the load: how near the largest load held and the smallest not held are brought
 LEVEL = 1e-9  # of the largest: elements this near it are level with it, and the first of them is the one named
@@ -119,6 +127,8 @@ class RepairPliesModel:
     kind: tuple[str, ...]
     angle_deg: np.ndarray
     ply: np.ndarray
+    # of its own strength, what each pair is given so that a crack runs through its element (`running_laws`); 1 where the element is short enough
+    strength_share: np.ndarray
 
     @property
     def repair(self) -> Repair:
@@ -142,6 +152,38 @@ class RepairPliesModel:
         at = self.place(element)
         scale, label = unit_system(units)["length"]
         return f"{PART_WORDS[at['kind']]}, ply {at['ply']} at {at['angle']:g} degrees, {at['r'] / scale:.3g} {label} from the middle"
+
+
+def pair_lengths(built: RepairBondModel) -> np.ndarray:
+    """The length along the slice of the element each pair lies on, m: the longer of the two where it lies between two of its
+    own stretch."""
+    lines = built.mesh.r_lines_m
+    size, slack = np.diff(lines), 1e-6 * float(np.min(np.diff(lines)))
+    out = np.zeros(len(built.model.weight))
+    for stretch in built.stretches + built.interfaces:
+        r = built.pair_r_m[stretch.pairs]
+        first, last = np.searchsorted(lines, r.min() - slack), np.searchsorted(lines, r.max() - slack) - 1  # the stretch's elements
+        left = np.clip(np.searchsorted(lines, r - slack) - 1, first, last)
+        right = np.clip(np.searchsorted(lines, r + slack) - 1, first, last)
+        out[stretch.pairs] = np.maximum(size[left], size[right])
+    return out
+
+
+def running_laws(built: RepairBondModel) -> tuple[PairLaws, np.ndarray]:
+    """The law of every pair with its two strengths lowered where its element is longer than `RUNNING` of the length the bond
+    softens over, its energies and stiffnesses kept (`running_strength`, ADR-0141 amendment 10), and the smaller of the two
+    strengths' shares of their own. The solids' moduli are the softest of the elements touching the pair: a thin or brittle
+    bond's crack would otherwise stop at the edge of a long element, and the slice be said to hold more than it does."""
+    model, law = built.model, built.model.law
+    moduli = np.array([[1 / np.linalg.inv(solid)[k, k] for k in (2, 4)] for solid in built.solid])[built.mesh.region]
+    at_node = np.full((len(model.nodes), 2), np.inf)
+    np.minimum.at(at_node, model.elements.ravel(), np.repeat(moduli, model.elements.shape[1], axis=0))
+    across_it, along_it = np.minimum(at_node[model.under], at_node[model.over]).T
+    length, one = pair_lengths(built), np.ones(len(model.weight))
+    peel = running_strength(across_it, law.peel_stiffness, law.peel_strength, law.peel_energy, length, RUNNING)
+    shear = running_strength(along_it, law.shear_stiffness, law.shear_strength, law.shear_energy, length, RUNNING)
+    laws = PairLaws(law.peel_stiffness * one, law.shear_stiffness * one, peel, shear, law.peel_energy * one, law.shear_energy * one)
+    return laws, np.minimum(peel / law.peel_strength, shear / law.shear_strength)
 
 
 def _first_of_most(near: np.ndarray) -> int:
@@ -224,12 +266,13 @@ def build_plies_model(repair: Repair, *, element_size_m: float | None = None, fi
                          if unrepaired or repair.patch_shape == "strip" else {}),
                       **({} if not (bend[:, 0].any() or bend[:, 3].any()) else dict(zip(("shear_yield", "shear_hardening", "shear_power", "shear_onset", "shear_rate",
                                                                   "shear_most"), bend.T))))
+    law, share = (old.law, np.zeros(0)) if not len(old.weight) else running_laws(built)
     try:
-        model = BondModel(old.nodes, old.elements, old.stiffness, old.under, old.over, old.weight, old.law, old.fixed, built.end_load,
+        model = BondModel(old.nodes, old.elements, old.stiffness, old.under, old.over, old.weight, law, old.fixed, built.end_load,
                           plies=plies, tied=old.tied, stiffening=old.stiffening, turn=old.turn)
     except BondError as error:
         raise BondRunError(str(error)) from error
-    return RepairPliesModel(built, model, plies, size, tuple(kind), angle, ply)
+    return RepairPliesModel(built, model, plies, size, tuple(kind), angle, ply, share)
 
 
 @dataclass(frozen=True)
@@ -520,7 +563,10 @@ def unsettled(answer: PliesAnswer) -> dict:
     weft) has softened in is than the smallest, a crack run into larger elements being held back by them. And whether a break had
     begun by the largest load held (`break_set`): a break's load comes down to its settled value only as the mesh is refined (the
     more slowly the longer an element is against the length E G / X^2 over which the break spends its energy; `break_band_ratio`
-    is the largest such ratio where a break has begun), so one mesh gives that load and may read it high."""
+    is the largest such ratio where a break has begun), so one mesh gives that load and may read it high. And the smallest share of
+    its own strength given to a pair of a stretch that has begun to soften (`crack_strength_share`, 1 where every element is short
+    enough, `running_laws`): below 1 its crack runs through elements too long for its own strength, and one mesh does not settle
+    the load (amendment 10)."""
     plies, state = answer.built.plies, answer.held
     matrix = state.matrix
     have = plies.beside[:, 1] >= 0
@@ -535,7 +581,10 @@ def unsettled(answer: PliesAnswer) -> dict:
     spends = np.where(weft, plies.weft_tension_energy * plies._e2 / plies.weft_tension**2,
                       plies.fibre_tension_energy * plies._e1 / plies.fibre_tension**2)
     band = np.where(weft, plies.matrix_band, plies.fibre_band) / spends
-    return {"matrix_side_by_side": side, "break_path_ratio": ratio, "break_path_coarser": ratio > COARSER_PATH,
+    bond, share = answer.built.built, answer.built.strength_share
+    begun = [stretch.pairs for stretch in bond.stretches + bond.interfaces if state.bond is not None and (state.bond[stretch.pairs] > 0).any()]
+    lowered = float(share[np.concatenate(begun)].min()) if begun else 1.0
+    return {"crack_strength_share": lowered, "matrix_side_by_side": side, "break_path_ratio": ratio, "break_path_coarser": ratio > COARSER_PATH,
             "break_set": bool(broken.any()), "break_band_ratio": float(band[broken].max()) if broken.any() else 0.0}
 
 
@@ -551,6 +600,8 @@ def unsettled_words(report: dict) -> str:
                      "a crack back and so read the load high.")
     if found.get("break_set"):
         words.append(BREAK_SET_WORDS.format(ratio=found["break_band_ratio"]))
+    if found.get("crack_strength_share", 1.0) < 1:
+        words.append(LONG_FOR_CRACK_WORDS.format(share=found["crack_strength_share"]))
     return " ".join(words)
 
 
@@ -558,6 +609,12 @@ def unsettled_words(report: dict) -> str:
 BREAK_SET_WORDS = ("A break had begun by the largest load held, so that load is what this mesh gives, not a settled value: a break's load "
                    "comes down as the mesh is refined, and it may read high by an amount one mesh cannot say. The break ran through elements "
                    "up to {ratio:.2g} of the length over which it spends its energy.")
+
+
+# the bond's crack in elements longer than it softens over (ADR-0141 amendment 10): what was done, and that one mesh does not settle it
+LONG_FOR_CRACK_WORDS = ("Some elements are too long for a crack in the bond to run through at the bond's own strength, so there its strength was "
+                        "lowered, to {share:.0%} of its own at the least, and its fracture energy kept. The largest load held is what this mesh "
+                        "gives, not a settled value: a finer mesh says how far it moves.")
 
 
 def failed_table(answer: PliesAnswer) -> dict:
@@ -733,7 +790,8 @@ def headline(report: dict) -> str:
     keeps the loads from being settled values (`unsettled_words`)."""
     off, loose = patch_off_words(report), unsettled_words(report)
     line = _headline(report)
-    if (report.get("unsettled") or {}).get("break_set"):  # a break's load is what this mesh gives, never the answer (ADR-0141 am. 6)
+    found = report.get("unsettled") or {}
+    if found.get("break_set") or found.get("crack_strength_share", 1.0) < 1:  # what this mesh gives, never the answer (ADR-0141 am. 6, 10)
         line = line.replace("The slice carries", "This mesh gives", 1)
     line += (f" {off}" if off else "") + (f" {loose}" if loose else "")
     panel = report.get("unrepaired")
