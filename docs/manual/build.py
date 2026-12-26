@@ -44,7 +44,7 @@ ENGINE_MODULES = ("lamina", "rotation", "laminate", "response", "failure", "engi
                   "repair.description", "repair.section", "repair.patch_lap", "repair.solid", "repair.changes", "bolted", "bolted_design", "joint_design",
                   "cases")  # the case runner last: its listing is printed once, in the verification section
 FEA_MODULES = ("mesh", "membrane", "shell", "facet_shell", "kernel", "recovery", "free_edges", "results", "cases", "model", "abaqus_reader", "units", "test_quantities", "fields", "working",
-               "wing_model", "repair_model", "repair_grips", "repair_files", "bond_solver", "repair_bond", "ply_damage", "repair_plies", "large_displacement", "followed_plate",
+               "wing_model", "repair_model", "repair_grips", "repair_files", "bond_solver", "repair_bond", "ply_damage", "repair_panel", "repair_plies", "large_displacement", "followed_plate",
                "part_solve", "part_design", "part_repair", "part_shell", "femodel", "hole_study", "places", "part_hole_study", "part_mesh_study", "part_settle", "part_mesh_quality", "part_pressed", "part_beside", "bend_study", "plate_study",
                "part_solid", "facet_modes", "part_modes", "facet_damage", "part_damage", "facet_softening", "part_rigid", "part_beam", "imported_pull", "continuum_shell", "site_mesh", "damaged_part")
 # Each package with its theory document and the modules a code marker may name.
