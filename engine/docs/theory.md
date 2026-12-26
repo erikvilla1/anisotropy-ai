@@ -1612,13 +1612,13 @@ $`\tau`$ is $`G s / \eta`$ up to the adhesive's shear strength $`\tau_p`$ and ho
 
 **Plies.** The slope ends one ply after another, so the lap has a stretch between any two ends. All the plies at a section stretch and contract together. With $`a = A^{-1}`$ of the whole section and $`r = (a_{11}, a_{12}, a_{16}) / a_{11}`$ its strains for one along the load, a stack's stiffness is $`K = (A_\text{stack}\, r)_1`$, and its plies are checked at the strains $`r\,\varepsilon`$, with $`\varepsilon`$ that adherend's own strain. A ply is so held where it lies, at its feather edge too. Beside a side stated by one modulus, a stack keeps its whole layup's $`r`$.
 
-**What fails first.** The load is raised until the adhesive's largest shear strain reaches the one it fails at (its elastic limit where no plastic strain is stated), the laminate its strength or its first ply's, or the patch its own; the least load is the repair's. The load that brings a ply to its strength along the fibres stands beside a first ply that cracks along them.
+**What fails first**, computed by `scarf_report`. The load is raised until the adhesive's largest shear strain reaches the one it fails at (its elastic limit where no plastic strain is stated), the laminate its strength or its first ply's, or the patch its own; the least load is the repair's. The load that brings a ply to its strength along the fibres stands beside a first ply that cracks along them.
 
 **The length a load needs** is searched up from $`L = N / \tau_p`$, which no bond through the whole thickness can do better than, until the load is carried, and closed in on. Four more lengths are given: by the bond alone, by the bond within its elastic limit, and those from which a first ply, or a ply's fibres, fail before the bond. Where the laminate itself takes less than the load, no length helps and none is given.
 
 **Temperature.** Each side has one free strain, its whole stack's $`(A^{-1} N^T)_1`$ or the one stated. The laminate's is that of the plies removed, so the same plies put back have $`m = 0`$.
 
-<!-- code: scarf_report -->
+<!-- code: TaperLap, scarf_report -->
 
 Checks: `engine/tests/test_scarf.py`, `engine/tests/test_taper_lap.py`. The scarf NASA CR-112238 prints for its Example 4, 3.780 in, is returned as 3.781 in, and its Example 6's stress, 56,700 psi, within 1 %; two like adherends are the closed form; many steps of Section 16's lap come to the scarf.
 
