@@ -77,7 +77,7 @@ export const UPPER = `Treat the load as an upper estimate, not a proven strength
 /** The same of a length: a load read too high makes the length it needs too short. */
 export const LEAST = `Treat this length as the least it needs, not a proven one: ${BROKE_LOWER}`;
 export const HOT_WET = "An adhesive's values from dry tests at room temperature read too high for hot, wet service.";
-const LEFT_WORDS: [RegExp, string][] = [[/^plies that part from each other$/, "plies coming apart"], [/^moisture and heat in service/, "moisture and heat, beyond the values you state"], [/^cover plies$/, "cover plies"]];
+const LEFT_WORDS: [RegExp, string][] = [[/^plies that part from each other$/, "plies coming apart"], [/^the plies' own shear through the thickness/, "the plies' own shear through the thickness, which can move the bond's load a few percent either way"], [/^moisture and heat in service/, "moisture and heat, beyond the values you state"], [/^cover plies$/, "cover plies"]];
 /** What was not checked, of the engine's list: what this scarf's own values leave out, then what the method always does. */
 function leftOut(left: string[], table: ScarfTable): string[] {
   const always = LEFT_WORDS.filter(([is]) => left.some((line) => is.test(line))).map(([, words]) => words);

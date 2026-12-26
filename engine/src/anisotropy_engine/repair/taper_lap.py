@@ -36,6 +36,7 @@ from .step_lap import Adhesive, _positive
 GROWTH = 1.35  # each element at most this much longer than the one before it, away from a stretch's ends
 FIRST = 0.25  # the first element at a stretch's end, over the length the shear stress changes in there
 MOST = 12  # no element is longer than its stretch over this
+ALIKE = 1e-7  # two values this near, as a share, are equal but for rounding, which differs from one processor to another
 BALANCED = 1e-6  # the forces left over in a balanced lap, at most this much of what the bond carries
 _POINTS = np.array([-math.sqrt(0.6), 0.0, math.sqrt(0.6)])
 _WEIGHTS = np.array([5.0, 8.0, 5.0]) / 9.0
@@ -117,6 +118,12 @@ def _chain(diagonal: np.ndarray, beside: np.ndarray, right: np.ndarray) -> np.nd
     return found
 
 
+def first_largest(values: np.ndarray) -> int:
+    """Where the largest value is, counted along the flat array: the first of those equal but for rounding."""
+    most = np.max(values)
+    return int(np.argmax(values >= most - ALIKE * abs(most)))
+
+
 @dataclass(frozen=True)
 class State:
     """The lap under a load (N/m, signed): the nodes' x (m) and the adhesive's shear strain there; and at points between them, x, the
@@ -136,9 +143,10 @@ class State:
 
     @property
     def peak(self) -> tuple[float, float]:
-        """The largest strain in size, signed, and its x."""
-        k = int(np.argmax(np.abs(self.strain)))
-        return float(self.strain[k]), float(self.x[k])
+        """The largest strain in size, signed, and its x: the first of equal ones."""
+        sizes = np.abs(self.strain)
+        k = first_largest(sizes)
+        return math.copysign(float(sizes.max()), float(self.strain[k])), float(self.x[k])
 
 
 class TaperLap:

@@ -32,7 +32,7 @@ test("the load leads as a calculation with what gives out first, and says what w
   assert.match(s.second!, /^That is 88\.9 % of what the skin carries undamaged/);
   assert.ok(s.rest.includes("Checked: the bond in shear, every ply of the skin and every ply of the patch."));
   const not = s.rest.find((l) => l.startsWith("Not checked: "))!;
-  for (const words of ["plies coming apart", "moisture and heat", "cover plies"]) assert.ok(not.includes(words), words);
+  for (const words of ["plies coming apart", "the plies' own shear through the thickness, which can move the bond's load a few percent either way", "moisture and heat", "cover plies"]) assert.ok(not.includes(words), words);
   assert.deepEqual(s.rest.slice(0, 2), [UPPER, HOT_WET]); // right under the load, before anything else
   for (const words of ["upper estimate", "not a proven strength", "both published scarf repair tests", "hot and wet", "plies coming apart"]) assert.ok(UPPER.includes(words), words);
   // one modulus a side: nothing is said of plies
@@ -121,7 +121,7 @@ test("a comparison in compression says so, and a push is written by its size and
 
 test("a comparison says what each value leaves out, once where it is so at every value", () => {
   const compared = structuredClone(COMPARE.compared["2"]), rest = () => scarfCompareView(compared, COMPARE.scarf)!.rest.join("\n");
-  assert.match(rest(), /^Not checked: plies coming apart; moisture and heat, beyond the values you state; cover plies\.$/m);
+  assert.match(rest(), /^Not checked: plies coming apart; the plies' own shear through the thickness, which can move the bond's load a few percent either way; moisture and heat, beyond the values you state; cover plies\.$/m);
   compared.rows![0].assumptions!.push("The patch is 3 mm thick in a cut 2 mm deep, so it is not flush.");
   compared.rows![2].not_checked!.push("the patch's own strength, which is not stated");
   assert.match(rest(), /The patch is not flush with the surface at 10 to 1\./);
