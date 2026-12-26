@@ -242,7 +242,7 @@ def test_a_joint_on_half_gives_its_matrix_and_what_lowers_the_end_bolts():
 
 def test_a_layout_left_open_is_designed_and_becomes_the_joint():
     checked = bp.check_bolted_plan(DESIGN_PLAN, DESIGN_ASK, {})
-    assert not checked.reasons and checked.steps[1]["line"] == ("Lay out the rows, the bolts across and the distances by the design rules; choose from the same laminate, titanium; no longer than 260 mm")
+    assert not checked.reasons and checked.steps[1]["line"] == ("Lay out the rows, the bolts across and the distances by the design rules; choose from the same laminate; or titanium, 1.6, 2 or 2.5 mm thick; no longer than 260 mm")
     found = bp.worked({}, checked.steps)
     design = found["compared"][2]
     assert found["missing"] == [] and design["kind"] == "design" and "table" not in design
@@ -254,6 +254,81 @@ def test_a_layout_left_open_is_designed_and_becomes_the_joint():
     short["steps"][0]["args"]["stated"] = [entry for entry in DESIGN if entry["path"] != "layout.width"]
     asked = bp.worked({}, bp.check_bolted_plan(short, DESIGN_ASK, {}).steps)
     assert asked["report"] is None and asked["missing"] == ["the width of the skin"] and asked["table"]["bolt"]["diameter"] == 6
+
+
+OF_ALL = [said("shear", "double"), said("members.inner.thickness", "9", "mm"), said("members.outer.thickness", "5", "mm"), said("members.all.material", "metal"), said("members.all.modulus", "207", "GPa"),
+          said("rows.count", "three"), said("bolt.diameter", "14", "mm"), said("layout.pitch", "60", "mm"), said("rows.all.spacing", "60", "mm"), said("applied.load", "250", "N/mm")]
+
+
+@pytest.mark.parametrize("words, bolts", [
+    ("A steel plate of 9 mm between two steel straps of 5 mm, 207 GPa all, with three rows of 14 mm steel bolts 60 mm apart both ways, 250 N/mm on it.", True),
+    ("A plate of 9 mm between two straps of 5 mm with three rows of 14 mm bolts 60 mm apart both ways, 250 N/mm on it. All steel, 207 GPa.", True),
+    ("A plate of 9 mm between two straps of 5 mm with three rows of 14 mm bolts 60 mm apart both ways, 250 N/mm on it, 207 GPa throughout.", True),
+    ("A steel plate of 9 mm between two steel straps of 5 mm, 207 GPa all, with three rows of 14 mm titanium bolts 60 mm apart both ways, 250 N/mm on it.", False),
+    ("A steel plate of 9 mm between two steel straps of 5 mm, 207 GPa all, with three rows of 14 mm bolts 60 mm apart both ways, 250 N/mm on it.", False),
+    ("A steel plate of 9 mm between two straps of 5 mm, all three plates 207 GPa, with three rows of 14 mm steel bolts 60 mm apart both ways, 250 N/mm on it.", False),
+    ("A steel plate of 9 mm between two steel straps of 5 mm, 207 GPa for all the plates, with three rows of 14 mm steel bolts 60 mm apart both ways, 250 N/mm on it.", False)])
+def test_a_modulus_said_of_all_of_it_is_the_bolts_too_and_one_of_the_plates_is_not(words, bolts):
+    ask = f"{words} (a) What is the stiffness of a bolt? (b) Write the joint's stiffness matrix."
+    checked = bp.check_bolted_plan(plan(step("describe", words.split(",")[0].split(" with")[0], OF_ALL, True),
+                                        step("answer", "Write the joint's stiffness matrix", question="What is the stiffness of a bolt and the joint's stiffness matrix?", asks="movement")), ask, {})
+    assert not checked.reasons, checked.reasons
+    found = bp.worked({}, checked.steps)
+    assert (found["missing"] == []) is bolts and ("modulus 207.0 GPa" in checked.steps[0]["line"].split("the bolts:")[1]) is bolts
+    assert found["table"]["bolt"].get("modulus") == (207000 if bolts else None)
+    assert checked.unread == []  # the step's own question asks for the bolt's stiffness, so no line says that the plan leaves it out
+
+
+def test_a_question_no_step_asks_is_still_named_as_left_out():
+    ask = "Three rows of 14 mm bolts join a 9 mm plate to two 5 mm straps, 60 mm apart both ways, 250 N/mm, all 207 GPa. What is the weight of a bolt? What load does each bolt carry?"
+    checked = bp.check_bolted_plan(plan(step("describe", "Three rows of 14 mm bolts join a 9 mm plate to two 5 mm straps", OF_ALL, True),
+                                        step("answer", "What load does each bolt carry", question="What load does each bolt carry?", asks="bolts")), ask, {})
+    assert checked.reasons or any("weight" in words["quote"] for words in checked.unread)
+
+
+SKIN = [said("kind", "patch"), said("shear", "single"), said("members.inner.name", "skin"), said("members.inner.material", "metal"), said("members.inner.thickness", "2.2", "mm"), said("layout.width", "180", "mm"),
+        said("patch.hole_diameter", "45", "mm"), said("members.inner.modulus", "73", "GPa"), said("members.inner.tension_strength", "430", "MPa"), said("members.inner.bearing_strength", "790", "MPa"),
+        said("bolt.diameter", "5", "mm"), said("bolt.modulus", "114", "GPa"), said("bolt.shear_strength", "640", "MPa"), said("members.outer.material", "metal")]
+SKIN_ASK = ("Lay out a bolted patch for a skin of aluminium 2.2 mm thick and 180 mm wide with a 45 mm hole, 73 GPa, 430 MPa in tension, 790 MPa in bearing. Use 5 mm titanium bolts, 114 GPa, 640 MPa in shear. "
+            "{} It may be 250 mm long at most. What load does it hold?")
+
+
+def laid_out(words: str, *cases: dict):
+    ask = SKIN_ASK.format(words)
+    return bp.check_bolted_plan(plan(step("describe", "a skin of aluminium 2.2 mm thick and 180 mm wide with a 45 mm hole", SKIN, True),
+                                     step("design", "Lay out a bolted patch", [said("design.longest", "250", "mm")], cases=list(cases)),
+                                     step("answer", "What load does it hold?", question="What load does it hold?", asks="failure")), ask, {})
+
+
+@pytest.mark.parametrize("words", ["The patch is aluminium like the skin, 2, 2.4 or 3 mm thick, on one side.", "The patch is of the same alloy, 2, 2.4 or 3 mm thick, on one side.",
+                                   "A patch on one side of the skin's own material, 2, 2.4 or 3 mm thick."])
+def test_a_patch_like_the_skin_has_the_skins_values_and_the_plan_shows_them_and_the_sizes(words):
+    checked = laid_out(words, {"name": "", "stated": [said("members.outer.thickness", size, "mm") for size in ("2", "2.4", "3")]})
+    assert not checked.reasons, checked.reasons
+    patch = checked.steps[0]["line"].split("the patch: ")[1]
+    assert all(value in patch for value in ("73.0 GPa", "430 MPa", "790 MPa")) and "2, 2.4 or 3 mm thick" in checked.steps[1]["line"]
+    found = bp.worked({}, checked.steps)
+    assert found["missing"] == [] and found["table"]["members"]["outer"]["modulus"] == 73000 and len(found["compared"][2]["options"]) == 3
+
+
+@pytest.mark.parametrize("words", ["The patch is steel, 2, 2.4 or 3 mm thick, on one side.", "The patch is aluminium of the same thickness as the skin or 2, 2.4 or 3 mm, on one side.",
+                                   "The patch is not like the skin, 2, 2.4 or 3 mm thick. The bolts are of the same material."])
+def test_a_patch_not_said_to_be_like_the_skin_is_asked_about(words):
+    checked = laid_out(words, {"name": "", "stated": [said("members.outer.thickness", size, "mm") for size in ("2", "2.4", "3")]})
+    assert not checked.reasons, checked.reasons
+    assert bp.worked({}, checked.steps)["missing"] and "GPa" not in checked.steps[0]["line"].split("the patch: ")[1]
+
+
+def test_of_two_materials_on_offer_only_the_one_like_the_skin_takes_its_values():
+    words = "The patch is either aluminium like the skin, 2.4 mm, or titanium, 116 GPa, 900 MPa in tension and 1350 MPa in bearing, 1.6 mm."
+    titanium = [said("members.outer.thickness", "1.6", "mm"), said("members.outer.modulus", "116", "GPa"), said("members.outer.tension_strength", "900", "MPa"), said("members.outer.bearing_strength", "1350", "MPa")]
+    checked = laid_out(words, {"name": "aluminium like the skin", "stated": [said("members.outer.material", "metal"), said("members.outer.thickness", "2.4", "mm")]}, {"name": "titanium", "stated": titanium})
+    assert not checked.reasons, checked.reasons
+    found = bp.worked({}, checked.steps)
+    assert found["missing"] == [] and {option["name"] for option in found["compared"][2]["options"]} == {"aluminium like the skin", "titanium"}
+    # where the other one leaves out a strength, it is asked for and never taken from the skin
+    short = laid_out(words, {"name": "aluminium like the skin", "stated": [said("members.outer.thickness", "2.4", "mm")]}, {"name": "titanium", "stated": titanium[:2]})
+    assert "strength of the patch" in " ".join(bp.worked({}, short.steps)["missing"])
 
 
 @pytest.mark.parametrize("change, word", [

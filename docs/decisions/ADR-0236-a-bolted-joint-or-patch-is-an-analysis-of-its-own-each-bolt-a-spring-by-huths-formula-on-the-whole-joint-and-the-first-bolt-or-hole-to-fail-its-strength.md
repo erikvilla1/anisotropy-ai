@@ -1,6 +1,6 @@
 # ADR-0236: A bolted joint or patch is an analysis of its own: each bolt a spring by Huth's formula on the whole joint, and the first bolt or hole to fail its strength
 
-- Status: Proposed; a joint's stiffness matrix, its loads on half of it, what would make it stronger and a layout designed by the rules since amendment 1
+- Status: Proposed; a joint's stiffness matrix, its loads on half of it, what would make it stronger and a layout designed by the rules since amendment 1; a value said of all of it, or of the patch by the skin, is taken as said since amendment 2
 - Date: 2026-12-24
 - Decided by: Founder, 2026-12-24 ("yes to all", on the brief that asks for one row of bolts, several rows, a bolted patch with design-rule checks, and all of it in the chat). The table, the formulas and what is left out are the drafter's; that the whole-joint loads lead and the half-joint method stands second is the project coordinator's word of the same day, easily changed | Drafted by: Claude Code
 - Related: [ADR-0001](ADR-0001-deterministic-engine.md), [ADR-0003](ADR-0003-reject-invalid-input.md), [ADR-0184](ADR-0184-a-bonded-joint-is-an-analysis-of-its-own-worked-by-hand-on-the-stepped-laps-shear-lag-model-two-adherends-of-any-material-steps-of-their-own-and-each-adhesive-answered.md), [ADR-0130](ADR-0130-a-bonded-repairs-hand-calculation-is-the-stepped-lap-as-a-shear-lag-model-in-the-engine-the-patchs-force-at-every-step-boundary-the-adhesives-elastic-limit-and-the-long-overlap-strength-of-a-yielding-adhesive.md), `engine/src/anisotropy_engine/bolted.py`, `engine/tests/test_bolted.py`, `engine/docs/theory.md` Section 19
@@ -87,3 +87,18 @@ The stress concentration at a loaded hole, where none is stated:
 - **The layout chosen is the joint of the conversation**, so every later question is of it.
 
 **Evidence.** `engine/tests/test_bolted.py`, `engine/tests/test_bolted_design.py`, `api/tests/test_bolted_planner.py` and `tests/bolted.test.ts`, with values made up for them. The matrix's bolt loads are the springs'. The plans the real model had written stand under these rules, and hold every part asked for. Three questions of our own were added to the bank. The real model has not been asked them yet.
+
+## Amendment 2, 2026-12-25 (a value said of all of it, and a patch said to be like the skin)
+
+**Context.** The real model was asked the questions of amendment 1. Nine of eleven came out right. Two plans looked right, and once approved the page asked for what the sentence had given: the bolts' modulus after "205 GPa all", and the patch's strengths after "the patch is aluminium like the skin". The first also said that it left out a question its own step asks.
+
+**Options.** (1) More words in the planner's instructions: rejected, they are paid for with every request, and the model had read the sentences rightly. (2) The server states what the sentence says of one part by another, and shows it in the step before the approval (chosen).
+
+**Decision.**
+
+- **A modulus said of all of it** ("205 GPa all", "all steel, 205 GPa", "207 GPa throughout") is the bolts' too. It is not where the sentence says it of the plates, names another material, or names the plates' material and not the bolts'. The bolts' modulus is then asked for as before.
+- **A patch or an outer plate said to be like the skin**, of the same alloy or of the skin's own material, has the skin's modulus and strengths where none of its own is stated. Of several materials on offer only the one with no value of its own takes them. "Of the same thickness", "not like the skin", and the same said of the bolts do not count.
+- **The design's step** names the thicknesses and the bolts it chooses from.
+- **A question that a step's own question asks** is not named as left out.
+
+**Evidence.** `api/tests/test_bolted_planner.py` carries each plan out to its answer, with values made up for it. The two plans the real model wrote now give their answers with nothing asked for. The plans it had written before stand as they did.
