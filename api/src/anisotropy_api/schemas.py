@@ -1132,7 +1132,7 @@ class UnreadPart(Contract):
     """Words of the message the model proposed nothing for, and why, by name (ADR-0088 amendment 1). The words are the engineer's own."""
 
     quote: str
-    reason: Literal["not_offered", "no_value", "refers_back", "not_read", "past_job", "not_planned", "check_values"]
+    reason: Literal["not_offered", "no_value", "refers_back", "not_read", "past_job", "not_planned", "check_values", "not_used"]
 
 
 class ProposalResponse(Contract):

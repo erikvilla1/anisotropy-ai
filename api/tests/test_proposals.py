@@ -199,7 +199,8 @@ def test_a_load_per_unit_of_width_said_in_words_is_read_as_one():
     """Amendment 11: a load per unit of width said in words ("for each millimetre of width", "every inch") is the same line load as
     "N/mm": the unit the model copies as written is read by what it means, and a unit that is no length after the words is no line load."""
     for unit, line in [("N for each millimetre of its width", ("N", "mm")), ("N every mm", ("N", "mm")), ("lbf for every inch", ("lbf", "in")),
-                       ("N a mm of width", ("N", "mm")), ("kN for each metre", ("kN", "m"))]:
+                       ("N a mm of width", ("N", "mm")), ("kN for each metre", ("kN", "m")), ("lbf each in of width", ("lbf", "in")), ("lbf each in.", ("lbf", "in")),
+                       ("lbf for each in acting down", ("lbf", "in"))]:
         assert line_load_unit(unit) == line, unit
     for unit in ("N each side", "N and 2 mm", "N an hour", "N, 2 mm", "N for every test", "kN each in the first row", "kN each in two rows"):
         assert line_load_unit(unit) is None, unit
