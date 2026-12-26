@@ -475,15 +475,16 @@ def core_withheld(check: dict, wing: dict | None = None) -> dict:
 
 def panels_withheld(check: dict, wing: dict | None = None) -> dict:
     """A stored finite element check's report without the panels' buckling that read too high. One made before ADR-0117 amendment 5 (it has
-    no PANELS_WORKED) took a bay's mean load, and on a bay of many widths a series too short for its waves, so where a skin panel is
-    longer than it is wide the rows are taken out and LONG_PANELS_WITHHELD said. `wing` is the description the check was made from; where
+    no PANELS_WORKED) took a bay's mean load, and on a bay of many widths a series too short for its waves, so where a skin panel or a
+    web is longer than it is wide the rows are taken out and LONG_PANELS_WITHHELD said. `wing` is the description the check was made from; where
     it is not known or cannot be read, the panels' lengths are not known either, and the rows go."""
     if check.get(PANELS_WORKED) or not check.get("buckling"):
         return check
     try:
         described = wing_from_dict(wing)[0]
         lengths = described.geometry.rib_bays_m or (described.geometry.half_span_m,)
-        if max(lengths) <= min(box_section(described).skin_panel_widths_m) * (1 + 1e-9):
+        section = box_section(described)
+        if max(lengths) <= min(*section.skin_panel_widths_m, *section.spar_heights_m) * (1 + 1e-9):
             return check
     except (AttributeError, KeyError, TypeError, ValueError):
         pass

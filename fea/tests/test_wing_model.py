@@ -7,11 +7,13 @@ Tests that build the shape skip with a reason when Gmsh is missing, and those th
 import dataclasses
 import math
 import tomllib
+import types
 from pathlib import Path
 
 import numpy as np
 import pytest
 
+from anisotropy_engine.buckling import orthotropic_mode_stiffness
 from anisotropy_engine.laminate import abd_matrices
 from anisotropy_engine.wing import analyze_wing, wing_from_dict
 from anisotropy_engine.wing.flutter import TypicalSection, flutter_speed
@@ -21,7 +23,7 @@ from anisotropy_fea.calculix import find_ccx
 from anisotropy_fea.mesher import gmsh_available
 from anisotropy_fea.wing_model import (
     MAX_LAYERS, PATTERNS, SKINS, WEBS, WingModelError, bays, build_wing_model, buckling_cases, case_factors, check_describable, element_loads,
-    elset_name, fe_cases, fe_section, layers, panel_buckling, panel_factor, read_modes, run_modes, run_wing_model, schrenk_lift, serendipity,
+    elset_name, fe_cases, fe_section, layers, panel_buckling, panel_factor, panel_readings, read_modes, run_modes, run_wing_model, schrenk_lift, serendipity,
     stretches, strip_pressure, typical_section, web_elements,
 )
 from anisotropy_fea.wing_shape import mid_surface_section, reference_depth
@@ -296,21 +298,32 @@ def test_a_pressed_panel_of_any_length_buckles_as_the_hand_calculation_says(half
         assert 0.88 < panel_factor(skin, widths * width, width, [-1, 0, 0]) / hand < 1.01, widths
 
 
-def test_the_load_of_a_bay_is_read_where_the_buckle_stands():
-    """A pressed orthotropic plate whose load falls along it as a lift's bending moment does, by its exact series: the load at the
-    largest stretch's mean is within a fifth below it and never 3 % above, where the bay's own mean read up to twice too high."""
-    D11, D22, D3 = 4.0, 1.0, 2.0
-    for span in (6.0, 11.0, 22.0):
+@pytest.mark.parametrize("core", [None, 2.0, 1.0, 0.5, 0.2])  # the core's shear stiffness over the load the panel buckles at without one
+@pytest.mark.parametrize("D", [(1, 1, 0.3, 0.35), (10, 1, 0.4, 0.5), (1, 10, 0.4, 0.5), (1, 1, 0.75, 0.8)])  # D11, D22, D12, D66
+def test_the_load_of_a_bay_is_read_where_the_buckle_stands(D, core):
+    """A pressed plate whose load falls along it as a lift's bending moment does, by its exact series, on spans of 3 to 22 widths with
+    and without ribs, stiff in shear or on a soft core, whose buckle is short and stands at the root. On elements of 0.03 widths the
+    reading is never 4 % above the exact load; the mean over a panel's width read up to 1.39 times it on a soft core."""
+    D11, D22, D12, D66 = D
+    D = np.array([[D11, D12, 0], [D12, D22, 0], [0, 0, D66]], dtype=float)
+    shear = None if core is None else core * 2 * math.pi**2 * (math.sqrt(D11 * D22) + D12 + 2 * D66)
+    laminate = types.SimpleNamespace(D=D, core_shear=shear)
+    for span in (3.0, 6.0, 11.0, 22.0):
         load = lambda x: (1 - x / span) ** 2  # noqa: E731, B023
-        for bay in (1.0, 1.5, 2.0, 2.78, 4.0, 4.9, span):
-            m = np.arange(1, 60) * math.pi / bay
-            x = (np.arange(1200) + 0.5) * bay / 1200
+        for bay in (1.5, 2.78, span):
+            count = min(int(24 * bay) + 20, 400)
+            m = np.arange(1, count + 1) * math.pi / bay
+            x = (np.arange(6 * count) + 0.5) * bay / (6 * count)
             slope = np.cos(np.outer(m, x)) * m[:, None]
-            root = 1 / np.sqrt(bay / 2 * (D11 * m**4 + 2 * D3 * m**2 * math.pi**2 + D22 * math.pi**4))
-            exact = 1 / np.linalg.eigvalsh((slope * load(x)) @ slope.T * bay / 1200 * root[:, None] * root)[-1]
-            uniform = min((D11 * a**4 + 2 * D3 * a**2 * math.pi**2 + D22 * math.pi**4) / a**2 for a in m)
-            read = uniform / max(load(x[inside]).mean() for inside, _ in stretches(x, bay, 1.0, bay / 2))
-            assert 0.8 < read / exact < 1.03, (span, bay)
+            root = 1 / np.sqrt(bay / 2 * orthotropic_mode_stiffness(D, m, math.pi, shear))
+            exact = 1 / np.linalg.eigvalsh((slope * load(x)) @ slope.T * bay / x.size * root[:, None] * root)[-1]
+            rows = (np.arange(round(bay / 0.03)) + 0.5) * bay / round(bay / 0.03)
+            read = min(panel_factor(laminate, bay, 1.0, [-load(rows[inside]).mean(), 0, 0], half_wave)
+                       for inside, middle, half_wave in panel_readings(rows, bay, 1.0, bay / 2, 0.03) if middle < 1.0)  # the root's are the largest
+            assert 0.75 < read / exact < 1.04, (span, bay, read / exact)
+
+
+def test_a_bay_is_cut_into_stretches_and_no_place_is_lost():
     places = [(len(inside), middle) for inside, middle in stretches(np.array([0.1, 0.9, 1.1, 2.4]), 2.5, 1.0, 1.25)]
     assert places == [(1, pytest.approx(2.5 / 6)), (2, pytest.approx(1.25)), (1, pytest.approx(12.5 / 6))]
 
@@ -329,6 +342,24 @@ def test_a_wing_without_ribs_buckles_near_its_root_where_the_hand_calculation_sa
     for b in found:
         skin = next(check for check in hand[b.case.number].checks if check.name == "skin buckling")
         assert b.factor == pytest.approx(skin.strength_ratio, rel=0.06) and b.station_m < 0.1  # 3.3 % above at the root's first stretch
+
+
+@needs_gmsh
+@needs_ccx
+def test_a_short_wing_on_a_soft_core_buckles_no_higher_than_its_core_crimps_at_the_root(tmp_path):
+    """Its buckle is a few centimetres long and stands at the root: under the mean load of a panel's width the check read it 1.1 times
+    higher than the panel solved on its own, and that it would reach ultimate load."""
+    data = tomllib.loads(EXAMPLE.read_text(encoding="utf-8"))
+    del data["geometry"]["rib_spacing"], data["rib"]
+    data["geometry"]["half_span"] = 1.1
+    data["envelope"]["aileron"] |= {"span_start": 0.6, "span_end": 1.0}
+    data["skin"] |= {"core_shear_modulus": 56.0, "core_modulus": 160.0}
+    wing, envelope = wing_from_dict(data)
+    model = build_wing_model(wing, envelope, 0.04, skins="box")
+    results = run_wing_model(model, tmp_path)
+    found = panel_buckling(model, results, buckling_cases(model))[0]
+    assert found.part == "Upper skin" and found.station_m < 0.04 and found.margin_ultimate < 0
+    assert found.factor * -found.loads[0] <= member_laminate(wing.skin).core_shear and found.factor == pytest.approx(1.42, rel=0.03)
 
 
 @needs_gmsh

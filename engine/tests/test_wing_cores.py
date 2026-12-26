@@ -102,7 +102,7 @@ def test_a_stored_check_loses_the_buckling_of_a_panel_longer_than_it_is_wide():
         del data["geometry"]["rib_spacing"], data["rib"]
 
     def close(data):
-        data["geometry"]["rib_spacing"] = 0.125
+        data["geometry"]["rib_spacing"] = 0.025
     for wing in (changed(none), changed(lambda data: None), None, {"skin": {}}):  # no ribs, ribs 2.8 widths apart, not known, not read
         read = panels_withheld(old, wing)
         assert read["buckling"] == [] and read["not_checked"] == ["A sentence.", LONG_PANELS_WITHHELD]

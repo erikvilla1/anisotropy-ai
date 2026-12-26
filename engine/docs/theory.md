@@ -569,7 +569,7 @@ w = \mathrm{Re}\Big[e^{i\alpha x}\sum_{n} W_n \sin\frac{n\pi y}{b}\Big], \qquad
 \mathbf{K}(\alpha)\,\mathbf{W} = \lambda\,\mathbf{G}(\alpha)\,\mathbf{W}, \qquad \lambda = \min_{\alpha} \lambda(\alpha)
 ```
 
-with $`W_n`$ complex and the integrals above taken across the plate, $`D_{16}`$, $`D_{26}`$, $`N_{xy}`$ and a core's shear (below) with them. The lowest is taken over $`\alpha = 0`$ and 241 half-waves from 0.02 to 20 widths. For an isotropic plate it gives $`k = 4.00`$ pressed and 5.34 sheared, and under both the known curve $`R_c + R_s^2 = 1`$ within 0.2 % (Timoshenko and Gere, *Theory of Elastic Stability*, 2nd ed., 1961, Chapter 9). A plate of a finite length on four simple supports buckles at or above it.
+with $`W_n`$ complex and the integrals above taken across the plate, $`D_{16}`$, $`D_{26}`$, $`N_{xy}`$ and a core's shear (below) with them. The lowest is taken over $`\alpha = 0`$ and 241 half-waves from 0.02 to 20 widths. For an isotropic plate it gives $`k = 4.00`$ pressed and 5.34 sheared, and under both the known curve $`R_c + R_s^2 = 1`$ within 0.2 % (Timoshenko and Gere, *Theory of Elastic Stability*, 2nd ed., 1961, Chapter 9). The lowest may also be taken over the half-waves no longer than a given length, for a buckle that has no more room. A plate of a finite length on four simple supports buckles at or above it. Like the double sine series it leaves out a rotation that is the same all across the plate, and reads up to 14 % high on a soft core whose faces' plies all lean one way.
 
 <!-- code: strip_buckling -->
 

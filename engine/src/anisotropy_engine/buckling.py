@@ -269,20 +269,30 @@ def _strip_stiffness(D: tuple[float, ...], b: float, terms: int, shear: float | 
     return tuple(Linv @ load @ adjoint(Linv) for load in (a**2 * SS, bi * bj * CC, odd))
 
 
-def strip_buckling(D, b: float, loads, terms: int, shear_stiffness_N_per_m: float | None = None) -> BucklingResult:
+def strip_buckling(D, b: float, loads, terms: int, shear_stiffness_N_per_m: float | None = None,
+                   longest_half_wave_m: float | None = None) -> BucklingResult:
     """Buckling of a plate so long along x that its short edges do not matter, its long edges y = 0 and y = b simply supported.
 
-    w = Re[exp(i alpha x) sum W_n sin(n pi y/b)], n = 1..terms, W complex: the exact shape along x of an endless plate, D16, D26 and
+    w = Re[exp(i alpha x) sum W_n sin(n pi y/b)], n = 1..terms, W complex: the shape along x of an endless plate, D16, D26 and
     shear with it, so no number of waves along the plate has to be guessed as `ritz_buckling`'s sines must. For each wave number
     alpha, K(alpha) W = lambda G(alpha) W with K = V^H K_b V, K_b the bending stiffness over the rotations X_n and Y_n, V = (i alpha, n pi / b)
     their slopes, and with a transverse shear stiffness S, K = V^H K_b (I + 2 K_b / (S b))^-1 V. The lowest factor over the wave
-    numbers governs, the endless wave (alpha = 0) included. A plate of a finite length on four simple supports buckles at or above it."""
+    numbers governs, the endless wave (alpha = 0) included, or over those whose half-wave is no longer than `longest_half_wave_m`, for a
+    buckle that has no more room than that. A plate of a finite length on four simple supports buckles at or above it. Like
+    `ritz_buckling` it reads high, up to 14 %, on a soft core whose faces' plies all lean one way: the sines across the plate leave out
+    a rotation that is the same all across it."""
     D, _, b, loads = _check_plate(D, 1.0, b, loads)
     shear = _check_shear(shear_stiffness_N_per_m)
     if not isinstance(terms, int) or isinstance(terms, bool) or terms < 1:
         raise ValueError("terms must be a positive integer (terms across the plate)")
     Nx, Ny, Nxy = loads
-    along, across, sheared = _strip_stiffness(tuple(D.ravel().tolist()), b, terms, shear)
+    per_load = _strip_stiffness(tuple(D.ravel().tolist()), b, terms, shear)
+    if longest_half_wave_m is not None:
+        if not longest_half_wave_m > 0:
+            raise ValueError("The longest half-wave must be a positive length")
+        waves = max(1, int(np.count_nonzero(STRIP_HALF_WAVES * b <= longest_half_wave_m * (1 + 1e-9))))
+        per_load = tuple(load[1:1 + waves] for load in per_load)  # shortest first, after the endless one
+    along, across, sheared = per_load
     mu = np.linalg.eigvalsh(-(Nx * along + Ny * across + Nxy * sheared))
     most = float(mu.max())
     if most <= 1e-12 * float(np.abs(mu).max()):

@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 
 from anisotropy_engine.buckling import (
-    crimping_factor, is_specially_orthotropic, navier_buckling, plate_bending_stiffness, plate_buckling, ritz_buckling, strip_buckling,
+    crimping_factor, is_specially_orthotropic, navier_buckling, orthotropic_mode_stiffness, plate_bending_stiffness, plate_buckling, ritz_buckling, strip_buckling,
 )
 from anisotropy_engine.lamina import Lamina
 from anisotropy_engine.laminate import Ply, abd_matrices
@@ -218,6 +218,11 @@ def test_a_long_plate_meets_the_known_loads():
     for D in (SPANWISE, CHORDWISE):  # Whitney Eq. 5.80
         closed = 2 * math.pi**2 * (math.sqrt(D[0, 0] * D[1, 1]) + D[0, 1] + 2 * D[2, 2]) / 0.2**2
         assert strip_buckling(D, 0.2, [-1, 0, 0], 12).load_factor == pytest.approx(closed, rel=1e-3)
+        for room in (0.5, 1.0):  # no wave longer than its room: the closed form at that half-wave, above the lowest where that one is longer
+            alpha = np.array([math.pi / (room * 0.2)])
+            held = float((orthotropic_mode_stiffness(D, alpha, math.pi / 0.2, None) / alpha**2)[0])
+            found = strip_buckling(D, 0.2, [-1, 0, 0], 12, None, room * 0.2).load_factor
+            assert found == pytest.approx(max(closed, held) if room < (D[0, 0] / D[1, 1]) ** 0.25 else closed, rel=0.05)
     with pytest.raises(ValueError, match="no buckling"):
         strip_buckling(ISOTROPIC, 1.0, [1, 0, 0], 12)
 
