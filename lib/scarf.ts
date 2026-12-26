@@ -72,7 +72,11 @@ function reachWords(table: ScarfTable, first: "bond" | ScarfSide, at: Place, als
   return `${mode === "transverse tension" ? `${ply} cracks between its fibres` : mode === "longitudinal tension" ? `the fibres of ${ply} break` : /(?:tension|compression|shear)$/.test(mode) ? `${ply} reaches its strength in ${mode.split(" ").at(-1)}${along}` : `${ply} reaches its strength`} in ${where}`;
 }
 
-export const UPPER = "Treat it as an upper estimate, not a proven strength: in a published test a thin scarf repair broke at a lower load than this method gives, its patch plies coming apart.";
+const BROKE_LOWER = "both published scarf repair tests compared, which were hot and wet, broke below what this method gives, in the bond or by plies coming apart.";
+export const UPPER = `Treat the load as an upper estimate, not a proven strength: ${BROKE_LOWER}`;
+/** The same of a length: a load read too high makes the length it needs too short. */
+export const LEAST = `Treat this length as the least it needs, not a proven one: ${BROKE_LOWER}`;
+export const HOT_WET = "An adhesive's values from dry tests at room temperature read too high for hot, wet service.";
 const LEFT_WORDS: [RegExp, string][] = [[/^plies that part from each other$/, "plies coming apart"], [/^moisture and heat in service/, "moisture and heat, beyond the values you state"], [/^cover plies$/, "cover plies"]];
 /** What was not checked, of the engine's list: what this scarf's own values leave out, then what the method always does. */
 function leftOut(left: string[], table: ScarfTable): string[] {
@@ -84,7 +88,7 @@ function leftOut(left: string[], table: ScarfTable): string[] {
 export function cautions(report: ScarfReport, table: ScarfTable): string[] {
   const own = (["laminate", "patch"] as const).filter((side) => report.adherends[side]);
   const checked = report.strength ? [report.bond?.failure === null ? "the bond up to its elastic limit" : "the bond in shear", ...own.map((side) => (report.adherends[side]!.plied ? `every ply of ${sideName(table, side)}` : `the strength of ${sideName(table, side)}`))] : [];
-  return [...(checked.length ? [`Checked: ${listed(checked)}.`] : []), `Not checked: ${leftOut(report.not_checked, table).join("; ")}.`, ...(report.strength ? [UPPER] : [])];
+  return [...(checked.length ? [`Checked: ${listed(checked)}.`] : []), `Not checked: ${leftOut(report.not_checked, table).join("; ")}.`];
 }
 
 /** Where along the scarf, from the patch's thin edge on the top face. */
@@ -170,13 +174,22 @@ function pliesSaid(report: ScarfReport, table: ScarfTable): ScarfSaid {
     rest: [...reached.slice(1).map((r) => `In ${sideName(table, r.side)}: ${reachWords(table, r.side, r)} at ${shown(r.load)} ${unit.load}. ${at(r)}`), ...under, ...fibreLines(report, table), ...cautions(report, table)] };
 }
 
+/** How far to trust the number, right under it and before anything else, wherever a load is worked: as a length where a length is what leads. */
+function trust(report: ScarfReport, asks: ScarfAsks = "outside"): string[] {
+  const { lengths: { whole }, load, shape } = report, length = load !== null && !!whole && !whole.any && (asks === "length" || shape.found && (asks === "strength" || asks === "whole"));
+  return report.strength ? [length ? LEAST : UPPER, HOT_WET] : [];
+}
 /** The words of an answer: what was asked, first and large. */
 export function scarfSaid(asks: ScarfAsks, report: ScarfReport, table: ScarfTable): ScarfSaid {
+  const said = saidOf(asks, report, table);
+  return asks === "outside" ? said : { ...said, rest: [...trust(report, asks), ...said.rest] };
+}
+function saidOf(asks: ScarfAsks, report: ScarfReport, table: ScarfTable): ScarfSaid {
   switch (asks) {
     case "length": return lengthSaid(report, table);
     case "bond": return bondSaid(report, table);
     case "plies": return pliesSaid(report, table);
-    case "outside": return { lead: "What this assumes and leaves out", second: null, rest: [...report.assumptions, ...report.not_checked.map((line) => `Not checked: ${line}.`), "A scarf cut steeper in places than its average is not covered.", ...(report.strength ? [UPPER] : [])] };
+    case "outside": return { lead: "What this assumes and leaves out", second: null, rest: [...trust(report), ...report.assumptions, ...report.not_checked.map((line) => `Not checked: ${line}.`), "A scarf cut steeper in places than its average is not covered."] };
     case "strength": case "whole": return report.strength || !report.along ? strengthSaid(report, table) : bondSaid(report, table);
   }
 }
@@ -261,7 +274,7 @@ export function scarfCompareView(compared: ScarfCompared, table: ScarfTable, rep
   const table_ = (own: ScarfComparedRow | null): CompareView["table"] => ({ caption: `The scarf at each ${name}`, head: [cap(name), `Length (${unit.length})`, ...(compared.path === "scarf.slope" ? [] : ["Slope"]), `Carries (${unit.load})`, "First to give out"],
     rows: (compared.rows ?? []).map((r) => ({ own: r === own, cells: r.refused ? [String(r.value), r.refused, ...(compared.path === "scarf.slope" ? [] : [""]), "", ""]
       : [compared.path === "scarf.slope" ? at(r).replace(/ /g, "\u00a0") : at(r), r.length ? shown(r.length) : "–", ...(compared.path === "scarf.slope" ? [] : [r.slope ? slopeWords(r.slope) : "–"]), r.strength ? shown(r.strength.load) : "–", r.strength ? cap(reachWords(table, r.strength.first, r.strength, r.strength.also)) : "–"] })) });
-  const rest = [...(!report && (loads || lengths) ? ["Checked: the bond in shear, and every strength stated."] : []), ...comparedCautions(rows, at, report, table), ...(loads || lengths ? [UPPER] : [])];
+  const rest = [...(loads || lengths ? [lengths ? LEAST : UPPER, HOT_WET] : []), ...(!report && (loads || lengths) ? ["Checked: the bond in shear, and every strength stated."] : []), ...comparedCautions(rows, at, report, table)];
   if (!lengths && !loads) return { lead: `The scarf at ${listed(rows.map(at))}`, second: "No load it carries can be worked without the adhesive's shear strength.", rest, method: scarfMethod(report, way), graph: null, table: table_(null) };
   const is = (r: ScarfComparedRow) => (lengths ? r.needed!.length : r.strength!.load), isUnit = lengths ? unit.length : unit.load;
   const best = rows.reduce((b, r) => ((lengths ? is(r) < is(b) : is(r) > is(b)) ? r : b)), least = rows.reduce((b, r) => ((lengths ? is(r) > is(b) : is(r) < is(b)) ? r : b));

@@ -1,1 +1,1 @@
-Added: a page for a flush scarf repair or a scarf joint, where a sentence gives the load it carries by hand calculation, what gives out first or the length a load needs, with what is not checked said beside every answer (ADR-0243).
+Added: a page for a flush scarf repair or a scarf joint, where a sentence gives the load it carries by hand calculation, what gives out first or the length a load needs, with what is not checked said beside every answer, and that a load is an upper estimate (ADR-0243).

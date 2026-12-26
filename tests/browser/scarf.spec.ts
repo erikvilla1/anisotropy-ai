@@ -39,7 +39,7 @@ test("a scarf stated in the opening chat goes to its page and is worked at once:
   await expect(page).toHaveURL(/\/workspace\/scarf/);
   await expect(page.getByTestId("scarf-card-lead")).toHaveText(/^By hand calculation it carries [\d,.]+\sN\/mm in tension before a 90° ply cracks between its fibres/);
   expect(sent.plans).toEqual([{ ask, scarf: {} }]);
-  await expect(cards(page)).toContainText("not a proven strength");
+  await expect(cards(page)).toContainText("Treat the load as an upper estimate, not a proven strength: both published scarf repair tests compared, which were hot and wet, broke below");
   await expect(cards(page)).toContainText("plies coming apart");
   await expect(page.getByTestId("scarf-drawing")).toBeVisible();
   await expect(page.getByTestId("scarf-first")).toHaveCount(1);
@@ -73,6 +73,7 @@ test("a value left out is asked for, the length a load needs is found, and slope
   await expect(cards(page)).toHaveCount(0);
   await say(page, "0.2 mm, and it must carry 380 N/mm");
   await expect(page.getByTestId("scarf-card-lead")).toHaveText(/needs a scarf at least 11\.18\smm long, 5\.37 to 1$/);
+  await expect(cards(page)).toContainText("Treat this length as the least it needs, not a proven one");
   expect(sent.plans[1].ask).toContain(ask);
   expect(sent.plans[1].scarf).toEqual({});
   await say(page, fixture("compare").proposed.ask);
