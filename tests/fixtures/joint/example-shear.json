@@ -1635,6 +1635,10 @@
       120.0
      ]
     },
+    "bending": {
+     "worked": false,
+     "why": "shear"
+    },
     "above_lowest": null
    }
   ]

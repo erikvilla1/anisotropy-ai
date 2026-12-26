@@ -2012,6 +2012,10 @@
       }
      ]
     },
+    "bending": {
+     "worked": false,
+     "why": "shear"
+    },
     "above_lowest": null
    }
   ]

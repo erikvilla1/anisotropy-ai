@@ -94,7 +94,7 @@ def _worked(data: dict, path: str, value: float, current: bool) -> dict:
     """The joint worked with the value at the path, or the reason it is refused."""
     row = {"value": value, "current": current, "refused": None}
     try:
-        report = joint_report(joint_from_dict(describe_joint(data, [{"path": path, "value": value, "unit": None}])))
+        report = joint_report(joint_from_dict(describe_joint(data, [{"path": path, "value": value, "unit": None}])), bending=False)
     except (ValueError, ArithmeticError) as error:
         return {**row, "refused": str(error) or "It gives no solvable joint", "adhesives": []}
     adhesives = []

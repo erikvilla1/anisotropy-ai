@@ -111,8 +111,8 @@ def test_two_ends_that_yield_at_once_are_both_named():
 def test_a_shear_load_alone_is_a_joint_of_the_shear_moduli_and_needs_no_other():
     only = {side: {"shear_modulus": row["shear_modulus"]} for side, row in joint()["adherends"].items()}
     glue = [{**FILM, "plastic_strain": 0.3}]
-    sheared = joint_report(joint_from_dict(joint(adherends=only, applied={"shear": 120}, adhesives=glue)))
-    turned = joint_report(joint_from_dict(joint(adherends={"load_in": {"modulus": 30000}, "load_out": {"modulus": 9000}}, applied={"load": 120}, adhesives=glue)))
+    sheared = joint_report(joint_from_dict(joint(adherends=only, applied={"shear": 120}, adhesives=glue)), bending=False)  # a shear load bends nothing
+    turned = joint_report(joint_from_dict(joint(adherends={"load_in": {"modulus": 30000}, "load_out": {"modulus": 9000}}, applied={"load": 120}, adhesives=glue)), bending=False)
     assert sheared.pop("loading") == "shear" and sheared == turned  # the same equations, the failure load and all
     with_both = answer(applied={"shear": 120}, adhesives=glue)
     assert with_both["failure_load"] == sheared["adhesives"][0]["failure_load"] == with_both["interaction"]["alone"]["shear"]["failure"]
