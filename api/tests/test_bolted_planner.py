@@ -431,7 +431,7 @@ def _forced(where: str, *more, width="applied.width") -> tuple[dict, str]:
 
 # What a force's width is: said to be each strip's, said to be the joint's, or neither, which no list of wordings settles (the second look's).
 STRIPS = ("30 kN on every 100 mm of width", "30 kN per 100 mm", "30 kN on a 100 mm strip", "30 kN on 100 mm of the width")
-JOINTS = ("30 kN on a joint 100 mm wide", "30 kN on the 100 mm wide lap", "30 kN over its width of 100 mm")
+JOINTS = ("30 kN, the plates being each 100 mm wide", "30 kN with 2 bolts in each row and a lap 100 mm wide", "30 kN on a joint 100 mm wide", "30 kN on the 100 mm wide lap", "30 kN over its width of 100 mm")
 UNCLEAR = ("30 kN on a strip 100 mm wide", "30 kN on a strip of 100 mm", "30 kN/100 mm", "30 kN in each bay of 100 mm", "30 kN on each of the 100 mm bays", "30 kN per bay, a bay being 100 mm", "30 kN on 100 mm of the joint",
            "30 kN on a representative 100 mm width", "30 kN on 100 mm", "30 kN on each 100 mm wide plate", "30 kN, taken on a 100 mm unit width")
 WIDER = "Make the joint 400 mm wide"

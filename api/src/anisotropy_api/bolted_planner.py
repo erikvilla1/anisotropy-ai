@@ -321,10 +321,10 @@ def _width_is(entries: list[dict[str, Any]], sentence: str, table: dict[str, Any
     if width is None:
         return rest
     number = rf"(?<![\d.])(?>{re.escape(f'{width["value"]:g}')}(?:\.0+)?(?![\d.]*\d)(?:\s*-?\s*(?:mm|cm|m|in(?:ch(?:es)?)?\.?|ft|\")(?![A-Za-z]))?)"
-    a_part = rf"(?!\s*-?\s*wide\s+(?:\w+\s+)?{_WIDE_PARTS}\b)"
+    a_part = r"(?!\s*-?\s*wide\b)"  # "each 140 mm wide" is how wide the plates are
     strip = re.search(rf"\b(?:every|each|per|any)\s+{number}{a_part}|{number}\s*-?\s*(?:wide\s+)?(?:strip|run|slice|bay)\b|{number}\s*(?:of|along)\s+(?:the\s+|its\s+)?(?:\w+\s+)?(?:width|edge|seam|length)\b", sentence, re.I)
     clause = next((part for part in re.split(r"[;?!]|,(?!\d)|\.(?!\d)", sentence) if re.search(number, part)), "")
-    doubt = re.search(rf"\b(?:strips?|bays?|unit|representative|typical|segments?|slices?|modules?|each|every|per|any)\b|/\s*{number}|{number}\s*(?:of|along)\b", clause, re.I)
+    doubt = re.search(rf"\b(?:strips?|bays?|unit|representative|typical|segments?|slices?|modules?|(?:(?:on|in|to|by|for|over|across|through)\s+(?:each|every)|per|any)(?!\s+(?:row|line|column|hole|end|side)s?))\b|\b(?:each|every)\s+{number}\s*-?\s*wide\s+{_WIDE_PARTS}\b|/\s*{number}|{number}\s*(?:of|along)\b", clause, re.I)
     whole = re.search(rf"{number}\s*-?\s*wide\s+(?:\w+\s+){{0,2}}?{_WIDE_PARTS}\b|\b{_WIDE_PARTS}\s+(?:\w+\s+){{0,3}}?{number}\s*-?\s*wide\b|\b(?:its|whole|full|total|{_WIDE_PARTS}(?:'s)?)\s+(?:whole\s+|full\s+)?width\s*(?:of|is|=|:)?\s*{number}", sentence, re.I)
     known = held if own is None or own is width else own["value"]  # another width the joint has: the force's is then a strip's
     if strip:
