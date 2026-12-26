@@ -560,6 +560,19 @@ The integrals are products of one-dimensional sine and cosine integrals, which a
 
 <!-- code: ritz_buckling, plate_buckling -->
 
+### A long plate
+
+A plate many widths long buckles in waves about as long as it is wide, and a sine series of few terms along it cannot follow them: with 12 terms a pressed isotropic plate of 22 widths reads 1.4 times too high, and one of 40 widths 3.3 times. Far from its short edges such a plate buckles in one wave of any length along $`x`$, computed by `strip_buckling`:
+
+```math
+w = \mathrm{Re}\Big[e^{i\alpha x}\sum_{n} W_n \sin\frac{n\pi y}{b}\Big], \qquad
+\mathbf{K}(\alpha)\,\mathbf{W} = \lambda\,\mathbf{G}(\alpha)\,\mathbf{W}, \qquad \lambda = \min_{\alpha} \lambda(\alpha)
+```
+
+with $`W_n`$ complex and the integrals above taken across the plate, $`D_{16}`$, $`D_{26}`$, $`N_{xy}`$ and a core's shear (below) with them. The lowest is taken over $`\alpha = 0`$ and 241 half-waves from 0.02 to 20 widths. For an isotropic plate it gives $`k = 4.00`$ pressed and 5.34 sheared, and under both the known curve $`R_c + R_s^2 = 1`$ within 0.2 % (Timoshenko and Gere, *Theory of Elastic Stability*, 2nd ed., 1961, Chapter 9). The lowest may also be taken over the half-waves no longer than a given length, for a buckle that has no more room. A plate of a finite length on four simple supports buckles at or above it. Like the double sine series it leaves out a rotation that is the same all across the plate, and reads up to 14 % high on a soft core whose faces' plies all lean one way.
+
+<!-- code: strip_buckling -->
+
 ### A soft core
 
 The plate above is taken as stiff in transverse shear. A sandwich on a light foam is not: its faces slide over each other, and it buckles at a small part of the thin plate's load. Both solutions take the transverse shear stiffness $`S`$ (Section 12), the same in every direction. Allowed to shear, the normals turn by $`\boldsymbol\psi = (\psi_x, \psi_y)`$, the bending energy is that of $`\boldsymbol\psi`$ and the shear energy $`\tfrac12 S |\nabla w - \boldsymbol\psi|^2`$ per unit area. For one mode, with $`\mathbf{v} = (\alpha, \beta)`$ and

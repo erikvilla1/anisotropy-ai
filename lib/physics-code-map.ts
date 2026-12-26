@@ -17,7 +17,7 @@ export const physicsCodeMap: Record<string, { functions: string[]; decision?: st
   "First-ply failure under ΔT alone": { functions: ["first_ply_failure_thermal"] },
   "Maximum strain": { functions: ["max_strain_ratio", "strain_limits_from_strengths"], decision: "ADR-0021" },
   "Tsai-Hill": { functions: ["tsai_hill_index", "tsai_hill_ratio"] },
-  "Plate buckling · simply supported": { functions: ["navier_buckling", "ritz_buckling", "plate_buckling"], decision: "ADR-0022" },
+  "Plate buckling · simply supported": { functions: ["navier_buckling", "ritz_buckling", "plate_buckling", "strip_buckling"], decision: "ADR-0022" },
   "Longitudinal rule of mixtures": { functions: ["rule_of_mixtures", "lamina_from_constituents"] },
   "Transverse inverse-mixture estimate": { functions: ["series_model", "constrained_matrix_modulus"] },
   "In-plane shear inverse-mixture estimate": { functions: ["series_model"] },
