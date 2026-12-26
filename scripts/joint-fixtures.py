@@ -125,8 +125,13 @@ LAP = {"units": "mm-MPa", "adherends": {"load_in": {"name": "upper plate", **PLA
        "steps": [{"length": 25, "load_in_thickness": 3, "load_out_thickness": 3}],
        "adhesives": [{"name": "paste", "shear_modulus": 800, "thickness": 0.2, "shear_strength": 35, "plastic_strain": 0.4}], "applied": {"load": 320}}
 BRITTLE = [{key: value for key, value in LAP["adhesives"][0].items() if key != "plastic_strain"} | {"peel_strength": 40}]
+UNLIKE = [{"length": 25, "load_in_thickness": 1.5, "load_out_thickness": 6}]
 BENDS = {"lap-bends": LAP, "lap-bends-holds": {**LAP, "applied": {"load": 200}}, "lap-bends-peel": {**LAP, "adhesives": BRITTLE},
-         "lap-bends-bond": {**LAP, "adherends": {side: {"name": row["name"], "modulus": row["modulus"]} for side, row in LAP["adherends"].items()}}}
+         "lap-bends-bond": {**LAP, "adherends": {side: {"name": row["name"], "modulus": row["modulus"]} for side, row in LAP["adherends"].items()}},
+         # an adhesive too soft for its peel to be worked; one plate much stiffer than the other, how far they run on not stated, and stated
+         "lap-bends-soft": {**LAP, "adhesives": [{**LAP["adhesives"][0], "shear_modulus": 100, "shear_strength": 10, "peel_strength": 5}], "applied": {"load": 100}},
+         "lap-unlike": {**LAP, "steps": UNLIKE, "applied": {"load": 100}},
+         "lap-unlike-free": {**LAP, "steps": UNLIKE, "applied": {"load": 100}, "adherends": {side: {**row, "free_length": 80} for side, row in LAP["adherends"].items()}}}
 
 
 def main() -> None:

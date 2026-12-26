@@ -16,9 +16,12 @@ past the other and hi = (ti + eta) / 2, ho = (to + eta) / 2 the arms of the bond
     Mi' = -Qi + Ni wi' + tau (hi + g)              Mo' = -Qo + No wo' + tau (ho + g),   g = (wo - wi) / 2
 
 The terms N w' are the load acting on the deflected shape: they are why the bending does not grow in step with the load. Outside the lap each
-adherend is taken to run on far enough to come back to the line of the load, where w'' = (P / D) w, so at the lap's ends
+adherend runs on alone for its free length L, where w'' = (P / D) w, to an end that is on the line of the load and can turn, so at the lap's ends
 
-    M = P w,  w' = +- sqrt(P / D) w      (w measured from the line of the load)
+    M = P w,  w' = +- k w / tanh(k L),  k = sqrt(P / D)      (w measured from the line of the load)
+
+With no free length stated it is endless and tanh is 1. That needs a length of about 2 / k (`needed_free_m`), longest for the stiffer adherend: a
+shorter one holds its end of the lap nearer to the line of the load, and the other adherend, the thin one, bends the more.
 
 A strap over a cut or a hole (`strap`) is half of a joint that is the same on both sides of the cut: there the load-out adherend, the strap, does not turn
 at the lap's end instead, and carries P e there under a small load.
@@ -30,7 +33,7 @@ The equations are solved for many loads at once by collocation (Simpson's rule o
 N, the opening g and the yielded lengths they were written with are the ones found.
 
 Not covered: a push (the lap may buckle), steps of different thickness, adherends that yield, adhesive that yields in peel or by peel and shear
-together, adherends held or guided near the lap, and what the adhesive's square ends add at the corners. SI throughout.
+together, adherends whose far ends are clamped or guided, and what the adhesive's square ends add at the corners. SI throughout.
 """
 
 import math
@@ -45,6 +48,7 @@ SWEEPS = 60  # solves before the forces, the opening and the yielded lengths hav
 SETTLED = 1e-6
 LOADS = 12  # loads solved at once where one is sought, and between two of them, twice
 WITHIN, AGAIN = 4, 2
+RUNS_ON = 2.0  # of 1 / sqrt(P / D): 1 / tanh(2) is 1.04
 
 
 @dataclass(frozen=True)
@@ -69,7 +73,8 @@ def even_sheet(thickness_m: float, modulus_pa: float) -> Sheet:
 @dataclass(frozen=True)
 class BentLap:
     """A lap of one bond: the load-in adherend, the load-out one, the adhesive, its modulus in tension (Pa), the lap's length (m), what
-    shears in series with the adhesive (m/Pa) and whether the load-out adherend is a strap over a cut at the lap's end."""
+    shears in series with the adhesive (m/Pa), whether the load-out adherend is a strap over a cut at the lap's end, and how far each adherend
+    runs on alone outside the lap (m, the load-in one first) to an end that can turn."""
 
     load_in: Sheet
     load_out: Sheet
@@ -78,6 +83,11 @@ class BentLap:
     length_m: float
     layer_m_per_pa: float = 0.0
     strap: bool = False
+    free_m: tuple[float, float] = (math.inf, math.inf)
+
+    def __post_init__(self):
+        if not all(length > 0 for length in self.free_m):
+            raise ValueError("An adherend's free length outside the lap must be positive")
 
     @property
     def offset_m(self) -> float:
@@ -100,6 +110,10 @@ class BentLap:
         a, b, arm = self.load_in, self.load_out, self.adhesive.thickness_m / 2
         return (math.sqrt(self.shear_stiffness * sum(1 / s.stretch_n_per_m + (s.thickness_m / 2 + arm) ** 2 / s.bend_n_m for s in (a, b))),
                 (self.peel_stiffness * (1 / a.bend_n_m + 1 / b.bend_n_m) / 4) ** 0.25)
+
+    def needed_free_m(self, load: float) -> tuple[float, float]:
+        """How far each adherend has to run on for the lap to bend under `load` (N/m) as it does with endless ones."""
+        return tuple(RUNS_ON * math.sqrt(sheet.bend_n_m / load) for sheet in (self.load_in, self.load_out))
 
     def stations(self) -> np.ndarray:
         """The mesh's x (m): graded from both ends, its first element a small part of the length the shear or the peel dies out in."""
@@ -164,7 +178,9 @@ def _solved(lap: BentLap, x: np.ndarray, load: np.ndarray, matrices, sources, sc
     left[:, 1, 5] = 1
     left[:, 2, 8] = 1  # the load-out adherend's tip is free
     left[:, 3, 4], left[:, 3, 2] = 1, -load
-    left[:, 4, 3], left[:, 4, 2] = 1, -np.sqrt(load / a.bend_n_m)
+    rates = [np.sqrt(load / sheet.bend_n_m) for sheet in (a, b)]
+    near, far = (rate / np.tanh(rate * free) for rate, free in zip(rates, lap.free_m, strict=True))
+    left[:, 4, 3], left[:, 4, 2] = 1, -near
     right, end = np.zeros((count, 4, STATES)), np.zeros((count, 4))
     right[:, 0, 0] = 1  # the load-in adherend's end is free
     right[:, 1, 5] = 1
@@ -172,7 +188,6 @@ def _solved(lap: BentLap, x: np.ndarray, load: np.ndarray, matrices, sources, sc
         right[:, 2, 4] = 1
         right[:, 3, 3] = right[:, 3, 7] = 1
     else:
-        far = np.sqrt(load / b.bend_n_m)
         right[:, 2, 8], right[:, 2, 2], right[:, 2, 6], end[:, 2] = 1, -load, -load, load * lap.offset_m
         right[:, 3, 3], right[:, 3, 7], right[:, 3, 2], right[:, 3, 6], end[:, 3] = 1, 1, far, far, -far * lap.offset_m
 

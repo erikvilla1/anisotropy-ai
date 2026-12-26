@@ -5,13 +5,14 @@ stepped lap's shear-lag model of ADR-0130 for each adhesive stated, one at a tim
     middle = "load_in" (optional)    # or "load_out": the joint is a double lap stated whole, this adherend in its middle, bonded on both
                                      # faces to two of the other; left out, a single bond between the two adherends
     doubler = "load_out" (optional)  # the load-out adherend is a doubler: it ends at both ends of the bond, and the load-in one runs on past both
-    [adherends.load_in]   modulus, shear_modulus, transverse_shear_modulus, thermal_expansion, tension_strength, compression_strength, name  # the adherend the load comes in through; it ends at the joint's far end
-    [adherends.load_out]  modulus, shear_modulus, transverse_shear_modulus, thermal_expansion, tension_strength, compression_strength, name  # the adherend the load leaves through; its tip is at the joint's start
+    [adherends.load_in]   modulus, shear_modulus, transverse_shear_modulus, thermal_expansion, tension_strength, compression_strength, free_length, name  # the adherend the load comes in through; it ends at the joint's far end
+    [adherends.load_out]  modulus, shear_modulus, transverse_shear_modulus, thermal_expansion, tension_strength, compression_strength, free_length, name  # the adherend the load leaves through; its tip is at the joint's start
                           # both adherends' modulus for a load along the joint, both in-plane shear moduli for a shear load; name optional;
                           # both transverse shear moduli where the adherends are to shear through their thickness too;
                           # both coefficients of thermal expansion along the joint with a temperature change; one may be negative;
                           # an adherend's strength along the load, in tension and in compression, where the load that breaks it is asked for
-                          # or its plies in place of a strength, and of a modulus if wanted: see "An adherend of plies" below
+                          # or its plies in place of a strength, and of a modulus if wanted: see "An adherend of plies" below;
+                          # how far it runs on alone outside the bond, to an end that is held but can turn (amendment 46): not stated, taken as far enough
     [[steps]]   length, load_in_thickness, load_out_thickness, and optional: load_in_modulus, load_out_modulus, load_in_shear_modulus,
                 load_out_shear_modulus, load_in_transverse_shear_modulus, load_out_transverse_shear_modulus,
                 load_in_thermal_expansion, load_out_thermal_expansion, load_in_layup, load_out_layup
@@ -154,7 +155,7 @@ from .repair.yielding_lap import YieldingLap, failure_lap, strained_lap, yieldin
 from .units import DEG_F, LBF, UNIT_SYSTEMS, to_si, units_of
 
 ADHEREND_KEYS = {"modulus": "modulus", "shear_modulus": "modulus", "transverse_shear_modulus": "modulus", "thermal_expansion": "alpha",
-                 "tension_strength": "stress", "compression_strength": "stress", "name": None}
+                 "tension_strength": "stress", "compression_strength": "stress", "free_length": "length", "name": None}
 # An adherend's plies (amendment 29): its layup, where its plies end from step to step, and its ply, typed or from the library.
 PLY_ELASTIC = {"E1": "modulus", "E2": "modulus", "G12": "modulus", "nu12": "poisson"}
 PLY_STRENGTHS = {"F1t": "stress", "F1c": "stress", "F2t": "stress", "F2c": "stress", "F6": "stress"}
@@ -192,6 +193,8 @@ MAX_HELD = 10
 MAX_THICKNESSES = 60
 MAX_PLIES = 500
 SHORTEST_LAP = 2.0  # of the thicker adherend: on a shorter lap the peel of a beam reads low, so its bending is not worked (amendment 46)
+MOST_UNLIKE = 2.0  # how many times as thick as the other one adherend may be, both of one modulus, before their free lengths have to be stated (amendment 46)
+SOFTEST = 300e6  # Pa: the peel of an adhesive of a lower shear modulus is not worked, for it hardly changes its volume (amendment 46)
 MOST_STRETCH = 0.05  # an adherend's mean strain, past which no load the peel reaches its strength at is looked for
 FULLY_YIELDED = 1e-6  # how near the load of a bond yielded from end to end its bending is worked: at that load the strain has no end
 PLY_TOLERANCE = 0.01  # how far a step's thickness may be from a whole number of plies, as a share of it
@@ -274,6 +277,9 @@ class Joint:
         self.strengths: dict[str, Strength | list[Strength] | None] = {side: Strength(*(si(row[key], "stress", f"The {side.replace('_', '-')} adherend's {key.replace('_', ' ')}") if key in row else None
                                            for key in ("tension_strength", "compression_strength")))
                           if {"tension_strength", "compression_strength"} & set(row) else None for side, row in (("load_in", load_in), ("load_out", load_out))}
+        # how far each runs on alone outside the bond, None where it is not stated (amendment 46)
+        self.free_m = {side: si(row["free_length"], "length", f"The {side.replace('_', '-')} adherend's free length") if "free_length" in row else None
+                       for side, row in (("load_in", load_in), ("load_out", load_out))}
         # each adherend's plies (amendment 29): its ply and its layup, None where it states neither; what its check leaves missing (`needs`)
         self.plies = {side: self._plied(row, f"The {side.replace('_', '-')} adherend", si) for side, row in (("load_in", load_in), ("load_out", load_out))}
         # the moduli each kind of load is worked with, None for a kind whose moduli no adherend states (amendment 22)
@@ -1130,6 +1136,8 @@ def _straight(joint: Joint) -> str | None:
         return "steps"
     if sum(step.length_m for step in joint.steps) < SHORTEST_LAP * max(first.outer_thickness_m, first.inner_thickness_m):
         return "short"
+    if None in joint.free_m.values() and max(stiff := (first.outer_modulus_pa * first.outer_thickness_m**3, first.inner_modulus_pa * first.inner_thickness_m**3)) > MOST_UNLIKE**3 * min(stiff) * (1 + 1e-9):
+        return "free_length"  # the stiffer one comes back to the line of the load only far from the lap, so how far it runs on decides
     return None
 
 
@@ -1137,19 +1145,25 @@ def _bending(joint: Joint, adhesive: Adhesive, tensile: float | None, yields: bo
     """What the offset between the two adherends does to a joint of one bond (amendment 46), in the joint's units, or `worked` False and `why`.
     `at_load`, None with no load or past the one the adhesive fails at: the bending moment `factor` and largest `moment` of each adherend, the
     largest stress on its `surface`, the adhesive's largest shear stress and strain and its largest `peel`. Then the load each adherend's surface
-    reaches its strength at, the adhesive's elastic limit and the load it fails at with the bending in them, the load the peel reaches its
-    strength at, and the least of the last three kinds with what it is of (`first`: an adherend, "adhesive" or "peel")."""
+    reaches its strength at (`past_limit` where the adhesive would have to yield first and nothing says how far it can), the adhesive's elastic limit
+    and the load it fails at with the bending in them, the load the peel reaches its strength at, and the least of the last three kinds with what it
+    is of (`first`: an adherend, "adhesive" or "peel"), None past that same limit, with what the answer would need (`missing`). `free_length` says for
+    each adherend how far it runs on outside the bond, or `at_least` how far it has to for these numbers to hold.
+
+    The peel is an elastic adhesive's at every load, also past its elastic limit: there the solid models give less, never more."""
     why = _straight(joint)
     if why is not None:
         return {"worked": False, "why": why}
     step, length = joint.steps[0], sum(step.length_m for step in joint.steps)
+    sides, found = ("load_in", "load_out"), {}
     lap = BentLap(even_sheet(step.inner_thickness_m, step.inner_modulus_pa), even_sheet(step.outer_thickness_m, step.outer_modulus_pa), adhesive,
-                  3 * adhesive.shear_modulus_pa if tensile is None else tensile, length, step.layer_m_per_pa + step.adherend_m_per_pa)
+                  3 * adhesive.shear_modulus_pa if tensile is None else tensile, length, step.layer_m_per_pa + step.adherend_m_per_pa,
+                  free_m=tuple(math.inf if joint.free_m[side] is None else joint.free_m[side] for side in sides))
     force, stress, long = system["N"][0], system["stress"][0], system["length"][0]
     loads = lambda value: {"load": float(value) / force, "total": None if joint.width_m is None else float(value) * joint.width_m / joint.total_n,  # noqa: E731
                            "reserve": None if joint.load_n_per_m is None else _reserve(float(value), joint.load_n_per_m, force)}
-    sides, found, out = ("load_in", "load_out"), {}, {"worked": True, "offset": lap.offset_m / long, "tensile_modulus": {
-        "value": lap.tensile_modulus_pa / stress, "stated": tensile is not None}}
+    soft = adhesive.shear_modulus_pa < SOFTEST
+    out: dict = {"worked": True, "offset": lap.offset_m / long, "tensile_modulus": {"value": lap.tensile_modulus_pa / stress, "stated": tensile is not None}}
     rows: dict = {side: {"checked": False} for side in sides}
     used, tops = {}, {}  # what is swept for: what is used of each strength, and the load it is reached by at the latest
     for i, side in enumerate(sides):
@@ -1158,10 +1172,10 @@ def _bending(joint: Joint, adhesive: Adhesive, tensile: float | None, yields: bo
             rows[side] = {"checked": True, "strength": pull / stress}
             used[side] = lambda states, i=i, pull=pull, push=push: np.maximum(states.surfaces_pa(i)[0] / pull, 0.0 if push is None else states.surfaces_pa(i)[1] / push)  # noqa: E731
             tops[side] = pull * (lap.load_in, lap.load_out)[i].thickness_m
-    if limit is not None:  # the bending raises the shear at the bond's ends, so neither load is above the one worked without it
+    if limit is not None:  # where the bending would lower the shear at the bond's ends, the limit stays the one worked without it, the lower
         used["limit"], tops["limit"] = lambda states: states.largest_shear_pa() / adhesive.strength, limit
     stretched = MOST_STRETCH * min(lap.load_in.stretch_n_per_m, lap.load_out.stretch_n_per_m)
-    if adhesive.peel_strength_pa is not None:
+    if adhesive.peel_strength_pa is not None and not soft:
         used["peel"], tops["peel"] = lambda states: states.largest_peel_pa() / adhesive.peel_strength_pa, min(adhesive.peel_strength_pa * length, stretched)
     reached = loads_reaching(lap, used, tops)
     while "peel" in used and reached["peel"] is None and tops["peel"] < stretched:
@@ -1175,31 +1189,48 @@ def _bending(joint: Joint, adhesive: Adhesive, tensile: float | None, yields: bo
                 states = bent_states(lap, found[side], yields and failure is not None and found[side] < failure)
                 if states.surfaces_pa(sides.index(side))[1][0] > 1e-6 * tops[side] / (lap.load_in, lap.load_out)[sides.index(side)].thickness_m:
                     rows[side]["other_sign_unchecked"] = True
-    if limit is not None:
-        out["elastic_limit"] = loads(limit if reached["limit"] is None else reached["limit"])
+    elastic = None if limit is None else limit if reached["limit"] is None else reached["limit"]
+    if elastic is not None:
+        out["elastic_limit"] = loads(elastic)
     if yields and failure is not None:
         strain = adhesive.elastic_strain + adhesive.plastic_strain
         own = loads_reaching(lap, {"strain": lambda states: states.largest_strain() / strain}, {"strain": failure * (1 - FULLY_YIELDED)}, True)["strain"]
-        found["adhesive"] = failure if own is None else own if limit is None else max(own, out["elastic_limit"]["load"] * force)
+        found["adhesive"] = failure if own is None else own if elastic is None else max(own, elastic)
         out["failure"] = loads(found["adhesive"])
-    out["peel"] = {"checked": False}
-    if "peel" in used:  # with no load where it is not reached while the adherends still stretch as solids do
+    out["peel"] = {"checked": False, **({"why": "soft"} if soft else {})}
+    if "peel" in used:  # with no load where it is not reached while the adherends still stretch as solids do, `up_to` the load looked to
         out["peel"] = {"checked": True, "strength": adhesive.peel_strength_pa / stress, "load": None}
-        if reached["peel"] is not None:
+        if reached["peel"] is None:
+            out["peel"]["up_to"] = tops["peel"] / force
+        else:
             found["peel"] = reached["peel"]
             out["peel"] |= loads(found["peel"])
-    out |= {"adherends": rows, "at_load": None, "first": None, "load": None}
+    # past the elastic limit of an adhesive nothing says the failure of, or of one with no strength at all, the bond may fail first
+    beyond = lambda value: "adhesive" not in found and (elastic is None or bool(value > elastic))  # noqa: E731
+    for name, row in (*rows.items(), ("peel", out["peel"])):
+        if name in found:
+            row["past_limit"] = beyond(found[name])
+    out |= {"adherends": rows, "at_load": None, "first": None, "load": None, "missing": [side for side in sides if not rows[side]["checked"]]}
+    if soft and adhesive.peel_strength_pa is not None:  # a strength stated that nothing is held against: the peel may be what fails first
+        out["missing"].append("peel")
     if found:
         first = min(found, key=lambda name: found[name])
-        out |= {"first": first, **loads(found[first])}
+        if beyond(found[first]):
+            out["missing"].append("shear_strength" if elastic is None else "plastic_strain")
+        else:
+            out |= {"first": first, **loads(found[first])}
     if joint.load_n_per_m is not None and joint.load_n_per_m < found.get("adhesive", math.inf):
         states = bent_states(lap, joint.load_n_per_m, yields)
-        if not states.settled.all():
+        pulled = bent_states(lap, joint.load_n_per_m) if yields else states
+        if not (states.settled.all() and pulled.settled.all()):
             raise ArithmeticError("The bending of the lap did not settle under the load")
         out["at_load"] = {"load": joint.load_n_per_m / force, "peak_shear": float(states.largest_shear_pa()[0]) / stress, "peak_strain": float(states.largest_strain()[0]),
-                          "peel": float(states.largest_peel_pa()[0]) / stress,
+                          "peel": None if soft else float(pulled.largest_peel_pa()[0]) / stress,
                           **{side: {"factor": float(states.factors()[i][0]), "moment": float(states.largest_moment(i)[0]) / (force * long),
                                     "surface": float(states.surfaces_pa(i)[0][0]) / stress} for i, side in enumerate(sides)}}
+    least = min(value for value in (*found.values(), elastic, joint.load_n_per_m) if value is not None)  # the lowest load a number is given at asks the most
+    out["free_length"] = {side: {"stated": False, "at_least": needed / long} if joint.free_m[side] is None else {"stated": True, "length": joint.free_m[side] / long}
+                          for side, needed in zip(sides, lap.needed_free_m(least), strict=True)}
     return out
 
 
@@ -1228,6 +1259,8 @@ def _bent_answer(joint: Joint, adhesive: Adhesive, answer: dict, system: dict) -
         if whole:
             rows[side] |= {"whole": whole, "bond_holds": {key: value["load"] / whole for key, value in (("limit", limit), ("failure", failure)) if value is not None}}
         found[side] = dict(rows[side])
+    if "peel" in bent["missing"]:
+        missing.append("peel")
     peel = dict(bent["peel"])
     if peel.get("load") is not None:
         found["peel"] = dict(peel)
@@ -2172,7 +2205,8 @@ def described_words(table: dict, entries: list[dict]) -> list[str]:
                      "transverse_shear_modulus": "transverse shear modulus {}", "load_in_shear_modulus": "load-in in-plane shear modulus {}", "load_out_shear_modulus": "load-out in-plane shear modulus {}",
                      "length": "{} long", "thickness": "{} thick", "load_in_thickness": "load-in {}", "load_out_thickness": "load-out {}",
                      "load_in_modulus": "load-in modulus {}", "load_out_modulus": "load-out modulus {}", "shear_modulus": "in-plane shear modulus {}" if name == "adherends" else "shear modulus {}",
-                     "shear_strength": "shear strength {}", "tension_strength": "tension strength {}", "compression_strength": "compression strength {}", "modulus": "{}", "name": "{}"}[shown]
+                     "shear_strength": "shear strength {}", "tension_strength": "tension strength {}", "compression_strength": "compression strength {}", "free_length": "free for {} outside the bond",
+                     "tensile_modulus": "tensile modulus {}", "peel_strength": "peel strength {}", "modulus": "{}", "name": "{}"}[shown]
             part = words.format(said(row[shown], _keys(name)[shown], entry if shown == key else None)) + (f" ({entry['value']:g} {'ply' if entry['value'] == 1 else 'plies'})" if shown != key else "")
             rows.setdefault((name, index), []).append(part)
     out = []
