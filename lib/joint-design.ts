@@ -50,7 +50,7 @@ function ruledView(d: BondDesign, rule: NonNullable<BondDesign["rule"]>): Compar
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 /** What a hand calculation on the shear lag leaves out of a bonded patch, beside what every answer says. */
-export const PATCH_LEAVES_OUT = "It leaves out peel at the patch's ends, the bending a one-sided patch brings, and the load the part itself carries beside the damage.";
+export const PATCH_LEAVES_OUT = "It leaves out peel at the patch's ends, the bending a one-sided patch brings, buckling where it is pushed, and the load the part itself carries beside the damage.";
 
 export function bondDesignView(d: BondDesign, report?: Pick<JointReport, "adherends">): CompareView {
   if (d.rule) return ruledView(d, d.rule);
@@ -63,7 +63,7 @@ export function bondDesignView(d: BondDesign, report?: Pick<JointReport, "adhere
     second: patch ? `${d.steps.length > 1 ? `The full ${size(last.thickness)} thickness reaches ${size(last.length)} from the ${d.damage === null ? "joint's end" : "edge of the damage"}, then one ply ends every ${size(step.length)}` : `The one ply reaches ${size(last.length)} from the ${d.damage === null ? "joint's end" : "edge of the damage"}`}. The bond is ${size(chosen.overlap)} long${d.damage === null ? "" : ` on each side and the whole patch ${size(chosen.long)}`}${d.width ? `, ${size(d.width)} wide` : ""}.`
       : null,
     rest: [
-      ...(need ? [need.met ? `That is above the ${shown(need.load)} ${force} asked for.` : `That is below the ${shown(need.load)} ${force} asked for: nothing tried carries it.`] : []),
+      ...(need ? [need.met ? `That is above the ${shown(need.load)} ${force} asked for, in what is checked.` : `That is below the ${shown(need.load)} ${force} asked for: nothing tried carries it.`] : []),
       `It fails first by ${chosen.first}.`,
       ...(patch ? [`At its thickest the patch is ${shown(d.stiffness, 3)} times as stiff as ${part}.`] : []),
       ...(d.ledge !== null || d.drop !== null || d.longest !== null ? [`It keeps to ${listed([...(d.ledge === null ? [] : [`at least ${size(d.ledge)} past the damage`]), ...(d.drop === null ? [] : [`more than ${size(d.drop)} for each ply dropped`]), ...(d.longest === null ? [] : [`no more than ${size(d.longest)} in all`])])}.`] : []),

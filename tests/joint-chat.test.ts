@@ -473,8 +473,8 @@ test("whether the joint stays elastic is judged at the load the question names (
   // 250 N/mm stated, elastic to 386.1 N/mm
   const say = (question: string) => jointAnswer("limit", EXAMPLE.report, question);
   for (const [text, said] of [["is it still elastic?", "Yes, it stays elastic at 250 N/mm"], ["Is it still elastic at twice the load?", "No, it is not elastic at 500 N/mm, 2 × the load"],
-    ["is it still elastic at 1.5 times the load?", "Yes, it stays elastic at 375 N/mm, 1.5 × the load"], ["can it take 1,000 N/mm?", "No, it is not elastic at 1,000 N/mm"], ["can it carry 300 kN/m?", "Yes, it stays elastic at 300 N/mm"],
-    ["is 400 N/mm more than it can take?", "Yes, 400 N/mm is past the elastic limit"], ["is 300 N/mm more than it can take?", "No, 300 N/mm is within the elastic limit"],
+    ["is it still elastic at 1.5 times the load?", "Yes, it stays elastic at 375 N/mm, 1.5 × the load"], ["can it take 1,000 N/mm?", "No, it is not elastic at 1,000 N/mm"], ["can it carry 300 kN/m?", "What is checked holds at 300 N/mm"],
+    ["is 400 N/mm more than it can take?", "Yes, 400 N/mm is past the elastic limit"], ["is 300 N/mm more than it can take?", "What is checked holds at 300 N/mm"],
     ["is the elastic limit more than the load?", "Yes, it stays elastic at 250 N/mm"], ["is the elastic limit more than twice the load?", "No, it is not elastic at 500 N/mm, 2 × the load"],
     ["is it still elastic at 2 kN?", "386.1 N/mm, the elastic limit load"]] as const) assert.equal(say(text).heading, said, text);
   assert.equal(say("is it still elastic at 2 kN?").lines[0], "Not compared at 2 kN: give the load in N/mm to compare it with the limit.");
@@ -502,15 +502,15 @@ test("the load it fails at is answered first, beside the elastic limit and the l
   assert.match(fails.lines.join(" "), /That is 2\.355 times its elastic limit, 386\.1 N\/mm\. It is 3\.637 times the load stated, 659\.3 N\/mm above it\./);
   assert.match(fails.lines.join(" "), /yielded from 0 to 3\.675 mm .*21\.63 of the 32 mm is still elastic\./);
   assert.match(fails.lines.at(-1)!, /Neither load is the joint's strength: peel, and an adherend that breaks first/);
-  for (const [text, report, heading] of [["will it fail at this load?", DUCTILE, "No, the adhesive does not fail at 250 N/mm"], ["will it fail at this load?", YIELDS, "No, the adhesive yields but does not fail at 700 N/mm"],
-    ["can it carry this load without failing?", YIELDS, "Yes, the adhesive yields but holds at 700 N/mm"],
+  for (const [text, report, heading] of [["will it fail at this load?", DUCTILE, "Nothing that is checked fails at 250 N/mm"], ["will it fail at this load?", YIELDS, "Nothing that is checked fails at 700 N/mm"],
+    ["can it carry this load without failing?", YIELDS, "What is checked holds at 700 N/mm"],
     ["does it fail at this load?", PAST, "Yes, the adhesive fails before 5,000 N/mm"], ["will it fail at 4 times the load?", DUCTILE, "Yes, the adhesive fails before 1,000 N/mm, 4 × the load"],
     ["is it still elastic?", YIELDS, "No, it is not elastic at 700 N/mm"]] as const) assert.equal(say(text, report).heading, heading, text);
   // the planner reads "can it take it?" as the limit's question: the load it fails at judges it where that is worked out
   assert.equal(jointAnswer("limit", YIELDS, "can it take 1,000 N/mm?").heading, "No, the adhesive fails before 1,000 N/mm");
   assert.equal(askedOf("can the glue stand it?", "failure"), "failure");
   // an adhesive with no plastic strain: within its elastic limit it does not fail, and past that nothing is guessed
-  assert.equal(say("will it fail at this load?", EXAMPLE.report).heading, "No, the adhesive stays elastic at 250 N/mm");
+  assert.equal(say("will it fail at this load?", EXAMPLE.report).heading, "Nothing that is checked fails at 250 N/mm");
   const unknown = say("at what load does the adhesive fail?", EXAMPLE.report);
   assert.equal(unknown.heading, "The adhesive reaches its shear strength at 386.1 N/mm", "what is known first, then what the failure load needs");
   assert.match(unknown.lines[0], /^State the adhesive's plastic shear strain/);
@@ -697,7 +697,7 @@ test("asked what breaks first or what load the joint fails at, the least load is
   const bond = say("At what load does the adhesive fail?", BREAKS);
   assert.equal(bond.heading, "909.3 N/mm, the load the adhesive fails at");
   assert.ok(bond.lines.includes("The joint is expected to fail before that, at 450.4 N/mm: the right laminate breaks first, at the end of step 1 (8 mm)."), bond.lines.join(" | "));
-  assert.equal(say("Will the patch break at 300 N/mm?", BREAKS).heading, "Nothing fails at 300 N/mm");
+  assert.equal(say("Will the patch break at 300 N/mm?", BREAKS).heading, "Nothing that is checked fails at 300 N/mm");
   assert.equal(say("Will the patch break at 500 N/mm?", BREAKS).heading, "The joint fails before 500 N/mm");
   assert.match(say("what compression does the panel break at?", BREAKS).lines[0], /^This is for a load in tension\. State the load in compression/);
   assert.match(jointHeadline(BROKEN), /^The joint fails before 2,000 N\/mm: it is expected to fail at 450\.4 N\/mm, where the right laminate breaks first/);
@@ -787,4 +787,27 @@ test("a load asked for with its part of the plate's strength is answered with bo
   const lines = jointAnswer("limit", report, ask).lines;
   assert.ok(lines[0].startsWith("The adhesive reaches its elastic limit at 40 % of what "), lines[0]);
   assert.ok(!jointAnswer("limit", report, "What load makes the film yield?").lines.some((l) => l.includes(" % of what ")));
+});
+
+test("a joint is never said to hold where bending, peel, a part or buckling is not checked, and a part that breaks first leads (amendment 45)", () => {
+  const BREAKS = yielding("example-breaks"), TWO = yielding("example-two-breaks");
+  const holds = ["Does it hold?", "Can it carry this load?", "Is it safe at this load?", "Will the bond take it?", "Will it fail at this load?"];
+  for (const report of [DUCTILE, YIELDS, EXAMPLE.report, BREAKS, TWO]) for (const asks of ["limit", "failure", "breaks"] as const) for (const text of holds) {
+    const said = jointAnswer(asks, report, text), whole = [said.heading, ...said.lines].join(" ");
+    assert.doesNotMatch(said.heading, /^(?:Yes|No)\b|^Nothing fails/, `${asks}: ${text}`);
+    assert.match(whole, /peel/, `${asks}: ${text}`);
+  }
+  // the first line under it names what is not checked, the parts by whether their strength is stated
+  assert.equal(jointAnswer("failure", DUCTILE, "Does it hold?").lines[0], "The adhesive holds in shear. Not checked: bending of the overlap, peel and whether either part breaks. Any of them can make the joint fail at less.");
+  assert.equal(jointAnswer("breaks", BREAKS, "Does it hold?").lines[0], "Not checked: bending of the overlap and peel. Any of them can make the joint fail at less.");
+  assert.match(jointAnswer("failure", YIELDS, "Does it hold?").lines[0], /^The adhesive yields and holds in shear\. Not checked: /);
+  // the right laminate breaks at 450.4 and the adhesive fails at 909.3: whichever word asks, the laminate's load leads
+  for (const asks of ["limit", "failure", "breaks"] as const) for (const text of ["Does it hold at 500 N/mm?", "Does the adhesive hold at 500 N/mm?", "Is it still elastic at 500 N/mm?"])
+    assert.equal(jointAnswer(asks, BREAKS, text).heading, "The joint fails before 500 N/mm", `${asks}: ${text}`);
+  // a pushed joint names buckling, by its load or by the question
+  const pushed = { ...DUCTILE, adhesives: DUCTILE.adhesives.map((a) => ({ ...a, at_load: a.at_load && { ...a.at_load, load: -a.at_load.load } })) };
+  assert.match(jointAnswer("failure", pushed, "Does it hold?").lines[0], /peel, whether either part breaks and buckling\./);
+  assert.match(jointAnswer("limit", pushed, "What is the elastic limit load?").lines.at(-1)!, /whether it buckles first is not checked\./);
+  assert.match(jointAnswer("failure", DUCTILE, "Does it hold when it is pushed?").lines[0], /buckling\./);
+  assert.doesNotMatch(jointAnswer("failure", DUCTILE, "Does it hold?").lines.join(" "), /buckl/i);
 });
