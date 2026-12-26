@@ -810,13 +810,21 @@ def requests(question: str) -> bool:
     return bool(found) and not asks_a_result(f"What is {found['what']}")
 
 
+def counted_out(question: str, sentence: str) -> set[str]:
+    """The counts a question back works out in plain sight: a whole number that is one number of the sentence over another, both written beside it in the question's own words ("14 steps (1.40 in
+    of taper at 0.1 in each) or 16?"). The engineer sees what it was worked from and is asked which is meant (ADR-0139 amendment 12)."""
+    written = _numbers(sentence)
+    beside = sorted({abs(n) for n in _numbers(question) if n in written and n != 0})
+    return {_written(count) for a in beside for b in beside if a != b and 1 < (count := a / b) <= 1000 and count == count.to_integral_value()}
+
+
 def asked_back_reason(question: str, sentence: str, shown: Shown = NONE_SHOWN) -> str | None:
     """Why a question asked back cannot stand: too long, a number neither the sentence writes nor the product showed the model by the
     same word (`shown`, ADR-0139 amendment 1), not a question, or words that decide (a verdict, or a design called safe) in what should
     only ask which region or row is meant (ADR-0139). Words after the question that say why it is asked are part of it."""
     if len(question.strip()) > (MAX_QUESTION_LEFT if settling() else MAX_QUESTION):
         return f"the question back is longer than {MAX_QUESTION} characters"
-    stray = stray_numbers(question, sentence, shown | _TOLD.get())
+    stray = [n for n in stray_numbers(question, sentence, shown | _TOLD.get()) if n not in counted_out(question, sentence)]
     if stray:
         return f"the question back writes {', '.join(stray)}, which the sentence does not"
     if not question.strip().endswith("?") and not _REASON_AFTER.fullmatch(question.strip()) and not requests(question):
@@ -1557,9 +1565,11 @@ def _only_a_result(sentence: str, start: int, stop: int, parts: bool = False) ->
     return not SETS_UP.search(clause) and set(numbers_written(clause)) <= elsewhere
 
 
-# A line that sets the whole problem and names no thing to work on ("Solve this problem using ...", "Answer the following questions")
+# A line that sets the whole problem and names no thing to work on ("Solve this problem using ...", "Answer the following questions"), or
+# says how sure the answers may be and nothing after it ("give me your best estimate")
 WHOLE_ASKED = re.compile(r"(?:solve|analy[sz]e|answer|determine|find|calculate|compute)\s+(?:(?:each|all|both)\s+(?:of\s+)?)?(?:this|these|the(?:\s+following)?|following)\s+"
-                         r"(?:\w+\s+)?(?:problems?|exercises?|questions?|tasks?|parts?\s+below)\b", re.IGNORECASE)
+                         r"(?:\w+\s+)?(?:problems?|exercises?|questions?|tasks?|parts?\s+below)\b"
+                         r"|(?:give|make|get)\s+(?:me\s+|us\s+)?(?:your|a|an|the)\s+(?:best|rough|good|quick|engineering|educated)\s+(?:estimates?|guess(?:es)?|judge?ment|approximation)\s*$", re.IGNORECASE)
 
 
 @contextlib.contextmanager

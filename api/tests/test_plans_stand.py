@@ -84,6 +84,11 @@ def test_a_line_that_only_sets_the_problem_asks_for_no_step(opening):
     assert planner.asked_unplanned(opening, [], []) is not None, "alone, it is all the sentence asks"
 
 
+def test_words_on_how_sure_the_answer_may_be_ask_for_no_step():
+    assert joints.checked(joints.GOOD, joints.WHOLE_ASK + " Give me your best estimate.").ok
+    assert not joints.checked(joints.GOOD, joints.WHOLE_ASK + " Give me a rough estimate of the peel stress.").ok
+
+
 def test_every_ask_a_long_problem_lists_as_not_read_is_kept():
     asks = [f"Report result number {n} of the list" for n in ("one", "two", "three", "four", "five", "six", "seven", "eight")]
     long = "Describe " + "how the peel stress builds up toward each end of the overlap " * 8

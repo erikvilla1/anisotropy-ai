@@ -10,7 +10,9 @@ type Bond = { name: string; plies: number | null; lengths: number[]; overlap: nu
 export type BondDesign = {
   chosen: Bond; options: Bond[]; worked: number; steps: { length: number; plies: number | null; thickness: number }[]; by_plies: { name: string; points: { plies: number; load: number }[] }[];
   need: { load: number; met: boolean; any: boolean } | null; aim: "strongest" | "lightest"; damage: number | null; longest: number | null; width: number | null; ledge: number | null; drop: number | null;
-  by_transfer: string[]; most: number; stiffness: number; /** the ply's own values stated beside a laminate's, and not used */ ply_aside?: boolean; units: { length: string; force: string };
+  by_transfer: string[]; most: number; stiffness: number; /** the ply's own values stated beside a laminate's, and not used */ ply_aside?: boolean;
+  /** the shortest overlap by the rule the message gives (ADR-0238 amendment 5): what the bond has to pass, and the two lengths it takes */
+  rule?: { develops: number; first: string | null; passes: number; plastic: number; elastic: number; times: number; each: number; doubler: boolean; bonds: number; most: number | null } | null; units: { length: string; force: string };
 };
 
 /** A plan's design step, read from its change; null when it is not one. */
@@ -26,11 +28,32 @@ export function readImproved(change: unknown): Improved | null {
   return typeof c === "object" && c !== null && c.action === "improve" && (typeof c.found?.refused === "string" || Array.isArray(c.found?.rows)) ? (c.found as Improved) : null;
 }
 
+const NUMBERS: Record<number, string> = { 2: "two" };
+/** A bond sized by the rule its message gives: its shortest length first, then what each part of it is for. */
+function ruledView(d: BondDesign, rule: NonNullable<BondDesign["rule"]>): CompareView {
+  const length = unitText(d.units.length), force = unitText(d.units.force), size = (v: number) => withUnit(shown(v, 4), length), { chosen } = d, longer = chosen.overlap > rule.each * (rule.doubler ? 2 : 1) * 1.0001;
+  const side = rule.doubler ? chosen.overlap / 2 : chosen.overlap;
+  return {
+    lead: rule.doubler ? `The doubler needs ${size(side)} from its middle to its edge, ${size(chosen.overlap)} in all` : `The overlap needs to be ${size(side)}`,
+    second: `The plastic zone takes ${size(rule.plastic)} and the elastic zone, ${shown(rule.times, 3)}/λ, takes ${size(rule.elastic)}${longer ? `. The least length asked for is longer than their sum, ${size(rule.each)}` : ""}.`,
+    rest: [
+      rule.first === null ? `It has to pass ${shown(rule.passes)} ${force}, ${rule.doubler ? `the doubler's share of the ${shown(rule.develops)} ${force} asked for` : "the load asked for"}.`
+        : `The most the bond has to pass${rule.doubler ? " into the doubler" : ""} is ${shown(rule.passes)} ${force}, ${rule.doubler ? `the doubler's share of the joint's ${shown(rule.develops)} ${force}, ` : ""}set by ${rule.first === "adhesive" ? "the adhesive, however long the bond is" : chosen.first}.`,
+      ...(typeof rule.most === "number" && rule.first !== "adhesive" ? [`A bond long enough can pass ${shown(rule.most)} ${force} before its adhesive fails, ${shown(rule.most / rule.passes, 3)} times that.`] : []),
+      `The plastic zone is that load over the adhesive's shear strength${rule.bonds > 1 ? `, on ${NUMBERS[rule.bonds]} bonds` : ""}. 1/λ is the length over which the elastic bond hands the load across.`,
+      `Worked at this length, the joint ${chosen.fails ? "fails at" : "reaches its adhesive's strength at"} ${shown(chosen.load)} ${force}, first by ${chosen.first}.`,
+      "It is a design rule and has no margin of its own. It leaves out peel at the ends and what the adhesive does over years under load."],
+    method: "Hand calculation · shear lag, with the adhesive's plastic zone · peel not included", graph: null,
+    table: { caption: "How the length is made up", head: ["Part", `Length (${length})`], rows: [{ own: false, cells: ["Plastic zone", shown(rule.plastic, 4)] }, { own: false, cells: [`Elastic zone, ${shown(rule.times, 3)}/λ`, shown(rule.elastic, 4)] }, { own: true, cells: [rule.doubler ? "Middle to edge" : "Overlap", shown(rule.each, 4)] }] },
+  };
+}
+
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 /** What a hand calculation on the shear lag leaves out of a bonded patch, beside what every answer says. */
 export const PATCH_LEAVES_OUT = "It leaves out peel at the patch's ends, the bending a one-sided patch brings, and the load the part itself carries beside the damage.";
 
 export function bondDesignView(d: BondDesign, report?: Pick<JointReport, "adherends">): CompareView {
+  if (d.rule) return ruledView(d, d.rule);
   const length = unitText(d.units.length), force = unitText(d.units.force), size = (v: number) => withUnit(shown(v, 4), length), { chosen, need } = d, plies = chosen.plies, patch = plies !== null;
   const named = d.options.some((o) => o.name), fails = (o: Bond) => (o.fails ? "it fails at" : "the adhesive reaches its strength at"), last = d.steps[d.steps.length - 1], step = d.steps[0];
   const said = report?.adherends?.load_in?.trim() ?? "part", part = /^(?:the|an?)\b/i.test(said) ? said : `the ${said}`, several = d.by_plies.filter((s) => s.points.length > 1);
