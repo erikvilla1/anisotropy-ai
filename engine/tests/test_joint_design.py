@@ -11,6 +11,9 @@ from anisotropy_engine.joint_design import NEAR, STIFFEST, design_joint, improve
 LAP = {"units": "mm-MPa", "adherends": {"load_in": {"name": "steel plate", "modulus": 200000}, "load_out": {"modulus": 70000}}, "steps": [{"length": 30, "load_in_thickness": 2, "load_out_thickness": 3}],
        "adhesives": [{"shear_modulus": 900, "thickness": 0.2, "shear_strength": 32}], "applied": {"load": 100}}
 
+# pushed, a lap has no bending worked, so its numbers are the closed forms of the bond held flat
+PUSHED = {**LAP, "applied": {"load": -100}}
+
 
 def state(path: str, value, unit=None) -> dict:
     return {"path": path, "value": value, "unit": unit}
@@ -24,7 +27,7 @@ def limit(length: float, inner: float, outer: float, G: float, eta: float, stren
 
 
 def test_each_input_is_tried_by_itself_and_ranked_by_what_it_brings():
-    found = improve_joint(LAP)
+    found = improve_joint(PUSHED)
     now = limit(30, 200000 * 2, 70000 * 3, 900, 0.2, 32)
     assert (found["goal"], found["unit"]) == ("limit", "N/mm") and found["present"] == pytest.approx(now, rel=1e-9)
     rows = {row["path"]: row for row in found["rows"]}
@@ -35,32 +38,106 @@ def test_each_input_is_tried_by_itself_and_ranked_by_what_it_brings():
     assert values["load_in.modulus"] == pytest.approx([limit(30, e * 2, 2.1e5, 900, 0.2, 32) for e in (133000, 300000)], rel=1e-9)
     assert rows["load_in.modulus"]["name"] == "modulus of steel plate" and rows["steps.1.length"]["matters"] == "little"
     # two and three equal steps, each adherend tapered evenly to its tip, are whole joints of their own
-    two = {**LAP, "steps": [{"length": 15, "load_in_thickness": 2, "load_out_thickness": 1.5}, {"length": 15, "load_in_thickness": 1, "load_out_thickness": 3}]}
+    two = {**PUSHED, "steps": [{"length": 15, "load_in_thickness": 2, "load_out_thickness": 1.5}, {"length": 15, "load_in_thickness": 1, "load_out_thickness": 3}]}
     assert values["steps.count"][0] == pytest.approx(joint_report(joint_from_dict(two))["adhesives"][0]["elastic_limit_load"], rel=1e-9)
     gains = [row["gain"] for row in found["rows"]]
     assert gains == sorted(gains, reverse=True) and found["rows"][0]["best"]["result"] > found["present"]
 
 
 def test_the_load_is_what_fails_first_and_the_peak_is_lowered_by_the_same_inputs():
-    weak = {**LAP, "adherends": {"load_in": {"modulus": 200000, "tension_strength": 60}, "load_out": {"modulus": 70000, "tension_strength": 300}}, "adhesives": [{"shear_modulus": 900, "thickness": 0.2, "shear_strength": 32, "plastic_strain": 0.4}]}
+    weak = {**PUSHED, "adherends": {"load_in": {"modulus": 200000, "compression_strength": 60}, "load_out": {"modulus": 70000, "compression_strength": 300}}, "adhesives": [{"shear_modulus": 900, "thickness": 0.2, "shear_strength": 32, "plastic_strain": 0.4}]}
     found = improve_joint(weak)
     assert found["goal"] == "failure" and found["present"] == pytest.approx(120) and found["first"] == "the part the load comes in through breaking"
     rows = {row["path"]: row for row in found["rows"]}
     assert rows["load_in.thickness"]["options"][1]["result"] == pytest.approx(180) and rows["adhesives.1.thickness"]["matters"] == "little"
-    peak = improve_joint(LAP, "peak")
+    peak = improve_joint(PUSHED, "peak")
     at = {row["path"]: [option["result"] for option in row["options"]] for row in peak["rows"]}
     assert peak["present"] == pytest.approx(100 * 32 / limit(30, 4e5, 2.1e5, 900, 0.2, 32)) and at["adhesives.1.thickness"][1] == pytest.approx(100 * 32 / limit(30, 4e5, 2.1e5, 900, 0.3, 32))
     assert "adhesives.1.shear_strength" not in at
     with pytest.raises(MissingValues, match="needs a load"):
-        improve_joint({key: value for key, value in LAP.items() if key != "applied"}, "peak")
+        improve_joint({key: value for key, value in PUSHED.items() if key != "applied"}, "peak")
 
 
 def test_a_joint_of_several_steps_has_every_thickness_of_a_part_tried_together():
-    stepped = {**LAP, "steps": [{"length": 15, "load_in_thickness": 2, "load_out_thickness": 1.5}, {"length": 15, "load_in_thickness": 1, "load_out_thickness": 3}]}
+    stepped = {**PUSHED, "steps": [{"length": 15, "load_in_thickness": 2, "load_out_thickness": 1.5}, {"length": 15, "load_in_thickness": 1, "load_out_thickness": 3}]}
     row = next(row for row in improve_joint(stepped)["rows"] if row["path"] == "load_out.thickness")
     assert row["unit"] == "times" and [option["value"] for option in row["options"]] == [0.667, 1.5]
     thicker = {**stepped, "steps": [step | {"load_out_thickness": step["load_out_thickness"] * 1.5} for step in stepped["steps"]]}
     assert row["options"][1]["result"] == pytest.approx(joint_report(joint_from_dict(thicker))["adhesives"][0]["elastic_limit_load"], rel=1e-9)
+
+
+BENT = {"units": "mm-MPa", "adherends": {"load_in": {"modulus": 70000, "tension_strength": 300}, "load_out": {"modulus": 70000, "tension_strength": 300}}, "steps": [{"length": 25, "load_in_thickness": 3, "load_out_thickness": 3}],
+        "adhesives": [{"shear_modulus": 900, "thickness": 0.2, "shear_strength": 30, "plastic_strain": 0.5}], "applied": {"load": 100}}
+
+
+def bent(length: float = 25, load: float = 100, free: float | None = None, **glue) -> dict:
+    side = BENT["adherends"]["load_in"] | ({} if free is None else {"free_length": free})
+    return {**BENT, "adherends": {"load_in": side, "load_out": side}, "steps": [BENT["steps"][0] | {"length": length}], "adhesives": [BENT["adhesives"][0] | glue], "applied": {"load": load}}
+
+
+def of(table: dict) -> dict:
+    return joint_report(joint_from_dict(table))["adhesives"][0]
+
+
+def tried_in(found: dict) -> dict:
+    return {row["path"]: row["options"] for row in found["rows"]}
+
+
+def test_a_pulled_lap_is_improved_by_its_loads_with_the_bending_in_them():
+    """ADR-0184 amendment 47: held flat this lap fails at three times the load that breaks its plate as it bends, and steps read as a gain."""
+    found = improve_joint(BENT)
+    rows = tried_in(found)
+    assert found["present"] == pytest.approx(of(BENT)["bent"]["breaks"]["load"]) and found["present"] < 0.4 * of(BENT)["breaks"]["load"]
+    assert found["goal"] == "failure" and found["first"].endswith("breaking") and found["bending"]["loads"] == "bent" and found["bending"]["peel"] == ["unstated"]
+    assert [option["result"] for option in rows["steps.1.length"]] == pytest.approx([of(bent(length))["bent"]["breaks"]["load"] for length in (16.7, 37.5)])
+    assert "steps.count" not in rows and found["steps_not_tried"]
+    # a longer overlap does nothing for the bond held flat, whose plate breaks first at any length, and is what helps most as it bends
+    assert found["rows"][0]["path"] == "steps.1.length" and all(option["result"] < of(BENT)["breaks"]["load"] for options in rows.values() for option in options)
+
+
+def test_a_trial_whose_bending_cannot_be_worked_has_no_load_and_is_no_gain():
+    found = improve_joint(bent(8))
+    rows = {row["path"]: row for row in found["rows"]}
+    short, thick = rows["steps.1.length"]["options"][0], rows["load_in.thickness"]["options"][1]
+    assert short == {"value": 5.33, "no_load": "short"} and thick == {"value": 4.5, "no_load": "short"}
+    assert of(bent(5.33)).get("failure_load"), "the bond held flat does have one"
+    assert rows["load_in.thickness"]["best"] is None and found["bending"]["why"] == ["short"]
+    flat = improve_joint(bent(5))  # its own bending can't be worked: every trial is held flat, the longer lap too
+    assert flat["bending"] == {"loads": "flat", "why": ["short"], "peel": None, "free_length": None} and "steps.count" in tried_in(flat)
+    assert tried_in(flat)["steps.1.length"][1]["result"] == pytest.approx(of(bent(7.5))["breaks"]["load"])
+    assert improve_joint(PUSHED)["bending"] is None
+
+
+def test_the_peel_counts_in_every_trial_or_the_trial_has_no_load():
+    found = improve_joint(bent(peel_strength=40, tensile_modulus=2500, free=100))
+    rows = tried_in(found)
+    assert found["first"] == "peel in the adhesive" and found["rows"][0]["path"] == "adhesives.1.peel_strength" and found["bending"]["peel"] == ["checked"]
+    assert rows["adhesives.1.peel_strength"][1]["result"] == pytest.approx(of(bent(peel_strength=60, tensile_modulus=2500, free=100))["bent"]["breaks"]["load"])
+    assert {"adhesives.1.tensile_modulus", "load_in.free_length", "load_out.free_length"} <= rows.keys() and found["bending"]["free_length"]["load_in"]["length"] == 100
+    softer = tried_in(improve_joint(bent(shear_modulus=400, peel_strength=40)))["adhesives.1.shear_modulus"]
+    assert softer[0] == {"value": 267.0, "no_load": "soft"} and "result" in softer[1]
+    stiffer = tried_in(improve_joint(bent(shear_modulus=250, peel_strength=40)))
+    assert stiffer["adhesives.1.shear_modulus"][1] == {"value": 375.0, "no_load": "peel"} and "adhesives.1.peel_strength" not in stiffer
+
+
+def test_the_largest_stress_is_lowered_as_the_lap_bends_and_not_past_its_failure():
+    found = improve_joint(BENT, "peak")
+    assert found["present"] == pytest.approx(of(BENT)["bending"]["at_load"]["peak_shear"]) and found["present"] > 1.1 * abs(of(BENT)["at_load"]["peak_shear"]["value"])
+    fails = of(bent(16.7))["bent"]["failure_load"]
+    assert tried_in(improve_joint(bent(load=fails * 1.02), "peak"))["steps.1.length"][0] == {"value": 16.7, "no_load": "past"}
+    with pytest.raises(ValueError, match="fails before the load stated"):
+        improve_joint(bent(load=5000), "peak")
+    with pytest.raises(ValueError, match="fails before the load stated"):  # held flat too
+        improve_joint(bent(5, load=5000), "peak")
+
+
+def test_a_lap_designed_says_what_it_fails_at_as_it_bends():
+    plates = [state(f"adherends.{side}.{key}", value, "MPa") for side in ("load_in", "load_out") for key, value in (("modulus", 70000), ("tension_strength", 300))]
+    lap = [*plates, state("steps.all.load_in_thickness", 3, "mm"), state("steps.all.load_out_thickness", 3, "mm"), state("adhesives.1.thickness", 0.2, "mm"), state("adhesives.1.shear_modulus", 900, "MPa"), state("adhesives.1.shear_strength", 30, "MPa"),
+           state("adhesives.1.plastic_strain", 0.5)]
+    found = design_joint(None, lap)
+    assert found["bends"]["load"] == pytest.approx(of(found["table"])["bent"]["breaks"]["load"]) and found["bends"]["load"] < found["chosen"]["load"]
+    assert design_joint(None, PANEL, GLASS, RULES)["bends"] is None
 
 
 PANEL = [state("adherends.load_in.modulus", 60, "GPa"), state("adherends.load_in.tension_strength", 500, "MPa"), state("steps.all.load_in_thickness", 2.4, "mm"), state("adherends.load_out.ply_thickness", 0.25, "mm"),

@@ -2,6 +2,8 @@
 
 `improve_joint`: every input of a joint tried at half as much again and at one and a half times less, one at a time, and ranked by what it does
 to the load the joint fails at, or to the adhesive's largest shear stress under the load stated (`improve.ranked`). A plain overlap is tried in two and in three equal steps too.
+A pulled lap of one bond is worked with the bending of its overlap in every trial (ADR-0184 amendment 47): then no steps are tried, as the bending of a stepped one is not worked,
+and a trial it can't be worked for has no load, as the bond held flat would read as a gain.
 
 `design_joint`: a joint whose bond is open. What is stated stays as stated. A patch or strap given by its ply is built up from one ply, one more in
 each step towards the damage; one of a stated thickness is one overlap. Every ply count, every length and every material on offer is a whole
@@ -12,7 +14,8 @@ those within `NEAR` of the strongest or, where a load is asked of it and the str
 A sentence may give the rule its shortest overlap is to be sized by instead ("add 3/lambda to the plastic zone"): the length then follows from the load the bond has to
 pass, the least that anything breaks at in a bond as long as one likes or the load asked for, over the adhesive's shear strength, with so many transfer lengths beside it.
 
-What the shear lag leaves out is left out of the choice too: peel at the ends, the bending of a one-sided patch, and the load the part carries beside the damage.
+What the shear lag leaves out is left out of the choice too: peel at the ends, the bending of a one-sided patch, and the load the part carries beside the damage. A lap that
+bends as it is pulled is chosen with its bond held flat, and what it fails at with the bending in it is given beside that (`bends`).
 """
 
 from __future__ import annotations
@@ -24,7 +27,7 @@ from typing import Callable
 
 from .bolted_design import design_limits as _limits
 from .improve import ranked, short, tried
-from .joint import PLY_KEYS, MissingValues, _layup, describe_joint, joint_from_dict, joint_report, stated_path
+from .joint import NOT_WORKED, PLY_KEYS, MissingValues, _layup, describe_joint, joint_from_dict, joint_report, not_bent, peel_of, side_by_side, stated_path, with_bending
 from .units import UNIT_SYSTEMS
 
 GOALS = ("failure", "peak")
@@ -51,7 +54,7 @@ def _strength(answer: dict, names: dict) -> tuple[float | None, str | None, bool
     breaks = answer.get("breaks") or {}
     if breaks.get("load") is not None:
         first = breaks["first"]
-        return breaks["load"], "shear in the adhesive" if first == "adhesive" else f"{names[first]} breaking", True
+        return breaks["load"], {"adhesive": "shear in the adhesive", "peel": "peel in the adhesive"}.get(first) or f"{names[first]} breaking", True
     if answer.get("failure_load") is not None:
         return abs(answer["failure_load"]), "shear in the adhesive", True
     limit = answer["elastic_limit_load"]
@@ -84,7 +87,10 @@ def _in_steps(table: dict, count: int) -> dict:
 def improve_joint(data: dict, goal: str = GOALS[0]) -> dict:
     """What raises the load the joint fails at ("failure") or lowers the adhesive's largest shear stress under the load stated ("peak"), with the first
     adhesive stated: each input tried by itself (`improve.ranked`), with what fails first at each value. `goal` comes back as "limit" where the adhesive has no
-    plastic strain stated, and the load is then the one that brings it to its shear strength."""
+    plastic strain stated, and the load is then the one that brings it to its shear strength. `bending`, of a lap that bends as it is pulled: what its
+    numbers are of, as `side_by_side` gives it, "flat" in all of them where the joint's own bending can't be worked. A trial then has `no_load` where its own
+    can't be (`NOT_WORKED`), where its adhesive is too "soft" for a peel that counts in the joint, where a "peel" counts that does not in the joint, or, for a
+    stress, where it fails before the load ("past")."""
     if goal not in GOALS:
         raise ValueError(f"The goal is one of {', '.join(GOALS)}, got {goal!r}")
     table = copy.deepcopy(data)
@@ -93,21 +99,37 @@ def improve_joint(data: dict, goal: str = GOALS[0]) -> dict:
         table.pop(key, None)
     joint = joint_from_dict(table)
     report = joint_report(joint)
-    names, units = _names(report), table["units"]
+    names, units, own = _names(report), table["units"], report["adhesives"][0]
+    why = not_bent(own)
+    bent, tried_answers = why is None, [own]
+
+    def peak_of(answer: dict) -> float | None:
+        """The largest shear stress under the load stated, None past the load the adhesive fails at."""
+        at_load = answer["bending"]["at_load"] if bent else answer["at_load"]
+        return None if at_load is None else at_load["peak_shear"] if bent else abs(at_load["peak_shear"]["value"])
 
     def answered(changed: dict) -> dict:
-        answer = joint_report(joint_from_dict(changed), bending=False)["adhesives"][0]
+        answer = joint_report(joint_from_dict(changed), bending=bent)["adhesives"][0]
+        if bent:
+            tried_answers.append(answer)
+            if (not_worked := not_bent(answer)) is not None:
+                return {"no_load": not_worked}
         if goal == "peak":
-            return {"result": abs(answer["at_load"]["peak_shear"]["value"])}
-        load, first, _ = _strength(answer, names)
+            peak = peak_of(answer)
+            return {"no_load": "past"} if peak is None else {"result": peak}
+        if bent and peel_of(answer) != peel_of(own):  # one load with the peel in it and one without are not compared
+            return {"no_load": "soft" if peel_of(answer) == "soft" else "peel"}
+        load, first, _ = _strength(with_bending(answer) if bent else answer, names)
         return {"result": load, "first": first}
 
-    load, first, fails = _strength(report["adhesives"][0], names)
-    if goal == "peak" and report["adhesives"][0]["at_load"] is None:
+    load, first, fails = _strength(with_bending(own) if bent else own, names)
+    if goal == "peak" and (table.get("applied") or {}).get("load") is None:
         raise MissingValues("The largest shear stress needs a load", ["the load"], table)
+    if goal == "peak" and peak_of(own) is None:
+        raise ValueError("The adhesive fails before the load stated, so it has no largest shear stress there to lower. Ask what would raise the load the joint fails at")
     if goal == "failure" and load is None:
         raise MissingValues("A failure load needs a strength", ["the adhesive's shear strength"], table)
-    present = load if goal == "failure" else abs(report["adhesives"][0]["at_load"]["peak_shear"]["value"])
+    present = load if goal == "failure" else peak_of(own)
     entries: list[dict] = []
     changes: dict[str, Callable[[float], dict]] = {}
 
@@ -123,7 +145,8 @@ def improve_joint(data: dict, goal: str = GOALS[0]) -> dict:
 
     for k, step in enumerate(steps) if len(steps) <= 6 else ():
         add(f"steps.{k + 1}.length", "overlap" if len(steps) == 1 else f"length of step {k + 1}", unit("length"), step["length"], tried(step["length"]), set_step(k))
-    if len(steps) == 1 and not table.get("doubler") and not any("layup" in table["adherends"][side] for side in _SIDES):
+    in_steps = len(steps) == 1 and not table.get("doubler") and not any("layup" in table["adherends"][side] for side in _SIDES)
+    if in_steps and not bent:
         add("steps.count", "number of steps", "", 1, [2, 3], lambda count: _in_steps(table, int(count)))
     for side in _SIDES:
         if "layup" in table["adherends"][side] or joint.plies[side] is not None:
@@ -142,9 +165,24 @@ def improve_joint(data: dict, goal: str = GOALS[0]) -> dict:
         if glue.get(key):
             add(f"adhesives.1.{key}", word, unit(kind) if kind else "", glue[key], tried(glue[key]), lambda value, key=key: table | {"adhesives": [glue | {key: value}]})
 
+    if bent:  # what only the bending uses, where it is stated
+        for side in _SIDES:
+            if table["adherends"][side].get("free_length"):
+                free = table["adherends"][side]["free_length"]
+                add(f"{side}.free_length", f"length of {names[side]} outside the overlap", unit("length"), free, tried(free),
+                    lambda value, side=side: table | {"adherends": table["adherends"] | {side: table["adherends"][side] | {"free_length": value}}})
+        for key, word in (("peel_strength", "adhesive's peel strength"), ("tensile_modulus", "adhesive's modulus in tension")) if goal == "failure" and peel_of(own) == "checked" else ():
+            if glue.get(key):
+                add(f"adhesives.1.{key}", word, unit("stress"), glue[key], tried(glue[key]), lambda value, key=key: table | {"adhesives": [glue | {key: value}]})
+
     rows = ranked(present, entries, lambda entry, value: answered(changes[entry["path"]](value)), higher=goal == "failure")
+    said = side_by_side([[answer] for answer in tried_answers])[0] if bent else {"loads": "flat", "why": [why], "peel": None, "free_length": None} if why in NOT_WORKED else None
+    for side, runs in ((said or {}).get("free_length") or {}).items():
+        if runs["stated"]:  # the joint's own, which every trial but its own keeps
+            runs["length"] = table["adherends"][side]["free_length"]
     return {"goal": "peak" if goal == "peak" else "failure" if fails else "limit", "present": present, "unit": report["units"]["stress" if goal == "peak" else "force"],
-            "at": None if goal != "peak" else abs(table["applied"]["load"]) if (table.get("applied") or {}).get("load") else None, "first": first if goal == "failure" else None, "rows": rows}
+            "at": None if goal != "peak" else abs(table["applied"]["load"]) if (table.get("applied") or {}).get("load") else None, "first": first if goal == "failure" else None, "rows": rows,
+            "bending": said, "steps_not_tried": in_steps and bent, "adherends": names, "length_unit": report["units"]["length"]}
 
 
 # ---------------------------------------------------------------------------------------------------------------------- a bond to choose
@@ -203,6 +241,17 @@ def _by_rule(report: dict, table: dict, load: float | None, times: float) -> dic
     return {"develops": develops, "first": None if load is not None and load < breaks["load"] else breaks["first"], "passes": passes, "plastic": plastic, "elastic": elastic, "times": times, "transfer": transfer,
             "each": plastic + elastic, "doubler": doubler, "bonds": faces,
             "most": None if answer.get("failure_load") is None else abs(answer["failure_load"]) * share}  # what the adhesive itself passes at its failure, however long the bond
+
+
+def _bends(table: dict) -> dict | None:
+    """What a lap fails at with the bending of its overlap in it, and first by what, or `why` that can't be worked; None for a joint of another kind."""
+    report = joint_report(joint_from_dict(table))
+    answer = report["adhesives"][0]
+    why = not_bent(answer)
+    if why is not None:
+        return {"load": None, "first": None, "fails": False, "why": why} if why in NOT_WORKED else None
+    load, first, fails = _strength(with_bending(answer), _names(report))
+    return {"load": load, "first": first, "fails": fails, "why": None, "peel": peel_of(answer)}
 
 
 def design_joint(data: dict | None, stated: list[dict], options: list[dict] | None = None, limits: list[dict] | None = None, whole: bool = True) -> dict:
@@ -324,6 +373,7 @@ def design_joint(data: dict | None, stated: list[dict], options: list[dict] | No
     steps = chosen["table"]["steps"]
     return {"stated": chosen["entries"], "table": chosen["table"], "report": chosen["report"], "chosen": line(chosen), "options": [line(row) for row in (*own, *others)], "worked": taken,
             "steps": [{"length": step["length"], "plies": None if chosen["plies"] is None else k, "thickness": step["load_out_thickness"]} for k, step in enumerate(steps, 1)],
+            "bends": None if ladder or "damage" in held else _bends(chosen["table"]),
             "need": None if need is None else {"load": need, "met": chosen["load"] >= need, "any": bool(carries)}, "aim": aim,
             "damage": held.get("damage"), "longest": held.get("longest"), "width": held.get("width"), "ledge": held.get("ledge"), "drop": held.get("drop"),
             "units": {"length": UNIT_SYSTEMS[units]["length"][1], "force": UNIT_SYSTEMS[units]["N"][1]},

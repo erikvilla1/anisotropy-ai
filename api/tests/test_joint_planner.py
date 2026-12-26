@@ -1916,7 +1916,8 @@ def test_what_would_raise_the_load_is_every_input_tried_and_takes_the_reasons_it
                                  step("improve", "How could I raise it?", question="How could I raise the load it fails at?", asks="failure")), RAISE_ASK, {})
     assert not made.reasons and not made.unread and [s["tool"] for s in made.steps] == ["describe", "answer", "improve"]
     found = made.steps[2]["change"]["found"]
-    assert found["kind"] == "improve" and found["goal"] == "limit" and {"adhesives.1.thickness", "steps.1.length", "steps.count"} <= {row["path"] for row in found["rows"]}
+    assert found["kind"] == "improve" and found["goal"] == "limit" and {"adhesives.1.thickness", "steps.1.length"} <= {row["path"] for row in found["rows"]}
+    assert found["bending"]["loads"] == "bent" and found["steps_not_tried"] and found["present"] < 0.7 * 286.57, "with the bending of the overlap in it, not the bond held flat's load"
     # with no strength there is no load to raise, and the step says which value is missing
     bare = jp.check_joint_plan(plan(step("describe", RAISE_ASK.split(", 70 GPa")[0], stated=[*RAISE_LAP[:-1], said("applied.load", "90", "N/mm")], whole=True), step("improve", "How could I raise the load it fails at", question="How could I raise the load it fails at?", asks="failure")),
                                RAISE_ASK.replace(", 30 MPa in shear", "").split(" (a)")[0] + " The load is 90 N/mm. How could I raise the load it fails at?", {})

@@ -715,9 +715,12 @@ This replaces amendment 1's order, where what the answer leaves out came before 
 
 - Several joints side by side (ADR-0238) follow the same rule: every load, what goes first and the largest stress with the bending in them, with the loads of the bond held flat in one line under them; no load, and why, for a joint the bending can't be worked for; and all held flat, said in the first line with the bent loads under it, where only some of them bend. What each fails at leads, not the adhesive's own load, where a part or the peel fails first. The curves, the places and the table at the steps' ends stay the bond held flat's and say so. Joints that differ only in what the bending uses are refused where it is not worked. Over a range the loads are worked at the round values alone, and at fewer of them for many joints.
 
-**Not done here.** A joint improved for a load is still worked with the bond held flat, and amendment 45's line under it says that bending is not checked. How far a bent bond yields is not given.
+- What makes a joint stronger (ADR-0238 amendment 4) is tried and ranked by the loads with the bending in them, and what lowers the largest stress by the stress with it. A value the bending can't be worked at, or that puts the peel in the load or takes it out, has no load and says why. An overlap cut into steps is not tried, as the bending of a stepped one is not worked. Where the joint's own bending can't be worked, every trial is of the bond held flat and the first line says so. A stated peel strength, modulus in tension and free length are tried too.
+- A lap whose length is left open is still chosen with its bond held flat, which its first line says, with the load it fails at as it bends right under it, held against the load asked for.
 
-**Evidence.** `engine/tests/test_bent_lap.py`, `engine/tests/test_joint_compare.py`, `engine/tests/test_joint_cases.py`, `tests/joint-bends.test.ts`, `tests/joint-compare.test.ts`, `tests/joint-cases.test.ts`.
+**Not done here.** Choosing an overlap's length by the bent loads. How far a bent bond yields is not given.
+
+**Evidence.** `engine/tests/test_bent_lap.py`, `engine/tests/test_joint_compare.py`, `engine/tests/test_joint_cases.py`, `engine/tests/test_joint_design.py`, `tests/joint-design.test.ts`, `tests/joint-bends.test.ts`, `tests/joint-compare.test.ts`, `tests/joint-cases.test.ts`.
 
 **How we will know it was wrong.** An answer that leads with a load above the one the same answer gives with the bending in it.
 

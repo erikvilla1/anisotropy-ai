@@ -390,6 +390,7 @@
          "thickness": 2.25
         }
        ],
+       "bends": null,
        "need": {
         "load": 150.0,
         "met": true,
@@ -744,6 +745,7 @@
          "load": 150.0
         },
         "rule": null,
+        "bends": null,
         "ledge": 36.0,
         "steps": [
          {
@@ -3070,7 +3072,7 @@
       "found": {
        "kind": "improve",
        "goal": "limit",
-       "present": 286.5689142206955,
+       "present": 170.89603407632853,
        "unit": "N/mm",
        "at": null,
        "first": "the adhesive reaching its shear strength",
@@ -3083,83 +3085,25 @@
          "options": [
           {
            "value": 20.0,
-           "result": 191.045942813797,
+           "result": 109.88202375086463,
            "first": "the adhesive reaching its shear strength",
-           "ratio": 0.6666666666666667
+           "ratio": 0.6429758557286779
           },
           {
            "value": 45.0,
-           "result": 429.85337133104326,
+           "result": 267.4138552600628,
            "first": "the adhesive reaching its shear strength",
-           "ratio": 1.5
+           "ratio": 1.564775079219368
           }
          ],
          "best": {
           "value": 45.0,
-          "result": 429.85337133104326,
+          "result": 267.4138552600628,
           "first": "the adhesive reaching its shear strength",
-          "ratio": 1.5
+          "ratio": 1.564775079219368
          },
-         "moves": 0.5,
-         "gain": 0.5,
-         "matters": "strong"
-        },
-        {
-         "path": "steps.count",
-         "name": "number of steps",
-         "unit": "",
-         "from": 1,
-         "options": [
-          {
-           "value": 2,
-           "result": 339.4694322291093,
-           "first": "the adhesive reaching its shear strength",
-           "ratio": 1.1845996386323798
-          },
-          {
-           "value": 3,
-           "result": 375.2473512458896,
-           "first": "the adhesive reaching its shear strength",
-           "ratio": 1.3094489060907009
-          }
-         ],
-         "best": {
-          "value": 3,
-          "result": 375.2473512458896,
-          "first": "the adhesive reaching its shear strength",
-          "ratio": 1.3094489060907009
-         },
-         "moves": 0.30944890609070086,
-         "gain": 0.30944890609070086,
-         "matters": "strong"
-        },
-        {
-         "path": "adhesives.1.thickness",
-         "name": "adhesive's thickness",
-         "unit": "mm",
-         "from": 0.2,
-         "options": [
-          {
-           "value": 0.133,
-           "result": 235.52015806713672,
-           "first": "the adhesive reaching its shear strength",
-           "ratio": 0.8218621992117241
-          },
-          {
-           "value": 0.3,
-           "result": 344.7392706586609,
-           "first": "the adhesive reaching its shear strength",
-           "ratio": 1.2029890666828107
-          }
-         ],
-         "best": {
-          "value": 0.3,
-          "result": 344.7392706586609,
-          "first": "the adhesive reaching its shear strength",
-          "ratio": 1.2029890666828107
-         },
-         "moves": 0.2029890666828107,
-         "gain": 0.2029890666828107,
+         "moves": 0.564775079219368,
+         "gain": 0.564775079219368,
          "matters": "strong"
         },
         {
@@ -3170,25 +3114,54 @@
          "options": [
           {
            "value": 600.0,
-           "result": 344.7392706586609,
+           "result": 210.9103556906253,
            "first": "the adhesive reaching its shear strength",
-           "ratio": 1.2029890666828107
+           "ratio": 1.2341442376388025
           },
           {
            "value": 1350.0,
-           "result": 235.80852342562267,
+           "result": 138.08223689493374,
            "first": "the adhesive reaching its shear strength",
-           "ratio": 0.8228684680154084
+           "ratio": 0.8079897093063089
           }
          ],
          "best": {
           "value": 600.0,
-          "result": 344.7392706586609,
+          "result": 210.9103556906253,
           "first": "the adhesive reaching its shear strength",
-          "ratio": 1.2029890666828107
+          "ratio": 1.2341442376388025
          },
-         "moves": 0.2029890666828107,
-         "gain": 0.2029890666828107,
+         "moves": 0.23414423763880254,
+         "gain": 0.23414423763880254,
+         "matters": "strong"
+        },
+        {
+         "path": "adhesives.1.thickness",
+         "name": "adhesive's thickness",
+         "unit": "mm",
+         "from": 0.2,
+         "options": [
+          {
+           "value": 0.133,
+           "result": 139.9467470194224,
+           "first": "the adhesive reaching its shear strength",
+           "ratio": 0.8188999105556596
+          },
+          {
+           "value": 0.3,
+           "result": 206.5731253797616,
+           "first": "the adhesive reaching its shear strength",
+           "ratio": 1.2087648873554218
+          }
+         ],
+         "best": {
+          "value": 0.3,
+          "result": 206.5731253797616,
+          "first": "the adhesive reaching its shear strength",
+          "ratio": 1.2087648873554218
+         },
+         "moves": 0.20876488735542176,
+         "gain": 0.20876488735542176,
          "matters": "strong"
         },
         {
@@ -3199,49 +3172,25 @@
          "options": [
           {
            "value": 16.7,
-           "result": 272.1167416936906,
+           "result": 157.06934507663607,
            "first": "the adhesive reaching its shear strength",
-           "ratio": 0.9495682476017798
+           "ratio": 0.9190929791061333
           },
           {
            "value": 37.5,
-           "result": 289.5812409179423,
+           "result": 191.19855658103845,
            "first": "the adhesive reaching its shear strength",
-           "ratio": 1.0105117008431939
+           "ratio": 1.118800431001471
           }
          ],
          "best": {
           "value": 37.5,
-          "result": 289.5812409179423,
+          "result": 191.19855658103845,
           "first": "the adhesive reaching its shear strength",
-          "ratio": 1.0105117008431939
+          "ratio": 1.118800431001471
          },
-         "moves": 0.050431752398220175,
-         "gain": 0.01051170084319386,
-         "matters": "some"
-        },
-        {
-         "path": "load_in.thickness",
-         "name": "thickness of the part the load comes in through",
-         "unit": "mm",
-         "from": 3.0,
-         "options": [
-          {
-           "value": 2.0,
-           "result": 215.14025023260274,
-           "first": "the adhesive reaching its shear strength",
-           "ratio": 0.7507452468027173
-          },
-          {
-           "value": 4.5,
-           "result": 261.4401149453285,
-           "first": "the adhesive reaching its shear strength",
-           "ratio": 0.9123114963683238
-          }
-         ],
-         "best": null,
-         "moves": 0.24925475319728274,
-         "gain": 0.0,
+         "moves": 0.11880043100147097,
+         "gain": 0.11880043100147097,
          "matters": "strong"
         },
         {
@@ -3252,20 +3201,83 @@
          "options": [
           {
            "value": 2.0,
-           "result": 215.14025023260274,
+           "result": 155.95938153009766,
            "first": "the adhesive reaching its shear strength",
-           "ratio": 0.7507452468027173
+           "ratio": 0.9125980153549987
           },
           {
            "value": 4.5,
-           "result": 261.44011494532856,
+           "result": 177.39982985352032,
            "first": "the adhesive reaching its shear strength",
-           "ratio": 0.9123114963683239
+           "ratio": 1.0380570316470126
           }
          ],
-         "best": null,
-         "moves": 0.24925475319728274,
-         "gain": 0.0,
+         "best": {
+          "value": 4.5,
+          "result": 177.39982985352032,
+          "first": "the adhesive reaching its shear strength",
+          "ratio": 1.0380570316470126
+         },
+         "moves": 0.08740198464500126,
+         "gain": 0.038057031647012574,
+         "matters": "some"
+        },
+        {
+         "path": "load_in.thickness",
+         "name": "thickness of the part the load comes in through",
+         "unit": "mm",
+         "from": 3.0,
+         "options": [
+          {
+           "value": 2.0,
+           "result": 155.95938586963808,
+           "first": "the adhesive reaching its shear strength",
+           "ratio": 0.9125980407478667
+          },
+          {
+           "value": 4.5,
+           "result": 177.39982537696122,
+           "first": "the adhesive reaching its shear strength",
+           "ratio": 1.0380570054523783
+          }
+         ],
+         "best": {
+          "value": 4.5,
+          "result": 177.39982537696122,
+          "first": "the adhesive reaching its shear strength",
+          "ratio": 1.0380570054523783
+         },
+         "moves": 0.08740195925213334,
+         "gain": 0.038057005452378334,
+         "matters": "some"
+        },
+        {
+         "path": "load_out.modulus",
+         "name": "modulus of the part the load leaves through",
+         "unit": "MPa",
+         "from": 70000.0,
+         "options": [
+          {
+           "value": 46700.0,
+           "result": 143.53317290543086,
+           "first": "the adhesive reaching its shear strength",
+           "ratio": 0.839885920590314
+          },
+          {
+           "value": 105000.0,
+           "result": 172.09465726614746,
+           "first": "the adhesive reaching its shear strength",
+           "ratio": 1.0070137566169826
+          }
+         ],
+         "best": {
+          "value": 105000.0,
+          "result": 172.09465726614746,
+          "first": "the adhesive reaching its shear strength",
+          "ratio": 1.0070137566169826
+         },
+         "moves": 0.16011407940968603,
+         "gain": 0.007013756616982558,
          "matters": "strong"
         },
         {
@@ -3276,47 +3288,53 @@
          "options": [
           {
            "value": 46700.0,
-           "result": 215.2460903169993,
+           "result": 143.53317755372544,
            "first": "the adhesive reaching its shear strength",
-           "ratio": 0.751114582341725
+           "ratio": 0.8398859477898603
           },
           {
            "value": 105000.0,
-           "result": 261.44011494532856,
+           "result": 172.09465170011592,
            "first": "the adhesive reaching its shear strength",
-           "ratio": 0.9123114963683239
+           "ratio": 1.0070137240472885
           }
          ],
-         "best": null,
-         "moves": 0.248885417658275,
-         "gain": 0.0,
-         "matters": "strong"
-        },
-        {
-         "path": "load_out.modulus",
-         "name": "modulus of the part the load leaves through",
-         "unit": "MPa",
-         "from": 70000.0,
-         "options": [
-          {
-           "value": 46700.0,
-           "result": 215.2460903169993,
-           "first": "the adhesive reaching its shear strength",
-           "ratio": 0.751114582341725
-          },
-          {
-           "value": 105000.0,
-           "result": 261.44011494532856,
-           "first": "the adhesive reaching its shear strength",
-           "ratio": 0.9123114963683239
-          }
-         ],
-         "best": null,
-         "moves": 0.248885417658275,
-         "gain": 0.0,
+         "best": {
+          "value": 105000.0,
+          "result": 172.09465170011592,
+          "first": "the adhesive reaching its shear strength",
+          "ratio": 1.0070137240472885
+         },
+         "moves": 0.16011405221013975,
+         "gain": 0.007013724047288505,
          "matters": "strong"
         }
-       ]
+       ],
+       "bending": {
+        "loads": "bent",
+        "why": [],
+        "peel": [
+         "unstated"
+        ],
+        "free_length": {
+         "load_in": {
+          "stated": false,
+          "length": null,
+          "at_least": 109.47893634229646
+         },
+         "load_out": {
+          "stated": false,
+          "length": null,
+          "at_least": 109.47893496098473
+         }
+        }
+       },
+       "steps_not_tried": true,
+       "adherends": {
+        "load_in": "the part the load comes in through",
+        "load_out": "the part the load leaves through"
+       },
+       "length_unit": "mm"
       }
      },
      "question": "How could I raise the load it fails at?",
@@ -3439,248 +3457,264 @@
          {
           "best": {
            "first": "the adhesive reaching its shear strength",
-           "ratio": 1.5,
+           "ratio": 1.564775079219368,
            "value": 45.0,
-           "result": 429.85337133104326
+           "result": 267.4138552600628
           },
           "from": 30.0,
-          "gain": 0.5,
+          "gain": 0.564775079219368,
           "name": "adhesive's shear strength",
           "path": "adhesives.1.shear_strength",
           "unit": "MPa",
-          "moves": 0.5,
+          "moves": 0.564775079219368,
           "matters": "strong",
           "options": [
            {
             "first": "the adhesive reaching its shear strength",
-            "ratio": 0.6666666666666667,
+            "ratio": 0.6429758557286779,
             "value": 20.0,
-            "result": 191.045942813797
+            "result": 109.88202375086463
            },
            {
             "first": "the adhesive reaching its shear strength",
-            "ratio": 1.5,
+            "ratio": 1.564775079219368,
             "value": 45.0,
-            "result": 429.85337133104326
+            "result": 267.4138552600628
            }
           ]
          },
          {
           "best": {
            "first": "the adhesive reaching its shear strength",
-           "ratio": 1.3094489060907009,
-           "value": 3,
-           "result": 375.2473512458896
-          },
-          "from": 1,
-          "gain": 0.30944890609070086,
-          "name": "number of steps",
-          "path": "steps.count",
-          "unit": "",
-          "moves": 0.30944890609070086,
-          "matters": "strong",
-          "options": [
-           {
-            "first": "the adhesive reaching its shear strength",
-            "ratio": 1.1845996386323798,
-            "value": 2,
-            "result": 339.4694322291093
-           },
-           {
-            "first": "the adhesive reaching its shear strength",
-            "ratio": 1.3094489060907009,
-            "value": 3,
-            "result": 375.2473512458896
-           }
-          ]
-         },
-         {
-          "best": {
-           "first": "the adhesive reaching its shear strength",
-           "ratio": 1.2029890666828107,
-           "value": 0.3,
-           "result": 344.7392706586609
-          },
-          "from": 0.2,
-          "gain": 0.2029890666828107,
-          "name": "adhesive's thickness",
-          "path": "adhesives.1.thickness",
-          "unit": "mm",
-          "moves": 0.2029890666828107,
-          "matters": "strong",
-          "options": [
-           {
-            "first": "the adhesive reaching its shear strength",
-            "ratio": 0.8218621992117241,
-            "value": 0.133,
-            "result": 235.52015806713672
-           },
-           {
-            "first": "the adhesive reaching its shear strength",
-            "ratio": 1.2029890666828107,
-            "value": 0.3,
-            "result": 344.7392706586609
-           }
-          ]
-         },
-         {
-          "best": {
-           "first": "the adhesive reaching its shear strength",
-           "ratio": 1.2029890666828107,
+           "ratio": 1.2341442376388025,
            "value": 600.0,
-           "result": 344.7392706586609
+           "result": 210.9103556906253
           },
           "from": 900.0,
-          "gain": 0.2029890666828107,
+          "gain": 0.23414423763880254,
           "name": "adhesive's shear modulus",
           "path": "adhesives.1.shear_modulus",
           "unit": "MPa",
-          "moves": 0.2029890666828107,
+          "moves": 0.23414423763880254,
           "matters": "strong",
           "options": [
            {
             "first": "the adhesive reaching its shear strength",
-            "ratio": 1.2029890666828107,
+            "ratio": 1.2341442376388025,
             "value": 600.0,
-            "result": 344.7392706586609
+            "result": 210.9103556906253
            },
            {
             "first": "the adhesive reaching its shear strength",
-            "ratio": 0.8228684680154084,
+            "ratio": 0.8079897093063089,
             "value": 1350.0,
-            "result": 235.80852342562267
+            "result": 138.08223689493374
            }
           ]
          },
          {
           "best": {
            "first": "the adhesive reaching its shear strength",
-           "ratio": 1.0105117008431939,
+           "ratio": 1.2087648873554218,
+           "value": 0.3,
+           "result": 206.5731253797616
+          },
+          "from": 0.2,
+          "gain": 0.20876488735542176,
+          "name": "adhesive's thickness",
+          "path": "adhesives.1.thickness",
+          "unit": "mm",
+          "moves": 0.20876488735542176,
+          "matters": "strong",
+          "options": [
+           {
+            "first": "the adhesive reaching its shear strength",
+            "ratio": 0.8188999105556596,
+            "value": 0.133,
+            "result": 139.9467470194224
+           },
+           {
+            "first": "the adhesive reaching its shear strength",
+            "ratio": 1.2087648873554218,
+            "value": 0.3,
+            "result": 206.5731253797616
+           }
+          ]
+         },
+         {
+          "best": {
+           "first": "the adhesive reaching its shear strength",
+           "ratio": 1.118800431001471,
            "value": 37.5,
-           "result": 289.5812409179423
+           "result": 191.19855658103845
           },
           "from": 25.0,
-          "gain": 0.01051170084319386,
+          "gain": 0.11880043100147097,
           "name": "overlap",
           "path": "steps.1.length",
           "unit": "mm",
-          "moves": 0.050431752398220175,
+          "moves": 0.11880043100147097,
+          "matters": "strong",
+          "options": [
+           {
+            "first": "the adhesive reaching its shear strength",
+            "ratio": 0.9190929791061333,
+            "value": 16.7,
+            "result": 157.06934507663607
+           },
+           {
+            "first": "the adhesive reaching its shear strength",
+            "ratio": 1.118800431001471,
+            "value": 37.5,
+            "result": 191.19855658103845
+           }
+          ]
+         },
+         {
+          "best": {
+           "first": "the adhesive reaching its shear strength",
+           "ratio": 1.0380570316470126,
+           "value": 4.5,
+           "result": 177.39982985352032
+          },
+          "from": 3.0,
+          "gain": 0.038057031647012574,
+          "name": "thickness of the part the load leaves through",
+          "path": "load_out.thickness",
+          "unit": "mm",
+          "moves": 0.08740198464500126,
           "matters": "some",
           "options": [
            {
             "first": "the adhesive reaching its shear strength",
-            "ratio": 0.9495682476017798,
-            "value": 16.7,
-            "result": 272.1167416936906
+            "ratio": 0.9125980153549987,
+            "value": 2.0,
+            "result": 155.95938153009766
            },
            {
             "first": "the adhesive reaching its shear strength",
-            "ratio": 1.0105117008431939,
-            "value": 37.5,
-            "result": 289.5812409179423
+            "ratio": 1.0380570316470126,
+            "value": 4.5,
+            "result": 177.39982985352032
            }
           ]
          },
          {
-          "best": null,
+          "best": {
+           "first": "the adhesive reaching its shear strength",
+           "ratio": 1.0380570054523783,
+           "value": 4.5,
+           "result": 177.39982537696122
+          },
           "from": 3.0,
-          "gain": 0.0,
+          "gain": 0.038057005452378334,
           "name": "thickness of the part the load comes in through",
           "path": "load_in.thickness",
           "unit": "mm",
-          "moves": 0.24925475319728274,
-          "matters": "strong",
+          "moves": 0.08740195925213334,
+          "matters": "some",
           "options": [
            {
             "first": "the adhesive reaching its shear strength",
-            "ratio": 0.7507452468027173,
+            "ratio": 0.9125980407478667,
             "value": 2.0,
-            "result": 215.14025023260274
+            "result": 155.95938586963808
            },
            {
             "first": "the adhesive reaching its shear strength",
-            "ratio": 0.9123114963683238,
+            "ratio": 1.0380570054523783,
             "value": 4.5,
-            "result": 261.4401149453285
+            "result": 177.39982537696122
            }
           ]
          },
          {
-          "best": null,
-          "from": 3.0,
-          "gain": 0.0,
-          "name": "thickness of the part the load leaves through",
-          "path": "load_out.thickness",
-          "unit": "mm",
-          "moves": 0.24925475319728274,
-          "matters": "strong",
-          "options": [
-           {
-            "first": "the adhesive reaching its shear strength",
-            "ratio": 0.7507452468027173,
-            "value": 2.0,
-            "result": 215.14025023260274
-           },
-           {
-            "first": "the adhesive reaching its shear strength",
-            "ratio": 0.9123114963683239,
-            "value": 4.5,
-            "result": 261.44011494532856
-           }
-          ]
-         },
-         {
-          "best": null,
+          "best": {
+           "first": "the adhesive reaching its shear strength",
+           "ratio": 1.0070137566169826,
+           "value": 105000.0,
+           "result": 172.09465726614746
+          },
           "from": 70000.0,
-          "gain": 0.0,
-          "name": "modulus of the part the load comes in through",
-          "path": "load_in.modulus",
-          "unit": "MPa",
-          "moves": 0.248885417658275,
-          "matters": "strong",
-          "options": [
-           {
-            "first": "the adhesive reaching its shear strength",
-            "ratio": 0.751114582341725,
-            "value": 46700.0,
-            "result": 215.2460903169993
-           },
-           {
-            "first": "the adhesive reaching its shear strength",
-            "ratio": 0.9123114963683239,
-            "value": 105000.0,
-            "result": 261.44011494532856
-           }
-          ]
-         },
-         {
-          "best": null,
-          "from": 70000.0,
-          "gain": 0.0,
+          "gain": 0.007013756616982558,
           "name": "modulus of the part the load leaves through",
           "path": "load_out.modulus",
           "unit": "MPa",
-          "moves": 0.248885417658275,
+          "moves": 0.16011407940968603,
           "matters": "strong",
           "options": [
            {
             "first": "the adhesive reaching its shear strength",
-            "ratio": 0.751114582341725,
+            "ratio": 0.839885920590314,
             "value": 46700.0,
-            "result": 215.2460903169993
+            "result": 143.53317290543086
            },
            {
             "first": "the adhesive reaching its shear strength",
-            "ratio": 0.9123114963683239,
+            "ratio": 1.0070137566169826,
             "value": 105000.0,
-            "result": 261.44011494532856
+            "result": 172.09465726614746
+           }
+          ]
+         },
+         {
+          "best": {
+           "first": "the adhesive reaching its shear strength",
+           "ratio": 1.0070137240472885,
+           "value": 105000.0,
+           "result": 172.09465170011592
+          },
+          "from": 70000.0,
+          "gain": 0.007013724047288505,
+          "name": "modulus of the part the load comes in through",
+          "path": "load_in.modulus",
+          "unit": "MPa",
+          "moves": 0.16011405221013975,
+          "matters": "strong",
+          "options": [
+           {
+            "first": "the adhesive reaching its shear strength",
+            "ratio": 0.8398859477898603,
+            "value": 46700.0,
+            "result": 143.53317755372544
+           },
+           {
+            "first": "the adhesive reaching its shear strength",
+            "ratio": 1.0070137240472885,
+            "value": 105000.0,
+            "result": 172.09465170011592
            }
           ]
          }
         ],
         "unit": "N/mm",
         "first": "the adhesive reaching its shear strength",
-        "present": 286.5689142206955
+        "bending": {
+         "why": [],
+         "peel": [
+          "unstated"
+         ],
+         "loads": "bent",
+         "free_length": {
+          "load_in": {
+           "length": null,
+           "stated": false,
+           "at_least": 109.47893634229646
+          },
+          "load_out": {
+           "length": null,
+           "stated": false,
+           "at_least": 109.47893496098473
+          }
+         }
+        },
+        "present": 170.89603407632853,
+        "adherends": {
+         "load_in": "the part the load comes in through",
+         "load_out": "the part the load leaves through"
+        },
+        "length_unit": "mm",
+        "steps_not_tried": true
        },
        "action": "improve"
       },

@@ -1,8 +1,8 @@
 /** A bonded patch or overlap chosen by working each one (ADR-0238 amendment 4), in words, a graph and a table: from the engine's own choice as the
  * plan's step holds it. This file words and orders what it is given and works out no result (ADR-0001). */
 import { cap, listed, withUnit, type CompareView } from "./compare-view";
-import type { Improved } from "./improve";
-import type { JointReport } from "./joint";
+import { valueOf, type Improved } from "./improve";
+import { comparedLeavesOut, NOT_COMPARED, WHY_NOT_BENT, type JointReport } from "./joint";
 import { shown, unitText } from "./repair";
 import { CATEGORICAL } from "./studio-colors";
 
@@ -10,6 +10,8 @@ type Bond = { name: string; plies: number | null; lengths: number[]; overlap: nu
 export type BondDesign = {
   chosen: Bond; options: Bond[]; worked: number; steps: { length: number; plies: number | null; thickness: number }[]; by_plies: { name: string; points: { plies: number; load: number }[] }[];
   need: { load: number; met: boolean; any: boolean } | null; aim: "strongest" | "lightest"; damage: number | null; longest: number | null; width: number | null; ledge: number | null; drop: number | null;
+  /** what a lap fails at with the bending of its overlap in it, or why that can't be worked: it is chosen with its bond held flat; null for a joint this does not concern, none in one kept from before */
+  bends?: { load: number | null; first: string | null; fails: boolean; why: string | null; peel?: "checked" | "soft" | "unstated" } | null;
   by_transfer: string[]; most: number; stiffness: number; /** the ply's own values stated beside a laminate's, and not used */ ply_aside?: boolean;
   /** the shortest overlap by the rule the message gives (ADR-0238 amendment 5): what the bond has to pass, and the two lengths it takes */
   rule?: { develops: number; first: string | null; passes: number; plastic: number; elastic: number; times: number; each: number; doubler: boolean; bonds: number; most: number | null } | null; units: { length: string; force: string };
@@ -27,21 +29,43 @@ export function readImproved(change: unknown): Improved | null {
   const c = change as { action?: string; found?: Partial<Improved> } | null;
   return typeof c === "object" && c !== null && c.action === "improve" && (typeof c.found?.refused === "string" || Array.isArray(c.found?.rows)) ? (c.found as Improved) : null;
 }
+/** Why a value tried has no number beside the joint's own. */
+const NOT_GIVEN: Record<string, string> = { soft: "the adhesive is too soft there for its peel to be worked by hand, and it may peel first",
+  peel: "the adhesive's peel can be worked there and not in the joint as it is, so the two can't be compared", past: "the adhesive fails before the load stated" };
+const partSaid = (found: Improved, side: "load_in" | "load_out"): string => { const name = found.adherends?.[side]?.trim(); return !name ? (side === "load_in" ? "the part the load comes in through" : "the part the load leaves through") : /^(?:the|an?|each)\s/i.test(name) ? name : `the ${name}`; };
+/** What stands under the inputs tried on a bonded joint (ADR-0184 amendment 47): the values with no number and why, the steps not tried, and what the numbers do not check. */
+export function improvedUnder(found: Improved): string[] {
+  const why = new Map<string, string[]>();
+  for (const r of found.rows ?? []) for (const o of r.options) if (o.no_load) why.set(o.no_load, [...(why.get(o.no_load) ?? []), `the ${r.name} at ${valueOf(r, o.value)}`]);
+  const number = found.goal === "peak" ? "stress" : "load", bends = (w: string) => (WHY_NOT_BENT[w] ? `the bending can't be worked there: ${WHY_NOT_BENT[w]}` : (NOT_GIVEN[w] ?? "the bending can't be worked there"));
+  return [...Array.from(why, ([w, at]) => `No ${number} is given for ${listed(at)}, as ${bends(w)}.`),
+    ...(found.steps_not_tried ? ["An overlap cut into steps is not tried: the bending of a stepped one can't be worked here."] : []),
+    ...(found.bending ? comparedLeavesOut(found.bending, unitText(found.length_unit ?? "mm"), (side) => partSaid(found, side), () => "the adhesive") : found.goal === "peak" ? [] : [NOT_COMPARED])];
+}
+
+/** What the bending of a lap's overlap makes of the one chosen, right under its headline. */
+function bendsSaid(d: BondDesign, force: string): string | null {
+  const b = d.bends;
+  if (!b) return null;
+  if (b.load === null) return `A lap with one bond bends as it is pulled and fails at less${b.why && WHY_NOT_BENT[b.why] ? `, and that can't be worked here: ${WHY_NOT_BENT[b.why]}` : ""}.`;
+  const short = d.need && b.load < d.need.load ? ` That is below the ${shown(d.need.load)} ${force} asked for: the length is chosen with the bond held flat.` : "";
+  return `It bends as it is pulled, and with that ${b.fails ? "it fails at" : "the adhesive reaches its strength at"} ${shown(b.load)} ${force}, first by ${b.first}.${short}${b.peel === "checked" ? "" : " Its peel is not checked."}`;
+}
 
 const NUMBERS: Record<number, string> = { 2: "two" };
 /** A bond sized by the rule its message gives: its shortest length first, then what each part of it is for. */
 function ruledView(d: BondDesign, rule: NonNullable<BondDesign["rule"]>): CompareView {
   const length = unitText(d.units.length), force = unitText(d.units.force), size = (v: number) => withUnit(shown(v, 4), length), { chosen } = d, longer = chosen.overlap > rule.each * (rule.doubler ? 2 : 1) * 1.0001;
-  const side = rule.doubler ? chosen.overlap / 2 : chosen.overlap;
+  const side = rule.doubler ? chosen.overlap / 2 : chosen.overlap, bends = bendsSaid(d, force), flat = d.bends ? ", with the bond held flat" : "";
   return {
-    lead: rule.doubler ? `The doubler needs ${size(side)} from its middle to its edge, ${size(chosen.overlap)} in all` : `The overlap needs to be ${size(side)}`,
-    second: `The plastic zone takes ${size(rule.plastic)} and the elastic zone, ${shown(rule.times, 3)}/λ, takes ${size(rule.elastic)}${longer ? `. The least length asked for is longer than their sum, ${size(rule.each)}` : ""}.`,
+    lead: rule.doubler ? `The doubler needs ${size(side)} from its middle to its edge, ${size(chosen.overlap)} in all` : `The overlap needs to be ${size(side)}${flat}`,
+    second: `${bends ? `${bends} ` : ""}The plastic zone takes ${size(rule.plastic)} and the elastic zone, ${shown(rule.times, 3)}/λ, takes ${size(rule.elastic)}${longer ? `. The least length asked for is longer than their sum, ${size(rule.each)}` : ""}.`,
     rest: [
       rule.first === null ? `It has to pass ${shown(rule.passes)} ${force}, ${rule.doubler ? `the doubler's share of the ${shown(rule.develops)} ${force} asked for` : "the load asked for"}.`
         : `The most the bond has to pass${rule.doubler ? " into the doubler" : ""} is ${shown(rule.passes)} ${force}, ${rule.doubler ? `the doubler's share of the joint's ${shown(rule.develops)} ${force}, ` : ""}set by ${rule.first === "adhesive" ? "the adhesive, however long the bond is" : chosen.first}.`,
       ...(typeof rule.most === "number" && rule.first !== "adhesive" ? [`A bond long enough can pass ${shown(rule.most)} ${force} before its adhesive fails, ${shown(rule.most / rule.passes, 3)} times that.`] : []),
       `The plastic zone is that load over the adhesive's shear strength${rule.bonds > 1 ? `, on ${NUMBERS[rule.bonds]} bonds` : ""}. 1/λ is the length over which the elastic bond hands the load across.`,
-      `Worked at this length, the joint ${chosen.fails ? "fails at" : "reaches its adhesive's strength at"} ${shown(chosen.load)} ${force}, first by ${chosen.first}.`,
+      `Worked at this length${flat}, the joint ${chosen.fails ? "fails at" : "reaches its adhesive's strength at"} ${shown(chosen.load)} ${force}, first by ${chosen.first}.`,
       "It is a design rule and has no margin of its own. It leaves out peel at the ends and what the adhesive does over years under load."],
     method: "Hand calculation · shear lag, with the adhesive's plastic zone · peel not included", graph: null,
     table: { caption: "How the length is made up", head: ["Part", `Length (${length})`], rows: [{ own: false, cells: ["Plastic zone", shown(rule.plastic, 4)] }, { own: false, cells: [`Elastic zone, ${shown(rule.times, 3)}/λ`, shown(rule.elastic, 4)] }, { own: true, cells: [rule.doubler ? "Middle to edge" : "Overlap", shown(rule.each, 4)] }] },
@@ -56,15 +80,15 @@ export function bondDesignView(d: BondDesign, report?: Pick<JointReport, "adhere
   if (d.rule) return ruledView(d, d.rule);
   const length = unitText(d.units.length), force = unitText(d.units.force), size = (v: number) => withUnit(shown(v, 4), length), { chosen, need } = d, plies = chosen.plies, patch = plies !== null;
   const named = d.options.some((o) => o.name), fails = (o: Bond) => (o.fails ? "it fails at" : "the adhesive reaches its strength at"), last = d.steps[d.steps.length - 1], step = d.steps[0];
-  const said = report?.adherends?.load_in?.trim() ?? "part", part = /^(?:the|an?)\b/i.test(said) ? said : `the ${said}`, several = d.by_plies.filter((s) => s.points.length > 1);
+  const said = report?.adherends?.load_in?.trim() ?? "part", part = /^(?:the|an?)\b/i.test(said) ? said : `the ${said}`, flat = d.bends ? ", with the bond held flat" : "", several = d.by_plies.filter((s) => s.points.length > 1);
   return {
     lead: patch ? `Use ${plural(plies, "ply", "plies")}${chosen.name ? `, ${chosen.name}` : ""}, in ${plural(d.steps.length, "step")}${d.damage === null ? "" : " on each side of the damage"}: ${fails(chosen)} ${shown(chosen.load)} ${force}`
-      : `Overlap the parts by ${size(chosen.overlap)}${chosen.name ? ` with ${chosen.name}` : ""}: ${fails(chosen)} ${shown(chosen.load)} ${force}`,
+      : `Overlap the parts by ${size(chosen.overlap)}${chosen.name ? ` with ${chosen.name}` : ""}: ${fails(chosen)} ${shown(chosen.load)} ${force}${flat}`,
     second: patch ? `${d.steps.length > 1 ? `The full ${size(last.thickness)} thickness reaches ${size(last.length)} from the ${d.damage === null ? "joint's end" : "edge of the damage"}, then one ply ends every ${size(step.length)}` : `The one ply reaches ${size(last.length)} from the ${d.damage === null ? "joint's end" : "edge of the damage"}`}. The bond is ${size(chosen.overlap)} long${d.damage === null ? "" : ` on each side and the whole patch ${size(chosen.long)}`}${d.width ? `, ${size(d.width)} wide` : ""}.`
-      : null,
+      : bendsSaid(d, force),
     rest: [
-      ...(need ? [need.met ? `That is above the ${shown(need.load)} ${force} asked for, in what is checked.` : `That is below the ${shown(need.load)} ${force} asked for: nothing tried carries it.`] : []),
-      `It fails first by ${chosen.first}.`,
+      ...(need ? [need.met ? `That is above the ${shown(need.load)} ${force} asked for, ${d.bends ? "with the bond held flat" : "in what is checked"}.` : `That is below the ${shown(need.load)} ${force} asked for: nothing tried carries it.`] : []),
+      `It fails first by ${chosen.first}${flat}.`,
       ...(patch ? [`At its thickest the patch is ${shown(d.stiffness, 3)} times as stiff as ${part}.`] : []),
       ...(d.ledge !== null || d.drop !== null || d.longest !== null ? [`It keeps to ${listed([...(d.ledge === null ? [] : [`at least ${size(d.ledge)} past the damage`]), ...(d.drop === null ? [] : [`more than ${size(d.drop)} for each ply dropped`]), ...(d.longest === null ? [] : [`no more than ${size(d.longest)} in all`])])}.`] : []),
       ...(d.by_transfer.length ? [`No rule for the ${listed(d.by_transfer.map((key) => (key === "ledge" ? (patch ? "length past the damage" : "overlap") : "ply drops")))} was given, so it is set by the joint's own transfer length, 1/λ, over which the adhesive hands the load across.`] : []),

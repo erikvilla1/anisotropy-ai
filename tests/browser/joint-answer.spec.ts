@@ -489,6 +489,7 @@ test("a patch asked to be designed is answered with its plies, steps and size, a
   await page.setViewportSize({ width: 1280, height: 900 });
   await say(page, made.improve.plan.ask);
   await expect(chat.getByTestId("improve-card")).toContainText("helps most");
+  await expect(chat.getByTestId("improve-card")).toContainText("shear lag with the overlap's bending"); // not the bond held flat's loads
   expect(bannedIn(await chat.innerText())).toEqual([]);
   expect(errors).toEqual([]);
 });
