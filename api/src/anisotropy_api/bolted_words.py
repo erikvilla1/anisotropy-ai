@@ -20,6 +20,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from .numbers_read import metric_threads
+from .planner_kinds import rows_listed
 
 _LENGTH = {"mm": 1.0, "cm": 10.0, "m": 1000.0, "in": 25.4, "inch": 25.4, "inches": 25.4, "mil": .0254, "mils": .0254}
 _FORCE = {"n": 1.0, "kn": 1e3, "mn": 1e6, "lb": 4.4482216152605, "lbs": 4.4482216152605, "lbf": 4.4482216152605, "kip": 4448.2216152605, "kips": 4448.2216152605}
@@ -288,6 +289,8 @@ def _shape_said(entries: list[dict[str, Any]], sentence: str, written: list[Writ
         reasons.append(f"the sentence says {'single' if single else 'double'} shear, not {shear}")
     for path in ("rows.count", "rows.all.bolts"):
         entry = stated.get(path)
+        if entry and path == "rows.count" and entry["value"] == rows_listed("rows", entries):
+            continue  # counted by the rows themselves
         places = [w for w in written if _alike(w.bare, float(entry["value"]))] if entry and not entry.get("worked") else []
         word = next((w for w, c in _COUNTS.items() if entry and c == entry["value"] and re.search(rf"\b{w}\b", sentence, re.I)), None)
         if places and not word and all(w.quantity for w in places):

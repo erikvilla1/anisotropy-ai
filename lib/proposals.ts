@@ -40,9 +40,10 @@ const shortened = (quote: string) => quote.length <= QUOTE_SHOWN ? quote : `${qu
 /** A result asked for that no page works out yet: "what load does it fail at, and how?", or the result named with no value beside it. */
 const asksResult = (p: UnreadPart): boolean => p.reason === "not_offered" && (asksOfStatement(p.quote) || !/\d/.test(p.quote));
 /** What was asked and a plan does not answer, which its card keeps saying once it is approved and done: the answer beside it is not all
- * that was asked (ADR-0144 amendment 33), whether another plan could answer it or none does yet (amendment 35). The other lines, a value
+ * that was asked (ADR-0144 amendment 33), whether another plan could answer it or none does yet (amendment 35). A value the answer does not
+ * use stays too: a factor of safety left out changes how the answer is read (ADR-0236 amendment 7). The other lines, a value
  * no page takes among them, are choices to make before the approval. */
-export const leftUnanswered = (parts: UnreadPart[]): UnreadPart[] => parts.filter((p) => p.reason === "not_planned" || p.reason === "check_values" || asksResult(p));
+export const leftUnanswered = (parts: UnreadPart[]): UnreadPart[] => parts.filter((p) => ["not_planned", "check_values", "not_used"].includes(p.reason) || asksResult(p));
 /** What is said of a question no page answers yet: it sets nothing, so "set" is not its word (ADR-0144 amendment 35). */
 export const NOT_WORKED_OUT = "not worked out here yet, so it is not in the answer";
 /** What a conversation says of every part of a message its answer leaves out (ADR-0144 amendment 38): asking is the approval there, so no

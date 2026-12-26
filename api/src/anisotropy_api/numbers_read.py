@@ -77,7 +77,7 @@ _BOLT = r"(?:bolts?|fasteners?|rivets?|pins?|screws?|studs?|holes?|hi-?loks?)"
 _THREADS = {"1/4": "20|28|32", "5/16": "18|24|32", "3/8": "16|24|32", "7/16": "14|20", "1/2": "13|20", "9/16": "12|18", "5/8": "11|18", "3/4": "10|16", "7/8": "9|14"}
 _INCH_THREAD = re.compile("|".join(rf"(?<![\w./-]){size}\s?[-–]\s?(?:{per})(?![\w./]|-\d)" for size, per in _THREADS.items()))
 # a numbered thread ("#10-32"), whose diameter is 0.060 in and 0.013 in more for each number; a rivet's number counts otherwise
-_NUMBERED_THREAD = re.compile(rf"(?:#|\b[Nn]o\.?\s?)(\d{{1,2}})(?:\s?[-–]\s?(?:24|28|32|36|40)\b|(?=\s+(?:\w+\s+)?screws\b))")
+_NUMBERED_THREAD = re.compile(r"(?:#|\b[Nn]o\.?\s?)(\d{1,2})(?:\s?[-–]\s?(?:24|28|32|36|40)\b|(?=\s+(?:\w+\s+)?screws\b))")
 # a fraction right before what it sizes, with no unit ("3/16 rivets"): inches, as such a size always is
 _BARE_FRACTION = re.compile(rf"(?<![\w./-])(?<!\d\s)([1357]|9|11|13|15)/(4|8|16|32)(?=[\s-]+(?:(?:dia(?:meter|\.)?|steel|titanium|alumin(?:i?um)|solid|blind|countersunk)\s+)?{_BOLT}\b)")
 _PARTS = {"half": 2, "third": 3, "quarter": 4, "eighth": 8, "sixteenth": 16, "thirty-second": 32}
@@ -86,8 +86,8 @@ _INCH = r"(?:\s*-\s*|\s+)(?:of\s+an?\s+|an\s+)?inch(?:es)?\b"
 # "three-eighths inch", "three quarters of an inch"; "three quarter inch bolts" may be three bolts, and is left as it stands
 _WORD_FRACTION = re.compile(rf"(?<!\band\s)(?<!\band\sa\s)\b(?:({'|'.join(_TOPS)})(?:-(half|quarter|eighth|sixteenth|thirty-second)s?|\s+(quarter|eighth|sixteenth|thirty-second)s))({_INCH})", re.I)
 _ONE_PART = re.compile(rf"(\ban?\s+)?(?<!\band\s)(?<!\band\sa\s)(?<!\band\san\s)(?<!-)\b(?<!\bthree\s)(?<!\bfive\s)(?<!\bseven\s)(half|quarter|eighth|sixteenth)({_INCH})", re.I)
-_MIXED = re.compile(rf"\b(?:(?P<n>one|two|three|four|five|six)\s+and\s+(?:(?:an?|one)[\s-]+(?P<of>half|quarter|eighth)|(?P<top>three|five|seven)[\s-]+(?P<ofs>quarter|eighth)s)(?:\s*-\s*|\s+)inch(?:es)?\b"
-                    rf"|an?\s+inch\s+and\s+(?:an?\s+(?P<of1>half|quarter|eighth)|(?P<top1>three|five|seven)[\s-]+(?P<ofs1>quarter|eighth)s))\b", re.I)
+_MIXED = re.compile(r"\b(?:(?P<n>one|two|three|four|five|six)\s+and\s+(?:(?:an?|one)[\s-]+(?P<of>half|quarter|eighth)|(?P<top>three|five|seven)[\s-]+(?P<ofs>quarter|eighth)s)(?:\s*-\s*|\s+)inch(?:es)?\b"
+                    r"|an?\s+inch\s+and\s+(?:an?\s+(?P<of1>half|quarter|eighth)|(?P<top1>three|five|seven)[\s-]+(?P<ofs1>quarter|eighth)s))\b", re.I)
 _WORDS = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10}
 _SOME_DIAMETERS = re.compile(rf"(?<!s of )\b({'|'.join(_WORDS)})(\s+and\s+a\s+half)?(?=\s+(?:(?:bolt|fastener|rivet|pin|hole)\s+)?diameters?\b)", re.I)
 _DOUBLE_PRIME = re.compile(r"(?<=\d)\s?[\"″”](?![A-Za-z0-9])")

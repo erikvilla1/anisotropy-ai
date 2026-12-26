@@ -660,5 +660,7 @@ def test_the_rows_listed_one_by_one_are_the_count_whether_the_sentence_writes_it
 
 def test_a_count_is_asked_for_in_words_a_person_would_use():
     from anisotropy_api.planner import asks_for
+    assert asks_for(["how many bolts each row has across the width"]) == "How many bolts does each row have across the width?"
+    assert asks_for(["how many bolts each row has"]) == "How many bolts does each row have?"
     assert asks_for(["how many rows of bolts there are"]) == "How many rows of bolts are there?"
     assert asks_for(["how many rows of bolts there are on each side of the hole"]) == "How many rows of bolts are there on each side of the hole?"
