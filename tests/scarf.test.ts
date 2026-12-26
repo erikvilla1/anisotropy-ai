@@ -58,7 +58,7 @@ test("the length a load needs leads, as the shortest on paper, with the bond's o
   const s = scarfSaid("length", LENGTH.report!, LENGTH.scarf);
   assert.equal(s.lead, "By hand calculation 380 N/mm needs a scarf at least 11.18 mm long, 5.37 to 1");
   assert.equal(s.second, "The bond decides it.");
-  assert.ok(s.rest.includes("This is the shortest that works on paper, with nothing in hand, so a real repair needs more."));
+  assert.ok(s.rest.includes("This is the shortest that works on paper, with nothing in hand, so a real repair needs a margin."));
   assert.ok(s.rest.some((l) => /^To keep the bond elastic it takes 12\.81 mm \(6\.16 to 1\)\.$/.test(l)));
   assert.equal(scarfSaid("strength", LENGTH.report!, LENGTH.scarf).lead, s.lead, "a length that was searched for is the answer to its strength too");
   const plies = change(LENGTH.report!, (r) => { r.lengths.whole = { length: 141, slope: 68, angle: 0.84, any: false }; });
@@ -92,13 +92,45 @@ test("plies are named with their count from the bottom, and the bars run from th
 
 test("several slopes are set side by side with the one that carries the most", () => {
   const view = scarfCompareView(COMPARE.compared["2"], COMPARE.scarf)!;
-  assert.equal(view.lead, "By hand calculation 40 to 1 carries the most: 802 N/mm");
+  assert.equal(view.lead, "By hand calculation 40 to 1 carries the most in tension: 802 N/mm");
   assert.equal(view.second, "The least is 707.2 N/mm, at 10 to 1.");
   assert.equal(view.table.rows.length, 3);
   for (const r of view.table.rows) assert.equal(r.cells.length, view.table.head.length);
   assert.equal(view.table.rows[0].cells.at(-1), "The bond fails in shear");
   assert.equal(view.graph!.series[0].points.length, 3);
   assert.equal(scarfCompareView({ path: "scarf.slope", refused: "no" }, COMPARE.scarf), null);
+});
+
+test("a comparison in compression says so, and a push is written by its size and its way, not as a number below zero", () => {
+  const compared = structuredClone(COMPARE.compared["2"]);
+  for (const r of compared.rows!) r.direction = "compression";
+  const pushed = scarfCompareView(compared, COMPARE.scarf)!;
+  assert.match(pushed.lead, /carries the most in compression/);
+  assert.match(pushed.method!, /static load in compression/);
+  const loads = { ...compared, path: "applied.load", unit: "N/mm", rows: compared.rows!.slice(0, 2).map((r, k) => ({ ...r, value: k ? -500 : 500, direction: k ? "compression" as const : "tension" as const })) };
+  const both = scarfCompareView(loads, COMPARE.scarf)!;
+  assert.match(both.lead, /500 N\/mm in compression carries the most/);
+  assert.doesNotMatch(JSON.stringify([both.lead, both.second, both.table]), /[-−]500/);
+  const values = scarfValues({ ...SLOPE.scarf, applied: { load: -500, direction: "compression" } }, SLOPE.report);
+  assert.ok(values.some((v) => v.is === "Load" && v.value === "500 N/mm") && values.some((v) => v.is === "Direction" && v.value === "compression"));
+});
+
+test("a patch that is what was removed but for a few values is said so, and stays a repair", () => {
+  const table = { ...SLOPE.scarf, patch: { as_laminate: true, F2t: 40 } }, values = scarfValues(table, SLOPE.report);
+  assert.ok(values.some((v) => v.is === "The patch otherwise" && v.value === "what was removed, put back"));
+  assert.ok(values.some((v) => /patch: strength across the fibres, tension/i.test(v.is) && v.value === "40 MPa"));
+  assert.ok(!values.some((v) => /as_laminate|both|true/.test(`${v.is} ${v.value}`)));
+  assert.match(scarfTitle({ ...table, patch: { as_laminate: true, layup: "[0]8" } }, SLOPE.report), /^Scarf repair/);
+});
+
+test("a longer scarf is not said to carry the load where it carries less", () => {
+  const whole = LENGTH.report!.lengths.whole!;
+  const longer = change(LENGTH.report!, (r) => { r.shape.found = false; r.shape.length = whole.length * 2; r.strength!.holds = false; r.strength!.load = 300; r.assumptions.push("A longer scarf is not always a stronger one here: work it again."); r.lengths.adherend = { ...whole, any: false }; });
+  const words = said(scarfSaid("length", longer, LENGTH.scarf));
+  assert.match(words, /which is longer, but it carries less: 300 N\/mm\./);
+  assert.match(words, /can even lower the load: work any other length again/);
+  const unstated = change(SLOPE.report!, (r) => { r.strength = null; r.not_checked.unshift("the load the repair carries: the adhesive's shear strength is not stated", "the laminate's strength, though it is stated: that load is needed for it"); });
+  assert.match(said(scarfSaid("strength", unstated, SLOPE.scarf)), /the skin's strength, which needs that load/);
 });
 
 test("values carry the units they were read in, and the lengths a row each", () => {

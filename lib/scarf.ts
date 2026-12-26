@@ -24,7 +24,7 @@ export type ScarfReport = {
   along: { load: number; x: number[]; shear_stress: number[]; shear_strain: number[]; patch_load: number[]; peak: { x: number; shear_strain: number; shear_stress: number } } | null;
   pull_across: number | null; assumptions: string[]; not_checked: string[];
 };
-export type ScarfComparedRow = { value: number | string; refused?: string; length?: number | null; slope?: number | null; found?: boolean; strength?: ScarfStrength | null; bond?: ScarfBond | null; needed?: ScarfLength | null };
+export type ScarfComparedRow = { value: number | string; refused?: string; direction?: ScarfReport["direction"]; length?: number | null; slope?: number | null; found?: boolean; strength?: ScarfStrength | null; bond?: ScarfBond | null; needed?: ScarfLength | null };
 export type ScarfCompared = { path: string; unit?: string | null; rows?: ScarfComparedRow[]; refused?: string };
 export type ScarfAsks = "strength" | "length" | "bond" | "plies" | "outside" | "whole";
 const ASKS: readonly string[] = ["strength", "length", "bond", "plies", "outside", "whole"];
@@ -78,7 +78,7 @@ export function cautions(report: ScarfReport, table: ScarfTable): string[] {
   const own = (["laminate", "patch"] as const).filter((side) => report.adherends[side]);
   const checked = report.strength ? [report.bond?.failure === null ? "the bond up to its elastic limit" : "the bond in shear", ...own.map((side) => (report.adherends[side]!.plied ? `every ply of ${sideName(table, side)}` : `the strength of ${sideName(table, side)}`))] : [];
   const always = LEFT_WORDS.filter(([is]) => report.not_checked.some((line) => is.test(line))).map(([, words]) => words);
-  const here = report.not_checked.filter((line) => /not stated|yielding in the cure|bending of a repair|^buckling$/.test(line)).map((line) => line.replace(/^the laminate(?='s)/, sideName(table, "laminate")).replace(/^the patch(?='s)/, sideName(table, "patch")));
+  const here = report.not_checked.filter((line) => /not stated|though it is stated|yielding in the cure|bending of a repair|^buckling$/.test(line)).map((line) => line.replace(", though it is stated: that load is needed for it", ", which needs that load").replace(/^the laminate(?='s)/, sideName(table, "laminate")).replace(/^the patch(?='s)/, sideName(table, "patch")));
   return [...(checked.length ? [`Checked: ${listed(checked)}.`] : []), `Not checked: ${[...here, ...always].join("; ")}.`, ...(report.strength ? [UPPER] : [])];
 }
 
@@ -110,9 +110,17 @@ function fibreLines(report: ScarfReport, table: ScarfTable): string[] {
   return least && report.strength && least.load > report.strength.load * 1.001 ? [`Fibres first break at ${shown(least.load)} ${unitsOf(table).load}, in ${sideName(table, least.side)}.`] : [];
 }
 
+const LONGER_WEAKER = /^A longer scarf is not always a stronger one here/m;
+/** The length stated beside the one the load needs. A longer one can still carry less (ADR-0243), so it is said to do where the strength says so. */
+function yoursSaid(report: ScarfReport, whole: ScarfLength, table: ScarfTable): string[] {
+  const { shape, strength: s } = report, { length: unit, load } = unitsOf(table);
+  if (shape.found || shape.length === null) return [];
+  const longer = shape.length >= whole.length * (1 - 1e-6), yours = `Yours is ${shown(shape.length)} ${unit} long`;
+  return [!longer ? `${yours}, which is too short.` : s?.holds === false ? `${yours}, which is longer, but it carries less: ${shown(s.load)} ${load}.` : `${yours}, which is longer.`];
+}
 function lengthSaid(report: ScarfReport, table: ScarfTable): ScarfSaid {
   const { lengths, load, undamaged } = report, unit = unitsOf(table), of = (l: ScarfLength) => `${shown(l.length)} ${unit.length} (${slopeWords(l.slope)})`;
-  const past = lengths.adherend && !lengths.adherend.any ? [`From ${of(lengths.adherend)} up, the laminate or the patch gives out before the bond, so more length adds little.`] : [];
+  const past = lengths.adherend && !lengths.adherend.any ? [`From ${of(lengths.adherend)} up, the laminate or the patch gives out before the bond, so more length adds little${LONGER_WEAKER.test(report.assumptions.join("\n")) ? " and can even lower the load: work any other length again" : ""}.`] : [];
   if (load === null) return { lead: "The length depends on the load", second: `State the load it has to carry, in ${unit.load}.`, rest: [...past, ...cautions(report, table)] };
   const own = `${shown(load)} ${unit.load}`, bond = lengths.failure ?? lengths.elastic, whole = lengths.whole;
   const elastic = lengths.elastic && lengths.failure && !lengths.elastic.any && !close(lengths.elastic.length, whole?.length ?? lengths.failure.length) ? [`To keep the bond elastic it takes ${of(lengths.elastic)}.`] : [];
@@ -126,8 +134,8 @@ function lengthSaid(report: ScarfReport, table: ScarfTable): ScarfSaid {
   return {
     lead: whole.any ? `Even the steepest scarf looked at, ${slopeWords(whole.slope)}, carries ${own} by hand calculation` : `By hand calculation ${own} needs a scarf at least ${shown(whole.length)} ${unit.length} long, ${slopeWords(whole.slope)}`,
     second: differ ? `The bond alone needs only ${of(bond)}. The longer scarf also keeps the laminate and the patch under their strength.` : "The bond decides it.",
-    rest: ["This is the shortest that works on paper, with nothing in hand, so a real repair needs more.", ...elastic, ...past,
-      ...(report.shape.found || report.shape.length === null ? [] : [`Yours is ${shown(report.shape.length)} ${unit.length} long${report.shape.length >= whole.length * (1 - 1e-6) ? ", which is longer" : ", which is too short"}.`]), ...cautions(report, table)],
+    rest: ["This is the shortest that works on paper, with nothing in hand, so a real repair needs a margin.", ...elastic, ...past,
+      ...yoursSaid(report, whole, table), ...cautions(report, table)],
   };
 }
 
@@ -195,7 +203,7 @@ export function scarfGraph(asks: ScarfAsks, report: ScarfReport): "bond" | "load
 }
 
 /** What the calculation is, in the small line under the answer. */
-export const scarfMethod = (report: ScarfReport | null): string => ["Hand calculation", "bond in shear along the slope", ...(report?.adherends.laminate?.plied ? ["each ply checked"] : []), `static load in ${report?.direction ?? "tension"}`].join(" · ");
+export const scarfMethod = (report: ScarfReport | null, direction: ScarfReport["direction"] | null | undefined = report?.direction): string => ["Hand calculation", "bond in shear along the slope", ...(report?.adherends.laminate?.plied ? ["each ply checked"] : []), direction ? `static load in ${direction}` : "static load"].join(" · ");
 
 const PLY_ROWS: [string, string, keyof Units | "none"][] = [["layup", "layup, bottom ply first", "none"], ["library", "library material", "none"], ["ply_thickness", "ply thickness", "length"], ["E1", "E1", "modulus"], ["E2", "E2", "modulus"], ["G12", "G12", "modulus"], ["nu12", "ν12", "none"],
   ["F1t", "strength along the fibres, tension", "stress"], ["F1c", "strength along the fibres, compression", "stress"], ["F2t", "strength across the fibres, tension", "stress"], ["F2c", "strength across the fibres, compression", "stress"], ["F6", "shear strength", "stress"],
@@ -208,8 +216,9 @@ export function scarfValues(table: ScarfTable, report: ScarfReport | null): { is
   const units: Record<string, string> = { ...unitsOf(table), none: "", deg: "°" }, out: { is: string; value: string }[] = [];
   const add = (is: string, value: unknown, unit: string) => { if (typeof value === "number") out.push({ is, value: withUnit(shown(value, 6), unit) }); else if (typeof value === "string") out.push({ is, value }); else if (Array.isArray(value)) out.push({ is, value: `[${value.join("/")}]` }); };
   for (const side of ["laminate", "patch"] as const) for (const [key, words, kind] of PLY_ROWS) add(`${cap(sideName(table, side))}: ${words}`, row(table, side)[key], units[kind]);
-  if (!Object.keys(row(table, "patch")).some((k) => k !== "name" && k !== "thickness")) out.push({ is: "The patch", value: "what was removed, put back" });
-  for (const [of, key, words, kind] of VALUE_ROWS) add(words, row(table, of)[key], units[kind]);
+  const patch = row(table, "patch"); // marked as the laminate, it is what was removed but for the values it lists
+  if (patch.as_laminate || !Object.keys(patch).some((k) => k !== "name" && k !== "thickness")) out.push({ is: patch.as_laminate ? "The patch otherwise" : "The patch", value: "what was removed, put back" });
+  for (const [of, key, words, kind] of VALUE_ROWS) { const value = row(table, of)[key]; add(words, of === "applied" && typeof value === "number" ? Math.abs(value) : value, units[kind]); } // a push is kept below zero with its direction beside it
   if (report?.shape.length) out.push({ is: "Scarf as worked", value: `${shown(report.shape.length)} ${units.length} over ${shown(report.shape.depth)} ${units.length}, ${slopeWords(report.shape.slope!)}, ${degrees(report.shape.angle!)}` });
   return out;
 }
@@ -233,22 +242,23 @@ export function scarfCompareView(compared: ScarfCompared, table: ScarfTable, rep
   const rows = (compared.rows ?? []).filter((r) => !r.refused);
   if (compared.refused || !rows.length) return null;
   const unit = unitsOf(table), name = comparedName(compared.path, table), of = compared.path === "scarf.slope" ? "to 1" : compared.path === "scarf.angle" ? "°" : compared.unit ? unitText(compared.unit) : "";
-  const at = (r: ScarfComparedRow) => (typeof r.value === "number" ? withUnit(shown(r.value, 6), of).replace(" °", "°") : r.value), numeric = rows.every((r) => typeof r.value === "number");
+  const ways = [...new Set(rows.map((r) => r.direction))], way = ways.length === 1 ? ways[0] : null, loaded = /^applied\.(load|stress)$/.test(compared.path), size = (r: ScarfComparedRow) => (loaded ? Math.abs(Number(r.value)) : Number(r.value)); // a push is kept below zero
+  const at = (r: ScarfComparedRow): string => (typeof r.value === "number" && loaded ? `${withUnit(shown(Math.abs(r.value), 6), of)}${way === null && r.direction ? ` in ${r.direction}` : ""}` : typeof r.value === "number" ? withUnit(shown(r.value, 6), of).replace(" °", "°") : r.value), numeric = rows.every((r) => typeof r.value === "number") && (!loaded || way !== null);
   const lengths = rows.every((r) => r.found && r.needed), loads = rows.every((r) => r.strength);
   const table_ = (own: ScarfComparedRow | null): CompareView["table"] => ({ caption: `The scarf at each ${name}`, head: [cap(name), `Length (${unit.length})`, ...(compared.path === "scarf.slope" ? [] : ["Slope"]), `Carries (${unit.load})`, "First to give out"],
     rows: (compared.rows ?? []).map((r) => ({ own: r === own, cells: r.refused ? [String(r.value), r.refused, ...(compared.path === "scarf.slope" ? [] : [""]), "", ""]
       : [compared.path === "scarf.slope" ? at(r).replace(/ /g, "\u00a0") : at(r), r.length ? shown(r.length) : "–", ...(compared.path === "scarf.slope" ? [] : [r.slope ? slopeWords(r.slope) : "–"]), r.strength ? shown(r.strength.load) : "–", r.strength ? cap(reachWords(table, r.strength.first, r.strength, r.strength.also)) : "–"] })) });
   const rest = [...(report ? [] : ["Checked: the bond in shear, and every strength stated.", "Not checked: plies coming apart; moisture and heat, beyond the values you state; cover plies."]), UPPER];
-  if (!lengths && !loads) return { lead: `The scarf at ${listed(rows.map(at))}`, second: "No load it carries can be worked without the adhesive's shear strength.", rest: [], method: scarfMethod(report), graph: null, table: table_(null) };
+  if (!lengths && !loads) return { lead: `The scarf at ${listed(rows.map(at))}`, second: "No load it carries can be worked without the adhesive's shear strength.", rest: [], method: scarfMethod(report, way), graph: null, table: table_(null) };
   const is = (r: ScarfComparedRow) => (lengths ? r.needed!.length : r.strength!.load), isUnit = lengths ? unit.length : unit.load;
   const best = rows.reduce((b, r) => ((lengths ? is(r) < is(b) : is(r) > is(b)) ? r : b)), least = rows.reduce((b, r) => ((lengths ? is(r) > is(b) : is(r) < is(b)) ? r : b));
-  const flat = close(is(best), is(least)), sorted = numeric ? [...rows].sort((a, b) => Number(a.value) - Number(b.value)) : rows;
+  const flat = close(is(best), is(least)), sorted = numeric ? [...rows].sort((a, b) => size(a) - size(b)) : rows;
   return {
-    lead: flat ? `The ${name} changes little here: about ${withUnit(shown(is(best)), isUnit)} at every value` : lengths ? `${cap(at(best))} needs the shortest scarf: ${withUnit(shown(is(best)), isUnit)}` : `By hand calculation ${at(best)} carries the most: ${withUnit(shown(is(best)), isUnit)}`,
+    lead: flat ? `The ${name} changes little here: about ${withUnit(shown(is(best)), isUnit)} at every value` : lengths ? `${cap(at(best))} needs the shortest scarf: ${withUnit(shown(is(best)), isUnit)}` : `By hand calculation ${at(best)} carries the most${way ? ` in ${way}` : ""}: ${withUnit(shown(is(best)), isUnit)}`,
     second: flat || rows.length < 2 ? null : `${lengths ? "The longest" : "The least"} is ${withUnit(shown(is(least)), isUnit)}, at ${at(least)}.`,
-    rest, method: scarfMethod(report),
-    graph: numeric && rows.length > 2 && !flat ? { title: lengths ? "Length it needs" : "Load it carries", note: isUnit, unit: isUnit, across: withUnit(name, of && of !== "to 1" ? `(${of})` : ""), limit: null, marks: [{ x: Number(best.value), y: is(best), text: shown(is(best)) }],
-      series: [{ name: cap(name), color: "#3987e5", points: sorted.map((r) => ({ x: Number(r.value), y: is(r) })) }], bounds: sorted.map((r) => ({ x: Number(r.value), label: shown(Number(r.value), 6) })), alt: `${lengths ? "The length the load needs" : "The load it carries"} against the ${name}` } : null,
+    rest, method: scarfMethod(report, way),
+    graph: numeric && rows.length > 2 && !flat ? { title: lengths ? "Length it needs" : "Load it carries", note: isUnit, unit: isUnit, across: withUnit(name, of && of !== "to 1" ? `(${of})` : ""), limit: null, marks: [{ x: size(best), y: is(best), text: shown(is(best)) }],
+      series: [{ name: cap(name), color: "#3987e5", points: sorted.map((r) => ({ x: size(r), y: is(r) })) }], bounds: sorted.map((r) => ({ x: size(r), label: shown(size(r), 6) })), alt: `${lengths ? "The length the load needs" : "The load it carries"} against the ${name}` } : null,
     table: table_(flat ? null : best),
   };
 }
@@ -264,7 +274,7 @@ export const SCARF_EXAMPLES: { title: string; say: string }[] = [
 
 /** What a conversation is called in the list of earlier ones. */
 export function scarfTitle(table: ScarfTable, report: ScarfReport | null): string {
-  const what = Object.keys(row(table, "patch")).some((k) => k === "modulus" || k === "layup") && !row(table, "damage").length && report?.shape.full !== false ? "Scarf" : "Scarf repair";
+  const what = !row(table, "patch").as_laminate && Object.keys(row(table, "patch")).some((k) => k === "modulus" || k === "layup") && !row(table, "damage").length && report?.shape.full !== false ? "Scarf" : "Scarf repair";
   return report?.shape.slope ? `${what}, ${slopeWords(report.shape.slope)}` : what;
 }
 /** What can be asked next of an answer that stands, answered from the engine's report the page holds. */
