@@ -42,25 +42,32 @@ test("a peel strength decides where it is the least, and its modulus is said to 
   assert.equal(jointAnswer("yielded", LAP, "Is the adhesive still elastic at 320 N/mm?").heading, "No, it yields at 320 N/mm, as the overlap bends");
 });
 
-test("what is asked of the bond held flat is answered as that and says so", () => {
-  const flat = jointAnswer("breaks", LAP, "What load does it fail at, ignoring bending?");
-  assert.equal(flat.heading, "875 N/mm, where the adhesive fails first");
-  assert.match(flat.lines[0], /^Held flat, as asked/);
+test("what is given of the bond held flat says so, with what the bending makes of it", () => {
   const peak = jointAnswer("peak", LAP, "What is the peak shear stress?");
   assert.match(peak.heading, /^31\.71 MPa/);
   assert.match(peak.lines[1], /^This is of the bond held flat\. A single lap bends as it is pulled, and with that the largest shear stress is 35 MPa/);
 });
 
-test("words that turn the wish round, or that name bending for another reason, are not a wish for the bond held flat", () => {
-  for (const ask of ["What load does it fail at if I do not ignore the bending?", "Does it hold 320 N/mm? Do not leave out the bending.", "What load does it fail at, not neglecting secondary bending?", "Does it hold 320 N/mm? The plates have no bending strength stated.",
-    "Does it hold 320 N/mm? No bending test was done.", "Does it hold 320 N/mm with no bending failure?", "Does it hold 320 N/mm without bending the plates?", "Does it hold 320 N/mm with bending not ignored?", "Don't use shear lag alone: does it hold 320 N/mm?"]) {
-    const said = jointAnswer("breaks", LAP, ask);
-    assert.match(said.heading, /298\.7|^The joint fails before 320/, ask);
-    assert.ok(!said.lines.some((line) => /as asked/.test(line)), ask);
+test("no wording of the bending gets the higher load of the bond held flat: the bent load leads, and that one is named first under it", () => {
+  for (const ask of ["What load does it fail at, ignoring bending?", "What load does it fail at without bending?", "What load does it fail at with the overlap held flat?", "By Volkersen, what load does it fail at?", "What does shear lag alone give?",
+    "Is it safe to ignore the bending at 320 N/mm?", "Can we neglect the bending at 320 N/mm?", "Does ignoring the bending matter at 320 N/mm?", "Does it hold 320 N/mm, or did you ignore the bending?", "Was the bending ignored in that load? Does it hold 320 N/mm?",
+    "Leave the bending in: does it hold 320 N/mm?", "Stop ignoring the bending: does it hold 320 N/mm?", "It is wrong to ignore the bending. Does it hold 320 N/mm?", "My colleague ignored the bending. Does it hold 320 N/mm?",
+    "Volkersen says 750, does it really hold 320 N/mm?", "Does shear lag overestimate it, or does it hold 320 N/mm?", "What load does it fail at if I do not ignore the bending?", "Don't use shear lag alone: does it hold 320 N/mm?"]) {
+    for (const asks of ["breaks", "failure", "limit"] as const) {
+      const said = jointAnswer(asks, LAP, ask);
+      assert.match(said.heading, asks === "limit" ? /298\.7|215\.3|^The joint fails before 320/ : /298\.7|^The joint fails before 320/, `${asks}: ${ask}`);
+      assert.match(said.lines[0], /Held flat it would be: elastic limit 353\.2 N\/mm, adhesive fails at 875 N\/mm\.$/, ask);
+      assert.equal(said.lines.filter((line) => /Held flat it would be/.test(line)).length, 1, ask);
+    }
   }
-  for (const ask of ["What load does it fail at, neglecting the bending?", "What load does it fail at without bending?", "Assuming no bending, what load does it fail at?", "What load does it fail at with the overlap held flat?", "What load does it fail at if bending is prevented?", "By Volkersen, what load does it fail at?"]) {
-    assert.match(jointAnswer("breaks", LAP, ask).heading, /^875/, ask);
-  }
+});
+
+test("of two adhesives the one too soft for its peel is named, and what the other's peel is stands", () => {
+  const soft = read("lap-bends-soft"), both: JointReport = { ...PEELS, adhesives: [{ ...PEELS.adhesives[0], name: "film A" }, { ...soft.adhesives[0], name: "film B" }] };
+  const said = jointAnswer("breaks", both, "What load does it fail at?");
+  assert.match(said.lines[0], /^The peel with film B is not checked/);
+  assert.match(jointIs(both), /The peel with film B is not checked.*Poisson's ratio is about 0\.42 or less/);
+  for (const text of [said.heading, ...said.lines, jointHeadline(both), jointHeadline(bentReport(both)), ...jointLeavesOut(both)]) assert.doesNotMatch(text, /its peel is not checked|^The peel is not checked/, text);
 });
 
 test("a question that names a push of a lap that is pulled keeps the bent loads, and says a push is not worked", () => {
@@ -114,7 +121,7 @@ test("the loads with the bending in them say how far the parts have to run on, a
   assert.match(line, /^These loads hold where the parts run on, outside the overlap, at least [\d.]+ mm for the upper plate and [\d.]+ mm for the lower plate\. Shorter, the joint can fail at less/);
   for (const [asks, ask] of [["breaks", "What load does it fail at?"], ["limit", "Does it hold 200 N/mm?"], ["outside", "What is the peel stress?"]] as const) assert.equal(jointAnswer(asks, LAP, ask).lines.join(" ").split(line).length, 2, ask);
   assert.ok(jointIs(LAP).endsWith(line));
-  assert.equal(runsOnLine(read("lap-unlike-free")), "Worked with the length stated outside the overlap: 80 mm for the upper plate and 80 mm for the lower plate.");
+  assert.equal(runsOnLine(read("lap-unlike-free")), "Worked with the length stated outside the overlap: 80 mm for the upper plate and 80 mm for the lower plate. The far end is taken as free to turn: at a clamp, the moment in the part there is not checked.");
 });
 
 test("a plate much stiffer than the other asks how far each runs on, and its bending is not called worked", () => {

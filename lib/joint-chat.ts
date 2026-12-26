@@ -6,7 +6,7 @@ import { askedLevel, levelWords, unitOf as unitOfLoad } from "./asked-level";
 import { askedStep, askedStress } from "./asked-stress";
 import { asksFormula } from "./joint-formula";
 import { shown, unitText } from "./repair";
-import { bends, bendsLine, bentReport, runsOnLine, peelSoft, PEEL_IS, PEEL_NOT_CHECKED, heldFlat, heldFlatLine, combinedStress, lowerSaid, adherendSaid, doublerLines, doublerSaid, takenSaid, failSaid, firstIsPly, breaksLeaveOut, notChecked, bondHolds, breakLines, expectedSaid, whatFirst, atLimit, temperatureLines, TEMPERATURE_IS, waysSaid, COMBINED_IS, combinedLines, THROUGH_BOUNDS, thicknessesSaid, thicknessLine, transverseLines, limitSaid, loadSaid, endsFirst, largestAt, stateLoadSaid, yieldsFirst, aboveLowestLine, adhesiveLine, adhesiveName, adherendName, jointHeadline, jointTotals, reserveLine, JOINT_IS, JOINT_LEAVES_OUT, jointIs, jointLeavesOut, peakPlace, positionSaid, failureLines, loadStated, notAStrength, NOT_A_STRENGTH, strainSaid, yieldedLength, yieldedSaid, type JointPlace, type JointPlaceFirst, type JointPlaceAnswer, type JointReport, type JointState, type JointBasis } from "./joint";
+import { bends, bendsLine, bentReport, runsOnLine, peelSoft, PEEL_IS, peelNotChecked, heldFlatLine, combinedStress, lowerSaid, adherendSaid, doublerLines, doublerSaid, takenSaid, failSaid, firstIsPly, breaksLeaveOut, notChecked, bondHolds, breakLines, expectedSaid, whatFirst, atLimit, temperatureLines, TEMPERATURE_IS, waysSaid, COMBINED_IS, combinedLines, THROUGH_BOUNDS, thicknessesSaid, thicknessLine, transverseLines, limitSaid, loadSaid, endsFirst, largestAt, stateLoadSaid, yieldsFirst, aboveLowestLine, adhesiveLine, adhesiveName, adherendName, jointHeadline, jointTotals, reserveLine, JOINT_IS, JOINT_LEAVES_OUT, jointIs, jointLeavesOut, peakPlace, positionSaid, failureLines, loadStated, notAStrength, NOT_A_STRENGTH, strainSaid, yieldedLength, yieldedSaid, type JointPlace, type JointPlaceFirst, type JointPlaceAnswer, type JointReport, type JointState, type JointBasis } from "./joint";
 
 /** Who answers (amendment 4 adds `joint-place`: a question at a place the stations do not hold, asked of the engine at that place). */
 export const JOINT_ROUTES = ["joint-plan", "joint-answer", "joint-place", "joint-help"] as const;
@@ -816,7 +816,7 @@ export function jointAnswer(asks: JointQuestion | undefined, report: JointReport
  * makes it yield, and what percentage of the plate's strength is that?", amendment 44). */
 function withPart(said: JointSaid, report: JointReport | null, question: string): JointSaid {
   if (!report || said.kind !== "answer" || !["limit", "failure"].includes(said.asks ?? "") || !PART_ASKED.test(question) || !/\b(?:strength|strong|holds?|carr(?:y|ies)|capacity|by itself|on its own)\b/i.test(question)) return said;
-  if (!asksFlat(question)) report = bentReport(report); // its part of a strength is the one of the loads above it
+  report = bentReport(report); // its part of a strength is the one of the loads above it
   const several = report.adhesives.length > 1;
   const parts = report.adhesives.flatMap((a, i) => {
     const part = bondHolds(a, report, a.breaks?.adherends?.load_in.checked ? "load_in" : "load_out");
@@ -834,15 +834,9 @@ function withTypical(said: JointSaid, report: JointReport | null): JointSaid {
   return names.length ? { ...said, lines: [...said.lines, `Worked with typical published values for ${[...new Set(names)].join(" and ")}, not design values. The plan names their source.`] } : said;
 }
 
-/** Asked of a lap that cannot bend, or of what the shear-lag model alone gives: the bond held flat is the answer. */
-const FLAT = new RegExp([String.raw`\b(?:held|kept)\s+flat\b`, String.raw`\b(?:ignor|neglect|disregard|exclud|omit)\w*\s+(?:(?:any|the|its|all|secondary|of|joint|overlap)\s+)*bending\b`, String.raw`\bleav\w+\s+(?:out\s+)?(?:(?:the|any|its|secondary)\s+)*bending\b(?:\s+out\b)?`,
-  String.raw`\b(?:without|(?:with|assum\w+|(?:is|were|was))\s+no)\s+(?:(?:any|the|its|secondary|overlap)\s+)*bending\b(?=\s*(?:$|[.,;:?!)]|(?:of\s+the\s+(?:overlap|lap|joint)|effects?|moments?|included|counted|in\s+it)\b))`,
-  String.raw`\bbending\s+(?:is\s+|are\s+|being\s+)?(?:ignored|neglected|disregarded|prevented|restrained|left\s+out|not\s+(?:counted|included))\b`, String.raw`\bshear[\s-]+lag\b`, String.raw`\bvolkersen\b`].join("|"), "i");
-/** Whether a question asks for the bond held flat, never where the words are turned round ("do not ignore the bending"): a load read too high does the harm. */
-function asksFlat(question: string): boolean {
-  const found = FLAT.exec(question);
-  return !!found && !/\b(?:not|never|no|cannot|nor|neither|without|instead\s+of|rather\s+than|more\s+than|besides?|beyond)\b|n['’]t\b/i.test(question.slice(0, found.index).split(/[.;?!]/).pop()!);
-}
+/** A question that speaks of the bending or of a model without it. No word of it chooses the bond held flat, as "is it safe to ignore the bending?" and "ignore the
+ * bending" cannot be told apart for sure and that load is the higher one: the bent load leads, and the one held flat stands first under it (amendment 47). */
+const OF_FLAT = /\bbend(?:s|ing)?\b|\bflat\b|\bshear[\s-]+lag\b|\bvolkersen\b/i;
 const OF_BENDING = /\bbend(?:s|ing)?\b|\bmoment\b|\bpeel\w*|\bcleav\w+/i;
 /** The peel and the bending of a pulled single lap, where that is what the question asks (amendment 47): under the load stated, then what each limits. */
 function bendingAnswer(report: JointReport, question: string): JointSaid {
@@ -860,14 +854,12 @@ function bendingAnswer(report: JointReport, question: string): JointSaid {
  * what the page gives of the bond held flat, such as its stress along the overlap, says what the bending makes of it. */
 function answered(asks: JointQuestion | undefined, report: JointReport | null, question = ""): JointSaid {
   if (!report || report.bent || !bends(report)) return answeredFlat(asks, report, question);
-  if (asks !== "outside" && asksFlat(question)) { const flat = answeredFlat(asks, heldFlat(report), question);
-    return { ...flat, lines: ["Held flat, as asked: a pulled single lap that is free to bend fails at less.", ...flat.lines] }; }
   if (asks === "outside" && OF_BENDING.test(question)) return bendingAnswer(report, question);
   const loads = asks === "limit" || asks === "failure" || asks === "breaks", place = asks === "limit" && (YIELDS_FIRST.test(question) || YIELDS_WHERE.test(question));
   if (asks === "design") return designBent(answeredFlat(asks, report, question), report);
-  if (loads && !place) { const said = answeredFlat(asks, bentReport(report), question), least = runsOnLine(report);
-    // right under the load, what it rests on: a peel nobody checked, and how far the parts have to run on
-    return said.kind !== "answer" ? said : { ...said, lines: [...(peelSoft(report) ? [PEEL_NOT_CHECKED] : []), ...said.lines.slice(0, 1), ...(least ? [least] : []), ...said.lines.slice(1), heldFlatLine(report)] }; }
+  if (loads && !place) { const said = answeredFlat(asks, bentReport(report), question), least = runsOnLine(report), flat = heldFlatLine(report), first = OF_FLAT.test(question);
+    // right under the load, what it rests on: a peel nobody checked, the bond held flat where that is asked about, and how far the parts have to run on
+    return said.kind !== "answer" ? said : { ...said, lines: [...(peelSoft(report) ? [peelNotChecked(report)] : []), ...(first ? [flat] : []), ...said.lines.slice(0, 1), ...(least ? [least] : []), ...said.lines.slice(1), ...(first ? [] : [flat])] }; }
   if (asks === undefined || asks === "outside" || asks === "whole" || asks === "equations") { const said = answeredFlat(asks, report, question); return asks === "outside" ? said : { ...said, lines: [...said.lines, bendsLine(report)] }; }
   const said = answeredFlat(asks, report, question);
   if (said.kind !== "answer") return said;
