@@ -60,8 +60,8 @@ _UNIT = re.compile(rf"\s*-?\s*({_WORD}(?:\s*\^\s*[234])?(?:\s*/\s*{_WORD}(?:\s*\
 _NAMES = frozenset({"pi", "sqrt", "sin", "cos", "tan", "plies"})
 _ANGLES = frozenset({"deg", "degree", "degrees", "°", "rad", "radian", "radians"})
 _NEXT = re.compile(rf"\s*(?:,|;|&|\*|/|-|\bx\b|\b(?:and|or|to|by|then)\b)(?:\s*\b(?:and|or|then)\b)?\s*(?:{_NUMBER.pattern})")  # from one number of a list to the next
-# what a number with no unit counts: never a size
-_THINGS = r"\s*(?:[a-z][\w-]*\s+){0,2}?(?:step|ply|plies|layer|row|bolt|fastener|rivet|pin|screw|hole|column|line|stage|tier)s?\b"
+# what a number with no unit counts, with the size it may have between ("sixteen 6 mm bolts"): never a size
+_THINGS = r"\s*(?:\d+(?:\.\d+)?\s*-?(?:mm|cm|in|inch|\")\s*-?\s*)?(?:[a-z][\w-]*\s+){0,2}?(?:step|ply|plies|layer|row|bolt|fastener|rivet|pin|screw|hole|column|line|stage|tier)s?\b"
 MAX_WORKING = 200
 FREE = (1, 2, 4)  # numbers a working may write that the sentence does not: halves, both sides, a circle's area
 _ONES = "one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen".split()

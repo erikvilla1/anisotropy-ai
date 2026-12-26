@@ -88,6 +88,7 @@ def test_a_number_in_a_working_is_what_the_sentence_makes_of_it(sentence, writte
     ("The bolts take 9, 6 and 5 kN.", "=9 kN + 6 kN + 5 kN", "force", 20000), ("A 3 x 40 mm strap at 90 MPa.", "=3 mm*40 mm*90 MPa", "force", 10800),
     ("All sizes in mm: lap 30, gap 5.", "=30 mm - 5 mm", "length", 25), ("Each plate is two millimetres thick.", "=2 millimetres*2", "length", 4),
     ("It runs from -30 mm to 40 mm.", "=40 mm - (-30 mm)", "length", 70), ("Two rows of three bolts.", "=2*3", "count", 6),
+    ("Sixteen 6 mm bolts in two rows.", "=16/2", "count", 8), ("Twelve 1/4 in bolts in three rows.", "=12/3", "count", 4), ("12 M8 bolts in 3 rows.", "=12/3", "count", 4),
 ])
 def test_a_number_takes_the_unit_its_list_its_column_or_its_words_give_it(sentence, written, kind, value):
     entry, reason = worked_entry("p", written, None, kind, decimal_points(sentence))

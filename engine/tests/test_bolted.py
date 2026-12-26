@@ -717,6 +717,25 @@ def test_parts_stated_of_one_joint_are_not_another_joints():
     assert size_bolted(loads, "layout.pitch")["value"] == pytest.approx(shear * area / (0.45 * 625), rel=1e-6)  # 53.6 mm
 
 
+def test_the_force_on_a_joint_of_known_width_stays_when_it_is_made_narrower():
+    """ADR-0236 amendment 3: 9, 6 and 5 kN on the bolts of a 96 mm strap are 20 kN on a 60 mm one too, so narrowing cures nothing."""
+    area = math.pi * 64 / 4
+    strap = {"units": "mm-MPa", "shear": "single", "members": {"inner": {"thickness": 4.0, "bearing_strength": 500.0}}, "bolt": {"diameter": 8.0, "shear_strength": 300.0}, "layout": {"width": 96.0},
+             "rows": [{"bolts": 1, "bolt_load": load} for load in (9000.0, 6000.0, 5000.0)]}
+    for strength in (300.0, 150.0):
+        table = {**strap, "bolt": {"diameter": 8.0, "shear_strength": strength}}
+        for joint in (table, describe_bolted(table, [stated("layout.width", 60, "mm")], False)):
+            report = answer(joint)
+            assert report["at"]["force"] == pytest.approx(20000) and report["failure"]["margin"] == pytest.approx(strength * area / 9000 - 1)
+    tension = {**strap, "members": {"inner": {"thickness": 4.0, "tension_strength": 90.0, "bearing_strength": 500.0, "material": "metal"}}, "layout": {"width": 60.0}}
+    for row in compare_bolted(tension, "layout.width", [40, 80], "mm")["rows"]:
+        assert row["failure"]["margin"] == pytest.approx(min(90 * (row["value"] - 8) * 4, 300 * area / 0.45) / 20000 - 1)
+    # three across at a spacing are a whole joint as well: 60 kN however close they stand
+    three = {**strap, "layout": {"pitch": 32.0}, "rows": [{**row, "bolts": 3} for row in strap["rows"]]}
+    closer = answer(describe_bolted(three, [stated("layout.pitch", 24, "mm")], False))
+    assert closer["at"]["force"] == pytest.approx(60000) and closer["rows"][0]["bolt_load"] == pytest.approx(9000)
+
+
 def test_a_total_force_stays_the_same_where_each_bolts_load_is_stated_too():
     """8 and 4 kN on the bolts of two rows, two in each, are the 24 kN stated in all. On a wider joint, or with three bolts across, it is still 24 kN,
     and with one row that row takes it all; a force given with a width nobody says is the joint's is so until the width is another."""
@@ -728,6 +747,10 @@ def test_a_total_force_stays_the_same_where_each_bolts_load_is_stated_too():
         assert loads(stated("rows.all.bolts", 3)) == pytest.approx([16000 / 3, 8000 / 3])
         assert loads(stated("rows.count", 1)) == pytest.approx([12000])
     assert [row["bolt_load"] for row in answer(describe_bolted(table | {"applied": {"force": 24000.0}}, [stated("layout.width", 120, "mm")]))["rows"]] == pytest.approx([8000, 4000])
+    # a spacing on a width that is stated is a whole joint too, with no count said: 60 kN on 96 mm is 32 kN on each 32 mm of a 60 mm one
+    spaced = table | {"layout": {"pitch": 32.0, "width": 96.0}, "rows": [{"bolt_load": 9000.0}, {"bolt_load": 6000.0}, {"bolt_load": 5000.0}]}
+    narrower = answer(describe_bolted(spaced, [stated("layout.width", 60, "mm")]))
+    assert narrower["at"]["force"] == pytest.approx(60000) and [row["bolt_load"] for row in narrower["rows"]] == pytest.approx([14400, 9600, 8000])
 
 
 def test_a_bolts_load_on_half_of_the_joint_is_on_one_plane_of_the_bolt():

@@ -1096,8 +1096,12 @@ _BETWEEN_TABS = re.compile(r"\b(?:between|inside|outside|from|clear\s+of)\s+(?:(
 # strain, a modulus, a load to a stress), never because no word for a movement was found: "how much does it give" is asked about
 # (ADR-0144 amendment 41).
 _NEEDS_LENGTH = re.compile(r"\b(?:stretch\w*|extension\w*|extend\w*|elongat\w*|lengthen\w*|shorten\w*|longer|shorter|displace\w*|deform\w*|deflect\w*|distort\w*|grow\w*|travel\w*|move\w*|"
-                           r"how\s+(?:far|long)|change\s+(?:in|of)\s+(?:its\s+|the\s+)?(?:length|size)|(?:length|size)\w*\s+changes?|spring\s+(?:rate|constant)|stiffness|complian\w*|energy|work\s+done)\b", re.I)
+                           r"how\s+(?:far|long)|change\s+(?:in|of)\s+(?:its\s+|the\s+)?(?:length|size)|(?:length|size)\w*\s+changes?|spring\s+(?:rate|constant)|stiffness|complian\w*|energy|work\s+done|buckl\w*|critical\s+load|collaps\w*|frequenc\w*|twist\w*)\b", re.I)
 _BY_STRESS = r"(?:stress(?:es)?|strains?|modul(?:us|i)|strengths?|poisson\S*|laminate\s+constants|elastic\s+constants)"
+# a travel in the question itself, "what force pulls it out by 1 mm": a length that no size of the strip is
+_A_TRAVEL = re.compile(r"\d\s*-?(?:mm|cm|in|inch|inches|\")(?!\w)(?!\s*-?\s*(?:wide|width|thick|deep|diameter|radius|holes?|open|notch|slot|pl(?:y|ies)|layers?|strip|coupon|laminate|specimen|by|x|×)\b)", re.I)
+# a load asked for by its unit alone, "its strength in kN": not one per unit width, nor a stress
+_IN_FORCE = re.compile(r"(?<![\w/])(?:kN|N|kilonewtons?|newtons?|lbf|lbs?|pounds?|kips?)\b(?!\s*(?:/|per\b|\*|·|a\s|for\s+(?:each|every)))", re.I)
 _BY_LOAD = rf"(?:{_BY_STRESS}|loads?|forces?|margins?|safe(?:ty)?|pl(?:y|ies)|layers?|laminas?|fibres?|fibers?|matrix|fail\w*|break\w*|crack\w*|yield\w*|rupture\w*|hold|carry|carries|survives?|strong|concentration)"
 _NAMED_FIRST = r"\s*(?:at\s+)?(?:(?!(?:under|with|when|if|by|while|at|for|during)\b)\S+\s+){0,7}?"  # what a clause asks for stands before what it is asked under
 
@@ -1143,9 +1147,9 @@ def _sizes_unstated(planned: list[tuple[int, str, dict[str, Any] | None, str, st
     out: list[tuple[str, str, str | None, str]] = []  # the row, its value, the unit, why
     loading = held("control") or ("value" in rows and setup_tools.loading_of(rows["value"][0].get("unit")))
     asked = _asked_of(sentence)
-    if not held("length") and _all_of(asked, _BY_LOAD) and not _NEEDS_LENGTH.search(sentence) and not _LENGTH_WRITTEN.search(sentence) and loading != "displacement":
+    if not held("length") and _all_of(asked, _BY_LOAD) and not _NEEDS_LENGTH.search(sentence) and not _LENGTH_WRITTEN.search(sentence) and not _A_TRAVEL.search(" ".join(asked)) and loading != "displacement":
         width, unit = held("width"), rows["width"][0].get("unit") if "width" in rows else None
-        if not width and not held("value") and "hole_diameter" not in rows and _all_of(asked, _BY_STRESS) and not re.search(r"\b(?:loads?|forces?)\b", " ".join(asked), re.I) and (metric or units.startswith("in")):
+        if not width and not held("value") and "hole_diameter" not in rows and _all_of(asked, _BY_STRESS) and not re.search(r"\b(?:loads?|forces?)\b", " ".join(asked), re.I) and not _IN_FORCE.search(sentence) and (metric or units.startswith("in")):
             width, unit = ("25", "mm") if metric else ("1", "in")
             out.append(("width", width, unit, "no width stated, and no answer depends on it"))
         if re.fullmatch(r"\d+(?:\.\d+)?", width):
