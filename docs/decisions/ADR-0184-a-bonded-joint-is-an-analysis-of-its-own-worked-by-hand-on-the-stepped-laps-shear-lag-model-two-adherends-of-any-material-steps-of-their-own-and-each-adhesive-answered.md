@@ -707,6 +707,7 @@ This replaces amendment 1's order, where what the answer leaves out came before 
 - The load at a shear strain asked for is the bond held flat's and says so; where the bent lap fails before it, that load leads. Where one of several adhesives did not settle, the others keep their bent loads and it is named.
 - "What is the peel stress?" and "what is the bending moment?" are answered. Before, they were said not to be in the calculation.
 - A peel strength and a modulus in tension can be stated on the page and in words. Where neither part's strength nor the peel's is stated, the answer still names each as not checked.
+- The answer says how far each part has to run on outside the overlap for its bent loads to hold. The length can be stated for each part, on the page and in words, and is asked for where one part is so much stiffer that the bending is not worked without it. An adhesive too soft for its peel to be worked by hand says so in place of a peel.
 
 **Not done here.** Loads set side by side (values compared, cases, a joint improved for a load) are still worked with the bond held flat, and amendment 45's line under them says that bending is not checked. How far a bent bond yields is not given.
 
