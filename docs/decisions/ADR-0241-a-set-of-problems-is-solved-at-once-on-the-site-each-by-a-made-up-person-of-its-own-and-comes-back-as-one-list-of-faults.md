@@ -140,3 +140,12 @@ and free before the first problem and how long the set waited for them; that tim
 `tests/batch.test.ts` (the set begins when all are awake or the wait is over) and
 `api/tests/test_batch_people.py::test_a_set_says_how_many_solvers_to_wake_and_nobody_else_is_heard`. On the live site: no evidence yet;
 the set is run again once this is released, and how fast the platform readies twenty solvers is what that run measures.
+
+**As measured (2026-12-26).** On anisotropy.dev with this amendment released, the AI off, twenty at once: run 51968786494, all 20
+finished, 19 right, 1 answered with nothing to check, no fault; nine solves, the longest wait for a solver 8 s (105 s before), and no
+start refused. The set took 5.8 minutes, its slowest problem 4.1 minutes, so it stayed within the slowest plus two minutes by 0.3
+minutes. The Worker's log of the wake-up: 5 of 20 solvers free at 23, 41 and 59 s after the set began, 14 at 83 s and 18 at 102 s,
+where the set began with those it had (99 s by its own clock, the last ask being under way at 90 s); the platform's record then
+showed 20 instances. The platform therefore takes about a minute and a half to ready solvers beyond the five it keeps, and that wait
+now stands once at the head of a set and no longer in the middle of its problems. Not changed: people who arrive together each wake
+one solver, and meet the wait this set no longer does.
