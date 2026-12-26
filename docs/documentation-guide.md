@@ -183,10 +183,8 @@ No access to paywalled standards. Weak on tabular data in scanned PDFs.
 
 **In this repository** ([ADR-0097](decisions/ADR-0097-the-changelog-gets-a-dated-section-per-production-deploy-one-sentence-and-its-record-per-line.md)):
 
-- A pull request adds one line under `## [Unreleased]`, in its Added, Changed or Fixed block.
+- A pull request says what changed in a file of its own under `changes/`, one line starting `Added: `, `Changed: ` or `Fixed: ` (`changes/README.md`; amendment 1). `CHANGELOG.md` is built from those files about once a week, into the blocks of `## [Unreleased]`; nobody edits it by hand.
 - Each line is one sentence saying what changed for a reader, then the decision record, for example "(ADR-0089 amendment 4)". The details live in the record. No team language such as "the founder's choice".
-- Each production deploy gets a dated section. A merge to `main` deploys once its Tests pass (`.github/workflows/deploy.yml`); the next change to `CHANGELOG.md` moves the lines that deploy shipped from Unreleased to `## [YYYY-MM-DD]`, the deploy's date. Deploys on one day share one section. This starts with the first deploy after the 2026-11-12 audit's pull requests have merged; that change also sorts the current Unreleased lines into dated sections.
-- Unreleased and every dated section have at most one Added, one Changed and one Fixed block, in that order.
 
 ### Document 5: Evaluation / Verification Report
 
@@ -266,7 +264,7 @@ When you make or propose any change, you must also:
    data format, architecture), draft an ADR in /docs/decisions using the template.
    Include options rejected and the evidence. Do not invent evidence: link real
    test output or sources, or write "no evidence yet".
-2. Update CHANGELOG.md under "Unreleased".
+2. Say what changed in a file of its own under changes/.
 3. If a component's behavior, inputs, outputs, or dependencies changed, update its card.
 4. Record test results in /docs/evaluations. Never claim a test passed without output.
 5. Mark anything uncertain as "UNVERIFIED".
@@ -285,7 +283,7 @@ Keep entries short. Prefer bullet points. A human will review before merge.
 ## Changelog updated? [ ] Component card updated? [ ] Risks changed? [ ]
 ```
 
-**C. Automatic checks (CI)**: a small script that fails a merge if CHANGELOG.md was not touched, or if a PR labeled "architecture" has no linked ADR.
+**C. Automatic checks (CI)**: `scripts/change-files.mjs` fails a pull request that has no file in `changes/`, or a new or amended record without its Index line. Not built: a check that a PR labeled "architecture" has a linked ADR.
 
 **D. Provenance logging**: the pipeline writes the JSON record in Document 6 on every run, with no human effort.
 

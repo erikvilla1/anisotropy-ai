@@ -1,6 +1,6 @@
 # Changelog
 
-Notable changes, newest first. Dates are YYYY-MM-DD. Engine versions follow `engine/pyproject.toml`.
+Notable changes, newest first. Dates are YYYY-MM-DD. Engine versions follow `engine/pyproject.toml`. Built from the files in `changes/`, which hold the newest lines; do not edit by hand (`changes/README.md`).
 
 ## [Unreleased]
 
