@@ -39,7 +39,7 @@ The model is elastic. Its strength is the load at which the largest shear stress
 for a ductile adhesive is the start of yielding, well below failure; `long_overlap_strength` is the closed-form strength of
 a bond between two uniform adherends with an elastic-plastic adhesive (Hart-Smith, NASA CR-112235, 1973).
 
-Not covered: peel stresses and bending from the eccentric load path, the stress concentration through the adhesive's
+Not covered: peel stresses and bending from the eccentric load path (`bent_lap` works them for one bond between even adherends), the stress concentration through the adhesive's
 thickness, what the adhesive creeps or its constants change by with temperature, a yielding adhesive in a stepped lap (`yielding_lap`), adherends that fail between the plies, and
 any change across the width. SI throughout: m, Pa, N/m.
 """

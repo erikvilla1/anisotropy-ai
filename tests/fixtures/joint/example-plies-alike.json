@@ -2688,6 +2688,10 @@
       }
      }
     },
+    "bending": {
+     "worked": false,
+     "why": "plies"
+    },
     "above_lowest": null
    }
   ]

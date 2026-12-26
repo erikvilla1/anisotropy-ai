@@ -96,7 +96,7 @@ def improve_joint(data: dict, goal: str = GOALS[0]) -> dict:
     names, units = _names(report), table["units"]
 
     def answered(changed: dict) -> dict:
-        answer = joint_report(joint_from_dict(changed))["adhesives"][0]
+        answer = joint_report(joint_from_dict(changed), bending=False)["adhesives"][0]
         if goal == "peak":
             return {"result": abs(answer["at_load"]["peak_shear"]["value"])}
         load, first, _ = _strength(answer, names)

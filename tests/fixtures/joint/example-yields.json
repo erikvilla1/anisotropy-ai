@@ -2641,6 +2641,10 @@
       386.12510274845886
      ]
     },
+    "bending": {
+     "worked": false,
+     "why": "steps"
+    },
     "above_lowest": null
    }
   ]

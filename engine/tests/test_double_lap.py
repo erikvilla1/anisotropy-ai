@@ -86,7 +86,7 @@ def test_a_double_lap_stated_whole_is_its_half_with_every_load_twice(keys, more)
     for data in (whole, half):
         if data["applied"] is None:
             del data["applied"]
-    whole, half = joint_report(joint_from_dict(whole)), joint_report(joint_from_dict(half))
+    whole, half = joint_report(joint_from_dict(whole), bending=False), joint_report(joint_from_dict(half), bending=False)  # neither is worked, each for its own reason
     stated = more.get("load", 600.0) if "applied" not in more else None
     assert (whole.pop("middle"), whole.pop("bonds"), whole.pop("load_each")) == ("load_in", 2, None if stated is None else pytest.approx(stated / 2)) and "middle" not in half
     assert held_together(whole, half) > 100

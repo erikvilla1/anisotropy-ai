@@ -2633,6 +2633,10 @@
       250.0
      ]
     },
+    "bending": {
+     "worked": false,
+     "why": "steps"
+    },
     "above_lowest": {
      "factor": 1.136300168220544,
      "percent": 13.630016822054403,
@@ -5174,6 +5178,10 @@
       177.87464294817903,
       250.0
      ]
+    },
+    "bending": {
+     "worked": false,
+     "why": "steps"
     },
     "above_lowest": {
      "factor": 1.0,

@@ -1889,6 +1889,10 @@
       }
      }
     },
+    "bending": {
+     "worked": false,
+     "why": "steps"
+    },
     "above_lowest": null
    }
   ]
