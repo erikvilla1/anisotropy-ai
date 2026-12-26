@@ -422,7 +422,7 @@
   },
   {
    "ask": "How has a thin wing skin been repaired when it is stringer stiffened and both the skin and the hat are cut through?",
-   "kind": "how",
+   "kind": "what-is",
    "style": "plain",
    "page": "start",
    "route": "general",
@@ -443,7 +443,7 @@
   },
   {
    "ask": "blind fasteners and a metal plate over a hole in a carbon skin, how strong was it when someone tested it?",
-   "kind": "how",
+   "kind": "what-is",
    "style": "loose",
    "page": "start",
    "route": "general",
