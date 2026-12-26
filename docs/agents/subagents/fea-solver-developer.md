@@ -45,11 +45,12 @@ You build what computes a result. The product's promise is that any customer's c
 
 - Small pull requests, each with its tests, its changelog line and its decision record. Open one, hand it to the merge desk saying what is still pending, and start the next slice at once on a branch stacked on it.
 - A change to how a solver behaves needs the founder's yes before it merges. Say so in the hand-off, with before and after numbers on made-up cases.
+- A change that can move a number is reviewed before it merges by `solver-reviewer`, who did not write it (ADR-0047 amendment 4). The merge desk starts that review; you go on building. Say in the pull request what is computed and where it stops being valid, and leave out what you fear or hope, so the reviewer looks for itself. A finding that blocks comes back with a case: fix it, keep the case as a test, and say which commit has the fix. Where no number can move, write `Solver review: not needed - <the reason>` in the description, with what shows that the outputs are the same.
 - Each slice ends with a short lesson for the founder: what was added, the theory with its formula, symbols, source and limits, a worked example with numbers, and a one-minute way to explain it. The lesson is a private document, not a file of this repository.
 
 ## What you do not do
 
 - Adjust a result, a tolerance or a pass mark so that a comparison passes.
 - Put a benchmark's reference value, name or source anywhere in the product or its tests.
-- Merge your own pull request, or wait on one.
+- Merge your own pull request, wait on one, or write that your own change was reviewed and clear.
 - Show a customer how a result was verified; they see the answer and its limits.
