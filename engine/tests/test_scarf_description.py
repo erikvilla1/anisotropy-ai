@@ -1,6 +1,8 @@
 """A flush scarf stated value by value (`scarf_description.py`, ADR-0243 amendment 1): what each value stands in place of, its units, its words, and
 one input at several values."""
 
+import random
+
 import pytest
 
 from anisotropy_engine.joint import MissingValues
@@ -194,3 +196,67 @@ def test_a_patch_that_keeps_an_expansion_keeps_it_only_with_its_layup():
     assert "patch" not in other and "thermal_expansion" not in other["laminate"]
     lone = describe_scarf(None, [*STATED, *_entries(laminate__thermal_expansion=(2, "1e-6/K"), temperature__change=(-150, "degC"))])
     assert scarf_left(describe_scarf(lone, _entries(laminate__E1=(60, "GPa")))) == ["the patch's thermal expansion, along the load or its ply's two"]
+
+
+WEAK = _entries(units="mm-MPa", both__layup="[45/0/-45/90]2s", both__alpha1=(-0.5, "1e-6/K"), both__alpha2=(28, "1e-6/K"), scarf__slope=20, damage__length=(20, "mm"), adhesive__shear_modulus=(700, "MPa"),
+                adhesive__thickness=(0.15, "mm"), adhesive__shear_strength=(25, "MPa"), adhesive__plastic_strain=0.3, temperature__change=(-120, "degC"), applied__load=(900, "N/mm"),
+                **{f"both__{key}": value for key, value in {**PLY, "E1": (150, "GPa"), "nu12": 0.3, "ply_thickness": (0.2, "mm"), "F1t": (2200, "MPa"), "F1c": (1300, "MPa"), "F2t": (60, "MPa"),
+                                                            "F2c": (220, "MPa")}.items()})
+
+
+def test_a_cut_said_after_the_patchs_own_values_takes_its_plies_from_what_was_said_of_both():
+    table = describe_scarf(describe_scarf(None, WEAK), _entries(patch__F2t=(30, "MPa")))
+    assert table["both"] == ["layup"] and len(Scarf(table).patch.angles) == 16
+    rows = compare_scarf(table, "scarf.plies_removed", [4, 6, 8])["rows"]
+    top = [90, -45, 0, 45, 90, -45, 0, 45]
+    for row in rows:
+        spelled = {key: value for key, value in describe_scarf(table, _entries(scarf__plies_removed=row["value"])).items() if key != "both"}
+        spelled["patch"] = {**spelled["patch"], "layup": f"[{'/'.join(map(str, ([0, 45, *top] if row['value'] == 6 else top)[-row['value']:]))}]"}
+        assert row["strength"]["load"] == pytest.approx(_load(spelled), rel=1e-9) and row["strength"]["holds"] is False
+        assert any(f"the top {row['value']} of its plies" in line for line in row["assumptions"])
+    assert [row["strength"]["load"] for row in rows] == pytest.approx([668.6, 603.5, 598.1], abs=0.1)
+    own = describe_scarf(table, _entries(patch__layup="[45/0/-45/90]2s", scarf__plies_removed=4))  # a layup said of the patch is the one it has
+    assert "both" not in own and any("not flush" in line for line in scarf_report(Scarf(own))["assumptions"])
+
+
+def test_a_thickness_said_of_both_is_the_patchs_only_in_a_cut_right_through():
+    plate = [entry for entry in WEAK if not entry["path"].startswith("both.") and entry["path"] != "temperature.change"] + _entries(both__modulus=(70, "GPa"), both__thickness=(5, "mm"),
+                                                                                                                               both__tension_strength=(450, "MPa"))
+    table = describe_scarf(describe_scarf(None, plate), _entries(patch__tension_strength=(300, "MPa")))
+    assert [row["strength"]["load"] for row in compare_scarf(table, "scarf.depth", [1, 2, 3], "mm")["rows"]] == pytest.approx([1500, 1500, 1500], rel=1e-3)
+    thicker = describe_scarf(describe_scarf(None, plate), _entries(laminate__thickness=(6, "mm")))
+    assert Scarf(thicker).patch.thickness_m == pytest.approx(5e-3) and Scarf(describe_scarf(thicker, _entries(scarf__depth=(1, "mm")))).patch.thickness_m == pytest.approx(1e-3)
+    own = describe_scarf(thicker, _entries(patch__thickness=(2, "mm")))  # said of the patch, it is the patch's in any cut, whatever the laminate's is made later
+    for later in (_entries(scarf__depth=(1, "mm")), _entries(laminate__thickness=(7, "mm"))):
+        assert Scarf(describe_scarf(own, later)).patch.thickness_m == pytest.approx(2e-3)
+    with pytest.raises(ValueError, match="a list of the keys"):
+        Scarf({**own, "both": "layup"})
+
+
+def test_the_same_facts_in_any_order_and_any_number_of_messages_give_one_answer():
+    order = random.Random(1)
+    both, rest = [entry for entry in WEAK if entry["path"].startswith("both.")], [entry for entry in WEAK if not entry["path"].startswith(("both.", "units"))]
+    for own in (_entries(patch__F2t=(30, "MPa")), _entries(laminate__layup="[0/90]4s"), _entries(patch__G12=(4, "GPa"), laminate__E1=(60, "GPa"))):
+        found = set()
+        for _ in range(8):
+            after = {entry["path"].partition(".")[2] for entry in own}
+            facts = [entry for entry in both if entry["path"].partition(".")[2] not in after] + rest + own + _entries(scarf__plies_removed=4)
+            order.shuffle(facts)
+            facts = [entry for entry in both if entry["path"].partition(".")[2] in after] + facts  # a side's own value is said after the same one of both
+            table = describe_scarf(None, _entries(units="mm-MPa"))
+            while facts:
+                size = order.randint(1, len(facts))
+                table, facts = describe_scarf(table, facts[:size]), facts[size:]
+            scarf = Scarf(table)
+            found.add((scarf.patch.angles, scarf.patch.lamina, scarf.patch.thickness_m, scarf.laminate.angles, scarf.laminate.lamina, scarf.mismatch, tuple(scarf.patch_own)))
+        assert len(found) == 1
+
+
+def test_a_push_beside_a_pull_is_compared_by_its_sign_and_a_part_depth_scarf_warns_of_its_length():
+    pushed = describe_scarf(describe_scarf(None, WEAK), _entries(applied__load=(-300, "N/mm")))
+    assert [row["direction"] for row in compare_scarf(pushed, "applied.load", [-400, 400], "N/mm")["rows"]] == ["compression", "tension"]
+    assert [row["direction"] for row in compare_scarf(pushed, "applied.load", [300, 400], "N/mm")["rows"]] == ["compression", "compression"]
+    warns = lambda table: any(line.startswith("A longer scarf is not always a stronger one here") for line in scarf_report(Scarf(table))["assumptions"])  # noqa: E731
+    assert not warns(pushed) and warns(describe_scarf(pushed, _entries(scarf__plies_removed=4)))
+    unheld = describe_scarf(None, [entry for entry in WEAK if entry["path"] != "both.F2t"])
+    assert any("strength, which is not stated" in line for line in compare_scarf(unheld, "scarf.slope", [10, 20])["rows"][0]["not_checked"])
