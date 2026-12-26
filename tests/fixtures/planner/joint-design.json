@@ -506,6 +506,7 @@
         }
        ],
        "by_transfer": [],
+       "rule": null,
        "most": 171.6872732448602,
        "stiffness": 0.37500000000000006,
        "ply_aside": false
@@ -742,6 +743,7 @@
          "met": true,
          "load": 150.0
         },
+        "rule": null,
         "ledge": 36.0,
         "steps": [
          {
