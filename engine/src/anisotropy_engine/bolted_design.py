@@ -19,7 +19,7 @@ import copy
 import itertools
 import math
 
-from .bolted import MAX_ACROSS, MAX_ROWS, Bolted, MissingValues, bolted_kind, bolted_missing, bolted_report, describe_bolted, rule_distances
+from .bolted import FORCE_UNITS, FORCES, MAX_ACROSS, MAX_ROWS, Bolted, MissingValues, _tidy, bolted_kind, bolted_missing, bolted_report, describe_bolted, rule_distances
 from .improve import ranked, tried
 from .units import UNIT_SYSTEMS, to_si, units_of
 
@@ -94,8 +94,6 @@ def improve_bolted(data: dict, goal: str = GOALS[0]) -> dict:
 
     def work(entry: dict, value: object) -> dict:
         changed = [{"path": entry["path"], "value": value, "unit": None}]
-        if entry["path"] == "bolt.diameter" and "hole_diameter" in data["bolt"]:  # the hole keeps its clearance
-            changed.append({"path": "bolt.hole_diameter", "value": value + data["bolt"]["hole_diameter"] - data["bolt"]["diameter"], "unit": None})
         base = table
         if entry["path"] == "rows.all.bolts":  # spread anew over the same width
             base = table | {"layout": {key: held for key, held in table["layout"].items() if key != "pitch"}}
@@ -150,7 +148,7 @@ def size_bolted(data: dict, path: str) -> dict:
     sense, stated, count = SIZED[path], _of(data, path), path in _COUNTS
     assumed = path == "rows.all.bolts" and not data.get("rows")
     base = describe_bolted(data, [{"path": "rows.count", "value": 1, "unit": None}]) if assumed else copy.deepcopy(data)
-    clearance = (base.get("bolt") or {}).get("hole_diameter", 0) - (base.get("bolt") or {}).get("diameter", 0) if path == "bolt.diameter" and stated and "hole_diameter" in base["bolt"] else None
+    clearance = _tidy(base["bolt"]["hole_diameter"] - base["bolt"]["diameter"]) if path == "bolt.diameter" and stated and "hole_diameter" in base["bolt"] else None
     if path == "rows.count" and base.get("rows"):
         base["rows"] = [dict(base["rows"][0])]  # every row like the first
         base["rows"][0].pop("share", None)
@@ -158,10 +156,7 @@ def size_bolted(data: dict, path: str) -> dict:
         base["layout"].pop("pitch", None)
 
     def at(value: float) -> tuple[dict, dict]:
-        entries = [{"path": path, "value": value, "unit": None}]
-        if clearance is not None:
-            entries.append({"path": "bolt.hole_diameter", "value": value + clearance, "unit": None})
-        table = describe_bolted(base, entries)
+        table = describe_bolted(base, [{"path": path, "value": value, "unit": None}])  # a bolt's hole keeps its clearance
         return table, bolted_report(Bolted(table))
 
     refused: list[str] = []
@@ -220,6 +215,8 @@ def size_bolted(data: dict, path: str) -> dict:
     out = {"path": path, "value": pick, "unit": "" if count else unit, "sense": sense, "stated": stated, "first": report["failure"]["words"], "assumed_row": assumed,
            "load": report["at"]["load"], "load_unit": report["units"]["load"], "rows": rows, "rules_missed": [rule["words"] for rule in report["rules"] if rule["meets"] is False], "table": table,
            **({"not_checked": report["not_checked"], "asks": report["asks"]} if report.get("at_most") else {})}
+    if clearance is not None:
+        out["clearance"] = clearance
     if path == "layout.pitch":
         over = (table.get("layout") or {}).get("width") or loads.get("width")
         if over:
@@ -231,7 +228,7 @@ def size_bolted(data: dict, path: str) -> dict:
 
 AIMS = ("strongest", "lightest")
 # What a design is held to, under the path a sentence states it by: how long the patch or the lap may be, the load it has to carry, and what is wanted of it.
-DESIGN_PATHS = {"design.longest": "length", "design.load": "N", "design.aim": AIMS}
+DESIGN_PATHS = {"design.longest": "length", "design.load": "N", "design.force": "force", "design.aim": AIMS}
 
 
 def design_limits(entries: list[dict], units: str, paths: dict = DESIGN_PATHS) -> dict:
@@ -253,6 +250,11 @@ def design_limits(entries: list[dict], units: str, paths: dict = DESIGN_PATHS) -
             if unit is not None:
                 raise ValueError(f"The design's {key.replace('_', ' ')} is a number and takes no unit")
             out[key] = float(value)
+            continue
+        if kind == "force":  # a total force, on the whole width laid out
+            if unit not in FORCE_UNITS:
+                raise ValueError(f"The design's {key} is stated with its unit: {', '.join(FORCE_UNITS)}")
+            out[key] = value * FORCE_UNITS[unit] / FORCES[system["N"][1]][0]
             continue
         if unit is not None and unit not in units_of(kind):
             raise ValueError(f"The design's {key} is in {unit!r}, which is not one of its units: {', '.join(units_of(kind))}")
@@ -290,8 +292,8 @@ def _taken_from_skin(table: dict) -> list[str]:
 def design_bolted(data: dict, options: list[dict] | None = None, limits: dict | None = None) -> dict:
     """The layout of a bolted joint or patch whose plates and bolts are stated and whose rows, spacings and distances are open: see the
     module's own words. `options`: the materials or plates on offer, each a name and entries as a description's, where several entries under one path are the values to choose
-    from. `limits`, in the table's units: `longest`, how long the patch may be, `load`, what it has to carry, and `aim`: the "lightest" that carries
-    that load, as where a load is stated and no aim, or the "strongest". Returns the table chosen, its report, what was laid out by which rule, and the best of each option and thickness."""
+    from. `limits`, in the table's units: `longest`, how long the patch may be, `load`, what it has to carry per unit width, or `force`, the same as a total force on
+    the width, and `aim`: the "lightest" that carries that load, as where a load is stated and no aim, or the "strongest". With neither, the load the joint itself is stated to carry is what it has to. Returns the table chosen, its report, what was laid out by which rule, and the best of each option and thickness."""
     limits = limits or {}
     table = copy.deepcopy(data)
     patch = table.get("kind") == "patch"
@@ -347,7 +349,12 @@ def design_bolted(data: dict, options: list[dict] | None = None, limits: dict | 
     kept = [one for one in found if not one["missed"]] or found
     if not kept:
         raise ValueError(refused or "No layout fits within the limits stated")
-    need = limits.get("load")
+    need, total = limits.get("load"), None
+    if need is None and limits.get("force") is not None:
+        total = limits["force"]
+        need = total * FORCES[UNIT_SYSTEMS[table["units"]]["N"][1]][0] / (width * length) / UNIT_SYSTEMS[table["units"]]["N"][0]
+    elif need is None and kept[0]["report"]["at"] and (table.get("applied") or {}):  # a load told with the joint, and not again as the design's
+        need, total = kept[0]["report"]["at"]["load"], table["applied"].get("force")
     carries = [one for one in kept if need is not None and one["load"] >= need]
 
     def pick(among: list[dict]) -> dict:
@@ -369,6 +376,6 @@ def design_bolted(data: dict, options: list[dict] | None = None, limits: dict | 
     # why no more rows: the same patch with a row more
     more = next((one for one in found if one["rows"] == chosen["rows"] + 1 and all(one[key] == chosen[key] for key in ("option", "across", "thickness"))), None)
     return {"table": chosen["table"], "report": chosen["report"], "chosen": line(chosen), "options": [line(one) for one in sorted(best, key=lambda one: (-one["load"], one["bolts"], one["area"]))], "worked": worked,
-            "need": None if need is None else {"load": need, "met": chosen["load"] >= need, "any": bool(carries)}, "aim": aim,
+            "need": None if need is None else {"load": need, "met": chosen["load"] >= need, "any": bool(carries), **({} if total is None else {"force": total})}, "aim": aim,
             "taken": said, "longest": limits.get("longest"), "width": width, "row_more": None if more is None else more["load"],
             "layout": [{"words": rule["words"], "value": rule["value"], "limit": rule["limit"]} for rule in chosen["report"]["rules"] if rule["rule"] != "bolt_diameter"]}

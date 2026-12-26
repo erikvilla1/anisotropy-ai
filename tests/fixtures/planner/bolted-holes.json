@@ -1,0 +1,632 @@
+{
+ "proposed": {
+  "id": "5d1f2c3a-7777-4888-9999-000000000001",
+  "kind": "bolted",
+  "project": null,
+  "ask": "A carbon/epoxy bar 7 mm thick sits between two 5 mm steel cover plates, one row of 8 mm bolts in 8.3 mm holes, 42 mm apart, 48 mm to the ends. The carbon bar takes 410 MPa in tension and 820 MPa in bearing, with Kte = 3.8 and C = 0.3; the steel takes 520 MPa in tension and 900 MPa in bearing, Kte = 3.8 too. The bolts take 690 MPa in shear. Which is best, 6, 8 or 10 mm bolts?",
+  "state": "proposed",
+  "steps": [
+   {
+    "n": 1,
+    "role": "Setup",
+    "tool": "describe",
+    "line": "State the joint: in mm-MPa; the bolts in double shear, through one plate between two; the middle plate: name carbon/epoxy bar, material composite, thickness 7 mm, tension strength 410 MPa, bearing strength 820 MPa; each outer plate: name steel cover plates, material metal, thickness 5 mm, tension strength 520 MPa, bearing strength 900 MPa; 1 row of bolts; the bolts: diameter 8 mm, hole diameter 8.3 mm, shear strength 690 MPa; the layout: spacing across the load 42 mm, distance to the plate's end 48 mm; both plates: Kte 3.8; the stress concentration: relief 0.3",
+    "quote": "A carbon/epoxy bar 7 mm thick sits between two 5 mm steel cover plates",
+    "regions": [],
+    "change": {
+     "action": "describe",
+     "stated": [
+      {
+       "path": "units",
+       "value": "mm-MPa",
+       "unit": null
+      },
+      {
+       "path": "shear",
+       "value": "double",
+       "unit": null
+      },
+      {
+       "path": "members.inner.name",
+       "value": "carbon/epoxy bar",
+       "unit": null
+      },
+      {
+       "path": "members.inner.material",
+       "value": "composite",
+       "unit": null
+      },
+      {
+       "path": "members.outer.name",
+       "value": "steel cover plates",
+       "unit": null
+      },
+      {
+       "path": "members.outer.material",
+       "value": "metal",
+       "unit": null
+      },
+      {
+       "path": "members.inner.thickness",
+       "value": 7.0,
+       "unit": "mm"
+      },
+      {
+       "path": "members.outer.thickness",
+       "value": 5.0,
+       "unit": "mm"
+      },
+      {
+       "path": "rows.count",
+       "value": 1,
+       "unit": null
+      },
+      {
+       "path": "bolt.diameter",
+       "value": 8.0,
+       "unit": "mm"
+      },
+      {
+       "path": "bolt.hole_diameter",
+       "value": 8.3,
+       "unit": "mm"
+      },
+      {
+       "path": "layout.pitch",
+       "value": 42.0,
+       "unit": "mm"
+      },
+      {
+       "path": "layout.edge_distance",
+       "value": 48.0,
+       "unit": "mm"
+      },
+      {
+       "path": "members.inner.tension_strength",
+       "value": 410.0,
+       "unit": "MPa"
+      },
+      {
+       "path": "members.inner.bearing_strength",
+       "value": 820.0,
+       "unit": "MPa"
+      },
+      {
+       "path": "members.all.concentration",
+       "value": 3.8,
+       "unit": null
+      },
+      {
+       "path": "concentration.relief",
+       "value": 0.3,
+       "unit": null
+      },
+      {
+       "path": "members.outer.tension_strength",
+       "value": 520.0,
+       "unit": "MPa"
+      },
+      {
+       "path": "members.outer.bearing_strength",
+       "value": 900.0,
+       "unit": "MPa"
+      },
+      {
+       "path": "bolt.shear_strength",
+       "value": 690.0,
+       "unit": "MPa"
+      }
+     ],
+     "whole": true
+    },
+    "question": null,
+    "state": "planned",
+    "note": null
+   },
+   {
+    "n": 2,
+    "role": "Solver",
+    "tool": "compare",
+    "line": "Compare the bolts' diameter: 6 mm, 8 mm, 10 mm",
+    "quote": "Which is best, 6, 8 or 10 mm bolts?",
+    "regions": [],
+    "change": {
+     "action": "compare",
+     "path": "bolt.diameter",
+     "values": [
+      {
+       "value": 6.0,
+       "unit": "mm"
+      },
+      {
+       "value": 8.0,
+       "unit": "mm"
+      },
+      {
+       "value": 10.0,
+       "unit": "mm"
+      }
+     ]
+    },
+    "question": "Which bolt diameter is best?",
+    "state": "planned",
+    "note": null
+   }
+  ],
+  "done": [
+   "State the joint: in mm-MPa; the bolts in double shear, through one plate between two; the middle plate: name carbon/epoxy bar, material composite, thickness 7 mm, tension strength 410 MPa, bearing strength 820 MPa; each outer plate: name steel cover plates, material metal, thickness 5 mm, tension strength 520 MPa, bearing strength 900 MPa; 1 row of bolts; the bolts: diameter 8 mm, hole diameter 8.3 mm, shear strength 690 MPa; the layout: spacing across the load 42 mm, distance to the plate's end 48 mm; both plates: Kte 3.8; the stress concentration: relief 0.3"
+  ],
+  "base": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+  "question": null,
+  "unread": [],
+  "reason": null,
+  "writer": "anthropic",
+  "model": "claude-opus-5-5",
+  "job": null,
+  "version": null,
+  "requests_left": 29,
+  "created_at": "2026-11-26T09:00:00+00:00",
+  "approved_at": null,
+  "withheld": false,
+  "run_id": "5d1f2c3a-7777-4888-9999-000000000002",
+  "cases": [],
+  "case": null
+ },
+ "approved": {
+  "plan": {
+   "id": "5d1f2c3a-7777-4888-9999-000000000001",
+   "kind": "bolted",
+   "project": null,
+   "ask": "A carbon/epoxy bar 7 mm thick sits between two 5 mm steel cover plates, one row of 8 mm bolts in 8.3 mm holes, 42 mm apart, 48 mm to the ends. The carbon bar takes 410 MPa in tension and 820 MPa in bearing, with Kte = 3.8 and C = 0.3; the steel takes 520 MPa in tension and 900 MPa in bearing, Kte = 3.8 too. The bolts take 690 MPa in shear. Which is best, 6, 8 or 10 mm bolts?",
+   "state": "done",
+   "steps": [
+    {
+     "n": 1,
+     "role": "Setup",
+     "tool": "describe",
+     "line": "State the joint: in mm-MPa; the bolts in double shear, through one plate between two; the middle plate: name carbon/epoxy bar, material composite, thickness 7 mm, tension strength 410 MPa, bearing strength 820 MPa; each outer plate: name steel cover plates, material metal, thickness 5 mm, tension strength 520 MPa, bearing strength 900 MPa; 1 row of bolts; the bolts: diameter 8 mm, hole diameter 8.3 mm, shear strength 690 MPa; the layout: spacing across the load 42 mm, distance to the plate's end 48 mm; both plates: Kte 3.8; the stress concentration: relief 0.3",
+     "quote": "A carbon/epoxy bar 7 mm thick sits between two 5 mm steel cover plates",
+     "regions": [],
+     "change": {
+      "whole": true,
+      "action": "describe",
+      "stated": [
+       {
+        "path": "units",
+        "unit": null,
+        "value": "mm-MPa"
+       },
+       {
+        "path": "shear",
+        "unit": null,
+        "value": "double"
+       },
+       {
+        "path": "members.inner.name",
+        "unit": null,
+        "value": "carbon/epoxy bar"
+       },
+       {
+        "path": "members.inner.material",
+        "unit": null,
+        "value": "composite"
+       },
+       {
+        "path": "members.outer.name",
+        "unit": null,
+        "value": "steel cover plates"
+       },
+       {
+        "path": "members.outer.material",
+        "unit": null,
+        "value": "metal"
+       },
+       {
+        "path": "members.inner.thickness",
+        "unit": "mm",
+        "value": 7.0
+       },
+       {
+        "path": "members.outer.thickness",
+        "unit": "mm",
+        "value": 5.0
+       },
+       {
+        "path": "rows.count",
+        "unit": null,
+        "value": 1
+       },
+       {
+        "path": "bolt.diameter",
+        "unit": "mm",
+        "value": 8.0
+       },
+       {
+        "path": "bolt.hole_diameter",
+        "unit": "mm",
+        "value": 8.3
+       },
+       {
+        "path": "layout.pitch",
+        "unit": "mm",
+        "value": 42.0
+       },
+       {
+        "path": "layout.edge_distance",
+        "unit": "mm",
+        "value": 48.0
+       },
+       {
+        "path": "members.inner.tension_strength",
+        "unit": "MPa",
+        "value": 410.0
+       },
+       {
+        "path": "members.inner.bearing_strength",
+        "unit": "MPa",
+        "value": 820.0
+       },
+       {
+        "path": "members.all.concentration",
+        "unit": null,
+        "value": 3.8
+       },
+       {
+        "path": "concentration.relief",
+        "unit": null,
+        "value": 0.3
+       },
+       {
+        "path": "members.outer.tension_strength",
+        "unit": "MPa",
+        "value": 520.0
+       },
+       {
+        "path": "members.outer.bearing_strength",
+        "unit": "MPa",
+        "value": 900.0
+       },
+       {
+        "path": "bolt.shear_strength",
+        "unit": "MPa",
+        "value": 690.0
+       }
+      ]
+     },
+     "question": null,
+     "state": "done",
+     "note": null
+    },
+    {
+     "n": 2,
+     "role": "Solver",
+     "tool": "compare",
+     "line": "Compare the bolts' diameter: 6 mm, 8 mm, 10 mm",
+     "quote": "Which is best, 6, 8 or 10 mm bolts?",
+     "regions": [],
+     "change": {
+      "path": "bolt.diameter",
+      "action": "compare",
+      "values": [
+       {
+        "unit": "mm",
+        "value": 6.0
+       },
+       {
+        "unit": "mm",
+        "value": 8.0
+       },
+       {
+        "unit": "mm",
+        "value": 10.0
+       }
+      ]
+     },
+     "question": "Which bolt diameter is best?",
+     "state": "done",
+     "note": null
+    }
+   ],
+   "done": [
+    "State the joint: in mm-MPa; the bolts in double shear, through one plate between two; the middle plate: name carbon/epoxy bar, material composite, thickness 7 mm, tension strength 410 MPa, bearing strength 820 MPa; each outer plate: name steel cover plates, material metal, thickness 5 mm, tension strength 520 MPa, bearing strength 900 MPa; 1 row of bolts; the bolts: diameter 8 mm, hole diameter 8.3 mm, shear strength 690 MPa; the layout: spacing across the load 42 mm, distance to the plate's end 48 mm; both plates: Kte 3.8; the stress concentration: relief 0.3"
+   ],
+   "base": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+   "question": null,
+   "unread": [],
+   "reason": null,
+   "writer": "anthropic",
+   "model": "claude-opus-5-5",
+   "job": null,
+   "version": null,
+   "requests_left": 29,
+   "created_at": "2026-11-26T09:00:00+00:00",
+   "approved_at": "2026-11-26T09:00:00+00:00",
+   "withheld": false,
+   "run_id": null,
+   "cases": [],
+   "case": null
+  },
+  "bolted": {
+   "units": "mm-MPa",
+   "bolt": {
+    "diameter": 8.0,
+    "hole_diameter": 8.3,
+    "shear_strength": 690.0
+   },
+   "rows": [
+    {}
+   ],
+   "members": {
+    "inner": {
+     "concentration": 3.8,
+     "name": "carbon/epoxy bar",
+     "material": "composite",
+     "thickness": 7.0,
+     "tension_strength": 410.0,
+     "bearing_strength": 820.0
+    },
+    "outer": {
+     "concentration": 3.8,
+     "name": "steel cover plates",
+     "material": "metal",
+     "thickness": 5.0,
+     "tension_strength": 520.0,
+     "bearing_strength": 900.0
+    }
+   },
+   "shear": "double",
+   "layout": {
+    "pitch": 42.0,
+    "edge_distance": 48.0
+   },
+   "concentration": {
+    "relief": 0.3
+   }
+  },
+  "report": {
+   "kind": "joint",
+   "shear": "double",
+   "names": {
+    "inner": "the carbon/epoxy bar",
+    "outer": "the steel cover plates"
+   },
+   "units": {
+    "length": "mm",
+    "stress": "MPa",
+    "load": "N/mm",
+    "force": "N"
+   },
+   "strip": {
+    "width": 42.0,
+    "across": [
+     1
+    ],
+    "whole": false
+   },
+   "failure": {
+    "mode": "bearing",
+    "member": "inner",
+    "row": 1,
+    "words": "bearing in the carbon/epoxy bar",
+    "load": 1093.3333333333333,
+    "strength": 820.0,
+    "on_half": 546.6666666666666
+   },
+   "checks": [
+    {
+     "mode": "bearing",
+     "member": "inner",
+     "row": 1,
+     "words": "bearing in the carbon/epoxy bar",
+     "load": 1093.3333333333333,
+     "strength": 820.0,
+     "on_half": 546.6666666666666
+    },
+    {
+     "mode": "net_section",
+     "member": "outer",
+     "row": 1,
+     "words": "tension across the holes in the steel cover plates",
+     "load": 1097.9949874686718,
+     "strength": 520.0,
+     "on_half": 548.9974937343359,
+     "concentration": 3.8
+    },
+    {
+     "mode": "net_section",
+     "member": "inner",
+     "row": 1,
+     "words": "tension across the holes in the carbon/epoxy bar",
+     "load": 1251.5398550724638,
+     "strength": 410.0,
+     "on_half": 625.7699275362319,
+     "concentration": 1.8399999999999999
+    },
+    {
+     "mode": "bolt_shear",
+     "member": null,
+     "row": 1,
+     "words": "shear of the bolts",
+     "load": 1651.5801378872052,
+     "strength": 690.0,
+     "on_half": 825.7900689436026
+    },
+    {
+     "mode": "bearing",
+     "member": "outer",
+     "row": 1,
+     "words": "bearing in the steel cover plates",
+     "load": 1714.2857142857142,
+     "strength": 900.0,
+     "on_half": 857.1428571428571
+    }
+   ],
+   "not_checked": [
+    "shear-out behind the holes of the carbon/epoxy bar and the steel cover plates"
+   ],
+   "asks": [],
+   "at": {
+    "load": 1093.3333333333333,
+    "what": "failure",
+    "strip_force": 45920.0
+   },
+   "rows": [
+    {
+     "row": 1,
+     "bolts": 1,
+     "share": 1.0,
+     "bolt_load": 45920.0,
+     "bolt_shear": 456.77468667373967,
+     "inner": {
+      "load": 1093.3333333333333,
+      "bearing": 820.0000000000001,
+      "average": 194.6587537091988,
+      "concentration": 1.8399999999999999,
+      "peak": 358.1721068249258
+     },
+     "outer": {
+      "load": 1093.3333333333333,
+      "bearing": 574.0,
+      "average": 136.26112759643917,
+      "concentration": 3.8,
+      "peak": 517.7922848664688
+     }
+    }
+   ],
+   "rules": [
+    {
+     "rule": "end_distance",
+     "words": "holes to the plate's end, along the load",
+     "value": 6.0,
+     "limit": "at least 3 D",
+     "meets": true,
+     "source": "MIL-HDBK-17-3F, volume 3, 12.3.1.2 (C-23) and 8.3.4.3.4"
+    },
+    {
+     "rule": "spacing_across",
+     "words": "bolt to bolt, across the load",
+     "value": 5.25,
+     "limit": "at least 4 D",
+     "meets": true,
+     "source": "MIL-HDBK-17-3F, volume 3, 8.3.4.3.4"
+    },
+    {
+     "rule": "bolt_diameter",
+     "words": "the bolt's diameter beside the thicker of the middle plate and an outer one",
+     "value": 0.875,
+     "limit": "a diameter no less than it",
+     "meets": true,
+     "source": "NASA CR-3710"
+    }
+   ],
+   "assumptions": [
+    "Of the elastic stress concentration's excess over 1, 0.3 is kept in the carbon/epoxy bar, as you state.",
+    "That relief is a composite's: the whole concentration stays in the steel cover plates."
+   ],
+   "unchecked": [
+    {
+     "mode": "shear_out",
+     "member": "inner",
+     "wants": [
+      "strength"
+     ],
+     "kept": true,
+     "below": 74.80045610034206
+    },
+    {
+     "mode": "shear_out",
+     "member": "outer",
+     "wants": [
+      "strength"
+     ],
+     "kept": true,
+     "below": 52.360319270239444
+    }
+   ],
+   "at_most": false,
+   "drawing": {
+    "inner_thickness": 7.0,
+    "outer_thickness": 5.0,
+    "bolt": 8.0,
+    "hole": 8.3,
+    "rows": [
+     0.0
+    ],
+    "strip": 42.0,
+    "across": [
+     1
+    ],
+    "pitch": 42.0,
+    "end": 48.0,
+    "covers": null
+   }
+  },
+  "missing": [],
+  "question": null,
+  "compared": {
+   "2": {
+    "path": "bolt.diameter",
+    "unit": "mm",
+    "rows": [
+     {
+      "value": 6.0,
+      "failure": {
+       "mode": "bearing",
+       "member": "inner",
+       "row": 1,
+       "words": "bearing in the carbon/epoxy bar",
+       "load": 820.0,
+       "strength": 820.0,
+       "on_half": 410.0
+      },
+      "shares": [
+       1.0
+      ],
+      "highest_bolt": 1.0,
+      "rules_missed": [
+       "the bolt's diameter beside the thicker of the middle plate and an outer one"
+      ]
+     },
+     {
+      "value": 8.0,
+      "failure": {
+       "mode": "bearing",
+       "member": "inner",
+       "row": 1,
+       "words": "bearing in the carbon/epoxy bar",
+       "load": 1093.3333333333333,
+       "strength": 820.0,
+       "on_half": 546.6666666666666
+      },
+      "shares": [
+       1.0
+      ],
+      "highest_bolt": 1.0,
+      "rules_missed": []
+     },
+     {
+      "value": 10.0,
+      "failure": {
+       "mode": "net_section",
+       "member": "outer",
+       "row": 1,
+       "words": "tension across the holes in the steel cover plates",
+       "load": 1032.8320802005014,
+       "strength": 520.0,
+       "on_half": 516.4160401002507,
+       "concentration": 3.8
+      },
+      "shares": [
+       1.0
+      ],
+      "highest_bolt": 1.0,
+      "rules_missed": []
+     }
+    ],
+    "clearance": 0.3
+   }
+  },
+  "engine_version": "0.1.0",
+  "run_id": "5d1f2c3a-7777-4888-9999-000000000003"
+ }
+}

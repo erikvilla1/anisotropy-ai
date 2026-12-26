@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
-import { answeredAsk, asksOf, asksWhy, boltBars, boltedAnswers, boltedCompareView, boltedDesignView, boltedGraph, boltedNext, boltedSaid, boltedSizeView, boltedTitle, boltedValues, keptBolted, matrixTables, modeBars, mostLoaded, PATCH_NOT_TESTED, rowsTable, ruleRows, type BoltedAsks, type BoltedReport, type BoltedSize } from "../lib/bolted";
+import { answeredAsk, asksOf, asksWhy, boltBars, boltedAnswers, boltedCompareView, boltedDesignView, boltedGraph, boltedNext, boltedSaid, boltedSizeView, boltedTitle, boltedValues, keptBolted, matrixTables, modeBars, mostLoaded, PATCH_NOT_TESTED, rowsTable, ruleRows, type BoltedAsks, type BoltedCompared, type BoltedDesign, type BoltedReport, type BoltedSize } from "../lib/bolted";
 import { improveView } from "../lib/improve";
 import { readBolted, readJoint, readRepair, routeStart } from "../lib/work-intent";
 import { routeWorkspace } from "../lib/draft";
@@ -12,7 +12,7 @@ import { readBoltedApproval, readPlanOutput } from "../lib/studio-api";
 // ADR-0236: a bolted joint's answer in words, bars and rows, from the engine's own reports (api/tests/test_bolted_planner.py writes them)
 const fixture = (name: string) => JSON.parse(readFileSync(new URL(`./fixtures/planner/bolted-${name}.json`, import.meta.url), "utf-8"));
 const approved = (name: string) => readBoltedApproval(fixture(name).approved);
-const ROW = approved("row"), ROWS = approved("rows"), PATCH = approved("patch"), HALF = approved("half"), DESIGN = approved("design"), ENDS = approved("ends"), MISSING = approved("missing");
+const ROW = approved("row"), ROWS = approved("rows"), PATCH = approved("patch"), HALF = approved("half"), DESIGN = approved("design"), ENDS = approved("ends"), HOLES = approved("holes"), FORCE = approved("force"), MISSING = approved("missing");
 const ALL: BoltedAsks[] = ["failure", "modes", "bolts", "stress", "rules", "movement", "outside", "whole"];
 
 test("a plan and its answer are read as the API writes them, and an answer with a value missing holds no report", () => {
@@ -244,6 +244,23 @@ test("values compared and a size found say what they leave out, and a force is s
   const forced: BoltedReport = { ...report, at_most: false, unchecked: undefined, at: { load: 200, what: "applied", force: 40000, stated: "force" }, failure: { ...first, load: 300, margin: 0.5 } };
   assert.equal(boltedSaid("failure", forced, ENDS.bolted).second, "At your 200 N/mm (40,000 N in all) the margin of safety is 0.5.");
   assert.ok(boltedSaid("bolts", { ...forced, one_line: true }, ENDS.bolted).rest.some((line) => line.includes("one line of bolts")));
+});
+
+test("bolts compared say that each hole keeps its clearance, and a design says the total force it was asked to carry (ADR-0236 amendment 6)", () => {
+  const compared = boltedCompareView(Object.values(HOLES.compared)[0] as BoltedCompared, HOLES.report!)!, chosen = boltedDesignView(Object.values(FORCE.compared)[0] as BoltedDesign, FORCE.report!);
+  assert.equal(compared.lead, "8 mm carries the most: it fails at 1,093 N/mm");
+  assert.ok(compared.rest.includes("Each hole keeps its 0.3 mm of clearance on the bolt."));
+  assert.ok(chosen.rest.includes("That is above the 271.4 N/mm (38,000 N in all) you asked for."));
+  for (const line of [compared.lead, ...compared.rest, chosen.lead, ...chosen.rest]) assert.deepEqual(bannedIn(line), [], line);
+});
+
+test("a plate that is not said to be metal says what its stress concentration leaves out, and one with a relief or a value of the engineer's own does not", () => {
+  const { report, bolted } = approved("row"), plates = bolted.members as Record<string, object>, member = report!.failure!.member!;
+  const rest = (values: object, more: object = {}) => boltedSaid("failure", report!, { ...bolted, ...more, members: { ...plates, [member]: { thickness: 7, ...values } } }).rest.filter((line) => line.includes("stress concentration"));
+  assert.deepEqual(rest({}), ["This counts the hole's full elastic stress concentration, 4.82. A metal yields there first and a composite relieves part of it, so the real load is higher: say which the plate is."]);
+  assert.deepEqual(rest({ material: "composite" }), ["This counts the hole's full elastic stress concentration, 4.82. A composite relieves part of it before it fails, so the real load is higher: state its share C if you know it."]);
+  assert.deepEqual(rest({ material: "composite" }, { concentration: { relief: 0.3 } }), []);
+  assert.deepEqual(rest({ material: "composite", concentration: 4.82 }), []);
 });
 
 test("the question's own words choose the stress that leads, and a yes or a no comes first where one is asked", () => {

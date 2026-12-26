@@ -104,6 +104,25 @@ DESIGN_PLAN = plan(step("describe", "a carbon/epoxy skin 3.2 mm thick and 160 mm
                    step("answer", "What load does it fail at, and how?", question="What load does the patch fail at, and how?", asks="failure"))
 
 
+# a composite with its relief beside a stated Kte, and bolts compared in holes with a clearance (amendment 6)
+HOLES_ASK = ("A carbon/epoxy bar 7 mm thick sits between two 5 mm steel cover plates, one row of 8 mm bolts in 8.3 mm holes, 42 mm apart, 48 mm to the ends. The carbon bar takes 410 MPa in tension and "
+             "820 MPa in bearing, with Kte = 3.8 and C = 0.3; the steel takes 520 MPa in tension and 900 MPa in bearing, Kte = 3.8 too. The bolts take 690 MPa in shear. Which is best, 6, 8 or 10 mm bolts?")
+HOLES = [said("shear", "double"), said("members.inner.name", "carbon/epoxy bar"), said("members.inner.material", "composite"), said("members.outer.name", "steel cover plates"), said("members.outer.material", "metal"),
+         said("members.inner.thickness", "7", "mm"), said("members.outer.thickness", "5", "mm"), said("rows.count", "one"), said("bolt.diameter", "8", "mm"), said("bolt.hole_diameter", "8.3", "mm"),
+         said("layout.pitch", "42", "mm"), said("layout.edge_distance", "48", "mm"), said("members.inner.tension_strength", "410", "MPa"), said("members.inner.bearing_strength", "820", "MPa"),
+         said("members.all.concentration", "3.8"), said("concentration.relief", "0.3"), said("members.outer.tension_strength", "520", "MPa"), said("members.outer.bearing_strength", "900", "MPa"),
+         said("bolt.shear_strength", "690", "MPa")]
+HOLES_PLAN = plan(step("describe", "A carbon/epoxy bar 7 mm thick sits between two 5 mm steel cover plates", HOLES, True),
+                  step("compare", "Which is best, 6, 8 or 10 mm bolts?", [said("bolt.diameter", size, "mm") for size in ("6", "8", "10")], question="Which bolt diameter is best?"))
+# an open layout with the load told as a total force
+FORCE_ASK = ("Two aluminium bars, each 5 mm thick and 140 mm wide, are lapped with 6 mm steel bolts, one bar on the other. The bars are 70 GPa, 430 MPa in tension and 760 MPa in bearing, the bolts 200 GPa and "
+             "580 MPa in shear. The lap has to carry 38 kN. Lay out the bolts for me.")
+FORCE = [said("shear", "single"), said("members.all.material", "metal"), said("members.all.thickness", "5", "mm"), said("layout.width", "140", "mm"), said("bolt.diameter", "6", "mm"), said("members.all.modulus", "70", "GPa"),
+         said("members.all.tension_strength", "430", "MPa"), said("members.all.bearing_strength", "760", "MPa"), said("bolt.modulus", "200", "GPa"), said("bolt.shear_strength", "580", "MPa")]
+FORCE_PLAN = plan(step("describe", "Two aluminium bars, each 5 mm thick and 140 mm wide, are lapped with 6 mm steel bolts", FORCE, True),
+                  step("design", "Lay out the bolts for me", [said("design.force", "38", "kN")], question="How should the bolts be laid out?"))
+
+
 def with_entry(raw: dict, at: str, **changed) -> dict:
     copied = json.loads(json.dumps(raw))
     entry = next(e for e in copied["steps"][0]["args"]["stated"] if e["path"] == at)
@@ -422,6 +441,40 @@ def test_a_choice_is_asked_for_in_words_that_read():
     assert planner.asks_for(["the pitch", "whether it is single"]) == "What is the pitch, and can you tell me whether it is single?"
 
 
+def test_another_bolt_keeps_its_clearance_and_says_so_unless_the_holes_stay():
+    table = table_of(HOLES_PLAN, HOLES_ASK)["table"]
+    used = lambda ask: bp.check_bolted_plan(plan(step("describe", ask, [said("bolt.diameter", "6", "mm")])), ask, table)  # noqa: E731
+    moved = used("Use 6 mm bolts")
+    assert moved.steps[0]["line"] == "Change the joint: the bolts: diameter 6 mm, in holes of 6.3 mm, the clearance as before"
+    assert bp.worked(table, moved.steps)["table"]["bolt"]["hole_diameter"] == pytest.approx(6.3)
+    for ask in ("Use 6 mm bolts in the same holes", "Use 6 mm bolts, the holes stay as drilled", "Put 6 mm bolts in the existing holes"):
+        stays = used(ask)
+        assert bp.worked(table, stays.steps)["table"]["bolt"] == table["bolt"] | {"diameter": 6} and "hole diameter 8.3 mm" in stays.steps[0]["line"], ask
+    ask = "Which is best in the same holes, 6 or 8 mm bolts?"
+    compared = bp.check_bolted_plan(plan(step("compare", ask, [said("bolt.diameter", "6", "mm"), said("bolt.diameter", "8", "mm")], question=ask)), ask, table)
+    assert compared.steps[0]["line"] == "Compare the bolts' diameter: 6 mm, 8 mm, each in the same holes" and "clearance" not in bp.worked(table, compared.steps)["compared"][1]
+
+
+def test_a_strength_no_material_has_is_asked_for_again():
+    ask = ROW_ASK.replace("640 MPa", "640 GPa")
+    odd = bp.check_bolted_plan(with_entry(ROW_PLAN, "bolt.shear_strength", unit="GPa"), ask, {})
+    assert odd.steps == [] and odd.asking == "What is the bolts' shear strength (640 GPa is far above any material's)?"
+
+
+def test_the_load_an_open_layout_carries_may_be_a_total_force_told_either_way():
+    asked = table_of(FORCE_PLAN, FORCE_ASK)["compared"][2]
+    assert asked["need"]["load"] == pytest.approx(38000 / 140) and asked["need"]["force"] == pytest.approx(38000) and asked["need"]["met"] and asked["aim"] == "lightest"
+    raw = json.loads(json.dumps(FORCE_PLAN))
+    raw["steps"][0]["args"]["stated"].append(said("applied.force", "38", "kN"))
+    raw["steps"][1]["args"]["stated"] = []
+    assert table_of(raw, FORCE_ASK)["compared"][2] == asked
+    # a load in kN is a force, under whichever name it comes
+    for path in ("applied.load", "design.load"):
+        named = json.loads(json.dumps(raw if path == "applied.load" else FORCE_PLAN))
+        named["steps"][0 if path == "applied.load" else 1]["args"]["stated"][-1]["path"] = path
+        assert table_of(named, FORCE_ASK)["compared"][2] == asked
+
+
 # ------------------------------------------------------------------------------------------- the routes
 
 def a_plan(client, ask: str, bolted: dict | None = None, **headers):
@@ -432,7 +485,7 @@ def a_plan(client, ask: str, bolted: dict | None = None, **headers):
 
 @needs_test_database
 @pytest.mark.parametrize("name, raw, ask", [("row", ROW_PLAN, ROW_ASK), ("rows", ROWS_PLAN, ROWS_ASK), ("patch", PATCH_PLAN, PATCH_ASK),
-                                            ("missing", without(ROW_PLAN, "layout.pitch"), ROW_ASK), ("half", HALF_PLAN, HALF_ASK), ("design", DESIGN_PLAN, DESIGN_ASK), ("loads", LOADS_PLAN, LOADS_ASK), ("ends", ENDS_PLAN, ENDS_ASK)])
+                                            ("missing", without(ROW_PLAN, "layout.pitch"), ROW_ASK), ("half", HALF_PLAN, HALF_ASK), ("design", DESIGN_PLAN, DESIGN_ASK), ("loads", LOADS_PLAN, LOADS_ASK), ("ends", ENDS_PLAN, ENDS_ASK), ("holes", HOLES_PLAN, HOLES_ASK), ("force", FORCE_PLAN, FORCE_ASK)])
 def test_a_joint_is_planned_approved_and_worked(joints_api, monkeypatch, name, raw, ask):  # noqa: F811
     model = scripted(monkeypatch, raw)
     client = joints_api.client

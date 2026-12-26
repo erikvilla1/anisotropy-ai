@@ -415,11 +415,16 @@ class Bolted:
         last = None if edge is None else edge - self.hole / 2
         return [*between, last] if side == "inner" else [last, *between]
 
+    def relieved(self, side: str) -> bool:
+        """Whether the relief stated is this member's: a composite's, or, where none is said to be one, that of a member not said to be metal."""
+        materials = [self.members[one].get("material") for one in self.sides]
+        return self.relief is not None and (self.members[side].get("material") == "composite" if "composite" in materials else self.members[side].get("material") != "metal")
+
     def concentrations(self, side: str) -> tuple[list[float | None], str]:
         """The stress concentration at each row on the member's net section, and where it comes from: "stated" or the formula's name."""
-        stated = self.members[side].get("concentration")
+        stated, relief = self.members[side].get("concentration"), self.relief if self.relieved(side) else None
         if stated is not None:
-            return [stated] * len(self.rows), "stated"
+            return [stated if relief is None else 1 + relief * (stated - 1)] * len(self.rows), "stated"
         if self.concentration_method == AVERAGE:
             return [1.0] * len(self.rows), "average"
         if self.open:
@@ -432,7 +437,7 @@ class Bolted:
                 out.append(None)
                 continue
             elastic = loaded_hole_concentration(self.strip / count, self.hole, end, self.concentration_method)
-            out.append(elastic if self.relief is None else 1 + self.relief * (elastic - 1))
+            out.append(elastic if relief is None else 1 + relief * (elastic - 1))
         return out, self.concentration_method
 
     def checks(self, shares: list[float]) -> list[dict]:
@@ -631,8 +636,16 @@ def _assumptions(joint: Bolted) -> list[str]:
         out.append("The net section is worked at its average stress, with no stress concentration, as you ask.")
     formula = [side for side in joint.sides if joint.concentrations(side)[1] in CONCENTRATIONS and joint.concentrations(side)[0][0] is not None]
     if formula:
+        full = [side for side in formula if not joint.relieved(side)]
         out.append(f"The stress concentration is by {CONCENTRATION_WORDS[joint.concentration_method]}"
-                   f"{f', with {joint.relief:.3g} of its elastic excess kept for the composite' if joint.relief is not None else ', the elastic value in full: a composite relieves part of it and a metal yields at the hole first, so the net section is on the safe side'}.")
+                   f"{'' if not full else f', the elastic value in full{chr(32) + 'in ' + joint.called(full[0]) if len(full) < len(formula) else ''}: a composite relieves part of it and a metal yields at the hole first, so the net section is on the safe side'}.")
+    if joint.relief is not None:
+        took = [side for side in joint.sides if joint.relieved(side) and joint.concentrations(side)[1] in (*CONCENTRATIONS, "stated")]
+        left = [side for side in joint.sides if joint.members[side].get("material") == "metal"]
+        if took:
+            out.append(f"Of the elastic stress concentration's excess over 1, {joint.relief:.3g} is kept in {_both([joint.called(side) for side in took])}, as you state.")
+        if left:
+            out.append(f"That relief is a composite's: the whole concentration stays in {_both([joint.called(side) for side in left])}.")
     return out
 
 
@@ -934,11 +947,29 @@ def _in_units(data: dict, units: str) -> dict:
     return out
 
 
+MOST_STRENGTH = 1e10  # Pa: above the strength of any material, a carbon fibre's included. One stated above it is in the wrong unit
+MODULUS_RANGE = (1e8, 1.5e12)  # Pa: from below a soft plastic's to above a diamond's
+
+
+def _part(name: str, index: object, key: str) -> str:
+    """The material value a path states, in words."""
+    of = "the bolts'" if name == "bolt" else {"inner": "the inner plate's", "outer": "the outer plate's"}.get(index, "the plates'")
+    return f"{of} {({'tension_strength': 'strength in tension', 'bearing_strength': 'strength in bearing', 'shear_strength': 'shear strength'}).get(key, key)}"
+
+
+def _credible(kind: str, value: float, what: str, said: str) -> None:
+    """Refuse a strength or a modulus that no material has: its unit was mistaken, and it is asked for again rather than worked with."""
+    if kind == "stress" and value > MOST_STRENGTH or kind == "modulus" and not MODULUS_RANGE[0] <= value <= MODULUS_RANGE[1]:
+        words = f"{said} is far {'below' if kind == 'modulus' and value < MODULUS_RANGE[0] else 'above'} any material's"
+        raise MissingValues(f"{what[0].upper()}{what[1:]} is not usable: {words}", [f"{what} ({words})"])
+
+
 def describe_bolted(data: dict | None, entries: list[dict], whole: bool = False) -> dict:
     """The bolted joint a description gives, as a new table: each entry a path (`bolted_path`), a value and the unit it was written in
     (None: the table's own). `whole` starts from no joint, keeping only the units; otherwise what is not stated is kept. A length may be
     stated in bolt diameters (the unit "D"), a plate by half its thickness, a load as a force on a width, or on one half of a joint in
-    double shear: each is worked out here, never by whoever reads the sentence. A load of 0 takes the load off."""
+    double shear: each is worked out here, never by whoever reads the sentence. A load of 0 takes the load off. A bolt
+    of another diameter keeps the clearance in its hole, unless the hole is stated with it."""
     stated: dict[tuple, dict] = {}
     for entry in entries:
         path = bolted_path(entry.get("path"))
@@ -977,14 +1008,18 @@ def describe_bolted(data: dict | None, entries: list[dict], whole: bool = False)
                 raise MissingValues("A length is stated in bolt diameters, so the bolts' diameter is needed", ["the bolts' diameter"])
             return _tidy(number * diameter)
         if unit is None:
+            _credible(kind, number * system[kind][0], _part(name, _index, key), f"{number:g} {system[kind][1]}")
             return number
         if unit not in units_of(kind):
             raise ValueError(f"{where} is in {unit!r}, which is not one of its units: {', '.join(units_of(kind))}")
+        _credible(kind, to_si(number, unit, kind), _part(name, _index, key), f"{number:g} {unit}")
         return _tidy(to_si(number, unit, kind) / system[kind][0])
 
     diameter = stated.get(("bolt", None, "diameter"))
     if diameter is not None:  # first, as other lengths may be stated in it
-        table["bolt"] = (table.get("bolt") or {}) | {"diameter": value_of(("bolt", None, "diameter"), diameter)}
+        before, table["bolt"] = table.get("bolt") or {}, (table.get("bolt") or {}) | {"diameter": value_of(("bolt", None, "diameter"), diameter)}
+        if "hole_diameter" in before and "diameter" in before:  # another bolt is given a hole of its own, with the clearance of the one before; a hole stated beside it stands
+            table["bolt"]["hole_diameter"] = _tidy(before["hole_diameter"] + table["bolt"]["diameter"] - before["diameter"])
     count = stated.pop(("rows", None, "count"), None)
     if count is not None:
         wanted, rows = value_of(("rows", None, "count"), count), table.get("rows") or []
@@ -1129,15 +1164,18 @@ def bolted_words(table: dict, entries: list[dict]) -> list[str]:
             label = {"pitch": "spacing across the load", "edge_distance": "distance to the plate's end", "side_distance": "distance to the plate's side", "half_thickness": "thickness, from its half",
                      "spacing": "spacing to the next row", "bolts": "bolts across", "share": "share of the load", "bolt_load": "load on each bolt", "concentration": "Kte", "hole_diameter": "hole diameter" if name == "bolt" else "diameter"}.get(key, key.replace("_", " "))
             parts.setdefault(title, []).append(f"{label} {said}")
+            hole = (table.get("bolt") or {}).get("hole_diameter")
+            if (name, key) == ("bolt", "diameter") and hole is not None and hole != table["bolt"]["diameter"] and all(entry["path"] != "bolt.hole_diameter" for entry in entries):
+                parts[title].append(f"in holes of {hole:.6g} {system['length'][1]}, the clearance as before")
     return [", ".join(values) if title in ("units", "shear", "kind", "applied", "count") else f"{title}: {', '.join(values)}" for title, values in parts.items() if values]
 
 
 COMPARED = 12
 
 
-def compare_bolted(data: dict, path: str, values: list, unit: str | None = None) -> dict:
+def compare_bolted(data: dict, path: str, values: list, unit: str | None = None, beside: list[dict] | None = None) -> dict:
     """The same joint at several values of one input: the load it fails at, what fails first and how unevenly the bolts share the load at
-    each, worked one by one; `not_checked` where a way of failing left out may come before it. A value the joint cannot take is kept with the reason."""
+    each, worked one by one; `not_checked` where a way of failing left out may come before it. A value the joint cannot take is kept with the reason. `beside`: entries that go with every value, as the hole where a sentence says it stays."""
     if not isinstance(values, list) or not 2 <= len(values) <= COMPARED:
         raise ValueError(f"2 to {COMPARED} values are compared, one input at a time")
     if bolted_path(path) is None or bolted_path(path)[0] in ("units", "applied"):
@@ -1145,7 +1183,7 @@ def compare_bolted(data: dict, path: str, values: list, unit: str | None = None)
     rows = []
     for value in values:
         try:
-            report = bolted_report(Bolted(describe_bolted(data, [{"path": path, "value": value, "unit": unit}])))
+            report = bolted_report(Bolted(describe_bolted(data, [{"path": path, "value": value, "unit": unit}, *(beside or [])])))
         except ValueError as refused:
             rows.append({"value": value, "refused": str(refused)})
             continue
@@ -1154,4 +1192,5 @@ def compare_bolted(data: dict, path: str, values: list, unit: str | None = None)
                      **({"not_checked": report["not_checked"], "asks": report["asks"]} if report.get("at_most") else {})})
     if all("refused" in row for row in rows):
         raise ValueError(rows[0]["refused"])
-    return {"path": path, "unit": unit, "rows": rows}
+    bolt = data.get("bolt") or {}
+    return {"path": path, "unit": unit, "rows": rows, **({"clearance": _tidy(bolt["hole_diameter"] - bolt["diameter"])} if path == "bolt.diameter" and not beside and "hole_diameter" in bolt and "diameter" in bolt else {})}
