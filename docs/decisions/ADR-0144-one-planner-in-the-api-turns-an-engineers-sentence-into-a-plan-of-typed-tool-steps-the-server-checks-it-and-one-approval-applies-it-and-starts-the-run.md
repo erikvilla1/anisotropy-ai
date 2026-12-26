@@ -668,8 +668,8 @@ A length that an answer hangs on is still asked for, and so is the length of tab
 
 **Decision.** The clauses that ask for a result are read one by one.
 
-- The length is set where each asks for a stress, a strain, a modulus, a strength, a load, a margin, or which ply fails, and nothing in the message speaks of a movement.
-- The width is set where each asks for a stress, a strain, a modulus or a strength, and none for a load.
+- The length is set where each asks for a stress, a strain, a modulus, a strength, a load, a margin, or which ply fails, and nothing in the message speaks of a movement, a travel or buckling.
+- The width is set where each asks for a stress, a strain, a modulus or a strength, and none for a load, by its name or by a unit of force.
 - Neither is set where nothing is asked, or where the message writes a length that no step took.
 
 **Evidence.** `api/tests/test_planner_derived.py`.

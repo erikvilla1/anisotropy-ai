@@ -1012,7 +1012,10 @@ def as_shares(data: dict) -> dict:
     if applied.get("load") is None and applied.get("force") is None:
         if None in taken:
             return data
-        out["applied"] = applied | ({"force": _tidy(sum(taken))} if strip is None else {"load": _tidy(sum(taken) * FORCES[system["N"][1]][0] / (strip * system["length"][0]) / system["N"][0])})
+        # the kN on the bolts add up to a force where the whole joint is known, by its width or by two bolts or more across it: that force stays
+        # on a narrower joint. Of a spacing alone only one line of a longer pattern is known, and what stays is its load per unit width
+        across_all = 1 if strip is None else layout["width"] / strip if "width" in layout else counts[0] if counted and counts[0] > 1 else None
+        out["applied"] = applied | ({"force": _tidy(sum(taken) * across_all)} if across_all else {"load": _tidy(sum(taken) * FORCES[system["N"][1]][0] / (strip * system["length"][0]) / system["N"][0])})
         total = sum(taken)
     elif applied.get("load") is not None:
         if strip is None:
