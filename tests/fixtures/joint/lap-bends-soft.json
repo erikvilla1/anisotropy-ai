@@ -1971,7 +1971,9 @@
      },
      "first": "adhesive",
      "load": 250.0,
-     "missing": [],
+     "missing": [
+      "peel"
+     ],
      "total": null,
      "reserve": {
       "factor": 2.5,
@@ -2018,7 +2020,9 @@
       "direction": "tension",
       "load": 250.0,
       "first": "adhesive",
-      "missing": [],
+      "missing": [
+       "peel"
+      ],
       "total": null,
       "reserve": {
        "factor": 2.5,

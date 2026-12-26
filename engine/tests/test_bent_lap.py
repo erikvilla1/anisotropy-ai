@@ -224,7 +224,7 @@ def test_the_peel_under_a_load_is_the_one_its_strength_is_held_against():
 def test_the_peel_of_a_soft_adhesive_is_not_given():
     """It hardly changes its volume, so a thin film of it is far stiffer across than three times its shear modulus: that reads the peel up to 2.8 times low."""
     bent = answer(adhesives=[{"shear_modulus": 10, "thickness": 0.2, "peel_strength": 5}], applied={"load": 20})["bending"]
-    assert bent["peel"] == {"checked": False, "why": "soft"} and bent["at_load"]["peel"] is None
+    assert bent["peel"] == {"checked": False, "why": "soft"} and bent["at_load"]["peel"] is None and "peel" in bent["missing"]
     assert bent["at_load"]["load_in"]["surface"] > 20 / 3
 
 

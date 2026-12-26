@@ -1204,6 +1204,8 @@ def _bending(joint: Joint, adhesive: Adhesive, tensile: float | None, yields: bo
         if name in found:
             row["past_limit"] = beyond(found[name])
     out |= {"adherends": rows, "at_load": None, "first": None, "load": None, "missing": [side for side in sides if not rows[side]["checked"]]}
+    if soft and adhesive.peel_strength_pa is not None:  # a strength stated that nothing is held against: the peel may be what fails first
+        out["missing"].append("peel")
     if found:
         first = min(found, key=lambda name: found[name])
         if beyond(found[first]):
@@ -1250,6 +1252,8 @@ def _bent_answer(joint: Joint, adhesive: Adhesive, answer: dict, system: dict) -
         if whole:
             rows[side] |= {"whole": whole, "bond_holds": {key: value["load"] / whole for key, value in (("limit", limit), ("failure", failure)) if value is not None}}
         found[side] = dict(rows[side])
+    if "peel" in bent["missing"]:
+        missing.append("peel")
     peel = dict(bent["peel"])
     if peel.get("load") is not None:
         found["peel"] = dict(peel)
