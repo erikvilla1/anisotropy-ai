@@ -52,6 +52,8 @@ from pathlib import Path
 import numpy as np
 
 from anisotropy_engine.failure import scaled_strength_ratios
+from anisotropy_engine.lamina import Lamina
+from anisotropy_engine.laminate import Ply
 from anisotropy_engine.wing.description import FlightEnvelope, Layup, Wing
 from anisotropy_engine.wing.aeroelastic import divergence_dynamic_pressure, equivalent_airspeed
 from anisotropy_engine.wing.atmosphere import air_density, density_ratio
@@ -59,6 +61,7 @@ from anisotropy_engine.wing.flutter import FlutterResult, TypicalSection, flutte
 from anisotropy_engine.wing.loads import LoadCase, flight_cases
 
 from .calculix import run_calculix
+from .mesh import _shear_of, _shear_profile, own_axes, shear_stiffness_of_plies
 from .wing_shape import Part, Section, ShapeError, ShellMesh, build_wing_shape, rib_stations
 
 ANGLE_STEP_DEG = 2.0  # the fibre axes of a curved skin follow its normal to within half of this
@@ -111,6 +114,7 @@ class ShellSection:
     layup: Layup
     offset: float  # CalculiX's OFFSET: the nodes lie this many thicknesses from the mid-surface along the normal
     layers: tuple[Layer, ...]
+    transverse: np.ndarray | None = None  # (2, 2) Pa, a cored section's shear stiffness over its thickness (`core_transverse`); None without a core
 
 
 @dataclass(frozen=True)
@@ -161,13 +165,14 @@ class PatternResults:
     stress: dict[str, np.ndarray]  # pattern -> (points, 6), Pa, in each layer's fibre axes: s11, s22, s33, s12, s13, s23
     point_element: np.ndarray  # (points,) zero-based element of each point
     point_layer: np.ndarray  # (points,) layer of each point, bottom first
+    point_in_plane: np.ndarray  # (points,) which of its element's POINTS_IN_PLANE places the point lies over, the same through the layers
     solve_seconds: float
     equations: int | None
 
 
 @dataclass(frozen=True)
 class FeCheck:
-    name: str  # "skin plies", "spar plies", "rib plies"
+    name: str  # "skin plies", "spar plies", "rib plies" or "core shear"
     strength_ratio: float
     margin_ultimate: float
     margin_proof: float | None
@@ -187,7 +192,6 @@ class FeCase:
     applied_lift_N: float  # the vertical load this case puts on one side
     checks: tuple[FeCheck, ...]  # outboard of the root zone
     root_checks: tuple[FeCheck, ...]  # everywhere, the clamped root included
-    core_past: bool = False  # the core's shear strength is passed by the stress read here, which reads low: it can only be worse
 
     @property
     def governing(self) -> FeCheck:
@@ -296,6 +300,85 @@ def layers(layup: Layup) -> list[Layer]:
         else:
             joined.append(layer)
     return joined
+
+
+# ---------------------------------------------------------------------------------------------------------------- the core
+
+CORE_SHEAR = "core shear"
+CORNERS = np.array([[0.25 * (1 + math.sqrt(3) * x * a) * (1 + math.sqrt(3) * y * b) for a, b in ((-1, -1), (1, -1), (-1, 1), (1, 1))]
+                         for x, y in ((-1, -1), (1, -1), (1, 1), (-1, 1))])  # each corner from the four places, bilinear in the element
+CORE_HEIGHTS = (0.0, 0.25, 0.5, 0.75, 1.0)  # where in a core its shear is read, as a part's (`part_solve.CORE_HEIGHTS`)
+
+
+def out_of_plane(lamina: Lamina) -> tuple[float, float]:
+    """A ply's G13 and G23, Pa, by the workspace's rule for a tape (ADR-0090)."""
+    return lamina.G12, lamina.E2 / 3
+
+
+def section_plies(layup: Layup, stack: tuple[Layer, ...] | list[Layer]) -> list[Ply]:
+    """The section's layers as the engine's plies, one face to the other, its core an isotropic one of its shear modulus."""
+    core = None if layup.core is None else Lamina(E1=layup.core.modulus_Pa, E2=layup.core.modulus_Pa, nu12=0.0, G12=layup.core.shear_modulus_Pa)
+    return [Ply(material=layup.material.lamina if layer.material == "PLY" else core, angle_deg=layer.angle_deg, thickness_m=layer.thickness_m)
+            for layer in stack]
+
+
+def core_transverse(layup: Layup, stack: tuple[Layer, ...] | list[Layer]) -> np.ndarray | None:
+    """A cored section's transverse shear stiffness over its thickness, H / h (2, 2), Pa, in the section's axes; None without a core
+    (ADR-0117 amendment 4). H is the plies' equilibrium's (`mesh.shear_stiffness_of_plies`), as our own shell takes it: the layers carry
+    one shear force one after another, so the soft core gives the section nearly all of its flexibility."""
+    if layup.core_thickness_m <= 0:
+        return None
+    G13, G23 = out_of_plane(layup.material.lamina)
+    moduli = []
+    for layer in stack:
+        R = own_axes(layer.angle_deg)
+        moduli.append(R.T @ np.diag([G13, G23]) @ R if layer.material == "PLY" else np.eye(2) * layup.core.shear_modulus_Pa)
+    return shear_stiffness_of_plies(section_plies(layup, stack), moduli) / sum(layer.thickness_m for layer in stack)
+
+
+def layer_transverse(transverse: np.ndarray, angle_deg: float) -> tuple[float, float]:
+    """The G13 and G23, Pa, one layer at an angle is written with, so that the layers side by side, as CalculiX's brick adds them, are as
+    stiff as the section is (`core_transverse`)."""
+    R = own_axes(angle_deg)
+    own = R @ transverse @ R.T
+    return float(own[0, 0]), float(own[1, 1])
+
+
+def shear_forces(model: WingModel, stress: np.ndarray, results: PatternResults) -> np.ndarray:
+    """The transverse shear force (ne, POINTS_IN_PLANE, 2), N/m, over each place of every element, in its section's axes: the layers'
+    printed shears turned from their fibre axes and added through the thickness. The force is the shell's own equilibrium, whatever
+    share of it each layer is given."""
+    element, layer = results.point_element, results.point_layer
+    _, angle, thickness = model.layer_table(element, layer)
+    a = np.radians(angle)
+    t13, t23 = stress[:, 4], stress[:, 5]
+    along = np.c_[t13 * np.cos(a) - t23 * np.sin(a), t13 * np.sin(a) + t23 * np.cos(a)] * (thickness / POINTS_PER_LAYER)[:, None]
+    out = np.zeros((model.mesh.elements.shape[0], POINTS_IN_PLANE, 2))
+    np.add.at(out, (element, results.point_in_plane), along)
+    return out
+
+
+def core_shear(model: WingModel, forces: np.ndarray, from_m: float = 0.0) -> np.ndarray:
+    """Each element's largest shear stress in its core, Pa (ne,), nothing where it has none: the shear force over its places, and carried
+    linearly to its corners (CORNERS), through the plies' equilibrium (`mesh.shear_through_thickness`),
+    sqrt(tau_xz^2 + tau_yz^2) at CORE_HEIGHTS of the core. For thin faces it is the force over the depth between the faces' middles. A
+    skin's core is sheared most along the line where a web or a rib holds it, which is an edge of elements and never a place of one.
+    A corner nearer the root than `from_m` is not read: it lies in the clamped root's zone, whatever the size of its element.
+    On the example wing the largest of it moves by up to a fifth with the mesh (ADR-0117 amendment 4)."""
+    out = np.zeros(forces.shape[0])
+    read = model.mesh.nodes[model.mesh.elements[:, :4], 1] >= from_m
+    forces = np.concatenate([forces, np.einsum("me,kex->kmx", CORNERS, forces) * read[:, :, None]], axis=1)
+    for k, section in enumerate(model.sections):
+        cores = [j for j, layer in enumerate(section.layers) if layer.material == "CORE"]
+        mine = np.flatnonzero(model.section_of == k)
+        if not cores or not mine.size:
+            continue
+        profile = _shear_profile(section_plies(section.layup, section.layers))
+        for j in cores:
+            for t in CORE_HEIGHTS:
+                size = np.linalg.norm(forces[mine] @ _shear_of(profile[j][2](t)).T, axis=2).max(axis=1)
+                out[mine] = np.maximum(out[mine], size)
+    return out
 
 
 # ---------------------------------------------------------------------------------------------------------------- loads
@@ -461,15 +544,28 @@ def _model_lines(model: WingModel) -> list[str]:
             "*MATERIAL, NAME=PLY", "*ELASTIC, TYPE=ENGINEERING CONSTANTS",
             ", ".join(_num(v) for v in (lamina.E1 / MPA, E2 / MPA, E2 / MPA, lamina.nu12, 0.0, 0.0, lamina.G12 / MPA, lamina.G12 / MPA)),
             f"{_num(E2 / 3 / MPA)}, 293.", "*DENSITY", _num(material.density_kg_m3 * 1e-12)]
-    cores = {name: layup.core for name, layup in (("skin", wing.skin), ("spar", wing.spar), ("rib", wing.rib))
-             if layup is not None and layup.core is not None and layup.core_thickness_m > 0}
-    for name, core in cores.items():
-        layup = {"skin": wing.skin, "spar": wing.spar, "rib": wing.rib}[name]
-        # A zone keeps its part's core (ADR-0125), so one material serves every stretch of the part.
+    # A cored section's layers take the transverse shear moduli that make the brick, whose layers act side by side, as stiff in shear as
+    # the section is, whose layers act one after another (ADR-0117 amendment 4): a material of its own for each of its angles.
+    for k, section in enumerate(model.sections):
+        if section.transverse is None:
+            continue
+        for angle in sorted({layer.angle_deg for layer in section.layers if layer.material == "PLY"}):
+            G13, G23 = layer_transverse(section.transverse, angle)
+            out += [f"** The ply of cored section {k + 1} at {angle:g} degrees: G13 and G23 the section's shear stiffness over its thickness.",
+                    f"*MATERIAL, NAME={_ply_name(section, k, angle)}", "*ELASTIC, TYPE=ENGINEERING CONSTANTS",
+                    ", ".join(_num(v) for v in (lamina.E1 / MPA, E2 / MPA, E2 / MPA, lamina.nu12, 0.0, 0.0, lamina.G12 / MPA, G13 / MPA)),
+                    f"{_num(G23 / MPA)}, 293.", "*DENSITY", _num(material.density_kg_m3 * 1e-12)]
+    for k, section in enumerate(model.sections):
+        if section.transverse is None:
+            continue
+        core = section.layup.core
         E, G = core.modulus_Pa / MPA, core.shear_modulus_Pa / MPA
-        out += [f"** The {name} core, {core.name}: its in-plane modulus taken as its through-thickness one, its Poisson ratios as zero.",
-                f"*MATERIAL, NAME=CORE_{name.upper()}", "*ELASTIC, TYPE=ENGINEERING CONSTANTS",
-                ", ".join(_num(v) for v in (E, E, E, 0.0, 0.0, 0.0, G, G)), f"{_num(G)}, 293.", "*DENSITY", _num(layup.core_density_kg_m3 * 1e-12)]
+        G13, G23 = layer_transverse(section.transverse, 0.0)
+        out += [f"** The core of section {k + 1}, {core.name}: its in-plane modulus taken as its through-thickness one, its Poisson ratios as zero;",
+                f"** its own shear modulus is {_num(G)} MPa, and G13 and G23 are the section's shear stiffness over its thickness.",
+                f"*MATERIAL, NAME=CORE_{k + 1}", "*ELASTIC, TYPE=ENGINEERING CONSTANTS",
+                ", ".join(_num(v) for v in (E, E, E, 0.0, 0.0, 0.0, G, G13 / MPA)), f"{_num(G23 / MPA)}, 293.",
+                "*DENSITY", _num(section.layup.core_density_kg_m3 * 1e-12)]
     for group in model.groups:
         out.append(f"*ELSET, ELSET={group.name}")
         out += _rows(group.members + 1)
@@ -481,7 +577,7 @@ def _model_lines(model: WingModel) -> list[str]:
         offset = f", OFFSET={_num(section.offset)}" if section.offset else ""
         out.append(f"*SHELL SECTION, ELSET={group.name}, COMPOSITE{offset}")
         for layer in section.layers:
-            name = "PLY" if layer.material == "PLY" else f"CORE_{section.kind.upper()}"
+            name = _ply_name(section, group.section, layer.angle_deg) if layer.material == "PLY" else f"CORE_{group.section + 1}"
             out.append(f"{_num(layer.thickness_m / MM)}, , {name}, {group.name}_{_angle_name(layer.angle_deg)}")
     out += ["*BOUNDARY", "ROOT, 1, 6"]
     return out
@@ -506,6 +602,11 @@ def _angle_name(angle: float) -> str:
     return ("M" if angle < 0 else "") + text
 
 
+def _ply_name(section: ShellSection, k: int, angle: float) -> str:
+    """The ply's material in section k: the wing's own, or a cored section's at the angle."""
+    return "PLY" if section.transverse is None else f"PLY_{k + 1}_{_angle_name(angle)}"
+
+
 def shell_sections(parts: dict[str, Part], part_of: np.ndarray) -> tuple[list[ShellSection], np.ndarray]:
     """One shell section per layup and offset among the elements' parts, and each element's."""
     sections: list[ShellSection] = []
@@ -518,7 +619,8 @@ def shell_sections(parts: dict[str, Part], part_of: np.ndarray) -> tuple[list[Sh
         key = (part.layup, stack.half_stack_deg, stack.core_thickness_m, round(offset, 12))
         if key not in index:
             index[key] = len(sections)
-            sections.append(ShellSection(kind=part.layup, layup=stack, offset=offset, layers=tuple(layers(stack))))
+            through = tuple(layers(stack))
+            sections.append(ShellSection(kind=part.layup, layup=stack, offset=offset, layers=through, transverse=core_transverse(stack, through)))
         section_of[part_of == name] = index[key]
     return sections, section_of
 
@@ -586,20 +688,20 @@ def read_results(model: WingModel, dat: str, solve_seconds: float = 0.0, equatio
         u = np.zeros((n, 3))
         u[values[:, 0].astype(int) - 1] = values[:, 1:4] * MM
         displacement[name] = u
-    stress, point_element, point_layer = {}, None, None
+    stress, point_element, point_layer, point_in_plane = {}, None, None, None
     for name, block in zip(names, stresses):
         values = np.array([[float(v) for v in line.split()[:8]] for line in block])
         if point_element is None:
             point_element = values[:, 0].astype(np.int64) - 1
             point = values[:, 1].astype(np.int64) - 1
-            point_layer = point // POINTS_IN_PLANE // POINTS_PER_LAYER
+            point_layer, point_in_plane = point // POINTS_IN_PLANE // POINTS_PER_LAYER, point % POINTS_IN_PLANE
             counts = np.array([len(section.layers) for section in model.sections])[model.section_of[point_element]]
             if (point_layer >= counts).any():
                 raise WingModelError("CalculiX printed more integration points than the elements' layers hold")
         s = values[:, 2:8] * MPA  # sxx, syy, szz, sxy, sxz, syz in the layer's axes
         stress[name] = s[:, [0, 1, 2, 3, 4, 5]]
     return PatternResults(displacement=displacement, stress=stress, point_element=point_element, point_layer=point_layer,
-                          solve_seconds=solve_seconds, equations=equations)
+                          point_in_plane=point_in_plane, solve_seconds=solve_seconds, equations=equations)
 
 
 def run_wing_model(model: WingModel, workdir: Path | str | None = None, ccx: str | None = None, threads: int = 4,
@@ -648,9 +750,9 @@ def fe_cases(model: WingModel, results: PatternResults, shear_center_m: float) -
     """Every flight case the envelope states, as a sum of the load patterns: tip deflection and twist, and the lowest strength
     ratio of the skins', webs' and ribs' plies, outboard of the root zone and everywhere.
 
-    The core has no strength ratio (ADR-0117 amendment 3). CalculiX's composite shell carries the layers' transverse shears side by side,
-    as springs in parallel, so the stiff plies take nearly all of it and the soft core reads a small part of what it must carry: 17
-    times too little on the example wing. What a low reading can still say is kept in `core_past`: a core past its strength even so."""
+    A core whose shear strength is stated has its lowest strength ratio beside them, "core shear" (`core_shear`, ADR-0117 amendment
+    4): from the shear force the shell carries, not from the shear CalculiX prints in the core's layer, which is the core's share were its
+    layers side by side."""
     wing, envelope = model.wing, model.envelope
     cases, _ = flight_cases(envelope, wing.geometry.chord_m)
     front, rear, x_front, x_rear = _tip(model)
@@ -660,9 +762,12 @@ def fe_cases(model: WingModel, results: PatternResults, shear_center_m: float) -
     is_ply, angle, _ = model.layer_table(element, layer)
     kinds = np.where(model.kind_of[element] == "cap", "skin", model.kind_of[element])  # a cap's plies count with the skin's
     centroid = model.mesh.nodes[model.mesh.elements[:, :4]].mean(axis=1)
-    outboard = centroid[element, 1] >= root_zone(model)
-    core_strength = {name: getattr(layup.core, "shear_strength_Pa", None) for name, layup in
-                     (("skin", wing.skin), ("spar", wing.spar), ("rib", wing.rib)) if layup is not None}
+    outboard_of = centroid[:, 1] >= root_zone(model)
+    outboard = outboard_of[element]
+    every = np.arange(model.mesh.elements.shape[0])
+    core_strength = np.array([np.nan if section.transverse is None or section.layup.core.shear_strength_Pa is None
+                              else section.layup.core.shear_strength_Pa for section in model.sections])[model.section_of]  # each element's core's
+    core_mode, no_angle = np.full(len(every), CORE_SHEAR, dtype=object), np.full(len(every), np.nan)
     out = []
     for case in cases:
         factors = case_factors(case, wing, envelope)
@@ -685,18 +790,13 @@ def fe_cases(model: WingModel, results: PatternResults, shear_center_m: float) -
             chosen = is_ply & (kinds == kind)
             checks.append(_check(name, ratios, modes, chosen & outboard, element, parts, angle, centroid, envelope))
             root_checks.append(_check(name, ratios, modes, chosen, element, parts, angle, centroid, envelope))
-        tau = np.hypot(s[:, 4], s[:, 5])
-        core_ratio = np.full(len(element), np.inf)
-        core_points, core_past = ~is_ply, False
-        for kind, strength in core_strength.items():
-            chosen = core_points & (kinds == kind)
-            if strength is not None and chosen.any():
-                core_ratio[chosen] = strength / np.maximum(tau[chosen], 1e-300)
-        if core_points.any() and any(v is not None for v in core_strength.values()):
-            mode, no_angle = np.full(len(element), "core shear", dtype=object), np.full(len(element), np.nan)
-            core_past = _check("core shear", core_ratio, mode, core_points & outboard, element, parts, no_angle, centroid, envelope).margin_ultimate < 0
+        if np.isfinite(core_strength).any():
+            across = shear_forces(model, s, results)
+            for found, zone, start in ((checks, outboard_of, root_zone(model)), (root_checks, np.ones(len(every), dtype=bool), 0.0)):
+                core_ratio = np.where(np.isfinite(core_strength), core_strength / np.maximum(core_shear(model, across, start), 1e-300), np.inf)
+                found.append(_check(CORE_SHEAR, core_ratio, core_mode, zone, every, model.part_of, no_angle, centroid, envelope))
         out.append(FeCase(case=case, factors=factors, tip_deflection_m=deflection, tip_twist_rad=twist, applied_lift_N=applied,
-                          checks=tuple(checks), root_checks=tuple(root_checks), core_past=core_past))
+                          checks=tuple(checks), root_checks=tuple(root_checks)))
     return out
 
 
@@ -878,13 +978,13 @@ def bays(model: WingModel) -> list[tuple[str, np.ndarray, float, float, float]]:
 
 def panel_buckling(model: WingModel, results: PatternResults, cases: list[LoadCase]) -> list[FeBuckling]:
     """Under each case, the bay that buckles first: its mean in-plane loads from the model, the plate simply supported on its four
-    edges (the engine's Ritz series with the laminate's bending-twisting coupling). CalculiX's own eigenvalue buckling is not
+    edges (the engine's Ritz series with the laminate's bending-twisting coupling and, for a sandwich, its core's transverse shear). CalculiX's own eigenvalue buckling is not
     used: on the joined shells of a wing it missed the web's buckle (ADR-0117). A web's mean load leaves out its own bending
     stress, so for a web this is not a lower bound; the hand calculation's web check is the one to trust (fea theory, 10.4)."""
     from anisotropy_engine.buckling import ritz_buckling
     from anisotropy_engine.wing.section import WEB_PANEL_ASPECT, member_laminate
 
-    D = {}
+    panel = {}
     area = 0.5 * np.linalg.norm(np.cross(*(model.mesh.nodes[model.mesh.elements[:, [2, 3]]] - model.mesh.nodes[model.mesh.elements[:, [0, 1]]]).transpose(1, 0, 2)), axis=1)
     panels = bays(model)
     out = []
@@ -894,13 +994,12 @@ def panel_buckling(model: WingModel, results: PatternResults, cases: list[LoadCa
         best = None
         for part, members, length, width, middle in panels:
             mean = (area[members] @ loads[members]) / area[members].sum()
-            if part not in D:
-                D[part] = member_laminate(model.parts[part].stack).D
-            stiffness = D[part]
+            if part not in panel:
+                panel[part] = member_laminate(model.parts[part].stack)
             web = model.parts[part].layup == "spar"
             plate_length = min(length, WEB_PANEL_ASPECT * width) if web else length
             try:
-                factor = ritz_buckling(stiffness, plate_length, width, mean, PANEL_RITZ_TERMS).load_factor
+                factor = ritz_buckling(panel[part].D, plate_length, width, mean, PANEL_RITZ_TERMS, panel[part].core_shear).load_factor
             except ValueError:  # nothing compresses the panel
                 continue
             if best is None or factor < best[0]:

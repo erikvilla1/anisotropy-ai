@@ -108,13 +108,13 @@ def good(record: report.Record) -> dict:
                            "the clamped root."],
                 theory_ids=TEMPLATE_THEORY),
         section("results", ["The lowest margin by hand is +0.061, in the 0° ply of the upper skin at the root, in longitudinal "
-                            "compression, in case 6. Read 0.046 m out from the root, the finite element model finds +0.106 where the "
-                            "hand calculation finds +0.114. One side's walls weigh 2.225 kg."],
+                            "compression, in case 6. Read 0.046 m out from the root, the finite element model finds +0.127 where the "
+                            "hand calculation finds +0.116. One side's walls weigh 2.225 kg."],
                 rows=[*key, "tip_deflection"]),
         section("checks", ["The shear centre, the torsion stiffness and the first bending frequency of the finite element model are set "
-                           "beside the hand calculation's; the shear centre is 0.1858 m by hand and 0.1861 m by the model."],
+                           "beside the hand calculation's; the shear centre is 0.1858 m by hand and 0.1865 m by the model."],
                 rows=["shear_center_hand", "shear_center_fe", "torsion_stiffness_hand", "torsion_stiffness_fe"]),
-        section("limits", ["The finite element model holds the root fully clamped, so at the root itself it reads 0.221 below zero; "
+        section("limits", ["The finite element model holds the root fully clamped, so at the root itself it reads 0.474 below zero; "
                            "a real root gives a little. Three design rules of the layups are not met."]),
     ]}
 

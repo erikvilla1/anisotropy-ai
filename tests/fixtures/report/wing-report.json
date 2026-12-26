@@ -1,10 +1,10 @@
 {
  "written": {
-  "id": "ca54823d-1d52-4af5-a7a4-0e1296f1d08f",
-  "project": "0f754280-ec57-436e-8342-a5bb3ef60244",
+  "id": "e36892d7-cdb3-44c0-803a-6d82f7215048",
+  "project": "9022fd65-2035-434d-846f-c874a876c879",
   "kind": "wing",
   "title": "Example straight wing",
-  "written_at": "2026-12-08T18:39:59.041596+00:00",
+  "written_at": "2026-12-26T07:29:20.778780+00:00",
   "sections": [
    {
     "key": "problem",
@@ -71,7 +71,7 @@
      {
       "id": "skin_core",
       "label": "Skin core",
-      "value": "6 mm Divinycell H45",
+      "value": "6 mm",
       "unit": ""
      },
      {
@@ -235,7 +235,7 @@
      {
       "id": "lowest_skin_buckling",
       "label": "Lowest margin, skin buckling, by hand",
-      "value": "+0.366",
+      "value": "+0.136",
       "unit": ""
      },
      {
@@ -292,6 +292,8 @@
     "verdict": [],
     "stated": [
      "No finite element check of this wing is among the project's runs, so its results are the hand calculation's alone.",
+     "The core of the skins is not checked in shear by hand: the finite element check does that.",
+     "Whether the thin faces of the skins wrinkle on their core is not checked.",
      "Design rule not met by the skin and spar web layups, 2 times over their stretches and ply drops: No plies at 90°: each of 0°, +45°, −45° and 90° should have at least 10 %.",
      "Design rule not met by the rib layup: No plies at 0° or 90°: each of 0°, +45°, −45° and 90° should have at least 10 %.",
      "The box between the spars is worked as one closed thin-walled cell; the skin ahead of the front spar and behind the rear spar carries no load in the hand calculation."
@@ -306,7 +308,7 @@
   "withheld": false,
   "reason": null,
   "agent_version": "82ef2e90f46d",
-  "record_sha256": "ceddec0627d3b97cd0a51c433c1e46fae67a345b9a6c949c83ec6cceeef7d0ad",
+  "record_sha256": "912bcd84ca9dcf01f0663dbf408cc32ca86ccae4a5866e8cfb604d9a98bdc342",
   "runs": [
    {
     "what": "hand calculation",
@@ -402,7 +404,7 @@
      "id": "skin_core",
      "part": "problem",
      "label": "Skin core",
-     "shown": "6 mm Divinycell H45",
+     "shown": "6 mm",
      "value": 6.0,
      "unit": "",
      "key": false
@@ -546,8 +548,8 @@
      "id": "lowest_skin_buckling",
      "part": "results",
      "label": "Lowest margin, skin buckling, by hand",
-     "shown": "+0.366",
-     "value": 0.3657648956846904,
+     "shown": "+0.136",
+     "value": 0.13560036126643582,
      "unit": "",
      "key": false
     },
@@ -621,6 +623,8 @@
    ],
    "limits": [
     "No finite element check of this wing is among the project's runs, so its results are the hand calculation's alone.",
+    "The core of the skins is not checked in shear by hand: the finite element check does that.",
+    "Whether the thin faces of the skins wrinkle on their core is not checked.",
     "Design rule not met by the skin and spar web layups, 2 times over their stretches and ply drops: No plies at 90°: each of 0°, +45°, −45° and 90° should have at least 10 %.",
     "Design rule not met by the rib layup: No plies at 0° or 90°: each of 0°, +45°, −45° and 90° should have at least 10 %.",
     "The box between the spars is worked as one closed thin-walled cell; the skin ahead of the front spar and behind the rear spar carries no load in the hand calculation."
@@ -647,13 +651,13 @@
     }
    ]
   },
-  "run_id": "26905373-10dc-4da4-9238-9dd668c925c8"
+  "run_id": "10d94caf-0847-47ba-9b05-a50bd73f238b"
  },
  "listed": [
   {
-   "id": "ca54823d-1d52-4af5-a7a4-0e1296f1d08f",
+   "id": "e36892d7-cdb3-44c0-803a-6d82f7215048",
    "title": "Example straight wing",
-   "written_at": "2026-12-08T18:39:59.041596+00:00",
+   "written_at": "2026-12-26T07:29:20.778780+00:00",
    "writer": "template",
    "withheld": false
   }

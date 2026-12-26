@@ -4667,7 +4667,7 @@ def _wing_check_output(jobs: CouponJobs, job: Job) -> WingCheckOutput:
         message = CHECK_STOPPED
     elif state == "done":
         try:
-            report = core_withheld(json.loads(jobs.output_file(job, WING_REPORT).read_text(encoding="utf-8")))
+            report = core_withheld(json.loads(jobs.output_file(job, WING_REPORT).read_text(encoding="utf-8")), (job.inputs or {}).get("description"))
         except (AttributeError, KeyError, OSError, TypeError, ValueError, PermissionError) as exc:
             print(f"wing check {job.id}: its report could not be read: {exc}", flush=True)
             message = CHECK_UNREAD

@@ -32,10 +32,10 @@ from anisotropy_engine.wing.analysis import WingResult
 from anisotropy_engine.wing.description import FlightEnvelope, Wing
 from anisotropy_engine.wing.flutter import TypicalSection
 from anisotropy_engine.wing.section import box_section
-from anisotropy_engine.wing.wing_file import SPEED_UNITS, WING_UNITS, not_checked
+from anisotropy_engine.wing.wing_file import CORE_WORKED, SPEED_UNITS, WING_UNITS, not_checked
 
 from .wing_model import (
-    MM, FeBuckling, FeCase, FeCheck, FeSection, ModeResults, WingModel, WingModelError, _outboard_ratio, buckling_cases, build_wing_model, fe_cases,
+    CORE_SHEAR, MM, FeBuckling, FeCase, FeCheck, FeSection, ModeResults, WingModel, WingModelError, _outboard_ratio, buckling_cases, build_wing_model, fe_cases,
     fe_section, flutter_by_altitude, panel_buckling, root_zone, run_modes, run_wing_model, typical_section,
 )
 from .wing_shape import ShapeError
@@ -106,8 +106,15 @@ def solve_check(wing: Wing, envelope: FlightEnvelope, *, element_size_m: float =
                   typical_section(model, section, modes), panel_buckling(model, results, buckling_cases(model)), time.monotonic() - started)
 
 
-# said where the core is past its strength even by the shell's own low reading of its shear (`wing_model.fe_cases`)
-CORE_PAST = "Even a low estimate of the core's shear stress is past its strength, so expect the core to fail under these loads."
+CORE_MOVES = 0.25  # the core's largest shear moves by up to a fifth with the mesh (ADR-0117 amendment 4), so a margin on it under this is not settled
+
+
+def core_words(solved: Solved) -> list[str]:
+    """Said where the core's lowest margin is above nothing by less than the mesh can move it."""
+    margins = [check.margin_ultimate for case in solved.cases for check in case.checks if check.name == CORE_SHEAR]
+    if not margins or not 0 <= min(margins) < CORE_MOVES:
+        return []
+    return [f"The core's shear margin of {min(margins):+.2f} is less than the mesh can move it, about a fifth, so take the core as not shown to hold."]
 
 
 def check_report(solved: Solved, units: str, speed_unit: str) -> dict:
@@ -143,7 +150,7 @@ def check_report(solved: Solved, units: str, speed_unit: str) -> dict:
             "tip_twist": {"hand": math.degrees(h.tip_twist), "fe": math.degrees(c.tip_twist_rad)},
             "skin": {"hand": _finite(hand_skin), "fe": _finite(checks.get("skin plies"))},
             "spar": {"hand": _finite(hand_spar), "fe": _finite(checks.get("spar plies"))},
-            "rib": _finite(checks.get("rib plies")), "core": None,  # no core margin until its method is right (ADR-0117 amendment 3)
+            "rib": _finite(checks.get("rib plies")), "core": _finite(checks.get(CORE_SHEAR)),
             "root": {"hand": _finite(min(ch.margin_ultimate for ch in h.checks if ch.name in ("skin plies", "spar plies"))),
                      "fe": _finite(min(ch.margin_ultimate for ch in c.root_checks))},
         })
@@ -180,7 +187,8 @@ def check_report(solved: Solved, units: str, speed_unit: str) -> dict:
         "lowest_hand": hand_lowest,
         "lowest_root": where(at_root, min(at_root.root_checks, key=lambda ch: ch.margin_ultimate)),
         "cases": rows,
-        "not_checked": [*not_checked(solved.wing), *([CORE_PAST] if any(c.core_past for c in solved.cases) else [])],
+        "not_checked": [*core_words(solved), *not_checked(solved.wing, by_model=True)],
+        CORE_WORKED: True,  # the core's shear and its softness in the panels' buckling are in this report (`wing_file.core_withheld`)
         "not_run": len(hand.not_run),
         "modes": [{"number": m.number, "frequency": m.frequency_Hz, "kind": m.kind, "part": m.part} for m in solved.modes.modes],
         "beam": {"shear_center": {"hand": hand.section.shear_center_m / length, "fe": section.shear_center_m / length},

@@ -191,8 +191,8 @@ test("the preview's table and warnings are the engine's numbers, which way each 
 test("a yes-or-no question of the wing is answered as it is asked, and at the load it names (ADR-0128 amendment 2)", () => {
   const wing = JSON.parse(readFileSync("tests/fixtures/wing/example-answer.json", "utf8")).wing;
   const say = (message: string) => wingAnswer(readWingAsk(message), EXAMPLE, wing).heading;
-  for (const [text, said] of [["Does the skin buckle?", "No: skin buckling +0.366"], ["Will the spar break?", "No: spar web strength +0.238"], ["Does the wing fail?", "No: passes the 34 cases run"],
-    ["does it pass?", "Yes: passes the 34 cases run"], ["is the web ok?", "Yes: web margin +0.238"], ["does the skin hold without buckling?", "Yes: skin buckling +0.366"], ["is the skin margin negative?", "No: skin margin +0.061"],
+  for (const [text, said] of [["Does the skin buckle?", "No: skin buckling +0.136"], ["Will the spar break?", "No: spar web strength +0.238"], ["Does the wing fail?", "No: passes the 34 cases run"],
+    ["does it pass?", "Yes: passes the 34 cases run"], ["is the web ok?", "Yes: web margin +0.238"], ["does the skin hold without buckling?", "Yes: skin buckling +0.136"], ["is the skin margin negative?", "No: skin margin +0.061"],
     ["does it pass or fail?", "Passes the 34 cases run"], ["does the web fail first?", "No: skin strength first, +0.061"],
     // first ply failure is at 1.592 × limit load, and ultimate is 1.5 × it
     ["Does it hold at limit load?", "Yes: it holds at the limit load"], ["Does it hold at twice the limit load?", "No: it fails at 2 × the limit load"], ["does it fail at twice the limit load?", "Yes: it fails at 2 × the limit load"],

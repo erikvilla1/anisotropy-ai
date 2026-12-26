@@ -514,6 +514,8 @@ export type WingFeReport = {
   not_run: number;
   /** What neither the model nor the hand calculation checks, a sentence each (ADR-0117 amendment 3). */
   not_checked?: string[];
+  /** The report holds the core's shear and its softness (ADR-0117 amendment 4); one made before has its panels' buckling left out by the API. */
+  core_shear_worked?: boolean;
   modes: { number: number; frequency: number; kind: string; part: string }[];
   beam: { shear_center: HandAndModel; torsion_stiffness: HandAndModel; first_bending_frequency: HandAndModel; mass_per_length: number; center_of_mass: number };
   divergence_speed: HandAndModel | null;
@@ -533,7 +535,7 @@ export type WingFeCheck = {
 export const FE_STAGES: Record<string, string> = { build: "Building the model", solve: "Solving the flight loads", modes: "Vibration modes and flutter" };
 /** The model's checks in words. */
 export const FE_CHECK_WORDS: Record<string, string> = {
-  "skin plies": "skin strength", "spar plies": "spar web strength", "rib plies": "rib strength",
+  "skin plies": "skin strength", "spar plies": "spar web strength", "rib plies": "rib strength", "core shear": "core shear",
 };
 /** What a stop says when the service sends no words of its own. */
 export const FE_STOPPED = "The check could not be finished. Start it again; if it keeps failing, contact us.";
@@ -565,13 +567,18 @@ export function feWhereWords(where: FeWhere, units: Record<string, string>): str
 export function feWords(report: WingFeReport): { headline: string; where: string; root: string; left: string[] } {
   const fe = report.lowest, hand = report.lowest_hand, root = report.lowest_root;
   const length = unitText(report.units.length);
+  const cores = report.cases.map((c) => c.core).filter((margin): margin is number => margin !== null);
+  const core = cores.length && fe.check !== "core shear" ? ` The core's lowest margin in shear is ${marginText(Math.min(...cores))}.` : "";
+  // a panel that buckles below the lowest strength margin comes first (ADR-0117 amendment 4)
+  const panel = report.buckling.reduce<WingFeReport["buckling"][number] | null>((low, b) => (b.margin_ultimate !== null && b.margin_ultimate < (low?.margin_ultimate ?? fe.margin_ultimate ?? Infinity) ? b : low), null);
+  const buckles = panel ? ` A panel buckles before that: margin ${marginText(panel.margin_ultimate!)}, ${panel.part.toLowerCase()}, ${shown(panel.station, 3)} ${length} from the root, case ${panel.case} (${panel.label}).` : "";
   return {
     // the place comes first: the hand calculation's lowest here is not the page's, which is read at the root itself
     headline: `Away from the clamped root (from ${shown(report.root_zone, 3)} ${length} out): lowest margin ${marginText(fe.margin_ultimate)} by the finite `
       + `element model, ${marginText(hand.margin_ultimate)} by the hand calculation`
       + `${report.strength_basis ? `, on ${strengthWords({ strength_basis: report.strength_basis } as WingMaterialShown)}` : ""}.`,
     where: `The model's: ${FE_CHECK_WORDS[fe.check] ?? fe.check}, ${feWhereWords(fe, report.units)}, case ${fe.case} (${fe.label}). `
-      + `Both are read from ${shown(report.root_zone, 3)} ${length} out, one web height from the root.`,
+      + `Both are read from ${shown(report.root_zone, 3)} ${length} out, one web height from the root.${core}${buckles}`,
     root: `The model holds the root fully clamped, which raises the stresses within about one web height of it; a real root gives a little. `
       + `At the root itself the model's lowest is ${marginText(root.margin_ultimate)} (${FE_CHECK_WORDS[root.check] ?? root.check}, ${(root.part ?? "").toLowerCase()}, case ${root.case}).`,
     left: report.not_checked ?? [], // what neither checks, in the engine's sentences

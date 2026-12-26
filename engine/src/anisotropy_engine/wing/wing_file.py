@@ -398,29 +398,55 @@ def _number(value: float | None, factor: float = 1.0):
     return value / factor
 
 
-def not_checked(wing: Wing) -> list[str]:
-    """What an answer on this wing leaves out, a sentence each, said beside every one of its answers (ADR-0117 amendment 3): the shear of
-    its cores, which neither the hand calculation nor the finite element model gives. Empty for a wing with no core."""
+def _named(names: list[str]) -> str:
+    return names[0] if len(names) == 1 else f"{', '.join(names[:-1])} and {names[-1]}"
+
+
+def not_checked(wing: Wing, by_model: bool = False) -> list[str]:
+    """What an answer on this wing leaves out, a sentence each, said beside every one of its answers (ADR-0117 amendments 3 and 4). Of its
+    cores: their shear, which only the finite element model works (`by_model`) and only where a core's shear strength is given; the
+    softness of a core whose shear modulus is not given, which the panels' buckling then leaves out; and the wrinkling of the faces.
+    Empty for a wing with no core."""
     members = (("skins", wing.skin), ("spar webs", wing.spar), ("spar caps", None if wing.spar_caps is None else wing.spar_caps.layup), ("ribs", wing.rib))
-    cored = [name for name, layup in members if layup is not None and layup.core_thickness_m > 0]
+    cored = [(name, layup.core) for name, layup in members if layup is not None and layup.core_thickness_m > 0]
     if not cored:
         return []
-    named = cored[0] if len(cored) == 1 else f"{', '.join(cored[:-1])} and {cored[-1]}"
-    return [f"The core of the {named} is not checked in shear: its strength there is not known from this answer, so check it separately."]
+    out = []
+    unstated = [name for name, core in cored if core is None or core.shear_strength_Pa is None]
+    stated = [name for name, core in cored if core is not None and core.shear_strength_Pa is not None]
+    if stated and not by_model:
+        out.append(f"The core of the {_named(stated)} is not checked in shear by hand: the finite element check does that.")
+    if unstated:
+        out.append(f"The core of the {_named(unstated)} is not checked in shear: its shear strength is not given, so check it separately.")
+    if soft := [name for name, core in cored if core is None and name != "ribs"]:
+        out.append(f"The shear stiffness of the core of the {_named(soft)} is not given, so its softness is left out of their buckling load: "
+                   "a soft foam can lower it many times.")
+    out.append(f"Whether the thin faces of the {_named([name for name, _ in cored])} wrinkle on their core is not checked.")
+    return out
 
 
 CORE_SHEAR = "core shear"
+CORE_WORKED = "core_shear_worked"  # a finite element check's report made since ADR-0117 amendment 4 carries it
 CORE_WITHHELD = "The core is not checked in shear: its strength there is not known from this answer, so check it separately."
+PANELS_WITHHELD = "The buckling of its panels is left out: this check was made before the softness of a core was in it. Run the check again to see it."
 
 
-def core_withheld(check: dict) -> dict:
-    """A finite element check's report with no core strength in it. One made before ADR-0117 amendment 3 kept a core margin that read far
-    too high, so a stored one is read through this: each case's core margin is taken out and the sentence of `not_checked` put in. A
-    lowest margin that was the core's own is not known either, since the report does not keep the next one: its margin is None."""
-    cored = any(row.get("core") is not None for row in check.get("cases") or [])
-    if "not_checked" in check or not cored:
+def core_withheld(check: dict, wing: dict | None = None) -> dict:
+    """A stored finite element check's report with nothing in it that a core's softness made read far too high. One made before ADR-0117
+    amendment 4 (it has no CORE_WORKED) worked its panels' buckling as if a core were stiff in shear, so a cored wing's are taken out and
+    PANELS_WITHHELD said. One made before amendment 3 also kept a core margin, which is taken out and CORE_WITHHELD said; a lowest margin
+    that was the core's own is then not known either, since the report does not keep the next one: its margin is None. `wing` is the
+    description the check was made from, which says whether it has a core where the report does not."""
+    if check.get(CORE_WORKED) or PANELS_WITHHELD in (check.get("not_checked") or []):
         return check
-    out = {**check, "cases": [{**row, "core": None} for row in check.get("cases") or []], "not_checked": [CORE_WITHHELD]}
+    margins = any(row.get("core") is not None for row in check.get("cases") or [])
+    members = [(wing or {}).get(name) for name in ("skin", "spar", "spar_caps", "rib")]
+    cored = margins or any(line.startswith("The core") for line in check.get("not_checked") or []) or any(
+        isinstance(member, dict) and member.get("core_thickness") for member in members)
+    if not cored:
+        return check
+    out = {**check, "cases": [{**row, "core": None} for row in check.get("cases") or []], "buckling": [],
+           "not_checked": [*(check.get("not_checked") or [CORE_WITHHELD]), *([PANELS_WITHHELD] if check.get("buckling") else [])]}
     for key in ("lowest", "lowest_root"):
         if (check.get(key) or {}).get("check") == CORE_SHEAR:
             out[key] = {**check[key], "margin_ultimate": None}
