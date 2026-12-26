@@ -194,6 +194,28 @@ def test_a_size_no_answer_needs_is_set_in_plain_sight_and_never_asked_for():
     assert (rows["width"]["change"]["value"], rows["length"]["change"]["value"]) == ("25", "200")
 
 
+@pytest.mark.parametrize(("ask", "length"), [
+    ("How much does it deform?", None), ("How much does its length change?", None), ("What is the change in length?", None), ("What is the deflection of the free end?", None),
+    ("What is the total deformation?", None), ("What is its compliance?", None), ("How much strain energy does it store?", None), ("How much does it grow?", None),
+    ("How much does it give under this load?", None), ("What are the stress and the dilation at this load?", None), ("Which one stretches more, and by what factor?", None),
+    ("What is the largest stress in the 90 plies?", "160"), ("What load cracks a ply first, and in which ply?", "160"), ("Will it break?", "160"), ("Report the ply stresses, in a table.", "160"),
+    ("What average axial strain does it see?", "160"), ("It has 2 in between the grips. What is the stress in each ply?", None),
+])
+def test_a_length_is_made_up_only_where_every_result_asked_for_has_none_in_it(ask, length):
+    """ADR-0144 amendment 41: the results asked for are read by kind, so a new word for a movement is asked about and not worked on a made-up length."""
+    say = f"A strip 20 mm wide is pulled with 3 kN. {ask}"
+    pull = (step("setting", "pulled with 3 kN", key="control", value="force"), step("setting", "with 3 kN", key="value", value="3", unit="kN"))
+    rows = lines(say, step("size", "20 mm wide", key="width", value="20", unit="mm"), *pull, step("run", ask.rpartition(". ")[2].rstrip("?.")), step("answer", ask.rpartition(". ")[2].rstrip("?."), question="What does it come to?"))
+    assert (rows["length"]["change"]["value"] if "length" in rows else None) == length
+
+
+def test_a_width_is_made_up_only_for_a_stress_a_strain_or_a_modulus():
+    """ADR-0144 amendment 41: the load a strip breaks at grows with its width, so the width is asked for."""
+    for ask, set_here in (("What load breaks a glass strip in tension?", False), ("What strength does a glass strip have in tension?", True)):
+        rows = lines(ask, step("run", ask.rstrip("?")), step("answer", ask.rstrip("?"), question="What does it come to?"))
+        assert ("width" in rows, "length" in rows) == (set_here, set_here)
+
+
 def test_a_working_may_carry_its_own_name():
     """ADR-0207 amendment 5: "F = 90 MPa * ..." is the same sum."""
     say = "A coupon 25 mm wide and 2 mm thick is pulled to a mean stress of 90 MPa. Run it."

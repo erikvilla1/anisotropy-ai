@@ -191,7 +191,7 @@ test("a patch repair is picked at the FEA start and opens with none stated; the 
   await expect(page.getByTestId("repair-lap").locator("tr[data-peak=true] th")).toHaveText("Ledge of step 1");
   await expect(page.getByTestId("repair-lap")).not.toContainText("× 10"); // a zero of the arithmetic prints as 0
   await expect(page.getByTestId("repair-sizes")).toContainText("Plies removed, plies left");
-  await expect(page.getByTestId("repair-limits").locator("li")).toHaveCount(7);
+  await expect(page.getByTestId("repair-limits").locator("li")).toHaveCount(8);
 });
 
 test("the words for a patch repair open its page from the FEA start, and a question about one offers it", async ({ page }) => {
@@ -1064,7 +1064,7 @@ test("the report lays the repair out for paper: what is stated, the slice, the h
   await expect(report.getByTestId("repair-lap").locator("tbody tr")).toHaveCount(5);
   await expect(report.getByTestId("repair-bond-chart").locator("polyline[data-series=peel]").first()).toBeVisible();
   await expect(report.getByTestId("repair-plies").locator("tbody tr")).toHaveCount(6);
-  await expect(report.getByTestId("repair-limits").locator("li")).toHaveCount(7);
+  await expect(report.getByTestId("repair-limits").locator("li")).toHaveCount(8);
   await expect(report.getByTestId("repair-report-bond")).toHaveCount(0); // the bond was not followed, so the report has no section for it
   await expect(report.getByTestId("repair-report-print")).toBeEnabled();
   // on paper: the page's own buttons and the site's header are not printed, and the sheet is white

@@ -64,7 +64,8 @@ export type BoltedDesign = { kind: "design"; refused?: string; chosen: BoltedDes
 /** What a plan's steps worked beside the answer. */
 export type BoltedSize = { kind: "size"; path: string; refused?: string; value: number; unit: string; sense: "least" | "most"; stated: number | null; first: string; load: number; load_unit: string;
   /** where, past the size found, the joint fails again */ until?: number; one_line?: boolean;
-  assumed_row: boolean; rows: { value: number; failure?: { load: number; words: string; margin?: number }; at_most?: boolean; refused?: string }[]; rules_missed: string[]; over?: number; bolts?: number; not_checked?: string[]; asks?: string[];
+  assumed_row: boolean; rows: { value: number; failure?: { load: number; words: string; margin?: number }; at_most?: boolean; refused?: string }[]; rules_missed: string[];
+  over?: number; /** null: no whole number of bolts across `over` carries the load */ bolts?: number | null; not_checked?: string[]; asks?: string[]; assumptions?: string[];
   holes?: BoltedHoles; /** the bolt found, in the holes there are, where it goes in them */ in_old?: { hole: number; load: number; enough: boolean } };
 export type BoltedWorkedOut = BoltedCompared | BoltedDesign | BoltedSize | Improved;
 export type BoltedAsks = "failure" | "modes" | "bolts" | "stress" | "rules" | "movement" | "outside" | "whole";
@@ -445,6 +446,7 @@ export function boltedCompareView(compared: BoltedCompared, report: BoltedReport
   };
 }
 
+
 /** One input found from the load (amendment 4): the size or the count at which the joint just carries it, what decides it, and the joint a little to each side. */
 export function boltedSizeView(size: BoltedSize, report: BoltedReport): CompareView | null {
   if (size.refused || !size.rows?.length) return null;
@@ -461,10 +463,12 @@ export function boltedSizeView(size: BoltedSize, report: BoltedReport): CompareV
       ...(size.not_checked?.length ? [`${leftOut(size.not_checked, size.asks ?? [])} It may need ${size.sense === "most" ? "less" : "more"} than this.`] : []),
       ...(now === null ? [] : [`The ${at(size.stated!)} you gave ${now ? `is enough${size.not_checked?.length ? " for what is checked" : ""}` : "is not enough"}.`]),
       ...(size.over !== undefined && size.bolts ? [`Across ${withUnit(shown(size.over, 4), unitText(report.units.length))} that is ${plural(size.bolts, "bolt")} in each row.`] : []),
+      ...(size.over !== undefined && size.bolts === null ? [`Across ${withUnit(shown(size.over, 4), unitText(report.units.length))} no whole number of bolts carries it: fewer are too far apart, and more leave too little plate between the holes.`] : []),
       ...(size.holes ? [`${size.holes.is === "kept" ? "It goes in" : "It has"} ${size.holes.is === "kept" ? `the ${withUnit(shown(size.holes.hole, 4), unitText(report.units.length))} holes there are` : `new holes of ${withUnit(shown(size.holes.hole, 4), unitText(report.units.length))}, with the clearance as before`}.${size.holes.said ? "" : " It is not clear from your message whether the holes stay, so the weaker case counts."}`] : []),
       ...(size.in_old ? [`In the ${withUnit(shown(size.in_old.hole, 4), unitText(report.units.length))} holes there are it fails at ${withUnit(shown(size.in_old.load), unitText(size.load_unit))}, which is ${size.in_old.enough ? "enough too" : "not enough"}.`] : []),
       ...(size.until === undefined ? [] : [`${size.sense === "most" ? "Below" : "Above"} ${at(size.until)} it fails again.`]),
       ...(size.one_line ? ["No width and no number of bolts across it is stated, so the whole force is put on one line of bolts."] : []),
+      ...(size.assumptions ?? []).filter((said) => /\bnot worked\b/.test(said)),
       ...(size.assumed_row ? ["The bolts are taken to share the load equally, as no rows are stated."] : []),
       ...(size.rules_missed.length ? [`At this size a design rule is missed: ${listed(size.rules_missed)}.`] : [])],
     method: boltedMethod(report), graph: null,

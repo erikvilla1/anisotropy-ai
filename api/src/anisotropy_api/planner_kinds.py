@@ -30,6 +30,7 @@ from pydantic import ValidationError
 
 from anisotropy_engine.repair import MissingRepairValues, RepairChange, RepairSweep, bond_needs, ply_needs, preview_change as preview_repair_change, repair_from_dict, repair_missing, \
     repair_unstated, solve_needs, sweep_repair
+from anisotropy_engine.repair.repair_file import A_PULL
 from anisotropy_engine.library import library_adhesive, library_material, list_datasets
 from anisotropy_engine.repair.changes import CHOICES, QUANTITIES, STATED_PATHS, Stated
 from anisotropy_engine.units import UNIT_SYSTEMS
@@ -1095,7 +1096,7 @@ def tool_needs(tool: str, repair: dict[str, Any]) -> str | None:
 def needs_of(tool: str, repair: dict[str, Any]) -> list[dict[str, str]]:
     """The engine's list of what the solve, the bond or the plies' run still needs, each with its path in the repair file and its words."""
     stated, load = repair_from_dict(repair)
-    return solve_needs(stated, load) if tool == "solve" else bond_needs(stated) if tool == "bond" else ply_needs(stated)
+    return solve_needs(stated, load) if tool == "solve" else bond_needs(stated, load) if tool == "bond" else ply_needs(stated, load)
 
 
 # How a sentence names a value a run needs, by its path: a sentence that names one gives it, and its plan is to state it, not to ask.
@@ -1106,11 +1107,16 @@ NEED_NAMED = {"adhesive.poisson": re.compile(r"poisson|\bν\b|\bnu\b"), "applied
               "fibre_tension_energy": re.compile(r"fracture energ|toughness|\bg_?(?:i|ii|1|2)?c\b")}
 
 
+PULL_OR_PUSH = "Should it be followed under a pull of that size, or its stresses and its first limit be worked under the push?"
+
+
 def needs_question(tool: str, repair: dict[str, Any], sentence: str) -> str | None:
     """The one question asked back when the run a plan ends with needs values the sentence does not name (a new adhesive's Poisson's
     ratio, which the old adhesive's is not): in the engine's words, so no value is carried over or made up. None when the sentence
     names one of them, or a need has no words to look for: the plan is then refused with its reason, and the model asked again."""
     needs = needs_of(tool, repair)
+    if A_PULL in needs:  # a pushed repair is not followed to its end (ADR-0141 amendment 11): what can be worked is asked, not a value
+        return f"{tool_needs(tool, repair)} {PULL_OR_PUSH}"
     text = _plain(sentence).lower()
     for need in needs:
         named = NEED_NAMED.get(need["path"]) or NEED_NAMED.get(need["path"].rpartition(".")[2])

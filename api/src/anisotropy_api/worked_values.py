@@ -12,7 +12,9 @@ path takes one. The step's line shows the working with its result, so the engine
     power   = ["-"] atom ["^" whole number]
     atom    = number [unit] | "pi" | "(" sum ")" | "sqrt" "(" sum ")" | ("sin" | "cos" | "tan") "(" sum ")" | "plies" "(" layup ")"
 
-1, 2 and 4 need not be written (a half, both sides, a circle's area); any other number must be, in digits or in words.
+1, 2 and 4 need not be written (a half, both sides, a circle's area); any other number must be, in digits or in words, and a working of nothing
+else is none. A unit is the one the sentence gives that number: beside it, at the end of its list ("9, 6 and 5 kN"), or over its column. An angle has
+its degrees. One number alone is no working: it is a value to copy, held to the sentence as every copied value is (`plain_value`).
 """
 
 from __future__ import annotations
@@ -28,7 +30,7 @@ from anisotropy_engine.layup_text import layup_angles
 from anisotropy_engine.units import DEG_F, FOOT, INCH, LBF, UNITS
 
 from .planner import decimal_points
-from .proposals import _NUMBER, number_of, unit_named
+from .proposals import _NUMBER, lost_sign, number_of, unit_named
 from .written_layup import layup_written
 
 Dims = tuple[Fraction, Fraction, Fraction]  # powers of force, length and temperature
@@ -50,12 +52,16 @@ _BASE: dict[str, tuple[float, Dims]] = {
     **dict.fromkeys(("n", "newton", "newtons"), (1.0, _of(1, 0, 0))), "kn": (1e3, _of(1, 0, 0)), **dict.fromkeys(("lb", "lbs", "lbf", "pound", "pounds"), (LBF, _of(1, 0, 0))),
     **dict.fromkeys(("kip", "kips"), (1e3 * LBF, _of(1, 0, 0))), "bar": (1e5, _of(1, -2, 0)), "atm": (101325.0, _of(1, -2, 0)), **dict.fromkeys(("pli",), (LBF / INCH, _of(1, -1, 0))),
     **dict.fromkeys(("%", "percent"), (0.01, NONE)), **dict.fromkeys(("microstrain", "microstrains", "ustrain", "µε", "με", "µϵ", "μϵ", "µe", "μe"), (1e-6, NONE)),
-    **dict.fromkeys(("deg", "degree", "degrees", "°"), (math.pi / 180, NONE)), **dict.fromkeys(("°c", "degc", "k"), (1.0, _of(0, 0, 1))), **dict.fromkeys(("°f", "degf"), (DEG_F, _of(0, 0, 1)))}
+    **dict.fromkeys(("deg", "degree", "degrees", "°"), (math.pi / 180, NONE)), **dict.fromkeys(("rad", "radian", "radians"), (1.0, NONE)), **dict.fromkeys(("°c", "degc", "k"), (1.0, _of(0, 0, 1))), **dict.fromkeys(("°f", "degf"), (DEG_F, _of(0, 0, 1)))}
 _ENGINE = {**{name: (factor, _DIMENSION[dimension]) for name, (dimension, factor) in UNITS.items() if dimension in _DIMENSION},
            "N": (1.0, _of(1, 0, 0)), "kN": (1e3, _of(1, 0, 0)), "lb": (LBF, _of(1, 0, 0)), "kip": (1e3 * LBF, _of(1, 0, 0)), "%": (0.01, NONE)}
 _WORD = r"(?:°\s*[cfCF]\b|[%\"'°]|[a-zA-Zµμ][a-zA-Zµμεϵ]*)"
 _UNIT = re.compile(rf"\s*-?\s*({_WORD}(?:\s*\^\s*[234])?(?:\s*/\s*{_WORD}(?:\s*\^\s*[234])?)?)")
 _NAMES = frozenset({"pi", "sqrt", "sin", "cos", "tan", "plies"})
+_ANGLES = frozenset({"deg", "degree", "degrees", "°", "rad", "radian", "radians"})
+_NEXT = re.compile(rf"\s*(?:,|;|&|\*|/|-|\bx\b|\b(?:and|or|to|by|then)\b)(?:\s*\b(?:and|or|then)\b)?\s*(?:{_NUMBER.pattern})")  # from one number of a list to the next
+# what a number with no unit counts: never a size
+_THINGS = r"\s*(?:[a-z][\w-]*\s+){0,2}?(?:step|ply|plies|layer|row|bolt|fastener|rivet|pin|screw|hole|column|line|stage|tier)s?\b"
 MAX_WORKING = 200
 FREE = (1, 2, 4)  # numbers a working may write that the sentence does not: halves, both sides, a circle's area
 _ONES = "one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen".split()
@@ -81,7 +87,7 @@ def is_working(written: object) -> bool:
 
 def _even(text: str) -> str:
     """The working, or the sentence, with one sign for each operation and each power, and its units with "/" for "per"."""
-    for old, new in (("−", "-"), ("–", "-"), ("×", "*"), ("·", "*"), ("÷", "/"), ("**", "^"), ("²", "^2"), ("³", "^3"), ("π", "pi"), ("√", "sqrt"), ("”", '"'), ("“", '"'), ("’", "'")):
+    for old, new in (("−", "-"), ("–", "-"), ("×", "*"), ("·", "*"), ("÷", "/"), ("**", "^"), ("²", "^2"), ("³", "^3"), ("π", "pi"), ("√", "sqrt"), ("”", '"'), ("“", '"'), ("’", "'"), ("º", "°"), ("˚", "°")):
         text = text.replace(old, new)
     text = re.sub(r"(?<=\d),(?=\d{3}(?!\d))", "", text)
     text = re.sub(r"\b(?:sq\.?|square)\s+(in|inch|inches|mm|cm|m|ft|millimet(?:re|er)s?|met(?:re|er)s?)\b", r"\1^2", text, flags=re.I)
@@ -117,15 +123,45 @@ def _unit_at(text: str, at: int) -> tuple[str, tuple[float, Dims], int] | None:
     return None
 
 
+OTHER: tuple[float, Dims] = (0.0, (Fraction(9), Fraction(9), Fraction(9)))  # a unit that no value here is in, as a torque's
+
+
+def _places(sentence: str, value: float) -> list[re.Match[str]]:
+    return [found for found in _NUMBER.finditer(sentence) if (number := number_of(found.group())) is not None and abs(float(number)) == abs(value)]
+
+
 def _beside(sentence: str, value: float) -> list[tuple[float, Dims] | None]:
-    """The unit the sentence writes after each place it writes the number, None where it writes none."""
+    """The unit the sentence gives each place it writes the number: right after it, or after the last of its list or its range ("9, 6 and
+    5 kN", "3 x 40 mm"); None where it writes none."""
     out = []
-    for found in _NUMBER.finditer(sentence):
-        number = number_of(found.group())
-        if number is not None and abs(float(number)) == abs(value):
-            after = _unit_at(sentence, found.end())
-            out.append(after[1] if after else None)
+    for found in _places(sentence, value):
+        at, after = found.end(), _unit_at(sentence, found.end())
+        for _ in range(12):
+            if after or not (more := _NEXT.match(sentence, at)):
+                break
+            at = more.end()
+            after = _unit_at(sentence, at)
+        out.append(None if not after else OTHER if re.match(r"\s*\*\s*(?:m|mm|cm|in|ft)\b", sentence[after[2]:]) else after[1])
     return out
+
+
+def _headed(sentence: str, value: float, words: str, unit: tuple[float, Dims]) -> bool:
+    """Whether a number written with no unit is in this one by what stands over or before it: "t (mm) = 3", "all sizes in mm", "an angle of 5"."""
+    for found in _places(sentence, value):
+        if _unit_at(sentence, found.end()) or re.match(_THINGS, sentence[found.end():], re.I) or re.match(r"\s*(?:plates?|sheets?|straps?|sides?|times)\b", sentence[found.end():], re.I):
+            continue
+        if words.lower() in _ANGLES and unit[0] != 1.0 and re.search(r"\bangle\b[^.;\d]{0,20}$", sentence[:found.start()], re.I):
+            return True
+        for head in re.finditer(rf"[(\[]\s*({_WORD}(?:\^[234])?(?:/{_WORD}(?:\^[234])?)?)\s*[)\]]|\b(?:in|are|is)\s+({_WORD}(?:\^[234])?(?:/{_WORD}(?:\^[234])?)?)(?=\s*(?:[,.;:|)]|$|\n|and\b))", sentence):
+            if unit_of(head[1] or head[2]) == unit:
+                return True
+    return False
+
+
+def _unit_in_words(sentence: str, value: float) -> set[tuple[float, Dims]]:
+    """The units the sentence writes after the number in words: "two millimetres"."""
+    said = [word for word, number in _WRITTEN.items() if number == value]
+    return {after[1] for word in said for found in re.finditer(rf"\b{word}\b", sentence, re.I) if (after := _unit_at(sentence, found.end()))}
 
 
 def _in_words(sentence: str, value: float) -> bool:
@@ -145,6 +181,13 @@ class _Reader:
         self.text, self.at, self.sentence, self.count_plies = text, 0, _even(sentence), count_plies
         self.said: list[str] = []
         self.units: list[str] = []
+        self.steps = 0  # the operations read
+        self.sourced = False  # whether a number of the sentence's own is in it, and not only halves and doubles
+        self.dividing = False
+        self.counts: list[float] = []  # its numbers with no unit, but for what it divides by
+        self.angle: bool | None = None  # inside sin( ), cos( ) or tan( ): whether an angle's unit has been read
+        self.negative = False  # after a sign of its own
+        self.loose_angle = False  # an angle's unit outside them
 
     def _next(self, *signs: str) -> str | None:
         rest = self.text[self.at:]
@@ -158,6 +201,7 @@ class _Reader:
         value, dims = self.product()
         while sign := self._next("+", "-"):
             self.said.append(f" {'+' if sign == '+' else '−'} ")
+            self.steps += 1
             other, also = self.product()
             if also != dims:
                 raise NotWorked(f"it adds {SAID.get(dims, 'one kind of value')} and {SAID.get(also, 'another')}")
@@ -168,7 +212,10 @@ class _Reader:
         value, dims = self.power()
         while sign := self._next("*", "/"):
             self.said.append(" × " if sign == "*" else " / ")
+            self.steps += 1
+            self.dividing = sign == "/"
             other, also = self.power()
+            self.dividing = False
             if sign == "/" and other == 0:
                 raise NotWorked("it divides by zero")
             value = value * other if sign == "*" else value / other
@@ -178,7 +225,9 @@ class _Reader:
     def power(self) -> tuple[float, Dims]:
         if self._next("-"):
             self.said.append("−")
+            outside, self.negative = self.negative, True
             value, dims = self.power()
+            self.negative = outside
             return -value, dims
         value, dims = self.atom()
         if self._next("^"):
@@ -186,6 +235,7 @@ class _Reader:
             if not found:
                 raise NotWorked("a power in it is 2, 3 or 4")
             self.at += found.end()
+            self.steps += 1
             self.said.append({"2": "²", "3": "³", "4": "⁴"}[found[1]])
             value, dims = value ** int(found[1]), tuple(int(found[1]) * a for a in dims)
         return value, dims
@@ -213,7 +263,12 @@ class _Reader:
             if name[1] == "plies":
                 return self._plies()
             self.said.append(name[1])
+            self.steps += 1
+            outside, self.angle = self.angle, False if name[1] != "sqrt" else self.angle
             value, dims = self._bracket()
+            if name[1] != "sqrt" and dims == NONE and not self.angle:
+                raise NotWorked(f"{name[1]} is of an angle: write it with its unit, as in {name[1]}(5 deg)")
+            self.angle = outside
             if name[1] == "sqrt":
                 if value < 0:
                     raise NotWorked("it takes the root of a negative number")
@@ -229,6 +284,7 @@ class _Reader:
             raise NotWorked("plies( ) counts the plies of a layup the sentence writes, copied as written")
         self.at += found.end()
         count = self.count_plies(found[1].strip())
+        self.steps, self.sourced = self.steps + 1, True
         self.said.append(f"{count} plies")
         return float(count), NONE
 
@@ -240,30 +296,78 @@ class _Reader:
         value = float(number_of(found.group())) if found and number_of(found.group()) is not None else None
         if value is None:
             raise NotWorked(f"“{self.text[start:start + 20]}” in it is not a number, a unit or a sign it takes")
+        if value > 0 and not self.negative and lost_sign(number_of(found.group()), self.sentence):
+            raise NotWorked(f"the sentence writes -{value:g}: write it with its sign, in brackets")
         self.at = found.end()
         after = _unit_at(self.text, self.at)
         beside = _beside(self.sentence, value)
-        unit = None
         if after:
             words, unit, self.at = after
-            if not any(b is None or b == unit for b in beside) and beside or not beside and not _in_words(self.sentence, value):
+            if unit not in beside and unit not in _unit_in_words(self.sentence, value) and not _headed(self.sentence, value, words, unit):
                 raise NotWorked(f"{value:g} {words} in it is not a value the sentence writes")
-            self.units.append(words)
-            self.said.append(f"{value:g}{'' if words in ('%', chr(176), chr(34)) else ' '}{words}")
-            return value * unit[0], unit[1]
-        if beside and all(beside):  # written with a unit everywhere, so it has that one
+            return self._with(value, words, unit)
+        if beside and all(beside) and OTHER not in beside:  # written with a unit everywhere, so it has that one
             if len(set(beside)) > 1:
                 raise NotWorked(f"the sentence writes {value:g} with more than one unit: write the one meant beside it")
-            at = next(f.end() for f in _NUMBER.finditer(self.sentence) if number_of(f.group()) is not None and abs(float(number_of(f.group()))) == abs(value))
-            words = _unit_at(self.sentence, at)[0]
+            words = next((after[0] for place in _places(self.sentence, value) if (after := _unit_at(self.sentence, place.end()))), None)
+            if words is None:
+                raise NotWorked(f"write the unit of {value:g} beside it")
             if value not in FREE:
-                self.units.append(words)
-                self.said.append(f"{value:g} {words}")
-                return value * beside[0][0], beside[0][1]
-        if not beside and value not in FREE and not _in_words(self.sentence, value):
+                return self._with(value, words, beside[0])
+            if beside[0][1] == NONE and not self.dividing:  # "4 % more" is no four times
+                raise NotWorked(f"the sentence writes {value:g} {words}: write its unit beside it")
+        if not beside and value not in FREE and not _in_words(self.sentence, value) or OTHER in beside and value not in FREE:
             raise NotWorked(f"{value:g} in it is not a number the sentence writes: a working takes the sentence's own numbers, with 1, 2 and 4 for halves and both sides")
+        self.sourced = self.sourced or value not in FREE or None in beside or _in_words(self.sentence, value)
+        if not (self.dividing and value in FREE):
+            self.counts.append(value)
         self.said.append(f"{value:g}")
         return value, NONE
+
+    def _with(self, value: float, words: str, unit: tuple[float, Dims]) -> tuple[float, Dims]:
+        """A number with its unit, as the sentence gives it."""
+        self.sourced = True
+        if words.lower() in _ANGLES:
+            self.angle, self.loose_angle = None if self.angle is None else True, self.loose_angle or self.angle is None
+        self.units.append(words)
+        self.said.append(f"{value:g}{'' if words in ('%', chr(176), chr(34)) else ' '}{words}")
+        return value * unit[0], unit[1]
+
+
+_SINGLE = re.compile(rf"=\s*(?P<sign>[-−–+]?)\s*(?P<number>{_NUMBER.pattern})\s*(?P<unit>[^\s\d()*+][^()*+]*)?")
+
+
+def plain_value(written: str, unit: str | None) -> tuple[str, str | None]:
+    """A value and its unit where what is written after "=" is one number alone: a value to copy, so its reader holds it to the sentence as any
+    copied value. A factor of 1 and brackets around it are nothing. Any other value as it is."""
+    if not is_working(written):
+        return written, unit
+    text, before = written.strip(), None
+    while text != before:
+        before = text
+        text = re.sub(r"\s*[*×·/÷]\s*1(?:\.0*)?\s*(?=$|\))", "", text)
+        text = re.sub(r"(?<=[=(])\s*1(?:\.0*)?\s*[*×·]\s*", "", text)
+        text = re.sub(r"^=\s*\(([^()]*)\)\s*$", r"=\1", text)
+    found = _SINGLE.fullmatch(text)
+    if not found:
+        return written, unit
+    said = (found["unit"] or "").strip() or None
+    if said and re.search(r"[-−–/]\s*[\d.]|\s\d", said):  # another number after it
+        return written, unit
+    return f"{'-' if found['sign'] in ('-', '−', '–') else ''}{found['number'].strip()}", said or unit
+
+
+def _counted(reader: _Reader, sentence: str) -> bool:
+    """Whether each number a count is worked from counts something in the sentence, used no more often than it is written: "=2*2" is no four
+    bolts where only two rows are spoken of."""
+    text = _even(sentence)
+    for value in set(reader.counts):
+        words = [word for word, number in _WRITTEN.items() if number == value] + (["both", "double", "twice"] if value == 2 else [])
+        written = sum(bool(re.match(_THINGS, text[place.end():], re.I)) for place in _places(text, value))
+        written += len(re.findall(rf"\b(?:{'|'.join(words)})\b(?=[\s-]*{_THINGS})", text, re.I)) if words else 0
+        if reader.counts.count(value) > written:
+            return False
+    return True
 
 
 def _read(text: str, sentence: str, count_plies: Callable[[str], int] | None) -> tuple[_Reader, float, Dims]:
@@ -295,6 +399,16 @@ def work(written: str, unit: str | None, kind: str, sentence: str, count_plies: 
     wanted, metric, american = KINDS[kind]
     if dims != wanted:
         raise NotWorked(f"it comes to {SAID.get(dims, 'another kind of value')}, and this is {SAID[wanted]}: write each number with the unit the sentence writes beside it")
+    if not reader.steps:
+        raise NotWorked("one number is no working: copy it as the sentence writes it, with its unit and no =")
+    if not reader.sourced:
+        raise NotWorked("no number in it is the sentence's own")
+    if kind == "count" and not _counted(reader, sentence):
+        raise NotWorked("it counts what the sentence does not: a count is worked from numbers the sentence gives of rows, bolts, steps or plies")
+    if wanted == NONE and reader.loose_angle:
+        raise NotWorked("an angle is copied with its degrees, and takes no working")
+    if kind == "delta_T" and len(reader.units) > 1:
+        raise NotWorked("two temperatures are no change to work out: state each under its own path, temperature.cure and temperature.service, with its own degrees")
     if not math.isfinite(value):
         raise NotWorked("it gives no number")
     said = re.sub(r"\^2\b", "²", "".join(reader.said)).replace("^3", "³").replace("^4", "⁴")
