@@ -16,7 +16,30 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # On main only: has this exact content passed every test already, in the pull request just merged? Then no job below runs again and
+  # Deploy goes on (ADR-0114 amendment 11). It compares the hash of the whole tree, so one byte of difference runs everything; so does
+  # any trouble in looking. On a pull request it is skipped and the jobs below start at once: hence `!cancelled()` in their conditions,
+  # without which GitHub skips a job whose need was skipped.
+  same:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      tested: ${{ steps.find.outputs.tested }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: find
+        continue-on-error: true
+        run: node scripts/ci-tested-tree.mjs find
+        env:
+          GH_TOKEN: ${{ github.token }}
+
   lint:
+    needs: same
+    if: ${{ !cancelled() && needs.same.outputs.tested != 'true' }}
     # The Python lint (ADR-0114): the rules are named in ruff.toml, and ruff's version is pinned here so a release cannot change what passes.
     runs-on: ubuntu-latest
     steps:
@@ -25,6 +48,8 @@ jobs:
       - run: uvx ruff@0.17.5 check --output-format=github .
 
   engine:
+    needs: same
+    if: ${{ !cancelled() && needs.same.outputs.tested != 'true' }}
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -38,7 +63,8 @@ jobs:
   fea:
     # The full suite (ADR-0114 amendment 8): on main, and on a pull request into main. A pull request into a plan branch or another
     # pull request runs the quick checks only (lint, engine, api, mcp, website). Moved onto main, it runs everything at its next push.
-    if: github.event_name != 'pull_request' || github.base_ref == 'main'
+    needs: same
+    if: ${{ !cancelled() && needs.same.outputs.tested != 'true' && (github.event_name != 'pull_request' || github.base_ref == 'main') }}
     # In three parts on three runners (ADR-0114 amendment 9): on one runner the tests took 31 of the job's 33 minutes on 2026-12-10.
     # pytest collects every test in each part and scripts/ci_test_shard.py keeps the files of that part, so a test file pytest finds is
     # in exactly one part. The parts are balanced by scripts/ci-test-durations.json: the files that need gigabytes of memory are spread
@@ -98,6 +124,8 @@ jobs:
         run: uv run --locked --project ../api pytest ../api/tests/test_coupon_step_api.py ../api/tests/test_step_read_api.py ../api/tests/test_part_map_api.py ../api/tests/test_part_setup_api.py ../api/tests/test_part_reading_api.py ../api/tests/test_wing_shape_api.py -rs
 
   api:
+    needs: same
+    if: ${{ !cancelled() && needs.same.outputs.tested != 'true' }}
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -128,6 +156,8 @@ jobs:
       - run: uv run pytest tests ../engine/tests
 
   mcp:
+    needs: same
+    if: ${{ !cancelled() && needs.same.outputs.tested != 'true' }}
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -139,6 +169,8 @@ jobs:
       - run: uv run pytest
 
   website:
+    needs: same
+    if: ${{ !cancelled() && needs.same.outputs.tested != 'true' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -154,7 +186,8 @@ jobs:
   calculator-browser:
     # The full suite (ADR-0114 amendment 8): on main, and on a pull request into main. A pull request into a plan branch or another
     # pull request runs the quick checks only (lint, engine, api, mcp, website). Moved onto main, it runs everything at its next push.
-    if: github.event_name != 'pull_request' || github.base_ref == 'main'
+    needs: same
+    if: ${{ !cancelled() && needs.same.outputs.tested != 'true' && (github.event_name != 'pull_request' || github.base_ref == 'main') }}
     runs-on: ubuntu-latest
     env:
       NEXT_PUBLIC_ANISOTROPY_API_URL: http://127.0.0.1:8000
@@ -177,7 +210,8 @@ jobs:
   studio-browser:
     # The full suite (ADR-0114 amendment 8): on main, and on a pull request into main. A pull request into a plan branch or another
     # pull request runs the quick checks only (lint, engine, api, mcp, website). Moved onto main, it runs everything at its next push.
-    if: github.event_name != 'pull_request' || github.base_ref == 'main'
+    needs: same
+    if: ${{ !cancelled() && needs.same.outputs.tested != 'true' && (github.event_name != 'pull_request' || github.base_ref == 'main') }}
     # In three parts (ADR-0114 amendment 2): studio.spec.ts's scenarios may run in parallel, so Playwright splits them by test, in order.
     # Each part draws one scene at a time: Chromium draws in software on the runner's CPU, and two scenes side by side starved each other
     # (the plate scenario 52 s alone, past its 120 s limit beside the bending one, run 44816748264). The heavy scenes come first in the
@@ -209,7 +243,8 @@ jobs:
   site-browser:
     # The full suite (ADR-0114 amendment 8): on main, and on a pull request into main. A pull request into a plan branch or another
     # pull request runs the quick checks only (lint, engine, api, mcp, website). Moved onto main, it runs everything at its next push.
-    if: github.event_name != 'pull_request' || github.base_ref == 'main'
+    needs: same
+    if: ${{ !cancelled() && needs.same.outputs.tested != 'true' && (github.event_name != 'pull_request' || github.base_ref == 'main') }}
     # Every browser spec the jobs above do not run (ADR-0114): the public pages, the home page's demo, the shell, the libraries and every
     # page on a phone. playwright.site.config.ts takes any spec no other configuration claims, so a new spec file is never left out.
     runs-on: ubuntu-latest
@@ -240,7 +275,8 @@ jobs:
   other-browsers:
     # The full suite (ADR-0114 amendment 8): on main, and on a pull request into main. A pull request into a plan branch or another
     # pull request runs the quick checks only (lint, engine, api, mcp, website). Moved onto main, it runs everything at its next push.
-    if: github.event_name != 'pull_request' || github.base_ref == 'main'
+    needs: same
+    if: ${{ !cancelled() && needs.same.outputs.tested != 'true' && (github.event_name != 'pull_request' || github.base_ref == 'main') }}
     # The site's and the workspace's browser specs in WebKit, the engine of Safari and of every browser on an iPhone (ADR-0114); the jobs
     # above run them in Chromium. The phone check is an iPhone in WebKit. One job per suite (ADR-0114 amendment 2), so the two suites
     # run side by side, the workspace's in two parts (amendment 10): Playwright cuts them by the number of tests. Firefox runs the same specs once a week on main
@@ -283,7 +319,8 @@ jobs:
   image:
     # The full suite (ADR-0114 amendment 8): on main, and on a pull request into main. A pull request into a plan branch or another
     # pull request runs the quick checks only (lint, engine, api, mcp, website). Moved onto main, it runs everything at its next push.
-    if: github.event_name != 'pull_request' || github.base_ref == 'main'
+    needs: same
+    if: ${{ !cancelled() && needs.same.outputs.tested != 'true' && (github.event_name != 'pull_request' || github.base_ref == 'main') }}
     # The solver image (ADR-0056): built from the Dockerfile, then CalculiX, Gmsh and one public coupon job through the API
     # inside it, all with the network off, so the image proves it needs nothing it does not carry (docker/README.md).
     runs-on: ubuntu-latest
@@ -331,7 +368,8 @@ jobs:
   worker-run:
     # The full suite (ADR-0114 amendment 8): on main, and on a pull request into main. A pull request into a plan branch or another
     # pull request runs the quick checks only (lint, engine, api, mcp, website). Moved onto main, it runs everything at its next push.
-    if: github.event_name != 'pull_request' || github.base_ref == 'main'
+    needs: same
+    if: ${{ !cancelled() && needs.same.outputs.tested != 'true' && (github.event_name != 'pull_request' || github.base_ref == 'main') }}
     # The change as the hosted tier runs it (ADR-0114): the Worker, the site built for /api and both containers from this Dockerfile,
     # under `wrangler dev` with the local queue, PostgreSQL and an S3 stand-in for R2; then the deploy's own check and the studio's live
     # browser run against it. The preview version Deploy uploads for a pull request has no address (Cloudflare gives none to a Worker
@@ -396,7 +434,8 @@ jobs:
   manual:
     # The full suite (ADR-0114 amendment 8): on main, and on a pull request into main. A pull request into a plan branch or another
     # pull request runs the quick checks only (lint, engine, api, mcp, website). Moved onto main, it runs everything at its next push.
-    if: github.event_name != 'pull_request' || github.base_ref == 'main'
+    needs: same
+    if: ${{ !cancelled() && needs.same.outputs.tested != 'true' && (github.event_name != 'pull_request' || github.base_ref == 'main') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -438,3 +477,21 @@ jobs:
           path: |
             docs/problems/build/*/*.pdf
             docs/problems/build/index.md
+
+  # The last job of a pull request into main whose every job above passed: it leaves the hash of the content they tested, which `same`
+  # looks for once it is merged. Three days are enough: later, everything runs again.
+  tested:
+    needs: [lint, engine, fea, api, mcp, website, calculator-browser, studio-browser, site-browser, other-browsers, image, worker-run, manual]
+    if: ${{ !cancelled() && github.event_name == 'pull_request' && github.base_ref == 'main' && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && !contains(needs.*.result, 'skipped') }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: tree
+        run: node scripts/ci-tested-tree.mjs name
+      - run: echo "Every test of Tests run $GITHUB_RUN_ID passed on this content" > tested.txt
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ steps.tree.outputs.name }}
+          path: tested.txt
+          retention-days: 3
+          overwrite: true
