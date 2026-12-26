@@ -374,7 +374,20 @@
        "yielded_by_cure": false,
        "followed_to": 707.2000000002317
       },
-      "needed": null
+      "needed": null,
+      "assumptions": [
+       "The scarf is even, cut along the load, and its bond is one thickness everywhere.",
+       "The patch is the plies removed, put back at the same angles."
+      ],
+      "not_checked": [
+       "the pull across the bond, whose average is given",
+       "plies that part from each other",
+       "each ply's own stress from the cure",
+       "cover plies",
+       "moisture and heat in service, beyond the values stated",
+       "fatigue",
+       "load that goes round a patch in a wide panel"
+      ]
      },
      {
       "value": 20.0,
@@ -404,7 +417,20 @@
        "yielded_by_cure": false,
        "followed_to": 1414.3999999968566
       },
-      "needed": null
+      "needed": null,
+      "assumptions": [
+       "The scarf is even, cut along the load, and its bond is one thickness everywhere.",
+       "The patch is the plies removed, put back at the same angles."
+      ],
+      "not_checked": [
+       "the pull across the bond, whose average is given",
+       "plies that part from each other",
+       "each ply's own stress from the cure",
+       "cover plies",
+       "moisture and heat in service, beyond the values stated",
+       "fatigue",
+       "load that goes round a patch in a wide panel"
+      ]
      },
      {
       "value": 40.0,
@@ -434,7 +460,20 @@
        "yielded_by_cure": false,
        "followed_to": 2546.355061800421
       },
-      "needed": null
+      "needed": null,
+      "assumptions": [
+       "The scarf is even, cut along the load, and its bond is one thickness everywhere.",
+       "The patch is the plies removed, put back at the same angles."
+      ],
+      "not_checked": [
+       "the pull across the bond, whose average is given",
+       "plies that part from each other",
+       "each ply's own stress from the cure",
+       "cover plies",
+       "moisture and heat in service, beyond the values stated",
+       "fatigue",
+       "load that goes round a patch in a wide panel"
+      ]
      }
     ]
    }

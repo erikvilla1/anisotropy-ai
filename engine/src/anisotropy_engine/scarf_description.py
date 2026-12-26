@@ -12,12 +12,14 @@ and the service's, a layup for one modulus, and with it what the old material ex
 The patch is what was removed, put back, until something is said of it. A value said of both sides stays the patch's when the laminate's alone is
 changed later: the table lists such keys under `both`, and a patch that has kept some is marked `as_laminate` (`patch_row` of `scarf.py`). A value
 said of the laminate alone leads the patch with it. A patch given a material or a layup of its own follows nothing, and starts from what was said of both.
+A layup or a thickness said of both is the whole laminate's: a patch that holds one has it listed under `both` still, and `scarf.py` takes from it
+what the cut does when the table is read, so the same facts give one answer whichever is said first.
 """
 
 import copy
 
 from .joint import FORCE_UNITS, JOINT_CRITERIA, MissingValues, _degrees, _layup, _name, _number, _tidy
-from .scarf import (ADHESIVE_KEYS, DIRECTIONS, KEY_WORDS, PLATE_ONLY, PLY_EXPANSION, PLY_TABLE, SCARF_KEYS, SIDE_KEYS, SLOPES, UNSTATED, Scarf, over, patch_row,
+from .scarf import (ADHESIVE_KEYS, DIRECTIONS, KEY_WORDS, PLATE_ONLY, PLY_EXPANSION, PLY_TABLE, SCARF_KEYS, SIDE_KEYS, SLOPES, UNSTATED, WHOLE, Scarf, over, patch_row,
                     scarf_missing, scarf_report)
 from .units import UNIT_SYSTEMS, to_si, units_of
 
@@ -137,8 +139,7 @@ def describe_scarf(data: dict | None, entries: list[dict], whole: bool = False) 
     for (name, key), entry in stated.items():
         given.setdefault(name, {})[key] = _value(entry["path"], entry, units)
     shared = given.pop("both", {})
-    part = bool({"depth", "plies_removed"} & (set(table.get("scarf") or {}) | set(given.get("scarf", {}))))
-    _sides(table, shared, given.pop("laminate", {}), given.pop("patch", {}), part)
+    _sides(table, shared, given.pop("laminate", {}), given.pop("patch", {}))
     _load(table, given.pop("applied", {}), system)
     if given.get("scarf", {}).pop("find", None):
         if set(SLOPES) & set(given["scarf"]):
@@ -169,9 +170,8 @@ def _put(table: dict, name: str, row: dict) -> None:
     held |= row
 
 
-def _sides(table: dict, shared: dict, laminate: dict, patch: dict, part: bool) -> None:
-    """The new values of the laminate and the patch, those said of both first and each side's own over them. `part`: the cut does not go
-    through the whole laminate, so its patch is not the laminate's layup or thickness."""
+def _sides(table: dict, shared: dict, laminate: dict, patch: dict) -> None:
+    """The new values of the laminate and the patch, those said of both first and each side's own over them."""
     for title, row in (("both", shared), ("laminate", laminate), ("patch", patch)):
         if set(PLY_TABLE) & set(row) and set(PLATE_ONLY) & set(row):
             raise ValueError(f"{_TITLES[title].capitalize()} is stated as plies or by one modulus and strength along the load, not both")
@@ -179,9 +179,11 @@ def _sides(table: dict, shared: dict, laminate: dict, patch: dict, part: bool) -
     said = over(held, shared)
     table["laminate"] = now = _with(over(said, laminate), shared, laminate)
     if not kept.get("as_laminate") and set(kept) - UNSTATED:  # a patch of its own, which nothing said of the laminate moves
-        table["patch"] = _with(over(over(kept, shared), patch), shared, patch)
+        _own(table, _with(over(over(kept, shared), patch), shared, patch), {*table.pop("both", []), *shared} - set(patch))
         return
-    both = [key for key in dict.fromkeys([*table.pop("both", []), *shared]) if key in said]
+    of_both = {*table.pop("both", []), *shared} - ({"thickness"} & set(patch))
+    whole = {key for key in WHOLE if key in of_both and key in kept and key not in shared}  # the patch's already, and still what was said of both
+    both = sorted(key for key in of_both - whole if key in said)
     # what is said of both takes off what the patch had kept, and what it stands in place of
     before = over(patch_row({"laminate": held, "patch": kept}), shared)
     kept = {key: value for key, value in kept.items() if key not in shared and key in before and key != "as_laminate"}
@@ -191,18 +193,27 @@ def _sides(table: dict, shared: dict, laminate: dict, patch: dict, part: bool) -
         left |= {key: said[key] for key in ("dataset", "ply_thickness") if key in said}
     both = [key for key in both if key not in left]
     expansion, thickness = left.pop("thermal_expansion", kept.pop("thermal_expansion", None)), left.pop("thickness", None)
+    if thickness is not None:
+        whole.add("thickness")
+    whole |= {"layup"} & set(left)
     kept |= left
     after = _worked(now, kept)
     if expansion is not None and ("thermal_expansion" in shared or all(after.get(key) == before.get(key) for key in ("layup", "library")) and _plied(after) == _plied(before)):
         kept["thermal_expansion"] = expansion  # of a layup or a material that is still the patch's
-    if thickness is not None and not part and not _plied(after):
+    if thickness is not None and not _plied(after):
         kept["thickness"] = thickness
+    if "thickness" in whole and _plied(after):
+        kept.pop("thickness", None)  # plies have the thickness of their layup
     if set(patch) - UNSTATED:  # it is now the patch's own, from what was said of both
-        base = {key: now[key] for key in both if not (part and key in ("layup", "thickness"))}
-        table["patch"] = _with(over(over(base, kept), patch), {} if part else shared, patch)
+        _own(table, _with(over(over({key: now[key] for key in both}, kept), patch), shared, patch), of_both - set(patch))
         return
     kept = over(kept, patch)
-    table |= {"patch": kept | ({"as_laminate": True} if set(kept) - UNSTATED else {}), "both": sorted(both)}
+    table |= {"patch": kept | ({"as_laminate": True} if set(kept) - UNSTATED else {}), "both": sorted({*both, *(whole & set(kept))})}
+
+
+def _own(table: dict, patch: dict, of_both: set) -> None:
+    """A patch of its own, with which of its layup and thickness are what was said of both: the whole laminate's, not the cut's."""
+    table |= {"patch": patch, "both": [key for key in WHOLE if key in of_both and key in patch]}
 
 
 def _with(side: dict, shared: dict, row: dict) -> dict:
@@ -291,21 +302,26 @@ def scarf_words(table: dict, entries: list[dict]) -> list[str]:
 
 
 def compare_scarf(data: dict, path: str, values: list, unit: str | None = None) -> dict:
-    """The same scarf at several values of one input: the length it was worked at, the load it carries, what fails first and the length the load
-    needs, one by one. A value the scarf cannot take is kept with the reason."""
+    """The same scarf at several values of one input: the length it was worked at, the load it carries, what fails first, the length the load
+    needs, and what was assumed and not checked, one by one. A value the scarf cannot take is kept with the reason."""
     if not isinstance(values, list) or not 2 <= len(values) <= COMPARED:
         raise ValueError(f"2 to {COMPARED} values are compared, one input at a time")
     if scarf_path(path) is None or path == "scarf.find" or scarf_path(path)[0] in ("units", "check") or path in ("applied.width", "applied.force", "applied.direction"):
         raise ValueError(f"{path!r} is not an input that can be compared")
+    signs = {value > 0 for value in values if isinstance(value, (int, float)) and value} if path in ("applied.load", "applied.stress") else set()
     rows = []
     for value in values:
+        entries = [{"path": path, "value": value, "unit": unit}]
+        if len(signs) == 2 and isinstance(value, (int, float)) and value:  # a push beside a pull: each is read by its sign
+            entries.append({"path": "applied.direction", "value": "tension" if value > 0 else "compression", "unit": None})
         try:
-            report = scarf_report(Scarf(describe_scarf(data, [{"path": path, "value": value, "unit": unit}])))
+            report = scarf_report(Scarf(describe_scarf(data, entries)))
         except ValueError as refused:
             rows.append({"value": value, "refused": str(refused)})
             continue
         rows.append({"value": value, "direction": report["direction"], "length": report["shape"]["length"], "slope": report["shape"]["slope"], "found": report["shape"]["found"], "strength": report["strength"],
-                     "bond": report["bond"], "needed": report["lengths"].get("whole")})
+                     "bond": report["bond"], "needed": report["lengths"].get("whole"),
+                     "assumptions": report["assumptions"], "not_checked": report["not_checked"]})
     if all("refused" in row for row in rows):
         raise ValueError(rows[0]["refused"])
     return {"path": path, "unit": unit, "rows": rows}

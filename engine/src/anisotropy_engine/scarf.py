@@ -71,6 +71,7 @@ PLATE_ONLY = ("modulus", "tension_strength", "compression_strength")
 STIFFNESS = {"modulus", "layup", "library", *PLY_ELASTIC}  # another of these is another material, whose expansion is its own
 STRENGTHS = {"tension_strength", "compression_strength", *PLY_STRENGTHS}
 UNSTATED = {"name", "thickness", "as_laminate"}  # a patch with no more than these is what was removed
+WHOLE = ("layup", "thickness")  # said of both sides, these are the whole laminate's, and a cut takes what it takes of them
 SLOPES = {"slope": None, "angle": None, "length": "length", "length_per_ply": "length"}
 SCARF_KEYS = {**SLOPES, "depth": "length", "plies_removed": None}
 ADHESIVE_KEYS = {"shear_modulus": "stress", "thickness": "length", "shear_strength": "stress", "plastic_strain": None, "name": None}
@@ -270,16 +271,24 @@ class Scarf:
         self.depth_m = self._depth(geometry, si)
         self.full = math.isclose(self.depth_m, self.laminate.thickness_m, rel_tol=1e-9)
         out = self.laminate.removed(self.depth_m)
-        own = data.get("patch") or {}
-        self.patch_stated = not set(own) <= UNSTATED
+        own = dict(data.get("patch") or {})
+        both = data.get("both") or []
+        if not isinstance(both, list) or not all(isinstance(key, str) for key in both):
+            raise ValueError(f"What is said of both sides is a list of the keys, got {both!r}")
+        if not self.full and "thickness" in both:
+            own.pop("thickness", None)
+        self.patch_stated, self.patch_of_both = not set(own) <= UNSTATED, False
         follows = own.get("as_laminate", False)
         if not isinstance(follows, bool):
             raise ValueError(f"The patch's as_laminate is true or false, got {follows!r}")
         self.patch_own = [key for key in own if key not in ("name", "as_laminate")] if follows and self.patch_stated else []
         if self.patch_own:
-            self.patch = self._as_laminate(_Side(patch_row(data), "patch", system, self.depth_m), "thickness" in own)
+            self.patch = self._as_laminate(_Side(patch_row(data | {"patch": own}), "patch", system, self.depth_m), "thickness" in own)
         elif self.patch_stated:
             self.patch = _Side(own, "patch", system, self.depth_m)
+            if "layup" in both and self.patch.plied:
+                self.patch_of_both = not self.full
+                self.patch = self._as_laminate(self.patch, False)
         else:
             self.patch = copy.copy(out)
             self.patch.name = _name(own.get("name"), "The patch")
@@ -359,7 +368,7 @@ class Scarf:
         return min(depth, laminate.thickness_m)
 
     def _as_laminate(self, side: _Side, thick: bool) -> _Side:
-        """A patch that is what was removed but for values of its own: of its plies, as many as the cut takes, or all in a cut right through."""
+        """A patch whose layup is the whole laminate's, or was said of both: of its plies, as many as the cut takes, or all in a cut right through."""
         if not side.plied:
             return side
         if thick:
@@ -652,6 +661,8 @@ def _assumptions(scarf: Scarf) -> list[str]:
         out.append("The patch is " + ("the plies removed, put back at the same angles." if scarf.laminate.plied else "of the laminate's own material."))
     elif scarf.patch_own:
         out.append(f"The patch is what was removed, but for what was said of it: its {', '.join(KEY_WORDS.get(key, key.replace('_', ' ')) for key in scarf.patch_own)}.")
+    if scarf.patch_of_both:
+        out.append(f"The patch's layup is the one said of both sides: the top {len(scarf.patch.angles)} of its plies go in the cut.")
     if not math.isclose(scarf.patch.thickness_m, scarf.depth_m, rel_tol=1e-6):
         length, unit = scarf.system["length"]
         out.append(f"The patch is {scarf.patch.thickness_m / length:.4g} {unit} thick in a cut {scarf.depth_m / length:.4g} {unit} deep, so it is not flush.")
@@ -659,7 +670,7 @@ def _assumptions(scarf: Scarf) -> list[str]:
         out.append("The load stays in line: a part-depth patch does not bend the laminate under it.")
     if scarf.change_k and scarf.shrinks_alike:
         out.append("The patch shrinks as the laminate does, so the temperature change puts no stress in the bond.")
-    if scarf.mismatch or not scarf.same:  # two sides alike share the load evenly at any length
+    if scarf.mismatch or not scarf.same or not scarf.full:  # two sides alike share the load evenly at any length, where the cut goes right through
         past = scarf.lengths["adherend"]
         out.append("A longer scarf is not always a stronger one here: "
                    + ("" if past is None else f"from {past / scarf.depth_m:.3g} to 1 on, the laminate or the patch reaches its strength before the bond fails, and ")
