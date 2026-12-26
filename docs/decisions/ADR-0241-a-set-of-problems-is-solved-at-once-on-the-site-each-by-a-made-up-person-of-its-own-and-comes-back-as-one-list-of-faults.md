@@ -57,9 +57,11 @@ twenty finished, 18 right, one wrong and one with no value to compare. Nine of t
 solver was 3 seconds. The set took 7.4 minutes, its slowest problem 7.4 minutes: two whole repairs that shared four processors with everything else.
 
 The first try of the set showed six faults in the set itself, such as a coupon too short for its strain gauge and a button that a patch bonded on top
-does not offer. The one wrong answer is the site's: "Follow the bond" is worked on the main server and not by a solver, takes 20 to 30 seconds
-alone, and with twenty people on the site ran out of its time and answered with the load it had reached. Asked again alone, as a rerun of the
-misses, it was right.
+does not offer. The one wrong answer
+was "Follow the bond", which is worked on the main server and not by a solver: it ran out of its 75 seconds and answered with the load it had
+reached. The machine was shared by the main server, nine solves and twenty browsers, so this says where the site gives way first and not
+that twenty people reach it: on two processors, the main server's size, one such run takes 13 seconds and four at once take 44, so the
+limit is met at about seven at once. Asked again alone, as a rerun of the misses, it was right.
 
 ## Consequences
 
