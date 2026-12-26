@@ -92,6 +92,29 @@ def _divided(stretch: Stretch, flexibility: float) -> np.ndarray:
     return np.array(left + middle + right[::-1])
 
 
+def _chain(diagonal: np.ndarray, beside: np.ndarray, right: np.ndarray) -> np.ndarray:
+    """A row of 2 by 2 blocks solved: `diagonal` (n, 2, 2), `beside` (n - 1, 2, 2) the block of each row with the next one's unknowns, the
+    whole symmetric, and `right` (n, 2, m). Every second row is worked out of its neighbours until one is left (cyclic reduction)."""
+    n = len(diagonal)
+    if n == 1:
+        return np.linalg.solve(diagonal, right)
+    odd = np.linalg.inv(diagonal[1::2])
+    before, after = beside[0::2], beside[1::2]  # each odd row's block under the row before it, and with the row after it
+    turned = before.swapaxes(1, 2)
+    kept, rest = diagonal[0::2].copy(), right[0::2].copy()
+    kept[: len(odd)] -= before @ odd @ turned
+    rest[: len(odd)] -= before @ odd @ right[1::2]
+    held = odd[: len(after)]
+    kept[1 : len(after) + 1] -= after.swapaxes(1, 2) @ held @ after
+    rest[1 : len(after) + 1] -= after.swapaxes(1, 2) @ held @ right[1::2][: len(after)]
+    found = np.empty_like(right)
+    found[0::2] = _chain(kept, -before[: len(after)] @ held @ after, rest)
+    left = right[1::2] - turned @ found[0::2][: len(odd)]
+    left[: len(after)] -= after @ found[2::2]
+    found[1::2] = odd @ left
+    return found
+
+
 @dataclass(frozen=True)
 class State:
     """The lap under a load (N/m, signed): the nodes' x (m) and the adhesive's shear strain there; and at points between them, x, the
@@ -145,17 +168,16 @@ class TaperLap:
         self._w = _WEIGHTS[None, :] * half[:, None]
         n = len(self.x)
         self._n = n
+        self._dofs = (2 * self._nodes[:, :, None] + np.arange(2)).reshape(count, 6)  # an element's unknowns: outer then inner at its three nodes
         # The unknowns in the order outer then inner at each node, less those held: the outer adherend's end, and with symmetry the inner's.
         held = [2 * n - 2] + ([2 * n - 1] if continues else [])
         self._free = np.setdiff1d(np.arange(2 * n), held)
         self._pull = np.zeros(2 * n)
         self._pull[1] = -1.0
-        stretch = np.zeros((2 * n, 2 * n))
+        stretch = np.zeros((count, 6, 6))  # each element's part of the adherends' stiffness
         warm = np.zeros(2 * n)
         for side, stiff in ((0, self._ko), (1, self._ki)):
-            block = np.einsum("eg,egi,egj->eij", stiff * self._w, self._b, self._b)
-            rows = 2 * self._nodes + side
-            np.add.at(stretch, (rows[:, :, None], rows[:, None, :]), block)
+            stretch[:, side::2, side::2] = np.einsum("eg,egi,egj->eij", stiff * self._w, self._b, self._b)
         np.add.at(warm, 2 * self._nodes + 1, np.einsum("eg,egi->ei", self._ki * self._m * self._w, self._b))
         self._stretch, self._warm = stretch, warm
 
@@ -172,9 +194,10 @@ class TaperLap:
         return stress, slope
 
     def _system(self, u: np.ndarray, elastic: bool) -> tuple[np.ndarray, np.ndarray]:
-        """The forces out of balance with no load applied, and their slope with the displacements."""
+        """The forces out of balance with no load applied, and each element's part of their slope with the displacements."""
         stress, slope = self._bond(u[::2] - u[1::2], elastic)
-        out = self._stretch @ u - self._warm
+        out = -self._warm
+        np.add.at(out, self._dofs, np.einsum("eij,ej->ei", self._stretch, u[self._dofs]))
         part = np.einsum("eg,gi->ei", stress * self._w, _SHAPE)
         np.add.at(out, 2 * self._nodes, part)
         np.add.at(out, 2 * self._nodes + 1, -part)
@@ -182,16 +205,43 @@ class TaperLap:
         tangent = self._stretch.copy()
         for a, row in ((1, 0), (-1, 1)):
             for b, column in ((1, 0), (-1, 1)):
-                np.add.at(tangent, ((2 * self._nodes + row)[:, :, None], (2 * self._nodes + column)[:, None, :]), a * b * block)
+                tangent[:, row::2, column::2] += a * b * block
         return out, tangent
+
+    def _solved(self, tangent: np.ndarray, right: np.ndarray, free: np.ndarray) -> np.ndarray:
+        """The displacements (2n, m) that take the forces `right` (2n, m), those not in `free` held at zero: each element's middle node is
+        worked out first, which leaves the elements' ends in a row, each beside the next."""
+        ends, middle, count = [0, 1, 4, 5], [2, 3], len(tangent)
+        cross, inner = tangent[:, ends][:, :, middle], np.linalg.inv(tangent[:, middle][:, :, middle])
+        force = right.reshape(self._n, 2, -1)
+        left = tangent[:, ends][:, :, ends] - cross @ inner @ cross.swapaxes(1, 2)
+        passed = cross @ inner @ force[1::2]
+        diagonal, sums = np.zeros((count + 1, 2, 2)), force[0::2].copy()
+        diagonal[:-1] += left[:, :2, :2]
+        diagonal[1:] += left[:, 2:, 2:]
+        sums[:-1] -= passed[:, :2]
+        sums[1:] -= passed[:, 2:]
+        beside = left[:, :2, 2:].copy()
+        for dof in np.setdiff1d(np.arange(2 * self._n), free):  # held ones lie at the elements' ends
+            node, side = dof // 4, dof % 2
+            diagonal[node, side, :] = diagonal[node, :, side] = 0.0
+            diagonal[node, side, side] = 1.0
+            sums[node, side] = 0.0
+            if node < count:
+                beside[node, side, :] = 0.0
+            if node:
+                beside[node - 1, :, side] = 0.0
+        found = np.empty_like(force)
+        found[0::2] = _chain(diagonal, beside, sums)
+        around = np.concatenate([found[0:-1:2], found[2::2]], axis=1)
+        found[1::2] = inner @ (force[1::2] - cross.swapaxes(1, 2) @ around)
+        return found.reshape(right.shape)
 
     @cached_property
     def _elastic(self) -> tuple[np.ndarray, np.ndarray]:
         """The displacements of the temperature change alone and of a unit load alone, the adhesive elastic."""
         _, tangent = self._system(np.zeros(2 * self._n), True)
-        inside = tangent[np.ix_(self._free, self._free)]
-        found = np.zeros((2 * self._n, 2))
-        found[self._free] = np.linalg.solve(inside, np.stack([self._warm, self._pull], axis=1)[self._free])
+        found = self._solved(tangent, np.stack([self._warm, self._pull], axis=1), self._free)
         return found[:, 0], found[:, 1]
 
     def _strain(self, u: np.ndarray) -> np.ndarray:
@@ -230,7 +280,8 @@ class TaperLap:
         eta, g, top = self.adhesive.thickness_m, self.adhesive.shear_modulus_pa, self.adhesive.strength
         turn = top * eta / g
         held = np.where(inside <= turn, g / eta * inside**2 / 2, top * (inside - turn / 2))
-        return float(u @ self._stretch @ u / 2 - self._warm @ u + np.sum(held * self._w))
+        own = u[self._dofs]
+        return float(np.einsum("ei,eij,ej->", own, self._stretch, own) / 2 - self._warm @ u + np.sum(held * self._w))
 
     def _settled(self, u: np.ndarray, free: np.ndarray) -> np.ndarray:
         """The displacements that balance the lap, the ones not in `free` held as they come. The energy is convex, so Newton's steps, each cut
@@ -238,20 +289,18 @@ class TaperLap:
         u, energy = u.copy(), None
         for _ in range(200):
             out, tangent = self._system(u, False)
-            out = out[free]
+            balance = np.zeros_like(out)
+            balance[free] = out[free]
             if energy is None:
                 energy = self._energy(u)
-            inside = tangent[np.ix_(free, free)]
-            inside[np.diag_indices_from(inside)] *= 1 + 1e-13
-            move = np.linalg.solve(inside, out)
-            gain = float(move @ out)  # twice what a whole step would lower the energy by
+            tangent[:, range(6), range(6)] *= 1 + 1e-13
+            move = self._solved(tangent, balance[:, None], free)[:, 0]
+            gain = float(move @ balance)  # twice what a whole step would lower the energy by
             if gain <= 1e-13 * abs(energy) or np.max(np.abs(move)) <= 1e-11 * np.max(np.abs(u)):  # what is left is under the energy's rounding
-                u[free] -= move
-                return u
+                return u - move
             part = 1.0
             while True:
-                tried = u.copy()
-                tried[free] -= part * move
+                tried = u - part * move
                 lower = self._energy(tried)
                 if lower <= energy - 1e-4 * part * gain or part < 1e-6:
                     break

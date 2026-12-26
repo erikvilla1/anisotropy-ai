@@ -111,3 +111,12 @@ def test_the_forces_balance_at_every_place():
     share = state.at / LENGTH
     whole = state.outer_strain * 110e9 * THICKNESS * share + state.inner_strain * 60e9 * THICKNESS * (1 - share)
     assert whole == pytest.approx(np.full_like(whole, state.load_n_per_m), rel=5e-3)
+
+
+def test_a_scarf_cut_into_a_stretch_for_each_of_fifty_plies_is_the_same_scarf():
+    outer, inner, count = 110e9 * THICKNESS, 60e9 * THICKNESS, 50
+    parts = [Stretch(LENGTH / count, (outer * k / count, outer * (k + 1) / count), (inner * (1 - k / count), inner * (1 - (k + 1) / count)), 5e-4)
+             for k in range(count)]
+    many, one = TaperLap(parts, GLUE), TaperLap(scarf(LENGTH, outer, inner, 5e-4), GLUE)
+    assert many.elastic_limit() == pytest.approx(one.elastic_limit(), rel=1e-3)
+    assert many.failure().load_n_per_m == pytest.approx(one.failure().load_n_per_m, rel=1e-4)
