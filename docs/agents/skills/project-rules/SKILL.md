@@ -36,7 +36,7 @@ Before any change in this repository, and whenever you must decide where content
 | Course problem statements or solutions, textbook pages, PDFs, unapproved lab data, secrets | `.local/` only. Never committed, never under `public/` | AGENTS.md |
 | A course answer-key case or a homework reading; a coupon model built to the team's test design, or a number compared with the team's results | `.local/` only, never committed. Homework cases go to `.local/homework/<set>/ours/`, coupon models to `.local/fea/<coupon>/`. What is still committed leaves in chunks C4 and C5, the last a history rewrite; until then add none. The X840-Z60 material record stays | ADR-0042 |
 | A choice between alternatives (library, algorithm, format, architecture, units) | A decision record in `docs/decisions/` from `_template.md`, or an amendment to an existing one (the `decision-records` skill) | AGENTS.md |
-| Every change | One line in `CHANGELOG.md` under Unreleased | AGENTS.md |
+| Every change | One line in a file of its own under `changes/` (never in `CHANGELOG.md` by hand) | AGENTS.md |
 | A new or changed agent skill | `docs/agents/skills/<name>/SKILL.md`, through a pull request | ADR-0023 |
 | A new or changed subagent | `docs/agents/subagents/<name>.md`, through a pull request | ADR-0047 |
 | A new or changed development role (a session's job, what it reads first, its rules, how its work leaves) | `docs/agents/subagents/<role>.md`, with its row in `docs/agents/README.md`, through a pull request | ADR-0047 amendment 2 |

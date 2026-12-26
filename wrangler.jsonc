@@ -80,6 +80,9 @@
             // on the model in a calendar month, UTC; past it they are answered with no model, and no person's use is touched (ADR-0138
             // amendments 6 and 7)
             "ANISOTROPY_CHECKS_MODEL_USD_PER_MONTH": "5",
+            // the sets of problems we solve at once on the site (scripts/batch, ADR-0241), all of them together a day, UTC; their
+            // calls go with the testing key, and past this they are answered with no model
+            "ANISOTROPY_BATCH_MODEL_USD_PER_DAY": "4",
             // a sentence of several kinds of work is listed as stages of agents (ADR-0191 amendment 9: on, by the founder's word); "off"
             // or no line puts every page back on one plan per sentence
             "ANISOTROPY_ORCHESTRATOR": "on",

@@ -65,6 +65,8 @@ export type ProgressiveWords = {
   settled: boolean;
   /** said where the largest force or load has not settled: what the answer's own check says of it */
   unsettled: string | null;
+  /** said where walls are pushed and their buckling was not checked: the largest load can be far above what the part carries */
+  unbuckled: string | null;
   curve: { move_mm: number; force_n: number }[];
   stages: PullStage[];
   /** Where that first failure has spread over half of a ply, with its force and move, where it began at one point before. */
@@ -83,6 +85,11 @@ export type ProgressiveWords = {
 
 /** The check's name in the part-result (`part_damage.ultimate_check`). */
 export const ULTIMATE_CHECK = "ultimate load";
+/** The words where the loads or moves push walls whose buckling the solve did not check (`part_pressed`, ADR-0202 amendment 5). */
+const unbuckledWords = (result: Followed): string | null => {
+  const check = result.checks.find((c) => c.name === "buckling" && c.run === false);
+  return check ? `${capital(check.says)}.` : null;
+};
 
 // a part's matrix energies are a crack's opening and sliding; a file states them for Hashin's tension and compression (ADR-0105 amendment 2)
 const ENERGY_KEYS: [string, string][] = [["fibre_tension_kj_m2", "fibre tension"], ["fibre_compression_kj_m2", "fibre compression"],
@@ -130,7 +137,7 @@ export function progressiveWords(result: Followed, units: ShownIn = null): Progr
   const settled = found.ultimate_settled === true;
   const unsettled = settled ? null : check ? `${capital(check.says)}.` : "The largest load has not settled on this mesh.";
   const pulled: PartPulled | undefined = found.raised === "moves" ? found.moved?.[0] : undefined;
-  const base = { settled, unsettled, plies: pliesOf(found, units), order: orderOf(found), says: found.says, law: found.law,
+  const base = { settled, unsettled, unbuckled: unbuckledWords(result), plies: pliesOf(found, units), order: orderOf(found), says: found.says, law: found.law,
     note: PROGRESSIVE_NOTES[found.law] ?? PROGRESSIVE_NOTES["ply discount"], energies: energiesWords(found) };
   if (!pulled) {
     const f = found.first_failure_factor, u = found.ultimate_factor;
@@ -184,11 +191,12 @@ export function pullState(pull: (Followed & { shown_in: ShownIn }) | null): { st
  * largest has settled. Under loads raised it holds where the part carries the loads stated and more, settled. */
 export function progressiveVerdict(p: ProgressiveWords, factor: number | null): CardVerdict {
   const first = p.first ? ` First ply failure at ${p.first}.` : "";
-  const open = p.settled ? "" : p.meshes.length ? ` Not settled on ${p.meshes.length} meshes.` : " Not settled on this mesh.";
+  const open = (p.settled ? "" : p.meshes.length ? ` Not settled on ${p.meshes.length} meshes.` : " Not settled on this mesh.")
+    + (p.unbuckled ? " It is pushed, and whether it buckles first was not checked." : "");
   if (p.pulled) {
     return { lead: p.settled ? "Followed to failure." : "Not settled yet.", text: `Largest force on ${p.support} `, value: p.value, after: ` ${p.beside}.${first}${open}`, tone: "none" };
   }
-  const tone = factor === null || !p.settled ? "none" : factor >= 1 ? "holds" : "past";
+  const tone = factor === null || !p.settled || p.unbuckled ? "none" : factor >= 1 ? "holds" : "past";
   return { lead: factor !== null && factor < 1 ? "Fails." : p.settled ? "Followed to failure." : "Not settled yet.", text: "The part carries at most ", value: p.value,
     after: ` ${p.beside}.${first}${open}`, tone: factor !== null && factor < 1 ? "past" : tone };
 }
@@ -239,7 +247,8 @@ export function progressiveAnswer(p: ProgressiveWords, question: string, short =
   const order = p.order ? `Order of failure: ${p.order}` : null;
   const curve = p.pulled ? `The curve of ${p.support}'s force against its move, its stages and each ply's failures are in the details.` : null;
   const stages = p.stages.map((s) => `${s.what}: ${s.force} at a move of ${s.move}${s.when && !s.peak ? `, ${s.when}` : ""}.`);
-  const rest = (...lead: (string | null)[]) => [...lead.flatMap((l) => (l ? [`${l}.`] : [])), ...(p.unsettled ? [p.unsettled] : []), ...(curve ? [curve] : [])];
+  // a pushed part's buckling not checked is said first: it can put the largest load far too high (ADR-0202 amendment 5)
+  const rest = (...lead: (string | null)[]) => [...(p.unbuckled ? [p.unbuckled] : []), ...lead.flatMap((l) => (l ? [`${l}.`] : [])), ...(p.unsettled ? [p.unsettled] : []), ...(curve ? [curve] : [])];
   if (stiffness && (ASKS_PULL_STIFFNESS.test(q) || HOW_STIFF.test(q)) && !ASKS_BENDING.test(q)) return { heading: stiffness, more: rest(largest, first, spread), note: p.note };
   if (order && ASKS_ORDER.test(q)) return { heading: order, more: [...stages, ...rest(largest)], note: p.note };
   if (p.first && (ASKS_FIRST.test(q) || ASKS_FIRST_PLAINLY.test(q)) && !/\b(?:ultimate|peak|largest|maximum)\b/.test(q)) {

@@ -90,6 +90,7 @@ from .facet_shell import (
 from .fields import THICK_FROM
 from .free_edges import DEPTH, carried_weights, sides_of
 from .part_mesh_quality import mesh_quality
+from .part_pressed import said_beside, said_of_cases
 from .stopwatch import timed
 from .mesh import KernelError, _shear_of, _shear_profile, ply_shear_moduli, shear_stiffness_of_plies
 from .part_rigid import SWINGS_SAYS, turned_by_forces, turns_key, turns_to_check
@@ -740,6 +741,7 @@ def read_kept(model: PartModel, stated: Setup, part_map: dict, ours: OurShell, l
     nodal = np.zeros(model.mesh.nodes.shape)
     nodal[: ours.corners] = loads.nodal
     share, wall_shares = shear_shares(model, solution)
+    said_beside(answer, model, stated, points)  # a pushed wall whose buckling this answer does not check (ADR-0202 amendment 5)
     couples = None
     if loads.moments:  # an edge moment's couples, for the input files (ADR-0193 amendment 3)
         couples = np.zeros(model.mesh.nodes.shape)
@@ -779,16 +781,18 @@ def solve_model_cases(model: PartModel, stated: Setup, part_map: dict, stage: Ca
         raise solve_refusal(exc) from exc
     seconds = (time.perf_counter() - solving) / len(cases)
     stage("read")
-    rows, best = [], None
+    rows, answers, best = [], [], None
     for case, own, factors in cases:
         weights = [factors.get(load.id, 0.0) for load in used] + ([1.0] if moved else [])
         solution = combined_solution(solutions, weights)
         loads = our_loads(model, own, ours)
         solved = read_kept(model, own, part_map, ours, loads, owned, solution, probes, seconds, began)
         rows.append(load_case_row(case, solved.answer))
+        answers.append(solved.answer)
         if governing(rows) == len(rows) - 1:
             best = solved
     assert best is not None
+    said_of_cases(best.answer, answers)
     best.answer["governing_case"] = rows[governing(rows)]["id"]
     best.answer["load_cases"] = rows
     return best

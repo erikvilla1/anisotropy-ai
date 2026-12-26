@@ -42,11 +42,14 @@ test("typed numbers: a comma for the decimal point, the minus sign, lists in eit
   assert.equal(readNumbers(" "), null);
 });
 
+const CORE = "The core of the skins is not checked in shear: its strength there is not known from this answer, so check it separately.";
+
 test("the answer is worded from the engine's report: passes or how many fail, the lowest margin and where", () => {
   const report = ANSWER.report as WingReport;
   const words = answerWords(report);
   assert.equal(words.verdict, "Passes the 34 cases run");
-  assert.equal(words.detail, "Lowest margin +0.061 on B-basis strengths: skin strength, upper skin, at the root, 0° ply, longitudinal compression, 0.152 m from the leading edge, case 6 (Positive high angle of attack).");
+  assert.equal(words.detail, "Lowest margin +0.061 on B-basis strengths: skin strength, upper skin, at the root, 0° ply, longitudinal compression, 0.152 m from the leading edge, case 6 (Positive high angle of attack). The core of the skins is not checked in shear: its strength there is not known from this answer, so check it separately.");
+  assert.match(answerWords({ ...report, not_checked: [] }).detail, /\(Positive high angle of attack\)\.$/, "a wing of plies alone has nothing left out");
   const first = report.cases[0];
   const failing: WingReport = { ...report, passes: false, cases: [{ ...first, checks: { ...first.checks, "web buckling": { ...first.checks["web buckling"], margin_ultimate: -0.25 } } }, ...report.cases.slice(1)] };
   assert.equal(answerWords(failing).verdict, "Fails 1 of the 34 cases run");
@@ -56,7 +59,9 @@ test("the answer is worded from the engine's report: passes or how many fail, th
 });
 
 test("the project card's verdict: holds or fails, the lowest margin and where, from the report alone (results plan, slice 2)", () => {
-  const report = ANSWER.report as WingReport;
+  const cored = ANSWER.report as WingReport, report: WingReport = { ...cored, not_checked: [] };
+  assert.equal(wingVerdict(cored).after, `, upper skin at the root. ${CORE}`, "a cored wing's verdict says its core is not checked");
+  assert.deepEqual([wingVerdict(cored).lead, wingVerdict(cored).tone], ["Holds where checked.", "none"], "and does not say that the whole wing holds");
   const line = (v: ReturnType<typeof wingVerdict>) => `${v.lead} ${v.text}${v.value ?? ""}${v.after}`;
   assert.deepEqual(wingVerdict(report), { lead: "Holds.", text: "Lowest margin ", value: "+0.061", after: ", upper skin at the root.", tone: "holds" });
   assert.equal(line(wingVerdict(report)), "Holds. Lowest margin +0.061, upper skin at the root.");
@@ -142,6 +147,7 @@ test("the finite element check is worded from its report: both lowest margins, w
   assert.equal(words.headline, "Away from the clamped root (from 0.046 m out): lowest margin +0.106 by the finite element model, +0.114 by the hand calculation, on B-basis strengths.");
   assert.equal(words.where, "The model's: skin strength, upper skin, 0.0611 m from the root, 0.139 m from the leading edge, 0° ply, longitudinal compression, "
     + "case 6 (Positive high angle of attack). Both are read from 0.046 m out, one web height from the root.");
+  assert.deepEqual(words.left, [CORE]);
   assert.match(words.root, /At the root itself the model's lowest is −0\.221 \(skin strength, lower skin, case 7\)\.$/);
   assert.equal(handAndModel({ hand: 0.15379, fe: null }, marginText), "+0.154\u00a0· –");
 });

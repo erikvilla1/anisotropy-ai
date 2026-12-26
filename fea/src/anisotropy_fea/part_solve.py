@@ -159,6 +159,7 @@ from .part_map import _area_and_centre
 from .mesh import _shear_of, _shear_profile
 from .part_setup import FREEDOMS, HOLDS, SIMPLY_FREE, TSAI_WU_NEEDS, Adhesive, PartSetupRefused, check_part_setup, held_freedoms, read_fracture_energies, read_law
 from .part_mesh_quality import mesh_quality
+from .part_pressed import said_beside, said_of_cases
 from .part_rigid import held_check, held_whole, set_moves, turns_to_check
 from .stopwatch import timed
 from .plate_step import HEADER, NOT_READ, PlateStepRefused, _plain, _refuse_numbers
@@ -728,6 +729,7 @@ def solve(step_path: Path | str, part_map: dict, setup: dict, element_size_mm: f
             shutil.rmtree(folder, ignore_errors=True)
     answer["solver"] = {"name": "CalculiX", "version": run.version, "seconds": round(run.elapsed_s, 3)}
     answer["seconds"] = round(time.perf_counter() - began, 3)
+    said_beside(answer, model, stated, points)  # a pushed wall whose buckling this answer does not check (ADR-0202 amendment 5)
     return Solved(model, stated, forces, displacements, points, answer)
 
 
@@ -740,17 +742,19 @@ def _each_case(step_path, part_map: dict, model: PartModel, load_cases: list, st
     if len(load_cases) > EACH_CASE_MOST:
         raise PartSolveRefused(f"The setup states {len(load_cases)} load cases, and where each is its own solve (CalculiX, or walls as solid "
                                f"plies) at most {EACH_CASE_MOST} are solved in one job: our shell sums more from one solve per load")
-    rows, best = [], None
+    rows, answers, best = [], [], None
     for k, (case, own, _) in enumerate(load_cases):
         told = (lambda name: stage(name) if name in ("solve", "read") else None) if k == 0 else None
         solved = solve(step_path, part_map, own, model=model, on_stage=told, **solving)
         rows.append(load_case_row(case, solved.answer))
+        answers.append(solved.answer)
         if rows[-1]["solver"] != rows[0]["solver"]:
             raise PartSolveRefused(f"Load case {case['id']} was answered by {rows[-1]['solver']} and {rows[0]['id']} by "
                                    f"{rows[0]['solver']}: the cases are set side by side only from one solver")
         if governing(rows) == k:
             best = solved
     assert best is not None
+    said_of_cases(best.answer, answers)
     best.answer["governing_case"] = rows[governing(rows)]["id"]
     best.answer["load_cases"] = rows
     return best

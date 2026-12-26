@@ -170,6 +170,8 @@ def test_the_engine_refuses_a_bad_description_and_one_that_lacks_what_the_run_ne
     assert lacking.status_code == 422
     assert lacking.json()["detail"].startswith("To carry the repair until its plies and its bond cannot hold the load it needs: ")
     assert "fracture energies" in lacking.json()["detail"]
+    pushed = client.post(RUNS, json={"repair": example() | {"applied": {"load": -100}}})  # a push is never given the pull's load (am. 11)
+    assert pushed.status_code == 422 and "a pull, since this run follows a pull alone" in pushed.json()["detail"]
     assert jobs.jobs == {}, "nothing started"
 
 

@@ -28,6 +28,7 @@ from sqlalchemy.engine import make_url
 from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column
 
+from .access import BATCH_DOMAIN
 from .model_costs import FEATURES, SOURCES, ModelCall
 
 # Who triggered a run. Adding one is a migration, so a new consumer is a reviewed change.
@@ -764,6 +765,15 @@ def checks_model_spent(engine: Engine, since: dt.datetime, unpriced: Decimal) ->
     (`source` "check"), made in no request to the site, are not the site's."""
     statement = (select(func.coalesce(func.sum(func.coalesce(ModelCallRow.cost_usd, unpriced)), 0))
                  .where(ModelCallRow.called_at >= since, ModelCallRow.user_email.is_(None), ModelCallRow.source == "live"))
+    with Session(engine) as session:
+        return Decimal(session.scalar(statement) or 0)
+
+
+def batch_model_spent(engine: Engine, since: dt.datetime, unpriced: Decimal) -> Decimal:
+    """What the calls to the model for the made-up people of the sets of problems solved at once cost at or after `since`, in US dollars
+    (ADR-0241), as `checks_model_spent` adds up our checks'."""
+    statement = (select(func.coalesce(func.sum(func.coalesce(ModelCallRow.cost_usd, unpriced)), 0))
+                 .where(ModelCallRow.called_at >= since, ModelCallRow.user_email.endswith(BATCH_DOMAIN), ModelCallRow.source == "live"))
     with Session(engine) as session:
         return Decimal(session.scalar(statement) or 0)
 
