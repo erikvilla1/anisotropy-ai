@@ -1059,6 +1059,8 @@ def _breaks(joint: Joint, adhesive: Adhesive, yields: bool, limit: float | None,
             out["missing"].append(side)
             continue
         rows[side] = {"checked": True, **({"strength": strength.of(sign) / stress} if limits is None else {"criterion": joint.criterion}), "whole": None if (whole := whole_load(joint.steps, own, strength, sign)) is None else whole / force}
+        if whole:  # what the bond holds, as a part of what this adherend holds by itself (amendment 43)
+            rows[side]["bond_holds"] = {key: value / whole for key, value in (("limit", limit), ("failure", failure)) if value is not None}
         if (each := break_load(joint.steps, adhesive, own, strength, sign, yields)) is None:
             # the load it would break at were the bond to hold that far and stay elastic, to set beside the adhesive's own (ADR-0238)
             held = break_load(joint.steps, adhesive, own, strength, sign, False)

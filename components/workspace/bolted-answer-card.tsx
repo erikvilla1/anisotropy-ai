@@ -4,7 +4,7 @@
  * failing, and the values, every row, the design rules and the assumptions folded under them. Drawn from what was kept with the answer. */
 
 import type { ReactNode } from "react";
-import { boltedAnswers, boltedCompareView, boltedDesignView, boltedGraph, boltedMethod, boltedValues, matrixTables, rowsTable, ruleRows, RULES_HEAD, type BoltedAsks, type BoltedCompared, type BoltedReport, type BoltedWorked, type BoltedWorkedOut } from "@/lib/bolted";
+import { boltedAnswers, boltedCompareView, boltedDesignView, boltedSizeView, boltedGraph, boltedMethod, boltedValues, matrixTables, rowsTable, ruleRows, RULES_HEAD, type BoltedAsks, type BoltedCompared, type BoltedReport, type BoltedWorked, type BoltedWorkedOut } from "@/lib/bolted";
 import { workedOut } from "@/lib/joint-card";
 import { unitText } from "@/lib/repair";
 import { AnswerCard } from "./answer-card";
@@ -47,8 +47,13 @@ export function BoltedAnswerCard({ worked, asked, questions, read = [], old, act
 }
 
 /** What a plan's step worked beside the answer: what would help, a layout chosen, or several values of one input. */
-export function BoltedExtraCard({ out, worked, old }: { out: BoltedWorkedOut; worked: BoltedWorked; old?: ReactNode }) {
+export function BoltedExtraCard({ out, worked, old, read = [] }: { out: BoltedWorkedOut; worked: BoltedWorked; old?: ReactNode; read?: string[] }) {
   if (out.kind === "improve") return <ImproveCard found={out} method={boltedMethod(worked.report)} old={old} folds={[valuesFold(worked, [])]} />;
+  if (out.kind === "size") {
+    const view = boltedSizeView(out, worked.report);
+    return view ? <CompareCard testId="bolted-size" view={{ ...view, rest: [...view.rest, ...workedOut(read)] }} old={old} folds={[valuesFold(worked, [])]} />
+      : <div className="ac-gap" data-testid="bolted-gap"><p><strong>That size could not be worked out</strong></p>{out.refused ? <p>{out.refused}</p> : null}</div>;
+  }
   if (out.kind === "design") return <CompareCard testId="bolted-design" view={boltedDesignView(out, worked.report)} old={old} />;
   return <BoltedCompareCard compared={out} worked={worked} old={old} />;
 }

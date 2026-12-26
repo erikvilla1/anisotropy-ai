@@ -54,7 +54,9 @@ value and unit as null and under derived name the relation and its inputs, each 
 that write one number, copied character for character, in the relation's order. ratio: the ratio's words,
 which name its two sizes ('L/t = 40', 'span-to-depth ratio of 16'), then one of those two sizes; share: a
 total, then the count it is shared by ('2 mm thick', '16 plies'); percent: the percentage, then the value it
-is of. The software works the value out and shows the working for approval. A value derived earlier in the
+is of; working: any other sum, as its one input = and the sum with + - * / ^, brackets, pi, sqrt or
+plies([0/90]s) for a layup's count, every number the sentence's with the unit it writes beside it and only 1, 2 and 4 free. A
+force given as a mean stress is such a value: that stress times the width and the thickness. The software works the value out and shows the working for approval. A value derived earlier in the
 plan is an input by its name with @ in front ('@t'). When the words do not say which size a ratio divides by
 which, or which of its two sizes a size is, plan nothing and ask. Otherwise derived is null.
 

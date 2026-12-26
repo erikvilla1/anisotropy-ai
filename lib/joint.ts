@@ -268,7 +268,7 @@ export type JointEquations = { load: number; constants: { step: number; lambda: 
 export type JointDesign = { strain: number; elastic: number; share: number | null; load: number | null; total?: number | null; over_limit?: Beside; reserve?: Beside | null; state?: JointState };
 /** An adherend held against its strength (amendment 28): the load it breaks at and where, null where the adhesive fails before it; not
  * `checked` where no strength is stated for the load's direction. `past_limit`: the bond was worked elastic there, past its elastic limit. */
-export type JointBreak = { checked: boolean; strength?: number; whole?: number | null; /** where the adhesive fails before it: the load it would break at in a bond that held and stayed elastic (ADR-0238) */ held?: { load: number; step: number; end: "start" | "inside" | "end"; x: number; at?: number }; /** what the bond passes into a doubler as this adherend breaks (amendment 40) */ doubler_load?: number; load?: number | null; total?: number | null; reserve?: Beside | null; stress?: number;
+export type JointBreak = { checked: boolean; strength?: number; whole?: number | null; /** the bond's loads over what this adherend holds by itself (amendment 43) */ bond_holds?: { limit?: number; failure?: number }; /** where the adhesive fails before it: the load it would break at in a bond that held and stayed elastic (ADR-0238) */ held?: { load: number; step: number; end: "start" | "inside" | "end"; x: number; at?: number }; /** what the bond passes into a doubler as this adherend breaks (amendment 40) */ doubler_load?: number; load?: number | null; total?: number | null; reserve?: Beside | null; stress?: number;
   step?: number; end?: "start" | "inside" | "end"; x?: number; at?: number; past_limit?: boolean; other_sign_unchecked?: boolean;
   /** An adherend of plies (amendment 29): the criterion, the first ply to fail there and how, or the ply's strengths its check needs. */
   criterion?: JointCriterion; needs?: string[];
@@ -553,6 +553,13 @@ const breakPlace = (row: Pick<JointBreak, "end" | "step" | "x" | "at">, report: 
 /** The load the joint is expected to fail at with one adhesive, as it is said; null where it is not worked out. */
 export const expectedSaid = (answer: JointAdhesiveAnswer, report: JointReport): string | null =>
   (answer.breaks?.first ? `${loadSaid(report, answer.breaks.load as number)}${answer.breaks.direction === "compression" ? " of compression" : ""}` : null);
+/** What the bond holds as a part of what an adherend holds by itself (amendment 43): a joint's efficiency, at the adhesive's elastic limit and where it fails. */
+export function bondHolds(answer: JointAdhesiveAnswer, report: JointReport, side: "load_in" | "load_out"): string | null {
+  const row = answer.breaks?.adherends?.[side], part = row?.bond_holds;
+  if (!part || typeof row?.whole !== "number") return null;
+  const said = [["limit", "reaches its elastic limit"], ["failure", "fails"]].flatMap(([key, words]) => (typeof part[key as "limit" | "failure"] === "number" ? [`${words} at ${shown(part[key as "limit" | "failure"]! * 100, 3)} %`] : []));
+  return said.length ? `The adhesive ${said.join(" and ")} of what ${adherendSaid(report, side)} holds by itself, ${loadSaid(report, row.whole)}` : null;
+}
 /** What fails first with one adhesive, a sentence each (amendment 28): that, each adherend's own load, the adhesive's, and what is not
  * checked or missing. */
 export function breakLines(answer: JointAdhesiveAnswer, report: JointReport): string[] {
@@ -580,6 +587,8 @@ export function breakLines(answer: JointAdhesiveAnswer, report: JointReport): st
       const [along, across, shear] = row.ply.stress.map((s) => shown(s)), held = beyond ? ", if the bond held that far and stayed elastic" : "";
       out.push(`${who}: ${row.ply.alike ? `its ${angleSaid(row.ply.angle)} plies` : `its first ply, ${plySaid(row.ply)} of the ${row.ply.of} there from the bottom face,`} ${beyond ? "would fail" : `fail${row.ply.alike ? "" : "s"}`} at ${loadSaid(report, row.load)}, ${breakPlace(row, report)}, ${MODE_WORDS[row.ply.mode] ? `${MODE_WORDS[row.ply.mode]} by ${JOINT_CRITERIA[row.criterion!]}` : `by ${JOINT_CRITERIA[row.criterion!]}`}${held}. Its stresses there: ${along} along its fibres, ${across} across them and ${shear} in shear, in ${stress}.`);
     } else out.push(`${who} ${beyond ? "would break" : "breaks"} at ${loadSaid(report, row.load)}, ${breakPlace(row, report)}, where its stress reaches ${shown(Math.abs(row.stress!))} ${stress}${beyond ? ", if the bond held that far and stayed elastic" : ""}.`);
+    const holds = bondHolds(answer, report, side);
+    if (holds) out.push(`${holds}.`);
     if (row.other_sign_unchecked) out.push(`${who} also carries ${(row.stress ?? 0) < 0 ? "tension" : "compression"} at that load, and its strength in ${(row.stress ?? 0) < 0 ? "tension" : "compression"} is not stated, so that is not checked.`);
   }
   if (typeof answer.failure_load === "number") out.push(`The adhesive fails at ${loadSaid(report, answer.failure_load)}.`);

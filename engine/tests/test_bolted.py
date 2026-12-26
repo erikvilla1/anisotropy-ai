@@ -9,6 +9,7 @@ import pytest
 
 from anisotropy_engine.bolted import (Bolted, MissingValues, bolted_missing, bolted_path, bolted_report, bolted_words, compare_bolted, describe_bolted, huth_stiffness,
                                       loaded_hole_concentration, spring_loads)
+from anisotropy_engine.bolted_design import size_bolted
 
 
 def answer(table: dict) -> dict:
@@ -425,3 +426,42 @@ def test_a_new_load_scales_the_bolt_loads_stated():
     table = {"units": "mm-MPa", "members": {"inner": {"thickness": 4.0}}, "bolt": {"diameter": 6.0}, "layout": {"pitch": 30.0}, "rows": [{"bolt_load": 6000.0}, {"bolt_load": 3000.0}]}
     after = describe_bolted(table, [stated("applied.load", 600, "N/mm")], False)
     assert [row["bolt_load"] for row in answer(after)["rows"]] == pytest.approx([12000, 6000])
+
+
+# ------------------------------------------------------------------------------------------------------ one size found from the load (ADR-0236 amendment 4)
+
+def test_a_size_is_the_one_whose_joint_just_carries_the_load():
+    pitch = size_bolted({"units": "mm-MPa", "shear": "single", "bolt": {"diameter": 6.0, "shear_strength": 300.0}, "rows": [{}], "applied": {"load": 200.0}}, "layout.pitch")
+    assert pitch["value"] == pytest.approx(300 * math.pi * 9 / 200, rel=1e-6) and pitch["sense"] == "most" and pitch["first"] == "shear of the bolts"
+    pin = {"units": "mm-MPa", "shear": "double", "bolt": {"shear_strength": 420.0}, "rows": [{"bolts": 1}], "applied": {"force": 50000.0}}
+    diameter = size_bolted(pin, "bolt.diameter")
+    assert diameter["value"] == pytest.approx(math.sqrt(2 * 50000 / 420 / math.pi), rel=1e-6) and diameter["table"]["bolt"]["diameter"] == diameter["value"]
+    lug = {"units": "mm-MPa", "bolt": {"diameter": 12.0}, "members": {"inner": {"bearing_strength": 600.0, "tension_strength": 400.0}}, "layout": {"width": 30.0}, "rows": [{"bolts": 1}],
+           "concentration": {"method": "none"}, "applied": {"load": 1200.0}}
+    thick = size_bolted(lug, "members.inner.thickness")
+    assert thick["value"] == pytest.approx(max(1200 * 30 / (600 * 12), 1200 * 30 / (400 * 18)), rel=1e-6)
+    assert [row["failure"]["margin"] > -1e-9 for row in thick["rows"]] == [False, True, True]
+
+
+def test_a_count_is_the_fewest_that_carry_the_load_and_bolts_with_no_rows_stated_share_it_alike():
+    table = {"units": "mm-MPa", "shear": "double", "bolt": {"diameter": 6.0, "shear_strength": 620.0}, "applied": {"force": 80000.0},
+             "members": {"inner": {"thickness": 6.0, "bearing_strength": 400.0}, "outer": {"thickness": 4.0, "bearing_strength": 400.0}}}
+    found = size_bolted(table, "rows.all.bolts")
+    assert found["value"] == math.ceil(80000 / min(400 * 6 * 6, 400 * 2 * 4 * 6, 620 * 2 * math.pi * 9)) == 6 and found["assumed_row"]
+    assert [row["value"] for row in found["rows"]] == [5, 6, 7] and found["stated"] is None
+    rows = size_bolted({"units": "mm-MPa", "shear": "single", "bolt": {"diameter": 6.0, "shear_strength": 300.0}, "layout": {"pitch": 30.0}, "stiffness": {"method": "equal"}, "rows": [{}],
+                        "applied": {"load": 700.0}}, "rows.count")
+    assert rows["value"] == math.ceil(700 * 30 / (300 * math.pi * 9)) == 3
+
+
+def test_a_size_that_no_value_makes_good_or_that_lacks_its_load_says_so():
+    table = one_row(applied={"load": 5000.0})
+    with pytest.raises(ValueError, match="No value carries that load: the most it reaches is"):
+        size_bolted(table, "layout.edge_distance")
+    with pytest.raises(MissingValues) as lacks:
+        size_bolted(one_row(), "bolt.diameter")
+    assert lacks.value.missing == ["the load the joint has to carry"]
+    with pytest.raises(ValueError, match="is not a size that is worked out"):
+        size_bolted(table, "members.inner.modulus")
+    enough = size_bolted(one_row(applied={"load": 100.0}), "bolt.diameter")
+    assert enough["stated"] == 8.0 and enough["value"] < 8.0

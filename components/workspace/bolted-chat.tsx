@@ -155,7 +155,7 @@ export function BoltedChat({ apiBaseUrl, onTitle }: { apiBaseUrl: string; onTitl
                       {e.compared.map((c, n) => c.kind === "design" ? <BoltedExtraCard key={n} out={c} worked={e.worked} old={sameBolted(e.worked.table, table) ? undefined : "The joint has changed since, so this is the design as it was."} /> : null)}
                       {e.asked.length ? <BoltedAnswerCard worked={e.worked} asked={e.asked} questions={e.questions} read={e.read} old={sameBolted(e.worked.table, table) ? undefined : "The joint has changed since, so this answer is for the values it had."}
                         actions={e.before && sameBolted(e.worked.table, table) && e === answers.at(-1) ? <button type="button" onClick={() => undo(e)} data-testid="bolted-undo">Undo this change</button> : null} /> : null}
-                      {e.compared.map((c, n) => c.kind === "design" ? null : <BoltedExtraCard key={n} out={c} worked={e.worked} old={sameBolted(e.worked.table, table) ? undefined : "The joint has changed since, so this comparison is for the values it had."} />)}
+                      {e.compared.map((c, n) => c.kind === "design" ? null : <BoltedExtraCard key={n} out={c} worked={e.worked} read={e.asked.length ? [] : e.read} old={sameBolted(e.worked.table, table) ? undefined : "The joint has changed since, so this comparison is for the values it had."} />)}
                       <NotInAnswer lines={e.left} />
                     </>
                   )}

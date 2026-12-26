@@ -6,7 +6,7 @@ import { askedLevel, levelWords, unitOf as unitOfLoad } from "./asked-level";
 import { askedStep, askedStress } from "./asked-stress";
 import { asksFormula } from "./joint-formula";
 import { shown, unitText } from "./repair";
-import { combinedStress, lowerSaid, adherendSaid, doublerLines, doublerSaid, takenSaid, failSaid, firstIsPly, BREAKS_LEAVE_OUT, breakLines, expectedSaid, whatFirst, atLimit, temperatureLines, TEMPERATURE_IS, waysSaid, COMBINED_IS, combinedLines, THROUGH_BOUNDS, thicknessesSaid, thicknessLine, transverseLines, limitSaid, loadSaid, endsFirst, largestAt, stateLoadSaid, yieldsFirst, aboveLowestLine, adhesiveLine, adhesiveName, adherendName, jointHeadline, jointTotals, reserveLine, JOINT_IS, JOINT_LEAVES_OUT, peakPlace, positionSaid, failureLines, loadStated, notAStrength, NOT_A_STRENGTH, strainSaid, yieldedLength, yieldedSaid, type JointPlace, type JointPlaceFirst, type JointPlaceAnswer, type JointReport, type JointState, type JointBasis } from "./joint";
+import { combinedStress, lowerSaid, adherendSaid, doublerLines, doublerSaid, takenSaid, failSaid, firstIsPly, BREAKS_LEAVE_OUT, bondHolds, breakLines, expectedSaid, whatFirst, atLimit, temperatureLines, TEMPERATURE_IS, waysSaid, COMBINED_IS, combinedLines, THROUGH_BOUNDS, thicknessesSaid, thicknessLine, transverseLines, limitSaid, loadSaid, endsFirst, largestAt, stateLoadSaid, yieldsFirst, aboveLowestLine, adhesiveLine, adhesiveName, adherendName, jointHeadline, jointTotals, reserveLine, JOINT_IS, JOINT_LEAVES_OUT, peakPlace, positionSaid, failureLines, loadStated, notAStrength, NOT_A_STRENGTH, strainSaid, yieldedLength, yieldedSaid, type JointPlace, type JointPlaceFirst, type JointPlaceAnswer, type JointReport, type JointState, type JointBasis } from "./joint";
 
 /** Who answers (amendment 4 adds `joint-place`: a question at a place the stations do not hold, asked of the engine at that place). */
 export const JOINT_ROUTES = ["joint-plan", "joint-answer", "joint-place", "joint-help"] as const;
@@ -632,6 +632,7 @@ function equationsAnswer(report: JointReport): JointSaid {
   return { kind: "answer", heading, asks, lines: worked.flatMap((w) => [...(several ? [`${adhesiveName(w.a, w.i)}${inner(w.a.equations!).length ? `: ${list(inner(w.a.equations!))} ${force(report)} in ${out}, where the steps meet` : ""}.`] : []), ...lines(w)]) };
 }
 
+const PART_ASKED = /\b(?:fraction|per\s?cent(?:age)?|proportion|efficiency|share|what part|how much of)\b|%/i;
 /** The load the joint is expected to fail at and what breaks first (amendment 28): that first, or Yes or No where the question asks of a load,
  * then each adherend's own load, the adhesive's, and what is not checked. With no adherend's strength stated, the adhesive's failure is
  * answered and what is missing said. */
@@ -656,6 +657,9 @@ function breaksAnswer(report: JointReport, question: string): JointSaid {
       : `Nothing ${unchecked ? "that is checked " : ""}fails at ${at}` };
   }
   if (several) return { kind: "answer", heading: "What fails first with each adhesive", asks, lines };
+  // "what fraction of the plate's strength does the bond recover?", "the joint's efficiency": that part first
+  const part = PART_ASKED.test(question) ? bondHolds(first, report, first.breaks!.adherends?.load_in.checked ? "load_in" : "load_out") : null;
+  if (part) return { kind: "answer", heading: part, asks, lines: lines.filter((line) => line !== `${part}.`) };
   return { kind: "answer", heading: found ? `${expectedSaid(first, report)}, where ${whatFirst(first.breaks!, report)}`
     : first.breaks!.missing.includes("plastic_strain") ? `The adhesive reaches its shear strength first, at ${limitSaid(first, report)}` : "The load it is expected to fail at is not worked out", asks, lines };
 }

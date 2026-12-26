@@ -431,3 +431,27 @@ def test_a_joint_changed_since_its_plan_is_409(joints_api, monkeypatch):  # noqa
     stale = client.post(f"{BOLTED_PLANS}/{body['id']}/approve", json={"bolted": {"units": "US"}, "base": body["base"]})
     assert stale.status_code == 409 and stale.json()["detail"] == STALE_JOINT
     assert client.post(f"{BOLTED_PLANS}/{uuid.uuid4()}/approve", json={"bolted": {}, "base": body["base"]}).status_code == 404
+
+
+SIZE_ASK = "How many 6 mm rivets, 260 MPa in shear, does a strap joint need in single shear to pass 21 kN?"
+SIZE_PLAN = plan(step("describe", "6 mm rivets, 260 MPa in shear, does a strap joint need in single shear to pass 21 kN", [
+                         said("shear", "single"), said("bolt.diameter", "6", "mm"), said("bolt.shear_strength", "260", "MPa"), said("applied.force", "21", "kN")], True),
+                 step("compare", "How many 6 mm rivets", [said("rows.all.bolts", "needed")], question="How many rivets does it need?"))
+
+
+def test_a_size_asked_for_is_found_and_becomes_the_joints():
+    """ADR-0236 amendment 4: what the question asks for is not asked back for."""
+    checked = bp.check_bolted_plan(SIZE_PLAN, SIZE_ASK, {})
+    assert checked.ok, checked.reasons
+    assert checked.steps[1]["line"] == "Find how many bolts are needed for the load" and checked.steps[1]["change"] == {"action": "size", "path": "rows.all.bolts"}
+    done = bp.worked({}, checked.steps)
+    found = done["compared"][2]
+    assert found["kind"] == "size" and found["value"] == 3 and not done["missing"]  # 21000 / (260 pi 9) = 2.86
+    assert done["report"]["rows"][0]["bolts"] == 3 and done["report"]["failure"]["load"] > 21000
+    modulus = plan(SIZE_PLAN["steps"][0], step("compare", "How many 6 mm rivets", [said("bolt.modulus", "needed")], question="How many rivets does it need?"))
+    assert any("is not a size worked out from the load" in reason for reason in bp.check_bolted_plan(modulus, SIZE_ASK, {}).reasons)
+    unloaded = "How many 6 mm rivets, 260 MPa in shear, does a strap joint need in single shear?"
+    lacks = plan(step("describe", "6 mm rivets, 260 MPa in shear, does a strap joint need in single shear", SIZE_PLAN["steps"][0]["args"]["stated"][:3], True), SIZE_PLAN["steps"][1])
+    checked = bp.check_bolted_plan(lacks, unloaded, {})
+    assert checked.ok, checked.reasons
+    assert bp.worked({}, checked.steps)["missing"] == ["the load the joint has to carry"]

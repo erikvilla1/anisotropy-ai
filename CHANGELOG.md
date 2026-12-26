@@ -5,6 +5,9 @@ Notable changes, newest first. Dates are YYYY-MM-DD. Engine versions follow `eng
 ## [Unreleased]
 
 ### Added
+- A bolted joint's size is found from the load (ADR-0236 amendment 4, proposed): how many bolts or rows, how close together, what diameter, how thick. The answer says what decides it.
+- A bonded joint told only by its values opens the joint page from the start screen, whatever its parts are called, and so does a pinned lug the bolted page (ADR-0184 amendment 43, proposed). The answer gives the bond's limit as a share of the plate's own strength.
+- A coupon's or a plate's value may be given as any sum of the message's numbers, such as a load given as a mean stress (ADR-0207 amendment 4, proposed).
 - A bonded or bolted joint's sizes and loads may be given indirectly (ADR-0207 amendment 3, proposed): "two 140 mm strips make a 245 mm specimen", "stressed to 60 MPa", "0.6 of 800 MPa". The value is worked out by code from the message's own numbers and units, and the working is shown under the answer. The page asks only for values that the answer needs.
 - A bolted joint is answered on what is stated (ADR-0236 amendment 3, proposed): one plate alone, bolt loads given row by row, bolts said to share the load equally, or no width. Each answer leads with the stress, the margin or the yes or no that was asked for.
 - A bond said to be long needs no length, and a bonded joint's answer gives the average shear stress, the stress of two loads together, the margin of safety and the limit at each load held where they are asked for (ADR-0184 amendment 42, proposed).

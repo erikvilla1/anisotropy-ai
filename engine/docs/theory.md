@@ -1536,6 +1536,8 @@ or $`K_{te} = w/D + D/w`$ where the engineer asks for it. Fibrous composites rel
 
 **What is stated decides what is worked** (ADR-0236 amendment 3). The shares $`s_r`$ may be stated, or follow from bolt loads stated, $`s_r = m_r P_r / \sum_j m_j P_j`$, or be equal for every bolt where the engineer says so, $`s_r = m_r / \sum_j m_j`$; no stiffness enters then. One member alone may be stated, and only its checks are worked. With no width stated every load is the whole force, and the net section is left out. Where the engineer asks for the plain average, $`K_{te} = 1`$. That is also taken for a metal with no edge distance stated, and for a metal with one the lowest load at $`K_{te} = 1`$ is given beside the failure load, as a metal evens the stress out by yielding at the hole.
 
+**One size from the load** (ADR-0236 amendment 4). `size_bolted` finds the least value $`x`$ of a thickness, a diameter, a distance to the end or a count, or the largest spacing across the load, with $`\min_i N_i(x) \ge N`$ over all checks $`i`$. The range from 0.1 mm to 3.2 m is stepped through and the first value that carries the load is closed in on by halving; a count is tried one by one.
+
 Each stress grows with $`N`$, so each check has the load at which it reaches its strength, computed by `Bolted.checks`; the lowest of them is the joint's failure load. The first bolt or hole to fail ends the joint: no load is moved to the other bolts.
 
 <!-- code: spring_loads, huth_stiffness, loaded_hole_concentration, Bolted.checks -->

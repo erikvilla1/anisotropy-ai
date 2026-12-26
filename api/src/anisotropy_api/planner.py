@@ -58,7 +58,7 @@ MAX_NOTE = 400
 MAX_REASONS = 5  # the reasons a refused plan's answer gives the engineer; the model's one more try is given every one
 MAX_VALUE = 120  # a step's value as written: a number, a choice, a material's id or a mesh's list of numbers
 # The relations this planner's words describe (ADR-0207): `whole` (amendment 1) is offered where the words that say it are (`part_start`)
-RELATIONS = ("ratio", "share", "percent")
+RELATIONS = ("ratio", "share", "percent", "working")
 MAX_UNIT = 16  # a unit that does not read as one (`reads_as_unit`); a unit that does is taken however long the sentence writes it
 TOO_LONG = "the value or the unit given is longer than any a step takes"
 STATES = ("proposed", "question", "refused", "unavailable", "capped", "approved", "running", "done", "stopped")
@@ -1087,6 +1087,25 @@ def own_words(sentence: str, cases: list[str], case: str | None) -> str:
 DERIVED_NAMES = {"force": "Force", "move": "Displacement", "pressure": "Pressure"}
 
 
+def _worked_out(inputs: Any, tool: str, name: str, label: str, sentence: str) -> tuple[str | None, Derived | None]:
+    """A value the sentence fixes by a sum of its own numbers, "=120 MPa * 25 mm * 8 * 0.2 mm" (ADR-0207 amendment 3): `worked_values.work` holds
+    every number and unit in it to the sentence and works it in the kind the row takes, by its label's unit."""
+    from .worked_values import NotWorked, is_working, work, written_plies
+
+    if not isinstance(inputs, (list, tuple)) or len(inputs) != 1 or not is_working(inputs[0]):
+        return "a working takes one input: = and the sum of the sentence's own numbers, each with its unit", None
+    kinds = {"force": ("force", "N"), "move": ("length",), "pressure": ("stress",)}.get(tool) or ("stress",) * ("MPa" in label) + ("force",) * ("N)" in label) + ("length",) * ("mm" in label) or ("ratio",)
+    name, why = re.sub(r"\s*\([^)]*\)\s*$", "", name), ""
+    for kind in kinds:
+        try:
+            found = work(inputs[0], None, kind, sentence, written_plies(sentence))
+        except NotWorked as refused:
+            why = why or str(refused)
+            continue
+        return None, Derived(name, Decimal(repr(found.value)), found.unit or "", f"{found.value:.10g}", False, f"{name}: {found.said}", (inputs[0],))
+    return f"its working is not taken: {why}", None
+
+
 def _derived(raw: Any, tool: str, change: dict[str, Any], sentence: str, known: dict[str, Derived],
              content: dict[str, Any]) -> tuple[str | None, Derived | None]:
     """A step's value worked out from the sentence's words by `derived.derive`, never by the model (ADR-0207): the step names the relation
@@ -1105,6 +1124,8 @@ def _derived(raw: Any, tool: str, change: dict[str, Any], sentence: str, known: 
         name = _LABEL_UNIT.sub("", str(row.get("label") or change["key"])).strip()
     else:
         name = DERIVED_NAMES[tool]
+    if raw.get("relation") == "working":
+        return _worked_out(raw.get("inputs"), tool, name, "" if tool not in ROW_TOOLS else str(row.get("label") or ""), sentence)
     try:
         return None, derive(raw.get("relation"), inputs_of(raw.get("relation"), raw.get("inputs")), sentence, name=name, known=known,
                             quoted=quotes)

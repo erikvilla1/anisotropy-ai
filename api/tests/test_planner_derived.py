@@ -86,7 +86,7 @@ def test_the_schema_takes_a_relation_and_its_quotes_and_stays_within_the_apis_li
     item = planner.plan_schema(COUPON)["properties"]["steps"]["items"]
     assert item["required"] == ["tool", "args", "quote", "derived"]
     worked = item["properties"]["derived"]["anyOf"][0]
-    assert worked["properties"]["relation"]["enum"] == ["ratio", "share", "percent"]
+    assert worked["properties"]["relation"]["enum"] == ["ratio", "share", "percent", "working"]
     assert worked["properties"]["inputs"] == {"type": "array", "items": {"type": "string"}}
 
 
@@ -143,3 +143,21 @@ def test_a_plan_with_a_worked_out_value_is_answered_and_shows_its_working(planni
     again = planning.client.get(f"/v1/projects/{body['project']}/plans/{body['id']}")
     assert again.status_code == 200 and again.json()["steps"] == body["steps"], "the kept plan reads back as it was answered"
 
+
+
+def test_a_value_the_sentence_fixes_by_any_other_sum_is_its_working():
+    """ADR-0207 amendment 3: the model writes the sum of the sentence's own numbers, and the server holds each to the sentence, works it and shows it."""
+    sentence = "A [0/45/-45/90]s coupon of 0.13 mm plies, 25 mm wide, is pulled by a force that gives a mean stress of 100 MPa. How far does it stretch?"
+
+    def pulled(working):
+        return planner.check_plan({"steps": [step("setting", "pulled by a force", key="control", value="force"),
+                                             with_derived("setting", "a mean stress of 100 MPa", derived("working", working), key="value"),
+                                             step("run", "How far does it stretch?"), step("answer", "How far does it stretch?", question="How far does it stretch?")],
+                                   "question": None, "unread": []}, sentence, COUPON)
+
+    checked = pulled("=100 MPa * 25 mm * plies([0/45/-45/90]s) * 0.13 mm")
+    assert checked.ok, checked.reasons
+    assert checked.steps[1]["change"]["value"] == "2600" and checked.steps[1]["change"]["unit"] == "N"
+    assert checked.steps[1]["derived"] == "Value: 100 MPa × 25 mm × 8 plies × 0.13 mm = 2600 N"
+    assert not pulled("=100 MPa * 26 mm * 8 * 0.13 mm").ok  # a number the sentence does not write
+    assert not pulled("=100 MPa / 0.13 mm").ok  # neither a force nor a length

@@ -317,7 +317,7 @@ def _engine_unit(text: str, wanted: Dims, kind: str) -> str | None:
     return name
 
 
-def _written_plies(sentence: str) -> Callable[[str], int]:
+def written_plies(sentence: str) -> Callable[[str], int]:
     """How many plies a layup the sentence writes has."""
     def count(layup: str) -> int:
         angles = layup_angles(layup)
@@ -331,7 +331,7 @@ def worked_entry(path: str, written: str, unit: str | None, kind: str | None, se
     """A description's entry whose value is a working: the value it comes to with its unit, and the working as the step's line shows it; or why
     it has none, in words for the model's one more try."""
     try:
-        found = work(written, unit, str(kind), sentence, _written_plies(sentence))
+        found = work(written, unit, str(kind), sentence, written_plies(sentence))
         said = {"worked": found.said} if re.search(r" [−+×/] |[²³⁴(]", found.said) else {}  # one number copied is no working
         if kind != "count":
             return {"path": path, "value": found.value, "unit": found.unit} | said, None

@@ -1,6 +1,6 @@
 # ADR-0236: A bolted joint or patch is an analysis of its own: each bolt a spring by Huth's formula on the whole joint, and the first bolt or hole to fail its strength
 
-- Status: Proposed; a joint's stiffness matrix, its loads on half of it, what would make it stronger and a layout designed by the rules since amendment 1; a value said of all of it, or of the patch by the skin, is taken as said since amendment 2; only what the answer turns on is asked for since amendment 3
+- Status: Proposed; a joint's stiffness matrix, its loads on half of it, what would make it stronger and a layout designed by the rules since amendment 1; a value said of all of it, or of the patch by the skin, is taken as said since amendment 2; only what the answer turns on is asked for since amendment 3; one size is found from the load since amendment 4
 - Date: 2026-12-24
 - Decided by: Founder, 2026-12-24 ("yes to all", on the brief that asks for one row of bolts, several rows, a bolted patch with design-rule checks, and all of it in the chat). The table, the formulas and what is left out are the drafter's; that the whole-joint loads lead and the half-joint method stands second is the project coordinator's word of the same day, easily changed | Drafted by: Claude Code
 - Related: [ADR-0001](ADR-0001-deterministic-engine.md), [ADR-0003](ADR-0003-reject-invalid-input.md), [ADR-0184](ADR-0184-a-bonded-joint-is-an-analysis-of-its-own-worked-by-hand-on-the-stepped-laps-shear-lag-model-two-adherends-of-any-material-steps-of-their-own-and-each-adhesive-answered.md), [ADR-0130](ADR-0130-a-bonded-repairs-hand-calculation-is-the-stepped-lap-as-a-shear-lag-model-in-the-engine-the-patchs-force-at-every-step-boundary-the-adhesives-elastic-limit-and-the-long-overlap-strength-of-a-yielding-adhesive.md), `engine/src/anisotropy_engine/bolted.py`, `engine/tests/test_bolted.py`, `engine/docs/theory.md` Section 19
@@ -120,3 +120,20 @@ The stress concentration at a loaded hole, where none is stated:
 - **Counts of one** and threads are read as an engineer writes them: "an 8 mm pin", "one in each row", "M8".
 
 **Evidence.** `engine/tests/test_bolted.py` (closed forms, for one plate, stated loads and shares, equal sharing, the plain average), `api/tests/test_bolted_planner.py`, `tests/bolted.test.ts`. The answers to every earlier test are unchanged. Two questions of our own were added to the bank; the real model has not been asked them yet.
+
+## Amendment 4, 2026-12-26 (one size found from the load; not yet confirmed by the founder)
+
+**Context.** "How close together must the bolts be?", "how many do I need?" and "how thick does the lug have to be?" ask for a value that the joint cannot be worked without. The page asked for it back, or needed values to try.
+
+**Options.** (1) The closed form of each case. Rejected: which way of failing decides changes with the size itself. (2) The whole joint worked again at trial sizes until it just carries the load (chosen).
+
+**Decision.**
+
+- `size_bolted` finds the least thickness, bolt diameter, distance to the end, number of bolts or number of rows that carries the load stated, and the largest spacing across the load that does. Each trial is a whole joint, so what decides the size may change on the way and is said.
+- A size is closed in on to ten figures; a count is tried one by one. The joint a little to each side is in the answer's table.
+- A size that was not stated becomes the joint's. One that was stated stays, and the answer says whether it is enough.
+- Where no size carries the load, the answer says the most it reaches and by what. Where no load is stated, the load is asked for.
+- How many bolts, with no rows stated, are bolts that share the load equally, and the answer says so.
+- The model names the input and nothing else: a comparison with the one value `needed`.
+
+**Evidence.** `engine/tests/test_bolted.py` (closed forms of bolt shear, bearing and the net section), `api/tests/test_bolted_planner.py`, `tests/bolted.test.ts`.

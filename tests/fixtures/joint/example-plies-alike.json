@@ -2638,6 +2638,10 @@
        "checked": true,
        "strength": 500.0,
        "whole": 1000.0,
+       "bond_holds": {
+        "limit": 0.2726470081137633,
+        "failure": 0.629686690891402
+       },
        "load": null,
        "held": {
         "load": 1000.0,
@@ -2651,6 +2655,10 @@
        "checked": true,
        "criterion": "tsai_wu",
        "whole": 599.9999999999999,
+       "bond_holds": {
+        "limit": 0.4544116801896056,
+        "failure": 1.0494778181523368
+       },
        "load": 315.95312974323735,
        "total": null,
        "reserve": {

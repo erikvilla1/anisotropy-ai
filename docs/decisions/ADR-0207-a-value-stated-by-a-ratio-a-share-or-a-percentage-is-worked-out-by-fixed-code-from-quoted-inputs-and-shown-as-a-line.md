@@ -1,6 +1,6 @@
 # ADR-0207: A value stated by a ratio, a share or a percentage is worked out by fixed code from quoted inputs and shown as a line; the model never does arithmetic
 
-- Status: Accepted; the start of a part from words takes it, with a ratio written as a multiple, a count's whole and plies counted in a layup, since amendment 1 (proposed); a plan holding a worked-out value is answered with its working on that step, since amendment 2 (proposed); a bonded or bolted joint's value may be written as its working, any sum of the sentence's own numbers, since amendment 3 (proposed)
+- Status: Accepted; the start of a part from words takes it, with a ratio written as a multiple, a count's whole and plies counted in a layup, since amendment 1 (proposed); a plan holding a worked-out value is answered with its working on that step, since amendment 2 (proposed); a bonded or bolted joint's value may be written as its working, any sum of the sentence's own numbers, since amendment 3 (proposed); a coupon's or a plate's too since amendment 4 (proposed)
 - Date: 2026-12-09
 - Decided by: Founder, 2026-12-09 ("Yes, computed and shown": "The software does the arithmetic and the plan shows it, like h = 100 mm / 4 = 25 mm, for the engineer to approve.", on the benchmark researcher's card) | Drafted by: Claude Code
 - Related: [ADR-0001](ADR-0001-deterministic-engine.md), [ADR-0144](ADR-0144-one-planner-in-the-api-turns-an-engineers-sentence-into-a-plan-of-typed-tool-steps-the-server-checks-it-and-one-approval-applies-it-and-starts-the-run.md), [ADR-0139](ADR-0139-the-models-words-may-not-decide-for-the-engineer-its-calls-are-capped-per-person-per-day-and-how-often-the-guards-set-answers-aside-is-read-each-week.md), `api/src/anisotropy_api/derived.py`, `api/src/anisotropy_api/planner.py`, `api/specialists/planners/coupon-plate/specialist.md`, `api/tests/test_derived.py`, `api/tests/test_planner_derived.py`
@@ -118,3 +118,11 @@ questions (78), each plainest answer passing the guards to the description wante
 **Evidence.** `api/tests/test_worked_values.py`, `api/tests/test_joint_planner.py`, `api/tests/test_bolted_planner.py`. With [ADR-0236](ADR-0236-a-bolted-joint-or-patch-is-an-analysis-of-its-own-each-bolt-a-spring-by-huths-formula-on-the-whole-joint-and-the-first-bolt-or-hole-to-fail-its-strength.md) amendment 3, 48 of the 50 are answered in full, each number held to a closed form of its own. Every plan the real model had written before gives the numbers it gave. The real model has not been asked with these words yet.
 
 **How we will know it was wrong.** A working that holds the sentence's numbers and joins them wrongly: the line shows it, and a page of answers with one such value means that the shown working is not enough.
+
+## Amendment 4, 2026-12-26 (a working for a coupon's and a plate's value; not yet confirmed by the founder)
+
+**Context.** A coupon's load is often given as a mean stress, and its plies by the whole thickness of a laminate written out. The three relations of a coupon's or a plate's plan cover neither.
+
+**Decision.** `working` is a fourth relation there. Its one input is the sum of amendment 3, read, held to the sentence and worked by the same code, in the kind of value the row takes: `=100 MPa * 25 mm * plies([0/45/-45/90]s) * 0.13 mm` is a force. A result of another kind is refused with why.
+
+**Evidence.** `api/tests/test_planner_derived.py`.

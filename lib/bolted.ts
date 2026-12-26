@@ -47,7 +47,9 @@ export type BoltedDesignLine = { name: string; thickness: number; rows: number; 
 export type BoltedDesign = { kind: "design"; refused?: string; chosen: BoltedDesignLine; options: BoltedDesignLine[]; worked: number; need: { load: number; met: boolean; any: boolean } | null; aim: "strongest" | "lightest";
   taken: string[]; longest: number | null; width: number; row_more: number | null; layout: { words: string; value: number; limit: string }[] };
 /** What a plan's steps worked beside the answer. */
-export type BoltedWorkedOut = BoltedCompared | BoltedDesign | Improved;
+export type BoltedSize = { kind: "size"; path: string; refused?: string; value: number; unit: string; sense: "least" | "most"; stated: number | null; first: string; load: number; load_unit: string;
+  assumed_row: boolean; rows: { value: number; failure?: { load: number; words: string; margin?: number }; refused?: string }[]; rules_missed: string[]; over?: number; bolts?: number };
+export type BoltedWorkedOut = BoltedCompared | BoltedDesign | BoltedSize | Improved;
 export type BoltedAsks = "failure" | "modes" | "bolts" | "stress" | "rules" | "movement" | "outside" | "whole";
 const ASKS: readonly string[] = ["failure", "modes", "bolts", "stress", "rules", "movement", "outside", "whole"];
 export const asksOf = (value: unknown): BoltedAsks => (ASKS.includes(String(value)) ? value as BoltedAsks : "whole");
@@ -343,6 +345,29 @@ export function boltedCompareView(compared: BoltedCompared, report: BoltedReport
       series: [{ name: cap(name), color: "#3987e5", points: sorted.map((r) => ({ x: Number(r.value), y: is(r) })) }], bounds: sorted.map((r) => ({ x: Number(r.value), label: shown(Number(r.value), 6) })), alt: `${fails ? "The load it fails at" : "The most one bolt carries"} against the ${name}` } : null,
     table: { caption: `The joint at each ${name}`, head: [cap(name), ...(fails ? [`Fails at (${unit.load})`, "First by"] : []), "Most on one bolt"],
       rows: (compared.rows ?? []).map((r) => ({ own: r === best && !flat, cells: r.refused ? [String(r.value), r.refused, ...(fails ? ["", ""] : [])] : [at(r), ...(fails ? [shown(r.failure!.load), r.failure!.words] : []), percent(r.highest_bolt!)] })) },
+  };
+}
+
+/** One input found from the load (amendment 4): the size or the count at which the joint just carries it, what decides it, and the joint a little to each side. */
+export function boltedSizeView(size: BoltedSize, report: BoltedReport): CompareView | null {
+  if (size.refused || !size.rows?.length) return null;
+  const count = size.unit === "", name = comparedName(size.path, report.names), units = unitText(size.unit), total = size.path === "rows.all.bolts" && report.rows.length === 1;
+  const at = (v: number) => (count ? shown(v) : withUnit(shown(v, 4), units)), load = withUnit(shown(size.load), unitText(size.load_unit));
+  const lead = size.path === "rows.count" ? `${plural(size.value, "row")} of bolts ${size.value === 1 ? "carries" : "carry"} the ${load}`
+    : size.path === "rows.all.bolts" ? `${plural(size.value, "bolt")}${total ? "" : " in each row"} ${size.value === 1 ? "carries" : "carry"} the ${load}`
+      : `The ${name} ${size.sense === "most" ? "may be at most" : "has to be at least"} ${at(size.value)} to carry the ${load}`;
+  const now = size.stated === null ? null : size.sense === "most" ? size.stated <= size.value * (1 + 1e-9) : size.stated >= size.value * (1 - 1e-9);
+  const less = size.rows[0], fewer = count && less.failure && less.value < size.value ? `${shown(less.value)} would fail at ${withUnit(shown(less.failure.load), unitText(size.load_unit))}.` : null;
+  return {
+    lead, second: `What decides it is ${size.first}.${fewer ? ` ${fewer}` : ""}`,
+    rest: [
+      ...(now === null ? [] : [`The ${at(size.stated!)} you gave ${now ? "is enough" : "is not enough"}.`]),
+      ...(size.over !== undefined && size.bolts ? [`Across ${withUnit(shown(size.over, 4), unitText(report.units.length))} that is ${plural(size.bolts, "bolt")} in each row.`] : []),
+      ...(size.assumed_row ? ["The bolts are taken to share the load equally, as no rows are stated."] : []),
+      ...(size.rules_missed.length ? [`At this size a design rule is missed: ${listed(size.rules_missed)}.`] : [])],
+    method: boltedMethod(report), graph: null,
+    table: { caption: `The joint at each ${name}`, head: [cap(name), `Fails at (${unitText(size.load_unit)})`, "First by"],
+      rows: size.rows.map((r) => ({ own: r.value === size.value, cells: r.failure ? [at(r.value), shown(r.failure.load), r.failure.words] : [at(r.value), r.refused ?? "", ""] })) },
   };
 }
 

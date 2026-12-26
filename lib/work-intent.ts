@@ -11,7 +11,7 @@ export type Intent = { target: WorkTarget; start: boolean };
 /** The words of each target, the most specific first: a coupon's or a wing's words win over FEA's, and the laminate's are the words of
  * a laminate problem, not "laminate" alone, which every coupon's layup is. */
 const WORDS: readonly [WorkTarget, RegExp][] = [
-  ["coupon", /\b(coupons?|dog-?bones?|open[- ]hole|unnotched|(tension|compression|shear|bending) (tests?|testing|specimens?)|(three|four|3|4)[- ]point bend(ing)?|bend[- ]?test(s|ed|ing)?|flexur(e|al) tests?|d3039|d5766|d6641|d3518|d7264|d638)\b/i],
+  ["coupon", /\b(coupons?|dog-?bones?|open[- ]hole|unnotched|(tension|tensile|compression|shear|bending) (tests?|testing|specimens?)|(three|four|3|4)[- ]point bend(ing)?|bend[- ]?test(s|ed|ing)?|flexur(e|al) tests?|d3039|d5766|d6641|d3518|d7264|d638)\b/i],
   ["wing", /\b(wings?|spar caps?|wing box|airfoils?|aerofoils?)\b/i],
   // a bending coupon said by how it is held and loaded (ADR-0124 amendment 2): after the wing's words, so a spar on two supports stays a wing's
   ["coupon", /\b((on|over|across|between) (two|2) (rollers|supports)|loading[- ]nose)\b/i],
@@ -19,6 +19,8 @@ const WORDS: readonly [WorkTarget, RegExp][] = [
   ["cad", /\b(cad|solidworks|step file|draw (a|the) (part|shape|geometry))\b/i], // not "sketch": the coupon has one on the page
   ["fea", /\b(fea|finite elements?|calculix|abaqus|ansys)\b/i],
 ];
+
+const GRIPPED = /\b(?:(?:between|in) (?:the |its |their )?(?:grips|end tabs|tabs)|gau?ge[- ](?:length|section))\b/i;
 
 /** A section's or a kind's own name, said alone or nearly so ("Laminate", "CAD please", "coupon testing"): a pick. */
 const NAMES: readonly [WorkTarget, RegExp][] = [
@@ -61,7 +63,12 @@ const FASTENERS = /\b(?:bolts?|rivets?|fasteners?|lockbolts?|hi-?loks?|machine s
 const BOLTED_TO = /\b(?:bolted|riveted|fastened)\s+(?:together|to|onto|on|between|through|over|across)\b/i;
 const PLATES = /\b(?:plates?|straps?|skins?|sheets?|patch(?:es)?|laminates?|panels?|doublers?|splices?|laps?|joints?)\b/i;
 const BOLT_ROWS = /\brows? of\b(?:\s+\S+){0,5}?\s+(?:bolts?|rivets?|fasteners?)\b/i;
-const BOLT_WORK = /\b(?:bearing|shear[- ]?out|tear[- ]?out|net[- ]section|bypass|edge distance|rows?|(?:each|per|every) (?:bolt|rivet|fastener)|shar(?:e|es|ed|ing)|(?:single|double) shear)\b/i;
+const BOLT_WORK = /\b(?:bearing|shear[- ]?out|tear[- ]?out|net[- ]section|bypass|edge distance|rows?|(?:each|per|every) (?:bolt|rivet|fastener)|shar(?:e|es|ed|ing)|(?:single|double) shear|F_?[bs]r?u|(?:end|edge) distance)\b/i;
+/** One pin, bolt or screw in a plate or a lug, its bearing, net section or shear-out asked for: the checks of a bolted joint, whatever the part is called. */
+const PINNED = /\b(?:pins?|bolts?|rivets?|fasteners?|screws?)\b/i;
+const HOLE_CHECK = /\b(?:bearing (?:stress|strength|load|failure|yield)|in bearing|net[- ]section|shear[- ]?out|tear[- ]?out|bearing[- ]bypass|shear (?:stress|load|force)? ?(?:per|in|on|of) (?:(?:a|an|the|each|every|one) )?(?:pin|bolt|rivet|fastener|screw))\b/i;
+const HOLED = /\b(?:plates?|straps?|skins?|sheets?|laminates?|panels?|lugs?|eyes?|strips?|bars?|tangs?)\b/i;
+const pinChecked = (said: string): boolean => PINNED.test(said) && HOLE_CHECK.test(said) && HOLED.test(said) && !/\b(?:brackets?|wings?|coupons?)\b/i.test(said);
 const OTHER_PART = /\b(?:wings?|brackets?|coupons?|spars?|flanges?)\b/i;
 /** A bolted joint is stated by how many bolts it has as much as by its sizes. */
 const BOLT_COUNT = /\b(?:\d+|two|three|four|five|six|seven|eight|nine|ten|twelve)\s+(?:[\w./-]+\s+){0,5}?(?:bolts|rivets|fasteners|lockbolts|hi-?loks|machine screws)\b/i;
@@ -82,6 +89,7 @@ export const saysBolted = (said: string): boolean => {
   if (BOND_SAID.test(said) && !boltsHold(said)) return false;
   if (FASTENERS.test(said) && (SPLICED.test(said) && (PLATES.test(said) || /\b(?:spars?|caps?|flanges?|webs?|stringers?|stiffeners?|channels?|angles?)\b/i.test(said)) && !/\bwings?\b/i.test(said)
     || HELD_ON.test(said) && BOLTS_COUNTED.test(said) && !/\b(?:brackets?|wings?)\b/i.test(said))) return true;
+  if (pinChecked(said) && statesValues(said)) return true;
   return !OTHER_PART.test(said) && (BOLT_ROWS.test(said) || BOLTED_TO.test(said) && PLATES.test(said) || FASTENERS.test(said) && BOLT_WORK.test(said));
 };
 
@@ -110,7 +118,28 @@ const ADHESIVE_SHEAR = /\b(?:G_?a?|Ga|τ\w*|tau\w*|shear (?:modulus|strength|str
 const designsBond = (said: string): boolean => DESIGNS.test(said) && ON_TOP.test(said) && !LET_IN.test(said) && BOND_WORD.test(said)
   && sentences(said).some((part) => BOND_NAMED.test(part)) && ADHESIVE_SHEAR.test(said);
 const BOND_WORD = /\bbond(?:ed|ing|s)?\b/i;
-const statesBond = (said: string): boolean => statesValues(said) && (saysJoint(said) || saysRepair(said)) && (BOND_BY_NAME.test(said) || designsBond(said));
+const statesBond = (said: string): boolean => statesValues(said) && (saysJoint(said) || saysRepair(said)) && (BOND_BY_NAME.test(said) || designsBond(said)) || givesABond(said);
+/** A bond told by what is given of it and not by its name (ADR-0184 amendment 43): the layer between two parts with its own shear or stiffness, or a
+ * lap or a splice held by an adhesive, or the equation of a bond asked for. No other work of the site is stated by an adhesive's shear, so the wording
+ * is free: "two sheets glued over 25 mm", "a strap over the butt", "a seam", "a strip on each face". Where the statement mends something it is the bond's
+ * unless it names a flush repair's shape, gives no modulus, or gives the layup of both the part and the patch: the repair's page works those from their plies. */
+const LAYER = /\b(?:adhesives?|resin (?:line|layer|film)|glues?|glued|glue[- ]?lines?|pastes?|bond[- ]?(?:lines?|layers?)|films?|bond(?:ed|s)?|epoxy(?!\s*(?:laminates?|plies|ply|prepregs?|coupons?|plates?|panels?|skins?|strips?|tape|fabric|cloth|composite)))\b/i;
+const LAYER_SHEAR = /\bG_?a?\b.{0,12}?\d[\d.,e]*\s*(?:MPa|GPa|psi|ksi|Msi)\b|\bshear (?:modulus|strength|stiffness)\b|\b(?:MPa|psi|ksi)\s+(?:in|of) shear\b|\bPoisson/i;
+const LAYER_STIFF = /\b(?:adhesives?|resin (?:line|layer|film)|glues?|glue[- ]?lines?|pastes?|bond[- ]?(?:lines?|layers?))\b(?:[^.;]|\.\d){0,40}?\d\s*(?:MPa|GPa|psi|ksi|Msi)\b/i;
+const LAPPED = /\b(?:laps?|lapped|overlaps?|splices?|straps?|seams?)\b/i;
+const ADHESIVE = /\b(?:adhesives?|glues?|glued|pastes?)\b/i;
+const EQUATION = /\b(?:deriv(?:e|ation)|governing|differential|free[- ]body|set up the (?:equations?|load))\b/i;
+const ANOTHER_WORK = /\b(?:sandwich (?:panels?|beams?|plates?|structures?|cores?)|honeycomb|foam|cores?|coupons?|dog-?bones?|open[- ]hole|tabs|wings?(?! (?:skins?|panels?|spars?|ribs?|roots?)\b)|delaminat\w+|cohesive|G_?I{1,2}c)\b/i;
+const givesABond = (said: string): boolean => {
+  if (ANOTHER_WORK.test(said) || !LAYER.test(said)) return false;
+  const values = (said.match(STATED_VALUE) ?? []).length;
+  // in symbols: the equation of a bond, or a long statement that gives an adhesive's modulus and no number
+  if (values < 2 && ADHESIVE.test(said) && (EQUATION.test(said) || words(said) > 25 && /\b(?:modulus|moduli)\b/i.test(said))) return true;
+  if (LET_IN.test(said) || /\brepairs?\b/i.test(said) || MENDS.test(said) && /\b(?:depth|deep)\b/i.test(said) || (said.match(/\[[^\]]*\d\s*\/[^\]]*\]/g) ?? []).length > 1) return false;
+  const stiff = (said.match(/\d\s*(?:GPa|Msi)\b/gi) ?? []).length; // a repair whose skin or adhesive has no modulus given is the repair page's to complete
+  if (REPAIR.test(said) && !(stiff && (LAYER_STIFF.test(said) || /\bG_?a?\b|\bshear modulus\b/.test(said)))) return false;
+  return values >= 4 && (LAYER_SHEAR.test(said) || LAYER_STIFF.test(said) || LAPPED.test(said) && ADHESIVE.test(said));
+};
 /** A doubler or a strap bonded on, in one sentence: a joint of its own, or a repair where the statement says what it mends (ADR-0240). */
 const BONDED_DOUBLER = /\b(?:doublers?|straps?|splice plates?|cover plates?)\b/i;
 const doublerBonded = (said: string): boolean => sentences(said).some((part) => BOND_SAID.test(part) && BONDED_DOUBLER.test(part));
@@ -174,7 +203,8 @@ export function readIntent(text: string): Intent | null {
     const named = NAMES.find(([, re]) => re.test(said));
     if (named && !/\?\s*$/.test(said)) return { target: named[0], start: true };
   }
-  const found = WORDS.find(([, re]) => re.test(said));
+  // a specimen told by its grips or its gauge length, stated with its numbers, is a coupon under any name: "pull a strip, 130 mm between the grips"
+  const found = WORDS.find(([, re]) => re.test(said)) ?? (statesValues(said) && GRIPPED.test(said) ? (["coupon", GRIPPED] as const) : undefined);
   if (!found) return null;
   // a statement naming the work asks for it; a question starts nothing unless it asks for the work itself
   return { target: found[0], start: !QUESTION.test(said) || ASKS_FOR.test(said) };

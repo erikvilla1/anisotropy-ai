@@ -3,7 +3,7 @@ joint's own tools, with the checks and the one approval every plan has (ADR-0144
 holds its table and sends it with the sentence, and the plan's `base` is its digest.
 
 - The tools: `describe` (the joint, or any part of it, in values, converted and multiplied out by the engine's `describe_bolted`),
-  `answer` (a question of the result), `compare` (several values of one input), `improve` (every input tried, and ranked by what it
+  `answer` (a question of the result), `compare` (several values of one input, or the one at which the joint carries its load), `improve` (every input tried, and ranked by what it
   helps) and `design` (an open layout, laid out by the design rules and worked with each material and size on offer).
 - `check_bolted_plan`: the checks a plan passes before it is kept. A description that leaves values out is kept: what is stated is not lost,
   and what is missing is asked for by code, all of it at once (`worked`). The model never asks for a value.
@@ -19,7 +19,7 @@ from typing import Any
 
 from anisotropy_engine.bolted import (AVERAGE, CONCENTRATIONS, DIAMETERS, EQUAL, HUTH, METHODS, Bolted, MissingValues, bolted_kind, bolted_missing, bolted_path,
                                       bolted_report, bolted_words, compare_bolted, describe_bolted)
-from anisotropy_engine.bolted_design import DESIGN_PATHS, GOALS, design_bolted, design_limits, improve_bolted
+from anisotropy_engine.bolted_design import DESIGN_PATHS, GOALS, NEEDED, SIZED, design_bolted, design_limits, improve_bolted, size_bolted
 from anisotropy_engine.units import UNIT_SYSTEMS
 
 from . import specialists, tool_list, typical_values
@@ -379,6 +379,15 @@ def check_bolted_plan(raw: dict[str, Any], sentence: str, table: dict[str, Any])
                 kept.append(_step(0, "Report", tool, f"{answer_line(args['question'].strip())} (read as: {ASKS_WORDS[args['asks']]})", quote=quote, question=args["question"].strip(),
                                   change={"asks": args["asks"]}))
             continue
+        if tool == "compare" and _sized(args.get("stated")):  # one input to find: the value at which the joint carries its load
+            path = args["stated"][0]["path"]
+            reason = _question_reason(args.get("question"), sentence) or (None if path in SIZED else f"{path} is not a size worked out from the load; those are {', '.join(SIZED)}")
+            if not reason:
+                kept.append(_step(0, "Solver", tool, f"Find {'how many bolts are needed for' if path == 'rows.all.bolts' else 'how many rows are needed for' if path == 'rows.count' else COMPARED_WORDS.get(path.rpartition('.')[2], path) + ' needed for'} the load", quote=quote, question=args["question"].strip(),
+                                  change={"action": "size", "path": path}))
+            elif not left_out(quote):
+                refuse(reason)
+            continue
         if tool == "compare":
             entries, reasons = _stated(args.get("stated"), sentence)
             reason = _question_reason(args.get("question"), sentence)
@@ -453,6 +462,11 @@ def check_bolted_plan(raw: dict[str, Any], sentence: str, table: dict[str, Any])
     return out
 
 
+def _sized(stated: Any) -> bool:
+    """Whether a comparison's one entry asks for the value of an input, not for its results at several."""
+    return isinstance(stated, list) and len(stated) == 1 and isinstance(stated[0], dict) and str(stated[0].get("value") or "").strip() == NEEDED
+
+
 IMPROVE_LINE = {"failure": "Try each input higher and lower, and rank what raises the failure load", "bolts": "Try each input higher and lower, and rank what lowers the load on the most loaded bolt"}
 
 
@@ -503,6 +517,17 @@ def worked(table: dict[str, Any], steps: list[dict[str, Any]]) -> dict[str, Any]
                 return {"table": table, "report": None, "missing": exc.missing, "question": asks_for(exc.missing), "compared": {}}
             table = found["table"]
             done[step["n"]] = {"kind": "design", **{key: value for key, value in found.items() if key not in ("table", "report")}}
+        elif step["tool"] == "compare" and step["change"]["action"] == "size":  # a size the sentence leaves to be found is then the joint's
+            try:
+                found = size_bolted(table, step["change"]["path"])
+            except MissingValues as exc:
+                return {"table": table, "report": None, "missing": exc.missing, "question": asks_for(exc.missing), "compared": {}}
+            except ValueError as exc:
+                done[step["n"]] = {"kind": "size", "path": step["change"]["path"], "refused": str(exc)}
+                continue
+            if found["stated"] is None:
+                table = found["table"]
+            done[step["n"]] = {"kind": "size", **{key: value for key, value in found.items() if key != "table"}}
     missing = bolted_missing(table)
     if missing:
         return {"table": table, "report": None, "missing": missing, "question": asks_for(missing), "compared": {}}
@@ -515,7 +540,7 @@ def worked(table: dict[str, Any], steps: list[dict[str, Any]]) -> dict[str, Any]
                 compared[step["n"]] = {"kind": "improve", "refused": f"{exc}. State {', '.join(exc.missing)}."}
             except ValueError as exc:
                 compared[step["n"]] = {"kind": "improve", "refused": str(exc)}
-        if step["tool"] == "compare":
+        if step["tool"] == "compare" and step["change"]["action"] == "compare":
             change = step["change"]
             unit = change["values"][0]["unit"]
             try:

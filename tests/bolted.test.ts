@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
-import { answeredAsk, asksOf, asksWhy, boltBars, boltedAnswers, boltedCompareView, boltedDesignView, boltedGraph, boltedNext, boltedSaid, boltedTitle, boltedValues, keptBolted, matrixTables, modeBars, mostLoaded, PATCH_NOT_TESTED, rowsTable, ruleRows, type BoltedAsks } from "../lib/bolted";
+import { answeredAsk, asksOf, asksWhy, boltBars, boltedAnswers, boltedCompareView, boltedDesignView, boltedGraph, boltedNext, boltedSaid, boltedSizeView, boltedTitle, boltedValues, keptBolted, matrixTables, modeBars, mostLoaded, PATCH_NOT_TESTED, rowsTable, ruleRows, type BoltedAsks, type BoltedSize } from "../lib/bolted";
 import { improveView } from "../lib/improve";
 import { readBolted, readJoint, readRepair, routeStart } from "../lib/work-intent";
 import { routeWorkspace } from "../lib/draft";
@@ -228,4 +228,20 @@ test("rows that carry the same are said to, and a metal's evened out stress has 
   assert.match(boltedSaid("bolts", even, ROWS.bolted).lead, /^Every row carries the same: 25 % of the load/);
   assert.ok(ROW.report!.yielded!.load > ROW.report!.failure!.load);
   assert.ok(boltedSaid("failure", ROW.report!, ROW.bolted).rest.some((l) => /with the stress spread evenly between the holes it fails at [\d,.]+ N\/mm, by /.test(l)));
+});
+
+test("a size found from the load is said first, with what decides it and the size beside it (ADR-0236 amendment 4)", () => {
+  const report = ROW.report!, size = (over: Partial<BoltedSize>): BoltedSize => ({ kind: "size", path: "bolt.diameter", value: 9.874, unit: "mm", sense: "least", stated: null, first: "shear of the bolts", load: 250, load_unit: "N/mm",
+    assumed_row: false, rows: [{ value: 7.9, failure: { load: 160, words: "shear of the bolts" } }, { value: 9.874, failure: { load: 250, words: "shear of the bolts" } }], rules_missed: [], ...over });
+  const pin = boltedSizeView(size({}), report)!;
+  assert.equal(pin.lead, "The bolt diameter has to be at least 9.874 mm to carry the 250 N/mm");
+  assert.equal(pin.second, "What decides it is shear of the bolts.");
+  assert.match(boltedSizeView(size({ stated: 8 }), report)!.rest[0], /^The 8 mm you gave is not enough\.$/);
+  const pitch = boltedSizeView(size({ path: "layout.pitch", sense: "most", value: 45, over: 500, bolts: 12 }), report)!;
+  assert.equal(pitch.lead, "The spacing across the load may be at most 45 mm to carry the 250 N/mm");
+  assert.match(pitch.rest[0], /12 bolts in each row/);
+  const count = boltedSizeView(size({ path: "rows.all.bolts", unit: "", value: 6, assumed_row: true, rows: [{ value: 5, failure: { load: 72000, words: "bearing" } }, { value: 6, failure: { load: 86400, words: "bearing" } }], load: 80000, load_unit: "N" }), report)!;
+  assert.match(count.lead, /^6 bolts (?:in each row )?carry the 80,000 N$/);
+  assert.match(count.second!, /5 would fail at 72,000 N\.$/);
+  assert.equal(boltedSizeView(size({ refused: "No value carries that load" }), report), null);
 });

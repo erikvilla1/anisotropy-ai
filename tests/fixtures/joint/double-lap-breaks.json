@@ -1862,6 +1862,10 @@
        "checked": true,
        "strength": 320.0,
        "whole": 1920.0,
+       "bond_holds": {
+        "limit": 0.3732829236453744,
+        "failure": 1.458333333333333
+       },
        "load": 1920.0,
        "total": null,
        "reserve": {
@@ -1881,6 +1885,10 @@
        "checked": true,
        "strength": 250.0,
        "whole": 1500.0,
+       "bond_holds": {
+        "limit": 0.47780214226607925,
+        "failure": 1.8666666666666663
+       },
        "load": 1500.0,
        "total": null,
        "reserve": {

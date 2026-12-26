@@ -1860,6 +1860,10 @@
        "checked": true,
        "strength": 75000.0,
        "whole": 2250.0,
+       "bond_holds": {
+        "limit": 0.788810637746616,
+        "failure": 5.050852513304882
+       },
        "load": 2250.0,
        "total": null,
        "reserve": {
