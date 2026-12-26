@@ -56,10 +56,10 @@ dip it as they run across a ply stop where the fibres still carry the loads), or
 loads than at the start (what it carries after, on the plies'
 residual stiffness, is not a load it takes). Where only moving supports load the part (amendment 2), the force is the one the moves
 work against, the ultimate is the move at the largest force, and the curve is followed until the part is that soft and every crack
-started has opened ("traced"), or, where most of its work is then held by fibres still whole, bent as an unsymmetric laminate bends
-once its plies crack, short of the end ("bent", amendment 8); or it is that soft, the cracks of the last step have opened and
-the next tooth needs the supports moved further than they have been (the cracks left part open in what unloaded are not opened by
-pulling the broken part on); or, with fibres breaking, the curve has turned back under the move of its largest force and the
+started has opened ("traced"); or it is that soft, the cracks of the last step have opened and the next tooth needs the supports
+moved further than they have been (the cracks left part open in what unloaded are not opened by pulling the broken part on).
+Where plies still whole then hold most of its work it is not broken but bent, as an unsymmetric laminate bends once its
+other plies crack, short of the end ("bent", amendment 8). Or, with fibres breaking, the curve has turned back under the move of its largest force and the
 force is under `FELL` of the largest (the cracks run with the supports held, and the rest of the fall is not
 followed). Matrix cracks never end it alone.
 
@@ -75,6 +75,7 @@ import numpy as np
 
 from anisotropy_engine.lamina import Lamina
 from anisotropy_engine.laminate import Ply, abd_matrices, ply_interfaces
+from anisotropy_engine.rotation import transformed_reduced_stiffness
 
 from .facet_damage import DISCOUNT, _reach, hashin_ratios
 from .facet_shell import FacetShell, FacetSolution, Glued, Laminate, Tie
@@ -160,20 +161,25 @@ def ply_strains(solution: FacetSolution, plies: Sequence[list[Ply]], base: np.nd
     return out
 
 
-def whole_fibres_share(solution: FacetSolution, plies: Sequence[list[Ply]], base: np.ndarray, whole: np.ndarray, work: float) -> float:
-    """The share of the part's `work` (twice its strain energy, J) that fibres stretched or bent along themselves hold, in the plies of
-    each element where `whole` (ne, plies): near nothing where the part hangs together by cracked plies' residual stiffness."""
+def unbroken_share(solution: FacetSolution, plies: Sequence[list[Ply]], base: np.ndarray, tooth: np.ndarray, work: float) -> float:
+    """The share of the part's `work` (twice its strain energy, J) that what is still whole holds: all the work of a ply no crack has
+    begun in, `tooth` (ne, plies, 4) all none, and the fibres' own along themselves in a ply only its matrix has cracked. In a part in
+    two every path crosses cracked plies' residual stiffness, which then holds nearly all of it: this is near one over how many
+    times softer the part is."""
     area, held = characteristic_lengths(solution.shell) ** 2, 0.0
+    uncracked, fibres = ~(tooth > 0).any(axis=2), ~(tooth[:, :, :2] > 0).any(axis=2)
     for s, stack in enumerate(plies):
         members = np.flatnonzero(base == s)
         z = np.asarray(ply_interfaces(list(stack)))
         for k, ply in enumerate(stack):
             c, s_ = np.cos(np.radians(ply.angle_deg)), np.sin(np.radians(ply.angle_deg))
             along = np.array([c * c, s_ * s_, c * s_])
-            bent = solution.curvature[members] @ along
-            stretched = solution.strain[members] @ along + 0.5 * (z[k] + z[k + 1]) * bent
-            t = z[k + 1] - z[k]
-            held += ply.material.E1 * t * float((area[members] * whole[members, k] * (stretched**2 + bent**2 * t**2 / 12)).sum())
+            t, curved = z[k + 1] - z[k], solution.curvature[members]
+            middle = solution.strain[members] + 0.5 * (z[k] + z[k + 1]) * curved
+            for which, stiffness in ((uncracked, transformed_reduced_stiffness(ply.material, ply.angle_deg)),
+                                     (fibres & ~uncracked, ply.material.E1 * np.outer(along, along))):
+                per_area = t * np.einsum("ei,ij,ej->e", middle, stiffness, middle) + t**3 / 12 * np.einsum("ei,ij,ej->e", curved, stiffness, curved)
+                held += float((area[members] * which[members, k] * per_area).sum())
     return held / max(work, 1e-300)
 
 
@@ -335,6 +341,11 @@ def soften_to_failure(shell: FacetShell, plies: Sequence[list[Ply]], energies: S
             return 0.5 * factor ** 2 * (1.0 / before - 1.0 / after)
         return 0.5 * factor ** 2 * before * (1.0 - before / after)
 
+    def bends() -> bool:
+        """Whether a part this soft is only bent, not in two: an unsymmetric laminate's cracks leave its load to plies still whole and
+        off its middle, which it bends far softer."""
+        return unbroken_share(unit, plies, base, tooth, 1.0 / compliance(unit)) > 0.5
+
     damage = np.zeros((ne, count, 4))
     try:
         unit = solve(damage)
@@ -358,9 +369,7 @@ def soften_to_failure(shell: FacetShell, plies: Sequence[list[Ply]], energies: S
         broken = compliance(unit) > COLLAPSE * start
         if loads_moves:
             if broken and not ((tooth > 0) & (tooth < last)).any():
-                # in two, or only bent: an unsymmetric laminate's cracks let its fibres, whole and off its middle, bend it far softer
-                fibres_hold = whole_fibres_share(unit, plies, base, ~(tooth[:, :, :2] > 0).any(axis=2), 1.0 / compliance(unit))
-                out.stopped = "bent" if fibres_hold > 0.5 else "traced"
+                out.stopped = "bent" if bends() else "traced"
                 break
         elif broken:
             out.stopped = "gave way"
@@ -399,7 +408,7 @@ def soften_to_failure(shell: FacetShell, plies: Sequence[list[Ply]], energies: S
         if loads_moves and broken and factor > furthest and not ran:
             # broken, its running cracks opened, and the next tooth only where the supports move further than they have: the cracks
             # left started in what unloaded are not opened by pulling its remains apart on the plies' residual stiffness
-            out.stopped = "gave way"
+            out.stopped = "bent" if bends() else "gave way"
             break
         # the state just before this step's teeth, at the load that reaches them
         state = scaled(unit, factor)

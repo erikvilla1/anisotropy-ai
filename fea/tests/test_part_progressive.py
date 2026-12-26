@@ -336,13 +336,32 @@ def test_a_laminate_that_bends_away_once_its_plies_crack_is_not_said_to_be_in_tw
     answer = part_settle.settle(path, mapped, made, element_size_mm=5.0).answer
     found = answer["progressive"]
     assert found["stopped"] == "bent" and not any("fibre" in event["mode"] for event in found["events"])
-    assert "in two" not in found["says"].replace("It is not in two", "") and "with its fibres whole" in found["says"]
+    assert "in two" not in found["says"].replace("It is not in two", "") and "held by plies still whole" in found["says"]
     check = next(c for c in answer["checks"] if c["name"] == "ultimate load")
     assert not check["passed"] and not check["settled"] and "at most" not in check["says"] and "the largest force was not reached" in check["says"]
     assert "meshes" not in check["says"] and "at most" not in headline(answer) and "short of the break" in headline(answer)
     made["regions"][0]["plies"] = [{**ply, "angle_degrees": 90} for ply in made["regions"][0]["plies"]]
     parted = part_solve.solve(path, mapped, made, element_size_mm=5.0).answer
     assert parted["progressive"]["stopped"] == "traced" and "in two" in parted["progressive"]["says"]
+
+
+@pytest.mark.parametrize("angles", [(0,) + (90,) * 7, (0,) + (90,) * 15, (0, 0, 90, 90, 90, 90, 45, 45, 90, 90), (90, 90, 60, 60, 45, 45)])
+def test_what_whole_plies_hold_across_their_fibres_counts_as_whole(strip, angles):  # noqa: F811
+    """Plies beside the 0 degree one never crack, and bent with it they hold most of the strip's work across their fibres: with the
+    fibres' own work alone these strips read under half whole, and were said to be in two."""
+    path, mapped = strip
+    made = gripped_along_the_pull(mapped, move_mm=6.0)
+    made["regions"][0]["plies"] = [{**made["regions"][0]["plies"][0], "angle_degrees": a} for a in angles]
+    found = part_solve.solve(path, mapped, made, element_size_mm=5.0).answer["progressive"]
+    assert found["stopped"] == "bent" and not found["ultimate_settled"]
+
+
+@pytest.mark.parametrize("angles", [(45, 45, -45, -45), (90, 45), (10,) * 4])
+def test_a_strip_whose_every_ply_has_cracked_across_is_in_two(strip, angles):  # noqa: F811
+    path, mapped = strip
+    made = gripped_along_the_pull(mapped, move_mm=6.0)
+    made["regions"][0]["plies"] = [{**made["regions"][0]["plies"][0], "angle_degrees": a} for a in angles]
+    assert part_solve.solve(path, mapped, made, element_size_mm=5.0).answer["progressive"]["stopped"] == "traced"
 
 
 def test_a_static_pull_gripped_along_the_pull_alone_reads_the_one_state_of_the_strip(strip):  # noqa: F811

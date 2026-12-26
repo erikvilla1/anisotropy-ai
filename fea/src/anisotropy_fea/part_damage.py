@@ -364,8 +364,8 @@ def stages_of(events: list[dict], pull: dict, top: int | None) -> list[dict]:
 NOT_ENDED = ("solves", "bent")  # a pull that stopped before the part had broken: its largest force so far is not known to be the largest
 PULLED_STOPPED_WORDS = {
     "traced": "every crack that began has opened and the part is in two: its curve was followed to the end",
-    "bent": ("the cracked plies let the part bend, and it is more than ten times softer than at the start with its fibres whole. It is not "
-             "in two: it bends further than this solve can follow, so its largest force is not known, and the one said is the largest until "
+    "bent": ("the cracked plies let the part bend, and it is more than ten times softer than at the start, held by plies still whole. It is "
+             "not in two: it bends further than this solve can follow, so its largest force is not known, and the one said is the largest until "
              "there. Hold its ends from turning, or make its laminate the same about its middle"),
     "solves": ("it was followed for as many steps again past its largest force, or for the most steps allowed, and the force had not "
                "fallen away: the break has spread, so the largest force is at least this"),
