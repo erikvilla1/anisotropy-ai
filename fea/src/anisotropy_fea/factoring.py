@@ -10,16 +10,22 @@ energy), so K u = f is solved by factoring K once and substituting. Two librarie
 `ANISOTROPY_FACTOR=cholmod` asks for CHOLMOD; where the package is not installed SuperLU answers as before, so the switch
 never stops a solve. Both give `solve` and `pivots`, the diagonal of the factors on the same scale (U's diagonal for SuperLU,
 the squares of L's for Cholesky: the D of K = L D L'), by which a caller judges how near K is to singular. A matrix that is
-not positive definite raises RuntimeError from either."""
+not positive definite raises RuntimeError from either.
+
+A repair's run solves one matrix after another whose entries sit in the same places, a turn at a time (`ply_damage.Holder`):
+`SamePlaces` solves those, finding CHOLMOD's order of elimination once and only the numbers at each turn (ADR-0141 amendment 9).
+`ANISOTROPY_REPAIR_FACTOR` names the library for these runs alone; where it is not set, `ANISOTROPY_FACTOR` does."""
 
 from __future__ import annotations
 
 import os
+import warnings
 
 import numpy as np
 from scipy.sparse.linalg import splu
 
 SWITCH = "ANISOTROPY_FACTOR"
+REPAIR_SWITCH = "ANISOTROPY_REPAIR_FACTOR"
 SUPERLU, CHOLMOD = "superlu", "cholmod"
 # How SuperLU factors the stiffness (ADR-0073 amendment 2). The three belong together: the ordering is the one for a symmetric
 # pattern, and the pivot stays on the diagonal so that ordering holds. The ordering without the diagonal pivot fills the factor in
@@ -36,9 +42,10 @@ def cholmod_module():
     return cholmod
 
 
-def chosen() -> str:
-    """The library a factor is taken by now: CHOLMOD only where the switch asks for it and it is installed."""
-    asked = os.environ.get(SWITCH, SUPERLU).strip().lower()
+def chosen(repairs: bool = False) -> str:
+    """The library a factor is taken by now: CHOLMOD only where the switch asks for it (for `repairs`, their own where it is set)
+    and it is installed."""
+    asked = ((os.environ.get(REPAIR_SWITCH) if repairs else None) or os.environ.get(SWITCH) or SUPERLU).strip().lower()
     return CHOLMOD if asked == CHOLMOD and cholmod_module() is not None else SUPERLU
 
 
@@ -87,3 +94,46 @@ class CholeskyFactor:
 def factor(K):
     """The factors of K by the chosen library."""
     return CholeskyFactor(K) if chosen() == CHOLMOD else LUFactor(K)
+
+
+# A repair's softened slice may press or slide past what it can rest in, and its matrix is then not positive definite: these are
+# SuperLU's settings for it (`bond_solver.FACTOR`), which pivot off the diagonal where they must
+GENERAL_FACTOR = {"permc_spec": "MMD_AT_PLUS_A"}
+RESIDUAL_ALLOWED = 1e-8  # of the largest load: what CHOLMOD's answer may leave of the equations; past it SuperLU answers instead
+
+
+class SamePlaces:
+    """Solves K x = f for one symmetric K after another whose entries sit in the same places.
+
+    With CHOLMOD the order of elimination and the places of the factor are found once, from the first matrix, and each later one
+    has only its numbers worked out, which is half the time or less. Its answer is put back into the equations and kept only where
+    they hold (`RESIDUAL_ALLOWED`). Where they do not, or the matrix is not positive definite, or CHOLMOD is not the library
+    chosen, SuperLU answers, as it always did."""
+
+    def __init__(self) -> None:
+        self.library = chosen(repairs=True)
+        self.by_superlu = 0  # how many answers SuperLU gave
+        self._factor, self._indptr, self._indices = None, None, None
+
+    def _cholesky(self, K):
+        """CHOLMOD's factor of K, in the order found for these places."""
+        cholmod = cholmod_module()
+        same = self._factor is not None and np.array_equal(K.indptr, self._indptr) and np.array_equal(K.indices, self._indices)
+        if not same:
+            self._factor, self._indptr, self._indices = cholmod.CholeskyFactor(K, lower=True), K.indptr.copy(), K.indices.copy()
+        try:
+            self._factor.factorize(K)
+        except cholmod.CholmodNotPositiveDefiniteError:
+            return None
+        return self._factor
+
+    def solve(self, K, rhs: np.ndarray) -> np.ndarray:
+        if self.library == CHOLMOD:
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore")  # "nearly singular": the check below says whether the answer holds
+                factor = self._cholesky(K)
+                answer = None if factor is None else np.asarray(factor.solve(np.asarray(rhs, dtype=float))).reshape(np.shape(rhs))
+            if answer is not None and np.abs(K @ answer - rhs).max() <= RESIDUAL_ALLOWED * np.abs(rhs).max():
+                return answer
+        self.by_superlu += 1
+        return splu(K, **GENERAL_FACTOR).solve(rhs)

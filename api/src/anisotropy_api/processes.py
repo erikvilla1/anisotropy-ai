@@ -19,9 +19,9 @@ POSIX = os.name == "posix"
 # Popen's arguments that make a tool the leader of its own process group, so the group's id is the tool's process id.
 OWN_GROUP: dict = {"start_new_session": True} if POSIX else {}
 # The tools running side by side on one machine. The API answers more requests than this at once (`main.REQUESTS_AT_ONCE`), since most of
-# them wait for the AI's provider; a tool takes a processor and memory of its own, so a tool past this many waits its turn (ADR-0056
-# amendment 19).
-TOOLS_AT_ONCE = 40
+# them wait for the AI's provider; a tool takes a processor and up to 0.3 GB of its own, so a tool past this many waits its turn. Forty
+# of the largest are more than the hosted container's 8 GB and sixteen are not (ADR-0056 amendments 19 and 20).
+TOOLS_AT_ONCE = 16
 TOOLS = threading.BoundedSemaphore(TOOLS_AT_ONCE)
 
 

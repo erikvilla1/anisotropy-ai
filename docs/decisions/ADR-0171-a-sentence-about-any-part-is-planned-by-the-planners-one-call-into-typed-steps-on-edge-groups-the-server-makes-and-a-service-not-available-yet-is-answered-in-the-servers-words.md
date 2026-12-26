@@ -552,7 +552,7 @@ Two part bank questions (148).
 
 **Evidence.** `cd api && uv run pytest tests/test_part_planner_pull.py tests/test_part_plan_questions.py`: eight wordings of one set of made-up strengths read the same values, copies that mix two names' numbers or have no unit are refused, energies under a heading, and eight ways to say an end is free to narrow beside three plates whose free edges are not that. One new question in `tests/assistant-questions/part-agent.json`. No evidence yet from a real model.
 
-**Not built.** A value split from its name by the way it acts ("tensile strength 2000 MPa along the fibres and 50 MPa across them") is still asked for again.
+**Not built.** A value split from its name by the way it acts ("tensile strength 2000 MPa along the fibres and 50 MPa across them") is still asked for again (built in amendment 35).
 
 ## Amendment 34, 2026-12-26 (words that say only how an end is moved ask for no step beside the move; not yet confirmed by the founder)
 
@@ -561,3 +561,13 @@ Two part bank questions (148).
 **Decision.** In a plan that moves an end and follows it to failure, a clause that says only that the part is run by its stroke, displacement, position or crosshead, or slowly (`pull_words.HOW_LOADED`), asks for nothing more. A clause that gives a load, a length or a place still does. A progressive step stands on the words of ADR-0206 amendment 40 as well as its own, and plies whose toughness is given soften by it.
 
 **Evidence.** `cd api && uv run pytest tests/test_pull_words.py tests/test_part_planner_pull.py`.
+
+## Amendment 35, 2026-12-26 (a strength, a modulus or a toughness whose name is split about its value is read; not yet confirmed by the founder)
+
+**Context.** Amendment 33 reads a constant's whole name on one side of its value and left out a name split about it: "tensile strength 1900 MPa along the fibres and 52 MPa across them", "fibre tension 1900 MPa, compression 1150 MPa". Data sheets and engineers write tables so.
+
+**Options.** (a) Ask the engineer to say it again: rejected, the statement is complete. (b) Let the model name the value: rejected, as in amendment 4. (c) Read a name's two halves, the way (tension, compression) and the side (along, across), each value beside one half with the other said before it (chosen).
+
+**Decision.** `_split_written` reads such runs in a sentence that says "strength" or "modulus", and `_split_energies` in one that says an energy or a toughness, by one rule (`_split_runs`). Nothing is read across another number, another constant or any word that is not part of such a name, and a value a whole name has read keeps it. A step's copy may then hold half a name: the value is the one the whole sentence writes for that constant, and only where the copy holds its number. A unit said once in a list's heading holds past its semicolons when the heading says what the list is of. "The same in tension and compression" gives both ways one value.
+
+**Evidence.** `cd api && uv run pytest tests/test_part_planner_pull.py`: five wordings of one set of made-up strengths and four of toughnesses; a copy with another strength's number is refused. No evidence yet from a real model.

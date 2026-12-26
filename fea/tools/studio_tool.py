@@ -144,7 +144,8 @@ def serve(root: Path) -> None:
     A request that fails is answered with its error and the worker stays; everything `live` prints goes to stderr, so stdout carries the
     answers alone. A request's own `root` is the coupons' folder for that request alone (ADR-0106); without one, this worker's. A request
     with `"check": true` is the setup check alone, as the `check` command answers it (ADR-0148); one with `"wing"` is a wing's shape, as
-    `wing-shape` answers it (ADR-0150)."""
+    `wing-shape` answers it (ADR-0150); one with `"coupons": true` or `"reopen": <coupon>` is the list or a coupon's rows, as the
+    `coupons` and `values` commands print them, written to `coupons.json` or `values.json` in its folder (ADR-0056 amendment 20)."""
     answers = sys.stdout
     sys.stdout = sys.stderr
     print(json.dumps({"ready": True, "imports": IMPORT_SECONDS}), file=answers, flush=True)
@@ -161,8 +162,14 @@ def serve(root: Path) -> None:
             if "wing" in request:  # a wing's shape changed in CAD (ADR-0150): built, nothing meshed or written; no rows, no coupon folder
                 print(json.dumps({"state": wing_shape(Path(request["wing"]), Path(request["out"]))}), file=answers, flush=True)
                 continue
+            if request.get("coupons") is True:
+                write_compact(Path(request["out"]) / "coupons.json", coupons(request_root(request, root)))
+                print(json.dumps({"state": "listed"}), file=answers, flush=True)
+                continue
             with enabled.every_test(request.get("every") is True):  # a founder's request (ADR-0089 amendment 5); the next is judged anew
-                if "model" in request:  # the model as a file for another program (ADR-0129): nothing is solved
+                if "reopen" in request:
+                    answer = {"state": reopened(request["reopen"], Path(request["out"]), request_root(request, root))}
+                elif "model" in request:  # the model as a file for another program (ADR-0129): nothing is solved
                     answer = {"state": model_file(Path(request["values"]), request["model"], Path(request["out"]), request_root(request, root))}
                 elif request.get("check") is True:  # a shape changed in CAD, judged by the setup check alone (ADR-0148): nothing is solved
                     answer = {"state": check(Path(request["values"]), Path(request["out"]), request_root(request, root))}
@@ -252,6 +259,16 @@ def values(name: str, root: Path) -> dict:
     except enabled.NotOffered as exc:
         raise IntakeError(str(exc)) from None
     return values_of_spec(spec)
+
+
+def reopened(name: str, out: Path, root: Path) -> str:
+    """A coupon's rows for a warm worker's caller: values.json, or the reason it cannot be reopened, in the words of `values`."""
+    try:
+        write_compact(out / "values.json", values(name, root))
+        return "read"
+    except IntakeError as exc:
+        write_compact(out / "refused.json", {"refused": str(exc)})
+        return "refused"
 
 
 def solved(model, quality, timings: dict[str, float]) -> tuple[dict, dict]:

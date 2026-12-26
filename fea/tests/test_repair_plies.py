@@ -676,6 +676,16 @@ def test_the_panel_without_its_repair_first_cracks_and_reads_its_gauge_as_lamina
     assert panel.why == "parted" and panel.equilibrium_error < 1e-3
 
 
+def test_of_elements_level_with_each_other_the_first_is_named() -> None:
+    """Two mirrored plies in an even strain are as near their strength as each other, but for a solve's last digits: the first
+    of them is named, whichever library solved (ADR-0141 amendment 9). One nearer by more than those digits is named itself."""
+    from anisotropy_fea.repair_plies import _first_of_most
+
+    assert _first_of_most(np.array([0.2, 1.0, 0.5, 1.0 + 1e-12])) == 1
+    assert _first_of_most(np.array([0.2, 1.0, 0.5, 1.0 + 1e-6])) == 3
+    assert _first_of_most(np.zeros(3)) == 0
+
+
 def test_an_unsymmetric_laminate_gripped_at_its_ends_is_not_carried_without_its_repair() -> None:
     """Held flat, the panel without its repair is what a symmetric strip pulled at its ends is; an unsymmetric one would bend."""
     repair, _ = repair_from_dict(_gripped(parent={"layup": [0, 90, 0, 90]}))
