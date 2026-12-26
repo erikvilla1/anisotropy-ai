@@ -3,9 +3,10 @@
 import { cap, listed, withUnit, type CompareView } from "./compare-view";
 import { shown, unitText } from "./repair";
 
-export type ImproveOption = { value: number; refused?: string; result?: number; ratio?: number; first?: string; row?: number; rules_missed?: string[] };
+export type ImproveOption = { value: number; refused?: string; result?: number; ratio?: number; first?: string; row?: number; rules_missed?: string[]; /** a way of failing that is not checked may come before this load */ at_most?: boolean };
 export type ImproveRow = { path: string; name: string; unit: string; from: number; options: ImproveOption[]; best: ImproveOption | null; moves: number; gain: number; matters: "strong" | "some" | "little" };
-export type Improved = { kind: "improve"; refused?: string; goal: "failure" | "limit" | "bolts" | "peak"; present: number; unit: string; half?: boolean; at?: number | null; first?: string | null; rows: ImproveRow[] };
+export type Improved = { kind: "improve"; refused?: string; goal: "failure" | "limit" | "bolts" | "peak"; present: number; unit: string; half?: boolean; at?: number | null; first?: string | null; at_most?: boolean; rows: ImproveRow[];
+  /** ways of failing left out of every load here that may come first, and the values that settle them */ not_checked?: string[]; asks?: string[] };
 
 /** What the numbers are, for each goal: what it is called, and a sentence with one of its values. */
 const GOAL: Record<Improved["goal"], { what: string; is: (value: string) => string; column: string }> = {
@@ -23,13 +24,15 @@ export type ImproveView = { lead: string; second: string | null; rest: string[];
 
 export function improveView(found: Improved): ImproveView {
   const goal = GOAL[found.goal], lowers = found.goal === "bolts" || found.goal === "peak", unit = unitText(found.unit), half = found.half ? " on half of the joint" : "", num = (v: number) => withUnit(shown(v), unit);
+  const most = (o: { at_most?: boolean }) => (o.at_most ? "no more than " : "");
   const helps = found.rows.filter((r) => r.best), top = helps[0], strong = found.rows.filter((r) => r.matters === "strong"), little = found.rows.filter((r) => r.matters === "little");
   const missed = found.rows.flatMap((r) => r.options.filter((o) => o.rules_missed?.length).map((o) => ({ r, o })));
   const at = lowers && typeof found.at === "number" ? ` at the same load` : "";
   return {
-    lead: top ? `${cap(changed(top, top.best!.value))} helps most: ${goal.is(num(top.best!.result!))}${half}, not ${num(found.present)}` : `No one change ${lowers ? "lowers" : "raises"} ${goal.what} by itself`,
-    second: helps.length > 1 ? `Next: ${helps.slice(1, 3).map((r) => `${changed(r, r.best!.value)}, ${num(r.best!.result!)}`).join("; ")}.` : null,
+    lead: top ? `${cap(changed(top, top.best!.value))} helps most: ${goal.is(`${most(top.best!)}${num(top.best!.result!)}`)}${half}, not ${num(found.present)}` : `No one change ${lowers ? "lowers" : "raises"} ${goal.what} by itself`,
+    second: helps.length > 1 ? `Next: ${helps.slice(1, 3).map((r) => `${changed(r, r.best!.value)}, ${most(r.best!)}${num(r.best!.result!)}`).join("; ")}.` : null,
     rest: [
+      ...(found.not_checked?.length ? [`Not checked, and may come first: ${listed(found.not_checked)}.${found.asks?.length ? ` State ${listed(found.asks)} to count it.` : ""}`] : []),
       ...(strong.length && strong.length <= 5 ? [`What makes a strong difference: ${listed(strong.map((r) => `the ${r.name}`))}.`] : []),
       ...(little.length ? [`What makes next to none: ${listed(little.map((r) => `the ${r.name}`))}.`] : []),
       ...(found.first && !lowers ? [`It fails first by ${found.first} now, so what is weaker there is what counts.`] : []),
@@ -41,7 +44,7 @@ export function improveView(found: Improved): ImproveView {
     }),
     present: found.present, unit, what: goal.what,
     table: { caption: `Each input tried by itself, and ${goal.what}`, head: ["Input", "Now", "Tried", `${goal.column} (${unit})`, "Change", ""],
-      rows: found.rows.flatMap((r) => r.options.map((o, k) => ({ own: r === top && o.value === r.best?.value, cells: [k ? "" : cap(r.name), k ? "" : valueOf(r, r.from), valueOf(r, o.value), o.refused ? "–" : shown(o.result!),
+      rows: found.rows.flatMap((r) => r.options.map((o, k) => ({ own: r === top && o.value === r.best?.value, cells: [k ? "" : cap(r.name), k ? "" : valueOf(r, r.from), valueOf(r, o.value), o.refused ? "–" : `${o.at_most ? "≤ " : ""}${shown(o.result!)}`,
         o.refused ? "" : `${o.ratio! < 1 ? "−" : "+"}${shown(Math.abs(o.ratio! - 1) * 100, 2)} %`, o.refused ? "Can't be worked" : o.rules_missed?.length ? "Misses a design rule" : o.first ? cap(o.first) : o.row ? `Row ${o.row}` : ""] }))) },
   };
 }
