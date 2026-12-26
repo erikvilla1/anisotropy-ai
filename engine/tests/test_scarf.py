@@ -225,5 +225,11 @@ def test_a_scarf_the_same_both_ways_names_its_first_places():
 
 
 def test_shear_through_the_plies_is_named_as_left_out_where_a_side_has_plies():
-    left_out = "the plies' own shear through the thickness, which can move the bond's load a few percent either way"
+    left_out = "the plies' shear through their own thickness, which can lower the load the bond fails at by several percent"
     assert left_out in scarf_report(Scarf(_plied()))["not_checked"] and left_out not in scarf_report(Scarf(_plate()))["not_checked"]
+
+
+def test_each_side_contracting_on_its_own_is_said_where_a_bond_of_plies_yields():
+    said = lambda table: any("contract across the width on their own" in line for line in scarf_report(Scarf(table))["assumptions"])  # noqa: E731
+    elastic = _plied(adhesive={key: value for key, value in GLUE.items() if key != "plastic_strain"})
+    assert said(_plied()) and not said(elastic) and not said(_plate())

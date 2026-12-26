@@ -840,13 +840,14 @@
    "pull_across": 6.115752957298135,
    "assumptions": [
     "The scarf is even, cut along the load, and its bond is one thickness everywhere.",
-    "The patch is the plies removed, put back at the same angles."
+    "The patch is the plies removed, put back at the same angles.",
+    "Past the bond's elastic limit the laminate and the patch each contract across the width on their own, though bonded they contract together."
    ],
    "not_checked": [
     "the pull across the bond, whose average is given",
     "plies that part from each other",
     "each ply's own stress from the cure",
-    "the plies' own shear through the thickness, which can move the bond's load a few percent either way",
+    "the plies' shear through their own thickness, which can lower the load the bond fails at by several percent",
     "cover plies",
     "moisture and heat in service, beyond the values stated",
     "fatigue",

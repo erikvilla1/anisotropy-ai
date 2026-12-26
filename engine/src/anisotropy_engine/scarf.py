@@ -650,7 +650,7 @@ def _not_checked(scarf: Scarf) -> list[str]:
         out.append("stress in the bond from curing: no temperature is stated, and the patch is not the plies removed")
     if any(own.plied for own in scarf.sides.values()):
         out += ["plies that part from each other", "each ply's own stress from the cure",
-                "the plies' own shear through the thickness, which can move the bond's load a few percent either way"]
+                "the plies' shear through their own thickness, which can lower the load the bond fails at by several percent"]
     if not scarf.full:
         out.append("the bending of a repair on one side")
     if scarf.worked_m and scarf.strong and scarf.lap(scarf.worked_m).yielded_unloaded:
@@ -673,6 +673,8 @@ def _assumptions(scarf: Scarf) -> list[str]:
         out.append(f"The patch is {scarf.patch.thickness_m / length:.4g} {unit} thick in a cut {scarf.depth_m / length:.4g} {unit} deep, so it is not flush.")
     if not scarf.full:
         out.append("The load stays in line: a part-depth patch does not bend the laminate under it.")
+    if scarf.yields and any(own.plied for own in scarf.sides.values()):
+        out.append("Past the bond's elastic limit the laminate and the patch each contract across the width on their own, though bonded they contract together.")
     if scarf.change_k and scarf.shrinks_alike:
         out.append("The patch shrinks as the laminate does, so the temperature change puts no stress in the bond.")
     if scarf.mismatch or not scarf.same or not scarf.full:  # two sides alike share the load evenly at any length, where the cut goes right through
