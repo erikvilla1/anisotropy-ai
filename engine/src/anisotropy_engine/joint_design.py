@@ -9,6 +9,9 @@ joint, worked as any other (`joint_report`): the skin and the patch by the stren
 allows any, they are so many transfer lengths, 1/lambda of the joint's own shear lag, past which more length adds next to nothing. The best is the one of the least material among
 those within `NEAR` of the strongest or, where a load is asked of it and the strongest is not, the lightest that carries that load.
 
+A sentence may give the rule its shortest overlap is to be sized by instead ("add 3/lambda to the plastic zone"): the length then follows from the load the bond has to
+pass, the least that anything breaks at in a bond as long as one likes or the load asked for, over the adhesive's shear strength, with so many transfer lengths beside it.
+
 What the shear lag leaves out is left out of the choice too: peel at the ends, the bending of a one-sided patch, and the load the part carries beside the damage.
 """
 
@@ -28,11 +31,12 @@ GOALS = ("failure", "peak")
 AIMS = ("strongest", "lightest")
 # What a design is held to, under the path a sentence states it by.
 DESIGN_PATHS = {"design.damage": "length", "design.longest": "length", "design.width": "length", "design.ledge": "length", "design.ledge_thicknesses": "times", "design.drop": "length",
-                "design.load": "N", "design.aim": AIMS}
+                "design.transfer_lengths": "times", "design.load": "N", "design.aim": AIMS}
 MOST_PLIES = 16
 NEAR = 0.05  # joints within this of the strongest are taken as strong as it is: the one of the least material is chosen
 STIFFEST = 1.5  # no patch is tried much stiffer than the part it is bonded to: it draws the load to itself and bends the more
 STALE = 4  # this many more plies in a row that bring no stronger joint end the search
+LONG = 60  # so many transfer lengths make a bond as long as one likes: its ends no longer feel each other
 _SIDES = {"load_in": "the part the load comes in through", "load_out": "the part the load leaves through"}
 
 
@@ -183,6 +187,24 @@ def _laminate(base: list[dict], option: dict) -> tuple[list[dict], list[float] |
     return [entry for entry in entries if entry["path"] not in ply or entry["path"] in of_ply], _layup(said["adherends.load_out.layup"], "The patch's layup"), False
 
 
+def _by_rule(report: dict, table: dict, load: float | None, times: float) -> dict:
+    """The shortest overlap by a design rule: the plastic zones over which the adhesive passes the load it has to develop at its shear strength, and `times` transfer lengths of elastic bond beside
+    them. `report`: the joint's own, worked with a bond as long as one likes. `load`: the load per unit width asked for, None for the least that anything breaks at. A doubler's is
+    from its middle to one edge, and its bond passes the doubler's share of the load alone."""
+    answer = report["adhesives"][0]
+    breaks = answer["breaks"]
+    share, doubler = 1.0, table.get("doubler") is not None
+    if doubler:  # in a long bond the doubler takes the same share of any load
+        row = next(row for row in breaks["adherends"].values() if row.get("load") and row.get("doubler_load"))
+        share = row["doubler_load"] / row["load"]
+    develops = min(breaks["load"], load or math.inf)
+    passes, faces, transfer = develops * share, 1 if table.get("middle") is None else 2, 1 / answer["equations"]["constants"][0]["lambda"]
+    plastic, elastic = passes / (faces * table["adhesives"][0]["shear_strength"]), times * transfer
+    return {"develops": develops, "first": None if load is not None and load < breaks["load"] else breaks["first"], "passes": passes, "plastic": plastic, "elastic": elastic, "times": times, "transfer": transfer,
+            "each": plastic + elastic, "doubler": doubler, "bonds": faces,
+            "most": None if answer.get("failure_load") is None else abs(answer["failure_load"]) * share}  # what the adhesive itself passes at its failure, however long the bond
+
+
 def design_joint(data: dict | None, stated: list[dict], options: list[dict] | None = None, limits: list[dict] | None = None, whole: bool = True) -> dict:
     """The bond of a joint whose materials are stated and whose lengths, and plies where it is a patch, are open: see the module's own words.
     `stated`: a description's entries, but for what is open; the repaired part is the load-in adherend and the patch the load-out one. `options`: the materials on offer, each
@@ -240,8 +262,22 @@ def design_joint(data: dict | None, stated: list[dict], options: list[dict] | No
         first = laid(choices[0], 1 if ladder else None, [1.0])["table"]["steps"][0]["load_in_thickness"]
         held["ledge"] = max(held.get("ledge", 0.0), held["ledge_thicknesses"] * first)
     by_transfer = {"ledge": held.get("ledge") is None, "drop": ladder and held.get("drop") is None}
-    refused = None
-    for option in choices:
+    refused, rules = None, {}
+    if held.get("transfer_lengths") is not None and ladder:
+        raise ValueError("A rule of the plastic zone and so many transfer lengths sizes one overlap; a patch built up of plies has a length for each step")
+    for option in choices if held.get("transfer_lengths") is not None else []:
+        near = answered(option, None, [_neat(held.get("ledge") or 1.0)])
+        long = answered(option, None, [_neat(LONG / near["report"]["adhesives"][0]["equations"]["constants"][0]["lambda"])])
+        if long["report"]["adhesives"][0]["breaks"]["load"] is None:
+            raise MissingValues("The design is missing: the adhesive's plastic shear strain", ["the adhesive's plastic shear strain, or how many times the elastic one it is"], long["table"])
+        rule = rules[option.get("name") or ""] = _by_rule(long["report"], long["table"], held.get("load"), held["transfer_lengths"])
+        overlap = max(rule["each"], held.get("ledge") or 0.0) * (2 if rule["doubler"] else 1)
+        if room is not None and overlap > room * (1 + 1e-9):
+            refused = f"The shortest overlap by that rule is {overlap:.4g} {UNIT_SYSTEMS[units]['length'][1]}, which is longer than there is room for"
+            continue
+        taken += 1
+        rows.append(answered(option, None, [float(f"{overlap:.6g}")]))
+    for option in choices if held.get("transfer_lengths") is None else []:
         best, stale = 0.0, 0
         for plies in range(1, MOST_PLIES + 1) if ladder else [None]:
             count = plies or 1
@@ -291,4 +327,4 @@ def design_joint(data: dict | None, stated: list[dict], options: list[dict] | No
             "damage": held.get("damage"), "longest": held.get("longest"), "width": held.get("width"), "ledge": held.get("ledge"), "drop": held.get("drop"),
             "units": {"length": UNIT_SYSTEMS[units]["length"][1], "force": UNIT_SYSTEMS[units]["N"][1]},
             "by_plies": [{"name": name, "points": [{"plies": plies, "load": max(row["load"] for row in group)} for (own_name, plies), group in groups.items() if own_name == name]} for name in dict.fromkeys(key[0] for key in groups)] if ladder else [],
-            "by_transfer": [key for key, own_length in by_transfer.items() if own_length], "most": max(row["load"] for row in rows), "stiffness": _stiffness(chosen["table"]), "ply_aside": any(aside for _, _, aside in materials)}
+            "by_transfer": [key for key, own_length in by_transfer.items() if own_length and not rules], "rule": rules.get(chosen["name"]), "most": max(row["load"] for row in rows), "stiffness": _stiffness(chosen["table"]), "ply_aside": any(aside for _, _, aside in materials)}

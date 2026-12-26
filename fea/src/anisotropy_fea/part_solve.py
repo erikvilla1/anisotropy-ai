@@ -159,7 +159,7 @@ from .part_map import _area_and_centre
 from .mesh import _shear_of, _shear_profile
 from .part_setup import FREEDOMS, HOLDS, SIMPLY_FREE, TSAI_WU_NEEDS, Adhesive, PartSetupRefused, check_part_setup, held_freedoms, read_fracture_energies, read_law
 from .part_mesh_quality import mesh_quality
-from .part_rigid import held_check, held_whole
+from .part_rigid import held_check, held_whole, set_moves
 from .stopwatch import timed
 from .plate_step import HEADER, NOT_READ, PlateStepRefused, _plain, _refuse_numbers
 from .wing_model import (
@@ -2697,7 +2697,7 @@ def held_nodes(model: PartModel, setup: Setup, whole: bool = True) -> tuple[dict
         if support.moves_m is not None and any(holds[n].axes is not None for n in owned[support.id].tolist()):
             raise PartSolveRefused(f"Support {support.id} moves its edges, and another support holds a node of them along an edge's own "
                                    "axes, along which a move is not set: hold that node along the part's axes, or move another edge")
-    return owned, (held_whole(model, setup, holds) if whole else holds)
+    return owned, (held_whole(model, setup, holds, set_moves(setup, owned)) if whole else holds)
 
 
 def held_directions(model: PartModel, support: Support) -> dict[int, tuple[list[np.ndarray], list[np.ndarray]]]:
@@ -3535,7 +3535,8 @@ def read_answer(model: PartModel, setup: Setup, applied: Applied, dat: str, part
                                            (Points(e_element, e_ply, e_places, e_heights, e_local, e_ratio,
                                                    np.zeros(e_element.size, dtype=np.int64)), e_hole)], walls_out)
     checks.append(small_features(model, part_map, walls_out))
-    whole = held_check(model, setup, held_nodes(model, setup, whole=False)[1])  # held as a whole, and where (ADR-0169 am. 10)
+    stated = held_nodes(model, setup, whole=False)
+    whole = held_check(model, setup, stated[1], set_moves(setup, stated[0]))  # held as a whole, and where (ADR-0169 am. 10, 20)
     if whole is not None:
         checks.append(whole)
     if axis is not None:

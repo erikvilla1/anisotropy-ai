@@ -2159,6 +2159,10 @@ The six motions of the whole part are a translation $`t`$ and a turning $`\omega
 
 <!-- code: rigid_holds, held_whole, held_check -->
 
+A part pulled by a support that moves, with no load on it (ADR-0169 amendment 20). A moved support sets the freedoms it holds to values $`d`$ and pushes the part in those freedoms alone; a free motion is one no held row stops, so the supports' forces do no work in it, and every free motion is held as above with no test of work. A coupon whose grips hold each end along the pull alone is free to slide across the pull, to lift, and to turn about the pull and about its width: it is held across the pull at one corner and out of its plane at three, and it stretches in the one state laminate theory gives. Where one motion of the whole part meets every held row at its set value, $`\min_q \lVert R q - d \rVert \le 10^{-9} \lVert d \rVert`$ with $`R`$ the held rows, the part follows its supports unstrained (moved at one end and held nowhere else, or moved alike at both ends): there is no force to answer, and the solve refuses it in words. Checked by `carried_whole`.
+
+<!-- code: carried_whole -->
+
 ### 20.21 The bending stiffness a strip's deflection implies (`part_beam.py`)
 
 For a flat strip held at its ends and loaded normal to itself, the EI of a uniform beam with the strip's length L, supports and loads that deflects as the solved strip does, at the same place:

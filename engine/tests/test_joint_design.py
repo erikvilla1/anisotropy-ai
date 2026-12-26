@@ -150,3 +150,34 @@ def test_a_patch_given_by_its_ply_alone_is_worked_from_its_plies_in_the_order_st
     assert joint.steps[0].outer_modulus_pa == pytest.approx(130e9) and joint.steps[1].outer_modulus_pa == pytest.approx((a11 - a12**2 / a11) * 1e9)
     with pytest.raises(MissingValues, match="angles of the patch's plies"):
         design_joint(None, [*PANEL, *PLY], None, RULES)
+
+
+DOUBLED = [state("adherends.load_in.modulus", 200, "GPa"), state("adherends.load_out.modulus", 200, "GPa"), state("adherends.load_in.tension_strength", 400, "MPa"), state("adherends.load_out.tension_strength", 400, "MPa"),
+           state("steps.all.load_in_thickness", 1.6, "mm"), state("steps.all.load_out_thickness", 1.0, "mm"), state("adhesives.1.shear_modulus", 500, "MPa"), state("adhesives.1.thickness", 0.2, "mm"),
+           state("adhesives.1.shear_strength", 30, "MPa"), state("adhesives.1.plastic_ratio", 12)]
+
+
+@pytest.mark.parametrize("more, passes, faces, sides, inner", [
+    ([], 400.0, 1, 1, 1.6),  # a lap: the thinner sheet's strength, all through the bond
+    ([state("doubler", "load_out")], 640 / 2.6, 1, 2, 1.6),  # a doubler takes its share of the sheet's strength alone
+    ([state("doubler", "load_out"), state("middle", "load_in")], 640 * 2 / 3.6, 2, 2, 0.8)])  # one on each face, each bond passing half of it
+def test_the_shortest_overlap_is_the_plastic_zone_and_so_many_transfer_lengths(more, passes, faces, sides, inner):
+    found = design_joint(None, [*DOUBLED, *more], None, [state("design.transfer_lengths", 3)])
+    lam = math.sqrt(500 / 0.2 * (1 / (200000 * inner) + 1 / 200000))
+    rule, length = found["rule"], passes / (faces * 30) + 3 / lam
+    assert rule["passes"] == pytest.approx(passes, rel=1e-6) and rule["elastic"] == pytest.approx(3 / lam) and rule["each"] == pytest.approx(length, rel=1e-6)
+    assert found["table"]["steps"][0]["length"] == pytest.approx(sides * length, rel=1e-5) and found["by_transfer"] == [] and found["worked"] == 1
+    if sides == 2:  # a doubler's end alone: its elastic load times the root of 1 and twice the plastic ratio
+        assert rule["most"] == pytest.approx(faces * 30 / lam * math.sqrt(1 + 2 * 12), rel=1e-6)
+    assert found["chosen"]["load"] == pytest.approx(rule["develops"], rel=1e-6), "the joint of that length does develop it, by the yielding bond's own solution"
+
+
+def test_the_rule_takes_the_load_asked_for_and_refuses_what_it_cannot_size():
+    asked = design_joint(None, DOUBLED, None, [state("design.transfer_lengths", 2), state("design.load", 300, "N/mm")])
+    assert asked["rule"]["passes"] == 300 and asked["rule"]["plastic"] == pytest.approx(10) and asked["need"]["met"]
+    with pytest.raises(ValueError, match="longer than there is room for"):
+        design_joint(None, DOUBLED, None, [state("design.transfer_lengths", 3), state("design.longest", 20, "mm")])
+    with pytest.raises(ValueError, match="sizes one overlap"):
+        design_joint(None, PANEL, GLASS, [state("design.transfer_lengths", 3)])
+    with pytest.raises(MissingValues, match="plastic shear strain"):
+        design_joint(None, [entry for entry in DOUBLED if not entry["path"].endswith("plastic_ratio")], None, [state("design.transfer_lengths", 3)])
