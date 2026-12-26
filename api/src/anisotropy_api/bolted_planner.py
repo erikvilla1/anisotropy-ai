@@ -190,6 +190,73 @@ def _stated(entries: Any, sentence: str, design: bool = False) -> tuple[list[dic
     return out, reasons
 
 
+# What the sentence says of one part of the joint by another: "205 GPa all", "the patch is aluminium like the skin". The values are the sentence's own,
+# so they are stated, and stand in the step's line before the approval.
+_STUFF = r"(?:alumini?um|stainless|steel|titanium|brass|bronze|copper|nickel|magnesium|carbon|glass|composite|laminate|metal)"
+_MATERIAL = rf"(?:{_STUFF}|material|alloy|stock)"
+_BOLTS = r"(?:bolts?|fasteners?|rivets?|pins?|screws?)"
+_SKIN = r"(?:(?:middle|inner|main|base|parent|repaired)\s+)?(?:skin|panel|sheet|plate|part|web|laminate)"
+_PATCH = re.compile(r"\b(?:patch|doubler|repair|cover|splice|strap|outer|butt)", re.I)
+_LIKE = re.compile(rf"(?<!not )(?<!curved )(?<!shaped )(?<!bent )(?<!thick )(?<!wide )(?<!long )\b(?:like|the\s+same\s+as|same\s+as|identical\s+to)\s+the\s+{_SKIN}\b"
+                   rf"|\bsame\s+(?:(?!thick|wid|long|length|size|height|depth|shape)[\w-]+\s+)?{_MATERIAL}\b|\b{_SKIN}['’]s\s+(?:own\s+)?{_MATERIAL}\b", re.I)
+_OF_A_MATERIAL = ("modulus", "tension_strength", "bearing_strength", "shear_strength", "material")
+
+
+def _like_the_skin(sentence: str) -> bool:
+    """Whether the sentence says that the patch, or the outer plate, is of the inner one's material: in a clause that names it, and not of the bolts."""
+    for clause in re.split(r"(?<!\d)[.;]|[.;](?!\d)|\n", sentence):
+        for found in _LIKE.finditer(clause):
+            before = [m.group().lower() for m in re.finditer(rf"\b{_BOLTS}\b|{_PATCH.pattern}\w*|\b{_SKIN}\b", clause[:found.start()], re.I)]
+            if _PATCH.search(clause) and not (before and re.fullmatch(_BOLTS, before[-1])):
+                return True
+    return False
+
+
+def _of_the_skins_material(entries: list[dict[str, Any]], stated: list[dict[str, Any]], table: dict[str, Any]) -> list[dict[str, Any]]:
+    """The entries with the skin's modulus and strengths for the outer plate where they state none, from the description or the joint as it stands.
+    Nothing where they say it is of another kind."""
+    held = {f"members.{side}.{key}": {"path": "", "value": value, "unit": UNIT_SYSTEMS[table["units"]][bolted_kind(f"members.{side}.{key}")][1] if key != "material" else None}
+            for side, member in (table.get("members") or {}).items() for key, value in member.items() if key in _OF_A_MATERIAL}
+    said = {entry["path"]: entry for entry in (*stated, *entries)}
+    skin = {key: said.get(f"members.inner.{key}") or held.get(f"members.inner.{key}") for key in _OF_A_MATERIAL}
+    own = {key: said.get(f"members.outer.{key}") or said.get(f"members.all.{key}") or held.get(f"members.outer.{key}") for key in _OF_A_MATERIAL}
+    if own["material"] and skin["material"] and own["material"]["value"] != skin["material"]["value"]:
+        return entries
+    return [*entries, *({**skin[key], "path": f"members.outer.{key}"} for key in _OF_A_MATERIAL if skin[key] and not own[key])]
+
+
+def _bolts_too(entries: list[dict[str, Any]], sentence: str) -> list[dict[str, Any]]:
+    """The entries with the plates' modulus for the bolts where the sentence gives one for all of it ("205 GPa all", "all steel, 205 GPa") and names
+    the bolts of no other material. One said of all the plates is not the bolts'."""
+    at = {entry["path"]: entry for entry in entries}
+    given = at.get("members.all.modulus") or at.get("members.inner.modulus")
+    outer = at.get("members.outer.modulus") or given
+    if "bolt.modulus" in at or not given or (given["value"], given["unit"]) != (outer["value"], outer["unit"]):
+        return entries
+    number = rf"(?<![\d.]){re.escape(f'{given["value"]:g}')}(?:\.0+)?\s*[A-Za-z]+"
+    plates = r"\s+(?:\w+\s+){0,3}?(?:plates?|straps?|sheets?|members?|covers?|skins?|laminates?)\b"
+    whole = re.search(rf"{number}\s*,?\s*(?:for\s+|in\s+)?(?:(?:them\s+)?all\b(?!{plates})|throughout\b|everything\b|everywhere\b)"
+                      rf"|\b(?:all|everything)\b(?!{plates})(?:\s+(?:is|are|of|in|made|it|them|parts?))*\s*{_STUFF}?[\s,:(]*(?:of\s+|at\s+)?{number}", sentence, re.I)
+    if not whole:
+        return entries
+    bolts = {m.group(1).lower() for m in re.finditer(rf"\b({_STUFF})\s+(?:[\w-]+\s+)?{_BOLTS}\b", sentence, re.I)}
+    named = {m.group().lower() for m in re.finditer(rf"\b{_STUFF}\b", sentence, re.I)}
+    of_all = re.search(rf"\ball\s+(?:\w+\s+){{0,2}}?{_STUFF}\b", whole.group(), re.I)
+    if len(named) > 1 or named and not bolts and not of_all:  # another material somewhere, or the plates' said and the bolts' not: asked for
+        return entries
+    return [*entries, {**given, "path": "bolt.modulus"}]
+
+
+_ASKING = {"what", "which", "how", "does", "the", "and", "for", "are", "is", "of", "a", "an", "in", "on", "it", "its", "each", "give", "find", "write", "show", "work", "out", "calculate", "determine", "compute", "to", "do"}
+
+
+def _asked_in(clause: str, questions: list[str]) -> bool:
+    """Whether a step's own question asks what these words do: every word of theirs that says what is wanted stands in it."""
+    words = lambda text: {word.removesuffix("s") for word in re.findall(r"[a-z]+|\d[\d.]*", text.lower().replace("'s", "").replace("’s", ""))} - _ASKING  # noqa: E731
+    wanted = words(clause)
+    return bool(wanted) and any(wanted <= words(question) for question in questions)
+
+
 def _constants_said(entries: list[dict[str, Any]], sentence: str, table: dict[str, Any]) -> list[dict[str, Any]]:
     """The entries without constants for metal plates where nothing says that a plate is metal, neither the sentence nor the joint: rivets alone
     do not say it, and the engine then says which it chose and why. A sentence that states nothing else keeps them."""
@@ -225,6 +292,12 @@ def check_bolted_plan(raw: dict[str, Any], sentence: str, table: dict[str, Any])
     kept: list[dict[str, Any]] = []
     seen: set[str] = set()
     stands = table
+    kind_said: dict[str, Any] | None = None
+    alike = _like_the_skin(sentence)
+    # where one of the materials on offer has values of its own, the skin's go to the one that has none, not to the description they all start from
+    offers_own = any(str(entry.get("path") if isinstance(entry, dict) else "").startswith("members.outer.") and str(entry["path"]).rpartition(".")[2] in _OF_A_MATERIAL[:4]
+                     for step in steps if isinstance(step, dict) and step.get("tool") == "design" and isinstance(step.get("args"), dict)
+                     for case in step["args"].get("cases") or [] if isinstance(case, dict) for entry in case.get("stated") or [])
     for index, step in enumerate(steps, start=1):
         def refuse(reason: str, index: int = index) -> None:
             out.reasons.append(f"step {index}: {reason}")
@@ -258,6 +331,12 @@ def check_bolted_plan(raw: dict[str, Any], sentence: str, table: dict[str, Any])
                 name = str((case if isinstance(case, dict) else {}).get("name") or "").strip()
                 entries, wrong = _stated(case.get("stated"), sentence) if isinstance(case, dict) and case.get("stated") else ([], [])
                 reasons += [f"option {n}: {reason}" for reason in wrong]
+                if alike and offers_own:  # the one with no value of its own is the skin's in all it leaves out, which the engine fills in and the answer says
+                    said = {entry["path"] for entry in entries}
+                    if said.isdisjoint(f"members.outer.{key}" for key in _OF_A_MATERIAL[:4]):
+                        entries = [entry for entry in entries if entry["path"] != "members.outer.material"]
+                    elif kind_said and "members.outer.material" not in said:
+                        entries = [*entries, kind_said]
                 options.append({"name": _name_only(name)[:80] if name and name_written(name, sentence) else "", "stated": entries})
             if reasons:
                 if not left_out(quote):
@@ -305,6 +384,12 @@ def check_bolted_plan(raw: dict[str, Any], sentence: str, table: dict[str, Any])
             for reason in reasons:
                 refuse(reason)
             continue
+        entries = _bolts_too(entries, sentence)
+        if alike and not offers_own:
+            entries = _of_the_skins_material(entries, [], {} if whole else table)
+        elif alike:
+            kind_said = next((entry for entry in entries if entry["path"] == "members.outer.material"), None)
+            entries = [entry for entry in entries if entry is not kind_said]
         entries = _with_units(_constants_said(entries, sentence, {} if whole else table), table, whole)
         bare = _bare(entries) if whole else []
         if bare and not any(entry["path"] == "units" for entry in entries):
@@ -324,7 +409,8 @@ def check_bolted_plan(raw: dict[str, Any], sentence: str, table: dict[str, Any])
             continue
         kept.append(_step(0, "Setup", tool, f"{'State the joint' if not table else 'State the joint anew' if whole else 'Change the joint'}: {'; '.join(bolted_words(stands, entries))}", quote=quote,
                           change={"action": "describe", "stated": entries, "whole": whole}))
-    left = None if out.reasons else asked_unplanned(sentence, quotes_of(steps), out.unread, parts=True)
+    questions = [step["question"] for step in kept if step.get("question")]
+    left = None if out.reasons else asked_unplanned(sentence, quotes_of(steps), out.unread, parts=True, given=lambda start, stop: _asked_in(sentence[start:stop], questions))
     if left:
         out.reasons.append(left)
     if len(kept) > MAX_STEPS:
@@ -347,10 +433,19 @@ IMPROVE_LINE = {"failure": "Try each input higher and lower, and rank what raise
 
 def _design_line(options: list[dict[str, Any]], held: list[dict[str, Any]]) -> str:
     """A design step in words: what is chosen from, and what it is held to, as the sentence wrote them."""
-    named = [option["name"] for option in options if option["name"]]
+    named = []
+    for option in options:
+        sizes = []
+        for path, words in (("members.outer.thickness", "{} thick"), ("members.inner.thickness", "{} thick"), ("bolt.diameter", "{} bolts")):
+            values = [entry for entry in option["stated"] if entry["path"] == path]
+            if values:
+                numbers = [f"{entry['value']:g}" if entry["unit"] == values[-1]["unit"] else f"{entry['value']:g} {entry['unit']}" for entry in values]
+                sizes.append(words.format(f"{' or '.join(filter(None, (', '.join(numbers[:-1]), numbers[-1])))} {values[-1]['unit'] or ''}".strip()))
+        if option["name"] or sizes:
+            named.append(", ".join([*([option["name"]] if option["name"] else []), *sizes]))
     said = {"longest": "no longer than {}", "load": "to carry at least {}", "aim": "the {} of them"}
     limits = [said[entry["path"].rpartition(".")[2]].format(f"{entry['value']:g} {entry['unit'] or ''}".strip() if isinstance(entry["value"], (int, float)) else entry["value"]) for entry in held]
-    return "; ".join(["Lay out the rows, the bolts across and the distances by the design rules", *([f"choose from {', '.join(named)}"] if named else []), *limits])
+    return "; ".join(["Lay out the rows, the bolts across and the distances by the design rules", *([f"choose from {'; or '.join(named)}"] if named else []), *limits])
 
 
 COMPARED_WORDS = {"count": "the number of rows", "pitch": "the spacing across the load", "spacing": "the spacing between the rows", "thickness": "the thickness", "diameter": "the bolts' diameter",
