@@ -67,7 +67,7 @@ def test_a_layup_written_as_a_list_of_its_angles_is_one_step_where_a_row_for_eac
                                      ("the strain", "the largest stress", "the first ply to fail", "its criterion", "the margin"))]
     listed = planner.check_plan(plan(step("layup", angles, value=angles), *rows, *asks), sentence, COUPON)
     assert listed.ok, listed.reasons
-    assert len(listed.steps) == 1 + len(rows) + len(asks) + 2 <= planner.MAX_STEPS
+    assert len(listed.steps) == 1 + len(rows) + len(asks) + 2 + 1  # the last is the software's own: no tabs, as none are stated (amendment 39)
     assert listed.steps[0]["change"] == {"action": "layup", "value": angles}
     assert listed.steps[0]["line"] == "Layup, bottom ply first: [0/90]s → [45/-45/0/90/90/0/-45/45] (8 plies)"
     after = tools.change_setup(COUPON, planner.changes_of(listed.steps)).content["form"]

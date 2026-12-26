@@ -291,3 +291,12 @@ test("a bond or a pinned hole told only by its values opens its page, whatever i
   for (const text of others) assert.notDeepEqual(routeStart(text), { route: "set-up", kind: "joint" }, text);
   assert.deepEqual(routeStart("Pull a [0]8 strip, 0.2 mm a ply, 15 mm wide and 130 mm between the grips, with 4 kN. How far does it stretch?"), { route: "set-up", kind: "coupon" });
 });
+
+test("a strip told by its layup and its pull opens the coupon test, and one held as a part is held does not (ADR-0124 amendment 6)", () => {
+  for (const text of ["A 30 mm wide laminate, [45/0/-45/90]s of 0.13 mm plies, has a 5 mm hole in the middle and is pulled with 8 kN. How high does the stress get beside the hole?",
+    "What tension modulus should I expect from a [0/90]2s carbon strip? E1 = 130 GPa, E2 = 9 GPa, G12 = 5 GPa, nu12 = 0.3",
+    "At what load does the first ply crack in a [0/90/90/0] strip 20 mm wide, 0.125 mm plies?"]) assert.deepEqual(routeStart(text), { route: "set-up", kind: "coupon" }, text);
+  for (const text of ["A cantilevered strip, [0/90]s, 0.2 mm plies, sticks out 50 mm with 3 N at its tip",
+    "A 200 x 100 mm plate, [0/90]s, is pulled along one edge with 50 N/mm", "Lay [0/90]2s on every wall, clamp the end at x = 0 and pull the other with 2 kN",
+    "What does a [0/90]s layup look like?"]) assert.notDeepEqual(routeStart(text), { route: "set-up", kind: "coupon" }, text);
+});

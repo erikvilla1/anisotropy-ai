@@ -33,7 +33,7 @@ from anisotropy_engine.joint_formula_steps import stepped_formula
 from anisotropy_engine.units import UNIT_SYSTEMS, UNITS, to_si, units_of
 
 from .planner import CHECK_VALUES, MAX_STEPS, VALUES_FIRST, Checked, Planned, asks_a_value, _nullable, _question_reason, _quote_reason, answer_line, asked_unplanned, asks_for, decimal_points, left_out, plan_with, quotes_of, settling, shown_numbers
-from .planner_kinds import REFUSALS, REPAIR_UNITS, _count, _no_unit, _number, _opened, _schema, _step, _unit, name_written, repair_digest
+from .planner_kinds import REFUSALS, REPAIR_UNITS, _count, _no_unit, _number, _opened, _schema, _step, _unit, name_written, repair_digest, rows_listed
 from .proposals import _NUMBER as NUMBER, line_load_unit, number_of, unit_named
 from . import specialists, tool_list, typical_values
 from .joint_parts import Parts
@@ -607,7 +607,8 @@ def _stated(entries: Any, sentence: str) -> tuple[list[dict[str, Any]], list[str
                 out.append({"path": path, "value": written if kind == "units" else _name_only(written), "unit": None})
             continue
         if kind == "count":
-            count, reason = _parts(written, sentence) if path == "stations.divisions" else _count(written, sentence, path)
+            listed = rows_listed(path.partition(".")[0], entries) if path in ("steps.count", "adhesives.count") else None
+            count, reason = (listed, None) if listed and written.lstrip("= ") == str(listed) else _parts(written, sentence) if path == "stations.divisions" else _count(written, sentence, path)
             if reason or unit is not None:
                 reasons.append(reason or f"{path} is a count, and takes no unit")
             else:

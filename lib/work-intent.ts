@@ -22,6 +22,13 @@ const WORDS: readonly [WorkTarget, RegExp][] = [
 
 const GRIPPED = /\b(?:(?:between|in) (?:the |its |their )?(?:grips|end tabs|tabs)|gau?ge[- ](?:length|section))\b/i;
 
+/** A strip told by its layup and its pull alone ("a 36 mm wide laminate, [45/0/-45/90]2s, pulled with 10 kN"), or the tension modulus of
+ * one (ADR-0124 amendment 6). A plate, a panel or a beam, one held at its edges, bent, sheared or under a load per unit width, is not one. */
+const LAID_UP = /\[[-+±]?\d[^\[\]]*\/[^\[\]]*\]|\[[-+±]?\d+\]\s*_?\d/;
+const PULLED = /\b(?:pull(?:s|ed|ing)?|tension|tensile|stretch(?:es|ed|ing)?|tugged|first[- ]ply|first crack)\b/i;
+const HELD_OTHERWISE = /\b(?:plates?|panels?|skins?|sheets?|shells?|tubes?|beams?|edges?|walls?|holes|cl(?:amp|map)\w*|fix(?:ed|es)?|held|hold|ends?|left|right|damage\w*|snaps?|breaks? (?:apart|in two)|cantilever\w*|(?:simply[- ])?supported|sticks? out|pressure|bend(?:ing|s)?|bent|twist\w*|moments?|torque|shear(?:ed)?|buckl\w*|compress\w*|heated|cooled|temperature|N[xy]{1,2}|bond\w*|impact)\b|\b(?:N|kN|lbf?|kips?)\s*\/\s*(?:mm|m|in)\b/i;
+const pulledStrip = (said: string): boolean => LAID_UP.test(said) && PULLED.test(said) && !HELD_OTHERWISE.test(said.replace(/\b(?:in-plane\s+)?shear\s+(?:modulus|strength|stiffness)\b|\b(?:the\s+)?(?:hole['’]s\s+edges?|edges?\s+of\s+(?:the|its|a)\s+hole)\b|\b(?:beside|by|at)\s+the\s+hole\b/gi, " "));
+
 /** A section's or a kind's own name, said alone or nearly so ("Laminate", "CAD please", "coupon testing"): a pick. */
 const NAMES: readonly [WorkTarget, RegExp][] = [
   ["laminate", /\blaminates?\b/i],
@@ -204,7 +211,7 @@ export function readIntent(text: string): Intent | null {
     if (named && !/\?\s*$/.test(said)) return { target: named[0], start: true };
   }
   // a specimen told by its grips or its gauge length, stated with its numbers, is a coupon under any name: "pull a strip, 130 mm between the grips"
-  const found = WORDS.find(([, re]) => re.test(said)) ?? (statesValues(said) && GRIPPED.test(said) ? (["coupon", GRIPPED] as const) : undefined);
+  const found = WORDS.find(([, re]) => re.test(said)) ?? (statesValues(said) && (GRIPPED.test(said) || pulledStrip(said)) ? (["coupon", GRIPPED] as const) : undefined);
   if (!found) return null;
   // a statement naming the work asks for it; a question starts nothing unless it asks for the work itself
   return { target: found[0], start: !QUESTION.test(said) || ASKS_FOR.test(said) };

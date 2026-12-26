@@ -13,7 +13,7 @@ from sqlalchemy import text
 from anisotropy_engine.bolted import Bolted, bolted_report
 from anisotropy_api import access
 from anisotropy_api import bolted_planner as bp
-from anisotropy_api import planner
+from anisotropy_api import planner, planner_kinds
 from anisotropy_api.main import BOLTED_PLANS, RUN_ID_HEADER
 from anisotropy_api.planner import decimal_points
 from anisotropy_api.records import STALE_JOINT
@@ -455,3 +455,25 @@ def test_a_size_asked_for_is_found_and_becomes_the_joints():
     checked = bp.check_bolted_plan(lacks, unloaded, {})
     assert checked.ok, checked.reasons
     assert bp.worked({}, checked.steps)["missing"] == ["the load the joint has to carry"]
+
+
+def test_the_rows_listed_one_by_one_are_the_count_whether_the_sentence_writes_it_or_not():
+    """ADR-0207 amendment 5: "5 kN on the first bolt, 3 kN on the second and 4 kN on the third" is three rows, and nobody is asked how many."""
+    ask = "The first bolt takes 5 kN, the second 3 kN and the third 4 kN, one bolt per line, 6 mm, 600 MPa in shear, single shear. What is the shear stress in each?"
+    each = [said("shear", "single"), said("rows.all.bolts", "one"), said("rows.1.bolt_load", "5", "kN"), said("rows.2.bolt_load", "3", "kN"), said("rows.3.bolt_load", "4", "kN"),
+            said("bolt.diameter", "6", "mm"), said("bolt.shear_strength", "600", "MPa")]
+    answer = step("answer", "What is the shear stress in each", asks="stress", question="What is the shear stress in each bolt?")
+    for stated in (each, [*each, said("rows.count", "3")]):
+        checked = bp.check_bolted_plan(plan(step("describe", "The first bolt takes 5 kN", stated, True), answer), ask, {})
+        assert checked.ok, checked.reasons
+        assert len(bp.worked({}, checked.steps)["report"]["rows"]) == 3
+    wrong = bp.check_bolted_plan(plan(step("describe", "The first bolt takes 5 kN", [*each, said("rows.count", "7")], True), answer), ask, {})
+    assert any("7 is not a number the sentence writes" in reason for reason in wrong.reasons)
+    gap = [entry for entry in each if entry["path"] != "rows.2.bolt_load"]
+    assert planner_kinds.rows_listed("rows", gap) is None and planner_kinds.rows_listed("rows", each[:3]) is None
+
+
+def test_a_count_is_asked_for_in_words_a_person_would_use():
+    from anisotropy_api.planner import asks_for
+    assert asks_for(["how many rows of bolts there are"]) == "How many rows of bolts are there?"
+    assert asks_for(["how many rows of bolts there are on each side of the hole"]) == "How many rows of bolts are there on each side of the hole?"

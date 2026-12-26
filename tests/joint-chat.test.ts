@@ -778,3 +778,13 @@ test("the average and how many times it the largest is are said where they are a
   assert.ok(asked.lines.includes(`The average over the bond is ${shown(average.shear)} MPa: the largest is ${shown(average.times)} times it.`));
   assert.ok(!say("What is the largest shear stress?", EXAMPLE.report).lines.some((l) => l.startsWith("The average")));
 });
+
+test("a load asked for with its part of the plate's strength is answered with both (amendment 44)", () => {
+  const ask = "What load makes the film yield, and what percentage of the strap's strength is that?";
+  const report = structuredClone(EXAMPLE.report);
+  report.adhesives[0].breaks = { ...(report.adhesives[0].breaks ?? { direction: "tension", first: null, missing: [] }), adherends: {
+    load_in: { checked: true, whole: 1000, bond_holds: { limit: 0.4 } }, load_out: { checked: false } } } as never;
+  const lines = jointAnswer("limit", report, ask).lines;
+  assert.ok(lines[0].startsWith("The adhesive reaches its elastic limit at 40 % of what "), lines[0]);
+  assert.ok(!jointAnswer("limit", report, "What load makes the film yield?").lines.some((l) => l.includes(" % of what ")));
+});

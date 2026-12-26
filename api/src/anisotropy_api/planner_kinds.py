@@ -118,6 +118,13 @@ def _number(text: Any, sentence: str, what: str, named: bool = False, directed: 
 _COUNTED = r"(?:step|ply|plies|layer|row|bolt|fastener|rivet|pin|screw|hole|column|line|stage|tier)s?(?:ped|ed)?\b"
 
 
+def rows_listed(table: str, entries: Any) -> int | None:
+    """How many rows of a table a description lists one by one ("6 kN on the first bolt, 4 kN on the second"): two or more, numbered from 1 with
+    none left out. The count is then the list's own, whether the sentence writes it or not. None for anything else."""
+    rows = {int(m.group(1)) for entry in entries if isinstance(entry, dict) and (m := re.match(rf"{table}\.(\d+)\.", str(entry.get("path") or "")))}
+    return len(rows) if len(rows) > 1 and rows == set(range(1, len(rows) + 1)) else None
+
+
 def _count(text: Any, sentence: str, what: str, named: bool = False) -> tuple[int | None, str | None]:
     """A count as the sentence writes it, in digits or in words ("two plies", "add a step"), turned into a whole number by the table."""
     whose = what if named else f"its {what}"

@@ -161,3 +161,42 @@ def test_a_value_the_sentence_fixes_by_any_other_sum_is_its_working():
     assert checked.steps[1]["derived"] == "Value: 100 MPa × 25 mm × 8 plies × 0.13 mm = 2600 N"
     assert not pulled("=100 MPa * 26 mm * 8 * 0.13 mm").ok  # a number the sentence does not write
     assert not pulled("=100 MPa / 0.13 mm").ok  # neither a force nor a length
+
+
+BLANK = {"form": {"test": "unnotched tension", "units": "mm-MPa", "standard": "none", "element_size": "2"}, "plate": {"supports": [], "loads": [], "regions": []}}
+
+
+def lines(sentence, *steps, content=BLANK):
+    checked = planner.check_plan({"steps": list(steps), "question": None, "unread": []}, sentence, content)
+    assert checked.ok, checked.reasons
+    return {s["change"]["key"]: s for s in checked.steps if s.get("change") and s["change"].get("key")}
+
+
+def test_a_size_no_answer_needs_is_set_in_plain_sight_and_never_asked_for():
+    """ADR-0144 amendment 39: no tabs, or no length, where the words state none; a size an answer hangs on is still asked for."""
+    say = "A strip 20 mm wide with 120 mm between the tabs is pulled with 3 kN. How far does it stretch?"
+    wide, long = step("size", "20 mm wide", key="width", value="20", unit="mm"), step("size", "120 mm between the tabs", key="length", value="120", unit="mm")
+    pull = (step("setting", "pulled with 3 kN", key="control", value="force"), step("setting", "with 3 kN", key="value", value="3", unit="kN"))
+    ends = (step("run", "How far does it stretch"), step("answer", "How far does it stretch", question="How far does it stretch?"))
+    rows = lines(say, wide, long, *pull, *ends)
+    assert rows["tab_length"]["change"]["value"] == "0" and rows["tab_length"]["line"].endswith("(no tabs stated: held across its two ends)")
+    unsaid = "A strip 20 mm wide is pulled with 3 kN. How far does it stretch?"
+    assert not {"length", "tab_length"} & set(lines(unsaid, wide, *pull, *ends))  # the stretch hangs on the length
+    stress = "A strip 20 mm wide is pulled with 3 kN. What is the stress in each ply?"
+    asked = (step("run", "What is the stress in each ply"), step("answer", "What is the stress in each ply", question="What is the stress in each ply?"))
+    rows = lines(stress, wide, *pull, *asked)
+    assert rows["length"]["change"] == {"action": "row", "key": "length", "value": "160", "unit": "mm"} and rows["tab_length"]["change"]["value"] == "0"
+    tabbed = "A strip 20 mm wide and 250 mm long with bonded tabs is pulled with 3 kN. What is the stress in each ply?"
+    assert "tab_length" not in lines(tabbed, wide, step("size", "250 mm long", key="length", value="250", unit="mm"), *pull, *asked)  # tabs of its own, with no length: asked
+    modulus = "What modulus should a glass strip show in tension?"
+    rows = lines(modulus, step("run", "What modulus should a glass strip show"), step("answer", "What modulus should a glass strip show", question="What modulus should it show?"))
+    assert (rows["width"]["change"]["value"], rows["length"]["change"]["value"]) == ("25", "200")
+
+
+def test_a_working_may_carry_its_own_name():
+    """ADR-0207 amendment 5: "F = 90 MPa * ..." is the same sum."""
+    say = "A coupon 25 mm wide and 2 mm thick is pulled to a mean stress of 90 MPa. Run it."
+    checked = planner.check_plan({"steps": [with_derived("setting", "mean stress of 90 MPa", derived("working", "F = 90 MPa * 25 mm * 2 mm"), key="value"), step("run", "Run it")],
+                                  "question": None, "unread": []}, say, {**COUPON, "form": {**COUPON["form"], "control": "force", "value": ""}})
+    assert checked.ok, checked.reasons
+    assert checked.steps[0]["change"]["value"] == "4500"

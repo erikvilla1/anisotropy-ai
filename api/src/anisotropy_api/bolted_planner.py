@@ -26,7 +26,7 @@ from . import specialists, tool_list, typical_values
 from .joint_parts import asked_in
 from .joint_planner import _name_only, _spelled
 from .planner import MAX_STEPS, VALUES_FIRST, Checked, Planned, asks_a_value, settling, _nullable, _question_reason, _quote_reason, answer_line, asked_unplanned, asks_for, decimal_points, left_out, only_set_out, plan_with, quotes_of, shown_numbers
-from .planner_kinds import REFUSALS, _count, _no_unit, _number, _opened, _schema, _step, _unit, name_written, repair_digest
+from .planner_kinds import REFUSALS, _count, _no_unit, _number, _opened, _schema, _step, _unit, name_written, repair_digest, rows_listed
 from .worked_values import is_working, worked_entry, workings_said
 
 SPECIALIST = specialists.load("bolted")
@@ -141,7 +141,9 @@ def _is_one(key: str, sentence: str) -> bool:
 
 def _one_row(entries: list[dict[str, Any]], sentence: str) -> list[dict[str, Any]]:
     """The entries of a joint stated whole with its one row of bolts, where the description states none and the sentence speaks of one bolt or one row
-    alone: "a 6 mm bolt through two plates" has one row, which nobody needs to be asked."""
+    alone: "a 6 mm bolt through two plates" has one row, which nobody needs to be asked; or with as many as it lists one by one."""
+    if (listed := rows_listed("rows", entries)) and not any(entry["path"] == "rows.count" for entry in entries):
+        return [*entries, {"path": "rows.count", "value": listed, "unit": None}]
     if any(entry["path"].startswith("rows.") for entry in entries) or _ROWS_SAID.search(sentence) or not (_ONE["rows.count"].search(sentence) or not _BOLTS_SAID.search(sentence)):
         return entries
     return [*entries, {"path": "rows.count", "value": 1, "unit": None}]
@@ -180,7 +182,8 @@ def _stated(entries: Any, sentence: str, design: bool = False) -> tuple[list[dic
                 out.append({"path": path, "value": _name_only(written)[:80], "unit": None})
             continue
         if kind == "count":
-            count, reason = (1, None) if written.lstrip("= ").lower() in ("1", "one", "single") and _is_one(key, sentence) else _count(written, sentence, path)
+            listed = rows_listed("rows", entries) if path == "rows.count" else None
+            count, reason = (listed, None) if listed and written.lstrip("= ") == str(listed) else (1, None) if written.lstrip("= ").lower() in ("1", "one", "single") and _is_one(key, sentence) else _count(written, sentence, path)
             if reason or unit is not None:
                 reasons.append(reason or f"{path} is a count, and takes no unit")
             else:

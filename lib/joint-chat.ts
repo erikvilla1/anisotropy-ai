@@ -800,7 +800,19 @@ function withDoubler(said: JointSaid, report: JointReport, question: string): Jo
 
 /** A question of the result answered from the engine's answer (`asks`), or the answer whole. */
 export function jointAnswer(asks: JointQuestion | undefined, report: JointReport | null, question = ""): JointSaid {
-  return withTypical(answered(asks, report, question), report);
+  return withTypical(withPart(answered(asks, report, question), report, question), report);
+}
+
+/** The bond's load as a part of what the adherend holds by itself, under an answer of that load whose question asks the part too ("what load
+ * makes it yield, and what percentage of the plate's strength is that?", amendment 44). */
+function withPart(said: JointSaid, report: JointReport | null, question: string): JointSaid {
+  if (!report || said.kind !== "answer" || !["limit", "failure"].includes(said.asks ?? "") || !PART_ASKED.test(question) || !/\b(?:strength|strong|holds?|carr(?:y|ies)|capacity|by itself|on its own)\b/i.test(question)) return said;
+  const several = report.adhesives.length > 1;
+  const parts = report.adhesives.flatMap((a, i) => {
+    const part = bondHolds(a, report, a.breaks?.adherends?.load_in.checked ? "load_in" : "load_out");
+    return part ? [`${several ? `${adhesiveName(a, i)}: ` : ""}${part}.`] : [];
+  }).filter((line) => !said.lines.includes(line) && `${said.heading}.` !== line);
+  return parts.length ? { ...said, lines: [...parts, ...said.lines] } : said;
 }
 
 /** An answer worked with the library's typical values says so, by the names the plan gave them (ADR-0240). */

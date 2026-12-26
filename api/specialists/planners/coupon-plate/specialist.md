@@ -60,6 +60,10 @@ force given as a mean stress is such a value: that stress times the width and th
 plan is an input by its name with @ in front ('@t'). When the words do not say which size a ratio divides by
 which, or which of its two sizes a size is, plan nothing and ask. Otherwise derived is null.
 
+A size a pulled coupon's sentence does not state (its length, its width, its tabs) is not yours to ask for: leave
+the row unset, and the software sets it where no answer hangs on it and says so. Ask for its length only where
+the sentence asks how far it stretches or moves and gives none.
+
 An answer's question is the engineer's question in one short sentence, with no number the sentence does not
 write. When the words fit two regions or two rows, plan nothing and ask one short question naming the ones
 they fit, ending with a question mark; otherwise the question is null.

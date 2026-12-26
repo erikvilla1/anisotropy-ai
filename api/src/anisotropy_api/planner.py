@@ -1087,11 +1087,53 @@ def own_words(sentence: str, cases: list[str], case: str | None) -> str:
 DERIVED_NAMES = {"force": "Force", "move": "Displacement", "pressure": "Pressure"}
 
 
+# a length measured from grip to grip, where the tabs or the jaws are only its two ends
+_BETWEEN_TABS = re.compile(r"\b(?:between|inside|outside|from|clear\s+of)\s+(?:(?:the|its|end|two|both|and)\s+)*(?:tabs?|grips?|jaws?)\b(?:\s+to\s+(?:tabs?|grips?|jaws?)\b)?"
+                           r"|\b(?:tabs?|grips?|jaws?)[\s-]+to[\s-]+(?:tabs?|grips?|jaws?)\b|\b(?:no|without(?:\s+any)?)\s+(?:end\s+)?tabs?\b|\b(?:un|non-?)tabbed\b", re.I)
+
+
+# what an answer needs a pulled coupon's length for: how far it moves, or how stiff it is end to end
+_NEEDS_LENGTH = re.compile(r"\b(?:stretch(?:es)?|extensions?|extend\w*|elongat\w*|lengthen\w*|longer|displace\w*|travel\w*|move(?:s|ment)?|how\s+far|spring\s+(?:rate|constant)|stiffness)\b", re.I)
+WIDTHS_LONG = 8  # a coupon with no length stated is made this many widths long: its middle is then clear of the grips
+
+
+def _sizes_unstated(planned: list[tuple[int, str, dict[str, Any] | None, str, str | None]], sentence: str,
+                    content: dict[str, Any]) -> list[tuple[int, str, dict[str, Any], str, str]]:
+    """The size rows of a pulled coupon that the sentence leaves out and no answer needs asked (ADR-0144 amendment 39), each as a step of the plan with its
+    reason: no tabs where none are spoken of, so the coupon is held across its two ends; a length of eight widths where the sentence gives
+    none and asks for no movement; a width, too, where no force is given and only a modulus or a strain is asked. Each stands in the
+    plan's lines before the approval. Nothing where a standard sizes the coupon, or for a size an answer hangs on: that one is asked for."""
+    form = setup_tools.form_of(content)
+    rows = {str(change.get("key")): (change, quote) for _, tool, change, quote, _ in planned if tool in ROW_TOOLS and change is not None}
+    held = lambda key: str(rows[key][0].get("value") if key in rows else form.get(key) or "").strip()  # noqa: E731
+    test, units = held("test"), setup_tools.units_of(form)
+    if held("standard") not in ("", "none") or test not in setup_tools.coupon_tests() \
+            or not all(test in setup_tools.tests_showing(key, form) for key in ("length", "width", "tab_length")):
+        return []
+    quote = next((q for index, tool, _, q, _ in planned if tool == "run"), "")
+    metric = units.startswith("mm")
+    out: list[tuple[str, str, str | None, str]] = []  # the row, its value, the unit, why
+    if not held("length") and not _NEEDS_LENGTH.search(sentence) and held("control") != "displacement":
+        width, unit = held("width"), rows["width"][0].get("unit") if "width" in rows else None
+        if not width and not held("value") and "hole_diameter" not in rows and (metric or units.startswith("in")):
+            width, unit = ("25", "mm") if metric else ("1", "in")
+            out.append(("width", width, unit, "no width stated, and no answer depends on it"))
+        if re.fullmatch(r"\d+(?:\.\d+)?", width):
+            out.append(("length", _written(Decimal(width) * WIDTHS_LONG), unit, f"no length stated, and no answer depends on it: {WIDTHS_LONG} times the width"))
+    if not held("tab_length") and ("length" in rows or any(row == "length" for row, *_ in out)) \
+            and not re.search(r"\b(?:tabs?|tabbed|gripped\s+over)\b", _BETWEEN_TABS.sub(" ", sentence), re.I):
+        out.append(("tab_length", "0", rows["length"][0].get("unit") if "length" in rows else out[-1][2], "no tabs stated: held across its two ends"))
+    first = max(p[0] for p in planned) + 1
+    return [(first + n, "size", {"action": "row", "key": row, "value": value, "unit": unit}, quote, why) for n, (row, value, unit, why) in enumerate(out)]
+
+
 def _worked_out(inputs: Any, tool: str, name: str, label: str, sentence: str) -> tuple[str | None, Derived | None]:
     """A value the sentence fixes by a sum of its own numbers, "=120 MPa * 25 mm * 8 * 0.2 mm" (ADR-0207 amendment 3): `worked_values.work` holds
     every number and unit in it to the sentence and works it in the kind the row takes, by its label's unit."""
     from .worked_values import NotWorked, is_working, work, written_plies
 
+    if isinstance(inputs, (list, tuple)):  # "F = 120 MPa * ..." is the same sum with its own name before it
+        inputs = [re.sub(r"^\s*[^\W\d]\w{0,11}\s*=", "=", given) if isinstance(given, str) else given for given in inputs]
     if not isinstance(inputs, (list, tuple)) or len(inputs) != 1 or not is_working(inputs[0]):
         return "a working takes one input: = and the sum of the sentence's own numbers, each with its unit", None
     kinds = {"force": ("force", "N"), "move": ("length",), "pressure": ("stress",)}.get(tool) or ("stress",) * ("MPa" in label) + ("force",) * ("N)" in label) + ("length",) * ("mm" in label) or ("ratio",)
@@ -1458,6 +1500,11 @@ def check_plan(raw: dict[str, Any], sentence: str, content: dict[str, Any], case
             out.reasons.append(f"step {tested[0][0]}: {reason}")
         planned = [tested[0], *(p for p in planned if p is not tested[0])]
 
+    set_here = _sizes_unstated(planned, own, content) if ran_at is not None and not plate else []  # the software's own, so not of the most steps a plan may have
+    for index, tool, change, quote, why in set_here:
+        planned.insert(next(n for n, p in enumerate(planned) if p[1] == "run"), (index, tool, change, quote, None))
+        assumed[index] = why
+
     if ran_at is not None and any(u["reason"] == NOT_READ for u in out.unread):
         # a run without a value the sentence gives would run something the engineer did not ask for (ADR-0144, step 4): the changes stand,
         # and the run and its answers wait until what was not read is set (ADR-0144 amendment 12)
@@ -1466,7 +1513,7 @@ def check_plan(raw: dict[str, Any], sentence: str, content: dict[str, Any], case
         if not planned:
             out.reasons.append(no_step_reason(out.unread))
     left = None if out.reasons else asked_unplanned(own, list(out.quotes.values()), out.unread)
-    total = len(planned) + (len(SERVER_TOOLS) if ran_at is not None else 0)
+    total = len(planned) - len(set_here) + (len(SERVER_TOOLS) if ran_at is not None else 0)
     if total > MAX_STEPS:
         out.reasons.append(f"the plan has {total} steps with the checks the software adds; a plan has at most {MAX_STEPS}")
     out.reasons += run_leaves_out(out.unread, ran=ran_at is not None, changes=any(change is not None for _, _, change, _, _ in planned),
@@ -1884,6 +1931,8 @@ def asks_for(missing: list[str]) -> str:
     ends = f"tell me {' and '.join(either)}" if either else ""
     if not values:
         return f"Can you {ends}?"
+    if len(values) == 1 and not either and (count := re.fullmatch(r"(how many \w+(?: of \w+)?) there are(.*)", values[0])):
+        return f"{count[1][0].upper()}{count[1][1:]} are there{count[2]}?"  # "What is how many ..." is no question either
     listed = values[0] if len(values) == 1 else f"{'; '.join(values[:-1])}; and {values[-1]}" if any("," in m for m in values) else \
         f"{', '.join(values[:-1])} and {values[-1]}"
     return f"What {'is' if len(values) == 1 else 'are'} {listed}{f', and can you {ends}' if either else ''}?"
