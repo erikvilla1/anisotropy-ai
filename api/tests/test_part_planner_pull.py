@@ -292,3 +292,17 @@ def test_an_end_left_free_across_its_width_is_held_along_the_pull_alone_and_neve
 @pytest.mark.parametrize("words", ["clamp the plate, the sides are free", "clamp it with its transverse edges free", "clamp the end, the lateral edges are free"])
 def test_free_edges_of_a_plate_leave_no_width_free(words):
     assert not pp.FREE_TO_NARROW.search(words)
+
+
+def test_words_that_say_only_how_the_end_is_moved_ask_for_no_step_beside_the_move():
+    """ADR-0171 amendment 34: "load it in stroke control" is the move; a load the plan leaves out is still named."""
+    def told(how: str):
+        damage = "Carry the damage through to separation"
+        given = {"edges": ["end-x-high"], "holds": "clamped", "value": "4", "unit": "mm", "direction": "+x"}
+        return checked(plan(step("layup", LAYUP, walls=["all"], material="im7-8552", layup="[0/45/-45/90]s"),
+                            step("hold", "clamp the end at x = 0", edges=["end-x-low"], holds="clamped"),
+                            step("move", PULL, **given), step("progressive", damage)), f"{LAYUP}. {how}: clamp the end at x = 0, {PULL}. {damage}.")
+
+    out = told("Load it in stroke control")
+    assert out.ok and [s["tool"] for s in out.steps] == ["layup", "hold", "move", "check", "solve"], out.reasons
+    assert "Load it with 3 kN" in " ".join(told("Load it with 3 kN").reasons)

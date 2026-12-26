@@ -70,15 +70,30 @@ export function unplacedGoesTo(text: string, ask: WorkspaceAsk, opts: { startOnM
   return saysNoWord(text) || isQuestion(text.trim()) ? "fea" : "model";
 }
 
-const TO_FAILURE = /\bfracture (?:energy|energies|toughness(?:es)?)\b|\bprogressive(?:ly)?\b[^.;]{0,40}\b(?:damag\w*|fail\w*)|\b(?:damag\w*|fail\w*)\b[^.;]{0,40}\bprogressive(?:ly)?\b|\b(?:past|beyond|after)\s+(?:the\s+)?first[- ]ply(?:[- ]failure)?\b|\b(?:load|force)s?[- ]*(?:-|–|\/|against|versus|vs\.?)?[- ]*(?:displacement|deflection|extension|movement|move)\b[^.;]{0,60}\b(?:failure|breaks?|broken|peak|ultimate|largest)\b/i;
-const BENT_TEST = /\b(?:three|four|3|4)[- ]?(?:point|pt)\b|\bbend(?:ing|s)?\b|\bflex(?:ure|ural)\b|\bshort[- ]beam\b|\brollers?\b/i;
+// The start box reads a pull to failure by the rules the server reads it by (`api/src/anisotropy_api/pull_words.py`), from what a statement
+// gives and asks; both are held to `tests/fixtures/pulled-to-failure.json` (ADR-0206 amendment 40).
+/** The plies' toughness, by name or by the unit of an energy over an area. */
+const TOUGHNESS = /\bfracture\s+(?:energy|energies|toughness(?:es)?|work)\b|\benergy\s+release\s+rates?\b|\bkj\s*\/\s*m|(?<![a-z])j\s*\/\s*m(?:m)?\s*(?:²|\^?2)|\btoughness(?:es)?\b(?=[^;]{0,60}\d)/i;
+/** What comes after the first crack, or the damage followed on by name. */
+const ONWARD = /\bprogressive(?:ly)?\b[^.;]{0,40}\b(?:damag\w*|fail\w*)|\b(?:damag\w*|fail\w*)\b[^.;]{0,40}\bprogressive(?:ly)?\b|\b(?:past|beyond|after)\s+(?:the\s+|its\s+)?(?:first|initial)[\s-]+(?:ply|cracks?|cracking|damage|failure|matrix)\b|\bdamage\s+(?:evolution|progress\w*|growth)\b|\bply[\s-]by[\s-]ply\s+fail\w*|\b(?:follow|carry|carries|track|trace|run|take|keep|continue|damag\w*|crack\w*)\b[^.;]{0,60}\b(?:to|until|till|through)\b[^.;]{0,40}\b(?:separat(?:es?|ed|ion)|ruptur(?:es?|ed)|part(?:s|ed)(?=\s*(?:$|[.,;:?!)]|and\b|or\b|in\s+two\b|company\b))|collaps(?:es?|ed)|(?:break|breaks|broke|broken|snap|snaps|snapped|come|comes|tear|tears|torn|pull|pulls|pulled)\s+(?:apart|in\s+(?:two|half))|let(?:s|ting)?\s+go|snap(?:s|ped)?|breaks?|broken|breakage|fails?\s+(?:completely|fully|altogether)|two\s+pieces|(?:final|total|complete|ultimate|full|last[- ]ply)\s+(?:failure|fracture|break)|no\s+longer\s+carr(?:y|ies)|nothing\s+left)/i;
+/** The force against the move of an end, asked as a curve or a slope. */
+const CURVE = /\b(?:load|force|reaction)s?[\s-]*(?:-|–|\/|against|versus|vs\.?)?[\s-]*(?:the\s+|its\s+|grip\s+|end\s+|crosshead\s+)?(?:displacements?|deflections?|extensions?|elongations?|movements?|moves?|strokes?|travel|stretch)\b/i;
+/** An end that is moved by a length, said either way round, or a machine run by its stroke. */
+const MOVED = /\b(?:mov(?:es?|ed|ing|ements?)|displac\w*|pull(?:s|ed|ing)?|stretch\w*|elongat\w*|exten(?:d|s)\w*|draw(?:s|n|ing)?|travel\w*|separated|driv(?:es?|en|ing)|strokes?|shift(?:s|ed)?|ris(?:es?|ing)|raised|ramp\w*|opened|motion|imposed|haul(?:s|ed)?|yank(?:s|ed)?|creeps?|go(?:es|ing)?\s+(?:up|out|outward|away))\b[^.;]{0,40}?(?<![\w.])\d+(?:[.,]\d+)?\s*(?:mm|cm|m|in|inch|inches|millimet(?:er|re)s?|thou)\b(?!\s*\/)|(?<![\w.])\d+(?:[.,]\d+)?\s*(?:mm|cm|m|in|inch|inches|millimet(?:er|re)s?|thou)\b(?!\s*\/)\s+(?:of\s+)?(?:\w+\s+){0,2}?(?:mov(?:es?|ed|ing|ements?)|displac\w*|pull(?:s|ed|ing)?|stretch\w*|elongat\w*|exten(?:d|s)\w*|draw(?:s|n|ing)?|travel\w*|separated|driv(?:es?|en|ing)|strokes?|shift(?:s|ed)?|ris(?:es?|ing)|raised|ramp\w*|opened|motion|imposed|haul(?:s|ed)?|yank(?:s|ed)?|creeps?|go(?:es|ing)?\s+(?:up|out|outward|away))\b|\b(?:stroke|displacement|position|cross-?head)[\s-]+control/i;
+/** Any word of breaking, or of the largest force a part carries. */
+const ENDS = /(?:\b(?:peak|max(?:imum)?|ultimate|largest|highest|greatest|breaking|failure|collapse)\s+(?:load|force|pull|reaction)s?\b|\bultimate\b|\b(?:load|force)\s+(?:peaks|tops\s+out|maximum)\b|\bmost\s+(?:load|force)\b)|\b(?:separat(?:es?|ed|ion)|ruptur(?:es?|ed)|part(?:s|ed)(?=\s*(?:$|[.,;:?!)]|and\b|or\b|in\s+two\b|company\b))|collaps(?:es?|ed)|(?:break|breaks|broke|broken|snap|snaps|snapped|come|comes|tear|tears|torn|pull|pulls|pulled)\s+(?:apart|in\s+(?:two|half))|let(?:s|ting)?\s+go|snap(?:s|ped)?|breaks?|broken|breakage|fails?\s+(?:completely|fully|altogether)|two\s+pieces|(?:final|total|complete|ultimate|full|last[- ]ply)\s+(?:failure|fracture|break)|no\s+longer\s+carr(?:y|ies)|nothing\s+left)|\bto\s+failure\b|\b(?:to|until|past|after)\s+(?:the\s+|its\s+)?peak\b|\b(?:fail|break|crack|damag|fractur|ruptur|collaps|degrad|separat)\w*|\b(?:broke|broken|torn|apart)\b|\bcapacity\b|\bthe\s+peak\b(?!\s+(?:stress|strain|deflection))|\bgiv(?:e|es|ing)\s+(?:out|way)\b|\bfinish(?:es)?\s+(?:it\s+)?off\b|\b(?:load|force)\s+(?:falls|drops)\b|\bloss\s+of\s+load\b|\bstrength\s+of\b|\bhow\s+strong\b|\bcarry\b|\bdrops?\s+(?:off|in\s+(?:load|force))\b|\btops?\s+out\b/i;
+/** A question of the first ply failure alone, which the coupon's page and the plate's page answer. */
+const FIRST_ONLY = /\bfirst[\s-]+ply(?:[\s-]+(?:to\s+)?(?:fail\w*|cracks?|damage))?\b(?:\s+fails?\b)?|\b(?:which|what)\s+ply\s+(?:fails?|cracks?|breaks?)\s+first\b|\bfirst\s+(?:failure|crack|damage)\b|\bfailure\s+(?:ind(?:ex|ices)|criteri(?:on|a))\b/gi;
+const BENT_TEST = /\b(?:three|four|3|4)[\s-]?(?:point|pt)\b|\bbend(?:ing|s)?\b|\bflex(?:ure|ural)\b|\bshort[\s-]+beam\b|\brollers?\b/i;
 
-/** Whether a statement asks for a specimen or a strip to be followed past its first ply failure to the load it finally carries, whatever
- * it is called: its fracture energies, damage followed progressively, or its load against its movement up to the peak. The coupon's page
- * and the plate's page stop at the first ply; a part is pulled to failure (ADR-0206 amendment 39). A repair, a joint and a bending test
- * keep the pages that read them. */
+/** Whether a statement asks for a specimen, a strip or a bar to be followed past its first ply failure to the load it finally carries,
+ * whatever it is called and however that is said: its plies' toughness, its damage followed to where it comes apart, or the force against
+ * the move of an end with any word of breaking. A part's page solves a pull that stops before failure too, so one sent there needlessly
+ * is still answered. The coupon's page and the plate's page stop at the first ply; a part is pulled to failure
+ * (ADR-0206 amendments 39 and 40). A repair, a joint and a bending test keep the pages that read them. */
 export function pulledToFailure(text: string): boolean {
-  return statesSizes(text) && TO_FAILURE.test(text) && !BENT_TEST.test(text) && !readRepair(text) && !readJoint(text) && !readBolted(text);
+  if (!statesSizes(text) || BENT_TEST.test(text) || readRepair(text) || readJoint(text) || readBolted(text)) return false;
+  return TOUGHNESS.test(text) || ONWARD.test(text) || ((CURVE.test(text) || MOVED.test(text)) && ENDS.test(text.replace(FIRST_ONLY, " ")));
 }
 
 /** What the deployment says of the start (the API's `/v1/assistant`): a model reads (`proposes`), the agents work in stages, plates and
