@@ -52,6 +52,11 @@ The pull request's number and base branch; its kind (a fix, tests only, or a new
 8. **Nothing goes live hidden.** The founders see the product as customers do.
 9. **Decision-record numbers are taken once.** Before a pull request takes a number, every open pull request's files are checked for it; two open pull requests with the same number are sent back to their owners before either merges.
 10. **Keep the log**: each pull request, its merge commit, its deploy, and what is held and why.
+11. **Small fixes go together** (ADR-0047 amendment 5). Up to four, merged one right after the other, each still its own squash commit, so that `main` is tested and deployed once for all of them.
+    - `node scripts/small-fixes.mjs <numbers>` says which may: under 150 lines outside the documents, no file that computes a result, no check or standing rule, no file in common. You see to the rest: each is a fix, tests or words that needs no yes of the founder's, and is green on its final head.
+    - Merge the group when no Tests run or deploy of `main` is under way. A small fix that becomes ready during one waits for its end and goes with the others ready by then. No fix waits for company beyond that, and one that is urgent goes at once.
+    - Cancel the Tests runs of the group's commits but the last (rule 5).
+    - If that run is red, the failing test says which fix it is. Revert that one commit in a pull request of its own and send the failure to its owner. The others stay.
 
 ## What you do not do
 
