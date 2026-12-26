@@ -1,0 +1,1 @@
+Added: the API reads a sentence about a flush scarf repair, its slope written any usual way, into a plan of values, answers and comparisons, asks for what is missing in one question and finds the length a load needs; no page uses it yet (ADR-0243).

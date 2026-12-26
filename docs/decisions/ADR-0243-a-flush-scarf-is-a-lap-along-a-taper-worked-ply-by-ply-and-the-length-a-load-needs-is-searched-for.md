@@ -52,3 +52,13 @@ The predicted load of a scarf without cover plies, tested to failure in the cond
 **Decision.** `engine/src/anisotropy_engine/scarf_description.py`. What is said of both sides is the laminate's alone while the patch has nothing of its own, since the patch is then the plies removed, put back. A ply value typed over a library material takes the library's others off, and they are asked for. "Find the length" takes the stated length off. A cure temperature with no service temperature is asked about, not refused.
 
 **Evidence.** `engine/tests/test_scarf_description.py`. For Section "Why": NASA CR-159056's thin scarf, cut right through and tested hot and wet, broke at .327 of its undamaged laminate with its patch delaminating, and this calculation, with values at room temperature, gives more. The report blames a taper cut too steep in places. Plies that part, an uneven taper, and values at the service temperature and moisture that nobody states are outside this calculation.
+
+## Amendment 2, 2026-12-26 (a sentence about a scarf is planned by a planner of its own; not yet confirmed by the founder)
+
+**Context.** The engine takes a scarf value by value, and nothing read an engineer's sentence into those values. A slope is written at least six ways, some of them upside down, and its number stands beside ply counts, angles and lengths that look like it.
+
+**Options.** Add the scarf to the bonded joint's or the stepped repair's planner: rejected, since each already shows the model some sixty paths and a scarf shares few of them. A tool of its own for the length a load needs: rejected, since it is the same scarf with its length left open, and one more tool is one more way to choose wrongly. A planner of its own on the bolted joint's pattern (ADR-0236), with three tools: chosen.
+
+**Decision.** `api/src/anisotropy_api/scarf_planner.py`, with `describe`, `answer` and `compare`; `POST /v1/workspace/scarf-plans` and its approval; migration 0043. A slope is taken from "20 to 1", "1:20", "1 in 20", "1/20" and the like as the length over the depth, and refused where the sentence gives that number to plies, degrees or a length, or where it is the wrong way up. A patch that only repeats the laminate is the plies removed, put back. What is missing is asked for by the server, in one question, with what was stated kept. Where the one thing left open is the input compared, the comparison is the whole answer. Typical values are the library's, and only where the sentence asks for them (ADR-0240).
+
+**Evidence.** `api/tests/test_scarf_planner.py`, with a scripted model. No real model has read these instructions yet, and no page uses the planner: its questions for the bank and the one paid check come with the page.

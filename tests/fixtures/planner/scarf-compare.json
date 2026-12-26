@@ -1,0 +1,430 @@
+{
+ "proposed": {
+  "id": "5d1f2c3a-7777-4888-9999-000000000001",
+  "kind": "scarf",
+  "project": null,
+  "ask": "Compare scarfs of 10, 20 and 40 to 1 in a [45/0/-45/90]2s laminate. Each ply is 0.13 mm: E1 150 GPa, E2 9.2 GPa, G12 4.8 GPa, nu12 0.31, strengths 2300, 1400, 62, 240 and 88 MPa. The film is 0.2 mm thick, G 700 MPa, 34 MPa in shear, with 30 % plastic strain.",
+  "state": "proposed",
+  "steps": [
+   {
+    "n": 1,
+    "role": "Setup",
+    "tool": "describe",
+    "line": "State the scarf: in mm-MPa; the laminate: layup [45/0/-45/90]2s; the laminate and the patch: ply thickness 0.13 mm, modulus along the fibres 150 GPa (150000 MPa), modulus across the fibres 9.2 GPa (9200 MPa), shear modulus 4.8 GPa (4800 MPa), Poisson's ratio 0.31, strength along the fibres in tension 2300 MPa, strength along the fibres in compression 1400 MPa, strength across the fibres in tension 62 MPa, strength across the fibres in compression 240 MPa, shear strength 88 MPa; the adhesive: thickness 0.2 mm, shear modulus 700 MPa, shear strength 34 MPa, plastic strain 0.3",
+    "quote": "a [45/0/-45/90]2s laminate",
+    "regions": [],
+    "change": {
+     "action": "describe",
+     "stated": [
+      {
+       "path": "units",
+       "value": "mm-MPa",
+       "unit": null
+      },
+      {
+       "path": "laminate.layup",
+       "value": "[45/0/-45/90]2s",
+       "unit": null
+      },
+      {
+       "path": "both.ply_thickness",
+       "value": 0.13,
+       "unit": "mm"
+      },
+      {
+       "path": "both.E1",
+       "value": 150.0,
+       "unit": "GPa"
+      },
+      {
+       "path": "both.E2",
+       "value": 9.2,
+       "unit": "GPa"
+      },
+      {
+       "path": "both.G12",
+       "value": 4.8,
+       "unit": "GPa"
+      },
+      {
+       "path": "both.nu12",
+       "value": 0.31,
+       "unit": null
+      },
+      {
+       "path": "both.F1t",
+       "value": 2300.0,
+       "unit": "MPa"
+      },
+      {
+       "path": "both.F1c",
+       "value": 1400.0,
+       "unit": "MPa"
+      },
+      {
+       "path": "both.F2t",
+       "value": 62.0,
+       "unit": "MPa"
+      },
+      {
+       "path": "both.F2c",
+       "value": 240.0,
+       "unit": "MPa"
+      },
+      {
+       "path": "both.F6",
+       "value": 88.0,
+       "unit": "MPa"
+      },
+      {
+       "path": "adhesive.thickness",
+       "value": 0.2,
+       "unit": "mm"
+      },
+      {
+       "path": "adhesive.shear_modulus",
+       "value": 700.0,
+       "unit": "MPa"
+      },
+      {
+       "path": "adhesive.shear_strength",
+       "value": 34.0,
+       "unit": "MPa"
+      },
+      {
+       "path": "adhesive.plastic_strain",
+       "value": 0.3,
+       "unit": null
+      }
+     ],
+     "whole": true
+    },
+    "question": null,
+    "state": "planned",
+    "note": null
+   },
+   {
+    "n": 2,
+    "role": "Solver",
+    "tool": "compare",
+    "line": "Compare the slope: 10 to 1, 20 to 1, 40 to 1",
+    "quote": "Compare scarfs of 10, 20 and 40 to 1",
+    "regions": [],
+    "change": {
+     "action": "compare",
+     "path": "scarf.slope",
+     "values": [
+      {
+       "value": 10.0,
+       "unit": null
+      },
+      {
+       "value": 20.0,
+       "unit": null
+      },
+      {
+       "value": 40.0,
+       "unit": null
+      }
+     ]
+    },
+    "question": "How do the three slopes compare?",
+    "state": "planned",
+    "note": null
+   }
+  ],
+  "done": [
+   "State the scarf: in mm-MPa; the laminate: layup [45/0/-45/90]2s; the laminate and the patch: ply thickness 0.13 mm, modulus along the fibres 150 GPa (150000 MPa), modulus across the fibres 9.2 GPa (9200 MPa), shear modulus 4.8 GPa (4800 MPa), Poisson's ratio 0.31, strength along the fibres in tension 2300 MPa, strength along the fibres in compression 1400 MPa, strength across the fibres in tension 62 MPa, strength across the fibres in compression 240 MPa, shear strength 88 MPa; the adhesive: thickness 0.2 mm, shear modulus 700 MPa, shear strength 34 MPa, plastic strain 0.3"
+  ],
+  "base": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+  "question": null,
+  "unread": [],
+  "reason": null,
+  "writer": "anthropic",
+  "model": "claude-opus-5-5",
+  "job": null,
+  "version": null,
+  "requests_left": 29,
+  "created_at": "2026-11-26T09:00:00+00:00",
+  "approved_at": null,
+  "withheld": false,
+  "run_id": "5d1f2c3a-7777-4888-9999-000000000002",
+  "cases": [],
+  "case": null
+ },
+ "approved": {
+  "plan": {
+   "id": "5d1f2c3a-7777-4888-9999-000000000001",
+   "kind": "scarf",
+   "project": null,
+   "ask": "Compare scarfs of 10, 20 and 40 to 1 in a [45/0/-45/90]2s laminate. Each ply is 0.13 mm: E1 150 GPa, E2 9.2 GPa, G12 4.8 GPa, nu12 0.31, strengths 2300, 1400, 62, 240 and 88 MPa. The film is 0.2 mm thick, G 700 MPa, 34 MPa in shear, with 30 % plastic strain.",
+   "state": "done",
+   "steps": [
+    {
+     "n": 1,
+     "role": "Setup",
+     "tool": "describe",
+     "line": "State the scarf: in mm-MPa; the laminate: layup [45/0/-45/90]2s; the laminate and the patch: ply thickness 0.13 mm, modulus along the fibres 150 GPa (150000 MPa), modulus across the fibres 9.2 GPa (9200 MPa), shear modulus 4.8 GPa (4800 MPa), Poisson's ratio 0.31, strength along the fibres in tension 2300 MPa, strength along the fibres in compression 1400 MPa, strength across the fibres in tension 62 MPa, strength across the fibres in compression 240 MPa, shear strength 88 MPa; the adhesive: thickness 0.2 mm, shear modulus 700 MPa, shear strength 34 MPa, plastic strain 0.3",
+     "quote": "a [45/0/-45/90]2s laminate",
+     "regions": [],
+     "change": {
+      "whole": true,
+      "action": "describe",
+      "stated": [
+       {
+        "path": "units",
+        "unit": null,
+        "value": "mm-MPa"
+       },
+       {
+        "path": "laminate.layup",
+        "unit": null,
+        "value": "[45/0/-45/90]2s"
+       },
+       {
+        "path": "both.ply_thickness",
+        "unit": "mm",
+        "value": 0.13
+       },
+       {
+        "path": "both.E1",
+        "unit": "GPa",
+        "value": 150.0
+       },
+       {
+        "path": "both.E2",
+        "unit": "GPa",
+        "value": 9.2
+       },
+       {
+        "path": "both.G12",
+        "unit": "GPa",
+        "value": 4.8
+       },
+       {
+        "path": "both.nu12",
+        "unit": null,
+        "value": 0.31
+       },
+       {
+        "path": "both.F1t",
+        "unit": "MPa",
+        "value": 2300.0
+       },
+       {
+        "path": "both.F1c",
+        "unit": "MPa",
+        "value": 1400.0
+       },
+       {
+        "path": "both.F2t",
+        "unit": "MPa",
+        "value": 62.0
+       },
+       {
+        "path": "both.F2c",
+        "unit": "MPa",
+        "value": 240.0
+       },
+       {
+        "path": "both.F6",
+        "unit": "MPa",
+        "value": 88.0
+       },
+       {
+        "path": "adhesive.thickness",
+        "unit": "mm",
+        "value": 0.2
+       },
+       {
+        "path": "adhesive.shear_modulus",
+        "unit": "MPa",
+        "value": 700.0
+       },
+       {
+        "path": "adhesive.shear_strength",
+        "unit": "MPa",
+        "value": 34.0
+       },
+       {
+        "path": "adhesive.plastic_strain",
+        "unit": null,
+        "value": 0.3
+       }
+      ]
+     },
+     "question": null,
+     "state": "done",
+     "note": null
+    },
+    {
+     "n": 2,
+     "role": "Solver",
+     "tool": "compare",
+     "line": "Compare the slope: 10 to 1, 20 to 1, 40 to 1",
+     "quote": "Compare scarfs of 10, 20 and 40 to 1",
+     "regions": [],
+     "change": {
+      "path": "scarf.slope",
+      "action": "compare",
+      "values": [
+       {
+        "unit": null,
+        "value": 10.0
+       },
+       {
+        "unit": null,
+        "value": 20.0
+       },
+       {
+        "unit": null,
+        "value": 40.0
+       }
+      ]
+     },
+     "question": "How do the three slopes compare?",
+     "state": "done",
+     "note": null
+    }
+   ],
+   "done": [
+    "State the scarf: in mm-MPa; the laminate: layup [45/0/-45/90]2s; the laminate and the patch: ply thickness 0.13 mm, modulus along the fibres 150 GPa (150000 MPa), modulus across the fibres 9.2 GPa (9200 MPa), shear modulus 4.8 GPa (4800 MPa), Poisson's ratio 0.31, strength along the fibres in tension 2300 MPa, strength along the fibres in compression 1400 MPa, strength across the fibres in tension 62 MPa, strength across the fibres in compression 240 MPa, shear strength 88 MPa; the adhesive: thickness 0.2 mm, shear modulus 700 MPa, shear strength 34 MPa, plastic strain 0.3"
+   ],
+   "base": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+   "question": null,
+   "unread": [],
+   "reason": null,
+   "writer": "anthropic",
+   "model": "claude-opus-5-5",
+   "job": null,
+   "version": null,
+   "requests_left": 29,
+   "created_at": "2026-11-26T09:00:00+00:00",
+   "approved_at": "2026-11-26T09:00:00+00:00",
+   "withheld": false,
+   "run_id": null,
+   "cases": [],
+   "case": null
+  },
+  "scarf": {
+   "units": "mm-MPa",
+   "laminate": {
+    "layup": "[45/0/-45/90]2s",
+    "ply_thickness": 0.13,
+    "E1": 150000.0,
+    "E2": 9200.0,
+    "G12": 4800.0,
+    "nu12": 0.31,
+    "F1t": 2300.0,
+    "F1c": 1400.0,
+    "F2t": 62.0,
+    "F2c": 240.0,
+    "F6": 88.0
+   },
+   "adhesive": {
+    "thickness": 0.2,
+    "shear_modulus": 700.0,
+    "shear_strength": 34.0,
+    "plastic_strain": 0.3
+   }
+  },
+  "report": null,
+  "missing": [],
+  "question": null,
+  "compared": {
+   "2": {
+    "path": "scarf.slope",
+    "unit": null,
+    "rows": [
+     {
+      "value": 10.0,
+      "length": 20.8,
+      "slope": 10.0,
+      "found": false,
+      "strength": {
+       "load": 707.2000000002317,
+       "stress": 340.0000000001114,
+       "first": "bond",
+       "x": 1.6249999999999993,
+       "ply": null,
+       "angle": null,
+       "mode": "adhesive failure",
+       "also": [],
+       "of_undamaged": 0.8042076013868549,
+       "reserve": null,
+       "holds": null
+      },
+      "bond": {
+       "elastic_limit": 544.4400993470434,
+       "failure": 707.2000000002317,
+       "x": 1.6249999999999993,
+       "yielded_by_cure": false,
+       "followed_to": 707.2000000002317
+      },
+      "needed": null
+     },
+     {
+      "value": 20.0,
+      "length": 41.6,
+      "slope": 20.0,
+      "found": false,
+      "strength": {
+       "load": 775.4394025760985,
+       "stress": 372.80740508466266,
+       "first": "laminate",
+       "x": 28.60000000000001,
+       "ply": 4,
+       "angle": 90.0,
+       "mode": "transverse tension",
+       "also": [
+        "patch"
+       ],
+       "of_undamaged": 0.8818074971243997,
+       "reserve": null,
+       "holds": null
+      },
+      "bond": {
+       "elastic_limit": 841.067173545512,
+       "failure": 1414.3999999997773,
+       "x": 3.2499999999999987,
+       "yielded_by_cure": false,
+       "followed_to": 1414.3999999997773
+      },
+      "needed": null
+     },
+     {
+      "value": 40.0,
+      "length": 83.2,
+      "slope": 40.0,
+      "found": false,
+      "strength": {
+       "load": 802.0113141601023,
+       "stress": 385.5823625769722,
+       "first": "laminate",
+       "x": 57.20000000000002,
+       "ply": 4,
+       "angle": 90.0,
+       "mode": "transverse tension",
+       "also": [
+        "patch"
+       ],
+       "of_undamaged": 0.9120243145441229,
+       "reserve": null,
+       "holds": null
+      },
+      "bond": {
+       "elastic_limit": 1297.4314582727436,
+       "failure": 2546.3550618056665,
+       "x": 76.48333333333335,
+       "yielded_by_cure": false,
+       "followed_to": 2546.3550618056665
+      },
+      "needed": null
+     }
+    ]
+   }
+  },
+  "engine_version": "0.1.0",
+  "run_id": "5d1f2c3a-7777-4888-9999-000000000003"
+ }
+}

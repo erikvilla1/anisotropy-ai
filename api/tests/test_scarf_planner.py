@@ -1,0 +1,280 @@
+"""The planner on a flush scarf repair or a scarf joint (ADR-0243 amendment 2): an engineer's sentence read by one call to the model into a plan
+of the scarf's own tools, the checks that keep it or refuse it (a slope written any way round, plies, angles and lengths kept apart from it),
+what is missing asked for by code all at once with what was stated kept, and the approval that works the scarf. The contract with the page is
+`tests/fixtures/planner/scarf-*.json`, written from these answers with ANISOTROPY_WRITE_PLANNER_FIXTURES=1. A scripted client plays the
+model: nothing here calls one. Every scarf and sentence here is our own."""
+
+import functools
+import json
+import uuid
+
+import pytest
+from sqlalchemy import text
+
+from anisotropy_api import access
+from anisotropy_api import scarf_planner as sp
+from anisotropy_api.main import RUN_ID_HEADER, SCARF_PLANS
+from anisotropy_api.planner import decimal_points
+from anisotropy_api.records import STALE_SCARF
+from anisotropy_engine.scarf import Scarf, scarf_report
+from anisotropy_engine.scarf_description import scarf_path
+
+from access_tokens import token
+from conftest import instructions, needs_test_database
+from schema_limits import assert_within_limits
+from test_joint_planner import joints_api  # noqa: F401
+from test_planner import calls, scripted
+from test_planner_kinds import contract, run_of
+
+
+def said(path: str, value: str, unit: str = "") -> dict:
+    return {"path": path, "value": value, "unit": unit}
+
+
+def step(tool: str, quote: str, stated=(), whole=None, question=None, asks=None) -> dict:
+    return {"tool": tool, "args": {"stated": list(stated), "whole": whole, "question": question, "asks": asks}, "quote": quote}
+
+
+def plan(*steps, question=None, unread=()) -> dict:
+    return {"steps": list(steps), "question": question, "unread": list(unread)}
+
+
+PLY_SAID = ("Each ply is 0.13 mm: E1 150 GPa, E2 9.2 GPa, G12 4.8 GPa, nu12 0.31, strengths 2300, 1400, 62, 240 and 88 MPa. The film is 0.2 mm thick, "
+            "G 700 MPa, 34 MPa in shear, with 30 % plastic strain.")
+PLY = [said("both.ply_thickness", "0.13", "mm"), said("both.E1", "150", "GPa"), said("both.E2", "9.2", "GPa"), said("both.G12", "4.8", "GPa"), said("both.nu12", "0.31"),
+       *(said(f"both.{key}", value, "MPa") for key, value in (("F1t", "2300"), ("F1c", "1400"), ("F2t", "62"), ("F2c", "240"), ("F6", "88"))),
+       said("adhesive.thickness", "0.2", "mm"), said("adhesive.shear_modulus", "700", "MPa"), said("adhesive.shear_strength", "34", "MPa"), said("adhesive.plastic_strain", "30", "%")]
+LAYUP = said("laminate.layup", "[45/0/-45/90]2s")
+
+SLOPE_ASK = f"A [45/0/-45/90]2s skin is repaired with a flush scarf of 25 to 1, the same plies put back. {PLY_SAID} What load does it carry in tension, and what fails first?"
+SLOPE_PLAN = plan(step("describe", "A [45/0/-45/90]2s skin is repaired with a flush scarf of 25 to 1", [LAYUP, said("laminate.name", "skin"), said("scarf.slope", "25"), *PLY], True),
+                  step("answer", "What load does it carry in tension, and what fails first?", question="What load does it carry, and what fails first?", asks="strength"))
+LENGTH_ASK = f"How long must a scarf in a [45/0/-45/90]2s laminate be to carry 380 N/mm? {PLY_SAID}"
+LENGTH_PLAN = plan(step("describe", "a scarf in a [45/0/-45/90]2s laminate", [LAYUP, said("scarf.find", "length"), said("applied.load", "380", "N/mm"), *PLY], True),
+                   step("answer", "How long must a scarf in a [45/0/-45/90]2s laminate be to carry 380 N/mm?", question="How long must the scarf be?", asks="length"))
+PLATE_ASK = ("Two 0.12 in plates, aluminium at 10.3 Msi and 66 ksi and titanium at 16 Msi and 130 ksi, meet in a 1:20 scarf joint with 0.008 in of adhesive, 90 ksi shear modulus and "
+             "4.5 ksi strength, linear to failure. It cured at 250 °F and is used at 70 °F; the expansions are 13e-6 and 4.9e-6 per °F. Where does the bond's stress peak?")
+PLATE = [said("laminate.name", "aluminium"), said("patch.name", "titanium"), said("laminate.thickness", "0.12", "in"), said("patch.thickness", "0.12", "in"), said("laminate.modulus", "10.3", "Msi"),
+         said("laminate.tension_strength", "66", "ksi"), said("patch.modulus", "16", "Msi"), said("patch.tension_strength", "130", "ksi"), said("scarf.slope", "1:20"),
+         said("adhesive.thickness", "0.008", "in"), said("adhesive.shear_modulus", "90", "ksi"), said("adhesive.shear_strength", "4.5", "ksi"), said("adhesive.plastic_strain", "0"),
+         said("temperature.cure", "250", "°F"), said("temperature.service", "70", "°F"), said("laminate.thermal_expansion", "13e-6", "per °F"), said("patch.thermal_expansion", "4.9e-6", "per °F")]
+PLATE_PLAN = plan(step("describe", "Two 0.12 in plates, aluminium at 10.3 Msi and 66 ksi and titanium at 16 Msi and 130 ksi, meet in a 1:20 scarf joint", PLATE, True),
+                  step("answer", "Where does the bond's stress peak?", question="Where does the bond's stress peak?", asks="bond"))
+COMPARE_ASK = f"Compare scarfs of 10, 20 and 40 to 1 in a [45/0/-45/90]2s laminate. {PLY_SAID}"
+COMPARE_PLAN = plan(step("describe", "a [45/0/-45/90]2s laminate", [LAYUP, *PLY], True),
+                    step("compare", "Compare scarfs of 10, 20 and 40 to 1", [said("scarf.slope", n) for n in ("10", "20", "40")], question="How do the three slopes compare?"))
+
+
+def without(raw: dict, *paths: str) -> dict:
+    copied = json.loads(json.dumps(raw))
+    copied["steps"][0]["args"]["stated"] = [e for e in copied["steps"][0]["args"]["stated"] if e["path"] not in paths]
+    return copied
+
+
+def with_entry(raw: dict, at: str, value: str, unit: str = "") -> dict:
+    copied = without(raw, at)
+    copied["steps"][0]["args"]["stated"].append(said(at, value, unit))
+    return copied
+
+
+def worked(raw: dict, ask: str, table: dict | None = None) -> dict:
+    checked = sp.check_scarf_plan(raw, decimal_points(ask), table or {})
+    assert not checked.reasons, checked.reasons
+    return sp.worked(table or {}, checked.steps)
+
+
+@functools.lru_cache
+def the_slope() -> dict:
+    return worked(SLOPE_PLAN, SLOPE_ASK)
+
+
+def change(ask: str, *entries: dict, table: dict | None = None) -> dict:
+    """What a sentence that only states values leaves of a scarf."""
+    return worked(plan(step("describe", ask, entries, False)), ask, table or the_slope()["table"])
+
+
+# ------------------------------------------------------------------------------------------- what the model is shown and asked for
+
+def test_the_model_sees_the_scarfs_values_and_never_its_names():
+    view = sp.scarf_view("What fails first?", worked(PLATE_PLAN, PLATE_ASK)["table"])
+    shown = view["scarf"]
+    assert "titanium" not in json.dumps(shown) and shown["laminate"]["modulus"] == "10.3 Msi" and shown["temperature"]["cure"] == "250 degF" and shown["scarf"]["slope"] == 20
+    assert [tool["name"] for tool in view["tools"]] == ["describe", "answer", "compare"] == list(sp.SCARF_TOOLS)
+    assert sp.scarf_view("x", {})["scarf"] is None and "typical" not in view
+    schema = sp.scarf_schema()
+    assert_within_limits(schema)
+    assert schema["properties"]["steps"]["items"]["properties"]["args"]["required"] == list(sp.SCARF_ARGS)
+
+
+def test_every_path_the_model_is_shown_is_one_the_engine_takes_and_the_other_way_round():
+    from anisotropy_engine.scarf_description import _TABLES
+    shown = {path.replace(sp._SIDE, side) for path in sp.PATH_WORDS for side in ("laminate", "patch", "both")}
+    assert all(scarf_path(path) for path in shown)
+    taken = {f"{table}.{key}" for table, keys in _TABLES.items() for key in keys if key not in ("library", "dataset")} | {"units"}
+    assert taken == shown
+
+
+# ------------------------------------------------------------------------------------------- a slope, written as engineers write one
+
+@pytest.mark.parametrize("words, value", [("20 to 1", "20"), ("20:1", "20:1"), ("1:20", "1:20"), ("1 in 20", "1 in 20"), ("1/20", "1/20"), ("20-to-1", "20"), ("20 : 1", "20 : 1"),
+                                          ("20h:1v", "20"), ("twenty to one", "20"), ("1 to 20", "20"), ("20 times the thickness", "20")])
+def test_a_slope_is_read_whichever_way_it_is_written(words, value):
+    left = change(f"Make the scarf {words} instead", said("scarf.slope", value))["table"]
+    assert left["scarf"] == {"slope": 20}
+
+
+@pytest.mark.parametrize("words, entry, scarf", [
+    ("Use a 5 % slope", said("scarf.slope", "=1/5 %"), {"slope": 20}),
+    ("Taper it at 3 degrees", said("scarf.angle", "3", "degrees"), {"angle": 3}),
+    ("Taper it at 3°", said("scarf.angle", "3", "°"), {"angle": 3}),
+    ("Give it 3.2 mm per ply", said("scarf.length_per_ply", "3.2", "mm per ply"), {"length_per_ply": 3.2}),
+    ("Give it 3.2 mm/ply", said("scarf.length_per_ply", "3.2", "mm"), {"length_per_ply": 3.2}),
+    ("Make the scarf 2 in long", said("scarf.length", "2", "in"), {"length": 50.8}),
+    ("The cut is 130 mm across at the surface over a 30 mm hole", said("scarf.length", "=(130 mm - 30 mm)/2"), {"length": 50}),
+    ("What about 30?", said("scarf.slope", "30"), {"slope": 30}),
+])
+def test_each_way_of_giving_the_length_takes_the_place_of_the_slope(words, entry, scarf):
+    raw = plan(step("describe", words, [entry], False)) if words != "What about 30?" else \
+        plan(step("describe", "30", [entry], False), step("answer", words, question="What does it carry?", asks="strength"))
+    assert worked(raw, words, the_slope()["table"])["table"]["scarf"] == pytest.approx(scarf)
+
+
+@pytest.mark.parametrize("words, entry, reason", [
+    ("Remove 20 plies of it", said("scarf.slope", "20"), "does not give 20 as a slope"),
+    ("Make the bond 20 mm long", said("scarf.slope", "20"), "does not give 20 as a slope"),
+    ("Taper it at 3 degrees", said("scarf.slope", "3"), "does not give 3 as a slope"),
+    ("Make the scarf 20 to 1", said("scarf.angle", "20", ""), "as a slope, not as an angle"),
+    ("Use a slope of 0.05", said("scarf.slope", "0.05"), "wrong way up"),
+    ("Make the scarf 20 to 1", said("scarf.slope", "30"), "not a number the sentence writes"),
+    ("Use a film with 30 % plastic strain", said("adhesive.plastic_strain", "30"), "percentage"),
+    ("Check it at 200 N/mm", said("applied.direction", "compression"), "does not say that the repair is pushed"),
+    ("Make the laminate [0/90]4s", said("laminate.layup", "[0/45]4s"), "not a layup the sentence writes"),
+    ("Make the bond line 0.3 mm thick", said("adhesive.thickness", "0.3"), "with no unit"),
+    ("Cool it by 150 °C", said("temperature.change", "150", "°C"), "negative"),
+])
+def test_a_value_that_is_not_the_sentences_is_refused(words, entry, reason):
+    checked = sp.check_scarf_plan(plan(step("describe", words, [entry], False)), words, the_slope()["table"])
+    assert any(reason in why for why in checked.reasons), checked.reasons
+
+
+# ------------------------------------------------------------------------------------------- plans worked
+
+def test_a_scarf_of_plies_is_read_and_worked_with_the_removed_plies_put_back():
+    done = the_slope()
+    assert "patch" not in done["table"] and done["table"]["adhesive"]["plastic_strain"] == 0.3
+    assert done["report"]["shape"]["slope"] == pytest.approx(25) and done["report"]["strength"]["load"] > 0
+    repeated = with_entry(SLOPE_PLAN, "patch.layup", "[45/0/-45/90]2s")
+    assert worked(repeated, SLOPE_ASK)["table"] == done["table"], "the patch that repeats the laminate is the plies put back"
+
+
+def test_the_length_a_load_needs_is_found_and_no_slope_is_asked_for():
+    done = worked(LENGTH_PLAN, LENGTH_ASK)
+    assert done["missing"] == [] and done["report"]["shape"]["found"] and done["report"]["lengths"]["whole"]["length"] > 0
+    assert "length to be found from the load" in sp.check_scarf_plan(LENGTH_PLAN, LENGTH_ASK, {}).steps[0]["line"]
+
+
+def test_two_plates_with_a_cure_are_read_in_inches_and_pounds():
+    done = worked(PLATE_PLAN, PLATE_ASK)
+    assert done["table"]["units"] == "US" and done["table"]["temperature"] == {"cure": 250, "service": 70} and done["table"]["adhesive"]["plastic_strain"] == 0
+    assert done["table"]["patch"]["thermal_expansion"] == pytest.approx(4.9e-6) and done["report"]["shape"]["length"] == pytest.approx(2.4)
+
+
+def test_only_what_is_missing_is_asked_for_and_the_answer_completes_it():
+    left = worked(without(SLOPE_PLAN, "scarf.slope", "both.G12", "adhesive.thickness"), SLOPE_ASK)
+    assert left["report"] is None and left["missing"] == ["the laminate's ply in-plane shear modulus", "the adhesive's thickness", "the scarf's slope, angle or length, or the load it must carry"]
+    assert left["question"].endswith("?") and left["table"]["laminate"]["E1"] == 150000
+    ask = "4.8 GPa, 0.2 mm and 1 in 25"
+    full = worked(plan(step("describe", ask, [said("both.G12", "4.8", "GPa"), said("adhesive.thickness", "0.2", "mm"), said("scarf.slope", "1 in 25")], False)), ask, left["table"])
+    assert full["table"] == the_slope()["table"]
+
+
+def test_the_model_asking_for_a_value_is_told_to_plan_what_is_stated():
+    checked = sp.check_scarf_plan(plan(question="What is the slope of the scarf's length?"), SLOPE_ASK, {})
+    assert checked.question is None and checked.reasons
+
+
+def test_a_scarf_of_part_of_the_plies_asks_for_the_damages_length():
+    held = the_slope()["table"]
+    left = change("Only 8 plies are damaged", said("scarf.plies_removed", "8"), table=held)
+    assert left["missing"] == ["the length of the pocket's flat bottom along the load, which is the damage's"]
+    done = change("The damage is 25 mm across", said("damage.length", "25", "mm"), table=left["table"])
+    assert done["report"]["shape"]["plies_removed"] == 8 and not done["report"]["shape"]["full"]
+
+
+def test_slopes_compared_with_none_stated_are_the_whole_answer():
+    done = worked(COMPARE_PLAN, COMPARE_ASK)
+    rows = done["compared"][2]["rows"]
+    assert done["report"] is None and done["missing"] == [] and [row["value"] for row in rows] == [10, 20, 40] and "scarf" not in done["table"]
+    assert rows[0]["bond"]["failure"] < rows[1]["bond"]["failure"]
+    held = worked(plan(COMPARE_PLAN["steps"][1]), COMPARE_ASK, the_slope()["table"])
+    assert held["report"]["shape"]["slope"] == pytest.approx(25) and len(held["compared"][1]["rows"]) == 3
+    lacking = worked({**COMPARE_PLAN, "steps": [without(COMPARE_PLAN, "both.E2")["steps"][0], COMPARE_PLAN["steps"][1]]}, COMPARE_ASK)
+    assert lacking["missing"] == ["the laminate's ply modulus across the fibres"]
+
+
+def test_typical_values_come_from_the_library_only_where_they_are_asked_for():
+    from anisotropy_api import typical_values
+    glue = typical_values.shown()["adhesives"][0]["id"]
+    ask = f"A 3 mm aluminium skin, 70 GPa and 400 MPa, has a 20 to 1 scarf. Use typical published values for the adhesive {typical_values.shown()['adhesives'][0]['name']}. What does it carry?"
+    raw = plan(step("describe", "A 3 mm aluminium skin, 70 GPa and 400 MPa, has a 20 to 1 scarf", [
+        said("laminate.thickness", "3", "mm"), said("laminate.modulus", "70", "GPa"), said("laminate.tension_strength", "400", "MPa"), said("scarf.slope", "20"), said("adhesive.library", glue)], True),
+        step("answer", "What does it carry?", question="What does it carry?", asks="strength"))
+    checked = sp.check_scarf_plan(raw, ask, {})
+    assert not checked.reasons, checked.reasons
+    assert "Typical published values, not design values" in checked.steps[0]["line"] and sp.worked({}, checked.steps)["table"]["adhesive"]["shear_modulus"] > 0
+    plain = ask.replace("Use typical published values for the adhesive", "The adhesive is")
+    assert any("does not ask for typical" in why for why in sp.check_scarf_plan(raw, plain, {}).reasons)
+
+
+def test_values_without_units_are_asked_about():
+    ask = "A skin 3 thick, modulus 70000, has a 20 to 1 scarf. What does it carry?"
+    checked = sp.check_scarf_plan(plan(step("describe", "A skin 3 thick, modulus 70000, has a 20 to 1 scarf", [said("laminate.thickness", "3"), said("laminate.modulus", "70000"), said("scarf.slope", "20")], True),
+                                       step("answer", "What does it carry?", question="What does it carry?", asks="strength")), ask, {})
+    assert checked.asking == "Which units are these values in?"
+
+
+# ------------------------------------------------------------------------------------------- over the API
+
+def a_plan(client, ask: str, table: dict | None = None) -> dict:
+    asked = client.post(SCARF_PLANS, json={"ask": ask, "scarf": table or {}})
+    assert asked.status_code == 200, asked.text
+    return asked.json()
+
+
+@needs_test_database
+@pytest.mark.parametrize("name, raw, ask", [("slope", SLOPE_PLAN, SLOPE_ASK), ("length", LENGTH_PLAN, LENGTH_ASK), ("plates", PLATE_PLAN, PLATE_ASK), ("compare", COMPARE_PLAN, COMPARE_ASK),
+                                            ("missing", without(SLOPE_PLAN, "scarf.slope", "adhesive.thickness"), SLOPE_ASK)])
+def test_a_scarf_is_planned_approved_and_worked(joints_api, monkeypatch, name, raw, ask):  # noqa: F811
+    model = scripted(monkeypatch, raw)
+    client = joints_api.client
+    body = a_plan(client, ask)
+    assert (body["state"], body["kind"], body["project"], [s["tool"] for s in body["steps"]]) == ("proposed", "scarf", None, [s["tool"] for s in raw["steps"]])
+    assert len(model.asked) == 1 and len(calls(joints_api.engine)) == 1 and instructions(model.asked[0]) == sp.SPECIALIST.instructions
+    with joints_api.engine.connect() as connection:
+        named = connection.execute(text("SELECT planner FROM agent_plans WHERE id = :id"), {"id": body["id"]}).scalar()
+    assert named == "scarf"
+    at = f"{SCARF_PLANS}/{body['id']}/approve"
+    assert client.post(at, json={"scarf": {}, "base": body["base"]}, headers={access.HEADER: token(email="other@example.com")}).status_code == 404
+    done = client.post(at, json={"scarf": {}, "base": body["base"]})
+    assert done.status_code == 200, done.text
+    approved = done.json()
+    contract(f"scarf-{name}.json", {"proposed": body, "approved": approved})
+    assert approved["plan"]["state"] == "done" and {s["state"] for s in approved["plan"]["steps"]} == {"done"}
+    if name == "missing":
+        assert approved["report"] is None and approved["question"].endswith("?") and approved["scarf"]["laminate"]["E1"] == 150000
+    elif name == "compare":
+        assert approved["report"] is None and approved["missing"] == [] and len(approved["compared"]["2"]["rows"]) == 3
+    else:
+        assert approved["report"] == json.loads(json.dumps(scarf_report(Scarf(approved["scarf"])))) and approved["missing"] == []
+    assert client.post(at, json={"scarf": {}, "base": body["base"]}).status_code == 409, "approved once"
+    assert run_of(joints_api.engine, done.headers[RUN_ID_HEADER]).endpoint == f"{SCARF_PLANS}/{{plan_id}}/approve"
+
+
+@needs_test_database
+def test_a_scarf_changed_since_its_plan_is_409(joints_api, monkeypatch):  # noqa: F811
+    scripted(monkeypatch, SLOPE_PLAN)
+    client = joints_api.client
+    body = a_plan(client, SLOPE_ASK)
+    stale = client.post(f"{SCARF_PLANS}/{body['id']}/approve", json={"scarf": {"units": "US"}, "base": body["base"]})
+    assert stale.status_code == 409 and stale.json()["detail"] == STALE_SCARF
+    assert client.post(f"{SCARF_PLANS}/{uuid.uuid4()}/approve", json={"scarf": {}, "base": body["base"]}).status_code == 404
