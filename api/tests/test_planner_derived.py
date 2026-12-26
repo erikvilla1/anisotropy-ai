@@ -197,7 +197,8 @@ def test_a_size_no_answer_needs_is_set_in_plain_sight_and_never_asked_for():
 @pytest.mark.parametrize(("ask", "length"), [
     ("How much does it deform?", None), ("How much does its length change?", None), ("What is the change in length?", None), ("What is the deflection of the free end?", None),
     ("What is the total deformation?", None), ("What is its compliance?", None), ("How much strain energy does it store?", None), ("How much does it grow?", None),
-    ("How much does it give under this load?", None), ("What are the stress and the dilation at this load?", None), ("Which one stretches more, and by what factor?", None),
+    ("How much does it give under this load?", None), ("At what load does it buckle?", None), ("What force does it take to pull it out by 1 mm?", None),
+    ("What stress is there beside a 4 mm hole in it?", "160"), ("What are the stress and the dilation at this load?", None), ("Which one stretches more, and by what factor?", None),
     ("What is the largest stress in the 90 plies?", "160"), ("What load cracks a ply first, and in which ply?", "160"), ("Will it break?", "160"), ("Report the ply stresses, in a table.", "160"),
     ("What average axial strain does it see?", "160"), ("It has 2 in between the grips. What is the stress in each ply?", None),
 ])
@@ -210,8 +211,9 @@ def test_a_length_is_made_up_only_where_every_result_asked_for_has_none_in_it(as
 
 
 def test_a_width_is_made_up_only_for_a_stress_a_strain_or_a_modulus():
-    """ADR-0144 amendment 41: the load a strip breaks at grows with its width, so the width is asked for."""
-    for ask, set_here in (("What load breaks a glass strip in tension?", False), ("What strength does a glass strip have in tension?", True)):
+    """ADR-0144 amendment 41: the load a strip breaks at grows with its width, so the width is asked for, also where only the unit says it is a load."""
+    for ask, set_here in (("What load breaks a glass strip in tension?", False), ("What strength does a glass strip have in tension?", True),
+                          ("What is a glass strip's strength in kN in tension?", False), ("What strength does a glass strip have in tension, in newtons?", False), ("What strength in N/mm^2 does a glass strip have in tension?", True)):
         rows = lines(ask, step("run", ask.rstrip("?")), step("answer", ask.rstrip("?"), question="What does it come to?"))
         assert ("width" in rows, "length" in rows) == (set_here, set_here)
 
