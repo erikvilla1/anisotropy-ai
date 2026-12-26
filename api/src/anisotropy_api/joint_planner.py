@@ -654,7 +654,7 @@ def _stated(entries: Any, sentence: str) -> tuple[list[dict[str, Any]], list[str
 
 # a temperature's scale where a sentence writes one: "°F", "deg C", "degrees Fahrenheit", "300 F", "per K", "177C"
 _SCALE = r"(?:(?:°|º|deg(?:rees?)?\b\.?)\s*(?P<a>[cfk]|celsius|fahrenheit|kelvin)\b|(?P<b>celsius|fahrenheit|kelvin)\b|(?<=[\d/])\s*(?P<c>[cfk])\b|(?<=per)\s+(?P<d>[cfk])\b)"
-_COOLED = re.compile(r"\b(?:cool\w*|chill\w*|cold\w*|drop\w*|fall\w*|fell|decreas\w*)\b", re.I)
+_COOLED = re.compile(r"\b(?:cool\w*|chill\w*|cold\w*|drop\w*|fall\w*|fell|decreas\w*|below\s+(?:that|it|this|(?:the\s+|its\s+)?(?:cur|bond)\w*))\b", re.I)
 _HEATED = re.compile(r"\b(?:heat\w*|warm\w*|hot\w*|ris(?:es?|ing)|rose|increas\w*)\b", re.I)
 
 

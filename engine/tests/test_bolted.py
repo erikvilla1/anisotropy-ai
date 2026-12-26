@@ -449,6 +449,25 @@ def test_parts_stated_of_one_joint_are_not_another_joints():
     assert size_bolted(loads, "layout.pitch")["value"] == pytest.approx(shear * area / (0.45 * 625), rel=1e-6)  # 53.6 mm
 
 
+def test_the_force_on_a_joint_of_known_width_stays_when_it_is_made_narrower():
+    """ADR-0236 amendment 3: 9, 6 and 5 kN on the bolts of a 96 mm strap are 20 kN on a 60 mm one too, so narrowing cures nothing."""
+    area = math.pi * 64 / 4
+    strap = {"units": "mm-MPa", "shear": "single", "members": {"inner": {"thickness": 4.0, "bearing_strength": 500.0}}, "bolt": {"diameter": 8.0, "shear_strength": 300.0}, "layout": {"width": 96.0},
+             "rows": [{"bolts": 1, "bolt_load": load} for load in (9000.0, 6000.0, 5000.0)]}
+    for strength in (300.0, 150.0):
+        table = {**strap, "bolt": {"diameter": 8.0, "shear_strength": strength}}
+        for joint in (table, describe_bolted(table, [stated("layout.width", 60, "mm")], False)):
+            report = answer(joint)
+            assert report["at"]["force"] == pytest.approx(20000) and report["failure"]["margin"] == pytest.approx(strength * area / 9000 - 1)
+    tension = {**strap, "members": {"inner": {"thickness": 4.0, "tension_strength": 90.0, "bearing_strength": 500.0, "material": "metal"}}, "layout": {"width": 60.0}}
+    for row in compare_bolted(tension, "layout.width", [40, 80], "mm")["rows"]:
+        assert row["failure"]["margin"] == pytest.approx(min(90 * (row["value"] - 8) * 4, 300 * area / 0.45) / 20000 - 1)
+    # three across at a spacing are a whole joint as well: 60 kN however close they stand
+    three = {**strap, "layout": {"pitch": 32.0}, "rows": [{**row, "bolts": 3} for row in strap["rows"]]}
+    closer = answer(describe_bolted(three, [stated("layout.pitch", 24, "mm")], False))
+    assert closer["at"]["force"] == pytest.approx(60000) and closer["rows"][0]["bolt_load"] == pytest.approx(9000)
+
+
 def test_a_bolts_load_on_half_of_the_joint_is_on_one_plane_of_the_bolt():
     """ADR-0236 amendment 3: 5 kN on half of a double shear joint is 5 kN on the one plane there."""
     entries = [stated("units", "mm-MPa"), stated("shear", "double"), stated("applied.on", "half"), stated("rows.count", 2), stated("rows.all.bolts", 1), stated("rows.1.bolt_load", 5, "kN"),
