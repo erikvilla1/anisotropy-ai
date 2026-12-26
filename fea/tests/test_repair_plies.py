@@ -125,6 +125,16 @@ def test_a_repair_without_the_bonds_fracture_energies_is_refused_too(tmp_path) -
     assert main([str(path)]) == 2
 
 
+def test_a_pushed_repair_is_refused_and_never_answered_with_its_pull_load(tmp_path, capsys) -> None:
+    """The run raises a pull whatever the sign stated, so a repair stated under a push was given its pull's load (ADR-0141 amendment 11):
+    a coupon crushed at 945 N/mm was said to carry 1,164."""
+    path = tmp_path / "repair.json"
+    path.write_text(json.dumps({**small(), "applied": {"load": -10.0}}), encoding="utf-8")
+    assert main([str(path)]) == 2
+    assert capsys.readouterr().out.strip() == ("refused: To follow the repair to its end the run needs a pull, since this run follows a pull alone "
+                                               "and the load stated is a push, under which plies can crush and the panel can buckle first")
+
+
 def test_a_panel_too_short_round_its_repair_is_refused_before_any_load_is_raised() -> None:
     """The elastic slice is held to ADR-0140's far-field check first, so a short panel costs one solve, not the run."""
     repair, _ = repair_from_dict(small(panel={"length": 34.0}))

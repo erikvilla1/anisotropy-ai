@@ -2,6 +2,7 @@
 the hand calculation's own report and the model's, and its units. One coarse solve serves every test; the tests that solve skip
 with a reason when Gmsh or CalculiX is missing."""
 
+import dataclasses
 import json
 import tomllib
 from pathlib import Path
@@ -13,7 +14,7 @@ from anisotropy_engine.wing import analyze_wing, wing_from_dict
 from anisotropy_engine.wing.wing_file import SPEED_UNITS, wing_report
 from anisotropy_fea.calculix import find_ccx
 from anisotropy_fea.mesher import gmsh_available
-from anisotropy_fea.wing_check import OUTPUT_KEY, REPORT, STAGES, Unchecked, check_report, main, solve_check
+from anisotropy_fea.wing_check import CORE_PAST, OUTPUT_KEY, REPORT, STAGES, Unchecked, check_report, main, solve_check
 
 EXAMPLE = Path(__file__).parents[2] / "engine" / "examples" / "example-wing.toml"
 COARSE_MM = 60.0  # as test_wing_model.py: coarse enough for every change's test run
@@ -75,12 +76,24 @@ def test_the_hand_columns_are_the_hand_calculations_own_report(solved):
 @needs_both
 def test_the_lowest_margins_are_the_lowest_of_the_cases_columns(solved):
     report = check_report(solved, "SI", "m/s")
-    fe = min(min(v for v in (row["skin"]["fe"], row["spar"]["fe"], row["rib"], row["core"]) if v is not None) for row in report["cases"])
+    fe = min(min(v for v in (row["skin"]["fe"], row["spar"]["fe"], row["rib"]) if v is not None) for row in report["cases"])
     hand = min(min(row["skin"]["hand"], row["spar"]["hand"]) for row in report["cases"])
     assert report["lowest"]["margin_ultimate"] == pytest.approx(fe, rel=1e-12)
     assert report["lowest_hand"]["margin_ultimate"] == pytest.approx(hand, rel=1e-12)
     assert report["lowest_root"]["margin_ultimate"] == pytest.approx(min(row["root"]["fe"] for row in report["cases"]), rel=1e-12)
     assert report["lowest"]["station"] >= report["root_zone"] * 0.5, "read outboard of the root zone (an element's centre past its edge)"
+
+
+@needs_both
+def test_no_core_strength_is_given_and_the_answer_says_it_is_not_checked(solved):
+    """ADR-0117 amendment 3: the composite shell reads the core's shear far too low, so its margin was far too high. No value of it is
+    in the report, and the sentence is the hand calculation's own; a core past its strength even so is said to be expected to fail."""
+    report = check_report(solved, "SI", "m/s")
+    assert all(row["core"] is None for row in report["cases"]) and "core shear" not in json.dumps(report)
+    assert report["not_checked"] == wing_report(solved.hand, "SI", "m/s")["not_checked"] == [
+        "The core of the skins is not checked in shear: its strength there is not known from this answer, so check it separately."]
+    past = dataclasses.replace(solved, cases=[dataclasses.replace(solved.cases[0], core_past=True), *solved.cases[1:]])
+    assert check_report(past, "SI", "m/s")["not_checked"][1:] == [CORE_PAST]
 
 
 @needs_both

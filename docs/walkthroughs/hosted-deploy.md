@@ -77,7 +77,7 @@ To serve the Worker at another hostname without a moment unguarded (as amendment
 
 ## Deploys after the first
 
-`deploy.yml` runs when the Tests workflow finishes green on `main`: it builds the site, applies the migrations to Neon and runs `wrangler deploy`, passing the commit as `ANISOTROPY_GIT_COMMIT` so run records carry it. It needs three repository secrets: `CLOUDFLARE_API_TOKEN` (a token made from the "Edit Cloudflare Workers" template, with the account's Workers, Containers and R2 permissions, and Zone → Workers Routes → Edit on `anisotropy.dev` for the custom domain), `CLOUDFLARE_ACCOUNT_ID`, `DATABASE_URL` (and `DATABASE_URL_UNPOOLED` when Neon gives one). A pull request uploads a preview version of the Worker without production traffic, without a new container image and, with preview URLs off, without an address of its own. **Run workflow** on the Actions page deploys `main` by hand.
+`deploy.yml` runs when the Tests workflow finishes green on `main` (within a minute when the pull request's own run tested the very same content, ADR-0114 amendment 11): it builds the site, applies the migrations to Neon and runs `wrangler deploy`, passing the commit as `ANISOTROPY_GIT_COMMIT` so run records carry it. It needs three repository secrets: `CLOUDFLARE_API_TOKEN` (a token made from the "Edit Cloudflare Workers" template, with the account's Workers, Containers and R2 permissions, and Zone → Workers Routes → Edit on `anisotropy.dev` for the custom domain), `CLOUDFLARE_ACCOUNT_ID`, `DATABASE_URL` (and `DATABASE_URL_UNPOOLED` when Neon gives one). A pull request uploads a preview version of the Worker without production traffic, without a new container image and, with preview URLs off, without an address of its own. **Run workflow** on the Actions page deploys `main` by hand.
 
 ### The check after a deploy
 
@@ -116,6 +116,8 @@ With the `queues` block in `wrangler.jsonc`, the Worker gives the API's containe
 ## Checks against the live site
 
 The studio's live browser test can run against the hosted site instead of a local API: `PREVIEW_URL=https://anisotropy.dev npm run test:studio-live`, with `CF_ACCESS_CLIENT_ID` and `CF_ACCESS_CLIENT_SECRET` set to a Zero Trust service token (Zero Trust → Access controls → Service credentials → Service tokens) that the Access application's policy admits (a policy with the action Service Auth). The API records such a run with no signed-in email, since a service token carries none. The test runs the public example end to end and writes a coupon in the hosted store. The numbers to take from such a run, and from the Cloudflare dashboard, are listed in [the beta checks note](../evaluations/website/2026-11-05-beta-launch-checks.md).
+
+A set of problems can be solved on the live site at the same time, with the same service token (ADR-0241): the workflow **Batch**, or `npx tsx scripts/batch/run.ts` ([its README](../../scripts/batch/README.md)). Each problem is a made-up person whose address ends in `@batch.invalid`; leave those out when counting who uses the site. What all the sets of a day may spend on the model is `ANISOTROPY_BATCH_MODEL_USD_PER_DAY` in `wrangler.jsonc`, asked with the testing key; "0" keeps them off the model.
 
 ## Rolling back
 

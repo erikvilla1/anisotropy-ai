@@ -259,7 +259,7 @@ def test_the_cases_and_their_checks_follow_the_hand_calculation_in_kind(box_mode
                                                  * (model.envelope.aileron.span_end_m - model.envelope.aileron.span_start_m), rel=1e-3)
         assert np.sign(c.tip_deflection_m) == np.sign(h.tip_deflection)
         assert c.tip_deflection_m == pytest.approx(h.tip_deflection, rel=0.1)  # 2 % at 40 mm: both at mid-thickness
-        assert {check.name for check in c.checks} == {"skin plies", "spar plies", "rib plies", "core shear"}
+        assert {check.name for check in c.checks} == {"skin plies", "spar plies", "rib plies"}  # no core margin (ADR-0117 am. 3)
         assert min(check.margin_ultimate for check in c.root_checks) <= c.governing.margin_ultimate
 
 

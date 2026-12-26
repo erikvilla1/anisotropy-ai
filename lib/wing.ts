@@ -329,6 +329,8 @@ export type WingReport = {
     reversal_over_dive: number | null; divergence_never: boolean; reversal_never: boolean; needs: string[];
   } | null;
   not_run: { number: number; label: string; altitude: number; needs: string }[];
+  /** What the answer leaves out, a sentence each: the shear of the wing's cores (ADR-0117 amendment 3). */
+  not_checked?: string[];
   rule_limits: { min_percent: number; max_in_a_row: number; drop_ratio: number; max_dropped: number };
   rules: WingRule[];
 };
@@ -429,6 +431,9 @@ export function strengthWords(material: WingMaterialShown | undefined): string {
   return "the strengths typed in";
 }
 
+/** What a wing's answer leaves out, in the engine's sentences, to follow its own words; empty for a wing with no core. */
+const notChecked = (report: { not_checked?: string[] }): string => (report.not_checked ?? []).map((line) => ` ${line}`).join("");
+
 /** The answer in one line and its facts, worded from the engine's report: what governs, where, and in which case, on which strengths. */
 export function answerWords(report: WingReport): { verdict: string; detail: string; facts: string[] } {
   const ran = report.cases.length;
@@ -442,7 +447,7 @@ export function answerWords(report: WingReport): { verdict: string; detail: stri
   const failing = report.cases.filter((c) => CHECK_NAMES.some((n) => (c.checks[n].margin_ultimate ?? 0) < 0)).length;
   const verdict = report.passes ? `Passes the ${ran} case${ran === 1 ? "" : "s"} run` : `Fails ${failing} of the ${ran} case${ran === 1 ? "" : "s"} run`;
   const basis = strengthWords(report.material);
-  const detail = `Lowest margin ${marginText(g.margin_ultimate)}${basis ? ` on ${basis}` : ""}: ${CHECK_WORDS[g.check].toLowerCase()}${check ? `, ${whereWords(check, report.units)}` : ""}, case ${g.case} (${g.label}).`;
+  const detail = `Lowest margin ${marginText(g.margin_ultimate)}${basis ? ` on ${basis}` : ""}: ${CHECK_WORDS[g.check].toLowerCase()}${check ? `, ${whereWords(check, report.units)}` : ""}, case ${g.case} (${g.label}).${notChecked(report)}`;
   const facts = [`${ran} case${ran === 1 ? "" : "s"} run`];
   if (waiting) facts.push(`${waiting} waiting for inputs`);
   return { verdict, detail, facts };
@@ -478,9 +483,11 @@ export function wingVerdict(report: WingReport): CardVerdict {
       }
     }
   }
-  const lead = report.passes ? (waiting ? `Holds in the ${ran} case${ran === 1 ? "" : "s"} run.` : "Holds.") : "Fails.";
+  // a wing with a core whose shear nothing checks is not said to hold, only what was checked (ADR-0117 amendment 3)
+  const open = report.passes && (report.not_checked ?? []).length > 0;
+  const lead = report.passes ? `Holds${open ? " where checked" : ""}${waiting ? ` in the ${ran} case${ran === 1 ? "" : "s"} run` : ""}.` : "Fails.";
   const where = check ? [check.member, stationWords(check, report.units)].filter(Boolean).join(" ") : "";
-  return { lead, text: `${kind} `, value: marginText(margin), after: where ? `, ${where}.` : ".", tone: report.passes ? "holds" : "past" };
+  return { lead, text: `${kind} `, value: marginText(margin), after: `${where ? `, ${where}` : ""}.${notChecked(report)}`, tone: open ? "none" : report.passes ? "holds" : "past" };
 }
 
 // ------------------------------------------------------------------------------- the finite element check (ADR-0119)
@@ -505,6 +512,8 @@ export type WingFeReport = {
   cases: { number: number; label: string; altitude: number; tip_deflection: HandAndModel; tip_twist: HandAndModel; skin: HandAndModel;
     spar: HandAndModel; rib: number | null; core: number | null; root: HandAndModel }[];
   not_run: number;
+  /** What neither the model nor the hand calculation checks, a sentence each (ADR-0117 amendment 3). */
+  not_checked?: string[];
   modes: { number: number; frequency: number; kind: string; part: string }[];
   beam: { shear_center: HandAndModel; torsion_stiffness: HandAndModel; first_bending_frequency: HandAndModel; mass_per_length: number; center_of_mass: number };
   divergence_speed: HandAndModel | null;
@@ -524,7 +533,7 @@ export type WingFeCheck = {
 export const FE_STAGES: Record<string, string> = { build: "Building the model", solve: "Solving the flight loads", modes: "Vibration modes and flutter" };
 /** The model's checks in words. */
 export const FE_CHECK_WORDS: Record<string, string> = {
-  "skin plies": "skin strength", "spar plies": "spar web strength", "rib plies": "rib strength", "core shear": "core shear",
+  "skin plies": "skin strength", "spar plies": "spar web strength", "rib plies": "rib strength",
 };
 /** What a stop says when the service sends no words of its own. */
 export const FE_STOPPED = "The check could not be finished. Start it again; if it keeps failing, contact us.";
@@ -553,7 +562,7 @@ export function feWhereWords(where: FeWhere, units: Record<string, string>): str
 
 /** The check in a few lines, from its report: the lowest margin by the model and by the hand calculation away from the clamped root, where
  * the model's is, and what the model says at the root itself, where its clamp raises the stresses. Every number is the report's. */
-export function feWords(report: WingFeReport): { headline: string; where: string; root: string } {
+export function feWords(report: WingFeReport): { headline: string; where: string; root: string; left: string[] } {
   const fe = report.lowest, hand = report.lowest_hand, root = report.lowest_root;
   const length = unitText(report.units.length);
   return {
@@ -565,6 +574,7 @@ export function feWords(report: WingFeReport): { headline: string; where: string
       + `Both are read from ${shown(report.root_zone, 3)} ${length} out, one web height from the root.`,
     root: `The model holds the root fully clamped, which raises the stresses within about one web height of it; a real root gives a little. `
       + `At the root itself the model's lowest is ${marginText(root.margin_ultimate)} (${FE_CHECK_WORDS[root.check] ?? root.check}, ${(root.part ?? "").toLowerCase()}, case ${root.case}).`,
+    left: report.not_checked ?? [], // what neither checks, in the engine's sentences
   };
 }
 

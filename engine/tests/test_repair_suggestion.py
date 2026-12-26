@@ -104,3 +104,17 @@ def test_steps_of_their_own_lengths_are_offered_no_longer_step_and_no_new_step()
     own = with_(FLUSH, "steps", "length", [FLUSH["steps"]["length"] + k for k in range(FLUSH["steps"]["count"] - 1)])
     assert [rule for rule, *_ in offers(own)] == ["longer cover overlap", "thicker bondline"]  # no one step length, and no length for a new ledge
     assert suggest(own)["state"] == "found"  # it still answers, from the changes it can work
+
+
+def test_a_push_is_judged_by_its_size_as_a_pull_is():
+    """A push is a load below zero and an elastic limit a size: compared with its sign, every push was said to be carried."""
+    from anisotropy_engine.repair.design_search import carries, search_repair
+
+    data = FLUSH
+    limit = suggest(data)["before"]["elastic_limit_load"]
+    pull, push = (suggest(data | {"applied": {"load": sign * 3 * limit}}) for sign in (1, -1))
+    assert [t.get("carries") for t in push["tried"]] == [t.get("carries") for t in pull["tried"]] and False in [t.get("carries") for t in push["tried"]]
+    assert push["reason" if "reason" in pull else "state"] == pull["reason" if "reason" in pull else "state"]
+    before = {"load": -3 * limit}
+    assert not carries(before, {"elastic_limit_load": limit}) and carries(before, {"elastic_limit_load": 4 * limit})
+    assert search_repair(data | {"applied": {"load": -3 * limit}})["best"][0]["carries"] == search_repair(data | {"applied": {"load": 3 * limit}})["best"][0]["carries"]
