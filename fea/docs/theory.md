@@ -2151,6 +2151,10 @@ A free turn the moves act on (ADR-0169 amendment 21). The rows above are a motio
 
 <!-- code: turned_by_moves -->
 
+Where $`\bar g`$ is neither nothing nor a multiple of $`\bar d`$, the solved part answers (ADR-0169 amendment 22). The supports put forces $`f_k`$ on the part at $`r_k`$, which balance one another, and $`\bar d^T S`$ is those forces along the held freedoms; so the energy the turn releases is the forces' work in its second-order motion, $`\theta^2 \sum_k f_k \cdot \tfrac{1}{2}\, \omega \times (\omega \times r_k) = \theta^2\, \omega^T M \omega`$ with $`M = \tfrac{1}{2} \sum_k [\mathrm{sym}(f_k r_k^T) - (f_k \cdot r_k) I]`$. For a strip pulled by $`P`$ over a length $`L`$, $`M = -\tfrac{1}{2} P L (I - e e^T)`$ with $`e`$ along the pull: every turn of the pull's line costs energy, and pushed, releases it. A part is refused where $`M`$ has a positive direction among its free turns beyond $`10^{-6}`$ of $`\sum_k |f_k| |r_k|`$; a pull followed to failure is read at every step up to its largest force. Whether a free turn releases energy under the supports' forces is computed by `turned_by_forces`.
+
+<!-- code: turned_by_forces -->
+
 ### 20.21 The bending stiffness a strip's deflection implies (`part_beam.py`)
 
 For a flat strip held at its ends and loaded normal to itself, the EI of a uniform beam with the strip's length L, supports and loads that deflects as the solved strip does, at the same place:
