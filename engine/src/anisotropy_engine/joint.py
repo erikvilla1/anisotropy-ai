@@ -25,6 +25,7 @@ stepped lap's shear-lag model of ADR-0130 for each adhesive stated, one at a tim
                 shear (optional)     # the in-plane shear load, per unit width
                 width (optional)     # the width the load acts on: the answer then gives each load as a total on it too
                 force_on (optional)  # the load was a total force on that width: "joint", "strip" or "unclear", which says what another width does to it
+                strip (optional)     # the width of the strip that force is on, once the joint's own is stated
     [temperature]  change            # the joint's temperature less the one at which it is free of stress, below zero on cooling
                    cure, service     # or the two temperatures: where it is free of stress, its cure's, and where it is loaded
     [stations]  divisions (optional) # equal parts of every step whose ends are reported; 1, the steps' ends alone, when not stated
@@ -173,7 +174,7 @@ STEP_KEYS = {"length": "length", "load_in_thickness": "length", "load_out_thickn
 STEP_REQUIRED = {"length", "load_in_thickness", "load_out_thickness"}
 ADHESIVE_KEYS = {"shear_modulus": "stress", "thickness": "length", "shear_strength": "stress", "plastic_strain": "strain", "design_strain": "strain", "design_share": "portion",
                  "tensile_modulus": "stress", "peel_strength": "stress", "name": None}
-APPLIED_KEYS = {"load": "N", "shear": "N", "width": "length", "force_on": None}
+APPLIED_KEYS = {"load": "N", "shear": "N", "width": "length", "force_on": None, "strip": "length"}
 FORCE_ON = ("joint", "strip", "unclear")  # whose width a total force was given with: the whole joint's, a strip's of it, or nobody has said (amendment 48)
 HELD_KEYS = {"load": "N", "load_share": "share", "shear": "N", "shear_share": "share"}
 BONDLINE_KEYS = {"from": "length", "to": "length", "count": "count"}
@@ -352,6 +353,8 @@ class Joint:
         self.width_m = None if applied is None or "width" not in applied else si(applied["width"], "length", "The width the load acts on")
         if applied is not None and "force_on" in applied and (applied["force_on"] not in FORCE_ON or "width" not in applied or "load" not in applied):
             raise ValueError(f"What a total force is on is one of {', '.join(FORCE_ON)}, beside the load and the width it gives")
+        if applied is not None and "strip" in applied and (applied.get("force_on") != "strip" or not _number(applied["strip"], "The width of the strip a force is on") > 0):
+            raise ValueError("The width of the strip a force is on is stated beside a force on each strip")
         if 0 in (along, shear) and not (along or shear) and not self.change_k:  # with a temperature change, a load of zero is none
             raise ValueError("The load must not be zero: state a load, or leave it out and state each adhesive's shear strength")
         along, shear = along or None, shear or None  # beside another load, a load of zero is no load
@@ -1533,7 +1536,8 @@ def _applied(stated: dict[str, dict], held: object, units: str) -> dict:
     width is kept beside the load, so the answer can give each load as a total on it too. A width alone is the width of the load the
     joint holds; a load per unit width stated anew with no width leaves no width beside it. A total force stays that force when the width
     changes (amendment 48): `force_on` keeps whose width it was given with, and where nobody has said, another width is asked about. A
-    total force stated with no width acts on the width the joint has."""
+    total force stated with no width acts on the width the joint has, and never on that of a strip: after a force on each strip it is asked whose it
+    is, and how wide the joint is where only the strip's width is known (`strip` keeps that beside the joint's own)."""
     held = held if isinstance(held, dict) else {}
     shear = _value(stated["shear"], "N", units, "The shear load") if "shear" in stated else held.get("shear")
     beside = {"shear": shear} if shear else {}
@@ -1544,35 +1548,51 @@ def _applied(stated: dict[str, dict], held: object, units: str) -> dict:
         raise ValueError(f"What a total force is on is one of {', '.join(FORCE_ON)}, got {on!r}")
     width = _value(stated["width"], "length", units, "The width the load acts on") if "width" in stated else None
     system = UNIT_SYSTEMS[units]
+    had, strip = held.get("force_on"), held.get("strip", held.get("width") if held.get("force_on") == "strip" else None)
+    whose_is = lambda newtons, wide: f"whether the {_force_said(newtons, system['N'][1])} is on the whole joint or on each {wide:.6g} {system['length'][1]} of its width"  # noqa: E731
     if "force" in stated:
-        whose = on or ("unclear" if width is not None else held.get("force_on", "joint"))
-        width = held.get("width") if width is None else width
-        if width is None:
-            raise ValueError("The load is a total force, so the width it acts on is stated with it")
         force = _value(stated["force"], "force", units, "The total force")
-        return {"load": _tidy(force / (width * system["length"][0]) / system["N"][0]), "width": width, "force_on": whose} | beside
+        if width is not None:
+            whose, across = on or "unclear", width
+        elif held.get("width") is None:
+            raise ValueError("The load is a total force, so the width it acts on is stated with it")
+        elif had == "strip" and on is None:
+            asked = whose_is(force, strip)
+            raise MissingValues(f"The load before was on a strip of the joint, and it is not said {asked}", [asked])
+        elif on == "joint" and (had == "unclear" or had == "strip" and "strip" not in held):  # the width the table has is a strip's, or may be
+            raise MissingValues("The load is on the whole joint, and only the width of a strip of it is stated", ["the joint's whole width"])
+        else:
+            whose, across = on or held.get("force_on", "joint"), strip if on == "strip" and strip is not None else held["width"]
+            width = held["width"]
+        apart = {"strip": strip} if whose == "strip" and across != width else {}
+        return {"load": _tidy(force / (across * system["length"][0]) / system["N"][0]), "width": width, "force_on": whose} | apart | beside
     if "load" in stated:
         load = _value(stated["load"], "N", units, "The load")
         return ({"load": load} if load or not beside else {}) | ({} if width is None else {"width": width}) | beside
     kept = {} if held.get("load") is None else {"load": held["load"]}
-    whose = held.get("force_on") if kept and "width" in held else None
+    whose = had if kept and "width" in held else None
     whose = on if whose == "unclear" and on else whose
-    said = {"force_on": whose} if whose else {}
+    said = ({"force_on": whose} if whose else {}) | ({"strip": held["strip"]} if whose and "strip" in held else {})
     if width is None:
         return kept | ({"width": held["width"]} if kept and "width" in held else {}) | said | (beside or ({} if kept else {"shear": 0.0}))
     if not kept and not beside:
         raise ValueError("The width the load acts on is stated with the load: a load per unit width, or a total force")
     if whose and abs(width - held["width"]) > 1e-9 * held["width"]:
         if whose == "unclear":
-            force, unit = held["load"] * system["N"][0] * held["width"] * system["length"][0], "lb" if system["N"][1] == "lb/in" else "N"
-            force, unit = (force / 1e3, "kN") if unit == "N" and abs(force) >= 1000 else (force / FORCE_UNITS[unit], unit)
-            asked = f"whether the {abs(force):.6g} {unit} is on the whole joint or on each {held['width']:.6g} {system['length'][1]} of its width"
+            asked = whose_is(held["load"] * system["N"][0] * held["width"] * system["length"][0], held["width"])
             raise MissingValues(f"The joint has another width, and it is not said {asked}", [asked])
-        if whose == "strip":  # the same per unit width on any joint, and the width is now the joint's own
-            said = {}
+        if whose == "strip":  # the same per unit width on any joint, and the strip's width is kept beside the joint's own
+            said = {"force_on": "strip", "strip": held.get("strip", held["width"])}
         else:
             kept = {"load": _tidy(held["load"] * held["width"] / width)}
     return kept | {"width": width} | said | beside
+
+
+def _force_said(newtons: float, line: str) -> str:
+    """A total force in words, in the units of the joint's loads."""
+    force, unit = abs(newtons) / FORCE_UNITS["lb" if line == "lb/in" else "N"], "lb" if line == "lb/in" else "N"
+    force, unit = (force / 1e3, "kN") if unit == "N" and force >= 1000 else (force, unit)
+    return f"{force:.6g} {unit}"
 
 
 class MissingValues(ValueError):
@@ -1642,10 +1662,10 @@ def joint_missing(table: dict) -> list[str]:
     return out
 
 
-# What no material reaches, in SI (amendment 48): a value past it was written in another unit, and is asked for again. An adhesive's range runs from a soft
-# sealant to one filled with metal, an adherend's from a stiff foam to more than a carbon fibre.
-CREDIBLE = {("adhesives", "shear_strength"): (0.0, 150e6, "adhesive's"), ("adhesives", "peel_strength"): (0.0, 300e6, "adhesive's"), ("adhesives", "shear_modulus"): (1e4, 20e9, "adhesive's"),
-            ("adhesives", "tensile_modulus"): (3e4, 60e9, "adhesive's"), ("adherends", "modulus"): (1e8, 1.5e12, "adherend's"), ("adherends", "E1"): (1e8, 1.5e12, "adherend's"),
+# What nothing that is bonded reaches, in SI (amendment 48): such a value is asked for again. They are wide, from a foam or a rubber to a carbon fibre and from
+# a gel to a braze, and no check of a unit: 20 ksi written for 20 MPa is within them. Values that are rare but real are the planner's to ask about.
+CREDIBLE = {("adhesives", "shear_strength"): (0.0, 1e9, "adhesive's"), ("adhesives", "peel_strength"): (0.0, 1e9, "adhesive's"), ("adhesives", "shear_modulus"): (1e3, 60e9, "adhesive's"),
+            ("adhesives", "tensile_modulus"): (3e3, 150e9, "adhesive's"), ("adherends", "modulus"): (1e5, 1.5e12, "adherend's"), ("adherends", "E1"): (1e8, 1.5e12, "adherend's"),
             **{("adherends", key): (0.0, 1e10, "adherend's") for key in ("tension_strength", "compression_strength", "F1t", "F1c", "F2t", "F2c", "F6")}}
 
 
@@ -2085,7 +2105,7 @@ def described_words(table: dict, entries: list[dict]) -> list[str]:
                 continue
             if "force" in typed:  # a total force as typed, with the load per unit width the engine made of it
                 rows[("applied",)] = [f"the load {_as_typed(typed['force']['value'])} {str(typed['force'].get('unit')).strip()} on {'each' if applied.get('force_on') == 'strip' else 'a width of'} "
-                                      f"{width.split(' (')[0]} ({applied['load']:.6g} {system['N'][1]}{f' on {held}' if other else ''})"]
+                                      f"{_as_typed(applied['strip']) + ' ' + system['length'][1] if 'strip' in applied else width.split(' (')[0]} ({applied['load']:.6g} {system['N'][1]}{f' on {held}' if other else ''})"]
             else:
                 on = f" on a width of {width}" if width else ""
                 rows[("applied",)] = [f"the load {said(applied.get('load', 0.0), 'N', typed['load'])}{on}" if "load" in typed else

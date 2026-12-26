@@ -195,6 +195,7 @@ PATH_WORDS = {
                      "own length; never a load along the joint, which pulls the bond in shear too. 0 takes off the one the joint holds",
     "applied.force": "the load as a total force, tension positive, where the sentence writes a force and not a load per unit width; "
                      "with applied.width, and the joint's load per unit width is worked out from the two",
+    "applied.sense": "push or pull: which way the load goes, stated only where the sentence speaks of a push or of something compressed",
     "applied.width": "the width the load acts on (the joint's width across the load), where the sentence writes it",
     "held.<n>.load": "a load along the joint (Nx) held while the shear load is raised to the elastic limit, where the sentence asks the limit of one "
                      "with the other held at a value; one held load for each case it asks, numbered from 1, each a single value",
@@ -662,6 +663,37 @@ _COOLED = re.compile(r"\b(?:cool\w*|chill\w*|cold\w*|drop\w*|fall\w*|fell|decrea
 _BESIDE_CHANGE = r"\s*(?:(?:°|deg(?:rees?)?\b\.?)\s*(?:[CFK]\b|celsius\b|fahrenheit\b)?|[CFK]\b|celsius\b|fahrenheit\b|kelvin\b)\s*"
 _UNDER = re.compile(_BESIDE_CHANGE + r"(?:lower|less|below|under|beneath|colder|cooler|down)\b(?!\s+(?:zero|freezing|0))", re.I)  # "40 °C lower than when bonded" (amendment 48)
 _OVER = re.compile(_BESIDE_CHANGE + r"(?:higher|more|above|over|hotter|warmer|up)\b(?!\s+(?:zero|freezing|0))", re.I)
+_CURE = re.compile(r"\b(?:cur(?:e|es|ed|ing)|bond(?:ed|ing)?(?!\s+(?:single|double|joints?|laps?|plates?|patch|repair|assembly|parts?|doublers?|straps?|specimens?|coupons?|area|length))|stress[\s-]free|glued)\b", re.I)
+_SERVICE = re.compile(r"\b(?:services?|works?|working|operat\w+|used?|in\s+use|uses|using|runs?|running|flies|flight|room|ambient|loaded)\b", re.I)
+CHANGE_ASKED = "Is the joint colder or warmer in use than when it was bonded?"
+_IN_USE = re.compile(r"\b(cold\w*|cool\w*|lower|below)\b|\b(warm\w*|hot\w*|heat\w*|higher|above)\b", re.I)
+
+
+def _side_told(value: Any, sentence: str) -> str | None:
+    """Which way the words beside a temperature change say it goes: "cooled", "heated", "unclear" where they compare two temperatures and not which is the cure's,
+    or None where they compare none. The change is the one in use less the one of the cure, so "cured 60 °C above the service temperature" is cooled."""
+    if (answer := joint_words._answer(sentence)) and len(ways := {bool(found[1]) for found in _IN_USE.finditer(answer)}) == 1 and not _CURE.search(answer):
+        return "cooled" if ways.pop() else "heated"
+    told = set()
+    for found in NUMBER.finditer(sentence):
+        if (number := number_of(found.group())) is None or abs(number) != abs(value):
+            continue
+        after = sentence[found.end():]
+        under, over = _UNDER.match(after), _OVER.match(after)
+        if not (word := under or over):
+            continue
+        before = re.split(r"[.;?!]\s|,|\band\b|\bbut\b", sentence[:found.start()])[-1]
+        beyond = re.split(r"[.;?!](?:\s|$)|,|\band\b|\bbut\b", after[word.end():])[0]
+        cured, used = bool(_CURE.search(beyond)), bool(_SERVICE.search(beyond))
+        if cured == used:  # what it is compared with is not named, so whose temperature it is may be
+            subject_cured, subject_used = bool(_CURE.search(before)), bool(_SERVICE.search(before))
+            cured, used = subject_used and not subject_cured, subject_cured and not subject_used
+        elif cured and _CURE.search(before) and not _SERVICE.search(before) or used and _SERVICE.search(before) and not _CURE.search(before):
+            cured = used = False  # "used 40 °C below room temperature" compares with neither
+        told.add("unclear" if cured == used else "cooled" if bool(under) == cured else "heated")
+    return None if not told else told.pop() if len(told) == 1 else "unclear"
+
+
 _HEATED = re.compile(r"\b(?:heat\w*|warm\w*|hot\w*|ris(?:es?|ing)|rose|increas\w*)\b", re.I)
 
 
@@ -703,12 +735,16 @@ def _degree_unit(value: Any, unit: str | None, kind: str, sentence: str) -> tupl
 
 
 def _cooling(value: Any, sentence: str) -> str | None:
-    """Why a temperature change has the wrong sign: the sentence only cools the joint and the step heats it, or the other way round."""
+    """Why a temperature change may have the wrong sign: the sentence only cools the joint and the step heats it, or the other way round; or its words compare two
+    temperatures and leave open which is the cure's, which is asked."""
+    side = _side_told(value, sentence)
+    if side == "unclear":
+        return f"whether the change of {abs(value):g} cools or heats the joint is not plain from the sentence, so ask: {CHANGE_ASKED}"
     cooled, heated = bool(_COOLED.search(sentence)), bool(_HEATED.search(sentence))
-    beside = [sentence[found.end():] for found in NUMBER.finditer(sentence) if (number := number_of(found.group())) is not None and abs(number) == abs(value)]
-    under, over = any(_UNDER.match(after) for after in beside), any(_OVER.match(after) for after in beside)
-    if under != over:  # the words right after the number say it, whatever the rest of the sentence does
-        cooled, heated = under, over
+    if side is None and (cooled or heated) and re.search(r"\b(?:cured|bonded|glued)\s+(?:\w+\s+)?(?:hot|cold|warm|cool)\w*\s+(?:by|than)\b|\b(?:hotter|colder|warmer|cooler|higher|lower)\s+(?:cure|bonding|curing)\b", sentence, re.I):
+        return f"the sentence compares the cure with the service temperature by {abs(value):g}, so ask: {CHANGE_ASKED}"
+    if side is not None:
+        cooled, heated = side == "cooled", side == "heated"
     equal = re.search(rf"=\s*\+?\s*{re.escape(f'{abs(value):g}')}(?![\d.])", sentence)  # "dT = 40 °C" says its own sign
     if value > 0 and cooled and not heated and not equal:
         return f"the sentence cools the joint, so its change is negative: -{value:g}, not {value:g}"
@@ -1175,6 +1211,7 @@ def check_joint_plan(raw: dict[str, Any], sentence: str, joint: dict[str, Any]) 
         elif out.question and not settling() and not PLY_ASKED.search(out.question) and asks_a_value(out.question, sentence):
             out.question, out.reasons = None, [VALUES_FIRST]
         return out
+    sense: str | None = None  # which way the plan says the load goes, where the sentence speaks of a push (amendment 48)
     given: list[Any] = []  # every entry the plan states, for the values of the sentence that no step uses (amendment 48)
     planned: list[tuple[int, str, Any, str]] = []  # (step, tool, its description or its question, its quote)
     over = False  # whether the description's patch is built up from its tip, and so no doubler
@@ -1301,6 +1338,12 @@ def check_joint_plan(raw: dict[str, Any], sentence: str, joint: dict[str, Any]) 
             refuse("the joint is described once, in one step, before any answer, comparison or check")
             continue
         whole = args.get("whole") is True or not joint  # with none stated yet, the sentence states one of its own
+        own = args.get("stated")
+        if isinstance(own, list) and (way := [entry for entry in own if isinstance(entry, dict) and entry.get("path") == joint_words.SENSE]):
+            sense, args = str(way[-1].get("value")).strip().lower(), args | {"stated": [entry for entry in own if entry not in way]}
+            if sense not in ("push", "pull"):
+                refuse(f"{joint_words.SENSE} is push or pull, not {sense!r}")
+                continue
         written, typical, notes, reasons = _typical(args.get("stated"), sentence)
         entries = []
         if written or not typical:
@@ -1314,14 +1357,18 @@ def check_joint_plan(raw: dict[str, Any], sentence: str, joint: dict[str, Any]) 
         if not reasons:
             reasons = [*_named_without_value([*entries, *typical], whole), *(_doubler_unsaid(entries, sentence) if whole else [])]
         if not reasons:  # what the sentence's own words say of each value (amendment 48)
-            reasons = joint_words.misread(entries, sentence, whole, joint)
+            against = joint_words.misread(entries, sentence, whole, joint, sense) or [
+                doubt for doubt in (joint_words.rare_values(entries, sentence, whole, joint), joint_words.material_unclear(entries, sentence, whole, joint)) if doubt]
+            reasons, out.asking = [reason for reason, _ in against], against[0][1] if against else out.asking
+        elif any(CHANGE_ASKED in reason for reason in reasons):
+            out.asking = CHANGE_ASKED
         if not reasons and (bare := joint_words.bare_values(entries, sentence, whole, joint)):
             reasons = [f"the sentence writes no unit for {', '.join(entry['path'] for entry in bare)}: ask which it is"]
             out.asking = joint_words.units_asked(bare)
         for reason in reasons:
             refuse(reason)
         if not reasons:
-            entries = joint_words.whose_width(joint_words.another_material(entries, sentence, whole, joint), sentence, joint)
+            entries = joint_words.whose_width(joint_words.without_the_old(entries, sentence, whole, joint), sentence, joint)
             planned.append((index, tool, {"action": "describe", "stated": [*_own_units(entries, whole, sentence, joint.get("units")), *typical], "whole": whole}, quote))
             published = notes
 
@@ -1446,7 +1493,7 @@ def check_joint_plan(raw: dict[str, Any], sentence: str, joint: dict[str, Any]) 
                            *(["the load-out adherend is built up from its tip and takes the whole load over"] if over else [])]) + workings_said(typed["stated"]) + "".join(f". {note}." for note in published)
         kept.append(_step(0, "Setup", tool, f"{'Describe the joint' if not typed['whole'] else 'State the joint anew' if joint else 'State the joint'}: {words}", quote=quote,
                           change=typed))
-    if any(step["tool"] not in ("derive", "design") for step in kept) and joint_words.push_unstated(stands, sentence):
+    if any(step["tool"] not in ("derive", "design") for step in kept) and joint_words.push_unstated(stands, sentence, sense):
         out.reasons.append("the sentence pushes the joint and gives no load, and its answers would be a pulled joint's: ask how large the push is")
         out.asking = joint_words.PUSH_ASKED
         return out
