@@ -10,6 +10,7 @@ import {
   type RepairAnswer, type RepairBond, type RepairPliesJob, type RepairSolve,
 } from "../lib/repair";
 import { bannedIn } from "../lib/studio-copy";
+import { elasticSentence } from "../lib/repair-card";
 
 // The repair's chat (ADR-0136): what the page reads in a message by its own patterns, and how it answers from the engine's report and
 // the solved slice. The answers, the previews, the sweep and its check are the engine's and the solver's own, written by
@@ -663,4 +664,9 @@ test("what a repair carries under a push is never answered with the load it carr
   const limit = ANSWER.report.lap.answer!.elastic_limit_load!;
   const pushed: RepairHeld = { ...HAND, report: { ...ANSWER.report, lap: { ...ANSWER.report.lap, load: -5 * limit } } };
   assert.match(say("Is the adhesive still elastic?", pushed).heading, /^No, by hand: past its elastic limit at −/);
+  assert.match(say("Is the repair strong enough at twice this load?", pushed).lines[0], /^By hand, the adhesive is past its elastic limit at −/);
+  assert.match(elasticSentence(pushed.report!)!, /^The adhesive is past its elastic limit at −/);
+  const light: RepairHeld = { ...HAND, report: { ...ANSWER.report, lap: { ...ANSWER.report.lap, load: -0.4 * limit } } };
+  assert.match(say("Is the repair strong enough at twice this load?", light).lines[0], /^By hand, the adhesive is still elastic at −/);
+  assert.match(elasticSentence(light.report!)!, /^The adhesive stays elastic at −/);
 });

@@ -56,20 +56,24 @@ def pressed_walls(model: PartModel, setup: Setup, points: Points) -> list[str]:
     """The walls the loads push (see the module), in the order the mesh holds them."""
     if not len(points.element):
         return []
-    N = membrane_forces(model, setup, points)
-    corners = model.mesh.nodes[model.mesh.elements[:, :4]]
+    thickness = np.array([region.thickness_m for region in setup.regions])[model.region_of]
+    largest = np.zeros(len(model.region_of))
+    np.maximum.at(largest, points.element, np.abs(points.stress_12).max(axis=1))
+    return pressed(membrane_forces(model, setup, points), model.mesh.nodes[model.mesh.elements[:, :4]], largest * thickness, model.wall_of)
+
+
+def pressed(N: np.ndarray, corners: np.ndarray, bends: np.ndarray, wall_of: np.ndarray) -> list[str]:
+    """The walls that membrane forces N (ne, 3), N/m, push: `corners` (ne, 4, 3) each element's, `bends` (ne,) its largest ply stress
+    times its thickness, N/m, and `wall_of` (ne,) its wall's name."""
     area = 0.5 * np.linalg.norm(np.cross(corners[:, 2] - corners[:, 0], corners[:, 3] - corners[:, 1]), axis=1)
     half, radius = (N[:, 0] + N[:, 1]) / 2, np.hypot((N[:, 0] - N[:, 1]) / 2, N[:, 2])
     lowest, size = half - radius, np.abs(half) + radius
-    thickness = np.array([region.thickness_m for region in setup.regions])[model.region_of]
-    largest = np.zeros(len(N))
-    np.maximum.at(largest, points.element, np.abs(points.stress_12).max(axis=1))
     out = []
-    for wall in dict.fromkeys(str(w) for w in model.wall_of):
-        mine = model.wall_of == wall
+    for wall in dict.fromkeys(str(w) for w in wall_of):
+        mine = wall_of == wall
         whole = float(area[mine].sum())
         mean = float(np.sqrt((area[mine] * size[mine] ** 2).sum() / whole))
-        if mean <= BENDS * float((largest[mine] * thickness[mine]).max()):
+        if mean <= BENDS * float(bends[mine].max()):
             continue
         if any(float(area[mine][lowest[mine] < -push * mean].sum()) > share * whole for push, share in PUSHED):
             out.append(wall)
