@@ -56,6 +56,7 @@ import json
 import math
 import sys
 import tempfile
+import textwrap
 import time
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -345,7 +346,9 @@ def _deck(repair: Repair, mesh: SliceMesh, nodes: np.ndarray, elements: np.ndarr
     out += [f"{k + 1}, {_number(r / MM)}, {_number(z / MM)}" for k, (r, z) in enumerate(nodes)]
     for number, members, inside, strain in width_groups(mesh, stiffness, width):
         c = stiffness[members[0]] / MPA  # rows and columns: xx, yy (width), zz (thickness), yz, xz, xy
-        out.append(f"** Material {number}: {', '.join(mesh.regions[index].name for index in members)}")
+        # CalculiX reads a line, a comment too, into a buffer of 1,320 characters and stops at a longer one: many steps name many parts
+        out += textwrap.wrap(f"Material {number}: {', '.join(mesh.regions[index].name for index in members)}", 118, initial_indent="** ",
+                             subsequent_indent="**    ", break_long_words=False, break_on_hyphens=False)
         out.append(f"*ELEMENT, TYPE=CPE8R, ELSET=M{number}")
         out += [", ".join(str(v) for v in [e + 1, *(elements[e] + 1)]) for e in inside]
         out += [f"*MATERIAL, NAME=MAT{number}", "*ELASTIC, TYPE=ORTHO",

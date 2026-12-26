@@ -124,6 +124,31 @@ def test_the_deck_is_the_slice_with_the_far_field_on_its_end():
     assert len(np.unique(open_model.elements)) == len(open_model.nodes_m)  # no node is left without an element
 
 
+def many_steps(count: int = 32):
+    """A flush repair with a step one ply deep for each of its many plies."""
+    half = [45.0, 0.0, -45.0, 90.0] * (count // 8)
+    return repair_from_dict({"units": "mm-MPa", "parent": {"name": "made up", "ply_thickness": 0.2, "layup": half + half[::-1], "E1": 140e3, "E2": 9e3,
+                             "G12": 4.8e3, "nu12": 0.3, "nu23": 0.4}, "patch": {"shape": "strip"}, "damage": {"diameter": 20.0},
+                             "steps": {"count": count, "length": 4.0, "plies": 1}, "panel": {"length": 2 * (4.0 * count + 60), "width": 300.0},
+                             "adhesive": {"shear_modulus": 600.0, "thickness": 0.15, "poisson": 0.35, "shear_strength": 35.0}, "applied": {"load": 200.0}})
+
+
+def test_the_deck_of_a_repair_with_many_steps_has_no_line_calculix_cannot_read():
+    repair, load = many_steps()
+    model = build_slice_model(repair, load, element_size_m=4e-3, fine_m=2e-3)
+    lines = model.deck.splitlines()
+    assert max(len(line) for line in lines) < 1320 and max(len(line) for line in lines if line.startswith("** Material")) <= 118
+    words = " ".join(line.removeprefix("**").strip() for line in lines if line.startswith("**"))
+    assert all(part.name in words for index, part in enumerate(model.mesh.regions) if (model.mesh.region == index).any())  # every part is still named
+
+
+@needs_ccx
+def test_a_repair_with_many_steps_is_solved():
+    repair, load = many_steps()
+    answer = solve_slice(repair, load, element_size_m=4e-3, fine_m=2e-3)
+    assert answer.equilibrium_error < 1e-6 and len(answer.bond) == 31  # the ledges of 32 steps, the last cut through
+
+
 def test_the_largest_mean_over_a_length_of_bond_is_found_exactly():
     # five stations of unequal columns; the means over a length of 2 are worked by hand
     line = BondLine("a bond", 1, np.array([0.5, 1.5, 2.25, 2.75, 3.5]), np.array([1.0, 3.0, 7.0, -9.0, -8.0]), np.array([0.0, -4.0, 6.0, 6.0, 20.0]),
