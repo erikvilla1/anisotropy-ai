@@ -1,9 +1,9 @@
 # ADR-0047: A read-only subagent peer-reviews each generated document before it is sent, defined in the docs vault beside the skills
 
-- Status: Proposed; the development roles are subagent files too, with the loops between them beside them, since amendment 2; the developer roles carry the rule that an engineer asks and is told, since amendment 3
+- Status: Proposed; the development roles are subagent files too, with the loops between them beside them, since amendment 2; the developer roles carry the rule that an engineer asks and is told, since amendment 3; three roles look for what is wrong, and a change that can move a number is reviewed before it merges, since amendment 4
 - Date: 2026-10-25
-- Decided by: Founder, 2026-10-25 ("ok let's do it", on the plan "a read-only peer-review subagent for the coupon package PDF") and 2026-12-08 ("we should definilty have a good docuemntation structure for the agents, loops, skills, instructions", on amendment 2) and 2026-12-08 ("it needs to solve the question ... in our software it is fast, easy and accurate it just tells you what you want", on amendment 3) | Drafted by: Claude Code
-- Related: `docs/agents/subagents/document-reviewer.md`, `scripts/link-agent-dirs.ps1`, [ADR-0023](ADR-0023-agent-skills-in-the-docs-vault.md), [ADR-0041](ADR-0041-one-document-per-coupon-in-chapters.md), [ADR-0043](ADR-0043-coupon-audit-scored-by-a-fixed-rubric-delivered-as-one-package-folder.md), [ADR-0001](ADR-0001-deterministic-engine.md), [ADR-0039](ADR-0039-case-pages-attempt-history-and-one-index.md)
+- Decided by: Founder, 2026-10-25 ("ok let's do it", on the plan "a read-only peer-review subagent for the coupon package PDF") and 2026-12-08 ("we should definilty have a good docuemntation structure for the agents, loops, skills, instructions", on amendment 2) and 2026-12-08 ("it needs to solve the question ... in our software it is fast, easy and accurate it just tells you what you want", on amendment 3) and 2026-12-26 ("i like everything", then his go on the brief "Strengthen our development agents", on amendment 4) | Drafted by: Claude Code
+- Related: `docs/agents/subagents/document-reviewer.md`, `docs/agents/skills/solver-review/SKILL.md`, `docs/agents/skills/unseen-problems/SKILL.md`, `scripts/solver-review-check.mjs`, `scripts/link-agent-dirs.ps1`, [ADR-0023](ADR-0023-agent-skills-in-the-docs-vault.md), [ADR-0041](ADR-0041-one-document-per-coupon-in-chapters.md), [ADR-0043](ADR-0043-coupon-audit-scored-by-a-fixed-rubric-delivered-as-one-package-folder.md), [ADR-0001](ADR-0001-deterministic-engine.md), [ADR-0039](ADR-0039-case-pages-attempt-history-and-one-index.md)
 - Area: process
 
 ## Context
@@ -109,3 +109,34 @@ Option 1.
 **Evidence.** `npx tsx --test tests/agent-files.test.ts`: 6 pass, 0 fail, with the two rules and the table in place (2026-12-08). No evidence yet that the rule changes what is built: the first work under it, the fixed set of questions for every kind of analysis, started the same day and has reported nothing.
 
 **How we will know it was wrong.** A kind of analysis ships and its bank holds none of the four questions. Or the questions are in the banks and an engineer still opens a result view to find the ply that fails. Then the rule is words without a check, and it becomes a test that every kind's bank holds them.
+
+## Amendment 4, 2026-12-26 (three roles that look for what is wrong, and a solver change is reviewed before it merges; asked for by the founder)
+
+**Context.** The founder asked what our development agents lack. Seven roles built, ran, checked wording and merged; none had the job of proving a solver wrong, of asking the product what nobody who built it had asked, or of keeping one list of the mistakes already made. A fault that made repairs with a thin or brittle bond read too strong had been on the live site for a month with every test passing, and was found only by comparing with tests in a laboratory. Its author had tried the solver on the bond it was built with.
+
+**Options.**
+
+1. *Ask each building role to try harder to break its own work.* No new file. An author tries the cases an author thinks of, which is how the fault above stayed hidden. Kept as advice in the skill, not enough alone.
+2. *A review bot on every pull request.* It comments on the code of all of them. The faults that matter here are not in the code's form but in the numbers, which have to be computed on inputs the author did not try. Rejected.
+3. *A role that reviews solver changes, a role that breaks the product, a role that collects mistakes, and a check that holds a solver change until its review is written down.* Chosen.
+
+**Decision.** Option 3.
+
+- `solver-reviewer` tries to prove one change wrong with made-up cases, by the checklist in `skills/solver-review/`. It fixes nothing.
+- `test-breaker` writes sealed problems worked by a route that is not ours, and tries to fool the product, by `skills/unseen-problems/`. It never builds. What a sealed set proves, its size and its pass mark stay with the validation program; the skill does not repeat them, so there is one set of rules.
+- `mistake-collector` keeps one private, ranked list, one row for each cause. It keeps the kind of mistake and never a customer's words.
+- A pull request that changes a file that computes a result carries one line: `Solver review: clear at <commit>`, or `Solver review: not needed - <reason>`. `scripts/solver-review-check.mjs` reads it in the workflow `Solver review`. It compares the content of the computing files and not the commit alone, so taking `main` in keeps a review valid, and a later change to those files does not. The merge desk starts the review when the pull request arrives, beside the tests.
+- Long threads: `scripts/thread-size.py` says when a session is due for a fresh start, and `loops/build-and-ship.md` has a building role run it at each hand-off.
+- `docs/agents/README.md`, "Who looks for what is wrong", says which role looks where, so that none does another's work.
+
+**Evidence.**
+
+- The first trial, blind: a reviewer was given the repair solver as it stood before its fix, and told only to review it. Its result is written here before this merges.
+- The first sealed set: working its answers by another route, and giving the product's own checks right and wrong readings of ordinary messages, found faults in one sitting, with no paid model, that no test had held. The worst came from right readings, so the skill now starts there. The faults and counts are private.
+- The first list of mistakes brought the findings, the scores and the live site's robot to one place and found a fix that had been written and approved and never merged. The list and its counts are private.
+- Of the last 50 merges to `main`, 22 touched a file that computes. That is about how often a review is asked for, some of them answered with "not needed".
+- `npx tsx --test tests/solver-review.test.ts tests/agent-files.test.ts tests/thread-size.test.ts`: 13 passed (2026-12-26).
+
+**What we do not know.** The checklist was written by a session that knew the thin-bond fault, from older faults and general practice; the trial's reviewer was not told of it, and the checklist does not name it, but it is not a proof that the reviewer finds faults nobody knows. How long a review takes on an ordinary change, and how often it blocks one wrongly: no evidence yet.
+
+**How we will know it was wrong.** A solver fault that a made-up case at the end of an input's range would have shown reaches the live site after a review said "clear". Reviews hold changes for longer than the tests take, week after week, and find nothing. The line is written as "not needed" for changes that did move a number. Or a mistake marked as held comes back.

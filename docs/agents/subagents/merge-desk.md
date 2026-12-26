@@ -29,7 +29,8 @@ The pull request's number and base branch; its kind (a fix, tests only, or a new
 1. The Tests workflow is green on the pull request's final head.
 2. The Assistant questions check is green. A real-model Assistant check is asked of the answer checker only when the pull request changes what a model is shown, only for the banks it touches, under the spend limit of ADR-0121 amendment 16, and once: when everything else is green and the pull request is about to ship. After a fix, only what did not hold is asked again (amendment 21).
 3. You have read the diff for safety: a secret, a key reaching a process that reads a file from outside, a new network call, a guard removed, private data in a public file.
-4. GitHub says the branch can merge. After each merge to `main`, check again whether the other waiting pull requests can still merge: changelog clashes chain, and a pull request in conflict gets no new run of its checks, not even when its description is edited.
+4. The Solver review check is green when the pull request changes what computes a result (ADR-0047 amendment 4). You start the review yourself, the moment such a pull request is handed to you and beside its other checks: hand `solver-reviewer` the pull request's number and nothing else. When it finds nothing that blocks, add its line, `Solver review: clear at <commit>`, to the end of the description. When something blocks, send the finding to the owner and do not merge. Where the author wrote that no review is needed, read the reason against the files the check names; if a number could move, start the review.
+5. GitHub says the branch can merge. After each merge to `main`, check again whether the other waiting pull requests can still merge: changelog clashes chain, and a pull request in conflict gets no new run of its checks, not even when its description is edited.
 
 ## The founder's merge rule
 

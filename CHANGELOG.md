@@ -5,6 +5,7 @@ Notable changes, newest first. Dates are YYYY-MM-DD. Engine versions follow `eng
 ## [Unreleased]
 
 ### Added
+- Three development roles look for what is wrong (ADR-0047 amendment 4, proposed): `solver-reviewer` tries to prove a solver change wrong before it merges, `test-breaker` writes problems the product has never seen and tries to fool it, `mistake-collector` keeps one ranked list of causes. A pull request that changes a file that computes says `Solver review: clear at <commit>` or `Solver review: not needed - <reason>`, and a check holds it until it does. `scripts/thread-size.py` says when a working session is due for a fresh start.
 - A part pulled to failure answers in seconds where it took minutes (ADR-0205 amendment 6, proposed): each softening step is solved from the last one, a pull with no element size stated takes one from its fibres' fracture energy and strength, and a run whose force only hangs under its largest ends and says so. Its stages also say where a crack has spread over half of a ply, beside where it first begins.
 - A strip or a coupon to be followed past its first ply failure ("pull a coupon to failure", with its fracture energies, or its load against displacement up to the peak) starts as a part, not on the coupon page or as a plate (ADR-0206 amendment 39, ADR-0191 amendment 35, proposed).
 - Fracture energies stated once for two modes ("480 lbf/in for the fibre in tension and in compression") are read (ADR-0171 amendment 32, proposed).

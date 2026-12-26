@@ -34,7 +34,7 @@ The full method is in `docs/documentation-guide.md`; the index is `docs/README.m
 
 - Skills for AI agents live in `docs/agents/skills/` (ADR-0023). Read `project-rules` first. Change a skill only through a pull request.
 - Subagents live in `docs/agents/subagents/` (ADR-0047). Change one only through a pull request.
-- A development role (benchmark researcher, benchmark runner, report writer, FEA solver developer, CAD developer, agent developer, answer checker, merge desk) is a subagent file there (ADR-0047 amendment 2). A session given a role reads this file, then its role's file, before it starts.
+- A development role (benchmark researcher, benchmark runner, report writer, FEA solver developer, CAD developer, agent developer, answer checker, solver reviewer, test breaker, mistake collector, merge desk) is a subagent file there (ADR-0047 amendment 2). A session given a role reads this file, then its role's file, before it starts.
 - How work moves between the roles is in `docs/agents/loops/`. `docs/agents/README.md` is the map of instructions, skills, roles and loops.
 
 ## General abilities, nothing for one case
