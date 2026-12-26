@@ -5,6 +5,7 @@
 - Decided by: Founder, 2026-12-07 (the FEA agent must do what an analyst does in Abaqus or Ansys; order F4, F8, F3, F6, F5, F7) | Drafted by: Claude Code
 - Related: ADR-0182 (our shell), ADR-0193 amendment 1 (a part's mass from its plies' densities), ADR-0186 (standing), ADR-0201 (solid layers)
 - Area: fea, api, assistant
+- Index: A part's natural frequencies are found on our shell with its supports held and no load, each mode saying where it moves most and its share of the mass (proposed; slice F6a of the FEA agent; am. 1 a part's buckling factors, F6b; am. 2 CalculiX checks both, F6c; am. 3 the buckling twin's close modes and nineteen panels held to printed buckling loads; am. 4 a part's buckling refined until its lowest factor settles; am. 5 an answer on a pushed wall says its buckling was not checked; am. 6 a part mostly pulled searched for its buckling until there is none for certain; am. 7 every answer that judges plies finds whether the part buckles first)
 
 ## Context
 
