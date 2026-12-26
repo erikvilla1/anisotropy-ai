@@ -1,6 +1,6 @@
 /** What a run of the site check may spend, and what the month has spent (ADR-0138). The founder's cap, 2026-11-24: one dollar a run, a
  * full run every four days; twenty dollars a month stays as the ceiling. Lowered 2026-12-07 ("massively reduce how much is
- * being spent", ADR-0138 amendment 6): half a dollar a run, five dollars a month. A question the site reads with a model is asked only while its
+ * being spent", ADR-0138 amendment 6): half a dollar a run, five dollars a month; a full run once a week since amendment 8. A question the site reads with a model is asked only while its
  * likely cost, with the judge's share kept back, fits what is left. */
 
 /** The spend of one run, as the ledger keeps it. */
@@ -43,11 +43,21 @@ export function modelLeft(header: string | undefined | null): number | null {
   return /^\s*\d+(\.\d+)?\s*$/.test(header) ? Number(header) : 0;
 }
 
+/** Why a run asks the site's model nothing at all, or null: a site that says our own testing has no key of its own there would spend what
+ * the customers' questions use (`X-Anisotropy-Model-Key`, ADR-0138 amendment 8). A site that says nothing (a local one, with no sign-in
+ * in front of it) is asked as before. */
+export function noTestingKey(header: string | undefined | null): string | null {
+  return header?.trim() === "site"
+    ? "the site has no testing key (ANTHROPIC_API_KEY_TESTING), so its model is asked nothing: it would spend what customers' questions use"
+    : null;
+}
+
 /** A run's spending: what the site's model has cost so far, measured from every answer of the site, whatever asked for it, against the
  * run's cap. */
 export class Budget {
   site = 0;
   questions = 0;
+  private over = false;
 
   /** `cap`: the most this run may spend, the month's ceiling taken into account; `judging`: the answers the judge may have to grade. */
   constructor(readonly cap: number, private readonly judging: number) {}
@@ -59,7 +69,12 @@ export class Budget {
 
   /** Whether one more question the site reads with a model fits, with the judge's share kept back. */
   fits(): boolean {
-    return this.site + this.next + this.judging * JUDGE_EACH <= this.cap;
+    return !this.over && this.site + this.next + this.judging * JUDGE_EACH <= this.cap;
+  }
+
+  /** The site's model is asked nothing more in this run: the site says our testing may spend no more. */
+  close(): void {
+    this.over = true;
   }
 
   /** What an answer of the site cost, as it comes: a question's, a page's being set up, or one that came late. */
@@ -74,7 +89,7 @@ export class Budget {
 
   /** What is left, for the site's model and the judge. */
   get left(): number {
-    return Math.max(0, this.cap - this.site);
+    return this.over ? 0 : Math.max(0, this.cap - this.site);
   }
 }
 

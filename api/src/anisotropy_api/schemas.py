@@ -738,11 +738,13 @@ class ExplainRequest(Contract):
 
 
 class ExplainReceipt(Contract):
-    """What the run record keeps of an explanation: the job, the kind and the digest of the facts the writer saw."""
+    """What the run record keeps of an explanation: the job, the kind and the digest of the facts the writer saw; when a model may write
+    it, the digest of all it is asked, by which the same question asked again finds the answer kept (ADR-0052 amendment 3)."""
 
     job_id: str
     kind: str
     facts_sha256: str
+    asked_sha256: str | None = None
 
 
 class ExplainResponse(Contract):

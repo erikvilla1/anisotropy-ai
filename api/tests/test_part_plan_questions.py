@@ -72,6 +72,24 @@ PULL_US_STEPS = (
     # two things asked are two answers, as the real model plans them
     step("answer", "What is the peak load", question="What is the peak load?"),
     step("answer", "when does the first damage begin?", question="When does the first damage begin?"))
+PULL_FIRST = ("The panel is a glass tape: 41 GPa longitudinal modulus, 10.4 GPa transverse modulus, 4.1 GPa shear modulus, Poisson ra"
+              "tio 0.28. Strengths in MPa: 1080 fibre tension, 640 fibre compression, 42 matrix tension, 145 matrix compression, 71 i"
+              "n-plane shear. Lay up [45/-45/0]s of it on all walls, each ply 0.2 mm. Fracture energies in kJ/m2: 78 fibre tension, 5"
+              "2 fibre compression, 0.4 matrix tension, 1.3 matrix compression. Hold the end at x = 0 and pull the end at x = 200 by "
+              "6 mm along x; both ends may contract across the width. What is the peak load?")
+PULL_FIRST_VALUES = [{"what": what, "text": text} for what, text in (
+    ("E1", "41 GPa longitudinal modulus"), ("E2", "10.4 GPa transverse modulus"), ("G12", "4.1 GPa shear modulus"), ("nu12", "Poisson ratio 0.28"),
+    ("F1t", "1080 fibre tension"), ("F1c", "640 fibre compression"), ("F2t", "42 matrix tension"), ("F2c", "145 matrix compression"),
+    ("F6", "71 in-plane shear"))]
+PULL_FIRST_ENDS = "Hold the end at x = 0 and pull the end at x = 200 by 6 mm along x; both ends may contract across the width"
+PULL_FIRST_STEPS = (
+    step("material", "The panel is a glass tape: 41 GPa longitudinal modulus", quantities=PULL_FIRST_VALUES),
+    step("layup", "Lay up [45/-45/0]s of it on all walls, each ply 0.2 mm", walls=["all"], material="stated", layup="[45/-45/0]s", value="0.2", unit="mm"),
+    step("hold", PULL_FIRST_ENDS, edges=["end-x-low"], holds="held", freedoms=["x"]),
+    step("move", PULL_FIRST_ENDS, edges=["end-x-high"], holds="held", freedoms=["x"], value="6", unit="mm", direction="+x"),
+    step("progressive", "What is the peak load?"), step("answer", "What is the peak load?", question="What is the peak load?"))
+
+
 def said(**values: str) -> list[dict[str, str]]:
     """Each value a step copies from its sentence, by what it is."""
     return [{"what": what, "text": text} for what, text in values.items()]
@@ -574,6 +592,7 @@ ANSWERS: dict[str, dict | None] = {
     "what if the damage was 30 mm wide and went right through":
         plan(step("damage", "what if the damage was 30 mm wide and went right through", walls=["W1"],
                   quantities=said(damage="30 mm wide", depth="right through")), service="repair"),
+    PULL_FIRST: plan(*PULL_FIRST_STEPS),
 }
 
 

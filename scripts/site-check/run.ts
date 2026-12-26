@@ -18,7 +18,7 @@
 import { mkdirSync, readFileSync, writeFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { chromium, type BrowserContext, type Page, type Response } from "@playwright/test";
-import { answerCost, Budget, modelLeft, modelSlots, runCap, type Entry } from "./budget";
+import { answerCost, Budget, modelLeft, modelSlots, noTestingKey, runCap, type Entry } from "./budget";
 import { ask, chatPane, pageText, type Asked } from "./chat";
 import { fixedChecks } from "./grade";
 import { NumberPool, untraced } from "./numbers";
@@ -130,15 +130,17 @@ async function siteCommit(browser: Awaited<ReturnType<typeof chromium.launch>>, 
   }
 }
 
-/** What the site says our own checks may still spend on its model this month (ADR-0138 amendment 7); null when it does not say. */
-async function siteModelLeft(browser: Awaited<ReturnType<typeof chromium.launch>>, site: string): Promise<number | null> {
+/** What the site says our own checks may still spend on its model this month (ADR-0138 amendment 7), null when it does not say, and why it
+ * may be asked nothing at all (amendment 8), null when it may. */
+async function siteModel(browser: Awaited<ReturnType<typeof chromium.launch>>, site: string): Promise<{ left: number | null; none: string | null }> {
   let ctx: BrowserContext | null = null;
   try {
     ctx = await context(browser, site);
     const answer = await (await ctx.newPage()).goto(`${site}/api/v1/workspace/assistant`, { timeout: 30_000 });
-    return answer?.ok() ? modelLeft(answer.headers()["x-anisotropy-model-left"]) : null;
+    if (!answer?.ok()) return { left: null, none: null };
+    return { left: modelLeft(answer.headers()["x-anisotropy-model-left"]), none: noTestingKey(answer.headers()["x-anisotropy-model-key"]) };
   } catch {
-    return null; // the site holds its own limit whatever the robot knows of it
+    return { left: null, none: null }; // the site holds its own limit whatever the robot knows of it
   } finally {
     await ctx?.close().catch(() => undefined);
   }
@@ -150,6 +152,7 @@ class Listening {
   pool = new NumberPool();
   calls = 0;
   dollars = 0;
+  unpaid = false; // a reader's route answered and named no cost: no model read the question
   errors: string[] = [];
   kept: number[] = [];
   plans: { status: number; state: string | null }[] = [];
@@ -161,6 +164,7 @@ class Listening {
   reset(): void {
     this.calls = 0;
     this.dollars = 0;
+    this.unpaid = false;
     this.errors = [];
     this.kept = [];
     this.plans = [];
@@ -176,6 +180,7 @@ class Listening {
       const reader = method === "POST" && (MODEL_PATHS.test(url.pathname) || planned) && this.mayAsk.has(response.request()); // a plan is one call, or two
       const cost = answerCost(response.headers()["x-anisotropy-model-cost"], reader);
       if (reader) this.calls += cost.calls; // whether a model read the question
+      if (reader && !response.headers()["x-anisotropy-model-cost"]) this.unpaid = true;
       this.dollars += cost.dollars;
       this.spent(cost.dollars);
     }
@@ -233,8 +238,13 @@ async function main(): Promise<number> {
 
   const browser = await chromium.launch();
   // the site keeps its own count of what our checks spent this month, whoever spent it: the run's cap is no more than what it says is left
-  const left = quick ? null : await siteModelLeft(browser, a.site);
+  const { left, none } = quick ? { left: null, none: null } : await siteModel(browser, a.site);
   const budget = new Budget(left === null ? cap : Math.min(cap, left), planned.length);
+  if (none) {
+    budget.close();
+    stopped = none;
+    console.log(`::warning::${none}`);
+  }
   if (left !== null && left < cap) console.log(`The site says our checks may still spend $${left.toFixed(2)} on its model this month: the run's cap is that.`);
   const origin = new URL(a.site).origin;
   // the banks asked are those of the commit the site runs: a site that has not taken up the deploy yet is waited for, and a site on
@@ -351,6 +361,16 @@ async function main(): Promise<number> {
           result.cost = listening.dollars;
           if (listening.calls) budget.asked();
           console.log(`${p.id} no planner on the site: not graded`);
+          ready = await open();
+          continue;
+        }
+        // no model read a question of the model's: the site may have been told, by this very question, that the testing key has reached its
+        // own monthly limit. That is no fault of the answer, so it is not graded, and nothing more is asked of the model
+        if (p.modelRead && listening.unpaid && (await siteModel(browser, a.site)).left === 0) {
+          budget.close();
+          stopped ??= "the site says our own testing may spend no more on its model this month";
+          result.reason = "left for a later run: the month's limit for our own testing is reached";
+          console.log(`${p.id} not read by a model: the month's limit for our own testing is reached`);
           ready = await open();
           continue;
         }
