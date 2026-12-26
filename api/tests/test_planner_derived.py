@@ -221,3 +221,38 @@ def test_a_pull_given_as_a_mean_stress_sets_its_own_loading_type(typed):
     assert ("a force, so the Loading type is force" in lines[0]) == (typed == "left out")
     wrong = step("setting", "is pulled to a mean stress of 90 MPa", key="control", value="displacement")
     assert not planner.check_plan({"steps": [wrong, value, step("run", "Run it")], "question": None, "unread": []}, say, blank).ok
+
+
+# a new coupon's form as the page starts it (`blankForm`): its defaults, with no test, no size and no load
+NEW = {"form": {**dict.fromkeys(COUPON["form"], ""), "units": "mm-MPa", "standard": "none", "overhang": "0", "material_kind": "plies", "criteria": "all",
+                "element_size": "2", "grips": "coupling", "region": "tabs"}, "plate": COUPON["plate"]}
+
+
+def test_a_strip_that_is_only_said_to_be_pulled_gets_its_test_and_then_its_sizes():
+    """ADR-0144 amendment 40: a new coupon has no test; "pulled" gives it one in the plan's lines, and the tabs not spoken of follow from it."""
+    say = "A strip of [0/90]s, 0.2 mm plies, is 20 mm wide with 120 mm between the tabs. It is pulled to a mean stress of 90 MPa. Run it and tell me how far it stretches."
+    steps = [step("layup", "[0/90]s", value="[0/90]s"), step("stack", "0.2 mm plies", key="ply_thickness", value="0.2", unit="mm"),
+             step("size", "20 mm wide", key="width", value="20", unit="mm"), step("size", "120 mm between the tabs", key="length", value="120", unit="mm"),
+             with_derived("setting", "mean stress of 90 MPa", derived("working", "= 90 MPa * 20 mm * plies([0/90]s) * 0.2 mm"), key="value"),
+             step("run", "Run it"), step("answer", "tell me how far it stretches", question="How far does it stretch?")]
+    checked = planner.check_plan({"steps": steps, "question": None, "unread": []}, say, NEW)
+    assert checked.ok, checked.reasons
+    assert checked.steps[0]["line"] == "Test: blank → unnotched tension (it is pulled, and no other test is named)"
+    form = planner.setup_tools.change_setup(NEW, [s["change"] for s in checked.steps if s.get("change")]).content["form"]
+    assert [form[key] for key in ("test", "control", "value", "length", "tab_length")] == ["unnotched tension", "force", "1440", "120", "0"]
+
+
+@pytest.mark.parametrize(("sentence", "keys", "test"), [
+    ("A strip 20 mm wide is pulled with 3 kN", ["width"], "unnotched tension"),
+    ("A strip with E1 = 140 GPa, shear modulus 5 GPa and compressive strength 900 MPa, stretched 0.2 mm", ["width"], "unnotched tension"),
+    ("A 36 mm wide laminate has a 6 mm hole in the middle and is pulled with 10 kN", ["width", "hole_diameter"], "open-hole tension"),
+    ("A laminate with a hole is pulled with 10 kN", ["width"], None),  # the hole's size is not given
+    ("A strip is pulled, then bent over a roller", ["width"], None),
+    ("A plate is pulled on its top edge", ["width"], None),
+    ("Tension and compression of a strip", ["width"], None),
+    ("A strip 20 mm wide", ["width"], None),
+])
+def test_only_a_pull_with_nothing_else_said_implies_a_test(sentence, keys, test):
+    found = planner.implied_test(keys, sentence, NEW)
+    assert (found and found[0]) == test
+    assert planner.implied_test(keys, sentence, COUPON) is None  # a coupon that has a test keeps it

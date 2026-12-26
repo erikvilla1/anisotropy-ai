@@ -1107,6 +1107,7 @@ def _sizes_unstated(planned: list[tuple[int, str, dict[str, Any] | None, str, st
     rows = {str(change.get("key")): (change, quote) for _, tool, change, quote, _ in planned if tool in ROW_TOOLS and change is not None}
     held = lambda key: str(rows[key][0].get("value") if key in rows else form.get(key) or "").strip()  # noqa: E731
     test, units = held("test"), setup_tools.units_of(form)
+    form = {**form, "test": test}
     if held("standard") not in ("", "none") or test not in setup_tools.coupon_tests() \
             or not all(test in setup_tools.tests_showing(key, form) for key in ("length", "width", "tab_length")):
         return []
@@ -1176,6 +1177,27 @@ def _derived(raw: Any, tool: str, change: dict[str, Any], sentence: str, known: 
         return (f"{refused.why}: plan nothing and ask the engineer" if refused.ask else refused.why), None
 
 
+# a strip that is pulled, and the words of anything else it may be or may have done to it (as the page's `impliedTest` and `pulledStrip`)
+_PULLED = re.compile(r"\b(?:pull(?:s|ed|ing)?|tension(?:ed)?|tensile|stretch(?:es|ed|ing)?)\b", re.I)
+_NOT_PULLED_ALONE = re.compile(r"\b(?:plates?|panels?|skins?|tubes?|beams?|tows?|holes|notch\w*|clamp\w*|(?:simply[\s-]+)?support\w*|spans?|rollers?|noses?|cantilever\w*|"
+                               r"pressures?|bend\w*|bent|flex\w*|twist\w*|moments?|torque|shear\w*|buckl\w*|compress\w*|push\w*|squeez\w*|crush\w*)\b", re.I)
+_PLY_VALUES = re.compile(r"\b(?:in-plane\s+)?(?:shear|tensile|tension|compressive|compression|flexural)\s+(?:modul(?:us|i)|strengths?|stiffness)\b", re.I)
+
+
+def implied_test(keys: list[str], sentence: str, content: dict[str, Any]) -> tuple[str, str] | None:
+    """The test of a coupon that has none yet, where the sentence only says that it is pulled (ADR-0144 amendment 40): open-hole tension
+    with a hole's diameter among the plan's rows, else unnotched tension; with the word that says so. None where the setup has a test, or
+    where the sentence speaks of a plate, of another load or of a hole it gives no size of."""
+    if is_plate(content) or (setup_tools.form_of(content).get("test") or "").strip():
+        return None
+    said = _PLY_VALUES.sub(lambda found: " " * len(found.group()), sentence)
+    pulled, hole = _PULLED.search(said), "hole_diameter" in keys
+    if pulled is None or _NOT_PULLED_ALONE.search(said) or (not hole and re.search(r"\bhole\b", said, re.I)):
+        return None
+    test = "open-hole tension" if hole else "unnotched tension"
+    return (test, pulled.group()) if test in setup_tools.coupon_tests() else None
+
+
 def test_reason(test: str, keys: list[str], sentence: str, content: dict[str, Any]) -> str | None:
     """Why a plan may not make the coupon this test (ADR-0144 amendment 20), or None. A test is set only when the sentence names it, or
     when the plan's other rows, each from the sentence, are rows of this test alone among the tests the workspace runs, the one that shows
@@ -1186,6 +1208,8 @@ def test_reason(test: str, keys: list[str], sentence: str, content: dict[str, An
         return None
     tests = setup_tools.coupon_tests()
     if test in tests and choice_named(test, tests, sentence):
+        return None
+    if (implied := implied_test(keys, sentence, content)) and implied[0] == test:
         return None
     showing = {f["key"]: set(setup_tools.tests_showing(f["key"], form)) for f in setup_tools._fields()}
     own = [k for k in keys if k in showing and showing[k] != set(tests)]  # rows some tests show and others do not
@@ -1507,6 +1531,11 @@ def check_plan(raw: dict[str, Any], sentence: str, content: dict[str, Any], case
         if reason:
             out.reasons.append(f"step {tested[0][0]}: {reason}")
         planned = [tested[0], *(p for p in planned if p is not tested[0])]
+    implied = None if tested else implied_test([str(p[2].get("key")) for p in planned if p[1] in ROW_TOOLS and p[2] is not None], own, content)
+    if implied and any(p[2] is not None for p in planned):  # said to be pulled and nothing else: its test, first, in the plan's lines
+        index = max(p[0] for p in planned) + 1
+        planned.insert(0, (index, row_tool("test"), {"action": "row", "key": "test", "value": implied[0], "unit": None}, implied[1], None))
+        assumed[index] = "it is pulled, and no other test is named"
 
     set_here = _sizes_unstated(planned, own, content) if ran_at is not None and not plate else []  # the software's own, so not of the most steps a plan may have
     for index, tool, change, quote, why in set_here:
@@ -1521,7 +1550,7 @@ def check_plan(raw: dict[str, Any], sentence: str, content: dict[str, Any], case
         if not planned:
             out.reasons.append(no_step_reason(out.unread))
     left = None if out.reasons else asked_unplanned(own, list(out.quotes.values()), out.unread)
-    total = len(planned) - len(set_here) + (len(SERVER_TOOLS) if ran_at is not None else 0)
+    total = len(planned) - len(set_here) - bool(implied) + (len(SERVER_TOOLS) if ran_at is not None else 0)
     if total > MAX_STEPS:
         out.reasons.append(f"the plan has {total} steps with the checks the software adds; a plan has at most {MAX_STEPS}")
     out.reasons += run_leaves_out(out.unread, ran=ran_at is not None, changes=any(change is not None for _, _, change, _, _ in planned),
