@@ -326,6 +326,44 @@ def test_a_strip_gripped_along_the_pull_alone_is_held_as_a_whole_and_answers_as_
     assert "where its supports' moves do not push it" in standing["opening"]
 
 
+def test_a_laminate_that_bends_away_once_its_plies_crack_is_not_said_to_be_in_two(strip):  # noqa: F811
+    """[0/30/90/45], pulled with its ends free to turn: once its 45, 90 and 30 degree plies have cracked, its 0 degree fibres alone hold
+    it, whole and off its middle, so it bends and is more than ten times softer. The run stops there, short of the end: the force is
+    called the largest until there, never the most the part carries. Plies at 90 degrees alone, cracked, are in two."""
+    path, mapped = strip
+    made = gripped_along_the_pull(mapped)
+    made["regions"][0]["plies"] = [{**made["regions"][0]["plies"][0], "angle_degrees": a} for a in (0, 30, 90, 45)]
+    answer = part_settle.settle(path, mapped, made, element_size_mm=5.0).answer
+    found = answer["progressive"]
+    assert found["stopped"] == "bent" and not any("fibre" in event["mode"] for event in found["events"])
+    assert "in two" not in found["says"].replace("It is not in two", "") and "held by plies still whole" in found["says"]
+    check = next(c for c in answer["checks"] if c["name"] == "ultimate load")
+    assert not check["passed"] and not check["settled"] and "at most" not in check["says"] and "the largest force was not reached" in check["says"]
+    assert "meshes" not in check["says"] and "at most" not in headline(answer) and "short of the break" in headline(answer)
+    made["regions"][0]["plies"] = [{**ply, "angle_degrees": 90} for ply in made["regions"][0]["plies"]]
+    parted = part_solve.solve(path, mapped, made, element_size_mm=5.0).answer
+    assert parted["progressive"]["stopped"] == "traced" and "in two" in parted["progressive"]["says"]
+
+
+@pytest.mark.parametrize("angles", [(0,) + (90,) * 7, (0,) + (90,) * 15, (0, 0, 90, 90, 90, 90, 45, 45, 90, 90), (90, 90, 60, 60, 45, 45)])
+def test_what_whole_plies_hold_across_their_fibres_counts_as_whole(strip, angles):  # noqa: F811
+    """Plies beside the 0 degree one never crack, and bent with it they hold most of the strip's work across their fibres: with the
+    fibres' own work alone these strips read under half whole, and were said to be in two."""
+    path, mapped = strip
+    made = gripped_along_the_pull(mapped, move_mm=6.0)
+    made["regions"][0]["plies"] = [{**made["regions"][0]["plies"][0], "angle_degrees": a} for a in angles]
+    found = part_solve.solve(path, mapped, made, element_size_mm=5.0).answer["progressive"]
+    assert found["stopped"] == "bent" and not found["ultimate_settled"]
+
+
+@pytest.mark.parametrize("angles", [(45, 45, -45, -45), (90, 45), (10,) * 4])
+def test_a_strip_whose_every_ply_has_cracked_across_is_in_two(strip, angles):  # noqa: F811
+    path, mapped = strip
+    made = gripped_along_the_pull(mapped, move_mm=6.0)
+    made["regions"][0]["plies"] = [{**made["regions"][0]["plies"][0], "angle_degrees": a} for a in angles]
+    assert part_solve.solve(path, mapped, made, element_size_mm=5.0).answer["progressive"]["stopped"] == "traced"
+
+
 def test_a_static_pull_gripped_along_the_pull_alone_reads_the_one_state_of_the_strip(strip):  # noqa: F811
     path, mapped = strip
     made = gripped_along_the_pull(mapped) | {"analysis": "static"}
@@ -372,6 +410,52 @@ def test_a_strip_pushed_by_grips_along_the_push_alone_swings_away_and_is_refused
             part_solve.solve(path, mapped, buckled, element_size_mm=5.0)
     held_out = pushed | {"supports": [support | {"freedoms": ["x", "z"]} for support in pushed["supports"]]}
     assert part_solve.solve(path, mapped, held_out, element_size_mm=5.0).answer["progressive"]["moved"][0]["largest_force_n"] > 0
+
+
+def test_a_free_turn_the_held_freedoms_cannot_judge_is_judged_by_the_solved_supports_forces(strip):  # noqa: F811
+    """Ends held along the pull and across it, nothing said of the plane's normal (ADR-0169 amendment 22): the strip is free to
+    lift and to turn about its length and its width, and a turn about its length changes the ends' held width, which is not the
+    moves' own strain. Our shell holds it, solves it and reads the turns' energy from its supports' forces. Pulled, the ends'
+    forces hold it against every turn: a static solve and its plies followed to failure answer, the stiffness within a thousandth
+    of the strip free to narrow (its ends cannot narrow), on the same mesh every time it is solved. Pushed, a turn releases
+    energy and it is refused. The off-axis strip pulled between grips along the pull with one long edge held across it shears as
+    it stretches, the edge's forces make a couple, and a turn about its length with a little about its width releases energy:
+    refused, where the cross-ply strip so held stays and answers as the strip free to narrow. A solve on CalculiX's shell reads
+    no such forces and refuses as before."""
+    path, mapped = strip
+    free = gripped_along_the_pull(mapped)
+    both = free | {"supports": [support | {"freedoms": ["x", "y"]} for support in free["supports"]]}
+    static = {k: v for k, v in both.items() if k != "law"} | {"analysis": "static"}
+    pulled = part_solve.solve(path, mapped, both, element_size_mm=5.0)
+    narrow = part_solve.solve(path, mapped, free, element_size_mm=5.0).answer["progressive"]["moved"][0]
+    pull = pulled.answer["progressive"]["moved"][0]
+    assert pull["start_stiffness_n_per_mm"] == pytest.approx(narrow["start_stiffness_n_per_mm"], rel=1e-3)
+    assert pull["largest_force_n"] == pytest.approx(narrow["largest_force_n"], rel=0.02)
+    whole = next(c for c in pulled.answer["checks"] if c["name"] == "held as a whole")
+    assert whole["passed"] is True and [h["along"] for h in whole["holds"]] == ["z", "z", "z"]
+    again = part_solve.solve(path, mapped, both, element_size_mm=5.0, model=pulled.model).answer["progressive"]["moved"][0]
+    assert again["largest_force_n"] == pull["largest_force_n"]
+    answer = part_solve.solve(path, mapped, static, element_size_mm=5.0).answer
+    assert answer["walls"][0]["lowest_strength_ratio"] > 0 and any(c["name"] == "held as a whole" for c in answer["checks"])
+    inward = [support | ({"moves_mm": [-4.0, 0.0, 0.0]} if "moves_mm" in support else {}) for support in both["supports"]]
+    for made in (both | {"supports": inward}, static | {"supports": inward}):
+        with pytest.raises(part_solve.PartSolveRefused, match="it swings away from the push and carries no load"):
+            part_solve.solve(path, mapped, made, element_size_mm=5.0)
+    with pytest.raises(part_solve.PartSolveRefused, match="cannot be told before it is solved"):
+        part_solve.solve(path, mapped, static, element_size_mm=5.0, shell="calculix")
+    long_edge = next(e for e in mapped["walls"][0]["edges"] if abs(e["centre_mm"][1]) < 1e-6)
+    tiny = [{"id": "L1", "is": "edge force", "on": [{"wall": "W1", "edge": long_edge["id"]}], "force_N": [0.001, 0.0, 0.0]}]
+    loaded = part_solve.solve(path, mapped, static | {"loads": tiny}, element_size_mm=5.0).answer  # a load beside the move: the same
+    assert loaded["walls"][0]["lowest_strength_ratio"] == pytest.approx(answer["walls"][0]["lowest_strength_ratio"], rel=1e-4)
+    for supports in (inward, [support | ({"freedoms": ["x"]}) for support in inward]):
+        with pytest.raises(part_solve.PartSolveRefused, match="it swings away from the push and carries no load"):
+            part_solve.solve(path, mapped, static | {"supports": supports, "loads": tiny}, element_size_mm=5.0)
+    edge_held = free | {"supports": free["supports"] + [{"id": "S9", "on": [{"wall": "W1", "edge": long_edge["id"]}], "holds": "held", "freedoms": ["y"]}]}
+    stays = part_solve.solve(path, mapped, edge_held, element_size_mm=5.0).answer["progressive"]["moved"][0]
+    assert stays["largest_force_n"] == pytest.approx(narrow["largest_force_n"], rel=1e-6)
+    off_axis = edge_held | {"regions": [region | {"plies": [ply | {"angle_degrees": 30} for ply in region["plies"]]} for region in edge_held["regions"]]}
+    with pytest.raises(part_solve.PartSolveRefused, match="it swings away from the push and carries no load"):
+        part_solve.solve(path, mapped, off_axis, element_size_mm=5.0)
 
 
 def test_a_pull_stated_short_of_the_break_is_followed_past_it_all_the_same(strip):  # noqa: F811

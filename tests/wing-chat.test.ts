@@ -1,8 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { changeLine, lowestOf, previewBasis, previewRows, previewWarnings, readWingAsk, wingAnswer, type PlyChange, type WingChangePreview } from "../lib/wing-chat";
-import type { WingAnswer, WingReport } from "../lib/wing";
+import { changeLine, lowestOf, previewBasis, previewRows, previewWarnings, readWingAsk, wingAnswer, withCheck, type PlyChange, type WingChangePreview } from "../lib/wing-chat";
+import type { WingAnswer, WingFeReport, WingReport } from "../lib/wing";
 
 // The wing's chat (ADR-0128): what the page reads in a message by its own patterns, and how it answers from the engine's report. The reports
 // and the preview are the engine's own, written by scripts/wing-choices.py and checked against the API by api/tests/test_wings_api.py.
@@ -86,6 +86,35 @@ test("a question is never a change: rules, strengths, tests and results go to th
     ["export the STEP", "wing-command"], ["what is a B-basis value?", "wing-reference"], ["hello", "wing-unread"], ["does it pass?", "wing-result"],
   ];
   for (const [message, route] of routes) assert.equal(readWingAsk(message).route, route, message);
+});
+
+test("a finite element check that finds the wing short leads the answer, whatever the hand calculation says (ADR-0117 amendment 4)", () => {
+  const check: WingFeReport = JSON.parse(readFileSync("tests/fixtures/wing/example-check.json", "utf8"));
+  const wing = JSON.parse(readFileSync("tests/fixtures/wing/example-answer.json", "utf8")).wing;
+  const short = (margin: number): WingFeReport => ({ ...check, cases: check.cases.map((c, i) => (i === 3 ? { ...c, core: margin } : c)) });
+  const asked = (message: string, report: WingFeReport | null, of = wing) => { const ask = readWingAsk(message); return withCheck(wingAnswer(ask, EXAMPLE, of), ask, report, of); };
+  assert.equal(asked("does it pass?", check).heading, "Yes: passes the 34 cases run", "a check that finds nothing short changes nothing");
+  const no = asked("does it pass?", short(-0.2));
+  assert.equal(no.heading, "No: core shear −0.200 by the finite element check");
+  assert.equal(no.lines[0], "By hand, which does not work all the check does: passes the 34 cases run.");
+  assert.equal(asked("will the wing fail?", short(-0.2)).heading, "Yes: core shear −0.200 by the finite element check");
+  assert.equal(asked("which part fails first", short(-0.2)).heading, "Core shear −0.200 by the finite element check");
+  assert.match(asked("does the skin hold?", short(-0.2)).heading, /^No: core shear −0\.200/);
+  assert.equal(asked("does the web hold?", short(-0.2)).heading, asked("does the web hold?", null).heading, "the example's webs have no core");
+  assert.match(asked("does it hold at limit load?", short(-0.2)).heading, /^Core shear −0\.200 by the finite element check, at ultimate load$/);
+  assert.equal(asked("what is the tip deflection", short(-0.2)).heading, asked("what is the tip deflection", null).heading);
+  // whether the core holds is the check's to say, never the hand calculation's
+  assert.equal(asked("does the core hold?", null).heading, "The core's shear is not checked by hand");
+  assert.match(asked("does the core hold?", null).lines[0], /the finite element check does that/);
+  const core = Math.min(...check.cases.map((c) => c.core!)), every = (margin: number | null) => ({ ...check, cases: check.cases.map((c) => ({ ...c, core: margin })) });
+  assert.equal(asked("does the core hold?", check).heading, `Yes: core shear +${core.toFixed(3)} by the finite element check`);
+  assert.equal(asked("will the foam core fail?", check).heading, `No: core shear +${core.toFixed(3)} by the finite element check`);
+  assert.equal(asked("does the honeycomb hold?", every(-0.2)).heading, "No: core shear −0.200 by the finite element check");
+  const close = { ...every(0.2), not_checked: ["The core's shear margin of +0.20 is less than a finer mesh can take from it, so take the core as not shown to hold.", ...check.not_checked!] };
+  assert.equal(asked("does the core hold?", close).heading, "Not shown to hold: core shear +0.200 by the finite element check");
+  assert.equal(asked("does the core hold?", every(null)).heading, "The core's shear is not judged");
+  const panel = { ...check, buckling: check.buckling.map((b, i) => (i ? b : { ...b, margin_ultimate: -0.3 })) };
+  assert.equal(asked("does it pass?", panel).heading, `No: ${check.buckling[0].part.toLowerCase()} buckling −0.300 by the finite element check`);
 });
 
 test("a question of the results is answered from the engine's report, the number as the page prints it, its basis in one line", () => {
@@ -191,8 +220,8 @@ test("the preview's table and warnings are the engine's numbers, which way each 
 test("a yes-or-no question of the wing is answered as it is asked, and at the load it names (ADR-0128 amendment 2)", () => {
   const wing = JSON.parse(readFileSync("tests/fixtures/wing/example-answer.json", "utf8")).wing;
   const say = (message: string) => wingAnswer(readWingAsk(message), EXAMPLE, wing).heading;
-  for (const [text, said] of [["Does the skin buckle?", "No: skin buckling +0.366"], ["Will the spar break?", "No: spar web strength +0.238"], ["Does the wing fail?", "No: passes the 34 cases run"],
-    ["does it pass?", "Yes: passes the 34 cases run"], ["is the web ok?", "Yes: web margin +0.238"], ["does the skin hold without buckling?", "Yes: skin buckling +0.366"], ["is the skin margin negative?", "No: skin margin +0.061"],
+  for (const [text, said] of [["Does the skin buckle?", "No: skin buckling +0.136"], ["Will the spar break?", "No: spar web strength +0.238"], ["Does the wing fail?", "No: passes the 34 cases run"],
+    ["does it pass?", "Yes: passes the 34 cases run"], ["is the web ok?", "Yes: web margin +0.238"], ["does the skin hold without buckling?", "Yes: skin buckling +0.136"], ["is the skin margin negative?", "No: skin margin +0.061"],
     ["does it pass or fail?", "Passes the 34 cases run"], ["does the web fail first?", "No: skin strength first, +0.061"],
     // first ply failure is at 1.592 × limit load, and ultimate is 1.5 × it
     ["Does it hold at limit load?", "Yes: it holds at the limit load"], ["Does it hold at twice the limit load?", "No: it fails at 2 × the limit load"], ["does it fail at twice the limit load?", "Yes: it fails at 2 × the limit load"],

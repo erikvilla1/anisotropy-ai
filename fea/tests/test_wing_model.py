@@ -4,6 +4,7 @@ with spar caps and zones along the span (ADR-0125), its offset shells against th
 Tests that build the shape skip with a reason when Gmsh is missing, and those that solve skip when CalculiX is missing.
 """
 
+import dataclasses
 import math
 import tomllib
 from pathlib import Path
@@ -14,7 +15,8 @@ import pytest
 from anisotropy_engine.laminate import abd_matrices
 from anisotropy_engine.wing import analyze_wing, wing_from_dict
 from anisotropy_engine.wing.flutter import TypicalSection, flutter_speed
-from anisotropy_engine.wing.section import box_section
+from anisotropy_engine.wing.section import box_section, member_laminate
+from anisotropy_fea import wing_model
 from anisotropy_fea.calculix import find_ccx
 from anisotropy_fea.mesher import gmsh_available
 from anisotropy_fea.wing_model import (
@@ -82,7 +84,7 @@ def test_the_case_factors_are_the_hand_calculations_running_loads():
 
 def test_a_core_without_its_stiffness_and_ribs_without_a_layup_are_refused():
     with pytest.raises(WingModelError, match="skin core's stiffness"):
-        check_describable(example(**{"skin.core": None, "skin.core_density": 48.0})[0])
+        check_describable(example(**{key: None for key in ("skin.core_modulus", "skin.core_shear_modulus", "skin.core_shear_strength")})[0])
     with pytest.raises(WingModelError, match="no rib layup"):
         check_describable(example(rib=None)[0])
 
@@ -181,8 +183,7 @@ def thin_walled_box(wing):
     def stiffness(layup):
         A, _, _ = abd_matrices(layup.plies())
         a = np.linalg.inv(A)
-        extra = (layup.core.modulus_Pa * layup.core_thickness_m, layup.core.shear_modulus_Pa * layup.core_thickness_m) if layup.core else (0, 0)
-        return 1 / a[0, 0] + extra[0], 1 / a[2, 2] + extra[1]
+        return 1 / a[0, 0], 1 / a[2, 2]  # the plies alone: a core carries no load in the plane
     skin_E, skin_G = stiffness(wing.skin)
     spar_E, spar_G = stiffness(wing.spar)
     walls = []
@@ -259,7 +260,7 @@ def test_the_cases_and_their_checks_follow_the_hand_calculation_in_kind(box_mode
                                                  * (model.envelope.aileron.span_end_m - model.envelope.aileron.span_start_m), rel=1e-3)
         assert np.sign(c.tip_deflection_m) == np.sign(h.tip_deflection)
         assert c.tip_deflection_m == pytest.approx(h.tip_deflection, rel=0.1)  # 2 % at 40 mm: both at mid-thickness
-        assert {check.name for check in c.checks} == {"skin plies", "spar plies", "rib plies"}  # no core margin (ADR-0117 am. 3)
+        assert {check.name for check in c.checks} == {"skin plies", "spar plies", "rib plies", "core shear"}
         assert min(check.margin_ultimate for check in c.root_checks) <= c.governing.margin_ultimate
 
 
@@ -280,6 +281,30 @@ def test_panel_buckling_takes_each_bays_own_loads(box_model, solved):
     loads = element_loads(model, results.stress["lift"], results)
     upper = model.part_of == "Upper skin"
     assert loads[upper, 0].mean() < 0 < loads[model.part_of == "Lower skin", 0].mean()
+
+
+@needs_gmsh
+@needs_ccx
+def test_a_core_without_a_strength_or_read_nowhere_has_no_margin_and_a_foam_core_buckles_the_panels_at_its_crimping_load(box_model, solved, monkeypatch):
+    """The same solve read twice (ADR-0117 amendment 4): the core's margin follows its stated strength, and the panels' loads on a skin
+    whose core is a light foam's, a twentieth as stiff in shear, buckle it at the load its shear carries and no more."""
+    model, center = box_model, box_section(box_model.wing).shear_center_m
+
+    def with_core(**changes):
+        skin = model.wing.skin.model_copy(update={"core": model.wing.skin.core.model_copy(update=changes)})
+        return dataclasses.replace(model, sections=[dataclasses.replace(s, layup=skin) if s.transverse is not None else s for s in model.sections],
+                                   parts={name: dataclasses.replace(part, stack=skin) if part.layup == "skin" else part for name, part in model.parts.items()})
+    margin = lambda case: next(check.margin_ultimate for check in case.checks if check.name == "core shear")  # noqa: E731
+    given, doubled = fe_cases(model, solved, center), fe_cases(with_core(shear_strength_Pa=3e6), solved, center)
+    assert [margin(c) + 1 for c in doubled] == pytest.approx([2 * (margin(c) + 1) for c in given])
+    assert all(check.name != "core shear" for c in fe_cases(with_core(shear_strength_Pa=None), solved, center) for check in c.checks)
+    foam = with_core(shear_modulus_Pa=15e6)
+    crimps = member_laminate(foam.parts["Upper skin"].stack).core_shear
+    soft, stiff = (panel_buckling(m, solved, buckling_cases(m))[0] for m in (foam, model))
+    assert soft.factor < 0.25 * stiff.factor and soft.factor * -min(soft.loads[:2]) <= crimps * (1 + 1e-9)
+    monkeypatch.setattr(wing_model, "CROSSING", 100.0)  # as on a wing so short between its ribs that all its core lies beside a crossing
+    assert wing_model.core_unread(model) == pytest.approx(1.0)
+    assert all(check.name != "core shear" for c in fe_cases(model, solved, center) for check in (*c.checks, *c.root_checks)), "no margin, not an endless one"
 
 
 @needs_gmsh

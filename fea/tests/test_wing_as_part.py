@@ -28,7 +28,8 @@ SAME_FIBRE = 0.995  # the cosine between the two models' fibres: both follow the
 def wing(solid: bool = True, **changes):
     data = tomllib.loads(EXAMPLE.read_text(encoding="utf-8"))
     if solid:  # the example's skins without their foam core: a solid laminate, which a part's region states
-        del data["skin"]["core_thickness"], data["skin"]["core"]
+        for key in ("core_thickness", "core_density", "core_modulus", "core_shear_modulus", "core_shear_strength"):
+            data["skin"].pop(key, None)
     for path, value in changes.items():
         *tables, key = path.split(".")
         table = data
@@ -45,8 +46,8 @@ def test_the_example_wing_with_its_foam_core_is_stated_and_a_core_without_stiffn
     assert [ply.get("angle_degrees", "core") for ply in skin] == [0, 45, -45, 0, "core", 0, -45, 45, 0]
     assert skin[4] == {"core": "M2", "thickness_mm": 6.0} and all("core" not in ply for ply in found.layups["spar"])
     data = tomllib.loads(EXAMPLE.read_text(encoding="utf-8"))
-    del data["skin"]["core"]
-    data["skin"]["core_density"] = 48.0
+    for key in ("core_modulus", "core_shear_modulus", "core_shear_strength"):
+        del data["skin"][key]
     bare = part_of_wing(wing_from_dict(data)[0])
     assert bare.material is None and "no stiffness" in bare.reasons[0]
     with pytest.raises(ValueError, match="read its reasons"):

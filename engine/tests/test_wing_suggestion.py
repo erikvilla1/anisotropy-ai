@@ -35,7 +35,7 @@ def test_a_passing_wing_gets_the_most_margin_for_each_kilogram_added():
     for other in stretches:
         assert margin(other["after"]) == pytest.approx(margin(picked["after"]), rel=1e-9)
         assert other["mass_added"] > picked["mass_added"] and other["per_mass"] < picked["per_mass"]
-    assert margin(answer["before"]) == pytest.approx(0.06116, abs=5e-5) and margin(picked["after"]) == pytest.approx(0.48517, abs=5e-5)
+    assert margin(answer["before"]) == pytest.approx(0.06116, abs=5e-5) and margin(picked["after"]) == pytest.approx(0.25618, abs=5e-5)  # its skins' buckling now comes first
     assert picked["per_mass"] == pytest.approx(picked["margin_added"] / picked["mass_added"], rel=1e-12)
 
 

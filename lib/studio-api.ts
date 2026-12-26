@@ -2105,9 +2105,9 @@ export type PartProgressive = { law: string; raised?: string; first_failure_fact
   fracture_energies?: ({ material: string; from?: string } & Record<string, unknown>)[]; says: string };
 /** A buckling solve's answer (ADR-0202 amendment 1): the lowest factor on the loads stated that buckles the part (null when the loads
  * press nothing: they pull more than they press), each mode's factor and the point its shape moves most at, and the lowest factor with
- * every load reversed where the solve found one. */
+ * every load reversed where the solve found one. `searched_to_factor`, with no lowest factor: up to which there is none (amendment 6). */
 export type PartBuckling = { lowest_factor: number | null; modes: { mode: number; factor: number; moves_most: { wall: string; at_mm: number[]; how?: string } | null }[];
-  reversed_lowest_factor?: number | null };
+  reversed_lowest_factor?: number | null; searched_to_factor?: number };
 /** One check of a part's standing: its name, its verdict, what it says and the walls it touches (ADR-0186 amendment 1). */
 export type PartStandingCheck = { name: string; verdict: "pass" | "warn" | "fail" | "not run"; says: string; walls: string[] };
 /** A part's answer judged by its own checks: whether it is to be trusted, and each check (ADR-0186 amendment 1). */
@@ -2117,6 +2117,12 @@ export type PartStanding = { schema: string; trusted: boolean; checks: PartStand
  * and the check of the stress at the holes its series (below). The second solver's (`twin`, ADR-0182 amendment 4) says where the two are not compared and why (`not_compared`), or, when it could not
  * run (`run` false), why not (`why`). */
 export type PartResultCheck = { name: string; passed: boolean; says: string; walls?: string[];
+  /** The part's buckling found beside its answer (`buckling` with `run` true, ADR-0202 amendment 7): the lowest factor on the loads that
+   * buckles it, null where there is none up to `searched_to`; the factor its plies carry; whether it buckles first; and of which load case.
+   * `settled` false: finer meshes can bring the factor lower, which is then the most it can be; `left`, the error left in it as a share;
+   * `strength_case`, the load case whose plies fail first; `case_first`, whether the case buckles the part before its own plies fail. */
+  factor?: number | null; searched_to?: number | null; strength?: number | null; first?: boolean; case?: string | null;
+  strength_case?: string | null; case_first?: boolean;
   features?: { wall: string; feature: string; elements: number; needed: number; beside_lowest: boolean | null }[];
   /** The stress at the part's holes (`stress at holes`, ADR-0169 amendment 6): on one mesh, each holed wall's laminate peak against
    * the sharpest its elements round a hole are measured for; after the study that refines a flat sheet's rings, the series it solved
@@ -2279,6 +2285,13 @@ export function readPartDesignJob(payload: unknown): PartDesignJob {
 const texts = (v: unknown): string[] => (Array.isArray(v) ? v.filter(isText) : []);
 const numbersOr = (v: unknown): number[] | null => (numbers(v) ? v : null);
 
+/** A repair cut from a pushed wall states a push, below zero. A repair cut before that was kept (ADR-0175 amendment 1) stated its size
+ * alone, which the repair page would read as a pull. */
+function keptPush(file: RepairDescription, pushed: boolean): RepairDescription {
+  const applied: unknown = file.applied;
+  return pushed && isObject(applied) && finite(applied.load) && applied.load > 0 ? { ...file, applied: { ...applied, load: -applied.load } } as RepairDescription : file;
+}
+
 /** A part's repair (`anisotropy.part-repair.v1`, slice 6) checked for the fields the page reads, or null when it cannot be read: whether
  * the adhesive stays elastic; the wall; the site found on it; the load at the repair with its sense and direction; the repair as cut; its
  * repair file (the engine's table, with its parent); the hand calculation with the engine's report; and the part solved as it is set up. */
@@ -2312,7 +2325,7 @@ export function readPartRepair(d: unknown): PartRepair | null {
       step_length_mm: repair.step_length_mm, plies_per_step: wholeNumber(repair.plies_per_step) ? repair.plies_per_step : 1, width_mm: repair.width_mm,
       wall_stack_degrees: numbersOr(repair.wall_stack_degrees) ?? [], stack_in_load_axes_degrees: numbersOr(repair.stack_in_load_axes_degrees) ?? [],
       patch_in_load_axes_degrees: numbersOr(repair.patch_in_load_axes_degrees) ?? [], cover_in_load_axes_degrees: numbersOr(repair.cover_in_load_axes_degrees) ?? [] },
-    repair_file: d.repair_file as RepairDescription,
+    repair_file: keptPush(d.repair_file as RepairDescription, load.sense === "compression" || load.running_N_per_mm < 0),
     hand: { largest_shear_MPa: hand.largest_shear_MPa, at: isText(hand.at) ? hand.at : null, elastic_limit_load_N_per_mm: numberOrNull(hand.elastic_limit_load_N_per_mm),
       report: hand.report as unknown as PartRepair["hand"]["report"] },
     basis: isText(d.basis) ? d.basis : null, not_the_strength: isText(d.not_the_strength) ? d.not_the_strength : null,

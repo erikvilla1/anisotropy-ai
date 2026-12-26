@@ -1,0 +1,13 @@
+{
+  "schema": "anisotropy.solver-fault.v1",
+  "id": "a-parts-buckling-was-not-found-beside-its-answer",
+  "found": "2026-12-26",
+  "what": "A part's strength, or the load its plies carry, was answered with no word that the part buckles first where a wall is mostly pulled, and pressed or sheared less: it can buckle at a few per cent of that load. The stresses and the strength of its plies are unchanged. Solve it again: the answer now says which comes first.",
+  "touches": {
+    "analysis": [
+      "static",
+      "progressive"
+    ]
+  },
+  "record": "ADR-0202 amendment 7"
+}

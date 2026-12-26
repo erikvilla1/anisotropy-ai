@@ -28,11 +28,12 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
 import numpy as np
-from scipy.sparse import coo_matrix, csr_matrix
+from scipy.sparse import coo_matrix, csc_matrix, csr_matrix
 from scipy.sparse.linalg import ArpackNoConvergence, LinearOperator, eigsh, splu
 
 from anisotropy_engine.laminate import Ply, ply_interfaces
 
+from .factoring import factor as take_factors, positive_definite
 from .facet_shell import (DOFS, ELEMENT_DOFS, PICK, PLATE, FacetShell, FacetSolution, Glued, Tie, assemble_facet, assemble_glue, element_frames, facet_dofs,
                           facet_links, tied_space)
 from .membrane import GAUSS_POINTS, GAUSS_WEIGHTS, shape_derivatives
@@ -42,6 +43,13 @@ from .shell import jacobians_all
 MOST_MODES = 20  # the most modes one solve finds
 CHUNK = 20_000
 MOST_SEARCHED = 80  # the most buckling modes of either sign one search holds, where the loads both press and pull
+FURTHEST = 1000.0  # where no mode of one search is the loads' as stated, they are looked for up to this many times the loads, or this
+NEAR = 1.4  # many times the lowest factor of the loads reversed where that is more; and the search starts within this ratio of the lowest
+HOLD = 2.0  # elements to a half wave: with fewer a mesh may not show the wave at all (`reach`)
+DIRECTIONS = 35  # the directions a wave is asked in, spread over those each element is pressed in, however few degrees they span
+RESTARTS = 100  # the most restarts of the search beside an answer (`far`); one that needs more has not found the lowest factor, and says so
+ENOUGH = 1e-9  # how nearly such a search closes each mode it finds, a share of it
+ROUNDOFF = 1e-9  # a buckling mode whose mu is under this share of the search's largest is round-off
 
 
 @dataclass(frozen=True)
@@ -206,9 +214,10 @@ class Buckling:
     """The lowest buckling load factors of a static solve's loads: each factor (the loads times it buckle the part), its shape (n, 6) in
     the global axes scaled so that its largest translation is 1; and whether the loads reversed would buckle it at a lower factor."""
 
-    factors: np.ndarray  # (k,), positive, lowest first: none when the loads as stated never buckle the part
+    factors: np.ndarray  # (k,), positive, lowest first: none when the loads as stated do not buckle the part up to `searched_to`
     shapes: np.ndarray  # (k, n, 6)
     reversed_lowest: float | None  # the lowest factor of the loads reversed, where it is found among the modes searched
+    searched_to: float | None = None  # with no factor found, the factor up to which there is none; None where the loads press nothing
 
 
 def element_geometric_facet(shell: FacetShell, elements: np.ndarray, section_force: np.ndarray, across_only: bool = False) -> np.ndarray:
@@ -244,12 +253,55 @@ def assemble_geometric(shell: FacetShell, section_force: np.ndarray, across_only
     return G
 
 
+def reach(solution: FacetSolution) -> float:
+    """The factor on the loads of `solution` up to which its mesh holds every wave a wall can buckle in, `HOLD` elements to the half wave
+    (ADR-0202 amendment 7); inf where nothing is pressed. A wall under a force N_n along n buckles by itself, whatever holds its edges, in
+    no wave shorter than the half length h with lambda (-N_n) = D_n (pi / h)^2 / (1 + D_n (pi / h)^2 / H_n), D_n and H_n its bending and
+    transverse shear stiffness along n: bending into a shorter one costs more than the load gives. So each element, `HOLD` of it in the
+    half wave, gives the factor up to which no wave is too short for it, and the lowest of them over the elements and the directions is
+    the mesh's. D is the one with the forces in the wall's plane free (D - B A^-1 B)."""
+    shell = solution.shell
+    force = np.asarray(solution.section_force, dtype=float)
+    xy = solution.frames.xy
+    across, along = (xy[:, 1] + xy[:, 2] - xy[:, 0] - xy[:, 3]) / 2, (xy[:, 2] + xy[:, 3] - xy[:, 0] - xy[:, 1]) / 2  # between its sides' middles
+    D = np.stack([s.D - s.B @ np.linalg.solve(s.A, s.B) for s in shell.sections])[shell.section_of]
+    H = np.stack([s.H for s in shell.sections])[shell.section_of]
+    # N_n = mean - most cos(2 phi), phi from the direction it is least in: below nothing for |phi| under half arccos(mean / most), a window
+    # of a degree or two in a wall pulled hard and sheared a little, which directions a few degrees apart would miss
+    mean, half = (force[:, 0] + force[:, 1]) / 2, (force[:, 0] - force[:, 1]) / 2
+    most = np.hypot(half, force[:, 2])
+    some = most - mean > ROUNDOFF * (most + np.abs(mean))
+    if not some.any():
+        return float(np.inf)
+    mean, most, across, along, D, H = mean[some], most[some], across[some], along[some], D[some], H[some]
+    least = 0.5 * np.arctan2(force[some, 2], half[some]) + np.pi / 2
+    window = 0.5 * np.arccos(np.clip(mean / np.where(most > 0, most, 1.0), -1.0, 1.0))
+    window[most == 0] = np.pi / 2  # pressed alike every way
+    lowest = np.inf
+    for share in np.linspace(-1.0, 1.0, DIRECTIONS + 2)[1:-1]:
+        phi = share * window
+        pressed = most * np.cos(2 * phi) - mean
+        c, s = np.cos(least + phi), np.sin(least + phi)
+        m, n = np.stack([c * c, s * s, 2 * c * s], axis=1), np.stack([c, s], axis=1)
+        bending, shearing = np.einsum("ki,kij,kj->k", m, D, m), np.einsum("ki,kij,kj->k", n, H, n)
+        wave = HOLD * np.hypot((across * n).sum(axis=1), (along * n).sum(axis=1))
+        stiff = bending * (np.pi / wave) ** 2
+        lowest = min(lowest, float((stiff / (1.0 + stiff / shearing) / pressed).min()))
+    return lowest
+
+
 def buckling_modes(solution: FacetSolution, held: Sequence[tuple[int, int]], count: int = 4, ties: Sequence[Tie] = (),
-                   glued: Sequence[Glued] = (), axes: Mapping[int, np.ndarray] | None = None) -> Buckling:
+                   glued: Sequence[Glued] = (), axes: Mapping[int, np.ndarray] | None = None, far: float | None = None,
+                   guess: float | None = None) -> Buckling:
     """The `count` lowest buckling load factors of the loads `solution` solved (see the module), the dofs in `held` held at nothing.
     K_G phi = mu K phi is solved for its most negative mu (Lanczos, K factored once), lambda = -1 / mu, so the factors closest to zero
     come first and the ones of the loads reversed (mu > 0) are told apart. A shell free to move as a rigid body is refused. `ties`, the
-    static solve's (ADR-0204), `glued` and `axes` are taken as `natural_modes` takes them."""
+    static solve's (ADR-0204), `glued` and `axes` are taken as `natural_modes` takes them.
+
+    `far` asks only up to that factor (ADR-0202 amendment 7): whether the shell buckles by then is asked first, by one factorization
+    (`_buckled`), and where it does not the answer is that there is none, `searched_to` it. Where it does, the lowest factor is closed in
+    on by a few more, and the search starts just under it (`_started`); the factor of the loads reversed is not looked for. With it, `guess`
+    is the lowest factor as another mesh gave it, taken where two factorizations show the lowest lies just past it, so that fewer are asked."""
     if not 1 <= count <= MOST_MODES:
         raise KernelError(f"the number of modes must be 1 to {MOST_MODES}")
     shell = solution.shell
@@ -274,23 +326,15 @@ def buckling_modes(solution: FacetSolution, held: Sequence[tuple[int, int]], cou
     Gs = (G_all[free][:, free].multiply(scale[:, None]).multiply(scale[None, :])).tocsc()
     if abs(Gs).max() == 0:
         return Buckling(factors=np.zeros(0), shapes=np.zeros((0, n, DOFS)), reversed_lowest=None)
-    try:
-        factor = splu(Ks)
-    except RuntimeError as exc:
-        raise KernelError(f"the stiffness matrix is singular ({exc}); a wall can move as a rigid body. Hold it somewhere") from None
-    # K_G phi = mu K phi, K positive definite: ARPACK's generalized mode with K^-1 from its one factor, the largest mu in size first.
-    # Where the loads both press and pull, the largest mu in size can all be the loads reversed: the search widens until it holds
-    # `count` of the loads as stated, or `MOST_SEARCHED` modes of either sign.
-    inverse = LinearOperator(Ks.shape, matvec=factor.solve, dtype=float)
-    wanted = min(2 * count + 2, free.size - 2)
-    while True:
-        try:
-            mu, vectors = eigsh(Gs, k=wanted, M=Ks, Minv=inverse, which="LM")
-        except (RuntimeError, ArpackNoConvergence) as exc:
-            raise KernelError(f"the buckling modes could not be found ({exc})") from None
-        if (mu < 0).sum() >= count or not (mu > 0).any() or wanted >= min(MOST_SEARCHED, free.size - 2):
-            break
-        wanted = min(2 * wanted, MOST_SEARCHED, free.size - 2)
+    searched_to = None
+    if far is not None:
+        started = _started(Ks, Gs, far, guess)
+        if started is None:
+            return Buckling(factors=np.zeros(0), shapes=np.zeros((0, n, DOFS)), reversed_lowest=None, searched_to=far)
+        found, vectors = _nearest_above(Gs, *started, count, RESTARTS)
+        mu = -1.0 / found
+    else:
+        mu, vectors, searched_to = _searched(Ks, Gs, count)
     negative, positive = mu < 0, mu > 0
     order = np.argsort(mu[negative])  # the most negative mu, the lowest lambda, first
     lam = -1.0 / mu[negative][order]
@@ -302,4 +346,112 @@ def buckling_modes(solution: FacetSolution, held: Sequence[tuple[int, int]], cou
     if len(shapes):
         largest = np.abs(shapes[:, :, :3]).reshape(len(shapes), -1).max(axis=1)
         shapes = shapes / largest[:, None, None]
-    return Buckling(factors=lam[:count], shapes=shapes, reversed_lowest=reversed_lowest)
+    return Buckling(factors=lam[:count], shapes=shapes, reversed_lowest=reversed_lowest, searched_to=searched_to)
+
+
+def _started(K: csc_matrix, G: csc_matrix, far: float, guess: float | None) -> tuple[float, object, csc_matrix] | None:
+    """A factor under the lowest that buckles the shell and within `NEAR` of it, with the factors of K + it K_G and that matrix; None where
+    the shell has not buckled at `far`. Every question on the way is one factorization, so the time it takes is known: a search among
+    the modes nearest nothing (`_searched`) may find those of the loads reversed alone, close together, and not end."""
+    if guess is not None and guess < far:
+        started = _under(K, G, guess / NEAR)
+        if started is not None and _buckled(K, G, guess):
+            return started
+        near = _below_the_lowest(K, G, guess, far) if started is not None else _below_the_lowest(K, G, guess / NEAR / 10, guess / NEAR)
+    else:
+        near = _below_the_lowest(K, G, far / 10, far)
+    started = None if near is None else _under(K, G, near)
+    if near is not None and started is None:
+        raise KernelError("the buckling modes could not be found (the stiffness under the loads is singular)")
+    return started
+
+
+def _searched(Ks: csc_matrix, Gs: csc_matrix, count: int) -> tuple[np.ndarray, np.ndarray, float | None]:
+    """The modes of K_G phi = mu K phi largest in size, `count` of the loads as stated among them where there are so many, with their shapes
+    as columns; and where there is none of those, the factor up to which there is none."""
+    try:
+        factor = splu(Ks)
+    except RuntimeError as exc:
+        raise KernelError(f"the stiffness matrix is singular ({exc}); a wall can move as a rigid body. Hold it somewhere") from None
+    # K_G phi = mu K phi, K positive definite: ARPACK's generalized mode with K^-1 from its one factor, the largest mu in size first.
+    # Where the loads both press and pull, some of the largest mu in size are the loads reversed: a search that holds one of the loads as
+    # stated widens until it holds `count` of them, or `MOST_SEARCHED` modes of either sign. One that holds none does not widen (it could
+    # hold the reversed alone to the end): the lowest is closed in on below.
+    inverse = LinearOperator(Ks.shape, matvec=factor.solve, dtype=float)
+    wanted = min(2 * count + 2, Ks.shape[0] - 2)
+    while True:
+        try:
+            mu, vectors = eigsh(Gs, k=wanted, M=Ks, Minv=inverse, which="LM")
+        except (RuntimeError, ArpackNoConvergence) as exc:
+            raise KernelError(f"the buckling modes could not be found ({exc})") from None
+        # a factor of the loads as stated past 1 / ROUNDOFF times the one of the loads reversed is round-off, not a mode
+        mu[np.abs(mu) < ROUNDOFF * np.abs(mu).max()] = 0.0
+        if (mu < 0).sum() >= count or not (mu < 0).any() or not (mu > 0).any() or wanted >= min(MOST_SEARCHED, Ks.shape[0] - 2):
+            break
+        wanted = min(2 * wanted, MOST_SEARCHED, Ks.shape[0] - 2)
+    searched_to = None
+    if not (mu < 0).any() and (mu > 0).any():
+        # every mode found is the loads' reversed: a part mostly pulled can still buckle where they press it
+        furthest = FURTHEST * max(1.0, float(1.0 / mu.max()))
+        near = _below_the_lowest(Ks, Gs, min(float(1.0 / mu.max()), furthest), furthest)
+        if near is None:
+            searched_to = furthest
+        else:
+            found, vectors_near = _nearest_above(Gs, near, take_factors((Ks + near * Gs).tocsc()), (Ks + near * Gs).tocsc(), count)
+            mu, vectors = np.concatenate([mu, -1.0 / found]), np.hstack([vectors, vectors_near])
+    return mu, vectors, searched_to
+
+
+def _buckled(K: csc_matrix, G: csc_matrix, factor: float) -> bool:
+    """Whether the shell buckles at or below `factor` times the loads. K + factor K_G has a negative eigenvalue for every buckling factor
+    the loads have passed, so it is positive definite where they have passed none (`factoring.positive_definite`)."""
+    return not positive_definite((K + factor * G).tocsc())
+
+
+def _below_the_lowest(K: csc_matrix, G: csc_matrix, start: float, far: float) -> float | None:
+    """A factor on the loads under the lowest that buckles the shell and within `NEAR` of it, found by asking whether it has
+    buckled (`_buckled`) at factors halved in by their logarithms from `start` to `far`; None where the shell has not buckled at `far`."""
+    if not _buckled(K, G, far):
+        return None
+    under, over = start, far
+    while _buckled(K, G, under):  # `start` is a guess of the size, not a bound
+        under, over = under / 10, under
+        if under < start * 1e-9:
+            raise KernelError("the buckling modes could not be found (the shell buckles at every factor tried)")
+    while over > NEAR * under:
+        middle = float(np.sqrt(under * over))
+        under, over = (under, middle) if _buckled(K, G, middle) else (middle, over)
+    return under
+
+
+def _under(K: csc_matrix, G: csc_matrix, near: float) -> tuple[float, object, csc_matrix] | None:
+    """`near` with the factors of K + near K_G and that matrix, where the shell has not buckled at `near` times the loads; else None."""
+    A = (K + near * G).tocsc()
+    try:
+        factor = take_factors(A)
+    except RuntimeError:
+        return None
+    return None if factor.negative or not factor.pivots.min() > 0 else (near, factor, A)
+
+
+def _nearest_above(G: csc_matrix, near: float, factor, A: csc_matrix, count: int, restarts: int | None = None) -> tuple[np.ndarray, np.ndarray]:
+    """Up to `count` lowest factors above `near`, a factor under the lowest and close to it, and their shapes; `factor` the factors of
+    A = K + near K_G. From there the loads already on, K_G phi = nu (K + near K_G) phi has nu = -1 / (lambda - near) for each factor lambda
+    of the loads as stated, the largest of all in size, and nu under 1 / near for every factor of the loads reversed.
+    `restarts` stops a search whose time is not the caller's to spend; a buckling analysis asks several modes, often close together in a
+    wall pulled hard and sheared a little, and is let run until each is closed."""
+    inverse = LinearOperator(A.shape, matvec=factor.solve, dtype=float)
+    most = min(MOST_SEARCHED, A.shape[0] - 2)
+    wanted = min(2 * count + 2, most)
+    while True:
+        try:
+            nu, vectors = eigsh(G, k=wanted, M=A, Minv=inverse, which="LM", maxiter=restarts, tol=ENOUGH)
+        except (RuntimeError, ArpackNoConvergence) as exc:
+            raise KernelError(f"the buckling modes could not be found ({exc})") from None
+        stated = nu < 0
+        if stated.sum() >= count or wanted >= most:
+            break
+        wanted = min(2 * wanted, most)
+    if not stated.any():
+        raise KernelError("the buckling modes could not be found (the shell buckles, and no mode it buckles in was found)")
+    return near - 1.0 / nu[stated], vectors[:, stated]
