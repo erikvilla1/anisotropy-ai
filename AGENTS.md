@@ -20,10 +20,10 @@ These rules apply to AI coding assistants and to people. `next dev` rewrites onl
 
 ## Documentation
 
-The full method is in `docs/documentation-guide.md`; the index is `docs/README.md`.
+The full method is in `docs/documentation-guide.md`; the index is `docs/README.md`, whose rows of decision records are built from each record's `- Index:` line.
 
 1. If a change chooses between alternatives (a library, algorithm, data format, architecture, units or conventions), add a decision record in `docs/decisions/` from `_template.md`. List the rejected options and link real evidence. Never invent evidence; write "no evidence yet" instead.
-2. Add a line to `CHANGELOG.md` under Unreleased.
+2. Say what changed in one line, in a file of its own under `changes/` (`changes/README.md`). `CHANGELOG.md` is built from those files; nobody edits it by hand.
 3. If engine physics changes, update `engine/docs/theory.md` and add or update cases in `engine/validation/cases/`.
 4. Never claim a test passed without its output. Mark anything unchecked as UNVERIFIED.
 5. State what was decided and what supports it. Do not present your own reasoning as fact.

@@ -24,7 +24,7 @@ A skill is a folder with a `SKILL.md` file in the [agentskills.io](https://agent
 | --- | --- |
 | `skills/project-rules/` | The repository's rules and where each kind of content goes. Every agent loads it first. |
 | `skills/workspace-layout/` | Where the team's and our finite element files go, test by test under each tool, and where course homework and the code that solves it go (ADR-0032). |
-| `skills/decision-records/` | How to write and amend a decision record: new record or amendment, numbering, the header lines, the amendment heading, evidence, the index row and the changelog line. |
+| `skills/decision-records/` | How to write and amend a decision record: new record or amendment, numbering, the header lines, the amendment heading, evidence, the Index line and the line in `changes/`. |
 | `skills/chat-answer-quality/` | How to judge an answer of the workspace chat to an engineer's question: eleven criteria, the procedure for reviewing questions asked on the live site, how to check the numbers without the engine, and worked examples. |
 | `skills/solver-review/` | How to try to prove a solver change wrong: the order of work, the checklist, how to build a case its author did not try, the grades and the form of a finding. |
 | `skills/unseen-problems/` | How to write sealed problems worked by a route that is not ours, the traps an engineer's message can hold, how to try one without paying for a model, and how replies are marked. |
@@ -92,6 +92,10 @@ A loop names the roles that take part, the steps in order, when it stops, and th
 | `loops/benchmark-to-general-fix.md` | A benchmark the product's AI cannot solve becomes a general ability, built for every customer's part, and is examined again. Holds the rule that nothing is hard-coded. |
 | `loops/build-and-ship.md` | A slice of work goes from a building role to the merge desk to the live site, and building never waits. |
 | `loops/answer-check.md` | A change to what a model is shown is held to the question banks, at the lowest cost that answers the question. |
+
+## Many problems are given at once
+
+A role with more than one problem to give the product gives them together, not one after another: `scripts/batch` solves a set at the same time on the site and answers with one list of faults, those with the same cause together ([its README](../../scripts/batch/README.md), ADR-0241). Fix the list in one go, then ask only the misses again. A sealed problem never goes into a set.
 
 ## Nothing is written for one case
 

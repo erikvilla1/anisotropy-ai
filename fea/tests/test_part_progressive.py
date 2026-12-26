@@ -322,6 +322,27 @@ def test_a_pull_the_part_can_follow_as_a_whole_or_one_a_load_pushes_where_it_is_
         part_solve.solve(path, mapped, pushed, element_size_mm=5.0)
 
 
+def test_a_strip_pushed_by_grips_along_the_push_alone_swings_away_and_is_refused(strip):  # noqa: F811
+    """The same grips with the end moved inward (ADR-0169 amendment 21): nothing stops the strip turning about its width, and a
+    turn relieves the squeeze, so it carries no load, far below the load that crushes its plies. Refused in words when its plies
+    are followed to failure, in a static solve, and whichever end is moved; and its buckling factor, which would be that of
+    wherever the turn was stopped, is not found for a push or a pull. Held out of its plane at both ends as well, no turn is free
+    and it is answered as before."""
+    path, mapped = strip
+    pushed = gripped_along_the_pull(mapped, move_mm=-4.0)
+    static = {k: v for k, v in pushed.items() if k != "law"} | {"analysis": "static"}
+    other_end = pushed | {"supports": [pushed["supports"][0] | {"moves_mm": [4.0, 0.0, 0.0]}, {k: v for k, v in pushed["supports"][1].items() if k != "moves_mm"}]}
+    for made in (pushed, static, other_end):
+        with pytest.raises(part_solve.PartSolveRefused, match="it swings away from the push and carries no load"):
+            part_solve.solve(path, mapped, made, element_size_mm=5.0)
+    for move in (-0.01, 0.01):
+        buckled = {k: v for k, v in gripped_along_the_pull(mapped, move_mm=move).items() if k != "law"} | {"analysis": "buckling"}
+        with pytest.raises(part_solve.PartSolveRefused, match="its buckling factor would be that of wherever the turn was stopped"):
+            part_solve.solve(path, mapped, buckled, element_size_mm=5.0)
+    held_out = pushed | {"supports": [support | {"freedoms": ["x", "z"]} for support in pushed["supports"]]}
+    assert part_solve.solve(path, mapped, held_out, element_size_mm=5.0).answer["progressive"]["moved"][0]["largest_force_n"] > 0
+
+
 def test_a_pull_stated_short_of_the_break_is_followed_past_it_all_the_same(strip):  # noqa: F811
     """The stated move is only the scale of the pull: a quarter of it answers the same forces at the same moves, the largest force
     past the move stated, and the check says so."""
