@@ -716,7 +716,7 @@ test("a search for better designs offers the best 3 in their rank, previews the 
   await expect(designs).toHaveCount(3);
   await expect(designs.first()).toHaveAttribute("data-picked", "true");
   await expect(card.getByTestId("wing-preview-words")).toHaveText(SEARCH.best[0].words.join(" "));
-  await expect(card.getByTestId("wing-search-note")).toContainText("34 designs worked by hand in 3 rounds, at most 40.");
+  await expect(card.getByTestId("wing-search-note")).toContainText("40 designs worked by hand in 3 rounds, at most 40; the bound stopped the search");
   expect(searched_designs.at(-1)?.wing).toEqual(sent.at(-1)?.wing); // the wing as it stands, and nothing else
   await designs.nth(1).getByTestId("wing-search-show").click();
   await expect(designs.nth(1)).toHaveAttribute("data-picked", "true");

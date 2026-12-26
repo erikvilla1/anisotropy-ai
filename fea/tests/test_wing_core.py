@@ -21,7 +21,7 @@ from anisotropy_fea.facet_modes import buckling_modes
 from anisotropy_fea.facet_shell import FacetShell, Laminate, solve_facet
 from anisotropy_fea.mesh import _shear_of, _shear_profile
 from anisotropy_fea.wing_model import (
-    CORE_SHEAR, QuadraticMesh, WingModel, core_shear, core_transverse, layer_transverse, layers, orientation_groups, out_of_plane, run_wing_model,
+    QuadraticMesh, WingModel, core_shear, core_transverse, layer_transverse, layers, orientation_groups, out_of_plane, run_wing_model,
     section_plies, shear_forces, shell_sections, write_deck,
 )
 from anisotropy_fea.wing_shape import Part
