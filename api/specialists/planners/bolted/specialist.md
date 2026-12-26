@@ -45,7 +45,7 @@ many rows there are along the load, and one bolt or a single line across the loa
 stated only where the sentence gives it or the rows differ, each row then on its own. A joint of one bolt has 1 across, and so has each row where the
 sentence puts its bolts in one line along the load. Bolts one behind another along the load are rows.
 A thickness the sentence gives as half of the middle plate is stated as half_thickness, never doubled by you. A load per unit width is applied.load; a
-total force is applied.force, the width of the joint it is on is layout.width, and applied.width is the width of a strip where the force is said of each strip of the width. applied.on is half only where the sentence says that
+total force is applied.force, the width of the joint it is on is layout.width, and applied.width is the width of a strip where the force is said of each strip of the width. applied.width_is says which of the two a force's width is, joint or strip, only where the sentence says it. applied.on is half only where the sentence says that
 the load is on half of a symmetric joint, or that its answers are for one half; otherwise it is left out. A load the sentence asks for is not one it states.
 A load the sentence says each bolt carries is rows.all.bolt_load, never the joint's. A spacing given as the clear distance between holes, or a distance given from a hole's edge, is
 stated from centre to centre, as its working: with the hole's diameter, or half of it, added.

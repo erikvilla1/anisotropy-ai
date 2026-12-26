@@ -51,8 +51,8 @@ export type BoltedReport = {
   /** null where the plates or the rows are not stated in full: nothing is drawn that nobody gave */
   drawing: BoltedDrawing | null;
 };
-/** Which holes another bolt was worked in (amendment 6): the ones there are or new ones, whether that was said, and where it was not, the load in the other, which is higher. */
-export type BoltedHoles = { hole: number; is: "kept" | "new"; said: boolean; other?: number; other_load?: number | null };
+/** Which holes another bolt was worked in (amendment 6): the ones there are or new ones, whether that was said, and where it was not, the load in the other, which is not lower. */
+export type BoltedHoles = { hole: number; is: "kept" | "new"; said: boolean; other?: number; other_load?: number | null; /** every number is the worse of the two holes' */ worst?: boolean };
 export type BoltedComparedRow = { value: number | string; refused?: string; failure?: BoltedCheck | null; shares?: number[]; highest_bolt?: number; rules_missed?: string[]; not_checked?: string[]; asks?: string[]; holes?: BoltedHoles;
   /** the load it fails at as a total force, where the joint's own load is one: what joints of other widths are set beside each other by */ in_all?: number };
 export type BoltedCompared = { kind?: undefined; path: string; unit?: string | null; rows?: BoltedComparedRow[]; refused?: string;
@@ -112,7 +112,8 @@ function holesSaid(report: BoltedReport): string[] {
   if (holes.said || holes.other === undefined) return [`The bolts are in ${used}${holes.is === "new" ? ", with the clearance as before" : ""}.`];
   const other = holes.is === "kept" ? `new holes of ${size(holes.other)}` : `the ${size(holes.other)} holes there are`, load = holes.other_load;
   const same = report.failure && typeof load === "number" && Math.abs(load - report.failure.load) < 1e-6 * load;
-  return [same ? `The bolts may be in the holes there are or in new ones of ${size(holes.is === "new" ? holes.hole : holes.other)}: the load is the same.`
+  if (holes.worst && !report.failure) return [`It is not clear from your message whether the holes stay, so each stress is the higher of the two: in ${used} or in ${other}.`];
+  return [same ? `The bolts may be in the holes there are or in new ones of ${size(holes.is === "new" ? holes.hole : holes.other)}: the load is the same${holes.worst ? ", and each stress and strength is given for the worse of the two" : ""}.`
     : `This is for ${used}. It is not clear from your message whether the holes stay, so the weaker case is given${typeof load === "number" ? `: in ${other} it fails at ${shown(load)} ${unit.load}` : ""}.`];
 }
 const relievedSaid = (report: BoltedReport): string[] => (report.relieved ?? []).filter((r, k, all) => all.findIndex((o) => o.stated === r.stated) === k).map((r) => `Your stress concentration of ${shown(r.stated, 3)} is used as ${shown(r.used, 3)} in ${listed(report.relieved!.filter((o) => o.stated === r.stated).map((o) => o.member))}, because the relief C you stated lowers it.`);
@@ -405,7 +406,8 @@ export function boltedValues(table: BoltedTable, report: BoltedReport): { is: st
   add(report.kind === "patch" ? "Rows of bolts each side of the hole" : "Rows of bolts", rows.length, "");
   if (gaps.length) out.push({ is: "Row to row", value: withUnit(gaps.map((g) => shown(g, 6)).join(", "), units.length) });
   add(report.half ? "Load on the whole joint" : "Load", group("applied").load, units.load);
-  add("Load on the whole width", group("applied").force, units.force);
+  const strip = group("applied").strip;
+  add(typeof strip === "number" ? `Load on ${withUnit(shown(strip, 6), units.length)} of width` : "Load on the whole width", group("applied").force, units.force);
   return out;
 }
 
@@ -451,7 +453,7 @@ export function boltedSizeView(size: BoltedSize, report: BoltedReport): CompareV
   const lead = size.path === "rows.count" ? `${plural(size.value, "row")} of bolts ${size.value === 1 ? "carries" : "carry"} the ${load}`
     : size.path === "rows.all.bolts" ? `${plural(size.value, "bolt")}${total ? "" : " in each row"} ${size.value === 1 ? "carries" : "carry"} the ${load}`
       : `The ${name} ${size.sense === "most" ? "may be at most" : "has to be at least"} ${at(size.value)} to carry the ${load}`;
-  const now = size.stated === null ? null : size.sense === "most" ? size.stated <= size.value * (1 + 1e-9) : size.stated >= size.value * (1 - 1e-9);
+  const now = size.stated === null ? null : size.until !== undefined && (size.sense === "most" ? size.stated < size.until : size.stated > size.until) ? false : size.sense === "most" ? size.stated <= size.value * (1 + 1e-9) : size.stated >= size.value * (1 - 1e-9);
   const less = size.rows[0], fewer = count && less.failure && less.value < size.value ? `${shown(less.value)} would fail at ${withUnit(shown(less.failure.load), unitText(size.load_unit))}.` : null;
   return {
     lead, second: `What decides it is ${size.first}.${fewer ? ` ${fewer}` : ""}`,

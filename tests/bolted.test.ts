@@ -262,6 +262,7 @@ test("another bolt's answer says which holes it is in, with the other case where
   assert.equal(of({ hole: 9, is: "kept", said: false, other: 7, other_load: 1247 }), "This is for the 9 mm holes there are. It is not clear from your message whether the holes stay, so the weaker case is given: in new holes of 7 mm it fails at 1,247 N/mm.");
   assert.equal(of({ hole: 7, is: "new", said: false, other: 9, other_load: 1300 }, "bolts"), "This is for new holes of 7 mm. It is not clear from your message whether the holes stay, so the weaker case is given: in the 9 mm holes there are it fails at 1,300 N/mm.");
   assert.equal(of({ hole: 7, is: "new", said: false, other: 9, other_load: report.failure!.load }), "The bolts may be in the holes there are or in new ones of 7 mm: the load is the same.");
+  assert.equal(of({ hole: 7, is: "new", said: false, other: 9, other_load: report.failure!.load, worst: true }), "The bolts may be in the holes there are or in new ones of 7 mm: the load is the same, and each stress and strength is given for the worse of the two.");
   assert.ok(boltedValues({ ...ROW.bolted, bolt: { ...ROW.bolted.bolt as object, hole_diameter: 7 } }, { ...report, holes: { hole: 9, is: "kept", said: false, other: 7, other_load: 1247 } }).some((row) => row.is === "Bolts: hole diameter" && row.value === "9 mm"));
   const relieved = [{ member: "the plate the load comes in through", side: "inner" as const, stated: 3, used: 1.5 }], table = { ...ROW.bolted, members: { inner: { thickness: 4, concentration: 3 } }, concentration: { relief: 0.25 } };
   assert.ok(boltedSaid("failure", { ...report, relieved }, table).rest.includes("Your stress concentration of 3 is used as 1.5 in the plate the load comes in through, because the relief C you stated lowers it."));
@@ -305,6 +306,7 @@ test("under a total force joints are compared by the force they fail at, and a s
   const said = boltedSizeView(size, report)!;
   assert.match(said.lead, /has to be at least 36\.13 mm to carry the 15,000 N$/);
   assert.ok(said.rest.includes("Above 300 mm it fails again.") && said.rest.some((line) => line.includes("one line of bolts")));
+  assert.ok(said.rest.includes("The 40 mm you gave is enough.") && boltedSizeView({ ...size, stated: 310 }, report)!.rest.includes("The 310 mm you gave is not enough."));
   assert.equal(said.table.rows[1].cells[1], "≤ 15,000");
 });
 
