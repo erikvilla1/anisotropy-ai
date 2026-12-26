@@ -1065,7 +1065,7 @@ export function partPlanAnswer(question: string, result: PartResult, map: PartMa
     const b = words.buckling;
     if (!b && beside) { // the factor found beside the answer (ADR-0202 amendment 7)
       const f = beside.factor;
-      const heading = f === null ? (beside.passed ? `No: no factor up to ${shown(beside.upTo ?? 0, 3)} on ${beside.of} buckles the part` : "Not known from this mesh: it is too coarse to show whether the part buckles")
+      const heading = f === null ? (beside.passed ? `No: no factor up to ${shown(beside.upTo ?? 0, 3)} on ${beside.of} buckles the part` : "Not known: this check could not show whether the part buckles")
         : f <= 1 ? `Yes: it buckles at ${beside.most}${ratioText(f)} × ${beside.of}` : `It buckles at ${beside.most}${ratioText(f)} × ${beside.of}${beside.first ? ", before its first ply fails" : ""}`;
       return { state: "done", heading, more: [beside.line, "Ask for the load it buckles at for its shape, its next modes and a second solver's check."], note: BUCKLING_NOTE };
     }

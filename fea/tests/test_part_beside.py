@@ -255,6 +255,55 @@ def test_how_far_a_mesh_holds_every_wave_is_the_walls_own_buckling_load_of_a_wav
     assert reach(pulled.facet) == math.inf
 
 
+def test_a_wall_pulled_hard_and_sheared_a_little_is_not_cleared_by_a_mesh_that_cannot_hold_its_waves(panel, monkeypatch):
+    """Pulled 100 N/mm and sheared 4, a wall is pressed only within 2.3 degrees of the direction across the pull. Asked every 5 degrees no
+    direction was pressed, no wave too short, and the part was cleared to 72.9 times its loads where a sine series gives 3.84."""
+    from anisotropy_fea.facet_modes import reach
+
+    monkeypatch.setattr("test_part_beside.PLY", 0.08)
+    made, plies = panel(1000, 1000), (0, 0, 0, 0)
+    stated = loaded(made[1], 1000, 1000, 100.0, 0.0, 4.0, angles=plies)
+    solved = part_solve.solve(*made, stated)
+    t, D = np.radians(np.linspace(80.0, 100.0, 20001)), bending(plies)
+    c, s = np.cos(t), np.sin(t)
+    pressed = -(100e3 * c**2 + 2 * 4e3 * s * c)
+    along = D[0, 0] * c**4 + 2 * (D[0, 1] + 2 * D[2, 2]) * (s * c) ** 2 + D[1, 1] * s**4
+    wave = 2 * float(np.ptp(solved.facet.shell.nodes[solved.facet.shell.elements[0]], axis=0)[0])
+    at = pressed > 0
+    assert reach(solved.facet) == pytest.approx(float((along[at] / pressed[at]).min()) * (math.pi / wave) ** 2, rel=0.04)
+
+    def refused(size):
+        raise part_solve.PartSolveRefused("no other mesh")
+
+    put_beside(solved, refused)
+    check = next(c for c in solved.answer["checks"] if c["name"] == "buckling")
+    assert check["factor"] is None and not check["passed"] and not check["settled"] and "too coarse to show whether" in check["says"]
+
+
+def test_a_search_started_from_another_meshs_lower_factor_ends_with_this_meshs_own(panel, monkeypatch):
+    """The coarse mesh of a pulled panel buckles at 110 times its loads where a finer one does at 8: started under 8, a search among the
+    modes nearest it, those of the loads reversed, did not end in a quarter of an hour."""
+    monkeypatch.setattr("test_part_beside.PLY", 0.1)
+    made = panel(1000, 1000)
+    solved = part_solve.solve(*made, loaded(made[1], 1000, 1000, 100.0, 0.0, 4.2, angles=(0, 0, 0, 0)))
+    alone = lowest_factor(solved, solved.facet, 174.0)[0]
+    assert alone > 80
+    assert lowest_factor(solved, solved.facet, 174.0, guess=8.2)[0] == pytest.approx(alone, rel=1e-6)
+
+
+def test_past_its_time_the_check_asks_no_further_and_says_what_is_not_known(panel, monkeypatch):
+    from anisotropy_fea import part_beside
+
+    made = panel(300, 300)
+    stated = loaded(made[1], 300, 300, 100.0, 0.0, 30.0, angles=(0,) * 8)
+    solved = part_solve.solve(*made, stated, element_size_mm=25.0)
+    monkeypatch.setattr(part_beside, "LIMIT_S", -1.0)
+    put_beside(solved, lambda size: pytest.fail("a mesh was solved past the check's time"))
+    check = next(c for c in solved.answer["checks"] if c["name"] == "buckling")
+    assert not check["passed"] and not check["settled"] and check["factor"] is None
+    assert check["says"].startswith("the time this check is given ran out before it could show whether the loads stated buckle the part")
+
+
 def test_a_buckling_solve_that_finds_none_on_a_coarse_mesh_says_none_only_as_far_as_the_mesh_holds_the_waves(panel):
     made = panel(300, 300)
     stated = loaded(made[1], 300, 300, 100.0, 0.0, 15.0, angles=(0, 0, 0, 0, 0, 0, 0, 0), analysis="buckling")
