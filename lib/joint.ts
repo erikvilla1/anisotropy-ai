@@ -20,7 +20,7 @@ export type JointAdherend = { modulus?: number;
   /** How much it stretches along the joint for each degree (amendment 24): a temperature change is worked with both adherends'. */
   thermal_expansion?: number;
   /** Its strength along the joint each way (amendment 28): the load that breaks it is worked out. */
-  tension_strength?: number; compression_strength?: number; name?: string;
+  tension_strength?: number; compression_strength?: number; free_length?: number; name?: string;
   /** Its plies in place of that (amendment 29): the layup as written or as its angles, bottom face first, which side its plies end at from
    * step to step, and the ply, typed or the library's. The engine reads the layup, counts each step's plies and checks them. */
   layup?: string | number[]; plies_dropped_at?: "bond" | "outside"; ply_thickness?: number; library?: string; dataset?: string;
@@ -280,11 +280,14 @@ export type JointBreak = { checked: boolean; strength?: number; whole?: number |
 export type JointBreaks = { direction: "tension" | "compression"; load: number | null; first: "load_in" | "load_out" | "adhesive" | "peel" | null; total?: number | null; reserve?: Beside | null;
   missing: ("load_in" | "load_out" | "plastic_strain" | "shear_strength")[]; not_worked?: "shear" | "temperature"; adherends?: Record<"load_in" | "load_out", JointBreak>;
   /** With the bending of the overlap in it (amendment 47): the load the peel reaches its strength at, null where something else fails before. */
-  peel?: { checked: boolean; strength?: number; load?: number | null } };
+  peel?: { checked: boolean; strength?: number; load?: number | null; up_to?: number } };
 /** The bending of a lap of one bond and the peel it brings, as far as the page says it: under the load stated, and what the peel was held against. */
 export type JointBending = { worked: boolean; why?: string; tensile_modulus?: { value: number; stated: boolean };
-  peel?: { checked: boolean; strength?: number; load?: number | null };
-  at_load?: { load: number; peak_shear: number; peak_strain: number; peel: number } & Record<"load_in" | "load_out", { factor: number; moment: number; surface: number }> | null };
+  /** `soft`: an adhesive too soft for its peel to be worked; `up_to`: the load looked to, where the peel does not reach its strength. */
+  peel?: { checked: boolean; why?: string; strength?: number; load?: number | null; up_to?: number };
+  /** How far each part runs on alone outside the overlap, or the least it has to for these numbers to hold. */
+  free_length?: Record<"load_in" | "load_out", { stated: boolean; at_least?: number; length?: number }>;
+  at_load?: { load: number; peak_shear: number; peak_strain: number; peel: number | null } & Record<"load_in" | "load_out", { factor: number; moment: number; surface: number }> | null };
 export type JointAdhesiveAnswer = { name: string | null; at_load: JointState | null; elastic_limit_load: number | null; at_limit: JointState | null;
   /** The elastic limit load as a total on the width stated (amendment 9); absent or null with no width or no shear strength. */
   elastic_limit_total?: number | null;
@@ -406,7 +409,7 @@ export function meshesTable(report: JointCheckReport): JointTableShown | null {
 /** What the answer is, said before any number (ADR-0184). */
 export const JOINT_IS = "Worked by hand on the stepped lap's shear-lag model: the adhesive only shears, evenly through its thickness, and the adherends only stretch, or shear in their plane under a shear load, and through their thickness where their transverse shear moduli are stated. A temperature change, where one is stated, stretches each by its own thermal expansion.";
 /** The same for one answer: of a lap whose bending is worked, that it is (amendment 47). */
-export const jointIs = (report: JointReport): string => `${JOINT_IS}${bends(report) ? " This lap bends as it is pulled: its loads are worked again with that bending and the peel it brings, the parts as beams on the adhesive." : ""}`;
+export const jointIs = (report: JointReport): string => `${JOINT_IS}${bends(report) ? ` This lap bends as it is pulled: its loads are worked again with that bending and the peel it brings, the parts as beams on the adhesive. ${runsOnLine(report) ?? ""}`.trimEnd() : asksRunsOn(report) ? ` ${RUNS_ON_ASKED}` : ""}`;
 /** What it leaves out, said from the start, because an elastic limit load is easily read as a strength. */
 export const JOINT_LEAVES_OUT: readonly string[] = [
   "Peel, and the bending from the offset between the two adherends' load paths",
@@ -420,7 +423,7 @@ export const JOINT_LEAVES_OUT: readonly string[] = [
 ];
 /** The same for one answer: of a lap whose bending is worked, without the bending, and with peel only where nothing is stated to hold it against. */
 export const jointLeavesOut = (report: JointReport): string[] => (!bends(report) ? [...JOINT_LEAVES_OUT] : [
-  ...(report.adhesives.every((a) => a.bent) ? [] : ["The bending of the overlap with an adhesive it could not be worked for"]), ...(peelChecked(report) ? [] : ["What peel the adhesive takes: no peel strength is stated"]), ...JOINT_LEAVES_OUT.slice(1)]);
+  ...(report.adhesives.every((a) => a.bent) ? [] : ["The bending of the overlap with an adhesive it could not be worked for"]), ...(peelChecked(report) ? [] : [peelSoft(report) ? "Peel: the adhesive is too soft for it to be worked by hand" : "What peel the adhesive takes: no peel strength is stated"]), ...JOINT_LEAVES_OUT.slice(1)]);
 export const NOT_A_STRENGTH = "The elastic limit load is where the adhesive's shear stress first reaches its strength, in this model. It is not the joint's strength: peel and yielding are not in it.";
 /** What a first ply's failure is (amendment 29), said wherever one is the load given. */
 export const FIRST_PLY_IS = "This is where the laminate's damage begins. It may carry more after its first ply fails, which is not worked out, and the plies' own stresses from the cure are left out.";
@@ -429,7 +432,7 @@ export const BREAKS_LEAVE_OUT = "Left out, and each can make the real load lower
 /** Said of a joint that is pushed (amendment 45). */
 export const BUCKLING_LEFT_OUT = "The joint is pushed, and whether it buckles first is not checked.";
 /** The same of a lap worked with its bending (amendment 47). */
-const bentLeaveOut = (report: JointReport): string => `Left out, and each can make the real load lower: ${peelChecked(report) ? "" : "peel, as no peel strength is stated, and "}the stress a hole or a cut raises in either part.`;
+const bentLeaveOut = (report: JointReport): string => `Left out, and each can make the real load lower: ${peelChecked(report) ? "" : peelSoft(report) ? "peel, as the adhesive is too soft for it to be worked by hand, and " : "peel, as no peel strength is stated, and "}the stress a hole or a cut raises in either part.`;
 export const breaksLeaveOut = (report: JointReport): string => `${report.bent ? bentLeaveOut(report) : BREAKS_LEAVE_OUT}${isPushed(report) ? ` ${BUCKLING_LEFT_OUT}` : ""}`;
 export const FAILURE_NOT_A_STRENGTH = "The adhesive first yields at its elastic limit, and fails where its shear strain reaches the most it takes. Neither load is the joint's strength: peel, and an adherend that breaks first, are not in them.";
 /** Whether the load stated pushes the joint, or the answer is for one that does. */
@@ -440,11 +443,26 @@ export function notChecked(report: JointReport, pushed = false): string {
   if (report.bent) return bentNotChecked(report, pushed);
   const open = SIDES.filter((side) => report.adhesives.some((a) => !a.breaks || a.breaks.not_worked || !a.breaks.adherends?.[side].checked));
   const each = [...(report.middle ? ["peel"] : ["bending of the overlap", "peel"]), ...(open.length === 2 ? ["whether either part breaks"] : open.map((side) => `whether ${adherendSaid(report, side)} breaks`)), ...(pushed || isPushed(report) ? ["buckling"] : [])];
-  return `Not checked: ${each.length > 1 ? `${each.slice(0, -1).join(", ")} and ${each[each.length - 1]}` : each[0]}. ${each.length > 1 ? "Any of them" : "It"} can make the joint fail at less.`;
+  return `Not checked: ${each.length > 1 ? `${each.slice(0, -1).join(", ")} and ${each[each.length - 1]}` : each[0]}. ${each.length > 1 ? "Any of them" : "It"} can make the joint fail at less.${asksRunsOn(report) ? ` ${RUNS_ON_ASKED}` : ""}`;
 }
 /** Whether the bending of the overlap and its peel are worked, for one of the answer's adhesives at least. */
 export const bends = (report: JointReport): boolean => report.adhesives.some((a) => a.bent);
 const peelChecked = (report: JointReport): boolean => report.adhesives.every((a) => a.bending?.peel?.checked);
+const peelSoft = (report: JointReport): boolean => report.adhesives.some((a) => a.bending?.peel?.why === "soft");
+/** How far each part has to run on alone outside the overlap for the loads with the bending in them to hold, or how far it was said to; null where the
+ * bending is not worked. One line, said wherever those loads are (amendment 46). */
+export function runsOnLine(report: JointReport): string | null {
+  const unit = unitText(report.units.length), rows = report.adhesives.flatMap((a) => (a.bent && a.bending?.free_length ? [a.bending.free_length] : []));
+  if (!rows.length) return null;
+  const each = SIDES.map((side) => { const least = Math.max(...rows.map((r) => r[side].at_least ?? 0)); // of several adhesives the one that asks the most
+    return { side, stated: rows[0][side].stated, size: rows[0][side].stated ? rows[0][side].length! : least }; });
+  const open = each.filter((e) => !e.stated), said = each.filter((e) => e.stated), list = (of: typeof each) => of.map((e) => `${shown(e.size, 3)} ${unit} for ${adherendSaid(report, e.side)}`).join(" and ");
+  return [...(open.length ? [`These loads hold where the part${open.length > 1 ? "s run" : " runs"} on, outside the overlap, at least ${list(open)}. State a shorter length and it is worked with that.`] : []),
+    ...(said.length ? [`Worked with the length stated outside the overlap: ${list(said)}.`] : [])].join(" ");
+}
+/** Said where the bending is left out for want of how far the parts run on: what to state. */
+const RUNS_ON_ASKED = "One part is much stiffer than the other, so how the overlap bends depends on how far each runs on outside it: state both lengths and the bending is worked.";
+const asksRunsOn = (report: JointReport): boolean => !report.bent && report.adhesives.some((a) => a.bending?.why === "free_length");
 /** The answer with the bending of the overlap in its loads (amendment 47), the engine's own numbers under the names they have of the bond held flat; the
  * report as it is where that is not worked, and an adhesive as it is where its own did not settle. The states at the flat bond's own limits go, as they are not at these. */
 export function bentReport(report: JointReport): JointReport {
@@ -459,24 +477,24 @@ export const heldFlat = (report: JointReport): JointReport => ({ ...report, adhe
 export function heldFlatLine(report: JointReport): string {
   const each = report.adhesives.map((a, i) => { const least = a.breaks?.first && a.breaks.first !== "adhesive" ? `, and ${whatFirst(a.breaks, report)} at ${loadSaid(report, a.breaks.load!)}` : "";
     return `${report.adhesives.length > 1 ? `${adhesiveName(a, i)}: ` : ""}${[...(a.elastic_limit_load === null ? [] : [`elastic limit ${loadSaid(report, a.elastic_limit_load)}`]), ...(typeof a.failure_load === "number" ? [`adhesive fails at ${loadSaid(report, a.failure_load)}`] : [])].join(", ") || "no limit without the adhesive's shear strength"}${least}`; });
-  return `A single lap bends as it is pulled, and that is in these loads. Held flat it would be: ${each.join("; ")}.`;
+  return `A single lap bends as it is pulled, and that is in these loads. Held flat it would be: ${each.join("; ")}.${report.bent ? "" : ` ${runsOnLine(report) ?? ""}`.trimEnd()}`;
 }
 /** Said under an answer of the bond held flat, such as its shear stress: what the bending makes of it. */
 export function bendsLine(report: JointReport): string {
   const bent = bentReport(report), stress = unitText(report.units.stress);
   const each = bent.adhesives.map((a, i) => { if (!a.bent) return [`the bending is not worked with ${adhesiveName(a, i)}`];
     const at = a.bending?.at_load;
-    const said = [...(at ? [`the largest shear stress is ${shown(at.peak_shear)} ${stress} and the largest peel ${shown(at.peel)} ${stress} at ${loadSaid(report, at.load)}`] : []),
+    const said = [...(at ? [`the largest shear stress is ${shown(at.peak_shear)} ${stress}${at.peel === null ? "" : ` and the largest peel ${shown(at.peel)} ${stress}`} at ${loadSaid(report, at.load)}`] : []),
       ...(a.elastic_limit_load === null ? [] : [`the elastic limit is ${limitSaid(a, bent)}`]), ...(a.breaks?.first ? [`${whatFirst(a.breaks, bent)} at ${expectedSaid(a, bent)}`] : [])];
     return said.length ? [`${report.adhesives.length > 1 ? `with ${adhesiveName(a, i)} ` : ""}${said.length > 1 ? `${said.slice(0, -1).join(", ")} and ${said[said.length - 1]}` : said[0]}`] : []; }).flat();
-  return `This is of the bond held flat. A single lap bends as it is pulled${each.length ? `, and with that ${each.join("; ")}` : ", which raises the stress at the bond's ends"}.`;
+  return `This is of the bond held flat. A single lap bends as it is pulled${each.length ? `, and with that ${each.join("; ")}` : ", which raises the stress at the bond's ends"}. ${runsOnLine(report) ?? ""}`.trimEnd();
 }
 function bentNotChecked(report: JointReport, pushed = false): string {
   const open = SIDES.filter((side) => report.adhesives.some((a) => !a.breaks?.adherends?.[side].checked)), stress = unitText(report.units.stress);
-  const most = report.adhesives.flatMap((a) => (a.bending?.at_load ? [a.bending.at_load] : [])).sort((x, y) => y.peel - x.peel)[0];
+  const most = report.adhesives.flatMap((a) => (a.bending?.at_load ? [a.bending.at_load] : [])).sort((x, y) => (y.peel ?? 0) - (x.peel ?? 0))[0];
   const flat = report.adhesives.filter((a) => !a.bent).map((a) => adhesiveName(a, report.adhesives.indexOf(a)));
   const faces = report.adhesives.some((a) => SIDES.some((side) => a.breaks?.adherends?.[side].other_sign_unchecked)), unknown = report.adhesives.some((a) => typeof a.failure_load !== "number");
-  const each = [...(flat.length ? [`bending of the overlap with ${flat.join(" and ")}`] : []), ...(peelChecked(report) ? [] : [`peel${most ? `, which is ${shown(most.peel)} ${stress} at ${loadSaid(report, most.load)}` : ""}`]),
+  const each = [...(flat.length ? [`bending of the overlap with ${flat.join(" and ")}`] : []), ...(peelChecked(report) ? [] : [`peel${peelSoft(report) ? ", as the adhesive is too soft for it to be worked by hand" : most && most.peel !== null ? `, which is ${shown(most.peel)} ${stress} at ${loadSaid(report, most.load)}` : ""}`]),
     ...(open.length === 2 ? ["whether either part breaks"] : open.map((side) => `whether ${adherendSaid(report, side)} breaks`)),
     ...(faces ? ["the face of a part that is pushed as it bends, as its strength in compression is not stated"] : [])];
   const push = pushed ? " A push is not worked with the bending, nor whether the joint buckles: state the load as a push for what is." : "";
@@ -674,7 +692,7 @@ export function breakLines(answer: JointAdhesiveAnswer, report: JointReport): st
     else if (row.other_sign_unchecked) out.push(`${who} also carries ${(row.stress ?? 0) < 0 ? "tension" : "compression"} at that load, and its strength in ${(row.stress ?? 0) < 0 ? "tension" : "compression"} is not stated, so that is not checked.`);
   }
   if (typeof answer.failure_load === "number") out.push(`The adhesive fails${bent ? " in shear" : ""} at ${loadSaid(report, answer.failure_load)}.`);
-  if (b.peel?.checked) out.push(typeof b.peel.load === "number" ? `The peel at the overlap's end reaches its strength, ${shown(b.peel.strength!)} ${stress}, at ${loadSaid(report, b.peel.load)}${answer.bending?.tensile_modulus?.stated === false ? ", worked with three times its shear modulus as its modulus in tension, as none is stated" : ""}.` : typeof answer.failure_load === "number" ? "The peel does not reach its strength before the adhesive fails in shear." : "The peel does not reach its strength at any load it was looked for at.");
+  if (b.peel?.checked) out.push(typeof b.peel.load === "number" ? `The peel at the overlap's end reaches its strength, ${shown(b.peel.strength!)} ${stress}, at ${loadSaid(report, b.peel.load)}${answer.bending?.tensile_modulus?.stated === false ? ", worked with three times its shear modulus as its modulus in tension, as none is stated" : ""}.` : typeof answer.failure_load === "number" && (b.peel.up_to === undefined || b.peel.up_to >= answer.failure_load) ? "The peel does not reach its strength before the adhesive fails in shear." : `The peel does not reach its strength at any load it was looked for at${b.peel.up_to === undefined ? "" : `, up to ${loadSaid(report, b.peel.up_to)}`}.`);
   return out;
 }
 
@@ -687,7 +705,7 @@ export function adhesiveLine(answer: JointAdhesiveAnswer, report: JointReport): 
   const parts: string[] = [];
   if (typeof answer.past_failure === "number") parts.push(`fails below the ${loadSaid(report, answer.past_failure)} stated`);
   const bent = report.bent && answer.bending?.at_load;
-  if (answer.at_load) parts.push(`largest shear stress ${shown(Math.abs(answer.at_load.peak_shear.value))} ${stress} ${peakPlace(answer.at_load.peak_shear, report)}${bent ? ` held flat, ${shown(bent.peak_shear)} ${stress} as it bends, with ${shown(bent.peel)} ${stress} of peel` : ""}`);
+  if (answer.at_load) parts.push(`largest shear stress ${shown(Math.abs(answer.at_load.peak_shear.value))} ${stress} ${peakPlace(answer.at_load.peak_shear, report)}${bent ? ` held flat, ${shown(bent.peak_shear)} ${stress} as it bends${bent.peel === null ? "" : `, with ${shown(bent.peel)} ${stress} of peel`}` : ""}`);
   const ways = waysSaid(answer, report, "limit"), failing = waysSaid(answer, report, "failure"); // a temperature change gives each way its own limit (amendment 24)
   if (answer.temperature?.past) parts.push("past its elastic limit from the temperature change alone");
   else if (ways) parts.push(`elastic limit ${ways}`);
@@ -709,7 +727,7 @@ export function adhesiveRows(answer: JointAdhesiveAnswer, report: JointReport, c
   const ways = waysSaid(answer, report, "limit"), failing = waysSaid(answer, report, "failure"), solid = check?.report.solid;
   if (typeof answer.past_failure === "number") rows.push({ is: "The load stated", value: `${loadSaid(report, answer.past_failure)}, past its failure` });
   if (answer.at_load) rows.push({ is: "Largest shear, by hand", value: `${shown(Math.abs(answer.at_load.peak_shear.value))} ${stress}` });
-  if (report.bent && answer.bending?.at_load) rows.push({ is: "As the overlap bends", value: `${shown(answer.bending.at_load.peak_shear)} ${stress}` }, { is: "Largest peel", value: `${shown(answer.bending.at_load.peel)} ${stress}` });
+  if (report.bent && answer.bending?.at_load) rows.push({ is: "As the overlap bends", value: `${shown(answer.bending.at_load.peak_shear)} ${stress}` }, ...(answer.bending.at_load.peel === null ? [] : [{ is: "Largest peel", value: `${shown(answer.bending.at_load.peel)} ${stress}` }]));
   if (answer.at_load) rows.push({ is: "Where", value: peakPlace(answer.at_load.peak_shear, report).replace(/^at the /, "") });
   if (solid) rows.push({ is: "Largest shear, 3D model", value: `${shown(solid.largest_mean_shear)} ${stress}` });
   rows.push({ is: "Elastic limit", value: answer.temperature?.past ? "past it from the temperature change alone" : ways || (answer.elastic_limit_load !== null ? limitSaid(answer, report) : "needs its shear strength") });

@@ -901,7 +901,21 @@
        },
        "at_load": null,
        "first": null,
-       "load": null
+       "load": null,
+       "missing": [
+        "load_in",
+        "load_out"
+       ],
+       "free_length": {
+        "load_in": {
+         "stated": false,
+         "at_least": 114.33516992073044
+        },
+        "load_out": {
+         "stated": false,
+         "at_least": 114.33516992073044
+        }
+       }
       },
       "bent": {
        "elastic_limit_load": 223.1141504761802,

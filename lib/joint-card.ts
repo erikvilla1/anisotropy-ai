@@ -86,6 +86,7 @@ export function valueRows(joint: JointTable): ValueRow[] {
     const row = joint.adherends[side], who = cap(name[side]);
     add(`${who}: modulus`, row.modulus, unit.modulus); add(`${who}: in-plane shear modulus`, row.shear_modulus, unit.modulus);
     add(`${who}: strength in tension`, row.tension_strength, unit.stress); add(`${who}: strength in compression`, row.compression_strength, unit.stress);
+    add(`${who}: length outside the overlap`, row.free_length, unit.length);
     layup(`${who}: layup`, row.layup); add(`${who}: ply thickness`, row.ply_thickness, unit.length);
     for (const key of PLY_VALUES) add(`${who}: ply ${key}`, row[key], key === "nu12" ? "" : key.startsWith("E") || key.startsWith("G") ? unit.modulus : unit.stress);
     if (row.library) rows.push({ is: `${who}: ply`, value: "from the material library" });

@@ -110,7 +110,8 @@ PATH_WORDS = {
         "tension_strength": "the {side} adherend's strength along the load in tension (its tensile or ultimate strength, the stress it breaks at, or a yield "
                             "stress the sentence says it is not to pass), as a stress; never the adhesive's shear strength. A strength the sentence gives with no "
                             "direction is the one of the load's direction, tension where it names none",
-        "compression_strength": "the {side} adherend's strength along the load in compression, a positive stress"}.items()},
+        "compression_strength": "the {side} adherend's strength along the load in compression, a positive stress",
+        "free_length": "how far the {side} adherend runs on alone outside the overlap, to where it is held or gripped, only where the sentence gives it; never the overlap"}.items()},
     **{f"adherends.{side}.{key}": words.format(side=side.replace("_", "-")) for side in ("load_in", "load_out") for key, words in {
         "layup": "the {side} adherend's layup where the sentence gives its plies' angles, exactly as written ([0/45/-45/90]s); the whole adherend's where it is "
                  "thickest. Where the sentence gives every ply one angle, that angle alone (0), and never a count. With its ply_thickness and its ply's E1, E2, G12 and "

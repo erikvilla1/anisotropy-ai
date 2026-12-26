@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { CATEGORICAL } from "@/lib/studio-colors";
 import {
-  adherendName, bentReport, adhesiveName, breaksLeaveOut, breakLines, adhesiveRows, besideTable, forcesTable, JOINT_IS, JOINT_LEAVES_OUT, jointIs, jointLeavesOut, jointCheckSaid, jointHeadline,
+  adherendName, bentReport, runsOnLine, adhesiveName, breaksLeaveOut, breakLines, adhesiveRows, besideTable, forcesTable, JOINT_IS, JOINT_LEAVES_OUT, jointIs, jointLeavesOut, jointCheckSaid, jointHeadline,
   jointTotals, meshesTable, TEMPERATURE_IS, temperatureLines, temperatureTable, COMBINED_IS, THROUGH_BOUNDS, transverseLines,
   thicknessesSaid, thicknessLine, notAStrength, stateLoadSaid, stateOf, stepLoadsTable, strainSaid, yieldedSaid, loadStated, wholeSaid, type JointAnswer,
   type JointBasis, type JointCheck, type JointReport,
@@ -198,7 +198,7 @@ function Answer({ answer, stale, problem, checked, basis: workedWith }: { answer
           {said ? <p className="band-note" data-testid="joint-check-line">{said.heading}.</p>
             : checked && !(checked.current && !stale) ? <p className="band-note" data-testid="joint-check-stale">The joint has changed since its 3D model was solved. Ask for the check again to see it for this joint.</p> : null}
           {jointTotals(report) ? <p className="band-note" data-testid="joint-totals">{jointTotals(report)}.</p> : null}
-          {limits ? <p className="band-note" data-testid="joint-not-strength">{notAStrength(bentReport(report))}</p> : null}
+          {limits ? <p className="band-note" data-testid="joint-not-strength">{notAStrength(bentReport(report))}{runsOnLine(report) ? ` ${runsOnLine(report)}` : ""}</p> : null}
           {slots ? <DetailsToggle open={slots.details} onToggle={slots.setDetails} /> : null}
         </section>
       </Slot>

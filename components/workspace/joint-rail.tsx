@@ -245,6 +245,7 @@ function MoreOfAdherend({ side }: { side: Side }) {
       {/* one strength along the load, where the adherend is not held against its plies' */}
       {hasPlies(joint, side) ? null : <OptionalSet title="Strengths" unit={units.stress} values={[of("tension_strength"), of("compression_strength")]} testId={`joint-${name}-strengths`}>
         <Grid fields={[{ path: `${at}.tension_strength`, label: "Strength in tension", unit: "stress", optional: true }, { path: `${at}.compression_strength`, label: "Strength in compression", unit: "stress", optional: true, hint: "With them, the load the joint is expected to fail at is worked out, and what breaks first." }]} /></OptionalSet>}
+      <OptionalSet title="Outside the overlap" unit={units.length} values={[of("free_length")]} testId={`joint-${name}-free`}><Grid fields={[{ path: `${at}.free_length`, label: "Length outside the overlap", unit: "length", optional: true, hint: "How far it runs on alone to where it is held. A pulled single lap bends with it." }]} /></OptionalSet>
     </>
   );
 }

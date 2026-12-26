@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { jointAnswer } from "../lib/joint-chat";
-import { adhesiveRows, jointHeadline, jointIs, jointLeavesOut, jointTotals, notChecked, bentReport, type JointReport } from "../lib/joint";
+import { adhesiveRows, jointHeadline, jointIs, jointLeavesOut, jointTotals, notChecked, bentReport, runsOnLine, adhesiveLine, type JointReport } from "../lib/joint";
 import { shapeRows } from "../lib/joint-shape";
 
 /** A pulled single lap of two 3 mm plates, whose bending is worked (ADR-0184 amendment 47): held flat it fails at 875 N/mm, bent a plate breaks at 299. */
@@ -19,7 +19,7 @@ test("a load it carries says what is left unchecked, with the peel's own value, 
   const said = jointAnswer("limit", HOLDS, "Does it hold 200 N/mm?");
   assert.equal(said.heading, "Nothing that is checked fails at 200 N/mm");
   assert.match(said.lines[0], /^Not checked: peel, which is 44\.75 MPa at 200 N\/mm; and the face of a part that is pushed as it bends/);
-  assert.match(said.lines.at(-1)!, /^A single lap bends as it is pulled.*Held flat it would be: elastic limit 353\.2 N\/mm, adhesive fails at 875 N\/mm\.$/);
+  assert.match(said.lines.at(-1)!, /^A single lap bends as it is pulled.*Held flat it would be: elastic limit 353\.2 N\/mm, adhesive fails at 875 N\/mm\. These loads hold where/);
   const both = jointAnswer("breaks", BOND, "What load does it fail at?");
   assert.equal(both.lines.filter((line) => /Held flat it would be/.test(line)).length, 1);
   assert.match(both.lines.join(" "), /353\.2/);
@@ -30,14 +30,14 @@ test("the elastic limit and yielding are the bent lap's", () => {
   assert.match(jointAnswer("limit", BOND, "Is it still elastic at 300 N/mm?").heading, /^No/);
   assert.equal(jointAnswer("yielded", LAP, "Does it yield at 320 N/mm?").heading, "Yes, it yields at 320 N/mm, as the overlap bends");
   const rows = adhesiveRows(LAP.adhesives[0], LAP);
-  assert.deepEqual(rows.filter((r) => /Elastic|bends|peel/.test(r.is)).map((r) => r.value), ["35 MPa", "66.75 MPa", "215.3 N/mm"]);
+  assert.deepEqual(rows.filter((r) => /Elastic|bends|peel/.test(r.is)).map((r) => r.value), ["35 MPa", "66.63 MPa", "215.3 N/mm"]);
 });
 
 test("a peel strength decides where it is the least, and its modulus is said to be taken where none is stated", () => {
   const said = jointAnswer("breaks", PEELS, "What load does it fail at?");
   assert.equal(said.heading, "175.6 N/mm, where the adhesive peels first");
   assert.match(said.lines.join(" "), /The peel at the overlap's end reaches its strength, 40 MPa, at 175\.6 N\/mm, worked with three times its shear modulus/);
-  assert.equal(jointAnswer("outside", LAP, "What is the peel stress?").heading, "66.75 MPa, the largest peel");
+  assert.equal(jointAnswer("outside", LAP, "What is the peel stress?").heading, "66.63 MPa, the largest peel");
   assert.equal(jointAnswer("outside", HOLDS, "What is the bending moment?").heading, "216.8 N·mm per mm of width, the largest");
   assert.equal(jointAnswer("yielded", LAP, "Is the adhesive still elastic at 320 N/mm?").heading, "No, it yields at 320 N/mm, as the overlap bends");
 });
@@ -107,4 +107,29 @@ test("the load at a strain asked for never leads above the load the bent lap fai
   assert.match(said.lines[1], /^Held flat it would take 860 N\/mm/);
   a.design.load = 250;
   assert.match(jointAnswer("design", asked, "What load brings the adhesive to half its plastic strain?").heading, /^Held flat, 250 N\/mm/);
+});
+
+test("the loads with the bending in them say how far the parts have to run on, and what length was stated", () => {
+  const line = runsOnLine(LAP)!;
+  assert.match(line, /^These loads hold where the parts run on, outside the overlap, at least [\d.]+ mm for the upper plate and [\d.]+ mm for the lower plate\. State a shorter length/);
+  for (const [asks, ask] of [["breaks", "What load does it fail at?"], ["limit", "Does it hold 200 N/mm?"], ["outside", "What is the peel stress?"]] as const) assert.equal(jointAnswer(asks, LAP, ask).lines.join(" ").split(line).length, 2, ask);
+  assert.ok(jointIs(LAP).endsWith(line));
+  assert.equal(runsOnLine(read("lap-unlike-free")), "Worked with the length stated outside the overlap: 80 mm for the upper plate and 80 mm for the lower plate.");
+});
+
+test("a plate much stiffer than the other asks how far each runs on, and its bending is not called worked", () => {
+  const unlike = read("lap-unlike"), said = jointAnswer("limit", unlike, "Does it hold 100 N/mm?");
+  assert.match(said.lines.join(" "), /Not checked: bending of the overlap.*state both lengths and the bending is worked/);
+  assert.match(jointIs(unlike), /state both lengths/);
+  assert.equal(runsOnLine(unlike), null);
+});
+
+test("an adhesive too soft for its peel says so, and never prints a peel it has not", () => {
+  const soft = read("lap-bends-soft");
+  assert.equal(soft.adhesives[0].bending!.at_load!.peel, null);
+  assert.equal(jointAnswer("outside", soft, "What is the peel stress?").heading, "The peel is not worked for an adhesive this soft");
+  assert.match(notChecked(bentReport(soft)), /peel, as the adhesive is too soft for it to be worked by hand/);
+  assert.ok(!adhesiveRows(soft.adhesives[0], soft).some((r) => r.is === "Largest peel"));
+  for (const text of [adhesiveLine(soft.adhesives[0], soft), ...(["limit", "failure", "breaks", "peak", "outside", undefined] as const).flatMap((asks) => { const s = jointAnswer(asks, soft, "Does it hold 100 N/mm, with its peel?"); return [s.heading, ...s.lines]; })])
+    assert.doesNotMatch(text, /null|NaN|undefined|no peel strength is stated/, text);
 });

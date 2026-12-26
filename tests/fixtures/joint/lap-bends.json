@@ -1933,7 +1933,8 @@
         "percent": -6.664927940000598,
         "above": -21.327769408001913
        },
-       "other_sign_unchecked": true
+       "other_sign_unchecked": true,
+       "past_limit": false
       },
       "load_out": {
        "checked": true,
@@ -1946,14 +1947,15 @@
         "percent": -6.66492756956597,
         "above": -21.327768222611105
        },
-       "other_sign_unchecked": true
+       "other_sign_unchecked": true,
+       "past_limit": false
       }
      },
      "at_load": {
       "load": 320.0,
       "peak_shear": 35.0,
       "peak_strain": 0.06695899141624669,
-      "peel": 66.74602476686383,
+      "peel": 66.62586480990433,
       "load_in": {
        "factor": 0.6196744036940017,
        "moment": 317.2732946913289,
@@ -1967,12 +1969,23 @@
      },
      "first": "load_in",
      "load": 298.6722305919981,
+     "missing": [],
      "total": null,
      "reserve": {
       "factor": 0.933350720599994,
       "margin": -0.06664927940000598,
       "percent": -6.664927940000598,
       "above": -21.327769408001913
+     },
+     "free_length": {
+      "load_in": {
+       "stated": false,
+       "at_least": 54.09129440919876
+      },
+      "load_out": {
+       "stated": false,
+       "at_least": 54.09129440919876
+      }
      }
     },
     "bent": {
@@ -2024,6 +2037,7 @@
          "above": -21.327769408001913
         },
         "other_sign_unchecked": true,
+        "past_limit": false,
         "whole": 900.0,
         "bond_holds": {
          "limit": 0.23924523207873452,
@@ -2042,6 +2056,7 @@
          "above": -21.327768222611105
         },
         "other_sign_unchecked": true,
+        "past_limit": false,
         "whole": 900.0,
         "bond_holds": {
          "limit": 0.23924523207873452,

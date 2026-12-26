@@ -1882,7 +1882,7 @@
       "load": 320.0,
       "peak_shear": 35.0,
       "peak_strain": 0.06695899141624669,
-      "peel": 66.74602476686383,
+      "peel": 66.62586480990433,
       "load_in": {
        "factor": 0.6196744036940017,
        "moment": 317.2732946913289,
@@ -1896,12 +1896,26 @@
      },
      "first": "adhesive",
      "load": 875.0,
+     "missing": [
+      "load_in",
+      "load_out"
+     ],
      "total": null,
      "reserve": {
       "factor": 2.734375,
       "margin": 1.734375,
       "percent": 173.4375,
       "above": 555.0
+     },
+     "free_length": {
+      "load_in": {
+       "stated": false,
+       "at_least": 54.09129868407313
+      },
+      "load_out": {
+       "stated": false,
+       "at_least": 54.09129868407313
+      }
      }
     },
     "bent": {
