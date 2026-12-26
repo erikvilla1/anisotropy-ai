@@ -23,7 +23,7 @@ export class Conversations {
     const row = this.rows.get(id);
     if (row && row.owner !== owner) return [404, { detail: "No conversation of yours" }];
     if (method === "PUT") {
-      if (["joint", "repair", "bolted"].includes(String(body!.kind)) && !(body!.content as { values?: unknown }).values) return [422, { detail: "holds its `values` as an object" }];
+      if (["joint", "repair", "bolted", "scarf"].includes(String(body!.kind)) && !(body!.content as { values?: unknown }).values) return [422, { detail: "holds its `values` as an object" }];
       if (row && row.revision !== body!.base && row.writer !== body!.writer) return [409, { detail: "This conversation was changed since" }];
       const at = new Date(this.clock += 1000).toISOString();
       const next = { id, owner, kind: String(body!.kind), name: String(body!.name), revision: (row?.revision ?? 0) + 1, writer: String(body!.writer), content: body!.content, created_at: row?.created_at ?? at, updated_at: at };

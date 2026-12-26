@@ -41,6 +41,7 @@ export const FAILED_WORDS: Record<string, string> = {
   "the drawn part": "The drawn part could not be read",
   "reading the plan": "The plan could not be read",
   "working the joint": "The joint could not be worked",
+  "working the scarf": "The scarf could not be worked",
   "approving the plan": "The plan could not be approved",
   "reporting the plan's step": "The step could not be noted in the plan",
   "the project": "This project could not be opened",

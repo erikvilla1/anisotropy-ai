@@ -1,0 +1,193 @@
+import { test } from "node:test";
+import { readFileSync } from "node:fs";
+import assert from "node:assert/strict";
+import { asksOf, asksWhy, keptScarf, lengthsTable, loadBars, scarfAnswers, scarfCompareView, scarfGraph, scarfNext, scarfSaid, scarfTitle, scarfValues, SCARF_EXAMPLES, SCARF_START, HOT_WET, LEAST, UPPER, type ScarfAsks, type ScarfReport } from "../lib/scarf";
+import { readJoint, readRepair, readScarf, routeStart } from "../lib/work-intent";
+import { routeWorkspace } from "../lib/draft";
+import { routeCadAsk } from "../lib/cad-chat";
+import { bannedIn } from "../lib/studio-copy";
+import { readPlanOutput, readScarfApproval } from "../lib/studio-api";
+
+// ADR-0243 amendment 3: a flush scarf's answer in words, bars and rows, from the engine's own reports (api/tests/test_scarf_planner.py writes them)
+const fixture = (name: string) => JSON.parse(readFileSync(new URL(`./fixtures/planner/scarf-${name}.json`, import.meta.url), "utf-8"));
+const approved = (name: string) => readScarfApproval(fixture(name).approved);
+const SLOPE = approved("slope"), LENGTH = approved("length"), PLATES = approved("plates"), COMPARE = approved("compare"), MISSING = approved("missing");
+const ALL: ScarfAsks[] = ["strength", "length", "bond", "plies", "outside", "whole"];
+const change = (report: ScarfReport, over: (r: ScarfReport) => void): ScarfReport => { const r = structuredClone(report); over(r); return r; };
+const said = (s: { lead: string; second: string | null; rest: string[] }) => [s.lead, s.second ?? "", ...s.rest].join("\n");
+
+test("a plan and its answer are read as the API writes them: a value missing or a comparison alone holds no report", () => {
+  assert.equal(readPlanOutput(fixture("slope").proposed).kind, "scarf");
+  assert.equal(MISSING.report, null);
+  assert.match(MISSING.question!, /\?$/);
+  assert.equal(COMPARE.report, null);
+  assert.equal(Object.keys(COMPARE.compared).length, 1);
+  assert.throws(() => readScarfApproval({ ...fixture("slope").approved, report: {} }));
+  assert.throws(() => readScarfApproval({ ...fixture("slope").approved, scarf: null }));
+});
+
+test("the load leads as a calculation with what gives out first, and says what was checked, what was not and that a test broke lower", () => {
+  const s = scarfSaid("strength", SLOPE.report!, SLOPE.scarf);
+  assert.equal(s.lead, "By hand calculation it carries 781.9 N/mm in tension before a 90° ply cracks between its fibres in the skin and the patch");
+  assert.match(s.second!, /^That is 88\.9 % of what the skin carries undamaged/);
+  assert.ok(s.rest.includes("Checked: the bond in shear, every ply of the skin and every ply of the patch."));
+  const not = s.rest.find((l) => l.startsWith("Not checked: "))!;
+  for (const words of ["plies coming apart", "the plies' own shear through the thickness, which can move the bond's load a few percent either way", "moisture and heat", "cover plies"]) assert.ok(not.includes(words), words);
+  assert.deepEqual(s.rest.slice(0, 2), [UPPER, HOT_WET]); // right under the load, before anything else
+  for (const words of ["upper estimate", "not a proven strength", "both published scarf repair tests", "hot and wet", "plies coming apart"]) assert.ok(UPPER.includes(words), words);
+  // one modulus a side: nothing is said of plies
+  const plates = scarfSaid("strength", PLATES.report!, PLATES.scarf);
+  assert.match(plates.lead, /^By hand calculation it carries 7,?920 lb\/in in tension before the aluminium reaches its strength$/);
+  assert.doesNotMatch(plates.rest.filter((l) => l !== UPPER && l !== HOT_WET).join(" "), /plies coming apart|every ply/);
+});
+
+test("every load and length carries the caution, whatever was asked", () => {
+  for (const a of [SLOPE, LENGTH, PLATES]) for (const asks of ALL) {
+    const length = a === LENGTH && ["length", "strength", "whole"].includes(asks); // a load read too high is a length read too short
+    assert.deepEqual(scarfSaid(asks, a.report!, a.scarf).rest.slice(0, 2), [length ? LEAST : UPPER, HOT_WET], asks);
+  }
+  assert.deepEqual(scarfCompareView(COMPARE.compared["2"], COMPARE.scarf)!.rest.slice(0, 2), [UPPER, HOT_WET]);
+});
+
+test("a load stated is held or not held, and never said to hold where a strength is not stated", () => {
+  const at = (load: number, holds: boolean | null) => change(SLOPE.report!, (r) => { r.load = load; r.strength!.holds = holds; r.strength!.reserve = r.strength!.load / load; });
+  assert.match(scarfSaid("strength", at(300, true), SLOPE.scarf).lead, /^By hand calculation it holds your 300 N\/mm: it carries 781\.9 N\/mm before/);
+  assert.match(scarfSaid("strength", at(900, false), SLOPE.scarf).lead, /^It does not carry your 900 N\/mm: at 781\.9 N\/mm a 90° ply cracks/);
+  const open = scarfSaid("strength", at(300, null), SLOPE.scarf).lead;
+  assert.match(open, /not every strength is stated$/);
+  assert.doesNotMatch(open, /holds/);
+});
+
+test("the length a load needs leads, as the shortest on paper, with the bond's own beside it and why they differ", () => {
+  const s = scarfSaid("length", LENGTH.report!, LENGTH.scarf);
+  assert.equal(s.lead, "By hand calculation 380 N/mm needs a scarf at least 11.18 mm long, 5.37 to 1");
+  assert.equal(s.second, "The bond decides it.");
+  assert.ok(s.rest.includes("This is the shortest that works on paper, with nothing in hand, so a real repair needs a margin."));
+  assert.ok(s.rest.some((l) => /^To keep the bond elastic it takes 12\.81 mm \(6\.16 to 1\)\.$/.test(l)));
+  assert.equal(scarfSaid("strength", LENGTH.report!, LENGTH.scarf).lead, s.lead, "a length that was searched for is the answer to its strength too");
+  const plies = change(LENGTH.report!, (r) => { r.lengths.whole = { length: 141, slope: 68, angle: 0.84, any: false }; });
+  assert.equal(scarfSaid("length", plies, LENGTH.scarf).second, "The bond alone needs only 11.18 mm (5.37 to 1). The longer scarf also keeps the laminate and the patch under their strength.");
+  const never = change(LENGTH.report!, (r) => { r.lengths.whole = null; r.load = 900; });
+  assert.match(scarfSaid("length", never, LENGTH.scarf).lead, /^No scarf length carries 900 N\/mm: the laminate itself gives out at 879\.4 N\/mm$/);
+  assert.equal(scarfSaid("length", SLOPE.report!, SLOPE.scarf).lead, "The length depends on the load");
+});
+
+test("the bond's peak is said with its place and its load; yielded from end to end, no peak is made up", () => {
+  assert.equal(scarfSaid("bond", PLATES.report!, PLATES.scarf).lead, "The bond's shear stress peaks at 4.5 ksi, at the patch's thin edge");
+  assert.equal(scarfSaid("bond", PLATES.report!, PLATES.scarf).rest[2], "The repair gives out before that: at 7,920 lb/in the aluminium reaches its strength.");
+  const s = scarfSaid("bond", SLOPE.report!, SLOPE.scarf);
+  assert.equal(s.lead, "The bond is at its strength, 34 MPa, along the whole scarf");
+  assert.match(s.second!, /the most the bond takes\.$/);
+  assert.equal(scarfGraph("bond", SLOPE.report!), "bond");
+  assert.equal(scarfGraph("strength", SLOPE.report!), "loads");
+  assert.equal(scarfGraph("outside", SLOPE.report!), null);
+});
+
+test("plies are named with their count from the bottom, and the bars run from the lowest load, the first to give out marked", () => {
+  const s = scarfSaid("plies", SLOPE.report!, SLOPE.scarf);
+  assert.match(s.lead, /^A 90° ply cracks between its fibres in the skin first, at 781\.9 N\/mm$/);
+  assert.match(s.second!, /^It is ply 4, counted from the bottom, 35\.8 mm from the patch's thin edge\.$/);
+  assert.equal(scarfSaid("plies", LENGTH.report!, LENGTH.scarf).lead, "The bond fails before any ply does");
+  const bars = loadBars(SLOPE.report!, SLOPE.scarf);
+  assert.deepEqual(bars.map((b) => b.load), [...bars.map((b) => b.load)].sort((a, b) => a - b));
+  assert.deepEqual(bars.filter((b) => b.strong).map((b) => b.words), ["The skin: first ply", "The patch: first ply"]);
+  assert.equal(bars.length, 6);
+});
+
+test("several slopes are set side by side with the one that carries the most", () => {
+  const view = scarfCompareView(COMPARE.compared["2"], COMPARE.scarf)!;
+  assert.equal(view.lead, "By hand calculation 40 to 1 carries the most in tension: 802 N/mm");
+  assert.equal(view.second, "The least is 707.2 N/mm, at 10 to 1.");
+  assert.equal(view.table.rows.length, 3);
+  for (const r of view.table.rows) assert.equal(r.cells.length, view.table.head.length);
+  assert.equal(view.table.rows[0].cells.at(-1), "The bond fails in shear");
+  assert.equal(view.graph!.series[0].points.length, 3);
+  assert.equal(scarfCompareView({ path: "scarf.slope", refused: "no" }, COMPARE.scarf), null);
+});
+
+test("a comparison in compression says so, and a push is written by its size and its way, not as a number below zero", () => {
+  const compared = structuredClone(COMPARE.compared["2"]);
+  for (const r of compared.rows!) r.direction = "compression";
+  const pushed = scarfCompareView(compared, COMPARE.scarf)!;
+  assert.match(pushed.lead, /carries the most in compression/);
+  assert.match(pushed.method!, /static load in compression/);
+  const loads = { ...compared, path: "applied.load", unit: "N/mm", rows: compared.rows!.slice(0, 2).map((r, k) => ({ ...r, value: k ? -500 : 500, direction: k ? "compression" as const : "tension" as const })) };
+  const both = scarfCompareView(loads, COMPARE.scarf)!;
+  assert.match(both.lead, /500 N\/mm in compression carries the most/);
+  assert.doesNotMatch(JSON.stringify([both.lead, both.second, both.table]), /[-−]500/);
+  const values = scarfValues({ ...SLOPE.scarf, applied: { load: -500, direction: "compression" } }, SLOPE.report);
+  assert.ok(values.some((v) => v.is === "Load" && v.value === "500 N/mm") && values.some((v) => v.is === "Direction" && v.value === "compression"));
+});
+
+test("a comparison says what each value leaves out, once where it is so at every value", () => {
+  const compared = structuredClone(COMPARE.compared["2"]), rest = () => scarfCompareView(compared, COMPARE.scarf)!.rest.join("\n");
+  assert.match(rest(), /^Not checked: plies coming apart; the plies' own shear through the thickness, which can move the bond's load a few percent either way; moisture and heat, beyond the values you state; cover plies\.$/m);
+  compared.rows![0].assumptions!.push("The patch is 3 mm thick in a cut 2 mm deep, so it is not flush.");
+  compared.rows![2].not_checked!.push("the patch's own strength, which is not stated");
+  assert.match(rest(), /The patch is not flush with the surface at 10 to 1\./);
+  assert.match(rest(), /Not checked: .*the patch's own strength, which is not stated \(at 40 to 1\)/);
+  assert.doesNotMatch(scarfCompareView(COMPARE.compared["2"], COMPARE.scarf, SLOPE.report)!.rest.join("\n"), /Not checked/);
+});
+
+test("a patch that is what was removed but for a few values is said so, and stays a repair", () => {
+  const table = { ...SLOPE.scarf, patch: { as_laminate: true, F2t: 40 } }, values = scarfValues(table, SLOPE.report);
+  assert.ok(values.some((v) => v.is === "The patch otherwise" && v.value === "what was removed, put back"));
+  assert.ok(values.some((v) => /patch: strength across the fibres, tension/i.test(v.is) && v.value === "40 MPa"));
+  assert.ok(!values.some((v) => /as_laminate|both|true/.test(`${v.is} ${v.value}`)));
+  assert.match(scarfTitle({ ...table, patch: { as_laminate: true, layup: "[0]8" } }, SLOPE.report), /^Scarf repair/);
+});
+
+test("a longer scarf is not said to carry the load where it carries less", () => {
+  const whole = LENGTH.report!.lengths.whole!;
+  const longer = change(LENGTH.report!, (r) => { r.shape.found = false; r.shape.length = whole.length * 2; r.strength!.holds = false; r.strength!.load = 300; r.assumptions.push("A longer scarf is not always a stronger one here: work it again."); r.lengths.adherend = { ...whole, any: false }; });
+  const words = said(scarfSaid("length", longer, LENGTH.scarf));
+  assert.match(words, /which is longer, but it carries less: 300 N\/mm\./);
+  assert.match(words, /can even lower the load: work any other length again/);
+  const unstated = change(SLOPE.report!, (r) => { r.strength = null; r.not_checked.unshift("the load the repair carries: the adhesive's shear strength is not stated", "the laminate's strength, though it is stated: that load is needed for it"); });
+  assert.match(said(scarfSaid("strength", unstated, SLOPE.scarf)), /the skin's strength, which needs that load/);
+});
+
+test("values carry the units they were read in, and the lengths a row each", () => {
+  const values = new Map(scarfValues(PLATES.scarf, PLATES.report).map((r) => [r.is, r.value]));
+  assert.equal(values.get("The aluminium: modulus"), "10.3 Msi");
+  assert.equal(values.get("Adhesive: shear modulus"), "90 ksi");
+  assert.equal(values.get("Cure temperature"), "250 °F");
+  assert.equal(new Map(scarfValues(SLOPE.scarf, SLOPE.report).map((r) => [r.is, r.value])).get("The patch"), "what was removed, put back");
+  const table = lengthsTable(LENGTH.report!, LENGTH.scarf)!;
+  assert.ok(table.rows.every((r) => r.cells.length === table.head.length));
+  assert.equal(table.rows.filter((r) => r.own).length, 1);
+});
+
+test("what is said twice is said once, what comes next is not what was asked, and nothing banned is said", () => {
+  const twice = scarfAnswers(["strength", "whole", "bond"], SLOPE.report!, SLOPE.scarf);
+  assert.equal(twice.length, 2);
+  assert.equal(twice.flatMap((s) => s.rest).filter((l) => l === UPPER).length, 1);
+  for (const asks of ALL) assert.ok(!scarfNext(SLOPE.report!, [asks]).some((q) => q.asks === asks));
+  assert.deepEqual(asksOf("nonsense"), "whole");
+  assert.deepEqual(keptScarf({ scarf: [] }), {});
+  assert.equal(scarfTitle(SLOPE.scarf, SLOPE.report), "Scarf repair, 25 to 1");
+  assert.equal(scarfTitle(PLATES.scarf, PLATES.report), "Scarf, 20 to 1");
+  const every = [SLOPE, LENGTH, PLATES].flatMap((a) => ALL.map((asks) => said(scarfSaid(asks, a.report!, a.scarf))));
+  assert.deepEqual(bannedIn([...every, ...SCARF_START, ...SCARF_EXAMPLES.map((x) => x.say)].join("\n")), []);
+  for (const text of every) assert.doesNotMatch(text, /undefined|null|NaN|proven safe/);
+});
+
+test("a flush scarf goes to its own page from every start; steps, bolts and outside patches keep theirs", () => {
+  for (const text of ["set up a scarf repair", "scraf repair", "a scarf joint", "A 3 mm carbon skin with a 40 mm hole gets a flush scarf repair, 20:1, adhesive 0.15 mm. What load does it take?",
+    "Flush repair in a 16-ply skin, [45/0/-45/90]2s, tapered half an inch per ply.", "Design a flush scarf repair for a 3 mm carbon skin with a 40 mm hole, adhesive shear strength 35 MPa and 0.15 mm thick.",
+    "Two 0.12 in adherends in a 1:20 scarf joint, adhesive 0.008 in with 90 ksi shear modulus: where does the bond's stress peak?", ...SCARF_EXAMPLES.map((x) => x.say)]) {
+    assert.ok(readScarf(text), text);
+    assert.equal(readRepair(text), null, text);
+    assert.equal(readJoint(text), null, text);
+    assert.deepEqual(routeStart(text), { route: "set-up", kind: "scarf" }, text);
+    assert.deepEqual(routeWorkspace(text, { modelReads: true, plates: true }), { route: "workspace-open", target: "fea" }, text);
+  }
+  for (const text of ["what is a scarf repair?", "what is a scarf joint"]) { assert.equal(readScarf(text), "about", text); assert.equal(routeStart(text).route, "general", text); }
+  for (const text of ["a scarf modelled as six steps of 10 mm", "a stepped patch repair of a skin", "an external patch with scarfed edges", "a flush patch repair, 4 plies deep", "a bolted scarf joint, four rows of bolts", "a wing with a 1:20 taper", "a tapered wing spar repair"]) assert.equal(readScarf(text), null, text);
+  assert.deepEqual(routeCadAsk("a scarf repair of a carbon skin", null, { blank: true, pending: false, plates: true }), { route: "cad-section", target: "scarf" });
+});
+
+test("a question of why or of a word goes to our pages; one about this scarf is worked", () => {
+  for (const text of ["Why does a longer scarf carry more?", "what is a scarf ratio?", "explain the feather edge"]) assert.ok(asksWhy(text), text);
+  for (const text of ["What does this calculation leave out for a real repair?", "Which ply goes first, and is it in the skin or the patch?", "why not 30 to 1?"]) assert.ok(!asksWhy(text), text);
+});

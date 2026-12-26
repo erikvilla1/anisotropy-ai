@@ -86,7 +86,7 @@ NOT_A_FEATURE = {
 KIND_TITLES = {"flush": "Flush, in a stepped cut", "external": "Bonded on top, over a hole"}  # lib/repair.ts, REPAIR_KINDS
 # What the description cannot state yet (engine/src/anisotropy_engine/repair/description.py), so a reader can say so in one line.
 CANNOT = [
-    "a scarf, a taper with no ledges",
+    "a scarf, a taper with no ledges: the scarf repair page works what one carries and how long it has to be",
     "a flush repair that is neither round nor a strip cut straight across the panel, or a flush patch whose plies are thicker or "
     "thinner than the laminate's",
     "a round repair wider than its panel",

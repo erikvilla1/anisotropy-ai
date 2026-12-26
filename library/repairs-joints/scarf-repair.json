@@ -86,5 +86,5 @@
    "when": "a quick repair is wanted and the surface need not stay flush"
   }
  ],
- "check": "The shear along the taper (even, or gathering at one end), the patch's ply angles against the plies removed, and the elastic limit load."
+ "check": "The shear along the taper (even, or gathering at one end), the patch's ply angles against the plies removed, and the elastic limit load. The scarf repair page works the load and the length needed by hand; plies coming apart, moisture and cover plies are not in it."
 }

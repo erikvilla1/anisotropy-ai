@@ -16,6 +16,7 @@ from anisotropy_api import scarf_planner as sp
 from anisotropy_api.main import RUN_ID_HEADER, SCARF_PLANS
 from anisotropy_api.planner import decimal_points
 from anisotropy_api.records import STALE_SCARF
+from anisotropy_api.scarf_said import COLDER_OR_WARMER, change_sign, pushed
 from anisotropy_engine.scarf import Scarf, scarf_report
 from anisotropy_engine.scarf_description import scarf_path
 
@@ -155,6 +156,50 @@ def test_each_way_of_giving_the_length_takes_the_place_of_the_slope(words, entry
 def test_a_value_that_is_not_the_sentences_is_refused(words, entry, reason):
     checked = sp.check_scarf_plan(plan(step("describe", words, [entry], False)), words, the_slope()["table"])
     assert any(reason in why for why in checked.reasons), checked.reasons
+
+
+@pytest.mark.parametrize("words, sign", [
+    ("It was cured 60 °C above the service temperature.", -1), ("It was cured 60 °C hotter than it is used.", -1), ("The bond was made 60 °C warmer than service.", -1),
+    ("Bonded 60 °C below its service temperature.", 1), ("It is used 60 °C below the cure.", -1), ("The temperature falls by 60 °C.", -1), ("It is heated by 60 °C in service.", 1),
+    ("It is used 60 °C colder than it was cured.", -1), ("A hot cured film; in service the temperature drops 60 °C.", -1), ("The hot cured film sees a change of 60 °C down.", None),
+    ("Cured hot, it is used 60 °C lower.", -1), ("Cured, as usual, 60 °C hotter than service.", -1), ("After curing it cools by 60 °C.", -1), ("It cools 60 °C from the cure.", -1),
+    ("The part is 60 °C hotter in service than at cure.", 1), ("The cure temperature is 60 °C higher than the service temperature.", -1),
+    ("Does it hold when the temperature rises by 60 °C? The load stays below 200 N/mm.", 1), ("The temperature rises by 60 °C in service. The lower plate is the titanium.", 1),
+    ("The temperature change is -60 °C.", -1), ("ΔT = 60 °C", 1), ("Compare drops of 40, 60 and 80 °C.", -1), ("Cool it by 60 °C. It was heated before.", -1),
+    # not plain, so asked: no way told, heated to cure, a change from the room's temperature, two that differ
+    ("The temperature change is 60 °C.", None), ("It was heated by 60 °C to cure.", None), ("It was cured 60 °C above room temperature.", None), ("The cured joint is used 60 °C below room temperature.", None),
+    ("It rises by 60 °C and later falls by 60 °C.", None),
+    # the answer to the question asked back, and only a whole one
+    ("The temperature change is 60 °C. Colder.", -1), ("The temperature change is 60 °C.\nIt is warmer in use", 1), ("The temperature change is 60 °C. The lower plate is the titanium.", None),
+])
+def test_a_temperature_changes_sign_is_read_with_what_it_is_said_of_or_asked_about(words, sign):
+    assert change_sign(60, words) == sign
+    for value in (-60, 60):
+        checked = sp.check_scarf_plan(plan(step("describe", words, [said("temperature.change", str(value), "°C")], False)), words, the_slope()["table"])
+        assert any(why.startswith("step 1") for why in checked.reasons) is (sign is None or value * sign < 0), (value, checked.reasons)
+        assert (checked.asking == COLDER_OR_WARMER) is (sign is None)
+
+
+@pytest.mark.parametrize("words, is_push", [
+    ("Push it with 300 N/mm", True), ("It is loaded in compression, 300 N/mm", True), ("It carries 300 N/mm in compression", True), ("What load does it carry in compression?", True),
+    ("The compressive load is 300 N/mm", True), ("How much compression can it take?", True), ("It must hold a push of 300 N/mm", True), ("The clamp pushed with 5 bar in the cure", False),
+    ("What does it carry in tension and what in compression?", False), ("The film was compressed to 0.2 mm in the cure", False),
+    ("Its strengths are 2300 MPa in tension and 1400 MPa in compression", False), ("The plates were clamped in compression during the cure. What load does it carry?", False), ("It carries 300 N/mm", False)])
+def test_a_push_is_not_worked_as_a_pull(words, is_push):
+    assert pushed(words) is is_push
+    held = the_slope()["table"]
+    first = step("answer", words, question=words, asks="strength") if words.endswith("?") else step("describe", words, [said("scarf.slope", "30")], False)
+    reasons = sp.check_scarf_plan(plan(first), words + (" with a scarf of 30 to 1" if first["tool"] == "describe" else ""), held).reasons
+    assert any(sp.PUSHED in why for why in reasons) is is_push, reasons
+    if is_push:
+        assert change(words, said("applied.direction", "compression"))["report"]["direction"] == "compression"
+
+
+def test_a_load_with_no_unit_is_asked_about_and_not_taken_as_the_tables():
+    held = change("It carries 30 kN on 100 mm", said("applied.force", "30", "kN"), said("applied.width", "100", "mm"))["table"]
+    assert held["applied"]["load"] == pytest.approx(300)
+    checked = sp.check_scarf_plan(plan(step("describe", "Raise the load to 45", [said("applied.load", "45")], False)), "Raise the load to 45", held)
+    assert checked.asking.startswith("Which unit is the load of 45 in") and not checked.ok
 
 
 def test_a_part_of_an_inch_in_words_is_read_as_a_number():

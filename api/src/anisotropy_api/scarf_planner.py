@@ -24,10 +24,11 @@ from anisotropy_engine.units import UNIT_SYSTEMS
 
 from . import specialists, tool_list, typical_values
 from .joint_parts import asked_in
-from .joint_planner import _BRITTLE, _NO_LOAD, _cooling, _degree_unit, _name_only, _percent_left, _spelled, _written_word
+from .joint_planner import _BRITTLE, _NO_LOAD, _degree_unit, _name_only, _percent_left, _spelled, _written_word
 from .planner import (MAX_STEPS, VALUES_FIRST, Checked, Planned, _nullable, _question_reason, _quote_reason, answer_line, asked_unplanned, asks_a_value, asks_for,
                       decimal_points, left_out, only_set_out, plan_with, quotes_of, settling, shown_numbers)
 from .planner_kinds import REFUSALS, _count, _no_unit, _number, _opened, _schema, _step, _unit, name_written, repair_digest
+from .scarf_said import COLDER_OR_WARMER, change_sign, pushed
 from .worked_values import is_working, plain_value, worked_entry, workings_said
 
 SPECIALIST = specialists.load("scarf")
@@ -158,6 +159,26 @@ def _word(path: str, written: str, unit: str | None, kind: object, sentence: str
     return ({"path": path, "value": _name_only(written)[:80], "unit": None} if name_written(written, sentence) else None), None
 
 
+_WHICH_WAY = "the sentence does not say plainly whether it is colder or warmer in use than at the cure"
+PUSHED = "the sentence says the load pushes the repair: applied.direction is compression, stated in a description"
+
+
+def _turned(value: float, sentence: str) -> str | None:
+    """Why a temperature change is not the sentence's: its sign is the other one, or is not told."""
+    sign = change_sign(value, sentence) if value else 1
+    if sign is None:
+        return _WHICH_WAY
+    if value * sign < 0:
+        return f"in use it is {'colder' if sign < 0 else 'warmer'} than at the cure, so its change is {'negative' if sign < 0 else 'positive'}: {-value:g}, not {value:g}"
+    return None
+
+
+def _bare_load(entries: list[dict[str, Any]]) -> str | None:
+    """The question a load with no unit is asked back with: beside a load that stands it may be a force or a load per width, up to many times apart."""
+    bare = [entry["value"] for entry in entries if entry["path"] in ("applied.load", "applied.stress") and entry["unit"] is None and entry["value"]]
+    return f"Which unit is the load of {', '.join(f'{value:g}' for value in bare)} in, for example N/mm or kN on a width?" if bare else None
+
+
 def _entry(path: str, written: str, unit: str | None, sentence: str) -> tuple[dict[str, Any] | None, str | None]:
     """One value in the engine's form, the sentence's with its unit as written, or why it is not; neither where it is left out."""
     kind = scarf_kind(path)
@@ -171,8 +192,8 @@ def _entry(path: str, written: str, unit: str | None, sentence: str) -> tuple[di
             entry |= {"value": entry["value"] / 100, "unit": None}
         if entry and path == "scarf.slope" and entry["value"] < 1:
             reason = "scarf.slope is the scarf's length over its depth, so it is more than 1"
-        if entry and kind == "delta_T" and (turned := _cooling(entry["value"], sentence)):
-            reason = f"{path}: {turned}"
+        if entry and kind == "delta_T":
+            reason = "temperature.change is a change the sentence gives as one: the cure's and the service's temperatures are temperature.cure and temperature.service"
         return (None, reason) if reason else (entry, None)
     if path == "scarf.slope":
         slope, reason = _slope(written, unit, sentence)
@@ -206,7 +227,7 @@ def _entry(path: str, written: str, unit: str | None, sentence: str) -> tuple[di
         return {"path": path, "value": value, "unit": "deg"}, None
     if kind in ("alpha", "delta_T", "temperature"):
         named, reason = _degree_unit(value, unit, kind, sentence)
-        reason = reason or (_cooling(value, sentence) if kind == "delta_T" else None)
+        reason = reason or (_turned(value, sentence) if kind == "delta_T" else None)
         return (None, f"{path}: {reason}") if reason else ({"path": path, "value": value, "unit": named}, None)
     converted, reason = _unit(unit, sentence)
     converted = converted if reason else _spelled(converted, str(kind))
@@ -298,6 +319,11 @@ def _value_said(entry: dict[str, Any]) -> str:
     return str(value) if isinstance(value, str) else f"{value:g}{' to 1' if entry['path'] == 'scarf.slope' else f' {entry["unit"]}' if entry['unit'] else ''}"
 
 
+def _is_pushed(table: dict[str, Any]) -> bool:
+    held = table.get("applied") or {}
+    return held.get("direction") == "compression" or min(held.get("load") or 0, held.get("stress") or 0) < 0
+
+
 def check_scarf_plan(raw: dict[str, Any], sentence: str, table: dict[str, Any]) -> Checked:
     """A plan judged against the sentence and the scarf it was worked out on: only the tools on offer; every quote words of the sentence; one
     description at most, first, every value in it the sentence's; then the answers and the comparisons; at most `MAX_STEPS` steps. Then the
@@ -342,7 +368,11 @@ def check_scarf_plan(raw: dict[str, Any], sentence: str, table: dict[str, Any]) 
                 reasons = ["a comparison has two values or more, all under the one path that is varied"]
             if reason := _question_reason(args.get("question"), sentence):
                 reasons = [reason, *reasons]
+            if not reasons and all(entry["unit"] is None for entry in entries) and (asked := _bare_load(entries)):
+                reasons, out.asking = ["the sentence gives the loads compared no unit"], asked
             if reasons:
+                if any(_WHICH_WAY in reason for reason in reasons):
+                    out.asking = COLDER_OR_WARMER
                 if not left_out(quote):
                     refuse(*reasons)
                 continue
@@ -360,7 +390,13 @@ def check_scarf_plan(raw: dict[str, Any], sentence: str, table: dict[str, Any]) 
         written, typical, notes, reasons = _typical(args.get("stated"), sentence)
         entries, wrong = _stated(written, sentence) if written or not typical else ([], [])
         if reasons or wrong:
+            if any(_WHICH_WAY in reason for reason in wrong):
+                out.asking = COLDER_OR_WARMER
             refuse(*reasons, *wrong)
+            continue
+        if not whole and (asked := _bare_load(entries)):
+            refuse("the sentence gives the load no unit")
+            out.asking = asked
             continue
         if whole:
             entries = _same_back(entries)
@@ -374,6 +410,9 @@ def check_scarf_plan(raw: dict[str, Any], sentence: str, table: dict[str, Any]) 
             entries = [{"path": "units", "value": "mm-MPa", "unit": None}, *entries]  # nothing stated has a unit yet: a slope, a layup
         try:
             stands = describe_scarf(table or None, entries, whole)
+            if pushed(sentence) and not _is_pushed(stands):
+                refuse(PUSHED)
+                continue
             if not scarf_left(stands):
                 scarf_report(Scarf(stands))
         except MissingValues as exc:
@@ -394,6 +433,8 @@ def check_scarf_plan(raw: dict[str, Any], sentence: str, table: dict[str, Any]) 
         out.reasons.append(left)
     if len(kept) > MAX_STEPS:
         out.reasons.append(f"the plan has {len(kept)} steps; a plan has at most {MAX_STEPS}")
+    if table and kept and "describe" not in seen and pushed(sentence) and not _is_pushed(table):
+        out.reasons.append(PUSHED)
     if not table and kept and "describe" not in seen:
         out.reasons.append("no scarf is stated yet, so there is no result to answer from: describe the one the sentence states")
         out.asking = asks_for(scarf_left({}))

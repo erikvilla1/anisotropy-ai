@@ -17,8 +17,8 @@ test("the workspace has three sections, FEA, CAD and Laminate, in that order, an
   assert.deepEqual(WORKSPACES.map((w) => w.href), ["/workspace/fea", "/workspace/cad", "/workspace/laminate"]);
   assert.equal("planned" in workspace("cad"), false); // built: the part made from a template (ADR-0149)
   // the wing, the repair and the bonded joint on their own pages under FEA (ADR-0118 amendment 1, ADR-0135, ADR-0184)
-  assert.deepEqual(FEA_KINDS.map((k) => k.id), ["coupon", "wing", "repair", "joint", "bolted"]);
-  assert.deepEqual(FEA_KINDS.map((k) => k.href), [undefined, "/workspace/wing", "/workspace/repair", "/workspace/joint", "/workspace/bolted"]);
+  assert.deepEqual(FEA_KINDS.map((k) => k.id), ["coupon", "wing", "repair", "joint", "bolted", "scarf"]);
+  assert.deepEqual(FEA_KINDS.map((k) => k.href), [undefined, "/workspace/wing", "/workspace/repair", "/workspace/joint", "/workspace/bolted", "/workspace/scarf"]);
   assert.deepEqual(ASKED_KINDS, ["coupon", "wing"]); // a model is offered only the kinds whose page it has been taught
   assert.equal(COUPON_HREF, "/workspace/fea?for=coupon");
 });
@@ -140,12 +140,12 @@ test("words a coupon's own chat uses about its setup ask for no other section", 
 });
 
 test("a patch repair is asked for by its own words, first: a statement starts it, a question only names it (ADR-0135)", () => {
-  for (const text of ["step patch repair", "I need to analyse a bonded patch repair", "a bonded repair over an open hole", "set up a scarf repair", "repair",
-    "Patch repair", "scraf repair", "can you start a stepped patch?", "a stepped lap over the damage", "external patch on a 25 mm hole"]) {
+  for (const text of ["step patch repair", "I need to analyse a bonded patch repair", "a bonded repair over an open hole", "repair",
+    "Patch repair", "can you start a stepped patch?", "a stepped lap over the damage", "external patch on a 25 mm hole"]) {
     assert.equal(readRepair(text), "start", text);
     assert.deepEqual(routeStart(text), { route: "set-up", kind: "repair" }, text);
   }
-  for (const text of ["what is a scarf repair?", "how is a bonded repair analysed?", "why does a stepped patch peel at its edge"]) {
+  for (const text of ["how is a bonded repair analysed?", "why does a stepped patch peel at its edge"]) {
     assert.equal(readRepair(text), "about", text);
     assert.equal(routeStart(text).route, "general", text);
   }
@@ -165,14 +165,14 @@ test("a bonded joint is asked for by its own words, after a repair's: what is jo
     assert.equal(readJoint(text), "about", text);
     assert.equal(routeStart(text).route, "general", text);
   }
-  // a repair's words win: a stepped or scarf repair, a lap said with what it mends, a scarf joint (the joint's page has no scarf)
-  for (const text of ["stepped-lap repair of a skin", "a step-lap patch on a 25 mm hole", "a stepped lap over the damage", "bonded joint repair", "a scarf joint"]) {
+  // a repair's words win: a stepped repair, a lap said with what it mends
+  for (const text of ["stepped-lap repair of a skin", "a step-lap patch on a 25 mm hole", "a stepped lap over the damage", "bonded joint repair"]) {
     assert.equal(readJoint(text), null, text);
     assert.deepEqual(routeStart(text), { route: "set-up", kind: "repair" }, text);
   }
   // words that are not a joint's: a joint of a wing's or a mesh's, a coupon
   for (const text of ["the joint stiffness of the wing root", "an open-hole coupon", "a laminate of [0/90]s", ""]) assert.equal(readJoint(text), null, text);
-  assert.deepEqual(SAID_KINDS.map((k) => k.id), ["coupon", "wing", "repair", "joint", "bolted"], "every kind is offered as words, since each is read");
+  assert.deepEqual(SAID_KINDS.map((k) => k.id), ["coupon", "wing", "repair", "joint", "bolted", "scarf"], "every kind is offered as words, since each is read");
   for (const kind of SAID_KINDS) assert.equal(routeStart(`Set up a ${kind.title.toLowerCase()}`).route, "set-up", kind.title);
 });
 
@@ -231,7 +231,7 @@ test("a joint or a repair stated with its numbers is set up though it asks a que
     assert.equal(readJoint(text), "about", text);
     assert.deepEqual(routeStart(text), { route: "set-up", kind: "joint" }, text);
   }
-  assert.deepEqual(routeStart("What load can a scarf repair with a 40 mm patch and 0.15 mm of adhesive take?"), { route: "set-up", kind: "repair" });
+  assert.deepEqual(routeStart("What load can a scarf repair with a 40 mm patch and 0.15 mm of adhesive take?"), { route: "set-up", kind: "scarf" });
   // a question that states no problem is still only a question: one value, or none
   for (const text of ["what is a double lap joint?", "why does a bonded joint peel at its ends?", "is 0.2 mm a normal adhesive thickness for a bonded joint?"]) {
     assert.equal(routeStart(text).route, "general", text);
@@ -264,8 +264,7 @@ test("a patch bonded onto a part and asked to be designed from its rules opens t
   const onTop = ["Design a bonded repair for a carbon panel 2.4 mm thick, E = 60 GPa, with a hole 40 mm long. The patch is external and one-sided, wet layup glass at 0.25 mm a ply. The adhesive has G = 800 MPa and 35 MPa in shear, 0.2 mm thick. Each ply drop takes at least 8 mm. Give the number of plies and the load it carries.",
     "Size an external patch bonded over a 20 mm crack in a 2 mm aluminium skin. Adhesive shear modulus 900 MPa, shear strength 30 MPa. It must carry 150 N/mm."];
   for (const text of onTop) { assert.equal(readRepair(text), null, text); assert.deepEqual(routeStart(text), { route: "set-up", kind: "joint" }, text); }
-  const inPlace = ["Design a flush scarf repair for a 3 mm carbon skin with a 40 mm hole, adhesive shear strength 35 MPa and 0.15 mm thick.",
-    "Design a bonded patch repair for a 3 mm carbon skin with a 40 mm hole.",
+  const inPlace = ["Design a bonded patch repair for a 3 mm carbon skin with a 40 mm hole.",
     "An external patch 2 mm thick is bonded over a 40 mm hole in a 3 mm skin, adhesive shear strength 35 MPa. What load does the repair take?",
     "An external patch is bonded over a 40 mm hole in a 3 mm skin, adhesive shear strength 35 MPa. Does it reach the design load of 200 N/mm?"];
   for (const text of inPlace) assert.deepEqual(routeStart(text), { route: "set-up", kind: "repair" }, text);

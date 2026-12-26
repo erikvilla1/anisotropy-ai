@@ -1,0 +1,108 @@
+import { readFileSync } from "node:fs";
+import { test, expect, type Page, type Route } from "@playwright/test";
+import { bannedIn } from "../../lib/studio-copy";
+import { Conversations, ready } from "./conversations-api";
+import { pageErrors } from "./page-errors";
+
+/** The flush scarf's conversation (ADR-0243 amendment 3), with the API played from the plans and answers the server wrote for its own tests
+ * (api/tests/test_scarf_planner.py, tests/fixtures/planner/scarf-*.json). What the page sends is recorded. */
+type Fixture = { proposed: { id: string; ask: string }; approved: { scarf: Record<string, unknown> } };
+const fixture = (name: string): Fixture => JSON.parse(readFileSync(`tests/fixtures/planner/scarf-${name}.json`, "utf-8"));
+type Sent = { ask?: string; scarf?: unknown; about?: string };
+
+async function play(page: Page, names: string[], proposes = true, kept: Conversations | null = null): Promise<{ plans: Sent[]; questions: Sent[] }> {
+  const sent = { plans: [] as Sent[], questions: [] as Sent[] }, waiting = names.map(fixture);
+  let now: Fixture | undefined;
+  await page.route(/\/v1\/.*/, (route: Route) => {
+    const path = new URL(route.request().url()).pathname, post = route.request().method() === "POST";
+    const reply = (status: number, body: unknown) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
+    if (kept && path.startsWith("/v1/conversations")) { const [status, body] = kept.call("a", route.request().method(), path, route.request().method() === "PUT" ? route.request().postDataJSON() : null); return reply(status, body); }
+    if (path === "/v1/workspace/assistant") return reply(200, { proposes, provider: proposes ? "stub" : null, model: null });
+    if (path === "/v1/workspace/scarf-plans" && post) { sent.plans.push(route.request().postDataJSON() as Sent); now = waiting.shift(); return now ? reply(200, now.proposed) : reply(503, { detail: "No more in this scenario" }); }
+    if (/^\/v1\/workspace\/scarf-plans\/[^/]+\/approve$/.test(path)) return reply(200, now!.approved);
+    if (path === "/v1/workspace/questions") { sent.questions.push(route.request().postDataJSON() as Sent); return reply(200, { run_id: null, writer: "stub", model: "stub", prose: ["A shallower slope spreads the load over more bond."], sources: [], covered: true, withheld: false, reason: null, start: null }); }
+    return reply(404, { detail: "not in this scenario" });
+  });
+  return sent;
+}
+async function open(page: Page) { await page.goto("/workspace/scarf"); await ready(page); await expect(page.getByTestId("scarf-start")).toBeVisible(); }
+async function say(page: Page, text: string) { await page.getByLabel("Message the scarf repair assistant").fill(text); await page.keyboard.press("Enter"); }
+const cards = (page: Page) => page.getByTestId("scarf-card");
+
+test("a scarf stated in the opening chat goes to its page and is worked at once: its load, what is not checked, its drawing, the loads and its tables", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", pageErrors(errors));
+  const sent = await play(page, ["slope"]), { ask } = fixture("slope").proposed;
+  await page.goto("/workspace");
+  await page.getByLabel("What do you want to work on?").fill(ask);
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/\/workspace\/scarf/);
+  await expect(page.getByTestId("scarf-card-lead")).toHaveText(/^By hand calculation it carries [\d,.]+\sN\/mm in tension before a 90° ply cracks between its fibres/);
+  expect(sent.plans).toEqual([{ ask, scarf: {} }]);
+  await expect(cards(page)).toContainText("Treat the load as an upper estimate, not a proven strength: both published scarf repair tests compared, which were hot and wet, broke below");
+  await expect(cards(page)).toContainText("plies coming apart");
+  await expect(page.getByTestId("scarf-drawing")).toBeVisible();
+  await expect(page.getByTestId("scarf-first")).toHaveCount(1);
+  await expect(page.getByTestId("scarf-loads").locator("g[data-strong=true]")).toHaveCount(2);
+  for (const fold of ["scarf-lengths", "scarf-values", "scarf-assumptions"]) { await page.getByTestId(fold).locator("summary").click(); await expect(page.getByTestId(fold).locator("> div")).toBeVisible(); }
+  await expect(page.getByTestId("workspace-title")).toHaveText("Scarf repair, 25 to 1");
+  expect(bannedIn(await page.getByTestId("scarf-assistant").innerText())).toEqual([]);
+  expect(errors).toEqual([]);
+});
+
+test("the next question is answered from the same answer, and one of why from our pages, the scarf's own first", async ({ page }) => {
+  const sent = await play(page, ["plates"]);
+  await open(page);
+  await say(page, fixture("plates").proposed.ask);
+  await expect(page.getByTestId("scarf-card-lead")).toHaveText(/^The bond's shear stress peaks at 4\.5\sksi/);
+  await expect(page.getByTestId("scarf-bond")).toBeVisible();
+  await page.getByTestId("scarf-next").getByRole("button", { name: "What load does it carry?" }).click();
+  await expect(cards(page)).toHaveCount(2);
+  await expect(cards(page).last().getByTestId("scarf-card-lead")).toHaveText(/before the aluminium reaches its strength$/);
+  await say(page, "Why does a longer scarf carry more?");
+  await expect(page.getByText("A shallower slope spreads the load over more bond.")).toBeVisible();
+  expect(sent.questions[0].about).toBe("scarf");
+  expect(sent.plans).toHaveLength(1);
+});
+
+test("a value left out is asked for, the length a load needs is found, and slopes are compared", async ({ page }) => {
+  const sent = await play(page, ["missing", "length", "compare"]), { ask } = fixture("missing").proposed;
+  await open(page);
+  await say(page, ask);
+  await expect(page.getByTestId("scarf-asks").getByTestId("plan-question")).toContainText("the adhesive's thickness");
+  await expect(cards(page)).toHaveCount(0);
+  await say(page, "0.2 mm, and it must carry 380 N/mm");
+  await expect(page.getByTestId("scarf-card-lead")).toHaveText(/needs a scarf at least 11\.18\smm long, 5\.37 to 1$/);
+  await expect(cards(page)).toContainText("Treat this length as the least it needs, not a proven one");
+  expect(sent.plans[1].ask).toContain(ask);
+  expect(sent.plans[1].scarf).toEqual({});
+  await say(page, fixture("compare").proposed.ask);
+  await expect(page.getByTestId("scarf-compare")).toContainText("40 to 1 carries the most");
+  await expect(cards(page).first()).toHaveAttribute("data-state", "old");
+});
+
+test("the conversation is there again after a reload, and in the list of earlier ones", async ({ page }) => {
+  const server = new Conversations();
+  await play(page, ["slope"], true, server);
+  await open(page);
+  await say(page, fixture("slope").proposed.ask);
+  await expect(cards(page)).toHaveCount(1);
+  await expect.poll(() => [...server.rows.values()].map((r) => [r.kind, r.name])).toEqual([["scarf", "Scarf repair, 25 to 1"]]);
+  await expect(page).toHaveURL(/\?c=/);
+  await page.waitForTimeout(900);
+  await page.reload();
+  await ready(page);
+  await expect(cards(page)).toHaveAttribute("data-state", "current");
+  await page.goto("/workspace");
+  await expect(page.locator(".wk-side, #workspace-side").first()).toContainText("Scarf repair, 25 to 1");
+});
+
+test("an example fills the message box and sends nothing; with no model reading here that is said", async ({ page }) => {
+  const sent = await play(page, [], false);
+  await open(page);
+  await page.getByTestId("scarf-example").first().click();
+  await expect(page.getByLabel("Message the scarf repair assistant")).toHaveValue(/flush scarf of 25 to 1/);
+  expect(sent.plans).toEqual([]);
+  await page.keyboard.press("Enter");
+  await expect(page.getByText("Sentences can't be read here right now")).toBeVisible();
+});

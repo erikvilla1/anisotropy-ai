@@ -6,7 +6,7 @@
 
 import type { WorkspaceAsk } from "./draft";
 import { pulledToFailure, statesSizes } from "./part-start";
-import { readBolted, readJoint, readRepair, pulledStrip } from "./work-intent";
+import { readBolted, readJoint, readRepair, readScarf, pulledStrip } from "./work-intent";
 import type { JobStatus, Plan } from "./studio-api";
 
 export const FIELD_ORDER = ["size", "layup", "zero", "material", "supports", "loads", "units", "places", "asks"] as const;
@@ -77,7 +77,7 @@ const PLIES = /\[[^\]\d]{0,6}[+\-−±]?\d[^\]]*\]|\b(ply|plies|lamina(e|te[sd]?
  * wing or coupon of a test, which their own pages read. Which kind of problem it is, the reader itself says: one that is about no flat
  * plate goes on as before. */
 export function readsAsPlate(statement: string, ask: WorkspaceAsk): boolean {
-  if (!statesSizes(statement) || !PLIES.test(statement) || readRepair(statement) || readJoint(statement) || readBolted(statement)) return false;
+  if (!statesSizes(statement) || !PLIES.test(statement) || readRepair(statement) || readJoint(statement) || readBolted(statement) || readScarf(statement)) return false;
   if (pulledToFailure(statement)) return false; // followed to its largest load, which a part is and the reader's plate is not
   if (ask.route === "draft") return ask.page === "coupon" && !couponOfATest(statement);
   if (ask.route === "workspace-open") return !(["wing", "repair", "joint", "coupon", "cad"] as string[]).includes(ask.target);
