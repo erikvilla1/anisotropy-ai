@@ -1383,6 +1383,17 @@
        "first": null,
        "load": null
       },
+      "bent": {
+       "elastic_limit_load": 248.37108419820146,
+       "elastic_limit_total": null,
+       "reserve": {
+        "factor": 0.8279036139940048,
+        "margin": -0.1720963860059952,
+        "percent": -17.20963860059952,
+        "above": -51.62891580179855
+       },
+       "above_lowest": null
+      },
       "above_lowest": null
      }
     ]
@@ -2598,6 +2609,17 @@
        "first": null,
        "load": null
       },
+      "bent": {
+       "elastic_limit_load": 268.975968185663,
+       "elastic_limit_total": null,
+       "reserve": {
+        "factor": 0.8965865606188769,
+        "margin": -0.10341343938112313,
+        "percent": -10.341343938112313,
+        "above": -31.02403181433695
+       },
+       "above_lowest": null
+      },
       "above_lowest": null
      }
     ]
@@ -3794,6 +3816,17 @@
        },
        "first": null,
        "load": null
+      },
+      "bent": {
+       "elastic_limit_load": 268.975968185663,
+       "elastic_limit_total": null,
+       "reserve": {
+        "factor": 0.8965865606188769,
+        "margin": -0.10341343938112313,
+        "percent": -10.341343938112313,
+        "above": -31.02403181433695
+       },
+       "above_lowest": null
       },
       "above_lowest": null
      }
@@ -5023,6 +5056,17 @@
        },
        "first": null,
        "load": null
+      },
+      "bent": {
+       "elastic_limit_load": 268.975968185663,
+       "elastic_limit_total": null,
+       "reserve": {
+        "factor": 0.8965865606188769,
+        "margin": -0.10341343938112313,
+        "percent": -10.341343938112313,
+        "above": -31.02403181433695
+       },
+       "above_lowest": null
       },
       "above_lowest": null
      }
