@@ -15,7 +15,7 @@ The aim is not to confirm that the change works. It is to find an input the prod
 
 ## The order of work
 
-1. **Read the code before the author's account of it.** Read the diff, then the functions it calls and the functions that call it, and write down in your own words what is computed, from which equations, and what must hold for that to be true. Only then read the pull request's text, the decision record and the tests. Note every place where the two accounts differ.
+1. **Read the code before the author's account of it.** Read the diff, then the functions it calls and the functions that call it, and write down in your own words what is computed, from which equations, and what must hold for that to be true. Only then read the pull request's text, the decision record and the tests. Note every place where the two accounts differ. Where there is no change to compare with, because whole files are reviewed as they stand, say so and leave "before this change" out. Helper functions for a small model come from the package's own examples, not from the author's tests.
 2. **List what a customer can put in.** Every input the code reads: its unit, the smallest and largest value accepted, what happens when it is left out. Follow each one from the door to the equation that uses it. An input that is read and never used, or used at one value whatever was stated, is a fault.
 3. **List every length, load step and time the numerics choose**: element size along and across, steps of load, stopping tolerances, limits on elements or seconds. For each, find what it is tied to, and what it ought to be tied to.
 4. **Choose the attacks.** Go through the checklist below and write, for each line, "tried", "does not apply, because" or "not tried, because". Rank what applies by how wrong an answer could be and how likely a customer is to meet it.
@@ -29,7 +29,7 @@ Each line is a way a solver of ours, or of anyone, has given a wrong number whil
 
 **Does the number hang on something no customer chose?**
 
-1. Refine every length the mesh has, one at a time, not only the one the study refines. Do it at the ends of the inputs' range and not only at the example, because a mesh that is fine for one part is coarse for another.
+1. Refine every length the mesh has, one at a time, not only the one the study refines. Is each tied to every zone in the model that softens or varies fast, and does the study shorten the elements where the crack or the peak stands? Do it at the ends of the inputs' range and not only at the example, because a mesh that is fine for one part is coarse for another.
 2. Halve the load steps, tighten the stopping tolerance, start from another state. An answer to a path problem that moves is not an answer.
 3. Reach the limits on purpose: the most elements, the longest time, the largest number of steps. What is said when the run stops there? A partial answer must not read as a whole one.
 4. Reorder what is listed: supports, plies, walls, loads. Nothing but the order changed, so nothing in the answer may change.
@@ -44,14 +44,14 @@ Each line is a way a solver of ours, or of anyone, has given a wrong number whil
 **Is the physics kept as the state changes?**
 
 9. Damage: is the energy a crack spends the energy stated, on every mesh, in every element shape, and where many elements are in one state together? Does every stiffness that should fall with the damage fall, including those added beside the material's own?
-10. What unloads, contacts, closes or turns: does the state rest in balance? Add the forces up yourself.
+10. What unloads, contacts, closes or turns: does the state rest in balance? Add the forces up yourself, along the load and across it.
 11. Where the movement is large, the wall is thick or the layers are of very unlike stiffness, does the theory still hold? Is the customer told where it stops?
 
 **Does the answer stand beside what must be true?**
 
 12. A closed form, at a limit where one exists: one layer, one material, a very long or very short part, a very soft or very stiff layer, no load, no damage.
 13. A bound: a part with a hole, a crack or less material cannot hold more than the same part without; a joint cannot hold more than what it joins; a limit from energy cannot be passed.
-14. A direction: raise one input and say first which way the answer must move. Then look.
+14. A direction: raise one input and say first which way the answer must move. Then look. Turn the sign of every load and every move: is a part that was pulled also answered when it is pushed, by the same number, and does the answer say that it may buckle?
 15. Another route in our own code to the same number. If the two share the step you doubt, their agreement says nothing. Say what they share.
 
 **Is what is said true?**
@@ -77,6 +77,8 @@ Each line is a way a solver of ours, or of anyone, has given a wrong number whil
 | **Blocks, wrong** | The same, erring on the safe side by more than 10 %, or a wrong place, ply or mode | As above |
 | **Limit** | The number is outside what the theory holds for, and the answer does not say so | Merges once the words say it |
 | **Note** | A question, a fragile step, a missing test | The author answers; it does not hold the merge |
+
+A number beside the main one, such as a share or a comparison, is graded as the main one is. A warning that is true and speaks of something else is no warning. An input that was refused before and is answered wrongly now is the change's own fault.
 
 A fault that was there before the change is reported the same way and marked "before this change". It does not hold the change that did not cause it, unless the change makes it easier to reach; it goes to the findings list with its owner.
 

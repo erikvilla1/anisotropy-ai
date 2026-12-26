@@ -131,12 +131,13 @@ Option 1.
 
 **Evidence.**
 
-- The first trial, blind: a reviewer was given the repair solver as it stood before its fix, and told only to review it. Its result is written here before this merges.
+- The first trial, blind: a reviewer was given the repair solver as it stood before its fix, and told only to review it. In 34 minutes, on made-up parts, it found the fault it was tried on, with the same cause and the size of the error, and further faults nobody had written down. They are kept privately and have gone to their owners.
+- The first review of a real pull request took 11 minutes and found two faults on the unsafe side, in inputs the change newly answered and its author had not tried. The pull request had merged minutes before, without a review, which is what the check is for. Three lines of the checklist and the bound on time come from these two reviews.
 - The first sealed set: working its answers by another route, and giving the product's own checks right and wrong readings of ordinary messages, found faults in one sitting, with no paid model, that no test had held. The worst came from right readings, so the skill now starts there. The faults and counts are private.
 - The first list of mistakes brought the findings, the scores and the live site's robot to one place and found a fix that had been written and approved and never merged. The list and its counts are private.
 - Of the last 50 merges to `main`, 22 touched a file that computes. That is about how often a review is asked for, some of them answered with "not needed".
 - `npx tsx --test tests/solver-review.test.ts tests/agent-files.test.ts tests/thread-size.test.ts`: 13 passed (2026-12-26).
 
-**What we do not know.** The checklist was written by a session that knew the thin-bond fault, from older faults and general practice; the trial's reviewer was not told of it, and the checklist does not name it, but it is not a proof that the reviewer finds faults nobody knows. How long a review takes on an ordinary change, and how often it blocks one wrongly: no evidence yet.
+**What we do not know.** The checklist was written by a session that knew the thin-bond fault, from older faults and general practice; so the first trial is not a fair measure of how often a fault is found. The other faults of both reviews were known to nobody here. How often a review blocks a change wrongly: no evidence yet.
 
 **How we will know it was wrong.** A solver fault that a made-up case at the end of an input's range would have shown reaches the live site after a review said "clear". Reviews hold changes for longer than the tests take, week after week, and find nothing. The line is written as "not needed" for changes that did move a number. Or a mistake marked as held comes back.
