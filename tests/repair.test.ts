@@ -224,8 +224,9 @@ test("two descriptions are the same repair value for value, and the limits are s
   assert.ok(sameRepair(EXAMPLE_REPAIR, JSON.parse(JSON.stringify(EXAMPLE_REPAIR))));
   assert.ok(!sameRepair(EXAMPLE_REPAIR, withValue(EXAMPLE_REPAIR, "applied.load", 120)));
   assert.ok(!sameRepair(null, EXAMPLE_REPAIR));
-  assert.equal(LIMITS.length, 8);
+  assert.equal(LIMITS.length, 9);
   assert.ok(LIMITS.some((line) => /worked for a pull alone/.test(line) && /whether its panel buckles is not checked/.test(line)));
+  assert.ok(LIMITS.some((line) => /shears as it is pulled/.test(line) && /is not done for it, since it would read too strong/.test(line)));
   assert.ok(LIMITS.some((line) => /the laminate's own plies never do; crushing across the fibres is not followed/.test(line) && /the load it carries in this model is not the repair's strength/.test(line)));
   assert.ok(LIMITS.some((line) => /not where the repair fails/.test(line)));
   assert.ok(LIMITS.some((line) => /the load at which the bond lets go is not the repair's strength/.test(line)));

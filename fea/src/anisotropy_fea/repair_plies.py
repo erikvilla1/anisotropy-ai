@@ -200,6 +200,26 @@ def _too_many(elements: int, most: int, size_m: float, units: str, at_least: boo
                         "shorten the panel")
 
 
+def _outer_m(repair: Repair) -> float:
+    """How far from the middle the patch reaches, cover plies included."""
+    return repair.patch_radius_m if repair.external else repair.cover_radius_m
+
+
+def _middles_m(mesh) -> np.ndarray:
+    """Each element's column's middle, from the repair's (m)."""
+    return ((mesh.r_lines_m[:-1] + mesh.r_lines_m[1:]) / 2)[mesh.cell[:, 0]]
+
+
+def _under_patch(repair: Repair, mesh) -> np.ndarray:
+    """Which elements stand in a column the patch covers."""
+    return _middles_m(mesh) < _outer_m(repair)
+
+
+def _far_from_the_patch(repair: Repair, mesh) -> np.ndarray:
+    """Which elements stand past midway from the patch to the panel's end, where the panel is strained evenly."""
+    return _middles_m(mesh) > (_outer_m(repair) + repair.panel_length_m / 2) / 2
+
+
 def build_plies_model(repair: Repair, *, element_size_m: float | None = None, fine_m: float | None = None, units: str = "SI",
                       most_elements: int | None = None, unrepaired: bool = False, hold: str | None = None) -> RepairPliesModel:
     """The model of a repair's slice whose plies may damage. `element_size_m` is the longest element along the slice, cut
@@ -260,10 +280,14 @@ def build_plies_model(repair: Repair, *, element_size_m: float | None = None, fi
                       # a strip pulled evenly breaks across one section, not along its whole length at once: its middle, where
                       # the half slice's band lies by symmetry (the panel without its repair)
                       breaks=mesh.cell[:, 0] == 0 if unrepaired else True,
-                      # a strip, and the panel without its repair, are free across the width station by station: as their plies
-                      # crack and yield, each station's width strain follows its stack; a round repair's panel holds it
-                      **(dict(stations=mesh.cell[:, 0], heights=np.diff(mesh.z_lines_m)[mesh.cell[:, 1]])
-                         if unrepaired or repair.patch_shape == "strip" else {}),
+                      # and there at once: the whole strip springs back into that section, with far more than its fibres' energy;
+                      # and so does a repaired panel where it is strained evenly, far from the patch
+                      snaps=unrepaired | _far_from_the_patch(repair, mesh),
+                      # nothing pulls the panel across its width, so as its plies crack and yield each station's width strain follows
+                      # its stack: a strip's, the panel's without its repair and a round repair's panel's past the patch, which
+                      # holds the stations under the patch to its own (ADR-0141 amendments 4 and 12)
+                      stations=mesh.cell[:, 0], heights=np.diff(mesh.z_lines_m)[mesh.cell[:, 1]],
+                      under_patch=None if unrepaired or repair.patch_shape == "strip" else _under_patch(repair, mesh),
                       **({} if not (bend[:, 0].any() or bend[:, 3].any()) else dict(zip(("shear_yield", "shear_hardening", "shear_power", "shear_onset", "shear_rate",
                                                                   "shear_most"), bend.T))))
     law, share = (old.law, np.zeros(0)) if not len(old.weight) else running_laws(built)
@@ -926,7 +950,7 @@ def main(argv: list[str] | None = None) -> int:
             if args.seconds is not None:
                 options["seconds"] = max(args.seconds - (time.perf_counter() - started), 1.0)
         study = mesh_study(repair, args.meshes, element_size_m=size, fine_m=fine, **options) if args.meshes > 1 else None
-        answer = study[0] if study else run_plies(repair, element_size_m=size, fine_m=fine, **options)
+        answer = study[-1] if study else run_plies(repair, element_size_m=size, fine_m=fine, **options)
         report = plies_report(answer, units, study, panel)
         if not_carried is not None:
             report["unrepaired_not_carried"] = not_carried
@@ -950,7 +974,7 @@ def main(argv: list[str] | None = None) -> int:
     for line in report["failed"]:
         print(f"  {line}")
     if report.get("study"):
-        print("The same repair on finer meshes:")
+        print("The same repair on each mesh, the answer above on the last:")
         for mesh in report["study"]["meshes"]:
             not_held = "no load found" if mesh["not_held"] is None else f"{mesh['not_held']:.4g}"
             print(f"  {mesh['elements']:6d} elements, {mesh['element_size']:.3g} {u['length']}: carries {mesh['held']:.4g}, not {not_held}")
