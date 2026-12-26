@@ -6,7 +6,9 @@
 //   Solver review: not needed - <reason>      the author's, when no number can move; the merge desk reads the reason
 //
 // "clear" holds for as long as what the pull request changes in the solver files is what was reviewed: main may be merged in and
-// anything else may change, but one more changed line in a solver file asks for a new review of that change.
+// anything else may change, but one more changed line in a solver file asks for a new review of that change. In a stack, the pull request
+// below is merged as one new commit, and what was reviewed then reads as changing its files too; so it also holds where every solver file
+// changed here is, byte for byte, as it was at the commit reviewed.
 //
 //   node scripts/solver-review-check.mjs --base origin/main        (the description is read from PR_BODY)
 //   node scripts/solver-review-check.mjs --base origin/main --files    prints the solver files changed, and nothing else
@@ -53,16 +55,20 @@ function mark(base, head) {
   return git(["patch-id", "--verbatim"], diff).split("\n").filter(Boolean).map((l) => l.split(" ")[0]).join(" ");
 }
 
+// Whether each of these files is the same, byte for byte, at both commits: a file that is in only one of them is not.
+const same = (commit, files) => trial(["diff", "--quiet", "--no-renames", commit, "HEAD", "--", ...files]) !== null;
+
 export function check(base, body) {
   const files = changed(base, "HEAD");
   if (!files.length) return { ok: true, files, why: "No file that computes a result changed: no solver review needed." };
   const word = said(body);
   if (word.kind === "excused") return { ok: true, files, why: `The description says why no review is needed: “${word.reason}”. The merge desk reads it.` };
-  if (word.kind === "unreadable") return { ok: false, files, why: `The description's line “Solver review: ${word.line}” is neither “clear at <commit>” nor “not needed - <reason>”.` };
+  if (word.kind === "unreadable") return { ok: false, files, why: `The description's line “Solver review: ${word.line}” is neither “clear at <commit>” nor “not needed - <reason>”. Nothing else may stand on that line; write a note on the next one.` };
   if (word.kind === "clear") {
     const commit = trial(["rev-parse", "--verify", "--quiet", `${word.commit}^{commit}`]);
     if (!commit || trial(["merge-base", "--is-ancestor", commit, "HEAD"]) === null) return { ok: false, files, why: `The commit reviewed, ${word.commit}, is not in this pull request.` };
     if (mark(base, commit) === mark(base, "HEAD")) return { ok: true, files, why: `Reviewed and clear at ${word.commit}; the solver files are changed as they were then.` };
+    if (same(commit, files)) return { ok: true, files, why: `Reviewed and clear at ${word.commit}; every solver file changed here is as it was then.` };
     return { ok: false, files, why: `A solver file changed after the review at ${word.commit}. Ask the reviewer to look at that change alone:\n  git diff ${word.commit} HEAD -- ${files.join(" ")}` };
   }
   return { ok: false, files, why: "No solver review yet. The merge desk starts one when the pull request is handed over (docs/agents/subagents/solver-reviewer.md);"
