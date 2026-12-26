@@ -37,11 +37,12 @@ import numpy as np
 from anisotropy_engine.lamina import Strengths
 from anisotropy_engine.laminate import Ply
 
-from .facet_shell import FacetShell, Laminate
+from .facet_shell import FacetShell, Laminate, solve_facet
 from .facet_softening import Energies, soften_to_failure
 from .mesh import KernelError, Mesh, mesh_from_deck
 from .model import Deck, ShellSection, all_boundaries, coupled_nodes, expanded_layers, reference_node, resolve_nodes
 from .part_damage import crack_band_answer, pulled_check, pulled_words, pulls_of
+from .part_pressed import pressed
 from .shell import needs_shell
 
 OUT_OF_PLANE = (2, 3, 4)  # u_z and the turns about x and y, as the facet shell counts a node's dofs from 0
@@ -193,10 +194,14 @@ def _model(words: str) -> str:
     return words.replace("the part", "the model").replace("The part", "The model")
 
 
-def pushed_to_failure(said: dict[str, Any]) -> bool:
-    """Whether the model fails by being pushed: its first fibres to break are crushed, or, where no fibre breaks, its first ply."""
-    first = said.get("first_fibre_failure") or next(iter(said.get("events") or []), None)
-    return first is not None and str(first["mode"]).endswith("compression")
+def pushed_by_its_moves(shell: FacetShell, held: dict[tuple[int, int], float]) -> bool:
+    """Whether the file's moves push the model in its plane, read from the forces they make in it before any ply fails, by the limits a
+    part's walls are read by (`part_pressed.pressed`). The mode its plies fail in does not say it: in plies at 30 and -30 degrees the
+    matrix is crushed when the strip is pulled, and opened when it is pushed."""
+    solution = solve_facet(shell, held)
+    thickness = np.sqrt(12 * np.array([np.trace(s.D[:2, :2]) / np.trace(s.A[:2, :2]) for s in shell.sections]))[shell.section_of]
+    size = np.abs(solution.section_force).max(axis=1) + 6 * np.abs(solution.moment).max(axis=1) / thickness
+    return bool(pressed(solution.section_force, shell.nodes[shell.elements], size, np.asarray(shell.section_of).astype(str)))
 
 
 def follow(deck: Deck) -> dict[str, Any]:
@@ -227,7 +232,7 @@ def follow(deck: Deck) -> dict[str, Any]:
         check["says"] += ("; the largest force is not settled: it" if own else "; and it") + \
             " is read on the file's own mesh alone, and not checked on finer ones"
         check["settled"] = False
-    if pushed_to_failure(said):  # its buckling is not looked for here (ADR-0202 amendment 5)
+    if pushed_by_its_moves(shell, held):  # its buckling is not looked for here (ADR-0202 amendment 5)
         check["says"] += ("; the model is pushed, and whether it buckles before its plies fail was not checked: a thin one can buckle at far "
                           "less than this force")
     check["says"] = _model(check["says"])

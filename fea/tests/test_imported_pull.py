@@ -20,7 +20,8 @@ from anisotropy_fea.abaqus_reader import parse_deck
 from anisotropy_fea.facet_damage import hashin_ratios
 from anisotropy_fea.facet_softening import Energies, characteristic_lengths, soften_to_failure
 from anisotropy_fea.imported import FIRST_SOLVE, import_model, read_text
-from anisotropy_fea.imported_pull import follow, softens
+from anisotropy_fea.imported_pull import OUT_OF_PLANE, follow, holds_of, pushed_by_its_moves, shell_of, softens
+from anisotropy_fea.mesh import mesh_from_deck
 from anisotropy_fea.model import Amplitude, DeckError
 
 FIXTURE = Path(__file__).parent / "fixtures" / "imported-pull" / "strip-hashin-explicit.inp"
@@ -109,6 +110,21 @@ def test_a_model_pushed_to_failure_says_its_buckling_was_not_checked_and_a_pulle
     pushed, pulled = (brought(strip(moved=f"*Boundary\nPulled, 1, 1, {move}")) for move in (-MOVE, MOVE))
     assert pushed["pull"]["progressive"]["first_fibre_failure"]["mode"] == "fibre compression"
     assert said in pushed["pull"]["checks"][0]["says"] and said not in pulled["pull"]["checks"][0]["says"]
+
+
+@pytest.mark.parametrize("held", [HELD_FREE, HELD_CLAMPED], ids=["free to narrow", "clamped"])
+@pytest.mark.parametrize("angles", [(30, -30, -30, 30), (20, -20, -20, 20), (40, -40, -40, 40), (45, -45, -45, 45), (90, 90, 90, 90), (0, 30, -30, 0)],
+                         ids=lambda a: "/".join(map(str, a)))
+def test_a_model_is_said_to_be_pushed_by_its_own_moves_and_not_by_how_its_plies_fail(angles, held):
+    """In plies at 20 to 40 degrees the matrix is crushed in a pulled strip and opened in a pushed one, so its mode says the opposite."""
+    clamp = "" if held == HELD_FREE else "\nPulled, 2, 6, 0."
+    for move in (MOVE, -MOVE):
+        text = strip(angles, held=held, moved=f"*Boundary\nPulled, 1, 1, {move}{clamp}")
+        deck = read_text(text, "mm-MPa", "strip.inp")[0]
+        mesh = mesh_from_deck(deck, shell=True)
+        shell, row = shell_of(mesh)
+        stated = {(node, dof): 0.0 for node in range(shell.node_count) for dof in OUT_OF_PLANE} | holds_of(deck, mesh, row)[0]
+        assert pushed_by_its_moves(shell, stated) == (move < 0)
 
 
 def test_the_same_numbers_read_in_inches_and_psi_are_that_strip_in_those_units():

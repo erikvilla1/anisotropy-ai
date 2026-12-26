@@ -934,7 +934,7 @@ function resultAnswer(ask: Extract<RepairAsk, { route: "repair-result" }>, held:
         const sameUnit = (ask.load || ask.times) && (!ask.load?.unit || ask.load.unit === u.force);
         const at = (ask.load?.value ?? lap.load) * (ask.times ?? 1);
         lines.push(sameUnit
-          ? `By hand, the adhesive is ${at <= limit ? "still elastic" : "past its elastic limit"} at ${shown(at)} ${force}: it reaches that limit at ${shown(limit)} ${force}.`
+          ? `By hand, the adhesive is ${Math.abs(at) <= Math.abs(limit) ? "still elastic" : "past its elastic limit"} at ${shown(at)} ${force}: it reaches that limit at ${shown(limit)} ${force}.`
           : `By hand, the adhesive reaches its elastic limit in shear at ${shown(limit)} ${force}; the load stated is ${shown(lap.load)} ${force}.`);
       }
       lines.push(slice?.first ? `In the solved slice, ${FIRST_WORDS[slice.first.what]} first, at ${shown(slice.first.load)} ${force}.` : "The solved slice adds the peel stress and each ply, and says which comes first.");
