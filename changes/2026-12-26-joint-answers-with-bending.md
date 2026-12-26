@@ -1,0 +1,1 @@
+Changed: a pulled single lap is answered with the bending of its overlap in every load, so a joint is no longer given a load at which a bent plate has already broken. The peel stress and the bending moment can be asked for, and a peel strength stated (ADR-0184 amendment 47).

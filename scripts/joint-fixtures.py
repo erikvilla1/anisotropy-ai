@@ -115,7 +115,18 @@ def fixtures() -> dict[str, dict]:
                 "example-plies-alike": answer({**pulled, "adherends": laminate(one_angle), "check": {"criterion": "tsai_wu", "f12_star": -0.5}}),
                 "example-plies-missing": answer({**pulled, "adherends": laminate({key: value for key, value in PLIED.items() if key not in ("F2t", "F6")})})}
     return {"example-answer": answer(joint), "example-limit": answer(unloaded), **asked, "example-two-adhesives": two, "example-own-axis": own,
-            "example-ductile": answer(film), **yields, "example-two-ductile": ductile, **sheared, **{name: answer(whole) for name, whole in (DOUBLES | DOUBLERS).items()}}
+            "example-ductile": answer(film), **yields, "example-two-ductile": ductile, **sheared, **{name: answer(whole) for name, whole in (DOUBLES | DOUBLERS | BENDS).items()}}
+
+
+# a pulled single lap of two plates, whose bending is worked (ADR-0184 amendment 47): with the plates' strengths and an adhesive that yields; under a
+# load it carries; with a peel strength and no plastic strain; and with no strength of a plate
+PLATE = {"modulus": 70000, "tension_strength": 300}
+LAP = {"units": "mm-MPa", "adherends": {"load_in": {"name": "upper plate", **PLATE}, "load_out": {"name": "lower plate", **PLATE}},
+       "steps": [{"length": 25, "load_in_thickness": 3, "load_out_thickness": 3}],
+       "adhesives": [{"name": "paste", "shear_modulus": 800, "thickness": 0.2, "shear_strength": 35, "plastic_strain": 0.4}], "applied": {"load": 320}}
+BRITTLE = [{key: value for key, value in LAP["adhesives"][0].items() if key != "plastic_strain"} | {"peel_strength": 40}]
+BENDS = {"lap-bends": LAP, "lap-bends-holds": {**LAP, "applied": {"load": 200}}, "lap-bends-peel": {**LAP, "adhesives": BRITTLE},
+         "lap-bends-bond": {**LAP, "adherends": {side: {"name": row["name"], "modulus": row["modulus"]} for side, row in LAP["adherends"].items()}}}
 
 
 def main() -> None:

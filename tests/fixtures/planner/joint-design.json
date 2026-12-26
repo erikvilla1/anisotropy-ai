@@ -4294,6 +4294,12 @@
        "first": null,
        "load": null
       },
+      "bent": {
+       "elastic_limit_load": 170.89603407632853,
+       "elastic_limit_total": null,
+       "reserve": null,
+       "above_lowest": null
+      },
       "above_lowest": null
      }
     ]

@@ -4823,6 +4823,8 @@ def _joint_headline(report: dict[str, Any]) -> list[dict[str, Any]]:
     largest shear stress under the load stated, at its failure when that load is past it, or at its elastic limit with no load."""
     return [{"name": a["name"], "elastic_limit_load": a["elastic_limit_load"], **({"elastic_limit_shear": a["elastic_limit_shear"]} if "elastic_limit_shear" in a else {}), **({"failure_load": a["failure_load"]} if "failure_load" in a else {}),
              **({"breaks": {key: a["breaks"][key] for key in ("first", "load", "missing")}} if "breaks" in a else {}),
+             **({"bent": {**{key: a["bent"][key] for key in ("elastic_limit_load", "failure_load") if key in a["bent"]},
+                          **({"breaks": {key: a["bent"]["breaks"][key] for key in ("first", "load", "missing")}} if "breaks" in a["bent"] else {})}} if "bent" in a else {}),
              "peak_shear": (a["at_load"] or (a["at_failure"] if a.get("past_failure") is not None else a["at_limit"]))["peak_shear"]} for a in report["adhesives"]]
 
 

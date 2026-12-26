@@ -6,7 +6,7 @@ import { askedLevel, levelWords, unitOf as unitOfLoad } from "./asked-level";
 import { askedStep, askedStress } from "./asked-stress";
 import { asksFormula } from "./joint-formula";
 import { shown, unitText } from "./repair";
-import { combinedStress, lowerSaid, adherendSaid, doublerLines, doublerSaid, takenSaid, failSaid, firstIsPly, breaksLeaveOut, notChecked, bondHolds, breakLines, expectedSaid, whatFirst, atLimit, temperatureLines, TEMPERATURE_IS, waysSaid, COMBINED_IS, combinedLines, THROUGH_BOUNDS, thicknessesSaid, thicknessLine, transverseLines, limitSaid, loadSaid, endsFirst, largestAt, stateLoadSaid, yieldsFirst, aboveLowestLine, adhesiveLine, adhesiveName, adherendName, jointHeadline, jointTotals, reserveLine, JOINT_IS, JOINT_LEAVES_OUT, peakPlace, positionSaid, failureLines, loadStated, notAStrength, NOT_A_STRENGTH, strainSaid, yieldedLength, yieldedSaid, type JointPlace, type JointPlaceFirst, type JointPlaceAnswer, type JointReport, type JointState, type JointBasis } from "./joint";
+import { bends, bendsLine, bentReport, heldFlat, heldFlatLine, combinedStress, lowerSaid, adherendSaid, doublerLines, doublerSaid, takenSaid, failSaid, firstIsPly, breaksLeaveOut, notChecked, bondHolds, breakLines, expectedSaid, whatFirst, atLimit, temperatureLines, TEMPERATURE_IS, waysSaid, COMBINED_IS, combinedLines, THROUGH_BOUNDS, thicknessesSaid, thicknessLine, transverseLines, limitSaid, loadSaid, endsFirst, largestAt, stateLoadSaid, yieldsFirst, aboveLowestLine, adhesiveLine, adhesiveName, adherendName, jointHeadline, jointTotals, reserveLine, JOINT_IS, JOINT_LEAVES_OUT, peakPlace, positionSaid, failureLines, loadStated, notAStrength, NOT_A_STRENGTH, strainSaid, yieldedLength, yieldedSaid, type JointPlace, type JointPlaceFirst, type JointPlaceAnswer, type JointReport, type JointState, type JointBasis } from "./joint";
 
 /** Who answers (amendment 4 adds `joint-place`: a question at a place the stations do not hold, asked of the engine at that place). */
 export const JOINT_ROUTES = ["joint-plan", "joint-answer", "joint-place", "joint-help"] as const;
@@ -537,6 +537,7 @@ function temperatureAnswer(report: JointReport, question: string): JointSaid {
 /** A load the joint is found to carry, said short and never as a Yes: no answer here checks everything, and what it leaves out is the line under it (amendment 45). */
 const carriesSaid = (holds: boolean, at: string): string => (holds ? `What is checked holds at ${at}` : `Nothing that is checked fails at ${at}`);
 const CARRIES = /\b(?:hold|carry|carries|take|survive|withstand|stand|bear|safe|enough|ok(?:ay)?|without)\b/i;
+const OF_PULL = /\btens(?:ion|ile)\b|\bpull(?:ed|s|ing)?\b/i;
 const PUSHED = /\bcompress\w*|\bpush(?:ed|es|ing)?\b/i;
 /** The load a question judges is past what breaks an adherend first: that leads, whatever word of the bond the question used (amendment 45). */
 const breaksSooner = (report: JointReport, question: string): boolean => { const load = loadAsked(question, report).load;
@@ -572,7 +573,7 @@ function failureAnswer(report: JointReport & { asked?: string }, question: strin
     const ways = waysSaid(a, report, "failure"), eachWay = ways ? [`After the temperature change it fails at ${ways}.`] : [];
     const carries = carriesSaid(holds, at), under = judges && fail.length ? [] : [judges ? `The adhesive ${yields && "yields and "}holds in shear. ${open}` : open];
     if (!a.at_failure) return { kind: "answer", heading: judges ? (fail.length ? `${holds ? "No" : "Yes"}, the adhesive fails before ${at}` : carries)
-      : `${said(a)} in ${report.asked}, the load the adhesive fails at`, asks, lines: [...under, ...eachWay, `Its elastic limit is ${waysSaid(a, report, "limit")}.`, notAStrength(report)] }; // the way the load does not act
+      : `${said(a)}${report.asked ? ` in ${report.asked}` : ""}, the load the adhesive fails at`, asks, lines: [...unlike, ...under, ...eachWay, ...(report.bent ? [...failureLines(a, report), ...onWidth(report)] : [`Its elastic limit is ${waysSaid(a, report, "limit")}.`]), notAStrength(report)] }; // the way the load does not act
     const heading = !judges ? ways && !report.asked ? `It fails at ${ways}` : `${said(a)}${ways ? ` in ${report.asked}` : ""}, the load the adhesive fails at`
       : fail.length ? `${holds ? "No" : "Yes"}, the adhesive fails before ${at}` : carries;
     const zones = yieldedSaid(a.at_failure!, report);
@@ -816,6 +817,7 @@ export function jointAnswer(asks: JointQuestion | undefined, report: JointReport
  * makes it yield, and what percentage of the plate's strength is that?", amendment 44). */
 function withPart(said: JointSaid, report: JointReport | null, question: string): JointSaid {
   if (!report || said.kind !== "answer" || !["limit", "failure"].includes(said.asks ?? "") || !PART_ASKED.test(question) || !/\b(?:strength|strong|holds?|carr(?:y|ies)|capacity|by itself|on its own)\b/i.test(question)) return said;
+  if (!FLAT.test(question)) report = bentReport(report); // its part of a strength is the one of the loads above it
   const several = report.adhesives.length > 1;
   const parts = report.adhesives.flatMap((a, i) => {
     const part = bondHolds(a, report, a.breaks?.adherends?.load_in.checked ? "load_in" : "load_out");
@@ -833,7 +835,41 @@ function withTypical(said: JointSaid, report: JointReport | null): JointSaid {
   return names.length ? { ...said, lines: [...said.lines, `Worked with typical published values for ${[...new Set(names)].join(" and ")}, not design values. The plan names their source.`] } : said;
 }
 
+/** Asked of a lap that cannot bend, or of what the shear-lag model alone gives: the bond held flat is the answer. */
+const FLAT = /\b(?:held|kept|stays?|remains?)\s+flat\b|\b(?:ignor\w*|neglect\w*|without|exclud\w*|leav\w+\s+out|no|not\s+(?:counting|including)|prevent\w*|restrain\w*)\s+(?:(?:any|the|its|out|of|secondary|joint|overlap)\s+)*bending\b|\bbending\s+(?:is\s+|being\s+)?(?:ignored|neglected|prevented|restrained|left\s+out|not\s+(?:counted|included))|\bshear[\s-]+lag\b|\bvolkersen\b/i;
+const OF_BENDING = /\bbend(?:s|ing)?\b|\bmoment\b|\bpeel\w*|\bcleav\w+/i;
+/** The peel and the bending of a pulled single lap, where that is what the question asks (amendment 47): under the load stated, then what each limits. */
+function bendingAnswer(report: JointReport, question: string): JointSaid {
+  const asks = "outside" as const, several = report.adhesives.length > 1, unit = stress(report), [pull, width] = unitText(report.units.force).split("/"), of = `${pull}·${unitText(report.units.length)} per ${width} of width`;
+  const moment = /\bmoments?\b/i.test(question), peel = /\bpeel\w*|\bcleav\w+/i.test(question), found = report.adhesives.map((a, i) => ({ a, i, at: a.bending!.at_load }));
+  const first = found[0].at, bent = bentReport(report);
+  const lines = found.flatMap(({ a, i, at }) => [...(several ? [`${adhesiveName(a, i)}:`] : []),
+    ...(at ? [`At ${loadSaid(report, at.load)} the largest peel, at the overlap's end, is ${shown(at.peel)} ${unit}, beside a shear stress of ${shown(at.peak_shear)} ${unit}.`,
+      ...(["load_in", "load_out"] as const).map((side) => `${capital(adherendSaid(report, side))} bends most beside the overlap: a moment of ${shown(at[side].moment)} ${of}, which with the pull brings its surface to ${shown(at[side].surface)} ${unit}.`)] : []),
+    ...(a.bending!.tensile_modulus!.stated ? [] : [`The adhesive's modulus in tension is not stated: three times its shear modulus is used, ${shown(a.bending!.tensile_modulus!.value)} ${unit}, the most an adhesive can have, which gives the peel on the high side.`])]);
+  return { kind: "answer", asks, heading: !first || several ? `The ${peel ? "peel" : "bending"} of the overlap, by hand` : peel ? `${shown(first.peel)} ${unit}, the largest peel` : moment ? `${shown(Math.max(first.load_in.moment, first.load_out.moment))} ${of}, the largest` : `${shown(Math.max(first.load_in.surface, first.load_out.surface))} ${unit} at a part's surface, with bending`,
+    lines: [...(first ? [] : ["State the load, and the peel and the moments under it are given."]), ...lines, `${jointHeadline(report)}.`, notChecked(bent)] };
+}
+/** The loads of an answer with the bending of the overlap in them wherever the engine works it (amendment 47), with those of the bond held flat under them;
+ * what the page gives of the bond held flat, such as its stress along the overlap, says what the bending makes of it. */
 function answered(asks: JointQuestion | undefined, report: JointReport | null, question = ""): JointSaid {
+  if (!report || report.bent || !bends(report)) return answeredFlat(asks, report, question);
+  if (FLAT.test(question)) { const flat = answeredFlat(asks, heldFlat(report), question);
+    return { ...flat, lines: ["Held flat, as asked: a pulled single lap that is free to bend fails at less.", ...flat.lines] }; }
+  if (PUSHED.test(question) && !OF_PULL.test(question)) return answeredFlat(asks, heldFlat(report), question);
+  if (asks === "outside" && OF_BENDING.test(question)) return bendingAnswer(report, question);
+  const loads = asks === "limit" || asks === "failure" || asks === "breaks", place = asks === "limit" && (YIELDS_FIRST.test(question) || YIELDS_WHERE.test(question));
+  if (loads && !place) { const said = answeredFlat(asks, bentReport(report), question); return { ...said, lines: [...said.lines, heldFlatLine(report)] }; }
+  if (asks === undefined || asks === "outside" || asks === "whole" || asks === "equations") { const said = answeredFlat(asks, report, question); return asks === "outside" ? said : { ...said, lines: [...said.lines, bendsLine(report)] }; }
+  const said = answeredFlat(asks, report, question);
+  if (said.kind !== "answer") return said;
+  const load = asks === "yielded" ? loadAsked(question, report).load : undefined;
+  if (load !== undefined && report.adhesives.every((a) => a.elastic_limit_load !== null && Math.abs(load) <= a.elastic_limit_load) && report.adhesives.some((a) => load > a.bent!.elastic_limit_load!)) {
+    return { ...said, heading: `Yes, it yields at ${loadSaid(report, load)}, as the overlap bends`.replace(/^Yes, it/, YES_NO.test(question.trim()) ? "Yes, it" : "It"), lines: [bendsLine(report), "How far it yields is worked for the bond held flat alone, which is still elastic there."] };
+  }
+  return { ...said, lines: [said.lines[0], bendsLine(report), ...said.lines.slice(1)].filter((line) => line !== undefined) };
+}
+function answeredFlat(asks: JointQuestion | undefined, report: JointReport | null, question = ""): JointSaid {
   if (!report?.doubler) return lapAnswer(asks, report, question);
   return withDoubler(asks === "steps" ? { ...lapAnswer("forces", report, question), asks: "steps" } : lapAnswer(asks, report, question), report, question);
 }

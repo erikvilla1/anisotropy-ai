@@ -171,7 +171,7 @@ def report(**changed) -> dict:
 def test_without_a_plastic_strain_the_answer_says_nothing_new():
     plain = film(adhesives=[{"shear_modulus": 800, "thickness": 0.2, "shear_strength": 35}], applied={"load": 900})
     answer = joint_report(joint_from_dict(plain))["adhesives"][0]
-    assert set(answer) == {"name", "at_load", "elastic_limit_load", "elastic_limit_total", "reserve", "at_limit", "above_lowest", "equations", "bending"}
+    assert set(answer) == {"name", "at_load", "elastic_limit_load", "elastic_limit_total", "reserve", "at_limit", "above_lowest", "equations", "bending", "bent"}
     yielding = report(applied={"load": 200})  # below the limit: the same numbers, with the strain and nothing yielded beside them
     elastic = joint_report(joint_from_dict({**plain, "applied": {"load": 200}}))["adhesives"][0]
     assert yielding["elastic_limit_load"] == elastic["elastic_limit_load"] and yielding["reserve"] == elastic["reserve"]
