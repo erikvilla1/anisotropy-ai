@@ -45,3 +45,18 @@ test("a formula carries the letters of its free-body diagram, and a drawing writ
   assert.deepEqual(drawnLetter("\\tau_{a}"), { base: "τ", sub: "a" });
   assert.deepEqual(drawnLetter("N_s"), { base: "N", sub: "s" });
 });
+
+test("a bond sized by the rule its message gives says its shortest length first, and what each part of it is for", () => {
+  const chosen = { name: "", plies: null, lengths: [58.509], overlap: 58.509, long: 58.509, load: 640, first: "steel sheet breaking", fails: true, area: 58.5, chosen: true };
+  const rule = { develops: 640, first: "load_in", passes: 246.154, plastic: 8.20513, elastic: 21.0494, times: 3, each: 29.2545, doubler: true, bonds: 1, most: 1052.5 };
+  const found = readBondDesign({ action: "design", found: { chosen, options: [chosen], worked: 1, steps: [{ length: 58.509, plies: null, thickness: 1 }], by_plies: [], need: null, aim: "strongest", damage: null, longest: null, width: null, ledge: null, drop: null,
+    by_transfer: [], most: 640, stiffness: 0.6, units: { length: "mm", force: "N/mm" }, rule } })!, view = bondDesignView(found);
+  assert.equal(view.lead, `The doubler needs ${shown(29.2545, 4)} mm from its middle to its edge, ${shown(58.509, 4)} mm in all`);
+  assert.match(view.second!, /^The plastic zone takes 8\.205 mm and the elastic zone, 3\/λ, takes 21\.05 mm\.$/);
+  assert.match(view.rest[0], /^The most the bond has to pass into the doubler is 246\.\d N\/mm, the doubler's share of the joint's 640 N\/mm, set by steel sheet breaking\.$/);
+  assert.equal(view.rest[1], `A bond long enough can pass ${shown(1052.5)} N/mm before its adhesive fails, ${shown(1052.5 / 246.154, 3)} times that.`);
+  assert.equal(view.table.rows.at(-1)!.cells[1], shown(29.2545, 4));
+  const lap = bondDesignView({ ...found, chosen: { ...chosen, overlap: 40 }, rule: { ...rule, doubler: false, first: null, passes: 300, plastic: 10, each: 31.05 } });
+  assert.equal(lap.lead, "The overlap needs to be 40 mm");
+  assert.ok(lap.second!.includes("longer than their sum") && lap.rest[0] === "It has to pass 300 N/mm, the load asked for.");
+});

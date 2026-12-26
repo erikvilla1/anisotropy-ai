@@ -187,6 +187,19 @@ On 2026-11-24 the founder read IBM and Anthropic's guide "Architecting secure en
 
 **Evidence.** `cd api && uv run pytest tests/test_planner_attacks.py tests/test_verification.py`.
 
+## Amendment 12, 2026-12-25 (a count worked out in plain sight, and a ply of either sign; not yet confirmed by the founder)
+
+**Context.** Real repairs were typed to the real model. Asked about a scarf given by its length and its length per ply, it asked back whether there were as many steps as the one goes into the other, or one for each ply. The question was refused for the count, "a number the sentence does not write". Another message wrote its layup with "+-45". That was read as minus 45 alone, so each +45 ply of the plan was refused as a lost sign. A third plan was refused because no step answers "give me your best estimate".
+
+**Options.** For the count:
+1. Keep refusing. Rejected: the question is the right one to ask, and it shows its working.
+2. Let a question write any number worked out from the sentence. Rejected: a size or a load would then be the model's own.
+3. Let it write a whole number that is one number of the sentence over another, where the question writes both beside it (chosen).
+
+**Decision.** `planner.counted_out` allows such a count and nothing else; a size, a load, or a count with no working beside it is refused as before. `proposals.lost_sign` reads "+-" as either sign, as it reads "±" and "+/-". Words that only say how sure the answers may be, with nothing after them ("give me your best estimate"), ask for no step of their own.
+
+**Evidence.** `cd api && uv run pytest tests/test_planner_attacks.py tests/test_plans_keep_signs.py tests/test_plans_stand.py`, on made-up sentences.
+
 ## Amendment 13, 2026-12-25 (a question the sentence itself asks may not be handed back; not yet confirmed by the founder)
 
 **Context.** A statement that opened with its question ("How much load does this tie carry before it snaps?") and then gave the part, its plies and its strengths came back with that question, one word changed. Nothing was drawn. Amendment 4 names the results it knows by their words, and a load carried was not among them, since "how much load" is most often an input.
