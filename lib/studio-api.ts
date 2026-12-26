@@ -2285,6 +2285,13 @@ export function readPartDesignJob(payload: unknown): PartDesignJob {
 const texts = (v: unknown): string[] => (Array.isArray(v) ? v.filter(isText) : []);
 const numbersOr = (v: unknown): number[] | null => (numbers(v) ? v : null);
 
+/** A repair cut from a pushed wall states a push, below zero. A repair cut before that was kept (ADR-0175 amendment 1) stated its size
+ * alone, which the repair page would read as a pull. */
+function keptPush(file: RepairDescription, pushed: boolean): RepairDescription {
+  const applied: unknown = file.applied;
+  return pushed && isObject(applied) && finite(applied.load) && applied.load > 0 ? { ...file, applied: { ...applied, load: -applied.load } } as RepairDescription : file;
+}
+
 /** A part's repair (`anisotropy.part-repair.v1`, slice 6) checked for the fields the page reads, or null when it cannot be read: whether
  * the adhesive stays elastic; the wall; the site found on it; the load at the repair with its sense and direction; the repair as cut; its
  * repair file (the engine's table, with its parent); the hand calculation with the engine's report; and the part solved as it is set up. */
@@ -2318,7 +2325,7 @@ export function readPartRepair(d: unknown): PartRepair | null {
       step_length_mm: repair.step_length_mm, plies_per_step: wholeNumber(repair.plies_per_step) ? repair.plies_per_step : 1, width_mm: repair.width_mm,
       wall_stack_degrees: numbersOr(repair.wall_stack_degrees) ?? [], stack_in_load_axes_degrees: numbersOr(repair.stack_in_load_axes_degrees) ?? [],
       patch_in_load_axes_degrees: numbersOr(repair.patch_in_load_axes_degrees) ?? [], cover_in_load_axes_degrees: numbersOr(repair.cover_in_load_axes_degrees) ?? [] },
-    repair_file: d.repair_file as RepairDescription,
+    repair_file: keptPush(d.repair_file as RepairDescription, load.sense === "compression" || load.running_N_per_mm < 0),
     hand: { largest_shear_MPa: hand.largest_shear_MPa, at: isText(hand.at) ? hand.at : null, elastic_limit_load_N_per_mm: numberOrNull(hand.elastic_limit_load_N_per_mm),
       report: hand.report as unknown as PartRepair["hand"]["report"] },
     basis: isText(d.basis) ? d.basis : null, not_the_strength: isText(d.not_the_strength) ? d.not_the_strength : null,
