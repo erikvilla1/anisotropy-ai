@@ -455,12 +455,12 @@ def repair_report(repair: Repair, units: str, load_n_per_m: float | None = None)
     if load_n_per_m is not None:
         report["lap"]["load"] = load_n_per_m / system["N"][0]
         report["lap"]["answer"] = lap_report(repair_lap(repair, load_n_per_m), units)
-        # what the answer leaves out, a sentence each (ADR-0141 amendments 11 and 12)
-        left = [words for words, so in ((PUSHED, load_n_per_m < 0), (UNBALANCED, not balanced(repair))) if so]
-        if left:
-            report["not_checked"] = left
     elif repair.adhesive.shear_strength_pa is not None:  # the model is linear, so the load at the elastic limit needs no load stated
         report["lap"]["elastic_limit_load"] = lap_report(repair_lap(repair, 1.0), units)["elastic_limit_load"]
+    # what the answer leaves out, a sentence each (ADR-0141 amendments 11 and 12)
+    left = [words for words, so in ((PUSHED, load_n_per_m is not None and load_n_per_m < 0), (UNBALANCED, not balanced(repair))) if so]
+    if left:
+        report["not_checked"] = left
     return report
 
 

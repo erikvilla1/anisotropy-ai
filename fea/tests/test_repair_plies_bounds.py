@@ -81,14 +81,16 @@ def test_a_panel_pulled_evenly_breaks_as_its_first_fibres_do_whatever_the_mesh(p
 
 
 def test_a_repair_stronger_than_its_panel_carries_what_the_panel_does(panel) -> None:
-    """A pinhole under a tough bond and a patch as thick as the laminate: the panel far from it breaks, at its own load."""
+    """A pinhole under a tough bond and a patch as thick as the laminate, carried as far as the panel. Far from the patch, where the
+    panel is strained evenly, a broken fibre carries nothing at once, as in the panel alone; under and beside the patch it softens."""
     strong = {**small(damage={"diameter": 1.0}, steps={"count": 2, "length": 6.0, "plies": 2}, patch={"layup": [0, 90, 90, 0], "overlap": 24.0},
                       adhesive={"shear_strength": 60.0, "peel_strength": 80.0, "peel_energy": 20.0, "shear_energy": 40.0},
                       panel={"length": 130.0, "width": 90.0}), "kind": "external"}
     run = run_plies(repair_from_dict(strong)[0])
-    raise SystemExit(f"{run.load} {panel.load}")
-    assert run.load <= 1.006 * panel.load
-    assert run.load >= 0.9 * panel.load
+    assert 0.9 * panel.load < run.load <= 1.006 * panel.load
+    mesh, snaps = run.built.built.mesh, run.built.plies.snaps
+    middle = ((mesh.r_lines_m[:-1] + mesh.r_lines_m[1:]) / 2)[mesh.cell[:, 0]]
+    assert snaps[middle > 0.95 * mesh.r_lines_m[-1]].all() and not snaps[middle < repair_from_dict(strong)[0].patch_radius_m].any()
 
 
 def test_a_laminate_that_shears_as_it_is_pulled_is_refused_with_why() -> None:

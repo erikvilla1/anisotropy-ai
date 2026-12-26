@@ -950,7 +950,7 @@ def main(argv: list[str] | None = None) -> int:
             if args.seconds is not None:
                 options["seconds"] = max(args.seconds - (time.perf_counter() - started), 1.0)
         study = mesh_study(repair, args.meshes, element_size_m=size, fine_m=fine, **options) if args.meshes > 1 else None
-        answer = study[0] if study else run_plies(repair, element_size_m=size, fine_m=fine, **options)
+        answer = study[-1] if study else run_plies(repair, element_size_m=size, fine_m=fine, **options)
         report = plies_report(answer, units, study, panel)
         if not_carried is not None:
             report["unrepaired_not_carried"] = not_carried
@@ -974,7 +974,7 @@ def main(argv: list[str] | None = None) -> int:
     for line in report["failed"]:
         print(f"  {line}")
     if report.get("study"):
-        print("The same repair on finer meshes:")
+        print("The same repair on each mesh, the answer above on the last:")
         for mesh in report["study"]["meshes"]:
             not_held = "no load found" if mesh["not_held"] is None else f"{mesh['not_held']:.4g}"
             print(f"  {mesh['elements']:6d} elements, {mesh['element_size']:.3g} {u['length']}: carries {mesh['held']:.4g}, not {not_held}")
