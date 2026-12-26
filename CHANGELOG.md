@@ -5,6 +5,7 @@ Notable changes, newest first. Dates are YYYY-MM-DD. Engine versions follow `eng
 ## [Unreleased]
 
 ### Added
+- A coupon whose plies along the pull crack in their matrix while the plies across them hold them from narrowing (a glass cross ply) is pulled to failure in a second where it took most of a minute (ADR-0205 amendment 7, proposed). The mode was reached with no opening of its own to soften over, and its teeth were placed by the solve's rounding: thousands of steps at no load, each a point on the curve. Such a mode now fails at once, as a ply discount; the forces answered are the same.
 - A part pulled to failure answers in seconds where it took minutes (ADR-0205 amendment 6, proposed): each softening step is solved from the last one, a pull with no element size stated takes one from its fibres' fracture energy and strength, and a run whose force only hangs under its largest ends and says so. Its stages also say where a crack has spread over half of a ply, beside where it first begins.
 - A strip or a coupon to be followed past its first ply failure ("pull a coupon to failure", with its fracture energies, or its load against displacement up to the peak) starts as a part, not on the coupon page or as a plate (ADR-0206 amendment 39, ADR-0191 amendment 35, proposed).
 - Fracture energies stated once for two modes ("480 lbf/in for the fibre in tension and in compression") are read (ADR-0171 amendment 32, proposed).
