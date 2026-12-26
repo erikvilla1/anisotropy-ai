@@ -164,6 +164,14 @@ def carried_whole(nodes: np.ndarray, holds: dict, moves: dict[int, np.ndarray], 
     return float(np.linalg.norm(rows @ motion - values)) <= CARRIED * float(np.linalg.norm(values))
 
 
+def turning(free: np.ndarray) -> np.ndarray | None:
+    """The turning halves (3, k) of the `free` motions (`free_motions`, each of size one), or None where none of them turns: a part
+    free only to slide has turning halves of rounding's size, far under `FREE`, the share within which a motion is free at all, and
+    a slide changes nothing at the held freedoms and releases no energy."""
+    turns = free[3:]
+    return turns if turns.size and float(np.abs(turns).max()) > FREE else None
+
+
 def turned_by_moves(nodes: np.ndarray, holds: dict, moves: dict[int, np.ndarray], free: np.ndarray, centre: np.ndarray, size: float,
                     flat: dict[int, np.ndarray] | None = None, buckling: bool = False) -> str | None:
     """Why a part with no load, strained by its supports' moves, may not have its `free` motions (`free_motions`) held, in words, or
@@ -173,8 +181,8 @@ def turned_by_moves(nodes: np.ndarray, holds: dict, moves: dict[int, np.ndarray]
     part: the changes and the set moves are each taken with their best fit by a motion removed. Strained by moves m and a change g,
     the part's energy is that of m - angle^2 g, which falls with the turn where m and g strain it alike."""
     held = list(_held(nodes, holds, centre, size, flat))
-    turns = free[3:]
-    if not held or not np.any(turns):
+    turns = turning(free)
+    if not held or turns is None:
         return None
     rows = np.array([row for _, _, row in held])
 
@@ -215,8 +223,8 @@ def turned_by_forces(arms: np.ndarray, forces: np.ndarray, free: np.ndarray) -> 
     point at r, beyond its first share, by the angle's square times (1/2) w x (w x r), and the forces' work in that is
     w . M w with M = (1/2) sum [sym(f r) - (f . r) I]: positive in some free turn beyond `NO_WORK` of the forces' own size, the turn
     releases energy and the part does not stay."""
-    turns = free[3:]
-    if not np.any(turns):
+    turns = turning(free)
+    if turns is None:
         return False
     size = float((np.linalg.norm(forces, axis=1) * np.linalg.norm(arms, axis=1)).sum())
     if size == 0.0:
