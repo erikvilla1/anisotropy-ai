@@ -49,7 +49,7 @@ from functools import cached_property
 import numpy as np
 
 from .failure import check_criterion, scaled_strength_ratios
-from .joint import JOINT_CRITERIA, PLY_ELASTIC, PLY_STRENGTHS, PLY_TOLERANCE, MissingValues, _layup, _name, _number, _table
+from .joint import JOINT_CRITERIA, MAX_EXPANSION, MAX_PLASTIC_STRAIN, PLY_ELASTIC, PLY_STRENGTHS, PLY_TOLERANCE, MissingValues, _layup, _name, _number, _table
 from .lamina import Lamina, ThermalExpansion
 from .lamina import Strengths as PlyStrengths
 from .laminate import Ply, abd_matrices
@@ -85,6 +85,11 @@ class _Side:
         words = SIDE_WORDS[side].capitalize()
         row = _table(stated, words, set(SIDE_KEYS), set())
         si = lambda key, positive=True: _number(row[key], f"{words}'s {key}", positive) * system[SIDE_KEYS[key]][0]  # noqa: E731
+        for key in ("thermal_expansion", *PLY_EXPANSION):
+            if key in row and abs(si(key, False)) > MAX_EXPANSION:
+                raise ValueError(f"{words}'s {key} is a strain per degree, such as 5e-6, got {row[key]:g}")
+        if "thermal_expansion" in row and set(PLY_EXPANSION) & set(row):
+            raise ValueError(f"{words}'s expansion is stated along the load, or as its ply's two, not both")
         self.name = _name(row.get("name"), words)
         self.angles = self.lamina = self.ply_m = self.modulus = None
         self.strengths: dict[float, float] = {}
@@ -228,10 +233,13 @@ class Scarf:
                     raise ValueError("A patch of plies has the thickness of its layup: state the patch's layup")
                 self.patch.thickness_m = si(own["thickness"], "length", "The patch's thickness")
         self.same = self.patch.like(out)
+        plastic = _number(glue.get("plastic_strain", 0.0), "The adhesive's plastic strain", positive=False)
+        if not 0 <= plastic <= MAX_PLASTIC_STRAIN:
+            raise ValueError(f"The adhesive's plastic strain is a ratio from 0 to {MAX_PLASTIC_STRAIN:g} (0.5 is 50 %), got {plastic:g}")
         self.adhesive_name = _name(glue.get("name"), "The adhesive")
         self.adhesive = Adhesive(si(glue["shear_modulus"], "stress", "The adhesive's shear modulus"), si(glue["thickness"], "length", "The adhesive's thickness"),
                                  si(glue["shear_strength"], "stress", "The adhesive's shear strength") if "shear_strength" in glue else None,
-                                 _number(glue.get("plastic_strain", 0.0), "The adhesive's plastic strain", positive=False))
+                                 plastic)
         self.strong, self.yields = "shear_strength" in glue, "shear_strength" in glue and "plastic_strain" in glue
         self.floor_m = si(damage["length"], "length", "The damage's length") if "length" in damage else None
         if not self.full and self.floor_m is None:
@@ -549,6 +557,9 @@ def _unheld(scarf: Scarf) -> list[str]:
 def _not_checked(scarf: Scarf) -> list[str]:
     out = ["the pull across the bond, whose average is given"]
     out += [f"{SIDE_WORDS[side]}'s own strength, which is not stated" for side in _unheld(scarf)]
+    if not scarf.strong:
+        out.append("the load the repair carries: the adhesive's shear strength is not stated")
+        out += [f"{SIDE_WORDS[side]}'s strength, though it is stated: that load is needed for it" for side in scarf.sides if side not in _unheld(scarf)]
     if scarf.strong and not scarf.yields:
         out.append("the bond past its elastic limit: the adhesive's plastic strain is not stated")
     if scarf.change_k is None and not scarf.same:
@@ -575,6 +586,11 @@ def _assumptions(scarf: Scarf) -> list[str]:
         out.append("The load stays in line: a part-depth patch does not bend the laminate under it.")
     if scarf.change_k and scarf.same:
         out.append("The patch shrinks as the laminate does, so the temperature change puts no stress in the bond.")
+    if scarf.mismatch or not scarf.same:  # two sides alike share the load evenly at any length
+        past = scarf.lengths["adherend"]
+        out.append("A longer scarf is not always a stronger one here: "
+                   + ("" if past is None else f"from {past / scarf.depth_m:.3g} to 1 on, the laminate or the patch reaches its strength before the bond fails, and ")
+                   + "the load carried can fall as the scarf gets longer, so another length has to be worked again.")
     return out
 
 

@@ -1618,6 +1618,10 @@ $`\tau`$ is $`G s / \eta`$ up to the adhesive's shear strength $`\tau_p`$ and ho
 
 **Temperature.** Each side has one free strain, its whole stack's $`(A^{-1} N^T)_1`$ or the one stated. The laminate's is that of the plies removed, so the same plies put back have $`m = 0`$.
 
+**A longer scarf can carry less.** Where the two sides or their free strains differ, a yielded bond puts the strain $`\tau_p / K'`$ at a feather edge, and that grows with the length until the side there reaches its strength. The load can also fall with length in a short scarf that a mismatch governs. The answer says so and gives the length from which a side fails first.
+
+**Balance.** A state is an answer only once the forces left over are at most a millionth of what the bond carries, so no bond through the whole thickness is given more than $`\tau_p L`$.
+
 <!-- code: TaperLap, scarf_report -->
 
 Checks: `engine/tests/test_scarf.py`, `engine/tests/test_taper_lap.py`. The scarf NASA CR-112238 prints for its Example 4, 3.780 in, is returned as 3.781 in, and its Example 6's stress, 56,700 psi, within 1 %; two like adherends are the closed form; many steps of Section 16's lap come to the scarf.

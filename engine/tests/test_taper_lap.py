@@ -120,3 +120,28 @@ def test_a_scarf_cut_into_a_stretch_for_each_of_fifty_plies_is_the_same_scarf():
     many, one = TaperLap(parts, GLUE), TaperLap(scarf(LENGTH, outer, inner, 5e-4), GLUE)
     assert many.elastic_limit() == pytest.approx(one.elastic_limit(), rel=1e-3)
     assert many.failure().load_n_per_m == pytest.approx(one.failure().load_n_per_m, rel=5e-4)  # one stretch divided as it is lies 2e-4 off a finer one
+
+
+# Long, thick and soft with a thin bond, where Newton's whole step overshoots by a factor of a million: such laps were once returned out of
+# balance, up to a third above the adhesive's strength times the length, which no equilibrium can pass.
+@pytest.mark.parametrize(("modulus", "thickness", "slope", "mismatch", "glue"), [
+    (40e9, 0.060, 150, -6e-5, (2e9, 0.05e-3, 3e6, 0.05)),
+    (12e9, 0.040, 100, -1.2e-4, (1.5e9, 0.05e-3, 1.4e6, 0.05)),
+    (35e9, 0.100, 120, -1.2e-4, (1.2e9, 0.05e-3, 3e6, 0.05)),
+    (12e9, 0.040, 150, -1.2e-4, (2.5e9, 0.05e-3, 1e6, 0.05)),
+    (34e9, 0.075, 135, -2e-4, (2e9, 0.065e-3, 2.7e6, 0.05)),
+])
+def test_no_bond_carries_more_than_its_strength_all_along(modulus, thickness, slope, mismatch, glue):
+    length, glue = slope * thickness, Adhesive(*glue)
+    lap = TaperLap(scarf(length, modulus * thickness, modulus * thickness, mismatch), glue)
+    for sign in (1, -1):
+        state = lap.failure(sign)
+        assert 0.5 < abs(state.load_n_per_m) / (glue.strength * length) <= 1 + 1e-6
+        assert abs(state.peak[0]) == pytest.approx(glue.elastic_strain + glue.plastic_strain, rel=1e-6)
+        assert state.outer_force[-1] == pytest.approx(state.load_n_per_m, rel=1e-2)
+
+
+def test_a_lap_that_cannot_be_balanced_is_refused(monkeypatch):
+    monkeypatch.setattr(taper_lap, "BALANCED", 0.0)
+    with pytest.raises(ValueError, match="could not be followed"):
+        TaperLap(scarf(LENGTH, 110e9 * THICKNESS, 60e9 * THICKNESS, 5e-4), GLUE).failure()
