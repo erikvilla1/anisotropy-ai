@@ -202,7 +202,7 @@ def _sides(table: dict, shared: dict, laminate: dict, patch: dict, part: bool) -
         table["patch"] = _with(over(over(base, kept), patch), {} if part else shared, patch)
         return
     kept = over(kept, patch)
-    table |= {"patch": kept | ({"as_laminate": True} if set(kept) - UNSTATED else {}), "both": both}
+    table |= {"patch": kept | ({"as_laminate": True} if set(kept) - UNSTATED else {}), "both": sorted(both)}
 
 
 def _with(side: dict, shared: dict, row: dict) -> dict:
