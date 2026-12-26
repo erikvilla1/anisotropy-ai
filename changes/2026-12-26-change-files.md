@@ -1,0 +1,1 @@
+Changed: each pull request says what changed in a small file of its own under `changes/`, and the changelog and the index of decision records are built from those files and the records, so that finished work no longer clashes there (ADR-0097 amendment 1).
