@@ -818,7 +818,8 @@
    },
    "pull_across": 0.184152479842022,
    "assumptions": [
-    "The scarf is even, cut along the load, and its bond is one thickness everywhere."
+    "The scarf is even, cut along the load, and its bond is one thickness everywhere.",
+    "A longer scarf is not always a stronger one here: from 17.3 to 1 on, the laminate or the patch reaches its strength before the bond fails, and the load carried can fall as the scarf gets longer, so another length has to be worked again."
    ],
    "not_checked": [
     "the pull across the bond, whose average is given",

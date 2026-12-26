@@ -36,6 +36,7 @@ from .step_lap import Adhesive, _positive
 GROWTH = 1.35  # each element at most this much longer than the one before it, away from a stretch's ends
 FIRST = 0.25  # the first element at a stretch's end, over the length the shear stress changes in there
 MOST = 12  # no element is longer than its stretch over this
+BALANCED = 1e-6  # the forces left over in a balanced lap, at most this much of what the bond carries
 _POINTS = np.array([-math.sqrt(0.6), 0.0, math.sqrt(0.6)])
 _WEIGHTS = np.array([5.0, 8.0, 5.0]) / 9.0
 _SHAPE = np.stack([_POINTS * (_POINTS - 1) / 2, 1 - _POINTS**2, _POINTS * (_POINTS + 1) / 2], axis=1)  # a row a point
@@ -301,41 +302,43 @@ class TaperLap:
         """The load (N/m, signed) at which the adhesive first reaches its strength; 0 where the temperature change alone brings it there."""
         return self._reach(self.adhesive.elastic_strain, sign)[0]
 
-    def _energy(self, u: np.ndarray) -> float:
-        """The strain energy of the lap, less what the temperature change does: least, for the end's displacement, at the lap's own state."""
-        inside = np.abs((u[::2] - u[1::2])[self._nodes] @ _SHAPE.T)
-        eta, g, top = self.adhesive.thickness_m, self.adhesive.shear_modulus_pa, self.adhesive.strength
-        turn = top * eta / g
-        held = np.where(inside <= turn, g / eta * inside**2 / 2, top * (inside - turn / 2))
-        own = u[self._dofs]
-        return float(np.einsum("ei,eij,ej->", own, self._stretch, own) / 2 - self._warm @ u + np.sum(held * self._w))
-
     def _settled(self, u: np.ndarray, free: np.ndarray) -> np.ndarray:
-        """The displacements that balance the lap, the ones not in `free` held as they come. The energy is convex, so Newton's steps, each cut
-        until it lowers the energy, reach its one least value."""
-        u, energy = u.copy(), None
+        """The displacements that balance the lap, the ones not in `free` held as they come. The energy is convex, so along each of Newton's
+        steps its slope only rises, and the step is cut where the slope comes to zero. A state is returned only once the forces left over,
+        summed along the lap, are nothing beside those the bond carries; one that cannot be brought there is refused."""
+        u = u.copy()
+        out, tangent = self._system(u, False)
         for _ in range(200):
-            out, tangent = self._system(u, False)
             balance = np.zeros_like(out)
             balance[free] = out[free]
-            if energy is None:
-                energy = self._energy(u)
             tangent[:, range(6), range(6)] *= 1 + 1e-13
             move = self._solved(tangent, balance[:, None], free)[:, 0]
-            gain = float(move @ balance)  # twice what a whole step would lower the energy by
-            if gain <= 1e-13 * abs(energy) or np.max(np.abs(move)) <= 1e-11 * np.max(np.abs(u)):  # what is left is under the energy's rounding
-                return u - move
-            part = 1.0
-            while True:
+            gain = float(move @ balance)  # how fast the energy falls at the start of the step
+            if float(np.sum(np.abs(balance))) <= BALANCED * self._carried(u):
+                return u - move if self._left(u - move, free) <= self._left(u, free) else u
+            low, high, part = 0.0, 1.0, 1.0
+            below, above = gain, 0.0
+            for _ in range(60):  # the slope at the whole step, then between: zero, or small beside the start's
                 tried = u - part * move
-                lower = self._energy(tried)
-                if lower <= energy - 1e-4 * part * gain or part < 1e-6:
+                out, tangent = self._system(tried, False)
+                now = float(move[free] @ out[free])
+                if (part == 1.0 and now >= 0) or abs(now) <= 0.1 * gain:
                     break
-                part /= 2
-            if part < 1e-6:  # nothing lower within rounding
-                return u
-            u, energy = tried, lower
+                if now > 0:
+                    low, below = part, now
+                else:
+                    high, above = part, now
+                part = low + (high - low) * min(max(below / (below - above), 0.1), 0.9)
+            u = tried
         raise ValueError("The bond's yielding could not be followed to this load")
+
+    def _left(self, u: np.ndarray, free: np.ndarray) -> float:
+        """The forces out of balance (N/m), their sizes summed along the lap."""
+        return float(np.sum(np.abs(self._system(u, False)[0][free])))
+
+    def _carried(self, u: np.ndarray) -> float:
+        """What the bond carries (N/m), the sizes of its shear stress summed along the lap."""
+        return float(np.sum(np.abs(self._bond(u[::2] - u[1::2], False)[0]) * self._w))
 
     def _pulled(self, u: np.ndarray, end: float) -> tuple[np.ndarray, float]:
         """The lap with its loaded end moved by `end` (m) from u, and the load that takes."""
