@@ -422,6 +422,22 @@ def test_a_choice_is_asked_for_in_words_that_read():
     assert planner.asks_for(["the pitch", "whether it is single"]) == "What is the pitch, and can you tell me whether it is single?"
 
 
+@pytest.mark.parametrize("where, strip", [("30 kN on every 100 mm of width", True), ("30 kN per 100 mm", True), ("30 kN on a 100 mm strip", True), ("30 kN on 100 mm of the joint", True),
+                                          ("30 kN on a joint 100 mm wide", False), ("30 kN on the 100 mm wide lap", False), ("30 kN over its width of 100 mm", False)])
+def test_a_force_on_a_strip_is_a_load_per_unit_width_and_one_on_the_joint_is_all_of_it(where, strip):
+    ask = f"Two 4 mm plates lapped by one row of 8 mm bolts 40 mm apart, 600 MPa in shear, carry {where}. Does it hold?"
+    raw = plan(step("describe", ask.partition(". ")[0], [said("shear", "single"), said("members.all.thickness", "4", "mm"), said("rows.count", "one"), said("bolt.diameter", "8", "mm"), said("layout.pitch", "40", "mm"),
+                                                         said("bolt.shear_strength", "600", "MPa"), said("applied.force", "30", "kN"), said("applied.width", "100", "mm")], True),
+               step("answer", "Does it hold?", question="Does it hold?", asks="failure"))
+    first = table_of(raw, ask)
+    assert first["report"]["at"]["load"] == pytest.approx(300) and first["table"].get("layout", {}).get("width") == (None if strip else 100)
+    checked = bp.check_bolted_plan(raw, ask, {})
+    assert ("the load: 30 kN on each 100 mm of width (300 N/mm on the whole joint)" if strip else "the load: 30 kN in all") in checked.steps[0]["line"].replace("30.0", "30").split("; ")
+    wider = "Make the joint 400 mm wide"
+    after = table_of(plan(step("describe", wider, [said("layout.width", "400", "mm")])), wider, first["table"])
+    assert after["report"]["at"]["load"] == pytest.approx(300 if strip else 75)
+
+
 # ------------------------------------------------------------------------------------------- the routes
 
 def a_plan(client, ask: str, bolted: dict | None = None, **headers):

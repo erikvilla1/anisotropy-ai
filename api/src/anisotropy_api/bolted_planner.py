@@ -61,7 +61,7 @@ PATH_WORDS: dict[str, str] = {
     "rows.count": "how many rows of bolts there are along the load; on each side of the hole for a patch",
     "rows.<n>.spacing": "from a row to the next, along the load", "rows.<n>.bolts": "how many bolts side by side in a row",
     "rows.<n>.share": "the share of the load a row takes, where the sentence gives it", "rows.<n>.bolt_load": "the load on each bolt of a row, a force, where the sentence gives it",
-    "applied.load": "the load per unit width, in tension; 0 to take the load off", "applied.force": "a total force", "applied.width": "the width that force acts on, where it is stated",
+    "applied.load": "the load per unit width, in tension; 0 to take the load off", "applied.force": "a total force", "applied.width": "the width of a strip, where that force is given for each so much of width; the width of the whole joint a force is on is layout.width",
     "applied.on": "half where the load is stated, or the answers are wanted, on one half of a symmetric joint in double shear, whole otherwise",
     "stiffness.method": f"{EQUAL} where the sentence says the bolts share the load equally; {METHODS[0]} or {METHODS[1]} only where it asks for one",
     "stiffness.held": "the point the stiffness matrix leaves out as held: first_inner where the movements the sentence lists leave out the inner plate's first row, last_outer where they leave out the outer plate's last", "stiffness.constants": f"the kind of plates Huth's constants are for: {', '.join(HUTH)}",
@@ -293,6 +293,19 @@ def _constants_said(entries: list[dict[str, Any]], sentence: str, table: dict[st
     return kept or entries
 
 
+def _joint_width(entries: list[dict[str, Any]], sentence: str, table: dict[str, Any]) -> list[dict[str, Any]]:
+    """The entries with a force's width as the joint's own, where nothing else gives one and the sentence does not say it of each strip: "30 kN on a plate
+    100 mm wide" is all of it, whatever the width becomes, and "30 kN on every 100 mm of width" is a load per unit width."""
+    at = {entry["path"]: entry for entry in entries}
+    on, layout = at.get("applied.width"), table.get("layout") or {}
+    counted = ("layout.pitch" in at or "pitch" in layout) and (any(path.endswith(".bolts") for path in at) or any("bolts" in row for row in table.get("rows") or []))
+    if on is None or "applied.force" not in at or "layout.width" in at or "width" in layout or counted:
+        return entries
+    number = rf"(?<![\d.]){re.escape(f'{on["value"]:g}')}(?:\.0+)?(?![\d.]*\d)\s*-?\s*(?:mm|cm|m|in(?:ch(?:es)?)?\.?|ft|\")?"
+    strip = re.search(rf"\b(?:every|each|per|any)\s+{number}|{number}\s*-?\s*(?:wide\s+)?(?:strip|length|run|slice|(?:of|along)\s+(?:the\s+|its\s+)?(?:\w+\s+)?(?:width|edge|seam|joint|splice|length)\b)", sentence, re.I)
+    return entries if strip else [entry if entry is not on else {**on, "path": "layout.width"} for entry in entries]
+
+
 def _with_units(entries: list[dict[str, Any]], table: dict[str, Any], whole: bool) -> list[dict[str, Any]]:
     """The entries with a unit system where none is stated: the one the sentence's own units belong to. Every value keeps the unit it was written in."""
     if any(entry["path"] == "units" for entry in entries) or table.get("units") and not whole:
@@ -428,6 +441,7 @@ def check_bolted_plan(raw: dict[str, Any], sentence: str, table: dict[str, Any])
         elif alike:
             kind_said = next((entry for entry in entries if entry["path"] == "members.outer.material"), None)
             entries = [entry for entry in entries if entry is not kind_said]
+        entries = _joint_width(entries, sentence, {} if whole else table)
         entries = _with_units(_constants_said(entries, sentence, {} if whole else table), table, whole)
         bare = _bare(entries) if whole else []
         if bare and not any(entry["path"] == "units" for entry in entries):

@@ -19,7 +19,7 @@ import copy
 import itertools
 import math
 
-from .bolted import MAX_ACROSS, MAX_ROWS, Bolted, MissingValues, bolted_kind, bolted_missing, bolted_report, describe_bolted, rule_distances
+from .bolted import MAX_ACROSS, MAX_ROWS, Bolted, MissingValues, bolted_kind, bolted_missing, bolted_report, describe_bolted, in_all, rule_distances
 from .improve import ranked, tried
 from .units import UNIT_SYSTEMS, to_si, units_of
 
@@ -56,7 +56,8 @@ def improve_bolted(data: dict, goal: str = GOALS[0]) -> dict:
     table = copy.deepcopy(data)
     if at_whole is not None and "force" not in (table.get("applied") or {}):  # a total force stays one, whatever the width becomes
         table["applied"] = (table.get("applied") or {}) | {"load": at_whole}
-    present = _highest(report) if goal == "bolts" else report["failure"]["load"]
+    present, unit = (_highest(report), report["units"]["force"]) if goal == "bolts" else in_all(table, report)
+    left = {key: list(report[key]) if report.get("at_most") else [] for key in ("not_checked", "asks")}
     entries: list[dict] = []
 
     def add(path: str, name: str, value: object, values: list) -> None:
@@ -100,13 +101,16 @@ def improve_bolted(data: dict, goal: str = GOALS[0]) -> dict:
         if entry["path"] == "rows.all.bolts":  # spread anew over the same width
             base = table | {"layout": {key: held for key, held in table["layout"].items() if key != "pitch"}}
         found = bolted_report(Bolted(describe_bolted(base, changed)))
-        out = {"result": _highest(found) if goal == "bolts" else found["failure"]["load"], "rules_missed": [rule["words"] for rule in found["rules"] if rule["meets"] is False and rule["rule"] not in missed]}
+        out = {"result": _highest(found) if goal == "bolts" else in_all(table, found)[0], "rules_missed": [rule["words"] for rule in found["rules"] if rule["meets"] is False and rule["rule"] not in missed]}
+        if goal == "failure" and found.get("at_most"):  # what the change leaves unchecked may come first, whether or not it did before
+            out["at_most"] = True
+            for key, held in left.items():
+                held += [words for words in found[key] if words not in held]
         return out | ({"first": found["failure"]["words"]} if goal == "failure" else {"row": max(found["rows"], key=lambda row: row["bolt_load"])["row"]})
 
     rows = ranked(present, entries, work, higher=goal == "failure")
-    unit = report["units"]["load"] if goal == "failure" else report["units"]["force"]
     return {"goal": goal, "present": present, "unit": unit, "half": joint.half, "at": report["at"]["load"] if goal == "bolts" else None, "first": None if report["failure"] is None else report["failure"]["words"], "rows": rows,
-            **({"not_checked": report["not_checked"], "asks": report["asks"]} if goal == "failure" and report.get("at_most") else {})}
+            **({"at_most": True} if goal == "failure" and report.get("at_most") else {}), **(left if goal == "failure" and left["not_checked"] else {})}
 
 
 # ---------------------------------------------------------------------------------------------------------------------- one size to find
@@ -134,8 +138,8 @@ def _of(data: dict, path: str) -> object:
 
 def size_bolted(data: dict, path: str) -> dict:
     """The value of one input at which the joint just carries the load stated, every other as stated (ADR-0236 amendment 4): each trial value is
-    a whole joint worked anew, over a range of sizes, and the least that carries it (the most, for a spacing across the load) is closed in on. A
-    count is tried one by one. A joint whose rows are not stated has one, so its bolts share the load alike. `table` is the joint at that value."""
+    a whole joint worked anew, over a range of sizes, and the least that carries it (the most, for a spacing across a load per unit width) is closed in on. A
+    count is tried one by one. `until` is where, past that size, the joint fails again. A joint whose rows are not stated has one, so its bolts share the load alike. `table` is the joint at that value."""
     if path not in SIZED:
         raise ValueError(f"{path!r} is not a size that is worked out from the load; those are {', '.join(SIZED)}")
     loads = data.get("applied") or {}
@@ -148,6 +152,8 @@ def size_bolted(data: dict, path: str) -> dict:
         raise MissingValues("The distance to the plate's end needs the plate's strength in shear", ["each plate's shear strength" if len(strengthless) == 2 else
                             f"the shear strength of {joint.called(strengthless[0]) if joint else 'the other plate'}"])
     sense, stated, count = SIZED[path], _of(data, path), path in _COUNTS
+    if path == "layout.pitch" and loads.get("force") and "width" not in (data.get("layout") or {}):  # the whole force is on the bolts there are: the wider the strip of each, the better
+        sense = "least"
     assumed = path == "rows.all.bolts" and not data.get("rows")
     base = describe_bolted(data, [{"path": "rows.count", "value": 1, "unit": None}]) if assumed else copy.deepcopy(data)
     clearance = (base.get("bolt") or {}).get("hole_diameter", 0) - (base.get("bolt") or {}).get("diameter", 0) if path == "bolt.diameter" and stated and "hole_diameter" in base["bolt"] else None
@@ -180,33 +186,36 @@ def size_bolted(data: dict, path: str) -> dict:
         return report["failure"]["margin"] + 1
 
     values = list(range(1, _COUNTS[path] + 1)) if count else [value / length for value in _TRIED]
-    found: dict[float, float | None] = {}
-    order = values if sense == "least" else values[::-1]
-    pick = None
-    for value in order:
-        found[value] = carries(value)
-        if found[value] is not None and found[value] >= 1 - 1e-9:
-            pick = value
-            break
-    if pick is None:
-        worked = {value: ratio for value, ratio in found.items() if ratio is not None}
-        if not worked:
-            raise ValueError(refused[-1])
-        best = max(worked, key=worked.get)
+    found = {value: carries(value) for value in values}
+    worked = [value for value in values if found[value] is not None]
+    if not worked:
+        raise ValueError(refused[-1])
+    passes = [value for value in worked if found[value] >= 1 - 1e-9]
+    if not passes:
+        best = max(worked, key=lambda value: found[value])
         report = at(best)[1]
-        raise ValueError(f"No value carries that load: the most it reaches is {report['failure']['load']:.4g} {report['units']['load']}, by {report['failure']['words']}")
-    if pick == order[0] and not count:
-        raise ValueError(f"That size does not limit the joint at this load: it carries it at any from {values[0]:.3g} to {values[-1]:.4g} {unit}")
-    if not count:
-        fails, passes = order[order.index(pick) - 1], pick
+        most, load_unit = in_all(data, report)
+        raise ValueError(f"No value carries that load: the most it reaches is {most:.4g} {load_unit}, by {report['failure']['words']}")
+
+    def edge(fails: float, passing: float) -> float:
+        """The size between one that fails and one that carries the load at which it just carries it."""
         for _ in range(60):
-            middle = (fails + passes) / 2
+            middle = (fails + passing) / 2
             ratio = carries(middle)
-            if ratio is not None and ratio >= 1:
-                passes = middle
-            else:
-                fails = middle
-        pick = float(f"{passes:.10g}")
+            fails, passing = (fails, middle) if ratio is not None and ratio >= 1 else (middle, passing)
+        return float(f"{passing:.10g}")
+
+    if not count and passes == worked:
+        raise ValueError(f"That size does not limit the joint at this load: it carries it at any from {worked[0]:.3g} to {worked[-1]:.4g} {unit}")
+    if not count and (passes[0] == worked[0] if sense == "least" else passes[-1] == worked[-1]):  # it is held from the other side
+        sense = "most" if sense == "least" else "least"
+    step = -1 if sense == "least" else 1  # from the size found on to where it fails
+    start = passes[0] if sense == "least" else passes[-1]
+    pick = start if count else edge(values[values.index(start) + step], start)
+    # and where, past the size found, the joint fails again: a bolt so big that the plate parts between the holes
+    beyond = [value for value in worked if (value > start if sense == "least" else value < start)]
+    again = next((value for value in (beyond if sense == "least" else beyond[::-1]) if found[value] < 1 - 1e-9), None)
+    until = None if again is None else again + step if count else edge(again, values[values.index(again) + step])
     table, report = at(pick)
     beside = [value for value in (pick - 1, pick, pick + 1) if 1 <= value <= _COUNTS[path]] if count else [pick * 0.8, pick, pick * 1.25]
     rows = []
@@ -216,11 +225,15 @@ def size_bolted(data: dict, path: str) -> dict:
         except ValueError as exc:
             rows.append({"value": value, "refused": str(exc)})
         else:
-            rows.append({"value": value, "failure": other["failure"]})
+            rows.append({"value": value, "failure": other["failure"] | {"load": in_all(data, other)[0]}, **({"at_most": True} if other.get("at_most") else {})})
     out = {"path": path, "value": pick, "unit": "" if count else unit, "sense": sense, "stated": stated, "first": report["failure"]["words"], "assumed_row": assumed,
-           "load": report["at"]["load"], "load_unit": report["units"]["load"], "rows": rows, "rules_missed": [rule["words"] for rule in report["rules"] if rule["meets"] is False], "table": table,
+           "load": in_all(data, report)[0] / (report["failure"]["margin"] + 1), "load_unit": in_all(data, report)[1], "rows": rows, "rules_missed": [rule["words"] for rule in report["rules"] if rule["meets"] is False], "table": table,
            **({"not_checked": report["not_checked"], "asks": report["asks"]} if report.get("at_most") else {})}
-    if path == "layout.pitch":
+    if until is not None:
+        out["until"] = until
+    if report.get("one_line"):
+        out["one_line"] = True
+    if path == "layout.pitch" and sense == "most":
         over = (table.get("layout") or {}).get("width") or loads.get("width")
         if over:
             out |= {"over": over, "bolts": math.ceil(over / pick * (1 - 1e-9))}
