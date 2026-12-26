@@ -1,0 +1,261 @@
+{
+ "schema": "anisotropy.worked-repair.v1",
+ "id": "external-patches-hot-cold-and-wet",
+ "name": "External stepped patches bonded hot, bonded cold and laid up wet",
+ "kind": "tested repair",
+ "means": "Two cut ends of a thin carbon laminate are rejoined by a stepped patch that sits wholly on the outside, made from one side. Five ways are compared: tape plies cured in place, fabric plies cured in place, precured layers bonded hot, precured layers bonded at room temperature, and a wet lay-up.",
+ "method": [
+  "Fill the gap with paste adhesive to stand for a cleaned-out damage.",
+  "Sand both surfaces lightly, wipe with solvent and let them dry.",
+  "Build the patch in stepped layers with pinked edges, each cured-in-place layer draped over the one below so it seals the edge of the bond.",
+  "Cure or bond from one side, with vacuum and heat for the hot patches and a weight at room temperature for the cold ones.",
+  "Condition hot and wet, then test and compare with undamaged controls."
+ ],
+ "came_out": "The hot-cured patches gave back part of the strength. The cold-bonded patch and the wet lay-up gave back almost nothing when tested hot, and came unstuck whole.",
+ "lesson": "A room temperature adhesive is a weak choice for a patch that must carry load hot and wet. One efficiency in the report's table was divided by the wrong control, so read the loads.",
+ "words": [
+  "external patch",
+  "outside patch",
+  "cold bond",
+  "room temperature cure adhesive",
+  "wet lay-up",
+  "hot bonded",
+  "came unstuck",
+  "one side only",
+  "tape or fabric plies"
+ ],
+ "source": {
+  "key": "nasa-cr-159056",
+  "report": "NASA CR-159056",
+  "title": "Repair techniques for graphite/epoxy structures for commercial transport applications",
+  "authors": "R. H. Stone, Lockheed-California Co., for NASA Langley Research Center",
+  "year": 1983,
+  "where": "Phase 2: text on external patch repairs and results, Figures 17, 18, 19 and 21, Table VI (Types VI-T, VI-F, VII, IX, X), Table VII (Type VIII) and Table VIII (Type XIV)",
+  "pages": [
+   "33",
+   "34",
+   "35",
+   "39",
+   "90",
+   "91",
+   "182",
+   "183",
+   "185",
+   "186"
+  ],
+  "url": "https://ntrs.nasa.gov/citations/19830008126",
+  "rights": "Public use permitted (NASA technical reports server)"
+ },
+ "values": [
+  {
+   "what": "Parent laminate, 16 plies",
+   "value": "(+-45, 0, +-45_2, 0)s",
+   "unit": "5208/T300 tape",
+   "page": "90",
+   "is": "given"
+  },
+  {
+   "what": "Gap between the two laminate ends, filled with EA 9330 paste",
+   "value": "2.5 (1)",
+   "unit": "cm (in)",
+   "page": "34",
+   "is": "given"
+  },
+  {
+   "what": "Tape patch (Type VI-T): layer widths, widest to narrowest",
+   "value": "11.75 (4-5/8), 10.47 (4-1/8), 9.21 (3-5/8), 7.94 (3-1/8), 6.99 (2-3/4), 6.03 (2-3/8), 5.08 (2), 4.45 (1-3/4), 3.81 (1-1/2), 3.18 (1-1/4)",
+   "unit": "cm (in)",
+   "page": "90",
+   "is": "given"
+  },
+  {
+   "what": "Tape patch: layers, outside to laminate",
+   "value": "+-45, +-45, 0_2, +-45, +-45, +-45, +-45, 0_2, +-45, +-45",
+   "unit": "20 plies; the narrowest layer is against the laminate",
+   "page": "90",
+   "is": "given"
+  },
+  {
+   "what": "Tape patch: step sizes",
+   "value": "0.635 (0.25), 0.476 (0.1875), 0.3175 (0.125)",
+   "unit": "cm (in)",
+   "page": "90",
+   "is": "given"
+  },
+  {
+   "what": "Fabric patch (Types VI-F and X): layer widths in inches",
+   "value": "4, 3-1/2, 3, 2-1/2, 2-1/8, 1-3/4, 1-3/8",
+   "unit": "in; 7 plies, 45 and 0 alternating; steps 0.25 and 0.1875 in",
+   "page": "90",
+   "is": "given"
+  },
+  {
+   "what": "Fabric",
+   "value": "24 x 23, 8-harness satin, 0.33",
+   "unit": "mm (13 mils) ply",
+   "page": "33",
+   "is": "given"
+  },
+  {
+   "what": "Precured patch (Types VII, IX, XIV): five 4-ply layers, widths",
+   "value": "8.89 (3-1/2), 7.62 (3), 6.35 (2-1/2), 5.08 (2), 3.81 (1-1/2)",
+   "unit": "cm (in); the widest layer is against the laminate",
+   "page": "91",
+   "is": "given"
+  },
+  {
+   "what": "Precured patch: layers, laminate to outside",
+   "value": "(+45, -45_2, +45), (0, 90_2, 0), (+45, -45_2, +45), (0, 90_2, 0), (+45, -45_2, +45)",
+   "unit": "adhesive film under each layer",
+   "page": "91",
+   "is": "given"
+  },
+  {
+   "what": "Hot bond of precured patches (M-329 film, vacuum)",
+   "value": "177 (350)",
+   "unit": "degC (degF) for 1 hour, heat-up 3.3 degC (6 degF) per minute or faster, cool to 82 degC (180 degF) under vacuum, one layer of porous Teflon-coated glass as bleeder",
+   "page": "34",
+   "is": "given"
+  },
+  {
+   "what": "Cure of cured-in-place patches (vacuum)",
+   "value": "177 (350)",
+   "unit": "degC (degF) for 1 hour, heat-up 1.1-3.3 degC (2-6 degF) per minute, cool to 82 degC under vacuum, same bleeder",
+   "page": "34",
+   "is": "given"
+  },
+  {
+   "what": "Cold bond (EA 9330) and wet lay-up (EA 9313)",
+   "value": "24",
+   "unit": "hours at room temperature, contact pressure from a weight",
+   "page": "34",
+   "is": "given"
+  },
+  {
+   "what": "Surface preparation",
+   "value": "180",
+   "unit": "grit paper, light sanding, MEK wipe, air dry 15 minutes",
+   "page": "34",
+   "is": "given"
+  },
+  {
+   "what": "Control, undamaged 16-ply beam, average failure loads: tension 82 degC; compression RT; compression 82 degC; after fatigue RT",
+   "value": "1855 (10590); 2196 (12537); 1867 (10658); 1898 (10836)",
+   "unit": "kN/m (lb/in)",
+   "page": "182",
+   "is": "given"
+  },
+  {
+   "what": "VI-T tape, cured in place: tension 82 degC, average load, efficiency",
+   "value": "1095 (6254), .591",
+   "unit": "kN/m (lb/in), -",
+   "page": "182",
+   "is": "result"
+  },
+  {
+   "what": "VI-T: compression -54 degC, average load, efficiency",
+   "value": "1057 (6035), .481",
+   "unit": "kN/m (lb/in), -",
+   "page": "182",
+   "is": "result"
+  },
+  {
+   "what": "VI-T: compression room temperature, load, efficiency",
+   "value": "1179 (6731), .631",
+   "unit": "kN/m (lb/in), -",
+   "page": "182",
+   "is": "result"
+  },
+  {
+   "what": "VI-T: compression 82 degC, average load, efficiency",
+   "value": "546 (3117), .292",
+   "unit": "kN/m (lb/in), -",
+   "page": "182",
+   "is": "result"
+  },
+  {
+   "what": "VI-T: after fatigue, room temperature, load, efficiency",
+   "value": "1375 (7851), .724",
+   "unit": "kN/m (lb/in), -",
+   "page": "182",
+   "is": "result"
+  },
+  {
+   "what": "VI-F fabric, cured in place: tension 82 degC efficiency; compression 82 degC efficiency; after fatigue load and efficiency",
+   "value": ".410; .289; 921 (5256), .485",
+   "unit": "-; -; kN/m (lb/in), -",
+   "page": "182",
+   "is": "result"
+  },
+  {
+   "what": "VII precured, hot bonded: tension 82 degC, average load, efficiency",
+   "value": "669 (3818), .360",
+   "unit": "kN/m (lb/in), -",
+   "page": "183",
+   "is": "result"
+  },
+  {
+   "what": "VII: compression -54 degC, average load, efficiency",
+   "value": "1256 (7169), .572",
+   "unit": "kN/m (lb/in), -",
+   "page": "183",
+   "is": "result"
+  },
+  {
+   "what": "VII: compression room temperature, average load, efficiency",
+   "value": "1122 (6406), .511",
+   "unit": "kN/m (lb/in), -",
+   "page": "183",
+   "is": "result"
+  },
+  {
+   "what": "VII: compression 82 degC, average load, efficiency",
+   "value": "680 (3879), .364",
+   "unit": "kN/m (lb/in), -",
+   "page": "183",
+   "is": "result"
+  },
+  {
+   "what": "IX precured, cold bonded with EA 9330: compression 82 degC, average load, efficiency",
+   "value": "142 (808), .076",
+   "unit": "kN/m (lb/in), -",
+   "page": "183",
+   "is": "result"
+  },
+  {
+   "what": "X wet lay-up with EA 9313: compression 82 degC, average load, efficiency",
+   "value": "120 (684), .064",
+   "unit": "kN/m (lb/in), -",
+   "page": "183",
+   "is": "result"
+  },
+  {
+   "what": "XIV precured, hot bonded, on the coupon with a hole: room temperature load, efficiency",
+   "value": "3187 (18,200), .524",
+   "unit": "as printed, -",
+   "page": "186",
+   "is": "result"
+  },
+  {
+   "what": "XIV: 82 degC load, efficiency",
+   "value": "4360 (24,900), .746",
+   "unit": "as printed, -",
+   "page": "186",
+   "is": "result"
+  },
+  {
+   "what": "VIII, external patch with titanium Hi-Loks on the 50-ply laminate: tension and compression efficiency at 82 degC",
+   "value": ".266, .192",
+   "unit": "",
+   "page": "185",
+   "is": "result"
+  }
+ ],
+ "slips": [
+  "The tape patch's efficiency in compression at room temperature, .631, was divided by the hot control; over the room temperature control it is .537 (ours)."
+ ],
+ "checked": {
+  "record": "WE-09",
+  "on": "2026-12-25"
+ }
+}

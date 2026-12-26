@@ -1,8 +1,8 @@
 /** One problem worked on the site as a customer works it (ADR-0241): a browser session of its own on the real pages, the statement typed,
  * what the page then offers to go on pressed as offered, the problem's own replies sent in order. Nothing is judged here (judge.ts). */
-import type { Browser, Page, Request } from "@playwright/test";
+import type { Browser, BrowserContext, Page, Request } from "@playwright/test";
 import { join } from "node:path";
-import { accessSession } from "../site-check/session";
+import { SESSION_PATH } from "../site-check/session";
 import { BOX, pageText } from "../site-check/chat";
 import { MODELS_OFF } from "../site-check/routes";
 import { PRESS, type Problem } from "./problem";
@@ -52,17 +52,55 @@ function look(selector: string): { path: string; chat: Said[]; notes: string[]; 
   return { path: location.pathname, chat, notes, busy };
 }
 
+/** A file of a job: the API answers it with a link the bucket has signed (the site check's `FILE`, scripts/site-check/run.ts). */
+const FILE = /\/v1\/coupon-jobs\/[^/]+\/files\/[^/]+$/;
+
+/** Whether a request to the site's `path` is given headers of ours: every one where the site is signed in to by the service token, the
+ * API's alone on a private copy, whose pages need none. */
+export const carries = (site: Pick<Site, "token">, path: string): boolean => Object.keys(site.token).length > 0 || path.startsWith("/api/");
+
+/** What a request of a session carries beside what the page sent: the service token on every request, and on the API's the made-up
+ * person, the private copy's sign-in and, with the AI off, the word that no model is asked. `apart`: a job's file where the token is
+ * sent, which is asked in two steps so that the token goes to the site alone and never on to the bucket its answer links to. */
+export function carried(site: Pick<Site, "token" | "headers" | "ai">, person: string, path: string, sent: Record<string, string>): { headers: Record<string, string>; apart: boolean } {
+  const api = path.startsWith("/api/"), token = Object.keys(site.token).length > 0;
+  return { headers: { ...sent, ...site.token, ...(api ? { ...site.headers, [BATCH_HEADER]: person, ...(site.ai ? {} : MODELS_OFF) } : {}) }, apart: token && FILE.test(path) };
+}
+
+/** Asks the site once with the service token, and says why when the token is not taken: the answer's status alone, never the request,
+ * whose headers are the token. On anisotropy.dev Access gives a token no cookie (ADR-0114 amendment 6), so no cookie is looked for:
+ * every request of the session carries the token, as the site check's do. */
+async function signIn(context: BrowserContext, site: Site): Promise<string | null> {
+  try {
+    const answer = await context.request.get(site.origin + SESSION_PATH, { headers: site.token, maxRedirects: 0, timeout: 30_000 });
+    return answer.status() < 300 ? null : `its answer was ${answer.status()}`;
+  } catch (error) {
+    return /timeout/i.test(String(error)) ? "no answer in 30 s" : "the request failed";
+  }
+}
+
 export async function visit(browser: Browser, site: Site, problem: Problem, person: string): Promise<Visit> {
   const began = Date.now(), deadline = began + site.minutes * 60_000, at = () => (Date.now() - began) / 1000;
   const out: Visit = { id: problem.id, person, began: new Date(began).toISOString(), seconds: 0, stop: "still", turns: [], calls: [], pageErrors: [] };
   const context = await browser.newContext({ baseURL: site.origin, viewport: { width: 1440, height: 900 } });
   try {
-    if (Object.keys(site.token).length && !(await accessSession(context, site.origin, site.token))) throw new Error("the site did not sign this session in");
+    if (Object.keys(site.token).length) {
+      const refused = await signIn(context, site);
+      if (refused) throw new Error(`the site did not sign this session in: ${refused}`);
+    }
     const page = await context.newPage();
     page.setDefaultTimeout(60_000);
-    const extra = { ...site.headers, [BATCH_HEADER]: person, ...(site.ai ? {} : MODELS_OFF) };
-    await page.route((url) => url.origin === site.origin && url.pathname.startsWith("/api/"), (route) =>
-      route.continue({ headers: { ...route.request().headers(), ...extra } }).catch(() => undefined));
+    await page.route((url) => url.origin === site.origin && carries(site, url.pathname), async (route) => {
+      try {
+        const { headers, apart } = carried(site, person, new URL(route.request().url()).pathname, route.request().headers());
+        if (!apart) return await route.continue({ headers });
+        const answer = await route.fetch({ headers, maxRedirects: 0 }), link = answer.headers()["location"];
+        if (answer.status() !== 307 || !link) return await route.fulfill({ response: answer });
+        return await route.fulfill({ response: await context.request.get(link, { headers: { Origin: site.origin } }) });
+      } catch {
+        await route.abort().catch(() => undefined); // the page closed with a request in flight; its error names the request, so it is dropped
+      }
+    });
 
     // every call the page makes of the API, and the jobs it is waiting for
     const sent = new Map<Request, number>(), reading: Promise<void>[] = [], jobs = new Map<string, { state: string; heard: number }>();

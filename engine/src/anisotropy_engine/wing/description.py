@@ -66,8 +66,8 @@ class WingMaterial(BaseModel):
 
 
 class CoreMaterial(BaseModel):
-    """A sandwich core's stiffness and strength. The hand calculation reads only the core's density (sandwich.py takes its in-plane
-    stiffness as zero and its shear stiffness as infinite); the finite element model reads these (ADR-0117)."""
+    """A sandwich core's stiffness and strength. The hand calculation reads its shear modulus, for the panels' buckling, and takes its
+    in-plane stiffness as zero (sandwich.py); the finite element model reads all of them (ADR-0117)."""
 
     model_config = _FROZEN
 
@@ -107,7 +107,7 @@ class Layup(BaseModel):
     half_stack_deg: tuple[float, ...]
     core_thickness_m: NonNegativeFloat = 0.0  # no core: a solid laminate
     core_density_kg_m3: PositiveFloat | None = None
-    core: CoreMaterial | None = None  # the core's stiffness, which the finite element model needs and the hand calculation does not
+    core: CoreMaterial | None = None  # the core's stiffness, which the finite element model needs and the hand calculation's buckling loads read
     zones: tuple[Zone, ...] = ()  # in order from the root, none overlapping another
 
     @field_validator("zones")

@@ -77,6 +77,52 @@ export async function wakeSolver(call: SolverCall): Promise<WakeAnswer> {
   return answer.status === 200 && busy === true ? "busy" : "free";
 }
 
+/** The solvers a set of problems solved at once always leaves to the people on the site (ADR-0241). */
+export const LEFT_TO_OTHERS = 10;
+
+/** How many solvers the answer's wake-up header asks for: one for a page that opened; a set's own count (ADR-0241 amendment 2), never
+ * more than the pool less the solvers left to others; one for anything that is no whole number. */
+export function wakeCount(header: string, pool = SOLVER_POOL): number {
+  const asked = /^[0-9]{1,3}$/.test(header.trim()) ? Number(header.trim()) : 1;
+  return Math.max(1, Math.min(asked, pool - LEFT_TO_OTHERS));
+}
+
+/** What a solver says when a set wakes it: `free` or `busy` as `wakeSolver` tells them, `down` when its container gave no answer of
+ * its own (the platform had no instance for it yet, or it did not start in time). */
+export type Ready = WakeAnswer | "down";
+
+/** One solver asked for a set. The ask starts a sleeping container, as the wake-up's does; an answer of 500 or more is the proxy's,
+ * not the solver's, and no answer at all is the same. */
+export async function readySolver(call: SolverCall): Promise<Ready> {
+  let answer: SolverAnswer;
+  try {
+    answer = await call("GET", STATE_PATH);
+  } catch {
+    return "down";
+  }
+  if (answer.status >= 500) return "down";
+  const busy: unknown = typeof answer.body === "object" && answer.body !== null ? Reflect.get(answer.body, "busy") : null;
+  return answer.status === 200 && busy === true ? "busy" : "free";
+}
+
+/** A set's wake-up (ADR-0241 amendment 2): the pool's solvers are asked in the consumer's order, several at once, until `wanted` of
+ * them are awake and free or the pool is used up to the solvers left to others. A solver that runs someone's job is passed over and
+ * the next one asked in its place; one that is down is counted as not ready, and the set asks again. Returns how many are free. */
+export async function wakeMany(ready: (name: string) => Promise<Ready>, names: string[], wanted: number): Promise<{ wanted: number; free: number; busy: number; down: number }> {
+  const most = Math.max(0, names.length - LEFT_TO_OTHERS), goal = Math.min(wanted, most);
+  let free = 0, busy = 0, down = 0, next = 0;
+  while (free + down < goal && next < most) {
+    const round = names.slice(next, Math.min(most, next + goal - free - down));
+    next += round.length;
+    for (const answer of await Promise.all(round.map((name) => ready(name).catch((): Ready => "down")))) {
+      if (answer === "free") free += 1;
+      else if (answer === "busy") busy += 1;
+      else down += 1;
+    }
+  }
+  return { wanted: goal, free, busy, down };
+}
+
 /** The pool's solvers asked in the consumer's order (`solverNames`) until one is free: that is the solver the next job goes to, and
  * it is awake now. At most one sleeping container is started, since every solver asked before it runs a job. A solver that cannot
  * be reached ends the walk: the job's own start will try it again. Returns the solver that is ready, or null, and why. */

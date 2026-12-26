@@ -1,0 +1,128 @@
+{
+ "schema": "anisotropy.worked-repair.v1",
+ "id": "yielding-adhesive-doubler",
+ "name": "Bonded doubler whose adhesive yields: is the bond strong enough, and how narrow can it be",
+ "kind": "calculation",
+ "means": "A thin aluminium skin has a doubler of the same alloy bonded to it. The adhesive is taken as elastic up to a steady shear stress and plastic after it. The example checks that the bond can pass the largest load the doubler can ever take from the skin, and finds the smallest width of the doubler.",
+ "method": [
+  "Work out the bond's elastic exponent from the adhesive's shear modulus over its thickness and the stiffness per width of the skin and of the doubler.",
+  "Find the most the bond can be asked to pass: the skin's strength times its thickness, shared between skin and doubler by their stiffness.",
+  "Find what the bond can pass: the plastic shear stress over the exponent, times a root that grows with the plastic strain over the elastic one.",
+  "Compare the two. The bond is strong enough where it can pass more than it can be asked to.",
+  "Add the elastic zone and the plastic zone for the smallest width, measured from the last row of fasteners to the nearest edge of the doubler."
+ ],
+ "came_out": "The bond could pass several times what it could be asked to, so the skin would break first, and the smallest width came out small.",
+ "lesson": "A ductile adhesive's plastic strain, not its peak stress, gives most of the bond's strength. The report says tolerances in making the part usually ask for a wider doubler than the calculation.",
+ "words": [
+  "elastic-plastic adhesive",
+  "adhesive yielding",
+  "plastic zone",
+  "bond stronger than the skin",
+  "minimum doubler width",
+  "ductile adhesive"
+ ],
+ "source": {
+  "key": "nasa-cr-112238",
+  "report": "NASA CR-112238",
+  "title": "Non-classical adhesive-bonded joints in practical aerospace construction",
+  "authors": "L. J. Hart-Smith, Douglas Aircraft Co., for NASA Langley Research Center",
+  "year": 1973,
+  "where": "Example 2; method in section 2.2 (equations 33 to 58), design steps (1) to (4)",
+  "pages": [
+   "21"
+  ],
+  "url": "https://ntrs.nasa.gov/citations/19740004442",
+  "rights": "Public use permitted (NASA technical reports server)"
+ },
+ "values": [
+  {
+   "what": "Skin thickness (7075-T6 aluminium)",
+   "value": "0.030",
+   "unit": "in",
+   "page": "21",
+   "is": "given"
+  },
+  {
+   "what": "Doubler thickness (same material)",
+   "value": "0.020",
+   "unit": "in",
+   "page": "21",
+   "is": "given"
+  },
+  {
+   "what": "Adhesive plastic shear stress, tau_p (Epon 951)",
+   "value": "6000",
+   "unit": "psi",
+   "page": "21",
+   "is": "given"
+  },
+  {
+   "what": "Plastic to elastic adhesive shear strain ratio, gamma_p / gamma_e",
+   "value": "20",
+   "unit": "",
+   "page": "21",
+   "is": "given"
+  },
+  {
+   "what": "Adhesive shear modulus, G",
+   "value": "6.0 x 10^4",
+   "unit": "psi",
+   "page": "21",
+   "is": "given"
+  },
+  {
+   "what": "Bond line thickness, eta",
+   "value": "0.005",
+   "unit": "in",
+   "page": "21",
+   "is": "given"
+  },
+  {
+   "what": "Young's modulus of the aluminium, E",
+   "value": "10^7",
+   "unit": "psi",
+   "page": "21",
+   "is": "given"
+  },
+  {
+   "what": "Ultimate strength of the aluminium",
+   "value": "75",
+   "unit": "ksi",
+   "page": "21",
+   "is": "given"
+  },
+  {
+   "what": "lambda",
+   "value": "10.0",
+   "unit": "1/in",
+   "page": "21",
+   "is": "result"
+  },
+  {
+   "what": "Largest bond load per inch of width",
+   "value": "900",
+   "unit": "lb/in",
+   "page": "21",
+   "is": "result"
+  },
+  {
+   "what": "Adhesive bond capability",
+   "value": "3842",
+   "unit": "lb/in",
+   "page": "21",
+   "is": "result"
+  },
+  {
+   "what": "Smallest doubler width",
+   "value": "0.45",
+   "unit": "in",
+   "page": "21",
+   "is": "result"
+  }
+ ],
+ "slips": [],
+ "checked": {
+  "record": "WE-02",
+  "on": "2026-12-25"
+ }
+}

@@ -238,9 +238,18 @@ def _core(name: Any) -> str:
     return " ".join(word.capitalize() if word.isalpha() else word.upper() for word in str(name).replace("_", "-").split("-"))
 
 
-def wing_verdict(report: dict[str, Any]) -> tuple[str, ...]:
+def _check_margins(check: dict[str, Any]) -> list[tuple[str, float]]:
+    """What a wing's finite element check found besides its plies' margins: its core's lowest margin in shear and its panels' lowest in
+    buckling, each where the check has one (ADR-0117 amendment 4)."""
+    core = [c["core"] for c in check.get("cases") or [] if c.get("core") is not None]
+    panels = [(b["margin_ultimate"], str(b.get("part") or "panel").lower()) for b in check.get("buckling") or [] if b.get("margin_ultimate") is not None]
+    return ([("core shear", min(core))] if core else []) + ([(f"{min(panels)[1]} buckling", min(panels)[0])] if panels else [])
+
+
+def wing_verdict(report: dict[str, Any], check: dict[str, Any] | None = None) -> tuple[str, ...]:
     """The engine's verdict on a wing in the wing page's words (`answerWords` in lib/wing.ts): passes or fails the cases run, and the lowest
-    margin with where it is, on which strengths, in which case."""
+    margin with where it is, on which strengths, in which case. A finite element check that finds a margin under nothing where the hand
+    calculation finds none comes first, as on the page (`feShort`)."""
     cases = report.get("cases") or []
     governing = report.get("governing")
     if not cases or not governing:
@@ -248,7 +257,11 @@ def wing_verdict(report: dict[str, Any]) -> tuple[str, ...]:
     ran = len(cases)
     failing = sum(1 for c in cases if any((c["checks"][n].get("margin_ultimate") or 0) < 0 for n in CHECK_NAMES if n in c["checks"]))
     plural = "s" if ran != 1 else ""
-    said = f"Passes the {ran} case{plural} run." if report.get("passes") else f"Fails {failing} of the {ran} case{plural} run."
+    fe = (check or {}).get("lowest") or {}
+    short = [] if fe.get("margin_ultimate") is None else [(CHECK_WORDS.get(fe.get("check", ""), str(fe.get("check") or "strength")).lower(), fe["margin_ultimate"])]
+    what, least = min([*short, *_check_margins(check or {}), ("", 0.0)], key=lambda found: found[1])
+    first = (f"Fails in the finite element check: {what} {_margin(least)}.",) if least < 0 and report.get("passes") else ()
+    said = f"By hand, passes the {ran} case{plural} run." if first else f"Passes the {ran} case{plural} run." if report.get("passes") else f"Fails {failing} of the {ran} case{plural} run."
     case = next((c for c in cases if c["number"] == governing["case"] and c["altitude"] == governing["altitude"]), None)
     check = None if case is None else case["checks"].get(governing["check"])
     basis = (report.get("material") or {}).get("strength_basis")
@@ -256,7 +269,7 @@ def wing_verdict(report: dict[str, Any]) -> tuple[str, ...]:
     where = "" if check is None else f", {_where(check, (report.get('units') or {}).get('length', 'm'))}"
     detail = (f"Lowest margin {_margin(governing['margin_ultimate'])} on {strengths}: {CHECK_WORDS.get(governing['check'], governing['check']).lower()}"
               f"{where}, case {governing['case']} ({governing['label']}).")
-    return (said, detail)
+    return (*first, said, detail)
 
 
 def wing_theory(checked: bool) -> tuple[str, ...]:
@@ -372,6 +385,10 @@ def wing_record(wing: dict[str, Any], report: dict[str, Any], check: dict[str, A
                 fe["margin_ultimate"], key=True)
             add("fe_lowest_where", "results", "Where the model's lowest margin is",
                 f"{CHECK_WORDS.get(fe.get('check', ''), fe.get('check', '')).lower()}, {_fe_where(fe, length)}, case {fe.get('case')} ({fe.get('label')})")
+        for key, (what, margin) in zip(("fe_core", "fe_buckling"), [
+                next((found for found in _check_margins(check) if (found[0] == "core shear") == core), (None, None)) for core in (True, False)]):
+            if margin is not None:
+                add(key, "results", f"Lowest margin by the model, {what}", _margin(margin), margin)
         if hand.get("margin_ultimate") is not None:
             add("fe_lowest_hand", "results", "Lowest margin by hand, read from the same distance out", _margin(hand["margin_ultimate"]),
                 hand["margin_ultimate"], key=True)
@@ -425,8 +442,9 @@ def wing_record(wing: dict[str, Any], report: dict[str, Any], check: dict[str, A
         runs.append({"what": "finite element check", **(check_run or {})})
     else:
         limits.append("No finite element check of this wing is among the project's runs, so its results are the hand calculation's alone.")
-    # what neither the hand calculation nor the model checks, a sentence each (ADR-0117 amendment 3), said once
-    limits += list(dict.fromkeys(str(words) for words in [*(report.get("not_checked") or []), *((check or {}).get("not_checked") or [])]))
+    # what the answer leaves out, a sentence each (ADR-0117 amendments 3 and 4): what the model leaves out where it ran, else the hand's
+    left = report.get("not_checked") if check is None or "not_checked" not in check else check["not_checked"]
+    limits += [str(words) for words in left or []]
     unmet = [r for r in report.get("rules") or [] if r.get("met") is False]
     add("rules_not_met", "checks", "Design rules not met, counted once for each layup, stretch and ply drop", str(len(unmet)), len(unmet))
     for words in dict.fromkeys(str(r.get("words")) for r in unmet):  # each rule once, with the layups it is not met by and how often
@@ -442,7 +460,7 @@ def wing_record(wing: dict[str, Any], report: dict[str, Any], check: dict[str, A
         limits.append("The strengths are the material's test means, not design values, so every margin here is on mean strengths.")
     limits.append("The box between the spars is worked as one closed thin-walled cell; the skin ahead of the front spar and behind the rear "
                   "spar carries no load in the hand calculation.")
-    return Record(kind="wing", title=str(wing.get("title") or "Untitled wing"), facts=tuple(facts), verdict=wing_verdict(report),
+    return Record(kind="wing", title=str(wing.get("title") or "Untitled wing"), facts=tuple(facts), verdict=wing_verdict(report, check),
                   limits=tuple(limits), theory=wing_theory(check is not None), runs=tuple(runs))
 
 

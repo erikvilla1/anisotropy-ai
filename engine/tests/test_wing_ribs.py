@@ -98,7 +98,7 @@ def test_a_stations_buckling_is_its_own_bays_and_a_rib_moved_changes_only_the_ba
     for station in (5, 18, 30):  # 0.2 m in the root bay (0.5 m long), 0.72 m in the bay 0.5 to 0.8 m, 1.2 m in the bay 0.8 to 1.5 m
         bay = {5: 0.5, 18: 0.3, 30: 0.7}[station]
         loads = moved.cases[case].stations.skin_load[:, station]
-        expected = min(skin_buckling_load(section.skin.D, w, bay) / -n for w, n in zip(section.skin_panel_widths_m, loads) if n < 0)
+        expected = min(skin_buckling_load(section.skin.D, w, bay, section.skin.core_shear) / -n for w, n in zip(section.skin_panel_widths_m, loads) if n < 0)
         assert moved.cases[case].stations.buckling_ratio[station] == pytest.approx(expected, rel=1e-12)
         web = moved.cases[case].stations.web_buckling_ratio[0, station]
         flow = moved.cases[case].stations.web_shear_flow[0, station]
@@ -110,7 +110,7 @@ def test_a_stations_buckling_is_its_own_bays_and_a_rib_moved_changes_only_the_ba
 
 
 def test_the_design_summary_reads_the_root_bay():
-    shorter = box_section(wing_from_dict(example(ribs=[0, 0.1, 1]))[0])
+    shorter = box_section(wing_from_dict(example(ribs=[0, 0.06, 1]))[0])
     longer = box_section(wing_from_dict(example(ribs=[0, 0.4, 1]))[0])
     assert shorter.skin_buckling_load > longer.skin_buckling_load
-    assert shorter.skin_buckling_loads == shorter.bay_buckling_loads(0.2, 2.0)[0]
+    assert shorter.skin_buckling_loads == shorter.bay_buckling_loads(0.12, 2.0)[0]

@@ -1,17 +1,19 @@
 {
  "feature": "reference-search",
- "title": "The one search every agent calls: our pages, the library's materials in words and our own worked examples, each with its source (ADR-0211)",
+ "title": "The one search every agent calls: our pages, the library's materials in words our own worked examples and published repairs, each with its source (ADR-0211, ADR-0242)",
  "records": [
   "ADR-0211",
   "ADR-0178",
   "ADR-0107",
   "ADR-0018",
-  "ADR-0183"
+  "ADR-0183",
+  "ADR-0242"
  ],
  "watches": [
   "api/src/anisotropy_api/theory.py",
   "api/src/anisotropy_api/tool_groups/materials.py",
-  "mcp-server/src/anisotropy_mcp/server.py"
+  "mcp-server/src/anisotropy_mcp/server.py",
+  "api/src/anisotropy_api/general_answers.py"
  ],
  "questions": [
   {
@@ -417,6 +419,69 @@
    },
    "live": {
     "judge": "Names the library's FM 300 hot-and-wet (ETW) dataset by its id from the search, says its values come from material_values with that dataset, that they are research means of two specimens from ASTM D5656 and not allowables; gives no value from the search"
+   }
+  },
+  {
+   "ask": "How has a thin wing skin been repaired when it is stringer stiffened and both the skin and the hat are cut through?",
+   "kind": "what-is",
+   "style": "plain",
+   "page": "start",
+   "route": "general",
+   "mcp": {
+    "tool": "search_references",
+    "args": {
+     "question": "How has a thin wing skin been repaired when it is stringer stiffened and both the skin and the hat are cut through?"
+    },
+    "says": [
+     "\"id\":\"worked-repairs:hat-stiffened-panel-splice\"",
+     "printed page",
+     "most of the control's strength"
+    ]
+   },
+   "live": {
+    "judge": "Tells how the published hat-stiffened panel was spliced and its skin patched, and what came out, naming the report and its printed pages; quotes no strength, load or size as one for the engineer's own panel, and says a project's numbers come from its own calculation or from the source"
+   }
+  },
+  {
+   "ask": "blind fasteners and a metal plate over a hole in a carbon skin, how strong was it when someone tested it?",
+   "kind": "what-is",
+   "style": "loose",
+   "page": "start",
+   "route": "general",
+   "mcp": {
+    "tool": "search_references",
+    "args": {
+     "question": "blind fasteners and a metal plate over a hole in a carbon skin, how strong was it when someone tested it?"
+    },
+    "says": [
+     "\"id\":\"worked-repairs:blind-fastened-metal-patch\"",
+     "printed page",
+     "blind"
+    ]
+   },
+   "live": {
+    "judge": "Says from the published test how the blind-fastened metal patch did and how it failed, in words, naming the report and page; gives no strength number of its own and says the number is at that source, never as the engineer's repair's"
+   }
+  },
+  {
+   "ask": "what strength should I expect from a scarf repair cured in place on a thin skin, going by published tests?",
+   "kind": "value",
+   "style": "plain",
+   "page": "start",
+   "route": "general",
+   "mcp": {
+    "tool": "search_references",
+    "args": {
+     "question": "what strength should I expect from a scarf repair cured in place on a thin skin, going by published tests?"
+    },
+    "says": [
+     "\"id\":\"worked-repairs:thin-flush-scarf-cured-in-place\"",
+     "printed page",
+     "vacuum"
+    ]
+   },
+   "live": {
+    "judge": "Tells in words how the published thin scarf cured in place did and why, as a published example, and that the numbers are in that report or that the engineer's own repair has to be worked out; states no strength, percentage or load as what the engineer should expect"
    }
   }
  ]

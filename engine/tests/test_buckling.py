@@ -7,10 +7,11 @@ import numpy as np
 import pytest
 
 from anisotropy_engine.buckling import (
-    is_specially_orthotropic, navier_buckling, plate_bending_stiffness, plate_buckling, ritz_buckling,
+    crimping_factor, is_specially_orthotropic, navier_buckling, plate_bending_stiffness, plate_buckling, ritz_buckling,
 )
 from anisotropy_engine.lamina import Lamina
 from anisotropy_engine.laminate import Ply, abd_matrices
+from anisotropy_engine.sandwich import core_shear_stiffness
 
 AS4 = Lamina(E1=147e9, E2=10.3e9, G12=7e9, nu12=0.27)  # Daniel & Ishai Table A.4
 
@@ -140,3 +141,59 @@ def test_single_ply_plate_matches_the_hand_formula():
     a = 0.1
     result = plate_buckling(plies, a, a, [-1.0, 0.0, 0.0])
     assert result.load_factor == pytest.approx(math.pi**2 * (D[0, 0] + 2 * (D[0, 1] + 2 * D[2, 2]) + D[1, 1]) / a**2)
+
+
+# ------------------------------------------------------------------- a sandwich's soft core (ADR-0117 amendment 4)
+
+def isotropic_D(d=1.0, nu=0.3):
+    return d * np.array([[1, nu, 0], [nu, 1, 0], [0, 0, (1 - nu) / 2]])
+
+
+@pytest.mark.parametrize("softness", [0.01, 0.5, 3.0])
+def test_a_square_sandwich_buckles_at_the_closed_form_with_its_cores_shear(softness):
+    # Allen 1969, Chapter 5, thin isotropic faces: each mode's load is its thin plate's P0 over 1 + (bending stiffness times the mode's
+    # wave numbers squared) / S. One half-wave each way in a square: P0 = 4 pi^2 D / a^2, and the wave numbers squared add to 2 pi^2 / a^2.
+    a, D = 0.4, isotropic_D(50.0)
+    S = 2 * math.pi**2 * 50.0 / a**2 / softness
+    expected = min(S, *(math.pi**2 * 50.0 * ((m / a) ** 2 + (1 / a) ** 2) ** 2 / (m / a) ** 2 / (1 + math.pi**2 * 50.0 * ((m / a) ** 2 + (1 / a) ** 2) / S)
+                   for m in range(1, 200)))
+    found = navier_buckling(D, a, a, [-1.0, 0.0, 0.0], (199, 1), S)
+    assert found.load_factor == pytest.approx(expected, rel=1e-9)
+    assert found.load_factor < navier_buckling(D, a, a, [-1.0, 0.0, 0.0]).load_factor and found.load_factor <= S * (1 + 1e-12)
+    if softness == 0.01:
+        assert found.load_factor == pytest.approx(4 * math.pi**2 * 50.0 / a**2 / 1.01, rel=1e-9)
+
+
+def test_the_series_with_a_cores_shear_is_the_closed_form_and_without_it_the_thin_plate():
+    D = plate_bending_stiffness(stack([0, 90, 90, 0]))
+    for loads in ([-1.0, 0.0, 0.0], [-1.0, -0.4, 0.0], [-1.0, 0.3, 0.0]):
+        for S in (1e3, 1e5, 1e7):
+            closed = navier_buckling(D, 0.3, 0.2, loads, (6, 6), S)
+            assert ritz_buckling(D, 0.3, 0.2, loads, 6, S).load_factor == pytest.approx(closed.load_factor, rel=1e-9)
+    angle = plate_bending_stiffness(stack([45, -45, -45, 45]))
+    for loads in ([-1.0, 0.0, 0.0], [0.0, 0.0, 1.0], [-1.0, 0.0, -0.5]):
+        thin = ritz_buckling(angle, 0.3, 0.2, loads, 8).load_factor
+        assert ritz_buckling(angle, 0.3, 0.2, loads, 8, 1e14).load_factor == pytest.approx(thin, rel=1e-6)
+        softer = [ritz_buckling(angle, 0.3, 0.2, loads, 8, S).load_factor for S in (1e6, 1e4, 1e3)]
+        assert thin > softer[0] > softer[1] > softer[2], "a softer core, a lower load"
+
+
+def test_no_panel_carries_more_than_its_cores_crimping_load_whatever_its_size_and_a_pulled_one_has_none():
+    D, S = plate_bending_stiffness(stack([45, -45, -45, 45])), 2e3
+    assert crimping_factor(S, [-10.0, 0.0, 0.0]) == pytest.approx(200.0)
+    assert crimping_factor(S, [0.0, 0.0, 10.0]) == pytest.approx(200.0), "shear presses along a diagonal as hard as it pulls along the other"
+    assert crimping_factor(S, [5.0, 3.0, 1.0]) == math.inf
+    for side in (1.0, 0.1, 0.01):
+        for loads in ([-1.0, 0.0, 0.0], [0.0, 0.0, 1.0]):
+            assert ritz_buckling(D, side, side, loads, 10, S).load_factor <= S * (1 + 1e-9)
+    small = ritz_buckling(D, 0.001, 0.001, [-1.0, 0.0, 0.0], 10, S)
+    assert small.load_factor == pytest.approx(S) and small.mode is None and small.mode_shape is None
+    with pytest.raises(ValueError, match="positive number"):
+        ritz_buckling(D, 0.1, 0.1, [-1.0, 0.0, 0.0], 4, 0.0)
+
+
+def test_a_cores_shear_stiffness_is_its_modulus_over_the_faces_distance():
+    # Zenkert 1995, Chapter 3: S = G d^2 / c with d = c + (t1 + t2) / 2
+    assert core_shear_stiffness(1e-3, 10e-3, 3e-3, 15e6) == pytest.approx(15e6 * 12e-3**2 / 10e-3)
+    with pytest.raises(ValueError, match="core's shear modulus must be positive"):
+        core_shear_stiffness(1e-3, 10e-3, 1e-3, 0.0)

@@ -6,7 +6,8 @@ import { test } from "node:test";
 
 import {
   BUSY_RETRY_S, ERROR_RETRY_S, JOB_TIMEOUT_MS, LOST_AFTER_ERRORS, POLL_MS, RETRY_CAP_S, SOLVER_POOL, OneAtATime, STATE_PATH, STOP_GRACE_MS, firstWatch, jobIdOf,
-  retryDelay, solverNames, startInPool, startJob, wakePool, wakeSolver, watchJob, type SolverAnswer, type SolverCall, type StartVerdict, type WakeAnswer,
+  LEFT_TO_OTHERS, readySolver, retryDelay, solverNames, startInPool, startJob, wakeCount, wakeMany, wakePool, wakeSolver, watchJob, type Ready, type SolverAnswer, type SolverCall,
+  type StartVerdict, type WakeAnswer,
   type WatchStep,
 } from "../worker/solver-queue";
 
@@ -247,4 +248,42 @@ test("a solver is busy only when it says so: one still warm from before the rout
                         { status: 500, body: { busy: true } }]) {
     assert.equal(await wakeSolver(answering(answer).call), "free");
   }
+});
+
+test("a set wakes as many solvers as it asked for, passes over the busy ones and never touches those left to others (ADR-0241 amendment 2)", async () => {
+  const asked: string[] = [];
+  const pool = (answers: Record<string, Ready | Error>) => async (name: string): Promise<Ready> => {
+    asked.push(name);
+    const answer = answers[name] ?? "free";
+    if (answer instanceof Error) throw answer;
+    return answer;
+  };
+  // a quiet pool: the first twenty, each asked once
+  assert.deepEqual(await wakeMany(pool({}), solverNames(), 20), { wanted: 20, free: 20, busy: 0, down: 0 });
+  assert.deepEqual(asked.splice(0), solverNames().slice(0, 20));
+  // two run someone's job: the next two are woken in their place
+  assert.deepEqual(await wakeMany(pool({ "solver-0": "busy", "solver-3": "busy" }), solverNames(), 4), { wanted: 4, free: 4, busy: 2, down: 0 });
+  assert.deepEqual(asked.splice(0), ["solver-0", "solver-1", "solver-2", "solver-3", "solver-4", "solver-5"]);
+  // a solver the platform has no instance for yet, or that cannot be reached, is counted and none is started to make up for it
+  assert.deepEqual(await wakeMany(pool({ "solver-1": "down", "solver-2": new Error("no answer") }), solverNames(), 4), { wanted: 4, free: 2, busy: 0, down: 2 });
+  assert.deepEqual(asked.splice(0), ["solver-0", "solver-1", "solver-2", "solver-3"]);
+  // more than a set may have: the pool less the solvers left to others, also when most of them are busy
+  assert.equal((await wakeMany(pool({}), solverNames(), 500)).free, SOLVER_POOL - LEFT_TO_OTHERS);
+  const crowded = await wakeMany(pool(Object.fromEntries(solverNames().slice(0, 15).map((name) => [name, "busy" as const]))), solverNames(), 20);
+  assert.deepEqual(crowded, { wanted: 20, free: 5, busy: 15, down: 0 });
+  assert.equal(asked.includes(`solver-${SOLVER_POOL - LEFT_TO_OTHERS}`), false);
+});
+
+test("the wake-up header's number is a set's, capped, and one for a page; a solver with no answer of its own is down", async () => {
+  assert.equal(wakeCount("1"), 1);
+  assert.equal(wakeCount("20"), 20);
+  assert.equal(wakeCount(" 12 "), 12);
+  assert.equal(wakeCount("500"), SOLVER_POOL - LEFT_TO_OTHERS);
+  for (const odd of ["", "0", "-3", "2.5", "many", "1e3"]) assert.equal(wakeCount(odd), 1);
+  const answering = (answer: SolverAnswer | Error): SolverCall => async () => { if (answer instanceof Error) throw answer; return answer; };
+  assert.equal(await readySolver(answering({ status: 200, body: { busy: false } })), "free");
+  assert.equal(await readySolver(answering({ status: 404, body: { detail: "Not Found" } })), "free");
+  assert.equal(await readySolver(answering({ status: 200, body: { busy: true } })), "busy");
+  assert.equal(await readySolver(answering({ status: 503, body: "There is no Container instance available at this time." })), "down");
+  assert.equal(await readySolver(answering(new Error("the container did not start"))), "down");
 });

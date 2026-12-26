@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { asksWhy, factsOf, headed, HEADING_ROOM, readAt, whyLines, withheldNote } from "../lib/result-why";
+import { asksWhy, factsOf, generalLines, headed, HEADING_ROOM, readAt, reportLink, whyLines, withheldNote } from "../lib/result-why";
 import { readResultAnswer, StudioError, type ResultAnswer } from "../lib/studio-api";
 
 const FAILURE = { id: "engine:5-failure", document: "Laminate theory", title: "5. Failure" };
@@ -93,4 +93,11 @@ test("an answer from the API is read only in its own shape", () => {
   for (const bad of [null, {}, { ...answer(), prose: "text" }, { ...answer(), sources: [{ id: "a" }] }, { ...answer(), covered: "yes" }, { ...answer(), withheld: undefined }]) {
     assert.throws(() => readResultAnswer(bad), StudioError);
   }
+});
+
+test("an answer that rests on a published repair names its report and page, and links it where the link is a web address (ADR-0242)", () => {
+  const repair = { id: "worked-repairs:a", document: "Worked repair examples", title: "A splice", cited: "NASA CR-1 (1979), printed page 14", url: "https://ntrs.nasa.gov/citations/1" };
+  const said = answer({ sources: [FAILURE, repair, { ...repair, id: "worked-repairs:b", cited: "Handbook, printed page 2", url: null }, { ...repair, id: "worked-repairs:c", url: "javascript:x" }] });
+  assert.deepEqual(generalLines(said).sources.slice(0, 2), ["Laminate theory, 5. Failure", "Worked repair examples, A splice (NASA CR-1 (1979), printed page 14)"]);
+  assert.deepEqual(said.sources.map(reportLink), [null, repair.url, null, null]);
 });

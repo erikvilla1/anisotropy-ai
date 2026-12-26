@@ -11,11 +11,12 @@ import json
 import re
 import threading
 import time
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any, Callable
+from typing import Any, Callable, Iterator
 
 ROOT = Path(__file__).resolve().parents[1]
 WRANGLER = ROOT / "wrangler.jsonc"  # the live site's settings, its model among them
@@ -36,7 +37,9 @@ UNKNOWN_PRICE = (15.0, 75.0)  # a model not listed is budgeted as an expensive o
 FAST_PRICES = {"claude-opus-5-5": (8.0, 40.0), "claude-fable-5-2": (16.0, 80.0)}
 CACHE_READ = {"claude-opus-5-6": 0.05, "claude-opus-5-5": 0.05, "claude-sonnet-5-5": 0.05}
 CACHE_WRITE = 1.25
-CHARS_PER_TOKEN = 3.0  # an estimate on the high side, for the budget only
+CACHE_LIFE = 240.0  # seconds a part is counted on to stay in the prompt cache after its last use; the API keeps it for 300
+CACHE_LEAST = 4096  # tokens a part is estimated at before it is counted on to be kept at all: the most any model asks for
+CHARS_PER_TOKEN = 2.4  # for the budget only, on the high side: 2.51 were measured on 22 readers' requests, 2.67 on the MCP client's tools
 OUTPUT_GUESS = 800  # tokens an answer is budgeted at, or its max_tokens when lower
 AT_ONCE = 8  # requests sent at the same time when not in a batch, well under the API's rate limits
 
@@ -135,7 +138,11 @@ class Store:
 class Spend:
     """What the run has spent, from the usage each answer reports, against its budget. Requests sent at the same time reserve their
     estimate first, so together they cannot pass the budget either. A request that would fit once the requests under way are answered
-    waits for them, since their estimates are on the high side and what they cost is counted when they end (ADR-0121 amendment 11)."""
+    waits for them, since their estimates are on the high side and what they cost is counted when they end (ADR-0121 amendment 11).
+
+    It also knows which parts the run's requests share are in the prompt cache, from the usage of their answers. A part becomes readable
+    there only once the first request that sent it is being answered, so that request goes alone and the others read what it wrote: sent
+    together, each pays to write it (ADR-0121 amendment 22)."""
 
     def __init__(self, budget: float, spent: float = 0.0):
         self.budget = budget
@@ -145,6 +152,9 @@ class Spend:
         self.settled = threading.Condition(self.lock)
         self.calls: list[dict[str, Any]] = []  # every answer's usage as it came, for the cost record (ADR-0120 amendment 3)
         self.asker = "check_reader"  # what a call not made by the judge is for; the MCP client's run sets check_mcp
+        self.cached: dict[str, float] = {}  # a shared part's name, and when the last request that wrote or read it was sent
+        self.uncached: set[str] = set()  # the shared parts an answer's usage says the API did not keep
+        self.first: dict[str, threading.Lock] = {}  # held by the request that writes a shared part, while the others wait
 
     def reserve(self, estimate: float, count: int) -> None:
         with self.settled:
@@ -161,12 +171,52 @@ class Spend:
             self.settled.notify_all()
 
     @staticmethod
-    def estimate(params: dict[str, Any], batch: bool) -> float:
+    def estimate(params: dict[str, Any], batch: bool, cached: bool | None = None) -> float:
+        """What a request may cost, on the high side. The part marked for the prompt cache is at the plain price for a request sent with
+        others of its kind, since some write it and most read it; a request sent alone pays to write it, or to read it when `cached`."""
         fast = params.get("speed") == "fast"
         price_in, price_out = (FAST_PRICES if fast else PRICES).get(params["model"], UNKNOWN_PRICE)
-        tokens_in = len(json.dumps(params, ensure_ascii=False)) / CHARS_PER_TOKEN
+        shared = tokens_of(shared_part(params))
+        plain = tokens_of(for_sending(params)) - shared
         tokens_out = min(int(params.get("max_tokens", OUTPUT_GUESS)), OUTPUT_GUESS)
-        return (tokens_in * price_in + tokens_out * price_out) / 1e6 * (0.5 if batch else 1.0)
+        of_input = 1.0 if cached is None else CACHE_READ.get(params["model"], 0.1) if cached else CACHE_WRITE
+        return ((plain + shared * of_input) * price_in + tokens_out * price_out) / 1e6 * (0.5 if batch else 1.0)
+
+    def holds(self, name: str) -> bool:
+        """Whether a shared part is counted on to be in the prompt cache: a request of this run wrote or read it a moment ago."""
+        with self.lock:
+            sent = self.cached.get(name)
+        return sent is not None and time.monotonic() - sent < CACHE_LIFE
+
+    def saw(self, params: dict[str, Any], usage: dict[str, Any], sent: float) -> None:
+        """What an answer's usage says of its request's shared part: kept in the prompt cache, or not."""
+        name = name_of(shared_part(params))
+        with self.lock:
+            if (usage.get("cache_read_input_tokens") or 0) + (usage.get("cache_creation_input_tokens") or 0) > 0:
+                self.cached[name] = max(sent, self.cached.get(name, sent))
+                self.uncached.discard(name)
+            else:
+                self.cached.pop(name, None)
+                self.uncached.add(name)
+
+    @contextmanager
+    def first_alone(self, params: dict[str, Any]) -> Iterator[bool]:
+        """Around the sending of a request, and says whether its shared part is counted on to be in the prompt cache. The first request
+        that has a part goes alone; those that wait for it then read the part. One that failed leaves its place to the next. A part too
+        short to be kept, or found not to be, holds nobody up."""
+        part = shared_part(params)
+        name = name_of(part)
+        if tokens_of(part) < CACHE_LEAST or name in self.uncached:
+            yield False
+            return
+        if not self.holds(name):
+            with self.lock:
+                place = self.first.setdefault(name, threading.Lock())
+            with place:
+                if not self.holds(name) and name not in self.uncached:  # not written while this one waited
+                    yield False
+                    return
+        yield self.holds(name)
 
     def add(self, model: str, usage: dict[str, Any], batch: bool) -> None:
         fast = str(usage.get("speed") or "").lower() == "fast"
@@ -190,6 +240,24 @@ def for_sending(params: dict[str, Any]) -> dict[str, Any]:
     if isinstance(sent.get("system"), str):
         sent["system"] = [{"type": "text", "text": sent["system"], "cache_control": {"type": "ephemeral"}}]
     return sent
+
+
+def shared_part(params: dict[str, Any]) -> dict[str, Any]:
+    """What a request has in common with the others of its kind and is marked for the prompt cache as it is sent: its tools, its
+    instructions and its answer's schema, all that comes before the words asked. Empty for a request with no instructions to mark."""
+    sent = for_sending(params)
+    if not any("cache_control" in block for block in sent.get("system") or []):
+        return {}
+    return {key: value for key, value in sent.items() if key not in ("messages", "max_tokens")}
+
+
+def name_of(part: dict[str, Any]) -> str:
+    return hashlib.sha256(json.dumps(part, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()
+
+
+def tokens_of(part: dict[str, Any]) -> float:
+    """About how many tokens a request, or a part of one, is read as: for the budget, on the high side."""
+    return len(json.dumps(part, ensure_ascii=False)) / CHARS_PER_TOKEN if part else 0.0
 
 
 def kept(message: Any) -> dict[str, Any]:
@@ -233,12 +301,23 @@ def resolve(client: Any, wanted: dict[str, dict[str, Any]], store: Store, spend:
     """Asks the model every request in `wanted` the store has no answer to, and keeps each answer: in one batch at half price, or else
     all at once at full price, `AT_ONCE` at a time. Nothing is sent when the estimate would pass the budget; a batch the API refuses is
     sent at full price only when the full price fits it too (ADR-0121 amendment 21). A request the model did not answer is not kept, so
-    the next run asks it again. Safe to call from several threads at once."""
+    the next run asks it again. Safe to call from several threads at once: one request a call, as the MCP client's conversations do, is
+    held at the price of reading its shared part once an earlier one wrote it (amendment 22)."""
     store.used.update(wanted)
     missing = {key: params for key, params in wanted.items() if store.get(key) is None}
     if not missing:
         return
-    batch = batch and len(missing) > 1
+    if len(missing) == 1:
+        params = next(iter(missing.values()))
+        with spend.first_alone(params) as cached:
+            held = Spend.estimate(params, False, cached=cached)
+            spend.reserve(held, 1)
+            try:
+                store.sent.update(missing)
+                _at_once(client, missing, store, spend, log=log)
+            finally:
+                spend.release(held)
+        return
     held = sum(Spend.estimate(params, batch) for params in missing.values())
     spend.reserve(held, len(missing))
     try:
@@ -309,7 +388,8 @@ def _ended(client: Any, ident: str, poll: float, wait: float) -> bool:
 
 
 def _at_once(client: Any, missing: dict[str, dict[str, Any]], store: Store, spend: Spend, *, log: Callable[[str], None]) -> None:
-    """The requests one by one at full price, `AT_ONCE` at a time. Once the key's own spending limit is reached nothing more is sent."""
+    """The requests one by one at full price, `AT_ONCE` at a time, the first with a shared part ahead of the others that have it. Once the
+    key's own spending limit is reached nothing more is sent."""
     import anthropic
 
     spent_out: list[str] = []
@@ -327,15 +407,21 @@ def _at_once(client: Any, missing: dict[str, dict[str, Any]], store: Store, spen
             log(f"A request was refused ({exc.status_code}: {exc.message}); it is asked again next run.")
             return
         seconds = time.monotonic() - started
-        spend.add(params["model"], message.usage.model_dump(mode="json"), batch=False)
+        usage = message.usage.model_dump(mode="json")
+        spend.add(params["model"], usage, batch=False)
+        spend.saw(params, usage, started)
         store.put(key, kept(message))
         store.timed(key, seconds)
 
-    if len(missing) == 1:
+    def in_turn(key: str, params: dict[str, Any]) -> None:
+        with spend.first_alone(params):
+            one(key, params)
+
+    if len(missing) == 1:  # its place among the others is already kept (`resolve`)
         one(*next(iter(missing.items())))
     else:
         with ThreadPoolExecutor(max_workers=AT_ONCE) as pool:
-            for done in [pool.submit(one, key, params) for key, params in missing.items()]:
+            for done in [pool.submit(in_turn, key, params) for key, params in missing.items()]:
                 done.result()
     if spent_out:
         raise OverBudget(f"the key's spending limit is reached, so nothing more is asked: {spent_out[0]}")

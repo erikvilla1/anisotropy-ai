@@ -5,6 +5,7 @@
 - Decided by: Erik Villa (the goal, the size, the limits: the brief of 2026-12-25) | Drafted by: Claude (AI-assisted)
 - Related: ADR-0056 amendments 20 and 21 (the setup checks and the pool), ADR-0141 amendment 9 (the repair solves), ADR-0138 amendments 7 and 8 (what our checks spend, the testing key), ADR-0179 (the benchmark run); `scripts/batch/`, `.github/workflows/batch.yml`, `api/src/anisotropy_api/access.py`, `tests/batch.test.ts`, `api/tests/test_batch_people.py`
 - Area: process, api, hosting
+- Index: A set of problems is solved at once on the site, each by a made-up person of its own that our service token names, and comes back as one list of faults with the misses asked again (proposed; the token on every request, the list in the log and a page told what answers it, amendment 1; a set wakes its solvers before its first problem, amendment 2)
 
 ## Context
 
@@ -75,3 +76,67 @@ limit is met at about seven at once. Asked again alone, as a rerun of the misses
 
 A set slows the people on the site (a solver wait over a minute for a customer while a set runs), a fault on the list turns out to be the
 runner's own more than one time in ten, or a problem marked right is found wrong by hand.
+
+## Amendment 1, 2026-12-26 (what the first sets on the live site showed: the sign-in, the list in the log, and a page told what answers it)
+
+**Context.** The first set on anisotropy.dev (run 51908994034) ended in two seconds with all twenty problems stopped at "opening the
+page", and the workflow ended green. Three faults, none of which the private copy could show:
+
+1. The runner signed each session in by the cookie Access answers a service token with. On anisotropy.dev Access gives a token no cookie
+   (ADR-0114 amendment 6): the request is answered 200 and the session holds nothing (run 51910583809). The private copy signs in with
+   its own token and never took this path.
+2. The reason stood in the run's files alone. A development agent in a cloud session cannot open a run's files, and the green mark
+   said the set had been tried.
+3. With the sign-in mended (run 51910779215) all twenty finished, and four plain tension coupons were marked wrong: the page said "Your
+   message was not read". `GET /v1/workspace/assistant` told the page a model reads here, as it does for a customer, while the set's
+   requests asked for none, so the page sent the sentence to be read by a model that was not asked. The private copy has no model at
+   all, so its page was told the truth.
+
+**Options.** For the sign-in: (a) the token's two headers on every request to the site, as the site check sends them
+(`scripts/site-check/run.ts`), a job's file asked from the bucket without them; (b) ask Cloudflare for a cookie for the token: not ours
+to set from the repository, and the site check lives without it. For the page: (a) the page of a made-up person is told what answers
+that person; (b) the same for every request that asks for no model: it would change what the site check's pages do, which are checked
+as they stand; (c) leave it and write sets that avoid such sentences: the set would then not be the product as a site with no model
+runs it, which is what "the AI off" promises.
+
+**Decision.** (a) and (a). Every request of a session carries the token, and one request before the page opens says, by its status
+alone, when the token is not taken. The list of faults is printed in the log as well as written, and a set in which no problem got
+past opening the page ends red. For a made-up person of a set, and for nobody else, `GET /v1/workspace/assistant` answers with what
+`_assistant` gives that person: the template when the set's AI is off, when no dollars are set or the day's are spent, the model
+otherwise. A customer's page and our checks' pages are told what they were told before.
+
+**Evidence.** MEASURED on anisotropy.dev, 2026-12-26, commit 1f1d35a6, the AI off, twenty at once, thirty solvers: run 51910779215, all
+20 finished in 4.3 minutes, the slowest 4.2 minutes, 15 right, 4 wrong by fault 3, 1 answered with nothing to check; five solves, the
+longest wait for a solver 32 s. `api/tests/test_batch_people.py::test_the_page_of_a_set_is_told_what_answers_it_and_a_customer_s_page_as_before`
+holds fault 3. The same set on the private copy at this commit: the tension coupons right.
+
+## Amendment 2, 2026-12-26 (what the second set on the live site showed: a set wakes its solvers before its first problem)
+
+**Context.** MEASURED on anisotropy.dev, 2026-12-26, the site on commit 966a4461, the AI off, twenty at once, thirty solvers, thirteen
+minutes after a release: run 51957512031, all 20 finished in 4.2 minutes, the slowest 4.2 minutes, 19 right, 1 answered with nothing to
+check, no fault. Of its nine solves three waited 102 to 105 s for a solver, where the brief allows a minute. The Worker's log of those
+minutes: the first five sleeping solvers started one after another over 55 s; the starts of the sixth, seventh and eighth were answered
+503 twice, 27 s apart, and their jobs began 100 s after they were filed, on solvers that had become free. The 503 is the container
+library's "There is no Container instance available at this time ... or are you currently provisioning the Container"
+(`node_modules/@cloudflare/containers`, `containerFetch`). The platform's own record of the solver application showed 5 instances at the
+release before the set, 7 minutes after it and 10 at the next release, with `max_instances` 30: it readies instances as they are asked
+for, a few at a time, not thirty at once. A page that opens wakes the pool's first free solver alone (ADR-0056 amendment 11), so twenty
+pages opening together woke one.
+
+**Options.** (a) The set says how many solvers it needs before its first problem; the Worker starts that many and answers how many are
+awake and free; the set asks until all are, at most 90 s, and begins with those it has. (b) A job refused for want of an instance
+comes back sooner than 15, 30 and 45 s. Rejected as the fix: the first refusal came 40 s after the job was filed, so shorter waits
+alone leave the wait over a minute. (c) Every page that opens wakes a solver of its own. Rejected here: it changes what each
+customer's open page costs, which is the founder's to decide with the larger sizes. (d) The thirty solvers never sleep. Rejected:
+the same, and more so.
+
+**Decision.** (a). `POST /v1/wake?solvers=N` from a made-up person of a set is answered with the number in the wake-up header; from
+anyone else the number is not heard and one solver is woken as before. The Worker asks the pool's first N solvers in the consumer's
+order, several at once, passes over one that runs a job and asks the next in its place, starts none to make up for one the platform
+has no instance for, and never touches the ten left to the people on the site. The list of faults says how many solvers were awake
+and free before the first problem and how long the set waited for them; that time is part of the set's.
+
+**Evidence.** `tests/worker-solver-queue.test.ts` (the count, the busy and the missing solvers, the ten left to others),
+`tests/batch.test.ts` (the set begins when all are awake or the wait is over) and
+`api/tests/test_batch_people.py::test_a_set_says_how_many_solvers_to_wake_and_nobody_else_is_heard`. On the live site: no evidence yet;
+the set is run again once this is released, and how fast the platform readies twenty solvers is what that run measures.

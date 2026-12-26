@@ -245,11 +245,18 @@ function LayupFields({ member, title }: { member: "skin" | "spar" | "rib"; title
         <select id={idOf(`${member}.core-choice`)} value={choice} onChange={(e) => pickCore(e.target.value)}>
           <option value="">None: plies only</option>
           {WING_CORES.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-          <option value="own">My own core density</option>
+          <option value="own">My own core</option>
         </select>
       </div>
       {choice ? <WingNumber field={{ path: `${member}.core_thickness`, label: "Core thickness", unit: "thickness" }} /> : null}
-      {choice === "own" ? <WingNumber field={{ path: `${member}.core_density`, label: "Core density", unit: "density", hint: "Its weight only; the hand calculation leaves the core's own stiffness out" }} /> : null}
+      {choice === "own" ? <WingNumber field={{ path: `${member}.core_density`, label: "Core density", unit: "density", hint: "For its weight" }} /> : null}
+      {choice === "own" ? (
+        <>
+          <WingNumber field={{ path: `${member}.core_shear_modulus`, label: "Core shear modulus", unit: "stress", optional: true, hint: "Its softness lowers the panels' buckling load; give it with the modulus below" }} />
+          <WingNumber field={{ path: `${member}.core_modulus`, label: "Core modulus through the thickness", unit: "stress", optional: true }} />
+          <WingNumber field={{ path: `${member}.core_shear_strength`, label: "Core shear strength", unit: "stress", optional: true, hint: "For the finite element check of the core" }} />
+        </>
+      ) : null}
       {thickness !== undefined && !choice ? <button type="button" className="studio-text-button" onClick={() => setValue(`${member}.core_thickness`, undefined)}>Remove the core thickness</button> : null}
       {member === "rib" ? null : <ZonesFields part={member} />}
       <ProposedRows part={member} />

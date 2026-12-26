@@ -63,7 +63,8 @@ from .general_answers import general_guard, general_schema, general_view
 from .result_answers import SECTIONS_SHOWN, answer_guard, answer_schema, answer_view
 from .result_questions import model_view, question_guard, question_schema
 from .meaning import model as meaning_model
-from .theory import find as find_theory, find_at_start, part_sections, repair_sections, shelf_sections, wing_sections
+from .missed import topic_of
+from .theory import find as find_theory, find_for_chat, find_on_shelf, find_worked_repairs, worked_repair_cited, part_sections, repair_sections, wing_sections
 from .live import LiveBusy, LiveRefused, LiveSolver, LiveTimedOut, StepRead
 from .model_costs import ModelCall
 from .processes import run_tool
@@ -96,7 +97,7 @@ from .schemas import (
     LaminateSummaryOutput, LibraryMaterialInput, MaterialProvenance, Paired, PairingCode, PairInput, PrescribedCurvatureRequest, PrescribedCurvatureResponse, ProjectInput, ProjectOutput,
     PlaceAnswer, PlaceRequest, PlaceResponse, QACheckOutput, QARecordOutput,
     ConversationInput, ConversationKind, ConversationListed, ConversationOutput,
-    GeneralAnswerResponse, GeneralQuestionRequest, ProjectRename, ProposalRequest, ProposalResponse, ResultAnswerReceipt, ResultAnswerRequest, ResultAnswerResponse, ResultQuestionRequest, ResultQuestionResponse, TheorySection, TheorySectionsRequest, TheorySectionsResponse, TheorySource, RunOutput, RunSummary, UploadDocument, UploadOutput, UploadTokenCreated, UploadTokenInput, UploadTokenOutput,
+    GeneralAnswerResponse, GeneralQuestionRequest, LibrarySource, ProjectRename, ProposalRequest, ProposalResponse, ResultAnswerReceipt, ResultAnswerRequest, ResultAnswerResponse, ResultQuestionRequest, ResultQuestionResponse, TheorySection, TheorySectionsRequest, TheorySectionsResponse, TheorySource, RunOutput, RunSummary, UploadDocument, UploadOutput, UploadTokenCreated, UploadTokenInput, UploadTokenOutput,
     VerificationResponse, ModelVersionInput, ModelVersionOutput, ProjectChangesRequest, ProjectShapeChangesRequest, SetupChange, SetupChangesOutput, SetupChangesRequest, SetupReadRequest, ShapeChange,
     ShapeChangesOutput, ShapeChangesRequest, ShapeReceipt, SuggestionOutput, SuggestionReceipt, SuggestionRequest, VersionRun,
     DRAWN_PART_LIMIT_BYTES, PART_SETUP_LIMIT_BYTES, PART_SOLVE_BODY_LIMIT, STEP_BODY_LIMIT, STEP_LIMIT_BYTES,
@@ -856,14 +857,16 @@ def _start_job(request: Request, actor: str, jobs: CouponJobs, job_request: Coup
 
 
 @app.post(WAKE, status_code=202)
-def wake_a_solver(request: Request, response: Response) -> dict[str, bool]:
+def wake_a_solver(request: Request, response: Response, solvers: Annotated[int, Query(ge=1, le=999)] = 1) -> dict[str, bool]:
     """The page says an analysis may be started soon: it opened, or a setup check passed (ADR-0056 amendment 11). With the job queue
     the answer carries a header and the Worker starts the pool's first free solver container, so the job that follows does not wait
     for one to start; the request passed the sign-in like any other, which is why the page asks here and not the Worker alone. Without
-    the queue this process runs the jobs itself and there is nothing to wake: `waking` is false. Nothing is computed or recorded."""
+    the queue this process runs the jobs itself and there is nothing to wake: `waking` is false. Nothing is computed or recorded.
+    A set of problems solved at once says how many `solvers` it needs, and the header carries that number (ADR-0241 amendment 2);
+    from anyone else the number is not heard, and one solver is woken as before."""
     waking = _coupon_jobs(request).role == "queue"
     if waking:
-        response.headers[WAKE_HEADER] = "1"
+        response.headers[WAKE_HEADER] = str(solvers) if is_batch_person(_email(request)) else "1"
     return {"waking": waking}
 
 
@@ -4690,7 +4693,7 @@ def _wing_check_output(jobs: CouponJobs, job: Job) -> WingCheckOutput:
         message = CHECK_STOPPED
     elif state == "done":
         try:
-            report = core_withheld(json.loads(jobs.output_file(job, WING_REPORT).read_text(encoding="utf-8")))
+            report = core_withheld(json.loads(jobs.output_file(job, WING_REPORT).read_text(encoding="utf-8")), (job.inputs or {}).get("description"))
         except (AttributeError, KeyError, OSError, TypeError, ValueError, PermissionError) as exc:
             print(f"wing check {job.id}: its report could not be read: {exc}", flush=True)
             message = CHECK_UNREAD
@@ -7641,9 +7644,14 @@ def workspace_assistant(request: Request, response: Response) -> AssistantInfo:
     """Whether a model reads the chat's messages here (ADR-0088); the page asks once. Not a run: nothing is computed or recorded. With a
     model, whether the Assistant check has been run with it (ADR-0121 amendment 8); the check after a deploy reads it. A check of ours,
     which signs in with no email, is told in a header what it may still spend this month (ADR-0138 amendment 7), and our own testing,
-    by service token or by its actor, whose key it asks with (amendment 8)."""
+    by service token or by its actor, whose key it asks with (amendment 8). A made-up person of a set of problems solved at once is
+    told what its own requests are answered by."""
     actor = request.headers.get("X-Anisotropy-Actor")  # said by a test alone: the page asks this with no actor
     assistant = _asks_with(request, actor)
+    if is_batch_person(_email(request)):
+        # a set's made-up person is told what will answer it (ADR-0241 amendment 1): with the set's AI off, or its day's dollars spent,
+        # that is the template, and the page then works as on a site with no model and sends no sentence to a model that is not asked
+        assistant = _assistant(request, actor)
     if _is_testing(request, actor):
         response.headers[MODEL_KEY_HEADER] = "testing" if getattr(request.app.state, "testing_assistant", None) is not None else "site"
     if _email(request) is None and (left := _checks_left(request)) is not None:
@@ -7824,19 +7832,22 @@ def answer_result_question(asked: ResultAnswerRequest, actor: Actor, request: Re
 @app.post("/v1/workspace/questions", response_model=GeneralAnswerResponse)
 def answer_general_question(asked: GeneralQuestionRequest, actor: Actor, request: Request, response: Response) -> GeneralAnswerResponse:
     """A question asked in the FEA section before anything is set up, answered in words (ADR-0124): from the sections of our theory pages
-    the question's words find (the part's own theory too before a gap is said, amendment 5), with the kind of work it asks to set up
-    when it names one of those offered. The model's answer is kept
+    the question's words find (the part's own theory too before a gap is said, amendment 5), and beside them the one shelf's sections that
+    match it better, a material in words or a worked example among them, and the published repairs it finds (ADR-0242), with the kind of
+    work it asks to set up when it names one of those offered. The model's answer is kept
     only when every number in it is the question's (the why answers' guard, ADR-0102), and the sections it rests on come back by name.
     With no model, or an answer set aside, no prose comes back and the sections found do, so the page says where to read. Recorded with
     the question and the model's name when one wrote (ADR-0026)."""
     assistant = _assistant(request, actor)
     kinds = list(dict.fromkeys(asked.kinds))
     of_page = find_theory(asked.question, among=repair_sections(), limit=SECTIONS_SHOWN) if asked.about == "repair" else []  # a bolted joint's own theory (ADR-0236)
-    found = [section for section, _ in of_page or find_at_start(asked.question, limit=SECTIONS_SHOWN)]
+    airfoil_library.keep_level(getattr(request.app.state, "records", None))  # the shelf's private airfoils, as they are now (ADR-0218 am. 1)
+    found = [section for section, _ in find_for_chat(asked.question, limit=SECTIONS_SHOWN, first=of_page)]  # the shelf beside the pages (ADR-0242)
     calls: list[ModelCall] = []
 
-    def named(sections) -> list[TheorySource]:
-        return [TheorySource(id=s.id, document=s.document, title=s.title) for s in sections]
+    def named(sections) -> list[LibrarySource]:
+        cited = {s.id: worked_repair_cited(s.id) or (None, None) for s in sections}
+        return [LibrarySource(id=s.id, document=s.document, title=s.title, cited=cited[s.id][0], url=cited[s.id][1]) for s in sections]
 
     def compute() -> GeneralAnswerResponse:
         if past_jobs.asks_about_past_jobs(asked.question):  # no page looks past jobs up yet: said so, and no model is asked (ADR-0222 amendment 8)
@@ -7853,8 +7864,13 @@ def answer_general_question(asked: GeneralQuestionRequest, actor: Actor, request
         return GeneralAnswerResponse(run_id=None, writer=reading.writer, model=reading.model, prose=list(kept.prose), sources=named(kept.sources),
                                      covered=kept.covered, withheld=False, reason=None, start=kept.start)
 
+    def recorded(body: GeneralAnswerResponse) -> dict:
+        """The answer as returned, and where our library had nothing for the question, its topic: what the missed list counts (ADR-0242)."""
+        nothing = not found or (body.model is not None and not body.covered)
+        return {**body.model_dump(mode="json", exclude={"run_id"}), **({"missed": topic_of(asked.question)} if nothing else {})}
+
     return _deliver(request, response, actor, asked, compute, llm_of=lambda body: (body.writer, body.model) if body.model else (None, None),
-                    calls=calls)
+                    calls=calls, recorded=recorded)
 
 
 @app.post("/v1/workspace/theory-sections", response_model=TheorySectionsResponse)
@@ -7864,17 +7880,22 @@ def find_theory_sections(asked: TheorySectionsRequest, actor: Actor, request: Re
     and the reference pages instead (ADR-0128), a repair's (`about="repair"`) the repair's theory and the page "Bonded repairs"
     (ADR-0136), a part's (`about="part"`) the part's theory, the page "Thin-walled parts" and the reference pages of the wing and the
     repair (ADR-0127 amendment 1), and any question of any project (`about="all"`) the one shelf every agent searches: every page of
-    every subject, the library's materials in words only and our own worked examples (ADR-0211). No result is sent here, no model is
+    every subject, the library's materials in words only and our own worked examples (ADR-0211), with the worked repair examples it finds
+    after them, beyond `limit` (ADR-0242). No result is sent here, no model is
     called and nothing is computed: the sections are the documents' text, cut and ranked (`theory.py`). Recorded with its actor
-    (ADR-0026) as the question and the ids of the sections found, never their text, so the questions that find nothing can be read
-    back."""
+    (ADR-0026) as the question and the ids of the sections found, never their text, and one that finds nothing with its topic (`missed.py`, ADR-0242)."""
     # a wing's question: its theory and the reference pages (ADR-0127); a repair's: its theory and the page "Bonded repairs" (ADR-0136);
     # a part's: its theory, its page and both (ADR-0127 amendment 1); any project's: the one shelf (ADR-0211)
     if asked.about == "all":  # the private airfoil store, as it is now (ADR-0218 amendment 1)
         airfoil_library.keep_level(getattr(request.app.state, "records", None))
-    among = {"wing": wing_sections, "repair": repair_sections, "part": part_sections, "all": shelf_sections}.get(asked.about, lambda: None)()
-    found = [section for section, _ in find_theory(asked.question, among=among, limit=asked.limit)]
-    run_id = _record(request, actor, asked, response={"sections": [section.id for section in found]})
+        ranked = find_on_shelf(asked.question, limit=asked.limit)
+    else:
+        among = {"wing": wing_sections, "repair": repair_sections, "part": part_sections}.get(asked.about, lambda: None)()
+        ranked = find_theory(asked.question, among=among, limit=asked.limit)
+        if asked.about == "repair":  # and the published repairs, in places of their own (ADR-0242)
+            ranked += find_worked_repairs(asked.question)
+    found = [section for section, _ in ranked]
+    run_id = _record(request, actor, asked, response={"sections": [section.id for section in found], **({} if found else {"missed": topic_of(asked.question)})})
     if run_id is not None:
         response.headers[RUN_ID_HEADER] = str(run_id)
     return TheorySectionsResponse(run_id=None if run_id is None else str(run_id),

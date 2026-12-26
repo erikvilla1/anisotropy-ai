@@ -1132,7 +1132,7 @@ def attempts(problems: list[dict[str, Any]], store: Store, spend: Spend, client:
 
 def fitting(wanted: dict[str, dict[str, Any]], store: Store, spend: Spend, batch: bool) -> dict[str, dict[str, Any]]:
     """The requests of a round not answered yet that fit what is left of the budget on their estimates, cheapest first (ADR-0212
-    amendment 7). The estimates are on the high side (no prompt cache, a long answer), so a round refused whole may fit in part; the
+    amendment 7). The estimates are on the high side (no prompt cache read, a long answer), so a round refused whole may fit in part; the
     budget is still never passed, as each part is reserved on its estimate. One request alone is not batched, so it is held to its
     full price. Strictly fewer than the requests not answered, so asking again ends."""
     missing = sorted((Spend.estimate(params, batch), key) for key, params in wanted.items() if store.get(key) is None)
@@ -1142,7 +1142,7 @@ def fitting(wanted: dict[str, dict[str, Any]], store: Store, spend: Spend, batch
             break
         total += estimate
         part[key] = wanted[key]
-    if len(part) == 1 and Spend.estimate(next(iter(part.values())), False) > left:
+    if len(part) == 1 and Spend.estimate(next(iter(part.values())), False, cached=False) > left:
         return {}
     return part if len(part) < len(missing) else {}
 

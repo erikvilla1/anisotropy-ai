@@ -1,0 +1,231 @@
+{
+ "schema": "anisotropy.worked-repair.v1",
+ "id": "bonded-doublers-under-one-bolt",
+ "name": "Titanium doublers bonded to a carbon laminate and loaded by one bolt",
+ "kind": "calculation",
+ "means": "A carbon laminate is loaded through one bolt in double shear. Titanium doublers are bonded to both faces so that the bolt bears on titanium and the bond feeds the load into the laminate. The example sizes the doublers and their overlap, with the cooling from cure and the peel at the ends.",
+ "method": [
+  "Find the strength of the laminate away from the joint, and choose a bolt that carries it in double shear.",
+  "The laminate is softer than titanium, so let the bolt bear on the titanium only, and size each doubler's thickness by its bearing strength.",
+  "Find the most each bond can pass with the thermal mismatch between titanium and carbon taken off, and compare both faces together with the load wanted.",
+  "Find the shortest overlap by the same theory, then choose a longer one with room for tolerances.",
+  "Check peel: the thickest doubler that may end square without peeling off must be thicker than the one chosen."
+ ],
+ "came_out": "The bond came out stronger than the laminate with a good margin, and the doublers were thin enough to end square with no taper.",
+ "lesson": "The mismatch from cure takes a part of the bond's strength before any load is on. Had the margin been small, the report would have added plies along the load to stiffen the laminate at the joint.",
+ "words": [
+  "bolt through a bonded doubler",
+  "titanium doubler",
+  "load introduction",
+  "bearing on the doubler",
+  "double shear",
+  "thermal mismatch",
+  "peel at the doubler's end",
+  "lug",
+  "hard point"
+ ],
+ "source": {
+  "key": "nasa-cr-112238",
+  "report": "NASA CR-112238",
+  "title": "Non-classical adhesive-bonded joints in practical aerospace construction",
+  "authors": "L. J. Hart-Smith, Douglas Aircraft Co., for NASA Langley Research Center",
+  "year": 1973,
+  "where": "Example 7; method in section 4 (equations 101 to 124), Figures 11 and 12",
+  "pages": [
+   "39",
+   "41",
+   "42"
+  ],
+  "url": "https://ntrs.nasa.gov/citations/19740004442",
+  "rights": "Public use permitted (NASA technical reports server)"
+ },
+ "values": [
+  {
+   "what": "Laminate width",
+   "value": "1.0",
+   "unit": "in",
+   "page": "41",
+   "is": "given"
+  },
+  {
+   "what": "Number of plies",
+   "value": "16",
+   "unit": "plies",
+   "page": "41",
+   "is": "given"
+  },
+  {
+   "what": "Lay-up pattern (pseudo-isotropic)",
+   "value": "(0/45/0/-45)",
+   "unit": "",
+   "page": "41",
+   "is": "given"
+  },
+  {
+   "what": "Laminate strength used",
+   "value": "103,000",
+   "unit": "psi",
+   "page": "41",
+   "is": "given"
+  },
+  {
+   "what": "Ply thickness",
+   "value": "0.0055",
+   "unit": "in",
+   "page": "41",
+   "is": "given"
+  },
+  {
+   "what": "Bolt diameter",
+   "value": "5/16",
+   "unit": "in",
+   "page": "41",
+   "is": "given"
+  },
+  {
+   "what": "Bolt heat treatment",
+   "value": "125",
+   "unit": "ksi",
+   "page": "41",
+   "is": "given"
+  },
+  {
+   "what": "Yield bearing stress of annealed 6Al-4V titanium at e/d = 2",
+   "value": "216",
+   "unit": "ksi",
+   "page": "41",
+   "is": "given"
+  },
+  {
+   "what": "Adhesive plastic shear stress, tau_p",
+   "value": "6000",
+   "unit": "psi",
+   "page": "41",
+   "is": "given"
+  },
+  {
+   "what": "Bond line thickness times total adhesive shear strain, eta (gamma_e + gamma_p)",
+   "value": "0.010",
+   "unit": "in",
+   "page": "41",
+   "is": "given"
+  },
+  {
+   "what": "Expansion coefficient of the laminate, alpha_i",
+   "value": "0",
+   "unit": "per degF",
+   "page": "41",
+   "is": "given"
+  },
+  {
+   "what": "Expansion coefficient of the titanium, alpha_o",
+   "value": "5.8 x 10^-6",
+   "unit": "per degF",
+   "page": "41",
+   "is": "given"
+  },
+  {
+   "what": "Laminate modulus, E_i",
+   "value": "11.9 x 10^6",
+   "unit": "psi",
+   "page": "41",
+   "is": "given"
+  },
+  {
+   "what": "Laminate thickness, t_i",
+   "value": "0.088",
+   "unit": "in",
+   "page": "41",
+   "is": "given"
+  },
+  {
+   "what": "Temperature change, -50 - 350",
+   "value": "-400",
+   "unit": "degF",
+   "page": "41",
+   "is": "given"
+  },
+  {
+   "what": "Allowable peel stress used in the peel check",
+   "value": "8000",
+   "unit": "psi",
+   "page": "42",
+   "is": "given"
+  },
+  {
+   "what": "Titanium modulus in the peel check",
+   "value": "16 x 10^6",
+   "unit": "psi",
+   "page": "42",
+   "is": "given"
+  },
+  {
+   "what": "Poisson term in the peel check, 3 (1 - 0.09)",
+   "value": "0.09",
+   "unit": "",
+   "page": "42",
+   "is": "given"
+  },
+  {
+   "what": "Peel moduli in the peel check (adhesive and laminate through the thickness)",
+   "value": "0.5 x 10^6 and 1.7 x 10^6",
+   "unit": "psi",
+   "page": "42",
+   "is": "given"
+  },
+  {
+   "what": "Laminate strength outside the joint",
+   "value": "9,064",
+   "unit": "lb",
+   "page": "41",
+   "is": "result"
+  },
+  {
+   "what": "Smallest thickness of each titanium doubler",
+   "value": "0.067",
+   "unit": "in",
+   "page": "41",
+   "is": "result"
+  },
+  {
+   "what": "Largest bond load per side, P_ult",
+   "value": "6,804",
+   "unit": "lb",
+   "page": "41",
+   "is": "result"
+  },
+  {
+   "what": "Design smallest overlap",
+   "value": "1.13",
+   "unit": "in",
+   "page": "41",
+   "is": "result"
+  },
+  {
+   "what": "Design overlap above the theoretical minimum for a perfect bond, and margin of bond strength over laminate strength",
+   "value": "50",
+   "unit": "per cent",
+   "page": "41",
+   "is": "result"
+  },
+  {
+   "what": "Overlap actually chosen",
+   "value": "1.375",
+   "unit": "in",
+   "page": "41",
+   "is": "result"
+  },
+  {
+   "what": "Thickest doubler allowed by the peel check",
+   "value": "0.245",
+   "unit": "in",
+   "page": "42",
+   "is": "result"
+  }
+ ],
+ "slips": [],
+ "checked": {
+  "record": "WE-04",
+  "on": "2026-12-25"
+ }
+}
