@@ -12,7 +12,7 @@ import re
 from decimal import Decimal
 from typing import Any
 
-from .planner import _span_of, part_starts
+from .planner import _span_of, only_set_out, part_starts
 from .proposals import numbers_written
 
 # What a result along a bond or of a joint is called, by what gives it.
@@ -62,7 +62,25 @@ _LAID_OUT = re.compile(r"\b(?:design\w*|pl(?:y|ies)|angles?|lay-?ups?|layers?|st
 # How an improvement is to be shown, beside the question it answers: "explain", "demonstrate with some additional calculations"
 _SHOWN_WHY = re.compile(r"(?:explain|demonstrate|show|discuss|comment|justify|support|give|provide)\b", re.I)
 _THERMAL = re.compile(r"\b(?:temperature|thermal\w*)\b", re.I)
+# What an answer is about, in the words a sentence may have for it beside the ones the step quotes: "how much it matters that the laminates shear through the
+# thickness" is what an answer on the adherends' own shear says
+_ABOUT = {"transverse": re.compile(r"\b(?:transverse|inter-?laminar|(?:through|across)\s+(?:the|their|its)\s+(?:own\s+)?thickness|(?:adherends?|laminates?|plates?|sheets?|parts?|members?)['’]?s?\s+(?:own\s+)?(?:shear\w*|deform\w*))\b", re.I),
+          "temperature": re.compile(r"\b(?:temperature|thermal\w*|cool\w*|heat\w*|cur(?:e|ed|ing)|locked[\s-]+in|residual)\b", re.I),
+          "combined": re.compile(r"\b(?:interaction|envelope|combined|together|both\s+loads|at\s+the\s+same\s+time|resultant)\b", re.I),
+          "yielded": re.compile(r"\b(?:plastic|yield\w*|elastic)\b", re.I), "breaks": re.compile(r"\b(?:first|weakest|governs?|critical|mode)\b", re.I)}
+# What sets results beside each other: their ratio and their difference in percent are on its card
+_COMPARES = {"transverse", "cases", "compare", "ranged", "combined", "breaks"}
 _SETS_CASE = re.compile(r"(?:analy[sz]e|consider|take|treat|model|examine)\b", re.I)
+
+
+_ASKING = frozenset("what which how does the and for are is of a an in on it its each give find write show work out calculate determine compute to do me us please tell report state".split())
+
+
+def asked_in(clause: str, questions: list[str]) -> bool:
+    """Whether a step's own question asks what these words do: every word of theirs that says what is wanted stands in it."""
+    words = lambda text: {word.removesuffix("s") for word in re.findall(r"[a-z]+|\d[\d.]*", text.lower().replace("'s", "").replace("’s", ""))} - _ASKING  # noqa: E731
+    wanted = words(clause)
+    return bool(wanted) and any(wanted <= words(question) for question in questions)
 
 
 def _entries(args: Any) -> list[dict[str, Any]]:
@@ -82,6 +100,7 @@ class Parts:
         self.named: list[tuple[str, int]] = []  # each joint a step sets beside others, by its name in the sentence's words; the part that step's quote begins in
         self.numbers: set[Decimal] = set()  # every number a step works with
         self.yields = False  # whether the adhesive has a plastic strain, and so another curve at its failure than at its elastic limit
+        self.questions: list[str] = []  # what each step asks, in its own words
         self.loaded = False  # whether a load is stated, which the curves are then drawn at
         for step in steps:
             if not isinstance(step, dict) or not isinstance(step.get("args"), dict):
@@ -90,6 +109,8 @@ class Parts:
             self.yields = self.yields or any(str(entry.get("path")).endswith("plastic_strain") and any(numbers_written(str(entry.get("value") or ""))) for entry in _entries(step["args"]))
             self.loaded = self.loaded or any(str(entry.get("path")).startswith("applied.load") for entry in _entries(step["args"]))
             self.numbers |= {abs(value) for entry in _entries(step["args"]) for value in numbers_written(str(entry.get("value") or ""))}
+            if step.get("tool") != "describe" and isinstance(step["args"].get("question"), str):
+                self.questions.append(step["args"]["question"])
             if span and step.get("tool") != "describe":
                 tool = "ranged" if step.get("tool") == "cases" and step["args"].get("stated") else str(step.get("tool"))  # joints over a range are drawn against it, not along the bond
                 self.steps.append((tool, str(step["args"].get("asks") or ""), self.part(span[0]), span))
@@ -146,7 +167,9 @@ class Parts:
     def given(self, start: int, stop: int) -> bool:
         """Whether a step of the plan gives what the clause asks for, though it quotes other words."""
         clause, part = self.sentence[start:stop], self.part(start)
-        if self.drawn(start, stop) or self._told(start, stop) or self._named(start, stop) or self._whole(start, stop):
+        if only_set_out(clause, any({tool, asks} & _COMPARES for tool, asks, *_ in self.steps)) or asked_in(clause, self.questions):
+            return True
+        if self.drawn(start, stop) or self._about(start, stop) or self._told(start, stop) or self._named(start, stop) or self._whole(start, stop):
             return True
         topic = self._topic(clause)
         if _ITS_OWN.search(clause) or topic is None and not _SIDE_BY_SIDE.search(clause) or self._another(start, stop):
@@ -156,6 +179,13 @@ class Parts:
                 return True
         # the words before the first part say what the parts ask for
         return part == 0 and len(self.starts) > 1 and any(at > 0 and (tool in ("cases", "ranged", "compare") or tool == "answer" and topic in _ANSWER_GIVES.get(asks, ())) for tool, asks, at, _ in self.steps)
+
+    def _about(self, start: int, stop: int) -> bool:
+        """Whether the clause names the very subject one of the plan's answers is of, and no other joint or drawing."""
+        clause = self.sentence[start:stop]
+        if _DRAWS.match(clause) and not re.match(r"show", clause, re.I) or _DRAWING.search(clause) or self._another(start, stop):
+            return False
+        return any(tool == "answer" and asks in _ABOUT and _ABOUT[asks].search(clause) for tool, asks, *_ in self.steps)
 
     def _whole(self, start: int, stop: int) -> bool:
         """Whether a step that answers for its joint as a whole gives the clause, whichever part it is asked in (amendment 4): one derivation in letters, one answer on two loads together,

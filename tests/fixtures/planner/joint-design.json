@@ -1200,6 +1200,10 @@
       "reserve": null,
       "at_limit": {
        "load": 150.79471714487943,
+       "average": {
+        "shear": 1.4172435821887164,
+        "times": 24.695825361190096
+       },
        "peak_shear": {
         "value": 35.0,
         "step": 9,
@@ -2931,6 +2935,9 @@
          "checked": true,
          "strength": 500.0,
          "whole": 1200.0,
+         "bond_holds": {
+          "limit": 0.12566226428739952
+         },
          "load": 1199.9999999999998,
          "total": null,
          "reserve": null,
@@ -2945,6 +2952,9 @@
          "checked": true,
          "strength": 380.0,
          "whole": 855.0000000000001,
+         "bond_holds": {
+          "limit": 0.17636809022792913
+         },
          "load": 855.0000000000001,
          "total": null,
          "reserve": null,
@@ -3747,6 +3757,10 @@
       "reserve": null,
       "at_limit": {
        "load": 286.5689142206955,
+       "average": {
+        "shear": 11.46275656882782,
+        "times": 2.6171715171534693
+       },
        "peak_shear": {
         "value": 30.0,
         "step": 1,

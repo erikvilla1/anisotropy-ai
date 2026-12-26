@@ -82,6 +82,10 @@
     "name": "film adhesive",
     "at_load": {
      "load": 250.0,
+     "average": {
+      "shear": 7.8125,
+      "times": 2.9006143139303315
+     },
      "peak_shear": {
       "value": 22.661049327580717,
       "step": 1,
@@ -882,11 +886,16 @@
     "elastic_limit_total": null,
     "reserve": {
      "factor": 1.5445004109938356,
+     "margin": 0.5445004109938356,
      "percent": 54.45004109938356,
      "above": 136.12510274845891
     },
     "at_limit": {
      "load": 386.1251027484589,
+     "average": {
+      "shear": 12.066409460889341,
+      "times": 2.9006143139303315
+     },
      "peak_shear": {
       "value": 35.0,
       "step": 1,
@@ -1692,17 +1701,23 @@
     "failure_total": null,
     "failure_over_limit": {
      "factor": 2.355054254960146,
+     "margin": 1.3550542549601459,
      "percent": 135.5054254960146,
      "above": 523.2204634262228
     },
     "failure_reserve": {
      "factor": 3.6373822646987266,
+     "margin": 2.6373822646987266,
      "percent": 263.73822646987264,
      "above": 659.3455661746816
     },
     "past_failure": null,
     "at_failure": {
      "load": 909.3455661746816,
+     "average": {
+      "shear": 28.4170489429588,
+      "times": 1.231654985366534
+     },
      "peak_shear": {
       "value": 35.0,
       "step": 1,
@@ -2629,6 +2644,7 @@
      "total": null,
      "reserve": {
       "factor": 1.801613004907769,
+      "margin": 0.801613004907769,
       "percent": 80.1613004907769,
       "above": 200.40325122694222
      },
@@ -2637,10 +2653,15 @@
        "checked": true,
        "strength": 500.0,
        "whole": 1000.0,
+       "bond_holds": {
+        "limit": 0.3861251027484589,
+        "failure": 0.9093455661746817
+       },
        "load": 880.3299253468675,
        "total": null,
        "reserve": {
         "factor": 3.52131970138747,
+        "margin": 2.52131970138747,
         "percent": 252.131970138747,
         "above": 630.3299253468675
        },
@@ -2655,10 +2676,15 @@
        "checked": true,
        "strength": 260.0,
        "whole": 520.0,
+       "bond_holds": {
+        "limit": 0.7425482745162671,
+        "failure": 1.7487414734128492
+       },
        "load": 450.40325122694225,
        "total": null,
        "reserve": {
         "factor": 1.801613004907769,
+        "margin": 0.801613004907769,
         "percent": 80.1613004907769,
         "above": 200.40325122694222
        },
@@ -2678,6 +2704,7 @@
     },
     "failure_above_lowest": {
      "factor": 1.710633891063157,
+     "margin": 0.7106338910631571,
      "percent": 71.06338910631571,
      "above": 377.76158965851175
     }
@@ -2686,6 +2713,10 @@
     "name": "paste adhesive",
     "at_load": {
      "load": 250.0,
+     "average": {
+      "shear": 7.8125,
+      "times": 2.825115885310246
+     },
      "peak_shear": {
       "value": 22.071217853986298,
       "step": 1,
@@ -3486,11 +3517,16 @@
     "elastic_limit_total": null,
     "reserve": {
      "factor": 1.359236277692836,
+     "margin": 0.35923627769283595,
      "percent": 35.9236277692836,
      "above": 89.809069423209
     },
     "at_limit": {
      "load": 339.809069423209,
+     "average": {
+      "shear": 10.619033419475281,
+      "times": 2.825115885310246
+     },
      "peak_shear": {
       "value": 29.999999999999996,
       "step": 1,
@@ -4296,17 +4332,23 @@
     "failure_total": null,
     "failure_over_limit": {
      "factor": 1.5643607671168962,
+     "margin": 0.5643607671168962,
      "percent": 56.43607671168962,
      "above": 191.77490709296083
     },
     "failure_reserve": {
      "factor": 2.1263359060646794,
+     "margin": 1.1263359060646794,
      "percent": 112.63359060646793,
      "above": 281.58397651616986
     },
     "past_failure": null,
     "at_failure": {
      "load": 531.5839765161699,
+     "average": {
+      "shear": 16.611999266130308,
+      "times": 1.8059235086270484
+     },
      "peak_shear": {
       "value": 30.0,
       "step": 1,
@@ -5212,6 +5254,7 @@
      "total": null,
      "reserve": {
       "factor": 1.8046100269838272,
+      "margin": 0.8046100269838272,
       "percent": 80.46100269838273,
       "above": 201.15250674595677
      },
@@ -5220,6 +5263,10 @@
        "checked": true,
        "strength": 500.0,
        "whole": 1000.0,
+       "bond_holds": {
+        "limit": 0.339809069423209,
+        "failure": 0.5315839765161698
+       },
        "load": null,
        "held": {
         "load": 866.5468367122911,
@@ -5233,10 +5280,15 @@
        "checked": true,
        "strength": 260.0,
        "whole": 520.0,
+       "bond_holds": {
+        "limit": 0.6534789796600173,
+        "failure": 1.0222768779157112
+       },
        "load": 451.15250674595677,
        "total": null,
        "reserve": {
         "factor": 1.8046100269838272,
+        "margin": 0.8046100269838272,
         "percent": 80.46100269838273,
         "above": 201.15250674595677
        },
@@ -5256,6 +5308,7 @@
     },
     "failure_above_lowest": {
      "factor": 1.0,
+     "margin": 0.0,
      "percent": 0.0,
      "above": 0.0
     }

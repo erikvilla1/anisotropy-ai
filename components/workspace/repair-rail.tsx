@@ -7,7 +7,7 @@ import {
   ADHESIVE_FIELDS, type MaterialTable, bondNeedsWords, bondWords, COVER_FIELDS, ENERGY_FIELDS, isWoven, SHEAR_FIELDS, THROUGH_FIELDS, WEAVES, withWeave, WOVEN_ENERGY_FIELDS, EXAMPLE_REPAIR, EXTERNAL_PATCH_FIELDS, EXTERNAL_REPAIR, FLUSH_PATCH_FIELD, kindOf, layupText,
   DELAMINATION_FIELDS, DELAMINATION_PLACES, delaminationPlace, withDelamination, materialMode, needsWords, POCKET_FIELDS, POCKET_FILLS, pocketFill, withPocket, GAUGE_FACES, GAUGE_FIELD, PANEL_FIELDS, PANEL_HOLDS, panelGauge, panelHeld, PART_WORDS, pliesFinerLine, pliesLine, pliesSettleLine, SETTLE_OFFER, pliesNeedsWords, REPAIR_KINDS, REPAIR_MATERIALS, REPAIR_UNIT_LABELS, REPAIR_UNIT_WORDS, repairFileName, repairToml, shown,
   STRENGTH_FIELDS, TYPED_MATERIAL_FIELDS, stepLengths, unitsOf, unitText, valueAt, withLaminateMaterial, withLibraryMaterial, withTypedMaterial,
-  type RegionKind, type RepairField, type RepairKind, type RepairShape, type RepairUnitKind, type RepairValue, loadSpan,
+  type RegionKind, type RepairField, type RepairKind, type RepairShape, type RepairUnitKind, type RepairValue, loadSpan, meshGives,
 } from "@/lib/repair";
 import type { RepairMark, RepairSubject } from "@/lib/repair-chat";
 import { plyRows, type PlyRow } from "@/lib/repair-links";
@@ -332,9 +332,9 @@ function SolvePanel() {
   const finerSaid = plies && pliesFiner && !pliesStale ? pliesFinerLine(plies, pliesFiner) : null;
   const canCheck = canCarry && plies !== null && plies.state === "done" && plies.report !== null && !pliesStale && !pliesUnderWay(pliesFiner)
     && !pliesUnderWay(pliesSettle) && !pliesSettleAsked;
-  // a break set the load (ADR-0141 amendment 6): it can be settled on three meshes, the run one step finer and one two steps finer (amendment 7)
+  // a break set the load (ADR-0141 amendment 6), or the mesh is coarse for the bond's crack (amendment 10): it can be settled on three meshes, the run one step finer and one two steps finer (amendment 7)
   const settling = pliesSettleAsked || pliesUnderWay(pliesSettle);
-  const canSettle = canCarry && plies?.state === "done" && plies.report?.unsettled?.break_set === true && !pliesStale;
+  const canSettle = canCarry && plies?.state === "done" && meshGives(plies.report) && !pliesStale;
   const settleSaid = pliesSettle && !pliesStale ? pliesSettleLine(pliesSettle) : null;
   const canFollow = answer !== null && !stale && !problem && bondNeeds !== null && bondNeeds.length === 0;
   const needs = answer && !stale ? answer.needs : [];

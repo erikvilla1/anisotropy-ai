@@ -82,6 +82,10 @@
     "name": "film adhesive",
     "at_load": {
      "load": 250.0,
+     "average": {
+      "shear": 7.8125,
+      "times": 4.332120719947942
+     },
      "peak_shear": {
       "value": 33.8446931245933,
       "step": 4,
@@ -774,11 +778,16 @@
     "elastic_limit_total": null,
     "reserve": {
      "factor": 1.0341355399841754,
+     "margin": 0.0341355399841754,
      "percent": 3.41355399841754,
      "above": 8.533884996043868
     },
     "at_limit": {
      "load": 258.53388499604387,
+     "average": {
+      "shear": 8.079183906126369,
+      "times": 4.332120719947942
+     },
      "peak_shear": {
       "value": 34.99999999999999,
       "step": 4,
