@@ -1,8 +1,8 @@
 /** One problem worked on the site as a customer works it (ADR-0241): a browser session of its own on the real pages, the statement typed,
  * what the page then offers to go on pressed as offered, the problem's own replies sent in order. Nothing is judged here (judge.ts). */
-import type { Browser, Page, Request } from "@playwright/test";
+import type { Browser, BrowserContext, Page, Request } from "@playwright/test";
 import { join } from "node:path";
-import { accessSession } from "../site-check/session";
+import { SESSION, SESSION_PATH } from "../site-check/session";
 import { BOX, pageText } from "../site-check/chat";
 import { MODELS_OFF } from "../site-check/routes";
 import { PRESS, type Problem } from "./problem";
@@ -52,12 +52,28 @@ function look(selector: string): { path: string; chat: Said[]; notes: string[]; 
   return { path: location.pathname, chat, notes, busy };
 }
 
+/** Signs the session in with the service token as the site check does (scripts/site-check/session.ts), and says why when it could not:
+ * the answer's status alone, never the request, whose headers are the token. */
+async function signIn(context: BrowserContext, site: Site): Promise<string | null> {
+  let status = "no answer";
+  try {
+    const answer = await context.request.get(site.origin + SESSION_PATH, { headers: site.token, maxRedirects: 0, timeout: 30_000 });
+    status = `its answer was ${answer.status()}`;
+  } catch (error) {
+    status = /timeout/i.test(String(error)) ? "no answer in 30 s" : "the request failed";
+  }
+  return (await context.cookies(site.origin)).some((cookie) => cookie.name === SESSION) ? null : `no session cookie, ${status}`;
+}
+
 export async function visit(browser: Browser, site: Site, problem: Problem, person: string): Promise<Visit> {
   const began = Date.now(), deadline = began + site.minutes * 60_000, at = () => (Date.now() - began) / 1000;
   const out: Visit = { id: problem.id, person, began: new Date(began).toISOString(), seconds: 0, stop: "still", turns: [], calls: [], pageErrors: [] };
   const context = await browser.newContext({ baseURL: site.origin, viewport: { width: 1440, height: 900 } });
   try {
-    if (Object.keys(site.token).length && !(await accessSession(context, site.origin, site.token))) throw new Error("the site did not sign this session in");
+    if (Object.keys(site.token).length) {
+      const refused = await signIn(context, site);
+      if (refused) throw new Error(`the site did not sign this session in: ${refused}`);
+    }
     const page = await context.newPage();
     page.setDefaultTimeout(60_000);
     const extra = { ...site.headers, [BATCH_HEADER]: person, ...(site.ai ? {} : MODELS_OFF) };
