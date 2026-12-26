@@ -874,7 +874,7 @@ test("the repair is carried until it cannot hold the load as a job: its stage wh
   expect(carries[1].finer).toBe(1);
   await expect(page.getByTestId("repair-plies-finer-button")).toHaveText("Carry it on the finer mesh again");
   // a break set the load, so it is offered settled on three meshes: the run two steps finer joins the two done runs (ADR-0141 amendment 7)
-  await expect(page.getByTestId("repair-plies-settle-offer")).toContainText("A break set this load, so it is what this mesh gives.");
+  await expect(page.getByTestId("repair-plies-settle-offer")).toContainText("One mesh does not settle this load: it is what this mesh gives.");
   await page.getByTestId("repair-plies-settle-button").click();
   await expect(page.getByTestId("repair-plies-settle-status")).toHaveText(SETTLED);
   expect(carries).toHaveLength(3);

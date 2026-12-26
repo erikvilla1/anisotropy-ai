@@ -863,6 +863,22 @@ and never less than the gap between the load held and the load not held, which i
 
 <!-- code: study_estimate, estimate_words -->
 
+**The bond's crack in long elements (ADR-0141 amendment 10).** The elements above are sized for the plies. The bond, too, softens over a length at its crack's end, and a thin or brittle one over a far shorter length than a ply. As one modulus of the solids beside it, $`E`$ (through the thickness for a crack pulled open, the shear modulus $`G_{13}`$ or $`G_{23}`$ in the slice's plane for one that slides), times the opening it softens through over its strength $`\sigma`$, with $`k`$ its stiffness and $`G`$ its energy,
+
+```math
+\ell_s = \frac{E}{\sigma} \left( \frac{2G}{\sigma} - \frac{\sigma}{k} \right)
+```
+
+Followed along two made-up bonds, the crack's end softened over about 0.7 of the shorter $`\ell_s`$. In an element longer than that the crack stops at the element's edge, held by the mesh and not by the bond, and the load reads high. A long crack runs at a load its energy sets and not its strength, so where a pair's element is longer than a fifth of $`\ell_s`$ (`RUNNING`), its strength is lowered until it is a fifth, and $`G`$ and $`k`$ are kept (Turon, Dávila, Camanho and Costa 2007):
+
+```math
+\sigma' = \sqrt{\frac{2G}{h / (0.2\,E) + 1/k}} \le \sigma
+```
+
+with $`h`$ the longer element beside the pair. The elements beside every edge, where a crack begins, are a quarter of the bondline long and keep the bond's own strength in most bonds. The same is done between the patch's plies where they may part. This is computed by `softening_length`, `running_strength`, `pair_lengths` and `running_laws`.
+
+<!-- code: softening_length, running_strength, pair_lengths, running_laws -->
+
 ### 13.3 How the load is carried
 
 The slice, the bond, the holds and the strain across the width are Section 12.2's, with the load on the panel's end alone: the stress the width strain makes is the plies' own now and moves with their damage. The panel's end moves as one. Section 12.2 puts on each ply's face the stress that ply carries far from a repair in the whole laminate, which is right while every ply is elastic; but the share left on the face of a ply that has since cracked through would be held by nothing. So the movements along the load of the nodes on the end are tied to one unknown, $`u_x = u_{end}`$ on $`x = L/2`$, which takes the sum of their loads, and each ply there carries what its stiffness, with its damage, gives it at that movement. The path of Section 12.3 cannot be used, because dozens of plies reach their strength in one step and its Newton iterations pass between two states without settling. Instead a load is held and the damage let grow until it stops. Under a load $`\lambda_N`$, from a damage $`d`$, each turn solves the slice as an elastic body with the stiffness that damage leaves,
@@ -899,7 +915,7 @@ Where the bond first parts before the largest load held, the patch starts to com
 
 <!-- code: patch_off_words -->
 
-Three things keep the loads from being settled values, and the run counts them at the largest load held and says them beside the load (ADR-0141 amendment 6). Matrix cracks that soften side by side in neighbouring elements along the load each spend the crack's energy, where one crack would spend it once, so the loads move with the mesh: a matrix crack is not yet held to one band. And a break that has run from small elements into ones more than twice as large can be held back by them, since a tip read in a larger element reads its strain lower, and the load then reads high. And where a break had begun by the largest load held, that load is what the mesh gives, not a settled value: a break's load comes down as the mesh is refined, the more slowly the longer the elements are against the length $`E G_c / X^2`$ over which it spends its energy, and the run gives the largest such ratio where the break ran. They are computed by `unsettled` and `unsettled_words`.
+Four things keep the loads from being settled values, and the run counts them at the largest load held and says them beside the load (ADR-0141 amendments 6 and 10). Matrix cracks that soften side by side in neighbouring elements along the load each spend the crack's energy, where one crack would spend it once, so the loads move with the mesh: a matrix crack is not yet held to one band. And a break that has run from small elements into ones more than twice as large can be held back by them, since a tip read in a larger element reads its strain lower, and the load then reads high. And where a break had begun by the largest load held, that load is what the mesh gives, not a settled value: a break's load comes down as the mesh is refined, the more slowly the longer the elements are against the length $`E G_c / X^2`$ over which it spends its energy, and the run gives the largest such ratio where the break ran. And where a stretch of the bond that has begun to soften has elements too long for its crack at the bond's own strength (Section 13.2), the run gives the smallest share of that strength used, and calls the load what this mesh gives. They are computed by `unsettled` and `unsettled_words`.
 
 <!-- code: unsettled, unsettled_words -->
 

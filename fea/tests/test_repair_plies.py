@@ -17,7 +17,7 @@ from anisotropy_engine.repair.description import RepairError
 from anisotropy_engine.repair.repair_file import repair_from_dict
 from anisotropy_engine.repair.solid import ply_compliance
 from anisotropy_fea import repair_plies
-from anisotropy_fea.bond_solver import BondModel
+from anisotropy_fea.bond_solver import BondModel, softening_length
 from anisotropy_fea.ply_damage import Damage, Held, Holder, PlyDamage, largest_load
 from anisotropy_fea.repair_bond import build_bond_model, run_bond
 from anisotropy_fea.repair_plies import (
@@ -917,3 +917,59 @@ def test_a_run_joins_its_coarser_runs_as_the_last_of_a_study() -> None:
         with_earlier(mine, [{**run(0.5, 1247.0), "units": {"system": "US"}}, run(0.4, 1110.0)])
     with pytest.raises(RepairError, match="coarser"):
         with_earlier(mine, [run(0.5, 1247.0), run(0.32, 1110.0)])
+
+
+# ADR-0141 amendment 10: a one-sided patch on a thin sheet whose bond is thin and brittle, invented numbers and nothing of a test or a
+# product. Its bond softens over about a quarter of a millimetre, a tenth of the element its plies allow.
+BRITTLE = {
+    "title": "A thin brittle bond for the tests",
+    "units": "mm-MPa",
+    "kind": "external",
+    "parent": {"library": "im7-8552", "layup": [0, 0], "nu23": 0.45, "fibre_tension_energy": 4000.0, "fibre_compression_energy": 4000.0,
+               "matrix_tension_energy": 30.0, "matrix_shear_energy": 80.0},
+    "damage": {"diameter": 8.0},
+    "steps": {"count": 1, "plies": 2, "length": 5.0},
+    "patch": {"layup": [0, 0], "overlap": 30.0, "shape": "strip"},
+    "adhesive": {"shear_modulus": 1000.0, "thickness": 0.1, "shear_strength": 40.0, "poisson": 0.35, "peel_strength": 60.0,
+                 "peel_energy": 0.15, "shear_energy": 0.15},
+    "panel": {"length": 160.0, "width": 60.0},
+}
+
+
+def test_a_thin_brittle_bonds_crack_runs_through_long_elements(monkeypatch) -> None:
+    """ADR-0141 amendment 10: the bond softens over far less than an element that suits the plies, so at its own strength its crack
+    stops at that element's edge and the slice is said to hold two fifths more than the bond followed alone lets go at; with
+    its strength lowered in the long elements and its energy kept, the load is the bond's own within a tenth on the run's own mesh,
+    and moves by under 3 % on elements a third as long. One mesh is never given as settled."""
+    repair, _ = repair_from_dict(BRITTLE)
+    alone = run_bond(repair, element_size_m=5e-4).let_go.load
+    own, finer = run_plies(repair), run_plies(repair, element_size_m=1.2e-3)
+    assert finer.built.element_size_m < own.built.element_size_m / 25
+    assert 0.9 * alone < own.load < 1.02 * alone
+    assert own.load == pytest.approx(finer.load, rel=0.03)
+    found = unsettled(own)
+    assert 0 < found["crack_strength_share"] < 1 and not found["break_set"]
+    report = plies_report(own, "mm-MPa")
+    assert headline(report).startswith("This mesh gives ") and "not a settled value: a finer mesh says how far it moves" in headline(report)
+    monkeypatch.setattr(repair_plies, "RUNNING", 1e9)  # every pair at the bond's own strength, as before
+    before = run_plies(repair)
+    assert before.load > 1.3 * alone and unsettled(before)["crack_strength_share"] == 1.0
+
+
+def test_a_pairs_strength_is_lowered_only_in_an_element_long_for_its_crack() -> None:
+    """The lowered strength makes the bond's softening length the element's over `RUNNING`, with the bond's energy and stiffness as
+    they were; a bond tough enough for its elements keeps its law."""
+    built = build_plies_model(repair_from_dict(BRITTLE)[0])
+    law, own, lengths = built.model.law, built.built.law, repair_plies.pair_lengths(built.built)
+    lines = np.diff(built.built.mesh.r_lines_m)
+    assert lengths.min() >= lines.min() * (1 - 1e-9) and lengths.max() <= lines.max() * (1 + 1e-9)
+    assert np.array_equal(law.shear_energy, np.full(len(law), own.shear_energy)) and np.array_equal(law.peel_energy, np.full(len(law), own.peel_energy))
+    lamina, through = built.repair.parent_material.lamina, built.repair.parent_material.through
+    for modulus, stiffness, strength, energy, whole in ((lamina.E2, law.peel_stiffness, law.peel_strength, law.peel_energy, own.peel_strength),
+                                                        (through.G13, law.shear_stiffness, law.shear_strength, law.shear_energy, own.shear_strength)):
+        lowered = strength < whole * (1 - 1e-12)
+        assert lowered.any() and not lowered.all() and strength.max() == pytest.approx(whole, rel=1e-12)
+        softens = softening_length(modulus, stiffness, strength, energy)
+        assert softens[lowered] == pytest.approx(lengths[lowered] / repair_plies.RUNNING, rel=1e-9)
+        assert np.all(softens >= lengths / repair_plies.RUNNING * (1 - 1e-9))
+    assert build_plies_model(repair_from_dict(SMALL)[0]).strength_share.min() == 1.0
