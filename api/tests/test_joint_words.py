@@ -271,6 +271,18 @@ def test_a_new_force_after_one_on_each_strip_is_asked_about_and_never_put_on_ano
     assert whole.asking == "What is the joint's whole width?"
 
 
+@pytest.mark.parametrize("words", ["The joint is 500 mm wide and carries 30 kN on each 100 mm of its width.", "The joint is 500 mm wide, and every 100 mm of it carries 30 kN."])
+def test_a_force_on_each_strip_is_never_spread_over_the_joints_whole_width(words):
+    sentence = LAP + words + " Does it hold?"
+    wrong = planned(sentence, lap(said("applied.force", 30, "kN"), said("applied.width", 500, "mm")))
+    assert not wrong.ok and "is 100 mm and not 500 mm" in wrong.reasons[0]
+    assert wrong.asking == "Is the force on each 100 mm of the joint's width, or on all 500 mm of it?"
+    right = table_of(planned(sentence, lap(said("applied.force", 30, "kN"), said("applied.width", 100, "mm"))))
+    assert right["applied"] == {"load": 300.0, "width": 100.0, "force_on": "strip"}
+    total = table_of(planned(sentence + " In total.", lap(said("applied.force", 30, "kN"), said("applied.width", 500, "mm"))))
+    assert total["applied"]["load"] == 60.0
+
+
 def test_a_bare_load_after_a_total_force_is_asked_about():
     held = table_of(planned(LAP + "It is 100 mm wide and carries 30 kN. Does it hold?", lap(*FORCED)))
     assert planned("Raise the load to 45. Does it hold?", [said("applied.load", 45)], held).asking == "Which unit is the load (45) in?"

@@ -216,7 +216,34 @@ def misread(entries: list[dict[str, Any]], sentence: str, whole: bool, held: dic
     written = written_in(sentence)
     exchanged = _exchanged(entries, sentence, written)
     return [*exchanged, *([] if exchanged else _wrong_owner(entries, sentence, written)), *_whole_strain(entries, sentence, written), *_one_for_two(entries, sentence, whole),
-            *_push_as_pull(entries, sentence, written, held, sense)]
+            *_push_as_pull(entries, sentence, written, held, sense), *_spread_wider(entries, sentence)]
+
+
+_FORCE = r"\d[\d.,]*\s*(?:k?N|kips?|lbf?|pounds?|tonnes?)\b(?!\s*/)"
+_EACH = r"\b(?:each|every|per)\s+(?P<size>\d[\d.]*)\s*(?P<unit>mm|cm|m|in(?:ch(?:es)?)?|ft)\b"
+_FORCE_ON_EACH = (re.compile(rf"{_FORCE}[^.;,?!]{{0,40}}?{_EACH}", re.I), re.compile(rf"{_EACH}[^.;,?!]{{0,40}}?{_FORCE}", re.I))
+
+
+def _spread_wider(entries: list[dict[str, Any]], sentence: str) -> list[tuple[str, str]]:
+    """A force the sentence puts on each 100 mm of a joint 500 mm wide, stated with the 500: five times too low per unit width."""
+    stated = {entry["path"]: entry for entry in entries}
+    if not {"applied.force", "applied.width"} <= stated.keys() or _ALL_OF_IT.search(_answer(sentence)):
+        return []
+    found = next((found for pattern in _FORCE_ON_EACH if (found := pattern.search(sentence))), None)
+    width = stated["applied.width"]
+    if found is None:
+        return []
+    size, unit = found["size"], found["unit"]
+    metres = {"mm": 1e-3, "cm": 1e-2, "m": 1.0, "ft": 0.3048}
+    try:
+        each, taken = float(size) * metres.get(unit.lower(), 0.0254), to_si(float(width["value"]), width["unit"], "length")
+    except (KeyError, TypeError, ValueError):
+        return []  # a width with no unit, or one no length has, is refused where units are read
+    if abs(each - taken) <= 1e-6 * each:
+        return []
+    said = f"{float(width['value']):g} {width['unit']}"
+    return [(f"the sentence puts the force on each {size} {unit} of the joint's width, so applied.width, the width that force acts on, is {size} {unit} and not {said}",
+             f"Is the force on each {size} {unit} of the joint's width, or on all {said} of it?")]
 
 
 # --------------------------------------------------------------------------------------------------------------------- loads not worked here
