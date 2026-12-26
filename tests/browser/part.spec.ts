@@ -6,6 +6,10 @@ import type { PartMap, PartResult } from "../../lib/studio-api";
 import { shown } from "../../lib/wing";
 import { drawnAsLegend } from "./pixels";
 
+// Each test opens its own page, so CI may cut this file between two runners (ADR-0114 amendment 10); without this line Playwright keeps a
+// file whole, and this one holds a fifth of the workspace's browser time.
+test.describe.configure({ mode: "parallel" });
+
 // The part's page (ADR-0172): a STEP file dropped, the part read and drawn with what each wall is, a sentence planned, approved, solved
 // and its result shown. The API is played from its own answers: the map, the drawing and the solve as it was polled
 // (tests/fixtures/part-page/, written by scripts/make-part-page-fixtures.py from a running API on the fea library's public parts), and
