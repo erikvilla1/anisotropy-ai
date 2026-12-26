@@ -318,9 +318,26 @@ def test_the_load_of_a_bay_is_read_where_the_buckle_stands(D, core):
             root = 1 / np.sqrt(bay / 2 * orthotropic_mode_stiffness(D, m, math.pi, shear))
             exact = 1 / np.linalg.eigvalsh((slope * load(x)) @ slope.T * bay / x.size * root[:, None] * root)[-1]
             rows = (np.arange(round(bay / 0.03)) + 0.5) * bay / round(bay / 0.03)
-            read = min(panel_factor(laminate, bay, 1.0, [-load(rows[inside]).mean(), 0, 0], half_wave)
-                       for inside, middle, half_wave in panel_readings(rows, bay, 1.0, bay / 2, 0.03) if middle < 1.0)  # the root's are the largest
+            read, tried = math.inf, set()
+            for inside, _, half_wave in panel_readings(rows, bay, 1.0, bay / 2, 0.03):
+                if half_wave not in tried:  # the first stretch of each size, at the root, has the largest load
+                    tried.add(half_wave)
+                    read = min(read, panel_factor(laminate, bay, 1.0, [-load(rows[inside]).mean(), 0, 0], half_wave, read))
             assert 0.75 < read / exact < 1.04, (span, bay, read / exact)
+
+
+def test_a_load_alike_all_along_a_bay_buckles_it_as_its_own_series_says():
+    """The ribs at a short bay's ends hold it, a sheared square one 1.75 times over an endless plate: the shorter stretches, which look for
+    a load that falls along the bay, find nothing where it does not."""
+    wing, _ = example()
+    for layup in (wing.skin, wing.spar, wing.spar.model_copy(update={"half_stack_deg": (45, -45)})):
+        laminate = member_laminate(layup)
+        for bay in (0.6, 1.0, 1.5, 3.0, 7.0):
+            rows = (np.arange(40) + 0.5) * bay * 0.1 / 40
+            for loads in ([0, 0, 1], [0, 0, -1], [-1, 0, 0.3], [-1, 0, 1], [-1, 0, 0]):
+                own = panel_factor(laminate, bay * 0.1, 0.1, loads)
+                sizes = {half_wave for _, _, half_wave in panel_readings(rows, bay * 0.1, 0.1, bay * 0.05, 0.01)}
+                assert min(panel_factor(laminate, bay * 0.1, 0.1, loads, half_wave) for half_wave in sizes) == pytest.approx(own, rel=1e-9), (bay, loads)
 
 
 def test_a_bay_is_cut_into_stretches_and_no_place_is_lost():
@@ -358,7 +375,7 @@ def test_a_short_wing_on_a_soft_core_buckles_no_higher_than_its_core_crimps_at_t
     model = build_wing_model(wing, envelope, 0.04, skins="box")
     results = run_wing_model(model, tmp_path)
     found = panel_buckling(model, results, buckling_cases(model))[0]
-    assert found.part == "Upper skin" and found.station_m < 0.04 and found.margin_ultimate < 0
+    assert found.part == "Upper skin" and found.station_m < 0.04 and found.margin_ultimate < 0 and found.short
     assert found.factor * -found.loads[0] <= member_laminate(wing.skin).core_shear and found.factor == pytest.approx(1.42, rel=0.03)
 
 

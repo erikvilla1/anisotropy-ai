@@ -899,6 +899,7 @@ class FeBuckling:
     part: str
     station_m: float  # the middle of the stretch of the bay whose load it is, from the root
     loads: tuple[float, float, float]  # that stretch's mean Nx, Ny, Nxy at limit load, N/m, tension positive, in its ply axes
+    short: bool = False  # its buckle is under two elements long, so the load it stands in is read over too long a row
 
 
 def case_load(model: WingModel, case: LoadCase) -> np.ndarray:
@@ -1033,18 +1034,29 @@ def bays(model: WingModel) -> list[tuple[str, np.ndarray, float, float, float]]:
     return out
 
 
-def panel_factor(laminate, length_m: float, width_m: float, loads, longest_half_wave_m: float | None = None) -> float:
+def panel_factor(laminate, length_m: float, width_m: float, loads, longest_half_wave_m: float | None = None, below: float = math.inf) -> float:
     """The factor on the loads (Nx, Ny, Nxy) at which a panel simply supported on its four edges buckles: the Ritz series up to
-    LONG_PANEL, and past it the endless plate. With `longest_half_wave_m`, in waves no longer than that (`panel_readings`). Twelve sines cannot follow a panel of many widths,
-    whose buckles are as long as it is wide: on one of 40 widths the series read 3.3 times too high (ADR-0117 amendment 5)."""
-    from anisotropy_engine.buckling import ritz_buckling, strip_buckling
+    LONG_PANEL, and past it the endless plate. Twelve sines cannot follow a panel of many widths, whose buckles are as long as it is
+    wide: on one of 40 widths the series read 3.3 times too high (ADR-0117 amendment 5).
 
-    if longest_half_wave_m is not None:
-        return strip_buckling(laminate.D, width_m, loads, PANEL_RITZ_TERMS, laminate.core_shear, longest_half_wave_m).load_factor
-    half_wave = width_m * (laminate.D[0, 0] / laminate.D[1, 1]) ** 0.25  # a pressed panel's own, of a specially orthotropic laminate
+    With `longest_half_wave_m`, for a buckle that has no more room than that (`panel_readings`): the panel's own factor, raised as an endless
+    plate's rises when its waves are held from the panel's length to that one, and never above its core's crimping. So the ribs at the
+    ends of a short bay still hold it, and a load alike all along a bay buckles it as the bay's own factor says. A factor that cannot
+    come `below` a lower one already found is given roughly, without the series."""
+    from anisotropy_engine.buckling import crimping_factor, ritz_buckling, strip_buckling
+
+    D, core = laminate.D, laminate.core_shear
+    if longest_half_wave_m is not None and longest_half_wave_m < length_m:
+        held = strip_buckling(D, width_m, loads, PANEL_RITZ_TERMS, core, longest_half_wave_m).load_factor
+        if held > 1.1 * below:  # the ends only raise it
+            return held
+        room = strip_buckling(D, width_m, loads, PANEL_RITZ_TERMS, core, length_m).load_factor
+        crimps = math.inf if core is None else crimping_factor(core, loads)
+        return min(panel_factor(laminate, length_m, width_m, loads) * max(1.0, held / room), crimps)
+    half_wave = width_m * (D[0, 0] / D[1, 1]) ** 0.25  # a pressed panel's own, of a specially orthotropic laminate
     if length_m > LONG_PANEL * min(width_m, half_wave):
-        return strip_buckling(laminate.D, width_m, loads, PANEL_RITZ_TERMS, laminate.core_shear).load_factor
-    return ritz_buckling(laminate.D, length_m, width_m, loads, PANEL_RITZ_TERMS, laminate.core_shear).load_factor
+        return strip_buckling(D, width_m, loads, PANEL_RITZ_TERMS, core).load_factor
+    return ritz_buckling(D, length_m, width_m, loads, PANEL_RITZ_TERMS, core).load_factor
 
 
 def stretches(y_m: np.ndarray, length_m: float, width_m: float, middle_m: float) -> list[tuple[np.ndarray, float]]:
@@ -1084,6 +1096,7 @@ def panel_buckling(model: WingModel, results: PatternResults, cases: list[LoadCa
     area = 0.5 * np.linalg.norm(np.cross(*(model.mesh.nodes[model.mesh.elements[:, [2, 3]]] - model.mesh.nodes[model.mesh.elements[:, [0, 1]]]).transpose(1, 0, 2)), axis=1)
     panels = [(part, members[inside], length, width, middle, half_wave) for part, members, length, width, bay_middle in bays(model)
               for inside, middle, half_wave in panel_readings(centre[members], length, width, bay_middle, model.element_size_m)]
+    panels.sort(key=lambda panel: panel[5] is not None)  # each bay's own reading first: most of the shorter ones cannot come below them
     out = []
     for case in cases:
         factors = case_factors(case, model.wing, model.envelope)
@@ -1094,13 +1107,13 @@ def panel_buckling(model: WingModel, results: PatternResults, cases: list[LoadCa
             if part not in panel:
                 panel[part] = member_laminate(model.parts[part].stack)
             try:
-                factor = panel_factor(panel[part], length, width, mean, half_wave)
+                factor = panel_factor(panel[part], length, width, mean, half_wave, math.inf if best is None else best[0])
             except ValueError:  # nothing compresses the panel
                 continue
             if best is None or factor < best[0]:
-                best = (factor, part, middle, tuple(float(v) for v in mean))
+                best = (factor, part, middle, tuple(float(v) for v in mean), half_wave is not None and half_wave < 2 * model.element_size_m)
         if best is not None:
-            out.append(FeBuckling(case, best[0], best[0] / model.envelope.ultimate_factor - 1, best[1], best[2], best[3]))
+            out.append(FeBuckling(case, best[0], best[0] / model.envelope.ultimate_factor - 1, best[1], best[2], best[3], best[4]))
     return out
 
 
