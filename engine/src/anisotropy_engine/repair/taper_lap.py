@@ -25,6 +25,7 @@ through its thickness; the adherends' own shear; plies that part; and anything a
 """
 
 import math
+from collections.abc import Callable
 from dataclasses import dataclass
 from functools import cached_property
 
@@ -128,6 +129,9 @@ class State:
     outer_strain: np.ndarray
     inner_strain: np.ndarray
     end_m: float = 0.0  # how far the loaded end has moved against the other
+    edges: np.ndarray | None = None  # each element's two ends, x (count, 2)
+    outer_edge: np.ndarray | None = None  # and the strain the forces give the outer adherend there
+    inner_edge: np.ndarray | None = None  # and the inner one
 
     @property
     def peak(self) -> tuple[float, float]:
@@ -164,6 +168,11 @@ class TaperLap:
         table = lambda side: np.array([getattr(s, side) for s in self.stretches])[owner]  # noqa: E731
         self._ko, self._ki = (v[:, :1] * (1 - share) + v[:, 1:] * share for v in (table("outer"), table("inner")))
         self._m = np.array([s.mismatch for s in self.stretches])[owner][:, None]
+        self.owner = np.array(owner)  # each element's stretch
+        self._edges = np.stack([edges[:-1], edges[1:]], axis=1)
+        along = (self._edges - starts[:, None]) / lengths[:, None]
+        self._edge_k = tuple(v[:, :1] * (1 - along) + v[:, 1:] * along for v in (table("outer"), table("inner")))
+        self._edge_rise = tuple((v[:, 1:] - v[:, :1]) / lengths[:, None] for v in (table("outer"), table("inner")))
         self._b = _SLOPE[None, :, :] / half[:, None, None]
         self._w = _WEIGHTS[None, :] * half[:, None]
         n = len(self.x)
@@ -247,15 +256,33 @@ class TaperLap:
     def _strain(self, u: np.ndarray) -> np.ndarray:
         return (u[::2] - u[1::2]) / self.adhesive.thickness_m
 
-    def _state(self, u: np.ndarray, load: float) -> State:
+    def _edge_strains(self, u: np.ndarray, load: float, elastic: bool) -> tuple[np.ndarray, np.ndarray]:
+        """The strain the forces give each adherend at both ends of every element. An adherend's force there is the bond's, summed from the
+        lap's end where that adherend carries nothing, over its stiffness; where its edge is a feather, the shear stress over the rate its
+        stiffness grows at, which is what the two come to."""
+        stress, _ = self._bond(u[::2] - u[1::2], elastic)
+        passed = np.concatenate([[0.0], np.cumsum(np.einsum("eg,eg->e", stress, self._w))])
+        rest = load - passed if self.continues else passed[-1] - passed
+        slip = (u[::2] - u[1::2])[::2] * self.adhesive.shear_modulus_pa / self.adhesive.thickness_m
+        shear = slip if elastic else np.clip(slip, -self.adhesive.strength, self.adhesive.strength)
+        at = lambda ends: np.stack([ends[:-1], ends[1:]], axis=1)  # noqa: E731
+        out = []
+        for force, way, k, rise in ((at(passed), 1.0, self._edge_k[0], self._edge_rise[0]), (at(rest), -1.0, self._edge_k[1], self._edge_rise[1])):
+            feather = k <= 1e-12 * np.max(k)
+            with np.errstate(divide="ignore", invalid="ignore"):
+                out.append(np.where(feather, way * at(shear) / rise, force / np.where(feather, 1.0, k)))
+        return out[0], out[1]
+
+    def _state(self, u: np.ndarray, load: float, elastic: bool = False) -> State:
         slope = lambda side: np.einsum("egi,ei->eg", self._b, u[2 * self._nodes + side])  # noqa: E731
         outer, inner = slope(0), slope(1) - self._m
-        return State(load, self.x, self._strain(u), self._at.ravel(), (self._ko * outer).ravel(), outer.ravel(), inner.ravel(), -float(u[1]))
+        return State(load, self.x, self._strain(u), self._at.ravel(), (self._ko * outer).ravel(), outer.ravel(), inner.ravel(), -float(u[1]),
+                     self._edges, *self._edge_strains(u, load, elastic))
 
     def elastic(self, load_n_per_m: float) -> State:
         """The lap under a load, its adhesive elastic whatever its strength."""
         still, unit = self._elastic
-        return self._state(still + load_n_per_m * unit, load_n_per_m)
+        return self._state(still + load_n_per_m * unit, load_n_per_m, True)
 
     def _reach(self, strain: float, sign: float) -> tuple[float, int, float]:
         """The least load of a sign that brings a node to a strain with the adhesive elastic: the load, the node and the strain's sign."""
@@ -337,13 +364,32 @@ class TaperLap:
             if above >= 0:
                 break
             u, low, below, move = tried, low + move, above, 2 * move
-        high = low + move
+        tried, load = self._closed(lambda v, load: largest(v) - strain, u, low, below, tried, load, low + move, above, 1e-9 * strain)
+        return self._state(tried, load)
+
+    def reaches(self, measure: Callable[[State], float], last: State) -> State | None:
+        """The lap at the least load, on the way from no load to the state `last`, at which `measure` comes up to zero; None where it is
+        still below zero at `last`. The measure is one that grows with the load once it grows, as an adherend's largest strain over what it
+        takes does."""
+        value = lambda u, load: measure(self._state(u, load))  # noqa: E731
+        below, above = measure(self.unloaded), measure(last)
+        if below >= 0:
+            return self.unloaded
+        if above < 0:
+            return None
+        low, high = self.unloaded.end_m, last.end_m
+        u, load = self._pulled(self._rest, high)
+        return self._state(*self._closed(value, self._rest, low, below, u, load, high, above, 1e-9))
+
+    def _closed(self, value, u, low, below, tried, load, high, above, enough) -> tuple[np.ndarray, float]:
+        """The displacements and the load where `value` is zero, between the loaded end at `low` (u, `below` zero) and at `high` (`tried`,
+        not below it): the secant, its idle end's weight halved (Illinois)."""
         side = 0
-        while abs(high - low) > 1e-13 * max(abs(high), abs(low)):  # and back to it: the secant, its idle end's weight halved (Illinois)
+        while abs(high - low) > 1e-13 * max(abs(high), abs(low)):
             middle = high - above * (high - low) / (above - below)
             tried, load = self._pulled(u, middle)
-            now = largest(tried) - strain
-            if abs(now) <= 1e-9 * strain:
+            now = value(tried, load)
+            if abs(now) <= enough:
                 break
             if now < 0:
                 u, low, below = tried, middle, now
@@ -351,7 +397,7 @@ class TaperLap:
             else:
                 high, above = middle, now
                 below, side = (below / 2 if side == 1 else below), 1
-        return self._state(tried, load)
+        return tried, load
 
     def at_load(self, load_n_per_m: float) -> State:
         """The lap under a load, its adhesive yielded where the load strains it past its elastic limit. A load over the one the adhesive
