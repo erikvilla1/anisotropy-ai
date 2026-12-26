@@ -34,7 +34,7 @@ from __future__ import annotations
 
 import json
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path as FilePath
 
 import numpy as np
@@ -68,6 +68,8 @@ LEVEL = 1e-9  # of the largest: elements this near it are level with it, and the
 MESH_STEP = 0.8  # each mesh of a study has elements this much shorter than the one before
 EQUILIBRIUM_TOLERANCE = 1e-3  # of the load: how nearly the plies' forces must add up to it at the largest load held
 STAGES = ("build", "soften", "raise", "close")  # a job's steps: the model, the first softening held, the load raised, the largest closed in on
+WHOLE_SETS = "whole"  # why no more than the load held is given: the same repair with its patch's plies whole holds no more (`run_lower`)
+WHOLE_TIME = 2 / 3  # of a run's time, what it is given with the patch's plies whole (`run_lower`): capped at that load, the second is shorter
 PANEL_SLIPS = "panel"  # why a load is not held: the whole panel comes apart across its width at it (`panel_slip`), not the slice
 OUTPUT_KEY = "repair_plies"  # the key a job's outcome lists the report under
 # a ply's damages as the report names them: a woven ply's warp is its fibre, its weft breaks the same two ways, and its crack
@@ -363,6 +365,8 @@ class PliesAnswer:
     flips: int = 0  # holds ended with a crack flipping open and closed, its two states at rest and alike (`Holder.hold`)
     # a round repair's panel comes apart across its width at no more than this load, which the slice cannot see (`panel_slip`, amendment 13)
     slip: PanelSlip | None = None
+    # where the patch's plies may part, the same repair with them whole (`run_lower`, ADR-0200 amendment 2): the lower of the two is given
+    whole: PliesAnswer | None = None
 
     @property
     def load(self) -> float:
@@ -433,7 +437,7 @@ def gauge_chord(built: RepairPliesModel, holder: Holder, solves: int, until: flo
 
 def run_plies(repair: Repair, *, element_size_m: float | None = None, fine_m: float | None = None, most: int = 60,
               solves: int = 1000, units: str = "SI", seconds: float | None = None, most_elements: int | None = None,
-              on_stage=None, unrepaired: bool = False) -> PliesAnswer:
+              on_stage=None, unrepaired: bool = False, whole: PliesAnswer | None = None) -> PliesAnswer:
     """Build the repair's slice with its plies able to damage and raise the load until it cannot hold it. Before any load is
     raised the elastic slice is held to ADR-0140's far-field check, so a panel too short round its repair is refused in the
     time of one solve. `units` is the system a refusal states its numbers in.
@@ -447,7 +451,9 @@ def run_plies(repair: Repair, *, element_size_m: float | None = None, fine_m: fl
     hold shorter than the pairs it may run along cuts it off while it still runs, and a load the slice holds reads as not.
 
     A gripped strip with a gauge is read by its gauge too, with the plies' laws (`gauge_chord`). With `unrepaired` the run carries
-    the same panel with no repair (`build_plies_model`), so the repair's load can be given as a share of the panel's."""
+    the same panel with no repair (`build_plies_model`), so the repair's load can be given as a share of the panel's. `whole` is
+    the same repair carried with its patch's plies whole: no load past the one it held is tried, and where the slice holds that one
+    too the answer is that load (`run_lower`)."""
     started = time.perf_counter()
     until = None if seconds is None else started + seconds
     stage = on_stage or (lambda name: None)
@@ -462,10 +468,11 @@ def run_plies(repair: Repair, *, element_size_m: float | None = None, fine_m: fl
     solves = max(solves, len(built.model.weight))  # one turn a pair at the least (ADR-0200)
     slip = None if unrepaired else panel_slip(repair, built.built.mesh)
     most_load = np.inf if slip is None else slip.load  # no load past it is tried: the panel cannot hold it, whatever the slice does
+    cap = np.inf if whole is None else whole.held.load  # nor any past what the repair holds with its patch's plies whole
     chord = gauge_chord(built, holder, solves, until)
     stage("soften")
     damage = holder.begin()
-    first = holder.hold(min(holder.onset_load / (1 + 1e-3), most_load / (1 + WITHIN)), damage, solves, until)
+    first = holder.hold(min(holder.onset_load / (1 + 1e-3), most_load / (1 + WITHIN), cap), damage, solves, until)
     if first.why == "time":
         raise BondRunError("The run's time came before the slice had been carried to its first softening: a shorter panel makes a model it gets through")
     if not first.held:
@@ -497,7 +504,11 @@ def run_plies(repair: Repair, *, element_size_m: float | None = None, fine_m: fl
         if not_held is not None and not_held <= last.load * (1 + WITHIN):
             ended = "closed"
             break
-        aim = last.load * RISE if not_held is None else 0.5 * (last.load + not_held)
+        if last.load >= cap:  # it holds what the repair holds with its patch's plies whole: that load is given, and that run's finding
+            not_held, ended = whole.not_held, whole.ended
+            why = whole.why if whole.why in ("held", "solves", PANEL_SLIPS) else WHOLE_SETS
+            break
+        aim = min(last.load * RISE, cap) if not_held is None else 0.5 * (last.load + not_held)
         if aim >= most_load:
             stage("close")
             not_held, why = most_load, PANEL_SLIPS
@@ -521,7 +532,23 @@ def run_plies(repair: Repair, *, element_size_m: float | None = None, fine_m: fl
                            f"(off by {error:.2e} of it)")
     return PliesAnswer(built, time.perf_counter() - started, holder.onset_load, onset_words, _state(built, top),
                        None if not_held is None else float(not_held), why, tuple(_state(built, one) for one in held), holder.solves, error,
-                       ended, place, crack, event, pair, chord, unrepaired, holder.flips, slip)
+                       ended, place, crack, event, pair, chord, unrepaired, holder.flips, slip, whole)
+
+
+def run_lower(repair: Repair, *, seconds: float | None = None, on_stage=None, **options) -> PliesAnswer:
+    """`run_plies`, and where the patch's plies may part (ADR-0200) the lower of two loads (amendment 2): the repair is carried with
+    its patch's plies whole first, within `WHOLE_TIME` of the time, then with them free to part, no further than the load the first held. Plies that
+    slip over each other relieve the bond, so a slice whose plies may part can hold more than one whose plies are whole; how
+    much more rests on the strengths and energies stated between the plies, so a load above the whole patch's is not given."""
+    if repair.delamination is None or options.get("unrepaired"):
+        return run_plies(repair, seconds=seconds, on_stage=on_stage, **options)
+    started = time.perf_counter()
+    stage = on_stage or (lambda name: None)
+    whole = run_plies(replace(repair, delamination=None), seconds=None if seconds is None else WHOLE_TIME * seconds,
+                      on_stage=lambda name: stage(name) if name != "close" else None, **options)
+    stage("close")
+    left = None if seconds is None else max(seconds - (time.perf_counter() - started), 1.0)
+    return run_plies(repair, seconds=left, whole=whole, **options)
 
 
 # the firsts the order follows: a woven ply's weft breaks and its crack in shear too (ADR-0197), and the patch's plies softening
@@ -692,11 +719,11 @@ def what_failed(answer: PliesAnswer, units: str = "mm-MPa") -> list[str]:
 
 def mesh_study(repair: Repair, meshes: int, *, element_size_m: float | None = None, fine_m: float | None = None,
                units: str = "SI", **options) -> list[PliesAnswer]:
-    """The same repair run on `meshes` meshes, each with elements `MESH_STEP` of the one before; `options` are `run_plies`'s."""
+    """The same repair run on `meshes` meshes, each with elements `MESH_STEP` of the one before; `options` are `run_lower`'s."""
     answers = []
     size = element_size_m
     for _ in range(max(meshes, 1)):
-        answer = run_plies(repair, element_size_m=size, fine_m=fine_m, units=units, **options)
+        answer = run_lower(repair, element_size_m=size, fine_m=fine_m, units=units, **options)
         answers.append(answer)
         size = MESH_STEP * answer.built.element_size_m
     return answers
@@ -777,6 +804,10 @@ def plies_report(answer: PliesAnswer, units: str, study: list[PliesAnswer] | Non
         "checks": {"equilibrium": answer.equilibrium_error},
         "unsettled": unsettled(answer),
     }
+    if answer.whole is not None:
+        whole = answer.whole
+        report["load"]["whole"] = {"held": whole.load * force, "not_held": None if whole.not_held is None else whole.not_held * force,
+                                   "ended": whole.ended, "why": whole.why, "sets": answer.load >= whole.load, "seconds": whole.seconds}
     if answer.slip is not None:
         report["load"]["panel"] = {"load": answer.slip.load * force, "line": answer.slip.line_deg, "width": repair.panel_width_m * length}
     if answer.chord is not None:
@@ -829,7 +860,8 @@ def headline(report: dict) -> str:
     found = report.get("unsettled") or {}
     if found.get("break_set") or found.get("crack_strength_share", 1.0) < 1:  # what this mesh gives, never the answer (ADR-0141 am. 6, 10)
         line = line.replace("The slice carries", "This mesh gives", 1)
-    line += (f" {off}" if off else "") + (f" {loose}" if loose else "")
+    whole = whole_words(report)
+    line += (f" {whole}" if whole else "") + (f" {off}" if off else "") + (f" {loose}" if loose else "")
     panel = report.get("unrepaired")
     if panel is None:
         return line
@@ -838,6 +870,18 @@ def headline(report: dict) -> str:
             else f"{panel['held']:.4g} {u['force']} and not {panel['not_held']:.4g}")
     return f"{line} The same panel without its repair carries {held} in this model; the repair carries {panel['share']:.1%} of it."
 
+
+
+def whole_words(report: dict) -> str:
+    """Where the patch's plies may part, which of the two loads this is (`run_lower`, ADR-0200 amendment 2); empty otherwise."""
+    u, whole = report["units"], report["load"].get("whole")
+    if whole is None:
+        return ""
+    if whole["sets"]:
+        return ("It was carried with the patch's plies whole and with them free to part, and this is the load with them whole: free to part they "
+                "hold it too, and any more they would hold rests on the strengths stated between the plies, so it is not given.")
+    least = "at least " if whole["not_held"] is None or whole["why"] == "solves" else ""
+    return f"With the patch's plies whole it carries {least}{whole['held']:.4g} {u['force']}; the lower load, with them free to part, is given."
 
 
 def patch_off_words(report: dict) -> str:
@@ -972,7 +1016,7 @@ def main(argv: list[str] | None = None) -> int:
             if args.seconds is not None:
                 options["seconds"] = max(args.seconds - (time.perf_counter() - started), 1.0)
         study = mesh_study(repair, args.meshes, element_size_m=size, fine_m=fine, **options) if args.meshes > 1 else None
-        answer = study[-1] if study else run_plies(repair, element_size_m=size, fine_m=fine, **options)
+        answer = study[-1] if study else run_lower(repair, element_size_m=size, fine_m=fine, **options)
         report = plies_report(answer, units, study, panel)
         if not_carried is not None:
             report["unrepaired_not_carried"] = not_carried

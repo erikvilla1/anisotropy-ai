@@ -1,0 +1,1 @@
+Changed: A repair whose patch's plies may part from each other is given the lower of two loads, with its plies whole and with them free to part, and its answer says which one it is (ADR-0200 amendment 2, proposed). Before, plies free to part could read stronger than whole ones, on strengths between the plies that are seldom measured.

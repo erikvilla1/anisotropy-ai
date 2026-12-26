@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import {
   LONG_FOR_CRACK_SHORT, meshGives,
   ADHESIVE_FIELDS, answerWords, bondModelWords, bondNeedsWords, bondWords, CARRIES_IS_NOT_THE_STRENGTH, DAMAGE_FIELDS, ENERGY_FIELDS, EXAMPLE_REPAIR, EXTERNAL_REPAIR, inSentence, kindOf, layupText, LET_GO_IS_NOT_THE_STRENGTH, BOND_ONSET_UNSETTLED, LIMITS, materialMode, modelWords, needsWords, NOT_THE_STRENGTH, peakPlace, PLIES_NO_ANSWER, pliesFinerLine, pliesLine, pliesSettleLine, settleWords,
-  patchOffWords, pliesModelWords, pliesNeedsWords, pliesProgress, panelSlipWords, pliesWords, plyBefore, plyName,
+  patchOffWords, pliesModelWords, pliesNeedsWords, pliesProgress, panelSlipWords, pliesWords, wholeWords, plyBefore, plyName,
   REPAIR_MATERIALS, REPAIR_UNIT_LABELS, repairFileName, repairVerdict, repairRows, repairToml, sameRepair, sentence, shown, sliceWords, SHEAR_FIELDS, statedGroups, stepLengths, twoAnswersDiffer, unitsOf, valueAt, withKind, withKindKept, withLaminateMaterial, withLibraryMaterial,
   withTypedMaterial, withValue, WHY_TWO_ANSWERS, PANEL_HOLDS, panelHeld, GAUGE_FACES, GAUGE_FIELD, gaugeWords, isWoven, orderWords, overStrip, panelGauge, withWeave, WOVEN_ENERGY_FIELDS, pocketFill, withPocket, POCKET_FIELDS, PART_WORDS, DELAMINATION_FIELDS, DELAMINATION_PLACES, delaminationPlace, withDelamination, type PliesEvent, type RepairAnswer, type RepairBond, type RepairDescription, type RepairPliesJob, type RepairSolve,
 } from "../lib/repair";
@@ -504,6 +504,13 @@ test("the patch's plies may part from each other where the repair says, by a law
   const words = pliesWords({ ...report, at_held: at });
   assert.ok(words.failed.includes("Of the 124.6 mm along which the patch's plies lie one on another, 4.87 mm has parted and 1.89 mm is past its strength and still holding."));
   assert.equal(words.gives, "What gives is the plies: no part of the bond has parted at that load.");
+  // which of the two loads is given, with the plies whole or free to part (ADR-0200 amendment 2)
+  const whole = { held: 1185, not_held: 1190, ended: "closed", why: "parted", sets: false, seconds: 200 };
+  const given = (one: Partial<typeof whole>) => pliesWords({ ...report, load: { ...report.load, whole: { ...whole, ...one } } }).bracket;
+  assert.match(given({}), / With the patch's plies whole it carries 1,185 N\/mm; the lower load, with them free to part, is given\.$/);
+  assert.match(given({ why: "solves" }), /it carries at least 1,185 N\/mm; the lower load/);
+  assert.match(given({ sets: true }), / This is the load with the patch's plies whole\. Free to part they hold it too, .*so it is not given\.$/);
+  assert.equal(wholeWords(report), "");
   assert.equal(pliesWords({ ...report, at_held: { ...at, delamination: { softening: 0, parted: 0, length: 124.6 } } }).failed.some((f) => /lie one on another/.test(f)), false);
   assert.deepEqual(orderWords({ ...report, order: [
     { what: "delamination_softens", load: 78.89, after: null, place: { part: "Between patch plies 3 and 4", step: null, r: 37.4 } },

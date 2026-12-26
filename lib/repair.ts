@@ -591,7 +591,10 @@ export type PliesReport = {
     chord?: { from: number; to: number; modulus: number; modulus_unit: string };
     /** A round repair's whole panel comes apart across its width at no more than `load`, along a line at `line` degrees to the load
      * through the hole (ADR-0141 amendment 13); it sets the load where `why` is "panel". Absent for a strip and for an older run. */
-    panel?: { load: number; line: number; width: number } };
+    panel?: { load: number; line: number; width: number };
+    /** Where the patch's plies may part (ADR-0200 amendment 2): the same repair with them whole. The lower of the two loads is given;
+     * `sets` where that is the whole patch's. Absent for a repair whose plies may not part and for an older run. */
+    whole?: { held: number; not_held: number | null; ended: string; why: string; sets: boolean; seconds: number } };
   ended: string;
   at_held: { bond: { softening: number; parted: number; length: number }; elements: number;
     plies: { crack: PliesCrack; elements: number; through: number; worst: PliesPlace }[];
@@ -998,6 +1001,15 @@ function flippedWords(count: number | undefined): string {
   return ` ${holds} with a crack at the point of closing passing between open and closed, the damage growing in neither and the two alike within 1 %.`;
 }
 
+/** Which of the two loads is given where the patch's plies may part (ADR-0200 amendment 2); empty for any other run. */
+export function wholeWords(report: PliesReport): string {
+  const whole = report.load.whole, force = unitText(report.units.force);
+  if (!whole) return "";
+  if (whole.sets) return "This is the load with the patch's plies whole. Free to part they hold it too, and any more they would hold rests on the strengths stated between the plies, so it is not given.";
+  const least = whole.not_held === null || whole.why === "solves" ? "at least " : "";
+  return `With the patch's plies whole it carries ${least}${shown(whole.held)} ${force}; the lower load, with them free to part, is given.`;
+}
+
 /** A ply run in the page's words (ADR-0141): the load the slice carries in this model as the short form, with the load it does not
  * carry beside it; what first softens; what had failed at the largest load held, from the run's own counts; what gives; and how far
  * the load moves on a finer mesh when a second run was made (`finer`, for the same repair), and with a third (`settled`, two steps
@@ -1033,6 +1045,7 @@ export function pliesWords(report: PliesReport, finer: PliesReport | null = null
     ? " That is where the shorter ply ends, a corner whose stress grows as the mesh is refined, so this load moves with the mesh: it is not a settled value."
     : what === "the bond" ? BOND_ONSET_UNSETTLED : "";
   const softens = onset.known === false ? `The first softening is ${what}; ${BREAK_BEGINS_UNKNOWN}.` : `The first softening is at ${shown(onset.load)} ${force}: ${what}.${corner}`;
+  const which = wholeWords(report);
   const none = (value: number) => Math.abs(value) < 1e-9 * at.bond.length;
   const failed: string[] = [];
   if (!none(at.bond.softening) || !none(at.bond.parted)) {
@@ -1068,7 +1081,7 @@ export function pliesWords(report: PliesReport, finer: PliesReport | null = null
     if (settledWords) mesh += ` ${settledWords}`;
   }
   return {
-    headline, bracket, softens, failed, gives, mesh, gauge, panel, unsettled: unsettledWords(report),
+    headline, bracket: which ? `${bracket} ${which}` : bracket, softens, failed, gives, mesh, gauge, panel, unsettled: unsettledWords(report),
     short: `${open || cutOff ? bracket : `It does not carry ${shown(load.not_held as number)} ${force}${slips ? `: ${slips}` : ""}.${cut}`}${breakSet ? ` ${BREAK_SET_SHORT}` : ofMesh ? ` ${LONG_FOR_CRACK_SHORT}` : ""} ${CARRIES_IS_NOT_THE_STRENGTH}`,
     card: ofMesh ? meshCard(open, cutOff, load, force, breakSet) : open ? `it carries at least ${shown(load.held)} ${force} in this model; the run's time came before a load it cannot hold was found. Not the repair's strength.`
       : cutOff ? `it carries at least ${shown(load.held)} ${force} in this model; at ${shown(load.not_held as number)} ${force} the run could not tell. Not the repair's strength.`

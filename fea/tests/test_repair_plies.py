@@ -28,6 +28,8 @@ from anisotropy_fea.repair_plies import (
     OUTPUT_KEY,
     SHORTEN,
     STAGES,
+    WHOLE_SETS,
+    WITHIN,
     BondRunError,
     build_plies_model,
     estimate_words,
@@ -42,8 +44,10 @@ from anisotropy_fea.repair_plies import (
     unsettled,
     unsettled_words,
     plies_report,
+    run_lower,
     run_plies,
     what_failed,
+    whole_words,
 )
 
 EXTERNAL = Path(__file__).parents[2] / "engine" / "examples" / "example-external-patch-repair.toml"
@@ -559,6 +563,34 @@ def test_the_report_of_plies_that_may_part_gives_their_length_and_their_state_in
     assert not any(key.startswith("delamination") for level in plain["levels"] for key in level)
     assert "delamination_softens" in EVENTS and "delamination_parts" in EVENTS
     json.dumps(report)
+
+
+def test_where_the_patchs_plies_may_part_the_lower_of_the_two_loads_is_given(answer, parting) -> None:
+    """ADR-0200 amendment 2: the repair is carried with its patch's plies whole too, and the lower load is given. Here the plies part
+    early and lower it."""
+    lower = run_lower(repair_from_dict({**COVERED, "delamination": WEAKLY})[0])
+    report = plies_report(lower, "mm-MPa")
+    assert lower.whole.built.built.interfaces == () and lower.load < lower.whole.load and lower.why != WHOLE_SETS
+    assert lower.load == pytest.approx(parting.load, rel=2 * WITHIN)  # its loads lie between other bounds, each found within WITHIN
+    assert report["load"]["whole"]["held"] == pytest.approx(lower.whole.load / 1e3) and report["load"]["whole"]["sets"] is False
+    assert "the lower load, with them free to part, is given" in headline(report) and lower.held.plies_softening_m > 0
+    plain = plies_report(answer, "mm-MPa")
+    assert "whole" not in plain["load"] and whole_words(plain) == ""
+
+
+def test_no_more_is_given_than_the_repair_holds_with_its_patchs_plies_whole(answer, parting) -> None:
+    """ADR-0200 amendment 2: where the slice whose plies may part holds the load of the one whose plies are whole, that load is the
+    answer, with that run's load not held; where that run's time came first, both are at least."""
+    held, not_held = 0.7 * parting.load, 0.703 * parting.load
+    whole = dataclasses.replace(answer, held=dataclasses.replace(answer.held, load=held), not_held=not_held, why="parted", ended="closed")
+    repair = parting.built.repair
+    capped = run_plies(repair, whole=whole)
+    report = plies_report(capped, "mm-MPa")
+    assert (capped.load, capped.not_held, capped.why, capped.ended) == (held, not_held, WHOLE_SETS, "closed")
+    assert max(state.load for state in capped.levels) == held and capped.held.plies_softening_m > 0
+    assert report["load"]["whole"]["sets"] is True and "this is the load with them whole" in headline(report)
+    cut = run_plies(repair, whole=dataclasses.replace(whole, not_held=None, why="held", ended="time"))
+    assert (cut.load, cut.not_held, cut.ended) == (held, None, "time") and "at least" in headline(plies_report(cut, "mm-MPa"))
 
 
 def test_a_load_is_held_for_a_turn_a_pair_at_the_least_since_a_crack_spreads_from_pair_to_pair(monkeypatch) -> None:

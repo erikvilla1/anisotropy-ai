@@ -400,6 +400,53 @@ def test_a_lap_on_two_laws_holds_until_its_stronger_half_runs_at_the_load_its_en
     assert not any((state.damage.bond >= 1).any() for state in held if state.load < 0.95 * weak)
 
 
+def test_a_glued_stack_whose_plies_slip_never_holds_more_than_the_energies_its_bond_and_plies_spend() -> None:
+    """ADR-0200 amendment 2: a stack of two layers glued on a strip that lies flat, the stack held at one end and the strip pulled at
+    the other, the first 8 mm of the glue parted already. A crack that runs frees N^2 / 2 (1/S_stack - 1/S_both) a length, S each part's
+    stiffness along the pull. With the layers whole that is the glue's energy. With a weak, tough plane between them it is the glue's and what
+    the plane spends as the crack passes, so the load rises, and by no more than that."""
+    modulus, shear, thick, strip, layer = 24e9, 3.4e9, 10e9, 1.65e-3, 0.22e-3
+    glue, plane = BondLaw(4e12, 4e12, 48e6, 48e6, 981.0, 981.0), BondLaw(1e14, 1e14, 12e6, 12e6, 1506.0, 1506.0)
+    size, start, length = 0.5e-3, 6e-3, 28e-3
+    x = np.linspace(-start, length, int(round((start + length) / size)) + 1)
+    on = x[int(round(start / size)):]
+    n1, e1, base = rectangle(on, np.linspace(-strip, 0, 3))
+    n2, e2, low = rectangle(x, np.linspace(0, layer, 2), start=len(n1))
+    n3, e3, top = rectangle(x, np.linspace(layer, 8 * layer, 3), start=len(n1) + len(n2))
+    nodes, elements = np.vstack([n1, n2, n3]), np.vstack([e1, e2, e3])
+    glued = len(base)
+    under, over = np.concatenate([base[:, -1], low[:, -1]]), np.concatenate([low[-glued:, 0], top[:, 0]])
+    weight = np.concatenate([simpson_weights(np.diff(on)), simpson_weights(np.diff(x))])
+    compliance = np.diag([1 / modulus, 1 / modulus, 1 / thick, 1 / shear, 1 / shear, 1 / shear])
+    stiffness = np.repeat(np.diag([modulus, thick, shear])[None], len(elements), axis=0)
+    end = np.concatenate([ids[-1][ids[-1] >= 0] for ids in (base, low, top)])
+    left = np.concatenate([ids[0][ids[0] >= 0] for ids in (low, top)])
+    load = np.zeros(2 * len(nodes))
+    load[2 * end[0]] = 1.0
+    stack, both = modulus * 8 * layer, modulus * (8 * layer + strip)
+    freed = {}
+    for name, between in (("whole", BondLaw(1e14, 1e14, 1e9, 1e9, 1e6, 1e6)), ("slips", plane)):
+        first = np.arange(len(under)) < glued
+        plies = PlyDamage(np.repeat(compliance[None], len(elements), axis=0), 0.0, F1T, F1C, F2T, F6, *ENERGIES, np.zeros(len(elements), dtype=bool))
+        model = BondModel(nodes, elements, stiffness, under, over, weight, PairLaws.of([glue, between], ~first),
+                          np.concatenate([2 * left, 2 * base[:, 0] + 1]), load, plies=plies, tied=2 * end)
+        holder = Holder(model, tied=model.tied)
+        damage, pull = holder.begin(), 0.9 * np.sqrt(2 * glue.shear_energy / (1 / stack - 1 / both))
+        damage.bond[first & (nodes[under, 0] < 8e-3)] = 1.0
+        while (now := holder.hold(pull, damage, 300)).held:
+            damage, last, pull = now.damage, pull, 1.02 * pull
+        assert (now.damage.bond[first & (nodes[under, 0] < 12e-3)] >= 1).all()  # past it the crack ran on through the glue
+        freed[name] = last**2 / 2 * (1 / stack - 1 / both)
+        wake = ~first & (nodes[under, 0] > 0)
+        gone = now.damage.bond[wake]
+        onset, final = between.onset_slip, between.final_slip
+        most = onset * final / (final - gone * (final - onset))  # the largest slip a pair's damage says it has had
+        spent = 0.5 * between.shear_strength * (most - (1 - gone) * between.shear_stiffness * most * onset / between.shear_strength)
+        freed[name + " most"] = glue.shear_energy + float(np.where(gone > 0, spent, 0.0).max())
+    assert freed["whole"] == pytest.approx(glue.shear_energy, rel=0.05) and freed["whole most"] == glue.shear_energy
+    assert 1.08 * freed["whole"] < freed["slips"] < 1.01 * freed["slips most"]
+
+
 # A ply whose shear yields and softens (ADR-0203), round numbers: yield 40 MPa, C 1000 MPa, n 0.5, onset 30 MPa, alpha 0.3, dmax 0.6
 BEND = dict(shear_yield=40e6, shear_hardening=1000e6, shear_power=0.5, shear_onset=30e6, shear_rate=0.3, shear_most=0.6)
 

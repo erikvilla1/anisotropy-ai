@@ -1,10 +1,11 @@
 # ADR-0200: A repair's patch plies may part from each other where the repair says: the slice is split along every line where two lie one on the other, and each pair follows the stated law beside the bond's
 
-- Status: Proposed; its stiffness may be left to the plies beside the line since amendment 1
+- Status: Proposed; its stiffness may be left to the plies beside the line since amendment 1; the lower of two loads is given, with the plies whole and free to part, since amendment 2
 - Date: 2026-12-08
 - Decided by: Founder, 2026-12-08 ("Yes, in this order", on the card for finishing the repair plan, whose slice 6b(iii) is delamination between the patch's ply groups) | Drafted by: Claude Code
 - Related: [ADR-0140](ADR-0140-a-repairs-bond-is-followed-to-failure-in-a-plane-solver-of-our-own-a-traction-separation-law-across-the-bondline-the-path-followed-by-the-energy-the-bond-spends-checked-against-exact-fracture-answers-and-moose.md), [ADR-0141](ADR-0141-a-repairs-plies-damage-beside-its-bond-a-fibre-break-and-a-matrix-crack-each-softening-over-a-fracture-energy-in-a-band-one-element-wide-and-the-load-is-raised-until-the-slice-cannot-hold-it.md), [ADR-0131](ADR-0131-a-stepped-patch-repair-is-one-description-of-a-few-numbers-in-the-engine-its-slice-is-a-set-of-rectangles-and-the-hand-calculation-the-mesh-and-the-step-file-are-all-made-from-them.md), [ADR-0199](ADR-0199-a-flush-repairs-deepest-step-may-be-cast-full-of-a-stated-resin-the-patch-fills-the-steps-above-it-and-the-hand-calculation-shears-the-resin-in-series-with-the-adhesive.md), [ADR-0003](ADR-0003-reject-invalid-input.md), `engine/src/anisotropy_engine/repair/description.py`, `engine/src/anisotropy_engine/repair/section.py`, `engine/src/anisotropy_engine/repair/repair_file.py`, `fea/src/anisotropy_fea/bond_solver.py`, `fea/src/anisotropy_fea/repair_bond.py`, `fea/src/anisotropy_fea/repair_plies.py`, `lib/repair.ts`
 - Area: engine, fea, website
+- Index: A repair's patch plies may part from each other where the repair says: the slice is split along every line where two lie one on the other, and each pair follows the stated law beside the bond's (proposed; its stiffness may be left to the plies beside the line, amendment 1; the lower of the loads with the plies whole and free to part is given, amendment 2)
 
 ## Context
 
@@ -93,3 +94,24 @@ A repair tested to failure splits between its patch's plies at a load the run, w
 - The flush example with the law made up above (60 and 90 MPa, 0.3 and 1.0 N/mm, between every two plies), its stiffness left out: the repair sets 2.45e6 and 1.28e6 MPa/mm. The slice holds 1,115.6 N/mm and not 1,120.4, the slice coming apart (1,784 solves). Stated at ten times that, 1,103.0 and not 1,108.0 (2,670 solves), 1.1 % lower; at the 1e6 MPa/mm above, 1,122 and not 1,127. Over a factor of 24 in the stiffness the load held moves by 1.7 %.
 - Where the plies first soften, at the end of the shorter ply, moves with the stiffness as it moves with the mesh: 78.9, 62.9 and 42.6 N/mm at 1e6 MPa/mm, the set value and ten times it (in the elastic slice 177, 61 and 41 N/mm at a tenth, one and ten times the set value). It is a corner's, already worded "not a settled value"; the load held is set by the energies.
 - Cost: a stiffer line takes more turns. On the example the set value took 1,784 solves against 1,362 at 1e6 MPa/mm, and may pass the 540 s the page gives a ply run on a slow machine; the page then answers with the load it had reached, worded as such.
+
+## Amendment 2, 2026-12-26 (the lower of two loads, with the patch's plies whole and free to part)
+
+- Decided by: Founder, 2026-12-26 (the brief to make repair strengths match real tests: until splitting is settled against a test, the site gives the lower of the two loads) | Drafted by: Claude Code
+
+**Context.** A repair whose patch may split should not read stronger than the same repair whose patch cannot. On some repairs it does: on a one-sided stepped patch made up for this (six plies of glass fabric on a glass sheet, a tough paste, gripped at its ends) the slice held 2,157 lb/in with the plies whole and 2,381 lb/in with them free to part, 10 % more. The question was whether the method makes that load up.
+
+**What was found.** The method does not. A stack of two layers glued on a strip, its first length already parted, was carried until its crack ran: the energy the crack frees at the load held was the glue's within 1 % with the layers whole, and with a weak plane between them it rose to at most what the glue and the plane spend, never past it. That is the limit the published work on a second crack beside a first gives (Goutianos and Sørensen, Engineering Fracture Mechanics 151 (2016) 92-108). What raises the load is the stated law. In the made-up repair the plies slip over each other ahead of the hole and the patch's first ply breaks at the hole's edge; the two together relieve the bond's end. With the plies kept from breaking, the same two runs gave 2,225 and 2,246 lb/in, 1 % apart; with half the energies between the plies, 2,306; with a fifth of them, 1,768, below the whole patch; with twice the strengths and the same energies, 2,224. So the extra load hangs on strengths and energies between the plies that are seldom measured, and on a break at a corner whose load moves with the mesh. No test of a repair has shown it.
+
+**Options.** (a) Give the load with the plies free to part, as before: it can be the higher one, on values nobody measured. (b) Give the lower of the two loads. Chosen. (c) Give both and let the reader pick: the higher would be read as the strength.
+
+**Decision.** `run_lower` carries the repair with its patch's plies whole, within two thirds of the run's time, then with them free to part and no further than the load the first held (`run_plies`, `whole`). Where the second holds that load too, the answer is that load, with the first run's load not held; otherwise the answer is the second's own, lower load. The state read (what failed, the order) is that of the slice whose plies may part. The report's `load.whole` holds the first run's loads and `sets`, whether they are the ones given; the run's words and the page say which. A repair without the table is carried once, as before, and nothing of its answer moves.
+
+**Evidence.**
+- `fea/tests/test_ply_damage.py::test_a_glued_stack_whose_plies_slip_never_holds_more_than_the_energies_its_bond_and_plies_spend`.
+- `fea/tests/test_repair_plies.py::test_where_the_patchs_plies_may_part_the_lower_of_the_two_loads_is_given` and `::test_no_more_is_given_than_the_repair_holds_with_its_patchs_plies_whole`; `tests/repair.test.ts` for the page's words.
+- Cost: the made-up repair above took 170 s with its plies whole and 105 s with them free to part up to that load, 276 s together, against 302 s for the one run free to part before this (one processor of a shared machine): the turns saved are those of the loads past the whole patch's.
+
+**Consequences.** A patch tougher between its plies than its glue is given no credit for it. A repair near the time a run is given may answer "at least" where it closed before.
+
+**How we will know it was wrong.** Tests of repairs whose strengths and energies between the plies were measured hold the higher load again and again: then the higher load has earned its place.
