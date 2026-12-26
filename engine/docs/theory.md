@@ -1609,6 +1609,38 @@ Each stress grows with $`N`$, so each check has the load at which it reaches its
 
 Checks: `engine/tests/test_bolted.py`, `engine/tests/test_bolted_design.py`. Eleven single-bolt tests of NASA CR-144899 (table II, quasi-isotropic graphite/epoxy), at three widths, fail the way the calculation says and within 9 % of its load, with $`C = 0.26`$ from another programme (CR-3711) and one bearing strength for all. The five-bolt example of NACA TN 1051 (appendix B) is reproduced within 0.002 of the load, and the end bolts' loads it measured in three joints within 5 %; the half-joint method is 4 to 9 % above the measurements. The rows of the three- and four-bolt joints of AIAA 2004-1703, solved there around each hole, are within 0.035 of the load. No published strength of a bolted patch has been compared.
 
+## 20. Flush scarf repair (`scarf.py`, `repair/taper_lap.py`)
+
+A damage is cut out with sloped sides and a patch with matching sides is bonded in, flush with the face, or two parts are joined on such a slope (ADR-0243). The slope is said as $`N`$ to 1: its length $`L`$ along the load over its depth $`d`$. The patch, the outer adherend, has its feather edge at $`x = 0`$ on the face and reaches its whole thickness at $`x = L`$, where the laminate has thinned by $`d`$.
+
+**The bond.** Both adherends stretch and the adhesive shears, as in Section 16, with stiffnesses that change along the slope. With $`u`$ the displacements, $`s = u_o - u_i`$ the slip, $`m = (\alpha_i - \alpha_o)\,\Delta T`$ and $`\eta`$ the bond's thickness:
+
+```math
+N_o = K_o(x)\,u_o', \qquad N_i = K_i(x)\,(u_i' - m), \qquad N_o' = \tau(s/\eta) = -N_i', \qquad N_o + N_i = N
+```
+
+$`\tau`$ is $`G s / \eta`$ up to the adhesive's shear strength $`\tau_p`$ and holds it from there. In a stretch of the slope each $`K`$ runs in a straight line between its two ends, computed by `TaperLap`: finite elements along the lap, quadratic in $`u`$, short where the stress changes fast. Where the scarf goes through the whole thickness the patch carries all of $`N`$ at its end, and where both adherends are alike the shear stress is even, $`\tau = N/L`$. Where it goes part of the way the lap runs on along the pocket's floor to the damage's middle.
+
+**Strain at an edge.** An adherend's strain at $`x`$ is its force there, the bond's stress summed from the end where it carries nothing, over its stiffness. At a feather edge both are zero and the strain is $`\tau / K'`$.
+
+**Plies.** The slope ends one ply after another, so the lap has a stretch between any two ends. All the plies at a section stretch and contract together. With $`a = A^{-1}`$ of the whole section and $`r = (a_{11}, a_{12}, a_{16}) / a_{11}`$ its strains for one along the load, a stack's stiffness is $`K = (A_\text{stack}\, r)_1`$, and its plies are checked at the strains $`r\,\varepsilon`$, with $`\varepsilon`$ that adherend's own strain. A ply is so held where it lies, at its feather edge too. Beside a side stated by one modulus, a stack keeps its whole layup's $`r`$.
+
+**What fails first**, computed by `scarf_report`. The load is raised until the adhesive's largest shear strain reaches the one it fails at (its elastic limit where no plastic strain is stated), the laminate its strength or its first ply's, or the patch its own; the least load is the repair's. The load that brings a ply to its strength along the fibres stands beside a first ply that cracks along them.
+
+**The length a load needs** is searched up from $`L = N / \tau_p`$, which no bond through the whole thickness can do better than, until the load is carried, and closed in on. Four more lengths are given: by the bond alone, by the bond within its elastic limit, and those from which a first ply, or a ply's fibres, fail before the bond. Where the laminate itself takes less than the load, no length helps and none is given.
+
+**Temperature.** Each side has one free strain, its whole stack's $`(A^{-1} N^T)_1`$ or the one stated. The laminate's is that of the plies removed, so the same plies put back have $`m = 0`$.
+
+**A longer scarf can carry less.** Where the two sides or their free strains differ, a yielded bond puts the strain $`\tau_p / K'`$ at a feather edge, and that grows with the length until the side there reaches its strength. The load can also fall with length in a short scarf that a mismatch governs. The answer says so and gives the length from which a side fails first.
+
+**Balance.** A state is an answer only once the forces left over are at most a millionth of what the bond carries, so no bond through the whole thickness is given more than $`\tau_p L`$.
+
+<!-- code: TaperLap, scarf_report -->
+
+Checks: `engine/tests/test_scarf.py`, `engine/tests/test_taper_lap.py`. The scarf NASA CR-112238 prints for its Example 4, 3.780 in, is returned as 3.781 in, and its Example 6's stress, 56,700 psi, within 1 %; two like adherends are the closed form; many steps of Section 16's lap come to the scarf.
+
+Not covered: the pull across the bond, of which the average $`(N/h) / (1 + N_s^2)`$ is given with $`N_s`$ the slope; the bending of a part-depth repair; each ply's own stress from the cure; cover plies; moisture; fatigue; plies that part; load that goes round a patch in a wide panel; buckling.
+
 ## Not modeled yet
 
 - Moisture effects, and elastic properties that change with temperature
@@ -1617,7 +1649,7 @@ Checks: `engine/tests/test_bolted.py`, `engine/tests/test_bolted_design.py`. Ele
 - Holes and other geometry that needs finite element analysis
 - For a bonded lap: peel and bending, the bond's progressive failure, what its adherends carry after their first ply fails (Section 16)
 - For a bolted joint: compression, the bending of a joint in single shear, bolts and adhesive sharing the load, yielding that evens the bolts' loads out, clearance, fatigue, bolt bending and pull-through (Section 19)
-- For a patch repair: the load that flows around a repair or past the hole beside an external patch, a scarf, flush patch plies of another thickness (Section 17); its slice is solved in `fea/` (ADR-0132), elastic and held flat, and what that leaves out is listed in `fea/docs/theory.md`
+- For a patch repair: the load that flows around a repair or past the hole beside an external patch, a scarf in the page's repair (Section 20 works one by hand), flush patch plies of another thickness (Section 17); its slice is solved in `fea/` (ADR-0132), elastic and held flat, and what that leaves out is listed in `fea/docs/theory.md`
 - Hashin failure criteria
 - Ply drops in the stiffness: a change of layup is a step in the section, with no taper over the run-out; a drop's own stresses
 - Buckling with clamped or free edges, of unsymmetric laminates, or after the critical load (postbuckling); transverse shear deformation in thick plates of plies without a core; the faces of a sandwich wrinkling on their core
