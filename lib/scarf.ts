@@ -270,7 +270,7 @@ export function scarfCompareView(compared: ScarfCompared, table: ScarfTable, rep
     lead: flat ? `The ${name} changes little here: about ${withUnit(shown(is(best)), isUnit)} at every value` : lengths ? `${cap(at(best))} needs the shortest scarf: ${withUnit(shown(is(best)), isUnit)}` : `By hand calculation ${at(best)} carries the most${way ? ` in ${way}` : ""}: ${withUnit(shown(is(best)), isUnit)}`,
     second: flat || rows.length < 2 ? null : `${lengths ? "The longest" : "The least"} is ${withUnit(shown(is(least)), isUnit)}, at ${at(least)}.`,
     rest, method: scarfMethod(report, way),
-    graph: numeric && rows.length > 2 && !flat ? { title: lengths ? "Length it needs" : "Load it carries", note: isUnit, unit: isUnit, across: withUnit(name, of && of !== "to 1" ? `(${of})` : ""), limit: null, marks: [{ x: size(best), y: is(best), text: shown(is(best)) }],
+    graph: numeric && rows.length > 2 && !flat ? { title: lengths ? "Length it needs" : "Load it carries", note: isUnit, unit: isUnit, across: withUnit(name, of && of !== "to 1" ? `(${of})` : ""), limit: null, marks: [{ x: size(best), y: is(best), text: shown(is(best)), under: true }],
       series: [{ name: cap(name), color: "#3987e5", points: sorted.map((r) => ({ x: size(r), y: is(r) })) }], bounds: sorted.map((r) => ({ x: size(r), label: shown(size(r), 6) })), alt: `${lengths ? "The length the load needs" : "The load it carries"} against the ${name}` } : null,
     table: table_(flat ? null : best),
   };
