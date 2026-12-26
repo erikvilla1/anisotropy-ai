@@ -37,7 +37,7 @@ A strength the sentence sets equal to another it gives in a number is stated wit
 A modulus is the plate's along the load. A bolt's shear strength is its material's, a stress. material is metal or composite, from what the
 sentence says the plate is made of, and is left out where it does not say. The spacing across the load is layout.pitch, whether the sentence calls
 it pitch, spacing or width W for each bolt; the spacing between rows, along the load, is rows.all.spacing. The width of the whole joint or patch is layout.width. The
-distance from a hole's centre to the plate's end along the load is layout.edge_distance; to the side it is layout.side_distance. rows.count is how
+distance from a hole's centre to the plate's end along the load is layout.edge_distance, or, where the sentence gives each plate its own, that plate's own edge_distance; to the side it is layout.side_distance. rows.count is how
 many rows there are along the load, and one bolt or a single line across the load is one row; rows.all.bolts is how many bolts are side by side in a row,
 stated only where the sentence gives it or the rows differ, each row then on its own. A joint of one bolt has 1 across, and so has each row where the
 sentence puts its bolts in one line along the load. Bolts one behind another along the load are rows.

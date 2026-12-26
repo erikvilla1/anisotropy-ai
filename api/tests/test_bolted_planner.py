@@ -380,6 +380,43 @@ def test_equal_sharing_a_thread_and_a_single_bolt_are_read_as_said(ask, entries,
     assert report["rows"][0]["share"] == pytest.approx(share) and report["rows"][0]["bolt_shear"] > 0
 
 
+# ------------------------------------------------------------------------- answers that read too strong (ADR-0236 amendment 5)
+
+ENDS_ASK = ("A 6 mm steel plate is lapped on a 9 mm steel plate with one row of 10 mm bolts, 50 mm apart. The 6 mm plate has 13 mm from the holes to its end, the 9 mm one 38 mm. "
+            "The plates take 480 MPa in tension and 900 MPa in bearing with no stress concentration (Kt = 1), the bolts 800 MPa in shear. What load does it fail at?")
+ENDS = [said("shear", "single"), said("members.inner.thickness", "6", "mm"), said("members.outer.thickness", "9", "mm"), said("members.all.material", "metal"), said("rows.count", "one"),
+        said("bolt.diameter", "10", "mm"), said("layout.pitch", "50", "mm"), said("members.inner.edge_distance", "13", "mm"), said("members.outer.edge_distance", "38", "mm"),
+        said("members.all.tension_strength", "480", "MPa"), said("members.all.bearing_strength", "900", "MPa"), said("members.all.concentration", "1"), said("bolt.shear_strength", "800", "MPa")]
+
+
+ENDS_PLAN = plan(step("describe", "A 6 mm steel plate is lapped on a 9 mm steel plate", ENDS, True), step("answer", "What load does it fail at?", question="What load does it fail at?", asks="failure"))
+
+
+def test_two_plates_with_their_own_ends_are_read_and_shear_out_is_not_passed_over():
+    found = table_of(ENDS_PLAN, ENDS_ASK)
+    report = found["report"]
+    assert report["at_most"] and {entry["member"]: entry["kept"] for entry in report["unchecked"]} == {"inner": False, "outer": True} and report["asks"] == ["the shear strength of the plate the load comes in through"]
+    then = "The plates take 290 MPa in shear. What load does it fail at now?"
+    told = table_of(plan(step("describe", "The plates take 290 MPa in shear", [said("members.all.shear_strength", "290", "MPa")], False),
+                         step("answer", "What load does it fail at now?", question="What load does it fail at now?", asks="failure")), then, found["table"])["report"]
+    assert told["failure"]["mode"] == "shear_out" and told["failure"]["load"] == pytest.approx(2 * 6 * (13 - 5) * 290 / 50) and told["failure"]["load"] < report["failure"]["load"] and "at_most" not in told
+
+
+def test_a_total_force_said_first_stays_when_the_width_is_changed_in_the_next_message():
+    ask = "An 8 mm steel plate sits between two 5 mm ones, 180 mm wide, two rows of 3 bolts of 12 mm, 50 mm between rows. All steel, 206 GPa. It is pulled with 150 kN. What does each bolt carry?"
+    first = plan(step("describe", "An 8 mm steel plate sits between two 5 mm ones", [
+        said("shear", "double"), said("members.inner.thickness", "8", "mm"), said("members.outer.thickness", "5", "mm"), said("members.all.modulus", "206", "GPa"), said("layout.width", "180", "mm"),
+        said("rows.count", "two"), said("rows.all.bolts", "3"), said("bolt.diameter", "12", "mm"), said("rows.all.spacing", "50", "mm"), said("applied.force", "150", "kN")], True),
+        step("answer", "What does each bolt carry?", question="What does each bolt carry?", asks="bolts"))
+    found = table_of(first, ask)
+    then = "Make it 120 mm wide. What does each bolt carry now?"
+    narrow = table_of(plan(step("describe", "Make it 120 mm wide", [said("layout.width", "120", "mm")], False),
+                           step("answer", "What does each bolt carry now?", question="What does each bolt carry now?", asks="bolts")), then, found["table"])
+    for one in (found, narrow):
+        assert sum(row["bolt_load"] * row["bolts"] for row in one["report"]["rows"]) == pytest.approx(150000)
+    assert bp.bolted_view(then, found["table"])["joint"]["applied"] == {"force": "150000 N"}  # the model sees a total force, not a load it would have to scale
+
+
 def test_a_choice_is_asked_for_in_words_that_read():
     assert planner.asks_for(["whether the bolts are in single shear or double shear"]) == "Can you tell me whether the bolts are in single shear or double shear?"
     assert planner.asks_for(["the pitch", "whether it is single"]) == "What is the pitch, and can you tell me whether it is single?"
@@ -395,7 +432,7 @@ def a_plan(client, ask: str, bolted: dict | None = None, **headers):
 
 @needs_test_database
 @pytest.mark.parametrize("name, raw, ask", [("row", ROW_PLAN, ROW_ASK), ("rows", ROWS_PLAN, ROWS_ASK), ("patch", PATCH_PLAN, PATCH_ASK),
-                                            ("missing", without(ROW_PLAN, "layout.pitch"), ROW_ASK), ("half", HALF_PLAN, HALF_ASK), ("design", DESIGN_PLAN, DESIGN_ASK), ("loads", LOADS_PLAN, LOADS_ASK)])
+                                            ("missing", without(ROW_PLAN, "layout.pitch"), ROW_ASK), ("half", HALF_PLAN, HALF_ASK), ("design", DESIGN_PLAN, DESIGN_ASK), ("loads", LOADS_PLAN, LOADS_ASK), ("ends", ENDS_PLAN, ENDS_ASK)])
 def test_a_joint_is_planned_approved_and_worked(joints_api, monkeypatch, name, raw, ask):  # noqa: F811
     model = scripted(monkeypatch, raw)
     client = joints_api.client

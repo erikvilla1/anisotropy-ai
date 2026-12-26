@@ -54,7 +54,7 @@ def improve_bolted(data: dict, goal: str = GOALS[0]) -> dict:
     missed = {rule["rule"] for rule in report["rules"] if rule["meets"] is False}
     at_whole = report["at"]["load"] * (2 if joint.half else 1) if goal == "bolts" else None
     table = copy.deepcopy(data)
-    if at_whole is not None:
+    if at_whole is not None and "force" not in (table.get("applied") or {}):  # a total force stays one, whatever the width becomes
         table["applied"] = (table.get("applied") or {}) | {"load": at_whole}
     present = _highest(report) if goal == "bolts" else report["failure"]["load"]
     entries: list[dict] = []
@@ -82,6 +82,9 @@ def improve_bolted(data: dict, goal: str = GOALS[0]) -> dict:
         add("layout.pitch", "spacing across the load", layout["pitch"], tried(layout["pitch"]))
     if goal == "failure" and "edge_distance" in layout:
         add("layout.edge_distance", "distance to the plate's end", layout["edge_distance"], tried(layout["edge_distance"]))
+    for side in ("inner", "outer") if goal == "failure" else ():
+        if (own := data.get("members", {}).get(side, {}).get("edge_distance")) is not None:
+            add(f"members.{side}.edge_distance", f"distance to the end of {joint.called(side)}", own, tried(own))
     count = len(joint.rows)
     if count > 1:
         add("rows.count", "number of rows", count, [count - 1, count + 1])
@@ -102,7 +105,8 @@ def improve_bolted(data: dict, goal: str = GOALS[0]) -> dict:
 
     rows = ranked(present, entries, work, higher=goal == "failure")
     unit = report["units"]["load"] if goal == "failure" else report["units"]["force"]
-    return {"goal": goal, "present": present, "unit": unit, "half": joint.half, "at": report["at"]["load"] if goal == "bolts" else None, "first": None if report["failure"] is None else report["failure"]["words"], "rows": rows}
+    return {"goal": goal, "present": present, "unit": unit, "half": joint.half, "at": report["at"]["load"] if goal == "bolts" else None, "first": None if report["failure"] is None else report["failure"]["words"], "rows": rows,
+            **({"not_checked": report["not_checked"], "asks": report["asks"]} if goal == "failure" and report.get("at_most") else {})}
 
 
 # ---------------------------------------------------------------------------------------------------------------------- one size to find
@@ -138,6 +142,11 @@ def size_bolted(data: dict, path: str) -> dict:
     if not (loads.get("load") or loads.get("force")):
         raise MissingValues("A size needs the load it is for", ["the load the joint has to carry"])
     length, unit = UNIT_SYSTEMS[data["units"]]["length"]
+    strengthless = [side for side in ("inner", "outer") if "thickness" in ((data.get("members") or {}).get(side) or {}) and "shear_strength" not in data["members"][side]]
+    if path == "layout.edge_distance" and strengthless:  # what that distance is for is shear-out
+        joint = Bolted(data) if not bolted_missing(data) else None
+        raise MissingValues("The distance to the plate's end needs the plate's strength in shear", ["each plate's shear strength" if len(strengthless) == 2 else
+                            f"the shear strength of {joint.called(strengthless[0]) if joint else 'the other plate'}"])
     sense, stated, count = SIZED[path], _of(data, path), path in _COUNTS
     assumed = path == "rows.all.bolts" and not data.get("rows")
     base = describe_bolted(data, [{"path": "rows.count", "value": 1, "unit": None}]) if assumed else copy.deepcopy(data)
@@ -209,7 +218,8 @@ def size_bolted(data: dict, path: str) -> dict:
         else:
             rows.append({"value": value, "failure": other["failure"]})
     out = {"path": path, "value": pick, "unit": "" if count else unit, "sense": sense, "stated": stated, "first": report["failure"]["words"], "assumed_row": assumed,
-           "load": report["at"]["load"], "load_unit": report["units"]["load"], "rows": rows, "rules_missed": [rule["words"] for rule in report["rules"] if rule["meets"] is False], "table": table}
+           "load": report["at"]["load"], "load_unit": report["units"]["load"], "rows": rows, "rules_missed": [rule["words"] for rule in report["rules"] if rule["meets"] is False], "table": table,
+           **({"not_checked": report["not_checked"], "asks": report["asks"]} if report.get("at_most") else {})}
     if path == "layout.pitch":
         over = (table.get("layout") or {}).get("width") or loads.get("width")
         if over:
@@ -312,7 +322,7 @@ def design_bolted(data: dict, options: list[dict] | None = None, limits: dict | 
         for rows, across in itertools.product([fixed] if fixed else range(1, MOST_ROWS + 1), sorted(given) if len(given) == 1 else range(1, min(most, MAX_ACROSS) + 1)):
             # spread over the width where that keeps to the rule at the sides, and drawn in to it where it does not
             pitch = width / across if width / (2 * across) >= rules["side"] else (width - 2 * rules["side"]) / max(across - 1, 1)
-            layout = {"width": width, "pitch": plain["layout"].get("pitch", pitch), "edge_distance": plain["layout"].get("edge_distance", rules["end"])}
+            layout = {"width": width, "pitch": plain["layout"].get("pitch", pitch), "edge_distance": plain["layout"].get("edge_distance", rules["end"])}  # a plate's own stands before it
             row = {"bolts": across, "spacing": spacing or rules["row"]}
             laid = plain | {"layout": layout, "rows": [dict(row) for _ in range(rows - 1)] + [{"bolts": across}]}
             missing = bolted_missing(laid)
@@ -326,9 +336,9 @@ def design_bolted(data: dict, options: list[dict] | None = None, limits: dict | 
             except ValueError as error:
                 refused = refused or str(error)
                 continue
-            if report["failure"] is None or report["asks"]:
+            if report["failure"] is None or any(not entry["kept"] and entry["mode"] not in ("shear_out", "side") for entry in report.get("unchecked", [])):
                 raise MissingValues(f"The design is missing: {'; '.join(report['asks'])}", report["asks"])
-            long = report.get("patch", {}).get("length") or 2 * layout["edge_distance"] + (rows - 1) * row["spacing"]
+            long = report.get("patch", {}).get("length") or sum(laid["members"].get(side, {}).get("edge_distance", layout["edge_distance"]) for side in ("inner", "outer")) + (rows - 1) * row["spacing"]
             if limits.get("longest") is not None and long > limits["longest"] * (1 + 1e-9):
                 continue
             found.append({"option": candidate["option"], "name": candidate["name"], "table": laid, "report": report, "load": report["failure"]["load"], "length": long, "rows": rows, "across": across,
@@ -350,7 +360,8 @@ def design_bolted(data: dict, options: list[dict] | None = None, limits: dict | 
     for one in kept:
         groups.setdefault((one["option"], one["name"], one["table"]["bolt"]["diameter"], one["thickness"]), []).append(one)
     best = [pick(group) for group in groups.values()]
-    line = lambda one: {**{key: one[key] for key in ("name", "thickness", "rows", "across", "bolts", "length", "load")}, "diameter": one["table"]["bolt"]["diameter"], "first": one["report"]["failure"]["words"], "chosen": one is chosen}  # noqa: E731
+    line = lambda one: {**{key: one[key] for key in ("name", "thickness", "rows", "across", "bolts", "length", "load")}, "diameter": one["table"]["bolt"]["diameter"], "first": one["report"]["failure"]["words"], "chosen": one is chosen,
+                        **({"at_most": True} if one["report"].get("at_most") else {})}  # noqa: E731
     if all(one is not chosen for one in best):
         best = [chosen if (one["option"], one["thickness"], one["table"]["bolt"]["diameter"]) == (chosen["option"], chosen["thickness"], chosen["table"]["bolt"]["diameter"]) else one for one in best]
     names = {"thickness": "thickness", "modulus": "modulus", "tension_strength": "strength in tension", "bearing_strength": "strength in bearing", "shear_strength": "strength in shear", "material": "material"}

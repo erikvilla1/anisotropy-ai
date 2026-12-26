@@ -218,6 +218,177 @@ def test_the_layout_is_set_beside_the_design_rules():
     assert rule["meets"] is None and rule["limit"] == "at least 3 D in a composite, 2 D in metal"
 
 
+# ------------------------------------------------------------------ what is not checked is said, and when it would come first (amendment 5)
+
+def loose(**layout) -> dict:
+    """A joint of three metal plates in double shear with no strength in shear stated for any of them."""
+    table = one_row(shear="double", layout={"pitch": 60.0, "edge_distance": 10.0} | layout)
+    for side in table["members"].values():
+        side["material"] = "metal"
+        del side["shear_strength"]
+    return table
+
+
+def test_a_hole_near_the_end_with_no_shear_strength_gives_only_the_most_the_joint_can_carry():
+    table = loose()
+    for side in table["members"].values():
+        side["concentration"] = 1.0
+    report = answer(table)
+    left = {entry["member"]: entry for entry in report["unchecked"]}
+    assert report["at_most"] and set(left) == {"inner", "outer"} and not any(entry["kept"] for entry in left.values())
+    assert report["asks"] == ["the shear strength of the middle plate and each outer plate"] and "shear-out behind the holes of the middle plate and each outer plate" in report["not_checked"]
+    # by hand: the shear stress on the two planes behind a hole, 10 - 4 mm long, at the load given
+    assert left["inner"]["below"] == pytest.approx(report["failure"]["load"] * 60 / (2 * 4 * 6)) and left["outer"]["below"] == pytest.approx(report["failure"]["load"] * 60 / (2 * 2 * 3 * 6))
+    table["members"]["inner"]["shear_strength"] = 260.0
+    table["members"]["outer"]["shear_strength"] = 1e6
+    told = answer(table)
+    assert told["failure"]["mode"] == "shear_out" and told["failure"]["load"] == pytest.approx(2 * 4 * 6 * 260 / 60) and told["failure"]["load"] < report["failure"]["load"] and "at_most" not in told
+
+
+@pytest.mark.parametrize("missing", ["bolt.shear_strength", "inner.shear_strength", "outer.bearing_strength", "inner.tension_strength", "outer.shear_strength"])
+@pytest.mark.parametrize("rows", [[{}], [{"spacing": 34.0, "bolts": 3}, {"spacing": 40.0, "bolts": 2}, {"bolts": 3}]])
+def test_the_strength_named_is_the_one_at_which_it_comes_first(missing, rows):
+    of, key = missing.split(".")
+    table = one_row(rows=rows, layout={"pitch": 40.0, "edge_distance": 13.0} | ({"width": 140.0} if len(rows) > 1 else {}), applied={"load": 20.0})
+    for side in table["members"].values():
+        side["modulus"] = 70000.0
+    table["bolt"]["modulus"] = 200000.0
+    held = table["bolt"] if of == "bolt" else table["members"][of]
+    del held[key]
+    report = answer(table)
+    entry, = report["unchecked"]
+    first = report["failure"]["load"]
+    assert report["at_most"] and entry["wants"] == ["strength"]
+    for times, comes in ((1.0001, False), (0.9999, True)):
+        held[key] = entry["below"] * times
+        assert (answer(table)["failure"]["load"] < first * (1 - 1e-6)) is comes
+    for times, carries in ((1.0001, True), (0.9999, False)):
+        held[key] = entry["needed"] * times
+        assert (answer(table)["failure"]["margin"] >= 0) is carries
+
+
+@pytest.mark.parametrize("side", ["inner", "outer"])
+def test_with_the_strength_known_the_distance_to_the_end_at_which_it_comes_first_is_named(side):
+    table = one_row(layout={"pitch": 40.0}, applied={"load": 15.0})
+    for member in table["members"].values():
+        member["concentration"] = 1.0
+        member["edge_distance"] = 60.0
+    del table["members"][side]["edge_distance"]
+    report = answer(table)
+    entry, = report["unchecked"]
+    first = report["failure"]["load"]
+    assert report["at_most"] and entry["wants"] == ["end"] and report["asks"] == [f"the distance from the last holes to the end of {report['names'][side]}"]
+    for times, comes in ((1.0001, False), (0.9999, True)):
+        table["members"][side]["edge_distance"] = entry["end"] * times
+        assert (answer(table)["failure"]["load"] < first * (1 - 1e-6)) is comes
+    table["members"][side]["edge_distance"] = entry["end_needed"] * 1.0001
+    assert answer(table)["failure"]["margin"] >= 0
+
+
+def test_shear_out_is_kept_from_coming_first_by_the_rules_distance_and_not_for_a_strength_a_metal_may_not_have():
+    kept = answer(loose(edge_distance=24.0))
+    assert "at_most" in kept and not kept["at_most"] and all(entry["kept"] for entry in kept["unchecked"]) and kept["asks"] == []
+    assert any("shear-out" in words for words in kept["not_checked"])  # said all the same
+    # with no stress concentration the plates carry more, and shear-out at the rule's distance would need more than half of a metal's strength in tension
+    strong = loose(edge_distance=16.0)
+    for side in strong["members"].values():
+        side |= {"concentration": 1.0, "bearing_strength": 900.0}
+    report = answer(strong)
+    assert report["at_most"] and any(entry["below"] > 0.5 * strong["members"][entry["member"]]["tension_strength"] for entry in report["unchecked"])
+    # rows that crowd each other leave as little behind a hole as a short end does
+    crowded = loose(edge_distance=40.0) | {"rows": [{"spacing": 12.0}, {}]}
+    for side in crowded["members"].values():
+        side["modulus"] = 70000.0
+    crowded["bolt"]["modulus"] = 200000.0
+    assert answer(crowded)["at_most"]
+
+
+def test_little_plate_beside_the_holes_is_said_and_none_is_refused():
+    table = one_row(layout={"width": 160.0, "pitch": 40.0, "edge_distance": 24.0, "side_distance": 9.0}, rows=[{"bolts": 4}])
+    report = answer(table)
+    assert report["at_most"] and [entry["mode"] for entry in report["unchecked"]] == ["side"] and report["not_checked"] == ["the plate breaking out at its side"]
+    assert "unchecked" not in answer(one_row(layout={"width": 160.0, "pitch": 40.0, "edge_distance": 24.0, "side_distance": 20.0}, rows=[{"bolts": 4}]))
+    with pytest.raises(ValueError, match="distance to its side"):
+        answer(one_row(layout={"pitch": 40.0, "edge_distance": 24.0, "side_distance": 4.0}))
+
+
+def test_every_comparison_size_and_trial_says_what_it_leaves_out():
+    from anisotropy_engine.bolted_design import improve_bolted
+    ends = compare_bolted(loose(edge_distance=30.0), "layout.edge_distance", [9, 30])
+    assert "shear-out" in ends["rows"][0]["not_checked"][0] and "not_checked" not in ends["rows"][1]
+    assert "shear-out" in improve_bolted(loose())["not_checked"][0] and "not_checked" not in improve_bolted(one_row())
+    with pytest.raises(MissingValues) as lacking:  # the distance to the end is there for shear-out
+        size_bolted(loose() | {"applied": {"load": 20.0}}, "layout.edge_distance")
+    assert lacking.value.missing == ["each plate's shear strength"]
+    assert "shear-out" in size_bolted(loose() | {"applied": {"load": 120.0}}, "bolt.diameter")["not_checked"][0]
+
+
+# ------------------------------------------------------------------------- each plate's own distance to its end (amendment 5)
+
+def test_plates_with_their_own_distance_to_the_end_are_each_checked_at_it():
+    at = lambda table: {(check["mode"], check["member"]): check["load"] for check in answer(table)["checks"]}  # noqa: E731
+    table = one_row(layout={"pitch": 40.0, "edge_distance": 30.0})
+    table["members"]["inner"]["edge_distance"] = 11.0
+    apart, near, far = at(table), at(one_row(layout={"pitch": 40.0, "edge_distance": 11.0})), at(one_row(layout={"pitch": 40.0, "edge_distance": 30.0}))
+    assert {key: load for key, load in apart.items() if key[1] == "inner"} == {key: load for key, load in near.items() if key[1] == "inner"}
+    assert {key: load for key, load in apart.items() if key[1] == "outer"} == {key: load for key, load in far.items() if key[1] == "outer"}
+    assert [rule["value"] for rule in answer(table)["rules"] if rule["rule"] == "end_distance"] == pytest.approx([11 / 8, 30 / 8])
+    drawn = answer(table)["drawing"]
+    assert (drawn["end"], drawn["outer_end"]) == pytest.approx((11.0, 30.0)) and "outer_end" not in answer(one_row())["drawing"]
+
+
+def test_a_description_states_one_plates_end_or_both():
+    entries = [stated("members.inner.edge_distance", 12, "mm"), stated("members.outer.edge_distance", 4, "D")]
+    table = describe_bolted(one_row(), entries)
+    assert (table["members"]["inner"]["edge_distance"], table["members"]["outer"]["edge_distance"]) == (12.0, 32.0)
+    assert "distance to the plate's end 12 mm" in bolted_words(table, entries)[0]
+    both = describe_bolted(table, [stated("layout.edge_distance", 20, "mm")])  # said of the plates alike, it is every plate's
+    assert both["layout"]["edge_distance"] == 20 and not any("edge_distance" in member for member in both["members"].values())
+    bare = one_row(layout={"pitch": 40.0})
+    bare["members"]["outer"]["edge_distance"] = 20.0
+    assert bolted_missing(bare) == ["the distance from the last holes to the end of the plate the load comes in through, or the stress concentration Kte to use"]
+    skin = patch()
+    skin["members"]["outer"]["edge_distance"] = 40.0
+    own = skin["layout"]["edge_distance"]
+    assert answer(skin)["patch"]["length"] - answer(patch())["patch"]["length"] == pytest.approx(2 * (40 - own))
+
+
+# --------------------------------------------------------------------- a total force is the same whatever the joint becomes (amendment 5)
+
+def forced(**layout) -> dict:
+    table = four_rows(rows=[{"spacing": 32.0, "bolts": 3}, {"bolts": 3}])
+    del table["applied"]
+    return describe_bolted(table, [stated("applied.force", 60, "kN"), *(stated(f"layout.{key}", value, "mm") for key, value in layout.items())])
+
+
+def test_a_total_force_stays_the_same_when_the_width_the_spacing_or_the_bolts_change():
+    carried = lambda table: sum(row["bolt_load"] * row["bolts"] for row in answer(table)["rows"])  # noqa: E731
+    wide = forced(width=150)
+    narrow = describe_bolted(wide, [stated("layout.width", 125, "mm")])
+    assert carried(wide) == pytest.approx(60000) == carried(narrow) and answer(narrow)["at"]["load"] == pytest.approx(60000 / 125) and answer(narrow)["at"]["stated"] == "force"
+    assert answer(narrow)["rows"] == answer(forced(width=125))["rows"]  # as when it is stated afresh
+    assert carried(describe_bolted(wide, [stated("rows.all.bolts", 2)])) == pytest.approx(60000)
+    assert compare_bolted(wide, "layout.width", [125, 150])["rows"][0]["shares"] == pytest.approx([row["share"] for row in answer(narrow)["rows"]])
+    said = describe_bolted(four_rows(), [stated("applied.force", 60, "kN"), stated("applied.width", 150, "mm")])  # the width a force acts on is the joint's
+    assert said["layout"]["width"] == 150 and answer(said)["at"]["load"] == pytest.approx(400)
+    apart = describe_bolted(said, [stated("applied.force", 60, "kN"), stated("applied.width", 300, "mm")])  # but not where the joint has another: then it is a load per width
+    assert apart["layout"]["width"] == 150 and apart["applied"] == {"load": pytest.approx(200)}
+    per_width = describe_bolted(four_rows(), [stated("layout.width", 90, "mm")])
+    assert per_width["applied"] == {"load": 250.0}  # a load per unit width stays that
+    inches = describe_bolted(wide, [stated("units", "US")])
+    assert answer(inches)["at"]["force"] == pytest.approx(60000 / 4.4482216152605)
+
+
+def test_a_total_force_with_the_bolts_counted_and_no_width_is_on_all_of_them():
+    table = forced()
+    report = answer(table)
+    assert sum(row["bolt_load"] * 3 for row in report["rows"]) == pytest.approx(60000) and "one_line" not in report
+    assert report["rows"][0]["bolt_load"] == pytest.approx(answer(forced(width=120))["rows"][0]["bolt_load"])  # 3 bolts, 40 mm apart, are 120 mm wide
+    line = describe_bolted(four_rows(), [stated("applied.force", 8, "kN")])  # neither a width nor a count: one line of bolts takes it, and the answer says so
+    assert answer(line)["one_line"] and sum(row["bolt_load"] for row in answer(line)["rows"]) == pytest.approx(8000)
+    assert sum(row["bolt_load"] for row in answer(describe_bolted(line, [stated("layout.pitch", 60, "mm")]))["rows"]) == pytest.approx(8000)
+
+
 # ------------------------------------------------------------------------------------------------------- what is stated, and what is not
 
 def test_a_strength_nobody_stated_is_asked_for_and_never_filled_in():
@@ -273,7 +444,7 @@ def test_a_description_is_worked_out_here():
     assert table["bolt"]["diameter"] == pytest.approx(6.35) and table["layout"] == {"pitch": pytest.approx(31.75), "edge_distance": pytest.approx(25.4)}
     assert table["members"] == {"inner": {"thickness": 6.0, "modulus": pytest.approx(50000)}, "outer": {"thickness": 2.5, "modulus": pytest.approx(72000)}}
     assert table["rows"] == [{"spacing": pytest.approx(25.4)}, {"spacing": pytest.approx(25.4)}, {}]
-    assert table["applied"]["load"] == pytest.approx(4000 / 31.75)
+    assert table["applied"] == {"force": pytest.approx(4000), "on": "half"} and Bolted(table).load == pytest.approx(4000 / 0.03175)
     longer = describe_bolted(table, [stated("rows.count", 5)])
     assert longer["rows"] == [{"spacing": pytest.approx(25.4)}] * 4 + [{}]
     inches = describe_bolted(table, [stated("units", "US")])
@@ -307,7 +478,7 @@ def test_the_words_of_a_description_say_what_each_value_became():
 
 def test_a_load_is_said_as_it_was_typed_beside_what_it_became():
     said = lambda table, *entries: bolted_words(describe_bolted(table, list(entries)), list(entries))  # noqa: E731
-    assert said(four_rows(), stated("applied.force", 90, "kN"), stated("applied.width", 210, "mm")) == ["the load: 90 kN (428.571 N/mm on the whole joint)"]
+    assert said(four_rows(), stated("applied.force", 90, "kN"), stated("applied.width", 210, "mm")) == ["the load: 90 kN in all"]
     assert said(four_rows(), stated("applied.load", 0.25, "kN/mm")) == ["the load: 0.25 kN/mm (250 N/mm on the whole joint)"]
     assert said(four_rows(), stated("applied.load", 100, "N/mm"), stated("applied.on", "half")) == ["the load: 100 N/mm on half of it (200 N/mm on the whole joint)"]
     assert said(four_rows(), stated("applied.load", 0)) == ["no load"]

@@ -330,7 +330,9 @@
    "asks": [
     "the bolts' shear strength",
     "the bearing strength of the titanium plate and the titanium straps",
-    "the tension strength of the titanium plate and the titanium straps"
+    "the tension strength of the titanium plate and the titanium straps",
+    "the shear strength of the titanium plate and the titanium straps",
+    "the distance from the last holes to the plate's end"
    ],
    "at": {
     "load": 2999.9999999999995,
@@ -431,6 +433,72 @@
     "The net section at each row carries all the load in the plate there at the concentration of a loaded hole, which is on the safe side where most of it passes the bolt by.",
     "The holes are taken at the bolts' own diameter, as no hole diameter is stated."
    ],
+   "unchecked": [
+    {
+     "mode": "bolt_shear",
+     "member": null,
+     "wants": [
+      "strength"
+     ],
+     "kept": false,
+     "needed": 9.21670308222666
+    },
+    {
+     "mode": "bearing",
+     "member": "inner",
+     "wants": [
+      "strength"
+     ],
+     "kept": false,
+     "needed": 15.080795152834208
+    },
+    {
+     "mode": "net_section",
+     "member": "inner",
+     "wants": [
+      "strength"
+     ],
+     "kept": false,
+     "needed": 12.500000000000002
+    },
+    {
+     "mode": "shear_out",
+     "member": "inner",
+     "wants": [
+      "strength",
+      "end"
+     ],
+     "kept": false
+    },
+    {
+     "mode": "bearing",
+     "member": "outer",
+     "wants": [
+      "strength"
+     ],
+     "kept": false,
+     "needed": 15.080795152834208
+    },
+    {
+     "mode": "net_section",
+     "member": "outer",
+     "wants": [
+      "strength"
+     ],
+     "kept": false,
+     "needed": 12.500000000000002
+    },
+    {
+     "mode": "shear_out",
+     "member": "outer",
+     "wants": [
+      "strength",
+      "end"
+     ],
+     "kept": false
+    }
+   ],
+   "at_most": true,
    "spread": 1.2064636122267367,
    "shared": "stiffness",
    "stiffness": {

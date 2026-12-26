@@ -1,6 +1,6 @@
 # ADR-0236: A bolted joint or patch is an analysis of its own: each bolt a spring by Huth's formula on the whole joint, and the first bolt or hole to fail its strength
 
-- Status: Proposed; a joint's stiffness matrix, its loads on half of it, what would make it stronger and a layout designed by the rules since amendment 1; a value said of all of it, or of the patch by the skin, is taken as said since amendment 2; only what the answer turns on is asked for since amendment 3; one size is found from the load since amendment 4
+- Status: Proposed; a joint's stiffness matrix, its loads on half of it, what would make it stronger and a layout designed by the rules since amendment 1; a value said of all of it, or of the patch by the skin, is taken as said since amendment 2; only what the answer turns on is asked for since amendment 3; one size is found from the load since amendment 4; what is not checked is said with the load, a total force stays one, and each plate may have an end distance of its own since amendment 5
 - Date: 2026-12-24
 - Decided by: Founder, 2026-12-24 ("yes to all", on the brief that asks for one row of bolts, several rows, a bolted patch with design-rule checks, and all of it in the chat). The table, the formulas and what is left out are the drafter's; that the whole-joint loads lead and the half-joint method stands second is the project coordinator's word of the same day, easily changed | Drafted by: Claude Code
 - Related: [ADR-0001](ADR-0001-deterministic-engine.md), [ADR-0003](ADR-0003-reject-invalid-input.md), [ADR-0184](ADR-0184-a-bonded-joint-is-an-analysis-of-its-own-worked-by-hand-on-the-stepped-laps-shear-lag-model-two-adherends-of-any-material-steps-of-their-own-and-each-adhesive-answered.md), [ADR-0130](ADR-0130-a-bonded-repairs-hand-calculation-is-the-stepped-lap-as-a-shear-lag-model-in-the-engine-the-patchs-force-at-every-step-boundary-the-adhesives-elastic-limit-and-the-long-overlap-strength-of-a-yielding-adhesive.md), `engine/src/anisotropy_engine/bolted.py`, `engine/tests/test_bolted.py`, `engine/docs/theory.md` Section 19
@@ -137,3 +137,26 @@ The stress concentration at a loaded hole, where none is stated:
 - The model names the input and nothing else: a comparison with the one value `needed`.
 
 **Evidence.** `engine/tests/test_bolted.py` (closed forms of bolt shear, bearing and the net section), `api/tests/test_bolted_planner.py`, `tests/bolted.test.ts`.
+
+## Amendment 5, 2026-12-26 (a load is never given as safe while tear-out is not checked; the founder said go to the fixes, the choices below are not yet confirmed by the founder)
+
+**Context.** A search for wrong answers found four that read too strong or were wrong. (1) With holes close to the plate's end and no shear strength stated, the answer gave the load of the next way of failing as the failure load, and named shear-out only in a folded list; with a shear strength stated the same joint failed at about a third of that load. (2) A total force was divided by the width when it was stated, so it shrank with a narrower width in the next message. (3) A total force with no width was put on one spacing between bolts and not on all the bolts counted. (4) Two plates with different end distances could not be told: one number was kept for both.
+
+**Options.** For a check that a missing value prevents:
+
+1. Give no load until the shear strength is stated. Rejected: a joint with ordinary end distances would lose a right answer.
+2. Assume a shear strength from the strength in tension. Rejected: a strength is never made up (ADR-0003).
+3. Give the load as the most the joint can carry, say in the main answer what is not checked and ask for it, except where the layout keeps shear-out from coming first (chosen).
+
+For the total force: keep it as it was stated (chosen), or ask for a width each time. Rejected: the force is known, and one more question is not needed.
+
+**Decision.**
+
+- **At most.** Where a way of failing cannot be checked, the answer reads "fails at no more than", its second line says what is not checked, and the details say under which strength or end distance the joint fails at less, and which one carries the load stated. "Does it hold?" is not answered with a yes, and a margin of safety is "at most". A no stands: what is checked already fails.
+- **Kept from coming first.** Shear-out with no shear strength stated is counted as kept where every hole has as much of the plate behind it as a hole at the design rule's distance (2 D in metals, 3 D in composites), and, for a metal, the shear strength needed is no more than half of its strength in tension. The load then stands, and one line still says that shear-out is not checked and under which strength it would come first. The half decides what is said and enters no load.
+- **At the side.** A hole nearer the plate's side than the rule and than half the width for each bolt is said the same way: breaking out at the side is not worked. A distance to the side no larger than the hole's radius is refused.
+- **A total force stays a force** in the table (`applied.force`). The load per unit width follows from the joint's width as it stands, or from the spacing times the bolts counted across. Where neither is stated, the answer says that one line of bolts carries the whole force. A force stated on a width that is not the joint's is a load per unit width.
+- **Each plate's own end distance** is `members.<plate>.edge_distance`; one stated for the joint afterwards is both plates'. The stress concentration, the shear-out, the design rule, a patch's length and the drawing use it.
+- **Every other answer** that names a failure load says the same: values compared, what makes it stronger, a size found and a layout designed. A size for the distance to the end asks for the shear strength, as nothing else depends on it.
+
+**Evidence.** `engine/tests/test_bolted.py` (closed forms of shear-out for each plate's own end, the strength that carries the load, the force at three widths, the layouts that keep shear-out from coming first), `api/tests/test_bolted_planner.py` (`ends`), `tests/bolted.test.ts` (the sentences), one question in the bank. The failure loads of the earlier tests are unchanged; two of them expected a force turned into a load per unit width and now expect the force.

@@ -17,7 +17,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from anisotropy_engine.bolted import (AVERAGE, CONCENTRATIONS, DIAMETERS, EQUAL, HUTH, METHODS, Bolted, MissingValues, bolted_kind, bolted_missing, bolted_path,
+from anisotropy_engine.bolted import (AVERAGE, CONCENTRATIONS, DIAMETERS, EQUAL, FORCES, HUTH, METHODS, Bolted, MissingValues, bolted_kind, bolted_missing, bolted_path,
                                       bolted_report, bolted_words, compare_bolted, describe_bolted)
 from anisotropy_engine.bolted_design import DESIGN_PATHS, GOALS, NEEDED, SIZED, design_bolted, design_limits, improve_bolted, size_bolted
 from anisotropy_engine.units import UNIT_SYSTEMS
@@ -50,12 +50,13 @@ PATH_WORDS: dict[str, str] = {
     f"members.{_PLATE}.bearing_strength": "its bearing strength",
     f"members.{_PLATE}.shear_strength": "its in-plane shear strength, for shear-out behind the holes",
     f"members.{_PLATE}.concentration": "the stress concentration Kte to use on its net section, a number with no unit",
+    f"members.{_PLATE}.edge_distance": "from this plate's last holes to its own end, along the load, only where the sentence gives the two plates different ones",
     f"members.{_PLATE}.material": "metal or composite, from what the sentence says it is made of",
     f"members.{_PLATE}.name": "what the sentence calls it, in its words",
     "bolt.diameter": "the bolt's own diameter", "bolt.hole_diameter": "the diameter of the hole the bolt goes through, where it differs from the bolt's",
     "bolt.modulus": "the bolts' modulus", "bolt.shear_strength": "the bolts' shear strength, a stress", "bolt.stiffness": "one bolt's stiffness, load per slip",
     "layout.pitch": "bolt to bolt across the load, or the width for each bolt", "layout.width": "the whole joint's or patch's width",
-    "layout.edge_distance": "from the last holes' centres to the plate's end, along the load", "layout.side_distance": "from the holes' centres to the plate's side",
+    "layout.edge_distance": "from the last holes' centres to the plate's end, along the load, the same for both plates", "layout.side_distance": "from the holes' centres to the plate's side",
     "patch.hole_diameter": "the diameter of the hole or damage the patch covers",
     "rows.count": "how many rows of bolts there are along the load; on each side of the hole for a patch",
     "rows.<n>.spacing": "from a row to the next, along the load", "rows.<n>.bolts": "how many bolts side by side in a row",
@@ -79,6 +80,8 @@ def _held(table: dict[str, Any]) -> dict[str, Any]:
 
     def written(path: str, value: Any) -> Any:
         kind = bolted_kind(path) if bolted_path(path) else None
+        if kind == "force" and isinstance(value, (int, float)):
+            return f"{value:.12g} {FORCES[system['N'][1]][1]}"
         return f"{value:g} {system[kind][1]}" if isinstance(kind, str) and kind in system and isinstance(value, (int, float)) else value
 
     out: dict[str, Any] = {}
