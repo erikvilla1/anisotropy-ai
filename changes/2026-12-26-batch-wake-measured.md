@@ -1,0 +1,1 @@
+Changed: the record of a set waking its solvers holds what the live site showed: no solve waited more than 8 s for a solver, after a minute and a half of readying them at the set's start (ADR-0241 amendment 2).
