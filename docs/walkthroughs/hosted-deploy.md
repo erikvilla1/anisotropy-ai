@@ -115,6 +115,8 @@ With the `queues` block in `wrangler.jsonc`, the Worker gives the API's containe
 
 The studio's live browser test can run against the hosted site instead of a local API: `PREVIEW_URL=https://anisotropy.dev npm run test:studio-live`, with `CF_ACCESS_CLIENT_ID` and `CF_ACCESS_CLIENT_SECRET` set to a Zero Trust service token (Zero Trust → Access controls → Service credentials → Service tokens) that the Access application's policy admits (a policy with the action Service Auth). The API records such a run with no signed-in email, since a service token carries none. The test runs the public example end to end and writes a coupon in the hosted store. The numbers to take from such a run, and from the Cloudflare dashboard, are listed in [the beta checks note](../evaluations/website/2026-11-05-beta-launch-checks.md).
 
+A set of problems can be solved on the live site at the same time, with the same service token (ADR-0241): the workflow **Batch**, or `npx tsx scripts/batch/run.ts` ([its README](../../scripts/batch/README.md)). Each problem is a made-up person whose address ends in `@batch.invalid`; leave those out when counting who uses the site. What all the sets of a day may spend on the model is `ANISOTROPY_BATCH_MODEL_USD_PER_DAY` in `wrangler.jsonc`, asked with the testing key; "0" keeps them off the model.
+
 ## Rolling back
 
 `npx wrangler rollback` returns the Worker to its previous version; `npx wrangler versions list` shows them. A deploy that changed the container image rolls the image out with the version; what a rollback does to a running container image was not tested here (UNVERIFIED). The database is never rolled back: migrations only add tables and nullable columns (ADR-0056), so an older API runs against a newer schema.

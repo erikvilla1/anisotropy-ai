@@ -5,6 +5,7 @@ Notable changes, newest first. Dates are YYYY-MM-DD. Engine versions follow `eng
 ## [Unreleased]
 
 ### Added
+- A set of problems can be solved at once on the site and comes back as one list of faults (ADR-0241, proposed): `scripts/batch` opens a session of its own for each problem on the pages a customer uses, marks each right, wrong, asked back or crashed with the step it stopped at, puts those that failed the same way together, and asks only the misses again. For our own testing: our service token names a made-up person for each problem, the model is asked with the testing key within a day's limit, and ten solvers are always left to the people on the site.
 - A part pulled to failure answers in seconds where it took minutes (ADR-0205 amendment 6, proposed): each softening step is solved from the last one, a pull with no element size stated takes one from its fibres' fracture energy and strength, and a run whose force only hangs under its largest ends and says so. Its stages also say where a crack has spread over half of a ply, beside where it first begins.
 - A strip or a coupon to be followed past its first ply failure ("pull a coupon to failure", with its fracture energies, or its load against displacement up to the peak) starts as a part, not on the coupon page or as a plate (ADR-0206 amendment 39, ADR-0191 amendment 35, proposed).
 - Fracture energies stated once for two modes ("480 lbf/in for the fibre in tension and in compression") are read (ADR-0171 amendment 32, proposed).
