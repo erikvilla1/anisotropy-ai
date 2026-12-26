@@ -2,7 +2,7 @@
  * what the page then offers to go on pressed as offered, the problem's own replies sent in order. Nothing is judged here (judge.ts). */
 import type { Browser, BrowserContext, Page, Request } from "@playwright/test";
 import { join } from "node:path";
-import { SESSION, SESSION_PATH } from "../site-check/session";
+import { SESSION_PATH } from "../site-check/session";
 import { BOX, pageText } from "../site-check/chat";
 import { MODELS_OFF } from "../site-check/routes";
 import { PRESS, type Problem } from "./problem";
@@ -52,17 +52,19 @@ function look(selector: string): { path: string; chat: Said[]; notes: string[]; 
   return { path: location.pathname, chat, notes, busy };
 }
 
-/** Signs the session in with the service token as the site check does (scripts/site-check/session.ts), and says why when it could not:
- * the answer's status alone, never the request, whose headers are the token. */
+/** A file of a job: the API answers it with a link the bucket has signed (the site check's `FILE`, scripts/site-check/run.ts). */
+const FILE = /\/v1\/coupon-jobs\/[^/]+\/files\/[^/]+$/;
+
+/** Asks the site once with the service token, and says why when the token is not taken: the answer's status alone, never the request,
+ * whose headers are the token. On anisotropy.dev Access gives a token no cookie (ADR-0114 amendment 6), so no cookie is looked for:
+ * every request of the session carries the token, as the site check's do. */
 async function signIn(context: BrowserContext, site: Site): Promise<string | null> {
-  let status = "no answer";
   try {
     const answer = await context.request.get(site.origin + SESSION_PATH, { headers: site.token, maxRedirects: 0, timeout: 30_000 });
-    status = `its answer was ${answer.status()}`;
+    return answer.status() < 300 ? null : `its answer was ${answer.status()}`;
   } catch (error) {
-    status = /timeout/i.test(String(error)) ? "no answer in 30 s" : "the request failed";
+    return /timeout/i.test(String(error)) ? "no answer in 30 s" : "the request failed";
   }
-  return (await context.cookies(site.origin)).some((cookie) => cookie.name === SESSION) ? null : `no session cookie, ${status}`;
 }
 
 export async function visit(browser: Browser, site: Site, problem: Problem, person: string): Promise<Visit> {
@@ -76,9 +78,20 @@ export async function visit(browser: Browser, site: Site, problem: Problem, pers
     }
     const page = await context.newPage();
     page.setDefaultTimeout(60_000);
-    const extra = { ...site.headers, [BATCH_HEADER]: person, ...(site.ai ? {} : MODELS_OFF) };
-    await page.route((url) => url.origin === site.origin && url.pathname.startsWith("/api/"), (route) =>
-      route.continue({ headers: { ...route.request().headers(), ...extra } }).catch(() => undefined));
+    const extra = { ...site.headers, [BATCH_HEADER]: person, ...(site.ai ? {} : MODELS_OFF) }, token = Object.keys(site.token).length > 0;
+    await page.route((url) => url.origin === site.origin && (token || url.pathname.startsWith("/api/")), async (route) => {
+      try {
+        const path = new URL(route.request().url()).pathname;
+        const headers = { ...route.request().headers(), ...site.token, ...(path.startsWith("/api/") ? extra : {}) };
+        if (!token || !FILE.test(path)) return await route.continue({ headers });
+        // the token goes to the site alone: the bucket's signed link is asked without it
+        const answer = await route.fetch({ headers, maxRedirects: 0 }), link = answer.headers()["location"];
+        if (answer.status() !== 307 || !link) return await route.fulfill({ response: answer });
+        return await route.fulfill({ response: await context.request.get(link, { headers: { Origin: site.origin } }) });
+      } catch {
+        await route.abort().catch(() => undefined); // the page closed with a request in flight; its error names the request, so it is dropped
+      }
+    });
 
     // every call the page makes of the API, and the jobs it is waiting for
     const sent = new Map<Request, number>(), reading: Promise<void>[] = [], jobs = new Map<string, { state: string; heard: number }>();
