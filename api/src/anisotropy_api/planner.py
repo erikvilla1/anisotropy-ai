@@ -1092,8 +1092,35 @@ _BETWEEN_TABS = re.compile(r"\b(?:between|inside|outside|from|clear\s+of)\s+(?:(
                            r"|\b(?:tabs?|grips?|jaws?)[\s-]+to[\s-]+(?:tabs?|grips?|jaws?)\b|\b(?:no|without(?:\s+any)?)\s+(?:end\s+)?tabs?\b|\b(?:un|non-?)tabbed\b", re.I)
 
 
-# what an answer needs a pulled coupon's length for: how far it moves, or how stiff it is end to end
-_NEEDS_LENGTH = re.compile(r"\b(?:stretch(?:es)?|extensions?|extend\w*|elongat\w*|lengthen\w*|longer|displace\w*|travel\w*|move(?:s|ment)?|how\s+far|spring\s+(?:rate|constant)|stiffness)\b", re.I)
+# What a pulled coupon's answers need of its sizes. A length is set only where every result asked for is of a kind that has none in it (a stress, a
+# strain, a modulus, a load to a stress), never because no word for a movement was found: "how much does it give" is asked about
+# (ADR-0144 amendment 41).
+_NEEDS_LENGTH = re.compile(r"\b(?:stretch\w*|extension\w*|extend\w*|elongat\w*|lengthen\w*|shorten\w*|longer|shorter|displace\w*|deform\w*|deflect\w*|distort\w*|grow\w*|travel\w*|move\w*|"
+                           r"how\s+(?:far|long)|change\s+(?:in|of)\s+(?:its\s+|the\s+)?(?:length|size)|(?:length|size)\w*\s+changes?|spring\s+(?:rate|constant)|stiffness|complian\w*|energy|work\s+done)\b", re.I)
+_BY_STRESS = r"(?:stress(?:es)?|strains?|modul(?:us|i)|strengths?|poisson\S*|laminate\s+constants|elastic\s+constants)"
+_BY_LOAD = rf"(?:{_BY_STRESS}|loads?|forces?|margins?|safe(?:ty)?|pl(?:y|ies)|layers?|laminas?|fibres?|fibers?|matrix|fail\w*|break\w*|crack\w*|yield\w*|rupture\w*|hold|carry|carries|survives?|strong|concentration)"
+_NAMED_FIRST = r"\s*(?:at\s+)?(?:(?!(?:under|with|when|if|by|while|at|for|during)\b)\S+\s+){0,7}?"  # what a clause asks for stands before what it is asked under
+
+
+def _asked_of(sentence: str) -> list[str]:
+    """The results a sentence asks for, one clause each: from each asking word to the end of its sentence, split at its commas and its "and"s."""
+    out = []
+    for piece in re.split(r"(?<=[?!;])\s+|(?<=\.)\s+|\n", sentence):
+        found = next((m for m in ASK_WORDS.finditer(piece) if _asks_here(piece, m) and not re.match(r"(?:re-?)?run|solve|analy[sz]e|check", m.group(), re.I)), None)
+        if found is None and not piece.rstrip().endswith("?"):
+            continue
+        found = found or re.search(r"\b(?:at\s+)?(?:what|how|which(?!\s+(?:is|was|are|were|has|have)\b))\b", piece, re.I) or re.search(r"\b(?:which|will|would|can|does|do|is|are)\b", piece, re.I)
+        asked = piece[found.start():] if found else piece
+        out += [clause for clause in re.split(r"(?:,\s+|\s)(?:and|or)\s+|,\s", asked) if re.search(r"[a-z]", clause, re.I) and not only_set_out(clause)]
+    return out
+
+
+def _all_of(asked: list[str], kinds: str) -> bool:
+    return bool(asked) and all(re.match(rf"{_NAMED_FIRST}(?:[\w-]+-)?{kinds}\b", clause, re.I) for clause in asked)
+
+
+# a length the sentence does write, whether a step took it or not: none is made up in its place
+_LENGTH_WRITTEN = re.compile(r"\d\s*-?\s*(?:mm|cm|m|in|inch|inches|ft|\")\s*-?\s*(?:[a-z]+\s+){0,2}?(?:long|lengths?|between|gauge|gage|grips?|free)\b|\b(?:length|gauge|gage|long)\b[^.;\d]{0,15}\d", re.I)
 WIDTHS_LONG = 8  # a coupon with no length stated is made this many widths long: its middle is then clear of the grips
 
 
@@ -1115,9 +1142,10 @@ def _sizes_unstated(planned: list[tuple[int, str, dict[str, Any] | None, str, st
     metric = units.startswith("mm")
     out: list[tuple[str, str, str | None, str]] = []  # the row, its value, the unit, why
     loading = held("control") or ("value" in rows and setup_tools.loading_of(rows["value"][0].get("unit")))
-    if not held("length") and not _NEEDS_LENGTH.search(sentence) and loading != "displacement":
+    asked = _asked_of(sentence)
+    if not held("length") and _all_of(asked, _BY_LOAD) and not _NEEDS_LENGTH.search(sentence) and not _LENGTH_WRITTEN.search(sentence) and loading != "displacement":
         width, unit = held("width"), rows["width"][0].get("unit") if "width" in rows else None
-        if not width and not held("value") and "hole_diameter" not in rows and (metric or units.startswith("in")):
+        if not width and not held("value") and "hole_diameter" not in rows and _all_of(asked, _BY_STRESS) and not re.search(r"\b(?:loads?|forces?)\b", " ".join(asked), re.I) and (metric or units.startswith("in")):
             width, unit = ("25", "mm") if metric else ("1", "in")
             out.append(("width", width, unit, "no width stated, and no answer depends on it"))
         if re.fullmatch(r"\d+(?:\.\d+)?", width):

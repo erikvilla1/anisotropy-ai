@@ -428,6 +428,45 @@ def test_a_new_load_scales_the_bolt_loads_stated():
     assert [row["bolt_load"] for row in answer(after)["rows"]] == pytest.approx([12000, 6000])
 
 
+def test_parts_stated_of_one_joint_are_not_another_joints():
+    """ADR-0236 amendment 3: the parts of the load are the joint's as it was stated. One row takes all of it, and bolts set wider take more each."""
+    shear, area = 300.0, math.pi * 64 / 4
+    two = {"units": "mm-MPa", "shear": "single", "members": {"inner": {"thickness": 4.0, "bearing_strength": 500.0}}, "bolt": {"diameter": 8.0, "shear_strength": shear}, "layout": {"pitch": 32.0},
+           "rows": [{"share": 0.6}, {"share": 0.4}], "applied": {"load": 600.0}}
+    one = answer(describe_bolted(two, [stated("rows.count", 1)], False))
+    assert one["rows"][0]["share"] == 1 and one["failure"]["load"] == pytest.approx(shear * area / 32)  # 471 N/mm, under the 600 on it
+    assert one["failure"]["margin"] == pytest.approx(shear * area / 32 / 600 - 1)
+    three = describe_bolted(two, [stated("rows.count", 3)], False)
+    assert any("modulus" in value for value in bolted_missing(three))  # how three rows share is not what was said of two
+    loads = {**two, "rows": [{"bolt_load": 9000.0}, {"bolt_load": 6000.0}, {"bolt_load": 5000.0}]}
+    del loads["applied"]
+    assert answer(loads)["at"]["load"] == pytest.approx(625)
+    wider = answer(describe_bolted(loads, [stated("layout.pitch", 48, "mm")], False))
+    assert wider["at"]["load"] == pytest.approx(625) and wider["rows"][0]["bolt_load"] == pytest.approx(0.45 * 625 * 48)
+    assert wider["failure"]["margin"] == pytest.approx(shear * area / (0.45 * 625 * 48) - 1)
+    fewer = answer(describe_bolted(loads, [stated("rows.count", 1)], False))
+    assert fewer["at"]["load"] == pytest.approx(625) and fewer["rows"][0]["bolt_load"] == pytest.approx(20000)
+    assert size_bolted(loads, "layout.pitch")["value"] == pytest.approx(shear * area / (0.45 * 625), rel=1e-6)  # 53.6 mm
+
+
+def test_a_bolts_load_on_half_of_the_joint_is_on_one_plane_of_the_bolt():
+    """ADR-0236 amendment 3: 5 kN on half of a double shear joint is 5 kN on the one plane there."""
+    entries = [stated("units", "mm-MPa"), stated("shear", "double"), stated("applied.on", "half"), stated("rows.count", 2), stated("rows.all.bolts", 1), stated("rows.1.bolt_load", 5, "kN"),
+               stated("rows.2.bolt_load", 3, "kN"), stated("bolt.diameter", 6, "mm"), stated("bolt.shear_strength", 200, "MPa"), stated("members.inner.thickness", 8, "mm"),
+               stated("members.inner.bearing_strength", 260, "MPa"), stated("layout.width", 24, "mm")]
+    report = answer(describe_bolted({}, entries, True))
+    assert report["rows"][0]["bolt_shear"] == pytest.approx(5000 / (math.pi * 9)) and report["rows"][0]["bolt_load"] == pytest.approx(5000)
+    assert report["failure"]["margin"] == pytest.approx(200 * math.pi * 9 / 5000 - 1)
+
+
+def test_one_spacing_of_several_and_a_count_nobody_stated():
+    table = {"units": "mm-MPa", "members": {"inner": {"thickness": 3.0, "bearing_strength": 500.0}}, "bolt": {"diameter": 6.0}, "layout": {"width": 30.0},
+             "rows": [{"bolts": 1, "bolt_load": 5000.0, "spacing": 24.0}, {"bolts": 1, "bolt_load": 4000.0}, {"bolts": 1, "bolt_load": 3000.0}]}
+    assert [row["inner"]["bearing"] for row in answer(table)["rows"]] == pytest.approx([5000 / 18, 4000 / 18, 3000 / 18])
+    said = answer({**table, "rows": [{"bolt_load": 5000.0}, {"bolt_load": 3000.0}]})["assumptions"]
+    assert any(line.startswith("It is not stated how many bolts each row has") for line in said) and "Each row is taken to have one bolt, as no number is stated." in said
+
+
 # ------------------------------------------------------------------------------------------------------ one size found from the load (ADR-0236 amendment 4)
 
 def test_a_size_is_the_one_whose_joint_just_carries_the_load():
@@ -465,3 +504,27 @@ def test_a_size_that_no_value_makes_good_or_that_lacks_its_load_says_so():
         size_bolted(table, "members.inner.modulus")
     enough = size_bolted(one_row(applied={"load": 100.0}), "bolt.diameter")
     assert enough["stated"] == 8.0 and enough["value"] < 8.0
+
+
+def test_past_the_size_found_the_joint_fails_again_and_the_size_says_where():
+    """ADR-0236 amendment 4: a hole too wide or too close leaves too little plate, so a size may be held from both sides."""
+    sheet = {"units": "mm-MPa", "shear": "double", "members": {"inner": {"thickness": 6.0, "tension_strength": 420.0, "bearing_strength": 800.0, "material": "metal"}}, "rows": [{}],
+             "bolt": {"diameter": 20.0, "shear_strength": 600.0}, "layout": {"pitch": 32.0}, "applied": {"load": 1200.0}}
+    big = size_bolted(sheet, "bolt.diameter")
+    assert big["value"] == pytest.approx(1200 * 32 / (800 * 6), rel=1e-6) == pytest.approx(8) and big["stated"] == 20
+    assert big["until"] == pytest.approx(32 * (1 - 1200 / (420 * 6)), rel=1e-6) and answer(sheet)["failure"]["margin"] < 0
+    assert "each outer plate" in big["not_checked"] and big["assumptions"]
+    close = size_bolted({**sheet, "bolt": {"diameter": 10.0, "shear_strength": 600.0}, "layout": {"pitch": 13.0}}, "layout.pitch")
+    assert (close["value"], close["until"]) == (pytest.approx(800 * 6 * 10 / 1200, rel=1e-6), pytest.approx(10 / (1 - 1200 / (420 * 6)), rel=1e-6))
+
+
+def test_the_bolts_across_a_width_are_a_whole_number_that_carries_the_load():
+    """ADR-0236 amendment 4: the largest spacing need not divide the width, and one bolt more may leave too little plate."""
+    strap = {"units": "mm-MPa", "shear": "double", "members": {"inner": {"thickness": 6.0, "tension_strength": 420.0, "bearing_strength": 1200.0, "material": "metal"}}, "rows": [{}],
+             "bolt": {"diameter": 10.0, "shear_strength": 433.0}, "layout": {"width": 50.0}, "applied": {"load": 1700.0}}
+    found = size_bolted(strap, "layout.pitch")
+    assert found["value"] == pytest.approx(433 * 2 * math.pi * 25 / 1700, rel=1e-6) and found["over"] == 50 and found["bolts"] is None
+    two = answer({**strap, "rows": [{"bolts": 2}]})
+    assert two["failure"]["load"] == pytest.approx(420 * 6 * 30 / 50) and two["failure"]["load"] < 1700  # 1512 N/mm
+    light = {**strap, "applied": {"load": 1450.0}}
+    assert size_bolted(light, "layout.pitch")["bolts"] == 2

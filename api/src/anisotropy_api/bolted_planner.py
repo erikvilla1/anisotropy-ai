@@ -27,7 +27,7 @@ from .joint_parts import asked_in
 from .joint_planner import _name_only, _spelled
 from .planner import MAX_STEPS, VALUES_FIRST, Checked, Planned, asks_a_value, settling, _nullable, _question_reason, _quote_reason, answer_line, asked_unplanned, asks_for, decimal_points, left_out, only_set_out, plan_with, quotes_of, shown_numbers
 from .planner_kinds import REFUSALS, _count, _no_unit, _number, _opened, _schema, _step, _unit, name_written, repair_digest, rows_listed
-from .worked_values import is_working, worked_entry, workings_said
+from .worked_values import is_working, plain_value, worked_entry, workings_said
 
 SPECIALIST = specialists.load("bolted")
 BOLTED_TOOLS = SPECIALIST.tools_offered("bolted")
@@ -159,7 +159,7 @@ def _stated(entries: Any, sentence: str, design: bool = False) -> tuple[list[dic
         if not isinstance(entry, dict):
             reasons.append(f"its value {n} is not a path and a value")
             continue
-        path, written, unit = entry.get("path"), str(entry.get("value") or "").strip(), str(entry.get("unit") or "").strip() or None
+        path, (written, unit) = entry.get("path"), plain_value(str(entry.get("value") or "").strip(), str(entry.get("unit") or "").strip() or None)
         if (path not in DESIGN_PATHS) if design else bolted_path(path) is None:
             reasons.append(f"{path!r} is not a path a {'design is held to' if design else 'description states'}")
             continue

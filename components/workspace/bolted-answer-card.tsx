@@ -20,6 +20,8 @@ const valuesFold = ({ table, report, engine_version }: BoltedWorked, read: strin
     <p className="ac-rest">Worked by our bolted joint solver, version {engine_version}.</p></>
 ) });
 
+const assumedFold = (lines: string[]) => ({ title: "Assumptions", testId: "bolted-assumptions", body: <ul>{lines.map((line) => <li key={line}>{line}</li>)}</ul> });
+
 function Graph({ graph, report }: { graph: "bolts" | "modes"; report: BoltedReport }) {
   if (graph === "modes") return <CardFigure title="Load for each way of failing" note={unitText(report.units.load)}><FailureLoads report={report} /></CardFigure>;
   const loads = report.rows.every((r) => r.bolt_load !== undefined);
@@ -41,7 +43,7 @@ export function BoltedAnswerCard({ worked, asked, questions, read = [], old, act
         { title: report.rows.length > 1 ? "Every row" : "Loads and stresses", testId: "bolted-rows", body: <CompareTable table={rowsTable(report)} /> },
         ...(report.rules.length ? [{ title: "Design rules", testId: "bolted-rules", body: <><CompareTable table={{ caption: "The layout beside the design rules", head: RULES_HEAD, rows: ruleRows(report).map((cells, k) => ({ cells, own: report.rules[k].meets === false })) }} />
           <p className="ac-rest">D is the bolt&apos;s diameter. From {[...new Set(report.rules.map((r) => r.source))].join("; ")}.</p></> }] : []),
-        { title: "Assumptions", testId: "bolted-assumptions", body: <ul>{report.assumptions.map((line) => <li key={line}>{line}</li>)}</ul> },
+        assumedFold(report.assumptions),
       ]} />
   );
 }
@@ -51,7 +53,8 @@ export function BoltedExtraCard({ out, worked, old, read = [] }: { out: BoltedWo
   if (out.kind === "improve") return <ImproveCard found={out} method={boltedMethod(worked.report)} old={old} folds={[valuesFold(worked, [])]} />;
   if (out.kind === "size") {
     const view = boltedSizeView(out, worked.report);
-    return view ? <CompareCard testId="bolted-size" view={{ ...view, rest: [...view.rest, ...workedOut(read)] }} old={old} folds={[valuesFold(worked, [])]} />
+    return view ? <CompareCard testId="bolted-size" view={{ ...view, rest: [...view.rest, ...workedOut(read)] }} old={old}
+      folds={[valuesFold(worked, []), ...(out.assumptions?.length ? [assumedFold(out.assumptions)] : [])]} />
       : <div className="ac-gap" data-testid="bolted-gap"><p><strong>That size could not be worked out</strong></p>{out.refused ? <p>{out.refused}</p> : null}</div>;
   }
   if (out.kind === "design") return <CompareCard testId="bolted-design" view={boltedDesignView(out, worked.report)} old={old} />;

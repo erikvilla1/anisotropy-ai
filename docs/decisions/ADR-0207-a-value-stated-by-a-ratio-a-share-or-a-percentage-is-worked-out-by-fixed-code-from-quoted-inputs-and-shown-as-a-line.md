@@ -1,11 +1,11 @@
 # ADR-0207: A value stated by a ratio, a share or a percentage is worked out by fixed code from quoted inputs and shown as a line; the model never does arithmetic
 
-- Status: Accepted; a list's own count, and a sum with its name before it, since amendment 5 (proposed); the start of a part from words takes it, with a ratio written as a multiple, a count's whole and plies counted in a layup, since amendment 1 (proposed); a plan holding a worked-out value is answered with its working on that step, since amendment 2 (proposed); a bonded or bolted joint's value may be written as its working, any sum of the sentence's own numbers, since amendment 3 (proposed); a coupon's or a plate's too since amendment 4 (proposed)
+- Status: Accepted; a list's own count, and a sum with its name before it, since amendment 5 (proposed); the start of a part from words takes it, with a ratio written as a multiple, a count's whole and plies counted in a layup, since amendment 1 (proposed); a plan holding a worked-out value is answered with its working on that step, since amendment 2 (proposed); a bonded or bolted joint's value may be written as its working, any sum of the sentence's own numbers, since amendment 3 (proposed); a coupon's or a plate's too since amendment 4 (proposed); each number of a working keeps the unit and the meaning the sentence gives it since amendment 6 (proposed)
 - Date: 2026-12-09
 - Decided by: Founder, 2026-12-09 ("Yes, computed and shown": "The software does the arithmetic and the plan shows it, like h = 100 mm / 4 = 25 mm, for the engineer to approve.", on the benchmark researcher's card) | Drafted by: Claude Code
 - Related: [ADR-0001](ADR-0001-deterministic-engine.md), [ADR-0144](ADR-0144-one-planner-in-the-api-turns-an-engineers-sentence-into-a-plan-of-typed-tool-steps-the-server-checks-it-and-one-approval-applies-it-and-starts-the-run.md), [ADR-0139](ADR-0139-the-models-words-may-not-decide-for-the-engineer-its-calls-are-capped-per-person-per-day-and-how-often-the-guards-set-answers-aside-is-read-each-week.md), `api/src/anisotropy_api/derived.py`, `api/src/anisotropy_api/planner.py`, `api/specialists/planners/coupon-plate/specialist.md`, `api/tests/test_derived.py`, `api/tests/test_planner_derived.py`
 - Area: api, assistant
-- Index: A value the statement fixes by a ratio, a share or a percentage of values it writes is worked out by fixed code from the model's quotes of its inputs, and the plan shows the working ("h = 250 mm / 25 = 10 mm") for approval; the model never does arithmetic, and a ratio whose direction the words leave open is asked (accepted 2026-12-09; the coupon and plate planner first; the start of a part from words, a ratio written as a multiple, a count's whole and plies counted in a layup, amendment 1, proposed; a plan holding a worked-out value is answered with its working, amendment 2, proposed; a joint's value written as its working, any sum of the sentence's own numbers, amendment 3, proposed; a coupon's or a plate's too, amendment 4, proposed; a list's own count, and a sum with its name before it, amendment 5, proposed)
+- Index: A value the statement fixes by a ratio, a share or a percentage of values it writes is worked out by fixed code from the model's quotes of its inputs, and the plan shows the working ("h = 250 mm / 25 = 10 mm") for approval; the model never does arithmetic, and a ratio whose direction the words leave open is asked (accepted 2026-12-09; the coupon and plate planner first; the start of a part from words, a ratio written as a multiple, a count's whole and plies counted in a layup, amendment 1, proposed; a plan holding a worked-out value is answered with its working, amendment 2, proposed; a joint's value written as its working, any sum of the sentence's own numbers, amendment 3, proposed; a coupon's or a plate's too, amendment 4, proposed; a list's own count, and a sum with its name before it, amendment 5, proposed; each number of a working keeps the unit and the meaning the sentence gives it, amendment 6, proposed)
 
 ## Context
 
@@ -139,3 +139,19 @@ questions (78), each plainest answer passing the guards to the description wante
 - A count that is still missing is asked for as "How many rows of bolts are there?".
 
 **Evidence.** `api/tests/test_bolted_planner.py`, `api/tests/test_planner_derived.py`.
+
+## Amendment 6, 2026-12-26 (each number of a working keeps the unit and the meaning the sentence gives it; not yet confirmed by the founder)
+
+**Context.** A review of this pull request by a second solver developer found workings that were taken and should not have been: "=4" as a count of bolts nobody stated, as 1, 2 and 4 are free; "4" for the "4 %" of the sentence; "2 mm" from "two plates"; the sine or cosine of a plain number, read in radians; and "=60 °C - 20 °C" for a joint cured at 60 and used at 20, which heats a joint that cools.
+
+**Options.** (1) No free numbers. Rejected: a half and two sides are in most of these sums. (2) Hold each number to what the sentence makes of it (chosen).
+
+**Decision.**
+
+- **One number is no working.** "=500 MPa", or "=500 MPa*1", is the value itself, and is held to the sentence as every copied value is.
+- **A working has a number of the sentence's own.** A sum of 1, 2 and 4 alone is refused. A count is worked only from numbers that count rows, bolts, steps or plies in the sentence, each used no more often than it is written.
+- **A unit is the one the sentence gives the number**: beside it, at the end of its list ("9, 6 and 5 kN"), over its column ("t (mm)"), or after its word ("two millimetres"). A number written with two units must be given with one. A value written only with a minus keeps it.
+- **An angle has its degrees** in a sine, a cosine or a tangent, and "º" is read as "°". An angle itself is copied and not worked.
+- **Two temperatures are stated as two**, the cure and the service, and the engine takes the change. No difference of them is worked, in one scale or in two.
+
+**Evidence.** `api/tests/test_worked_values.py`, `api/tests/test_joint_planner.py`, `api/tests/test_bolted_planner.py`. The plans that the real model wrote before are read as they were, with the same numbers.

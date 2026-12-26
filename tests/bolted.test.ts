@@ -244,4 +244,12 @@ test("a size found from the load is said first, with what decides it and the siz
   assert.match(count.lead, /^6 bolts (?:in each row )?carry the 80,000 N$/);
   assert.match(count.second!, /5 would fail at 72,000 N\.$/);
   assert.equal(boltedSizeView(size({ refused: "No value carries that load" }), report), null);
+  // past the size found the plate parts between the holes: a stated size beyond that is not enough, and what was not checked is said
+  const wide = boltedSizeView(size({ stated: 20, until: 14.5, not_checked: ["each outer plate"], asks: ["the outer plates' thickness"] }), report)!;
+  assert.deepEqual(wide.rest, ["Each outer plate is not checked. That needs the outer plates' thickness. It may need more than this.", "The 20 mm you gave is not enough.", "Above 14.5 mm it fails again."]);
+  assert.match(boltedSizeView(size({ stated: 12, until: 14.5, not_checked: ["each outer plate"], asks: [] }), report)!.rest[1], /^The 12 mm you gave is enough for what is checked\.$/);
+  const close = boltedSizeView(size({ path: "layout.pitch", sense: "most", value: 40, stated: 13, until: 15.2, over: 50, bolts: null }), report)!;
+  assert.deepEqual(close.rest, ["The 13 mm you gave is not enough.", "Across 50 mm no whole number of bolts carries it: fewer are too far apart, and more leave too little plate between the holes.", "Below 15.2 mm it fails again."]);
+  assert.deepEqual(boltedSizeView(size({ assumptions: ["No width is stated, so every load is a total force and the net section is not worked.", "The bolts in one row share its load equally."] }), report)!.rest,
+    ["No width is stated, so every load is a total force and the net section is not worked."]);
 });
