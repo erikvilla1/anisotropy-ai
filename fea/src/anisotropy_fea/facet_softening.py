@@ -56,10 +56,12 @@ dip it as they run across a ply stop where the fibres still carry the loads), or
 loads than at the start (what it carries after, on the plies'
 residual stiffness, is not a load it takes). Where only moving supports load the part (amendment 2), the force is the one the moves
 work against, the ultimate is the move at the largest force, and the curve is followed until the part is that soft and every crack
-started has opened ("traced"); or it is that soft, the cracks of the last step have opened and the next tooth needs the supports
-moved further than they have been (the cracks left part open in what unloaded are not opened by pulling the broken part on); or,
-with fibres breaking, the curve has turned back under the move of its largest force and the force is under `FELL` of the largest
-(the cracks run with the supports held, and the rest of the fall is not followed). Matrix cracks never end it alone.
+started has opened ("traced"), or, where most of its work is then held by fibres still whole, bent as an unsymmetric laminate bends
+once its plies crack, short of the end ("bent", amendment 8); or it is that soft, the cracks of the last step have opened and
+the next tooth needs the supports moved further than they have been (the cracks left part open in what unloaded are not opened by
+pulling the broken part on); or, with fibres breaking, the curve has turned back under the move of its largest force and the
+force is under `FELL` of the largest (the cracks run with the supports held, and the rest of the fall is not
+followed). Matrix cracks never end it alone.
 
 SI units throughout (fracture energies in J/m^2).
 """
@@ -109,7 +111,7 @@ class Energies:
 class Softening:
     first_factor: float | None
     ultimate_factor: float | None
-    stopped: str  # "gave way", "free to move", "traced", "solves"
+    stopped: str  # "gave way", "free to move", "traced", "bent", "solves"
     curve: list[tuple[float, float, float]] = field(default_factory=list)  # (factor, largest displacement m, work of the loads /factor)
     pull: list[float] = field(default_factory=list)  # under moves, each curve point's force on the moved supports times their stated moves, J
     step: np.ndarray | None = None  # (ne, plies, 4) the curve point each mode was first reached at, -1 where it was not
@@ -156,6 +158,23 @@ def ply_strains(solution: FacetSolution, plies: Sequence[list[Ply]], base: np.nd
             out[members, k, 1] = s_ * s_ * e[:, 0] + c * c * e[:, 1] - c * s_ * e[:, 2]
             out[members, k, 2] = -2 * c * s_ * e[:, 0] + 2 * c * s_ * e[:, 1] + (c * c - s_ * s_) * e[:, 2]
     return out
+
+
+def whole_fibres_share(solution: FacetSolution, plies: Sequence[list[Ply]], base: np.ndarray, whole: np.ndarray, work: float) -> float:
+    """The share of the part's `work` (twice its strain energy, J) that fibres stretched or bent along themselves hold, in the plies of
+    each element where `whole` (ne, plies): near nothing where the part hangs together by cracked plies' residual stiffness."""
+    area, held = characteristic_lengths(solution.shell) ** 2, 0.0
+    for s, stack in enumerate(plies):
+        members = np.flatnonzero(base == s)
+        z = np.asarray(ply_interfaces(list(stack)))
+        for k, ply in enumerate(stack):
+            c, s_ = np.cos(np.radians(ply.angle_deg)), np.sin(np.radians(ply.angle_deg))
+            along = np.array([c * c, s_ * s_, c * s_])
+            bent = solution.curvature[members] @ along
+            stretched = solution.strain[members] @ along + 0.5 * (z[k] + z[k + 1]) * bent
+            t = z[k + 1] - z[k]
+            held += ply.material.E1 * t * float((area[members] * whole[members, k] * (stretched**2 + bent**2 * t**2 / 12)).sum())
+    return held / max(work, 1e-300)
 
 
 def softened(lamina: Lamina, d: np.ndarray) -> Lamina:
@@ -339,7 +358,9 @@ def soften_to_failure(shell: FacetShell, plies: Sequence[list[Ply]], energies: S
         broken = compliance(unit) > COLLAPSE * start
         if loads_moves:
             if broken and not ((tooth > 0) & (tooth < last)).any():
-                out.stopped = "traced"
+                # in two, or only bent: an unsymmetric laminate's cracks let its fibres, whole and off its middle, bend it far softer
+                fibres_hold = whole_fibres_share(unit, plies, base, ~(tooth[:, :, :2] > 0).any(axis=2), 1.0 / compliance(unit))
+                out.stopped = "bent" if fibres_hold > 0.5 else "traced"
                 break
         elif broken:
             out.stopped = "gave way"

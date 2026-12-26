@@ -326,6 +326,25 @@ def test_a_strip_gripped_along_the_pull_alone_is_held_as_a_whole_and_answers_as_
     assert "where its supports' moves do not push it" in standing["opening"]
 
 
+def test_a_laminate_that_bends_away_once_its_plies_crack_is_not_said_to_be_in_two(strip):  # noqa: F811
+    """[0/30/90/45], pulled with its ends free to turn: once its 45, 90 and 30 degree plies have cracked, its 0 degree fibres alone hold
+    it, whole and off its middle, so it bends and is more than ten times softer. The run stops there, short of the end: the force is
+    called the largest until there, never the most the part carries. Plies at 90 degrees alone, cracked, are in two."""
+    path, mapped = strip
+    made = gripped_along_the_pull(mapped)
+    made["regions"][0]["plies"] = [{**made["regions"][0]["plies"][0], "angle_degrees": a} for a in (0, 30, 90, 45)]
+    answer = part_settle.settle(path, mapped, made, element_size_mm=5.0).answer
+    found = answer["progressive"]
+    assert found["stopped"] == "bent" and not any("fibre" in event["mode"] for event in found["events"])
+    assert "in two" not in found["says"].replace("It is not in two", "") and "with its fibres whole" in found["says"]
+    check = next(c for c in answer["checks"] if c["name"] == "ultimate load")
+    assert not check["passed"] and not check["settled"] and "at most" not in check["says"] and "the largest force was not reached" in check["says"]
+    assert "meshes" not in check["says"] and "at most" not in headline(answer) and "short of the break" in headline(answer)
+    made["regions"][0]["plies"] = [{**ply, "angle_degrees": 90} for ply in made["regions"][0]["plies"]]
+    parted = part_solve.solve(path, mapped, made, element_size_mm=5.0).answer
+    assert parted["progressive"]["stopped"] == "traced" and "in two" in parted["progressive"]["says"]
+
+
 def test_a_static_pull_gripped_along_the_pull_alone_reads_the_one_state_of_the_strip(strip):  # noqa: F811
     path, mapped = strip
     made = gripped_along_the_pull(mapped) | {"analysis": "static"}
