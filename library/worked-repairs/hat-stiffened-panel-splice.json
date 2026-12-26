@@ -1,0 +1,229 @@
+{
+ "schema": "anisotropy.worked-repair.v1",
+ "id": "hat-stiffened-panel-splice",
+ "name": "Hat-stiffened panel cut through and spliced, skin and stiffener",
+ "kind": "tested repair",
+ "means": "A piece of a carbon cover with one hat stiffener is cut in half and rejoined, so the repair carries the whole load. The lightly loaded cover gets an external skin patch and a precured splice over the hat. The heavily loaded one gets a flush scarfed skin patch, a longer splice and bolts in the flanges. Both are pressed to failure beside an uncut control.",
+ "method": [
+  "Lay up and cure a hat-shaped splice on another hat as its tool, with staggered ply ends, and trim it to width.",
+  "Set the halves end to end, bond the splice to the hat's cap and flanges with film adhesive, plug the gap in the skin and lay the skin patch.",
+  "Cure the bond of the splice and the skin patch in one vacuum cycle, the whole part in an envelope bag.",
+  "For the heavy cover, scarf the skin of each half, fill the hat with a rubber plug to support the patch, and bolt the flanges after the cure to help the shear across.",
+  "Condition again, pot the ends and press to failure."
+ ],
+ "came_out": "Both came back to most of the control's strength, the light cover nearer to it than the heavy one.",
+ "lesson": "Repair the stiffener and the skin together, each with its own path for the load. A splice that did not follow the hat's radii left disbonds along them, seen by X-ray after the cure.",
+ "words": [
+  "stiffened panel",
+  "stringer repair",
+  "hat stiffener",
+  "stiffener splice",
+  "envelope bag",
+  "skin and stringer",
+  "compression panel",
+  "flange bolts",
+  "rubber plug"
+ ],
+ "source": {
+  "key": "nasa-cr-159056",
+  "report": "NASA CR-159056",
+  "title": "Repair techniques for graphite/epoxy structures for commercial transport applications",
+  "authors": "R. H. Stone, Lockheed-California Co., for NASA Langley Research Center",
+  "year": 1983,
+  "where": "Phase 3, Types I and II: design, fabrication and results text, Figures 50 and 51, Table XX",
+  "pages": [
+   "46",
+   "47",
+   "48",
+   "50",
+   "109",
+   "194"
+  ],
+  "url": "https://ntrs.nasa.gov/citations/19830008126",
+  "rights": "Public use permitted (NASA technical reports server)"
+ },
+ "values": [
+  {
+   "what": "Segment cut from the panel",
+   "value": "96.52 by 17.78 (38.0 x 7.0)",
+   "unit": "cm (in); cut in half to two 48.26 (19.0) long pieces",
+   "page": "46",
+   "is": "given"
+  },
+  {
+   "what": "Fin cover: moisture content before repair",
+   "value": "1.45",
+   "unit": "per cent by weight",
+   "page": "46",
+   "is": "given"
+  },
+  {
+   "what": "Gap between the two halves",
+   "value": "2.54 (1.0)",
+   "unit": "cm (in)",
+   "page": "47",
+   "is": "given"
+  },
+  {
+   "what": "Fin cover: precured hat splice length",
+   "value": "22.86 (9.0)",
+   "unit": "cm (in), same ply directions as the hat",
+   "page": "47",
+   "is": "given"
+  },
+  {
+   "what": "Fin cover: stagger of ply ends on the hat splice",
+   "value": "0.25 (0.10)",
+   "unit": "cm (in) per ply",
+   "page": "47",
+   "is": "given"
+  },
+  {
+   "what": "Fin cover: hat splice machined width",
+   "value": "11.68 (4.6)",
+   "unit": "cm (in), approximately",
+   "page": "47",
+   "is": "given"
+  },
+  {
+   "what": "Fin cover: external skin patch layer widths",
+   "value": "22.9 (9.0), 21.6 (8.5), 20.3 (8.0), 19.05 (7.5), 18.1 (7.125), 17.1 (6.75), 16.2 (6.375), 15.6 (6.125), 14.9 (5.875), 14.3 (5.625)",
+   "unit": "cm (in)",
+   "page": "109",
+   "is": "given"
+  },
+  {
+   "what": "Fin cover: skin patch layers, outside to skin",
+   "value": "+-45, +-45, 0_2, +-45, +-45, +-45, +-45, 0_2, +-45, +-45",
+   "unit": "20 plies cured in place on M-329 film; steps 0.635 (0.25), 0.476 (0.1875), 0.318 (0.125) cm (in)",
+   "page": "109",
+   "is": "given"
+  },
+  {
+   "what": "Fin cover: skin under the patch",
+   "value": "(+-45, 0, +-45_2, 0)s",
+   "unit": "with a precured glass/epoxy plug in the gap",
+   "page": "109",
+   "is": "given"
+  },
+  {
+   "what": "Vacuum cure of the whole repair",
+   "value": "177 (350)",
+   "unit": "degC (degF) for one hour; heat at 3.3 degC (6 degF) per minute; cool to 82 degC (180 degF) under full vacuum; one layer of porous Teflon-coated glass bleeder; envelope bag",
+   "page": "47",
+   "is": "given"
+  },
+  {
+   "what": "Wing cover: moisture content before repair",
+   "value": "1.41",
+   "unit": "per cent by weight",
+   "page": "48",
+   "is": "given"
+  },
+  {
+   "what": "Wing cover: precured hat splice length",
+   "value": "35.56 (14.0)",
+   "unit": "cm (in), with a 2.54 (1.0) taper machined at each end",
+   "page": "48",
+   "is": "given"
+  },
+  {
+   "what": "Wing cover: slope of the scarf machined on the skin of each half",
+   "value": "19 to 1",
+   "unit": "",
+   "page": "48",
+   "is": "given"
+  },
+  {
+   "what": "Wing cover: gap between the scarfed ends",
+   "value": "4.06 (1.6)",
+   "unit": "cm (in)",
+   "page": "48",
+   "is": "given"
+  },
+  {
+   "what": "Wing cover: film adhesive lining of the hat splice reaches beyond its ends by",
+   "value": "0.51 (0.2)",
+   "unit": "cm (in)",
+   "page": "48",
+   "is": "given"
+  },
+  {
+   "what": "Wing cover: bolt holes along the flanges",
+   "value": "0.483 (0.19)",
+   "unit": "cm (in) diameter at 1.91 (0.75) intervals, 100-degree countersunk, flush shear-head bolts installed dry",
+   "page": "48",
+   "is": "given"
+  },
+  {
+   "what": "Conditioning after repair",
+   "value": "30",
+   "unit": "days at 60 degC (140 degF), 95 per cent relative humidity",
+   "page": "47",
+   "is": "given"
+  },
+  {
+   "what": "Fin cover (Type I): control failure load",
+   "value": "-160.1 (-36,000)",
+   "unit": "kN (lb)",
+   "page": "194",
+   "is": "result"
+  },
+  {
+   "what": "Fin cover: repaired failure load",
+   "value": "-146.3 (-32,900)",
+   "unit": "kN (lb)",
+   "page": "194",
+   "is": "result"
+  },
+  {
+   "what": "Fin cover: strength restoration",
+   "value": "91.4",
+   "unit": "per cent",
+   "page": "194",
+   "is": "result"
+  },
+  {
+   "what": "Wing cover (Type II): control failure load",
+   "value": "-398.5 (-89,600)",
+   "unit": "kN (lb)",
+   "page": "194",
+   "is": "result"
+  },
+  {
+   "what": "Wing cover: repaired failure load",
+   "value": "-314.9 (-70,800)",
+   "unit": "kN (lb)",
+   "page": "194",
+   "is": "result"
+  },
+  {
+   "what": "Wing cover: strength restoration",
+   "value": "79.0",
+   "unit": "per cent",
+   "page": "194",
+   "is": "result"
+  },
+  {
+   "what": "Hat crown strains at failure, fin cover: control, repaired (far field)",
+   "value": "-5272, -5058",
+   "unit": "microstrain",
+   "page": "194",
+   "is": "result"
+  },
+  {
+   "what": "Hat crown strains at failure, wing cover: control, repaired (far field)",
+   "value": "-4434, -3258",
+   "unit": "microstrain",
+   "page": "194",
+   "is": "result"
+  }
+ ],
+ "slips": [
+  "The text gives the wing cover control's strain as -4334 microstrain and Table XX as -4434; the table's is kept here."
+ ],
+ "checked": {
+  "record": "WE-11",
+  "on": "2026-12-25"
+ }
+}

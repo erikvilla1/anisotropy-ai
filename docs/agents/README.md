@@ -26,6 +26,7 @@ A skill is a folder with a `SKILL.md` file in the [agentskills.io](https://agent
 | `skills/workspace-layout/` | Where the team's and our finite element files go, test by test under each tool, and where course homework and the code that solves it go (ADR-0032). |
 | `skills/decision-records/` | How to write and amend a decision record: new record or amendment, numbering, the header lines, the amendment heading, evidence, the index row and the changelog line. |
 | `skills/chat-answer-quality/` | How to judge an answer of the workspace chat to an engineer's question: eleven criteria, the procedure for reviewing questions asked on the live site, how to check the numbers without the engine, and worked examples. |
+| `skills/reference-library/` | The checklist for what our agents search: may we use a source, where does it belong, is it correct, can the search find it, and the free check for old or wrong entries (ADR-0242). |
 | `skills/<name>/` | One folder per workflow skill. |
 
 ## Roles
@@ -41,6 +42,7 @@ A role is one Markdown file in [Claude Code's subagent format](https://code.clau
 | `subagents/cad-developer.md` | Builds how a shape is made, read and changed: templates, STEP files, the part map, typed shape changes, the CAD pages. |
 | `subagents/agent-developer.md` | Builds the product's own AI: the orchestrator, the agents and planners, their tools, the MCP server, the question banks. |
 | `subagents/answer-checker.md` | Holds the product's AI to its question banks: runs the real-model check a change needs, finds the cause of each failure and fixes it. |
+| `subagents/librarian.md` | Keeps the library the product's AI searches: decides with the checklist what goes in, keeps every entry true, works the list of topics the search missed. Works when called. |
 | `subagents/merge-desk.md` | Merges and ships finished pull requests under the founder's merge rule, and watches the deploy. |
 | `subagents/document-reviewer.md` | A read-only peer reviewer for a generated document, today the coupon package PDF. It returns findings by page and section with where each fix goes; it never edits a file or computes a number. |
 
@@ -57,6 +59,7 @@ Each role's frontmatter states the model and the reasoning effort the founder ch
 | `cad-developer` | `opus` | `high` |
 | `agent-developer` | `opus` | `high` |
 | `answer-checker` | `sonnet` | `medium` |
+| `librarian` | `opus` | `high` |
 | `merge-desk` | `sonnet` | `medium` |
 | `document-reviewer` | `opus` | the session's |
 

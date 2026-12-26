@@ -313,8 +313,8 @@ class FakeApi:
                 return httpx.Response(200, json={"run_id": None, "sections": wing_sections(body["question"], body.get("limit", 2))})
             if body.get("about") == "repair":  # the repair's questions: the API's own search of the repair's pages
                 return httpx.Response(200, json={"run_id": None, "sections": repair_sections(body["question"], body.get("limit", 2))})
-            if body.get("about") == "all":  # the one shelf (ADR-0211): every page, the library's materials in words and our worked examples
-                return httpx.Response(200, json={"run_id": None, "sections": sections_of(body["question"], body.get("limit", 3), theory().shelf_sections())})
+            if body.get("about") == "all":  # the one shelf (ADR-0211), and the published repairs after it (ADR-0242)
+                return httpx.Response(200, json={"run_id": None, "sections": shown(theory().find_on_shelf(body["question"], limit=body.get("limit", 3)))})
             return httpx.Response(200, json={"run_id": None, "sections": self.sections})
         if path == "/v1/repairs/analyze":  # a case of the Repair agent's exam by its file (ADR-0208), else the example's answer by its kind
             case = exam_case(body["toml"])
@@ -484,7 +484,11 @@ def stated(asked: dict | None) -> dict | None:
 
 
 def sections_of(question: str, limit: int, among: list) -> list[dict]:
-    return [{"id": s.id, "document": s.document, "title": s.title, "text": s.shown} for s, _ in theory().find(question, among=among, limit=limit)]
+    return shown(theory().find(question, among=among, limit=limit))
+
+
+def shown(found: list) -> list[dict]:
+    return [{"id": s.id, "document": s.document, "title": s.title, "text": s.shown} for s, _ in found]
 
 
 @pytest.fixture

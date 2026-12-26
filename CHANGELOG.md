@@ -5,6 +5,7 @@ Notable changes, newest first. Dates are YYYY-MM-DD. Engine versions follow `eng
 ## [Unreleased]
 
 ### Added
+- The one search finds published repairs (ADR-0242, proposed): twenty repairs and joints that NASA, FAA and handbook reports work out, test or lay down step by step (`library/worked-repairs/`), told in our own words with report and printed page and no number an agent could copy, after the pages and never in place of one. With a checklist for what the library may hold (the skill `reference-library`), a librarian role that works when called, and a free check for missing, doubled, withdrawn, dead or changed entries.
 - A part pulled to failure answers in seconds where it took minutes (ADR-0205 amendment 6, proposed): each softening step is solved from the last one, a pull with no element size stated takes one from its fibres' fracture energy and strength, and a run whose force only hangs under its largest ends and says so. Its stages also say where a crack has spread over half of a ply, beside where it first begins.
 - A strip or a coupon to be followed past its first ply failure ("pull a coupon to failure", with its fracture energies, or its load against displacement up to the peak) starts as a part, not on the coupon page or as a plate (ADR-0206 amendment 39, ADR-0191 amendment 35, proposed).
 - Fracture energies stated once for two modes ("480 lbf/in for the fibre in tension and in compression") are read (ADR-0171 amendment 32, proposed).

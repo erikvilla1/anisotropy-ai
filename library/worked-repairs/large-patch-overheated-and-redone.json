@@ -1,0 +1,195 @@
+{
+ "schema": "anisotropy.worked-repair.v1",
+ "id": "large-patch-overheated-and-redone",
+ "name": "Large bonded patch on a full-size fin: a heat blanket that overheated, and the bond done again",
+ "kind": "tested repair",
+ "means": "A full-size carbon fin box is damaged across two stiffeners to stand for a lightning strike. The skin is repaired from outside with a stack of precured layers bonded under vacuum with a heat blanket, and the loosened stiffener flanges are bolted back. The fin is then cycled and loaded to failure.",
+ "method": [
+  "Match the patch's modulus times area to the skin and the flanges, and leave out plies across the load so its Poisson's ratio stays near the cover's.",
+  "Size the length by a low average shear stress in the bond, since a bond cured under vacuum over a damp skin is porous.",
+  "Clean, sand, plug the hole, mark where each layer goes, and bond the stack with stepped edges.",
+  "Inspect the bond by ultrasound and bolt the loose flanges to the repaired skin."
+ ],
+ "came_out": "The first bond went wrong. The middle of the patch overheated, the bag melted, the vacuum was lost and the top layers split, while the thermocouples at the edges read as they should. The top layers were taken off and bonded again with a thermocouple in the middle, slower heating and a longer hold. The fin then broke well away from the repair.",
+ "lesson": "On a heat blanket the edges do not show the hottest place: put a thermocouple in the middle of the patch as well. An overheated or badly bonded patch can be taken down to sound layers and done again.",
+ "words": [
+  "lightning strike",
+  "large area damage",
+  "heat blanket",
+  "hot spot",
+  "thermocouple",
+  "bag melted",
+  "lost vacuum",
+  "bond went wrong",
+  "redo a bond",
+  "porous bond line",
+  "full-size test"
+ ],
+ "source": {
+  "key": "nasa-cr-159056",
+  "report": "NASA CR-159056",
+  "title": "Repair techniques for graphite/epoxy structures for commercial transport applications",
+  "authors": "R. H. Stone, Lockheed-California Co., for NASA Langley Research Center",
+  "year": 1983,
+  "where": "Phase 4: damage, patch design, bonding and results text, Figure 81, Appendix C",
+  "pages": [
+   "53",
+   "54",
+   "55",
+   "56",
+   "57",
+   "73",
+   "74",
+   "134"
+  ],
+  "url": "https://ntrs.nasa.gov/citations/19830008126",
+  "rights": "Public use permitted (NASA technical reports server)"
+ },
+ "values": [
+  {
+   "what": "Damage size",
+   "value": "12 inches by 4 inches",
+   "unit": "at 45 degrees to the rear spar, across two hat stiffeners",
+   "page": "53",
+   "is": "given"
+  },
+  {
+   "what": "Impact energy used to make delaminations",
+   "value": "13.3",
+   "unit": "ft-lb",
+   "page": "54",
+   "is": "given"
+  },
+  {
+   "what": "Hole burned through the skin with a welding rod of diameter",
+   "value": "3/16",
+   "unit": "in",
+   "page": "54",
+   "is": "given"
+  },
+  {
+   "what": "Patch size",
+   "value": "18 x 20",
+   "unit": "in",
+   "page": "134",
+   "is": "given"
+  },
+  {
+   "what": "Patch layers, skin outward",
+   "value": "(+45, -45, -45, +45), (0_3), (+45, -45, -45, +45), (0_3), (+45, -45, -45, +45)",
+   "unit": "five precured layers; 4-ply layers 5208/T300, 3-ply layers 3502/AS4",
+   "page": "134",
+   "is": "given"
+  },
+  {
+   "what": "Step at the patch edge between layers",
+   "value": "0.25",
+   "unit": "in (typical)",
+   "page": "134",
+   "is": "given"
+  },
+  {
+   "what": "Largest average bond shear stress allowed when sizing the patch length",
+   "value": "500",
+   "unit": "psi",
+   "page": "54",
+   "is": "given"
+  },
+  {
+   "what": "Load the repair was sized for",
+   "value": "150",
+   "unit": "per cent of design ultimate load",
+   "page": "54",
+   "is": "given"
+  },
+  {
+   "what": "Adhesive between layers and to the skin",
+   "value": "Metlbond 329",
+   "unit": "film (M-329)",
+   "page": "55",
+   "is": "given"
+  },
+  {
+   "what": "Bond cycle: vacuum",
+   "value": "20",
+   "unit": "in Hg minimum",
+   "page": "73",
+   "is": "given"
+  },
+  {
+   "what": "Bond cycle: heat-up",
+   "value": "6",
+   "unit": "degF per minute or greater, to 350 degF +-5",
+   "page": "73",
+   "is": "given"
+  },
+  {
+   "what": "Bond cycle: cure",
+   "value": "60-65",
+   "unit": "minutes at 350 degF +-5",
+   "page": "73",
+   "is": "given"
+  },
+  {
+   "what": "Bond cycle: cool under full vacuum to",
+   "value": "180",
+   "unit": "degF",
+   "page": "73",
+   "is": "given"
+  },
+  {
+   "what": "Flange bolts",
+   "value": "NAS 4502U",
+   "unit": "stainless steel flush bolts with HL94 stainless steel collars at 1 inch spacing, wet installed with sealant",
+   "page": "56",
+   "is": "given"
+  },
+  {
+   "what": "Vacuum during the first (failed) bond fell to",
+   "value": "18",
+   "unit": "in Hg",
+   "page": "55",
+   "is": "result"
+  },
+  {
+   "what": "Edge temperatures during the redo, with the centre at 355 degF",
+   "value": "273-276",
+   "unit": "degF",
+   "page": "56",
+   "is": "result"
+  },
+  {
+   "what": "Hold time used in the redo",
+   "value": "2 hours",
+   "unit": "",
+   "page": "56",
+   "is": "result"
+  },
+  {
+   "what": "Vacuum held during the redo",
+   "value": "28",
+   "unit": "Hg as printed",
+   "page": "56",
+   "is": "result"
+  },
+  {
+   "what": "Fatigue after repair",
+   "value": "one lifetime",
+   "unit": "no detectable effect on the patch",
+   "page": "56",
+   "is": "result"
+  },
+  {
+   "what": "Static failure of the fin",
+   "value": "120",
+   "unit": "per cent of design ultimate load, in the front spar and cover area well away from the repair; patch intact and fully bonded",
+   "page": "57",
+   "is": "result"
+  }
+ ],
+ "slips": [],
+ "checked": {
+  "record": "WE-13",
+  "on": "2026-12-25"
+ }
+}

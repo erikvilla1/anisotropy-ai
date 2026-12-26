@@ -1,0 +1,228 @@
+{
+ "schema": "anisotropy.worked-repair.v1",
+ "id": "sandwich-scarf-wet-lay-up-or-prepreg",
+ "name": "Scarfed skin of a sandwich panel, wet lay-up against prepreg, made by several repair shops",
+ "kind": "tested repair",
+ "means": "A round hole is cut through one thin skin of a honeycomb shear panel and repaired two ways: a wet lay-up with a wide overlap for each ply and one extra ply, and the maker's prepreg with a narrow overlap and none. The maker and several airline repair shops each make both, and every panel is loaded in shear to failure.",
+ "method": [
+  "Find the extent of the damage by tap test, more than once, and mark it.",
+  "Cut out the skin and the core, mark the core's ribbon direction, and sand the taper with the overlap the method gives.",
+  "Clean with alcohol, test the surface with water that must not bead, and dry the part for hours at a warm temperature.",
+  "Bond the core plug in with its ribbon in line, cure it and inspect it.",
+  "Mix no more resin than can be used in time, wet the plies out, and lay them to match the parent with one extra in the main direction.",
+  "Bag, cure, and keep the record of the cure.",
+  "Inspect, load in a picture frame, and compare with undamaged panels."
+ ],
+ "came_out": "Both methods came back to about the undamaged strength in most shops. One shop's repairs, by either method, were no better than a panel with an open hole, since their patches had not bonded.",
+ "lesson": "The people and the bond preparation decided the strength and not the choice of method. The wet lay-up, at a lower cure temperature, held up as well as the prepreg.",
+ "words": [
+  "repair shop",
+  "repair station",
+  "workmanship",
+  "training",
+  "wet lay-up or prepreg",
+  "water break test",
+  "ribbon direction",
+  "picture frame shear",
+  "ply overlap",
+  "lower cure temperature",
+  "airline repair"
+ ],
+ "source": {
+  "key": "faa-ar-03-74",
+  "report": "DOT/FAA/AR-03/74",
+  "title": "Bonded Repair of Aircraft Composite Sandwich Structures",
+  "authors": "J. S. Tomblin, L. Salah (Wichita State University), J. M. Welch, M. D. Borgman (The Boeing Company), for the FAA",
+  "year": 2004,
+  "where": "Sections 2.2 to 2.9 (element, repair methods, results), Figures 13 and 14, Table 1, and Appendix A (the 14-step wet lay-up procedure)",
+  "pages": [
+   "4",
+   "13",
+   "14",
+   "15",
+   "20",
+   "22",
+   "A-1",
+   "A-2"
+  ],
+  "url": "https://rosap.ntl.bts.gov/view/dot/94496",
+  "rights": "Public report of the FAA, no copyright notice"
+ },
+ "values": [
+  {
+   "what": "Face sheets",
+   "value": "three-ply",
+   "unit": "graphite epoxy on 3/8-inch cell honeycomb core",
+   "page": "4",
+   "is": "given"
+  },
+  {
+   "what": "Face sheet lay-up",
+   "value": "(45,0/90,0/90)",
+   "unit": "tool side; (0/90,0/90,45) bag side",
+   "page": "4",
+   "is": "given"
+  },
+  {
+   "what": "Panel size",
+   "value": "17.0\"",
+   "unit": "square, picture frame shear element",
+   "page": "4",
+   "is": "given"
+  },
+  {
+   "what": "Hole routed through one face sheet",
+   "value": "4-inch-diameter",
+   "unit": "",
+   "page": "13",
+   "is": "given"
+  },
+  {
+   "what": "Wet lay-up repair: ply overlap",
+   "value": "0.50-inch",
+   "unit": "per ply, with one extra ply",
+   "page": "13",
+   "is": "given"
+  },
+  {
+   "what": "Wet lay-up repair: diameter of the taper region",
+   "value": "8 inch",
+   "unit": "diameter",
+   "page": "14",
+   "is": "given"
+  },
+  {
+   "what": "Wet lay-up materials",
+   "value": "Epocast 52",
+   "unit": "A/B laminating resin with TENEX HTA5131200TEXF3000 fibres; the same resin bonds the core plug",
+   "page": "13",
+   "is": "given"
+  },
+  {
+   "what": "Wet lay-up repair cure temperature in the text",
+   "value": "200°F",
+   "unit": "(the parent was cured at 350 degF)",
+   "page": "13",
+   "is": "given"
+  },
+  {
+   "what": "Prepreg repair: ply overlap",
+   "value": "0.25-inch",
+   "unit": "per ply, no extra ply",
+   "page": "13",
+   "is": "given"
+  },
+  {
+   "what": "Prepreg repair: diameter of the taper region",
+   "value": "5.5 inch",
+   "unit": "diameter",
+   "page": "14",
+   "is": "given"
+  },
+  {
+   "what": "Prepreg repair materials and cure",
+   "value": "T300/934 3K-70-PW",
+   "unit": "prepreg with FM 377S adhesive, cured at 350 degF",
+   "page": "15",
+   "is": "given"
+  },
+  {
+   "what": "Appendix A step 2: scarf sanding overlap",
+   "value": "1/2-inch",
+   "unit": "+-1/4 inch per ply, finishing with 180-grit paper after 120-grit",
+   "page": "A-1",
+   "is": "given"
+  },
+  {
+   "what": "Appendix A step 5: drying",
+   "value": "150° to 170°F",
+   "unit": "for at least 2 hours",
+   "page": "A-1",
+   "is": "given"
+  },
+  {
+   "what": "Appendix A step 6: core plug cure",
+   "value": "270°F",
+   "unit": "for 120 minutes, ramp up 1-5 degF per minute, ramp down 1-10 degF per minute, vacuum on both sides",
+   "page": "A-1",
+   "is": "given"
+  },
+  {
+   "what": "Appendix A step 9: resin mix",
+   "value": "41",
+   "unit": "parts by weight of part B to 100 parts of part A; use within 40 minutes",
+   "page": "A-2",
+   "is": "given"
+  },
+  {
+   "what": "Appendix A step 10: repair plies",
+   "value": "Ply 1: [0/90]",
+   "unit": "against the core; Ply 2 [0/90]; Ply 3 [+-45]; Ply 4 [0/90], the extra ply in the dominant direction",
+   "page": "A-2",
+   "is": "given"
+  },
+  {
+   "what": "Appendix A step 12: patch cure",
+   "value": "200°",
+   "unit": "+-9 degF for 120 minutes, ramps 1-5 degF per minute",
+   "page": "A-2",
+   "is": "given"
+  },
+  {
+   "what": "Barely visible impact at the centre, not repaired",
+   "value": "99%",
+   "unit": "of undamaged average, at least, all three panels",
+   "page": "20",
+   "is": "result"
+  },
+  {
+   "what": "4 inch hole, not repaired",
+   "value": "25%",
+   "unit": "lower than the undamaged average",
+   "page": "22",
+   "is": "result"
+  },
+  {
+   "what": "Manufacturer's prepreg repair: lowest of three panels (the other two were above 100 per cent)",
+   "value": "95%",
+   "unit": "of undamaged average",
+   "page": "20",
+   "is": "result"
+  },
+  {
+   "what": "Prepreg repair by repair stations 2, 3 and 4: one panel at",
+   "value": "88%",
+   "unit": "the rest above 100 per cent",
+   "page": "20",
+   "is": "result"
+  },
+  {
+   "what": "Prepreg repair by repair station 1",
+   "value": "25%",
+   "unit": "lower than the undamaged average",
+   "page": "20",
+   "is": "result"
+  },
+  {
+   "what": "Wet lay-up repair by repair stations 2, 3 and 4",
+   "value": "92%",
+   "unit": "of the original strength, at least; only two of nine panels were under 99%",
+   "page": "22",
+   "is": "result"
+  },
+  {
+   "what": "Wet lay-up repair by repair station 1",
+   "value": "23%",
+   "unit": "strength reduction",
+   "page": "22",
+   "is": "result"
+  }
+ ],
+ "slips": [
+  "The wet lay-up patch's cure is 200 °F in the text and in Appendix A, and Table 1 lists it under a 250 °F cure."
+ ],
+ "checked": {
+  "record": "WE-20",
+  "on": "2026-12-25"
+ }
+}

@@ -1,0 +1,224 @@
+{
+ "schema": "anisotropy.worked-repair.v1",
+ "id": "thick-flush-scarf-cured-in-place-or-precured",
+ "name": "Flush scarf repairs of a thick wing skin: plies cured in place against a precured patch",
+ "kind": "tested repair",
+ "means": "A thick carbon wing skin is cut through and rejoined by a flush scarf, once with new plies cured in place and once with a hard patch made beforehand and bonded in. A repair of part of the depth and a blind repair with a doubler bonded inside are tested as well, some after fatigue.",
+ "method": [
+  "Condition the laminate with moisture and cut the scarf by hand, the same length of taper for every ply.",
+  "Cured in place: lay film adhesive and replacement plies ply for ply, with cover plies on both faces, and cure under vacuum.",
+  "Precured: make the patch in an autoclave as the parent was, cut matching scarfs on both, bond with the same film under vacuum, and hold the parts so they cannot slide while they heat.",
+  "Part of the depth: as cured in place, replacing only the plies removed.",
+  "Blind: bond a thin precured doubler inside first with temporary fasteners for pressure, then build the repair on it.",
+  "Test in bending hot and wet, and after two lifetimes of a wing's fatigue spectrum, against undamaged controls."
+ ],
+ "came_out": "Both repairs through the whole depth gave back most of the strength and were about equally strong. The part-depth repair gave back less, and the blind repair least of all in tension.",
+ "lesson": "They fail in different places: a patch cured in place delaminates inside its own plies, a precured one lets go in the bond line. After fatigue the repairs that were cycled kept less.",
+ "words": [
+  "precured patch",
+  "hard patch",
+  "co-cured or pre-cured",
+  "thick laminate",
+  "wing cover",
+  "partial depth repair",
+  "blind repair",
+  "inside doubler",
+  "after fatigue"
+ ],
+ "source": {
+  "key": "nasa-cr-159056",
+  "report": "NASA CR-159056",
+  "title": "Repair techniques for graphite/epoxy structures for commercial transport applications",
+  "authors": "R. H. Stone, Lockheed-California Co., for NASA Langley Research Center",
+  "year": 1983,
+  "where": "Phase 2: text on flush patch repairs and results, Figures 13 and 14, Table VII (Types II, III, IV and V)",
+  "pages": [
+   "32",
+   "38",
+   "39",
+   "86",
+   "87",
+   "184",
+   "185"
+  ],
+  "url": "https://ntrs.nasa.gov/citations/19830008126",
+  "rights": "Public use permitted (NASA technical reports server)"
+ },
+ "values": [
+  {
+   "what": "Parent laminate",
+   "value": "50",
+   "unit": "plies of 5208/T300 tape; Table VII note: 36 % 0 deg, 56 % +-45 deg, 8 % 90 deg",
+   "page": "185",
+   "is": "given"
+  },
+  {
+   "what": "Cure-in-place repair (Type II): scarf length",
+   "value": "12.45 (4.9)",
+   "unit": "cm (in), 49 equal spaces",
+   "page": "86",
+   "is": "given"
+  },
+  {
+   "what": "Type II: other dimensions on the drawing",
+   "value": "2.54 (1.0), 1.52 (.60), 0.76 (0.30), 0.51 (.20), 0.25 (.10), 1.02 (.40)",
+   "unit": "cm (in)",
+   "page": "86",
+   "is": "given"
+  },
+  {
+   "what": "Type II: cover plies",
+   "value": "0, 0, -45, +45 on one face; +45, -45, 0 on the tool side",
+   "unit": "0 degree ply ends serrated",
+   "page": "86",
+   "is": "given"
+  },
+  {
+   "what": "Precured repair: scarf length on Figure 14",
+   "value": "14.0 (5.5)",
+   "unit": "cm (in)",
+   "page": "87",
+   "is": "given"
+  },
+  {
+   "what": "Precured repair: cover plies",
+   "value": "(+-45/0) outer and inner",
+   "unit": "0 degree ply ends serrated; 2 steps at 0.635 (0.25)",
+   "page": "87",
+   "is": "given"
+  },
+  {
+   "what": "Film adhesive",
+   "value": "M-329, 0.49",
+   "unit": "kg/m2 (0.1 lb/ft2), supported",
+   "page": "32",
+   "is": "given"
+  },
+  {
+   "what": "Cure (same cycle for both)",
+   "value": "177 (350)",
+   "unit": "degC (degF) for 60 minutes under full vacuum, heat-up 1.7-3.3 degC/min, cool to 65.6 degC under vacuum",
+   "page": "32",
+   "is": "given"
+  },
+  {
+   "what": "Blind repair (Type V): precured inside doubler",
+   "value": "5",
+   "unit": "plies, bonded with M-329 for 60 minutes at 177 degC using Cleco fasteners for pressure",
+   "page": "32",
+   "is": "given"
+  },
+  {
+   "what": "Beam specimen width",
+   "value": "5.08 (2)",
+   "unit": "cm (in)",
+   "page": "38",
+   "is": "given"
+  },
+  {
+   "what": "Control, undamaged 50-ply beam, tension at 82 degC, average",
+   "value": "2561 (14625)",
+   "unit": "kN/m (lb/in)",
+   "page": "184",
+   "is": "given"
+  },
+  {
+   "what": "Control, compression at 82 degC, average",
+   "value": "2375 (13558)",
+   "unit": "kN/m (lb/in)",
+   "page": "184",
+   "is": "given"
+  },
+  {
+   "what": "Control, after fatigue, room temperature",
+   "value": "3366 (19217)",
+   "unit": "kN/m (lb/in)",
+   "page": "184",
+   "is": "given"
+  },
+  {
+   "what": "Fatigue loading before the residual strength test",
+   "value": "two lifetimes",
+   "unit": "of the 'minitwist' wing spectrum, 1,208,400 cycles, peak strain 3,000 microstrain",
+   "page": "38",
+   "is": "given"
+  },
+  {
+   "what": "Type II (cured in place), tension 82 degC: average load, efficiency",
+   "value": "2127 (12144), .830",
+   "unit": "kN/m (lb/in), -",
+   "page": "184",
+   "is": "result"
+  },
+  {
+   "what": "Type II, compression 82 degC: average load, efficiency",
+   "value": "1803 (10296), .759",
+   "unit": "kN/m (lb/in), -",
+   "page": "184",
+   "is": "result"
+  },
+  {
+   "what": "Type III (precured), tension 82 degC: average load, efficiency",
+   "value": "2207 (12604), .862",
+   "unit": "kN/m (lb/in), -",
+   "page": "184",
+   "is": "result"
+  },
+  {
+   "what": "Type III, compression 82 degC: average load, efficiency",
+   "value": "2131 (12166), .897",
+   "unit": "kN/m (lb/in), -",
+   "page": "184",
+   "is": "result"
+  },
+  {
+   "what": "Type III, after fatigue, room temperature: load, efficiency",
+   "value": "2396 (13677), .712",
+   "unit": "kN/m (lb/in), -",
+   "page": "184",
+   "is": "result"
+  },
+  {
+   "what": "Type IV (part depth), tension 82 degC: average load, efficiency",
+   "value": "1801 (10285), .703",
+   "unit": "kN/m (lb/in), -",
+   "page": "184",
+   "is": "result"
+  },
+  {
+   "what": "Type IV, compression 82 degC: average load, efficiency",
+   "value": "1536 (8773), .647",
+   "unit": "kN/m (lb/in), -",
+   "page": "184",
+   "is": "result"
+  },
+  {
+   "what": "Type IV, after fatigue, room temperature: load, efficiency",
+   "value": "1631 (9309), .484",
+   "unit": "kN/m (lb/in), -",
+   "page": "184",
+   "is": "result"
+  },
+  {
+   "what": "Type V (blind, inside doubler), tension 82 degC: average load, efficiency",
+   "value": "1464 (8356), .571",
+   "unit": "kN/m (lb/in), -",
+   "page": "185",
+   "is": "result"
+  },
+  {
+   "what": "Type V, compression 82 degC: average load, efficiency",
+   "value": "1636 (9338), .689",
+   "unit": "kN/m (lb/in), -",
+   "page": "185",
+   "is": "result"
+  }
+ ],
+ "slips": [
+  "Figure 14 is captioned Type II; the table and the text call the precured repair Type III."
+ ],
+ "checked": {
+  "record": "WE-08",
+  "on": "2026-12-25"
+ }
+}
