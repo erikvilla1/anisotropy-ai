@@ -15,7 +15,7 @@ export const BUSY_RETRY_S = 30;  // a job whose coupon another job holds is deli
 export const ERROR_RETRY_S = 15;  // a solver that could not be started is tried again this much later, and this much more each time
 export const RETRY_CAP_S = 45;  // ... up to this: with the consumer's 100 retries a waiting job outlasts the API's one-hour sweep
 export const LOST_AFTER_ERRORS = 3;  // this many failed looks in a row and the timer lets the job go; the API sweeps its row
-export const SOLVER_POOL = 10;  // the warm solvers, `solver-0` to `solver-9`: keep equal to SolverContainer's max_instances in wrangler.jsonc
+export const SOLVER_POOL = 30;  // the warm solvers, `solver-0` to `solver-29`: keep equal to SolverContainer's max_instances in wrangler.jsonc
 
 const ENDED = new Set(["done", "stopped", "refused"]);
 
@@ -44,6 +44,24 @@ export async function startInPool(begin: (name: string) => Promise<StartVerdict>
     if (verdict.kind !== "busy") return { verdict, solver: name };
   }
   return { verdict: { kind: "retry", delaySeconds: retryDelay(attempts), reason: `every solver of the pool (${names.length}) runs a job; the job waits in the queue` }, solver: null };
+}
+
+/** One solver takes up one job at a time, and says so at once (ADR-0056 amendment 21). Taking a job up starts a sleeping container, which
+ * takes seconds. Of many jobs filed together every consumer asks the pool's solvers in the same order, so without this each would wait
+ * for the first solver's start to learn it is taken, then for the second's, and the last of twenty for them all. A second job asked of
+ * a solver that is taking one up is told `busy` without waiting; the same job delivered twice is asked of the container as before. */
+export class OneAtATime {
+  private taking: string | null = null;
+
+  async take(jobId: string, start: () => Promise<StartVerdict>): Promise<StartVerdict> {
+    if (this.taking !== null && this.taking !== jobId) return { kind: "busy", reason: "this solver is taking up another job" };
+    this.taking = jobId;
+    try {
+      return await start();
+    } finally {
+      this.taking = null;
+    }
+  }
 }
 
 /** The wake-up (ADR-0056 amendment 11): the page says an analysis may be started soon, and the first free solver of the pool is started

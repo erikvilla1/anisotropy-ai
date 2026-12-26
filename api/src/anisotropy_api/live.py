@@ -281,6 +281,28 @@ class LiveSolver:
         finally:
             shutil.rmtree(folder, ignore_errors=True)
 
+    def coupons(self, root: Path) -> list[dict]:
+        """The coupons kept in `root`, by a warm worker (ADR-0056 amendment 20)."""
+        return json.loads(self._short({"coupons": True}, root)["coupons"])
+
+    def coupon_values(self, name: str, every: bool, root: Path) -> dict:
+        """A coupon's rows, by a warm worker: the values object, or {"refused": reason} (ADR-0056 amendment 20)."""
+        found = self._short({"reopen": name, "every": every}, root)
+        return json.loads(found["refused"] if "refused" in found else found["values"])
+
+    def _short(self, request: dict, root: Path) -> dict[str, bytes]:
+        """A warm worker's short answer: the files it wrote, by name. Only of a `LiveSolver` with workers."""
+        self.folder.mkdir(parents=True, exist_ok=True)
+        folder = Path(tempfile.mkdtemp(prefix="short-", dir=self.folder))
+        try:
+            self._ask_a_worker({**request, "out": str(folder), "root": str(root.resolve())})
+            found = {path.stem: path.read_bytes() for path in folder.glob("*.json")}
+            if not found:
+                raise LiveRefused("the warm worker wrote no answer")
+            return found
+        finally:
+            shutil.rmtree(folder, ignore_errors=True)
+
     def wing_shape(self, wing: dict) -> dict:
         """A wing's shape built from its description by the fea package (ADR-0150), nothing meshed or written: what `studio_tool.wing_shape`
         wrote, {"state": built | refused | unavailable, ...}, with `seconds` (the whole request) and `warm`."""
@@ -554,6 +576,7 @@ class LiveSolver:
         if "error" in answer:
             doing = ("solve this model" if "deck" in request else "write a model of these rows" if "model" in request
                      else "check these rows" if request.get("check") is True else "build this wing's shape" if "wing" in request
+                     else "list the coupons" if "coupons" in request else "reopen this coupon" if "reopen" in request
                      else "solve these rows")
             raise LiveRefused(f"the live solver could not {doing}: {answer['error']}")
 

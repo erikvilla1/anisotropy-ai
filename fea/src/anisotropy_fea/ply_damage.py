@@ -51,9 +51,8 @@ from dataclasses import dataclass, field
 import numpy as np
 import scipy.sparse as sp
 
-import scipy.sparse.linalg as spla
-
-from .bond_solver import FACTOR, BondError, BondModel, _element_dofs, _strain_matrices, softening, stress_load
+from .bond_solver import BondError, BondModel, _element_dofs, _strain_matrices, softening
+from .factoring import SamePlaces
 
 BAND = 1.0  # of an element's length along the load: the width of the band a crack forms in (the element: it damages as one)
 RESIDUAL = 1e-6  # of its stiffness: what a wholly damaged term keeps, so that a broken ply does not leave the equations without an answer
@@ -544,7 +543,7 @@ class PlyDamage:
 
     def stiffness(self, damage, pulled) -> np.ndarray:
         """Each element's stiffness in the slice's axes (m, 6, 6) with its damage."""
-        return np.einsum("eji,ejk,ekl->eil", self._turn, self._own_stiffness(damage, pulled), self._turn)
+        return self._turn.transpose(0, 2, 1) @ self._own_stiffness(damage, pulled) @ self._turn
 
     def stress(self, own: np.ndarray, damage, pulled) -> np.ndarray:
         """Each element's six mean stresses in its ply's axes (m, 6) at these strains, with its damage (and less its plastic
@@ -557,6 +556,17 @@ class PlyDamage:
     def in_slice_axes(self, stress: np.ndarray) -> np.ndarray:
         """Stresses given in each element's ply axes (m, 6) in the slice's axes (xx, yy, zz, yz, xz, xy)."""
         return np.einsum("eji,ej->ei", self._turn, stress)
+
+
+def _row_products(first: sp.csr_matrix, second: sp.csr_matrix) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """Every entry of a row of the first matrix times every entry of the same row of the second: the row, the two columns and
+    the product. Their sum over the rows, each times a number of its own w, is first' diag(w) second."""
+    counts = np.diff(second.indptr)
+    row = np.repeat(np.arange(first.shape[0]), np.diff(first.indptr))
+    times = counts[row]
+    entry = np.repeat(np.arange(len(row)), times)
+    other = np.arange(len(entry)) - np.repeat(np.cumsum(times) - times, times) + second.indptr[row[entry]]
+    return row[entry], first.indices[entry].astype(int), second.indices[other].astype(int), first.data[entry] * second.data[other]
 
 
 @dataclass(frozen=True)
@@ -610,44 +620,49 @@ class Holder:
         self.solves = 0
         self.flips = 0  # holds ended with a crack at the point of closing flipping open and closed (`hold`)
         # What the turns share. An element's stiffness matrix is its nine stiffnesses, each times a matrix of the element's
-        # shape alone (kept, six of them: the stiffness is symmetric); and every entry's place in the model's matrix is
-        # found once, the solids' and the bond's.
-        pieces = np.zeros((len(model.elements), 6, 16, 16))
+        # shape alone (kept, six of them: the stiffness is symmetric); the forces a stress in the elements puts on the nodes
+        # are one matrix times it (`_balance`); and every entry's place in the model's matrix is found once: the solids', the
+        # bond's, and those of the turning (ADR-0195). So the matrix has the same places at every turn, and CHOLMOD finds its
+        # order once (`factoring.SamePlaces`).
+        pieces, balance = np.zeros((len(model.elements), 6, 16, 16)), np.zeros((len(model.elements), 16, 3))
         for b, weight in _strain_matrices(model.nodes, model.elements):
+            balance += b.transpose(0, 2, 1) * weight[:, None, None]
             for index, (k, m) in enumerate(SIX):
                 piece = np.einsum("ei,ej,e->eij", b[:, k], b[:, m], weight)
                 pieces[:, index] += piece if k == m else piece + piece.transpose(0, 2, 1)
-        self._pieces = pieces
+        self._pieces = pieces.reshape(len(pieces), 6, 256)
         position = np.full(model.size, -1)
         position[self.free] = np.arange(len(self.free))
         position[tied[1:]] = position[tied[:1]]
         self._position = position[self.moving]
         dofs = _element_dofs(model.elements)
+        self._balance = sp.csr_matrix((balance.ravel(), (np.repeat(dofs, 3, axis=1).ravel(), np.tile(np.arange(3 * len(dofs)).reshape(-1, 3), (1, 16)).ravel())),
+                                      shape=(model.size, 3 * len(dofs)))
         rows, cols = position[np.repeat(dofs, 16, axis=1).ravel()], position[np.tile(dofs, (1, 16)).ravel()]
         ux, uy, ox, oy = 2 * model.under, 2 * model.under + 1, 2 * model.over, 2 * model.over + 1
         bond_rows, bond_cols = position[np.concatenate([ux, ox, ux, ox, uy, oy, uy, oy])], position[np.concatenate([ux, ox, ox, ux, uy, oy, oy, uy])]
         self._solid_in, self._bond_in = (rows >= 0) & (cols >= 0), (bond_rows >= 0) & (bond_cols >= 0)
         size = len(self.free)
-        keys = np.concatenate([cols[self._solid_in] * size + rows[self._solid_in], bond_cols[self._bond_in] * size + bond_rows[self._bond_in]])
+        moving = np.flatnonzero(position >= 0)
+        keep = sp.csr_matrix((np.ones(len(moving)), (moving, position[moving])), shape=(model.size, size))
+        # the bondline's turn in each pair's slip (ADR-0195): its terms in the shear's matrix, each a number times one pair's shear
+        self._turn_pair, self._turn_share, turn_rows, turn_cols = np.zeros(0, dtype=int), np.zeros(0), np.zeros(0, dtype=int), np.zeros(0, dtype=int)
+        if model.turn is not None and len(model.weight):
+            pairs, both = np.arange(len(model.weight)), np.ones(len(model.weight))
+            slip = sp.csr_matrix((np.concatenate([both, -both]), (np.concatenate([pairs, pairs]), np.concatenate([ox, ux]))), shape=model.turn.shape)
+            slip, turn = (slip @ keep).tocsr(), (model.turn @ keep).tocsr()
+            self._turn_pair, turn_rows, turn_cols, self._turn_share = (np.concatenate(part) for part in zip(
+                _row_products(turn, slip), _row_products(turn, turn), _row_products(slip, turn)))
+        # the solids stiffened by the stress the load leaves in them, per unit of load (ADR-0195)
+        turning = sp.coo_matrix((size, size)) if model.stiffening is None else (keep.T @ model.stiffening @ keep).tocoo()
+        self._turning = None if model.stiffening is None else turning.data
+        keys = np.concatenate([cols[self._solid_in] * size + rows[self._solid_in], bond_cols[self._bond_in] * size + bond_rows[self._bond_in],
+                               turn_cols * size + turn_rows, turning.col.astype(int) * size + turning.row])
         places, self._slot = np.unique(keys, return_inverse=True)
         self._indices = (places % size).astype(np.int32)
         self._indptr = np.searchsorted(places // size, np.arange(size + 1)).astype(np.int32)
         self._size, self._entries = size, len(places)
-        # the solids stiffened by the stress the load leaves in them, per unit of load (ADR-0195), in the same rows
-        # the bondline's turn in each pair's slip (ADR-0195): its terms in the shear's matrix, in the same rows
-        self._turn = None
-        if model.turn is not None and len(model.weight):
-            moving = np.flatnonzero(position >= 0)
-            keep = sp.csr_matrix((np.ones(len(moving)), (moving, position[moving])), shape=(model.size, size))
-            pairs, both = np.arange(len(model.weight)), np.ones(len(model.weight))
-            slip = sp.csr_matrix((np.concatenate([both, -both]), (np.concatenate([pairs, pairs]), np.concatenate([ox, ux]))), shape=model.turn.shape)
-            self._turn = (slip @ keep).tocsr(), (model.turn @ keep).tocsr()
-        self._turning = None
-        if model.stiffening is not None:
-            turning = model.stiffening.tocoo()
-            rows, cols = position[turning.row], position[turning.col]
-            inside = (rows >= 0) & (cols >= 0)
-            self._turning = sp.csc_matrix((turning.data[inside], (rows[inside], cols[inside])), shape=(size, size))
+        self._factors = SamePlaces()
         self._open = np.zeros(len(model.weight), dtype=bool)
         whole = self.begin()
         self._pulled = (np.ones(len(model.elements), dtype=bool), np.ones(len(model.elements), dtype=bool))
@@ -690,28 +705,24 @@ class Holder:
         full = plies.stiffness(damage.plies, self._pulled)
         plane = [0, 2, 4]
         six = np.stack([full[:, plane[k], plane[m]] for k, m in SIX], axis=1)
-        values = [np.einsum("ep,epij->eij", six, self._pieces).ravel()[self._solid_in]]
+        values = [(six[:, None, :] @ self._pieces).ravel()[self._solid_in]]
         if bent:  # the plastic shear strains do not grow with the load, nor the width strain they leave
             width = plies.width_now(damage.plies, self._pulled, level)
-            load = (level * model.unit_load - stress_load(model.nodes, model.elements, full[:, plane, 1] * width[:, None])
-                    + stress_load(model.nodes, model.elements, plies.plastic_stress(damage.plies, self._pulled)[:, plane]))
+            load = level * model.unit_load - self._balance @ (full[:, plane, 1] * width[:, None] - plies.plastic_stress(damage.plies, self._pulled)[:, plane]).ravel()
         else:
-            load = model.unit_load - stress_load(model.nodes, model.elements, full[:, plane, 1] * plies.width_now(damage.plies, self._pulled)[:, None])
+            load = model.unit_load - self._balance @ (full[:, plane, 1] * plies.width_now(damage.plies, self._pulled)[:, None]).ravel()
         if len(model.weight):
             law = model.law
             shear = model.weight * (1 - damage.bond) * law.shear_stiffness
             peel = model.weight * np.where(self._open, 1 - damage.bond, 1.0) * law.peel_stiffness
             values.append(np.concatenate([shear, shear, -shear, -shear, peel, peel, -peel, -peel])[self._bond_in])
+            values.append(self._turn_share * shear[self._turn_pair])
+        if self._turning is not None:
+            values.append(level * self._turning)
         data = np.bincount(self._slot, weights=np.concatenate(values), minlength=self._entries)
         matrix = sp.csc_matrix((data, self._indices, self._indptr), shape=(self._size, self._size))
-        if self._turn is not None:
-            slip, turn = self._turn
-            shear = sp.diags(shear)
-            matrix = (matrix + turn.T @ shear @ (slip + turn) + slip.T @ shear @ turn).tocsc()
-        if self._turning is not None and level:
-            matrix = (matrix + level * self._turning).tocsc()
         answer = np.zeros(model.size)
-        solved = spla.splu(matrix, **FACTOR).solve(np.bincount(self._position, weights=load[self.moving], minlength=self._size))
+        solved = self._factors.solve(matrix, np.bincount(self._position, weights=load[self.moving], minlength=self._size))
         answer[self.moving] = solved[self._position]
         self.solves += 1
         return answer
