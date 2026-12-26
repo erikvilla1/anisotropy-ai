@@ -1898,7 +1898,7 @@ const BOLTED_PLANS = "/v1/workspace/bolted-plans";
 export type BoltedApproval = { plan: Plan; bolted: BoltedTable; report: BoltedReport | null; missing: string[]; question: string | null; compared: Record<string, BoltedWorkedOut>; engine_version: string };
 
 export function readBoltedApproval(payload: unknown): BoltedApproval {
-  if (!isObject(payload) || !isObject(payload.bolted) || payload.report !== null && (!isObject(payload.report) || !Array.isArray(payload.report.rows) || !isObject(payload.report.drawing))) throw unreadable("the answer");
+  if (!isObject(payload) || !isObject(payload.bolted) || payload.report !== null && (!isObject(payload.report) || !Array.isArray(payload.report.rows) || payload.report.drawing !== null && !isObject(payload.report.drawing))) throw unreadable("the answer");
   return { plan: readPlanOutput(payload.plan), bolted: payload.bolted as BoltedTable, report: payload.report as unknown as BoltedReport | null,
     missing: Array.isArray(payload.missing) ? payload.missing.filter(isText) : [], question: isText(payload.question) ? payload.question : null,
     compared: isObject(payload.compared) ? payload.compared as Record<string, BoltedWorkedOut> : {}, engine_version: isText(payload.engine_version) ? payload.engine_version : "" };

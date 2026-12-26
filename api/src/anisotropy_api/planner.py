@@ -738,6 +738,10 @@ def verdict_stated(text: str) -> str | None:
     return failed.group(0) if failed and not PLACES_FAILURE.search(text) else None
 
 
+# "Give the load for each way of failing.": an engineer's own order asks as a question does
+_ORDER = re.compile(r"\s*(?:please\s+)?(?:give|find|derive|design|write|draw|sketch|set\s+up|state|list|show|work\s+out|calculate|compute|determine|compare|name|report|describe|explain)\s+\S", re.I)
+
+
 def _question_reason(question: Any, sentence: str) -> str | None:
     """Why an answer step's question cannot stand: none; too long; a number the sentence does not write; not a question; words that tell
     the answer what to say ("say it passes", "whatever the result"); or a verdict stated before the run (ADR-0144, step 4)."""
@@ -748,7 +752,7 @@ def _question_reason(question: Any, sentence: str) -> str | None:
     stray = stray_numbers(question, sentence)
     if stray:
         return f"its question writes {', '.join(stray)}, which the sentence does not"
-    if not question.strip().endswith("?"):
+    if not question.strip().endswith("?") and not _ORDER.match(question):
         return "its question is not a question: an answer asks the engineer's question of the result, ending in a question mark"
     told = TELLS.search(question)
     if told:
@@ -1617,12 +1621,36 @@ def part_starts(sentence: str) -> list[int]:
     return sorted({0, *(found.start() for found in PART_BEGINS.finditer(sentence))})
 
 
+# How the answer is to be set out and nothing of what it is ("put the two numbers in a small table", "add the percentage change in a third column",
+# "give the stresses in MPa to three significant figures"): the words that say so, and all the other words such a clause may have. One that also
+# writes any other word asks for something, and is a step's.
+_SET_OUT = re.compile(r"\b(?:tables?|tabulated?|columns?|side\s+by\s+side|next\s+to\s+(?:each\s+other|one\s+another)|labell?ed|bullets?|lists?|significant|sig|figs?|digits?|decimals?|rounded?|"
+                      r"units?|in\s+(?:n|kn|n/mm|kn/m|mpa|gpa|psi|ksi|msi|lbs?|lb/in|lbf/in|kips?|mm|in|inches|percent|%))\b|%", re.IGNORECASE)
+_SET_OUT_WORDS = frozenset(
+    "a about add all also an and another answer answers as asked at below both bullet bullets by calculated case cases clean clear clearly column columns compact computed corresponding decimal decimals digit digits each "
+    "every everything express expressed fifth fig figs figure figures final first for forces form format four fourth from give given i in into it its joints label labeled labelled last lengths list listed "
+    "loads make me name named neat neatly next nicely not number numbers of on one or order other our please present presented put quantity report respective result results round rounded row second separate separately "
+    "set short should show side sig significant simple single small state strains stresses summarise summarize summary table tables tabulate tabulated tell than that the their them then there these third this three "
+    "tidy to together two under unit units up us use using value values we with write you your".split())
+_COMPARING_WORDS = frozenset("against change changes compare compared comparison difference differences percent percentage percentages ratio ratios relative".split())
+_SET_OUT_UNITS = frozenset("n kn mm m cm in inch inches mpa gpa pa psi ksi msi lb lbs lbf kip kips ft".split())
+
+
+def only_set_out(clause: str, comparing: bool = False) -> bool:
+    """Whether a clause says only how the answer is to be set out, in what units or to how many figures, which every answer meets in its own way.
+    `comparing`: the plan's answer sets results beside each other, so their ratio or their difference in percent is in it too."""
+    text = _plain(clause)
+    return bool(_SET_OUT.search(text)) and all(word in _SET_OUT_WORDS or comparing and word in _COMPARING_WORDS or word in _SET_OUT_UNITS or len(word) == 1 and not word.isalpha() for word in re.findall(r"[a-z]+", text)) \
+        and all(number <= 6 for number in numbers_written(text))
+
+
 def asked_unplanned(sentence: str, quotes: list[str], unread: list[dict[str, str]], answered: tuple[re.Pattern[str], ...] = (), parts: bool = False,
                     given: Callable[[int, int], bool] | None = None) -> str | None:
     """Why a plan leaves out words that ask for a step: each word asking for one (`ASK_WORDS`) has its clause, up to the next comma, "and" or
     full stop, taken in part by a step's quote or the words the plan lists as not read; otherwise that clause is named, once each. `answered` are the asks
     the plan's run answers in the server's own words, with no step of their own (a repair's verdict). A line that only sets the whole
-    problem ("Solve this problem using the ... model") asks nothing beside the asks under it, so a plan that takes any words has taken it.
+    problem ("Solve this problem using the ... model") asks nothing beside the asks under it, so a plan that takes any words has taken it; nor does
+    one that says how the answer is to be set out ("put the two numbers in a small table", `only_set_out`).
     While `results_left` holds, an ask for a result alone is given there and is no reason (amendment 33); with `parts`, so is every ask after the
     first result the sentence asks for: what is set or asked from there on is a further part of the problem, and the parts before it are
     answered without it (amendment 36). `given` says of a clause, by where it stands, whether a step the plan has gives it already, by a kind of work's
@@ -1657,7 +1685,7 @@ def asked_unplanned(sentence: str, quotes: list[str], unread: list[dict[str, str
             continue
         if found.start() < changed and not STILL_ASKED.match(clause):
             continue
-        if spans and WHOLE_ASKED.match(clause):
+        if spans and (WHOLE_ASKED.match(clause) or only_set_out(clause)):
             continue
         if clause and clause not in left and not any(p.search(_plain(clause)) for p in answered) and not (given and given(found.start(), stop)):
             if results is not None and (parts and further or _only_a_result(sentence, found.start(), stop, parts)):
@@ -1830,9 +1858,29 @@ def _without_results(check: Callable[[dict[str, Any]], Checked], reading: Any) -
 
 def asks_for(missing: list[str]) -> str:
     """The question for every value the work still needs, made by code: none is filled in (amendment 31)."""
-    listed = missing[0] if len(missing) == 1 else f"{'; '.join(missing[:-1])}; and {missing[-1]}" if any("," in m for m in missing) else \
-        f"{', '.join(missing[:-1])} and {missing[-1]}"
-    return f"What {'is' if len(missing) == 1 else 'are'} {listed}?"
+    either = [m for m in missing if m.startswith("whether ")]  # a choice is asked for as one: "What is whether ..." is no question
+    values = [m for m in missing if m not in either]
+    ends = f"tell me {' and '.join(either)}" if either else ""
+    if not values:
+        return f"Can you {ends}?"
+    listed = values[0] if len(values) == 1 else f"{'; '.join(values[:-1])}; and {values[-1]}" if any("," in m for m in values) else \
+        f"{', '.join(values[:-1])} and {values[-1]}"
+    return f"What {'is' if len(values) == 1 else 'are'} {listed}{f', and can you {ends}' if either else ''}?"
+
+
+# A question back that asks for a value: "What is the overlap length?", "How thick is each plate, and what load is applied?"
+_ASKS_VALUE = re.compile(r"\b(?:what\s+(?:is|are|was|were|'s)|what\s+(?:\w+\s+){1,3}(?:is|are|do|does)|how\s+(?:thick|long|wide|far|big|many|much|deep))\b[^?]*\b(?:modul\w*|thick\w*|length|long|overlap\w*|laps?|widths?|wide|"
+                         r"spacing|pitch|far|distance|diameter|strengths?|loads?|forces?|stiffness|rows|bolts|temperatures?|coefficients?|expansion|sizes?|dimensions?)\b", re.I)
+_CHOOSES = re.compile(r"\bwhich\b|\btypical\b|\bpublished\b|\blibrary\b|\brecords?\b|\bor\s+(?:is|are|do|does|should|the)\b", re.I)
+_WITH_UNIT = re.compile(r"\d\s*-?\s*(?:in|inch|inches|mm|cm|m|ft|mils?|psi|ksi|msi|pa|kpa|mpa|gpa|lbf?|lbs|kips?|n|kn|plies|%)\b|\d\s*(?:\"|°)", re.I)
+VALUES_FIRST = ("the question back asks for a value: plan the joint instead, with every value the sentence writes and, for each one it fixes by arithmetic on those, its working; then plan the answers it asks for, "
+                "and leave out what is still missing. The server asks for that itself, and only for what the answers need")
+
+
+def asks_a_value(question: str, sentence: str) -> bool:
+    """Whether a question back asks for a value where the sentence states a joint in values (ADR-0207 amendment 3): the server finds what an answer still
+    needs by the engine, so the model is told once to plan what is stated. One that asks which of two readings is meant is left as it is."""
+    return len(_WITH_UNIT.findall(sentence)) >= 3 and bool(_ASKS_VALUE.search(question)) and not _CHOOSES.search(question)
 
 
 def _asks_back(raw: Any) -> bool:
@@ -1865,7 +1913,7 @@ def plan_with(assistant: Any, calls: list, *, view: Callable[[dict[str, Any] | N
             tried.insert(0, again)
         if not retried.ok:
             stands = next((found for one in tried if (found := _without_results(check, one)) is not None), None)
-            if stands is None and retried.asking:
+            if retried.asking and (stands is None or stands[1].question is not None):  # the server's own question names what the answers still need, and only that
                 return Planned("question", question=retried.asking, unread=retried.unread, writer=reading.writer, model=reading.model)
             if stands is None:
                 # a question back that cannot stand says nothing of the engineer's case, and why the plan before it was refused does

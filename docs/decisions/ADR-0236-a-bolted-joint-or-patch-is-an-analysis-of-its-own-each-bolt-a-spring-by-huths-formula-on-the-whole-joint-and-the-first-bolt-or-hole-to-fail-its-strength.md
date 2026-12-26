@@ -1,6 +1,6 @@
 # ADR-0236: A bolted joint or patch is an analysis of its own: each bolt a spring by Huth's formula on the whole joint, and the first bolt or hole to fail its strength
 
-- Status: Proposed; a joint's stiffness matrix, its loads on half of it, what would make it stronger and a layout designed by the rules since amendment 1; a value said of all of it, or of the patch by the skin, is taken as said since amendment 2
+- Status: Proposed; a joint's stiffness matrix, its loads on half of it, what would make it stronger and a layout designed by the rules since amendment 1; a value said of all of it, or of the patch by the skin, is taken as said since amendment 2; only what the answer turns on is asked for since amendment 3
 - Date: 2026-12-24
 - Decided by: Founder, 2026-12-24 ("yes to all", on the brief that asks for one row of bolts, several rows, a bolted patch with design-rule checks, and all of it in the chat). The table, the formulas and what is left out are the drafter's; that the whole-joint loads lead and the half-joint method stands second is the project coordinator's word of the same day, easily changed | Drafted by: Claude Code
 - Related: [ADR-0001](ADR-0001-deterministic-engine.md), [ADR-0003](ADR-0003-reject-invalid-input.md), [ADR-0184](ADR-0184-a-bonded-joint-is-an-analysis-of-its-own-worked-by-hand-on-the-stepped-laps-shear-lag-model-two-adherends-of-any-material-steps-of-their-own-and-each-adhesive-answered.md), [ADR-0130](ADR-0130-a-bonded-repairs-hand-calculation-is-the-stepped-lap-as-a-shear-lag-model-in-the-engine-the-patchs-force-at-every-step-boundary-the-adhesives-elastic-limit-and-the-long-overlap-strength-of-a-yielding-adhesive.md), `engine/src/anisotropy_engine/bolted.py`, `engine/tests/test_bolted.py`, `engine/docs/theory.md` Section 19
@@ -102,3 +102,21 @@ The stress concentration at a loaded hole, where none is stated:
 - **A question that a step's own question asks** is not named as left out.
 
 **Evidence.** `api/tests/test_bolted_planner.py` carries each plan out to its answer, with values made up for it. The two plans the real model wrote now give their answers with nothing asked for. The plans it had written before stand as they did.
+
+## Amendment 3, 2026-12-26 (only what the answer turns on is asked for; not yet confirmed by the founder)
+
+**Context.** The engine worked a joint only when it was stated whole. A check of one plate's bearing was asked for the other plate, a joint whose bolt loads were given for every modulus and spacing, and one whose bolts "share the load equally" for a bolt stiffness that changes nothing. The answer's first line gave the largest stress at a hole whatever stress was asked for.
+
+**Options.** (1) A small calculation for each partial question. Rejected: each would be a second place for the same checks. (2) The one calculation, on what is stated, with what it cannot reach named (chosen).
+
+**Decision.**
+
+- **What is missing** (`bolted_missing`) is found from the checks that the stated strengths, loads and sharing call for. One plate may be stated alone; the other is named as not checked. Single or double shear is needed only where a bolt's strength or a stiffness is.
+- **The bolts' loads** may be stated row by row, as a force on each bolt or as a share, or be said to be equal. Equal sharing is only used where the engineer says it. The answer then says that by their stiffness the end rows carry more.
+- **With no width** every load is a total force, and what needs a width is left out.
+- **The net section's plain average** is worked where it is asked for, and for a metal with no distance to the plate's end stated. For a metal whose hole raises the stress, the failure load is still the one with the full elastic concentration, and beside it stands the load with the stress spread evenly between the holes.
+- **The bolt's shear stress** is given wherever single or double shear is stated.
+- **The answer leads with what the question names**: the bearing, the net section, the bolt's shear, every row, the margin, a yes or a no.
+- **Counts of one** and threads are read as an engineer writes them: "an 8 mm pin", "one in each row", "M8".
+
+**Evidence.** `engine/tests/test_bolted.py` (closed forms, for one plate, stated loads and shares, equal sharing, the plain average), `api/tests/test_bolted_planner.py`, `tests/bolted.test.ts`. The answers to every earlier test are unchanged. Two questions of our own were added to the bank; the real model has not been asked them yet.

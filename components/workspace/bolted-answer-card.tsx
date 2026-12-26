@@ -5,6 +5,7 @@
 
 import type { ReactNode } from "react";
 import { boltedAnswers, boltedCompareView, boltedDesignView, boltedGraph, boltedMethod, boltedValues, matrixTables, rowsTable, ruleRows, RULES_HEAD, type BoltedAsks, type BoltedCompared, type BoltedReport, type BoltedWorked, type BoltedWorkedOut } from "@/lib/bolted";
+import { workedOut } from "@/lib/joint-card";
 import { unitText } from "@/lib/repair";
 import { AnswerCard } from "./answer-card";
 import { BoltedDrawing } from "./bolted-drawing";
@@ -25,13 +26,13 @@ function Graph({ graph, report }: { graph: "bolts" | "modes"; report: BoltedRepo
   return <CardFigure title="Load on each bolt" note={loads ? `${unitText(report.units.force)}, ${report.at?.what === "failure" ? "at the load it fails at" : "at your load"}` : "% of the load"}><BoltLoads report={report} /></CardFigure>;
 }
 
-/** `asked` is what each question asks for, in the order asked. */
-export function BoltedAnswerCard({ worked, asked, read = [], old, actions }: { worked: BoltedWorked; asked: BoltedAsks[]; read?: string[]; old?: ReactNode; actions?: ReactNode }) {
-  const { table, report } = worked, answers = boltedAnswers(asked, report, table);
+/** `asked` is what each question asks for, in the order asked, and `questions` its own words where they are kept. */
+export function BoltedAnswerCard({ worked, asked, questions, read = [], old, actions }: { worked: BoltedWorked; asked: BoltedAsks[]; questions?: string[]; read?: string[]; old?: ReactNode; actions?: ReactNode }) {
+  const { table, report } = worked, answers = boltedAnswers(asked, report, table, questions).map((a, k) => (k ? a : { ...a, rest: [...a.rest, ...workedOut(read)] }));
   const graphs = [...new Set(asked.map((a) => boltedGraph(a, report)))].filter((g): g is "bolts" | "modes" => g !== null), draws = asked.some((a) => a !== "outside"), matrix = asked.includes("movement") ? matrixTables(report) : null;
   return (
     <AnswerCard testId="bolted-card" answers={answers} method={boltedMethod(report)} old={old} actions={actions}
-      figures={draws ? <><CardFigure title="How I read it" note={`${unitText(report.units.length)}, thickness drawn larger`}><BoltedDrawing report={report} /></CardFigure>
+      figures={draws ? <>{report.drawing ? <CardFigure title="How I read it" note={`${unitText(report.units.length)}, thickness drawn larger`}><BoltedDrawing report={report} drawing={report.drawing} /></CardFigure> : null}
         {graphs.map((graph) => <Graph key={graph} graph={graph} report={report} />)}
         {matrix ? <><CardFigure wide title="Stiffness matrix" note={matrix.note}><CompareTable table={matrix.matrix} /></CardFigure>
           {matrix.moves ? <CardFigure title="Movement of each point" note={matrix.movesNote}><CompareTable table={matrix.moves} /></CardFigure> : null}</> : null}</> : null}

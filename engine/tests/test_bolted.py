@@ -374,3 +374,54 @@ def test_a_metal_with_no_bearing_strength_bears_at_its_tension_strength_and_says
     bearing = next(check for check in report["checks"] if (check["mode"], check["member"]) == ("bearing", "outer"))
     assert bearing["load"] == pytest.approx(500 * 8 * 3 / 40) and report["bearing_taken"] == ["the plate the load leaves through"] and report["asks"] == []
     assert any("on the safe side" in line and "bearing" in line for line in report["assumptions"])
+
+
+# ------------------------------------------------------------------------------------- only what the answer turns on (amendment 3)
+
+def test_one_plate_alone_is_checked_and_nothing_of_the_other_is_asked_for():
+    table = {"units": "mm-MPa", "members": {"inner": {"thickness": 5.0, "bearing_strength": 500.0}}, "bolt": {"diameter": 9.0}, "rows": [{"bolt_load": 9000.0}]}
+    assert bolted_missing(table) == []
+    report = answer(table)
+    assert report["units"]["load"] == "N" and report["strip"]["width"] is None and report["drawing"] is None  # with no width every load is a force
+    assert report["rows"][0]["inner"]["bearing"] == pytest.approx(9000 / 45) and report["failure"]["load"] == pytest.approx(500 * 45)
+    assert report["failure"]["margin"] == pytest.approx(1.5) and report["failure"]["words"] == "bearing in the plate" and report["names"]["outer"] == "the other plate"
+
+
+def test_stated_bolt_loads_and_shares_need_no_stiffness():
+    loads = [5000.0, 3000.0, 4000.0]
+    table = {"units": "mm-MPa", "members": {"inner": {"thickness": 4.0}}, "bolt": {"diameter": 6.0}, "layout": {"pitch": 24.0}, "rows": [{"bolt_load": load} for load in loads]}
+    assert bolted_missing(table) == []
+    report = answer(table)
+    assert [row["bolt_load"] for row in report["rows"]] == pytest.approx(loads) and report["shared"] == "stated"
+    carried = [sum(loads[k:]) for k in range(3)]  # each row takes its bolt load out of the plate
+    assert [row["inner"]["load"] for row in report["rows"]] == pytest.approx([load / 24 for load in carried])
+    assert [row["inner"]["bearing"] for row in report["rows"]] == pytest.approx([load / 24 for load in loads])
+    parts = {**table, "rows": [{"share": 0.5}, {"share": 0.2}, {"share": 0.3}], "applied": {"load": 500.0}}
+    assert [row["bolt_load"] for row in answer(parts)["rows"]] == pytest.approx([6000, 2400, 3600])
+
+
+def test_bolts_said_to_share_equally_need_no_moduli():
+    table = {"units": "US", "shear": "double", "bolt": {"diameter": 0.25, "shear_strength": 90.0}, "rows": [{"bolts": 3}, {"bolts": 3}], "stiffness": {"method": "equal"}}
+    assert bolted_missing(table) == []
+    report = answer(table)
+    assert report["shared"] == "equal" and [row["share"] for row in report["rows"]] == pytest.approx([0.5, 0.5])
+    assert report["failure"]["load"] == pytest.approx(6 * 2 * 90e3 * math.pi * 0.25**2 / 4)
+    assert report["rows"][0]["bolt_shear"] == pytest.approx(90.0)
+    unlike = {**table, "stiffness": {}}
+    assert any("modulus" in value for value in bolted_missing(unlike))
+
+
+def test_the_net_section_at_its_average_and_a_metal_evened_out():
+    metal = one_row()
+    metal["members"] = {side: {**row, "material": "metal"} for side, row in metal["members"].items()}
+    report, plain = answer(metal), answer({**metal, "concentration": {"method": "none"}})
+    assert report["failure"]["mode"] == "net_section" and report["yielded"]["load"] == pytest.approx(plain["failure"]["load"])
+    net = next(check for check in plain["checks"] if (check["mode"], check["member"]) == ("net_section", "inner"))
+    assert net["load"] == pytest.approx(400 * 4 * 32 / 40) and "concentration" not in net
+    assert "yielded" not in answer(one_row())  # of plates whose material is not stated nothing is said
+
+
+def test_a_new_load_scales_the_bolt_loads_stated():
+    table = {"units": "mm-MPa", "members": {"inner": {"thickness": 4.0}}, "bolt": {"diameter": 6.0}, "layout": {"pitch": 30.0}, "rows": [{"bolt_load": 6000.0}, {"bolt_load": 3000.0}]}
+    after = describe_bolted(table, [stated("applied.load", 600, "N/mm")], False)
+    assert [row["bolt_load"] for row in answer(after)["rows"]] == pytest.approx([12000, 6000])

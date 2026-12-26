@@ -195,3 +195,37 @@ test("with a joint that stands, what would help is worked on it and not looked u
   assert.equal(asksWhy("How would I lower the load on the outer bolts?", true), false);
   assert.equal(asksWhy("Why do the end bolts carry the most?", true), true);
 });
+
+// ADR-0236 amendment 3: only what the answer turns on is asked for, and each answer leads with what its question names
+const LOADS = approved("loads");
+test("one plate alone with its bolt loads given is answered row by row, with no drawing of a plate nobody gave", () => {
+  const report = LOADS.report!, asked = readPlanOutput(fixture("loads").proposed).steps.filter((s) => s.tool === "answer").map((s) => (s.change as { question?: string }).question ?? s.quote ?? "");
+  assert.equal(report.drawing, null);
+  const [stress, margin] = boltedAnswers(["stress", "failure"], report, LOADS.bolted, ["What are the bearing stress and the load left in the skin at each row?", "What is the margin of safety?"]);
+  assert.match(stress.lead, /^The largest bearing stress is 187\.8 MPa, in the plate at row 1$/);
+  assert.equal(stress.rest.filter((l) => /^Row \d: bearing [\d.]+ MPa, .*N\/mm in the plate\.$/.test(l)).length, 3);
+  assert.match(margin.lead, /^The margin of safety is [\d.]+ at your 343\.8 N\/mm$/);
+  assert.match(boltedTitle(report), /3 rows of bolts$/);
+  assert.equal(asked.length, 2);
+});
+
+test("the question's own words choose the stress that leads, and a yes or a no comes first where one is asked", () => {
+  const report = ROW.report!, of = (question: string, asks: BoltedAsks = "stress") => boltedSaid(asks, report, ROW.bolted, question);
+  assert.match(of("What is the bearing stress in the straps?").lead, /^The bearing stress is .+ MPa, in the straps$/);
+  assert.match(of("What is the tensile stress on the net section and the bearing stress in the plate?").lead, /^The (?:largest )?tension stress on the net section is /);
+  assert.match(of("What is the shear stress in the bolts?").lead, /^The shear stress in each bolt is [\d.]+ MPa$/);
+  assert.match(of("What are the stresses?").lead, /^The largest stress at a hole is /);
+  const loaded = { ...report, at: { load: 100, what: "applied" as const }, failure: { ...report.failure!, margin: 0.4 } }, said = (question: string, margin = 0.4) => boltedSaid("failure", { ...loaded, failure: { ...loaded.failure, margin } }, ROW.bolted, question).lead;
+  assert.equal(said("Can it carry this load?"), "Yes, it carries your 100 N/mm");
+  assert.equal(said("Can it carry this load?", -0.2), "No, it fails before your 100 N/mm");
+  assert.equal(said("Does it fail at this load?"), "No, it carries your 100 N/mm");
+  assert.equal(said("Does it fail at this load?", -0.2), "Yes, it fails before your 100 N/mm");
+  assert.match(said("Which hole is critical and what is its margin?"), /^The joint fails at /);
+});
+
+test("rows that carry the same are said to, and a metal's evened out stress has its own load", () => {
+  const report = ROWS.report!, even = { ...report, shared: "equal" as const, rows: report.rows.map((r) => ({ ...r, share: 0.25 })) };
+  assert.match(boltedSaid("bolts", even, ROWS.bolted).lead, /^Every row carries the same: 25 % of the load/);
+  assert.ok(ROW.report!.yielded!.load > ROW.report!.failure!.load);
+  assert.ok(boltedSaid("failure", ROW.report!, ROW.bolted).rest.some((l) => /with the stress spread evenly between the holes it fails at [\d,.]+ N\/mm, by /.test(l)));
+});

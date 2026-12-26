@@ -719,8 +719,11 @@ def _state(lap: StepLap, scale: float, divisions: int, system: dict, places: lis
         x = float(starts[k] + lap.steps[k].length_m / 2 + local)
         taken = {"doubler_load": {"load": most * scale / force, "step": k + 1, "x": _tidy(x / length), "at": at(x)},
                  "transfer_lengths": [row["transfer_length"] for row in step_loads]}
+    if not taken and load:  # the load over the whole bond, and how many times that the largest is
+        average = abs(load) / float(starts[-1])
+        taken = {"average": {"shear": average / stress, "times": abs(value * scale) / average}}
     return {"load": load / force, **taken, "peak_shear": {"value": value * scale / stress, "step": step + 1, "end": end, "x": peak_x / length, "at": at(peak_x)},
-            "stations": stations, "boundaries": boundaries, **({} if taken else {"step_loads": step_loads}), "places": asked, "curve": curve}
+            "stations": stations, "boundaries": boundaries, **({} if "doubler_load" in taken else {"step_loads": step_loads}), "places": asked, "curve": curve}
 
 
 def _strained(lap: StepLap | YieldingLap, scale: float, system: dict, position) -> dict:
@@ -746,9 +749,9 @@ def _strained(lap: StepLap | YieldingLap, scale: float, system: dict, position) 
 
 
 def _reserve(limit: float, load: float, force: float) -> dict:
-    """The elastic limit load beside the load stated, both in N/m: `factor` (the limit over the load), `percent` (what the limit is
+    """The elastic limit load beside the load stated, both in N/m: `factor` (the limit over the load), `margin` (that less 1, the margin of safety), `percent` (what the limit is
     above the load, as a share of the load) and `above` (the limit less the load, in the joint's unit of load)."""
-    return {"factor": limit / load, "percent": (limit / load - 1) * 100, "above": (limit - load) / force}
+    return {"factor": limit / load, "margin": limit / load - 1, "percent": (limit / load - 1) * 100, "above": (limit - load) / force}
 
 
 def _yielding(joint: Joint, adhesive: Adhesive, lap: StepLap, limit: float, system: dict, limited: StepLap | None = None) -> dict:
@@ -985,7 +988,7 @@ def _parameter(joint: Joint, adhesive: Adhesive, share: float | None) -> list[fl
 
 def _through(joint: Joint, adhesive: Adhesive, yields: bool, system: dict) -> dict:
     """What the adherends' shear through their thickness does to one adhesive's answer (amendment 23): the largest stress and the limits
-    with it, without it and with the other share in use, each with its largest stress over the one without (`ratio`) and over the
+    with it, without it and with the other share in use, each with its largest stress over the one without (`ratio`), by what percentage it is lower (`lower`) and its largest over the
     average along the joint (`over_average`), the load over its length. `parameter` is the shear parameter of each step (`_parameter`)."""
     average = None if joint.change_k else (1.0 if joint.loading != "both" else math.hypot(joint.load_n_per_m, joint.shear_n_per_m) / abs(joint.load_n_per_m)) / joint.length_m
     other = other_share(joint.share)
@@ -994,7 +997,7 @@ def _through(joint: Joint, adhesive: Adhesive, yields: bool, system: dict) -> di
     for row in found.values():
         each = row.pop("per_load")
         # the average is the load's alone, which says nothing of a bond the temperature strains with no load
-        row |= {"ratio": each / plain if plain else None, "over_average": None if average is None else each / average}
+        row |= {"ratio": each / plain if plain else None, "lower": (1 - each / plain) * 100 if plain else None, "over_average": None if average is None else each / average}
     for name, share in (("with", joint.share), ("other", other)):
         found[name]["parameter"] = _parameter(joint, adhesive, share)
     if joint.loading == "both" or joint.change_k:
@@ -1539,6 +1542,7 @@ def describe_joint(data: dict | None, entries: list[dict], whole: bool = False) 
             only, = out["temperature"]
             raise ValueError(f"The {only} temperature is stated alone: the change is from the cure temperature, where the joint is free of stress, to the service one, so state the other as well, or the change")
     stated: dict[tuple[str, object], dict] = {}
+    endless: list = []  # the steps said to be long
     ends: dict[int, dict[str, float]] = {}  # each step stated by positions: where it starts and ends, as written
     for (table, index, key), entry in read:
         if table == "axis":
@@ -1558,6 +1562,9 @@ def describe_joint(data: dict | None, entries: list[dict], whole: bool = False) 
             continue
         if table == "stations":
             out[table] = {key: _value(entry, "count", units, "The stations' divisions")}
+            continue
+        if (table, key, entry.get("value")) == ("steps", "length", LONG):
+            endless += [index]
             continue
         value = _value(entry, _keys(table)[key], units, _where(table, index, key))
         if key.endswith("_plies"):
@@ -1615,6 +1622,14 @@ def describe_joint(data: dict | None, entries: list[dict], whole: bool = False) 
             rows[k - 1] = _strained_row(row, k, units) if table == "adhesives" else row
     _even_thickness(out["steps"], 0 if whole else len(held.get("steps") or []))
     _thick_as_plies(out)
+    for index in endless:
+        if index == "all" or index > 1 or len(out["steps"]) > 1:
+            raise ValueError("A bond is taken as long where it has one step: state the length of each of its steps")
+        out["steps"] = out["steps"] or [{}]
+        lacks = joint_missing(out | {"steps": [out["steps"][0] | {"length": 1.0}]})
+        if lacks:
+            raise MissingValues("The joint is not all stated", lacks, out)
+        out["steps"][0]["length"] = _long(out, index)
     if uncounted:
         raise MissingValues("Every step is stated alike, and not how many there are", ["the number of steps", *joint_missing(out)], out)
     try:
@@ -1625,6 +1640,26 @@ def describe_joint(data: dict | None, entries: list[dict], whole: bool = False) 
             raise MissingValues(str(exc), missing, out) from exc
         raise
     return out
+
+
+LONG = "long"  # a step whose length a sentence gives as long enough that a longer one carries no more
+
+
+def _long(table: dict, index: int) -> float:
+    """The length of a long step, in the table's units (ADR-0238 amendment 6): so many times the length its bond hands load across over (1/lambda of
+    its shear lag) that its two ends no longer feel each other, with room for the length an adhesive that yields does so over. The stress at
+    each end is then within 0.001 % of an endless bond's."""
+    table = copy.deepcopy(table)
+    table["steps"][index - 1]["length"] = 1.0
+    joint = Joint(table)
+    most = 0.0
+    for steps in filter(None, (joint.stretched, joint.sheared)):
+        for _, adhesive in joint.adhesives:
+            ductility = 0.0 if not adhesive.plastic_strain or not adhesive.shear_strength_pa else adhesive.plastic_strain * adhesive.shear_modulus_pa / adhesive.shear_strength_pa
+            most = max(most, (12 + 2 * math.sqrt(2 * ductility)) / step_constants(steps[index - 1], adhesive, 1.0)[0])
+    most /= UNIT_SYSTEMS[table["units"]]["length"][0]
+    tens = 10 ** (math.floor(math.log10(most)) - 1)
+    return _tidy(math.ceil(most / tens) * tens)
 
 
 def _unstepped(steps: list[dict]) -> dict:
@@ -1860,6 +1895,8 @@ def described_words(table: dict, entries: list[dict]) -> list[str]:
             if not any(e is not entry and stated_path(e["path"])[:2] == (name, index) and stated_path(e["path"])[2] in _POSITIONS[name]
                        for e in entries[entries.index(entry) + 1:]):  # after the step's last position: the length the engine made of them
                 parts.append(f"so {table[name][index - 1]['length']:.6g} {system['length'][1]} long")
+        elif key == "length" and entry["value"] == LONG:
+            rows.setdefault((name, index), []).append(f"long, worked at {table[name][0]['length']:.6g} {system['length'][1]}, past which a longer bond changes nothing")
         elif key == "half_length":
             length = table[name][0 if index == "all" else index - 1]["length"]
             rows.setdefault((name, index), []).append(f"half length {said(length / 2, 'length', entry)}, so {length:.6g} {system['length'][1]} long")

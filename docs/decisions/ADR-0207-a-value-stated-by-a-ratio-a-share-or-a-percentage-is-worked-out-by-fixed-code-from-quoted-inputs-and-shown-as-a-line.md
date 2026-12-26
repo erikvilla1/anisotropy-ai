@@ -1,6 +1,6 @@
 # ADR-0207: A value stated by a ratio, a share or a percentage is worked out by fixed code from quoted inputs and shown as a line; the model never does arithmetic
 
-- Status: Accepted; the start of a part from words takes it, with a ratio written as a multiple, a count's whole and plies counted in a layup, since amendment 1 (proposed); a plan holding a worked-out value is answered with its working on that step, since amendment 2 (proposed)
+- Status: Accepted; the start of a part from words takes it, with a ratio written as a multiple, a count's whole and plies counted in a layup, since amendment 1 (proposed); a plan holding a worked-out value is answered with its working on that step, since amendment 2 (proposed); a bonded or bolted joint's value may be written as its working, any sum of the sentence's own numbers, since amendment 3 (proposed)
 - Date: 2026-12-09
 - Decided by: Founder, 2026-12-09 ("Yes, computed and shown": "The software does the arithmetic and the plan shows it, like h = 100 mm / 4 = 25 mm, for the engineer to approve.", on the benchmark researcher's card) | Drafted by: Claude Code
 - Related: [ADR-0001](ADR-0001-deterministic-engine.md), [ADR-0144](ADR-0144-one-planner-in-the-api-turns-an-engineers-sentence-into-a-plan-of-typed-tool-steps-the-server-checks-it-and-one-approval-applies-it-and-starts-the-run.md), [ADR-0139](ADR-0139-the-models-words-may-not-decide-for-the-engineer-its-calls-are-capped-per-person-per-day-and-how-often-the-guards-set-answers-aside-is-read-each-week.md), `api/src/anisotropy_api/derived.py`, `api/src/anisotropy_api/planner.py`, `api/specialists/planners/coupon-plate/specialist.md`, `api/tests/test_derived.py`, `api/tests/test_planner_derived.py`
@@ -99,3 +99,22 @@ questions (78), each plainest answer passing the guards to the description wante
 
 **Evidence.** `cd api && uv run pytest -q tests/test_planner_derived.py` (2026-12-15, passed): a made-up plate statement whose ply thickness is a share of its total is planned through the API. The plan is proposed, the one worked step carries its working (also in its line), and the kept plan reads back the same. Without the change, the test fails with the same validation error as the live request. The page's reader (`lib/studio-api.ts`, `readPlanStep`) is unchanged.
 
+
+## Amendment 3, 2026-12-26 (a joint's values by their working, and a question back only for what an answer needs; not yet confirmed by the founder)
+
+**Context.** Problems on joints often give a size indirectly: an overlap as two parts and their whole length, a load as a stress on a plate of known thickness, a strength as a share of another. The planners of the bonded and the bolted joint took only numbers written in the sentence, so each of these was asked back for. Fifty problems of our own, in many wordings, were read with the best plan the rules allowed: 8 were answered in full.
+
+**Options.** (1) More relations with a name each, as this record's first ones. Rejected: the ways to give a size are too many to name. (2) Let the model work the value out. Rejected: the model never does arithmetic (ADR-0001). (3) Let the model write the sum, with the sentence's own numbers and units, and let code check and work it (chosen).
+
+**Decision.**
+
+- **A working** stands in the place of a value: `=150 mm + 150 mm - 275 mm`. It takes + - * / ^, brackets, pi, a root, a sine, and the count of a layup's plies. It is read by a small grammar of its own (`worked_values.py`) and never run as code.
+- **Every number in it is the sentence's**, with the unit the sentence writes beside it. Only 1, 2 and 4 are free, for halves, two sides and a circle's area. It is worked with its units, and one that gives a load where a length belongs is refused, with why.
+- **The working is shown** in the plan's line and under the answer: "150 mm + 150 mm − 275 mm = 25 mm".
+- **A question back for a value** is sent back to the model once, where the sentence states a joint in values: plan what is stated, and leave out what is missing. The server then asks by the engine's own list, which holds only what the answers need. A question of which of two readings is meant is asked as before.
+- **Words on how an answer is set out** (a small table, units, side by side, three figures) ask for no result of their own.
+- The planners' words on it are one shared rule, `api/specialists/rules/workings.md`.
+
+**Evidence.** `api/tests/test_worked_values.py`, `api/tests/test_joint_planner.py`, `api/tests/test_bolted_planner.py`. With [ADR-0236](ADR-0236-a-bolted-joint-or-patch-is-an-analysis-of-its-own-each-bolt-a-spring-by-huths-formula-on-the-whole-joint-and-the-first-bolt-or-hole-to-fail-its-strength.md) amendment 3, 48 of the 50 are answered in full, each number held to a closed form of its own. Every plan the real model had written before gives the numbers it gave. The real model has not been asked with these words yet.
+
+**How we will know it was wrong.** A working that holds the sentence's numbers and joins them wrongly: the line shows it, and a page of answers with one such value means that the shown working is not enough.

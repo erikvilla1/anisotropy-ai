@@ -64,7 +64,7 @@ def improve_bolted(data: dict, goal: str = GOALS[0]) -> dict:
     keys = ("thickness", "modulus") if goal == "bolts" else tuple(_NAMES)
     for side in ("inner", "outer"):
         for key in keys:
-            value = (data["members"][side] or {}).get(key)
+            value = ((data.get("members") or {}).get(side) or {}).get(key)
             if value is not None and (key != "modulus" or len(joint.rows) > 1):
                 add(f"members.{side}.{key}", f"{_NAMES[key]} of {joint.called(side)}", value, tried(value))
     for key, name in (("diameter", "bolts' diameter"), ("modulus", "bolts' modulus"), *((("shear_strength", "bolts' shear strength"),) if goal == "failure" else ())):
@@ -74,10 +74,11 @@ def improve_bolted(data: dict, goal: str = GOALS[0]) -> dict:
     spacings = {row.get("spacing") for row in data["rows"][:-1]}
     if len(spacings) == 1:
         add("rows.all.spacing", "spacing between the rows", next(iter(spacings)), tried(next(iter(spacings))))
-    if "pitch" in data["layout"] and not joint.counted:
-        add("layout.pitch", "spacing across the load", data["layout"]["pitch"], tried(data["layout"]["pitch"]))
-    if goal == "failure" and "edge_distance" in data["layout"]:
-        add("layout.edge_distance", "distance to the plate's end", data["layout"]["edge_distance"], tried(data["layout"]["edge_distance"]))
+    layout = data.get("layout") or {}
+    if "pitch" in layout and not joint.counted:
+        add("layout.pitch", "spacing across the load", layout["pitch"], tried(layout["pitch"]))
+    if goal == "failure" and "edge_distance" in layout:
+        add("layout.edge_distance", "distance to the plate's end", layout["edge_distance"], tried(layout["edge_distance"]))
     count = len(joint.rows)
     if count > 1:
         add("rows.count", "number of rows", count, [count - 1, count + 1])

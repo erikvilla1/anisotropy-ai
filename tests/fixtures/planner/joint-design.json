@@ -1200,6 +1200,10 @@
       "reserve": null,
       "at_limit": {
        "load": 150.79471714487943,
+       "average": {
+        "shear": 1.4172435821887164,
+        "times": 24.695825361190096
+       },
        "peak_shear": {
         "value": 35.0,
         "step": 9,
@@ -3747,6 +3751,10 @@
       "reserve": null,
       "at_limit": {
        "load": 286.5689142206955,
+       "average": {
+        "shear": 11.46275656882782,
+        "times": 2.6171715171534693
+       },
        "peak_shear": {
         "value": 30.0,
         "step": 1,

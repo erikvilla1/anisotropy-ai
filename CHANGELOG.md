@@ -5,6 +5,9 @@ Notable changes, newest first. Dates are YYYY-MM-DD. Engine versions follow `eng
 ## [Unreleased]
 
 ### Added
+- A bonded or bolted joint's sizes and loads may be given indirectly (ADR-0207 amendment 3, proposed): "two 140 mm strips make a 245 mm specimen", "stressed to 60 MPa", "0.6 of 800 MPa". The value is worked out by code from the message's own numbers and units, and the working is shown under the answer. The page asks only for values that the answer needs.
+- A bolted joint is answered on what is stated (ADR-0236 amendment 3, proposed): one plate alone, bolt loads given row by row, bolts said to share the load equally, or no width. Each answer leads with the stress, the margin or the yes or no that was asked for.
+- A bond said to be long needs no length, and a bonded joint's answer gives the average shear stress, the stress of two loads together, the margin of safety and the limit at each load held where they are asked for (ADR-0184 amendment 42, proposed).
 - A part pulled to failure answers in seconds where it took minutes (ADR-0205 amendment 6, proposed): each softening step is solved from the last one, a pull with no element size stated takes one from its fibres' fracture energy and strength, and a run whose force only hangs under its largest ends and says so. Its stages also say where a crack has spread over half of a ply, beside where it first begins.
 - A strip or a coupon to be followed past its first ply failure ("pull a coupon to failure", with its fracture energies, or its load against displacement up to the peak) starts as a part, not on the coupon page or as a plate (ADR-0206 amendment 39, ADR-0191 amendment 35, proposed).
 - Fracture energies stated once for two modes ("480 lbf/in for the fibre in tension and in compression") are read (ADR-0171 amendment 32, proposed).

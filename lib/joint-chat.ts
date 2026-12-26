@@ -6,7 +6,7 @@ import { askedLevel, levelWords, unitOf as unitOfLoad } from "./asked-level";
 import { askedStep, askedStress } from "./asked-stress";
 import { asksFormula } from "./joint-formula";
 import { shown, unitText } from "./repair";
-import { adherendSaid, doublerLines, doublerSaid, takenSaid, failSaid, firstIsPly, BREAKS_LEAVE_OUT, breakLines, expectedSaid, whatFirst, atLimit, temperatureLines, TEMPERATURE_IS, waysSaid, COMBINED_IS, combinedLines, THROUGH_BOUNDS, thicknessesSaid, thicknessLine, transverseLines, limitSaid, loadSaid, endsFirst, largestAt, stateLoadSaid, yieldsFirst, aboveLowestLine, adhesiveLine, adhesiveName, adherendName, jointHeadline, jointTotals, reserveLine, JOINT_IS, JOINT_LEAVES_OUT, peakPlace, positionSaid, failureLines, loadStated, notAStrength, NOT_A_STRENGTH, strainSaid, yieldedLength, yieldedSaid, type JointPlace, type JointPlaceFirst, type JointPlaceAnswer, type JointReport, type JointState, type JointBasis } from "./joint";
+import { combinedStress, lowerSaid, adherendSaid, doublerLines, doublerSaid, takenSaid, failSaid, firstIsPly, BREAKS_LEAVE_OUT, breakLines, expectedSaid, whatFirst, atLimit, temperatureLines, TEMPERATURE_IS, waysSaid, COMBINED_IS, combinedLines, THROUGH_BOUNDS, thicknessesSaid, thicknessLine, transverseLines, limitSaid, loadSaid, endsFirst, largestAt, stateLoadSaid, yieldsFirst, aboveLowestLine, adhesiveLine, adhesiveName, adherendName, jointHeadline, jointTotals, reserveLine, JOINT_IS, JOINT_LEAVES_OUT, peakPlace, positionSaid, failureLines, loadStated, notAStrength, NOT_A_STRENGTH, strainSaid, yieldedLength, yieldedSaid, type JointPlace, type JointPlaceFirst, type JointPlaceAnswer, type JointReport, type JointState, type JointBasis } from "./joint";
 
 /** Who answers (amendment 4 adds `joint-place`: a question at a place the stations do not hold, asked of the engine at that place). */
 export const JOINT_ROUTES = ["joint-plan", "joint-answer", "joint-place", "joint-help"] as const;
@@ -496,6 +496,7 @@ function stepPeak(state: JointState, step: number): { x: number; shear: number; 
 }
 
 /** What an adhesive needs before it is worked past its elastic limit (amendment 21), said where a question asks for it. */
+const AVERAGE = /\baverages?\b|\bmean\b|\buniform\b|\bconcentration\b|\bnominal\b/i;
 const needsPlastic = (report: JointReport): string => `State ${report.adhesives.length > 1 ? "each adhesive's" : "the adhesive's"} plastic shear strain${report.adhesives.some((a) => a.elastic_limit_load === null) ? " and its shear strength" : ""}, the strain it takes past its elastic limit, and the load it fails at is worked out.`;
 
 /** What the temperature change alone leaves unworked past the elastic limit (amendment 24). */
@@ -670,6 +671,18 @@ function pastBoth(report: JointReport, asks: JointQuestion, question: string): J
   return { kind: "answer", heading: "Past the elastic limit, two loads at once are not worked", asks, lines: [...each, ...jointAnswer("limit", report, withoutState(question)).lines] };
 }
 
+const MARGIN_OF_SAFETY = /\bmargins?\b/i;
+/** "The margin of safety is 0.574.", the elastic limit over the load less 1; null with no load or no limit. */
+const marginSaid = (a: JointReport["adhesives"][number]): string | null => (typeof a.reserve?.margin === "number" ? `The margin of safety against the elastic limit is ${shown(a.reserve.margin, 3)}.` : null);
+/** The one load whose limit is asked for with none of the other: "the Nx limit with no shear", "in tension alone". */
+function aloneAsked(question: string): "load" | "shear" | null {
+  const shear = "(?:in-plane\\s+)?(?:shear|nxy)(?:\\s+(?:load|flow))?", load = "(?:tension|compression|axial(?:\\s+load)?|pull|nx)";
+  const none = (of: string) => new RegExp(`\\b(?:no|zero|without(?:\\s+(?:any|the))?)\\s+${of}\\b`, "i"), only = (of: string) => new RegExp(`\\b${of}\\s+(?:alone|only|on\\s+its\\s+own|by\\s+itself)\\b`, "i");
+  if (/\bheld\b|\bwith\s+(?:the\s+)?\w+\s+at\b/i.test(question)) return null;
+  const isLoad = none(shear).test(question) || only(load).test(question), isShear = none(load).test(question) || only(shear).test(question);
+  return isLoad === isShear ? null : isLoad ? "load" : "shear";
+}
+
 /** How the load along the joint and the shear load in its plane limit each other (amendment 22): the limit asked for heads the answer
  * where one load is held, then every limit, each with the end that yields first. */
 function combinedAnswer(report: JointReport, question: string): JointSaid {
@@ -681,12 +694,18 @@ function combinedAnswer(report: JointReport, question: string): JointSaid {
     lines: [...worked.flatMap(({ a, i }) => [`${adhesiveName(a, i)}:`, ...combinedLines(a, report)]), COMBINED_IS] };
   const a = worked[0].a, { alone, held } = a.interaction!, rows = held.some((row) => row.from === "held") ? held.filter((row) => row.from === "held") : [];
   const yesNo = YES_NO.test(question.trim()) && report.loading === "both" && a.reserve;
+  const one = aloneAsked(question), stressAsked = PEAK.test(question) ? combinedStress(a, report) : null;
+  // several loads held: the limit left beside each, in the order asked
+  const each = (list: typeof rows) => (list.every((row) => row.held === list[0].held) ? `${list[0].held === "load" ? "In-plane shear left" : "Load along the joint left"}: ${list.map((row) => `${row.limit === null ? "none" : `${shown(row.limit)} ${unit}`} at ${shown(Math.abs(row.value))}`).join(", ")}` : "The elastic limit in each case");
+  const margin = MARGIN_OF_SAFETY.test(question) ? marginSaid(a) : null, stressed = combinedStress(a, report);
   const heading = yesNo ? `${a.reserve!.factor >= 1 ? "Yes, it stays elastic under" : "No, it is not elastic under"} both loads`
     : rows.length === 1 && rows[0].limit !== null ? `${shown(rows[0].limit)} ${unit} ${rows[0].held === "load" ? "of in-plane shear" : "along the joint"}, with ${shown(rows[0].value)} ${unit} held`
-    : rows.length ? "The elastic limit in each case"
+    : one ? `${shown(alone[one].limit)} ${unit} ${one === "load" ? "along the joint" : "of in-plane shear"} alone, the elastic limit`
+    : rows.length ? each(rows)
+    : stressAsked ? stressAsked.lead
     : report.loading === "both" && a.reserve ? `Both loads reach the elastic limit at ${shown(a.reserve.factor)} times the loads stated`
     : `${shown(alone.shear.limit)} ${unit} of in-plane shear alone, the elastic limit`;
-  return { kind: "answer", heading, asks, lines: [...combinedLines(a, report), COMBINED_IS] };
+  return { kind: "answer", heading, asks, lines: [...(stressed && !stressAsked ? [`${stressed.lead}.`] : []), ...(stressed ? [stressed.parts] : []), ...(margin ? [margin] : []), ...combinedLines(a, report), COMBINED_IS] };
 }
 
 const ASKS_LOAD = /\b(?:limits?|loads?|carr(?:y|ies)|fails?|failure|strength|capacity|hold)\b/i, ASKS_RATIO = /\bratio\b|\bcompar\w*|\bversus\b|\bover\s+(?:the\s+)?volkersen\b/i;
@@ -700,7 +719,7 @@ function transverseAnswer(report: JointReport, question: string): JointSaid {
   const load = !ASKS_LOAD.test(question) || ASKS_RATIO.test(question) || report.loading === "both" ? null : typeof t.with.failure === "number" && /\bfail|\bstrength\b/i.test(question)
     ? [t.with.failure, t.without.failure!] : t.with.limit === null ? null : [t.with.limit, t.without.limit!];
   const heading = several ? "Each adhesive with the adherends' shear and without it" : load ? `${shown(load[0])} ${unit} with it, ${shown(load[1])} ${unit} without`
-    : t.with.ratio === null ? "With the adherends' shear and without it" : `The largest stress falls to ${shown(t.with.ratio)} of what it was`;
+    : t.with.ratio === null ? "With the adherends' shear and without it" : `The largest stress falls to ${shown(t.with.ratio)} of what it was${lowerSaid(t)}`;
   return { kind: "answer", heading, asks, lines: [...worked.flatMap(({ a, i }) => [...(several ? [`${adhesiveName(a, i)}:`] : []), ...transverseLines(a, report)]), THROUGH_BOUNDS] };
 }
 
@@ -836,7 +855,7 @@ function lapAnswer(asks: JointQuestion | undefined, report: JointReport | null, 
       // at the elastic limit both are raised by one factor, but not after a temperature change, whose part stays as it is
       const through = !t || found.state.yielded !== undefined || t.with.ratio === null ? null : !report.temperature ? Math.abs(peak.value) / t.with.ratio : found.state === report.adhesives[0].at_load ? t.without.peak : null;
       return { kind: "answer", heading: `${shown(Math.abs(peak.value))} ${stress(report)}, ${peakPlace(peak, report)}`, asks,
-        lines: [`The largest shear stress in the adhesive, ${found.at}, by hand.`, ...changePart(report, found.state), ...(through !== null
+        lines: [`The largest shear stress in the adhesive, ${found.at}, by hand.`, ...(found.state.average && AVERAGE.test(question) ? [`The average over the bond is ${shown(found.state.average.shear)} ${stress(report)}: the largest is ${shown(found.state.average.times)} times it.`] : []), ...changePart(report, found.state), ...(through !== null
           ? [`Without the adherends' shear through their thickness it is ${shown(through)} ${stress(report)}: at the bond's end the stress lies between the two.`] : [])] };
     }
     const lines = report.adhesives.map((a, i) => {
@@ -859,7 +878,7 @@ function lapAnswer(asks: JointQuestion | undefined, report: JointReport | null, 
     const each = several ? report.adhesives.map((a, i) => `${adhesiveName(a, i)}: ${a.elastic_limit_load === null ? "no shear strength stated, so no elastic limit"
       : `elastic limit ${limitSaid(a, report)}${beside(a) ? `, ${beside(a)}` : ""}`
         + `${report.adhesives.length > 2 && aboveLowestLine(a, report) ? `; ${aboveLowestLine(a, report)}` : ""}`}`)
-      : report.adhesives.flatMap((a) => (beside(a) ? [`The elastic limit is ${beside(a)}.`] : []));
+      : report.adhesives.flatMap((a) => [...(beside(a) ? [`The elastic limit is ${beside(a)}.`] : []), ...(MARGIN_OF_SAFETY.test(question) && marginSaid(a) ? [marginSaid(a)!] : [])]);
     if (!limits.length && report.temperature && pastFromChange(report)) return { kind: "answer", heading: `${YES_NO.test(question.trim()) ? `${OVER.test(question) && !LIMIT_OVER.test(question) ? "Yes" : "No"}, the` : "The"} temperature change alone takes it past its elastic limit`, asks, lines: report.adhesives.flatMap((a) => temperatureLines(a, report)) };
     if (!limits.length) return { kind: "answer", heading: "No elastic limit: no shear strength is stated", asks, lines: [`${jointHeadline(report)}.`] };
     // the load the question names is the one judged ("at twice the load", "is 400 N/mm more than it can take?", amendment 17); one

@@ -114,12 +114,16 @@ def _number(text: Any, sentence: str, what: str, named: bool = False, directed: 
     return found[0], None
 
 
+# what a count written in one word with it is of ("a three-step joint", "two-row splice"), beside a word that only looks like one ("two-part paste")
+_COUNTED = r"(?:step|ply|plies|layer|row|bolt|fastener|rivet|pin|screw|hole|column|line|stage|tier)s?(?:ped|ed)?\b"
+
+
 def _count(text: Any, sentence: str, what: str, named: bool = False) -> tuple[int | None, str | None]:
     """A count as the sentence writes it, in digits or in words ("two plies", "add a step"), turned into a whole number by the table."""
     whose = what if named else f"its {what}"
     word = re.sub(r"\s+", " ", str(text or "")).strip().lower()
     if word in COUNT_WORDS:
-        if re.search(rf"(?<![\w-]){re.escape(word)}(?![\w-])", _plain(sentence)):
+        if re.search(rf"(?<![\w-]){re.escape(word)}(?!\w)(?!-(?!{_COUNTED}))", _plain(sentence)):
             return COUNT_WORDS[word], None
         return None, f"{whose} {text!r} is not written in the sentence"
     value, reason = _number(text, sentence, what, named)

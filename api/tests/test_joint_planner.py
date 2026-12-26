@@ -1099,10 +1099,11 @@ def test_a_question_back_for_the_checks_values_alone_is_sent_back_once_where_the
     asked = ClaudeAssistant("claude-opus-5-5", client=Scripted(plan(question=question), plan(question=question)))
     again = jp.make_joint_plan(asked, ask, {}, [])
     assert again.state == "question" and again.question == question  # the same question twice is asked
-    # of the joint as it stands, the check may be all that is asked; and a question for a value the joint needs is asked at once
+    # of the joint as it stands, the check may be all that is asked; a question for a value is sent back once too, as the server asks for what is missing (ADR-0207 amendment 3)
     assert checked(plan(question=question), "Check it with a finite element model").question == question
     both = "What are the overlap's length, and the width for the finite element check?"
-    assert checked(plan(question=both), ask, joint={}).question == both
+    asked = checked(plan(question=both), ask, joint={})
+    assert asked.question is None and asked.reasons == [jp.VALUES_FIRST]
 
 
 def test_a_question_back_may_say_after_it_why_it_is_asked():
@@ -1957,3 +1958,49 @@ def test_a_patch_designed_and_a_joint_made_stronger_as_the_page_shows_them(joint
     report, found = talk["design"]["approved"]["report"], talk["design"]["plan"]["steps"][1]["change"]["found"]
     assert report["adhesives"][0]["elastic_limit_load"] == pytest.approx(found["chosen"]["load"])
     contract("joint-design.json", talk)
+
+
+# ------------------------------------------------------------------ sizes given indirectly, and nothing asked for in vain (ADR-0207 amendment 3)
+
+INDIRECT_ASK = ("Two glass laminates, each 2.2 mm thick and 26 GPa, are 140 mm long and make a specimen 245 mm long when bonded in a single lap. The paste is 0.25 mm thick, G = 850 MPa, 24 MPa strong in shear. "
+                "The laminates are stressed to 60 MPa. What are the average and the largest shear stress in the bond?")
+INDIRECT = [said("adherends.load_in.modulus", "26", "GPa"), said("adherends.load_out.modulus", "26", "GPa"), said("steps.1.load_in_thickness", "2.2", "mm"), said("steps.1.load_out_thickness", "2.2", "mm"),
+            said("adhesives.1.shear_modulus", "850", "MPa"), said("adhesives.1.thickness", "0.25", "mm"), said("adhesives.1.shear_strength", "24", "MPa")]
+OVERLAP, STRESSED = said("steps.1.length", "=140 mm + 140 mm - 245 mm"), said("applied.load", "=60 MPa*2.2 mm")
+PEAK = "What are the average and the largest shear stress in the bond?"
+
+
+def indirect(*more, question=None):
+    return plan(step("describe", "Two glass laminates, each 2.2 mm thick and 26 GPa", stated=[*INDIRECT, *more], whole=True), step("answer", PEAK, question=PEAK), question=question)
+
+
+def test_an_overlap_and_a_load_given_indirectly_are_worked_out_and_shown():
+    out = checked(indirect(OVERLAP, STRESSED), INDIRECT_ASK, {})
+    assert out.reasons == [] and out.steps[0]["line"].endswith("Worked out from your message: 140 mm + 140 mm − 245 mm = 35 mm; 60 MPa × 2.2 mm = 132 N/mm")
+    report = joint_report(joint_from_dict(describe_joint({}, out.steps[0]["change"]["stated"], True)))
+    assert report["length"] == 35 and report["adhesives"][0]["at_load"]["average"]["shear"] == pytest.approx(132 / 35)
+    wrong = checked(indirect(said("steps.1.length", "=140 mm + 140 mm - 250 mm"), STRESSED), INDIRECT_ASK, {})
+    assert any("250 mm in it is not a value the sentence writes" in reason for reason in wrong.reasons)
+
+
+def test_a_question_for_a_value_is_sent_back_once_and_the_server_asks_only_for_what_is_missing():
+    asked = "What is the overlap length, and what load is applied?"
+    model = ClaudeAssistant("claude-opus-5-5", client=Scripted(plan(question=asked), indirect(OVERLAP, STRESSED)))
+    assert jp.make_joint_plan(model, INDIRECT_ASK, {}, []).state == "proposed"
+    left = INDIRECT_ASK.replace(" and make a specimen 245 mm long when bonded", " and are bonded")
+    model = ClaudeAssistant("claude-opus-5-5", client=Scripted(plan(question=asked), indirect(STRESSED)))
+    made = jp.make_joint_plan(model, left, {}, [])
+    assert made.state == "question" and "length" in made.question and "load" not in made.question.replace("load-in", "").replace("load-out", "")
+
+
+def test_a_bond_said_to_be_long_needs_no_length():
+    long = INDIRECT_ASK.replace("are 140 mm long and make a specimen 245 mm long when bonded in a single lap", "are bonded over a very long overlap")
+    out = checked(indirect(said("steps.1.length", "long"), STRESSED), long, {})
+    assert out.reasons == [] and "long, worked at" in out.steps[0]["line"]
+    assert any("only where the sentence says that the bond is long" in reason for reason in checked(indirect(said("steps.1.length", "long"), STRESSED), INDIRECT_ASK, {}).reasons)
+
+
+def test_how_an_answer_is_set_out_is_no_result_left_out():
+    ask = INDIRECT_ASK + " Put both in a small table with units, to three significant figures."
+    assert checked(indirect(OVERLAP, STRESSED), ask, {}).reasons == []
+    assert checked(indirect(OVERLAP, STRESSED), INDIRECT_ASK + " Report the elastic limit load too.", {}).reasons != []

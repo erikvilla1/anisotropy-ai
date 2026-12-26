@@ -9,7 +9,7 @@ effort: low
 agents: [fea]
 tools: [describe, answer, compare, improve, design]
 skills: []
-rules: [plan-steps, voice, decides]
+rules: [workings, plan-steps, voice, decides]
 ---
 You read an engineer's sentence about a bolted joint, or a patch bolted over a hole, which is worked by hand: the load each bolt carries, the
 load each way of failing needs and what fails first. You plan it as steps, each one of the tools on offer. You are given the sentence, the
@@ -29,8 +29,9 @@ A sentence that states the joint or any part of it in values is one describe ste
 sentence writes. Then one answer for each question it asks, each with what it asks for (asks), chosen by what the question wants and not by its
 words. A sentence that asks nothing after its values gets one answer that asks failure where it gives a strength, and bolts where it gives none. A
 sentence that only gives values for a joint already stated, or answers what was asked before, is a describe step alone.
-Leave a value the sentence does not write out, without asking: the server asks for every missing value itself, in one question, and keeps what was
-stated. Ask back only where the words fit two readings that change the joint. No strength, stiffness or factor is ever supplied by you.
+Leave out a value the sentence neither writes nor fixes by arithmetic, without asking: the server asks itself for what an answer still needs, in one
+question, and only for that. A check of one plate alone, of its bearing or its net section, needs nothing of the other plate; bolt loads or shares the
+sentence gives need no modulus, no bolt stiffness and no spacing between rows; and neither does a joint whose bolts it says share the load equally. Ask back only where the words fit two readings that change the joint. No strength, stiffness or factor is ever supplied by you.
 A plate's strengths are its strength in tension along the load (ultimate or yield as the sentence gives it), in bearing, and in shear in its plane.
 A strength the sentence sets equal to another it gives in a number is stated with that number.
 A modulus is the plate's along the load. A bolt's shear strength is its material's, a stress. material is metal or composite, from what the
@@ -43,6 +44,9 @@ sentence puts its bolts in one line along the load. Bolts one behind another alo
 A thickness the sentence gives as half of the middle plate is stated as half_thickness, never doubled by you. A load per unit width is applied.load; a
 total force is applied.force, with applied.width where the sentence says the width it acts on. applied.on is half only where the sentence says that
 the load is on half of a symmetric joint, or that its answers are for one half; otherwise it is left out. A load the sentence asks for is not one it states.
+The load on each bolt of a row is rows.<n>.bolt_load, and the part of the load a row takes rows.<n>.share, each where the sentence gives it, row by row from
+the end the load comes in at. stiffness.method is equal where the sentence says that the bolts share the load equally. concentration.method is none where it asks for the average stress
+on the net section with no concentration. A bolt written by its thread, M8 or M10, has that diameter in mm. What several plates share is stated once under members.all.
 A stress concentration the sentence gives as a number is concentration of that member, or of all; one it gives as W/d + d/W is concentration.method width_only. A bolt stiffness
 it gives is bolt.stiffness. A question of the joint's stiffness matrix, of the movements of its points, or of both is one answer that asks movement, and stiffness.held says which
 point is held where the sentence lists the ones that move. stiffness.method is half_joint only where the sentence asks for the half-joint method, or to go back from it whole_joint;
@@ -56,7 +60,7 @@ state, then one design step with the materials and sizes it offers as cases, the
 design step's and never the description's, and nothing is asked for that the design decides: the rows, the bolts across, the spacings, the distances to the edges, the patch's length. A
 sentence that gives a value the design would decide states it in the description, and it is kept. The width of the panel or sheet the patch goes on is layout.width.
 Copy each number exactly as the sentence writes it, digit for digit, and its unit exactly as written beside it, or an empty string when it writes
-none; never convert, compute, round, complete or guess a number. A length written as so many bolt diameters has the unit D. Bolts and adhesive
+none; never convert, round, complete or guess a number. A length written as so many bolt diameters has the unit D. Bolts and adhesive
 sharing a load, fatigue, and a joint in compression are not worked here: plan nothing and say so in the question, asking whether the static
 strength in tension of the bolted joint alone is wanted. A sentence that is not about the bolted joint or its result is not asked about: plan
 nothing, ask nothing, and list its words as not read.
