@@ -846,6 +846,7 @@
     "the pull across the bond, whose average is given",
     "plies that part from each other",
     "each ply's own stress from the cure",
+    "the plies' own shear through the thickness, which can move the bond's load a few percent either way",
     "cover plies",
     "moisture and heat in service, beyond the values stated",
     "fatigue",

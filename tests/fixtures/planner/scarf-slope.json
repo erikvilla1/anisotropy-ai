@@ -389,7 +389,7 @@
    "bond": {
     "elastic_limit": 960.5282260109486,
     "failure": 1767.9999999979025,
-    "x": 47.937500000000014,
+    "x": 4.062499999999998,
     "yielded_by_cure": false,
     "followed_to": 1767.9999999979025
    },
@@ -844,7 +844,7 @@
      1767.6191691666888
     ],
     "peak": {
-     "x": 47.937500000000014,
+     "x": 4.062499999999998,
      "shear_strain": 0.34857142857163076,
      "shear_stress": 34.0
     }
@@ -858,6 +858,7 @@
     "the pull across the bond, whose average is given",
     "plies that part from each other",
     "each ply's own stress from the cure",
+    "the plies' own shear through the thickness, which can move the bond's load a few percent either way",
     "cover plies",
     "moisture and heat in service, beyond the values stated",
     "fatigue",

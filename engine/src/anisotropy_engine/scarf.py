@@ -57,7 +57,7 @@ from .lamina import Strengths as PlyStrengths
 from .laminate import Ply, abd_matrices
 from .library import library_material
 from .repair.step_lap import Adhesive
-from .repair.taper_lap import State, Stretch, TaperLap
+from .repair.taper_lap import State, Stretch, TaperLap, first_largest
 from .rotation import stress_transformation, transformed_reduced_stiffness
 from .thermal import thermal_resultants
 from .units import UNIT_SYSTEMS
@@ -509,7 +509,11 @@ class Scarf:
         for k in range(count):  # the plies a stretch holds are those at its middle, the floor's those at the slope's end
             one, two = min(k, last), min(k + 1, last)
             ends = [self._ply_strains(side, (self._cuts[one] + self._cuts[two]) / 2, self._stations[j][1], fibres) for j in sorted({one, two})]
-            out.append({sign: min((end[sign] for end in ends), key=lambda found: found[0]) for sign in (1.0, -1.0)})
+            out.append({})
+            for sign in (1.0, -1.0):
+                found = [end[sign] for end in ends]
+                least = min(one[0] for one in found)
+                out[-1][sign] = (least, *found[first_largest(-np.array([one[0] for one in found]))][1:])
         return out
 
     @cached_property
@@ -529,10 +533,10 @@ class Scarf:
         strain = state.outer_edge if check[0] == "patch" else state.inner_edge
         takes = lambda sign: np.array([limits[k][sign][0] if limits[k][sign] else math.inf for k in range(len(limits))])[lap.owner][:, None]  # noqa: E731
         ratios = np.where(strain >= 0, strain / takes(1.0), -strain / takes(-1.0))
-        element, end = np.unravel_index(int(np.argmax(ratios)), ratios.shape)
+        element, end = np.unravel_index(first_largest(ratios), ratios.shape)
         found = limits[lap.owner[element]][1.0 if strain[element, end] >= 0 else -1.0]
         _, ply, angle, mode = found or (None, None, None, None)
-        return float(ratios[element, end]), {"x": float(state.edges[element, end]), "ply": ply, "angle": angle, "mode": mode}
+        return float(ratios.max()), {"x": float(state.edges[element, end]), "ply": ply, "angle": angle, "mode": mode}
 
     # ---------------------------------------------------------------------------------------- the loads
 
@@ -645,7 +649,8 @@ def _not_checked(scarf: Scarf) -> list[str]:
     if scarf.change_k is None and not scarf.shrinks_alike:
         out.append("stress in the bond from curing: no temperature is stated, and the patch is not the plies removed")
     if any(own.plied for own in scarf.sides.values()):
-        out += ["plies that part from each other", "each ply's own stress from the cure"]
+        out += ["plies that part from each other", "each ply's own stress from the cure",
+                "the plies' own shear through the thickness, which can move the bond's load a few percent either way"]
     if not scarf.full:
         out.append("the bending of a repair on one side")
     if scarf.worked_m and scarf.strong and scarf.lap(scarf.worked_m).yielded_unloaded:
@@ -726,12 +731,13 @@ def scarf_report(scarf: Scarf) -> dict:
             out["adherends"][side] = {key: None if one is None else {"load": size(one[0]) / force} | place(one[1]) for key, one in reached.items()} | {"plied": own.plied}
             if reached["first"] is not None:
                 order.append((size(reached["first"][0]), side, reached["first"][1]))
-        least = min(order, key=lambda one: one[0])
-        out["strength"] = {"load": least[0] / force, "stress": least[0] / scarf.laminate.thickness_m / stress, "first": least[1], **place(least[2]),
-                           "also": [side for size, side, _ in order if side != least[1] and size <= least[0] * (1 + 1e-3)],
-                           "of_undamaged": None if whole is None else least[0] / whole, "reserve": None if load is None else least[0] / load,
+        least = min(one[0] for one in order)
+        _, first, where = order[first_largest(-np.array([one[0] for one in order]))]
+        out["strength"] = {"load": least / force, "stress": least / scarf.laminate.thickness_m / stress, "first": first, **place(where),
+                           "also": [side for size, side, _ in order if side != first and size <= least * (1 + 1e-3)],
+                           "of_undamaged": None if whole is None else least / whole, "reserve": None if load is None else least / load,
                            # a strength below the load says no; one above it says yes only where every side's strength was checked
-                           "holds": None if load is None else False if least[0] < load * (1 - 1e-6) else True if not unheld else None}
+                           "holds": None if load is None else False if least < load * (1 - 1e-6) else True if not unheld else None}
         state = last if load is None or load > size(last) else lap.at_load(scarf.load)
     else:
         state = lap.elastic(scarf.load)
