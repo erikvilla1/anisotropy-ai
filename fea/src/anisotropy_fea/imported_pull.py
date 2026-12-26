@@ -41,7 +41,7 @@ from .facet_shell import FacetShell, Laminate, solve_facet
 from .facet_softening import Energies, soften_to_failure
 from .mesh import KernelError, Mesh, mesh_from_deck
 from .model import Deck, ShellSection, all_boundaries, coupled_nodes, expanded_layers, reference_node, resolve_nodes
-from .part_damage import crack_band_answer, pulled_check, pulled_words, pulls_of
+from .part_damage import NOT_ENDED, crack_band_answer, pulled_check, pulled_words, pulls_of
 from .part_pressed import pressed
 from .shell import needs_shell
 
@@ -228,7 +228,7 @@ def follow(deck: Deck) -> dict[str, Any]:
     said = crack_band_answer(found, model, _Stated(regions=tuple(regions)), shell, used, pulls_of(found, moved, owned), from_bottom=True)
     own = bool(said["ultimate_settled"])  # what one mesh can say of itself; the file's mesh alone settles nothing
     check = pulled_check(said)
-    if check["factor"] is not None and said["stopped"] != "solves":
+    if check["factor"] is not None and said["stopped"] not in NOT_ENDED:
         check["says"] += ("; the largest force is not settled: it" if own else "; and it") + \
             " is read on the file's own mesh alone, and not checked on finer ones"
         check["settled"] = False
