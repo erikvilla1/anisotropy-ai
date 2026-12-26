@@ -615,7 +615,8 @@
        "is": "new",
        "said": false,
        "other": 8.3,
-       "other_load": 820.0
+       "other_load": 820.0,
+       "worst": true
       },
       "not_checked": [
        "shear-out behind the holes of the carbon/epoxy bar and the steel cover plates"

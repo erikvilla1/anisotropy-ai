@@ -408,16 +408,58 @@ def test_a_total_force_stays_the_same_when_the_width_the_spacing_or_the_bolts_ch
 
 def test_a_force_on_each_strip_of_width_is_a_load_per_unit_width_whatever_the_joints_width():
     """The solver review's case: 30 kN on every 100 mm, then a joint 400 mm wide, is 120 kN in all."""
-    entries = [stated("applied.force", 30, "kN"), stated("applied.width", 100, "mm")]
+    entries = [stated("applied.force", 30, "kN"), stated("applied.width", 100, "mm"), stated("applied.width_is", "strip")]
     strip = describe_bolted(one_row(), entries)
     assert strip["applied"] == {"load": pytest.approx(300)} and "width" not in strip["layout"]
     assert bolted_words(strip, entries) == ["the load: 30 kN on each 100 mm of width (300 N/mm on the whole joint)"]
     joint = describe_bolted(strip, [stated("layout.width", 400, "mm")])
     assert answer(joint)["at"]["load"] == pytest.approx(300) and answer(joint)["failure"]["margin"] == pytest.approx(answer(strip)["failure"]["margin"])
-    counted = describe_bolted(one_row(rows=[{"bolts": 4}], layout={"pitch": 25.0, "edge_distance": 24.0}), [stated("applied.force", 5, "kN"), stated("applied.width", 50, "mm")])
+    counted = describe_bolted(one_row(rows=[{"bolts": 4}], layout={"pitch": 25.0, "edge_distance": 24.0}), [stated("applied.force", 5, "kN"), stated("applied.width", 50, "mm"), stated("applied.width_is", "strip")])
     assert answer(counted)["at"]["load"] == pytest.approx(100)
     apart = describe_bolted(one_row(layout={"pitch": 40.0, "width": 150.0, "edge_distance": 24.0}), [stated("applied.force", 60, "kN"), stated("applied.width", 300, "mm")])
     assert apart["applied"] == {"load": pytest.approx(200)}
+
+
+def test_a_force_on_a_width_nobody_says_the_joints_is_asked_about_once_the_width_is_another():
+    """The second look's case: "30 kN on a strip 100 mm wide", then a joint 400 mm wide. The two readings are one at 100 mm and a factor of 4 apart at 400."""
+    entries = [stated("applied.force", 30, "kN"), stated("applied.width", 100, "mm")]
+    table = describe_bolted(one_row(), entries)
+    assert table["applied"] == {"force": 30000.0, "strip": 100.0} and bolted_words(table, entries) == ["the load: 30 kN on 100 mm of width"]
+    report = answer(table)
+    assert report["at"]["load"] == pytest.approx(300) and "force" not in report["at"] and "stated" not in report["at"] and bolted_missing(table) == []
+    asked = "whether the 30 kN is on the whole joint or on each 100 mm of its width"
+    for changes in ([stated("layout.width", 400, "mm")], [stated("rows.all.bolts", 2)]):  # 2 bolts 40 mm apart are 80 mm of width
+        wider = describe_bolted(table, changes)
+        assert asked in bolted_missing(wider)
+        with pytest.raises(MissingValues) as needed:
+            Bolted(wider)
+        assert needed.value.missing == [asked]
+    wider = describe_bolted(table, [stated("layout.width", 400, "mm")])
+    strip, joint = (describe_bolted(table, [stated("layout.width", 400, "mm"), stated("applied.width_is", which)]) for which in ("strip", "joint"))
+    assert strip["applied"] == {"load": pytest.approx(300)} and joint["applied"] == {"force": 30000.0}
+    assert answer(strip)["at"]["load"] == pytest.approx(300) and answer(joint)["at"]["load"] == pytest.approx(75)
+    assert describe_bolted(wider, [stated("applied.width", 100, "mm")])["applied"] == {"load": pytest.approx(300)}  # "on every 100 mm" answers it too
+    assert bolted_missing(describe_bolted(table, [stated("layout.width", 100, "mm")])) == []  # the same width: still one load
+    assert describe_bolted(table, [stated("applied.width_is", "joint")])["layout"]["width"] == 100
+    with pytest.raises(MissingValues):
+        compare_bolted(table, "layout.width", [100, 200], "mm")
+    inches = describe_bolted(table, [stated("units", "US")])
+    assert inches["applied"]["strip"] == pytest.approx(100 / 25.4) and answer(inches)["failure"]["margin"] == pytest.approx(report["failure"]["margin"])
+
+
+def test_bolts_counted_in_a_width_with_no_spacing_are_in_the_width_the_force_is_on():
+    table = describe_bolted(one_row(rows=[{"bolts": 4}], layout={"edge_distance": 24.0}), [stated("applied.force", 30, "kN"), stated("applied.width", 100, "mm")])
+    assert bolted_missing(table) == [] and answer(table)["rows"][0]["bolt_load"] == pytest.approx(7500)
+    fewer = describe_bolted(table, [stated("rows.all.bolts", 2)])  # still 30 kN on that width
+    assert answer(fewer)["rows"][0]["bolt_load"] == pytest.approx(15000)
+
+
+def test_half_of_a_joint_under_a_force_of_two_readings_is_asked_about_by_the_force_as_it_was_said():
+    table = describe_bolted(one_row(shear="double"), [stated("applied.force", 30, "kN"), stated("applied.width", 100, "mm"), stated("applied.on", "half")])
+    assert table["applied"] == {"force": 60000.0, "on": "half", "strip": 100.0}
+    wider = describe_bolted(table, [stated("layout.width", 400, "mm")])
+    assert bolted_missing(wider)[-1].startswith("whether the 30 kN is on the whole joint")
+    assert describe_bolted(wider, [stated("applied.width_is", "strip")])["applied"] == {"load": pytest.approx(600), "on": "half"}
 
 
 def test_joints_under_one_total_force_are_set_beside_each_other_by_the_force_they_fail_at():
@@ -823,3 +865,67 @@ def test_a_metals_strength_in_the_wrong_unit_that_only_a_fibre_has_is_asked_for_
 def test_the_strongest_materials_there_are_pass():
     table = describe_bolted(one_row(), [stated("members.inner.tension_strength", 5.8, "GPa"), stated("members.inner.modulus", 590, "GPa"), stated("members.outer.modulus", 1.1, "GPa")])
     assert table["members"]["inner"]["tension_strength"] == pytest.approx(5800)
+
+
+# ------------------------------------------------------------------------------------------- two holes with one load (amendment 6, the second look)
+
+def _smaller_bolt(diameter: float, hole: float, pitch: float, end: float, new: float, load: float | None, shear: float | None = None, **more) -> dict:
+    """One row in single shear at average stress, plates 4 mm thick, whose bolts of 300 MPa decide; then a smaller bolt, with nothing said of the holes."""
+    plate = {"thickness": 4.0, "tension_strength": 440.0, "bearing_strength": 800.0, "material": "metal"} | ({} if shear is None else {"shear_strength": shear})
+    table = {"units": "mm-MPa", "shear": "single", "members": {"inner": dict(plate), "outer": dict(plate)}, "bolt": {"diameter": diameter, "hole_diameter": hole, "shear_strength": 300.0},
+             "layout": {"pitch": pitch, "edge_distance": end}, "rows": [{}], "concentration": {"method": "none"}} | ({} if load is None else {"applied": {"load": load}}) | more
+    return describe_bolted(table, [stated("bolt.diameter", new, "mm")])
+
+
+def test_where_two_holes_carry_one_load_the_stresses_are_the_worse_ones():
+    """10 mm bolts in 10.5 mm holes, then 6 mm bolts: 200 x 20 / (4 x (20 - 10.5)) = 105.3 MPa between the holes there are, 74.1 between new ones."""
+    report = answer(_smaller_bolt(10, 10.5, 20, 30, 6, 200, 260))
+    assert report["failure"]["mode"] == "bolt_shear" and report["holes"]["worst"] and not report["holes"]["said"]
+    assert report["holes"]["other_load"] == pytest.approx(report["failure"]["load"])
+    for side in ("inner", "outer"):
+        assert report["rows"][0][side]["average"] == pytest.approx(200 * 20 / (4 * 9.5))
+        assert report["rows"][0][side]["bearing"] == pytest.approx(200 * 20 / (4 * 6))  # on the bolt, whichever hole it is in
+    kept, new = (answer(describe_bolted(_smaller_bolt(10, 10.5, 20, 30, 6, 200, 260), [stated("bolt.holes", which)])) for which in ("kept", "new"))
+    lower = {(check["mode"], check["member"]): check["load"] for check in kept["checks"]}
+    for check in new["checks"]:
+        lower[check["mode"], check["member"]] = min(check["load"], lower[check["mode"], check["member"]])
+    assert {(check["mode"], check["member"]): check["load"] for check in report["checks"]} == pytest.approx(lower)
+    assert "worst" not in kept["holes"] and "worst" not in new["holes"]
+
+
+def test_the_shear_strength_an_answer_names_does_for_both_holes():
+    """20 mm bolts in 20 mm holes, 13 mm from the end, then 8 mm bolts at 100 N/mm: the holes there are need 100 x 60 / (2 x 4 x (13 - 10)) = 250 MPa, new
+    ones 83.3. With 110 MPa stated the joint does not carry that load."""
+    table = _smaller_bolt(20, 20, 60, 13, 8, 100)
+    report = answer(table)
+    assert report["at_most"] and report["holes"]["worst"]
+    assert [entry["needed"] for entry in report["unchecked"] if entry["mode"] == "shear_out"] == pytest.approx([250, 250])
+    stated_too = answer(describe_bolted(table, [stated("members.all.shear_strength", 249, "MPa")]))
+    assert stated_too["failure"]["mode"] == "shear_out" and stated_too["failure"]["margin"] < 0 and stated_too["holes"]["is"] == "kept"
+    assert answer(describe_bolted(table, [stated("members.all.shear_strength", 251, "MPa")]))["failure"]["margin"] > 0
+
+
+@pytest.mark.parametrize("load", [None, 100.0])
+def test_a_strength_named_for_the_weaker_hole_is_the_one_for_the_other_where_that_is_higher(load):
+    """12 mm bolts in 12.5 mm holes, then 6 mm bolts of 1,500 MPa: the new hole decides by its higher stress concentration, and shear-out comes below that load
+    first in the holes there are."""
+    table = _smaller_bolt(12, 12.5, 60, 19, 6, load, concentration={"method": "end_distance"})
+    table["bolt"]["shear_strength"] = 1500.0
+    for plate in table["members"].values():
+        plate["bearing_strength"] = 1500.0
+    report = answer(table)
+    assert report["failure"]["mode"] == "net_section" and report["holes"]["is"] == "new" and "worst" not in report["holes"]
+    below = next(entry["below"] for entry in report["unchecked"] if entry["mode"] == "shear_out")
+    assert below == pytest.approx(report["failure"]["load"] * 60 / (2 * 4 * (19 - 6.25)))
+    under, over = (answer(describe_bolted(table, [stated("members.all.shear_strength", below * by, "MPa")])) for by in (0.99, 1.01))
+    assert under["failure"]["mode"] == "shear_out" and over["failure"]["load"] == pytest.approx(report["failure"]["load"])
+
+
+def test_with_no_strength_each_stress_is_the_higher_of_the_two_holes():
+    table = _smaller_bolt(10, 10.5, 20, 30, 6, 200, concentration={"method": "end_distance"})
+    table["bolt"].pop("shear_strength")
+    for plate in table["members"].values():
+        plate.pop("tension_strength"), plate.pop("bearing_strength")
+    row = answer(table)["rows"][0]["inner"]
+    both = [answer(describe_bolted(table, [stated("bolt.holes", which)]))["rows"][0]["inner"] for which in ("kept", "new")]
+    assert row["average"] == pytest.approx(max(one["average"] for one in both)) and row["peak"] == pytest.approx(max(one["peak"] for one in both))

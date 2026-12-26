@@ -64,6 +64,7 @@ PATH_WORDS: dict[str, str] = {
     "rows.<n>.spacing": "from a row to the next, along the load", "rows.<n>.bolts": "how many bolts side by side in a row",
     "rows.<n>.share": "the share of the load a row takes, where the sentence gives it", "rows.<n>.bolt_load": "the load on each bolt of a row, a force, where the sentence gives it",
     "applied.load": "the load per unit width, in tension; 0 to take the load off", "applied.force": "a total force", "applied.width": "the width of a strip, where that force is given for each so much of width; the width of the whole joint a force is on is layout.width",
+    "applied.width_is": "what the width a force is given with is: joint where the sentence says it is the whole joint's, strip where the force is said of each so much of the width; left out where the sentence leaves it open. Stated by itself where the sentence answers that question",
     "applied.on": "half where the load is stated, or the answers are wanted, on one half of a symmetric joint in double shear, whole otherwise",
     "stiffness.method": f"{EQUAL} where the sentence says the bolts share the load equally; {METHODS[0]} or {METHODS[1]} only where it asks for one",
     "stiffness.held": "the point the stiffness matrix leaves out as held: first_inner where the movements the sentence lists leave out the inner plate's first row, last_outer where they leave out the outer plate's last", "stiffness.constants": f"the kind of plates Huth's constants are for: {', '.join(HUTH)}",
@@ -82,6 +83,7 @@ def _held(table: dict[str, Any]) -> dict[str, Any]:
 
     def written(path: str, value: Any) -> Any:
         kind = bolted_kind(path) if bolted_path(path) else None
+        kind = "length" if path == "applied.strip" else kind
         if kind == "force" and isinstance(value, (int, float)):
             return f"{value:.12g} {FORCES[system['N'][1]][1]}"
         return f"{value:g} {system[kind][1]}" if isinstance(kind, str) and kind in system and isinstance(value, (int, float)) else value
@@ -315,17 +317,56 @@ def _holes_too(entries: list[dict[str, Any]], sentence: str, table: dict[str, An
     return [*rest, {"path": "bolt.holes", "value": "open", "unit": None}] if sized or said is not None or "bolt.diameter" in at else rest
 
 
-def _joint_width(entries: list[dict[str, Any]], sentence: str, table: dict[str, Any]) -> list[dict[str, Any]]:
-    """The entries with a force's width as the joint's own, where nothing else gives one and the sentence does not say it of each strip: "30 kN on a plate
-    100 mm wide" is all of it, whatever the width becomes, and "30 kN on every 100 mm of width" is a load per unit width."""
+_WIDE_PARTS = r"(?:joint|lap|plate|sheet|strap|skin|panel|splice|laminate|bar|patch|doubler|web|flange)s?"
+_ANSWERED = (("strip", re.compile(r"\b(?:each|every|per|strips?)\b", re.I)), ("joint", re.compile(r"\b(?:whole|entire|total|altogether|all\s+of\s+it|in\s+all)\b", re.I)))
+
+
+def _width_is(entries: list[dict[str, Any]], sentence: str, table: dict[str, Any]) -> list[dict[str, Any]]:
+    """The entries with what a force's width is said, code deciding only where the sentence is plain: "30 kN on every 100 mm of width" is a load per unit
+    width, "30 kN on a plate 100 mm wide" is all of it, whatever the width becomes. Any other wording is what the model says it is, or else unclear, and is
+    then asked about once the joint has another width (`_force_unclear`): the two readings are one until then."""
     at = {entry["path"]: entry for entry in entries}
-    on, layout = at.get("applied.width"), table.get("layout") or {}
-    counted = ("layout.pitch" in at or "pitch" in layout) and (any(path.endswith(".bolts") for path in at) or any("bolts" in row for row in table.get("rows") or []))
-    if on is None or "applied.force" not in at or "layout.width" in at or "width" in layout or counted:
-        return entries
-    number = rf"(?<![\d.]){re.escape(f'{on["value"]:g}')}(?:\.0+)?(?![\d.]*\d)\s*-?\s*(?:mm|cm|m|in(?:ch(?:es)?)?\.?|ft|\")?"
-    strip = re.search(rf"\b(?:every|each|per|any)\s+{number}|{number}\s*-?\s*(?:wide\s+)?(?:strip|length|run|slice|(?:of|along)\s+(?:the\s+|its\s+)?(?:\w+\s+)?(?:width|edge|seam|joint|splice|length)\b)", sentence, re.I)
-    return entries if strip else [entry if entry is not on else {**on, "path": "layout.width"} for entry in entries]
+    rest = [entry for entry in entries if entry["path"] != "applied.width_is"]
+    told = (at.get("applied.width_is") or {}).get("value")
+    as_said = lambda value: {"path": "applied.width_is", "value": value, "unit": None}  # noqa: E731
+    if "applied.load" in at:
+        return rest
+    if "applied.force" not in at:
+        if "strip" not in (table.get("applied") or {}):
+            return rest
+        after = re.split(r"(?<=[.?!])\s+", sentence.strip())[1:]  # what was asked is answered after the sentence it was asked of
+        words = {name for name, pattern in _ANSWERED if after and pattern.search(after[-1])}
+        told = told if told in ("joint", "strip") else words.pop() if len(words) == 1 else None
+        return [*rest, as_said(told)] if told else rest
+    on, own, held = at.get("applied.width"), at.get("layout.width"), (table.get("layout") or {}).get("width")
+    width = on or own
+    if width is None:
+        return rest
+    number = rf"(?<![\d.])(?>{re.escape(f'{width["value"]:g}')}(?:\.0+)?(?![\d.]*\d)(?:\s*-?\s*(?:mm|cm|m|in(?:ch(?:es)?)?\.?|ft|\")(?![A-Za-z]))?)"
+    a_part = r"(?!\s*-?\s*wide\b)"  # "each 140 mm wide" is how wide the plates are
+    strip = re.search(rf"\b(?:every|each|per|any)\s+{number}{a_part}|{number}\s*-?\s*(?:wide\s+)?(?:strip|run|slice|bay)\b|{number}\s*(?:of|along)\s+(?:the\s+|its\s+)?(?:\w+\s+)?(?:width|edge|seam|length)\b", sentence, re.I)
+    clause = next((part for part in re.split(r"[;?!]|,(?!\d)|\.(?!\d)", sentence) if re.search(number, part)), "")
+    doubt = re.search(rf"\b(?:strips?|bays?|unit|representative|typical|segments?|slices?|modules?|(?:(?:on|in|to|by|for|over|across|through)\s+(?:each|every)|per|any)(?!\s+(?:row|line|column|hole|end|side)s?))\b|\b(?:each|every)\s+{number}\s*-?\s*wide\s+{_WIDE_PARTS}\b|/\s*{number}|{number}\s*(?:of|along)\b", clause, re.I)
+    whole = re.search(rf"{number}\s*-?\s*wide\s+(?:\w+\s+){{0,2}}?{_WIDE_PARTS}\b|\b{_WIDE_PARTS}\s+(?:\w+\s+){{0,3}}?{number}\s*-?\s*wide\b|\b(?:its|whole|full|total|{_WIDE_PARTS}(?:'s)?)\s+(?:whole\s+|full\s+)?width\s*(?:of|is|=|:)?\s*{number}", sentence, re.I)
+    known = held if own is None or own is width else own["value"]  # another width the joint has: the force's is then a strip's
+    if strip:
+        said = "strip"
+    elif on is not None and own is not None and (own["value"], own["unit"]) != (on["value"], on["unit"]):
+        said = "joint" if told == "joint" else "strip"
+    elif told in ("joint", "strip") and not (told == "joint" and doubt):
+        said = told
+    elif own is not None or whole or on is None:
+        said = "unclear" if doubt else "joint"
+    else:
+        said = "unclear"
+    if said == "joint":  # the width is then the joint's own, where it has no other
+        rest = [entry for entry in rest if entry is not on]
+        return rest if own is not None else [*rest, {**on, "path": "layout.width"}]
+    if said == "unclear" and on is not None and known is not None and own is None:
+        return rest  # beside the width the joint has: the engine takes one that differs as a strip's, and one that does not as the joint's
+    if on is None or own is not None and own["value"] == on["value"] and own["unit"] == on["unit"]:
+        rest = [entry for entry in rest if entry not in (on, own)] + [{**width, "path": "applied.width"}]
+    return [*rest, as_said(said)]
 
 
 def _with_units(entries: list[dict[str, Any]], table: dict[str, Any], whole: bool) -> list[dict[str, Any]]:
@@ -471,7 +512,7 @@ def check_bolted_plan(raw: dict[str, Any], sentence: str, table: dict[str, Any])
         if not entries:
             refuse("a description states at least one value")
             continue
-        entries = _joint_width(entries, sentence, {} if whole else table)
+        entries = _width_is(entries, sentence, {} if whole else table)
         entries = _with_units(_constants_said(entries, sentence, {} if whole else table), table, whole)
         bare = _bare(entries) if whole else []
         if bare and not any(entry["path"] == "units" for entry in entries):
@@ -602,6 +643,8 @@ def worked(table: dict[str, Any], steps: list[dict[str, Any]]) -> dict[str, Any]
                 if any(value["unit"] != unit for value in change["values"]):
                     raise ValueError("The values compared are in different units; give them in one")
                 compared[step["n"]] = compare_bolted(table, change["path"], [value["value"] for value in change["values"]], unit, change.get("beside"))
+            except MissingValues as exc:
+                return {"table": table, "report": None, "missing": exc.missing, "question": asks_for(exc.missing), "compared": {}}
             except ValueError as exc:
                 compared[step["n"]] = {"path": change["path"], "refused": str(exc)}
     return {"table": table, "report": bolted_report(Bolted(table)), "missing": [], "question": None, "compared": compared}
