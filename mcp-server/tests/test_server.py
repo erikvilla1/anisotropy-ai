@@ -287,6 +287,9 @@ def test_the_one_search_finds_pages_materials_and_worked_examples_each_with_its_
     assert any(r["kind"] == "example" and r["id"].startswith("examples:") for r in example["results"])
     for found in (page, material, example):
         assert "never valued" in found["how_to_answer"] and "never the project's" in found["how_to_answer"]
+    repair = call(("search_references", {"question": "how was a carbon skin with its hat stiffener cut through repaired and tested"}))[0]
+    told = next(r for r in repair["results"] if r["id"] == "worked-repairs:hat-stiffened-panel-splice")  # after the pages (ADR-0242)
+    assert told["kind"] == "worked repair example" and "printed page" in told["text"] and "its numbers are at that source" in repair["how_to_answer"]
     assert nothing["results"] == [] and "do not hold it" in nothing["how_to_answer"]
     assert "40. For why, how, what a thing is" in INSTRUCTIONS and "its own search comes first (rules 14, 20, 35)" in INSTRUCTIONS
 

@@ -1,0 +1,120 @@
+{
+ "schema": "anisotropy.worked-repair.v1",
+ "id": "scarf-cover-plies-and-field-stiffener",
+ "name": "Bonded scarf over a hole with cover plies, and a field repair of a skin and its J-stiffener",
+ "kind": "procedure",
+ "means": "Two of a handbook's examples. In the first, a hole through a laminate is repaired by a single scarf, with extra plies over both faces. In the second, a hole through a skin and the J-stiffener under it is repaired in the field with wet lay-up patches and a foam former.",
+ "method": [
+  "Remove sound material to the taper the repair manual gives.",
+  "Wipe with solvent, abrade and wipe again with a clean cloth. A light grit blast is more even than sanding by hand.",
+  "Apply the adhesive and lay plies that match each removed ply in direction and thickness.",
+  "Add extra plies on both faces, the same on each so the repair stays symmetric. They make up for plies cured under vacuum only, which are weaker, and protect the repair. Serrate the ends of the zero and forty-five degree plies.",
+  "Bag with release film, bleeder, separator, caul plate and breather, and place thermocouples.",
+  "Let the hottest thermocouple limit the temperature and the coldest one set the time.",
+  "For the stiffener, shape foam to its form as the mould, laminate over it wet, and close the skin with a round patch outside."
+ ],
+ "came_out": "The handbook says that the stiffener's repair was tested and came back to its first strength and stiffness, and prints no number.",
+ "lesson": "The extra plies are part of the repair: they carry load that the vacuum-cured plies under them cannot.",
+ "words": [
+  "cover plies",
+  "extra plies",
+  "single scarf",
+  "grit blast",
+  "caul plate",
+  "bagging sequence",
+  "J-stiffener",
+  "foam former",
+  "field repair",
+  "symmetric patch"
+ ],
+ "source": {
+  "key": "mil-hdbk-17-3f",
+  "report": "MIL-HDBK-17-3F, Volume 3 of 5",
+  "title": "Composite Materials Handbook, Volume 3: Polymer Matrix Composites, Materials Usage, Design, and Analysis",
+  "authors": "U.S. Department of Defense",
+  "year": 2002,
+  "where": "Section 8.3.4.4.5 'Bonded repair examples', Figures 8.3.4.4.5(a) and (b); general steps in sections 8.3.4.4.1 and 8.3.4.4.4",
+  "pages": [
+   "8-39",
+   "8-43",
+   "8-44",
+   "8-45",
+   "8-46",
+   "8-47",
+   "8-48"
+  ],
+  "url": null,
+  "rights": "Approved for public release, distribution unlimited",
+  "label": "cancelled in 2013"
+ },
+ "values": [
+  {
+   "what": "Laminate in the first example",
+   "value": "16-ply",
+   "unit": "",
+   "page": "8-46",
+   "is": "given"
+  },
+  {
+   "what": "Scarf slope range the handbook gives for flush repairs (thickness to length)",
+   "value": "1/10 to 1/40",
+   "unit": "",
+   "page": "8-39",
+   "is": "given"
+  },
+  {
+   "what": "Plies that are serrated",
+   "value": "0 and 45 degree plies",
+   "unit": "cut with pinking shears, 1/8 in deep serrations",
+   "page": "8-47",
+   "is": "given"
+  },
+  {
+   "what": "Dimensions on Figure 8.3.4.4.5(a)",
+   "value": "0.20 and 1.60",
+   "unit": "no unit printed",
+   "page": "8-47",
+   "is": "given"
+  },
+  {
+   "what": "Parts named on the figure",
+   "value": "(A) parent laminate, (B) replacement plies, (C) filler plies, (D) OML plies, (E) IML plies, (S) separate ply end, adhesive",
+   "unit": "",
+   "page": "8-47",
+   "is": "given"
+  },
+  {
+   "what": "Cover ply directions shown in the plan view",
+   "value": "+45, -45, 0",
+   "unit": "each ply smaller than the one over it",
+   "page": "8-47",
+   "is": "given"
+  },
+  {
+   "what": "Second example: materials named on Figure 8.3.4.4.5(b)",
+   "value": "parent Fibredux 914C/T300; repair laminate carbon fibre fabric with EA 956; Rohacell foam",
+   "unit": "",
+   "page": "8-48",
+   "is": "given"
+  },
+  {
+   "what": "Largest practical double-vacuum debulk box (general text)",
+   "value": "24",
+   "unit": "in wide by 24 in long, approximately",
+   "page": "8-46",
+   "is": "given"
+  },
+  {
+   "what": "Second example: outcome stated by the handbook",
+   "value": "verified by test to restore original strength and stiffness",
+   "unit": "no numbers printed",
+   "page": "8-47",
+   "is": "result"
+  }
+ ],
+ "slips": [],
+ "checked": {
+  "record": "WE-15",
+  "on": "2026-12-25"
+ }
+}

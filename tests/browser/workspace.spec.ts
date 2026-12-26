@@ -299,6 +299,23 @@ test("the start box opens the section a message asks for, with the message, and 
   await expect(page.getByTestId("ws-rail").getByTestId("tension-screen")).toBeVisible();
 });
 
+test("an answer that rests on a published repair names its report and page and links the report (ADR-0242)", async ({ page }) => {
+  await quietApi(page, {}, []);
+  await page.route("**/v1/workspace/questions", (route) => route.fulfill({ json: {
+    run_id: null, writer: "anthropic", model: "m", prose: ["Bolt metal splice plates over the cap.", "In a published example the joint was then pulled to failure."],
+    sources: [{ id: "worked-repairs:bolted-spar-cap-splice", document: "Worked repair examples", title: "Bolted splice of a broken spar cap",
+      cited: "NASA CR-1 (1979), printed page 14", url: "https://ntrs.nasa.gov/citations/1" }],
+    covered: true, withheld: false, reason: null, start: null } }));
+  await page.goto("/workspace");
+  await page.getByTestId("workspace-tiles").locator("[data-workspace=fea]").click();
+  const message = page.getByLabel("Message the FEA assistant", { exact: true });
+  await message.fill("How do people repair a cracked spar cap?");
+  await message.press("Enter");
+  const answer = page.getByTestId("fea-start-answer-body").last();
+  await expect(answer.getByTestId("fea-start-sources")).toHaveText("Worked repair examples, Bolted splice of a broken spar cap (NASA CR-1 (1979), printed page 14)");
+  await expect(answer.getByTestId("fea-start-sources").getByRole("link", { name: "NASA CR-1 (1979), printed page 14" })).toHaveAttribute("href", "https://ntrs.nasa.gov/citations/1");
+});
+
 test("FEA answers a question before anything is set up, and is set up as a coupon in place when asked (ADR-0124)", async ({ page }) => {
   const store: Record<string, Record<string, unknown>> = {};
   const questions: { question: string; kinds: string[] }[] = [];

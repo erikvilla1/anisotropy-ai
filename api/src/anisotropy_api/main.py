@@ -49,10 +49,10 @@ from anisotropy_engine.wing.suggestion import suggest as suggest_wing
 from anisotropy_engine.repair.design_search import search_repair
 from anisotropy_engine.shape_standing import drawn_standing, map_standing
 from anisotropy_engine.wing.shape_changes import change_wing_shape, wing_digest, wing_shape_map
-from anisotropy_engine.wing.wing_file import wing_from_dict, wing_report, wing_views
+from anisotropy_engine.wing.wing_file import core_withheld, wing_from_dict, wing_report, wing_views
 
 from .abaqus_coupon import NotABuildScript, coupon_data
-from .access import CONNECTOR_PAIR, CONNECTOR_RUNS, CONNECTOR_UPLOADS, AccessMiddleware
+from .access import CONNECTOR_PAIR, CONNECTOR_RUNS, CONNECTOR_UPLOADS, AccessMiddleware, is_batch_person
 from .access import verifier as access_verifier
 from .assistant import CHECKED_MODELS, PROPOSAL_SCHEMA, Assistant, ClaudeAssistant, LimitedAssistant, TemplateAssistant, assistant_for, model_view_of_facts
 from .laminate_checks import laminate_checks, layup_checks, rule_situations
@@ -63,7 +63,8 @@ from .general_answers import general_guard, general_schema, general_view
 from .result_answers import SECTIONS_SHOWN, answer_guard, answer_schema, answer_view
 from .result_questions import model_view, question_guard, question_schema
 from .meaning import model as meaning_model
-from .theory import find as find_theory, find_at_start, part_sections, repair_sections, shelf_sections, wing_sections
+from .missed import topic_of
+from .theory import find as find_theory, find_for_chat, find_on_shelf, find_worked_repairs, worked_repair_cited, part_sections, repair_sections, wing_sections
 from .live import LiveBusy, LiveRefused, LiveSolver, LiveTimedOut, StepRead
 from .model_costs import ModelCall
 from .processes import run_tool
@@ -71,7 +72,7 @@ from .coupon_jobs import (CHECK_TIMEOUT_S, DESK_WORKERS, EVERY_TEST, FEA, FILE_A
                           SolverBusy, UnknownCoupon, PART_DAMAGE, PART_DESIGN, PART_EARLY_KEY, PART_REPAIR, PART_SOLVE, REPAIR_PLIES, WING, is_part_damage, is_part_design, is_part_job, is_part_repair, is_part_solve, is_repair_plies, is_wing, neutral_deck, part_design_command, part_damage_command, part_job_command, part_repair_command, joint_check_command, slice_scale_command, repair_bond_command, repair_model_command, repair_plies_command, repair_shape_command, runner_command, studio_command, wing_check_command,
                           wing_shape_command)
 from .records import (ACTORS, EVERYONE, STATUSES, ConversationMoved, ConversationTaken, SolveHeld, KindChanged, ProjectTaken, QARecordError, add_version, apply_setup, check_ready, list_versions, mark_version_run, claim_pairing_code, connect, count_uploads, delete_upload, fetch_pairing_code,
-                      checks_model_spent, kept_response, fetch_qa_checks, model_calls_since, qa_counts, qa_rows, qa_verdict, PlanTaken, STALE_JOINT, STALE_PART, STALE_PLAN, STALE_REPAIR, add_plan, approve_bolted_plan, approve_joint_plan, approve_part_plan, approve_plan, approve_repair_plan, edit_plan, fetch_bolted_plan, fetch_joint_plan, fetch_part_plan, fetch_plan, fetch_repair_plan, fetch_version, owns_plan, plans_since, settle_plan_runs, update_plan, add_request, edit_request, fetch_any_plan, fetch_request, trace_calls, add_report, fetch_report, list_reports,
+                      batch_model_spent, checks_model_spent, kept_response, fetch_qa_checks, model_calls_since, qa_counts, qa_rows, qa_verdict, PlanTaken, STALE_JOINT, STALE_PART, STALE_PLAN, STALE_REPAIR, add_plan, approve_bolted_plan, approve_joint_plan, approve_part_plan, approve_plan, approve_repair_plan, edit_plan, fetch_bolted_plan, fetch_joint_plan, fetch_part_plan, fetch_plan, fetch_repair_plan, fetch_version, owns_plan, plans_since, settle_plan_runs, update_plan, add_request, edit_request, fetch_any_plan, fetch_request, trace_calls, add_report, fetch_report, list_reports,
                       fetch_project, fetch_run, fetch_upload, git_commit, insert_pairing_code, insert_upload, insert_upload_token, latest_done_job, list_projects, list_runs, list_upload_tokens, list_uploads,
                       live_upload_tokens, name_pairing_token, owns_project, project_jobs, record_model_calls, record_run, revoke_upload_token, stop_orphans, update_project, update_upload,
                       delete_conversation, fetch_conversation, list_conversations, owns_conversation, save_conversation, upsert_project, use_upload_token)
@@ -96,7 +97,7 @@ from .schemas import (
     LaminateSummaryOutput, LibraryMaterialInput, MaterialProvenance, Paired, PairingCode, PairInput, PrescribedCurvatureRequest, PrescribedCurvatureResponse, ProjectInput, ProjectOutput,
     PlaceAnswer, PlaceRequest, PlaceResponse, QACheckOutput, QARecordOutput,
     ConversationInput, ConversationKind, ConversationListed, ConversationOutput,
-    GeneralAnswerResponse, GeneralQuestionRequest, ProjectRename, ProposalRequest, ProposalResponse, ResultAnswerReceipt, ResultAnswerRequest, ResultAnswerResponse, ResultQuestionRequest, ResultQuestionResponse, TheorySection, TheorySectionsRequest, TheorySectionsResponse, TheorySource, RunOutput, RunSummary, UploadDocument, UploadOutput, UploadTokenCreated, UploadTokenInput, UploadTokenOutput,
+    GeneralAnswerResponse, GeneralQuestionRequest, LibrarySource, ProjectRename, ProposalRequest, ProposalResponse, ResultAnswerReceipt, ResultAnswerRequest, ResultAnswerResponse, ResultQuestionRequest, ResultQuestionResponse, TheorySection, TheorySectionsRequest, TheorySectionsResponse, TheorySource, RunOutput, RunSummary, UploadDocument, UploadOutput, UploadTokenCreated, UploadTokenInput, UploadTokenOutput,
     VerificationResponse, ModelVersionInput, ModelVersionOutput, ProjectChangesRequest, ProjectShapeChangesRequest, SetupChange, SetupChangesOutput, SetupChangesRequest, SetupReadRequest, ShapeChange,
     ShapeChangesOutput, ShapeChangesRequest, ShapeReceipt, SuggestionOutput, SuggestionReceipt, SuggestionRequest, VersionRun,
     DRAWN_PART_LIMIT_BYTES, PART_SETUP_LIMIT_BYTES, PART_SOLVE_BODY_LIMIT, STEP_BODY_LIMIT, STEP_LIMIT_BYTES,
@@ -666,6 +667,8 @@ def _assistant(request: Request, actor: str) -> Assistant:
             return assistant
         print(f"model call capped for the actor {actor}: our own checks have spent the month's dollars", flush=True)
         return TemplateAssistant()
+    if is_batch_person(email):
+        return _batch_assistant(request, actor)
     if cap is None or engine is None:
         return assistant
     midnight = dt.datetime.now(dt.timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
@@ -678,6 +681,27 @@ def _assistant(request: Request, actor: str) -> Assistant:
         print(f"model call capped for the actor {actor}: {used} today, the cap is {cap}", flush=True)
         return LimitedAssistant(cap)
     return assistant
+
+
+def _batch_assistant(request: Request, actor: str) -> Assistant:
+    """Who answers a made-up person of a set of problems solved at once (ADR-0241): the model asked with our testing's own key while the
+    day's dollars for such sets last, else the template, as on a site with no model. Never the key the customers' questions use, and
+    never a call whose cost could not be counted."""
+    testing = getattr(request.app.state, "testing_assistant", None)
+    engine = getattr(request.app.state, "records", None)
+    limit = getattr(getattr(request.app.state, "settings", None), "batch_model_usd_per_day", Decimal(0))
+    if testing is None or getattr(testing, "limit_reached", False) or engine is None or limit <= 0:
+        return TemplateAssistant()
+    midnight = dt.datetime.now(dt.timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
+    try:
+        spent = batch_model_spent(engine, midnight, UNPRICED_CALL_USD)
+    except SQLAlchemyError as exc:
+        print(f"the day's spend of the sets solved at once could not be read: {str(exc).splitlines()[0]}", flush=True)
+        return TemplateAssistant()
+    if spent < limit:
+        return testing
+    print(f"model call capped for the actor {actor}: the sets solved at once have spent the day's dollars", flush=True)
+    return LimitedAssistant(0)
 
 
 def _owner(request: Request) -> str | None:
@@ -4667,8 +4691,8 @@ def _wing_check_output(jobs: CouponJobs, job: Job) -> WingCheckOutput:
         message = CHECK_STOPPED
     elif state == "done":
         try:
-            report = json.loads(jobs.output_file(job, WING_REPORT).read_text(encoding="utf-8"))
-        except (KeyError, OSError, ValueError, PermissionError) as exc:
+            report = core_withheld(json.loads(jobs.output_file(job, WING_REPORT).read_text(encoding="utf-8")), (job.inputs or {}).get("description"))
+        except (AttributeError, KeyError, OSError, TypeError, ValueError, PermissionError) as exc:
             print(f"wing check {job.id}: its report could not be read: {exc}", flush=True)
             message = CHECK_UNREAD
     return WingCheckOutput(job_id=str(job.id), state=state, wing=(job.inputs or {}).get("wing"), started_at=job.started_at.isoformat(),
@@ -4778,7 +4802,7 @@ def analyze_repair_endpoint(problem: RepairRequest, actor: Actor, request: Reque
     if run_id is not None:
         response.headers[RUN_ID_HEADER] = str(run_id)
     return RepairAnswer(run_id=None if run_id is None else str(run_id), engine_version=version("anisotropy-engine"), repair=data, report=report,
-                        views=views, needs=needs, bond_needs=bond_needs(repair), ply_needs=ply_needs(repair), standing=standing)
+                        views=views, needs=needs, bond_needs=bond_needs(repair, load), ply_needs=ply_needs(repair, load), standing=standing)
 
 
 def _repair_standing(repair, units: str, load: float | None) -> dict[str, Any]:
@@ -6282,8 +6306,8 @@ def follow_repair_bond_endpoint(problem: RepairRequest, actor: Actor, request: R
     given 75 s: a path not followed to its end by then is answered as far as it went, and a slice past 40,000 elements is refused. A run the
     tool refuses is refused in its words; one that fails is said so without them. Recorded with its actor: the description and the
     run's headline numbers, not its curves."""
-    data, repair, _ = _repair_read(request, actor, problem)
-    needs = bond_needs(repair)
+    data, repair, load = _repair_read(request, actor, problem)
+    needs = bond_needs(repair, load)
     if needs:
         detail = "To follow the bond until it lets go the repair needs: " + "; ".join(need["words"] for need in needs) + "."
         run_id = _record(request, actor, problem, error=detail)
@@ -6394,8 +6418,8 @@ def start_repair_plies(problem: RepairPliesRequest, actor: Actor, request: Reque
     file's units. The run is given nine minutes and 40,000 elements: one that needs longer answers with the largest load it held by
     then. The same limits as a coupon run apply: one at a time here, and the hosted tier's per-user limits (409, 429). Its receipt is
     a run record at this address, written when it ends."""
-    data, repair, _ = _repair_read(request, actor, problem)
-    needs = ply_needs(repair)
+    data, repair, load = _repair_read(request, actor, problem)
+    needs = ply_needs(repair, load)
     if needs:
         detail = "To carry the repair until its plies and its bond cannot hold the load it needs: " + "; ".join(need["words"] for need in needs) + "."
         run_id = _record(request, actor, problem, error=detail)
@@ -7618,9 +7642,14 @@ def workspace_assistant(request: Request, response: Response) -> AssistantInfo:
     """Whether a model reads the chat's messages here (ADR-0088); the page asks once. Not a run: nothing is computed or recorded. With a
     model, whether the Assistant check has been run with it (ADR-0121 amendment 8); the check after a deploy reads it. A check of ours,
     which signs in with no email, is told in a header what it may still spend this month (ADR-0138 amendment 7), and our own testing,
-    by service token or by its actor, whose key it asks with (amendment 8)."""
+    by service token or by its actor, whose key it asks with (amendment 8). A made-up person of a set of problems solved at once is
+    told what its own requests are answered by."""
     actor = request.headers.get("X-Anisotropy-Actor")  # said by a test alone: the page asks this with no actor
     assistant = _asks_with(request, actor)
+    if is_batch_person(_email(request)):
+        # a set's made-up person is told what will answer it (ADR-0241 amendment 1): with the set's AI off, or its day's dollars spent,
+        # that is the template, and the page then works as on a site with no model and sends no sentence to a model that is not asked
+        assistant = _assistant(request, actor)
     if _is_testing(request, actor):
         response.headers[MODEL_KEY_HEADER] = "testing" if getattr(request.app.state, "testing_assistant", None) is not None else "site"
     if _email(request) is None and (left := _checks_left(request)) is not None:
@@ -7801,19 +7830,22 @@ def answer_result_question(asked: ResultAnswerRequest, actor: Actor, request: Re
 @app.post("/v1/workspace/questions", response_model=GeneralAnswerResponse)
 def answer_general_question(asked: GeneralQuestionRequest, actor: Actor, request: Request, response: Response) -> GeneralAnswerResponse:
     """A question asked in the FEA section before anything is set up, answered in words (ADR-0124): from the sections of our theory pages
-    the question's words find (the part's own theory too before a gap is said, amendment 5), with the kind of work it asks to set up
-    when it names one of those offered. The model's answer is kept
+    the question's words find (the part's own theory too before a gap is said, amendment 5), and beside them the one shelf's sections that
+    match it better, a material in words or a worked example among them, and the published repairs it finds (ADR-0242), with the kind of
+    work it asks to set up when it names one of those offered. The model's answer is kept
     only when every number in it is the question's (the why answers' guard, ADR-0102), and the sections it rests on come back by name.
     With no model, or an answer set aside, no prose comes back and the sections found do, so the page says where to read. Recorded with
     the question and the model's name when one wrote (ADR-0026)."""
     assistant = _assistant(request, actor)
     kinds = list(dict.fromkeys(asked.kinds))
     of_page = find_theory(asked.question, among=repair_sections(), limit=SECTIONS_SHOWN) if asked.about == "repair" else []  # a bolted joint's own theory (ADR-0236)
-    found = [section for section, _ in of_page or find_at_start(asked.question, limit=SECTIONS_SHOWN)]
+    airfoil_library.keep_level(getattr(request.app.state, "records", None))  # the shelf's private airfoils, as they are now (ADR-0218 am. 1)
+    found = [section for section, _ in find_for_chat(asked.question, limit=SECTIONS_SHOWN, first=of_page)]  # the shelf beside the pages (ADR-0242)
     calls: list[ModelCall] = []
 
-    def named(sections) -> list[TheorySource]:
-        return [TheorySource(id=s.id, document=s.document, title=s.title) for s in sections]
+    def named(sections) -> list[LibrarySource]:
+        cited = {s.id: worked_repair_cited(s.id) or (None, None) for s in sections}
+        return [LibrarySource(id=s.id, document=s.document, title=s.title, cited=cited[s.id][0], url=cited[s.id][1]) for s in sections]
 
     def compute() -> GeneralAnswerResponse:
         if past_jobs.asks_about_past_jobs(asked.question):  # no page looks past jobs up yet: said so, and no model is asked (ADR-0222 amendment 8)
@@ -7830,8 +7862,13 @@ def answer_general_question(asked: GeneralQuestionRequest, actor: Actor, request
         return GeneralAnswerResponse(run_id=None, writer=reading.writer, model=reading.model, prose=list(kept.prose), sources=named(kept.sources),
                                      covered=kept.covered, withheld=False, reason=None, start=kept.start)
 
+    def recorded(body: GeneralAnswerResponse) -> dict:
+        """The answer as returned, and where our library had nothing for the question, its topic: what the missed list counts (ADR-0242)."""
+        nothing = not found or (body.model is not None and not body.covered)
+        return {**body.model_dump(mode="json", exclude={"run_id"}), **({"missed": topic_of(asked.question)} if nothing else {})}
+
     return _deliver(request, response, actor, asked, compute, llm_of=lambda body: (body.writer, body.model) if body.model else (None, None),
-                    calls=calls)
+                    calls=calls, recorded=recorded)
 
 
 @app.post("/v1/workspace/theory-sections", response_model=TheorySectionsResponse)
@@ -7841,17 +7878,22 @@ def find_theory_sections(asked: TheorySectionsRequest, actor: Actor, request: Re
     and the reference pages instead (ADR-0128), a repair's (`about="repair"`) the repair's theory and the page "Bonded repairs"
     (ADR-0136), a part's (`about="part"`) the part's theory, the page "Thin-walled parts" and the reference pages of the wing and the
     repair (ADR-0127 amendment 1), and any question of any project (`about="all"`) the one shelf every agent searches: every page of
-    every subject, the library's materials in words only and our own worked examples (ADR-0211). No result is sent here, no model is
+    every subject, the library's materials in words only and our own worked examples (ADR-0211), with the worked repair examples it finds
+    after them, beyond `limit` (ADR-0242). No result is sent here, no model is
     called and nothing is computed: the sections are the documents' text, cut and ranked (`theory.py`). Recorded with its actor
-    (ADR-0026) as the question and the ids of the sections found, never their text, so the questions that find nothing can be read
-    back."""
+    (ADR-0026) as the question and the ids of the sections found, never their text, and one that finds nothing with its topic (`missed.py`, ADR-0242)."""
     # a wing's question: its theory and the reference pages (ADR-0127); a repair's: its theory and the page "Bonded repairs" (ADR-0136);
     # a part's: its theory, its page and both (ADR-0127 amendment 1); any project's: the one shelf (ADR-0211)
     if asked.about == "all":  # the private airfoil store, as it is now (ADR-0218 amendment 1)
         airfoil_library.keep_level(getattr(request.app.state, "records", None))
-    among = {"wing": wing_sections, "repair": repair_sections, "part": part_sections, "all": shelf_sections}.get(asked.about, lambda: None)()
-    found = [section for section, _ in find_theory(asked.question, among=among, limit=asked.limit)]
-    run_id = _record(request, actor, asked, response={"sections": [section.id for section in found]})
+        ranked = find_on_shelf(asked.question, limit=asked.limit)
+    else:
+        among = {"wing": wing_sections, "repair": repair_sections, "part": part_sections}.get(asked.about, lambda: None)()
+        ranked = find_theory(asked.question, among=among, limit=asked.limit)
+        if asked.about == "repair":  # and the published repairs, in places of their own (ADR-0242)
+            ranked += find_worked_repairs(asked.question)
+    found = [section for section, _ in ranked]
+    run_id = _record(request, actor, asked, response={"sections": [section.id for section in found], **({} if found else {"missed": topic_of(asked.question)})})
     if run_id is not None:
         response.headers[RUN_ID_HEADER] = str(run_id)
     return TheorySectionsResponse(run_id=None if run_id is None else str(run_id),

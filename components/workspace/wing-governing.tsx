@@ -17,7 +17,7 @@ const WHAT_RAISES: Record<WingCheckName, { why: string; raise: string[]; panel: 
   },
   "skin buckling": {
     why: "A skin panel buckles under the spanwise compression before its plies fail.",
-    raise: ["Ribs closer together: a shorter panel", "A thicker core in the skins", "Spars closer together: a narrower panel"],
+    raise: ["Ribs closer together: a shorter panel", "A thicker core in the skins, or one stiffer in shear", "Spars closer together: a narrower panel"],
     panel: "wing-geometry",
   },
   "web buckling": {

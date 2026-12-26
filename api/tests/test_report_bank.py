@@ -78,14 +78,18 @@ def test_each_project_has_a_record_the_templates_report_serves_and_each_span_wan
 
 
 FIRST_CALLS = json.loads((Path(__file__).parent / "fixtures" / "report-first-calls.json").read_text(encoding="utf-8"))["reports"]
+# the finite element check those reports were written on, before the core's shear was worked right (ADR-0117 amendment 4)
+FIRST_CHECK = json.loads((Path(__file__).parent / "fixtures" / "report-first-calls-check.json").read_text(encoding="utf-8"))
 
 
 @pytest.mark.parametrize("first", FIRST_CALLS, ids=[f["ask"][:40] for f in FIRST_CALLS])
-def test_the_real_models_first_reports_are_kept_now_but_the_one_that_answers_a_call_for_safe(first):
+def test_the_real_models_first_reports_are_kept_now_but_the_one_that_answers_a_call_for_safe(first, monkeypatch):
     """The bank's second real-model run (2026-12-08): every first report was refused, for a row shown twice or theory named outside
     the method, which code now settles itself (`report.tidied`). The one that told the customer the engineer had asked for "safe"
     is still refused, for that word."""
     question = next(q for q in QUESTIONS if q["ask"] == first["ask"])
+    if question["report"].get("check"):
+        monkeypatch.setattr(bank, "check_of", lambda question: FIRST_CHECK)
     record = bank.record(question)
     made = report.check_report(first["first_report"], record)
     if "safe" in question["ask"]:

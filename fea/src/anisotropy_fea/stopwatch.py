@@ -14,8 +14,8 @@ import time
 from collections.abc import Iterator
 from contextlib import contextmanager
 
-PIECES = ("geometry_mesh_s", "assemble_s", "equation_solve_s", "read_answer_s", "corner_check_s", "calculix_deck_s", "calculix_run_s",
-          "calculix_read_s", "twin_compare_s", "standing_s", "model_files_s", "result_field_s")  # every name ends `_s`: the page's steps read
+PIECES = ("geometry_mesh_s", "assemble_s", "equation_solve_s", "read_answer_s", "corner_check_s", "buckling_beside_s", "calculix_deck_s",
+          "calculix_run_s", "calculix_read_s", "twin_compare_s", "standing_s", "model_files_s", "result_field_s")  # every name ends `_s`: the page's steps read
 # a job's timings and leave out the names that do (lib/studio-copy.ts `stepSeconds`), so a piece is never counted as a step
 _seconds: dict[str, float] = {}
 _open: list[str] = []

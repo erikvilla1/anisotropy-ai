@@ -111,11 +111,17 @@ class PlyDamage:
     # which elements' fibres (a woven ply's warp and weft) may break: all, unless a strip pulled evenly is to break across one
     # section (`repair_plies`, the panel without its repair)
     breaks: np.ndarray | bool = True
-    # a slice free across the width station by station (a strip, or the panel without its repair): each element's station (its
-    # column) and height. With them the width strain follows each station's damaged stack (`width_now`); without, it is the
-    # load factor times `width_strain` whatever the damage, as a panel round the repair holds it
+    # which elements' fibres, once broken, carry nothing at once rather than soften over their fracture energy: those of a long strip
+    # pulled evenly, whose whole length springs back into the one section that breaks (ADR-0141 amendment 12)
+    snaps: np.ndarray | bool = False
+    # a slice free across the width station by station (a strip, the panel without its repair, and a round repair's panel past
+    # its patch): each element's station (its column) and height. With them the width strain follows each station's damaged stack
+    # (`width_now`); without, it is the load factor times `width_strain` whatever the damage
     stations: np.ndarray | None = None
     heights: np.ndarray | None = None
+    # the stations of a round repair's patch, True for each of their elements: they strain across the width as the panel past the
+    # patch does on average, which runs beside them too and holds them (ADR-0141 amendment 12)
+    under_patch: np.ndarray | None = None
     _b: list = field(init=False, repr=False, default_factory=list)
 
     def setup(self, nodes: np.ndarray, elements: np.ndarray) -> None:
@@ -134,6 +140,7 @@ class PlyDamage:
         self.damages = np.broadcast_to(np.asarray(self.damages, dtype=bool), (m,)).copy()
         self.woven = np.broadcast_to(np.asarray(self.woven, dtype=bool), (m,)).copy()
         self.breaks = np.broadcast_to(np.asarray(self.breaks, dtype=bool), (m,)).copy()
+        self.snaps = np.broadcast_to(np.asarray(self.snaps, dtype=bool), (m,)).copy()
         for name in names[1:-1]:
             if np.any(~(getattr(self, name)[self.damages] > 0)):
                 raise BondError(f"A ply's {name.replace('_', ' ')} must be a positive number")
@@ -156,6 +163,15 @@ class PlyDamage:
             if self.stations.shape != (m,) or self.heights.shape != (m,) or np.any(~(self.heights > 0)):
                 raise BondError("A slice free across the width needs every element's station and its height")
             self._whole_width = None  # each station's width strain under the unit load with no damage, found at the first call
+            self._held, self._beside = None, None
+            if self.under_patch is not None and np.any(self.under_patch):
+                count = int(self.stations.max()) + 1
+                held, lengths, along = np.zeros(count, dtype=bool), np.zeros(count), np.asarray(nodes)[np.asarray(elements)][:, :, 0]
+                held[self.stations[np.asarray(self.under_patch, dtype=bool)]] = True
+                lengths[self.stations] = along.max(axis=1) - along.min(axis=1)
+                if held.all():
+                    raise BondError("A round repair needs some of its panel past its patch")
+                self._held, self._beside = held, np.where(held, 0.0, lengths) / lengths[~held].sum()
         self._b = [(b, weight) for b, weight in _strain_matrices(nodes, elements)]
         area = sum(weight for _, weight in self._b)
         self._mean = sum(b * (weight / area)[:, None, None] for b, weight in self._b)  # the mean strains of an element from its movements
@@ -213,10 +229,13 @@ class PlyDamage:
                   (self.matrix_follows, 2 * self.matrix_shear_energy * self._g12 / (self.matrix_shear**2 * self.matrix_band), "matrix crack in shear"),
                   (self.weft_follows, self._more_wt, "weft break in tension"), (self.weft_follows, self._more_wc, "weft break in compression")]
         for follows, more, words in limits:
-            if np.any(more[follows] <= 1.0):
-                worst = float(np.min(more[follows]))
+            if np.any(more[follows & ~self.snaps] <= 1.0):
+                worst = float(np.min(more[follows & ~self.snaps]))
                 raise BondError(f"An element is too long for a {words} to soften in it: its length along the load must be under "
                                 f"{worst:.3g} of what it is (the fracture energy is spent before the strength is reached)")
+
+        for name in ("_more_ft", "_more_fc", "_more_wt", "_more_wc"):  # a break that snaps: nothing left a millionth past its strength
+            setattr(self, name, np.where(self.snaps, 1 + 1e-6, getattr(self, name)))
 
     def begin(self) -> tuple[np.ndarray, ...]:
         """No damage: the fibre's in tension and in compression, the matrix crack's, and the weft's in tension and in compression
@@ -327,7 +346,9 @@ class PlyDamage:
         """Each element's strain across the width at a load factor. A slice free across the width (`stations`) strains as its
         station's stack does with the damage, cracks lowering its stiffness and plastic shear strains taking stress out, by as
         much more than with none as that stack gives (`_stack_width`), so that with no damage it is `width_strain` exactly;
-        otherwise, and with no damage given, the load factor times `width_strain`."""
+        otherwise, and with no damage given, the load factor times `width_strain`. The stations under a round repair's patch
+        (`under_patch`) strain by as much more as the panel past the patch does, the mean over its length: that panel runs beside the
+        patch too, and holds it. So wherever the panel past the patch is whole, a round repair keeps the undamaged width strain."""
         if not self.follows_width or damage is None:
             return factor * self.width_strain
         if pulled is None:
@@ -335,7 +356,10 @@ class PlyDamage:
         if self._whole_width is None:
             whole = self.begin()
             self._whole_width = self._stack_width(whole, pulled, 1.0)
-        return factor * (self.width_strain - self._whole_width[self.stations]) + self._stack_width(damage, pulled, factor)[self.stations]
+        more = self._stack_width(damage, pulled, factor) - factor * self._whole_width
+        if self._held is not None:
+            more = np.where(self._held, self._beside @ more, more)
+        return factor * self.width_strain + more[self.stations]
 
     def _matrix_law(self, own: np.ndarray, damage):
         """The matrix crack's two-line law at each element's strains: the size of its opening and slip, and the sizes at

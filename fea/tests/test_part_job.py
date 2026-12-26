@@ -82,10 +82,12 @@ def test_the_job_writes_the_part_result_the_solve_answers_and_its_stages_as_they
     direct = part_settle.settle(path, mapped, bent_strip(), element_size_mm=10.0, most_elements=MOST_ELEMENTS).answer
     assert direct["solver"]["name"] == SOLVER  # our shell answers a part with no hole (ADR-0182 amendment 4)
     *checks, twin = written["checks"]  # the solve's own answer, and CalculiX's check of it on the same mesh last among its checks
+    *solves, buckles = checks  # and before the twin, whether the strip buckles before its plies fail (ADR-0202 amendment 7)
+    assert buckles["name"] == "buckling" and buckles["passed"] and buckles["run"] and buckles["factor"] is None and not buckles["first"]
     standing = written.pop("standing")  # the checks read into one standing, last (ADR-0186 amendment 1)
     direct["implied_stiffness"] = implied_stiffness(direct, mapped, bent_strip())  # and the EI its deflection implies (ADR-0198 amendment 6)
     assert written["implied_stiffness"]["formula"] == "F L^3 / (3 delta)"
-    assert written["schema"] == SCHEMA and untimed({**written, "checks": checks}) == untimed(direct)
+    assert written["schema"] == SCHEMA and untimed({**written, "checks": solves}) == untimed(direct)
     verdicts = {c["name"]: c["verdict"] for c in standing["checks"]}
     assert standing["schema"] == "anisotropy.part-standing.v1" and verdicts["second solver"] == "pass"
     # the answer is the finest mesh the displacement's study solved (ADR-0182 amendment 10, below: 48 rows across the 20 mm strip), where
@@ -119,8 +121,8 @@ def test_the_job_writes_the_part_result_the_solve_answers_and_its_stages_as_they
     stages = {"check_s", "mesh_s", "solve_s", "read_s", "refine_s", "twin_s"}
     assert stages <= set(progress["timings"]) and set(progress["timings"]) - stages <= set(PIECES)
     spent = {piece: seconds for piece, seconds in progress["timings"].items() if piece in PIECES}  # what the stages' seconds went on
-    assert {"geometry_mesh_s", "assemble_s", "equation_solve_s", "read_answer_s", "corner_check_s", "calculix_deck_s", "calculix_run_s",
-            "calculix_read_s", "twin_compare_s", "standing_s", "model_files_s", "result_field_s"} == set(spent) == set(PIECES)
+    assert {"geometry_mesh_s", "assemble_s", "equation_solve_s", "read_answer_s", "corner_check_s", "buckling_beside_s", "calculix_deck_s",
+            "calculix_run_s", "calculix_read_s", "twin_compare_s", "standing_s", "model_files_s", "result_field_s"} == set(spent) == set(PIECES)
     assert all(seconds >= 0.0 for seconds in spent.values()) and sum(spent.values()) <= outcome["seconds"] + 0.1 * len(spent)
     assert all(piece.endswith("_s") for piece in PIECES), "the page's steps leave out a timing whose name ends _s"
     # the job in derived numbers (ADR-0170 amendment 4, `part_record`): in the outcome, never among the outputs a job files
@@ -401,3 +403,24 @@ def test_a_solve_stands_for_an_identical_one_only_when_its_checks_would_end_the_
     from anisotropy_fea.part_shell import THIS_RUNS_OWN, twin_not_run
 
     assert (twin_not_run(why)["why"] not in THIS_RUNS_OWN) is kept
+
+
+@needs_gmsh
+@pytest.mark.parametrize("fault", (False, True))
+def test_a_pressed_strip_is_answered_with_whether_it_buckles_first_and_a_fault_there_is_said_not_hidden(tmp_path, parts, monkeypatch, fault):  # noqa: F811
+    """ADR-0202 amendment 7: the job finds the lowest buckling factor beside the answer, and where that cannot run the answer says so,
+    and another run of the same request is not taken to end the same."""
+    if fault:
+        monkeypatch.setattr(part_job, "put_beside", lambda *_: 1 / 0)
+    file, _, _ = request(tmp_path, parts, setup(["W1"], CROSS_PLY, clamped(("W1", "E4")), pulled((-100, 0, 0), ("W1", "E2"))), element_size_mm=10.0)
+    assert main(arguments(tmp_path, file)) == 0
+    written, outcome = read(tmp_path / "model" / REPORT), read(tmp_path / "outcome.json")
+    check, = (c for c in written["checks"] if c["name"] == "buckling")
+    if fault:
+        assert check["run"] is False and check["why"] == part_shell.OWN_FAULT and "was not checked" in check["says"]
+        assert outcome["repeatable"] is False
+        return
+    # Euler's load of a strip clamped at one end, its width over the bending compliance d11
+    assert check["run"] and check["first"] and check["factor"] < 1 < check["strength"]
+    assert outcome["message"].endswith(f"it buckles first, at {check['factor']:.3g} times the loads")
+    assert written["standing"]["opening"].startswith("It buckles first") and outcome["repeatable"] is not False

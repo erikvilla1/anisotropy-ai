@@ -164,6 +164,21 @@ def softening(kn, ks, peel_strength, shear_strength, peel_energy, shear_energy, 
     return np.clip(np.maximum(now, damage), 0.0, 1.0)
 
 
+def softening_length(modulus, stiffness, strength, energy):
+    """The length a crack's end softens over in a bond between thick solids, m, as one modulus of the solids (across the bond for
+    a crack pulled open, their shear modulus for one that slides) times the opening the bond softens through, over its
+    strength: E (2 G / s - s / k) / s (ADR-0141 amendment 10)."""
+    return modulus * (2 * energy / strength**2 - 1 / stiffness)
+
+
+def running_strength(modulus, stiffness, strength, energy, length, share: float):
+    """The strength at which a bond's softening length is the element's `length` over `share`, where its own strength makes it
+    shorter; its own strength elsewhere (ADR-0141 amendment 10). A crack's end that softens within one long element is
+    held at that element's edge by the mesh and not by the bond. The bond's energy, which sets the load a long crack runs at, is
+    not touched (Turon, Davila, Camanho and Costa, Engineering Fracture Mechanics 74, 2007)."""
+    return np.minimum(strength, np.sqrt(2 * energy / (length / (share * modulus) + 1 / stiffness)))
+
+
 # The solids' matrix is symmetric and the bond's tangent nearly so: the ordering made for such a matrix halves the work.
 FACTOR = {"permc_spec": "MMD_AT_PLUS_A"}
 Q8_SIGNS = np.array([[-1, -1], [1, -1], [1, 1], [-1, 1], [0, -1], [1, 0], [0, 1], [-1, 0]], dtype=float)

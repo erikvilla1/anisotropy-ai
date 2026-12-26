@@ -1,0 +1,148 @@
+{
+ "schema": "anisotropy.worked-repair.v1",
+ "id": "blind-fastened-metal-patch",
+ "name": "Metal patch held on a thin laminate by blind fasteners",
+ "kind": "tested repair",
+ "means": "Two cut ends of a thin carbon laminate are rejoined by a metal plate fastened from one side with blind fasteners, once in titanium and once in aluminium.",
+ "method": [
+  "Drill from one side at low speed. With nothing behind the laminate, its back face splits round the holes.",
+  "Put sealant between patch and laminate and set the fasteners wet with it, so metal and carbon do not corrode each other.",
+  "Condition, test hot, and compare with undamaged controls."
+ ],
+ "came_out": "Both patches gave back little of the strength. The blind fasteners pulled through early, and the laminate failed in bearing at the holes.",
+ "lesson": "Blind fasteners in a thin laminate, in one row with no other path for the load, are a harsh case: the report says bolted metal patches with ordinary screws and nut plates did much better elsewhere.",
+ "words": [
+  "blind fasteners",
+  "pull-through",
+  "pulled through the skin",
+  "fastener pull-out",
+  "bearing failure",
+  "titanium patch",
+  "aluminium patch",
+  "galvanic corrosion",
+  "back face splitting",
+  "drilling without back-up"
+ ],
+ "source": {
+  "key": "nasa-cr-159056",
+  "report": "NASA CR-159056",
+  "title": "Repair techniques for graphite/epoxy structures for commercial transport applications",
+  "authors": "R. H. Stone, Lockheed-California Co., for NASA Langley Research Center",
+  "year": 1983,
+  "where": "Phase 2: text on external patch repairs and results, Figure 20, Table VI (Types XI and XII)",
+  "pages": [
+   "34",
+   "39",
+   "91",
+   "182",
+   "183"
+  ],
+  "url": "https://ntrs.nasa.gov/citations/19830008126",
+  "rights": "Public use permitted (NASA technical reports server)"
+ },
+ "values": [
+  {
+   "what": "Patch length",
+   "value": "11.43 (4-1/2)",
+   "unit": "cm (in)",
+   "page": "91",
+   "is": "given"
+  },
+  {
+   "what": "Patch thickness, titanium (Type XI)",
+   "value": "0.152 (0.060)",
+   "unit": "cm (in)",
+   "page": "91",
+   "is": "given"
+  },
+  {
+   "what": "Patch thickness, aluminium (Type XII)",
+   "value": "0.203 (0.080)",
+   "unit": "cm (in)",
+   "page": "91",
+   "is": "given"
+  },
+  {
+   "what": "Fasteners",
+   "value": "MS 21140",
+   "unit": "stainless steel blind fasteners, 3/16 in diameter, 4 locations in one row on the specimen centre line",
+   "page": "91",
+   "is": "given"
+  },
+  {
+   "what": "Fastener spacing (typical)",
+   "value": "1.9 (3/4)",
+   "unit": "cm (in)",
+   "page": "91",
+   "is": "given"
+  },
+  {
+   "what": "End distance (typical)",
+   "value": "1.27 (1/2)",
+   "unit": "cm (in)",
+   "page": "91",
+   "is": "given"
+  },
+  {
+   "what": "Gap between the laminate ends, filled",
+   "value": "2.54 (1)",
+   "unit": "cm (in)",
+   "page": "91",
+   "is": "given"
+  },
+  {
+   "what": "Drill speed",
+   "value": "400",
+   "unit": "rpm (approximately), high speed steel drills, no back-up behind the laminate",
+   "page": "34",
+   "is": "given"
+  },
+  {
+   "what": "Control, undamaged 16-ply beam: tension 82 degC; compression 82 degC",
+   "value": "1855 (10590); 1867 (10658)",
+   "unit": "kN/m (lb/in)",
+   "page": "182",
+   "is": "given"
+  },
+  {
+   "what": "XI titanium: tension 82 degC, average load, efficiency",
+   "value": "378 (2160), .204",
+   "unit": "kN/m (lb/in), -",
+   "page": "183",
+   "is": "result"
+  },
+  {
+   "what": "XI titanium: compression 82 degC, average load, efficiency",
+   "value": "382 (2181), .205",
+   "unit": "kN/m (lb/in), -",
+   "page": "183",
+   "is": "result"
+  },
+  {
+   "what": "XII aluminium: tension 82 degC, average load, efficiency",
+   "value": "615 (3512), .332",
+   "unit": "kN/m (lb/in), -",
+   "page": "183",
+   "is": "result"
+  },
+  {
+   "what": "XII aluminium: compression 82 degC, average load, efficiency",
+   "value": "603 (3440), .323",
+   "unit": "kN/m (lb/in), -",
+   "page": "183",
+   "is": "result"
+  },
+  {
+   "what": "Failure modes",
+   "value": "fasteners pulled through; bearing failure in laminate",
+   "unit": "",
+   "page": "183",
+   "is": "result"
+  }
+ ],
+ "slips": [],
+ "checked": {
+  "record": "WE-10",
+  "on": "2026-12-25"
+ }
+}

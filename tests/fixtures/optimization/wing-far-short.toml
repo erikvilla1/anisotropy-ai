@@ -16,8 +16,11 @@ strengths = "B-basis"    # the margins use the B-basis strengths of its qualific
 
 [skin]
 half_stack = [0, 45, -45, 0]   # degrees from the span, outside ply first; the other half mirrors it
-core_thickness = 6.0     # mm of foam between the halves
-core = "divinycell-h45"  # the library core: its density for the hand calculation, its stiffness for the finite element model
+core_thickness = 6.0     # mm between the halves: a light aluminium honeycomb, its ribbon along the span, by round values
+core_density = 48.0      # kg/m^3
+core_modulus = 500.0     # MPa, through the thickness
+core_shear_modulus = 300.0  # MPa: a foam of this density has about 15, and the skins would buckle at an eighth of these loads
+core_shear_strength = 1.5   # MPa
 
 [spar]
 half_stack = [45, -45, 0, 0]   # the web: four plies a side keep it from buckling in shear before ultimate load

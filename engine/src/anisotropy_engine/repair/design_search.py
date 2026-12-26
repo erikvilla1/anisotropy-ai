@@ -42,7 +42,7 @@ def _moves(data: dict, judged: dict) -> list[Move]:
 
 def carries(before: dict, judged: dict) -> bool:
     load = before.get("load")
-    return load is None or (judged.get("elastic_limit_load") or 0.0) >= load
+    return load is None or (judged.get("elastic_limit_load") or 0.0) >= abs(load)  # a push is below zero, a limit a size
 
 
 def _order(before: dict, judged: dict) -> tuple:
@@ -78,7 +78,7 @@ def search_repair(data: dict, **bounds) -> dict:
         row["changes"] = net(row["changes"])
         row["carries"] = carries(before, row["judged"])
         row["words"] = _words(data, row)
-    past = before["load"] is not None and before["load"] > before["elastic_limit_load"]
+    past = before["load"] is not None and abs(before["load"]) > before["elastic_limit_load"]
     state = "found" if found["best"] else "none"
     reason = None
     if not found["best"]:

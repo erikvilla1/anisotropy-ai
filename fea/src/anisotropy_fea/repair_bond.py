@@ -34,6 +34,7 @@ import numpy as np
 import scipy.sparse.linalg as spla
 
 from anisotropy_engine.repair import FarField, Repair, RepairError, adhesive_stiffness, bond_needs, far_field, interfaces, repair_from_dict
+from anisotropy_engine.repair.repair_file import A_PULL
 from anisotropy_engine.units import UNIT_SYSTEMS
 
 from .bond_solver import (
@@ -54,6 +55,9 @@ FAR_FIELD_TOLERANCE = 0.01  # as the elastic solve's: how far the strain midway 
 EQUILIBRIUM_TOLERANCE = 1e-4  # of the load: how far the plies' forces at a station may be from adding up to it
 REPORT = "repair-bond.json"
 PLANE = [0, 2, 4]  # of a stiffness's six rows (xx, yy, zz, yz, xz, xy): along the load, through the thickness, the shear between
+
+
+PUSHED_REFUSED = f"To follow the repair to its end the run needs {A_PULL['words']}"
 
 
 class BondRunError(ValueError):
@@ -677,7 +681,9 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         case = read_repair_file(args.repair)
-        repair, _ = repair_from_dict(case)
+        repair, load = repair_from_dict(case)
+        if load is not None and load < 0:
+            raise BondRunError(PUSHED_REFUSED)
         answer = run_bond(repair, element_size_m=None if args.size is None else args.size * MM, fine_m=None if args.fine is None else args.fine * MM,
                           steps=args.steps, units=case["units"], seconds=args.seconds, most_elements=args.most)
         report = bond_report(answer, case["units"])

@@ -24,6 +24,11 @@ from anisotropy_engine.wing.wing_file import KNOT
 EXAMPLE = Path(__file__).parents[1] / "examples" / "example-wing.toml"
 
 
+TYPED = ("skin.core_density", "skin.core_modulus", "skin.core_shear_modulus", "skin.core_shear_strength")
+NO_CORE = {"skin.core_thickness": None, **{key: None for key in TYPED}}
+NAMED = {"skin.core": "divinycell-h45", **{key: None for key in TYPED}}  # a light foam from the library in place of the example's typed core
+
+
 def example(**changes) -> dict:
     """The example wing file's contents, with `section.key = value` changes ("envelope.speeds.dive": None removes a key)."""
     data = tomllib.loads(EXAMPLE.read_text(encoding="utf-8"))
@@ -324,7 +329,7 @@ def test_the_bending_load_sums_to_the_moment_and_to_no_force(airfoil):
 def test_ribs_raise_the_skins_buckling_load_and_far_apart_they_leave_the_long_panel():
     long_panel = box_section(wing_from_dict(example(**{"geometry.rib_spacing": None, "rib": None}))[0])
     for load, width in zip(long_panel.skin_buckling_loads, long_panel.skin_widths_m):
-        assert load == pytest.approx(long_plate_buckling_load(long_panel.skin.D, width))
+        assert load == pytest.approx(long_plate_buckling_load(long_panel.skin.D, width, long_panel.skin.core_shear))
     assert 0.4 * 0.45 < min(long_panel.skin_widths_m)  # each skin's width is its length round the curve
     close = box_section(wing_from_dict(example(**{"geometry.rib_spacing": 0.1}))[0])
     far = box_section(wing_from_dict(example(**{"geometry.rib_spacing": 2.0}))[0])
@@ -333,7 +338,7 @@ def test_ribs_raise_the_skins_buckling_load_and_far_apart_they_leave_the_long_pa
 
 
 def test_a_core_adds_buckling_load_and_core_mass_and_moves_the_skins_inward():
-    solid = box_section(wing_from_dict(example(**{"skin.core_thickness": None, "skin.core": None}))[0])
+    solid = box_section(wing_from_dict(example(**NO_CORE))[0])
     cored = box_section(wing_from_dict(example())[0])
     assert 0.7 * solid.EI < cored.EI < solid.EI and 0.7 * solid.GJ < cored.GJ < solid.GJ  # the skins' mid-surface is 3 mm further in
     assert solid.mass_core_kg_m == 0 and cored.mass_core_kg_m == pytest.approx(sum(cored.skin_widths_m) * 0.006 * 48.0)  # per metre
@@ -349,7 +354,7 @@ def test_the_ply_check_is_the_engines_first_ply_failure_of_the_whole_laminate(co
     # point of every wall.
     from anisotropy_engine.laminate import abd_matrices
     from anisotropy_engine.sandwich import sandwich_abd
-    result = run() if cored else run(**{"skin.core_thickness": None, "skin.core": None})
+    result = run() if cored else run(**NO_CORE)
     case, section = result.cases[5], result.section
     st = case.stations
     for layup, walls, ratios in ((result.wing.skin, section.skins, st.skin_ratio), (result.wing.spar, section.webs, st.spar_ratio)):
@@ -621,10 +626,10 @@ def test_a_wing_in_us_units_is_the_same_wing():
     ({"envelope.negative_load_factor": 0.5}, "below zero"),
     ({"envelope.altitudes": [20000.0]}, "between 0 and 11000"),
     ({"envelope.proof_factor": 1.6}, "between 1 and the ultimate factor"),
-    ({"skin.core": None}, "A core needs its density"),
-    ({"skin.core_density": 48.0}, "core names a library core, which gives its stiffness and density; remove core_density or the core"),
-    ({"skin.core": "im7-8552"}, "is not a sandwich core in the library"),
-    ({"skin.core": None, "skin.core_density": 48.0, "skin.core_modulus": 50.0}, "a typed core needs both core_modulus and core_shear_modulus"),
+    ({**NO_CORE, "skin.core_thickness": 6.0}, "A core needs its density"),
+    ({**NAMED, "skin.core_density": 48.0}, "core names a library core, which gives its stiffness and density; remove core_density or the core"),
+    ({**NAMED, "skin.core": "im7-8552"}, "is not a sandwich core in the library"),
+    ({"skin.core_shear_modulus": None}, "a typed core needs both core_modulus and core_shear_modulus"),
     ({"spar.core": "divinycell-h45"}, "A core material was given without a core thickness"),
     ({"skin.half_stack": []}, "at least one ply"),
     ({"material.library": "no-such-material"}, "unknown library material"),
@@ -694,15 +699,15 @@ def test_a_rib_spacing_that_asks_for_more_ribs_than_a_wing_has_is_refused():
 
 
 def test_a_core_comes_from_the_library_or_is_typed_in_the_stress_unit():
-    wing, _ = wing_from_dict(example())
+    wing, _ = wing_from_dict(example(**NAMED))
     core = wing.skin.core
     assert (core.name, core.modulus_Pa, core.shear_modulus_Pa, core.shear_strength_Pa) == ("Divinycell H45", 50e6, 15e6, 0.56e6)
     assert wing.skin.core_density_kg_m3 == 48.0  # the library's, which the hand calculation reads
-    typed, _ = wing_from_dict(example(**{"skin.core": None, "skin.core_density": 48.0, "skin.core_modulus": 50.0, "skin.core_shear_modulus": 15.0}))
+    typed, _ = wing_from_dict(example(**{"skin.core_modulus": 50.0, "skin.core_shear_modulus": 15.0, "skin.core_shear_strength": None}))
     assert (typed.skin.core.name, typed.skin.core.modulus_Pa, typed.skin.core.shear_modulus_Pa, typed.skin.core.shear_strength_Pa) == (
         "skin core", 50e6, 15e6, None)
-    bare, _ = wing_from_dict(example(**{"skin.core": None, "skin.core_density": 48.0}))
-    assert bare.skin.core is None and box_section(bare).EI == box_section(wing).EI  # the hand calculation does not read the core's stiffness
+    bare, _ = wing_from_dict(example(**{key: None for key in TYPED if key != "skin.core_density"}))
+    assert bare.skin.core is None and box_section(bare).EI == box_section(wing).EI  # the core carries none of the bending or torsion
 
 
 def test_a_library_material_without_a_ply_thickness_asks_for_one():

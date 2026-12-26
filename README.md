@@ -55,13 +55,14 @@ For a laminate, open `/workspace/laminate` or `/calculator`.
 ```text
 api/          The laminate and coupon API (Python, FastAPI)
 app/          Pages, layout and styles (Next.js)
+changes/      What each pull request changed, one small file each, until the changelog is built from them (ADR-0097 amendment 1)
 components/   User interface components
 docker/       Helpers for the solver image (root Dockerfile) and the local database's first-start script (docker-compose.yml)
 docs/         Decision records, theory, evaluations, manuals and the documentation index
 engine/       The laminate analysis engine (Python)
 fea/          The finite element package: decks, kernel, checks and the coupon tool (Python)
 lib/          Client logic, material records and physics references
-library/      Reviewed entries the agents search: our designs (library/designs/, ADR-0214), named airfoils (library/airfoils/, ADR-0218), each support and load a part may be given (library/supports-loads/) each kind of bonded repair and joint (library/repairs-joints/) and published finite element examples set up in our form (library/fe-examples/)
+library/      Reviewed entries the agents search: our designs (library/designs/, ADR-0214), named airfoils (library/airfoils/, ADR-0218), each support and load a part may be given (library/supports-loads/) each kind of bonded repair and joint (library/repairs-joints/), published finite element examples set up in our form (library/fe-examples/) and published repairs worked or tested by others (library/worked-repairs/)
 mcp-server/   Anisotropy as tools for an MCP client such as Claude Desktop or Claude Code, on your own machine (Python)
 public/       Brand marks, images and other files the site serves
 scripts/      Build, export and asset scripts

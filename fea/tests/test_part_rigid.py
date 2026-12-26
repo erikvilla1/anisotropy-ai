@@ -28,6 +28,7 @@ from anisotropy_fea.part_rigid import (
     held_rows,
     rigid_holds,
     scale,
+    turned_by_forces,
     turned_by_moves,
 )
 from anisotropy_fea.part_solve import Hold, PartSolveRefused, build_model, held_nodes, read_setup, solve
@@ -221,4 +222,34 @@ def test_a_free_turn_the_moves_push_the_part_into_is_told_from_one_a_pull_holds_
     edge = along_x | {0: Hold((1, 2)), 2: Hold((1, 2))}  # the long edge y = 0 held across the pull too
     out = np.array([0.003, 0.0, 0.0])
     assert turned(nodes, edge, {2: out, 3: out}) == UNSURE_SAYS
+
+
+def test_the_supports_forces_tell_whether_a_free_turn_releases_energy():
+    """Without a mesh (ADR-0169 amendment 22): the same made-up sheet with forces on its four corners that balance one another.
+    Pulled along x, a turn about its width costs energy and one about its length neither costs nor releases; pushed, the turn
+    about its width releases energy. Free to turn about its length alone, it stays either way. Pulled along x with a couple of
+    forces along y on one long edge, balanced by the ends' own, a turn about the length and a little of one about the width
+    releases energy, though each alone does not; and forces of a millionth of that couple do not count."""
+    nodes = np.array([[0.0, 0.0, 0.0], [0.0, 0.1, 0.0], [0.4, 0.0, 0.0], [0.4, 0.1, 0.0]])
+    arms = nodes - nodes.mean(axis=0)
+    pull = np.array([[-50.0, 0.0, 0.0], [-50.0, 0.0, 0.0], [50.0, 0.0, 0.0], [50.0, 0.0, 0.0]])
+    about_width, about_length = np.eye(6)[:, [4]], np.eye(6)[:, [3]]
+    both = np.eye(6)[:, [3, 4]]
+    assert not turned_by_forces(arms, pull, both) and not turned_by_forces(arms, pull, np.eye(6))
+    assert turned_by_forces(arms, -pull, about_width) and turned_by_forces(arms, -pull, both)
+    assert not turned_by_forces(arms, -pull, about_length) and not turned_by_forces(arms, -pull, np.eye(6)[:, :3])
+    assert not turned_by_forces(arms + 7.0, pull, both) and turned_by_forces(arms + 7.0, -pull, both)  # about any point
+    couple = np.array([[32.0, 16.0, 0.0], [-32.0, 0.0, 0.0], [32.0, -16.0, 0.0], [-32.0, 0.0, 0.0]])  # balanced in force and moment
+    assert np.allclose(couple.sum(axis=0), 0.0) and np.allclose(np.cross(arms, couple).sum(axis=0), 0.0)
+    assert not turned_by_forces(arms, pull + couple, about_width) and not turned_by_forces(arms, pull + couple, about_length)
+    assert turned_by_forces(arms, pull + couple, both)
+    assert not turned_by_forces(arms, pull + 1e-6 * couple, both) and NO_WORK >= 1e-6
+    assert not turned_by_forces(arms, np.zeros((4, 3)), both)
+    slide = np.array([[0.0], [0.0], [1.0], [0.0], [3e-16], [0.0]])  # free only to slide: its turning half is rounding, not a turn
+    assert not turned_by_forces(arms, -pull, slide)
+    along_x = {k: Hold((1,)) for k in range(4)}
+    back = np.array([-0.003, 0.0, 0.0])
+    centre, size = scale(nodes)
+    for buckling in (False, True):
+        assert turned_by_moves(nodes, along_x, {2: back, 3: back}, slide, centre, size, buckling=buckling) is None
 

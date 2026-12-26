@@ -135,6 +135,14 @@ def far_field(repair: Repair, load_n_per_m: float) -> FarField:
     return FarField(strain_x, strain_width, tuple(float(q[0, 0] * strain_x + q[0, 1] * strain_width) for q in reduced))
 
 
+def shear_held(repair: Repair) -> float:
+    """How much stiffer the laminate is along the load kept from shearing in its plane, as `far_field` keeps it, than free to shear:
+    1 for a balanced laminate, more the further it is from one. With A the plies' reduced stiffnesses added through the thickness and
+    a its inverse, (A_11 - A_12^2 / A_22) a_11: 1.7 for a carbon tape's plies all at 45 degrees."""
+    a = sum(plane_stress_stiffness(ply_stiffness(repair.parent_material, angle)) for angle in repair.parent_angles)
+    return float((a[0, 0] - a[0, 1] ** 2 / a[1, 1]) * np.linalg.inv(a)[0, 0])
+
+
 def ply_axis_stress(stiffness: np.ndarray, angle_deg: float, strain: np.ndarray) -> np.ndarray:
     """A ply's stresses in its own axes (Pa: 11, 22, 33, 23, 13, 12) from its strains in the slice's axes (xx, yy, zz, yz,
     xz, xy, the shear strains engineering ones) and its stiffness there: the stresses in the slice's axes first, then
