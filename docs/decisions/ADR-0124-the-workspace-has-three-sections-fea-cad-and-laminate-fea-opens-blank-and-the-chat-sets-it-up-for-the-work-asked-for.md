@@ -178,6 +178,6 @@ conditions again.
 
 **Context.** "A 36 mm wide laminate, [45/0/-45/90]2s, with a 6 mm hole, pulled with 10 kN" names no test. The start screen read it as a part, and asked how its edges are held.
 
-**Decision.** A statement with its numbers, a layup in brackets and a pull (or a tension modulus, or the first ply to crack) opens the coupon test. One that speaks of a plate, a panel, walls, ends, supports, bending, shear or a load per unit width keeps the page it had.
+**Decision.** A statement with its numbers, a layup in brackets and a pull (or a tension modulus, or the first ply to crack) opens the coupon test. One that speaks of a plate, a panel, walls, ends, supports, bending, shear or a load per unit width keeps the page it had. Such a strip is solved on the coupon's page: it is neither drawn first nor shown as a plate to confirm.
 
 **Evidence.** `tests/work-intent.test.ts`. Of the bank's questions, one more opens the coupon test, a tensile coupon spelled wrongly.

@@ -6,6 +6,7 @@ Notable changes, newest first. Dates are YYYY-MM-DD. Engine versions follow `eng
 
 ### Added
 - A pulled coupon is no longer asked for a size that its answer does not need (ADR-0144 amendment 39, proposed): with no tabs stated it is held across its two ends, and a length or a width that changes nothing is set by the software. Each is a line of the plan with its reason. A coupon with a tab length of 0 now builds (ADR-0090 amendment 4, proposed).
+- A coupon with a hole says how many times the stress on the gross area the net stress is.
 - A strip told by its layup and its pull opens the coupon test from the start screen (ADR-0124 amendment 6, proposed).
 - Bolts or steps listed one by one are counted (ADR-0207 amendment 5, proposed), and a bond's load asked for as a percentage of the plate's strength is answered with both (ADR-0184 amendment 44, proposed).
 - A bolted joint's size is found from the load (ADR-0236 amendment 4, proposed): how many bolts or rows, how close together, what diameter, how thick. The answer says what decides it.

@@ -27,7 +27,7 @@ const GRIPPED = /\b(?:(?:between|in) (?:the |its |their )?(?:grips|end tabs|tabs
 const LAID_UP = /\[[-+±]?\d[^\[\]]*\/[^\[\]]*\]|\[[-+±]?\d+\]\s*_?\d/;
 const PULLED = /\b(?:pull(?:s|ed|ing)?|tension|tensile|stretch(?:es|ed|ing)?|tugged|first[- ]ply|first crack)\b/i;
 const HELD_OTHERWISE = /\b(?:plates?|panels?|skins?|sheets?|shells?|tubes?|beams?|edges?|walls?|holes|cl(?:amp|map)\w*|fix(?:ed|es)?|held|hold|ends?|left|right|damage\w*|snaps?|breaks? (?:apart|in two)|cantilever\w*|(?:simply[- ])?supported|sticks? out|pressure|bend(?:ing|s)?|bent|twist\w*|moments?|torque|shear(?:ed)?|buckl\w*|compress\w*|heated|cooled|temperature|N[xy]{1,2}|bond\w*|impact)\b|\b(?:N|kN|lbf?|kips?)\s*\/\s*(?:mm|m|in)\b/i;
-const pulledStrip = (said: string): boolean => LAID_UP.test(said) && PULLED.test(said) && !HELD_OTHERWISE.test(said.replace(/\b(?:in-plane\s+)?shear\s+(?:modulus|strength|stiffness)\b|\b(?:the\s+)?(?:hole['’]s\s+edges?|edges?\s+of\s+(?:the|its|a)\s+hole)\b|\b(?:beside|by|at)\s+the\s+hole\b/gi, " "));
+export const pulledStrip = (said: string): boolean => LAID_UP.test(said) && PULLED.test(said) && !HELD_OTHERWISE.test(said.replace(/\b(?:in-plane\s+)?shear\s+(?:modulus|strength|stiffness)\b|\b(?:the\s+)?(?:hole['’]s\s+edges?|edges?\s+of\s+(?:the|its|a)\s+hole)\b|\b(?:beside|by|at)\s+the\s+hole\b/gi, " "));
 
 /** A section's or a kind's own name, said alone or nearly so ("Laminate", "CAD please", "coupon testing"): a pick. */
 const NAMES: readonly [WorkTarget, RegExp][] = [

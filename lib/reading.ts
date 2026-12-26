@@ -6,7 +6,7 @@
 
 import type { WorkspaceAsk } from "./draft";
 import { pulledToFailure, statesSizes } from "./part-start";
-import { readBolted, readJoint, readRepair } from "./work-intent";
+import { readBolted, readJoint, readRepair, pulledStrip } from "./work-intent";
 import type { JobStatus, Plan } from "./studio-api";
 
 export const FIELD_ORDER = ["size", "layup", "zero", "material", "supports", "loads", "units", "places", "asks"] as const;
@@ -82,8 +82,8 @@ export function readsAsPlate(statement: string, ask: WorkspaceAsk): boolean {
   return true;
 }
 
-/** A coupon of a test, by its own word: its page reads it. */
-const couponOfATest = (statement: string): boolean => /\bcoupons?\b|\bASTM\b/i.test(statement);
+/** A coupon of a test, by its own word or as a strip told by its layup and its pull (ADR-0124 amendment 6): its page reads it. */
+const couponOfATest = (statement: string): boolean => /\bcoupons?\b|\bASTM\b/i.test(statement) || pulledStrip(statement);
 
 /** What the start box does with a reading: show the card, or go on as before (no model, the day's requests used, or no plate). */
 export const showsCard = (reading: Reading | null): reading is Reading & { card: ReadingCardData } =>
