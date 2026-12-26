@@ -329,6 +329,17 @@ def test_a_pushed_repair_is_not_followed_to_its_end_and_its_answer_says_buckling
     assert "not_checked" not in other["report"]
 
 
+def test_a_repair_in_a_laminate_that_shears_as_it_is_pulled_is_not_followed_to_its_end_and_its_answer_says_so(fake_tools):
+    one_way = example()
+    one_way = {**one_way, "parent": {**one_way["parent"], "layup": [45] * len(one_way["parent"]["layup"])}, "applied": {"load": 100}}
+    refused = client.post(BOND, json={"repair": one_way})
+    assert refused.status_code == 422 and "a balanced laminate, with as many plies at each angle as at its opposite" in refused.json()["detail"]
+    body = client.post("/v1/repairs/analyze", json={"repair": one_way}).json()
+    assert [need["path"] for need in body["bond_needs"]] == ["laminate.layup"] and body["bond_needs"][0] in body["ply_needs"] and body["needs"] == []
+    assert body["report"]["not_checked"] == [
+        "The laminate is not balanced, so it shears as it is pulled. The hand calculation lets it; the solved slice keeps it from shearing, as if it were stiffer than it is."]
+
+
 def test_the_bond_tools_refusal_is_passed_on_and_one_that_fails_or_runs_on_says_nothing_of_itself(fake_tools, monkeypatch, capsys):
     refused = client.post(BOND, json={"repair": example() | {"title": "refuse"}})
     assert refused.status_code == 422

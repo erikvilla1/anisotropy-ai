@@ -882,6 +882,10 @@
     "reserve": null,
     "at_limit": {
      "load": 345.10324365958263,
+     "average": {
+      "shear": 10.784476364361957,
+      "times": 3.245405601301135
+     },
      "peak_shear": {
       "value": 34.99999999999999,
       "step": 4,
@@ -1687,6 +1691,7 @@
     "failure_total": null,
     "failure_over_limit": {
      "factor": 2.0103049478722883,
+     "margin": 1.0103049478722883,
      "percent": 101.03049478722883,
      "above": 348.6595145960523
     },
@@ -1694,6 +1699,10 @@
     "past_failure": null,
     "at_failure": {
      "load": 693.7627582556349,
+     "average": {
+      "shear": 21.68008619548859,
+      "times": 1.6143847254298809
+     },
      "peak_shear": {
       "value": 35.0,
       "step": 4,

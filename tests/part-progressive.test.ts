@@ -205,3 +205,12 @@ test("a part pushed to failure says first that its buckling was not checked, in 
     assert.equal(partPlanAnswer(question, pushed, map).more[0], `${says}.`, question);
   }
 });
+
+test("a part followed to failure that buckles first is answered with that, its plies' largest load under it", () => {
+  const result: PartResult = { ...free, checks: [...free.checks, { name: "buckling", passed: false, run: true, walls: ["W1"], factor: 0.42, strength: 1.3, first: true, case: null,
+    searched_to: null, says: "the stated moves buckle the part" }] };
+  const answer = partPlanAnswer("What is the ultimate load?", result, map);
+  assert.match(answer.heading ?? "", /^It buckles first, at 0\.42 of the (?:move|loads) stated$/);
+  assert.match(answer.more.join(" "), /Its plies alone: /);
+  assert.match(partVerdict(result, map).after, /It buckles first, at 0\.42 of the (?:move|loads) stated\.$/);
+});

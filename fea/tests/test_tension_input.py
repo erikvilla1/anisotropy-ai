@@ -304,3 +304,13 @@ def test_two_supports_that_give_one_direction_of_the_same_nodes_two_values_are_r
     path.write_text(json.dumps({"form_version": FORM_VERSION, "input": "plate", **PLATE, **same}), encoding="utf-8")
     with enabled.every_test(True):
         assert setup_checklist(read_values(path), tmp_path / "none", **TOOLS)[0].state == "ready"
+
+
+def test_a_coupon_with_no_tabs_is_held_on_its_two_end_lines(tmp_path):
+    """ADR-0090 amendment 4: the check says 0 is for no tabs, and 0 then builds."""
+    given = {**REFERENCE, "standard": "none", "length": 150, "width": 25, "control": "force", "value": 2600}
+    for tab, region in ((0, "line"), ("0", "line"), (30, "tabs")):
+        values, built = complete_tension({**given, "tab_length": tab}, DAY)
+        assert values["region"] == region and chosen(built)["region"] == region
+    values, _ = complete_tension({**given, "tab_length": 0}, DAY)
+    assert read_values(values_file(tmp_path, {**given, "tab_length": 0})) is not None and values["grips"] == "nodal"

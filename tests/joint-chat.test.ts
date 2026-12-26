@@ -567,6 +567,11 @@ test("two loads at once are answered together: each alone, one with the other he
   assert.match(said, /With 250 N\/mm along the joint held \(0\.6475 of its own limit\): 104\.6 N\/mm of in-plane shear/);
   assert.match(said, /229\.8 N\/mm along the joint with 110\.3 N\/mm of in-plane shear/);
   assert.match(both.lines.at(-1)!, /none of these is the joint's strength\.$/);
+  // asked for the stress, the stress of both leads, with what each load gives alone (ADR-0184 amendment 42)
+  const stressed = say("what is the peak shear from each load, the resultant and the margin of safety, with shear and tension together?", BOTH);
+  assert.match(stressed.heading, /^The largest shear stress is [\d.]+ MPa with both loads on$/);
+  assert.match(stressed.lines[0], /^The load along the joint alone gives at most [\d.]+ MPa, and the in-plane shear alone [\d.]+ MPa\./);
+  assert.match(stressed.lines[1], /^The margin of safety against the elastic limit is −0\.0807\.$/);
   // the parts, at right angles, make the stress of both
   const place = BOTH.adhesives[0].at_load!.places![0];
   assert.ok(Math.abs(Math.hypot(place.along!, place.across!) - Math.abs(place.shear)) < 1e-9 * Math.abs(place.shear));
@@ -581,6 +586,8 @@ test("the end that yields first moves with the load held, and a joint with no in
   const held = say("What in-plane shear can it take with the tension held, and which end yields first?", HELD).lines;
   assert.match(held.join(" "), /With 250 N\/mm along the joint held \(0\.967 of its own limit\): 85\.75 N\/mm of in-plane shear; it yields first at the end of step 4/);
   assert.match(held.join(" "), /With 64\.63 N\/mm along the joint held \(0\.25 of its own limit\): 136\.6 N\/mm of in-plane shear; it yields first at the start of step 1/);
+  assert.match(jointAnswer("combined", HELD, "how much in-plane shear at each tension, with the others held?").heading, /^(?:In-plane shear left: .+ at .+|The elastic limit in each case)$/);
+  assert.equal(jointAnswer("combined", HELD, "What is the limit in tension with no shear at all?").heading, "258.5 N/mm along the joint alone, the elastic limit");
   const none = say("what is the elastic limit envelope?", EXAMPLE.report);
   assert.equal(none.heading, "The two loads are not worked together for this joint");
   assert.match(none.lines[0], /^State both adherends' modulus and in-plane shear modulus/);
@@ -593,7 +600,7 @@ const THICK = yielding("example-transverse"), BONDLINES = yielding("example-bond
 
 test("what the adherends' shear through their thickness changes is said with it and without it, and that the two bound the answer", () => {
   const change = say("what does the transverse shear change?", THICK);
-  assert.equal(change.heading, "The largest stress falls to 0.7457 of what it was");
+  assert.equal(change.heading, "The largest stress falls to 0.7457 of what it was, 25.4 % lower");
   assert.match(change.lines[0], /^With it, a third of each thickness shearing with the bond: largest shear stress 16\.9 MPa, 2\.163 times the average, elastic limit 517\.8 N\/mm\.$/);
   assert.match(change.lines[1], /^Without it: largest shear stress 22\.66 MPa/);
   assert.match(change.lines[3], /^With a quarter of each thickness instead/);
@@ -764,4 +771,20 @@ test("what would make the joint stronger, with no value to try, is worked by a p
     assert.equal(routeJointAsk(text, false).route, "joint-answer", `${text} with no model`);
   }
   assert.equal(routeJointAsk("What load does it fail at?", true).route, "joint-answer");
+});
+
+test("the average and how many times it the largest is are said where they are asked for", () => {
+  const asked = say("What are the average and the largest shear stress?", EXAMPLE.report), average = EXAMPLE.report.adhesives[0].at_load!.average!;
+  assert.ok(asked.lines.includes(`The average over the bond is ${shown(average.shear)} MPa: the largest is ${shown(average.times)} times it.`));
+  assert.ok(!say("What is the largest shear stress?", EXAMPLE.report).lines.some((l) => l.startsWith("The average")));
+});
+
+test("a load asked for with its part of the plate's strength is answered with both (amendment 44)", () => {
+  const ask = "What load makes the film yield, and what percentage of the strap's strength is that?";
+  const report = structuredClone(EXAMPLE.report);
+  report.adhesives[0].breaks = { ...(report.adhesives[0].breaks ?? { direction: "tension", first: null, missing: [] }), adherends: {
+    load_in: { checked: true, whole: 1000, bond_holds: { limit: 0.4 } }, load_out: { checked: false } } } as never;
+  const lines = jointAnswer("limit", report, ask).lines;
+  assert.ok(lines[0].startsWith("The adhesive reaches its elastic limit at 40 % of what "), lines[0]);
+  assert.ok(!jointAnswer("limit", report, "What load makes the film yield?").lines.some((l) => l.includes(" % of what ")));
 });

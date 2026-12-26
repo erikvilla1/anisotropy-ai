@@ -68,6 +68,7 @@ from __future__ import annotations
 import math
 import time
 from collections.abc import Callable
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
@@ -286,7 +287,10 @@ def settle(step_path: Path | str, part_map: dict, setup: dict, element_size_mm: 
         joined(check, corners, FACTOR_WORDS if buckling else DISPLACEMENT_WORDS)
     name = BUCKLING_CHECK if buckling else DISPLACEMENT_CHECK
     answered.answer["checks"] = [c for c in answered.answer["checks"] if c.get("name") != name] + [check]
-    return answered
+    if not isinstance(answered, Solved):  # a test's stand-in for a solve
+        return answered
+    # the two coarser meshes judged, which show how far a buckling factor read beside the answer still falls (`part_beside`)
+    return replace(answered, coarser=tuple(solved[e["size_mm"]] for e in chosen[:-1] if e["size_mm"] > chosen[-1]["size_mm"]))
 
 
 def settle_pull(first: Solved, run: Callable[..., Solved], step_path: Path | str, part_map: dict, setup: dict,
@@ -294,7 +298,7 @@ def settle_pull(first: Solved, run: Callable[..., Solved], step_path: Path | str
                 on_stage: Callable[[str], None] | None) -> Solved:
     """A part pulled to failure by a support that moves, solved on the two coarser meshes too, and its largest force judged on three
     (see the module). Returns the finest of the three judged, its check of the ultimate load joined with the study's."""
-    from .part_damage import pulled_words
+    from .part_damage import NOT_ENDED, pulled_words
 
     (on_stage or (lambda _: None))(REFINE_STAGE)
     began = time.perf_counter()
@@ -312,7 +316,7 @@ def settle_pull(first: Solved, run: Callable[..., Solved], step_path: Path | str
         return {"size_mm": size, "rows": max(done.model.laid_across.values(), default=0), "elements": int(done.answer["mesh"]["elements"]),
                 "seconds": round(seconds, 2), "largest_force_n": float(pull["largest_force_n"]), "at_move_mm": float(pull["at_move_mm"]),
                 "first_fibre_force_n": None if fibre is None else float(fibre["force_n"]),
-                "softens": bool(found.get("mesh_settled")) and found.get("stopped") != "solves", "spread": found.get("stopped") == "solves",
+                "softens": bool(found.get("mesh_settled")) and found.get("stopped") not in NOT_ENDED, "spread": found.get("stopped") in NOT_ENDED,
                 "needed_mm": found.get("element_needed_mm")}
 
     def tried(size: float) -> dict | None:
@@ -350,7 +354,9 @@ def settle_pull(first: Solved, run: Callable[..., Solved], step_path: Path | str
     progressive = answered.answer["progressive"]
     check = next(c for c in answered.answer["checks"] if c.get("name") == PULL_CHECK)
     study = pull_study(chosen, found, series, progressive, part_map, setup, time.perf_counter() - began, own=answered is first)
-    check.update({"settled": bool(check.get("settled")) and study["settled"], "says": f"{check['says']}; {study['says']}",
+    # a part that bent away short of its break has no largest force for its meshes to settle (ADR-0205 amendment 8)
+    judged = check["says"] if progressive["stopped"] == "bent" else f"{check['says']}; {study['says']}"
+    check.update({"settled": bool(check.get("settled")) and study["settled"], "says": judged,
                   "meshes": study["meshes"], "quantities": study["quantities"], "left": study["left"], "mark": hole_study.SETTLED,
                   "ratio": RATIO, "study_seconds": study["seconds"], "begins_at": study["begins_at"]})
     progressive["ultimate_settled"] = check["settled"]

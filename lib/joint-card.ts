@@ -51,6 +51,23 @@ export function cardWords(said: JointSaid, report: JointReport | null, alone: bo
   return { lead: said.heading, second: first ?? null, rest };
 }
 
+/** Every answer of a card in words, a line said in one not said again in the next. */
+export function cardAnswers(said: JointSaid[], report: JointReport | null): { lead: string; second: string | null; rest: string[] }[] {
+  const told = new Set<string>();
+  return said.map((each) => cardWords(each, report, said.length === 1)).map((words) => {
+    const fresh = (line: string | null) => line !== null && !told.has(line) && !!told.add(line);
+    told.add(`${words.lead}.`);
+    return { lead: words.lead, second: fresh(words.second) ? words.second : null, rest: words.rest.filter(fresh) };
+  });
+}
+
+/** The sizes the message gave indirectly, each with the working it was found by ("150 mm + 150 mm − 275 mm = 25 mm"), out of what was read (ADR-0207
+ * amendment 3): said beside the answer, as nobody typed them. */
+export function workedOut(read: readonly string[]): string[] {
+  const each = read.flatMap((line) => /Worked out from your message: (.+)$/.exec(line)?.[1].split("; ") ?? []);
+  return each.length ? [`From your message: ${[...new Set(each)].join("; ")}.`] : [];
+}
+
 /** One value the answer was worked with: what it is, and the value as typed with its unit. */
 export type ValueRow = { is: string; value: string };
 const PLY_VALUES = ["E1", "E2", "G12", "nu12", "F1t", "F1c", "F2t", "F2c", "F6"] as const; // as the joint's panel names them (amendment 29)

@@ -37,6 +37,7 @@ from anisotropy_engine.failure import first_ply_failure
 from anisotropy_engine.laminate import Ply
 from anisotropy_engine.library import library_material
 from anisotropy_engine.repair import elastic_limit_load, repair_from_dict, repair_lap, repair_report
+from anisotropy_engine.repair.repair_file import A_PULL, ply_needs
 from anisotropy_engine.response import Loads, midplane_response, ply_surfaces
 from anisotropy_engine.rotation import stress_transformation
 from anisotropy_fea.mesher import gmsh_available
@@ -247,9 +248,8 @@ def test_the_load_at_the_site_is_the_largest_principal_load_within_the_reach_sig
 
 def test_the_engines_lap_gives_the_same_elastic_limit_load_for_a_load_of_either_sign_and_shear_of_the_other_sign(wing_setup):
     """The engine's lap is linear and takes tension positive: under -T the shear is the shear under T with its sign changed, and the
-    elastic limit load, the load's size times the strength over the largest shear, is the same. The repair page reads the stated load
-    signed (its verdict compares it with the elastic limit load as it stands), so the file states the load's size and the answer says
-    it is compressive."""
+    elastic limit load, the load's size times the strength over the largest shear, is the same. The file states the load with its
+    sign, and the repair page holds it to the limit by its size."""
     part_map, setup = wing_setup
     repair, _ = repair_from_dict(repair_file(read_repair(wing_request(), setup, part_map), 12.0))
     pulled, pushed = repair_lap(repair, 150e3), repair_lap(repair, -150e3)
@@ -416,7 +416,7 @@ def test_a_wall_whose_region_is_not_one_laminate_of_one_ply_is_refused(wing_setu
 
 def test_the_repair_file_is_the_engines_own_table_read_back_and_worked_by_hand(wing_setup):
     """The file names the library's ply at the setup's thickness, the stack in the load's axes, the steps, the cover turned with it,
-    the adhesive as written (its optional values passed on), a square panel twice the repair's width and the load's size; the engine
+    the adhesive as written (its optional values passed on), a square panel twice the repair's width and the load; the engine
     reads it back and works it, in the same units, to the report the repair page's own analysis gives."""
     part_map, setup = wing_setup
     read = read_repair(wing_request(cover={"angles_degrees": [45.0], "overlap_mm": 12.5}, adhesive=adhesive(poisson=0.35, peel_strength_MPa=40.0)),
@@ -493,17 +493,17 @@ def test_a_pulled_strips_repair_takes_the_bars_running_load_along_its_length_and
 
 @needs_gmsh
 @needs_ccx
-def test_a_pushed_strips_repair_is_worked_at_the_loads_size_and_said_to_be_compressive(parts):
-    """Pushed, the strip's load is the pull's with its sign changed: the answer says compression, the file states the load's size,
-    and the elastic limit load is the pull's; the basis says the wall's buckling at the repair is not checked."""
+def test_a_pushed_strips_repair_keeps_its_push_and_is_never_followed_as_a_pull(parts):
+    """Pushed, the strip's load is the pull's with its sign changed: the answer says compression, the file states a push, so the
+    runs that follow a pull to its end refuse it where they would answer a pull's load (ADR-0175 amendment 1), and the elastic limit load is the pull's; the basis says the wall's buckling at the repair is not checked."""
     path, mapped = parts["strip"]
     pulled = repair_part(path, mapped, strip_setup(), asked(), element_size_mm=5.0)
     pushed = repair_part(path, mapped, strip_setup(-FORCE), asked(), element_size_mm=5.0)
     plain(pushed)
     assert pushed["load"]["sense"] == "compression"
     assert pushed["load"]["running_N_per_mm"] == pytest.approx(-pulled["load"]["running_N_per_mm"], rel=1e-5)
-    assert pushed["repair_file"]["applied"]["load"] == pytest.approx(pulled["repair_file"]["applied"]["load"], rel=1e-5)
-    assert pushed["repair_file"]["applied"]["load"] > 0
+    assert pushed["repair_file"]["applied"]["load"] == pytest.approx(-pulled["repair_file"]["applied"]["load"], rel=1e-5)
+    assert A_PULL in ply_needs(*repair_from_dict(pushed["repair_file"])) and A_PULL not in ply_needs(*repair_from_dict(pulled["repair_file"]))
     assert pushed["hand"]["elastic_limit_load_N_per_mm"] == pytest.approx(pulled["hand"]["elastic_limit_load_N_per_mm"], rel=1e-4)
     assert "of compression there" in pushed["says"]
     assert "The load is compressive" in pushed["basis"] and "buckling at the repair is not checked" in pushed["basis"]

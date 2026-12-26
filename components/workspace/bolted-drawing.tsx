@@ -4,14 +4,14 @@
  * numbered and its sizes. Lengths along and across are to one scale; the plates' thicknesses to a larger one of their own. */
 
 import { shown, unitText } from "@/lib/repair";
-import { mostLoaded, type BoltedReport } from "@/lib/bolted";
+import { mostLoaded, type BoltedDrawing as Drawn, type BoltedReport } from "@/lib/bolted";
 import { useWidth } from "./card-plot";
 
 const INNER = "#8c97a5", OUTER = "#c5ccd5", EDGE = "#46505c", BOLT = "#3b434d", STRONG = "#2a6fc9";
 
-export function BoltedDrawing({ report }: { report: BoltedReport }) {
+export function BoltedDrawing({ report, drawing: d }: { report: BoltedReport; drawing: Drawn }) {
   const [box, W] = useWidth();
-  const { drawing: d, kind, shear, names } = report, patch = kind === "patch", unit = unitText(report.units.length), double = shear === "double";
+  const { kind, shear, names } = report, patch = kind === "patch", unit = unitText(report.units.length), double = shear === "double";
   const end = d.end ?? 1.5 * d.bolt, along = d.rows[d.rows.length - 1];
   // the rows' places: on a joint from the end the middle plate is pulled at; on a patch in from its edge, then the same again past the hole
   const overlap = along + 2 * end, half = overlap + (d.covers ?? 2 * end) / 2, long = patch ? 2 * half : overlap;

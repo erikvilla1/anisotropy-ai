@@ -2,8 +2,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
+  LONG_FOR_CRACK_SHORT, meshGives,
   ADHESIVE_FIELDS, answerWords, bondModelWords, bondNeedsWords, bondWords, CARRIES_IS_NOT_THE_STRENGTH, DAMAGE_FIELDS, ENERGY_FIELDS, EXAMPLE_REPAIR, EXTERNAL_REPAIR, inSentence, kindOf, layupText, LET_GO_IS_NOT_THE_STRENGTH, BOND_ONSET_UNSETTLED, LIMITS, materialMode, modelWords, needsWords, NOT_THE_STRENGTH, peakPlace, PLIES_NO_ANSWER, pliesFinerLine, pliesLine, pliesSettleLine, settleWords,
-  patchOffWords, pliesModelWords, pliesNeedsWords, pliesProgress, pliesWords, plyBefore, plyName,
+  patchOffWords, pliesModelWords, pliesNeedsWords, pliesProgress, panelSlipWords, pliesWords, plyBefore, plyName,
   REPAIR_MATERIALS, REPAIR_UNIT_LABELS, repairFileName, repairVerdict, repairRows, repairToml, sameRepair, sentence, shown, sliceWords, SHEAR_FIELDS, statedGroups, stepLengths, twoAnswersDiffer, unitsOf, valueAt, withKind, withKindKept, withLaminateMaterial, withLibraryMaterial,
   withTypedMaterial, withValue, WHY_TWO_ANSWERS, PANEL_HOLDS, panelHeld, GAUGE_FACES, GAUGE_FIELD, gaugeWords, isWoven, orderWords, overStrip, panelGauge, withWeave, WOVEN_ENERGY_FIELDS, pocketFill, withPocket, POCKET_FIELDS, PART_WORDS, DELAMINATION_FIELDS, DELAMINATION_PLACES, delaminationPlace, withDelamination, type PliesEvent, type RepairAnswer, type RepairBond, type RepairDescription, type RepairPliesJob, type RepairSolve,
 } from "../lib/repair";
@@ -223,8 +224,9 @@ test("two descriptions are the same repair value for value, and the limits are s
   assert.ok(sameRepair(EXAMPLE_REPAIR, JSON.parse(JSON.stringify(EXAMPLE_REPAIR))));
   assert.ok(!sameRepair(EXAMPLE_REPAIR, withValue(EXAMPLE_REPAIR, "applied.load", 120)));
   assert.ok(!sameRepair(null, EXAMPLE_REPAIR));
-  assert.equal(LIMITS.length, 8);
+  assert.equal(LIMITS.length, 9);
   assert.ok(LIMITS.some((line) => /worked for a pull alone/.test(line) && /whether its panel buckles is not checked/.test(line)));
+  assert.ok(LIMITS.some((line) => /shears as it is pulled/.test(line) && /is not done for it, since it would read too strong/.test(line)));
   assert.ok(LIMITS.some((line) => /the laminate's own plies never do; crushing across the fibres is not followed/.test(line) && /the load it carries in this model is not the repair's strength/.test(line)));
   assert.ok(LIMITS.some((line) => /not where the repair fails/.test(line)));
   assert.ok(LIMITS.some((line) => /the load at which the bond lets go is not the repair's strength/.test(line)));
@@ -292,6 +294,17 @@ test("the repair carried until it cannot hold the load, in the page's words: wha
   assert.equal(words.gives, "What gives is the plies: no part of the bond has parted at that load.");
   assert.equal(words.mesh, "This is one mesh. Carry it on a finer one to see how far the load moves with the mesh.");
   assert.equal(words.panel, "", "a run made before the panel without its repair was carried says nothing of it");
+  // the bond's crack in elements too long for it (ADR-0141 amendment 10): what the mesh gives, never a settled load, with no break begun
+  const coarse = { ...report, unsettled: { matrix_side_by_side: 0, break_path_ratio: 1, break_path_coarser: false, break_set: false, break_band_ratio: 0, crack_strength_share: 0.273 } };
+  const long = pliesWords(coarse);
+  assert.equal(long.headline, "This mesh gives 1,164 N/mm in this model");
+  assert.equal(long.unsettled, "Some elements are too long for a crack in the bond to run through at the bond's own strength, so there its strength was lowered, to 27 % of its own at the "
+    + "least, and its fracture energy kept. The largest load held is what this mesh gives, not a settled value: a finer mesh says how far it moves.");
+  assert.equal(long.short, `It does not carry 1,169 N/mm. ${LONG_FOR_CRACK_SHORT} ${CARRIES_IS_NOT_THE_STRENGTH}`);
+  assert.equal(long.card, "this mesh gives 1,164 N/mm in this model and not 1,169 N/mm; the mesh is coarse for the bond's crack, so it is not a settled value. Not the repair's strength.");
+  assert.deepEqual([meshGives(coarse), meshGives(report), meshGives(null)], [true, true, false]);
+  const short = { ...coarse, unsettled: { ...coarse.unsettled, crack_strength_share: 1 } };
+  assert.deepEqual([meshGives(short), pliesWords(short).headline, pliesWords(short).unsettled], [false, "The slice carries 1,164 N/mm in this model", ""]);
   // the same panel without its repair, carried alike (ADR-0141 amendment 3): the share of it the repair carries, and the two moduli
   const panel = { held: 1650, not_held: 1657, why: "parted", ended: "closed", onset: { load: 624, what: "a crack" }, fibres_break: 1441, share: 1185 / 1650 };
   const withPanel = pliesWords({ ...report, unrepaired: panel }).panel;
@@ -349,6 +362,17 @@ test("the repair carried until it cannot hold the load, in the page's words: wha
   assert.equal(open.card, "this mesh gives at least 1,164 N/mm in this model; a break had begun by then, so it may read high. Not the repair's strength.");
   assert.equal(pliesWords({ ...report, ended: "time" }).bracket, "It holds 1,164 N/mm and does not hold 1,169 N/mm. The run reached the time it is given before the two were brought nearer.");
   assert.equal(pliesWords({ ...report, ended: "levels" }).short, `It does not carry 1,169 N/mm. The run reached its limit of loads tried before the two were brought nearer. A break had begun by then, so these loads are what this mesh gives and may read high. ${CARRIES_IS_NOT_THE_STRENGTH}`);
+});
+
+test("a load the whole panel sets, and not the slice, says the panel's width, its line and that it may hold less", () => {
+  const report = PLIES.report!, held = { ...report, load: { ...report.load, held: 188.4, not_held: 189, why: "panel", panel: { load: 189, line: 45, width: 91 } } };
+  const why = "the whole panel, 91 mm wide with its hole, holds no more: its plies would part along a line at 45° to the load, through the hole from side to side. "
+    + "That limit is worked by hand from the plies' strengths, and the panel may hold less";
+  assert.equal(panelSlipWords(held), why);
+  assert.equal(pliesWords(held).bracket, `It holds 188.4 N/mm and does not hold 189 N/mm: ${why}.`);
+  assert.equal(orderWords(held).at(-1), `It does not hold 189 N/mm: ${why}.`);
+  // a limit the slice does not reach is not spoken of
+  assert.equal(panelSlipWords({ ...held, load: { ...held.load, why: "parted" } }), "");
 });
 
 test("the order in which a repair fails, in the page's words: the first softening at its own load, each other first between the two loads held it was found between, then the load it does not hold (ADR-0141 amendment 2)", () => {
