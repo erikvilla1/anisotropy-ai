@@ -68,3 +68,76 @@ def whole_numbers(sentence: str, fractions: bool = True) -> str:
         sentence_now = out
     out = _FRACTION.sub(worked, sentence_now)
     return _DIVIDED.sub(lambda m: f"{v}{m[2]}" if (v := _divided(Decimal(m[1]), Decimal(m[3]))) else m.group(), out)
+
+
+# ---------------------------------------------------------------------------------------- the sizes bolts are named by (ADR-0236 amendment 7)
+
+_BOLT = r"(?:bolts?|fasteners?|rivets?|pins?|screws?|studs?|holes?|hi-?loks?)"
+# an inch thread, by its size and its threads to the inch ("1/4-20 UNC"): only the pairs the unified series has, so that "1/4-20" is never a range
+_THREADS = {"1/4": "20|28|32", "5/16": "18|24|32", "3/8": "16|24|32", "7/16": "14|20", "1/2": "13|20", "9/16": "12|18", "5/8": "11|18", "3/4": "10|16", "7/8": "9|14"}
+_INCH_THREAD = re.compile("|".join(rf"(?<![\w./-]){size}\s?[-–]\s?(?:{per})(?![\w./]|-\d)" for size, per in _THREADS.items()))
+# a numbered thread ("#10-32"), whose diameter is 0.060 in and 0.013 in more for each number; a rivet's number counts otherwise
+_NUMBERED_THREAD = re.compile(r"(?:#|\b[Nn]o\.?\s?)(\d{1,2})(?:\s?[-–]\s?(?:24|28|32|36|40)\b|(?=\s+(?:\w+\s+)?screws\b))")
+# a fraction right before what it sizes, with no unit ("3/16 rivets"): inches, as such a size always is
+_BARE_FRACTION = re.compile(rf"(?<![\w./-])(?<!\d\s)([1357]|9|11|13|15)/(4|8|16|32)(?=[\s-]+(?:(?:dia(?:meter|\.)?|steel|titanium|alumin(?:i?um)|solid|blind|countersunk)\s+)?{_BOLT}\b)")
+_PARTS = {"half": 2, "third": 3, "quarter": 4, "eighth": 8, "sixteenth": 16, "thirty-second": 32}
+_TOPS = {"one": 1, "three": 3, "five": 5, "seven": 7, "nine": 9, "eleven": 11, "thirteen": 13, "fifteen": 15}
+_INCH = r"(?:\s*-\s*|\s+)(?:of\s+an?\s+|an\s+)?inch(?:es)?\b"
+# "three-eighths inch", "three quarters of an inch"; "three quarter inch bolts" may be three bolts, and is left as it stands
+_WORD_FRACTION = re.compile(rf"(?<!\band\s)(?<!\band\sa\s)\b(?:({'|'.join(_TOPS)})(?:-(half|quarter|eighth|sixteenth|thirty-second)s?|\s+(quarter|eighth|sixteenth|thirty-second)s))({_INCH})", re.I)
+_ONE_PART = re.compile(rf"(\ban?\s+)?(?<!\band\s)(?<!\band\sa\s)(?<!\band\san\s)(?<!-)\b(?<!\bthree\s)(?<!\bfive\s)(?<!\bseven\s)(half|quarter|eighth|sixteenth)({_INCH})", re.I)
+_MIXED = re.compile(r"\b(?:(?P<n>one|two|three|four|five|six)\s+and\s+(?:(?:an?|one)[\s-]+(?P<of>half|quarter|eighth)|(?P<top>three|five|seven)[\s-]+(?P<ofs>quarter|eighth)s)(?:\s*-\s*|\s+)inch(?:es)?\b"
+                    r"|an?\s+inch\s+and\s+(?:an?\s+(?P<of1>half|quarter|eighth)|(?P<top1>three|five|seven)[\s-]+(?P<ofs1>quarter|eighth)s))\b", re.I)
+_WORDS = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10}
+_SOME_DIAMETERS = re.compile(rf"(?<!s of )\b({'|'.join(_WORDS)})(\s+and\s+a\s+half)?(?=\s+(?:(?:bolt|fastener|rivet|pin|hole)\s+)?diameters?\b)", re.I)
+_DOUBLE_PRIME = re.compile(r"(?<=\d)\s?[\"″”](?![A-Za-z0-9])")
+
+
+def fastener_sizes(sentence: str) -> str:
+    """The sentence with every size a bolt goes by in words or by its inch thread written as a length: "1/4-20 bolts" and "quarter inch bolts" as
+    "0.25 in bolts", "#10-32" as "0.19 in" and "three diameters" as "3 diameters". A size that could be read two ways ("three
+    quarter inch bolts") stays as written. What a bolted joint's model is shown and its checks read; reading it twice changes nothing."""
+
+    def inches(value: Decimal) -> str:
+        return f"{_plain_digits(value)} in"
+
+    out = _INCH_THREAD.sub(lambda m: inches(Decimal(m[0].split("/")[0]) / Decimal(re.match(r"\d+", m[0].split("/")[1])[0])), sentence)
+    out = _NUMBERED_THREAD.sub(lambda m: inches(Decimal("0.060") + Decimal("0.013") * int(m[1])) if int(m[1]) <= 12 else m[0], out)
+    out = _BARE_FRACTION.sub(lambda m: inches(Decimal(m[1]) / Decimal(m[2])) if int(m[1]) < int(m[2]) else m[0], out)
+    out = _worded(out)
+    return _SOME_DIAMETERS.sub(lambda m: f"{_WORDS[m[1].lower()]}{'.5' if m[2] else ''}", out)
+
+
+def _worded(sentence: str) -> str:
+    """The sentence with each fraction of an inch written in words as a length: "a quarter inch" as "0.25 in"."""
+
+    def inches(value: Decimal) -> str:
+        return f"{_plain_digits(value)} in"
+
+    def part(top: str, of: str) -> str | None:
+        value = _divided(Decimal(_TOPS[top.lower()]), Decimal(_PARTS[of.lower()]))
+        return None if value is None else f"{value} in"
+
+    out = _MIXED.sub(lambda m: inches(_WORDS[(m["n"] or "one").lower()] + Decimal(_TOPS[(m["top"] or m["top1"] or "one").lower()]) / _PARTS[(m["of"] or m["ofs"] or m["of1"] or m["ofs1"]).lower()]), sentence)
+    out = _WORD_FRACTION.sub(lambda m: part(m[1], m[2] or m[3]) or m[0], out)
+    return _ONE_PART.sub(lambda m: f"{'' if re.search(r'an?\s+inch', m[3], re.I) else m[1] or ''}{_divided(Decimal(1), Decimal(_PARTS[m[2].lower()]))} in", out)
+
+
+def worded_inches(sentence: str) -> str:
+    """The sentence with a length in words or with an inch mark written in figures ("a quarter inch long", 0.25"), as a bonded joint's is read. A
+    fraction of an inch that could be a count of things ("three quarter inch plates") stays as written."""
+    return inch_marks(_worded(sentence))
+
+
+def inch_marks(sentence: str) -> str:
+    """The sentence with each inch mark after a number written as its unit (0.25" as 0.25 in); one that opens a quotation is left as it stands."""
+    return sentence if re.search(r"(?:^|[\s(])[\"“]\S", sentence) else _DOUBLE_PRIME.sub(" in", sentence)
+
+
+# a metric thread, whatever is written after its size: M8, M8x1.25, M8 x 1.25 x 30, M8-1.25, M8s. "M20 MPa" is none.
+_METRIC = re.compile(r"\bM(\d{1,2}(?:\.\d)?)(?![\d.]*\d)(?=\s*[x×*-]\s*\d|s?\b)(?!\s*(?:k|M|G)?(?:Pa|N)\b)")
+
+
+def metric_threads(sentence: str) -> list[float]:
+    """The diameters of the metric threads a sentence names, in millimetres, once each."""
+    return list(dict.fromkeys(float(found[1]) for found in _METRIC.finditer(sentence)))

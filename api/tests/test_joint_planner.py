@@ -249,7 +249,7 @@ def test_a_pull_given_as_a_force_on_a_width_is_stated_as_written_and_divided_out
     assert out.ok, out.reasons
     assert out.steps[0]["line"] == "Describe the joint: the load 6 kN on a width of 40 mm (150 N/mm)"
     table = jp.described(held(), [{**out.steps[0], "state": "planned"}])
-    assert table["applied"] == {"load": 150.0, "width": 40.0}
+    assert table["applied"] == {"load": 150.0, "width": 40.0, "force_on": "joint"}
     assert jp.joint_view(FORCE_ASK, table)["joint"]["load_width"] == "40 mm" and "load_width" not in jp.joint_view(FORCE_ASK, held())["joint"]
     paths = {p["path"]: p["is"] for p in jp.joint_view(FORCE_ASK, held())["paths"]}
     assert "total force" in paths["applied.force"] and "width" in paths["applied.width"]
@@ -913,9 +913,9 @@ def test_the_most_a_longer_bond_carries_is_part_of_the_load_it_fails_at():
     asked = f"{LETTERED.split(' Find')[0]} What load does lap M fail at? {quote['quote']}."
     one = plan(step("describe", LETTERED.split(" Find")[0], stated=LAP_M, whole=True), step("answer", "What load does lap M fail at?", question="What load does lap M fail at?", asks="failure"), unread=[quote])
     out = checked(one, asked, {})
-    assert out.ok and not out.unread, out.reasons or out.unread
+    assert out.ok and [part["reason"] for part in out.unread] == ["not_used"] and "Lap N" in out.unread[0]["quote"], "only lap M is worked, and what the sentence gives of lap N is said to be left"
     limit = plan(one["steps"][0], one["steps"][1] | {"args": one["steps"][1]["args"] | {"asks": "limit"}}, unread=[quote])
-    assert [u["quote"] for u in checked(limit, asked, {}).unread] == [quote["quote"]], "an answer that does not hold it leaves it out"
+    assert [u["quote"] for u in checked(limit, asked, {}).unread if u["reason"] != "not_used"] == [quote["quote"]], "an answer that does not hold it leaves it out"
 
 
 def test_a_comparison_whose_part_asks_for_each_profile_is_joints_side_by_side():

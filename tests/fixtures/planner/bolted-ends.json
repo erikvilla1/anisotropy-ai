@@ -1,0 +1,472 @@
+{
+ "proposed": {
+  "id": "5d1f2c3a-7777-4888-9999-000000000001",
+  "kind": "bolted",
+  "project": null,
+  "ask": "A 6 mm steel plate is lapped on a 9 mm steel plate with one row of 10 mm bolts, 50 mm apart. The 6 mm plate has 13 mm from the holes to its end, the 9 mm one 38 mm. The plates take 480 MPa in tension and 900 MPa in bearing with no stress concentration (Kt = 1), the bolts 800 MPa in shear. What load does it fail at?",
+  "state": "proposed",
+  "steps": [
+   {
+    "n": 1,
+    "role": "Setup",
+    "tool": "describe",
+    "line": "State the joint: in mm-MPa; the bolts in single shear; the plate the load comes in through: thickness 6 mm, distance to the plate's end 13 mm; the plate the load leaves through: thickness 9 mm, distance to the plate's end 38 mm; both plates: material metal, tension strength 480 MPa, bearing strength 900 MPa, Kte 1.0; 1 row of bolts; the bolts: diameter 10 mm, shear strength 800 MPa; the layout: spacing across the load 50 mm",
+    "quote": "A 6 mm steel plate is lapped on a 9 mm steel plate",
+    "regions": [],
+    "change": {
+     "action": "describe",
+     "stated": [
+      {
+       "path": "units",
+       "value": "mm-MPa",
+       "unit": null
+      },
+      {
+       "path": "shear",
+       "value": "single",
+       "unit": null
+      },
+      {
+       "path": "members.inner.thickness",
+       "value": 6.0,
+       "unit": "mm"
+      },
+      {
+       "path": "members.outer.thickness",
+       "value": 9.0,
+       "unit": "mm"
+      },
+      {
+       "path": "members.all.material",
+       "value": "metal",
+       "unit": null
+      },
+      {
+       "path": "rows.count",
+       "value": 1,
+       "unit": null
+      },
+      {
+       "path": "bolt.diameter",
+       "value": 10.0,
+       "unit": "mm"
+      },
+      {
+       "path": "layout.pitch",
+       "value": 50.0,
+       "unit": "mm"
+      },
+      {
+       "path": "members.inner.edge_distance",
+       "value": 13.0,
+       "unit": "mm"
+      },
+      {
+       "path": "members.outer.edge_distance",
+       "value": 38.0,
+       "unit": "mm"
+      },
+      {
+       "path": "members.all.tension_strength",
+       "value": 480.0,
+       "unit": "MPa"
+      },
+      {
+       "path": "members.all.bearing_strength",
+       "value": 900.0,
+       "unit": "MPa"
+      },
+      {
+       "path": "members.all.concentration",
+       "value": 1.0,
+       "unit": null
+      },
+      {
+       "path": "bolt.shear_strength",
+       "value": 800.0,
+       "unit": "MPa"
+      }
+     ],
+     "whole": true
+    },
+    "question": null,
+    "state": "planned",
+    "note": null
+   },
+   {
+    "n": 2,
+    "role": "Report",
+    "tool": "answer",
+    "line": "Answer: what load does it fail at? (read as: the load it fails at, and what fails first)",
+    "quote": "What load does it fail at?",
+    "regions": [],
+    "change": {
+     "asks": "failure"
+    },
+    "question": "What load does it fail at?",
+    "state": "planned",
+    "note": null
+   }
+  ],
+  "done": [
+   "State the joint: in mm-MPa; the bolts in single shear; the plate the load comes in through: thickness 6 mm, distance to the plate's end 13 mm; the plate the load leaves through: thickness 9 mm, distance to the plate's end 38 mm; both plates: material metal, tension strength 480 MPa, bearing strength 900 MPa, Kte 1.0; 1 row of bolts; the bolts: diameter 10 mm, shear strength 800 MPa; the layout: spacing across the load 50 mm"
+  ],
+  "base": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+  "question": null,
+  "unread": [],
+  "reason": null,
+  "writer": "anthropic",
+  "model": "claude-opus-5-5",
+  "job": null,
+  "version": null,
+  "requests_left": 29,
+  "created_at": "2026-11-26T09:00:00+00:00",
+  "approved_at": null,
+  "withheld": false,
+  "run_id": "5d1f2c3a-7777-4888-9999-000000000002",
+  "cases": [],
+  "case": null
+ },
+ "approved": {
+  "plan": {
+   "id": "5d1f2c3a-7777-4888-9999-000000000001",
+   "kind": "bolted",
+   "project": null,
+   "ask": "A 6 mm steel plate is lapped on a 9 mm steel plate with one row of 10 mm bolts, 50 mm apart. The 6 mm plate has 13 mm from the holes to its end, the 9 mm one 38 mm. The plates take 480 MPa in tension and 900 MPa in bearing with no stress concentration (Kt = 1), the bolts 800 MPa in shear. What load does it fail at?",
+   "state": "done",
+   "steps": [
+    {
+     "n": 1,
+     "role": "Setup",
+     "tool": "describe",
+     "line": "State the joint: in mm-MPa; the bolts in single shear; the plate the load comes in through: thickness 6 mm, distance to the plate's end 13 mm; the plate the load leaves through: thickness 9 mm, distance to the plate's end 38 mm; both plates: material metal, tension strength 480 MPa, bearing strength 900 MPa, Kte 1.0; 1 row of bolts; the bolts: diameter 10 mm, shear strength 800 MPa; the layout: spacing across the load 50 mm",
+     "quote": "A 6 mm steel plate is lapped on a 9 mm steel plate",
+     "regions": [],
+     "change": {
+      "whole": true,
+      "action": "describe",
+      "stated": [
+       {
+        "path": "units",
+        "unit": null,
+        "value": "mm-MPa"
+       },
+       {
+        "path": "shear",
+        "unit": null,
+        "value": "single"
+       },
+       {
+        "path": "members.inner.thickness",
+        "unit": "mm",
+        "value": 6.0
+       },
+       {
+        "path": "members.outer.thickness",
+        "unit": "mm",
+        "value": 9.0
+       },
+       {
+        "path": "members.all.material",
+        "unit": null,
+        "value": "metal"
+       },
+       {
+        "path": "rows.count",
+        "unit": null,
+        "value": 1
+       },
+       {
+        "path": "bolt.diameter",
+        "unit": "mm",
+        "value": 10.0
+       },
+       {
+        "path": "layout.pitch",
+        "unit": "mm",
+        "value": 50.0
+       },
+       {
+        "path": "members.inner.edge_distance",
+        "unit": "mm",
+        "value": 13.0
+       },
+       {
+        "path": "members.outer.edge_distance",
+        "unit": "mm",
+        "value": 38.0
+       },
+       {
+        "path": "members.all.tension_strength",
+        "unit": "MPa",
+        "value": 480.0
+       },
+       {
+        "path": "members.all.bearing_strength",
+        "unit": "MPa",
+        "value": 900.0
+       },
+       {
+        "path": "members.all.concentration",
+        "unit": null,
+        "value": 1.0
+       },
+       {
+        "path": "bolt.shear_strength",
+        "unit": "MPa",
+        "value": 800.0
+       }
+      ]
+     },
+     "question": null,
+     "state": "done",
+     "note": null
+    },
+    {
+     "n": 2,
+     "role": "Report",
+     "tool": "answer",
+     "line": "Answer: what load does it fail at? (read as: the load it fails at, and what fails first)",
+     "quote": "What load does it fail at?",
+     "regions": [],
+     "change": {
+      "asks": "failure"
+     },
+     "question": "What load does it fail at?",
+     "state": "done",
+     "note": null
+    }
+   ],
+   "done": [
+    "State the joint: in mm-MPa; the bolts in single shear; the plate the load comes in through: thickness 6 mm, distance to the plate's end 13 mm; the plate the load leaves through: thickness 9 mm, distance to the plate's end 38 mm; both plates: material metal, tension strength 480 MPa, bearing strength 900 MPa, Kte 1.0; 1 row of bolts; the bolts: diameter 10 mm, shear strength 800 MPa; the layout: spacing across the load 50 mm"
+   ],
+   "base": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+   "question": null,
+   "unread": [],
+   "reason": null,
+   "writer": "anthropic",
+   "model": "claude-opus-5-5",
+   "job": null,
+   "version": null,
+   "requests_left": 29,
+   "created_at": "2026-11-26T09:00:00+00:00",
+   "approved_at": "2026-11-26T09:00:00+00:00",
+   "withheld": false,
+   "run_id": null,
+   "cases": [],
+   "case": null
+  },
+  "bolted": {
+   "units": "mm-MPa",
+   "bolt": {
+    "diameter": 10.0,
+    "shear_strength": 800.0
+   },
+   "rows": [
+    {}
+   ],
+   "members": {
+    "inner": {
+     "material": "metal",
+     "tension_strength": 480.0,
+     "bearing_strength": 900.0,
+     "concentration": 1.0,
+     "thickness": 6.0,
+     "edge_distance": 13.0
+    },
+    "outer": {
+     "material": "metal",
+     "tension_strength": 480.0,
+     "bearing_strength": 900.0,
+     "concentration": 1.0,
+     "thickness": 9.0,
+     "edge_distance": 38.0
+    }
+   },
+   "shear": "single",
+   "layout": {
+    "pitch": 50.0
+   }
+  },
+  "report": {
+   "kind": "joint",
+   "shear": "single",
+   "names": {
+    "inner": "the plate the load comes in through",
+    "outer": "the plate the load leaves through"
+   },
+   "units": {
+    "length": "mm",
+    "stress": "MPa",
+    "load": "N/mm",
+    "force": "N"
+   },
+   "strip": {
+    "width": 50.0,
+    "across": [
+     1
+    ],
+    "whole": false
+   },
+   "failure": {
+    "mode": "bearing",
+    "member": "inner",
+    "row": 1,
+    "words": "bearing in the plate the load comes in through",
+    "load": 1080.0,
+    "strength": 900.0
+   },
+   "checks": [
+    {
+     "mode": "bearing",
+     "member": "inner",
+     "row": 1,
+     "words": "bearing in the plate the load comes in through",
+     "load": 1080.0,
+     "strength": 900.0
+    },
+    {
+     "mode": "bolt_shear",
+     "member": null,
+     "row": 1,
+     "words": "shear of the bolts",
+     "load": 1256.637061435917,
+     "strength": 800.0
+    },
+    {
+     "mode": "bearing",
+     "member": "outer",
+     "row": 1,
+     "words": "bearing in the plate the load leaves through",
+     "load": 1620.0,
+     "strength": 900.0
+    },
+    {
+     "mode": "net_section",
+     "member": "inner",
+     "row": 1,
+     "words": "tension across the holes in the plate the load comes in through",
+     "load": 2304.0,
+     "strength": 480.0,
+     "concentration": 1.0
+    },
+    {
+     "mode": "net_section",
+     "member": "outer",
+     "row": 1,
+     "words": "tension across the holes in the plate the load leaves through",
+     "load": 3456.0,
+     "strength": 480.0,
+     "concentration": 1.0
+    }
+   ],
+   "not_checked": [
+    "shear-out behind the holes of both plates"
+   ],
+   "asks": [
+    "the shear strength of the plate the load comes in through"
+   ],
+   "at": {
+    "load": 1080.0,
+    "what": "failure",
+    "strip_force": 54000.0
+   },
+   "rows": [
+    {
+     "row": 1,
+     "bolts": 1,
+     "share": 1.0,
+     "bolt_load": 54000.0,
+     "bolt_shear": 687.5493541569879,
+     "inner": {
+      "load": 1080.0,
+      "bearing": 900.0,
+      "average": 225.0,
+      "concentration": 1.0,
+      "peak": 225.0
+     },
+     "outer": {
+      "load": 1080.0,
+      "bearing": 600.0,
+      "average": 150.0,
+      "concentration": 1.0,
+      "peak": 150.0
+     }
+    }
+   ],
+   "rules": [
+    {
+     "rule": "end_distance",
+     "words": "holes to the end of the plate the load comes in through, along the load",
+     "value": 1.3,
+     "limit": "at least 2 D",
+     "meets": false,
+     "source": "MIL-HDBK-17-3F, volume 3, 12.3.1.2 (C-23) and 8.3.4.3.4"
+    },
+    {
+     "rule": "end_distance",
+     "words": "holes to the end of the plate the load leaves through, along the load",
+     "value": 3.8,
+     "limit": "at least 2 D",
+     "meets": true,
+     "source": "MIL-HDBK-17-3F, volume 3, 12.3.1.2 (C-23) and 8.3.4.3.4"
+    },
+    {
+     "rule": "spacing_across",
+     "words": "bolt to bolt, across the load",
+     "value": 5.0,
+     "limit": "at least 4 D",
+     "meets": true,
+     "source": "MIL-HDBK-17-3F, volume 3, 8.3.4.3.4"
+    }
+   ],
+   "assumptions": [
+    "The plates are held flat: the bending from the offset between the two plates is left out, and it lowers the real strength.",
+    "The holes are taken at the bolts' own diameter, as no hole diameter is stated."
+   ],
+   "unchecked": [
+    {
+     "mode": "shear_out",
+     "member": "inner",
+     "wants": [
+      "strength"
+     ],
+     "kept": false,
+     "below": 562.5
+    },
+    {
+     "mode": "shear_out",
+     "member": "outer",
+     "wants": [
+      "strength"
+     ],
+     "kept": true,
+     "below": 90.9090909090909
+    }
+   ],
+   "at_most": true,
+   "drawing": {
+    "inner_thickness": 6.0,
+    "outer_thickness": 9.0,
+    "bolt": 10.0,
+    "hole": 10.0,
+    "rows": [
+     0.0
+    ],
+    "strip": 50.0,
+    "across": [
+     1
+    ],
+    "pitch": 50.0,
+    "end": 13.0,
+    "covers": null,
+    "outer_end": 38.0
+   }
+  },
+  "missing": [],
+  "question": null,
+  "compared": {},
+  "engine_version": "0.1.0",
+  "run_id": "5d1f2c3a-7777-4888-9999-000000000003"
+ }
+}

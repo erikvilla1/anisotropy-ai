@@ -35,8 +35,9 @@ from anisotropy_engine.units import UNIT_SYSTEMS, UNITS, to_si, units_of
 from .planner import CHECK_VALUES, MAX_STEPS, VALUES_FIRST, Checked, Planned, asks_a_value, _nullable, _question_reason, _quote_reason, answer_line, asked_unplanned, asks_for, decimal_points, left_out, plan_with, quotes_of, settling, shown_numbers
 from .planner_kinds import REFUSALS, REPAIR_UNITS, _count, _no_unit, _number, _opened, _schema, _step, _unit, name_written, repair_digest, rows_listed
 from .proposals import _NUMBER as NUMBER, line_load_unit, number_of, unit_named
-from . import specialists, tool_list, typical_values
+from . import joint_words, specialists, tool_list, typical_values
 from .joint_parts import Parts
+from .numbers_read import worded_inches
 from .worked_values import is_working, plain_value, worked_entry, workings_said
 from .written_layup import dropped_side_written, layup_written
 
@@ -658,6 +659,9 @@ def _stated(entries: Any, sentence: str) -> tuple[list[dict[str, Any]], list[str
 # a temperature's scale where a sentence writes one: "°F", "deg C", "degrees Fahrenheit", "300 F", "per K", "177C"
 _SCALE = r"(?:(?:°|º|deg(?:rees?)?\b\.?)\s*(?P<a>[cfk]|celsius|fahrenheit|kelvin)\b|(?P<b>celsius|fahrenheit|kelvin)\b|(?<=[\d/])\s*(?P<c>[cfk])\b|(?<=per)\s+(?P<d>[cfk])\b)"
 _COOLED = re.compile(r"\b(?:cool\w*|chill\w*|cold\w*|drop\w*|fall\w*|fell|decreas\w*|below\s+(?:that|it|this|(?:the\s+|its\s+)?(?:cur|bond)\w*))\b", re.I)
+_BESIDE_CHANGE = r"\s*(?:(?:°|deg(?:rees?)?\b\.?)\s*(?:[CFK]\b|celsius\b|fahrenheit\b)?|[CFK]\b|celsius\b|fahrenheit\b|kelvin\b)\s*"
+_UNDER = re.compile(_BESIDE_CHANGE + r"(?:lower|less|below|under|beneath|colder|cooler|down)\b(?!\s+(?:zero|freezing|0))", re.I)  # "40 °C lower than when bonded" (amendment 48)
+_OVER = re.compile(_BESIDE_CHANGE + r"(?:higher|more|above|over|hotter|warmer|up)\b(?!\s+(?:zero|freezing|0))", re.I)
 _HEATED = re.compile(r"\b(?:heat\w*|warm\w*|hot\w*|ris(?:es?|ing)|rose|increas\w*)\b", re.I)
 
 
@@ -701,6 +705,10 @@ def _degree_unit(value: Any, unit: str | None, kind: str, sentence: str) -> tupl
 def _cooling(value: Any, sentence: str) -> str | None:
     """Why a temperature change has the wrong sign: the sentence only cools the joint and the step heats it, or the other way round."""
     cooled, heated = bool(_COOLED.search(sentence)), bool(_HEATED.search(sentence))
+    beside = [sentence[found.end():] for found in NUMBER.finditer(sentence) if (number := number_of(found.group())) is not None and abs(number) == abs(value)]
+    under, over = any(_UNDER.match(after) for after in beside), any(_OVER.match(after) for after in beside)
+    if under != over:  # the words right after the number say it, whatever the rest of the sentence does
+        cooled, heated = under, over
     equal = re.search(rf"=\s*\+?\s*{re.escape(f'{abs(value):g}')}(?![\d.])", sentence)  # "dT = 40 °C" says its own sign
     if value > 0 and cooled and not heated and not equal:
         return f"the sentence cools the joint, so its change is negative: -{value:g}, not {value:g}"
@@ -1167,6 +1175,7 @@ def check_joint_plan(raw: dict[str, Any], sentence: str, joint: dict[str, Any]) 
         elif out.question and not settling() and not PLY_ASKED.search(out.question) and asks_a_value(out.question, sentence):
             out.question, out.reasons = None, [VALUES_FIRST]
         return out
+    given: list[Any] = []  # every entry the plan states, for the values of the sentence that no step uses (amendment 48)
     planned: list[tuple[int, str, Any, str]] = []  # (step, tool, its description or its question, its quote)
     over = False  # whether the description's patch is built up from its tip, and so no doubler
     published: list[str] = []  # what the library filled in, said on the description's line (ADR-0240)
@@ -1298,14 +1307,21 @@ def check_joint_plan(raw: dict[str, Any], sentence: str, joint: dict[str, Any]) 
             entries, wrong = _stated(written, sentence)
             reasons = [*reasons, *wrong]
         if whole and not any(entry["path"] in ("applied.load", "applied.shear", "applied.force", "applied.shear_force") for entry in entries):
+            given += [entry for entry in entries if entry["path"] == "applied.width"]
             entries = [entry for entry in entries if entry["path"] != "applied.width"]  # a width with no load on it turns nothing here
         if len(built := _from_its_tip(entries, sentence)) < len(entries):
             entries, over = built, True
         if not reasons:
             reasons = [*_named_without_value([*entries, *typical], whole), *(_doubler_unsaid(entries, sentence) if whole else [])]
+        if not reasons:  # what the sentence's own words say of each value (amendment 48)
+            reasons = joint_words.misread(entries, sentence, whole, joint)
+        if not reasons and (bare := joint_words.bare_values(entries, sentence, whole, joint)):
+            reasons = [f"the sentence writes no unit for {', '.join(entry['path'] for entry in bare)}: ask which it is"]
+            out.asking = joint_words.units_asked(bare)
         for reason in reasons:
             refuse(reason)
         if not reasons:
+            entries = joint_words.whose_width(joint_words.another_material(entries, sentence, whole, joint), sentence, joint)
             planned.append((index, tool, {"action": "describe", "stated": [*_own_units(entries, whole, sentence, joint.get("units")), *typical], "whole": whole}, quote))
             published = notes
 
@@ -1331,6 +1347,9 @@ def check_joint_plan(raw: dict[str, Any], sentence: str, joint: dict[str, Any]) 
         out.asking = asks_for(joint_missing({}))
     if not planned and not out.reasons:
         out.reasons.append("no step of the plan stands")
+    if (outside := joint_words.not_worked(sentence)) and any(tool != "derive" and not (tool == "answer" and typed[1] == "outside") for _, tool, typed, _ in planned):
+        out.reasons.append(outside[0])
+        out.asking = outside[1]
     if out.reasons:
         return out
 
@@ -1427,10 +1446,19 @@ def check_joint_plan(raw: dict[str, Any], sentence: str, joint: dict[str, Any]) 
                            *(["the load-out adherend is built up from its tip and takes the whole load over"] if over else [])]) + workings_said(typed["stated"]) + "".join(f". {note}." for note in published)
         kept.append(_step(0, "Setup", tool, f"{'Describe the joint' if not typed['whole'] else 'State the joint anew' if joint else 'State the joint'}: {words}", quote=quote,
                           change=typed))
+    if any(step["tool"] not in ("derive", "design") for step in kept) and joint_words.push_unstated(stands, sentence):
+        out.reasons.append("the sentence pushes the joint and gives no load, and its answers would be a pulled joint's: ask how large the push is")
+        out.asking = joint_words.PUSH_ASKED
+        return out
     for n, step in enumerate(kept, start=1):
         step["n"] = n
     out.steps = kept
     out.unread = [left for left in out.unread if not _asks_units_held(left["quote"], stands.get("units")) and not parts.met(left["quote"])]
+    given += [typed if isinstance(typed, dict) else list(typed[1:]) for _, tool, typed, _ in planned if tool not in ("answer", "improve", "check")]
+    given += [{"value": width[0], "unit": width[1]} for _, tool, typed, _ in planned if tool == "check" and (width := typed.get("solid.width"))]
+    out.unread += [{"quote": quote, "reason": joint_words.NOT_USED} for quote in
+                   joint_words.unused(sentence, given, [step["question"] for step in kept if step.get("question")], stands, [_held(joint), _held(stands)],
+                                      [part["quote"] for part in out.unread] + [said for part in out.unread if part["reason"] == CHECK_VALUES for said in re.split(r"(?<=[.?!])\s+", sentence) if part["quote"] in said])]
     return out
 
 
@@ -1486,7 +1514,7 @@ def _with_the_first_compared(joint: dict[str, Any] | None, typed: dict[str, Any]
 
 
 def make_joint_plan(assistant: Any, sentence: str, joint: dict[str, Any], calls: list) -> Planned:
-    sentence = decimal_points(sentence)
+    sentence = worded_inches(decimal_points(sentence))
     return plan_with(assistant, calls, view=lambda refused: joint_view(sentence, joint, refused), schema=joint_schema(),
                      check=lambda raw: check_joint_plan(raw, sentence, joint), system=SPECIALIST.instructions)
 

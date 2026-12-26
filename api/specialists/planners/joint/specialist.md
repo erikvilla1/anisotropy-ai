@@ -113,7 +113,9 @@ answers: plan them all, and the check step with only the values it writes; only 
 the same number of plies in every step (a patch of so many steps of so many plies each) is stated by its plies in each step, all its plies
 where the sentence writes them, and its ply thickness: its thickness in each step follows from its tip and is never asked for. A load
 the sentence gives as a total force on a stated width is stated as that force and that width, each as written, and never
-divided out by you; a load it gives per unit width is stated as that load, and the width too where the sentence writes one. A step the sentence gives by positions along the joint (where it starts and ends, or where it finishes) is stated by those
+divided out by you; a load it gives per unit width is stated as that load, and the width too where the sentence writes one. A new width
+alone is stated as the width alone, and a new force alone as the force: the tools keep the other. A joint that is pushed has a load below zero.
+A strain at failure is the failure strain, and not the plastic one. A value written with no unit is stated with none, and never given one. A step the sentence gives by positions along the joint (where it starts and ends, or where it finishes) is stated by those
 positions, each as written, with the end they are measured from, and never by a working; its length is never asked for. An overlap the sentence calls very
 long, long enough or infinite, with no length, has the value long. A step or an overlap the sentence gives by half its length ("half length c = 9 mm", an overlap 2c with c
 written) is stated by that half as written, never doubled by you and never asked for. An adhesive's strain past its elastic limit is stated as the sentence gives it, as the plastic strain, as so many
