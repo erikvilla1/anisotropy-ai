@@ -216,3 +216,93 @@ def test_a_force_beside_a_move_is_asked_back_in_the_checks_words_and_a_plan_foll
     again["steps"].append(step("solve", ASK))
     twice = checked(again, sentence)
     assert not twice.ok and "a progressive step solves the part and then follows its plies to failure" in twice.reasons[0]
+
+
+# --------------------------------------------------------------- a ply's constants as engineers write them (ADR-0171 amendment 33)
+
+MODULI = "E1 = 125 GPa, E2 = 8 GPa, G12 = 4.5 GPa, nu12 = 0.33"
+FIVE = ("F1t", "F1c", "F2t", "F2c", "F6")
+MADE_UP = dict(zip(FIVE, (1900.0, 1150.0, 52.0, 185.0, 81.0)))
+
+
+def read_strengths(written: str, copies: tuple[str, ...]):
+    """The strengths a material step reads from its copies of a sentence, or why it reads none."""
+    given = [{"what": what, "text": text} for what, text in zip(("E1", "E2", "G12", "nu12"), MODULI.split(", "))]
+    given += [{"what": what, "text": text} for what, text in zip(FIVE, copies)]
+    out = pp._material({"quantities": given}, f"A tape with {MODULI}. {written}", pp.Typed())
+    return (out.change or {}).get("material", {}).get("strengths_MPa"), out.reasons
+
+
+@pytest.mark.parametrize(("written", "copies"), [
+    ("Strengths 1900 MPa fibre tension, 1150 MPa fibre compression, 52 MPa matrix tension, 185 MPa matrix compression, 81 MPa in-plane shear.",
+     ("1900 MPa fibre tension", "1150 MPa fibre compression", "52 MPa matrix tension", "185 MPa matrix compression", "81 MPa in-plane shear")),
+    ("1.9 GPa for fibre tension, 1.15 GPa for fibre compression, 52 MPa for matrix tension, 185 MPa for matrix compression, 81 MPa in shear",
+     ("1.9 GPa for fibre tension", "1.15 GPa for fibre compression", "52 MPa for matrix tension", "185 MPa for matrix compression", "81 MPa in shear")),
+    ("Strengths in MPa: Xt 1900, Xc 1150, Yt 52, Yc 185, S 81. Plies 0.2 mm.", ("Xt 1900", "Xc 1150", "Yt 52", "Yc 185", "S 81")),
+    ("Strengths (MPa): 1900 fibre tension, 1150 fibre compression, 52 matrix tension, 185 matrix compression, 81 shear.",
+     ("1900 fibre tension", "1150 fibre compression", "52 matrix tension", "185 matrix compression", "81 shear")),
+    ("Xt = 1900, Xc = 1150, Yt = 52, Yc = 185, S12 = 81, all in MPa.", ("Xt = 1900", "Xc = 1150", "Yt = 52", "Yc = 185", "S12 = 81")),
+    ("Longitudinal tensile strength (Xt) 1900 MPa, longitudinal compressive strength (Xc) 1150 MPa, transverse tensile strength (Yt) 52 MPa, "
+     "transverse compressive strength (Yc) 185 MPa, shear strength (S) 81 MPa.",
+     ("Longitudinal tensile strength (Xt) 1900 MPa", "longitudinal compressive strength (Xc) 1150 MPa", "transverse tensile strength (Yt) 52 MPa",
+      "transverse compressive strength (Yc) 185 MPa", "shear strength (S) 81 MPa")),
+    ("Xt/Xc = 1900/1150 MPa, Yt/Yc = 52/185 MPa, F12 = 81 MPa",
+     ("Xt/Xc = 1900/1150 MPa", "Xt/Xc = 1900/1150 MPa", "Yt/Yc = 52/185 MPa", "Yt/Yc = 52/185 MPa", "F12 = 81 MPa")),
+    # with nothing between them, each number belongs to the name after it as the first one's does
+    ("Strengths 1900 MPa fibre tension 1150 MPa fibre compression 52 MPa matrix tension 185 MPa matrix compression 81 MPa shear",
+     ("1900 MPa fibre tension", "1150 MPa fibre compression", "52 MPa matrix tension", "185 MPa matrix compression", "81 MPa shear")),
+])
+def test_a_plys_strengths_are_read_name_first_or_value_first_with_their_unit_said_beside_them_or_once(written, copies):
+    read, reasons = read_strengths(written, copies)
+    assert read == pytest.approx(MADE_UP), reasons
+
+
+def test_a_copy_that_gives_a_name_its_neighbours_number_or_no_unit_is_refused():
+    run = "Strengths 1900 MPa fibre tension 1150 MPa fibre compression 52 MPa matrix tension 185 MPa matrix compression 81 MPa shear"
+    copies = ["1900 MPa fibre tension", "1150 MPa fibre compression", "52 MPa matrix tension", "185 MPa matrix compression", "81 MPa shear"]
+    read, reasons = read_strengths(run, ("fibre tension 1150 MPa", *copies[1:]))
+    assert read is None and "which the sentence writes for another constant" in reasons[0]
+    read, reasons = read_strengths("Xt 1900, Xc 1150, Yt 52, Yc 185, S 81.", ("Xt 1900", "Xc 1150", "Yt 52", "Yc 185", "S 81"))
+    assert read is None and "with the unit the sentence writes" in reasons[0]
+    read, reasons = read_strengths("Loads in MPa are not given. Xt 1900, Xc 1150, Yt 52, Yc 185, S 81.", ("Xt 1900", "Xc 1150", "Yt 52", "Yc 185", "S 81"))
+    assert read is None, "a unit another sentence says is not the list's"
+    assert all(one.what != "F6" for one in pp._constants_written("[0/90]s 12 plies, the ply's 3 mm")), "the s of a layup is no strength"
+
+
+@pytest.mark.parametrize("written", [
+    "Fracture energies in kJ/m2: fibre tension 90, fibre compression 70, matrix tension 0.3, matrix compression 0.9.",
+    "Fracture energies (kJ/m^2): 90 fibre tension, 70 fibre compression, 0.3 matrix tension, 0.9 matrix compression.",
+    "Fracture energies: fibre tension 90, fibre compression 70, matrix tension 0.3, matrix compression 0.9, all in N/mm.",
+])
+def test_fracture_energies_take_the_unit_said_once_for_their_list(written):
+    found, reasons = pp.stated_energies(f"Strengths in MPa: Xt 1900, Xc 1150. {written} Pull it 5 mm.")
+    assert not reasons and [found[key][2] for key in pp.ENERGY_LABELS] == pytest.approx([90.0, 70.0, 0.3, 0.9])
+
+
+@pytest.mark.parametrize("ends", [
+    "both ends may contract across the width", "the width is unrestrained", "nothing restrains the width", "it can slide sideways",
+    "the grips do not stop it from narrowing", "with no lateral restraint", "not held across the width", "allow the strip to neck"])
+def test_an_end_left_free_across_its_width_is_held_along_the_pull_alone_and_never_clamped(ends):
+    words = f"pull the end at x = 200 by 4 mm along x, {ends}"
+    assert pulled({"holds": "held", "freedoms": ["x"]}, words).ok
+    clamped = pulled(pull=f"grip the end at x = 200, pull it 4 mm along x, {ends}")
+    assert not clamped.ok and any("free to narrow or to slide" in r for r in clamped.reasons), clamped.steps
+
+
+@pytest.mark.parametrize("words", ["clamp the plate, the sides are free", "clamp it with its transverse edges free", "clamp the end, the lateral edges are free"])
+def test_free_edges_of_a_plate_leave_no_width_free(words):
+    assert not pp.FREE_TO_NARROW.search(words)
+
+
+def test_words_that_say_only_how_the_end_is_moved_ask_for_no_step_beside_the_move():
+    """ADR-0171 amendment 34: "load it in stroke control" is the move; a load the plan leaves out is still named."""
+    def told(how: str):
+        damage = "Carry the damage through to separation"
+        given = {"edges": ["end-x-high"], "holds": "clamped", "value": "4", "unit": "mm", "direction": "+x"}
+        return checked(plan(step("layup", LAYUP, walls=["all"], material="im7-8552", layup="[0/45/-45/90]s"),
+                            step("hold", "clamp the end at x = 0", edges=["end-x-low"], holds="clamped"),
+                            step("move", PULL, **given), step("progressive", damage)), f"{LAYUP}. {how}: clamp the end at x = 0, {PULL}. {damage}.")
+
+    out = told("Load it in stroke control")
+    assert out.ok and [s["tool"] for s in out.steps] == ["layup", "hold", "move", "check", "solve"], out.reasons
+    assert "Load it with 3 kN" in " ".join(told("Load it with 3 kN").reasons)

@@ -541,3 +541,23 @@ Two part bank questions (148).
 **Decision.** `part_planner.SHARED_ENERGIES`: one value for a fibre's or a matrix's two modes, two values with "in tension and in compression" after them, and the value before or after its words. A mode stated on its own is read as before and wins.
 
 **Evidence.** `cd api && uv run pytest tests/test_part_planner_pull.py`: made-up sentences in lbf/in, kJ/m² and J/m², and loads per width beside strengths that must not be read.
+
+## Amendment 33, 2026-12-25 (a ply's constants are read value first too, with a unit said once for their list, and an edge left free to narrow is known by more words; not yet confirmed by the founder)
+
+**Context.** Amendment 4 takes a constant only as its name, its number and its unit, in that order. A strip stated whole with "310 ksi fibre tension" was refused: the copy was right, and the name stood after the value. Written out as plans and tried without a model, other statements an engineer would call complete were refused for the same kind of reason: "Strengths in MPa: Xt 1150, ...", a strength named twice over ("longitudinal tensile strength (Xt)"), "Xt/Xc = 2100/1300 MPa", and an end that "may contract across the width".
+
+**Options.** (a) Let the model write the values: rejected, as in amendment 4; a number the server does not read beside its name is never set. (b) A pattern for each wording met: rejected, the next one would be another. (c) One reading of a sentence's constants, name and number side by side in either order, from the left, each taken once (chosen).
+
+**Decision.** `part_planner._constants_written` pairs the names (`MATERIAL_SAID`: the symbols, and the words engineers use beside a stress) with the numbers. A step's copy is held to the whole sentence: a name copied with the number the sentence gives its neighbour is refused. A number with no unit takes the one after its list's last value, as before, or the one said once in the same sentence, in the list's heading or after it (`_unit_of_list`), and with none it is still refused. Fracture energies take a unit said once likewise. `FREE_TO_NARROW` knows an end free to change its width by what the words say of it; such an end is held along its move alone, and a clamp of it is refused. A grip, or an edge held fully, is a clamp unless the words leave it free so. The shorter names are read only in a copy a step gives as that constant, never looked for in a sentence about a library material.
+
+**Evidence.** `cd api && uv run pytest tests/test_part_planner_pull.py tests/test_part_plan_questions.py`: eight wordings of one set of made-up strengths read the same values, copies that mix two names' numbers or have no unit are refused, energies under a heading, and eight ways to say an end is free to narrow beside three plates whose free edges are not that. One new question in `tests/assistant-questions/part-agent.json`. No evidence yet from a real model.
+
+**Not built.** A value split from its name by the way it acts ("tensile strength 2000 MPa along the fibres and 50 MPa across them") is still asked for again.
+
+## Amendment 34, 2026-12-26 (words that say only how an end is moved ask for no step beside the move; not yet confirmed by the founder)
+
+**Context.** "Load it in stroke control: one end fixed lengthwise, the opposite end displaced 4 mm" was refused for the clause "Load it in stroke control", which no step quoted. The step that moves the end is that clause.
+
+**Decision.** In a plan that moves an end and follows it to failure, a clause that says only that the part is run by its stroke, displacement, position or crosshead, or slowly (`pull_words.HOW_LOADED`), asks for nothing more. A clause that gives a load, a length or a place still does. A progressive step stands on the words of ADR-0206 amendment 40 as well as its own, and plies whose toughness is given soften by it.
+
+**Evidence.** `cd api && uv run pytest tests/test_pull_words.py tests/test_part_planner_pull.py`.
