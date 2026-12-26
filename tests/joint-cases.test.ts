@@ -14,7 +14,10 @@ const FIXTURE = JSON.parse(readFileSync("tests/fixtures/planner/joint-cases.json
   cases: { plan: { steps: { tool: string; change: unknown }[] }; approved: { joint: JointTable }; found: { found: JointCasesFound }[] };
   steps: { approved: { joint: JointTable; report: JointReport } }; letters: { approved: { report?: unknown } } };
 const ASKS = FIXTURE.cases.plan.steps.filter((s) => s.tool === "cases").map((s) => readCasesAsk(s.change)!);
-const [EACH, RANGE] = FIXTURE.cases.found.map((f, i) => ({ ask: ASKS[i], found: f.found }));
+// Laps that bend (ADR-0184 amendment 47): a joint and one more, worked by the engine (tests/fixtures/joint-side-by-side.json, written by scripts/joint-fixtures.py);
+// and the message's own two with nothing said of the bending, as joints it does not concern have it and an answer kept from before that amendment.
+const BENT = JSON.parse(readFileSync("tests/fixtures/joint-side-by-side.json", "utf8")) as Record<string, Parameters<typeof jointCasesView>[0]>;
+const [EACH, RANGE] = [BENT.kept, BENT["kept-range"]].map(({ found }, i) => ({ ask: ASKS[i], found }));
 const STEPS = FIXTURE.steps.approved.report;
 const changed = (from: JointCasesFound, change: (found: JointCasesFound) => void): JointCasesFound => { const found = structuredClone(from); change(found); return found; };
 const words = (view: ReturnType<typeof jointCasesView>): string => [view.lead, view.second, ...view.rest].join(" ");
@@ -190,4 +193,46 @@ test("the ratio to the answer without the adherends' shear is given with the oth
   const said = (share: number | null) => words(jointCasesView({ ask: { ...RANGE.ask, asks: "transverse" }, found: rated(share) }));
   assert.match(said(0.25), /With a quarter of each thickness instead: [^.]*0\.55/);
   assert.doesNotMatch(said(null), /each thickness instead/);
+});
+
+const bent = (name: string) => jointCasesView(BENT[name]);
+
+test("joints that differ in how far a part runs on alone are told apart by the loads with the bending in them", () => {
+  const view = bent("free");
+  assert.equal(view.lead, "The expected failure load is 211.4 N/mm in the joint as described, 2.065 times the 102.4 N/mm in Joint Q");
+  assert.match(words(view), /In Joint Q, its adhesive peels before either part breaks\./);
+  assert.match(words(view), /With the bond held flat, the load it is expected to fail at would be 600 N\/mm in both\./);
+  assert.match(words(view), /yield first at the start of the bond, where the load comes in, with the bond held flat\./);
+  assert.match(words(view), /The bending of the overlap is in these loads\./);
+  assert.doesNotMatch(words(view), /bending of a lap with one bond|fails at 750/, "neither the line that says it is not checked, nor a load the parts do not reach");
+  assert.ok(view.figures.every((f) => /bond held flat/.test(f.note)) && view.folds.some((f) => /with the bond held flat/.test(f.table.caption)));
+  assert.equal(view.method, "Hand calculation · shear lag with the overlap's bending · each joint worked on its own");
+  assert.match(bent("limit").lead, /^The adhesive yields at 133\.8 N\/mm in the joint as described/);
+  assert.equal(bent("two").rest.some((line) => line === "Paste B: The expected failure load is 141 N/mm in the joint as described, 2.443 times the 57.74 N/mm in Joint Q."), true);
+});
+
+test("asked what joints fail at, the load the first thing fails at leads, not the adhesive's own that a part or the peel does not let it reach", () => {
+  assert.match(bent("thick").lead, /^The expected failure load is 221\.9 N\/mm in the joint as described$/);
+  assert.match(bent("thick").second!, /^No load is given for Joint Q\. .*one part is much stiffer than the other/);
+  assert.match(bent("soft").second!, /^The load Joint Q would fail at is not given: the adhesive is too soft there/);
+  assert.match(words(bent("past")), /Joint Q fails below the load stated\./);
+  assert.doesNotMatch(words(bent("past")), /stays? elastic/);
+});
+
+test("where only some joints bend, all are held flat, the first line says so and the loads with the bending in them stand under it", () => {
+  const view = bent("step");
+  assert.equal(view.lead, "The expected failure load is 600 N/mm in both, with the bond held flat");
+  assert.equal(view.second, "With the bending of the overlap: it fails at 221.9 N/mm in the joint as described.");
+  assert.match(view.tables[0].caption, /^The joints side by side, with the bond held flat\./);
+  assert.ok(view.tables[0].rows.some((row) => row[0] === "Fails at as the overlap bends, N/mm" && row[1] === "221.9" && row[2] === "–"));
+  assert.match(words(view), /A lap with one bond bends as it is pulled and fails at less\./);
+});
+
+test("over a range the loads have the bending in them, at the values the table shows", () => {
+  const view = bent("range");
+  assert.equal(view.lead, "The load it is expected to fail at rises with the overlap in both");
+  assert.match(view.second!, /^As described: from 205\.8 N\/mm at 20 mm to 263\.6 N\/mm at 40 mm\.$/);
+  assert.equal(view.figures[0].series[0].points.length, view.tables[0].rows.length);
+  const flat = changed(BENT.range.found, (found) => { found.against!.bending = { loads: "flat", why: ["temperature"], peel: null, free_length: null }; });
+  assert.match(jointCasesView({ ask: BENT.range.ask, found: flat }).lead, /, with the bond held flat$/);
 });

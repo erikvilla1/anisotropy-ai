@@ -395,7 +395,8 @@ test("two joints told in one message are answered side by side: their loads, the
   const chat = page.getByTestId("joint-chat"), cards = chat.getByTestId("joint-cases");
   await expect(cards).toHaveCount(2);
   const [each, over] = SIDE.cases.found.map((f) => f.found), limit = (k: number) => shown(each.cases[k].adhesives[0].elastic_limit_load);
-  expect(space(await cards.first().getByTestId("joint-cases-lead").innerText())).toBe(`The adhesive yields at ${limit(0)} N/mm in Joint P, ${shown(each.beside[0].elastic_limit_load[0])} times the ${limit(1)} N/mm in Joint Q`);
+  expect(space(await cards.first().getByTestId("joint-cases-lead").innerText())).toBe(`The adhesive yields at ${limit(1)} N/mm in Joint Q, ${shown(each.beside[0].elastic_limit_load[1])} times the ${limit(0)} N/mm in Joint P`);
+  await expect(cards.first()).toContainText("The bending of the overlap is in these loads"); // the thicker strap is worse of a bond held flat, and better as the lap bends (ADR-0184 amendment 47)
   await expect(cards.first().getByTestId("cases-shear").locator("polyline")).toHaveCount(2);
   await expect(cards.first().getByTestId("cases-forces").locator("polyline")).toHaveCount(2);
   await expect(cards.first().getByTestId("compare-table").first()).toContainText("Joint Q");

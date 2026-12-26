@@ -130,7 +130,7 @@ function noLoads(rows: JointComparedRow[], at: (rows: JointComparedRow[]) => str
 /** How loads set side by side were worked, under their card. */
 export function comparedMethod(of: LoadsOf | null | undefined, each: string): string {
   const peel = of?.loads === "bent" && of.peel?.every((p) => p === "checked");
-  return `Hand calculation · shear lag${of?.loads === "bent" ? " with the overlap's bending" : of ? ", bond held flat" : ""} · ${each}${peel ? "" : " · peel not included"}`;
+  return `Hand calculation · shear lag${of?.loads === "bent" ? " with the overlap's bending" : of ? ", bond held flat" : ""}${each ? ` · ${each}` : ""}${peel ? "" : " · peel not included"}`;
 }
 
 function compareTable(c: JointComparison, { stress, force, unit, called, several }: { stress: string; force: string; unit: string; called: (k: number) => string; several: boolean }): CompareView["table"] {

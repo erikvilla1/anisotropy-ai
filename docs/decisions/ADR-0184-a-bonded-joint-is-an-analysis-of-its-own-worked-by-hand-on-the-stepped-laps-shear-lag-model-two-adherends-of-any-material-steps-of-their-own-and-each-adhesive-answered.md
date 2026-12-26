@@ -713,9 +713,11 @@ This replaces amendment 1's order, where what the answer leaves out came before 
 - One value compared at several (amendment 32) gives the bent loads and stress at each, and a line through those values alone, as a bent lap takes thirty times as long to work. A value the bending can't be worked at, or at which the adhesive is too soft for a peel that counts at the others, has no load and says why. Where only some values leave a lap that bends, such as a temperature change, every row is of the bond held flat, the first line says so and the bent loads stand under it. A free length, a peel strength and a modulus in tension are not compared where the bending is not worked: every row would be alike and say that the value does not matter.
 - Of several adhesives, the one too soft for its peel is named. A far end stated is taken as free to turn, and the answer says that the moment at a clamp there is not checked.
 
-**Not done here.** Several joints side by side (ADR-0238) and a joint improved for a load are still worked with the bond held flat, and amendment 45's line under them says that bending is not checked. How far a bent bond yields is not given.
+- Several joints side by side (ADR-0238) follow the same rule: every load, what goes first and the largest stress with the bending in them, with the loads of the bond held flat in one line under them; no load, and why, for a joint the bending can't be worked for; and all held flat, said in the first line with the bent loads under it, where only some of them bend. What each fails at leads, not the adhesive's own load, where a part or the peel fails first. The curves, the places and the table at the steps' ends stay the bond held flat's and say so. Joints that differ only in what the bending uses are refused where it is not worked. Over a range the loads are worked at the round values alone, and at fewer of them for many joints.
 
-**Evidence.** `engine/tests/test_bent_lap.py`, `engine/tests/test_joint_compare.py`, `tests/joint-bends.test.ts`, `tests/joint-compare.test.ts`.
+**Not done here.** A joint improved for a load is still worked with the bond held flat, and amendment 45's line under it says that bending is not checked. How far a bent bond yields is not given.
+
+**Evidence.** `engine/tests/test_bent_lap.py`, `engine/tests/test_joint_compare.py`, `engine/tests/test_joint_cases.py`, `tests/joint-bends.test.ts`, `tests/joint-compare.test.ts`, `tests/joint-cases.test.ts`.
 
 **How we will know it was wrong.** An answer that leads with a load above the one the same answer gives with the bending in it.
 

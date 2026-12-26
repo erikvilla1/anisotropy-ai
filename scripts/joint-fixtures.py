@@ -11,6 +11,7 @@ from importlib.metadata import version
 from pathlib import Path
 
 from anisotropy_engine.joint import joint_from_dict, joint_report
+from anisotropy_engine.joint_cases import joint_cases
 from anisotropy_engine.joint_compare import compare_joint
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -158,6 +159,35 @@ def compared() -> dict:
             for name, (joint, path, of, asks) in COMPARED.items()}
 
 
+# laps that bend set side by side (`joint-side-by-side.json`, amendment 47), each with what differs in the second: how far a part runs on alone, which is all
+# that tells the two apart; a part so much thicker that it can't be worked; an adhesive too soft for the peel; a step, which holds both flat; two adhesives
+STEP = {"steps.count": 2, "steps.1.length": 15, "steps.2.length": 10, "steps.1.load_out_thickness": 1, "steps.2.load_out_thickness": 2}
+TWO = {**RUNS, "adhesives": [{**RUNS["adhesives"][0], "name": "Film A"}, {**RUNS["adhesives"][0], "name": "Paste B", "shear_modulus": 500, "peel_strength": 30}]}
+BESIDE = {"free": (RUNS, {"adherends.load_out.free_length": 20}, None, "whole"), "limit": (RUNS, {"adherends.load_out.free_length": 20}, None, "limit"), "thick": (OFFSET, {"steps.1.load_out_thickness": 4.1}, None, "failure"),
+          "soft": (COMPARED["soft"][0], {"adhesives.1.shear_modulus": 290}, None, "failure"), "past": ({**RUNS, "applied": {"load": 200}}, {"adherends.load_out.free_length": 20}, None, "peak"),
+          "step": (OFFSET, STEP, None, "whole"), "two": (TWO, {"adherends.load_out.free_length": 20}, None, "whole"),
+          "range": (OFFSET, {"adhesives.1.thickness": 0.4}, ("steps.all.length", 20, 40), "failure"), "range-limit": (OFFSET, {"adhesives.1.thickness": 0.4}, ("steps.all.length", 20, 40), "limit")}
+
+
+def beside() -> dict:
+    """Each as it is kept with its answer: what was asked, the joint and the cases worked."""
+    out = {}
+    for name, (joint, differs, over, asks) in BESIDE.items():
+        cases = [{"name": None, "stated": []}, {"name": "Joint Q", "stated": [{"path": path, "value": value, "unit": None} for path, value in differs.items()]}]
+        against = None if over is None else {"path": over[0], "from": {"value": over[1], "unit": None}, "to": {"value": over[2], "unit": None}}
+        found = joint_cases(joint, cases, against)
+        for case in found["cases"]:  # the curves are the bond held flat's, held by the engine's own tests
+            for row in case["adhesives"]:
+                row["curve"] = row["curve"][::20]
+        out[name] = {"ask": {"cases": cases, "against": against, "asks": asks}, "joint": joint, "engine_version": "fixture", "found": found}
+    # and the planner's own two joints as an answer kept from before amendment 47 has them, or one of joints it does not concern: the bond held flat, nothing said of it
+    talk = json.loads((OUT.parent / "planner" / "joint-cases.json").read_text(encoding="utf-8"))["cases"]
+    for name, step in zip(("kept", "kept-range"), (step["change"] for step in talk["plan"]["steps"] if step["tool"] == "cases"), strict=True):
+        joint = talk["approved"]["joint"]
+        out[name] = {"ask": step, "joint": joint, "engine_version": "fixture", "found": joint_cases(joint, step["cases"], step["against"], bending=False)}
+    return out
+
+
 def main() -> None:
     OUT.mkdir(parents=True, exist_ok=True)
     for name, body in fixtures().items():
@@ -165,6 +195,9 @@ def main() -> None:
         print(f"wrote {OUT / name}.json")
     kept = OUT.parent / "joint-compared.json"
     kept.write_text(json.dumps(compared(), indent=1) + "\n", encoding="utf-8")
+    print(f"wrote {kept}")
+    kept = OUT.parent / "joint-side-by-side.json"
+    kept.write_text(json.dumps(beside()) + "\n", encoding="utf-8")
     print(f"wrote {kept}")
 
 

@@ -20,7 +20,7 @@ the joint has now is always among the rows (`current`), and one written in anoth
 
 import math
 
-from .joint import ADHEREND_KEYS, ADHESIVE_KEYS, NOT_WORKED, STEP_KEYS, _as_typed, _tidy, _value, describe_joint, joint_from_dict, joint_report, loads_of, not_bent, peel_of, runs_on, stated_path, with_bending
+from .joint import ADHEREND_KEYS, ADHESIVE_KEYS, NOT_WORKED, STEP_KEYS, _as_typed, _tidy, _value, describe_joint, joint_from_dict, joint_report, not_bent, peel_of, side_by_side, stated_path, with_bending
 from .repair.sweeps import FLAT_SHARE, FLAT_WITHIN, round_increment
 from .units import UNIT_SYSTEMS
 
@@ -31,7 +31,7 @@ LINE_POINTS = 24
 _ANSWERS = ("peak_shear", "elastic_limit_load", "failure_load")  # what is drawn against the value, and judged flat
 # What may be compared: the values a joint states as numbers of its own, with what each is.
 _numbers = lambda keys: {key: kind for key, kind in keys.items() if kind not in (None, "alpha", "portion")}  # noqa: E731
-_ONLY_BENDING = ("free_length", "peel_strength", "tensile_modulus")  # values that enter the bending of the overlap and its peel, and nothing else
+ONLY_BENDING = ("free_length", "peel_strength", "tensile_modulus")  # values that enter the bending of the overlap and its peel, and nothing else
 _COMPARED = {"adherends": _numbers(ADHEREND_KEYS), "steps": _numbers(STEP_KEYS), "adhesives": _numbers(ADHESIVE_KEYS),
              "applied": {"load": "N", "shear": "N"}, "temperature": {"change": "delta_T"}}
 
@@ -151,7 +151,7 @@ def _flat(rows: list[dict], index: int, of: str) -> dict | None:
     return {"from": worked[first]["value"], "every_row": first == 0}
 
 
-def _enters(found: tuple, name: str, loads: str | None, answers: list[dict], peels: list[bool], several: int) -> None:
+def only_bending(found: tuple, name: str, loads: str | None, answers: list[dict], peels: list[bool], several: int) -> None:
     """Refuses a comparison of a value only the bending uses where no row's bending, or no peel, is worked: every row would be the same, and would say
     that the value does not matter."""
     table, index, key = found
@@ -203,14 +203,10 @@ def compare_joint(data: dict, path: str, values: list[dict] | None = None, betwe
     if all(row["refused"] for row in rows):
         raise ValueError(rows[0]["refused"])
     answers = [answer for row in rows for answer in row["answers"]]
-    loads = loads_of(answers) if bending else None
-    of_each = range(len(data["adhesives"]))
-    peels = [loads == "bent" and any("bent" in row["answers"][k] and peel_of(row["answers"][k]) == "checked" for row in rows if row["answers"]) for k in of_each]
-    if bending and found[2] in _ONLY_BENDING:
-        _enters(found, name, loads, answers, peels, len(of_each))
-    said = None if loads is None else {"loads": loads, "why": sorted({why for answer in answers if (why := not_bent(answer))}),
-                                       "peel": None if loads == "flat" else ["checked" if peels[k] else next((peel_of(row["answers"][k]) for row in rows if row["answers"] and "bent" in row["answers"][k]), None) for k in of_each],
-                                       "free_length": None if loads == "flat" else runs_on(answers)}
+    said, peels = side_by_side([row["answers"] for row in rows if row["answers"]]) if bending else (None, [False] * len(data["adhesives"]))
+    loads = None if said is None else said["loads"]
+    if bending and found[2] in ONLY_BENDING:
+        only_bending(found, name, loads, answers, peels, len(peels))
     for row in rows:
         row["adhesives"] = [_read(answer, loads, peels[k]) for k, answer in enumerate(row.pop("answers"))]
     low, high = kept[0], kept[-1]

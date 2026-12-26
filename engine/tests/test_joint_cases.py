@@ -1,12 +1,15 @@
 """Several bonded joints worked side by side (ADR-0238), checked against closed forms written here and each joint worked on its own."""
 
 import copy
+import functools
 import math
 
 import pytest
 
 from anisotropy_engine.joint import describe_joint, joint_from_dict, joint_report
-from anisotropy_engine.joint_cases import MAX_CASES, joint_cases
+from anisotropy_engine.joint_cases import MAX_CASES, MOST_BENT, joint_cases
+
+held_flat = functools.partial(joint_cases, bending=False)  # against closed forms of the bond held flat
 
 STEPPED = {"units": "mm-MPa", "adherends": {"load_in": {"name": "titanium lug", "modulus": 110000}, "load_out": {"name": "carbon skin", "modulus": 62000}},
            "steps": [{"length": 18, "load_in_thickness": 5, "load_out_thickness": 2}, {"length": 22, "load_in_thickness": 3, "load_out_thickness": 4}, {"length": 25, "load_in_thickness": 1.5, "load_out_thickness": 6}],
@@ -49,7 +52,7 @@ def test_each_case_is_a_whole_joint_with_only_what_it_states_changed():
 def test_with_no_load_stated_each_case_is_at_its_own_elastic_limit_and_says_where_it_yields():
     even = {"units": "mm-MPa", "adherends": {"load_in": {"modulus": 24000, "tension_strength": 270}, "load_out": {"modulus": 24000, "tension_strength": 270}},
             "steps": [{"length": 25, "load_in_thickness": 3, "load_out_thickness": 3}], "adhesives": [{"shear_modulus": 760, "thickness": 0.13, "shear_strength": 52, "plastic_strain": 0}]}
-    found = joint_cases(even, [{"stated": []}, {"stated": [state("steps.1.load_out_thickness", 6)]}, {"stated": [state("steps.1.load_out_thickness", 0.5)]}])
+    found = held_flat(even, [{"stated": []}, {"stated": [state("steps.1.load_out_thickness", 6)]}, {"stated": [state("steps.1.load_out_thickness", 0.5)]}])
     first, thick, thin = (case["adhesives"][0] for case in found["cases"])
     assert [place["x"] for place in first["yields_at"]] == [0, 25] and [place["x"] for place in thick["yields_at"]] == [0] and [place["x"] for place in thin["yields_at"]] == [25]
     for case, outer in ((first, 3), (thick, 6), (thin, 0.5)):
@@ -109,7 +112,7 @@ def test_what_is_no_set_of_joints_is_refused(cases, says):
 def test_cases_over_a_range_are_each_worked_at_every_point():
     through = lambda G: [state(f"adherends.{side}.transverse_shear_modulus", G) for side in ("load_in", "load_out")]  # noqa: E731
     lap = STEPPED | {"steps": [{"length": 50, "load_in_thickness": 2.5, "load_out_thickness": 2}], "adherends": {side: row | {"transverse_shear_modulus": 4000} for side, row in STEPPED["adherends"].items()}}
-    found = joint_cases(lap, [{"name": f"{G} MPa", "stated": through(G)} for G in (3000, 9000, 60000)], {"path": "adhesives.all.thickness", "from": state("", 0.03), "to": state("", 1.2)})
+    found = held_flat(lap, [{"name": f"{G} MPa", "stated": through(G)} for G in (3000, 9000, 60000)], {"path": "adhesives.all.thickness", "from": state("", 0.03), "to": state("", 1.2)})
     against = found["against"]
     assert (against["name"], against["unit"], against["wide"]) == ("adhesive thickness", "mm", True)
     assert [row["value"] for row in against["rows"] if row["round"]] == pytest.approx([0.03, 0.05, 0.1, 0.2, 0.5, 1, 1.2]) and len(against["rows"]) > 40
@@ -120,12 +123,12 @@ def test_cases_over_a_range_are_each_worked_at_every_point():
             assert each["peak_shear"] == pytest.approx(softer, rel=1e-9) and each["ratio"] == pytest.approx(softer / plain, rel=1e-9)
             assert each["elastic_limit_load"] == pytest.approx(420 * 30 / softer, rel=1e-9) and each["failure_load"] is None
     # the joint itself alone over a range
-    own, = zip(*(row["cases"] for row in joint_cases(lap, [{"stated": []}], {"path": "adhesives.all.thickness", "from": state("", 0.03), "to": state("", 1.2)})["against"]["rows"]), strict=True)
+    own, = zip(*(row["cases"] for row in held_flat(lap, [{"stated": []}], {"path": "adhesives.all.thickness", "from": state("", 0.03), "to": state("", 1.2)})["against"]["rows"]), strict=True)
     assert [row["peak_shear"] for row, in own] == pytest.approx([max(lap_peaks(50, 110000 * 2.5, 62000 * 2, 1, row["value"] / 900 + 4.5 / 3 / 4000, 420)) for row in against["rows"]], rel=1e-9)
     with pytest.raises(ValueError, match="worked over"):
-        joint_cases(lap, [{"stated": through(3000)}], {"path": "steps.count", "from": state("", 1), "to": state("", 3)})
+        held_flat(lap, [{"stated": through(3000)}], {"path": "steps.count", "from": state("", 1), "to": state("", 3)})
     with pytest.raises(ValueError, match="two different values"):
-        joint_cases(lap, [{"stated": through(3000)}], {"path": "adhesives.all.thickness", "from": state("", 0.1), "to": state("", 0.1)})
+        held_flat(lap, [{"stated": through(3000)}], {"path": "adhesives.all.thickness", "from": state("", 0.1), "to": state("", 0.1)})
 
 
 def test_a_thickness_counted_in_plies_is_said_with_their_number_alone():
@@ -173,3 +176,80 @@ def test_a_brittle_bond_past_its_load_is_compared_by_what_its_stress_would_be():
     # one that yields first has no such state, and is shown at the load it fails at
     soft = STEPPED | {"adhesives": [STEPPED["adhesives"][0] | {"plastic_strain": 0.001}]}
     assert joint_cases(soft, [{"stated": []}, {"stated": PLAIN}])["cases"][1]["adhesives"][0]["basis"] == "failure"
+
+
+def bent(free=(60, 80), thick=6, length=40, plastic=0.5, **adhesive) -> dict:
+    """A pulled lap of one bond, a 2 mm plate on one `thick`: the overlap bends."""
+    return {"units": "mm-MPa", "adherends": {side: {"modulus": 70000, "tension_strength": 300} | ({} if run is None else {"free_length": run}) for side, run in zip(("load_in", "load_out"), free, strict=True)},
+            "steps": [{"length": length, "load_in_thickness": 2, "load_out_thickness": thick}],
+            "adhesives": [{"shear_modulus": 900, "thickness": 0.2, "shear_strength": 40, "plastic_strain": plastic} | adhesive], "applied": {"load": 60}}
+
+
+def test_joints_that_bend_are_set_side_by_side_by_their_loads_with_the_bending_in_them():
+    """Two joints that differ in how far one plate runs on alone: held flat they are one joint (the second review of amendment 47)."""
+    given, shorter = bent(peel_strength=60), [state("adherends.load_out.free_length", 20)]
+    found = joint_cases(given, [{"stated": []}, {"stated": shorter}])
+    assert found["bending"]["loads"] == "bent" and found["bending"]["peel"] == ["checked"]
+    for case, table in zip(found["cases"], (given, describe_joint(given, shorter)), strict=True):
+        (row,), alone = case["adhesives"], joint_report(joint_from_dict(table))["adhesives"][0]
+        of, breaks = alone["bent"], alone["bent"]["breaks"]
+        assert (row["expected_load"], row["first"], row["elastic_limit_load"], row["failure_load"], row["missing"]) == (breaks["load"], breaks["first"], of["elastic_limit_load"], of["failure_load"], breaks["missing"])
+        assert row["peak_shear"] == alone["bending"]["at_load"]["peak_shear"] and row["elastic"] is (of["reserve"]["factor"] >= 1) and row["no_load"] is None
+        assert row["held_flat"]["expected_load"] == alone["breaks"]["load"] == pytest.approx(600) and row["curve"] == alone["at_load"]["curve"]
+        assert row["at_failure"] is None and row["longest"] is None and row["breaks"]["load_in"]["held"] == pytest.approx(alone["bending"]["adherends"]["load_in"]["load"])
+    long, short = (case["adhesives"][0]["expected_load"] for case in found["cases"])
+    assert abs(short - long) > 0.2 * min(short, long) and max(found["beside"][0]["expected_load"]) == pytest.approx(max(short, long) / min(short, long))
+
+
+def test_a_joint_whose_bending_cannot_be_worked_has_no_load_beside_one_that_bends():
+    found = joint_cases(bent(free=(None, None), thick=2), [{"stated": []}, {"stated": [state("steps.1.load_out_thickness", 4.1)]}])
+    fine, (row,) = found["cases"][0]["adhesives"][0], found["cases"][1]["adhesives"]
+    assert found["bending"]["loads"] == "bent" and found["bending"]["why"] == ["free_length"] and fine["no_load"] is None and fine["expected_load"] < 300
+    assert row["no_load"] == "free_length" and all(row[key] is None for key in ("peak_shear", "elastic_limit_load", "failure_load", "expected_load", "elastic", "first")) and row["breaks"] == {}
+    assert found["beside"] == [{}]
+
+
+def test_a_joint_whose_peel_is_not_worked_has_no_failure_load_beside_one_that_peels():
+    found = joint_cases(bent(free=(None, None), thick=2, shear_modulus=310, peel_strength=5), [{"stated": []}, {"stated": [state("adhesives.1.shear_modulus", 290)]}])
+    peels, soft = (case["adhesives"][0] for case in found["cases"])
+    assert peels["first"] == "peel" and peels["expected_load"] == peels["peel_load"] and found["bending"]["peel"] == ["checked"]
+    assert soft["no_load"] == "soft" and soft["expected_load"] is None and soft["failure_load"] is None and soft["elastic_limit_load"] > 0
+
+
+def test_joints_only_some_of_which_bend_are_all_held_flat_with_the_bent_loads_beside():
+    """A plain lap beside the same with a step in it: what the step does is not to be read off a load that bends and one that does not."""
+    given = bent(free=(None, None), thick=2)
+    step = [state("steps.count", 2), state("steps.1.length", 20), state("steps.2.length", 20), state("steps.1.load_out_thickness", 1), state("steps.2.load_out_thickness", 2)]
+    found = joint_cases(given, [{"stated": []}, {"stated": step}])
+    plain, stepped = (case["adhesives"][0] for case in found["cases"])
+    assert found["bending"] == {"loads": "flat", "why": ["steps"], "peel": None, "free_length": None}
+    assert plain["expected_load"] == pytest.approx(600) and stepped["bent"] is None and plain["bent"]["expected_load"] < 300
+
+
+@pytest.mark.parametrize(("change", "words"), [({"free": (None, None)}, "how far each runs on"), ({"shear_modulus": 100, "peel_strength": 5}, "too soft")])
+def test_joints_that_differ_only_in_what_the_bending_uses_are_refused_where_it_is_not_worked(change, words):
+    with pytest.raises(ValueError, match=words):
+        joint_cases(bent(**change), [{"stated": []}, {"stated": [state("adhesives.1.peel_strength", 30)]}])
+
+
+def test_over_a_range_the_loads_have_the_bending_in_them_at_its_round_values():
+    given = bent(free=(None, None), thick=2)
+    against = {"path": "steps.all.length", "from": state("", 20), "to": state("", 40)}
+    over = joint_cases(given, [{"stated": []}, {"stated": [state("adhesives.1.thickness", 0.4)]}], against)["against"]
+    assert over["bending"]["loads"] == "bent" and over["bending"]["free_length"]["load_in"]["at_least"] > 0
+    for row in over["rows"]:
+        for thickness, (each,) in zip((0.2, 0.4), row["cases"], strict=True):
+            if not row["round"]:
+                assert each["expected_load"] is None and each["peak_shear"] is None
+                continue
+            alone = joint_report(joint_from_dict(bent(free=(None, None), thick=2, length=row["value"], thickness=thickness)))["adhesives"][0]
+            assert each["expected_load"] == pytest.approx(alone["bent"]["breaks"]["load"], rel=1e-9) and each["peak_shear"] == pytest.approx(alone["bending"]["at_load"]["peak_shear"], rel=1e-9)
+
+
+def test_a_range_over_a_change_that_ends_the_bending_is_held_flat_and_many_joints_are_worked_at_fewer_values():
+    given = bent(free=(None, None), thick=2)
+    warm = joint_cases(describe_joint(given, [state("adherends.load_in.thermal_expansion", 23e-6), state("adherends.load_out.thermal_expansion", 10e-6)]),
+                       [{"stated": []}], {"path": "temperature.change", "from": state("", -60), "to": state("", 0)})
+    assert warm["bending"]["loads"] == "bent" and warm["against"]["bending"]["loads"] == "flat"
+    many = joint_cases(given, [{"stated": [state("adhesives.1.thickness", 0.2 + n / 100)]} for n in range(1, 9)], {"path": "steps.all.length", "from": state("", 20), "to": state("", 60)})["against"]
+    assert 3 <= sum(row["round"] for row in many["rows"]) <= MOST_BENT / 8 and [many["rows"][0]["value"], many["rows"][-1]["value"]] == [20, 60]

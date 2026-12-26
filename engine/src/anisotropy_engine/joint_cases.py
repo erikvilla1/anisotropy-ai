@@ -13,17 +13,23 @@ given is not changed.
 - `beside`: each of those loads and the largest stress over the least of the cases'.
 - `against`: every case worked again over a range of one more input, such as the bondline's thickness, for one curve each on one graph: the largest
   shear stress, its ratio to the one without the adherends' shear, and the loads. Every point drawn is worked, none interpolated.
+- `bending`, and that of `against`: which loads these are (`side_by_side`, ADR-0184 amendment 47). "bent": pulled laps of one bond, each load, what goes
+  first and the largest stress with the bending of the overlap in them, those of the bond held flat beside them (`held_flat`), and none (`no_load`, why)
+  for a lap it can't be worked for, or whose adhesive is too soft for a peel that counts in the others. The curves, the places and the ratio to the
+  stress without the adherends' shear stay the bond held flat's. "flat": the bond held flat in every one, the bent loads beside (`bent`) where there
+  are any. None: joints this does not concern.
 """
 
 import math
 
-from .joint import _shears, _value, describe_joint, described_words, joint_from_dict, joint_report, other_share, stated_path
-from .joint_compare import _ends, _named, compared_kind
+from .joint import _shears, _value, describe_joint, described_words, joint_from_dict, joint_report, not_bent, other_share, peel_of, side_by_side, stated_path, with_bending
+from .joint_compare import ONLY_BENDING, _ends, _named, compared_kind, only_bending
 from .units import UNIT_SYSTEMS
 
 MAX_CASES = 8
 RANGE_POINTS = 40  # each case is worked at this many parts of a range
 WIDE = 20  # a range whose largest value is more than this many times its smallest is stepped by ratios, as it is then drawn
+MOST_BENT = 24  # a bent lap takes a fifth of a second for each adhesive: a range is worked at fewer values rather than more often than this
 MEASURES = ("peak_shear", "elastic_limit_load", "failure_load", "expected_load", "design_load")
 _REACHED = 1 - 1e-6  # every place within this of the largest stress reaches the limit with it
 
@@ -67,6 +73,35 @@ def _worked(report: dict, answer: dict, held: dict | None = None) -> dict:
     }
 
 
+def _bent(answer: dict) -> dict:
+    """An adhesive's loads, what goes first and its largest stress with the bending of the overlap in them, under a case's own names."""
+    of, bending = with_bending(answer), answer["bending"]
+    breaks, limit, reserve = of.get("breaks") or {}, of["elastic_limit_load"], of["reserve"]
+    # one the adhesive fails before keeps the load its surface would reach its strength at (`held`)
+    sides = {side: {"load": row.get("load"), "held": bending["adherends"][side].get("load"), "whole": row.get("whole")} for side, row in (breaks.get("adherends") or {}).items() if row["checked"]}
+    return {"peak_shear": None if bending["at_load"] is None else bending["at_load"]["peak_shear"], "past_failure": of.get("past_failure") is not None,
+            "elastic_limit_load": limit, "elastic": None if reserve is None else reserve["factor"] >= 1, "failure_load": of.get("failure_load"),
+            "breaks": sides, "expected_load": breaks.get("load"), "first": breaks.get("first"), "missing": breaks.get("missing", []), "peel_load": (breaks.get("peel") or {}).get("load")}
+
+
+_NONE_GIVEN = {"failure_load": None, "expected_load": None, "first": None, "peel_load": None}
+_FLAT = ("elastic_limit_load", "failure_load", "expected_load", "design_load", "first")
+
+
+def _with_bending(row: dict, answer: dict, loads: str | None, peels: bool) -> dict:
+    """A case's row by the loads the cases are set side by side by (`loads_of`); `peels` where the adhesive's peel counts in another case."""
+    if loads is None:
+        return row
+    bent = _bent(answer) if "bent" in answer else None
+    if loads == "flat":
+        return row | {"no_load": None, "bent": None if bent is None else {key: bent[key] for key in ("elastic_limit_load", "failure_load", "expected_load", "first")}}
+    # how far a bent bond yields, the load at a strain and the most a longer one carries are not worked
+    out = row | {"held_flat": {key: row[key] for key in _FLAT}, "peak_at": None, "at_failure": None, "longest": None, "design_load": None}
+    if bent is None:  # what the bond held flat gives here would read as a gain beside the others
+        return out | _NONE_GIVEN | {"peak_shear": None, "elastic_limit_load": None, "elastic": None, "breaks": {}, "missing": [], "past_failure": False, "no_load": not_bent(answer)}
+    return out | bent | (_NONE_GIVEN | {"no_load": "soft"} if peels and peel_of(answer) == "soft" else {"no_load": None})
+
+
 def _beside(cases: list[dict], count: int) -> list[dict]:
     """For each adhesive, each measure of every case over the least of theirs, None for a case that has none; a measure fewer than two cases have is left out."""
     out = []
@@ -89,8 +124,20 @@ def _round_values(low: float, high: float) -> list[float]:
     return [low, *(value for p in powers for part in (1, 2, 5) if low * 1.001 < (value := float(f"{part}e{p}")) < high * 0.999), high]
 
 
-def _over_range(tables: list[dict | None], data: dict, against: dict) -> dict:
-    """Every case at each value of one input over a range."""
+_NOTHING = dict.fromkeys(("peak_shear", *_FLAT))
+
+
+def _answers(table: dict, path: str, value: float) -> list[dict] | None:
+    """A case's answers at one value of an input, with the bending of the overlap in them; None where it is refused."""
+    try:
+        return joint_report(joint_from_dict(describe_joint(table, [{"path": path, "value": value, "unit": None}])))["adhesives"]
+    except (ValueError, ArithmeticError):
+        return None
+
+
+def _over_range(tables: list[dict | None], data: dict, against: dict, bending: bool) -> dict:
+    """Every case at each value of one input over a range. Where the cases bend, their loads are worked at the round values alone, and what is worked
+    of the bond held flat, the ratio to the stress without the adherends' shear, at every one."""
     path, found, kind = against.get("path"), stated_path(against.get("path")), compared_kind(against.get("path"))
     if found is None or kind is None:
         raise ValueError(f"{path!r} is not a value of the joint that cases are worked over")
@@ -99,13 +146,24 @@ def _over_range(tables: list[dict | None], data: dict, against: dict) -> dict:
     if not low < high:
         raise ValueError(f"The {name} runs between two different values")
     shown = _round_values(low, high)
+    count = sum(table is not None for table in tables) * len(data["adhesives"])
+    thin = list(shown)
+    while len(thin) > 3 and len(thin) * count > MOST_BENT:
+        thin = [thin[0], *thin[1:-1][::2], thin[-1]]
+    answers = {(value, n): worked for value in thin for n, table in enumerate(tables) if table is not None and (worked := _answers(table, path, value))} if bending else {}
+    said, peels = side_by_side(list(answers.values())) if answers else (None, [False] * len(data["adhesives"]))
+    loads = None if said is None else said["loads"]
+    if answers and found[2] in ONLY_BENDING:
+        only_bending(found, name, loads, [answer for each in answers.values() for answer in each], peels, len(peels))
+    if loads == "bent":
+        shown = thin
     wide = low > 0 and high / low > WIDE
     drawn = [low * (high / low) ** (k / RANGE_POINTS) if wide else low + (high - low) * k / RANGE_POINTS for k in range(1, RANGE_POINTS)]
     values = sorted([(value, True) for value in shown] + [(value, False) for value in drawn if all(not math.isclose(value, each, rel_tol=1e-3) for each in shown)])
     rows, refused = [], None
     for value, round_one in values:
         row: list = []
-        for table in tables:
+        for n, table in enumerate(tables):
             if table is None:
                 row.append(None)
                 continue
@@ -116,7 +174,7 @@ def _over_range(tables: list[dict | None], data: dict, against: dict) -> dict:
                 row.append(None)
                 continue
             each = []
-            for (_, adhesive), yields in zip(joint.adhesives, joint.yields, strict=True):
+            for k, ((_, adhesive), yields) in enumerate(zip(joint.adhesives, joint.yields, strict=True)):
                 own = _shears(joint, adhesive, yields, joint.share, joint.system)
                 plain = None if joint.share is None else _shears(joint, adhesive, yields, None, joint.system)
                 second = None if joint.share is None else other_share(joint.share)
@@ -124,11 +182,14 @@ def _over_range(tables: list[dict | None], data: dict, against: dict) -> dict:
                 each.append({"peak_shear": own["peak"], "elastic_limit_load": own["limit"], "failure_load": own.get("failure"),
                              "ratio": None if other is None else own["per_load"] / plain["per_load"],
                              "other": None if other is None else {"share": second, "ratio": other["per_load"] / plain["per_load"]}})
+                if loads == "bent":
+                    bent = _with_bending(_NOTHING, answers[value, n][k], loads, peels[k]) if (value, n) in answers else _NOTHING
+                    each[-1] |= {key: bent[key] for key in ("peak_shear", "elastic_limit_load", "failure_load", "expected_load")}
             row.append(each)
         rows.append({"value": value, "round": round_one, "cases": row})
     if all(each is None for row in rows for each in row["cases"]):
         raise ValueError(refused or f"No case can be worked over the {name}")
-    return {"path": path, "name": name, "unit": "" if kind == "strain" else UNIT_SYSTEMS[units][kind][1], "wide": wide, "rows": rows}
+    return {"path": path, "name": name, "unit": "" if kind == "strain" else UNIT_SYSTEMS[units][kind][1], "wide": wide, "rows": rows, "bending": said}
 
 
 def _unchanged(data: dict, table: dict, path: str) -> bool:
@@ -149,10 +210,11 @@ def _unchanged(data: dict, table: dict, path: str) -> bool:
     return bool(rows[0]) and None not in values[0] and values[0] == values[1]
 
 
-def joint_cases(data: dict, cases: list[dict], against: dict | None = None) -> dict:
+def joint_cases(data: dict, cases: list[dict], against: dict | None = None, bending: bool = True) -> dict:
     """A joint's cases worked side by side, each {"name" (optional), "stated" (`describe_joint`'s entries, none for the joint itself)}, in the joint's own
-    units; see the module's own words. One case alone is set beside the joint itself; the joint itself alone is worked over a range."""
-    report = joint_report(joint_from_dict(data))  # refused in the joint's own words before any case is worked
+    units; see the module's own words. One case alone is set beside the joint itself; the joint itself alone is worked over a range. `bending`
+    false works the bond held flat alone."""
+    report = joint_report(joint_from_dict(data), bending)  # refused in the joint's own words before any case is worked
     if not isinstance(cases, list) or not cases or any(not isinstance(case, dict) for case in cases):
         raise ValueError("Joints are set side by side by their cases, each with what differs in it")
     if len(cases) == 1 and cases[0].get("stated"):
@@ -161,7 +223,7 @@ def joint_cases(data: dict, cases: list[dict], against: dict | None = None) -> d
         raise ValueError(f"From 2 to {MAX_CASES} joints are set side by side, got {len(cases)}" + ("" if len(cases) > 1 else ": the joint alone is worked over a range of one more input, with both its ends"))
     if sum(not case.get("stated") for case in cases) > 1:
         raise ValueError("Two cases state nothing that differs, so they are one joint: each case but one states what differs in it")
-    out, tables = [], []
+    out, tables, answers, paths = [], [], [], set()
     for number, case in enumerate(cases, 1):
         stated = case.get("stated") or []
         if any(isinstance(entry, dict) and entry.get("path") in ("units", "adhesives.count") for entry in stated):
@@ -170,7 +232,7 @@ def joint_cases(data: dict, cases: list[dict], against: dict | None = None) -> d
         table = None
         try:
             table = describe_joint(data, stated) if stated else data
-            own = joint_report(joint_from_dict(table)) if stated else report
+            own = joint_report(joint_from_dict(table), bending) if stated else report
             if len(own["adhesives"]) != len(report["adhesives"]):
                 raise ValueError("The joints set side by side hold the same adhesives")
             # a thickness counted in plies is said with their number, so the ply's own thickness beside it is no difference of its own
@@ -182,13 +244,22 @@ def joint_cases(data: dict, cases: list[dict], against: dict | None = None) -> d
                             if key in ("length", "load_in_thickness", "load_out_thickness") and key not in said and not _unchanged(data, table, f"steps.all.{key}")]
             row |= {"differs": described_words(table, differs) if differs else [], "joint": table, "length": own["length"], "steps": len(table["steps"]),
                     "adhesives": [_worked(own, answer, held) for answer, held in zip(own["adhesives"], _held(table, own), strict=True)]}
+            answers.append(own["adhesives"])
+            paths |= {entry["path"] for entry in differs}
         except (ValueError, ArithmeticError) as error:
             row["refused"], table = str(error) or "It gives no solvable joint", None
         out.append(row)
         tables.append(table)
     if all(row["refused"] for row in out):
         raise ValueError(out[0]["refused"])
+    said, peels = side_by_side(answers) if bending else (None, [])
+    if bending:
+        loads, only = None if said is None else said["loads"], [(path, stated_path(path)) for path in sorted(paths)]
+        if only and all(found[2] in ONLY_BENDING for _, found in only):  # joints that differ in nothing their loads are of would be said to be alike
+            only_bending(only[0][1], _named(data, only[0][1]), loads, [answer for each in answers for answer in each], peels, len(peels))
+        for row, each in zip((row for row in out if not row["refused"]), answers, strict=True):
+            row["adhesives"] = [_with_bending(row["adhesives"][k], answer, loads, peels[k]) for k, answer in enumerate(each)]
     return {"units": report["units"], "adherends": report["adherends"], **({"loading": report["loading"]} if "loading" in report else {}), "axis": report["axis"],
             **({"middle": report["middle"]} if "middle" in report else {}), **({"doubler": report["doubler"]} if "doubler" in report else {}),
             "adhesives": [answer["name"] for answer in report["adhesives"]], "cases": out, "beside": _beside(out, len(report["adhesives"])),
-            "against": None if not against else _over_range(tables, data, against)}
+            "against": None if not against else _over_range(tables, data, against, bending), "bending": said}

@@ -1320,6 +1320,21 @@ def runs_on(answers: list[dict]) -> dict:
     return out
 
 
+def side_by_side(sets: list[list[dict]]) -> tuple[dict | None, list[bool]]:
+    """What the loads of answers set side by side are of, one list of them (an answer for each adhesive) for each joint worked: `loads` (`loads_of`), `why`
+    some have no bending worked, the `peel` of each adhesive and the `free_length` they hold for, or None where no bending counts; and whether each
+    adhesive's peel counts in the loads of one of them, where one too soft for it has no load of failure beside it."""
+    answers = [answer for each in sets for answer in each]
+    loads, by_adhesive = loads_of(answers), [list(each) for each in zip(*sets, strict=True)]
+    peels = [loads == "bent" and any("bent" in answer and peel_of(answer) == "checked" for answer in each) for each in by_adhesive]
+    if loads is None:
+        return None, peels
+    bent = loads == "bent"
+    return {"loads": loads, "why": sorted({why for answer in answers if (why := not_bent(answer))}),
+            "peel": ["checked" if peels[k] else next((peel_of(answer) for answer in each if "bent" in answer), None) for k, each in enumerate(by_adhesive)] if bent else None,
+            "free_length": runs_on(answers) if bent else None}, peels
+
+
 def joint_report(joint: Joint, bending: bool = True) -> dict:
     """The joint's answer in its own units: its length and steps, and for each adhesive in the order stated, its name, the state
     under the load stated (`at_load`, None with no load), its elastic limit load (None with no shear strength) and the state at
