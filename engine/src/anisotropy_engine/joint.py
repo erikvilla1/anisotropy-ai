@@ -1279,6 +1279,47 @@ def _bent_answer(joint: Joint, adhesive: Adhesive, answer: dict, system: dict) -
     return {"bent": out | {"breaks": breaks | {"adherends": rows, "peel": peel}}}
 
 
+NOT_WORKED = {  # why a pulled lap that does bend has no bending worked, in words; every other reason of `_straight` is another kind of joint
+    "short": "the overlap is too short beside the parts' thickness", "unsettled": "the calculation does not settle there",
+    "free_length": "one part is much stiffer than the other, so how far each runs on outside the overlap has to be stated"}
+
+
+def not_bent(answer: dict) -> str | None:
+    """Why an adhesive's answer has no loads with the bending of the overlap in them, None where it has."""
+    return None if "bent" in answer else answer["bending"]["why"]
+
+
+def loads_of(answers: list[dict]) -> str | None:
+    """Which loads answers set side by side may be compared by (amendment 47): "bent" where the bending is worked, an answer of the same lap it could
+    not be worked for (`NOT_WORKED`) then having none, as the bond held flat reads as a gain beside a bent one; "flat" where that would mix a lap
+    that bends with a joint of another kind, or where the bending of none could be worked; None where none of them is a lap whose bending counts."""
+    whys = {not_bent(answer) for answer in answers}
+    if None in whys:
+        return "flat" if whys - {None} - NOT_WORKED.keys() else "bent"
+    return "flat" if whys & NOT_WORKED.keys() else None
+
+
+def with_bending(answer: dict) -> dict:
+    """An adhesive's answer with its loads those with the bending in them, under the names they have of the bond held flat."""
+    return {key: value for key, value in answer.items() if key not in ("breaks", "failure_load", "failure_total", "failure_reserve")} | answer["bent"]
+
+
+def peel_of(answer: dict) -> str:
+    """Whether the peel is in an adhesive's loads: "checked", "soft" where the adhesive is too soft for it, or "unstated" with no peel strength."""
+    peel = answer["bending"]["peel"]
+    return "checked" if peel["checked"] else "soft" if peel.get("why") == "soft" else "unstated"
+
+
+def runs_on(answers: list[dict]) -> dict:
+    """How far each adherend has to run on outside the overlap for the loads of every one of these answers to hold (`at_least`), or how far it was
+    said to (`stated`), where every answer has the same."""
+    rows, out = [answer["bending"]["free_length"] for answer in answers if "bent" in answer], {}
+    for side in ("load_in", "load_out"):
+        lengths, least = {row[side]["length"] for row in rows if row[side]["stated"]}, [row[side]["at_least"] for row in rows if not row[side]["stated"]]
+        out[side] = {"stated": not least, "length": lengths.pop() if len(lengths) == 1 and not least else None, "at_least": max(least, default=None)}
+    return out
+
+
 def joint_report(joint: Joint, bending: bool = True) -> dict:
     """The joint's answer in its own units: its length and steps, and for each adhesive in the order stated, its name, the state
     under the load stated (`at_load`, None with no load), its elastic limit load (None with no shear strength) and the state at

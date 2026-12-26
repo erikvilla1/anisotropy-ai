@@ -463,14 +463,22 @@ const peelWorked = (report: JointReport): boolean => report.adhesives.some((a) =
 /** How far each part has to run on alone outside the overlap for the loads with the bending in them to hold, or how far it was said to; null where the
  * bending is not worked. One line, said wherever those loads are (amendment 46). */
 export function runsOnLine(report: JointReport): string | null {
-  const unit = unitText(report.units.length), rows = report.adhesives.flatMap((a) => (a.bent && a.bending?.free_length ? [a.bending.free_length] : []));
+  const rows = report.adhesives.flatMap((a) => (a.bent && a.bending?.free_length ? [a.bending.free_length] : []));
   if (!rows.length) return null;
-  const each = SIDES.map((side) => { const least = Math.max(...rows.map((r) => r[side].at_least ?? 0)); // of several adhesives the one that asks the most
-    return { side, stated: rows[0][side].stated, size: rows[0][side].stated ? rows[0][side].length! : least }; });
-  const open = each.filter((e) => !e.stated), said = each.filter((e) => e.stated), list = (of: typeof each) => of.map((e) => `${shown(e.size, 3)} ${unit} for ${adherendSaid(report, e.side)}`).join(" and ");
-  return [...(open.length ? [`These loads hold where the part${open.length > 1 ? "s run" : " runs"} on, outside the overlap, at least ${list(open)}. Shorter, the joint can fail at less: state the length and it is worked with that.`] : []),
-    ...(said.length ? [`Worked with the length stated outside the overlap: ${list(said)}. The far end is taken as free to turn: at a clamp, the moment in the part there is not checked.`] : [])].join(" ");
+  const of = (side: "load_in" | "load_out") => ({ stated: rows[0][side].stated, length: rows[0][side].length ?? null, at_least: Math.max(...rows.map((r) => r[side].at_least ?? 0)) }); // of several adhesives the one that asks the most
+  return runsOnSaid({ load_in: of("load_in"), load_out: of("load_out") }, unitText(report.units.length), (side) => adherendSaid(report, side));
 }
+export type RunsOn = Record<"load_in" | "load_out", { stated: boolean; length: number | null; at_least: number | null }>;
+/** That line, of the lengths themselves; one stated that is not the same in every answer it is said of has none, and is not named. */
+export function runsOnSaid(of: RunsOn, unit: string, called: (side: "load_in" | "load_out") => string): string | null {
+  const open = SIDES.filter((side) => !of[side].stated && of[side].at_least !== null), said = SIDES.filter((side) => of[side].stated && of[side].length !== null);
+  const list = (sides: typeof open) => sides.map((side) => `${shown((of[side].stated ? of[side].length : of[side].at_least)!, 3)} ${unit} for ${called(side)}`).join(" and ");
+  return [...(open.length ? [`These loads hold where the part${open.length > 1 ? "s run" : " runs"} on, outside the overlap, at least ${list(open)}. Shorter, the joint can fail at less: state the length and it is worked with that.`] : []),
+    ...(said.length ? [`Worked with the length stated outside the overlap: ${list(said)}. The far end is taken as free to turn: at a clamp, the moment in the part there is not checked.`] : [])].join(" ") || null;
+}
+/** Why a pulled lap of one bond has no loads with its bending in them, for the reasons that leave it a lap that bends. */
+export const WHY_NOT_BENT: Partial<Record<string, string>> = { short: "the overlap is too short beside the parts' thickness", unsettled: "the calculation does not settle there",
+  free_length: "one part is much stiffer than the other, so how far each runs on outside the overlap has to be stated" };
 /** What the peel given is, said wherever one is given or checked (amendment 46). */
 export const PEEL_IS = "The peel is for an adhesive whose Poisson's ratio is about 0.42 or less: nearer 0.5 it can be 1.3 to 1.65 times higher. It is read half the adhesive's thickness in from the overlap's end; right at the end, where a thin part meets a much thicker one, it is about 1.35 times that.";
 /** Under the headline of a lap whose adhesive is too soft for its peel to be worked. */
@@ -521,6 +529,18 @@ function bentNotChecked(report: JointReport, pushed = false): string {
 }
 /** The same under loads set side by side, one value or one joint against another, where each may leave out something else (amendment 45). */
 export const NOT_COMPARED = "Not checked, and any of them can make a joint fail at less: bending of a lap with one bond, peel, a part whose strength is not stated, and buckling where the joint is pushed.";
+/** What loads set side by side are of (`loads_of`, amendment 47), as a comparison and joints side by side give it; an answer kept from before has none. */
+export type LoadsOf = { loads: "bent" | "flat"; why: string[]; peel: ("checked" | "soft" | "unstated" | null)[] | null; free_length: RunsOn | null };
+/** What stands under loads set side by side: what they do not check, that they are of the bond held flat where they are, and how far the parts have to run on. */
+export function comparedLeavesOut(of: LoadsOf | null | undefined, unit: string, called: (side: "load_in" | "load_out") => string, adhesive: (k: number) => string): string[] {
+  if (!of) return [NOT_COMPARED];
+  if (of.loads === "flat") { const why = of.why.map((w) => WHY_NOT_BENT[w]).find((w) => w);
+    return [`These are of the bond held flat, at every one alike. A lap with one bond bends as it is pulled and fails at less${why ? `, and that can't be worked here: ${why}` : ""}.`, NOT_COMPARED]; }
+  const peel = of.peel ?? [], named = (is: string) => peel.flatMap((p, k) => (p === is ? [k] : [])), who = (ks: number[]) => (ks.length < peel.length ? ` with ${ks.map(adhesive).join(" and ")}` : "");
+  const soft = named("soft"), unstated = named("unstated"), least = of.free_length ? runsOnSaid(of.free_length, unit, called) : null;
+  const open = [...(soft.length ? [`peel${who(soft)}, as the adhesive is too soft for it to be worked by hand`] : []), ...(unstated.length ? [`peel${who(unstated)}, as no peel strength is stated`] : []), "a part whose strength is not stated"];
+  return [`The bending of the overlap is in these loads. Not checked, and any of them can make a joint fail at less: ${open.join("; ")}; and the stress a hole or a cut raises.`, ...(named("checked").length ? [PEEL_IS] : []), ...(least ? [least] : [])];
+}
 /** What the loads of an answer are not, said under them: of the elastic limit alone, or with the load the adhesive fails at beside it. */
 /** What the adherends' shear through their thickness leaves uncertain (amendment 23): near the bond's end the stress is above the answer with it. */
 export const THROUGH_BOUNDS = "Within about an adherend's thickness of the bond's end the stress is above the answer with the adherends' shear and below the one without it: the largest stress and each limit lie between the two. The one without is the safer limit.";

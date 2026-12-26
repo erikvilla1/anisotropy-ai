@@ -703,16 +703,19 @@ This replaces amendment 1's order, where what the answer leaves out came before 
 - Each adhesive's answer carries `bent` where `bending` is worked: `elastic_limit_load`, `failure_load`, `reserve`, `above_lowest`, `breaks` and what goes with them. In `breaks`, `first` may be `"peel"`; it is null past the elastic limit of an adhesive whose failure is not worked out, as it is of the bond held flat.
 - Whether a joint holds, its elastic limit, the load it fails at and what breaks first are said from `bent`, in the headline, the answers, the band and the card. The last line gives the loads of the bond held flat, which most textbooks print.
 - The shear stress and the forces along the overlap stay those of the bond held flat. Right under them the answer says so, with the largest shear stress, the peel and the loads as the lap bends.
-- A question that sets bending aside ("ignoring bending", "held flat", "by shear lag") gets the bond held flat, said first; words that turn that round ("do not ignore the bending") do not. A question that names a push of a lap that is pulled keeps the bent loads and says that a push is not worked with them.
+- No wording gets the load of the bond held flat in place of the bent one. "Ignoring the bending" and "is it safe to ignore the bending?" differ by words no list holds, and the flat load is the higher one. A question that speaks of the bending, a flat bond or shear lag gets the bent load, with the loads of the bond held flat first under it. A question that names a push of a lap that is pulled keeps the bent loads and says that a push is not worked with them.
 - The load at a shear strain asked for is the bond held flat's and says so; where the bent lap fails before it, that load leads. Where one of several adhesives did not settle, the others keep their bent loads and it is named.
 - The card a size is changed in gives no load at a size the bending is not worked at and says why, because the load of the bond held flat beside bent ones reads as a gain. Under the loads it gives it says what is not checked, a soft adhesive's peel among it, and how far the parts have to run on.
 - "What is the peel stress?" and "what is the bending moment?" are answered. Before, they were said not to be in the calculation.
 - A peel strength and a modulus in tension can be stated on the page and in words. Where neither part's strength nor the peel's is stated, the answer still names each as not checked.
 - The answer says how far each part has to run on outside the overlap for its bent loads to hold. The length can be stated for each part, on the page and in words, and is asked for where one part is so much stiffer that the bending is not worked without it. An adhesive too soft for its peel to be worked by hand says so in place of a peel.
 
-**Not done here.** Loads set side by side (values compared, cases, a joint improved for a load) are still worked with the bond held flat, and amendment 45's line under them says that bending is not checked. How far a bent bond yields is not given.
+- One value compared at several (amendment 32) gives the bent loads and stress at each, and a line through those values alone, as a bent lap takes thirty times as long to work. A value the bending can't be worked at, or at which the adhesive is too soft for a peel that counts at the others, has no load and says why. Where only some values leave a lap that bends, such as a temperature change, every row is of the bond held flat, the first line says so and the bent loads stand under it. A free length, a peel strength and a modulus in tension are not compared where the bending is not worked: every row would be alike and say that the value does not matter.
+- Of several adhesives, the one too soft for its peel is named. A far end stated is taken as free to turn, and the answer says that the moment at a clamp there is not checked.
 
-**Evidence.** `engine/tests/test_bent_lap.py`, `tests/joint-bends.test.ts`.
+**Not done here.** Several joints side by side (ADR-0238) and a joint improved for a load are still worked with the bond held flat, and amendment 45's line under them says that bending is not checked. How far a bent bond yields is not given.
+
+**Evidence.** `engine/tests/test_bent_lap.py`, `engine/tests/test_joint_compare.py`, `tests/joint-bends.test.ts`, `tests/joint-compare.test.ts`.
 
 **How we will know it was wrong.** An answer that leads with a load above the one the same answer gives with the bending in it.
 

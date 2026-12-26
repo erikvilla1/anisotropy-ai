@@ -11,6 +11,7 @@ from importlib.metadata import version
 from pathlib import Path
 
 from anisotropy_engine.joint import joint_from_dict, joint_report
+from anisotropy_engine.joint_compare import compare_joint
 
 ROOT = Path(__file__).resolve().parents[1]
 EXAMPLE = ROOT / "lib" / "joint-example.json"
@@ -134,11 +135,37 @@ BENDS = {"lap-bends": LAP, "lap-bends-holds": {**LAP, "applied": {"load": 200}},
          "lap-unlike-free": {**LAP, "steps": UNLIKE, "applied": {"load": 100}, "adherends": {side: {**row, "free_length": 80} for side, row in LAP["adherends"].items()}}}
 
 
+# a lap that bends compared at values of one input (`joint-compared.json`, amendment 47): the bent loads change with how far a part runs on and with the
+# peel strength; a thickness it can't be worked at; a modulus too soft for the peel; a temperature, which holds every row flat; and loads past its own
+THIN = {"load_in": {"modulus": 70000, "tension_strength": 300, "compression_strength": 300}, "load_out": {"modulus": 70000, "tension_strength": 300, "compression_strength": 300}}
+OFFSET = {"units": "mm-MPa", "adherends": THIN, "steps": [{"length": 25, "load_in_thickness": 2, "load_out_thickness": 2}],
+          "adhesives": [{"shear_modulus": 1000, "thickness": 0.2, "shear_strength": 30, "plastic_strain": 1}], "applied": {"load": 100}}
+RUNS = {**OFFSET, "steps": [{"length": 25, "load_in_thickness": 2, "load_out_thickness": 6}], "adhesives": [{**OFFSET["adhesives"][0], "peel_strength": 60}],
+        "adherends": {"load_in": {**THIN["load_in"], "free_length": 60}, "load_out": {**THIN["load_out"], "free_length": 80}}}
+WARM = {**OFFSET, "adherends": {"load_in": {**THIN["load_in"], "thermal_expansion": 1e-5}, "load_out": {**THIN["load_out"], "thermal_expansion": 2e-5}}}
+COMPARED = {"free": (RUNS, "adherends.load_out.free_length", (20, 200), "failure"), "peel": (RUNS, "adhesives.all.peel_strength", (10,), "failure"),
+            "thick": (OFFSET, "steps.all.load_out_thickness", (4, 4.1), "failure"), "soft": ({**OFFSET, "adhesives": [{**OFFSET["adhesives"][0], "shear_modulus": 310, "peel_strength": 5}]}, "adhesives.all.shear_modulus", (290,), "failure"),
+            "warm": (WARM, "temperature.change", (0, -40), "failure"), "load": (OFFSET, "applied.load", (200, 300), "whole"),
+            # and one pushed, which no bending is worked for: the bond held flat, as every joint of another kind is compared
+            "pushed": ({"units": "mm-MPa", "adherends": {"load_in": {"name": "aluminium plate", "modulus": 70000}, "load_out": {"name": "aluminium strap", "modulus": 70000}}, "applied": {"load": -300},
+                        "steps": [{"length": 40, "load_in_thickness": 3, "load_out_thickness": 3}], "adhesives": [{"shear_modulus": 800, "thickness": 0.2, "shear_strength": 35}]}, "steps.all.length", (), "whole")}
+
+
+def compared() -> dict:
+    """Each as it is kept with its answer: what was asked, the joint and the comparison."""
+    values = lambda of: [{"value": value, "unit": None} for value in of]  # noqa: E731
+    return {name: {"ask": {"path": path, "values": values(of), "between": False, "asks": asks}, "joint": joint, "engine_version": "fixture", "comparison": compare_joint(joint, path, values(of))}
+            for name, (joint, path, of, asks) in COMPARED.items()}
+
+
 def main() -> None:
     OUT.mkdir(parents=True, exist_ok=True)
     for name, body in fixtures().items():
         (OUT / f"{name}.json").write_text(json.dumps(body, indent=1) + "\n", encoding="utf-8")
         print(f"wrote {OUT / name}.json")
+    kept = OUT.parent / "joint-compared.json"
+    kept.write_text(json.dumps(compared(), indent=1) + "\n", encoding="utf-8")
+    print(f"wrote {kept}")
 
 
 if __name__ == "__main__":

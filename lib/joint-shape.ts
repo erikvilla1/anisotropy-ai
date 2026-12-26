@@ -1,7 +1,7 @@
 /** A bonded joint in CAD (ADR-0184 amendment 35): the sizes its table holds, the shape they make and the sizes written on it. Nothing here is
  * worked out about the joint's strength: every number of an answer is the engine's (ADR-0001). */
 
-import { bentReport, notChecked, runsOnLine, adhesiveName, expectedSaid, failSaid, isDouble, JOINT_UNIT_LABELS, valueAt, type JointReport, type JointTable, type JointValue } from "./joint";
+import { WHY_NOT_BENT, bentReport, notChecked, runsOnLine, adhesiveName, expectedSaid, failSaid, isDouble, JOINT_UNIT_LABELS, valueAt, type JointReport, type JointTable, type JointValue } from "./joint";
 import { shown } from "./repair";
 
 type Side = "load_in" | "load_out";
@@ -178,9 +178,7 @@ export function typedSize(typed: string, unit: string): number | string {
 }
 
 /** Why a lap that bends has no bending worked at a size, for the reasons a change of size can bring (ADR-0184 amendment 47). */
-const NOT_BENT: Partial<Record<string, string>> = { short: "the overlap is too short beside the parts' thickness", unsettled: "the calculation does not settle there",
-  free_length: "one part is much stiffer than the other, so how far each runs on outside the overlap has to be stated" };
-const notBent = (a: JointReport["adhesives"][number]): string | undefined => (a.bent || a.bending?.worked ? undefined : NOT_BENT[a.bending?.why ?? ""]);
+const notBent = (a: JointReport["adhesives"][number]): string | undefined => (a.bent || a.bending?.worked ? undefined : WHY_NOT_BENT[a.bending?.why ?? ""]);
 
 /** What an answer says of the joint's bond, for the card a size is changed in: the largest stress, the middle of a bond in one step, and the
  * load it stays elastic to, and the one it is expected to fail at where the parts' strengths are stated; for each adhesive. A lap that bends has no load

@@ -1,0 +1,1646 @@
+{
+ "free": {
+  "ask": {
+   "path": "adherends.load_out.free_length",
+   "values": [
+    {
+     "value": 20,
+     "unit": null
+    },
+    {
+     "value": 200,
+     "unit": null
+    }
+   ],
+   "between": false,
+   "asks": "failure"
+  },
+  "joint": {
+   "units": "mm-MPa",
+   "adherends": {
+    "load_in": {
+     "modulus": 70000,
+     "tension_strength": 300,
+     "compression_strength": 300,
+     "free_length": 60
+    },
+    "load_out": {
+     "modulus": 70000,
+     "tension_strength": 300,
+     "compression_strength": 300,
+     "free_length": 80
+    }
+   },
+   "steps": [
+    {
+     "length": 25,
+     "load_in_thickness": 2,
+     "load_out_thickness": 6
+    }
+   ],
+   "adhesives": [
+    {
+     "shear_modulus": 1000,
+     "thickness": 0.2,
+     "shear_strength": 30,
+     "plastic_strain": 1,
+     "peel_strength": 60
+    }
+   ],
+   "applied": {
+    "load": 100
+   }
+  },
+  "engine_version": "fixture",
+  "comparison": {
+   "path": "adherends.load_out.free_length",
+   "name": "free length of the load-out part",
+   "unit": "mm",
+   "present": 80.0,
+   "stated": true,
+   "rows": [
+    {
+     "value": 20.0,
+     "current": false,
+     "refused": null,
+     "adhesives": [
+      {
+       "name": null,
+       "peak_shear": 30.0,
+       "least_shear": 1.2442473635376066,
+       "past_failure": false,
+       "elastic_limit_load": 87.6642519166582,
+       "elastic": false,
+       "failure_load": 102.36991768173097,
+       "first": "peel",
+       "no_load": null
+      }
+     ]
+    },
+    {
+     "value": 80.0,
+     "current": true,
+     "refused": null,
+     "adhesives": [
+      {
+       "name": null,
+       "peak_shear": 23.486803757505236,
+       "least_shear": 1.2442473635376066,
+       "past_failure": false,
+       "elastic_limit_load": 133.78162716665267,
+       "elastic": true,
+       "failure_load": 211.41491065084745,
+       "first": "load_in",
+       "no_load": null
+      }
+     ]
+    },
+    {
+     "value": 200.0,
+     "current": false,
+     "refused": null,
+     "adhesives": [
+      {
+       "name": null,
+       "peak_shear": 20.330145070515727,
+       "least_shear": 1.2442473635376066,
+       "past_failure": false,
+       "elastic_limit_load": 150.6175177266469,
+       "elastic": true,
+       "failure_load": 231.58822851057235,
+       "first": "load_in",
+       "no_load": null
+      }
+     ]
+    }
+   ],
+   "line": [
+    {
+     "value": 20.0,
+     "adhesives": [
+      {
+       "peak_shear": 30.0,
+       "elastic_limit_load": 87.6642519166582,
+       "failure_load": 102.36991768173097
+      }
+     ]
+    },
+    {
+     "value": 80.0,
+     "adhesives": [
+      {
+       "peak_shear": 23.486803757505236,
+       "elastic_limit_load": 133.78162716665267,
+       "failure_load": 211.41491065084745
+      }
+     ]
+    },
+    {
+     "value": 200.0,
+     "adhesives": [
+      {
+       "peak_shear": 20.330145070515727,
+       "elastic_limit_load": 150.6175177266469,
+       "failure_load": 231.58822851057235
+      }
+     ]
+    }
+   ],
+   "flat": [
+    {
+     "peak_shear": null,
+     "elastic_limit_load": null,
+     "failure_load": null
+    }
+   ],
+   "units": {
+    "force": "N/mm",
+    "stress": "MPa",
+    "length": "mm",
+    "modulus": "MPa"
+   },
+   "adhesives": [
+    null
+   ],
+   "bending": {
+    "loads": "bent",
+    "why": [],
+    "peel": [
+     "checked"
+    ],
+    "free_length": {
+     "load_in": {
+      "stated": true,
+      "length": 60.0,
+      "at_least": null
+     },
+     "load_out": {
+      "stated": true,
+      "length": null,
+      "at_least": null
+     }
+    }
+   }
+  }
+ },
+ "peel": {
+  "ask": {
+   "path": "adhesives.all.peel_strength",
+   "values": [
+    {
+     "value": 10,
+     "unit": null
+    }
+   ],
+   "between": false,
+   "asks": "failure"
+  },
+  "joint": {
+   "units": "mm-MPa",
+   "adherends": {
+    "load_in": {
+     "modulus": 70000,
+     "tension_strength": 300,
+     "compression_strength": 300,
+     "free_length": 60
+    },
+    "load_out": {
+     "modulus": 70000,
+     "tension_strength": 300,
+     "compression_strength": 300,
+     "free_length": 80
+    }
+   },
+   "steps": [
+    {
+     "length": 25,
+     "load_in_thickness": 2,
+     "load_out_thickness": 6
+    }
+   ],
+   "adhesives": [
+    {
+     "shear_modulus": 1000,
+     "thickness": 0.2,
+     "shear_strength": 30,
+     "plastic_strain": 1,
+     "peel_strength": 60
+    }
+   ],
+   "applied": {
+    "load": 100
+   }
+  },
+  "engine_version": "fixture",
+  "comparison": {
+   "path": "adhesives.all.peel_strength",
+   "name": "adhesive peel strength",
+   "unit": "MPa",
+   "present": 60.0,
+   "stated": true,
+   "rows": [
+    {
+     "value": 10.0,
+     "current": false,
+     "refused": null,
+     "adhesives": [
+      {
+       "name": null,
+       "peak_shear": 23.486803757505236,
+       "least_shear": 1.2442473635376066,
+       "past_failure": false,
+       "elastic_limit_load": 133.78162716665267,
+       "elastic": true,
+       "failure_load": 19.372720325167357,
+       "first": "peel",
+       "no_load": null
+      }
+     ]
+    },
+    {
+     "value": 60.0,
+     "current": true,
+     "refused": null,
+     "adhesives": [
+      {
+       "name": null,
+       "peak_shear": 23.486803757505236,
+       "least_shear": 1.2442473635376066,
+       "past_failure": false,
+       "elastic_limit_load": 133.78162716665267,
+       "elastic": true,
+       "failure_load": 211.41491065084745,
+       "first": "load_in",
+       "no_load": null
+      }
+     ]
+    }
+   ],
+   "line": [
+    {
+     "value": 10.0,
+     "adhesives": [
+      {
+       "peak_shear": 23.486803757505236,
+       "elastic_limit_load": 133.78162716665267,
+       "failure_load": 19.372720325167357
+      }
+     ]
+    },
+    {
+     "value": 60.0,
+     "adhesives": [
+      {
+       "peak_shear": 23.486803757505236,
+       "elastic_limit_load": 133.78162716665267,
+       "failure_load": 211.41491065084745
+      }
+     ]
+    }
+   ],
+   "flat": [
+    {
+     "peak_shear": null,
+     "elastic_limit_load": null,
+     "failure_load": null
+    }
+   ],
+   "units": {
+    "force": "N/mm",
+    "stress": "MPa",
+    "length": "mm",
+    "modulus": "MPa"
+   },
+   "adhesives": [
+    null
+   ],
+   "bending": {
+    "loads": "bent",
+    "why": [],
+    "peel": [
+     "checked"
+    ],
+    "free_length": {
+     "load_in": {
+      "stated": true,
+      "length": 60.0,
+      "at_least": null
+     },
+     "load_out": {
+      "stated": true,
+      "length": 80.0,
+      "at_least": null
+     }
+    }
+   }
+  }
+ },
+ "thick": {
+  "ask": {
+   "path": "steps.all.load_out_thickness",
+   "values": [
+    {
+     "value": 4,
+     "unit": null
+    },
+    {
+     "value": 4.1,
+     "unit": null
+    }
+   ],
+   "between": false,
+   "asks": "failure"
+  },
+  "joint": {
+   "units": "mm-MPa",
+   "adherends": {
+    "load_in": {
+     "modulus": 70000,
+     "tension_strength": 300,
+     "compression_strength": 300
+    },
+    "load_out": {
+     "modulus": 70000,
+     "tension_strength": 300,
+     "compression_strength": 300
+    }
+   },
+   "steps": [
+    {
+     "length": 25,
+     "load_in_thickness": 2,
+     "load_out_thickness": 2
+    }
+   ],
+   "adhesives": [
+    {
+     "shear_modulus": 1000,
+     "thickness": 0.2,
+     "shear_strength": 30,
+     "plastic_strain": 1
+    }
+   ],
+   "applied": {
+    "load": 100
+   }
+  },
+  "engine_version": "fixture",
+  "comparison": {
+   "path": "steps.all.load_out_thickness",
+   "name": "thickness of the load-out part",
+   "unit": "mm",
+   "present": 2.0,
+   "stated": true,
+   "rows": [
+    {
+     "value": 2.0,
+     "current": true,
+     "refused": null,
+     "adhesives": [
+      {
+       "name": null,
+       "peak_shear": 21.34608252370959,
+       "least_shear": 0.9475558878742911,
+       "past_failure": false,
+       "elastic_limit_load": 147.13766782605873,
+       "elastic": true,
+       "failure_load": 221.85905433803495,
+       "first": "load_in",
+       "no_load": null
+      }
+     ]
+    },
+    {
+     "value": 4.0,
+     "current": false,
+     "refused": null,
+     "adhesives": [
+      {
+       "name": null,
+       "peak_shear": 20.58333926421925,
+       "least_shear": 1.2138743761372213,
+       "past_failure": false,
+       "elastic_limit_load": 148.90284404832428,
+       "elastic": true,
+       "failure_load": 219.22106583521906,
+       "first": "load_in",
+       "no_load": null
+      }
+     ]
+    },
+    {
+     "value": 4.1,
+     "current": false,
+     "refused": null,
+     "adhesives": [
+      {
+       "name": null,
+       "peak_shear": null,
+       "least_shear": 1.2188247105221701,
+       "elastic_limit_load": null,
+       "elastic": null,
+       "failure_load": null,
+       "first": null,
+       "no_load": "free_length"
+      }
+     ]
+    }
+   ],
+   "line": [
+    {
+     "value": 2.0,
+     "adhesives": [
+      {
+       "peak_shear": 21.34608252370959,
+       "elastic_limit_load": 147.13766782605873,
+       "failure_load": 221.85905433803495
+      }
+     ]
+    },
+    {
+     "value": 4.0,
+     "adhesives": [
+      {
+       "peak_shear": 20.58333926421925,
+       "elastic_limit_load": 148.90284404832428,
+       "failure_load": 219.22106583521906
+      }
+     ]
+    },
+    {
+     "value": 4.1,
+     "adhesives": [
+      {
+       "peak_shear": null,
+       "elastic_limit_load": null,
+       "failure_load": null
+      }
+     ]
+    }
+   ],
+   "flat": [
+    {
+     "peak_shear": null,
+     "elastic_limit_load": null,
+     "failure_load": null
+    }
+   ],
+   "units": {
+    "force": "N/mm",
+    "stress": "MPa",
+    "length": "mm",
+    "modulus": "MPa"
+   },
+   "adhesives": [
+    null
+   ],
+   "bending": {
+    "loads": "bent",
+    "why": [
+     "free_length"
+    ],
+    "peel": [
+     "unstated"
+    ],
+    "free_length": {
+     "load_in": {
+      "stated": false,
+      "length": null,
+      "at_least": 43.20493798938573
+     },
+     "load_out": {
+      "stated": false,
+      "length": null,
+      "at_least": 122.20201853215573
+     }
+    }
+   }
+  }
+ },
+ "soft": {
+  "ask": {
+   "path": "adhesives.all.shear_modulus",
+   "values": [
+    {
+     "value": 290,
+     "unit": null
+    }
+   ],
+   "between": false,
+   "asks": "failure"
+  },
+  "joint": {
+   "units": "mm-MPa",
+   "adherends": {
+    "load_in": {
+     "modulus": 70000,
+     "tension_strength": 300,
+     "compression_strength": 300
+    },
+    "load_out": {
+     "modulus": 70000,
+     "tension_strength": 300,
+     "compression_strength": 300
+    }
+   },
+   "steps": [
+    {
+     "length": 25,
+     "load_in_thickness": 2,
+     "load_out_thickness": 2
+    }
+   ],
+   "adhesives": [
+    {
+     "shear_modulus": 310,
+     "thickness": 0.2,
+     "shear_strength": 30,
+     "plastic_strain": 1,
+     "peel_strength": 5
+    }
+   ],
+   "applied": {
+    "load": 100
+   }
+  },
+  "engine_version": "fixture",
+  "comparison": {
+   "path": "adhesives.all.shear_modulus",
+   "name": "adhesive shear modulus",
+   "unit": "MPa",
+   "present": 310.0,
+   "stated": true,
+   "rows": [
+    {
+     "value": 290.0,
+     "current": false,
+     "refused": null,
+     "adhesives": [
+      {
+       "name": null,
+       "peak_shear": 11.968835598184425,
+       "least_shear": 2.448324769372597,
+       "past_failure": false,
+       "elastic_limit_load": 281.06359923714024,
+       "elastic": true,
+       "failure_load": null,
+       "first": null,
+       "no_load": "soft"
+      }
+     ]
+    },
+    {
+     "value": 310.0,
+     "current": true,
+     "refused": null,
+     "adhesives": [
+      {
+       "name": null,
+       "peak_shear": 12.3365286512678,
+       "least_shear": 2.373866341448958,
+       "past_failure": false,
+       "elastic_limit_load": 271.9365372364587,
+       "elastic": true,
+       "failure_load": 25.665775812935493,
+       "first": "peel",
+       "no_load": null
+      }
+     ]
+    }
+   ],
+   "line": [
+    {
+     "value": 290.0,
+     "adhesives": [
+      {
+       "peak_shear": 11.968835598184425,
+       "elastic_limit_load": 281.06359923714024,
+       "failure_load": null
+      }
+     ]
+    },
+    {
+     "value": 310.0,
+     "adhesives": [
+      {
+       "peak_shear": 12.3365286512678,
+       "elastic_limit_load": 271.9365372364587,
+       "failure_load": 25.665775812935493
+      }
+     ]
+    }
+   ],
+   "flat": [
+    {
+     "peak_shear": null,
+     "elastic_limit_load": null,
+     "failure_load": null
+    }
+   ],
+   "units": {
+    "force": "N/mm",
+    "stress": "MPa",
+    "length": "mm",
+    "modulus": "MPa"
+   },
+   "adhesives": [
+    null
+   ],
+   "bending": {
+    "loads": "bent",
+    "why": [],
+    "peel": [
+     "checked"
+    ],
+    "free_length": {
+     "load_in": {
+      "stated": false,
+      "length": null,
+      "at_least": 85.28176655989066
+     },
+     "load_out": {
+      "stated": false,
+      "length": null,
+      "at_least": 85.28176655989066
+     }
+    }
+   }
+  }
+ },
+ "warm": {
+  "ask": {
+   "path": "temperature.change",
+   "values": [
+    {
+     "value": 0,
+     "unit": null
+    },
+    {
+     "value": -40,
+     "unit": null
+    }
+   ],
+   "between": false,
+   "asks": "failure"
+  },
+  "joint": {
+   "units": "mm-MPa",
+   "adherends": {
+    "load_in": {
+     "modulus": 70000,
+     "tension_strength": 300,
+     "compression_strength": 300,
+     "thermal_expansion": 1e-05
+    },
+    "load_out": {
+     "modulus": 70000,
+     "tension_strength": 300,
+     "compression_strength": 300,
+     "thermal_expansion": 2e-05
+    }
+   },
+   "steps": [
+    {
+     "length": 25,
+     "load_in_thickness": 2,
+     "load_out_thickness": 2
+    }
+   ],
+   "adhesives": [
+    {
+     "shear_modulus": 1000,
+     "thickness": 0.2,
+     "shear_strength": 30,
+     "plastic_strain": 1
+    }
+   ],
+   "applied": {
+    "load": 100
+   }
+  },
+  "engine_version": "fixture",
+  "comparison": {
+   "path": "temperature.change",
+   "name": "temperature change",
+   "unit": "degC",
+   "present": null,
+   "stated": true,
+   "rows": [
+    {
+     "value": -40.0,
+     "current": false,
+     "refused": null,
+     "adhesives": [
+      {
+       "name": null,
+       "peak_shear": 20.86118716217887,
+       "least_shear": 0.7860786324838158,
+       "elastic_limit_load": 168.21732883441624,
+       "elastic": true,
+       "failure_load": 600.0,
+       "first": "load_in",
+       "no_load": null,
+       "bent": null
+      }
+     ]
+    },
+    {
+     "value": 0.0,
+     "current": false,
+     "refused": null,
+     "adhesives": [
+      {
+       "name": null,
+       "peak_shear": 13.39661489825224,
+       "least_shear": 0.9475558878742911,
+       "elastic_limit_load": 223.93716791779903,
+       "elastic": true,
+       "failure_load": 600.0,
+       "first": "load_in",
+       "no_load": null,
+       "bent": {
+        "elastic_limit_load": 147.13766782605873,
+        "elastic": true,
+        "failure_load": 221.85905433803495,
+        "first": "load_in"
+       }
+      }
+     ]
+    }
+   ],
+   "line": [
+    {
+     "value": -40.0,
+     "adhesives": [
+      {
+       "peak_shear": 20.86118716217887,
+       "elastic_limit_load": 168.21732883441624,
+       "failure_load": 600.0
+      }
+     ]
+    },
+    {
+     "value": -38.3333333333,
+     "adhesives": [
+      {
+       "peak_shear": 20.550163317842376,
+       "elastic_limit_load": 170.5389887962703,
+       "failure_load": 600.0
+      }
+     ]
+    },
+    {
+     "value": -36.6666666667,
+     "adhesives": [
+      {
+       "peak_shear": 20.239139473524542,
+       "elastic_limit_load": 172.86064875798505,
+       "failure_load": 600.0
+      }
+     ]
+    },
+    {
+     "value": -35.0,
+     "adhesives": [
+      {
+       "peak_shear": 19.928115629188046,
+       "elastic_limit_load": 175.18230871983909,
+       "failure_load": 600.0
+      }
+     ]
+    },
+    {
+     "value": -33.3333333333,
+     "adhesives": [
+      {
+       "peak_shear": 19.617091784851546,
+       "elastic_limit_load": 177.50396868169312,
+       "failure_load": 600.0
+      }
+     ]
+    },
+    {
+     "value": -31.6666666667,
+     "adhesives": [
+      {
+       "peak_shear": 19.306067940533712,
+       "elastic_limit_load": 179.8256286434079,
+       "failure_load": 600.0
+      }
+     ]
+    },
+    {
+     "value": -30.0,
+     "adhesives": [
+      {
+       "peak_shear": 18.99504409619722,
+       "elastic_limit_load": 182.14728860526193,
+       "failure_load": 600.0
+      }
+     ]
+    },
+    {
+     "value": -28.3333333333,
+     "adhesives": [
+      {
+       "peak_shear": 18.68402025186072,
+       "elastic_limit_load": 184.468948567116,
+       "failure_load": 600.0
+      }
+     ]
+    },
+    {
+     "value": -26.6666666667,
+     "adhesives": [
+      {
+       "peak_shear": 18.372996407542885,
+       "elastic_limit_load": 186.79060852883075,
+       "failure_load": 600.0
+      }
+     ]
+    },
+    {
+     "value": -25.0,
+     "adhesives": [
+      {
+       "peak_shear": 18.061972563206385,
+       "elastic_limit_load": 189.1122684906848,
+       "failure_load": 600.0
+      }
+     ]
+    },
+    {
+     "value": -23.3333333333,
+     "adhesives": [
+      {
+       "peak_shear": 17.750948718869886,
+       "elastic_limit_load": 191.43392845253885,
+       "failure_load": 600.0
+      }
+     ]
+    },
+    {
+     "value": -21.6666666667,
+     "adhesives": [
+      {
+       "peak_shear": 17.43992487455205,
+       "elastic_limit_load": 193.75558841425362,
+       "failure_load": 600.0
+      }
+     ]
+    },
+    {
+     "value": -20.0,
+     "adhesives": [
+      {
+       "peak_shear": 17.12890103021556,
+       "elastic_limit_load": 196.07724837610766,
+       "failure_load": 600.0
+      }
+     ]
+    },
+    {
+     "value": -18.3333333333,
+     "adhesives": [
+      {
+       "peak_shear": 16.81787718587906,
+       "elastic_limit_load": 198.3989083379617,
+       "failure_load": 600.0
+      }
+     ]
+    },
+    {
+     "value": -16.6666666667,
+     "adhesives": [
+      {
+       "peak_shear": 16.506853341561225,
+       "elastic_limit_load": 200.72056829967647,
+       "failure_load": 600.0
+      }
+     ]
+    },
+    {
+     "value": -15.0,
+     "adhesives": [
+      {
+       "peak_shear": 16.195829497224725,
+       "elastic_limit_load": 203.0422282615305,
+       "failure_load": 600.0
+      }
+     ]
+    },
+    {
+     "value": -13.3333333333,
+     "adhesives": [
+      {
+       "peak_shear": 15.88480565288823,
+       "elastic_limit_load": 205.36388822338458,
+       "failure_load": 600.0
+      }
+     ]
+    },
+    {
+     "value": -11.6666666667,
+     "adhesives": [
+      {
+       "peak_shear": 15.573781808570395,
+       "elastic_limit_load": 207.6855481850993,
+       "failure_load": 600.0
+      }
+     ]
+    },
+    {
+     "value": -10.0,
+     "adhesives": [
+      {
+       "peak_shear": 15.262757964233895,
+       "elastic_limit_load": 210.00720814695333,
+       "failure_load": 600.0
+      }
+     ]
+    },
+    {
+     "value": -8.33333333333,
+     "adhesives": [
+      {
+       "peak_shear": 14.951734119902998,
+       "elastic_limit_load": 212.32886810876562,
+       "failure_load": 600.0
+      }
+     ]
+    },
+    {
+     "value": -6.66666666667,
+     "adhesives": [
+      {
+       "peak_shear": 14.640710275573968,
+       "elastic_limit_load": 214.65052807056395,
+       "failure_load": 600.0
+      }
+     ]
+    },
+    {
+     "value": -5.0,
+     "adhesives": [
+      {
+       "peak_shear": 14.329686431243067,
+       "elastic_limit_load": 216.9721880323762,
+       "failure_load": 600.0
+      }
+     ]
+    },
+    {
+     "value": -3.33333333333,
+     "adhesives": [
+      {
+       "peak_shear": 14.018662586912168,
+       "elastic_limit_load": 219.29384799418847,
+       "failure_load": 600.0
+      }
+     ]
+    },
+    {
+     "value": -1.66666666667,
+     "adhesives": [
+      {
+       "peak_shear": 13.707638742583137,
+       "elastic_limit_load": 221.6155079559868,
+       "failure_load": 600.0
+      }
+     ]
+    },
+    {
+     "value": 0.0,
+     "adhesives": [
+      {
+       "peak_shear": 13.39661489825224,
+       "elastic_limit_load": 223.93716791779903,
+       "failure_load": 600.0
+      }
+     ]
+    }
+   ],
+   "flat": [
+    {
+     "peak_shear": null,
+     "elastic_limit_load": null,
+     "failure_load": null
+    }
+   ],
+   "units": {
+    "force": "N/mm",
+    "stress": "MPa",
+    "length": "mm",
+    "modulus": "MPa"
+   },
+   "adhesives": [
+    null
+   ],
+   "bending": {
+    "loads": "flat",
+    "why": [
+     "temperature"
+    ],
+    "peel": null,
+    "free_length": null
+   }
+  }
+ },
+ "load": {
+  "ask": {
+   "path": "applied.load",
+   "values": [
+    {
+     "value": 200,
+     "unit": null
+    },
+    {
+     "value": 300,
+     "unit": null
+    }
+   ],
+   "between": false,
+   "asks": "whole"
+  },
+  "joint": {
+   "units": "mm-MPa",
+   "adherends": {
+    "load_in": {
+     "modulus": 70000,
+     "tension_strength": 300,
+     "compression_strength": 300
+    },
+    "load_out": {
+     "modulus": 70000,
+     "tension_strength": 300,
+     "compression_strength": 300
+    }
+   },
+   "steps": [
+    {
+     "length": 25,
+     "load_in_thickness": 2,
+     "load_out_thickness": 2
+    }
+   ],
+   "adhesives": [
+    {
+     "shear_modulus": 1000,
+     "thickness": 0.2,
+     "shear_strength": 30,
+     "plastic_strain": 1
+    }
+   ],
+   "applied": {
+    "load": 100
+   }
+  },
+  "engine_version": "fixture",
+  "comparison": {
+   "path": "applied.load",
+   "name": "load",
+   "unit": "N/mm",
+   "present": 100.0,
+   "stated": true,
+   "rows": [
+    {
+     "value": 100.0,
+     "current": true,
+     "refused": null,
+     "adhesives": [
+      {
+       "name": null,
+       "peak_shear": 21.34608252370959,
+       "least_shear": 0.9475558878742911,
+       "past_failure": false,
+       "elastic_limit_load": 147.13766782605873,
+       "elastic": true,
+       "failure_load": 221.85905433803495,
+       "first": "load_in",
+       "no_load": null
+      }
+     ]
+    },
+    {
+     "value": 200.0,
+     "current": false,
+     "refused": null,
+     "adhesives": [
+      {
+       "name": null,
+       "peak_shear": 30.0,
+       "least_shear": 1.8951117757485823,
+       "past_failure": false,
+       "elastic_limit_load": 147.13766782605873,
+       "elastic": false,
+       "failure_load": 221.85905433803495,
+       "first": "load_in",
+       "no_load": null
+      }
+     ]
+    },
+    {
+     "value": 300.0,
+     "current": false,
+     "refused": null,
+     "adhesives": [
+      {
+       "name": null,
+       "peak_shear": 30.0,
+       "least_shear": 2.9812933762651483,
+       "past_failure": false,
+       "elastic_limit_load": 147.13766782605873,
+       "elastic": false,
+       "failure_load": 221.85905433803282,
+       "first": "load_in",
+       "no_load": null
+      }
+     ]
+    }
+   ],
+   "line": [
+    {
+     "value": 100.0,
+     "adhesives": [
+      {
+       "peak_shear": 21.34608252370959,
+       "elastic_limit_load": 147.13766782605873,
+       "failure_load": 221.85905433803495
+      }
+     ]
+    },
+    {
+     "value": 200.0,
+     "adhesives": [
+      {
+       "peak_shear": 30.0,
+       "elastic_limit_load": 147.13766782605873,
+       "failure_load": 221.85905433803495
+      }
+     ]
+    },
+    {
+     "value": 300.0,
+     "adhesives": [
+      {
+       "peak_shear": 30.0,
+       "elastic_limit_load": 147.13766782605873,
+       "failure_load": 221.85905433803282
+      }
+     ]
+    }
+   ],
+   "flat": [
+    {
+     "peak_shear": {
+      "from": 200.0,
+      "every_row": false
+     },
+     "elastic_limit_load": {
+      "from": 100.0,
+      "every_row": true
+     },
+     "failure_load": {
+      "from": 100.0,
+      "every_row": true
+     }
+    }
+   ],
+   "units": {
+    "force": "N/mm",
+    "stress": "MPa",
+    "length": "mm",
+    "modulus": "MPa"
+   },
+   "adhesives": [
+    null
+   ],
+   "bending": {
+    "loads": "bent",
+    "why": [],
+    "peel": [
+     "unstated"
+    ],
+    "free_length": {
+     "load_in": {
+      "stated": false,
+      "length": null,
+      "at_least": 43.20493798938573
+     },
+     "load_out": {
+      "stated": false,
+      "length": null,
+      "at_least": 43.20493798938573
+     }
+    }
+   }
+  }
+ },
+ "pushed": {
+  "ask": {
+   "path": "steps.all.length",
+   "values": [],
+   "between": false,
+   "asks": "whole"
+  },
+  "joint": {
+   "units": "mm-MPa",
+   "adherends": {
+    "load_in": {
+     "name": "aluminium plate",
+     "modulus": 70000
+    },
+    "load_out": {
+     "name": "aluminium strap",
+     "modulus": 70000
+    }
+   },
+   "applied": {
+    "load": -300
+   },
+   "steps": [
+    {
+     "length": 40,
+     "load_in_thickness": 3,
+     "load_out_thickness": 3
+    }
+   ],
+   "adhesives": [
+    {
+     "shear_modulus": 800,
+     "thickness": 0.2,
+     "shear_strength": 35
+    }
+   ]
+  },
+  "engine_version": "fixture",
+  "comparison": {
+   "path": "steps.all.length",
+   "name": "overlap",
+   "unit": "mm",
+   "present": 40.0,
+   "stated": false,
+   "rows": [
+    {
+     "value": 20.0,
+     "current": false,
+     "refused": null,
+     "adhesives": [
+      {
+       "name": null,
+       "peak_shear": 30.482297403423907,
+       "least_shear": 8.486907437219221,
+       "elastic_limit_load": 344.46222543647883,
+       "elastic": true,
+       "failure_load": null,
+       "first": null
+      }
+     ]
+    },
+    {
+     "value": 30.0,
+     "current": false,
+     "refused": null,
+     "adhesives": [
+      {
+       "name": null,
+       "peak_shear": 29.445205396474844,
+       "least_shear": 3.142811432099333,
+       "elastic_limit_load": 356.5945578785826,
+       "elastic": true,
+       "failure_load": null,
+       "first": null
+      }
+     ]
+    },
+    {
+     "value": 40.0,
+     "current": true,
+     "refused": null,
+     "adhesives": [
+      {
+       "name": null,
+       "peak_shear": 29.30083137258865,
+       "least_shear": 1.1814660308352682,
+       "elastic_limit_load": 358.35160669955945,
+       "elastic": true,
+       "failure_load": null,
+       "first": null
+      }
+     ]
+    },
+    {
+     "value": 60.0,
+     "current": false,
+     "refused": null,
+     "adhesives": [
+      {
+       "name": null,
+       "peak_shear": 29.27748261164896,
+       "least_shear": 0.16772278482589148,
+       "elastic_limit_load": 358.63739172104397,
+       "elastic": true,
+       "failure_load": null,
+       "first": null
+      }
+     ]
+    }
+   ],
+   "line": [
+    {
+     "value": 20.0,
+     "adhesives": [
+      {
+       "peak_shear": 30.482297403423907,
+       "elastic_limit_load": 344.46222543647883,
+       "failure_load": null
+      }
+     ]
+    },
+    {
+     "value": 21.6666666667,
+     "adhesives": [
+      {
+       "peak_shear": 30.14265161434302,
+       "elastic_limit_load": 348.3436074019347,
+       "failure_load": null
+      }
+     ]
+    },
+    {
+     "value": 23.3333333333,
+     "adhesives": [
+      {
+       "peak_shear": 29.89971353774586,
+       "elastic_limit_load": 351.1739330460353,
+       "failure_load": null
+      }
+     ]
+    },
+    {
+     "value": 25.0,
+     "adhesives": [
+      {
+       "peak_shear": 29.72546880199682,
+       "elastic_limit_load": 353.23244420268514,
+       "failure_load": null
+      }
+     ]
+    },
+    {
+     "value": 26.6666666667,
+     "adhesives": [
+      {
+       "peak_shear": 29.60024689523814,
+       "elastic_limit_load": 354.72677093410186,
+       "failure_load": null
+      }
+     ]
+    },
+    {
+     "value": 28.3333333333,
+     "adhesives": [
+      {
+       "peak_shear": 29.510127894832504,
+       "elastic_limit_load": 355.8100472291971,
+       "failure_load": null
+      }
+     ]
+    },
+    {
+     "value": 30.0,
+     "adhesives": [
+      {
+       "peak_shear": 29.445205396474844,
+       "elastic_limit_load": 356.5945578785826,
+       "failure_load": null
+      }
+     ]
+    },
+    {
+     "value": 30.0,
+     "adhesives": [
+      {
+       "peak_shear": 29.445205396474844,
+       "elastic_limit_load": 356.5945578785826,
+       "failure_load": null
+      }
+     ]
+    },
+    {
+     "value": 31.6666666667,
+     "adhesives": [
+      {
+       "peak_shear": 29.39840031161176,
+       "elastic_limit_load": 357.16229076085875,
+       "failure_load": null
+      }
+     ]
+    },
+    {
+     "value": 33.3333333333,
+     "adhesives": [
+      {
+       "peak_shear": 29.364638886305283,
+       "elastic_limit_load": 357.5729311929955,
+       "failure_load": null
+      }
+     ]
+    },
+    {
+     "value": 35.0,
+     "adhesives": [
+      {
+       "peak_shear": 29.340276807443043,
+       "elastic_limit_load": 357.86983432059367,
+       "failure_load": null
+      }
+     ]
+    },
+    {
+     "value": 36.6666666667,
+     "adhesives": [
+      {
+       "peak_shear": 29.322692406549717,
+       "elastic_limit_load": 358.084443761878,
+       "failure_load": null
+      }
+     ]
+    },
+    {
+     "value": 38.3333333333,
+     "adhesives": [
+      {
+       "peak_shear": 29.30999756822062,
+       "elastic_limit_load": 358.2395384223652,
+       "failure_load": null
+      }
+     ]
+    },
+    {
+     "value": 40.0,
+     "adhesives": [
+      {
+       "peak_shear": 29.30083137258865,
+       "elastic_limit_load": 358.35160669955945,
+       "failure_load": null
+      }
+     ]
+    },
+    {
+     "value": 40.0,
+     "adhesives": [
+      {
+       "peak_shear": 29.30083137258865,
+       "elastic_limit_load": 358.35160669955945,
+       "failure_load": null
+      }
+     ]
+    },
+    {
+     "value": 41.6666666667,
+     "adhesives": [
+      {
+       "peak_shear": 29.294212316097603,
+       "elastic_limit_load": 358.43257660251527,
+       "failure_load": null
+      }
+     ]
+    },
+    {
+     "value": 43.3333333333,
+     "adhesives": [
+      {
+       "peak_shear": 29.289432231740527,
+       "elastic_limit_load": 358.4910733988658,
+       "failure_load": null
+      }
+     ]
+    },
+    {
+     "value": 45.0,
+     "adhesives": [
+      {
+       "peak_shear": 29.28598001137554,
+       "elastic_limit_load": 358.53333219245144,
+       "failure_load": null
+      }
+     ]
+    },
+    {
+     "value": 46.6666666667,
+     "adhesives": [
+      {
+       "peak_shear": 29.28348668911914,
+       "elastic_limit_load": 358.5638592654843,
+       "failure_load": null
+      }
+     ]
+    },
+    {
+     "value": 48.3333333333,
+     "adhesives": [
+      {
+       "peak_shear": 29.28168586805362,
+       "elastic_limit_load": 358.58591091080314,
+       "failure_load": null
+      }
+     ]
+    },
+    {
+     "value": 50.0,
+     "adhesives": [
+      {
+       "peak_shear": 29.280385184781483,
+       "elastic_limit_load": 358.6018398916892,
+       "failure_load": null
+      }
+     ]
+    },
+    {
+     "value": 51.6666666667,
+     "adhesives": [
+      {
+       "peak_shear": 29.279445723393447,
+       "elastic_limit_load": 358.61334600370515,
+       "failure_load": null
+      }
+     ]
+    },
+    {
+     "value": 53.3333333333,
+     "adhesives": [
+      {
+       "peak_shear": 29.278767159215096,
+       "elastic_limit_load": 358.6216572201288,
+       "failure_load": null
+      }
+     ]
+    },
+    {
+     "value": 55.0,
+     "adhesives": [
+      {
+       "peak_shear": 29.278277034891474,
+       "elastic_limit_load": 358.62766061974725,
+       "failure_load": null
+      }
+     ]
+    },
+    {
+     "value": 56.6666666667,
+     "adhesives": [
+      {
+       "peak_shear": 29.277923017995704,
+       "elastic_limit_load": 358.63199700150057,
+       "failure_load": null
+      }
+     ]
+    },
+    {
+     "value": 58.3333333333,
+     "adhesives": [
+      {
+       "peak_shear": 29.277667310498313,
+       "elastic_limit_load": 358.6351292486658,
+       "failure_load": null
+      }
+     ]
+    },
+    {
+     "value": 60.0,
+     "adhesives": [
+      {
+       "peak_shear": 29.27748261164896,
+       "elastic_limit_load": 358.63739172104397,
+       "failure_load": null
+      }
+     ]
+    }
+   ],
+   "flat": [
+    {
+     "peak_shear": {
+      "from": 30.0,
+      "every_row": false
+     },
+     "elastic_limit_load": {
+      "from": 30.0,
+      "every_row": false
+     },
+     "failure_load": null
+    }
+   ],
+   "units": {
+    "force": "N/mm",
+    "stress": "MPa",
+    "length": "mm",
+    "modulus": "MPa"
+   },
+   "adhesives": [
+    null
+   ],
+   "bending": null
+  }
+ }
+}

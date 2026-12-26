@@ -5177,12 +5177,14 @@
       "adhesives": [
        {
         "name": null,
-        "peak_shear": 30.482297403423907,
+        "peak_shear": 49.90467667082041,
         "least_shear": 8.486907437219221,
-        "elastic_limit_load": 344.46222543647883,
-        "elastic": true,
+        "past_failure": false,
+        "elastic_limit_load": 203.9573784402197,
+        "elastic": false,
         "failure_load": null,
-        "first": null
+        "first": null,
+        "no_load": null
        }
       ]
      },
@@ -5193,12 +5195,14 @@
       "adhesives": [
        {
         "name": null,
-        "peak_shear": 29.445205396474844,
+        "peak_shear": 44.914663175240854,
         "least_shear": 3.142811432099333,
-        "elastic_limit_load": 356.5945578785826,
-        "elastic": true,
+        "past_failure": false,
+        "elastic_limit_load": 226.53117056543138,
+        "elastic": false,
         "failure_load": null,
-        "first": null
+        "first": null,
+        "no_load": null
        }
       ]
      },
@@ -5209,12 +5213,14 @@
       "adhesives": [
        {
         "name": null,
-        "peak_shear": 29.280385184781483,
+        "peak_shear": 38.4385595823836,
         "least_shear": 0.44508361721534084,
-        "elastic_limit_load": 358.6018398916892,
-        "elastic": true,
+        "past_failure": false,
+        "elastic_limit_load": 268.975968185663,
+        "elastic": false,
         "failure_load": null,
-        "first": null
+        "first": null,
+        "no_load": null
        }
       ]
      },
@@ -5225,12 +5231,14 @@
       "adhesives": [
        {
         "name": null,
-        "peak_shear": 29.27748261164896,
+        "peak_shear": 36.25260492629384,
         "least_shear": 0.16772278482589148,
-        "elastic_limit_load": 358.63739172104397,
-        "elastic": true,
+        "past_failure": false,
+        "elastic_limit_load": 287.90885500928846,
+        "elastic": false,
         "failure_load": null,
-        "first": null
+        "first": null,
+        "no_load": null
        }
       ]
      }
@@ -5240,58 +5248,8 @@
       "value": 20.0,
       "adhesives": [
        {
-        "peak_shear": 30.482297403423907,
-        "elastic_limit_load": 344.46222543647883,
-        "failure_load": null
-       }
-      ]
-     },
-     {
-      "value": 21.6666666667,
-      "adhesives": [
-       {
-        "peak_shear": 30.14265161434302,
-        "elastic_limit_load": 348.3436074019347,
-        "failure_load": null
-       }
-      ]
-     },
-     {
-      "value": 23.3333333333,
-      "adhesives": [
-       {
-        "peak_shear": 29.89971353774586,
-        "elastic_limit_load": 351.1739330460353,
-        "failure_load": null
-       }
-      ]
-     },
-     {
-      "value": 25.0,
-      "adhesives": [
-       {
-        "peak_shear": 29.72546880199682,
-        "elastic_limit_load": 353.23244420268514,
-        "failure_load": null
-       }
-      ]
-     },
-     {
-      "value": 26.6666666667,
-      "adhesives": [
-       {
-        "peak_shear": 29.60024689523814,
-        "elastic_limit_load": 354.72677093410186,
-        "failure_load": null
-       }
-      ]
-     },
-     {
-      "value": 28.3333333333,
-      "adhesives": [
-       {
-        "peak_shear": 29.510127894832504,
-        "elastic_limit_load": 355.8100472291971,
+        "peak_shear": 49.90467667082041,
+        "elastic_limit_load": 203.9573784402197,
         "failure_load": null
        }
       ]
@@ -5300,128 +5258,8 @@
       "value": 30.0,
       "adhesives": [
        {
-        "peak_shear": 29.445205396474844,
-        "elastic_limit_load": 356.5945578785826,
-        "failure_load": null
-       }
-      ]
-     },
-     {
-      "value": 30.0,
-      "adhesives": [
-       {
-        "peak_shear": 29.445205396474844,
-        "elastic_limit_load": 356.5945578785826,
-        "failure_load": null
-       }
-      ]
-     },
-     {
-      "value": 31.6666666667,
-      "adhesives": [
-       {
-        "peak_shear": 29.39840031161176,
-        "elastic_limit_load": 357.16229076085875,
-        "failure_load": null
-       }
-      ]
-     },
-     {
-      "value": 33.3333333333,
-      "adhesives": [
-       {
-        "peak_shear": 29.364638886305283,
-        "elastic_limit_load": 357.5729311929955,
-        "failure_load": null
-       }
-      ]
-     },
-     {
-      "value": 35.0,
-      "adhesives": [
-       {
-        "peak_shear": 29.340276807443043,
-        "elastic_limit_load": 357.86983432059367,
-        "failure_load": null
-       }
-      ]
-     },
-     {
-      "value": 36.6666666667,
-      "adhesives": [
-       {
-        "peak_shear": 29.322692406549717,
-        "elastic_limit_load": 358.084443761878,
-        "failure_load": null
-       }
-      ]
-     },
-     {
-      "value": 38.3333333333,
-      "adhesives": [
-       {
-        "peak_shear": 29.30999756822062,
-        "elastic_limit_load": 358.2395384223652,
-        "failure_load": null
-       }
-      ]
-     },
-     {
-      "value": 40.0,
-      "adhesives": [
-       {
-        "peak_shear": 29.30083137258865,
-        "elastic_limit_load": 358.35160669955945,
-        "failure_load": null
-       }
-      ]
-     },
-     {
-      "value": 41.6666666667,
-      "adhesives": [
-       {
-        "peak_shear": 29.294212316097603,
-        "elastic_limit_load": 358.43257660251527,
-        "failure_load": null
-       }
-      ]
-     },
-     {
-      "value": 43.3333333333,
-      "adhesives": [
-       {
-        "peak_shear": 29.289432231740527,
-        "elastic_limit_load": 358.4910733988658,
-        "failure_load": null
-       }
-      ]
-     },
-     {
-      "value": 45.0,
-      "adhesives": [
-       {
-        "peak_shear": 29.28598001137554,
-        "elastic_limit_load": 358.53333219245144,
-        "failure_load": null
-       }
-      ]
-     },
-     {
-      "value": 46.6666666667,
-      "adhesives": [
-       {
-        "peak_shear": 29.28348668911914,
-        "elastic_limit_load": 358.5638592654843,
-        "failure_load": null
-       }
-      ]
-     },
-     {
-      "value": 48.3333333333,
-      "adhesives": [
-       {
-        "peak_shear": 29.28168586805362,
-        "elastic_limit_load": 358.58591091080314,
+        "peak_shear": 44.914663175240854,
+        "elastic_limit_load": 226.53117056543138,
         "failure_load": null
        }
       ]
@@ -5430,68 +5268,8 @@
       "value": 50.0,
       "adhesives": [
        {
-        "peak_shear": 29.280385184781483,
-        "elastic_limit_load": 358.6018398916892,
-        "failure_load": null
-       }
-      ]
-     },
-     {
-      "value": 50.0,
-      "adhesives": [
-       {
-        "peak_shear": 29.280385184781483,
-        "elastic_limit_load": 358.6018398916892,
-        "failure_load": null
-       }
-      ]
-     },
-     {
-      "value": 51.6666666667,
-      "adhesives": [
-       {
-        "peak_shear": 29.279445723393447,
-        "elastic_limit_load": 358.61334600370515,
-        "failure_load": null
-       }
-      ]
-     },
-     {
-      "value": 53.3333333333,
-      "adhesives": [
-       {
-        "peak_shear": 29.278767159215096,
-        "elastic_limit_load": 358.6216572201288,
-        "failure_load": null
-       }
-      ]
-     },
-     {
-      "value": 55.0,
-      "adhesives": [
-       {
-        "peak_shear": 29.278277034891474,
-        "elastic_limit_load": 358.62766061974725,
-        "failure_load": null
-       }
-      ]
-     },
-     {
-      "value": 56.6666666667,
-      "adhesives": [
-       {
-        "peak_shear": 29.277923017995704,
-        "elastic_limit_load": 358.63199700150057,
-        "failure_load": null
-       }
-      ]
-     },
-     {
-      "value": 58.3333333333,
-      "adhesives": [
-       {
-        "peak_shear": 29.277667310498313,
-        "elastic_limit_load": 358.6351292486658,
+        "peak_shear": 38.4385595823836,
+        "elastic_limit_load": 268.975968185663,
         "failure_load": null
        }
       ]
@@ -5500,8 +5278,8 @@
       "value": 60.0,
       "adhesives": [
        {
-        "peak_shear": 29.27748261164896,
-        "elastic_limit_load": 358.63739172104397,
+        "peak_shear": 36.25260492629384,
+        "elastic_limit_load": 287.90885500928846,
         "failure_load": null
        }
       ]
@@ -5509,14 +5287,8 @@
     ],
     "flat": [
      {
-      "peak_shear": {
-       "from": 30.0,
-       "every_row": false
-      },
-      "elastic_limit_load": {
-       "from": 30.0,
-       "every_row": false
-      },
+      "peak_shear": null,
+      "elastic_limit_load": null,
       "failure_load": null
      }
     ],
@@ -5528,7 +5300,26 @@
     },
     "adhesives": [
      null
-    ]
+    ],
+    "bending": {
+     "loads": "bent",
+     "why": [],
+     "peel": [
+      "unstated"
+     ],
+     "free_length": {
+      "load_in": {
+       "stated": false,
+       "length": null,
+       "at_least": 55.577699228433275
+      },
+      "load_out": {
+       "stated": false,
+       "length": null,
+       "at_least": 55.577699228433275
+      }
+     }
+    }
    }
   }
  },
@@ -5580,12 +5371,14 @@
       "adhesives": [
        {
         "name": null,
-        "peak_shear": 30.482297403423907,
+        "peak_shear": 49.90467667082041,
         "least_shear": 8.486907437219221,
-        "elastic_limit_load": 344.46222543647883,
-        "elastic": true,
+        "past_failure": false,
+        "elastic_limit_load": 203.9573784402197,
+        "elastic": false,
         "failure_load": null,
-        "first": null
+        "first": null,
+        "no_load": null
        }
       ]
      },
@@ -5596,12 +5389,14 @@
       "adhesives": [
        {
         "name": null,
-        "peak_shear": 29.445205396474844,
+        "peak_shear": 44.914663175240854,
         "least_shear": 3.142811432099333,
-        "elastic_limit_load": 356.5945578785826,
-        "elastic": true,
+        "past_failure": false,
+        "elastic_limit_load": 226.53117056543138,
+        "elastic": false,
         "failure_load": null,
-        "first": null
+        "first": null,
+        "no_load": null
        }
       ]
      },
@@ -5612,12 +5407,14 @@
       "adhesives": [
        {
         "name": null,
-        "peak_shear": 29.30083137258865,
+        "peak_shear": 41.240221730134536,
         "least_shear": 1.1814660308352682,
-        "elastic_limit_load": 358.35160669955945,
-        "elastic": true,
+        "past_failure": false,
+        "elastic_limit_load": 248.37108419820146,
+        "elastic": false,
         "failure_load": null,
-        "first": null
+        "first": null,
+        "no_load": null
        }
       ]
      },
@@ -5628,12 +5425,14 @@
       "adhesives": [
        {
         "name": null,
-        "peak_shear": 29.27748261164896,
+        "peak_shear": 36.25260492629384,
         "least_shear": 0.16772278482589148,
-        "elastic_limit_load": 358.63739172104397,
-        "elastic": true,
+        "past_failure": false,
+        "elastic_limit_load": 287.90885500928846,
+        "elastic": false,
         "failure_load": null,
-        "first": null
+        "first": null,
+        "no_load": null
        }
       ]
      }
@@ -5643,58 +5442,8 @@
       "value": 20.0,
       "adhesives": [
        {
-        "peak_shear": 30.482297403423907,
-        "elastic_limit_load": 344.46222543647883,
-        "failure_load": null
-       }
-      ]
-     },
-     {
-      "value": 21.6666666667,
-      "adhesives": [
-       {
-        "peak_shear": 30.14265161434302,
-        "elastic_limit_load": 348.3436074019347,
-        "failure_load": null
-       }
-      ]
-     },
-     {
-      "value": 23.3333333333,
-      "adhesives": [
-       {
-        "peak_shear": 29.89971353774586,
-        "elastic_limit_load": 351.1739330460353,
-        "failure_load": null
-       }
-      ]
-     },
-     {
-      "value": 25.0,
-      "adhesives": [
-       {
-        "peak_shear": 29.72546880199682,
-        "elastic_limit_load": 353.23244420268514,
-        "failure_load": null
-       }
-      ]
-     },
-     {
-      "value": 26.6666666667,
-      "adhesives": [
-       {
-        "peak_shear": 29.60024689523814,
-        "elastic_limit_load": 354.72677093410186,
-        "failure_load": null
-       }
-      ]
-     },
-     {
-      "value": 28.3333333333,
-      "adhesives": [
-       {
-        "peak_shear": 29.510127894832504,
-        "elastic_limit_load": 355.8100472291971,
+        "peak_shear": 49.90467667082041,
+        "elastic_limit_load": 203.9573784402197,
         "failure_load": null
        }
       ]
@@ -5703,68 +5452,8 @@
       "value": 30.0,
       "adhesives": [
        {
-        "peak_shear": 29.445205396474844,
-        "elastic_limit_load": 356.5945578785826,
-        "failure_load": null
-       }
-      ]
-     },
-     {
-      "value": 30.0,
-      "adhesives": [
-       {
-        "peak_shear": 29.445205396474844,
-        "elastic_limit_load": 356.5945578785826,
-        "failure_load": null
-       }
-      ]
-     },
-     {
-      "value": 31.6666666667,
-      "adhesives": [
-       {
-        "peak_shear": 29.39840031161176,
-        "elastic_limit_load": 357.16229076085875,
-        "failure_load": null
-       }
-      ]
-     },
-     {
-      "value": 33.3333333333,
-      "adhesives": [
-       {
-        "peak_shear": 29.364638886305283,
-        "elastic_limit_load": 357.5729311929955,
-        "failure_load": null
-       }
-      ]
-     },
-     {
-      "value": 35.0,
-      "adhesives": [
-       {
-        "peak_shear": 29.340276807443043,
-        "elastic_limit_load": 357.86983432059367,
-        "failure_load": null
-       }
-      ]
-     },
-     {
-      "value": 36.6666666667,
-      "adhesives": [
-       {
-        "peak_shear": 29.322692406549717,
-        "elastic_limit_load": 358.084443761878,
-        "failure_load": null
-       }
-      ]
-     },
-     {
-      "value": 38.3333333333,
-      "adhesives": [
-       {
-        "peak_shear": 29.30999756822062,
-        "elastic_limit_load": 358.2395384223652,
+        "peak_shear": 44.914663175240854,
+        "elastic_limit_load": 226.53117056543138,
         "failure_load": null
        }
       ]
@@ -5773,128 +5462,8 @@
       "value": 40.0,
       "adhesives": [
        {
-        "peak_shear": 29.30083137258865,
-        "elastic_limit_load": 358.35160669955945,
-        "failure_load": null
-       }
-      ]
-     },
-     {
-      "value": 40.0,
-      "adhesives": [
-       {
-        "peak_shear": 29.30083137258865,
-        "elastic_limit_load": 358.35160669955945,
-        "failure_load": null
-       }
-      ]
-     },
-     {
-      "value": 41.6666666667,
-      "adhesives": [
-       {
-        "peak_shear": 29.294212316097603,
-        "elastic_limit_load": 358.43257660251527,
-        "failure_load": null
-       }
-      ]
-     },
-     {
-      "value": 43.3333333333,
-      "adhesives": [
-       {
-        "peak_shear": 29.289432231740527,
-        "elastic_limit_load": 358.4910733988658,
-        "failure_load": null
-       }
-      ]
-     },
-     {
-      "value": 45.0,
-      "adhesives": [
-       {
-        "peak_shear": 29.28598001137554,
-        "elastic_limit_load": 358.53333219245144,
-        "failure_load": null
-       }
-      ]
-     },
-     {
-      "value": 46.6666666667,
-      "adhesives": [
-       {
-        "peak_shear": 29.28348668911914,
-        "elastic_limit_load": 358.5638592654843,
-        "failure_load": null
-       }
-      ]
-     },
-     {
-      "value": 48.3333333333,
-      "adhesives": [
-       {
-        "peak_shear": 29.28168586805362,
-        "elastic_limit_load": 358.58591091080314,
-        "failure_load": null
-       }
-      ]
-     },
-     {
-      "value": 50.0,
-      "adhesives": [
-       {
-        "peak_shear": 29.280385184781483,
-        "elastic_limit_load": 358.6018398916892,
-        "failure_load": null
-       }
-      ]
-     },
-     {
-      "value": 51.6666666667,
-      "adhesives": [
-       {
-        "peak_shear": 29.279445723393447,
-        "elastic_limit_load": 358.61334600370515,
-        "failure_load": null
-       }
-      ]
-     },
-     {
-      "value": 53.3333333333,
-      "adhesives": [
-       {
-        "peak_shear": 29.278767159215096,
-        "elastic_limit_load": 358.6216572201288,
-        "failure_load": null
-       }
-      ]
-     },
-     {
-      "value": 55.0,
-      "adhesives": [
-       {
-        "peak_shear": 29.278277034891474,
-        "elastic_limit_load": 358.62766061974725,
-        "failure_load": null
-       }
-      ]
-     },
-     {
-      "value": 56.6666666667,
-      "adhesives": [
-       {
-        "peak_shear": 29.277923017995704,
-        "elastic_limit_load": 358.63199700150057,
-        "failure_load": null
-       }
-      ]
-     },
-     {
-      "value": 58.3333333333,
-      "adhesives": [
-       {
-        "peak_shear": 29.277667310498313,
-        "elastic_limit_load": 358.6351292486658,
+        "peak_shear": 41.240221730134536,
+        "elastic_limit_load": 248.37108419820146,
         "failure_load": null
        }
       ]
@@ -5903,8 +5472,8 @@
       "value": 60.0,
       "adhesives": [
        {
-        "peak_shear": 29.27748261164896,
-        "elastic_limit_load": 358.63739172104397,
+        "peak_shear": 36.25260492629384,
+        "elastic_limit_load": 287.90885500928846,
         "failure_load": null
        }
       ]
@@ -5912,14 +5481,8 @@
     ],
     "flat": [
      {
-      "peak_shear": {
-       "from": 30.0,
-       "every_row": false
-      },
-      "elastic_limit_load": {
-       "from": 30.0,
-       "every_row": false
-      },
+      "peak_shear": null,
+      "elastic_limit_load": null,
       "failure_load": null
      }
     ],
@@ -5931,7 +5494,26 @@
     },
     "adhesives": [
      null
-    ]
+    ],
+    "bending": {
+     "loads": "bent",
+     "why": [],
+     "peel": [
+      "unstated"
+     ],
+     "free_length": {
+      "load_in": {
+       "stated": false,
+       "length": null,
+       "at_least": 55.577699228433275
+      },
+      "load_out": {
+       "stated": false,
+       "length": null,
+       "at_least": 55.577699228433275
+      }
+     }
+    }
    }
   }
  }
