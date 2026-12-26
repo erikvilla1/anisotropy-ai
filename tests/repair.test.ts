@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
+  LONG_FOR_CRACK_SHORT, meshGives,
   ADHESIVE_FIELDS, answerWords, bondModelWords, bondNeedsWords, bondWords, CARRIES_IS_NOT_THE_STRENGTH, DAMAGE_FIELDS, ENERGY_FIELDS, EXAMPLE_REPAIR, EXTERNAL_REPAIR, inSentence, kindOf, layupText, LET_GO_IS_NOT_THE_STRENGTH, BOND_ONSET_UNSETTLED, LIMITS, materialMode, modelWords, needsWords, NOT_THE_STRENGTH, peakPlace, PLIES_NO_ANSWER, pliesFinerLine, pliesLine, pliesSettleLine, settleWords,
   patchOffWords, pliesModelWords, pliesNeedsWords, pliesProgress, pliesWords, plyBefore, plyName,
   REPAIR_MATERIALS, REPAIR_UNIT_LABELS, repairFileName, repairVerdict, repairRows, repairToml, sameRepair, sentence, shown, sliceWords, SHEAR_FIELDS, statedGroups, stepLengths, twoAnswersDiffer, unitsOf, valueAt, withKind, withKindKept, withLaminateMaterial, withLibraryMaterial,
@@ -292,6 +293,17 @@ test("the repair carried until it cannot hold the load, in the page's words: wha
   assert.equal(words.gives, "What gives is the plies: no part of the bond has parted at that load.");
   assert.equal(words.mesh, "This is one mesh. Carry it on a finer one to see how far the load moves with the mesh.");
   assert.equal(words.panel, "", "a run made before the panel without its repair was carried says nothing of it");
+  // the bond's crack in elements too long for it (ADR-0141 amendment 10): what the mesh gives, never a settled load, with no break begun
+  const coarse = { ...report, unsettled: { matrix_side_by_side: 0, break_path_ratio: 1, break_path_coarser: false, break_set: false, break_band_ratio: 0, crack_strength_share: 0.273 } };
+  const long = pliesWords(coarse);
+  assert.equal(long.headline, "This mesh gives 1,164 N/mm in this model");
+  assert.equal(long.unsettled, "Some elements are too long for a crack in the bond to run through at the bond's own strength, so there its strength was lowered, to 27 % of its own at the "
+    + "least, and its fracture energy kept. The largest load held is what this mesh gives, not a settled value: a finer mesh says how far it moves.");
+  assert.equal(long.short, `It does not carry 1,169 N/mm. ${LONG_FOR_CRACK_SHORT} ${CARRIES_IS_NOT_THE_STRENGTH}`);
+  assert.equal(long.card, "this mesh gives 1,164 N/mm in this model and not 1,169 N/mm; the mesh is coarse for the bond's crack, so it is not a settled value. Not the repair's strength.");
+  assert.deepEqual([meshGives(coarse), meshGives(report), meshGives(null)], [true, true, false]);
+  const short = { ...coarse, unsettled: { ...coarse.unsettled, crack_strength_share: 1 } };
+  assert.deepEqual([meshGives(short), pliesWords(short).headline, pliesWords(short).unsettled], [false, "The slice carries 1,164 N/mm in this model", ""]);
   // the same panel without its repair, carried alike (ADR-0141 amendment 3): the share of it the repair carries, and the two moduli
   const panel = { held: 1650, not_held: 1657, why: "parted", ended: "closed", onset: { load: 624, what: "a crack" }, fibres_break: 1441, share: 1185 / 1650 };
   const withPanel = pliesWords({ ...report, unrepaired: panel }).panel;
