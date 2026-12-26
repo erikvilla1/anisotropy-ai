@@ -5,7 +5,7 @@
 - Decided by: Erik Villa (the goal, the size, the limits: the brief of 2026-12-25) | Drafted by: Claude (AI-assisted)
 - Related: ADR-0056 amendments 20 and 21 (the setup checks and the pool), ADR-0141 amendment 9 (the repair solves), ADR-0138 amendments 7 and 8 (what our checks spend, the testing key), ADR-0179 (the benchmark run); `scripts/batch/`, `.github/workflows/batch.yml`, `api/src/anisotropy_api/access.py`, `tests/batch.test.ts`, `api/tests/test_batch_people.py`
 - Area: process, api, hosting
-- Index: A set of problems is solved at once on the site, each by a made-up person of its own that our service token names, and comes back as one list of faults with the misses asked again (proposed; the token on every request, the list in the log and a page told what answers it, amendment 1)
+- Index: A set of problems is solved at once on the site, each by a made-up person of its own that our service token names, and comes back as one list of faults with the misses asked again (proposed; the token on every request, the list in the log and a page told what answers it, amendment 1; a set wakes its solvers before its first problem, amendment 2)
 
 ## Context
 
@@ -109,3 +109,34 @@ otherwise. A customer's page and our checks' pages are told what they were told 
 20 finished in 4.3 minutes, the slowest 4.2 minutes, 15 right, 4 wrong by fault 3, 1 answered with nothing to check; five solves, the
 longest wait for a solver 32 s. `api/tests/test_batch_people.py::test_the_page_of_a_set_is_told_what_answers_it_and_a_customer_s_page_as_before`
 holds fault 3. The same set on the private copy at this commit: the tension coupons right.
+
+## Amendment 2, 2026-12-26 (what the second set on the live site showed: a set wakes its solvers before its first problem)
+
+**Context.** MEASURED on anisotropy.dev, 2026-12-26, the site on commit 966a4461, the AI off, twenty at once, thirty solvers, thirteen
+minutes after a release: run 51957512031, all 20 finished in 4.2 minutes, the slowest 4.2 minutes, 19 right, 1 answered with nothing to
+check, no fault. Of its nine solves three waited 102 to 105 s for a solver, where the brief allows a minute. The Worker's log of those
+minutes: the first five sleeping solvers started one after another over 55 s; the starts of the sixth, seventh and eighth were answered
+503 twice, 27 s apart, and their jobs began 100 s after they were filed, on solvers that had become free. The 503 is the container
+library's "There is no Container instance available at this time ... or are you currently provisioning the Container"
+(`node_modules/@cloudflare/containers`, `containerFetch`). The platform's own record of the solver application showed 5 instances at the
+release before the set, 7 minutes after it and 10 at the next release, with `max_instances` 30: it readies instances as they are asked
+for, a few at a time, not thirty at once. A page that opens wakes the pool's first free solver alone (ADR-0056 amendment 11), so twenty
+pages opening together woke one.
+
+**Options.** (a) The set says how many solvers it needs before its first problem; the Worker starts that many and answers how many are
+awake and free; the set asks until all are, at most 90 s, and begins with those it has. (b) A job refused for want of an instance
+comes back sooner than 15, 30 and 45 s. Rejected as the fix: the first refusal came 40 s after the job was filed, so shorter waits
+alone leave the wait over a minute. (c) Every page that opens wakes a solver of its own. Rejected here: it changes what each
+customer's open page costs, which is the founder's to decide with the larger sizes. (d) The thirty solvers never sleep. Rejected:
+the same, and more so.
+
+**Decision.** (a). `POST /v1/wake?solvers=N` from a made-up person of a set is answered with the number in the wake-up header; from
+anyone else the number is not heard and one solver is woken as before. The Worker asks the pool's first N solvers in the consumer's
+order, several at once, passes over one that runs a job and asks the next in its place, starts none to make up for one the platform
+has no instance for, and never touches the ten left to the people on the site. The list of faults says how many solvers were awake
+and free before the first problem and how long the set waited for them; that time is part of the set's.
+
+**Evidence.** `tests/worker-solver-queue.test.ts` (the count, the busy and the missing solvers, the ten left to others),
+`tests/batch.test.ts` (the set begins when all are awake or the wait is over) and
+`api/tests/test_batch_people.py::test_a_set_says_how_many_solvers_to_wake_and_nobody_else_is_heard`. On the live site: no evidence yet;
+the set is run again once this is released, and how fast the platform readies twenty solvers is what that run measures.

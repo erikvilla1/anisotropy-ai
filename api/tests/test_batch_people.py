@@ -4,6 +4,7 @@ else can. Each has records, a running job and coupons of their own, and together
 import dataclasses
 import datetime as dt
 from decimal import Decimal
+from types import SimpleNamespace
 
 import pytest
 
@@ -46,6 +47,22 @@ def test_only_our_service_token_may_name_a_made_up_person(behind_access, monkeyp
 def test_a_name_that_is_not_a_run_and_a_number_is_refused(behind_access, monkeypatch, person):  # noqa: F811
     status, _ = seen_by(behind_access, monkeypatch, named(person))
     assert status == (200 if person.strip() != person else 400)
+
+
+def test_a_set_says_how_many_solvers_to_wake_and_nobody_else_is_heard(behind_access, monkeypatch):  # noqa: F811
+    """ADR-0241 amendment 2: of many jobs filed at once the later ones waited over a minute for a sleeping solver, so a set wakes its
+    solvers before its first problem. The number is a set's alone: a customer's page wakes one solver, whatever it sends."""
+    server = lambda role: SimpleNamespace(role=role, shut_down=lambda: 0)  # all the wake-up reads of the jobs, and what the shutdown calls
+    monkeypatch.setattr(app.state, "coupon_jobs", server("queue"), raising=False)
+    woken = lambda query, headers: behind_access.post("/v1/wake" + query, headers=headers)
+    header = lambda query, headers: woken(query, headers).headers["X-Anisotropy-Wake"]
+    assert header("?solvers=20", named("run7-00")) == "20" and header("", named("run7-00")) == "1"
+    assert header("?solvers=20", {access.HEADER: token(email=EMAIL)}) == "1", "a signed-in person's number is not heard"
+    assert header("?solvers=20", {access.HEADER: service_token()}) == "1", "nor our own checks' without a set's person"
+    assert woken("?solvers=0", named("run7-00")).status_code == 422 and woken("?solvers=many", named("run7-00")).status_code == 422
+    monkeypatch.setattr(app.state, "coupon_jobs", server("solver"))
+    alone = woken("?solvers=20", named("run7-00"))
+    assert alone.json() == {"waking": False} and "X-Anisotropy-Wake" not in alone.headers, "a server that runs its own jobs wakes none"
 
 
 def test_a_made_up_person_s_solves_are_never_taken_from_another_s(tmp_path):

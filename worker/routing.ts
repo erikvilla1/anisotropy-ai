@@ -83,7 +83,7 @@ export const JOB_ROLE_VARIABLE = "ANISOTROPY_JOB_ROLE";
 
 /** The wake-up (ADR-0056 amendment 11). The page asks the API's container (`POST /v1/wake`), which checks the sign-in as it does for
  * every request and answers with this header when it files jobs for the queue; the Worker then starts the pool's first free solver
- * and drops the header. */
+ * and drops the header. Its value is 1, or the number of solvers a set of problems solved at once asked for (ADR-0241 amendment 2). */
 export const WAKE_HEADER = "X-Anisotropy-Wake";
 
 /** The solver containers' routes, which only the queue's consumer reaches: never forwarded from the site. */

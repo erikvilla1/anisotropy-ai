@@ -16,6 +16,10 @@ npx tsx scripts/batch/run.ts --problems scripts/batch/free-set.json --ai off
 | `--missed` | the `results.json` of an earlier run: only the problems it did not get right are asked |
 | `--site`, `--minutes`, `--out`, `--pictures` | the site's address, the most time a problem may take (20), where the results go, and whether pictures are taken |
 
+Before its first problem a set wakes as many solvers as it works problems at once, and waits up to a minute and a half for them: the
+platform readies sleeping solvers a few at a time, and of many jobs filed together the later ones would wait for one. The solvers stay
+awake for a quarter of an hour after their last job, as after any job. The list says how many were awake when the set began.
+
 The sign-in is the site's service token, in `CF_ACCESS_CLIENT_ID` and `CF_ACCESS_CLIENT_SECRET`, carried on every request of a session
 (Access gives the token no cookie on anisotropy.dev). The list of faults is printed in the run's log too. The workflow **Batch**
 (`.github/workflows/batch.yml`) holds both, so a set of this folder is started from the Actions tab or with
