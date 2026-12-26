@@ -50,6 +50,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
+from scipy.spatial import cKDTree
 
 from anisotropy_engine.failure import scaled_strength_ratios
 from anisotropy_engine.lamina import Lamina
@@ -307,6 +308,9 @@ def layers(layup: Layup) -> list[Layer]:
 CORE_SHEAR = "core shear"
 CORNERS = np.array([[0.25 * (1 + math.sqrt(3) * x * a) * (1 + math.sqrt(3) * y * b) for a, b in ((-1, -1), (1, -1), (-1, 1), (1, 1))]
                          for x, y in ((-1, -1), (1, -1), (1, 1), (-1, 1))])  # each corner from the four places, bilinear in the element
+PLACES = np.array([[0.25 * (1 + x * a / math.sqrt(3)) * (1 + y * b / math.sqrt(3)) for x, y in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
+                   for a, b in ((-1, -1), (1, -1), (-1, 1), (1, 1))])  # each of the four places from the corners
+CROSSING = 3.0  # thicknesses of its section round a point where a web crosses a rib within which a core's shear is not read
 CORE_IN_PLANE = 1e-3  # of a core's stated moduli, what it is given in its plane: a core carries no load there, as by hand (`sandwich_abd`),
 # and a honeycomb, stiff through its thickness and in shear across it, has next to nothing in it
 CORE_HEIGHTS = (0.0, 0.25, 0.5, 0.75, 1.0)  # where in a core its shear is read, as a part's (`part_solve.CORE_HEIGHTS`)
@@ -361,27 +365,48 @@ def shear_forces(model: WingModel, stress: np.ndarray, results: PatternResults) 
     return out
 
 
-def core_shear(model: WingModel, forces: np.ndarray, from_m: float = 0.0) -> np.ndarray:
-    """Each element's largest shear stress in its core, Pa (ne,), nothing where it has none: the shear force over its places, and carried
-    linearly to its corners (CORNERS), through the plies' equilibrium (`mesh.shear_through_thickness`),
-    sqrt(tau_xz^2 + tau_yz^2) at CORE_HEIGHTS of the core. For thin faces it is the force over the depth between the faces' middles. A
-    skin's core is sheared most along the line where a web or a rib holds it, which is an edge of elements and never a place of one.
-    A corner nearer the root than `from_m` is not read: it lies in the clamped root's zone, whatever the size of its element.
-    On the example wing the largest of it moves by up to a fifth with the mesh (ADR-0117 amendment 4)."""
-    out = np.zeros(forces.shape[0])
-    read = model.mesh.nodes[model.mesh.elements[:, :4], 1] >= from_m
-    forces = np.concatenate([forces, np.einsum("me,kex->kmx", CORNERS, forces) * read[:, :, None]], axis=1)
+def crossings(model: WingModel) -> np.ndarray:
+    """The points (k, 3), m, where a web, a rib and a skin meet: the nodes all three hold."""
+    held = np.ones(model.mesh.nodes.shape[0], dtype=bool)
+    for kinds in (SKIN_KINDS, ("spar",), ("rib",)):
+        of = np.zeros_like(held)
+        of[model.mesh.elements[np.isin(model.kind_of, kinds)].ravel()] = True
+        held &= of
+    return model.mesh.nodes[held]
+
+
+def core_shear(model: WingModel, forces: np.ndarray, from_m: float = 0.0) -> tuple[np.ndarray, np.ndarray]:
+    """Each element's largest shear stress in its core, Pa (ne,), nothing where it has none or none of it is read, and where that is
+    (ne, 3), m: the shear force over its places, and carried linearly to its corners (CORNERS), through the plies' equilibrium
+    (`mesh.shear_through_thickness`), sqrt(tau_xz^2 + tau_yz^2) at CORE_HEIGHTS of the core. For thin faces it is the force over the
+    depth between the faces' middles. A skin's core is sheared most along the line where a web or a rib holds it, which is an edge of
+    elements and never a place of one.
+
+    Each place and corner is read by where it lies itself, so that what is read does not hang on the elements' size: none nearer the root
+    than `from_m`, the clamped root's zone, and none within CROSSING thicknesses of its section of a point where a web crosses a rib under
+    a skin (`crossings`). At that point the lines that hold the skin meet, and the shear beside it grows without end as the elements get
+    smaller: on the example wing 0.74, 0.83, 0.85 and 0.97 MPa on 20, 10, 5 and 2.5 mm, where outside it is 0.74 to 0.76 (ADR-0117
+    amendment 4)."""
+    out, where = np.zeros(forces.shape[0]), model.mesh.nodes[model.mesh.elements[:, :4]].mean(axis=1)
+    corner = model.mesh.nodes[model.mesh.elements[:, :4]]
+    at = np.concatenate([np.einsum("mc,ecx->emx", PLACES, corner), corner], axis=1)  # (ne, places and corners, 3)
+    points = crossings(model)
+    near = cKDTree(points).query(at)[0] if len(points) else np.full(at.shape[:2], np.inf)
+    forces = np.concatenate([forces, np.einsum("me,kex->kmx", CORNERS, forces)], axis=1)
     for k, section in enumerate(model.sections):
         cores = [j for j, layer in enumerate(section.layers) if layer.material == "CORE"]
         mine = np.flatnonzero(model.section_of == k)
         if not cores or not mine.size:
             continue
+        thickness = sum(layer.thickness_m for layer in section.layers)
+        read = (at[mine, :, 1] >= from_m) & (near[mine] > CROSSING * thickness)
         profile = _shear_profile(section_plies(section.layup, section.layers))
-        for j in cores:
-            for t in CORE_HEIGHTS:
-                size = np.linalg.norm(forces[mine] @ _shear_of(profile[j][2](t)).T, axis=2).max(axis=1)
-                out[mine] = np.maximum(out[mine], size)
-    return out
+        size = np.max([np.linalg.norm(forces[mine] @ _shear_of(profile[j][2](t)).T, axis=2) for j in cores for t in CORE_HEIGHTS], axis=0) * read
+        most = size.argmax(axis=1)
+        out[mine] = size[np.arange(mine.size), most]
+        found = out[mine] > 0
+        where[mine[found]] = at[mine[found], most[found]]
+    return out, where
 
 
 # ---------------------------------------------------------------------------------------------------------------- loads
@@ -765,8 +790,7 @@ def fe_cases(model: WingModel, results: PatternResults, shear_center_m: float) -
     is_ply, angle, _ = model.layer_table(element, layer)
     kinds = np.where(model.kind_of[element] == "cap", "skin", model.kind_of[element])  # a cap's plies count with the skin's
     centroid = model.mesh.nodes[model.mesh.elements[:, :4]].mean(axis=1)
-    outboard_of = centroid[:, 1] >= root_zone(model)
-    outboard = outboard_of[element]
+    outboard = centroid[element, 1] >= root_zone(model)
     every = np.arange(model.mesh.elements.shape[0])
     core_strength = np.array([np.nan if section.transverse is None or section.layup.core.shear_strength_Pa is None
                               else section.layup.core.shear_strength_Pa for section in model.sections])[model.section_of]  # each element's core's
@@ -795,9 +819,10 @@ def fe_cases(model: WingModel, results: PatternResults, shear_center_m: float) -
             root_checks.append(_check(name, ratios, modes, chosen, element, parts, angle, centroid, envelope))
         if np.isfinite(core_strength).any():
             across = shear_forces(model, s, results)
-            for found, zone, start in ((checks, outboard_of, root_zone(model)), (root_checks, np.ones(len(every), dtype=bool), 0.0)):
-                core_ratio = np.where(np.isfinite(core_strength), core_strength / np.maximum(core_shear(model, across, start), 1e-300), np.inf)
-                found.append(_check(CORE_SHEAR, core_ratio, core_mode, zone, every, model.part_of, no_angle, centroid, envelope))
+            for found, start in ((checks, root_zone(model)), (root_checks, 0.0)):
+                tau, where = core_shear(model, across, start)
+                core_ratio = np.where(np.isfinite(core_strength), core_strength / np.maximum(tau, 1e-300), np.inf)
+                found.append(_check(CORE_SHEAR, core_ratio, core_mode, np.ones(len(every), dtype=bool), every, model.part_of, no_angle, where, envelope))
         out.append(FeCase(case=case, factors=factors, tip_deflection_m=deflection, tip_twist_rad=twist, applied_lift_N=applied,
                           checks=tuple(checks), root_checks=tuple(root_checks)))
     return out

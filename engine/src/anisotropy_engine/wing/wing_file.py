@@ -402,11 +402,18 @@ def _named(names: list[str]) -> str:
     return names[0] if len(names) == 1 else f"{', '.join(names[:-1])} and {names[-1]}"
 
 
+def _leans(layup: Layup) -> bool:
+    """Whether a face has more thickness of plies at some +angle than at the same -angle, 0 and 90 degrees apart."""
+    slant = [((angle + 90.0) % 180.0) - 90.0 for angle in layup.half_stack_deg]  # -90 to under 90
+    return sorted(a for a in slant if a > 0) != sorted(-a for a in slant if -90.0 < a < 0)
+
+
 def not_checked(wing: Wing, by_model: bool = False) -> list[str]:
     """What an answer on this wing leaves out, a sentence each, said beside every one of its answers (ADR-0117 amendments 3 and 4). Of its
     cores: their shear, which only the finite element model works (`by_model`) and only where a core's shear strength is given; the
-    softness of a core whose shear modulus is not given, which the panels' buckling then leaves out; and the wrinkling of the faces.
-    Empty for a wing with no core."""
+    softness of a core whose shear modulus is not given, which the panels' buckling then leaves out; that one shear stiffness and one
+    strength serve every direction, where a honeycomb has two of each; the buckling of faces whose plies all lean one way, which the
+    series reads high; and what the faces can do on their core that nothing here works. Empty for a wing with no core."""
     members = (("skins", wing.skin), ("spar webs", wing.spar), ("spar caps", None if wing.spar_caps is None else wing.spar_caps.layup), ("ribs", wing.rib))
     cored = [(name, layup.core) for name, layup in members if layup is not None and layup.core_thickness_m > 0]
     if not cored:
@@ -421,7 +428,14 @@ def not_checked(wing: Wing, by_model: bool = False) -> list[str]:
     if soft := [name for name, core in cored if core is None and name != "ribs"]:
         out.append(f"The shear stiffness of the core of the {_named(soft)} is not given, so its softness is left out of their buckling load: "
                    "a soft foam can lower it many times.")
-    out.append(f"Whether the thin faces of the {_named([name for name, _ in cored])} wrinkle on their core is not checked.")
+    if given := [name for name, core in cored if core is not None]:
+        out.append(f"The core of the {_named(given)} is taken as alike in shear along and across the span: for a honeycomb, give the "
+                   "lower of its two stiffnesses and strengths.")
+    if leaning := [name for name, layup in members[:2] if layup is not None and layup.core_thickness_m > 0 and _leans(layup)]:
+        out.append(f"The plies in each face of the {_named(leaning)} lean more one way than the other, and the buckling load of such a panel on a core "
+                   "can read up to 15 % high.")
+    out.append(f"Whether the thin faces of the {_named([name for name, _ in cored])} wrinkle on their core, dimple into its cells, crush it or come "
+               "off it is not checked.")
     return out
 
 

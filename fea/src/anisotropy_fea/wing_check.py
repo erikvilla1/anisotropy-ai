@@ -35,7 +35,7 @@ from anisotropy_engine.wing.section import box_section
 from anisotropy_engine.wing.wing_file import CORE_WORKED, SPEED_UNITS, WING_UNITS, not_checked
 
 from .wing_model import (
-    CORE_SHEAR, MM, FeBuckling, FeCase, FeCheck, FeSection, ModeResults, WingModel, WingModelError, _outboard_ratio, buckling_cases, build_wing_model, fe_cases,
+    CORE_SHEAR, CROSSING, MM, FeBuckling, FeCase, FeCheck, FeSection, ModeResults, WingModel, WingModelError, _outboard_ratio, buckling_cases, build_wing_model, crossings, fe_cases,
     fe_section, flutter_by_altitude, panel_buckling, root_zone, run_modes, run_wing_model, typical_section,
 )
 from .wing_shape import ShapeError
@@ -106,15 +106,23 @@ def solve_check(wing: Wing, envelope: FlightEnvelope, *, element_size_m: float =
                   typical_section(model, section, modes), panel_buckling(model, results, buckling_cases(model)), time.monotonic() - started)
 
 
-CORE_MOVES = 0.25  # the core's largest shear moves by up to a fifth with the mesh (ADR-0117 amendment 4), so a margin on it under this is not settled
+CORE_MOVES = 0.4  # the core's largest shear grows by up to 23 % on finer meshes (ADR-0117 amendment 4), so a margin on it under this is not settled
 
 
 def core_words(solved: Solved) -> list[str]:
-    """Said where the core's lowest margin is above nothing by less than the mesh can move it."""
+    """Said beside a core's margin: that it is above nothing by less than a finer mesh can move it, and that a core is not judged round the
+    points where a web crosses a rib, where the model's shear has no end (`wing_model.core_shear`)."""
     margins = [check.margin_ultimate for case in solved.cases for check in case.checks if check.name == CORE_SHEAR]
-    if not margins or not 0 <= min(margins) < CORE_MOVES:
+    if not margins:
         return []
-    return [f"The core's shear margin of {min(margins):+.2f} is less than the mesh can move it, about a fifth, so take the core as not shown to hold."]
+    out = []
+    if 0 <= min(margins) < CORE_MOVES:
+        out.append(f"The core's shear margin of {min(margins):+.2f} is less than a finer mesh can take from it, so take the core as not shown to hold.")
+    if len(crossings(solved.model)):
+        thickest = max(sum(layer.thickness_m for layer in section.layers) for section in solved.model.sections if section.transverse is not None)
+        out.append(f"Within {CROSSING * thickest / MM:.0f} mm of each point where a spar web crosses a rib, the core's shear is not judged: "
+                   "it is highest there and the model cannot settle it. Fill or strengthen the core there, or check it separately.")
+    return out
 
 
 def check_report(solved: Solved, units: str, speed_unit: str) -> dict:

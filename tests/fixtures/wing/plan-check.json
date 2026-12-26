@@ -34,8 +34,8 @@
   "check": "core shear",
   "margin_ultimate": 0.1782618731829404,
   "part": "Upper skin, between the caps",
-  "station": 0.20312843033141098,
-  "chord": 0.15182177603106492,
+  "station": 0.1875000000000002,
+  "chord": 0.135,
   "ply_angle": null,
   "mode": "core shear"
  },
@@ -53,8 +53,8 @@
   "check": "core shear",
   "margin_ultimate": 0.07082140451649299,
   "part": "Upper skin, between the caps",
-  "station": 0.015628366303404632,
-  "chord": 0.1518981108792498,
+  "station": 0.03125000000000006,
+  "chord": 0.135,
   "ply_angle": null,
   "mode": "core shear"
  },
@@ -979,8 +979,10 @@
   }
  ],
  "not_checked": [
-  "The core's shear margin of +0.18 is less than the mesh can move it, about a fifth, so take the core as not shown to hold.",
-  "Whether the thin faces of the skins wrinkle on their core is not checked."
+  "The core's shear margin of +0.18 is less than a finer mesh can take from it, so take the core as not shown to hold.",
+  "Within 22 mm of each point where a spar web crosses a rib, the core's shear is not judged: it is highest there and the model cannot settle it. Fill or strengthen the core there, or check it separately.",
+  "The core of the skins is taken as alike in shear along and across the span: for a honeycomb, give the lower of its two stiffnesses and strengths.",
+  "Whether the thin faces of the skins wrinkle on their core, dimple into its cells, crush it or come off it is not checked."
  ],
  "core_shear_worked": true,
  "not_run": 0,

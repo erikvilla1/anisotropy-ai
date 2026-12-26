@@ -6,8 +6,8 @@
  * API's search finds. Nothing here computes a result. Pure: no React, no browser, so `tests/wing-chat.test.ts` runs it.
  */
 import {
-  answerWords, CHECK_NAMES, CHECK_WORDS, marginText, ruleTitle, shown, STRENGTH_LABELS, strengthWords, unitText, valueAt, whereWords,
-  type WingCase, type WingCheck, type WingCheckName, type WingDescription, type WingMemberName, type WingPart, type WingReport, type WingRule,
+  answerWords, CHECK_NAMES, CHECK_WORDS, feShort, marginText, ruleTitle, shown, STRENGTH_LABELS, strengthWords, unitText, valueAt, whereWords,
+  type WingCase, type WingCheck, type WingCheckName, type WingDescription, type WingFeReport, type WingMemberName, type WingPart, type WingReport, type WingRule,
   type WingRuleName, type WingStrengthBasis,
 } from "./wing";
 import { askedLevel, levelWords, namesLevel, type AskedLevel } from "./asked-level";
@@ -519,6 +519,22 @@ function atLevel(v: ReturnType<typeof wingVerdict>, check: WingCheck, name: Wing
   return { heading: v.unlike ? `Not compared at ${v.at}` : lead ? lead + words : capital(words),
     line: check.strength_ratio === null ? "Nothing loads it in the cases run."
       : `${CHECK_WORDS[name]} ${name.endsWith("buckling") ? "buckles the panel" : "reaches the ply's strength"} at ${shown(check.strength_ratio)} × limit load.` };
+}
+
+/** An answer that the hand calculation gives as holding, where the finite element check of the same wing finds a margin under nothing
+ * (ADR-0117 amendment 4): the check works what the hand calculation leaves out, a core's shear, so its finding leads and the hand's follows.
+ * Any other answer, and a check that finds nothing short, leave it as it was. */
+export function withCheck(said: WingSaid, ask: WingAsk, check: WingFeReport | null, wing: WingDescription | null): WingSaid {
+  if (!check || said.kind !== "result" || ask.route !== "wing-result" || !["verdict", "which", "skin", "web"].includes(ask.topic)) return said;
+  const of = ask.topic === "skin" || ask.topic === "web" ? ask.topic : null, layup = of ? wing?.[of === "skin" ? "skin" : "spar"] : null;
+  const cored = of === null || (typeof layup === "object" && layup !== null && !Array.isArray(layup) && Number((layup as Record<string, unknown>).core_thickness) > 0);
+  const short = feShort(check, of, cored), hand = typeof said.data.margin === "number" ? said.data.margin : null;
+  if (!short || (hand !== null && hand < short.margin)) return said; // the hand calculation's own lowest is lower still: it leads already
+  const found = `${short.what} ${marginText(short.margin)} by the finite element check`;
+  const so = ask.topic === "which" || ask.verdict?.so === "first" || ask.decides ? null : ask.verdict ? ask.verdict.so : ask.topic === "verdict" ? "holds" : null;
+  const level = ask.verdict?.level, other = level && namesLevel(level) && level.of !== "ultimate"; // the check's margins are at ultimate load
+  const heading = other ? `${capital(found)}, at ultimate load` : so === "holds" ? `No: ${found}` : so === "fails" ? `Yes: ${found}` : capital(found);
+  return { ...said, heading, lines: [`By hand, which does not work all the check does: ${said.heading.replace(/^(Yes|No): /, "")}.`, ...said.lines] };
 }
 
 /** The heading of an answer about one part's checks: Yes or No to what the question asks to be so, at ultimate load or the load it

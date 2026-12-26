@@ -25,7 +25,9 @@ def report(change=lambda data: None) -> dict:
 
 TYPED = ("core_density", "core_modulus", "core_shear_modulus", "core_shear_strength")
 BY_HAND = "The core of the {} is not checked in shear by hand: the finite element check does that."
-FACES = "Whether the thin faces of the {} wrinkle on their core is not checked."
+ALIKE = ("The core of the {} is taken as alike in shear along and across the span: for a honeycomb, give the lower of its two stiffnesses "
+         "and strengths.")
+FACES = "Whether the thin faces of the {} wrinkle on their core, dimple into its cells, crush it or come off it is not checked."
 
 
 def test_an_answer_names_each_part_whose_core_is_not_checked_and_a_wing_of_plies_alone_says_nothing():
@@ -40,9 +42,12 @@ def test_an_answer_names_each_part_whose_core_is_not_checked_and_a_wing_of_plies
         for key in ("core_modulus", "core_shear_modulus", "core_shear_strength"):
             del data["skin"][key]
 
-    assert report()["not_checked"] == [BY_HAND.format("skins"), FACES.format("skins")]
+    assert report()["not_checked"] == [BY_HAND.format("skins"), ALIKE.format("skins"), FACES.format("skins")]
     assert report(both)["not_checked"][0] == BY_HAND.format("skins and spar webs")
     assert report(bare)["not_checked"] == []
+    lean = report(lambda data: data["skin"].update(half_stack=[45, 45, 0]))["not_checked"]
+    assert any(line.startswith("The plies in each face of the skins lean more one way") for line in lean), "its buckling load can read high"
+    assert not any("lean more" in line for line in report(lambda data: data["skin"].update(half_stack=[45, 90, -45, 0]))["not_checked"])
     said = report(soft)["not_checked"]
     assert any("shear" in line and "buckl" in line for line in said), said  # its softness is not in the buckling load, so the answer says so
 

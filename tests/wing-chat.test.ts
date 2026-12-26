@@ -1,8 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { changeLine, lowestOf, previewBasis, previewRows, previewWarnings, readWingAsk, wingAnswer, type PlyChange, type WingChangePreview } from "../lib/wing-chat";
-import type { WingAnswer, WingReport } from "../lib/wing";
+import { changeLine, lowestOf, previewBasis, previewRows, previewWarnings, readWingAsk, wingAnswer, withCheck, type PlyChange, type WingChangePreview } from "../lib/wing-chat";
+import type { WingAnswer, WingFeReport, WingReport } from "../lib/wing";
 
 // The wing's chat (ADR-0128): what the page reads in a message by its own patterns, and how it answers from the engine's report. The reports
 // and the preview are the engine's own, written by scripts/wing-choices.py and checked against the API by api/tests/test_wings_api.py.
@@ -86,6 +86,25 @@ test("a question is never a change: rules, strengths, tests and results go to th
     ["export the STEP", "wing-command"], ["what is a B-basis value?", "wing-reference"], ["hello", "wing-unread"], ["does it pass?", "wing-result"],
   ];
   for (const [message, route] of routes) assert.equal(readWingAsk(message).route, route, message);
+});
+
+test("a finite element check that finds the wing short leads the answer, whatever the hand calculation says (ADR-0117 amendment 4)", () => {
+  const check: WingFeReport = JSON.parse(readFileSync("tests/fixtures/wing/example-check.json", "utf8"));
+  const wing = JSON.parse(readFileSync("tests/fixtures/wing/example-answer.json", "utf8")).wing;
+  const short = (margin: number): WingFeReport => ({ ...check, cases: check.cases.map((c, i) => (i === 3 ? { ...c, core: margin } : c)) });
+  const asked = (message: string, report: WingFeReport | null, of = wing) => { const ask = readWingAsk(message); return withCheck(wingAnswer(ask, EXAMPLE, of), ask, report, of); };
+  assert.equal(asked("does it pass?", check).heading, "Yes: passes the 34 cases run", "a check that finds nothing short changes nothing");
+  const no = asked("does it pass?", short(-0.2));
+  assert.equal(no.heading, "No: core shear −0.200 by the finite element check");
+  assert.equal(no.lines[0], "By hand, which does not work all the check does: passes the 34 cases run.");
+  assert.equal(asked("will the wing fail?", short(-0.2)).heading, "Yes: core shear −0.200 by the finite element check");
+  assert.equal(asked("which part fails first", short(-0.2)).heading, "Core shear −0.200 by the finite element check");
+  assert.match(asked("does the skin hold?", short(-0.2)).heading, /^No: core shear −0\.200/);
+  assert.equal(asked("does the web hold?", short(-0.2)).heading, asked("does the web hold?", null).heading, "the example's webs have no core");
+  assert.match(asked("does it hold at limit load?", short(-0.2)).heading, /^Core shear −0\.200 by the finite element check, at ultimate load$/);
+  assert.equal(asked("what is the tip deflection", short(-0.2)).heading, asked("what is the tip deflection", null).heading);
+  const panel = { ...check, buckling: check.buckling.map((b, i) => (i ? b : { ...b, margin_ultimate: -0.3 })) };
+  assert.equal(asked("does it pass?", panel).heading, `No: ${check.buckling[0].part.toLowerCase()} buckling −0.300 by the finite element check`);
 });
 
 test("a question of the results is answered from the engine's report, the number as the page prints it, its basis in one line", () => {

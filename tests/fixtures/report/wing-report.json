@@ -1,10 +1,10 @@
 {
  "written": {
-  "id": "e36892d7-cdb3-44c0-803a-6d82f7215048",
-  "project": "9022fd65-2035-434d-846f-c874a876c879",
+  "id": "af27ff95-8b4f-420b-a075-8a013702440f",
+  "project": "63cdc513-efc7-437b-92a8-fc6d393116f9",
   "kind": "wing",
   "title": "Example straight wing",
-  "written_at": "2026-12-26T07:29:20.778780+00:00",
+  "written_at": "2026-12-26T09:31:23.532144+00:00",
   "sections": [
    {
     "key": "problem",
@@ -293,7 +293,8 @@
     "stated": [
      "No finite element check of this wing is among the project's runs, so its results are the hand calculation's alone.",
      "The core of the skins is not checked in shear by hand: the finite element check does that.",
-     "Whether the thin faces of the skins wrinkle on their core is not checked.",
+     "The core of the skins is taken as alike in shear along and across the span: for a honeycomb, give the lower of its two stiffnesses and strengths.",
+     "Whether the thin faces of the skins wrinkle on their core, dimple into its cells, crush it or come off it is not checked.",
      "Design rule not met by the skin and spar web layups, 2 times over their stretches and ply drops: No plies at 90°: each of 0°, +45°, −45° and 90° should have at least 10 %.",
      "Design rule not met by the rib layup: No plies at 0° or 90°: each of 0°, +45°, −45° and 90° should have at least 10 %.",
      "The box between the spars is worked as one closed thin-walled cell; the skin ahead of the front spar and behind the rear spar carries no load in the hand calculation."
@@ -308,7 +309,7 @@
   "withheld": false,
   "reason": null,
   "agent_version": "82ef2e90f46d",
-  "record_sha256": "912bcd84ca9dcf01f0663dbf408cc32ca86ccae4a5866e8cfb604d9a98bdc342",
+  "record_sha256": "d9c531ad20ae4c40055bef13f5339a4203b0e85d3b85fc2d5dc7b8e151d76fa0",
   "runs": [
    {
     "what": "hand calculation",
@@ -558,7 +559,7 @@
      "part": "results",
      "label": "Lowest margin, web buckling, by hand",
      "shown": "+1.573",
-     "value": 1.5729228993549684,
+     "value": 1.5729228993549729,
      "unit": "",
      "key": false
     },
@@ -624,7 +625,8 @@
    "limits": [
     "No finite element check of this wing is among the project's runs, so its results are the hand calculation's alone.",
     "The core of the skins is not checked in shear by hand: the finite element check does that.",
-    "Whether the thin faces of the skins wrinkle on their core is not checked.",
+    "The core of the skins is taken as alike in shear along and across the span: for a honeycomb, give the lower of its two stiffnesses and strengths.",
+    "Whether the thin faces of the skins wrinkle on their core, dimple into its cells, crush it or come off it is not checked.",
     "Design rule not met by the skin and spar web layups, 2 times over their stretches and ply drops: No plies at 90°: each of 0°, +45°, −45° and 90° should have at least 10 %.",
     "Design rule not met by the rib layup: No plies at 0° or 90°: each of 0°, +45°, −45° and 90° should have at least 10 %.",
     "The box between the spars is worked as one closed thin-walled cell; the skin ahead of the front spar and behind the rear spar carries no load in the hand calculation."
@@ -651,13 +653,13 @@
     }
    ]
   },
-  "run_id": "10d94caf-0847-47ba-9b05-a50bd73f238b"
+  "run_id": "3b8889bc-2dda-4d02-8155-40ffe83e4f06"
  },
  "listed": [
   {
-   "id": "e36892d7-cdb3-44c0-803a-6d82f7215048",
+   "id": "af27ff95-8b4f-420b-a075-8a013702440f",
    "title": "Example straight wing",
-   "written_at": "2026-12-26T07:29:20.778780+00:00",
+   "written_at": "2026-12-26T09:31:23.532144+00:00",
    "writer": "template",
    "withheld": false
   }

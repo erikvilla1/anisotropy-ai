@@ -538,7 +538,7 @@ function Answer({ answer, stale, problem }: { answer: WingAnswer; stale: boolean
         <Slot name="answer">
           <section className="band-answer" data-testid="wing-card-answer" data-passes={report.passes ? "true" : "false"}>
             {problem ? <p className="studio-alert" role="alert">{problem} The results are for the last wing that could be worked.</p> : null}
-            <CardVerdictLine verdict={wingVerdict(report)} stale={stale} />
+            <CardVerdictLine verdict={wingVerdict(report, feCheckStale ? null : feCheck?.report ?? null)} stale={stale} />
             <dl className="band-rows" data-testid="wing-rows">{rows.map(([is, value]) => <div key={is}><dt>{is}</dt><dd>{value}</dd></div>)}</dl>
             {/* the finite element check's headline beside the hand calculation's verdict; its tables are under Details (ADR-0119) */}
             {feCheck?.report ? <p className="band-note" data-testid="wing-fe-short">{feWords(feCheck.report).headline}{feCheckStale ? " For the wing as it was when the check started." : ""}</p> : null}

@@ -4,6 +4,7 @@ shear and its core reads far too little of it. Here a cantilever strip of a wing
 beam theory with the core's shear, and the engine's buckling of a cored panel against our own shell's.
 """
 
+import dataclasses
 import math
 
 import numpy as np
@@ -21,7 +22,7 @@ from anisotropy_fea.facet_modes import buckling_modes
 from anisotropy_fea.facet_shell import FacetShell, Laminate, solve_facet
 from anisotropy_fea.mesh import _shear_of, _shear_profile
 from anisotropy_fea.wing_model import (
-    QuadraticMesh, WingModel, core_shear, core_transverse, layer_transverse, layers, orientation_groups, out_of_plane, run_wing_model,
+    CROSSING, QuadraticMesh, WingModel, core_shear, core_transverse, crossings, layer_transverse, layers, orientation_groups, out_of_plane, run_wing_model,
     section_plies, shear_forces, shell_sections, write_deck,
 )
 from anisotropy_fea.wing_shape import Part
@@ -133,11 +134,53 @@ def test_a_force_across_the_section_shears_its_core_by_the_force_over_the_faces_
     forces = np.zeros((len(model.section_of), 4, 2))
     d = layup.core_thickness_m + layup.fiber_thickness_m / 2
     forces[0], forces[1], forces[2] = (1000.0, 0.0), (0.0, -1000.0), (600.0, 800.0)
-    tau = core_shear(model, forces)
+    tau, where = core_shear(model, forces)
     np.testing.assert_allclose(tau[:3], 1000.0 / d, rtol=0.03)
     assert (tau[3:] == 0).all()
     forces[3] = np.array([[-1.0, 0], [1.0, 0], [-1.0, 0], [1.0, 0]]) * 100.0  # linear across the element: read at its corners, sqrt(3) further
-    assert core_shear(model, forces)[3] == pytest.approx(100.0 * math.sqrt(3) / d, rel=0.03)
+    tau, where = core_shear(model, forces)
+    assert tau[3] == pytest.approx(100.0 * math.sqrt(3) / d, rel=0.03)
+    corners = model.mesh.nodes[model.mesh.elements[3, :4]]
+    assert np.abs(corners - where[3]).max(axis=1).min() < 1e-12, "and said to be at the corner it is read at"
+
+
+def test_a_cores_shear_is_read_by_place_and_never_beside_a_point_where_a_web_crosses_a_rib():
+    """Where a web and a rib hold a skin at one point its shear there has no end, so what is read must neither hold it nor hang on how
+    many elements reach it: a place is read by where it lies, not by its element."""
+    model = strip(cored())
+    n = len(model.section_of)
+    spike = np.zeros((n, 4, 2))
+    spike[..., 0] = 1000.0  # even, but for the first element, whose places all have ten times it
+    spike[0] = 10000.0, 0.0
+    corners = model.mesh.nodes[model.mesh.elements[0, :4]]
+    d = cored().core_thickness_m + cored().fiber_thickness_m / 2
+    assert core_shear(model, spike)[0][0] == pytest.approx(10000.0 / d, rel=0.03)
+    away, _ = core_shear(model, spike, from_m=corners[:, 1].max() + 1e-6)
+    assert away[0] == 0 and away.max() == pytest.approx(1000.0 / d, rel=0.03), "none of it lies outboard"
+    part, where = core_shear(model, spike, from_m=corners[:, 1].mean())
+    assert part[0] == pytest.approx(10000.0 / d, rel=0.03) and where[0, 1] >= corners[:, 1].mean(), "the half that lies outboard is read"
+
+    # the same strip with a web and a rib meeting it at the corner of the first element
+    at = model.mesh.nodes[0]
+    assert len(crossings(model)) == 0
+    mesh = model.mesh
+    extra = np.array([mesh.elements[0], mesh.elements[0]])
+    crossed = dataclasses.replace(
+        model, mesh=dataclasses.replace(mesh, elements=np.concatenate([mesh.elements, extra + 0])),
+        kind_of=np.concatenate([model.kind_of, ["spar", "rib"]]), part_of=np.concatenate([model.part_of, ["Front spar", "Rib"]]),
+        section_of=np.concatenate([model.section_of, [0, 0]]))
+    # keep only one node shared by both: the web and the rib take the first node and nodes of their own
+    own = len(mesh.nodes)
+    more = np.concatenate([mesh.nodes, np.tile(at, (14, 1)) + np.arange(1, 15)[:, None] * [0, 0, -1e-3]])
+    crossed.mesh.elements[n] = [0, *range(own, own + 7)]
+    crossed.mesh.elements[n + 1] = [0, *range(own + 7, own + 14)]
+    crossed = dataclasses.replace(crossed, mesh=dataclasses.replace(crossed.mesh, nodes=more))
+    np.testing.assert_allclose(crossings(crossed), [at])
+    tau, where = core_shear(crossed, np.concatenate([spike, np.zeros((2, 4, 2))]))
+    thickness = sum(layer.thickness_m for layer in model.sections[0].layers)
+    inside = np.linalg.norm(where - at, axis=1) <= CROSSING * thickness
+    assert tau[inside].max(initial=0.0) == 0 and tau[0] == 0, "nothing within three thicknesses of the crossing"
+    assert tau.max() == pytest.approx(1000.0 / d, rel=0.03)
 
 
 # ------------------------------------------------------------------------------------------- solved
@@ -159,7 +202,7 @@ def test_a_cored_strip_bends_and_shears_as_a_sandwich_beam_and_its_core_is_read_
     if half == (0, 90):
         assert found == pytest.approx(deflection, rel=0.03)
         # even across the width; +/-45 faces crowd the force to one edge, where the core is sheared most
-        assert np.median(core_shear(model, forces)[middle]) == pytest.approx(stress, rel=0.05)
+        assert np.median(core_shear(model, forces)[0][middle]) == pytest.approx(stress, rel=0.05)
 
 
 @pytest.mark.parametrize("shear_modulus_Pa, thin_times", [(97e6, 1.5), (15e6, 8.0)])

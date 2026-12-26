@@ -324,6 +324,18 @@ def test_a_row_shown_twice_and_theory_outside_the_method_are_taken_out_not_refus
     assert "shows rows the record does not hold: weight" in " ".join(report.check_report(raw, checked).reasons)
 
 
+def test_a_check_that_finds_the_wing_short_comes_before_the_hand_calculations_verdict(checked):
+    """ADR-0117 amendment 4: the check works what the hand calculation leaves out, a core's shear, so where it finds less than nothing of a
+    margin the report does not open with "Passes"."""
+    assert checked.fact("fe_core").value > 0 and checked.fact("fe_buckling").value > 0
+    found = fe_check()
+    found["cases"] = [{**case, "core": -0.2} for case in found["cases"]]
+    described = wing()
+    record = report.wing_record(described, hand(described), found, engine_version="test", check_run={"job": "j", "run": None})
+    assert record.verdict[0] == "Fails in the finite element check: core shear -0.200." and record.verdict[1].startswith("By hand, passes the ")
+    assert record.verdict[2] == checked.verdict[1]
+
+
 def test_a_report_is_shown_with_the_verdict_the_limits_the_equations_and_the_values_as_the_record_holds_them(checked):
     shown = report.shown(checked, report.check_report(good(checked), checked).sections)
     assert [s["heading"] for s in shown] == [heading for _, heading in report.SECTIONS]

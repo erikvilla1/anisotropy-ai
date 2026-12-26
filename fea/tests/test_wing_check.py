@@ -92,16 +92,21 @@ def test_the_cores_shear_is_in_the_report_and_a_margin_the_mesh_could_move_past_
     report = check_report(solved, "SI", "m/s")
     margins = [next(check.margin_ultimate for check in case.checks if check.name == CORE_SHEAR) for case in solved.cases]
     assert [row["core"] for row in report["cases"]] == pytest.approx(margins, rel=1e-12) and report[CORE_WORKED] is True
-    faces = "Whether the thin faces of the skins wrinkle on their core is not checked."
-    assert wing_report(solved.hand, "SI", "m/s")["not_checked"] == ["The core of the skins is not checked in shear by hand: the finite element check does that.", faces]
+    alike = ("The core of the skins is taken as alike in shear along and across the span: for a honeycomb, give the lower of its two stiffnesses "
+             "and strengths.")
+    faces = "Whether the thin faces of the skins wrinkle on their core, dimple into its cells, crush it or come off it is not checked."
+    crossing = ("Within 22 mm of each point where a spar web crosses a rib, the core's shear is not judged: it is highest there and the model cannot "
+                "settle it. Fill or strengthen the core there, or check it separately.")
+    assert wing_report(solved.hand, "SI", "m/s")["not_checked"] == ["The core of the skins is not checked in shear by hand: the finite element check does that.", alike, faces]
 
     def lowered(lowest: float) -> list[str]:
         cases = [dataclasses.replace(case, checks=tuple(dataclasses.replace(check, margin_ultimate=lowest) if check.name == CORE_SHEAR else check
                                                         for check in case.checks)) for case in solved.cases]
         return check_report(dataclasses.replace(solved, cases=cases), "SI", "m/s")["not_checked"]
-    assert lowered(0.5) == [faces]
-    assert lowered(0.1) == ["The core's shear margin of +0.10 is less than the mesh can move it, about a fifth, so take the core as not shown to hold.", faces]
-    assert lowered(-0.2) == [faces], "a core past its strength is the lowest margin itself"
+    assert lowered(0.5) == [crossing, alike, faces]
+    assert lowered(0.25) == ["The core's shear margin of +0.25 is less than a finer mesh can take from it, so take the core as not shown to hold.",
+                             crossing, alike, faces]
+    assert lowered(-0.2) == [crossing, alike, faces], "a core past its strength is the lowest margin itself"
 
 
 @needs_both

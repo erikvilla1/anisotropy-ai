@@ -111,7 +111,7 @@ test("a new wing opens on the example and shows the engine's answer, drawings an
   await expect(page).toHaveURL(/\/workspace\/wing\/?$/);
   await expect(page.locator(".cv-kind > span")).toHaveText("FEA · Wing analysis");
   // the card carries the verdict; the answer in full is under Details (results plan, slice 2)
-  await expect(page.getByTestId("card-verdict")).toHaveText("Holds where checked. Lowest margin +0.061, upper skin at the root. The core of the skins is not checked in shear by hand: the finite element check does that. Whether the thin faces of the skins wrinkle on their core is not checked.");
+  await expect(page.getByTestId("card-verdict")).toHaveText("Holds where checked. Lowest margin +0.061, upper skin at the root. The core of the skins is not checked in shear by hand: the finite element check does that. The core of the skins is taken as alike in shear along and across the span: for a honeycomb, give the lower of its two stiffnesses and strengths. Whether the thin faces of the skins wrinkle on their core, dimple into its cells, crush it or come off it is not checked.");
   await expect(page.getByTestId("card-verdict")).toHaveAttribute("data-tone", "none"); // its core is not checked (ADR-0117 amendment 3)
   const answer = page.getByTestId("wing-answer");
   await expect(answer).toBeHidden();
@@ -358,7 +358,7 @@ test("missing speeds leave their cases out, listed with what they need, and the 
   await playWings(page, () => ({ status: 200, body: { ...ANSWER, report, views } }));
   await page.goto("/workspace/wing");
   await expect(page.getByTestId("wing-answer").locator("h2")).toHaveText("Passes the 1 case run");
-  await expect(page.getByTestId("card-verdict")).toHaveText("Holds where checked in the 1 case run. Lowest margin +0.061, upper skin at the root. The core of the skins is not checked in shear by hand: the finite element check does that. Whether the thin faces of the skins wrinkle on their core is not checked.");
+  await expect(page.getByTestId("card-verdict")).toHaveText("Holds where checked in the 1 case run. Lowest margin +0.061, upper skin at the root. The core of the skins is not checked in shear by hand: the finite element check does that. The core of the skins is taken as alike in shear along and across the span: for a honeycomb, give the lower of its two stiffnesses and strengths. Whether the thin faces of the skins wrinkle on their core, dimple into its cells, crush it or come off it is not checked.");
   await expect(page.getByTestId("wing-not-run")).toContainText("3 Cruise at 0 m: needs the cruise speed");
   await expect(page.getByTestId("wing-rows")).toContainText("1, 1 waiting for inputs"); // said in the band, beside the answer
 });
