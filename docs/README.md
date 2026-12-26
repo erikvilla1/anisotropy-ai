@@ -14,7 +14,7 @@ Where to find what Anisotropy has built, why, and how we know it works.
 | How do we build our own coupon models, and which tools do they need? | [ADR-0030](decisions/ADR-0030-models-from-a-spec-calculix-as-reference-solver.md), one folder per test under `fea/checks/` and, for our models of the team's coupons, `.local/fea/<coupon>/` (ADR-0036, ADR-0042), [installing the tools](installation-fea-tools.md) |
 | Does it work, and how do we know? | [Evaluation reports](evaluations/) and [validation cases](../engine/validation/) |
 | What problems has the engine solved, and how, step by step? | [Solved problem documents](problems/), one per validation case, with `index.md` as the list |
-| What changed, and when? | [Changelog](../CHANGELOG.md) and merged pull requests |
+| What changed, and when? | [Changelog](../CHANGELOG.md), the newest lines in [`changes/`](../changes/README.md), and merged pull requests |
 | What could go wrong? | [Risk register](risks/risk_register.md) |
 | How is each result calculated? | [Engine theory](../engine/docs/theory.md) |
 | How do I run my own problem through the engine? | [Engine cheat sheet](engine-cheat-sheet.md) and the [engine card](components/engine.md) |
@@ -60,6 +60,8 @@ The guide covers software and AI governance (NIST AI RMF). Engineering results a
 NASA-STD-7009A (models and simulations) and ASME V&V 10 (computational solid mechanics) are the reference practices for this kind of evidence.
 
 ## Decision records
+
+Built from each record's `- Index:` line about once a week (ADR-0097 amendment 1), so the newest records may be only in [`decisions/`](decisions/).
 
 | ADR | Decision |
 | --- | --- |
