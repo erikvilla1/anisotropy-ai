@@ -187,4 +187,44 @@ def test_two_steps_alike_are_one_lap_and_the_bending_can_be_left_out():
     half = {"length": 12.5, "load_in_thickness": 3, "load_out_thickness": 3}
     assert answer(steps=[half, half])["bending"]["load"] == pytest.approx(answer()["bending"]["load"], rel=1e-9)
     report = joint_report(joint_from_dict(table()), bending=False)["adhesives"][0]
-    assert "bending" not in report and report == {key: value for key, value in answer().items() if key != "bending"}
+    assert "bending" not in report and report == {key: value for key, value in answer().items() if key not in ("bending", "bent")}
+
+
+STRONG = {side: {"modulus": 70e3, "tension_strength": 300} for side in ("load_in", "load_out")}
+GLUE = {"shear_modulus": 800, "thickness": 0.2, "shear_strength": 35}
+
+
+def test_the_loads_with_the_bending_in_them_carry_the_names_of_those_without():
+    """`bent` (amendment 47): the same keys as the bond held flat, each beside the load stated, and the least of them what fails first."""
+    whole = answer(adherends=STRONG, adhesives=[{**GLUE, "plastic_strain": 0.4}], applied={"load": 300})
+    bent, bending = whole["bent"], whole["bending"]
+    assert bent["elastic_limit_load"] == bending["elastic_limit"]["load"] < whole["elastic_limit_load"]
+    assert bent["reserve"]["factor"] == pytest.approx(bent["elastic_limit_load"] / 300)
+    assert bent["failure_load"] <= whole["failure_load"] and bent["failure_over_limit"]["factor"] == pytest.approx(bent["failure_load"] / bent["elastic_limit_load"])
+    assert bent["breaks"]["first"] in ("load_in", "load_out") and whole["breaks"]["first"] == "adhesive"
+    assert bent["breaks"]["load"] == min(bending["adherends"][side]["load"] for side in STRONG) == pytest.approx(298.7, abs=0.5)
+    assert bent["breaks"]["missing"] == [] and bent["breaks"]["peel"] == {"checked": False}
+
+
+def test_past_the_yield_of_an_adhesive_whose_failure_is_not_known_nothing_is_said_to_fail_first():
+    weak = answer(adherends={"load_in": {"modulus": 70e3, "tension_strength": 150}, "load_out": {"modulus": 70e3}}, adhesives=[GLUE])["bent"]["breaks"]
+    assert (weak["first"], weak["missing"]) == ("load_in", ["load_out"]) and weak["load"] < 215
+    strong = answer(adherends=STRONG, adhesives=[GLUE])["bent"]["breaks"]  # its plates' surfaces at 299 N/mm, the adhesive's limit at 215
+    assert strong["first"] is None and strong["load"] is None and strong["missing"] == ["plastic_strain"]
+    peels = answer(adherends=STRONG, adhesives=[{**GLUE, "peel_strength": 40}])["bent"]["breaks"]
+    assert peels["first"] == "peel" and peels["load"] < 215 and peels["adherends"]["load_in"]["load"] > peels["load"]
+    unknown = answer(adherends=STRONG, adhesives=[{key: GLUE[key] for key in ("shear_modulus", "thickness")}], applied={"load": 100})["bent"]
+    assert unknown["elastic_limit_load"] is None and unknown["breaks"]["first"] is None and unknown["breaks"]["missing"] == ["shear_strength"]
+
+
+def test_what_the_adhesive_fails_before_has_no_load_and_a_load_past_it_is_said():
+    thick = {side: {"modulus": 70e3, "tension_strength": 5000} for side in STRONG}
+    bent = answer(adherends=thick, adhesives=[{**GLUE, "plastic_strain": 0.05, "peel_strength": 5000}], applied={"load": 5000})["bent"]
+    assert bent["breaks"]["first"] == "adhesive" and bent["breaks"]["load"] == bent["failure_load"] and bent["past_failure"] == 5000
+    assert all(bent["breaks"]["adherends"][side]["load"] is None for side in STRONG) and bent["breaks"]["peel"]["load"] is None
+
+
+def test_two_adhesives_are_set_beside_each_other_with_the_bending_in_them():
+    report = joint_report(joint_from_dict(table(adhesives=[GLUE, {**GLUE, "shear_modulus": 300}])))["adhesives"]
+    own = [a["bent"]["elastic_limit_load"] for a in report]
+    assert [a["bent"]["above_lowest"]["factor"] for a in report] == pytest.approx([value / min(own) for value in own])

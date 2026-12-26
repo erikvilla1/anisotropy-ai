@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { analyzeJoint, partAsJoint, StudioError } from "@/lib/studio-api";
-import { adhesiveLine, adhesiveName, jointHeadline, JOINT_IS, notAStrength, type JointAnswer } from "@/lib/joint";
+import { adhesiveLine, bentReport, adhesiveName, jointHeadline, JOINT_IS, notAStrength, type JointAnswer } from "@/lib/joint";
 import { usePart } from "./part-context";
 
 /** Two walls bonded along a lap, worked by hand as the joint they are (ADR-0206 amendment 21): the server states the model as the
@@ -82,7 +82,7 @@ export function JointWorked({ joint }: { joint: JointWork }) {
       {report.adhesives.map((a, i) => (
         <p key={i} className="cv-answer-note" data-testid="part-joint-line">{report.adhesives.length > 1 ? `${adhesiveName(a, i)}: ` : ""}{adhesiveLine(a, report)}.</p>
       ))}
-      {limits ? <p className="cv-answer-note">{notAStrength(report)}</p> : null}
+      {limits ? <p className="cv-answer-note">{notAStrength(bentReport(report))}</p> : null}
       <p className="studio-muted">{JOINT_IS}</p>
       {joint.leftOut.length ? <p className="studio-muted" data-testid="part-joint-left-out">Not carried to the hand calculation: {joint.leftOut.join("; ")}.</p> : null}
     </section>

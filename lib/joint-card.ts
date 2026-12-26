@@ -101,7 +101,7 @@ export function valueRows(joint: JointTable): ValueRow[] {
   joint.adhesives.forEach((a, k) => {
     const who = cap(a.name ?? (joint.adhesives.length > 1 ? `adhesive ${k + 1}` : "adhesive"));
     add(`${who}: shear modulus`, a.shear_modulus, unit.stress); add(`${who}: thickness`, a.thickness, unit.length);
-    add(`${who}: shear strength`, a.shear_strength, unit.stress); add(`${who}: plastic shear strain`, a.plastic_strain);
+    add(`${who}: shear strength`, a.shear_strength, unit.stress); add(`${who}: plastic shear strain`, a.plastic_strain); add(`${who}: peel strength`, a.peel_strength, unit.stress); add(`${who}: modulus in tension`, a.tensile_modulus, unit.stress);
     add(`${who}: shear strain its load is asked at`, a.design_strain); if (typeof a.design_share === "number") rows.push({ is: `${who}: share of its plastic strain its load is asked at`, value: `${shown(100 * a.design_share, 6)} %` });
   });
   add("Load along the joint", joint.applied?.load, unit.load); add("Shear load in its plane", joint.applied?.shear, unit.load); add("Width the load acts on", joint.applied?.width, unit.length);

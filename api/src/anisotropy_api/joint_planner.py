@@ -173,6 +173,9 @@ PATH_WORDS = {
     "adhesives.count": f"the number of adhesives the joint is worked for, one at a time, at most {MAX_ADHESIVES}",
     "adhesives.<n>.shear_modulus": "an adhesive's shear modulus", "adhesives.<n>.thickness": "the bondline's thickness",
     "adhesives.<n>.shear_strength": "the adhesive's shear strength or allowable shear stress, where its elastic limit is reached",
+    "adhesives.<n>.peel_strength": "the stress across the bondline the adhesive takes: its peel strength, flatwise or tensile strength, as a stress; never a peel strength "
+                                   "given as a force per width (N/mm, lbf/in), which is not one, and never its shear strength",
+    "adhesives.<n>.tensile_modulus": "the adhesive's own Young's modulus, its modulus in tension, where the sentence gives one beside its shear modulus",
     "adhesives.<n>.plastic_strain": "the shear strain the adhesive takes past its elastic limit before it fails (its plastic shear strain, "
                                     "gamma_p), where the sentence gives one: a ratio as written, or with % where it writes a percentage; 0 where the sentence says "
                                     "the adhesive is linear or elastic to failure, or brittle",

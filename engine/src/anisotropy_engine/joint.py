@@ -1164,6 +1164,10 @@ def _bending(joint: Joint, adhesive: Adhesive, tensile: float | None, yields: bo
         if side in used:
             found[side] = tops[side] if reached[side] is None else reached[side]
             rows[side] |= loads(found[side])
+            if joint.strengths[side].of(-1.0) is None:  # bent, its other face may be pushed: said where no strength is held against that
+                states = bent_states(lap, found[side], yields and failure is not None and found[side] < failure)
+                if states.surfaces_pa(sides.index(side))[1][0] > 1e-6 * tops[side] / (lap.load_in, lap.load_out)[sides.index(side)].thickness_m:
+                    rows[side]["other_sign_unchecked"] = True
     if limit is not None:
         out["elastic_limit"] = loads(limit if reached["limit"] is None else reached["limit"])
     if yields and failure is not None:
@@ -1192,6 +1196,49 @@ def _bending(joint: Joint, adhesive: Adhesive, tensile: float | None, yields: bo
     return out
 
 
+def _bent_answer(joint: Joint, adhesive: Adhesive, answer: dict, system: dict) -> dict:
+    """An adhesive's loads with the bending of the overlap in them (`_bending`), under the names `joint_report` gives them of the bond held flat, so
+    what says one says the other: the elastic limit, the load the adhesive fails at, and what fails first (`breaks`), where a strength it can be of
+    is stated. There `first` may be "peel" too, a load the adhesive fails before is None, and `first` is None, with what is `missing`, past the
+    elastic limit of an adhesive whose failure is not worked out."""
+    bent, force = answer["bending"], system["N"][0]
+    limit, failure = bent.get("elastic_limit"), bent.get("failure")
+    out = {"elastic_limit_load": None if limit is None else limit["load"], "elastic_limit_total": None if limit is None else limit["total"],
+           "reserve": None if limit is None else limit["reserve"]}
+    if failure is not None:
+        load = None if joint.load_n_per_m is None else joint.load_n_per_m / force
+        out |= {"failure_load": failure["load"], "failure_total": failure["total"], "failure_reserve": failure["reserve"],
+                "failure_over_limit": _reserve(failure["load"] * force, limit["load"] * force, force), "past_failure": load if load is not None and load > failure["load"] else None}
+    if "breaks" not in answer and not bent["peel"]["checked"]:
+        return {"bent": out}
+    rows, found, missing = {}, {}, []
+    for side in ("load_in", "load_out"):
+        rows[side] = dict(bent["adherends"][side])
+        if not rows[side]["checked"]:
+            missing.append(side)
+            continue
+        whole = answer["breaks"]["adherends"][side].get("whole")
+        if whole:
+            rows[side] |= {"whole": whole, "bond_holds": {key: value["load"] / whole for key, value in (("limit", limit), ("failure", failure)) if value is not None}}
+        found[side] = dict(rows[side])
+    peel = dict(bent["peel"])
+    if peel.get("load") is not None:
+        found["peel"] = dict(peel)
+    if failure is not None:
+        found["adhesive"] = failure
+        for row in (rows["load_in"], rows["load_out"], peel):  # what the adhesive fails before is not reached
+            if row.get("load") is not None and row["load"] > failure["load"]:
+                row |= {"load": None, "total": None, "reserve": None}
+    breaks = {"direction": "tension", "load": None, "first": None, "missing": missing}
+    if found:
+        first = min(found, key=lambda name: found[name]["load"])
+        if failure is None and (limit is None or found[first]["load"] > limit["load"]):
+            missing.append("shear_strength" if limit is None else "plastic_strain")
+        else:
+            breaks |= {"first": first, **{key: found[first][key] for key in ("load", "total", "reserve")}}
+    return {"bent": out | {"breaks": breaks | {"adherends": rows, "peel": peel}}}
+
+
 def joint_report(joint: Joint, bending: bool = True) -> dict:
     """The joint's answer in its own units: its length and steps, and for each adhesive in the order stated, its name, the state
     under the load stated (`at_load`, None with no load), its elastic limit load (None with no shear strength) and the state at
@@ -1199,7 +1246,7 @@ def joint_report(joint: Joint, bending: bool = True) -> dict:
     it as a share of it, and by how much in the joint's unit of load). A joint whose adherends state in-plane shear moduli says which load
     it is answered under (`loading`), and, with both kinds of moduli, how the two limit each other (`interaction`); under both loads its
     elastic limit is both of them raised together (`elastic_limit_load`, `elastic_limit_shear`). `bending`, unless it is not wanted, what the
-    offset between the two adherends does to a joint of one bond (`_bending`): every other number is of the bond held flat."""
+    offset between the two adherends does to a joint of one bond (`_bending`), and its loads with that in them (`bent`, `_bent_answer`): every other number is of the bond held flat."""
     system = joint.system
     length = system["length"][0]
     unit = joint.load_n_per_m if joint.load_n_per_m is not None else system["N"][0]  # with no load stated: solved at one unit of load
@@ -1257,20 +1304,24 @@ def joint_report(joint: Joint, bending: bool = True) -> dict:
                 answers[-1]["bending"] = _bending(joint, adhesive, tensile, yields, limit, None if failure is None else abs(failure) * system["N"][0], system)
             except (ArithmeticError, np.linalg.LinAlgError):
                 answers[-1]["bending"] = {"worked": False, "why": "unsettled"}
+            if answers[-1]["bending"]["worked"]:
+                answers[-1] |= _bent_answer(joint, adhesive, answers[-1], system)
     # each limit beside the lowest of the joint's (amendment 11): asked by what percentage one adhesive's limit is above another's,
     # the number is the engine's; None with fewer than two limits to compare
-    limits = [a["elastic_limit_load"] for a in answers if a["elastic_limit_load"] is not None]
-    lowest = min(limits, key=abs) if len(limits) > 1 else None
-    for a in answers:
-        own = a["elastic_limit_load"]
-        a["above_lowest"] = None if lowest is None or own is None else {
-            "factor": abs(own) / abs(lowest), "percent": (abs(own) / abs(lowest) - 1) * 100, "above": abs(own) - abs(lowest)}
-    # the loads the adhesives fail at beside the lowest of them, the same way, where two or more are worked to their failure
-    failures = [a["failure_load"] for a in answers if "failure_load" in a]
-    if len(failures) > 1:
-        for a in answers:
-            if "failure_load" in a:
-                a["failure_above_lowest"] = _reserve(a["failure_load"], min(failures), 1.0)
+    bent = [a["bent"] for a in answers if "bent" in a]
+    for each in (answers, bent if len(bent) == len(answers) else []):  # the bond held flat, and with the bending in it
+        limits = [a["elastic_limit_load"] for a in each if a["elastic_limit_load"] is not None]
+        lowest = min(limits, key=abs) if len(limits) > 1 else None
+        for a in each:
+            own = a["elastic_limit_load"]
+            a["above_lowest"] = None if lowest is None or own is None else {
+                "factor": abs(own) / abs(lowest), "percent": (abs(own) / abs(lowest) - 1) * 100, "above": abs(own) - abs(lowest)}
+        # the loads the adhesives fail at beside the lowest of them, the same way, where two or more are worked to their failure
+        failures = [a["failure_load"] for a in each if "failure_load" in a]
+        if len(failures) > 1:
+            for a in each:
+                if "failure_load" in a:
+                    a["failure_above_lowest"] = _reserve(a["failure_load"], min(failures), 1.0)
     return {
         "units": {"force": system["N"][1], "stress": system["stress"][1], "length": system["length"][1], "modulus": system["modulus"][1]},
         "adherends": joint.names,
