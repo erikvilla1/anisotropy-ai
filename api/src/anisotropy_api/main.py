@@ -857,14 +857,16 @@ def _start_job(request: Request, actor: str, jobs: CouponJobs, job_request: Coup
 
 
 @app.post(WAKE, status_code=202)
-def wake_a_solver(request: Request, response: Response) -> dict[str, bool]:
+def wake_a_solver(request: Request, response: Response, solvers: Annotated[int, Query(ge=1, le=999)] = 1) -> dict[str, bool]:
     """The page says an analysis may be started soon: it opened, or a setup check passed (ADR-0056 amendment 11). With the job queue
     the answer carries a header and the Worker starts the pool's first free solver container, so the job that follows does not wait
     for one to start; the request passed the sign-in like any other, which is why the page asks here and not the Worker alone. Without
-    the queue this process runs the jobs itself and there is nothing to wake: `waking` is false. Nothing is computed or recorded."""
+    the queue this process runs the jobs itself and there is nothing to wake: `waking` is false. Nothing is computed or recorded.
+    A set of problems solved at once says how many `solvers` it needs, and the header carries that number (ADR-0241 amendment 2);
+    from anyone else the number is not heard, and one solver is woken as before."""
     waking = _coupon_jobs(request).role == "queue"
     if waking:
-        response.headers[WAKE_HEADER] = "1"
+        response.headers[WAKE_HEADER] = str(solvers) if is_batch_person(_email(request)) else "1"
     return {"waking": waking}
 
 

@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { causeOf, faultList, faultsOf, summaryOf } from "../scripts/batch/faults";
 import { askedBack, jobsOf, judge, shows, type Judged } from "../scripts/batch/judge";
 import { missedOf, parseProblems, readProblems, type Problem } from "../scripts/batch/problem";
-import { AT_ONCE_MOST, atOnce, options, personOf, runName } from "../scripts/batch/run";
+import { AT_ONCE_MOST, atOnce, options, personOf, runName, wakeSolvers } from "../scripts/batch/run";
 import { BATCH_HEADER, carried, carries, type Call, type Said, type Turn, type Visit } from "../scripts/batch/visit";
 import { SOLVER_POOL } from "../worker/solver-queue";
 
@@ -152,4 +152,27 @@ test("on the live site every request carries the service token, the API's the ma
   const file = carried(copy, "run7-01", "/api/v1/coupon-jobs/3f/files/fields", sent);
   assert.equal(file.apart, false);
   assert.equal(file.headers["cf-access-jwt-assertion"], "jwt");
+});
+
+test("a set wakes its solvers before its first problem and begins with those that are ready when the wait is over (ADR-0241 amendment 2)", async () => {
+  const asking = (answers: (number | null | Error)[]) => {
+    let at = 0, asks = 0;
+    const ask = async () => { at += 2000; const said = answers[Math.min(asks++, answers.length - 1)]; if (said instanceof Error) throw said; return said; };
+    return { ask, clock: () => at, rest: async (ms: number) => { at += ms; }, asks: () => asks };
+  };
+  // all awake at the second ask: the set begins then
+  const quick = asking([12, 20]);
+  assert.deepEqual(await wakeSolvers(quick.ask, 20, 90_000, 5000, quick.clock, quick.rest), { wanted: 20, free: 20, seconds: 9 });
+  assert.equal(quick.asks(), 2);
+  // the platform readies only some in time: the set begins with those, and says how many; an ask that failed is asked again
+  const slow = asking([new Error("the wake-up's answer was 502"), 7, 9]);
+  const began = await wakeSolvers(slow.ask, 20, 20_000, 5000, slow.clock, slow.rest);
+  assert.deepEqual(began, { wanted: 20, free: 9, seconds: 23 });
+  // a private copy runs its own jobs: nothing to wake and nothing waited for
+  const none = asking([null]);
+  assert.equal(await wakeSolvers(none.ask, 20, 90_000, 5000, none.clock, none.rest), null);
+  assert.equal(none.asks(), 1);
+  const list = faultList("Set", [], 60, { wanted: 20, free: 18, seconds: 41 });
+  assert.match(list, /Before the first problem 18 of 20 solvers were awake and free, after 41 s of the set's time\./);
+  assert.doesNotMatch(faultList("Set", [], 60), /Before the first problem/);
 });
