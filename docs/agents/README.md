@@ -24,7 +24,7 @@ A skill is a folder with a `SKILL.md` file in the [agentskills.io](https://agent
 | --- | --- |
 | `skills/project-rules/` | The repository's rules and where each kind of content goes. Every agent loads it first. |
 | `skills/workspace-layout/` | Where the team's and our finite element files go, test by test under each tool, and where course homework and the code that solves it go (ADR-0032). |
-| `skills/decision-records/` | How to write and amend a decision record: new record or amendment, numbering, the header lines, the amendment heading, evidence, the index row and the changelog line. |
+| `skills/decision-records/` | How to write and amend a decision record: new record or amendment, numbering, the header lines, the amendment heading, evidence, the Index line and the line in `changes/`. |
 | `skills/chat-answer-quality/` | How to judge an answer of the workspace chat to an engineer's question: eleven criteria, the procedure for reviewing questions asked on the live site, how to check the numbers without the engine, and worked examples. |
 | `skills/solver-review/` | How to try to prove a solver change wrong: the order of work, the checklist, how to build a case its author did not try, the grades and the form of a finding. |
 | `skills/unseen-problems/` | How to write sealed problems worked by a route that is not ours, the traps an engineer's message can hold, how to try one without paying for a model, and how replies are marked. |

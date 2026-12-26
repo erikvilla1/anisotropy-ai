@@ -14,7 +14,7 @@ Commands run and their results. Do not claim a test passed without its output.
 
 ## Checklist
 
-- [ ] `CHANGELOG.md` updated under Unreleased
+- [ ] A file in `changes/` says what changed (`changes/README.md`)
 - [ ] Documentation updated if behavior, inputs, outputs, units or conventions changed
 - [ ] `engine/docs/theory.md` and validation cases updated if engine physics changed
 - [ ] Solver review: only where `solver-review-check` names a file; the merge desk starts it, or the description says `Solver review: not needed - <reason>`
