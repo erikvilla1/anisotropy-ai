@@ -889,7 +889,7 @@ The slice, the bond, the holds and the strain across the width are Section 12.2'
 \mathbf{K}(d)\,\mathbf{u} = \lambda_N\,\mathbf{F}(d)
 ```
 
-and every element and every pair then takes the damage of the strains found, never less than it had. Where the damage stops growing, the state is one the slice can rest in under that load, which is what carrying a load means; where the movement runs away, the slice cannot hold it. The load is raised from the first softening of anything, bond or ply, by 15 % while the slice holds it, and then halved in until the load held and the load not held are within half a percent of each other. The holding of one load and the raising of it are computed by `Holder.hold` and `largest_load`.
+and every element and every pair then takes the damage of the strains found, never less than it had. Where the damage stops growing, the state is one the slice can rest in under that load, which is what carrying a load means; where the movement runs away, the slice cannot hold it. The load is raised from the first softening of anything, bond or ply, by 15 % while the slice holds it and the whole panel can (below), and then halved in until the load held and the load not held are within half a percent of each other. The holding of one load and the raising of it are computed by `Holder.hold` and `largest_load`.
 
 <!-- code: Holder.hold, largest_load -->
 
@@ -902,6 +902,19 @@ a_{11}\,\varepsilon_x + a_{12}\,\varepsilon_y = \lambda_N + p_x, \qquad a_{12}\,
 and the width strain the run uses is the undamaged one plus the change in $`\varepsilon_y`$ from the undamaged stack to the damaged, so that with no damage nothing moves. A round patch lies in a panel that runs past it on both sides and holds it, so the stations under it take the change of that panel: the mean, over its length past the patch, of its stations' changes. Where that panel is whole a round repair keeps the undamaged width strain, as before; where its plies crack all along, the patch narrows with it. The change is found at every turn of a hold, in the strains the damage grows by and in the load of each solve. A strip of ±45° plies alone, pulled past yield, then returns its plies' stated shear law within 1e-4 (held at the undamaged width strain it read 0.37 of the law's shear strain at 184 MPa), and a $`[0/45/-45/90]_s`$ strip held while all its plies are whole matches laminate theory with each 45° ply's secant shear modulus within 1e-6 (`tests/test_repair_plies.py`). Statics then bounds what plies at ±45° alone may carry, whatever is bonded on them. With no force across the width, the stress along each ply's shear is half the stress along the load, so $`N \leq 2 F_6 t`$ (`tests/test_repair_plies_bounds.py`); held to the undamaged width strain a round repair in them read twice that. It is computed by `PlyDamage.width_now`.
 
 <!-- code: PlyDamage.width_now -->
+
+**The whole panel** (ADR-0141 amendment 13). The slice does not see how much of the panel's width $`W`$ its hole takes. Where a thin round patch covers a large hole, the panel beside the hole has to carry what the patch does not, and in plies at an angle it can part along one straight line, from side to side through the hole, at a load the slice still carries. Statics alone gives that load. Let the line's normal $`\mathbf{n}`$ and a movement $`\mathbf{v}`$ of one half of the panel against the other be any two directions in the plane, $`v_x > 0`$. The stresses on the line do the work the load does, and no ply's stress is past its strengths, so with $`t_k`$ the thickness of each ply the line crosses and $`s`$ the length along it
+
+```math
+N\,W\,v_x \;\leq\; \int \sum_k t_k(s)\, w_k(\mathbf{n}, \mathbf{v})\, ds, \qquad
+w = F_1\,|n_1 v_1| + \sqrt{(F_{2t}\,n_2 v_2)^2 + \big(F_6\,(n_1 v_2 + n_2 v_1)\big)^2}
+```
+
+with $`\mathbf{n}`$ and $`\mathbf{v}`$ in the ply's own axes, $`F_1`$ the fibres' tensile or compressive strength by the sign of $`n_1 v_1`$, and the root the matrix crack's own law of Section 13.1. A crack pressed shut ($`n_2 v_2 < 0`$) gives $`F_{2c}\,|n_2 v_2| + F_6\,|n_1 v_2 + n_2 v_1|`$, and a woven ply, whose weft and shear break apart from each other, $`F_2\,|n_2 v_2| + F_6\,|n_1 v_2 + n_2 v_1|`$. It is computed by `ply_work`. The adhesive in the line's way, and a pocket's resin, which states no strength and is given the adhesive's, take von Mises's strength in plane stress with their shear strength $`k`$, $`k \sqrt{|\mathbf{v}|^2 + 3 (\mathbf{n}\cdot\mathbf{v})^2}`$, computed by `resin_work`. The plies at each distance from the middle are the slice's own mesh's, and the laminate's past it.
+
+Every line and every movement gives a load the panel cannot pass, whatever way the load finds round the hole and whatever the bond does. The least of them, over lines through the hole's middle that leave by the panel's two sides within its length, is computed by `panel_slip`. The run tries no load past it: where the slice still carries that load, the answer is the panel's, and says so. It is a bound from above, so the panel may hold less. For $`m`$ plies at ±45° with a hole of diameter $`d`$ under a round patch of $`p`$ plies at ±45°, $`D`$ across, it is $`2 F_6 t\,[m - (m d - p D)/(\sqrt{2}\,W)]`$ and the adhesive's little: 189.0 N/mm for eight plies of IM7/8552, a hole of 60 mm, two patch plies 90 mm across and a panel of 91 mm, where the slice alone carried 262 and a plane solve of the whole panel, its shear capped at $`F_6`$, 188. For the laminates with fibres along the load in the examples it lies far above what the slice carries. A strip, whose slice is the same all across the panel, has no such line, and neither does the panel without its repair.
+
+<!-- code: ply_work, resin_work, panel_slip -->
 
 ### 13.4 What is read back
 
