@@ -2242,7 +2242,7 @@ Where $`\lambda_1 \le L`$ the part buckles first, and the answer says so before 
 \lambda_1\,(1 - e) > \max(1, L) ,
 ```
 
-and otherwise which comes first is said not to be known. Each load case is judged by its own $`L`$ and its own $`\lambda_1`$, and the one that buckles lowest is named. No stress, displacement, ratio or load of the answer changes. $`\lambda_1`$ is linear buckling's: a real part, not perfectly straight, can buckle lower. Walls solved in CalculiX or as solid layers keep Section 20.23's words. The factor the plies carry is read by `carries`, the lowest factor is computed by `lowest_factor`, and which comes first is judged by `judge`.
+and otherwise which comes first is said not to be known. Each load case is judged by its own $`L`$ and its own $`\lambda_1`$, and the one that buckles lowest is named. No stress, displacement, ratio or load of the answer changes. $`\lambda_1`$ is linear buckling's: a real part, not perfectly straight, can buckle lower. Walls solved in CalculiX or as solid layers keep Section 20.23's words. The factor the plies carry is computed by `carries`, the lowest buckling factor is computed by `lowest_factor`, and which of the two comes first is computed by `judge`.
 
 <!-- code: carries, lowest_factor, judge -->
 
