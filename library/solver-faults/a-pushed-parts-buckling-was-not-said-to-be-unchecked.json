@@ -1,6 +1,6 @@
 {
   "schema": "anisotropy.solver-fault.v1",
-  "id": "a-pushed-part-followed-to-failure-did-not-say-buckling-was-not-checked",
+  "id": "a-pushed-parts-buckling-was-not-said-to-be-unchecked",
   "found": "2026-12-26",
   "what": "A part pushed until its plies fail was answered with that load and no word that a thin part can buckle first, at far less. The load its plies carry is unchanged; read as what the part carries, it could be far too high. Solve it again: the answer now says whether its buckling was checked.",
   "touches": {
