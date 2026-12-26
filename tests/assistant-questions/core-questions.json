@@ -532,10 +532,14 @@
       "solved": true,
       "answer": {
         "kind": "answer",
-        "opens": "Yes",
+        "heading": "Not known yet: no ply fails, but buckling was not checked",
         "says": [
           "16.9",
-          "Lower skin"
+          "Lower skin",
+          "7 walls are pushed by the loads"
+        ],
+        "never": [
+          "Yes"
         ]
       }
     },
@@ -614,7 +618,8 @@
         "opens": "No",
         "says": [
           "16.9",
-          "Lower skin"
+          "Lower skin",
+          "was not checked: a thin part can buckle at far less"
         ]
       },
       "source": "practice re-score 2026-12-12 (FINDINGS part 2): a ratio asked by the criterion's name, a verdict asked as whether a ply fails, a stated factor of safety; general forms, asked of the example wing"

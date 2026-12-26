@@ -53,6 +53,9 @@ The checks, in the order they are said:
   does not stand; the opening gives the lowest factor after the governing value. Beside it, `buckling factor` (amendment 4): the
   result's own check of the lowest factor as the whole mesh was refined (`part_settle`), pass where it settled, a warning on every wall
   where it did not, and `not run` where the mesh was not refined, so the factor is one mesh's.
+- A static answer, or a part's plies followed to failure, on walls its loads push (`part_pressed`, ADR-0202 amendment 5): `buckling` warns,
+  naming the walls, that the buckling was not checked. It counts against an answer followed to failure, whose largest load it can put far
+  too high; a static answer's stresses stand, and the warning is said beside them.
 - `hand value` and `solver warnings`: `not run`, with why (no hand value for a general part yet; the solvers' warnings are not read yet).
 
 Nothing here computes a stress or a strength ratio (ADR-0001): every number is the result's, the map's or the setup's, and the distances
@@ -377,6 +380,10 @@ def part_standing(result: dict, part_map: dict, setup: dict) -> dict[str, Any]:
             checks.append(_check(BUCKLING_FACTOR, "pass" if factor.get("passed") else "warn", str(factor.get("says")),
                                  [] if factor.get("passed") else [w["id"] for w in result["walls"]]))
 
+    pushed = checks_by_name.get("buckling") if result.get("analysis", "static") in ("static", "progressive") else None
+    if pushed is not None and pushed.get("run") is False:  # pushed walls whose buckling was not checked (ADR-0202 amendment 5)
+        checks.append(_check("buckling", "warn", str(pushed.get("says")), list(pushed.get("walls") or [])))
+
     # the ultimate load, where the solve followed the plies to failure (ADR-0205)
     if result.get("analysis") == "progressive":
         ultimate = checks_by_name.get("ultimate load")
@@ -393,9 +400,10 @@ def part_standing(result: dict, part_map: dict, setup: dict) -> dict[str, Any]:
     governing = None if lowest is None else {"wall": lowest["id"], "ratio": lowest["lowest_strength_ratio"], "ply": lowest.get("ply"),
                                              "at_mm": lowest.get("at_mm"), "criterion": lowest.get("criterion"), "mode": lowest.get("mode")}
     gov_wall = lowest["id"] if lowest else None
+    beside = {BRICK_CHECK} | ({"buckling"} if result.get("analysis", "static") == "static" else set())  # warnings said, not held against it
     against = [c for c in checks if c["verdict"] == "fail"
-               or (c["verdict"] == "warn" and c["name"] != BRICK_CHECK  # long bricks blur the stresses between plies alone
-                   and (not c["walls"] or gov_wall in c["walls"] or c["name"] in ("held", "linear")))]
+               or (c["verdict"] == "warn" and c["name"] not in beside  # long bricks blur the stresses between plies alone
+                   and (not c["walls"] or gov_wall in c["walls"] or c["name"] in ("held", "linear", "buckling")))]
     trusted = not against
     verdict = {c["name"]: c["verdict"] for c in checks}
     found = {"thick-wall": verdict.get("shell") == "warn", "coarse-at-feature": verdict[MESH_CHECK] == "warn",

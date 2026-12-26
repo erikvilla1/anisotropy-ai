@@ -3003,6 +3003,9 @@
       "reversal_never": false,
       "needs": []
      },
+     "not_checked": [
+      "The core of the skins is not checked in shear: its strength there is not known from this answer, so check it separately."
+     ],
      "not_run": [],
      "rule_limits": {
       "min_percent": 10.0,

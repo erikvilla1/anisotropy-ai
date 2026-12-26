@@ -10,6 +10,7 @@ import {
   type RepairAnswer, type RepairBond, type RepairPliesJob, type RepairSolve,
 } from "../lib/repair";
 import { bannedIn } from "../lib/studio-copy";
+import { elasticSentence } from "../lib/repair-card";
 
 // The repair's chat (ADR-0136): what the page reads in a message by its own patterns, and how it answers from the engine's report and
 // the solved slice. The answers, the previews, the sweep and its check are the engine's and the solver's own, written by
@@ -648,4 +649,24 @@ test("an answer worked with the library's typical values names them, their sourc
   assert.equal(say("What is the largest shear stress?", held).lines.at(-1), line);
   assert.ok(!say("What is the largest shear stress?").lines.some((l) => /typical/i.test(l)));
   assert.deepEqual(bannedIn(line), []);
+});
+
+test("what a repair carries under a push is never answered with the load it carries under a pull (ADR-0141 amendment 11)", () => {
+  for (const question of ["What is the largest compressive load it can carry?", "How much compression can it carry before it fails?", "At what push does the bond let go?",
+    "How much can it carry in compression?", "What compressive load makes it fail?"]) {
+    const answer = say(question, CARRIED);
+    assert.equal(answer.heading, "Not worked under a push", question);
+    assert.ok(answer.lines[0].includes("under a pull alone"));
+    for (const line of [answer.heading, ...answer.lines]) assert.deepEqual(bannedIn(line), [], line);
+  }
+  assert.notEqual(say("What is the largest load it can carry?", CARRIED).heading, "Not worked under a push");
+  // a push past the elastic limit is past it, whatever its sign
+  const limit = ANSWER.report.lap.answer!.elastic_limit_load!;
+  const pushed: RepairHeld = { ...HAND, report: { ...ANSWER.report, lap: { ...ANSWER.report.lap, load: -5 * limit } } };
+  assert.match(say("Is the adhesive still elastic?", pushed).heading, /^No, by hand: past its elastic limit at −/);
+  assert.match(say("Is the repair strong enough at twice this load?", pushed).lines[0], /^By hand, the adhesive is past its elastic limit at −/);
+  assert.match(elasticSentence(pushed.report!)!, /^The adhesive is past its elastic limit at −/);
+  const light: RepairHeld = { ...HAND, report: { ...ANSWER.report, lap: { ...ANSWER.report.lap, load: -0.4 * limit } } };
+  assert.match(say("Is the repair strong enough at twice this load?", light).lines[0], /^By hand, the adhesive is still elastic at −/);
+  assert.match(elasticSentence(light.report!)!, /^The adhesive stays elastic at −/);
 });

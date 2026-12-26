@@ -52,9 +52,9 @@ export function questionAnswered(question: string, form: RepairForm, held: Repai
 export function elasticSentence(report: RepairReport): string | null {
   const load = report.lap.load, limit = elasticLimit(report);
   if (load === undefined || limit === null) return null;
-  const force = unitText(report.units.force), at = shown(limit) === shown(load);
+  const force = unitText(report.units.force), at = shown(Math.abs(limit)) === shown(Math.abs(load)); // a push is held to the limit by its size (ADR-0141 amendment 11)
   return at ? `The adhesive is at its elastic limit at ${shown(load)} ${force}.`
-    : load < limit ? `The adhesive stays elastic at ${shown(load)} ${force}: it yields at ${shown(limit)} ${force}.` : `The adhesive is past its elastic limit at ${shown(load)} ${force}: it yields at ${shown(limit)} ${force}.`;
+    : Math.abs(load) < Math.abs(limit) ? `The adhesive stays elastic at ${shown(load)} ${force}: it yields at ${shown(limit)} ${force}.` : `The adhesive is past its elastic limit at ${shown(load)} ${force}: it yields at ${shown(limit)} ${force}.`;
 }
 
 /** The words of an answer as its card sets them: `lead` first and large, `second` under it, then the rest. */

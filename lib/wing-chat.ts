@@ -564,7 +564,7 @@ function resultAnswer(ask: Extract<WingAsk, { route: "wing-result" }>, report: W
       const low = found.reduce((a, b) => (b.low!.margin < a.low!.margin ? b : a));
       const name = ask.topic === "skin" ? "Skin" : "Web";
       const { heading, line } = partHeading(ask, report, low.check, low.low!, checks, wing, `${name.toLowerCase()} margin ${marginText(low.low!.margin)}`, `${name}: lowest margin ${marginText(low.low!.margin)}`);
-      return pointed(said("result", heading, [...line, ...checks.map((c) => checkLine(report, c)), basisLine(report)], { topic: ask.topic, check: low.check, margin: low.low!.margin }),
+      return pointed(said("result", heading, [...line, ...checks.map((c) => checkLine(report, c)), ...(ask.topic === "skin" ? report.not_checked ?? [] : []), basisLine(report)], { topic: ask.topic, check: low.check, margin: low.low!.margin }),
         report, low.check, low.low!, `Found the ${ask.topic === "skin" ? "skins'" : "spar webs'"} lowest margin`, wing);
     }
     case "skin plies": case "spar plies": case "skin buckling": case "web buckling": {

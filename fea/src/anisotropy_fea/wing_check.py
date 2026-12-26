@@ -32,7 +32,7 @@ from anisotropy_engine.wing.analysis import WingResult
 from anisotropy_engine.wing.description import FlightEnvelope, Wing
 from anisotropy_engine.wing.flutter import TypicalSection
 from anisotropy_engine.wing.section import box_section
-from anisotropy_engine.wing.wing_file import SPEED_UNITS, WING_UNITS
+from anisotropy_engine.wing.wing_file import SPEED_UNITS, WING_UNITS, not_checked
 
 from .wing_model import (
     MM, FeBuckling, FeCase, FeCheck, FeSection, ModeResults, WingModel, WingModelError, _outboard_ratio, buckling_cases, build_wing_model, fe_cases,
@@ -106,6 +106,10 @@ def solve_check(wing: Wing, envelope: FlightEnvelope, *, element_size_m: float =
                   typical_section(model, section, modes), panel_buckling(model, results, buckling_cases(model)), time.monotonic() - started)
 
 
+# said where the core is past its strength even by the shell's own low reading of its shear (`wing_model.fe_cases`)
+CORE_PAST = "Even a low estimate of the core's shear stress is past its strength, so expect the core to fail under these loads."
+
+
 def check_report(solved: Solved, units: str, speed_unit: str) -> dict:
     """The check as plain numbers in a reporting system (the shape `wing_report` uses): the model, the lowest margins by the model
     and by the hand calculation outboard of the root zone and the model's at the root, every case side by side, the modes, the wing
@@ -139,7 +143,7 @@ def check_report(solved: Solved, units: str, speed_unit: str) -> dict:
             "tip_twist": {"hand": math.degrees(h.tip_twist), "fe": math.degrees(c.tip_twist_rad)},
             "skin": {"hand": _finite(hand_skin), "fe": _finite(checks.get("skin plies"))},
             "spar": {"hand": _finite(hand_spar), "fe": _finite(checks.get("spar plies"))},
-            "rib": _finite(checks.get("rib plies")), "core": _finite(checks.get("core shear")),
+            "rib": _finite(checks.get("rib plies")), "core": None,  # no core margin until its method is right (ADR-0117 amendment 3)
             "root": {"hand": _finite(min(ch.margin_ultimate for ch in h.checks if ch.name in ("skin plies", "spar plies"))),
                      "fe": _finite(min(ch.margin_ultimate for ch in c.root_checks))},
         })
@@ -176,6 +180,7 @@ def check_report(solved: Solved, units: str, speed_unit: str) -> dict:
         "lowest_hand": hand_lowest,
         "lowest_root": where(at_root, min(at_root.root_checks, key=lambda ch: ch.margin_ultimate)),
         "cases": rows,
+        "not_checked": [*not_checked(solved.wing), *([CORE_PAST] if any(c.core_past for c in solved.cases) else [])],
         "not_run": len(hand.not_run),
         "modes": [{"number": m.number, "frequency": m.frequency_Hz, "kind": m.kind, "part": m.part} for m in solved.modes.modes],
         "beam": {"shear_center": {"hand": hand.section.shear_center_m / length, "fe": section.shear_center_m / length},

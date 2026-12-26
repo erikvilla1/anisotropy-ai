@@ -425,6 +425,8 @@ def wing_record(wing: dict[str, Any], report: dict[str, Any], check: dict[str, A
         runs.append({"what": "finite element check", **(check_run or {})})
     else:
         limits.append("No finite element check of this wing is among the project's runs, so its results are the hand calculation's alone.")
+    # what neither the hand calculation nor the model checks, a sentence each (ADR-0117 amendment 3), said once
+    limits += list(dict.fromkeys(str(words) for words in [*(report.get("not_checked") or []), *((check or {}).get("not_checked") or [])]))
     unmet = [r for r in report.get("rules") or [] if r.get("met") is False]
     add("rules_not_met", "checks", "Design rules not met, counted once for each layup, stretch and ply drop", str(len(unmet)), len(unmet))
     for words in dict.fromkeys(str(r.get("words")) for r in unmet):  # each rule once, with the layups it is not met by and how often
