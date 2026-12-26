@@ -1,7 +1,7 @@
 /** A question that asks for a reason or a meaning, answered in words from the results and our theory pages (ADR-0102). A question that
  * asks for a value ("stress in ply 5 at element 120", "where is the shear highest?") is the lookup's (ADR-0099, ADR-0100). */
 import { shownSentence } from "./studio-copy";
-import type { ResultAnswer } from "./studio-api";
+import type { ResultAnswer, TheorySource } from "./studio-api";
 
 const OPENS = /^\s*(?:why\b|how come\b|explain\b|what (?:causes|makes|explains)\b|what does\b.+\bmean\b|what is meant by\b)/i;
 const ENDS = /\bwhy\b[^.?!]*\?\s*$/i; // "ply 4 is in compression, why?"
@@ -72,5 +72,10 @@ export function whyLines(answer: ResultAnswer, preview: boolean | string, place:
  * `whyLines` shows them (a sentence that names a program, or "engine", is left out, ADR-0091), and the sections it rests on. */
 export function generalLines(answer: ResultAnswer): { prose: string[]; sources: string[] } {
   return { prose: answer.prose.map(shownSentence).filter((sentence): sentence is string => sentence !== null),
-    sources: answer.sources.map((s) => `${s.document}, ${s.title}`) };
+    sources: answer.sources.map(sourceName) };
 }
+
+/** A section as an answer names it, with the report and printed page a published repair is told from (ADR-0242). */
+export const sourceName = (s: TheorySource): string => `${s.document}, ${s.title}${s.cited ? ` (${s.cited})` : ""}`;
+/** Where a published repair's report is to be read, or null where it has no link to a web page. */
+export const reportLink = (s: TheorySource): string | null => (s.cited && s.url && /^https:\/\//.test(s.url) ? s.url : null);

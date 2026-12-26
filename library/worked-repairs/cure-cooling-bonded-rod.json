@@ -1,0 +1,136 @@
+{
+ "schema": "anisotropy.worked-repair.v1",
+ "id": "cure-cooling-bonded-rod",
+ "name": "Composite rod bonded in metal: the largest size before cooling from cure alone breaks the bond",
+ "kind": "calculation",
+ "means": "Composite rods are cured inside round holes in an aluminium part. On cooling from the cure the metal shrinks more than the composite, and the resin between them takes the difference in shear. The example finds the largest rod for which cooling alone, with no load, just uses up the resin's shear strain.",
+ "method": [
+  "Take the difference of the two expansion coefficients times the drop from the cure temperature to the coldest service temperature.",
+  "Set its square equal to the resin's strain energy term: twice the plastic shear stress, times the bonded width, the resin's thickness and its total shear strain, times the sum of one over each member's stiffness.",
+  "For a round rod the bonded width and the area both follow from the diameter, so the one unknown is the diameter."
+ ],
+ "came_out": "There is a largest diameter: a bigger rod has more area to shrink for each width of bond, so it breaks loose with no load on it. The maker's own size was a little under it.",
+ "lesson": "It is a reinforcement and not a repair, but a hot-cured bonded patch on metal is limited by the same mismatch. The report calls it approximate, since the resin is brittle and the theory is for ductile adhesives.",
+ "words": [
+  "thermal mismatch",
+  "residual stress from cure",
+  "shrinks on cooling",
+  "expansion coefficient",
+  "bonded reinforcement",
+  "composite on metal",
+  "cure temperature",
+  "debonds with no load"
+ ],
+ "source": {
+  "key": "nasa-cr-112238",
+  "report": "NASA CR-112238",
+  "title": "Non-classical adhesive-bonded joints in practical aerospace construction",
+  "authors": "L. J. Hart-Smith, Douglas Aircraft Co., for NASA Langley Research Center",
+  "year": 1973,
+  "where": "Example 3; method in section 3.1 (equations 59 to 79)",
+  "pages": [
+   "27",
+   "28"
+  ],
+  "url": "https://ntrs.nasa.gov/citations/19740004442",
+  "rights": "Public use permitted (NASA technical reports server)"
+ },
+ "values": [
+  {
+   "what": "Area of aluminium taken equal to the area of boron-epoxy",
+   "value": "equal",
+   "unit": "",
+   "page": "27",
+   "is": "given"
+  },
+  {
+   "what": "Resin layer thickness, eta",
+   "value": "0.005",
+   "unit": "in",
+   "page": "27",
+   "is": "given"
+  },
+  {
+   "what": "Resin plastic shear stress, tau_p",
+   "value": "9000",
+   "unit": "psi",
+   "page": "27",
+   "is": "given"
+  },
+  {
+   "what": "Resin total shear strain, gamma_e + gamma_p",
+   "value": "0.1",
+   "unit": "",
+   "page": "27",
+   "is": "given"
+  },
+  {
+   "what": "Temperature drop",
+   "value": "400",
+   "unit": "degF",
+   "page": "27",
+   "is": "given"
+  },
+  {
+   "what": "Cure temperature",
+   "value": "350",
+   "unit": "degF",
+   "page": "27",
+   "is": "given"
+  },
+  {
+   "what": "Lowest service temperature",
+   "value": "-50",
+   "unit": "degF",
+   "page": "27",
+   "is": "given"
+  },
+  {
+   "what": "Modulus used for the boron-epoxy",
+   "value": "30 x 10^6",
+   "unit": "psi",
+   "page": "27",
+   "is": "given"
+  },
+  {
+   "what": "Modulus used for the aluminium",
+   "value": "10 x 10^6",
+   "unit": "psi",
+   "page": "27",
+   "is": "given"
+  },
+  {
+   "what": "Expansion coefficient of the aluminium",
+   "value": "13.0",
+   "unit": "10^-6 per degF",
+   "page": "27",
+   "is": "given"
+  },
+  {
+   "what": "Expansion coefficient of the boron-epoxy",
+   "value": "2.7",
+   "unit": "10^-6 per degF",
+   "page": "27",
+   "is": "given"
+  },
+  {
+   "what": "Largest hole (rod) diameter",
+   "value": "0.283",
+   "unit": "in",
+   "page": "28",
+   "is": "result"
+  },
+  {
+   "what": "Diameter chosen by the maker, which the report calls close to the optimum",
+   "value": "0.25",
+   "unit": "in",
+   "page": "28",
+   "is": "result"
+  }
+ ],
+ "slips": [],
+ "checked": {
+  "record": "WE-03",
+  "on": "2026-12-25"
+ }
+}

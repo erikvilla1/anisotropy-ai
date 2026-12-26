@@ -1,0 +1,130 @@
+{
+ "schema": "anisotropy.worked-repair.v1",
+ "id": "one-sided-bolted-patch-layout",
+ "name": "Laying out a bolted metal plate over a hole when only one side can be reached",
+ "kind": "procedure",
+ "means": "A hole goes right through a thick solid skin and only the outside can be reached. A handbook's example spans the cleaned-up hole with one metal plate held by blind fasteners.",
+ "method": [
+  "Clean the damage up to a smooth hole.",
+  "Draw two centre lines at right angles along the main load, lay out the holes on the plate, line it up and transfer the pilot holes to the skin. Mark the plate's edges so it goes back in the same place.",
+  "Keep between the least and the largest fastener spacing, and the least distance to the plate's edge and to the hole's. The source gives each in fastener diameters.",
+  "Back the skin up so it does not split, open the holes up and ream them to size.",
+  "Lay a scrim cloth between metal and carbon, measure each fastener's grip length, and set every fastener wet with sealant to its torque.",
+  "Seal the gap round the plate."
+ ],
+ "came_out": "The handbook prints a layout and no strength: whether it is enough depends on the load and the thickness.",
+ "lesson": "No interference-fit fasteners in a composite. The handbook's text and its figure give two edge distances, and the figure's is the stricter.",
+ "words": [
+  "bolted patch layout",
+  "fastener spacing",
+  "edge distance",
+  "hole pattern",
+  "pilot holes",
+  "one side access",
+  "scrim cloth",
+  "blind side",
+  "grip length"
+ ],
+ "source": {
+  "key": "mil-hdbk-17-3f",
+  "report": "MIL-HDBK-17-3F, Volume 3 of 5",
+  "title": "Composite Materials Handbook, Volume 3: Polymer Matrix Composites, Materials Usage, Design, and Analysis",
+  "authors": "U.S. Department of Defense",
+  "year": 2002,
+  "where": "Section 8.3.4.3.5 'Example of a bolted repair' and Figure 8.3.4.3.5; general steps in section 8.3.4.3.4",
+  "pages": [
+   "8-38",
+   "8-39",
+   "8-40"
+  ],
+  "url": null,
+  "rights": "Approved for public release, distribution unlimited",
+  "label": "cancelled in 2013"
+ },
+ "values": [
+  {
+   "what": "Largest hole this repair is meant for",
+   "value": "4",
+   "unit": "in (100 mm) diameter",
+   "page": "8-39",
+   "is": "given"
+  },
+  {
+   "what": "Number of blind fasteners",
+   "value": "40",
+   "unit": "",
+   "page": "8-39",
+   "is": "given"
+  },
+  {
+   "what": "Patch",
+   "value": "single metallic plate",
+   "unit": "with a scrim cloth under it against galvanic corrosion",
+   "page": "8-39",
+   "is": "given"
+  },
+  {
+   "what": "Fastener spacing (figure legend)",
+   "value": "4D minimum, 6D maximum",
+   "unit": "D = fastener diameter",
+   "page": "8-40",
+   "is": "given"
+  },
+  {
+   "what": "Fastener edge distance (figure legend)",
+   "value": "3D minimum",
+   "unit": "",
+   "page": "8-40",
+   "is": "given"
+  },
+  {
+   "what": "Fastener to the edge of the cleaned-up damage hole (figure legend)",
+   "value": "3D minimum",
+   "unit": "",
+   "page": "8-40",
+   "is": "given"
+  },
+  {
+   "what": "Pilot hole diameter (figure note)",
+   "value": "0.128",
+   "unit": "in",
+   "page": "8-40",
+   "is": "given"
+  },
+  {
+   "what": "Repair fasteners from existing fasteners (general text)",
+   "value": "four diameters",
+   "unit": "minimum",
+   "page": "8-38",
+   "is": "given"
+  },
+  {
+   "what": "Edge distance in the general text",
+   "value": "2 1/2",
+   "unit": "fastener diameters minimum",
+   "page": "8-38",
+   "is": "given"
+  },
+  {
+   "what": "Hole tolerance usually recommended",
+   "value": "+0.0025/-0.000",
+   "unit": "in (+0.06/-0.00 mm)",
+   "page": "8-38",
+   "is": "given"
+  },
+  {
+   "what": "What the handbook says about using it",
+   "value": "depends on loading conditions and laminate thickness",
+   "unit": "no strength is printed for this example",
+   "page": "8-39",
+   "is": "result"
+  }
+ ],
+ "slips": [
+  "The general text asks for an edge distance of 2 1/2 fastener diameters and the example's figure for 3; the figure is the stricter."
+ ],
+ "checked": {
+  "record": "WE-14",
+  "on": "2026-12-25"
+ }
+}

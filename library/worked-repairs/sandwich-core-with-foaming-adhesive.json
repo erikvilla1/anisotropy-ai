@@ -1,0 +1,101 @@
+{
+ "schema": "anisotropy.worked-repair.v1",
+ "id": "sandwich-core-with-foaming-adhesive",
+ "name": "Honeycomb control surface damaged through its depth: new core set in foaming adhesive",
+ "kind": "procedure",
+ "means": "Damage goes through the whole depth of a honeycomb control surface and is wide enough to need new core. A handbook's example sets the new core with foaming adhesive under a heat blanket, then bonds the patches on in a second cure.",
+ "method": [
+  "Remove the damage, and the skin on the other side to the same size and shape.",
+  "Dry the core well.",
+  "Fit the new core with its cells along the part's, with an even gap round it, and tack it with thickened paste.",
+  "Machine it flush, cut the tacks and take it out.",
+  "Clean it, press foaming adhesive on its side walls and put it back.",
+  "Expand the foam with heat and pressure from metal plates, not with vacuum.",
+  "Bond the patches with film adhesive in a cure of their own, at a pressure low enough not to crush the core.",
+  "Weigh the repair against the control surface's balance limits."
+ ],
+ "came_out": "The handbook prints the steps and no strength.",
+ "lesson": "Wet core blows the skins off in the cure, vacuum must not hold the blanket while the foam expands, and a control surface must be balanced again after a repair.",
+ "words": [
+  "foaming adhesive",
+  "control surface",
+  "weight and balance",
+  "rudder",
+  "elevator",
+  "core splice",
+  "tack the core",
+  "crushed core",
+  "both skins"
+ ],
+ "source": {
+  "key": "mil-hdbk-17-3f",
+  "report": "MIL-HDBK-17-3F, Volume 3 of 5",
+  "title": "Composite Materials Handbook, Volume 3: Polymer Matrix Composites, Materials Usage, Design, and Analysis",
+  "authors": "U.S. Department of Defense",
+  "year": 2002,
+  "where": "Section 8.3.4.5.4 'Sandwich repair example' and Figure 8.3.4.5.4 (steps A to F); sections 8.3.4.5.2 and 8.3.4.5.3",
+  "pages": [
+   "8-48",
+   "8-50"
+  ],
+  "url": null,
+  "rights": "Approved for public release, distribution unlimited",
+  "label": "cancelled in 2013"
+ },
+ "values": [
+  {
+   "what": "Gap left round the replacement core (figure, step B)",
+   "value": "0.10",
+   "unit": "in",
+   "page": "8-50",
+   "is": "given"
+  },
+  {
+   "what": "Spacing of the adhesive tacks that hold the core (figure, step B)",
+   "value": "1",
+   "unit": "in",
+   "page": "8-50",
+   "is": "given"
+  },
+  {
+   "what": "Layers of foaming adhesive pressed onto the core side walls (figure, step D)",
+   "value": "2",
+   "unit": "layers",
+   "page": "8-50",
+   "is": "given"
+  },
+  {
+   "what": "Lower cure temperature allowed if the core cannot be dried and the repair manual approves",
+   "value": "200",
+   "unit": "degF (93 degC)",
+   "page": "8-50",
+   "is": "given"
+  },
+  {
+   "what": "Core fill round a bolt, if bolted patches are used",
+   "value": "three times",
+   "unit": "the bolt diameter, at least",
+   "page": "8-50",
+   "is": "given"
+  },
+  {
+   "what": "Damage size above which paste adhesive core replacement gets much heavier than film/foam",
+   "value": "4",
+   "unit": "in diameter",
+   "page": "8-48",
+   "is": "given"
+  },
+  {
+   "what": "What the handbook says about this example",
+   "value": "The details of the final cure are simplified",
+   "unit": "no strength is printed",
+   "page": "8-50",
+   "is": "result"
+  }
+ ],
+ "slips": [],
+ "checked": {
+  "record": "WE-16",
+  "on": "2026-12-25"
+ }
+}
