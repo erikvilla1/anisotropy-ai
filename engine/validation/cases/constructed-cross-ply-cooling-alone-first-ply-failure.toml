@@ -1,4 +1,4 @@
-title = "Constructed check: a [0/90]s cross-ply cooled with no load, to first-ply failure by the temperature change alone"
+title = "Constructed check: a [0/90]s cross-ply cooled with no load, to first-ply failure by the cooling alone, a temperature change"
 source = "Constructed analytical check, not a printed problem. Elastic constants and strengths: Daniel & Ishai (2006) Table A.4, AS4/3501-6, p. 377; alpha1 and alpha2 are chosen for this check, not taken from a source, as in constructed-cross-ply-cooling-first-ply-failure. Thermal resultants Daniel & Ishai Eqs. 8.16-8.18; with no load the residual stress scales with the temperature change, so the strength ratio is the factor on it. Closed form: engine/validation/closed_forms.py, cross_ply_cooling_alone_first_ply_failure."
 units = "SI"
 f12_star = -0.5
