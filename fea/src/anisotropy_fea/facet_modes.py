@@ -45,6 +45,8 @@ CHUNK = 20_000
 MOST_SEARCHED = 80  # the most buckling modes of either sign one search holds, where the loads both press and pull
 FURTHEST = 1000.0  # where no mode of one search is the loads' as stated, they are looked for up to this many times the loads, or this
 NEAR = 1.4  # many times the lowest factor of the loads reversed where that is more; and the search starts within this ratio of the lowest
+HOLD = 2.0  # elements to a half wave: with fewer a mesh may not show the wave at all (`reach`)
+DIRECTIONS = 36  # the directions in a wall a wave is asked in, 5 degrees apart
 ROUNDOFF = 1e-9  # a buckling mode whose mu is under this share of the search's largest is round-off
 
 
@@ -247,6 +249,35 @@ def assemble_geometric(shell: FacetShell, section_force: np.ndarray, across_only
         cols = np.tile(r, (1, ELEMENT_DOFS)).ravel()
         G = G + coo_matrix((k.ravel(), (rows, cols)), shape=(size, size)).tocsr()
     return G
+
+
+def reach(solution: FacetSolution) -> float:
+    """The factor on the loads of `solution` up to which its mesh holds every wave a wall can buckle in, `HOLD` elements to the half wave
+    (ADR-0202 amendment 7); inf where nothing is pressed. A wall under a force N_n along n buckles by itself, whatever holds its edges, in
+    no wave shorter than the half length h with lambda (-N_n) = D_n (pi / h)^2 / (1 + D_n (pi / h)^2 / H_n), D_n and H_n its bending and
+    transverse shear stiffness along n: bending into a shorter one costs more than the load gives. So each element, `HOLD` of it in the
+    half wave, gives the factor up to which no wave is too short for it, and the lowest of them over the elements and the directions is
+    the mesh's. D is the one with the forces in the wall's plane free (D - B A^-1 B)."""
+    shell = solution.shell
+    force = np.asarray(solution.section_force, dtype=float)
+    xy = solution.frames.xy
+    across, along = (xy[:, 1] + xy[:, 2] - xy[:, 0] - xy[:, 3]) / 2, (xy[:, 2] + xy[:, 3] - xy[:, 0] - xy[:, 1]) / 2  # between its sides' middles
+    D = np.stack([s.D - s.B @ np.linalg.solve(s.A, s.B) for s in shell.sections])[shell.section_of]
+    H = np.stack([s.H for s in shell.sections])[shell.section_of]
+    lowest = np.inf
+    for angle in np.arange(DIRECTIONS) * np.pi / DIRECTIONS:
+        c, s = np.cos(angle), np.sin(angle)
+        pressed = -(force[:, 0] * c * c + force[:, 1] * s * s + 2 * force[:, 2] * c * s)
+        some = pressed > 0
+        if not some.any():
+            continue
+        m = np.array([c * c, s * s, 2 * c * s])
+        bending = np.einsum("i,kij,j->k", m, D[some], m)
+        shearing = np.einsum("i,kij,j->k", [c, s], H[some], [c, s])
+        wave = HOLD * np.hypot(across[some] @ [c, s], along[some] @ [c, s])
+        stiff = bending * (np.pi / wave) ** 2
+        lowest = min(lowest, float((stiff / (1.0 + stiff / shearing) / pressed[some]).min()))
+    return lowest
 
 
 def buckling_modes(solution: FacetSolution, held: Sequence[tuple[int, int]], count: int = 4, ties: Sequence[Tie] = (),

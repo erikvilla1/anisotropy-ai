@@ -59,7 +59,7 @@ from pathlib import Path
 
 from . import __version__
 from .calculix import CalculixError, run_calculix
-from .facet_modes import buckling_modes, natural_modes, section_inertia
+from .facet_modes import buckling_modes, natural_modes, reach, section_inertia
 from .mesh import KernelError
 from .part_mesh_quality import mesh_quality
 from .part_shell import (ELEMENT, NOT_INSTALLED, NOT_SOLVED, ONE_HELD_TWIN, OUT_OF_TIME, SOLVER, our_holds, our_shell, solve_model_kept, solve_refusal,
@@ -178,7 +178,9 @@ def solve_buckling(model: PartModel, stated: Setup, part_map: dict, stage: Calla
     answer = solved.answer
     answer["analysis"] = "buckling"
     answer["buckling"] = {"lowest_factor": lowest, "modes": modes, "reversed_lowest_factor": reversed_lowest}
-    searched_to = None if found.searched_to is None else _round(float(found.searched_to))
+    # none found is none only up to the factor whose waves this mesh can hold (`facet_modes.reach`, amendment 7)
+    held_to = reach(solution)
+    searched_to = None if found.searched_to is None else _round(min(float(found.searched_to), held_to))
     if searched_to is not None:
         answer["buckling"]["searched_to_factor"] = searched_to
     answer["checks"].append(buckling_check(lowest, modes[0]["moves_most"] if modes else None, reversed_lowest, searched_to))
@@ -196,6 +198,9 @@ def buckling_check(lowest: float | None, moves: dict | None, reversed_lowest: fl
               f"; the loads reversed would buckle it at {_said(reversed_lowest)} times, so a load that may come either way buckles it at "
               f"the lower of the two")
     if lowest is None:
+        if searched_to is not None and searched_to < 1:
+            return {"name": "buckling", "passed": False, "factor": None,
+                    "says": f"this mesh is too coarse to show whether the loads as stated buckle the part: solve it again with smaller elements{turned}"}
         far = "" if searched_to is None else f" up to {_said(searched_to)} times them"
         return {"name": "buckling", "passed": True, "factor": None,
                 "says": f"the loads as stated buckle the part at no factor{far}: they pull more than they press{turned}"}

@@ -91,7 +91,8 @@ export const ULTIMATE_CHECK = "ultimate load";
 const unbuckledWords = (result: Followed): { line: string; short: string; first: string | null } | null => {
   const check = result.checks.find((c) => c.name === "buckling" && !c.passed);
   if (!check) return null;
-  const at = check.run === true && (check.first || (check.factor ?? 2) <= 1) && check.factor ? shown(check.factor, 3) : null;
+  const at = check.run === true && (check.first || (check.factor ?? 2) <= 1) && check.factor
+    ? `${check.settled === false ? "no more than " : ""}${shown(check.factor, 3)}` : null;
   const of = check.case ? `load case ${check.case}` : result.progressive?.raised === "moves" ? "the move stated" : "the loads stated";
   return { line: `${capital(check.says)}.`, first: at ? `It buckles first, at ${at} of ${of}` : null,
     short: at ? `It buckles first, at ${at} of ${of}.` : check.run === true ? "Whether it buckles first is not known from this mesh."
