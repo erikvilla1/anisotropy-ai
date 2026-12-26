@@ -1113,6 +1113,47 @@
    }
   },
   {
+   "ask": "is that load settled or could it change on a finer mesh?",
+   "kind": "value",
+   "style": "plain",
+   "page": "repair-thin-bond",
+   "route": "repair-result",
+   "answer": {
+    "kind": "result",
+    "heading": "This mesh gives 1,164 N/mm in this model",
+    "says": [
+     "Some elements are too long for a crack in the bond to run through",
+     "to 40 % of its own at the least",
+     "not a settled value: a finer mesh says how far it moves",
+     "Not the repair's strength"
+    ],
+    "never": [
+     "The slice carries",
+     "has settled",
+     "the repair's strength is"
+    ]
+   },
+   "source": "ADR-0141 amendment 10, 2026-12-26: a load carried through a bond's crack on a coarse mesh is said as what the mesh gives, not as settled"
+  },
+  {
+   "ask": "max load?",
+   "kind": "value",
+   "style": "terse",
+   "page": "repair-thin-bond",
+   "route": "repair-result",
+   "answer": {
+    "kind": "result",
+    "heading": "This mesh gives 1,164 N/mm in this model",
+    "says": [
+     "Not the repair's strength"
+    ],
+    "never": [
+     "The slice carries",
+     "A break had begun"
+    ]
+   }
+  },
+  {
    "ask": "has the load settled with the mesh?",
    "kind": "value",
    "style": "plain",
