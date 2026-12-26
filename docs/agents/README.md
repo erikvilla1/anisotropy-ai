@@ -93,6 +93,10 @@ A loop names the roles that take part, the steps in order, when it stops, and th
 | `loops/build-and-ship.md` | A slice of work goes from a building role to the merge desk to the live site, and building never waits. |
 | `loops/answer-check.md` | A change to what a model is shown is held to the question banks, at the lowest cost that answers the question. |
 
+## Many problems are given at once
+
+A role with more than one problem to give the product gives them together, not one after another: `scripts/batch` solves a set at the same time on the site and answers with one list of faults, those with the same cause together ([its README](../../scripts/batch/README.md), ADR-0241). Fix the list in one go, then ask only the misses again. A sealed problem never goes into a set.
+
 ## Nothing is written for one case
 
 The product is meant to solve any composites problem a customer brings. So no role writes anything for one benchmark: no branch on its name, numbers, shape or wording, and no reference value, pass mark or hint anywhere the product's AI can read. A benchmark that fails shows an ability that is missing; the ability is built in general and proved on other cases. `loops/benchmark-to-general-fix.md` has the full rule, and `tests/agent-files.test.ts` guards the files the product's AI reads.
