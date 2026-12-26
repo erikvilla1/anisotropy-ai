@@ -52,7 +52,7 @@ from anisotropy_engine.wing.shape_changes import change_wing_shape, wing_digest,
 from anisotropy_engine.wing.wing_file import core_withheld, wing_from_dict, wing_report, wing_views
 
 from .abaqus_coupon import NotABuildScript, coupon_data
-from .access import CONNECTOR_PAIR, CONNECTOR_RUNS, CONNECTOR_UPLOADS, AccessMiddleware
+from .access import CONNECTOR_PAIR, CONNECTOR_RUNS, CONNECTOR_UPLOADS, AccessMiddleware, is_batch_person
 from .access import verifier as access_verifier
 from .assistant import CHECKED_MODELS, PROPOSAL_SCHEMA, Assistant, ClaudeAssistant, LimitedAssistant, TemplateAssistant, assistant_for, model_view_of_facts
 from .laminate_checks import laminate_checks, layup_checks, rule_situations
@@ -71,7 +71,7 @@ from .coupon_jobs import (CHECK_TIMEOUT_S, DESK_WORKERS, EVERY_TEST, FEA, FILE_A
                           SolverBusy, UnknownCoupon, PART_DAMAGE, PART_DESIGN, PART_EARLY_KEY, PART_REPAIR, PART_SOLVE, REPAIR_PLIES, WING, is_part_damage, is_part_design, is_part_job, is_part_repair, is_part_solve, is_repair_plies, is_wing, neutral_deck, part_design_command, part_damage_command, part_job_command, part_repair_command, joint_check_command, slice_scale_command, repair_bond_command, repair_model_command, repair_plies_command, repair_shape_command, runner_command, studio_command, wing_check_command,
                           wing_shape_command)
 from .records import (ACTORS, EVERYONE, STATUSES, ConversationMoved, ConversationTaken, SolveHeld, KindChanged, ProjectTaken, QARecordError, add_version, apply_setup, check_ready, list_versions, mark_version_run, claim_pairing_code, connect, count_uploads, delete_upload, fetch_pairing_code,
-                      checks_model_spent, kept_response, fetch_qa_checks, model_calls_since, qa_counts, qa_rows, qa_verdict, PlanTaken, STALE_JOINT, STALE_PART, STALE_PLAN, STALE_REPAIR, add_plan, approve_bolted_plan, approve_joint_plan, approve_part_plan, approve_plan, approve_repair_plan, edit_plan, fetch_bolted_plan, fetch_joint_plan, fetch_part_plan, fetch_plan, fetch_repair_plan, fetch_version, owns_plan, plans_since, settle_plan_runs, update_plan, add_request, edit_request, fetch_any_plan, fetch_request, trace_calls, add_report, fetch_report, list_reports,
+                      batch_model_spent, checks_model_spent, kept_response, fetch_qa_checks, model_calls_since, qa_counts, qa_rows, qa_verdict, PlanTaken, STALE_JOINT, STALE_PART, STALE_PLAN, STALE_REPAIR, add_plan, approve_bolted_plan, approve_joint_plan, approve_part_plan, approve_plan, approve_repair_plan, edit_plan, fetch_bolted_plan, fetch_joint_plan, fetch_part_plan, fetch_plan, fetch_repair_plan, fetch_version, owns_plan, plans_since, settle_plan_runs, update_plan, add_request, edit_request, fetch_any_plan, fetch_request, trace_calls, add_report, fetch_report, list_reports,
                       fetch_project, fetch_run, fetch_upload, git_commit, insert_pairing_code, insert_upload, insert_upload_token, latest_done_job, list_projects, list_runs, list_upload_tokens, list_uploads,
                       live_upload_tokens, name_pairing_token, owns_project, project_jobs, record_model_calls, record_run, revoke_upload_token, stop_orphans, update_project, update_upload,
                       delete_conversation, fetch_conversation, list_conversations, owns_conversation, save_conversation, upsert_project, use_upload_token)
@@ -666,6 +666,8 @@ def _assistant(request: Request, actor: str) -> Assistant:
             return assistant
         print(f"model call capped for the actor {actor}: our own checks have spent the month's dollars", flush=True)
         return TemplateAssistant()
+    if is_batch_person(email):
+        return _batch_assistant(request, actor)
     if cap is None or engine is None:
         return assistant
     midnight = dt.datetime.now(dt.timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
@@ -678,6 +680,27 @@ def _assistant(request: Request, actor: str) -> Assistant:
         print(f"model call capped for the actor {actor}: {used} today, the cap is {cap}", flush=True)
         return LimitedAssistant(cap)
     return assistant
+
+
+def _batch_assistant(request: Request, actor: str) -> Assistant:
+    """Who answers a made-up person of a set of problems solved at once (ADR-0241): the model asked with our testing's own key while the
+    day's dollars for such sets last, else the template, as on a site with no model. Never the key the customers' questions use, and
+    never a call whose cost could not be counted."""
+    testing = getattr(request.app.state, "testing_assistant", None)
+    engine = getattr(request.app.state, "records", None)
+    limit = getattr(getattr(request.app.state, "settings", None), "batch_model_usd_per_day", Decimal(0))
+    if testing is None or getattr(testing, "limit_reached", False) or engine is None or limit <= 0:
+        return TemplateAssistant()
+    midnight = dt.datetime.now(dt.timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
+    try:
+        spent = batch_model_spent(engine, midnight, UNPRICED_CALL_USD)
+    except SQLAlchemyError as exc:
+        print(f"the day's spend of the sets solved at once could not be read: {str(exc).splitlines()[0]}", flush=True)
+        return TemplateAssistant()
+    if spent < limit:
+        return testing
+    print(f"model call capped for the actor {actor}: the sets solved at once have spent the day's dollars", flush=True)
+    return LimitedAssistant(0)
 
 
 def _owner(request: Request) -> str | None:

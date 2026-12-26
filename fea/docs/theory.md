@@ -2256,17 +2256,29 @@ A strip 20 mm wide pushed by 100 N reads $`N_x = -5000`$ N/m in the middle, its 
 
 A static answer gives the strength ratio its first ply fails at, and a part's plies followed to failure the largest factor they carry; call either $`L`$. The solution already holds the stiffness and the membrane forces of Section 19.10, so beside such an answer on our shell the lowest factor $`\lambda_1`$ on its loads that buckles the part is found and set against $`L`$ (ADR-0202 amendment 7). It is asked for up to $`10L`$, or to ten times the loads where $`L`$ is under one: $`\mathbf{K} + 10L\,\mathbf{K}_G`$ positive definite shows there is none, by one factorization. Where the same loads on a coarser mesh gave a factor $`\lambda_c`$, the search starts from $`\lambda_c/1.4`$, which is under the lowest where $`\mathbf{K} + (\lambda_c/1.4)\mathbf{K}_G`$ is positive definite, and one factorization serves both.
 
-Where $`\lambda_1 \le L`$ the part buckles first, and the answer says so before its strength: past $`\lambda_1`$ it bends out of its shape, which a linear answer does not follow. It may carry more once it has buckled, as a pulled sheet wrinkled beside a hole does. Where $`\lambda_1 > L`$ the mesh must be shown not to have raised it: an element holds a half wave only where several lie along it, so $`\lambda_1`$ falls as the mesh is refined. The same loads on two coarser meshes, those of Section 20.11's study where it solved them, give the share $`e`$ of $`\lambda_1`$ left in it by the rule that settles a part's own buckling (order 2), and the part's plies are said to fail first only where
+Where $`\lambda_1 \le L`$ the part buckles first, and the answer says so before its strength: past $`\lambda_1`$ it bends out of its shape, which a linear answer does not follow. It may carry more once it has buckled, as a pulled sheet wrinkled beside a hole does.
+
+A mesh is too stiff in a wave its elements are too long for, and gives that wave's factor high or not at all. A wall under a force $`N_n`$ per width along a direction $`n`$, below zero where it presses, buckles by itself in no wave shorter than the half length $`h`$ with
+
+```math
+-\lambda N_n = \frac{D_n (\pi/h)^2}{1 + D_n (\pi/h)^2 / H_n} ,
+```
+
+$`D_n`$ its bending stiffness along $`n`$ with the forces in its plane free ($`\mathbf{D} - \mathbf{B}\mathbf{A}^{-1}\mathbf{B}`$) and $`H_n`$ its transverse shear stiffness: bending into a shorter one costs more than the load gives, whatever holds its edges. With $`h`$ two of the element's lengths along $`n`$, this gives each element a factor, and the lowest of them over the elements and the directions, $`\lambda_r`$, is the factor up to which the mesh holds every wave the part can buckle in. The element takes a wave of $`m`$ elements to its half length $`(\tan x / x)^2`$ times too stiff, $`x = \pi / 2m`$ (its rotation is tied to the slope between its nodes): 11 % on four of them, 1.62 times on two, and without limit on one, where the mesh cannot show the wave at all. So where no factor is found the part is cleared only where $`\lambda_r \ge \max(1, L)`$, and a factor found is taken as the lowest only where $`\lambda_r \ge \lambda_1`$.
+
+The same loads on two coarser meshes, those of Section 20.11's study where it solved them, give the share $`e`$ of $`\lambda_1`$ left in it by the rule that settles a part's own buckling (order 2), and the part's plies are said to fail first where
 
 ```math
 \lambda_1\,(1 - e) > \max(1, L) ,
 ```
 
-and otherwise which comes first is said not to be known. Each load case is judged by its own $`L`$ and its own $`\lambda_1`$, and the one that buckles lowest is named. No stress, displacement, ratio or load of the answer changes. $`\lambda_1`$ is linear buckling's: a real part, not perfectly straight, can buckle lower. Walls solved in CalculiX or as solid layers keep Section 20.23's words. The factor the plies carry is computed by `carries`, the lowest buckling factor is computed by `lowest_factor`, and which of the two comes first is computed by `judge`.
+or where $`\lambda_1`$ is more than twice that with $`\lambda_r`$ above it. Where $`\lambda_r`$ or $`e`$ does not decide, or $`e`$ is over 0.05 in a factor that comes first, the loads are solved again with smaller elements, for this question alone and up to 12,000 of them. What is then still not shown is said: the factor is no more than $`\lambda_1`$, or which comes first is not known.
 
-<!-- code: carries, lowest_factor, judge -->
+With load cases $`L`$ is the lowest of the cases', since the part has failed at the first of them, and each case's $`\lambda_1`$ is set against it; the one that buckles lowest is named. No stress, displacement, ratio or load of the answer changes. $`\lambda_1`$ is linear buckling's: a real part, not perfectly straight, can buckle lower. Walls solved in CalculiX or as solid layers keep Section 20.23's words. The factor the plies carry is computed by `carries`, the lowest buckling factor is computed by `lowest_factor`, the factor a mesh holds every wave to is computed by `reach`, and which of the two comes first is computed by `judge`.
 
-A cross-ply panel of 500 by 100 mm and 0.5 mm, pulled along and pressed a tenth as much across, buckles where laminated plate theory puts it within 3 %, and a panel of 20 by 10 mm and 1 mm buckles a third above its first ply failure and is cleared on three meshes and not on one (`fea/tests/test_part_beside.py`).
+<!-- code: carries, lowest_factor, reach, judge -->
+
+A cross-ply panel of 500 by 100 mm and 0.5 mm, pulled along and pressed a tenth as much across, buckles where laminated plate theory puts it within 3 %, and a panel of 20 by 10 mm and 1 mm buckles a third above its first ply failure and is cleared on three meshes and not on one. A panel of 300 by 300 mm pulled and sheared, solved with elements longer than half its wave, gives the fine mesh's factor within 5 % (`fea/tests/test_part_beside.py`).
 
 ## 21. A part's mesh study (`part_mesh_study.py`)
 
