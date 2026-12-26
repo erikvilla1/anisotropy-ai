@@ -254,6 +254,37 @@ def test_a_strip_pulled_by_a_moved_support_answers_its_curve_its_stiffness_and_i
     assert "Pulled by S3" in standing["opening"] and "largest force" in standing["opening"]
 
 
+GLASS = {"id": "M1", "name": "a made-up glass ply", "E1_MPa": 40000.0, "E2_MPa": 10000.0, "G12_MPa": 4000.0, "nu12": 0.26,
+         "strengths_MPa": {"F1t": 1000.0, "F1c": 600.0, "F2t": 33.0, "F2c": 125.0, "F6": 60.0}}
+
+
+def test_a_ply_whose_matrix_fails_while_it_is_squeezed_across_its_fibres_fails_at_once_and_not_in_thousands_of_steps(strip):  # noqa: F811
+    """A cross-ply of a made-up glass ply (ADR-0205 amendment 7). Once the 90 degree plies have cracked, their fibres still hold
+    the 0 degree plies from narrowing: the 0 degree plies reach matrix tension by their transverse stress while their strain across
+    the fibres is a squeeze, with no shear, so the mode has no opening of its own to soften over. It fails at once: the strip then
+    carries its 0 degree fibres' strength, in a few solves, where it took a step an element at loads of nothing."""
+    path, mapped = strip
+    made = pulled_by_its_end(mapped, move_mm=8.0, materials=[GLASS], fracture_energies=[
+        {"material": "M1", "fibre_tension_kj_m2": 75.0, "fibre_compression_kj_m2": 50.0, "matrix_mode_one_kj_m2": 0.35, "matrix_mode_two_kj_m2": 0.9}])
+    for ply in made["regions"][0]["plies"]:
+        ply["material"] = "M1"
+    solved = part_solve.solve(path, mapped, made, element_size_mm=5.0)
+    found = solved.answer["progressive"]
+    pull = found["moved"][0]
+    stages = [(s["what"], s["when"]) for s in found["stages"]]
+    assert stages[:4] == [("matrix tension begins in the 90 degree plies", "before"), ("matrix tension begins in the 0 degree plies", "before"),
+                          ("the largest force", "at"), ("fibre tension begins in the 0 degree plies", "at")]
+    zeros = sum(1 for a in CROSS_PLY if a == 0) * PLY_MM
+    assert pull["largest_force_n"] == pytest.approx(1000.0 * zeros * WIDTH, rel=2e-3)  # the 0 degree fibres' strength, nothing else left
+    assert pull["at_move_mm"] == pytest.approx(1000.0 / 40000.0 * LENGTH, rel=2e-3)
+    assert found["solves"] < 40 and found["stopped"] == "gave way"
+    curve = pull["curve"]
+    top = max(range(len(curve)), key=lambda i: curve[i]["force_n"])
+    rising = [point["move_mm"] for point in curve[:top + 1]]
+    assert rising == sorted(rising)  # no step back toward nothing on the way up
+    assert all(point["force_n"] >= pull["first_failure"]["force_n"] * (1 - 1e-9) for point in curve[1:top + 1])
+
+
 def gripped_along_the_pull(mapped: dict, move_mm: float = 4.0, **more) -> dict:
     """The strip as a coupon in a test machine is often stated: each end held along the pull alone, so neither stops it narrowing,
     the end at x = LENGTH moved by `move_mm`. Nothing stops it sliding across the pull, lifting, or turning about the pull or
