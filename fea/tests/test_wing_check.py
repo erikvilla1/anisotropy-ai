@@ -187,3 +187,10 @@ def test_the_browser_tests_check_has_the_shape_the_tool_writes(solved):
         fixture = json.loads((folder / "wing" / f"{name}.json").read_text(encoding="utf-8"))
         assert shape(fixture) == shape(check_report(solved, "SI", "m/s"))
         assert fixture["wing"] == "Example straight wing" and fixture["model"]["element_size"] == 40.0 and len(fixture["cases"]) == 34
+
+
+def test_a_buckle_too_short_for_the_elements_is_said_once_a_part(solved):
+    assert not any("shorter than two" in line for line in check_report(solved, "SI", "m/s")["not_checked"])
+    short = dataclasses.replace(solved, buckling=[dataclasses.replace(b, short=True) for b in solved.buckling])
+    said = [line for line in check_report(short, "SI", "m/s")["not_checked"] if "shorter than two" in line]
+    assert len(said) == len({b.part for b in solved.buckling}) and said[0].startswith("The buckle of the upper skin is shorter than two of the model's elements")

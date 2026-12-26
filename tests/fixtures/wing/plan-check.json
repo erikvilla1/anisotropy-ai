@@ -984,6 +984,7 @@
   "Whether the thin faces of the skins wrinkle on their core, dimple into its cells, crush it or come off it is not checked."
  ],
  "core_shear_worked": true,
+ "panels_by_stretch": true,
  "not_run": 0,
  "modes": [
   {
@@ -1069,9 +1070,9 @@
    "label": "Positive high angle of attack",
    "altitude": 0.0,
    "part": "Front spar",
-   "station": 0.25,
-   "factor": 3.884043796883303,
-   "margin_ultimate": 1.5893625312555355,
+   "station": 0.07500000000000001,
+   "factor": 3.374425473353113,
+   "margin_ultimate": 1.2496169822354086,
    "hand_skin": 1.9778502646569511,
    "hand_web": 1.1197641542334584
   },
@@ -1080,9 +1081,9 @@
    "label": "Positive low angle of attack",
    "altitude": 0.0,
    "part": "Front spar",
-   "station": 0.25,
-   "factor": 4.003657782828565,
-   "margin_ultimate": 1.6691051885523769,
+   "station": 0.07500000000000001,
+   "factor": 3.484284983532926,
+   "margin_ultimate": 1.3228566556886174,
    "hand_skin": 1.9778502646569511,
    "hand_web": 1.1796411106637748
   },
@@ -1091,9 +1092,9 @@
    "label": "Negative high angle of attack",
    "altitude": 0.0,
    "part": "Front spar",
-   "station": 0.25,
-   "factor": 13.278469562757733,
-   "margin_ultimate": 7.852313041838489,
+   "station": 0.025,
+   "factor": 11.129875335853619,
+   "margin_ultimate": 6.4199168905690795,
    "hand_skin": 6.945989791987446,
    "hand_web": 4.104392740010392
   },
@@ -1102,9 +1103,9 @@
    "label": "Negative low angle of attack",
    "altitude": 0.0,
    "part": "Front spar",
-   "station": 0.25,
-   "factor": 12.136241588340722,
-   "margin_ultimate": 7.090827725560482,
+   "station": 0.025,
+   "factor": 10.151958774005507,
+   "margin_ultimate": 5.767972516003671,
    "hand_skin": 6.945989791987446,
    "hand_web": 3.6675121757583105
   }
