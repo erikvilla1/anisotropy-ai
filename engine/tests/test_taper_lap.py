@@ -119,4 +119,4 @@ def test_a_scarf_cut_into_a_stretch_for_each_of_fifty_plies_is_the_same_scarf():
              for k in range(count)]
     many, one = TaperLap(parts, GLUE), TaperLap(scarf(LENGTH, outer, inner, 5e-4), GLUE)
     assert many.elastic_limit() == pytest.approx(one.elastic_limit(), rel=1e-3)
-    assert many.failure().load_n_per_m == pytest.approx(one.failure().load_n_per_m, rel=1e-4)
+    assert many.failure().load_n_per_m == pytest.approx(one.failure().load_n_per_m, rel=5e-4)  # one stretch divided as it is lies 2e-4 off a finer one
