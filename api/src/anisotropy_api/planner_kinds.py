@@ -30,7 +30,7 @@ from pydantic import ValidationError
 
 from anisotropy_engine.repair import MissingRepairValues, RepairChange, RepairSweep, bond_needs, ply_needs, preview_change as preview_repair_change, repair_from_dict, repair_missing, \
     repair_unstated, solve_needs, sweep_repair
-from anisotropy_engine.repair.repair_file import A_PULL
+from anisotropy_engine.repair.repair_file import A_BALANCED, A_PULL
 from anisotropy_engine.library import library_adhesive, library_material, list_datasets
 from anisotropy_engine.repair.changes import CHOICES, QUANTITIES, STATED_PATHS, Stated
 from anisotropy_engine.units import UNIT_SYSTEMS
@@ -1098,6 +1098,8 @@ NEED_NAMED = {"adhesive.poisson": re.compile(r"poisson|\bν\b|\bnu\b"), "applied
 
 PULL_OR_PUSH = "Should it be followed under a pull of that size, or its stresses and its first limit be worked under the push?"
 
+ANOTHER_LAYUP = "Should its layup be changed, or its stresses and its first limit be worked as it is?"
+
 
 def needs_question(tool: str, repair: dict[str, Any], sentence: str) -> str | None:
     """The one question asked back when the run a plan ends with needs values the sentence does not name (a new adhesive's Poisson's
@@ -1106,6 +1108,8 @@ def needs_question(tool: str, repair: dict[str, Any], sentence: str) -> str | No
     needs = needs_of(tool, repair)
     if A_PULL in needs:  # a pushed repair is not followed to its end (ADR-0141 amendment 11): what can be worked is asked, not a value
         return f"{tool_needs(tool, repair)} {PULL_OR_PUSH}"
+    if A_BALANCED in needs:  # nor one whose laminate shears as it is pulled (amendment 12)
+        return f"{tool_needs(tool, repair)} {ANOTHER_LAYUP}"
     text = _plain(sentence).lower()
     for need in needs:
         named = NEED_NAMED.get(need["path"]) or NEED_NAMED.get(need["path"].rpartition(".")[2])
