@@ -38,5 +38,5 @@ def test_a_stored_check_loses_its_core_margins_and_a_new_one_is_left_as_it_is():
     assert read["cases"] == [{"rib": 2.0, "core": None}, {"rib": 1.0, "core": None}]
     governed = core_withheld({**old, "lowest": {**where, "check": "core shear"}})
     assert governed["lowest"]["margin_ultimate"] is None and governed["lowest_root"] == where
-    plain = core_withheld({"lowest": where, "lowest_root": where, "cases": [{"rib": 2.0, "core": None}]})
-    assert plain["not_checked"] == [] and core_withheld(read) is read
+    plain = {"lowest": where, "lowest_root": where, "cases": [{"rib": 2.0, "core": None}]}
+    assert core_withheld(plain) is plain and core_withheld(read) is read

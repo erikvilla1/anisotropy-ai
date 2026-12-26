@@ -417,10 +417,10 @@ def core_withheld(check: dict) -> dict:
     """A finite element check's report with no core strength in it. One made before ADR-0117 amendment 3 kept a core margin that read far
     too high, so a stored one is read through this: each case's core margin is taken out and the sentence of `not_checked` put in. A
     lowest margin that was the core's own is not known either, since the report does not keep the next one: its margin is None."""
-    if "not_checked" in check:
-        return check
     cored = any(row.get("core") is not None for row in check.get("cases") or [])
-    out = {**check, "cases": [{**row, "core": None} for row in check.get("cases") or []], "not_checked": [CORE_WITHHELD] if cored else []}
+    if "not_checked" in check or not cored:
+        return check
+    out = {**check, "cases": [{**row, "core": None} for row in check.get("cases") or []], "not_checked": [CORE_WITHHELD]}
     for key in ("lowest", "lowest_root"):
         if (check.get(key) or {}).get("check") == CORE_SHEAR:
             out[key] = {**check[key], "margin_ultimate": None}
