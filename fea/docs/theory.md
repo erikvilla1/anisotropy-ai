@@ -2208,23 +2208,23 @@ A published panel (DOT/FAA/TC-24/38, Section 2.2.2: 40 by 24 in, 19 plies, a 3.5
 
 Not in it: damage at an edge, a support or a load, on a curved wall or in two places; plies that part round the damage; the load the bond lets go at; fatigue, moisture and temperature.
 
-### 20.23 A wall the loads push (`part_pressed.py`)
+### 20.23 A wall in compression, its buckling not checked (`part_pressed.py`)
 
-<!-- also: buckling not checked, pushed wall, compression of a part, does a pushed part buckle, membrane force of a wall, warning on a pushed part -->
+<!-- also: buckling not checked, wall in compression, compression of a part, does a pushed part buckle, membrane force of a wall, warning on a pushed part -->
 
-A static answer and a part's plies followed to failure judge plies alone, and a thin wall that is pushed may bend away long before a ply reaches its strength. Each says so where its loads push a wall (ADR-0202 amendment 5). A wall's force in its own plane is its plies' stresses added through the thickness, in its region's axes,
+A static answer and a part's plies followed to failure judge plies alone, and a thin wall in compression may bend away long before a ply reaches its strength. Each says so where its loads compress a wall (ADR-0202 amendment 5). A wall's force in its own plane is its plies' stresses added through the thickness, in its region's axes,
 
 ```math
 \mathbf{N} = \sum_k \mathbf{T}^{-1}(\theta_k)\,\bar{\boldsymbol\sigma}_k\,t_k ,
 ```
 
-and the hardest push it takes in any direction is the smaller principal value,
+and the most compression it takes in any direction is the smaller principal value,
 
 ```math
 N_{min} = \frac{N_x + N_y}{2} - \sqrt{\left(\frac{N_x - N_y}{2}\right)^2 + N_{xy}^2} .
 ```
 
-It is below zero under shear too, which pushes along one diagonal. It is read against the wall's mean force, the root of the mean square of its larger principal value over its area. A wall counts as pushed where $`-N_{min}`$ is more than three tenths of that over more than a twentieth of its area, or more than a tenth of it over more than a third. A pulled wall has pushes beside a hole and near a grip, which these limits leave out: a strip 36 mm wide pulled past a hole of 24 mm has a push past three tenths over 4 % of its area. A wall whose mean force makes less than a thousandth of its largest ply stress only bends, and is not counted. The limits decide whether a sentence is said; they enter no stress, ratio or load. An input file followed to failure is read by the same limits on the forces its moves make before any ply fails. The factor itself is Section 20.15's, asked for as its own analysis. The force per width at each place is computed by `membrane_forces`, the walls that count as pushed are computed by `pressed_walls`, and which sentence follows is computed by `not_checked`.
+It is below zero under shear too, which compresses along one diagonal. It is read against the wall's mean force, the root of the mean square of its larger principal value over its area. A wall counts as compressed where $`-N_{min}`$ is more than three tenths of that over more than a twentieth of its area, or more than a tenth of it over more than a third. A pulled wall has compression beside a hole and near a grip, which these limits leave out: a strip 36 mm wide pulled past a hole of 24 mm has compression past three tenths over 4 % of its area. A wall whose mean force makes less than a thousandth of its largest ply stress only bends, and is not counted. The limits decide whether a sentence is said; they enter no stress, ratio or load. An input file followed to failure is read by the same limits on the forces its moves make before any ply fails. The factor itself is Section 20.15's, asked for as its own analysis. The force per width at each place is computed by `membrane_forces`, the walls that count as compressed are computed by `pressed_walls`, and which sentence follows is computed by `not_checked`.
 
 <!-- code: membrane_forces, pressed_walls, not_checked -->
 
