@@ -562,7 +562,7 @@ The integrals are products of one-dimensional sine and cosine integrals, which a
 
 ### A soft core
 
-The plate above is taken as stiff in transverse shear. A sandwich on a light foam is not: its faces slide over each other, and it buckles at a small part of the thin plate's load. Both solutions take the transverse shear stiffness $`S`$ (Section 12), the same in every direction. In first-order shear theory the normals turn by $`\boldsymbol\psi = (\psi_x, \psi_y)`$, the bending energy is that of $`\boldsymbol\psi`$ and the shear energy $`\tfrac12 S |\nabla w - \boldsymbol\psi|^2`$ per unit area. For one mode, with $`\mathbf{v} = (\alpha, \beta)`$ and
+The plate above is taken as stiff in transverse shear. A sandwich on a light foam is not: its faces slide over each other, and it buckles at a small part of the thin plate's load. Both solutions take the transverse shear stiffness $`S`$ (Section 12), the same in every direction. Allowed to shear, the normals turn by $`\boldsymbol\psi = (\psi_x, \psi_y)`$, the bending energy is that of $`\boldsymbol\psi`$ and the shear energy $`\tfrac12 S |\nabla w - \boldsymbol\psi|^2`$ per unit area. For one mode, with $`\mathbf{v} = (\alpha, \beta)`$ and
 
 ```math
 \mathbf{K}_b = \begin{bmatrix} D_{11}\alpha^2 + D_{66}\beta^2 & (D_{12} + D_{66})\,\alpha\beta \\ (D_{12} + D_{66})\,\alpha\beta & D_{66}\alpha^2 + D_{22}\beta^2 \end{bmatrix},
@@ -580,7 +580,7 @@ As $`S \to \infty`$ the numerator is the thin plate's $`\mathbf{v}^T\mathbf{K}_b
 \mathbf{K} = \mathbf{V}^T \mathbf{K}_b\left(\mathbf{I} + \frac{4}{S a b}\mathbf{K}_b\right)^{-1}\mathbf{V} .
 ```
 
-In very short waves the bending no longer matters and the core alone resists: the panel crimps at $`S`$ over the largest compression in any direction of its plane, whatever its size and edges, computed by `crimping_factor`:
+In very short waves the bending no longer matters and only the core resists: the panel crimps at $`S`$ over the largest compression in any direction of its plane, whatever its size and edges, computed by `crimping_factor`:
 
 ```math
 \lambda_{crimp} = \frac{S}{-\min\,\mathrm{eig}\begin{bmatrix} N_x & N_{xy} \\ N_{xy} & N_y \end{bmatrix}} .
@@ -1601,5 +1601,5 @@ Checks: `engine/tests/test_bolted.py`, `engine/tests/test_bolted_design.py`. Ele
 - For a patch repair: the load that flows around a repair or past the hole beside an external patch, a scarf, flush patch plies of another thickness (Section 17); its slice is solved in `fea/` (ADR-0132), elastic and held flat, and what that leaves out is listed in `fea/docs/theory.md`
 - Hashin failure criteria
 - Ply drops in the stiffness: a change of layup is a step in the section, with no taper over the run-out; a drop's own stresses
-- Buckling with clamped or free edges, of unsymmetric laminates, or after the critical load (postbuckling); transverse shear deformation in thick plates of plies alone; the faces of a sandwich wrinkling on their core
+- Buckling with clamped or free edges, of unsymmetric laminates, or after the critical load (postbuckling); transverse shear deformation in thick plates of plies without a core; the faces of a sandwich wrinkling on their core
 - For a wing, in the beam: taper, sweep and twist; shear lag; ribs as load paths; the skin outside the two spars, beyond the caps; the walls' own bending stiffness and the core's in-plane stiffness; a skin's curve in its buckling; web buckling with the web's bending stress, and skin buckling under shear with compression; the deflection the core's transverse shear adds, the core's own strength (the finite element check's) and its faces' wrinkling; relief from the wing's own weight; flaps; flutter beyond two modes on one strip, and divergence and reversal of a swept or tapered wing
