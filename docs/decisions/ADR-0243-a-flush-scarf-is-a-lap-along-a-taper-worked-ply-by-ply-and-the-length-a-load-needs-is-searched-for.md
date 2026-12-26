@@ -25,13 +25,15 @@ Option 3 with (b).
 
 - **What is stated.** The laminate and the patch each by one modulus or by plies; the patch left out is the plies removed, put back. The slope as N to 1, an angle, a length or a length for each ply; through the whole thickness, or part of it over a flat bottom.
 - **The answer** is the least of three loads: the adhesive's failure, or its elastic limit where no plastic strain is stated, and the laminate's and the patch's strength or first ply. The load that breaks fibres stands beside it. It is said to hold only where both sides' strengths were checked.
-- **The length** a load needs is searched from the shortest up, because it does not rise evenly with the load when the adherends or their expansions differ.
+- **The length** a load needs is searched from the shortest up, because it does not rise evenly with the load when the adherends or their expansions differ. For the same reason a longer scarf can carry less than the one found, and the answer says so.
 - **Temperature** is one free strain a side. The laminate's is that of the plies removed, so a patch of the same plies has no mismatch at any depth.
-- **What is left out** is listed in every answer: the pull across the bond (its average is given), bending of a part-depth repair, cover plies, moisture, fatigue, plies that part, and load that goes round a patch.
+- **What is left out** is listed in every answer: the pull across the bond (its average is given), bending of a part-depth repair, cover plies, moisture, fatigue, plies that part, and load that goes round a patch. With no shear strength for the adhesive no load is worked, and the answer names the sides' strengths it did not use.
+- **An answer is a balanced lap.** The forces left over, summed along the lap, are at most a millionth of what the bond carries, so no load is above the adhesive's strength times the length; a lap that cannot be brought there is refused.
 
 ## Why (evidence)
 
 - NASA CR-112238 (1973), Example 4: the length printed is 3.780 in, and the search returns 3.781 in. Example 6: 56,700 psi printed, within 1 % (`engine/tests/test_scarf.py`, `engine/tests/test_taper_lap.py`).
+- For Example 4 in tension this gives 35,768 lb/in where NASA prints 29,691. It is the bond's load alone, with neither adherend's strength looked at. NASA's figure turns the sign of the thermal term and is a safe one, not a failure load.
 - Two like adherends give the closed form exactly; adherends exchanged give the same loads; a very long scarf takes what the laminate takes.
 - Tested repairs: no evidence yet. They carry cover plies and moisture, which this leaves out.
 

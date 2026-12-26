@@ -170,3 +170,36 @@ def test_a_scarf_that_contradicts_itself_is_refused(change, words):
     table.update(change)
     with pytest.raises(ValueError, match=words):
         Scarf(table)
+
+
+# Aluminium under a stiffer patch, cooled and pushed: the load found is carried at 21 to 1 and not at 26 to 1.
+def test_an_answer_says_that_a_longer_scarf_can_carry_less():
+    table = {"units": "mm-MPa", "laminate": {"modulus": 70e3, "thickness": 3, "thermal_expansion": 23e-6, "tension_strength": 450, "compression_strength": 450},
+             "patch": {"modulus": 200e3, "thickness": 3, "thermal_expansion": 5e-6, "tension_strength": 600, "compression_strength": 500},
+             "adhesive": dict(shear_modulus=800, thickness=0.15, shear_strength=20, plastic_strain=0.05), "temperature": {"change": -120}, "applied": {"load": -250}}
+    found = scarf_report(Scarf(table))
+    longer = scarf_report(Scarf({**table, "scarf": {"slope": 26}}))
+    assert found["strength"]["holds"] and not longer["strength"]["holds"] and found["shape"]["slope"] < 26
+    says = [one for one in found["assumptions"] if "not always a stronger one" in one]
+    assert len(says) == 1 and "from 25 to 1 on" in says[0]
+    assert not any("stronger one" in one for one in scarf_report(Scarf(_plate()))["assumptions"])
+
+
+def test_strengths_that_go_unused_are_named():
+    glue = {key: GLUE[key] for key in ("shear_modulus", "thickness")}
+    found = scarf_report(Scarf(_plate(adhesive=glue, applied={"load": 100})))
+    assert found["strength"] is None
+    assert {"the load the repair carries: the adhesive's shear strength is not stated", "the laminate's strength, though it is stated: that load is needed for it",
+            "the patch's strength, though it is stated: that load is needed for it"} <= set(found["not_checked"])
+
+
+@pytest.mark.parametrize(("change", "words"), [
+    ({"adhesive": {**GLUE, "plastic_strain": 30}}, "ratio from 0 to 5"),
+    ({"adhesive": {**GLUE, "plastic_strain": -0.1}}, "ratio from 0 to 5"),
+    ({"laminate": {**PLATE, "thermal_expansion": 23}}, "strain per degree"),
+    ({"laminate": {"layup": "[0/90]s", **PLY, "alpha1": 0, "alpha2": 28}}, "strain per degree"),
+    ({"laminate": {"layup": "[0/90]s", **PLY, "alpha1": 0, "alpha2": 28e-6, "thermal_expansion": 2e-6}}, "not both"),
+])
+def test_a_value_out_of_its_scale_or_said_two_ways_is_refused(change, words):
+    with pytest.raises(ValueError, match=words):
+        Scarf(_plate(**change))
