@@ -28,6 +28,8 @@ from anisotropy_fea.repair_plies import (
     OUTPUT_KEY,
     SHORTEN,
     STAGES,
+    WHOLE_SETS,
+    WITHIN,
     BondRunError,
     build_plies_model,
     estimate_words,
@@ -37,13 +39,17 @@ from anisotropy_fea.repair_plies import (
     failure_order,
     headline,
     longest_element,
+    lower_of,
     main,
+    patch_off,
     patch_off_words,
     unsettled,
     unsettled_words,
     plies_report,
+    run_lower,
     run_plies,
     what_failed,
+    whole_words,
 )
 
 EXTERNAL = Path(__file__).parents[2] / "engine" / "examples" / "example-external-patch-repair.toml"
@@ -559,6 +565,92 @@ def test_the_report_of_plies_that_may_part_gives_their_length_and_their_state_in
     assert not any(key.startswith("delamination") for level in plain["levels"] for key in level)
     assert "delamination_softens" in EVENTS and "delamination_parts" in EVENTS
     json.dumps(report)
+
+
+def test_where_the_patchs_plies_may_part_the_lower_of_the_two_loads_is_given(answer, parting) -> None:
+    """ADR-0200 amendment 2: the repair is carried with its patch's plies whole too, and the lower load is given. Here the plies part
+    early and lower it."""
+    lower = run_lower(repair_from_dict({**COVERED, "delamination": WEAKLY})[0])
+    report = plies_report(lower, "mm-MPa")
+    assert lower.whole.built.built.interfaces == () and lower.load < lower.whole.load and lower.why != WHOLE_SETS
+    assert lower.load == pytest.approx(parting.load, rel=2 * WITHIN)  # its loads lie between other bounds, each found within WITHIN
+    assert report["load"]["whole"]["held"] == pytest.approx(lower.whole.load / 1e3) and report["load"]["whole"]["sets"] is False
+    assert "the lower load, with them free to part, is given" in headline(report) and lower.held.plies_softening_m > 0
+    plain = plies_report(answer, "mm-MPa")
+    assert "whole" not in plain["load"] and whole_words(plain) == ""
+
+
+def test_no_more_is_given_than_the_repair_holds_with_its_patchs_plies_whole(answer, parting) -> None:
+    """ADR-0200 amendment 2: where the slice whose plies may part holds the load of the one whose plies are whole, that load is the
+    answer, with that run's load not held; where that run's time came first, both are at least."""
+    held, not_held = 0.7 * parting.load, 0.703 * parting.load
+    whole = dataclasses.replace(answer, held=dataclasses.replace(answer.held, load=held), not_held=not_held, why="parted", ended="closed")
+    repair = parting.built.repair
+    capped = run_plies(repair, whole=whole)
+    assert (capped.load, capped.not_held, capped.why, capped.ended) == (held, not_held, WHOLE_SETS, "closed")
+    assert max(state.load for state in capped.levels) == held and capped.held.plies_softening_m > 0
+    given = lower_of(whole, capped)
+    report = plies_report(given, "mm-MPa")
+    assert given.free is capped and (given.load, given.not_held, given.why) == (held, not_held, "parted")
+    assert report["load"]["whole"]["sets"] is True and "this is the load with them whole" in headline(report)
+    # the state, the order and the caveats are those of the slice the load is of, whose plies cannot part
+    alone = plies_report(whole, "mm-MPa")
+    assert all(report[key] == alone[key] for key in ("failed", "at_held", "order", "unsettled", "levels")) and "interface_length" not in report["model"]
+    # the other slice softens first, where its patch's plies part: said beside it
+    assert report["onset"]["load"] == alone["onset"]["load"] and report["onset"]["beside"]["plies"] == "free"
+    assert report["onset"]["beside"]["load"] == pytest.approx(capped.onset / 1e3) and "with the patch's plies free to part it is at" in headline(report)
+    timed = dataclasses.replace(whole, not_held=None, why="held", ended="time")
+    cut = lower_of(timed, run_plies(repair, whole=timed))
+    assert (cut.load, cut.not_held, cut.ended) == (held, None, "time") and "at least" in headline(plies_report(cut, "mm-MPa"))
+
+
+def _parts_at(run, load, after):
+    """A run whose bond is first seen parted at `load`, `after` the load held before it, with nothing else of it changed."""
+    none, some = np.zeros_like(run.held.bond), np.zeros_like(run.held.bond)
+    some[int(np.flatnonzero(run.built.built.bond)[0])] = 1.0
+    states = [dataclasses.replace(run.held, load=one, bond=bond, parted_m=parted) for one, bond, parted in ((after, none, 0.0), (load, some, 1e-4), (900e3, some, 1e-4))]
+    return dataclasses.replace(run, onset=1e3, held=states[-1], levels=tuple(states), not_held=905e3, why="parted", ended="closed")
+
+
+@pytest.mark.parametrize("early", ["whole", "free"])
+def test_the_patch_comes_off_at_the_lower_of_the_two_runs_loads_whichever_run_sets_the_load(answer, parting, early) -> None:
+    """ADR-0200 amendment 2: neither run's bond is always the first to part, so the load at which the patch starts to come off is the
+    lower of the two, between bounds that hold it. Read from one run alone it was up to 35 % above the other's."""
+    low, high = (184e3, 211e3), (234e3, 269e3)
+    whole, free = (_parts_at(run, *reversed(low if name == early else high)) for run, name in ((answer, "whole"), (parting, "free")))
+    for given in (lower_of(whole, free), lower_of(whole, dataclasses.replace(free, held=dataclasses.replace(free.held, load=890e3)))):
+        sets = "whole" if given.free is not None else "free"
+        given = dataclasses.replace(given, whole=whole) if sets == "free" else given
+        off = patch_off(given)
+        assert off == {"load": 211e3, "after": 184e3, "plies": early, "sets": sets == early}
+        words = headline(plies_report(given, "mm-MPa"))
+        assert "The patch starts to come off between 184 and 211 N/mm, where the bond first parts with the patch's plies " + {"whole": "whole", "free": "free to part"}[early] in words
+        assert ("in the run that sets it" in words) is (sets != early)
+    # the load given between the two the other run's bond was found between: that bond may have parted by it, so it is said
+    given = dataclasses.replace(lower_of(whole, dataclasses.replace(free, held=dataclasses.replace(free.held, load=200e3), levels=free.levels[:1])), whole=whole)
+    first = {"whole": (211e3, 184e3), "free": (269e3, 234e3)}[early]
+    off = patch_off(given)
+    assert off is None if first[1] > 200e3 else off == {"load": first[0], "after": first[1], "plies": "whole", "sets": False}
+    # a bond that parts only above the load given is no part of that load's story, and a repair carried once has one order
+    assert patch_off(dataclasses.replace(lower_of(whole, free), held=dataclasses.replace(whole.held, load=100e3))) is None and patch_off(whole) is None
+
+
+def test_a_second_run_stopped_short_is_not_said_to_have_found_the_lower_load(answer, parting) -> None:
+    """ADR-0200 amendment 2: where the time comes before the slice free to part was found not to hold a load, which of the two loads is
+    the lower is not known, and the words say so."""
+    free = dataclasses.replace(parting, whole=answer, not_held=None, why="held", ended="time", held=dataclasses.replace(parting.held, load=0.5 * answer.load))
+    words = headline(plies_report(lower_of(answer, free), "mm-MPa"))
+    assert "at least" in words and "the lower of the two may be higher than the load given" in words and "the lower load, with" not in words
+
+
+def test_a_study_does_not_join_runs_from_before_the_lower_load_to_one_after(answer, parting) -> None:
+    """ADR-0200 amendment 2: a kept run whose plies were free to part alone gives another load than the lower of two, and the two on
+    two meshes would read as a load that moves with the mesh."""
+    before = plies_report(parting, "mm-MPa")
+    after = plies_report(dataclasses.replace(parting, whole=answer), "mm-MPa")
+    after["model"]["element_size"] *= 0.8
+    with pytest.raises(RepairError, match="carry the repair again"):
+        with_earlier(after, [before])
 
 
 def test_a_load_is_held_for_a_turn_a_pair_at_the_least_since_a_crack_spreads_from_pair_to_pair(monkeypatch) -> None:

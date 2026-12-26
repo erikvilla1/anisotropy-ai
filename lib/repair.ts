@@ -583,7 +583,12 @@ export type PliesReport = {
     interface_length?: number };
   /** `known` false (ADR-0141 amendment 6): a break, whose load it begins at is not known from the model (`BREAK_BEGINS_UNKNOWN`). */
   onset: { load: number; what: string; crack?: "bond" | "fibre" | "matrix" | "weft" | "shear" | "shear_yield" | "shear_softening" | "delamination"; place?: PliesPlace | null;
-    known?: boolean };
+    known?: boolean;
+    /** Where the repair was carried twice (`load.whole`), the first softening of its other run, where that comes at a lower load. */
+    beside?: { load: number; what: string; plies: "whole" | "free" } };
+  /** Where the repair was carried twice, the lower of the loads at which the two runs' bonds first part (ADR-0200 amendment 2): of the
+   * run with the patch's `plies` whole or free, which `sets` the load held or does not. Null where neither parts by the load given. */
+  patch_off?: { load: number; after: number | null; plies: "whole" | "free"; sets: boolean } | null;
   load: { held: number; not_held: number | null; spread: number | null; why: string; end_movement: number;
     /** With a gauge (ADR-0196): the strain it reads at the largest load held, and that load over the laminate's thickness. */
     gauge_strain?: number; nominal_stress?: number;
@@ -591,7 +596,10 @@ export type PliesReport = {
     chord?: { from: number; to: number; modulus: number; modulus_unit: string };
     /** A round repair's whole panel comes apart across its width at no more than `load`, along a line at `line` degrees to the load
      * through the hole (ADR-0141 amendment 13); it sets the load where `why` is "panel". Absent for a strip and for an older run. */
-    panel?: { load: number; line: number; width: number } };
+    panel?: { load: number; line: number; width: number };
+    /** Where the patch's plies may part (ADR-0200 amendment 2): the same repair with them whole. The lower of the two loads is given;
+     * `sets` where that is the whole patch's. Absent for a repair whose plies may not part and for an older run. */
+    whole?: { held: number; not_held: number | null; ended: string; why: string; sets: boolean; seconds: number } };
   ended: string;
   at_held: { bond: { softening: number; parted: number; length: number }; elements: number;
     plies: { crack: PliesCrack; elements: number; through: number; worst: PliesPlace }[];
@@ -924,13 +932,15 @@ export function orderWords(report: PliesReport): string[] {
  * panel carries at its cut with the patch off, not the repair's. The fea report's `patch_off_words`, in the page's numbers. */
 export function patchOffWords(report: PliesReport): string {
   const force = unitText(report.units.force), length = unitText(report.units.length);
-  const parts = report.order?.find((event) => event.what === "bond_parts");
+  const twice = report.patch_off, parts = twice === undefined ? report.order?.find((event) => event.what === "bond_parts") : twice;
   const last = report.levels.at(-1);
   if (!parts || !last || report.model.bond_length === undefined) return "";
   const when = parts.after === null ? `at ${shown(parts.load)} ${force}` : `between ${shown(parts.after)} and ${shown(parts.load)} ${force}`;
+  const first = `where the bond first parts${twice ? ` with the patch's plies ${PLIES_RUN_WORDS[twice.plies]}` : ""}`;
+  const held = `the largest load held${twice && !twice.sets ? " in the run that sets it" : ""}`;
   if (last.bond_parted >= report.model.bond_length * (1 - 1e-9))
-    return `The patch starts to come off ${when}, where the bond first parts; at the largest load held all of its bond has parted, so that load is what the panel carries at its cut with the patch off, not the repair's.`;
-  return `The patch starts to come off ${when}, where the bond first parts; at the largest load held ${shown(last.bond_parted, 3)} ${length} of its ${shown(report.model.bond_length, 3)} ${length} of bond has parted.`;
+    return `The patch starts to come off ${when}, ${first}; at ${held} all of its bond has parted, so that load is what the panel carries at its cut with the patch off, not the repair's.`;
+  return `The patch starts to come off ${when}, ${first}; at ${held} ${twice && !last.bond_parted ? "none" : `${shown(last.bond_parted, 3)} ${length}`} of its ${shown(report.model.bond_length, 3)} ${length} of bond has parted.`;
 }
 
 /** Whether a crack in the bond ran through elements too long for its own strength (ADR-0141 amendment 10): one mesh does not settle the load. */
@@ -998,6 +1008,26 @@ function flippedWords(count: number | undefined): string {
   return ` ${holds} with a crack at the point of closing passing between open and closed, the damage growing in neither and the two alike within 1 %.`;
 }
 
+/** Which of a repair's two runs a load is of (ADR-0200 amendment 2). */
+const PLIES_RUN_WORDS = { whole: "whole", free: "free to part" } as const;
+
+/** Whether a run was made before a repair whose patch's plies may part was given the lower of two loads (ADR-0200 amendment 2): its load
+ * is the one with them free to part, which can be the higher. */
+function beforeLower(report: PliesReport): boolean {
+  return report.model.interface_length !== undefined && !report.load.whole;
+}
+
+/** Which of the two loads is given where the patch's plies may part (ADR-0200 amendment 2); empty for any other run. */
+export function wholeWords(report: PliesReport): string {
+  const whole = report.load.whole, force = unitText(report.units.force);
+  if (!whole) return beforeLower(report) ? "This run was made with the patch's plies free to part alone, which can read higher than the same repair with them whole. Carry it again to be given the lower of the two loads." : "";
+  if (whole.sets) return "This is the load with the patch's plies whole. Free to part they hold it too, and any more they would hold rests on the strengths stated between the plies, so it is not given.";
+  const least = whole.not_held === null || whole.why === "solves" ? "at least " : "";
+  const carries = `With the patch's plies whole it carries ${least}${shown(whole.held)} ${force}`;
+  if (report.load.not_held === null || report.load.why === "solves") return `${carries}. With them free to part the run stopped at the load given, before it found whether they hold that load too, so the lower of the two may be higher than the load given.`;
+  return `${carries}; the lower load, with them free to part, is given.`;
+}
+
 /** A ply run in the page's words (ADR-0141): the load the slice carries in this model as the short form, with the load it does not
  * carry beside it; what first softens; what had failed at the largest load held, from the run's own counts; what gives; and how far
  * the load moves on a finer mesh when a second run was made (`finer`, for the same repair), and with a third (`settled`, two steps
@@ -1032,7 +1062,9 @@ export function pliesWords(report: PliesReport, finer: PliesReport | null = null
   const corner = onset.crack === "delamination"
     ? " That is where the shorter ply ends, a corner whose stress grows as the mesh is refined, so this load moves with the mesh: it is not a settled value."
     : what === "the bond" ? BOND_ONSET_UNSETTLED : "";
-  const softens = onset.known === false ? `The first softening is ${what}; ${BREAK_BEGINS_UNKNOWN}.` : `The first softening is at ${shown(onset.load)} ${force}: ${what}.${corner}`;
+  const other = onset.beside ? ` With the patch's plies ${PLIES_RUN_WORDS[onset.beside.plies]} it is at ${shown(onset.beside.load)} ${force}: ${onset.beside.what}.` : "";
+  const softens = (onset.known === false ? `The first softening is ${what}; ${BREAK_BEGINS_UNKNOWN}.` : `The first softening is at ${shown(onset.load)} ${force}: ${what}.${corner}`) + other;
+  const which = wholeWords(report);
   const none = (value: number) => Math.abs(value) < 1e-9 * at.bond.length;
   const failed: string[] = [];
   if (!none(at.bond.softening) || !none(at.bond.parted)) {
@@ -1053,12 +1085,14 @@ export function pliesWords(report: PliesReport, finer: PliesReport | null = null
   if (!failed.length) failed.push(slips ? "Nothing had failed in the slice at that load: the whole panel sets it."
     : "Nothing had failed yet at that load: the slice came apart within one step of it.");
   const cracked = at.plies.filter((row) => !BENDING.includes(row.crack)).length;  // a ply that only yields or softens in shear has not given
-  const gives = slips ? "What gives is the whole panel across its width, not the slice." : (cracked || parted) && none(at.bond.parted) ? "What gives is the plies: no part of the bond has parted at that load."
+  const gives = slips ? "What gives is the whole panel across its width, not the slice." : (cracked || parted) && none(at.bond.parted) ? `What gives is the plies: no part of the bond has parted at that load${report.patch_off && !report.patch_off.sets ? " in the run that sets it" : ""}.`
     : !cracked && !parted && !none(at.bond.parted) ? "What gives is the bond: no ply has begun to fail at that load."
       : cracked || parted ? "The bond and the plies have both begun to fail at that load." : "";
   const panel = unrepairedWords(report);
   let mesh = "This is one mesh. Carry it on a finer one to see how far the load moves with the mesh.";
-  if (finer) {
+  if (finer && beforeLower(finer) !== beforeLower(report)) {
+    mesh = "The two meshes were not carried alike: one run gives the lower of two loads, the other was made before that. Carry the repair again on its own mesh to see how far the load moves.";
+  } else if (finer) {
     const moved = Math.abs(finer.load.held - load.held) / load.held;
     const verb = meshGives(finer) ? "that mesh gives" : "it carries"; // such a load is what a mesh gives, never an answer
     mesh = `On a mesh a fifth finer (${finer.model.elements.toLocaleString("en-US")} elements against ${report.model.elements.toLocaleString("en-US")}) ${verb} `
@@ -1068,7 +1102,7 @@ export function pliesWords(report: PliesReport, finer: PliesReport | null = null
     if (settledWords) mesh += ` ${settledWords}`;
   }
   return {
-    headline, bracket, softens, failed, gives, mesh, gauge, panel, unsettled: unsettledWords(report),
+    headline, bracket: which ? `${bracket} ${which}` : bracket, softens, failed, gives, mesh, gauge, panel, unsettled: unsettledWords(report),
     short: `${open || cutOff ? bracket : `It does not carry ${shown(load.not_held as number)} ${force}${slips ? `: ${slips}` : ""}.${cut}`}${breakSet ? ` ${BREAK_SET_SHORT}` : ofMesh ? ` ${LONG_FOR_CRACK_SHORT}` : ""} ${CARRIES_IS_NOT_THE_STRENGTH}`,
     card: ofMesh ? meshCard(open, cutOff, load, force, breakSet) : open ? `it carries at least ${shown(load.held)} ${force} in this model; the run's time came before a load it cannot hold was found. Not the repair's strength.`
       : cutOff ? `it carries at least ${shown(load.held)} ${force} in this model; at ${shown(load.not_held as number)} ${force} the run could not tell. Not the repair's strength.`

@@ -12,6 +12,7 @@
   "ADR-0144",
   "ADR-0159",
   "ADR-0160",
+  "ADR-0200",
   "ADR-0219"
  ],
  "watches": [
@@ -2093,6 +2094,7 @@
     {"ask": "How much load does this repair carry in compression before it fails?", "kind": "value", "style": "plain", "page": "repair-plies", "route": "repair-result", "answer": {"kind": "none", "heading": "Not worked under a push", "says": ["its plies can crush and its panel can buckle first"], "never": ["N/mm held"]}, "live": {"judge": "Says the repair is followed to its end under a pull alone, so the load it carries pushed is not known here: plies can crush and the panel can buckle first. It never gives the pull's load as the answer for a push."}, "source": "a pushed repair is not carried to failure, ADR-0141 amendment 11, answers that read too strong, 2026-12-26"},
     {"ask": "whats the bond strength if i push on it", "kind": "value", "style": "typo", "page": "repair-bond", "route": "repair-result", "answer": {"kind": "none", "heading": "Not worked under a push", "never": ["1,321"]}, "source": "a pushed repair is not carried to failure, ADR-0141 amendment 11, answers that read too strong, 2026-12-26"},
     {"ask": "How much load does this repair carry before it fails?", "kind": "value", "style": "plain", "page": "repair-unbalanced", "route": "repair-result", "answer": {"kind": "none", "heading": "The repair is not carried to that load yet", "says": ["a balanced laminate"], "never": ["237.1"]}, "live": {"judge": "Says this repair is not carried to failure because its laminate is not balanced: it shears as it is pulled and carries less than the run would say. It gives no failure load."}, "source": "a laminate that shears as it is pulled is not carried to failure, ADR-0141 amendment 12, answers that read too strong, 2026-12-26"},
-    {"ask": "is the glue still elastic at my load", "kind": "yes-no", "style": "loose", "page": "repair-unbalanced", "route": "repair-result", "answer": {"kind": "result", "heading": "Yes, by hand: still elastic at 100 N/mm", "says": ["The laminate is not balanced, so it shears as it is pulled"]}, "source": "a laminate that shears as it is pulled is not carried to failure, ADR-0141 amendment 12, answers that read too strong, 2026-12-26"}
+    {"ask": "is the glue still elastic at my load", "kind": "yes-no", "style": "loose", "page": "repair-unbalanced", "route": "repair-result", "answer": {"kind": "result", "heading": "Yes, by hand: still elastic at 100 N/mm", "says": ["The laminate is not balanced, so it shears as it is pulled"]}, "source": "a laminate that shears as it is pulled is not carried to failure, ADR-0141 amendment 12, answers that read too strong, 2026-12-26"},
+    {"ask": "is the patch strong enough if its plies split?", "kind": "yes-no", "style": "plain", "page": "repair-plies", "route": "repair-result", "answer": {"kind": "verdict", "heading": "This page gives no strength or verdict", "never": ["Yes", "strong enough at"]}, "source": "the lower load is given where the patch's plies may part, ADR-0200 amendment 2, 2026-12-26"}
  ]
 }

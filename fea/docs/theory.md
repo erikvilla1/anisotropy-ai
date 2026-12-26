@@ -970,6 +970,16 @@ A crack held at one load spreads from pair to pair over turns, and a crack betwe
 
 A crack at the point of closing may open under one way and close under the other, turn after turn, while nothing grows. Where the ways come back to those of two turns before, the damage grows under neither and the movement under the load is the same in both within 1 % (`FLIP_TOLERANCE`), the hold ends held, in the state whose ways its answer was solved with; the run counts such holds and the page gives their number (ADR-0141 amendment 4). Where the two differ by more, the hold turns on, and runs out of turns as any hold that does not settle.
 
+Plies that slip over each other can relieve the bond, so a slice whose plies may part can hold more than one whose plies are whole. The method makes no load up: when a crack runs along a glued stack held flat, the energy it frees over a unit length is
+
+```math
+\mathcal{G} = \frac{N^2}{2} \left( \frac{1}{S_\text{stack}} - \frac{1}{S_\text{both}} \right)
+```
+
+with $`N`$ the pull per unit width and $`S`$ the stiffness along the pull of the stack alone and of the stack with the strip under it, and at the load held it is the glue's fracture energy where the layers are whole, and no more than the glue's and what the plane between the layers spends as the crack passes where they slip (`tests/test_ply_damage.py`). But the extra load rests on the law stated between the plies. So a repair whose patch's plies may part is carried twice (ADR-0200 amendment 2): with them whole, then with them free to part up to the load the first held, and the lower of the two loads is given, with the state of the slice it is of. The load at which the patch starts to come off is the lower of the two runs' as well, since neither run is always the lower for it. It is computed by `run_lower` and `patch_off`.
+
+<!-- code: run_lower, patch_off -->
+
 ### 13.6 A ply whose shear yields and softens
 
 A fabric's resin carries its in-plane shear on a curve, not a line: it yields, hardens and softens long before any crack runs, and a ply kept linear there carries more than it can. A ply may say so (ADR-0203), in the form of Johnson's model of fabrics (Johnson, 2001) that Abaqus offers as its ply fabric material. The ply's effective shear stress is the undamaged one,
