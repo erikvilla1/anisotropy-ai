@@ -643,3 +643,32 @@ def test_serve_builds_a_wing_shape_for_a_request_that_names_a_wing(tmp_path):
         assert worker.wait(timeout=60) == 0
     finally:
         worker.kill()
+
+
+def test_serve_lists_and_reopens_coupons_as_the_commands_do(tmp_path):
+    """The list and a coupon's rows, asked of a warm worker (ADR-0056 amendment 20), are what the commands print; a coupon that is not
+    there is refused in the command's words, each folder's coupons are its own, and the worker stays."""
+    root, empty = tmp_path / "root", tmp_path / "empty"
+    convert(values_file(tmp_path), root=root, day="2026-10-28")
+    worker = subprocess.Popen([sys.executable, str(STUDIO), "--root", str(tmp_path / "shared"), "serve"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                              stderr=subprocess.DEVNULL, text=True, encoding="utf-8")
+    try:
+        assert json.loads(worker.stdout.readline())["ready"] is True
+
+        def ask(name: str, **request) -> tuple[dict, dict]:
+            worker.stdin.write(json.dumps({**request, "out": str(tmp_path / name)}) + "\n")
+            worker.stdin.flush()
+            answer = json.loads(worker.stdout.readline())
+            return answer, {path.name: json.loads(path.read_text(encoding="utf-8")) for path in (tmp_path / name).glob("*.json")}
+
+        printed = {name: run_tool("--root", str(root), *command) for name, command in
+                   (("list", ("coupons",)), ("values", ("values", DESIGNATION)), ("missing", ("values", "NONE-UNT-L9")))}
+        assert ask("a", coupons=True, root=str(root)) == ({"state": "listed"}, {"coupons.json": json.loads(printed["list"].stdout)})
+        assert ask("b", reopen=DESIGNATION, root=str(root)) == ({"state": "read"}, {"values.json": json.loads(printed["values"].stdout)})
+        answer, files = ask("c", reopen="NONE-UNT-L9", root=str(root))
+        assert answer == {"state": "refused"} and files["refused.json"]["refused"] in printed["missing"].stderr
+        assert ask("d", coupons=True, root=str(empty)) == ({"state": "listed"}, {"coupons.json": []})
+        worker.stdin.close()
+        assert worker.wait(timeout=60) == 0
+    finally:
+        worker.kill()

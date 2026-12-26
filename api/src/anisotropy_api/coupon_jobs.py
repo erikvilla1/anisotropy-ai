@@ -62,6 +62,7 @@ import zipfile
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import TYPE_CHECKING, TypeVar
 
 from sqlalchemy import Engine
 from sqlalchemy.exc import OperationalError, SQLAlchemyError
@@ -72,6 +73,10 @@ from .records import (EVERYONE, SolveHeld, claim_coupon, claim_job, coupon_owner
                       lock_timed_out, naming_lock, owns_job, qa_rows, queue_position, running_job_of, sweep_stale, update_job, write_own_job)
 from .storage import ObjectStore, Stopped, content_type, fetch_whole, input_key, job_output_key, owner_key, store_file, store_folder, store_job, sync
 
+if TYPE_CHECKING:
+    from .live import LiveSolver
+
+T = TypeVar("T")
 REPO = Path(__file__).resolve().parents[3]
 FEA = REPO / "fea"
 LOCAL_FEA = REPO / ".local" / "fea"  # where the tool keeps the coupons (fea/src/anisotropy_fea/paths.py)
@@ -83,6 +88,7 @@ STUDIO = FEA / "tools" / "studio_tool.py"
 STATES = ("running", "done", "stopped", "refused")  # what the tool and this process know; the jobs table adds `queued` (migration 0008)
 LOG_TAIL = 40  # lines of the job's console a status shows
 MAX_QA_BYTES = 3_000_000  # a QA file larger than the record could keep (200 checks of 3 x 4000 characters) is not read (ADR-0137)
+DESK_WORKERS = 2  # the warm studio tools of the hosted API's container, one for each of its processors (ADR-0056 amendment 20)
 CHECK_TIMEOUT_S = 120.0  # a check is one `uv run` start and a model build; a Gmsh mesh takes longest
 # A place read on a stored result (ADR-0181): one `uv run` start, the fields file read (tens of megabytes for a fine mesh round a
 # hole) and a few seconds for a hole's edge
@@ -527,7 +533,7 @@ class CouponJobs:
                  role: str | None = None, owners_root: Path | None = None, wing: list[str] | None = None, plies: list[str] | None = None,
                  part: list[str] | None = None, design: list[str] | None = None, repair: list[str] | None = None,
                  damage: list[str] | None = None,
-                 reuse: bool = False, solve_fresh: frozenset[str] = frozenset()):
+                 reuse: bool = False, solve_fresh: frozenset[str] = frozenset(), desk: LiveSolver | None = None):
         """`store` is the object store a done job's files go to and `table` the database holding the jobs table (ADR-0050 amendment
         2); None keeps the files on the local disk and the status in this process, as before. `local_root` is where the tool keeps
         the coupons made with no sign-in, .local/fea/ by default, and `owners_root` where each signed-in person's folder of coupons
@@ -538,7 +544,9 @@ class CouponJobs:
         check's command line without its arguments (ADR-0119); None refuses a wing's check. `plies` is the same for a repair's ply
         run (ADR-0141 amendment 1), `part` for a part's solve (ADR-0170), `design` for a part's layup design (ADR-0174) and `repair` for a
         repair on a wall of a part (ADR-0176). `reuse` makes an identical solve once, with the queue (ADR-0234), but for the signed-in
-        emails in `solve_fresh`, whose jobs are always solved for themselves."""
+        emails in `solve_fresh`, whose jobs are always solved for themselves. `desk` is a pool of warm studio tools that answers the
+        setup check, the list and a coupon's rows (ADR-0056 amendment 20); None starts the tool anew for each."""
+        self.desk = desk
         self.reuse, self.solve_fresh = reuse, solve_fresh
         self.command, self.recorder, self.root, self.studio, self.wing, self.plies = command, recorder, root, studio, wing, plies
         self.part, self.design, self.repair, self.damage = part, design, repair, damage
@@ -1743,10 +1751,29 @@ class CouponJobs:
         except OSError as exc:
             raise JobRefused(f"the studio tool could not run: {exc}") from exc
 
+    def _at_the_desk(self, ask: Callable[[LiveSolver], T]) -> T | None:
+        """A short question answered by a warm studio tool (ADR-0056 amendment 20): a twentieth of the time a tool started for it
+        takes, and none of the memory. None where there is no desk, or it could not answer (every one of its tools stayed busy, or
+        one fell over): the tool is then started for this question alone, as before, and says itself what is wrong."""
+        if self.desk is None:
+            return None
+        from .live import LiveBusy, LiveRefused, LiveTimedOut  # `live` reads this module
+
+        try:
+            return ask(self.desk)
+        except LiveTimedOut as exc:
+            raise CheckTimedOut(f"the studio tool did not answer in {self.desk.timeout_s:g} s") from exc
+        except (LiveBusy, LiveRefused) as exc:
+            print(f"a warm studio tool did not answer, one is started: {exc}", flush=True)
+            return None
+
     def check(self, values: bytes, timeout_s: float | None = None, every: bool = False, user_email: str | None = None) -> dict:
         """The setup check of a values file (ADR-0051): the checklist, and the preview when the inputs build a model. The coupon is
         named among the coupons of whoever asked (`user_email`, ADR-0106)."""
         self.refresh(user_email)
+        warm = self._at_the_desk(lambda desk: desk.check(values, every, self.root_of(user_email)))
+        if warm is not None:
+            return {"checklist": warm.checklist, "preview": json.loads(warm.raw["preview"]) if "preview" in warm.raw else None}
         folder = Path(tempfile.mkdtemp(prefix="check-", dir=self._folder()))
         try:
             source = folder / "values.json"
@@ -1804,6 +1831,9 @@ class CouponJobs:
     def list_coupons(self, timeout_s: float | None = None, user_email: str | None = None) -> list[dict]:
         """Every coupon in the folder of whoever asked (ADR-0106; the shared one for None), as the studio tool lists them."""
         self.refresh(user_email)
+        warm = self._at_the_desk(lambda desk: desk.coupons(self.root_of(user_email)))
+        if warm is not None:
+            return warm
         done = self._studio(["coupons"], timeout_s or CHECK_TIMEOUT_S, user_email=user_email)
         if done.returncode != 0:
             raise JobRefused("the studio tool failed: " + (done.stderr.strip().splitlines() or ["no message"])[-1])
@@ -1812,9 +1842,12 @@ class CouponJobs:
     def coupon_values(self, name: str, timeout_s: float | None = None, every: bool = False, user_email: str | None = None) -> dict:
         """A coupon's rows as the values object; UnknownCoupon when the folder of whoever asked has no coupon of that name."""
         self.refresh(user_email)
-        done = self._studio(["values", name], timeout_s or CHECK_TIMEOUT_S, every, user_email)
-        if done.returncode != 0:
-            message = (done.stderr.strip().splitlines() or ["no message"])[-1]
+        warm = self._at_the_desk(lambda desk: desk.coupon_values(name, every, self.root_of(user_email)))
+        if warm is not None and "refused" not in warm:
+            return warm
+        done = None if warm is not None else self._studio(["values", name], timeout_s or CHECK_TIMEOUT_S, every, user_email)
+        if done is None or done.returncode != 0:
+            message = warm["refused"] if done is None else (done.stderr.strip().splitlines() or ["no message"])[-1]
             if "no coupon of that name" in message:
                 raise UnknownCoupon(message)
             if NOT_OFFERED in message:  # a coupon of a test the studio does not offer yet (ADR-0089): kept, not reopened
