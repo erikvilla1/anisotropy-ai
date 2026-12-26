@@ -2,6 +2,7 @@
 to Goland and Reissner's limit of a long lap, and to the same equations solved by scipy's boundary value solver, a route that is not the
 engine's. Its values against solid models are in fea/tests/test_bent_lap_solid.py and in the decision record."""
 
+import json
 import math
 from dataclasses import replace
 
@@ -256,3 +257,12 @@ def test_two_steps_alike_are_one_lap_and_the_bending_can_be_left_out():
     assert answer(steps=[half, half])["bending"]["load"] == pytest.approx(answer()["bending"]["load"], rel=1e-9)
     report = joint_report(joint_from_dict(table()), bending=False)["adhesives"][0]
     assert "bending" not in report and report == {key: value for key, value in answer().items() if key != "bending"}
+
+
+@pytest.mark.parametrize("load", [None, 100, 320])
+@pytest.mark.parametrize("glue", [{"peel_strength": 40}, {"peel_strength": 40, "plastic_strain": 0.4}, {"plastic_strain": 0}, {}])
+def test_an_answer_with_the_bending_in_it_is_one_the_page_can_be_sent(glue, load):
+    plate = {"modulus": 70e3, "tension_strength": 300}
+    joint = {"units": "mm-MPa", "adherends": {"load_in": plate, "load_out": plate}, "steps": [{"length": 25, "load_in_thickness": 3, "load_out_thickness": 3}],
+             "adhesives": [{"shear_modulus": 800, "thickness": 0.2, "shear_strength": 35, **glue}], **({} if load is None else {"applied": {"load": load}})}
+    json.dumps(joint_report(joint_from_dict(joint)))

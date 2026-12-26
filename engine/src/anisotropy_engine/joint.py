@@ -1195,7 +1195,7 @@ def _bending(joint: Joint, adhesive: Adhesive, tensile: float | None, yields: bo
             found["peel"] = reached["peel"]
             out["peel"] |= loads(found["peel"])
     # past the elastic limit of an adhesive nothing says the failure of, or of one with no strength at all, the bond may fail first
-    beyond = lambda value: "adhesive" not in found and (elastic is None or value > elastic)  # noqa: E731
+    beyond = lambda value: "adhesive" not in found and (elastic is None or bool(value > elastic))  # noqa: E731
     for name, row in (*rows.items(), ("peel", out["peel"])):
         if name in found:
             row["past_limit"] = beyond(found[name])
