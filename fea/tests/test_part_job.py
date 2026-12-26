@@ -82,10 +82,12 @@ def test_the_job_writes_the_part_result_the_solve_answers_and_its_stages_as_they
     direct = part_settle.settle(path, mapped, bent_strip(), element_size_mm=10.0, most_elements=MOST_ELEMENTS).answer
     assert direct["solver"]["name"] == SOLVER  # our shell answers a part with no hole (ADR-0182 amendment 4)
     *checks, twin = written["checks"]  # the solve's own answer, and CalculiX's check of it on the same mesh last among its checks
+    *solves, buckles = checks  # and before the twin, whether the strip buckles before its plies fail (ADR-0202 amendment 7)
+    assert buckles["name"] == "buckling" and buckles["passed"] and buckles["run"] and buckles["factor"] is None and not buckles["first"]
     standing = written.pop("standing")  # the checks read into one standing, last (ADR-0186 amendment 1)
     direct["implied_stiffness"] = implied_stiffness(direct, mapped, bent_strip())  # and the EI its deflection implies (ADR-0198 amendment 6)
     assert written["implied_stiffness"]["formula"] == "F L^3 / (3 delta)"
-    assert written["schema"] == SCHEMA and untimed({**written, "checks": checks}) == untimed(direct)
+    assert written["schema"] == SCHEMA and untimed({**written, "checks": solves}) == untimed(direct)
     verdicts = {c["name"]: c["verdict"] for c in standing["checks"]}
     assert standing["schema"] == "anisotropy.part-standing.v1" and verdicts["second solver"] == "pass"
     # the answer is the finest mesh the displacement's study solved (ADR-0182 amendment 10, below: 48 rows across the 20 mm strip), where
