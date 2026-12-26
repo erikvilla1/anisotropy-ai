@@ -352,11 +352,12 @@ def _row_value(row: dict[str, Any], value: str, unit_text: str | None, quote: st
 
 # A load per unit of width as typed after a number (amendment 8): "N/mm", "N per mm", "N per mm of width", "lbf/in", "kN per m", and as
 # words say it, "N for each mm of width", "lbf for every inch", "N every mm", "N a mm" (ADR-0088 amendment 11)
-_LINE_LOAD = re.compile(r"^\s*([a-z]+)\s*(?:/|per\s+(?:unit\s+of\s+)?|(?:for\s+)?(?:every|each)\s+|an?\s+)\s*([a-z]+)\b")
+_LINE_LOAD = re.compile(r"^\s*([a-z]+)\s*(?:/|per\s+(?:unit\s+of\s+)?|for\s+(?:every|each)\s+|every\s+|each\s+(?!in\s+(?!of\b)\w)|an?\s+)\s*([a-z]+)\b")
 
 
 def line_load_unit(text: str) -> tuple[str, str] | None:
-    """A load per unit of width as typed: its force unit and its length unit, by their names; None for any other unit."""
+    """A load per unit of width as typed: its force unit and its length unit, by their names; None for any other unit. "5 kN
+    each in the first row" is a force."""
     match = _LINE_LOAD.match(_plain(text))
     if not match:
         return None

@@ -79,6 +79,10 @@
     "name": "film adhesive",
     "at_load": {
      "load": 250.0,
+     "average": {
+      "shear": 7.8125,
+      "times": 2.9006143139303315
+     },
      "peak_shear": {
       "value": 22.661049327580717,
       "step": 1,
@@ -879,11 +883,16 @@
     "elastic_limit_total": null,
     "reserve": {
      "factor": 1.5445004109938356,
+     "margin": 0.5445004109938356,
      "percent": 54.45004109938356,
      "above": 136.12510274845891
     },
     "at_limit": {
      "load": 386.1251027484589,
+     "average": {
+      "shear": 12.066409460889341,
+      "times": 2.9006143139303315
+     },
      "peak_shear": {
       "value": 35.0,
       "step": 1,
@@ -1689,17 +1698,23 @@
     "failure_total": null,
     "failure_over_limit": {
      "factor": 2.355054254960146,
+     "margin": 1.3550542549601459,
      "percent": 135.5054254960146,
      "above": 523.2204634262228
     },
     "failure_reserve": {
      "factor": 3.6373822646987266,
+     "margin": 2.6373822646987266,
      "percent": 263.73822646987264,
      "above": 659.3455661746816
     },
     "past_failure": null,
     "at_failure": {
      "load": 909.3455661746816,
+     "average": {
+      "shear": 28.4170489429588,
+      "times": 1.231654985366534
+     },
      "peak_shear": {
       "value": 35.0,
       "step": 1,
@@ -2625,6 +2640,7 @@
     },
     "failure_above_lowest": {
      "factor": 1.0,
+     "margin": 0.0,
      "percent": 0.0,
      "above": 0.0
     }
@@ -2633,6 +2649,10 @@
     "name": "paste adhesive",
     "at_load": {
      "load": 250.0,
+     "average": {
+      "shear": 7.8125,
+      "times": 2.825115885310246
+     },
      "peak_shear": {
       "value": 22.071217853986298,
       "step": 1,
@@ -3433,11 +3453,16 @@
     "elastic_limit_total": null,
     "reserve": {
      "factor": 1.359236277692836,
+     "margin": 0.35923627769283595,
      "percent": 35.9236277692836,
      "above": 89.809069423209
     },
     "at_limit": {
      "load": 339.809069423209,
+     "average": {
+      "shear": 10.619033419475281,
+      "times": 2.825115885310246
+     },
      "peak_shear": {
       "value": 29.999999999999996,
       "step": 1,
@@ -4243,17 +4268,23 @@
     "failure_total": null,
     "failure_over_limit": {
      "factor": 2.8251158853102463,
+     "margin": 1.8251158853102463,
      "percent": 182.51158853102461,
      "above": 620.1909305767911
     },
     "failure_reserve": {
      "factor": 3.84,
+     "margin": 2.84,
      "percent": 284.0,
      "above": 710.0
     },
     "past_failure": null,
     "at_failure": {
      "load": 960.0,
+     "average": {
+      "shear": 30.0,
+      "times": 1.0
+     },
      "peak_shear": {
       "value": 30.0,
       "step": 1,
@@ -5151,6 +5182,7 @@
     },
     "failure_above_lowest": {
      "factor": 1.0557042731713149,
+     "margin": 0.05570427317131488,
      "percent": 5.570427317131488,
      "above": 50.65443382531839
     }

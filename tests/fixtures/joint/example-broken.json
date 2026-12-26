@@ -78,11 +78,16 @@
     "elastic_limit_total": null,
     "reserve": {
      "factor": 0.19306255137422945,
+     "margin": -0.8069374486257705,
      "percent": -80.69374486257705,
      "above": -1613.874897251541
     },
     "at_limit": {
      "load": 386.1251027484589,
+     "average": {
+      "shear": 12.066409460889341,
+      "times": 2.9006143139303315
+     },
      "peak_shear": {
       "value": 35.0,
       "step": 1,
@@ -888,17 +893,23 @@
     "failure_total": null,
     "failure_over_limit": {
      "factor": 2.355054254960146,
+     "margin": 1.3550542549601459,
      "percent": 135.5054254960146,
      "above": 523.2204634262228
     },
     "failure_reserve": {
      "factor": 0.4546727830873408,
+     "margin": -0.5453272169126592,
      "percent": -54.53272169126592,
      "above": -1090.6544338253182
     },
     "past_failure": 2000.0,
     "at_failure": {
      "load": 909.3455661746816,
+     "average": {
+      "shear": 28.4170489429588,
+      "times": 1.231654985366534
+     },
      "peak_shear": {
       "value": 35.0,
       "step": 1,
@@ -1825,6 +1836,7 @@
      "total": null,
      "reserve": {
       "factor": 0.22520162561347112,
+      "margin": -0.7747983743865289,
       "percent": -77.4798374386529,
       "above": -1549.5967487730577
      },
@@ -1833,10 +1845,15 @@
        "checked": true,
        "strength": 500.0,
        "whole": 1000.0,
+       "bond_holds": {
+        "limit": 0.3861251027484589,
+        "failure": 0.9093455661746817
+       },
        "load": 880.3299253468675,
        "total": null,
        "reserve": {
         "factor": 0.44016496267343375,
+        "margin": -0.5598350373265663,
         "percent": -55.98350373265662,
         "above": -1119.6700746531324
        },
@@ -1851,10 +1868,15 @@
        "checked": true,
        "strength": 260.0,
        "whole": 520.0,
+       "bond_holds": {
+        "limit": 0.7425482745162671,
+        "failure": 1.7487414734128492
+       },
        "load": 450.40325122694225,
        "total": null,
        "reserve": {
         "factor": 0.22520162561347112,
+        "margin": -0.7747983743865289,
         "percent": -77.4798374386529,
         "above": -1549.5967487730577
        },

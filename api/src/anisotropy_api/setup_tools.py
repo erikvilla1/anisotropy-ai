@@ -499,8 +499,29 @@ def _js_written(value: Decimal) -> str:
     return _written(Decimal(f"{value:.12g}") if value != 0 else Decimal(0))
 
 
+def loading_of(unit: Any) -> str | None:
+    """The Loading type a coupon's Value has by its unit: a length is a travel, a force or a load per unit of width is a force."""
+    unit = _text(unit).strip()
+    if line_load_unit(unit) is not None:
+        return "force"
+    return {"force": "force", "length": "displacement"}.get(COUPON_UNITS.get(unit_named(unit) or "", ("",))[0])
+
+
+def _loading_first(changes: list[Any]) -> list[tuple[int, Any]]:
+    """The changes with their numbers, in the order they are made: a Loading type written after the Value it is the type of is made
+    just before it, so the two rows may come in either order (ADR-0144 amendment 40). A Test set between them keeps the order written."""
+    made = list(enumerate(changes, start=1))
+    keys = [change.get("key") if isinstance(change, dict) and change.get("action") == "row" else None for change in changes]
+    if keys.count("value") == keys.count("control") == 1:
+        value, control = keys.index("value"), keys.index("control")
+        if value < control and "test" not in keys[value:control]:
+            made.insert(value, made.pop(control))
+    return made
+
+
 def _row_change(change: dict[str, Any], form: dict[str, str]) -> tuple[str, str] | str:
     """A row set to a value: the row's new text and the line that says so, or why it cannot be set."""
+    into = form  # what the change is written to; below, `form` may be a copy with the Loading type the value gives
     key = _text(change.get("key")).strip()
     f = _field(key)
     if f is None:
@@ -518,6 +539,11 @@ def _row_change(change: dict[str, Any], form: dict[str, str]) -> tuple[str, str]
     labels = unit_labels(form)
     per = ""  # a load per unit of width, said beside the force it made
     given = ""  # a value given in the other system's unit, said beside the value it made (ADR-0061 amendment 2)
+    typed = ""  # the Loading type a value's unit gave where none was set, said beside the value (ADR-0144 amendment 40)
+    if f.get("unit") == "amount" and text and not _text(form.get("control")).strip() and _visible("control", form) \
+            and (loading := loading_of(change.get("unit"))) is not None:
+        form = {**form, "control": loading}
+        typed = f" ({'a force' if loading == 'force' else 'a travel'}, so the Loading type is {loading})"
     if text == "":
         if f.get("required"):
             return f"{f['label']} is required and cannot be left blank"
@@ -599,9 +625,13 @@ def _row_change(change: dict[str, Any], form: dict[str, str]) -> tuple[str, str]
     same = before == new or (f["kind"] in ("number", "whole") and before != "" and new != ""
                              and _decimal(before) is not None and _decimal(before) == _decimal(new))
     if same:  # the row already holds it (after any conversion): the change agrees and changes nothing, so it refuses nothing with it
-        return before, f"{label}: {before or 'blank'}{given}, as the setup has it"
-    form[key] = new
-    return new, f"{label}: {before or 'blank'} → {new or 'blank'}" + (f" ({per})" if per else "") + given
+        if typed:
+            into["control"] = form["control"]
+        return before, f"{label}: {before or 'blank'}{given}{typed}, as the setup has it"
+    into[key] = new
+    if typed:
+        into["control"] = form["control"]
+    return new, f"{label}: {before or 'blank'} → {new or 'blank'}" + (f" ({per})" if per else "") + given + typed
 
 
 def _test_change(change: dict[str, Any], form: dict[str, str], f: dict[str, Any]) -> tuple[str, str] | str:
@@ -662,11 +692,14 @@ def change_setup(content: dict[str, Any], changes: list[dict[str, Any]]) -> Chan
     if len(changes) > MAX_CHANGES:
         out.refused.append({"change": 0, "reason": f"at most {MAX_CHANGES} changes at a time; {len(changes)} were given"})
         return out
-    done: list[str] = []
+    lines: dict[int, str] = {}  # each change's line, by its number
 
-    for index, change in enumerate(changes, start=1):
+    for index, change in _loading_first(changes):
         def refuse(reason: str, index: int = index) -> None:
             out.refused.append({"change": index, "reason": reason})
+
+        def say(line: str, index: int = index) -> None:
+            lines[index] = line
 
         if not isinstance(change, dict) or change.get("action") not in ACTIONS:
             refuse(f"the action must be one of {', '.join(ACTIONS)}")
@@ -677,14 +710,14 @@ def change_setup(content: dict[str, Any], changes: list[dict[str, Any]]) -> Chan
             if isinstance(laid, str):
                 refuse(laid)
             else:
-                done.append(laid[1])
+                say(laid[1])
             continue
         if action == "row":
             made = _row_change(change, form)
             if isinstance(made, str):
                 refuse(made)
             else:
-                done.append(made[1])
+                say(made[1])
             continue
         if not plate:
             refuse(f"supports and loads on named regions are a plate's, and this model is a {form.get('test') or 'coupon with no test yet'}: "
@@ -701,14 +734,14 @@ def change_setup(content: dict[str, Any], changes: list[dict[str, Any]]) -> Chan
                 refuse(f"nothing is held on {region}")
                 continue
             lists["supports"] = [s for s in lists["supports"] if s.get("region") != region]
-            done.append(f"{region}: no longer held")
+            say(f"{region}: no longer held")
             continue
         if action == "unload":
             if not any(l.get("region") == region for l in lists["loads"]):
                 refuse(f"no load is on {region}")
                 continue
             lists["loads"] = [l for l in lists["loads"] if l.get("region") != region]
-            done.append(f"{region}: load removed")
+            say(f"{region}: load removed")
             continue
         if action == "hold":
             dofs = change.get("dofs")
@@ -718,7 +751,7 @@ def change_setup(content: dict[str, Any], changes: list[dict[str, Any]]) -> Chan
             dofs = sorted(int(d) for d in dofs)
             moving = [s for s in lists["supports"] if s.get("region") == region and _text(s.get("value")).strip() and (s.get("dofs") or [0])[0] not in dofs]
             lists["supports"] = [*(s for s in lists["supports"] if s.get("region") != region), *moving, {"region": region, "dofs": dofs, "value": ""}]
-            done.append(held_line(region, dofs))
+            say(held_line(region, dofs))
             continue
 
         number = _decimal(change.get("value"))
@@ -743,7 +776,7 @@ def change_setup(content: dict[str, Any], changes: list[dict[str, Any]]) -> Chan
                 continue
             load = {"region": region, "kind": "pressure", "pressure": _js_written(converted), **_spread({"distribution": distribution})}
             lists["loads"] = [*(l for l in lists["loads"] if not (l.get("region") == region and l.get("kind") == "pressure")), load]
-            done.append(load_line(load, labels) + _pressure_given(number, change.get("unit"), labels["stress"]))
+            say(load_line(load, labels) + _pressure_given(number, change.get("unit"), labels["stress"]))
             continue
 
         if action == "force":
@@ -778,7 +811,7 @@ def change_setup(content: dict[str, Any], changes: list[dict[str, Any]]) -> Chan
             lists["supports"] = [s for s in lists["supports"] if not any(s is m for m in moves)]
             lists["loads"] = [*(l for l in lists["loads"] if not (l.get("region") == region and l.get("kind") == "force" and l.get("dof") == dof)),
                               {"region": region, "kind": "force", "dof": dof, "total": total}]
-            done.append(load_line({"region": region, "kind": "force", "dof": dof, "total": total}, labels) + (f" ({sense})" if sense else "")
+            say(load_line({"region": region, "kind": "force", "dof": dof, "total": total}, labels) + (f" ({sense})" if sense else "")
                         + (f", in place of its move of {_text(moves[-1].get('value')).strip()} {labels['length']} along {dof_word(dof)}" if moves else "")
                         + _given(_decimal(change.get("value")) or number, change.get("unit"), labels["force"]))
             continue
@@ -801,16 +834,17 @@ def change_setup(content: dict[str, Any], changes: list[dict[str, Any]]) -> Chan
         # and a set move takes the place of a force of the region along its direction, which the move would carry
         forces = [l for l in lists["loads"] if l.get("region") == region and l.get("kind") == "force" and l.get("dof") == dof]
         lists["loads"] = [l for l in lists["loads"] if not any(l is f for f in forces)]
-        done.append(support_line({"region": region, "dofs": [dof], "value": moved}, labels)
+        say(support_line({"region": region, "dofs": [dof], "value": moved}, labels)
                     + (f", in place of its force of {_text(forces[-1].get('total')).strip()} {labels['force']} along {dof_word(dof)}" if forces else "")
                     + (_given(number, change.get("unit"), labels["length"]) if dof < 4 else ""))
 
     if out.refused:
+        out.refused.sort(key=lambda refused: refused["change"])
         return out
     after["form"] = {**(after.get("form") or {}), **form}
     if plate:
         after["plate"] = {**(after.get("plate") or {}), **lists}
-    out.content, out.done = after, done
+    out.content, out.done = after, [lines[index] for index in sorted(lines)]
     return out
 
 # ===================================================================================================== values written with their units

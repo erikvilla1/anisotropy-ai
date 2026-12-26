@@ -59,6 +59,10 @@
     "name": null,
     "at_load": {
      "load": 600.0,
+     "average": {
+      "shear": 7.5,
+      "times": 3.9067775163451532
+     },
      "peak_shear": {
       "value": 29.30083137258865,
       "step": 1,
@@ -550,11 +554,16 @@
     "elastic_limit_total": null,
     "reserve": {
      "factor": 1.194505355665198,
+     "margin": 0.1945053556651981,
      "percent": 19.45053556651981,
      "above": 116.70321339911887
     },
     "at_limit": {
      "load": 716.7032133991189,
+     "average": {
+      "shear": 8.958790167488985,
+      "times": 3.9067775163451537
+     },
      "peak_shear": {
       "value": 35.0,
       "step": 1,
