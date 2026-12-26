@@ -68,6 +68,7 @@ from sqlalchemy import Engine
 from sqlalchemy.exc import OperationalError, SQLAlchemyError
 
 from . import reuse
+from .access import is_batch_person
 from .processes import OWN_GROUP, run_tool, stop_tool
 from .records import (EVERYONE, SolveHeld, claim_coupon, claim_job, coupon_owners, coupons_of, fetch_job, insert_job, insert_qa_checks, jobs_started_since, list_jobs,
                       lock_timed_out, naming_lock, owns_job, qa_rows, queue_position, running_job_of, sweep_stale, update_job, write_own_job)
@@ -808,8 +809,9 @@ class CouponJobs:
 
     def _solve_key(self, user_email: str | None, key: Callable[[], str | None]) -> str | None:
         """What a job solves, by its key, when an identical solve may stand for its own (ADR-0234): with the switch on, for a signed-in
-        person who is not one of those whose jobs are always solved for themselves (the founders and the reviewers)."""
-        if not self.reuse or user_email is None or user_email.strip().lower() in self.solve_fresh:
+        person who is not one of those whose jobs are always solved for themselves (the founders, the reviewers, and the made-up people
+        of a set of problems solved at once, whose repeats must each be a solve, ADR-0241)."""
+        if not self.reuse or user_email is None or user_email.strip().lower() in self.solve_fresh or is_batch_person(user_email):
             return None
         return key()
 

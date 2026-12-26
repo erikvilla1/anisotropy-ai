@@ -6,6 +6,10 @@ import type { PartMap, PartResult } from "../../lib/studio-api";
 import { shown } from "../../lib/wing";
 import { drawnAsLegend } from "./pixels";
 
+// Each test opens its own page, so CI may cut this file between two runners (ADR-0114 amendment 10); without this line Playwright keeps a
+// file whole, and this one holds a fifth of the workspace's browser time.
+test.describe.configure({ mode: "parallel" });
+
 // The part's page (ADR-0172): a STEP file dropped, the part read and drawn with what each wall is, a sentence planned, approved, solved
 // and its result shown. The API is played from its own answers: the map, the drawing and the solve as it was polled
 // (tests/fixtures/part-page/, written by scripts/make-part-page-fixtures.py from a running API on the fea library's public parts), and
@@ -334,7 +338,7 @@ test("a STEP file dropped is drawn with each wall's role; a sentence is planned,
   await expect(solveStep).toHaveAttribute("data-state", "running");
   await expect(page.getByTestId("project-status")).toHaveText(/^(Checking the setup|Meshing the walls \(2 of 4\)|Solving \(3 of 4\)|Reading the result \(4 of 4\))…$/);
   await expect(solveStep).toHaveAttribute("data-state", "done", { timeout: 30_000 });
-  await expect(solveStep).toContainText("Solved: lowest strength ratio 16.9 on W2, ply 4; largest displacement 18.5 mm on W1");
+  await expect(solveStep).toContainText("Solved: lowest strength ratio 16.9 on W2, ply 4; largest displacement 18.5 mm on W1; 7 walls are pushed and buckling was not checked");
   await expect(page.getByTestId("plan-heading")).toHaveText("Plan done · 5 of 5 steps");
   // the solve reported with its job as it started and as it ended, never before its job named it
   const job = String(WING.polls[0].job_id);
@@ -343,7 +347,7 @@ test("a STEP file dropped is drawn with each wall's role; a sentence is planned,
   // the results: the verdict, each wall by its strength used, the largest displacement and where, the lowest ratio with its ply, angle
   // and mode, the support's force and moment, and one plain line of balance
   await expect(page.getByTestId("project-status")).toHaveText("Solved. Tell the assistant what to change, and approve to solve again.");
-  await expect(page.getByTestId("card-verdict")).toHaveText("Holds. Lowest strength ratio 16.9, on W2 (Lower skin): no ply fails under the loads stated.");
+  await expect(page.getByTestId("card-verdict")).toHaveText("No ply fails. Lowest strength ratio 16.9, on W2 (Lower skin). The loads push 7 walls, and whether the part buckles was not checked.");
   await expect(page.getByTestId("part-legend")).toHaveAttribute("data-shows", "used");
   await expect(page.getByTestId("part-legend")).toContainText("Strength used");
   await expect(page.getByTestId("part-answer-displacement")).toHaveText("Largest displacement18.5 mm, on W1 (Upper skin) at (426.5, 2,000, 1.499) mm");
@@ -1718,7 +1722,7 @@ test("a part's sentence is worked as a stage on the map and the setup the page h
   await expect(card.getByTestId("stage-heading")).toHaveText("Done");
   await expect(card.locator("li[data-stage='1']")).toHaveAttribute("data-mark", "done");
   await expect(card.locator("li[data-step='5']")).toContainText("Solved: lowest strength ratio 16.9 on W2");
-  await expect(page.getByTestId("card-verdict")).toHaveText("Holds. Lowest strength ratio 16.9, on W2 (Lower skin): no ply fails under the loads stated.");
+  await expect(page.getByTestId("card-verdict")).toHaveText("No ply fails. Lowest strength ratio 16.9, on W2 (Lower skin). The loads push 7 walls, and whether the part buckles was not checked.");
   await expect(page.locator("body")).not.toContainText("CalculiX");
   expect(errors).toEqual([]);
 });

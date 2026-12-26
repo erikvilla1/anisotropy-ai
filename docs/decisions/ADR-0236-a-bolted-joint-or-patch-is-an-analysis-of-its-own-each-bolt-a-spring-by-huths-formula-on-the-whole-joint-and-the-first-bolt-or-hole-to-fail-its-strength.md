@@ -114,6 +114,9 @@ The stress concentration at a loaded hole, where none is stated:
 
 - **What is missing** (`bolted_missing`) is found from the checks that the stated strengths, loads and sharing call for. One plate may be stated alone; the other is named as not checked. Single or double shear is needed only where a bolt's strength or a stiffness is.
 - **The bolts' loads** may be stated row by row, as a force on each bolt or as a share, or be said to be equal. Equal sharing is only used where the engineer says it. The answer then says that by their stiffness the end rows carry more.
+- **Loads and shares stated belong to the joint they were stated of.** When its spacing, its width or its size changes, the load on the joint stays and each row keeps its share, so bolts set wider carry more each. Another number of rows, or of bolts in one row alone, is another joint: one row takes the whole load, and several need their stiffness.
+- **A bolt's load on half** of a double shear joint is the force on the one plane there. It is not halved again.
+- **What was not stated is said**: that no width is, or that the number of bolts in a row is not and one is taken.
 - **With no width** every load is a total force, and what needs a width is left out.
 - **The net section's plain average** is worked where it is asked for, and for a metal with no distance to the plate's end stated. For a metal whose hole raises the stress, the failure load is still the one with the full elastic concentration, and beside it stands the load with the stress spread evenly between the holes.
 - **The bolt's shear stress** is given wherever single or double shear is stated.
@@ -130,7 +133,9 @@ The stress concentration at a loaded hole, where none is stated:
 
 **Decision.**
 
-- `size_bolted` finds the least thickness, bolt diameter, distance to the end, number of bolts or number of rows that carries the load stated, and the largest spacing across the load that does. Each trial is a whole joint, so what decides the size may change on the way and is said.
+- `size_bolted` finds the least thickness, bolt diameter, distance to the end, number of bolts or number of rows that carries the load stated, and the largest spacing across the load that does. Every size of the range is tried first, as a size may be held from both sides: a bolt too thin shears, and one too wide leaves too little plate between the holes. The answer then says where the joint fails again, and a stated size beyond that is not called enough. Each trial is a whole joint, so what decides the size may change on the way and is said.
+- A spacing over a stated width is also given as a whole number of bolts, each number worked as a joint of its own. Where none carries the load, the answer says that.
+- The answer to a size says what is not checked and what that needs, and holds the assumptions of the joint it was found on.
 - A size is closed in on to ten figures; a count is tried one by one. The joint a little to each side is in the answer's table.
 - A size that was not stated becomes the joint's. One that was stated stays, and the answer says whether it is enough.
 - Where no size carries the load, the answer says the most it reaches and by what. Where no load is stated, the load is asked for.
@@ -192,7 +197,6 @@ For the total force: keep it as it was stated (chosen), or ask for a width each 
 - **A push or a load to the side** is asked back about before anything is worked (`not_worked`). An answer of "work it as a pull instead" settles it.
 - **A value nothing used** (`unused`), with a unit or a factor of safety, is listed as "not used in this answer", on the plan and beside the answer.
 - **How many bolts carry a total load** needs no load per unit width: the total is kept as a force (amendment 5).
-- **"5 kN each in the first row"** is a load on each bolt. It was read as 5 kN per inch, and the right plan sent back.
 
 **Evidence.** `api/tests/test_bolted_words.py`: each case is one a hand-written plan passed with before; and as many sentences whose words speak against nothing, which pass as before. `tests/proposals.test.ts`. One question in the bank. No calculation changed.
 

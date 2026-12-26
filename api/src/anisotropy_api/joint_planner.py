@@ -37,7 +37,7 @@ from .planner_kinds import REFUSALS, REPAIR_UNITS, _count, _no_unit, _number, _o
 from .proposals import _NUMBER as NUMBER, line_load_unit, number_of, unit_named
 from . import specialists, tool_list, typical_values
 from .joint_parts import Parts
-from .worked_values import is_working, worked_entry, workings_said
+from .worked_values import is_working, plain_value, worked_entry, workings_said
 from .written_layup import dropped_side_written, layup_written
 
 # The planner of api/specialists/planners/joint (ADR-0185 amendment 5): its instructions, and its tools from the one tool list.
@@ -362,7 +362,7 @@ def _design_held(entries: Any, sentence: str) -> tuple[list[dict[str, Any]], lis
         if path not in DESIGN_PATHS:
             reasons.append(f"its value {n} is under {path!r}; a design is held to {', '.join(DESIGN_PATHS)}")
             continue
-        written, unit = str(entry.get("value") or "").strip(), str(entry.get("unit") or "").strip() or None
+        written, unit = plain_value(str(entry.get("value") or "").strip(), str(entry.get("unit") or "").strip() or None)
         kind = DESIGN_PATHS[path]
         if kind is AIMS:
             if unit is not None or written not in AIMS:
@@ -465,6 +465,8 @@ _UNSTEPPED = re.compile(r"\b(?:without|no|non|not|un|zero)[\s-]*(?:(?:any|the|it
 def _one_of(path: str, entries: list[Any], sentence: str) -> bool:
     """Whether a count of one is the sentence's though it writes no 1, and one row at most is stated: it speaks of no steps, or adhesives, in the plural,
     or of a joint with no steps beside a stepped one (ADR-0238 amendment 3)."""
+    if path.endswith(".plies_per_step"):  # "every ply runs 12 mm further than the one above it"
+        return bool(re.search(r"\b(?:each|every|one|single)\s+(?:\w+\s+)?(?:ply|layer)\b", sentence, re.I))
     table = path.partition(".")[0]
     rows = {str(entry.get("path")).split(".")[1] for entry in entries if isinstance(entry, dict) and str(entry.get("path")).startswith(f"{table}.")}
     said = not re.search(rf"\b{table}\b", sentence, re.I) or table == "steps" and bool(_UNSTEPPED.search(sentence))
@@ -546,7 +548,7 @@ def _stated(entries: Any, sentence: str) -> tuple[list[dict[str, Any]], list[str
         if not isinstance(entry, dict):
             reasons.append(f"its value {n} is not a path and a value")
             continue
-        path, written, unit = entry.get("path"), str(entry.get("value") or "").strip(), str(entry.get("unit") or "").strip() or None
+        path, (written, unit) = entry.get("path"), plain_value(str(entry.get("value") or "").strip(), str(entry.get("unit") or "").strip() or None)
         found = stated_path(path)
         if found is None:
             reasons.append(f"{path!r} is not a path a description states")
@@ -563,6 +565,8 @@ def _stated(entries: Any, sentence: str) -> tuple[list[dict[str, Any]], list[str
             continue
         if is_working(written):
             entry, reason = worked_entry(path, written, unit, kind, sentence)
+            if not reason and kind == "delta_T" and (turned := _cooling(entry["value"], sentence)):
+                reason = f"{path}: {turned}"
             if reason:
                 reasons.append(reason)
             else:
@@ -768,7 +772,7 @@ def _solid(entries: Any, sentence: str) -> tuple[dict[str, Any], list[str]]:
         if not isinstance(entry, dict):
             reasons.append(f"its value {n} is not a path and a value")
             continue
-        path, written, unit = entry.get("path"), str(entry.get("value") or "").strip(), str(entry.get("unit") or "").strip() or None
+        path, (written, unit) = entry.get("path"), plain_value(str(entry.get("value") or "").strip(), str(entry.get("unit") or "").strip() or None)
         if path not in SOLID_WORDS:
             reasons.append(f"{path!r} is not a value a check states; they are {', '.join(SOLID_WORDS)}")
             continue

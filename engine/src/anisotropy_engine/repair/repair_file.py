@@ -454,6 +454,8 @@ def repair_report(repair: Repair, units: str, load_n_per_m: float | None = None)
     if load_n_per_m is not None:
         report["lap"]["load"] = load_n_per_m / system["N"][0]
         report["lap"]["answer"] = lap_report(repair_lap(repair, load_n_per_m), units)
+        if load_n_per_m < 0:
+            report["not_checked"] = [PUSHED]  # what a pushed repair's answer leaves out, a sentence each (ADR-0141 amendment 11)
     elif repair.adhesive.shear_strength_pa is not None:  # the model is linear, so the load at the elastic limit needs no load stated
         report["lap"]["elastic_limit_load"] = lap_report(repair_lap(repair, 1.0), units)["elastic_limit_load"]
     return report
@@ -517,11 +519,17 @@ def solve_needs(repair: Repair, load_n_per_m: float | None = None) -> list[dict]
     return needs
 
 
-def ply_needs(repair: Repair) -> list[dict]:
+# Said of a pushed repair where a run follows it to its end (ADR-0141 amendment 11): words that follow "needs"
+A_PULL = {"path": "applied.load", "words": "a pull, since this run follows a pull alone and the load stated is a push, under which "
+                                           "plies can crush and the panel can buckle first"}
+PUSHED = "The load is a push, and whether the panel buckles before it is reached was not checked."
+
+
+def ply_needs(repair: Repair, load_n_per_m: float | None = None) -> list[dict]:
     """What following the plies as they damage (ADR-0141) still needs, as `solve_needs` words it; empty when they can be
     followed. It needs what following the bond does, and of every ply material its five strengths and its four fracture
-    energies."""
-    needs = bond_needs(repair)
+    energies; and, as `bond_needs`, a load that pulls."""
+    needs = bond_needs(repair, load_n_per_m)
     for material, table, whose in _ply_materials(repair):
         if material.lamina.strengths is None:
             needs.append({"path": f"{table}.F1t", "words": f"{whose} strengths, all of {', '.join(STRENGTHS)}"})
@@ -531,11 +539,14 @@ def ply_needs(repair: Repair) -> list[dict]:
     return needs
 
 
-def bond_needs(repair: Repair) -> list[dict]:
+def bond_needs(repair: Repair, load_n_per_m: float | None = None) -> list[dict]:
     """What following the bond until it lets go (ADR-0140) still needs, as `solve_needs` words it; empty when it can be
     followed. It needs what the solve of the slice does, but no load (the load is what it finds), and the adhesive's six
-    numbers whole: its two strengths and its two fracture energies beside the stiffness."""
+    numbers whole: its two strengths and its two fracture energies beside the stiffness. The run raises a pull, so a
+    repair whose stated load (`load_n_per_m`) is a push is not followed: a pull's load is not a pushed repair's answer."""
     needs = solve_needs(repair, 1.0)
+    if load_n_per_m is not None and load_n_per_m < 0:
+        needs.append(dict(A_PULL))
     adhesive = repair.adhesive
     for value, key, words in ((adhesive.shear_strength_pa, "shear_strength", "the adhesive's shear strength"),
                               (adhesive.peel_strength_pa, "peel_strength", "the bond's peel strength"),

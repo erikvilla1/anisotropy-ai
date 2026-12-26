@@ -202,7 +202,7 @@ def test_a_load_per_unit_of_width_said_in_words_is_read_as_one():
                        ("N a mm of width", ("N", "mm")), ("kN for each metre", ("kN", "m")), ("lbf each in of width", ("lbf", "in")), ("lbf each in.", ("lbf", "in")),
                        ("lbf for each in acting down", ("lbf", "in"))]:
         assert line_load_unit(unit) == line, unit
-    for unit in ("N each side", "N and 2 mm", "N an hour", "N, 2 mm", "N for every test", "kN each in the first row", "kN each in shear"):
+    for unit in ("N each side", "N and 2 mm", "N an hour", "N, 2 mm", "N for every test", "kN each in the first row", "kN each in two rows"):
         assert line_load_unit(unit) is None, unit
     message = "A strip 40 mm wide, pushed down with 3 N for each millimetre of its width"
     quote = "pushed down with 3 N for each millimetre of its width"

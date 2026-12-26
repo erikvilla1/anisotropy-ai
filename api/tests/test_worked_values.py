@@ -6,7 +6,7 @@ import math
 import pytest
 
 from anisotropy_api.planner import decimal_points
-from anisotropy_api.worked_values import is_working, work, worked_entry, workings_said
+from anisotropy_api.worked_values import is_working, plain_value, work, worked_entry, workings_said
 
 
 @pytest.mark.parametrize("sentence, written, unit, kind, value, given, said", [
@@ -50,7 +50,58 @@ def test_a_count_is_whole_and_a_number_copied_has_no_working_to_show():
     sentence = "Two rows of 3 rivets, 12 rivets in all over 30 mm."
     assert worked_entry("rows.all.bolts", "=12/4", None, "count", sentence)[0] == {"path": "rows.all.bolts", "value": 3, "unit": None, "worked": "12 / 4 = 3"}
     assert "whole number" in worked_entry("rows.all.bolts", "=3/2", None, "count", sentence)[1]
-    assert "worked" not in worked_entry("steps.1.length", "=30 mm", None, "length", sentence)[0]
+    assert "one number is no working" in worked_entry("steps.1.length", "=30 mm", None, "length", sentence)[1]  # the planners copy it, below
+
+
+@pytest.mark.parametrize(("sentence", "written", "kind", "why"), [
+    # an angle has its degrees, and is never worked as radians
+    ("The scarf in the 3 mm skin is cut at an angle of 5.", "=3 mm/tan(5)", "length", "write it with its unit"),
+    ("The scarf in the 3 mm skin has a 1 degree angle.", "=3 mm/tan(1)", "length", "write it with its unit"),
+    ("The bevel is 45 degrees on a 3 mm tab.", "=45 degrees*1.0", "ratio", None),
+    ("The bevel is 30 degrees, and 15 degrees more at the toe.", "=30 degrees + 15 degrees", "ratio", "an angle is copied"),
+    # a unit is the one the sentence gives the number
+    ("Two plates lap in a 40 mm strip.", "=40 mm - 2 mm", "length", "2 mm in it is not"),
+    ("Two rows of 3 bolts in a 40 mm strip.", "=40 mm - 3 mm", "length", "3 mm in it is not"),
+    ("Two rows of 6 bolts carry 9 kN.", "=6 kN + 9 kN", "force", "6 kN in it is not"),
+    ("A torque of 5 N·m on a 10 mm pin.", "=5 N/10 mm", "N", "5 N in it is not"),
+    ("A 5 mm plate and a 5 in strap.", "=5/2", "length", "more than one unit"),
+    ("The strain is 4 % and the force 9 kN.", "=9 kN*4", "force", "write its unit beside it"),
+    ("It runs from -30 mm to 40 mm.", "=40 mm - 30 mm", "length", "with its sign"),
+    # a count counts what the sentence counts
+    ("Bolts of 6 mm join the plates.", "=2*2", "count", "sentence's own"),
+    ("Two rows of bolts join the plates.", "=2*2", "count", "counts what the sentence does not"),
+    ("Two plates of 12 mm are bolted.", "=12/2", "count", None),
+    # two temperatures are stated as they stand, so their order and their scales are the reader's
+    ("Cured at 60 °C and used at 20 °C.", "=60 °C - 20 °C", "delta_T", "temperature.cure"),
+    ("Cured at 120 °C and used at 68 °F.", "=68 °F - 120 °C", "delta_T", "temperature.cure"),
+])
+def test_a_number_in_a_working_is_what_the_sentence_makes_of_it(sentence, written, kind, why):
+    """ADR-0207 amendment 6."""
+    entry, reason = worked_entry("p", written, None, kind, decimal_points(sentence))
+    assert entry is None and (why is None or why in reason), reason
+
+
+@pytest.mark.parametrize(("sentence", "written", "kind", "value"), [
+    ("The scarf in the 3 mm skin is cut at 30º.", "=3 mm/tan(30°)", "length", 3 / math.tan(math.radians(30))),
+    ("The scarf in the 3 mm skin is cut at 30 degrees.", "=3 mm/tan(30)", "length", 3 / math.tan(math.radians(30))),
+    ("The scarf in the 3 mm skin is cut at an angle of 5.", "=3 mm/tan(5 deg)", "length", 3 / math.tan(math.radians(5))),
+    ("The bolts take 9, 6 and 5 kN.", "=9 kN + 6 kN + 5 kN", "force", 20000), ("A 3 x 40 mm strap at 90 MPa.", "=3 mm*40 mm*90 MPa", "force", 10800),
+    ("All sizes in mm: lap 30, gap 5.", "=30 mm - 5 mm", "length", 25), ("Each plate is two millimetres thick.", "=2 millimetres*2", "length", 4),
+    ("It runs from -30 mm to 40 mm.", "=40 mm - (-30 mm)", "length", 70), ("Two rows of three bolts.", "=2*3", "count", 6),
+])
+def test_a_number_takes_the_unit_its_list_its_column_or_its_words_give_it(sentence, written, kind, value):
+    entry, reason = worked_entry("p", written, None, kind, decimal_points(sentence))
+    unit = {"kN": 1000}.get(entry["unit"], 1) if entry else 1
+    assert entry, reason
+    assert entry["value"] * unit == pytest.approx(value, rel=1e-5)
+
+
+@pytest.mark.parametrize(("written", "unit", "plain"), [
+    ("=500 MPa", None, ("500", "MPa")), ("= 500 MPa*1", None, ("500", "MPa")), ("=1*500 MPa", None, ("500", "MPa")), ("=(500 MPa)", None, ("500", "MPa")), ("=500", "MPa", ("500", "MPa")),
+    ("=4", None, ("4", None)), ("=-40 °C", None, ("-40", "°C")), ("=90 N/mm", None, ("90", "N/mm")), ("=5 kN/5 mm", None, ("=5 kN/5 mm", None)), ("=2*3 mm", None, ("=2*3 mm", None)), ("=60 °C - 20 °C", None, ("=60 °C - 20 °C", None)), ("=9 kN - 6 kN", None, ("=9 kN - 6 kN", None)), ("500", "MPa", ("500", "MPa")),
+])
+def test_one_number_is_a_value_to_copy(written, unit, plain):
+    assert plain_value(written, unit) == plain
 
 
 def test_the_line_says_each_working_once():
