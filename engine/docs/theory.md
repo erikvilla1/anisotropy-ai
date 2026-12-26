@@ -1353,7 +1353,7 @@ M_i' &= -Q_i + N_i w_i' + \tau (h_i + g), & M_o' &= -Q_o + N_o w_o' + \tau (h_o 
 \end{aligned}
 ```
 
-$`\sigma`$ is the peel. The terms $`N w'`$ are the load acting on the deflected shape. The adherends run on outside the lap until they are back on the line of the load, so at the lap's ends $`M = P w`$ and $`w' = \pm\sqrt{P/D}\, w`$, with $`w`$ measured from that line, and each adherend's own tip carries nothing. An adhesive with a plastic strain stated keeps $`\tau = \tau_p`$ past its elastic limit, and fails where its largest strain is $`\tau_p / G + \gamma_p`$. Solved by `bent_states`; the load at which a surface's stress $`N/t + 6|M|/t^2`$, the shear, the strain or the peel reaches its strength is found by `loads_reaching` (`repair/bent_lap.py`, ADR-0184 amendment 46).
+$`\sigma`$ is the peel. The terms $`N w'`$ are the load acting on the deflected shape. The adherends run on outside the lap until they are back on the line of the load, so at the lap's ends $`M = P w`$ and $`w' = \pm\sqrt{P/D}\, w`$, with $`w`$ measured from that line, and each adherend's own tip carries nothing. An adhesive with a plastic strain stated keeps $`\tau = \tau_p`$ past its elastic limit, and fails where its largest strain is $`\tau_p / G + \gamma_p`$. The states are computed by `bent_states`. The load at which a surface's stress $`N/t + 6|M|/t^2`$, the shear, the strain or the peel reaches its strength is computed by `loads_reaching` (`repair/bent_lap.py`, ADR-0184 amendment 46).
 
 <!-- code: bent_states, loads_reaching -->
 
