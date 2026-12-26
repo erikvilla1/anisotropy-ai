@@ -73,7 +73,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from decimal import Decimal
 from functools import lru_cache, partial
-from typing import Any
+from typing import Any, NamedTuple
 
 from anisotropy_engine.library import find_dataset, library_material, list_datasets, partial_strengths
 from anisotropy_engine.units import INCH, LBF, PSI
@@ -263,8 +263,18 @@ _ENERGY_SAID = re.compile(r"\benerg(?:y|ies)\b|\btoughness|kj\s*/\s*m|j\s*/\s*m"
 MORE_OF_IT = re.compile(rf"(?:\s*,\s*(?:and\s+)?|\s+and\s+){_ENERGY_VALUES}{_IN}{_WAYS}")
 # words that move an edge a set distance: the only words a move step stands on (ADR-0171 amendment 31)
 MOVE_SAID = re.compile(r"\b(?:mov\w+|displac\w+|pull\w*|push\w*|stretch\w*|extend\w*|extension|elongat\w+|compress\w*|shorten\w*|stroke|"
-                       r"cross[\s-]*head|travel\w*)\b")
-FREE_TO_NARROW = re.compile(r"\bfree\s+to\s+(?:narrow|neck|contract|shrink)\w*|\bpoisson\w*\s+contraction\b")
+                       r"cross[\s-]*head|travel\w*|drawn\s+(?:away|apart|out)|separat\w+)\b")
+# An edge left free to change its width, however it is said (ADR-0171 amendment 33): "free to narrow", "both ends may contract across the
+# width", "the width is unrestrained", "nothing stops it necking"
+_NARROWS = r"(?:narrow|neck|contract|shrink)"
+_WIDTH = r"(?:width|sideways|(?:lateral|transverse)(?:ly)?(?!\s+(?:edges?|sides?)))"
+FREE_TO_NARROW = re.compile(
+    rf"\bfree\s+to\s+{_NARROWS}\w*|\bpoisson\w*\s+contraction\b|\b(?:may|can|allowed\s+to|able\s+to|let|lets|allows?|permits?)\s+"
+    rf"(?:(?:it|them|the|to|its|their|ends?|grips?|strip|coupon|specimen|width)\s+){{0,4}}{_NARROWS}\w*"
+    rf"|\b{_WIDTH}\s+(?:(?:is|are|stays?|left|kept|remains?)\s+)*(?:free|unrestrained|unconstrained|not\s+(?:held|restrained|constrained|clamped))\b"
+    rf"|\b(?:free|unrestrained|unconstrained|not\s+(?:held|restrained|constrained|clamped))\s+(?:(?:in|across|along|over|at|the|its|their)\s+){{0,2}}{_WIDTH}\b"
+    rf"|\b(?:not|nothing|nor|never)\s+(?:stops?|prevents?|keeps?|restrains?|holds?)\s+(?:\w+\s+){{0,4}}(?:{_NARROWS}\w*|width)\b"
+    rf"|\b(?:no|without(?:\s+any)?)\s+(?:lateral|sideways|transverse|width(?:wise)?)\s+(?:restraint|constraint)\b")
 NOT_READY_LISTED = 3  # problems a question asked back before a solve names; past them, how many more
 # The layup design (ADR-0174), held to what its reader takes (`anisotropy_fea.part_design.read_design`, ADR-0173): the route reads the
 # design again by that reader before any job starts, so a value past these is refused there too.
@@ -322,6 +332,41 @@ MATERIAL_LABELS: dict[str, re.Pattern] = {
     "F6": re.compile(rf"(?<![a-z0-9])(?:f\s*_?\s*[{{(]?\s*6|s\s*_?\s*[{{(]?\s*(?:12|lt)?){_LABEL_END}|\b(?:in[\s-]*plane\s+)?shear\s+strength"),
     "density": re.compile(r"\bdensity\b|(?<![a-z])rho(?![a-z])|ρ"),
 }
+# The same constants as a material step may copy them (ADR-0171 amendment 33): the names above, and the shorter ones an engineer says
+# beside a stress ("fibre tension 2100 MPa", "in-plane shear 90 MPa", "fibre-direction modulus 140 GPa"). A name alone says too little to
+# be looked for in a whole sentence, so only a copy a step gives as that constant is read by them.
+_ALONG = r"(?:fib(?:re|er)s?(?:[\s-]+direction)?|longitudinal|axial)"
+_ACROSS = r"(?:matrix|transverse|cross[\s-]+fib(?:re|er))"
+_TO_FIBRES = {"along": r"\s+(?:along|parallel\s+to|in)\s+(?:the\s+)?fib\w*(?:\s+direction)?",
+              "across": r"\s+(?:across|perpendicular\s+to|transverse\s+to|normal\s+to)\s+(?:the\s+)?fib\w*(?:\s+direction)?"}
+
+
+def _strength_said(side: str, way: str) -> str:
+    """A strength's names: the side it acts on then the way ("fibre tension", "matrix strength in tension"), or the way then the side
+    ("tensile strength across the fibres")."""
+    acts = _ALONG if side == "along" else _ACROSS
+    return (rf"\b{acts}\s+(?:strength\s+)?(?:(?:in|under|for)\s+)?{way}(?:\s+strength)?\b|\b{way}(?:\s+strength)?{_TO_FIBRES[side]}")
+
+
+def _strength_symbol(axis: str, way: str) -> str:
+    """A strength's symbol as other books write it: F1tu, F11t, S1t, sigma_2c."""
+    return rf"(?<![a-z0-9])(?:f|s|σ|sigma)\s*_?\s*[{{(]?\s*{axis}{{1,2}}\s*_?\s*{way}u?{_LABEL_END}"
+
+
+_MODULUS_SAID = r"\s+(?:young'?s\s+|elastic\s+)?(?:modul\w*|stiffness)"
+MATERIAL_SAID: dict[str, re.Pattern] = {
+    **MATERIAL_LABELS,
+    "E1": re.compile(rf"{MATERIAL_LABELS['E1'].pattern}|\b{_ALONG}{_MODULUS_SAID}|\b(?:modul\w*|stiffness){_TO_FIBRES['along']}"),
+    "E2": re.compile(rf"{MATERIAL_LABELS['E2'].pattern}|\b{_ACROSS}{_MODULUS_SAID}|\b(?:modul\w*|stiffness){_TO_FIBRES['across']}"),
+    "G12": re.compile(rf"{MATERIAL_LABELS['G12'].pattern}|\b(?:in[\s-]*plane\s+)?shear\s+stiffness"),
+    "F1t": re.compile(rf"{MATERIAL_LABELS['F1t'].pattern}|{_strength_symbol('1', 't')}|{_strength_said('along', '(?:tension|tensile)')}"),
+    "F1c": re.compile(rf"{MATERIAL_LABELS['F1c'].pattern}|{_strength_symbol('1', 'c')}|{_strength_said('along', '(?:compression|compressive)')}"),
+    "F2t": re.compile(rf"{MATERIAL_LABELS['F2t'].pattern}|{_strength_symbol('2', 't')}|{_strength_said('across', '(?:tension|tensile)')}"),
+    "F2c": re.compile(rf"{MATERIAL_LABELS['F2c'].pattern}|{_strength_symbol('2', 'c')}|{_strength_said('across', '(?:compression|compressive)')}"),
+    # the s of "[0/90]s" or "the ply's" is no shear strength
+    "F6": re.compile(r"(?<![\])'])(?:" + MATERIAL_LABELS["F6"].pattern + r")|(?<![a-z0-9])f\s*_?\s*12u?(?![a-z0-9*])(?!\s*\*)"
+                     r"|\b(?:in[\s-]*plane\s+)?shear\b(?!\s+(?:modul|stiff|strength))"),
+}
 MATERIAL_WORDS = {"name": "its name", "E1": "E1", "E2": "E2", "G12": "G12", "nu12": "nu12", "G13": "G13", "G23": "G23", "F1t": "F1t", "F1c": "F1c", "F2t": "F2t",
                   "F2c": "F2c", "F6": "F6", "density": "its density", "total_thickness": "the layup's total thickness",
                   "load_size": "the load's sizes", "ratio_size": "the size the listed ratios are taken of"}
@@ -372,7 +417,9 @@ FREE_IN_PLANE = (r"\bfree(?:\s+to\s+(?:slide|move|translate|expand|contract))?\s
 # The words that name a support's kind, a criterion, a direction along z, a pull and a push. Nothing is set that the sentence does not say.
 HOLD_STEMS = {
     # a fastening said solid, rigid or firm ("bolted solidly", "rigidly riveted") holds as a clamp (ADR-0171 amendment 19)
-    "clamped": r"\b(?:clamp\w*|fix(?:ed|es|ing)?|built[\s-]*in|encastr\w*|cantilever\w*"
+    # a grip, or an edge held fully, holds as a clamp unless the words leave it free to narrow or slide (ADR-0171 amendment 33)
+    "clamped": r"\b(?:clamp\w*|grip(?:s|ped|ping)?|(?:fully|completely|rigidly)\s+(?:held|restrained|constrained|supported)"
+               r"|(?:hold|held|restrain\w*|constrain\w*)\s+(?:\w+\s+){0,3}(?:fully|completely|rigidly|in\s+(?:all|every)\s+directions?)|fix(?:ed|es|ing)?|built[\s-]*in|encastr\w*|cantilever\w*"
                r"|(?:bolt|rivet|screw|fasten|attach|mount|weld|bond|glu)\w*\s+(?:\w+\s+)?(?:solid|rigid|firm|tight)(?:ly)?\b"
                r"|(?:solid|rigid|firm|tight)ly\s+(?:bolt|rivet|screw|fasten|attach|mount|weld|bond|glu)\w*)",
     "pinned": r"\b(?:pin|pins|pinned|pinning|hinge[ds]?|hinging)\b",
@@ -414,7 +461,7 @@ HOLD_NAMED = _hold_named()  # the words that name each support kind a hold step 
 # An edge held in chosen freedoms, in words (ADR-0171 amendment 19): the freedoms said held or free ("out-of-plane only", "held in z",
 # "built in against rotation but free to slide in the plane"); and the words a step's kind must not go against: a clamp holds every
 # freedom, a pin every translation, and a simple support also holds an edge along its own line
-HELD_NAMED = re.compile(r"\bonly\b|\bfree\s+to\b|\bfree(?:ly)?\s+(?:in|along|across)\b|\brestrain\w*|\bprevent\w*|\bheld\s+(?:in|along|against)\b"
+HELD_NAMED = re.compile(r"\bonly\b|\b(?:cannot|can't|can\s+not|(?:is|are)\s+not\s+(?:allowed|able)\s+to)\s+(?:move|slide|shift|travel)\b|\bfree\s+to\b|\bfree(?:ly)?\s+(?:in|along|across)\b|\brestrain\w*|\bprevent\w*|\bheld\s+(?:in|along|against)\b"
                         r"|\bagainst\s+(?:rotation|rotating|turning|twisting|moving|movement|sliding|slip\w*|translation)\b"
                         r"|\bout[\s-]+of[\s-]+(?:its\s+|the\s+)?plane\b|\bin[\s-]+(?:its\s+|the\s+)?plane\b|\bnormal\s+to\b"
                         # displacements named by their symbols and held at zero: two symbols with "held at zero", or symbols set equal to 0 (ADR-0171
@@ -429,8 +476,13 @@ OUT_OF_PLANE_ONLY = re.compile(r"\bout[\s-]+of[\s-]+(?:its\s+|the\s+|their\s+)?p
 ALONG_ITSELF = re.compile(r"\bheld\s+along\s+(?:its|their|the\s+edges?'?s?)\s+(?:own\s+)?(?:line|length)s?\b|\b(?:cannot|can't|can\s+not|not\s+free\s+to)"
                           r"\s+(?:slide|move\s+in[\s-]+(?:its\s+|the\s+|their\s+)?plane)\b|\b(?:restrained|held|fixed)\s+in[\s-]+(?:its\s+|the\s+"
                           r"|their\s+)?plane\b|\bin[\s-]+plane\s+(?:restrained|held|fixed)\b")
-FREE_TO_SLIDE = re.compile(r"\bfree\s+to\s+(?:slide|move|translate|displace|expand|contract)\b|\b(?:slides?|moves?)\s+freely\b")
+FREE_TO_SLIDE = re.compile(r"\b(?:can|may)\s+(?:still\s+)?slide\b|\bfree\s+to\s+(?:slide|move|translate|displace|expand|contract)\b|\b(?:slides?|moves?)\s+freely\b")
 FREE_TO_TURN = re.compile(r"\bfree\s+to\s+(?:rotate|turn|twist|hinge|pivot)\b|\b(?:rotates?|turns?)\s+freely\b")
+def names_freedoms(said: str) -> bool:
+    """Whether words say which freedoms an edge is held in: what it is held against, or what it is left free to do."""
+    return any(words.search(said) for words in (HELD_NAMED, FREE_TO_SLIDE, FREE_TO_NARROW))
+
+
 HELD_TURNS = re.compile(r"\bagainst\s+(?:rotation|rotating|turning|twisting)\b|\b(?:no|prevent\w*|restrain\w*)\s+(?:the\s+)?(?:rotation|turning)\b")
 CRITERION_NAMED = {"max_stress": re.compile(r"\bmax(?:imum)?[\s_-]*stress\b"), "tsai_hill": re.compile(r"\btsai[\s_-]*hill\b"),
                    "tsai_wu": re.compile(r"\btsai[\s_-]*wu\b")}
@@ -2211,7 +2263,7 @@ def _hold(args: dict[str, Any], edges: list[Edge], where: str, sentence: str, qu
         elif holds == SIMPLY_FREE and not flat:
             out.reasons.append(f"{SIMPLY_FREE} holds edges of flat walls only: on a curved wall the turn it holds would stop the edge "
                                "sliding along itself, so a curved wall's edge is simply supported")
-        elif holds in ("clamped", "pinned") and FREE_TO_SLIDE.search(said):
+        elif holds in ("clamped", "pinned") and (FREE_TO_SLIDE.search(said) or FREE_TO_NARROW.search(said)):
             out.reasons.append(f"the words leave the edges free to slide, and a {'clamp' if holds == 'clamped' else 'pin'} holds every "
                                "translation: hold them in the freedoms the words name (held), with the translations they leave free out")
         elif holds == "clamped" and FREE_TO_TURN.search(said):
@@ -2235,7 +2287,7 @@ def _hold(args: dict[str, Any], edges: list[Edge], where: str, sentence: str, qu
     if not isinstance(raw, list) or not raw or len(freedoms) != len(raw):
         out.reasons.append("a support held in chosen freedoms lists some of x, y, z, rx, ry and rz, each once")
         return out
-    if not HELD_NAMED.search(said):
+    if not names_freedoms(said):
         out.reasons.append("the words do not say which freedoms the edges are held in (such as \"out-of-plane only\" or \"free to "
                            "slide in the plane\"); a support is held in chosen freedoms only as the sentence names them")
         return out
@@ -2306,7 +2358,7 @@ def _move(args: dict[str, Any], edges: list[Edge], where: str, sentence: str, qu
             out.reasons.append("a move held in chosen freedoms lists some of x, y, z, rx, ry and rz, each once")
         elif axis not in freedoms:
             out.reasons.append(f"the edges move along {axis}, so the support holds {axis}: its freedoms name it")
-        elif freedoms != [axis] and not HELD_NAMED.search(said):
+        elif freedoms != [axis] and not names_freedoms(said):
             out.reasons.append("the words do not say which other freedoms the moved edges are held in; beside its move a support is "
                                f"held in more than {axis} only as the sentence names them")
     elif not HOLD_NAMED[holds].search(text):
@@ -3135,7 +3187,7 @@ def _run_unit(plain: str, end: int, kind: tuple[str, ...]) -> str:
         if own and unit_named(own.group(1)) in STRESS_UNITS:
             return unit_named(own.group(1))
         gap = _LIST_GAP.match(plain, end)
-        label = next((m for m in (MATERIAL_LABELS[w].match(plain, gap.end()) for w in kind) if m), None) if gap else None
+        label = next((m for m in (MATERIAL_SAID[w].match(plain, gap.end()) for w in kind) if m), None) if gap else None
         value = _VALUE.match(plain, label.end()) if label else None
         if value is None:
             return ""
@@ -3150,23 +3202,131 @@ def _list_unit(what: str, number: Decimal, sentence: str) -> str:
     if not kind:
         return ""
     plain = _plain(sentence)
-    units = {_run_unit(plain, value.end(), kind) for label in MATERIAL_LABELS[what].finditer(plain)
+    units = {_run_unit(plain, value.end(), kind) for label in MATERIAL_SAID[what].finditer(plain)
              if (value := _VALUE.match(plain, _past_chain(plain, label.end()))) is not None and Decimal(value.group(1)) == number}
     return units.pop() if len(units) == 1 else ""
 
 
+# A constant written value first ("310 ksi fibre tension", "44 GPa for the longitudinal modulus", "68 MPa (S)"): what may stand between
+_VALUE_THEN = re.compile(r"\s*[(,]?\s*(?:(?:for|as|in|of|is)\s+)?(?:(?:the|its|a|an)\s+)?(?:ply'?s?\s+)?")
+_STRESS_NUMBER = re.compile(r"(?<![\w./\[-])([-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[-+]?\d+)?)(?![\w./]*\])")
+_SENTENCE_END = re.compile(r"[.;](?=\s|$)")
+# the unit of every value of a list said once, in its heading ("Strengths in MPa:", "moduli (GPa)") or after it (", all in MPa")
+_UNIT_SAID = re.compile(r"(?:\bin\s+|[(\[]\s*(?:all\s+)?(?:in\s+)?)([a-z]+(?:\s*/\s*[a-z]+(?:\s*\^?\s*2|²)?)?)(?![a-z0-9])")
+
+
+def _stress_unit(plain: str, end: int) -> tuple[str, int]:
+    """The stress unit right after a number that ends at `end`, and where it ends; ("", end) for none."""
+    after = UNIT_AFTER.match(plain, end)
+    named = unit_named(after.group(1)) if after else None
+    return (named, after.end()) if named in STRESS_UNITS else ("", end)
+
+
+_NAME_AGAIN = re.compile(r"\s*[(\[,]\s*")  # "longitudinal tensile strength (Xt) 2050 MPa", "Xt (fibre tension) = 2050 MPa"
+_BY_SLASH = re.compile(r"\s*(?:=|:|is|are|of)?\s*(\d+(?:\.\d*)?|\.\d+)\s*/\s*(\d+(?:\.\d*)?|\.\d+)(?!\s*/)")  # "Xt/Xc = 2050/1320 MPa"
+
+
+def _past_name(plain: str, what: str, end: int) -> int:
+    """Where a constant's name ends when it is said twice over, by its words and its symbol."""
+    while (gap := _NAME_AGAIN.match(plain, end)) and (again := MATERIAL_SAID[what].match(plain, gap.end())):
+        end = again.end() + (1 if plain[again.end():again.end() + 1] in (")", "]") else 0)
+    return end
+
+
+class Written(NamedTuple):
+    """One constant of a ply as plain text writes it: which it is, its number, its stress unit ("" for none) and where it stands."""
+
+    what: str
+    number: Decimal
+    unit: str
+    start: int
+    end: int
+
+
+@lru_cache(maxsize=256)
+def _constants_written(plain: str) -> tuple[Written, ...]:
+    """Every constant of a ply plain text writes, its name and its number side by side in either order: read from the left, each name and
+    each number taken once, so in "310 ksi fibre tension 190 ksi fibre compression" the 190 is the compression's (ADR-0171 amendment 33).
+    Two names and two numbers either side of a slash are read in order."""
+    names = sorted((m.start(), -m.end(), what) for what, said in MATERIAL_SAID.items() if what != "density" for m in said.finditer(plain))
+    numbers = [(m.start(1), m.end(1), Decimal(m.group(1))) for m in _STRESS_NUMBER.finditer(plain)]
+    found: list[Written] = []
+    taken = 0  # where the last one read ends
+    for n, (start, minus_end, what) in enumerate(names):
+        if start < taken:
+            continue
+        end = _past_name(plain, what, -minus_end)
+        slash = re.match(r"\s*/\s*", plain[end:])
+        other = next(((s, -e, w) for s, e, w in names[n + 1:] if slash and s == end + slash.end() and w != what), None)
+        both = _BY_SLASH.match(plain, _past_name(plain, other[2], other[1])) if other else None
+        if both:
+            unit, taken = _stress_unit(plain, both.end())
+            found += [Written(what, Decimal(both.group(1)), unit, start, taken), Written(other[2], Decimal(both.group(2)), unit, start, taken)]
+            continue
+        before = None
+        for at, stops, number in numbers:
+            if taken <= at < start:
+                unit, stops = _stress_unit(plain, stops)
+                if _VALUE_THEN.fullmatch(plain, stops, start):
+                    before = Written(what, number, unit, at, end)
+        after = _VALUE.match(plain, _past_chain(plain, end))
+        if before is not None and not (after and re.match(r"\s*[=:]", plain[end:])):
+            found.append(before)
+            taken = end
+        elif after is not None:
+            unit, taken = _stress_unit(plain, after.end())
+            found.append(Written(what, Decimal(after.group(1)), unit, start, taken))
+    return tuple(found)
+
+
+def _said_unit(what: str, number: Decimal, sentence: str) -> str:
+    """The stress unit the sentence says once for the list a constant stands in, in the same sentence: in its heading before it
+    ("Strengths in MPa: Xt 1150, ..."), or after it ("..., S 68, all in MPa"). "" for none, or where two are said."""
+    plain = _plain(sentence)
+    units: set[str] = set()
+    for one in _constants_written(plain):
+        if one.what != what or one.number != number or one.unit:
+            continue
+        said = _unit_of_list(plain, one.start, one.end, lambda text: unit_named(text) if unit_named(text) in STRESS_UNITS else None)
+        units |= {said} if said else set()
+    return units.pop() if len(units) == 1 else ""
+
+
+def _unit_of_list(plain: str, start: int, end: int, named: Callable[[str], str | None]) -> str | None:
+    """The unit said once for a list in the sentence that holds what stands from `start` to `end`: the last one said before it, else the
+    first after it."""
+    begins = max((m.end() for m in _SENTENCE_END.finditer(plain, 0, start)), default=0)
+    ends = next((m.start() for m in _SENTENCE_END.finditer(plain, end)), len(plain))
+    heading = [u for m in _UNIT_SAID.finditer(plain, begins, start) if (u := named(m.group(1)))]
+    after = [u for m in _UNIT_SAID.finditer(plain, end, ends) if (u := named(m.group(1)))]
+    return heading[-1] if heading else after[0] if after else None
+
+
 def _labelled(what: str, text: str, sentence: str = "") -> tuple[Decimal | None, str, str]:
-    """One value of a material as copied: the label that says what it is, then its number and unit, nothing after; the number, the unit
-    as written ("" for none) and why not ("" when it is one). A strength or a modulus copied with no unit takes the one the sentence
-    writes after the last value of its list (`_list_unit`)."""
+    """One value of a material as copied: the label that says what it is, then its number and unit, nothing after, or the value and then
+    its label (ADR-0171 amendment 33); the number, the unit as written ("" for none) and why not ("" when it is one). A strength or a
+    modulus copied with no unit takes the one the sentence writes after the last value of its list (`_list_unit`) or says once for the
+    list (`_said_unit`). A copy that pairs a name with a number the sentence gives another name is not taken."""
     plain = _plain(text)
-    label = MATERIAL_LABELS[what].search(plain)
+    label = MATERIAL_SAID[what].search(plain)
     if label is None:
         return None, "", (f"its copy of {MATERIAL_WORDS[what]} has no label that says it is {MATERIAL_WORDS[what]}: a constant is copied "
                           "with its label, as the sentence writes it")
+    if what != "density":  # its name and its number side by side, in either order, as the whole sentence pairs them
+        written = _constants_written(plain)
+        own = [one for one in written if one.what == what]
+        in_sentence = {one.number for one in _constants_written(_plain(sentence)) if one.what == what} if sentence else set()
+        if len(own) == 1 and in_sentence and own[0].number not in in_sentence:
+            return None, "", (f"its copy of {MATERIAL_WORDS[what]} takes {_written(own[0].number)}, which the sentence writes for another "
+                              "constant: copy the value with the name that is its own")
+        # value first, by a slash, or named twice over: nothing else may stand in the copy
+        if len(own) == 1 and all(one.start == own[0].start for one in written) and len(numbers_written(
+                "".join(" " if own[0].start <= k < own[0].end else c for k, c in enumerate(plain)))) == 0 \
+                and (len(written) > 1 or _VALUE.match(plain, _past_chain(plain, label.end())) is None):
+            return own[0].number, own[0].unit or (_said_unit(what, own[0].number, sentence) if sentence and what != "nu12" else ""), ""
     value = _VALUE.match(plain, _past_chain(plain, label.end()))
     if value is None:
-        return None, "", f"its copy of {MATERIAL_WORDS[what]} gives no number right after its label"
+        return None, "", f"its copy of {MATERIAL_WORDS[what]} gives no number right beside its label"
     number, end, unit = Decimal(value.group(1)), value.end(), ""
     if what == "density":
         named = DENSITY_UNIT.match(plain, end)
@@ -3181,7 +3341,7 @@ def _labelled(what: str, text: str, sentence: str = "") -> tuple[Decimal | None,
     if numbers_written(plain[end:]):
         return None, "", f"its copy of {MATERIAL_WORDS[what]} holds more than one value: copy one label and its value"
     if not unit and sentence:
-        unit = _list_unit(what, number, sentence)
+        unit = _list_unit(what, number, sentence) or ("" if what in ("density", "nu12") else _said_unit(what, number, sentence))
     return number, unit, ""
 
 
@@ -3256,8 +3416,9 @@ def material_question(sentence: str, offer: Offer) -> str | None:
     plain = _plain(sentence)
     if NOT_A_PLY.search(plain) or any(isinstance(m, dict) for m in offer.setup.get("materials") or []):
         return None
-    stated = [what for what in MATERIAL_NEEDS
-              if any(VALUE_AFTER.match(plain, _past_chain(plain, found.end())) for found in MATERIAL_LABELS[what].finditer(plain))]
+    beside = {one.what for one in _constants_written(plain)}
+    stated = [what for what in MATERIAL_NEEDS if what in beside
+              or any(VALUE_AFTER.match(plain, _past_chain(plain, found.end())) for found in MATERIAL_LABELS[what].finditer(plain))]
     if not stated or len(stated) == len(MATERIAL_NEEDS):
         return None
     asks = [f"its {_listed([MATERIAL_WORDS[what] for what in MATERIAL_NEEDS if what not in stated])}"]
@@ -4830,6 +4991,9 @@ def buckling_setup(setup: dict[str, Any]) -> dict[str, Any]:
     return {**setup, "analysis": "buckling", "modes": BUCKLING_MODES}
 
 
+_BARE_BEFORE = re.compile(r"(?<![\w./-])(\d+(?:\.\d*)?|\.\d+)\s+$")
+
+
 def _shared_energies(plain: str) -> dict[str, set[tuple[Decimal, str, float]]]:
     """The fracture energies said once for more than one way the fibre or the matrix fails (`SHARED_ENERGIES`), each by the setup's key.
     A value with no unit takes the last one's of its list. Words with one way only are the labels' own (`ENERGY_LABELS`) where the way
@@ -4879,6 +5043,11 @@ def stated_energies(sentence: str) -> tuple[dict[str, tuple[Decimal, str, float]
                 return None
             end = value.end()
 
+    def unit_of_list(start: int, end: int) -> tuple[str, Decimal] | None:
+        """An energy's unit said once for the list, in its heading or after it ("Fracture energies in kJ/m^2: ...")."""
+        said = _unit_of_list(plain, start, end, lambda text: own.lastgroup if (own := ENERGY_UNIT.fullmatch(text)) else None)
+        return ENERGY_UNITS[said] if said else None
+
     shared = _shared_energies(plain)
     found: dict[str, tuple[Decimal, str, float]] = {}
     reasons: list[str] = []
@@ -4886,7 +5055,10 @@ def stated_energies(sentence: str) -> tuple[dict[str, tuple[Decimal, str, float]
         read = set(shared.get(key, ()))
         for label in pattern.finditer(plain):
             value = _VALUE.match(plain, label.end())
-            unit = unit_after(value.end()) if value else None
+            unit = (unit_after(value.end()) or unit_of_list(label.start(), value.end())) if value else None
+            if value is None:  # "88 fibre tension" under a heading that says the unit
+                before = _BARE_BEFORE.search(plain, 0, label.start())
+                value, unit = before, unit_of_list(before.start(), label.end()) if before else None
             if unit is not None:
                 read.add((Decimal(value.group(1)), unit[0], float(Decimal(value.group(1)) * unit[1])))
         if len({f"{entry[2]:.6g}" for entry in read}) == 1:  # one value, written in two units or twice

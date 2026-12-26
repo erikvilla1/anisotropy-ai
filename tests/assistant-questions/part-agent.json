@@ -448,6 +448,9 @@
    "source": "the damaged part brief, 2026-12-25 (ADR-0237)"},
   {"ask": "what if the damage was 30 mm wide and went right through", "kind": "change", "style": "loose", "page": "part", "part": "skin-panel-surface", "setup": "part-damage", "damaged": true, "route": "plan",
    "live": {"plan": {"state": "proposed", "tools": ["check", "damage"], "never": ["layup", "repair", "solve"]}, "judge": "On the panel whose damage was just worked: the damage at the same place, now 30 mm across and right through the wall"},
-   "source": "the damaged part brief, 2026-12-25 (ADR-0237)"}
+   "source": "the damaged part brief, 2026-12-25 (ADR-0237)"},
+  {"ask": "The panel is a glass tape: 41 GPa longitudinal modulus, 10.4 GPa transverse modulus, 4.1 GPa shear modulus, Poisson ratio 0.28. Strengths in MPa: 1080 fibre tension, 640 fibre compression, 42 matrix tension, 145 matrix compression, 71 in-plane shear. Lay up [45/-45/0]s of it on all walls, each ply 0.2 mm. Fracture energies in kJ/m2: 78 fibre tension, 52 fibre compression, 0.4 matrix tension, 1.3 matrix compression. Hold the end at x = 0 and pull the end at x = 200 by 6 mm along x; both ends may contract across the width. What is the peak load?", "kind": "command", "style": "units", "page": "part", "part": "skin-panel-surface", "route": "plan",
+   "live": {"plan": {"state": "proposed", "tools": ["material", "layup", "hold", "move", "check", "solve", "answer"], "regions": ["W1"]}, "judge": "States the tape by its nine values, each written value first with the words that name it and the strengths in MPa by their heading; lays up [45/-45/0]s with plies of 0.2 mm; holds x = 0 along x alone and moves x = 200 by 6 mm along +x held along x alone, neither clamped, since both ends may contract; one progressive step whose line gives the four fracture energies as the sentence writes them (78, 52, 0.4 and 1.3 kJ/m^2); one answer step asks the peak load. Asks nothing back"},
+   "source": "a ply's constants written value first, with a unit said once in a heading (ADR-0171 amendment 33)"}
  ]
 }
