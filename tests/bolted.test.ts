@@ -306,6 +306,7 @@ test("under a total force joints are compared by the force they fail at, and a s
   const said = boltedSizeView(size, report)!;
   assert.match(said.lead, /has to be at least 36\.13 mm to carry the 15,000 N$/);
   assert.ok(said.rest.includes("Above 300 mm it fails again.") && said.rest.some((line) => line.includes("one line of bolts")));
+  assert.ok(said.rest.includes("The 40 mm you gave is enough.") && boltedSizeView({ ...size, stated: 310 }, report)!.rest.includes("The 310 mm you gave is not enough."));
   assert.equal(said.table.rows[1].cells[1], "≤ 15,000");
 });
 
