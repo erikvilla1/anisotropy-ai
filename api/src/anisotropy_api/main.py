@@ -7641,9 +7641,14 @@ def workspace_assistant(request: Request, response: Response) -> AssistantInfo:
     """Whether a model reads the chat's messages here (ADR-0088); the page asks once. Not a run: nothing is computed or recorded. With a
     model, whether the Assistant check has been run with it (ADR-0121 amendment 8); the check after a deploy reads it. A check of ours,
     which signs in with no email, is told in a header what it may still spend this month (ADR-0138 amendment 7), and our own testing,
-    by service token or by its actor, whose key it asks with (amendment 8)."""
+    by service token or by its actor, whose key it asks with (amendment 8). A made-up person of a set of problems solved at once is
+    told what its own requests are answered by."""
     actor = request.headers.get("X-Anisotropy-Actor")  # said by a test alone: the page asks this with no actor
     assistant = _asks_with(request, actor)
+    if is_batch_person(_email(request)):
+        # a set's made-up person is told what will answer it (ADR-0241 amendment 1): with the set's AI off, or its day's dollars spent,
+        # that is the template, and the page then works as on a site with no model and sends no sentence to a model that is not asked
+        assistant = _assistant(request, actor)
     if _is_testing(request, actor):
         response.headers[MODEL_KEY_HEADER] = "testing" if getattr(request.app.state, "testing_assistant", None) is not None else "site"
     if _email(request) is None and (left := _checks_left(request)) is not None:

@@ -55,6 +55,18 @@ function look(selector: string): { path: string; chat: Said[]; notes: string[]; 
 /** A file of a job: the API answers it with a link the bucket has signed (the site check's `FILE`, scripts/site-check/run.ts). */
 const FILE = /\/v1\/coupon-jobs\/[^/]+\/files\/[^/]+$/;
 
+/** Whether a request to the site's `path` is given headers of ours: every one where the site is signed in to by the service token, the
+ * API's alone on a private copy, whose pages need none. */
+export const carries = (site: Pick<Site, "token">, path: string): boolean => Object.keys(site.token).length > 0 || path.startsWith("/api/");
+
+/** What a request of a session carries beside what the page sent: the service token on every request, and on the API's the made-up
+ * person, the private copy's sign-in and, with the AI off, the word that no model is asked. `apart`: a job's file where the token is
+ * sent, which is asked in two steps so that the token goes to the site alone and never on to the bucket its answer links to. */
+export function carried(site: Pick<Site, "token" | "headers" | "ai">, person: string, path: string, sent: Record<string, string>): { headers: Record<string, string>; apart: boolean } {
+  const api = path.startsWith("/api/"), token = Object.keys(site.token).length > 0;
+  return { headers: { ...sent, ...site.token, ...(api ? { ...site.headers, [BATCH_HEADER]: person, ...(site.ai ? {} : MODELS_OFF) } : {}) }, apart: token && FILE.test(path) };
+}
+
 /** Asks the site once with the service token, and says why when the token is not taken: the answer's status alone, never the request,
  * whose headers are the token. On anisotropy.dev Access gives a token no cookie (ADR-0114 amendment 6), so no cookie is looked for:
  * every request of the session carries the token, as the site check's do. */
@@ -78,13 +90,10 @@ export async function visit(browser: Browser, site: Site, problem: Problem, pers
     }
     const page = await context.newPage();
     page.setDefaultTimeout(60_000);
-    const extra = { ...site.headers, [BATCH_HEADER]: person, ...(site.ai ? {} : MODELS_OFF) }, token = Object.keys(site.token).length > 0;
-    await page.route((url) => url.origin === site.origin && (token || url.pathname.startsWith("/api/")), async (route) => {
+    await page.route((url) => url.origin === site.origin && carries(site, url.pathname), async (route) => {
       try {
-        const path = new URL(route.request().url()).pathname;
-        const headers = { ...route.request().headers(), ...site.token, ...(path.startsWith("/api/") ? extra : {}) };
-        if (!token || !FILE.test(path)) return await route.continue({ headers });
-        // the token goes to the site alone: the bucket's signed link is asked without it
+        const { headers, apart } = carried(site, person, new URL(route.request().url()).pathname, route.request().headers());
+        if (!apart) return await route.continue({ headers });
         const answer = await route.fetch({ headers, maxRedirects: 0 }), link = answer.headers()["location"];
         if (answer.status() !== 307 || !link) return await route.fulfill({ response: answer });
         return await route.fulfill({ response: await context.request.get(link, { headers: { Origin: site.origin } }) });
