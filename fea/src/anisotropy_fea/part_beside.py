@@ -21,7 +21,7 @@ the word of one mesh:
   by the rule that settles a part's own buckling (`part_settle.share_estimate`).
 
 Where one of the two does not hold, the loads are solved again on finer meshes, for this question alone, up to `FINER_MOST` elements.
-What is still not shown then is said: a factor is "no more than", and one above L does not clear the part.
+Neither goes on past `LIMIT_S` seconds, so the answer is never lost to its check. What is still not shown then is said: a factor is "no more than", and one above L does not clear the part.
 
 The answer's check `buckling` holds `run` True, `factor` (None where there is none up to `searched_to`), `strength` L, `first` True
 where the part buckles before its plies fail, `settled` whether the meshes show the factor (or that there is none) to `CLOSE`, `case`
@@ -33,6 +33,7 @@ Where our shell holds no solution of the answer (walls solved in CalculiX, or as
 from __future__ import annotations
 
 import math
+import time
 from collections.abc import Callable
 from dataclasses import dataclass
 
@@ -46,6 +47,7 @@ FAR = 10.0  # the factor is looked for up to this many times the one the plies c
 COARSER = 2  # the meshes coarser than a factor's own that show how far it still falls: with its own, the three an estimate takes
 SEEN = 2.0  # a wave a mesh holds two elements to the half wave is found on it under this many times its factor: (tan x / x)^2 = 1.62, x = pi / 4
 CLOSE = 0.05  # a factor whose meshes leave no more than this share of it is said as it is; past it, as the most it can be
+LIMIT_S = 240.0  # seconds the check is given: past it no other mesh is solved or searched, and what is not shown by then is said to be so
 FINER_MOST = 12_000  # the most elements of a mesh solved for this question alone, a few seconds each: a cost limit, ending in "not known"
 
 
@@ -104,17 +106,20 @@ class Found:
     size_mm: float
 
 
-def judge(solved: Solved, on: Callable[[int], Solved | None]) -> dict | None:
+def judge(solved: Solved, on: Callable[[int], Solved | None], until: float = math.inf) -> dict | None:
     """The check of an answer's buckling, or None where our shell holds no solution of it. `on(k)` gives the same loads solved on a mesh k
-    steps of `RATIO` coarser than the answer's, finer where k is below 0, or None where there is none."""
+    steps of `RATIO` coarser than the answer's, finer where k is below 0, or None where there is none. Past `until`, on the monotonic
+    clock, no further load case is judged: it is said not to be known."""
     if solved.setup.analysis not in JUDGED:
         return None
     all_of = loadings(solved)
     rated = [each for each in all_of if each.carries is not None]
     lowest = min(rated, key=lambda each: each.carries) if rated else None
     strength = None if lowest is None else lowest.carries
-    rows = [{**_followed(solved, loading, max(1.0, strength or 1.0), on), "case": loading.case, "own": loading.carries, "strength": strength,
-             "strength_case": None if lowest is None else lowest.case} for loading in all_of]
+    unasked = {"factor": None, "moves": None, "far": 0.0, "left": None, "size_mm": solved.model.element_size_mm, "settled": False, "holds": False,
+               "unasked": True}
+    rows = [{**(_followed(solved, loading, max(1.0, strength or 1.0), on) if time.monotonic() < until else unasked), "case": loading.case,
+             "own": loading.carries, "strength": strength, "strength_case": None if lowest is None else lowest.case} for loading in all_of]
     if not rows:
         return None
     chosen = min(rows, key=_order)
@@ -212,8 +217,9 @@ def _check(row: dict, analysis: str, moves: bool = False) -> dict:
         says = (f"{of} buckle{'s' if one else ''} the part at no factor up to {_said(row['far'])}"
                 + (f", {FAR:g} times the one {plies} at" if strength is not None and strength > 1 and row["far"] >= FAR * strength * (1 - 1e-9) else ""))
     elif factor is None:
-        says = (f"this mesh is too coarse to show whether {of} buckle{'s' if one else ''} the part"
-                + ("" if not fails else f" before {fails}") + ": ask for the load it buckles at, with smaller elements")
+        cause = "the time this check is given ran out before it could show" if row.get("unasked") else "this mesh is too coarse to show"
+        says = (f"{cause} whether {of} buckle{'s' if one else ''} the part"
+                + ("" if not fails else f" before {fails}") + ": ask for the load it buckles at" + ("" if row.get("unasked") else ", with smaller elements"))
     elif factor <= 1:
         says = (f"{of} buckle{'s' if one else ''} the part, at {at} times {'its' if one else 'their'} size{where}{coarse}"
                 + ("" if first or not fails else f", after {fails}")
@@ -244,8 +250,11 @@ def put_beside(solved: Solved, again: Callable[[float], Solved]) -> None:
     the setup's loads as a static setup with elements of that size, mm, where the study of the answer holds no such mesh. A solve
     that cannot be judged keeps the check it had, or, where it had none, says it was not checked."""
     made: dict[int, Solved | None] = {k: mesh for k, mesh in enumerate(reversed(solved.coarser), start=1)}
+    until = time.monotonic() + LIMIT_S
 
     def on(k: int) -> Solved | None:
+        if time.monotonic() > until:  # the job's own time is the answer's: this check may not take it all
+            return None
         if k not in made:
             try:
                 made[k] = again(solved.model.element_size_mm * RATIO**k)
@@ -255,7 +264,7 @@ def put_beside(solved: Solved, again: Callable[[float], Solved]) -> None:
 
     answer = solved.answer
     try:
-        check = judge(solved, on)
+        check = judge(solved, on, until)
     except KernelError as exc:
         return not_found(answer, str(exc))
     if check is not None:
