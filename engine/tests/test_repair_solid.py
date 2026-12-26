@@ -16,6 +16,8 @@ from anisotropy_engine.repair import (
     Adhesive, Repair, RepairError, RepairMaterial, ThroughThickness, adhesive_stiffness, far_field, plane_stress_stiffness, ply_axis_stress,
     ply_compliance, ply_stiffness, repair_from_dict, tape_through_thickness, turned_stiffness,
 )
+from anisotropy_engine.repair.repair_file import balanced, repair_report
+from anisotropy_engine.repair.solid import shear_held
 from anisotropy_engine.rotation import strain_transformation, transformed_reduced_stiffness
 
 ENGINE = Path(__file__).parents[1]
@@ -279,3 +281,26 @@ def test_half_a_set_of_typed_strengths_is_refused():
     data["steps"] = {"count": 2, "length": 12.5}
     with pytest.raises(RepairError, match="all of the ply strengths"):
         repair_from_dict(data)
+
+
+def test_a_laminate_held_from_shearing_is_as_much_stiffer_as_laminate_theory_says_and_a_balanced_one_not_at_all():
+    """ADR-0141 amendment 12: the stiffness along the load kept from shearing, over the free laminate's 1 / a_11 of the laminate theory."""
+    for angles in ((45, 45, 45, 45), (0, 45, 45, 0), (30, 30, 30, 30), (45, -45, -45, 45), (0, 45, -45, 90), (0, 90, 90, 0)):
+        repair = Repair(parent_material=SOLID, parent_angles=angles, damage_diameter_m=0.02, steps=1, step_length_m=0.01, adhesive=FILM,
+                        panel_length_m=0.2, panel_width_m=0.1)
+        A = abd_matrices([Ply(material=repair.parent_material.lamina, angle_deg=a, thickness_m=repair.ply_thickness_m) for a in repair.parent_angles])[0]
+        strain = np.linalg.solve(A, [1.0, 0.0, 0.0])
+        held = np.linalg.solve(A[:2, :2], [1.0, 0.0])
+        assert shear_held(repair) == pytest.approx(strain[0] / held[0], rel=1e-9)
+        assert balanced(repair) == (sorted(angles) == sorted(-a if a not in (0, 90) else a for a in angles)), angles
+
+
+def test_a_laminate_that_shears_as_it_is_pulled_is_not_followed_to_its_end_and_its_answer_says_so():
+    from anisotropy_engine.repair import bond_needs, ply_needs
+    from anisotropy_engine.repair.repair_file import A_BALANCED, UNBALANCED
+
+    one_way, load = repair_from_dict(stated(**{"parent.layup": [45] * 8}))
+    assert [need["path"] for need in bond_needs(one_way)] == ["laminate.layup"] and A_BALANCED in ply_needs(one_way)
+    assert repair_report(one_way, "mm-MPa", load)["not_checked"] == [UNBALANCED]
+    whole, load = repair_from_dict(stated())
+    assert A_BALANCED not in bond_needs(whole) and "not_checked" not in repair_report(whole, "mm-MPa", load)
