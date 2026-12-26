@@ -31,6 +31,7 @@ from . import account, setup_tools, specialists, tool_list
 from .layup_asked import thicker_question
 from .planner import MAX_QUESTION, _billed, _quote_reason, asked_back_reason, decimal_points, quotes, reason_of, stray_numbers, verdict_stated
 from .proposals import MAX_QUOTE, _plain
+from .pull_words import past_first_ply
 
 MAX_STAGES = 6
 MAX_CALLS = 12  # the calls to the model one request may make, its stages' planners' among them
@@ -110,16 +111,6 @@ OPENS: dict[str, str] = {
               "carries along the joint; or the same joint stated in letters and asked for its formula or its derivation. The joint page works it by hand on the shear-lag model. Walls of a part bonded along a lap, "
               "where the part's own shape is to be drawn and solved, are worked here."),
 }
-
-
-# a specimen followed past its first ply failure, which the coupon page does not do (ADR-0191 amendment 35): the start box's own words
-# for it (`pulledToFailure`, lib/part-start.ts), so a sentence it sends to the part is not sent back to the coupon page
-PAST_FIRST_PLY = re.compile(r"\bfracture\s+(?:energy|energies|toughness(?:es)?)\b|\bprogressive(?:ly)?\b[^.;]{0,40}\b(?:damag\w*|fail\w*)"
-                            r"|\b(?:damag\w*|fail\w*)\b[^.;]{0,40}\bprogressive(?:ly)?\b|\b(?:past|beyond|after)\s+(?:the\s+)?first[\s-]+ply\b"
-                            r"|\b(?:load|force)s?[\s-]*(?:-|–|/|against|versus|vs\.?)?[\s-]*(?:displacement|deflection|extension|movement|move)\b"
-                            r"[^.;]{0,60}\b(?:failure|breaks?|broken|peak|ultimate|largest)\b", re.IGNORECASE)
-BENT_TEST = re.compile(r"\b(?:three|four|3|4)[\s-]?(?:point|pt)\b|\bbend(?:ing|s)?\b|\bflex(?:ure|ural)\b|\bshort[\s-]+beam\b|\brollers?\b",
-                       re.IGNORECASE)
 
 
 def pages_runs(page: str) -> list[str]:
@@ -476,7 +467,7 @@ def check_stages(raw: dict[str, Any], sentence: str, kind: str, part_held: bool 
         if part_held or opens not in OPENS:
             found.reasons.append(f"opens names {opens!r}, which is not a page on offer here" if isinstance(opens, str) and opens
                                  else "opens names no page")
-        elif opens == "coupon" and PAST_FIRST_PLY.search(sentence) and not BENT_TEST.search(sentence):
+        elif opens == "coupon" and past_first_ply(sentence):
             found.reasons.append("opens names the coupon page, which stops at the first ply failure, and the sentence asks for what comes "
                                  "after it: the strip is a part worked here, its shape the first stage")
         if listed or question is not None:

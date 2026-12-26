@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { routeWorkspace } from "../lib/draft";
-import { CONFIRMED_KEY, putConfirmed, readReading, readsAsPlate, showsCard, takeConfirmed, type Confirmed } from "../lib/reading";
+import { CONFIRMED_KEY, putConfirmed, readReading, readsAsPlate, showsCard, startsAsPart, takeConfirmed, type Confirmed } from "../lib/reading";
 import { readPlanOutput } from "../lib/studio-api";
 import { asksTrust } from "../lib/trust-answer";
 
@@ -28,6 +28,12 @@ test("a reading with something open cannot be confirmed and says what is needed"
   assert.equal(read.card.ready, false);
   assert.deepEqual(read.card.needs.map((n) => n.field), ["supports"]);
   assert.equal(read.card.picture?.edges.x_low, "open", "an edge nobody spoke of is not drawn as free");
+});
+
+test("a strip whose end is moved, asked for its failure load, starts as a part and shows no plate's card (ADR-0206 amendment 40)", () => {
+  assert.equal(startsAsPart(readReading({ ...PROPOSED, card: { ...PROPOSED.card, past_first_ply: true } })), true);
+  assert.equal(startsAsPart(readReading(PROPOSED)), false);
+  assert.equal(startsAsPart(readReading({ ...PROPOSED, state: "unavailable", card: null })), false);
 });
 
 test("a state or a hold the page does not know is shown as one to look at", () => {

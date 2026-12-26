@@ -85,6 +85,7 @@ from .planner import (MAX_CASES, MAX_NOTE, MAX_STEPS, Checked, Planned, _nullabl
                       asked_unplanned, decimal_points, plan_with, quotes_of, run_leaves_out, shown, shown_numbers, units_beside)
 from .planner_kinds import COUNT_WORDS, _count, _number, _opened, _schema, _step, repair_digest
 from .proposals import _BOTTOM_FIRST, _TOP_FIRST, _plain, lost_sign, number_of, _squash, _written, line_load_unit, numbers_written, plies_by_line, unit_named
+from .pull_words import HOW_LOADED, TOUGHNESS, past_first_ply
 from .setup_tools import LAYUP_WRITTEN, NUMBER_IN_TEXT, UNIT_AFTER, layup_parts, read_listed
 from .setup_tools import measures as _measures
 from .tool_groups import part as part_group
@@ -5105,7 +5106,7 @@ def following(setup: dict[str, Any], sentence: str, written: str | None = None) 
                       f"not of {_listed(missing)}: a ply softens by all four. What {'is it' if len(missing) == 1 else 'are they'}, with "
                       f"{'its' if len(missing) == 1 else 'their'} unit ({ENERGY_UNITS_SAID})?")
     pulled = bool(moved_supports(setup))
-    law = "crack band" if pulled or energies or CRACK_BAND_ASKED.search(_plain(sentence)) else "ply discount"
+    law = "crack band" if pulled or energies or CRACK_BAND_ASKED.search(_plain(sentence)) or TOUGHNESS.search(sentence) else "ply discount"
     adds: dict[str, Any] = {"analysis": "progressive"}
     said = "the library's published energies for its material"
     if law == "crack band":
@@ -5299,7 +5300,7 @@ def check_part_plan(raw: dict[str, Any], sentence: str, offer: Offer, checker: C
                 refuse("the sentence asks for no buckling: a buckling step stands on the sentence's own words for it, such as "
                        "\"buckle\" or \"buckling load\"")
                 continue
-            if tool == "progressive" and not PROGRESSIVE_ASKED.search(_plain(sentence)):
+            if tool == "progressive" and not PROGRESSIVE_ASKED.search(_plain(sentence)) and not past_first_ply(sentence):
                 refuse("the sentence asks for no failure past the first ply: a progressive step stands on the sentence's own words "
                        "for it, such as \"ultimate load\", \"peak load\", \"progressive failure\" or \"load against displacement\"")
                 continue
@@ -5382,7 +5383,9 @@ def check_part_plan(raw: dict[str, Any], sentence: str, offer: Offer, checker: C
     # as a coupon's (ADR-0144 amendment 31): a repair's line answers its verdict and a study's line how far its values can be trusted
     left = asked_unplanned(sentence, quotes_of(steps), listed,
                            {"repair": (VERDICT_ASKED, ELASTIC_ASKED), "study": (TRUST_ASKED,),
-                            "damage": (damaged_part.ANSWERED,)}.get(run_tool or "", ()))
+                            "damage": (damaged_part.ANSWERED,),
+                            # how the end is moved is the move step's (ADR-0171 amendment 34)
+                            "progressive": (HOW_LOADED,) if any(entry[1] == "move" for entry in planned) else ()}.get(run_tool or "", ()))
     if left:
         out.reasons.append(left)
         return out

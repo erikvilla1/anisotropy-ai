@@ -553,3 +553,11 @@ Two part bank questions (148).
 **Evidence.** `cd api && uv run pytest tests/test_part_planner_pull.py tests/test_part_plan_questions.py`: eight wordings of one set of made-up strengths read the same values, copies that mix two names' numbers or have no unit are refused, energies under a heading, and eight ways to say an end is free to narrow beside three plates whose free edges are not that. One new question in `tests/assistant-questions/part-agent.json`. No evidence yet from a real model.
 
 **Not built.** A value split from its name by the way it acts ("tensile strength 2000 MPa along the fibres and 50 MPa across them") is still asked for again.
+
+## Amendment 34, 2026-12-26 (words that say only how an end is moved ask for no step beside the move; not yet confirmed by the founder)
+
+**Context.** "Load it in stroke control: one end fixed lengthwise, the opposite end displaced 4 mm" was refused for the clause "Load it in stroke control", which no step quoted. The step that moves the end is that clause.
+
+**Decision.** In a plan that moves an end and follows it to failure, a clause that says only that the part is run by its stroke, displacement, position or crosshead, or slowly (`pull_words.HOW_LOADED`), asks for nothing more. A clause that gives a load, a length or a place still does. A progressive step stands on the words of ADR-0206 amendment 40 as well as its own, and plies whose toughness is given soften by it.
+
+**Evidence.** `cd api && uv run pytest tests/test_pull_words.py tests/test_part_planner_pull.py`.

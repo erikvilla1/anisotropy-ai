@@ -549,3 +549,19 @@ def test_a_side_named_by_its_axis_goes_to_that_axis_whatever_word_names_it():
         layups=[layup("[0/90]s", "[0/90]_s")], supports=[support("all_edges", "clamped all round", rotation="held", word="clamped")],
         loads=[load("pressure", "2", "kPa", "under 2 kPa", component="z")], asks=[ask("deflection", "Find the deflection")], material=PROPERTIES), statement)
     assert made.ready and (made.content["form"]["width"], made.content["form"]["length"]) == ("420", "210"), "the page's x is its width"
+
+
+@pytest.mark.parametrize("loads, asks, starts", [
+    ([{"quantity": "displacement", "on": "edges", "component": "not_said", "sense": "tension"}], ["stiffness", "failure_load"], True),
+    ([{"quantity": "displacement", "on": "edges", "component": "x", "sense": "tension"}], ["first_ply_failure"], False),
+    ([{"quantity": "displacement", "on": "edges", "component": "z", "sense": "down"}], ["failure_load"], False),
+    ([{"quantity": "force_per_length", "on": "edges", "component": "x", "sense": "tension"}], ["failure_load"], False),
+    ([{"quantity": "displacement", "on": "edges", "component": "x", "sense": "tension"},
+      {"quantity": "pressure", "on": "face", "component": "z", "sense": "down"}], ["failure_load"], False),
+    ([], ["failure_load"], False),
+    ([{"quantity": "displacement", "on": "edges", "component": "x", "sense": "tension"}], ["other: which plies give out, in what sequence"], True),
+    ([{"quantity": "displacement", "on": "edges", "component": "x", "sense": "tension"}], ["reaction: the force at the held end"], False),
+])
+def test_a_strip_whose_end_is_moved_to_its_failure_load_is_a_parts_work(loads, asks, starts):
+    """Read from the fields, so it holds whatever words say it (ADR-0206 amendment 40): the plate's page stops at the first ply."""
+    assert reading_setup.past_first_ply({"loads": loads, "asks": [dict(zip(("quantity", "quote"), q.split(": "))) for q in asks]}) is starts

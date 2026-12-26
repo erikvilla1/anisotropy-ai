@@ -472,3 +472,9 @@ Known limit: the rule reads quantities as amendment 16's check does. A statement
 **Decision.** `orchestrator.named`, after `joined`: a quote that begins at a value is begun at the start of its clause instead, in the sentence's own words. Left as quoted: a length, an angle or a per cent, since what it measures is written after it; a value the sentence writes twice; one with another number before it in its clause; one whose words this stage or another quotes already; and one that would pass the longest quote.
 
 **Evidence.** `cd api && uv run pytest tests/test_orchestrator.py`: the made-up sentence cut as the live list cut it is read for all four energies, as the whole sentence is, and for none without the change. No evidence yet from a real model.
+
+## Amendment 37, 2026-12-26 (what comes after the first ply failure is known by the start box's own rules; not yet confirmed by the founder)
+
+**Decision.** Amendment 35's list of phrases (`PAST_FIRST_PLY`) is replaced by `pull_words.past_first_ply`, the rules of ADR-0206 amendment 40, so a specimen the start box sends to the part is never sent back to the coupon page for want of a phrase.
+
+**Evidence.** `api/tests/test_pull_words.py`, `api/tests/test_orchestrator.py`.

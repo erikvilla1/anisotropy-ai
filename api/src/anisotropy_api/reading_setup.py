@@ -21,6 +21,7 @@ from typing import Any
 from . import draft, planner, setup_tools
 from .plate_proposals import EDGE_NORMAL
 from .proposals import turned_from_x
+from .pull_words import speaks_of_breaking
 from .statement_words import bare, number, unit
 
 SYSTEMS = {"mm-MPa": {"length": Decimal("0.001"), "stress": Decimal(10) ** 6, "force": Decimal(1)},
@@ -572,7 +573,8 @@ def _rank(rows: list[list[float]]) -> int:
 
 def built(reading: dict[str, Any], choices: dict[str, str] | None = None) -> Built:
     """The setup a reading comes to, and what stands in its way."""
-    return _Builder({**reading, "choices": dict(choices or {})}).build()
+    return _Builder({**reading, "choices": dict(choices or {}),
+            "past_first_ply": reading["kind"] == "plate" and past_first_ply(reading["setup"])}).build()
 
 
 def name_of(content: dict[str, Any]) -> str:
@@ -604,6 +606,16 @@ def _units_line(lines: list[dict[str, str]]) -> list[dict[str, str]]:
             found[unit(name).measures].append(name)
     said = [f"{words} in {' and '.join(found[measures])}" for measures, words in MEASURED if measures in found]
     return [{"text": ", ".join(said)[:1].upper() + ", ".join(said)[1:], "quote": ""}] if said else lines
+
+
+def past_first_ply(setup: dict[str, Any]) -> bool:
+    """Whether a reading is of a strip whose end is moved in its plane and whose failure load, or anything else of its breaking, is asked: what a part followed to failure
+    answers and the plate's page, which stops at the first ply failure, does not (ADR-0206 amendment 40). It is read from the fields, so it
+    holds whatever words the statement uses."""
+    loads = setup.get("loads") or []
+    return bool(loads) and all(load["quantity"] == "displacement" and load["on"] == "edges" and load["component"] != "z"
+                               and load["sense"] not in ("up", "down") for load in loads) \
+        and any(ask["quantity"] == "failure_load" or speaks_of_breaking(ask.get("quote") or "") for ask in setup.get("asks") or [])
 
 
 def card(reading: dict[str, Any], choices: dict[str, str] | None = None) -> dict[str, Any]:
