@@ -1,0 +1,1 @@
+Fixed: A section free only to slide along its length (an angle or a channel with both ends held across it) is no longer refused as free to turn as a whole when a load sits beside a moved support or its buckling factor is asked (ADR-0169 amendment 23, proposed): a free motion counts as a turn only where its turning half is more than rounding.

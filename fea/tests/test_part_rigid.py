@@ -245,4 +245,11 @@ def test_the_supports_forces_tell_whether_a_free_turn_releases_energy():
     assert turned_by_forces(arms, pull + couple, both)
     assert not turned_by_forces(arms, pull + 1e-6 * couple, both) and NO_WORK >= 1e-6
     assert not turned_by_forces(arms, np.zeros((4, 3)), both)
+    slide = np.array([[0.0], [0.0], [1.0], [0.0], [3e-16], [0.0]])  # free only to slide: its turning half is rounding, not a turn
+    assert not turned_by_forces(arms, -pull, slide)
+    along_x = {k: Hold((1,)) for k in range(4)}
+    back = np.array([-0.003, 0.0, 0.0])
+    centre, size = scale(nodes)
+    for buckling in (False, True):
+        assert turned_by_moves(nodes, along_x, {2: back, 3: back}, slide, centre, size, buckling=buckling) is None
 
