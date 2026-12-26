@@ -10,7 +10,7 @@ import copy
 import datetime as dt
 import uuid
 
-from anisotropy_api import case_records
+from anisotropy_api import case_records, solver_faults
 from anisotropy_api.records import CaseRow, ProjectRow
 
 NOW = dt.datetime(2026, 12, 11, 3, 0, tzinfo=dt.timezone.utc)
@@ -158,7 +158,8 @@ def close_jobs(session, *, user_email: str | None, actor: str = "browser", jobs:
         session.add(CaseRow(project_id=pid, actor=actor, user_email=user_email, status="closed", closed_by=CLOSER, closed_at=at,
                             job_id=model["solve"]["job"], model_sha256=case_records.model_digest(model),
                             solver={"engine_version": "0.1.0", "api_version": "0.1.0", "git_commit": "c" * 40, "run": str(uuid.uuid4()),
-                                    "solved_at": (at - dt.timedelta(minutes=5)).isoformat()},
+                                    "solved_at": (at - dt.timedelta(minutes=5)).isoformat(),
+                                    "faults_fixed": solver_faults.fixed_here()},  # each solved by today's build, which has every fix
                             agents={"orchestrator": ["o" * 12], "planners": {}, "agents": {"fea": ["f1"]}, "models": ["model-a"]},
                             history=[], model=model, record=record, created_at=at, updated_at=at))
         made[name] = pid

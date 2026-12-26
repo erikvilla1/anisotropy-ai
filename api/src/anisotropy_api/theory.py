@@ -41,6 +41,9 @@ states it, never its example's numbers, and one per thing our descriptions canno
 And the published finite element examples (ADR-0211 amendment 1), subject "fe-examples" (`fe_example_sections`): one section per entry of
 `library/fe-examples/`, what the example is, what it shows of stating a setup, its supports, loads and analysis and how to check an
 answer; the result its source states and ours stay in the file, held by a test, and are never a section's.
+And the worked repair examples (ADR-0242), subject "worked-repairs" (`worked_repair_sections`): one section per entry of
+`library/worked-repairs/`, a repair or a bonded joint a public report works, tests or lays down step by step, told in our own words with
+its source and page; the numbers the source prints stay in the file and are never a section's.
 """
 
 from __future__ import annotations
@@ -50,7 +53,7 @@ import math
 import re
 import tomllib
 from dataclasses import dataclass
-from functools import lru_cache
+from functools import cached_property, lru_cache
 from pathlib import Path
 
 try:  # the meaning ranking (ADR-0178): absent when this file is loaded alone by its path, as the MCP server's tests load it
@@ -112,7 +115,7 @@ class Section:
     subject: str = ""  # "wing" or "references", found only when asked for by subject; "" for every other
     also: str = ""  # the other words it is asked by, from its `<!-- also: ... -->` line
 
-    @property
+    @cached_property  # a question is ranked over every section, so each one's words are cut once
     def words(self) -> list[str]:
         return words_of(self.text) + (words_of(self.title) + words_of(self.also)) * TITLE_WEIGHT
 
@@ -282,12 +285,17 @@ def cited(source: dict) -> str:
 
 
 def environment_words(environment: dict) -> str:
-    """A dataset's test environment in words, with the source's code and no number (ADR-0229): "hot and wet (ETW)"."""
+    """A dataset's test environment in words, with the source's code and the temperature it was tested at: "hot and wet (ETW, 250 °F)".
+    The temperature is what a dataset is chosen by, a condition and no value of the material (ADR-0242); no other number is here (ADR-0229)."""
     temperature = environment["temperatureF"]
     heat = "cold" if temperature < 32 else "at room temperature" if temperature <= 80 else "hot"
     moisture = {"dry": "dry", "wet": "wet, after moisture uptake", "ambient": "in ambient moisture"}[environment["moisture"]]
     joined = f"{heat}, {moisture}" if heat == "at room temperature" or environment["moisture"] == "ambient" else f"{heat} and {moisture}"
-    return f"{joined} ({environment['code']})"
+    return f"{joined} ({environment['code']}, {temperature:g} °F)"
+
+
+# A dataset's test temperature as `environment_words` prints it, and nothing else of a material's text
+TESTED_AT = re.compile(r"\([A-Z]{3}\d?, (-?\d+(?:\.\d+)?) °F\)")
 
 
 def material_section(material_id: str, datasets: list[dict]) -> Section:
@@ -307,7 +315,21 @@ def material_section(material_id: str, datasets: list[dict]) -> Section:
         lines.append("; ".join(said) + (f": {words}" if words else "."))
         lines.append(cited(dataset["source"]))
     return Section(f"materials:{material_id}", "materials", "Material library", first["name"], "\n\n".join(lines), "materials",
-                   f"{first['family']}, {first['architecture'].replace(' · ', ', ')}, material")
+                   f"{first['family']}, {first['architecture'].replace(' · ', ', ')}, material, {material_key(first['name'])}")
+
+
+def material_key(name: str) -> str:
+    """A material's whole name as one word its section alone is asked by, however the name is spaced or cut: "IM7 / 8552" is
+    "nameim78552". A name's figures are no words to the search, so without it one adhesive of a maker's numbers is any other (ADR-0242)."""
+    return "name" + re.sub(r"[^a-z0-9]", "", name.lower())
+
+
+def material_names(question: str) -> set[str]:
+    """The whole names of the library's materials a question says, as their sections' words; of a name inside a longer one said ("EA 9396"
+    in "7781/EA 9396") the longer alone."""
+    held = {material_key(section.title) for section in material_sections()}
+    said = {"name" + joined for joined in joined_words(question)} & held
+    return {name for name in said if not any(name[4:] in other[4:] for other in said - {name})}
 
 
 @lru_cache(maxsize=1)
@@ -491,6 +513,50 @@ def fe_example_sections() -> tuple[Section, ...]:
     return tuple(fe_example_section(json.loads(path.read_text(encoding="utf-8"))) for path in sorted(FE_EXAMPLES.glob("*.json")))
 
 
+# Worked repair examples (ADR-0242): reviewed JSON of ours, one example a file, a repair or a bonded joint that a public report works out,
+# tests or lays down step by step. The words are ours and hold no number; the numbers the source prints, each with its page, stay in the
+# file for a person to read (`worked_repair`), and are never handed to a model, which could take one for the project's.
+WORKED_REPAIRS = REPO / "library" / "worked-repairs"
+WORKED_REPAIR_KINDS = {"calculation": "worked calculation", "tested repair": "repair with its test result", "procedure": "repair procedure"}
+WORKED_REPAIR_RULE = ("A worked example explains a method: its numbers are printed at its source and are never a project's, whose own come from "
+                      "its own calculation. The aircraft's structural repair manual governs a real repair.")
+
+
+@lru_cache(maxsize=1)
+def worked_repairs() -> dict[str, dict]:
+    """Every worked repair example's file, by its id, in the order of the ids."""
+    entries = (json.loads(path.read_text(encoding="utf-8")) for path in sorted(WORKED_REPAIRS.glob("*.json")))
+    return {entry["id"]: entry for entry in entries}
+
+
+def pages_said(pages: list[str]) -> str:
+    """The printed pages an example rests on: "printed page 14" or "printed pages 14, 62"."""
+    return f"printed page{'s' if len(pages) > 1 else ''} {', '.join(pages)}"
+
+
+def worked_repair_source(source: dict) -> str:
+    """Where an example is from, as a reader finds it: the report, its year and title, who wrote it, where in it, its pages, its link and
+    its terms; a handbook no longer in force says so."""
+    report = f"{source['report']} ({source['year']}{', ' + source['label'] if source.get('label') else ''})"
+    parts = [report, source["title"], source["authors"], source["where"], pages_said(source["pages"]), source.get("url"), source["rights"]]
+    return "Source: " + ". ".join(str(part).rstrip(".") for part in parts if part) + "."
+
+
+def worked_repair_section(entry: dict) -> Section:
+    """One worked repair example as the shelf holds it (ADR-0242): the case, how it is worked or made, what came out and what to take
+    from it, in words with no number, then its source. The numbers the source prints are never here."""
+    lines = [entry["means"], "How it is done: " + " ".join(entry["method"]), f"What came out: {entry['came_out']}",
+             f"What to take from it: {entry['lesson']}", WORKED_REPAIR_RULE, worked_repair_source(entry["source"])]
+    return Section(f"worked-repairs:{entry['id']}", "worked-repairs", "Worked repair examples", entry["name"], "\n\n".join(lines),
+                   "worked-repairs", ", ".join([WORKED_REPAIR_KINDS[entry["kind"]], *entry["words"]]))
+
+
+@lru_cache(maxsize=1)
+def worked_repair_sections() -> tuple[Section, ...]:
+    """Every worked repair example, by its id, one section each (ADR-0242)."""
+    return tuple(worked_repair_section(entry) for entry in worked_repairs().values())
+
+
 # The airfoil shelf (ADR-0218): named outlines, one reviewed file an entry, proved by `airfoil_library.proof` in our tests
 AIRFOILS = REPO / "library" / "airfoils"
 AIRFOIL_FAMILIES = {"naca4": "NACA four-digit", "naca5": "NACA five-digit", "naca6": "NACA 6-series", "other": "other"}
@@ -610,7 +676,8 @@ def airfoil_sections() -> tuple[Section, ...]:
 def shelf_sections() -> tuple[Section, ...]:
     """What the one search every agent calls holds (ADR-0211): every page's sections of every subject, the library's materials, our
     worked examples, the supports and loads library (ADR-0216), the repair and joint knowledge entries (ADR-0217), the airfoil
-    shelf (ADR-0218) and the published finite element examples (ADR-0211 amendment 1)."""
+    shelf (ADR-0218) and the published finite element examples (ADR-0211 amendment 1). The worked repair examples have places of
+    their own beside it (`find_on_shelf`, ADR-0242)."""
     return (sections() + material_sections() + example_sections() + support_load_sections() + repair_joint_sections() + airfoil_sections()
             + fe_example_sections())
 
@@ -620,18 +687,26 @@ def find(question: str, among: tuple[Section, ...] | None = None, limit: int = 2
     sections searched are `among`, by default every section but the wing's and the references'. Where the subjects searched take it,
     the order and the score are the words' and the meaning's together (`fused`)."""
     among = of_subject() if among is None else among
-    asked = set(words_of(question)) | set(named_words(question))
+    return fused(question, by_words(question, among), among)[:limit]
+
+
+def by_words(question: str, among: tuple[Section, ...], counted_in: tuple[Section, ...] | None = None) -> list[tuple[Section, float]]:
+    """Every section of `among` that shares a word with the question, best first, by the words alone (BM25). How rare a word is and how
+    long a section is on average are counted over `counted_in`, by default the sections searched, so the scores of two sets counted over
+    one of them can be laid side by side."""
+    asked = set(words_of(question)) | set(named_words(question)) | material_names(question)
     if _stored_keys:  # a stored airfoil's name written in pieces ("NACA 64-008A", "64(2)-215"), joined as its section holds it
         asked |= joined_words(question) & _stored_keys
     if not asked or not among:
         return []
     bags = [section.words for section in among]
+    others = among if counted_in is None else counted_in
     # how rare a word is and how long a section is on average are counted without the private airfoil store's sections (ADR-0218
     # amendment 1), so holding them moves no other section's rank: they are scored by the same counts as every other
-    counted = [bag for section, bag in zip(among, bags) if section.id not in _stored_ids] or bags
+    counted = [section.words for section in others if section.id not in _stored_ids] or bags
     average = sum(len(bag) for bag in counted) / len(counted)
     holding = {word: sum(word in bag for bag in map(set, counted)) for word in asked}
-    scored: list[tuple[Section, float]] = []
+    found: list[tuple[Section, float]] = []
     for section, bag in zip(among, bags):
         if section.id in _stored_ids and not asked & _stored_ids[section.id]:
             continue  # a stored airfoil is found by its name alone, never by the words every airfoil shares
@@ -643,9 +718,43 @@ def find(question: str, among: tuple[Section, ...] | None = None, limit: int = 2
             rarity = math.log(1 + (len(counted) - holding[word] + 0.5) / (holding[word] + 0.5))
             score += rarity * count * (K1 + 1) / (count + K1 * (1 - B + B * len(bag) / average))
         if score > 0:
-            scored.append((section, round(score, 6)))
-    scored.sort(key=lambda pair: (-pair[1], pair[0].id))
-    return fused(question, scored, among)[:limit]
+            found.append((section, round(score, 6)))
+    found.sort(key=lambda pair: (-pair[1], pair[0].id))
+    return found
+
+
+# The worked repair examples' own places in the one search (ADR-0242). Ranked among the shelf's sections they put older questions' right
+# sections out of the first three; so the shelf is ranked as it was, without them, and up to EXAMPLES_SHOWN of them follow. An example is
+# shown only where it answers about as well as the pages do: its score, by the shelf's own word counts, is at least EXAMPLE_SHARE of the
+# best section's, and it shares two words with the question, since a long case holds most single words. All three were fixed before the
+# independent questions were ranked with them.
+EXAMPLES_SHOWN, EXAMPLE_SHARE, EXAMPLE_WORDS = 3, 0.6, 2
+
+
+def find_worked_repairs(question: str, limit: int = EXAMPLES_SHOWN) -> list[tuple[Section, float]]:
+    """The worked repair examples a question finds, best first, each scored as a section of the shelf would be; none where the shelf's
+    pages answer it better."""
+    shelf = shelf_sections()
+    asked = set(words_of(question)) | set(named_words(question))
+    best = next((score for _, score in by_words(question, shelf)), 0.0)
+    return [(section, score) for section, score in by_words(question, worked_repair_sections(), shelf)
+            if score >= EXAMPLE_SHARE * best and len(asked & set(section.words)) >= EXAMPLE_WORDS][:limit]
+
+
+def find_on_shelf(question: str, limit: int = 4) -> list[tuple[Section, float]]:
+    """The one search (ADR-0211): the shelf's sections as `find` ranks them, `limit` of them at most, then the worked repair examples the
+    question finds in places of their own, so an example never takes a page's place (ADR-0242)."""
+    return find(question, among=shelf_sections(), limit=limit) + find_worked_repairs(question)
+
+
+def worked_repair_cited(section_id: str) -> tuple[str, str | None] | None:
+    """Where a worked repair example is from, short enough to stand beside its name, and its link: "NASA CR-159056 (1979), printed page
+    14". None for any other section, whose document and title are its source."""
+    entry = worked_repairs().get(section_id.removeprefix("worked-repairs:")) if section_id.startswith("worked-repairs:") else None
+    if entry is None:
+        return None
+    source = entry["source"]
+    return f"{source['report']} ({source['year']}{', ' + source['label'] if source.get('label') else ''}), {pages_said(source['pages'])}", source.get("url")
 
 
 PART_BESIDE = 2  # how many sections of the part's theory are placed ahead of what the plain pages found
@@ -661,6 +770,22 @@ def find_at_start(question: str, limit: int = 2) -> list[tuple[Section, float]]:
     if plain and plain[0][0].title != GAPS:
         return plain
     return find(question, among=part_theory_sections(), limit=PART_BESIDE) + plain
+
+
+CHAT_BESIDE = 2  # how many of the shelf's sections stand beside what the pages of the chat's own subject found
+
+
+def find_for_chat(question: str, limit: int = 2, first: list[tuple[Section, float]] | None = None) -> list[tuple[Section, float]]:
+    """What a question asked in the site's chat finds (ADR-0242): what its own pages found, `first` or as `find_at_start` reads them, all
+    of it and in its order; then up to CHAT_BESIDE sections of the one shelf that match the question better than the best of those, by
+    the shelf's own word counts, so a material, a worked example or another subject's page is found where the pages have less to say; then
+    the published repairs the question finds (`find_worked_repairs`)."""
+    pages = first or find_at_start(question, limit=limit)
+    ranked = by_words(question, shelf_sections())
+    held = {section.id for section, _ in pages}
+    best = max((score for section, score in ranked if section.id in held), default=0.0)
+    beside = [(section, score) for section, score in ranked if section.id not in held and score > best][:CHAT_BESIDE]
+    return pages + beside + find_worked_repairs(question)
 
 
 # Words and meaning together (ADR-0178, proposed). Where every section searched is of these subjects (the wing's search and the part's),

@@ -134,7 +134,11 @@ def test_a_strength_ratio_still_moving_between_the_coarser_meshes_sends_the_stud
     before, _ = stand_in(moved, strength=strength)
     old = the_check(part_settle.settle("part.step", PART_MAP, {}, solve_at=before, coarser_first=False))
     drop = ("seconds", "coarser", "solves")  # `solves` lists the coarser two as well
-    assert {k: v for k, v in check.items() if k not in drop} == {k: v for k, v in old.items() if k not in drop}
+
+    def kept(given: dict) -> dict:  # without what the clock measured, here and in the joints' check: two runs never take the same time
+        return {k: kept(v) if isinstance(v, dict) else v for k, v in given.items() if k not in drop}
+
+    assert kept(check) == kept(old)
 
 
 def test_steady_asks_the_mesh_check_the_standings_singular_points_and_each_walls_strength_ratio_against_the_mesh_before(read_standing):

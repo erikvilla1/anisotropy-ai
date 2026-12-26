@@ -1,0 +1,185 @@
+{
+ "schema": "anisotropy.worked-repair.v1",
+ "id": "bolted-spar-cap-splice",
+ "name": "Cut spar cap rejoined with bolted aluminium splice plates",
+ "kind": "tested repair",
+ "means": "A carbon spar cap of a T section is cut in two and rejoined with stacked aluminium plates on the cap and plates on both sides of the web, all fastened. It is pulled to failure beside an uncut control.",
+ "method": [
+  "Choose plates whose modulus times area matches the part that was cut. The cap was about as stiff as aluminium, so aluminium sheet was used.",
+  "Build the thickness on the cap from stepped plates, so the load is fed in little by little and nothing has to be machined or formed.",
+  "Find each fastener's load by strain compatibility between plates and cap, and double it for the bending of the bolts.",
+  "Use the holes already in the cap where there are any, match drill, seal between the surfaces and install the fasteners.",
+  "Pull through the section's centroid and compare with the control."
+ ],
+ "came_out": "The splice came back to most of the control's strength and broke in net tension across the bolted web, as the report expected.",
+ "lesson": "Match the stiffness first, then share the load among the fasteners. The report gives the method for the fastener loads and not its numbers.",
+ "words": [
+  "spar cap",
+  "spar repair",
+  "splice plates",
+  "substructure",
+  "match the stiffness",
+  "modulus times area",
+  "stepped plates",
+  "bolt bending",
+  "net tension",
+  "rejoin a cut member"
+ ],
+ "source": {
+  "key": "nasa-cr-159056",
+  "report": "NASA CR-159056",
+  "title": "Repair techniques for graphite/epoxy structures for commercial transport applications",
+  "authors": "R. H. Stone, Lockheed-California Co., for NASA Langley Research Center",
+  "year": 1983,
+  "where": "Phase 3, Type III: design, fabrication and results text, Figure 56, Table XX",
+  "pages": [
+   "46",
+   "49",
+   "50",
+   "113",
+   "194"
+  ],
+  "url": "https://ntrs.nasa.gov/citations/19830008126",
+  "rights": "Public use permitted (NASA technical reports server)"
+ },
+ "values": [
+  {
+   "what": "Spar cap segment length",
+   "value": "96.52 (38.0)",
+   "unit": "cm (in)",
+   "page": "49",
+   "is": "given"
+  },
+  {
+   "what": "Moisture content before repair",
+   "value": "1.34",
+   "unit": "per cent by weight",
+   "page": "49",
+   "is": "given"
+  },
+  {
+   "what": "Repair material",
+   "value": "2024-T3",
+   "unit": "aluminium sheet",
+   "page": "49",
+   "is": "given"
+  },
+  {
+   "what": "Aluminium needed on the cap to match EA",
+   "value": "0.51 (0.20)",
+   "unit": "cm (in), approximately",
+   "page": "46",
+   "is": "given"
+  },
+  {
+   "what": "Aluminium needed on the web to match EA",
+   "value": "0.36 (.14)",
+   "unit": "cm (in), approximately",
+   "page": "46",
+   "is": "given"
+  },
+  {
+   "what": "Plate stock thickness",
+   "value": "0.178 (0.070)",
+   "unit": "cm (in)",
+   "page": "113",
+   "is": "given"
+  },
+  {
+   "what": "Cap plate A (length one side / other side x width)",
+   "value": "33.43 (13.16) / 35.56 (14.0) x 2.8575 (1.125)",
+   "unit": "cm (in)",
+   "page": "113",
+   "is": "given"
+  },
+  {
+   "what": "Cap plate B",
+   "value": "27.94 (11.0) / 29.72 (11.70) x 2.8575 (1.125)",
+   "unit": "cm (in)",
+   "page": "113",
+   "is": "given"
+  },
+  {
+   "what": "Cap plate C",
+   "value": "22.48 (8.85) / 24.13 (9.50) x 2.8575 (1.125)",
+   "unit": "cm (in)",
+   "page": "113",
+   "is": "given"
+  },
+  {
+   "what": "Web plate D",
+   "value": "17.15 (6.75) / 17.15 (6.75) x 6.985 (2.75)",
+   "unit": "cm (in)",
+   "page": "113",
+   "is": "given"
+  },
+  {
+   "what": "Fasteners",
+   "value": "0.48 (3/16)",
+   "unit": "cm (in) diameter; HL12V-6-7 in the cap, HL12V-6-5 in the web",
+   "page": "113",
+   "is": "given"
+  },
+  {
+   "what": "Number of fasteners",
+   "value": "Forty-eight",
+   "unit": "",
+   "page": "49",
+   "is": "given"
+  },
+  {
+   "what": "Fastener spacing in the web",
+   "value": "4D",
+   "unit": "",
+   "page": "49",
+   "is": "given"
+  },
+  {
+   "what": "Dimensions on the drawing (typical)",
+   "value": "1.905 (0.75), 1.59 (0.625), 1.04 (0.41), 0.635 (0.25)",
+   "unit": "cm (in)",
+   "page": "113",
+   "is": "given"
+  },
+  {
+   "what": "Factor applied to the fastener loads for bolt bending",
+   "value": "two",
+   "unit": "",
+   "page": "46",
+   "is": "given"
+  },
+  {
+   "what": "Sealant",
+   "value": "MIL-8802-B2",
+   "unit": "polysulfide faying surface sealant",
+   "page": "49",
+   "is": "given"
+  },
+  {
+   "what": "Control failure load",
+   "value": "+182.4 (+41,000)",
+   "unit": "kN (lb)",
+   "page": "194",
+   "is": "result"
+  },
+  {
+   "what": "Repaired failure load",
+   "value": "+168.1 (+37,800)",
+   "unit": "kN (lb)",
+   "page": "194",
+   "is": "result"
+  },
+  {
+   "what": "Strength restoration",
+   "value": "92.2",
+   "unit": "per cent",
+   "page": "194",
+   "is": "result"
+  }
+ ],
+ "slips": [],
+ "checked": {
+  "record": "WE-12",
+  "on": "2026-12-25"
+ }
+}

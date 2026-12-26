@@ -1,0 +1,29 @@
+name: Solver review
+
+# ADR-0047 amendment 4: a pull request that changes what computes a result says in its description that a solver reviewer tried to prove
+# it wrong and found nothing that blocks, or why no number can move. It runs again when the description is edited, so writing the line is
+# enough; the other workflows do not rerun on an edit.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, edited]
+
+permissions:
+  contents: read
+
+# A newer push or description edit stops the pull request's older check: only the newest answers (ADR-0114 amendment 7).
+concurrency:
+  group: solver-review-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  reviewed:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      # the description reaches the script as a variable, never as text in the command
+      - run: node scripts/solver-review-check.mjs --base "origin/$BASE_REF"
+        env:
+          BASE_REF: ${{ github.base_ref }}
+          PR_BODY: ${{ github.event.pull_request.body }}

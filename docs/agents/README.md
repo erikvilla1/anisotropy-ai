@@ -26,6 +26,9 @@ A skill is a folder with a `SKILL.md` file in the [agentskills.io](https://agent
 | `skills/workspace-layout/` | Where the team's and our finite element files go, test by test under each tool, and where course homework and the code that solves it go (ADR-0032). |
 | `skills/decision-records/` | How to write and amend a decision record: new record or amendment, numbering, the header lines, the amendment heading, evidence, the Index line and the line in `changes/`. |
 | `skills/chat-answer-quality/` | How to judge an answer of the workspace chat to an engineer's question: eleven criteria, the procedure for reviewing questions asked on the live site, how to check the numbers without the engine, and worked examples. |
+| `skills/solver-review/` | How to try to prove a solver change wrong: the order of work, the checklist, how to build a case its author did not try, the grades and the form of a finding. |
+| `skills/unseen-problems/` | How to write sealed problems worked by a route that is not ours, the traps an engineer's message can hold, how to try one without paying for a model, and how replies are marked. |
+| `skills/reference-library/` | The checklist for what our agents search: may we use a source, where does it belong, is it correct, can the search find it, and the free check for old or wrong entries (ADR-0242). |
 | `skills/<name>/` | One folder per workflow skill. |
 
 ## Roles
@@ -41,6 +44,10 @@ A role is one Markdown file in [Claude Code's subagent format](https://code.clau
 | `subagents/cad-developer.md` | Builds how a shape is made, read and changed: templates, STEP files, the part map, typed shape changes, the CAD pages. |
 | `subagents/agent-developer.md` | Builds the product's own AI: the orchestrator, the agents and planners, their tools, the MCP server, the question banks. |
 | `subagents/answer-checker.md` | Holds the product's AI to its question banks: runs the real-model check a change needs, finds the cause of each failure and fixes it. |
+| `subagents/solver-reviewer.md` | Tries to prove a change to a solver wrong before it merges, with made-up cases its author did not try. Fixes nothing. |
+| `subagents/test-breaker.md` | Writes sealed problems the product has never seen, worked by a route that is not ours, and tries to fool the product. Never builds. |
+| `subagents/mistake-collector.md` | Keeps the one private, ranked list of the ways the product has been wrong, by kind and never by a customer's words, and closes one only when a permanent test holds it. |
+| `subagents/librarian.md` | Keeps the library the product's AI searches: decides with the checklist what goes in, keeps every entry true, works the list of topics the search missed. Works when called. |
 | `subagents/merge-desk.md` | Merges and ships finished pull requests under the founder's merge rule, and watches the deploy. |
 | `subagents/document-reviewer.md` | A read-only peer reviewer for a generated document, today the coupon package PDF. It returns findings by page and section with where each fix goes; it never edits a file or computes a number. |
 
@@ -57,10 +64,27 @@ Each role's frontmatter states the model and the reasoning effort the founder ch
 | `cad-developer` | `opus` | `high` |
 | `agent-developer` | `opus` | `high` |
 | `answer-checker` | `sonnet` | `medium` |
+| `solver-reviewer` | `opus` | `high` |
+| `test-breaker` | `opus` | `high` |
+| `mistake-collector` | `opus` | `high` |
+| `librarian` | `opus` | `high` |
 | `merge-desk` | `sonnet` | `medium` |
 | `document-reviewer` | `opus` | the session's |
 
 Claude Code applies both lines when it starts the role (`claude --agent <name>`, or a task handed to it). A session that is started some other way and only reads the file is not switched by it: whoever starts that session sets its model and effort to match the file. `effort` takes `low`, `medium`, `high`, `xhigh` or `max`. The roles do not limit tools, except `document-reviewer`, which is read-only.
+
+### Who looks for what is wrong
+
+Six roles look for mistakes, each in its own place, so that none does another's work.
+
+| Role | Looks at | Before or after it is live |
+| --- | --- | --- |
+| `solver-reviewer` | The code of one solver change | Before it merges |
+| `answer-checker` | The product's AI on its known question banks | Before it merges, once |
+| `test-breaker` | The whole product on problems nobody here has seen, and on traps | Before a feature is released, and again when a set is used up |
+| `benchmark-runner` | The whole product on one published problem | After, on the live site |
+| `document-reviewer` | One generated document | Before it is sent |
+| `mistake-collector` | What all of the above, and the live site, have already found | After, once a week |
 
 ## Loops
 

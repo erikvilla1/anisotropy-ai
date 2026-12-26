@@ -23,7 +23,10 @@
     0
    ],
    "core_thickness": 6.0,
-   "core": "divinycell-h45"
+   "core_density": 48.0,
+   "core_modulus": 500.0,
+   "core_shear_modulus": 300.0,
+   "core_shear_strength": 1.5
   },
   "spar": {
    "half_stack": [

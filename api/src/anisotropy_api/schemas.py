@@ -1250,6 +1250,14 @@ class TheorySource(Contract):
     title: str
 
 
+class LibrarySource(TheorySource):
+    """A section of the one shelf, as a chat's answer names it (ADR-0242). A published repair also says the report and printed page it is
+    told from (`cited`) and where to read it (`url`)."""
+
+    cited: str | None = None
+    url: str | None = None
+
+
 class GeneralQuestionRequest(Contract):
     """A question asked in the FEA section before anything is set up (ADR-0124): the question, and the kinds of work the page offers to
     set up, which the model may name. `about` is the subject of the page that asks, whose own theory is searched first: "repair" for a
@@ -1269,7 +1277,7 @@ class GeneralAnswerResponse(Contract):
     writer: str
     model: str | None
     prose: list[str]
-    sources: list[TheorySource]
+    sources: list[LibrarySource]
     covered: bool
     withheld: bool
     reason: str | None

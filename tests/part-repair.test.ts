@@ -60,6 +60,15 @@ test("a repair's job is read as a solve's is, and its answer for the fields the 
   assert.throws(() => readPartRepairJob({ state: "done" }));
 });
 
+test("a repair cut from a pushed wall opens as a push, one stored with its size alone too, and a pulled one is as it was", () => {
+  const raw = fixture("part-page/part-repair-wing-done");
+  const loadOf = (sense: string, running: number, stated: number) => repairOf(readPartRepairJob({ ...raw, result: { ...raw.result,
+    load: { ...raw.result.load, sense, running_N_per_mm: running }, repair_file: { ...raw.result.repair_file, applied: { load: stated } } } })).repair_file.applied;
+  assert.deepEqual(loadOf("compression", -26.2478, 26.2478), { load: -26.2478 }, "stored before the push was kept");
+  assert.deepEqual(loadOf("compression", -26.2478, -26.2478), { load: -26.2478 });
+  assert.deepEqual(loadOf("tension", 26.2478, 26.2478), { load: 26.2478 });
+});
+
 test("a plan's repair step keeps its request as the server wrote it, to be sent back with the repair as it is", () => {
   const plan = readPlanOutput(fixture("planner/part-plan-repair-wing"));
   assert.deepEqual(plan.steps.map((s) => [s.tool, s.role]), [["layup", "Setup"], ["hold", "Setup"], ["pressure", "Setup"], ["check", "Solver"], ["repair", "Solver"]]);

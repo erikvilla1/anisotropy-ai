@@ -58,7 +58,7 @@ Sources: Laminate theory, failure, the strength ratio of a ply by each criterion
 
 <!-- also: static, linear, linear static, include, included, not included, not checked, leaves out, limitations, what else, other checks, nonlinear, dynamic -->
 
-The part's check is linear and static. The loads come on slowly and once, the shape barely changes under them, and every stress grows in step with the loads. A strength ratio from it says nothing of what that leaves out: buckling, large displacement, fatigue, impact, heat and moisture, vibration and crash.
+The part's check is linear and static. The loads come on slowly and once, the shape barely changes under them, and every stress grows in step with the loads. A strength ratio from it says nothing of what that leaves out: buckling, large displacement, fatigue, impact, heat and moisture, vibration and crash. One of these is looked at beside the answer: the lowest factor on the loads that buckles the part is found and set against the load its plies carry, and the answer leads with it where it comes first.
 
 Sources: each part below names its own. Finite element theory, Section 15, what it leaves out.
 
@@ -66,7 +66,7 @@ Sources: each part below names its own. Finite element theory, Section 15, what 
 
 <!-- also: buckling, buckle, buckles, buckled, stability, unstable, instability, wrinkling, crippling, knockdown factor, skin buckling, web buckling, panel buckling, bow out -->
 
-A thin wall in compression or in shear can bow out sideways at a load far below the one that breaks its plies, and a linear static check does not find it: a wall can show a strength ratio well above one and still buckle. A skin in compression, a web in shear and a long thin flange are the walls to check for it.
+A thin wall in compression or in shear can bow out sideways at a load far below the one that breaks its plies, and its plies' strength does not show it: a wall can show a strength ratio well above one and still buckle. So the check also finds the lowest factor on the loads that buckles the part as drawn, and says whether that comes before its first ply fails; ask for the load it buckles at to have the factor refined until it settles and checked by a second solver. A skin in compression, a web in shear and a long thin flange are the walls to check for it.
 
 Thin curved shells are sensitive to small departures from their drawn shape and buckle below what the classical formulas predict, which is why their design uses knockdown factors. ±45° plies on the outside raise a wall's resistance to buckling in shear and compression.
 

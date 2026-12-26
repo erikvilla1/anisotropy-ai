@@ -51,7 +51,8 @@ if title.startswith("REFUSE"):
                                   "coupon": None, "attempt": None, "outputs": {}}))
     sys.exit(2)
 report = out / "wing-check.json"
-report.write_text(json.dumps({"wing": title, "lowest": {"case": 6, "margin_ultimate": 0.146}, "lowest_hand": {"case": 6, "margin_ultimate": 0.154}}))
+report.write_text(json.dumps({"wing": title, "lowest": {"case": 6, "margin_ultimate": 0.146}, "lowest_hand": {"case": 6, "margin_ultimate": 0.154},
+                              "core_shear_worked": True}))
 progress.write_text(json.dumps({"stage": None, "done": ["build", "solve", "modes"], "stages": ["build", "solve", "modes"], "outputs": {}}))
 result.write_text(json.dumps({"status": "done", "message": "Lowest margin outboard of the root +0.146", "coupon": None, "attempt": None,
                               "outputs": {"wing_check": str(report)}}))
@@ -99,7 +100,7 @@ def test_a_check_runs_in_the_background_and_its_report_comes_back_with_its_statu
     status = ended(answer.json()["job_id"])
     assert status["state"] == "done" and status["stages_done"] == ["build", "solve", "modes"] and status["message"] is None
     assert status["report"] == {"wing": "Example straight wing", "lowest": {"case": 6, "margin_ultimate": 0.146},
-                                "lowest_hand": {"case": 6, "margin_ultimate": 0.154}}
+                                "lowest_hand": {"case": 6, "margin_ultimate": 0.154}, "core_shear_worked": True}
     jobs, _ = here
     description = json.loads((jobs.root / answer.json()["job_id"] / "wing.json").read_text(encoding="utf-8"))
     assert description == example(), "the tool reads the description the engine read"

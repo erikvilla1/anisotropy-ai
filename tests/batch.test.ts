@@ -6,8 +6,8 @@ import { join } from "node:path";
 import { causeOf, faultList, faultsOf, summaryOf } from "../scripts/batch/faults";
 import { askedBack, jobsOf, judge, shows, type Judged } from "../scripts/batch/judge";
 import { missedOf, parseProblems, readProblems, type Problem } from "../scripts/batch/problem";
-import { AT_ONCE_MOST, atOnce, options, personOf, runName } from "../scripts/batch/run";
-import { BATCH_HEADER, type Call, type Said, type Turn, type Visit } from "../scripts/batch/visit";
+import { AT_ONCE_MOST, atOnce, options, personOf, runName, wakeSolvers } from "../scripts/batch/run";
+import { BATCH_HEADER, carried, carries, type Call, type Said, type Turn, type Visit } from "../scripts/batch/visit";
 import { SOLVER_POOL } from "../worker/solver-queue";
 
 // A set of problems solved at once (ADR-0241). What opens the pages is tried on a private copy of the site; what reads a set, marks a
@@ -135,4 +135,44 @@ test("each problem's made-up person has a name the API takes, in the header it r
   const taken = new RegExp(`^${/_BATCH_PERSON = re\.compile\(r"(.*)"\)/.exec(access)?.[1]}$`);
   assert.match(personOf(runName(), 0), taken);
   assert.match(personOf(runName(), 99), taken);
+});
+
+test("on the live site every request carries the service token, the API's the made-up person too, and the token never goes on to the bucket", () => {
+  // Access gives the token no cookie on anisotropy.dev (ADR-0114 amendment 6): the first set there stopped at opening the page (ADR-0241 amendment 1)
+  const token = { "cf-access-client-id": "id", "cf-access-client-secret": "secret" }, live = { token, headers: {}, ai: false }, sent = { accept: "*/*" };
+  assert.ok(carries(live, "/workspace") && carries(live, "/_next/static/chunk.js") && carries(live, "/api/v1/projects"));
+  assert.deepEqual(carried(live, "run7-01", "/workspace", sent), { headers: { ...sent, ...token }, apart: false });
+  const api = carried(live, "run7-01", "/api/v1/coupon-jobs", sent);
+  assert.deepEqual(api, { headers: { ...sent, ...token, [BATCH_HEADER]: "run7-01", "x-anisotropy-model-calls": "off" }, apart: false });
+  assert.equal(carried({ ...live, ai: true }, "run7-01", "/api/v1/coupon-jobs", sent).headers["x-anisotropy-model-calls"], undefined);
+  assert.equal(carried(live, "run7-01", "/api/v1/coupon-jobs/3f/files/fields", sent).apart, true);
+  // a private copy: its own sign-in on the API's requests alone, its pages untouched, a file followed by the page itself
+  const copy = { token: {}, headers: { "cf-access-jwt-assertion": "jwt" }, ai: false };
+  assert.ok(!carries(copy, "/workspace") && carries(copy, "/api/v1/projects"));
+  const file = carried(copy, "run7-01", "/api/v1/coupon-jobs/3f/files/fields", sent);
+  assert.equal(file.apart, false);
+  assert.equal(file.headers["cf-access-jwt-assertion"], "jwt");
+});
+
+test("a set wakes its solvers before its first problem and begins with those that are ready when the wait is over (ADR-0241 amendment 2)", async () => {
+  const asking = (answers: (number | null | Error)[]) => {
+    let at = 0, asks = 0;
+    const ask = async () => { at += 2000; const said = answers[Math.min(asks++, answers.length - 1)]; if (said instanceof Error) throw said; return said; };
+    return { ask, clock: () => at, rest: async (ms: number) => { at += ms; }, asks: () => asks };
+  };
+  // all awake at the second ask: the set begins then
+  const quick = asking([12, 20]);
+  assert.deepEqual(await wakeSolvers(quick.ask, 20, 90_000, 5000, quick.clock, quick.rest), { wanted: 20, free: 20, seconds: 9 });
+  assert.equal(quick.asks(), 2);
+  // the platform readies only some in time: the set begins with those, and says how many; an ask that failed is asked again
+  const slow = asking([new Error("the wake-up's answer was 502"), 7, 9]);
+  const began = await wakeSolvers(slow.ask, 20, 20_000, 5000, slow.clock, slow.rest);
+  assert.deepEqual(began, { wanted: 20, free: 9, seconds: 23 });
+  // a private copy runs its own jobs: nothing to wake and nothing waited for
+  const none = asking([null]);
+  assert.equal(await wakeSolvers(none.ask, 20, 90_000, 5000, none.clock, none.rest), null);
+  assert.equal(none.asks(), 1);
+  const list = faultList("Set", [], 60, { wanted: 20, free: 18, seconds: 41 });
+  assert.match(list, /Before the first problem 18 of 20 solvers were awake and free, after 41 s of the set's time\./);
+  assert.doesNotMatch(faultList("Set", [], 60), /Before the first problem/);
 });

@@ -1,0 +1,1 @@
+Fixed: A buckling solve of a part mostly pulled no longer says that no factor buckles it where one does (ADR-0202 amendment 6): it looked among the eighty modes nearest nothing, which can all be the loads' reversed. It now finds the lowest factor, or says up to which factor there is none.
