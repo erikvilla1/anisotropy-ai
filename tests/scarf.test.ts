@@ -115,6 +115,16 @@ test("a comparison in compression says so, and a push is written by its size and
   assert.ok(values.some((v) => v.is === "Load" && v.value === "500 N/mm") && values.some((v) => v.is === "Direction" && v.value === "compression"));
 });
 
+test("a comparison says what each value leaves out, once where it is so at every value", () => {
+  const compared = structuredClone(COMPARE.compared["2"]), rest = () => scarfCompareView(compared, COMPARE.scarf)!.rest.join("\n");
+  assert.match(rest(), /^Not checked: plies coming apart; moisture and heat, beyond the values you state; cover plies\.$/m);
+  compared.rows![0].assumptions!.push("The patch is 3 mm thick in a cut 2 mm deep, so it is not flush.");
+  compared.rows![2].not_checked!.push("the patch's own strength, which is not stated");
+  assert.match(rest(), /The patch is not flush with the surface at 10 to 1\./);
+  assert.match(rest(), /Not checked: .*the patch's own strength, which is not stated \(at 40 to 1\)/);
+  assert.doesNotMatch(scarfCompareView(COMPARE.compared["2"], COMPARE.scarf, SLOPE.report)!.rest.join("\n"), /Not checked/);
+});
+
 test("a patch that is what was removed but for a few values is said so, and stays a repair", () => {
   const table = { ...SLOPE.scarf, patch: { as_laminate: true, F2t: 40 } }, values = scarfValues(table, SLOPE.report);
   assert.ok(values.some((v) => v.is === "The patch otherwise" && v.value === "what was removed, put back"));
