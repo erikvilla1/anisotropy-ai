@@ -46,7 +46,7 @@ def ply_work(material: RepairMaterial, angle_deg: float, normal: np.ndarray, mov
 
 
 def resin_work(shear_strength: float, normal: np.ndarray, moved: np.ndarray) -> np.ndarray:
-    """The same of a resin of von Mises's strength, in plane stress: its shear strength k on the slip, twice that on the opening."""
+    """The same of a pocket's resin, of von Mises's strength, in plane stress: its shear strength k on the slip, twice that on the opening."""
     opened = np.sum(normal * moved, axis=-1)
     return shear_strength * np.sqrt(np.sum(moved * moved, axis=-1) + 3 * opened**2)
 

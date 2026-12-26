@@ -526,11 +526,12 @@ def solve_needs(repair: Repair, load_n_per_m: float | None = None) -> list[dict]
 A_PULL = {"path": "applied.load", "words": "a pull, since this run follows a pull alone and the load stated is a push, under which "
                                            "plies can crush and the panel can buckle first"}
 PUSHED = "The load is a push, and whether the panel buckles before it is reached was not checked."
-# A laminate with more plies at an angle than at its opposite shears as it is pulled; every repair's answer holds it from that (`far_field`),
-# which its plies could only take with a force along the panel's sides that nothing gives (ADR-0141 amendment 12).
+# A laminate with more plies at an angle than at its opposite shears as it is pulled; the hand calculation lets it, and every slice holds it
+# from that (`far_field`), which its plies could only take with a force along the panel's sides that nothing gives (ADR-0141 amendment 12).
 A_BALANCED = {"path": "laminate.layup", "words": "a balanced laminate, with as many plies at each angle as at its opposite, since this run "
                                                 "keeps the laminate from shearing, and one that is not balanced shears as it is pulled and carries less"}
-UNBALANCED = "The laminate is not balanced, so it shears as it is pulled; this answer keeps it from shearing, as if it were stiffer than it is."
+UNBALANCED = ("The laminate is not balanced, so it shears as it is pulled. The hand calculation lets it; the solved slice keeps it from "
+              "shearing, as if it were stiffer than it is.")
 SHEAR_HELD = 1.01  # an unbalanced laminate is one this much stiffer kept from shearing than free (`solid.shear_held`)
 
 

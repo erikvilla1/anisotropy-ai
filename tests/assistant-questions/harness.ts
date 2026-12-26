@@ -339,7 +339,7 @@ function panelSets(held: RepairHeld): RepairHeld {
 const A_BALANCED = { path: "laminate.layup", words: "a balanced laminate, with as many plies at each angle as at its opposite, since this run keeps the "
   + "laminate from shearing, and one that is not balanced shears as it is pulled and carries less" };
 const unbalanced = (held: RepairHeld): RepairHeld => ({ ...held, bondNeeds: [A_BALANCED], pliesNeeds: [A_BALANCED], report: held.report
-  && { ...held.report, not_checked: ["The laminate is not balanced, so it shears as it is pulled; this answer keeps it from shearing, as if it were stiffer than it is."] } });
+  && { ...held.report, not_checked: ["The laminate is not balanced, so it shears as it is pulled. The hand calculation lets it; the solved slice keeps it from shearing, as if it were stiffer than it is."] } });
 const REPAIR_HELD: Record<string, RepairHeld> = {
   repair: repairHeld("example-answer"), "repair-solved": repairHeld("example-answer", "example-solve"), "repair-external": repairHeld("external-answer"),
   "repair-bond": repairHeld("example-answer", "example-solve", "example-bond"),
