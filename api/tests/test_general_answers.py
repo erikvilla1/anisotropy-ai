@@ -278,6 +278,35 @@ def test_a_materials_name_is_read_past_and_its_figures_as_a_value_are_not(answer
     assert bool(general_guard(raw(answer, sections=("materials:ea-9396",)), "tell me about that adhesive", found, []).prose) is stands
 
 
+def shown(*ids):
+    return [section for section in shelf_sections() if section.id in ids]
+
+
+@pytest.mark.parametrize("sections, answer, stands", [
+    # a figure of a name shown is a designation, and with a unit it is a value
+    (("materials:aluminum-core",), "One is a 5052 aluminium honeycomb.", True),
+    (("materials:aluminum-core",), "It carries 5052 psi.", False),
+    (("materials:aluminum-core",), "It is 3.1 lb per cubic foot.", False),
+    # a library material named in the text of an example shown
+    (("examples:constructed-straight-sandwich-wing",), "Yes, one with AS4/3501-6 skins.", True),
+    (("examples:constructed-straight-sandwich-wing",), "Yes, one of 1.8 m half span.", False),
+    # the temperature a dataset shown was tested at, with its unit, and no other
+    (("materials:im7-8552",), "Use the hot and wet set, tested at 250 °F.", True),
+    (("materials:im7-8552",), "The cold set was tested at −65 °F.", True),
+    (("materials:im7-8552",), "Use the hot and wet set, tested at 180 °F.", False),
+    (("materials:im7-8552",), "Its strength is 250 MPa.", False),
+    (("materials:im7-8552",), "The panels were soaked at 160 °F.", False),
+    # what an airfoil's name says of its shape
+    (("airfoils:naca-2412",), "Its camber is 2 % at 40 percent of the chord, and it is 12% thick.", True),
+    (("airfoils:naca-2412",), "It is 15 % thick.", False),
+    (("airfoils:naca-2412",), "Its lift coefficient is 12.", False),
+])
+def test_a_name_and_a_condition_are_read_past_and_a_value_is_not(sections, answer, stands):
+    found = shown(*sections)
+    assert len(found) == len(sections)
+    assert bool(general_guard(raw(answer, sections=sections), "tell me about that", found, []).prose) is stands
+
+
 def test_every_material_is_found_by_its_whole_name_among_the_first_two():
     shelf = shelf_sections()
     for section in material_sections():

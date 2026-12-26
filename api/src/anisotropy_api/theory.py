@@ -285,12 +285,17 @@ def cited(source: dict) -> str:
 
 
 def environment_words(environment: dict) -> str:
-    """A dataset's test environment in words, with the source's code and no number (ADR-0229): "hot and wet (ETW)"."""
+    """A dataset's test environment in words, with the source's code and the temperature it was tested at: "hot and wet (ETW, 250 °F)".
+    The temperature is what a dataset is chosen by, a condition and no value of the material (ADR-0242); no other number is here (ADR-0229)."""
     temperature = environment["temperatureF"]
     heat = "cold" if temperature < 32 else "at room temperature" if temperature <= 80 else "hot"
     moisture = {"dry": "dry", "wet": "wet, after moisture uptake", "ambient": "in ambient moisture"}[environment["moisture"]]
     joined = f"{heat}, {moisture}" if heat == "at room temperature" or environment["moisture"] == "ambient" else f"{heat} and {moisture}"
-    return f"{joined} ({environment['code']})"
+    return f"{joined} ({environment['code']}, {temperature:g} °F)"
+
+
+# A dataset's test temperature as `environment_words` prints it, and nothing else of a material's text
+TESTED_AT = re.compile(r"\([A-Z]{3}\d?, (-?\d+(?:\.\d+)?) °F\)")
 
 
 def material_section(material_id: str, datasets: list[dict]) -> Section:
