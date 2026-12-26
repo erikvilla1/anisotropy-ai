@@ -76,6 +76,26 @@ test("a review holds for the change it saw: main merged in keeps it, one more ch
   assert.match(late.out, /changed after the review/);
 });
 
+test("in a stack, a review holds after the pull request below is merged as one commit, and not where main then changed the same file", () => {
+  const repo = new Repo();
+  repo.git("checkout", "-q", "-b", "below");
+  repo.row(5, "row_5 = 6").commit("the pull request below");
+  repo.git("checkout", "-q", "-b", "work");
+  const body = `Solver review: clear at ${repo.row(30, "row_30 = 31").commit("a number")}`;
+  repo.git("checkout", "-q", "main");
+  repo.git("merge", "-q", "--squash", "below");
+  repo.commit("the pull request below, as one commit");
+  repo.write("fea/src/anisotropy_fea/plate.py", "x = 1\n").commit("another solver file, by someone else");
+  repo.git("checkout", "-q", "work");
+  repo.git("merge", "-q", "--no-edit", "main");
+  assert.ok(repo.check(body).ok, "the files changed here are as they were reviewed");
+  repo.git("checkout", "-q", "main");
+  repo.row(12, "row_12 = 13").commit("the same file, by someone else");
+  repo.git("checkout", "-q", "work");
+  repo.git("merge", "-q", "--no-edit", "main");
+  assert.equal(repo.check(body).ok, false, "the file is no longer the one reviewed: say it again at the new commit");
+});
+
 test("a commit that is not in the pull request reviews nothing", () => {
   const repo = new Repo();
   repo.git("checkout", "-q", "-b", "other");
@@ -94,6 +114,7 @@ test("no review needed is said with its reason, and the last line is the one tha
   assert.equal(said("Solver review: not needed").kind, "unreadable");
   assert.equal(said("Solver review: not needed - trust me").kind, "unreadable");
   assert.equal(said("Solver review: pending").kind, "unreadable");
+  assert.equal(said("Solver review: clear at abc1234 (but for one case)").kind, "unreadable");
   assert.equal(said("Solver review: clear at abc1234\nthen\nSolver review: blocked, see the case").kind, "unreadable");
   assert.equal(said("<!-- Solver review: clear at abc1234 -->").kind, "nothing");
   assert.deepEqual(said("- Solver review: clear at `abc1234`."), { kind: "clear", commit: "abc1234" });
