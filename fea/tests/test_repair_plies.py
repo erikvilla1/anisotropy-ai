@@ -626,6 +626,11 @@ def test_the_patch_comes_off_at_the_lower_of_the_two_runs_loads_whichever_run_se
         words = headline(plies_report(given, "mm-MPa"))
         assert "The patch starts to come off between 184 and 211 N/mm, where the bond first parts with the patch's plies " + {"whole": "whole", "free": "free to part"}[early] in words
         assert ("in the run that sets it" in words) is (sets != early)
+    # the load given between the two the other run's bond was found between: that bond may have parted by it, so it is said
+    given = dataclasses.replace(lower_of(whole, dataclasses.replace(free, held=dataclasses.replace(free.held, load=200e3), levels=free.levels[:1])), whole=whole)
+    first = {"whole": (211e3, 184e3), "free": (269e3, 234e3)}[early]
+    off = patch_off(given)
+    assert off is None if first[1] > 200e3 else off == {"load": first[0], "after": first[1], "plies": "whole", "sets": False}
     # a bond that parts only above the load given is no part of that load's story, and a repair carried once has one order
     assert patch_off(dataclasses.replace(lower_of(whole, free), held=dataclasses.replace(whole.held, load=100e3))) is None and patch_off(whole) is None
 

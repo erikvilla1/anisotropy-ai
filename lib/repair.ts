@@ -1085,7 +1085,7 @@ export function pliesWords(report: PliesReport, finer: PliesReport | null = null
   if (!failed.length) failed.push(slips ? "Nothing had failed in the slice at that load: the whole panel sets it."
     : "Nothing had failed yet at that load: the slice came apart within one step of it.");
   const cracked = at.plies.filter((row) => !BENDING.includes(row.crack)).length;  // a ply that only yields or softens in shear has not given
-  const gives = slips ? "What gives is the whole panel across its width, not the slice." : (cracked || parted) && none(at.bond.parted) ? "What gives is the plies: no part of the bond has parted at that load."
+  const gives = slips ? "What gives is the whole panel across its width, not the slice." : (cracked || parted) && none(at.bond.parted) ? `What gives is the plies: no part of the bond has parted at that load${report.patch_off && !report.patch_off.sets ? " in the run that sets it" : ""}.`
     : !cracked && !parted && !none(at.bond.parted) ? "What gives is the bond: no ply has begun to fail at that load."
       : cracked || parted ? "The bond and the plies have both begun to fail at that load." : "";
   const panel = unrepairedWords(report);

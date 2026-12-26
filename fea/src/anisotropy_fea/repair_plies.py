@@ -569,15 +569,19 @@ def patch_off(answer: PliesAnswer) -> dict | None:
     """Where a repair is carried twice (`run_lower`), the lower of the loads at which its two runs' bonds first part, in SI: neither
     run is always the lower. That load lies above the lower of the two loads held before (`after`; None where the bond parts at the
     first softening itself) and is no more than the lower of the two it was seen at (`load`); `plies` names the run that load is of,
-    "whole" or "free", and `sets` whether that run sets the load held. A bond that parts only above the load given is left out. None
-    for a repair carried once, or where neither bond parts by the load given."""
+    "whole" or "free", and `sets` whether that run sets the load held. A bond counts as soon as it may have parted by the load given,
+    so where the other run's was found between two loads on either side of it the bounds hold that load. None for a repair carried
+    once, or where neither bond was seen to part or each held whole up to the load given."""
     if answer.beside is None:
         return None
     seen = []
     for run in (answer, answer.beside):
         parts = next((one for one in failure_order(run) if one["what"] == "bond_parts"), None)
-        if parts is not None and parts["load"] <= answer.load * (1 + 1e-9):
-            seen.append((parts["load"], parts["load"] if parts["after"] is None else parts["after"], run))
+        if parts is None:
+            continue
+        after = parts["load"] if parts["after"] is None else min(parts["load"], parts["after"])
+        if after < answer.load * (1 - 1e-9) or parts["load"] <= answer.load * (1 + 1e-9):  # it may have parted by the load given
+            seen.append((parts["load"], after, run))
     if not seen:
         return None
     load, _, run = min(seen, key=lambda one: one[0])

@@ -527,6 +527,9 @@ test("the patch's plies may part from each other where the repair says, by a law
   assert.match(patchOffWords({ ...after, patch_off: off }), /^The patch starts to come off between 183\.6 and 211\.1 N\/mm, where the bond first parts with the patch's plies whole; at the largest load held /);
   assert.match(patchOffWords({ ...after, patch_off: { ...off, plies: "free", sets: false } }), /with the patch's plies free to part; at the largest load held in the run that sets it /);
   assert.equal(patchOffWords({ ...after, patch_off: null }), "");
+  // the load given lies between the two the other run's bond was found between: "no part has parted" is said of the run that sets the load
+  const whole_ = { ...after, patch_off: { ...off, sets: false }, at_held: { ...at, bond: { ...at.bond, parted: 0 } } };
+  assert.doesNotMatch(pliesWords(whole_).gives, /no part of the bond has parted at that load\.$/);
   assert.equal(pliesWords({ ...report, at_held: { ...at, delamination: { softening: 0, parted: 0, length: 124.6 } } }).failed.some((f) => /lie one on another/.test(f)), false);
   assert.deepEqual(orderWords({ ...report, order: [
     { what: "delamination_softens", load: 78.89, after: null, place: { part: "Between patch plies 3 and 4", step: null, r: 37.4 } },
