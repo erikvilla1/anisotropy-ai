@@ -479,7 +479,7 @@ test("a patch asked to be designed is answered with its plies, steps and size, a
   await say(page, made.design.plan.ask);
   const chat = page.getByTestId("joint-chat"), card = chat.getByTestId("joint-design");
   await expect(card).toContainText("on each side of the damage");
-  await expect(card).toContainText("That is above the 150 N/mm asked for.");
+  await expect(card).toContainText("That is above the 150 N/mm asked for, in what is checked.");
   await expect(chat.getByTestId("joint-card")).toHaveCount(1); // the patch chosen is the joint on the page, answered as any other
   for (const width of [1280, 390]) {
     await page.setViewportSize({ width, height: 900 });

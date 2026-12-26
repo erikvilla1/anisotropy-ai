@@ -151,7 +151,7 @@ test("what breaks first in a double lap is said of each of the two outside, with
 test("the headline and the adhesive's line say the elastic limit and the load it fails at apart, under, between and past the two", () => {
   const ductile = answered("example-ductile"), yields = answered("example-yields"), past = answered("example-past-failure"), two = answered("example-two-ductile");
   assert.equal(jointHeadline(ductile), "The adhesive stays elastic at 250 N/mm: its elastic limit is 386.1 N/mm, and it fails at 909.3 N/mm");
-  assert.equal(jointHeadline(yields), "The adhesive has yielded at 700 N/mm but does not fail: its elastic limit is 386.1 N/mm, and it fails at 909.3 N/mm");
+  assert.equal(jointHeadline(yields), "The adhesive has yielded at 700 N/mm but does not fail in shear: its elastic limit is 386.1 N/mm, and it fails at 909.3 N/mm");
   assert.equal(jointHeadline(past), "The adhesive fails before 5,000 N/mm: it fails at 909.3 N/mm, and its elastic limit is 386.1 N/mm");
   assert.match(adhesiveLine(yields.adhesives[0], yields), /fails at 909\.3 N\/mm; yielded over 4\.001 of its 32 mm at the load stated$/);
   assert.match(adhesiveLine(past.adhesives[0], past), /^fails below the 5,000 N\/mm stated/);
