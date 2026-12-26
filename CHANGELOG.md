@@ -5,6 +5,7 @@ Notable changes, newest first. Dates are YYYY-MM-DD. Engine versions follow `eng
 ## [Unreleased]
 
 ### Added
+- A coupon whose grips hold each end along the pull alone, so that it may narrow at both ends, is pulled to failure (ADR-0169 amendment 20, proposed): with no load on the part, a support that moves pushes it only in what it holds, so the motions of the whole part its supports leave free are held at the fewest points, where the holds carry no force, and the answer says where. It was refused as moving without bound. A part that can follow its moves as a whole (moved at one end and held nowhere else, or moved alike at both) is refused in words: the moves strain nothing.
 - A part pulled to failure answers in seconds where it took minutes (ADR-0205 amendment 6, proposed): each softening step is solved from the last one, a pull with no element size stated takes one from its fibres' fracture energy and strength, and a run whose force only hangs under its largest ends and says so. Its stages also say where a crack has spread over half of a ply, beside where it first begins.
 - A strip or a coupon to be followed past its first ply failure ("pull a coupon to failure", with its fracture energies, or its load against displacement up to the peak) starts as a part, not on the coupon page or as a plate (ADR-0206 amendment 39, ADR-0191 amendment 35, proposed).
 - Fracture energies stated once for two modes ("480 lbf/in for the fibre in tension and in compression") are read (ADR-0171 amendment 32, proposed).

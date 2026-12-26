@@ -119,6 +119,7 @@ from .part_solve import (
     path_places,
     path_reading,
     probe_reading,
+    set_moves,
     first_ply_failure,
     CORE_HEIGHTS,
     away_from_supports,
@@ -1146,7 +1147,8 @@ def read_our_answer(model: PartModel, setup: Setup, part_map: dict, ours: OurShe
     wall_hot_spots(model, setup, points, walls_out)
     wall_stresses(model, setup, part_map, [(points, None), (edges, np.asarray(edge_hole, dtype=object))], walls_out)
     checks.append(small_features(model, part_map, walls_out))
-    whole = held_check(model, setup, held_nodes(model, setup, whole=False)[1])  # held as a whole, and where (ADR-0169 am. 10)
+    stated = held_nodes(model, setup, whole=False)
+    whole = held_check(model, setup, stated[1], set_moves(setup, stated[0]))  # held as a whole, and where (ADR-0169 am. 10, 20)
     if whole is not None:
         checks.append(whole)
     peaks = hole_peaks(model, setup, walls_out, PEAK_MEASURED)  # one mesh's check; the study puts its own in its place

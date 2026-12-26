@@ -16,7 +16,7 @@ from test_plate_step import Drawn
 
 from anisotropy_fea.mesher import gmsh_available
 from anisotropy_fea.part_map import read_part_map
-from anisotropy_fea.part_rigid import ANALYSES, NO_WORK, free_motions, held_rows, rigid_holds, scale
+from anisotropy_fea.part_rigid import ANALYSES, CARRIED, NO_WORK, carried_whole, free_motions, held_rows, rigid_holds, scale
 from anisotropy_fea.part_solve import Hold, PartSolveRefused, build_model, held_nodes, read_setup, solve
 
 LONG, SHORT = 300.0, 150.0
@@ -143,3 +143,27 @@ def test_the_holds_stop_exactly_the_free_motions_and_only_where_no_load_works_in
     sine = read_setup(mapped, setup(["W1"], CROSS_PLY, [held(low, "simply supported", "S1"), held(high, "simply supported", "S2")],
                                     pressed(distribution="sine")))
     assert [a.axis for a in rigid_holds(model, sine, holds)] == [1]
+
+
+def test_a_part_that_can_follow_its_supports_moves_as_a_whole_is_told_from_one_the_moves_strain():
+    """Without a mesh (ADR-0169 amendment 20): four corners of a made-up sheet, 0.4 m by 0.1 m, each held along x. One end moved
+    and the other kept strains it; both ends moved alike carry it along; so does a move that is a turn in its plane, each corner
+    moved along x by its height times the turn; moved at one end and held nowhere else, it goes with that end; with nothing moved
+    there is no move to follow."""
+    nodes = np.array([[0.0, 0.0, 0.0], [0.0, 0.1, 0.0], [0.4, 0.0, 0.0], [0.4, 0.1, 0.0]])
+    centre, size = scale(nodes)
+    along_x = {k: Hold((1,)) for k in range(4)}
+    pull = np.array([0.003, 0.0, 0.0])
+    assert not carried_whole(nodes, along_x, {2: pull, 3: pull}, centre, size)
+    assert carried_whole(nodes, along_x, dict.fromkeys(range(4), pull), centre, size)
+    turn = 0.02  # radians about z: a point at height y moves along x by -turn * y
+    turned = {k: np.array([-turn * nodes[k, 1], 0.0, 0.0]) for k in range(4)}
+    assert carried_whole(nodes, along_x, turned, centre, size)
+    bent = turned | {3: turned[3] * 1.01}  # one corner a hundredth further: no motion of the whole sheet does that
+    assert not carried_whole(nodes, along_x, bent, centre, size) and CARRIED < 1e-6
+    assert carried_whole(nodes, {2: Hold((1,)), 3: Hold((1,))}, {2: pull, 3: pull}, centre, size)
+    assert not carried_whole(nodes, along_x, {}, centre, size)
+    clamped = {k: Hold((1, 2, 3, 4, 5, 6)) for k in range(4)}  # held every way and moved alike: still carried, and so no pull
+    assert carried_whole(nodes, clamped, dict.fromkeys(range(4), pull), centre, size)
+    assert not carried_whole(nodes, clamped, {2: pull, 3: pull}, centre, size)
+
