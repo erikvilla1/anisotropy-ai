@@ -1,7 +1,7 @@
 /** A bonded joint in CAD (ADR-0184 amendment 35): the sizes its table holds, the shape they make and the sizes written on it. Nothing here is
  * worked out about the joint's strength: every number of an answer is the engine's (ADR-0001). */
 
-import { bentReport, adhesiveName, expectedSaid, failSaid, isDouble, JOINT_UNIT_LABELS, valueAt, type JointReport, type JointTable, type JointValue } from "./joint";
+import { bentReport, notChecked, runsOnLine, adhesiveName, expectedSaid, failSaid, isDouble, JOINT_UNIT_LABELS, valueAt, type JointReport, type JointTable, type JointValue } from "./joint";
 import { shown } from "./repair";
 
 type Side = "load_in" | "load_out";
@@ -177,8 +177,14 @@ export function typedSize(typed: string, unit: string): number | string {
   return Number(found[1]);
 }
 
+/** Why a lap that bends has no bending worked at a size, for the reasons a change of size can bring (ADR-0184 amendment 47). */
+const NOT_BENT: Partial<Record<string, string>> = { short: "the overlap is too short beside the parts' thickness", unsettled: "the calculation does not settle there",
+  free_length: "one part is much stiffer than the other, so how far each runs on outside the overlap has to be stated" };
+const notBent = (a: JointReport["adhesives"][number]): string | undefined => (a.bent || a.bending?.worked ? undefined : NOT_BENT[a.bending?.why ?? ""]);
+
 /** What an answer says of the joint's bond, for the card a size is changed in: the largest stress, the middle of a bond in one step, and the
- * load it stays elastic to, and the one it is expected to fail at where the parts' strengths are stated; for each adhesive. */
+ * load it stays elastic to, and the one it is expected to fail at where the parts' strengths are stated; for each adhesive. A lap that bends has no load
+ * at a size its bending is not worked at: the one of the bond held flat, beside those with the bending in them, would read as a gain. */
 export function shapeRows(report: JointReport): { is: string; value: string }[] {
   const several = report.adhesives.length > 1, stress = report.units.stress, force = report.units.force, bent = bentReport(report); // its loads with the bending of the overlap in them (ADR-0184 amendment 47)
   return report.adhesives.flatMap((flat, i) => {
@@ -190,10 +196,19 @@ export function shapeRows(report: JointReport): { is: string; value: string }[] 
       if (middle) rows.push({ is: said("Middle of the bond"), value: `${shown(Math.abs(middle.shear), 3)} ${stress}` });
     }
     if (flat.bent && flat.bending?.at_load) rows.push({ is: said("Peak shear as it bends"), value: `${shown(flat.bending.at_load.peak_shear)} ${stress}` });
+    if (notBent(flat)) return rows;
     if (typeof a.elastic_limit_load === "number") rows.push({ is: said("Elastic limit"), value: `${shown(a.elastic_limit_load)} ${force}` });
     if (a.breaks?.first) rows.push({ is: said(`Expected to ${failSaid(a.breaks)}`), value: expectedSaid(a, bent)! });
     return rows;
   });
+}
+
+/** What stands under those rows: why a load is not given at this size, what the loads that are given do not check, and how far the parts have to run on. */
+export function shapeNotes(report: JointReport): string[] {
+  const several = report.adhesives.length > 1, bent = bentReport(report), without = report.adhesives.flatMap((a, i) => { const why = notBent(a); return why && a.elastic_limit_load !== null ? [{ i, why }] : []; });
+  const notes = without.map(({ i, why }) => `${several ? `${adhesiveName(report.adhesives[i], i)}: no` : "No"} load is given at this size. The overlap bends as it is pulled, which lowers it, and that can't be worked here: ${why}.`);
+  const loads = report.adhesives.some((a) => !notBent(a) && (a.elastic_limit_load !== null || a.breaks?.first || a.bent?.breaks?.first)), least = runsOnLine(report);
+  return [...new Set(notes), ...(loads ? [notChecked(bent), ...(least ? [least] : [])] : [])];
 }
 
 export type { JointValue };

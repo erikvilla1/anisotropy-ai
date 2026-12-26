@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { jointAnswer } from "../lib/joint-chat";
 import { adhesiveRows, jointHeadline, jointIs, jointLeavesOut, jointTotals, notChecked, bentReport, runsOnLine, adhesiveLine, type JointReport } from "../lib/joint";
-import { shapeRows } from "../lib/joint-shape";
+import { shapeNotes, shapeRows } from "../lib/joint-shape";
 
 /** A pulled single lap of two 3 mm plates, whose bending is worked (ADR-0184 amendment 47): held flat it fails at 875 N/mm, bent a plate breaks at 299. */
 const read = (name: string): JointReport => JSON.parse(readFileSync(new URL(`./fixtures/joint/${name}.json`, import.meta.url), "utf8")).report;
@@ -140,4 +140,24 @@ test("an adhesive too soft for its peel says so, and never prints a peel it has 
 test("a peel says the adhesive it holds for and where it is read, and how far the parts run on stands right under a load", () => {
   for (const said of [jointAnswer("outside", LAP, "What is the peel stress?"), jointAnswer("breaks", PEELS, "What load does it fail at?")]) assert.equal(said.lines.join(" ").split("Poisson's ratio is about 0.42 or less").length, 2);
   for (const [asks, ask] of [["breaks", "What load does it fail at?"], ["limit", "Does it hold 200 N/mm?"], ["failure", "What load does it fail at?"]] as const) assert.match(jointAnswer(asks, HOLDS, ask).lines[1], /^These loads hold where the parts run on/);
+});
+
+test("the card a size is changed in gives no load at a size the bending is not worked at, and says why, so a size slid past it reads as no gain", () => {
+  const without = (why: string): JointReport => ({ ...LAP, adhesives: LAP.adhesives.map(({ bent: _bent, ...a }) => ({ ...a, bending: { worked: false, why } })) });
+  for (const [why, said] of [["free_length", /much stiffer than the other/], ["short", /too short beside the parts' thickness/], ["unsettled", /does not settle/]] as const) {
+    assert.deepEqual(shapeRows(without(why)).filter((r) => /limit|fail|yield/i.test(r.is)), []);
+    assert.equal(shapeNotes(without(why)).length, 1);
+    assert.match(shapeNotes(without(why))[0], /^No load is given at this size\. The overlap bends as it is pulled, which lowers it/);
+    assert.match(shapeNotes(without(why))[0], said);
+  }
+  // laminates, a push and the like never have it worked, at any size: their loads stay, and what they leave out is said under them
+  assert.ok(shapeRows(without("plies")).some((r) => r.is === "Elastic limit"));
+  assert.match(shapeNotes(without("plies"))[0], /^Not checked: bending of the overlap and peel\./);
+});
+
+test("the same card says under its loads what is not checked, a soft adhesive's peel by its reason", () => {
+  const soft: JointReport = { ...LAP, adhesives: LAP.adhesives.map((a) => ({ ...a, bending: { ...a.bending!, peel: { checked: false, why: "soft" } } })) };
+  assert.match(shapeNotes(soft)[0], /^Not checked: peel, as the adhesive is too soft for it to be worked by hand/);
+  assert.match(shapeNotes(LAP)[0], /^Not checked: peel, which is/);
+  assert.match(shapeNotes(LAP)[1], /^These loads hold where the parts run on/);
 });

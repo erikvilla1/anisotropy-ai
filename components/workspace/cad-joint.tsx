@@ -4,7 +4,7 @@ import { createContext, useContext, useEffect, useMemo, useState, type ReactNode
 import dynamic from "next/dynamic";
 import { analyzeJoint, StudioError } from "@/lib/studio-api";
 import { JOINT_UNIT_LABELS, JOINT_UNIT_WORDS, withValue, type JointAnswer, type JointTable } from "@/lib/joint";
-import { changedSizes, changeSaid, jointShape, jointSizes, partName, shapeKind, shapeRows, sliderOf, typedSize, widthOf } from "@/lib/joint-shape";
+import { changedSizes, changeSaid, jointShape, jointSizes, partName, shapeKind, shapeRows, shapeNotes, sliderOf, typedSize, widthOf } from "@/lib/joint-shape";
 import { shown } from "@/lib/repair";
 import { JOINT_HREF, workspace } from "@/lib/workspaces";
 import type { FitView } from "@/components/studio/fit-camera";
@@ -221,6 +221,7 @@ function SizeCard() {
       ) : null}
       {said ? <p className="studio-alert" role="alert" data-testid="cad-size-refused">{said}</p>
         : rows ? <dl className="band-rows" data-testid="cad-size-rows" data-working={report ? "false" : "true"}>{shapeRows(rows).map((r) => <div key={r.is}><dt>{r.is}</dt><dd>{r.value}</dd></div>)}</dl> : null}
+      {!said && rows ? shapeNotes(rows).map((line) => <p key={line} className="studio-hint" data-testid="cad-size-note">{line}</p>) : null}
       {draft ? (
         <div className="size-use">
           <button type="button" className="size-use-first" disabled={!draft.answer} onClick={keep} data-testid="cad-size-use">{one ? `Use ${shown(one.value, 6)} ${unit}` : `Use these ${changes.length} sizes`}</button>
