@@ -309,7 +309,6 @@
   "scarf": {
    "units": "mm-MPa",
    "laminate": {
-    "layup": "[45/0/-45/90]2s",
     "ply_thickness": 0.13,
     "E1": 150000.0,
     "E2": 9200.0,
@@ -319,8 +318,21 @@
     "F1c": 1400.0,
     "F2t": 62.0,
     "F2c": 240.0,
-    "F6": 88.0
+    "F6": 88.0,
+    "layup": "[45/0/-45/90]2s"
    },
+   "both": [
+    "E1",
+    "E2",
+    "F1c",
+    "F1t",
+    "F2c",
+    "F2t",
+    "F6",
+    "G12",
+    "nu12",
+    "ply_thickness"
+   ],
    "adhesive": {
     "thickness": 0.2,
     "shear_modulus": 700.0,
@@ -338,6 +350,7 @@
     "rows": [
      {
       "value": 10.0,
+      "direction": "tension",
       "length": 20.8,
       "slope": 10.0,
       "found": false,
@@ -365,12 +378,13 @@
      },
      {
       "value": 20.0,
+      "direction": "tension",
       "length": 41.6,
       "slope": 20.0,
       "found": false,
       "strength": {
-       "load": 775.4394025760985,
-       "stress": 372.80740508466266,
+       "load": 775.4394025768288,
+       "stress": 372.8074050850138,
        "first": "laminate",
        "x": 28.60000000000001,
        "ply": 4,
@@ -379,27 +393,28 @@
        "also": [
         "patch"
        ],
-       "of_undamaged": 0.8818074971243997,
+       "of_undamaged": 0.8818074971252302,
        "reserve": null,
        "holds": null
       },
       "bond": {
        "elastic_limit": 841.067173545512,
-       "failure": 1414.3999999997773,
+       "failure": 1414.3999999968566,
        "x": 3.2499999999999987,
        "yielded_by_cure": false,
-       "followed_to": 1414.3999999997773
+       "followed_to": 1414.3999999968566
       },
       "needed": null
      },
      {
       "value": 40.0,
+      "direction": "tension",
       "length": 83.2,
       "slope": 40.0,
       "found": false,
       "strength": {
-       "load": 802.0113141601023,
-       "stress": 385.5823625769722,
+       "load": 802.0113141584334,
+       "stress": 385.5823625761698,
        "first": "laminate",
        "x": 57.20000000000002,
        "ply": 4,
@@ -408,16 +423,16 @@
        "also": [
         "patch"
        ],
-       "of_undamaged": 0.9120243145441229,
+       "of_undamaged": 0.9120243145422251,
        "reserve": null,
        "holds": null
       },
       "bond": {
        "elastic_limit": 1297.4314582727436,
-       "failure": 2546.3550618056665,
+       "failure": 2546.355061800421,
        "x": 76.48333333333335,
        "yielded_by_cure": false,
-       "followed_to": 2546.3550618056665
+       "followed_to": 2546.355061800421
       },
       "needed": null
      }

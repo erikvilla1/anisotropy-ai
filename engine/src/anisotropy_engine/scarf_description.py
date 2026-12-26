@@ -7,13 +7,18 @@ A path is a table and a key of `scarf.py`, and these: `both.<key>`, the laminate
 `applied.width`, a total force on a width; `scarf.find`, the scarf's length left to be found from the load, in place of the one it had.
 
 What a new value stands in place of goes: a slope for a length, plies removed for a depth, a stress for a load, a temperature change for the cure's
-and the service's, a layup for one modulus. What is not stated is kept.
+and the service's, a layup for one modulus, and with it what the old material expanded by. What is not stated is kept, and so is which way a load acts.
+
+The patch is what was removed, put back, until something is said of it. A value said of both sides stays the patch's when the laminate's alone is
+changed later: the table lists such keys under `both`, and a patch that has kept some is marked `as_laminate` (`patch_row` of `scarf.py`). A value
+said of the laminate alone leads the patch with it. A patch given a material or a layup of its own follows nothing, and starts from what was said of both.
 """
 
 import copy
 
 from .joint import FORCE_UNITS, JOINT_CRITERIA, MissingValues, _degrees, _layup, _name, _number, _tidy
-from .scarf import ADHESIVE_KEYS, DIRECTIONS, PLY_TABLE, SCARF_KEYS, SIDE_KEYS, SLOPES, Scarf, scarf_missing, scarf_report
+from .scarf import (ADHESIVE_KEYS, DIRECTIONS, KEY_WORDS, PLATE_ONLY, PLY_EXPANSION, PLY_TABLE, SCARF_KEYS, SIDE_KEYS, SLOPES, UNSTATED, Scarf, over, patch_row,
+                    scarf_missing, scarf_report)
 from .units import UNIT_SYSTEMS, to_si, units_of
 
 SIDES = ("laminate", "patch")
@@ -32,13 +37,9 @@ _TABLES = {
 _TABLES["patch"] = _TABLES["both"] = _TABLES["laminate"]
 # the keys of a table that say one thing in different ways: stating one takes the others off
 _INSTEAD = {"scarf": (tuple(SLOPES), ("depth", "plies_removed")), "applied": (("load", "stress"),)}
-_PLATE_ONLY = ("modulus", "tension_strength", "compression_strength")
-_PLY_ONLY = tuple(PLY_TABLE)
 ANGLE_UNITS = ("deg", "degree", "degrees", "°")
-_LABELS = {"slope": "slope", "angle": "angle", "length": "length", "length_per_ply": "length for each ply", "depth": "depth", "plies_removed": "plies removed", "nu12": "Poisson's ratio",
-           "E1": "modulus along the fibres", "E2": "modulus across the fibres", "G12": "shear modulus", "F1t": "strength along the fibres in tension", "F1c": "strength along the fibres in compression",
-           "F2t": "strength across the fibres in tension", "F2c": "strength across the fibres in compression", "F6": "shear strength", "alpha1": "expansion along the fibres",
-           "alpha2": "expansion across the fibres", "library": "library material", "f12_star": "F12*"}
+_LABELS = {"slope": "slope", "angle": "angle", "length": "length", "length_per_ply": "length for each ply", "depth": "depth", "plies_removed": "plies removed", "f12_star": "F12*",
+           **KEY_WORDS}
 _TITLES = {"laminate": "the laminate", "patch": "the patch", "both": "the laminate and the patch", "scarf": "the scarf", "damage": "the damage", "adhesive": "the adhesive",
            "temperature": "the temperature", "applied": "the load", "check": "the plies' check"}
 
@@ -136,13 +137,8 @@ def describe_scarf(data: dict | None, entries: list[dict], whole: bool = False) 
     for (name, key), entry in stated.items():
         given.setdefault(name, {})[key] = _value(entry["path"], entry, units)
     shared = given.pop("both", {})
-    # a patch with nothing of its own is the plies removed: what is said of both is then the laminate's, and the patch follows it
-    own_patch = bool(set(given.get("patch", {})) - {"name", "thickness"} or set(table.get("patch") or {}) - {"name", "thickness"})
-    for side in SIDES if own_patch else SIDES[:1]:
-        for key, value in shared.items():
-            given.setdefault(side, {}).setdefault(key, value)
-    for side in SIDES:
-        _side(table, side, given.pop(side, {}))
+    part = bool({"depth", "plies_removed"} & (set(table.get("scarf") or {}) | set(given.get("scarf", {}))))
+    _sides(table, shared, given.pop("laminate", {}), given.pop("patch", {}), part)
     _load(table, given.pop("applied", {}), system)
     if given.get("scarf", {}).pop("find", None):
         if set(SLOPES) & set(given["scarf"]):
@@ -158,7 +154,7 @@ def describe_scarf(data: dict | None, entries: list[dict], whole: bool = False) 
         (table.get("temperature") or {}).pop("change", None)
     for name, row in given.items():
         _put(table, name, row)
-    return {name: row for name, row in table.items() if row != {}}
+    return {name: row for name, row in table.items() if row not in ({}, [])}
 
 
 def _put(table: dict, name: str, row: dict) -> None:
@@ -173,25 +169,60 @@ def _put(table: dict, name: str, row: dict) -> None:
     held |= row
 
 
-def _side(table: dict, side: str, row: dict) -> None:
-    """The laminate's or the patch's new values: plies in place of one modulus, or the other way; a ply typed in place of the library's."""
-    if not row:
+def _sides(table: dict, shared: dict, laminate: dict, patch: dict, part: bool) -> None:
+    """The new values of the laminate and the patch, those said of both first and each side's own over them. `part`: the cut does not go
+    through the whole laminate, so its patch is not the laminate's layup or thickness."""
+    for title, row in (("both", shared), ("laminate", laminate), ("patch", patch)):
+        if set(PLY_TABLE) & set(row) and set(PLATE_ONLY) & set(row):
+            raise ValueError(f"{_TITLES[title].capitalize()} is stated as plies or by one modulus and strength along the load, not both")
+    held, kept = table.get("laminate") or {}, table.get("patch") or {}
+    said = over(held, shared)
+    table["laminate"] = now = _with(over(said, laminate), shared, laminate)
+    if not kept.get("as_laminate") and set(kept) - UNSTATED:  # a patch of its own, which nothing said of the laminate moves
+        table["patch"] = _with(over(over(kept, shared), patch), shared, patch)
         return
-    held = dict(table.get(side) or {})
-    plied, plate = set(row) & set(_PLY_ONLY), set(row) & set(_PLATE_ONLY)
-    if plied and plate:
-        raise ValueError(f"{_TITLES[side].capitalize()} is stated as plies or by one modulus and strength along the load, not both")
-    typed = [key for key in _PLY_ONLY if key not in ("layup", "ply_thickness", "library", "dataset")]
-    gone = [*_PLATE_ONLY, *(["thickness"] if "thickness" not in row and ("layup" in row or "ply_thickness" in row) else [])] if plied else [*_PLY_ONLY] if plate else []
-    if "library" in row:
-        gone += [*typed, "dataset", "ply_thickness"]
-    elif set(typed) & set(row) and "library" in held:
-        gone += ["library", "dataset"]
-    table[side] = {key: value for key, value in held.items() if key not in gone} | row
+    both = [key for key in dict.fromkeys([*table.pop("both", []), *shared]) if key in said]
+    # what is said of both takes off what the patch had kept, and what it stands in place of
+    before = over(patch_row({"laminate": held, "patch": kept}), shared)
+    kept = {key: value for key, value in kept.items() if key not in shared and key in before and key != "as_laminate"}
+    before = _worked(said, kept)
+    left = {key: said[key] for key in both if key not in now or now[key] != said[key]}
+    if "library" in left:  # a library ply goes with its record and its thickness
+        left |= {key: said[key] for key in ("dataset", "ply_thickness") if key in said}
+    both = [key for key in both if key not in left]
+    expansion, thickness = left.pop("thermal_expansion", kept.pop("thermal_expansion", None)), left.pop("thickness", None)
+    kept |= left
+    after = _worked(now, kept)
+    if expansion is not None and ("thermal_expansion" in shared or all(after.get(key) == before.get(key) for key in ("layup", "library")) and _plied(after) == _plied(before)):
+        kept["thermal_expansion"] = expansion  # of a layup or a material that is still the patch's
+    if thickness is not None and not part and not _plied(after):
+        kept["thickness"] = thickness
+    if set(patch) - UNSTATED:  # it is now the patch's own, from what was said of both
+        base = {key: now[key] for key in both if not (part and key in ("layup", "thickness"))}
+        table["patch"] = _with(over(over(base, kept), patch), {} if part else shared, patch)
+        return
+    kept = over(kept, patch)
+    table |= {"patch": kept | ({"as_laminate": True} if set(kept) - UNSTATED else {}), "both": sorted(both)}
+
+
+def _with(side: dict, shared: dict, row: dict) -> dict:
+    """A side with the thickness and the expansion said of both in this very description, which its own layup, said beside them, has taken off."""
+    kept = {key: shared[key] for key in ("thickness", "thermal_expansion") if key in shared and key not in row and not (key == "thermal_expansion" and set(PLY_EXPANSION) & set(row))}
+    return {**side, **{key: value for key, value in kept.items() if key not in side}}
+
+
+def _worked(laminate: dict, patch: dict) -> dict:
+    """The values a patch that is what was removed, but for its own, is worked with."""
+    return patch_row({"laminate": laminate, "patch": patch | {"as_laminate": True}}) if set(patch) - UNSTATED else {key: value for key, value in laminate.items() if key != "name"}
+
+
+def _plied(row: dict) -> bool:
+    return bool(set(PLY_TABLE) & set(row))
 
 
 def _load(table: dict, loads: dict, system: dict) -> None:
-    """The load a description states, as the table keeps it: per unit width or a stress over the laminate, pushed below zero."""
+    """The load a description states, as the table keeps it: per unit width or a stress over the laminate, pushed below zero. A new size
+    keeps the way the load acted: tension after a push is said by its word."""
     if not loads:
         return
     ways = [key for key in ("load", "stress", "force") if key in loads]
@@ -213,12 +244,15 @@ def _load(table: dict, loads: dict, system: dict) -> None:
         if "width" not in loads:
             raise MissingValues("The load is a total force, so the width it acts on is needed", ["the width the force acts on"])
         key, value = "load", _tidy(value / (loads["width"] * system["length"][0]) / system["N"][0])
+    held = table.get("applied") or {}
+    if way is None and value >= 0 and (held.get("direction") == "compression" or min(held.get("load", 0), held.get("stress", 0)) < 0):
+        way = "compression"  # a repair that is pushed stays pushed until tension is said
     if value and way == "tension" and value < 0:
         raise ValueError("The load is stated below zero, which is compression, and as tension")
     if value:
         kept[key] = -abs(value) if way == "compression" else value
-    if way or not value and (table.get("applied") or {}).get("direction"):
-        kept["direction"] = way or table["applied"]["direction"]
+    if way or not value and held.get("direction"):
+        kept["direction"] = way or held["direction"]
     table["applied"] = kept
 
 
@@ -270,7 +304,7 @@ def compare_scarf(data: dict, path: str, values: list, unit: str | None = None) 
         except ValueError as refused:
             rows.append({"value": value, "refused": str(refused)})
             continue
-        rows.append({"value": value, "length": report["shape"]["length"], "slope": report["shape"]["slope"], "found": report["shape"]["found"], "strength": report["strength"],
+        rows.append({"value": value, "direction": report["direction"], "length": report["shape"]["length"], "slope": report["shape"]["slope"], "found": report["shape"]["found"], "strength": report["strength"],
                      "bond": report["bond"], "needed": report["lengths"].get("whole")})
     if all("refused" in row for row in rows):
         raise ValueError(rows[0]["refused"])

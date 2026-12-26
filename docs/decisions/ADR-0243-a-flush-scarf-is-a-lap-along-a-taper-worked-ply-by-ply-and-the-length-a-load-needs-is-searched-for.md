@@ -25,13 +25,15 @@ Option 3 with (b).
 
 - **What is stated.** The laminate and the patch each by one modulus or by plies; the patch left out is the plies removed, put back. The slope as N to 1, an angle, a length or a length for each ply; through the whole thickness, or part of it over a flat bottom.
 - **The answer** is the least of three loads: the adhesive's failure, or its elastic limit where no plastic strain is stated, and the laminate's and the patch's strength or first ply. The load that breaks fibres stands beside it. It is said to hold only where both sides' strengths were checked.
-- **The length** a load needs is searched from the shortest up, because it does not rise evenly with the load when the adherends or their expansions differ.
+- **The length** a load needs is searched from the shortest up, because it does not rise evenly with the load when the adherends or their expansions differ. For the same reason a longer scarf can carry less than the one found, and the answer says so.
 - **Temperature** is one free strain a side. The laminate's is that of the plies removed, so a patch of the same plies has no mismatch at any depth.
-- **What is left out** is listed in every answer: the pull across the bond (its average is given), bending of a part-depth repair, cover plies, moisture, fatigue, plies that part, and load that goes round a patch.
+- **What is left out** is listed in every answer: the pull across the bond (its average is given), bending of a part-depth repair, cover plies, moisture, fatigue, plies that part, and load that goes round a patch. With no shear strength for the adhesive no load is worked, and the answer names the sides' strengths it did not use.
+- **An answer is a balanced lap.** The forces left over, summed along the lap, are at most a millionth of what the bond carries, so no load is above the adhesive's strength times the length; a lap that cannot be brought there is refused.
 
 ## Why (evidence)
 
 - NASA CR-112238 (1973), Example 4: the length printed is 3.780 in, and the search returns 3.781 in. Example 6: 56,700 psi printed, within 1 % (`engine/tests/test_scarf.py`, `engine/tests/test_taper_lap.py`).
+- For Example 4 in tension this gives 35,768 lb/in where NASA prints 29,691. It is the bond's load alone, with neither adherend's strength looked at. NASA's figure turns the sign of the thermal term and is a safe one, not a failure load.
 - Two like adherends give the closed form exactly; adherends exchanged give the same loads; a very long scarf takes what the laminate takes.
 - Tested repairs: no evidence yet. They carry cover plies and moisture, which this leaves out.
 
@@ -49,9 +51,9 @@ The predicted load of a scarf without cover plies, tested to failure in the cond
 
 **Options.** Let whoever reads the sentence rewrite the whole table: rejected, since a value nobody typed could then change. Refuse a second way of stating the length until the first is taken off: rejected, since "make it 30 to 1" after a length in inches is one plain request. A path for each value, with the engine converting it and taking off what it stands in place of: chosen, as for a bolted joint (ADR-0236).
 
-**Decision.** `engine/src/anisotropy_engine/scarf_description.py`. What is said of both sides is the laminate's alone while the patch has nothing of its own, since the patch is then the plies removed, put back. A ply value typed over a library material takes the library's others off, and they are asked for. "Find the length" takes the stated length off. A cure temperature with no service temperature is asked about, not refused.
+**Decision.** `engine/src/anisotropy_engine/scarf_description.py`. The patch is what was removed, put back, while nothing is said of it, and a value said of the laminate alone leads it. A value said of both sides stays the patch's when the laminate's alone is changed, in the same sentence or a later one: the table lists the keys said of both, and a patch that has kept some is marked `as_laminate`, which the engine reads as the plies removed but for those values, and says so among its assumptions. A patch given a material or a layup of its own follows nothing, and starts from what was said of both. A load given a new size keeps the way it acted, so a repair that is pushed stays pushed until tension is said, and each row of a comparison says its direction. An expansion stated for a side goes with the material or the layup it was stated for. A ply value typed over a library material takes the library's others off, and they are asked for. "Find the length" takes the stated length off. A cure temperature with no service temperature is asked about, not refused.
 
-**Evidence.** `engine/tests/test_scarf_description.py`. For Section "Why": NASA CR-159056's thin scarf, cut right through and tested hot and wet, broke at .327 of its undamaged laminate with its patch delaminating, and this calculation, with values at room temperature, gives more. The report blames a taper cut too steep in places. Plies that part, an uneven taper, and values at the service temperature and moisture that nobody states are outside this calculation.
+**Evidence.** `engine/tests/test_scarf_description.py`. For Section "Why": NASA CR-159056's thin 16-ply scarf, cut right through and tested hot and wet, broke at .327 of its undamaged laminate with its patch delaminating, and this calculation, with values at room temperature, gives more. The report blames a taper cut too steep in places. Plies that part, an uneven taper, and values at the service temperature and moisture that nobody states are outside this calculation.
 
 ## Amendment 2, 2026-12-26 (a sentence about a scarf is planned by a planner of its own; not yet confirmed by the founder)
 

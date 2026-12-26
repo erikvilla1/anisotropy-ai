@@ -279,8 +279,6 @@
   "scarf": {
    "units": "mm-MPa",
    "laminate": {
-    "layup": "[45/0/-45/90]2s",
-    "name": "skin",
     "ply_thickness": 0.13,
     "E1": 150000.0,
     "E2": 9200.0,
@@ -290,8 +288,22 @@
     "F1c": 1400.0,
     "F2t": 62.0,
     "F2c": 240.0,
-    "F6": 88.0
+    "F6": 88.0,
+    "layup": "[45/0/-45/90]2s",
+    "name": "skin"
    },
+   "both": [
+    "E1",
+    "E2",
+    "F1c",
+    "F1t",
+    "F2c",
+    "F2t",
+    "F6",
+    "G12",
+    "nu12",
+    "ply_thickness"
+   ],
    "adhesive": {
     "shear_modulus": 700.0,
     "shear_strength": 34.0,
