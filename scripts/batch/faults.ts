@@ -2,6 +2,9 @@
 import type { Judged, Mark } from "./judge";
 
 export type Fault = { mark: Mark; step: string; why: string; problems: string[] };
+/** The set's solvers woken before its first problem (ADR-0241 amendment 2): how many it asked for, how many were awake and free when it
+ * began, and how long it waited for them. */
+export type Woken = { wanted: number; free: number; seconds: number };
 export type Summary = { asked: number; marks: Record<Mark, number>; seconds: number; slowest: number; longestWait: number | null; solves: number; finished: number };
 
 /** The cause without what differs from one problem to the next: its numbers, ids and quoted words. */
@@ -34,11 +37,12 @@ const time = (s: number) => (s < 90 ? `${Math.round(s)} s` : `${(s / 60).toFixed
 const cell = (words: string) => words.replace(/\|/g, "\\|").replace(/\s+/g, " ").trim();
 
 /** The list as a person reads it: the count, each fault once with its problems, what is reported whatever the mark, then every problem. */
-export function faultList(name: string, results: readonly Judged[], seconds: number): string {
+export function faultList(name: string, results: readonly Judged[], seconds: number, woken: Woken | null = null): string {
   const s = summaryOf(results, seconds), faults = faultsOf(results);
   const counted = (Object.entries(s.marks) as [Mark, number][]).filter(([, n]) => n).map(([mark, n]) => `${n} ${mark}`).join(", ");
   const out = [`# ${name}`, "", `${s.asked} problems: ${counted}. The set took ${time(s.seconds)}, its slowest problem ${time(s.slowest)}.`
-    + (s.longestWait === null ? " No problem needed a solver." : ` ${s.solves} solves; the longest wait for a solver was ${time(s.longestWait)}.`), "", "## Faults", ""];
+    + (s.longestWait === null ? " No problem needed a solver." : ` ${s.solves} solves; the longest wait for a solver was ${time(s.longestWait)}.`)
+    + (woken === null ? "" : ` Before the first problem ${woken.free} of ${woken.wanted} solvers were awake and free, after ${time(woken.seconds)} of the set's time.`), "", "## Faults", ""];
   if (!faults.length) out.push("None.", "");
   faults.forEach((f, i) => out.push(`${i + 1}. **${f.mark[0].toUpperCase()}${f.mark.slice(1)}, ${f.step}** (${f.problems.length}: ${f.problems.join(", ")}). ${f.why}`));
   if (faults.length) out.push("");

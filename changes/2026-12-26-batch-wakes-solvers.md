@@ -1,0 +1,1 @@
+Fixed: a set of problems solved at once wakes its solvers before its first problem, so of many jobs filed together none waits for a sleeping solver to be readied; the list of faults says how many were awake (ADR-0241 amendment 2).
