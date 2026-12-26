@@ -207,7 +207,7 @@ test("an answer step is answered as each page's chat answers the question, in th
   const checked = wingPlanAnswer("What is the lowest margin?", analyze!.report, wing, checkAt("done", { report: CHECK_REPORT }));
   assert.deepEqual(checked.more.slice(-2), [feWords(CHECK_REPORT).headline, feWords(CHECK_REPORT).where]);
   const left = feWords(CHECK_REPORT).left, core = left.at(-1);
-  assert.match(left[0], /^The core's shear margin of \+0\.17 is less than the mesh can move it/);
+  assert.match(left[0], /^The core's shear margin of \+0\.18 is less than the mesh can move it/);
   assert.match(core!, /^Whether the thin faces of the skins wrinkle on their core is not checked/);
   for (const line of left) assert.equal(checked.more.filter((more) => more.includes(line)).length, 1, "what the check leaves out is said once");
   assert.ok(!checked.more.some((line) => line.includes("by hand: the finite element check does that")), "the check done, its own words stand for the hand calculation's (ADR-0117 amendment 4)");

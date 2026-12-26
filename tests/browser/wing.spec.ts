@@ -405,13 +405,13 @@ test("the finite element check runs in the background, shows its stage, then set
   await expect(page.getByTestId("wing-fe-status")).toHaveText("Solving the flight loads (2 of 3)…");
   await expect(page.getByTestId("wing-fe-start")).toBeDisabled();
   expect(checks[0].wing).toEqual(ANSWER.wing); // the description as it stands
-  await expect(page.getByTestId("wing-fe-headline")).toHaveText("Away from the clamped root (from 0.046 m out): lowest margin +0.127 by the finite element model, +0.116 by the hand calculation, on B-basis strengths.");
+  await expect(page.getByTestId("wing-fe-headline")).toHaveText("Away from the clamped root (from 0.046 m out): lowest margin +0.094 by the finite element model, +0.116 by the hand calculation, on B-basis strengths.");
   await expect(page.getByTestId("wing-fe")).toContainText("skin strength, upper skin, 0.0611 m from the root, 0.139 m from the leading edge, 0° ply, longitudinal compression, case 6");
   await expect(page.getByTestId("wing-fe-status")).toHaveText(`Checked in ${Math.round(CHECK.seconds.total)} s.`);
   await expect(page.getByTestId("panel-wing-fe")).toHaveAttribute("data-state", "pass");
   await expect(page.getByTestId("wing-fe-cases").locator("tbody tr")).toHaveCount(34);
   await expect(page.getByTestId("wing-fe-cases").locator("tr[data-governing=true]")).toHaveCount(1);
-  await expect(page.getByTestId("wing-fe-beam")).toContainText("First bending frequency19.4 · 19.6 Hz");
+  await expect(page.getByTestId("wing-fe-beam")).toContainText("First bending frequency19.4 · 19.3 Hz");
   await expect(page.getByTestId("wing-fe-flutter")).toContainText("× the flutter speed asked for");
   await expect(page.getByTestId("wing-fe-buckling").locator("tbody tr")).toHaveCount(CHECK.buckling.length);
   // a change makes the check one of an earlier wing; it stays, marked so, and is kept through a reload
@@ -464,7 +464,7 @@ test("a wing is a project: listed with the others, each opened as it was left, i
   await page.getByTestId("wing-fe-start").click();
   await expect(page.getByTestId("wing-fe-short")).toBeVisible(); // the check's headline in the card; its tables under Details (ADR-0134)
   expect((checks[0] as Record<string, unknown>).project_id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
-  await expect(page.getByTestId("wing-version-4")).toContainText("Checked: Away from the clamped root (from 0.046 m out): lowest margin +0.127");
+  await expect(page.getByTestId("wing-version-4")).toContainText("Checked: Away from the clamped root (from 0.046 m out): lowest margin +0.094");
 
   await page.goto("/workspace");
   const first = page.getByTestId("workspace-projects").locator("li[data-kind=wing]");

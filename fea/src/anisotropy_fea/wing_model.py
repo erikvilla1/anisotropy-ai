@@ -14,8 +14,8 @@ offset or thickness meet, CalculiX joins their shells with a knot that keeps the
 the offset changes nothing. A cap counts with the skins in the checks, as in the hand calculation.
 
 The ply's out-of-plane constants follow the rule the workspace writes for a tape (ADR-0090): E3 = E2, G13 = G12, G23 = E2 / 3,
-and nu13 = nu23 = 0, the plane stress our engine assumes. The core's in-plane modulus is taken as its through-thickness one and
-its Poisson ratios as zero; the faces are about a thousand times stiffer in the plane, so neither matters to the result.
+and nu13 = nu23 = 0, the plane stress our engine assumes. The core is given a thousandth of its stated moduli in its plane
+(CORE_IN_PLANE) and Poisson ratios of zero: it carries no load there, as in the hand calculation.
 
 The flight loads go on by superposition. The model is solved under four load patterns, each its own static step: the lift of
 the hand calculation's spanwise shape (Schrenk's) for 1 N on one side, a pitching moment of 1 N*m per metre along the whole
@@ -307,6 +307,8 @@ def layers(layup: Layup) -> list[Layer]:
 CORE_SHEAR = "core shear"
 CORNERS = np.array([[0.25 * (1 + math.sqrt(3) * x * a) * (1 + math.sqrt(3) * y * b) for a, b in ((-1, -1), (1, -1), (-1, 1), (1, 1))]
                          for x, y in ((-1, -1), (1, -1), (1, 1), (-1, 1))])  # each corner from the four places, bilinear in the element
+CORE_IN_PLANE = 1e-3  # of a core's stated moduli, what it is given in its plane: a core carries no load there, as by hand (`sandwich_abd`),
+# and a honeycomb, stiff through its thickness and in shear across it, has next to nothing in it
 CORE_HEIGHTS = (0.0, 0.25, 0.5, 0.75, 1.0)  # where in a core its shear is read, as a part's (`part_solve.CORE_HEIGHTS`)
 
 
@@ -316,8 +318,9 @@ def out_of_plane(lamina: Lamina) -> tuple[float, float]:
 
 
 def section_plies(layup: Layup, stack: tuple[Layer, ...] | list[Layer]) -> list[Ply]:
-    """The section's layers as the engine's plies, one face to the other, its core an isotropic one of its shear modulus."""
-    core = None if layup.core is None else Lamina(E1=layup.core.modulus_Pa, E2=layup.core.modulus_Pa, nu12=0.0, G12=layup.core.shear_modulus_Pa)
+    """The section's layers as the engine's plies, one face to the other, its core next to nothing in its plane (CORE_IN_PLANE)."""
+    core = None if layup.core is None else Lamina(E1=CORE_IN_PLANE * layup.core.modulus_Pa, E2=CORE_IN_PLANE * layup.core.modulus_Pa, nu12=0.0,
+                                                  G12=CORE_IN_PLANE * layup.core.shear_modulus_Pa)
     return [Ply(material=layup.material.lamina if layer.material == "PLY" else core, angle_deg=layer.angle_deg, thickness_m=layer.thickness_m)
             for layer in stack]
 
@@ -561,10 +564,10 @@ def _model_lines(model: WingModel) -> list[str]:
         core = section.layup.core
         E, G = core.modulus_Pa / MPA, core.shear_modulus_Pa / MPA
         G13, G23 = layer_transverse(section.transverse, 0.0)
-        out += [f"** The core of section {k + 1}, {core.name}: its in-plane modulus taken as its through-thickness one, its Poisson ratios as zero;",
+        out += [f"** The core of section {k + 1}, {core.name}: its through-thickness modulus as stated, {_num(CORE_IN_PLANE)} of it in its plane, its Poisson ratios zero;",
                 f"** its own shear modulus is {_num(G)} MPa, and G13 and G23 are the section's shear stiffness over its thickness.",
                 f"*MATERIAL, NAME=CORE_{k + 1}", "*ELASTIC, TYPE=ENGINEERING CONSTANTS",
-                ", ".join(_num(v) for v in (E, E, E, 0.0, 0.0, 0.0, G, G13 / MPA)), f"{_num(G23 / MPA)}, 293.",
+                ", ".join(_num(v) for v in (CORE_IN_PLANE * E, CORE_IN_PLANE * E, E, 0.0, 0.0, 0.0, CORE_IN_PLANE * G, G13 / MPA)), f"{_num(G23 / MPA)}, 293.",
                 "*DENSITY", _num(section.layup.core_density_kg_m3 * 1e-12)]
     for group in model.groups:
         out.append(f"*ELSET, ELSET={group.name}")

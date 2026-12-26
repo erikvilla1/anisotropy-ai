@@ -586,11 +586,11 @@ In very short waves the bending no longer matters and the core alone resists: th
 \lambda_{crimp} = \frac{S}{-\min\,\mathrm{eig}\begin{bmatrix} N_x & N_{xy} \\ N_{xy} & N_y \end{bmatrix}} .
 ```
 
-No factor is ever above it; where it is the lowest there is no mode. The faces' own bending about their middles, which would hold the very shortest waves, is not in $`S`$, so the crimping load errs low for thick faces.
+No factor is ever above it; where it is the lowest there is no mode. The faces' own bending about their middles, which would stiffen the very shortest waves, is not in $`S`$, so the crimping load errs low for thick faces.
 
 <!-- code: orthotropic_mode_stiffness, crimping_factor -->
 
-Checks: Allen's closed form for a square isotropic sandwich, soft and stiff; the series against the closed form where both hold, and against the thin plate as $`S`$ grows (`engine/tests/test_buckling.py`). Against our own shell, which shares only the section's stiffness, on a flat 500 by 180 mm panel with $`[0/45/-45/0]`$ faces of IM7/8552 on 6 mm of core, its edges held as the series': pressed, 6.67 against 6.73 on a stiff foam (45 % below the thin plate's) and 1.13 against 1.15 on a light one, whose thin plate's load would have been 12.2; sheared, 5.94 against 6.00 (`fea/tests/test_wing_core.py` keeps two such panels).
+Checks: Allen's closed form for a square isotropic sandwich, soft and stiff; the series against the closed form where both apply, and against the thin plate as $`S`$ grows (`engine/tests/test_buckling.py`). Against our own shell, which shares only the section's stiffness, on a flat 500 by 180 mm panel with $`[0/45/-45/0]`$ faces of IM7/8552 on 6 mm of core, its edges supported as the series': pressed, 6.67 against 6.73 on a stiff foam (45 % below the thin plate's) and 1.13 against 1.15 on a light one, whose thin plate's load would have been 12.2; sheared, 5.94 against 6.00 (`fea/tests/test_wing_core.py` keeps two such panels).
 
 Checks: Whitney's four numerical results for $`D_{11}/D_{22} = 10`$ and $`(D_{12} + 2D_{66})/D_{22} = 1`$ (Eqs. 5.76, 5.81, 5.84, 5.87); the series against the closed form; a hand-computed cross-ply plate (validation case `constructed-cross-ply-plate-buckling`). No course answer key for buckling has been checked yet.
 

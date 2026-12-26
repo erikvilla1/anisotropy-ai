@@ -182,8 +182,7 @@ def thin_walled_box(wing):
     def stiffness(layup):
         A, _, _ = abd_matrices(layup.plies())
         a = np.linalg.inv(A)
-        extra = (layup.core.modulus_Pa * layup.core_thickness_m, layup.core.shear_modulus_Pa * layup.core_thickness_m) if layup.core else (0, 0)
-        return 1 / a[0, 0] + extra[0], 1 / a[2, 2] + extra[1]
+        return 1 / a[0, 0], 1 / a[2, 2]  # the plies alone: a core carries no load in the plane
     skin_E, skin_G = stiffness(wing.skin)
     spar_E, spar_G = stiffness(wing.spar)
     walls = []
