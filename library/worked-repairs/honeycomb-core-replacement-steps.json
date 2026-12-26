@@ -1,0 +1,161 @@
+{
+ "schema": "anisotropy.worked-repair.v1",
+ "id": "honeycomb-core-replacement-steps",
+ "name": "Honeycomb panel repair step by step, from finding water in the core to the last inspection",
+ "kind": "procedure",
+ "means": "The damage to a honeycomb panel is too large to fill with potting compound, so the core is replaced and the skin rebuilt with tapered plies. A technicians' handbook gives the general order, for a wet lay-up and for prepreg.",
+ "method": [
+  "Inspect by eye and tap test, or by ultrasound where the skin is thick, and look for water, oil or fuel in the core.",
+  "Take the water out with a vacuum bag and a heat blanket.",
+  "Trim the damage to a smooth shape with round corners, skin and core to one outline.",
+  "Sand an even taper round the opening and take the paint off beyond it.",
+  "Fit a core plug of the same kind with its cells in line, bond it, cure it and sand it flush.",
+  "Lay the repair plies in the direction of those they replace, usually with one extra, the smallest first.",
+  "Bag, cure by the manual's cycle, then restore the finish and the lightning protection.",
+  "Inspect again, and take the patch off if a defect is found."
+ ],
+ "came_out": "The handbook prints the order of work and no strength. It says a potted repair does not bring the full strength back.",
+ "lesson": "Water left in the core boils in a hot cure and blows the skins off, and can freeze in flight and let them go.",
+ "words": [
+  "water in the core",
+  "moisture in honeycomb",
+  "tap test",
+  "core plug",
+  "potting compound",
+  "sanding a taper",
+  "one extra ply",
+  "paint removal",
+  "technician's steps",
+  "drying"
+ ],
+ "source": {
+  "key": "faa-h-8083-31a",
+  "report": "FAA-H-8083-31A, Volume 1",
+  "title": "Aviation Maintenance Technician Handbook - Airframe, Volume 1",
+  "authors": "U.S. Department of Transportation, Federal Aviation Administration, Flight Standards Service",
+  "year": 2018,
+  "where": "Chapter 7, 'Sandwich Structures', 'Damage Requiring Core Replacement and Repair to One or Both Faceplates', Steps 1 to 9, Figures 7-54 to 7-63",
+  "pages": [
+   "7-34",
+   "7-35",
+   "7-36",
+   "7-37",
+   "7-38"
+  ],
+  "url": "https://www.faa.gov/sites/faa.gov/files/regulations_policies/handbooks_manuals/aviation/amt_airframe_hb_vol_1.pdf",
+  "rights": "Work of the U.S. Government",
+  "label": "replaced by FAA-H-8083-31B"
+ },
+ "values": [
+  {
+   "what": "Damage smaller than this may be filled with potting compound instead (a potted repair does not restore full strength)",
+   "value": "0.5",
+   "unit": "in",
+   "page": "7-34",
+   "is": "given"
+  },
+  {
+   "what": "Taper given as a ratio, example",
+   "value": "1:40",
+   "unit": "",
+   "page": "7-35",
+   "is": "given"
+  },
+  {
+   "what": "Taper given as a distance, example",
+   "value": "1-inch",
+   "unit": "overlap for each existing ply of the face sheet",
+   "page": "7-35",
+   "is": "given"
+  },
+  {
+   "what": "Finish removed beyond the edge of the taper",
+   "value": "1 inch",
+   "unit": "at least",
+   "page": "7-35",
+   "is": "given"
+  },
+  {
+   "what": "Wet lay-up: plies put inside against the undamaged skin under the core plug",
+   "value": "two",
+   "unit": "plies of woven fabric",
+   "page": "7-36",
+   "is": "given"
+  },
+  {
+   "what": "Wet lay-up cure",
+   "value": "150",
+   "unit": "degF, room temperature up to this",
+   "page": "7-36",
+   "is": "given"
+  },
+  {
+   "what": "Prepreg cure",
+   "value": "250 °F or 350 °F",
+   "unit": "",
+   "page": "7-36",
+   "is": "given"
+  },
+  {
+   "what": "Number of repair plies, typical",
+   "value": "one more ply",
+   "unit": "than the original number of plies",
+   "page": "7-36",
+   "is": "given"
+  },
+  {
+   "what": "Ply overlap shown on Figure 7-60",
+   "value": "0.50",
+   "unit": "in (typical)",
+   "page": "7-37",
+   "is": "given"
+  },
+  {
+   "what": "Core removal shown on Figure 7-57",
+   "value": "0.50",
+   "unit": "inch minimum",
+   "page": "7-35",
+   "is": "given"
+  },
+  {
+   "what": "Example cure on Figure 7-62: heat-up",
+   "value": "2 °F to 5 °F",
+   "unit": "per minute (0.5 to 3 degC)",
+   "page": "7-38",
+   "is": "given"
+  },
+  {
+   "what": "Example cure on Figure 7-62: hold",
+   "value": "90 to 150",
+   "unit": "minutes at 260 degF +-6 (126 degC +-6)",
+   "page": "7-38",
+   "is": "given"
+  },
+  {
+   "what": "Example cure on Figure 7-62: cool-down",
+   "value": "5 °F/minute",
+   "unit": "(3 degC/minute) maximum; release pressure below 125 degF (52 degC)",
+   "page": "7-38",
+   "is": "given"
+  },
+  {
+   "what": "Example cure on Figure 7-62: vacuum",
+   "value": "22",
+   "unit": "inches of mercury minimum",
+   "page": "7-38",
+   "is": "given"
+  },
+  {
+   "what": "What the handbook says about strength",
+   "value": "A permanent repair is a repair that restores the required strength and durability",
+   "unit": "no numbers printed",
+   "page": "7-34",
+   "is": "result"
+  }
+ ],
+ "slips": [],
+ "checked": {
+  "record": "WE-18",
+  "on": "2026-12-25"
+ }
+}

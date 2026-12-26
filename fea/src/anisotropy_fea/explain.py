@@ -271,6 +271,8 @@ def fact_sheet(summary: dict[str, Any], coupon: dict[str, Any], units: str, labe
             h = method["hole"]
             facts.update(tm_net_area=printed(h["net_area"]), tm_net_stress=printed(abs(h["net_stress"])), tm_width_to_hole=printed(h["width_to_hole"]),
                          tm_hole_to_thickness=printed(h["hole_to_thickness"]))
+            if method["area"] and h["net_area"]:
+                facts["tm_net_over_gross"] = printed(method["area"] / h["net_area"])
         lt = method.get("laminate_theory") or {}
         if method.get("strain"):
             s = method["strain"]
@@ -609,7 +611,8 @@ def method_sentences(facts: dict[str, Any]) -> list[str]:
            f"{number(facts['tm_thickness'])} {L}), so the force along the coupon, {number(facts['tm_force'])} {facts['force_unit']}, is a stress of "
            f"{number(facts['tm_stress'])} {S}."]
     if "tm_net_area" in facts:
-        out.append(f"Through the hole the net area is {number(facts['tm_net_area'])} {facts['area_unit']}, a net stress of {number(facts['tm_net_stress'])} {S}; "
+        times = f", {number(facts['tm_net_over_gross'])} times the one on the gross area" if "tm_net_over_gross" in facts else ""
+        out.append(f"Through the hole the net area is {number(facts['tm_net_area'])} {facts['area_unit']}, a net stress of {number(facts['tm_net_stress'])} {S}{times}; "
                    f"the width is {number(facts['tm_width_to_hole'])} hole diameters and the hole {number(facts['tm_hole_to_thickness'])} thicknesses.")
     if "tm_strain" in facts:
         theory = "the material's own value" if facts["tm_isotropic"] else "laminate theory"

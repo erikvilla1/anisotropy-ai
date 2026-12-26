@@ -194,3 +194,23 @@ test("asked of the first failure alone, the lead gives where it begins and where
   // asked of the peak, the first failure stays under it with where it has spread
   assert.ok(progressiveAnswer({ ...words, spread }, "what is the peak load?").more.some((line) => line.startsWith("That is at the worst point of a ply. Matrix tension")));
 });
+
+test("a part pushed to failure says first that its buckling was not checked, in the card, the step's line and every answer", () => {
+  const says = "W1 is pushed by the loads, and whether the part buckles before its plies fail was not checked: a thin part can buckle at far less than this answer, so ask for the load it buckles at";
+  const pushed: PartResult = { ...free, checks: [...free.checks, { name: "buckling", passed: false, run: false, walls: ["W1"], says }] };
+  assert.equal(progressiveWords(free)!.unbuckled, null);
+  assert.match(partVerdict(pushed, map).after, /It is pushed, and whether it buckles first was not checked\.$/);
+  assert.match(solvedLine(pushed), /; W1 is pushed and buckling was not checked$/);
+  for (const question of ["What is the peak load?", "When does the first damage begin?", "What is the initial stiffness?"]) {
+    assert.equal(partPlanAnswer(question, pushed, map).more[0], `${says}.`, question);
+  }
+});
+
+test("a part followed to failure that buckles first is answered with that, its plies' largest load under it", () => {
+  const result: PartResult = { ...free, checks: [...free.checks, { name: "buckling", passed: false, run: true, walls: ["W1"], factor: 0.42, strength: 1.3, first: true, case: null,
+    searched_to: null, says: "the stated moves buckle the part" }] };
+  const answer = partPlanAnswer("What is the ultimate load?", result, map);
+  assert.match(answer.heading ?? "", /^It buckles first, at 0\.42 of the (?:move|loads) stated$/);
+  assert.match(answer.more.join(" "), /Its plies alone: /);
+  assert.match(partVerdict(result, map).after, /It buckles first, at 0\.42 of the (?:move|loads) stated\.$/);
+});

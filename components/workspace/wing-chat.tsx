@@ -10,7 +10,7 @@ import { MAX_MESSAGE, approvePlan, askPlan, assistantInfo, noPlanner, previewWin
   type Plan, type ReferenceSection } from "@/lib/studio-api";
 import { NO_WING_RESULT, suggestionPreview, wingSuggestionLines, type WingSuggestion } from "@/lib/wing-suggestion";
 import { wingFoundPreview, wingSearchLines, type WingFound, type WingSearch } from "@/lib/design-search";
-import { previewBasis, previewRows, previewWarnings, readWingAsk, routeWingAsk, subjectAnswer, wingAnswer, withSubject, workingAgain, type WingAsk, type WingChangePreview,
+import { previewBasis, previewRows, previewWarnings, readWingAsk, routeWingAsk, subjectAnswer, wingAnswer, withCheck, withSubject, workingAgain, type WingAsk, type WingChangePreview,
   asksWingPlan, WING_ASKS, WING_BEGIN, type WingMark, type WingSaid, type WingSubject, type WingSuggest } from "@/lib/wing-chat";
 import { pointsAtPick } from "@/lib/ask-words";
 import { newKindFlow, wingRuns, type KindFlow } from "@/lib/plan-kinds";
@@ -81,7 +81,7 @@ function planCheck(check: WingFeCheck | null, plan: Plan): WingFeCheck | null {
  * step 5) and shown on the plan's card, approved once; one change alone stays with the patterns and the Apply tap. What the patterns
  * cannot read is said plainly, with examples. */
 export function WingChat() {
-  const { apiBaseUrl, project, kept, keepProject, wing, answer, stale, problem, replace, versions, adoptPlan, setProposals } = useWing();
+  const { apiBaseUrl, project, kept, keepProject, wing, answer, stale, problem, replace, versions, adoptPlan, setProposals, feCheck, feCheckStale } = useWing();
   const [entries, setEntries] = useState<Entry[]>([]);
   const [input, setInput] = useState("");
   const [model, setModel] = useState<AssistantInfo | null>(null);
@@ -202,7 +202,8 @@ export function WingChat() {
     if (ask.route === "wing-suggest") { suggestFor(message, wing, true); return; } // one change to try (ADR-0165), worked by the engine
     // "show me the working" after an answer that has one is that answer's working (ADR-0160)
     const last = [...live.current.entries].reverse().find((e): e is Extract<Entry, { role: "assistant" }> => e.role === "assistant" && !!e.said.working);
-    const said = workingAgain(ask, last?.said ?? null) ?? wingAnswer(ask, answer?.report ?? null, wing);
+    const said = workingAgain(ask, last?.said ?? null) ?? withCheck(wingAnswer(ask, answer?.report ?? null, wing), ask,
+      feCheck?.state === "done" && !feCheckStale ? feCheck.report : null, wing); // a check of this wing that finds it short leads
     if (said.mark) marks.show(said.mark); // the part it names, picked on the model with its numbers
     next.current += 2;
     const id = next.current;

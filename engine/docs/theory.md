@@ -560,6 +560,38 @@ The integrals are products of one-dimensional sine and cosine integrals, which a
 
 <!-- code: ritz_buckling, plate_buckling -->
 
+### A soft core
+
+The plate above is taken as stiff in transverse shear. A sandwich on a light foam is not: its faces slide over each other, and it buckles at a small part of the thin plate's load. Both solutions take the transverse shear stiffness $`S`$ (Section 12), the same in every direction. Allowed to shear, the normals turn by $`\boldsymbol\psi = (\psi_x, \psi_y)`$, the bending energy is that of $`\boldsymbol\psi`$ and the shear energy $`\tfrac12 S |\nabla w - \boldsymbol\psi|^2`$ per unit area. For one mode, with $`\mathbf{v} = (\alpha, \beta)`$ and
+
+```math
+\mathbf{K}_b = \begin{bmatrix} D_{11}\alpha^2 + D_{66}\beta^2 & (D_{12} + D_{66})\,\alpha\beta \\ (D_{12} + D_{66})\,\alpha\beta & D_{66}\alpha^2 + D_{22}\beta^2 \end{bmatrix},
+```
+
+eliminating $`\boldsymbol\psi`$ puts bending and shear in series, computed by `orthotropic_mode_stiffness`:
+
+```math
+\lambda(m, n) = \frac{\mathbf{v}^T\left(\mathbf{K}_b^{-1} + \mathbf{I}/S\right)^{-1}\mathbf{v}}{-N_x\alpha^2 - N_y\beta^2} .
+```
+
+As $`S \to \infty`$ the numerator is the thin plate's $`\mathbf{v}^T\mathbf{K}_b\mathbf{v}`$. For an isotropic plate it is $`P_0/(1 + P_0/S)`$ of each mode, Allen's Chapter 5. The series does the same with matrices: $`\mathbf{K}_b`$ over the series of $`\psi_x`$ and $`\psi_y`$, $`\mathbf{V}`$ from $`W_{mn}`$ to the slopes' coefficients, and, the shear energy of the coefficients being $`ab S/8`$ times the square of slope less rotation,
+
+```math
+\mathbf{K} = \mathbf{V}^T \mathbf{K}_b\left(\mathbf{I} + \frac{4}{S a b}\mathbf{K}_b\right)^{-1}\mathbf{V} .
+```
+
+In very short waves the bending no longer matters and only the core resists: the panel crimps at $`S`$ over the largest compression in any direction of its plane, whatever its size and edges, computed by `crimping_factor`:
+
+```math
+\lambda_{crimp} = \frac{S}{-\min\,\mathrm{eig}\begin{bmatrix} N_x & N_{xy} \\ N_{xy} & N_y \end{bmatrix}} .
+```
+
+No factor is ever above it; where it is the lowest there is no mode. The faces' own bending about their middles, which would stiffen the very shortest waves, is not in $`S`$, so the crimping load errs low for thick faces.
+
+<!-- code: orthotropic_mode_stiffness, crimping_factor -->
+
+Checks: Allen's closed form for a square isotropic sandwich, soft and stiff; the series against the closed form where both apply, and against the thin plate as $`S`$ grows (`engine/tests/test_buckling.py`). Against our own shell, which shares only the section's stiffness, on a flat 500 by 180 mm panel with $`[0/45/-45/0]`$ faces of IM7/8552 on 6 mm of core, its edges supported as the series': pressed, 6.67 against 6.73 on a stiff foam (45 % below the thin plate's) and 1.13 against 1.15 on a light one, whose thin plate's load would have been 12.2; sheared, 5.94 against 6.00 (`fea/tests/test_wing_core.py` keeps two such panels).
+
 Checks: Whitney's four numerical results for $`D_{11}/D_{22} = 10`$ and $`(D_{12} + 2D_{66})/D_{22} = 1`$ (Eqs. 5.76, 5.81, 5.84, 5.87); the series against the closed form; a hand-computed cross-ply plate (validation case `constructed-cross-ply-plate-buckling`). No course answer key for buckling has been checked yet.
 
 ## 9. Lamina constants from fiber and matrix (`micromechanics.py`)
@@ -738,7 +770,17 @@ For two faces that mirror each other, each of membrane stiffness $`\mathbf{A}_f`
 
 <!-- code: sandwich_abd -->
 
-Not covered: transverse shear deformation of the core, which lowers a panel's buckling load and adds to its deflection; face wrinkling; crushing and shear failure of the core.
+The core carries the shear force across the panel, its shear stress even through it and falling to nothing across the thin faces, so the panel's transverse shear stiffness is
+
+```math
+S = \frac{G_c\,d^2}{c}
+```
+
+with $`G_c`$ the core's shear modulus, $`c`$ its thickness and $`d`$ the distance between the faces' middles (Allen, *Analysis and Design of Structural Sandwich Panels*, 1969, Chapter 2), computed by `core_shear_stiffness`. It enters the panel's buckling load (Section 8, "A soft core").
+
+<!-- code: core_shear_stiffness -->
+
+Not covered: the deflection the core's shear adds; face wrinkling; crushing and shear failure of the core.
 
 ## 13. Wing (`wing/`)
 
@@ -899,7 +941,11 @@ Each skin buckles as a flat, simply supported plate as wide as its length $`b`$ 
 N_{cr} = \frac{2\pi^2}{b^2}\left[\sqrt{D_{11}D_{22}} + D_{12} + 2D_{66}\right]
 ```
 
+With a core whose shear modulus is given, the load is the same mode's with the core's shear (Section 8, "A soft core"), $`S`$ of the skin's plies and core computed by `core_shear_of`: with ribs from the closed form, without them the lowest over 241 half-wave lengths from 0.02 to 20 widths, and never above $`S`$ itself. A web's shear buckling below takes its core's in the same way. Without a core's shear modulus the softness is left out, and the answer says so (`not_checked`).
+
 <!-- code: skin_buckling_load, long_plate_buckling_load -->
+
+<!-- code: core_shear_of -->
 
 The load set against it is the skin's mean compression across the chord. For an isotropic plate whose compression falls linearly across its width to $`\psi`$ times its largest, the buckling coefficient of the largest is $`k_\sigma = 8.2/(1.05 + \psi)`$ (EN 1993-1-5, Table 4.1), so the mean compression at buckling, $`k_\sigma (1 + \psi)/2`$, stays between 3.9 and 4.0 for $`\psi`$ from 0 to 1: the mean of a varying compression buckles a plate as a uniform compression of the same size does, within 2.5 %.
 
@@ -1090,6 +1136,8 @@ Differentiating the second with the last two gives one equation for $`N`$ in a s
 ```
 
 $`P`$ is the force the outer adherend carries where both strain alike, and $`1/\lambda`$ is the length over which the adhesive hands load across: a step much longer than a few $`1/\lambda`$ has a middle that carries no shear. The answer to a bonded joint states it for each step as the transfer length, beside the step's average shear stress $`(N_b - N_a) / 2c`$, the load the step hands over divided by its length.
+
+A bond said to be long, with no length given, is worked at a length that leaves its two ends apart: $`(12 + 2\sqrt{2\gamma_p / \gamma_e})/\lambda`$, with $`\gamma_e`$ the adhesive's elastic shear strain and $`\gamma_p`$ its plastic one, 0 for a brittle one, rounded up. A bond twice as long has the same limits to one part in 100,000 (ADR-0184 amendment 42).
 
 A step may have a layer under its adhesive that shears with it, in series (a pocket's resin, ADR-0199, of thickness $`t_r`$ and shear modulus $`G_r`$). The same shear stress passes through both and their slips add, so $`\tau = (u_o - u_i) / (\eta/G + t_r/G_r)`$, and $`G/\eta`$ above becomes $`1/(\eta/G + t_r/G_r)`$: a layer in series is a thicker bondline of the same adhesive. The layer's own stretching along the load is carried by neither adherend.
 
@@ -1532,6 +1580,10 @@ K_{te} = 2 + \left(\frac{w}{D} - 1\right) - 1.5\,\frac{w/D - 1}{w/D + 1}\,\Theta
 
 or $`K_{te} = w/D + D/w`$ where the engineer asks for it. Fibrous composites relieve part of the peak before they fail: $`K_{tc} = 1 + C\,(K_{te} - 1)`$ where the engineer states $`C`$; it is never assumed. A metal member with a strength in tension and none in bearing is checked in bearing at its strength in tension, which is below what metals bear at, and the answer says so.
 
+**What is stated decides what is worked** (ADR-0236 amendment 3). The shares $`s_r`$ may be stated, or follow from bolt loads stated, $`s_r = m_r P_r / \sum_j m_j P_j`$, or be equal for every bolt where the engineer says so, $`s_r = m_r / \sum_j m_j`$; no stiffness enters then. One member alone may be stated, and only its checks are worked. With no width stated every load is the whole force, and the net section is left out. Where the engineer asks for the plain average, $`K_{te} = 1`$. That is also taken for a metal with no edge distance stated, and for a metal with one the lowest load at $`K_{te} = 1`$ is given beside the failure load, as a metal evens the stress out by yielding at the hole.
+
+**One size from the load** (ADR-0236 amendment 4). `size_bolted` finds the least value $`x`$ of a thickness, a diameter, a distance to the end or a count, or the largest spacing across the load, with $`\min_i N_i(x) \ge N`$ over all checks $`i`$. The range from 0.1 mm to 3.2 m is stepped through and the first value that carries the load is closed in on by halving; a count is tried one by one.
+
 Each stress grows with $`N`$, so each check has the load at which it reaches its strength, computed by `Bolted.checks`; the lowest of them is the joint's failure load. The first bolt or hole to fail ends the joint: no load is moved to the other bolts.
 
 <!-- code: spring_loads, huth_stiffness, loaded_hole_concentration, Bolted.checks -->
@@ -1555,5 +1607,5 @@ Checks: `engine/tests/test_bolted.py`, `engine/tests/test_bolted_design.py`. Ele
 - For a patch repair: the load that flows around a repair or past the hole beside an external patch, a scarf, flush patch plies of another thickness (Section 17); its slice is solved in `fea/` (ADR-0132), elastic and held flat, and what that leaves out is listed in `fea/docs/theory.md`
 - Hashin failure criteria
 - Ply drops in the stiffness: a change of layup is a step in the section, with no taper over the run-out; a drop's own stresses
-- Buckling with clamped or free edges, of unsymmetric laminates, or after the critical load (postbuckling); transverse shear deformation in thick plates
-- For a wing, in the beam: taper, sweep and twist; shear lag; ribs as load paths; the skin outside the two spars, beyond the caps; the walls' own bending stiffness and the core's in-plane stiffness; a skin's curve in its buckling; web buckling with the web's bending stress, and skin buckling under shear with compression; the core's transverse shear; relief from the wing's own weight; flaps; flutter beyond two modes on one strip, and divergence and reversal of a swept or tapered wing
+- Buckling with clamped or free edges, of unsymmetric laminates, or after the critical load (postbuckling); transverse shear deformation in thick plates of plies without a core; the faces of a sandwich wrinkling on their core
+- For a wing, in the beam: taper, sweep and twist; shear lag; ribs as load paths; the skin outside the two spars, beyond the caps; the walls' own bending stiffness and the core's in-plane stiffness; a skin's curve in its buckling; web buckling with the web's bending stress, and skin buckling under shear with compression; the deflection the core's transverse shear adds, the core's own strength (the finite element check's) and its faces' wrinkling; relief from the wing's own weight; flaps; flutter beyond two modes on one strip, and divergence and reversal of a swept or tapered wing

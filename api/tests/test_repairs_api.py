@@ -316,6 +316,30 @@ def test_a_bond_that_lacks_its_strengths_or_its_energies_is_refused_with_the_lis
     assert wrong.status_code == 422 and wrong.json()["detail"] == "[adhesive]: The bond's shear energy must be a positive, finite number, got 0.0"
 
 
+def test_a_pushed_repair_is_not_followed_to_its_end_and_its_answer_says_buckling_was_not_checked(fake_tools):
+    pushed, pulled = example() | {"applied": {"load": -100}}, example() | {"applied": {"load": 100}}
+    refused = client.post(BOND, json={"repair": pushed})
+    assert refused.status_code == 422 and refused.json()["detail"] == (
+        "To follow the bond until it lets go the repair needs: a pull, since this run follows a pull alone and the load stated is a push, under "
+        "which plies can crush and the panel can buckle first.")
+    body, other = (client.post("/v1/repairs/analyze", json={"repair": repair}).json() for repair in (pushed, pulled))
+    assert [need["path"] for need in body["bond_needs"]] == ["applied.load"] and body["ply_needs"][-1] == body["bond_needs"][0]
+    assert body["needs"] == [] and other["bond_needs"] == []  # the slice's solve takes a push as it takes a pull
+    assert body["report"]["not_checked"] == ["The load is a push, and whether the panel buckles before it is reached was not checked."]
+    assert "not_checked" not in other["report"]
+
+
+def test_a_repair_in_a_laminate_that_shears_as_it_is_pulled_is_not_followed_to_its_end_and_its_answer_says_so(fake_tools):
+    one_way = example()
+    one_way = {**one_way, "parent": {**one_way["parent"], "layup": [45] * len(one_way["parent"]["layup"])}, "applied": {"load": 100}}
+    refused = client.post(BOND, json={"repair": one_way})
+    assert refused.status_code == 422 and "a balanced laminate, with as many plies at each angle as at its opposite" in refused.json()["detail"]
+    body = client.post("/v1/repairs/analyze", json={"repair": one_way}).json()
+    assert [need["path"] for need in body["bond_needs"]] == ["laminate.layup"] and body["bond_needs"][0] in body["ply_needs"] and body["needs"] == []
+    assert body["report"]["not_checked"] == [
+        "The laminate is not balanced, so it shears as it is pulled. The hand calculation lets it; the solved slice keeps it from shearing, as if it were stiffer than it is."]
+
+
 def test_the_bond_tools_refusal_is_passed_on_and_one_that_fails_or_runs_on_says_nothing_of_itself(fake_tools, monkeypatch, capsys):
     refused = client.post(BOND, json={"repair": example() | {"title": "refuse"}})
     assert refused.status_code == 422

@@ -9,7 +9,7 @@ from pathlib import Path
 
 import tomllib
 
-from anisotropy_api.theory import (MAX_SECTION_CHARS, SHELF_SUBJECTS, SOURCES, example_sections, fe_example_sections, find, material_section, material_sections, of_subject, part_sections,
+from anisotropy_api.theory import (MAX_SECTION_CHARS, SHELF_SUBJECTS, SOURCES, TESTED_AT, example_sections, fe_example_sections, find, material_section, material_sections, of_subject, part_sections,
                                    repair_entry_sections, repair_joint_sections, repair_sections, sections, shelf_sections, split, support_load_sections, wing_sections,
                                    words_of)
 
@@ -404,7 +404,7 @@ def test_a_material_is_described_from_its_record_never_valued_and_each_dataset_c
         described = "\n".join(line for line in section.text.split("\n") if not line.startswith("Source: "))
         for dataset in blank:
             described = described.replace(dataset["datasetId"], "")
-        described = described.replace(material, "")
+        described = TESTED_AT.sub("", described.replace(material, ""))  # the temperature it was tested at: a condition (ADR-0242)
         assert not re.search(r"\d+\.\d+|\d\s*(?:MPa|GPa|psi|ksi|Msi|°|%)", described), (material, described)
         assert not NEVER_SHOWN.search(f"{section.title}\n{section.text}"), material
 

@@ -430,6 +430,13 @@ def test_the_command_refuses_a_repair_without_the_bonds_numbers(tmp_path, capsys
     assert capsys.readouterr().out.strip() == "refused: To follow the bond until it lets go the repair needs the bond's fracture energy in peel"
 
 
+def test_the_command_refuses_a_pushed_repair(tmp_path, capsys):
+    source = tmp_path / "repair.json"
+    source.write_text(json.dumps(table(**{"applied.load": -100.0})), encoding="utf-8")
+    assert main([str(source)]) == 2
+    assert capsys.readouterr().out.startswith("refused: To follow the repair to its end the run needs a pull, since this run follows a pull alone")
+
+
 def test_a_strips_bond_model_strains_across_the_width_as_the_elastic_solve_does_station_by_station():
     """ADR-0132 amendment 3: the bond's model takes each station's width strain from its stack with the adhesive in it, as
     the elastic solve's model does; the two meshes differ, the stretches between the rectangles' edges do not."""

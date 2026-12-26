@@ -42,11 +42,14 @@ test("typed numbers: a comma for the decimal point, the minus sign, lists in eit
   assert.equal(readNumbers(" "), null);
 });
 
+const CORE = "The core of the skins is not checked in shear by hand: the finite element check does that. The core of the skins is taken as alike in shear along and across the span: for a honeycomb, give the lower of its two stiffnesses and strengths. Whether the thin faces of the skins wrinkle on their core, dimple into its cells, crush it or come off it is not checked.";
+
 test("the answer is worded from the engine's report: passes or how many fail, the lowest margin and where", () => {
   const report = ANSWER.report as WingReport;
   const words = answerWords(report);
   assert.equal(words.verdict, "Passes the 34 cases run");
-  assert.equal(words.detail, "Lowest margin +0.061 on B-basis strengths: skin strength, upper skin, at the root, 0° ply, longitudinal compression, 0.152 m from the leading edge, case 6 (Positive high angle of attack).");
+  assert.equal(words.detail, "Lowest margin +0.061 on B-basis strengths: skin strength, upper skin, at the root, 0° ply, longitudinal compression, 0.152 m from the leading edge, case 6 (Positive high angle of attack). " + CORE);
+  assert.match(answerWords({ ...report, not_checked: [] }).detail, /\(Positive high angle of attack\)\.$/, "a wing of plies alone has nothing left out");
   const first = report.cases[0];
   const failing: WingReport = { ...report, passes: false, cases: [{ ...first, checks: { ...first.checks, "web buckling": { ...first.checks["web buckling"], margin_ultimate: -0.25 } } }, ...report.cases.slice(1)] };
   assert.equal(answerWords(failing).verdict, "Fails 1 of the 34 cases run");
@@ -56,11 +59,16 @@ test("the answer is worded from the engine's report: passes or how many fail, th
 });
 
 test("the project card's verdict: holds or fails, the lowest margin and where, from the report alone (results plan, slice 2)", () => {
-  const report = ANSWER.report as WingReport;
+  const cored = ANSWER.report as WingReport, report: WingReport = { ...cored, not_checked: [] };
+  assert.equal(wingVerdict(cored).after, `, upper skin at the root. ${CORE}`, "a cored wing's verdict says its core is not checked");
+  assert.deepEqual([wingVerdict(cored).lead, wingVerdict(cored).tone], ["Holds where checked.", "none"], "and does not say that the whole wing holds");
   const line = (v: ReturnType<typeof wingVerdict>) => `${v.lead} ${v.text}${v.value ?? ""}${v.after}`;
   assert.deepEqual(wingVerdict(report), { lead: "Holds.", text: "Lowest margin ", value: "+0.061", after: ", upper skin at the root.", tone: "holds" });
   assert.equal(line(wingVerdict(report)), "Holds. Lowest margin +0.061, upper skin at the root.");
   assert.equal(wingVerdict(report).value, marginText(report.governing?.margin_ultimate), "the engine's governing margin, as the page prints margins");
+  const short = { ...CHECK, cases: CHECK.cases.map((c: { core: number }, i: number) => (i === 3 ? { ...c, core: -0.2 } : c)) };
+  assert.equal(line(wingVerdict(cored, CHECK)), line(wingVerdict(cored)), "a check that finds nothing short leaves the verdict");
+  assert.equal(line(wingVerdict(cored, short)), "Fails in the finite element check. Core shear −0.200.", "one that does is the verdict");
   const first = report.cases[0];
   const failing: WingReport = { ...report, passes: false, cases: [{ ...first, checks: { ...first.checks, "web buckling": { ...first.checks["web buckling"], margin_ultimate: -0.25, station: 0.75 } } }, ...report.cases.slice(1)] };
   assert.equal(line(wingVerdict(failing)), `Fails. Lowest margin −0.250, ${first.checks["web buckling"].member} 0.75 m from the root.`);
@@ -139,10 +147,17 @@ test("the finite element check is worded from its report: both lowest margins, w
   assert.equal(feProgress(at({ state: "refused", message: "The wing has ribs but no rib layup" })), "The wing has ribs but no rib layup");
   assert.equal(feProgress(at({ state: "stopped" })), FE_STOPPED);
   const words = feWords(CHECK);
-  assert.equal(words.headline, "Away from the clamped root (from 0.046 m out): lowest margin +0.106 by the finite element model, +0.114 by the hand calculation, on B-basis strengths.");
+  assert.equal(words.headline, "Away from the clamped root (from 0.046 m out): lowest margin +0.094 by the finite element model, +0.116 by the hand calculation, on B-basis strengths.");
   assert.equal(words.where, "The model's: skin strength, upper skin, 0.0611 m from the root, 0.139 m from the leading edge, 0° ply, longitudinal compression, "
-    + "case 6 (Positive high angle of attack). Both are read from 0.046 m out, one web height from the root.");
-  assert.match(words.root, /At the root itself the model's lowest is −0\.221 \(skin strength, lower skin, case 7\)\.$/);
+    + "case 6 (Positive high angle of attack). Both are read from 0.046 m out, one web height from the root. The core's lowest margin in shear is +0.445.");
+  assert.deepEqual(words.left, ["Within 22 mm of each point where a spar web crosses a rib, about 2 % of the core, its shear is not judged: it is highest there and the model cannot settle it. Fill or strengthen the core there, or check it separately.",
+    "The core of the skins is taken as alike in shear along and across the span: for a honeycomb, give the lower of its two stiffnesses and strengths.",
+    "Whether the thin faces of the skins wrinkle on their core, dimple into its cells, crush it or come off it is not checked."], "the core's shear is the check's own (ADR-0117 amendment 4)");
+  assert.match(words.root, /At the root itself the model's lowest is −0\.486 \(core shear, upper skin, case 6\)\.$/);
+  // a panel that buckles below the lowest strength margin is said beside it; the core, when it is the lowest, is said once
+  const soft = { ...CHECK, buckling: CHECK.buckling.map((b: { margin_ultimate: number }, k: number) => (k === 0 ? { ...b, margin_ultimate: -0.873 } : b)), lowest: { ...CHECK.lowest, check: "core shear", mode: "core shear", ply_angle: null, margin_ultimate: 0.02 } };
+  assert.match(feWords(soft).where, /^The model's: core shear, upper skin, .* A panel buckles before that: margin −0\.873, upper skin, /);
+  assert.doesNotMatch(feWords(soft).where, /The core's lowest margin/);
   assert.equal(handAndModel({ hand: 0.15379, fe: null }, marginText), "+0.154\u00a0· –");
 });
 

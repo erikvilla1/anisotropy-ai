@@ -41,7 +41,7 @@ def is_load(path: tuple) -> bool:
         return True
     if key == "shear" and "interaction" in above:  # the shear load a step boundary takes
         return True
-    if key in ("shear", "average_shear", "peak", "ratio", "factor", "percent", "thickness") or "strains" in above:
+    if key in ("shear", "average_shear", "peak", "ratio", "factor", "percent", "thickness") or "strains" in above or "bond_holds" in above:  # the last is a load over a load
         return False
     if key == "load":
         return not ("temperature" in above and "boundaries" in above)  # there the stress the load gives

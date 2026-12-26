@@ -39,6 +39,7 @@ from assistant_live_common import JUDGE_MODEL, VERDICTS, OverBudget, Spend, Stor
 
 READERS_MODEL = site_model()  # the hosted site's (wrangler.jsonc)
 CLIENT_MODEL = "claude-sonnet-5-5"  # stands in for an engineer's own assistant on the MCP server
+JUDGE_KEEPS = 0.001  # dollars the MCP half leaves for each answer the judge may still grade in a batch, twice what one is estimated at
 
 
 def readers_models() -> tuple[str, dict[str, str]]:
@@ -432,13 +433,17 @@ def mcp_good(asked: dict[str, Any]) -> str:
     return f"Answers from what {rests} returned{either}, its numbers as given{told}"
 
 
-def ask_mcp(questions: list[dict[str, Any]], folder: Path, spend: Spend, now: bool) -> dict[str, Any]:
-    """The MCP questions, in the MCP server's own environment with the SDK added for the run: an engineer's assistant on our tools."""
+def ask_mcp(questions: list[dict[str, Any]], folder: Path, spend: Spend, keep: float = 0.0, dry: bool = False) -> dict[str, Any]:
+    """The MCP questions, in the MCP server's own environment with the SDK added for the run: an engineer's assistant on our tools. Of the
+    budget, `keep` dollars are left for the judge, so a run its budget stops here is still graded and reported. A dry run sends nothing and
+    says how many are still to pay for and what they may cost."""
     asked = folder / "mcp-questions.json"
     asked.write_text(json.dumps(questions, ensure_ascii=False), encoding="utf-8")
     out = folder / "mcp-answers.json"
+    out.unlink(missing_ok=True)  # an earlier run's is not this one's
     command = ["uv", "run", "--project", "mcp-server", "--with", "anthropic>=1,<2", "python", "scripts/assistant-live-mcp.py", "--questions", str(asked),
-               "--store", str(folder), "--out", str(out), "--model", CLIENT_MODEL, "--budget", f"{spend.budget:.4f}", "--spent", f"{spend.dollars:.6f}"]
+               "--store", str(folder), "--out", str(out), "--model", CLIENT_MODEL, "--budget", f"{spend.budget - keep:.4f}", "--spent", f"{spend.dollars:.6f}",
+               *(["--dry-run"] if dry else [])]
     done = subprocess.run(command, cwd=ROOT, env={k: v for k, v in os.environ.items() if k != "VIRTUAL_ENV"})  # the MCP server's own environment
     if done.returncode not in (0, 3) or not out.exists():
         raise RuntimeError("the MCP half of the run failed; its output is above")
@@ -619,15 +624,18 @@ def run() -> int:
         still = {**still, **still_staged, **still_reported, **still_started, **still_verified, **still_studied, **still_read}
         if args.dry_run:
             dollars = sum(Spend.estimate(p, batch=not args.now) for p in still.values())
+            client_turns = ask_mcp(mcp, args.store, spend, dry=True) if mcp else {"waiting": 0, "dollars": 0.0}
             print(f"{len(readers)} questions for the API's readers, {len(staged)} for the orchestrator, {len(reported)} for the Report agent, "
                   f"{len(starts)} for the start of a part from words, {len(verified)} for the Verification agent, "
                   f"{len(studied)} for the Optimization agent's study, {len(read)} plate problems to read and "
                   f"{len(mcp)} for an MCP client. {len(still)} of the readers' first requests "
                   f"are not stored yet, about ${dollars:.2f} on the high side; a question of the results the model reads as none adds a "
-                  "proposals request, and each MCP question takes two to four turns of its client's model. Nothing was sent.")
+                  f"proposals request. {client_turns['waiting']} of the MCP questions are not answered from the store, about "
+                  f"${client_turns['dollars']:.2f} at three turns a question. Nothing was sent.")
             return 0
         shown = node("shown.ts", str(_write(args.store / "readings.json", [{"id": q["id"], "feature": q["feature"], "ask": q["ask"], "readings": readings[q["id"]]} for q in readers])))
-        mcp_out = ask_mcp(mcp, args.store, spend, args.now) if mcp else {"spent": spend.dollars, "results": [], "stopped": None}
+        to_grade = len(readers) + len(staged) + len(reported) + len(starts) + len(mcp)
+        mcp_out = ask_mcp(mcp, args.store, spend, keep=JUDGE_KEEPS * to_grade * (2 if args.now else 1)) if mcp else {"spent": spend.dollars, "results": [], "stopped": None}
         spend.dollars = mcp_out["spent"]
         RUN["mcp_calls"] = mcp_out.get("calls", [])
         by_id = {q["id"]: q for q in questions}

@@ -7,7 +7,7 @@ import { causeOf, faultList, faultsOf, summaryOf } from "../scripts/batch/faults
 import { askedBack, jobsOf, judge, shows, type Judged } from "../scripts/batch/judge";
 import { missedOf, parseProblems, readProblems, type Problem } from "../scripts/batch/problem";
 import { AT_ONCE_MOST, atOnce, options, personOf, runName } from "../scripts/batch/run";
-import { BATCH_HEADER, type Call, type Said, type Turn, type Visit } from "../scripts/batch/visit";
+import { BATCH_HEADER, carried, carries, type Call, type Said, type Turn, type Visit } from "../scripts/batch/visit";
 import { SOLVER_POOL } from "../worker/solver-queue";
 
 // A set of problems solved at once (ADR-0241). What opens the pages is tried on a private copy of the site; what reads a set, marks a
@@ -135,4 +135,21 @@ test("each problem's made-up person has a name the API takes, in the header it r
   const taken = new RegExp(`^${/_BATCH_PERSON = re\.compile\(r"(.*)"\)/.exec(access)?.[1]}$`);
   assert.match(personOf(runName(), 0), taken);
   assert.match(personOf(runName(), 99), taken);
+});
+
+test("on the live site every request carries the service token, the API's the made-up person too, and the token never goes on to the bucket", () => {
+  // Access gives the token no cookie on anisotropy.dev (ADR-0114 amendment 6): the first set there stopped at opening the page (ADR-0241 amendment 1)
+  const token = { "cf-access-client-id": "id", "cf-access-client-secret": "secret" }, live = { token, headers: {}, ai: false }, sent = { accept: "*/*" };
+  assert.ok(carries(live, "/workspace") && carries(live, "/_next/static/chunk.js") && carries(live, "/api/v1/projects"));
+  assert.deepEqual(carried(live, "run7-01", "/workspace", sent), { headers: { ...sent, ...token }, apart: false });
+  const api = carried(live, "run7-01", "/api/v1/coupon-jobs", sent);
+  assert.deepEqual(api, { headers: { ...sent, ...token, [BATCH_HEADER]: "run7-01", "x-anisotropy-model-calls": "off" }, apart: false });
+  assert.equal(carried({ ...live, ai: true }, "run7-01", "/api/v1/coupon-jobs", sent).headers["x-anisotropy-model-calls"], undefined);
+  assert.equal(carried(live, "run7-01", "/api/v1/coupon-jobs/3f/files/fields", sent).apart, true);
+  // a private copy: its own sign-in on the API's requests alone, its pages untouched, a file followed by the page itself
+  const copy = { token: {}, headers: { "cf-access-jwt-assertion": "jwt" }, ai: false };
+  assert.ok(!carries(copy, "/workspace") && carries(copy, "/api/v1/projects"));
+  const file = carried(copy, "run7-01", "/api/v1/coupon-jobs/3f/files/fields", sent);
+  assert.equal(file.apart, false);
+  assert.equal(file.headers["cf-access-jwt-assertion"], "jwt");
 });

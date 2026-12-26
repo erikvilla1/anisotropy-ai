@@ -100,6 +100,7 @@ from .part_solve import (
     wall_stresses,
 )
 from .part_mesh_quality import mesh_quality
+from .part_pressed import said_beside
 from .part_setup import FREEDOMS as FREEDOM_NAMES, SIMPLY_FREE
 from .wing_model import _angle_name, _num, _rows, fibre_axes, serendipity
 
@@ -871,4 +872,5 @@ def solve_solid(model: PartModel, setup: Setup, part_map: dict, stage, began: fl
         "solver": {"name": "CalculiX", "version": run.version, "seconds": round(run.elapsed_s, 3)},
     }
     answer["seconds"] = round(time.perf_counter() - began, 3)
+    said_beside(answer, model, setup, points)  # a pushed wall whose buckling this answer does not check (ADR-0202 amendment 5)
     return Solved(model, setup, applied, u, points, answer)

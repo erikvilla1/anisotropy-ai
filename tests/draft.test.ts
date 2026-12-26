@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { DRAFT_KEY, draftOf, draftOutcome, draftPart, putDraft, routeWorkspace, takeDraft, withAnswer, type Draft } from "../lib/draft";
+import { readsAsPlate } from "../lib/reading";
 import { readPlanOutput } from "../lib/studio-api";
 
 // ADR-0163: a first draft of a part from one sentence, sent from the start box, shown on the template's CAD page
@@ -137,4 +138,11 @@ test("a plate that bends is FEA's though it checks a hand calculation, and lamin
     "A flat laminate 210 x 120 mm of four plies, simply supported, 1 kPa pressure"]) assert.deepEqual(goes(text), { route: "draft", page: "coupon" }, text);
   for (const text of ["Hand calculation for a laminated plate [0/90]s, Nx = 100 N/mm: the ply stresses?", "ABD of a flat plate [0/90]s, 210 x 120 mm, under pressure",
     "CLT homework: a plate [0/90]s, 210 x 120 mm, clamped, 2 kPa"]) assert.notEqual(goes(text).route, "draft", text);
+});
+
+test("a strip told by its layup and its pull goes to the coupon's page, neither drawn first nor read as a plate (ADR-0124 amendment 6)", () => {
+  const said = "At what load does the first ply crack in a [0/90/90/0] strip 20 mm wide? Ply 0.125 mm, E1 = 135 GPa, E2 = 9 GPa, G12 = 5 GPa, nu12 = 0.3, F2t = 45 MPa.";
+  const ask = routeWorkspace(said, { modelReads: true, plates: true });
+  assert.deepEqual(ask, { route: "workspace-open", target: "coupon" });
+  assert.equal(readsAsPlate(said, ask), false);
 });

@@ -11,7 +11,7 @@ from anisotropy_api import access
 from anisotropy_api.access import BATCH_DOMAIN, BATCH_HEADER, is_batch_person
 from anisotropy_api.assistant import ClaudeAssistant
 from anisotropy_api.coupon_jobs import CouponJobs
-from anisotropy_api.main import app
+from anisotropy_api.main import MODEL_CALLS_HEADER, app
 from anisotropy_api.records import batch_model_spent, checks_model_spent, record_model_calls
 from access_tokens import EMAIL, service_token, token
 from conftest import needs_test_database
@@ -89,3 +89,19 @@ def test_a_set_asks_no_model_once_the_testing_key_s_own_limit_is_reached(capped,
     monkeypatch.setattr(app.state, "settings", dataclasses.replace(app.state.settings, batch_model_usd_per_day=Decimal("1")))
     monkeypatch.setattr(app.state, "testing_assistant", testing, raising=False)
     assert _solved(capped, **named("run7-01")) == "template"
+
+
+@needs_test_database
+def test_the_page_of_a_set_is_told_what_answers_it_and_a_customer_s_page_as_before(capped, empty_runs, monkeypatch):  # noqa: F811
+    """With a set's AI off the page must work as on a site with no model: told a model reads, it sent a coupon's sentence to be read
+    by one that was not asked and showed "Your message was not read" (the first set on the live site, 2026-12-26)."""
+    monkeypatch.setattr(app.state, "assistant", ClaudeAssistant("claude-opus-5-5", client=Billing()))
+    monkeypatch.setattr(app.state, "testing_assistant", ClaudeAssistant("claude-opus-5-5", client=Billing()), raising=False)
+    monkeypatch.setattr(app.state, "settings", dataclasses.replace(app.state.settings, batch_model_usd_per_day=Decimal("1")))
+    told = lambda **headers: capped.get("/v1/workspace/assistant", headers=headers).json()["proposes"]
+    off = {MODEL_CALLS_HEADER: "off"}
+    assert told(**named("run7-01")) is True and told(**named("run7-01"), **off) is False
+    monkeypatch.setattr(app.state, "settings", dataclasses.replace(app.state.settings, batch_model_usd_per_day=Decimal("0")))
+    assert told(**named("run7-01")) is False, "no dollars for sets: the template answers, and the page is told so"
+    person, check = {access.HEADER: token(email=EMAIL)}, {access.HEADER: service_token()}
+    assert told(**person, **off) is True and told(**check, **off) is True, "for everyone else the answer is the site's, as before"

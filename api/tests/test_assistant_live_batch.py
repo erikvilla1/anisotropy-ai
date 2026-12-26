@@ -4,7 +4,10 @@ change (ADR-0220). Nothing here calls a model; a client stands in for the SDK's 
 
 from __future__ import annotations
 
+import json
 import sys
+import threading
+import time
 from pathlib import Path
 from types import SimpleNamespace as NS
 
@@ -14,6 +17,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
+import assistant_live_common  # noqa: E402
 from assistant_live_common import OverBudget, Spend, Store, for_sending, key_of, resolve  # noqa: E402
 
 
@@ -182,3 +186,108 @@ def test_a_batch_cancelled_for_taking_too_long_keeps_and_counts_what_it_had_answ
         resolve(NS(messages=NS(batches=batches)), wanted, store, spend, batch=True, log=said.append, poll=0, wait=0)
     assert state["cancelled"] == 1 and store.get("a") and store.get("b") is None
     assert spend.dollars == pytest.approx((1000 * 4 + 1000 * 20) / 1e6 / 2) and len(spend.calls) == 1 and spend.reserved == pytest.approx(0)
+
+
+# The MCP client's request as run 51890695908 sent it: 24,368 characters of instructions and 112,099 of tools, which its answers' usage
+# counted as 51,290 tokens written to the prompt cache.
+WRITTEN = 51_290
+
+
+def of_the_client(ask):
+    return {"model": "claude-sonnet-5-5", "max_tokens": 4000, "system": "i" * 24_368, "tools": [{"name": "t", "description": "d" * 112_050}],
+            "messages": [{"role": "user", "content": ask}], "output_config": {"effort": "low"}}
+
+
+class Caching:
+    """Stands in for the API and its prompt cache: a request reads what an earlier one's answer wrote, and writes it again when none is
+    answered yet, however many are asked at once."""
+
+    def __init__(self, keeps=True, fails=0, takes=0.05):
+        self.messages, self.keeps, self.fails, self.takes = self, keeps, fails, takes
+        self.kept, self.usages, self.lock = set(), [], threading.Lock()
+
+    def create(self, **params):
+        name = json.dumps([params["model"], params.get("tools"), params["system"]])
+        with self.lock:
+            reads, fails = name in self.kept, self.fails > 0
+            self.fails -= fails
+        time.sleep(self.takes)
+        if fails:
+            raise _refusal("overloaded")
+        with self.lock:
+            if self.keeps:
+                self.kept.add(name)
+            usage = {"input_tokens": 100 if self.keeps else 100 + WRITTEN, "output_tokens": 60, "cache_read_input_tokens": WRITTEN if reads else 0,
+                     "cache_creation_input_tokens": 0 if reads or not self.keeps else WRITTEN}
+            self.usages.append(usage)
+        return NS(model=params["model"], stop_reason="end_turn", content=[], usage=NS(model_dump=lambda mode: usage))
+
+    def wrote(self):
+        return sum(usage["cache_creation_input_tokens"] > 0 for usage in self.usages)
+
+
+def together(client, store, spend, asks):
+    """Each ask in a thread and a call of its own, as the MCP client's conversations send their turns; the stops of those the budget held."""
+    stops = []
+
+    def one(ask):
+        try:
+            resolve(client, {ask: of_the_client(ask)}, store, spend, batch=False, log=lambda _: None)
+        except OverBudget as exc:
+            stops.append(str(exc))
+    threads = [threading.Thread(target=one, args=(ask,)) for ask in asks]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(timeout=20)
+    assert not any(thread.is_alive() for thread in threads)
+    return stops
+
+
+def test_a_request_is_estimated_at_no_less_than_the_api_counted_for_it():
+    """Run 51890695908 held each client's turn at the plain price of too few tokens, and six of them passed its budget (amendment 22)."""
+    asked_once = of_the_client("Which patch wrinkled?")
+    paid = Spend(1.0)
+    paid.add("claude-sonnet-5-5", {"input_tokens": 114, "output_tokens": 92, "cache_creation_input_tokens": WRITTEN}, batch=False)
+    assert paid.dollars < Spend.estimate(asked_once, False, cached=False) < 1.3 * paid.dollars
+    read = Spend(1.0)
+    read.add("claude-sonnet-5-5", {"input_tokens": 114, "output_tokens": 92, "cache_read_input_tokens": WRITTEN}, batch=False)
+    assert read.dollars < Spend.estimate(asked_once, False, cached=True) < 0.1 * Spend.estimate(asked_once, False, cached=False)
+    assert Spend.estimate(asked_once, False, cached=True) < Spend.estimate(asked_once, False) < Spend.estimate(asked_once, False, cached=False)
+
+
+def test_of_requests_sent_together_one_writes_the_part_they_share_and_the_others_read_it(tmp_path):
+    client, spend = Caching(), Spend(1.0)
+    assert together(client, Store(tmp_path), spend, "abcdef") == []
+    assert len(client.usages) == 6 and client.wrote() == 1
+    assert spend.dollars < 0.2 and spend.reserved == pytest.approx(0)  # six writes would cost several times that
+    # so does a set sent at once at full price
+    client = Caching()
+    resolve(client, {ask: of_the_client(ask) for ask in "abcdef"}, Store(tmp_path / "set"), Spend(2.0), batch=False, log=lambda _: None)
+    assert len(client.usages) == 6 and client.wrote() == 1
+
+
+def test_requests_sent_together_never_pass_the_budget_even_when_the_api_keeps_nothing(tmp_path):
+    for client in (Caching(), Caching(keeps=False)):
+        spend = Spend(0.45, spent=0.1)
+        stops = together(client, Store(tmp_path / str(client.keeps)), spend, "abcdefgh")
+        assert spend.dollars <= spend.budget and spend.reserved == pytest.approx(0)
+        assert len(client.usages) + len(stops) == 8 and bool(stops) is not client.keeps  # read from the cache, all eight fit
+
+
+def test_a_first_request_that_fails_leaves_its_place_and_an_old_part_is_written_by_one_again(tmp_path, monkeypatch):
+    client, spend, store = Caching(fails=1), Spend(1.0), Store(tmp_path)
+    assert together(client, store, spend, "abcd") == []
+    assert len(client.usages) == 3 and client.wrote() == 1  # the one refused is asked again by the next run
+    client.kept.clear()  # five minutes with no request: the API has let it go
+    monkeypatch.setattr(assistant_live_common, "CACHE_LIFE", 0.0)
+    assert not spend.holds(assistant_live_common.name_of(assistant_live_common.shared_part(of_the_client("e"))))
+    resolve(client, {"e": of_the_client("e")}, store, spend, batch=False, log=lambda _: None)
+    assert client.wrote() == 2
+
+
+def test_a_part_too_short_for_the_cache_holds_nobody_up(tmp_path):
+    client, spend = Caching(keeps=False, takes=0.2), Spend(5.0)
+    started = time.monotonic()
+    resolve(client, {str(n): asked("Read the view.", str(n)) for n in range(8)}, Store(tmp_path), spend, batch=False, log=lambda _: None)
+    assert len(client.usages) == 8 and time.monotonic() - started < 0.8  # one after another would take 1.6 s

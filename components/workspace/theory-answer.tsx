@@ -1,8 +1,8 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { answerGeneral, assistantInfo, designNamed, StudioError, type GeneralAnswer } from "@/lib/studio-api";
-import { generalLines } from "@/lib/result-why";
+import { answerGeneral, assistantInfo, designNamed, StudioError, type GeneralAnswer, type TheorySource } from "@/lib/studio-api";
+import { generalLines, reportLink, sourceName } from "@/lib/result-why";
 import { applyMessage } from "@/lib/studio-chat";
 import { blankForm } from "@/lib/studio-form";
 import { asksToStart, kindOnly, readBolted, readJoint, readRepair, saysNoWord, statesValues, type WorkTarget } from "@/lib/work-intent";
@@ -36,6 +36,12 @@ export function offersOf(said: TheorySaid, asked: string, named: WorkTarget | nu
   return { target: (named && named !== "fea" ? named : null) ?? (start === "coupon" || start === "wing" ? start : null), page };
 }
 
+/** A source as an answer names it; a published repair's report and page open the report at its publisher's (ADR-0242). */
+export function SourceName({ source }: { source: TheorySource }) {
+  const url = reportLink(source);
+  return url ? <span>{source.document}, {source.title} (<a className="source-link" href={url} target="_blank" rel="noopener noreferrer">{source.cited}</a>)</span> : <span>{sourceName(source)}</span>;
+}
+
 /** The answer in the product's own words (ADR-0091), with the pages it came from and `chips` under it. */
 export function TheoryAnswer({ answer, chips }: { answer: GeneralAnswer; chips: ReactNode }) {
   const { prose, sources } = generalLines(answer);
@@ -43,7 +49,7 @@ export function TheoryAnswer({ answer, chips }: { answer: GeneralAnswer; chips: 
     <div data-testid="fea-start-answer-body" data-covered={answer.covered} data-writer={answer.writer}>
       {prose.length ? prose.map((line, i) => <p key={i}>{line}</p>)
         : sources.length ? <p>Our theory pages hold this. Read:</p> : <p>Our theory pages do not cover that yet.</p>}
-      {sources.length ? <ul className="chat-understood" data-testid="fea-start-sources">{sources.map((s) => <li key={s}>{s}</li>)}</ul> : null}
+      {sources.length ? <ul className="chat-understood" data-testid="fea-start-sources">{answer.sources.map((s) => <li key={s.id}><SourceName source={s} /></li>)}</ul> : null}
       {chips}
     </div>
   );

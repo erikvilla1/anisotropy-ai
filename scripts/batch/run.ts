@@ -88,8 +88,11 @@ async function main(): Promise<void> {
   // a rerun of the misses keeps the marks of those it did not ask, so the next rerun knows them too
   const kept = before ? before.filter((b) => all.some((p) => p.id === b.id) && !results.some((r) => r.id === b.id)) : [];
   writeFileSync(join(o.out, "results.json"), JSON.stringify({ run, site: o.site, ai: o.ai, summary, faults: faultsOf(results), results: [...kept, ...results] }, null, 1));
-  writeFileSync(join(o.out, "faults.md"), faultList(`Problems solved at once, ${new Date(began).toISOString().slice(0, 16).replace("T", " ")} UTC`, results, seconds));
+  const list = faultList(`Problems solved at once, ${new Date(began).toISOString().slice(0, 16).replace("T", " ")} UTC`, results, seconds);
+  writeFileSync(join(o.out, "faults.md"), list);
+  console.log(`\n${list}`); // the list is the run's result, so it stands in the log too: not every reader can open a run's files
   console.log(JSON.stringify(summary));
+  if (results.every((r) => r.mark === "crashed" && r.step === "opening the page")) throw new Error("no problem reached the site, so nothing was tried");
 }
 
 if (process.argv[1]?.replace(/\\/g, "/").endsWith("scripts/batch/run.ts")) {

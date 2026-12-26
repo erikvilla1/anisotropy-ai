@@ -1,0 +1,213 @@
+{
+ "schema": "anisotropy.worked-repair.v1",
+ "id": "filled-dent-and-round-patch",
+ "name": "Round patch over a dent or a small hole in a sandwich skin, the damage left in place",
+ "kind": "tested repair",
+ "means": "A carbon honeycomb sandwich pressed along its edge has a small hole, a dent that can barely be seen or a dent that can be seen in one skin. The damage is not cut out: it is filled with epoxy, and a round stepped patch is bonded over it and cured in an oven under vacuum.",
+ "method": [
+  "Fill the hole or the dent with epoxy and let it cure, so the patch cannot sag into it.",
+  "Abrade the skin until its outer fibres just show.",
+  "Lay a film adhesive, then round plies with the same layup as the skin, the smallest against the part and the largest on top.",
+  "Bag it and cure it in an oven with a prepreg made for cure without an autoclave.",
+  "Press the panel along its edge and compare with undamaged and unrepaired panels."
+ ],
+ "came_out": "The filled hole and the filled faint dent came back to the undamaged strength, and the visible dent to most of it. A patch laid over a dent that was not filled was clearly weaker.",
+ "lesson": "Fill the dent first: a patch that follows a dent has wavy fibres and is too soft. Leaving the damage in place was right only because the load was compression along the edge and the core carried little shear; a core that must carry shear has to be repaired.",
+ "words": [
+  "dent",
+  "impact damage",
+  "barely visible impact",
+  "leave the damage in place",
+  "without cutting it out",
+  "fill the dent",
+  "tool drop",
+  "compression after impact",
+  "edgewise compression",
+  "oven cure",
+  "reverse wedding cake"
+ ],
+ "source": {
+  "key": "nasa-tm-2018-219866",
+  "report": "NASA/TM-2018-219866",
+  "title": "Repair of Sandwich Structure in Support of the Payload Adapter Fitting",
+  "authors": "A. T. Nettles, W. E. Guin, J. R. Jackson (NASA Marshall Space Flight Center) and S. B. Cox (NASA Kennedy Space Center)",
+  "year": 2018,
+  "where": "Section 3 'Repair' (3.1 to 3.3), Figure 11, Tables 6, 7 and 8, with the unrepaired strengths from section 2 (Tables 2 to 5) and the summary in section 4",
+  "pages": [
+   "3",
+   "8",
+   "9",
+   "11",
+   "12",
+   "14",
+   "15",
+   "16",
+   "18",
+   "20",
+   "22"
+  ],
+  "url": "https://ntrs.nasa.gov/citations/20180006414",
+  "rights": "Public use permitted (NASA technical reports server)"
+ },
+ "values": [
+  {
+   "what": "Face sheets",
+   "value": "8-ply",
+   "unit": "quasi-isotropic IM7/8552-1 carbon/epoxy, nominal thickness 0.049 in",
+   "page": "3",
+   "is": "given"
+  },
+  {
+   "what": "Core",
+   "value": "1-in-thick",
+   "unit": "aluminium honeycomb, 4.5 lb/ft3",
+   "page": "3",
+   "is": "given"
+  },
+  {
+   "what": "Undamaged sandwich compression strength",
+   "value": "78.1",
+   "unit": "ksi (+-3.3)",
+   "page": "8",
+   "is": "given"
+  },
+  {
+   "what": "With a 0.25 in hole in one face sheet, not repaired",
+   "value": "43.0",
+   "unit": "ksi (+-2.6)",
+   "page": "9",
+   "is": "given"
+  },
+  {
+   "what": "Barely visible impact (2.4 ft-lb, 0.5 in impactor), not repaired",
+   "value": "52.9",
+   "unit": "ksi (+-3.1)",
+   "page": "11",
+   "is": "given"
+  },
+  {
+   "what": "Visible impact (7.4 ft-lb, 0.5 in impactor), not repaired",
+   "value": "45.8",
+   "unit": "ksi (+-3.0)",
+   "page": "12",
+   "is": "given"
+  },
+  {
+   "what": "Patch material",
+   "value": "eight plies",
+   "unit": "T650/5320-1 out-of-autoclave unidirectional prepreg",
+   "page": "14",
+   "is": "given"
+  },
+  {
+   "what": "Patch lay-up (same as the face sheet)",
+   "value": "[45/90/-45/0]S",
+   "unit": "",
+   "page": "14",
+   "is": "given"
+  },
+  {
+   "what": "Film adhesive under the patch",
+   "value": "FM 300-2M",
+   "unit": "",
+   "page": "14",
+   "is": "given"
+  },
+  {
+   "what": "Each ply smaller than the one before by",
+   "value": "0.25",
+   "unit": "in",
+   "page": "14",
+   "is": "given"
+  },
+  {
+   "what": "Patch diameter, largest ply",
+   "value": "3.5",
+   "unit": "in",
+   "page": "14",
+   "is": "given"
+  },
+  {
+   "what": "Patch diameter, smallest ply",
+   "value": "2",
+   "unit": "in",
+   "page": "14",
+   "is": "given"
+  },
+  {
+   "what": "Vacuum during the oven cure",
+   "value": "13.9",
+   "unit": "psi, nominal",
+   "page": "14",
+   "is": "given"
+  },
+  {
+   "what": "Repaired 0.25 in hole, six specimens",
+   "value": "82.1, 80.9, 79.9, 71.1, 90.4, 73.0",
+   "unit": "ksi",
+   "page": "15",
+   "is": "result"
+  },
+  {
+   "what": "Repaired hole, average",
+   "value": "79.6",
+   "unit": "ksi (+-6.9)",
+   "page": "15",
+   "is": "result"
+  },
+  {
+   "what": "Barely visible impact, patched without filling the dent, two specimens",
+   "value": "66.8 and 58.2",
+   "unit": "ksi",
+   "page": "16",
+   "is": "result"
+  },
+  {
+   "what": "Barely visible impact, dent filled then patched, five specimens",
+   "value": "82.1, 87.2, 81.5, 85.4, 90.5",
+   "unit": "ksi",
+   "page": "18",
+   "is": "result"
+  },
+  {
+   "what": "Barely visible impact repaired, average",
+   "value": "85.3",
+   "unit": "ksi (+-3.7)",
+   "page": "18",
+   "is": "result"
+  },
+  {
+   "what": "Visible impact repaired, eight specimens",
+   "value": "71.5, 68.3, 74.7, 74.7, 64.3, 70.6, 73.4, 72.6",
+   "unit": "ksi",
+   "page": "20",
+   "is": "result"
+  },
+  {
+   "what": "Visible impact repaired, average",
+   "value": "71.3",
+   "unit": "ksi (+-3.5)",
+   "page": "20",
+   "is": "result"
+  },
+  {
+   "what": "Share of the undamaged strength regained for visible impact",
+   "value": "91",
+   "unit": "per cent (about)",
+   "page": "22",
+   "is": "result"
+  },
+  {
+   "what": "Smallest patch ply the report recommends for the visible impact",
+   "value": "2.6",
+   "unit": "in diameter, twice the damage size",
+   "page": "22",
+   "is": "result"
+  }
+ ],
+ "slips": [],
+ "checked": {
+  "record": "WE-17",
+  "on": "2026-12-25"
+ }
+}

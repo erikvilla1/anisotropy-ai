@@ -7,8 +7,10 @@ with its arguments, is checked here; its last words go to the judge in `assistan
     uv run --project mcp-server --with "anthropic>=1,<2" python scripts/assistant-live-mcp.py --questions q.json --store DIR --out a.json
 
 A conversation's turns depend on each other, so they are sent one after another, each stored under its exact request like every other
-answer; the conversations themselves go on at the same time, `AT_ONCE` of them. Exits 3 when the budget stopped one, with what was done
-written out."""
+answer; the conversations themselves go on at the same time, `AT_ONCE` of them. Every turn carries the server's whole tool list, which
+costs far more than the question: the first turn sent writes it to the prompt cache alone and every other reads it there (ADR-0121
+amendment 22). Exits 3 when the budget stopped one, with what was done written out. With `--dry-run` nothing is sent: the stored answers
+are walked, and what the turns still to ask may cost is written out."""
 
 from __future__ import annotations
 
@@ -26,7 +28,7 @@ from mcp import Client
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "scripts"), str(ROOT / "mcp-server" / "tests"), str(ROOT / "api" / "src")]
 
-from assistant_live_common import AT_ONCE, OverBudget, Spend, Store, key_of, reply, resolve  # noqa: E402
+from assistant_live_common import AT_ONCE, CHARS_PER_TOKEN, OverBudget, Spend, Store, key_of, reply, resolve  # noqa: E402
 from anisotropy_api import theory  # noqa: E402  (the standard library only: no API package is installed here)
 from anisotropy_api.theory import find  # noqa: E402
 from conftest import OPTIMIZATION, PANEL_DESIGN, STEP_FILES, FakeApi, optimization_case, parts, repair_case, setup_of  # noqa: E402
@@ -37,6 +39,8 @@ from anisotropy_mcp.api import Api  # noqa: E402
 from anisotropy_mcp.server import INSTRUCTIONS, build  # noqa: E402
 
 ON_A_RESULT = {"result_values", "result_extreme", "explain_result", "show_working"}
+TURNS_GUESS = 3  # turns a question is budgeted at in a dry run: most take two, a tool called and the answer
+TURN_ADDS = 4000  # tokens a turn is budgeted to add to the next one's words: the tool's call and what it returned (1,000 to 7,000 seen)
 TURNS = 10  # a part's read, check, start and the stand-in's polls (a repair's five) take up to nine, and one more to answer
 # The coupon of VALUES, as an engineer would state it to their assistant.
 SETUP = ("I am setting up an unnotched tension coupon, sized from an example: 250 by 25 mm with 56 mm tabs, IM7/8552 from the library, "
@@ -228,6 +232,8 @@ async def talk(question: dict[str, Any], model: str, store: Store, spend: Spend,
         for turn in range(TURNS):
             params = {"model": model, "max_tokens": 4000, "system": INSTRUCTIONS, "tools": tools, "messages": messages, "output_config": {"effort": "low"}}
             key = key_of(params)
+            if client is None and store.get(key) is None:  # a dry run: what it would ask next
+                return {"id": question["id"], "next": params}
             await asyncio.to_thread(resolve, client, {key: params}, store, spend, batch=False, log=print)
             answer = store.get(key)
             if answer is None:
@@ -283,6 +289,15 @@ def over_budget(found: Any) -> Any:
     return found
 
 
+def still_to_pay(waiting: list[dict[str, Any]]) -> float:
+    """What the conversations whose next request is not stored may cost, on the high side: the tool list written to the prompt cache once
+    and read by every other turn, `TURNS_GUESS` turns a question."""
+    later = [Spend.estimate({**params, "messages": [*params["messages"], {"role": "user", "content": "x" * int(turn * TURN_ADDS * CHARS_PER_TOKEN)}]},
+                            False, cached=True) for params in waiting for turn in range(TURNS_GUESS)]
+    write = Spend.estimate(waiting[0], False, cached=False) - Spend.estimate(waiting[0], False, cached=True) if waiting else 0.0
+    return write + sum(later)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--questions", type=Path, required=True)
@@ -291,12 +306,18 @@ def main() -> int:
     parser.add_argument("--model", required=True)
     parser.add_argument("--budget", type=float, required=True)
     parser.add_argument("--spent", type=float, default=0.0)
+    parser.add_argument("--dry-run", action="store_true", help="count the conversations still to pay for and what they may cost, and send nothing")
     args = parser.parse_args()
-    import anthropic
-
     logging.getLogger("httpx").setLevel(logging.WARNING)  # the stand-in API's every call is not news
     store, spend = Store(args.store), Spend(args.budget, args.spent)
     spend.asker = "check_mcp"
+    if args.dry_run:
+        done, _ = asyncio.run(talk_all(json.loads(args.questions.read_text(encoding="utf-8")), args.model, store, spend, None))
+        waiting = [r["next"] for r in done if "next" in r]
+        args.out.write_text(json.dumps({"waiting": len(waiting), "dollars": still_to_pay(waiting)}), encoding="utf-8")
+        return 0
+    import anthropic
+
     client = anthropic.Anthropic(max_retries=4)
     results, stopped = asyncio.run(talk_all(json.loads(args.questions.read_text(encoding="utf-8")), args.model, store, spend, client))
     args.out.write_text(json.dumps({"spent": spend.dollars, "sent": len(store.sent), "stored": len(store.used - store.sent), "stopped": stopped, "calls": spend.calls,

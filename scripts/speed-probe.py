@@ -106,7 +106,7 @@ def main(argv: list[str] | None = None) -> int:
         print("refused:\n  --runs is 1 to 5 and --budget above 0 and at most 1 dollar", file=sys.stderr)
         return 2
     wanted = requests_of(args.sentence.strip(), args.part)
-    estimates = {name: Spend.estimate(params, batch=False) for name, params in wanted.items()}
+    estimates = {name: Spend.estimate(params, batch=False, cached=False) for name, params in wanted.items()}
     whole = sum(estimates.values()) * args.runs * (1 + FAST_FACTOR)
     for name, params in wanted.items():
         print(f"{name}: {len(json.dumps(params, ensure_ascii=False))} characters sent, up to {params['max_tokens']} tokens back, "

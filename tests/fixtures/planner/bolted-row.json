@@ -420,6 +420,7 @@
      "bolts": 1,
      "share": 1.0,
      "bolt_load": 18152.30566504773,
+     "bolt_shear": 180.5643234442101,
      "inner": {
       "load": 504.23071291799243,
       "bearing": 324.1483154472809,
@@ -457,6 +458,10 @@
    "assumptions": [
     "The stress concentration is by NASA CR-144899's formula, from the hole's diameter, the width for each bolt and the distance to the plate's end, the elastic value in full: a composite relieves part of it and a metal yields at the hole first, so the net section is on the safe side."
    ],
+   "yielded": {
+    "load": 1322.2222222222222,
+    "words": "bearing in the plate"
+   },
    "drawing": {
     "inner_thickness": 7.0,
     "outer_thickness": 4.0,

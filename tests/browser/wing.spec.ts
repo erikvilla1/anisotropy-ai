@@ -111,8 +111,8 @@ test("a new wing opens on the example and shows the engine's answer, drawings an
   await expect(page).toHaveURL(/\/workspace\/wing\/?$/);
   await expect(page.locator(".cv-kind > span")).toHaveText("FEA · Wing analysis");
   // the card carries the verdict; the answer in full is under Details (results plan, slice 2)
-  await expect(page.getByTestId("card-verdict")).toHaveText("Holds. Lowest margin +0.061, upper skin at the root.");
-  await expect(page.getByTestId("card-verdict")).toHaveAttribute("data-tone", "holds");
+  await expect(page.getByTestId("card-verdict")).toHaveText("Holds where checked. Lowest margin +0.061, upper skin at the root. The core of the skins is not checked in shear by hand: the finite element check does that. The core of the skins is taken as alike in shear along and across the span: for a honeycomb, give the lower of its two stiffnesses and strengths. Whether the thin faces of the skins wrinkle on their core, dimple into its cells, crush it or come off it is not checked.");
+  await expect(page.getByTestId("card-verdict")).toHaveAttribute("data-tone", "none"); // its core is not checked (ADR-0117 amendment 3)
   const answer = page.getByTestId("wing-answer");
   await expect(answer).toBeHidden();
   await expect(answer.locator("h2")).toHaveText("Passes the 34 cases run"); // under Details, so not by its role
@@ -358,7 +358,7 @@ test("missing speeds leave their cases out, listed with what they need, and the 
   await playWings(page, () => ({ status: 200, body: { ...ANSWER, report, views } }));
   await page.goto("/workspace/wing");
   await expect(page.getByTestId("wing-answer").locator("h2")).toHaveText("Passes the 1 case run");
-  await expect(page.getByTestId("card-verdict")).toHaveText("Holds in the 1 case run. Lowest margin +0.061, upper skin at the root.");
+  await expect(page.getByTestId("card-verdict")).toHaveText("Holds where checked in the 1 case run. Lowest margin +0.061, upper skin at the root. The core of the skins is not checked in shear by hand: the finite element check does that. The core of the skins is taken as alike in shear along and across the span: for a honeycomb, give the lower of its two stiffnesses and strengths. Whether the thin faces of the skins wrinkle on their core, dimple into its cells, crush it or come off it is not checked.");
   await expect(page.getByTestId("wing-not-run")).toContainText("3 Cruise at 0 m: needs the cruise speed");
   await expect(page.getByTestId("wing-rows")).toContainText("1, 1 waiting for inputs"); // said in the band, beside the answer
 });
@@ -405,13 +405,13 @@ test("the finite element check runs in the background, shows its stage, then set
   await expect(page.getByTestId("wing-fe-status")).toHaveText("Solving the flight loads (2 of 3)…");
   await expect(page.getByTestId("wing-fe-start")).toBeDisabled();
   expect(checks[0].wing).toEqual(ANSWER.wing); // the description as it stands
-  await expect(page.getByTestId("wing-fe-headline")).toHaveText("Away from the clamped root (from 0.046 m out): lowest margin +0.106 by the finite element model, +0.114 by the hand calculation, on B-basis strengths.");
+  await expect(page.getByTestId("wing-fe-headline")).toHaveText("Away from the clamped root (from 0.046 m out): lowest margin +0.094 by the finite element model, +0.116 by the hand calculation, on B-basis strengths.");
   await expect(page.getByTestId("wing-fe")).toContainText("skin strength, upper skin, 0.0611 m from the root, 0.139 m from the leading edge, 0° ply, longitudinal compression, case 6");
   await expect(page.getByTestId("wing-fe-status")).toHaveText(`Checked in ${Math.round(CHECK.seconds.total)} s.`);
   await expect(page.getByTestId("panel-wing-fe")).toHaveAttribute("data-state", "pass");
   await expect(page.getByTestId("wing-fe-cases").locator("tbody tr")).toHaveCount(34);
   await expect(page.getByTestId("wing-fe-cases").locator("tr[data-governing=true]")).toHaveCount(1);
-  await expect(page.getByTestId("wing-fe-beam")).toContainText("First bending frequency19.6 · 19.6 Hz");
+  await expect(page.getByTestId("wing-fe-beam")).toContainText("First bending frequency19.4 · 19.3 Hz");
   await expect(page.getByTestId("wing-fe-flutter")).toContainText("× the flutter speed asked for");
   await expect(page.getByTestId("wing-fe-buckling").locator("tbody tr")).toHaveCount(CHECK.buckling.length);
   // a change makes the check one of an earlier wing; it stays, marked so, and is kept through a reload
@@ -464,7 +464,7 @@ test("a wing is a project: listed with the others, each opened as it was left, i
   await page.getByTestId("wing-fe-start").click();
   await expect(page.getByTestId("wing-fe-short")).toBeVisible(); // the check's headline in the card; its tables under Details (ADR-0134)
   expect((checks[0] as Record<string, unknown>).project_id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
-  await expect(page.getByTestId("wing-version-4")).toContainText("Checked: Away from the clamped root (from 0.046 m out): lowest margin +0.106");
+  await expect(page.getByTestId("wing-version-4")).toContainText("Checked: Away from the clamped root (from 0.046 m out): lowest margin +0.094");
 
   await page.goto("/workspace");
   const first = page.getByTestId("workspace-projects").locator("li[data-kind=wing]");
@@ -716,7 +716,7 @@ test("a search for better designs offers the best 3 in their rank, previews the 
   await expect(designs).toHaveCount(3);
   await expect(designs.first()).toHaveAttribute("data-picked", "true");
   await expect(card.getByTestId("wing-preview-words")).toHaveText(SEARCH.best[0].words.join(" "));
-  await expect(card.getByTestId("wing-search-note")).toContainText("34 designs worked by hand in 3 rounds, at most 40.");
+  await expect(card.getByTestId("wing-search-note")).toContainText("40 designs worked by hand in 3 rounds, at most 40; the bound stopped the search");
   expect(searched_designs.at(-1)?.wing).toEqual(sent.at(-1)?.wing); // the wing as it stands, and nothing else
   await designs.nth(1).getByTestId("wing-search-show").click();
   await expect(designs.nth(1)).toHaveAttribute("data-picked", "true");
