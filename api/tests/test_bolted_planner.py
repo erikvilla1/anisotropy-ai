@@ -628,6 +628,25 @@ def test_the_rows_listed_one_by_one_are_the_count_whether_the_sentence_writes_it
     assert planner_kinds.rows_listed("rows", gap) is None and planner_kinds.rows_listed("rows", each[:3]) is None
 
 
+@pytest.mark.parametrize("count", ["4", "=4", "=2*2", "=2*1", "=4*1"])
+def test_a_count_of_bolts_nobody_stated_is_refused_however_it_is_written(count):
+    """ADR-0207 amendment 6: 1, 2 and 4 are free in a sum of the sentence's own numbers, and are no count by themselves."""
+    ask = "8 mm bolts, 300 MPa in shear, join two plates in single shear in one row. What load do they fail at?"
+    stated = [said("shear", "single"), said("bolt.diameter", "8", "mm"), said("bolt.shear_strength", "300", "MPa"), said("rows.count", "one"), said("rows.all.bolts", count)]
+    raw = plan(step("describe", "8 mm bolts, 300 MPa in shear, join two plates in single shear in one row", stated, True), step("answer", "What load do they fail at?", question="What load?", asks="failure"))
+    assert not bp.check_bolted_plan(raw, ask, {}).ok
+    without = plan(step("describe", "8 mm bolts, 300 MPa in shear, join two plates in single shear in one row", stated[:-1], True), raw["steps"][1])
+    assert bp.worked({}, bp.check_bolted_plan(without, ask, {}).steps)["question"] == "How many bolts are there?"
+
+
+def test_a_force_on_each_bolt_in_a_row_is_no_load_per_inch():
+    ask = "The bolts of two rows carry 5 kN each in the first row and 3 kN each in the second, 6 mm bolts. The plate is 4 mm thick and 500 MPa in bearing. What is the margin of safety?"
+    stated = [said("rows.count", "two"), said("rows.1.bolt_load", "5", "kN"), said("rows.2.bolt_load", "3", "kN"), said("bolt.diameter", "6", "mm"),
+              said("members.inner.thickness", "4", "mm"), said("members.inner.bearing_strength", "500", "MPa")]
+    checked = bp.check_bolted_plan(plan(step("describe", "The bolts of two rows carry 5 kN each in the first row", stated, True), step("answer", "What is the margin of safety?", question="What is the margin?", asks="failure")), ask, {})
+    assert checked.ok, checked.reasons
+
+
 def test_a_count_is_asked_for_in_words_a_person_would_use():
     from anisotropy_api.planner import asks_for
     assert asks_for(["how many rows of bolts there are"]) == "How many rows of bolts are there?"

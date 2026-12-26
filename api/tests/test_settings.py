@@ -307,6 +307,17 @@ def test_a_monthly_limit_with_records_off_is_refused_not_ignored():
         load_settings({**OFF, CHECKS_MODEL_USD_VARIABLE: "5"})
 
 
+def test_sets_of_problems_may_spend_nothing_unless_a_day_s_dollars_are_set():
+    from anisotropy_api.settings import BATCH_MODEL_USD_VARIABLE
+
+    assert load_settings(ON).batch_model_usd_per_day == 0 and load_settings(OFF).batch_model_usd_per_day == 0
+    assert load_settings({**ON, BATCH_MODEL_USD_VARIABLE: "4.50"}).batch_model_usd_per_day == Decimal("4.5")
+    with pytest.raises(RuntimeError, match=f"{BATCH_MODEL_USD_VARIABLE} must be US dollars a day"):
+        load_settings({**ON, BATCH_MODEL_USD_VARIABLE: "lots"})
+    with pytest.raises(RuntimeError, match="needs run records on"):
+        load_settings({**OFF, BATCH_MODEL_USD_VARIABLE: "4"})
+
+
 # ------------------------------------------------------------------------------- the job queue (ADR-0056 amendment 3)
 
 from anisotropy_api.settings import JOB_ROLE_VARIABLE

@@ -1,6 +1,6 @@
 # ADR-0202: A part's natural frequencies are found on our shell with its supports held and no load, each mode saying where it moves most and its share of the mass
 
-- Status: Proposed; slice F6a of the FEA agent (analysis kinds). A new kind of solve: it merges on the founder's word. A part's buckling is refined until its lowest factor settles, amendment 4.
+- Status: Proposed; slice F6a of the FEA agent (analysis kinds). A new kind of solve: it merges on the founder's word. A part's buckling is refined until its lowest factor settles, amendment 4. An answer on a pushed wall says its buckling was not checked, amendment 5 (confirmed by the founder).
 - Date: 2026-12-08
 - Decided by: Founder, 2026-12-07 (the FEA agent must do what an analyst does in Abaqus or Ansys; order F4, F8, F3, F6, F5, F7) | Drafted by: Claude Code
 - Related: ADR-0182 (our shell), ADR-0193 amendment 1 (a part's mass from its plies' densities), ADR-0186 (standing), ADR-0201 (solid layers)
@@ -165,3 +165,23 @@ If CalculiX's frequency step on the same mesh, once added as the second solver, 
   - The clamped panels in shear settle 0.7 % and 1.3 % below their printed loads, a step below where one 2.5 mm mesh put them.
   - A mesh study (ADR-0189) still follows the strength ratio and the displacement, not the factor: its buckling factor is one mesh's, and the standing says so.
 - How we will know it was wrong: if a buckling answer said settled moves by more than the mark on a finer mesh or in a trusted solver; or if a part's buckling job runs out of its time on the refinement.
+
+## Amendment 5 (2026-12-26): an answer on a pushed wall says that its buckling was not checked
+
+- Status: Confirmed by the founder, 2026-12-26 ("Go" on the plan to fix the answers that read too strong: "Pushed parts: check buckling, or say it wasn't checked").
+- Context: a static answer judges a part's plies at its loads, and a progressive one follows them to failure (ADR-0205). Neither looks at buckling. A thin wall that is pushed bends away at a small share of the load its plies can carry: a made-up thin strip pushed to failure was answered with its crushing load, over a hundred times Euler's, with no word that it may buckle first. The analysis that finds the load, amendment 1's, has to be asked for.
+- Options:
+  - Refuse a pushed part. Rejected: the plies' answer is right and wanted, and a thick or short part does not buckle.
+  - A line on every answer that buckling is not looked at. Rejected: a pulled part does not need it, and a line that is always there is not read.
+  - Find the lowest factor in every solve of a pushed part. The right end, and the next step: the same solution holds all it needs. Not first, since it changes what every such answer computes and how long it takes, and the word is needed today.
+  - Chosen: the answer names the walls its loads push and says their buckling was not checked.
+- Decision:
+  - `part_pressed.pressed_walls` adds each ply's stresses through the thickness to the membrane force $`N`$ and takes its smallest principal value. Against the wall's own mean force, a wall counts as pushed where that is a push of more than three tenths over more than a twentieth of its area, or of more than a tenth over more than a third. Shear counts, since it pushes along one diagonal. The limits leave out what every pulled wall has, a push beside a hole and the squeeze near a grip: on pulled strips with holes from 10 to 24 mm in 36 mm, a push past three tenths covers 0.6 to 4 % of the wall, and on a pushed one 99 %. They decide a word; no stress, ratio or load changes with them.
+  - The answer carries the check `buckling`, not run, with the walls and why it matters. A buckling solve keeps its own check by that name. With several load cases a wall pushed in any one of them is named.
+  - The standing says it: a static answer is given with a warning beside it, and an ultimate load of a pushed part is not to be trusted until its buckling is checked.
+  - The page leads with it. "Does it hold?" is answered "Not known yet" where no ply fails and a wall is pushed, and never "yes".
+  - A solver's input file followed to failure by a push says the same (ADR-0105 amendment 2). Push or pull is read from the forces the file's own moves make in the model before any ply fails, by these limits, and never from the mode its plies fail in: in plies at 20 to 40 degrees the matrix is crushed when the strip is pulled and opened when it is pushed.
+- As built (2026-12-26): `fea/src/anisotropy_fea/part_pressed.py`, `part_shell.py`, `part_solid.py`, `part_solve.py`, `part_standing.py`, `imported_pull.py`; `lib/part-page.ts`, `lib/part-progressive.ts`; `fea/docs/theory.md`, Section 20.23.
+- Why (evidence): `cd fea && uv run pytest -q tests/test_part_pressed.py`, 10 passed with the imported file's, 2026-12-26 (`tests/test_imported_pull.py` holds six layups pulled and pushed, free and clamped): on both shells a strip pushed by 100 N over 20 mm is named with -5,000 N/m, its force by equilibrium; pulled, bent out of its plane or pulled past a hole it is not; a solid-ply answer and a push in one of two load cases are.
+- Consequences: a pushed part's answer reads weaker than it did, with every number unchanged. A wall sheared by a sideways load is named, and one side of a wall bent in its own plane is pushed, so it is named too: both can buckle.
+- How we will know it was wrong: if a part that buckles in a trusted solver below its answered load carries no such word; or if engineers see the word on parts that are only pulled.

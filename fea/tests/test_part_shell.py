@@ -104,7 +104,7 @@ def ours_balanced(answer: dict) -> None:
     beside small features comes next, then the curved walls' check, then the stress at holes for a part with a hole."""
     assert answer["schema"] == SCHEMA and answer["state"] == "solved"
     assert answer["solver"]["name"] == SOLVER and answer["mesh"]["element"] == ELEMENT
-    names = [check["name"] for check in answer["checks"]]
+    names = [check["name"] for check in answer["checks"] if check["name"] != "buckling"]  # a pushed wall's word, held by test_part_pressed.py
     assert names in (["equilibrium", "moment equilibrium", MESH_CHECK, CURVED_CHECK], ["equilibrium", "moment equilibrium", MESH_CHECK, CURVED_CHECK, HOLE_CHECK])
     for check in answer["checks"][:2]:
         assert check["passed"], check["says"]

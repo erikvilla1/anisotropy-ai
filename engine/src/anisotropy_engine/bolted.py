@@ -279,7 +279,8 @@ class Bolted:
         if not isinstance(rows, list) or not 1 <= len(rows) <= MAX_ROWS:
             raise ValueError(f"The joint has 1 to {MAX_ROWS} rows of bolts")
         self.rows = [self._row(row, f"Row {number}", ROW_KEYS) for number, row in enumerate(rows, 1)]
-        self.spacings = [row["spacing"] for row in self.rows[:-1] if "spacing" in row]  # none needed where the shares are known
+        self.gaps = [row.get("spacing") for row in self.rows[:-1]]  # none needed where the shares are known
+        self.spacings = [gap for gap in self.gaps if gap is not None]
         counts = [row.get("bolts") for row in self.rows]
         self.counted = all(count is not None for count in counts) and ("width" in self.layout or len(set(counts)) == 1)
         width, pitch = self.layout.get("width"), self.layout.get("pitch")
@@ -303,8 +304,8 @@ class Bolted:
             raise ValueError("The holes run into each other: the spacing across the load is no more than a hole's diameter")
         if self.counted and pitch is not None and width is not None and (max(counts) - 1) * pitch + self.hole >= width * (1 + 1e-9):
             raise ValueError(f"{max(counts)} bolts spaced {self._length(pitch)} apart do not fit in a width of {self._length(width)}")
-        for number, spacing in enumerate(self.spacings, 1):
-            if spacing <= self.hole and self.across[number - 1] == self.across[number]:
+        for number, spacing in enumerate(self.gaps, 1):
+            if spacing is not None and spacing <= self.hole and self.across[number - 1] == self.across[number]:
                 raise ValueError(f"Rows {number} and {number + 1} run into each other: their spacing is no more than a hole's diameter")
 
     def _length(self, value: float) -> str:
@@ -410,10 +411,9 @@ class Bolted:
         if edge is None:
             return [None] * len(self.rows)
         total, out = edge, [edge]
-        for spacing in (reversed(self.spacings) if side == "inner" else self.spacings):
-            total += spacing
+        for spacing in (reversed(self.gaps) if side == "inner" else self.gaps):
+            total += spacing or 0.0  # where no spacing is stated, the nearest, which is on the safe side
             out.append(total)
-        out += [edge] * (len(self.rows) - len(out))  # no spacing is stated: the nearest, which is on the safe side
         return out[::-1] if side == "inner" else out
 
     def behind(self, side: str) -> list[float | None]:
@@ -650,8 +650,10 @@ def _assumptions(joint: Bolted) -> list[str]:
     if joint.one_line:
         out.append("Neither a width nor how many bolts are across it is stated, so the whole force is put on one line of bolts along the load.")
     if joint.open:
-        out.append("No width is stated, so every load is a total force and the net section is not worked.")
-    if len(joint.rows) > 1 and not joint.springs:
+        out.append(f"{'It is not stated how many bolts each row has' if joint.layout.get('width') is not None else 'No width is stated'}, so every load is a total force and the net section is not worked.")
+        if any("bolt_load" in row and "bolts" not in row for row in joint.rows):
+            out.append("Each row is taken to have one bolt, as no number is stated.")
+    if (len(joint.rows) > 1 or any(part in joint.rows[0] for part in PARTS)) and not joint.springs:
         taken = sum(joint.known)
         out.append("Every bolt is taken to carry the same load, as you say." if joint.method == EQUAL else "Each row's part of the load is as you state it"
                    f"{', and the rows with none stated share what is left equally' if any('share' not in row and 'bolt_load' not in row for row in joint.rows) else ''}.")
@@ -985,7 +987,72 @@ def _in_units(data: dict, units: str) -> dict:
     return out
 
 
+PARTS = ("share", "bolt_load")  # what is stated of how the rows share the load
+
+
+def _pattern(table: dict) -> tuple:
+    """What the bolts' parts of the load hang on: the rows, the bolts in each, and the width each has."""
+    layout = table.get("layout") or {}
+    return tuple(row.get("bolts") for row in table.get("rows") or []), layout.get("pitch"), layout.get("width")
+
+
+def as_shares(data: dict) -> dict:
+    """The table with the load on each bolt kept as the row's share of the load, and with that load stated: what "9, 6 and 5 kN on the rows" is
+    once the joint is another. The same table where no bolt's load is stated, or where one is missing and the whole load is too."""
+    rows, layout, applied = data.get("rows") or [], data.get("layout") or {}, data.get("applied") or {}
+    if not any("bolt_load" in row for row in rows):
+        return data
+    counts = [row.get("bolts") for row in rows]
+    counted = None not in counts and ("width" in layout or len(set(counts)) == 1)
+    system = UNIT_SYSTEMS[data["units"]]
+    strip = layout["width"] if counted and "width" in layout else layout.get("pitch")  # as `Bolted._rows`
+    across = [count or 1 for count in counts] if strip is None or counted and "width" in layout else [1] * len(rows)
+    taken = [None if "bolt_load" not in row else row["bolt_load"] * count for row, count in zip(rows, across)]
+    out = copy.deepcopy(data)
+    if applied.get("load") is None and applied.get("force") is None:
+        if None in taken:
+            return data
+        out["applied"] = applied | ({"force": _tidy(sum(taken))} if strip is None else {"load": _tidy(sum(taken) * FORCES[system["N"][1]][0] / (strip * system["length"][0]) / system["N"][0])})
+        total = sum(taken)
+    elif applied.get("load") is not None:
+        if strip is None:
+            return data
+        total = applied["load"] * system["N"][0] * strip * system["length"][0] / FORCES[system["N"][1]][0]
+    else:
+        whole = applied.get("strip") or layout.get("width") or (layout["pitch"] * counts[0] if "pitch" in layout and counted else strip)
+        total = applied["force"] if strip is None else applied["force"] * strip / whole
+    for row, load in zip(out["rows"], taken):
+        if row.pop("bolt_load", None) is not None:
+            row["share"] = _tidy(load / total)
+    return out
+
+
 def describe_bolted(data: dict | None, entries: list[dict], whole: bool = False) -> dict:
+    """The bolted joint a description gives (`_described`). The parts of the load that were stated for its rows are those of the joint they were
+    stated of (ADR-0236 amendment 3): where the rows, the bolts in them or the width each has change and the parts are not stated anew, the
+    load stays as it was, each row keeps its share of it, and with another number of rows, or of bolts in one row alone, the shares are no longer
+    known: the bolts' and the plates' stiffness decides them, or one row takes it all."""
+    table = _described(data, entries, whole)
+    before = (data or {}).get("rows") or []
+    if whole or not any(part in row for row in before for part in PARTS):
+        return table
+    told = {path[1] for path in (bolted_path(entry["path"]) for entry in entries) if path[0] == "rows" and path[2] in PARTS}
+    old = _pattern(_in_units(data, table["units"]))
+    new = _pattern(table)
+    changed = len(old[0]) != len(new[0]) or any(a is not None and a != b for a, b in zip((*old[0], *old[1:]), (*new[0], *new[1:])))
+    if not changed or "all" in told:
+        return table
+    if not told:
+        table = _described(as_shares(data), entries, whole)
+    grown = {None if a is None or b is None else b / a for a, b in zip(old[0], new[0])}
+    if len(old[0]) != len(new[0]) or len(grown) > 1:
+        for number, row in enumerate(table["rows"], 1):
+            for part in PARTS if number not in told else ():
+                row.pop(part, None)
+    return table
+
+
+def _described(data: dict | None, entries: list[dict], whole: bool = False) -> dict:
     """The bolted joint a description gives, as a new table: each entry a path (`bolted_path`), a value and the unit it was written in
     (None: the table's own). `whole` starts from no joint, keeping only the units; otherwise what is not stated is kept. A length may be
     stated in bolt diameters (the unit "D"), a plate by half its thickness, a load as a force on a width, or on one half of a joint in
@@ -1042,6 +1109,8 @@ def describe_bolted(data: dict | None, entries: list[dict], whole: bool = False)
         alike = rows[0] if rows else {}  # a row added is like the first, and the row that was last is as far from it as the first two are
         table["rows"] = [alike | rows[number] if number < len(rows) else dict(alike) for number in range(wanted)]
     loads: dict[str, object] = {}
+    said_on = stated.get(("applied", None, "on"))
+    on_half = (said_on["value"] if said_on else (table.get("applied") or {}).get("on")) == "half" and (stated.get(("shear", None, "shear")) or {"value": table.get("shear")})["value"] == "double"
     for path in sorted(stated, key=lambda path: path[1] != "all"):  # what is said of all of them first, then of one
         (name, index, key), value = path, value_of(path, stated[path])
         if name == key:
@@ -1061,7 +1130,7 @@ def describe_bolted(data: dict | None, entries: list[dict], whole: bool = False)
             if index != "all" and index > len(rows):
                 rows.extend({} for _ in range(index - len(rows)))
             for row in rows if index == "all" else (rows[index - 1],):
-                row[key] = value
+                row[key] = _tidy(2 * value) if key == "bolt_load" and on_half else value  # a bolt's load on half of the joint is half of the bolt's
         else:
             table.setdefault(name, {})[key] = value
     if ("layout", None, "edge_distance") in stated:  # said of the plates alike: a plate's own from before is not kept beside it

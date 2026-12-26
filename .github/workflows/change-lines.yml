@@ -1,0 +1,28 @@
+name: Change lines
+
+# ADR-0097 amendment 1: a pull request into main says what changed in a file of its own under changes/, and a new or amended decision
+# record carries its row of the index. The changelog and the index are built from them, so pull requests do not clash there.
+# "edited" is for a pull request whose base becomes main; the check takes seconds.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, edited]
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: change-lines-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  change-lines:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - run: node scripts/change-files.mjs check --base "origin/$BASE_REF"
+        env:
+          BASE_REF: ${{ github.base_ref }}
+          PR_AUTHOR: ${{ github.event.pull_request.user.login }}

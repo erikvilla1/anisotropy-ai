@@ -1983,6 +1983,25 @@ def test_an_overlap_and_a_load_given_indirectly_are_worked_out_and_shown():
     assert any("250 mm in it is not a value the sentence writes" in reason for reason in wrong.reasons)
 
 
+@pytest.mark.parametrize(("value", "unit", "reason"), [
+    ("=60 °C - 20 °C", "", "temperature.cure and temperature.service"), ("=68 °F - 60 °C", "", "68 °F in it is not a value the sentence writes"),
+    ("=40 °C", "", "40 is not a number the sentence writes"), ("=60 °C", "", None)])
+def test_a_change_of_temperature_is_no_sum_of_two_temperatures(value, unit, reason):
+    """ADR-0207 amendment 6: a cure at 60 and a use at 20 is a change of -40, and the sum written the other way round reads +40."""
+    ask = "Each skin's alpha is 5e-6/°C. It cools from its cure at 60 °C to 20 °C, where it is used. What is the peak shear with no load applied?"
+    out = checked(plan(step("describe", "It cools from its cure at 60 °C to 20 °C", stated=[said("temperature.change", value, unit)], whole=False)), ask)
+    assert not out.ok and any((reason or "its change is negative: -60") in said_ for said_ in out.reasons), out.reasons
+
+
+def test_one_number_written_as_a_sum_is_held_to_the_sentence_as_any_value():
+    """ADR-0207 amendment 6: "=140 mm*1" is the 140 mm the sentence writes, and "=2 mm" nothing it writes."""
+    for value, unit in (("=140 mm*1", ""), ("=140", "mm")):
+        out = checked(indirect(said("steps.1.length", value, unit), STRESSED), INDIRECT_ASK, {})
+        assert out.reasons == [] and "140 mm" not in out.steps[0]["line"].partition("Worked out")[2]
+    for value in ("=2 mm", "=4 mm", "=141 mm"):
+        assert any("not a number the sentence writes" in reason for reason in checked(indirect(said("steps.1.length", value), STRESSED), INDIRECT_ASK, {}).reasons)
+
+
 def test_a_question_for_a_value_is_sent_back_once_and_the_server_asks_only_for_what_is_missing():
     asked = "What is the overlap length, and what load is applied?"
     model = ClaudeAssistant("claude-opus-5-5", client=Scripted(plan(question=asked), indirect(OVERLAP, STRESSED)))
