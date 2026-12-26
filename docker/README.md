@@ -30,6 +30,7 @@ the run records' `git_commit` comes from.
 | Ubuntu 24.04 | `ubuntu:24.04` | the same CalculiX package as CI |
 | CalculiX 2.21 | apt `calculix-ccx` | the reference solver (ADR-0030) |
 | CalculiX 2.21 with PARDISO | Ubuntu's `calculix-ccx` source built in the image with Intel MKL's PARDISO, at `/opt/calculix-pardiso/ccx` | a multi-core equation solver for the reference solver, kept beside Ubuntu's and run only when `ANISOTROPY_CCX` names it (ADR-0056 amendment 15) |
+| CHOLMOD through scikit-sparse 0.5.1 | built in the image from the source `fea/uv.lock` names, against Ubuntu's SuiteSparse and OpenBLAS, both put inside the wheel | a repair's plies run, two to four times faster than with SuperLU (ADR-0141 amendment 9); asked for by `ANISOTROPY_REPAIR_FACTOR=cholmod`, set in the image, and by nothing else |
 | GL, GLU, X11 pieces, fontconfig, OpenMP | apt `libgl1 libglu1-mesa libgomp1 libfontconfig1 libxcursor1 libxfixes3 libxft2 libxinerama1 libxrender1` | what the Gmsh wheel links (`ldd libgmsh.so`); CI's runner has them, a bare image does not |
 | uv 0.13.0 | `ghcr.io/astral-sh/uv` | the environments, from the three lockfiles |
 | Python 3.12 | `uv python install` | one managed interpreter for the three environments |

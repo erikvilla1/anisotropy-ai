@@ -1309,6 +1309,14 @@ An adherend stated by its plies is checked in `engine/tests/test_ply_failure.py`
 
 **A bond left open** is chosen in the same way, computed by `design_joint`. A patch given by its ply starts at its tip with one ply and gains one in each step, up to 16; one of a stated thickness is one overlap. The full thickness reaches the length past the damage that the statement asks for, or one and a half times and twice that, and each ply drop is 1.1, 1.5 or 2 times the least one stated. Where a length has no rule it is a number of transfer lengths, $`3/\lambda`$, $`5/\lambda`$ or $`8/\lambda`$ past the damage and $`2/\lambda`$ or $`4/\lambda`$ for a drop. A laminate given by its modulus along the load is worked by that and its own strength, whatever its ply is said to be; one given by its ply and angles alone is worked from its plies (Section 6 for the modulus), the angles repeated in their order as plies are added. Every one that fits is worked with every material on offer, for the lowest of the adhesive's load and the adherends'; no patch more than 1.5 times as stiff as the part, $`E t`$ against $`E t`$, is taken further. The one of the least material within 5 % of the strongest is chosen or, where a load is asked for and the strongest is not, the lightest that carries it. Peel at the tips, the bending of a one-sided patch and the load that goes round the damage are left out, and the answer says so.
 
+**The shortest overlap by a stated rule** (`design_joint` with `design.transfer_lengths`, ADR-0238 amendment 5). Where the statement gives the rule, so many transfer lengths $`k/\lambda`$ of elastic bond beside the plastic zone, the overlap is
+
+```math
+\ell = \frac{N_p}{n\,\tau_p} + \frac{k}{\lambda}
+```
+
+with $`N_p`$ the load the bond has to pass, $`n`$ the number of bonds, one or two, and $`\tau_p`$ the adhesive's shear strength. $`N_p`$ is the least load that anything breaks at in a bond 60 transfer lengths long, or the load asked for if it is less. Under a doubler, the bond passes only the doubler's share of it, $`E_o t_o/(E_i t_i + E_o t_o)`$ in that long bond, and $`\ell`$ is its reach from the middle to each edge. The joint of that length is then worked as above.
+
 <!-- code: improve_joint, design_joint -->
 
 Checks: `engine/tests/test_joint_design.py`. The joint chosen, worked by itself, gives the load the design states; no material on offer and no number of plies tried carries more where the strongest is asked for; and every length keeps to the limits stated.

@@ -68,7 +68,7 @@ from .theory import find as find_theory, find_for_chat, find_on_shelf, find_work
 from .live import LiveBusy, LiveRefused, LiveSolver, LiveTimedOut, StepRead
 from .model_costs import ModelCall
 from .processes import run_tool
-from .coupon_jobs import (EVERY_TEST, FEA, FILE_ALIASES, LOCAL_FEA, NEUTRAL_DECKS, OWNERS_FEA, CheckTimedOut, CouponJobs, Job, JobBusy, JobLimited, JobNotDone, JobRefused, NoDocument, NotOffered, RecordingFailed,
+from .coupon_jobs import (CHECK_TIMEOUT_S, DESK_WORKERS, EVERY_TEST, FEA, FILE_ALIASES, LOCAL_FEA, NEUTRAL_DECKS, OWNERS_FEA, CheckTimedOut, CouponJobs, Job, JobBusy, JobLimited, JobNotDone, JobRefused, NoDocument, NotOffered, RecordingFailed,
                           SolverBusy, UnknownCoupon, PART_DAMAGE, PART_DESIGN, PART_EARLY_KEY, PART_REPAIR, PART_SOLVE, REPAIR_PLIES, WING, is_part_damage, is_part_design, is_part_job, is_part_repair, is_part_solve, is_repair_plies, is_wing, neutral_deck, part_design_command, part_damage_command, part_job_command, part_repair_command, joint_check_command, slice_scale_command, repair_bond_command, repair_model_command, repair_plies_command, repair_shape_command, runner_command, studio_command, wing_check_command,
                           wing_shape_command)
 from .records import (ACTORS, EVERYONE, STATUSES, ConversationMoved, ConversationTaken, SolveHeld, KindChanged, ProjectTaken, QARecordError, add_version, apply_setup, check_ready, list_versions, mark_version_run, claim_pairing_code, connect, count_uploads, delete_upload, fetch_pairing_code,
@@ -313,11 +313,14 @@ async def lifespan(app: FastAPI):
         orphans = stop_orphans(app.state.records, "the API stopped while this job ran, so it did not finish; start it again")
         if orphans:
             print(f"marked {len(orphans)} job(s) of a stopped process as stopped", flush=True)
+    # the setup check, the list of coupons and a coupon's rows, by tools kept warm (ADR-0056 amendment 20); a solver answers none of them
+    desk = None if role == "solver" or settings.live_workers == 0 else LiveSolver(
+        studio_command(), Path(tempfile.gettempdir()) / "anisotropy-desk", DESK_WORKERS if role == "queue" else 1, CHECK_TIMEOUT_S)
     app.state.coupon_jobs = CouponJobs(runner_command(), job_recorder(app), studio=studio_command(), store=store, table=app.state.records,
                                        per_day=settings.jobs_per_user_per_day if role != "solver" else None, role=role, wing=wing_check_command(), plies=repair_plies_command(),
                                        part=part_job_command(), design=part_design_command(), repair=part_repair_command(),
                                        damage=part_damage_command(),
-                                       reuse=settings.reuse_solves, solve_fresh=settings.founder_emails | settings.reviewer_emails)
+                                       reuse=settings.reuse_solves, solve_fresh=settings.founder_emails | settings.reviewer_emails, desk=desk)
     app.state.coupon_jobs.forget_ended(orphans)  # a part's solve's, design's or repair's file goes with its job, though no run ended it (ADR-0170)
     # a plan's run is settled from its job's own outcome as the job ends, whoever is looking, and at each start (ADR-0144 amendment 2)
     app.state.coupon_jobs.on_end = lambda job_id=None, state=None: settle_runs(app, job_id, state)
@@ -354,6 +357,8 @@ async def lifespan(app: FastAPI):
     if stopped:
         print(f"this solver is shutting down: stopped {stopped} running job(s)", flush=True)
     app.state.live.close()
+    if desk is not None:
+        desk.close()
     app.state.access_verifier = None
     app.state.connector_uploads = False
     if app.state.records is not None:

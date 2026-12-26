@@ -15,6 +15,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+import scipy.sparse as sp
 
 from anisotropy_engine.repair import RepairError, repair_from_dict
 from anisotropy_fea.bond_solver import rectangle, simpson_weights, solid_stiffness, stress_stiffness, turning_stiffness
@@ -276,3 +277,38 @@ def test_the_plies_model_holds_the_gripped_strip_bent_as_far_as_the_slice_at_the
         bends[load] = held.displacement[2 * bottom + 1]
     assert bends[model.load_n_per_m] == pytest.approx(answer.deflection_m, rel=0.015)
     assert abs(bends[0.5 * model.load_n_per_m]) > 0.7 * abs(bends[model.load_n_per_m])  # half the load bends it far more than half as far
+
+
+def test_the_plies_runs_matrix_holds_the_bondlines_turn_and_the_pulls_stiffening_in_the_same_places():
+    """The plies' run finds every entry's place once (ADR-0141 amendment 9). Its matrix at a load is, term by term, what the
+    parts give put together: the solids, the bond at each pair's slip with the bondline's turn, and the load times the
+    stiffening; and its places are the same at no load."""
+    data = strip()
+    data["parent"].update(fibre_tension_energy=400.0, fibre_compression_energy=400.0, matrix_tension_energy=3.0, matrix_shear_energy=8.0)
+    model = build_plies_model(repair_from_dict(data)[0], element_size_m=4e-3).model
+    assert model.turn is not None and model.stiffening is not None
+    holder = Holder(model)
+    seen = []
+    holder._factors.solve = lambda K, rhs: (seen.append((K.copy(), rhs.copy())), np.zeros(len(rhs)))[1]
+    rng = np.random.default_rng(2)
+    damage = holder.begin()
+    damage = type(damage)(rng.uniform(0.0, 0.9, len(model.weight)), damage.plies, damage.onsets)
+    level = 2e4
+    holder._answer(damage, 0.0)
+    holder._answer(damage, level)
+    (unloaded, _), (matrix, _) = seen
+    assert np.array_equal(unloaded.indices, matrix.indices) and np.array_equal(unloaded.indptr, matrix.indptr)
+
+    size, law = model.size, model.law
+    pairs = np.arange(len(model.weight))
+    slip = sp.csr_matrix((np.repeat([1.0, -1.0], len(pairs)), (np.tile(pairs, 2), np.concatenate([2 * model.over, 2 * model.under]))), shape=(len(pairs), size))
+    peel = sp.csr_matrix((np.repeat([1.0, -1.0], len(pairs)), (np.tile(pairs, 2), np.concatenate([2 * model.over + 1, 2 * model.under + 1]))), shape=(len(pairs), size))
+    turned = slip + model.turn
+    shear = sp.diags(model.weight * (1 - damage.bond) * law.shear_stiffness)
+    normal = sp.diags(model.weight * np.where(holder._open, 1 - damage.bond, 1.0) * law.peel_stiffness)
+    plane = holder.plies.stiffness(damage.plies, holder._pulled)[:, [0, 2, 4]][:, :, [0, 2, 4]]
+    whole = solid_stiffness(model.nodes, model.elements, plane) + turned.T @ shear @ turned + peel.T @ normal @ peel + level * model.stiffening
+    position, moving = holder._position, holder.moving
+    keep = sp.csr_matrix((np.ones(len(moving)), (moving, position)), shape=(size, len(holder.free)))
+    expected = (keep.T @ whole @ keep).tocsc()
+    assert abs(matrix - expected).max() <= 1e-9 * abs(expected).max()

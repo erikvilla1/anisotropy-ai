@@ -294,6 +294,49 @@ def test_free_edges_of_a_plate_leave_no_width_free(words):
     assert not pp.FREE_TO_NARROW.search(words)
 
 
+@pytest.mark.parametrize(("written", "copies"), [
+    ("Tensile strength 1900 MPa along the fibres and 52 MPa across them, compressive strength 1150 MPa along the fibres and 185 MPa across them, "
+     "shear strength 81 MPa.",
+     ("Tensile strength 1900 MPa along the fibres", "compressive strength 1150 MPa along the fibres", "52 MPa across them", "185 MPa across them", "shear strength 81 MPa")),
+    ("Fiber direction strength: 1900 MPa tension, 1150 MPa compression. Transverse strength: 52 MPa tension, 185 MPa compression. Shear strength 81 MPa.",
+     ("Fiber direction strength: 1900 MPa tension", "1150 MPa compression", "Transverse strength: 52 MPa tension",
+      "Transverse strength: 52 MPa tension, 185 MPa compression", "Shear strength 81 MPa")),
+    ("Strengths (MPa): fibre tension 1900, compression 1150; matrix tension 52, compression 185; shear 81.",
+     ("fibre tension 1900", "compression 1150", "matrix tension 52", "compression 185", "shear 81")),
+    ("Strengths in MPa: tension 1900 longitudinal, 52 transverse; compression 1150 longitudinal, 185 transverse; shear 81.",
+     ("1900 longitudinal", "1150 longitudinal", "52 transverse", "185 transverse", "shear 81")),
+    ("In tension the strength is 1900 MPa along the fibres and 52 MPa across them. In compression the strength is 1150 MPa along the fibres and 185 MPa "
+     "across them. Shear strength 81 MPa.",
+     ("1900 MPa along the fibres", "1150 MPa along the fibres", "52 MPa across them", "185 MPa across them", "Shear strength 81 MPa")),
+])
+def test_a_strength_whose_name_is_split_about_its_value_is_read_where_the_sentence_writes_it(written, copies):
+    """ADR-0171 amendment 35: half of the name is said once for a list, and the other half beside each value."""
+    read, reasons = read_strengths(written, copies)
+    assert read == pytest.approx(MADE_UP), reasons
+    swapped = (copies[0], copies[3], copies[2], copies[1], copies[4])
+    if copies[1] not in copies[3]:
+        assert read_strengths(written, swapped)[0] is None, "a copy that holds another strength's number is not taken"
+
+
+def test_moduli_split_by_direction_are_read_and_a_shear_modulus_or_another_things_strength_is_not():
+    read = {one.what: (float(one.number), one.unit) for one in pp._constants_written(
+        "modulus 125 gpa along the fibres and 8 gpa across them, shear modulus 4.5 gpa. fracture energies: fibre 90 kj/m2 in tension, 70 in compression.")}
+    assert read == {"E1": (125.0, "GPa"), "E2": (8.0, "GPa"), "G12": (4.5, "GPa")}
+    assert pp._constants_written("a strip in tension 200 mm long, strength unknown, pulled along the fibres 5 mm") == ()
+
+
+@pytest.mark.parametrize(("written", "values"), [
+    ("Fracture energies: fibre 90 kJ/m2 in tension and 70 kJ/m2 in compression, matrix 0.3 kJ/m2 in tension and 0.9 kJ/m2 in compression.", (90, 70, 0.3, 0.9)),
+    ("Fracture energy in tension: 90 kJ/m2 for the fibres and 0.3 kJ/m2 for the matrix; in compression: 70 kJ/m2 for the fibres and 0.9 kJ/m2 for the matrix.",
+     (90, 70, 0.3, 0.9)),
+    ("Toughness (kJ/m2): fibre tension 90, compression 70; matrix tension 0.3, compression 0.9.", (90, 70, 0.3, 0.9)),
+    ("Fracture energies 90 kJ/m2 for the fibre and 0.3 kJ/m2 for the matrix, the same in tension and compression.", (90, 90, 0.3, 0.3)),
+])
+def test_a_toughness_whose_name_is_split_about_its_value_is_read(written, values):
+    found, reasons = pp.stated_energies(f"Strengths in MPa: Xt 1900, Xc 1150. {written} Pull it 5 mm.")
+    assert not reasons and [found[key][2] for key in pp.ENERGY_LABELS] == pytest.approx(values)
+
+
 def test_words_that_say_only_how_the_end_is_moved_ask_for_no_step_beside_the_move():
     """ADR-0171 amendment 34: "load it in stroke control" is the move; a load the plan leaves out is still named."""
     def told(how: str):
