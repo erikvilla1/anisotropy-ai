@@ -292,7 +292,10 @@ def complete_tension(data: dict, today: date | None = None) -> tuple[dict, tuple
         choose("strain_length", _in_units(EXTENSOMETER_MM, "length", units),
                f"{_length_words(EXTENSOMETER_MM, units)}, within {D3039} §7.3.2's 10 to 50 mm, centred on the coupon")
     choose("grips", "nodal", "every node of each tab is held; the top tab moves")  # the screen shows the value as "Clamped"
-    choose("region", "tabs", "the grips hold the whole tab")
+    if _nought(out.get("tab_length")):  # the grips hold what there is: with no tabs, the coupon's two end lines (ADR-0090 amendment 4)
+        choose("region", "line", "no tabs, so the grips hold the two ends, the whole length apart")
+    else:
+        choose("region", "tabs", "the grips hold the whole tab")
     if _blank(out.get("value")):
         choose("control", "displacement", "the top grip moves; the bottom one is held")
         choose("value", _in_units(PULL_MM, "length", units), "the model is linear, so R, the loading at first-ply failure, does not depend on it")
@@ -316,6 +319,14 @@ def complete_tension(data: dict, today: date | None = None) -> tuple[dict, tuple
     else:
         choose("criteria", "all", "all criteria the material's strengths allow")
     return out, tuple(built)
+
+
+def _nought(value: Any) -> bool:
+    """Whether a size is given as 0, however it is written."""
+    try:
+        return not _blank(value) and float(value) == 0.0
+    except (TypeError, ValueError):
+        return False
 
 
 def _plate_element_size(length: Any, width: Any, most: int = PLATE_MOST) -> float | None:

@@ -304,6 +304,17 @@ def test_past_its_time_the_check_asks_no_further_and_says_what_is_not_known(pane
     assert check["says"].startswith("the time this check is given ran out before it could show whether the loads stated buckle the part")
 
 
+def test_a_buckling_analysis_of_a_wall_pulled_and_sheared_a_little_runs_until_every_mode_it_asks_is_closed(panel):
+    """Its modes lie close together and take more than the restarts a search beside an answer is given: with that limit put on both, this
+    panel was refused though its factors could be found."""
+    made = panel(1000, 1000)
+    stated = loaded(made[1], 1000, 1000, 200.0, 0.0, 20.0, angles=(0, 45, -45, 90, 90, -45, 45, 0))
+    found = part_solve.solve(*made, {**stated, "analysis": "buckling", "modes": 4}, element_size_mm=40.0).answer["buckling"]
+    assert len(found["modes"]) == 4 and found["modes"][1]["factor"] < 1.01 * found["modes"][0]["factor"]
+    solved = part_solve.solve(*made, stated, element_size_mm=40.0)
+    assert lowest_factor(solved, solved.facet, 100.0)[0] == pytest.approx(found["lowest_factor"], rel=1e-4)
+
+
 def test_a_buckling_solve_that_finds_none_on_a_coarse_mesh_says_none_only_as_far_as_the_mesh_holds_the_waves(panel):
     made = panel(300, 300)
     stated = loaded(made[1], 300, 300, 100.0, 0.0, 15.0, angles=(0, 0, 0, 0, 0, 0, 0, 0), analysis="buckling")

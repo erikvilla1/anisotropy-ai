@@ -75,6 +75,23 @@ def test_a_coupons_value_takes_its_unit_by_the_loading_type():
     assert inches.done == ["Value (mm or N): 1 → 0.508 (0.02 in as given)"]
 
 
+def test_a_value_says_the_loading_type_where_none_is_set_and_the_two_rows_come_in_either_order():
+    """ADR-0144 amendment 40: a length is a travel and a force a force; a type that is set is never turned by a value's unit alone."""
+    blank = {**COUPON, "form": {**COUPON["form"], "control": "", "value": ""}}
+    row = lambda key, value, unit=None: {"action": "row", "key": key, "value": value, "unit": unit}  # noqa: E731
+    for value, unit, control, kept in (("2", "kN", "force", "2000"), ("0.5", "mm", "displacement", "0.5"), ("2", "N/mm", "force", None)):
+        made = tools.change_setup(blank, [row("value", value, unit)])
+        assert made.ok and made.content["form"]["control"] == control and kept in (None, made.content["form"]["value"])
+        assert made.done[0].endswith(f"so the Loading type is {control})")
+    bare = tools.change_setup(blank, [row("value", "2")])
+    assert bare.ok and bare.content["form"]["control"] == ""  # a number with no unit says no type
+    after = tools.change_setup(COUPON, [row("value", "2", "kN"), row("control", "force")])
+    assert after.ok and (after.content["form"]["control"], after.content["form"]["value"]) == ("force", "2000")
+    assert after.done == ["Value (mm or N): 1 → 2000", "Loading type: displacement → force"]  # each line by its own change
+    against = tools.change_setup(blank, [row("value", "2", "kN"), row("control", "displacement")])
+    assert [r["change"] for r in against.refused] == [1]
+
+
 def test_a_load_per_unit_of_width_is_the_force_across_the_coupons_width():
     """A load written per unit of width (ADR-0088 amendment 8) is a force under force loading, times the width a change before it may set;
     the line says both, and a coupon with no width, or the other system's units, refuse it in words."""

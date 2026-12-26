@@ -88,6 +88,10 @@
     "name": "film adhesive",
     "at_load": {
      "load": 250.0,
+     "average": {
+      "shear": 7.8125,
+      "times": 4.107875629182311
+     },
      "peak_shear": {
       "value": 32.092778352986805,
       "step": 1,
@@ -888,11 +892,16 @@
     "elastic_limit_total": null,
     "reserve": {
      "factor": 1.0905880324550532,
+     "margin": 0.0905880324550532,
      "percent": 9.05880324550532,
      "above": 22.647008113763295
     },
     "at_limit": {
      "load": 272.6470081137633,
+     "average": {
+      "shear": 8.520219003555102,
+      "times": 4.1078756291823115
+     },
      "peak_shear": {
       "value": 35.0,
       "step": 1,
@@ -1698,17 +1707,23 @@
     "failure_total": null,
     "failure_over_limit": {
      "factor": 2.309530903154683,
+     "margin": 1.3095309031546831,
      "percent": 130.9530903154683,
      "above": 357.0396827776387
     },
     "failure_reserve": {
      "factor": 2.518746763565608,
+     "margin": 1.5187467635656078,
      "percent": 151.87467635656077,
      "above": 379.68669089140195
     },
     "past_failure": null,
     "at_failure": {
      "load": 629.686690891402,
+     "average": {
+      "shear": 19.67770909035631,
+      "times": 1.7786623350963588
+     },
      "peak_shear": {
       "value": 35.0,
       "step": 1,
@@ -2614,6 +2629,7 @@
      "total": null,
      "reserve": {
       "factor": 1.2638125189729494,
+      "margin": 0.26381251897294944,
       "percent": 26.381251897294945,
       "above": 65.95312974323734
      },
@@ -2622,6 +2638,10 @@
        "checked": true,
        "strength": 500.0,
        "whole": 1000.0,
+       "bond_holds": {
+        "limit": 0.2726470081137633,
+        "failure": 0.629686690891402
+       },
        "load": null,
        "held": {
         "load": 1000.0,
@@ -2635,10 +2655,15 @@
        "checked": true,
        "criterion": "tsai_wu",
        "whole": 599.9999999999999,
+       "bond_holds": {
+        "limit": 0.4544116801896056,
+        "failure": 1.0494778181523368
+       },
        "load": 315.95312974323735,
        "total": null,
        "reserve": {
         "factor": 1.2638125189729494,
+        "margin": 0.26381251897294944,
         "percent": 26.381251897294945,
         "above": 65.95312974323734
        },
