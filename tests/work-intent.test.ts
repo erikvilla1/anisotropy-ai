@@ -276,9 +276,11 @@ test("a bond or a pinned hole told only by its values opens its page, whatever i
     "A tongue of titanium, 3 mm and 114 GPa, is stuck between two carbon cheeks of 2 mm and 60 GPa. Engagement 40 mm, resin line 0.2 mm, G 0.9 GPa. How hard is the resin sheared at 500 N/mm?",
     "Longitudinal seam of a pressurised tube: wall 1.5 mm, 70 GPa, 45 mm of overlap, 0.2 mm adhesive with 800 MPa shear modulus. What is the peak shear at 60 N/mm?",
     "A crack through a 2.2 mm skin, 70 GPa, is covered by a 1.4 mm carbon patch, 120 GPa, bonded 50 mm past it each way. Adhesive 0.2 mm, G = 850 MPa, 32 MPa in shear. What skin load makes the adhesive yield?",
+    "A tube repair is treated as a flat lap: wall and sleeve are 2.5 mm, 26 GPa, the sleeve laps 90 mm past the break each way. The paste is 0.4 mm thick, G = 0.9 GPa. What is its largest shear stress at 12 MPa in the wall?",
     "A strip of thickness tr and modulus Er is glued to a plate of thickness tp and modulus Ep. With an adhesive of thickness ta and shear modulus Ga, derive the equation for the load in the strip."];
   for (const text of joints) assert.deepEqual(routeStart(text), { route: "set-up", kind: "joint" }, text);
   const bolted = ["A 9 mm pin passes 14 kN into a 6 mm thick, 45 mm wide lug. What is the bearing stress on the hole and the stress across the net section?",
+    "Hang 40 kN off an 8 mm steel tab held between two 5 mm cheeks. The bolts are 8 mm, 380 MPa in shear, and the steel bears 330 MPa. How many bolts are needed?",
     "Six M8 screws attach a strap 60 mm wide and 5 mm thick to a plate; 40 kN in total and all screws loaded alike. Shear stress per screw?"];
   for (const text of bolted) assert.deepEqual(routeStart(text), { route: "set-up", kind: "bolted" }, text);
   // not a bond to work: a sandwich, a coupon's bonded tabs, a flush repair, and a question about adhesives

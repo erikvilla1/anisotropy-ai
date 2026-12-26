@@ -66,8 +66,8 @@ const BOLT_ROWS = /\brows? of\b(?:\s+\S+){0,5}?\s+(?:bolts?|rivets?|fasteners?)\
 const BOLT_WORK = /\b(?:bearing|shear[- ]?out|tear[- ]?out|net[- ]section|bypass|edge distance|rows?|(?:each|per|every) (?:bolt|rivet|fastener)|shar(?:e|es|ed|ing)|(?:single|double) shear|F_?[bs]r?u|(?:end|edge) distance)\b/i;
 /** One pin, bolt or screw in a plate or a lug, its bearing, net section or shear-out asked for: the checks of a bolted joint, whatever the part is called. */
 const PINNED = /\b(?:pins?|bolts?|rivets?|fasteners?|screws?)\b/i;
-const HOLE_CHECK = /\b(?:bearing (?:stress|strength|load|failure|yield)|in bearing|net[- ]section|shear[- ]?out|tear[- ]?out|bearing[- ]bypass|shear (?:stress|load|force)? ?(?:per|in|on|of) (?:(?:a|an|the|each|every|one) )?(?:pin|bolt|rivet|fastener|screw))\b/i;
-const HOLED = /\b(?:plates?|straps?|skins?|sheets?|laminates?|panels?|lugs?|eyes?|strips?|bars?|tangs?)\b/i;
+const HOLE_CHECK = /\b(?:bearing (?:stress|strength|load|failure|yield)|in bearing|net[- ]section|shear[- ]?out|tear[- ]?out|bearing[- ]bypass|(?:bears?|good for)\s+\d[\d.,]*\s*(?:MPa|ksi|psi)|how (?:many|thick|close|far apart)\b[^.?]*\b(?:pins?|bolts?|rivets?|fasteners?|screws?)|shear (?:stress|load|force)? ?(?:per|in|on|of) (?:(?:a|an|the|each|every|one) )?(?:pin|bolt|rivet|fastener|screw))\b/i;
+const HOLED = /\b(?:plates?|straps?|skins?|sheets?|laminates?|panels?|lugs?|eyes?|strips?|bars?|tangs?|tabs?|cheeks?|clevis|webs?|cleats?)\b/i;
 const pinChecked = (said: string): boolean => PINNED.test(said) && HOLE_CHECK.test(said) && HOLED.test(said) && !/\b(?:brackets?|wings?|coupons?)\b/i.test(said);
 const OTHER_PART = /\b(?:wings?|brackets?|coupons?|spars?|flanges?)\b/i;
 /** A bolted joint is stated by how many bolts it has as much as by its sizes. */
@@ -135,9 +135,9 @@ const givesABond = (said: string): boolean => {
   const values = (said.match(STATED_VALUE) ?? []).length;
   // in symbols: the equation of a bond, or a long statement that gives an adhesive's modulus and no number
   if (values < 2 && ADHESIVE.test(said) && (EQUATION.test(said) || words(said) > 25 && /\b(?:modulus|moduli)\b/i.test(said))) return true;
-  if (LET_IN.test(said) || /\brepairs?\b/i.test(said) || MENDS.test(said) && /\b(?:depth|deep)\b/i.test(said) || (said.match(/\[[^\]]*\d\s*\/[^\]]*\]/g) ?? []).length > 1) return false;
+  if (LET_IN.test(said) || MENDS.test(said) && /\b(?:depth|deep)\b/i.test(said) || (said.match(/\[[^\]]*\d\s*\/[^\]]*\]/g) ?? []).length > 1) return false;
   const stiff = (said.match(/\d\s*(?:GPa|Msi)\b/gi) ?? []).length; // a repair whose skin or adhesive has no modulus given is the repair page's to complete
-  if (REPAIR.test(said) && !(stiff && (LAYER_STIFF.test(said) || /\bG_?a?\b|\bshear modulus\b/.test(said)))) return false;
+  if ((REPAIR.test(said) || /\brepairs?\b/i.test(said)) && !(stiff && (LAYER_STIFF.test(said) || /\bG_?a?\b|\bshear modulus\b/.test(said)))) return false;
   return values >= 4 && (LAYER_SHEAR.test(said) || LAYER_STIFF.test(said) || LAPPED.test(said) && ADHESIVE.test(said));
 };
 /** A doubler or a strap bonded on, in one sentence: a joint of its own, or a repair where the statement says what it mends (ADR-0240). */
