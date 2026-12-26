@@ -218,7 +218,7 @@ test("how long the overlap should be is worked at values about the engineer's ow
   await expect(about).toBeVisible();
   expect(sent.asked).toHaveLength(1);
   expect(sent.compared[0]).toMatchObject({ path: "steps.all.length", values: [], joint: TALK.stated.approved.joint });
-  expect(space(await about.getByTestId("joint-compare-lead").innerText())).toBe("Past 30 mm, a longer overlap hardly lowers the largest shear stress");
+  expect(space(await about.getByTestId("joint-compare-lead").innerText())).toBe("The largest shear stress falls from 49.9 MPa at 20 mm to 36.25 MPa at 60 mm");
   await expect(about).toContainText("You named no values, so these are round ones about yours, 40 mm.");
   expect(await tableOf(about)).toEqual(rowsOf(TALK.about.comparison)); // every number is the solver's
   await expect(about.locator("tr[data-own]")).toContainText("40, yours");
