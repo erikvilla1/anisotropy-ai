@@ -571,6 +571,11 @@ class Solved:
     # a buckling solve's mode 1 as our shell's solution, its shape for the displacement (every node's six freedoms), kept for the study
     # of the lowest factor's check of the part's corners, which asks the same of the mode as of the solution (ADR-0202 amendment 4)
     mode_facet: object | None = None
+    # what the check of its buckling asks (`part_beside`, ADR-0202 amendment 7): each load case's id, its solution on our shell and the
+    # factor its plies carry, for a setup with load cases; and the same setup solved on coarser meshes, the coarsest first, where the
+    # displacement's study solved them
+    cases: tuple[tuple[str, object, float | None], ...] = ()
+    coarser: tuple["Solved", ...] = ()
 
 
 def answering_shell(part_map: dict) -> str:

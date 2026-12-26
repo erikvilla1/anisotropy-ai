@@ -1,0 +1,208 @@
+"""A part's lowest buckling factor found beside every answer that judges its plies alone (ADR-0202 amendment 7): a panel mostly pulled that
+buckles far below its plies' strength is named, one whose plies fail first is cleared only where coarser meshes show the factor holds,
+and the answer, its standing and its line say which comes first. The factors are laminated plate theory's in closed form, or the
+buckling solve's own."""
+
+from __future__ import annotations
+
+import dataclasses
+import math
+
+import numpy as np
+import pytest
+from test_part_loads import MATERIAL
+from test_plate_step import Drawn
+
+from anisotropy_fea import part_settle, part_solve
+from anisotropy_fea.mesher import gmsh_available
+from anisotropy_fea.part_beside import carries, put_beside
+from anisotropy_fea.part_cases import solve_load_cases
+from anisotropy_fea.part_job import coarser_solve, headline
+from anisotropy_fea.part_map import read_part_map
+from anisotropy_fea.part_standing import part_standing
+
+PLY = 0.125
+CROSS = (0, 90, 90, 0)
+
+
+@pytest.fixture(scope="module")
+def panel(tmp_path_factory):
+    if gmsh_available() is None:
+        pytest.skip("Gmsh is not available")
+    made = {}
+
+    def of(long: float, wide: float):
+        if (long, wide) not in made:
+            path = Drawn(tmp_path_factory.mktemp("panel")).write(lambda occ: occ.addRectangle(0, 0, 0, long, wide), "panel.step")
+            made[long, wide] = path, read_part_map(path)
+        return made[long, wide]
+
+    return of
+
+
+def edge(mapped: dict, **at) -> dict:
+    (axis, value), = at.items()
+    k = "xy".index(axis)
+    found = next(e for e in mapped["walls"][0]["edges"] if abs(e["centre_mm"][k] - value) < 1e-6 and abs(e["centre_mm"][1 - k]) > 1e-6)
+    return {"wall": "W1", "edge": found["id"]}
+
+
+def loaded(mapped: dict, long: float, wide: float, nx: float, ny: float = 0.0, nxy: float = 0.0, angles=CROSS, **more) -> dict:
+    """The panel with its four edges held out of its plane and the running loads nx, ny and nxy, N/mm, on them."""
+    left, right, low, high = edge(mapped, x=0), edge(mapped, x=long), edge(mapped, y=0), edge(mapped, y=wide)
+    forces = {"L1": (right, [nx * wide, nxy * wide, 0.0]), "L2": (left, [-nx * wide, -nxy * wide, 0.0]),
+              "L3": (high, [nxy * long, ny * long, 0.0]), "L4": (low, [-nxy * long, -ny * long, 0.0])}
+    return {"schema": "anisotropy.part-setup.v1",
+            "regions": [{"id": "R1", "walls": ["W1"], "zero_degrees": [1, 0, 0],
+                         "plies": [{"material": MATERIAL, "angle_degrees": a, "thickness_mm": PLY} for a in angles]}],
+            "supports": [{"id": "S1", "on": [left, right, low, high], "holds": "held", "freedoms": ["z"]}],
+            "loads": [{"id": key, "is": "edge force", "on": [on], "force_N": force} for key, (on, force) in forces.items() if any(force)], **more}
+
+
+def in_closed_form(long: float, wide: float, nx: float, ny: float, angles=CROSS) -> float:
+    """The simply supported cross-ply panel's lowest factor on running loads nx and ny, N/mm (laminated plate theory)."""
+    from anisotropy_engine.library import library_material
+
+    lamina, z, D = library_material(MATERIAL).lamina, -len(angles) * PLY * 0.5e-3, np.zeros((3, 3))
+    share = 1.0 / (1.0 - lamina.nu12**2 * lamina.E2 / lamina.E1)
+    for angle in angles:
+        q1, q2 = (lamina.E1, lamina.E2) if angle == 0 else (lamina.E2, lamina.E1)
+        Q = np.array([[share * q1, share * lamina.nu12 * lamina.E2, 0], [share * lamina.nu12 * lamina.E2, share * q2, 0], [0, 0, lamina.G12]])
+        D += Q * ((z + PLY * 1e-3) ** 3 - z**3) / 3
+        z += PLY * 1e-3
+    found = []
+    for m in range(1, 60):
+        for n in range(1, 20):
+            a, b = m * math.pi / (long * 1e-3), n * math.pi / (wide * 1e-3)
+            pressed = -(nx * a * a + ny * b * b) * 1e3
+            if pressed > 0:
+                found.append((D[0, 0] * a**4 + 2 * (D[0, 1] + 2 * D[2, 2]) * a * a * b * b + D[1, 1] * b**4) / pressed)
+    return min(found)
+
+
+def answered(made: tuple, stated: dict, size: float | None, settle: bool = False):
+    path, mapped = made
+    solved = (part_settle.settle if settle else part_solve.solve)(path, mapped, stated, element_size_mm=size, most_elements=8000)
+    before = {key: value for key, value in solved.answer.items() if key != "checks"}
+    put_beside(solved, coarser_solve(path, mapped, stated, solved, 8000))
+    assert {key: value for key, value in solved.answer.items() if key != "checks"} == before  # no number of the answer moves
+    checks = [c for c in solved.answer["checks"] if c["name"] == "buckling"]
+    assert len(checks) == 1
+    return solved, checks[0], part_standing(solved.answer, mapped, stated)
+
+
+def test_a_panel_pulled_along_and_pressed_a_little_across_buckles_first_and_the_answer_says_so(panel):
+    """The pull is ten times the push, so nothing in the walls' forces told it; its plies carry many times what buckles it."""
+    made, load = panel(500, 100), (100.0, -10.0)
+    stated = loaded(made[1], 500, 100, *load)
+    solved, check, standing = answered(made, stated, 10.0)
+    expected = in_closed_form(500, 100, *load)
+    assert check["factor"] == pytest.approx(expected, rel=0.03) and expected < 0.2 < 1 < carries(solved.answer)
+    assert check["run"] and check["first"] and not check["passed"] and check["walls"] == ["W1"]
+    assert "do not follow it there" in check["says"]
+    assert not standing["trusted"] and next(c["verdict"] for c in standing["checks"] if c["name"] == "buckling") == "fail"
+    assert standing["opening"].startswith(f"It buckles first, at {check['factor']:.3g} times the loads.")
+    assert headline(solved.answer).endswith(f"it buckles first, at {check['factor']:.3g} times the loads")
+
+
+def test_loads_the_panel_carries_but_buckle_it_before_its_plies_fail_give_the_lower_load(panel):
+    made, load = panel(500, 100), (4.0, -0.4)
+    stated = loaded(made[1], 500, 100, *load)
+    solved, check, standing = answered(made, stated, 10.0)
+    assert check["factor"] == pytest.approx(in_closed_form(500, 100, *load), rel=0.03)
+    assert 1 < check["factor"] < carries(solved.answer) and check["first"] and not check["passed"]
+    assert f"past {check['factor']:.3g} it bends out of its shape" in check["says"]
+    assert next(c["verdict"] for c in standing["checks"] if c["name"] == "buckling") == "warn"
+
+
+def test_a_panel_only_pulled_is_cleared_up_to_ten_times_the_load_its_plies_carry(panel):
+    made = panel(500, 100)
+    solved, check, standing = answered(made, loaded(made[1], 500, 100, 100.0), 10.0)
+    assert check["passed"] and check["factor"] is None and not check["first"]
+    assert check["searched_to"] == pytest.approx(10 * carries(solved.answer), rel=1e-6)
+    assert "buckles first" not in headline(solved.answer) and "buckles first" not in standing["opening"]
+
+
+def test_a_short_stiff_panel_is_cleared_only_where_coarser_meshes_show_the_factor_holds(panel):
+    """20 by 10 mm of 8 plies pressed: it buckles a third above the load that fails its plies."""
+    made, plies = panel(20, 10), CROSS + CROSS
+    stated = loaded(made[1], 20, 10, -200.0, angles=plies)
+    solved, check, _ = answered(made, stated, 1.0)
+    assert check["factor"] > carries(solved.answer) and not check["first"]
+    assert check["passed"] and 0 < check["left"] < 0.2 and "after its first ply fails" in check["says"]
+    alone = part_solve.solve(*made, stated, element_size_mm=1.0)
+
+    def refused(size):
+        raise part_solve.PartSolveRefused("too coarse")
+
+    put_beside(alone, refused)
+    unknown = next(c for c in alone.answer["checks"] if c["name"] == "buckling")
+    assert not unknown["passed"] and not unknown["first"] and unknown["left"] is None and "is not known" in unknown["says"]
+
+
+def test_a_panel_that_buckles_first_is_named_on_a_coarse_mesh_as_on_a_fine_one(panel):
+    """Moved along by its end and across by its sides: the share of its area past the push's limits used to turn the word off at one size."""
+    made = panel(800, 400)
+    for size in (40.0, 20.0):
+        stated = loaded(made[1], 800, 400, 60.0, -9.0, 20.0)
+        solved, check, _ = answered(made, stated, size)
+        assert check["first"] and check["factor"] < 0.5 < carries(solved.answer), size
+
+
+def test_the_settled_answer_uses_its_own_coarser_meshes(panel, monkeypatch):
+    made = panel(20, 10)
+    stated = loaded(made[1], 20, 10, -200.0, angles=CROSS + CROSS)
+    path, mapped = made
+    solved = part_settle.settle(path, mapped, stated, element_size_mm=1.5, most_elements=8000)
+    sizes = [mesh.model.element_size_mm for mesh in solved.coarser]
+    assert len(sizes) == 2 and sizes[0] > sizes[1] > solved.model.element_size_mm
+
+    def never(size):
+        raise AssertionError("a mesh was solved again")
+
+    put_beside(solved, never)
+    assert next(c for c in solved.answer["checks"] if c["name"] == "buckling")["passed"]
+
+
+def test_the_load_case_that_buckles_is_named_though_another_governs_the_plies(panel):
+    made = panel(500, 100)
+    path, mapped = made
+    stated = loaded(mapped, 500, 100, 100.0, -10.0)
+    stated["patterns"] = [{"id": "LP1", "loads": ["L1", "L2"]}, {"id": "LP2", "loads": ["L3", "L4"]}]
+    stated["cases"] = [{"id": "LC1", "sum": [{"pattern": "LP1", "factor": 2.0}]}, {"id": "LC2", "sum": [{"pattern": "LP2", "factor": 1.0}]}]
+    solved, own, _ = solve_load_cases(path, mapped, stated, 10.0, most_elements=8000)
+    assert solved.answer["governing_case"] == "LC1"
+    put_beside(solved, coarser_solve(path, mapped, own, solved, 8000))
+    check = next(c for c in solved.answer["checks"] if c["name"] == "buckling")
+    assert check["case"] == "LC2" and check["first"]
+    assert check["factor"] == pytest.approx(in_closed_form(500, 100, 0.0, -10.0), rel=0.03)
+    assert headline(solved.answer).endswith("times load case LC2")
+
+
+def test_a_panel_followed_to_failure_says_it_buckles_before_the_largest_load(panel):
+    made = panel(200, 100)
+    stated = loaded(made[1], 200, 100, -20.0, analysis="progressive")
+    solved, check, standing = answered(made, stated, 20.0)
+    assert check["factor"] == pytest.approx(in_closed_form(200, 100, -20.0, 0.0), rel=0.06)
+    assert check["strength"] == pytest.approx(solved.answer["progressive"]["ultimate_factor"], rel=1e-5) and check["first"]
+    assert not standing["trusted"] and standing["opening"].startswith("It buckles first")
+
+
+def test_a_check_that_cannot_run_says_it_was_not_run(panel):
+    from anisotropy_fea.mesh import KernelError
+    from anisotropy_fea import part_beside
+
+    made = panel(500, 100)
+    solved = part_solve.solve(*made, loaded(made[1], 500, 100, 100.0), element_size_mm=25.0)
+
+    def broken(*_, **__):
+        raise KernelError("no modes")
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(part_beside, "buckling_modes", broken)
+        put_beside(solved, lambda size: solved)
+    check = next(c for c in solved.answer["checks"] if c["name"] == "buckling")
+    assert check["run"] is False and "was not checked" in check["says"]
+    unheld = dataclasses.replace(solved, facet=None, answer={**solved.answer, "checks": []})  # another solver's answer: nothing to ask
+    put_beside(unheld, lambda size: solved)
+    assert unheld.answer["checks"] == []

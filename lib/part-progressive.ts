@@ -65,8 +65,9 @@ export type ProgressiveWords = {
   settled: boolean;
   /** said where the largest force or load has not settled: what the answer's own check says of it */
   unsettled: string | null;
-  /** said where walls are pushed and their buckling was not checked: the largest load can be far above what the part carries */
-  unbuckled: string | null;
+  /** said where the part buckles before its plies fail, or that is not known: the largest load can be far above what the part carries;
+   * `short` for a card, `first` where it buckles first */
+  unbuckled: { line: string; short: string; first: string | null } | null;
   curve: { move_mm: number; force_n: number }[];
   stages: PullStage[];
   /** Where that first failure has spread over half of a ply, with its force and move, where it began at one point before. */
@@ -85,10 +86,16 @@ export type ProgressiveWords = {
 
 /** The check's name in the part-result (`part_damage.ultimate_check`). */
 export const ULTIMATE_CHECK = "ultimate load";
-/** The words where the loads or moves push walls whose buckling the solve did not check (`part_pressed`, ADR-0202 amendment 5). */
-const unbuckledWords = (result: Followed): string | null => {
-  const check = result.checks.find((c) => c.name === "buckling" && c.run === false);
-  return check ? `${capital(check.says)}.` : null;
+/** The words where the part buckles before its plies fail, or where that is not known (`part_beside` and `part_pressed`, ADR-0202
+ * amendments 5 and 7): the check's sentence, a short one for the card, and the factor where it buckles first. */
+const unbuckledWords = (result: Followed): { line: string; short: string; first: string | null } | null => {
+  const check = result.checks.find((c) => c.name === "buckling" && !c.passed);
+  if (!check) return null;
+  const at = check.run === true && (check.first || (check.factor ?? 2) <= 1) && check.factor ? shown(check.factor, 3) : null;
+  const of = check.case ? `load case ${check.case}` : result.progressive?.raised === "moves" ? "the move stated" : "the loads stated";
+  return { line: `${capital(check.says)}.`, first: at ? `It buckles first, at ${at} of ${of}` : null,
+    short: at ? `It buckles first, at ${at} of ${of}.` : check.run === true ? "Whether it buckles first is not known from this mesh."
+      : "It is pushed, and whether it buckles first was not checked." };
 };
 
 // a part's matrix energies are a crack's opening and sliding; a file states them for Hashin's tension and compression (ADR-0105 amendment 2)
@@ -192,7 +199,7 @@ export function pullState(pull: (Followed & { shown_in: ShownIn }) | null): { st
 export function progressiveVerdict(p: ProgressiveWords, factor: number | null): CardVerdict {
   const first = p.first ? ` First ply failure at ${p.first}.` : "";
   const open = (p.settled ? "" : p.meshes.length ? ` Not settled on ${p.meshes.length} meshes.` : " Not settled on this mesh.")
-    + (p.unbuckled ? " It is pushed, and whether it buckles first was not checked." : "");
+    + (p.unbuckled ? ` ${p.unbuckled.short}` : "");
   if (p.pulled) {
     return { lead: p.settled ? "Followed to failure." : "Not settled yet.", text: `Largest force on ${p.support} `, value: p.value, after: ` ${p.beside}.${first}${open}`, tone: "none" };
   }
@@ -248,13 +255,15 @@ export function progressiveAnswer(p: ProgressiveWords, question: string, short =
   const curve = p.pulled ? `The curve of ${p.support}'s force against its move, its stages and each ply's failures are in the details.` : null;
   const stages = p.stages.map((s) => `${s.what}: ${s.force} at a move of ${s.move}${s.when && !s.peak ? `, ${s.when}` : ""}.`);
   // a pushed part's buckling not checked is said first: it can put the largest load far too high (ADR-0202 amendment 5)
-  const rest = (...lead: (string | null)[]) => [...(p.unbuckled ? [p.unbuckled] : []), ...lead.flatMap((l) => (l ? [`${l}.`] : [])), ...(p.unsettled ? [p.unsettled] : []), ...(curve ? [curve] : [])];
+  const rest = (...lead: (string | null)[]) => [...(p.unbuckled ? [p.unbuckled.line] : []), ...lead.flatMap((l) => (l ? [`${l}.`] : [])), ...(p.unsettled ? [p.unsettled] : []), ...(curve ? [curve] : [])];
   if (stiffness && (ASKS_PULL_STIFFNESS.test(q) || HOW_STIFF.test(q)) && !ASKS_BENDING.test(q)) return { heading: stiffness, more: rest(largest, first, spread), note: p.note };
   if (order && ASKS_ORDER.test(q)) return { heading: order, more: [...stages, ...rest(largest)], note: p.note };
   if (p.first && (ASKS_FIRST.test(q) || ASKS_FIRST_PLAINLY.test(q)) && !/\b(?:ultimate|peak|largest|maximum)\b/.test(q)) {
     return p.spread && !short ? { heading: `${first}, at the worst point of a ply; ${p.spread}`, more: rest(largest, stiffness, order), note: p.note }
       : { heading: first, more: rest(spread, largest, stiffness, order), note: p.note };
   }
+  // where it buckles first, that is the load it carries, and its plies' largest is said under it (ADR-0202 amendment 7)
+  if (p.unbuckled?.first) return { heading: p.unbuckled.first, more: rest(`Its plies alone: ${largest.charAt(0).toLowerCase()}${largest.slice(1)}`, first, spread, stiffness, order), note: p.note };
   return { heading: largest, more: rest(first, spread, stiffness, order), note: p.note };
 }
 

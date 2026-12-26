@@ -1,0 +1,208 @@
+"""Whether a part buckles before its plies fail, found beside every answer that judges plies alone (ADR-0202 amendment 7).
+
+A static answer gives the strength ratio its first ply fails at, and a part's plies followed to failure the load they carry. Neither
+sees a thin wall bend away first. `part_pressed` said so where the loads push a wall, by the size of the push against the wall's own
+force; a wall mostly pulled can buckle too, and no share of its force tells it. So the answer's own solution on our shell, the
+stiffness and the membrane forces it already holds, is asked for the lowest factor on its loads that buckles the part
+(`facet_modes.buckling_modes`), as a buckling analysis is.
+
+It is asked only as far as it matters: up to `FAR` times L, the factor the plies carry (`carries`), by one factorization where there is
+none. A factor f below L is said before L: past f the part bends out of its shape, which a linear answer does not follow. It may carry
+more once it has buckled, as a pulled sheet that wrinkles beside a hole does; how much is another analysis's question. A factor above L
+clears the part only where the mesh is shown not to have raised it past L: a coarse mesh is too stiff to hold short waves, so f falls as
+the elements shrink. The same loads on two coarser meshes, those of the displacement's study where it solved them, give the error left
+in f by the rule that settles a part's own buckling (`part_settle.share_estimate`), and f less that error must still be above L. On
+fewer meshes it is not known.
+
+The answer's check `buckling` then holds `run` True, `factor` (None where there is none up to `searched_to`), `strength` L, `first` True
+where the part buckles before its plies fail, `case` the load case it speaks for, `walls` where its mode moves most, and `left`, the
+error left in the factor as a share of it.
+Where our shell holds no solution of the answer (walls solved in CalculiX, or as solid layers) the check of `part_pressed` stands.
+"""
+
+from __future__ import annotations
+
+import math
+from collections.abc import Callable
+from dataclasses import dataclass
+
+from .facet_modes import buckling_modes
+from .mesh import KernelError
+from .part_pressed import CHECK, JUDGED
+from .part_settle import FACTOR_QUANTITY, RATIO, share_estimate
+from .part_solve import PartSolveRefused, Solved, _round
+
+FAR = 10.0  # the factor is looked for up to this many times the one the plies carry: past it the plies fail long before
+COARSER = 2  # the meshes coarser than the answer's that show how far the factor still falls: with the answer's, the three an estimate takes
+
+
+@dataclass(frozen=True)
+class Loading:
+    """One loading of a solve that is judged for buckling: the load case's id (None for a setup with none), our shell's solution of it,
+    and the factor on it that its plies carry (None where no ply has a strength)."""
+
+    case: str | None
+    facet: object
+    carries: float | None
+
+
+def carries(answer: dict) -> float | None:
+    """The factor on the loads that an answer says its plies carry: the largest load followed to, or the first ply failure where the
+    plies were not followed past it, or the lowest strength ratio of a ply or a core."""
+    found = answer.get("progressive") if answer.get("analysis") == "progressive" else None
+    if isinstance(found, dict):
+        for key in ("ultimate_factor", "first_failure_factor"):
+            if found.get(key) is not None:
+                return float(found[key])
+    ratios = [row.get("lowest_strength_ratio") for row in answer.get("walls") or []]
+    ratios += [row.get("strength_ratio") for row in answer.get("core_shear") or []]
+    rated = [float(r) for r in ratios if r is not None]
+    return min(rated) if rated else None
+
+
+def loadings(solved: Solved) -> list[Loading]:
+    """The loadings to judge: each load case of a setup that has them, else the answer's own."""
+    if solved.cases:
+        return [Loading(case, facet, strength) for case, facet, strength in solved.cases]
+    return [] if solved.facet is None else [Loading(None, solved.facet, carries(solved.answer))]
+
+
+def lowest_factor(solved: Solved, facet, far: float, guess: float | None = None) -> tuple[float | None, dict | None]:
+    """The lowest factor up to `far` on a solution's loads that buckles the part, and where its mode moves most; (None, None) where there
+    is none. `guess` is the factor a coarser mesh gave."""
+    from .part_modes import moves_most
+    from .part_shell import our_holds, our_shell
+
+    model, stated = solved.model, solved.setup
+    _, held, axes = our_holds(model, stated, our_shell(model, stated))
+    found = buckling_modes(facet, list(held), 1, ties=model.ties, glued=model.glued, axes=axes, far=far, guess=guess)
+    if not len(found.factors):
+        return None, None
+    return float(found.factors[0]), moves_most(model, facet.shell, facet.shell.node_count, found.shapes[0])
+
+
+def judge(solved: Solved, coarser: Callable[[int], Solved | None]) -> dict | None:
+    """The check of an answer's buckling, or None where our shell holds no solution of it. `coarser(k)` gives the same setup solved on a
+    mesh k steps of `RATIO` coarser, or None where there is none; it is asked only where a factor above the plies' was found."""
+    if solved.setup.analysis not in JUDGED:
+        return None
+    rows = []
+    for loading in loadings(solved):
+        far = FAR * max(1.0, loading.carries or 1.0)
+        # the coarsest mesh is asked first, a few per cent of the work: its factor starts the answer's own search just under the lowest
+        coarsest = _on(coarser(COARSER), loading.case, far, None)
+        factor, moves = lowest_factor(solved, loading.facet, far, coarsest)
+        left = None
+        if factor is not None and factor > 1 and (loading.carries is None or factor > loading.carries):
+            middle = _on(coarser(1), loading.case, FAR * factor, factor)
+            if coarsest is None:
+                coarsest = _on(coarser(COARSER), loading.case, FAR * factor, factor)
+            left = None if middle is None or coarsest is None else _left(
+                [coarsest, middle, factor], [solved.model.element_size_mm * RATIO**k for k in range(COARSER, -1, -1)])
+        rows.append({"case": loading.case, "factor": factor, "moves": moves, "strength": loading.carries, "far": far, "left": left})
+    if not rows:
+        return None
+    return _check(min(rows, key=_order), solved.setup.analysis, moves=not solved.setup.loads)
+
+
+def _on(other: Solved | None, case: str | None, far: float, guess: float | None) -> float | None:
+    """The same loading's lowest factor on another mesh, None where that mesh or a factor up to `far` is not there."""
+    mine = None if other is None else next((each for each in loadings(other) if each.case == case), None)
+    return None if mine is None else lowest_factor(other, mine.facet, far, guess)[0]
+
+
+def _left(values: list[float], sizes: list[float]) -> float | None:
+    """The error left in the last of three factors, the coarsest mesh's first, as a share of it; None where it is not known."""
+    found = share_estimate(values, sizes, abs(values[-1]), FACTOR_QUANTITY)
+    left = found["left"] if found["left"] is not None else found.get("bound")
+    return None if left is None or not math.isfinite(left) else float(left)
+
+
+def _holds(row: dict) -> bool:
+    """Whether a loading is shown to buckle no earlier than its plies fail, nor at its stated size."""
+    if row["factor"] is None:
+        return True
+    return row["left"] is not None and row["factor"] * (1.0 - row["left"]) > max(1.0, row["strength"] or 0.0)
+
+
+def _first(row: dict) -> bool:
+    """Whether a loading buckles the part before its plies fail: at or below their factor, or at its stated size where they have none."""
+    return row["factor"] is not None and row["factor"] <= (1.0 if row["strength"] is None else row["strength"])
+
+
+def _order(row: dict) -> tuple:
+    """The loading an answer's one check speaks for: one that buckles before its plies fail or at its stated size, by its lowest factor;
+    then one not known; then the nearest."""
+    size = math.inf if row["factor"] is None else row["factor"]
+    return (0, size) if _first(row) or size <= 1.0 else (1, size) if not _holds(row) else (2, size)
+
+
+def _check(row: dict, analysis: str, moves: bool = False) -> dict:
+    """The check in the part-result's words (see the module); `moves` where the answer has no load, and what is raised is its supports'
+    stated moves."""
+    factor, strength, case = row["factor"], row["strength"], row["case"]
+    first, holds = _first(row), _holds(row)
+    plies = "its plies fail" if analysis == "progressive" else "its first ply fails"
+    one = case is not None
+    of = f"load case {case}" if one else "the stated moves" if moves else "the loads stated"
+    where = "" if row["moves"] is None else f" ({row['moves']['wall']} moves most, {row['moves']['how']})"
+    real = "a real part, not perfectly straight, can buckle lower"
+    if factor is None:
+        says = (f"{of} buckle{'s' if one else ''} the part at no factor up to {_said(row['far'])}"
+                + (f", {FAR:g} times the one {plies} at" if strength is not None and strength > 1 else ""))
+    elif factor <= 1:
+        says = (f"{of} buckle{'s' if one else ''} the part, at {_said(factor)} times {'its' if one else 'their'} size{where}"
+                + ("" if first or strength is None else f", after {plies} at {_said(strength)} times")
+                + f": past that it bends out of its shape, and this answer's stresses and displacements do not follow it there; {real}")
+    elif first:
+        says = (f"the part buckles at {_said(factor)} times {of}{where}, before {plies} at {_said(strength)} times: "
+                f"past {_said(factor)} it bends out of its shape, and this answer does not follow it there; {real}")
+    elif holds:
+        says = (f"the part buckles at {_said(factor)} times {of}{where}"
+                + ("" if strength is None else f", after {plies} at {_said(strength)} times") + f"; {real}")
+    else:
+        says = (f"the part buckles at {_said(factor)} times {of} on this mesh{where}, and a finer mesh can bring it lower"
+                + ("" if strength is None else f", so whether that is before {plies} at {_said(strength)} times is not known")
+                + ": ask for the load it buckles at")
+    return {"name": CHECK, "passed": holds, "run": True, "factor": None if factor is None else _round(factor), "first": first,
+            "strength": None if strength is None else _round(strength), "searched_to": _round(row["far"]) if factor is None else None,
+            "left": None if row["left"] is None else _round(row["left"]), "case": case,
+            "walls": [] if row["moves"] is None else [row["moves"]["wall"]], "at_mm": None if row["moves"] is None else row["moves"]["at_mm"],
+            "says": says}
+
+
+def _said(factor: float) -> str:
+    return f"{factor:.3g}"
+
+
+def put_beside(solved: Solved, again: Callable[[float], Solved]) -> None:
+    """The answer with its check of buckling (`judge`), in place of the one that says a pushed wall was not checked. `again(size)` solves
+    the setup's loads as a static setup with elements of that size, mm, where the study of the answer holds no coarser mesh. A solve
+    that cannot be judged keeps the check it had, or, where it had none, says it was not checked."""
+    made: dict[int, Solved | None] = {k: mesh for k, mesh in enumerate(reversed(solved.coarser), start=1)}
+
+    def coarser(k: int) -> Solved | None:
+        if k not in made:
+            try:
+                made[k] = again(solved.model.element_size_mm * RATIO**k)
+            except PartSolveRefused:  # a part too small to mesh coarser
+                made[k] = None
+        return made[k]
+
+    answer = solved.answer
+    try:
+        check = judge(solved, coarser)
+    except KernelError as exc:
+        return not_found(answer, str(exc))
+    if check is not None:
+        answer["checks"] = [c for c in answer["checks"] if c.get("name") != CHECK] + [check]
+
+
+def not_found(answer: dict, why: str) -> None:
+    """An answer whose buckling could not be looked for: the check it had (`part_pressed`), or one that says it was not checked."""
+    check = next((c for c in answer["checks"] if c.get("name") == CHECK), None)
+    if check is None:
+        check = {"name": CHECK, "passed": False, "run": False, "walls": [],
+                 "says": f"whether the part buckles before its plies fail was not checked ({why}): ask for the load it buckles at"}
+        answer["checks"].append(check)
+    check["why"] = why

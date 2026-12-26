@@ -50,22 +50,26 @@ import argparse
 import json
 import time
 import traceback
+from collections.abc import Callable
 from pathlib import Path
 
 from .calculix import CalculixError
 from .part_files import write_files
 from .part_beam import implied_stiffness
+from .part_beside import not_found, put_beside
 from .part_cases import CASES_STAGE, has_load_cases, solve_cases, solve_load_cases
 from .part_field import OUTPUT_KEY as FIELD_KEY
 from .part_field import write_field
 from .part_hole_study import SETTLE_STAGE
 from .part_mesh_study import STUDY_STAGE, study
+from .part_pressed import CHECK as BUCKLES
+from .part_pressed import JUDGED
 from .part_record import record_of
 from .part_modes import BUCKLING_TWIN, modes_twin_check
-from .part_settle import BUCKLING_CHECK, DISPLACEMENT_CHECK, REFINE_STAGE, settle
+from .part_settle import BUCKLING_CHECK, DISPLACEMENT_CHECK, REFINE_STAGE, rows_at, settle
 from .part_shell import OWN_FAULT, SOLVER, THIS_RUNS_OWN, second_solver_check, twin_not_run
 from .part_size_study import solve_study
-from .part_solve import HOLE_CHECK, MESH_CHECK, PartSolveRefused
+from .part_solve import HOLE_CHECK, MESH_CHECK, PartSolveRefused, Solved, solve
 from .part_standing import standing_of
 from .stopwatch import pieces, reset, timed
 from .wing_shape import ShapeError
@@ -128,6 +132,15 @@ def sweep_asked(path: Path) -> dict | None:
 
 
 def headline(answer: dict) -> str:
+    """`_headline`, and where the part buckles before its plies fail, that first (ADR-0202 amendment 7)."""
+    found = next((c for c in answer.get("checks") or [] if c.get("name") == BUCKLES), None)
+    if not (found or {}).get("first") or answer.get("analysis", "static") not in JUDGED:
+        return _headline(answer)
+    of = "the loads" if found.get("case") is None else f"load case {found['case']}"
+    return f"{_headline(answer)}; it buckles first, at {found['factor']:.3g} times {of}"
+
+
+def _headline(answer: dict) -> str:
     """The part-result in one line, for the outcome and the run record: the lowest strength ratio and its wall, and the largest
     displacement; and, when the mesh is too coarse beside a small feature, the walls whose ratio can read high (ADR-0169
     amendment 3); and the walls whose stress at the holes is not known from this mesh, past those the mesh check named (ADR-0169
@@ -145,7 +158,7 @@ def headline(answer: dict) -> str:
             said = "no sample passes its rules"
         shown = found["samples"][found["shown"]]
         return (f"Studied {found['size']} at {len(found['samples'])} values, {solved} solved: {said}. At {shown['value']:.4g}{unit}: "
-                f"{headline({key: value for key, value in answer.items() if key != 'size_study'})}")
+                f"{_headline({key: value for key, value in answer.items() if key != 'size_study'})}")
     if answer.get("analysis") == "frequencies":  # ADR-0202
         hz = ", ".join(f"{mode['hz']:.4g}" for mode in answer["modes"])
         return f"Solved: the lowest natural frequencies are {hz} Hz"
@@ -160,7 +173,7 @@ def headline(answer: dict) -> str:
                      if moving.get("corners") and not moving["corners"].get("passed")
                      else "; it is not known from this mesh" if moving.get("left") is None
                      else f"; it has not settled: about {100 * moving['left']:.2g} % may remain")
-        return f"{headline({**answer, 'analysis': 'static'})}; {said}"
+        return f"{_headline({**answer, 'analysis': 'static'})}; {said}"
     if answer.get("analysis") == "progressive":  # the static answer's line, and its plies followed to failure (ADR-0205)
         found = answer.get("progressive") or {}
         first, ultimate = found.get("first_failure_factor"), found.get("ultimate_factor")
@@ -171,7 +184,7 @@ def headline(answer: dict) -> str:
         else:
             said = ("no ply failed" if first is None else f"the first ply fails at {first:.4g} times the loads"
                     + ("" if ultimate is None else f" and the part carries at most {ultimate:.4g} times them"))
-        return f"{headline({**answer, 'analysis': 'static'})}; {said}"
+        return f"{_headline({**answer, 'analysis': 'static'})}; {said}"
     if answer.get("core_shear"):  # the plies' line, and the cores' shear (ADR-0169 amendment 14)
         rows = answer["core_shear"]
         rated_cores = [row for row in rows if row.get("strength_ratio") is not None]
@@ -179,7 +192,7 @@ def headline(answer: dict) -> str:
                else max(rows, key=lambda r: r["largest_shear_MPa"]))
         said = (f"the core's lowest shear strength ratio is {row['strength_ratio']:.4g} on wall {row['wall']}" if rated_cores
                 else f"the core's largest shear is {row['largest_shear_MPa']:.4g} MPa on wall {row['wall']}, with no strength to rate it")
-        return f"{headline({**answer, 'core_shear': None})}; {said}"
+        return f"{_headline({**answer, 'core_shear': None})}; {said}"
     rated = [wall for wall in answer["walls"] if wall.get("lowest_strength_ratio") is not None]
     displaced = f"the largest displacement is {answer['displacement']['largest_mm']:.4g} mm on wall {answer['displacement']['wall']}"
     moving = next((check for check in answer.get("checks") or [] if check.get("name") == DISPLACEMENT_CHECK and not check.get("passed")), None)
@@ -202,6 +215,19 @@ def headline(answer: dict) -> str:
                f"{', '.join(walls)} can read high" if coarse else "")
             + (f"; the stress at the holes of wall{'s' if len(unsettled) > 1 else ''} {', '.join(unsettled)} is not known from this mesh"
                if unsettled else ""))
+
+
+def coarser_solve(step: Path, part_map: dict, setup: dict, solved: Solved, most: int) -> Callable[[float], Solved]:
+    """The answer's own loads solved again as a static setup with elements of a size, mm, its holes' rings kept and its narrow walls'
+    rows laid as the study of the displacement lays them: what `part_beside.put_beside` asks where that study solved no coarser mesh."""
+    static = {key: value for key, value in setup.items() if key not in ("analysis", "modes", "law", "fracture_energies")}
+    model = solved.model
+
+    def again(size: float) -> Solved:
+        return solve(step, part_map, static, size, most_elements=most, round_a_hole=model.round_a_hole,
+                     across=rows_at(size, model.element_size_mm, model.across), size_rule="a mesh coarser than the answer's, for its buckling")
+
+    return again
 
 
 def _write(path: Path, payload: dict) -> None:
@@ -297,6 +323,13 @@ def main(argv: list[str] | None = None) -> int:
         implied = None
     if implied is not None:
         answer["implied_stiffness"] = implied
+    if answer.get("analysis", "static") in JUDGED and answer["solver"]["name"] == SOLVER:  # whether it buckles before its plies fail
+        try:
+            with timed("buckling_beside_s"):
+                put_beside(solved, coarser_solve(step, part_map, setup, solved, args.most))
+        except Exception:  # a fault of the check's own: the answer stands, and says its buckling was not checked
+            traceback.print_exc()
+            not_found(answer, OWN_FAULT)
     report = args.out / REPORT
     _write(report, answer)
     if answer.get("analysis") == "frequencies" or answer["solver"]["name"] == SOLVER:  # a second solver checks this answer next, for

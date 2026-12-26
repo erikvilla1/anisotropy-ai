@@ -55,7 +55,9 @@ The checks, in the order they are said:
   where it did not, and `not run` where the mesh was not refined, so the factor is one mesh's.
 - A static answer, or a part's plies followed to failure, on walls its loads push (`part_pressed`, ADR-0202 amendment 5): `buckling` warns,
   naming the walls, that the buckling was not checked. It counts against an answer followed to failure, whose largest load it can put far
-  too high; a static answer's stresses stand, and the warning is said beside them.
+  too high; a static answer's stresses stand, and the warning is said beside them. Where our shell found the lowest factor beside the
+  answer (`part_beside`, amendment 7), `buckling` fails where the loads as stated buckle the part, warns where it buckles before its
+  plies fail or that is not known from the mesh, and passes else; the opening says first that it buckles first.
 - `hand value` and `solver warnings`: `not run`, with why (no hand value for a general part yet; the solvers' warnings are not read yet).
 
 Nothing here computes a stress or a strength ratio (ADR-0001): every number is the result's, the map's or the setup's, and the distances
@@ -383,6 +385,9 @@ def part_standing(result: dict, part_map: dict, setup: dict) -> dict[str, Any]:
     pushed = checks_by_name.get("buckling") if result.get("analysis", "static") in ("static", "progressive") else None
     if pushed is not None and pushed.get("run") is False:  # pushed walls whose buckling was not checked (ADR-0202 amendment 5)
         checks.append(_check("buckling", "warn", str(pushed.get("says")), list(pushed.get("walls") or [])))
+    elif pushed is not None:  # its lowest factor found beside the answer (amendment 7): at or below its loads the answer does not stand
+        verdict = "pass" if pushed.get("passed") else "fail" if float(pushed["factor"]) <= 1 else "warn"
+        checks.append(_check("buckling", verdict, str(pushed.get("says")), [] if verdict == "pass" else list(pushed.get("walls") or [])))
 
     # the ultimate load, where the solve followed the plies to failure (ADR-0205)
     if result.get("analysis") == "progressive":
@@ -465,6 +470,9 @@ def opening(result: dict, checks: list[dict], governing: dict | None, trusted: b
             moves = modes[0].get("moves_most") or {} if modes else {}
             first += (f" Lowest buckling factor {_num(float(lowest), 4)} (mode 1; it moves most on {moves.get('wall')}, "
                       f"{moves.get('how')}).")
+    beside = next((c for c in result.get("checks") or [] if c.get("name") == "buckling" and c.get("first")), None)
+    if beside is not None:  # it buckles before its plies fail (ADR-0202 amendment 7): said before the load its plies carry
+        first = f"It buckles first, at {_num(float(beside['factor']), 3)} times {_loads_of(beside)}. {first}"
     found = result.get("progressive") if result.get("analysis") == "progressive" else None
     pull = (found.get("moved") or [None])[0] if isinstance(found, dict) and found.get("raised") == "moves" else None
     if pull is not None and found.get("first_failure_factor") is not None and pull.get("largest_force_n") is not None:
@@ -495,6 +503,10 @@ def opening(result: dict, checks: list[dict], governing: dict | None, trusted: b
     if not_run:
         out.append(f"Not checked: {_and(not_run)}.")
     return " ".join(out)
+
+
+def _loads_of(check: dict) -> str:
+    return "the loads" if check.get("case") is None else f"load case {check['case']}"
 
 
 def standing_of(answer: dict, part_map: dict, setup: dict) -> dict[str, Any] | None:

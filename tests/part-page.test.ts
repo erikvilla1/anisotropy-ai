@@ -988,3 +988,41 @@ test("a part whose loads push a wall is never said to hold while its buckling wa
   assert.equal(partVerdict(fails, map).lead, "A ply fails.");
   for (const line of [verdict.after, held.heading ?? "", solvedLine(pushed), says]) assert.deepEqual(bannedIn(line), [], line);
 });
+
+test("a part that buckles before its plies fail is answered with that load first, and one that does not is said to be checked", () => {
+  const map = mapOf(PANEL), before = resultOf(PANEL);
+  const walls = before.walls.map((w) => ({ ...w, lowest_strength_ratio: 4.94, not_known: undefined }));
+  const plain: PartResult = { ...before, walls, first_ply_failure: undefined, checks: before.checks.filter((c) => c.name.includes("equilibrium")) };
+  const beside = (factor: number | null, more: object): PartResult => ({ ...plain, checks: [...plain.checks, { name: "buckling", passed: false, run: true, walls: ["W1"],
+    factor, strength: 4.94, first: false, searched_to: null, case: null, says: "the part buckles there", ...more }] });
+  const say = (question: string, result: PartResult) => partPlanAnswer(question, result, map);
+  const first = beside(2.1, { first: true }), under = beside(0.158, { first: true });
+  const verdict = partVerdict(first, map), past = partVerdict(under, map);
+  assert.deepEqual([verdict.lead, verdict.value, verdict.tone], ["Buckles first.", "2.1", "none"]);
+  assert.deepEqual([past.lead, past.value, past.tone], ["It buckles.", "0.158", "past"]);
+  assert.match(solvedLine(first), /; it buckles first, at 2\.1 × the loads stated$/);
+  assert.equal(say("What load does it fail at?", first).heading, "It buckles first, at 2.1 × every applied load");
+  assert.ok(say("What load does it fail at?", first).more.includes("First ply failure at 4.94 × every applied load."));
+  assert.equal(say("Where does it fail first?", first).heading, "It buckles before any ply fails, moving most on W1");
+  assert.equal(say("Will it buckle?", first).heading, "It buckles at 2.1 × the loads stated, before its first ply fails");
+  assert.equal(say("Will it buckle?", under).heading, "Yes: it buckles at 0.158 × the loads stated");
+  assert.equal(say("Does it hold?", under).heading, "No: it buckles at 0.158 × the loads stated");
+  assert.match(say("Does it hold?", first).heading ?? "", /^Yes: /);
+  assert.equal(say("Does it hold with a factor of safety of 3?", first).heading, "No: it buckles at 2.1 × the loads stated, under a factor of safety of 3");
+  assert.match(say("Does any ply fail?", under).heading ?? "", /^No: /); // asked of its plies, they are answered, the buckling beside them
+  assert.ok(say("Does any ply fail?", under).more.includes("The part buckles there."));
+  // found past the plies' load and shown to hold on coarser meshes, or none at all: checked, and nothing doubted
+  const after = beside(6.15, { passed: true }), none = beside(null, { passed: true, searched_to: 49.4, walls: [] });
+  for (const result of [after, none]) assert.equal(partVerdict(result, map).lead, "Holds.");
+  assert.equal(say("Will it buckle?", none).heading, "No: no factor up to 49.4 on the loads stated buckles the part");
+  assert.equal(solvedLine(after), solvedLine(plain));
+  // found past it on one mesh alone: not known
+  const unsure = beside(5.0, {});
+  assert.equal(say("Does it hold?", unsure).heading, "Not known yet: no ply fails, but whether it buckles first is not known");
+  assert.match(solvedLine(unsure), /; whether it buckles first is not known$/);
+  assert.match(partVerdict(unsure, map).after, /Whether the part buckles before that is not known from this mesh\.$/);
+  // a ply that fails sooner than the part buckles still leads
+  const sooner = { ...beside(0.9, {}), walls: walls.map((w) => ({ ...w, lowest_strength_ratio: 0.65 })) };
+  assert.equal(partVerdict(sooner, map).lead, "A ply fails.");
+  for (const line of [verdict.after, past.after, solvedLine(first), solvedLine(unsure), say("Will it buckle?", under).heading ?? ""]) assert.deepEqual(bannedIn(line), [], line);
+});

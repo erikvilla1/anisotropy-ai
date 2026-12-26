@@ -747,6 +747,7 @@ def solve_model_cases(model: PartModel, stated: Setup, part_map: dict, stage: Ca
     answered whole, with `governing_case` and every case's row (`part_cases.load_case_row`) as `load_cases`. The supports, and the
     holds a part free to move as a whole takes (ADR-0169 amendment 10), are those of the setup with all its loads, the same in every
     case."""
+    from .part_beside import carries
     from .part_cases import governing, load_case_row
 
     ours = our_shell(model, stated, drilling)
@@ -768,7 +769,7 @@ def solve_model_cases(model: PartModel, stated: Setup, part_map: dict, stage: Ca
         raise solve_refusal(exc) from exc
     seconds = (time.perf_counter() - solving) / len(cases)
     stage("read")
-    rows, answers, best = [], [], None
+    rows, answers, kept, best = [], [], [], None
     for case, own, factors in cases:
         weights = [factors.get(load.id, 0.0) for load in used] + ([1.0] if moved else [])
         solution = combined_solution(solutions, weights)
@@ -776,13 +777,14 @@ def solve_model_cases(model: PartModel, stated: Setup, part_map: dict, stage: Ca
         solved = read_kept(model, own, part_map, ours, loads, owned, solution, probes, seconds, began)
         rows.append(load_case_row(case, solved.answer))
         answers.append(solved.answer)
+        kept.append((case["id"], solution, carries(solved.answer)))
         if governing(rows) == len(rows) - 1:
             best = solved
     assert best is not None
     said_of_cases(best.answer, answers)
     best.answer["governing_case"] = rows[governing(rows)]["id"]
     best.answer["load_cases"] = rows
-    return best
+    return replace(best, cases=tuple(kept))
 
 
 def shear_shares(model: PartModel, solution: FacetSolution) -> tuple[float | None, dict[str, float | None]]:
