@@ -2155,6 +2155,10 @@ Where $`\bar g`$ is neither nothing nor a multiple of $`\bar d`$, the solved par
 
 <!-- code: turned_by_forces -->
 
+A free motion is a turn only where its turning half $`\omega L`$ is more than $`10^{-8}`$ of the motion (ADR-0169 amendment 23): a part free only to slide has a turning half of rounding's size, and a slide changes nothing at the held freedoms. The turning halves judged are computed by `turning`.
+
+<!-- code: turning -->
+
 ### 20.21 The bending stiffness a strip's deflection implies (`part_beam.py`)
 
 For a flat strip held at its ends and loaded normal to itself, the EI of a uniform beam with the strip's length L, supports and loads that deflects as the solved strip does, at the same place:
