@@ -68,6 +68,7 @@ from __future__ import annotations
 import math
 import time
 from collections.abc import Callable
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
@@ -286,7 +287,10 @@ def settle(step_path: Path | str, part_map: dict, setup: dict, element_size_mm: 
         joined(check, corners, FACTOR_WORDS if buckling else DISPLACEMENT_WORDS)
     name = BUCKLING_CHECK if buckling else DISPLACEMENT_CHECK
     answered.answer["checks"] = [c for c in answered.answer["checks"] if c.get("name") != name] + [check]
-    return answered
+    if not isinstance(answered, Solved):  # a test's stand-in for a solve
+        return answered
+    # the two coarser meshes judged, which show how far a buckling factor read beside the answer still falls (`part_beside`)
+    return replace(answered, coarser=tuple(solved[e["size_mm"]] for e in chosen[:-1] if e["size_mm"] > chosen[-1]["size_mm"]))
 
 
 def settle_pull(first: Solved, run: Callable[..., Solved], step_path: Path | str, part_map: dict, setup: dict,
