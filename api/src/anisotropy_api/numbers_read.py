@@ -101,17 +101,32 @@ def fastener_sizes(sentence: str) -> str:
     def inches(value: Decimal) -> str:
         return f"{_plain_digits(value)} in"
 
+    out = _INCH_THREAD.sub(lambda m: inches(Decimal(m[0].split("/")[0]) / Decimal(re.match(r"\d+", m[0].split("/")[1])[0])), sentence)
+    out = _NUMBERED_THREAD.sub(lambda m: inches(Decimal("0.060") + Decimal("0.013") * int(m[1])) if int(m[1]) <= 12 else m[0], out)
+    out = _BARE_FRACTION.sub(lambda m: inches(Decimal(m[1]) / Decimal(m[2])) if int(m[1]) < int(m[2]) else m[0], out)
+    out = _worded(out)
+    return _SOME_DIAMETERS.sub(lambda m: f"{_WORDS[m[1].lower()]}{'.5' if m[2] else ''}", out)
+
+
+def _worded(sentence: str) -> str:
+    """The sentence with each fraction of an inch written in words as a length: "a quarter inch" as "0.25 in"."""
+
+    def inches(value: Decimal) -> str:
+        return f"{_plain_digits(value)} in"
+
     def part(top: str, of: str) -> str | None:
         value = _divided(Decimal(_TOPS[top.lower()]), Decimal(_PARTS[of.lower()]))
         return None if value is None else f"{value} in"
 
-    out = _INCH_THREAD.sub(lambda m: inches(Decimal(m[0].split("/")[0]) / Decimal(re.match(r"\d+", m[0].split("/")[1])[0])), sentence)
-    out = _NUMBERED_THREAD.sub(lambda m: inches(Decimal("0.060") + Decimal("0.013") * int(m[1])) if int(m[1]) <= 12 else m[0], out)
-    out = _BARE_FRACTION.sub(lambda m: inches(Decimal(m[1]) / Decimal(m[2])) if int(m[1]) < int(m[2]) else m[0], out)
-    out = _MIXED.sub(lambda m: inches(_WORDS[(m["n"] or "one").lower()] + Decimal(_TOPS[(m["top"] or m["top1"] or "one").lower()]) / _PARTS[(m["of"] or m["ofs"] or m["of1"] or m["ofs1"]).lower()]), out)
+    out = _MIXED.sub(lambda m: inches(_WORDS[(m["n"] or "one").lower()] + Decimal(_TOPS[(m["top"] or m["top1"] or "one").lower()]) / _PARTS[(m["of"] or m["ofs"] or m["of1"] or m["ofs1"]).lower()]), sentence)
     out = _WORD_FRACTION.sub(lambda m: part(m[1], m[2] or m[3]) or m[0], out)
-    out = _ONE_PART.sub(lambda m: f"{'' if re.search(r'an?\s+inch', m[3], re.I) else m[1] or ''}{_divided(Decimal(1), Decimal(_PARTS[m[2].lower()]))} in", out)
-    return _SOME_DIAMETERS.sub(lambda m: f"{_WORDS[m[1].lower()]}{'.5' if m[2] else ''}", out)
+    return _ONE_PART.sub(lambda m: f"{'' if re.search(r'an?\s+inch', m[3], re.I) else m[1] or ''}{_divided(Decimal(1), Decimal(_PARTS[m[2].lower()]))} in", out)
+
+
+def worded_inches(sentence: str) -> str:
+    """The sentence with a length in words or with an inch mark written in figures ("a quarter inch long", 0.25"), as a bonded joint's is read. A
+    fraction of an inch that could be a count of things ("three quarter inch plates") stays as written."""
+    return inch_marks(_worded(sentence))
 
 
 def inch_marks(sentence: str) -> str:

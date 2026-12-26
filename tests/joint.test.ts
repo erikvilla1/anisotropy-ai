@@ -10,6 +10,13 @@ import { jointAnswer } from "../lib/joint-chat";
 
 // The bonded joint's table and words (ADR-0184): the page edits the engine's table and words its answer; it computes no number.
 
+test("a load given as a total force is the load per unit width its field shows once it or its width is typed on the page", () => {
+  const forced = { ...EXAMPLE_JOINT, applied: { load: 300, width: 100, force_on: "joint" as const } };
+  assert.deepEqual(withValue(forced, "applied.width", 30).applied, { load: 300, width: 30 });
+  assert.deepEqual(withValue(forced, "applied.load", 200).applied, { load: 200, width: 100 });
+  assert.deepEqual(withValue(forced, "steps.0.length", 9).applied, forced.applied, "another value leaves it a total force");
+});
+
 test("a value is set and emptied at its path, and an emptied load or stations table leaves the table", () => {
   const set = withValue(EXAMPLE_JOINT, "steps.1.length", 12);
   assert.equal(valueAt(set, "steps.1.length"), 12);

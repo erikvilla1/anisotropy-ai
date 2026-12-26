@@ -246,7 +246,8 @@ def design_joint(data: dict | None, stated: list[dict], options: list[dict] | No
         report = joint_report(joint_from_dict(made["table"]))
         answer = report["adhesives"][0]
         breaks = answer.get("breaks") or {}
-        needs = [f"the strength in tension of {'the patch' if side == 'load_out' and ladder else _names(report)[side]}" for side in ("load_in", "load_out") if side in breaks.get("missing", ()) or not breaks]
+        pushed = ((made["table"].get("applied") or {}).get("load") or 0) < 0
+        needs = [f"the strength in {'compression' if pushed else 'tension'} of {'the patch' if side == 'load_out' and ladder else _names(report)[side]}" for side in ("load_in", "load_out") if side in breaks.get("missing", ()) or not breaks]
         if answer["elastic_limit_load"] is None:
             needs.append("the adhesive's shear strength")
         if needs:

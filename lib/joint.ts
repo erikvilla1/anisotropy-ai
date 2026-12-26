@@ -50,7 +50,7 @@ export type JointTable = {
   steps: JointStep[];
   adhesives: JointAdhesive[];
   /** `width`: the width the load acts on, where it is stated; the answer then gives each load as a total on it too (amendment 9). */
-  applied?: { load?: number; shear?: number; width?: number };
+  applied?: { load?: number; shear?: number; width?: number; force_on?: "joint" | "strip" | "unclear" };
   /** Loads held while the other is raised to the elastic limit (amendment 22), each one value: a load along the joint or a shear load in
    * its plane, or a share of its own elastic limit alone. */
   held?: { load?: number; load_share?: number; shear?: number; shear_share?: number }[];
@@ -162,6 +162,10 @@ export function withValue(joint: JointTable, path: string, value: JointValue | u
     for (const key of ["modulus", "tension_strength", "compression_strength"] as const) delete row[key];
     next.adherends = { ...next.adherends, [side]: row };
     next.steps = next.steps.map((step) => Object.fromEntries(Object.entries(step).filter(([key]) => key !== `${side}_modulus`)) as JointStep);
+  }
+  if (next.applied?.force_on !== undefined && (path === "applied.load" || path === "applied.width")) { // typed on the page, the load is the one its field shows, per unit width (amendment 48)
+    const { force_on: _, ...typed } = next.applied;
+    next.applied = typed;
   }
   if (next.applied && next.applied.load === undefined && next.applied.shear === undefined) delete next.applied; // a width is the load's: with no load there is none
   if (next.transverse && !next.adherends.load_in.transverse_shear_modulus && !next.adherends.load_out.transverse_shear_modulus) delete next.transverse; // a share of nothing
