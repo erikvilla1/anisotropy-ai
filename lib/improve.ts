@@ -5,7 +5,7 @@ import { shown, unitText } from "./repair";
 
 export type ImproveOption = { value: number; refused?: string; result?: number; ratio?: number; first?: string; row?: number; rules_missed?: string[]; /** a way of failing that is not checked may come before this load */ at_most?: boolean };
 export type ImproveRow = { path: string; name: string; unit: string; from: number; options: ImproveOption[]; best: ImproveOption | null; moves: number; gain: number; matters: "strong" | "some" | "little" };
-export type Improved = { kind: "improve"; refused?: string; goal: "failure" | "limit" | "bolts" | "peak"; present: number; unit: string; half?: boolean; at?: number | null; first?: string | null; at_most?: boolean; rows: ImproveRow[];
+export type Improved = { kind: "improve"; refused?: string; goal: "failure" | "limit" | "bolts" | "peak"; present: number; unit: string; half?: boolean; at?: number | null; first?: string | null; at_most?: boolean; /** another bolt size is tried in holes drilled for it */ new_holes?: boolean; rows: ImproveRow[];
   /** ways of failing left out of every load here that may come first, and the values that settle them */ not_checked?: string[]; asks?: string[] };
 
 /** What the numbers are, for each goal: what it is called, and a sentence with one of its values. */
@@ -36,6 +36,7 @@ export function improveView(found: Improved): ImproveView {
       ...(strong.length && strong.length <= 5 ? [`What makes a strong difference: ${listed(strong.map((r) => `the ${r.name}`))}.`] : []),
       ...(little.length ? [`What makes next to none: ${listed(little.map((r) => `the ${r.name}`))}.`] : []),
       ...(found.first && !lowers ? [`It fails first by ${found.first} now, so what is weaker there is what counts.`] : []),
+      ...(found.new_holes ? ["Another bolt size is tried in new holes with the same clearance."] : []),
       ...(missed.length ? [`Past a design rule: ${listed(missed.map(({ r, o }) => `${r.name} ${valueOf(r, o.value)}`))}.`] : []),
       `Each input is tried by itself, about half as much again and a third less, with everything else as it is${at}.`],
     bars: found.rows.map((r) => {

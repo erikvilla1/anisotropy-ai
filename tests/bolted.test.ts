@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
-import { answeredAsk, asksOf, asksWhy, boltBars, boltedAnswers, boltedCompareView, boltedDesignView, boltedGraph, boltedNext, boltedSaid, boltedSizeView, boltedTitle, boltedValues, keptBolted, matrixTables, modeBars, mostLoaded, PATCH_NOT_TESTED, rowsTable, ruleRows, type BoltedAsks, type BoltedReport, type BoltedSize } from "../lib/bolted";
+import { answeredAsk, asksOf, asksWhy, boltBars, boltedAnswers, boltedCompareView, boltedDesignView, boltedGraph, boltedNext, boltedSaid, boltedSizeView, boltedTitle, boltedValues, keptBolted, matrixTables, modeBars, mostLoaded, PATCH_NOT_TESTED, rowsTable, ruleRows, type BoltedAsks, type BoltedCompared, type BoltedDesign, type BoltedReport, type BoltedHoles, type BoltedSize } from "../lib/bolted";
 import { improveView } from "../lib/improve";
 import { readBolted, readJoint, readRepair, routeStart } from "../lib/work-intent";
 import { routeWorkspace } from "../lib/draft";
@@ -12,7 +12,7 @@ import { readBoltedApproval, readPlanOutput } from "../lib/studio-api";
 // ADR-0236: a bolted joint's answer in words, bars and rows, from the engine's own reports (api/tests/test_bolted_planner.py writes them)
 const fixture = (name: string) => JSON.parse(readFileSync(new URL(`./fixtures/planner/bolted-${name}.json`, import.meta.url), "utf-8"));
 const approved = (name: string) => readBoltedApproval(fixture(name).approved);
-const ROW = approved("row"), ROWS = approved("rows"), PATCH = approved("patch"), HALF = approved("half"), DESIGN = approved("design"), ENDS = approved("ends"), MISSING = approved("missing");
+const ROW = approved("row"), ROWS = approved("rows"), PATCH = approved("patch"), HALF = approved("half"), DESIGN = approved("design"), ENDS = approved("ends"), HOLES = approved("holes"), FORCE = approved("force"), MISSING = approved("missing");
 const ALL: BoltedAsks[] = ["failure", "modes", "bolts", "stress", "rules", "movement", "outside", "whole"];
 
 test("a plan and its answer are read as the API writes them, and an answer with a value missing holds no report", () => {
@@ -246,6 +246,43 @@ test("values compared and a size found say what they leave out, and a force is s
   assert.ok(boltedSaid("bolts", { ...forced, one_line: true }, ENDS.bolted).rest.some((line) => line.includes("one line of bolts")));
 });
 
+test("bolts compared say which holes they are in, and a design says the total force it was asked to carry (ADR-0236 amendment 6)", () => {
+  const compared = boltedCompareView(Object.values(HOLES.compared)[0] as BoltedCompared, HOLES.report!)!, chosen = boltedDesignView(Object.values(FORCE.compared)[0] as BoltedDesign, FORCE.report!);
+  assert.equal(compared.lead, "8 mm carries the most in what is checked: it fails at no more than 1,093 N/mm");
+  assert.ok(compared.rest.includes("It is not clear from your message whether the holes stay, so each bolt that goes in the holes there are is worked in them and in new ones with the same 0.3 mm of clearance, and the weaker counts."));
+  assert.equal(compared.table.head[1], "Hole (mm)");
+  assert.ok(chosen.rest.includes("That is above the 271.4 N/mm (38,000 N in all) you asked for."));
+  for (const line of [compared.lead, ...compared.rest, chosen.lead, ...chosen.rest]) assert.deepEqual(bannedIn(line), [], line);
+});
+
+test("another bolt's answer says which holes it is in, with the other case where that was not said, and a stress concentration lowered by the relief says both values", () => {
+  const report = ROW.report!, of = (holes: BoltedHoles, asks: "failure" | "bolts" = "failure") => boltedSaid(asks, { ...report, holes }, ROW.bolted).rest[0];
+  assert.equal(of({ hole: 9, is: "kept", said: true }), "The bolts are in the 9 mm holes there are.");
+  assert.equal(of({ hole: 7, is: "new", said: true }), "The bolts are in new holes of 7 mm, with the clearance as before.");
+  assert.equal(of({ hole: 9, is: "kept", said: false, other: 7, other_load: 1247 }), "This is for the 9 mm holes there are. It is not clear from your message whether the holes stay, so the weaker case is given: in new holes of 7 mm it fails at 1,247 N/mm.");
+  assert.equal(of({ hole: 7, is: "new", said: false, other: 9, other_load: 1300 }, "bolts"), "This is for new holes of 7 mm. It is not clear from your message whether the holes stay, so the weaker case is given: in the 9 mm holes there are it fails at 1,300 N/mm.");
+  assert.equal(of({ hole: 7, is: "new", said: false, other: 9, other_load: report.failure!.load }), "The bolts may be in the holes there are or in new ones of 7 mm: the load is the same.");
+  assert.equal(of({ hole: 7, is: "new", said: false, other: 9, other_load: report.failure!.load, worst: true }), "The bolts may be in the holes there are or in new ones of 7 mm: the load is the same, and each stress and strength is given for the worse of the two.");
+  assert.ok(boltedValues({ ...ROW.bolted, bolt: { ...ROW.bolted.bolt as object, hole_diameter: 7 } }, { ...report, holes: { hole: 9, is: "kept", said: false, other: 7, other_load: 1247 } }).some((row) => row.is === "Bolts: hole diameter" && row.value === "9 mm"));
+  const relieved = [{ member: "the plate the load comes in through", side: "inner" as const, stated: 3, used: 1.5 }], table = { ...ROW.bolted, members: { inner: { thickness: 4, concentration: 3 } }, concentration: { relief: 0.25 } };
+  assert.ok(boltedSaid("failure", { ...report, relieved }, table).rest.includes("Your stress concentration of 3 is used as 1.5 in the plate the load comes in through, because the relief C you stated lowers it."));
+  const values = boltedValues(table, { ...report, relieved }).map((row) => `${row.is}: ${row.value}`);
+  assert.ok(values.some((line) => /as stated: 3, used as 1\.5 with its relief$/.test(line)) && values.includes("Relief of a composite's stress concentration, C: 0.25"), values.join("; "));
+  const size: BoltedSize = { kind: "size", path: "bolt.diameter", value: 5, unit: "mm", sense: "least", stated: 8, first: "shear of the bolts", load: 1200, load_unit: "N/mm", assumed_row: false, rules_missed: [], holes: { hole: 6, is: "new", said: true }, in_old: { hole: 9, load: 1100, enough: false },
+    rows: [{ value: 5, failure: { load: 1200, words: "shear of the bolts" } }] };
+  const found = boltedSizeView(size, report)!.rest;
+  assert.ok(found.includes("It has new holes of 6 mm, with the clearance as before.") && found.includes("In the 9 mm holes there are it fails at 1,100 N/mm, which is not enough."), found.join(" "));
+});
+
+test("a plate that is not said to be metal says what its stress concentration leaves out, and one with a relief or a value of the engineer's own does not", () => {
+  const { report, bolted } = approved("row"), plates = bolted.members as Record<string, object>, member = report!.failure!.member!;
+  const rest = (values: object, more: object = {}) => boltedSaid("failure", report!, { ...bolted, ...more, members: { ...plates, [member]: { thickness: 7, ...values } } }).rest.filter((line) => line.includes("stress concentration"));
+  assert.deepEqual(rest({}), ["This counts the hole's full elastic stress concentration, 4.82. A metal yields there first and a composite relieves part of it, so the real load is higher: say which the plate is."]);
+  assert.deepEqual(rest({ material: "composite" }), ["This counts the hole's full elastic stress concentration, 4.82. A composite relieves part of it before it fails, so the real load is higher: state its share C if you know it."]);
+  assert.deepEqual(rest({ material: "composite" }, { concentration: { relief: 0.3 } }), []);
+  assert.deepEqual(rest({ material: "composite", concentration: 4.82 }), []);
+});
+
 test("bolt loads and stresses at a load that is not fully checked do not call it the load the joint fails at, and each plate's own end is listed", () => {
   const report = ENDS.report!, left = "The joint may fail at less: shear-out behind the holes of both plates is not checked, and the holes are only 1.3 D from the plate's end (at least 2 D).";
   for (const [asks, question] of [["bolts", ""], ["bolts", "What is the shear stress in the bolts?"], ["stress", ""], ["stress", "What is the bearing stress?"]] as const) {
@@ -269,6 +306,7 @@ test("under a total force joints are compared by the force they fail at, and a s
   const said = boltedSizeView(size, report)!;
   assert.match(said.lead, /has to be at least 36\.13 mm to carry the 15,000 N$/);
   assert.ok(said.rest.includes("Above 300 mm it fails again.") && said.rest.some((line) => line.includes("one line of bolts")));
+  assert.ok(said.rest.includes("The 40 mm you gave is enough.") && boltedSizeView({ ...size, stated: 310 }, report)!.rest.includes("The 310 mm you gave is not enough."));
   assert.equal(said.table.rows[1].cells[1], "≤ 15,000");
 });
 
