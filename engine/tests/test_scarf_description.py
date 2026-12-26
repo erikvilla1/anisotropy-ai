@@ -47,7 +47,7 @@ def test_the_load_is_a_load_a_stress_or_a_force_on_a_width_and_a_push_is_below_z
     assert describe_scarf(table, _entries(applied__force=(10, "kN"), applied__width=(25, "mm")))["applied"] == {"load": 400}
     pushed = describe_scarf(table, _entries(applied__stress=(150, "MPa"), applied__direction="compression"))
     assert pushed["applied"] == {"stress": -150, "direction": "compression"}
-    assert describe_scarf(pushed, _entries(applied__load=(300, "N/mm")))["applied"] == {"load": 300}
+    assert describe_scarf(pushed, _entries(applied__load=(300, "N/mm")))["applied"] == {"load": -300, "direction": "compression"}
     assert describe_scarf(pushed, _entries(applied__direction="tension"))["applied"] == {"stress": 150, "direction": "tension"}
     assert "applied" not in describe_scarf(describe_scarf(table, _entries(applied__load=300)), _entries(applied__load=0))
     with pytest.raises(MissingValues) as missing:
@@ -107,3 +107,90 @@ def test_every_path_has_a_kind_and_nothing_else_is_one():
     assert scarf_path("scarf") is None and scarf_path("scarf.width") is None and scarf_path(3) is None
     with pytest.raises(ValueError, match="not a value of a scarf"):
         describe_scarf(None, _entries(units="US", scarf__width=3))
+
+
+PLATES = _entries(units="mm-MPa", laminate__modulus=(70, "GPa"), laminate__thickness=(3, "mm"), laminate__thermal_expansion=(23, "1e-6/K"), laminate__tension_strength=(450, "MPa"),
+                  laminate__compression_strength=(450, "MPa"), patch__modulus=(200, "GPa"), patch__thermal_expansion=(5, "1e-6/K"), patch__tension_strength=(1300, "MPa"),
+                  patch__compression_strength=(2500, "MPa"), scarf__slope=15, temperature__change=(-120, "degC"), adhesive__shear_modulus=(800, "MPa"), adhesive__thickness=(0.15, "mm"),
+                  adhesive__shear_strength=(20, "MPa"), adhesive__plastic_strain=0.05)
+GLASS = {"E1": (42, "GPa"), "E2": (11, "GPa"), "G12": (4, "GPa"), "nu12": 0.28, "ply_thickness": (0.25, "mm"), "F1t": (1000, "MPa"), "F1c": (700, "MPa"), "F2t": (40, "MPa"),
+         "F2c": (140, "MPa"), "F6": (70, "MPa"), "alpha1": (6, "1e-6/K"), "alpha2": (26, "1e-6/K")}
+
+
+def _load(table):
+    return scarf_report(Scarf(table))["strength"]["load"]
+
+
+def test_a_push_stays_a_push_when_its_size_is_changed():
+    table = describe_scarf(None, [*PLATES, *_entries(applied__load=(100, "N/mm"), applied__direction="compression")])
+    more = describe_scarf(table, _entries(applied__load=(200, "N/mm")))
+    report = scarf_report(Scarf(more))
+    assert report["direction"] == "compression" and report["strength"]["holds"] is False and report["strength"]["load"] == pytest.approx(140.2, abs=0.1)
+    assert scarf_words(more, _entries(applied__load=(200, "N/mm"))) == ["the load: 200 N/mm in compression"]
+    said = describe_scarf(describe_scarf(None, PLATES), _entries(applied__direction="compression"))
+    assert describe_scarf(said, _entries(applied__stress=(50, "MPa")))["applied"]["stress"] == -50
+    off = describe_scarf(describe_scarf(table, _entries(applied__load=(-150, "N/mm"))), _entries(applied__load=0))
+    assert off["applied"] == {"direction": "compression"} and describe_scarf(off, _entries(applied__load=90))["applied"]["load"] == -90
+    rows = compare_scarf(table, "applied.load", [100, 200], "N/mm")["rows"]
+    assert [(row["direction"], row["strength"]["holds"]) for row in rows] == [("compression", True), ("compression", False)]
+    assert describe_scarf(table, _entries(applied__load=200, applied__direction="tension"))["applied"]["load"] == 200
+
+
+def test_what_the_old_material_expanded_by_goes_with_it():
+    plate = describe_scarf(None, _entries(units="mm-MPa", laminate__modulus=(60, "GPa"), laminate__thickness=(4, "mm"), laminate__thermal_expansion=(2, "1e-6/K"), patch__modulus=(20, "GPa"),
+                                          patch__thermal_expansion=(2, "1e-6/K"), scarf__slope=10, temperature__cure=(180, "degC"), temperature__service=(-55, "degC"),
+                                          adhesive__shear_modulus=(1200, "MPa"), adhesive__thickness=(0.1, "mm"), adhesive__shear_strength=(15, "MPa"), adhesive__plastic_strain=0.02))
+    plies = {f"laminate__{key}": value for key, value in GLASS.items()}
+    plied = describe_scarf(plate, _entries(laminate__layup="[45/90/-45/0/45/90/-45/0]s", **plies))
+    assert "thermal_expansion" not in plied["laminate"] and _load(plied) == pytest.approx(139.4, abs=0.1)
+    stated = describe_scarf(plied, _entries(laminate__thermal_expansion=(2, "1e-6/K")))["laminate"]
+    assert not {"alpha1", "alpha2"} & set(stated)  # a stated expansion of the whole stands in place of the ply's two, and the other way
+    assert "thermal_expansion" not in describe_scarf({**plied, "laminate": stated}, _entries(laminate__alpha1=6e-6, laminate__alpha2=26e-6))["laminate"]
+    for new in (_entries(laminate__layup="[0/90]4s"), _entries(laminate__modulus=(70, "GPa")), _entries(laminate__library="t300-5208")):
+        assert "thermal_expansion" not in describe_scarf({**plied, "laminate": stated}, new)["laminate"]
+    assert "thermal_expansion" in describe_scarf({**plied, "laminate": stated}, _entries(laminate__layup=stated["layup"], laminate__E1=(43, "GPa")))["laminate"]
+
+
+def test_a_value_said_of_both_stays_the_patchs_when_the_laminates_changes():
+    table = describe_scarf(None, STATED)
+    for new in (_entries(laminate__F2t=(100, "MPa")), _entries(laminate__E1=(60, "GPa")), _entries(laminate__layup="[0/45/-45/90]2s", both__layup="[45/0/-45/90]2s")):
+        later = describe_scarf(table, new)
+        at_once = describe_scarf(None, [entry for entry in STATED if entry["path"] not in {one["path"] for one in new}] + new)
+        spelled = describe_scarf(None, STATED)
+        spelled["patch"] = dict(spelled["laminate"])
+        spelled["laminate"] = later["laminate"]
+        assert later["patch"]["as_laminate"] and _load(later) == pytest.approx(_load(spelled), rel=1e-9) == pytest.approx(_load(at_once), rel=1e-9)
+        assert _load(describe_scarf(later, _entries(units="US"))) * 175.126835 / 1e3 == pytest.approx(_load(later), rel=1e-6)
+    softer = describe_scarf(table, _entries(laminate__E1=(60, "GPa")))
+    assert softer["patch"] == {"E1": 160e3, "as_laminate": True} and "E1" not in softer["both"]
+    assert any("but for what was said of it: its modulus along the fibres" in line for line in scarf_report(Scarf(softer))["assumptions"])
+    assert "patch" not in describe_scarf(softer, _entries(both__E1=(150, "GPa")))  # said of both again
+    ply = describe_scarf(softer, _entries(patch__E2=(8, "GPa")))["patch"]  # now of its own, from what was said of both
+    assert "as_laminate" not in ply and (ply["E1"], ply["E2"], ply["F1t"]) == (160e3, 8e3, 2500) and "layup" not in ply
+
+
+def test_a_patch_that_keeps_some_values_takes_as_many_plies_as_the_cut():
+    table = describe_scarf(None, [*STATED, *_entries(scarf__plies_removed=8, damage__length=(25, "mm"))])
+    later = describe_scarf(table, _entries(laminate__F2t=(100, "MPa")))
+    scarf = Scarf(later)
+    assert scarf.patch.angles == scarf.laminate.angles[-8:] and scarf.patch.lamina.strengths.F2t == 64e6 and scarf.laminate.lamina.strengths.F2t == 100e6
+    kept = Scarf(describe_scarf(later, [*_entries(both__layup="[45/0/-45/90]2s"), *_entries(laminate__layup="[0]16")]))
+    assert kept.patch.angles == (90, -45, 0, 45, 90, -45, 0, 45) and set(kept.laminate.angles) == {0}
+    with pytest.raises(ValueError, match="state the layup of the patch"):
+        Scarf(describe_scarf(later, [*_entries(both__layup="[45/0]s"), *_entries(laminate__layup="[0]16")]))
+
+
+def test_a_patch_that_keeps_an_expansion_keeps_it_only_with_its_layup():
+    warm = [*STATED, *_entries(both__alpha1=0, both__alpha2=(30, "1e-6/K"), temperature__change=(-150, "degC"))]
+    table = describe_scarf(None, warm)
+    assert Scarf(describe_scarf(table, _entries(laminate__F2t=(100, "MPa")))).mismatch == 0  # a strength alone is no other expansion
+    assert Scarf(describe_scarf(table, _entries(laminate__E1=(60, "GPa")))).mismatch != 0
+    whole = describe_scarf(None, [*STATED, *_entries(both__thermal_expansion=(2, "1e-6/K"), temperature__change=(-150, "degC"))])
+    assert describe_scarf(whole, _entries(laminate__thermal_expansion=(5, "1e-6/K")))["patch"]["thermal_expansion"] == pytest.approx(2e-6)
+    assert whole["laminate"]["thermal_expansion"] == pytest.approx(2e-6)  # said beside the layup, in one description
+    own = describe_scarf(None, [*STATED, *_entries(both__thermal_expansion=(2, "1e-6/K"), patch__layup="[0/45/-45/90]2s", laminate__alpha1=0, laminate__alpha2=3e-5)])
+    assert own["patch"]["thermal_expansion"] == pytest.approx(2e-6) and "thermal_expansion" not in own["laminate"]
+    other = describe_scarf(whole, _entries(laminate__layup="[0]16"))  # both follow the new layup, and the old one's expansion is nobody's
+    assert "patch" not in other and "thermal_expansion" not in other["laminate"]
+    lone = describe_scarf(None, [*STATED, *_entries(laminate__thermal_expansion=(2, "1e-6/K"), temperature__change=(-150, "degC"))])
+    assert scarf_left(describe_scarf(lone, _entries(laminate__E1=(60, "GPa")))) == ["the patch's thermal expansion, along the load or its ply's two"]
