@@ -588,7 +588,10 @@ export type PliesReport = {
     /** With a gauge (ADR-0196): the strain it reads at the largest load held, and that load over the laminate's thickness. */
     gauge_strain?: number; nominal_stress?: number;
     /** With a gauge, read with the plies' own laws (ADR-0141 amendment 3): the chord modulus between two strains, as a test reads it. */
-    chord?: { from: number; to: number; modulus: number; modulus_unit: string } };
+    chord?: { from: number; to: number; modulus: number; modulus_unit: string };
+    /** A round repair's whole panel comes apart across its width at no more than `load`, along a line at `line` degrees to the load
+     * through the hole (ADR-0141 amendment 13); it sets the load where `why` is "panel". Absent for a strip and for an older run. */
+    panel?: { load: number; line: number; width: number } };
   ended: string;
   at_held: { bond: { softening: number; parted: number; length: number }; elements: number;
     plies: { crack: PliesCrack; elements: number; through: number; worst: PliesPlace }[];
@@ -883,6 +886,13 @@ const EVENT_WORDS: Record<PliesEvent["what"], string> = {
   weft_tension: "is the first to break across its weft", weft_compression: "is the first to be crushed along its weft", shear: "is the first to crack in shear",
   shear_yield: "is the first to yield in shear", shear_softening: "is the first to soften in shear",
 };
+/** Why a load is not held where the whole panel, not the slice, sets it (ADR-0141 amendment 13, the fea report's `slip_words`). */
+export function panelSlipWords(report: PliesReport): string {
+  const panel = report.load.panel;
+  if (!panel || report.load.why !== "panel") return "";
+  return `the whole panel, ${shown(panel.width)} ${unitText(report.units.length)} wide with its hole, holds no more: its plies would part along a line at `
+    + `${Math.round(panel.line)}° to the load, through the hole from side to side. That limit is worked by hand from the plies' strengths, and the panel may hold less`;
+}
 const NOT_HELD_WORDS: Record<string, string> = { parted: "the slice comes apart under it" };
 /** A load whose hold ran out of turns with its damage still growing (ADR-0200): nothing is known of it, so the load held is a least. */
 const CUT_OFF_WORDS = "its damage was still growing when the hold's turns ran out, so whether the slice holds it this run does not say";
@@ -903,7 +913,7 @@ export function orderWords(report: PliesReport): string[] {
   const off = patchOffWords(report);
   if (off) lines.push(off);
   const notHeld = report.load.not_held;
-  const why = NOT_HELD_WORDS[report.load.why];
+  const why = NOT_HELD_WORDS[report.load.why] ?? panelSlipWords(report);
   if (notHeld !== null && report.load.why === "solves") lines.push(`At ${shown(notHeld)} ${force}, ${CUT_OFF_WORDS}.`);
   else if (notHeld !== null) lines.push(`It does not hold ${shown(notHeld)} ${force}${why ? `: ${why}` : ""}.`);
   return lines;
@@ -997,7 +1007,7 @@ export function pliesWords(report: PliesReport, finer: PliesReport | null = null
   softens: string; failed: string[]; gives: string; mesh: string; gauge: string; panel: string; unsettled: string } {
   const force = unitText(report.units.force), length = unitText(report.units.length);
   const load = report.load, at = report.at_held, onset = report.onset;
-  const open = load.not_held === null;
+  const open = load.not_held === null, slips = panelSlipWords(report);
   const cutOff = !open && load.why === "solves";  // the smallest load not held is only where a hold ran out of turns (ADR-0200)
   // where a break had begun, the load is what this mesh gives, never the answer (ADR-0141 amendment 6)
   // or the bond's crack ran through elements too long for it (amendment 10)
@@ -1009,7 +1019,7 @@ export function pliesWords(report: PliesReport, finer: PliesReport | null = null
     ? "The run reached the time it is given before it found a load the slice cannot hold: it holds this load, and how much more this run does not say. A shorter panel makes a model it finishes."
     : cutOff ? `It holds ${shown(load.held)} ${force}${overStrip(load.held, report.model.strip_width, report.units)}. At ${shown(load.not_held as number)} ${force}, ${CUT_OFF_WORDS}.`
     : `It holds ${shown(load.held)} ${force}${overStrip(load.held, report.model.strip_width, report.units)} and does not hold ${shown(load.not_held as number)} ${force}`
-      + `${overStrip(load.not_held as number, report.model.strip_width, report.units)}.${cut}`;
+      + `${overStrip(load.not_held as number, report.model.strip_width, report.units)}${slips ? `: ${slips}` : ""}.${cut}`;
   const g = report.model.gauge;
   const gauge = g && load.gauge_strain !== undefined && load.nominal_stress !== undefined
     ? `At the largest load held its ${shown(g.length)} ${length} gauge on the ${g.face} face reads ${shown(100 * load.gauge_strain, 4)} % strain, and the load over the `
@@ -1040,9 +1050,10 @@ export function pliesWords(report: PliesReport, finer: PliesReport | null = null
     failed.push(`${row.elements.toLocaleString("en-US")} of the ${at.elements.toLocaleString("en-US")} elements of ply are ${CRACK_WORDS[row.crack]}`
       + `${through}; the worst is in ${inSentence(plyName(row.worst))}, ${shown(row.worst.r)} ${length} from the middle.`);
   }
-  if (!failed.length) failed.push("Nothing had failed yet at that load: the slice came apart within one step of it.");
+  if (!failed.length) failed.push(slips ? "Nothing had failed in the slice at that load: the whole panel sets it."
+    : "Nothing had failed yet at that load: the slice came apart within one step of it.");
   const cracked = at.plies.filter((row) => !BENDING.includes(row.crack)).length;  // a ply that only yields or softens in shear has not given
-  const gives = (cracked || parted) && none(at.bond.parted) ? "What gives is the plies: no part of the bond has parted at that load."
+  const gives = slips ? "What gives is the whole panel across its width, not the slice." : (cracked || parted) && none(at.bond.parted) ? "What gives is the plies: no part of the bond has parted at that load."
     : !cracked && !parted && !none(at.bond.parted) ? "What gives is the bond: no ply has begun to fail at that load."
       : cracked || parted ? "The bond and the plies have both begun to fail at that load." : "";
   const panel = unrepairedWords(report);
@@ -1058,10 +1069,10 @@ export function pliesWords(report: PliesReport, finer: PliesReport | null = null
   }
   return {
     headline, bracket, softens, failed, gives, mesh, gauge, panel, unsettled: unsettledWords(report),
-    short: `${open || cutOff ? bracket : `It does not carry ${shown(load.not_held as number)} ${force}.${cut}`}${breakSet ? ` ${BREAK_SET_SHORT}` : ofMesh ? ` ${LONG_FOR_CRACK_SHORT}` : ""} ${CARRIES_IS_NOT_THE_STRENGTH}`,
+    short: `${open || cutOff ? bracket : `It does not carry ${shown(load.not_held as number)} ${force}${slips ? `: ${slips}` : ""}.${cut}`}${breakSet ? ` ${BREAK_SET_SHORT}` : ofMesh ? ` ${LONG_FOR_CRACK_SHORT}` : ""} ${CARRIES_IS_NOT_THE_STRENGTH}`,
     card: ofMesh ? meshCard(open, cutOff, load, force, breakSet) : open ? `it carries at least ${shown(load.held)} ${force} in this model; the run's time came before a load it cannot hold was found. Not the repair's strength.`
       : cutOff ? `it carries at least ${shown(load.held)} ${force} in this model; at ${shown(load.not_held as number)} ${force} the run could not tell. Not the repair's strength.`
-      : `it carries ${shown(load.held)} ${force} in this model and not ${shown(load.not_held as number)} ${force}. Not the repair's strength.`,
+      : `it carries ${shown(load.held)} ${force} in this model and not ${shown(load.not_held as number)} ${force}${slips ? ", where the panel beside the hole gives" : ""}. Not the repair's strength.`,
   };
 }
 
@@ -1247,7 +1258,7 @@ export const LIMITS: readonly string[] = [
   "A followed bond is the same slice with the adhesive as a line that softens and parts while every ply stays elastic. The plies are not checked for damage, so the load at which the bond lets go is not the repair's strength, and it follows the bond's strengths and fracture energies as stated.",
   "A repair carried until it cannot hold the load is the same slice once more, with each ply able to break across its fibres and crack along them as well as the bond softening. The patch's plies part from each other only where the repair says they may, by the law it states, and the laminate's own plies never do; crushing across the fibres is not followed, cracks along the fibres go on multiplying where a real laminate's stop, and the load follows the strengths and fracture energies as stated: the load it carries in this model is not the repair's strength.",
   "Following the bond or carrying the repair to its end is worked for a pull alone. A pushed repair's stresses and first limit are worked, not its strength, and whether its panel buckles is not checked.",
-  "A laminate with more plies at an angle than at its opposite shears as it is pulled. The elastic answers hold it from that and say so; following the bond or carrying the repair to its end is not done for it, since it would read too strong.",
+  "A laminate with more plies at an angle than at its opposite shears as it is pulled. The hand calculation lets it; the solved slice holds it from that and says so; following the bond or carrying the repair to its end is not done for it, since it would read too strong.",
   "Largest bondline stresses in the slice are means over a square of adhesive as long as the bondline is thick: at a corner the stress itself grows with the mesh.",
   "Cure stresses, moisture, temperature, fatigue and the quality of the bond are not in either.",
 ];
