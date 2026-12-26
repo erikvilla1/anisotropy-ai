@@ -329,6 +329,8 @@ export type WingReport = {
     reversal_over_dive: number | null; divergence_never: boolean; reversal_never: boolean; needs: string[];
   } | null;
   not_run: { number: number; label: string; altitude: number; needs: string }[];
+  /** What the answer leaves out, a sentence each: the shear of the wing's cores (ADR-0117 amendment 3). */
+  not_checked?: string[];
   rule_limits: { min_percent: number; max_in_a_row: number; drop_ratio: number; max_dropped: number };
   rules: WingRule[];
 };
@@ -429,6 +431,9 @@ export function strengthWords(material: WingMaterialShown | undefined): string {
   return "the strengths typed in";
 }
 
+/** What a wing's answer leaves out, in the engine's sentences, to follow its own words; empty for a wing with no core. */
+const notChecked = (report: { not_checked?: string[] }): string => (report.not_checked ?? []).map((line) => ` ${line}`).join("");
+
 /** The answer in one line and its facts, worded from the engine's report: what governs, where, and in which case, on which strengths. */
 export function answerWords(report: WingReport): { verdict: string; detail: string; facts: string[] } {
   const ran = report.cases.length;
@@ -442,7 +447,7 @@ export function answerWords(report: WingReport): { verdict: string; detail: stri
   const failing = report.cases.filter((c) => CHECK_NAMES.some((n) => (c.checks[n].margin_ultimate ?? 0) < 0)).length;
   const verdict = report.passes ? `Passes the ${ran} case${ran === 1 ? "" : "s"} run` : `Fails ${failing} of the ${ran} case${ran === 1 ? "" : "s"} run`;
   const basis = strengthWords(report.material);
-  const detail = `Lowest margin ${marginText(g.margin_ultimate)}${basis ? ` on ${basis}` : ""}: ${CHECK_WORDS[g.check].toLowerCase()}${check ? `, ${whereWords(check, report.units)}` : ""}, case ${g.case} (${g.label}).`;
+  const detail = `Lowest margin ${marginText(g.margin_ultimate)}${basis ? ` on ${basis}` : ""}: ${CHECK_WORDS[g.check].toLowerCase()}${check ? `, ${whereWords(check, report.units)}` : ""}, case ${g.case} (${g.label}).${notChecked(report)}`;
   const facts = [`${ran} case${ran === 1 ? "" : "s"} run`];
   if (waiting) facts.push(`${waiting} waiting for inputs`);
   return { verdict, detail, facts };
@@ -460,8 +465,9 @@ function stationWords(check: WingCheck, units: Record<string, string>): string {
 
 /** The wing's verdict on the project card: holds or fails, the lowest margin at ultimate load and the part and station it is at
  * ("Holds. Lowest margin +0.061, upper skin at the root."). A wing whose ultimate margins all hold but a proof margin does not is
- * said to fail on that proof margin. Cases still waiting for inputs are named, since they are not judged. */
-export function wingVerdict(report: WingReport): CardVerdict {
+ * said to fail on that proof margin. Cases still waiting for inputs are named, since they are not judged. Where the finite
+ * element check of the same wing (`model`) finds a margin under nothing and the hand calculation none, the check's is the verdict. */
+export function wingVerdict(report: WingReport, model: WingFeReport | null = null): CardVerdict {
   const ran = report.cases.length;
   if (!report.governing || !ran) return { lead: "No case could run yet.", text: "Every case still needs a value.", value: null, after: "", tone: "none" };
   const waiting = report.not_run.length;
@@ -478,9 +484,13 @@ export function wingVerdict(report: WingReport): CardVerdict {
       }
     }
   }
-  const lead = report.passes ? (waiting ? `Holds in the ${ran} case${ran === 1 ? "" : "s"} run.` : "Holds.") : "Fails.";
+  const short = report.passes && model ? feShort(model) : null;
+  if (short) return { lead: "Fails in the finite element check.", text: `${short.what[0].toUpperCase()}${short.what.slice(1)} `, value: marginText(short.margin), after: ".", tone: "past" };
+  // a wing with a core whose shear nothing checks is not said to hold, only what was checked (ADR-0117 amendment 3)
+  const open = report.passes && (report.not_checked ?? []).length > 0;
+  const lead = report.passes ? `Holds${open ? " where checked" : ""}${waiting ? ` in the ${ran} case${ran === 1 ? "" : "s"} run` : ""}.` : "Fails.";
   const where = check ? [check.member, stationWords(check, report.units)].filter(Boolean).join(" ") : "";
-  return { lead, text: `${kind} `, value: marginText(margin), after: where ? `, ${where}.` : ".", tone: report.passes ? "holds" : "past" };
+  return { lead, text: `${kind} `, value: marginText(margin), after: `${where ? `, ${where}` : ""}.${notChecked(report)}`, tone: open ? "none" : report.passes ? "holds" : "past" };
 }
 
 // ------------------------------------------------------------------------------- the finite element check (ADR-0119)
@@ -505,6 +515,10 @@ export type WingFeReport = {
   cases: { number: number; label: string; altitude: number; tip_deflection: HandAndModel; tip_twist: HandAndModel; skin: HandAndModel;
     spar: HandAndModel; rib: number | null; core: number | null; root: HandAndModel }[];
   not_run: number;
+  /** What neither the model nor the hand calculation checks, a sentence each (ADR-0117 amendment 3). */
+  not_checked?: string[];
+  /** The report holds the core's shear and its softness (ADR-0117 amendment 4); one made before has its panels' buckling left out by the API. */
+  core_shear_worked?: boolean;
   modes: { number: number; frequency: number; kind: string; part: string }[];
   beam: { shear_center: HandAndModel; torsion_stiffness: HandAndModel; first_bending_frequency: HandAndModel; mass_per_length: number; center_of_mass: number };
   divergence_speed: HandAndModel | null;
@@ -553,19 +567,40 @@ export function feWhereWords(where: FeWhere, units: Record<string, string>): str
 
 /** The check in a few lines, from its report: the lowest margin by the model and by the hand calculation away from the clamped root, where
  * the model's is, and what the model says at the root itself, where its clamp raises the stresses. Every number is the report's. */
-export function feWords(report: WingFeReport): { headline: string; where: string; root: string } {
+export function feWords(report: WingFeReport): { headline: string; where: string; root: string; left: string[] } {
   const fe = report.lowest, hand = report.lowest_hand, root = report.lowest_root;
   const length = unitText(report.units.length);
+  const cores = report.cases.map((c) => c.core).filter((margin): margin is number => margin !== null);
+  const core = cores.length && fe.check !== "core shear" ? ` The core's lowest margin in shear is ${marginText(Math.min(...cores))}.` : "";
+  // a panel that buckles below the lowest strength margin comes first (ADR-0117 amendment 4)
+  const panel = report.buckling.reduce<WingFeReport["buckling"][number] | null>((low, b) => (b.margin_ultimate !== null && b.margin_ultimate < (low?.margin_ultimate ?? fe.margin_ultimate ?? Infinity) ? b : low), null);
+  const buckles = panel ? ` A panel buckles before that: margin ${marginText(panel.margin_ultimate!)}, ${panel.part.toLowerCase()}, ${shown(panel.station, 3)} ${length} from the root, case ${panel.case} (${panel.label}).` : "";
   return {
     // the place comes first: the hand calculation's lowest here is not the page's, which is read at the root itself
     headline: `Away from the clamped root (from ${shown(report.root_zone, 3)} ${length} out): lowest margin ${marginText(fe.margin_ultimate)} by the finite `
       + `element model, ${marginText(hand.margin_ultimate)} by the hand calculation`
       + `${report.strength_basis ? `, on ${strengthWords({ strength_basis: report.strength_basis } as WingMaterialShown)}` : ""}.`,
     where: `The model's: ${FE_CHECK_WORDS[fe.check] ?? fe.check}, ${feWhereWords(fe, report.units)}, case ${fe.case} (${fe.label}). `
-      + `Both are read from ${shown(report.root_zone, 3)} ${length} out, one web height from the root.`,
+      + `Both are read from ${shown(report.root_zone, 3)} ${length} out, one web height from the root.${core}${buckles}`,
     root: `The model holds the root fully clamped, which raises the stresses within about one web height of it; a real root gives a little. `
       + `At the root itself the model's lowest is ${marginText(root.margin_ultimate)} (${FE_CHECK_WORDS[root.check] ?? root.check}, ${(root.part ?? "").toLowerCase()}, case ${root.case}).`,
+    left: report.not_checked ?? [], // what neither checks, in the engine's sentences
   };
+}
+
+/** Where the check finds less than nothing of a margin at ultimate load, its lowest: what it is of, in words, and the margin. `of` asks of
+ * the skins or the webs alone, whose core the core's margins are of only where `core` says they have one. Null where nothing in it is short. */
+export function feShort(report: WingFeReport, of: "skin" | "web" | null = null, core = true): { what: string; margin: number } | null {
+  const mine = (part: string | null | undefined) => of === null || (part ?? "").toLowerCase().includes(of === "skin" ? "skin" : "spar");
+  const found: { what: string; margin: number | null }[] = [
+    ...(of !== "web" ? report.cases.map((c) => ({ what: "skin strength", margin: c.skin.fe })) : []),
+    ...(of !== "skin" ? report.cases.map((c) => ({ what: "spar web strength", margin: c.spar.fe })) : []),
+    ...(of === null ? report.cases.map((c) => ({ what: "rib strength", margin: c.rib })) : []),
+    ...(core ? report.cases.map((c) => ({ what: "core shear", margin: c.core })) : []),
+    ...report.buckling.filter((b) => mine(b.part)).map((b) => ({ what: `${b.part.toLowerCase()} buckling`, margin: b.margin_ultimate })),
+  ];
+  const short = found.filter((x): x is { what: string; margin: number } => x.margin !== null && x.margin < 0);
+  return short.length ? short.reduce((a, b) => (b.margin < a.margin ? b : a)) : null;
 }
 
 /** The hand calculation's and the model's values side by side, as a cell prints them: a narrow cell breaks after the dot. */

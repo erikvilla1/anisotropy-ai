@@ -1,0 +1,179 @@
+{
+ "schema": "anisotropy.worked-repair.v1",
+ "id": "lap-joint-in-in-plane-shear",
+ "name": "Bonded lap joint loaded in in-plane shear: the elastic limit and the failure load",
+ "kind": "calculation",
+ "means": "Two glass cloth laminates are bonded with a paste adhesive and loaded in shear along the joint, as a skin splice in a wing or a fuselage is, and not pulled across it. The example finds the load at which the adhesive reaches its strength if it stayed elastic, and the load at which it reaches its failure strain when its curved stress and strain are followed.",
+ "method": [
+  "Describe the adhesive by a curve fitted to its shear test, up to its failure strain.",
+  "For the elastic limit, use the closed form in the hyperbolic tangent, with the adherends' in-plane shear moduli in place of the tension moduli of a pulled joint.",
+  "For the failure load, solve the strain along the overlap step by step: set the failure strain at one end, guess the load, march across, and change the load until the condition at the other end is met.",
+  "Compare both, and compare the second with a finite element model of the joint."
+ ],
+ "came_out": "The failure load came out several times the elastic limit, and the theory and the finite element model agreed closely.",
+ "lesson": "An elastic limit says very little of what a tough paste adhesive carries. The report is not at one with itself on which value is the theory's, so a check of it needs a range.",
+ "words": [
+  "shear flow",
+  "skin splice",
+  "in-plane shear load",
+  "nonlinear adhesive",
+  "paste adhesive",
+  "failure strain",
+  "elastic limit too low",
+  "shear along the joint"
+ ],
+ "source": {
+  "key": "faa-ar-03-21",
+  "report": "DOT/FAA/AR-03/21",
+  "title": "Characterization of In-Plane, Shear-Loaded Adhesive Lap Joints: Experiments and Analysis",
+  "authors": "J. Tomblin, W. Seneviratne (Wichita State University), H. Kim, J. Lee (Purdue University), for the FAA",
+  "year": 2003,
+  "where": "Section 2.3 'Example Calculation', Table 2-2; method in sections 2.1 and 2.2 (equations 2-1 to 2-20), Table 2-1; comparison in section 2.4, Table 2-3",
+  "pages": [
+   "2-1",
+   "2-4",
+   "2-8",
+   "2-9",
+   "2-10",
+   "2-12"
+  ],
+  "url": "https://rosap.ntl.bts.gov/view/dot/94434",
+  "rights": "Public report of the FAA, no copyright notice"
+ },
+ "values": [
+  {
+   "what": "Adherend lay-up, glass/epoxy cloth",
+   "value": "[0_4/45/-45/0_4]",
+   "unit": "",
+   "page": "2-9",
+   "is": "given"
+  },
+  {
+   "what": "Overlap length, 2c",
+   "value": "1.0",
+   "unit": "in",
+   "page": "2-9",
+   "is": "given"
+  },
+  {
+   "what": "Adhesive",
+   "value": "PTM&W ES6292",
+   "unit": "paste",
+   "page": "2-9",
+   "is": "given"
+  },
+  {
+   "what": "Outer adherend thickness, t_o",
+   "value": "0.098",
+   "unit": "in",
+   "page": "2-10",
+   "is": "given"
+  },
+  {
+   "what": "Inner adherend thickness, t_i",
+   "value": "0.098",
+   "unit": "in",
+   "page": "2-10",
+   "is": "given"
+  },
+  {
+   "what": "Bond line thickness, t_a",
+   "value": "0.013",
+   "unit": "in",
+   "page": "2-10",
+   "is": "given"
+  },
+  {
+   "what": "Adherend in-plane shear modulus, G_o = G_i",
+   "value": "0.843",
+   "unit": "Msi",
+   "page": "2-10",
+   "is": "given"
+  },
+  {
+   "what": "Adhesive shear modulus in Table 2-2, G_a",
+   "value": "0.112",
+   "unit": "Msi",
+   "page": "2-10",
+   "is": "given"
+  },
+  {
+   "what": "Adhesive strength, tau_ult",
+   "value": "3875",
+   "unit": "psi",
+   "page": "2-10",
+   "is": "given"
+  },
+  {
+   "what": "Adhesive curve constant k (Table 2-1, t_a = 0.013 in)",
+   "value": "36.4",
+   "unit": "",
+   "page": "2-4",
+   "is": "given"
+  },
+  {
+   "what": "Adhesive curve constant B1 (Table 2-1)",
+   "value": "3679",
+   "unit": "psi",
+   "page": "2-4",
+   "is": "given"
+  },
+  {
+   "what": "Adhesive failure shear strain (Table 2-1)",
+   "value": "0.350",
+   "unit": "",
+   "page": "2-4",
+   "is": "given"
+  },
+  {
+   "what": "Adhesive shear modulus printed in Table 2-1 for this adhesive",
+   "value": "0.134",
+   "unit": "Msi",
+   "page": "2-4",
+   "is": "given"
+  },
+  {
+   "what": "Elastic limit load, N_xye",
+   "value": "490",
+   "unit": "lbf/in",
+   "page": "2-10",
+   "is": "result"
+  },
+  {
+   "what": "Failure load, N_xyf, as given in section 2.3",
+   "value": "2281",
+   "unit": "lbf/in",
+   "page": "2-10",
+   "is": "result"
+  },
+  {
+   "what": "Failure load by finite elements, as given in section 2.4 and Table 2-3",
+   "value": "2281",
+   "unit": "lbf/in",
+   "page": "2-12",
+   "is": "result"
+  },
+  {
+   "what": "Failure load by the theory, as given in section 2.4 and Table 2-3",
+   "value": "2400",
+   "unit": "lbf/in",
+   "page": "2-12",
+   "is": "result"
+  },
+  {
+   "what": "Theory above finite elements by",
+   "value": "5.2",
+   "unit": "per cent",
+   "page": "2-12",
+   "is": "result"
+  }
+ ],
+ "slips": [
+  "The printed elastic limit load follows with the adhesive's shear modulus of Table 2-1, not that of Table 2-2.",
+  "Section 2.3 calls 2281 lbf/in the theory's failure load; section 2.4 and Table 2-3 call it the finite element model's and give 2400 for the theory."
+ ],
+ "checked": {
+  "record": "WE-06",
+  "on": "2026-12-25"
+ }
+}

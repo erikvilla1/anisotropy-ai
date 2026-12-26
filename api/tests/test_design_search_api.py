@@ -84,5 +84,5 @@ def test_each_case_of_the_optimization_exam_is_answered_as_its_fixture_holds():
         for key in ("state", "before", "best", "worked", "rounds", "capped", "situations", "skills", "reason", "ranked_by"):
             assert differs(sent[key], kept[key]) is None, f"{name}: {key}{differs(sent[key], kept[key])}"
     situations = {s for name in CASES for s in json.loads((OUT / f"{name}-search.json").read_text(encoding="utf-8"))["situations"]}
-    # the bound on tries is held by the engine's tests, with a smaller bound; the previews' ranking by the coupon's and the plate's cases
-    assert situations == set(SITUATIONS) - {"search-capped", "preview-ranked"}
+    # the previews' ranking is held by the coupon's and the plate's cases; the bound on tries by the example's, and by the engine's tests
+    assert situations == set(SITUATIONS) - {"preview-ranked"}

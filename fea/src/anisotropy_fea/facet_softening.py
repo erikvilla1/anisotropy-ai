@@ -39,6 +39,11 @@ axes, with the stress it would carry undamaged (the effective stress):
   softening mode does not carry its strength again, which the energy alone would have it do where nothing unloads into it.
 - Where the element is too long for its energy (deltaf <= delta0: the line would snap back) the mode fails at once, as a ply
   discount, and the answer names the largest element that would soften.
+- Where a mode is reached with no opening of its own (amendment 7) it fails at once too. A ply held from narrowing by the plies
+  across it reaches matrix tension by its transverse stress while its strain across the fibres is a squeeze and it is not
+  sheared: <e2> and gamma12 are both nothing, so delta0 is nothing but the solve's rounding, and a softening line drawn from it
+  places every later tooth by that rounding. `OPENS` is the share of the element's length times the ply's strain under which an
+  onset's delta is taken as none.
 - The ply keeps E1 (1 - df), E2 (1 - dm), G12 (1 - ds) and nu12 (1 - df), df and dm the larger of each pair's modes and
   1 - ds = (1 - dft)(1 - dfc)(1 - dmt)(1 - dmc): Abaqus's damaged stiffness, written as a lamina. The stress it would carry
   undamaged, which the modes are read with, is the damaged stiffness's stress over what each modulus keeps, as Abaqus's
@@ -52,9 +57,11 @@ loads than at the start (what it carries after, on the plies'
 residual stiffness, is not a load it takes). Where only moving supports load the part (amendment 2), the force is the one the moves
 work against, the ultimate is the move at the largest force, and the curve is followed until the part is that soft and every crack
 started has opened ("traced"); or it is that soft, the cracks of the last step have opened and the next tooth needs the supports
-moved further than they have been (the cracks left part open in what unloaded are not opened by pulling the broken part on); or,
-with fibres breaking, the curve has turned back under the move of its largest force and the force is under `FELL` of the largest
-(the cracks run with the supports held, and the rest of the fall is not followed). Matrix cracks never end it alone.
+moved further than they have been (the cracks left part open in what unloaded are not opened by pulling the broken part on).
+Where plies still whole then hold most of its work it is not broken but bent, as an unsymmetric laminate bends once its
+other plies crack, short of the end ("bent", amendment 8). Or, with fibres breaking, the curve has turned back under the move of its largest force and the
+force is under `FELL` of the largest (the cracks run with the supports held, and the rest of the fall is not
+followed). Matrix cracks never end it alone.
 
 SI units throughout (fracture energies in J/m^2).
 """
@@ -68,6 +75,7 @@ import numpy as np
 
 from anisotropy_engine.lamina import Lamina
 from anisotropy_engine.laminate import Ply, abd_matrices, ply_interfaces
+from anisotropy_engine.rotation import transformed_reduced_stiffness
 
 from .facet_damage import DISCOUNT, _reach, hashin_ratios
 from .facet_shell import FacetShell, FacetSolution, Glued, Laminate, Tie
@@ -83,6 +91,7 @@ PATIENCE = 300  # under moves, with fibres breaking, the solves the curve is fol
 # or as many as it took to reach it where that is more: the break has spread over many rows of elements and its force hangs there
 FELL = 0.5  # under moves, with fibres breaking and cracks running at a held move, it has given way once its force is below this share
 MOST_SOLVES = 4000
+OPENS = 1e-9  # a mode opens a crack of its own when its delta at onset is over this share of its element's length times its ply's strain
 
 
 @dataclass(frozen=True)
@@ -103,7 +112,7 @@ class Energies:
 class Softening:
     first_factor: float | None
     ultimate_factor: float | None
-    stopped: str  # "gave way", "free to move", "traced", "solves"
+    stopped: str  # "gave way", "free to move", "traced", "bent", "solves"
     curve: list[tuple[float, float, float]] = field(default_factory=list)  # (factor, largest displacement m, work of the loads /factor)
     pull: list[float] = field(default_factory=list)  # under moves, each curve point's force on the moved supports times their stated moves, J
     step: np.ndarray | None = None  # (ne, plies, 4) the curve point each mode was first reached at, -1 where it was not
@@ -150,6 +159,28 @@ def ply_strains(solution: FacetSolution, plies: Sequence[list[Ply]], base: np.nd
             out[members, k, 1] = s_ * s_ * e[:, 0] + c * c * e[:, 1] - c * s_ * e[:, 2]
             out[members, k, 2] = -2 * c * s_ * e[:, 0] + 2 * c * s_ * e[:, 1] + (c * c - s_ * s_) * e[:, 2]
     return out
+
+
+def unbroken_share(solution: FacetSolution, plies: Sequence[list[Ply]], base: np.ndarray, tooth: np.ndarray, work: float) -> float:
+    """The share of the part's `work` (twice its strain energy, J) that what is still whole holds: all the work of a ply no crack has
+    begun in, `tooth` (ne, plies, 4) all none, and the fibres' own along themselves in a ply only its matrix has cracked. In a part in
+    two every path crosses cracked plies' residual stiffness, which then holds nearly all of it: this is near one over how many
+    times softer the part is."""
+    area, held = characteristic_lengths(solution.shell) ** 2, 0.0
+    uncracked, fibres = ~(tooth > 0).any(axis=2), ~(tooth[:, :, :2] > 0).any(axis=2)
+    for s, stack in enumerate(plies):
+        members = np.flatnonzero(base == s)
+        z = np.asarray(ply_interfaces(list(stack)))
+        for k, ply in enumerate(stack):
+            c, s_ = np.cos(np.radians(ply.angle_deg)), np.sin(np.radians(ply.angle_deg))
+            along = np.array([c * c, s_ * s_, c * s_])
+            t, curved = z[k + 1] - z[k], solution.curvature[members]
+            middle = solution.strain[members] + 0.5 * (z[k] + z[k + 1]) * curved
+            for which, stiffness in ((uncracked, transformed_reduced_stiffness(ply.material, ply.angle_deg)),
+                                     (fibres & ~uncracked, ply.material.E1 * np.outer(along, along))):
+                per_area = t * np.einsum("ei,ij,ej->e", middle, stiffness, middle) + t**3 / 12 * np.einsum("ei,ij,ej->e", curved, stiffness, curved)
+                held += float((area[members] * which[members, k] * per_area).sum())
+    return held / max(work, 1e-300)
 
 
 def softened(lamina: Lamina, d: np.ndarray) -> Lamina:
@@ -271,6 +302,7 @@ def soften_to_failure(shell: FacetShell, plies: Sequence[list[Ply]], energies: S
     reach = np.ones((ne, count, 4))  # the equivalent displacement, over the onset's, at which each mode takes its next tooth
     released = np.zeros((ne, count, 4))  # the energy each mode has released, over sigma0 delta0 / 2 per unit of crack area
     too_long = np.zeros((ne, count, 4), dtype=bool)
+    shut = np.zeros((ne, count, 4), dtype=bool)  # modes reached with no opening of their own, failed at once (`OPENS`)
     longest = np.full((ne, count, 4), np.inf)
     energy = np.zeros((ne, count, 4))
     mixed = np.ones((ne, count), dtype=bool)  # matrix tension's energy is the share of mode I and mode II its normal and shear work take
@@ -309,6 +341,11 @@ def soften_to_failure(shell: FacetShell, plies: Sequence[list[Ply]], energies: S
             return 0.5 * factor ** 2 * (1.0 / before - 1.0 / after)
         return 0.5 * factor ** 2 * before * (1.0 - before / after)
 
+    def bends() -> bool:
+        """Whether a part this soft is only bent, not in two: an unsymmetric laminate's cracks leave its load to plies still whole and
+        off its middle, which it bends far softer."""
+        return unbroken_share(unit, plies, base, tooth, 1.0 / compliance(unit)) > 0.5
+
     damage = np.zeros((ne, count, 4))
     try:
         unit = solve(damage)
@@ -332,7 +369,7 @@ def soften_to_failure(shell: FacetShell, plies: Sequence[list[Ply]], energies: S
         broken = compliance(unit) > COLLAPSE * start
         if loads_moves:
             if broken and not ((tooth > 0) & (tooth < last)).any():
-                out.stopped = "traced"
+                out.stopped = "bent" if bends() else "traced"
                 break
         elif broken:
             out.stopped = "gave way"
@@ -371,7 +408,7 @@ def soften_to_failure(shell: FacetShell, plies: Sequence[list[Ply]], energies: S
         if loads_moves and broken and factor > furthest and not ran:
             # broken, its running cracks opened, and the next tooth only where the supports move further than they have: the cracks
             # left started in what unloaded are not opened by pulling its remains apart on the plies' residual stiffness
-            out.stopped = "gave way"
+            out.stopped = "bent" if bends() else "gave way"
             break
         # the state just before this step's teeth, at the load that reaches them
         state = scaled(unit, factor)
@@ -423,6 +460,8 @@ def soften_to_failure(shell: FacetShell, plies: Sequence[list[Ply]], energies: S
             delta0[new] = d0
             ratio[new] = wanted
             too_long[new] = wanted <= 1.0  # the line would snap back: the element is too long for the mode's energy
+            members, layers, _ = np.nonzero(new)
+            shut[new] = delta_at[new] <= OPENS * length[members] * np.linalg.norm(strains[members, layers], axis=1)
             longest[new] = length[np.nonzero(new)[0]] * wanted  # the element length at which the line would snap back
             # under loads a mode first reached on a dip, as cracks run on at the load the part holds, is reached at that load
             onset[new] = trigger[new] if loads_moves else np.maximum(trigger[new], largest)
@@ -431,7 +470,7 @@ def soften_to_failure(shell: FacetShell, plies: Sequence[list[Ply]], energies: S
         at = np.zeros_like(trigger)
         at[now] = delta_at[now] * factor / np.maximum(delta0[now], 1e-300)  # where each tooth taken is, over its onset
         was = d_of(tooth)
-        tooth[now] = np.where(too_long[now], last[now], tooth[now] + 1)
+        tooth[now] = np.where(too_long[now] | shut[now], last[now], tooth[now] + 1)
         ran = bool((now & (tooth < last)).any())
         damage = d_of(tooth) * (tooth > 0)
         try:

@@ -17,7 +17,7 @@ from anisotropy_engine.repair.description import RepairError
 from anisotropy_engine.repair.repair_file import repair_from_dict
 from anisotropy_engine.repair.solid import ply_compliance
 from anisotropy_fea import repair_plies
-from anisotropy_fea.bond_solver import BondModel
+from anisotropy_fea.bond_solver import BondModel, softening_length
 from anisotropy_fea.ply_damage import Damage, Held, Holder, PlyDamage, largest_load
 from anisotropy_fea.repair_bond import build_bond_model, run_bond
 from anisotropy_fea.repair_plies import (
@@ -123,6 +123,16 @@ def test_a_repair_without_the_bonds_fracture_energies_is_refused_too(tmp_path) -
     path = tmp_path / "repair.json"
     path.write_text(json.dumps(case), encoding="utf-8")
     assert main([str(path)]) == 2
+
+
+def test_a_pushed_repair_is_refused_and_never_answered_with_its_pull_load(tmp_path, capsys) -> None:
+    """The run raises a pull whatever the sign stated, so a repair stated under a push was given its pull's load (ADR-0141 amendment 11):
+    a coupon crushed at 945 N/mm was said to carry 1,164."""
+    path = tmp_path / "repair.json"
+    path.write_text(json.dumps({**small(), "applied": {"load": -10.0}}), encoding="utf-8")
+    assert main([str(path)]) == 2
+    assert capsys.readouterr().out.strip() == ("refused: To follow the repair to its end the run needs a pull, since this run follows a pull alone "
+                                               "and the load stated is a push, under which plies can crush and the panel can buckle first")
 
 
 def test_a_panel_too_short_round_its_repair_is_refused_before_any_load_is_raised() -> None:
@@ -585,7 +595,7 @@ def test_a_load_whose_hold_ran_out_of_turns_is_no_finding_so_the_load_held_is_a_
 
 # ---------------------------------------------------------------- a ply whose shear yields and softens (ADR-0203)
 
-ANGLED = small(parent={"layup": [0, 45, 45, 0]})
+ANGLED = small(parent={"layup": [0, 45, -45, 0]})
 NEVER = {"shear_yield": 1e5, "shear_hardening": 1e3, "shear_hardening_power": 0.5, "shear_damage_onset": 1e5, "shear_damage_rate": 0.3,
          "shear_damage_most": 0.6}
 SOFT = {"shear_yield": 30.0, "shear_hardening": 800.0, "shear_hardening_power": 0.5, "shear_damage_onset": 20.0, "shear_damage_rate": 0.3,
@@ -600,7 +610,7 @@ def angled():
 def test_a_shear_law_that_is_never_reached_gives_the_run_without_it(angled) -> None:
     """Stated far above any shear the slice reaches, the plies' shear stays linear: the same loads within a tenth of a percent
     and the same order as the run whose plies state no shear law. Only the state the run keeps is larger."""
-    never = run_plies(repair_from_dict(small(parent={"layup": [0, 45, 45, 0], **NEVER}))[0])
+    never = run_plies(repair_from_dict(small(parent={"layup": [0, 45, -45, 0], **NEVER}))[0])
     assert len(never.built.plies.begin()) == 8 and len(angled.built.plies.begin()) == 5
     assert never.load == pytest.approx(angled.load, rel=1e-3) and never.not_held == pytest.approx(angled.not_held, rel=1e-3)
     assert [(event["what"], pytest.approx(event["load"], rel=1e-3)) for event in failure_order(never)] == [
@@ -610,7 +620,7 @@ def test_a_shear_law_that_is_never_reached_gives_the_run_without_it(angled) -> N
 
 @pytest.fixture(scope="module")
 def yielding():
-    return run_plies(repair_from_dict(small(parent={"layup": [0, 45, 45, 0], **SOFT}))[0])
+    return run_plies(repair_from_dict(small(parent={"layup": [0, 45, -45, 0], **SOFT}))[0])
 
 
 def test_a_ply_whose_shear_softens_early_softens_first_and_the_slice_gives_more(yielding, angled) -> None:
@@ -620,7 +630,7 @@ def test_a_ply_whose_shear_softens_early_softens_first_and_the_slice_gives_more(
     the load's step moves it by here (ADR-0141 amendment 8: 645.9 and 651.1 N/mm with linear plies, 646.8 and 646.6 with these,
     at steps of 15 and 5 %)."""
     assert yielding.onset_event == "shear_softening" and yielding.onset_crack == "shear_softening"
-    assert yielding.onset_words.startswith("the shear softening of ") and yielding.onset_place["angle"] == 45.0
+    assert yielding.onset_words.startswith("the shear softening of ") and abs(yielding.onset_place["angle"]) == 45.0
     assert yielding.onset < angled.onset
     order = _check_order(yielding)
     whats = [event["what"] for event in order]
@@ -917,3 +927,59 @@ def test_a_run_joins_its_coarser_runs_as_the_last_of_a_study() -> None:
         with_earlier(mine, [{**run(0.5, 1247.0), "units": {"system": "US"}}, run(0.4, 1110.0)])
     with pytest.raises(RepairError, match="coarser"):
         with_earlier(mine, [run(0.5, 1247.0), run(0.32, 1110.0)])
+
+
+# ADR-0141 amendment 10: a one-sided patch on a thin sheet whose bond is thin and brittle, invented numbers and nothing of a test or a
+# product. Its bond softens over about a quarter of a millimetre, a tenth of the element its plies allow.
+BRITTLE = {
+    "title": "A thin brittle bond for the tests",
+    "units": "mm-MPa",
+    "kind": "external",
+    "parent": {"library": "im7-8552", "layup": [0, 0], "nu23": 0.45, "fibre_tension_energy": 4000.0, "fibre_compression_energy": 4000.0,
+               "matrix_tension_energy": 30.0, "matrix_shear_energy": 80.0},
+    "damage": {"diameter": 8.0},
+    "steps": {"count": 1, "plies": 2, "length": 5.0},
+    "patch": {"layup": [0, 0], "overlap": 30.0, "shape": "strip"},
+    "adhesive": {"shear_modulus": 1000.0, "thickness": 0.1, "shear_strength": 40.0, "poisson": 0.35, "peel_strength": 60.0,
+                 "peel_energy": 0.15, "shear_energy": 0.15},
+    "panel": {"length": 160.0, "width": 60.0},
+}
+
+
+def test_a_thin_brittle_bonds_crack_runs_through_long_elements(monkeypatch) -> None:
+    """ADR-0141 amendment 10: the bond softens over far less than an element that suits the plies, so at its own strength its crack
+    stops at that element's edge and the slice is said to hold two fifths more than the bond followed alone lets go at; with
+    its strength lowered in the long elements and its energy kept, the load is the bond's own within a tenth on the run's own mesh,
+    and moves by under 3 % on elements a third as long. One mesh is never given as settled."""
+    repair, _ = repair_from_dict(BRITTLE)
+    alone = run_bond(repair, element_size_m=5e-4).let_go.load
+    own, finer = run_plies(repair), run_plies(repair, element_size_m=1.2e-3)
+    assert finer.built.element_size_m < own.built.element_size_m / 25
+    assert 0.9 * alone < own.load < 1.02 * alone
+    assert own.load == pytest.approx(finer.load, rel=0.03)
+    found = unsettled(own)
+    assert 0 < found["crack_strength_share"] < 1 and not found["break_set"]
+    report = plies_report(own, "mm-MPa")
+    assert headline(report).startswith("This mesh gives ") and "not a settled value: a finer mesh says how far it moves" in headline(report)
+    monkeypatch.setattr(repair_plies, "RUNNING", 1e9)  # every pair at the bond's own strength, as before
+    before = run_plies(repair)
+    assert before.load > 1.3 * alone and unsettled(before)["crack_strength_share"] == 1.0
+
+
+def test_a_pairs_strength_is_lowered_only_in_an_element_long_for_its_crack() -> None:
+    """The lowered strength makes the bond's softening length the element's over `RUNNING`, with the bond's energy and stiffness as
+    they were; a bond tough enough for its elements keeps its law."""
+    built = build_plies_model(repair_from_dict(BRITTLE)[0])
+    law, own, lengths = built.model.law, built.built.law, repair_plies.pair_lengths(built.built)
+    lines = np.diff(built.built.mesh.r_lines_m)
+    assert lengths.min() >= lines.min() * (1 - 1e-9) and lengths.max() <= lines.max() * (1 + 1e-9)
+    assert np.array_equal(law.shear_energy, np.full(len(law), own.shear_energy)) and np.array_equal(law.peel_energy, np.full(len(law), own.peel_energy))
+    lamina, through = built.repair.parent_material.lamina, built.repair.parent_material.through
+    for modulus, stiffness, strength, energy, whole in ((lamina.E2, law.peel_stiffness, law.peel_strength, law.peel_energy, own.peel_strength),
+                                                        (through.G13, law.shear_stiffness, law.shear_strength, law.shear_energy, own.shear_strength)):
+        lowered = strength < whole * (1 - 1e-12)
+        assert lowered.any() and not lowered.all() and strength.max() == pytest.approx(whole, rel=1e-12)
+        softens = softening_length(modulus, stiffness, strength, energy)
+        assert softens[lowered] == pytest.approx(lengths[lowered] / repair_plies.RUNNING, rel=1e-9)
+        assert np.all(softens >= lengths / repair_plies.RUNNING * (1 - 1e-9))
+    assert build_plies_model(repair_from_dict(SMALL)[0]).strength_share.min() == 1.0

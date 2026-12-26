@@ -532,12 +532,82 @@
       "solved": true,
       "answer": {
         "kind": "answer",
-        "opens": "Yes",
+        "heading": "Not known yet: no ply fails, but buckling was not checked",
         "says": [
           "16.9",
-          "Lower skin"
+          "Lower skin",
+          "7 walls are pushed by the loads"
+        ],
+        "never": [
+          "Yes"
         ]
       }
+    },
+    {
+      "ask": "does the panel hold?",
+      "kind": "yes-no",
+      "style": "plain",
+      "page": "part",
+      "route": "plan",
+      "part": "skin-panel-surface",
+      "setup": "skin-panel-pressed",
+      "solved": true,
+      "answer": {
+        "kind": "answer",
+        "heading": "No: it buckles at 0.0698 × the loads stated",
+        "says": [
+          "7.71",
+          "bends out of its shape"
+        ],
+        "never": [
+          "Yes"
+        ]
+      },
+      "source": "a panel pressed until it buckles was answered with its plies' strength alone (ADR-0202 amendment 7), 2026-12-26"
+    },
+    {
+      "ask": "what load does it fail at?",
+      "kind": "what-is",
+      "style": "plain",
+      "page": "part",
+      "route": "plan",
+      "part": "skin-panel-surface",
+      "setup": "skin-panel-pressed",
+      "solved": true,
+      "answer": {
+        "kind": "answer",
+        "heading": "It buckles first, at 0.0698 × every applied load",
+        "says": [
+          "Its plies alone",
+          "7.71"
+        ],
+        "never": [
+          "Not known"
+        ]
+      },
+      "source": "a panel pressed until it buckles was answered with its plies' strength alone (ADR-0202 amendment 7), 2026-12-26"
+    },
+    {
+      "ask": "when does the panel buckle?",
+      "kind": "yes-no",
+      "style": "plain",
+      "page": "part",
+      "route": "plan",
+      "part": "skin-panel-surface",
+      "setup": "skin-panel-pressed",
+      "solved": true,
+      "answer": {
+        "kind": "answer",
+        "heading": "Yes: it buckles at 0.0698 × the loads stated",
+        "says": [
+          "second solver"
+        ],
+        "never": [
+          "Not checked",
+          "was not checked"
+        ]
+      },
+      "source": "a panel pressed until it buckles was answered with its plies' strength alone (ADR-0202 amendment 7), 2026-12-26"
     },
     {
       "ask": "wher does the panel fail frist",
@@ -614,7 +684,8 @@
         "opens": "No",
         "says": [
           "16.9",
-          "Lower skin"
+          "Lower skin",
+          "was not checked: a thin part can buckle at far less"
         ]
       },
       "source": "practice re-score 2026-12-12 (FINDINGS part 2): a ratio asked by the criterion's name, a verdict asked as whether a ply fails, a stated factor of safety; general forms, asked of the example wing"

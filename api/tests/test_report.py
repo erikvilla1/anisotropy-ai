@@ -108,13 +108,13 @@ def good(record: report.Record) -> dict:
                            "the clamped root."],
                 theory_ids=TEMPLATE_THEORY),
         section("results", ["The lowest margin by hand is +0.061, in the 0° ply of the upper skin at the root, in longitudinal "
-                            "compression, in case 6. Read 0.046 m out from the root, the finite element model finds +0.106 where the "
-                            "hand calculation finds +0.114. One side's walls weigh 2.225 kg."],
+                            "compression, in case 6. Read 0.046 m out from the root, the finite element model finds +0.094 where the "
+                            "hand calculation finds +0.116. One side's walls weigh 2.225 kg."],
                 rows=[*key, "tip_deflection"]),
         section("checks", ["The shear centre, the torsion stiffness and the first bending frequency of the finite element model are set "
                            "beside the hand calculation's; the shear centre is 0.1858 m by hand and 0.1861 m by the model."],
                 rows=["shear_center_hand", "shear_center_fe", "torsion_stiffness_hand", "torsion_stiffness_fe"]),
-        section("limits", ["The finite element model holds the root fully clamped, so at the root itself it reads 0.221 below zero; "
+        section("limits", ["The finite element model holds the root fully clamped, so at the root itself it reads 0.486 below zero; "
                            "a real root gives a little. Three design rules of the layups are not met."]),
     ]}
 
@@ -322,6 +322,18 @@ def test_a_row_shown_twice_and_theory_outside_the_method_are_taken_out_not_refus
     assert "fe_root" in checks["rows"] and limits["rows"] == ["rules_not_met"], "shown where its part is, else where first shown"
     raw["sections"][3]["rows"].append("weight")
     assert "shows rows the record does not hold: weight" in " ".join(report.check_report(raw, checked).reasons)
+
+
+def test_a_check_that_finds_the_wing_short_comes_before_the_hand_calculations_verdict(checked):
+    """ADR-0117 amendment 4: the check works what the hand calculation leaves out, a core's shear, so where it finds less than nothing of a
+    margin the report does not open with "Passes"."""
+    assert checked.fact("fe_core").value > 0 and checked.fact("fe_buckling").value > 0
+    found = fe_check()
+    found["cases"] = [{**case, "core": -0.2} for case in found["cases"]]
+    described = wing()
+    record = report.wing_record(described, hand(described), found, engine_version="test", check_run={"job": "j", "run": None})
+    assert record.verdict[0] == "Fails in the finite element check: core shear -0.200." and record.verdict[1].startswith("By hand, passes the ")
+    assert record.verdict[2] == checked.verdict[1]
 
 
 def test_a_report_is_shown_with_the_verdict_the_limits_the_equations_and_the_values_as_the_record_holds_them(checked):

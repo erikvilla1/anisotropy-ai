@@ -1,10 +1,10 @@
 {
  "written": {
-  "id": "ca54823d-1d52-4af5-a7a4-0e1296f1d08f",
-  "project": "0f754280-ec57-436e-8342-a5bb3ef60244",
+  "id": "af27ff95-8b4f-420b-a075-8a013702440f",
+  "project": "63cdc513-efc7-437b-92a8-fc6d393116f9",
   "kind": "wing",
   "title": "Example straight wing",
-  "written_at": "2026-12-08T18:39:59.041596+00:00",
+  "written_at": "2026-12-26T09:31:23.532144+00:00",
   "sections": [
    {
     "key": "problem",
@@ -71,7 +71,7 @@
      {
       "id": "skin_core",
       "label": "Skin core",
-      "value": "6 mm Divinycell H45",
+      "value": "6 mm",
       "unit": ""
      },
      {
@@ -235,7 +235,7 @@
      {
       "id": "lowest_skin_buckling",
       "label": "Lowest margin, skin buckling, by hand",
-      "value": "+0.366",
+      "value": "+0.136",
       "unit": ""
      },
      {
@@ -292,6 +292,9 @@
     "verdict": [],
     "stated": [
      "No finite element check of this wing is among the project's runs, so its results are the hand calculation's alone.",
+     "The core of the skins is not checked in shear by hand: the finite element check does that.",
+     "The core of the skins is taken as alike in shear along and across the span: for a honeycomb, give the lower of its two stiffnesses and strengths.",
+     "Whether the thin faces of the skins wrinkle on their core, dimple into its cells, crush it or come off it is not checked.",
      "Design rule not met by the skin and spar web layups, 2 times over their stretches and ply drops: No plies at 90°: each of 0°, +45°, −45° and 90° should have at least 10 %.",
      "Design rule not met by the rib layup: No plies at 0° or 90°: each of 0°, +45°, −45° and 90° should have at least 10 %.",
      "The box between the spars is worked as one closed thin-walled cell; the skin ahead of the front spar and behind the rear spar carries no load in the hand calculation."
@@ -306,7 +309,7 @@
   "withheld": false,
   "reason": null,
   "agent_version": "82ef2e90f46d",
-  "record_sha256": "ceddec0627d3b97cd0a51c433c1e46fae67a345b9a6c949c83ec6cceeef7d0ad",
+  "record_sha256": "d9c531ad20ae4c40055bef13f5339a4203b0e85d3b85fc2d5dc7b8e151d76fa0",
   "runs": [
    {
     "what": "hand calculation",
@@ -402,7 +405,7 @@
      "id": "skin_core",
      "part": "problem",
      "label": "Skin core",
-     "shown": "6 mm Divinycell H45",
+     "shown": "6 mm",
      "value": 6.0,
      "unit": "",
      "key": false
@@ -546,8 +549,8 @@
      "id": "lowest_skin_buckling",
      "part": "results",
      "label": "Lowest margin, skin buckling, by hand",
-     "shown": "+0.366",
-     "value": 0.3657648956846904,
+     "shown": "+0.136",
+     "value": 0.13560036126643582,
      "unit": "",
      "key": false
     },
@@ -556,7 +559,7 @@
      "part": "results",
      "label": "Lowest margin, web buckling, by hand",
      "shown": "+1.573",
-     "value": 1.5729228993549684,
+     "value": 1.5729228993549729,
      "unit": "",
      "key": false
     },
@@ -621,6 +624,9 @@
    ],
    "limits": [
     "No finite element check of this wing is among the project's runs, so its results are the hand calculation's alone.",
+    "The core of the skins is not checked in shear by hand: the finite element check does that.",
+    "The core of the skins is taken as alike in shear along and across the span: for a honeycomb, give the lower of its two stiffnesses and strengths.",
+    "Whether the thin faces of the skins wrinkle on their core, dimple into its cells, crush it or come off it is not checked.",
     "Design rule not met by the skin and spar web layups, 2 times over their stretches and ply drops: No plies at 90°: each of 0°, +45°, −45° and 90° should have at least 10 %.",
     "Design rule not met by the rib layup: No plies at 0° or 90°: each of 0°, +45°, −45° and 90° should have at least 10 %.",
     "The box between the spars is worked as one closed thin-walled cell; the skin ahead of the front spar and behind the rear spar carries no load in the hand calculation."
@@ -647,13 +653,13 @@
     }
    ]
   },
-  "run_id": "26905373-10dc-4da4-9238-9dd668c925c8"
+  "run_id": "3b8889bc-2dda-4d02-8155-40ffe83e4f06"
  },
  "listed": [
   {
-   "id": "ca54823d-1d52-4af5-a7a4-0e1296f1d08f",
+   "id": "af27ff95-8b4f-420b-a075-8a013702440f",
    "title": "Example straight wing",
-   "written_at": "2026-12-08T18:39:59.041596+00:00",
+   "written_at": "2026-12-26T09:31:23.532144+00:00",
    "writer": "template",
    "withheld": false
   }

@@ -96,6 +96,16 @@ def factor(K):
     return CholeskyFactor(K) if chosen() == CHOLMOD else LUFactor(K)
 
 
+def positive_definite(K) -> bool:
+    """Whether a symmetric K is positive definite: its pivots, kept on the diagonal, are all above zero. By Sylvester's law of inertia
+    there are as many below zero as K has negative eigenvalues, so one of either is found with the other."""
+    try:
+        found = factor(K)
+    except RuntimeError:  # CHOLMOD's refusal, or a pivot that vanished
+        return False
+    return not found.negative and bool(found.pivots.min() > 0)
+
+
 # A repair's softened slice may press or slide past what it can rest in, and its matrix is then not positive definite: these are
 # SuperLU's settings for it (`bond_solver.FACTOR`), which pivot off the diagonal where they must
 GENERAL_FACTOR = {"permc_spec": "MMD_AT_PLUS_A"}

@@ -62,6 +62,10 @@
     "name": null,
     "at_load": {
      "load": 600.0,
+     "average": {
+      "shear": 7.5,
+      "times": 3.9067775163451532
+     },
      "peak_shear": {
       "value": 29.30083137258865,
       "step": 1,
@@ -637,11 +641,16 @@
     "elastic_limit_total": null,
     "reserve": {
      "factor": 1.194505355665198,
+     "margin": 0.1945053556651981,
      "percent": 19.45053556651981,
      "above": 116.70321339911887
     },
     "at_limit": {
      "load": 716.7032133991189,
+     "average": {
+      "shear": 8.958790167488985,
+      "times": 3.9067775163451537
+     },
      "peak_shear": {
       "value": 35.0,
       "step": 1,
@@ -1222,17 +1231,23 @@
     "failure_total": null,
     "failure_over_limit": {
      "factor": 3.906777516345153,
+     "margin": 2.906777516345153,
      "percent": 290.6777516345153,
      "above": 2083.2967866008808
     },
     "failure_reserve": {
      "factor": 4.666666666666666,
+     "margin": 3.666666666666666,
      "percent": 366.66666666666663,
      "above": 2199.9999999999995
     },
     "past_failure": null,
     "at_failure": {
      "load": 2799.9999999999995,
+     "average": {
+      "shear": 34.99999999999999,
+      "times": 1.0000000000000002
+     },
      "peak_shear": {
       "value": 35.0,
       "step": 1,
@@ -1838,6 +1853,7 @@
      "total": null,
      "reserve": {
       "factor": 2.5,
+      "margin": 1.5,
       "percent": 150.0,
       "above": 900.0
      },
@@ -1846,10 +1862,15 @@
        "checked": true,
        "strength": 320.0,
        "whole": 1920.0,
+       "bond_holds": {
+        "limit": 0.3732829236453744,
+        "failure": 1.458333333333333
+       },
        "load": 1920.0,
        "total": null,
        "reserve": {
         "factor": 3.2,
+        "margin": 2.2,
         "percent": 220.00000000000003,
         "above": 1320.0
        },
@@ -1864,10 +1885,15 @@
        "checked": true,
        "strength": 250.0,
        "whole": 1500.0,
+       "bond_holds": {
+        "limit": 0.47780214226607925,
+        "failure": 1.8666666666666663
+       },
        "load": 1500.0,
        "total": null,
        "reserve": {
         "factor": 2.5,
+        "margin": 1.5,
         "percent": 150.0,
         "above": 900.0
        },

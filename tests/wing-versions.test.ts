@@ -22,7 +22,7 @@ test("a wing's change is said in the page's labels: a half stack as its laminate
     "Chord: 0.45 → 0.5",
     "Rib spacing: 0.5 → blank",
     "Skin layup: [0/45/-45/0]s → [0/45/-45/0/0]s",
-    "Core: Divinycell H45 → Divinycell H250",
+    "Core: blank → Divinycell H250",
     "Most plies of one angle in a row: blank → 3",
   ]);
   assert.equal(wingKey(withValue(EXAMPLE_WING, "source", "x")), wingKey(EXAMPLE_WING));

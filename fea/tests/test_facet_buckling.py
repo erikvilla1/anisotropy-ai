@@ -77,7 +77,50 @@ def test_loads_that_pull_alone_have_only_a_reversed_factor_and_no_load_has_none(
     found = buckling_modes(solution, held, count=2)
     assert len(found.factors) == 0
     assert found.reversed_lowest is not None and found.reversed_lowest > 0
+    assert found.searched_to >= 1000 and found.searched_to >= 1000 * found.reversed_lowest  # none, and known to there
     pressed, _ = pressed_plate(a, b, 8, 8, 1000.0)
     assert found.reversed_lowest == pytest.approx(buckling_modes(pressed, held, count=1).factors[0], rel=1e-6)
     G = assemble_geometric(solution.shell, np.zeros_like(solution.section_force))
     assert abs(G).max() == 0
+
+
+def pulled_and_pressed(a: float, b: float, n: int, m: int, Nx: float, Ny: float):
+    """The same plate pulled by Nx along x and pressed by Ny across it (N/m), held in its plane along x = 0 and along y = 0 alone, so
+    that both are the same all over it."""
+    shell, index = plate(a, b, n, m)
+    held = {(index(i, j), 2): 0.0 for i in range(n + 1) for j in range(m + 1) if i in (0, n) or j in (0, m)}
+    held |= {(index(i, j), 5): 0.0 for i in range(n + 1) for j in range(m + 1)}
+    held |= {(index(0, j), 0): 0.0 for j in range(m + 1)} | {(index(i, 0), 1): 0.0 for i in range(n + 1)}
+    forces = np.zeros((shell.node_count, 6))
+    forces[[index(n, j) for j in range(m + 1)], 0] = edge_forces(m + 1, Nx * b)
+    forces[[index(i, m) for i in range(n + 1)], 1] = -edge_forces(n + 1, Ny * a)
+    return solve_facet(shell, held, forces=forces), list(held)
+
+
+@pytest.mark.parametrize("a, pull, push, count", [(0.8, 2000.0, 60.0, 1), (1.6, 8000.0, 190.0, 1), (1.6, 8000.0, 190.0, 4)])
+def test_a_plate_mostly_pulled_buckles_where_it_is_pressed_though_every_mode_nearest_nothing_is_the_loads_reversed(a, pull, push, count):
+    """Pulled along x and pressed across by a thirtieth or a fortieth of that, the plate buckles at laminated plate theory's factor; more than eighty modes of the loads reversed have factors closer to nothing (ADR-0202 amendment 6)."""
+    b = 0.2
+    solution, held = pulled_and_pressed(a, b, 64, 16, pull, push)
+    assert solution.section_force[:, 0] == pytest.approx(pull, rel=1e-6) and solution.section_force[:, 1] == pytest.approx(-push, rel=1e-6)
+    D = laminate(CROSS, PLY).D
+    theory = sorted(math.pi**2 * (D[0, 0] * (m / a) ** 4 + 2 * (D[0, 1] + 2 * D[2, 2]) * (m * n / (a * b)) ** 2 + D[1, 1] * (n / b) ** 4)
+                    / (push * (n / b) ** 2 - pull * (m / a) ** 2)
+                    for m in range(1, 8) for n in range(1, 8) if push * (n / b) ** 2 > pull * (m / a) ** 2)
+    found = buckling_modes(solution, held, count=count)
+    assert found.factors[0] == pytest.approx(theory[0], rel=0.02) and found.searched_to is None
+    assert list(found.factors) == sorted(found.factors) and found.reversed_lowest is not None
+    assert found.shapes.shape == (len(found.factors), solution.shell.node_count, 6) and np.abs(found.shapes[0][:, :3]).max() == pytest.approx(1.0)
+
+
+def test_the_lowest_factor_is_known_from_the_stiffness_with_the_loads_on_it():
+    """Just under the lowest factor K + lambda K_G is positive definite and just above it is not, whatever modes the search held."""
+    from anisotropy_fea.facet_modes import _buckled
+    from anisotropy_fea.facet_shell import assemble_facet
+
+    solution, held = pulled_and_pressed(1.6, 0.2, 32, 8, 8000.0, 190.0)
+    lowest = float(buckling_modes(solution, held, count=1).factors[0])
+    free = np.setdiff1d(np.arange(6 * solution.shell.node_count), [6 * node + dof for node, dof in held])
+    K = assemble_facet(solution.shell)[free][:, free].tocsc()
+    G = assemble_geometric(solution.shell, solution.section_force)[free][:, free].tocsc()
+    assert not _buckled(K, G, 0.999 * lowest) and _buckled(K, G, 1.001 * lowest)

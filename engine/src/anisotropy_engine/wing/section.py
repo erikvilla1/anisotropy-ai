@@ -21,11 +21,11 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from ..buckling import navier_buckling, ritz_buckling
+from ..buckling import navier_buckling, orthotropic_mode_stiffness, ritz_buckling
 from ..engineering import engineering_constants
 from ..laminate import abd_matrices
 from ..rotation import stress_transformation, transformed_reduced_stiffness
-from ..sandwich import sandwich_abd
+from ..sandwich import core_shear_stiffness, sandwich_abd
 from .description import Layup, SpanSegment, Wing, span_segments
 
 FIRST_CANTILEVER_ROOT = 1.8751040687119611  # first root of 1 + cos(x) cosh(x) = 0
@@ -35,6 +35,7 @@ SYMMETRY_TOLERANCE = 1e-9
 SKIN_PIECES = 32  # straight pieces per skin between the spars: the section's stiffness settles to 0.01 % (theory.md)
 WEB_PIECES = 8  # per web; a web is straight, so this sets only where its plies are checked
 FLANGE_PIECES = 4  # per half of a spar cap outside the box
+HALF_WAVES = np.geomspace(0.02, 20.0, 241)  # half-wave lengths over the width a long cored panel is tried in, 3 % apart: the load, flat at its lowest, is within 0.1 %
 SURFACE_SAMPLES = 81  # points of the airfoil's surface from which the skin's mid-surface is drawn
 WALLS = ("upper skin", "front spar", "lower skin", "rear spar")  # in the order the wall axis runs round the cell
 
@@ -52,6 +53,8 @@ class MemberLaminate:
     stress_per_load: np.ndarray  # (angles, 3, 3): [sigma1, sigma2, tau12] of a ply = this @ [Nx, Ny, Nxy]
     stress_per_curvature: np.ndarray  # (angles, 3): of the outer face of the outermost ply of each angle, per unit spanwise
     # curvature of the wall itself (1/m), its other moments free; the inner face of the same ply on the other side has the negative
+    core_shear: float | None = None  # a sandwich's transverse shear stiffness, N/m; None for plies alone, and where the core's shear
+    # modulus is not given (`wing_file.not_checked` says so)
 
 
 def member_laminate(layup: Layup) -> MemberLaminate:
@@ -74,35 +77,51 @@ def member_laminate(layup: Layup) -> MemberLaminate:
     stress_per_load = np.array([m @ compliance for m in to_ply])
     stress_per_curvature = np.array([m @ curvatures * (outside - layup.half_stack_deg.index(angle) * t) for angle, m in zip(angles, to_ply)])
     return MemberLaminate(layup=layup, thickness_m=layup.fiber_thickness_m, Ex=constants.Ex, Gxy=constants.Gxy, D=D,
-                          angles_deg=angles, stress_per_load=stress_per_load, stress_per_curvature=stress_per_curvature)
+                          angles_deg=angles, stress_per_load=stress_per_load, stress_per_curvature=stress_per_curvature,
+                          core_shear=core_shear_of(layup))
 
 
-def web_shear_buckling_load(D: np.ndarray, length_m: float, height_m: float) -> float:
+def core_shear_of(layup: Layup) -> float | None:
+    """A layup's transverse shear stiffness by its core, N/m; None without a core, or with one whose shear modulus is not given."""
+    if layup.core_thickness_m <= 0 or layup.core is None:
+        return None
+    half = layup.fiber_thickness_m / 2
+    return core_shear_stiffness(half, layup.core_thickness_m, half, layup.core.shear_modulus_Pa)
+
+
+def web_shear_buckling_load(D: np.ndarray, length_m: float, height_m: float, core_shear: float | None = None) -> float:
     """The shear flow at which a web bay buckles, simply supported on all four edges, the lower of the two directions of the
     shear: a web's +45 and -45 plies are not alike in bending (D16, D26), so one direction buckles it sooner, by up to about
     two on a [45/-45/0]s web. Ritz double sine series (buckling.ritz_buckling; Whitney 1987, Sections 6.5 and 6.6). The skins
     hold a real web's edges harder than simple supports, which raises its buckle; its own bending stress, left out here,
-    lowers it (theory.md)."""
+    lowers it (theory.md). A cored web's `core_shear` lowers it too, as a skin's (`skin_buckling_load`)."""
     length = min(length_m, WEB_PANEL_ASPECT * height_m)
-    return min(ritz_buckling(D, length, height_m, [0.0, 0.0, sign], WEB_RITZ_TERMS).load_factor for sign in (1.0, -1.0))
+    return min(ritz_buckling(D, length, height_m, [0.0, 0.0, sign], WEB_RITZ_TERMS, core_shear).load_factor for sign in (1.0, -1.0))
 
 
-def long_plate_buckling_load(D: np.ndarray, width_m: float) -> float:
+def long_plate_buckling_load(D: np.ndarray, width_m: float, core_shear: float | None = None) -> float:
     """Compression per unit width at which a long, simply supported, specially orthotropic plate buckles:
     2 pi^2 [sqrt(D11 D22) + D12 + 2 D66] / b^2, the lowest value of the closed form of buckling.navier_buckling over the
-    length of a half-wave (Whitney 1987, Eq. 5.80; Jones, Mechanics of Composite Materials, 2nd ed., Section 5.4)."""
+    length of a half-wave (Whitney 1987, Eq. 5.80; Jones, Mechanics of Composite Materials, 2nd ed., Section 5.4). With a core's
+    shear stiffness, the lowest over HALF_WAVES half-wave lengths of the same mode in first-order shear theory, and never above the
+    core's crimping."""
+    if core_shear is not None:
+        alpha, beta = math.pi / (HALF_WAVES * width_m), math.pi / width_m
+        return min(core_shear, float((orthotropic_mode_stiffness(D, alpha, beta, core_shear) / alpha**2).min()))
     return float(2 * math.pi**2 * (math.sqrt(D[0, 0] * D[1, 1]) + D[0, 1] + 2 * D[2, 2]) / width_m**2)
 
 
-def skin_buckling_load(D: np.ndarray, width_m: float, length_m: float | None) -> float:
+def skin_buckling_load(D: np.ndarray, width_m: float, length_m: float | None, core_shear: float | None = None) -> float:
     """Compression per unit width at which a skin panel `width_m` wide buckles: a long plate without ribs (`length_m` None), the closed
     form of buckling.navier_buckling with its rib bay's length as the panel's length with them (ADR-0150). D16 and D26 are dropped
-    (theory.md)."""
+    (theory.md). A sandwich skin's `core_shear`, its core's transverse shear stiffness, lowers it: a soft core lets the faces slide over
+    each other, so the panel never carries more than that stiffness itself (`buckling.crimping_factor`, ADR-0117 amendment 4)."""
     if length_m is None:
-        return long_plate_buckling_load(D, width_m)
+        return long_plate_buckling_load(D, width_m, core_shear)
     orthotropic = D * np.array([[1, 1, 0], [1, 1, 0], [0, 0, 1]])
     half_waves = max(10, math.ceil(2 * length_m / width_m * (D[1, 1] / D[0, 0]) ** 0.25) + 2)
-    return float(navier_buckling(orthotropic, length_m, width_m, [-1.0, 0.0, 0.0], max_half_waves=(half_waves, 1)).load_factor)
+    return float(navier_buckling(orthotropic, length_m, width_m, [-1.0, 0.0, 0.0], max_half_waves=(half_waves, 1),
+                                 shear_stiffness_N_per_m=core_shear).load_factor)
 
 
 def mid_surface_heights(wing: Wing, x_m: np.ndarray, thickness_m: float | None = None) -> tuple[np.ndarray, np.ndarray]:
@@ -207,8 +226,8 @@ class BoxSection:
         (None) a long skin panel and a web bay as long as the half span."""
         if bay_m is not None and bay_m == self.buckling_bay_m:  # the section's own bay: worked already
             return self.skin_buckling_loads, self.web_buckling_loads
-        skins = tuple(skin_buckling_load(self.skin.D, width, bay_m) for width in self.skin_panel_widths_m)
-        webs = tuple(web_shear_buckling_load(self.spar.D, half_span_m if bay_m is None else bay_m, h) for h in self.spar_heights_m)
+        skins = tuple(skin_buckling_load(self.skin.D, width, bay_m, self.skin.core_shear) for width in self.skin_panel_widths_m)
+        webs = tuple(web_shear_buckling_load(self.spar.D, half_span_m if bay_m is None else bay_m, h, self.spar.core_shear) for h in self.spar_heights_m)
         return skins, webs
 
 
@@ -394,8 +413,8 @@ def box_section(wing: Wing, segment: SpanSegment | None = None) -> BoxSection:
     # the bay the stretch starts in: the root's for the root's section, whose loads the design summary states (ADR-0150)
     bays = g.rib_bays_at(segment.start_m)
     bay = g.half_span_m if bays is None else float(bays)
-    skin_buckling = tuple(skin_buckling_load(skin.D, width, None if bays is None else bay) for width in panel_widths)
-    web_buckling = tuple(web_shear_buckling_load(spar.D, bay, h) for h in heights)
+    skin_buckling = tuple(skin_buckling_load(skin.D, width, None if bays is None else bay, skin.core_shear) for width in panel_widths)
+    web_buckling = tuple(web_shear_buckling_load(spar.D, bay, h, spar.core_shear) for h in heights)
 
     mass_skins = sum(panel_widths) * skin.thickness_m * segment.skin.material.density_kg_m3
     mass_caps = 0.0

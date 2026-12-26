@@ -222,7 +222,7 @@ export type JointPlaceAnswer = { x: number; at?: number; step: number; fraction:
 /** The load a step's adhesive passes from the load-in adherend to the load-out one (amendment 4), with the average shear stress that is and the length its bond hands load across over (1/λ of its
  * shear lag); neither is said of two loads at once (ADR-0184 amendment 31). */
 export type JointStepLoad = { step: number; load: number; shear_load?: number; average_shear?: number; transfer_length?: number };
-export type JointState = { load: number; shear_load?: number; peak_shear: JointPeak; stations: JointStation[]; boundaries: JointBoundary[]; curve: ({ x: number; shear: number; load_in_force?: number; load_out_force?: number } & TwoParts)[];
+export type JointState = { load: number; shear_load?: number; /** the load over the whole bond, and how many times that the largest is; of one load on a joint that is no doubler */ average?: { shear: number; times: number }; peak_shear: JointPeak; stations: JointStation[]; boundaries: JointBoundary[]; curve: ({ x: number; shear: number; load_in_force?: number; load_out_force?: number } & TwoParts)[];
   /** of a doubler (amendment 40), in place of the steps' loads: the most it carries, all of it passed by the bond, and where; and each step's transfer length */
   doubler_load?: { load: number; step: number; x: number; at?: number }; doubler_shear?: { load: number; step: number; x: number; at?: number }; transfer_lengths?: number[];
   step_loads?: JointStepLoad[]; places?: JointPlaceAnswer[];
@@ -247,7 +247,7 @@ export type JointInteraction = {
 type Worked = { peak: number | null; limit: number | null; failure?: number };
 /** What the adherends' shear through their thickness changes (amendment 23): the answer with it, without it, and with the other share of
  * each thickness in use, each with its largest stress over the one without (`ratio`) and over the average along the joint. */
-export type JointTransverse = { share: number; /** the shear stress over the average along the bond, each way (ADR-0238) */ profile?: { x: number; with: number; without: number; other: number }[] } & Record<"with" | "without" | "other", Worked & { ratio: number | null; over_average: number | null; share?: number; /** each step's λ without that shear over its λ with it (ADR-0238 amendment 4) */ parameter?: number[] }>;
+export type JointTransverse = { share: number; /** the shear stress over the average along the bond, each way (ADR-0238) */ profile?: { x: number; with: number; without: number; other: number }[] } & Record<"with" | "without" | "other", Worked & { ratio: number | null; /** by what percentage it is below the one without */ lower?: number | null; over_average: number | null; share?: number; /** each step's λ without that shear over its λ with it (ADR-0238 amendment 4) */ parameter?: number[] }>;
 /** One bondline thickness of the range asked for, with the ratio and the answer without the adherends' shear where they have it, and the ratio with the other share of each thickness. */
 export type JointThickness = { thickness: number } & Worked & { ratio?: number | null; without?: Worked; other?: Worked & { share: number; ratio: number | null } };
 /** What a temperature change does to one adhesive (amendment 24): the largest stress from it alone and where; whether that is past its
@@ -258,7 +258,7 @@ export type JointTemperature = { peak: { value: number } & JointPlaceFirst; past
   tension?: JointWay; compression?: JointWay; without: Worked;
   boundaries: ({ temperature: number; load: number; shear: number } & JointPlaceFirst)[]; curve: number[] };
 type JointWay = { limit: number | null; failure?: number } & Partial<JointPlaceFirst>;
-type Beside = { factor: number; percent: number; above: number };
+type Beside = { factor: number; /** the margin of safety: the factor less 1 */ margin?: number; percent: number; above: number };
 /** The equations a joint's step loads are solved from, with their numbers (ADR-0238): under this load, each step's λ and the load `long_load` the load-out
  * adherend carries far from the ends of a long step; a row for each place two steps meet, its unknowns numbered from 1 at the joint's start; and the
  * load-out adherend's load at each place, the known ones at both ends among them. */
@@ -268,7 +268,7 @@ export type JointEquations = { load: number; constants: { step: number; lambda: 
 export type JointDesign = { strain: number; elastic: number; share: number | null; load: number | null; total?: number | null; over_limit?: Beside; reserve?: Beside | null; state?: JointState };
 /** An adherend held against its strength (amendment 28): the load it breaks at and where, null where the adhesive fails before it; not
  * `checked` where no strength is stated for the load's direction. `past_limit`: the bond was worked elastic there, past its elastic limit. */
-export type JointBreak = { checked: boolean; strength?: number; whole?: number | null; /** where the adhesive fails before it: the load it would break at in a bond that held and stayed elastic (ADR-0238) */ held?: { load: number; step: number; end: "start" | "inside" | "end"; x: number; at?: number }; /** what the bond passes into a doubler as this adherend breaks (amendment 40) */ doubler_load?: number; load?: number | null; total?: number | null; reserve?: Beside | null; stress?: number;
+export type JointBreak = { checked: boolean; strength?: number; whole?: number | null; /** the bond's loads over what this adherend holds by itself (amendment 43) */ bond_holds?: { limit?: number; failure?: number }; /** where the adhesive fails before it: the load it would break at in a bond that held and stayed elastic (ADR-0238) */ held?: { load: number; step: number; end: "start" | "inside" | "end"; x: number; at?: number }; /** what the bond passes into a doubler as this adherend breaks (amendment 40) */ doubler_load?: number; load?: number | null; total?: number | null; reserve?: Beside | null; stress?: number;
   step?: number; end?: "start" | "inside" | "end"; x?: number; at?: number; past_limit?: boolean; other_sign_unchecked?: boolean;
   /** An adherend of plies (amendment 29): the criterion, the first ply to fail there and how, or the ply's strengths its check needs. */
   criterion?: JointCriterion; needs?: string[];
@@ -282,7 +282,7 @@ export type JointAdhesiveAnswer = { name: string | null; at_load: JointState | n
   elastic_limit_total?: number | null;
   /** The elastic limit beside the load stated (amendment 10): the limit over the load, what it is above the load as a percentage of
    * it, and by how much; absent or null with no load or no shear strength. */
-  reserve?: { factor: number; percent: number; above: number } | null;
+  reserve?: { factor: number; margin?: number; percent: number; above: number } | null;
   /** The elastic limit beside the lowest of the joint's limits (amendment 11): how many times it, what it is above it as a percentage
    * of it, and by how much; absent or null with fewer than two limits. */
   above_lowest?: { factor: number; percent: number; above: number } | null;
@@ -553,6 +553,13 @@ const breakPlace = (row: Pick<JointBreak, "end" | "step" | "x" | "at">, report: 
 /** The load the joint is expected to fail at with one adhesive, as it is said; null where it is not worked out. */
 export const expectedSaid = (answer: JointAdhesiveAnswer, report: JointReport): string | null =>
   (answer.breaks?.first ? `${loadSaid(report, answer.breaks.load as number)}${answer.breaks.direction === "compression" ? " of compression" : ""}` : null);
+/** What the bond holds as a part of what an adherend holds by itself (amendment 43): a joint's efficiency, at the adhesive's elastic limit and where it fails. */
+export function bondHolds(answer: JointAdhesiveAnswer, report: JointReport, side: "load_in" | "load_out"): string | null {
+  const row = answer.breaks?.adherends?.[side], part = row?.bond_holds;
+  if (!part || typeof row?.whole !== "number") return null;
+  const said = [["limit", "reaches its elastic limit"], ["failure", "fails"]].flatMap(([key, words]) => (typeof part[key as "limit" | "failure"] === "number" ? [`${words} at ${shown(part[key as "limit" | "failure"]! * 100, 3)} %`] : []));
+  return said.length ? `The adhesive ${said.join(" and ")} of what ${adherendSaid(report, side)} holds by itself, ${loadSaid(report, row.whole)}` : null;
+}
 /** What fails first with one adhesive, a sentence each (amendment 28): that, each adherend's own load, the adhesive's, and what is not
  * checked or missing. */
 export function breakLines(answer: JointAdhesiveAnswer, report: JointReport): string[] {
@@ -580,6 +587,8 @@ export function breakLines(answer: JointAdhesiveAnswer, report: JointReport): st
       const [along, across, shear] = row.ply.stress.map((s) => shown(s)), held = beyond ? ", if the bond held that far and stayed elastic" : "";
       out.push(`${who}: ${row.ply.alike ? `its ${angleSaid(row.ply.angle)} plies` : `its first ply, ${plySaid(row.ply)} of the ${row.ply.of} there from the bottom face,`} ${beyond ? "would fail" : `fail${row.ply.alike ? "" : "s"}`} at ${loadSaid(report, row.load)}, ${breakPlace(row, report)}, ${MODE_WORDS[row.ply.mode] ? `${MODE_WORDS[row.ply.mode]} by ${JOINT_CRITERIA[row.criterion!]}` : `by ${JOINT_CRITERIA[row.criterion!]}`}${held}. Its stresses there: ${along} along its fibres, ${across} across them and ${shear} in shear, in ${stress}.`);
     } else out.push(`${who} ${beyond ? "would break" : "breaks"} at ${loadSaid(report, row.load)}, ${breakPlace(row, report)}, where its stress reaches ${shown(Math.abs(row.stress!))} ${stress}${beyond ? ", if the bond held that far and stayed elastic" : ""}.`);
+    const holds = bondHolds(answer, report, side);
+    if (holds) out.push(`${holds}.`);
     if (row.other_sign_unchecked) out.push(`${who} also carries ${(row.stress ?? 0) < 0 ? "tension" : "compression"} at that load, and its strength in ${(row.stress ?? 0) < 0 ? "tension" : "compression"} is not stated, so that is not checked.`);
   }
   if (typeof answer.failure_load === "number") out.push(`The adhesive fails at ${loadSaid(report, answer.failure_load)}.`);
@@ -800,8 +809,10 @@ export function transverseLines(answer: JointAdhesiveAnswer, report: JointReport
   const said = (w: Worked & { over_average: number | null }) => [...(w.peak === null ? [] : [`largest shear stress ${shown(w.peak)} ${stress}`]), ...(w.over_average === null ? [] : [`${shown(w.over_average)} times the average`]),
     ...(w.limit === null ? [] : [`elastic limit ${loadSaid(report, w.limit)}`]), ...(typeof w.failure === "number" ? [`fails at ${loadSaid(report, w.failure)}`] : [])].join(", ");
   return [`With it, ${shareSaid(t.share)} of each thickness shearing with the bond: ${said(t.with)}.`, `Without it: ${said(t.without)}.`,
-    ...(t.with.ratio === null ? [] : [`The largest stress with it is ${shown(t.with.ratio)} times the one without.`]), `With ${shareSaid(t.other.share!)} of each thickness instead, as some texts take: ${said(t.other)}.`, ...parameterLine(t)];
+    ...(t.with.ratio === null ? [] : [`The largest stress with it is ${shown(t.with.ratio)} times the one without${lowerSaid(t)}.`]), `With ${shareSaid(t.other.share!)} of each thickness instead, as some texts take: ${said(t.other)}.`, ...parameterLine(t)];
 }
+/** ", 52.1 % lower", of the largest stress with the adherends' shear beside the one without; nothing where it is not lower. */
+export const lowerSaid = (t: JointTransverse): string => (typeof t.with.lower === "number" && t.with.lower > 0 ? `, ${shown(t.with.lower, 3)} % lower` : "");
 /** One bondline thickness of the range, in words. */
 export function thicknessLine(row: JointThickness, report: JointReport): string {
   const parts = [...(row.peak === null ? [] : [`largest shear stress ${shown(row.peak)} ${unitText(report.units.stress)}`]), ...(row.limit === null ? [] : [`elastic limit ${loadSaid(report, row.limit)}`]),
@@ -821,15 +832,28 @@ export function combinedLines(answer: JointAdhesiveAnswer, report: JointReport):
   if (!both) return [];
   const unit = unitText(report.units.force), said = (value: number) => `${shown(Math.abs(value))} ${unit}`;
   const name = (which: "load" | "shear") => (which === "load" ? "along the joint" : "of in-plane shear");
-  const out = (["shear", "load"] as const).map((which) => `${which === "shear" ? "In-plane shear alone" : "Load along the joint alone"}: ${said(both.alone[which].limit)}; it ${yieldsFirst(both.alone[which], report)}.`);
+  // the end that yields first is said once where every limit has the same one
+  const places = [both.alone.shear, both.alone.load, ...both.held.filter((row) => row.limit !== null), ...(report.loading === "both" && answer.at_limit ? [largestAt(answer.at_limit)] : [])].map((row) => yieldsFirst(row, report));
+  const one = places.every((place) => place === places[0]), first = (row: Partial<JointPlaceFirst>) => (one ? "" : `; it ${yieldsFirst(row, report)}`);
+  const out = (["shear", "load"] as const).map((which) => `${which === "shear" ? "In-plane shear alone" : "Load along the joint alone"}: ${said(both.alone[which].limit)}${first(both.alone[which])}.`);
   for (const row of both.held) {
     const other = row.held === "load" ? "shear" : "load";
     const held = `With ${said(row.value)} ${name(row.held)} held (${shown(row.share)} of its own limit)`;
     out.push(row.limit === null ? `${held}: nothing is left, since that is past its own limit, ${said(both.alone[row.held].limit)}.`
-      : `${held}: ${said(row.limit)} ${name(other)}; it ${yieldsFirst(row, report)}.`);
+      : `${held}: ${said(row.limit)} ${name(other)}${first(row)}.`);
   }
-  if (report.loading === "both" && answer.reserve && answer.at_limit) out.push(`Both raised together: ${shown(answer.reserve.factor)} times the loads stated, ${limitSaid(answer, report)}; it ${yieldsFirst(largestAt(answer.at_limit), report)}.`);
+  if (report.loading === "both" && answer.reserve && answer.at_limit) out.push(`Both raised together: ${shown(answer.reserve.factor)} times the loads stated, ${limitSaid(answer, report)}${first(largestAt(answer.at_limit))}.`);
+  if (one) out.push(`Each time it ${places[0]}.`);
   return out;
+}
+
+/** The largest shear stress under the two loads stated, with each load's own part of it, which act at right angles in the bond. */
+export function combinedStress(answer: JointAdhesiveAnswer, report: JointReport): { lead: string; parts: string } | null {
+  const state = answer.at_load, stress = unitText(report.units.stress);
+  if (report.loading !== "both" || !state) return null;
+  const most = (key: "along" | "across") => Math.max(...state.stations.map((s) => Math.abs(s[key] ?? 0)));
+  return { lead: `The largest shear stress is ${shown(Math.abs(state.peak_shear.value))} ${stress} with both loads on`,
+    parts: `The load along the joint alone gives at most ${shown(most("along"))} ${stress}, and the in-plane shear alone ${shown(most("across"))} ${stress}. The two act at right angles, so they add as the sides of a right angle do.` };
 }
 
 /** The loads as totals on the width stated, one line, or null with no width (ADR-0184 amendment 9): an engineer who gave the pull as a

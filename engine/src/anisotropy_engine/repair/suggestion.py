@@ -75,7 +75,7 @@ def suggest(data: dict) -> dict:
     limit, stated = before["elastic_limit_load"], before["load"]
     if limit is None:
         return answer("none", reason="The hand calculation gives no first limit without the adhesive's shear strength: state it first.")
-    past = stated is not None and stated > limit
+    past = stated is not None and abs(stated) > limit  # a push is below zero, a limit a size
     tried: list[dict] = []
     for rule, title, change, why in offers(data):
         entry = {"rule": rule, "title": title, "why": why, "change": change.model_dump()}
@@ -90,7 +90,7 @@ def suggest(data: dict) -> dict:
             continue
         tried.append({**entry, "state": "worked", "words": preview["words"], "repair": preview["repair"], "after": after,
                       "rise": after["elastic_limit_load"] / limit - 1.0, "limit_added": after["elastic_limit_load"] - limit,
-                      "carries": stated is None or after["elastic_limit_load"] >= stated})
+                      "carries": stated is None or after["elastic_limit_load"] >= abs(stated)})
     worked = [t for t in tried if t["state"] == "worked"]
     rising = [t for t in worked if t["rise"] > LEAST_RISE]
     shown_ = [{k: v for k, v in t.items() if k not in ("repair", "change")} for t in tried]

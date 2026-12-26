@@ -66,7 +66,7 @@ def study_of(check: dict | None) -> dict | None:
         return None
     corners = check.get("corners") or {}
     return {"settled": check.get("settled"), "left": check.get("left"), "order": check.get("order"), "coarser": check.get("coarser"),
-            "at_the_limit": check.get("at_the_limit"), "solves": len(check.get("solves", [])),
+            "at_the_limit": check.get("at_the_limit"), "solves": len(check.get("solves") or check.get("meshes") or []),
             "meshes": [{"size_mm": m.get("size_mm"), "elements": m.get("elements"), "seconds": m.get("seconds")} for m in check.get("meshes", [])],
             "corners_solved_again": corners.get("solved_again"), "tie_share": corners.get("tie_share")}
 

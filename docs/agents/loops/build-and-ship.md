@@ -6,7 +6,7 @@ How a piece of work goes from a role that builds to the live site. Its point is 
 
 | Role | File | Its part in the loop |
 | --- | --- | --- |
-| A building role | `subagents/fea-solver-developer.md`, `cad-developer.md`, `agent-developer.md`, and a benchmark runner or the answer checker when it fixes a fault | Builds one slice and opens its pull request |
+| A building role | `subagents/fea-solver-developer.md`, `cad-developer.md`, `agent-developer.md`, `librarian.md`, and a benchmark runner or the answer checker when it fixes a fault | Builds one slice and opens its pull request |
 | Solver reviewer | `subagents/solver-reviewer.md` | Tries to prove the change wrong, when it can move a number of the engine or the finite element code |
 | Merge desk | `subagents/merge-desk.md` | Starts the solver review, watches the checks, merges, watches the deploy |
 | Answer checker | `subagents/answer-checker.md` | Runs the real-model check, once and right before it ships, when the slice changes what a model is shown |
