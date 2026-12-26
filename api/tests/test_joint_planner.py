@@ -17,7 +17,7 @@ from sqlalchemy import text
 
 from anisotropy_engine.joint import describe_joint, described_words, joint_from_dict, joint_report
 from anisotropy_api import access
-from anisotropy_api import joint_planner as jp
+from anisotropy_api import joint_planner as jp, joint_words
 from anisotropy_api.main import JOINT_PLANS, RUN_ID_HEADER, app
 from anisotropy_api.records import STALE_JOINT
 from anisotropy_api.settings import ACCESS_AUDIENCE_VARIABLE, ACCESS_TEAM_DOMAIN_VARIABLE, DATABASE_VARIABLE, RECORDING_VARIABLE, AccessSettings
@@ -400,8 +400,8 @@ def test_a_temperature_change_is_stated_as_written_and_never_worked_out():
 
 
 @pytest.mark.parametrize(("ask", "path", "value", "unit", "reason"), [
-    ("Cool the joint by 180 °F.", "temperature.change", "-180", "°F", None), ("Cool the joint by 180 °F.", "temperature.change", "180", "°F", "its change is negative: -180"),
-    ("It is heated by 40 deg C in service.", "temperature.change", "-40", "deg C", "its change is positive: 40"), ("Take dT = -230 F.", "temperature.change", "-230", "F", None),
+    ("Cool the joint by 180 °F.", "temperature.change", "-180", "°F", None), ("Cool the joint by 180 °F.", "temperature.change", "180", "°F", "words cool the joint, and a change of 180 heats it, so ask"),
+    ("It is heated by 40 deg C in service.", "temperature.change", "-40", "deg C", "words heat the joint, and a change of -40 cools it, so ask"), ("Take dT = -230 F.", "temperature.change", "-230", "F", None),
     ("Take dT = -230 F.", "temperature.change", "230", "F", "-230"), ("Cool it by 180 °F, not 100 °C.", "temperature.change", "-180", "°C", "writes 180 °F"),
     ("Cool the joint by 180 °F.", "temperature.change", "-180", "", "given with no unit"), ("Cool the joint by 180 °F.", "temperature.change", "-180", "K", "writes no K"),
     ("The skin's alpha is 9 ppm/°C.", "adherends.load_in.thermal_expansion", "9", "ppm/°C", None), ("The skin's alpha is 5e-6/°F.", "adherends.load_in.thermal_expansion", "5e-6", "/°F", None),
@@ -1311,6 +1311,27 @@ def test_a_joint_is_stated_from_nothing_and_a_value_left_out_twice_is_a_question
     assert done.json()["joint"]["units"] == "US" and done.json()["report"] == joint_report(joint_from_dict(done.json()["joint"]))
 
 
+@needs_test_database
+def test_only_a_question_the_page_asked_has_an_answer_and_every_round_keeps_its_own(joints_api, monkeypatch):
+    """Through the route: the question is kept with the words it was asked of, the answer comes as those words with more after them, and a second question
+    does not lose the first one's answer."""
+    lap = "Two 3 mm aluminium plates, 70 GPa, are bonded in a single lap 25 mm long. "
+    ask = lap + ("The paste is 0.2 mm thick, G = 800 MPa, 35 MPa in shear. It carries 300 N/mm with the paste compressed to 0.2 mm. "
+                 "The expansions are 23e-6 and 8.6e-6 per °C. The joint works 60 °C below room temperature. Does it hold?")
+    stated = [said(f"adherends.{side}.modulus", "70", "GPa") for side in ("load_in", "load_out")] + [said(f"steps.1.{side}_thickness", "3", "mm") for side in ("load_in", "load_out")] + [
+        said("steps.1.length", "25", "mm"), said("adhesives.1.shear_modulus", "800", "MPa"), said("adhesives.1.thickness", "0.2", "mm"), said("adhesives.1.shear_strength", "35", "MPa"),
+        said("adherends.load_in.thermal_expansion", "23e-6", "per °C"), said("adherends.load_out.thermal_expansion", "8.6e-6", "per °C"), said("applied.load", "300", "N/mm"),
+        said("temperature.change", "-60", "°C")]
+    made = plan(step("describe", lap.strip(), stated=stated, whole=True), step("answer", "Does it hold?", question="Does it hold?"))
+    model = scripted(monkeypatch, *[made] * 4)
+    send = lambda sentence: a_joint_plan(joints_api.client, ask=sentence, joint={}).json()  # noqa: E731
+    assert send(ask + " It is pulled and it is colder in use.")["state"] == "question", "no question had been asked, so the last words are no answer"
+    one, two, three = send(ask), send(f"{ask}. Colder."), send(f"{ask}. Colder.. Not pushed.")
+    assert (one["state"], one["question"]) == ("question", jp.CHANGE_ASKED)
+    assert (two["state"], two["question"]) == ("question", joint_words.SENSE_ASKED)
+    assert three["state"] == "proposed" and len(model.asked) == 4, "a sign in doubt is asked at once, with no second call"
+
+
 TALK_ASK = ("An aluminium strap is bonded to an aluminium plate over an overlap of 40 mm. Both are 3 mm thick, E = 70 GPa. The adhesive has a shear modulus of "
             "800 MPa and yields at 35 MPa in shear. The load is 300 N/mm. What is the largest shear stress?")
 TALK = [said("units", "mm-MPa"), said("adherends.load_out.name", "aluminium strap"), said("adherends.load_in.name", "aluminium plate"),
@@ -1991,7 +2012,7 @@ def test_a_change_of_temperature_is_no_sum_of_two_temperatures(value, unit, reas
     """ADR-0207 amendment 6: a cure at 60 and a use at 20 is a change of -40, and the sum written the other way round reads +40."""
     ask = "Each skin's alpha is 5e-6/°C. It cools from its cure at 60 °C to 20 °C, where it is used. What is the peak shear with no load applied?"
     out = checked(plan(step("describe", "It cools from its cure at 60 °C to 20 °C", stated=[said("temperature.change", value, unit)], whole=False)), ask)
-    assert not out.ok and any((reason or "its change is negative: -60") in said_ for said_ in out.reasons), out.reasons
+    assert not out.ok and any((reason or "so ask: Is the joint colder or warmer in use") in said_ for said_ in out.reasons), out.reasons
 
 
 def test_one_number_written_as_a_sum_is_held_to_the_sentence_as_any_value():

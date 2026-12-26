@@ -1356,6 +1356,24 @@ def stage_question(engine: Engine, kind: str, user_email: str | None, actor: str
     return latest if latest is not None and latest.state == "question" and latest.stages else None
 
 
+def questions_answered(engine: Engine, kind: str, user_email: str | None, actor: str, since: dt.datetime, sentence: str) -> list[tuple[str, str]]:
+    """The questions that asker's plans of that kind asked back of this sentence since `since`, the first first, each with the text sent after it: a plan's
+    question belongs to the sentence it was asked of, and the answer comes as that sentence with words after it (ADR-0184 amendment 48). A question asked
+    twice of the same words is kept as it was asked last."""
+    whose = AgentPlanRow.user_email == user_email if user_email else and_(AgentPlanRow.user_email.is_(None), AgentPlanRow.actor == actor)
+    statement = (select(AgentPlanRow.ask, AgentPlanRow.question).where(AgentPlanRow.kind == kind, whose, AgentPlanRow.created_at >= since, AgentPlanRow.state == "question")
+                 .order_by(AgentPlanRow.created_at.desc()).limit(40))
+    with Session(engine) as session:
+        rows = session.execute(statement).all()
+    said, ends = sentence.strip(), {}
+    for ask, question in rows:
+        base = ask.strip().rstrip(".").rstrip()
+        if question and base and said.startswith(base) and said[len(base):len(base) + 1] in (".", " ", "\n", "\t") and said[len(base):].strip(". \n\t"):
+            ends.setdefault(len(base), question)
+    at = sorted(ends)
+    return [(ends[start], said[start:stop].strip(". \n\t")) for start, stop in zip(at, [*at[1:], len(said)])]
+
+
 def edit_request(engine: Engine, request_id: uuid.UUID, edit, now: dt.datetime) -> AgentRequestRow | None:
     """A request's stages edited in one transaction, its row locked: `edit(stages)` changes a copy in place and returns the fields
     that change beside them (the state, a reason), or None to leave the row as it is. None when the request is gone."""

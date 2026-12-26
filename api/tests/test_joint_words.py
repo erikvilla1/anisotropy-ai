@@ -25,12 +25,14 @@ def lap(*more, **other):
     return [*(said(path, *value) for path, value in stated.items()), *more]
 
 
-def planned(sentence, stated, table=None, asks="failure"):
+def planned(sentence, stated, table=None, asks="failure", asked_back=None):
+    """The plan checked on `sentence`; `asked_back` is a question the page asked of it and the answer, which it sends after the sentence."""
+    sentence += f" {asked_back[1]}" if asked_back else ""
     sentence = worded_inches(decimal_points(sentence))
     asked = [part for part in re.split(r"(?<=[.?!])\s+", sentence) if part.endswith("?")][-1]
     step = lambda tool, quote, **args: {"tool": tool, "quote": quote, "args": {"stated": [], "whole": None, "question": None, "asks": None, "form": None, "between": None, "cases": None} | args}  # noqa: E731
     steps = [step("describe", re.split(r"(?<=[.?!])\s+", sentence)[0][:70].strip(), stated=stated, whole=not table)] if stated else []
-    return jp.check_joint_plan({"steps": [*steps, step("answer", asked, question=asked, asks=asks)], "question": None, "unread": []}, sentence, table or {})
+    return jp.check_joint_plan({"steps": [*steps, step("answer", asked, question=asked, asks=asks)], "question": None, "unread": []}, sentence, table or {}, [asked_back] if asked_back else None)
 
 
 def table_of(out, before=None):
@@ -67,7 +69,7 @@ def test_a_push_beside_the_load_and_the_glue_is_asked_about_and_the_answer_settl
     asked = planned(LAP + words, plan)
     assert asked.asking == joint_words.SENSE_ASKED
     for answer, sign in (("Pulled.", 300), ("Pushed.", -300)):
-        settled = planned(f"{LAP + words} {asked.asking} {answer}", lap(said("applied.load", sign, "N/mm")))
+        settled = planned(LAP + words, lap(said("applied.load", sign, "N/mm")), asked_back=(asked.asking, answer))
         assert table_of(settled)["applied"]["load"] == sign
 
 
@@ -108,7 +110,8 @@ def test_a_bending_moment_is_asked_back_about_and_said_to_be_left_out_once_agree
     sentence = f"{LAP}It carries 300 N/mm and a bending moment of {moment}. Does it hold?"
     stated = lap(said("applied.load", 300, "N/mm"))
     assert planned(sentence, stated).asking == joint_words.MOMENT_ASKED
-    agreed = planned(sentence + " Yes, the loads along the joint alone.", stated)
+    assert not planned(sentence + " Yes, go ahead.", stated).ok, "no question was asked, so this is no answer"
+    agreed = planned(sentence, stated, asked_back=(joint_words.MOMENT_ASKED, "Yes, the loads along the joint alone."))
     assert agreed.ok and any(moment in part["quote"] and part["reason"] == "not_used" for part in agreed.unread), agreed.unread
 
 
@@ -120,7 +123,7 @@ def test_a_pull_and_a_question_of_peel_or_of_the_moment_are_no_such_load(words):
 @pytest.mark.parametrize("words", ["It is pushed with 400 N/mm.", "It is in compression at 400 N/mm.", "A compressive load of 400 N/mm acts on it.", "Compress it with 400 N/mm.", "The load is compressive, 400 N/mm.", "It takes 400 N/mm of compression."])
 def test_a_push_is_never_worked_as_a_pull(words):
     wrong = planned(LAP + words + " Does it hold?", lap(said("applied.load", 400, "N/mm")))
-    assert "it is below zero: applied.load is -400 N/mm" in " ".join(wrong.reasons) and wrong.asking == joint_words.SENSE_ASKED
+    assert "it is below zero: applied.load is -400 N/mm" in " ".join(wrong.reasons) and wrong.asking == joint_words.SENSE_ASKED and wrong.ask_now
     insists = planned(LAP + words + " Does it hold?", lap(said("applied.load", 400, "N/mm"), said("applied.sense", "pull")))
     assert insists.asking == joint_words.SENSE_ASKED, "the words round the load say a push, so the engineer is asked and not the plan"
     right = planned(LAP + words + " Does it hold?", lap(said("applied.load", -400, "N/mm")))
@@ -140,7 +143,9 @@ def test_a_word_of_the_cure_never_turns_a_pull_into_a_push(words):
     assert table_of(planned(sentence, lap(load, said("applied.sense", "pull"))))["applied"]["load"] == 300
     for more in ([], [said("applied.sense", "push")]):
         assert planned(sentence, lap(said("applied.load", -300, "N/mm"), *more)).asking == joint_words.SENSE_ASKED, "nor is a plan that turns it round taken"
-    assert table_of(planned(sentence + " It is pulled.", lap(load)))["applied"]["load"] == 300
+    for answer in ("It is pulled.", "Not pushed.", "It is not pushed, it is pulled."):
+        assert table_of(planned(sentence, lap(load), asked_back=(joint_words.SENSE_ASKED, answer)))["applied"]["load"] == 300
+        assert not planned(sentence, lap(said("applied.load", -300, "N/mm")), asked_back=(joint_words.SENSE_ASKED, answer)).ok
 
 
 def test_a_value_no_material_has_is_asked_for_again():
@@ -154,35 +159,45 @@ def test_a_value_no_material_has_is_asked_for_again():
 def test_a_value_few_materials_have_is_asked_about_and_taken_once_confirmed_or_named(change, sentence, asked, named):
     out = planned(sentence + FAILS, lap(**change))
     assert not out.ok and out.asking == asked
-    assert planned(sentence + FAILS + " Yes, that is right.", lap(**change)).ok
+    assert planned(sentence + FAILS, lap(**change), asked_back=(asked, "Yes, that is right.")).ok
+    assert not planned(sentence + FAILS, lap(**change), asked_back=(asked, "No, that is not right.")).ok
     assert planned(sentence + named + FAILS, lap(**change)).ok
 
 
-@pytest.mark.parametrize("words", ["It is 40 °C lower than when bonded.", "It was cured hot and is used 40 °C below its cure.", "It is 40 degrees C under the cure temperature."])
-def test_a_joint_colder_than_its_cure_is_cooled(words):
-    assert "so its change is negative: -40" in jp._cooling(40, words)
-    assert jp._cooling(-40, words) is None
-
-
-def test_a_joint_warmer_than_its_cure_is_heated():
-    assert "so its change is positive: 40" in jp._cooling(-40, "It was bonded cold and works 40 °C above that.")
-    assert jp._cooling(40, "The lower adherend is steel and the joint works 40 °C hotter than its cure.") is None
-
-
 @pytest.mark.parametrize("words, change", [
+    ("It is 40 °C lower than when bonded.", -40), ("It was cured hot and is used 40 °C below its cure.", -40), ("It is 40 degrees C under the cure temperature.", -40),
+    ("It was bonded cold and works 40 °C above that.", 40), ("The lower adherend is steel and the joint works 40 °C hotter than its cure.", 40),
     ("It was cured 60 °C above the service temperature.", -60), ("It was bonded 60 °C above its working temperature.", -60), ("Cured 60 °C hotter than it is used.", -60),
     ("It was cured 60 °C above room temperature and is used at room temperature.", -60), ("The service temperature is 60 °C below the cure temperature.", -60),
-    ("It was bonded 60 °C below its service temperature.", 60), ("The joint works 60 °C above the cure.", 60)])
-def test_a_change_told_from_the_cures_side_or_the_services_is_the_service_less_the_cure(words, change):
+    ("It was bonded 60 °C below its service temperature.", 60), ("The joint works 60 °C above the cure.", 60), ("The cured joint is used 60 °C below its cure.", -60), ("The cured joint flies 60 °C below where it was made.", -60),
+    ("What load does it fail at? The temperature rises by 60 °C in service. The lower plate is the titanium.", 60),
+    ("Does it hold when the temperature rises by 60 °C? The load stays below 200 N/mm.", 60), ("Does it hold when it is cooled by 60 °C? The upper plate is the steel.", -60)])
+def test_a_change_whose_words_and_sign_agree_is_taken_and_any_other_is_asked_about(words, change):
     assert jp._cooling(change, words) is None
-    assert f"so its change is {'negative' if change < 0 else 'positive'}" in jp._cooling(-change, words)
+    refused = jp._cooling(-change, words)
+    assert jp.CHANGE_ASKED in refused and "negative" not in refused and "positive" not in refused, "the other sign is not offered"
 
 
-@pytest.mark.parametrize("words", ["The bonded joint is 60 °C colder.", "The joint works 60 °C below room temperature.", "It has a hotter cure by 60 °C."])
-def test_a_change_whose_reference_is_not_told_is_asked_about_and_the_answer_settles_it(words):
+@pytest.mark.parametrize("words", [
+    "The bonded joint is 60 °C colder.", "The joint works 60 °C below room temperature.", "It has a hotter cure by 60 °C.", "The cured joint is used 60 °C below room temperature.",
+    "Once cured, the joint is used 60 °C below room temperature.", "After curing it works 60 °C below room temperature.", "The cured assembly flies 60 °C below ambient.",
+    "The cured laminate joint sits 60 °C above the hangar.", "The cured joint sits 60 °C above room temperature.", "After curing it sits 60 °C above room temperature."])
+def test_a_change_whose_reference_is_not_told_is_asked_about_and_only_the_answer_settles_it(words):
     for value in (60, -60):
-        assert jp.CHANGE_ASKED in jp._cooling(value, words + " " + FAILS)
-    assert jp._cooling(-60, f"{words} {FAILS} Colder.") is None and "negative" in jp._cooling(60, f"{words} {FAILS} Colder.")
+        assert jp.CHANGE_ASKED in jp._cooling(value, f"{words} {FAILS} The lower plate is colder.")
+    for answer, sign in (("Colder.", -60), ("It is warmer in use.", 60)):
+        with joint_words.answers_to([(jp.CHANGE_ASKED, answer)]):
+            assert jp._cooling(sign, words) is None and jp.CHANGE_ASKED not in jp._cooling(-sign, words)
+    with joint_words.answers_to([(jp.CHANGE_ASKED, "The cure was colder.")]):
+        assert jp.CHANGE_ASKED in jp._cooling(60, words)
+
+
+HOT = [said("adherends.load_in.thermal_expansion", 23e-6, "per °C"), said("adherends.load_out.thermal_expansion", 8.6e-6, "per °C")]
+
+
+def test_a_sign_the_words_speak_against_is_asked_of_the_engineer_at_once():
+    out = planned(LAP + "The expansions are 23e-6 and 8.6e-6 per °C. It cools by 60 °C. " + FAILS, lap(*HOT, said("temperature.change", 60, "°C")))
+    assert out.ask_now and out.asking == jp.CHANGE_ASKED
 
 
 def test_a_value_with_no_unit_is_asked_for_and_never_given_one():
@@ -234,6 +249,9 @@ def test_a_value_nothing_uses_is_said(words):
 STRENGTHS = [said("adherends.load_in.tension_strength", 300, "MPa"), said("adherends.load_out.tension_strength", 300, "MPa")]
 
 
+STRENGTHS_250 = [entry | {"value": "250"} for entry in STRENGTHS]
+
+
 def moduli(value):
     return [said(f"adherends.{side}.modulus", value, "GPa") for side in ("load_in", "load_out")]
 
@@ -243,12 +261,30 @@ def test_a_new_modulus_beside_a_materials_name_never_drops_a_strength_or_keeps_i
     held = table_of(planned(LAP + "The plates take 300 MPa in tension. " + FAILS, lap(*STRENGTHS)))
     out = planned(words + FAILS, moduli(value), held)
     assert out.asking == "Is the tension strength given before still right with the new modulus, or is it no longer known?"
-    kept = table_of(planned(words + FAILS + " Still right.", moduli(value), held), held)
+    asked = (out.asking, "Still right.")
+    kept = table_of(planned(words + FAILS, moduli(value), held, asked_back=asked), held)
     assert kept["adherends"]["load_in"] == {"modulus": value * 1000.0, "tension_strength": 300}
-    gone = table_of(planned(words + FAILS + " It is no longer known.", moduli(value), held), held)
+    gone = table_of(planned(words + FAILS, moduli(value), held, asked_back=(out.asking, "It is no longer known.")), held)
     assert "tension_strength" not in gone["adherends"]["load_in"] and gone["adherends"]["load_in"]["modulus"] == value * 1000
     both = [*moduli(value), said("adherends.load_in.tension_strength", 900, "MPa"), said("adherends.load_out.tension_strength", 900, "MPa")]
     assert planned(words + "They take 900 MPa in tension. " + FAILS, both, held).ok
+
+
+@pytest.mark.parametrize("words, answer", [
+    ("Does it hold if the aluminium is 68 GPa? Leave everything else as it is.", None), ("Does it hold with the aluminium at 68 GPa? No other change.", None),
+    ("Does it hold with the aluminium at 68 GPa? Nothing else changes, no new strength.", None), ("Does it hold with the aluminium at 68 GPa? Do not drop the strengths.", None),
+    ("Take the aluminium at 68 GPa. Does it hold? Leave the strength as it was.", None), ("Take the aluminium at 68 GPa. Does it hold?", "Leave the strength as it was."),
+    ("Take the aluminium at 68 GPa. Does it hold?", "No change."), ("Take the aluminium at 68 GPa. Does it hold?", "Leave it.")])
+def test_a_stated_strength_is_kept_and_said_to_be(words, answer):
+    held = table_of(planned(LAP + "The plates take 250 MPa in tension. It carries 400 N/mm. " + FAILS, lap(*STRENGTHS_250, said("applied.load", 400, "N/mm"))))
+    out = planned(words, moduli(68), held, asked_back=answer and ("Is the tension strength given before still right with the new modulus, or is it no longer known?", answer))
+    assert table_of(out, held)["adherends"]["load_in"] == {"modulus": 68000.0, "tension_strength": 250}
+    assert "the load-in adherend keeps the tension strength of 250 MPa given before, now for the aluminium" in str(out.steps[0])
+
+
+def test_words_after_the_question_are_no_answer_where_none_was_asked():
+    held = table_of(planned(LAP + "The plates take 300 MPa in tension. " + FAILS, lap(*STRENGTHS)))
+    assert planned("Make the plates titanium, 110 GPa. " + FAILS + " It is no longer known.", moduli(110), held).asking.startswith("Is the tension strength given before")
 
 
 def test_a_new_modulus_with_no_material_named_keeps_the_strength():
@@ -271,7 +307,8 @@ def test_a_new_force_after_one_on_each_strip_is_asked_about_and_never_put_on_ano
     assert whole.asking == "What is the joint's whole width?"
 
 
-@pytest.mark.parametrize("words", ["The joint is 500 mm wide and carries 30 kN on each 100 mm of its width.", "The joint is 500 mm wide, and every 100 mm of it carries 30 kN."])
+@pytest.mark.parametrize("words", ["The joint is 500 mm wide and carries 30 kN on each 100 mm of its width.", "The joint is 500 mm wide, and every 100 mm of it carries 30 kN.",
+                                   "The joint is 500 mm wide, with 30 kN on each strip of 100 mm.", "The joint is 500 mm wide and 30 kN goes through any 100 mm of it."])
 def test_a_force_on_each_strip_is_never_spread_over_the_joints_whole_width(words):
     sentence = LAP + words + " Does it hold?"
     wrong = planned(sentence, lap(said("applied.force", 30, "kN"), said("applied.width", 500, "mm")))
@@ -279,7 +316,7 @@ def test_a_force_on_each_strip_is_never_spread_over_the_joints_whole_width(words
     assert wrong.asking == "Is the force on each 100 mm of the joint's width, or on all 500 mm of it?"
     right = table_of(planned(sentence, lap(said("applied.force", 30, "kN"), said("applied.width", 100, "mm"))))
     assert right["applied"] == {"load": 300.0, "width": 100.0, "force_on": "strip"}
-    total = table_of(planned(sentence + " In total.", lap(said("applied.force", 30, "kN"), said("applied.width", 500, "mm"))))
+    total = table_of(planned(sentence, lap(said("applied.force", 30, "kN"), said("applied.width", 500, "mm")), asked_back=(wrong.asking, "In total.")))
     assert total["applied"]["load"] == 60.0
 
 
@@ -305,7 +342,13 @@ def test_a_glue_by_any_name_is_not_taken_for_a_plate():
 def test_what_is_sent_back_twice_is_asked_and_the_answer_settles_it(sentence, stated, answer):
     out = planned(sentence + FAILS, lap(**stated))
     assert out.asking and out.asking.endswith("?")
-    assert planned(f"{sentence}{FAILS} {answer}", lap(**stated)).ok
+    assert planned(sentence + FAILS, lap(**stated), asked_back=(out.asking, answer)).ok
+
+
+def test_one_strength_for_two_directions_and_a_modulus_beside_a_length_are_read_as_written():
+    both = [said(f"adherends.{side}.{key}_strength", 250, "MPa") for side in ("load_in", "load_out") for key in ("tension", "compression")]
+    assert planned(LAP + "The plates take 250 MPa in tension and compression. " + FAILS, lap(*both)).ok
+    assert planned(LAP.replace("Two 3 mm aluminium plates, 70 GPa, are bonded in a single lap 25 mm long", "Two 3 mm aluminium plates of 70 GPa overlap by 25 mm") + FAILS, lap()).ok
 
 
 @pytest.mark.parametrize("written", ["a quarter inch", "1/4 in", '1/4"', "one-quarter inch"])

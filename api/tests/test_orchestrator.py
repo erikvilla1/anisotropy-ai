@@ -633,7 +633,8 @@ def test_an_answer_picks_up_the_stages_of_the_request_that_asked():
     assert {k: two[k] for k in ("state", "plan", "run", "facts", "note")} == {"state": "planned", "plan": None, "run": None, "facts": None, "note": None}
     assert not {"again", "replaced", "changes"} & set(two), "the stage starts again as it was listed"
     assert three["words"] == ["check it"] and "answered" not in three and three["id"] != "c"
-    assert orchestrator.resume(earlier(), "the SPAR caps")[1]["words"] == [CHANGE], "an answer a stage already quotes is not added"
+    assert orchestrator.resume(earlier(), "the SPAR caps")[1]["words"] == [CHANGE, "the SPAR caps"], "an answer stands after the words it answers, also where they write it already"
+    assert orchestrator.resume(earlier(), CHANGE)[1]["words"] == [CHANGE], "the same words are not added twice"
     assert orchestrator.resume(earlier(), None) is None
     waiting = earlier()
     waiting[1]["state"] = "waiting"

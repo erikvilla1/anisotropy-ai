@@ -761,7 +761,7 @@ def resume(earlier: list[dict[str, Any]], answer: str | None) -> list[dict[str, 
         fresh = {key: stage[key] for key in LISTED}
         fresh.update(id=str(uuid.uuid4()), state="planned", plan=None, run=None, facts=None, note=None)
         if stage["n"] == asked["n"]:
-            if not any(quotes(answer, word) for word in fresh["words"]):
+            if answer not in fresh["words"]:  # after the words it answers, also where they write the same word of something else (ADR-0184 amendment 48)
                 fresh["words"] = [*fresh["words"], answer]
             fresh["answered"] = answer
             fresh["does"] = answered_line(fresh["shown"])
