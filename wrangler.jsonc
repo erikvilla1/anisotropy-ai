@@ -24,7 +24,7 @@
     "not_found_handling": "404-page"
   },
   // Two containers from one image (Dockerfile: the API with CalculiX, Gmsh and Tectonic). ApiContainer is the API's own, one
-  // instance: with the queue below it files coupon jobs and runs none. SolverContainer is a warm pool, `solver-0` to `solver-9`, one
+  // instance: with the queue below it files coupon jobs and runs none. SolverContainer is a warm pool, `solver-0` to `solver-29`, one
   // coupon job at a time each (ADR-0056 stage 3, amendments 3, 4 and 6); max_instances is the pool's size (keep it equal to
   // SOLVER_POOL in worker/solver-queue.ts) and the jobs that run at once; a job past it waits in the queue. A finished job's
   // container stays warm for 15 minutes with its coupons on disk, so the next job on it skips the cold start. standard-3 is the
@@ -40,7 +40,7 @@
       "class_name": "SolverContainer",
       "image": "./Dockerfile",
       "instance_type": "standard-3",
-      "max_instances": 10
+      "max_instances": 30
     }
   ],
   "durable_objects": {
@@ -65,7 +65,7 @@
         "queue": "anisotropy-coupon-jobs",
         "max_batch_size": 1,
         "max_batch_timeout": 0,
-        "max_concurrency": 10,
+        "max_concurrency": 30,
         "max_retries": 100,
         "retry_delay": 30,
         "dead_letter_queue": "anisotropy-coupon-jobs-dead"

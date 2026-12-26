@@ -1,10 +1,11 @@
 // The job queue's two steps (ADR-0056 amendments 3 and 4): the consumer starts a job in its own solver container and returns, then
 // the solver's timer watches it to its end. A fake solver and a fake clock stand in for the container and the time.
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
 import {
-  BUSY_RETRY_S, ERROR_RETRY_S, JOB_TIMEOUT_MS, LOST_AFTER_ERRORS, POLL_MS, RETRY_CAP_S, SOLVER_POOL, STATE_PATH, STOP_GRACE_MS, firstWatch, jobIdOf,
+  BUSY_RETRY_S, ERROR_RETRY_S, JOB_TIMEOUT_MS, LOST_AFTER_ERRORS, POLL_MS, RETRY_CAP_S, SOLVER_POOL, OneAtATime, STATE_PATH, STOP_GRACE_MS, firstWatch, jobIdOf,
   retryDelay, solverNames, startInPool, startJob, wakePool, wakeSolver, watchJob, type SolverAnswer, type SolverCall, type StartVerdict, type WakeAnswer,
   type WatchStep,
 } from "../worker/solver-queue";
@@ -163,6 +164,48 @@ test("a busy solver answers 423 and the consumer asks the pool's next one; every
   const allBusy = await startInPool(async () => ({ kind: "busy", reason: "this solver runs another job" }), solverNames(2), 3);
   assert.equal(allBusy.solver, null);
   assert.deepEqual(allBusy.verdict, { kind: "retry", delaySeconds: retryDelay(3), reason: "every solver of the pool (2) runs a job; the job waits in the queue" });
+});
+
+test("of twenty jobs filed together on a sleeping pool none waits for another's solver to start (ADR-0056 amendment 21)", async () => {
+  const START_MS = 60;
+  const solvers = new Map(solverNames().map((name) => [name, { starts: new OneAtATime(), running: null as string | null, started: 0 }]));
+  const file = async (n: number) => {
+    const from = Date.now();
+    const { solver } = await startInPool((name) => {
+      const one = solvers.get(name)!;
+      return one.starts.take(`job-${n}`, async () => {
+        if (one.started === 0) { await new Promise((done) => setTimeout(done, START_MS)); one.started += 1; }  // the container starts
+        if (one.running !== null) return { kind: "busy", reason: "this solver runs another job" };
+        one.running = `job-${n}`;
+        return { kind: "ack", watch: true, reason: "the job started" };
+      });
+    }, solverNames());
+    return { solver, waited: Date.now() - from };
+  };
+  const filed = await Promise.all(Array.from({ length: 20 }, (_, n) => file(n)));
+  assert.equal(new Set(filed.map(({ solver }) => solver)).size, 20, "each job has a solver of its own");
+  assert.equal([...solvers.values()].filter(({ started }) => started > 0).length, 20, "and no other solver was started");
+  assert.ok(Math.max(...filed.map(({ waited }) => waited)) < 5 * START_MS, "the last waits for its own solver's start, not for twenty");
+});
+
+test("a solver taking a job up refuses another at once, takes the same one again, and is free once the start has failed", async () => {
+  const one = new OneAtATime();
+  let end: (verdict: StartVerdict) => void = () => {};
+  const first = one.take("a", () => new Promise((done) => { end = done; }));
+  assert.deepEqual(await one.take("b", async () => assert.fail("not asked")), { kind: "busy", reason: "this solver is taking up another job" });
+  const again: StartVerdict = { kind: "ack", watch: true, reason: "the solver has the job already" };
+  assert.deepEqual(await one.take("a", async () => again), again);
+  end({ kind: "retry", delaySeconds: 15, reason: "the solver could not be started" });
+  assert.equal((await first).kind, "retry");
+  await assert.rejects(one.take("c", async () => { throw new Error("lost"); }));
+  assert.equal((await one.take("b", async () => again)).kind, "ack");
+});
+
+test("the pool has one size: the solvers the consumer asks, the containers there may be, and the consumers at once", () => {
+  const wrangler = readFileSync("wrangler.jsonc", "utf8");
+  const solver = wrangler.slice(wrangler.indexOf('"class_name": "SolverContainer"'));
+  assert.equal(Number(/"max_instances": (\d+)/.exec(solver)?.[1]), SOLVER_POOL);
+  assert.equal(Number(/"max_concurrency": (\d+)/.exec(wrangler)?.[1]), SOLVER_POOL);
 });
 
 test("the wake-up asks the pool in the consumer's order and stops at the first free solver (ADR-0056 amendment 11)", async () => {

@@ -5,7 +5,7 @@
  *
  * The job queue (ADR-0056 stage 3, amendments 3, 4 and 6): with the `JOB_QUEUE` binding, the API's container files each coupon job and
  * answers with its id in a header; the Worker sends the id to the queue. The queue's consumer, this Worker's `queue` handler, asks the
- * warm pool's solvers (`SolverContainer`, `solver-0` to `solver-9`, from the same image) in turn until one takes the job, and returns;
+ * warm pool's solvers (`SolverContainer`, `solver-0` to `solver-29`, from the same image) in turn until one takes the job, and returns;
  * that solver's Durable Object watches the job on a timer until it ends (worker/solver-queue.ts). A solver that runs a job answers
  * busy; a finished job's container stays warm for a while with its coupons on disk, so the next job starts without a cold start.
  * When the page opens it says so (`POST /api/v1/wake`), and the pool's first free solver is started then, before a job is filed
@@ -17,7 +17,7 @@ import type { DurableObject } from "cloudflare:workers";
 import { ENQUEUE_HEADER, WAKE_HEADER, apiEnvironment, apiPath, isSolverPath, leftOver, movedLocation, releaseOf, solverEnvironment,
          type ContainerVariable } from "./routing";
 import { BODY_MAX, JOIN_PATH, JOINED, NOT_JOINED, joinAnswer, readJoin, resendRequest } from "./early-access";
-import { POLL_MS, firstWatch, jobIdOf, retryDelay, solverNames, startInPool, startJob, wakePool, wakeSolver, watchJob, type SolverCall,
+import { OneAtATime, POLL_MS, firstWatch, jobIdOf, retryDelay, solverNames, startInPool, startJob, wakePool, wakeSolver, watchJob, type SolverCall,
          type StartVerdict, type WakeAnswer, type Watch, type WatchStep } from "./solver-queue";
 
 type WorkerEnv = Env & Partial<Record<ContainerVariable, string>>;
@@ -92,6 +92,8 @@ export class SolverContainer extends Container<WorkerEnv> {
     this.envVars = solverEnvironment(env);
   }
 
+  private readonly starts = new OneAtATime();  // the job this solver is taking up now, if any (ADR-0056 amendment 21)
+
   private call(): SolverCall {
     return async (method, path) => {
       const answer = await this.containerFetch(`http://solver${path}`, { method });
@@ -109,7 +111,7 @@ export class SolverContainer extends Container<WorkerEnv> {
   /** The consumer's call, at the message's `attempts`-th delivery: take the job up in this container and, when it runs, set the
    * timer that watches it, unless one is set already (a message delivered twice). Returns what the consumer does with the message. */
   async begin(jobId: string, attempts = 1): Promise<StartVerdict> {
-    const verdict = await startJob({ job_id: jobId }, this.call(), attempts);
+    const verdict = await this.starts.take(jobId, () => startJob({ job_id: jobId }, this.call(), attempts));
     if (verdict.kind === "ack" && verdict.watch && (await this.listSchedules(WATCH)).length === 0) {
       await this.schedule<Watch>(POLL_MS / 1000, WATCH, firstWatch(jobId, Date.now()));
     }
