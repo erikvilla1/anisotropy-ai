@@ -202,6 +202,6 @@ Not yet confirmed by the founder.
 
 **What this gives up.** A second run of the same tests now and then showed a test that fails by chance; that is found later now. A test that depends on the day is not run on the day of the merge when the pull request's run was up to three days before. GitHub's cache for `main` is filled only by the runs that do run. A session that can write to this repository could leave a false artifact; it could also change the tests themselves, so this adds no new door.
 
-**Evidence.** `tests/ci-tested-tree.test.ts`: which runs count and which do not, a run still ending is waited for, and no job of the workflow is left out of either condition. Not yet seen on `main` (UNVERIFIED): the first merge after this one shows it, in the summary of its Tests run.
+**Evidence.** `tests/ci-tested-tree.test.ts`: which runs count and which do not, a run still ending is waited for, and no job of the workflow is left out of either condition. Not yet seen on `main` (UNVERIFIED). The first merge, this amendment's own, ran everything: `tested` had been skipped on the pull request although every job was green, because its condition judged the jobs' results inside `if`. The script now reads the results and prints them (`notPassed`).
 
 **How we will know it was wrong.** A deploy whose content no green run tested; or a full run of the same content, started by hand, that fails.
