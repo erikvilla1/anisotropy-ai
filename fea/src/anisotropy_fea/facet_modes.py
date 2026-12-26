@@ -47,7 +47,7 @@ FURTHEST = 1000.0  # where no mode of one search is the loads' as stated, they a
 NEAR = 1.4  # many times the lowest factor of the loads reversed where that is more; and the search starts within this ratio of the lowest
 HOLD = 2.0  # elements to a half wave: with fewer a mesh may not show the wave at all (`reach`)
 DIRECTIONS = 35  # the directions a wave is asked in, spread over those each element is pressed in, however few degrees they span
-RESTARTS = 100  # the most restarts of a search started just under the lowest factor; one that needs more has not found it, and says so
+RESTARTS = 100  # the most restarts of the search beside an answer (`far`); one that needs more has not found the lowest factor, and says so
 ENOUGH = 1e-9  # how nearly such a search closes each mode it finds, a share of it
 ROUNDOFF = 1e-9  # a buckling mode whose mu is under this share of the search's largest is round-off
 
@@ -331,7 +331,7 @@ def buckling_modes(solution: FacetSolution, held: Sequence[tuple[int, int]], cou
         started = _started(Ks, Gs, far, guess)
         if started is None:
             return Buckling(factors=np.zeros(0), shapes=np.zeros((0, n, DOFS)), reversed_lowest=None, searched_to=far)
-        found, vectors = _nearest_above(Gs, *started, count)
+        found, vectors = _nearest_above(Gs, *started, count, RESTARTS)
         mu = -1.0 / found
     else:
         mu, vectors, searched_to = _searched(Ks, Gs, count)
@@ -434,16 +434,18 @@ def _under(K: csc_matrix, G: csc_matrix, near: float) -> tuple[float, object, cs
     return None if factor.negative or not factor.pivots.min() > 0 else (near, factor, A)
 
 
-def _nearest_above(G: csc_matrix, near: float, factor, A: csc_matrix, count: int) -> tuple[np.ndarray, np.ndarray]:
+def _nearest_above(G: csc_matrix, near: float, factor, A: csc_matrix, count: int, restarts: int | None = None) -> tuple[np.ndarray, np.ndarray]:
     """Up to `count` lowest factors above `near`, a factor under the lowest and close to it, and their shapes; `factor` the factors of
     A = K + near K_G. From there the loads already on, K_G phi = nu (K + near K_G) phi has nu = -1 / (lambda - near) for each factor lambda
-    of the loads as stated, the largest of all in size, and nu under 1 / near for every factor of the loads reversed."""
+    of the loads as stated, the largest of all in size, and nu under 1 / near for every factor of the loads reversed.
+    `restarts` stops a search whose time is not the caller's to spend; a buckling analysis asks several modes, often close together in a
+    wall pulled hard and sheared a little, and is let run until each is closed."""
     inverse = LinearOperator(A.shape, matvec=factor.solve, dtype=float)
     most = min(MOST_SEARCHED, A.shape[0] - 2)
     wanted = min(2 * count + 2, most)
     while True:
         try:
-            nu, vectors = eigsh(G, k=wanted, M=A, Minv=inverse, which="LM", maxiter=RESTARTS, tol=ENOUGH)
+            nu, vectors = eigsh(G, k=wanted, M=A, Minv=inverse, which="LM", maxiter=restarts, tol=ENOUGH)
         except (RuntimeError, ArpackNoConvergence) as exc:
             raise KernelError(f"the buckling modes could not be found ({exc})") from None
         stated = nu < 0
