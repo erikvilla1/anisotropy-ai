@@ -1,9 +1,11 @@
 {
  "agent": "scarf",
- "about": "Questions the flush scarf planner answers: every question of the banks sent to a scarf's plans (route scarf-plan). None yet: they come with the page.",
+ "about": "Questions the flush scarf planner answers: every question of the banks sent to a scarf's plans (route scarf-plan).",
  "questions": {
   "route": "scarf-plan"
  },
- "banks": [],
- "count": 0
+ "banks": [
+  "scarf.json"
+ ],
+ "count": 10
 }

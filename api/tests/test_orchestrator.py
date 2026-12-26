@@ -113,7 +113,7 @@ def test_every_read_a_stage_may_run_is_a_read_tool_of_its_agent_that_the_api_can
             assert tool.kind == "reads" and kind in tool.fits and tool_id in specialists.agent(agent).tools
             assert all(tool_list.tool(t).kind == "reads" for t in specialists.agent(agent).tools), "a read-only agent owns only reads"
     assert orchestrator.STATES == REQUEST_STATES and orchestrator.KINDS == REQUEST_KINDS
-    assert set(orchestrator.KINDS) <= set(orchestrator.PLANNER_OF) and set(orchestrator.PLANNER_OF) == set(tool_list.PROJECT_KINDS) - {"bolted"}, "a bolted joint is planned on its own page alone (ADR-0236)"
+    assert set(orchestrator.KINDS) <= set(orchestrator.PLANNER_OF) and set(orchestrator.PLANNER_OF) == set(tool_list.PROJECT_KINDS) - {"bolted", "scarf"}, "a bolted joint and a flush scarf are planned in their own conversations alone (ADR-0236, ADR-0243)"
 
 
 # ------------------------------------------------------------------------------------------- the list's checks

@@ -409,8 +409,17 @@ def scarf_digest(table: dict[str, Any]) -> str:
     return repair_digest(table)
 
 
+_PART_OF_AN_INCH = re.compile(r"(?<!and )(?<!and a )(?<!and-a-)\b(?:(?P<h>(?:a\s+)?half)|(?P<t>three[\s-]+quarters?)|(?P<q>(?:an?\s+|one\s+)?quarter))(?:\s+of)?(?:\s+an)?[\s-]+inch\b(?!\s+and\b)", re.I)
+
+
+def read_sentence(sentence: str) -> str:
+    """The sentence as the model is shown it and the checks read it: its numbers as every planner's (`decimal_points`), and a part of an inch said in words
+    in digits, "half an inch per ply" as "0.5 inch per ply", as a taper is often given. "One and a half inches" is left as it is."""
+    return decimal_points(_PART_OF_AN_INCH.sub(lambda found: f"{'0.5' if found['h'] else '0.75' if found['t'] else '0.25'} inch", sentence))
+
+
 def make_scarf_plan(assistant: Any, sentence: str, table: dict[str, Any], calls: list) -> Planned:
-    sentence = decimal_points(sentence)
+    sentence = read_sentence(sentence)
     return plan_with(assistant, calls, view=lambda refused: scarf_view(sentence, table, refused), schema=scarf_schema(),
                      check=lambda raw: check_scarf_plan(raw, sentence, table), system=SPECIALIST.instructions)
 

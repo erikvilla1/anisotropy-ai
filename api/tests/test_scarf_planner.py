@@ -157,6 +157,15 @@ def test_a_value_that_is_not_the_sentences_is_refused(words, entry, reason):
     assert any(reason in why for why in checked.reasons), checked.reasons
 
 
+def test_a_part_of_an_inch_in_words_is_read_as_a_number():
+    read = {"tapered half an inch per ply": "0.5 inch per ply", "a half-inch per ply": "0.5 inch per ply", "a quarter inch bond": "0.25 inch bond", "three quarters of an inch long": "0.75 inch long",
+            "one and a half inch long": "and a half inch", "cut the panel in half, 3 inch each": "in half, 3 inch"}
+    for words, digits in read.items():
+        assert digits in sp.read_sentence(words), words
+    words = sp.read_sentence("Taper it half an inch per ply")
+    assert change(words, said("scarf.length_per_ply", "0.5", "inch per ply"))["table"]["scarf"] == {"length_per_ply": 12.7}
+
+
 # ------------------------------------------------------------------------------------------- plans worked
 
 def test_a_scarf_of_plies_is_read_and_worked_with_the_removed_plies_put_back():

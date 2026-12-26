@@ -214,6 +214,14 @@ def ask_readers(questions: list[dict[str, Any]], store: Store, spend: Spend, cli
         return {"kind": "bolted", "state": made.state, "steps": made.steps, "done": planner.done_lines(made.steps), "question": made.question,
                 "unread": made.unread, "reason": made.reason, "writer": made.writer, "model": made.model}
 
+    def scarf_plans(body: dict[str, Any]) -> dict[str, Any]:
+        """The plan `POST /v1/workspace/scarf-plans` would answer for a sentence on the scarf a conversation holds (ADR-0243 amendment 2), as above."""
+        from anisotropy_api import scarf_planner
+
+        made = scarf_planner.make_scarf_plan(app.state.assistant, body["ask"], dict(body["scarf"]), [])
+        return {"kind": "scarf", "state": made.state, "steps": made.steps, "done": planner.done_lines(made.steps), "question": made.question,
+                "unread": made.unread, "reason": made.reason, "writer": made.writer, "model": made.model}
+
     def post(request: dict[str, Any]) -> dict[str, Any]:
         if request["reader"] == "plans":
             return coupon_plans(app.state.assistant, request["body"])
@@ -223,6 +231,8 @@ def ask_readers(questions: list[dict[str, Any]], store: Store, spend: Spend, cli
             return joint_plans(request["body"])
         if request["reader"] == "bolted-plans":
             return bolted_plans(request["body"])
+        if request["reader"] == "scarf-plans":
+            return scarf_plans(request["body"])
         if request["reader"] == "drafts":
             return drafts(request["body"])
         if request["reader"] == "part-plans":
