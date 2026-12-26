@@ -3,6 +3,7 @@ to Goland and Reissner's limit of a long lap, and to the same equations solved b
 engine's. Its values against solid models are in fea/tests/test_bent_lap_solid.py and in the decision record."""
 
 import math
+from dataclasses import replace
 
 import numpy as np
 import pytest
@@ -140,8 +141,8 @@ def test_a_peel_strength_is_held_against_the_peel():
     assert bent["load"] == load and bent["total"] == pytest.approx(20 * load)
     again = answer(adhesives=[glue], applied={"load": load})["bending"]
     assert again["at_load"]["peel"] == pytest.approx(35, rel=1e-4)
-    soft = answer(adhesives=[{"shear_modulus": 0.5, "thickness": 2, "peel_strength": 90}])["bending"]
-    assert soft["peel"]["load"] is None and soft["first"] in ("load_in", "load_out")  # never reached while the plates are plates
+    strong = answer(adhesives=[{**glue, "thickness": 2, "peel_strength": 900}])["bending"]
+    assert strong["peel"]["load"] is None and strong["peel"]["up_to"] > strong["load"]  # never reached while the plates are plates
 
 
 def test_a_load_past_the_one_the_adhesive_fails_at_has_no_state():
@@ -157,6 +158,73 @@ def test_an_adherend_that_is_weak_when_pressed_is_held_to_that_too():
     assert bent["adherends"]["load_out"] == {"checked": False}
     pressed = answer(applied={"load": bent["adherends"]["load_in"]["load"]})["bending"]["at_load"]["load_in"]
     assert 6 * pressed["moment"] / 9 - bent["adherends"]["load_in"]["load"] / 3 == pytest.approx(50, rel=1e-3)
+
+
+GLUE = {"shear_modulus": 1000, "thickness": 0.2, "shear_strength": 30}
+STRONG = {side: {"modulus": 70e3, "tension_strength": 1500} for side in ("load_in", "load_out")}
+
+
+def test_a_plate_is_not_said_to_break_first_where_the_adhesives_failure_is_not_known():
+    """The bond of 25 mm passes no more than 30 x 25 = 750 N/mm however much the adhesive yields; the plates' surfaces reach 1,500 MPa at 2,048."""
+    bent = answer(adherends=STRONG, adhesives=[GLUE], applied={"load": 100})["bending"]
+    assert (bent["first"], bent["load"], bent["missing"]) == (None, None, ["plastic_strain"]) and "reserve" not in bent
+    assert bent["adherends"]["load_in"]["load"] > 750 and bent["adherends"]["load_in"]["past_limit"]
+    unknown = answer(adherends=STRONG, adhesives=[{key: GLUE[key] for key in ("shear_modulus", "thickness")}], applied={"load": 100})["bending"]
+    assert unknown["first"] is None and unknown["missing"] == ["shear_strength"]
+    weak = answer(adherends={"load_in": {"modulus": 70e3, "tension_strength": 100}, "load_out": {"modulus": 70e3}}, adhesives=[GLUE], applied={"load": 50})["bending"]
+    assert weak["first"] == "load_in" and weak["load"] < weak["elastic_limit"]["load"] and not weak["adherends"]["load_in"]["past_limit"] and weak["missing"] == ["load_out"]
+    known = answer(adherends=STRONG, adhesives=[{**GLUE, "plastic_strain": 0.5}], applied={"load": 100})["bending"]
+    assert known["first"] == "adhesive" and known["load"] <= 750 and known["missing"] == []
+
+
+# Two plates of 70 GPa on 0.2 mm of 1,000 MPa in shear, each running on alone to an end that can turn, solved in plane strain in CalculiX as they turn
+# (the scripts are not in the repository): the load, the bending moment factor at each end of the lap and the largest peel, a mean through the film.
+FREE = [((1.5, 6, 25), (60, 60), 60, (0.361, 1.134, 26.78)), ((2, 12, 30), (100, 100), 90, (0.300, 1.296, 40.34)), ((3, 3, 25), (100, 20), 150, (0.851, 0.473, 44.02))]
+
+
+@pytest.mark.parametrize(("sizes", "free", "load", "solved"), FREE)
+def test_how_far_the_plates_run_on_decides_where_they_do_not_run_far(sizes, free, load, solved):
+    wide = 1 / (1 - 0.3**2)
+    own = lap(t_in=sizes[0], t_out=sizes[1], length=sizes[2], shear=1000, e_in=70e3 * wide, e_out=70e3 * wide)
+    states = bent_states(replace(own, free_m=(free[0] / 1e3, free[1] / 1e3)), load * 1e3)
+    assert [factor[0] for factor in states.factors()] == pytest.approx(solved[:2], rel=0.01)
+    assert states.largest_peel_pa()[0] / 1e6 == pytest.approx(solved[2], rel=0.03)
+    assert bent_states(own, load * 1e3).largest_peel_pa()[0] / 1e6 < 0.87 * solved[2]  # endless plates read too good here
+    enough = bent_states(replace(own, free_m=own.needed_free_m(load * 1e3)), load * 1e3)
+    assert enough.largest_peel_pa()[0] == pytest.approx(bent_states(own, load * 1e3).largest_peel_pa()[0], rel=0.05)
+    with pytest.raises(ValueError, match="free length"):
+        replace(own, free_m=(0.0, 1.0))
+
+
+def test_the_answer_says_how_far_the_plates_have_to_run_on():
+    alike = answer(applied={"load": 300})["bending"]["free_length"]
+    rate = math.sqrt(215.3 / (70e3 * 27 / 12))  # the elastic limit is the lowest load a number is given at
+    assert alike["load_in"] == alike["load_out"] == {"stated": False, "at_least": pytest.approx(2 / rate, rel=0.002)}
+    thin = {"steps": [{"length": 30, "load_in_thickness": 2, "load_out_thickness": 12}], "adhesives": [{**GLUE, "plastic_strain": 0.5, "peel_strength": 40}], "applied": {"load": 150}}
+    assert answer(**thin)["bending"] == {"worked": False, "why": "free_length"}
+    plates = {side: {"modulus": 70e3, "tension_strength": 300, "free_length": 100} for side in ("load_in", "load_out")}
+    short = answer(**thin, adherends=plates)["bending"]
+    assert short["free_length"]["load_in"] == {"stated": True, "length": pytest.approx(100)}
+    assert short["first"] == "peel" and short["load"] == pytest.approx(93.2, rel=0.01) and short["at_load"]["peel"] > 40  # taken as endless: 375
+    far = answer(**thin, adherends={side: {**row, "free_length": 5000} for side, row in plates.items()})["bending"]
+    assert far["peel"]["load"] == pytest.approx(374.5, rel=0.01)
+
+
+def test_the_peel_under_a_load_is_the_one_its_strength_is_held_against():
+    """The adhesive yields long before: both are an elastic adhesive's, and a solid model whose adhesive yields puts the peel at 22.9 MPa under 200 N/mm."""
+    joint = {"steps": [{"length": 72, "load_in_thickness": 1, "load_out_thickness": 6}], "adhesives": [{**GLUE, "shear_strength": 20, "plastic_strain": 0.3, "peel_strength": 30}],
+             "adherends": {"load_in": {"modulus": 70e3, "tension_strength": 500, "free_length": 300}, "load_out": {"modulus": 70e3, "tension_strength": 500, "free_length": 400}}}
+    bent = answer(**joint, applied={"load": 200})["bending"]
+    assert 22.9 < bent["at_load"]["peel"] < 1.1 * 22.9 and bent["at_load"]["peak_shear"] == pytest.approx(20)
+    at = answer(**joint, applied={"load": bent["peel"]["load"]})["bending"]
+    assert at["at_load"]["peel"] == pytest.approx(30, rel=1e-3) and at["peel"]["reserve"]["factor"] == pytest.approx(1)
+
+
+def test_the_peel_of_a_soft_adhesive_is_not_given():
+    """It hardly changes its volume, so a thin film of it is far stiffer across than three times its shear modulus: that reads the peel up to 2.8 times low."""
+    bent = answer(adhesives=[{"shear_modulus": 10, "thickness": 0.2, "peel_strength": 5}], applied={"load": 20})["bending"]
+    assert bent["peel"] == {"checked": False, "why": "soft"} and bent["at_load"]["peel"] is None
+    assert bent["at_load"]["load_in"]["surface"] > 20 / 3
 
 
 def test_the_joint_read_from_its_other_end_is_the_same():

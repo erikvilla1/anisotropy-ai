@@ -4292,7 +4292,21 @@
        },
        "at_load": null,
        "first": null,
-       "load": null
+       "load": null,
+       "missing": [
+        "load_in",
+        "load_out"
+       ],
+       "free_length": {
+        "load_in": {
+         "stated": false,
+         "at_least": 60.716158016422675
+        },
+        "load_out": {
+         "stated": false,
+         "at_least": 60.716158016422675
+        }
+       }
       },
       "above_lowest": null
      }
