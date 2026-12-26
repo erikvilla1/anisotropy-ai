@@ -94,6 +94,9 @@ WHOLE_CHECK = "held as a whole"  # `part_rigid.held_check`
 WHOLE_SAYS = ("the loads balance one another where the supports leave the part free, so the solve held it only against moving as a "
               "whole, at the fewest points, where the holds carry no force and change no stress")
 WHOLE_SHORT = "it is held against moving as a whole where its loads balance"
+MOVED_SAYS = ("the supports' moves do not push the part where the supports leave it free, so the solve held it only against moving as "
+              "a whole, at the fewest points, where the holds carry no force and change no stress")  # no load, a support that moves
+MOVED_SHORT = "it is held against moving as a whole where its supports' moves do not push it"
 
 
 class PartStandingRefused(ValueError):
@@ -208,7 +211,8 @@ def part_standing(result: dict, part_map: dict, setup: dict) -> dict[str, Any]:
     if rigid["held"]:
         checks.append(_check("held", "pass", "the supports hold the part against every rigid motion"))
     elif whole is not None and whole.get("passed") and not rigid["loads_push_it"]:  # held as a whole by the solve (ADR-0169 am. 10, 17)
-        checks.append(_check("held", "pass", WHOLE_SAYS))
+        moved = not setup.get("loads") and any(s.get("moves_mm") for s in setup.get("supports") or [])  # (ADR-0169 amendment 20)
+        checks.append(_check("held", "pass", MOVED_SAYS if moved else WHOLE_SAYS))
     else:
         words = "; ".join(rigid["free_words"])
         if rigid["certain"]:
@@ -470,7 +474,8 @@ def opening(result: dict, checks: list[dict], governing: dict | None, trusted: b
             first += f"; ultimate load at {_num(float(ultimate), 4)} times them."
         else:
             first += f"; ultimate load {_num(float(ultimate), 4)} times them on this mesh, not settled."
-    held = [WHOLE_SHORT if c["says"] == WHOLE_SAYS else SHORT[c["name"]] for c in checks if c["verdict"] == "pass" and c["name"] in SHORT]
+    held = [{WHOLE_SAYS: WHOLE_SHORT, MOVED_SAYS: MOVED_SHORT}.get(c["says"], SHORT[c["name"]])
+            for c in checks if c["verdict"] == "pass" and c["name"] in SHORT]
     out = [first]
     if not trusted:
         out.append("Not to be trusted yet:")
