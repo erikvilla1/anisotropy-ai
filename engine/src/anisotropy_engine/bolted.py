@@ -18,6 +18,8 @@ way of failing needs, which comes first, and the layout beside the published des
     [[rows]]  spacing (to the next row, along the load), bolts (how many across the width); the first row is the one the load reaches first
               # in the inner member. A patch's rows are those on one side of its hole; the other side is its mirror image
     [applied] load        # per unit width of the whole joint, tension
+              force       # or a total force, which stays as it is when the joint is given another width
+              strip       # the width that force was given with, where nobody has said whether that is the joint's or a strip of it (`_force_unclear`)
               on          # "half" where the engineer counts loads on one half of a symmetric joint in double shear: the answer then leads with them
     [stiffness]     method: whole_joint (when not stated) or half_joint (when not stated and the loads are counted on half); constants: bolted_metal, riveted_metal, bolted_composite
                     held: the point the stiffness matrix is reduced by, last_outer (when not stated) or first_inner
@@ -67,6 +69,7 @@ HUTH = {"bolted_metal": (2 / 3, 3.0), "riveted_metal": (2 / 5, 2.2), "bolted_com
 CONSTANT_WORDS = {"bolted_metal": "bolted metal plates", "riveted_metal": "riveted metal plates", "bolted_composite": "bolted carbon/epoxy plates"}
 HELD = ("last_outer", "first_inner")  # the point the joint's stiffness matrix is reduced by: where the load leaves, or where it comes in
 HALVES = ("whole", "half")
+WIDTH_IS = ("joint", "strip", "unclear")  # what the width a force is given with is: the whole joint's, or that of each strip of it
 MATRIX_ROWS = 8  # the matrix is written out up to so many rows of bolts
 CONCENTRATIONS = ("end_distance", "width_only")
 AVERAGE = "none"  # the net section at its average stress, with no concentration, where the engineer asks for that
@@ -194,7 +197,7 @@ class Bolted:
         self.hole = self.bolt.get("hole_diameter", self.bolt["diameter"])
         if self.hole < self.bolt["diameter"]:
             raise ValueError("The bolt's hole is smaller than the bolt")
-        self.layout = self._row(data.get("layout") or {}, "The layout", LAYOUT_KEYS)
+        self.layout = self._row(_layout_taken(data), "The layout", LAYOUT_KEYS)
         covers = self._row(data.get("patch") or {}, "The patch", PATCH_KEYS)
         if covers and self.kind != "patch":
             raise ValueError("The hole a patch covers is stated for a patch, not for a joint")
@@ -202,15 +205,21 @@ class Bolted:
         if self.covers is not None and self.layout.get("width", math.inf) <= self.covers:
             raise ValueError("The patch is no wider than the hole it covers")
         self._rows(data["rows"])
-        applied = _table(data.get("applied") or {}, "The load", {"load", "force", "on"}, set())
+        applied = _table(data.get("applied") or {}, "The load", {"load", "force", "strip", "on"}, set())
         self.half = _choice(applied.get("on", HALVES[0]), "What the loads are counted on", HALVES) == "half"
         if self.half and self.planes == 1:
             raise ValueError("Only a joint in double shear has two halves for the load to be on")
         self.load = None if applied.get("load") is None else self._load(applied["load"])
+        on_strip = applied.get("strip") is not None and applied.get("force") is not None and self.load is None
+        if on_strip and not self.open:  # the same per unit width whichever way it is read, as `_force_unclear` found nothing
+            self.load = _number(applied["force"], "The load") * self.force_unit / (_number(applied["strip"], "The width the load is on") * self.system["length"][0])
         if self.load is None and applied.get("force") is not None:
             # kept as the force it is stated as, so that another width or spacing leaves it as it is; with no width and no bolts counted it is on one line of bolts
             self.load = _number(applied["force"], "The load") * self.force_unit / (1.0 if self.open else self.width or self.strip)
-        self.force_stated = applied.get("force") is not None and applied.get("load") is None
+        self.on_strip = on_strip and not self.open
+        if self.on_strip and "width" not in (data.get("layout") or {}):
+            self.width = None  # no total is told: on a wider joint it may be more than the force
+        self.force_stated = applied.get("force") is not None and applied.get("load") is None and not self.on_strip
         self.one_line = self.force_stated and not self.open and self.width is None
         stiffness = self._row(data.get("stiffness") or {}, "The bolts' stiffness", STIFFNESS_KEYS)
         self.method = stiffness.get("method", METHODS[1] if self.half else METHODS[0])  # one who counts loads on half of the joint works it by halves
@@ -470,6 +479,33 @@ class Bolted:
 MODE_WORDS = {"bolt_shear": "the bolts shear", "bearing": "bearing at the holes", "net_section": "tension across the holes", "shear_out": "shear-out behind the holes"}
 
 
+def _layout_taken(table: dict) -> dict:
+    """The layout with the width a force was given with as the joint's, where the joint has no width of its own nor a spacing: the bolts counted are
+    those in it, whichever of the two it is."""
+    layout, applied = table.get("layout") or {}, table.get("applied") or {}
+    if not isinstance(layout, dict) or not isinstance(applied, dict) or not {"force", "strip"} <= set(applied) or "load" in applied or {"width", "pitch"} & set(layout):
+        return layout
+    return layout | {"width": applied["strip"]}
+
+
+def _force_unclear(table: dict) -> str | None:
+    """What has to be asked where a force was given with a width and nobody has said whether that is the whole joint's or each strip's, and the joint is
+    now of another width: "30 kN on 100 mm" is then two loads. None while the two are the same."""
+    layout, applied = _layout_taken(table), table.get("applied") or {}
+    if not isinstance(applied, dict) or not {"force", "strip"} <= set(applied) or "load" in applied:
+        return None
+    strip, whole, pitch = applied["strip"], layout.get("width"), layout.get("pitch")
+    counts = [row.get("bolts") if isinstance(row, dict) else None for row in table.get("rows") or []]
+    widths = [whole] if whole is not None else [pitch * count for count in counts] if pitch is not None and counts and None not in counts else []
+    if all(abs(width - strip) <= 1e-6 * strip for width in widths):
+        return None
+    system = UNIT_SYSTEMS[table["units"]]
+    force, unit = applied["force"] / (2 if applied.get("on") == "half" else 1), FORCES[system["N"][1]][1]
+    if unit == "N" and force >= 1000:
+        force, unit = force / 1000, "kN"
+    return f"whether the {force:.6g} {unit} is on the whole joint or on each {strip:.6g} {system['length'][1]} of its width"
+
+
 def bolted_missing(table: dict) -> list[str]:
     """What a bolted joint's table still needs before it can be worked, each in an engineer's words; none for a table that states enough. Only what
     the answer turns on is here (ADR-0236 amendment 3): the rows' spacing and the moduli where the bolts' stiffness decides who carries what, and not
@@ -477,7 +513,7 @@ def bolted_missing(table: dict) -> list[str]:
     stiffness needs it; a width where a load per unit width or a net section does. One plate alone may be stated. A strength is never here: a joint is
     worked without one, and the check it is for is left out and named."""
     row = lambda value: value if isinstance(value, dict) else {}  # noqa: E731
-    members, bolt, layout, applied = row(table.get("members")), row(table.get("bolt")), row(table.get("layout")), row(table.get("applied"))
+    members, bolt, layout, applied = row(table.get("members")), row(table.get("bolt")), row(_layout_taken(table)), row(table.get("applied"))
     sides = {side: row(members.get(side)) for side in SIDES}
     patch, double = table.get("kind") == "patch", table.get("shear") == "double"
     rows = [row(value) for value in table.get("rows") or []]
@@ -531,6 +567,8 @@ def bolted_missing(table: dict) -> list[str]:
         out.append(f"the distance from the last holes to {of}, or the stress concentration Kte to use")
     if "shear_strength" not in bolt and not any(strengths.values()) and len(rows) <= 1 and not loaded:
         out.append("the strengths, to find the load it fails at (each plate's in tension and in bearing, the bolts' in shear), or the load it carries")
+    if unclear := _force_unclear(table):
+        out.append(unclear)
     return out
 
 
@@ -894,7 +932,7 @@ def _drawing(joint: Bolted) -> dict:
 # --------------------------------------------------------------------------------------------------------------- a joint stated in values
 
 _GROUPS = {"members": {**MEMBER_KEYS, "half_thickness": "length"}, "bolt": BOLT_KEYS, "layout": LAYOUT_KEYS, "patch": PATCH_KEYS, "rows": ROW_KEYS,
-           "applied": {"load": "N", "force": "force", "width": "length", "on": HALVES}, "stiffness": STIFFNESS_KEYS, "concentration": CONCENTRATION_KEYS}
+           "applied": {"load": "N", "force": "force", "width": "length", "width_is": WIDTH_IS, "on": HALVES}, "stiffness": STIFFNESS_KEYS, "concentration": CONCENTRATION_KEYS}
 DIAMETERS = "D"  # a length stated as so many bolt diameters: W = 5d is 5 D
 
 
@@ -942,6 +980,8 @@ def _in_units(data: dict, units: str) -> dict:
     convert(out.get("applied"), {"load": "N"})
     if "force" in (out.get("applied") or {}):
         out["applied"]["force"] = _tidy(out["applied"]["force"] * FORCES[old["N"][1]][0] / FORCES[new["N"][1]][0])
+    if "strip" in (out.get("applied") or {}):
+        out["applied"]["strip"] = _tidy(out["applied"]["strip"] * old["length"][0] / new["length"][0])
     return out
 
 
@@ -1054,20 +1094,37 @@ def describe_bolted(data: dict | None, entries: list[dict], whole: bool = False)
 
 def _applied(table: dict, loads: dict, system: dict) -> None:
     """The load a description states, as the table keeps it: per unit width of the whole joint, or as the total force it is stated as, which is
-    then the same whatever width, spacing or number of bolts the joint is given afterwards. A force on a width that is not stated as the joint's
-    is a load per unit width."""
+    then the same whatever width, spacing or number of bolts the joint is given afterwards. A force given with a width is one or the other by what
+    that width is (`width_is`): the joint's, or each strip's. Where that is not said the width is kept beside the force as `strip`, both readings being the same until the
+    joint's width is another (`_force_unclear`); a width beside another that the joint has is a strip's."""
     if "load" in loads and "force" in loads:
         raise ValueError("The load is stated once: per unit width, or as a total force")
     twice = loads.get("on", (table.get("applied") or {}).get("on")) == "half"  # once counted on half, the next load is too, until the sentence says otherwise
     if twice and table.get("shear") != "double":
         raise ValueError("Only a joint in double shear has two halves for the load to be on")
     held, whole, key = {"on": "half"} if twice else {}, (table.get("layout") or {}).get("width"), "load"
+    before, says = table.get("applied") or {}, loads.get("width_is")
+    open_still = "force" in before and "strip" in before and "load" not in before
+    on_width = loads.get("width", before.get("strip") if open_still else None)
+    if "force" not in loads and "load" not in loads and open_still and (says in WIDTH_IS[:2] or "width" in loads and abs(loads["width"] - before["strip"]) <= 1e-6 * before["strip"] and says != "unclear"):
+        # what was asked is answered, by a word or by the strip's width said again: the force that is held is one or the other
+        if says == "joint":
+            table["applied"] = {"force": before["force"]} | held
+            if whole is None:
+                table.setdefault("layout", {})["width"] = before["strip"]
+        else:
+            table["applied"] = {"load": _tidy(before["force"] * FORCES[system["N"][1]][0] / (before["strip"] * system["length"][0]) / system["N"][0])} | held
+        return
     if "load" in loads:
         load = loads["load"]
-    elif "force" in loads and "width" in loads and (whole is None or abs(loads["width"] - whole) > 1e-9 * whole):  # on a width that is not the joint's own ("30 kN on every 100 mm"): a load per unit width
-        load = _tidy(loads["force"] / (loads["width"] * system["length"][0]) / system["N"][0])
+    elif "force" in loads and on_width is not None and (says == "strip" or says is None and whole is not None and abs(on_width - whole) > 1e-9 * whole and "width" in loads):  # "30 kN on every 100 mm"
+        load = _tidy(loads["force"] / (on_width * system["length"][0]) / system["N"][0])
     elif "force" in loads:
         key, load = "force", _tidy(loads["force"] / FORCES[system["N"][1]][0])
+        if on_width is not None and (says == "unclear" or says is None and (whole is None or "width" not in loads)):
+            held = held | {"strip": on_width}
+        elif on_width is not None and says == "joint" and whole is None:
+            table.setdefault("layout", {})["width"] = on_width
     else:
         if twice:
             table["applied"] = (table.get("applied") or {}) | held
@@ -1076,8 +1133,8 @@ def _applied(table: dict, loads: dict, system: dict) -> None:
         return
     if load:
         table["applied"] = {key: _tidy(2 * load) if twice else load} | held
-    elif held:
-        table["applied"] = held
+    elif twice:
+        table["applied"] = {"on": "half"}
     else:
         table.pop("applied", None)
 
@@ -1121,10 +1178,15 @@ def bolted_words(table: dict, entries: list[dict]) -> list[str]:
         elif name == "kind":
             parts["kind"] = ["a bolted patch over a hole" if patch else "a bolted joint"]
         elif name == "applied":
-            if key not in ("load", "force"):
+            if key == "width_is":
+                loads = table.get("applied") or {}
+                parts.setdefault("applied", [f"the load: {loads['force']:.6g} {FORCES[system['N'][1]][1]} in all" if "force" in loads and "strip" not in loads else f"the load: {loads['load']:.6g} {system['N'][1]} on the whole joint"]
+                                 if "load" in loads or "force" in loads and "strip" not in loads else [])
+            elif key not in ("load", "force"):
                 parts.setdefault("applied", ["loads counted on half of the joint"] if key == "on" and entry["value"] == "half" and "load" not in table["applied"] else [])  # else said with the load itself
             elif "force" in (table.get("applied") or {}):
-                parts["applied"] = [f"the load: {entry['value']} {entry.get('unit')} in all{', on half of it' if table['applied'].get('on') == 'half' else ''}"]
+                strip = table["applied"].get("strip")
+                parts["applied"] = [f"the load: {entry['value']} {entry.get('unit')} {'in all' if strip is None else f'on {strip:.6g} {system["length"][1]} of width'}{', on half of it' if table['applied'].get('on') == 'half' else ''}"]
             elif "load" not in (table.get("applied") or {}):
                 parts["applied"] = ["no load"]
             else:
@@ -1151,7 +1213,7 @@ def in_all(data: dict, report: dict) -> tuple[float, str]:
     """The load a joint fails at with its unit, as its own load is told: a total force where that is one, so that joints of different widths or
     spacings can be set beside each other, and else a load per unit width."""
     total = (data.get("applied") or {}).get("force")
-    if total is None or "load" in data["applied"]:
+    if total is None or {"load", "strip"} & set(data["applied"]):
         return report["failure"]["load"], report["units"]["load"]
     return (report["failure"]["margin"] + 1) * total / (2 if report.get("half") else 1), report["units"]["force"]
 
@@ -1168,12 +1230,17 @@ def compare_bolted(data: dict, path: str, values: list, unit: str | None = None)
     for value in values:
         try:
             report = bolted_report(Bolted(describe_bolted(data, [{"path": path, "value": value, "unit": unit}])))
+        except MissingValues as asked:
+            if "strip" in (data.get("applied") or {}):  # a force of two readings, set beside itself on other widths
+                raise
+            rows.append({"value": value, "refused": str(asked)})
+            continue
         except ValueError as refused:
             rows.append({"value": value, "refused": str(refused)})
             continue
         rows.append({"value": value, "failure": report["failure"], "shares": [row["share"] for row in report["rows"]],
                      "highest_bolt": max(row["share"] / row["bolts"] for row in report["rows"]), "rules_missed": [rule["words"] for rule in report["rules"] if rule["meets"] is False],
-                     **({"in_all": in_all(data, report)[0]} if report["failure"] and "force" in (data.get("applied") or {}) else {}),
+                     **({"in_all": in_all(data, report)[0]} if report["failure"] and "force" in (applied := data.get("applied") or {}) and "strip" not in applied else {}),
                      **({"not_checked": report["not_checked"], "asks": report["asks"]} if report.get("at_most") else {})})
     if all("refused" in row for row in rows):
         raise ValueError(rows[0]["refused"])

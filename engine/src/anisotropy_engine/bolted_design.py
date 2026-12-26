@@ -152,7 +152,7 @@ def size_bolted(data: dict, path: str) -> dict:
         raise MissingValues("The distance to the plate's end needs the plate's strength in shear", ["each plate's shear strength" if len(strengthless) == 2 else
                             f"the shear strength of {joint.called(strengthless[0]) if joint else 'the other plate'}"])
     sense, stated, count = SIZED[path], _of(data, path), path in _COUNTS
-    if path == "layout.pitch" and loads.get("force") and "width" not in (data.get("layout") or {}):  # the whole force is on the bolts there are: the wider the strip of each, the better
+    if path == "layout.pitch" and loads.get("force") and "strip" not in loads and "width" not in (data.get("layout") or {}):  # the whole force is on the bolts there are: the wider the strip of each, the better
         sense = "least"
     assumed = path == "rows.all.bolts" and not data.get("rows")
     base = describe_bolted(data, [{"path": "rows.count", "value": 1, "unit": None}]) if assumed else copy.deepcopy(data)

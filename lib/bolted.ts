@@ -374,7 +374,8 @@ export function boltedValues(table: BoltedTable, report: BoltedReport): { is: st
   add(report.kind === "patch" ? "Rows of bolts each side of the hole" : "Rows of bolts", rows.length, "");
   if (gaps.length) out.push({ is: "Row to row", value: withUnit(gaps.map((g) => shown(g, 6)).join(", "), units.length) });
   add(report.half ? "Load on the whole joint" : "Load", group("applied").load, units.load);
-  add("Load on the whole width", group("applied").force, units.force);
+  const strip = group("applied").strip;
+  add(typeof strip === "number" ? `Load on ${withUnit(shown(strip, 6), units.length)} of width` : "Load on the whole width", group("applied").force, units.force);
   return out;
 }
 

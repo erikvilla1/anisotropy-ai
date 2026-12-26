@@ -408,16 +408,58 @@ def test_a_total_force_stays_the_same_when_the_width_the_spacing_or_the_bolts_ch
 
 def test_a_force_on_each_strip_of_width_is_a_load_per_unit_width_whatever_the_joints_width():
     """The solver review's case: 30 kN on every 100 mm, then a joint 400 mm wide, is 120 kN in all."""
-    entries = [stated("applied.force", 30, "kN"), stated("applied.width", 100, "mm")]
+    entries = [stated("applied.force", 30, "kN"), stated("applied.width", 100, "mm"), stated("applied.width_is", "strip")]
     strip = describe_bolted(one_row(), entries)
     assert strip["applied"] == {"load": pytest.approx(300)} and "width" not in strip["layout"]
     assert bolted_words(strip, entries) == ["the load: 30 kN on each 100 mm of width (300 N/mm on the whole joint)"]
     joint = describe_bolted(strip, [stated("layout.width", 400, "mm")])
     assert answer(joint)["at"]["load"] == pytest.approx(300) and answer(joint)["failure"]["margin"] == pytest.approx(answer(strip)["failure"]["margin"])
-    counted = describe_bolted(one_row(rows=[{"bolts": 4}], layout={"pitch": 25.0, "edge_distance": 24.0}), [stated("applied.force", 5, "kN"), stated("applied.width", 50, "mm")])
+    counted = describe_bolted(one_row(rows=[{"bolts": 4}], layout={"pitch": 25.0, "edge_distance": 24.0}), [stated("applied.force", 5, "kN"), stated("applied.width", 50, "mm"), stated("applied.width_is", "strip")])
     assert answer(counted)["at"]["load"] == pytest.approx(100)
     apart = describe_bolted(one_row(layout={"pitch": 40.0, "width": 150.0, "edge_distance": 24.0}), [stated("applied.force", 60, "kN"), stated("applied.width", 300, "mm")])
     assert apart["applied"] == {"load": pytest.approx(200)}
+
+
+def test_a_force_on_a_width_nobody_says_the_joints_is_asked_about_once_the_width_is_another():
+    """The second look's case: "30 kN on a strip 100 mm wide", then a joint 400 mm wide. The two readings are one at 100 mm and a factor of 4 apart at 400."""
+    entries = [stated("applied.force", 30, "kN"), stated("applied.width", 100, "mm")]
+    table = describe_bolted(one_row(), entries)
+    assert table["applied"] == {"force": 30000.0, "strip": 100.0} and bolted_words(table, entries) == ["the load: 30 kN on 100 mm of width"]
+    report = answer(table)
+    assert report["at"]["load"] == pytest.approx(300) and "force" not in report["at"] and "stated" not in report["at"] and bolted_missing(table) == []
+    asked = "whether the 30 kN is on the whole joint or on each 100 mm of its width"
+    for changes in ([stated("layout.width", 400, "mm")], [stated("rows.all.bolts", 2)]):  # 2 bolts 40 mm apart are 80 mm of width
+        wider = describe_bolted(table, changes)
+        assert asked in bolted_missing(wider)
+        with pytest.raises(MissingValues) as needed:
+            Bolted(wider)
+        assert needed.value.missing == [asked]
+    wider = describe_bolted(table, [stated("layout.width", 400, "mm")])
+    strip, joint = (describe_bolted(table, [stated("layout.width", 400, "mm"), stated("applied.width_is", which)]) for which in ("strip", "joint"))
+    assert strip["applied"] == {"load": pytest.approx(300)} and joint["applied"] == {"force": 30000.0}
+    assert answer(strip)["at"]["load"] == pytest.approx(300) and answer(joint)["at"]["load"] == pytest.approx(75)
+    assert describe_bolted(wider, [stated("applied.width", 100, "mm")])["applied"] == {"load": pytest.approx(300)}  # "on every 100 mm" answers it too
+    assert bolted_missing(describe_bolted(table, [stated("layout.width", 100, "mm")])) == []  # the same width: still one load
+    assert describe_bolted(table, [stated("applied.width_is", "joint")])["layout"]["width"] == 100
+    with pytest.raises(MissingValues):
+        compare_bolted(table, "layout.width", [100, 200], "mm")
+    inches = describe_bolted(table, [stated("units", "US")])
+    assert inches["applied"]["strip"] == pytest.approx(100 / 25.4) and answer(inches)["failure"]["margin"] == pytest.approx(report["failure"]["margin"])
+
+
+def test_bolts_counted_in_a_width_with_no_spacing_are_in_the_width_the_force_is_on():
+    table = describe_bolted(one_row(rows=[{"bolts": 4}], layout={"edge_distance": 24.0}), [stated("applied.force", 30, "kN"), stated("applied.width", 100, "mm")])
+    assert bolted_missing(table) == [] and answer(table)["rows"][0]["bolt_load"] == pytest.approx(7500)
+    fewer = describe_bolted(table, [stated("rows.all.bolts", 2)])  # still 30 kN on that width
+    assert answer(fewer)["rows"][0]["bolt_load"] == pytest.approx(15000)
+
+
+def test_half_of_a_joint_under_a_force_of_two_readings_is_asked_about_by_the_force_as_it_was_said():
+    table = describe_bolted(one_row(shear="double"), [stated("applied.force", 30, "kN"), stated("applied.width", 100, "mm"), stated("applied.on", "half")])
+    assert table["applied"] == {"force": 60000.0, "on": "half", "strip": 100.0}
+    wider = describe_bolted(table, [stated("layout.width", 400, "mm")])
+    assert bolted_missing(wider)[-1].startswith("whether the 30 kN is on the whole joint")
+    assert describe_bolted(wider, [stated("applied.width_is", "strip")])["applied"] == {"load": pytest.approx(600), "on": "half"}
 
 
 def test_joints_under_one_total_force_are_set_beside_each_other_by_the_force_they_fail_at():
