@@ -57,7 +57,7 @@ from .calculix import CalculixError
 from .part_files import write_files
 from .part_beam import implied_stiffness
 from .part_beside import not_found, put_beside
-from .part_cases import CASES_STAGE, has_load_cases, solve_cases, solve_load_cases
+from .part_cases import CASES_STAGE, all_loads, case_setup, has_load_cases, load_case_setups, solve_cases, solve_load_cases
 from .part_field import OUTPUT_KEY as FIELD_KEY
 from .part_field import write_field
 from .part_hole_study import SETTLE_STAGE
@@ -137,7 +137,7 @@ def headline(answer: dict) -> str:
     if not (found or {}).get("first") or answer.get("analysis", "static") not in JUDGED:
         return _headline(answer)
     of = "the loads" if found.get("case") is None else f"load case {found['case']}"
-    return f"{_headline(answer)}; it buckles first, at {found['factor']:.3g} times {of}"
+    return f"{_headline(answer)}; it buckles first, at {'no more than ' if found.get('settled') is False else ''}{found['factor']:.3g} times {of}"
 
 
 def _headline(answer: dict) -> str:
@@ -217,15 +217,18 @@ def _headline(answer: dict) -> str:
                if unsettled else ""))
 
 
-def coarser_solve(step: Path, part_map: dict, setup: dict, solved: Solved, most: int) -> Callable[[float], Solved]:
-    """The answer's own loads solved again as a static setup with elements of a size, mm, its holes' rings kept and its narrow walls'
-    rows laid as the study of the displacement lays them: what `part_beside.put_beside` asks where that study solved no coarser mesh."""
-    static = {key: value for key, value in setup.items() if key not in ("analysis", "modes", "law", "fracture_energies")}
+def solve_again(step: Path, part_map: dict, setup: dict, solved: Solved, most: int) -> Callable[[float], Solved]:
+    """The answer's own loads, every load case of a setup that has them, solved again as a static setup with elements of a size, mm, its
+    holes' rings kept and its narrow walls' rows laid as the study of the displacement lays them: what `part_beside.put_beside` asks
+    where that study solved no such mesh."""
+    cases = load_case_setups(setup) if has_load_cases(setup) else None
+    static = {key: value for key, value in (setup if cases is None else all_loads(setup)).items()
+              if key not in ("analysis", "modes", "law", "fracture_energies")}
     model = solved.model
 
     def again(size: float) -> Solved:
-        return solve(step, part_map, static, size, most_elements=most, round_a_hole=model.round_a_hole,
-                     across=rows_at(size, model.element_size_mm, model.across), size_rule="a mesh coarser than the answer's, for its buckling")
+        return solve(step, part_map, static, size, most_elements=most, round_a_hole=model.round_a_hole, load_cases=cases,
+                     across=rows_at(size, model.element_size_mm, model.across), size_rule="a mesh of its own, for the part's buckling")
 
     return again
 
@@ -279,7 +282,7 @@ def main(argv: list[str] | None = None) -> int:
         step, part_map, setup, size = read_request(args.request)
         found = cases = load_cases = size_study = None
         sample_fields: dict = {}
-        swept = sweep_asked(args.request)
+        swept, asked = sweep_asked(args.request), setup  # `asked`: the setup whose loads the answer is to, every load case of them
         if has_load_cases(setup):  # each case its own setup (ADR-0169 amendment 13); the governing one's setup from here on
             if study_asked(args.request):
                 raise PartSolveRefused("A request asks for a mesh study of a setup with load cases: study one case's setup")
@@ -289,8 +292,10 @@ def main(argv: list[str] | None = None) -> int:
             solved, own, size_study, sample_fields = solve_study(step, part_map, setup, swept, size, most_elements=args.most,
                                                                 on_stage=progress, out=args.out)
             step, part_map, setup = own["step"], own["part_map"], own["setup"]
+            asked = setup
         elif swept is not None:
             solved, cases = solve_cases(step, part_map, setup, swept, size, most_elements=args.most, on_stage=progress)
+            asked = case_setup(setup, cases, cases["values"][0])  # the answer is the first case's
         elif study_asked(args.request):
             solved, found = study(step, part_map, setup, size, most_elements=args.most, on_stage=progress)
         else:
@@ -326,7 +331,7 @@ def main(argv: list[str] | None = None) -> int:
     if answer.get("analysis", "static") in JUDGED and answer["solver"]["name"] == SOLVER:  # whether it buckles before its plies fail
         try:
             with timed("buckling_beside_s"):
-                put_beside(solved, coarser_solve(step, part_map, setup, solved, args.most))
+                put_beside(solved, solve_again(step, part_map, asked, solved, args.most))
         except Exception:  # a fault of the check's own: the answer stands, and says its buckling was not checked
             traceback.print_exc()
             not_found(answer, OWN_FAULT)

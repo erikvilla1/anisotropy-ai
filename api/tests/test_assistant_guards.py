@@ -253,7 +253,7 @@ def test_every_call_to_the_model_a_request_makes_passes_the_one_place_that_limit
             elif isinstance(node, ast.Call) and ast.unparse(node.func) == "_asks_with":
                 named["_asks_with"].add(function.name)
     assert named == {"assistant": {"lifespan", "_asks_with"},
-                     "testing_assistant": {"lifespan", "_asks_with", "_checks_left", "workspace_assistant"},
+                     "testing_assistant": {"_batch_assistant", "lifespan", "_asks_with", "_checks_left", "workspace_assistant"},
                      "_asks_with": {"_assistant", "workspace_assistant"}}
 
 

@@ -295,7 +295,8 @@ export function bucklingWords(result: PartResult, map: PartMap): BucklingWords |
   const place = (m: BucklingMode | undefined) => (m?.moves_most ? `${m.moves_most.how ? `${m.moves_most.how}, ` : ""}on ${wallName(named.get(m.moves_most.wall), m.moves_most.wall)} at ${at(m.moves_most.at_mm)}` : "where the result does not say");
   const first = found.modes[0];
   const f = found.lowest_factor;
-  const lowest = f === null
+  const lowest = f === null && (found.searched_to_factor ?? 1) < 1 ? "Not known: this mesh is too coarse to show whether the loads as stated buckle the part, so solve it again with smaller elements"
+    : f === null
     // an answer kept from before the search was made sure of (ADR-0202 amendment 6) looked among the nearest factors alone, and says so
     ? typeof found.searched_to_factor === "number" || found.reversed_lowest_factor == null
       ? `None: the loads as stated pull more than they press, and no factor${typeof found.searched_to_factor === "number" ? ` up to ${shown(found.searched_to_factor, 4)}` : ""} on them buckles the part`
@@ -462,25 +463,30 @@ export function edgePlies(result: PartResult): { line: string; walls: string[] }
 export type Unbuckled = { line: string; walls: string[]; run: boolean };
 export function unbuckled(result: PartResult): Unbuckled | null {
   const check = result.analysis === "buckling" ? undefined : result.checks.find((c) => c.name === BUCKLING_CHECK && !c.passed);
-  if (!check || (check.run !== false && (check.first || (check.factor ?? 0) <= 1))) return null;
+  if (!check || (check.run !== false && (check.first || (check.factor !== null && (check.factor ?? 0) <= 1)))) return null;
   return { line: `${capital(check.says)}.`, walls: check.walls ?? [], run: check.run !== false };
 }
 
 /** The lowest factor on the loads that buckles the part, found beside an answer that judges plies (ADR-0202 amendment 7): null where there
- * is none up to `upTo`; `first` where the part buckles before its plies fail; `of` what it multiplies, the loads or a load case. */
-export type BucklesBeside = { line: string; factor: number | null; upTo: number | null; first: boolean; passed: boolean; of: string; wall: string | null };
+ * is none up to `upTo`; `first` where the part buckles before its plies fail; `of` what it multiplies, the loads or a load case. `most`
+ * says the factor is not settled, so a finer mesh can only bring it lower; `sure`, the level up to which the meshes show the part does not
+ * buckle; `said`, whether an answer says the buckling though another load case fails the plies sooner; `plies`, what the plies' ratio multiplies. */
+export type BucklesBeside = { line: string; factor: number | null; upTo: number | null; first: boolean; passed: boolean; of: string; wall: string | null;
+  most: string; sure: number; said: boolean; plies: string };
 export function bucklesBeside(result: PartResult): BucklesBeside | null {
   const check = result.analysis === "buckling" ? undefined : result.checks.find((c) => c.name === BUCKLING_CHECK && c.run === true);
   if (!check || check.factor === undefined) return null;
   return { line: `${capital(check.says)}.`, factor: check.factor, upTo: check.searched_to ?? null, first: check.first === true, passed: check.passed,
-    of: check.case ? `load case ${check.case}` : "the loads stated", wall: check.walls?.[0] ?? null };
+    of: check.case ? `load case ${check.case}` : "the loads stated", wall: check.walls?.[0] ?? null,
+    most: check.settled === false ? "no more than " : "", sure: check.factor === null ? check.searched_to ?? 0 : check.settled === false && typeof check.left !== "number" ? 0 : check.factor * (1 - (check.left ?? 0)),
+    said: !check.passed || check.case_first === true, plies: check.strength_case ? ` load case ${check.strength_case}` : "" };
 }
 
 /** An answer's doubt of its buckling in a line's end: buckling before its plies fail, not known, or not checked. */
 const buckleTail = (result: PartResult): string => {
   const beside = bucklesBeside(result), doubt = unbuckled(result);
-  if (beside?.first) return `; it buckles first, at ${ratioText(beside.factor)} × ${beside.of}`;
-  if (beside && beside.factor !== null && beside.factor <= 1) return `; it buckles at ${ratioText(beside.factor)} × ${beside.of}`;
+  if (beside?.first) return `; it buckles first, at ${beside.most}${ratioText(beside.factor)} × ${beside.of}`;
+  if (beside && beside.factor !== null && beside.factor <= 1) return `; it buckles at ${beside.most}${ratioText(beside.factor)} × ${beside.of}`;
   if (!doubt) return "";
   return doubt.run ? "; whether it buckles first is not known"
     : doubt.walls.length ? `; ${pushedWalls(doubt.walls)} ${doubt.walls.length === 1 ? "is" : "are"} pushed and buckling was not checked` : "; buckling was not checked";
@@ -712,10 +718,10 @@ export function partVerdict(result: PartResult, map: PartMap, units: ShownIn = n
   const beside = bucklesBeside(result);
   if (beside?.factor && (beside.first || (beside.factor <= 1 && r >= 1))) {
     return beside.factor <= 1
-      ? { lead: "It buckles.", text: "The loads stated buckle the part at ", value: ratioText(beside.factor),
-        after: ` × ${beside.of}${beside.wall ? `, moving most on ${beside.wall}` : ""}. Its plies alone would carry ${ratioText(r)} ×.`, tone: "past" }
-      : { lead: "Buckles first.", text: "The part buckles at ", value: ratioText(beside.factor),
-        after: ` × ${beside.of}, before its first ply fails at ${ratioText(r)} ×. A real part, not perfectly straight, can buckle lower.`, tone: "none" };
+      ? { lead: "It buckles.", text: `The loads stated buckle the part at ${beside.most}`, value: ratioText(beside.factor),
+        after: ` × ${beside.of}${beside.wall ? `, moving most on ${beside.wall}` : ""}. Its plies alone would carry ${ratioText(r)} ×${beside.plies}.`, tone: "past" }
+      : { lead: "Buckles first.", text: `The part buckles at ${beside.most}`, value: ratioText(beside.factor),
+        after: ` × ${beside.of}, before its first ply fails at ${ratioText(r)} ×${beside.plies}. A real part, not perfectly straight, can buckle lower.`, tone: "none" };
   }
   // An answer its own checks do not stand behind (ADR-0186 amendment 1): below 1 a ply still fails, but 1 or more is not known to hold.
   const standing = standingWords(result);
@@ -1049,7 +1055,7 @@ export function partPlanAnswer(question: string, result: PartResult, map: PartMa
       ...(words.edges ? [words.edges.line] : [])]
     : said)];
   const beside = words.beside;
-  const buckling = words.unbuckled?.line ?? (beside && !beside.passed ? beside.line : null); // said beside every answer (ADR-0202 am. 5 and 7)
+  const buckling = words.unbuckled?.line ?? (beside?.said ? beside.line : null); // said beside every answer (ADR-0202 am. 5 and 7)
   const buckles = buckling && !checked.includes(buckling) ? [buckling] : [];
   checked.push(...buckles);
   const r = lowest?.lowest_strength_ratio ?? 0;
@@ -1059,8 +1065,8 @@ export function partPlanAnswer(question: string, result: PartResult, map: PartMa
     const b = words.buckling;
     if (!b && beside) { // the factor found beside the answer (ADR-0202 amendment 7)
       const f = beside.factor;
-      const heading = f === null ? `No: no factor up to ${shown(beside.upTo ?? 0, 3)} on ${beside.of} buckles the part`
-        : f <= 1 ? `Yes: it buckles at ${ratioText(f)} × ${beside.of}` : `It buckles at ${ratioText(f)} × ${beside.of}${beside.first ? ", before its first ply fails" : ""}`;
+      const heading = f === null ? (beside.passed ? `No: no factor up to ${shown(beside.upTo ?? 0, 3)} on ${beside.of} buckles the part` : "Not known from this mesh: it is too coarse to show whether the part buckles")
+        : f <= 1 ? `Yes: it buckles at ${beside.most}${ratioText(f)} × ${beside.of}` : `It buckles at ${beside.most}${ratioText(f)} × ${beside.of}${beside.first ? ", before its first ply fails" : ""}`;
       return { state: "done", heading, more: [beside.line, "Ask for the load it buckles at for its shape, its next modes and a second solver's check."], note: BUCKLING_NOTE };
     }
     if (!b) return { state: "failed", heading: "Buckling was not checked: this result is the static answer to the loads",
@@ -1118,6 +1124,8 @@ export function partPlanAnswer(question: string, result: PartResult, map: PartMa
     // it buckles at or under the level asked, before its plies fail there (ADR-0202 amendment 7)
     const buckled = level !== null && beside?.factor && !/\b(?:ply|plies|strength ratio|lamina(?:te)?)\b/.test(q) && beside.factor <= level && beside.factor <= Math.max(r, 1) ? beside : null;
     const fails = level !== null && r < level;
+    // it buckles above that level by its factor, and the meshes do not show it stays above
+    const close = !buckled && !fails && level !== null && beside?.first && beside.factor && level > beside.sure && !/\b(?:ply|plies|strength ratio|lamina(?:te)?)\b/.test(q) ? beside : null;
     const asksFail = ASKS_FAILS.test(q.replace(/\b(?:factor\s+of\s+safety|safety\s+factor|failure\s+criteri\w*)\b/g, " "));
     const said = `the lowest strength ratio is ${ratioOf(r)}, on ${where}`;
     // asked of a ply or its strength ratio, a pushed part's answer stands and says beside it that buckling was not checked; asked whether
@@ -1136,7 +1144,8 @@ export function partPlanAnswer(question: string, result: PartResult, map: PartMa
       : asksFail ? (fails ? `Yes: a ply fails at a factor of safety of ${factor}` : `No: no ply fails at a factor of safety of ${factor}`)
       : fails ? `No: it does not hold at a factor of safety of ${factor}` : `Yes: it holds at a factor of safety of ${factor}`;
     const against = at && named.asked.quantities.length ? [`${capital(at)} is ${factor} × the load stated.`] : [];
-    const heading = buckled ? `${asksFail ? "Yes" : "No"}: it buckles at ${ratioText(buckled.factor)} × ${buckled.of}${level === 1 ? "" : at ? `, under ${at}` : `, under a factor of safety of ${factor}`}`
+    const heading = buckled ? `${asksFail ? "Yes" : "No"}: it buckles at ${buckled.most}${ratioText(buckled.factor)} × ${buckled.of}${level === 1 ? "" : at ? `, under ${at}` : `, under a factor of safety of ${factor}`}`
+      : close ? `Not known yet: it buckles at ${close.most || "about "}${ratioText(close.factor)} × ${close.of}, and a finer mesh can bring that lower`
       : holes ? `Not known from this mesh: the lowest strength ratio is ${ratioOf(r)}, on ${where}, but the stress at the holes of ${wallList(holes.walls)} is not known from it.`
       : fails ? verdict
       : coarse ? `Not known from this mesh: the lowest strength ratio is ${ratioOf(r)}, on ${where}, but the strength ratio of ${wallList(coarse.walls)} can read high.`
@@ -1145,7 +1154,7 @@ export function partPlanAnswer(question: string, result: PartResult, map: PartMa
       : words.unbuckled && !ofPlies ? (words.unbuckled.run ? "Not known yet: no ply fails, but whether it buckles first is not known" : "Not known yet: no ply fails, but buckling was not checked")
       : words.unbuckled && !asksFail && level !== 1 && !at ? `Yes: no ply fails at a factor of safety of ${factor}`
       : verdict;
-    const unsaid = (buckled || (words.unbuckled && !ofPlies && heading.startsWith("Not known yet: no ply"))) && !fails ? [`${capital(said)}: no ply fails${at ? ` at ${at}` : level === 1 ? " under the loads stated" : ` at a factor of safety of ${factor}`}.`] : [];
+    const unsaid = (buckled || close || (words.unbuckled && !ofPlies && heading.startsWith("Not known yet: no ply"))) && !fails ? [`${capital(said)}: no ply fails${at ? ` at ${at}` : level === 1 ? " under the loads stated" : ` at a factor of safety of ${factor}`}.`] : [];
     return { state: "done", heading, more: [...unsaid, ...(unsaid.length ? buckles : []), ...against, ...(safety ? [marginWords(r, safety.factor, criterion)] : []), ...checked.filter((line) => !unsaid.length || !buckles.includes(line)), ...(spot && !fails ? awayLine : []), ratioLine, ...more],
       note: FIRST_PLY, mark };
   }
@@ -1221,8 +1230,8 @@ export function partPlanAnswer(question: string, result: PartResult, map: PartMa
     const plyLine = !failure.value_known ? `Not known: first ply fails ${why.place}`
       : ref ? `The ${kind} at which the first ply fails: ${bucklingLoadWords(failure.ratio, ref)}${eachOf(ref)}`
       : loads.length === 1 ? `First ply failure at ${loads[0].replace(/, (?:along|about) x, y and z$/, "")}` : `First ply failure at ${ratioOf(failure.ratio)} × every applied load`;
-    const heading = early === null ? plyLine : ref ? `The ${kind} at which it buckles, before a ply fails: ${bucklingLoadWords(early, ref)}${eachOf(ref)}`
-      : `It buckles first, at ${ratioOf(early)} × ${beside?.of === "the loads stated" ? "every applied load" : beside?.of}`;
+    const heading = early === null ? plyLine : ref ? `The ${kind} at which it buckles, before a ply fails: ${beside?.most ?? ""}${bucklingLoadWords(early, ref)}${eachOf(ref)}`
+      : `It buckles first, at ${beside?.most ?? ""}${ratioOf(early)} × ${beside?.of === "the loads stated" ? "every applied load" : beside?.of}`;
     // the basis in one plain line: what was solved, the ply that fails first and by what (ADR-0172 amendment 17)
     const basis = `From the whole part solved, static and linear: the first ply to fail is ${plyNamed} of ${where}, by ${criterion}.`;
     return { state: "done", heading,
@@ -1243,7 +1252,7 @@ export function partPlanAnswer(question: string, result: PartResult, map: PartMa
       : /\bmargins?\b|\bsafety\b/.test(q) ? ["No margin of safety is worked out here: no factor of safety is stated."] : [];
     const early = beside?.first && beside.factor ? beside.factor : null;
     const plyLine = `First ply failure at ${ratioOf(r)} × every applied load`;
-    return { state: "done", heading: early === null ? plyLine : `It buckles first, at ${ratioOf(early)} × ${beside?.of === "the loads stated" ? "every applied load" : beside?.of}`,
+    return { state: "done", heading: early === null ? plyLine : `It buckles first, at ${beside?.most ?? ""}${ratioOf(early)} × ${beside?.of === "the loads stated" ? "every applied load" : beside?.of}`,
       more: [...(early === null ? [] : [beside?.line ?? "", `${plyLine}.`]), ...checked.filter((line) => early === null || line !== beside?.line), ...(r < 1 ? ["Below 1: a ply fails at the loads stated."] : []), `${where}, ${plyNamed}: ${placeLine.charAt(0).toLowerCase()}${placeLine.slice(1)}`, ...margin, "Static, linear: the loads at failure are the loads stated times the strength ratio."],
       note: FIRST_PLY, mark };
   }

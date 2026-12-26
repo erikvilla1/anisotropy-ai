@@ -370,7 +370,9 @@ def part_standing(result: dict, part_map: dict, setup: dict) -> dict[str, Any]:
         if buckles is None:
             checks.append(_check("buckling", "not run", "the result holds no check of its buckling"))
         else:
-            checks.append(_check("buckling", "pass" if buckles.get("passed") else "fail", str(buckles.get("says")),
+            # none found on a mesh too coarse to show one is not known, no failure (amendment 7)
+            verdict = "pass" if buckles.get("passed") else "warn" if buckles.get("factor") is None else "fail"
+            checks.append(_check("buckling", verdict, str(buckles.get("says")),
                                  [] if buckles.get("passed") else [w["id"] for w in result["walls"]]))
         factor = checks_by_name.get(BUCKLING_FACTOR)  # its lowest factor as the mesh was refined (amendment 4), where it has one
         if (result.get("buckling") or {}).get("lowest_factor") is None:
@@ -386,7 +388,7 @@ def part_standing(result: dict, part_map: dict, setup: dict) -> dict[str, Any]:
     if pushed is not None and pushed.get("run") is False:  # pushed walls whose buckling was not checked (ADR-0202 amendment 5)
         checks.append(_check("buckling", "warn", str(pushed.get("says")), list(pushed.get("walls") or [])))
     elif pushed is not None:  # its lowest factor found beside the answer (amendment 7): at or below its loads the answer does not stand
-        verdict = "pass" if pushed.get("passed") else "fail" if float(pushed["factor"]) <= 1 else "warn"
+        verdict = "pass" if pushed.get("passed") else "warn" if pushed.get("factor") is None or float(pushed["factor"]) > 1 else "fail"
         checks.append(_check("buckling", verdict, str(pushed.get("says")), [] if verdict == "pass" else list(pushed.get("walls") or [])))
 
     # the ultimate load, where the solve followed the plies to failure (ADR-0205)
@@ -472,7 +474,7 @@ def opening(result: dict, checks: list[dict], governing: dict | None, trusted: b
                       f"{moves.get('how')}).")
     beside = next((c for c in result.get("checks") or [] if c.get("name") == "buckling" and c.get("first")), None)
     if beside is not None:  # it buckles before its plies fail (ADR-0202 amendment 7): said before the load its plies carry
-        first = f"It buckles first, at {_num(float(beside['factor']), 3)} times {_loads_of(beside)}. {first}"
+        first = f"It buckles first, at {_at_most(beside)}{_num(float(beside['factor']), 3)} times {_loads_of(beside)}. {first}"
     found = result.get("progressive") if result.get("analysis") == "progressive" else None
     pull = (found.get("moved") or [None])[0] if isinstance(found, dict) and found.get("raised") == "moves" else None
     if pull is not None and found.get("first_failure_factor") is not None and pull.get("largest_force_n") is not None:
@@ -503,6 +505,11 @@ def opening(result: dict, checks: list[dict], governing: dict | None, trusted: b
     if not_run:
         out.append(f"Not checked: {_and(not_run)}.")
     return " ".join(out)
+
+
+def _at_most(check: dict) -> str:
+    """Said before a factor its meshes do not show to be settled: a finer mesh can only bring it lower."""
+    return "no more than " if check.get("settled") is False else ""
 
 
 def _loads_of(check: dict) -> str:

@@ -313,6 +313,7 @@ Where elements are level with each other to a part in 10⁹, as two mirrored pli
 
 | Run | Elements | Turns | SuperLU as it was | Now | Times faster | Load, N/mm |
 | --- | --- | --- | --- | --- | --- | --- |
+| Stepped patch example | 6,322 | 1,128 | 428.9 s | 142.3 s | 3.0 | 1,163.94 |
 | External patch example, its plies' energies stated | 4,360 | 730 | 144.5 s | 52.9 s | 2.7 | 864.43 |
 | Covered patch | 675 | 866 | 41.9 s | 11.0 s | 3.8 | 465.64 |
 | Strip gripped at its ends, with a gauge | 440 | 2,079 | 103.5 s | 37.4 s | 2.8 | 335.84 |

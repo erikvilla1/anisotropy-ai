@@ -2118,8 +2118,11 @@ export type PartStanding = { schema: string; trusted: boolean; checks: PartStand
  * run (`run` false), why not (`why`). */
 export type PartResultCheck = { name: string; passed: boolean; says: string; walls?: string[];
   /** The part's buckling found beside its answer (`buckling` with `run` true, ADR-0202 amendment 7): the lowest factor on the loads that
-   * buckles it, null where there is none up to `searched_to`; the factor its plies carry; whether it buckles first; and of which load case. */
+   * buckles it, null where there is none up to `searched_to`; the factor its plies carry; whether it buckles first; and of which load case.
+   * `settled` false: finer meshes can bring the factor lower, which is then the most it can be; `left`, the error left in it as a share;
+   * `strength_case`, the load case whose plies fail first; `case_first`, whether the case buckles the part before its own plies fail. */
   factor?: number | null; searched_to?: number | null; strength?: number | null; first?: boolean; case?: string | null;
+  strength_case?: string | null; case_first?: boolean;
   features?: { wall: string; feature: string; elements: number; needed: number; beside_lowest: boolean | null }[];
   /** The stress at the part's holes (`stress at holes`, ADR-0169 amendment 6): on one mesh, each holed wall's laminate peak against
    * the sharpest its elements round a hole are measured for; after the study that refines a flat sheet's rings, the series it solved
