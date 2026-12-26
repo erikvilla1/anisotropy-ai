@@ -976,7 +976,7 @@ Plies that slip over each other can relieve the bond, so a slice whose plies may
 
 with $`N`$ the pull per unit width and $`S`$ the stiffness along the pull of the stack alone and of the stack with the strip under it, and at the load held it is the glue's fracture energy where the layers are whole, and no more than the glue's and what the plane between the layers spends as the crack passes where they slip (`tests/test_ply_damage.py`). But the extra load rests on the law stated between the plies. So a repair whose patch's plies may part is carried twice (ADR-0200 amendment 2): with them whole, then with them free to part up to the load the first held, and the lower of the two loads is given, with the state of the slice it is of. The load at which the patch starts to come off is the lower of the two runs' as well, since neither run is always the lower for it. It is computed by `run_lower` and `patch_off`.
 
-<!-- code: run_lower -->
+<!-- code: run_lower, patch_off -->
 
 ### 13.6 A ply whose shear yields and softens
 
