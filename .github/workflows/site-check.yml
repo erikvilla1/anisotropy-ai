@@ -3,10 +3,11 @@ name: Site check
 # The site check (ADR-0138): a robot uses anisotropy.dev in a real browser as a customer does, asks the question banks' questions in the
 # chats (tests/assistant-questions) and grades each answer as it is shown: fixed checks first (every number one the engine sent, the time,
 # the product's words), then the small model as judge for the answers that pass them. After each deploy of main it asks the questions the
-# page answers itself, and tells the site on every request to ask no model for it, so it costs nothing there; every four days it asks
+# page answers itself, and tells the site on every request to ask no model for it, so it costs nothing there; once a week it asks
 # every question, the model's too, for at most $0.50 a run and $5 a month (ADR-0138 amendment 6), a limit the site holds itself too
-# (ANISOTROPY_CHECKS_MODEL_USD_PER_MONTH in wrangler.jsonc, amendment 7). The full run also asks the planner for three plans in turn (ADR-0144), reads each plan card and never approves one. The founder hears of it only when an answer fails: one issue labelled `site-check`, which closes itself when a later run
-# passes.
+# (ANISOTROPY_CHECKS_MODEL_USD_PER_MONTH in wrangler.jsonc, amendment 7), and it spends the testing key there, never the customers'
+# (amendment 8). The full run also asks the planner for three plans in turn (ADR-0144), reads each plan card and never approves one. The
+# founder hears of it only when an answer fails: one issue labelled `site-check`, which closes itself when a later run passes.
 #
 # Each job holds only what it needs: `ask` has the Access service token and nothing that can write to the repository; `grade`
 # has the judge's key and may write issues, and never sees the token. A run asks the banks of the commit the site runs (the deployed one
@@ -21,7 +22,7 @@ on:
     types: [completed]
     branches: [main]
   schedule:
-    - cron: "23 15 */4 * *" # 7:23 AM in California (8:23 in summer), on the 1st, 5th, 9th ... of the month: the full run
+    - cron: "23 15 * * 1" # Mondays, 7:23 AM in California (8:23 in summer): the full run, once a week since amendment 8
   workflow_dispatch:
     inputs:
       mode:
@@ -159,7 +160,7 @@ jobs:
         run: gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name site-check-asked --dir "$WORK"
       - name: The judge
         env:
-          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY_QUESTION_CHECKER || secrets.ANTHROPIC_API_KEY }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY_QUESTION_CHECKER }} # the testing key alone: testing stops at its limit (amendment 8)
         run: uv run --project api python scripts/site-check-judge.py --asked "$WORK/asked.json" --store "$STORE" --out "$WORK/judged.json"
       - name: The report, on the run's page
         id: report

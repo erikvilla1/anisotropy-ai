@@ -385,3 +385,11 @@ def test_the_api_publishes_its_documentation_locally_and_not_behind_access():
     assert docs_urls({ACCESS_TEAM_DOMAIN_VARIABLE: " "}) == docs_urls({})
     assert docs_urls({ACCESS_TEAM_DOMAIN_VARIABLE: "team.cloudflareaccess.com", ACCESS_AUDIENCE_VARIABLE: "aud"}) == {
         "docs_url": None, "redoc_url": None, "openapi_url": None}
+
+
+def test_the_testing_key_is_read_when_set_and_never_printed():
+    on = {**OFF, "ANISOTROPY_ASSISTANT_PROVIDER": "anthropic", "ANISOTROPY_ASSISTANT_MODEL": "claude-opus-5-6", "ANTHROPIC_API_KEY": "site-key"}
+    assert load_settings(on).assistant.testing_key is None and load_settings({**on, "ANTHROPIC_API_KEY_TESTING": "  "}).assistant.testing_key is None
+    settings = load_settings({**on, "ANTHROPIC_API_KEY_TESTING": " testing-key "})
+    assert settings.assistant.testing_key == "testing-key"
+    assert "testing-key" not in repr(settings) and "testing-key" not in str(settings.assistant)

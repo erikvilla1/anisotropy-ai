@@ -60,12 +60,28 @@ jobs:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           DATABASE_URL_UNPOOLED: ${{ secrets.DATABASE_URL_UNPOOLED }}
         run: cd api && uv run alembic upgrade head
+      # Our own testing on the site asks the model with the testing key, whose monthly limit is its own (ADR-0138 amendment 8). It is the
+      # key the checks here use, sent with the deploy: the Worker's other secrets stay as they are. Without it the deploy goes on.
+      - name: The testing key, for the Worker to give the API
+        id: testing
+        env:
+          KEY: ${{ secrets.ANTHROPIC_API_KEY_QUESTION_CHECKER }}
+        run: |
+          if [ -z "$KEY" ]; then
+            echo "::warning::The repository has no ANTHROPIC_API_KEY_QUESTION_CHECKER secret, so this deploy gives the site no testing key"
+            exit 0
+          fi
+          (umask 077 && jq -n '{ANTHROPIC_API_KEY_TESTING: env.KEY}' > "$RUNNER_TEMP/worker-secrets.json")
+          echo "flag=--secrets-file $RUNNER_TEMP/worker-secrets.json" >> "$GITHUB_OUTPUT"
       - name: Deploy the Worker and its container image
         uses: cloudflare/wrangler-action@953926a2e2182532811c01a25e53647d93bf07c0 # v4.1.3
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          command: deploy --var ANISOTROPY_GIT_COMMIT:${{ github.event.workflow_run.head_sha || github.sha }}
+          command: deploy --var ANISOTROPY_GIT_COMMIT:${{ github.event.workflow_run.head_sha || github.sha }} ${{ steps.testing.outputs.flag }}
+      - name: The file of the testing key is not kept
+        if: always()
+        run: rm -f "$RUNNER_TEMP/worker-secrets.json"
 
   # The site as a visitor reaches it, after the deploy (ADR-0114): the home page, the API answering with the commit just deployed, and one
   # public coupon job through the queue to its result. On 2026-11-17 a deploy reached the API only after 20 idle minutes and nothing
