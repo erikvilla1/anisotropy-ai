@@ -1,0 +1,1 @@
+Fixed: the test that a mesh study sent on to finer meshes gives the check it always gave no longer fails when the joints' check takes a hundredth of a second longer on one run than on the other: the time the clock measured is left out of the comparison there too (no record needed, a test's own fault).
