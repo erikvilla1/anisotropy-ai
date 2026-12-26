@@ -516,7 +516,8 @@ def _forced(where: str, *more, width="applied.width") -> tuple[dict, str]:
 STRIPS = ("30 kN on every 100 mm of width", "30 kN per 100 mm", "30 kN on a 100 mm strip", "30 kN on 100 mm of the width")
 JOINTS = ("30 kN, the plates being each 100 mm wide", "30 kN with 2 bolts in each row and a lap 100 mm wide", "30 kN on a joint 100 mm wide", "30 kN on the 100 mm wide lap", "30 kN over its width of 100 mm")
 UNCLEAR = ("30 kN on a strip 100 mm wide", "30 kN on a strip of 100 mm", "30 kN/100 mm", "30 kN in each bay of 100 mm", "30 kN on each of the 100 mm bays", "30 kN per bay, a bay being 100 mm", "30 kN on 100 mm of the joint",
-           "30 kN on a representative 100 mm width", "30 kN on 100 mm", "30 kN on each 100 mm wide plate", "30 kN, taken on a 100 mm unit width")
+           "30 kN on a representative 100 mm width", "30 kN on 100 mm", "30 kN on each 100 mm wide plate", "30 kN, taken on a 100 mm unit width", "30 kN on a 100 mm wide section of plate", "30 kN on a 100 mm wide piece of the skin", "30 kN on a 100 mm length of joint",
+           "30 kN on a portion of plate 100 mm wide")
 WIDER = "Make the joint 400 mm wide"
 
 
@@ -547,12 +548,64 @@ def test_the_question_is_answered_once(answer, stated, load):
     assert after["report"]["at"]["load"] == pytest.approx(load) and "strip" not in after["table"]["applied"]
 
 
+WHOSE = "Can you tell me whether the 30 kN is on the whole joint or on each 100 mm of its width?"
+
+
+@pytest.mark.parametrize("message, stated", [
+    ("Thanks. The whole joint is 400 mm wide.", [said("layout.width", "400", "mm")]), ("Will it still hold? The entire plate is 400 mm wide.", [said("layout.width", "400", "mm")]),
+    ("Thanks. The total width is 400 mm.", [said("layout.width", "400", "mm")]), ("That is more than we need. Use 2 bolts in each row.", [said("rows.all.bolts", "2")]),
+    ("Fewer will do. Use 2 bolts per row on every plate.", [said("rows.all.bolts", "2")])])
+def test_a_message_that_answers_nothing_settles_nothing(message, stated):
+    """The third look's: "whole" or "each" in the last sentence of any message was taken for the answer to a question nobody had asked."""
+    first = table_of(*_forced("30 kN on a strip 100 mm wide"))["table"]
+    assert table_of(plan(step("describe", message, stated)), message, first)["question"] == WHOSE
+
+
+@pytest.mark.parametrize("answer, more, load", [
+    # what the force is on, with the force and the joint's width planned again: a strip is the 100 mm it was, never the joint's 400
+    ("The 30 kN is on each strip.", ["strip"], 300), ("30 kN on every strip of the width.", ["strip"], 300), ("It is 30 kN per strip.", ["strip"], 300), ("The 30 kN is on each strip.", [], 300),
+    ("It is 30 kN per strip.", [], 300), ("It is for each strip that we cut", ["strip"], 300),
+    ("The 30 kN is on the whole joint.", ["joint"], 75), ("The 30 kN is on the whole joint.", [], 75), ("30 kN in total", ["joint"], 75), ("In all.", [], 75), ("It was measured last week.", [], None)])
+def test_an_answer_that_says_the_force_again_is_an_answer(answer, more, load):
+    first = table_of(*_forced("30 kN on a strip 100 mm wide"))["table"]
+    ask = f"{WIDER}. {answer}"
+    again = [said("applied.force", "30", "kN")] if "30 kN" in answer else []
+    raw = plan(step("describe", WIDER, [*again, said("layout.width", "400", "mm"), *(said("applied.width_is", which) for which in more)]))
+    after = table_of(raw, ask, first)
+    if load is None:
+        assert after["question"] == WHOSE
+        return
+    assert after["report"]["at"]["load"] == pytest.approx(load) and after["table"]["layout"]["width"] == 400
+    line = bp.check_bolted_plan(raw, ask, first).steps[0]["line"].replace("30.0", "30")
+    if again:
+        assert ("the load: 30 kN on each 100 mm of width (300 N/mm on the whole joint)" if load == 300 else "the load: 30 kN in all") in line
+
+
+def test_a_strip_whose_width_nobody_gives_is_asked_for():
+    ask = "Two 4 mm plates lapped by one row of 8 mm bolts 40 mm apart, 600 MPa in shear, carry 30 kN on each strip and are 400 mm wide. Does it hold?"
+    raw, _ = _forced("30 kN on each strip and are 400 mm wide", said("applied.width_is", "strip"))
+    stated = [entry for entry in raw["steps"][0]["args"]["stated"] if entry["path"] != "applied.width"]
+    joint, unsaid = [said("layout.width", "400", "mm")], [entry for entry in stated if entry["path"] != "applied.width_is"]
+    for given in (stated, [*stated, *joint], [*unsaid, *joint]):  # said by the model, or by the words alone
+        checked = bp.check_bolted_plan(plan(step("describe", ask.partition(". ")[0], given, True), raw["steps"][1]), ask, {})
+        assert not checked.steps and checked.asking == "What is the width of each strip the force is on?"
+
+
+def test_another_force_said_to_be_the_total_is_not_asked_about():
+    first = table_of(*_forced("30 kN on a strip 100 mm wide"))["table"]
+    for ask in ("Use 120 kN in all", "Use a total force of 120 kN"):
+        after = table_of(plan(step("describe", ask, [said("applied.force", "120", "kN")])), ask, first)
+        assert after["table"]["applied"] == {"force": 120000.0}
+
+
 def test_the_model_may_say_which_width_it_is_and_a_strip_put_under_the_joints_width_is_no_joint():
     raw, ask = _forced("30 kN on 100 mm", said("applied.width_is", "strip"))
     assert table_of(raw, ask)["table"]["applied"] == {"load": 300.0}
     raw, ask = _forced("30 kN in each bay of 100 mm", said("applied.width_is", "joint"))  # the sentence speaks against it
     assert table_of(raw, ask)["table"]["applied"] == {"force": 30000.0, "strip": 100.0}
     raw, ask = _forced("30 kN on a strip 100 mm wide", width="layout.width")
+    assert table_of(raw, ask)["table"]["applied"] == {"force": 30000.0, "strip": 100.0}
+    raw, ask = _forced("30 kN, spread over 100 mm", width="layout.width")
     assert table_of(raw, ask)["table"]["applied"] == {"force": 30000.0, "strip": 100.0}
     raw, ask = _forced("30 kN and is 100 mm wide", width="layout.width")
     assert table_of(raw, ask)["table"]["applied"] == {"force": 30000.0}

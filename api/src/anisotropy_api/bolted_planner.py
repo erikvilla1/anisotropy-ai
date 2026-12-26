@@ -18,7 +18,7 @@ import re
 from typing import Any
 
 from anisotropy_engine.bolted import (AVERAGE, CONCENTRATIONS, DIAMETERS, EQUAL, FORCES, HUTH, METHODS, Bolted, MissingValues, bolted_kind, bolted_missing, bolted_path,
-                                      bolted_report, bolted_words, compare_bolted, describe_bolted)
+                                      bolted_report, bolted_words, compare_bolted, describe_bolted, force_unclear)
 from anisotropy_engine.bolted_design import DESIGN_PATHS, GOALS, NEEDED, SIZED, design_bolted, design_limits, improve_bolted, size_bolted
 from anisotropy_engine.joint import FORCE_UNITS
 from anisotropy_engine.units import UNIT_SYSTEMS
@@ -318,50 +318,88 @@ def _holes_too(entries: list[dict[str, Any]], sentence: str, table: dict[str, An
 
 
 _WIDE_PARTS = r"(?:joint|lap|plate|sheet|strap|skin|panel|splice|laminate|bar|patch|doubler|web|flange)s?"
-_ANSWERED = (("strip", re.compile(r"\b(?:each|every|per|strips?)\b", re.I)), ("joint", re.compile(r"\b(?:whole|entire|total|altogether|all\s+of\s+it|in\s+all)\b", re.I)))
+_PIECES = r"(?:sections?|pieces?|portions?|stretch(?:es)?|parts?|lengths?|regions?|segments?|slices?|modules?|zones?|samples?|specimens?)"
+# A sentence that is an answer to whose width a force is on, and nothing else: a word in any other sentence is said of something of its own.
+_IT_IS = r"(?:(?:it|that|this|the\s+(?:whole\s+|total\s+)?(?:load|force))(?:\s+is|\s+acts|['’]s)?\s+)?(?:(?:the\s+|all\s+)?[\d.,]+\s*(?:k?N|MN|lbf?s?|kips?)(?:\s+is|\s+acts)?\s+)?(?:all\s+)?"
+_ANSWERS = (("strip", re.compile(rf"{_IT_IS}(?:(?:on|per|for|over|in)\s+)?(?:(?:each|every|per|a)\s+(?:strip|bay|(?P<strip>[\d.]+)\s*(?:mm|cm|m|in(?:ch(?:es)?)?))|each)(?:\s+(?:of\s+)?(?:its|the|it)(?:\s+(?:joint['’]s\s+)?width)?|\s+of\s+width)?", re.I)),
+            ("joint", re.compile(rf"{_IT_IS}(?:(?:(?:on|for|over|across)\s+)?(?:the\s+|its\s+)?(?:whole|entire|full|total)(?:\s+(?:joint|lap|width|thing|plate)|\s+of\s+it)?|(?:on|for)\s+(?:all\s+of\s+it|the\s+joint(?:\s+as\s+a\s+whole)?)|in\s+(?:all|total)|altogether|all\s+of\s+it)", re.I)))
+
+
+def _answered(entries: list[dict[str, Any]], sentence: str, table: dict[str, Any]) -> str | None:
+    """What the message's last sentence answers to whose width the force is on: only where the change before it leaves that question open, and the sentence
+    is nothing but the answer. The page sends an answer after the message it was asked of."""
+    parts = re.split(r"(?<=[.?!])\s+", sentence.strip())
+    if len(parts) < 2:
+        return None
+    last = re.sub(r"^Whether\b[^:]*:\s*", "", parts[-1]).strip().rstrip(".!").strip()
+    said = [(name, found) for name, pattern in _ANSWERS if (found := pattern.fullmatch(last))]
+    if len(said) != 1:
+        return None
+    change = [entry for entry in entries if entry["path"] not in ("applied.force", "applied.width", "applied.width_is")]
+    try:
+        still = describe_bolted(table, change) if change else table
+    except (ValueError, KeyError, TypeError):
+        return None
+    name, found = said[0]
+    number = found.groupdict().get("strip")
+    if not force_unclear(still) or number and abs(float(number) - table["applied"]["strip"]) > 1e-6 * float(number):
+        return None
+    return name
 
 
 def _width_is(entries: list[dict[str, Any]], sentence: str, table: dict[str, Any]) -> list[dict[str, Any]]:
     """The entries with what a force's width is said, code deciding only where the sentence is plain: "30 kN on every 100 mm of width" is a load per unit
     width, "30 kN on a plate 100 mm wide" is all of it, whatever the width becomes. Any other wording is what the model says it is, or else unclear, and is
-    then asked about once the joint has another width (`_force_unclear`): the two readings are one until then."""
+    then asked about once the joint has another width (`force_unclear`): the two readings are one until then. The joint's own width is never taken as a
+    strip's: that is the one kept with the force, or it is asked for (`_applied`)."""
     at = {entry["path"]: entry for entry in entries}
     rest = [entry for entry in entries if entry["path"] != "applied.width_is"]
     told = (at.get("applied.width_is") or {}).get("value")
     as_said = lambda value: {"path": "applied.width_is", "value": value, "unit": None}  # noqa: E731
     if "applied.load" in at:
         return rest
+    open_still = "strip" in (table.get("applied") or {})
+    answered = _answered(entries, sentence, table) if open_still else None
+    told = answered or (told if told in ("joint", "strip") else None)
     if "applied.force" not in at:
-        if "strip" not in (table.get("applied") or {}):
-            return rest
-        after = re.split(r"(?<=[.?!])\s+", sentence.strip())[1:]  # what was asked is answered after the sentence it was asked of
-        words = {name for name, pattern in _ANSWERED if after and pattern.search(after[-1])}
-        told = told if told in ("joint", "strip") else words.pop() if len(words) == 1 else None
-        return [*rest, as_said(told)] if told else rest
+        return [*rest, as_said(told)] if told and open_still else rest
+    force = rf"(?<![\d.,]){re.escape(f'{at["applied.force"]["value"]:g}')}(?:\.0+)?(?![\d]|[.,]\d)"
     on, own, held = at.get("applied.width"), at.get("layout.width"), (table.get("layout") or {}).get("width")
     width = on or own
     if width is None:
-        return rest
+        if told is None and open_still and re.search(rf"{force}\s*\w+\s+(?:in\s+(?:all|total)|altogether)\b|\btotal\s+(?:load|force)\s+(?:of|is|to)\s+{force}", sentence, re.I):
+            told = "joint"
+        return [*rest, as_said(told)] if told else rest
     number = rf"(?<![\d.])(?>{re.escape(f'{width["value"]:g}')}(?:\.0+)?(?![\d.]*\d)(?:\s*-?\s*(?:mm|cm|m|in(?:ch(?:es)?)?\.?|ft|\")(?![A-Za-z]))?)"
     a_part = r"(?!\s*-?\s*wide\b)"  # "each 140 mm wide" is how wide the plates are
-    strip = re.search(rf"\b(?:every|each|per|any)\s+{number}{a_part}|{number}\s*-?\s*(?:wide\s+)?(?:strip|run|slice|bay)\b|{number}\s*(?:of|along)\s+(?:the\s+|its\s+)?(?:\w+\s+)?(?:width|edge|seam|length)\b", sentence, re.I)
+    strip = re.search(rf"\b(?:every|each|per|any)\s+{number}{a_part}(?!\s+{_WIDE_PARTS}\b)|{number}\s*-?\s*(?:wide\s+)?(?:strip|run|slice|bay)\b|{number}\s*(?:of|along)\s+(?:the\s+|its\s+)?(?:\w+\s+)?(?:width|edge|seam|length)\b", sentence, re.I)
     clause = next((part for part in re.split(r"[;?!]|,(?!\d)|\.(?!\d)", sentence) if re.search(number, part)), "")
-    doubt = re.search(rf"\b(?:strips?|bays?|unit|representative|typical|segments?|slices?|modules?|(?:(?:on|in|to|by|for|over|across|through)\s+(?:each|every)|per|any)(?!\s+(?:row|line|column|hole|end|side)s?))\b|\b(?:each|every)\s+{number}\s*-?\s*wide\s+{_WIDE_PARTS}\b|/\s*{number}|{number}\s*(?:of|along)\b", clause, re.I)
-    whole = re.search(rf"{number}\s*-?\s*wide\s+(?:\w+\s+){{0,2}}?{_WIDE_PARTS}\b|\b{_WIDE_PARTS}\s+(?:\w+\s+){{0,3}}?{number}\s*-?\s*wide\b|\b(?:its|whole|full|total|{_WIDE_PARTS}(?:'s)?)\s+(?:whole\s+|full\s+)?width\s*(?:of|is|=|:)?\s*{number}", sentence, re.I)
+    doubt = re.search(rf"\b(?:strips?|bays?|unit|representative|typical|segments?|slices?|modules?|(?:(?:on|in|to|by|for|over|across|through)\s+(?:each|every)|per|any)(?!\s+(?:row|line|column|hole|end|side)s?))\b"
+                      rf"|\b(?:each|every)\s+{number}\s*-?\s*wide\s+{_WIDE_PARTS}\b|/\s*{number}|{number}\s*(?:of|along)\b|\b{_PIECES}\s+of\b|{number}\s*-?\s*(?:wide\s+|long\s+)?(?:\w+\s+)?{_PIECES}\b", clause, re.I)
+    whole = re.search(rf"{number}\s*-?\s*(?:wide\s+(?:(?!of\b|{_PIECES}\b)\w+\s+){{0,2}}?)?{_WIDE_PARTS}\b(?!\s+width)|\b{_WIDE_PARTS}\s+(?:\w+\s+){{0,3}}?{number}\s*-?\s*wide\b|\b(?:its|whole|full|total|{_WIDE_PARTS}(?:'s)?)\s+(?:whole\s+|full\s+)?width\s*(?:of|is|=|:)?\s*{number}", sentence, re.I)
+    # the number itself is said to be the force's, not only a word of its clause
+    few, of_part = r"(?:(?!and\b)\w+\s+){0,2}?", rf"(?:strips?|bays?|unit|{_PIECES})"
+    laid = re.search(rf"\b(?:on|over|across|for)\s+(?:an?\s+|the\s+)?{number}", sentence, re.I)
+    near = laid or re.search(rf"\b{of_part}\s+{few}{number}|{number}\s*-?\s*{few}{of_part}\b|/\s*{number}", sentence, re.I)
+    if told is None and on is None and not near and re.search(r"\b(?:each|every|per)\s+(?:strip|bay)\b", sentence, re.I):
+        told = "strip"
+    joints = [entry for entry in rest if entry not in (on, own)] + [{**(own or width), "path": "layout.width"}]
     known = held if own is None or own is width else own["value"]  # another width the joint has: the force's is then a strip's
     if strip:
         said = "strip"
     elif on is not None and own is not None and (own["value"], own["unit"]) != (on["value"], on["unit"]):
         said = "joint" if told == "joint" else "strip"
-    elif told in ("joint", "strip") and not (told == "joint" and doubt):
+    elif told == "strip" and (whole or on is None and not near):
+        return [*joints, as_said("strip")]  # the width beside it is the joint's own: the strip's is the one kept, or is asked for
+    elif told and not (told == "joint" and doubt and not answered):
         said = told
     elif own is not None or whole or on is None:
-        said = "unclear" if doubt else "joint"
+        said = "unclear" if doubt or laid and not whole else "joint"
     else:
         said = "unclear"
     if said == "joint":  # the width is then the joint's own, where it has no other
-        rest = [entry for entry in rest if entry is not on]
-        return rest if own is not None else [*rest, {**on, "path": "layout.width"}]
+        plain = told == "joint" or whole and re.search(force, clause)
+        return [*joints, as_said("joint")] if open_still and plain else joints
     if said == "unclear" and on is not None and known is not None and own is None:
         return rest  # beside the width the joint has: the engine takes one that differs as a strip's, and one that does not as the joint's
     if on is None or own is not None and own["value"] == on["value"] and own["unit"] == on["unit"]:
