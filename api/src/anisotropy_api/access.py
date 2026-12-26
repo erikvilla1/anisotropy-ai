@@ -6,7 +6,9 @@ settings nothing here runs, and the API is the local one with no sign-in (ADR-00
 
 The keys are read from https://<team>.cloudflareaccess.com/cdn-cgi/access/certs and cached. Access rotates them every six weeks
 and keeps the old one valid for seven days, so a token whose key id is not in the cached set makes the client fetch the set again.
-A service token carries no email; its request passes with no email recorded.
+A service token carries no email; its request passes with no email recorded. A set of problems solved at once (ADR-0241) is many people's
+work under our one service token: such a request may name which of them it is for in the `X-Anisotropy-Batch-Person` header, and is then
+that made-up person's, with an address no mail can reach. The header is read from a service token's request alone.
 
 Four routes are the connector's (ADR-0094 step 5, amendments 1 and 4), asked from a user's machine under Abaqus, where nobody signs
 in: POST /v1/connector/uploads sends a bundle, POST /v1/connector/pair swaps a one-time code for an upload token, and
@@ -30,6 +32,9 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 from .settings import AccessSettings
 
 HEADER = "Cf-Access-Jwt-Assertion"
+BATCH_HEADER = "X-Anisotropy-Batch-Person"
+BATCH_DOMAIN = "@batch.invalid"  # .invalid is reserved (RFC 2606): no real person's address ends so
+_BATCH_PERSON = re.compile(r"[a-z0-9]{1,24}-[0-9]{2,3}")  # the run, and the problem's number in it
 ALGORITHMS = ["RS256"]  # what Access signs with; nothing else is accepted
 EXEMPT_PATHS = frozenset({"/healthz"})  # what a platform polls before any user has signed in
 CONNECTOR_UPLOADS = "/v1/connector/uploads"  # POST alone, and only with the setting on: checked by an upload token in its handler
@@ -72,6 +77,11 @@ def signed_in_email(claims: dict) -> str | None:
     """The email Access verified with the identity provider, as the token states it; None for a service token, which has none."""
     email = claims.get("email")
     return email.strip() if isinstance(email, str) and email.strip() else None
+
+
+def is_batch_person(email: str | None) -> bool:
+    """Whether an address is a made-up person's of a set of problems solved at once (ADR-0241)."""
+    return email is not None and email.endswith(BATCH_DOMAIN)
 
 
 def _refused(status: int, detail: str) -> JSONResponse:
@@ -121,5 +131,15 @@ class AccessMiddleware:
         except PyJWTError as exc:
             await _refused(401, f"The Cloudflare Access token is not valid: {exc}")(scope, receive, send)
             return
-        state["user_email"] = signed_in_email(claims)
+        email = signed_in_email(claims)
+        person = next((value.decode("latin-1").strip() for name, value in scope["headers"] if name == BATCH_HEADER.lower().encode("latin-1")), None)
+        if is_batch_person(email):
+            await _refused(401, "This address is no person's")(scope, receive, send)
+            return
+        if email is None and person is not None:
+            if _BATCH_PERSON.fullmatch(person) is None:
+                await _refused(400, f"{BATCH_HEADER} is a run's name and a number, such as run7-03")(scope, receive, send)
+                return
+            email = person + BATCH_DOMAIN
+        state["user_email"] = email
         await self.app(scope, receive, send)

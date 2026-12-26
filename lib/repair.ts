@@ -474,6 +474,8 @@ export type RepairReport = {
   areas: Partial<Record<RegionKind, number>>; volumes: Partial<Record<RegionKind, number>>; bond_lengths: Record<string, number>;
   /** `elastic_limit_load` here where no load is stated: the load the adhesive takes to its elastic limit (ADR-0136 amendment 10) */
   lap: { ends_at_the_middle: boolean; steps: LapStep[]; load?: number; answer?: LapAnswer; elastic_limit_load?: number };
+  /** what the answer leaves out, a sentence each: the buckling of a pushed panel (ADR-0141 amendment 11) */
+  not_checked?: string[];
   /** the library's typical published values the repair is worked with, where the sentence asked for them (ADR-0240) */
   from_library?: { of: string; name: string; citation: string; page: number; conditions: string; values: { is: string; value: number; unit: string }[] }[];
 };
@@ -678,9 +680,10 @@ export function answerWords(report: RepairReport): { headline: string; detail: s
   const limit = answer.elastic_limit_load === undefined
     ? "The adhesive states no shear strength, so no elastic limit load is given."
     : `The adhesive reaches its elastic limit in shear at ${shown(answer.elastic_limit_load)} ${force}. ${NOT_THE_STRENGTH}`;
+  const left = (report.not_checked ?? []).map((line) => ` ${line}`).join(""); // a pushed panel's buckling (ADR-0141 amendment 11)
   return {
     headline: `Largest bondline shear ${shown(Math.abs(answer.peak_shear.value))} ${stress} under ${shown(lap.load)} ${force}`,
-    detail: `By hand, ${peakPlace(report)}. ${limit}`,
+    detail: `By hand, ${peakPlace(report)}. ${limit}${left}`,
     facts,
   };
 }
@@ -726,12 +729,15 @@ export function repairVerdict(report: RepairReport, runs: { slice?: SliceReport 
   }
   if (!first) return { lead: `${shown(load)} ${force} stated.`, text: "The adhesive states no strength, so no limit is given.", value: null, after: "", tone: "none" };
   // a load the same as the limit to the digits the card prints is at the limit: neither under it nor past it
-  const at = shown(load) === shown(first.load);
-  const elastic = load < first.load && !at;
+  // a push is a load below zero and a limit a size: the sizes are compared
+  const size = Math.abs(load);
+  const at = shown(size) === shown(first.load);
+  const elastic = size < first.load && !at;
+  const left = (report.not_checked ?? []).map((line) => ` ${line}`).join("");
   const lead = first.whole ? (at ? `At its first limit at ${shown(load)} ${force}.` : elastic ? `Elastic at ${shown(load)} ${force}.` : `Past its first limit at ${shown(load)} ${force}.`)
     : (at ? `The adhesive is at its elastic limit at ${shown(load)} ${force}.` : elastic ? `The adhesive is elastic at ${shown(load)} ${force}.`
       : `The adhesive is past its elastic limit at ${shown(load)} ${force}.`);
-  return { lead, text: first.text, value: `${shown(first.load)} ${force}`, after: first.after, tone: elastic ? "holds" : "past" };
+  return { lead, text: first.text, value: `${shown(first.load)} ${force}`, after: `${first.after}${left}`, tone: !elastic ? "past" : left ? "none" : "holds" };
 }
 
 /** Whether two answers for one quantity differ by more than 1 % of the first: the page then says so. */
@@ -1220,6 +1226,7 @@ export const LIMITS: readonly string[] = [
   "Both are elastic. The load at the adhesive's elastic limit is where the adhesive starts to yield, not where the repair fails.",
   "A followed bond is the same slice with the adhesive as a line that softens and parts while every ply stays elastic. The plies are not checked for damage, so the load at which the bond lets go is not the repair's strength, and it follows the bond's strengths and fracture energies as stated.",
   "A repair carried until it cannot hold the load is the same slice once more, with each ply able to break across its fibres and crack along them as well as the bond softening. The patch's plies part from each other only where the repair says they may, by the law it states, and the laminate's own plies never do; crushing across the fibres is not followed, cracks along the fibres go on multiplying where a real laminate's stop, and the load follows the strengths and fracture energies as stated: the load it carries in this model is not the repair's strength.",
+  "Following the bond or carrying the repair to its end is worked for a pull alone. A pushed repair's stresses and first limit are worked, not its strength, and whether its panel buckles is not checked.",
   "Largest bondline stresses in the slice are means over a square of adhesive as long as the bondline is thick: at a corner the stress itself grows with the mesh.",
   "Cure stresses, moisture, temperature, fatigue and the quality of the bond are not in either.",
 ];
