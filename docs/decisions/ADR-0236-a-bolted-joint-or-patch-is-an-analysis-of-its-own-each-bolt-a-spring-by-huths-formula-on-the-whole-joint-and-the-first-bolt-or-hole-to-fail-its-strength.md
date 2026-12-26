@@ -191,6 +191,7 @@ For the total force: keep it as it was stated (chosen), or ask for a width each 
 - **A push or a load to the side** is asked back about before anything is worked (`not_worked`). An answer of "work it as a pull instead" settles it.
 - **A value nothing used** (`unused`), with a unit or a factor of safety, is listed as "not used in this answer", on the plan and beside the answer.
 - **How many bolts carry a total load** needs no load per unit width: the total is kept as a force (amendment 5).
+- **"5 kN each in the first row"** is a load on each bolt. It was read as 5 kN per inch, and the right plan sent back.
 
 **Evidence.** `api/tests/test_bolted_words.py`: each case is one a hand-written plan passed with before; and as many sentences whose words speak against nothing, which pass as before. `tests/proposals.test.ts`. One question in the bank. No calculation changed.
 

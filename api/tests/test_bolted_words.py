@@ -62,6 +62,15 @@ def test_a_hole_is_worked_from_the_threads_size():
     assert reasons == [] and entries[0]["value"] == pytest.approx(8.5)
 
 
+def test_each_in_the_first_row_is_no_load_per_inch():
+    """"5 kN each in the first row" was read as 5 kN/in, and the right plan sent back."""
+    ask = ("The bolts of two rows carry 5 kN each in the first row and 3 kN each in the second, one 6 mm bolt in each row. The plate is 4 mm thick, 60 mm wide and "
+           "500 MPa in bearing. What is the margin of safety?")
+    out = checked(ask, [said("rows.count", "two"), said("rows.all.bolts", "one"), said("rows.1.bolt_load", "5", "kN"), said("rows.2.bolt_load", "3", "kN"), said("bolt.diameter", "6", "mm"),
+                        said("members.inner.thickness", "4", "mm"), said("layout.width", "60", "mm"), said("members.inner.bearing_strength", "500", "MPa")])
+    assert out.reasons == []
+
+
 # ----------------------------------------------------------------------------------------------------- how many bolts, for a total load
 
 LAP = "Two 5 mm aluminium plates lapped, 150 mm wide, joined by one row of 6 mm bolts in single shear, 600 MPa in shear. It has to carry 40 kN. How many bolts do I need?"
