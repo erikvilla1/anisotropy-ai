@@ -5,7 +5,7 @@
 - Decided by: Founder, 2026-12-24 ("yes to all", on the brief that asks for one row of bolts, several rows, a bolted patch with design-rule checks, and all of it in the chat). The table, the formulas and what is left out are the drafter's; that the whole-joint loads lead and the half-joint method stands second is the project coordinator's word of the same day, easily changed | Drafted by: Claude Code
 - Related: [ADR-0001](ADR-0001-deterministic-engine.md), [ADR-0003](ADR-0003-reject-invalid-input.md), [ADR-0184](ADR-0184-a-bonded-joint-is-an-analysis-of-its-own-worked-by-hand-on-the-stepped-laps-shear-lag-model-two-adherends-of-any-material-steps-of-their-own-and-each-adhesive-answered.md), [ADR-0130](ADR-0130-a-bonded-repairs-hand-calculation-is-the-stepped-lap-as-a-shear-lag-model-in-the-engine-the-patchs-force-at-every-step-boundary-the-adhesives-elastic-limit-and-the-long-overlap-strength-of-a-yielding-adhesive.md), `engine/src/anisotropy_engine/bolted.py`, `engine/tests/test_bolted.py`, `engine/docs/theory.md` Section 19
 - Area: engine, api, assistant, website
-- Index: A bolted joint or patch is an analysis of its own: each bolt a spring by Huth's formula on the whole joint, with the half-joint method beside it, and the first bolt or hole to fail its strength (proposed; its stiffness matrix, its loads on half of it, what would make it stronger and a layout designed by the rules, amendment 1; a value said of all of it, and a patch like the skin, amendment 2; only what the answer turns on is asked for, amendment 3; one size found from the load, amendment 4; what is not checked is said with the load, a total force stays one, and an end distance for each plate, amendment 5; a relief beside a stated Kte, a hole that follows its bolt and a design for a total force, amendment 6)
+- Index: A bolted joint or patch is an analysis of its own: each bolt a spring by Huth's formula on the whole joint, with the half-joint method beside it, and the first bolt or hole to fail its strength (proposed; its stiffness matrix, its loads on half of it, what would make it stronger and a layout designed by the rules, amendment 1; a value said of all of it, and a patch like the skin, amendment 2; only what the answer turns on is asked for, amendment 3; one size found from the load, amendment 4; what is not checked is said with the load, a total force stays one, and an end distance for each plate, amendment 5; a relief beside a stated Kte, a hole that follows its bolt and a design for a total force, amendment 6; bolt sizes read by name, values held to the words beside them and values not used listed, amendment 7)
 
 ## Context
 
@@ -183,3 +183,21 @@ For the total force: keep it as it was stated (chosen), or ask for a width each 
 - **A plate not said to be metal** whose net section decides the load at the formula's full value has that said in the answer: a composite relieves part of it.
 
 **Evidence.** `engine/tests/test_bolted.py` and `test_bolted_design.py` (closed forms), `api/tests/test_bolted_planner.py` (`holes`, `force`), `tests/bolted.test.ts`, two questions in the bank. No earlier test's number changed.
+
+## Amendment 7, 2026-12-26 (what the words beside a number say it is; not yet confirmed by the founder)
+
+**Context.** The same search found answers that were wrong because the message was read wrongly. (1) "M8", "1/4-20", "quarter inch" and `1/4"` were not read as a bolt's size, or were read as another number. (2) A plan could put a value the message writes under the wrong name and pass every check, because the checks asked only that the number is written there: a load on each bolt as the whole joint's, a hole's diameter as the bolt's, a clear distance as a spacing, bearing and tension exchanged, "3 rows of 4" turned round. (3) A push, or a load to the side of the bolts, was answered as a pull through their centre. (4) A value the message gives and no step uses, such as a factor of safety, was dropped with nothing said.
+
+**Options.** For a value under the wrong name: (a) more instructions to the model alone; rejected: nothing then holds a wrong plan back; (b) have code move the value to the right name; rejected: code would then guess what the engineer means; (c) code compares the words right beside the number with the name it was given, and sends the plan back with the reason where every place that writes the number says otherwise (chosen). For a value not used: (a) refuse the plan; rejected: most are only remarks; (b) list it with the answer (chosen).
+
+**Decision.**
+
+- **Sizes by name.** An inch fastener's name, a size in words and an inch mark become the size in inches before the model reads the message, and the checks read the same text. A metric thread is its diameter whatever follows it ("M8 x 1.25"). What may mean two things ("three quarter inch bolts") stays as written.
+- **Values held to the words beside them** (`bolted_words.misread`). It judges only where the words are plain, and never changes a value: the model gets its one more try with the reason, and the engineer is asked if that fails too.
+- **A push or a load to the side** is asked back about before anything is worked (`not_worked`). An answer of "work it as a pull instead" settles it.
+- **A value nothing used** (`unused`), with a unit or a factor of safety, is listed as "not used in this answer", on the plan and beside the answer.
+- **How many bolts carry a total load** needs no load per unit width: the total is kept as a force (amendment 5).
+
+**Evidence.** `api/tests/test_bolted_words.py`: each case is one a hand-written plan passed with before; and as many sentences whose words speak against nothing, which pass as before. `tests/proposals.test.ts`. One question in the bank. No calculation changed.
+
+**How we will know it was wrong.** A right plan is sent back because of a wording taken too strictly: the bank's paid check and the plans kept from earlier runs show it.

@@ -23,6 +23,7 @@ import re
 from decimal import Decimal, InvalidOperation
 from typing import Any, Iterable
 
+from .numbers_read import fastener_sizes
 from .planner import decimal_points
 from .proposals import _plain, unit_named
 
@@ -53,11 +54,17 @@ _NEAR = Decimal("0.0005")
 _LENGTH_KEYS = ("size_mm", "length_mm", "diameter_mm", "thickness_mm", "box_mm", "thickness_range_mm")
 
 
+def _as_read(text: str) -> str:
+    """A text as every planner reads it, with a bolt's size as the bolted joint's does ("1/4-20" is 0.25 in; ADR-0236 amendment 7): a step's quote
+    may be in the one form or the other, and is then found all the same."""
+    return re.sub(r'(?<=\d)\s?"', " in", _plain(fastener_sizes(decimal_points(text))))
+
+
 def _held(said: str, spans: Iterable[str]) -> list[tuple[int, int]]:
     """Where each span stands in the statement, every time it does (`draft.left_out`'s rule)."""
     held: list[tuple[int, int]] = []
     for span in spans:
-        whole = _plain(decimal_points(span)) if isinstance(span, str) else ""
+        whole = _as_read(span) if isinstance(span, str) else ""
         # a stage's planner reads its quotes joined as sentences (`orchestrator.sentence_of`), so a step's quote may run over a join:
         # each of its sentences is then looked for on its own
         for part in [whole] if whole in said else [p.strip() for p in re.split(r"\.\s+", whole)]:
@@ -147,7 +154,7 @@ def not_placed(statement: str, spans: Iterable[str], lengths_mm: Iterable[Decima
     """The numbers the statement writes that no span holds, that are no size of the part and that no step states (`values`), as written
     with their unit, in order, once each."""
     statement = decimal_points(statement)  # as every planner read it (ADR-0139 amendment 6)
-    said = _plain(statement)
+    said = _as_read(statement)
     held = _held(said, spans)
     # the markers are read where the statement keeps its lines, then found again in its plain form by their order
     markers = list_markers(statement, said)

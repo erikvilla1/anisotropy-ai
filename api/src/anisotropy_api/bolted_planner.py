@@ -24,8 +24,10 @@ from anisotropy_engine.joint import FORCE_UNITS
 from anisotropy_engine.units import UNIT_SYSTEMS
 
 from . import specialists, tool_list, typical_values
+from .bolted_words import NOT_USED, misread, not_worked, unused
 from .joint_parts import asked_in
 from .joint_planner import _name_only, _spelled
+from .numbers_read import fastener_sizes, inch_marks, metric_threads
 from .planner import MAX_STEPS, VALUES_FIRST, Checked, Planned, asks_a_value, settling, _nullable, _question_reason, _quote_reason, answer_line, asked_unplanned, asks_for, decimal_points, left_out, only_set_out, plan_with, quotes_of, shown_numbers
 from .planner_kinds import REFUSALS, _count, _no_unit, _number, _opened, _schema, _step, _unit, name_written, repair_digest, rows_listed
 from .worked_values import is_working, plain_value, worked_entry, workings_said
@@ -162,6 +164,9 @@ def _stated(entries: Any, sentence: str, design: bool = False) -> tuple[list[dic
     if not isinstance(entries, list) or not entries:
         return [], ["a description states at least one value"]
     out, reasons = [], []
+    threads = metric_threads(sentence)
+    # a working may start from a thread's size: "M8 bolts in holes 0.5 mm larger" is 8 mm + 0.5 mm
+    sized = sentence + "".join(f" {size:g} mm" for size in threads)
     for n, entry in enumerate(entries, start=1):
         if not isinstance(entry, dict):
             reasons.append(f"its value {n} is not a path and a value")
@@ -172,7 +177,7 @@ def _stated(entries: Any, sentence: str, design: bool = False) -> tuple[list[dic
             continue
         kind, key = DESIGN_PATHS[path] if design else bolted_kind(path), str(path).rpartition(".")[2]
         if is_working(written) and not (kind == "count" and written.lstrip("= ") == "1"):
-            entry, reason = worked_entry(path, written, unit, kind, sentence)
+            entry, reason = worked_entry(path, written, unit, kind, sized)
             if reason:
                 reasons.append(reason)
             else:
@@ -199,8 +204,8 @@ def _stated(entries: Any, sentence: str, design: bool = False) -> tuple[list[dic
         if path == "applied.load" and re.fullmatch(r"[-+]?0(?:\.0*)?", written) and re.search(r"\bno\s+(?:\w+\s+)?load|\bload\s+off|\bwithout\s+(?:a\s+|any\s+)?load", sentence, re.I):
             out.append({"path": path, "value": 0.0, "unit": None})
             continue
-        if key in ("diameter", "hole_diameter") and unit in (None, "mm") and re.search(rf"\bM{re.escape(written.lstrip('Mm'))}\b(?!\s*(?:Pa|N)\b)", sentence) and written.lstrip("Mm"):
-            out.append({"path": path, "value": float(written.lstrip("Mm")), "unit": "mm"})  # an M8 bolt is 8 mm across
+        if key in ("diameter", "hole_diameter") and unit in (None, "mm") and (thread := metric_threads(f"M{written.lstrip('Mm')}")) and thread[0] in threads:
+            out.append({"path": path, "value": thread[0], "unit": "mm"})  # an M8 bolt is 8 mm across, whatever pitch and length are written after it
             continue
         value, reason = _number(written, sentence, path)
         if reason:
@@ -540,6 +545,11 @@ def check_bolted_plan(raw: dict[str, Any], sentence: str, table: dict[str, Any])
             for reason in reasons:
                 refuse(reason)
             continue
+        against = misread(entries, sentence)  # a value the sentence writes, under a path its own words speak against (amendment 7)
+        if against:
+            for reason in against:
+                refuse(reason)
+            continue
         entries = _one_row(_bolts_too(entries, sentence), sentence) if whole else _bolts_too(entries, sentence)
         if alike and not offers_own:
             entries = _of_the_skins_material(entries, [], {} if whole else table)
@@ -583,11 +593,15 @@ def check_bolted_plan(raw: dict[str, Any], sentence: str, table: dict[str, Any])
         out.asking = asks_for(bolted_missing({}))
     if not kept and not out.reasons:
         out.reasons.append("no step of the plan stands")
+    if (outside := not_worked(sentence)) and any(step["tool"] != "answer" or step["change"]["asks"] not in ("rules", "outside") for step in kept):
+        out.reasons.append(outside[0])
+        out.asking = outside[1]
     if out.reasons:
         return out
     for n, step in enumerate(kept, start=1):
         step["n"] = n
     out.steps = kept
+    out.unread += [{"quote": quote, "reason": NOT_USED} for quote in unused(sentence, kept, [_held(table), _held(stands)], [part["quote"] for part in out.unread])]
     return out
 
 
@@ -631,7 +645,7 @@ def bolted_digest(table: dict[str, Any]) -> str:
 
 
 def make_bolted_plan(assistant: Any, sentence: str, table: dict[str, Any], calls: list) -> Planned:
-    sentence = decimal_points(sentence)
+    sentence = inch_marks(fastener_sizes(decimal_points(sentence)))
     return plan_with(assistant, calls, view=lambda refused: bolted_view(sentence, table, refused), schema=bolted_schema(),
                      check=lambda raw: check_bolted_plan(raw, sentence, table), system=SPECIALIST.instructions)
 

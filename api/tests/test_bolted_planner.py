@@ -732,5 +732,7 @@ def test_a_force_on_each_bolt_in_a_row_is_no_load_per_inch():
 
 def test_a_count_is_asked_for_in_words_a_person_would_use():
     from anisotropy_api.planner import asks_for
+    assert asks_for(["how many bolts each row has across the width"]) == "How many bolts does each row have across the width?"
+    assert asks_for(["how many bolts each row has"]) == "How many bolts does each row have?"
     assert asks_for(["how many rows of bolts there are"]) == "How many rows of bolts are there?"
     assert asks_for(["how many rows of bolts there are on each side of the hole"]) == "How many rows of bolts are there on each side of the hole?"

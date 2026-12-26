@@ -2002,6 +2002,8 @@ def asks_for(missing: list[str]) -> str:
         return f"Can you {ends}?"
     if len(values) == 1 and not either and (count := re.fullmatch(r"(how many \w+(?: of \w+)?) there are(.*)", values[0])):
         return f"{count[1][0].upper()}{count[1][1:]} are there{count[2]}?"  # "What is how many ..." is no question either
+    if len(values) == 1 and not either and (count := re.fullmatch(r"(how many \w+) each (\w+) has(.*)", values[0])):
+        return f"{count[1][0].upper()}{count[1][1:]} does each {count[2]} have{count[3]}?"
     listed = values[0] if len(values) == 1 else f"{'; '.join(values[:-1])}; and {values[-1]}" if any("," in m for m in values) else \
         f"{', '.join(values[:-1])} and {values[-1]}"
     return f"What {'is' if len(values) == 1 else 'are'} {listed}{f', and can you {ends}' if either else ''}?"

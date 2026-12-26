@@ -47,6 +47,8 @@ sentence puts its bolts in one line along the load. Bolts one behind another alo
 A thickness the sentence gives as half of the middle plate is stated as half_thickness, never doubled by you. A load per unit width is applied.load; a
 total force is applied.force, the width of the joint it is on is layout.width, and applied.width is the width of a strip where the force is said of each strip of the width. applied.width_is says which of the two a force's width is, joint or strip, only where the sentence says it. applied.on is half only where the sentence says that
 the load is on half of a symmetric joint, or that its answers are for one half; otherwise it is left out. A load the sentence asks for is not one it states.
+A load the sentence says each bolt carries is rows.all.bolt_load, never the joint's. A spacing given as the clear distance between holes, or a distance given from a hole's edge, is
+stated from centre to centre, as its working: with the hole's diameter, or half of it, added.
 The load on each bolt of a row is rows.<n>.bolt_load, and the part of the load a row takes rows.<n>.share, each where the sentence gives it, row by row from
 the end the load comes in at. stiffness.method is equal where the sentence says that the bolts share the load equally. concentration.method is none where it asks for the average stress
 on the net section with no concentration. A bolt written by its thread, M8 or M10, has that diameter in mm. What several plates share is stated once under members.all.

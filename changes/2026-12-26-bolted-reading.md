@@ -1,0 +1,1 @@
+Fixed: A message about a bolted joint is read more safely (ADR-0236 amendment 7, proposed): M8, 1/4-20 and "quarter inch" are sizes; a value put under a name its own words speak against is sent back; a pushed joint, or one loaded to the side of its bolts, is asked about and not answered as a pulled one; and a value the answer does not use is listed beside it.
