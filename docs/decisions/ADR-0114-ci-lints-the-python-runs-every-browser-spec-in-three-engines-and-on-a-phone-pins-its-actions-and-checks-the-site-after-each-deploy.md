@@ -190,7 +190,7 @@ Not yet confirmed by the founder.
 
 **What this gives up.** Nothing is tested less: each spec still runs in Chromium and in WebKit on every full run. The 16 files ran with one browser at a time in the site suite and still run with two at a time in WebKit's workspace job, where they were already green.
 
-**Evidence.** Playwright's own lists: the site suite goes from 341 tests to 125, and every one of the 34 files it had is still in one suite. By the times in the logs of run 51890056146 the site suite's tests go from 1,191 s to about 400 s in Chromium and from 1,058 s to about 340 s in WebKit; the workspace's in WebKit are cut 640 s and 898 s, with two browsers at a time. The minutes in CI are UNVERIFIED until this pull request's own run ends.
+**Evidence.** Playwright's own lists: the site suite goes from 341 tests to 125, and every one of the 34 files it had is still in one suite. By the times in the logs of run 51890056146 the site suite's tests go from 1,191 s to about 400 s in Chromium and from 1,058 s to about 340 s in WebKit; the workspace's in WebKit are cut 640 s and 898 s, with two browsers at a time. In this change's own run (commit 45a1ab7) `site-browser` took 7.4 minutes, WebKit's site job 8.6 and its two workspace parts 6.4 and 9.9. The longest job of the run was a fea part, 12.0 minutes, where runs before had one of 19 to 23. The balance of the fea parts was renewed from that run's log: by its seconds the parts go from 1,678, 1,422 and 1,854 to 1,651 each.
 
 ## Amendment 11, 2026-12-26 (main does not test again what just passed; confirmed by the founder)
 
