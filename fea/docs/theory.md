@@ -471,7 +471,7 @@ and the stresses likewise. The wing's own weight is left out, as in the hand cal
 
 ### 10.3 Margins, deflection and twist
 
-The tip twist is the difference of the two webs' vertical displacements at the tip over their distance, $`\theta = (w_f - w_r)/(x_r - x_f)`$, and the tip deflection is read at the shear center between them. Each ply's stresses at every integration point, printed by CalculiX in the ply's own axes, go through the engine's strength ratio by the envelope's criterion, and a core's transverse shear stress $`\sqrt{\tau_{13}^2 + \tau_{23}^2}`$ is set against its shear strength. The clamp is singular: it stops the plies' Poisson contraction and the box's warping, and the root's stresses keep rising as the mesh is refined (Saint-Venant). The checks are therefore read outboard of a root zone one web height long, the deeper web's, computed by `root_zone`, and the root's own values are kept beside them; the cases' tip deflection, twist and lowest ratios of the skins', webs' and ribs' plies and of the core are computed by `fe_cases`.
+The tip twist is the difference of the two webs' vertical displacements at the tip over their distance, $`\theta = (w_f - w_r)/(x_r - x_f)`$, and the tip deflection is read at the shear center between them. Each ply's stresses at every integration point, printed by CalculiX in the ply's own axes, go through the engine's strength ratio by the envelope's criterion. A core has no strength ratio (ADR-0117 amendment 3): CalculiX expands a composite shell into one brick whose layers share one transverse shear strain $`\gamma`$, so each carries $`\tau_k = G_k \gamma`$ and a soft core almost nothing, where equilibrium passes nearly the whole shear force through it, $`\tau \approx V/d`$ with $`d`$ the distance between the faces' middles. The stress it prints there, $`\sqrt{\tau_{13}^2 + \tau_{23}^2}`$, is used one way only: past the core's shear strength even so, the check says to expect the core to fail. The clamp is singular: it stops the plies' Poisson contraction and the box's warping, and the root's stresses keep rising as the mesh is refined (Saint-Venant). The checks are therefore read outboard of a root zone one web height long, the deeper web's, computed by `root_zone`, and the root's own values are kept beside them; the cases' tip deflection, twist and lowest ratios of the skins', webs' and ribs' plies are computed by `fe_cases`.
 
 <!-- code: root_zone, fe_cases -->
 
@@ -776,6 +776,8 @@ Two checks are made on every run, as on the elastic solve: midway between the re
 
 ### 12.5 What the run leaves out
 
+The run follows a pull. A repair whose stated load is a push is refused, since under a push its plies can crush and its panel can buckle, and the slice, held flat, shows neither (ADR-0141 amendment 11).
+
 Every ply is elastic. A ply that reaches a strength before the bond lets go, or a laminate that splits between its plies at a ledge, is not seen, and from that load on the answer would change; the solved slice of Section 11 gives the first ply's load to set beside it. The law is two straight lines: an adhesive that yields at a steady stress before it softens has a plateau the law leaves out, which matters most where the bond is short against its softening zone. The energies add in a straight line; a rule fitted to mixed-mode tests is not used. The cut faces carry nothing. The slice is the strip of Section 11.5, held flat, with no load flowing round the repair. Fatigue, heat, moisture, cure stress and a flaw in the bond are left out. The numbers move with the adhesive's two strengths and two fracture energies as stated, which a datasheet seldom gives.
 
 ## 13. A repair's plies damaged beside its bond (`repair_plies.py`)
@@ -956,6 +958,8 @@ A gripped strip's gauge is read in both runs with the plies' own laws, as its te
 On a $`[0/90]_s`$ strip held flat and gripped with a gauge, the panel without its repair first cracks at the first ply failure of the laminate solver by maximum strain (each limit a strength over its modulus, as the run's cracks begin), and its gauge reads laminate theory's modulus, both within a part in a million (`tests/test_repair_plies.py`), so the product gives one answer for one coupon.
 
 ### 13.8 What the run leaves out
+
+A push is refused, as in Section 12.5: the run follows a pull alone.
 
 A pocket's resin (ADR-0199) stays elastic: it is not a ply, no strength of it is stated, and the plies' counts leave it out. The laminate's own plies never part from each other, so a laminate that splits between its plies at a ledge is not seen, and the patch's plies part only where the repair says they may. A ply crushing across its fibres is not followed ($`F_{2c}`$ is unused). A ply's shear yields and softens only where its repair says, and only in the run that follows the plies: the hand calculation, the elastic solve and the bond run keep it linear, and no ply's shear unloads along any line but its own. Nothing saturates matrix cracking, so where the panel's far field itself cracks the number of cracked elements grows with the mesh; the mesh study is what says whether a load may be read, and a repair whose load does not settle has none to report. A round repair's strain across the width stays the far field's undamaged laminate's, held by the panel round it. What the slice leaves out it still leaves out: the cut faces carry nothing, the slice is held flat, no load flows round the repair, and fatigue, heat, moisture and cure stress are absent. The load carried is "the load the repair carries in this model", never its strength: no test of a repair has been compared.
 
@@ -2203,6 +2207,28 @@ A laminate whose load no fibres hold, as $`[\pm 45]`$ pulled along 0, carries it
 A published panel (DOT/FAA/TC-24/38, Section 2.2.2: 40 by 24 in, 19 plies, a 3.50 in hole, a stepped patch 12.00 in across), with the library's IM7/8552 for its material, which the report does not give: damaged, its fibres break at 5,580 microstrain, where the report puts notched structure at 4,000 to 6,000; repaired, the adhesive reaches its elastic limit at 4,980 and the fibres break at 11,420, and the panel broke at 7,777. All of it is checked in `fea/tests/test_damaged_part.py`.
 
 Not in it: damage at an edge, a support or a load, on a curved wall or in two places; plies that part round the damage; the load the bond lets go at; fatigue, moisture and temperature.
+
+### 20.23 A wall the loads push (`part_pressed.py`)
+
+<!-- also: buckling not checked, pushed wall, compression of a part, does a pushed part buckle, membrane force of a wall, warning on a pushed part -->
+
+A static answer and a part's plies followed to failure judge plies alone, and a thin wall that is pushed may bend away long before a ply reaches its strength. Each says so where its loads push a wall (ADR-0202 amendment 5). A wall's force in its own plane is its plies' stresses added through the thickness, in its region's axes,
+
+```math
+\mathbf{N} = \sum_k \mathbf{T}^{-1}(\theta_k)\,\bar{\boldsymbol\sigma}_k\,t_k ,
+```
+
+and the hardest push it takes in any direction is the smaller principal value,
+
+```math
+N_{min} = \frac{N_x + N_y}{2} - \sqrt{\left(\frac{N_x - N_y}{2}\right)^2 + N_{xy}^2} .
+```
+
+It is below zero under shear too, which pushes along one diagonal. It is read against the wall's mean force, the root of the mean square of its larger principal value over its area. A wall counts as pushed where $`-N_{min}`$ is more than three tenths of that over more than a twentieth of its area, or more than a tenth of it over more than a third. A pulled wall has pushes beside a hole and near a grip, which these limits leave out: a strip 36 mm wide pulled past a hole of 24 mm has a push past three tenths over 4 % of its area. A wall whose mean force makes less than a thousandth of its largest ply stress only bends, and is not counted. The limits decide whether a sentence is said; they enter no stress, ratio or load. The factor itself is Section 20.15's, asked for as its own analysis.
+
+<!-- code: membrane_forces, pressed_walls, not_checked -->
+
+A strip 20 mm wide pushed by 100 N reads $`N_x = -5000`$ N/m in the middle, its force over its width, at any ply angles, and is named; pulled, or bent out of its plane, it is not (`fea/tests/test_part_pressed.py`).
 
 ## 21. A part's mesh study (`part_mesh_study.py`)
 

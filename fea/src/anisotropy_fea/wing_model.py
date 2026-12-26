@@ -34,8 +34,8 @@ The root is clamped (every node at y = 0, all six freedoms). No real root is tha
 contraction and the box's warping there, which raises the stresses within about a box height of it (Saint-Venant). The checks
 are read outboard of a root zone one web height long, the deeper web's, and the root's own values are kept beside them. The wing's own weight is not applied, as in the hand calculation.
 CalculiX prints each layer's stresses in that layer's fibre axes (*EL PRINT, GLOBAL=NO, checked on a tilted plate); the
-strength ratio of every ply at every integration point is the engine's, by the envelope's criterion; a core's transverse
-shear stress is set against its shear strength.
+strength ratio of every ply at every integration point is the engine's, by the envelope's criterion. A core
+has no strength ratio: a composite shell's reading of its transverse shear is far too low (`fe_cases`).
 """
 
 from __future__ import annotations
@@ -167,7 +167,7 @@ class PatternResults:
 
 @dataclass(frozen=True)
 class FeCheck:
-    name: str  # "skin plies", "spar plies", "rib plies", "core shear"
+    name: str  # "skin plies", "spar plies", "rib plies"
     strength_ratio: float
     margin_ultimate: float
     margin_proof: float | None
@@ -187,6 +187,7 @@ class FeCase:
     applied_lift_N: float  # the vertical load this case puts on one side
     checks: tuple[FeCheck, ...]  # outboard of the root zone
     root_checks: tuple[FeCheck, ...]  # everywhere, the clamped root included
+    core_past: bool = False  # the core's shear strength is passed by the stress read here, which reads low: it can only be worse
 
     @property
     def governing(self) -> FeCheck:
@@ -645,7 +646,11 @@ def root_zone(model: WingModel) -> float:
 
 def fe_cases(model: WingModel, results: PatternResults, shear_center_m: float) -> list[FeCase]:
     """Every flight case the envelope states, as a sum of the load patterns: tip deflection and twist, and the lowest strength
-    ratio of the skins', webs' and ribs' plies and of the core in shear, outboard of the root zone and everywhere."""
+    ratio of the skins', webs' and ribs' plies, outboard of the root zone and everywhere.
+
+    The core has no strength ratio (ADR-0117 amendment 3). CalculiX's composite shell carries the layers' transverse shears side by side,
+    as springs in parallel, so the stiff plies take nearly all of it and the soft core reads a small part of what it must carry: 17
+    times too little on the example wing. What a low reading can still say is kept in `core_past`: a core past its strength even so."""
     wing, envelope = model.wing, model.envelope
     cases, _ = flight_cases(envelope, wing.geometry.chord_m)
     front, rear, x_front, x_rear = _tip(model)
@@ -682,17 +687,16 @@ def fe_cases(model: WingModel, results: PatternResults, shear_center_m: float) -
             root_checks.append(_check(name, ratios, modes, chosen, element, parts, angle, centroid, envelope))
         tau = np.hypot(s[:, 4], s[:, 5])
         core_ratio = np.full(len(element), np.inf)
-        core_points = ~is_ply
+        core_points, core_past = ~is_ply, False
         for kind, strength in core_strength.items():
             chosen = core_points & (kinds == kind)
             if strength is not None and chosen.any():
                 core_ratio[chosen] = strength / np.maximum(tau[chosen], 1e-300)
         if core_points.any() and any(v is not None for v in core_strength.values()):
             mode, no_angle = np.full(len(element), "core shear", dtype=object), np.full(len(element), np.nan)
-            checks.append(_check("core shear", core_ratio, mode, core_points & outboard, element, parts, no_angle, centroid, envelope))
-            root_checks.append(_check("core shear", core_ratio, mode, core_points, element, parts, no_angle, centroid, envelope))
+            core_past = _check("core shear", core_ratio, mode, core_points & outboard, element, parts, no_angle, centroid, envelope).margin_ultimate < 0
         out.append(FeCase(case=case, factors=factors, tip_deflection_m=deflection, tip_twist_rad=twist, applied_lift_N=applied,
-                          checks=tuple(checks), root_checks=tuple(root_checks)))
+                          checks=tuple(checks), root_checks=tuple(root_checks), core_past=core_past))
     return out
 
 
@@ -1012,8 +1016,8 @@ def main(argv: list[str] | None = None) -> None:
         return "" if value is None else ("inf" if not math.isfinite(value) else f"{value:+.3f}")
 
     print(f"Margins at ultimate load from {zone * 1000:.0f} mm outboard of the root (the deeper web's height); the root's own after the bar.")
-    print(f"{'case':<42}{'tip mm':>16}{'twist deg':>18}{'skin plies':>20}{'spar plies':>20}{'rib plies':>11}{'core shear':>11}{'| at the root':>16}")
-    print(f"{'':<42}{'hand':>8}{'FE':>8}{'hand':>9}{'FE':>9}{'hand':>10}{'FE':>10}{'hand':>10}{'FE':>10}{'FE':>11}{'FE':>11}{'hand':>9}{'FE':>9}")
+    print(f"{'case':<42}{'tip mm':>16}{'twist deg':>18}{'skin plies':>20}{'spar plies':>20}{'rib plies':>11}{'| at the root':>16}")
+    print(f"{'':<42}{'hand':>8}{'FE':>8}{'hand':>9}{'FE':>9}{'hand':>10}{'FE':>10}{'hand':>10}{'FE':>10}{'FE':>11}{'hand':>9}{'FE':>9}")
     for c in fe:
         h = by_case[(c.case.number, c.case.altitude_m)]
         checks = {check.name: check.margin_ultimate for check in c.checks}
@@ -1025,7 +1029,7 @@ def main(argv: list[str] | None = None) -> None:
         print(f"{c.case.number:>3} {c.case.label:<32}{c.case.altitude_m:>6.0f}"
               f"{h.tip_deflection * 1000:>8.1f}{c.tip_deflection_m * 1000:>8.1f}{math.degrees(h.tip_twist):>9.3f}{math.degrees(c.tip_twist_rad):>9.3f}"
               f"{margin(hand_skin):>10}{margin(checks.get('skin plies')):>10}{margin(hand_spar):>10}{margin(checks.get('spar plies')):>10}"
-              f"{margin(checks.get('rib plies')):>11}{margin(checks.get('core shear')):>11}{margin(hand_root):>9}{margin(fe_root):>9}")
+              f"{margin(checks.get('rib plies')):>11}{margin(hand_root):>9}{margin(fe_root):>9}")
 
     def describe(label, worst, g):
         where = f"{g.part}, {g.station_m * 1000:.0f} mm from the root, {g.chord_m * 1000:.0f} mm from the leading edge"

@@ -111,8 +111,8 @@ test("a new wing opens on the example and shows the engine's answer, drawings an
   await expect(page).toHaveURL(/\/workspace\/wing\/?$/);
   await expect(page.locator(".cv-kind > span")).toHaveText("FEA · Wing analysis");
   // the card carries the verdict; the answer in full is under Details (results plan, slice 2)
-  await expect(page.getByTestId("card-verdict")).toHaveText("Holds. Lowest margin +0.061, upper skin at the root.");
-  await expect(page.getByTestId("card-verdict")).toHaveAttribute("data-tone", "holds");
+  await expect(page.getByTestId("card-verdict")).toHaveText("Holds where checked. Lowest margin +0.061, upper skin at the root. The core of the skins is not checked in shear: its strength there is not known from this answer, so check it separately.");
+  await expect(page.getByTestId("card-verdict")).toHaveAttribute("data-tone", "none"); // its core is not checked (ADR-0117 amendment 3)
   const answer = page.getByTestId("wing-answer");
   await expect(answer).toBeHidden();
   await expect(answer.locator("h2")).toHaveText("Passes the 34 cases run"); // under Details, so not by its role
@@ -358,7 +358,7 @@ test("missing speeds leave their cases out, listed with what they need, and the 
   await playWings(page, () => ({ status: 200, body: { ...ANSWER, report, views } }));
   await page.goto("/workspace/wing");
   await expect(page.getByTestId("wing-answer").locator("h2")).toHaveText("Passes the 1 case run");
-  await expect(page.getByTestId("card-verdict")).toHaveText("Holds in the 1 case run. Lowest margin +0.061, upper skin at the root.");
+  await expect(page.getByTestId("card-verdict")).toHaveText("Holds where checked in the 1 case run. Lowest margin +0.061, upper skin at the root. The core of the skins is not checked in shear: its strength there is not known from this answer, so check it separately.");
   await expect(page.getByTestId("wing-not-run")).toContainText("3 Cruise at 0 m: needs the cruise speed");
   await expect(page.getByTestId("wing-rows")).toContainText("1, 1 waiting for inputs"); // said in the band, beside the answer
 });

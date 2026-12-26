@@ -49,7 +49,7 @@ from anisotropy_engine.wing.suggestion import suggest as suggest_wing
 from anisotropy_engine.repair.design_search import search_repair
 from anisotropy_engine.shape_standing import drawn_standing, map_standing
 from anisotropy_engine.wing.shape_changes import change_wing_shape, wing_digest, wing_shape_map
-from anisotropy_engine.wing.wing_file import wing_from_dict, wing_report, wing_views
+from anisotropy_engine.wing.wing_file import core_withheld, wing_from_dict, wing_report, wing_views
 
 from .abaqus_coupon import NotABuildScript, coupon_data
 from .access import CONNECTOR_PAIR, CONNECTOR_RUNS, CONNECTOR_UPLOADS, AccessMiddleware
@@ -4667,8 +4667,8 @@ def _wing_check_output(jobs: CouponJobs, job: Job) -> WingCheckOutput:
         message = CHECK_STOPPED
     elif state == "done":
         try:
-            report = json.loads(jobs.output_file(job, WING_REPORT).read_text(encoding="utf-8"))
-        except (KeyError, OSError, ValueError, PermissionError) as exc:
+            report = core_withheld(json.loads(jobs.output_file(job, WING_REPORT).read_text(encoding="utf-8")))
+        except (AttributeError, KeyError, OSError, TypeError, ValueError, PermissionError) as exc:
             print(f"wing check {job.id}: its report could not be read: {exc}", flush=True)
             message = CHECK_UNREAD
     return WingCheckOutput(job_id=str(job.id), state=state, wing=(job.inputs or {}).get("wing"), started_at=job.started_at.isoformat(),
@@ -4778,7 +4778,7 @@ def analyze_repair_endpoint(problem: RepairRequest, actor: Actor, request: Reque
     if run_id is not None:
         response.headers[RUN_ID_HEADER] = str(run_id)
     return RepairAnswer(run_id=None if run_id is None else str(run_id), engine_version=version("anisotropy-engine"), repair=data, report=report,
-                        views=views, needs=needs, bond_needs=bond_needs(repair), ply_needs=ply_needs(repair), standing=standing)
+                        views=views, needs=needs, bond_needs=bond_needs(repair, load), ply_needs=ply_needs(repair, load), standing=standing)
 
 
 def _repair_standing(repair, units: str, load: float | None) -> dict[str, Any]:
@@ -6282,8 +6282,8 @@ def follow_repair_bond_endpoint(problem: RepairRequest, actor: Actor, request: R
     given 75 s: a path not followed to its end by then is answered as far as it went, and a slice past 40,000 elements is refused. A run the
     tool refuses is refused in its words; one that fails is said so without them. Recorded with its actor: the description and the
     run's headline numbers, not its curves."""
-    data, repair, _ = _repair_read(request, actor, problem)
-    needs = bond_needs(repair)
+    data, repair, load = _repair_read(request, actor, problem)
+    needs = bond_needs(repair, load)
     if needs:
         detail = "To follow the bond until it lets go the repair needs: " + "; ".join(need["words"] for need in needs) + "."
         run_id = _record(request, actor, problem, error=detail)
@@ -6394,8 +6394,8 @@ def start_repair_plies(problem: RepairPliesRequest, actor: Actor, request: Reque
     file's units. The run is given nine minutes and 40,000 elements: one that needs longer answers with the largest load it held by
     then. The same limits as a coupon run apply: one at a time here, and the hosted tier's per-user limits (409, 429). Its receipt is
     a run record at this address, written when it ends."""
-    data, repair, _ = _repair_read(request, actor, problem)
-    needs = ply_needs(repair)
+    data, repair, load = _repair_read(request, actor, problem)
+    needs = ply_needs(repair, load)
     if needs:
         detail = "To carry the repair until its plies and its bond cannot hold the load it needs: " + "; ".join(need["words"] for need in needs) + "."
         run_id = _record(request, actor, problem, error=detail)

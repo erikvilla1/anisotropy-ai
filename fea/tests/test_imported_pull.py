@@ -104,6 +104,13 @@ def test_a_strip_of_0_degree_plies_breaks_at_its_fibre_strength_however_the_file
     assert pull["curve"][0] == {"move_mm": 0.0, "force_n": 0.0} and pull["curve"][-1]["force_n"] < 0.5 * pull["largest_force_n"]
 
 
+def test_a_model_pushed_to_failure_says_its_buckling_was_not_checked_and_a_pulled_one_does_not():
+    said = "whether it buckles before its plies fail was not checked"
+    pushed, pulled = (brought(strip(moved=f"*Boundary\nPulled, 1, 1, {move}")) for move in (-MOVE, MOVE))
+    assert pushed["pull"]["progressive"]["first_fibre_failure"]["mode"] == "fibre compression"
+    assert said in pushed["pull"]["checks"][0]["says"] and said not in pulled["pull"]["checks"][0]["says"]
+
+
 def test_the_same_numbers_read_in_inches_and_psi_are_that_strip_in_those_units():
     """A deck carries no units: the same file stated in inches and psi is a strip 25.4 times as large of a material 6,895 times as
     weak, and it breaks at the same number of pounds as the first did of newtons. The answer is in N and mm, with the file's units

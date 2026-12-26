@@ -649,3 +649,18 @@ test("an answer worked with the library's typical values names them, their sourc
   assert.ok(!say("What is the largest shear stress?").lines.some((l) => /typical/i.test(l)));
   assert.deepEqual(bannedIn(line), []);
 });
+
+test("what a repair carries under a push is never answered with the load it carries under a pull (ADR-0141 amendment 11)", () => {
+  for (const question of ["What is the largest compressive load it can carry?", "How much compression can it carry before it fails?", "At what push does the bond let go?",
+    "How much can it carry in compression?", "What compressive load makes it fail?"]) {
+    const answer = say(question, CARRIED);
+    assert.equal(answer.heading, "Not worked under a push", question);
+    assert.ok(answer.lines[0].includes("under a pull alone"));
+    for (const line of [answer.heading, ...answer.lines]) assert.deepEqual(bannedIn(line), [], line);
+  }
+  assert.notEqual(say("What is the largest load it can carry?", CARRIED).heading, "Not worked under a push");
+  // a push past the elastic limit is past it, whatever its sign
+  const limit = ANSWER.report.lap.answer!.elastic_limit_load!;
+  const pushed: RepairHeld = { ...HAND, report: { ...ANSWER.report, lap: { ...ANSWER.report.lap, load: -5 * limit } } };
+  assert.match(say("Is the adhesive still elastic?", pushed).heading, /^No, by hand: past its elastic limit at −/);
+});

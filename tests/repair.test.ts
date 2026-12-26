@@ -223,7 +223,8 @@ test("two descriptions are the same repair value for value, and the limits are s
   assert.ok(sameRepair(EXAMPLE_REPAIR, JSON.parse(JSON.stringify(EXAMPLE_REPAIR))));
   assert.ok(!sameRepair(EXAMPLE_REPAIR, withValue(EXAMPLE_REPAIR, "applied.load", 120)));
   assert.ok(!sameRepair(null, EXAMPLE_REPAIR));
-  assert.equal(LIMITS.length, 7);
+  assert.equal(LIMITS.length, 8);
+  assert.ok(LIMITS.some((line) => /worked for a pull alone/.test(line) && /whether its panel buckles is not checked/.test(line)));
   assert.ok(LIMITS.some((line) => /the laminate's own plies never do; crushing across the fibres is not followed/.test(line) && /the load it carries in this model is not the repair's strength/.test(line)));
   assert.ok(LIMITS.some((line) => /not where the repair fails/.test(line)));
   assert.ok(LIMITS.some((line) => /the load at which the bond lets go is not the repair's strength/.test(line)));
@@ -631,4 +632,21 @@ test("a repair's answer as rows: the hand calculation's, the solved slice's besi
   assert.equal(repairRows(ANSWER.report, SOLVE.report, false).length, 4);
   // with no load stated there is no stress to give, and the elastic limit stands alone
   assert.deepEqual(repairRows({ ...ANSWER.report, lap: { ...ANSWER.report.lap, load: undefined, answer: undefined, elastic_limit_load: 237.1 } } as typeof ANSWER.report), [{ is: "Elastic limit", value: "237.1 N/mm" }]);
+});
+
+test("a pushed repair's load is judged by its size, says its buckling was not checked, and is not followed to its end (ADR-0141 amendment 11)", () => {
+  const PUSHED = "The load is a push, and whether the panel buckles before it is reached was not checked.";
+  const at = (load: number) => ({ ...ANSWER.report, ...(load < 0 ? { not_checked: [PUSHED] } : {}), lap: { ...ANSWER.report.lap, load } });
+  const limit = ANSWER.report.lap.answer!.elastic_limit_load!;
+  assert.equal(repairVerdict(at(limit * 0.5)).tone, "holds");
+  const within = repairVerdict(at(-limit * 0.5)), past = repairVerdict(at(-limit * 5));
+  assert.match(within.lead, /^The adhesive is elastic at −/);
+  assert.equal(within.tone, "none", "a pushed panel is never said to hold while its buckling was not checked");
+  assert.ok(within.after.endsWith(PUSHED));
+  assert.match(past.lead, /^The adhesive is past its elastic limit at −/);
+  assert.equal(past.tone, "past");
+  assert.ok(answerWords(at(-limit)).detail.endsWith(PUSHED));
+  assert.doesNotMatch(answerWords(at(limit)).detail, /push/);
+  const pull = "a pull, since this run follows a pull alone and the load stated is a push, under which plies can crush and the panel can buckle first";
+  assert.equal(bondNeedsWords([{ path: "applied.load", words: pull }]), `To follow the bond until it lets go, the repair still needs ${pull}.`);
 });

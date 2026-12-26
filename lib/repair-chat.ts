@@ -74,6 +74,8 @@ export type RepairAsk =
    * cracks. `times` is the multiple of the load a question names, `past` a question whether the adhesive is past its limit. */
   | { route: "repair-result"; topic: RepairTopic; field?: RepairField; panel?: string; load?: { value: number; unit?: string }; onset?: boolean; plies?: "yes-no" | "which";
       failed?: boolean; crack?: "fibre" | "matrix"; times?: number; past?: true;
+      /** A question of the load the bond or the repair carries that asks it under a push: only a pull is followed (ADR-0141 amendment 11). */
+      pushed?: true;
       /** The stress of the plies a question names, the part whose plies they are, and the step a shear is asked in (amendment 7). */
       stress?: AskedStress; of?: "patch" | "cover" | "parent"; step?: number }
   /** A question of why, how or what a thing is: the reference pages answer it, beside the repair's own number on what it names. */
@@ -473,7 +475,7 @@ export function readRepairAsk(message: string, kind: RepairKind = "flush", befor
   // "give me the patch analysis" (the founder's words, 2026-12-01): the analysis as it stands, not a change, though it opens with "give"
   if (ANALYSIS.test(text) && !/\b(?:progressive|damage|hashin|failure|sweep|run|start|follow|carry|solve|report|pdf|step file|cad)\b/.test(text)) return { route: "repair-result", topic: "analysis" };
   // "what is the maximum load it carries" asks for a load of this repair; "maximum" alone would read as a sweep's pick
-  if (LARGEST_LOAD.test(text) && !BOND_FAILS.test(text) && !/\bsweep\b|\bstays? elastic\b/.test(text) && !SET.test(text)) return { route: "repair-result", topic: "carries" };
+  if (LARGEST_LOAD.test(text) && !BOND_FAILS.test(text) && !/\bsweep\b|\bstays? elastic\b/.test(text) && !SET.test(text)) return { route: "repair-result", topic: "carries", ...(PUSHED_ASKED.test(text) ? { pushed: true } : {}) };
   const sweep = sweepOf(text, kind);
   if (sweep) return sweep;
   const changed = changeOf(text, kind);
@@ -506,6 +508,7 @@ export function readRepairAsk(message: string, kind: RepairKind = "flush", befor
   const load = named ? { load: { value: named.value, ...(named.unit ? { unit: named.unit } : {}) } } : {};
   const times = level.times !== 1 ? { times: level.times } : {};
   if (topic === "elastic") return { route: "repair-result", topic, ...load, ...times, ...(PAST.test(text) ? { past: true } : {}) };
+  if ((topic === "bond" || topic === "carries") && PUSHED_ASKED.test(text)) return { route: "repair-result", topic, pushed: true };
   if (topic === "bond") {
     if (BOND_OR_PLIES.test(text)) return { route: "repair-result", topic, plies: /^(?:does|do|is|are|will|would|can)\b/.test(text) ? "yes-no" : "which" };
     return { route: "repair-result", topic, ...(BOND_STARTS.test(text) ? { onset: true } : {}) };
@@ -520,13 +523,14 @@ export function readRepairAsk(message: string, kind: RepairKind = "flush", befor
     const crack = /\bfib(?:er|re)s?\b/.test(text) ? "fibre" : /\bmatrix\b|\bcrack(?:s|ed|ing)?\b/.test(text) ? "matrix" : null;
     return { route: "repair-result", topic, failed: true, ...(crack && /^(?:does|do|did|is|are|will|would|has|have|can)\b/.test(text) ? { crack } : {}) };
   }
-  if (VERDICT.test(text) && !(stated && /\b(?:shear|peel) strength\b/.test(text))) return { route: "repair-result", topic: "verdict", ...load, ...times };
+  if (VERDICT.test(text) && !(stated && /\b(?:shear|peel) strength\b/.test(text))) return { route: "repair-result", topic: "verdict", ...load, ...times, ...(PUSHED_ASKED.test(text) ? { pushed: true } : {}) };
   // "the peak shear stress in the bondline" asks for the bondline's stress, not for the thickness the word "bondline" also names: a
   // stress is a result, and the bondline's thickness is asked for by a word of thickness
   const stressAsked = topic === "shear" && (/\bstress(?:es)?\b/.test(text) || (stated?.field.path === "adhesive.thickness" && !/\bthick\w*|\bthin\w*/.test(text)));
   if (stated && !stressAsked && (topic === null || topic === "size" || topic === "shear")) return { route: "repair-result", topic: "stated", ...stated };
   const step = topic === "shear" ? askedStep(text, -1) : null; // -1 is the last, whose number the repair has
   if (topic) return { route: "repair-result", topic, ...(step !== null ? { step } : {}) };
+  if (PUSHED_ASKED.test(text) && CARRIED_ASKED.test(text)) return { route: "repair-result", topic: "carries", pushed: true };
   if (/\?$/.test(plain(message)) || ASKING.test(text)) return { route: "repair-reference", topic: null };
   return { route: "repair-unread" };
 }
@@ -717,6 +721,14 @@ function failedHeading(plies: PliesReport, crack?: "fibre" | "matrix"): string {
   return softening ? `${capital(at_load)} the bond is softening and nothing has parted` : `Nothing had failed ${at_load}, the largest load held`;
 }
 
+/** The words of a push in a question of the load a repair carries. */
+const PUSHED_ASKED = /\b(?:compress\w*|push\w*|crush\w*)\b/;
+const CARRIED_ASKED = /\bloads?\b[^?]*\b(?:carr(?:y|ies)|take|hold|withstand|fail\w*|break\w*)\b|\b(?:strength|capacity)\b/;
+/** Asked what a repair carries under a push: the runs that follow it to its end raise a pull, and a pull's load is not a push's answer. */
+const pullAlone = (): RepairSaid => said("none", "Not worked under a push", [
+  "The repair is followed to its end under a pull alone. Pushed, its plies can crush and its panel can buckle first, so the pull's load is not its answer.",
+  "State the load as a push, below zero, and its stresses and first limit are worked for it."], {}, "repair-loads");
+
 /** A question of the load the repair carries with its plies damaging (ADR-0141), or of what had failed by then: from the run the page
  * holds, as the solver gave it; without one, what a run needs, that one is under way, or the offer to start one. Never a strength.
  * Null where the analysis service makes no such run, so the page's plain answer on verdicts stands. */
@@ -793,8 +805,9 @@ function resultAnswer(ask: Extract<RepairAsk, { route: "repair-result" }>, held:
         working, steps: [`Read the hand calculation${slice ? " and the solved slice" : ""}`, "Wrote out each limit from the report", "Marked the largest shear on the cut along the load"],
         mark: { peak: "shear" } };
     }
-    case "bond": return bondAnswer(ask, held);
+    case "bond": return ask.pushed ? pullAlone() : bondAnswer(ask, held);
     case "carries": {
+      if (ask.pushed) return pullAlone();
       const carried = carriesAnswer(ask, held);
       if (carried) return carried;
       return resultAnswer({ route: "repair-result", topic: "verdict" }, held, report);
@@ -857,11 +870,11 @@ function resultAnswer(ask: Extract<RepairAsk, { route: "repair-result" }>, held:
       if (ask.load?.unit && ask.load.unit !== u.force) {
         return said("result", `The adhesive reaches its elastic limit at ${shown(limit)} ${force} by hand`, [`Give the load in ${force} to compare it: the page converts no number.`, NOT_THE_STRENGTH], { elastic_limit_load: limit }, "repair-solve");
       }
-      const at = (ask.load?.value ?? lap.load ?? 0) * (ask.times ?? 1), elastic = at <= limit;
+      const at = (ask.load?.value ?? lap.load ?? 0) * (ask.times ?? 1), elastic = Math.abs(at) <= limit; // a push is below zero, a limit a size
       return said("result", `${elastic === !ask.past ? "Yes" : "No"}, by hand: ${elastic ? "still elastic" : "past its elastic limit"} at ${shown(at)} ${force}`, [
         reaches,
         ...(slice?.first ? [`In the solved slice, ${FIRST_WORDS[slice.first.what]} first, at ${shown(slice.first.load)} ${force}.`] : []),
-        NOT_THE_STRENGTH,
+        NOT_THE_STRENGTH, ...(ask.load === undefined || ask.load === null ? report.not_checked ?? [] : []),
       ], { elastic, at, elastic_limit_load: limit }, "repair-solve");
     }
     case "peel": {
@@ -910,6 +923,7 @@ function resultAnswer(ask: Extract<RepairAsk, { route: "repair-result" }>, held:
       ], { boundary_forces: forces }, "repair-solve");
     }
     default: { // a verdict: the page gives none, and says what it does give
+      if (ask.pushed && !(lap.load !== undefined && lap.load < 0)) return pullAlone(); // the runs and the load held are a pull's
       if (!answer || lap.load === undefined) return said("verdict", "This page gives no strength or verdict", [limitLoad === null
         ? "It gives the adhesive's largest shear stress and the load at its elastic limit, once a load is stated."
         : `By hand, the adhesive reaches its elastic limit in shear at ${shown(limitLoad)} ${force}. State a load for the stress it makes.`], { elastic_limit_load: limitLoad }, "repair-loads");

@@ -193,6 +193,12 @@ def _model(words: str) -> str:
     return words.replace("the part", "the model").replace("The part", "The model")
 
 
+def pushed_to_failure(said: dict[str, Any]) -> bool:
+    """Whether the model fails by being pushed: its first fibres to break are crushed, or, where no fibre breaks, its first ply."""
+    first = said.get("first_fibre_failure") or next(iter(said.get("events") or []), None)
+    return first is not None and str(first["mode"]).endswith("compression")
+
+
 def follow(deck: Deck) -> dict[str, Any]:
     """The file's model followed to failure (see the module): `progressive`, as a part's answer holds a pull (`part_damage`), with
     its plies numbered from the first the file lists; `check`, the answer's own check of its largest force; and `regions`, each
@@ -221,6 +227,9 @@ def follow(deck: Deck) -> dict[str, Any]:
         check["says"] += ("; the largest force is not settled: it" if own else "; and it") + \
             " is read on the file's own mesh alone, and not checked on finer ones"
         check["settled"] = False
+    if pushed_to_failure(said):  # its buckling is not looked for here (ADR-0202 amendment 5)
+        check["says"] += ("; the model is pushed, and whether it buckles before its plies fail was not checked: a thin one can buckle at far "
+                          "less than this force")
     check["says"] = _model(check["says"])
     said["says"] = _model(pulled_words(said, bool(said["mesh_settled"]), said["element_needed_mm"],
                                        said["may_read_high_measured_percent"] is not None, study=ONE_MESH))
