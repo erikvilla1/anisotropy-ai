@@ -398,6 +398,35 @@ def _number(value: float | None, factor: float = 1.0):
     return value / factor
 
 
+def not_checked(wing: Wing) -> list[str]:
+    """What an answer on this wing leaves out, a sentence each, said beside every one of its answers (ADR-0117 amendment 3): the shear of
+    its cores, which neither the hand calculation nor the finite element model gives. Empty for a wing with no core."""
+    members = (("skins", wing.skin), ("spar webs", wing.spar), ("spar caps", None if wing.spar_caps is None else wing.spar_caps.layup), ("ribs", wing.rib))
+    cored = [name for name, layup in members if layup is not None and layup.core_thickness_m > 0]
+    if not cored:
+        return []
+    named = cored[0] if len(cored) == 1 else f"{', '.join(cored[:-1])} and {cored[-1]}"
+    return [f"The core of the {named} is not checked in shear: its strength there is not known from this answer, so check it separately."]
+
+
+CORE_SHEAR = "core shear"
+CORE_WITHHELD = "The core is not checked in shear: its strength there is not known from this answer, so check it separately."
+
+
+def core_withheld(check: dict) -> dict:
+    """A finite element check's report with no core strength in it. One made before ADR-0117 amendment 3 kept a core margin that read far
+    too high, so a stored one is read through this: each case's core margin is taken out and the sentence of `not_checked` put in. A
+    lowest margin that was the core's own is not known either, since the report does not keep the next one: its margin is None."""
+    cored = any(row.get("core") is not None for row in check.get("cases") or [])
+    if "not_checked" in check or not cored:
+        return check
+    out = {**check, "cases": [{**row, "core": None} for row in check.get("cases") or []], "not_checked": [CORE_WITHHELD]}
+    for key in ("lowest", "lowest_root"):
+        if (check.get(key) or {}).get("check") == CORE_SHEAR:
+            out[key] = {**check[key], "margin_ultimate": None}
+    return out
+
+
 def wing_report(result: WingResult, units: str, speed_unit: str) -> dict:
     """The results as plain numbers in a reporting system: what a page, a table or a file shows."""
     if units not in WING_UNITS:
@@ -467,6 +496,7 @@ def wing_report(result: WingResult, units: str, speed_unit: str) -> dict:
             "divergence_never": result.aeroelastic.divergence_speed_m_s == math.inf,
             "reversal_never": result.aeroelastic.reversal_speed_m_s == math.inf,
             "needs": list(result.aeroelastic.needs)},
+        "not_checked": not_checked(result.wing),
         "not_run": [{"number": n.number, "label": n.label, "altitude": n.altitude_m / u["altitude"][0], "needs": n.needs} for n in result.not_run],
         "rule_limits": {"min_percent": 100 * result.wing.design_rules.min_share, "max_in_a_row": result.wing.design_rules.max_in_a_row,
                         "drop_ratio": result.wing.design_rules.drop_ratio, "max_dropped": result.wing.design_rules.max_dropped},

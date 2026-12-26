@@ -150,7 +150,7 @@ def balanced(answer: dict) -> None:
     own. The mesh check beside small features follows, held by its own tests; a sheet loaded in its plane's check next, and passed;
     the check of the stress at holes last where the part has one, held by its own tests."""
     assert answer["schema"] == SCHEMA and answer["state"] == "solved"
-    names = [check["name"] for check in answer["checks"]]
+    names = [check["name"] for check in answer["checks"] if check["name"] != "buckling"]  # a pushed wall's word, held by test_part_pressed.py
     plane = answer["mesh"]["element"] == "CPS8R"
     expected = ["equilibrium", "moment equilibrium", "printed reactions", MESH_CHECK] + ([PLANE_CHECK] if plane else [])
     assert names in (expected, expected + [HOLE_CHECK]), names  # the stress at holes, where the part has one, last: its own tests

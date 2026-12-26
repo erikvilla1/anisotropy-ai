@@ -270,6 +270,7 @@ function FeReport({ report, stale }: { report: WingFeReport; stale: boolean }) {
       <h3>Finite element check</h3>
       <p data-testid="wing-fe-headline"><strong>{words.headline}</strong></p>
       <p>{words.where}</p>
+      {words.left.map((line) => <p key={line} data-testid="wing-fe-left">{line}</p>)}
       {stale ? <p className="studio-alert" role="status">This check is for the wing as it was when it started. The wing has changed since; check it again to see the change.</p> : null}
       <p className="studio-muted">{words.root}</p>
       <details className="wing-fe-more">
