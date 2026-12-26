@@ -1,0 +1,11 @@
+{
+ "agent": "scarf",
+ "about": "Questions the flush scarf planner answers: every question of the banks sent to a scarf's plans (route scarf-plan).",
+ "questions": {
+  "route": "scarf-plan"
+ },
+ "banks": [
+  "scarf.json"
+ ],
+ "count": 10
+}

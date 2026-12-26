@@ -50,7 +50,7 @@ LIBRARY: tuple[Tool, ...] = (
          words="The values the engine would use for a library material, in SI units, each with the page of its source.",
          input={"type": "object", "properties": {"material_id": MATERIAL_ID, "dataset": DATASET}, "required": ["material_id"]},
          route=Route(method="GET", path="/v1/materials/{material_id}")),
-    Tool(group="materials", name="search_references", kind="reads", fits=(*ALL, "joint", "bolted"), doors=("mcp",),
+    Tool(group="materials", name="search_references", kind="reads", fits=(*ALL, "joint", "bolted", "scarf"), doors=("mcp",),
          words=("One search of everything Anisotropy has written, for any project: the theory and reference pages of every subject, the "
                 "library's materials described in words, our own worked examples, published finite element examples set up in our form, "
                 "what each support and load means and how a part's setup states it, each kind of bonded repair and joint, published repairs "
