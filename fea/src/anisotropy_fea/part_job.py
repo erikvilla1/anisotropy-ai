@@ -58,6 +58,7 @@ from .part_files import write_files
 from .part_beam import implied_stiffness
 from .part_beside import not_found, put_beside
 from .part_cases import CASES_STAGE, all_loads, case_setup, has_load_cases, load_case_setups, solve_cases, solve_load_cases
+from .part_damage import NOT_ENDED
 from .part_field import OUTPUT_KEY as FIELD_KEY
 from .part_field import write_field
 from .part_hole_study import SETTLE_STAGE
@@ -179,8 +180,9 @@ def _headline(answer: dict) -> str:
         first, ultimate = found.get("first_failure_factor"), found.get("ultimate_factor")
         pull = (found.get("moved") or [None])[0] if found.get("raised") == "moves" else None
         if pull is not None and first is not None and pull.get("largest_force_n") is not None:  # pulled by its supports (amendment 3)
+            carries = "largest force until the solve stopped, short of the break, is" if found.get("stopped") in NOT_ENDED else "part carries at most"
             said = (f"pulled by {pull['support']}, the first ply fails at a move of {pull['first_failure']['move_mm']:.4g} mm and the "
-                    f"part carries at most {pull['largest_force_n']:.5g} N, at {pull['at_move_mm']:.4g} mm")
+                    f"{carries} {pull['largest_force_n']:.5g} N, at {pull['at_move_mm']:.4g} mm")
         else:
             said = ("no ply failed" if first is None else f"the first ply fails at {first:.4g} times the loads"
                     + ("" if ultimate is None else f" and the part carries at most {ultimate:.4g} times them"))
