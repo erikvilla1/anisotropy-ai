@@ -511,6 +511,22 @@ test("the patch's plies may part from each other where the repair says, by a law
   assert.match(given({ why: "solves" }), /it carries at least 1,185 N\/mm; the lower load/);
   assert.match(given({ sets: true }), / This is the load with the patch's plies whole\. Free to part they hold it too, .*so it is not given\.$/);
   assert.equal(wholeWords(report), "");
+  const before = { ...report, model: { ...report.model, interface_length: 124.6 } };
+  assert.match(wholeWords(before), /^This run was made with the patch's plies free to part alone, which can read higher .* Carry it again/);
+  // a run the clock stopped has not found the lower load
+  const stopped = wholeWords({ ...report, load: { ...report.load, not_held: null, whole } });
+  assert.match(stopped, /it carries 1,185 N\/mm\. With them free to part the run stopped at the load given, .* the lower of the two may be higher than the load given\.$/);
+  // runs from before and after are not set beside each other
+  const after = { ...before, load: { ...report.load, whole } };
+  assert.match(pliesWords(before, after).mesh, /^The two meshes were not carried alike/);
+  assert.match(pliesWords(after, after).mesh, /^On a mesh a fifth finer/);
+  // the other run's first softening, and the lower of the two loads at which the patch starts to come off
+  const beside = pliesWords({ ...after, onset: { load: 300, what: "the bond", crack: "bond", beside: { load: 78.89, what: "the patch's plies parting, between patch plies 3 and 4", plies: "free" } } });
+  assert.match(beside.softens, / With the patch's plies free to part it is at 78\.89 N\/mm: the patch's plies parting, between patch plies 3 and 4\.$/);
+  const off = { load: 211.1, after: 183.6, plies: "whole" as const, sets: true };
+  assert.match(patchOffWords({ ...after, patch_off: off }), /^The patch starts to come off between 183\.6 and 211\.1 N\/mm, where the bond first parts with the patch's plies whole; at the largest load held /);
+  assert.match(patchOffWords({ ...after, patch_off: { ...off, plies: "free", sets: false } }), /with the patch's plies free to part; at the largest load held in the run that sets it /);
+  assert.equal(patchOffWords({ ...after, patch_off: null }), "");
   assert.equal(pliesWords({ ...report, at_held: { ...at, delamination: { softening: 0, parted: 0, length: 124.6 } } }).failed.some((f) => /lie one on another/.test(f)), false);
   assert.deepEqual(orderWords({ ...report, order: [
     { what: "delamination_softens", load: 78.89, after: null, place: { part: "Between patch plies 3 and 4", step: null, r: 37.4 } },
