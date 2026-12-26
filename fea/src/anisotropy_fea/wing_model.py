@@ -872,6 +872,7 @@ def _check(name, ratios, modes, chosen, element, parts, angle, centroid, envelop
 VIBRATION_MODES = 6
 LOCAL = 0.2  # a mode whose tip moves less than this part of its largest motion is a local one, a panel's or a rib's
 PANEL_RITZ_TERMS = 12  # sine terms per direction in a panel's buckling series
+TIED = 1.01  # readings this close to a panel's lowest are as low: on a soft core longer and shorter buckles in one row all give its crimping
 LONG_PANEL = 5.0  # widths, or half-waves where those are shorter: a longer panel buckles as an endless one, in as many waves as it likes
 
 
@@ -1101,7 +1102,7 @@ def panel_buckling(model: WingModel, results: PatternResults, cases: list[LoadCa
     for case in cases:
         factors = case_factors(case, model.wing, model.envelope)
         loads = element_loads(model, sum(factors[name] * results.stress[name] for name in model.patterns), results)
-        best = None
+        best, short = None, []
         for part, members, length, width, middle, half_wave in panels:
             mean = (area[members] @ loads[members]) / area[members].sum()
             if part not in panel:
@@ -1111,9 +1112,12 @@ def panel_buckling(model: WingModel, results: PatternResults, cases: list[LoadCa
             except ValueError:  # nothing compresses the panel
                 continue
             if best is None or factor < best[0]:
-                best = (factor, part, middle, tuple(float(v) for v in mean), half_wave is not None and half_wave < 2 * model.element_size_m)
+                best = (factor, part, middle, tuple(float(v) for v in mean))
+            if half_wave is not None and half_wave < 2 * model.element_size_m:
+                short.append((factor, part))
         if best is not None:
-            out.append(FeBuckling(case, best[0], best[0] / model.envelope.ultimate_factor - 1, best[1], best[2], best[3], best[4]))
+            out.append(FeBuckling(case, best[0], best[0] / model.envelope.ultimate_factor - 1, best[1], best[2], best[3],
+                                  any(part == best[1] and factor <= TIED * best[0] for factor, part in short)))
     return out
 
 

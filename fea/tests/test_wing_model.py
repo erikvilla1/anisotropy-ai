@@ -381,6 +381,20 @@ def test_a_short_wing_on_a_soft_core_buckles_no_higher_than_its_core_crimps_at_t
 
 @needs_gmsh
 @needs_ccx
+def test_a_short_buckle_is_known_where_longer_ones_in_the_same_row_read_as_low(tmp_path):
+    data = tomllib.loads(EXAMPLE.read_text(encoding="utf-8"))
+    data["geometry"] |= {"chord": 0.25, "half_span": 0.3, "rib_spacing": 0.15}
+    data["envelope"]["aileron"] |= {"span_start": 0.16, "span_end": 0.28}
+    data["skin"] |= {"core_thickness": 3.0, "core_shear_modulus": 80.0, "core_modulus": 240.0}
+    wing, envelope = wing_from_dict(data)
+    model = build_wing_model(wing, envelope, 0.04, skins="box")
+    found = panel_buckling(model, run_wing_model(model, tmp_path), buckling_cases(model))[0]
+    assert found.part == "Upper skin" and found.short
+    assert found.factor * -found.loads[0] == pytest.approx(member_laminate(wing.skin).core_shear, rel=0.02)  # its core's crimping
+
+
+@needs_gmsh
+@needs_ccx
 def test_a_core_without_a_strength_or_read_nowhere_has_no_margin_and_a_foam_core_buckles_the_panels_at_its_crimping_load(box_model, solved, monkeypatch):
     """The same solve read twice (ADR-0117 amendment 4): the core's margin follows its stated strength, and the panels' loads on a skin
     whose core is a light foam's, a twentieth as stiff in shear, buckle it at the load its shear carries and no more."""
