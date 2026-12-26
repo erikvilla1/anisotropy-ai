@@ -207,6 +207,14 @@ test("a strip or a coupon followed past its first ply failure starts as a part, 
     "Repair a 30 mm hole in a 300 x 200 mm panel with a stepped patch and follow the damage progressively",
     "What is progressive failure analysis?",
   ]) assert.equal(pulledToFailure(other), false, other);
+  // read as the server reads it, whatever words say it (amendment 40)
+  const alike = JSON.parse(readFileSync("tests/fixtures/pulled-to-failure.json", "utf8")) as { followed_to_failure: string[]; not: string[] };
+  for (const pull of alike.followed_to_failure) {
+    assert.equal(pulledToFailure(pull), true, pull);
+    assert.ok(["part", "part-or-draft"].includes(way(pull)), `${way(pull)}: ${pull}`);
+    assert.equal(readsAsPlate(pull, read(pull)), false, `no plate's card first: ${pull}`);
+  }
+  for (const other of alike.not) assert.equal(pulledToFailure(other), false, other);
   // with no stages nothing changes: the coupon keeps its page
   const coupon = "Pull a tension coupon 180 x 25 mm to failure, fracture energies 80 kJ/m2 and 0.3 kJ/m2";
   assert.notEqual(way(coupon), "draft");

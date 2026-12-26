@@ -7,7 +7,7 @@ import { browserStorage, tabStorage } from "@/components/studio/project-context"
 import { draftOutcome, putDraft, routeWorkspace, withAnswer, withoutDraft, type Draft, type WorkspaceAsk } from "@/lib/draft";
 import { namedDesignStarts, putPartStart, startOutcome, startWay, statesSizes, type PartStart } from "@/lib/part-start";
 import { canCarry, putHandoff } from "@/lib/handoff";
-import { putConfirmed, readsAsPlate, showsCard, type Reading, type ReadingCardData } from "@/lib/reading";
+import { putConfirmed, readsAsPlate, showsCard, startsAsPart, type Reading, type ReadingCardData } from "@/lib/reading";
 import { customerText } from "@/lib/studio-copy";
 import type { PrivateTopic } from "@/lib/chat-private";
 import { asChat } from "@/lib/work-view";
@@ -123,7 +123,8 @@ export function useStart({ apiBaseUrl, offered, openWork, onAnswer }: {
     setDrafting("reading");
     const read = await readStatement(apiBaseUrl, statement).catch(() => null);
     setDrafting(false);
-    if (showsCard(read)) setReading({ read, statement, added: [], busy: false, problem: null });
+    if (staged.current && startsAsPart(read)) await startPart(statement, () => void otherwise());
+    else if (showsCard(read)) setReading({ read, statement, added: [], busy: false, problem: null });
     else await otherwise();
   }
   /** The card's reading made again, by the server: a pick taken by code, or the statement read with the engineer's words added. */
