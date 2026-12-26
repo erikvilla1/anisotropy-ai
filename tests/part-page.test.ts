@@ -793,7 +793,12 @@ test("a buckling solve's answer gives its lowest factor, where it moves most and
   const below = partPlanAnswer("does the panel buckle?", bucklingOn(base, 0.62), map);
   assert.equal(below.heading, "Yes: the loads stated buckle the part, at 0.62 of their size");
   const none = partPlanAnswer("what is the buckling factor?", bucklingOn(base, null), map);
-  assert.match(none.heading ?? "", /^None: the loads as stated pull more than they press/);
+  // kept from before the search was made sure of (ADR-0202 amendment 6): never worded as a proof
+  assert.match(none.heading ?? "", /^None was found among the factors searched, which is not proof/);
+  const sure = bucklingOn(base, null);
+  sure.buckling = { ...sure.buckling!, searched_to_factor: 1000 };
+  assert.equal(partPlanAnswer("what is the buckling factor?", sure, map).heading,
+    "None: the loads as stated pull more than they press, and no factor up to 1,000 on them buckles the part");
   assert.ok(none.more.includes("With every load reversed, the lowest factor is 2.5."));
   const statics = partPlanAnswer("what is the buckling load?", base, map);
   assert.equal(statics.state, "failed");

@@ -1154,6 +1154,28 @@
    }
   },
   {
+   "ask": "what load does the repair carry?",
+   "kind": "value",
+   "style": "plain",
+   "page": "repair-wide-hole",
+   "route": "repair-result",
+   "answer": {
+    "kind": "result",
+    "heading": "The slice carries 1,164 N/mm in this model",
+    "says": [
+     "does not hold 1,169 N/mm: the whole panel, 91 mm wide with its hole, holds no more",
+     "at 45° to the load, through the hole from side to side",
+     "the panel may hold less",
+     "What gives is the whole panel across its width, not the slice.",
+     "Not the repair's strength"
+    ],
+    "never": [
+     "the repair's strength is"
+    ]
+   },
+   "source": "answers that read too strong, 2026-12-26: a wide hole under a thin round patch is held to what the whole panel can carry, ADR-0141 amendment 13"
+  },
+  {
    "ask": "has the load settled with the mesh?",
    "kind": "value",
    "style": "plain",

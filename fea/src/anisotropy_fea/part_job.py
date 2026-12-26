@@ -154,7 +154,7 @@ def headline(answer: dict) -> str:
         # where it has not settled as the mesh was refined, the error left, or that it is not known from this mesh (amendment 4)
         lowest = (answer.get("buckling") or {}).get("lowest_factor")
         said = (f"the lowest buckling factor is {lowest:.4g}" if lowest is not None
-                else "no buckling factor of the loads as stated: they pull more than they press")
+                else "the loads as stated do not buckle it: they pull more than they press")
         moving = next((check for check in answer.get("checks") or [] if check.get("name") == BUCKLING_CHECK and not check.get("passed")), None)
         if moving is not None:
             said += ("; it is not known to better than how the part's corners are modelled"

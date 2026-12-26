@@ -293,7 +293,11 @@ export function bucklingWords(result: PartResult, map: PartMap): BucklingWords |
   const place = (m: BucklingMode | undefined) => (m?.moves_most ? `${m.moves_most.how ? `${m.moves_most.how}, ` : ""}on ${wallName(named.get(m.moves_most.wall), m.moves_most.wall)} at ${at(m.moves_most.at_mm)}` : "where the result does not say");
   const first = found.modes[0];
   const f = found.lowest_factor;
-  const lowest = f === null ? "None: the loads as stated pull more than they press, so no factor on them buckles the part"
+  const lowest = f === null
+    // an answer kept from before the search was made sure of (ADR-0202 amendment 6) looked among the nearest factors alone, and says so
+    ? typeof found.searched_to_factor === "number" || found.reversed_lowest_factor == null
+      ? `None: the loads as stated pull more than they press, and no factor${typeof found.searched_to_factor === "number" ? ` up to ${shown(found.searched_to_factor, 4)}` : ""} on them buckles the part`
+      : "None was found among the factors searched, which is not proof that the part does not buckle: solve it again to be sure"
     : `${shown(f, 4)}, mode 1 moving most ${place(first)}`;
   const loads = f === null ? [] : result.loads.filter((l) => l.force_N.some((v) => v !== 0))
     .map((l) => `${l.id} at buckling: (${vectorShown(l.force_N.map((v) => v * f))}) N, along x, y and z`);

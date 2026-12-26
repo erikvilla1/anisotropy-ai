@@ -2105,9 +2105,9 @@ export type PartProgressive = { law: string; raised?: string; first_failure_fact
   fracture_energies?: ({ material: string; from?: string } & Record<string, unknown>)[]; says: string };
 /** A buckling solve's answer (ADR-0202 amendment 1): the lowest factor on the loads stated that buckles the part (null when the loads
  * press nothing: they pull more than they press), each mode's factor and the point its shape moves most at, and the lowest factor with
- * every load reversed where the solve found one. */
+ * every load reversed where the solve found one. `searched_to_factor`, with no lowest factor: up to which there is none (amendment 6). */
 export type PartBuckling = { lowest_factor: number | null; modes: { mode: number; factor: number; moves_most: { wall: string; at_mm: number[]; how?: string } | null }[];
-  reversed_lowest_factor?: number | null };
+  reversed_lowest_factor?: number | null; searched_to_factor?: number };
 /** One check of a part's standing: its name, its verdict, what it says and the walls it touches (ADR-0186 amendment 1). */
 export type PartStandingCheck = { name: string; verdict: "pass" | "warn" | "fail" | "not run"; says: string; walls: string[] };
 /** A part's answer judged by its own checks: whether it is to be trusted, and each check (ADR-0186 amendment 1). */

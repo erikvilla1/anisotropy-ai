@@ -460,7 +460,7 @@ def opening(result: dict, checks: list[dict], governing: dict | None, trusted: b
     if isinstance(buckling, dict):  # ADR-0202 amendment 1
         lowest, modes = buckling.get("lowest_factor"), buckling.get("modes") or []
         if lowest is None:
-            first += " No buckling factor of the loads as stated: they pull more than they press."
+            first += " The loads as stated do not buckle it: they pull more than they press."
         else:
             moves = modes[0].get("moves_most") or {} if modes else {}
             first += (f" Lowest buckling factor {_num(float(lowest), 4)} (mode 1; it moves most on {moves.get('wall')}, "
