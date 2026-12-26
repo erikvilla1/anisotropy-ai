@@ -1,0 +1,87 @@
+name: Batch
+
+# A set of problems solved at once on anisotropy.dev (ADR-0241), started by hand from the Actions tab or with `gh api`: one browser
+# session a problem on the pages a customer uses, each as a made-up person of its own, and one list of faults at the end
+# (scripts/batch/README.md). The log, the summary and the artifact of a public repository are public, so the set is a file of this
+# repository: a private set is never named here, and runs from the private repository's own workflow. With the AI off the site answers
+# with its own patterns and nothing is spent on a model. With it on, the site asks the model with the testing key alone and holds all the
+# sets of a day to ANISOTROPY_BATCH_MODEL_USD_PER_DAY (wrangler.jsonc). It never runs on a pull request.
+on:
+  workflow_dispatch:
+    inputs:
+      set:
+        description: "The set: a file of scripts/batch, such as free-set.json"
+        default: "free-set.json"
+        required: true
+      at_once:
+        description: "How many problems are worked at the same time (the runner refuses more than leaves ten solvers to others)"
+        default: "20"
+        required: true
+      ai:
+        description: "on: the site's model reads the problems, with the testing key; off: nothing is spent on a model"
+        type: choice
+        options: ["off", "on"]
+        default: "off"
+      minutes:
+        description: "The most time one problem may take"
+        default: "20"
+        required: true
+      missed:
+        description: "The number of an earlier Batch run: only the problems it did not get right are asked again"
+        default: ""
+        required: false
+
+permissions:
+  contents: read
+  actions: read # the results of the run before
+
+concurrency:
+  group: batch # one set at a time: two would take the solvers left to the people on the site
+  cancel-in-progress: false
+
+jobs:
+  solve:
+    if: github.repository == 'erikvilla1/anisotropy-ai'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      BROWSER_CHANNEL: chrome # the runner's own Google Chrome, as the site check's
+      SET: ${{ inputs.set }}
+      AT_ONCE: ${{ inputs.at_once }}
+      AI: ${{ inputs.ai }}
+      MINUTES: ${{ inputs.minutes }}
+      MISSED: ${{ inputs.missed }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: The inputs, read before anything runs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [[ "$SET" =~ ^[a-z0-9][a-z0-9-]{0,60}\.json$ ]] && [ -f "scripts/batch/$SET" ] || { echo "::error::set is a file of scripts/batch"; exit 2; }
+          [ -z "$MISSED" ] && exit 0
+          [[ "$MISSED" =~ ^[0-9]{1,20}$ ]] || { echo "::error::missed is the number of an earlier Batch run"; exit 2; }
+          mkdir -p before && gh run download "$MISSED" --repo "$GITHUB_REPOSITORY" --name batch --dir before && test -f before/results.json
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: The problems, all at once
+        env:
+          CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
+          CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
+        run: |
+          npx tsx scripts/batch/run.ts --problems "scripts/batch/$SET" --at-once "$AT_ONCE" --ai "$AI" --minutes "$MINUTES" --out batch-out \
+            ${MISSED:+--missed before/results.json}
+      - name: The list of faults
+        if: always()
+        run: cat batch-out/faults.md >> "$GITHUB_STEP_SUMMARY" || true
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: batch
+          path: batch-out
+          if-no-files-found: ignore
+          retention-days: 30
