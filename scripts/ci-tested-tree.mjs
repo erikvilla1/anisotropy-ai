@@ -5,7 +5,8 @@
 // that very content, and running the tests on it again tells nothing new. Git names a whole tree of files by one hash of everything in
 // it, so "the same content" is one comparison and no judgement: one byte different in any file, and the hash differs.
 //
-//   node scripts/ci-tested-tree.mjs name     the name a run that passed leaves behind, as an artifact:  tested-<hash of the tree>
+//   node scripts/ci-tested-tree.mjs name     the name a run that passed leaves behind, as an artifact:  tested-<hash of the tree>,
+//                                            only where NEEDS, the workflow's `needs` as JSON, says that every job passed
 //   node scripts/ci-tested-tree.mjs find     on main: looks for such a run, and writes tested=true or tested=false to GITHUB_OUTPUT
 //
 // "find" takes a run only when it is this repository's own Tests workflow, for a pull request from this repository and not a fork, and
@@ -16,6 +17,12 @@ import { pathToFileURL } from "node:url";
 
 const WORKFLOW = ".github/workflows/tests.yml";
 export const treeName = () => `tested-${execFileSync("git", ["rev-parse", "HEAD^{tree}"], { encoding: "utf8" }).trim()}`;
+
+// The jobs of `needs` that did not pass. `same` runs on main alone, so on a pull request it is always "skipped".
+export const notPassed = (needs) => {
+  const jobs = Object.entries(needs ?? {}).filter(([name]) => name !== "same");
+  return jobs.length ? jobs.filter(([, job]) => job?.result !== "success").map(([name, job]) => `${name} ${job?.result}`) : ["no job's result was given"];
+};
 
 // Whether a run proves the content it left its name for.
 export const proves = (run) => run?.path?.split("@")[0] === WORKFLOW && run.event === "pull_request" && run.status === "completed" && run.conclusion === "success"
@@ -41,7 +48,11 @@ export async function find(name, ask, wait, looks = 4) {
 
 async function main() {
   const out = (line) => { console.log(line); if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `${line}\n`); };
-  if (process.argv[2] === "name") out(`name=${treeName()}`);
+  if (process.argv[2] === "name") {
+    const missing = notPassed(JSON.parse(process.env.NEEDS || "{}"));
+    if (missing.length) console.log(`This content does not count as tested: ${missing.join(", ")}.`);
+    else out(`name=${treeName()}`);
+  }
   else if (process.argv[2] === "find") {
     let run = null, said = "No green run of a pull request tested this exact content: every test runs.";
     try {

@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { find, proves, treeName } from "../scripts/ci-tested-tree.mjs";
+import { find, notPassed, proves, treeName } from "../scripts/ci-tested-tree.mjs";
 
 const GREEN = { id: 7, path: ".github/workflows/tests.yml", event: "pull_request", status: "completed", conclusion: "success", repository: { id: 1 }, head_repository: { id: 1 }, html_url: "u" };
 const NAME = "tested-abc";
@@ -45,5 +45,15 @@ test("no job of the Tests workflow is forgotten: each may be left out on main, a
   }
   const last = jobs.find(({ name }) => name === "tested")!.text;
   assert.deepEqual(last.match(/^    needs: \[(.*)\]$/m)![1].split(", ").sort(), tests.map(({ name }) => name).sort());
-  for (const result of ["failure", "cancelled", "skipped"]) assert.ok(last.includes(`!contains(needs.*.result, '${result}')`), result);
+  assert.match(last, /^    if: \$\{\{ !cancelled\(\) && github\.event_name == 'pull_request' && github\.base_ref == 'main' \}\}$/m);
+  assert.ok(last.includes("NEEDS: ${{ toJSON(needs) }}"));
+  assert.equal(last.match(/if: steps\.tree\.outputs\.name != ''/g)?.length, 2, "nothing is left behind without a name");
+});
+
+test("content counts as tested only when every job passed, and `same`, which runs on main alone, is not one of them", () => {
+  const all = (result: string) => ({ same: { result: "skipped" }, lint: { result: "success" }, fea: { result } });
+  assert.deepEqual(notPassed(all("success")), []);
+  for (const result of ["failure", "cancelled", "skipped"]) assert.deepEqual(notPassed(all(result)), [`fea ${result}`]);
+  assert.equal(notPassed({}).length, 1);
+  assert.equal(notPassed({ same: { result: "skipped" } }).length, 1);
 });

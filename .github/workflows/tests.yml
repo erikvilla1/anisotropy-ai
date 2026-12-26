@@ -478,18 +478,23 @@ jobs:
             docs/problems/build/*/*.pdf
             docs/problems/build/index.md
 
-  # The last job of a pull request into main whose every job above passed: it leaves the hash of the content they tested, which `same`
-  # looks for once it is merged. Three days are enough: later, everything runs again.
+  # The last job of a pull request into main. When every job above passed it leaves the hash of the content they tested, which `same`
+  # looks for once it is merged. Three days are enough: later, everything runs again. The jobs' results are read by the script and
+  # printed, not judged in `if`: a condition here skipped this job on a run whose every job was green, and said nothing of why.
   tested:
     needs: [lint, engine, fea, api, mcp, website, calculator-browser, studio-browser, site-browser, other-browsers, image, worker-run, manual]
-    if: ${{ !cancelled() && github.event_name == 'pull_request' && github.base_ref == 'main' && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && !contains(needs.*.result, 'skipped') }}
+    if: ${{ !cancelled() && github.event_name == 'pull_request' && github.base_ref == 'main' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - id: tree
         run: node scripts/ci-tested-tree.mjs name
-      - run: echo "Every test of Tests run $GITHUB_RUN_ID passed on this content" > tested.txt
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+      - if: steps.tree.outputs.name != ''
+        run: echo "Every test of Tests run $GITHUB_RUN_ID passed on this content" > tested.txt
+      - if: steps.tree.outputs.name != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ steps.tree.outputs.name }}
           path: tested.txt
