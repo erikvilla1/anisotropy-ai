@@ -42,7 +42,7 @@ from anisotropy_engine.units import UNIT_SYSTEMS
 from .bond_solver import BondError, BondModel
 from .hole_study import SETTLED, estimate as grid_estimate, settled as grid_settled
 from .ply_damage import Held, Holder, PlyDamage
-from .repair_bond import BondRunError, RepairBondModel, build_bond_model, check_far_field, gauge_words, unit_system
+from .repair_bond import PUSHED_REFUSED, BondRunError, RepairBondModel, build_bond_model, check_far_field, gauge_words, unit_system
 from .repair_grips import GAUGE_CHORD, LIMIT_SOLVES
 from .repair_model import MOST_ELEMENTS, across, strip_width
 from .repair_shape import MM, REFUSED, ShapeError, read_repair_file
@@ -849,7 +849,9 @@ def main(argv: list[str] | None = None) -> int:
     stage(None)
     try:
         case = read_repair_file(args.repair)
-        repair, _ = repair_from_dict(case)
+        repair, load = repair_from_dict(case)
+        if load is not None and load < 0:  # the run raises a pull, whose load is not a pushed repair's answer (ADR-0141 amendment 11)
+            raise BondRunError(PUSHED_REFUSED)
         units = case["units"]
         fine = None if args.fine is None else args.fine * MM
         size = None if args.size is None else args.size * MM
