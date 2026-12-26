@@ -132,6 +132,10 @@ def test_a_design_carries_a_total_force_wherever_it_is_told():
     per_width = design_bolted(lap(), None, {"load": 38000 / 140})
     assert told["chosen"] == asked["chosen"] == per_width["chosen"] and told["need"] == {**asked["need"], "load": pytest.approx(38000 / 140)}
     assert design_bolted(lap())["need"] is None and design_bolted(lap())["aim"] == "strongest"
+    # that the loads are counted on half says no load: the design is still the strongest, on half of the joint
+    double = {"shear": "double", "members": {"inner": lap()["members"]["inner"] | {"thickness": 10.0}, "outer": lap()["members"]["outer"]}}
+    halves, whole = design_bolted(lap(**double, applied={"on": "half"}, stiffness={"method": "whole_joint"})), design_bolted(lap(**double))
+    assert halves["need"] is None and halves["aim"] == "strongest" and halves["chosen"]["load"] == pytest.approx(whole["chosen"]["load"] / 2) and halves["chosen"]["bolts"] == whole["chosen"]["bolts"]
     assert design_limits([stated("design.force", 10, "kip")], "US") == {"force": pytest.approx(10000)}
     with pytest.raises(ValueError, match="with its unit"):
         design_limits([stated("design.force", 10)], "mm-MPa")

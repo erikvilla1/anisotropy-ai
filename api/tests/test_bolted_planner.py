@@ -441,18 +441,48 @@ def test_a_choice_is_asked_for_in_words_that_read():
     assert planner.asks_for(["the pitch", "whether it is single"]) == "What is the pitch, and can you tell me whether it is single?"
 
 
-def test_another_bolt_keeps_its_clearance_and_says_so_unless_the_holes_stay():
+def hole_plan(ask, *entries, tool="describe"):
+    return plan(step(tool, ask, list(entries), **({"question": ask} if tool == "compare" else {})))
+
+
+SIX = said("bolt.diameter", "6", "mm")
+
+
+@pytest.mark.parametrize("ask, holes, used", [
+    ("Fit 6 mm bolts without redrilling", "kept", "kept"), ("Put 6 mm bolts through the holes we have", "kept", "kept"), ("Use 6 mm bolts in the same holes", "kept", "kept"),
+    ("Use 6 mm bolts and drill new holes for them", "new", "new"), ("Keep the hole clearance and use 6 mm bolts", "new", "new"),
+    # the model says nothing of holes the sentence speaks of, or says they are new where none is drilled: both are worked, and the weaker counts
+    ("Fit 6 mm bolts without redrilling", None, "open"), ("Put 6 mm bolts through the holes we have", None, "open"), ("Fit 6 mm bolts without redrilling", "new", "open"), ("Use 6 mm bolts, don't drill new holes", "new", "open"),
+    # the sentence says nothing of the holes: what the model says of them is not the engineer's
+    ("Use 6 mm bolts", None, "open"), ("Use 6 mm bolts", "new", "open"), ("Use 6 mm bolts", "kept", "open")])
+def test_another_bolt_goes_in_the_holes_the_sentence_says_and_else_in_the_weaker(ask, holes, used):
     table = table_of(HOLES_PLAN, HOLES_ASK)["table"]
-    used = lambda ask: bp.check_bolted_plan(plan(step("describe", ask, [said("bolt.diameter", "6", "mm")])), ask, table)  # noqa: E731
-    moved = used("Use 6 mm bolts")
-    assert moved.steps[0]["line"] == "Change the joint: the bolts: diameter 6 mm, in holes of 6.3 mm, the clearance as before"
-    assert bp.worked(table, moved.steps)["table"]["bolt"]["hole_diameter"] == pytest.approx(6.3)
-    for ask in ("Use 6 mm bolts in the same holes", "Use 6 mm bolts, the holes stay as drilled", "Put 6 mm bolts in the existing holes"):
-        stays = used(ask)
-        assert bp.worked(table, stays.steps)["table"]["bolt"] == table["bolt"] | {"diameter": 6} and "hole diameter 8.3 mm" in stays.steps[0]["line"], ask
-    ask = "Which is best in the same holes, 6 or 8 mm bolts?"
-    compared = bp.check_bolted_plan(plan(step("compare", ask, [said("bolt.diameter", "6", "mm"), said("bolt.diameter", "8", "mm")], question=ask)), ask, table)
-    assert compared.steps[0]["line"] == "Compare the bolts' diameter: 6 mm, 8 mm, each in the same holes" and "clearance" not in bp.worked(table, compared.steps)["compared"][1]
+    checked = bp.check_bolted_plan(hole_plan(ask, SIX, *([said("bolt.holes", holes)] if holes else [])), ask, table)
+    line = {"kept": "in the 8.3 mm holes there are", "new": "in new holes of 6.3 mm, the clearance as before", "open": "in the 8.3 mm holes there are or in new ones of 6.3 mm, whichever is weaker, as it is not clear whether the holes stay"}[used]
+    assert checked.steps[0]["line"] == f"Change the joint: the bolts: diameter 6 mm, {line}"
+    found = bp.worked(table, checked.steps)
+    load = {hole: bp.worked(table, bp.check_bolted_plan(hole_plan(f"Use 6 mm bolts in {hole} mm holes", SIX, said("bolt.hole_diameter", hole, "mm")), f"Use 6 mm bolts in {hole} mm holes", table).steps)["report"]["failure"]["load"] for hole in ("8.3", "6.3")}
+    assert found["report"]["failure"]["load"] == pytest.approx({"kept": load["8.3"], "new": load["6.3"], "open": min(load.values())}[used])
+    assert found["report"]["holes"]["said"] is (used != "open")
+    assert "hole_other" not in bp.bolted_view("What next?", found["table"])["joint"]["bolt"]
+
+
+def test_bolts_compared_or_found_go_in_the_holes_the_sentence_says():
+    table = table_of(HOLES_PLAN, HOLES_ASK)["table"] | {"applied": {"load": 300.0}}
+    ask, eight = "Which is best in the same holes, 6 or 8 mm bolts?", said("bolt.diameter", "8", "mm")
+    compared = bp.check_bolted_plan(hole_plan(ask, SIX, eight, said("bolt.holes", "kept"), tool="compare"), ask, table)
+    assert compared.steps[0]["line"] == "Compare the bolts' diameter: 6 mm, 8 mm, in the holes there are" and bp.worked(table, compared.steps)["compared"][1]["rows"][0]["holes"]["is"] == "kept"
+    unsaid = bp.check_bolted_plan(hole_plan(ask, SIX, eight, tool="compare"), ask, table)
+    assert unsaid.steps[0]["line"].endswith("8 mm, in the holes there are and in new ones, whichever is weaker")
+    for ask, holes, line in (("What is the smallest bolt I can put in the same holes?", "kept", ", in the holes there are"), ("What is the smallest bolt I can put in the same holes?", None, ", in the holes there are and in new ones, whichever is weaker"),
+                             ("What bolt diameter do I need?", None, "")):
+        sized = bp.check_bolted_plan(hole_plan(ask, said("bolt.diameter", "needed"), *([said("bolt.holes", holes)] if holes else []), tool="compare"), ask, table)
+        assert sized.steps[0]["line"] == f"Find the bolts' diameter needed for the load{line}", (sized.reasons, ask)
+        found = bp.worked(table, sized.steps)["compared"][1]
+        assert found["holes"]["is"] == ("kept" if holes else "new") if line != HELD_OPEN else found["value"] > 0
+
+
+HELD_OPEN = ", in the holes there are and in new ones, whichever is weaker"
 
 
 def test_a_strength_no_material_has_is_asked_for_again():
@@ -473,6 +503,22 @@ def test_the_load_an_open_layout_carries_may_be_a_total_force_told_either_way():
         named = json.loads(json.dumps(raw if path == "applied.load" else FORCE_PLAN))
         named["steps"][0 if path == "applied.load" else 1]["args"]["stated"][-1]["path"] = path
         assert table_of(named, FORCE_ASK)["compared"][2] == asked
+
+
+@pytest.mark.parametrize("where, strip", [("30 kN on every 100 mm of width", True), ("30 kN per 100 mm", True), ("30 kN on a 100 mm strip", True), ("30 kN on 100 mm of the joint", True),
+                                          ("30 kN on a joint 100 mm wide", False), ("30 kN on the 100 mm wide lap", False), ("30 kN over its width of 100 mm", False)])
+def test_a_force_on_a_strip_is_a_load_per_unit_width_and_one_on_the_joint_is_all_of_it(where, strip):
+    ask = f"Two 4 mm plates lapped by one row of 8 mm bolts 40 mm apart, 600 MPa in shear, carry {where}. Does it hold?"
+    raw = plan(step("describe", ask.partition(". ")[0], [said("shear", "single"), said("members.all.thickness", "4", "mm"), said("rows.count", "one"), said("bolt.diameter", "8", "mm"), said("layout.pitch", "40", "mm"),
+                                                         said("bolt.shear_strength", "600", "MPa"), said("applied.force", "30", "kN"), said("applied.width", "100", "mm")], True),
+               step("answer", "Does it hold?", question="Does it hold?", asks="failure"))
+    first = table_of(raw, ask)
+    assert first["report"]["at"]["load"] == pytest.approx(300) and first["table"].get("layout", {}).get("width") == (None if strip else 100)
+    checked = bp.check_bolted_plan(raw, ask, {})
+    assert ("the load: 30 kN on each 100 mm of width (300 N/mm on the whole joint)" if strip else "the load: 30 kN in all") in checked.steps[0]["line"].replace("30.0", "30").split("; ")
+    wider = "Make the joint 400 mm wide"
+    after = table_of(plan(step("describe", wider, [said("layout.width", "400", "mm")])), wider, first["table"])
+    assert after["report"]["at"]["load"] == pytest.approx(300 if strip else 75)
 
 
 # ------------------------------------------------------------------------------------------- the routes

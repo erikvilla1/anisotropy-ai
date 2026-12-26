@@ -127,7 +127,7 @@
     "n": 2,
     "role": "Solver",
     "tool": "compare",
-    "line": "Compare the bolts' diameter: 6 mm, 8 mm, 10 mm",
+    "line": "Compare the bolts' diameter: 6 mm, 8 mm, 10 mm, in the holes there are and in new ones, whichever is weaker",
     "quote": "Which is best, 6, 8 or 10 mm bolts?",
     "regions": [],
     "change": {
@@ -145,6 +145,13 @@
       {
        "value": 10.0,
        "unit": "mm"
+      }
+     ],
+     "beside": [
+      {
+       "path": "bolt.holes",
+       "value": "open",
+       "unit": null
       }
      ]
     },
@@ -301,12 +308,19 @@
      "n": 2,
      "role": "Solver",
      "tool": "compare",
-     "line": "Compare the bolts' diameter: 6 mm, 8 mm, 10 mm",
+     "line": "Compare the bolts' diameter: 6 mm, 8 mm, 10 mm, in the holes there are and in new ones, whichever is weaker",
      "quote": "Which is best, 6, 8 or 10 mm bolts?",
      "regions": [],
      "change": {
       "path": "bolt.diameter",
       "action": "compare",
+      "beside": [
+       {
+        "path": "bolt.holes",
+        "unit": null,
+        "value": "open"
+       }
+      ],
       "values": [
        {
         "unit": "mm",
@@ -464,7 +478,9 @@
    "not_checked": [
     "shear-out behind the holes of the carbon/epoxy bar and the steel cover plates"
    ],
-   "asks": [],
+   "asks": [
+    "the shear strength of the carbon/epoxy bar"
+   ],
    "at": {
     "load": 1093.3333333333333,
     "what": "failure",
@@ -530,7 +546,7 @@
      "wants": [
       "strength"
      ],
-     "kept": true,
+     "kept": false,
      "below": 74.80045610034206
     },
     {
@@ -543,7 +559,15 @@
      "below": 52.360319270239444
     }
    ],
-   "at_most": false,
+   "at_most": true,
+   "relieved": [
+    {
+     "member": "the carbon/epoxy bar",
+     "side": "inner",
+     "stated": 3.8,
+     "used": 1.8399999999999999
+    }
+   ],
    "drawing": {
     "inner_thickness": 7.0,
     "outer_thickness": 5.0,
@@ -585,6 +609,19 @@
       "highest_bolt": 1.0,
       "rules_missed": [
        "the bolt's diameter beside the thicker of the middle plate and an outer one"
+      ],
+      "holes": {
+       "hole": 6.3,
+       "is": "new",
+       "said": false,
+       "other": 8.3,
+       "other_load": 820.0
+      },
+      "not_checked": [
+       "shear-out behind the holes of the carbon/epoxy bar and the steel cover plates"
+      ],
+      "asks": [
+       "the shear strength of the carbon/epoxy bar"
       ]
      },
      {
@@ -602,7 +639,18 @@
        1.0
       ],
       "highest_bolt": 1.0,
-      "rules_missed": []
+      "rules_missed": [],
+      "holes": {
+       "hole": 8.3,
+       "is": "kept",
+       "said": true
+      },
+      "not_checked": [
+       "shear-out behind the holes of the carbon/epoxy bar and the steel cover plates"
+      ],
+      "asks": [
+       "the shear strength of the carbon/epoxy bar"
+      ]
      },
      {
       "value": 10.0,
@@ -620,7 +668,18 @@
        1.0
       ],
       "highest_bolt": 1.0,
-      "rules_missed": []
+      "rules_missed": [],
+      "holes": {
+       "hole": 10.3,
+       "is": "new",
+       "said": true
+      },
+      "not_checked": [
+       "shear-out behind the holes of the carbon/epoxy bar and the steel cover plates"
+      ],
+      "asks": [
+       "the shear strength of the carbon/epoxy bar"
+      ]
      }
     ],
     "clearance": 0.3

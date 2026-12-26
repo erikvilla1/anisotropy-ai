@@ -23,6 +23,9 @@ For a patch bolted over a hole or damage in a skin, kind is patch, the skin is t
 one side of the hole. A patch on one face is single shear and one on each face double. The hole a patch covers is patch.hole_diameter; the hole a
 bolt goes through is bolt.hole_diameter; the bolt itself is bolt.diameter. These three are never mixed up: a hole's diameter given for a bolted
 joint with no other word is the bolt's hole, and the bolt's own diameter is then still missing.
+A joint that stands and is given another bolt says what becomes of its holes in bolt.holes, beside the bolt's diameter, in a description or a comparison: kept where the new
+bolt goes in the holes there are (the same holes, without redrilling, through the holes we have), new where they are drilled again or keep their
+clearance, open where the holes are spoken of and it is not clear. Where the sentence says nothing of the holes it is left out, and nothing is asked.
 shear is stated only where the sentence says it or describes it: one plate on another, or one between two. With only an inner and an outer
 member named it is not known.
 A sentence that states the joint or any part of it in values is one describe step, first, its values each under its path and only the values the
@@ -42,7 +45,7 @@ many rows there are along the load, and one bolt or a single line across the loa
 stated only where the sentence gives it or the rows differ, each row then on its own. A joint of one bolt has 1 across, and so has each row where the
 sentence puts its bolts in one line along the load. Bolts one behind another along the load are rows.
 A thickness the sentence gives as half of the middle plate is stated as half_thickness, never doubled by you. A load per unit width is applied.load; a
-total force is applied.force, with applied.width where the sentence says the width it acts on. applied.on is half only where the sentence says that
+total force is applied.force, the width of the joint it is on is layout.width, and applied.width is the width of a strip where the force is said of each strip of the width. applied.on is half only where the sentence says that
 the load is on half of a symmetric joint, or that its answers are for one half; otherwise it is left out. A load the sentence asks for is not one it states.
 The load on each bolt of a row is rows.<n>.bolt_load, and the part of the load a row takes rows.<n>.share, each where the sentence gives it, row by row from
 the end the load comes in at. stiffness.method is equal where the sentence says that the bolts share the load equally. concentration.method is none where it asks for the average stress
