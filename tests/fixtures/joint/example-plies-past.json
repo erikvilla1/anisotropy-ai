@@ -88,11 +88,16 @@
     "elastic_limit_total": null,
     "reserve": {
      "factor": 0.17166147919844013,
+     "margin": -0.8283385208015599,
      "percent": -82.83385208015599,
      "above": -1656.6770416031197
     },
     "at_limit": {
      "load": 343.32295839688027,
+     "average": {
+      "shear": 10.728842449902508,
+      "times": 3.2622345013853793
+     },
      "peak_shear": {
       "value": 35.0,
       "step": 1,
@@ -898,17 +903,23 @@
     "failure_total": null,
     "failure_over_limit": {
      "factor": 2.3665020900478577,
+     "margin": 1.3665020900478577,
      "percent": 136.65020900478578,
      "above": 469.15154021075057
     },
     "failure_reserve": {
      "factor": 0.40623724930381544,
+     "margin": -0.5937627506961846,
      "percent": -59.37627506961846,
      "above": -1187.525501392369
     },
     "past_failure": 2000.0,
     "at_failure": {
      "load": 812.4744986076308,
+     "average": {
+      "shear": 25.389828081488464,
+      "times": 1.378504804666962
+     },
      "peak_shear": {
       "value": 35.0,
       "step": 1,
@@ -1821,6 +1832,7 @@
      "total": null,
      "reserve": {
       "factor": 0.32976449102086974,
+      "margin": -0.6702355089791303,
       "percent": -67.02355089791303,
       "above": -1340.4710179582605
      },
@@ -1829,10 +1841,15 @@
        "checked": true,
        "strength": 500.0,
        "whole": 1000.0,
+       "bond_holds": {
+        "limit": 0.34332295839688026,
+        "failure": 0.8124744986076309
+       },
        "load": 777.6430623719191,
        "total": null,
        "reserve": {
         "factor": 0.3888215311859595,
+        "margin": -0.6111784688140405,
         "percent": -61.11784688140405,
         "above": -1222.3569376280811
        },
@@ -1847,10 +1864,15 @@
        "checked": true,
        "criterion": "max_stress",
        "whole": 764.9847809097635,
+       "bond_holds": {
+        "limit": 0.44879710938638684,
+        "failure": 1.0620792973703215
+       },
        "load": 659.5289820417395,
        "total": null,
        "reserve": {
         "factor": 0.32976449102086974,
+        "margin": -0.6702355089791303,
         "percent": -67.02355089791303,
         "above": -1340.4710179582605
        },

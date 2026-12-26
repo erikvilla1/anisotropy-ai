@@ -337,18 +337,14 @@
    "checks": [],
    "not_checked": [
     "the bolts in shear",
-    "the skin in bearing",
-    "the skin in tension across the holes",
-    "the patch in bearing",
-    "the patch in tension across the holes",
+    "bearing in the skin and the patch",
+    "tension across the holes in the skin and the patch",
     "shear-out behind the holes of the skin and the patch"
    ],
    "asks": [
     "the bolts' shear strength",
-    "the bearing strength of the skin",
-    "the tension strength of the skin",
-    "the bearing strength of the patch",
-    "the tension strength of the patch"
+    "the bearing strength of the skin and the patch",
+    "the tension strength of the skin and the patch"
    ],
    "at": null,
    "rows": [
@@ -400,6 +396,7 @@
     "The stress concentration is by NASA CR-144899's formula, from the hole's diameter, the width for each bolt and the distance to the plate's end, the elastic value in full: a composite relieves part of it and a metal yields at the hole first, so the net section is on the safe side."
    ],
    "spread": 1.0158787403112401,
+   "shared": "stiffness",
    "stiffness": {
     "method": "whole_joint",
     "bolt": 40979.437101054624,

@@ -323,18 +323,14 @@
    "checks": [],
    "not_checked": [
     "the bolts in shear",
-    "the titanium plate in bearing",
-    "the titanium plate in tension across the holes",
-    "the titanium straps in bearing",
-    "the titanium straps in tension across the holes",
+    "bearing in the titanium plate and the titanium straps",
+    "tension across the holes in the titanium plate and the titanium straps",
     "shear-out behind the holes of the titanium plate and the titanium straps"
    ],
    "asks": [
     "the bolts' shear strength",
-    "the bearing strength of the titanium plate",
-    "the tension strength of the titanium plate",
-    "the bearing strength of the titanium straps",
-    "the tension strength of the titanium straps"
+    "the bearing strength of the titanium plate and the titanium straps",
+    "the tension strength of the titanium plate and the titanium straps"
    ],
    "at": {
     "load": 2999.9999999999995,
@@ -347,6 +343,7 @@
      "bolts": 1,
      "share": 0.3016159030566842,
      "bolt_load": 1413.824545578207,
+     "bolt_shear": 9.216703082226662,
      "inner": {
       "load": 2999.9999999999995,
       "bearing": 15.080795152834208,
@@ -363,6 +360,7 @@
      "bolts": 1,
      "share": 0.19838409694331588,
      "bolt_load": 929.9254544217932,
+     "bolt_shear": 6.062171454595294,
      "inner": {
       "load": 2095.1522908299476,
       "bearing": 9.919204847165792,
@@ -379,6 +377,7 @@
      "bolts": 1,
      "share": 0.19838409694331582,
      "bolt_load": 929.9254544217928,
+     "bolt_shear": 6.062171454595291,
      "inner": {
       "load": 1499.9999999999998,
       "bearing": 9.91920484716579,
@@ -395,6 +394,7 @@
      "bolts": 1,
      "share": 0.3016159030566842,
      "bolt_load": 1413.824545578207,
+     "bolt_shear": 9.216703082226662,
      "inner": {
       "load": 904.8477091700524,
       "bearing": 15.080795152834208,
@@ -432,6 +432,7 @@
     "The holes are taken at the bolts' own diameter, as no hole diameter is stated."
    ],
    "spread": 1.2064636122267367,
+   "shared": "stiffness",
    "stiffness": {
     "method": "whole_joint",
     "bolt": 1561089.9417436367,

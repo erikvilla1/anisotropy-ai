@@ -401,18 +401,14 @@
    "checks": [],
    "not_checked": [
     "the bolts in shear",
-    "the middle plate in bearing",
-    "the middle plate in tension across the holes",
-    "the cover plates in bearing",
-    "the cover plates in tension across the holes",
+    "bearing in the middle plate and the cover plates",
+    "tension across the holes in the middle plate and the cover plates",
     "shear-out behind the holes of the middle plate and the cover plates"
    ],
    "asks": [
     "the bolts' shear strength",
-    "the bearing strength of the middle plate",
-    "the tension strength of the middle plate",
-    "the bearing strength of the cover plates",
-    "the tension strength of the cover plates"
+    "the bearing strength of the middle plate and the cover plates",
+    "the tension strength of the middle plate and the cover plates"
    ],
    "at": {
     "load": 15.5555555556,
@@ -425,6 +421,7 @@
      "bolts": 1,
      "share": 0.3315707751621768,
      "bolt_load": 232.0995426141869,
+     "bolt_shear": 2.9551831597132683,
      "inner": {
       "load": 15.5555555556,
       "bearing": 5.1577676136485975,
@@ -441,6 +438,7 @@
      "bolts": 1,
      "share": 0.2580862303353266,
      "bolt_load": 180.6603612352448,
+     "bolt_shear": 2.3002391609085313,
      "inner": {
       "load": 10.397787941951401,
       "bearing": 4.014674694116551,
@@ -457,6 +455,7 @@
      "bolts": 1,
      "share": 0.4103429945024965,
      "bolt_load": 287.24009615256824,
+     "bolt_shear": 3.6572544925498036,
      "inner": {
       "load": 6.383113247834851,
       "bearing": 6.383113247834849,
@@ -495,6 +494,7 @@
    ],
    "half": true,
    "spread": 1.2310289835074895,
+   "shared": "stiffness",
    "stiffness": {
     "method": "half_joint",
     "bolt": 359281.66619088117,
