@@ -42,3 +42,13 @@ A scarf can be worked before any page shows it: nothing in the product calls thi
 ## How we will know it was wrong
 
 The predicted load of a scarf without cover plies, tested to failure in the condition its properties were measured in, lies above the test by more than the test's scatter; or the 3D model of the same scarf puts the bond's elastic limit more than 10 % below this one.
+
+## Amendment 1, 2026-12-26 (a scarf is described value by value; not yet confirmed by the founder)
+
+**Context.** The page and the chat hold a scarf as one table and change it a sentence at a time. A scarf's length has four ways of being stated and its load three, and a new one has to stand in place of the old.
+
+**Options.** Let whoever reads the sentence rewrite the whole table: rejected, since a value nobody typed could then change. Refuse a second way of stating the length until the first is taken off: rejected, since "make it 30 to 1" after a length in inches is one plain request. A path for each value, with the engine converting it and taking off what it stands in place of: chosen, as for a bolted joint (ADR-0236).
+
+**Decision.** `engine/src/anisotropy_engine/scarf_description.py`. What is said of both sides is the laminate's alone while the patch has nothing of its own, since the patch is then the plies removed, put back. A ply value typed over a library material takes the library's others off, and they are asked for. "Find the length" takes the stated length off. A cure temperature with no service temperature is asked about, not refused.
+
+**Evidence.** `engine/tests/test_scarf_description.py`. For Section "Why": NASA CR-159056's thin scarf, cut right through and tested hot and wet, broke at .327 of its undamaged laminate with its patch delaminating, and this calculation, with values at room temperature, gives more. The report blames a taper cut too steep in places. Plies that part, an uneven taper, and values at the service temperature and moisture that nobody states are outside this calculation.
