@@ -719,6 +719,8 @@ def run() -> int:
     for q, got, side, where, shown_text, faults, item, aside in items:
         if faults:  # the API's whole answer to a question that fails, in the job's log: the artifact's host may be out of a reader's reach
             print(f"Answer of {q['id']}:{side} (fails): {json.dumps(got, ensure_ascii=False, default=str)[:6000]}")
+        if not faults:  # probe: every answer in the log
+            print(f"Whole answer of {q['id']}:{side}: {json.dumps(got, ensure_ascii=False, default=str)[:9000]}")
         graded = None
         if item is not None and not faults:
             answer = store.get(key_of(judge_request(JUDGE_MODEL, item)))
