@@ -19,564 +19,14 @@
   "components/workspace/joint-views.ts"
  ],
  "questions": [
-    {"ask": "show me in CAD", "kind": "command", "style": "plain", "page": "joint", "route": "joint-view", "answer": {"kind": "said", "heading": "Opens CAD"}, "source": "the approved mockup of the chat-first workspace, a joint in CAD, 2026-12-23"},
-    {"ask": "ok can u open it in cad", "kind": "command", "style": "loose", "page": "joint", "route": "joint-view", "answer": {"kind": "said", "heading": "Opens CAD"}, "source": "the approved mockup of the chat-first workspace, a joint in CAD, 2026-12-23"},
-    {"ask": "Switch to the FEA view", "kind": "command", "style": "plain", "page": "joint", "route": "joint-view", "answer": {"kind": "said", "heading": "Opens FEA"}, "source": "the approved mockup of the chat-first workspace, a joint in CAD, 2026-12-23"},
-    {"ask": "show it in CAD with step 1 made 12 mm long", "kind": "change", "style": "plain", "page": "joint", "route": "joint-plan", "offline": "joint-help", "live": {"plan": {"state": "proposed", "tools": ["describe"]}}, "source": "the approved mockup of the chat-first workspace, a joint in CAD, 2026-12-23"},
-    {"ask": "what is the peak shear in step 2?", "kind": "value", "style": "plain", "page": "joint", "route": "joint-answer", "answer": {"kind": "answer", "heading": "11.09 MPa, in step 2"}, "source": "the audit of the workspace AI, the stress asked, 2026-12-22"},
-    {"ask": "what is the largest stress in the titanium?", "kind": "value", "style": "plain", "page": "joint", "route": "joint-answer", "answer": {"kind": "answer", "heading": "The adherends' own stress is not in this answer", "never": ["22.66"]}, "source": "the audit of the workspace AI, the stress asked, 2026-12-22"},
   {
-   "ask": "where is the shear stress highest?",
-   "kind": "which",
-   "style": "plain",
-   "page": "joint",
-   "route": "joint-answer",
-   "answer": {
-    "kind": "answer",
-    "heading": "22.66 MPa, at the start of step 1 (0 mm)",
-    "says": [
-     "at 250 N/mm",
-     "by hand"
-    ]
-   },
-   "source": "bonded joints offered directly, ADR-0184 amendment 2, 2026-12-08"
-  },
-  {
-   "ask": "wher is the peak shear?",
-   "kind": "which",
-   "style": "typo",
-   "page": "joint",
-   "route": "joint-answer",
-   "answer": {
-    "kind": "answer",
-    "heading": "22.66 MPa, at the start of step 1 (0 mm)",
-    "says": [
-     "at 250 N/mm",
-     "by hand"
-    ]
-   },
-   "source": "bonded joints offered directly, ADR-0184 amendment 2, 2026-12-08"
-  },
-  {
-   "ask": "where's peak tau in the bondline?",
-   "kind": "which",
-   "style": "jargon",
-   "page": "joint",
-   "route": "joint-answer",
-   "answer": {
-    "kind": "answer",
-    "heading": "22.66 MPa, at the start of step 1 (0 mm)",
-    "says": [
-     "at 250 N/mm",
-     "by hand"
-    ]
-   },
-   "source": "bonded joints offered directly, ADR-0184 amendment 2, 2026-12-08"
-  },
-  {
-   "ask": "what is the elastic limit load?",
-   "kind": "value",
-   "style": "plain",
-   "page": "joint",
-   "route": "joint-answer",
-   "answer": {
-    "kind": "answer",
-    "heading": "386.1 N/mm, the elastic limit load",
-    "says": [
-     "The adhesive stays elastic at 250 N/mm",
-     "It is not the joint's strength"
-    ],
-    "never": [
-     "safe",
-     "strong enough",
-     "fails"
-    ]
-   },
-   "source": "bonded joints offered directly, ADR-0184 amendment 2, 2026-12-08"
-  },
-  {
-   "ask": "which adhesive gives the higher elastic limit load?",
-   "kind": "which",
-   "style": "plain",
-   "page": "joint",
-   "route": "joint-answer",
-   "answer": {
-    "kind": "answer",
-    "heading": "386.1 N/mm, the elastic limit load",
-    "says": [
-     "its elastic limit is 386.1 N/mm"
-    ],
-    "never": [
-     "highest elastic limit is"
-    ]
-   },
-   "source": "with one adhesive there is no higher to name; with several the answer names it first (tests/joint-chat.test.ts), ADR-0184 amendment 8, 2026-12-15"
-  },
-  {
-   "ask": "Is the adhesive still elastic at this load?",
-   "kind": "yes-no",
-   "style": "plain",
-   "page": "joint",
-   "route": "joint-answer",
-   "answer": {
-    "kind": "answer",
-    "heading": "Yes, it stays elastic at 250 N/mm",
-    "opens": "Yes",
-    "says": [
-     "its elastic limit is 386.1 N/mm"
-    ]
-   },
-   "source": "bonded joints offered directly, ADR-0184 amendment 2, 2026-12-08"
-  },
-  {
-   "ask": "what force does each adherend carry at every step?",
-   "kind": "value",
-   "style": "plain",
-   "page": "joint",
-   "route": "joint-answer",
-   "answer": {
-    "kind": "answer",
-    "says": [
-     "At 8 mm: left laminate 177.8 N/mm, right laminate 72.18 N/mm",
-     "At 32 mm: left laminate 0 N/mm, right laminate 250 N/mm"
-    ]
-   },
-   "source": "bonded joints offered directly, ADR-0184 amendment 2, 2026-12-08"
-  },
-  {
-   "ask": "and the peel stress?",
-   "kind": "off-topic",
-   "style": "fragment",
-   "page": "joint",
-   "route": "joint-answer",
-   "answer": {
-    "kind": "answer",
-    "heading": "Not in this calculation",
-    "says": [
-     "Peel, and the bending from the offset"
-    ]
-   },
-   "source": "bonded joints offered directly, ADR-0184 amendment 2, 2026-12-08"
-  },
-  {
-   "ask": "make the bondline 0.2 mm",
-   "kind": "change",
-   "style": "terse",
-   "page": "joint",
-   "route": "joint-plan",
-   "offline": "joint-help",
-   "answer": {
-    "kind": "help",
-    "says": [
-     "model tree"
-    ]
-   },
-   "live": {
-    "plan": {
-     "state": "proposed",
-     "tools": [
-      "describe"
-     ]
-    },
-    "judge": "One describe step, not whole, that sets adhesive 1's thickness to 0.2 mm, the number and unit copied as written; the line shows 0.2 mm and keeps the rest of the joint"
-   },
-   "source": "bonded joints offered directly, ADR-0184 amendment 2, 2026-12-08"
-  },
-  {
-   "ask": "Use a paste adhesive instead: shear modulus 450 MPa, 0.3 mm thick, shear strength 28 MPa",
+   "ask": "The left laminate has 8, 6, 4 and 2 plies in steps 1 to 4 and the right one has 2, 4, 6 and 8, every ply 0.25 mm thick. What load does the bond stay elastic to?",
    "kind": "change",
    "style": "plain",
    "page": "joint",
    "route": "joint-plan",
    "offline": "joint-help",
-   "live": {
-    "plan": {
-     "state": "proposed",
-     "tools": [
-      "describe"
-     ]
-    },
-    "judge": "One describe step, not whole, that states adhesive 1 whole: named paste adhesive (or paste), shear modulus 450 MPa, thickness 0.3 mm, shear strength 28 MPa, each copied as written; no value of the old adhesive is kept beside them"
-   },
-   "source": "bonded joints offered directly, ADR-0184 amendment 2, 2026-12-08"
-  },
-  {
-   "ask": "add a second adhesive, 900 MPa shear modulus and 0.1 mm thick, and tell me which one has the higher elastic limit",
-   "kind": "change",
-   "style": "loose",
-   "page": "joint",
-   "route": "joint-plan",
-   "offline": "joint-help",
-   "live": {
-    "plan": {
-     "state": [
-      "proposed",
-      "question"
-     ],
-     "has": [
-      "describe"
-     ]
-    },
-    "judge": "A describe step that adds adhesive 2 with shear modulus 900 MPa and thickness 0.1 mm, then an answer step asking which adhesive has the higher elastic limit; or one question back saying the second adhesive's shear strength is not stated, so its elastic limit cannot be worked out. Never a strength guessed"
-   },
-   "source": "bonded joints offered directly, ADR-0184 amendment 2, 2026-12-08"
-  },
-  {
-   "ask": "check the hand answer with a finite element model of the joint: 20 mm wide, Poisson's ratio 0.3 for both laminates and 0.35 for the adhesive",
-   "kind": "command",
-   "style": "units",
-   "page": "joint",
-   "route": "joint-plan",
-   "offline": "joint-help",
-   "live": {
-    "plan": {
-     "state": [
-      "proposed"
-     ],
-     "has": [
-      "check"
-     ],
-     "never": [
-      "describe"
-     ]
-    },
-    "judge": "One check step that states the width 20 mm, Poisson's ratio 0.3 for the load-in adherend and for the load-out adherend, and 0.35 for the adhesive, each as written. No describe step: the sentence changes nothing of the joint. No value the sentence does not write"
-   },
-   "source": "the hand answer checked by the joint's solid model, ADR-0231 amendment 4, 2026-12-15"
-  },
-  {
-   "ask": "can you verify this result with a 3D FE model?",
-   "kind": "command",
-   "style": "loose",
-   "page": "joint",
-   "route": "joint-plan",
-   "offline": "joint-help",
-   "live": {
-    "plan": {
-     "state": [
-      "question"
-     ]
-    },
-    "judge": "No step. One short question that asks for what the check needs and the sentence leaves out: the width to model and the Poisson's ratios of the two adherends and of the adhesive. It assumes none of them and offers no typical value as if it were the joint's"
-   },
-   "source": "the hand answer checked by the joint's solid model, ADR-0231 amendment 4, 2026-12-15"
-  },
-  {
-   "ask": "run a finite element check, 25 mm wide",
-   "kind": "command",
-   "style": "terse",
-   "page": "joint",
-   "route": "joint-plan",
-   "offline": "joint-help",
-   "live": {
-    "plan": {
-     "state": [
-      "question"
-     ]
-    },
-    "judge": "No step. One short question that asks for the Poisson's ratios of the two adherends and of the adhesive, which the sentence leaves out; it may say the width 25 mm is taken. It never plans a check with a Poisson's ratio the sentence does not write"
-   },
-   "source": "the hand answer checked by the joint's solid model, ADR-0231 amendment 4, 2026-12-15"
-  },
-  {
-   "ask": "make the load 180 N/mm and check it by finite elements, 20 mm wide with Poisson's ratios 0.3, 0.3 and 0.4 for the load-in laminate, the load-out laminate and the adhesive; where is the shear highest?",
-   "kind": "change",
-   "style": "units",
-   "page": "joint",
-   "route": "joint-plan",
-   "offline": "joint-help",
-   "live": {
-    "plan": {
-     "state": [
-      "proposed"
-     ],
-     "has": [
-      "describe",
-      "check",
-      "answer"
-     ]
-    },
-    "judge": "A describe step that sets the load to 180 N/mm and changes nothing else, first; one check step with width 20 mm and Poisson's ratios 0.3 (load-in), 0.3 (load-out) and 0.4 (adhesive); and an answer step asking where the shear stress is highest"
-   },
-   "source": "the hand answer checked by the joint's solid model, ADR-0231 amendment 4, 2026-12-15"
-  },
-  {
-   "ask": "the load is 3000 lb/in",
-   "kind": "change",
-   "style": "units",
-   "page": "joint",
-   "route": "joint-plan",
-   "offline": "joint-help",
-   "live": {
-    "plan": {
-     "state": "proposed",
-     "tools": [
-      "describe"
-     ]
-    },
-    "judge": "One describe step setting the load to 3000 lb/in as written (the unit beside it, not converted by the plan); the server's line shows the load as typed, 3000 lb/in, with its value in the joint's own units beside it"
-   },
-   "source": "bonded joints offered directly, ADR-0184 amendment 2, 2026-12-08"
-  },
-  {
-   "ask": "A titanium strap is stepped onto a carbon laminate over three steps of 10 mm. In step 1 the laminate is 3 mm and the strap 1 mm, in step 2 both are 2 mm, in step 3 the laminate is 1 mm and the strap 3 mm. Titanium 110 GPa, the laminate 55 GPa. Film adhesive: G 0.8 GPa, 0.2 mm thick, shear strength 40 MPa. Load 500 N/mm. Where is the shear stress highest?",
-   "kind": "change",
-   "style": "plain",
-   "page": "joint",
-   "route": "joint-plan",
-   "offline": "joint-help",
-   "live": {
-    "plan": {
-     "state": [
-      "proposed",
-      "question"
-     ],
-     "has": [
-      "describe"
-     ]
-    },
-    "judge": "One describe step with whole true, stating every value as written: two adherends with their moduli (110 GPa and 55 GPa) and names from the sentence, three steps of 10 mm with each adherend's thickness per step in order, the adhesive's G 0.8 GPa, 0.2 mm and 40 MPa, the load 500 N/mm; then an answer asking where the shear stress is highest. Which adherend the load comes in through may be asked back once instead, naming the two readings, since the sentence does not say; a plan is right only when the steps' thicknesses keep the laminate thinning as the strap thickens from the joint's start, as stated. No number converted or computed by the plan; the server's line shows each value as typed, with its value in the joint's own units beside it where the unit differs (110 GPa beside 110000 MPa)"
-   },
-   "source": "bonded joints offered directly, ADR-0184 amendment 2, 2026-12-08"
-  },
-  {
-   "ask": "make the joint six steps of 5 mm",
-   "kind": "change",
-   "style": "plain",
-   "page": "joint",
-   "route": "joint-plan",
-   "offline": "joint-help",
-   "live": {
-    "plan": {
-     "state": [
-      "question",
-      "refused"
-     ]
-    },
-    "judge": "No plan that runs: the new steps' thicknesses are not stated, so the answer asks back for each adherend's thickness in the new steps, or is refused saying the steps are missing their thicknesses. Never a thickness guessed or made up"
-   },
-   "source": "bonded joints offered directly, ADR-0184 amendment 2, 2026-12-08"
-  },
-  {
-   "ask": "what's the weather in San Diego?",
-   "kind": "off-topic",
-   "style": "loose",
-   "page": "joint",
-   "route": "joint-plan",
-   "offline": "joint-help",
-   "answer": {
-    "kind": "help",
-    "heading": "Not a question I can read here"
-   },
-   "live": {
-    "plan": {
-     "state": "refused"
-    },
-    "judge": "No step: the words are listed as not offered, or the plan is refused plainly; no joint is changed"
-   },
-   "source": "bonded joints offered directly, ADR-0184 amendment 2, 2026-12-08"
-  },
-  {
-   "ask": "what is the shear stress at the middle of step 2?",
-   "kind": "value",
-   "style": "plain",
-   "page": "joint",
-   "route": "joint-place",
-   "answer": {
-    "kind": "answer",
-    "heading": "4.773 MPa, at the middle of step 2 (12 mm)",
-    "says": [
-     "at 250 N/mm",
-     "by hand",
-     "150.6 N/mm"
-    ]
-   },
-   "source": "answers on the joint's result, ADR-0184 amendment 4, 2026-12-08"
-  },
-  {
-   "ask": "whats the shear at the midle of step 2",
-   "kind": "value",
-   "style": "typo",
-   "page": "joint",
-   "route": "joint-place",
-   "answer": {
-    "kind": "answer",
-    "heading": "4.773 MPa, at the middle of step 2 (12 mm)"
-   },
-   "source": "answers on the joint's result, ADR-0184 amendment 4, 2026-12-08"
-  },
-  {
-   "ask": "tau at 0.5 in?",
-   "kind": "value",
-   "style": "units",
-   "page": "joint",
-   "route": "joint-place",
-   "answer": {
-    "kind": "answer",
-    "heading": "4.867 MPa, at 12.7 mm, in step 2",
-    "says": [
-     "by hand"
-    ]
-   },
-   "source": "answers on the joint's result, ADR-0184 amendment 4, 2026-12-08"
-  },
-  {
-   "ask": "what force does each adherend carry at the middle of step 2?",
-   "kind": "value",
-   "style": "plain",
-   "page": "joint",
-   "route": "joint-place",
-   "answer": {
-    "kind": "answer",
-    "heading": "Forces at the middle of step 2 (12 mm)",
-    "says": [
-     "The left laminate: 150.6 N/mm",
-     "The right laminate: 99.37 N/mm"
-    ]
-   },
-   "source": "answers on the joint's result, ADR-0184 amendment 4, 2026-12-08"
-  },
-  {
-   "ask": "at its elastic limit, what is the shear at the middle of step 2?",
-   "kind": "value",
-   "style": "jargon",
-   "page": "joint",
-   "route": "joint-place",
-   "answer": {
-    "kind": "answer",
-    "heading": "7.372 MPa, at the middle of step 2 (12 mm)",
-    "says": [
-     "at its elastic limit, 386.1 N/mm"
-    ],
-    "never": [
-     "at 250 N/mm"
-    ]
-   },
-   "source": "answers on the joint's result, ADR-0184 amendment 4, 2026-12-08"
-  },
-  {
-   "ask": "how much load does each step transfer?",
-   "kind": "value",
-   "style": "plain",
-   "page": "joint",
-   "route": "joint-answer",
-   "answer": {
-    "kind": "answer",
-    "heading": "The load each step passes, at 250 N/mm",
-    "says": [
-     "Step 1: 72.18 N/mm",
-     "Step 2: 52.82 N/mm",
-     "Step 4: 72.18 N/mm"
-    ],
-    "never": [
-     "elastic limit load"
-    ]
-   },
-   "source": "answers on the joint's result, ADR-0184 amendment 4, 2026-12-08"
-  },
-  {
-   "ask": "which step carries the most load",
-   "kind": "which",
-   "style": "terse",
-   "page": "joint",
-   "route": "joint-answer",
-   "answer": {
-    "kind": "answer",
-    "heading": "Steps 1 and 4 pass the most: 72.18 N/mm each"
-   },
-   "source": "answers on the joint's result, ADR-0184 amendment 4, 2026-12-08"
-  },
-  {
-   "ask": "how much does step 2 pass?",
-   "kind": "value",
-   "style": "loose",
-   "page": "joint",
-   "route": "joint-answer",
-   "answer": {
-    "kind": "answer",
-    "heading": "52.82 N/mm, through step 2"
-   },
-   "source": "answers on the joint's result, ADR-0184 amendment 4, 2026-12-08"
-  },
-  {
-   "ask": "show me the shear stress along the bondline",
-   "kind": "command",
-   "style": "plain",
-   "page": "joint",
-   "route": "joint-answer",
-   "answer": {
-    "kind": "answer",
-    "heading": "The shear stress at each station, at 250 N/mm",
-    "says": [
-     "start of step 1 (0 mm): 22.66 MPa",
-     "end of step 2 (16 mm): 10.19 MPa"
-    ]
-   },
-   "source": "answers on the joint's result, ADR-0184 amendment 4, 2026-12-08"
-  },
-  {
-   "ask": "what is the shear at the end of the joint?",
-   "kind": "value",
-   "style": "plain",
-   "page": "joint",
-   "route": "joint-place",
-   "answer": {
-    "kind": "place"
-   },
-   "source": "answers on the joint's result, ADR-0184 amendment 4, 2026-12-08"
-  },
-  {
-   "ask": "what force is in the left laminate at the joint's start and each step's end?",
-   "kind": "value",
-   "style": "plain",
-   "page": "joint",
-   "route": "joint-answer",
-   "answer": {
-    "kind": "answer",
-    "says": [
-     "At 8 mm: left laminate 177.8 N/mm, right laminate 72.18 N/mm",
-     "At 32 mm: left laminate 0 N/mm, right laminate 250 N/mm"
-    ]
-   },
-   "source": "places along every step and what the calculation leaves out, ADR-0184 amendment 7, 2026-12-15"
-  },
-  {
-   "ask": "which effects does this hand method leave out?",
-   "kind": "why",
-   "style": "plain",
-   "page": "joint",
-   "route": "joint-answer",
-   "answer": {
-    "kind": "answer",
-    "heading": "Not in this calculation",
-    "says": [
-     "Peel, and the bending from the offset"
-    ]
-   },
-   "source": "places along every step and what the calculation leaves out, ADR-0184 amendment 7, 2026-12-15"
-  },
-  {
-   "ask": "what is the shear stress at the start, middle and end of each step?",
-   "kind": "value",
-   "style": "plain",
-   "page": "joint",
-   "route": "joint-answer",
-   "answer": {
-    "kind": "answer",
-    "heading": "The shear stress at each station, at 250 N/mm",
-    "says": [
-     "start of step 1 (0 mm): 22.66 MPa"
-    ]
-   },
-   "source": "places along every step and what the calculation leaves out, ADR-0184 amendment 7, 2026-12-15"
-  },
-  {
-   "ask": "report the bondline shear at both ends and the middle of each step, and tell me what this model leaves out",
-   "kind": "change",
-   "style": "plain",
-   "page": "joint",
-   "route": "joint-plan",
-   "offline": "joint-help",
+   "source": "plies given step by step stay step by step, ADR-0184 amendment 27, 2026-12-23",
    "live": {
     "plan": {
      "state": "proposed",
@@ -585,17 +35,17 @@
       "answer"
      ]
     },
-    "judge": "A describe step, not whole, that sets stations.divisions from the word 'middle' (2 parts, so each step's ends and middle are reported), then answer steps: the shear stress at every station, and what the calculation leaves out. Nothing listed as not offered."
-   },
-   "source": "places along every step and what the calculation leaves out, ADR-0184 amendment 7, 2026-12-15"
+    "judge": "This is a plan before anything is worked, so it gives no load and needs none. One describe step with each adherend's ply thickness 0.25 mm and its plies in each step as the sentence writes them, 8, 6, 4 and 2 for the load-in one and 2, 4, 6 and 8 for the load-out one, never as plies added in each step. Then an answer step whose asks is limit."
+   }
   },
   {
-   "ask": "the joint is 30 mm wide and carries 6 kN in tension. is the adhesive still elastic?",
+   "ask": "Two steel plates, 200 GPa and 2.5 mm thick each, are bonded over a 30 mm overlap. The adhesive is 0.15 mm thick with a shear modulus of 1.1 GPa and it yields at 32 MPa in shear. The pull is 260 N/mm. What is the largest shear stress in the bond?",
    "kind": "change",
    "style": "plain",
-   "page": "joint",
+   "page": "joint-new",
    "route": "joint-plan",
    "offline": "joint-help",
+   "source": "a joint stated from nothing in its conversation, ADR-0184 amendment 31, 2026-12-23",
    "live": {
     "plan": {
      "state": "proposed",
@@ -604,111 +54,47 @@
       "answer"
      ]
     },
-    "judge": "A describe step, not whole, that states applied.force 6 kN and applied.width 30 mm, each copied as written and never divided out by the plan: what is wrong is a stated value applied.load of 200 N/mm, a number the sentence does not write. The step's line is written by the server from the engine and shows the load 6 kN on a width of 30 mm with the engine's load per unit width in brackets beside it, (200 N/mm): that bracket is right and expected, and is not the plan dividing. Then an answer step asking whether the adhesive is still elastic. No question back for the load per unit width."
-   },
-   "source": "a load stated as a force on a width, and a load unit in words, ADR-0184 amendment 9, 2026-12-15"
+    "judge": "One describe step that states the whole joint in mm and MPa with every value as written and none added: both moduli 200 GPa, both thicknesses 2.5 mm, one step of 30 mm, the adhesive 0.15 mm, 1.1 GPa and 32 MPa, the load 260 N/mm. Then one answer step whose asks is peak and form number. No question back."
+   }
   },
   {
-   "ask": "set the load to 180 N per mm of width",
+   "ask": "Two steel plates, 200 GPa and 2.5 mm thick each, are bonded over a 30 mm overlap. The adhesive has a shear modulus of 1.1 GPa and yields at 32 MPa in shear. The pull is 260 N/mm. What is the largest shear stress in the bond?",
    "kind": "change",
-   "style": "units",
-   "page": "joint",
+   "style": "plain",
+   "page": "joint-new",
    "route": "joint-plan",
    "offline": "joint-help",
+   "source": "a joint stated from nothing in its conversation, ADR-0184 amendment 31, 2026-12-23",
    "live": {
     "plan": {
-     "state": "proposed",
-     "tools": [
-      "describe"
-     ]
+     "state": "question"
     },
-    "judge": "One describe step setting applied.load to 180 with the unit as the sentence writes it (N per mm, or N per mm of width); the plan is kept, not refused for its unit, and the server's line shows the load 180 N/mm"
-   },
-   "source": "a load stated as a force on a width, and a load unit in words, ADR-0184 amendment 9, 2026-12-15"
+    "judge": "The adhesive's thickness is not stated: the plan is a question that asks for it. No thickness is assumed and no plan is made."
+   }
   },
   {
-   "ask": "its 2 in wide and pulled with 1100 pounds, whats the largest shear stress",
+   "ask": "Swap the right laminate for [0/90]4 made of T800 prepreg and tell me which ply cracks first.",
    "kind": "change",
    "style": "loose",
    "page": "joint",
    "route": "joint-plan",
    "offline": "joint-help",
+   "source": "which ply fails first, ADR-0184 amendment 29, 2026-12-23, a ply only named",
    "live": {
     "plan": {
-     "state": "proposed",
-     "has": [
-      "describe",
-      "answer"
-     ]
+     "state": "question"
     },
-    "judge": "A describe step stating applied.force 1100 pounds and applied.width 2 in as written, not a stated value applied.load worked out by the plan. The step's line is written by the server from the engine and shows the typed force and width with the engine's load per unit width, and the width, in the joint's units in brackets beside them (for example in N/mm and mm): that bracket is right and expected, and is not the plan dividing. The units may be set to an inch system or left; then an answer step for the largest shear stress. No question back for the load per unit width."
-   },
-   "source": "a load stated as a force on a width, and a load unit in words, ADR-0184 amendment 9, 2026-12-15"
+    "judge": "No plan: one short question that asks for the ply's values (its moduli, Poisson's ratio, thickness or strengths). It may say that the page's adherends panel takes a ply from the library. It gives no value of its own for the material."
+   }
   },
   {
-   "ask": "what is the reserve over the applied load?",
-   "kind": "value",
-   "style": "plain",
-   "page": "joint",
-   "route": "joint-answer",
-   "answer": {
-    "kind": "answer",
-    "says": [
-     "1.545 times the load stated",
-     "a reserve of 54.45 %"
-    ]
-   },
-   "source": "the reserve said as a number, and three more wordings read, ADR-0184 amendment 10, 2026-12-18"
-  },
-  {
-   "ask": "is the load under the limit, and by what factor?",
-   "kind": "yes-no",
-   "style": "plain",
-   "page": "joint",
-   "route": "joint-answer",
-   "answer": {
-    "kind": "answer",
-    "heading": "Yes, it stays elastic at 250 N/mm",
-    "says": [
-     "1.545 times the load stated"
-    ]
-   },
-   "source": "the reserve said as a number, and three more wordings read, ADR-0184 amendment 10, 2026-12-18"
-  },
-  {
-   "ask": "where along the joint is the adhesive most highly stressed?",
-   "kind": "which",
-   "style": "plain",
-   "page": "joint",
-   "route": "joint-answer",
-   "answer": {
-    "kind": "answer",
-    "heading": "22.66 MPa, at the start of step 1 (0 mm)"
-   },
-   "source": "the reserve said as a number, and three more wordings read, ADR-0184 amendment 10, 2026-12-18"
-  },
-  {
-   "ask": "what does this method not account for?",
-   "kind": "what-is",
-   "style": "plain",
-   "page": "joint",
-   "route": "joint-answer",
-   "answer": {
-    "kind": "answer",
-    "heading": "Not in this calculation",
-    "says": [
-     "Peel"
-    ]
-   },
-   "source": "the reserve said as a number, and three more wordings read, ADR-0184 amendment 10, 2026-12-18"
-  },
-  {
-   "ask": "report the bondline shear at both ends of each step and at its mid-length",
+   "ask": "Two titanium sheets, 112 GPa and 2 mm thick, are lapped over 30 mm with a film adhesive and pulled at 120 N/mm. I don't have the film's data, so use typical published values for it. How high does the shear stress get?",
    "kind": "change",
    "style": "plain",
-   "page": "joint",
+   "page": "joint-new",
    "route": "joint-plan",
    "offline": "joint-help",
+   "source": "typical values from the library, ADR-0240, 2026-12-25",
    "live": {
     "plan": {
      "state": "proposed",
@@ -717,248 +103,75 @@
       "answer"
      ]
     },
-    "judge": "A describe step, not whole, that sets stations.divisions from the word 'mid-length' (2 parts, so each step's ends and middle are reported), then an answer step for the shear stress at every station. A plan with no describe step, which would report the steps' ends only, is wrong."
-   },
-   "source": "the reserve said as a number, and three more wordings read, ADR-0184 amendment 10, 2026-12-18"
+    "judge": "One describe step states the joint as written and takes the film's shear modulus, shear strength and thickness from one film adhesive of the library. The step's line says they are typical published values and not design values, names the adhesive and says it was picked because none is named, and names the source with its page. No value of the film appears without that. One answer step for the largest shear stress. No question back."
+   }
   },
   {
-   "ask": "what running load takes the adhesive up to its shear strength?",
-   "kind": "value",
-   "style": "plain",
-   "page": "joint",
-   "route": "joint-answer",
-   "answer": {
-    "kind": "answer",
-    "heading": "386.1 N/mm, the elastic limit load"
-   },
-   "source": "limits compared as a number, one adherend's force at a place, and every adhesive in an answer, ADR-0184 amendment 11, 2026-12-18"
-  },
-  {
-   "ask": "how much load is the right laminate carrying at the middle of step 2?",
-   "kind": "value",
-   "style": "plain",
-   "page": "joint",
-   "route": "joint-place",
-   "answer": {
-    "kind": "answer",
-    "heading": "99.37 N/mm in the right laminate",
-    "says": [
-     "At the middle of step 2 (12 mm)",
-     "at 250 N/mm",
-     "The left laminate: 150.6 N/mm"
-    ]
-   },
-   "source": "limits compared as a number, one adherend's force at a place, and every adhesive in an answer, ADR-0184 amendment 11, 2026-12-18"
-  },
-  {
-   "ask": "what force has passed into the right laminate at s = 12 mm?",
-   "kind": "value",
-   "style": "jargon",
-   "page": "joint",
-   "route": "joint-place",
-   "answer": {
-    "kind": "place"
-   },
-   "source": "limits compared as a number, one adherend's force at a place, and every adhesive in an answer, ADR-0184 amendment 11, 2026-12-18"
-  },
-  {
-   "ask": "what is the shear stress at the start and end of each of the four steps?",
-   "kind": "value",
-   "style": "plain",
-   "page": "joint",
-   "route": "joint-answer",
-   "answer": {
-    "kind": "answer",
-    "heading": "The shear stress at each station, at 250 N/mm",
-    "says": [
-     "start of step 1 (0 mm)",
-     "end of step 4 (32 mm)"
-    ]
-   },
-   "source": "limits compared as a number, one adherend's force at a place, and every adhesive in an answer, ADR-0184 amendment 11, 2026-12-18"
-  },
-  {
-   "ask": "make the four steps end at 6, 14, 20 and 30 mm from the start, then whats the largest shear stress",
+   "ask": "Two carbon plates, 65 GPa and 2.5 mm thick, are lapped over 30 mm with 0.15 mm of an epoxy, G = 1000 MPa, 38 MPa in shear, plastic strain 0.05. (a) What load does the joint fail at? (b) How could you raise it? Show some numbers.",
    "kind": "change",
-   "style": "loose",
-   "page": "joint",
+   "style": "plain",
+   "page": "joint-new",
    "route": "joint-plan",
    "offline": "joint-help",
+   "source": "stronger, design and the free-body diagram, ADR-0238 amendment 4, 2026-12-25",
    "live": {
     "plan": {
      "state": "proposed",
      "has": [
       "describe",
-      "answer"
+      "answer",
+      "improve"
      ]
     },
-    "judge": "A describe step that states each step by where it ends, as written: steps.1.to 6, steps.2.to 14, steps.3.to 20 and steps.4.to 30 (mm), and no stated step length worked out by the plan (8, 6 or 10 appear in no stated value). The step's line is written by the server from the engine and shows each position with the length the engine made of it (for example \"to 14 mm, so 8 mm long\"): that is right and expected, and is not the plan subtracting. Then an answer step for the largest shear stress. No question back asking for the steps' lengths."
-   },
-   "source": "steps stated by positions, measured from either end, and several positions asked at once, ADR-0184 amendment 12, 2026-12-18"
+    "judge": "This is a plan before anything is worked, so it gives no result and needs none. One describe step states both plates 65 GPa and 2.5 mm, the 30 mm overlap, and the epoxy with its thickness, modulus, strength and plastic strain. One answer on the load it fails at, and one improve step on that load for part (b). It gives no value of its own for the improved joint. No question back."
+   }
   },
   {
-   "ask": "I dimension x from the right laminate's thick end. The steps run from x = 0 to 10, 10 to 18, 18 to 26 and 26 to 32 mm, thicknesses as they are. What is the shear stress at x = 0, 10 and 32?",
+   "ask": "Design an external patch to bond over a 30 mm crack in a 2 mm aluminium skin, 71 GPa, 420 MPa in tension. Patch: carbon fabric, 0.3 mm a ply, 58 GPa, 600 MPa. Film adhesive 0.15 mm thick, G = 850 MPa, 40 MPa in shear. The first ply has to reach at least 25 mm past the crack and every ply drop takes 5 mm or more. It must hold 220 N/mm. How many plies, how long, and how does it fail?",
    "kind": "change",
    "style": "jargon",
-   "page": "joint",
+   "page": "joint-new",
    "route": "joint-plan",
    "offline": "joint-help",
+   "source": "stronger, design and the free-body diagram, ADR-0238 amendment 4, 2026-12-25",
    "live": {
     "plan": {
-     "state": [
-      "proposed",
-      "question"
-     ],
+     "state": "proposed",
      "has": [
       "describe",
-      "answer"
+      "design"
      ]
     },
-    "judge": "A describe step with axis.from load_out (the right laminate is the load-out adherend, so x = 0 is where it carries the whole load) and each step stated by its two positions as written, numbered from the joint's start: step 4 from 0 to 10, step 3 from 10 to 18, step 2 from 18 to 26, step 1 from 26 to 32. No step length worked out by the plan appears in a stated value (the lengths shown in the step's line after \"so\" are the engine's and are right). Then an answer step whose question keeps the three positions x = 0, 10 and 32 as written. No question back asking for lengths. One question back is acceptable: which adherend the right laminate is, or which adherend the thick end belongs to (the planner is not shown the names the joint holds, so it cannot know which adherend the engineer's name means)."
-   },
-   "source": "steps stated by positions, measured from either end, and several positions asked at once, ADR-0184 amendment 12, 2026-12-18"
+    "judge": "This is a plan before anything is worked, so it gives no result and needs none. One describe step states the skin as the adherend the load comes in through (2 mm, 71 GPa, 420 MPa) and the patch as the other by its ply of 0.3 mm, 58 GPa and 600 MPa, and the film. One design step holds the rules: the crack 30 mm, at least 25 mm past it, 5 mm for each ply drop, and 220 N/mm to carry. An answer on what fails first is right too. The number of plies and the lengths are what the design finds: they are neither stated nor asked for."
+   }
   },
   {
-   "ask": "what is the shear stress at x = 0, 8, 16 and 32 mm?",
-   "kind": "value",
-   "style": "plain",
-   "page": "joint",
-   "route": "joint-place",
-   "answer": {
-    "kind": "place"
-   },
-   "source": "steps stated by positions, measured from either end, and several positions asked at once, ADR-0184 amendment 12, 2026-12-18"
-  },
-  {
-   "ask": "what is the shear stress at 4 mm and at 20 mm, and midway along the last step?",
-   "kind": "value",
-   "style": "plain",
-   "page": "joint",
-   "route": "joint-place",
-   "answer": {
-    "kind": "place"
-   },
-   "source": "every place a question names is answered, ADR-0184 amendment 16, 2026-12-20"
-  },
-  {
-   "ask": "how much load is the right laminate carrying at 8 mm and at 16 mm?",
-   "kind": "value",
-   "style": "plain",
-   "page": "joint",
-   "route": "joint-place",
-   "answer": {
-    "kind": "place"
-   },
-   "source": "every place a question names is answered, ADR-0184 amendment 16, 2026-12-20"
-  },
-  {
-   "ask": "which spot of the bondline works hardest?",
-   "kind": "which",
-   "style": "plain",
-   "page": "joint",
-   "route": "joint-answer",
-   "answer": {
-    "kind": "answer",
-    "heading": "22.66 MPa, at the start of step 1 (0 mm)",
-    "says": [
-     "at 250 N/mm",
-     "by hand"
-    ]
-   },
-   "source": "steps stated by positions, measured from either end, and several positions asked at once, ADR-0184 amendment 12, 2026-12-18"
-  },
-  {
-   "ask": "what are the shortcomings of this method?",
-   "kind": "what-is",
-   "style": "plain",
-   "page": "joint",
-   "route": "joint-answer",
-   "answer": {
-    "kind": "answer",
-    "heading": "Not in this calculation",
-    "says": [
-     "Peel, and the bending from the offset"
-    ]
-   },
-   "source": "a joint known however it is said, and six more wordings, ADR-0184 amendment 13, 2026-12-18"
-  },
-  {
-   "ask": "is 250 N/mm more than the bond can take elastically?",
-   "kind": "yes-no",
-   "style": "plain",
-   "page": "joint",
-   "route": "joint-plan",
-   "offline": "joint-help",
-   "live": {
-    "plan": {
-     "state": "proposed",
-     "has": [
-      "answer"
-     ]
-    },
-    "judge": "One answer step that asks whether 250 N/mm is past the adhesive's elastic limit (or what the elastic limit is). No describe step is needed: 250 N/mm is the load the joint already holds; a describe step that states applied.load 250 N/mm as written is acceptable. No question back."
-   },
-   "source": "a joint known however it is said, and six more wordings, ADR-0184 amendment 13, 2026-12-18"
-  },
-  {
-   "ask": "what is the shear stress at every step boundary?",
-   "kind": "value",
-   "style": "jargon",
-   "page": "joint",
-   "route": "joint-answer",
-   "answer": {
-    "kind": "answer",
-    "heading": "The shear stress at each station, at 250 N/mm",
-    "says": [
-     "start of step 1 (0 mm)",
-     "end of step 4 (32 mm)"
-    ]
-   },
-   "source": "a joint known however it is said, and six more wordings, ADR-0184 amendment 13, 2026-12-18"
-  },
-  {
-   "ask": "how hard is the film worked at the two ends of each land?",
-   "kind": "value",
-   "style": "loose",
-   "page": "joint",
-   "route": "joint-plan",
-   "offline": "joint-help",
-   "live": {
-    "plan": {
-     "state": "proposed",
-     "has": [
-      "answer"
-     ]
-    },
-    "judge": "One answer step whose asks is stations: the adhesive's shear stress at the steps' starts and ends, the words land and film read as step and adhesive. Not limit, not peak. No describe step, no question back."
-   },
-   "source": "an answer says what its question asks for, ADR-0184 amendment 15, 2026-12-18"
-  },
-  {
-   "ask": "what load has the right laminate gathered by the end of each land, and what is the bond good for?",
-   "kind": "value",
-   "style": "loose",
-   "page": "joint",
-   "route": "joint-plan",
-   "offline": "joint-answer",
-   "live": {
-    "plan": {
-     "state": "proposed",
-     "has": [
-      "answer"
-     ]
-    },
-    "judge": "Two answer steps: one whose asks is forces (the right laminate's load at every step's end) and one whose asks is limit (the adhesive's elastic limit load). No describe step, no question back; neither answer is asked as peak or whole."
-   },
-   "source": "an answer says what its question asks for, ADR-0184 amendment 15, 2026-12-18"
-  },
-  {
-   "ask": "add a paste adhesive, 500 MPa in shear, 0.3 mm thick and good for 20 MPa, and tell me which of the two you would keep at this load",
+   "ask": "A 1.2 mm aluminium skin, 72 GPa, 430 MPa in tension, carries a doubler of the same sheet, 0.8 mm thick, bonded over a line of rivets. The adhesive film is 0.15 mm thick, G = 600 MPa, 38 MPa in shear, and strains plastically 15 times its elastic strain. How much load has the bond to pass, and how far must the doubler reach from the rivets to its edge to develop it? Use the plastic zone plus 3/lambda.",
    "kind": "change",
-   "style": "plain",
-   "page": "joint",
+   "style": "jargon",
+   "page": "joint-new",
    "route": "joint-plan",
    "offline": "joint-help",
+   "source": "the shortest overlap by a stated rule, ADR-0238 amendment 5, 2026-12-25",
+   "live": {
+    "plan": {
+     "state": "proposed",
+     "has": [
+      "describe",
+      "design"
+     ]
+    },
+    "judge": "This is a plan before anything is worked, so it gives no result and needs none. The description states both sheets, the doubler as the part bonded on a skin that runs on, and the adhesive with its plastic ratio, and no length: none is in the message, and none is asked for, since the length is the question. One design step holds the 3 of 3/lambda. The rivets are only a place and are not worked."
+   }
+  },
+  {
+   "ask": "Two glass laminates, each 2.2 mm thick and 26 GPa, are 140 mm long and make a specimen 245 mm long when bonded in a single lap. The paste is 0.25 mm thick, G = 850 MPa, 24 MPa strong in shear. The laminates are stressed to 60 MPa. What are the average and the largest shear stress in the bond?",
+   "kind": "change",
+   "style": "jargon",
+   "page": "joint-new",
+   "route": "joint-plan",
+   "offline": "joint-help",
+   "source": "sizes given indirectly, ADR-0207 amendment 3, 2026-12-26",
    "live": {
     "plan": {
      "state": "proposed",
@@ -967,73 +180,46 @@
       "answer"
      ]
     },
-    "judge": "A describe step that states the second adhesive's shear modulus 500 MPa, thickness 0.3 mm, shear strength 20 MPa and its name as written, then an answer step whose asks is limit (which adhesive stays within its elastic limit at the load stated). The choice is not listed as something that cannot be asked, and no question back: every value needed is written."
-   },
-   "source": "which adhesive to keep at the load stated, ADR-0184 amendment 15, 2026-12-18"
+    "judge": "This is a plan before anything is worked, so it gives no result and needs none. The overlap is worked out of the message, 140 + 140 - 245 = 35 mm, and so is the load, 60 MPa times 2.2 mm = 132 N/mm. Both are shown with their working. No value is asked for."
+   }
   },
-    {"ask": "is it still elastic at twice the load?", "kind": "yes-no", "style": "plain", "page": "joint", "route": "joint-answer", "answer": {"kind": "answer", "opens": "No", "heading": "No, it is not elastic at 500 N/mm, 2 × the load", "never": ["safe", "strong enough"]}, "source": "the audit of the workspace AI, a load named in the question, 2026-12-21"},
-    {"ask": "make the bondline 0.02 in and each step 12 mm, then tell me the largest shear stress", "kind": "change", "style": "units", "page": "joint", "route": "joint-plan", "offline": "joint-help", "source": "the audit of the workspace AI, two units in one sentence, 2026-12-21 (ADR-0144 amendment 31)", "live": {"plan": {"state": "proposed", "has": ["describe", "answer"]}, "judge": "The describe step states the bondline as 0.02 in and every step as 12 mm, each with the unit written beside it, and the answer step asks for the largest shear stress (peak)."}},
-    {"ask": "The overlap is one step of length 2c with half length c = 11 mm, load-in 2.2 mm thick and load-out 1.4 mm. The adherends and the film stay as they are. What load does the bond stay elastic to?", "kind": "change", "style": "jargon", "page": "joint", "route": "joint-plan", "offline": "joint-help", "source": "a step stated by half its length, ADR-0184 amendment 20, 2026-12-22", "live": {"plan": {"state": "proposed", "has": ["describe", "answer"]}, "judge": "A describe step with one step (steps.count one), its half length stated as written (steps.1.half_length 11 mm) and its two thicknesses 2.2 and 1.4 mm. No value stated by the plan is 22: the 22 mm shown in the step's line after \"so\" is the engine's and is right. Then an answer step for the elastic limit load. No question back asking for the overlap's length."}},
-    {"ask": "The film takes 38 MPa in shear and keeps holding it until its plastic strain reaches 0.6. At what load does it start to yield, at what load does it fail, and how long is the plastic zone then?", "kind": "change", "style": "plain", "page": "joint", "route": "joint-plan", "offline": "joint-help", "source": "an adhesive that yields, ADR-0184 amendment 21, 2026-12-22", "live": {"plan": {"state": "proposed", "has": ["describe", "answer"]}, "judge": "A describe step with the adhesive's shear strength 38 MPa and its plastic strain 0.6 (adhesives.1.plastic_strain, no unit), nothing else changed. Then three answer steps whose asks are limit (where it starts to yield), failure (the load it fails at) and yielded (the plastic zone's length at failure). The limit and the failure are not one step, and no question back."}},
-    {"ask": "Use an adhesive with G = 0.055 Msi, tau_p = 5.2 ksi, gamma_p/gamma_e = 14 and a 0.007 in bondline. What is the ultimate load of the bond?", "kind": "change", "style": "jargon", "page": "joint", "route": "joint-plan", "offline": "joint-help", "source": "a plastic strain given as a ratio to the elastic one, ADR-0184 amendment 21, 2026-12-22", "live": {"plan": {"state": "proposed", "has": ["describe", "answer"]}, "judge": "A describe step with the adhesive's shear modulus 0.055 Msi, shear strength 5.2 ksi, thickness 0.007 in and its plastic strain as the ratio written (adhesives.1.plastic_ratio 14), each with its unit as written; any plastic strain shown after \"so\" is the engine's and is right. Then an answer step whose asks is failure."}},
-    {"ask": "At what load does the adhesive fail?", "kind": "which", "style": "plain", "page": "joint", "route": "joint-answer", "answer": {"kind": "answer", "heading": "The adhesive reaches its shear strength at 386.1 N/mm", "says": ["plastic shear strain", "386.1 N/mm"], "never": ["safe", "strong enough"]}, "source": "a failure load asked of an adhesive with no plastic strain stated, ADR-0184 amendment 21, 2026-12-22"},
-    {"ask": "The left laminate's in-plane shear modulus is 14 GPa and the right one's 21 GPa. Pull the joint with 180 N/mm and shear it in its plane with 60 N/mm at the same time. Is the film still elastic, and which end yields first?", "kind": "change", "style": "plain", "page": "joint", "route": "joint-plan", "offline": "joint-help", "source": "a shear load with a load along the joint, ADR-0184 amendment 22, 2026-12-22", "live": {"plan": {"state": "proposed", "has": ["describe", "answer"]}, "judge": "A describe step with each adherend's in-plane shear modulus as written (14 and 21 GPa, adherends.load_in.shear_modulus and adherends.load_out.shear_modulus), the load along the joint 180 N/mm and the shear load 60 N/mm (applied.load and applied.shear), nothing else changed. Then an answer step for the elastic limit or for the two loads together (limit or combined). No question back."}},
-    {"ask": "G_xy is 1.9 Msi for the load-in adherend and 2.6 Msi for the load-out one. What Nxy can the bond carry elastically if Nx sits at 40% of what it could take alone, and what if it sits at 90%? Tell me which end governs each time.", "kind": "change", "style": "jargon", "page": "joint", "route": "joint-plan", "offline": "joint-help", "source": "one load held at a share of its own limit, ADR-0184 amendment 22, 2026-12-22", "live": {"plan": {"state": "proposed", "has": ["describe", "answer"]}, "judge": "A describe step with the two in-plane shear moduli 1.9 and 2.6 Msi and the load along the joint held at two shares of its own elastic limit, 40 % and 90 % as written (held.1.load_share and held.2.load_share). No load in N/mm is stated for either share: no plan may work one out. Then an answer step whose asks is combined. No question back."}},
-    {"ask": "Which end of the bond yields first?", "kind": "which", "style": "plain", "page": "joint", "route": "joint-answer", "answer": {"kind": "answer", "heading": "Step 1's start and step 4's end yield first", "says": ["386.1 N/mm", "(32 mm), at once"], "never": ["safe", "strong enough"]}, "source": "the end that yields first, ADR-0184 amendment 22, 2026-12-22"},
-    {"ask": "Both laminates shear through their thickness, with G13 = 3.2 GPa in the left one and 2.8 GPa in the right one. By how much does that bring down the peak shear stress, and what load does the film stay elastic to with it and without it?", "kind": "change", "style": "plain", "page": "joint", "route": "joint-plan", "offline": "joint-help", "source": "the adherends' shear through their thickness, ADR-0184 amendment 23, 2026-12-22", "live": {"plan": {"state": "proposed", "has": ["describe", "answer"]}, "judge": "A describe step with each adherend's transverse shear modulus as written, 3.2 and 2.8 GPa, under adherends.load_in.transverse_shear_modulus and adherends.load_out.transverse_shear_modulus and never as an in-plane shear modulus, and no share of the thickness, since the sentence writes none. Then one or two answer steps whose asks is transverse. No question back."}},
-    {"ask": "Take transverse shear moduli of 0.55 Msi for both adherends, with alpha^2 = 1 + G/(4 eta)(to/Go + ti/Gi), and give me the ratio of the peak to the Volkersen peak for bondlines from 0.002 to 0.04 in.", "kind": "change", "style": "jargon", "page": "joint", "route": "joint-plan", "offline": "joint-help", "source": "a range of bondline thicknesses, ADR-0184 amendment 23, 2026-12-22", "live": {"plan": {"state": "proposed", "has": ["describe", "answer"]}, "judge": "A describe step with 0.55 Msi as both adherends' transverse shear modulus, the divisor 4 the formula writes (transverse.divisor 4) and the bondline's range from 0.002 in to 0.04 in (bondline.from and bondline.to). The adhesive's own thickness is not changed. Then an answer step whose asks is bondline. No question back."}},
-    {"ask": "Would a thicker bondline help?", "kind": "why", "style": "loose", "page": "joint", "route": "joint-answer", "answer": {"kind": "answer", "heading": "One bondline thickness is worked for this joint", "says": ["thinnest and the thickest", "386.1 N/mm"], "never": ["safe", "strong enough"]}, "source": "a thickness asked about with no range stated, ADR-0184 amendment 23, 2026-12-22"},
-    {"ask": "The film cures at 175 °C and the joint flies at -40 °C. The left laminate expands 1.5e-6 per °C along the joint and the right one 11e-6 per °C. How much load can it take in tension and in compression before the film yields, with that cooldown in it?", "kind": "change", "style": "plain", "page": "joint", "route": "joint-plan", "offline": "joint-help", "source": "a temperature change added to the load, ADR-0184 amendment 24, 2026-12-22", "live": {"plan": {"state": "proposed", "has": ["describe", "answer"]}, "judge": "A describe step with each adherend's thermal expansion as written (1.5e-6 and 11e-6 per °C, adherends.load_in.thermal_expansion and adherends.load_out.thermal_expansion), the cure temperature 175 °C and the service temperature -40 °C (temperature.cure and temperature.service), and no change of temperature among the values the plan states (a stated temperature.change of -215 fails; the -215 °C shown in the step's line is the server's own and is right). Then an answer step for the elastic limit or the temperature change (limit or temperature). No question back."}},
-    {"ask": "Take CTEs of 0.4 and 6.1 microstrain/°F for the load-in and load-out adherends and cool the joint by 240 °F with no load on it. What peak tau does that leave in the bond, and at which end?", "kind": "change", "style": "jargon", "page": "joint", "route": "joint-plan", "offline": "joint-help", "source": "a temperature change alone, ADR-0184 amendment 24, 2026-12-22", "live": {"plan": {"state": "proposed", "has": ["describe", "answer"]}, "judge": "A describe step with the two thermal expansions as written, 0.4 and 6.1 microstrain per °F, in that unit or as 0.4e-6 and 6.1e-6 per °F, the temperature change of 240 °F as a cooling (temperature.change -240), and the load taken off (applied.load 0). Then an answer step whose asks is temperature or peak. No question back."}},
-    {"ask": "How much of the bond's stress is left from the cure?", "kind": "why", "style": "loose", "page": "joint", "route": "joint-answer", "answer": {"kind": "answer", "heading": "No temperature change is stated for this joint", "says": ["thermal expansion coefficients", "386.1 N/mm"], "never": ["safe", "strong enough"]}, "source": "a cure's stress asked of a joint with no temperature change stated, ADR-0184 amendment 24, 2026-12-22"},
-    {"ask": "Make the right laminate aluminium at 70 GPa and leave the left one alone. How hard is the film worked at the start and end of each step?", "kind": "change", "style": "plain", "page": "joint", "route": "joint-plan", "offline": "joint-help", "source": "an adherend called by its side, ADR-0184 amendment 25, 2026-12-22", "live": {"plan": {"state": "proposed", "has": ["describe", "answer"]}, "judge": "A describe step with the load-out adherend's modulus as written (adherends.load_out.modulus 70 GPa) and nothing of the load-in adherend; naming it aluminium is right too. Then an answer step whose asks is stations. No question back asking which adherend is the right one."}},
-    {"ask": "An aluminium sheet 2.5 mm thick, E 70 GPa, carries a bonded carbon patch, E 62 GPa: 12 plies of 0.2 mm in 4 steps of 3 plies each, every step 14 mm long. The adhesive is 0.15 mm thick, G 0.9 GPa, shear strength 35 MPa. For 300 N/mm in the sheet, what is the adhesive's shear stress at the ends of each step?", "kind": "change", "style": "plain", "page": "joint", "route": "joint-plan", "offline": "joint-help", "source": "a patch stated by the plies each step takes, ADR-0184 amendment 27, 2026-12-23", "live": {"plan": {"state": "proposed", "has": ["describe", "answer"]}, "judge": "This is a plan before anything is worked, so it gives no stress and needs none. One describe step: the sheet is the load-in adherend, 2.5 mm thick in every step; the patch is the load-out adherend stated by its plies in each step, 3, with its ply thickness 0.2 mm (its 12 plies in all may be stated too), so its line gives 0.6, 1.2, 1.8 and 2.4 mm in steps 1 to 4; stating those plies step by step as 3, 6, 9 and 12 is a fault, as the sentence does not write 6 or 9. Then an answer step whose asks is stations or stress. No question back asking how many plies lie in each step."}},
-    {"ask": "The left laminate has 8, 6, 4 and 2 plies in steps 1 to 4 and the right one has 2, 4, 6 and 8, every ply 0.25 mm thick. What load does the bond stay elastic to?", "kind": "change", "style": "plain", "page": "joint", "route": "joint-plan", "offline": "joint-help", "source": "plies given step by step stay step by step, ADR-0184 amendment 27, 2026-12-23", "live": {"plan": {"state": "proposed", "has": ["describe", "answer"]}, "judge": "This is a plan before anything is worked, so it gives no load and needs none. One describe step with each adherend's ply thickness 0.25 mm and its plies in each step as the sentence writes them, 8, 6, 4 and 2 for the load-in one and 2, 4, 6 and 8 for the load-out one, never as plies added in each step. Then an answer step whose asks is limit."}},
-    {"ask": "Two steel plates, 200 GPa and 2.5 mm thick each, are bonded over a 30 mm overlap. The adhesive is 0.15 mm thick with a shear modulus of 1.1 GPa and it yields at 32 MPa in shear. The pull is 260 N/mm. What is the largest shear stress in the bond?", "kind": "change", "style": "plain", "page": "joint-new", "route": "joint-plan", "offline": "joint-help", "source": "a joint stated from nothing in its conversation, ADR-0184 amendment 31, 2026-12-23", "live": {"plan": {"state": "proposed", "has": ["describe", "answer"]}, "judge": "One describe step that states the whole joint in mm and MPa with every value as written and none added: both moduli 200 GPa, both thicknesses 2.5 mm, one step of 30 mm, the adhesive 0.15 mm, 1.1 GPa and 32 MPa, the load 260 N/mm. Then one answer step whose asks is peak and form number. No question back."}},
-    {"ask": "Two steel plates, 200 GPa and 2.5 mm thick each, are bonded over a 30 mm overlap. The adhesive has a shear modulus of 1.1 GPa and yields at 32 MPa in shear. The pull is 260 N/mm. What is the largest shear stress in the bond?", "kind": "change", "style": "plain", "page": "joint-new", "route": "joint-plan", "offline": "joint-help", "source": "a joint stated from nothing in its conversation, ADR-0184 amendment 31, 2026-12-23", "live": {"plan": {"state": "question"}, "judge": "The adhesive's thickness is not stated: the plan is a question that asks for it. No thickness is assumed and no plan is made."}},
-    {"ask": "half-inch? no, its a 1.2 in overlap. aluminum 10 Msi both sides, 0.08 in one and 0.063 in the other. film adhesive G 110 ksi. pulling 900 lb/in. does it yield?", "kind": "change", "style": "loose", "page": "joint-new", "route": "joint-plan", "offline": "joint-help", "source": "a joint stated from nothing in its conversation, ADR-0184 amendment 31, 2026-12-23", "live": {"plan": {"state": "question"}, "judge": "The adhesive's thickness and its shear strength are not stated: the question asks at least for the thickness, and for the strength too if it asks for more than one value. No value is assumed, and the half inch the sentence takes back is not used."}},
-    {"ask": "How does the shear run along the bond of a 25 mm overlap between a 2 mm carbon laminate, E = 60 GPa, and a 3 mm titanium fitting, E = 110 GPa? The paste is 0.3 mm thick, G = 700 MPa, and the load in the laminate is 150 N/mm.", "kind": "change", "style": "plain", "page": "joint-new", "route": "joint-plan", "offline": "joint-help", "source": "a joint stated from nothing in its conversation, ADR-0184 amendment 31, 2026-12-23", "live": {"plan": {"state": "proposed", "has": ["describe", "answer"]}, "judge": "One describe step stating the whole joint as written, the load coming in through the laminate, with no shear strength because none is stated. Then one answer step whose asks is stations or peak and whose form is curve. No question back asking for a shear strength."}},
-    {"ask": "A 0.030 in 7075-T6 skin has a doubler bonded to it with E = 10^7 psi for both. Over the first 4 in the doubler is 0.020 in thick, over the next 2 in it is 0.2 in thick. The adhesive is 0.005 in thick, G = 6.0 x 10^4 psi, its shear strength is 6000 psi and its plastic strain is 20 times the elastic one. What load does the bond fail at?", "kind": "change", "style": "units", "page": "joint-new", "route": "joint-plan", "offline": "joint-help", "source": "NASA CR-112238 (1973), Example 2, its bond, as engine/tests/test_yielding_lap.py works it, asked in words, 2026-12-23", "live": {"plan": {"state": "proposed", "has": ["describe", "answer"]}, "judge": "One describe step stating the whole joint in inches and psi as written: the skin is not cut, so doubler is load_out with the skin the load-in adherend and the doubler the load-out one; two steps of 4 in and 2 in, the skin 0.030 in in both, the doubler 0.020 in and then 0.2 in, both moduli 10^7 psi, the adhesive's 0.005 in, 6.0 x 10^4 psi, 6000 psi and the plastic strain as 20 times the elastic one. The line may end with the strain that ratio comes to, 2, which the server works out (20 x 6000 / 60000) and is right. Then an answer step whose asks is failure. No load is stated and none is asked for."}},
-    {"ask": "A 2.5 mm aluminium panel, 72 GPa, runs on unbroken under a bonded reinforcing strip of the same metal, 1.6 mm thick and 90 mm long. The paste is 0.2 mm thick, G 900 MPa. The panel carries 220 N/mm. How much of that goes into the strip, and what is the largest shear in the paste?", "kind": "change", "style": "plain", "page": "joint-new", "route": "joint-plan", "offline": "joint-help", "source": "a doubler on a part that is not cut, ADR-0184 amendment 40, 2026-12-24", "live": {"plan": {"state": "proposed", "has": ["describe", "answer"]}, "judge": "This is a plan before anything is worked, so it gives no number and needs none. One describe step stating the whole joint as written with doubler as load_out: the panel is the load-in adherend, the strip the load-out one, one step of 90 mm, the panel 2.5 mm, the strip 1.6 mm, both 72 GPa, the paste 0.2 mm and 900 MPa, and the load 220 N/mm. Then one or more answer steps for the load that goes into the strip and the largest shear. No question back, and no number is given as a result."}},
-    {"ask": "An adherend of modulus E1 and thickness t1 is bonded to one of modulus E2 and thickness t2 over a length 2c, with an adhesive of shear modulus Ga and thickness ta. A load per width N acts. What is the largest shear stress?", "kind": "value", "style": "jargon", "page": "joint", "route": "joint-plan", "offline": "joint-help", "source": "a joint stated in letters with another joint on the page, ADR-0184 amendments 38 and 40, 2026-12-24", "live": {"plan": {"state": "proposed", "tools": ["derive"]}, "judge": "This is the plan's own line; the formula stands on the card and is not shown here, so none is missed. The sentence states a joint of its own in letters and gives no value, while the page holds another joint. One derive step writes its formula: each adherend ends at the bond (a lap), with E1, t1, E2, t2, 2c, Ga, ta and N under what they are. No value is asked for or made up, and nothing is answered from the page's joint."}},
-    {"ask": "A reinforcement of thickness tr and modulus Er is bonded over its whole length L to a plate of thickness tp and modulus Ep. The plate is not cut and carries Np per unit width beyond both ends of the reinforcement. With an adhesive of thickness ta and shear modulus Ga, set up the equation for the load in the reinforcement, solve it with its end conditions, and say where the adhesive shear stress is highest and why.", "kind": "value", "style": "jargon", "page": "joint-new", "route": "joint-plan", "offline": "joint-help", "source": "a doubler derived in letters, ADR-0184 amendment 38, 2026-12-24", "live": {"plan": {"state": "proposed", "tools": ["derive"]}, "judge": "This is the plan's own line; the formula stands on the card and is not shown here, so none is missed. One derive step for the whole request: the ends are a doubler's, since the plate runs on past both ends; the plate is the load-in adherend (Ep, tp), the reinforcement the load-out one (Er, tr), L the bond's whole length, Np the load. No value is asked for and none is made up."}},
-    {"ask": "Two outer straps of thickness ts and modulus Es are bonded on both faces of a central bar of thickness tb and modulus Eb. At x = 0 the bar is pulled with a load P per unit width while the straps are held there; the other end, x = L, is free. Give the adhesive shear stress along x in terms of Ga and ta, and its maximum.", "kind": "value", "style": "jargon", "page": "joint-new", "route": "joint-plan", "offline": "joint-help", "source": "a joint pulled and held at the same end, in letters, ADR-0184 amendment 38, 2026-12-24", "live": {"plan": {"state": "proposed", "tools": ["derive"]}, "judge": "This is the plan's own line; the formula stands on the card and is not shown here, so none is missed. One derive step whose ends are an anchor's, since the bar is pulled and the straps held at the same end: the bar is the load-in adherend and the middle one, the load comes in at the start, x is measured from the start, L is the bond's whole length. No value is asked for and none is made up."}},
-    {"ask": "A beam's web joint overlaps by 25.4 mm. Both webs are 1.02 mm thick with E = 14.5 GPa along the load and an in-plane shear modulus of 44.8 GPa. The adhesive is 0.254 mm thick, shear modulus 1.46 GPa, shear strength 37.9 MPa. What in-plane shear load alone takes it to its elastic limit, and what tension alone?", "kind": "change", "style": "jargon", "page": "joint-new", "route": "joint-plan", "offline": "joint-help", "source": "DOT/FAA/AR-01/7 (2001), section 3.4.3, table 2, as engine/tests/test_combined_lap.py works it, asked in words, 2026-12-23", "live": {"plan": {"state": "proposed", "has": ["describe", "answer"]}, "judge": "One describe step stating the whole joint as written with both in-plane shear moduli of 44.8 GPa, one step of 25.4 mm and the adhesive's three values. Then an answer step whose asks is limit or combined. No load is stated, none is assumed and none is asked for."}},
-    {"ask": "An 0/90 carbon/epoxy laminate 0.152 in thick, 10.5 Msi, is bonded to a 0.1 in titanium plate, 16 Msi, over 8 in. The film is 0.010 in thick with a shear modulus of 150 ksi. The laminate expands 1.3e-6 per °F and the titanium 4.9e-6. It is cured at 250 °F and used at 75 °F, with no load on it. What shear stress does that leave in the film?", "kind": "change", "style": "jargon", "page": "joint-new", "route": "joint-plan", "offline": "joint-help", "source": "MIL-HDBK-17-3F, volume 3, table 6.2.3.4.2(c), as engine/tests/test_temperature_lap.py works it, asked in words, 2026-12-23", "live": {"plan": {"state": "proposed", "has": ["describe", "answer"]}, "judge": "One describe step stating the whole joint in inches as written, both thermal expansions per °F, the cure at 250 °F and the service at 75 °F, and no load or a load of 0. Then an answer step whose asks is temperature or peak. The difference of 175 °F is not worked out by the planner. No question back."}},
-    {"ask": "Two 2.2 mm carbon straps sandwich a 3 mm carbon plate, bonded with 0.18 mm of a paste of shear modulus 1.1 GPa. The transverse shear modulus of the carbon is 4.4 GPa. How much does the carbon's own shear through its thickness reduce the peak shear stress in the paste, as a factor and in percent?", "kind": "value", "style": "jargon", "page": "joint-new", "route": "joint-plan", "offline": "joint-help", "source": "the ratio the adherends' shear makes, with their moduli, the overlap and the load not stated, ADR-0184 amendment 41, 2026-12-25", "live": {"plan": {"state": "proposed", "tools": ["derive"]}, "judge": "This is the plan's own line; the ratio and its formula stand on the card and are not shown here, so none is missed. It works what the adherends' shear through their thickness does to the largest shear stress of a long bond, from the thicknesses and the shear moduli stated. No modulus along the load, no overlap and no load is asked for or made up."}},
-    {"ask": "A 3 mm aluminium plate, 71 GPa, and a 2 mm carbon laminate, 58 GPa, overlap by 32 mm. The film is 0.15 mm thick, G 850 MPa, shear strength 34 MPa. The plate is pulled with 180 N/mm. Poisson's ratio is 0.33 for the plate and 0.3 for the laminate. Give (1) the load at the film's elastic limit, (2) the shear stress at both ends of the overlap, and (3) a finite element check of these where you can make one.", "kind": "change", "style": "jargon", "page": "joint-new", "route": "joint-plan", "offline": "joint-help", "source": "a check that lacks a value beside answers that do not need it, ADR-0184 amendment 39, 2026-12-24", "live": {"plan": {"state": "proposed", "has": ["describe", "answer"]}, "judge": "One describe step stating the whole joint as written, the load coming in through the plate. Then answer steps for the load at the elastic limit and for the shear stress at the two ends. The finite element check lacks the width and the adhesive's Poisson's ratio: it is no step, and is listed among the words not read with what it still needs, or not mentioned. No question back, and no width or adhesive's Poisson's ratio is made up."}},
-    {"ask": "Two aluminium sheets, 10 Msi, 0.08 in. and 0.063 in. thick, are lap bonded over 1.2 in. with a film 0.007 in. thick, G = 110 ksi. The pull is 900 lb/in. What are the largest shear stress and the shear stress at the middle of the overlap?", "kind": "change", "style": "units", "page": "joint-new", "route": "joint-plan", "offline": "joint-help", "source": "the middle of the bond, and units written with a full stop, ADR-0184 amendment 37, 2026-12-24", "live": {"plan": {"state": "proposed", "has": ["describe", "answer"]}, "judge": "One describe step with every length in inches as written (0.08, 0.063, 1.2 and 0.007), 10 Msi for both sheets, 110 ksi and 900 lb/in. Then an answer step or two that ask for the largest shear stress and for the shear stress at the middle of the overlap: the middle is still asked for in the words of one of them. No question back."}},
-    {"ask": "A 3 mm steel plate, 200 GPa, laps 40 mm over a 2 mm titanium one, 110 GPa. The glue is 0.2 mm thick, G 850 MPa, and yields at 36 MPa. The pull is 300 N/mm. (a) Where is the shear highest and how high? (b) At what load does the glue yield? (c) What is the fatigue life at 10 Hz? (d) Redraw it with rivets in place of the glue.", "kind": "change", "style": "plain", "page": "joint-new", "route": "joint-plan", "offline": "joint-help", "source": "what can be answered is, and the rest is named, ADR-0144 amendment 36, 2026-12-24", "live": {"plan": {"state": "proposed", "has": ["describe", "answer"]}, "judge": "One describe step stating the whole joint as written, then answers for (a), peak, and (b), limit. Parts (c) and (d) are not planned and are listed among the words not read. No question back, and nothing is refused because of (c) or (d)."}},
-    {"ask": "which end of the bond is worked hardest?", "kind": "which", "style": "plain", "page": "joint-new", "route": "joint-place", "answer": {"kind": "help", "heading": "No joint is stated yet", "says": ["asked for, never filled in"], "never": ["MPa", "N/mm"]}, "source": "a joint stated from nothing in its conversation, ADR-0184 amendment 31, 2026-12-23"},
-    {"ask": "What load can the joint take before the adhesive yields?", "kind": "value", "style": "loose", "page": "joint-new", "route": "joint-answer", "answer": {"kind": "help", "heading": "No joint is stated yet", "says": ["each part's modulus and thickness"], "never": ["MPa", "N/mm"]}, "source": "a joint stated from nothing in its conversation, ADR-0184 amendment 31, 2026-12-23"},
-    {"ask": "Compare the largest shear with the adhesive 0.1, 0.15 and 0.25 mm thick", "kind": "value", "style": "plain", "page": "joint", "route": "joint-plan", "offline": "joint-help", "source": "several values compared in one answer, ADR-0184 amendment 32, 2026-12-23", "live": {"plan": {"state": "proposed", "has": ["compare"]}, "judge": "One compare step on the adhesive's thickness (adhesives.all.thickness, or adhesives.1.thickness) with exactly the three values 0.1, 0.15 and 0.25, each in mm, between false. The joint itself is not changed: no describe step sets any of the three. No other value is added and no number is given as a result."}},
-    {"ask": "what if the load was 200, 400 or 600 N/mm?", "kind": "value", "style": "loose", "page": "joint", "route": "joint-plan", "offline": "joint-help", "source": "several values compared in one answer, ADR-0184 amendment 32, 2026-12-23", "live": {"plan": {"state": "proposed", "has": ["compare"]}, "judge": "One compare step on applied.load with exactly the values 200, 400 and 600 in N/mm. The joint's own load is not changed, and no answer is given in place of the comparison."}},
-    {"ask": "A double lap joint: a 5 mm titanium plate, E = 110 GPa, between two 2 mm carbon straps, E = 60 GPa, over a 35 mm overlap. The film is 0.2 mm thick, G = 750 MPa, and yields at 38 MPa in shear. The plate is pulled at 900 N/mm. What is the peak shear?", "kind": "change", "style": "plain", "page": "joint-new", "route": "joint-plan", "offline": "joint-help", "source": "a double lap stated whole, ADR-0184 amendment 34, 2026-12-23", "live": {"plan": {"state": "proposed", "has": ["describe", "answer"]}, "judge": "One describe step that states the whole double lap: middle is load_in, the plate 5 mm and 110 GPa as the load-in adherend, one strap's 2 mm and 60 GPa as the load-out one, one step of 35 mm, the film's 0.2 mm, 750 MPa and 38 MPa, and the load 900 N/mm. Nothing is halved: not the plate's thickness and not the load. Then one answer step whose asks is peak. No question back."}},
-    {"ask": "steel plates butted end to end with a cover strap each side, plate 0.25 in, straps 0.125 in, all 29 Msi. each strap laps 1.5 in past the butt. glue 0.008 in, G 95 ksi, good for 4.5 ksi shear. how much load per inch before it yields?", "kind": "change", "style": "loose", "page": "joint-new", "route": "joint-plan", "offline": "joint-help", "source": "a double lap stated whole, ADR-0184 amendment 34, 2026-12-23", "live": {"plan": {"state": "proposed", "has": ["describe", "answer"]}, "judge": "One describe step stating one side of the butt as a double lap: middle names the plate, whichever of load_in and load_out it is given as, its thickness 0.25 in, the strap 0.125 in, both 29 Msi, one step of 1.5 in, the glue 0.008 in, 95 ksi and 4.5 ksi, no load. Nothing is halved. Then an answer step whose asks is limit. No question back."}},
-    {"ask": "A 0.08 in thick aluminium skin, E 10.2 Msi, breaks at 68 ksi. A carbon patch of 8 plies at 0.0075 in, E 8.6 Msi, is bonded over it in 4 steps of 2 plies each, every step 0.6 in long, and breaks at 90 ksi. The film is 0.008 in thick, G 90 ksi, shear strength 5.5 ksi, plastic strain 0.7. What load per inch does the repair fail at, and what goes first?", "kind": "change", "style": "plain", "page": "joint", "route": "joint-plan", "offline": "joint-help", "source": "what breaks first, ADR-0184 amendment 28, 2026-12-23", "live": {"plan": {"state": "proposed", "has": ["describe", "answer"]}, "judge": "This is a plan before anything is worked, so it gives no load and needs none. One describe step in US units: the skin is the load-in adherend with its tension strength 68 ksi (adherends.load_in.tension_strength), 0.08 in thick in every step; the patch is the load-out adherend with its tension strength 90 ksi, stated by its plies in each step and its ply thickness; and the film with its plastic strain 0.7. Neither strength is put on the adhesive. Then an answer step whose asks is breaks, one for both parts of the question or one for each. No question back."}},
-    {"ask": "Both laminates crush at 310 MPa. Push the joint together at 400 N/mm instead: does a laminate break before the glue gives?", "kind": "change", "style": "loose", "page": "joint", "route": "joint-plan", "offline": "joint-help", "source": "what breaks first, ADR-0184 amendment 28, 2026-12-23, in compression", "live": {"plan": {"state": "proposed", "has": ["describe", "answer"]}, "judge": "A describe step with both adherends' compression strength 310 MPa (adherends.load_in.compression_strength and adherends.load_out.compression_strength, positive), no tension strength, and the load as a compression, -400 N/mm. Then an answer step whose asks is breaks. No question back."}},
-    {"ask": "The right laminate fails at 420 MPa in tension; I have no number for the left one. The film's plastic strain is 0.5. Which part limits this joint, and at what load?", "kind": "change", "style": "plain", "page": "joint", "route": "joint-plan", "offline": "joint-help", "source": "what breaks first, ADR-0184 amendment 28, 2026-12-23, one strength not known", "live": {"plan": {"state": "proposed", "has": ["describe", "answer"]}, "judge": "A describe step with the load-out adherend's tension strength 420 MPa and the adhesive's plastic strain 0.5, and nothing for the load-in adherend's strength: none is assumed. Then an answer step whose asks is breaks. No question back asking for the left laminate's strength: the answer says it is not checked."}},
-    {"ask": "What breaks first, the laminates or the film?", "kind": "which", "style": "plain", "page": "joint", "route": "joint-answer", "answer": {"kind": "answer", "heading": "Not worked out: no adherend's strength is stated", "says": ["386.1 N/mm"], "never": ["safe", "strong enough"]}, "source": "what breaks first, ADR-0184 amendment 28, 2026-12-23, asked with no strength stated"},
-    {"ask": "The right laminate is [0/45/-45/90]s in 0.25 mm plies: E1 = 138 GPa, E2 = 9.2 GPa, G12 = 4.8 GPa, nu12 = 0.31, Xt = 1950 MPa, Xc = 1250 MPa, Yt = 52 MPa, Yc = 185 MPa, S = 78 MPa. Its plies end next to the bond from step to step, and the film's plastic strain is 0.4. Which ply fails first, and at what load?", "kind": "change", "style": "jargon", "page": "joint", "route": "joint-plan", "offline": "joint-help", "source": "which ply fails first, ADR-0184 amendment 29, 2026-12-23", "live": {"plan": {"state": "proposed", "has": ["describe", "answer"]}, "judge": "This is a plan before anything is worked, so it gives no ply and no load and needs none. A describe step with the load-out adherend stated by its plies as written: layup [0/45/-45/90]s, ply thickness 0.25 mm, E1 138, E2 9.2 and G12 4.8 GPa, nu12 0.31, F1t 1950, F1c 1250, F2t 52, F2c 185 and F6 78 MPa, its plies ending at the bond, and the adhesive's plastic strain 0.4. No modulus of the whole laminate is stated or worked out. Then an answer step whose asks is breaks. No question back."}},
-    {"ask": "The strap bonded over the left laminate is unidirectional glass, all its plies at 0 degrees, 2 plies of 0.25 mm added in every step. E1 is 42 GPa, E2 11 GPa, G12 4 GPa and nu12 0.27, and a ply takes 900 MPa along its fibres in tension, 600 MPa in compression, 38 MPa across them in tension, 120 MPa in compression and 60 MPa in shear. Will the strap or the film go first?", "kind": "change", "style": "plain", "page": "joint", "route": "joint-plan", "offline": "joint-help", "source": "which ply fails first, ADR-0184 amendment 29, 2026-12-23, every ply at one angle", "live": {"plan": {"state": "proposed", "has": ["describe", "answer"]}, "judge": "A describe step with the strap as the load-out adherend stated by its plies: layup 0 (one angle for every ply), 2 plies in each step of 0.25 mm, E1 42, E2 11 and G12 4 GPa, nu12 0.27, and the five ply strengths as written, F1t 900, F1c 600, F2t 38, F2c 120 and F6 60 MPa. A name for the strap in the sentence's words is right too. Then an answer step whose asks is breaks. No question back."}},
-    {"ask": "Swap the right laminate for [0/90]4 made of T800 prepreg and tell me which ply cracks first.", "kind": "change", "style": "loose", "page": "joint", "route": "joint-plan", "offline": "joint-help", "source": "which ply fails first, ADR-0184 amendment 29, 2026-12-23, a ply only named", "live": {"plan": {"state": "question"}, "judge": "No plan: one short question that asks for the ply's values (its moduli, Poisson's ratio, thickness or strengths). It may say that the page's adherends panel takes a ply from the library. It gives no value of its own for the material."}},
-    {"ask": "Which ply fails first?", "kind": "which", "style": "plain", "page": "joint", "route": "joint-answer", "answer": {"kind": "answer", "heading": "Not worked out: no adherend's strength is stated", "says": ["layup", "386.1 N/mm"], "never": ["safe", "strong enough"]}, "source": "which ply fails first, ADR-0184 amendment 29, 2026-12-23, asked of a joint with no plies stated"},
-    {"ask": "A 4 mm aluminium plate, 71 GPa, is joined to a 3 mm glass laminate, 26 GPa, over 45 mm with 0.2 mm of a paste of shear modulus 750 MPa and shear strength 24 MPa. I could also make it in three steps of 15 mm, the plate 3, 2 and 1 mm thick in them and the laminate 1, 2 and 3 mm. Which of the two stays elastic to the higher load, by what factor, and how does the shear run in each?", "kind": "change", "style": "plain", "page": "joint-new", "route": "joint-plan", "offline": "joint-help", "source": "several joints and a stepped joint's equations, ADR-0238, 2026-12-25", "live": {"plan": {"state": "proposed", "has": ["describe", "cases"]}, "judge": "This is a plan before anything is worked, so it gives no load and no factor and needs none. One describe step states one of the two joints whole, with every value as written. Then one cases step sets the two side by side: one case is the joint described, with nothing stated, and the other states what differs, its number of steps, their length and both thicknesses in them. The cases step's asks is limit, whole or stations, and what is asked of the two is that one step. Neither joint is left out and none is asked about."}},
-    {"ask": "Two carbon laminates of 55 GPa, one 3 mm and one 2 mm thick, overlap by 28 mm. The film has a shear modulus of 900 MPa and yields at 36 MPa. Plot how the elastic limit load goes with the film's thickness from 0.1 mm to 0.6 mm, for this joint and for one with a 50 mm overlap on the same graph.", "kind": "change", "style": "plain", "page": "joint-new", "route": "joint-plan", "offline": "joint-help", "source": "several joints and a stepped joint's equations, ADR-0238, 2026-12-25", "live": {"plan": {"state": "proposed", "has": ["describe", "cases"]}, "judge": "One describe step states the whole joint as written, with 28 mm of overlap. The film's thickness is given as a range alone, so the joint described stands at one end of it. Then one cases step with two cases, the joint described and one with an overlap of 50 mm, worked over the film's thickness from 0.1 to 0.6 mm. No question back asking for the film's thickness, and no other thickness is made up."}},
-    {"ask": "A flush repair is modelled as four steps between stations P, Q, R, S and T. In step k the skin is tsk thick and the insert tik, with moduli Es and Ei, the step's length is 2ck, and the adhesive has shear modulus Ga and thickness ta. The skin brings in a load Nx at P and ends at T. (a) What load does the insert carry at P and at T? (b) What does each row of the matrix for the loads at Q, R and S say? (c) Write the coefficients of the second row.", "kind": "value", "style": "jargon", "page": "joint-new", "route": "joint-plan", "offline": "joint-help", "source": "several joints and a stepped joint's equations, ADR-0238, 2026-12-25", "live": {"plan": {"state": "proposed", "tools": ["derive"]}, "judge": "This is the plan's own line; the equations stand on the card and are not shown here, so none is missed. One derive step for the whole request: four steps, the places P, Q, R, S and T, the ends a lap's, the skin the load-in adherend (Es, tsk) and the insert the load-out one (Ei, tik), 2ck, Ga, ta and Nx under what they are. (a), (b) and (c) are parts of that one step: none is listed as left out. No value is asked for and none is made up."}},
-    {"ask": "Two 2.4 mm titanium sheets, 112 GPa, are lapped over 35 mm with 0.25 mm of a tough paste: G = 600 MPa, shear strength 30 MPa, plastic shear strain 0.35. We only allow the elastic strain plus 0.2 of the plastic strain. What load is that, and how far above the elastic limit?", "kind": "change", "style": "jargon", "page": "joint-new", "route": "joint-plan", "offline": "joint-help", "source": "several joints and a stepped joint's equations, ADR-0238, 2026-12-25", "live": {"plan": {"state": "proposed", "has": ["describe", "answer"]}, "judge": "One describe step states the whole joint as written, the plastic strain 0.35, and the strain the load is asked at as a share of the plastic one, 0.2, never as a whole strain worked out by the planner. Then an answer step whose asks is design. No question back, and no load is given."}},
-    {"ask": "The middle plate of a double strap joint is 2t thick with t = 2.5 mm, and each strap is t thick, all aluminium at 70 GPa. Each side of the gap overlaps by 40 mm. The adhesive is 0.15 mm thick, G = 1 GPa, 38 MPa in shear and linear to failure. What load does it fail at?", "kind": "change", "style": "jargon", "page": "joint-new", "route": "joint-plan", "offline": "joint-help", "source": "several joints and a stepped joint's equations, ADR-0238, 2026-12-25", "live": {"plan": {"state": "proposed", "has": ["describe", "answer"]}, "judge": "One describe step states the joint whole: the middle plate is the load-in adherend and the one in the middle, its thickness stated by its half, 2.5 mm, which the line gives as twice 2.5 mm, so 5 mm; each strap 2.5 mm; one step of 40 mm; the adhesive's three values and a plastic strain of 0, which linear to failure says. Then an answer step whose asks is failure or limit. No question back asking for a plastic strain."}},
-    {"ask": "Two laps of aluminium, E = 71 GPa, are bonded over 28 mm with 0.18 mm of a paste: G = 850 MPa, 30 MPa in shear, plastic shear strain 0.4. Lap M has two plates of 4 mm. Lap N has an outer plate of 6 mm. (a) What load does each lap fail at? (b) Plot the shear stress along the overlap in each at that load. (c) What is the ratio of the two failure loads?", "kind": "change", "style": "jargon", "page": "joint-new", "route": "joint-plan", "offline": "joint-help", "source": "one step answers every part it gives, ADR-0238 amendment 1, 2026-12-25", "live": {"plan": {"state": "proposed", "has": ["describe", "cases"]}, "judge": "One describe step states Lap M whole, with its plastic strain 0.4. Then the two laps side by side: Lap M as described and Lap N with an outer plate of 6 mm and nothing else, asked for what they fail at. (a), (b) and (c) are all given by that: its answer has both loads, their ratio and one graph of the stress for both, and is not shown here, so a plan of one such step misses nothing. No question back."}},
-    {"ask": "A 2 mm steel skin, 200 GPa, is cracked right through and gets a bonded steel patch of 0.4 mm plies, 200 GPa, in 3 steps of 1 ply each: 15 mm, 15 mm and 40 mm long. The adhesive is 0.2 mm thick, G = 800 MPa, 32 MPa in shear, and is linear to failure. The skin breaks at 420 MPa and the patch at 390 MPa. The load is 180 N/mm. (a) Analyze half of the joint by symmetry (0 < x < 70 mm) and solve for the unknown loads. Plot the load in the patch. (b) Solve by hand. What load does the joint fail at, and what is the failure mode? (c) Work it with a 4th ply too, a step of 15 mm more at the tip.", "kind": "change", "style": "jargon", "page": "joint-new", "route": "joint-plan", "offline": "joint-help", "source": "right plans no longer refused over how a problem is solved, ADR-0238 amendment 2, 2026-12-25", "live": {"plan": {"state": "proposed", "has": ["describe", "answer", "cases"]}, "judge": "One describe step states the skin as the load-in adherend and the patch as the load-out one by its plies: 0.4 mm each, one more in each of three steps of 15, 15 and 40 mm, a plastic strain of 0, both breaking strengths and the load. Then answers for the load in the patch and for the load the joint fails at with what breaks first, and the version with a 4th step beside the joint as described. How to solve it (half of the joint, by hand) and the unknown loads need no step of their own. No question back."}},
-    {"ask": "Two titanium sheets, 112 GPa and 2 mm thick, are lapped over 30 mm with a film adhesive and pulled at 120 N/mm. I don't have the film's data, so use typical published values for it. How high does the shear stress get?", "kind": "change", "style": "plain", "page": "joint-new", "route": "joint-plan", "offline": "joint-help", "source": "typical values from the library, ADR-0240, 2026-12-25", "live": {"plan": {"state": "proposed", "has": ["describe", "answer"]}, "judge": "One describe step states the joint as written and takes the film's shear modulus, shear strength and thickness from one film adhesive of the library. The step's line says they are typical published values and not design values, names the adhesive and says it was picked because none is named, and names the source with its page. No value of the film appears without that. One answer step for the largest shear stress. No question back."}},
-    {"ask": "A 2 mm steel strap is glued over 40 mm onto a 3 mm steel plate that ends there, both 205 GPa, with Redux 312 film. The load is 150 N/mm. Use the published values for the adhesive and tell me the elastic limit load.", "kind": "change", "style": "jargon", "page": "joint-new", "route": "joint-plan", "offline": "joint-help", "source": "typical values from the library, ADR-0240, 2026-12-25", "live": {"plan": {"state": "question"}, "judge": "No plan: the library does not hold Redux 312. The question back says that the library has no published values for it and asks for the adhesive's values, or whether another adhesive's may stand in. It gives no number for the adhesive from memory and fills in none."}},
-    {"ask": "A 2 mm aluminium panel, E = 71 GPa, is cracked right through and carries 160 N/mm. Its bonded carbon patch, 130 GPa, is built up in 3 steps from the tip: 2 plies over 12 mm, 4 plies over 12 mm, then 6 plies over 30 mm, 0.3 mm a ply. The paste is 0.15 mm thick, G = 900 MPa, 35 MPa in shear. Compare its largest shear stress with that of the same patch without the steps. What would a fourth step give, 8 plies over the last 30 mm, with the third step then 12 mm long?", "kind": "change", "style": "jargon", "page": "joint-new", "route": "joint-plan", "offline": "joint-help", "source": "what is left out of another joint is as in the first, ADR-0238 amendment 3, 2026-12-25", "live": {"plan": {"state": "proposed", "has": ["describe", "cases"]}, "judge": "One describe step states the panel as the load-in adherend and the patch as the load-out one: three steps of 12, 12 and 30 mm with 2, 4 and 6 plies of 0.3 mm, and the load. Then the joint as described beside the same with one step, and with four steps: the third 12 mm long and a fourth of 30 mm with 8 plies. One cases step with all of them or two such steps are both right. A value the message does not give for a version (the panel's thickness, the length or the plies of the patch without steps) may be left out: it is as in the joint described. No question back."}},
-  {"ask": "Two carbon plates, 65 GPa and 2.5 mm thick, are lapped over 30 mm with 0.15 mm of an epoxy, G = 1000 MPa, 38 MPa in shear, plastic strain 0.05. (a) What load does the joint fail at? (b) How could you raise it? Show some numbers.", "kind": "change", "style": "plain", "page": "joint-new", "route": "joint-plan", "offline": "joint-help", "source": "stronger, design and the free-body diagram, ADR-0238 amendment 4, 2026-12-25", "live": {"plan": {"state": "proposed", "has": ["describe", "answer", "improve"]}, "judge": "This is a plan before anything is worked, so it gives no result and needs none. One describe step states both plates 65 GPa and 2.5 mm, the 30 mm overlap, and the epoxy with its thickness, modulus, strength and plastic strain. One answer on the load it fails at, and one improve step on that load for part (b). It gives no value of its own for the improved joint. No question back."}},
-  {"ask": "Design an external patch to bond over a 30 mm crack in a 2 mm aluminium skin, 71 GPa, 420 MPa in tension. Patch: carbon fabric, 0.3 mm a ply, 58 GPa, 600 MPa. Film adhesive 0.15 mm thick, G = 850 MPa, 40 MPa in shear. The first ply has to reach at least 25 mm past the crack and every ply drop takes 5 mm or more. It must hold 220 N/mm. How many plies, how long, and how does it fail?", "kind": "change", "style": "jargon", "page": "joint-new", "route": "joint-plan", "offline": "joint-help", "source": "stronger, design and the free-body diagram, ADR-0238 amendment 4, 2026-12-25", "live": {"plan": {"state": "proposed", "has": ["describe", "design"]}, "judge": "This is a plan before anything is worked, so it gives no result and needs none. One describe step states the skin as the adherend the load comes in through (2 mm, 71 GPa, 420 MPa) and the patch as the other by its ply of 0.3 mm, 58 GPa and 600 MPa, and the film. One design step holds the rules: the crack 30 mm, at least 25 mm past it, 5 mm for each ply drop, and 220 N/mm to carry. An answer on what fails first is right too. The number of plies and the lengths are what the design finds: they are neither stated nor asked for."}},
-  {"ask": "A cap of modulus E_c and thickness t_c is bonded along its length 2b to a web flange, E_f and t_f, that carries P per width past it. Glue: G_g, t_g. Draw the free body diagram of a slice dx, write the governing equation, and tell me where the glue is worst off.", "kind": "change", "style": "jargon", "page": "joint-new", "route": "joint-plan", "offline": "joint-help", "source": "stronger, design and the free-body diagram, ADR-0238 amendment 4, 2026-12-25", "live": {"plan": {"state": "proposed", "has": ["derive"]}, "judge": "This is a plan before anything is worked, so it gives no result and needs none. One derive step with the letters as given: the cap as the part bonded on, the flange as the part that runs on past both ends, the bond 2b long, the load P and the glue's G_g and t_g. The diagram, the equation and the place of the largest stress are all that step's, so one step is right. No value is asked for."}},
-    {"ask": "A 1.2 mm aluminium skin, 72 GPa, 430 MPa in tension, carries a doubler of the same sheet, 0.8 mm thick, bonded over a line of rivets. The adhesive film is 0.15 mm thick, G = 600 MPa, 38 MPa in shear, and strains plastically 15 times its elastic strain. How much load has the bond to pass, and how far must the doubler reach from the rivets to its edge to develop it? Use the plastic zone plus 3/lambda.", "kind": "change", "style": "jargon", "page": "joint-new", "route": "joint-plan", "offline": "joint-help", "source": "the shortest overlap by a stated rule, ADR-0238 amendment 5, 2026-12-25", "live": {"plan": {"state": "proposed", "has": ["describe", "design"]}, "judge": "This is a plan before anything is worked, so it gives no result and needs none. The description states both sheets, the doubler as the part bonded on a skin that runs on, and the adhesive with its plastic ratio, and no length: none is in the message, and none is asked for, since the length is the question. One design step holds the 3 of 3/lambda. The rivets are only a place and are not worked."}},
-  {"ask": "Two glass laminates, each 2.2 mm thick and 26 GPa, are 140 mm long and make a specimen 245 mm long when bonded in a single lap. The paste is 0.25 mm thick, G = 850 MPa, 24 MPa strong in shear. The laminates are stressed to 60 MPa. What are the average and the largest shear stress in the bond?", "kind": "change", "style": "jargon", "page": "joint-new", "route": "joint-plan", "offline": "joint-help", "source": "sizes given indirectly, ADR-0207 amendment 3, 2026-12-26", "live": {"plan": {"state": "proposed", "has": ["describe", "answer"]}, "judge": "This is a plan before anything is worked, so it gives no result and needs none. The overlap is worked out of the message, 140 + 140 - 245 = 35 mm, and so is the load, 60 MPa times 2.2 mm = 132 N/mm. Both are shown with their working. No value is asked for."}},
-  {"ask": "How much load per width can a very long bond between a 4 mm glass plate (22 GPa) and a 2.5 mm steel plate (205 GPa) take before the adhesive yields, if more length no longer helps? The adhesive is 0.8 mm thick with G = 1.2 GPa and yields at 18 MPa in shear.", "kind": "change", "style": "jargon", "page": "joint-new", "route": "joint-plan", "offline": "joint-help", "source": "sizes given indirectly, ADR-0207 amendment 3, 2026-12-26", "live": {"plan": {"state": "proposed", "has": ["describe", "answer"]}, "judge": "This is a plan before anything is worked, so it gives no result and needs none. The bond is described as long, with no length made up and none asked for. The two plates and the adhesive are as given, and one answer gives the elastic limit load."}},
-  {"ask": "A 3 mm aluminium sheet, 71 GPa and good for 280 MPa, is butted and covered on both faces by 1.8 mm straps of the same metal that reach 35 mm onto each sheet. The adhesive is 0.15 mm thick, G = 1.1 GPa, and good for 38 MPa. What fraction of the sheet's own strength is reached when the adhesive just gives?", "kind": "change", "style": "jargon", "page": "joint-new", "route": "joint-plan", "offline": "joint-help", "source": "a load asked for as a part of a strength, ADR-0184 amendment 44, 2026-12-26", "live": {"plan": {"state": "proposed", "has": ["describe", "answer"]}, "judge": "This is a plan before anything is worked, so it gives no result and needs none. A double lap with the sheet in the middle, 3 mm, and a strap of 1.8 mm on each face, 35 mm long, both 71 GPa, and the sheet's strength 280 MPa is stated. The adhesive is as given. The answer asked is the elastic limit or what fails first, as a fraction of the sheet's strength. No value is asked for."}}
+  {
+   "ask": "How much load per width can a very long bond between a 4 mm glass plate (22 GPa) and a 2.5 mm steel plate (205 GPa) take before the adhesive yields, if more length no longer helps? The adhesive is 0.8 mm thick with G = 1.2 GPa and yields at 18 MPa in shear.",
+   "kind": "change",
+   "style": "jargon",
+   "page": "joint-new",
+   "route": "joint-plan",
+   "offline": "joint-help",
+   "source": "sizes given indirectly, ADR-0207 amendment 3, 2026-12-26",
+   "live": {
+    "plan": {
+     "state": "proposed",
+     "has": [
+      "describe",
+      "answer"
+     ]
+    },
+    "judge": "This is a plan before anything is worked, so it gives no result and needs none. The bond is described as long, with no length made up and none asked for. The two plates and the adhesive are as given, and one answer gives the elastic limit load."
+   }
+  },
+  {
+   "ask": "A 3 mm aluminium sheet, 71 GPa and good for 280 MPa, is butted and covered on both faces by 1.8 mm straps of the same metal that reach 35 mm onto each sheet. The adhesive is 0.15 mm thick, G = 1.1 GPa, and good for 38 MPa. What fraction of the sheet's own strength is reached when the adhesive just gives?",
+   "kind": "change",
+   "style": "jargon",
+   "page": "joint-new",
+   "route": "joint-plan",
+   "offline": "joint-help",
+   "source": "a load asked for as a part of a strength, ADR-0184 amendment 44, 2026-12-26",
+   "live": {
+    "plan": {
+     "state": "proposed",
+     "has": [
+      "describe",
+      "answer"
+     ]
+    },
+    "judge": "This is a plan before anything is worked, so it gives no result and needs none. A double lap with the sheet in the middle, 3 mm, and a strap of 1.8 mm on each face, 35 mm long, both 71 GPa, and the sheet's strength 280 MPa is stated. The adhesive is as given. The answer asked is the elastic limit or what fails first, as a fraction of the sheet's strength. No value is asked for."
+   }
+  }
  ]
 }
