@@ -676,7 +676,7 @@ This replaces amendment 1's order, where what the answer leaves out came before 
 - Each adhesive's answer carries `bending`: under the load, each adherend's moment, its factor and the stress on its surface, the largest shear and peel; the load each surface reaches its strength at; the elastic limit and the failure load with the bending in them; the load the peel reaches its strength at; and the least, with what it is of. Every other number of the answer stays the one of the bond held flat.
 - An adhesive may state `peel_strength` and `tensile_modulus`. With no strength the peel is given and said not to be checked. With no modulus it is three times the shear modulus, the most an isotropic adhesive can have, and the answer says it was not stated.
 - `worked` is false, with `why`, for a push, a shear load, a temperature change, a double lap, a doubler, steps that differ, an adherend of plies, a lap shorter than twice its thicker adherend, and a solve that does not settle. Amendment 45's words stay true of those.
-- Sweeps over many joints (`joint_compare`, `joint_design`, the elastic twin of `joint_cases`) leave it out.
+- Sweeps over many joints (`joint_compare`, `joint_design`, the elastic twin of `joint_cases`) leave it out, and so does every design: a patch over a cut or a hole bends more at the cut than a lap does at its end, and the joint's table does not say which of the two it is.
 
 **Not done here.** The page's words: until they read `bending`, amendment 45's stay as they are, and still name it as not checked. Adherends of plies, a patch on one side over a cut (the solve has it, `strap`; the joint's table does not say it yet), adherends held near the lap.
 
