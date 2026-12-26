@@ -54,7 +54,7 @@ from anisotropy_engine.wing.wing_file import wing_from_dict, wing_report, wing_v
 from .abaqus_coupon import NotABuildScript, coupon_data
 from .access import CONNECTOR_PAIR, CONNECTOR_RUNS, CONNECTOR_UPLOADS, AccessMiddleware, is_batch_person
 from .access import verifier as access_verifier
-from .assistant import CHECKED_MODELS, PROPOSAL_SCHEMA, Assistant, LimitedAssistant, TemplateAssistant, assistant_for, model_view_of_facts
+from .assistant import CHECKED_MODELS, PROPOSAL_SCHEMA, Assistant, ClaudeAssistant, LimitedAssistant, TemplateAssistant, assistant_for, model_view_of_facts
 from .laminate_checks import laminate_checks, layup_checks, rule_situations
 from .laminate_problems import case_of, facts_of, sentences_of, unit_labels
 from .plate_proposals import PLATE_SYSTEM, KeptPlate, plate_guard, plate_schema, plate_size, plate_view
@@ -71,7 +71,7 @@ from .coupon_jobs import (CHECK_TIMEOUT_S, DESK_WORKERS, EVERY_TEST, FEA, FILE_A
                           SolverBusy, UnknownCoupon, PART_DAMAGE, PART_DESIGN, PART_EARLY_KEY, PART_REPAIR, PART_SOLVE, REPAIR_PLIES, WING, is_part_damage, is_part_design, is_part_job, is_part_repair, is_part_solve, is_repair_plies, is_wing, neutral_deck, part_design_command, part_damage_command, part_job_command, part_repair_command, joint_check_command, slice_scale_command, repair_bond_command, repair_model_command, repair_plies_command, repair_shape_command, runner_command, studio_command, wing_check_command,
                           wing_shape_command)
 from .records import (ACTORS, EVERYONE, STATUSES, ConversationMoved, ConversationTaken, SolveHeld, KindChanged, ProjectTaken, QARecordError, add_version, apply_setup, check_ready, list_versions, mark_version_run, claim_pairing_code, connect, count_uploads, delete_upload, fetch_pairing_code,
-                      batch_model_spent, checks_model_spent, fetch_qa_checks, model_calls_since, qa_counts, qa_rows, qa_verdict, PlanTaken, STALE_JOINT, STALE_PART, STALE_PLAN, STALE_REPAIR, add_plan, approve_bolted_plan, approve_joint_plan, approve_part_plan, approve_plan, approve_repair_plan, edit_plan, fetch_bolted_plan, fetch_joint_plan, fetch_part_plan, fetch_plan, fetch_repair_plan, fetch_version, owns_plan, plans_since, settle_plan_runs, update_plan, add_request, edit_request, fetch_any_plan, fetch_request, trace_calls, add_report, fetch_report, list_reports,
+                      batch_model_spent, checks_model_spent, kept_response, fetch_qa_checks, model_calls_since, qa_counts, qa_rows, qa_verdict, PlanTaken, STALE_JOINT, STALE_PART, STALE_PLAN, STALE_REPAIR, add_plan, approve_bolted_plan, approve_joint_plan, approve_part_plan, approve_plan, approve_repair_plan, edit_plan, fetch_bolted_plan, fetch_joint_plan, fetch_part_plan, fetch_plan, fetch_repair_plan, fetch_version, owns_plan, plans_since, settle_plan_runs, update_plan, add_request, edit_request, fetch_any_plan, fetch_request, trace_calls, add_report, fetch_report, list_reports,
                       fetch_project, fetch_run, fetch_upload, git_commit, insert_pairing_code, insert_upload, insert_upload_token, latest_done_job, list_projects, list_runs, list_upload_tokens, list_uploads,
                       live_upload_tokens, name_pairing_token, owns_project, project_jobs, record_model_calls, record_run, revoke_upload_token, stop_orphans, update_project, update_upload,
                       delete_conversation, fetch_conversation, list_conversations, owns_conversation, save_conversation, upsert_project, use_upload_token)
@@ -133,6 +133,10 @@ MODEL_COST_HEADER = "X-Anisotropy-Model-Cost"
 MODEL_CALLS_HEADER = "X-Anisotropy-Model-Calls"
 # What our own checks may still spend on the model this month, in dollars, on /v1/workspace/assistant to a request with no email
 MODEL_LEFT_HEADER = "X-Anisotropy-Model-Left"
+# Whose credential a request of our own testing asks the model with, on /v1/workspace/assistant to such a request (ADR-0138 amendment 8):
+# "testing", the testing key, with a limit of its own; "site", the one the customers' questions use
+MODEL_KEY_HEADER = "X-Anisotropy-Model-Key"
+TESTING_ACTOR = "test"  # who asks, on a page opened for an exam (`?testing=on`, lib/studio-api.ts) and in every request of the site check
 UNPRICED_CALL_USD = Decimal("0.04")  # a call with no price on record, counted on the high side (as scripts/site-check/budget.ts does)
 # "off" on the 503 of an API that keeps no records, so the page tells "this server keeps no projects" from an outage (ADR-0091 amendment 2)
 RECORDS_HEADER = "X-Anisotropy-Records"
@@ -322,6 +326,10 @@ async def lifespan(app: FastAPI):
     settle_runs(app)
     app.state.assistant = assistant_for(settings.assistant.provider, settings.assistant.model, settings.assistant.fast,
                                         settings.assistant.models)  # the template unless a provider is named (ADR-0052)
+    # our own testing asks with a key of its own, whose limit is its own (ADR-0138 amendment 8); none, and it asks with the site's
+    key = settings.assistant.testing_key
+    app.state.testing_assistant = None if key is None else assistant_for(settings.assistant.provider, settings.assistant.model,
+                                                                         settings.assistant.fast, settings.assistant.models, key=key)
     for asked in dict.fromkeys([settings.assistant.model, *settings.assistant.models.values()]):  # said, not refused (ADR-0121 amendment 8)
         if asked is None or asked in CHECKED_MODELS:
             continue
@@ -606,7 +614,10 @@ def _email(request: Request) -> str | None:
 def _checks_left(request: Request) -> Decimal | None:
     """What our own checks, the requests with no signed-in email, may still spend on the model this calendar month (UTC), in US dollars
     (ADR-0138 amendment 7); None when no limit is set or this server keeps no records. A sum that cannot be read leaves nothing: a check
-    can wait, and what it would spend could not be written down either."""
+    can wait, and what it would spend could not be written down either. Nothing is left either while the testing key is refused for its
+    own spending limit (amendment 8)."""
+    if getattr(getattr(request.app.state, "testing_assistant", None), "limit_reached", False):
+        return Decimal(0)
     limit = getattr(getattr(request.app.state, "settings", None), "checks_model_usd_per_month", None)
     engine = getattr(request.app.state, "records", None)
     if limit is None or engine is None:
@@ -619,14 +630,28 @@ def _checks_left(request: Request) -> Decimal | None:
         return Decimal(0)
 
 
+def _is_testing(request: Request, actor: str | None) -> bool:
+    """Whether a request is our own testing (ADR-0138 amendment 8): it says so by its actor, or it came through Access with no email, which
+    a service token of ours alone does. Any signed-in person may say so of their own requests; all it changes is whose limit they meet."""
+    return actor == TESTING_ACTOR or (getattr(request.app.state, "access_verifier", None) is not None and _email(request) is None)
+
+
+def _asks_with(request: Request, actor: str | None) -> Assistant:
+    """The assistant a request asks: our testing's own, where the site has a key for it, else the site's."""
+    if _is_testing(request, actor) and (testing := getattr(request.app.state, "testing_assistant", None)) is not None:
+        return testing
+    return getattr(request.app.state, "assistant", None) or TemplateAssistant()
+
+
 def _assistant(request: Request, actor: str) -> Assistant:
-    """Who writes or reads for this request (ADR-0052): the settings' model, or the template with none. A signed-in person whose
+    """Who writes or reads for this request (ADR-0052): the settings' model, or the template with none; for our own testing, the same
+    model asked with the testing key (`_asks_with`). A signed-in person whose
     requests have called the model the day's cap of times since midnight UTC (ADR-0139) gets the template with the reason the page reads,
     until midnight. Behind Access a request with no email is a service token of ours (the deploy check, the site check, ADR-0138): it is
     counted against the month's dollars of our own checks instead (`_checks_left`, ADR-0138 amendment 7) and no person's cap. With no
     cap set, no records or no model, nothing is counted. A request that asks for no model gets the template. A count that cannot be read
     leaves the model on for a person, whose run's own record then fails and withholds the answer (ADR-0026), and off for a check."""
-    assistant = getattr(request.app.state, "assistant", None) or TemplateAssistant()
+    assistant = _asks_with(request, actor)
     if isinstance(assistant, TemplateAssistant):
         return assistant
     if request.headers.get(MODEL_CALLS_HEADER, "").strip().lower() == "off":
@@ -664,7 +689,7 @@ def _batch_assistant(request: Request, actor: str) -> Assistant:
     testing = getattr(request.app.state, "testing_assistant", None)
     engine = getattr(request.app.state, "records", None)
     limit = getattr(getattr(request.app.state, "settings", None), "batch_model_usd_per_day", Decimal(0))
-    if testing is None or engine is None or limit <= 0:
+    if testing is None or getattr(testing, "limit_reached", False) or engine is None or limit <= 0:
         return TemplateAssistant()
     midnight = dt.datetime.now(dt.timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
     try:
@@ -4214,11 +4239,32 @@ def coupon_job_at(job_id: uuid.UUID, asked: PlaceRequest, request: Request) -> P
                          answers=[PlaceAnswer(**answer) for answer in found.get("answers") or []])
 
 
+def _kept_explanation(request: Request, assistant: Assistant, receipt: ExplainReceipt, seen: dict[str, Any], template: list[str]) -> ExplainResponse | None:
+    """The explanation the model wrote when this job's was asked before with the same words (ADR-0052 amendment 3), or None: none kept, one
+    the guards would refuse today, no records, or no model. The route names the job, which the requester was just found to own. A record
+    that cannot be read asks the model, as before."""
+    engine = getattr(request.app.state, "records", None)
+    if engine is None or not isinstance(assistant, ClaudeAssistant):
+        return None
+    try:
+        kept = kept_response(engine, endpoint=request.url.path, inputs=receipt.model_dump(mode="json", exclude_unset=True),
+                             llm_model_version=assistant.model_for(f"explain_{receipt.kind}"))
+        answer = None if kept is None else ExplainResponse(run_id=None, **{key: value for key, value in kept.items() if key != "run_id"})
+    except (SQLAlchemyError, ValidationError) as exc:
+        print(f"a kept explanation could not be read: {str(exc).splitlines()[0]}", flush=True)
+        return None
+    if answer is None or answer.writer == "template" or not assistant.still_stands(receipt.kind, seen, template, answer.prose):
+        return None
+    return answer
+
+
 @app.post(COUPON_JOBS + "/{job_id}/explain", response_model=ExplainResponse)
 def explain_coupon_job(job_id: uuid.UUID, problem: ExplainRequest, actor: Actor, request: Request, response: Response) -> ExplainResponse:
     """An explanation of a job's result or setup (ADR-0052): the template's sentences the fea package wrote, or, when a provider is
     named in the settings, the model's rephrasing of them from the same fact sheet, kept only when every number in it is a fact.
-    Recorded with its actor and, when a model wrote it, the model's name (ADR-0026)."""
+    Recorded with its actor and, when a model wrote it, the model's name (ADR-0026). A result opened again asks the same question, so it
+    is given the explanation the model wrote the first time, and the model is asked again only when anything it would be shown, or the
+    model itself, has changed (amendment 3)."""
     jobs = _coupon_jobs(request)
     job = _known_job(request, jobs, job_id)
     explanation = _job_json(jobs, job, "explanation", "no explanation")
@@ -4229,9 +4275,14 @@ def explain_coupon_job(job_id: uuid.UUID, problem: ExplainRequest, actor: Actor,
     receipt = ExplainReceipt(job_id=str(job_id), kind=problem.kind,
                              facts_sha256=hashlib.sha256(json.dumps(seen, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest())
     assistant = _assistant(request, actor)
+    if isinstance(assistant, ClaudeAssistant):
+        receipt = receipt.model_copy(update={"asked_sha256": assistant.asked_sha256(problem.kind, seen, template)})
     calls: list[ModelCall] = []
 
     def compute() -> ExplainResponse:
+        kept = _kept_explanation(request, assistant, receipt, seen, template)
+        if kept is not None:
+            return kept
         draft = _billed(calls, assistant.explain_setup(checklist, template) if problem.kind == "setup" else assistant.explain_result(facts, template))
         return ExplainResponse(run_id=None, job_id=str(job_id), kind=problem.kind, writer=draft.writer, model=draft.model, prose=list(draft.prose),
                                withheld=draft.withheld, reason=draft.reason, facts=facts if problem.kind == "result" else {"checklist": checklist})
@@ -7589,8 +7640,12 @@ def draw_a_part_stage(request_id: uuid.UUID, n: int, actor: Actor, request: Requ
 def workspace_assistant(request: Request, response: Response) -> AssistantInfo:
     """Whether a model reads the chat's messages here (ADR-0088); the page asks once. Not a run: nothing is computed or recorded. With a
     model, whether the Assistant check has been run with it (ADR-0121 amendment 8); the check after a deploy reads it. A check of ours,
-    which signs in with no email, is told in a header what it may still spend this month (ADR-0138 amendment 7)."""
-    assistant = getattr(request.app.state, "assistant", None) or TemplateAssistant()
+    which signs in with no email, is told in a header what it may still spend this month (ADR-0138 amendment 7), and our own testing,
+    by service token or by its actor, whose key it asks with (amendment 8)."""
+    actor = request.headers.get("X-Anisotropy-Actor")  # said by a test alone: the page asks this with no actor
+    assistant = _asks_with(request, actor)
+    if _is_testing(request, actor):
+        response.headers[MODEL_KEY_HEADER] = "testing" if getattr(request.app.state, "testing_assistant", None) is not None else "site"
     if _email(request) is None and (left := _checks_left(request)) is not None:
         response.headers[MODEL_LEFT_HEADER] = f"{left:.6f}"
     proposes = assistant.name != "template"

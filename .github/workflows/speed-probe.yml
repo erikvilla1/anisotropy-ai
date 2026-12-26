@@ -2,9 +2,10 @@ name: Speed probe
 
 # The agents' two slowest requests, the orchestrator's list of stages and the part planner's plan, sent as the API builds them at
 # standard speed and in fast mode, side by side (ADR-0225): each one's seconds, output tokens per second and cost, and how much faster
-# fast mode was. Nothing is kept, planned or solved. Started by hand from the Actions tab, before the founder decides whether the site
-# asks for fast mode. It needs the repository secret ANTHROPIC_API_KEY_QUESTION_CHECKER (or ANTHROPIC_API_KEY), which only the founder
-# sets. A run spends at most $1, within the founder's $2 a day for answer checks (2026-12-07); three runs of each cost about $0.30 to $0.60.
+# fast mode was. Nothing is kept, planned or solved. Started by hand from the Actions tab, on a branch that changes which model the site
+# asks or which calls ask for fast mode: on any other it stops before it asks anything (ADR-0225 amendment 4). It needs the repository
+# secret ANTHROPIC_API_KEY_QUESTION_CHECKER, the testing key, which only the founder sets. A run spends at most $1; three runs of each
+# cost about $0.30 to $0.60.
 on:
   workflow_dispatch:
     inputs:
@@ -33,11 +34,19 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Only for a change of the site's models (the founder, 2026-12-25)
+        run: |
+          git fetch --depth 1 origin main
+          models() { grep -E '^ *"ANISOTROPY_(SITE_MODEL|FEATURE_MODELS|FAST_FEATURES)"' | sed 's://.*$::'; }
+          if diff <(git show FETCH_HEAD:wrangler.jsonc | models) <(models < wrangler.jsonc); then
+            echo "::error::This branch asks the same models as main, so there is no speed to compare: the probe runs only when a model changes"
+            exit 2
+          fi
       - uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
       - run: uv sync --project api --locked
       - name: Time the requests at each speed
         env:
-          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY_QUESTION_CHECKER || secrets.ANTHROPIC_API_KEY }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY_QUESTION_CHECKER }}
           RUNS: ${{ inputs.runs }}
           BUDGET: ${{ inputs.budget }}
           SENTENCE: ${{ inputs.sentence }}

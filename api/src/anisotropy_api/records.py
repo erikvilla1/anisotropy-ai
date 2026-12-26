@@ -740,6 +740,16 @@ def record_run(engine: Engine, *, actor: str, endpoint: str, inputs: dict, engin
         return run.id
 
 
+def kept_response(engine: Engine, *, endpoint: str, inputs: dict, llm_model_version: str) -> dict | None:
+    """The newest answer a language model of that version wrote for the same request to the same route, or None: what an explanation
+    asked again is given back from (ADR-0052 amendment 3). The caller has checked that the requester may see what the route names."""
+    statement = (select(Run.response).where(Run.endpoint == endpoint, Run.status == "solved", Run.inputs_sha256 == inputs_digest(inputs),
+                                            Run.llm_model_version == llm_model_version)
+                 .order_by(Run.created_at.desc()).limit(1))
+    with Session(engine) as session:
+        return session.scalar(statement)
+
+
 def model_calls_since(engine: Engine, user_email: str, since: dt.datetime) -> int:
     """How many calls to the model the signed-in person's requests made at or after `since` (ADR-0120), whatever the client, for the
     day's cap (ADR-0139)."""

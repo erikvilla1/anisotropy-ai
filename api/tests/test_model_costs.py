@@ -164,6 +164,9 @@ def test_the_answer_checks_calls_are_priced_at_the_list_and_a_batch_at_half():
     assert sent[0].cost_usd == Decimal("6.000000")  # 1 M in at 4 and 0.1 M out at 20
     assert sent[1].cost_usd == Decimal("0.005000")  # 50 k in at 0.10 and 10 k out at 0.50 is 0.01 USD, half of it
     assert sent[2].cost_usd is None and sent[2].prices_as_of is None
+    # a benchmark run's call, priced by the API that made it (fast mode's price is not in its tokens), under its own feature
+    [made] = script.calls_of([{"feature": "plan_steps", "model": "claude-opus-5-5", "usage": usage, "cost_usd": 0.123456, "at": "2026-12-25T21:50:45.32+00:00"}])
+    assert made.cost_usd == Decimal("0.123456") and made.feature == "plan_steps" and made.prices_as_of is not None
 
 
 def test_without_its_address_the_script_keeps_nothing_and_does_not_fail(tmp_path, monkeypatch, capsys):

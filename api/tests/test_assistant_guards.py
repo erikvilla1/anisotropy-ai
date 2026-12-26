@@ -9,6 +9,8 @@ import json
 from decimal import Decimal
 from pathlib import Path
 
+import anthropic
+import httpx2
 import pytest
 from alembic import command
 from fastapi.testclient import TestClient
@@ -16,8 +18,8 @@ from sqlalchemy import inspect, text
 from sqlalchemy.exc import OperationalError
 
 from anisotropy_api import access, main
-from anisotropy_api.assistant import CHECKED_MODELS, DAILY_LIMIT_REASON, ClaudeAssistant, LimitedAssistant, TemplateAssistant
-from anisotropy_api.main import MODEL_CALLS_HEADER, MODEL_LEFT_HEADER, app
+from anisotropy_api.assistant import CHECKED_MODELS, DAILY_LIMIT_REASON, LIMIT_REFUSAL_S, ClaudeAssistant, LimitedAssistant, TemplateAssistant
+from anisotropy_api.main import MODEL_CALLS_HEADER, MODEL_KEY_HEADER, MODEL_LEFT_HEADER, app
 from anisotropy_api.planner import PLAN_LIMIT_REASON
 from anisotropy_api.records import model_calls_since, record_model_calls
 from anisotropy_api.settings import (ACCESS_AUDIENCE_VARIABLE, ACCESS_TEAM_DOMAIN_VARIABLE, DATABASE_VARIABLE, MODEL_CALLS_PER_DAY_VARIABLE,
@@ -25,6 +27,7 @@ from anisotropy_api.settings import (ACCESS_AUDIENCE_VARIABLE, ACCESS_TEAM_DOMAI
 
 from access_tokens import AUDIENCE, EMAIL, TEAM, key_for, service_token, token
 from conftest import TEST_URL, alembic_config, needs_test_database
+from test_assistant import StubClient
 from test_laminate_problems import homework
 from test_model_costs import Billing, _call, answer
 
@@ -181,20 +184,77 @@ def test_a_request_that_asks_for_no_model_gets_none_and_nothing_a_request_says_t
     assert _solved(capped, **{access.HEADER: service_token(), MODEL_CALLS_HEADER: "on"}) == "template"
 
 
+@needs_test_database
+def test_our_own_testing_asks_with_the_testing_key_and_a_customer_with_the_site_s(capped, monkeypatch):
+    """The site check's service token, and an exam of the product's AI on a person's sign-in, which says so by its actor (ADR-0138
+    amendment 8). Nobody else's request touches the testing key, and nothing of theirs is stopped by it."""
+    site, testing = Billing(answer(WORDS)), Billing(answer(WORDS), answer(WORDS))
+    monkeypatch.setattr(app.state, "assistant", ClaudeAssistant("claude-opus-5-5", client=site))
+    monkeypatch.setattr(app.state, "testing_assistant", ClaudeAssistant("claude-opus-5-5", client=testing))
+    check, person = {access.HEADER: service_token()}, {access.HEADER: token(email=EMAIL)}
+    exam = {**person, "X-Anisotropy-Actor": "test"}
+    assert _solved(capped, **check) == "anthropic" and (len(site.responses), len(testing.responses)) == (1, 1)
+    assert _solved(capped, **exam) == "anthropic" and (len(site.responses), len(testing.responses)) == (1, 0)
+    assert _solved(capped, **person) == "anthropic" and (len(site.responses), len(testing.responses)) == (0, 0)
+    key = lambda headers: capped.get("/v1/workspace/assistant", headers=headers).headers.get(MODEL_KEY_HEADER)
+    assert (key(check), key(exam), key(person)) == ("testing", "testing", None)
+    monkeypatch.setattr(app.state, "testing_assistant", None)  # a deployment with no testing key says so, and asks with its own
+    assert (key(check), key(exam), key(person)) == ("site", "site", None)
+
+
+@needs_test_database
+def test_once_the_testing_key_s_own_limit_is_reached_our_checks_ask_no_more_and_a_customer_is_answered(capped, monkeypatch):
+    refused = StubClient(error=_limit_refusal())
+    site = Billing(answer(WORDS))
+    testing = ClaudeAssistant("claude-opus-5-5", client=refused)
+    monkeypatch.setattr(app.state, "assistant", ClaudeAssistant("claude-opus-5-5", client=site))
+    monkeypatch.setattr(app.state, "testing_assistant", testing)
+    check, person = {access.HEADER: service_token()}, {access.HEADER: token(email=EMAIL)}
+    left = lambda: capped.get("/v1/workspace/assistant", headers=check).headers.get(MODEL_LEFT_HEADER)
+    assert left() is None  # no month's limit is set here, and the key has not been refused
+    assert [_solved(capped, **check) for _ in range(3)] == ["template"] * 3 and len(refused.calls) == 1  # refused once, not asked again
+    assert left() == "0.000000"
+    assert _solved(capped, **person) == "anthropic"
+    testing._limit_refused_at -= LIMIT_REFUSAL_S  # an hour on: asked again, so a limit the founder raised is found
+    assert left() is None and _solved(capped, **check) == "template" and len(refused.calls) == 2
+
+
+def _limit_refusal():
+    request = httpx2.Request("POST", "https://api.anthropic.com/v1/messages")
+    message = "You have reached your specified workspace API usage limits. You will regain access on 2027-01-01 at 00:00 UTC."
+    return anthropic.BadRequestError(message, response=httpx2.Response(400, request=request), body=None)
+
+
+def test_only_a_refusal_for_the_spending_limit_counts_as_one():
+    limit = ClaudeAssistant("m", client=StubClient(error=_limit_refusal()))
+    assert not limit.limit_reached
+    limit.read_question({"message": "?"}, {})
+    assert limit.limit_reached
+    request = httpx2.Request("POST", "https://api.anthropic.com/v1/messages")
+    other = ClaudeAssistant("m", client=StubClient(error=anthropic.BadRequestError("max_tokens: too large", response=httpx2.Response(400, request=request), body=None)))
+    other.read_question({"message": "?"}, {})
+    assert not other.limit_reached
+
+
 def test_every_call_to_the_model_a_request_makes_passes_the_one_place_that_limits_it():
     """A route that took the model from the application itself would pass by the caps and the "off" header, as the site check's first
-    budget was passed by (ADR-0138 amendment 7). Only the place that limits it, the start of the API and the page's question of whether a
-    model is there may name it."""
+    budget was passed by (ADR-0138 amendment 7), or ask with the customers' key for a test (amendment 8). Only the start of the API, the
+    place that picks whose key asks and what tells a check of it may name it, and only the place that limits it, and the page's question
+    of whether a model is there, may take what is picked."""
     source = (ROOT / "api" / "src" / "anisotropy_api" / "main.py").read_text(encoding="utf-8")
     tree = ast.parse(source)
-    names = set()
+    named: dict[str, set[str]] = {"assistant": set(), "testing_assistant": set(), "_asks_with": set()}
     for function in (node for node in ast.walk(tree) if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))):
         for node in ast.walk(function):
-            direct = isinstance(node, ast.Attribute) and node.attr == "assistant" and ast.unparse(node.value).endswith("app.state")
-            fetched = isinstance(node, ast.Call) and ast.unparse(node.func) == "getattr" and len(node.args) > 1 and ast.unparse(node.args[1]) == "'assistant'"
-            if direct or fetched:
-                names.add(function.name)
-    assert names == {"lifespan", "_assistant", "workspace_assistant"}
+            if isinstance(node, ast.Attribute) and node.attr in named and ast.unparse(node.value).endswith("app.state"):
+                named[node.attr].add(function.name)
+            elif isinstance(node, ast.Call) and ast.unparse(node.func) == "getattr" and len(node.args) > 1 and ast.unparse(node.args[1]).strip("'") in named:
+                named[ast.unparse(node.args[1]).strip("'")].add(function.name)
+            elif isinstance(node, ast.Call) and ast.unparse(node.func) == "_asks_with":
+                named["_asks_with"].add(function.name)
+    assert named == {"assistant": {"lifespan", "_asks_with"},
+                     "testing_assistant": {"_batch_assistant", "lifespan", "_asks_with", "_checks_left", "workspace_assistant"},
+                     "_asks_with": {"_assistant", "workspace_assistant"}}
 
 
 @needs_test_database
