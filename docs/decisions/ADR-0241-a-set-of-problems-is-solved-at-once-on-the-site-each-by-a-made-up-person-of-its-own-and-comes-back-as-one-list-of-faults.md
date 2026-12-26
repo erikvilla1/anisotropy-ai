@@ -5,6 +5,7 @@
 - Decided by: Erik Villa (the goal, the size, the limits: the brief of 2026-12-25) | Drafted by: Claude (AI-assisted)
 - Related: ADR-0056 amendments 20 and 21 (the setup checks and the pool), ADR-0141 amendment 9 (the repair solves), ADR-0138 amendments 7 and 8 (what our checks spend, the testing key), ADR-0179 (the benchmark run); `scripts/batch/`, `.github/workflows/batch.yml`, `api/src/anisotropy_api/access.py`, `tests/batch.test.ts`, `api/tests/test_batch_people.py`
 - Area: process, api, hosting
+- Index: A set of problems is solved at once on the site, each by a made-up person of its own that our service token names, and comes back as one list of faults with the misses asked again (proposed; the token on every request, the list in the log and a page told what answers it, amendment 1)
 
 ## Context
 
@@ -75,3 +76,36 @@ limit is met at about seven at once. Asked again alone, as a rerun of the misses
 
 A set slows the people on the site (a solver wait over a minute for a customer while a set runs), a fault on the list turns out to be the
 runner's own more than one time in ten, or a problem marked right is found wrong by hand.
+
+## Amendment 1, 2026-12-26 (what the first sets on the live site showed: the sign-in, the list in the log, and a page told what answers it)
+
+**Context.** The first set on anisotropy.dev (run 51908994034) ended in two seconds with all twenty problems stopped at "opening the
+page", and the workflow ended green. Three faults, none of which the private copy could show:
+
+1. The runner signed each session in by the cookie Access answers a service token with. On anisotropy.dev Access gives a token no cookie
+   (ADR-0114 amendment 6): the request is answered 200 and the session holds nothing (run 51910583809). The private copy signs in with
+   its own token and never took this path.
+2. The reason stood in the run's files alone. A development agent in a cloud session cannot open a run's files, and the green mark
+   said the set had been tried.
+3. With the sign-in mended (run 51910779215) all twenty finished, and four plain tension coupons were marked wrong: the page said "Your
+   message was not read". `GET /v1/workspace/assistant` told the page a model reads here, as it does for a customer, while the set's
+   requests asked for none, so the page sent the sentence to be read by a model that was not asked. The private copy has no model at
+   all, so its page was told the truth.
+
+**Options.** For the sign-in: (a) the token's two headers on every request to the site, as the site check sends them
+(`scripts/site-check/run.ts`), a job's file asked from the bucket without them; (b) ask Cloudflare for a cookie for the token: not ours
+to set from the repository, and the site check lives without it. For the page: (a) the page of a made-up person is told what answers
+that person; (b) the same for every request that asks for no model: it would change what the site check's pages do, which are checked
+as they stand; (c) leave it and write sets that avoid such sentences: the set would then not be the product as a site with no model
+runs it, which is what "the AI off" promises.
+
+**Decision.** (a) and (a). Every request of a session carries the token, and one request before the page opens says, by its status
+alone, when the token is not taken. The list of faults is printed in the log as well as written, and a set in which no problem got
+past opening the page ends red. For a made-up person of a set, and for nobody else, `GET /v1/workspace/assistant` answers with what
+`_assistant` gives that person: the template when the set's AI is off, when no dollars are set or the day's are spent, the model
+otherwise. A customer's page and our checks' pages are told what they were told before.
+
+**Evidence.** MEASURED on anisotropy.dev, 2026-12-26, commit 1f1d35a6, the AI off, twenty at once, thirty solvers: run 51910779215, all
+20 finished in 4.3 minutes, the slowest 4.2 minutes, 15 right, 4 wrong by fault 3, 1 answered with nothing to check; five solves, the
+longest wait for a solver 32 s. `api/tests/test_batch_people.py::test_the_page_of_a_set_is_told_what_answers_it_and_a_customer_s_page_as_before`
+holds fault 3. The same set on the private copy at this commit: the tension coupons right.
