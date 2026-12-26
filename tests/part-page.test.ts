@@ -1042,7 +1042,7 @@ test("a part that buckles before its plies fail is answered with that load first
   assert.equal(say("Does it hold with a factor of safety of 2.05?", close).heading, "Not known yet: it buckles at about 2.1 × the loads stated, and a finer mesh can bring that lower");
   // none found on a mesh too coarse for the waves it could buckle in
   const coarse = beside(null, { settled: false, searched_to: 0.4, walls: [] });
-  assert.equal(say("Will it buckle?", coarse).heading, "Not known from this mesh: it is too coarse to show whether the part buckles");
+  assert.equal(say("Will it buckle?", coarse).heading, "Not known: this check could not show whether the part buckles");
   assert.equal(say("Does it hold?", coarse).heading, "Not known yet: no ply fails, but whether it buckles first is not known");
   // one load case fails the plies far sooner than another buckles the part: the plies lead, and the buckling is said beside them
   const other = { ...beside(1.75, { passed: true, settled: true, case: "LC2", strength: 0.373, strength_case: "LC1", case_first: true }), walls: walls.map((w) => ({ ...w, lowest_strength_ratio: 0.373 })) };
