@@ -47,7 +47,9 @@ whole part releases is the work the forces on the part do in the turn's second-o
 sum f . (1/2) w x (w x r) over the supports' forces f at r: no stiffness is guessed. A solve on our shell holds such a part, solves
 it, and reads that work from its reactions (`turned_by_forces`): where a free turn releases energy the part is refused as swinging
 away, and where none does its answer stands; a pull followed to failure is read again at every step up to its largest force. A solve
-that does not read its reactions so refuses the part as before."""
+that does not read its reactions so refuses the part as before. With a load on the part beside the move, the load's forces are
+counted with the supports', each kept in its direction as the part turns; a pressure, which follows the wall, and an edge moment
+are not, and such a part is refused."""
 
 from __future__ import annotations
 
@@ -225,23 +227,24 @@ def turned_by_forces(arms: np.ndarray, forces: np.ndarray, free: np.ndarray) -> 
 
 
 def turns_key(setup) -> str:
-    """What a part's free turns and their energy hang on in a setup: its plies, its supports and their moves."""
-    return repr((setup.regions, setup.supports))
+    """What a part's free turns and their energy hang on in a setup: its plies, its supports and their moves, and its loads."""
+    return repr((setup.regions, setup.supports, setup.loads))
 
 
 def turns_to_check(model, setup) -> tuple[np.ndarray, np.ndarray] | None:
     """The free motions of a part whose supports' moves act on a free turn in a way the held freedoms cannot tell (`UNSURE_SAYS`),
-    with the part's centre, for a solve that reads its supports' forces to decide (`turned_by_forces`); None for any other part."""
+    with the part's centre, for a solve that reads the forces on the part to decide (`turned_by_forces`); None for any other part.
+    With a load on the part too, its forces are counted with the supports' as they stand (the solve's to pass)."""
     from .part_solve import held_nodes
 
-    if setup.loads or setup.analysis not in ("static", "progressive") or not any(s.moves_m is not None for s in setup.supports):
+    if setup.analysis not in ("static", "progressive") or not any(s.moves_m is not None for s in setup.supports):
         return None
     owned, holds = held_nodes(model, setup, whole=False)
     moves = set_moves(setup, owned)
     nodes = model.mesh.nodes
     centre, size = scale(nodes[np.unique(model.mesh.elements[:, :4])])
     flat = flat_normals(model, [n for n, h in holds.items() if max(h.freedoms) > 3])
-    if carried_whole(nodes, holds, moves, centre, size, flat):
+    if not setup.loads and carried_whole(nodes, holds, moves, centre, size, flat):
         return None
     free = free_motions(held_rows(nodes, holds, centre, size, flat))
     if free.shape[1] == 0 or turned_by_moves(nodes, holds, moves, free, centre, size, flat) != UNSURE_SAYS:
@@ -343,7 +346,7 @@ def rigid_holds(model, setup, holds: dict, moves: dict[int, np.ndarray] | None =
         return []
     if moved:  # with a load on the part too: a move that pushes it into a free turn does so beside any load
         why = turned_by_moves(nodes, holds, moves or {}, free, centre, size, flat, setup.analysis == "buckling")
-        if why == UNSURE_SAYS and not setup.loads and (getattr(model, "turns_stay", None) or (None,))[0] == turns_key(setup):
+        if why == UNSURE_SAYS and (getattr(model, "turns_stay", None) or (None,))[0] == turns_key(setup):
             why = None  # the solve of this very setup reads its supports' forces to decide (`turned_by_forces`)
         if why is not None:
             raise TurnedByMoves(why)

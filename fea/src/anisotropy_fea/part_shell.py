@@ -705,6 +705,8 @@ def solve_model_kept(model: PartModel, stated: Setup, part_map: dict, stage: Cal
     # a part whose supports' moves act on a free turn in a way only its solved forces can tell is held for this solve, and its
     # answer stands only if those forces bear it out (ADR-0169 amendment 22)
     to_check = turns_to_check(model, stated)
+    if to_check is not None and (np.any(loads.pressure) or loads.moments):
+        to_check = None  # a pressure follows the wall as it turns and a moment's work in a turn is not a force's: not judged, refused
     model.turns_stay = None if to_check is None else (turns_key(stated), *to_check)
     try:
         owned, held, axes = our_holds(model, stated, ours)
@@ -716,7 +718,7 @@ def solve_model_kept(model: PartModel, stated: Setup, part_map: dict, stage: Cal
             solution = solve_facet(ours.shell, held, loads.forces, pressure=loads.pressure, ties=model.ties, glued=model.glued, axes=axes)
         except KernelError as exc:
             raise solve_refusal(exc) from exc
-        if to_check is not None and turned_by_forces(ours.shell.nodes - to_check[1], solution.reaction[:, :3], to_check[0]):
+        if to_check is not None and turned_by_forces(ours.shell.nodes - to_check[1], solution.reaction[:, :3] + loads.nodal, to_check[0]):
             raise PartSolveRefused(SWINGS_SAYS)
     except Exception:
         model.turns_stay = None

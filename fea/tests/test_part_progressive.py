@@ -375,6 +375,12 @@ def test_a_free_turn_the_held_freedoms_cannot_judge_is_judged_by_the_solved_supp
     with pytest.raises(part_solve.PartSolveRefused, match="cannot be told before it is solved"):
         part_solve.solve(path, mapped, static, element_size_mm=5.0, shell="calculix")
     long_edge = next(e for e in mapped["walls"][0]["edges"] if abs(e["centre_mm"][1]) < 1e-6)
+    tiny = [{"id": "L1", "is": "edge force", "on": [{"wall": "W1", "edge": long_edge["id"]}], "force_N": [0.001, 0.0, 0.0]}]
+    loaded = part_solve.solve(path, mapped, static | {"loads": tiny}, element_size_mm=5.0).answer  # a load beside the move: the same
+    assert loaded["walls"][0]["lowest_strength_ratio"] == pytest.approx(answer["walls"][0]["lowest_strength_ratio"], rel=1e-4)
+    for supports in (inward, [support | ({"freedoms": ["x"]}) for support in inward]):
+        with pytest.raises(part_solve.PartSolveRefused, match="it swings away from the push and carries no load"):
+            part_solve.solve(path, mapped, static | {"supports": supports, "loads": tiny}, element_size_mm=5.0)
     edge_held = free | {"supports": free["supports"] + [{"id": "S9", "on": [{"wall": "W1", "edge": long_edge["id"]}], "holds": "held", "freedoms": ["y"]}]}
     stays = part_solve.solve(path, mapped, edge_held, element_size_mm=5.0).answer["progressive"]["moved"][0]
     assert stays["largest_force_n"] == pytest.approx(narrow["largest_force_n"], rel=1e-6)
