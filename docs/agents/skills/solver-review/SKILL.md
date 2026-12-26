@@ -56,7 +56,7 @@ Each line is a way a solver of ours, or of anyone, has given a wrong number whil
 
 **Is what is said true?**
 
-16. The words beside the number: "settled", "agrees", "checked", "not known". Find the input for which that word is printed and is false. "None found" is a result of the mesh and of the search too: is it checked as a number is?
+16. The words beside the number: "settled", "agrees", "checked", "not known". Find the input for which that word is printed and is false. "None found" is a result of the mesh and of the search too: is it checked as a number is? And where the words allow the number to move with the mesh by so much, does the product's own example stay inside that on a finer mesh?
 17. The error a customer cannot see: what does the answer leave out, or not check, and is that said beside the number, where it is read, and not folded away?
 18. Jobs already kept: does the change need a file in `library/solver-faults/`, and does the file touch every job it should?
 19. A change to what a message is read into: does a value written in the new form still pass every check that the plain form passes (its sign, its unit, that the message states it)? And when a second message changes one thing, does what was stated for the old thing still hold?
