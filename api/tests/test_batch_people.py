@@ -82,8 +82,10 @@ def test_a_set_with_no_dollars_set_asks_no_model(capped, empty_runs, monkeypatch
 
 @needs_test_database
 def test_a_set_asks_no_model_once_the_testing_key_s_own_limit_is_reached(capped, empty_runs, monkeypatch):  # noqa: F811
-    testing = ClaudeAssistant("claude-opus-5-5", client=Billing())
-    monkeypatch.setattr(testing, "limit_reached", True, raising=False)
+    class Refused(ClaudeAssistant):
+        limit_reached = True
+
+    testing = Refused("claude-opus-5-5", client=Billing(answer(WORDS)))  # an answer it would give, were it asked
     monkeypatch.setattr(app.state, "settings", dataclasses.replace(app.state.settings, batch_model_usd_per_day=Decimal("1")))
     monkeypatch.setattr(app.state, "testing_assistant", testing, raising=False)
     assert _solved(capped, **named("run7-01")) == "template"
