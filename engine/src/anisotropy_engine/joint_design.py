@@ -243,7 +243,7 @@ def design_joint(data: dict | None, stated: list[dict], options: list[dict] | No
 
     def answered(option: dict, plies: int | None, lengths: list[float]) -> dict:
         made = laid(option, plies, lengths)
-        report = joint_report(joint_from_dict(made["table"]))
+        report = joint_report(joint_from_dict(made["table"]), bending=False)  # a patch over a cut bends otherwise than a lap does
         answer = report["adhesives"][0]
         breaks = answer.get("breaks") or {}
         pushed = ((made["table"].get("applied") or {}).get("load") or 0) < 0

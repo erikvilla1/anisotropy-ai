@@ -1336,6 +1336,64 @@
         300.0
        ]
       },
+      "bending": {
+       "worked": true,
+       "offset": 3.2,
+       "tensile_modulus": {
+        "value": 2400.0,
+        "stated": false
+       },
+       "elastic_limit": {
+        "load": 248.37108419820146,
+        "total": null,
+        "reserve": {
+         "factor": 0.8279036139940048,
+         "margin": -0.1720963860059952,
+         "percent": -17.20963860059952,
+         "above": -51.62891580179855
+        }
+       },
+       "peel": {
+        "checked": false
+       },
+       "adherends": {
+        "load_in": {
+         "checked": false
+        },
+        "load_out": {
+         "checked": false
+        }
+       },
+       "at_load": {
+        "load": 300.0,
+        "peak_shear": 41.240221730134536,
+        "peak_strain": 0.051550277162668176,
+        "peel": 52.0130056495091,
+        "load_in": {
+         "factor": 0.5160931669287147,
+         "moment": 247.72472012578302,
+         "surface": 265.1498134171886
+        },
+        "load_out": {
+         "factor": 0.5160931636579881,
+         "moment": 247.72471855583427,
+         "surface": 265.14981237055616
+        }
+       },
+       "first": null,
+       "load": null
+      },
+      "bent": {
+       "elastic_limit_load": 248.37108419820146,
+       "elastic_limit_total": null,
+       "reserve": {
+        "factor": 0.8279036139940048,
+        "margin": -0.1720963860059952,
+        "percent": -17.20963860059952,
+        "above": -51.62891580179855
+       },
+       "above_lowest": null
+      },
       "above_lowest": null
      }
     ]
@@ -2504,6 +2562,64 @@
         300.0
        ]
       },
+      "bending": {
+       "worked": true,
+       "offset": 3.2,
+       "tensile_modulus": {
+        "value": 2400.0,
+        "stated": false
+       },
+       "elastic_limit": {
+        "load": 268.975968185663,
+        "total": null,
+        "reserve": {
+         "factor": 0.8965865606188769,
+         "margin": -0.10341343938112313,
+         "percent": -10.341343938112313,
+         "above": -31.02403181433695
+        }
+       },
+       "peel": {
+        "checked": false
+       },
+       "adherends": {
+        "load_in": {
+         "checked": false
+        },
+        "load_out": {
+         "checked": false
+        }
+       },
+       "at_load": {
+        "load": 300.0,
+        "peak_shear": 38.4385595823836,
+        "peak_strain": 0.048048199477979496,
+        "peel": 46.76245542259632,
+        "load_in": {
+         "factor": 0.46319653108743897,
+         "moment": 222.3343349219707,
+         "surface": 248.22288994798046
+        },
+        "load_out": {
+         "factor": 0.46319652746074663,
+         "moment": 222.33433318115837,
+         "surface": 248.2228887874389
+        }
+       },
+       "first": null,
+       "load": null
+      },
+      "bent": {
+       "elastic_limit_load": 268.975968185663,
+       "elastic_limit_total": null,
+       "reserve": {
+        "factor": 0.8965865606188769,
+        "margin": -0.10341343938112313,
+        "percent": -10.341343938112313,
+        "above": -31.02403181433695
+       },
+       "above_lowest": null
+      },
       "above_lowest": null
      }
     ]
@@ -3653,6 +3769,64 @@
         0.0,
         300.0
        ]
+      },
+      "bending": {
+       "worked": true,
+       "offset": 3.2,
+       "tensile_modulus": {
+        "value": 2400.0,
+        "stated": false
+       },
+       "elastic_limit": {
+        "load": 268.975968185663,
+        "total": null,
+        "reserve": {
+         "factor": 0.8965865606188769,
+         "margin": -0.10341343938112313,
+         "percent": -10.341343938112313,
+         "above": -31.02403181433695
+        }
+       },
+       "peel": {
+        "checked": false
+       },
+       "adherends": {
+        "load_in": {
+         "checked": false
+        },
+        "load_out": {
+         "checked": false
+        }
+       },
+       "at_load": {
+        "load": 300.0,
+        "peak_shear": 38.4385595823836,
+        "peak_strain": 0.048048199477979496,
+        "peel": 46.76245542259632,
+        "load_in": {
+         "factor": 0.46319653108743897,
+         "moment": 222.3343349219707,
+         "surface": 248.22288994798046
+        },
+        "load_out": {
+         "factor": 0.46319652746074663,
+         "moment": 222.33433318115837,
+         "surface": 248.2228887874389
+        }
+       },
+       "first": null,
+       "load": null
+      },
+      "bent": {
+       "elastic_limit_load": 268.975968185663,
+       "elastic_limit_total": null,
+       "reserve": {
+        "factor": 0.8965865606188769,
+        "margin": -0.10341343938112313,
+        "percent": -10.341343938112313,
+        "above": -31.02403181433695
+       },
+       "above_lowest": null
       },
       "above_lowest": null
      }
@@ -4835,6 +5009,64 @@
         0.0,
         300.0
        ]
+      },
+      "bending": {
+       "worked": true,
+       "offset": 3.2,
+       "tensile_modulus": {
+        "value": 2400.0,
+        "stated": false
+       },
+       "elastic_limit": {
+        "load": 268.975968185663,
+        "total": null,
+        "reserve": {
+         "factor": 0.8965865606188769,
+         "margin": -0.10341343938112313,
+         "percent": -10.341343938112313,
+         "above": -31.02403181433695
+        }
+       },
+       "peel": {
+        "checked": false
+       },
+       "adherends": {
+        "load_in": {
+         "checked": false
+        },
+        "load_out": {
+         "checked": false
+        }
+       },
+       "at_load": {
+        "load": 300.0,
+        "peak_shear": 38.4385595823836,
+        "peak_strain": 0.048048199477979496,
+        "peel": 46.76245542259632,
+        "load_in": {
+         "factor": 0.46319653108743897,
+         "moment": 222.3343349219707,
+         "surface": 248.22288994798046
+        },
+        "load_out": {
+         "factor": 0.46319652746074663,
+         "moment": 222.33433318115837,
+         "surface": 248.2228887874389
+        }
+       },
+       "first": null,
+       "load": null
+      },
+      "bent": {
+       "elastic_limit_load": 268.975968185663,
+       "elastic_limit_total": null,
+       "reserve": {
+        "factor": 0.8965865606188769,
+        "margin": -0.10341343938112313,
+        "percent": -10.341343938112313,
+        "above": -31.02403181433695
+       },
+       "above_lowest": null
       },
       "above_lowest": null
      }

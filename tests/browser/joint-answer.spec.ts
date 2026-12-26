@@ -7,7 +7,7 @@ import { pageErrors } from "./page-errors";
 /** A bonded joint answered in its conversation (ADR-0184 amendment 31). The planner's and the solver's answers are the API's own
  * (tests/fixtures/planner/joint-talk.json, written by api/tests/test_joint_planner.py): a joint stated with a value left out, the value
  * given, a change, and a why. */
-type Report = { adhesives: { elastic_limit_load: number; at_load: { peak_shear: { value: number } } }[] };
+type Report = { adhesives: { elastic_limit_load: number; bent: { elastic_limit_load: number }; at_load: { peak_shear: { value: number } } }[] };
 type Compared = { joint: unknown; comparison: { rows: { value: number; current: boolean; adhesives: { peak_shear: number; least_shear: number; elastic_limit_load: number }[] }[] } };
 type Turn = { plan: { id: string; ask: string; question: string | null }; approved: { joint: Record<string, unknown>; report: Report; plan: unknown } };
 const TALK = JSON.parse(readFileSync("tests/fixtures/planner/joint-talk.json", "utf-8")) as Record<"question" | "stated" | "changed" | "why" | "compared", Turn> & Record<"about" | "compared", { comparison: Compared }>;
@@ -95,7 +95,7 @@ test("a joint stated in the conversation: a value left out is asked for, then th
   expect(sent.asked[1].ask).toMatch(/0\.2 mm$/);
   await expect(chat.getByTestId("plan-approve")).toHaveCount(0);
   expect(space(await card.getByTestId("joint-card-lead").innerText())).toBe(`The largest shear stress is ${peakOf(TALK.stated)}, at both ends of the overlap`);
-  await expect(card).toContainText(`its elastic limit is ${shown(TALK.stated.approved.report.adhesives[0].elastic_limit_load)}`);
+  await expect(card).toContainText(`past its elastic limit at 300 N/mm: the limit is ${shown(TALK.stated.approved.report.adhesives[0].bent.elastic_limit_load)}`);
   await expect(card.getByTestId("joint-sketch")).toContainText("overlap 40 mm");
   await expect(card.getByTestId("joint-card-shear").locator("polyline")).toHaveCount(1);
   await expect(card.getByTestId("joint-card-shear-limit")).toContainText("adhesive yields, 35 MPa");
