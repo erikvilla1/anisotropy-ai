@@ -83,6 +83,8 @@ export const FIRST = "What gives out first is not proven either: in both tests i
 export const HOT_WET = "An adhesive's values from dry tests at room temperature read too high for hot, wet service.";
 /** Beside every answer and comparison, whatever the message says: the reading can miss a wording, so this limit is stated and not silent. */
 export const STANDING = "A strength your message lowers, or a factor of safety in it, counts only where this answer names it, so check the values it used.";
+/** The same of a value read for the wrong part or direction, which nothing here checks: where to look, and what it does to the number. */
+export const SIDES = "Check each value under Values: one read for the wrong part, such as the patch's strength for the skin's, or for the wrong direction, such as a compression strength for a tension one, can make the load read too high, or the length too short.";
 const LEFT_WORDS: [RegExp, string][] = [[/^plies that part from each other$/, "plies coming apart"], [/^the plies' shear through their own thickness/, "the plies' shear through their own thickness, which can lower the load the bond fails at by several percent"], [/^moisture and heat in service/, "moisture and heat, beyond the values you state"], [/^cover plies$/, "cover plies"]];
 /** What was not checked, of the engine's list: what this scarf's own values leave out, then what the method always does. */
 function leftOut(left: string[], table: ScarfTable): string[] {
@@ -185,7 +187,7 @@ function pliesSaid(report: ScarfReport, table: ScarfTable): ScarfSaid {
  * compared with tests, as a length where a length is what leads. */
 function trust(report: ScarfReport, asks: ScarfAsks = "outside"): string[] {
   const { lengths: { whole }, load, shape } = report, length = load !== null && !!whole && !whole.any && (asks === "length" || shape.found && (asks === "strength" || asks === "whole"));
-  return [FACTOR, ...(report.strength ? [length ? LEAST : UPPER, FIRST, HOT_WET] : []), STANDING];
+  return [FACTOR, ...(report.strength ? [length ? LEAST : UPPER, FIRST, HOT_WET] : []), STANDING, SIDES];
 }
 /** The words of an answer: what was asked, first and large. */
 export function scarfSaid(asks: ScarfAsks, report: ScarfReport, table: ScarfTable): ScarfSaid {
@@ -282,7 +284,7 @@ export function scarfCompareView(compared: ScarfCompared, table: ScarfTable, rep
   const table_ = (own: ScarfComparedRow | null): CompareView["table"] => ({ caption: `The scarf at each ${name}`, head: [cap(name), `Length (${unit.length})`, ...(compared.path === "scarf.slope" ? [] : ["Slope"]), `Carries up to (${unit.load})`, "First to give out"],
     rows: (compared.rows ?? []).map((r) => ({ own: r === own, cells: r.refused ? [String(r.value), r.refused, ...(compared.path === "scarf.slope" ? [] : [""]), "", ""]
       : [compared.path === "scarf.slope" ? at(r).replace(/ /g, "\u00a0") : at(r), r.length ? shown(r.length) : "–", ...(compared.path === "scarf.slope" ? [] : [r.slope ? slopeWords(r.slope) : "–"]), r.strength ? shown(r.strength.load) : "–", r.strength ? cap(reachWords(table, r.strength.first, r.strength, r.strength.also)) : "–"] })) });
-  const rest = [FACTOR, ...(loads || lengths ? [lengths ? LEAST : UPPER, FIRST, HOT_WET] : []), STANDING, ...(!report && (loads || lengths) ? ["Checked: the bond in shear, and every strength stated."] : []), ...comparedCautions(rows, at, report, table)];
+  const rest = [FACTOR, ...(loads || lengths ? [lengths ? LEAST : UPPER, FIRST, HOT_WET] : []), STANDING, SIDES, ...(!report && (loads || lengths) ? ["Checked: the bond in shear, and every strength stated."] : []), ...comparedCautions(rows, at, report, table)];
   if (!lengths && !loads) return { lead: `The scarf at ${listed(rows.map(at))}`, second: "No load it carries can be worked without the adhesive's shear strength.", rest, method: scarfMethod(report, way), graph: null, table: table_(null) };
   const is = (r: ScarfComparedRow) => (lengths ? r.needed!.length : r.strength!.load), isUnit = lengths ? unit.length : unit.load;
   const best = rows.reduce((b, r) => ((lengths ? is(r) < is(b) : is(r) > is(b)) ? r : b)), least = rows.reduce((b, r) => ((lengths ? is(r) > is(b) : is(r) < is(b)) ? r : b));
