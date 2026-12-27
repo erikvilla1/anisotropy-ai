@@ -4,7 +4,7 @@ import { carriedData, elasticLimit, loadWarned, lowerMesh, shown, unitText } fro
 import type { KeptEntry } from "./conversation";
 import { answersGiven, type KindFlow } from "./plan-kinds";
 import type { RepairAsk, RepairHeld, RepairSaid } from "./repair-chat";
-import { readable, runsOf, spaced } from "./factor-words";
+import { LOAD_CHANGED, readable, runsOf, spaced } from "./factor-words";
 import { markTaken, numbersLeft } from "./numbers-left";
 import { countedLine, factorLine, factorReply, recordOf, saysNotFactor, WHICH_FACTOR, type FactorSaid } from "./repair-safety";
 
@@ -45,11 +45,12 @@ export function planAsksFactor(entry: TalkEntry | undefined): boolean {
 export const repliedTo = <E extends TalkEntry>(entries: readonly E[]): E | undefined => entries.findLast((e) => !(e.role === "assistant" && (e.said as RepairSaid).kind === "checks"));
 /** The numbers a change or a plan that was carried out took, as the page holds what it did and never from a step's quote: the values, and the
  * counts of steps or plies, which are looked for only beside a word of one. A preview not applied, or undone on its card, took none. */
-type Took = { values: number[]; counts: number[]; /** the sentence worked, where it joins more than one message */ of?: string };
+type Took = { values: number[]; counts: number[]; /** whether the load of the repair is one of them */ load?: boolean; /** the sentence worked, where it joins more than one message */ of?: string };
 function tookOf(entry: TalkEntry): Took {
   const took: Took = { values: [], counts: [] }, number = (n: unknown): n is number => typeof n === "number" && Number.isFinite(n);
   const add = (change: unknown) => { // a push is held below zero, and its number is written without the sign
-    const { value, count, stated } = (change ?? {}) as { value?: unknown; count?: unknown; stated?: { path?: string; value?: unknown }[] };
+    const { value, count, stated, quantity } = (change ?? {}) as { value?: unknown; count?: unknown; quantity?: unknown; stated?: { path?: string; value?: unknown }[] };
+    if (quantity === "load" || stated?.some((s) => s.path === "applied.load")) took.load = true;
     if (number(value)) took.values.push(Math.abs(value));
     if (number(count)) took.counts.push(count);
     for (const s of stated ?? []) if (number(s.value) && !s.path?.endsWith(".layup")) (/^steps\.(?:count|plies)$/.test(s.path ?? "") ? took.counts : took.values).push(Math.abs(s.value));
@@ -79,14 +80,17 @@ function markTook(messages: string[], at: readonly number[], { values, counts }:
 /** The messages the person sent in a repair's talk, oldest first: all of them, or those before the entry `id`, which an answer there goes by.
  * A reply to the page's question of the factor is said in full, so that "2" to "Which factor of safety?" states one. A message that got no
  * answer counts too, and so does one kept only in its words. "No" to "Is 3 the factor of safety?" settles that 3, and a change or a plan
- * carried out has read the numbers it took: each is marked as taken, so that no later question asks about it again. */
+ * carried out has read the numbers it took: each is marked as taken, so that no later question asks about it again. The message behind which
+ * the load itself was last changed so is marked too (`LOAD_CHANGED`): the load of the repair holds what was said of it up to there. */
 export function messagesOf(entries: readonly TalkEntry[], id?: number): string[] {
   const at = id === undefined ? -1 : entries.findIndex((e) => e.id === id), upTo = at < 0 ? entries : entries.slice(0, at);
-  const messages: string[] = [], own: boolean[] = []; // whether each is in the person's words, and no reply said in full
+  const messages: string[] = [], own: boolean[] = []; let changed = -1; // whether each is in the person's words, and no reply said in full
   upTo.forEach((e, i) => {
     const kept = keptWords(e), text = kept ? (kept.role === "user" ? kept.text : "") : e.role === "user" ? e.text : "";
     if (!text) {
-      const took = tookOf(e), last = messages.length - 1, of = took.of === undefined ? "" : spaced(took.of);
+      const took = tookOf(e), last = messages.length - 1;
+      if (took.load) changed = last;
+      const of = took.of === undefined ? "" : spaced(took.of);
       markTook(messages, messages.flatMap((m, n) => (own[n] && (n === last || (of && of.includes(readable(m).trim()))) ? [n] : [])), took);
       return;
     }
@@ -95,7 +99,7 @@ export function messagesOf(entries: readonly TalkEntry[], id?: number): string[]
     if (typeof asked === "number" && said === null && before >= 0 && saysNotFactor(text)) messages[before] = markTaken(messages[before], (run) => run.value === asked);
     messages.push(said ?? text); own.push(said === null);
   });
-  return messages;
+  return messages.map((message, n) => (n === changed ? `${message}\n${LOAD_CHANGED}` : message));
 }
 
 /** Every load the page holds that the repair reaches, by name, in the unit of its report. Of a repair with a low and a high stated, the low; of
