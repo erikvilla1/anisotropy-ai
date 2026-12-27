@@ -486,12 +486,12 @@ _HELD_WORDS = (_KNOWN - _list("point concentrated peak maximum max minimum min r
     "move moves moved moving movement displace displaces displaced displacing displacement displacements shift shifts shifted slide slides sliding slid translate translates translated translation travel travels rotate rotates rotated rotating rotations turn turns turned turning twist twists twisted tilt tilts tilted "
     "bc bcs condition conditions constraint constraints constrain constrained constrains directional dof dofs freedom u v w ux uy uz rx ry rz ur ur1 ur2 ur3 u1 u2 u3 r1 r2 r3 "
     "pressure pressures pressurise pressurised pressurize pressurized suction vacuum surface transverse normally others cannot can't can may does do last case new current under over upper lower loose lay lays laid sees rest rests whose where there sinusoidal sinusoidally sine half-sine double wind water air snow against flat homework access frames frame round short underside "
-    "keep keeps keeping itself themselves knife weighs weigh slip slips slipping sit sits run runs running unload solve submit cload own "
+    "clockwise anticlockwise counterclockwise counter-clockwise anti-clockwise keep keeps keeping itself themselves knife weighs weigh slip slips slipping sit sits run runs running unload solve submit cload own "
     "ply plies layer layers fibre fibres fiber fibers graphite kevlar aramid stacked quasi-isotropic symmetric skin hatch cover lid deck door window floor web shell bay stiffener made sized measures measuring")
-_ALONG_FROM = re.compile(r"\b(?:to|on|at)\s+(?:the\s+)?(?:left|right|top|bottom)\s+of\s+the\s+hole\b|\b(?:from|to|as\s+far\s+as|until|till|past|by|at|where)\s+(?:the|its|it)\s+(?:hole|clamp\w*|support|meets?)\b|\bit\s+(?:meets|joins|touches|ends|starts|stops)\b|\bother\s+than\b|\bside\s+(?:nearest|next|near|of|by)\b(?!\s+the\s+(?:plate|panel))", re.I)
+_ALONG_FROM = re.compile(r"\bwhere\s+(?:the|its)\s+\w+\s+(?:is|are)\b|\b(?:one|two|three|four|five|six|a\s+few|several)\s+(?:pins|rollers|supports|clamps|hinges)\b|\bnot\s+(?:all|the\s+whole)\b|\b(?:to|on|at)\s+(?:the\s+)?(?:left|right|top|bottom)\s+of\s+the\s+hole\b|\b(?:from|to|as\s+far\s+as|until|till|past|by|at|where)\s+(?:the|its|it)\s+(?:hole|clamp\w*|support|meets?)\b|\bit\s+(?:meets|joins|touches|ends|starts|stops)\b|\bother\s+than\b|\bside\s+(?:nearest|next|near|of|by)\b(?!\s+the\s+(?:plate|panel))", re.I)
 
 
-_MATERIAL = re.compile(r"\b[A-Z]{1,4}\d{1,4}\w*/\d{3,4}(?:-\d+)?\b|\b(?:ply|plies|each(?:\s+ply)?)\s+(?:of\s+)?\d[\d.]*\s*(?:mm|in)\b|\bstraight\s+line\b|\bover\s+(?:the|its)\s+(?:whole|entire|full)\s+area\b", re.I)
+_MATERIAL = re.compile(r"\b[A-Z]{1,4}\d{1,4}\w*/\d{3,4}(?:-\d+)?\b|\b(?:ply|plies|each(?:\s+ply)?)\s+(?:of\s+)?\d[\d.]*\s*(?:mm|in)\b|\bstraight\s+line\b|\bonly\s+(?:in|along)\s+[xyz]\b|\b(?:in|along)\s+[xyz](?:\s*(?:,|and)\s*[xyz])*\s+only\b|\b[xyz]\s+only\b|\bout[- ]of[- ]plane\s+only\b|\b(?:left|right|top|bottom)\s+grips?\b|\bfrom\s+the\s+(?:middle|cent(?:re|er))\b|\bover\s+(?:the|its)\s+(?:whole|entire|full)\s+area\b", re.I)
 _WHOLE_SIDE = re.compile(  # a whole side of the plate, the plate by a name of its own, what its 0 degrees lie along
     rf"\b(?:on|from|at|to)\s+(?:its|the)\s+(?:outer|inner|upper|lower|top|bottom|front|back)\s+(?:side|face|surface|skin)\b|\bof\s+(?:the|a|an|my|our)\s+(?:[\w-]+\s+){{1,2}}{_BODY}\b|\b(?:with\s+)?0\s*(?:deg(?:rees?)?|°)\s+along\s+the\s+\w+", re.I)
 _STILL_OF_IT = re.compile(r"\s*(?:where|up\s+to|as\s+far|from|below|above|between|near|apart|bar|save|except|leaving|starting|ending|beginning|over|along|at|it\s+(?:meets|joins|touches|ends|starts|stops))\b", re.I)
@@ -515,6 +515,8 @@ def _one_slip(word: str) -> bool:
 
 def _left_over(words: str, region: str, kind: str, first: bool) -> str | None:
     """The first word or number of a clause that this does not know to leave a hold, a move, a turn or a pressure on the whole of its region."""
+    if kind != "hold" and region in _names(words) and (side := _AT_A_SIDE.search(words)):
+        return side.group()
     if first:
         anchor = _ANCHOR[kind].search(words)
         named = min((m.start() for m in re.finditer(r"\b(?:(?:left|right|top|bottom)\s+)?(?:edges?|sides?|face|surface|tabs?|holes?)\b", words, re.I)), default=len(words))
@@ -522,9 +524,7 @@ def _left_over(words: str, region: str, kind: str, first: bool) -> str | None:
             return None  # a clause of the plate, its layup or its material
         start = min(anchor.start() if anchor else named, named)
         words = " " * start + words[start:]
-    if kind != "hold" and region in _names(words) and (side := _AT_A_SIDE.search(words)):
-        return side.group()
-    for pattern in (_LAYUP, _SIZE_SAID, _MIDDLE, _WHOLE_EDGES, _WHOLE_SIDE, _MATERIAL, *((_PASSED,) if kind != "turn" else ())):
+    for pattern in (_MATERIAL, _LAYUP, _SIZE_SAID, _MIDDLE, _WHOLE_EDGES, _WHOLE_SIDE, *((_PASSED,) if kind != "turn" else ())):
         words = _blank(pattern, words)
     if region not in _names(_LOOSE.sub(" ", words)):  # "fix the bottom and pull the top": the region itself is named without the word edge
         words = _blank(_LOOSE, words)
@@ -553,6 +553,25 @@ def _left_over(words: str, region: str, kind: str, first: bool) -> str | None:
     return unknown[0] if unknown else None
 
 
+_SOME = r"(?:last|first|upper|lower|top|bottom|left|right|rest|remainder|half|third|quarter|corners?|ends?|middle|cent(?:re|er)|parts?|\d[\d.]*\s*(?:mm|cm|m|in|%|percent))"
+_LEFT_FREE = r"(?:free|bare|loose|open|unloaded|unheld|clear|uncovered|untouched|alone|out)"
+_ANOTHER_PART = re.compile(  # another clause that leaves a part of the region out, or says where the hold or the load is
+    rf"\b{_SOME}\b.*\b{_LEFT_FREE}\b|\b{_LEFT_FREE}\b.*\b{_SOME}\b|^\s*(?:only|just|not|more|less|most(?:ly)?|mainly|chiefly)\b(?!\s+(?:in|along)\s+[xyz]\b|\s+(?:than|but)\b).*\b(?:{_SOME}|near|hole|all|it)\b"
+    r"|^\s*(?:where\s+)?(?:the|its)\s+(?:holes?|tabs?|corners?|clamps?)\s+(?:is|are)\s*$", re.I)
+
+
+_RESULT_ASKED = re.compile(r"\b(?:stress(?:es)?|strains?|deflections?|displacements?|fails?|failure|margin|find|report|tell|plot|show|how|what|which)\b", re.I)
+
+
+def _another_part(text: str, pieces: list[_Piece], run: list[int]) -> str | None:
+    """Another clause of the message that leaves a part of the region out ("The last 50 mm are free.", "The upper third is bare."), or says where ("where the hole is")."""
+    for i in range(run[0] + 1, len(pieces)):
+        part = _blank(_WHOLE_EDGES, text[pieces[i].start:pieces[i].end])
+        if _ANOTHER_PART.search(part) and not _RESULT_ASKED.search(part):
+            return text[pieces[i].start:pieces[i].end].strip()[:60]
+    return None
+
+
 def part_reason(sentence: str, quote: str, region: str, kind: str) -> str | None:
     """Why a pressure, a move, a turn or a hold cannot be put on the whole of its region: the words said of it name a part of it, or a change
     along it. `kind` is pressure, move, turn or hold. A box the engineer drew is a part already, and its own name says none."""
@@ -561,6 +580,8 @@ def part_reason(sentence: str, quote: str, region: str, kind: str) -> str | None
     text, said = _told(clean(sentence)), _told(clean(quote)).strip(" ;")
     if region.startswith("Edge-") and region not in _names(text):  # "along x = 0 and 200 mm it is held": the edges are named by where they lie
         text, said = _blank(_BY_PLACE, text), _blank(_BY_PLACE, said)
+    if spots := re.search(r"\bhere\s+and\s+there\b|\bin\s+(?:places|spots|patches)\b", said or text, re.I):
+        return f"the sentence says “{spots.group()}” of the {kind} on {region}, which may be a part of it or a change along it, and a {kind} here is on the whole of it"
     pieces = _pieces(text)
     within = [m.span() for m in re.finditer(re.escape(said), text, re.I)] if said else []
     quoted = [i for i, p in enumerate(pieces) if any(p.start < b and a < p.end for a, b in within)] or list(range(len(pieces)))
@@ -595,4 +616,6 @@ def part_reason(sentence: str, quote: str, region: str, kind: str) -> str | None
             odd = found.group().strip() if found else None if spread or not ours else _left_over(words, region, kind, j == i)
             if odd:
                 return f"the sentence says “{odd}” of the {kind} on {region}, which may be a part of it or a change along it, and a {kind} here is on the whole of it"
+        if ours and not spread and (more := _another_part(text, pieces, run)):
+            return f"the sentence says “{more}” of the {kind} on {region}, which may be a part of it or a change along it, and a {kind} here is on the whole of it"
     return None

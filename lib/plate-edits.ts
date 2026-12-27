@@ -10,7 +10,7 @@
  * Also here: a tension coupon's own grips and pull written as a plate's lists (`plateFromCoupon`), so an engineer who asks for a boundary
  * condition of their own starts from the test's, not from nothing.
  */
-import { eachIn, notPlainlyTotal, notWholeEdge, partHeldOrPressed, partOfRegion, perLengthSaid, unitAfter, wholeUnits, type UnitRead } from "./load-units";
+import { eachIn, notPlainlyTotal, notWholeEdge, notWholeRegion, partHeldOrPressed, partOfRegion, perLengthSaid, unitAfter, WHAT_IS_ASKED, wholeUnits, type UnitRead } from "./load-units";
 import { NUMBER_SOURCE, readNumber } from "./numbers";
 import type { Preview } from "./studio-api";
 import { heldWords } from "./studio-copy";
@@ -262,6 +262,8 @@ export function readPlateEdit(text: string, form: StudioForm, current: PlateList
   const dofWord = (dof: number) => DOF_WORDS[dof] ?? `direction ${dof}`;
 
   const clauses = message.split(CLAUSES).map((part) => part.trim().replace(/^(?:please|also|and)\s+/, "")).filter(Boolean).flatMap((clause) => parts(clause, options, here));
+  // "clamp the left edge, leaving 80 mm free at the top", "bolt it down every 50 mm": a part is held, and which is not this reader's to say (VR-558)
+  if (clauses.some((clause) => /^leaving\b.*\d/.test(clause) || /\b(?:every|each)\s+\d/.test(clause))) return null;
   for (const clause of clauses) {
     const { regions, missing } = regionsIn(clause, options, here);
     if (missing && !regions.length) { notes.push(`This plate has no ${missing}.`); continue; }
@@ -344,7 +346,10 @@ export function readPlateEdit(text: string, form: StudioForm, current: PlateList
     if (bare.length && !kind) return null;
 
     // a pressure, a move, a turn or a hold said of a part of a region, or changing along it, is asked about: each acts on the whole (VR-558)
-    const partial = kind === "force" || kind === "moment" ? null : partHeldOrPressed(withoutBoxes(clause, options), kind === "stress" && says(/\bsin(?:e|es|usoid|usoidal|usoidally)?\b/));
+    const named = kind === "force" || kind === "moment" ? null : partHeldOrPressed(withoutBoxes(clause, options), kind === "stress" && says(/\bsin(?:e|es|usoid|usoidal|usoidally)?\b/));
+    const sine = kind === "stress" && says(/\b(?:sin(?:e|es|usoid|usoidal|usoidally)?|cos(?:ines?)?)\b/);
+    const partial = named ?? (kind === "force" || kind === "moment" || sine || !regions.length ? null
+      : notWholeRegion(withoutBoxes(rest, options).split(WHAT_IS_ASKED)[0], kind ?? "hold", (word) => SIDES.some((side) => oneSlip(word, side))));
     if (partial && (regions.length ? kind ? (quantity?.number ?? alone?.number) && (kind === "stress" || regions.every((region) => directionIn(clause, region, kind === "angle") !== null)) : regions.every((region) => heldIn(clause, region, kindOf(region)) !== null) : kind === "stress")) {
       const region = regions[0] ?? "Face", whole = kindOf(region) === "edge" ? "edge" : "area";
       const does = kind === "stress" ? "a pressure here acts on" : kind === "angle" ? "a turn here is given to" : kind ? "a move here is given to" : "a hold here is on";
