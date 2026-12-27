@@ -174,7 +174,7 @@ def test_another_pull_beside_an_equal_one_asks_for_the_whole_load():
     assert laid(words, [("load", 95)], 95, back=(out.asking, "Yes, on top.")).asking == out.asking
 
 
-HARMLESS = ["The glue is loaded in shear. ", "The adhesive carries the load in shear. ", "No shear load acts on it. ", "There is no in-plane shear. ", "The in-plane shear is zero. ", "Nxy is zero. ", "Ignore any in-plane shear. ", "The shear flow in the adhesive peaks at the ends. ",
+HARMLESS = ["Interlaminar shear is not a concern. ", "In-plane shear can be neglected. ", "The glue is loaded in shear. ", "The adhesive carries the load in shear. ", "No shear load acts on it. ", "There is no in-plane shear. ", "The in-plane shear is zero. ", "Nxy is zero. ", "Ignore any in-plane shear. ", "The shear flow in the adhesive peaks at the ends. ",
             "The shear force in the glue balances the pull. ", "The joint is loaded in tension, so the bond is loaded in shear. ", "The transverse strength is 40 MPa. ", "The load is uniform across the width. ", "The laminate does not twist. ", "Give the peak shear too. "]
 
 

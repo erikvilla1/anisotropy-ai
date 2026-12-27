@@ -200,3 +200,45 @@ def test_a_designs_option_of_another_material_has_only_its_own_values(values, mi
     question = f"Which strap carries 150 N/mm with the shortest bond, steel, or {words}?"
     out = stated_with(question, "design", [("steel", []), (words, values)], long=False, stated=[said("design.load", 150, "N/mm")])
     assert not out.ok and missing in f"{out.asking} {out.reasons}", (out.reasons, out.asking, [step["line"] for step in out.steps])
+
+
+THREE = said("steps.all.load_in_thickness", 3, "mm")
+
+
+@pytest.mark.parametrize("code", ["A 36", "a 36", "17 4", "15 5", "18 8", "17‑4", "18/8", "6/4", "D 2", "S 2", "E 4", "G 10", "A 7", "Ti", "Ti 6 4", "M50", "M 50", "M 300", "17 4 PH", "A36", "17-4"])
+def test_a_code_whose_pieces_are_plain_apart_is_another_material(code):
+    """"Make the middle plate A 36, 3 mm thick" kept the old strengths and said nothing: "a" is a plain word and 36 a small number."""
+    for change in ("Make the middle plate {}, 3 mm thick.", "Use {} for the middle plate, 3 mm thick.", "Make the left plate 3 mm thick, {}.", "{} plates, 3 mm thick."):
+        out = changed(change.format(code), [THREE])
+        assert not out.ok and "tension strength of 300 MPa" in out.asking, change
+    out = changed(f"Bond it with {code}, 0.3 mm thick.", [said("adhesives.1.thickness", 0.3, "mm")])
+    assert not out.ok and "shear strength of 35 MPa" in out.asking
+
+
+@pytest.mark.parametrize(("change", "stated"), [
+    ("Make the left plate 3 mm thick, 4130.", THREE), ("Left plate 3 mm thick 7075.", THREE), ("Left plate 3 mm thick, 316.", THREE), ("Plate thickness 3 mm, 4340.", THREE),
+    ("The load is 250 N/mm, 2024 plates.", said("applied.load", 250, "N/mm")), ("Raise the load to 250 N/mm, 7075.", said("applied.load", 250, "N/mm"))])
+def test_a_number_after_an_amount_that_has_its_unit_is_a_material(change, stated):
+    """An alloy's number after "3 mm thick," was taken as part of the thickness."""
+    out = changed(change, [stated])
+    assert not out.ok and "tension strength of 300 MPa" in out.asking
+
+
+@pytest.mark.parametrize("change", ["Plates 3 mm thick, 100 wide.", "A 3 mm middle plate.", "Now use a 2 step joint with 3 mm plates.", "Make the plate 3 mm thick, 1/2 of what it was.", "Make the plates 3 mm thick, 3/2 of before.", "The thickness t 3 mm now.", "Make ti 3 mm.",
+                                    "ti = 3 mm and to = 3 mm.", "Take steps 1 2 and 3 with 3 mm plates.", "Both plates 3 mm thick; cure 2 hours.", "3 mm plates, 2 of 3 bonded.", "3 mm plates with a 1 to 20 taper.", "3 mm plates, and a 30 to 1 taper.",
+                                    "Change to 3 mm plates and 1 1/4 of the load.", "3 mm plates at 20 and 80 C.", "3 mm plates in case 4."])
+def test_a_size_a_count_or_a_symbol_is_no_code(change):
+    assert changed(change, [THREE]).ok
+
+
+def test_a_code_of_the_material_there_is_asks_nothing():
+    table = json.loads(json.dumps(JOINT))
+    table["adherends"]["load_in"]["name"], table["adherends"]["load_out"]["name"] = "A36 steel", "17-4PH"
+    for change in ("The A 36 plate is 3 mm thick now.", "The 17 4 plate is 3 mm thick now."):
+        assert planned(f"{change} {FAILS}", step("describe", change, stated=[THREE], whole=False), answer(), table=table).ok, change
+    assert material_words.is_named("17 4", "17-4PH") and not material_words.is_named("7 4", "17-4PH") and not material_words.is_named("A 36", "A 360")
+
+
+def test_a_plan_that_names_a_steel_like_a_bolts_size_drops_the_old_strengths():
+    for name in ("M50", "M 300"):
+        assert not changed(f"Make the left plate {name}, 3 mm thick.", [THREE, said("adherends.load_in.name", name)]).ok

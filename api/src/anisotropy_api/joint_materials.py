@@ -69,7 +69,7 @@ def vocabulary(joint: dict[str, Any]) -> Vocabulary:
     no_side = rf"(?!(?:{one_side})\b)" if one_side else ""
     rows += [(word(rf"(?:both|each|all)\s+{no_side}(?:\w+\s+{no_side})?{_PLATE}s?|{no_side}{_PLATE}(?:e?s)"), SIDES), (word(rf"(?:left|right|upper|lower)(?:\s+{_PLATE})?"), (ONE,)), (word(_PLATE), (ONE,))]
     plates = tuple((pattern, parts, "new plate") for pattern, parts in rows[1:])
-    return Vocabulary(tuple(rows), _WORDS, _PHRASES, _KINDS, (*plates, (_GLUE, ("adhesive",), "new adhesive")), frozenset({"adhesive"}))
+    return Vocabulary(tuple(rows), _WORDS, _PHRASES, _KINDS, (*plates, (_GLUE, ("adhesive",), "new adhesive")), frozenset({"adhesive"}), codes=True)
 
 
 # the words that say one adherend is of the other's material: they name none themselves

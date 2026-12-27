@@ -18,9 +18,9 @@ import json
 import sys
 from pathlib import Path
 
-# Tokens. A new thread of the project already holds about 95,000 before its first step (measured 2026-12-26), so a reminder much earlier than this
-# would restart threads for more than it saves.
-LIMIT = 200_000
+# Tokens. A new thread of the project already holds about 95,000 before its first step (measured 2026-12-26). At 200,000 that left
+# about 105,000 for the work, so threads handed over too often; 400,000 leaves about 305,000 (ADR-0047 amendment 6).
+LIMIT = 400_000
 STEP = 50_000  # after the limit, say it again each time the thread has grown by this much
 
 

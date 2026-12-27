@@ -1889,7 +1889,7 @@ def _left(out: dict, read: list) -> tuple[dict[str, object], dict[str, dict[str,
         stays = (*(key for key in PLY_ELASTIC if key != "E1"), "ply_thickness")
         ways = PLY_ELASTIC if set(PLY_ELASTIC) <= set(values) else ("E1",)
         keys = left_behind({**row, another: True}, values, set(values), (*_OF_THE_MATERIAL["adherends"], another), stiffness=("modulus", *ways), names=("name", "library"), stays=stays,
-                           lacked=not {"modulus", "E1", "library"} & set(row))
+                           lacked=not {"modulus", "E1", "library"} & set(row), sized=False)
         if another not in keys:
             continue
         keys = [key for key in keys if key != another and not (key == "name" and says_which(row[key]))]
@@ -1902,7 +1902,7 @@ def _left(out: dict, read: list) -> tuple[dict[str, object], dict[str, dict[str,
         values = now.get(("adhesives", "all"), {}) | now.get(("adhesives", n), {})
         if not isinstance(row, dict) or not values:
             continue
-        keys = left_behind({**row, another: True}, values, set(values), (*_OF_THE_MATERIAL["adhesives"], another), stiffness=("shear_modulus", "tensile_modulus"), stays=("shear_modulus",), lacked=True)
+        keys = left_behind({**row, another: True}, values, set(values), (*_OF_THE_MATERIAL["adhesives"], another), stiffness=("shear_modulus", "tensile_modulus"), stays=("shear_modulus",), lacked=True, sized=False)
         if another not in keys:
             continue
         keys = [key for key in keys if key != another and not (key == "name" and says_which(row[key]))]

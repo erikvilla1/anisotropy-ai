@@ -7,7 +7,8 @@ import pytest
 
 from anisotropy_api import bolted_planner, material_words
 from anisotropy_api.bolted_planner import _of_another_material, check_bolted_plan, worked
-from anisotropy_engine.bolted import bolted_report, compare_bolted, describe_bolted, Bolted
+from anisotropy_engine.bolted import MissingValues, bolted_report, compare_bolted, describe_bolted, Bolted
+from anisotropy_engine.bolted_design import _taken_from_skin, design_bolted, design_limits
 
 JOINT = {"units": "mm-MPa", "shear": "double", "members": {"inner": {"material": "metal", "thickness": 4.0, "modulus": 70000.0, "bearing_strength": 600.0, "tension_strength": 450.0},
                                                          "outer": {"material": "metal", "thickness": 3.0, "modulus": 200000.0, "bearing_strength": 1200.0, "tension_strength": 900.0}},
@@ -642,3 +643,71 @@ def test_a_long_clause_of_another_part_is_asked_about_and_does_not_send_the_plan
     values = ALL_OF("outer", 3, (100, 300, 500))
     out = planned(f"Make the outer plates brass, 3 mm thick with {BRASS_VALUES}. {more}", values, table=STEEL_OUT)
     assert out.asking and not any("80 characters" in reason for reason in out.reasons)
+
+
+# A part the joint has no name of its own for may be of another material: the word asks wherever the message is more than the load that comes in there.
+_OTHER_PARTS = ("lug", "clevis", "flange", "bracket", "rib", "spar", "stringer", "frame")
+_LOAD, _INNER, _OUTER = said("applied.load", 250, "N/mm"), said("members.inner.thickness", 5, "mm"), said("members.outer.thickness", 1.5, "mm")
+
+
+@pytest.mark.parametrize("part", _OTHER_PARTS)
+@pytest.mark.parametrize(("change", "stated"), [
+    ("Use a low strength {}. The load is 250 N/mm.", _LOAD), ("The load is 250 N/mm on a low strength {}.", _LOAD), ("Use a lower strength {}, 5 mm thick.", _INNER),
+    ("The load is 250 N/mm on the {}, a low strength one.", _LOAD), ("The load is 250 N/mm from the {}. It is a low strength one.", _LOAD),
+    ("Make the outer plates the same as the {}, 1.5 mm thick.", _OUTER), ("Outer plates 1.5 mm thick, cut from the {}.", _OUTER), ("Swap the {} for a new one, 5 mm.", _INNER),
+    ("The {} is 5 mm thick 6061.", _INNER), ("Make the {} titanium. The load is 250 N/mm.", _LOAD)])
+def test_a_part_the_joint_does_not_name_may_be_of_another_material(part, change, stated):
+    assert planned(change.format(part), [stated]).asking
+
+
+@pytest.mark.parametrize("part", _OTHER_PARTS)
+def test_a_load_and_the_part_it_comes_in_at_name_no_material(part):
+    for words in ("And 25 kN from the {} too.", "Now the load is 250 N/mm with a {}.", "It sees another 5 kips at the {}", "25 kN on the {} now", "And 25 kN from the {} too. What load does it fail at?"):
+        assert not material_words.named(words.format(part)), words
+    for words in ("And 25 kN from the new {} too.", "Now the load is 250 N/mm with a {} of low strength.", "25 kN from the {}, the weak one", "Weak now, 25 kN from the {}", "25 kN from the {}. Does a weaker one hold?",
+                  "25 kN from the {}. Is it still 7075?"):
+        assert material_words.named(words.format(part)), words
+
+
+@pytest.mark.parametrize("part", _OTHER_PARTS)
+@pytest.mark.parametrize("name", ["outer plates the same as the {}", "outer plates like the {}", "outer plates cut from the {}", "low strength {}s as outer plates"])
+def test_a_design_of_another_part_never_takes_the_old_strengths(part, name):
+    name = name.format(part)
+    sentence = f"Design the splice for 250 N/mm: {name}, 1.5 mm thick."
+    table = JOINT | {"layout": JOINT["layout"] | {"width": 200.0}}
+    plan = {"steps": [step("design", sentence, cases=[{"name": name, "stated": [_OUTER]}], question=sentence)], "question": None, "unread": []}
+    checked = check_bolted_plan(plan, sentence, table)
+    if not checked.ok:
+        assert checked.asking
+        return
+    change = checked.steps[-1]["change"]
+    with pytest.raises(MissingValues):
+        design_bolted(table, change["options"], design_limits(change["held"], table["units"]))
+
+
+HALVED = {"units": "mm-MPa", "shear": "single", "members": {side: {"material": "metal", "thickness": 5.0, "tension_strength": 500.0, "bearing_strength": 400.0} for side in ("inner", "outer")},
+          "bolt": {"diameter": 10.0, "shear_strength": 400.0}, "rows": [{"bolts": 1}], "layout": {"width": 60.0}, "concentration": {"method": "none"}, "applied": {"load": 300.0},
+          "worked_from": {f"members.{side}.bearing_strength": "800 MPa / 2" for side in ("inner", "outer")}}
+
+
+def came_from(found, kind="bearing"):
+    return {one["of"]: one.get("from") for one in found["report"]["strengths"] if one["kind"] == kind}
+
+
+def test_a_strength_that_still_holds_keeps_how_it_was_worked():
+    """"The same." made 400 MPa, worked from 800 MPa / 2, a value "as you wrote it", and the yes no longer said that the bolt's was not halved (VR-423)."""
+    change, stated = "Both plates are 6061 aluminium now.", [said("members.all.name", "6061 aluminium")]
+    asked = planned(change, stated, table=HALVED).asking
+    first = after(planned(change, stated, "The same.", asked=asked, table=HALVED), HALVED)
+    assert came_from(first) == {"inner": "800 MPa / 2", "outer": "800 MPa / 2"} and came_from(first, "shear") == {"bolt": None}
+    later = after(planned("Now the load is 310 N/mm.", [said("applied.load", 310, "N/mm")], table=first["table"]), first["table"])
+    assert came_from(later) == came_from(first)
+    given = after(planned("Now the plates take 420 MPa in bearing.", [said("members.all.bearing_strength", 420, "MPa")], table=first["table"]), first["table"])
+    assert "worked_from" not in given["table"]  # the engineer's own number now
+
+
+def test_a_patch_of_the_skins_material_has_the_skins_workings():
+    skin = {"units": "mm-MPa", "kind": "patch", "members": {"inner": HALVED["members"]["inner"]}, "worked_from": {"members.inner.bearing_strength": "800 MPa / 2"}}
+    taken = {entry["path"]: entry for entry in bolted_planner._of_the_skins_material([], [], skin)}
+    assert taken["members.outer.bearing_strength"]["from"] == "800 MPa / 2" and "from" not in taken["members.outer.tension_strength"]
+    assert _taken_from_skin(skin) and skin["worked_from"] == {f"members.{side}.bearing_strength": "800 MPa / 2" for side in ("inner", "outer")}

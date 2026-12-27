@@ -95,7 +95,7 @@ test("every kind of answer that tells a load or a stress lists the joint's value
       const number = [said.heading, ...said.lines].some((line) => /\d\S* (?:N|lb|kN|MPa|GPa|psi|ksi|Msi)\b/.test(line)); // a number with a unit of load or stress, read apart from the rule
       if (said.kind !== "answer") { assert.ok(!number, where); continue; }
       const text = withUsed(said, joint, report).lines.some((line) => line.startsWith("Values used. ")), card = cardTellsLoad([{ said, form: "number" }], report);
-      if (said.heading === "Not in this calculation") { assert.ok((kind === "outside" || question === KINDS.breaks) && !number && !text && !card, where); continue; }
+      if (said.heading === "Not in this calculation") { assert.ok((said.asks === "outside" || question === KINDS.breaks) && !number && !text && !card, where); continue; }
       assert.ok(text && card, where);
       listed++;
     }
