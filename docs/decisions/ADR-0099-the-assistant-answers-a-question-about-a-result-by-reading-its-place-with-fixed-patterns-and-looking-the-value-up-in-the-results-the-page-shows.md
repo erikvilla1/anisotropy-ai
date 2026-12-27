@@ -383,4 +383,4 @@ The fact sheet names the supports' or grip's push `reaction_sense`, and `applied
 
 **Limits.** A question of the case solved in a word the page does not know is refused, and says that the result is for the setup as it was solved: "if I ignore the edges" is one. "The weaker plies" is read as plies of this laminate. A change said in a sentence of its own with none of these words is not seen.
 
-**Evidence.** `tests/changed-part.test.ts`: 101 changes on three results, with three setups typed, and 55 questions of the case solved. Of 16,506 readings of the banks' questions, 9 change, of two questions about another part.
+**Evidence.** `tests/changed-part.test.ts`: 99 changes on three results, with three setups typed, and 55 questions of the case solved. Of 16,506 readings of the banks' questions, 9 change, of two questions about another part.
