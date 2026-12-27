@@ -82,12 +82,14 @@ ORCHESTRATOR_CALLS = ("stages", "next")  # its two calls, each with words of its
 # An agent that is asked in a call of its own, not as part of a planner's, holds that call's words under a line `## <call>` (ADR-0192):
 # the Report agent writes a report in one call, `write`; the Verification agent reads a sentence into targets in one, `target` (ADR-0221);
 # the Optimization agent reads a sentence into a study of one named size of a part in one, `study` (ADR-0224 amendment 1); the Reader
-# reads a plate problem stated in words into fields in one, `statement`, and has no tool: it changes nothing (ADR-0232).
-AGENT_CALLS: dict[str, tuple[str, ...]] = {"optimization": ("study",), "reader": ("statement",), "report": ("write",), "verification": ("target",)}
+# reads a plate problem stated in words into fields in one, `statement`, and has no tool: it changes nothing (ADR-0232). The Direct
+# answers agent answers a simple question in a call of several turns, `answer`, with tools of its own that are no planner's (ADR-0248).
+AGENT_CALLS: dict[str, tuple[str, ...]] = {"direct": ("answer",), "optimization": ("study",), "reader": ("statement",), "report": ("write",), "verification": ("target",)}
 SKILL_KEYS = ("name", "loads_when", "on")  # a skill's front matter (ADR-0186 amendment 2)
 LISTS = frozenset({"kinds", "agents", "tools", "skills", "rules", "on"})
 MODELS = ("site",)  # the deployment's model, as every call today (ADR-0052); naming one per agent is a later, proved change
 EFFORTS = ("low",)  # `assistant.EFFORT`, held equal by the tests
+OWN_EFFORT = {"direct": "medium"}  # an agent whose call works over several turns with tools, and asks at an effort of its own (`direct_loop.py`, ADR-0248)
 _NAME = re.compile(r"^[a-z][a-z0-9-]*$")
 _WORD = re.compile(r"^[a-z][a-z0-9_.-]*$")
 _KEY_LINE = re.compile(r"^([a-z_]+): ?(.*)$")
@@ -252,8 +254,9 @@ def _front(text: str, where: str, keys: tuple[str, ...]) -> tuple[dict[str, Any]
         return found, "\n".join(lines[end + 1:]).strip("\n")
     if found["model"] not in MODELS:
         raise SpecialistFileError(f"{where}: model {found['model']!r}; the API asks every agent on the deployment's model (model: site)")
-    if found["effort"] not in EFFORTS:
-        raise SpecialistFileError(f"{where}: effort {found['effort']!r}; the API asks every agent at effort {', '.join(EFFORTS)}")
+    efforts = (OWN_EFFORT[found["name"]],) if found["name"] in OWN_EFFORT else EFFORTS
+    if found["effort"] not in efforts:
+        raise SpecialistFileError(f"{where}: effort {found['effort']!r}; the API asks it at effort {', '.join(efforts)}")
     return found, "\n".join(lines[end + 1:]).strip("\n")
 
 
