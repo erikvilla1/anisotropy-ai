@@ -91,8 +91,12 @@ GAVE_WAY = 0.8  # under loads, with fibres breaking, the part has given way once
 BESIDE = 1.05  # a fibre mode begins at this many times its strength where the same ply's has begun on the same fibres near it (`on_its_fibres`)
 ALONG = np.cos(np.radians(10.0))  # two elements' plies whose fibres lie within 10 degrees are one ply, the same place in the stack and material
 BELOW = 0.999  # a softening mode's later teeth are placed at this share of its onset's stress at most
-PATIENCE = 300  # under moves, with fibres breaking, the solves the curve is followed past its largest force without falling under `FELL`,
-# or as many as it took to reach it where that is more: the break has spread over many rows of elements and its force hangs there
+PATIENCE = 300  # under moves, with fibres breaking, the solves the curve is followed past its largest force before how far it has fallen is asked,
+# or as many as it took to reach it where that is more: a force that still hangs (`HANGS`) has a break spread over many rows of elements; one
+# that falls is followed on until it is under `GAVE_WAY` of its largest, not to `FELL`, for `LONGEST_FALL` times as many solves at most
+HANGS = 0.9  # a force hangs while the largest of its last teeth, as many as one element's fibres take, is over this share of its largest:
+# the breaks spread over many rows hung at 0.92 to 1.00 (ADR-0205 amendment 6), one that runs falls by more over as many solves
+LONGEST_FALL = 3
 FELL = 0.5  # under moves, with fibres breaking and cracks running at a held move, it has given way once its force is below this share
 MOST_SOLVES = 4000
 OPENS = 1e-9  # a mode opens a crack of its own when its delta at onset is over this share of its element's length times its ply's strain
@@ -129,6 +133,7 @@ class Softening:
     last: FacetSolution | None = None
     reactions: list[np.ndarray] = field(default_factory=list)  # each converged factor's reactions (n, 6)
     top: int | None = None  # the curve point the ultimate is read at: where the step of the break that sets it begins (`breaking_load`)
+    fell_to: float = FELL  # under moves, the share of its largest force the curve was to be followed down to where the run ended
     of_top: float = 1.0  # the ultimate's load over the load at that point, which is a tooth's: 1 where no break grows
     dissipated: float = 0.0  # the energy the cracks took, J: what the part gave up at each step of its damage, its moves held
 
@@ -547,7 +552,10 @@ def soften_to_failure(shell: FacetShell, plies: Sequence[list[Ply]], energies: S
         out.last = state
         if loads_moves:
             out.pull.append(pull)
-            if factor < at_most and pull < fell * most and (tooth[:, :, :2] > 0).any():
+            past = len(out.curve) - risen
+            long = past > max(PATIENCE, risen)
+            out.fell_to = max(fell, GAVE_WAY) if long else fell
+            if factor < at_most and pull < out.fell_to * most and (tooth[:, :, :2] > 0).any():
                 # fibres breaking, the curve turned back under the move of its largest force (the cracks run at a held move), and
                 # the force under `fell` of the largest: the part has given way; the rest of its fall is not followed
                 out.stopped = "gave way"
@@ -557,7 +565,7 @@ def soften_to_failure(shell: FacetShell, plies: Sequence[list[Ply]], energies: S
             furthest = max(furthest, factor)
             if pull >= most:
                 risen = len(out.curve)
-            elif (tooth[:, :, :2] > 0).any() and len(out.curve) - risen > max(PATIENCE, risen):
+            elif long and (tooth[:, :, :2] > 0).any() and (max(out.pull[-len(each[0]):]) > HANGS * most or past > LONGEST_FALL * max(PATIENCE, risen)):
                 break  # `stopped` stays "solves": the largest force so far, said to be at least that
         largest = max(largest, factor)
         if stage is not None and out.solves % 50 == 0:

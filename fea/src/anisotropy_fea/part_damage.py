@@ -27,7 +27,7 @@ from collections.abc import Callable
 import numpy as np
 
 from .facet_damage import COLLAPSE, DISCOUNT, MODES, progressive_failure
-from .facet_softening import FELL, Energies, Softening, soften_to_failure
+from .facet_softening import Energies, Softening, soften_to_failure
 from .mesh import KernelError
 from .part_rigid import LATER_SAYS, turned_by_forces
 from .part_shell import our_holds, our_loads, our_shell, solve_model_kept, solve_refusal
@@ -322,13 +322,13 @@ def crack_band_answer(found: Softening, model: PartModel, stated: Setup, shell, 
         out["says"] = crack_band_words(first, ultimate, found.stopped, events, needed is None, needed, coarse, one_place)
         return out
     fibre = next((e for e in events if e["mode"] in MODES[:2]), None)
-    fell = bool(found.pull) and found.pull[-1] < FELL * max(found.pull)
+    fell = bool(found.pull) and found.pull[-1] < found.fell_to * max(found.pull)
     out.update({
         "moved": [{key: value for key, value in pull.items() if key != "forces"} for pull in pulls],
         "stages": stages_of(events, pulls[0], top),
         "first_fibre_failure": None if fibre is None else {key: fibre[key] for key in (
             "factor", "move_mm", "force_n", "when", "ply", "angle_degrees", "mode", "walls", "at_mm")},
-        "followed_down_to": FELL,
+        "followed_down_to": found.fell_to,
         "force_fell": fell,
     })
     out["says"] = pulled_words(out, needed is None, needed, coarse)
@@ -439,7 +439,7 @@ def pulled_words(found: dict, settled: bool, needed: float | None, coarse: bool,
                  f"{fibre['angle_degrees']:g} degree plies, and the part carried more as the break spread")
     said += ". "
     if found["stopped"] == "gave way":
-        said += (f"Past it the force fell under {FELL:g} of its largest with fibres breaking: the part has broken, and the rest of its "
+        said += (f"Past it the force fell under {found['followed_down_to']:g} of its largest with fibres breaking: the part has broken, and the rest of its "
                  "fall is not followed." if found["force_fell"] else
                  "Past it the part has broken: its cracks have opened, and pulling its remains further apart is not followed.")
     else:

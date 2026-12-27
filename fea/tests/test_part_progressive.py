@@ -648,12 +648,16 @@ def test_a_pull_with_no_size_given_takes_elements_its_fibre_cracks_can_soften_ov
 
 def test_a_break_that_spreads_over_many_rows_is_not_followed_for_ever(monkeypatch):
     """Elements far shorter than a fibre crack's snap-back length let the break spread, and the force hangs just under its largest.
-    The run ends once it has gone as long again without a new largest force, and says the largest is at least that."""
+    The run ends once it has gone as long again without a new largest force, and says the largest is at least that. A force that falls
+    in that time is not said to hang: it is followed until it is under `GAVE_WAY` of its largest, and the part has broken."""
     from test_facet_softening import pulled
 
     whole, _ = pulled((0, 90, 90, 0), 1e-3, narrowing=False)
-    monkeypatch.setattr(facet_softening, "FELL", 0.0)  # a force that never falls far enough
-    monkeypatch.setattr(facet_softening, "PATIENCE", 20)  # and the wait shorter, for the test
+    monkeypatch.setattr(facet_softening, "PATIENCE", 20)  # the wait shorter, for the test: the force has fallen by a fifth in it
+    fell, _ = pulled((0, 90, 90, 0), 1e-3, narrowing=False)
+    assert fell.stopped == "gave way" and fell.fell_to == facet_softening.GAVE_WAY and whole.fell_to == facet_softening.FELL
+    assert fell.solves < whole.solves and fell.ultimate_factor == pytest.approx(whole.ultimate_factor, rel=1e-9)
+    monkeypatch.setattr(facet_softening, "PATIENCE", 5)  # and shorter still: the force is within a tenth of its largest yet
     hung, _ = pulled((0, 90, 90, 0), 1e-3, narrowing=False)
     assert hung.stopped == "solves" and hung.ultimate_factor == pytest.approx(whole.ultimate_factor, rel=1e-9)
 

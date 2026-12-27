@@ -284,7 +284,7 @@ def test_a_laminate_pulled_by_its_grip_cracks_and_breaks_where_laminate_theory_s
     assert (fibres == top).sum() == round(BROAD / size)  # one line across the fibres starts the crack
     assert found.at_ultimate is not None and not found.at_ultimate[:, :, :2].any()  # no fibre damage yet at the largest force
     assert found.stopped == "gave way" and curve[-1][1] < 0.5 * curve[top][1] and curve[-1][0] < curve[top][0]
-    assert found.solves < 60
+    assert found.solves < 100  # the largest force is the third point; a fibre mode's 32 teeth (15 before amendment 12) fill the fall
 
 
 def test_one_state_all_over_carries_its_strength_and_no_more_on_a_fine_mesh():
@@ -317,7 +317,7 @@ def test_grips_that_hold_the_width_break_the_fibres_at_their_corners_and_the_run
     top = int(np.argmax([force for _, force in curve]))
     largest = max(force for _, force in free_curve)
     assert 0.95 * largest < curve[top][1] < largest
-    assert found.stopped == "gave way" and found.solves < 80
+    assert found.stopped == "gave way" and found.solves < 110  # 91: a fibre mode falls in 32 teeth, 15 before amendment 12
     assert curve[-1][1] < 0.5 * curve[top][1] and min(move for move, _ in curve[top:]) < curve[top][0]
     assert all(force >= 0.5 * curve[top][1] for _, force in curve[top:-1])
     sooner, _ = pulled(QUASI, 3e-3, narrowing=False, fell=0.8)
@@ -335,5 +335,9 @@ def test_a_broken_strip_is_not_pulled_on_to_open_the_cracks_left_in_what_unloade
     end_move = next(v for v in held.values() if v != 0.0)
     curve = [(f * end_move, -r[left, 0].sum()) for (f, _, _), r in zip(found.curve, found.reactions)]
     assert found.stopped in ("traced", "gave way") and found.solves < 60
-    assert max(force for _, force in curve) == pytest.approx(2320.6, rel=1e-3)
+    # the load the strip breaks at is read where its weaker row begins to break; a later tooth of the curve stands a third of a per cent
+    # over it on the finer mesh, the mesh's own peak, which `breaking_load` does not read (ADR-0205 amendment 12)
+    assert curve[found.top][1] * found.of_top == pytest.approx(2320.6, rel=1e-3)
+    assert found.ultimate_factor == pytest.approx(found.curve[found.top][0] * found.of_top)
+    assert max(force for _, force in curve) == pytest.approx(2320.6, rel=5e-3)
     assert 0.99 < found.dissipated / (G_FIBRE * WIDE * 2 * PLY) < 1.03
