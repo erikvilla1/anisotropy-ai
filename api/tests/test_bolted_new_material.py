@@ -8,7 +8,7 @@ import pytest
 from anisotropy_api import bolted_planner, material_words
 from anisotropy_api.bolted_planner import _of_another_material, check_bolted_plan, worked
 from anisotropy_engine.bolted import MissingValues, bolted_report, compare_bolted, describe_bolted, Bolted
-from anisotropy_engine.bolted_design import design_bolted, design_limits
+from anisotropy_engine.bolted_design import _taken_from_skin, design_bolted, design_limits
 
 JOINT = {"units": "mm-MPa", "shear": "double", "members": {"inner": {"material": "metal", "thickness": 4.0, "modulus": 70000.0, "bearing_strength": 600.0, "tension_strength": 450.0},
                                                          "outer": {"material": "metal", "thickness": 3.0, "modulus": 200000.0, "bearing_strength": 1200.0, "tension_strength": 900.0}},
@@ -683,3 +683,54 @@ def test_a_design_of_another_part_never_takes_the_old_strengths(part, name):
     change = checked.steps[-1]["change"]
     with pytest.raises(MissingValues):
         design_bolted(table, change["options"], design_limits(change["held"], table["units"]))
+
+
+HALVED = {"units": "mm-MPa", "shear": "single", "members": {side: {"material": "metal", "thickness": 5.0, "tension_strength": 500.0, "bearing_strength": 400.0} for side in ("inner", "outer")},
+          "bolt": {"diameter": 10.0, "shear_strength": 400.0}, "rows": [{"bolts": 1}], "layout": {"width": 60.0}, "concentration": {"method": "none"}, "applied": {"load": 300.0},
+          "worked_from": {f"members.{side}.bearing_strength": "800 MPa / 2" for side in ("inner", "outer")}}
+
+
+def came_from(found, kind="bearing"):
+    return {one["of"]: one.get("from") for one in found["report"]["strengths"] if one["kind"] == kind}
+
+
+def test_a_strength_that_still_holds_keeps_how_it_was_worked():
+    """"The same." made 400 MPa, worked from 800 MPa / 2, a value "as you wrote it", and the yes no longer said that the bolt's was not halved (VR-423)."""
+    change, stated = "Both plates are 6061 aluminium now.", [said("members.all.name", "6061 aluminium")]
+    asked = planned(change, stated, table=HALVED).asking
+    first = after(planned(change, stated, "The same.", asked=asked, table=HALVED), HALVED)
+    assert came_from(first) == {"inner": "800 MPa / 2", "outer": "800 MPa / 2"} and came_from(first, "shear") == {"bolt": None}
+    later = after(planned("Now the load is 310 N/mm.", [said("applied.load", 310, "N/mm")], table=first["table"]), first["table"])
+    assert came_from(later) == came_from(first)
+    given = after(planned("Now the plates take 420 MPa in bearing.", [said("members.all.bearing_strength", 420, "MPa")], table=first["table"]), first["table"])
+    assert "worked_from" not in given["table"]  # the engineer's own number now
+
+
+def test_a_patch_of_the_skins_material_has_the_skins_workings():
+    skin = {"units": "mm-MPa", "kind": "patch", "members": {"inner": HALVED["members"]["inner"]}, "worked_from": {"members.inner.bearing_strength": "800 MPa / 2"}}
+    taken = {entry["path"]: entry for entry in bolted_planner._of_the_skins_material([], [], skin)}
+    assert taken["members.outer.bearing_strength"]["from"] == "800 MPa / 2" and "from" not in taken["members.outer.tension_strength"]
+    assert _taken_from_skin(skin) and skin["worked_from"] == {f"members.{side}.bearing_strength": "800 MPa / 2" for side in ("inner", "outer")}
+
+
+HALF_IN = JOINT | {"members": JOINT["members"] | {"inner": JOINT["members"]["inner"] | {"bearing_strength": 300.0}}, "worked_from": {"members.inner.bearing_strength": "600 MPa / 2"}}
+
+
+def test_a_plate_as_the_other_has_its_workings_too():
+    change = "Make the outer plates 3 mm thick, the same as the middle plate."
+    stated, answer = [said("members.outer.thickness", 3, "mm")], "The same as the middle plate."
+    first = after(planned(change, stated, answer, asked=planned(change, stated, table=HALF_IN).asking, table=HALF_IN), HALF_IN)
+    assert came_from(first) == {"inner": "600 MPa / 2", "outer": "600 MPa / 2"} and came_from(first, "tension") == {"inner": None, "outer": None}
+    new = [said("members.inner.tension_strength", 900, "MPa"), said("members.inner.bearing_strength", 1200, "MPa")]
+    later = after(planned("Now the middle plate takes 900 MPa in tension and 1200 MPa in bearing.", new, table=first["table"]), first["table"])
+    assert came_from(later) == {"inner": None, "outer": "600 MPa / 2"}
+
+
+@pytest.mark.parametrize("name, answer", [("outer plates of the same material as the middle plate", ""), ("outer plates cut from the middle plate", "The same as the middle plate.")])
+def test_an_option_as_another_plate_has_its_workings_too(name, answer):
+    table = HALF_IN | {"layout": JOINT["layout"] | {"width": 200.0}}
+    case = (name, [said("members.outer.thickness", 1.5, "mm")])
+    out = designed(f"{name}, 1.5 mm thick.", case, table=table)
+    assert bool(out.asking) == bool(answer)
+    out = designed(f"{name}, 1.5 mm thick.", case, answer=answer, asked=out.asking, table=table) if answer else out
+    assert came_from(after(out, table)) == {"inner": "600 MPa / 2", "outer": "600 MPa / 2"}

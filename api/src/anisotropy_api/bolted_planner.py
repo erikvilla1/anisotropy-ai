@@ -15,6 +15,7 @@ Nothing here computes a result (ADR-0001): every number in a step is one the sen
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
 from dataclasses import dataclass, replace
 from typing import Any
 
@@ -276,6 +277,7 @@ def _of_the_skins_material(entries: list[dict[str, Any]], stated: list[dict[str,
     """The entries with the skin's modulus and strengths for the outer plate where they state none, from the description or the joint as it stands.
     Nothing where they say it is of another kind."""
     held = {f"members.{side}.{key}": {"path": "", "value": value, "unit": UNIT_SYSTEMS[table["units"]][bolted_kind(f"members.{side}.{key}")][1] if key != "material" else None}
+            | ({"from": table["worked_from"][f"members.{side}.{key}"]} if f"members.{side}.{key}" in (table.get("worked_from") or {}) else {})
             for side, member in (table.get("members") or {}).items() for key, value in member.items() if key in _OF_A_MATERIAL}
     said = {entry["path"]: entry for entry in (*stated, *entries)}
     skin = {key: said.get(f"members.inner.{key}") or held.get(f"members.inner.{key}") for key in _OF_A_MATERIAL}
@@ -456,6 +458,13 @@ def _of_the_material_before(stands: dict[str, Any], entries: list[dict[str, Any]
     left = bolted_left_behind(table, stands, entries, whole)
     paths = [(f"members.{side}.{key}" if side else f"bolt.{key}", value) for (_, side), values in left.items() for key, value in values.items() if key not in ("name", "material")]
     return [(part, words, path, value) for (part, words), (path, value) in zip(bolted_left_words(stands, left), paths, strict=True)]
+
+
+def _with_their_workings(entries: list[dict[str, Any]], table: dict[str, Any], of: Callable[[str], str] = str) -> list[dict[str, Any]]:
+    """Entries that the engineer did not write, each a value the joint holds, with how that value was worked (ADR-0236 amendment 14). `of`: the path a value is taken from,
+    where it is another part's."""
+    told = table.get("worked_from") or {}
+    return [entry | ({"from": told[of(entry["path"])]} if of(entry["path"]) in told else {}) for entry in entries]
 
 
 _KEYS = {"inner": ("members", "inner"), "outer": ("members", "outer"), "bolt": ("bolt", None)}
@@ -780,7 +789,8 @@ def _as_the_other(entries: list[dict[str, Any]], stands: dict[str, Any], part: s
     and the other lacks is then left behind."""
     plate, stated = (stands.get("members") or {}).get(of) or {}, {entry["path"] for entry in entries}
     row = {"name": f"material of {'the middle plate' if of == 'inner' else 'the outer plates'}"} | {key: plate[key] for key in (*_OF_A_MATERIAL, "name") if key in plate}
-    return [*entries, *({"path": f"members.{part}.{key}", "value": value, "unit": None} for key, value in row.items() if not {f"members.{part}.{key}", f"members.all.{key}"} & stated)]
+    new = [{"path": f"members.{part}.{key}", "value": value, "unit": None} for key, value in row.items() if not {f"members.{part}.{key}", f"members.all.{key}"} & stated]
+    return [*entries, *_with_their_workings(new, stands, lambda path: f"members.{of}.{path.rpartition('.')[2]}")]
 
 
 def _holds_its_own(table: dict[str, Any], part: str) -> bool:
@@ -1089,7 +1099,7 @@ def _settled(entries: list[dict[str, Any]], sentence: str, table: dict[str, Any]
     if left and waits and (doubt := material_words.in_doubt(left, sentence, entries, " and ".join(names) or None)):
         return entries, stands, "", doubt
     if left and material_words.answered(entries) == "kept":
-        entries = [*entries, *material_words.kept(_of_the_material_before(describe_bolted(table, entries), entries, table, False))]
+        entries = [*entries, *_with_their_workings(material_words.kept(_of_the_material_before(describe_bolted(table, entries), entries, table, False)), table)]
         stands = describe_bolted(table, entries)
     else:
         entries = named

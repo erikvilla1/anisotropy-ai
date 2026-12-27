@@ -333,8 +333,11 @@ def _taken_from_skin(table: dict) -> list[str]:
     if own and not same:
         return []
     taken = [key for key in (("thickness", "bearing_strength", "shear_strength", "material") if same else keys) if key not in patch and key in skin]
+    told = table.get("worked_from") or {}
     for key in taken:
         patch[key] = skin[key]
+        if f"members.inner.{key}" in told:
+            table["worked_from"] = told = told | {f"members.outer.{key}": told[f"members.inner.{key}"]}
     return taken
 
 
