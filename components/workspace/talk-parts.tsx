@@ -11,11 +11,11 @@ import { generalLines } from "@/lib/result-why";
 import type { UnreadPart } from "@/lib/studio-api";
 import { UnreadList } from "@/components/studio/proposal-card";
 
-export type Work = "joint" | "repair" | "bolted";
+export type Work = "joint" | "repair" | "bolted" | "scarf";
 
 /** An explanation asked for, in the words of our own pages, or null where they have none to give: the numbers under it stand without.
  * `about` names the subject whose pages are searched first. */
-export async function explained(apiBaseUrl: string, question: string, about?: "repair"): Promise<PlanAnswer["prose"]> {
+export async function explained(apiBaseUrl: string, question: string, about?: "repair" | "scarf"): Promise<PlanAnswer["prose"]> {
   try {
     const { prose, sources } = generalLines(await answerGeneral(apiBaseUrl, question, [], undefined, about));
     return prose.length ? { lines: prose, from: sources.length ? `From our pages: ${sources.join("; ")}` : null } : null;
