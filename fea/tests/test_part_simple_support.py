@@ -11,6 +11,7 @@ axes, is checked without a solve."""
 from __future__ import annotations
 
 import math
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -21,6 +22,8 @@ from anisotropy_engine.laminate import abd_matrices
 from anisotropy_fea.mesher import gmsh_available
 from anisotropy_fea.part_map import read_part_map
 from anisotropy_fea.part_files import FIRST_SYSTEM, abaqus_file, ansys_file, system_angles, system_axes
+from anisotropy_fea import part_solve
+from anisotropy_fea.part_standing import part_standing
 from anisotropy_fea.part_solve import (
     AXES_CHECK,
     MESH_CHECK,
@@ -29,12 +32,14 @@ from anisotropy_fea.part_solve import (
     Applied,
     Hold,
     PartSolveRefused,
+    along_free,
     _plane_held_sets,
     applied_forces,
     held_groups,
     held_nodes,
     loads_as_read,
     node_hold,
+    put_otherwise,
     runs,
     solve,
     write_deck,
@@ -368,8 +373,8 @@ def ends(tmp_path_factory) -> dict[str, tuple]:
     return out
 
 
-def solved_at(ends, name: str, load: str, holds: str = "simply supported", shell: str | None = "calculix"):
-    """The plate drawn as `name` says, solved with `load`: its solve, and the function that turns its vectors back."""
+def stated_at(ends, name: str, load: str, holds: str = "simply supported") -> tuple:
+    """The plate drawn as `name` says: its file, its map and its setup with `load`."""
     (path, mapped), R = ends[name], TURNS[name]
 
     def edge(*at) -> str:
@@ -382,7 +387,12 @@ def solved_at(ends, name: str, load: str, holds: str = "simply supported", shell
              "moment": {"is": "edge moment", "on": end, "moment_N_mm": (R @ [0, PULL_N, 0]).tolist()},
              "pull beside": {"is": "edge force", "on": side, "force_N": (R @ [0, PULL_N, 0]).tolist()},
              "pressure": {"is": "pressure", "on": ["W1"], "pressure_kPa": 3.0, "pushes_on": pushed}}[load]
-    stated = setup(["W1"], CROSS_PLY, supports, [{"id": "L1", **loads}], zero=tuple(R[:, 0].tolist()))
+    return path, mapped, setup(["W1"], CROSS_PLY, supports, [{"id": "L1", **loads}], zero=tuple(R[:, 0].tolist()))
+
+
+def solved_at(ends, name: str, load: str, holds: str = "simply supported", shell: str | None = "calculix"):
+    """The plate drawn as `name` says, solved with `load`: its solve, and the function that turns its vectors back."""
+    (path, mapped, stated), R = stated_at(ends, name, load, holds), TURNS[name]
     return solve(path, mapped, stated, element_size_mm=10.0, shell=shell, plane=False), lambda v: np.asarray(v, dtype=float) @ R
 
 
@@ -522,3 +532,37 @@ def test_the_ansys_files_angles_give_each_edges_own_axes_back_at_every_angle_of_
                     written = [float(number(v)) for v in system_angles(x * short, z)]
                     stated = np.column_stack([x, np.cross(z, x), z])
                     assert np.abs(system_axes(*written) - stated).max() < 1e-7, (half / 2, lean, short)
+
+
+@needs_gmsh
+@needs_ccx
+@pytest.mark.parametrize("name, load", [("at 30 degrees", "pull"), ("at 85 degrees", "pull"), ("at 30 degrees", "pull beside"), ("in space", "pressure")])
+def test_a_load_that_acts_otherwise_than_stated_at_a_held_node_fails_the_balance(ends, name, load, monkeypatch):
+    """ADR-0169 amendment 25: a support's reaction is what its elements need less the stated load, so a load lost at a held node was
+    counted as a reaction along a direction the support leaves free, and the sums balanced: with the loads as they were written before
+    amendment 24, 1,000 N of which 52 N reached the clamped end was marked trusted."""
+    right, _ = solved_at(ends, name, load)
+    assert named(right.answer, "equilibrium")["passed"] and "stated" not in named(right.answer, "equilibrium")["says"]
+    monkeypatch.setattr(part_solve, "loads_as_read", lambda applied, groups: (applied.nodal, applied.couples))
+    wrong, _ = solved_at(ends, name, load)
+    found = named(wrong.answer, "equilibrium")
+    assert not found["passed"] and "a load did not reach the part as stated, and this answer does not stand" in found["says"]
+    _, mapped, stated = stated_at(ends, name, load)
+    stands = part_standing(wrong.answer, mapped, stated)
+    assert stands["trusted"] is False and next(c for c in stands["checks"] if c["name"] == "balance")["verdict"] == "fail"
+
+
+def test_only_what_a_hold_leaves_free_counts_as_astray_and_the_loads_put_on_are_held_to_the_loads_stated():
+    R = turn()
+    simple = Hold((2, 3, 4), R)  # the first of its axes free, and the turns about the second and third
+    assert along_free(simple, R[0] * 3.0 + R[1] * 40.0) == pytest.approx(3.0)
+    assert along_free(simple, R[0] * 50.0 + R[1] * 3.0 + R[2] * 4.0, turns=True) == pytest.approx(5.0)
+    assert along_free(Hold((1, 2, 3)), np.array([1.0, 2.0, 3.0])) == 0.0
+    assert along_free(Hold((3,)), np.array([3.0, 4.0, 9.0])) == pytest.approx(5.0)
+    force = SimpleNamespace(id="L1", kind="edge force", force_N=np.array([10.0, 0.0, 0.0]))
+    press = SimpleNamespace(id="L2", kind="pressure")
+    stated = SimpleNamespace(loads=[force, press])
+    put = {"L1": force.force_N, "L2": np.array([0.0, 0.0, 5.0])}
+    assert put_otherwise(stated, np.array([[4.0, 0.0, 5.0], [6.0, 0.0, 0.0]]), put) == pytest.approx(0.0)
+    assert put_otherwise(stated, np.array([[4.0, 0.0, 5.0], [5.0, 0.0, 0.0]]), put) == pytest.approx(1.0)
+    assert put_otherwise(SimpleNamespace(loads=[]), np.zeros((2, 3)), {}) == 0.0
