@@ -9,6 +9,12 @@ export type SafetyLoad = { load: number; allows: number; margin: number | null; 
 export type RepairSafety = { factor: number; stated: number | null; loads: Record<string, SafetyLoad> };
 type Reached = { name: string; load: number; at: string };
 
+/** The messages the person sent in a repair's talk, oldest first: all of them, or those before the entry `id`, which an answer there goes by. */
+export function messagesOf(entries: readonly { id: number; role: string; text?: string }[], id?: number): string[] {
+  const at = id === undefined ? -1 : entries.findIndex((e) => e.id === id);
+  return (at < 0 ? entries : entries.slice(0, at)).flatMap((e) => (e.role === "user" && e.text ? [e.text] : []));
+}
+
 /** Every load the page holds that the repair reaches, by name, in the unit of its report. Of a repair with a low and a high stated, the low. */
 export function reachedLoads(held: RepairHeld): Reached[] {
   const { report, slice } = held, bond = held.bond ?? null, plies = held.plies && !held.pliesStale ? held.plies : null;

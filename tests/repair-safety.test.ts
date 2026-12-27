@@ -7,7 +7,7 @@ import { readRepairAsk, repairAnswer, sweepTable, type RepairHeld, type RepairSw
 import { isCard, questionAnswered, repairCardWords } from "../lib/repair-card";
 import { repairPlanAnswer } from "../lib/plan-kinds";
 import { factorLine, NO_FACTOR, saidFactor, statedFactors, withoutFactor } from "../lib/repair-safety";
-import { reachedLoads, runFactorLine, safetyAsked } from "../lib/repair-factor";
+import { messagesOf, reachedLoads, runFactorLine, safetyAsked } from "../lib/repair-factor";
 import { repairCompareView } from "../lib/repair-compare";
 import { readRepairSuggestion, repairSuggestionLines } from "../lib/repair-suggestion";
 import { repairSearchLines, type RepairSearch } from "../lib/design-search";
@@ -237,6 +237,24 @@ test("the record of the factors stated is kept message by message, and none is d
   assert.deepEqual(statedFactors("The largest load with no factor of safety?", ["The factor of safety is 2.", "The largest load with no factor of safety?"]), { others: [2] });
   assert.deepEqual(statedFactors(ask, ["The factor of safety is 2.", "Use a 50 % margin.", ask]), { counts: 2, others: ["named"] });
   assert.deepEqual(statedFactors("The load with a factor of safety of 2?", ["The factor of safety is 1.5. The load with a factor of safety of 2?"]), { counts: 2, others: [1.5] });
+  // a question answered again after a later message stated another factor, or none, goes by the later one
+  const own = "The largest load with a factor of safety of 2?";
+  assert.deepEqual(statedFactors(own, [own, "Make each step 15 mm and use a factor of safety of 3."]), { counts: 3, others: [2] });
+  assert.deepEqual(statedFactors(own, [own, "Make each step 15 mm, with no factor of safety."]), { others: [2] });
+  assert.deepEqual(statedFactors(own, ["The factor of safety is 3.", own, "Make each step 15 mm."]), { counts: 2, others: [3] });
+  assert.deepEqual(statedFactors(own, [own, "Use a 50 % margin."]), { counts: 2, others: ["named"] });
   assert.match(factorLine({ counts: 1.5, others: [1.5] }), /It is counted once: 1\.5 is stated more than once\.$/);
   assert.match(factorLine({ others: [2, 3] }), /^No factor of safety is applied\. The factors of safety of 2 and 3 also stated are not in it\.$/);
+});
+
+test("the messages an answer goes by are the person's own, up to its entry and never after it", () => {
+  const talk = [{ id: 1, role: "user", text: "The factor of safety is 2." }, { id: 2, role: "assistant" }, { id: 3, role: "user", text: "Which load?" }, { id: 4, role: "plan" }, { id: 5, role: "user", text: "Use a factor of safety of 3." }];
+  assert.deepEqual(messagesOf(talk, 4), ["The factor of safety is 2.", "Which load?"]);
+  assert.deepEqual(messagesOf(talk).length, 3);
+  assert.deepEqual(messagesOf(talk, 9).length, 3);
+});
+
+test("a question that says no factor of safety is wanted is read as the question it is", () => {
+  for (const words of ["with no factor of safety", "without a factor of safety", "without any safety factor"])
+    assert.deepEqual(readRepairAsk(`At what load does the adhesive yield ${words}?`, "flush"), readRepairAsk("At what load does the adhesive yield?", "flush"), words);
 });

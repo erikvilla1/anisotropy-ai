@@ -14,10 +14,12 @@ import { repairFoundPreview, repairSearchLines, type RepairFound, type RepairSea
 import { checksToWarn, readOwnChecks } from "@/lib/agent-checks";
 import {
   previewPlace, previewRows, readRepairAsk, repairAnswer, routeRepairAsk, subjectAnswer,
-  type RepairAsk, type RepairChangePreview, type RepairMark, type RepairSaid, type RepairSubject, type RepairSuggest, type RepairSweepAnswer, type RepairTopic,
+  type RepairAsk, type RepairChangePreview, type RepairHeld, type RepairMark, type RepairSaid, type RepairSubject, type RepairSuggest, type RepairSweepAnswer, type RepairTopic,
 } from "@/lib/repair-chat";
-import { saidFactor, withFactorSaid, type FactorSaid } from "@/lib/repair-safety";
-import { beforeSaid, isCard, NO_REPAIR, questionAnswered, REPAIR_ASKS, REPAIR_BEGIN, repairWorked, SLICE_ASK, sliceNeeds, STATE_REPAIR, whyThere, type RepairCardAnswer, type RepairForm, type RepairWorked } from "@/lib/repair-card";
+import { statedFactors, withFactorSaid, type FactorSaid } from "@/lib/repair-safety";
+import { messagesOf } from "@/lib/repair-factor";
+import { RunNote, withFactorWorked } from "./repair-run-factor";
+import { beforeSaid, isCard, NO_REPAIR, questionAnswered, REPAIR_ASKS, REPAIR_BEGIN, repairWorked, SLICE_ASK, sliceNeeds, STATE_REPAIR, whyThere, withStated, type RepairCardAnswer, type RepairForm, type RepairWorked } from "@/lib/repair-card";
 import { formOf, formSaid } from "@/lib/joint-card";
 import { showModel, showsChat } from "@/lib/work-view";
 import { pointsAtPick } from "@/lib/ask-words";
@@ -79,7 +81,8 @@ type Entry =
   | { id: number; role: "ask"; ask: string; text: string }
   /** a sentence worked as stages of agents (ADR-0191 amendment 10): the request as the API holds it, each working stage's plan as the
    * page carries it, by the stage's number, and whether the engineer approved it (one approval a request, amendment 8) */
-  | { id: number; role: "request"; said: string; request: AgentRequest; flows: Record<number, KindFlow>; problem: string | null; approved: boolean }
+  | { id: number; role: "request"; said: string; request: AgentRequest; flows: Record<number, KindFlow>; problem: string | null; approved: boolean;
+    /** what the engineer said to change in its stages, sent after the request itself */ changes?: string[] }
   /** a plan that could not be made, in the page's words */
   | { id: number; role: "problem"; title: string; text: string }
   | KeptWordsEntry;
@@ -106,7 +109,7 @@ function answeredBefore(entries: Entry[], id?: number): RepairCardAnswer[] {
   for (const e of (id === undefined ? [...entries] : entries.slice(0, entries.findIndex((x) => x.id === id))).reverse()) {
     if (e.role === "card" && e.answers.length) return e.answers;
     const given = e.role === "plan" ? answersGiven(e.flow).filter((a) => a.state === "done" && a.asks && a.heading) : [];
-    if (given.length) return given.map((a) => ({ heading: a.heading!, lines: a.more, asks: a.asks as RepairTopic, form: formOf(a.form), question: a.question ?? "" }));
+    if (given.length) return given.map((a) => ({ heading: a.heading!, lines: a.more, asks: a.asks as RepairTopic, form: formOf(a.form), question: a.question ?? "", ...(a.counted ? { counted: true } : {}) }));
   }
   return [];
 }
@@ -115,6 +118,9 @@ function answeredBefore(entries: Entry[], id?: number): RepairCardAnswer[] {
 const talking = (): boolean => typeof window !== "undefined" && showsChat(window.location.search);
 /** Questions to answer on the repair as it is, once it is worked; after a change, what was changed and the repair before it. */
 type Due = { questions: { question: string; form: RepairForm }[]; read?: string[]; was?: { repair: RepairDescription; report: RepairReport | null } };
+
+/** What is under way while the engine works what a factor of safety allows. */
+const WITH_FACTOR = "Working the loads with the factor of safety";
 
 /** The answer to words that only asked for a patch repair: the page they opened is it. */
 const OPENED: RepairSaid = { kind: "opened", heading: "Patch repair", lines: ["Say what to change in the repair shown here, or ask about it."], data: {} };
@@ -305,17 +311,25 @@ export function RepairChat() {
     }
     if (ask.route !== "repair-result" && ask.route !== "repair-reference") return false;
     const { held, answer } = live.current, form = formSaid(message);
-    const { found, explains } = questionAnswered(message, form, held);
-    const card = isCard(found) && answer && !stale ? { answers: [found], worked: repairWorked(answer, held.slice) } : null;
-    if (!card && (ask.route === "repair-result" || !explains)) return false;
+    const said = [...messagesOf(live.current.entries), message], { found, explains } = questionAnswered(message, form, held, said);
+    const works = isCard(found) && !!answer && !stale;
+    if (!works && (ask.route === "repair-result" || !explains)) return false;
     const mark = repairAnswer(ask, held).mark;
     if (mark) marks.show(mark);
     say({ id: nextId(), role: "user", text: message });
-    if (!explains) { say({ id: nextId(), role: "card", ...card! }); return true; }
+    const waits = works && withFactorWorked(apiBaseUrl, held, [message], said, ([counted]) => {
+      const { found } = questionAnswered(message, form, counted, said);
+      const card = { answers: isCard(found) ? [found] : [], worked: repairWorked(answer, held.slice) };
+      if (!explains) { setFinding(null); say({ id: nextId(), role: "card", ...card }); return; }
+      setFinding("Finding why");
+      void explained(apiBaseUrl, message).then((prose) => { setFinding(null); say({ id: nextId(), role: "card", ...card, prose }); });
+    });
+    if (waits) setFinding(WITH_FACTOR);
+    if (works) return true;
     setFinding("Finding why");
     void explained(apiBaseUrl, message).then((prose) => {
       setFinding(null);
-      say(card ? { id: nextId(), role: "card", ...card, prose } : prose ? { id: nextId(), role: "explained", question: message, prose }
+      say(prose ? { id: nextId(), role: "explained", question: message, prose }
         : { id: nextId(), role: "problem", title: "Our pages do not cover that yet", text: "Ask why the shear stress is highest where it is, what peel stress is, or what a sweep's pick means." });
     });
     return true;
@@ -333,7 +347,14 @@ export function RepairChat() {
     if (talking() && answerInTalk(message, ask)) return;
     if (ask.route === "repair-search") { searchFor(message, repair); return; } // the best 3 of a bounded search (ADR-0209), nothing applied
     if (ask.route === "repair-suggest") { suggestFor(message, repair, true); return; } // one change to try (ADR-0165 amendment 1), worked by the engine
-    let said = repairAnswer(ask, heldOf(repairContext));
+    const held = heldOf(repairContext), messages = [...messagesOf(live.current.entries), message], stated = withStated(ask, message, messages);
+    let said = repairAnswer(stated, held);
+    if (said.kind === "result") { // answered from what the page holds, once the engine has worked the factor of safety where one counts
+      if (said.mark) marks.show(said.mark);
+      say({ id: nextId(), role: "user", text: message });
+      if (withFactorWorked(apiBaseUrl, held, [message], messages, ([counted]) => { setFinding(null); say({ id: nextId(), role: "assistant", message, said: repairAnswer(stated, counted) }); })) setFinding(WITH_FACTOR);
+      return;
+    }
     if (said.mark) marks.show(said.mark); // the peak it names, picked on the model with its numbers
     next.current += 2;
     const id = next.current;
@@ -353,6 +374,7 @@ export function RepairChat() {
       if (!apiBaseUrl) { update(id, { waiting: false, problem: offline }); return; }
       sweepRepair(apiBaseUrl, repair, ask.sweep, cutFaces).then((sweep) => update(id, { sweep, waiting: false })).catch(failed("The sweep could not be run. Try again."));
     } else if (said.kind === "reference" && apiBaseUrl) {
+      withFactorWorked(apiBaseUrl, held, [message], messages, ([counted]) => { if (counted.safety) update(id, { said: repairAnswer(stated, counted) }); });
       repairReferences(apiBaseUrl, message).then((references) => update(id, { references, waiting: false })).catch(() => update(id, { references: [], waiting: false }));
     } else if (said.kind === "solve") {
       startSolve(id);
@@ -516,7 +538,7 @@ export function RepairChat() {
       const request = await changeRepairStage(apiBaseUrl, entry.request.id, at.n, text, live.current.repair);
       const plan = request.stages.find((s) => s.n === at.n)?.plan;
       setEntries((list) => list.map((e) => (e.id === at.id && e.role === "request"
-        ? { ...e, request, flows: plan ? { ...e.flows, [at.n]: newKindFlow(plan) } : e.flows, problem: null } : e)));
+        ? { ...e, request, changes: [...(e.changes ?? []), text], flows: plan ? { ...e.flows, [at.n]: newKindFlow(plan) } : e.flows, problem: null } : e)));
     } catch (error) {
       const problem = error instanceof StudioError ? error.message : "The change could not be planned. Try again.";
       setEntries((list) => list.map((e) => (e.id === at.id && e.role === "request" ? { ...e, problem } : e)));
@@ -554,15 +576,19 @@ export function RepairChat() {
     if (problem) { setDue(null); say({ id: nextId(), role: "problem", title: "The repair is not worked", text: problem }); return; }
     if (!answer || stale) return;
     setDue(null);
-    const { held } = live.current, found = due.questions.map((d) => questionAnswered(d.question, d.form, held)), answers = saidOnce(found.flatMap((f) => (isCard(f.found) ? [f.found] : [])), (a) => a.heading);
-    const said = found.map((f) => f.found).find((f) => !isCard(f)), was = due.was && answers.length ? beforeSaid(due.was.report, answer.report, answers[0].asks) : null;
-    if (was) answers[0] = { ...answers[0], lines: [...answers[0].lines, was] };
-    const card = (prose?: PlanAnswer["prose"]) => say(answers.length ? { id: nextId(), role: "card", answers, worked: repairWorked(answer, held.slice), prose, read: due.read, was: due.was?.repair }
-      : { id: nextId(), role: "assistant", message: due.questions[0]?.question ?? "", said: said as RepairSaid });
-    const why = due.questions.find((_, k) => found[k].explains);
-    if (!why) { card(); return; }
-    setFinding("Finding why");
-    void explained(apiBaseUrl, why.question).then((prose) => { setFinding(null); card(prose); });
+    const { held, entries } = live.current, messages = messagesOf(entries);
+    const waits = withFactorWorked(apiBaseUrl, held, due.questions.map((d) => d.question), messages, (counted) => {
+      const found = due.questions.map((d, k) => questionAnswered(d.question, d.form, counted[k], messages)), answers = saidOnce(found.flatMap((f) => (isCard(f.found) ? [f.found] : [])), (a) => a.heading);
+      const said = found.map((f) => f.found).find((f) => !isCard(f)), was = due.was && answers.length ? beforeSaid(due.was.report, answer.report, answers[0].asks, answers[0].counted) : null;
+      if (was) answers[0] = { ...answers[0], lines: [...answers[0].lines, was] };
+      const card = (prose?: PlanAnswer["prose"]) => { setFinding(null); say(answers.length ? { id: nextId(), role: "card", answers, worked: repairWorked(answer, held.slice), prose, read: due.read, was: due.was?.repair }
+        : { id: nextId(), role: "assistant", message: due.questions[0]?.question ?? "", said: said as RepairSaid }); };
+      const why = due.questions.find((_, k) => found[k].explains);
+      if (!why) { card(); return; }
+      setFinding("Finding why");
+      void explained(apiBaseUrl, why.question).then(card);
+    });
+    if (waits) setFinding(WITH_FACTOR);
   }, [due, answer, stale, working, problem, apiBaseUrl]); // eslint-disable-line react-hooks/exhaustive-deps
   const again = (answers: RepairCardAnswer[]) => setDue({ questions: answers.map((a) => ({ question: a.question, form: a.form })) });
 
@@ -653,7 +679,7 @@ export function RepairChat() {
                   {e.role === "request" ? (
                     <StageCard request={e.request} problem={e.problem} approved={e.approved} changing={changing?.id === e.id ? changing.n : null} onKeep={() => setChanging(null)}
                       planOf={(stage) => (e.flows[stage.n] ? (
-                        <RepairPlanCard flow={e.flows[stage.n]} onFlow={(change) => updateFlow(e.id, change, stage.n)} onApprove={() => void approve(e.id, stage.n)}
+                        <RepairPlanCard flow={e.flows[stage.n]} said={[...messagesOf(entries, e.id), ...(e.changes ?? [])]} onFlow={(change) => updateFlow(e.id, change, stage.n)} onApprove={() => void approve(e.id, stage.n)}
                           onEdit={() => beginChange(e.id, stage.n)} onPlanAgain={() => void planFor(null, e.request.ask)} onUsual={() => answerUsual(e.said)}
                           stage={{ agents: stage.stepAgents, onEnded: () => void closeStage(e.id, stage.n) }} />
                       ) : null)} />
@@ -665,17 +691,17 @@ export function RepairChat() {
                   ) : e.role === "ask" ? (
                     <div className="ac-ask"><p data-testid="plan-question">{keepUnits(e.text)}</p></div>
                   ) : e.role === "plan" && e.talk ? (
-                    <RepairTalkCard flow={e.flow} last={answeredBefore(entries, e.id)} onFlow={(change) => updateFlow(e.id, change)} onApprove={() => void approve(e.id)} onEdit={() => edit(e.id, e.flow.plan.ask)}
+                    <RepairTalkCard flow={e.flow} said={messagesOf(entries, e.id)} last={answeredBefore(entries, e.id)} onFlow={(change) => updateFlow(e.id, change)} onApprove={() => void approve(e.id)} onEdit={() => edit(e.id, e.flow.plan.ask)}
                       onPlanAgain={() => void planFor(null, e.flow.plan.ask, planCase(e.flow.plan)?.done.slice(0, -1))} onUsual={() => answerUsual(e.said)}
                       onUndo={() => { if (e.flow.repairBefore) replace(e.flow.repairBefore.repair); }} onAgain={again} onRun={() => nextCase(e.flow)} />
                   ) : e.role === "plan" ? (
-                    <RepairPlanCard flow={e.flow} onFlow={(change) => updateFlow(e.id, change)} onApprove={() => void approve(e.id)}
+                    <RepairPlanCard flow={e.flow} said={messagesOf(entries, e.id)} onFlow={(change) => updateFlow(e.id, change)} onApprove={() => void approve(e.id)}
                       onEdit={() => edit(e.id, e.flow.plan.ask)} onPlanAgain={() => void planFor(null, e.flow.plan.ask, planCase(e.flow.plan)?.done.slice(0, -1))}
                       onUsual={() => answerUsual(e.said)} onRun={() => nextCase(e.flow)} />
                   ) : e.role === "problem" ? (
                     <><h4>{e.title}</h4><p className="chat-problem" role="alert" data-testid="plan-failed">{e.text}</p></>
                   ) : (
-                    <Answer entry={e} talk={onTalk} onExample={empty && (e.said.kind === "opened" || e.said.heading === NO_REPAIR.heading) ? fromExample : undefined} stale={!!e.from && !e.outcome && !sameRepair(e.from, repair)} current={sameRepair(repair, e.preview?.repair ?? e.sweep?.picked ?? repair)}
+                    <Answer entry={e} factor={statedFactors("", messagesOf(entries, e.id))} talk={onTalk} onExample={empty && (e.said.kind === "opened" || e.said.heading === NO_REPAIR.heading) ? fromExample : undefined} stale={!!e.from && !e.outcome && !sameRepair(e.from, repair)} current={sameRepair(repair, e.preview?.repair ?? e.sweep?.picked ?? repair)}
                       onApply={(next) => apply(e, next)} onDismiss={() => update(e.id, { outcome: "dismissed" })}
                       onPick={(row) => e.search && update(e.id, { picked: row.rank, preview: repairFoundPreview(e.search, row) })}
                       onAgain={() => send(e.message)} onUndo={() => { if (e.from) { replace(e.from); update(e.id, { outcome: "undone" }); } }} onSolve={() => startSolve()} onFollow={() => startBond()} onCarry={() => startPlies()}
@@ -731,18 +757,18 @@ type Handlers = { onAgain(): void; onApply(next: RepairDescription | null | unde
 /** A repair a public report worked or tested (ADR-0242): told whole under the answer, with its report and page. */
 const published = (section: ReferenceSection) => section.id.startsWith("worked-repairs:");
 
-function Answer({ entry, talk, stale, current, onAgain, onApply, onDismiss, onUndo, onPick, onSolve, onFollow, onCarry, onShow, onSuggest, onExample }: { entry: Said; talk: boolean; stale: boolean; current: boolean; onExample?(): void } & Handlers) {
+function Answer({ entry, factor, talk, stale, current, onAgain, onApply, onDismiss, onUndo, onPick, onSolve, onFollow, onCarry, onShow, onSuggest, onExample }: { entry: Said; /** the factor of safety the person stated up to it */ factor: FactorSaid; talk: boolean; stale: boolean; current: boolean; onExample?(): void } & Handlers) {
   const { said } = entry;
   const { href } = useConversation();
-  if (said.kind === "suggestion") return <Suggested entry={entry} stale={stale} current={current} onApply={() => onApply(entry.preview?.repair)} onDismiss={onDismiss} onUndo={onUndo} />;
-  if (said.kind === "search") return <Searched entry={entry} stale={stale} current={current} onApply={() => onApply(entry.preview?.repair)} onDismiss={onDismiss} onUndo={onUndo} onPick={onPick} />;
+  if (said.kind === "suggestion") return <Suggested entry={entry} factor={factor} stale={stale} current={current} onApply={() => onApply(entry.preview?.repair)} onDismiss={onDismiss} onUndo={onUndo} />;
+  if (said.kind === "search") return <Searched entry={entry} factor={factor} stale={stale} current={current} onApply={() => onApply(entry.preview?.repair)} onDismiss={onDismiss} onUndo={onUndo} onPick={onPick} />;
   if (said.kind === "preview" || said.kind === "sweep") {
     if (talk && said.kind === "sweep" && !entry.sweep) return entry.problem ? <div className="ac-gap" role="alert" data-testid="repair-gap"><p><strong>{keepUnits(entry.problem)}</strong></p></div>
       : <Doing what="repair" done={[]} now="Working it by hand at each value" />;
     if (entry.problem) return <><h4>{said.kind === "sweep" ? "Not swept" : "Not previewed"}</h4><p className="chat-problem" role="alert" data-testid="repair-chat-problem">{entry.problem}</p></>;
-    if (entry.preview) return <Preview preview={entry.preview} factor={saidFactor(entry.message)} outcome={entry.outcome} stale={stale} current={current} onApply={() => onApply(entry.preview?.repair)} onDismiss={onDismiss} onUndo={onUndo} />;
+    if (entry.preview) return <Preview preview={entry.preview} factor={factor} outcome={entry.outcome} stale={stale} current={current} onApply={() => onApply(entry.preview?.repair)} onDismiss={onDismiss} onUndo={onUndo} />;
     if (entry.sweep) {
-      return <Sweep sweep={entry.sweep} factor={saidFactor(entry.message)} assumed={said.data.assumed === true} worked={{ onAgain, outcome: entry.outcome, stale, current, onApply: () => onApply(entry.sweep?.picked), onDismiss, onUndo }} />;
+      return <Sweep sweep={entry.sweep} factor={factor} assumed={said.data.assumed === true} worked={{ onAgain, outcome: entry.outcome, stale, current, onApply: () => onApply(entry.sweep?.picked), onDismiss, onUndo }} />;
     }
     const loaded = said.kind === "sweep" && !!(said.data.sweep as { load?: number } | undefined)?.load;
     return (
@@ -759,9 +785,9 @@ function Answer({ entry, talk, stale, current, onAgain, onApply, onDismiss, onUn
       </div>
     );
   }
-  if (said.kind === "solve") return <Solved entry={entry} talk={talk} />;
-  if (said.kind === "bond") return <Followed entry={entry} />;
-  if (said.kind === "plies") return <Carried entry={entry} />;
+  if (said.kind === "solve") return <Solved entry={entry} factor={factor} talk={talk} />;
+  if (said.kind === "bond") return <Followed entry={entry} factor={factor} />;
+  if (said.kind === "plies") return <Carried entry={entry} factor={factor} />;
   // a section is shown only in the product's own words (ADR-0091): one that names a tool of ours is left out, and its equations and tables
   const references = (entry.references ?? []).filter((s) => !bannedIn(`${s.title}\n${s.text}`).length && prose(s.text).length);
   const reference = said.kind === "reference";
@@ -801,29 +827,32 @@ function Answer({ entry, talk, stale, current, onAgain, onApply, onDismiss, onUn
   );
 }
 
+/** What the page holds, where it is worked for the repair as it stands; null while it is not. */
+const heldNow = (ctx: ReturnType<typeof useRepair>): RepairHeld | null => (ctx.answer && !ctx.stale && !ctx.working ? heldOf(ctx) : null);
+
 /** A solve started from the chat: said while it runs, then worded from the solved slice the page holds, or the reason it has none. */
-function Solved({ entry, talk }: { entry: Said; talk: boolean }) {
-  const { solve, solveStale, solving, solveProblem, answer, stale } = useRepair();
+function Solved({ entry, factor, talk }: { entry: Said; factor: FactorSaid; talk: boolean }) {
+  const ctx = useRepair(), { solve, solveStale, solving, solveProblem, answer, stale } = ctx;
   if (talk && (!entry.solved || solving)) return <Doing what="repair" done={[]} now="Solving the slice with finite elements, a few seconds" />;
   if (!entry.solved || solving) return <><h4>{entry.said.heading}</h4><p className="chat-typing">{entry.said.lines[0]}</p></>;
   if (solveProblem) return <><h4>Not solved</h4><p className="chat-problem" role="alert" data-testid="repair-chat-problem">{solveProblem}</p></>;
   if (!solve || solveStale) return <><h4>The repair changed since</h4><p>Solve the slice again for the repair as it stands.</p></>;
-  if (talk) return <SliceCard solve={solve} factor={saidFactor(entry.message)} worked={answer && !stale ? repairWorked(answer) : null} actions={<button type="button" onClick={showModel} data-testid="repair-slice-show">Show it in FEA</button>} />;
+  if (talk) return <SliceCard solve={solve} factor={factor} held={heldNow(ctx)} worked={answer && !stale ? repairWorked(answer) : null} actions={<button type="button" onClick={showModel} data-testid="repair-slice-show">Show it in FEA</button>} />;
   const words = sliceWords(solve.report);
   return (
     <div data-testid="repair-chat-solved">
       <h4>{words.first ? keepUnits(words.first.replace(/\.$/, "")) : "The slice is solved"}</h4>
       <p>{keepUnits(words.shear)}</p>
       <p>{keepUnits(words.peel)}</p>
-      <p className="chat-note">{withFactorSaid(NOT_THE_STRENGTH, saidFactor(entry.message))}</p>
+      <RunNote limit={NOT_THE_STRENGTH} factor={factor} held={heldNow(ctx)} heading={words.first} lines={[words.shear, words.peel]} />
     </div>
   );
 }
 
 /** A run of the bond started from the chat: said while it runs, then worded from the followed bond the page holds, or the reason it
  * has none. */
-function Followed({ entry }: { entry: Said }) {
-  const { bond, bondStale, following, bondProblem } = useRepair();
+function Followed({ entry, factor }: { entry: Said; factor: FactorSaid }) {
+  const ctx = useRepair(), { bond, bondStale, following, bondProblem } = ctx;
   if (!entry.solved || following) return <><h4>{entry.said.heading}</h4><p className="chat-typing">{entry.said.lines[0]}</p></>;
   if (bondProblem) return <><h4>Not followed</h4><p className="chat-problem" role="alert" data-testid="repair-chat-problem">{bondProblem}</p></>;
   if (!bond || bondStale) return <><h4>The repair changed since</h4><p>Follow the bond again for the repair as it stands.</p></>;
@@ -833,15 +862,15 @@ function Followed({ entry }: { entry: Said }) {
       <h4>{keepUnits(words.headline)}</h4>
       <p>{keepUnits(words.softens)}</p>
       {words.extent ? <p>{keepUnits(words.extent)}</p> : <p>{keepUnits(words.short)}</p>}
-      {bond.report.let_go ? <p className="chat-note">{withFactorSaid(LET_GO_IS_NOT_THE_STRENGTH, saidFactor(entry.message))}</p> : null}
+      {bond.report.let_go ? <RunNote limit={LET_GO_IS_NOT_THE_STRENGTH} factor={factor} held={heldNow(ctx)} heading={words.headline} lines={[words.softens]} /> : null}
     </div>
   );
 }
 
 /** A run with the plies damaging started from the chat: a job, so the answer follows it as the page does, says what it is doing while
  * it is under way, and is then worded from the run the page holds, or gives the reason it has none. */
-function Carried({ entry }: { entry: Said }) {
-  const { plies, pliesStale, carrying, pliesProblem } = useRepair();
+function Carried({ entry, factor }: { entry: Said; factor: FactorSaid }) {
+  const ctx = useRepair(), { plies, pliesStale, carrying, pliesProblem } = ctx;
   if (pliesProblem) return <><h4>Not carried</h4><p className="chat-problem" role="alert" data-testid="repair-chat-problem">{pliesProblem}</p></>;
   if (!entry.solved || carrying || !plies) return <><h4>{entry.said.heading}</h4><p className="chat-typing">{entry.said.lines[0]}</p></>;
   if (pliesStale) return <><h4>The repair changed since</h4><p>Carry it again for the repair as it stands.</p></>;
@@ -856,18 +885,18 @@ function Carried({ entry }: { entry: Said }) {
       <p>{keepUnits(words.softens)}</p>
       {words.gives ? <p>{keepUnits(words.gives)}</p> : null}
       {words.unsettled ? <p data-testid="repair-chat-unsettled">{keepUnits(words.unsettled)}</p> : null}
-      <p className="chat-note">{withFactorSaid(CARRIES_IS_NOT_THE_STRENGTH, saidFactor(entry.message))}</p>
+      <RunNote limit={CARRIES_IS_NOT_THE_STRENGTH} factor={factor} held={heldNow(ctx)} heading={words.headline} lines={[words.range, words.bracket, words.softens]} />
     </div>
   );
 }
 
 /** One change to try (ADR-0165 amendment 1): the change as the heading, the first limit before and after in bold, the basis of the pick
  * and why, then the change's preview card with Apply, and what else was tried under Details. */
-function Suggested({ entry, stale, current, onApply, onDismiss, onUndo }: { entry: Said; stale: boolean; current: boolean; onApply(): void; onDismiss(): void; onUndo(): void }) {
+function Suggested({ entry, factor, stale, current, onApply, onDismiss, onUndo }: { entry: Said; factor: FactorSaid; stale: boolean; current: boolean; onApply(): void; onDismiss(): void; onUndo(): void }) {
   if (entry.problem) return <><h4>No suggestion right now</h4><p className="chat-problem" role="alert" data-testid="repair-chat-problem">{entry.problem}</p></>;
   if (entry.waiting || !entry.suggestion) return <><h4>{entry.said.heading}</h4>{entry.said.lines.map((l) => <p key={l}>{keepUnits(l)}</p>)}
     {entry.waiting ? <p className="chat-typing">Working each change on a copy of the repair…</p> : null}</>;
-  const lines = repairSuggestionLines(entry.suggestion, saidFactor(entry.message));
+  const lines = repairSuggestionLines(entry.suggestion, factor);
   return (
     <div className="chat-suggestion" data-testid="repair-suggestion" data-state={entry.suggestion.state}>
       <h4 data-testid="repair-chat-heading">{keepUnits(lines.heading)}</h4>
@@ -875,7 +904,7 @@ function Suggested({ entry, stale, current, onApply, onDismiss, onUndo }: { entr
       {lines.basis ? <p className="chat-note" data-testid="repair-suggestion-basis">{keepUnits(lines.basis)}</p> : null}
       {lines.why ? <p>{keepUnits(lines.why)}</p> : null}
       {lines.factor ? <p className="chat-note" data-testid="repair-suggestion-factor">{keepUnits(lines.factor)}</p> : null}
-      {entry.preview ? <Preview preview={entry.preview} factor={saidFactor(entry.message)} outcome={entry.outcome} stale={stale} current={current} onApply={onApply} onDismiss={onDismiss} onUndo={onUndo} /> : null}
+      {entry.preview ? <Preview preview={entry.preview} factor={factor} outcome={entry.outcome} stale={stale} current={current} onApply={onApply} onDismiss={onDismiss} onUndo={onUndo} /> : null}
       {lines.details.length ? (
         <details className="chat-details"><summary>Details</summary>{lines.details.map((d) => <p key={d}>{keepUnits(d)}</p>)}</details>
       ) : null}
@@ -885,14 +914,14 @@ function Suggested({ entry, stale, current, onApply, onDismiss, onUndo }: { entr
 
 /** A search of many repairs (ADR-0209): how many do better, the rule they are ranked by, each repair in one line with its changes, the one
  * shown as a preview with Apply, a button to show each other, and that a hand calculation ranked them. */
-function Searched({ entry, stale, current, onApply, onDismiss, onUndo, onPick }: {
-  entry: Said; stale: boolean; current: boolean; onApply(): void; onDismiss(): void; onUndo(): void; onPick(row: RepairFound): void;
+function Searched({ entry, factor, stale, current, onApply, onDismiss, onUndo, onPick }: {
+  entry: Said; factor: FactorSaid; stale: boolean; current: boolean; onApply(): void; onDismiss(): void; onUndo(): void; onPick(row: RepairFound): void;
 }) {
   if (entry.problem) return <><h4>No search right now</h4><p className="chat-problem" role="alert" data-testid="repair-chat-problem">{entry.problem}</p></>;
   if (entry.waiting || !entry.search) return <><h4>{entry.said.heading}</h4>{entry.said.lines.map((l) => <p key={l}>{keepUnits(l)}</p>)}
     {entry.waiting ? <p className="chat-typing">Working repairs by hand on copies of the repair…</p> : null}</>;
   const search = entry.search;
-  const lines = repairSearchLines(search, saidFactor(entry.message));
+  const lines = repairSearchLines(search, factor);
   return (
     <div className="chat-suggestion" data-testid="repair-search" data-state={search.state}>
       <h4 data-testid="repair-chat-heading">{keepUnits(lines.heading)}</h4>
@@ -910,7 +939,7 @@ function Searched({ entry, stale, current, onApply, onDismiss, onUndo, onPick }:
           </li>
         ))}</ol>
       ) : null}
-      {entry.preview ? <Preview preview={entry.preview} factor={saidFactor(entry.message)} outcome={entry.outcome} stale={stale} current={current} onApply={onApply} onDismiss={onDismiss} onUndo={onUndo} /> : null}
+      {entry.preview ? <Preview preview={entry.preview} factor={factor} outcome={entry.outcome} stale={stale} current={current} onApply={onApply} onDismiss={onDismiss} onUndo={onUndo} /> : null}
       <p className="chat-note" data-testid="repair-search-note">{keepUnits(lines.note)}</p>
     </div>
   );

@@ -52,6 +52,8 @@ export type PlanAnswer = { state: "running" | "done" | "failed"; heading: string
   /** a bonded joint's answer in its conversation (ADR-0184 amendment 31): the question, what it asks, the form it takes, and the explanation
    * our pages gave where one was asked for */
   question?: string; asks?: string; form?: string; prose?: { lines: string[]; from: string | null } | null;
+  /** its heading is a load with the factor of safety stated in it (ADR-0136 amendment 14) */
+  counted?: boolean;
   /** a joint's check by the solid model: the hand answer's shear and the model's along the bond, for the graph under its words */
   beside?: JointBeside | null;
   /** a joint's comparison at several values of one input (ADR-0184 amendment 32), with the joint it was worked on */

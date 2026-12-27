@@ -14,7 +14,7 @@ import {
   type BondReport, type PliesPlace, type PliesReport, type RepairDescription, type RepairField, type RepairKind, type RepairReport, type SliceReport, type SolveNeed,
 } from "./repair";
 import { askedLevel } from "./asked-level";
-import { factorInFigures, factorLine, recordOf, saidFactor, withFactorLine, withoutFactor, type FactorSaid } from "./repair-safety";
+import { factorInFigures, factorLine, recordOf, saidFactor, withFactorLine, withoutFactor, withoutNone, type FactorSaid } from "./repair-safety";
 import { countedAnswer, type RepairSafety } from "./repair-factor";
 import { askedStep, askedStress, inPlies, pliesWords as pliesNamed, stressWords, type AskedStress } from "./asked-stress";
 import { ANSWERS, clauses, isQuestion, toldAndAsked } from "./ask-words";
@@ -463,7 +463,7 @@ function following(text: string, before: RepairAsk | undefined): RepairAsk | nul
 /** What a message asks of the repair's chat. `before` is what the message before it was read as, which a fragment leans on. */
 export function readRepairAsk(message: string, kind: RepairKind = "flush", before?: RepairAsk): RepairAsk {
   const safety = saidFactor(message), read = readAsk(factorInFigures(message), kind, before);
-  if (safety === undefined) return read;
+  if (safety === undefined) return read.route === "repair-result" && read.topic === "verdict" ? readAsk(withoutNone(message), kind, before) : read;
   // a change takes its value from what is left: "at what load does it yield with a factor of safety of 2" sets no load of 2
   const ask = read.route === "repair-change" ? readAsk(withoutFactor(message), kind, before) : read;
   if (ask.route === "repair-reference") return { ...ask, safety };

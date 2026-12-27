@@ -40,6 +40,10 @@ const PHRASE = new RegExp(String.raw`(?:,\s*)?(?:\b(?:with|using|at|for|and|unde
 /** The message without its factors and margins, so that no figure of theirs is read as a load, a size or a count. */
 export const withoutFactor = (text: string): string => factorInFigures(text).replace(PHRASE, " ").replace(/\s+([?.!,;])/g, "$1").replace(/ {2,}/g, " ").replace(/^[\s.,;]+(?!\d)/, "").trim();
 
+const NONE_SAID = new RegExp(String.raw`(?:,\s*)?(?:\b(?:with|and|but)\s+)?${NONE.source}`, "gi");
+/** The message without its words that no factor applies, so that "safety" in them is not read as a verdict asked for. */
+export const withoutNone = (text: string): string => text.replace(NONE_SAID, " ").replace(/\s+([?.!,;])/g, "$1").replace(/ {2,}/g, " ").trim();
+
 /** The plain record of the factors of safety a person stated (amendment 14): the one an answer `counts`, and every `other` one, or margin
  * "named" and not read, which its line names as not in the load. Whether a load already had a factor put in it is never worked out from the
  * numbers: what was stated is listed, and what was counted is said. */
@@ -60,11 +64,13 @@ function factorOf(message: string): number | null {
   return typeof whole === "number" ? whole : whole === "named" && typeof each[0] === "number" && each.every((f) => f === each[0]) ? each[0] : null;
 }
 /** The record of what the person stated: `talk`, their messages up to this answer's, oldest first, and `own`, the question answered. The
- * question's own factor counts; else the last one stated, unless a later message says that none applies. */
+ * question's own factor counts, unless a message after the one that stated it states another: a question answered again after a change goes by
+ * the newest. Else the last one stated counts, unless a later message says that none applies. */
 export function statedFactors(own: string, talk: readonly string[]): FactorSaid {
   const messages = talk.length ? talk : [own], all = messages.flatMap(factorsIn);
   let counts = factorOf(own);
-  if (counts === null && own.search(NONE) < 0) for (const message of messages) counts = factorOf(message) ?? (message.search(NONE) < 0 ? counts : null);
+  const from = counts === null ? 0 : messages.findLastIndex((message) => factorsIn(message).includes(counts!)) + 1 || messages.length;
+  if (counts !== null || own.search(NONE) < 0) for (const message of messages.slice(from)) counts = factorOf(message) ?? (message.search(NONE) < 0 ? counts : null);
   const at = counts === null ? -1 : all.lastIndexOf(counts), others = all.filter((_, i) => i !== at);
   return counts === null && !others.length ? undefined : counts === null ? { others } : { counts, others };
 }

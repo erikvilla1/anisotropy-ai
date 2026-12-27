@@ -18,10 +18,10 @@ const TALK = JSON.parse(readFileSync("tests/fixtures/planner/repair-talk.json", 
 const read = (name: string) => JSON.parse(readFileSync(`tests/fixtures/repair/${name}.json`, "utf-8"));
 const EXAMPLE = read("example-answer"), SOLVE = read("example-solve");
 
-type Sent = { asked: { ask: string; repair: unknown }[]; approved: unknown[]; reported: string[]; explained: string[]; changes: unknown[]; sweeps: { quantity: string; values?: number[] }[]; solved: number };
+type Sent = { asked: { ask: string; repair: unknown }[]; approved: unknown[]; reported: string[]; explained: string[]; changes: unknown[]; sweeps: { quantity: string; values?: number[] }[]; solved: number; factors: number[] };
 /** Plays the API: `turns` are the plans in the order they are asked for. */
-async function play(page: Page, turns: Turn[], planner = true): Promise<Sent> {
-  const sent: Sent = { asked: [], approved: [], reported: [], explained: [], changes: [], sweeps: [], solved: 0 };
+async function play(page: Page, turns: Turn[], planner = true, safety = false): Promise<Sent> {
+  const sent: Sent = { asked: [], approved: [], reported: [], explained: [], changes: [], sweeps: [], solved: 0, factors: [] };
   const answers = [TALK.stated.answer, TALK.changed.answer, TALK.unloaded.answer];
   await page.route(/\/v1\/.*/, (route: Route) => {
     const request = route.request(), path = new URL(request.url()).pathname;
@@ -38,9 +38,17 @@ async function play(page: Page, turns: Turn[], planner = true): Promise<Sent> {
     }
     if (path === "/v1/repairs/changes") { sent.changes.push((request.postDataJSON() as { change: unknown }).change); return reply(200, TALK.changed.preview); }
     if (path === "/v1/repairs/sweeps") {
-      const { sweep } = request.postDataJSON() as { sweep: { quantity: string; values?: number[]; load?: number } };
+      const { sweep } = request.postDataJSON() as { sweep: { quantity: string; values?: number[]; load?: number; factor?: number } };
       sent.sweeps.push(sweep);
-      return reply(200, sweep.values ? TALK.compared : sweep.load ? read("example-sweep") : TALK.swept);
+      return reply(200, sweep.values ? TALK.compared : sweep.factor ? read("example-sweep-factor") : sweep.load ? read("example-sweep") : TALK.swept);
+    }
+    if (path === "/v1/repairs/safety" && safety) { // what the engine answers: each load over the factor, and whether that keeps the load stated
+      const asked = request.postDataJSON() as { factor: number; stated: number | null; loads: Record<string, number> };
+      sent.factors.push(asked.factor);
+      return reply(200, { factor: asked.factor, stated: asked.stated, loads: Object.fromEntries(Object.entries(asked.loads).map(([name, load]) => {
+        const allows = Math.abs(load) / asked.factor;
+        return [name, { load, allows, margin: asked.stated === null ? null : allows / Math.abs(asked.stated) - 1, kept: asked.stated === null ? null : allows >= Math.abs(asked.stated) }];
+      })) });
     }
     if (path === "/v1/repairs/solve") { sent.solved += 1; return reply(200, SOLVE); }
     const plans = /^\/v1\/workspace\/repair-plans(?:\/([^/]+))?(\/approve|\/steps\/\d+)?$/.exec(path);
@@ -258,7 +266,7 @@ test("what a repair's answer leaves out of the message is named under it", async
   await expect(page.getByTestId("not-answered")).toContainText("What will the repair cost?");
 });
 
-test("a factor of safety stated in the question is said right under the load it is not counted in, and sets no load (ADR-0136 amendment 14)", async ({ page }) => {
+test("a factor of safety the engine cannot work is said right under the load it is not counted in, and sets no load (ADR-0136 amendment 14)", async ({ page }) => {
   const sent = await play(page, [], false);
   await open(page);
   const cards = page.getByTestId("repair-chat").getByTestId("repair-card");
@@ -269,4 +277,49 @@ test("a factor of safety stated in the question is said right under the load it 
   await expect(cards).toHaveCount(2);
   await expect(cards.last()).toContainText("The factor of safety of 2 is not counted: these are the loads the repair reaches, not the loads it allows.");
   expect(sent.changes).toEqual([]);
+});
+
+test("a factor of safety stated in the talk is in the load asked for, the slice's loads and a sweep's pick (ADR-0136 amendment 14)", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", pageErrors(errors));
+  const sent = await play(page, [], false, true), limit = EXAMPLE.report.lap.answer.elastic_limit_load as number;
+  await open(page);
+  const chat = page.getByTestId("repair-chat"), cards = chat.getByTestId("repair-card");
+  await page.getByTestId("repair-example-chat").click();
+  await expect(cards).toHaveCount(1);
+  expect(sent.factors, "none is stated, so none is asked for").toEqual([]);
+
+  await say(page, "At what load does the adhesive yield with a factor of safety of 2?");
+  await expect(cards).toHaveCount(2);
+  await expect(cards.last().getByTestId("repair-card-lead")).toHaveText(new RegExp(`^${shown(limit / 2)}\\sN/mm allowed with a factor of safety of 2`));
+  await expect(cards.last()).toContainText(`The factor of safety of 2 is in the ${shown(limit / 2)} N/mm: ${shown(limit)} N/mm`);
+  await expect(cards.last()).toContainText("Without the factor: ");
+  await expect(cards.last()).not.toContainText("not counted");
+
+  // stated in an earlier message, it holds for the question after it
+  await say(page, "At what load does the adhesive yield?");
+  await expect(cards).toHaveCount(3);
+  await expect(cards.last().getByTestId("repair-card-lead")).toContainText(`${shown(limit / 2)}`);
+  // another one stated later takes its place, and the first is named
+  await say(page, "At what load does the adhesive yield with a factor of safety of 4?");
+  await expect(cards).toHaveCount(4);
+  await expect(cards.last().getByTestId("repair-card-lead")).toContainText(`${shown(limit / 4)}`);
+  await expect(cards.last()).toContainText("The factor of safety of 2 also stated is not in it.");
+  await say(page, "At what load does the adhesive yield with no factor of safety?");
+  await expect(cards).toHaveCount(5);
+  await expect(cards.last()).toContainText("No factor of safety is applied.");
+  await expect(cards.last().getByTestId("repair-card-lead")).toContainText(`${shown(limit)}`);
+
+  // the slice's own card
+  const slice = SOLVE.report as { first: { load: number } };
+  await say(page, "solve the slice with a factor of safety of 2");
+  await expect(chat.getByTestId("repair-slice-card")).toContainText(`${shown(slice.first.load / 2)} N/mm for`);
+  await expect(chat.getByTestId("repair-slice-card")).not.toContainText("not counted");
+
+  // a sweep's pick is held to the load named times the factor
+  await say(page, "the smallest step length that stays elastic at 115 N/mm with a factor of safety of 2");
+  await expect(chat.getByTestId("repair-compare")).toContainText("The factor of safety of 2 is counted: the pick is held to 230 N/mm");
+  expect(sent.sweeps.at(-1)).toMatchObject({ load: 115, factor: 2 });
+  expect(bannedIn(space(await chat.innerText()))).toEqual([]);
+  expect(errors).toEqual([]);
 });
