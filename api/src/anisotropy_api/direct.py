@@ -16,10 +16,11 @@ from dataclasses import dataclass, field, replace
 from typing import Any
 
 from anisotropy_engine.bolted import Bolted, bolted_missing, bolted_report, describe_bolted, one_bolt
-from anisotropy_engine.joint import Joint, MissingValues, joint_report
+from anisotropy_engine.joint import Joint, MissingValues, describe_joint, joint_report
 
 from .bolted_planner import _ROWS_SAID, check_bolted_plan, fastener_sizes, inch_marks
 from .bolted_words import _BOLTS_COUNTED, _COUNTED, NO_FACTOR, Written, _as_factors, _factored, _alike, _numbers_said, _places, left_over, said_left, sets_a_factor
+from .direct_bare import AVERAGE, AVERAGE_STRENGTH, averages, bare_entries, middle_passes, used_of
 from .direct_across import Across, taken_across
 from .direct_count import TENSION, Holes, Put, worked_back
 from .direct_choices import NO_CONCENTRATION, told, unsaid
@@ -31,7 +32,7 @@ from .direct_sides import half_of_it
 from .direct_taken import GRANTED, GRANTED_BARE, taken
 from .direct_unread import unread
 from .direct_steps import FORCE, LINE, STEPS, Amount, Refused, counts_factor, is_capacity, moves, shown, take
-from .joint_planner import check_joint_plan, described
+from .joint_planner import _stated, check_joint_plan, described
 from .planner import asked_unplanned, asks_for, decimal_points, only_set_out, quotes
 from .proposals import MAX_QUOTE
 from .worked_values import _UNIT, unit_of
@@ -126,6 +127,9 @@ class Direct:
         call = Call(f"s{len(self.calls) + 1}", kind)
         if not checked.steps:
             call.asks = checked.asking
+            if kind == "bonded_joint" and call.asks and (rows := self._bare(call, raw)):
+                self.calls[call.id] = call
+                return self._told(call, rows)
             call.left = left_over(self.text, raw, [])
             self.calls[call.id] = call
             return {"id": call.id, "refused": checked.reasons, **({"needs": call.asks} if call.asks else {})}
@@ -323,7 +327,7 @@ class Direct:
                 if bolts and places and not all(each):
                     wrong.append(f"{said} is not written as the load on one bolt")
                     asks.append(f"whether the {said} is the load on the whole joint or on each bolt")
-            elif places and not all(whole(place, self.text, bolts and not line, sides) for place in places) or bolts and line and any(each):
+            elif places and not all(whole(place, self.text, bolts and not line, sides) or kind == "bonded_joint" and middle_passes(place, self.text) for place in places) or bolts and line and any(each):
                 wrong.append(f"{said} is not written as the load on the whole joint" + (": state it as rows.all.bolt_load where it is one bolt's" if bolts else ""))
                 if not (bolts and all(each)):
                     asks.append(f"whether the {said} is the load on the whole joint or on {'each bolt' if bolts else 'one side of it'}")
@@ -410,6 +414,26 @@ class Direct:
         call.table = described({}, steps)
         return self._read(call, results_of("bonded_joint", joint_report(Joint(call.table)), call.id))
 
+    def _bare(self, call: Call, raw: list[dict[str, Any]]) -> list[Row]:
+        """The averages of a lap whose moduli the message does not give: its values under the same checks as any that go into the solver, and none where one of them fails."""
+        entries, wrong = _stated(raw, self.text)
+        if wrong or not bare_entries(entries, self.text) or _factored(entries, self.text) or misnamed(entries, self.text) or unsaid(call.kind, entries, self.text) or self._load_unsaid(call.kind, entries)[0]:
+            return []
+        try:
+            describe_joint({}, entries, True)
+        except MissingValues as exc:
+            rows = averages(exc.table, call.id, not any(one["path"] == "units" for one in raw) and any(re.search(r"\b(?:in|inch|inches|lbf?|kips?)\b", str(one.get("unit") or "")) for one in entries))
+        except (ValueError, KeyError, TypeError):
+            return []
+        else:
+            return []  # nothing is missing, so the refusal was for something else
+        if rows:
+            call.kept = call.given = used_of(entries)
+            call.left = left_over(self.text, raw, entries)
+            call.taken = [*self._taken(call.kind, call.kept), *told(call.kind, call.kept)]
+            call.line = "Average stresses of the bonded joint, from the load, the overlap and the thicknesses stated"
+        return rows
+
     @staticmethod
     def _read(call: Call, found: Results) -> list[Row]:
         """A report's rows, with what it does not check and what it assumes kept for the reply."""
@@ -464,6 +488,8 @@ class Direct:
         factor on that load or not."""
         if name != "margin" or "strength" not in given:
             return
+        if any(row.endswith(".average_shear") for row in self._from(given["stress"].strip())) and not AVERAGE_STRENGTH.search(self.text):
+            raise Refused("the message does not say that its strength is for the average shear stress, and the shear stress at the ends of the bond is higher: ask for what the solver still needs")
         solved = [{one for row in self._from(given[key].strip()) if self.calls[one := row.split(".")[0]].kind in SOLVERS} for key in ("strength", "stress")]
         if solved[0] and solved[1] and solved[0] != solved[1]:
             raise Refused("strength and stress are of two joints: use two results of the same call")
@@ -622,6 +648,9 @@ class Direct:
         out = [f"“{quote}” asks for {what}, and none of its rows is one" for asks, what, is_it in _ASKS if asks.search(quote) and not any(is_it(row) for row in rows)]
         if (at := [row.id for row in rows if AT_FIRST in row.name]) and not _AT_FAILURE.search(quote):
             out.append(f"{', '.join(at)} is at the load the first check fails at, which “{quote}” does not ask for: call the solver with the load that is there, or give needs where the message states none")
+        bare = [row for row in rows if row.id.endswith(".average_shear")]
+        if bare and not AVERAGE.search(quote) and re.search(r"\bstress(?:es)?\b", quote, re.I) and not any("in the adhesive" in row.name and row not in bare for row in rows):
+            out.append(f"{bare[0].id} is an average, and “{quote}” does not ask for one: the shear stress along the bond is higher at its ends")
         if (unit := self._unit_asked(quote)) and not any(row.unit and (own := unit_of(row.unit)) and own[1] == unit[1][1] for row in rows):
             out.append(f"“{quote}” asks for a value in {unit[0]}, and none of its rows is that kind of value")
         return out

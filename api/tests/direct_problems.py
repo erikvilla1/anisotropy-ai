@@ -95,6 +95,8 @@ def bonded_double(v):
 
 
 def bonded_width(v):
+    if any(one not in v for one in ("ti", "to", "ei", "eo", "eta", "G")):  # what is asked is the average and the whole load, which need none of these
+        return {"s1.average_shear": v["q"] / v["L"], "s2.total": v["q"] * v["w"]}
     rows = lap({**v, "p": v["q"]}, one_side=True)
     return rows | {"s2.total": v["q"] * v["w"]}
 

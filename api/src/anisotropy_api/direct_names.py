@@ -77,6 +77,8 @@ def _length_named(before: str, after: str) -> set[str]:
         return {THICKNESS, LENGTH} if re.search(r"\bbonds?\b(?!\s*-?\s*line)", head, re.I) else {THICKNESS}
     if re.match(rf"\s*-?\s*(?:[\w-]+\s+){{0,3}}?{_PLATE_NOUN}\b", head, re.I):
         return {THICKNESS, WIDTH}
+    if re.search(rf"\b{_PLATE_NOUN}\s+of\s*$", before, re.I):  # "two outer plates of 3 mm each"
+        return {THICKNESS, WIDTH}
     last = max(((m.start(), kind) for kind, pattern in _LENGTHS for m in pattern.finditer(before)), default=None)
     if last and re.fullmatch(r"(?:\w+)?\s*(?:(?:of|is|are|=|:|at|about|only|just|to|be|a|the|equal)\s*)*", re.sub(r"^\S+", "", before[last[0]:])):
         return {last[1]}

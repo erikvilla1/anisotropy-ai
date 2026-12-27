@@ -98,7 +98,8 @@ def test_a_missing_value_is_asked_for_and_nothing_is_made_up():
     direct = Direct(message)
     entries = "; ".join(one for one in BONDED.split("; ") if "shear_modulus" not in one and "shear_strength" not in one)
     found = direct.solve("bonded_joint", stated(entries))
-    assert "rows" not in found and "shear modulus" in found["needs"]
+    assert "shear modulus" in found["needs_for_the_rest"] and all("verage" in row["name"] or row["kind"] == "load per width" for row in found["rows"])  # the averages need none
+    assert "refused" in direct.reply([{"quote": "What is the peak shear stress in the adhesive", "rows": ["s1.average_shear"]}])
     answer = direct.reply([{"quote": "What is the peak shear stress in the adhesive", "needs": "s1"}])
     assert isinstance(answer, Answer) and "shear modulus" in answer.text and answer.asks
     # a value that is in the message is never asked for
