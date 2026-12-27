@@ -626,7 +626,7 @@ load loads force carry carries hold holds take takes fail fails failure tension 
 """.split())
 _FULL_STOP = re.compile(r"[.?!](?=\s|$)")
 _ELSEWHERE = re.compile(r"\s*(?:of|in|on|from|to)\b|.*\bjoints?\s+(?:no\.?\s*|number\s+)?(?:\d|[A-Z]\b)", re.S)  # "the middle plate of joint 2": another one than this joint's
-_TIED = re.compile(rf"\b(?:same|alike|likewise|otherwise|identical\w*|equal|equivalent|match\w*|cop(?:y|ies|ied)|its|(?:as|like|to|with)\s+it|grades?|tempers?|spec\w*|stuff|data|propert\w+|strong|stiff|materials?|metals?|alloys?|stock)\b", re.I)
+_TIED = re.compile(r"\b(?:same|alike|likewise|otherwise|identical\w*|equal|equivalent|match\w*|cop(?:y|ies|ied)|its|(?:as|like|to|with)\s+it|grades?|tempers?|spec\w*|stuff|data|propert\w+|strong|stiff|materials?|metals?|alloys?|stock)\b", re.I)
 _AS_NOW = re.compile(rf"\b(?:the\s+)?(?:same|present|current|existing)\s+{_MATERIAL}\s+as\s+(?:now|before|it\s+is|they\s+are)\b|\bas\s+(?:it\s+is|they\s+are)\b", re.I)
 _ALL_ALIKE = re.compile(rf"\b(?:alike|likewise)\b|\b(?:base|parent|native)\s+(?:{_MATERIAL}|metals?)\b", re.I)
 
