@@ -384,3 +384,37 @@ def test_the_plan_says_what_a_load_stands_on_whatever_is_asked_after_it():
         CARDS.write_text(json.dumps(made, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
     kept = json.loads(CARDS.read_text(encoding="utf-8"))
     assert {name: (each["lines"], each["table"]) for name, each in kept.items()} == {name: (each["lines"], json.loads(json.dumps(each["table"]))) for name, each in made.items()}
+
+
+# ------------------------------------------------------------------------------------------- later messages, for the page's test
+LATER_TALKS = Path(__file__).resolve().parents[2] / "tests/fixtures/planner/load-stands.json"
+
+
+def test_a_later_message_keeps_the_load_and_its_plan_no_longer_says_what_it_stands_on():
+    """So the page has to: tests/browser/bolted.spec.ts plays these conversations, which this writes with ANISOTROPY_WRITE_PLANNER_FIXTURES=1."""
+    whole = [*JOINT, said("members.all.modulus", "70", "GPa"), said("members.all.tension_strength", "500", "MPa"), said("bolt.modulus", "200", "GPa"), said("rows.all.spacing", "40", "mm"),
+             said("layout.edge_distance", "30", "mm"), said("applied.force", "40", "kN")]
+    words = f"{SIX}Both plates are 70 GPa and take 500 MPa in tension, the bolts 200 GPa. The bolts are spaced 40 mm and the last holes are 30 mm from the plate's end. The joint carries 40 kN. {HOLD}"
+    start = bp.worked({}, bp.check_bolted_plan(plan(step("describe", SIX.split(". ")[0], whole, True), step("answer", HOLD, question=HOLD, asks="failure")), words, {}).steps)["table"]
+    load, hold = step("describe", ROW_LOAD, [said("applied.force", "12", "kN")], False), step("answer", HOLD, question=HOLD, asks="failure")
+    change = lambda quote, *entries: step("describe", quote, entries, False)  # noqa: E731
+    wide, rows, needed = change("Make it 80 mm wide.", said("layout.width", "80", "mm")), change("Make it 4 rows.", said("rows.count", "4")), "How many rows are needed?"
+    asked, tool, values = ASKED["width"]
+    widths, size = step(tool, asked, values, question=asked), step("compare", needed, [said("rows.count", "needed")], question=needed)
+    talks = {"compared": [[load, size], [widths]], "wider": [[load, size], [wide, hold]], "more rows": [[load, hold], [rows, widths]],
+             "same load again": [[load, hold], [change("The joint now carries 36 kN.", said("applied.force", "36", "kN")), hold], [widths]]}
+    made = {"start": start, "talks": {}}
+    for name, turns in talks.items():
+        table, kept = start, []
+        for number, steps in enumerate(turns):
+            words = " ".join(each["quote"] for each in steps)
+            out = bp.check_bolted_plan(plan(*steps), words, table)
+            done = bp.worked(table, out.steps)
+            table = done["table"]
+            assert not out.reasons and table["applied"] == {"force": 36000.0} and ("Worked out from your message" in " ".join(each["line"] for each in out.steps)) == (number == 0), (name, words)
+            kept.append({"ask": words, "steps": out.steps, "table": table, "report": done["report"], "compared": {str(k): v for k, v in done["compared"].items()}})
+        made["talks"][name] = kept
+    made = json.loads(json.dumps(made))
+    if os.environ.get("ANISOTROPY_WRITE_PLANNER_FIXTURES") == "1":
+        LATER_TALKS.write_text(json.dumps(made, ensure_ascii=False, separators=(",", ":")) + "\n", encoding="utf-8")
+    assert [[(t["ask"], t["steps"], t["table"]) for t in talk] for talk in json.loads(LATER_TALKS.read_text(encoding="utf-8"))["talks"].values()] == [[(t["ask"], t["steps"], t["table"]) for t in talk] for talk in made["talks"].values()]

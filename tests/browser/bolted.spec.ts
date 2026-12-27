@@ -276,3 +276,66 @@ test("a comparison, or what would help, asked alone says what a load worked out 
   await expect(said.last().getByTestId("bolted-compare-from")).toHaveCount(0);
   if (process.env.SHOT) await said.first().screenshot({ path: process.env.SHOT });
 });
+
+// Every later card says what the joint's load was worked out from for as long as that load is the joint's (amendment 12): the conversations are the planner's and the engine's own, written by api/tests/test_load_part.py
+const STANDS = "From your message: 3 rows, 12 kN on each: 3 × 12 kN = 36 kN.";
+for (const [talk, later] of [["compared", [1]], ["wider", [1]], ["more rows", [1]], ["same load again", [0, 0]]] as const)
+  test(`a load worked out from a message is said on every later card, a button's and one after a reload too: ${talk}`, async ({ page }) => {
+    type Said = { ask: string; steps: Record<string, unknown>[]; table: Record<string, unknown>; report: unknown; compared: unknown };
+    const { start, talks } = JSON.parse(readFileSync("tests/fixtures/planner/load-stands.json", "utf-8")) as { start: Record<string, unknown>; talks: Record<string, Said[]> };
+    const holes = JSON.parse(readFileSync("tests/fixtures/planner/bolted-holes.json", "utf-8")), turns = talks[talk], last = turns.at(-1)!, compare = talks.compared[1];
+    const stated = { ...turns[0], ask: "The joint.", steps: [{ ...turns[0].steps[0], line: "State the joint", change: { action: "describe", stated: [], whole: true } }], table: start, compared: {} };
+    const waiting: Said[] = [stated, ...turns, { ...compare, table: last.table }, { ...compare, table: last.table }], kept = new Conversations();
+    await play(page, [], true, kept);
+    let now: Said | undefined, n = 0;
+    await page.route(/\/v1\/workspace\/bolted-plans/, (route) => {
+      const approving = route.request().url().endsWith("/approve");
+      if (!approving) { now = waiting.shift(); n += 1; }
+      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(approving
+        ? { ...holes.approved, bolted: now!.table, report: now!.report, compared: now!.compared, plan: { ...holes.approved.plan, steps: now!.steps } } : { ...holes.proposed, id: `5d1f2c3a-7777-4888-9999-00000000000${n}`, ask: now!.ask, steps: now!.steps, unread: [] }) });
+    });
+    await open(page);
+    const said = page.getByTestId("bolted-chat-answer"), times = async () => (await said.last().innerText()).replace(/\s/g, " ").split(STANDS).length - 1;
+    let count = 0;
+    const next = async (words: string) => { await say(page, words); await expect(said).toHaveCount(++count); return times(); };
+    expect(await next(stated.ask)).toBe(0);
+    expect(await next(turns[0].ask)).toBe(1);
+    for (const [k, turn] of turns.slice(1).entries()) expect(await next(turn.ask), turn.ask).toBe(later[k]);
+    const holds = later.at(-1)!;
+    if (talk === "more rows") await expect(said.last()).toContainText(/worked out for 3.rows\. The joint now has 4.rows, and the load has not changed/);
+    if (talk === "wider") {
+      await page.getByTestId("bolted-next").getByRole("button").first().click();
+      await expect(said).toHaveCount(++count);
+      expect(await times(), "a button").toBe(1);
+      if (process.env.SHOT) await said.nth(2).screenshot({ path: process.env.SHOT });
+    }
+    expect(await next(compare.ask), "asked again").toBe(holds);
+    await page.waitForTimeout(1500); // the conversation is kept a moment after it changes
+    await page.reload(); await ready(page);
+    await expect(said).toHaveCount(count);
+    expect(await next(compare.ask), "after a reload").toBe(holds);
+  });
+
+test("undoing a new load brings back what the one before it was worked out from", async ({ page }) => {
+  type Said = { ask: string; steps: unknown[]; table: Record<string, unknown>; report: unknown; compared: unknown };
+  const { talks } = JSON.parse(readFileSync("tests/fixtures/planner/load-stands.json", "utf-8")) as { talks: Record<string, Said[]> };
+  const holes = JSON.parse(readFileSync("tests/fixtures/planner/bolted-holes.json", "utf-8")), [load, whole, compare] = talks["same load again"];
+  const other = { ...whole, table: { ...whole.table, applied: { force: 50000 } } }, waiting = [load, other, { ...compare, table: other.table }, compare];
+  await play(page, []);
+  let now: Said | undefined;
+  await page.route(/\/v1\/workspace\/bolted-plans/, (route) => {
+    const approving = route.request().url().endsWith("/approve");
+    if (!approving) now = waiting.shift();
+    return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(approving
+      ? { ...holes.approved, bolted: now!.table, report: now!.report, compared: now!.compared, plan: { ...holes.approved.plan, steps: now!.steps } } : { ...holes.proposed, ask: now!.ask, steps: now!.steps, unread: [] }) });
+  });
+  await open(page);
+  const said = page.getByTestId("bolted-chat-answer"), times = async () => (await said.last().innerText()).replace(/\s/g, " ").split(STANDS).length - 1;
+  await say(page, load.ask); await expect(said).toHaveCount(1);
+  await say(page, other.ask); await expect(said).toHaveCount(2);
+  expect(await times()).toBe(0);
+  await page.getByTestId("bolted-undo").click(); await expect(said).toHaveCount(3);
+  waiting.shift();
+  await say(page, compare.ask); await expect(said).toHaveCount(4);
+  expect(await times()).toBe(1);
+});

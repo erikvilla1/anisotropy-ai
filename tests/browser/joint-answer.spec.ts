@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { test, expect, type Page, type Route } from "@playwright/test";
 import { bannedIn } from "../../lib/studio-copy";
 import { shown } from "../../lib/repair";
+import { Conversations } from "./conversations-api";
 import { pageErrors } from "./page-errors";
 
 /** A bonded joint answered in its conversation (ADR-0184 amendment 31). The planner's and the solver's answers are the API's own
@@ -536,6 +537,34 @@ test("a bonded comparison asked alone says what a load worked out from the messa
   await say(page, TALK.stated.plan.ask);
   await expect(page.getByTestId("joint-card")).toHaveCount(1);
   await say(page, "Now each strap carries 12 kN. Compare three overlaps.");
-  await expect(page.getByTestId("joint-compare-from")).toBeVisible();
-  expect((await page.getByTestId("joint-compare-from").innerText()).replace(/\s/g, " ")).toBe("From your message: 2 straps, 12 kN on each: 2 × 12 kN = 24 kN.");
+  await expect(page.getByTestId("joint-compare-from").first()).toBeVisible();
+  expect((await page.getByTestId("joint-compare-from").first().innerText()).replace(/\s/g, " ")).toBe("From your message: 2 straps, 12 kN on each: 2 × 12 kN = 24 kN.");
+});
+
+test("a load worked out from a message is said on every later card for as long as it is the joint's: a check, a change, its undo, a comparison and a reload", async ({ page }) => {
+  const words = "2 straps, 12 kN on each: 2 × 12 kN / 40 mm = 600 N/mm", SAID = `From your message: ${words}.`;
+  type Told = { steps: { tool: string; line: string; change: { stated: { path: string; worked?: string }[] } }[] };
+  const turn = structuredClone(DOUBLE.stated) as unknown as { plan: Told; approved: { plan: Told } }, described = turn.plan.steps.find((s) => s.tool === "describe")!;
+  described.line += `. Worked out from your message: ${words}`;
+  described.change.stated.find((e) => e.path === "applied.load")!.worked = words;
+  turn.approved.plan.steps.find((s) => s.tool === "describe")!.line = described.line;
+  const kept = new Conversations();
+  await play(page, [turn, DOUBLE.check, DOUBLE.longer, DOUBLE.longer] as never);
+  await page.route(/\/v1\/conversations/, (route) => { const r = route.request(); const [status, body] = kept.call("a", r.method(), new URL(r.url()).pathname, r.method() === "PUT" ? r.postDataJSON() : null); return route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) }); });
+  await open(page);
+  const said = page.getByTestId("joint-chat-answer"), times = async () => space(await said.last().innerText()).split(SAID).length - 1;
+  const next = async (ask: string, count: number, card: string) => { await say(page, ask); await expect(said).toHaveCount(count); await expect(said.last().getByTestId(card)).toBeVisible({ timeout: 15_000 }); return times(); };
+  expect(await next(DOUBLE.stated.plan.ask, 1, "joint-card")).toBe(1);
+  expect(await next(DOUBLE.check.plan.ask, 2, "joint-check-card"), "a check").toBe(1);
+  expect(await next(DOUBLE.longer.plan.ask, 3, "joint-card"), "a change").toBe(1);
+  if (process.env.SHOT) await said.last().screenshot({ path: process.env.SHOT });
+  await said.last().getByTestId("joint-undo").click();
+  await say(page, "How long should the overlap be?"); // compared by the page itself
+  await expect(said.last().getByTestId("joint-compare")).toBeVisible();
+  expect(await times(), "a comparison after the undo").toBe(1);
+  await page.waitForTimeout(1500); // the conversation is kept a moment after it changes
+  const count = await said.count();
+  await page.reload();
+  await expect(said).toHaveCount(count);
+  expect(await next(DOUBLE.longer.plan.ask, count + 1, "joint-card"), "after a reload").toBe(1);
 });

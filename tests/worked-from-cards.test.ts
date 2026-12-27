@@ -7,7 +7,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { BoltedAnswerCard, BoltedExtraCard } from "../components/workspace/bolted-answer-card";
 import { ConversationContext } from "../components/workspace/conversation";
 import { JointContext, type JointContextValue } from "../components/workspace/joint-context";
-import { JointTalkCard } from "../components/workspace/joint-plan";
+import { JointPlanCard, JointTalkCard } from "../components/workspace/joint-plan";
 import type { BoltedReport, BoltedTable, BoltedWorkedOut } from "../lib/bolted";
 import { workedOut } from "../lib/joint-card";
 import { readCasesAsk } from "../lib/joint-cases";
@@ -64,16 +64,17 @@ const STRAPS = "From your message: 2 straps, 12 kN on each: 2 × 12 kN = 24 kN."
 const TALK = fixture("joint-talk"), SIDE = fixture("joint-cases"), MADE = fixture("joint-design"), never = () => {};
 type Step = { n: number; tool: string; line: string };
 /** The page's reply to a plan of a description and what else the message asks, `tools`; `now`: the joint on the page has changed since. */
-function bonded(turn: { plan: object & { steps?: Step[] }; approved: { joint: object; report?: object } }, tools: string[], answers: Record<number, Partial<PlanAnswer>>, how: { onStep?: string; changed?: boolean } = {}): string {
+function bonded(turn: { plan: object & { steps?: Step[] }; approved: { joint: object; report?: object } }, tools: string[], answers: Record<number, Partial<PlanAnswer>>, how: { onStep?: string; changed?: boolean; /** the load was given in an earlier message, and the page kept what it stands on */ earlier?: boolean; /** the plan on the steps' card, as beside the drawing and in a request */ steps?: boolean } = {}): string {
   const { joint, report } = turn.approved, on = how.onStep ?? "describe", kept = (turn.plan.steps ?? []).filter((s) => tools.includes(s.tool));
   const described = { n: 1, tool: "describe", role: "Setup", line: "State the joint: a double lap" };
-  const steps = [described, ...(kept.length ? kept : tools.map((tool, k) => ({ n: k + 2, tool, role: "Solver", line: tool })))].map((s) => (s.tool === on ? { ...s, line: `${s.line}${WORKED}` } : s));
+  const steps = [described, ...(kept.length ? kept : tools.map((tool, k) => ({ n: k + 2, tool, role: "Solver", line: tool })))].map((s) => (s.tool === on ? { ...s, line: how.earlier ? s.line : `${s.line}${WORKED}` } : s));
   const held = how.changed ? { ...joint, units: "changed" } : joint;
-  const flow = { ...newKindFlow({ ...turn.plan, steps, state: "proposed", unread: [] } as unknown as Parameters<typeof newKindFlow>[0]), stage: "approved", left: JSON.stringify(joint),
+  const flow = { ...newKindFlow({ ...turn.plan, steps, state: "proposed", unread: [] } as unknown as Parameters<typeof newKindFlow>[0]), stage: "approved", left: JSON.stringify(joint), ...(how.earlier ? { from: [STRAPS] } : {}),
     worked: tools.includes("answer") ? { joint, report, engine_version: "test" } : undefined,
     answers: Object.fromEntries(Object.entries(answers).map(([n, a]) => [n, { state: "done", heading: "", more: [], note: null, ...a }])) } as unknown as KindFlow;
   const context = { joint: held, answer: report ? { joint, report, engine_version: "test" } : null, stale: false, working: false, problem: "", checked: null } as unknown as JointContextValue;
-  const card = createElement(JointTalkCard, { flow, last: [], onFlow: never, onUndo: never, onAgain: never, onCompare: never, onApprove: never, onEdit: never, onPlanAgain: never, onUsual: never });
+  const ways = { flow, onFlow: never, onApprove: never, onEdit: never, onPlanAgain: never, onUsual: never };
+  const card = how.steps ? createElement(JointPlanCard, ways) : createElement(JointTalkCard, { ...ways, last: [], onUndo: never, onAgain: never, onCompare: never });
   const page = createElement(ConversationContext.Provider, { value: { href: String } as never }, createElement(JointContext.Provider, { value: context }, card));
   return open(createElement(AppRouterContext.Provider, { value: {} as never }, page));
 }
@@ -82,7 +83,7 @@ const changeOf = (turn: { plan: { steps: (Step & { change?: unknown })[] } }, to
 const compared = { ...TALK.compared.comparison, ask: readCompareAsk(changeOf(TALK.compared, "compare")) }, cased = { ...SIDE.cases.found[0], ask: readCasesAsk(changeOf(SIDE.cases, "cases")) };
 const peak = { heading: "The largest shear stress is 20 MPa", asks: "peak" };
 /** The message's reply for each kind of card of the bonded page, that card alone in it. */
-const BONDED: Record<string, (how?: { onStep?: string; changed?: boolean }) => string> = {
+const BONDED: Record<string, (how?: Parameters<typeof bonded>[3]) => string> = {
   answer: (how) => bonded(TALK.stated, ["answer"], { [nOf(TALK.stated, "answer")]: peak }, how),
   compare: (how) => bonded({ ...TALK.stated, plan: { ...TALK.stated.plan, steps: [] } }, ["compare"], { 2: { compared } }, how),
   cases: (how) => bonded({ ...SIDE.cases, plan: { ...SIDE.cases.plan, steps: [] } }, ["cases"], { 2: { cased } }, how),
@@ -111,4 +112,11 @@ test("beside an answer the other card does not repeat it", () => {
   const n = nOf(TALK.stated, "answer"), both = { ...TALK.stated, plan: { ...TALK.stated.plan, steps: [...TALK.stated.plan.steps, { n: 9, tool: "compare", role: "Solver", line: "Compare the overlap" }] } };
   const said = bonded(both, ["answer", "compare"], { [n]: peak, 9: { compared } });
   assert.equal(times(said, STRAPS), 1);
+});
+
+test("a load given in an earlier message: every kind of card of the bonded page says it once, one that could not be worked and the card of steps too", () => {
+  for (const [kind, card] of Object.entries(BONDED)) for (const how of [{ earlier: true }, { earlier: true, changed: true }]) assert.equal(times(card(how), STRAPS), 1, kind);
+  const plain = { ...TALK.stated, plan: { ...TALK.stated.plan, steps: [] } }, failed = { state: "failed", heading: "The comparison could not be worked" } as const;
+  for (const kind of ["compare", "cases"]) assert.equal(times(bonded(plain, [kind], { 2: failed }, { earlier: true }), STRAPS), 1, kind);
+  assert.equal(times(bonded(TALK.stated, ["answer"], { [nOf(TALK.stated, "answer")]: peak }, { earlier: true, steps: true }), STRAPS), 1);
 });
