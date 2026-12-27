@@ -324,7 +324,7 @@ def _folded(after: dict[str, Any], every: bool) -> list[dict[str, str]]:
         out.append({"how": "library", "says": f"The {what} of {material.name}, the library's"})
     if every:
         return out
-    plate = form.get("test") == setup_tools.plate_test()
+    form.get("test") == setup_tools.plate_test()
     blank = [words for key, words in list(SIZES.items())[:3] if key not in form]
     if form.get("test") in (None, setup_tools.DOGBONE_TEST) and form.get("standard", "").lower() != "none" and blank:
         out.append({"how": "standard", "says": f"The {' and the '.join(blank)}, from ASTM D3039 where its table has the layup; else the check asks for it"})
