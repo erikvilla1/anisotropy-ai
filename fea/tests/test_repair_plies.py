@@ -1057,6 +1057,34 @@ def test_a_run_joins_its_coarser_runs_as_the_last_of_a_study() -> None:
         with_earlier(mine, [run(0.5, 1247.0), run(0.32, 1110.0)])
 
 
+@pytest.mark.parametrize("not_held", [1194.0, None])
+def test_a_run_stopped_before_it_found_its_meshs_load_settles_nothing(not_held) -> None:
+    """ADR-0141 amendment 16: a run whose time came holds a load, and its mesh may hold more. On the page's example the finest mesh was
+    stopped at 1,152.5 where it carries 1,183.7 when it finishes; joined as that mesh's load it made a study of three loads that closed,
+    with an estimate, and could be called settled. It is kept in the study as what it is, compared with no other mesh, and nothing is
+    estimated, wherever among the last three it stands."""
+    def run(size: float, held: float, refused, ended: str) -> dict:
+        return {"units": {"system": "SI-mm", "force": "N/mm"}, "model": {"element_size": size, "elements": int(1000 / size)}, "ended": ended,
+                "load": {"held": held, "not_held": refused, "why": "held"}, "onset": {"load": 400.0, "what": "the bond"}}
+    whole = [run(0.5, 1158.7, 1163.9, "closed"), run(0.4, 1162.3, 1167.5, "closed")]
+    joined = with_earlier(run(0.32, 1152.5, not_held, "time"), whole)
+    study = joined["study"]
+    assert study["estimate"]["left"] is None and study["estimate"]["settled"] is False and study["estimate"]["unfinished"] is True
+    assert study["spread"] == pytest.approx((1162.3 - 1158.7) / 1160.5) and [mesh["held"] for mesh in study["meshes"]] == [1158.7, 1162.3, 1152.5]
+    said = repair_plies._headline(joined)
+    assert "0.3% across the 2 of 3 meshes whose runs finished; a mesh's run did not finish, so its load is not known, nor how far the load may still move" in said
+    assert "close one way" not in said and "may still move with the mesh" not in said and "the run's time came before" in said
+    early = with_earlier(run(0.32, 1183.7, 1189.0, "closed"), [run(0.5, 1152.5, not_held, "time"), whole[1]])["study"]
+    assert early["estimate"]["unfinished"] and not early["estimate"]["settled"]
+    # three loads that would have settled, but for the last run's time
+    near = [run(0.5, 1000.0, 1000.1, "closed"), run(0.4, 1000.1, 1000.2, "closed")]
+    assert with_earlier(run(0.32, 1000.1, 1000.2, "closed"), near)["study"]["estimate"]["settled"]
+    assert not with_earlier(run(0.32, 1000.1, not_held, "time"), near)["study"]["estimate"]["settled"]
+    # two meshes, one stopped: no spread between them
+    two = with_earlier(run(0.4, 1152.5, not_held, "time"), whole[:1])
+    assert two["study"]["spread"] is None and two["study"]["estimate"] is None and "1 of 2 meshes' runs finished; a mesh's run did not finish" in repair_plies._headline(two)
+
+
 # ADR-0141 amendment 10: a one-sided patch on a thin sheet whose bond is thin and brittle, invented numbers and nothing of a test or a
 # product. Its bond softens over about a quarter of a millimetre, a tenth of the element its plies allow.
 BRITTLE = {

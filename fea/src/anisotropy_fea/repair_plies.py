@@ -904,11 +904,30 @@ def plies_report(answer: PliesAnswer, units: str, study: list[PliesAnswer] | Non
 
 def study_of(meshes: list[dict]) -> dict:
     """A study of the same repair on several meshes, coarsest first, each its element size, elements and loads in the report's units:
-    the meshes, the spread of the load held across them and how far it may still move (`study_estimate`, from three or more)."""
-    loads = np.array([mesh["held"] for mesh in meshes], dtype=float)
-    bracket = max(((mesh["not_held"] - mesh["held"]) / mesh["held"] for mesh in meshes if mesh.get("not_held") is not None), default=0.0)
-    return {"meshes": meshes, "spread": float((loads.max() - loads.min()) / loads.mean()),
-            "estimate": study_estimate([float(x) for x in loads], [float(mesh["element_size"]) for mesh in meshes], float(bracket))}
+    the meshes, the spread of the load held across them and how far it may still move (`study_estimate`, from three or more).
+    A run stopped before its two loads were brought near (`finished`) has not found its mesh's load, only one the mesh holds: that load is
+    never compared with the others'. The spread is then across the meshes whose runs finished, None for fewer than two, and a
+    study with such a run among its last three says so (`unfinished`) and estimates nothing (ADR-0141 amendment 16)."""
+    done = [mesh for mesh in meshes if finished(mesh)]
+    bracket = max(((mesh["not_held"] - mesh["held"]) / mesh["held"] for mesh in done if mesh.get("not_held") is not None), default=0.0)
+    if len(meshes) < 3:
+        estimate = None
+    elif all(finished(mesh) for mesh in meshes[-3:]):
+        estimate = study_estimate([float(mesh["held"]) for mesh in meshes], [float(mesh["element_size"]) for mesh in meshes], float(bracket))
+    else:
+        estimate = dict(UNFINISHED)
+    loads = np.array([mesh["held"] for mesh in done], dtype=float)
+    spread = float((loads.max() - loads.min()) / loads.mean()) if len(done) > 1 or len(done) == len(meshes) else None
+    return {"meshes": meshes, "spread": spread, "estimate": estimate}
+
+
+def finished(mesh: dict) -> bool:
+    """Whether a study's run on one mesh brought the load it holds and the one it does not near each other, and so found its mesh's load."""
+    return (mesh.get("ended") or "closed") == "closed"
+
+
+# the estimate of a study one of whose last three runs was stopped: nothing is known of how far the load may still move
+UNFINISHED = {"left": None, "order": None, "order_used": None, "safety": None, "monotone": False, "oscillating": False, "settled": False, "unfinished": True}
 
 
 def with_earlier(report: dict, earlier: list[dict]) -> dict:
@@ -1009,9 +1028,20 @@ def estimate_words(found: dict | None) -> str:
     that the meshes do not say."""
     if found is None:
         return ""
+    if found.get("unfinished"):
+        return "; a mesh's run did not finish, so its load is not known, nor how far the load may still move"
     if found["left"] is None:
         return "; the meshes do not close one way, so how far the load may still move is not known from them"
     return f"; about {found['left']:.1%} of the load may still move with the mesh"
+
+
+def study_words(study: dict) -> str:
+    """A study in words, beside the load held: the spread across the meshes whose runs finished, and its estimate (`estimate_words`)."""
+    many, done = len(study["meshes"]), sum(finished(mesh) for mesh in study["meshes"])
+    across = f"{many} meshes" if done == many else f"the {done} of {many} meshes whose runs finished"
+    spread = f"{study['spread']:.1%} across {across}" if study["spread"] is not None else f"{done} of {many} meshes' runs finished"
+    left = estimate_words(study.get("estimate"))
+    return spread + (left if left or done == many else "; a mesh's run did not finish, so its load is not known")
 
 
 def slip_words(report: dict) -> str:
@@ -1025,7 +1055,7 @@ def slip_words(report: dict) -> str:
 def _headline(report: dict) -> str:
     u, load = report["units"], report["load"]
     study = report.get("study")
-    spread = f" ({study['spread']:.1%} across {len(study['meshes'])} meshes{estimate_words(study.get('estimate'))})" if study else ""
+    spread = f" ({study_words(study)})" if study else ""
     first = (f"the first softening is at {report['onset']['load']:.4g} {u['force']} ({report['onset']['what']})" if report["onset"].get("known", True)
              else f"the first softening is {report['onset']['what']}, and {BREAK_BEGINS_WORDS}")
     other = report["onset"].get("beside")

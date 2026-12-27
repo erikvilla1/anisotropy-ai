@@ -634,7 +634,14 @@ test("a ply run is a job: one line while it is under way, when it ends without a
   const open = { ...closing, study: { ...closing.study, estimate: { ...study.estimate!, left: null } } }; // steps that grow, or turn back
   assert.equal(settleWords(open), "On three meshes (6,322, 7,458 and 9,008 elements) the load held is 1,159, 1,162 and 1,184 N/mm: the meshes do not close one way, so how far the load may still move is not known from them.");
   const timed = { ...closing, study: { ...closing.study, meshes: [...study.meshes.slice(0, 2), { ...study.meshes[2], not_held: null, ended: "time" }] } };
-  assert.match(settleWords(timed), / On a mesh whose run's time came before a load it cannot hold was found, that load is the least it carries\.$/);
+  // a run stopped before it found its mesh's load (ADR-0141 amendment 16): never set beside the others, whatever the estimate stored says
+  const cutShort = "With 6,322 and 7,458 elements the load held is 1,159 and 1,162 N/mm. With 9,008 the run did not finish: 1,184 N/mm is the most it was found to hold by then, "
+    + "not that mesh's load. So the load is not settled, and how far it may still move is not known.";
+  assert.equal(settleWords(timed), cutShort);
+  assert.equal(settleWords({ ...timed, study: { ...timed.study, meshes: timed.study.meshes.map((mesh) => ({ ...mesh, not_held: mesh.not_held ?? 1230 })) } }), cutShort);
+  const slow: RepairPliesJob = { ...PLIES_FINER, report: { ...PLIES_FINER.report!, ended: "time" } };
+  assert.equal(pliesFinerLine(PLIES, slow).text, "On a mesh a fifth finer (7,458 elements against 6,322) that mesh gives at least 1,162 N/mm. The run on that mesh did not finish, "
+    + "so how far the load moves between the two meshes is not known.");
   // what a run still needs, in the page's words for its fields: the example needs nothing, the patch on top states no fracture energies
   assert.deepEqual(ANSWER.ply_needs, []);
   assert.equal(pliesNeedsWords([]), "");

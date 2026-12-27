@@ -673,8 +673,8 @@ export type PliesReport = {
   /** A run made as the last of a study (ADR-0141 amendment 7): the same repair on each mesh, coarsest first, in the report's units; the
    * spread of the load held across them; and how far it may still move with the mesh (`left`, a fraction of the load; null where the
    * meshes do not close one way), from the last three. */
-  study?: { meshes: { element_size: number; elements: number; held: number; not_held: number | null; ended: string; middle_break?: boolean; whole_slice?: boolean }[]; spread: number;
-    estimate: { left: number | null; order: number | null; monotone: boolean; oscillating: boolean; settled: boolean } | null };
+  study?: { meshes: { element_size: number; elements: number; held: number; not_held: number | null; ended: string; middle_break?: boolean; whole_slice?: boolean }[]; spread: number | null;
+    estimate: { left: number | null; order: number | null; monotone: boolean; oscillating: boolean; settled: boolean; unfinished?: boolean } | null };
   /** The repair carried at the low and the high it states for the values nobody measured (ADR-0141 amendment 14). */
   range?: PliesRange;
   /** The adhesives whose typical published values the repair works with, where it states no low and high for them (amendment 14). */
@@ -923,21 +923,31 @@ export const SETTLE_OFFER = "One mesh does not settle this load: it is what this
   + "about as long again as the run on the finer mesh, and from the three meshes says about how much the load may still move with the mesh.";
 
 /** A study on three meshes in words (ADR-0141 amendment 7, the fea report's `estimate_words`): the load held on each mesh, finest last,
- * and how much of it may still move with the mesh, or that the meshes do not close one way. Empty for a run that is not the last of a
- * study. The load is still what the meshes give, never the repair's strength. */
+ * and how much of it may still move with the mesh, or that the meshes do not close one way. A mesh whose run was stopped before it found
+ * the mesh's load is said to have, and the study then settles nothing (amendment 16), whatever estimate an older report holds. Empty for a
+ * run that is not the last of a study. The load is still what the meshes give, never the repair's strength. */
 export function settleWords(report: PliesReport): string {
   const study = report.study;
   if (!study || study.meshes.length < 3 || !study.estimate) return "";
   const force = unitText(report.units.force), meshes = study.meshes;
   const list = (values: string[]) => `${values.slice(0, -1).join(", ")} and ${values[values.length - 1]}`;
   const left = study.estimate.left;
+  const high = after(meshes.some((mesh) => mesh.middle_break) ? MIDDLE_BREAK : middleBreakWords(report));
+  const done = meshes.filter(runFinished), short = meshes.filter((mesh) => !runFinished(mesh));
+  if (short.length) {
+    const sizes = (some: typeof meshes) => listed(some.map((mesh) => mesh.elements.toLocaleString("en-US"))), loads = (some: typeof meshes) => listed(some.map((mesh) => shown(mesh.held)));
+    return `${done.length ? `With ${sizes(done)} elements the load held is ${loads(done)} ${force}. ` : ""}`
+      + `With ${sizes(short)} the ${short.length > 1 ? "runs" : "run"} did not finish: ${loads(short)} ${force} is the most ${short.length > 1 ? "they were" : "it was"} found to hold by then, not that mesh's load. `
+      + `So the load is not settled, and how far it may still move is not known.${high}`;
+  }
   return `On three meshes (${list(meshes.map((mesh) => mesh.elements.toLocaleString("en-US")))} elements) the load held is `
     + `${list(meshes.map((mesh) => shown(mesh.held)))} ${force}`
     + (left === null ? ": the meshes do not close one way, so how far the load may still move is not known from them."
       : `: about ${shown(100 * left, 2)} % of the load on the finest may still move with the mesh.`)
-    + (meshes.some((mesh) => mesh.not_held === null) ? " On a mesh whose run's time came before a load it cannot hold was found, that load is the least it carries." : "")
-    + after(meshes.some((mesh) => mesh.middle_break) ? MIDDLE_BREAK : middleBreakWords(report));
+    + high;
 }
+/** Whether a run brought the load it holds and the one it does not near each other, and so found its mesh's load. */
+const runFinished = (run: { ended: string }): boolean => run.ended === "closed";
 
 /** The second run of a repair, on a finer mesh, in one line: under way, ended without an answer, or how far the load moved. */
 export function pliesFinerLine(job: RepairPliesJob, finer: RepairPliesJob): { alert: boolean; text: string } {
@@ -1387,6 +1397,13 @@ export function pliesWords(report: PliesReport, finer: PliesReport | null = null
     mesh = `${range ? "With its values as stated, on" : "On"} a mesh a fifth finer (${finer.model.elements.toLocaleString("en-US")} elements against ${report.model.elements.toLocaleString("en-US")}) ${verb} `
       + `${finer.load.not_held === null ? "at least " : ""}${shown(finer.load.held)} ${force}: the load moves ${shown(100 * moved, 2)} % between the two meshes.`
       + (moved > 0.02 ? " That is more than 2 %: read the load with it in mind." : "");
+    // a run stopped before it found its mesh's load says nothing of how far the load moves between the two (amendment 16)
+    if (!runFinished(finer) || !runFinished(report)) {
+      const both = !runFinished(finer) && !runFinished(report);
+      mesh = `${range ? "With its values as stated, on" : "On"} a mesh a fifth finer (${finer.model.elements.toLocaleString("en-US")} elements against ${report.model.elements.toLocaleString("en-US")}) ${verb} `
+        + `${runFinished(finer) ? "" : "at least "}${shown(finer.load.held)} ${force}. ${both ? "Neither run finished" : `The run on ${runFinished(finer) ? "the first" : "that"} mesh did not finish`}, `
+        + "so how far the load moves between the two meshes is not known.";
+    }
     if (!high) mesh += after(middleBreakWords(finer));
     const settledWords = settled ? settleWords(settled) : "", said = high || middleBreakWords(finer); // once beside the load is enough
     if (settledWords) mesh += ` ${said ? [MIDDLE_BREAK, OLD_BREAK, OLD_BREAK_OTHER].reduce((text, words) => text.replace(` ${words}`, ""), settledWords) : settledWords}`;

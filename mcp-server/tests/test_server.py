@@ -630,3 +630,18 @@ def test_an_answer_without_a_criterion_names_no_place_for_a_failure_it_does_not_
     answer = answer_of(summary)
     assert "first_ply_failure_basis" not in answer and answer["first_ply_failure"] == {}
     assert answer["gauge_section_read"] == summary["gauge_reading"], "the largest stresses are still read there"
+
+
+def test_a_study_with_a_run_stopped_short_says_its_load_is_not_known() -> None:
+    """ADR-0141 amendment 16: a mesh's run stopped by its time held a load, which is not that mesh's load; an older report still carries
+    the estimate made from it, and its settled flag."""
+    from anisotropy_mcp.server import study_shown
+
+    meshes = [{"element_size": size, "elements": 1000, "held": held, "not_held": None if held == 1152.5 else held + 1, "ended": ended}
+              for size, held, ended in ((0.5, 1152.4, "closed"), (0.4, 1152.5, "closed"), (0.32, 1152.5, "time"))]
+    study = {"meshes": meshes, "spread": 0.0001, "estimate": {"left": 0.0045, "settled": True}}
+    shown = study_shown(study)
+    assert shown["spread"] == shown["estimate"] and shown["estimate"].startswith("not known: a mesh's run did not finish")
+    closed = study_shown({**study, "meshes": [{**mesh, "ended": "closed"} for mesh in meshes]})
+    assert closed["estimate"] == "about 0.45 % of the load on the finest mesh may still move with the mesh"
+    assert study_shown(None) is None
