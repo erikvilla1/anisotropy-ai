@@ -52,6 +52,9 @@ export function standsOn({ joints, varied = [], need = [], tried, together }: St
   // a shear asked of a bond is on the joint as well, to be worked with it: one load, named once
   const sheared = need.filter((n) => n.shear).map((n) => n.load), asShear = worked.length > 0 && worked.every((joint) => !joint.applied?.load && sheared.includes(joint.applied?.shear ?? NaN)), own = asShear ? null : loads(worked);
   const strong = strengths(worked), asked = need.map((n) => `${n.shear ? "an in-plane shear" : pullOr(!!n.push)} of ${shown(Math.abs(n.load))} ${n.unit} asked of the bond`), load = [...(own ? [own] : []), ...new Set(asked)], beside = heldLoads(worked);
+  // the kind of load that nothing here has, so that one the reading missed is seen to be missing, however it was written
+  const has = (kind: "load" | "shear"): boolean => need.some((n) => !!n.shear === (kind === "shear")) || varied.some((v) => v.path.startsWith(`applied.${kind}`)) || worked.some((joint) => joint.applied?.[kind] !== undefined || (joint.held ?? []).some((each) => each[kind] !== undefined || each[`${kind}_share`] !== undefined));
+  const without = !load.length ? "" : !has("shear") ? " and no in-plane shear" : !has("load") ? " and no pull or push" : "";
   const strength = strong.length ? `${strong.length > 1 ? "strengths" : "a strength"} of ${listed(strong)}` : worked.length ? "no stated strength" : "the strengths in the model when they were worked";
   const factors = [...new Set(worked.map((joint) => (joint.safety?.factor && joint.safety.factor > 1 ? joint.safety.factor : null)))], ofEach = varied.some((v) => v.path === "safety.factor") || factors.length > 1;
   // with no load stated the engine works a load along the joint as a pull; with a temperature change it gives both ways, and says which is which
@@ -62,7 +65,7 @@ export function standsOn({ joints, varied = [], need = [], tried, together }: St
   }))];
   const counted = ofEach ? "The factor of safety of each joint is counted once, on its load, and no other"
     : factor === null ? "No factor of safety is counted" : named ? `The factor of safety of ${shown(factor)} is counted once, on the load, and only where a line names it` : `The factor of safety of ${shown(factor)} is not in them`;
-  return [`These numbers stand on ${strength}, and ${load.length ? listed(load) : worked.length ? none : "the load there"}, as the model has them${compared.length ? `, with each value compared (${compared.join("; ")}) in its place` : ""}${tried ? ", and on the values stated for each material tried" : ""}.`,
+  return [`These numbers stand on ${strength}, and ${load.length ? `${listed(load)}${without}` : worked.length ? none : "the load there"}, as the model has them${compared.length ? `, with each value compared (${compared.join("; ")}) in its place` : ""}${tried ? ", and on the values stated for each material tried" : ""}.`,
     ...(beside.length ? [together ? `Held beside the load that is raised, where a line says so: ${listed(beside)}.` : `${capital(listed(beside))} ${beside.length > 1 ? "are" : "is"} held in the model and ${beside.length > 1 ? "are" : "is"} not used in these numbers.`] : []),
     `${counted}.`, "No other lowering of a strength or raising of a load is counted.",
     `If you wrote of one, it is not in them: put it into the strength or the load and ask again${factor === null && !ofEach ? ", or state a factor of safety" : ""}.`].join(" ");

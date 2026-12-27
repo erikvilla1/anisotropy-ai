@@ -63,10 +63,10 @@ test("two comparisons in one reply are both named, and one of them that tries th
 
 test("a load along the joint is a pull or a push wherever the line names one, and in-plane shear is neither", () => {
   const at = (applied: JointTable["applied"], more: Partial<Parameters<typeof standsOn>[0]> = {}) => standsOn({ joints: [{ ...PLAIN.joint, applied }], ...more }, null, false);
-  assert.match(at({ load: 120 }), /, and a pull of 120 N\/mm, as the model has them\./);
-  assert.match(at({ load: -120 }), /, and a push of 120 N\/mm, as the model has them\./);
+  assert.match(at({ load: 120 }), /, and a pull of 120 N\/mm and no in-plane shear, as the model has them\./);
+  assert.match(at({ load: -120 }), /, and a push of 120 N\/mm and no in-plane shear, as the model has them\./);
   assert.match(at({ load: -120, shear: -50 }), /, and a push of 120 N\/mm with 50 N\/mm of in-plane shear, as/);
-  assert.match(at({ shear: 50 }), /, and 50 N\/mm of in-plane shear, as/);
+  assert.match(at({ shear: 50 }), /, and 50 N\/mm of in-plane shear and no pull or push, as/);
   assert.match(at(undefined), /, and no stated load, so that a limit along the joint is for a pull, as/);
   assert.match(standsOn({ joints: [{ ...PLAIN.joint, applied: undefined, temperature: { change: -60 } } as JointTable] }, null, false), /, and no stated load, as/);
   const row = (...all: number[]) => [{ name: "the load along the joint", path: "applied.load", rows: all.map((value) => ({ value })) }];
@@ -83,7 +83,7 @@ test("a message worked in two plans names both joints, and a bond laid out in on
   const loaded: Kept = { ...PLAIN, joint: { ...PLAIN.joint, applied: { load: 120 } } }, weak: Kept = { ...PLAIN, joint: { ...PLAIN.joint, applied: { load: 90 }, adhesives: PLAIN.joint.adhesives.map((a) => ({ ...a, shear_strength: 17 })) } }, one = flow(loaded, ["limit"]), two = flow(weak, ["limit"]);
   const line = lastOf(flowsWords([one, two])), strength = PLAIN.joint.adhesives[0].shear_strength;
   assert.match(line, new RegExp(`${strength} MPa or 17 MPa for .* in shear`)); assert.match(line, /a pull of 120 N\/mm or a pull of 90 N\/mm/);
-  assert.match(lastOf(flowsWords([flow(PLAIN, ["limit"]), two])), /, and no stated load or a pull of 90 N\/mm, as/);
+  assert.match(lastOf(flowsWords([flow(PLAIN, ["limit"]), two])), /, and no stated load or a pull of 90 N\/mm and no in-plane shear, as/);
   assert.deepEqual(flowsWords([one]), flowWords(one));
   assert.equal(flowsWords([]), null);
   const design = read("planner/joint-design.json").design.plan.steps.find((s: { tool: string }) => s.tool === "design"), found = design.change.found;
@@ -95,10 +95,21 @@ test("the line names a load asked of a bond by the kind its limit is of, and one
   const step = read("planner/joint-design.json").design.plan.steps.find((s: { tool: string }) => s.tool === "design"), sheared = { ...PLAIN, joint: { ...PLAIN.joint, applied: { shear: 120 } }, report: { ...PLAIN.report, loading: "shear" } } as Kept;
   const asked = (kind?: string) => ({ ...step, change: { ...step.change, found: { ...step.change.found, need: { load: 120, met: true, any: true, ...(kind ? { kind } : {}) } } } });
   const said = (kept: Kept, kind?: string) => flowWords(flow(kept, [], { steps: [asked(kind)] }))!;
-  assert.match(lastOf(said(sheared, "shear")), / and an in-plane shear of 120 N\/mm asked of the bond, as the model has them/); // one load, named once
+  assert.match(lastOf(said(sheared, "shear")), / and an in-plane shear of 120 N\/mm asked of the bond and no pull or push, as the model has them/); // one load, named once
   assert.doesNotMatch(lastOf(said(sheared, "shear")), /120 N\/mm of in-plane shear/);
   assert.match(lastOf(said(PLAIN, "load")), /a pull of 120 N\/mm asked of the bond/);
   assert.match(said(sheared, "shear").words, / is above the 120 N\/mm /);
   assert.ok(!/ is above the /.test(said(sheared).words) && /held against the limit in in-plane shear alone, so nothing is said of it here/.test(said(sheared).words));
   assert.doesNotMatch(lastOf(said(sheared)), /a pull of/);
+});
+
+test("the kind of load that nothing here has is said to be missing, whatever a message said of it", () => {
+  const at = (applied: JointTable["applied"], more: Partial<Parameters<typeof standsOn>[0]> = {}, joint: object = {}) => standsOn({ joints: [{ ...PLAIN.joint, applied, ...joint } as JointTable], ...more }, 1.6, true);
+  // a pull and a shear of the same size, of which the plan read one: the line shows which
+  assert.match(at({ load: 200 }), /a pull of 200 N\/mm and no in-plane shear, as/);
+  assert.match(at({ shear: 200 }), /200 N\/mm of in-plane shear and no pull or push, as/);
+  assert.match(at(undefined, { need: [{ load: 200, unit: "N/mm" }] }), /a pull of 200 N\/mm asked of the bond and no in-plane shear, as/);
+  // and no kind is said to be missing that is on the joint, held on it or compared
+  for (const said of [at({ load: 200, shear: 50 }), at({ load: 200 }, {}, { held: [{ shear: 50 }] }), at({ load: 200 }, {}, { held: [{ shear_share: 0.4 }] }), at({ load: 200 }, { varied: [{ name: "the in-plane shear", path: "applied.shear" }] }), at({ load: 200 }, { need: [{ load: 90, unit: "N/mm", shear: true }] }), at(undefined)])
+    assert.doesNotMatch(said, /and no (?:in-plane shear|pull or push)/);
 });

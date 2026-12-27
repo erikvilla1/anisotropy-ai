@@ -1004,11 +1004,12 @@ Of 20 wordings the builder wrote after the code and tried once, 14 were read, an
 - A load said to come on top of an equal one ("what overlap carries another 95 N/mm?") is not held against the first one alone: its kind is asked, and of one kind the whole load is asked for.
 - Of a bond laid out for a shear, the main sentence and the yes under it say "of in-plane shear" beside the load. The line under the answer names that load once.
 - A shear asked of a joint with no load is put on the joint, so that every number of the answer is of the same load.
+- The line under every reply names the load the numbers are for and the kind that is not there: "a pull of 200 N/mm and no in-plane shear, as the model has them". It is read from the joint worked and from no message, so a load that the reading missed, in whatever words, can be seen to be missing.
 - The line names the load asked by its kind. A layout kept from before, with a shear on its joint and no kind told, gets no yes and says why.
 
 **Corrected before it merged.** The first form of this amendment took any shear with a load's number on it for one in the plane. "The sheets are pulled, so the bond sees 300 N/mm in shear" was laid out at 19 mm, which a pull takes to the adhesive's strength at 276 N/mm as the lap bends; a pull needs 31 mm. A later form laid out "a pull of 200 N/mm and a shear of 200 N/mm" for the one the plan stated, with nothing said of the other, and refused "pulled with 95 N/mm and there is no in-plane shear in it" as two loads.
 
-**Limit.** The words are read by rules, and an engineer can always find words that no rule holds. A second load of the same size told in words these rules do not know is passed over, as every version before this one did; with a number of its own it is named under the answer as not read.
+**Limit.** The words are read by rules, and an engineer can always find words that no rule holds. A second load of the same size told in words these rules do not know is passed over, as every version before this one did; the line under the answer says that the kind is not there. With a number of its own it is named as not read too.
 
 **Consequence.** What the model is shown does not change. "What overlap carries 300 N/mm in shear?" costs a question, which it did not before. A pull asked while a shear is held is refused now, where it was laid out for the pull with a line that the shear is not used.
 

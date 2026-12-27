@@ -28,7 +28,7 @@ const LAP = (over: Partial<JointTable> = {}): JointTable => ({ units: "mm-MPa", 
   adhesives: [{ shear_modulus: 1100, thickness: 0.25, shear_strength: 32 }], applied: { load: 120 }, ...over }), ON: StandsOn = { joints: [LAP()] };
 const NOTHING_ELSE = "No other lowering of a strength or raising of a load is counted.";
 /** The lines above the last one, which is always there and says what the numbers stand on. */
-const beneath = (lines: string[]): string => { assert.match(lines[lines.length - 1], /^These numbers stand on a strength of 32 MPa for the adhesive in shear, and a pull of 120 N\/mm, as the model has them\. .* No other lowering of a strength or raising of a load is counted\./); return lines.slice(0, -1).join("\n"); };
+const beneath = (lines: string[]): string => { assert.match(lines[lines.length - 1], /^These numbers stand on a strength of 32 MPa for the adhesive in shear, and a pull of 120 N\/mm and no in-plane shear, as the model has them\. .* No other lowering of a strength or raising of a load is counted\./); return lines.slice(0, -1).join("\n"); };
 const under = (moves: Parameters<typeof talk>[0], counted: number | null, words = "") => { const record = recordOf(turnsOf(talk(moves)), counted); return { lines: beneath(recordLines(record, counted, words, ON).map((l) => l.text)), open: recordOpen(record), record }; };
 const JOINT: Move = { say: "Two 3 mm plates, 25 mm overlap, 200 N/mm. Use a factor of safety of 1.5. What does it carry?", left: 1.5, stated: 1.5, whole: true };
 
@@ -157,7 +157,7 @@ test("the line names each joint's own strengths and loads, a value compared, a l
   assert.match(two, /strengths of 32 MPa or 22 MPa for the adhesive in shear and 40 MPa for the adhesive in peel, and a pull of 120 N\/mm or a pull of 190 N\/mm/);
   assert.match(standsOn({ joints: [LAP({ safety: { factor: 1.5 } }), LAP({ safety: { factor: 2 } })] }, 1.5, true), /The factor of safety of each joint is counted once, on its load, and no other\./);
   assert.match(standsOn({ joints: [LAP()], varied: [{ name: "the adhesive's shear strength", path: "adhesives.1.shear_strength" }] }, null, false), /with each value compared \(the adhesive's shear strength\) in its place/);
-  assert.match(standsOn({ joints: [LAP({ applied: undefined })], need: [{ load: 150, unit: "N/mm" }], tried: true }, 1.5, true), /a pull of 150 N\/mm asked of the bond, .*the values stated for each material tried/);
+  assert.match(standsOn({ joints: [LAP({ applied: undefined })], need: [{ load: 150, unit: "N/mm" }], tried: true }, 1.5, true), /a pull of 150 N\/mm asked of the bond and no in-plane shear, .*the values stated for each material tried/);
   assert.match(standsOn({ joints: [LAP()] }, 1.5, false), /The factor of safety of 1\.5 is not in them\./);
   assert.match(standsOn({ joints: [LAP({ adhesives: [{}], applied: undefined })] }, null, false), /stand on no stated strength, and no stated load/);
   assert.ok(standsOn({ joints: [undefined] }, null, false).includes(NOTHING_ELSE), "a reply kept from before has the line too");
