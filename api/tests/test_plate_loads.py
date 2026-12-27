@@ -149,6 +149,19 @@ def test_a_total_said_in_ordinary_words_stands(text):
     assert guarded(text, "2", "kN").loads[0]["value"] == "2000"
 
 
+@pytest.mark.parametrize("text", ["push the right edge with 300 lb each in", "pull the right edge with 300 lb each in", "pull the left and right edges with 300 lb each in", "Push the right edge in x with 300 lb each in.",
+                                  "apply 300 lbf each in to the right edge", "push the right edge with 300 lb each in, clamp the left edge"])
+def test_each_in_on_one_edge_or_with_a_pull_is_asked_about(text):
+    unit = "lbf" if "lbf" in text else "lb"
+    checked = planned(text, "300", unit)
+    assert not checked.ok and "for each inch?" in (load_question(checked.reasons) or "") and guarded(text, "300", unit).loads == []
+
+
+def test_each_in_as_a_way_on_two_edges_or_with_a_sense_stands():
+    for text in ("push the left and right edges with 300 lb each in", "compress the left and right edges by 300 lb each in to the plate", "pull the right edge with 300 lb each in tension", "push the right edge with 300 lb each in x"):
+        assert planned(text, "300", "lb").ok and guarded(text, "300", "lb").loads, text
+
+
 def test_a_total_on_a_part_of_the_edge_is_asked_about():
     for text in ("pull the right edge with 2 kN over half of it", "pull the middle of the right edge with 2 kN", "pull the right edge at its upper corner with 2 kN"):
         assert not planned(text, "2", "kN").ok and guarded(text, "2", "kN").loads == [], text

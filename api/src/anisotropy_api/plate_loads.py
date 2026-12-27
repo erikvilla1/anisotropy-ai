@@ -12,7 +12,7 @@ from collections.abc import Iterable
 from decimal import Decimal
 
 from .proposals import _NUMBER, _written, coupon_converted, number_of, unit_named
-from .plate_words import plain_reason
+from .plate_words import _own, _pieces, _spots, _told, plain_reason
 from .units_kept import _FORCE, _LENGTH, _LINE, _STRESS, Unit, _tidy, places, read_unit, unit_question, unit_reason
 
 _TAKES = {"force": "force", "pressure": "stress", "move": "length"}
@@ -24,6 +24,9 @@ LENGTH_OF = {"Edge-Left": "length", "Edge-Right": "length", "Edge-Bottom": "widt
 _A_SENSE = (r"(?=\s+(?:(?:both|total|positive|negative|plus|minus|pure|direct|simple|outward|inward|axial|uniaxial|uniform|tension|tensile|compression|compressive|shear"
             r"|bending|plane|opposite|turn)\b|[-+−]?\s?[xyz]\b|(?:the|a|an|its|this|that)\s+(?:[a-z+−-]+\s+){0,2}?(?:directions?|sense|axis|plane|way|total)\b))")
 _EACH_IN = re.compile(rf"(?<!\bfor )(?<!\bper )(?<!/)\b(each)(\s+)in\b(?!\s+of\b|\s+(?:length|width)\b(?!\s*direction))|\b(each|every)(\s+)in{_A_SENSE}", re.I)
+# the same "each in" with no direction or sense after it: a push inward on each of two edges; on one edge, or with a pull, it may be inches, as on the page
+_BARE_EACH_IN = re.compile(rf"\s*(?:[^\s;,]+\s+){{0,3}}?(?<!\bfor )(?<!\bper )(?<!/)\beach\s+in\b(?!\s+of\b|\s+(?:length|width)\b)(?!{_A_SENSE})", re.I)
+_A_PULL = re.compile(r"\b(?:pull|tension|tensile|stretch|outward)\w*", re.I)
 _AN_INCH = re.compile(r"(/\s*|\bper\s+)in\b(?=\.?\s+(?:in\s+)?(?:tension|tensile|compress|shear))", re.I)  # "300 lb/in tension"
 
 _FORCE_LABELS = {"N": 1.0, "kN": 1e3, "MN": 1e6, "mN": 1e-3, "daN": 10.0, "kgf": 9.80665, "lbf": 4.4482216152605, "kip": 4448.2216152605}
@@ -49,6 +52,7 @@ def each_along(words: str) -> str:
 def load_reason(value: Decimal, unit: str | None, sentence: str, quote: str, kind: str, region: str) -> str | None:
     """Why a force's, a pressure's or a move's number cannot be taken as the step gives it; None where it can. `kind` is force, pressure or move,
     and `region` the one the step loads: the number is held to the words said of it, never to the whole message."""
+    written, own = sentence, quote
     sentence, quote = _AN_INCH.sub(r"\1inch", each_along(sentence)), _AN_INCH.sub(r"\1inch", each_along(quote))
     unit = str(unit).strip() if unit is not None and str(unit).strip() else None
     said = f"{_digits(abs(float(value)))} {unit}" if unit else _digits(abs(float(value)))
@@ -59,7 +63,22 @@ def load_reason(value: Decimal, unit: str | None, sentence: str, quote: str, kin
         return reason
     if unit is None and (odd := _odd_unit(value, sentence, quote, kind)):  # "2.5 stone", "0.5 mm/mm", "2 %": a unit all the same
         return f"the sentence writes {odd}, and the step gives it with no unit"
-    return plain_reason(value, unit, given, sentence, quote, kind, region)
+    if reason := plain_reason(value, unit, given, sentence, quote, kind, region):
+        return reason
+    if kind == "force" and (given is None or given.dims == _FORCE) and _maybe_inches(value, written, own, region):
+        return f"the sentence gives {said} each in, which may be the total on each edge or a load for each inch"
+    return None
+
+
+def _maybe_inches(value: Decimal, sentence: str, quote: str, region: str) -> bool:
+    """Whether the load is said "each in" of one edge, or of a pull, where the "in" can hardly be inward ("pull the right edge with 300 lb each in")."""
+    text = _told(sentence)
+    pieces = _pieces(text)
+    for spot in _own(_spots(text, pieces, value), text, quote, region):
+        piece = pieces[spot.piece]
+        if _BARE_EACH_IN.match(text, spot.end, piece.end) and (len(spot.regions) < 2 or _A_PULL.search(text, piece.start, piece.end)):
+            return True
+    return False
 
 
 def _odd_unit(value: Decimal, sentence: str, quote: str, kind: str) -> str | None:
@@ -126,6 +145,7 @@ def _label(line: Unit) -> tuple[str, str | None]:
 _NOT_A_KIND = re.compile(r"(?:^|: )(?P<said>\S+(?: .+?)?) is not a (?P<kind>force|pressure|distance) this plate takes$")
 _NO_LENGTH = re.compile(r"(?:^|: )the sentence gives (?P<said>.+?) as a load per length, and its unit has no length$")
 _ON_PART = re.compile(r"(?:^|: )the sentence gives (?P<said>.+?) on part of the edge or changing along it, and a force here")
+_EITHER_IN = re.compile(r"(?:^|: )the sentence gives (?P<said>.+?) each in, which may be the total")
 _NOT_KNOWN = re.compile(r"(?:^|: )the sentence gives (?P<said>.+?) with words this does not know \((?P<words>.+?)\), and a force here")
 _NO_SIZE = re.compile(r"(?:^|: )(?P<said>\S+ .+?) is a load per length, and (?:the plate has no (?P<row>length|width) yet|(?P<region>\S+) has no one length)")
 _IN_WHICH = {"force": "What is the load as a force, in N or in lbf?", "pressure": "What is the pressure, in MPa or in psi?", "distance": "What is the distance, in mm or in inches?"}
@@ -141,6 +161,8 @@ def load_question(reasons: Iterable[str]) -> str | None:
             asked.append(f"Your message gives “{found['said']}” as a load per length, but not with both its units. What is it in N/mm or in lb/in, or what is the total force?")
         elif found := _ON_PART.search(reason):
             asked.append(f"Your message gives “{found['said']}” on part of the edge or changing along it, and a force here is spread evenly over the whole edge. What is the load for the whole edge?")
+        elif found := _EITHER_IN.search(reason):
+            asked.append(f"Is “{found['said']} each in” the total on each edge, or a load for each inch?")
         elif found := _NOT_KNOWN.search(reason):
             asked.append(f"Your message gives “{found['said']}” with “{found['words']}”. Is it the total force, spread evenly over the whole edge? If it is a load per length, give both its units, such as N/mm or lb/in.")
         elif found := _NO_SIZE.search(reason):
