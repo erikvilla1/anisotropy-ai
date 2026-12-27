@@ -1,0 +1,12 @@
+[
+{"say":"Draw a flat panel 24 in wide and 40 in long."},
+{"say":"Every ply is IM7/8552, 0.0075 in thick. The layup is [45/-45/90/45/0/-45/90/45/0]s with 0 degrees along the 40 in length. Hold one 24 in end and pull the other end with 100 kN along the length."},
+{"views":"base"},
+{"say":"The panel has a 3 in hole right through its middle. How much load does it still carry, and what does it carry with a stepped patch 6.7 in across?"},
+{"views":"damaged"},
+{"say":"Make the patch 8 in across."},
+{"views":"wider-patch"},
+{"say":"Make me a report of this result as a PDF."},
+{"reload":true},
+{"views":"after-reload"}
+]

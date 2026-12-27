@@ -1,0 +1,50 @@
+[
+{
+"file": "journey-panel.step"
+},
+{
+"say": "Every ply is IM7/8552, 0.0075 in thick. The layup is [45/-45/0/90]2s with 0 degrees along the 40 in length. Hold one 24 in end and pull the other end with 100 kN along the length."
+},
+{
+"views": "base"
+},
+{
+"say": "There is a 2.5 in hole right through the middle of the panel. How much load does it still carry, and what does it carry with a stepped patch 5.5 in across?"
+},
+{
+"views": "damaged"
+},
+{
+"say": "Make the patch 7 in across."
+},
+{
+"views": "wider-patch"
+},
+{
+"say": "Add two more 45 degree plies to the panel, one on each face."
+},
+{
+"views": "more-plies"
+},
+{
+"say": "The hole is 3.5 in across now, not 2.5 in."
+},
+{
+"views": "larger-hole"
+},
+{
+"say": "Change the material to AS4/8552."
+},
+{
+"views": "other-material"
+},
+{
+"say": "Make me a report of this result as a PDF."
+},
+{
+"reload": true
+},
+{
+"views": "after-reload"
+}
+]
