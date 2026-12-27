@@ -127,7 +127,7 @@
     "n": 2,
     "role": "Solver",
     "tool": "compare",
-    "line": "Compare the bolts' diameter: 6 mm, 8 mm, 10 mm, in the holes there are and in new ones, whichever is weaker",
+    "line": "Compare the bolts' diameter: 6 mm, 8 mm, 10 mm, in the holes there are and in new ones, whichever is weaker. The bolts' shear strength of 690 MPa stays as given before",
     "quote": "Which is best, 6, 8 or 10 mm bolts?",
     "regions": [],
     "change": {
@@ -308,7 +308,7 @@
      "n": 2,
      "role": "Solver",
      "tool": "compare",
-     "line": "Compare the bolts' diameter: 6 mm, 8 mm, 10 mm, in the holes there are and in new ones, whichever is weaker",
+     "line": "Compare the bolts' diameter: 6 mm, 8 mm, 10 mm, in the holes there are and in new ones, whichever is weaker. The bolts' shear strength of 690 MPa stays as given before",
      "quote": "Which is best, 6, 8 or 10 mm bolts?",
      "regions": [],
      "change": {
