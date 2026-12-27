@@ -9,7 +9,7 @@ import { readRepairBond, readRepairSolve, readRepairSweep, readWingAnswer, readW
   type PlanRun, type ReferenceSection, type StepState } from "./studio-api";
 import type { StepView } from "./plan-steps";
 import { readRepairAsk, repairAnswer, type RepairHeld, type RepairSaid, type RepairSweepAnswer, type SweepCheck } from "./repair-chat";
-import { readWingAsk, wingAnswer, withCheck, type WingSaid } from "./wing-chat";
+import { readPlannedAsk, wingAnswer, withCheck, type WingSaid } from "./wing-chat";
 import { kindOf, middleBreakWords, pliesProgress, pliesWords, type RepairBond, type RepairDescription, type RepairPliesJob, type RepairReport, type RepairSolve } from "./repair";
 import type { RepairWorked } from "./repair-card";
 import { refusedWords, solvedLine, solveWords } from "./part-page";
@@ -310,7 +310,7 @@ export function withSection(answer: PlanAnswer, kind: string, sections: Referenc
 export function wingPlanAnswer(question: string, report: WingReport, wing: WingDescription, check: WingFeCheck | null): PlanAnswer & { kind: string } {
   // with a check done, what is left out is what neither works: the core's shear is the check's (ADR-0117 amendment 4)
   const checked = check?.state === "done" && check.report ? { ...report, not_checked: check.report.not_checked ?? report.not_checked } : report;
-  const ask = readWingAsk(question);
+  const ask = readPlannedAsk(question);
   const said = withCheck(wingAnswer(ask, checked, wing), ask, check?.state === "done" ? check.report : null, wing);
   // the check's lowest is read away from the clamped root, the hand calculation's own answer over the whole wing: where goes with it
   const words = check?.state === "done" && check.report ? feWords(check.report) : null;
