@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from .bolted_words import _BOLT, _METALS, Written, _clause, _places, _shown, written_in
-from .direct_loads import _A_BOLT as _SINGLE_BOLT, _ASKS, _PLATE, _SIDE_NOUN, _TIMES, _sentences, shared_by_all, whole
+from .direct_loads import _A_BOLT as _SINGLE_BOLT, _ASKS, _CARRIES, _PLATE, _SIDE_NOUN, _TIMES, _sentences, shared_by_all, whole
 from .worked_values import worked_entry
 
 LOADS = ("applied.force", "applied.load", "applied.shear", "applied.shear_force", "design.force", "design.load")
@@ -280,7 +280,7 @@ def _names_one(sentence: str, place: Written, rows: int, count: int | None, stra
 
 
 # ------------------------------------------------------------------------------------------------------------- a load tied to one part right where it stands, though the joint or a total is named
-_TOTAL_SAID = re.compile(rf"\b(?:in\s+(?:all|total)|altogether|overall|(?:a\s+)?total(?:\s+(?:load(?:ing)?|force)|\s+of(?=\s*(?:\d|$))|(?=\s+(?:on|for|per|at)\b))|whole\s+(?:load|force))\b", re.I)
+_TOTAL_SAID = re.compile(r"\b(?:in\s+(?:all|total)|altogether|overall|(?:a\s+)?total(?:\s+(?:load(?:ing)?|force)|\s+of(?=\s*(?:\d|$))|(?=\s+(?:on|for|per|at)\b))|whole\s+(?:load|force))\b", re.I)
 _NOT_THIS = re.compile(r"\b(?:not|never)\s+(?:the\s+)?$", re.I)  # "12 kN, not 12 kN per bolt"
 
 
@@ -314,6 +314,45 @@ def _said_in_all(sentence: str, place: Written) -> bool:
     """Whether the words of a load call it the total, whatever is said of the parts after it: "12 kN in all, two per row", "the whole load is 12 kN, so each bolt sees a sixth"."""
     clause = _clause(sentence, place)
     return bool(_TOTAL_SAID.search(clause.text)) and not re.search(rf"\b{_EACH}(?!\w)", clause.before, re.I)  # "the six bolts each carry 12 kN in all"
+
+
+# "in-plane", "in its plane" say which way a load acts and never what it is on; "in plane 1", "in the plane of shear" and, where the message speaks of shear planes, "in the plane" name a shear plane of a bolt
+_WHICH_WAY = re.compile(r"\bin-planes?\b|\bin\s+(?:its|their)\s+(?:own\s+)?planes?\b|\bin\s+plane\b(?!\s+(?:no\b|number\b|#|one\b|two\b|(?-i:[A-Z])\b|[12]\b(?!\s*(?:k?N|lbf?|kips?)\b)))", re.I)
+_IN_THE_PLANE = re.compile(r"\bin\s+the\s+(?:same\s+)?plane\b(?!\s+(?:of\s+(?:the\s+|each\s+|a\s+)?(?:shear\b|" + _BOLT + r")|where\b|between\b))", re.I)
+
+
+def _without_direction(sentence: str) -> str:
+    """The message with the words that only say which way a load acts blanked out, each letter in its place."""
+    blank = lambda m: re.sub(r"\S", " ", m[0])  # noqa: E731
+    sentence = _WHICH_WAY.sub(blank, sentence)
+    return sentence if re.search(r"\bshear\s+planes?\b", sentence, re.I) else _IN_THE_PLANE.sub(blank, sentence)
+
+
+# one half of the joint, or both outer parts together, as what the load is on
+_THE_HALF = rf"(?:(?:one|the|this|that|our|a)\s+)?half(?:\s+of\s+it\b|[\s-]+(?:of\s+)?(?:(?:the|this|that|our|its|a)\s+)?(?:(?!bolts?\b|holes?\b|rows?\b|each\b|every\b|plates?\b|straps?\b)[\w-]+\s+){{0,2}}(?:{_JOINT}|assembly|model|section))?"
+_HALF_CARRIES = re.compile(rf"(?<!each )(?<!every )(?<!either )(?<!per )(?<!of )\b{_THE_HALF}\s*(?:,?\s*(?:which|that)\s+)?(?:now\s+)?{_CARRIES}(?:\s+(?!\d)[\w-]+){{0,6}}\s*$", re.I)
+_A_HALF_NAMED = re.compile(rf"(?<!each )(?<!every )(?<!either )(?<!per )(?<!of )\b{_THE_HALF}(?!\s+(?:of|to|on|in|the|its)\b)(?!-)", re.I)  # named again in the same sentence
+_OUTER_PARTS = r"(?:straps|covers|cover\s+plates|splice\s+plates|(?:outer|outside)\s+(?:plates|parts|sheets|members|adherends|laminates|straps|covers|ones))"
+_BOTH_OUTER = re.compile(rf"\b(?:(?:both|the|these|its)\s+)?(?:of\s+)?(?:the\s+)?(?:two\s+)?(?:[\w.-]+\s+){{0,1}}?{_OUTER_PARTS}\s*,?\s*(?:(?:taken|acting|working)\s+)?together\b"
+                         r"|\btogether\s*,?\s+(?:both|the)\s+(?:two\s+)?" + _OUTER_PARTS + r"\b", re.I)
+_ALL_THE_BOLTS = re.compile(rf"\b(?:through|into|to|by|via|with|over|across)\s+(?:all\s+)?(?:of\s+)?(?:the|its|these)\s+(?:(?:\d+|{'|'.join(_NUMBERS)})\s+)?(?:bolts|fasteners|rivets|pins|screws)\b(?!\s+(?:each|in|of|on|at|nearest|next)\b)", re.I)
+_NAMES_A_PART = re.compile(rf"\b(?:{_BOLT}|holes?|rows?|lines?|columns?|planes?)\b|{_TWO_SIDES}|\b(?:{_EACH[3:-1]})(?!\w)|{_ONE_OF_TWO}|\b(?:top|bottom|upper|lower|left|right|first|second|other|single)\b|\b(?:only|alone|not|never|instead|neither|nor)\b", re.I)
+
+
+def _names_what_carries(sentence: str, place: Written, half: bool) -> bool:
+    """Whether a load's own sentence says that the half of the joint that is counted carries it, or both outer parts together, and names no bolt, row or single part beside that."""
+    a, b = next(((a, b) for a, b in _sentences(sentence) if a <= place.start < b), (0, len(sentence)))
+    before, after = sentence[a:place.start], sentence[place.stop:b]
+    if half:
+        found = _HALF_CARRIES.search(before)
+        if not found:
+            return False
+        rest = _A_HALF_NAMED.sub(" ", f"{before[:found.start()]} ; {after}")
+    else:
+        rest = _BOTH_OUTER.sub(" ; ", f"{before} ¤ {after}")
+        if rest == f"{before} ¤ {after}" or not re.search(rf"\b{_OUTER_PARTS}\b", _clause(sentence, place).text, re.I):
+            return False
+    return not _NAMES_A_PART.search(_ALL_THE_BOLTS.sub(" ", _NO_PART.sub(" ", rest))) and not _said_beside(sentence, place)
 
 
 _LETTER = r"(?<![\w/'’-])[PFQVRNTWSL]['’*]?"
@@ -524,6 +563,7 @@ def loads(entries: list[dict[str, Any]], sentence: str, held: dict[str, Any] | N
     two = straps and not bonded and count != 1  # several bolts in double shear: a bolt's load is all of it, or the part at one of its two shear planes
     if count == 1 and not straps:
         return out
+    sentence = _without_direction(sentence)
     written, reply = written_in(sentence), _reply(sentence)
     settled, told, end = reply or (None, len(sentence), len(sentence))
     if settled == "half":
@@ -591,6 +631,8 @@ def loads(entries: list[dict[str, Any]], sentence: str, held: dict[str, Any] | N
                 one = "strap"
             elif not half and (_symbol_of_a_part(sentence, place) or _said_twice(sentence, place, straps)):
                 one = "open" if count != 1 and not _of_a_side(sentence, place, told, straps) else "open strap"
+            elif (half or straps) and _names_what_carries(sentence, place, half):
+                one = None  # "one half of the joint carries 66 kN", "both outer plates together take 110 kN"
             elif _tied_to_part(sentence, place, rows, count, straps):
                 one = "open" if count != 1 and not _of_a_side(sentence, place, told, straps) else "open strap"
             elif (_said_in_all(sentence, place) or half and re.search(r"\b(?:on|in|at|for|through)\s+(?:(?:the|this|that|one|our)\s+)?(?:\w+\s+)?half\b", clause, re.I) and not re.search(rf"\b(?:{_BOLT}|holes?|rows?)\b", clause, re.I)) and not _said_beside(sentence, place):  # "the load on the half joint is F = 1000 N"

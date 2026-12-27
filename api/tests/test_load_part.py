@@ -511,6 +511,33 @@ def test_a_load_on_the_half_that_is_counted_is_asked_about_only_beside_a_bolt(wo
     assert bool(_asked(words, held)) is asked
 
 
+#: "in-plane" says which way a load acts; both outer parts together are the whole joint
+WHICH_WAY = ["The in-plane load is now 12 kN.", "The in-plane pull is now 12 kN.", "It is now pulled in its plane by 12 kN.", "Now 12 kN acts in the plane of the plates.", "The plates are now pulled in plane with 12 kN.", "In plane 12 kN is applied now."]
+OUTER_TOGETHER = ["Both outer plates together now take 12 kN.", "The outer plates together now carry 12 kN.", "Taken together, both outer plates carry 12 kN.", "Now 12 kN is carried by the two outer plates together.", "Both cover plates together take 12 kN through the bolts."]
+HALF_CARRIES = ["One half of the joint carries 12 kN.", "The half joint carries 12 kN.", "By symmetry one half takes 12 kN.", "We model one half of the joint, and that half carries 12 kN.", "Because it is symmetric, half of it carries 12 kN.", "That half of the lap joint has to transfer 12 kN.",
+                "The half joint takes 12 kN through its six bolts."]
+#: the same words beside one bolt, one row or one part
+STILL_ONE_PART = ["An in-plane load of 12 kN now acts on one bolt.", "Now 12 kN acts in plane 1 of each bolt.", "The in-plane load on each outer plate is now 12 kN.", "Every bolt has two shear planes. The load in the plane is now 12 kN at each.",
+                  "Both outer plates together now carry 12 kN per bolt.", "Both outer plates together now bring 12 kN into the first row.", "Both outer plates together now take 12 kN. That is per bolt.", "Both outer plates now carry 12 kN each."]
+STILL_ONE_OF_HALF = ["One half of the joint carries 12 kN per bolt.", "One half of the joint carries 12 kN at each bolt.", "One half of the joint carries 12 kN in each row.", "Half of the bolts carry 12 kN.", "One half of the joint carries 12 kN on its first bolt."]
+
+
+@pytest.mark.parametrize("words", [*WHICH_WAY, *OUTER_TOGETHER])
+def test_which_way_a_load_acts_and_both_outer_parts_together_are_not_asked_about(words):
+    assert _asked(words, LATER["double"]) is None
+    assert "bolts" in words or _asked(words, {"middle": "load_in"}, bonded=True) is None
+
+
+@pytest.mark.parametrize("words", STILL_ONE_PART)
+def test_one_part_named_beside_them_still_is(words):
+    assert _asked(words, LATER["double"])
+
+
+@pytest.mark.parametrize(("words", "asked"), [*((w, False) for w in HALF_CARRIES), *((w, True) for w in STILL_ONE_OF_HALF)])
+def test_the_half_that_carries_a_load_is_what_it_is_on(words, asked):
+    assert bool(_asked(words, LATER["double"] | {"applied": (LATER["double"].get("applied") or {}) | {"on": "half"}})) is asked
+
+
 def test_the_load_it_is_not_does_not_ask():
     assert _asked("The joint now carries 12 kN, not 12 kN per bolt.", LATER["single"]) is None
 
