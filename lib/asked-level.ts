@@ -5,7 +5,7 @@ import { NUMBER_SOURCE, readNumber } from "./numbers";
 
 /** What a unit measures, as far as a load or a movement is stated in one. */
 export type Dimension = "force" | "running load" | "pressure" | "moment" | "running moment" | "acceleration" | "length" | "mass";
-export type Quantity = { value: number; unit: string; dimension: Dimension; /** The value in N, N/mm, kPa, N·mm, N, m/s², mm or kg. */ base: number; words: string };
+export type Quantity = { value: number; unit: string; dimension: Dimension; /** The value in N, N/mm, kPa, N·mm, N, m/s², mm or kg. */ base: number; words: string; /** Where in the text it is written. */ at: number };
 export type AskedLevel = {
   /** The multiple of a load the question names, its factor of safety in it; 1 where it names none. */
   times: number;
@@ -66,7 +66,7 @@ export function quantitiesIn(text: string): Quantity[] {
     const before = text.slice(0, m.index), after = text.slice(m.index + m[0].length);
     if (unit[1] === "length" && !(MOVED.test(before) && !PLACED.test(after))) continue;
     if ((unit[1] === "mass" || unit[0] === "g") && !BORNE.test(before)) continue;
-    found.push({ value, unit: unit[0], dimension: unit[1], base: value * unit[2], words: `${m[1].trim()} ${unit[0]}` });
+    found.push({ value, unit: unit[0], dimension: unit[1], base: value * unit[2], words: `${m[1].trim()} ${unit[0]}`, at: m.index });
   }
   return found;
 }

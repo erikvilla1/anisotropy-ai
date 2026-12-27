@@ -20,10 +20,13 @@ import dynamic from "next/dynamic";
 import { alreadySet, couponOffer, couponRowsFrom, plateLater, plateLines, proposalLabel, proposalNote, plateOffer, plateWith, unreadLines } from "@/lib/proposals";
 import { rowsOf, statedUnset, stillUnset, unsetName } from "@/lib/stated-unset";
 import { plateValues, regionsHere, type PlateLists } from "@/lib/studio-plate";
+import { strengthsKeptWarning } from "@/lib/ply-strengths";
 import { ownWords, plateFromCoupon, readPlateEdit } from "@/lib/plate-edits";
 import { followedAnswer, type FollowedAsk } from "@/lib/followed-ask";
 import { answerResultQuestion, comparisonNote, describeElement, elementWhere, extremeLines, extremesNote, extremeWords, questionFrom, RESULT_COLUMNS,
   readResultQuestion, resultOffer, resultUnit, thresholdVerdict, valueLines, type ElementFacts, type ResultExtremes, type ResultQuestion, type ResultValues } from "@/lib/result-question";
+import { notSent, notSentWarning, rowsSet } from "@/lib/old-values";
+import { StandingWarning } from "@/components/workspace/talk-parts";
 import { ProposalCard, SuggestionCard, UnreadList, type ProposalLine, type SuggestionStatus } from "./proposal-card";
 import { asksSuggestion, NO_RESULT_YET, suggestionLines, suggestionOnApply, type Suggestion } from "@/lib/result-suggestion";
 import { CheckIssues } from "./check-fix";
@@ -36,6 +39,7 @@ import {
 } from "@/lib/studio-chat";
 import { chatTool, toolNamed } from "@/lib/chat-tools";
 import { ASKING, askedOfResult, asksUnread, modelAsksResults, resultOnceSolved, routeMessage, type SectionAsked } from "@/lib/chat-route";
+import { otherCaseLines, solvedCase, type OtherCase } from "@/lib/other-case";
 import { aboutAnswer, cadAnswerKind, cadAnswerPoints, checkTitle, unreadWords, type AboutTopic } from "@/lib/chat-about";
 import { modelFileAnswer } from "@/lib/model-file";
 import type { ModelProgram } from "@/lib/studio-api";
@@ -719,7 +723,7 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
    * reading goes on. The model is shown the offer alone, never a result. */
   async function readQuestionWithModel(text: string): Promise<boolean> {
     const from = shown;
-    if (!from.fields || !modelAsksResults(text, formRef.current, true)) return false;
+    if (!from.fields || !modelAsksResults(text, formRef.current, true, solvedNow())) return false;
     let reading;
     try { reading = await readResultRequest(apiBaseUrl, resultOffer(from.fields, text, picked)); }
     catch { return false; } // no answer: the setup's reading says so once, as it does today
@@ -843,6 +847,16 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
         {named && named !== unitsOf(formRef.current) ? <Chips><button type="button" onClick={() => switchTo(named)}>Switch to {unitWords(named)}</button></Chips> : null}
       </div>
     ) });
+  }
+
+  /** What the result shown was solved with; a past run's and an imported model's sizes are not the setup's. */
+  const solvedNow = () => solvedCase(shown.fields, shown.readOnly ? {} : valuesInUse(checked?.checklist ?? null));
+
+  /** A question asked of another case than the one solved (ADR-0099 amendment 18): what the result is for, and the change to say; nothing changes. */
+  function answerOtherCase(text: string, other: OtherCase) {
+    const said = otherCaseLines(other, shown.readOnly);
+    add({ role: "user", text }, { role: "assistant", kind: "text", title: said.title,
+      body: <div data-testid="chat-other-case">{said.lines.map((line) => <p key={line}>{line}</p>)}</div> });
   }
 
   /** The Analysis step's switch by talking (ADR-0142): "turn on nonlinear geometry" sets it at once, as ticking it does, the step's tab
@@ -1007,7 +1021,7 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
     proposalAsked.current = null;
     // who answers is the page's fixed order (ADR-0121), in one place the question banks try (lib/chat-route.ts)
     const routed = routeMessage(text, {
-      form: formRef.current, readOnly: shown.readOnly, pull: pullState(shown.imported ? imported.model?.pull ?? null : null), results: !!shown.fields, facts: !!factsOf(shown.explanation), api: !!apiBaseUrl,
+      form: formRef.current, readOnly: shown.readOnly, pull: pullState(shown.imported ? imported.model?.pull ?? null : null), results: !!shown.fields, solved: solvedNow(), facts: !!factsOf(shown.explanation), api: !!apiBaseUrl,
       modelReads: !!modelRef.current?.proposes, onPlate: onPlateNow, ready: checked?.state === "ready", about: about.current, thread: thread.current, sections: !!onSwitch,
       plates: allTests || plates, plate: plateRef.current, here: here().map((r) => r.name),
       step: current && current.role === "assistant" && current.kind === "ask" ? current.step : null,
@@ -1032,6 +1046,7 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
           body: <p data-testid="chat-stated-test">Set from your message, so the plan below can take its rows.</p> });
         return;
       case "trust": answerTrust(text, shown.fields); return;
+      case "other-case": answerOtherCase(text, routed.other); return;
       case "working": showWorking(text); return;
       case "why": void answerWhy(text, factsOf(shown.explanation)!, shown.live && previewSentence(shown.fields)); return;
       case "suggest": void suggestFor(text); return;
@@ -2063,9 +2078,20 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
     );
   }
 
+  // rows set in words that the page's run leaves out (ADR-0144 amendment 42): a waiting plan's on the setup it would leave, the rest on the setup as it is
+  const plans = entries.flatMap((e) => (e.role !== "assistant" ? [] : e.kind === "plan" ? [e.flow] : e.kind === "request" ? Object.values(e.flows) : []));
+  const waiting = rowsSet(plans.filter((f) => f.stage === "proposed" || f.stage === "approving").flatMap((f) => f.plan.steps));
+  const inWords = Object.assign({}, ...entries.map((e) => (e.role === "assistant" && e.kind === "proposal" ? couponRowsFrom(e.answer.proposals).rows : {})), rowsSet(plans.filter((f) => f.stage === "approved").flatMap((f) => f.plan.steps)), waiting) as StudioForm;
+  const setup = { ...form, ...waiting }, unsentLine = notSentWarning(notSent(inWords, setup, valuesOf(setup)), setup), unsent = unsentLine ? [unsentLine] : [];
+
   const latestCheck = [...entries].reverse().find((e) => e.role === "assistant" && e.kind === "check")?.id;
   const plateNow = (allTests || plates) && form.test === PLATE_TEST; // the page reads a plain sentence itself (ADR-0101 amendment 4)
   const onPlateNow = plateNow && !!model?.proposes; // looser words are read by a model only
+  // strengths of an earlier ply that an own ply still holds, on the setup and on the one a waiting plan would leave (lib/ply-strengths.ts)
+  const waitingRows = Object.fromEntries(entries.flatMap((e) => (e.role !== "assistant" ? [] : e.kind === "plan" ? [e.flow] : e.kind === "request" ? Object.values(e.flows) : []))
+    .filter((f) => f.stage === "proposed" || f.stage === "approving")
+    .flatMap((f) => f.plan.steps.flatMap(({ change: c }) => (c?.action === "row" && typeof c.key === "string" && (typeof c.value === "string" || typeof c.value === "number") ? [[c.key, String(c.value)]] : []))));
+  const plyWarning = strengthsKeptWarning(versions.list, form, waitingRows);
   const hereNow = plateNow ? here() : [];
   return (
     <section className="chat-pane" aria-label="FEA assistant" data-testid="coupon-chat" ref={talk}>
@@ -2085,9 +2111,11 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
         {/* on the tension screen the rail says an outage, once (audit fea-run-48); every other problem is said here */}
         {problem && (allTests || problem !== ANALYSIS_UNAVAILABLE) ? <p className="studio-alert" role="alert">{problem}</p> : null}
       </div>
+      {plyWarning ? <div className="studio-alert" role="alert" data-testid="ply-strengths-warning"><p>{plyWarning}</p></div> : null}
       {plateNow && picked !== null && hereNow.length ? (
         <p className="chat-note chat-here" data-testid="chat-here">“Here” is the element you clicked: {hereNow.map((r) => r.name).join(", ")}.</p>
       ) : null}
+      <StandingWarning lines={unsent} />
       <form className="chat-composer chat-studio-composer" onSubmit={(e) => { e.preventDefault(); send(); }}>
         <textarea ref={composer} aria-label="Message the coupon assistant" rows={2} maxLength={MAX_MESSAGE} value={input} onChange={(e) => setInput(e.target.value)}
           placeholder={changing ? `Say what to change in stage ${changing.n}` : shown.imported ? "Ask about this model’s results, e.g. “where is the stress highest?”" : shown.past ? "Ask about this run’s results, e.g. “which ply fails first?”" : plateNow ? "Hold or load a region, e.g. “fix the left edge” or “10 kN in tension on the top edge”" : "Describe the coupon or one change, e.g. “make it [0/90]2s”"}

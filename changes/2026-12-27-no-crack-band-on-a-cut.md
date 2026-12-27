@@ -1,0 +1,1 @@
+Fixed: a breaking load by fracture energies is no longer answered on a part cut at a symmetry plane, in a setup or in a file brought in, and the check says to model the whole part (ADR-0205 amendment 9): a break that runs along the cut was charged its energy twice, so the load read too strong with nothing to say so.
