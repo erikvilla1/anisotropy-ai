@@ -200,13 +200,14 @@ WOVEN = "agp370-5h-3501-6s"
 def test_what_the_software_chooses_is_what_the_run_chooses(rows, monkeypatch):
     """Every number a card gives for a blank row is held to the module that chooses it for the run."""
     monkeypatch.setattr(sys, "path", [str(Path(__file__).parents[2] / "fea/src"), *sys.path])
-    from anisotropy_fea import tension_input
+    from anisotropy_fea import intake, tension_input
     content = of(COUPON, **rows)
     values = planner.run_values(content, False)
     complete = tension_input.complete_plate if values.pop("input") == "plate" else tension_input.complete_tension
     built = {b.row: b.value for b in complete(values)[1]}
     mine = coupon_chosen.chosen({k: str(v) for k, v in content["form"].items() if str(v or "").strip()})
     said = {"standard", "width", "length", "tab_length", "strain_length", "value", "overhang", "element_size", "G13", "G23"}
+    assert (coupon_chosen.ROUND_THE_HOLE, coupon_chosen.RINGS) == (intake.HOLE_DEFAULTS["circumferential"], intake.HOLE_DEFAULTS["radial_layers"])
     assert mine == {k: v for k, v in built.items() if k in said and not (k == "standard" and v == "none")}
 
 
@@ -219,7 +220,8 @@ def test_every_line_of_what_the_software_sets_has_its_number():
     assert "The maximum stress and Tsai-Hill criteria, all that the ply's strengths allow" in says(said, "standard")
 
 
-@pytest.mark.parametrize("asked,listed", [("Judge it by Tsai-Wu.", ["Tsai-Wu"]), ("Judge it by Tsai-Hill.", []), ("Use the Hashin criterion.", ["Hashin"]), ("Use 2 mm elements.", []),
+@pytest.mark.parametrize("asked,listed", [("Judge it by Tsai-Wu.", ["Tsai-Wu"]), ("Judge it by Tsai-Hill.", []), ("Does it hold by Tsai-Wu?", ["Tsai-Wu"]), ("Does it hold wet?", ["wet"]), ("Judge it with maximum strain.", ["maximum strain"]),
+                                          ("The rate is 2 mm/min.", ["rate is 2 mm/min"]), ("Use a nose of 3 mm radius.", ["nose of 3 mm radius"]), ("Use the Hashin criterion.", ["Hashin"]), ("Use 2 mm elements.", []),
                                           ("Use 1 mm elements.", ["1 mm elements"]), ("It is tested in compression.", ["compression"]), ("It is tested in tension.", []),
                                           ("The plies are 0.183 mm thick.", []), ("The plies are 0.13 mm thick.", ["0.13 mm thick"]), ("The grips hold 56 mm.", []),
                                           ("Lay it up with 4 plies.", []), ("Lay it up with 8 plies.", ["8 plies"]), ("It is a glass coupon.", ["glass"]),

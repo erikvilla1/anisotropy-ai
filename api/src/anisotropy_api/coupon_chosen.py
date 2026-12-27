@@ -25,6 +25,7 @@ CLASSES = {"0-ud": ("0° unidirectional", (15.0, 250.0, 56.0), (0.5, 10.0, 2.25)
 SIZE_ROWS = ("width", "length", "tab_length")
 GRIP_MM, TRAVEL_MM, GAUGE_MM, ELEMENT_MM = 56.0, 1.0, 25.0, 2.0
 ROWS_ACROSS, ROWS_ALONG = 8, 30  # a bending coupon's elements across its width and along its span, at least
+ROUND_THE_HOLE, RINGS = 32, 6  # the mesh round an open hole, where the coupon's screen sends none
 PLATE_LONG, PLATE_SHORT, PLATE_MOST = 50, 12, 20_000  # a plate's elements along its longer side, across its shorter, and at most
 STRENGTHS = ("own_F1t", "own_F1c", "own_F2t", "own_F2c", "own_F6")
 CRITERIA = ("maximum stress", "Tsai-Hill")  # what "all" judges; Tsai-Wu joins them where its interaction term is given

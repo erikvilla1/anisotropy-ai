@@ -58,7 +58,7 @@ _STEM = re.compile(r"(?:ies|es|s|ing|ed|ly)$")
 _WOVEN_PAIR = re.compile(r"(?<![\w./])\d+/-?\d+(?![\w./])")  # a woven ply's warp and fill, "0/90": read as a layup, never as two numbers
 _NAMES_NEXT = frozenset("a an the this that these those it its".split())  # after a verb ("500 N pushes the middle"), never after the noun of a number
 # the word after a length that says which way it runs
-_WAY = re.compile(r"\s+(?:long|wide|thick|deep|high|tall|across|apart|past|in\s+total)\b(?:\s+in\s+total\b)?")
+_WAY = re.compile(r"\s+(?:long|wide|thick|deep|high|tall|across|apart|past|radius|diameter|in\s+total)\b(?:\s+in\s+total\b)?")
 # what a line written by code says the run leaves out ("no buckling, large displacement or mesh study"): not a word of what it does
 _DENIED = re.compile(r"\b(?:no|not|never|without|neither)\b(?:(?![.;:](?:\s|$)|,\s(?:so|each|with|and the)\b).)*")
 # a small count written as a word, which a line writes in figures ("four plies"); "one" is a pronoun as often, so it is left out
@@ -85,6 +85,7 @@ _PER_WIDTH = re.compile(rf"\s*(?:/|per\b)\s*({_TOKEN})(?!\s*\^?[23²³])")
 _TEMPERATURE = re.compile(r"\s*-?\s*(?:(?:°|º|deg(?:rees?)?\.?)\s*([cfk])\b(?!\s*[/-])|(celsius|fahrenheit|kelvin|c|k)\b(?!\s*[/-]))")
 _ANGLE = re.compile(r"\s*-?\s*(?:°|º|deg(?:rees?)?\b\.?)")
 _JOULES = {"j": Decimal("0.001"), "kj": Decimal(1), "mj": Decimal(1000)}  # an energy over a square metre is a force per length: 1 kJ/m² is 1 N/mm
+_TIMES = frozenset("s sec second min minute h hr hour day year cycle".split())
 _NEWTON_METRES = {"nm": Decimal(1000), "knm": Decimal(1000000), "nmm": Decimal(1)}
 # the unit a list's heading gives every number after it: "Strengths in MPa: 1080 fibre tension, 640 fibre compression"
 _HEADED = re.compile(r"\bin\s+([^\s:;,]+(?:\s?/\s?[a-z]+\d?)?)\s*:(?:(?![.;:](?:\s|$)).)*$")
@@ -185,6 +186,8 @@ def _unit_at(said: str, at: int) -> tuple[str, Decimal, int] | None:
         return unit_named(f"{first}/{second}"), Decimal(1), found.end()
     if over and second and power and "/" in join:  # a density, an acceleration: compared as written
         return re.sub(r"[\s^]", "", found.group()).replace("²", "2").replace("³", "3"), Decimal(1), found.end()
+    if over and one and second.strip(". ") in _TIMES and not power:  # a rate is no length and no load: "2 mm/min"
+        return f"{one[0]}/{second.strip(". ")}", one[1], found.end()
     if one is None and first in ("kg", "g"):
         return first, Decimal(1), found.end(1)
     if one is None or first == "in" and _ALONE.match(said, found.end(1)):
@@ -362,7 +365,7 @@ def not_used(sentence: str, steps: Iterable[dict[str, Any]], *, runs: Iterable[s
     affirmed = _DENIED.sub(lambda m: " " * len(m.group()), said)  # as long as the sentence, with what it denies blanked out
     for choice in CHOICES:
         for m in choice.said.finditer(affirmed):
-            if _in(m.span(), listed) or _set_aside(said, m.span()) or not choice.asked and _asked(said, m.end()) or _held(choice, held):
+            if _in(m.span(), listed) or _set_aside(said, m.span()) or _held(choice, held):
                 continue
             if not any(a < m.end() and m.start() < b for a, b in loose):
                 loose.append(m.span())
@@ -373,18 +376,18 @@ def not_used(sentence: str, steps: Iterable[dict[str, Any]], *, runs: Iterable[s
 @dataclass(frozen=True)
 class Choice:
     """A choice a page knows by name. The run holds it where its own words say it (`held`), and where they are of its kind and leave open which
-    (`open`: "a force" may be a pull or a push) unless they say another of the same kind (`other`). `asked`: a question about it asks for it."""
+    (`open`: "a force" may be a pull or a push) unless they say another of the same kind (`other`). A question names one as a statement does:
+    "does it hold wet?" is answered by a run that takes no moisture only where the card says so."""
 
     said: re.Pattern[str]
     held: re.Pattern[str]
     open: re.Pattern[str] | None = None
     other: re.Pattern[str] | None = None
-    asked: bool = False
 
 
-def _choice(said: str, held: str | None = None, open: str | None = None, other: str | None = None, asked: bool = False) -> Choice:  # noqa: A002
+def _choice(said: str, held: str | None = None, open: str | None = None, other: str | None = None) -> Choice:  # noqa: A002
     made = lambda words: None if words is None else re.compile(rf"\b(?:{words})\b")  # noqa: E731
-    return Choice(made(said), made(held or said), made(open), made(other), asked)  # type: ignore[arg-type]
+    return Choice(made(said), made(held or said), made(open), made(other))  # type: ignore[arg-type]
 
 
 # A word for a load before one of these names a property, a side or a stress of the part and no load
@@ -399,6 +402,12 @@ def _kind_of_load(words: str) -> str:
     """The words for a kind of load, and not for a result of the run: "report the shear in the lower ply" asks for one, where "loaded in shear"
     and "the shear on the top edge" say how the part is loaded."""
     return rf"{_PROPERTY}(?:(?<!\bthe )(?:{words})|(?<=\bthe )(?:{words})(?!\s+(?:in|at|across|between)\b)){_NO_LOAD}"
+
+
+def _max_criterion(of: str) -> str:
+    """The maximum stress or strain criterion, and never the largest value asked for as a result."""
+    judged = "".join(f"|(?<=\\b{words} )" for words in ("by", "by the", "using", "using the", "against", "judge it with", "judge it on"))[1:]
+    return rf"max(?:imum)?[- ]{of} (?:failure )?(?:criterion|criteria|theory)|(?:{judged})max(?:imum)?[- ]{of}"
 
 
 _A_LOAD = r"forces?|loads?|loaded|moved?|moves|displacement|travel|swept|sweep"
@@ -422,22 +431,22 @@ CHOICES: tuple[Choice, ...] = (
     _choice(_kind_of_load("bending|flexure|flexural"), f"{_BENDS}|pressure", _A_LOAD, f"{_PULLS}|{_PUSHES}"),
     _choice(rf"torsion|torsional|torque{_NO_LOAD}", _TWISTS),
     _choice(r"pressure(?![\s-]+(?:coefficient|side|centre|center)\b)|suction", r"pressures?|suction|aerodynamic\w*"),
-    _choice(r"impact(?:ed)?", r"impact\w*|dropped|struck|damage\w*", asked=True),
-    _choice(r"fatigue|cyclic(?:ally)?", r"fatigue|cycl\w+", asked=True),
+    _choice(r"impact(?:ed)?", r"impact\w*|dropped|struck|damage\w*"),
+    _choice(r"fatigue|cyclic(?:ally)?", r"fatigue|cycl\w+"),
     _choice(r"clamped|built[- ]in|encastre|cantilever(?:ed)?", r"clamp\w*|built[- ]in|encastre|cantilever\w*|gripp?\w*|bolted solidly|against turning"),
     _choice(r"simply[- ]supported|pinned|hinged", r"simply[- ]supported|simply|pin|pinned|hinged|three-point|four-point|rests? on"),
     _choice(r"hot(?:[/-]wet)?|elevated temperature", r"hot|elevated"),
     _choice(r"wet|humid(?:ity)?|moisture|(?:salt|sea)[- ]?water|soaked|saturated", r"wet|humid\w*|moist\w*|water|soaked|saturated"),
     _choice(r"cold|cryogenic", r"cold|cryogenic"),
-    _choice(r"max(?:imum)?[- ]stress (?:criterion|criteria|theory)", r"max(?:imum)?[- ]stress|every failure criterion"),
-    _choice(r"max(?:imum)?[- ]strain (?:criterion|criteria|theory)", r"max(?:imum)?[- ]strain|every failure criterion"),
+    _choice(_max_criterion("stress"), r"max(?:imum)?[- ]stress|every failure criterion"),
+    _choice(_max_criterion("strain"), r"max(?:imum)?[- ]strain|every failure criterion"),
     _choice(r"tsai[- ]?wu", r"tsai[- ]?wu|every failure criterion"),
     _choice(r"tsai[- ]?hill", r"tsai[- ]?hill|every failure criterion"),
     _choice(r"hashin", r"hashin|every failure criterion"),
     _choice(r"puck|larc\d*|hoffman|christensen"),
-    _choice(r"buckl(?:e|es|ing)", r"buckl\w*", asked=True),
-    _choice(r"natural frequenc(?:y|ies)|vibrat(?:e|es|ion|ions)|mode shapes?|modal", r"frequenc\w*|vibrat\w*|modal|modes", asked=True),
-    _choice(r"creep", r"creep", asked=True),
+    _choice(r"buckl(?:e|es|ing)", r"buckl\w*"),
+    _choice(r"natural frequenc(?:y|ies)|vibrat(?:e|es|ion|ions)|mode shapes?|modal", r"frequenc\w*|vibrat\w*|modal|modes"),
+    _choice(r"creep", r"creep"),
     _choice(r"large[- ](?:displacements?|deflections?|rotations?)|(?:geometric(?:ally)? )?non-?linear(?:ity)?", r"large[- ](?:displacement|deflection|rotation)s?|non-?linear\w*"),
 )
 
@@ -474,6 +483,9 @@ def _counts(said: str, known: set[str]) -> list[_Number]:
     return out
 
 
+_NO_NOUN = frozenset("later again now then first instead too also please once twice before after when while".split())
+
+
 def _named_span(said: str, number: _Number) -> tuple[int, int]:
     """Where a listed number stands with the words that name it: its unit or the noun it counts, "at x =", and what it is said to be of
     ("a gross weight of 3000 N"). A number with neither unit nor noun takes the words before it, since alone it says nothing."""
@@ -489,7 +501,7 @@ def _named_span(said: str, number: _Number) -> tuple[int, int]:
             at = found.start(1) + word.start()
         if at < found.end(1):
             start = at
-    if number.value.of is not None and (after := re.compile(r"[ -]([a-z]{3,})\b").match(said, end)) and after.group(1) not in _JOINS \
+    if number.value.of is not None and (after := re.compile(r"[ -]([a-z]{3,})\b").match(said, end)) and after.group(1) not in _JOINS | _NO_NOUN \
             and not after.group(1).endswith("ly") and ((following := _WORD.match(said, after.end() + 1)) is None or following.group() in _JOINS - _NAMES_NEXT):
         end = after.end()  # the noun it is of, where the phrase ends with it: "2 mm elements at the edge"
     return start, end
@@ -537,12 +549,6 @@ def _as_typed(phrase: str, sentence: str) -> str:
                       else re.escape(c) for c in phrase)
     found = re.search(pattern, sentence, re.IGNORECASE)
     return re.sub(r"\s+", " ", found.group()) if found else phrase
-
-
-def _asked(said: str, at: int) -> bool:
-    """Whether the words here are of a question: the next stop after them is a question mark."""
-    stop = re.compile(r"[.;:!?](?=\s|$)").search(said, at)
-    return stop is not None and stop.group() == "?"
 
 
 def _layup_marks(written: str) -> str:

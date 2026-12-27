@@ -362,7 +362,7 @@ def _standard(form: dict[str, str], chosen: dict[str, Any], every: bool) -> list
     if "overhang" in chosen:
         out.append(f"An overhang of {library_lines.figure(chosen['overhang'])} {unit} past each support: half the length less the span")
     if "element_size" in chosen:
-        more = {setup_tools.OPEN_HOLE_TEST: ", finer round the hole", setup_tools.plate_test(): " (larger where nonlinear geometry is switched on)"}.get(form.get("test", ""), "")
+        more = {setup_tools.OPEN_HOLE_TEST: f", finer round the hole: {coupon_chosen.ROUND_THE_HOLE} elements round it in {coupon_chosen.RINGS} rings", setup_tools.plate_test(): " (larger where nonlinear geometry is switched on)"}.get(form.get("test", ""), "")
         out.append(f"An element size of {library_lines.figure(chosen['element_size'])} {unit}, which the software sets{more}")
     if shear := [key for key in ("G13", "G23") if key in chosen]:
         modulus, material = setup_tools.unit_labels(form)["stress"], _material(form)
