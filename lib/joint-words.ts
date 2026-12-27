@@ -38,6 +38,10 @@ const AFTER_HOW = /\bhow\s+(?:(?:much|far)\s+)?(?:long|wide|thick|thin|short|tal
 /** More or less of a part, which is another joint: "more glue", "fewer steps". */
 const MORE_OF = /\b(?:more|less|fewer|bigger|larger|smaller|higher|lower|greater|different)\s+(?:(?:shear|elastic|plate|adhesive|bond)\s+)?(?:adhesives?|glue|bond|bondline|overlap|laps?|steps|adherends?|plates?|sheets?|skins?|laminates?|parts?|materials?|layers?|plies|ply|lengths?|widths?|thickness(?:es)?|sizes?|area|modulus|stiffness|strength)\b(?!\s+(?:carr|tak|see|hold|has|have|is|are|fail|break|yield))/gi;
 
+/** A part of another joint, said without "the": "for weaker adherends", "in strong glue", "of weaker joints" (ADR-0184 amendment 62). The joint's
+ * own is "the weaker adherend", which is asked of this one. */
+const OF_ANOTHER = /\b(?:for|in|of|on|at|from|by|between)\s+(?:(?:an?|some|much|very|slightly|even|rather|quite|far)\s+)*(?:weak|strong|thick|thin|poor|good|bad|old|new)(?:er)?\s+(?:(?:shear|plate|adhesive|bond)\s+)?(?:adhesives?|glues?|bonds?|bondlines?|overlaps?|laps?|joints?|adherends?|plates?|sheets?|skins?|laminates?|parts?|materials?|layers?|plies|ply)\b/gi;
+
 /** Words of any question that describe a joint where they stand beside a part of one, in a phrase that sets a scene or after "a": "with only the
  * first step bonded", "of a small joint", "when there is no glue at one end". */
 const SCENE = /(?<!^\s*)\b(?:with|if|when|once|while|using|unless|assum(?:e|ed|ing)|as)\b([^,?;.]*?)(?=[,?;.]|$|\b(?:what|which|where|how|does|do|will|would|can)\b)/gi;
@@ -86,7 +90,7 @@ function patternsWith(parts: string): { more: RegExp; part: RegExp; small: RegEx
 export function unreadWords(text: string, own: readonly string[], parts?: string): string[] {
   const { more, part, small, only } = parts ? patternsWith(parts) : { more: MORE_OF, part: A_PART, small: A_SMALL, only: PART };
   const mine = new Set(own.flatMap((name) => name.toLowerCase().match(/[a-z]+/g) ?? [])), found = [...text.matchAll(LETTERED)].map(([said]) => said.toLowerCase());
-  const rest = text.replace(/[’‘]/g, "'").replace(more, (said) => { found.push(said.toLowerCase()); return " "; }).replace(AFTER_HOW, "how").replace(/\bfree\s+(?=(?:end|edge)s?\b)/gi, "");
+  const rest = text.replace(/[’‘]/g, "'").replace(more, (said) => { found.push(said.toLowerCase()); return " "; }).replace(OF_ANOTHER, (said) => { found.push(said.toLowerCase()); return " "; }).replace(AFTER_HOW, "how").replace(/\bfree\s+(?=(?:end|edge)s?\b)/gi, "");
   for (const clause of rest.toLowerCase().split(/(?<=[.?!;])\s+|[\n;]/)) {
     const asked = ASKING.exec(clause), opened = asked ? asked.index : clause.length; // a sentence that asks nothing, and what stands before the question, sets the scene
     let scene: "" | "sentence" | "part" = "", before = "";
