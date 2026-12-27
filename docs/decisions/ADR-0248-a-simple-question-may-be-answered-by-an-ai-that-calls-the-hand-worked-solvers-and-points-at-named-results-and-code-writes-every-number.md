@@ -38,6 +38,8 @@ Option 3. Built in steps, behind a setting that is off by default:
 
 As built so far: the rows, the calls of the bonded and the bolted solver, the steps and the reply's check (`direct.py`), with no model in them. The laminate waits for PR 1011's fix. The AI's loop with its limits, the setting and the chat follow in pull requests of their own.
 
+What a solver takes by itself where the message states nothing (holes at the bolts' own diameter, which constants, an adhesive's tensile modulus) is one list in the code, `direct_taken.py`, and the answer's text says each one that can move a number it gives. A test holds the list to every setting of the two solvers and to every sentence their reports can write, and leaves each setting out in turn: a result that moves has to say so.
+
 ## Why (evidence)
 
 `api/tests/test_direct_rows.py`: made-up joints and laminates, each row held to a formula worked in the test. `api/tests/test_direct.py`: hand-written calls and replies on made-up joints, right ones and wrong ones: a factor dropped, taken twice or made up, a value the message does not write, a part left out, a number from the wrong way of failing. No evidence yet of how the whole route answers unseen problems.

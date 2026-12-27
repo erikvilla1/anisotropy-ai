@@ -5,7 +5,7 @@ import re
 from dataclasses import dataclass, field
 
 from anisotropy_api.direct_choices import CHOICES
-from anisotropy_api.direct import Answer, Direct
+from anisotropy_api.direct import ASSUMED, Answer, Direct
 from direct_problems import UNITS, Problem
 
 WITHIN = 1e-3
@@ -79,7 +79,7 @@ def run(problem: Problem, how: str, says, calls, *, gone=(), kept=(), entries=No
         return Tried(problem.name, how, "refused", text="; ".join(answer["refused"]))
     tried = Tried(problem.name, how, "asked" if answer.asks else "answered", text=answer.text)
     if asked:
-        if any(SHOWN.search(line) and ": " in line for line in answer.text.split("\n") if not line.startswith(("**", "Still needed", "In your message", "Not checked"))):
+        if any(SHOWN.search(line) and ": " in line for line in answer.text.split("\n") if not line.startswith(("**", "Still needed", "In your message", "Not checked")) and ASSUMED not in line):
             tried.wrong.append("a number beside what is still needed")
         return tried
     true = {name: value * UNITS[unit] for name, (value, unit) in says.items() if name not in gone}
@@ -88,7 +88,7 @@ def run(problem: Problem, how: str, says, calls, *, gone=(), kept=(), entries=No
     except KeyError as missing:
         owed, short = {}, str(missing)
     shown = re.split(r"^Values used$", answer.text, flags=re.M)[0].split("\n")
-    lines = [line for line in shown if line and not line.startswith(("**", "In your message", "Not checked")) and " taken as the load " not in line and line.rstrip(".") not in SETTINGS]
+    lines = [line for line in shown if line and not line.startswith(("**", "In your message", "Not checked")) and ASSUMED not in line and " taken as the load " not in line and line.rstrip(".") not in SETTINGS]
     for line in lines:
         row = max((one for one in direct.rows.values() if line.startswith(one.name)), key=lambda one: len(one.name), default=None)
         number = SHOWN.search(line)

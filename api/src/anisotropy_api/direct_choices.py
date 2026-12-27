@@ -59,6 +59,7 @@ _AGAINST = re.compile(r"\b(?:not|never|no|nor|neither|cannot|without|unless|whet
 _ONE_ROW = re.compile(r"\b(?:in|of|within|along|across|for)\s+(?:each|every|a|one|the\s+same|any|either|that|this|the(?:\s+(?:first|last|end|inner|outer|middle|second))?)\s+row\b|\bper\s+row\b", re.I)
 _OF_SHARING = re.compile(rf"\b{_MANY}\b[^.;?!]*\bshar\w+|\bshar\w+[^.;?!]*\b{_MANY}\b", re.I)
 _ASKED = re.compile(r"^\W*(?:do|does|did|is|are|will|would|can|could|should|how|what|which|if)\b", re.I)
+_METAL_PLATES = re.compile(r"\bmetal|\b(?:alumini?um|steel|titanium)\b(?!\s+(?:[\w-]+\s+)?rivet)", re.I)  # a rivet's own metal says nothing of the plates
 _SUPPOSED = re.compile(r"\b(?:assum\w+|suppos\w+|taking|given\s+that|knowing)\b", re.I)
 
 
@@ -85,7 +86,16 @@ def unsaid(kind: str, kept: list[dict[str, Any]], text: str) -> list[str]:
     given = {str(entry["path"]): entry["value"] for entry in kept}
     if kind == "bolted_joint" and given.get(ALIKE) == "equal" and given.get("rows.count") != 1 and not says_alike(text):
         return ["the message does not say that all the bolts or the rows carry the same load: leave stiffness.method out, and the rows' shares are worked from the stiffness"]
+    if kind == "bolted_joint" and _riveted(given, text):
+        return ["the message joins the plates by rivets, whose stiffness has constants of its own: state members.all.material metal and stiffness.constants riveted_metal"]
     return []
+
+
+def _riveted(given: dict[str, Any], text: str) -> bool:
+    """Whether the rows' shares would be worked with bolts' constants where the message speaks of rivets alone, in plates it calls metal: that reads too strong."""
+    worked = given.get("rows.count") != 1 and "bolt.modulus" in given and given.get("stiffness.constants") != "riveted_metal" and given.get(ALIKE) != "equal"
+    metal = "metal" in given.values() or bool(_METAL_PLATES.search(text))
+    return worked and metal and "composite" not in given.values() and bool(re.search(r"\brivet", text, re.I)) and not re.search(r"\bbolt|\bcomposite|\bcarbon\b|\blaminate|\bCFRP\b|\bGFRP\b", text, re.I)
 
 
 def told(kind: str, kept: list[dict[str, Any]]) -> list[str]:

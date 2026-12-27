@@ -309,7 +309,10 @@ def _joint_left_out(rows: _Rows, bond: _Bond, glue: dict) -> None:
     if loading != "shear" and any(one is not None and one < 0 for one in pushed):
         out.append("buckling")
     out.append("fatigue and moisture")
-    taken.append("The adhesive alone shears and the two parts only stretch along the load, each alike through its thickness (shear lag)." if loading == "load" else "The adhesive and the two parts are taken as elastic, each part alike through its thickness (shear lag).")
+    if "transverse" in glue:
+        taken.append("The adhesive shears, and a part of each of the two parts' thickness with it (shear lag).")
+    else:
+        taken.append("The adhesive alone shears and the two parts only stretch along the load, each alike through its thickness (shear lag)." if loading == "load" else "The adhesive and the two parts are taken as elastic, each part alike through its thickness (shear lag).")
     taken.append(f"The adhesive is elastic up to its shear strength, and strains on at that stress up to the plastic strain stated{end}." if "failure_load" in glue else f"The adhesive is taken as elastic, and as failing where it first reaches its shear strength{end}.")
     if report.get("middle"):
         taken.append("The two outer parts are taken as alike, so each of the two bonds passes half of the load.")

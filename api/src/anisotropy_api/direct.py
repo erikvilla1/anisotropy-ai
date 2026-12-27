@@ -24,6 +24,7 @@ from .direct_choices import NO_CONCENTRATION, told, unsaid
 from .direct_rows import BOLT, HALF, HALF_BOLT, HALF_WIDTH, WHOLE, WIDTH, Results, Row, results_of
 from .direct_loads import one_bolts, whole
 from .direct_names import counted_only, factor_said, misnamed, owed, stated_twice, worked_with
+from .direct_taken import taken
 from .direct_steps import FORCE, LINE, STEPS, Amount, Refused, counts_factor, is_capacity, moves, shown, take
 from .joint_planner import check_joint_plan, described
 from .planner import asked_unplanned, asks_for, decimal_points, only_set_out, quotes
@@ -77,6 +78,8 @@ _ASKS = (  # what a quote asks for, and what one of its results then has to be
     (re.compile(r"\bstress(?:es)?\b", re.I), "a stress", lambda row: "stress" in row.name.lower()),
 )
 _AT_FAILURE = re.compile(r"\b(?:fail\w*|break\w*|strength|limit|max\w*|most|carried|allow\w*|when|hold)\b", re.I)
+NOT_THE_LAST = "not counting the holes nearest the plate's end, whose distance to it is not stated and which may tear out first"
+ASSUMED = "Assumed here, as your message does not say:"
 _ON = {WHOLE: "the load on the whole joint", WIDTH: "the load for each unit of the whole joint's width", BOLT: "the load on each bolt", HALF: "the load on one half of the joint",
        HALF_BOLT: "the load on each bolt of one half of the joint", HALF_WIDTH: "the load for each unit of width of one half of the joint"}
 _IN_UNIT = re.compile(r"(?<!\d)(?<!\d\s)\bin\s+(?=[A-Za-zµμ%])", re.I)
@@ -197,7 +200,8 @@ class Direct:
                 rows += [self.rows[one] for one in dict.fromkeys(one for row in rows for one in row.beside) if one not in ids]  # what a result reads too strong without
                 lines = [self._line(row, quote) for row in rows]
                 shown_rows.append((len(out), rows))
-                lines += [f"{load}." for load in dict.fromkeys(load for one in self._behind(ids) for load in self.calls[one].taken)]
+                loads = list(dict.fromkeys(load for one in self._behind(ids) for load in self.calls[one].taken))
+                lines += [f"{load}." for load in loads if not any(other.startswith(f"{load}, ") for other in loads)]  # a step's load is the solver's, said there with more
             elif needs:
                 call = self.calls.get(str(needs))
                 if call is None or not call.asks:
@@ -224,10 +228,21 @@ class Direct:
             head, *lines = out[at].split("\n")
             out[at] = "\n".join([head, *(f"{'and '.join(letters[one] for one in self._behind([row.id]) if one in letters)}. {line}" for row, line in zip(rows, lines))])
         notes = list(dict.fromkeys(note for one in behind if any(row_id.split(".")[0] == one and (is_capacity(self.rows[row_id]) or self.rows[row_id].kind in ("count", "failure")) for row_id in used) for note in self.calls[one].notes))
-        tail = [*([f"Not checked: {'; '.join(notes)}."] if notes else []), *([f"In your message and not used here: {', '.join(f'“{words}”' for words in unused)}."] if unused else [])]
+        answers = {row.id for _, rows in shown_rows for row in rows}
+        took = [f"{f'{letters[one]}. ' if one in letters else ''}{ASSUMED} {'; '.join(own)}." for one in behind if (own := self._took(one, answers))]
+        tail = [*(["\n".join(took)] if took else []), *([f"Not checked: {'; '.join(notes)}."] if notes else []), *([f"In your message and not used here: {', '.join(f'“{words}”' for words in unused)}."] if unused else [])]
         values = [f"{letters[one]}. {line}" if one in letters else line for one in behind for line in worked_with(self.calls[one].given)] if letters else worked_with([entry for one in behind for entry in self.calls[one].given])
         tail += ["\n".join(["Values used", *dict.fromkeys(values)])] if values else []
         return Answer("\n\n".join([*several, *out, *tail]), [self.calls[one].line for one in behind if self.calls[one].line], list(dict.fromkeys(said for one in behind for said in self.calls[one].assumed)), unused, asks)
+
+    def _took(self, one: str, answers: set[str]) -> list[str]:
+        """What a call's solver took by itself that can move one of the answer's results, or one that a step made them from."""
+        call, bare = self.calls[one], lambda ids: [row.partition(".")[2] for row in ids if row.split(".")[0] == one]
+        if call.kind not in SOLVERS:
+            return []
+        rows = bare(sorted({row for own in answers for row in self._from(own)}))
+        rows += ["first"] if any("at the load the first check fails at" in self.rows[f"{one}.{row}"].name for row in rows) else []  # a stress at that load moves with all that moves it
+        return taken(call.kind, call.kept, call.assumed, rows, bare(self.rows), self.text)
 
     # ---------------------------------------------------------------------------------------------------------------- the solvers
 
@@ -268,7 +283,7 @@ class Direct:
         half, out = given.get("applied.on") == "half", []
         together = [f"all {n:g} bolts together" if n else "all its bolts together"] if kind == "bolted_joint" and n != 1 else []
         shares = [entry for entry in kept if entry["path"].startswith("rows.") and entry["path"].endswith(".share")]
-        together += ["each bolt taken to carry the same"] if kind == "bolted_joint" and given.get("stiffness.method") == "equal" and n != 1 else ["each row taken to carry the share stated for it"] if shares else []
+        together += ["each bolt taken to carry the same"] if kind == "bolted_joint" and given.get("stiffness.method") == "equal" and n != 1 else [f"{'each row taken' if len(shares) >= int(given.get('rows.count') or 1) or 'rows.all.share' in given else 'a row with its share stated taken'} to carry the share stated for it"] if shares else []
         together += ["both bonds together"] if kind == "bonded_joint" and "middle" in given else ["both shear planes together"] if given.get("shear") == "double" and not together else []
         for entry in kept:
             path = entry["path"]
@@ -303,7 +318,14 @@ class Direct:
             return self._read(call, results_of("one_bolt", found, call.id))
         joint = Bolted(table)
         even = [side for side in joint.sides if joint.concentrations(side)[1] in ("average", "yielded") and "tension_strength" in joint.members[side]]
-        return [self._at_average(row, even) for row in self._read(call, results_of("bolted_joint", bolted_report(joint), call.id))]
+        endless = [side for side in joint.sides if None in (behind := joint.behind(side)) and any(behind)]  # the holes of the other rows alone are checked for shear-out
+        return [self._at_ends(self._at_average(row, even), endless) for row in self._read(call, results_of("bolted_joint", bolted_report(joint), call.id))]
+
+    @staticmethod
+    def _at_ends(row: Row, endless: list[str]) -> Row:
+        """Shear-out of a plate whose last holes' distance to its end is not stated is of its other holes, and says so: those last ones may tear out first."""
+        key = row.id.partition(".")[2]
+        return replace(row, name=f"{row.name}, {NOT_THE_LAST}") if any(key.startswith(f"shear_out_{side}") for side in endless) else row
 
     @staticmethod
     def _at_average(row: Row, even: list[str]) -> Row:
