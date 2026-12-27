@@ -363,25 +363,32 @@ def rigid_holds(model, setup, holds: dict, moves: dict[int, np.ndarray] | None =
         if size_of_loads == 0.0 or np.abs(resultant @ free).max() > NO_WORK * size_of_loads:
             return []
     candidates = np.array([n for n in corner_nodes.tolist() if n not in holds or holds[n].axes is None], dtype=np.int64)
+    return [Added(node=node, axis=axis, at_mm=tuple(float(v) for v in np.round(nodes[node] * 1e3, 6)))
+            for node, axis in fewest_points(nodes, candidates, holds, free, centre, size) or []]
+
+
+def fewest_points(nodes: np.ndarray, candidates: np.ndarray, holds: dict, free: np.ndarray, centre: np.ndarray, size: float
+                  ) -> list[tuple[int, int]] | None:
+    """The fewest holds along the part's axes, each a node of `candidates` and an axis, that stop its free motions (`free_motions`): each
+    the one that stops the most of what is still free, a node already held before another. None where no hold there stops them."""
     if candidates.size == 0:
-        return []
+        return None
     arms = (nodes[candidates] - centre) / size
     held = np.isin(candidates, list(holds))
-    added: list[Added] = []
+    added: list[tuple[int, int]] = []
     while free.shape[1]:
         scores = np.array([np.linalg.norm(np.hstack([np.broadcast_to(a, arms.shape), np.cross(arms, a)]) @ free, axis=1)
                            for a in np.eye(3)])  # (3, candidates): how much of what is still free each hold stops
         top = float(scores.max())
         if top <= FREE:
-            return []
+            return None
         near = scores >= top * (1 - 1e-9)
         if (near & held[None, :]).any():
             near &= held[None, :]
         axis, pick = (int(v) for v in np.argwhere(near)[0])
         a = np.eye(3)[axis]
         row = np.concatenate([a, np.cross(arms[pick], a)])
-        node = int(candidates[pick])
-        added.append(Added(node=node, axis=axis, at_mm=tuple(float(v) for v in np.round(nodes[node] * 1e3, 6))))
+        added.append((int(candidates[pick]), axis))
         _, _, vt = np.linalg.svd((row @ free)[None, :])
         free = free @ vt[1:].T
     return added

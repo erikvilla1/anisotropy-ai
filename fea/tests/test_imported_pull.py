@@ -316,13 +316,23 @@ def test_a_softening_model_that_cannot_be_followed_is_read_and_drawn_and_says_wh
 @pytest.mark.parametrize("held", [
     "*Boundary\nHeld, XSYMM\nCorner, 2, 2",
     "*Boundary\nHeld, 1, 1\nHeld, 5, 6\nCorner, 2, 2",
-    "*Boundary\nHeld, 1, 6\nCorner, YSYMM",
+    "*Boundary\nLow, YSYMM\nHeld, 1, 1",
 ])
-def test_a_softening_model_cut_at_a_symmetry_plane_is_read_and_drawn_and_not_followed(held):
-    """A break along the cut would take its energy twice (ADR-0205 amendment 9), whether the file names the cut or numbers it."""
-    answer = brought(strip(held=held))
-    said = json.dumps(answer)
-    assert "cuts the model at a symmetry plane" in said and "would read too strong" in said and answer.get("pull") is None
+def test_a_softening_model_cut_at_a_symmetry_plane_is_joined_to_its_mirror_image_and_followed_whole(held):
+    """In one state all over, the strip cut at a plane carries what it does held free to narrow, whether the file names the cut or
+    numbers it (ADR-0205 amendment 10)."""
+    low = "*Nset, nset=Low, instance=Strip-1, generate\n1, 21, 1"
+    whole, plain = brought(strip(held=held, extra=low)), pull_of(brought(strip()))
+    pull = pull_of(whole)
+    for key in ("start_stiffness_n_per_mm", "largest_force_n", "at_move_mm"):
+        assert pull[key] == pytest.approx(plain[key], rel=6e-3)
+    said = whole["pull"]["progressive"]
+    assert "joined to its mirror image at line" in said["followed_whole"] and said["followed_whole"].replace("the part", "the model") in said["says"]
+
+
+def test_a_file_whose_symmetry_plane_cuts_nothing_in_half_says_so():
+    answer = brought(strip(held="*Boundary\nHeld, YSYMM\nHeld, 1, 1"))
+    assert "states a symmetry plane that does not cut the model in half" in json.dumps(answer) and answer.get("pull") is None
 
 
 def test_a_ply_without_energies_beside_ones_that_soften_is_refused_by_name():

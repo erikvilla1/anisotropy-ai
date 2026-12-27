@@ -22,16 +22,18 @@ from __future__ import annotations
 
 import math
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
+from dataclasses import replace
 
 import numpy as np
 
 from .facet_damage import COLLAPSE, DISCOUNT, MODES, progressive_failure
+from .facet_joined import WHOLE, Cut, NotHalf, cut_of, held_whole, join, merged, runs_on
 from .facet_softening import FELL, Energies, Softening, soften_to_failure
 from .mesh import KernelError
 from .part_rigid import LATER_SAYS, turned_by_forces
-from .part_shell import our_holds, our_loads, our_shell, solve_model_kept, solve_refusal
-from .part_setup import PUBLISHED_ENERGIES
+from .part_shell import OurShell, our_holds, our_loads, our_shell, solve_model_kept, solve_refusal
+from .part_setup import PUBLISHED_ENERGIES, cut_axis
 from .part_solve import MM, PartModel, PartSolveRefused, Setup, Solved, _mm_point, _round
 
 MOST_EVENTS = 60  # failures the answer lists, the first ones; the rest are counted
@@ -67,9 +69,19 @@ def solve_progressive(model: PartModel, stated: Setup, part_map: dict, stage: Ca
             raise PartSolveRefused(f"The crack band softens each ply by its fracture energies, and none are known for {', '.join(lacking)}: "
                                    "state them in the setup's fracture_energies, or ask for the ply discount")
         try:
-            found = soften_to_failure(ours.shell, ours.plies, energies, held, None if pulled else loads.forces,
-                                      pressure=None if pulled else loads.pressure, ties=model.ties, glued=model.glued, stage=stage,
-                                      axes=axes)
+            cuts = cuts_of(model, stated, ours)
+            put = {"forces": None if pulled else loads.forces, "pressure": None if pulled else loads.pressure, "ties": model.ties,
+                   "glued": model.glued}
+            if cuts:  # a part cut at a symmetry plane is followed whole, joined to its mirror image (amendment 10)
+                others = replace(stated, supports=tuple(s for s in stated.supports if not any(s.id in cut.names for cut in cuts)))
+                bare, own = our_holds(model, others, ours, whole=False)[1:]
+                as_one = {key: 0.0 for key in held.keys() - our_holds(model, stated, ours, whole=False)[1].keys()}  # what the part
+                # itself was held at to stop it moving as a whole, where nothing pushes it
+                found = follow_joined(ours.shell, ours.plies, energies, held, axes, cuts, bare, own, as_one, stage=stage, **put)
+            else:
+                found = soften_to_failure(ours.shell, ours.plies, energies, held, stage=stage, axes=axes, **put)
+        except NotHalf as exc:
+            raise PartSolveRefused(f"{str(exc)[0].upper()}{str(exc)[1:]}") from exc
         except KernelError as exc:
             raise solve_refusal(exc) from exc
         if pulled and model.turns_stay is not None and found.pull:  # its free turns hang on its supports' forces (ADR-0169 am. 22)
@@ -82,6 +94,10 @@ def solve_progressive(model: PartModel, stated: Setup, part_map: dict, stage: Ca
         answer["progressive"] = crack_band_answer(found, model, stated, ours.shell, used,
                                                   pulls_of(found, moved, owned) if pulled else None)
         said = answer["progressive"]
+        if cuts:
+            said["followed_whole"] = whole_words(cuts, [s.id for s in stated.supports if s.holds != "symmetry"])
+            said["says"] += f" {said['followed_whole']}"
+            answer["checks"].append({"name": "followed as a whole", "passed": True, "says": said["followed_whole"]})
         if pulled:
             answer["checks"].append(pulled_check(said))
         else:
@@ -126,6 +142,50 @@ def solve_progressive(model: PartModel, stated: Setup, part_map: dict, stage: Ca
     answer["solver"]["seconds"] = round(answer["solver"]["seconds"] + time.perf_counter() - solving, 3)
     answer["seconds"] = round(time.perf_counter() - began, 3)
     return solved
+
+
+def cuts_of(model: PartModel, stated: Setup, ours: OurShell) -> list[Cut]:
+    """The planes a setup cuts its part at (`facet_joined.Cut`). A support stated as a symmetry plane that is none, its edges off one
+    plane or the part on both sides of it, is refused. An edge held in the same freedoms under another name is then only held."""
+    cuts = []
+    for support in stated.supports:
+        axis = cut_axis(support.holds, support.freedoms, support.moves_m is not None)
+        if axis is None:
+            continue
+        on = np.unique(np.concatenate([model.edge_lines[pair].ravel() for pair in support.on]))
+        cut = cut_of(ours.shell.nodes, on[on < ours.corners], axis, support.id)
+        if isinstance(cut, Cut):
+            cuts.append(cut)
+        elif support.holds == "symmetry":
+            raise NotHalf(f"{cut}, so it is not a plane the part is cut in half at, and its mirror image cannot be joined on: {WHOLE}")
+    return merged(ours.shell.nodes, cuts)
+
+
+def follow_joined(shell, plies, energies, held: dict, axes: dict | None, cuts: list[Cut], bare: dict, own: dict | None = None,
+                  as_one: dict | None = None, *, forces=None, pressure=None, ties=(), glued=(), stage=None, across=None) -> Softening:
+    """`soften_to_failure` of a part cut at `cuts`, whole: joined to its mirror images (`facet_joined`), followed, and read back as the
+    modelled part's. `held` and `axes` are the part's holds, `bare` and `own` those without the cuts', and `as_one` those of the part
+    itself that stop it moving as a whole."""
+    joined = join(shell, cuts)
+    on_all, along = joined.held(bare, own)
+    whole = held_whole(joined, on_all | (as_one or {}), along, joined.ties(ties))
+    runs_on(shell, held, joined, whole, forces, pressure, ties, glued, axes, along)
+    found = soften_to_failure(joined.shell, plies, energies, whole, None if forces is None else joined.forces(forces),
+                              pressure=None if pressure is None else joined.pressure(pressure), ties=joined.ties(ties),
+                              glued=joined.glued(glued), stage=stage, axes=along, across=across, seen=joined.mean)
+    return joined.fold(found)
+
+
+def whole_words(cuts: list[Cut], held: Sequence[str] = ()) -> str:
+    """What a part followed whole says of its cuts; `held`, the supports that hold what a symmetry plane holds under another name."""
+    names = [name for cut in cuts for name in cut.names]
+    said = (f"The plies were followed on the whole part, the modelled part joined to its mirror image at {_and_words(names)}: the forces, "
+            "the moves and the places are the modelled part's, and the plies run on through the plane.")
+    taken = [name for name in names if name in held]
+    if taken:
+        said += (f" {_and_words(taken)} {'holds' if len(taken) == 1 else 'hold'} what a symmetry plane holds, and "
+                 f"{'is' if len(taken) == 1 else 'are'} taken as one: the part may carry more if {'it is a grip' if len(taken) == 1 else 'they are grips'}.")
+    return said
 
 
 def progressive_words(first: float | None, ultimate: float | None, stopped: str, events: list[dict], settled: bool = False) -> str:
@@ -381,6 +441,12 @@ PULLED_STOPPED_WORDS = {
 
 
 def pulled_words(found: dict, settled: bool, needed: float | None, coarse: bool, study: str | None = None) -> str:
+    """`pull_words`, and for a part cut at a symmetry plane that its plies were followed on the whole of it (`whole_words`)."""
+    whole = found.get("followed_whole")
+    return pull_words(found, settled, needed, coarse, study) + ("" if whole is None else f" {whole}")
+
+
+def pull_words(found: dict, settled: bool, needed: float | None, coarse: bool, study: str | None = None) -> str:
     """A part pulled by its supports, in a few sentences: its stiffness, the first ply failure, the largest force and how it broke;
     `study`, what the study of its meshes says of the largest force (`part_settle.pull_study`), in place of the one mesh's words."""
     pull = found["moved"][0]

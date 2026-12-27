@@ -636,7 +636,7 @@ def hole_of(model: PartModel, nodes_m: np.ndarray, node: np.ndarray, element: np
     return out
 
 
-def our_holds(model: PartModel, setup: Setup, ours: OurShell
+def our_holds(model: PartModel, setup: Setup, ours: OurShell, whole: bool = True
               ) -> tuple[dict[str, np.ndarray], dict[tuple[int, int], float], dict[int, np.ndarray]]:
     """Each support's corner nodes (a node on two supports' edges counted with the first that lists it, as `part_solve.held_nodes`
     counts it), every held freedom, at zero or at the value a moving support sets: a clamped node's six, a pinned node's three
@@ -644,8 +644,8 @@ def our_holds(model: PartModel, setup: Setup, ours: OurShell
     and one turning (ADR-0169 amendment 8), or its one displacement and one turning when it is free in its plane (amendment 18), every
     support at a node together; and the nodes held in their own axes, node -> (3, 3) its axes as rows, where those directions lie
     along no axis of the part (`facet_shell.solve_facet` holds such a node's freedoms along them). A moved support's nodes are held
-    along the part's axes (`part_solve.held_nodes`)."""
-    owned, holds = held_nodes(model, setup)
+    along the part's axes (`part_solve.held_nodes`, which `whole` goes to)."""
+    owned, holds = held_nodes(model, setup, whole)
     owned = {key: nodes[nodes < ours.corners] for key, nodes in owned.items()}
     held, axes = {}, {}
     for node, hold in holds.items():

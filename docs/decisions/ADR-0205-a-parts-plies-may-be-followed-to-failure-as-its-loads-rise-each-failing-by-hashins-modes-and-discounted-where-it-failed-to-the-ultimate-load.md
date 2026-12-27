@@ -1,11 +1,11 @@
 # ADR-0205: A part's plies may be followed to failure as its loads rise, each failing by Hashin's modes and discounted where it failed, to the ultimate load
 
-- Status: Proposed; slice F7a of the FEA agent (damage). A new kind of solve: it merges on the founder's word. How a fibre crack starts, and how a pull by a moving support ends, since amendment 2; a setup that pulls a part by a support that moves, answered in moves and forces, since amendment 3; a pull's largest force read on three meshes, since amendment 4; a pull's own default element size, since amendment 6.; a mode reached with no opening of its own fails at once, since amendment 7; a part that bends away, held by plies still whole, is no longer said to be in two, since amendment 8; no breaking load by fracture energies on a part cut at a symmetry plane, since amendment 9
+- Status: Proposed; slice F7a of the FEA agent (damage). A new kind of solve: it merges on the founder's word. How a fibre crack starts, and how a pull by a moving support ends, since amendment 2; a setup that pulls a part by a support that moves, answered in moves and forces, since amendment 3; a pull's largest force read on three meshes, since amendment 4; a pull's own default element size, since amendment 6.; a mode reached with no opening of its own fails at once, since amendment 7; a part that bends away, held by plies still whole, is no longer said to be in two, since amendment 8; no breaking load by fracture energies on a part cut at a symmetry plane, since amendment 9; such a part joined to its mirror image and followed whole, proposed in amendment 10
 - Date: 2026-12-08
 - Decided by: Founder, 2026-12-07 (the FEA agent must do what an analyst does in Abaqus or Ansys; order F4, F8, F3, F6, F5, F7) | Drafted by: Claude Code
 - Related: ADR-0182 (our shell), ADR-0202 (frequencies and buckling, the other analysis kinds), ADR-0203 (a ply's shear may yield), ADR-0204 (bonded walls), ADR-0186 (standing), ADR-0189 (mesh study)
 - Area: fea, api, assistant
-- Index: A part's plies may be followed to failure as its loads rise, each failing by Hashin's modes and discounted where it failed, to the ultimate load (proposed; slice F7a of the FEA agent; amendment 1, slice F7b: plies softened by their fracture energies, a crack band, on request; amendment 2: a fibre crack starts along one line, a softening mode stays under its strength, and a pull by a moving support ends when the part has broken; amendment 3: a setup with no load and a support that moves pulls the part to failure, answered as the force on each moved support against its move, with its stages; amendment 4: a pull's largest force is read on three meshes and said settled or not, with where its fibres first break; amendment 5: a ply may state its transverse shear strength and its fracture energies by Hashin's modes, as a file read in states them; amendment 6: a pull with no size stated is meshed by its fibres' snap-back length, solved step by step from the last, and says where its first crack has spread; amendment 7: a mode reached with no opening of its own fails at once; amendment 8: a part that bends away once some of its plies crack, held by the plies still whole, is not said to be in two; amendment 9: a breaking load by fracture energies is not answered on a part cut at a symmetry plane, where it read too strong)
+- Index: A part's plies may be followed to failure as its loads rise, each failing by Hashin's modes and discounted where it failed, to the ultimate load (proposed; slice F7a of the FEA agent; amendment 1, slice F7b: plies softened by their fracture energies, a crack band, on request; amendment 2: a fibre crack starts along one line, a softening mode stays under its strength, and a pull by a moving support ends when the part has broken; amendment 3: a setup with no load and a support that moves pulls the part to failure, answered as the force on each moved support against its move, with its stages; amendment 4: a pull's largest force is read on three meshes and said settled or not, with where its fibres first break; amendment 5: a ply may state its transverse shear strength and its fracture energies by Hashin's modes, as a file read in states them; amendment 6: a pull with no size stated is meshed by its fibres' snap-back length, solved step by step from the last, and says where its first crack has spread; amendment 7: a mode reached with no opening of its own fails at once; amendment 8: a part that bends away once some of its plies crack, held by the plies still whole, is not said to be in two; amendment 9: a breaking load by fracture energies is not answered on a part cut at a symmetry plane, where it read too strong; amendment 10: such a part is joined to its mirror image inside the software, followed whole, and answered for the part as drawn)
 
 ## Context
 
@@ -265,3 +265,41 @@ A cut that the break crosses reads right, and is declined too for now: which way
 **Consequences.** Until the fix, such a part is modelled whole, which takes two or four times the elements. An edge held along one direction alone is taken for a real roller or grip, since nothing in the setup says it is a cut: a person who cuts a part and states it so is still answered too strong, where the break runs along that edge.
 
 **How we will know it was wrong.** A part held by real grips, and no cut, is declined for its freedoms.
+
+## Amendment 10, 2026-12-27 (a part cut at a symmetry plane is joined to its mirror image and followed whole)
+
+- Status: Proposed. Amendment 9's refusal stands until this is accepted: one of the checks set for it before it was built is not met (see Evidence).
+
+Decided by: Founder, 2026-12-27 ("Fix it, refuse the case until then"); how, by Claude Code | Drafted by: Claude Code
+
+**Context.** Amendment 9 declined a breaking load by fracture energies on a part cut at a symmetry plane, since a break along the cut was charged its energy twice, and named a fix to come: half the energy on the cut.
+
+**Options.**
+- Half the energy in the row of elements on the cut: tried and rejected. On made-up sheets with a hole it read 1 to 5 % low against the same mesh joined to its image with 24 elements round the quarter hole, and 0.5 to 2 % off with 48. In the whole sheet one of the two rows beside the plane breaks; halved, both do. On an IM7/8552 [0/45/-45/90]s sheet it still read 6.4 % high.
+- Keep declining, and leave the engineer to model the whole part: rejected. It is work the software can do.
+- Chosen: do that work. Join the mirror image on inside the software, follow the whole, and answer for the part as drawn.
+
+**Decision.** `facet_joined.join` joins the part to its image across each plane it is cut at, at the cut's own nodes only, so an open crack's faces on the plane stay two. The image has the same laminate counted from the same direction: the plies run on through the plane. Every load, hold, tie and adhesive goes on the image mirrored. The cut's holds go, and the motions they stopped are stopped at the fewest points, where nothing pushes the part (`part_rigid.fewest_points`). `soften_to_failure` follows the whole as any other part, and `Joined.fold` reads it back: each drawn element with the first onset and the most damage of its copies, and the forces, work and energy the drawn part's share.
+
+An edge held still in exactly a symmetry plane's freedoms is taken as one where it lies in one plane at the part's end, and the answer says that the part may carry more if it is a grip. Anywhere else it is only a hold. The answer says that the plies were followed on the whole part.
+
+Declined, each in a sentence that says to model the whole part: a stated symmetry plane whose edges are not in one plane or that has the part on both sides; two planes across one axis; a wall lying in the plane; a support that moves the cut across itself; an edge held in its own directions that meets the cut at a slant; and a part whose whole, before any ply fails, takes 3 % more or less work than the part held at its cuts (`runs_on`), as one of plies at 30 degrees with none at -30 does.
+
+The most elements a solve takes counts the whole's: half as many for each plane in the part as drawn.
+
+**Evidence.** `fea/tests/test_facet_joined.py`: a sheet with a hole cut along the break, along the pull and both ways breaks within 1 % of the same mesh made whole apart from this code, where the cut part alone reads more than 2 % high; forces, couples, a pressure, ties, an adhesive and edges held in their own axes move the joined part as they move the cut one; the refusals. `fea/tests/test_part_progressive.py` and `fea/tests/test_imported_pull.py`: a strip cut along the pull, from a setup and from a file.
+
+Measured on made-up plates 60 by 40 mm with a 10 mm hole, 0.6 to 0.8 mm elements, from STEP files:
+
+| Plate | Element | Cut twice | Cut once, along the pull | Whole |
+| --- | --- | --- | --- | --- |
+| One ply, alike both ways | 0.8 mm | 474.6 MPa | not run | 492.7 MPa |
+| The same | 0.7 mm | 465.8 MPa | 483.4 MPa | 495.6 MPa |
+| The same | 0.6 mm | 464.9 MPa | not run | 491.6 MPa |
+| IM7/8552 [0/45/-45/90]s | 0.8 mm | 521.0 MPa | 537.0 MPa | 565.3 MPa |
+
+The check asked for a cut plate within 3 % of the whole one on a mesh of its own. The cut plates read 2.5 to 7.8 % lower, so it is not met. On one mesh the two are the same number, so the difference is the meshes': a cut lays a straight line of element edges where the break runs, and the whole plate's mesh has none. An independent calculation of the one-ply plate gives 435 MPa, so the cut plate reads 7 to 9 % high there and the whole one 13 to 14 %. That is the crack band's own error on a free mesh, with or without a cut, and is open.
+
+**Consequences.** Such a part takes two, four or eight times the elements while its plies are followed, about what modelling the whole part costs. The static answer beside it is still of the part as drawn.
+
+**How we will know it was wrong.** A part cut at a plane breaks at another load than the whole part modelled by hand on the same mesh.

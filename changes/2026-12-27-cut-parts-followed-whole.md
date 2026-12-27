@@ -1,0 +1,1 @@
+Added: a breaking load by fracture energies on a part cut at a symmetry plane, in a setup or in a file brought in (ADR-0205 amendment 10): the part is joined to its mirror image inside the software, followed to failure whole, and answered for the part as drawn, so a break along the cut takes its energy once.
