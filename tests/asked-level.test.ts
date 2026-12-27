@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { askedLevel, askForNumber, levelWords, multipleOf, quantitiesIn } from "../lib/asked-level";
+import { askedLevel, askForNumber, levelWords, multipleOf, quantitiesIn, withoutLevel } from "../lib/asked-level";
 import { MIXED_WORDS_SOURCE, NUMBER_SOURCE, readNumber, readWorded, WORDED_SOURCE } from "../lib/numbers";
 import { partPlanAnswer } from "../lib/part-page";
 import { talk, type Question } from "./assistant-questions/harness";
@@ -221,4 +221,9 @@ test("a factor of safety is read before the word in and beside a word of holding
   for (const text of ["does it hold at a safety factor of 2 in tension?", "is it ok with a factor of 2?", "will it hold if I use a safety factor of 2 on the load?"]) assert.equal(askedLevel(text).safety, 2, text);
   assert.equal(askedLevel("does it hold if it is pulled 2 in?").safety, null);
   assert.equal(askedLevel("does it hold if it is pulled 2 in?").quantities[0]?.unit, "in");
+});
+
+test("a share of something named after an if is never taken out as the load's (ADR-0099 amendment 20)", () => {
+  for (const [text, left] of [["What is the failure load if width grows by 10 %?", /if width/], ["What is the elastic limit if G drops by a third?", /if G/]] as const) assert.match(withoutLevel(text), left, text);
+  assert.doesNotMatch(withoutLevel("Does it fail if the load grows by 10 %?"), /load|10/);
 });

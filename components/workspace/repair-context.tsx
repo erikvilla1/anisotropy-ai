@@ -97,6 +97,8 @@ export type RepairContextValue = {
   answer: RepairAnswer | null;
   /** The answer is for an earlier description: the newest one is being worked, or was refused. */
   stale: boolean;
+  /** The repair `answer` was worked from, which the steps may no longer state. */
+  answered: RepairDescription | null;
   working: boolean;
   /** The engine's refusal of the newest description, in its words, or empty. */
   problem: string;
@@ -404,7 +406,7 @@ export function RepairProvider({ apiBaseUrl, first = EMPTY_REPAIR, children }: {
   }, [replace]);
 
   const value = useMemo<RepairContextValue>(() => ({
-    apiBaseUrl, repair, empty: repairEmpty(repair), restart, revision, opened, setValue, setRange, replace, changeKind, openFile, answer, stale: !repairEmpty(repair) && answered !== repair, working, problem,
+    apiBaseUrl, repair, empty: repairEmpty(repair), restart, revision, opened, setValue, setRange, replace, changeKind, openFile, answer, answered, stale: !repairEmpty(repair) && answered !== repair, working, problem,
     solve: kept?.solve ?? null, solveStale, solveFollows: solveFrom !== null, solving, solveProblem, cutFaces, setCutFaces, solveSlice,
     bond: keptBond?.bond ?? null, bondStale, following, bondProblem, bondNeeds, followBond,
     plies: keptPlies?.run ?? null, pliesFiner: keptPlies?.finer ?? null, pliesSettle: keptPlies?.settle ?? null, pliesSettleAsked: keptPlies?.settleAsked === true,
@@ -416,10 +418,13 @@ export function RepairProvider({ apiBaseUrl, first = EMPTY_REPAIR, children }: {
 }
 
 /** What the page holds when a message is answered (`RepairHeld`): the repair, its hand calculation, and each run of it that belongs to the
- * repair as it stands, with whether an older one is kept. */
+ * repair as it stands, with whether an older one is kept. Where the steps state a repair that is not worked, refused or still being worked,
+ * the result is said of the repair it was worked from, and no run is read beside it. */
 export function heldOf(ctx: RepairContextValue): RepairHeld {
-  const { repair, answer, solve, solveStale, bond, bondStale, bondNeeds, plies, pliesFiner, pliesSettle, pliesStale, pliesNeeds } = ctx;
-  return { repair, report: answer?.report ?? null, slice: solve && !solveStale ? solve.report : null, sliceStale: !!solve && solveStale, needs: answer?.needs ?? [],
+  const { answer, answered, stale, solve, bond, bondNeeds, plies, pliesFiner, pliesSettle, pliesNeeds } = ctx;
+  const behind = stale && answer !== null && answered !== null && !sameRepair(answered, ctx.repair), repair = behind ? answered : ctx.repair;
+  const solveStale = ctx.solveStale || behind, bondStale = ctx.bondStale || behind, pliesStale = ctx.pliesStale || behind;
+  return { repair, ...(behind ? { steps: ctx.repair } : {}), report: answer?.report ?? null, slice: solve && !solveStale ? solve.report : null, sliceStale: !!solve && solveStale, needs: answer?.needs ?? [],
     bond: bond && !bondStale ? bond.report : null, bondStale: !!bond && bondStale, bondNeeds,
     plies: plies?.state === "done" && !pliesStale ? plies.report : null, pliesFiner: pliesFiner?.state === "done" && !pliesStale ? pliesFiner.report : null,
     pliesSettle: pliesSettle?.state === "done" && !pliesStale ? pliesSettle.report : null,

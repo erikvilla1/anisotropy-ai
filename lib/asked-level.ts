@@ -260,7 +260,7 @@ function multipleIn(text: string): Multiple {
 }
 
 /** The load a multiple is said of, right after it or before it in the same clause; never a width that is doubled. */
-const LOAD_AFTER = new RegExp(String.raw`^\s*(?:(?:as|the|this|that|its|of|same)\s+)*(?:${LOAD}|${PRESENT_ONE}|much\b)`, "i"), LOAD_BEFORE = new RegExp(String.raw`\b(?:(?:if|when|with)\s+)?(?:(?:the|this|that|its)\s+)?${LOAD}\s+(?:(?!and\b|or\b|with\b|but\b)[a-z]+\s+){0,3}$`, "i");
+const LOAD_AFTER = new RegExp(String.raw`^\s*(?:(?:as|the|this|that|its|of|same)\s+)*(?:${LOAD}|${PRESENT_ONE}|much\b)`, "i"), LOAD_BEFORE = new RegExp(String.raw`\b(?:(?:if|when|with)\s+)?(?:(?:the|this|that|its)\s+)?${LOAD}\s+(?:(?!and\b|or\b|with\b|but\b|if\b|when\b|once\b)[a-z]+\s+){0,3}$`, "i");
 /** A text without the words of the level read in it, the loads stated and the multiple, for a reader that leaves the level to the answer:
  * whatever else stands there, a number not read too, is still read. A multiple not said of a load, as a width doubled, is left. */
 export function withoutLevel(question: string): string {

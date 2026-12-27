@@ -23,7 +23,7 @@ import { repairWorking, type ShownWorking } from "./model-working";
 import type { RepairPart } from "./repair-model";
 import { asksWorking } from "./result-working";
 import { repairOtherCase, repairOtherCaseLines, repairSolvedFor } from "./repair-other-case";
-import { CHANGED } from "./named-case";
+import { CHANGED, listed } from "./named-case";
 
 /** Every way the repair's chat answers a message; `repair-plan` is a change or a sweep and another step in one sentence, planned by the
  * API where a model reads (ADR-0144, step 5). */
@@ -477,6 +477,10 @@ export function readRepairAsk(message: string, kind: RepairKind = "flush", befor
 const FROM_RESULT = new Set<RepairRoute>(["repair-result", "repair-reference", "repair-sweep", "repair-suggest", "repair-search"]);
 /** The questions whose answer is a load itself, or is compared at the load named: a load in them names no other case. */
 const AT_ANY_LOAD = new Set<RepairTopic>(["elastic", "verdict", "limit", "bond", "carries", "ply", "first"]);
+/** The questions of what gives as the load grows, or at what load. */
+const WHAT_GIVES = new Set<RepairTopic>(["limit", "bond", "carries", "ply", "first"]);
+/** The questions a stress may be set beside. */
+const OF_A_STRESS = new Set<RepairTopic>(["shear", "peel", "plystress", "verdict"]);
 /** A value alone ("300 N/mm", "8 steps"), or a change said with none. */
 const VALUE_ALONE = /^(?:another case|[-−]?[\d.,]+ (?!°|deg).*|(?:a|an|plies in each step) .*\d.*)$/;
 
@@ -485,17 +489,23 @@ const UNPLACED = /^(?:another case|[-−]?[\d.,]+ (?!°|deg).*)$/;
 
 /** What is said of a question that names another case than the repair on the page, whatever reader took it; null where it names none. */
 export function repairElsewhere(ask: RepairAsk, repair: RepairDescription): RepairSaid | null {
-  if (!ask.text) return null;
+  if (!ask.text || (ask.route === "repair-reference" && !ask.topic)) return null; // our pages alone, with nothing of this repair beside them
   const load = valueAt(repair, "applied.load");
   // asked under a push of a repair that is pulled: told that only a pull is followed, with no number of this repair
   if (ask.route === "repair-result" && ask.pushed && !(typeof load === "number" && load < 0)) return null;
-  const found = repairOtherCase(ask.text, repair, { compared: ask.route === "repair-result" && AT_ANY_LOAD.has(ask.topic) && !ask.failed, strength: ask.route === "repair-result" && ask.topic === "verdict", sense: ask.route === "repair-result" && ask.topic === "plystress" && !/\bshe[ae]r/i.test(ask.text) });
+  if (ask.route === "repair-result" && ask.unread) return null; // the page asks which load is meant
+  const topic = ask.route === "repair-result" ? ask.topic : null, gives = topic !== null && WHAT_GIVES.has(topic);
+  const found = repairOtherCase(ask.text, repair, { compared: ask.route === "repair-result" && AT_ANY_LOAD.has(ask.topic) && !ask.failed, strength: topic === "verdict" || (gives && topic !== "limit"), grows: gives || (topic === "verdict" && /^\s*(?:where|what|which|when|how)\b/i.test(ask.text)),
+    stress: topic !== null && OF_A_STRESS.has(topic), shares: topic === "forces", sense: ask.route === "repair-result" && ask.topic === "plystress" && !/\bshe[ae]r/i.test(ask.text) });
   // where every value the reader can place is this repair's own, one it cannot place is too, and so is a change in words that was made
   if (ask.made && found?.named.every((name) => UNPLACED.test(name)) && (ask.made === "changed" || !CHANGED.test(ask.text))) return null;
-  // a sweep names the values it tries, and a question of why or of a better repair may speak of more or less of something
-  const other = !found || ask.route === "repair-result" ? found
+  // a sweep names the values it tries, and a question of why, of whether more is better or of a better repair may speak of more or less of something
+  const asksValue = ask.route === "repair-reference" && !!ask.topic && /^\s*(?:(?:and|so|but)\s+)?what(?:'s|\s+is|\s+are|\s+was|\s+would|\s+will)\b/i.test(ask.text);
+  const other = !found || ask.route === "repair-result" || asksValue ? found
     : { ...found, held: [], named: found.named.filter((name) => (ask.route === "repair-sweep" ? !VALUE_ALONE.test(name) : name !== "another case")) };
   if (!other?.named.length) return null;
+  if (ask.route === "repair-search" || ask.route === "repair-suggest") return said("other-case", "This search takes no goal of its own", [
+    `Nothing was tried for ${listed(other.named)}: it works changes of the repair at the load stated and ranks what it finds.`, "Ask for a better repair or a change to try, or set the load first, then ask this of what it gives."], { named: other.named });
   const words = repairOtherCaseLines(other, repair);
   return ask.route === "repair-reference" ? said("reference", "Answered from our reference pages", [words.lines[0]], { topic: ask.topic })
     : said("other-case", words.heading, words.lines, { named: other.named });
@@ -698,7 +708,8 @@ const numbered = (n: number, one: string, many: string): string => `${n} ${n ===
  * the repair as it stands, whether an older solve is kept, and what a solve still needs; and the same of the bond followed until it
  * lets go (ADR-0140), `bondNeeds` null where the analysis service follows no bonds; and the same of the repair carried with its plies
  * damaging (ADR-0141), with its second run on a finer mesh when there is one, and `pliesRunning` what a run under way is doing. */
-export type RepairHeld = { repair: RepairDescription; report: RepairReport | null; slice: SliceReport | null; sliceStale: boolean; needs: readonly SolveNeed[];
+/** `repair` is the one the results were worked from; `steps` the one the page's steps state now, where that is another and is not worked. */
+export type RepairHeld = { repair: RepairDescription; steps?: RepairDescription | null; report: RepairReport | null; slice: SliceReport | null; sliceStale: boolean; needs: readonly SolveNeed[];
   bond?: BondReport | null; bondStale?: boolean; bondNeeds?: readonly SolveNeed[] | null;
   plies?: PliesReport | null; pliesFiner?: PliesReport | null; pliesSettle?: PliesReport | null; pliesStale?: boolean; pliesNeeds?: readonly SolveNeed[] | null; pliesRunning?: string | null };
 
@@ -1248,12 +1259,16 @@ export const REPAIR_EXAMPLES = "Ask “what is the largest shear?”, “add a s
 
 /** What the chat says to a message as read, from what the page holds. A change and a sweep are then worked by the API. */
 export function repairAnswer(ask: RepairAsk, held: RepairHeld): RepairSaid {
-  const elsewhere = held.report || ask.route !== "repair-result" ? repairElsewhere(ask, held.repair) : null; // a question of another repair is not answered from this one
-  if (elsewhere) return elsewhere;
+  // a question of another repair is not answered from the one worked; a sweep, a search and a change to try start from the steps as they stand
+  const ofResult = ask.route === "repair-result" || ask.route === "repair-reference";
+  const elsewhere = held.report || ask.route !== "repair-result" ? repairElsewhere(ask, ofResult ? held.repair : held.steps ?? held.repair) : null;
+  if (elsewhere) return ofResult && held.steps ? { ...elsewhere, lines: [...elsewhere.lines.filter((line) => !line.startsWith("To find out")), STEPS_NOT_WORKED] } : elsewhere;
   const answer = answerOf(ask, held), read = ask.route === "repair-result" || (ask.route === "repair-reference" && answer.lines.length > 0) || (ask.route === "repair-command" && ["solve", "bond", "plies"].includes(answer.kind));
   const solvedFor = read && answer.kind !== "none" ? repairSolvedFor(held.repair) : null;
-  return solvedFor ? { ...answer, solvedFor } : answer;
+  return solvedFor ? { ...answer, ...(held.steps ? { lines: [STEPS_NOT_WORKED, ...answer.lines] } : {}), solvedFor } : answer;
 }
+/** Said of an answer read from a repair the steps no longer state (ADR-0136 amendment 13). */
+export const STEPS_NOT_WORKED = "The steps have changed since, and the repair they state now is not worked: this is for the repair before that change.";
 
 function answerOf(ask: RepairAsk, held: RepairHeld): RepairSaid {
   switch (ask.route) {

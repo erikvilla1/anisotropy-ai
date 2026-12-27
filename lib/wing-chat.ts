@@ -1002,6 +1002,14 @@ function ownLoads(wing: WingDescription | null): { same: OwnLoads; words: string
 const JUDGED_AT = (ultimate: number | null): string => (ultimate === null ? "Every margin here is at ultimate load."
   : `Every margin here is at the factor of safety of ${shown(ultimate)} this wing was worked at: ${shown(ultimate)} × limit load.`);
 
+/** Said of an answer read from a wing the steps no longer state, refused or still being worked (ADR-0128 amendment 5): the wing it was worked
+ * from is the one it is said of, and the line says so. */
+export function beforeTheChange(answer: WingSaid): WingSaid {
+  if (!answer.solvedFor && !["other-case", "part"].includes(answer.kind)) return answer;
+  return { ...answer, lines: [WING_STEPS_NOT_WORKED, ...answer.lines.filter((line) => !line.startsWith("To find out"))] };
+}
+export const WING_STEPS_NOT_WORKED = "The steps have changed since, and the wing they state now is not worked: this is for the wing before that change.";
+
 /** The answer with the wing it was read from, or what is said of a question of another wing. */
 function answerOrOther(ask: WingAsk, report: WingReport | null, wing: WingDescription | null): WingSaid {
   const elsewhere = report ? wingElsewhere(ask, wing) : null; // a question of another wing is not answered from this one

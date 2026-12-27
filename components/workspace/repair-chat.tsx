@@ -330,7 +330,7 @@ export function RepairChat() {
     last.current = ask;
     if (empty && ask.route !== "repair-reference") { say({ id: nextId(), role: "user", text: message }, { id: nextId(), role: "assistant", message, said: NO_REPAIR }); return; }
     if (talking() && answerInTalk(message, ask)) return;
-    const elsewhere = answer ? repairElsewhere(ask, repair) : null; // asked of another repair than the one worked (ADR-0136 amendment 13)
+    const elsewhere = answer ? repairElsewhere(ask, ask.route === "repair-result" || ask.route === "repair-reference" ? heldOf(repairContext).repair : repair) : null; // asked of another repair than the one worked (ADR-0136 amendment 13)
     if (!elsewhere && ask.route === "repair-search") { searchFor(message, repair); return; } // the best 3 of a bounded search (ADR-0209), nothing applied
     if (!elsewhere && ask.route === "repair-suggest") { suggestFor(message, repair, true); return; } // one change to try (ADR-0165 amendment 1), worked by the engine
     let said = repairAnswer(ask, heldOf(repairContext));

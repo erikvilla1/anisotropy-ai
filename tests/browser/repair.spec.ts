@@ -1419,3 +1419,22 @@ test("on a phone the repair's drawings fill the screen and its answer is in the 
   await expect(page.getByTestId("repair-report-summary")).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 });
+
+test("where the newest steps cannot be worked, an answer is said of the repair it was worked from (ADR-0136 amendment 13)", async ({ page }) => {
+  await playRepairs(page, (body) => ((body.repair?.applied as Record<string, unknown> | undefined)?.load === 300
+    ? { status: 503, body: { detail: "busy" } } : { status: 200, body: ANSWER }));
+  await openExample(page);
+  await expect(await ask(page, "What is the largest shear stress?")).not.toContainText("The steps have changed since");
+  const load = page.getByTestId("repair-applied-load");
+  await load.fill("300");
+  await load.blur();
+  await expect(page.getByText("The results shown are for the last repair that could be worked.").first()).toBeVisible();
+  const plain = await ask(page, "What is the largest shear stress?");
+  await expect(plain).toContainText("12.65 MPa");
+  await expect(plain).toContainText("The steps have changed since");
+  await expect(plain).toContainText("load 100 N/mm.");
+  await expect(plain).not.toContainText("load 300 N/mm");
+  const asked = await ask(page, "What is the largest shear stress at 300 N/mm?");
+  await expect(asked).toContainText("Nothing here is worked for a load of 300 N/mm");
+  await expect(asked).not.toContainText("12.65");
+});

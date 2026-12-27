@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
-  asksRepairPlan, changeLine, previewPlace, previewRows, readRepairAsk, repairAnswer, REPAIR_EXAMPLES, REPAIR_ROUTES, routeRepairAsk, setupOf, sweepHeading, sweepLine, sweepTable,
+  asksRepairPlan, changeLine, previewPlace, previewRows, readRepairAsk, repairAnswer, STEPS_NOT_WORKED, REPAIR_EXAMPLES, REPAIR_ROUTES, routeRepairAsk, setupOf, sweepHeading, sweepLine, sweepTable,
   type RepairAsk, type RepairChangePreview, type RepairHeld, type RepairSweepAnswer,
 } from "../lib/repair-chat";
 import {
@@ -767,4 +767,67 @@ test("a change in words that a plan's own step made is no other case, and a ques
   }
   for (const question of ["What is the largest shear stress if each step is 6 mm?", "What is the largest shear stress at 82 °C?", "What is the largest shear stress with a titanium patch?"]) assert.ok(!found(question, "changed"), `left out by the plan: ${question}`);
   assert.ok(found("What is the largest shear stress at 80 N/mm?", "again"), "the load just changed to 100 N/mm");
+});
+
+const refused = (question: string, held = CARRIED): boolean => {
+  const found = say(question, held);
+  return found.kind === "other-case" || (found.kind === "reference" && /^Nothing here|^The question names another case/.test(found.lines[0] ?? ""));
+};
+
+test("a load the answer is given at, a stress it is set beside and this repair's own values said back are no other case, whatever words stand round them (ADR-0136 amendment 13)", () => {
+  for (const question of [
+    "Does it stay elastic under a load of 180 N/mm?", "Is it still elastic when loaded to 220 N/mm?", "Is the glue still elastic when we pull it up to 180 N/mm?",
+    "Would it stay elastic if somebody raised the load to 150 N/mm?", "Will it stay elastic at a design load of 150 N/mm?", "Is it elastic at 1.8 times the stated load?",
+    "Is it safe at double the load?", "Is it safe with a factor of safety of 1.5?", "Does it hold with a safety factor of 2?", "Will the joint hold once the load reaches 230 N/mm?",
+    "Can it take a pull of 200 N/mm?", "Does it stay elastic when pulled with 1000 lb/in?", "Will it hold a load of 90 N/mm?", "What fails first when I increase the load?",
+    "Which ply cracks first as the load increases?", "When does the bond let go if I load it gradually?", "How much load can it carry if I pull it until failure?",
+    "At what load does the bond start to soften if the load is raised?", "Is the peak shear stress lower than 35 MPa?", "Does the shear stress exceed 25 MPa?",
+    "Is the peel stress anywhere close to its 40 MPa strength?", "Is the shear stress past the 30 MPa shear strength?", "How far is the largest shear stress from 30 MPa?",
+    "Is the peel stress less than half the shear stress?", "Does the largest shear stay within the adhesive's strength of 30 MPa?", "How near is the peel stress to 40 MPa?",
+    "Is the shear stress well below 4 ksi?", "What is the elastic limit with an adhesive modulus of 1 GPa?", "What is the largest shear stress with a bondline of 0.1 mm?",
+    "What is the peel stress with a 0.1 mm thick bondline?", "What is the largest shear stress with a cover ply?", "What is the elastic limit with an IM7/8552 laminate?",
+    "What is the largest shear stress with an overlap of 12.5 mm?", "What is the peel stress with a 25 mm hole?", "What is the largest shear stress for this repair, with a chart?",
+    "Show me the peel stress with a graph", "What is the elastic limit if the steps are 12.5 mm each?", "What is the largest shear stress if the hole is 25 mm wide?",
+    "What is the largest shear stress with a load of 100 N/mm?", "What is the peel stress when I pull it with 100 N/mm?", "What is the largest shear stress at the stated load?",
+    "What is the largest shear stress with four steps of 12.5 mm?", "What is the elastic limit with a shear strength of 30 MPa?", "What is the largest shear stress with a [90/-45/0/45] patch?",
+    "What is the elastic limit with 4 plies removed?", "What is the largest shear stress in the glue, with a short summary?", "If nothing is changed, what is the elastic limit?",
+    "Is it elastic without any change?", "Does the bond let go before 500 N/mm?", "What is the peel stress near the hole?", "Where is the shear highest?", "What is the largest shear stress in ksi?",
+    "How much does the patch carry?", "Is it strong enough?",
+  ]) assert.ok(!refused(question), question);
+  assert.match(say("Does it stay elastic with a load of 200 N/mm?").heading, /^Yes, by hand: still elastic at 200 N\/mm$/);
+  assert.match(say("Is it elastic at 3 times the stated load?").heading, /^No, by hand: .* at 300 N\/mm$/);
+  assert.equal(say("Does it stay elastic if the applied load is 1.5 times higher?").kind, "other-case", "a multiple the reader of the load leaves is not answered at the load stated");
+});
+
+test("and another case beside that load, stress or value is still another case (ADR-0136 amendment 13)", () => {
+  for (const question of [
+    "Does it stay elastic at 200 N/mm with a thicker bondline?", "Does it stay elastic at 200 N/mm if the steps are 8 mm?", "Does it stay elastic with a load of 200 N/mm and a 0.3 mm bondline?",
+    "Is it safe if I load it to 200 N/mm at 82 °C?", "Is it safe if I load it to 150 N/mm with a tapered patch?", "Will it hold 200 N/mm if one step is missing?",
+    "Will it hold if I load it sideways?", "Does it stay elastic when the load is doubled and the overlap is 6 mm?", "Is the shear stress under 30 MPa with 8 steps?",
+    "Is the shear stress under 30 MPa if the load is doubled?", "Is the peel stress below 40 MPa at 300 N/mm?", "Is the shear below 30 MPa with a 2 GPa adhesive?",
+    "Is the peel stress under 40 MPa with a glass patch?", "What is the largest shear under 50 MPa of pressure?", "What is the largest shear stress with a 2000 MPa adhesive?",
+    "What is the largest shear stress with an adhesive of 700 MPa?", "What is the elastic limit with a strength of 45 MPa?", "What is the elastic limit with a 45 MPa adhesive strength?",
+    "What is the elastic limit with half the adhesive strength?", "What is the elastic limit with a shear strength of 20 MPa?", "What is the largest shear with a [0/90]2s laminate?",
+    "What is the largest shear with a 45/0/45/0 patch?", "What is the largest shear with a T300/5208 patch?", "What is the largest shear with a step of 8 mm?",
+    "What is the largest shear if the laminate has 4 plies?", "What is the elastic limit with 6 plies removed?", "What is the largest shear with two cover plies?",
+    "What is the largest shear without a cover ply?", "What is the largest shear if I load it to 180 N/mm?", "What is the largest shear if the glue is 0.25 mm thick?",
+    "What is the largest shear if the damage is 40 mm across?", "What is the peel stress if I keep pulling harder?", "What fails first if I use a softer adhesive?",
+    "What fails first with an unbonded step?", "Which ply fails first if the patch is glass?", "When does the bond let go if the bondline is doubled?", "How much load can it carry after impact?",
+    "How much load can it carry with wet adhesive?", "What is the elastic limit with a flush patch 6 plies thick?", "What is the peel stress with a patch on top?",
+    "Does it stay elastic if the bond line doubles?", "What is the largest shear stress with 20 % more load?", "What is the peak shear when the load is raised to 150 N/mm?",
+  ]) assert.ok(refused(question), question);
+});
+
+test("a result is said of the repair it was worked from, not of the one the steps state since (ADR-0136 amendment 13)", () => {
+  const steps = structuredClone(EXAMPLE_REPAIR) as typeof EXAMPLE_REPAIR & { applied: { load: number } };
+  steps.applied.load = 300;
+  const behind: RepairHeld = { ...HAND, steps };
+  const now = say("What is the largest shear stress?", behind);
+  assert.match(now.solvedFor ?? "", /load 100 N\/mm\.$/);
+  assert.equal(now.lines[0], STEPS_NOT_WORKED);
+  assert.ok(!refused("What is the largest shear stress at 100 N/mm?", behind), "the load it was worked at");
+  const asked = say("What is the largest shear stress at 300 N/mm?", behind);
+  assert.equal(asked.kind, "other-case");
+  assert.ok(asked.lines.includes(STEPS_NOT_WORKED) && !asked.lines.some((line) => line.startsWith("To find out")), "the change is in the steps already");
+  assert.ok(!say("What is the largest shear stress?", HAND).lines.includes(STEPS_NOT_WORKED));
 });
