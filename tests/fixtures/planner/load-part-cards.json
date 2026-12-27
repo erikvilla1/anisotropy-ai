@@ -277,6 +277,14 @@
     }
    ],
    "at_most": false,
+   "wide": {
+    "width": 60.0,
+    "bolts": [
+     2,
+     2,
+     2
+    ]
+   },
    "width": 60.0,
    "spread": 1.0,
    "shared": "equal",
@@ -581,6 +589,14 @@
     }
    ],
    "at_most": false,
+   "wide": {
+    "width": 60.0,
+    "bolts": [
+     2,
+     2,
+     2
+    ]
+   },
    "width": 60.0,
    "spread": 1.0,
    "shared": "equal",
@@ -940,6 +956,14 @@
     }
    ],
    "at_most": false,
+   "wide": {
+    "width": 60.0,
+    "bolts": [
+     2,
+     2,
+     2
+    ]
+   },
    "width": 60.0,
    "spread": 1.0,
    "shared": "equal",
@@ -1308,6 +1332,14 @@
     }
    ],
    "at_most": false,
+   "wide": {
+    "width": 60.0,
+    "bolts": [
+     2,
+     2,
+     2
+    ]
+   },
    "width": 60.0,
    "spread": 1.0,
    "shared": "equal",
@@ -1402,7 +1434,15 @@
      "The bolts in one row share its load equally.",
      "The holes are taken at the bolts' own diameter, as no hole diameter is stated.",
      "The stress concentration is by NASA CR-144899's formula, from the hole's diameter, the width for each bolt and the distance to the plate's end, the elastic value in full: a composite relieves part of it and a metal yields at the hole first, so the net section is on the safe side."
-    ]
+    ],
+    "wide": {
+     "width": 60.0,
+     "bolts": [
+      2,
+      2,
+      2
+     ]
+    }
    }
   ]
  },
@@ -1455,7 +1495,8 @@
    },
    "applied": {
     "force": 36000.0
-   }
+   },
+   "change_said": true
   },
   "report": {
    "kind": "joint",
@@ -1684,6 +1725,42 @@
     }
    ],
    "at_most": false,
+   "wide": {
+    "width": 60.0,
+    "bolts": [
+     2,
+     2,
+     2
+    ]
+   },
+   "strengths": [
+    {
+     "of": "bolt",
+     "kind": "shear",
+     "value": 400.0
+    },
+    {
+     "of": "inner",
+     "kind": "tension",
+     "value": 500.0
+    },
+    {
+     "of": "outer",
+     "kind": "tension",
+     "value": 500.0
+    },
+    {
+     "of": "inner",
+     "kind": "bearing",
+     "value": 800.0
+    },
+    {
+     "of": "outer",
+     "kind": "bearing",
+     "value": 800.0
+    }
+   ],
+   "change_said": true,
    "width": 60.0,
    "spread": 1.0,
    "shared": "equal",
