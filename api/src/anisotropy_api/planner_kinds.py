@@ -728,6 +728,25 @@ def _no_unit(value: Decimal, unit: str | None, sentence: str) -> str | None:
     return f"{said}, and the step gives it {'with no unit' if unit is None else f'in {unit}'}"
 
 
+def _factor_as_load(value: Decimal, unit: str | None, message: str) -> str | None:
+    """Why a number a step takes as a load may be a factor's figure, by the page's own rule (lib/repair-load.ts; ADR-0136 amendment 14): the
+    message speaks of a factor, a margin or an allowance, and writes the number nowhere with the step's unit, or with the word load beside it in a
+    sentence that speaks of none. None where it is said to be a load, or where the message speaks of no factor at all."""
+    if not safety_words.may_state_factor(message):
+        return None
+    for sentence in (_plain(undotted(s)) for s in safety_words.sentences_of(message)):
+        for match in _NUMBER.finditer(sentence):
+            number = number_of(match.group())
+            if number is None or abs(number) != abs(value):
+                continue
+            line, after = line_load_unit(sentence[match.end():]), _UNIT_AFTER.match(sentence, match.end())
+            beside = f"{line[0]}/{line[1]}" if line else after.group(1) if after else None
+            if _unit_meant(beside) == _unit_meant(unit) if unit and beside else not unit and safety_words.said_as_load(sentence, match.start(), match.end()):
+                return None
+    return (f"the message speaks of a factor or a margin and does not say that {setup_tools._written(abs(value))} is a load: a load is written with its unit, or with the word "
+            "load beside it in a sentence of its own. A factor is never a load: leave the load as it is, or ask which load is meant")
+
+
 # one step or ledge named by its number or its place, as the repair page's chat reads it (`namesOneStep` in lib/repair-chat.ts)
 _ONE_STEP = re.compile(r"\b(?:step|ledge)\s*(?:no\.?\s*|number\s+|#\s*)?(?:\d+(?![\d./]|\s*(?:mm|cm|m|in|inch|inches)\b|\s*\")|one|two|three|four|five|six)\b|"
                        r"\b(?:steps|ledges)\s+\d+\s*(?:,|and|&)\s*\d+\b|"
@@ -934,7 +953,7 @@ def _described(entries: Any, sentence: str, held: dict[str, tuple[Decimal, str]]
                 stated.append({"path": path, "value": float(value)})
             continue
         converted, unit_reason = _unit(unit, sentence)
-        missing = None if unit_reason else _no_unit(value, converted, sentence)
+        missing = None if unit_reason else _no_unit(value, converted, sentence) or (_factor_as_load(value, converted, sentence) if path == "applied.load" else None)
         if unit_reason or missing:
             reasons.append(unit_reason or missing)
             continue
@@ -993,7 +1012,7 @@ def _repair_change(tool: str, args: dict[str, Any], sentence: str, held: dict[st
         unit, unit_reason = _unit(args.get("unit"), sentence)
         reasons += [r for r in (reason, unit_reason) if r]
         if not reasons:
-            reasons += [r for r in (_no_unit(value, unit, sentence),) if r]
+            reasons += [r for r in (_no_unit(value, unit, sentence) or (_factor_as_load(value, unit, sentence) if quantity == "load" else None),) if r]
         if reasons:
             return None, reasons
         fields: dict[str, Any] = {"action": "set", "quantity": quantity, "value": float(value), "unit": unit}
@@ -1022,7 +1041,7 @@ def _repair_change(tool: str, args: dict[str, Any], sentence: str, held: dict[st
 def _sweep(args: dict[str, Any], sentence: str) -> tuple[RepairSweep | None, list[str]]:
     """A step's sweep in the engine's form (`RepairSweep`), every number the sentence's; or why it cannot be made one. A factor of safety the
     sentence states, one read as one number, is read here in code and never taken from the step, and its figure is no load, size or count (ADR-0136 amendment 14)."""
-    factor, sentence = safety_words.said_factor(sentence), safety_words.without_factor(sentence)
+    whole, factor, sentence = sentence, safety_words.said_factor(sentence), safety_words.without_factor(sentence)
     quantity = args.get("quantity")
     if quantity not in SWEPT:
         return None, [f"{quantity or 'no quantity'} is not a quantity a sweep varies; they are {', '.join(SWEPT)}"]
@@ -1051,6 +1070,8 @@ def _sweep(args: dict[str, Any], sentence: str) -> tuple[RepairSweep | None, lis
             missing = _no_unit(Decimal(str(last)), None, sentence)
             if missing:
                 reasons.append(missing)
+    if "load" in fields and not reasons and (missing := _factor_as_load(Decimal(str(fields["load"])), fields.get("load_unit"), whole)):
+        reasons.append(missing)
     if isinstance(factor, float):
         fields["factor"] = factor
     if reasons:

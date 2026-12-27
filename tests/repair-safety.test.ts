@@ -118,6 +118,14 @@ test("a sweep to a load with a factor beside it is worked with both, and one tha
   }
 });
 
+test("a number after a semicolon that may be another factor is asked about, and one stated twice, or a load's, a size's or a count's number, is not", () => {
+  for (const said of ["factor of safety of 2; for the bond 3", "a factor of safety of 2; 3 on the bond", "FS 2; bond 3", "a safety factor of 2; the plies get 1.5"])
+    for (const messages of [[`What is the largest load it can carry with ${said}?`], [`Use ${said}.`, "What is the largest load it can carry?"]])
+      assert.deepEqual([statedFactors(messages.at(-1)!, messages)].map((f) => typeof f === "object" && f.unread), [true], messages.join(" / "));
+  for (const said of ["Use a factor of safety of 2; the load is 150 N/mm.", "Use a factor of safety of 2; each step is 12 mm.", "Use a factor of safety of 2; the patch has 4 steps.", "The factor of safety is 2; what does it carry with a factor of safety of 2?", "The factor of safety is 2. In case 1 what does it carry with a factor of safety of 2?"])
+    assert.equal((statedFactors(said, [said]) as { counts?: number }).counts, 2, said);
+});
+
 test("a sweep the engine counted a factor in says so, with the load each value allows, whatever its message says", () => {
   const counted = read<RepairSweepAnswer>("example-sweep-factor"), plain = read<RepairSweepAnswer>("example-sweep"); // 115 N/mm at 2, and 230 N/mm
   assert.deepEqual([counted.pick, counted.target], [plain.pick, plain.target]);

@@ -418,7 +418,7 @@ export function RepairProvider({ apiBaseUrl, first = EMPTY_REPAIR, children }: {
     pliesStale, carrying, pliesProblem, pliesNeeds, carryPlies, settlePlies, adoptPlan, basis: [unchangedOn === repair ? unchangedSaid("repair") : null, example ? exampleRepairSaid(repair) : null], setUnchanged, stated, setStated,
   }), [apiBaseUrl, repair, restart, revision, opened, setValue, setRange, replace, changeKind, openFile, answer, answered, working, problem, kept, solveStale, solveFrom, solving, solveProblem, cutFaces,
     setCutFaces, solveSlice, keptBond, bondStale, following, bondProblem, bondNeeds, followBond, keptPlies, pliesStale, carrying, pliesProblem, pliesNeeds,
-    carryPlies, settlePlies, adoptPlan, unchangedOn, example]);
+    carryPlies, settlePlies, adoptPlan, unchangedOn, example, stated, setStated]);
   return <RepairContext.Provider value={value}>{children}</RepairContext.Provider>;
 }
 
