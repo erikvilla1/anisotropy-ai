@@ -11,7 +11,7 @@ import time
 import pytest
 from anisotropy_fea import repair_plies, repair_range
 from anisotropy_fea.repair_plies import main, plies_report
-from anisotropy_fea.repair_range import Beside, carry, gives_of, is_open, range_of, range_words, run_words, tasks_of, typical_words, values_of
+from anisotropy_fea.repair_range import Beside, carry, corners, ends_words, gives_of, is_open, range_of, range_words, run_words, tasks_of, typical_words, values_of
 from test_repair_plies import SMALL, answer  # noqa: F401 - the small repair and its one run, made once
 
 ENERGY, STRENGTH = "adhesive.shear_energy", "adhesive.shear_strength"
@@ -31,16 +31,52 @@ def run(held: float, not_held: float | None = 0.0, **more) -> dict:
 
 
 def beside(which: str, held: float | None = None, path: str | None = None, **more) -> dict:
-    return {"which": which, "path": path, **({"refused": "the panel is too short"} if held is None else run(held, **more))}
+    return {"which": which, "path": path, "ends": {path or ENERGY: which}, **({"refused": "the panel is too short"} if held is None else run(held, **more))}
+
+
+def two(energy: tuple, strength: tuple, together: dict) -> list[dict]:
+    """The runs of two ranged values: each one's loads at its low and its high (None: refused), and those of both moved, by their ends."""
+    out = [beside(end, held, path) for path, pair in ((ENERGY, energy), (STRENGTH, strength)) for end, held in zip(("low", "high"), pair)]
+    for ends, held in together.items():
+        out.append({"which": "together", "path": None, "ends": dict(zip((ENERGY, STRENGTH), ends)), **({"refused": "no time was left for it"} if held is None else run(held))})
+    return out
 
 
 def words(case: dict, stated: dict, runs: list[dict]) -> str:
     return range_words({"units": {"force": "N/mm"}, "range": range_of(case, stated, runs)})
 
 
-def test_the_runs_are_the_low_the_high_and_each_value_alone_only_where_two_have_a_range() -> None:
-    assert tasks_of(ranged()) == [("low", None), ("high", None)]
-    assert tasks_of(ranged(**TWO)) == [("low", None), ("high", None), ("alone", ENERGY), ("alone", STRENGTH)]
+def test_each_value_is_moved_alone_first_and_then_all_to_the_ends_found_to_hold_less() -> None:
+    assert tasks_of(ranged()) == [((ENERGY, "low"),), ((ENERGY, "high"),)]
+    case = ranged(**TWO)
+    assert tasks_of(case) == [((path, end),) for path in (ENERGY, STRENGTH) for end in ("low", "high")]
+
+    def after(energy, strength, less=True):
+        return [tuple(end for _, end in task) for task in corners(case, dict(zip(tasks_of(case), two(energy, strength, {}))), less=less)]
+
+    assert after((80, 120), (110, 90)) == [("low", "high")] and after((80, 120), (110, 90), less=False) == [("high", "low")]
+    # ends that hold the same within what the runs tell apart, and an end not carried, do not say which holds less: both are tried
+    assert after((80, 120), (100, 100.5)) == [("low", "low"), ("low", "high")]
+    assert after((80, 120), (None, 90)) == [("low", "low"), ("low", "high")]
+    many = ranged(**{f"adhesive.{key}": [0.1, 4.0] for key in ("shear_energy", "peel_energy", "shear_modulus", "thickness")}, **{"parent.F1t": [1.0, 9.0]})
+    assert corners(many, {}, less=True) == []  # 32 runs are not made in any job's time, and no low load is then given
+
+
+def test_a_value_that_weakens_as_it_rises_beside_one_that_weakens_as_it_falls_is_carried_at_both_worse_ends() -> None:
+    """The review's case: a load of 104 with either value moved, 94 with both at their worse ends, one low and one high."""
+    case = ranged(**TWO)
+    runs = two((104, 140), (140, 114), {("low", "high"): 94, ("high", "low"): 150})
+    found = range_of(case, run(134.0), runs)
+    assert (found["low"]["held"], found["low"]["ends"], found["high"]["held"]) == (94, {ENERGY: "low", STRENGTH: "high"}, 150)
+    said = words(case, run(134.0), runs)
+    assert "fracture energy in shear at its low, 1 N/mm, and the adhesive's shear strength at its high, 40 MPa, the slice carries 94 N/mm" in said
+    assert "go by the low load, 94 N/mm" in said and "no value between them" in said
+    # without that run there is no low load, whatever the others held
+    unmade = two((104, 140), (140, 114), {("low", "high"): None, ("high", "low"): 150})
+    assert range_of(case, run(134.0), unmade)["low"] is None
+    assert "no low load is given" in words(case, run(134.0), unmade) and "no time was left for it" in words(case, run(134.0), unmade)
+    # and without the one at the better ends the high load is at least what was seen
+    assert range_of(case, run(134.0), two((104, 140), (140, 114), {("low", "high"): 94, ("high", "low"): None}))["high"]["open"]
 
 
 def test_each_ranged_value_is_listed_in_its_own_unit_in_every_system() -> None:
@@ -76,12 +112,18 @@ def test_the_low_load_is_the_lowest_of_the_runs_whichever_values_gave_it() -> No
     assert "from 80 to 120 N/mm, the lowest with the values as stated" in said and "go by the low load, 80 N/mm" in said
 
 
-def test_a_run_cut_by_its_time_is_the_low_load_only_where_it_is_the_low_values_own() -> None:
+def test_a_run_cut_by_its_time_is_the_low_load_where_its_end_may_be_the_one_that_holds_less() -> None:
     cut = range_of(ranged(), run(100.0), [beside("low", 60.0, not_held=None), beside("high", 110.0)])
-    assert cut["low"]["held"] == 60.0 and cut["low"]["open"]  # all that is known of the low values: never the stated load instead
+    assert cut["low"]["held"] == 60.0 and cut["low"]["open"]  # all that is known of that end: never the stated load instead
     late = range_of(ranged(), run(100.0), [beside("low", 90.0), beside("high", 40.0, not_held=None)])
-    assert late["low"]["held"] == 90.0  # a run hardly begun says nothing of the lowest
-    assert "does not say whether its values would lower it" in words(ranged(), run(100.0), [beside("low", 90.0), beside("high", 40.0, not_held=None)])
+    assert late["low"]["held"] == 40.0 and late["low"]["open"]  # the high may hold less than the low: at least 40 is all that is known
+    more = range_of(ranged(), run(100.0), [beside("low", 90.0), beside("high", 95.0, not_held=None)])
+    assert more["low"]["held"] == 90.0 and not more["low"]["open"]  # cut, but past what the low holds
+    # of several values, one cut alone is tried at both its ends with the others, and is itself left out and named
+    runs = two((80, 120), (100, None), {("low", "low"): 79, ("low", "high"): 78, ("high", "low"): 121, ("high", "high"): 122})
+    runs[3] = beside("high", 40.0, STRENGTH, not_held=None)
+    assert range_of(ranged(**TWO), run(100.0), runs)["low"]["held"] == 78
+    assert "does not say whether its values would lower it" in words(ranged(**TWO), run(100.0), runs)
     assert is_open(run(1.0, why="solves")) and not is_open(run(1.0))
 
 
@@ -97,7 +139,8 @@ def test_a_run_cut_before_its_two_loads_were_brought_near_carries_at_least_what_
     assert "go by the low load, at least 60 N/mm" in low
 
 
-def test_without_the_run_at_the_low_values_no_low_load_is_given() -> None:
+def test_without_both_ends_carried_no_low_load_is_given() -> None:
+    assert range_of(ranged(), run(100.0), [beside("low", 70.0), beside("high")])["low"] is None  # the high may hold less
     runs = [beside("low"), beside("high", 130.0)]
     found = range_of(ranged(), run(100.0), runs)
     assert found["low"] is None and found["moves"] is None and found["decides"] == []
@@ -106,11 +149,11 @@ def test_without_the_run_at_the_low_values_no_low_load_is_given() -> None:
 
 
 def test_of_several_values_the_one_that_moves_the_load_most_alone_is_named() -> None:
-    runs = [beside("low", 60.0), beside("high", 120.0), beside("alone", 92.0, ENERGY), beside("alone", 70.0, STRENGTH)]
+    runs = two((92.0, 104.0), (70.0, 104.0), {("low", "low"): 60.0, ("high", "high"): 120.0})
     assert range_of(ranged(**TWO), run(100.0), runs)["decides"] == [STRENGTH, ENERGY]
     assert "rests most on the adhesive's shear strength" in words(ranged(**TWO), run(100.0), runs)
-    unseen = [beside("low", 60.0), beside("high", 120.0), beside("alone", 60.0, ENERGY, not_held=None), beside("alone", None, STRENGTH)]
-    assert range_of(ranged(**TWO), run(100.0), unseen)["decides"] == []  # a run cut, or one not carried, names nothing
+    unseen = two((98.0, 102.0), (97.0, 101.0), {("low", "low"): 60.0, ("high", "high"): 120.0})
+    assert range_of(ranged(**TWO), run(100.0), unseen)["decides"] == []
     assert "No one of them was seen to decide it alone" in words(ranged(**TWO), run(100.0), unseen)
 
 
@@ -157,35 +200,51 @@ def test_the_runs_go_two_at_a_time_once_the_stated_one_has_ended_and_a_fault_los
         time.sleep(0.05)
         with lock:
             now[0] -= 1
-        if task == ("alone", ENERGY):
+        if task == ((STRENGTH, "low"),):
             raise ValueError("a fault")
         return run(100.0)
 
     runs = Beside(ranged(**TWO), None, {"units": "mm-MPa"}, one)
     runs.start()
     found = runs.finish()
-    assert [(item["which"], item["path"]) for item in found] == tasks_of(ranged(**TWO)) and most[0] == 2
+    first = tasks_of(ranged(**TWO))
+    assert [tuple(item["ends"].items()) for item in found[:4]] == first and most[0] == 2
     assert found[2]["refused"] == "the run stopped: a fault" and found[3]["held"] == 100.0
+    assert len(found) == 8 and {item["which"] for item in found[4:]} == {"together"}  # no end was told from the other: every pairing is carried
+
+
+def test_the_ends_together_are_known_only_once_every_value_has_been_moved_alone() -> None:
+    held = {((ENERGY, "low"),): 80.0, ((ENERGY, "high"),): 120.0, ((STRENGTH, "low"),): 110.0, ((STRENGTH, "high"),): 90.0}
+
+    def one(task):
+        time.sleep(0.1 if task == ((STRENGTH, "high"),) else 0.0)
+        return run(held.get(task, 70.0))
+
+    runs = Beside(ranged(**TWO), None, {"units": "mm-MPa"}, one)
+    runs.start()
+    assert [tuple(item["ends"].values()) for item in runs.finish()[4:]] == [("low", "high"), ("high", "low")]
+    alone = Beside(ranged(), None, {"units": "mm-MPa"}, lambda task: run(100.0))
+    assert len(alone.finish()) == 2  # one value: its two ends are all there is
 
 
 def test_no_run_is_started_without_time_for_it_and_a_refusal_is_kept_in_words() -> None:
     options = {"units": "mm-MPa"}
-    assert carry(ranged(), ("low", None), time.time() + 1, options) == {"refused": "no time was left for it"}
-    assert "elements" in carry(ranged(), ("low", None), None, {**options, "most_elements": 20})["refused"]
+    assert carry(ranged(), ((ENERGY, "low"),), time.time() + 1, options) == {"refused": "no time was left for it"}
+    assert "elements" in carry(ranged(), ((ENERGY, "low"),), None, {**options, "most_elements": 20})["refused"]
 
 
 def test_a_run_in_a_process_of_its_own_answers_and_one_stopped_leaves_none_going() -> None:
     case, options = ranged(), {"units": "mm-MPa", "most_elements": 20}
     runs = Beside(case, None, options)
-    assert "elements" in runs._apart(("low", None))["refused"] and not runs.running
+    assert "elements" in runs._apart(((ENERGY, "low"),))["refused"] and not runs.running
     runs.stop()
-    assert runs._apart(("high", None)) == {"refused": "it was stopped"}
+    assert runs._apart(((ENERGY, "high"),)) == {"refused": "it was stopped"}
 
 
 def test_the_command_carries_the_ends_beside_the_stated_repair_and_keeps_them(tmp_path, monkeypatch, answer) -> None:  # noqa: F811
     """The stated run is the small repair's own; the runs beside it are given, so what is checked is how `main` joins them."""
     held = plies_report(answer, "mm-MPa")["load"]["held"]
-    given = {("low", None): run(0.5 * held), ("high", None): run(1.2 * held)}
+    given = {((ENERGY, "low"),): run(0.5 * held), ((ENERGY, "high"),): run(1.2 * held)}
     monkeypatch.setattr(repair_plies, "run_lower", lambda repair, **options: answer)
     monkeypatch.setattr(repair_range.Beside, "_apart", lambda self, task: given[task])
     path, progress = tmp_path / "repair.json", tmp_path / "progress.json"
@@ -206,6 +265,19 @@ def test_an_earlier_parting_is_said_even_where_the_loads_hardly_move() -> None:
     early = {"load": 60.0, "after": 55.0}
     said = words(ranged(), run(100.0), [beside("low", 99.0, patch_off=early), beside("high", 101.0)])
     assert "do not decide it" in said or "does not decide it" in said
-    assert said.endswith("The earliest the patch starts to come off in any of these runs is between 55 and 60 N/mm.")
+    assert "no value between them" in said and said.endswith("The earliest the patch starts to come off in any of these runs is between 55 and 60 N/mm.")
     said = words(ranged(), run(100.0, patch_off=early), [beside("low"), beside("high", 101.0)])  # the low refused
     assert "no low load is given" in said and "between 55 and 60 N/mm" in said
+
+
+def test_the_ends_of_three_values_are_said_in_one_clean_list() -> None:
+    case = ranged(**TWO, **{"adhesive.thickness": [0.05, 0.2]})
+    said = ends_words(values_of(case), {ENERGY: "low", STRENGTH: "high", "adhesive.thickness": "high"})
+    assert said == ("the adhesive's fracture energy in shear at its low, 1 N/mm, the adhesive's shear strength at its high, 40 MPa, "
+                    "and the adhesive's thickness at its high, 0.2 mm,")
+
+
+def test_a_low_load_that_is_only_what_its_mesh_gives_is_said_to_be() -> None:
+    runs = [beside("low", 70.0, of_mesh=True), beside("high", 130.0)]
+    assert "The low load is what its mesh gives, not a settled value" in words(ranged(), run(100.0), runs)
+    assert "its mesh gives" not in words(ranged(), run(100.0, of_mesh=True), [beside("low", 70.0), beside("high", 130.0)])

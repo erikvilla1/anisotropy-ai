@@ -50,13 +50,15 @@ def check_ranges(table: object, data: dict, may: frozenset[str]) -> None:
             raise RepairError(f"[range]: {path} is stated as {value:g}, outside its own low and high, {ends[0]:g} to {ends[1]:g}")
 
 
-def at_ends(data: dict, which: int, paths: tuple[str, ...] | None = None) -> dict:
-    """The repair with its ranged values (or only `paths` of them) at their low (0) or their high (1), stating no range itself."""
+def at_ends(data: dict, ends: int | dict[str, int]) -> dict:
+    """The repair with its ranged values at their low (0) or their high (1), stating no range itself: `ends` is one end for all of them,
+    or the end of each by its path, a value it does not name staying as stated."""
     out = copy.deepcopy(data)
-    for path, ends in (out.pop("range", None) or {}).items():
-        if paths is None or path in paths:
+    for path, pair in (out.pop("range", None) or {}).items():
+        which = ends.get(path) if isinstance(ends, dict) else ends
+        if which is not None:
             table, key = path.split(".", 1)
-            out[table][key] = ends[which]
+            out[table][key] = pair[which]
     return out
 
 
@@ -66,9 +68,19 @@ def repair_ends(data: dict) -> list[dict]:
             for path, ends in (data.get("range") or {}).items()]
 
 
-def kept_ranges(data: dict) -> dict:
-    """The repair without the ranges a change has left behind: of a value now gone, or changed to one outside its low and high."""
+MATERIAL_IS = ("library", "dataset", "name")  # what says which material a table's values are of
+
+
+def kept_ranges(data: dict, before: dict | None = None) -> dict:
+    """The repair without the ranges a change has left behind: of a value now gone, or changed to one outside its low and high, or of a
+    table whose material is another than `before` the change, whose low and high were the old material's."""
     if not isinstance(data.get("range"), dict):
         return data
-    kept = {path: ends for path, ends in data["range"].items() if is_number(value_at(data, path)) and ends[0] <= value_at(data, path) <= ends[1]}
+
+    def another(table: str) -> bool:
+        was, now = (before or data).get(table), data.get(table)
+        return isinstance(was, dict) and isinstance(now, dict) and any(was.get(key) != now.get(key) for key in MATERIAL_IS)
+
+    kept = {path: ends for path, ends in data["range"].items()
+            if is_number(value_at(data, path)) and ends[0] <= value_at(data, path) <= ends[1] and not another(path.split(".", 1)[0])}
     return {key: value for key, value in data.items() if key != "range"} | ({"range": kept} if kept else {})

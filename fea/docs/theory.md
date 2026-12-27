@@ -1026,15 +1026,15 @@ A pocket's resin (ADR-0199) stays elastic: it is not a ply, no strength of it is
 
 ### 13.9 The load from its low to its high, where a value was not measured
 
-Where the repair states a low and a high for a value nobody measured, such as an adhesive's fracture energy, the load is worked at both (ADR-0141 amendment 14). Beside the repair as stated, $`P_s`$, the same repair is carried with every such value at its low, then with every one at its high, and, where two or more have a range, with each alone at its low. Every run is on elements no longer than the stated one's, so a load does not move because its mesh was coarser. The low load is the lowest any run held and the high load the highest, whichever values gave it, since a weaker value can hold more. The values decide the load where
+Where the repair states a low and a high for a value nobody measured, such as an adhesive's fracture energy, the load is worked at both (ADR-0141 amendment 14). Beside the repair as stated, $`P_s`$, the same repair is carried with each such value alone at its low and alone at its high, which finds the end at which it holds less: a thicker bond can lower the load as a weaker one does, so that end is never assumed. Where two or more have a range, it is then carried with every value at the end that held less and with every one at the end that held more; a value whose ends held the same within what the runs tell apart, or were not both carried, is tried at both. Every run is on elements no longer than the stated one's, so a load does not move because its mesh was coarser. The low load is the lowest any run held and the high load the highest, whichever values gave it, since a weaker value can hold more. The values decide the load where
 
 ```math
 \frac{P_\text{high} - P_\text{low}}{P_s} > 0.05
 ```
 
-and the low load is then the one to go by until the value is measured; of several values, the one whose own low moves the load most is named. The run at the low values counts even where its time ended it, as the least they are known to hold; without that run no low load is given. The earliest load at which the patch starts to come off, and the earliest first softening, are taken over every run. Two runs go at a time, within the one time the job is given. The ends, the loads and the words that say them are computed by `at_ends`, `range_of` and `range_words`.
+and the low load is then the one to go by until the value is measured; of several values, the one that moves the load most on its own is named. A run at the ends that hold less counts even where its time ended it, as the least they are known to hold; unless every one of those runs was carried no low load is given. Only the lows and the highs are carried, no value between them, and which end holds less is found with the others as stated. The earliest load at which the patch starts to come off, and the earliest first softening, are taken over every run. Two runs go at a time, within the one time the job is given. The ends, the runs, the loads and the words that say them are computed by `at_ends`, `corners`, `range_of` and `range_words`.
 
-<!-- code: at_ends, range_of, range_words -->
+<!-- code: at_ends, corners, range_of, range_words -->
 
 ## 14. A plate followed as its shape changes (`large_displacement.py`)
 

@@ -567,7 +567,7 @@ def ranged(ranges=RANGES) -> dict:
 def test_a_repair_with_ranges_is_the_repair_as_stated_and_each_end_is_a_repair_of_its_own():
     data = ranged()
     assert repair_from_dict(data) == repair_from_dict(every_value_stated()), "a range moves nothing of the repair as stated"
-    low, high, one = at_ends(data, 0), at_ends(data, 1), at_ends(data, 0, ("patch.F1t",))
+    low, high, one = at_ends(data, 0), at_ends(data, 1), at_ends(data, {"patch.F1t": 0})
     assert "range" not in low and low["adhesive"]["shear_energy"] == 0.8 and high["adhesive"]["shear_energy"] == 2.0
     assert one["patch"]["F1t"] == 1900.0 and one["adhesive"]["shear_energy"] == 1.2 and data["patch"]["F1t"] == 2100.0
     assert repair_ends(data)[0] == {"path": "adhesive.shear_energy", "name": "the adhesive's fracture energy in shear", "low": 0.8, "stated": 1.2, "high": 2.0}
@@ -591,6 +591,15 @@ def test_a_range_is_converted_with_its_value_and_goes_when_a_change_leaves_it_be
     thin = {**ranged({"adhesive.thickness": [0.1, 0.2]})}
     assert "range" not in described(said("adhesive.thickness", 0.3, "mm"), data=thin) and "range" in described(said("adhesive.thickness", 0.15, "mm"), data=thin)
     assert "range" in thin, "the repair changed is a copy"
+
+
+def test_a_range_of_one_adhesive_is_not_kept_for_another_though_its_value_falls_inside():
+    film = described(said("adhesive.library", text="af-126"), data=every_value_stated())
+    held = film["adhesive"]["shear_strength"]
+    film["range"] = {"adhesive.shear_strength": [0.1 * held, 10 * held]}
+    assert "range" in described(said("adhesive.shear_strength", 1.1 * held, "MPa"), data=film), "the same adhesive, its value measured"
+    other = described(said("adhesive.library", text="ea-9628"), data=film)
+    assert 0.1 * held < other["adhesive"]["shear_strength"] < 10 * held and "range" not in other
 
 
 def test_a_new_ply_does_not_keep_the_old_plys_yield_in_shear():

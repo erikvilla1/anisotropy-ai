@@ -248,9 +248,9 @@ def _listed(data: dict) -> list | None:
 
 def change_repair(data: dict, change: RepairChange) -> dict:
     """The repair file a change gives, as a new table. Whether the repair it states can be built is the reader's to say
-    (`repair_from_dict`); what is refused here is a change that cannot be written. A range that no longer holds its value goes with the
-    change (ADR-0141 amendment 14)."""
-    return kept_ranges(_changed(data, change))
+    (`repair_from_dict`); what is refused here is a change that cannot be written. A range that no longer holds its value, or was
+    of another material, goes with the change (ADR-0141 amendment 14)."""
+    return kept_ranges(_changed(data, change), data)
 
 
 def _changed(data: dict, change: RepairChange) -> dict:

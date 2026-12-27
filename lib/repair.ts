@@ -262,14 +262,14 @@ export function stepLengths(repair: RepairDescription): number | number[] | null
 /** The description with a table's material named by the library: its typed constants leave the file, the rest of the table stays. */
 export function withLibraryMaterial(repair: RepairDescription, table: MaterialTable, id: string): RepairDescription {
   const kept = Object.fromEntries(Object.entries(tableOf(repair, table)).filter(([key]) => !TYPED_KEYS.includes(key) && !LIBRARY_KEYS.includes(key)));
-  return withoutLeftRanges({ ...repair, [table]: { library: id, ...kept } });
+  return withoutLeftRanges({ ...repair, [table]: { library: id, ...kept } }, repair);
 }
 
 /** The description with a table's material to be typed in full: the library's name leaves the file and the constants wait to be typed,
  * so the engine says which are missing until they are. Nothing is guessed. */
 export function withTypedMaterial(repair: RepairDescription, table: MaterialTable): RepairDescription {
   const kept = Object.fromEntries(Object.entries(tableOf(repair, table)).filter(([key]) => !LIBRARY_KEYS.includes(key)));
-  return withoutLeftRanges({ ...repair, [table]: { name: "", ...kept } });
+  return withoutLeftRanges({ ...repair, [table]: { name: "", ...kept } }, repair);
 }
 
 /** The description with a typed material's weave changed (ADR-0197): "woven" is written, a tape leaves the key out as the file reads it
@@ -366,9 +366,11 @@ export function rangeProblem(low: number, high: number, value: RepairValue | und
   return value < low || value > high ? "The value must be between its low and its high." : "";
 }
 
-/** The description without the ranges a new material or a table taken out has left behind: of a value it no longer states. */
-export function withoutLeftRanges(repair: RepairDescription): RepairDescription {
-  return Object.keys(tableOf(repair, "range")).filter((path) => typeof valueAt(repair, path) !== "number").reduce((out, path) => withRange(out, path, null), repair);
+/** The description without the ranges a new material or a table taken out has left behind: of a value it no longer states, or in a table
+ * whose material is another than `before`, whose low and high were the old material's (`kept_ranges` in the engine). */
+export function withoutLeftRanges(repair: RepairDescription, before: RepairDescription = repair): RepairDescription {
+  const another = (table: string) => isTable(repair[table]) && isTable(before[table]) && ["library", "dataset", "name"].some((key) => tableOf(repair, table)[key] !== tableOf(before, table)[key]);
+  return Object.keys(tableOf(repair, "range")).filter((path) => typeof valueAt(repair, path) !== "number" || another(path.split(".")[0])).reduce((out, path) => withRange(out, path, null), repair);
 }
 
 /** The repair as a repair file (TOML), which the engine reads back as the same description. */
@@ -671,16 +673,18 @@ export type PliesReport = {
   /** The adhesives whose typical published values the repair works with, where it states no low and high for them (amendment 14). */
   typical?: string[];
 };
-/** One of the runs beside the stated one: every ranged value at its low, every one at its high, or one of them (`path`) alone at its
- * low. A run that could not be carried says why (`refused`) and nothing else. */
-export type RangeRun = { which: "low" | "high" | "alone"; path: string | null } & ({ refused: string } | {
+/** One of the runs beside the stated one (`run_of` in anisotropy_fea.repair_range): one ranged value alone at its low or its high, with
+ * its `path` where others have a range too, or all of them moved "together", each to the end `ends` says. A run that could not be carried
+ * says why (`refused`) and nothing else. */
+type RangeEnds = Record<string, "low" | "high">;
+export type RangeRun = { which: "low" | "high" | "together"; path: string | null; ends?: RangeEnds } & ({ refused: string } | {
   held: number; not_held: number | null; ended: string; why: string; gives: Gives; onset: number | null;
   patch_off: { load: number; after: number | null } | null; of_mesh: boolean; elements: number; element_size: number; seconds: number });
-export type RangeEnd = { held: number; which: "stated" | "low" | "high" | "alone"; path: string | null; open: boolean; of_mesh: boolean };
+export type RangeEnd = { held: number; which: "stated" | "low" | "high" | "together"; path: string | null; ends?: RangeEnds; open: boolean; of_mesh: boolean };
 /** What those runs give (anisotropy_fea.repair_range.range_of): the lowest and the highest load any run held, with the run each is of;
  * their spread over the stated load (`moves`); the values that move it on their own, the most first (`decides`); and the earliest load
  * of all the runs at which the bond first parts and at which anything first softens. `runs` is empty on a finer mesh, which carries the
- * values as stated alone; `low` is null where the run at the low values was refused. */
+ * values as stated alone; `low` is null unless every run at the ends that hold less was carried. */
 export type PliesRange = {
   values: { path: string; name: string; low: number; stated: number; high: number; unit: string }[]; runs: RangeRun[];
   low: RangeEnd | null; high: RangeEnd | null; moves: number | null; decides: string[];
@@ -1010,12 +1014,12 @@ export function rangeDecides(report: PliesReport): boolean {
 export function carriedData(report: PliesReport): Record<string, number | null> {
   const load = report.load, range = report.range, low = rangeDecides(report) ? (range?.low ?? null) : null, onset = earliestOnset(report);
   if (!low || !range) return { held: load.held, not_held: load.not_held, onset };
-  const run = low.which === "stated" ? load : range.runs.find((one) => one.which === low.which && one.path === low.path);
+  const run = low.which === "stated" ? load : range.runs.find((one) => one.which === low.which && one.path === low.path && "held" in one && one.held === low.held);
   return { held: low.held, not_held: run && "not_held" in run ? run.not_held : null, high: range.high?.held ?? null, onset };
 }
 
 /** The first softening at the lowest load of every run made: the stated one, its other run where the patch's plies may part (ADR-0200),
- * and those at the low and the high values. Null where the stated run's own begins at a load not known and no other's is lower. */
+ * and those of the values stated with a low and a high. Null where the stated run's own begins at a load not known and no other's is lower. */
 function earliestOnset(report: PliesReport): number | null {
   const o = report.onset;
   const known = [o.known === false ? null : o.load, o.beside?.load, report.range?.onset].filter((load): load is number => typeof load === "number");
@@ -1041,6 +1045,12 @@ function restsOn(range: PliesRange): string {
 const measured = (range: PliesRange): string => (range.values.length === 1 || range.decides.length ? "it is measured" : "they are measured");
 const spanText = (range: PliesRange): string => `${range.low?.open ? "at least " : ""}${shown(range.low?.held)} to ${range.high?.open ? "at least " : ""}${shown(range.high?.held)}`;
 
+/** The ends a run took: "the adhesive's thickness at its high, 0.8 mm, and the laminate's ... at its low, 200 MPa,". */
+const rangeEnds = (range: PliesRange, ends: RangeEnds): string => {
+  const said = range.values.flatMap((value) => (ends[value.path] ? [`${value.name} at its ${ends[value.path]}, ${shown(value[ends[value.path]])} ${unitText(value.unit)}`] : []));
+  return `${[...(said.length > 1 ? [said.slice(0, -1).join(", ")] : []), ...said.slice(-1)].join(", and ")},`;
+};
+
 /** What the values stated with a low and a high do to the load (ADR-0141 amendment 14, the fea report's `range_words`), in the page's
  * numbers: what each end carries, the value the load rests on and the low load as the one to go by; that they do not decide it; or that
  * the runs were not made. For an adhesive's typical values with no range, that they were not measured (`typical_words`). Empty otherwise. */
@@ -1049,23 +1059,32 @@ export function rangeWords(report: PliesReport): string {
   if (!range) return report.typical?.length ? `The adhesive's values are the typical ones published for ${listed(report.typical)}, not measured on this repair: state a low and a high beside them to see how far the load moves.` : "";
   const names = listed(range.values.map((value) => value.name)), one = range.values.length === 1;
   if (!range.runs.length) return `The repair states a low and a high for ${names}; this run did not carry them, so its load is of the ${one ? "value" : "values"} as stated alone.`;
-  const said = (which: "low" | "high"): string => {
-    const run = range.runs.find((r) => r.which === which), value = range.values[0];
-    const at = one ? `at its ${which} value, ${shown(value[which])} ${unitText(value.unit)},` : `at their ${which} values`;
-    if (!run || "refused" in run) return `${at} it was not carried${run && "refused" in run ? ` (${run.refused})` : ""}`;
-    return `${at} it carries ${runOpen(run) ? "at least " : ""}${shown(run.held)} ${force}`;
-  };
-  const line = `With ${one ? names : `${names} all`} ${said("low")}, and ${said("high")}.`;
-  const low = range.low;
-  if (!low) return `${line} The load as stated therefore rests on ${one ? "a value" : "values"} whose low was not worked: no low load is given, and the repair may carry less.`;
+  const carries = (run: RangeRun | undefined): string => (!run || "refused" in run ? `it was not carried${run && "refused" in run ? ` (${run.refused})` : ""}`
+    : `it carries ${runOpen(run) ? "at least " : ""}${shown(run.held)} ${force}`);
+  const low = range.low, high = range.high;
+  let line: string;
+  if (one) {
+    const value = range.values[0], said = (which: "low" | "high") => `at its ${which} value, ${shown(value[which])} ${unitText(value.unit)}, ${carries(range.runs.find((run) => run.which === which))}`;
+    line = `With ${names} ${said("low")}, and ${said("high")}.`;
+  } else {
+    const together = range.runs.filter((run) => run.which === "together");
+    const held = together.flatMap((run) => ("refused" in run ? [] : [run])).sort((a, b) => a.held - b.held), missed = low ? undefined : together.find((run) => "refused" in run);
+    const told: RangeRun[] = [...(missed ? [missed] : []), ...held.slice(0, 1), ...held.slice(1).slice(-1)];
+    line = `${names[0].toUpperCase()}${names.slice(1)} were each moved to their low and their high alone, then all together to the ends that hold less and the ends that hold more.`
+      + told.map((run) => ` With ${rangeEnds(range, run.ends ?? {})} ${carries(run)}.`).join("")
+      + (together.length ? "" : " Too many of them did not show which of their ends holds less, so they were not carried together.");
+  }
+  if (!low) return `${line} Not every run the low load needs was made: no low load is given, and the repair may carry less.`;
   const cut = range.runs.some((run) => !("refused" in run) && runOpen(run) && run.held < low.held)
     ? " A run whose time came below that load does not say whether its values would lower it." : "";
+  const only = one ? " Only the low and the high were carried, no value between them."
+    : " Only the lows and the highs were carried, no value between them, and which end of each holds less was found with the others as stated.";
   if (!rangeDecides(report)) {
-    const high = range.runs.find((run) => run.which === "high"), sure = !!high && !("refused" in high) && !runOpen(high);
-    return `${line}${cut} The highest load of these runs is ${shown(100 * (range.moves ?? 0), 2)} % of the load above the lowest${sure ? `, so ${one ? "that value does" : "those values do"} not decide it` : ""}.`;
+    return `${line}${cut} The highest load of these runs is ${shown(100 * (range.moves ?? 0), 2)} % of the load above the lowest${high?.open ? "" : `, so ${one ? "that value does" : "those values do"} not decide it`}.${only}`;
   }
-  const stated = low.which === "stated" ? " The lowest is with the values as stated." : "";
-  return `${line}${cut}${stated} The load rests on ${restsOn(range)}: until ${measured(range)}, go by the low load, ${low.open ? "at least " : ""}${shown(low.held)} ${force}.`;
+  const of = low.which === "stated" ? " The lowest is with the values as stated."
+    : low.path !== null && low.ends ? ` The lowest is with ${rangeEnds(range, low.ends)} the rest as stated.` : "";
+  return `${line}${cut}${of} The load rests on ${restsOn(range)}: until ${measured(range)}, go by the low load, ${low.open ? "at least " : ""}${shown(low.held)} ${force}.${only}`;
 }
 
 /** What gives, by a run's own counts at the largest load it held (`gives_of` in anisotropy_fea.repair_range). With none of the bond
@@ -1092,7 +1111,8 @@ export function givesOtherwise(report: PliesReport): string {
   const other = others.find((run) => run.gives !== "unsettled") ?? others[0];
   if (!range || !other || !other.gives) return "";
   const name = other.path === null ? null : range.values.find((value) => value.path === other.path)?.name;
-  const at = name ? `${name} alone at its low` : `${listed(range.values.map((value) => value.name))} at ${range.values.length === 1 ? "its" : "their"} ${other.which}`;
+  const at = name ? `${name} alone at its ${other.which}` : other.which === "together" ? rangeEnds(range, other.ends ?? {}).replace(/,$/, "")
+    : `${range.values[0].name} at its ${other.which}`;
   return `With ${at}, ${GIVES_WORDS[other.gives]}.`;
 }
 
@@ -1295,8 +1315,8 @@ export function pliesWords(report: PliesReport, finer: PliesReport | null = null
   };
   if (decides && range) return { ...words, short: `${restingWords(range, force)}${flag} ${CARRIES_IS_NOT_THE_STRENGTH}`,
     card: `${ofMesh ? "this mesh gives" : "it carries"} ${spanText(range)} ${force} in this model. ${restingWords(range, force)}${flag} Not the repair's strength.` };
-  // no low load was worked: the stated one stands alone, and says so
-  const alone = stated ? " Its low values were not worked, and it may carry less with them." : "";
+  // no low load is given: the stated one stands alone, and says so
+  const alone = stated ? " Not every run of its low and high values was made, and it may carry less with them." : "";
   return { ...words,
     short: `${open || cutOff ? bracket : `It does not carry ${shown(load.not_held as number)} ${force}${slips ? `: ${slips}` : ""}.${cut}`}${flag}${alone} ${CARRIES_IS_NOT_THE_STRENGTH}`,
     card: (stated ? "with its values as stated, " : "") + (ofMesh ? meshCard(open, cutOff, load, force, breakSet) : open ? `it carries at least ${shown(load.held)} ${force} in this model; the run's time came before a load it cannot hold was found. Not the repair's strength.`

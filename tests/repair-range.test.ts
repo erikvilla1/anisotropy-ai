@@ -42,7 +42,7 @@ test("a low and a high are kept under the value's whole path, written to the rep
 test("where the value decides the load, the heading, the card and the line give the low load to the high one and the low as the one to go by", () => {
   const words = pliesWords(WIDE);
   assert.equal(words.headline, "The slice carries 700 to 1,100 N/mm in this model");
-  assert.equal(words.range, `With ${NAME} at its low value, 3 N/mm, it carries 700 N/mm, and at its high value, 9 N/mm, it carries 1,100 N/mm. The load rests on ${NAME}: until it is measured, go by the low load, 700 N/mm.`);
+  assert.equal(words.range, `With ${NAME} at its low value, 3 N/mm, it carries 700 N/mm, and at its high value, 9 N/mm, it carries 1,100 N/mm. The load rests on ${NAME}: until it is measured, go by the low load, 700 N/mm. Only the low and the high were carried, no value between them.`);
   assert.equal(words.card, `it carries 700 to 1,100 N/mm in this model. It rests on ${NAME}: until it is measured, go by the low load, 700 N/mm. Not the repair's strength.`);
   assert.match(pliesLine({ ...JOB, report: WIDE }, false).text, /^The slice carries 700 to 1,100 N\/mm in this model\. It rests on .* go by the low load, 700 N\/mm\./);
   assert.match(words.bracket, /^With its values as stated, it holds 1,000 N\/mm and does not hold 1,010 N\/mm\.$/);
@@ -59,20 +59,42 @@ test("where the value decides the load, the heading, the card and the line give 
   assert.match(coarse.card, /One of these loads is what this mesh gives, not a settled value\. Not the repair's strength\.$/);
 });
 
-test("two ranged values: the one that moves the load most is named, or that none was seen to on its own", () => {
-  const values = [...RANGE.values, { path: "adhesive.peel_energy", name: "the adhesive's fracture energy in peel", low: 0.5, stated: 1, high: 2, unit: "N/mm" }];
-  assert.match(rangeWords({ ...WIDE, range: { ...RANGE, values } }), new RegExp(`at their low values it carries 700 N/mm.* The load rests on ${NAME}: until it is measured`));
-  assert.match(rangeWords({ ...WIDE, range: { ...RANGE, values, decides: [] } }), /The load rests on the adhesive's fracture energy in shear and the adhesive's fracture energy in peel together: until they are measured, go by the low load/);
+const PEEL = "adhesive.peel_energy", PEEL_NAME = "the adhesive's fracture energy in peel";
+const TWO_VALUES = [...RANGE.values, { path: PEEL, name: PEEL_NAME, low: 0.5, stated: 1, high: 2, unit: "N/mm" }];
+const together = (held: number, energy: "low" | "high", peel: "low" | "high", more: object = {}) => run("together", held, { ends: { [ENERGY]: energy, [PEEL]: peel }, ...more });
+
+test("two ranged values: the low load is of the ends found to hold less, said with each value's end, and the one that moves the load most is named", () => {
+  const alone = [run("low", 800, { path: ENERGY }), run("high", 1050, { path: ENERGY }), run("low", 1020, { path: PEEL }), run("high", 900, { path: PEEL, gives: "bond" })];
+  const range: PliesRange = { ...RANGE, values: TWO_VALUES, runs: [...alone, together(700, "low", "high"), together(1100, "high", "low")],
+    low: { held: 700, which: "together", path: null, ends: { [ENERGY]: "low", [PEEL]: "high" }, open: false, of_mesh: false }, high: { ...RANGE.high!, which: "together" } };
+  const report = { ...WIDE, range }, words = rangeWords(report);
+  assert.ok(words.includes(`With ${NAME} at its low, 3 N/mm, and ${PEEL_NAME} at its high, 2 N/mm, it carries 700 N/mm. With ${NAME} at its high, 9 N/mm, and ${PEEL_NAME} at its low, 0.5 N/mm, it carries 1,100 N/mm.`), words);
+  assert.match(words, new RegExp(`The load rests on ${NAME}: until it is measured, go by the low load, 700 N/mm\\. Only the lows and the highs were carried, no value between them`));
+  assert.match(rangeWords({ ...WIDE, range: { ...range, decides: [] } }), /The load rests on the adhesive's fracture energy in shear and the adhesive's fracture energy in peel together: until they are measured, go by the low load/);
+  assert.equal(carriedData(report).not_held, 710);
+  assert.equal(givesOtherwise(report), `With ${PEEL_NAME} alone at its high, the bond gives instead.`);
+  assert.equal(givesOtherwise({ ...WIDE, range: { ...range, runs: [together(700, "low", "high", { gives: "bond" })] } }), `With ${NAME} at its low, 3 N/mm, and ${PEEL_NAME} at its high, 2 N/mm, the bond gives instead.`);
+  const missed = { ...range, runs: [...alone, { which: "together", path: null, ends: { [ENERGY]: "low", [PEEL]: "high" }, refused: "no time was left for it" } as RangeRun, together(1100, "high", "low")], low: null, moves: null, decides: [] };
+  assert.match(rangeWords({ ...WIDE, range: missed }), /at its high, 2 N\/mm, it was not carried \(no time was left for it\)\..* no low load is given, and the repair may carry less\.$/);
+});
+
+test("a low and a high of one material are not kept for another", () => {
+  const typed = withRange(withValue(withTypedMaterial(EXAMPLE_REPAIR, "parent"), "parent.fibre_tension_energy", 90), "parent.fibre_tension_energy", [50, 120]);
+  assert.ok("range" in typed);
+  const first = withLibraryMaterial(typed, "parent", "one");
+  assert.equal("range" in first, false);
+  const again = withRange(withValue(first, "parent.fibre_tension_energy", 90), "parent.fibre_tension_energy", [50, 120]);
+  assert.equal("range" in withLibraryMaterial(again, "parent", "two"), false);
 });
 
 test("where the value does not decide the load, or its low was not worked, the stated load stands and the words say which", () => {
   assert.equal(pliesWords(CLOSE).headline, "The slice carries 1,000 N/mm in this model");
-  assert.match(pliesWords(CLOSE).range, /The highest load of these runs is 1\.5 % of the load above the lowest, so that value does not decide it\.$/);
+  assert.match(pliesWords(CLOSE).range, /The highest load of these runs is 1\.5 % of the load above the lowest, so that value does not decide it\. Only the low and the high were carried, no value between them\.$/);
   for (const report of [UNWORKED, FINER]) {
     const words = pliesWords(report);
     assert.equal(words.headline, "The slice carries 1,000 N/mm in this model, with its values as stated");
-    assert.match(words.card, /^with its values as stated, it carries 1,000 N\/mm .* Its low values were not worked, and it may carry less with them\. Not the repair's strength\.$/);
-    assert.match(words.short, /Its low values were not worked, and it may carry less with them\./);
+    assert.match(words.card, /^with its values as stated, it carries 1,000 N\/mm .* Not every run of its low and high values was made, and it may carry less with them\. Not the repair's strength\.$/);
+    assert.match(words.short, /Not every run of its low and high values was made, and it may carry less with them\./);
   }
   assert.match(pliesWords(UNWORKED).range, /it was not carried \(no time was left for it\).* no low load is given, and the repair may carry less\.$/);
   assert.match(rangeWords(FINER), /this run did not carry them, so its load is of the value as stated alone\.$/);
@@ -116,7 +138,7 @@ test("the chat gives the low load to the high one wherever it gives the load", (
   const say = (question: string, plies = WIDE) => repairAnswer(readRepairAsk(question, "flush"), { ...held, plies });
   const load = say("what load can the repair carry before it fails?");
   assert.equal(load.heading, "The slice carries 700 to 1,100 N/mm in this model");
-  assert.match(load.lines[0], /go by the low load, 700 N\/mm\.$/);
+  assert.match(load.lines[0], /go by the low load, 700 N\/mm\. Only the low and the high were carried/);
   assert.equal(load.data.held, 700);
   const which = say("does the bond fail before the plies?");
   assert.equal(which.heading, "This run does not settle which gives first");
