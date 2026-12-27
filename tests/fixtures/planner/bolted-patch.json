@@ -461,6 +461,23 @@
      1
     ]
    },
+   "strengths": [],
+   "parts": {
+    "inner": {
+     "is": "the skin",
+     "name": "skin",
+     "material": "metal"
+    },
+    "outer": {
+     "is": "the patch",
+     "name": "patch",
+     "material": "metal"
+    },
+    "bolt": {
+     "is": "the bolts"
+    }
+   },
+   "change_said": false,
    "spread": 1.0158787403112401,
    "shared": "stiffness",
    "stiffness": {

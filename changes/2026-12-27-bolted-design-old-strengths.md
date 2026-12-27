@@ -1,0 +1,1 @@
+Fixed: A bolted design whose plates are "of the same material as the middle plate" is worked with that plate's values and no longer with its own old strengths, where nothing else is said beside it; anything added, and a new material that may be said of the other plate too, is asked about (ADR-0236 amendment 11, proposed).
