@@ -1,0 +1,1 @@
+Added: The engine gives what one bolt or rivet carries, in shear, in bearing and in shear-out, where the number of them is not stated; the net section, the failing load and the margin still wait for the number (ADR-0236 amendment 9, proposed).
