@@ -724,6 +724,46 @@ test("a question of another size, load, layup or material is told which case the
   await expect(page.getByTestId("chat-other-case")).toHaveCount(told);
 });
 
+test("an own ply's E1 changed in words keeps its strengths, and the page says so until they are stated, after a reload too", async ({ page }) => {
+  const calls = { checks: [] as unknown[], solves: [] as unknown[] };
+  await mockApi(page, calls, { allTests: false });
+  const take = (key: string, value: string, quote: string) => ({ key, label: `Own material: ${key.slice(4)} (MPa)`, value, unit: "MPa", written_value: value, written_unit: "MPa", quote });
+  await page.route(API, async (route) => { // a model behind the API that reads the one row each message speaks of
+    const request = route.request(), path = new URL(request.url()).pathname;
+    const json = (body: unknown) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
+    if (path === "/v1/workspace/assistant") return json({ proposes: true, provider: "anthropic", model: "claude-stand-in" });
+    if (path !== "/v1/workspace/proposals" || request.method() !== "POST") return route.fallback();
+    const said = String((request.postDataJSON() as Record<string, unknown>).message);
+    return json({ run_id: "run-1", writer: "anthropic", model: "claude-stand-in", conditions: [], reason: null, dropped: [], question: null, supports: [], loads: [], unread: [],
+      proposals: said.includes("60000") ? [take("own_E1", "60000", "E1 of 60000 MPa")] : [take("own_F1t", "1200", "F1t of 1200 MPa")] });
+  });
+  await page.goto("/workspace/fea?for=coupon");
+  await page.getByLabel("Material", { exact: true }).selectOption("im7-8552");
+  await page.getByLabel("Layup, bottom ply first", { exact: true }).fill("[45/0/-45/90]s");
+  await page.getByLabel("Layup, bottom ply first", { exact: true }).press("Enter");
+  await page.getByTestId("edit-library-values").click();
+  const warning = page.getByTestId("ply-strengths-warning"), message = page.getByLabel("Message the coupon assistant", { exact: true });
+  await expect(warning).toHaveCount(0);
+  await page.waitForTimeout(1500); // the ply as edited is a version of its own
+  await message.fill("My ply is softer than I thought, with an E1 of 60000 MPa");
+  await message.press("Enter");
+  await page.getByTestId("proposal-card").first().getByTestId("proposal-apply").click();
+  await expect(page.getByLabel("Own material: E1 (MPa)", { exact: true })).toHaveValue("60000");
+  await expect(warning).toContainText("Your own ply changed, but the F1t (2501 MPa)");
+  await expect(warning).toContainText("may be wrong and too high");
+  if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT });
+  await page.reload();
+  await expect(warning).toContainText("F1t (2501 MPa)");
+  // a strength stated for it is no longer among them, and the ply put back leaves none
+  await message.fill("My ply has an F1t of 1200 MPa");
+  await message.press("Enter");
+  await page.getByTestId("proposal-card").first().getByTestId("proposal-apply").click();
+  await expect(warning).not.toContainText("F1t");
+  await expect(warning).toContainText("F1c");
+  await page.getByLabel("Material", { exact: true }).selectOption("im7-8552");
+  await expect(warning).toHaveCount(0);
+});
+
 test("the tension screen takes the material and the layup, builds the model, says how it chose the rest, and lists the files (ADR-0089, ADR-0090)", async ({ page }) => {
   const calls = { checks: [] as unknown[], solves: [] as unknown[] };
   await mockApi(page, calls, { allTests: false }); // the switch off, as on the hosted tier: the product's view
