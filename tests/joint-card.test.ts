@@ -18,7 +18,8 @@ test("an answer to the largest stress leads with it, says once where it is, and 
   const words = cardWords(jointAnswer("peak", LAP.report, "what is the largest shear stress?"), LAP.report, true);
   assert.equal(words.lead, `The largest shear stress is ${shown(Math.abs(peak))} MPa, at both ends of the overlap`);
   assert.equal(words.second, `The adhesive is past its elastic limit at 300 N/mm: the limit is ${shown(limit)} N/mm.`);
-  assert.equal(words.rest.length, 1, "the load is said above");
+  assert.equal(words.rest.length, 2, "the load is said above");
+  assert.equal(words.rest.filter((line) => /^Not checked: .*\bpeel\b/.test(line)).length, 1, "and that its peel is not checked, once"); // amendment 57
   assert.match(words.rest[0], /^This is of the bond held flat\. A single lap bends as it is pulled, and with that the largest shear stress is /);
   // where one end is worked harder, that end is named
   const uneven = structuredClone(LAP.report);
