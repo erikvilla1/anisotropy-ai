@@ -6377,7 +6377,7 @@ def _broke_as_half(report: dict) -> bool:
     """Whether a stored ply run's load may read high: made before the whole slice was carried, with a break across the fibres or a woven ply's weft begun."""
     load, broken = report.get("load") or {}, (report.get("unsettled") or {}).get("break_set")
     rows = (report.get("at_held") or {}).get("plies") or []
-    return "whole_slice" not in load and bool(load.get("middle_break") or broken or load.get("whole") or any(
+    return "whole_slice" not in load and bool(load.get("middle_break") or load.get("patch_break") or broken or load.get("whole") or any(
         str(row.get("crack")).startswith(("fibre_", "weft_")) for row in rows))
 
 

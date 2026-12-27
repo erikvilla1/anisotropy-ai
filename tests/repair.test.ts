@@ -335,6 +335,7 @@ test("the repair carried until it cannot hold the load, in the page's words: wha
     }
     assert.equal(middleBreakWords(stored(said)), "", "no break had begun: the half was exact up to there");
   }
+  assert.equal(middleBreakWords(stored({ middle_break: undefined, patch_break: true })), OLD_BREAK, "a run made under the wider warning keeps one");
   const edge = stored({ middle_break: false }, "fibre_tension"), edgeWords = pliesWords(edge);
   for (const text of [edgeWords.bracket, edgeWords.short, edgeWords.card, pliesLine({ state: "done", report: edge } as RepairPliesJob, false).text]) assert.equal(text.split(OLD_BREAK).length - 1, 1, text);
   assert.match(pliesWords(edge, report).mesh, /^The two meshes were not carried alike: .* may be too high\. Carry the repair again on both meshes/);

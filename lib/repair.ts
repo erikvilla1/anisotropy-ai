@@ -642,6 +642,8 @@ export type PliesReport = {
     /** The repair breaks over the middle of the hole and the model read the load high there (ADR-0141 amendment 15): a stored run's only, false
      * since the whole slice is carried (amendment 16), and absent for a run made before it was looked for. */
     middle_break?: boolean;
+    /** Fibres break in the patch or over the hole: what a run said in its place under the wider warning (amendment 17), a stored run's only. */
+    patch_break?: boolean;
     /** A break across the fibres, or a woven ply's weft, began, and from there on the whole slice was carried and not its half (amendment 16). */
     whole_slice?: boolean };
   ended: string;
@@ -693,7 +695,7 @@ export type RangeEnd = { held: number; which: "stated" | "low" | "high" | "toget
  * and no more: `middle_break` where any of the runs breaks over the middle of the hole, where each may read high (amendment 15); `missed` counts the combinations of the ends whose run was not made, or was cut below it, and which may hold less. */
 export type PliesRange = {
   values: { path: string; name: string; low: number; stated: number; high: number; unit: string }[]; runs: RangeRun[];
-  low: RangeEnd | null; high: RangeEnd | null; moves: number | null; missed: number; decides: string[]; middle_break: boolean;
+  low: RangeEnd | null; high: RangeEnd | null; moves: number | null; missed: number; decides: string[]; middle_break?: boolean; patch_break?: boolean;
   patch_off: { load: number; after: number | null } | null; onset: number | null };
 /** A ply run as the analysis service has it (ADR-0141 amendment 1): a job, queued or running with its stage, then done with its
  * report, refused with the reason, or stopped with what to do. `finer` is how many steps finer than its own mesh it was made on. */
@@ -1209,7 +1211,7 @@ export function middleBreakWords(report: PliesReport): string {
   if (!beforeWhole(report)) return "";
   const breaks = report.at_held.plies.filter((row) => BREAKS.includes(row.crack));
   if (report.load.middle_break || breaks.some((row) => row.worst.r <= report.model.element_size / 2)) return MIDDLE_BREAK;
-  return breaks.length || report.unsettled?.break_set ? OLD_BREAK : report.load.whole ? OLD_BREAK_OTHER : "";
+  return breaks.length || report.load.patch_break || report.unsettled?.break_set ? OLD_BREAK : report.load.whole ? OLD_BREAK_OTHER : "";
 }
 
 /** The warning of a stored range's loads: over the middle of the hole, elsewhere, or none. A run at an end keeps no list of its breaks: one whose load is only
@@ -1218,9 +1220,9 @@ function rangeBreaks(report: PliesReport): "middle" | "elsewhere" | null {
   const range = report.range;
   if (!range) return null;
   if (range.middle_break) return "middle";
-  if (!beforeWhole(report) || !range.runs.length) return null;
+  if (!beforeWhole(report) || !range.runs.length) return null; // a finer mesh carries no range: its own words say it
   const breaks = range.runs.some((run) => !("refused" in run) && run.of_mesh && run.gives !== null && run.gives !== "bond");
-  return breaks || middleBreakWords(report) ? "elsewhere" : null;
+  return breaks || range.patch_break || middleBreakWords(report) ? "elsewhere" : null;
 }
 
 /** What keeps a ply run's loads from being settled values, in words (the fea report's `unsettled_words`, ADR-0141 amendment 6): matrix
