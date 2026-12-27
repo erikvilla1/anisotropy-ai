@@ -293,12 +293,35 @@ function readsIntoRows(text: string, s: ChatState): boolean {
 }
 
 /** Where the words that ask for the run end: what is wanted of its answer ("and see which ply fails in compression") changes no setup. */
-const RUN_ENDS = /[,;.]?\s*(?:\b(?:and|then|to|but|so)\s+)*\b(?:(?:i|we)\s+(?:want|need|would|wish)|see|show|tell|give|get|find|check\s+(?:the|if|whether|that)|plot|look|compare|report|print|list|say|let|save|work\s+out|compute|calculate|judge|explain|draw)\b|\b(?:and\s+)?(?<!\bas\s+)if\b|\bunless\b/i;
+const RUN_ENDS = /[,;.]?\s*(?:\b(?:and|then|to|but|so)\s+)*\b(?:see|show|tell|give|get|find|check\s+(?:the|if|whether|that)|plot|look|compare|report|print|list|say|let|save|work\s+out|compute|calculate|judge|explain|draw)\b|\b(?:and\s+)?(?<!\bas\s+)if\b|\bunless\b/i;
+/** "Run it, I want ...": the end of the run too, where what is wanted is of its answer (`ofTheAnswer`). */
+const I_WANT = /[,;.]?\s*(?:\b(?:and|then|but|so|because|as|since)\s+)*\b(?:i|we)(?:\s+(?:really\s+|only\s+|just\s+)?(?:want|need|wish|prefer|would(?:\s+(?:like|prefer|want|need|love))?)|['’]d\s+(?:like|prefer|love|want))\b/i;
+/** What a run answers with, "the largest tensile stress": wanted of it, and no row of the setup. */
+const OF_THE_ANSWER = /\b(?:(?:tensile|tension|compressive|compression|bending|shear|peel|interlaminar|open-hole|unnotched|notched|failure|ultimate|breaking)\s+)*(?:stress(?:es)?|strains?|displacements?|deflections?|stiffness(?:es)?|reactions?|strengths?|margins?|safety|reserves?|results?|answers?|values?|numbers?|figures?|plots?|pictures?|curves?|reports?|failure|sides?|faces?|peaks?|maximum|minimum|moments?|loads?\s+(?:it|that|where|when|at\s+which))\b/gi;
+/** "To see", "to know whether": the words that open what is wanted of the answer. */
+const TO_SEE = /^\s*(?:you\s+)?to\s+(?:see|know|check|find|learn|understand|compare|look|judge|plot|decide|show|read|make\s+sure|be\s+(?:sure|certain))\b/i;
+/** "Which ply fails in compression", "whether it holds": a question, whose words name no test. */
+const A_QUESTION = /^\s*(?:which|whether|if|how|what|where|when|why|that|it\s+(?:holds?|fails?|breaks?|survives?))\b/i;
+/** "Without the hole", said of the answer or of the run, is a part of the setup to leave out. */
+const LEFT_OUT = /\b(?:without|no|minus|remov\w+|rid\s+of|leav\w+\s+out|ignor\w+)\s+(?:(?:the|a|any|its|that)\s+)?(?:[\w.]+\s+){0,2}(?:holes?|notch(?:es)?|tabs?|supports?|grips?)\b|\b(?:holes?|tabs?|supports?|grips?)\s+(?:removed|left\s+out|ignored|gone)\b/i;
+
+/** The part of a message that says what to run. Past "I want" it goes on where what is wanted is of the setup ("I want it without the hole",
+ * "but I want a plain tension test"): only what is wanted of the answer ends it ("I want the largest stress", "I want to know if it holds"). */
+function whatToRun(text: string, form: StudioForm): string {
+  const end = text.search(RUN_ENDS), want = I_WANT.exec(text);
+  if (!want || (end >= 0 && end < want.index)) return end < 0 ? text : text.slice(0, end);
+  const from = want.index + want[0].length, opens = TO_SEE.exec(text.slice(from))?.[0] ?? "", asks = opens ? (A_QUESTION.exec(text.slice(from + opens.length))?.[0] ?? "") : "";
+  const at = from + opens.length + asks.length, stop = text.slice(at).search(RUN_ENDS), clause = stop < 0 ? text.slice(at) : text.slice(at, at + stop), named = clause.replace(OF_THE_ANSWER, " ");
+  // a question names a test only by the word: "which ply fails in compression" is none, "how it does in a plain tension test" is one
+  const ofTheAnswer = (opens !== "" || named !== clause) && !LEFT_OUT.test(clause) && (/compare/i.test(opens) || !/\bunnotched\b/i.test(named)) && ((asks !== "" && !/\b(?:tests?|unnotched|plain)\b/i.test(clause)) || !changesSetup(form, named));
+  return ofTheAnswer ? text.slice(0, want.index) : text.slice(0, at + clause.length);
+}
 /** The words that ask for a run of the setup as it stands. Any other word there may name what the setup does not hold. */
 const RUN_WORDS = new RegExp(`^(?:${[
   "what|around|near|run|re-?run|solve|solver|go|ahead|start|on|it|its|this|that|these|those|the|an?|my|our|your|one|all|whole|thing|everything|again|now|once|more|then|please|pls|thanks|thank|you|ok|okay|yes|just|so|for|me|us|i|we|as|is|are|and|in|at|of|to|with|using|under|by|from|be",
   "analys[ie]s|model|simulation|calculation|problem|job|coupon|specimen|part|case|tests?|testing|study|convergence|checks?|calculix|fea?|finite|element|linear|elastic|static|full|first|next|last|ply|plies|failure|stress(?:es)?|strains?|reaction|displacements?|deflections?|loads?|loading|loaded|force|pull",
   "current|same|present|existing|given|gave|stated|typed|entered|chosen|shown|above|default|defaults|set|set-?up|settings|values?|sizes?|numbers?|inputs?|mesh|lay-?up|laminate|material|supports?|have|has|got|applied|ready|said|asked|suggested|care|open-hole",
+  "want|need|would|like|can|could|will|kindly|asap|quickly|immediately|soon|possible|anyway|exactly|when|parameters?|proceed|begin|launch",
 ].join("|")})$`, "i");
 /** "Solve for the tensile stress around the hole": what is wanted of the answer, and no test. */
 const WANTED = /\bfor\s+the\s+(?:\w+\s+){0,2}(?:stress(?:es)?|strains?|displacements?|deflections?|reactions?|force|strength)\b/gi;
@@ -309,7 +332,7 @@ const NOTHING_LEFT = /\b(?:no|without(?:\s+any)?)\s+(?:changes?|questions?|need(
  * without the hole", "with the grips free"), the setup is checked, and the page says what it did not read. */
 function asSetUp(routed: ChatRoute, text: string, s: ChatState): ChatRoute {
   if (routed.route !== "run") return routed;
-  const run = text.split(RUN_ENDS)[0].replace(WANTED, "").trim(), hole = (s.form.hole_diameter ?? "").trim() && /hole/.test(s.form.test ?? "");
+  const run = whatToRun(text, s.form).replace(WANTED, "").trim(), hole = (s.form.hole_diameter ?? "").trim() && /hole/.test(s.form.test ?? "");
   if (changesSetup(s.form, run)) return { route: "patterns", reads: run };
   if (applyMessage(s.form, run).understood.length) return routed; // the setup's own rows said back
   const held = new Set([...(s.form.test ?? "").toLowerCase().split(/[^a-z]+/), ...(hole ? ["hole", "holes", "circular", "notched"] : []), ...(/tension/.test(s.form.test ?? "") ? ["tensile"] : []), ...(s.form.symmetric === "yes" ? ["symmetric"] : []), ...((s.form.tab_length ?? "").trim() ? ["tab", "tabs"] : [])]);

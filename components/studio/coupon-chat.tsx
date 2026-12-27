@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ArrowUp, Calculator, Check, CircleAlert, FlaskConical, Layers3, MessagesSquare, Play, RotateCcw, Sparkles, SlidersHorizontal, TableProperties } from "lucide-react";
 import { MAX_MESSAGE, allCouponTests, answerGeneral, answerResult, DAILY_LIMIT_REASON, offeredHere, assistantInfo, couponValues, isActive, listCoupons, proposeRows, readPlace, readResultRequest, sameResults, StudioError, type ResultRequest, type AssistantInfo, type CheckAnswer, type ImportedModel, type CouponSummary, type Fields,
   type GeneralAnswer, type JobStatus, type ProposalAnswer, type ResultAnswer, type UnreadPart, approvePlan, askPlan, noPlanner, putProject, readPlan, suggestChange, type Plan } from "@/lib/studio-api";
@@ -17,7 +17,7 @@ import { isConditionOrLoad, termLines, type FeaTerm, type TermQuestion } from "@
 import { appliedOf } from "@/lib/applied";
 import { workingFor, workingOf, type FoundWorking } from "@/lib/result-working";
 import dynamic from "next/dynamic";
-import { alreadySet, couponOffer, couponRowsFrom, plateLater, plateLines, proposalLabel, proposalNote, plateOffer, plateWith, unreadLines } from "@/lib/proposals";
+import { alreadySet, couponOffer, couponRowsFrom, plateLater, plateLines, isPlateLoad, proposalLabel, proposalNote, plateOffer, plateWith, unreadLines } from "@/lib/proposals";
 import { rowsOf, statedUnset, stillUnset, unsetName } from "@/lib/stated-unset";
 import { plateValues, regionsHere, type PlateLists } from "@/lib/studio-plate";
 import { strengthsKeptWarning } from "@/lib/ply-strengths";
@@ -40,8 +40,9 @@ import {
 } from "@/lib/studio-chat";
 import { chatTool, toolNamed } from "@/lib/chat-tools";
 import { ASKING, askedOfResult, asksUnread, modelAsksResults, resultOnceSolved, routeMessage, type SectionAsked } from "@/lib/chat-route";
-import { otherCaseLines, solvedCase, type OtherCase } from "@/lib/other-case";
+import { notRunLine, otherCaseLines, refusedLine, solvedCase, type OtherCase } from "@/lib/other-case";
 import { caseSentence, solvedForFields } from "@/lib/solved-for";
+import { notRun } from "@/lib/not-run";
 import { aboutAnswer, cadAnswerKind, cadAnswerPoints, checkTitle, unreadWords, unusedLine, type AboutTopic } from "@/lib/chat-about";
 import { modelFileAnswer } from "@/lib/model-file";
 import type { ModelProgram } from "@/lib/studio-api";
@@ -236,6 +237,11 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
   // a plate goes with its supports and loads, every row sent, on the full form and on the model tree alike (ADR-0089 amendment 7)
   // on the tree the package chooses what a plate's engineer is not asked for (amendment 8); the full form is asked for every row
   const valuesOf = (rows: StudioForm, lists: PlateLists = plateRef.current) => workspaceValues(rows, lists, !simpleRef.current);
+  /** What the setup says that the result shown was not solved with, one line for under its answers; null for a result kept as it was solved. */
+  const solvedWith = shown.live ? runner.liveFor : runner.ranFor, kept = shown.readOnly ? null : shown.fields;
+  const unrun = useMemo(() => (kept ? notRun(form, workspaceValues(form, plate, allTests), kept, solvedWith) : []), [form, plate, allTests, kept, solvedWith]);
+  /** What a message stated and the setup did not take, by name: a question of "now" asks of it, and no answer holds for it (ADR-0144 amendment 44). */
+  const refused = useMemo(() => (kept ? stillUnset(runner.unset, form).map((u) => unsetName(u.key, (key) => labelOf(key, unitsOf(form))).replace(/^Own material: /, "").replace(/^[A-Z](?=[a-z])/, (first) => first.toLowerCase())) : []), [kept, runner.unset, form]);
   /** Whether a plate's regions are offered to a message: every test is, or a plate is, and the coupon is one. */
   const platesRef = useRef(plates);
   platesRef.current = plates;
@@ -858,8 +864,8 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
     ) });
   }
 
-  /** What the result shown was solved with; a past run's and an imported model's sizes are not the setup's. */
-  const solvedNow = () => solvedCase(shown.fields, shown.readOnly ? {} : valuesInUse(checked?.checklist ?? null), shown.readOnly);
+  /** What the result shown was solved with, from the result alone: the setup may have been changed since (ADR-0099 amendment 25). */
+  const solvedNow = () => { const held = solvedCase(shown.fields); return held && { ...held, notRun: unrun, refused }; };
 
   /** A question asked of another case than the one solved (ADR-0099 amendment 18): what the result is for, and the change to say; nothing changes. */
   function answerOtherCase(text: string, other: OtherCase) {
@@ -1143,6 +1149,8 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
     // what the model read and the guard refused is said, each with why, before the page's own patterns read the message (ADR-0101
     // amendment 6): a support the words placed where the guard could not follow is not dropped in silence
     if (answer?.dropped.length) notApplied(answer.dropped);
+    // a load of the plate it refused is asked about there: the patterns would read it again as a plain force (ADR-0101 amendment 20)
+    if (plateHere() && answer?.dropped.some((d) => isPlateLoad(d.key))) { if (parts.length) notUsed(parts); return; }
     if (asksUnread(text, !!shown.fields)) unread(text, true); // a question nothing read is not a row of the setup (ADR-0121 amendment 2)
     else readWithPatterns(text, true, parts.length ? () => notUsed(parts) : undefined);
   }
@@ -2119,7 +2127,9 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
     return (
       <div className="chat-assistant" key={entry.id} data-entry={entry.id}>
         <span className="message-avatar" aria-hidden="true"><MessagesSquare size={15} /></span>
-        <div>{opening ? <p data-testid="chat-case">{opening}</p> : null}{content}{solvedFor ? <p className="chat-note" data-testid="chat-solved-for">{solvedFor}</p> : null}</div>
+        <div>{opening ? <p data-testid="chat-case">{opening}</p> : null}{content}{solvedFor ? <p className="chat-note" data-testid="chat-solved-for">{solvedFor}</p> : null}
+          {solvedFor && unrun.length && sameResults(shown.fields, from ?? null) ? <p className="chat-note" data-testid="chat-not-run">{notRunLine(unrun)}</p> : null}
+          {solvedFor && refused.length && sameResults(shown.fields, from ?? null) ? <p className="chat-note" data-testid="chat-refused">{refusedLine(refused)}</p> : null}</div>
       </div>
     );
   }

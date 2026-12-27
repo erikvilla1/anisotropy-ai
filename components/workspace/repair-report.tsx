@@ -9,6 +9,7 @@ import { lastOf, openConversation } from "@/lib/conversation";
 import { makeId } from "@/lib/project-store";
 import { conversationStore } from "@/lib/studio-api";
 import { browserStorage } from "@/components/studio/project-context";
+import { withFactorSaid, type FactorSaid } from "@/lib/repair-safety";
 import { keptRepairValues, legacyRepair, type KeptBond, type KeptPlies, type KeptSolve } from "./repair-context";
 import { BondResults, LapTable, Limits, PliesResults, SizesTable, SliceResults } from "./repair-details";
 import { BondChart, ForceChart, HeldCurve, LetGoChart, LoadCurve, sliceCaption, SliceDrawing, SliceLegend } from "./repair-drawings";
@@ -22,6 +23,7 @@ export function RepairReport({ apiBaseUrl }: { apiBaseUrl: string }) {
   const [kept, setKept] = useState<KeptSolve | null>(null);
   const [keptBond, setKeptBond] = useState<KeptBond | null>(null);
   const [keptPlies, setKeptPlies] = useState<KeptPlies | null>(null);
+  const [stated, setStated] = useState<FactorSaid>(undefined); // the factors of safety stated in the conversation (ADR-0136 amendment 14)
   const [answer, setAnswer] = useState<RepairAnswer | null>(null);
   const [problem, setProblem] = useState("");
   const [printed, setPrinted] = useState("");
@@ -42,6 +44,7 @@ export function RepairReport({ apiBaseUrl }: { apiBaseUrl: string }) {
       setKept(values?.solve ?? null);
       setKeptBond(values?.bond ?? null);
       setKeptPlies(values?.plies ?? null);
+      setStated(values?.stated);
       if (where !== "new") setBack(`${REPAIR_HREF}?c=${copy.id}`);
       setPrinted(new Date().toLocaleDateString("en-US", { year: "numeric", month: "long", day: "numeric" }));
       if (repairEmpty(found)) { setProblem("No repair is stated in this conversation yet, so there is nothing to report. State one, or start from the example, on its page."); return; }
@@ -99,12 +102,12 @@ export function RepairReport({ apiBaseUrl }: { apiBaseUrl: string }) {
           <>
             <section className="repair-report-summary" data-testid="repair-report-summary">
               <h2>Summary</h2>
-              <p><strong>{words.headline}.</strong> {words.detail}</p>
+              <p><strong>{words.headline}.</strong> {withFactorSaid(words.detail, stated)}</p>
               {solve ? <p data-testid="repair-report-solve-line">Solved slice: {sentence(solve.headline)}</p>
                 : <p data-testid="repair-report-solve-line">{staleSolve ? "The slice was solved for an earlier state of this repair, so its results are left out of this report."
                   : answer.needs.length ? `The slice was not solved. ${needsWords(answer.needs)}` : "The slice was not solved for this report; the bondline is worked by hand only."}</p>}
-              {bondSaid ? <p data-testid="repair-report-bond-line">Bond followed: {bondSaid.card}</p> : null}
-              {carried ? <p data-testid="repair-report-plies-line">Carried with the plies damaging: {pliesWords(carried).card}</p> : null}
+              {bondSaid ? <p data-testid="repair-report-bond-line">Bond followed: {withFactorSaid(bondSaid.card, stated)}</p> : null}
+              {carried ? <p data-testid="repair-report-plies-line">Carried with the plies damaging: {withFactorSaid(pliesWords(carried).card, stated)}</p> : null}
               <p className="repair-report-facts">{words.facts.join(" · ")}</p>
             </section>
 
@@ -147,7 +150,7 @@ export function RepairReport({ apiBaseUrl }: { apiBaseUrl: string }) {
               <section data-testid="repair-report-slice">
                 <h2>{next()}. The solved slice</h2>
                 <p>The half slice drawn above is meshed, every ply and the adhesive as it is, and solved as a plane held flat across the load, or, for a strip gripped at its ends, free to bend between the grips. It adds what the hand calculation leaves out: the stress that peels the patch off, and each ply&apos;s own stresses.</p>
-                <SliceResults slice={solve.report} stale={false} />
+                <SliceResults slice={solve.report} stale={false} factor={stated} />
                 <figure className="repair-report-figure">
                   <ForceChart report={answer.report} views={answer.views} slice={solve.report} />
                   <figcaption>The force per unit width in the patch and in the laminate along the slice.</figcaption>
@@ -159,7 +162,7 @@ export function RepairReport({ apiBaseUrl }: { apiBaseUrl: string }) {
               <section data-testid="repair-report-bond">
                 <h2>{next()}. The bond followed until it lets go</h2>
                 <p>The same slice is loaded again with the adhesive on the flat bondline as a line that carries stress up to its strength, then softens, and has parted once its fracture energy is spent. The load is raised step by step, each state settled before the next, until it can grow no further.</p>
-                <BondResults bond={bond} stale={false} slice={solve?.report ?? null} />
+                <BondResults bond={bond} stale={false} slice={solve?.report ?? null} factor={stated} />
                 <figure className="repair-report-figure">
                   <LoadCurve bond={bond} />
                   <figcaption>The load per unit width against the length of bond past its strength, softening or parted. Every point is a settled state.</figcaption>
@@ -177,7 +180,7 @@ export function RepairReport({ apiBaseUrl }: { apiBaseUrl: string }) {
               <section data-testid="repair-report-plies">
                 <h2>{next()}. The repair carried until it cannot hold the load</h2>
                 <p>The same slice is loaded once more with the plies able to fail as well as the bond. A ply can break across its fibres and crack along them; each begins at the ply&apos;s strength and then softens until the ply&apos;s fracture energy for that crack is spent. The slice is held under a load until its damage stops growing, the load is raised, and the largest load it holds is closed in on from both sides.</p>
-                <PliesResults plies={carried} finer={carriedFiner} third={carriedSettle} stale={false} />
+                <PliesResults plies={carried} finer={carriedFiner} third={carriedSettle} stale={false} factor={stated} />
                 <figure className="repair-report-figure">
                   <HeldCurve plies={carried} />
                   <figcaption>Every load per unit width the slice held{carried.range ? " with its values as stated" : ""}, against {carried.model.gauge ? "the strain its gauge read, as a test draws it" : <>how far the panel&apos;s end had moved</>}. The dashed line is the smallest load found that it does not hold.</figcaption>

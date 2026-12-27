@@ -56,6 +56,12 @@ test("a run is started at once only as the setup stands", () => {
   // a change named with the run is read and said, and the run waits
   for (const text of ["run a plain tension test", "solve the unnotched tension test", "run a tension test", "run it in tension", "run a compression test", "run with a finer mesh", "run a plain tension test and see if it holds", "run a plain tension test if you can"]) assert.equal(route(text), "patterns", text);
   for (const text of ["run it without the hole", "run it with the grips free", "run an unnotched test", "run a fatigue test", "run it wet", "run it, tabs off", "run the control, no hole", "run it as if there was no hole", "run the wing"]) assert.equal(route(text), "check", text); // said not to be read
+  // "I want" ends the run only where what is wanted is of the answer
+  for (const text of ["run it, I want the largest strength", "run it, I want to see which ply fails in compression", "run it, I want to know if it holds", "run it, I need the bending moment", "run it, I want the load it breaks at", "go ahead, we would like to know the failure load", "run it, I need it now",
+    "run it asap", "run it as quickly as possible", "run it when ready", "run it with these parameters", "run it exactly as it is", "run it anyway"]) assert.equal(route(text), "run", text);
+  for (const text of ["run it, but I want a plain tension test", "run it, we need it in compression", "run it, I want a finer mesh", "run it, I want to see the stress with a finer mesh", "run it, I want to know how it does in a plain tension test"]) assert.equal(route(text), "patterns", text);
+  for (const text of ["run it, I want it without the hole", "run it, I'd like it without the hole", "run it, I want to see it without the hole", "run it, I want the stress without the hole", "run it, I want the hole gone", "run it, I want to know the strength of the unnotched coupon", "run it, I want it wet",
+    "run it, I want the grips free", "run it quickly without the hole", "run it, I want to know if it holds without the hole"]) assert.equal(route(text), "check", text);
   assert.equal(unusedLine("“run it wet”"), "Not read: “run it wet”. The setup is checked as it stands.");
   assert.notEqual(route("give me the largest tensile stress", { kept: true, modelReads: true, results: true }), "plan"); // no run asked
   // kept in an account, the planner reads it, and its card is approved first

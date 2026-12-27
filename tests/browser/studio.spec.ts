@@ -487,6 +487,18 @@ test("a plate is stated by its regions: hold an edge, press the face, check and 
   await expect(page.getByTestId("legend")).toContainText("Deflection w (mm)");
   await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
   await page.screenshot({ path: ".local/website/screenshots/studio-plate.png", fullPage: true });
+  // the pressure typed since is no pressure solved: an answer is of the plate solved and says so, and one asked of the new pressure gives no number (ADR-0144 amendment 47)
+  const box = page.getByLabel("Message the coupon assistant", { exact: true }), last = page.locator(".chat-assistant").last();
+  const say = async (text: string) => { await box.fill(text); await box.press("Enter"); await expect(page.locator(".chat-user").last()).toContainText(text); };
+  await page.getByLabel("Load 1 pressure", { exact: true }).fill("-0.02");
+  for (const text of ["What is the largest deflection at a pressure of 0.02 MPa?", "What is the largest deflection now?"]) {
+    await say(text);
+    await expect(last.getByTestId("chat-other-case")).toContainText("no number on the page answers that");
+    await expect(last).not.toContainText(/\d mm\b/);
+  }
+  await say("What is the largest deflection?");
+  await expect(last.getByTestId("chat-solved-for")).toBeVisible();
+  await expect(last.getByTestId("chat-not-run")).toContainText("That has not been run.");
   expect(browserErrors).toEqual([]);
 });
 
@@ -764,6 +776,46 @@ test("every answer read from the result says under it which case was solved, who
   await say("what is encastre?"); // the glossary's answer holds nothing of the result, so no case is said under it
   await expect(page.locator(".chat-assistant").last().getByTestId("chat-term")).toBeVisible();
   await expect(line).toHaveCount(said);
+});
+
+test("a hole said and not run is never answered from the coupon without it, and the answer says what was not run", async ({ page }) => {
+  await mockApi(page, { checks: [], solves: [] }, { allTests: false });
+  await page.route(API, async (route) => { // the service works no preview of the change, so the result stays the one before it
+    if (new URL(route.request().url()).pathname !== "/v1/coupon-jobs/live") return route.fallback();
+    return route.fulfill({ status: 422, contentType: "application/json", body: JSON.stringify({ detail: "This setup could not be worked." }) });
+  });
+  const form = { units: "mm-MPa", input: "tension", library: "im7-8552", ply_1: "45", ply_2: "0", ply_3: "-45", ply_4: "90", symmetric: "yes" }, at = "2026-12-01T00:00:00.000Z";
+  await page.addInitScript((project) => { if (!window.localStorage.getItem("anisotropy.projects.v1")) window.localStorage.setItem("anisotropy.projects.v1", project); },
+    JSON.stringify([{ id: "local-hole", kind: "fea", name: "Coupon", form, plate: { supports: [], loads: [] }, created: at, updated: at }]));
+  await page.goto("/workspace/fea?for=coupon");
+  await page.getByTestId("build-button").click();
+  await solvedBesideTree(page);
+  const box = page.getByLabel("Message the coupon assistant", { exact: true }), last = page.locator(".chat-assistant").last();
+  const say = async (text: string) => { await box.fill(text); await box.press("Enter"); };
+  await say("Does it hold now?");
+  await expect(last.getByTestId("chat-failure")).toBeVisible();
+  await expect(last.getByTestId("chat-not-run")).toHaveCount(0);
+  await say("use a 6 mm hole");
+  await expect(last.getByTestId("chat-dropped")).toContainText("Hole diameter: a run of this coupon does not use it"); // never set (ADR-0144 amendment 44)
+  for (const text of ["Does it hold with the 6 mm hole?", "What load does it fail at with a 6 mm hole?", "Does it hold with the hole?", "Does it hold now?"]) {
+    await say(text);
+    await expect(last.getByTestId("chat-other-case")).toContainText("no number on the page answers that");
+    await expect(last).not.toContainText(/\d N\b|holds/);
+  }
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/hole-not-run.png` });
+  await say("What load does it fail at?"); // names no case: the coupon solved, said, and what was not run
+  await expect(last.getByTestId("chat-failure")).toBeVisible();
+  await expect(last.getByTestId("chat-solved-for")).toContainText("25 mm wide, 250 mm long.");
+  await expect(last.getByTestId("chat-refused")).toHaveText("Your message also stated the hole diameter, which was not applied. No answer here is for it.");
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/hole-not-run-plain.png` });
+  await say("Does it hold with no hole?");
+  await expect(last.getByTestId("chat-failure")).toBeVisible();
+  await say("make it 30 mm wide"); // a change the setup takes, whose preview does not come
+  await expect(page.locator(".chat-user").last()).toHaveText(/30 mm wide/);
+  await say("What load does it fail at?");
+  await expect(last.getByTestId("chat-not-run")).toHaveText("The setup on the page now says a width of 30 mm. That has not been run.");
+  await say("Does it hold now?");
+  await expect(last.getByTestId("chat-other-case")).toContainText("no number on the page answers that");
 });
 
 test("an own ply's E1 changed in words keeps its strengths, and the page says so until they are stated, after a reload too", async ({ page }) => {
@@ -1080,6 +1132,16 @@ test.describe("the model tree", () => {
     await message.fill("clamp the left edge");
     await message.press("Enter");
     await expect.poll(() => calls.checks.length).toBe(3);
+    // a load per length is made the total over its edge, with the working said; a unit the page doesn't read is asked about (amendment 20)
+    await message.fill("pull the right edge with 2 kN/cm");
+    await message.press("Enter");
+    await expect(page.getByTestId("chat-plate-edit").last()).toContainText("Edge-Right: force of 20000 N along x (tension), 2 kN/cm on 100 mm = 20 kN in total, kept as it is if the plate's size changes later");
+    await expect.poll(() => calls.checks.length).toBe(4);
+    expect((calls.checks[3] as { values: Record<string, unknown> }).values.loads).toEqual([{ region: "Edge-Right", dof: 1, total: 20000 }]);
+    await message.fill("pull the right edge with 200 kg");
+    await message.press("Enter");
+    await expect(page.getByTestId("coupon-chat")).toContainText("200 kg is a mass, not a force. It weighs 1961.33 N");
+    expect(calls.checks.length).toBe(4);
     expect(proposalsAsked).toBe(0);
     // a warning is said in the tab it is about, naming what is missing, and the chat's warning opens that tab (ADR-0111 amendment 2)
     await expect(page.getByTestId("warnings-material")).toContainText("it needs F1t, F1c, F2t, F2c and F6");
@@ -1107,11 +1169,57 @@ test.describe("the model tree", () => {
     await page.getByTestId("build-button").click();
     await expect.poll(() => calls.solves.length).toBe(1);
     const sent = (calls.checks.at(-1) as { values: Record<string, unknown> }).values;
-    expect(sent.loads).toEqual([{ region: "Edge-Right", dof: 1, total: 10000 }, { region: "Face", pressure: 0.01 }]);
+    expect(sent.loads).toEqual([{ region: "Edge-Right", dof: 1, total: 20000 }, { region: "Face", pressure: 0.01 }]);
     expect(sent.input).toBe("plate"); // a plate's rows with its lists, the rest chosen by the package (amendment 8)
     const said = (await page.getByTestId("coupon-chat").innerText()).toLowerCase();
     for (const word of ["claude", "anthropic", "model", "abaqus"]) expect(said).not.toContain(word);
     expect(browserErrors).toEqual([]);
+  });
+
+  test("a plate's load the assistant's reading refuses is asked about: said open, on its card too, and never read again as a plain force (ADR-0101 amendment 20)", async ({ page }) => {
+    const calls = { checks: [] as unknown[], solves: [] as unknown[] };
+    await mockApi(page, calls, { allTests: false, plates: true });
+    const reason = "the sentence gives 2 kN/cm on part of the edge or changing along it, and a force here is spread evenly over the whole edge"; // the API's own words
+    let asked = 0;
+    await page.route(API, async (route) => { // a model behind the API: a load per length on half an edge, which the guard refuses
+      const request = route.request();
+      const path = new URL(request.url()).pathname;
+      const json = (body: unknown) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
+      if (path === "/v1/workspace/assistant") return json({ proposes: true, provider: "anthropic", model: "claude-stand-in" });
+      if (path !== "/v1/workspace/proposals" || request.method() !== "POST") return route.fallback();
+      asked += 1;
+      return json({ run_id: `run-${asked}`, writer: "anthropic", model: "claude-stand-in", conditions: [], question: null, reason: null, unread: [], supports: [], loads: [],
+        dropped: [{ key: "load on Edge-Right", reason }], // the second message states a size too, which is kept
+        proposals: asked === 1 ? [] : [{ key: "length", label: "Length (mm)", value: "120", unit: "mm", written_value: "120", written_unit: "mm", quote: "120 mm long" }] });
+    });
+    await page.goto("/workspace/fea?for=coupon");
+    await page.getByTestId("panel-test").locator("summary").click();
+    await page.getByTestId("tension-screen").getByRole("radio", { name: "Plate", exact: true }).check();
+    await page.getByLabel("Material", { exact: true }).selectOption("im7-8552");
+    await page.getByLabel("Layup, bottom ply first", { exact: true }).fill("[45/0/-45/90]s");
+    await page.getByLabel("Layup, bottom ply first", { exact: true }).press("Enter");
+    await page.locator("#studio-length").fill("100");
+    await page.locator("#studio-width").fill("100");
+    const message = page.getByLabel("Message the coupon assistant", { exact: true });
+    await message.fill("clamp the left edge");
+    await message.press("Enter");
+    await expect(page.getByTestId("tension-missing")).toHaveText("Still needed: a load.");
+    // nothing kept: why is said, and the page's own patterns, which would read "2000 N force", do not read the message again
+    await message.fill("a neighbouring part pulls with a force of 2 kN/cm over the upper half of that side");
+    await message.press("Enter");
+    await expect(page.getByTestId("chat-dropped")).toContainText(reason);
+    // a size kept beside it: the card says the refused load without a click, and Apply sets the size and no load
+    await message.fill("make the plate 120 mm long and pull half of the right edge with 2 kN/cm");
+    await message.press("Enter");
+    const card = page.getByTestId("proposal-card");
+    await expect(card.getByTestId("proposal-dropped")).toHaveAttribute("open", "");
+    await expect(card.getByText(reason)).toBeVisible();
+    await card.getByTestId("proposal-apply").click();
+    await expect(page.locator("#studio-length")).toHaveValue("120");
+    await expect(page.getByTestId("tension-missing")).toHaveText("Still needed: a load.");
+    await expect(page.getByTestId("coupon-chat")).not.toContainText("2000 N");
+    expect(asked).toBe(2);
+    for (const check of calls.checks) expect((check as { values: Record<string, unknown> }).values.loads).toEqual([]); // no check was sent a load
   });
 
   test("a plate stated in words on a tension coupon is proposed as a plate and read again on it for its edges and loads; the card's own question goes with its answer (ADR-0088 amendment 9, ADR-0101 amendment 6)", async ({ page }) => {
@@ -1607,6 +1715,15 @@ test.describe("the model tree", () => {
     await message.fill("run it with the current setup");
     await message.press("Enter");
     await expect.poll(() => calls.solves.length).toBe(1);
+    // the hole the setup holds and the change it refused are two things, each said once
+    await expect(page.getByTestId("results")).toBeVisible({ timeout: 30_000 });
+    await message.fill("use an 8 mm hole");
+    await message.press("Enter");
+    await expect(page.getByTestId("chat-dropped").last()).toContainText("Hole diameter: a run of this coupon does not use it");
+    await message.fill("What load does it fail at?");
+    await message.press("Enter");
+    await expect(chat.last().getByTestId("chat-refused")).toHaveText("Your message also stated the hole diameter, which was not applied. No answer here is for it.");
+    await expect(chat.last().getByTestId("chat-not-run")).toHaveText("The setup on the page now says a hole of 6 mm. That has not been run.");
     if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/hole-kept.png` });
   });
 

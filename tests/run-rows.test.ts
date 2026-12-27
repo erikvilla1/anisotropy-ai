@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
+import { otherCase, otherCaseLines, solvedCase } from "../lib/other-case";
 import { couponOffer } from "../lib/proposals";
 import { heldNotRun, notUsed, rowsThatRun, whyNotUsed } from "../lib/run-rows";
 import { applyMessage } from "../lib/studio-chat";
@@ -84,4 +85,18 @@ test("what the setup still holds and its run leaves out is listed, with its valu
     assert.equal(heldNotRun(next, run(next)).some((row) => row.keys.includes(key)), !(key in run(next)), `${form.test} ${key}`);
   }
   assert.deepEqual(bannedIn(JSON.stringify(heldNotRun({ ...COUPON, hole_diameter: "6", span: "80", own_E1: "150000" }, run(COUPON)))), []);
+});
+
+test("a change the setup did not take is not answered from the result before it, and every answer says so (ADR-0144 amendment 44)", () => {
+  const held = JSON.parse(readFileSync("tests/fixtures/studio/fields.json", "utf8")), solved = { ...solvedCase(held.fields ?? held)!, refused: ["hole diameter"] };
+  for (const words of ["Does it hold now?", "Does it still hold?", "What load does it fail at now?"]) {
+    const other = otherCase(words, {}, solved)!;
+    assert.equal(other.named, other.refused, words);
+    assert.match(otherCaseLines(other, false).lines[0], /^Your message stated the hole diameter, which the setup did not take, so no number/, words);
+  }
+  assert.equal(otherCase("Does it hold?", {}, solved), null); // the case solved, under which the page says what was not applied
+  assert.equal(otherCase("Does it hold now?", {}, { ...solved, refused: [] }), null);
+  assert.match(otherCaseLines(otherCase("Does it hold at a width of 40 mm?", {}, solved)!, false).lines.at(-1)!, /^Your message also stated the hole diameter/);
+  const both = otherCase("Does it hold now?", {}, { ...solved, notRun: ["a width of 30 mm"] })!;
+  assert.deepEqual([both.named, otherCaseLines(both, false).lines.length], [["a width of 30 mm"], 3]);
 });
