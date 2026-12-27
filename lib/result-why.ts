@@ -15,6 +15,10 @@ export const asksWhy = (text: string): boolean => OPENS.test(text) || ENDS.test(
 export const readAt = (facts: Record<string, unknown> | null): string | null => (Array.isArray(facts?.criteria) && !facts.criteria.length ? null
   : typeof facts?.basis === "string" && facts.basis.trim() ? facts.basis.trim() : null);
 
+/** What an older run without a failure criterion adds under an answer: a stress read in the gauge section can be higher elsewhere, and
+ * solving again shows it. The API puts the sentence in the sheet as it reads such a run; null for every other. */
+export const olderNote = (facts: Record<string, unknown> | null): string | null => (typeof facts?.ext_note === "string" && facts.ext_note ? facts.ext_note : null);
+
 export function factsOf(explanation: { facts: Record<string, unknown> } | null | undefined): Record<string, unknown> | null {
   const facts = explanation?.facts;
   return facts && Object.keys(facts).length ? facts : null;
@@ -54,8 +58,8 @@ export function withheldNote(reason: string | null): string {
 /** What the page shows of an answer: its sentences in the product's own words (a sentence that names a program is left out, ADR-0091), the
  * first as the heading; one short line saying where the result is read (the fact sheet's `basis`, ADR-0102 amendment 2) and what the answer
  * rests on, the sections by document and title folded under it; or why there is none. `preview` is true for a preview, or the preview's own
- * sentence where the page words it (an open-hole coupon's, ADR-0030 amendment 13). */
-export function whyLines(answer: ResultAnswer, preview: boolean | string, place: string | null = null): WhyLines {
+ * sentence where the page words it (an open-hole coupon's, ADR-0030 amendment 13). `older` is what an older run adds (`olderNote`). */
+export function whyLines(answer: ResultAnswer, preview: boolean | string, place: string | null = null, older: string | null = null): WhyLines {
   const prose = answer.prose.map(shownSentence).filter((sentence): sentence is string => sentence !== null);
   const sources = answer.sources.map((s) => `${s.document}, ${s.title}`);
   if (!prose.length) {
@@ -67,7 +71,7 @@ export function whyLines(answer: ResultAnswer, preview: boolean | string, place:
   const basis = covered ? "From the results and our theory pages." : "From the results only.";
   const read = place ? `Read in ${place}. ` : "";
   return { prose, ...headed(prose, "Answered in words from the results"), sources: covered ? sources : [],
-    note: `${read}${basis}${preview ? ` ${preview === true ? "Preview: run the analysis to verify." : preview}` : ""}` };
+    note: `${read}${basis}${preview ? ` ${preview === true ? "Preview: run the analysis to verify." : preview}` : ""}${older ? ` ${older}` : ""}` };
 }
 
 /** What the FEA assistant of a blank project shows of an answer to a question (ADR-0124): its sentences in the product's own words, as
