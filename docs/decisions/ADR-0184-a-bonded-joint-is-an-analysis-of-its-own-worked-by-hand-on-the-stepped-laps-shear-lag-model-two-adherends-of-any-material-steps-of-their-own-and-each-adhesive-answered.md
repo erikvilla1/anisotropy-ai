@@ -701,3 +701,19 @@ This replaces amendment 1's order, where what the answer leaves out came before 
 **Consequence.** A question with a number the page does not know in it may be refused where it could have been answered. That is the safe side, and it ends when the load at a chosen stress is worked.
 
 **Evidence.** `tests/joint-chat.test.ts`. No number of the engine changes.
+
+## Amendment 55, 2026-12-27 (a question of another joint than the one worked is not answered from it; asked for by the founder's rule that a serious fault is fixed before anything else)
+
+**Context.** After a joint was worked, "what is the peak shear stress if the overlap is doubled?" was answered with the peak of the joint on the page, with no word that it was of another overlap. The page read the quantity asked and not the case.
+
+**Options.** (1) A reader of its own for the joint. Rejected for the reason in ADR-0128 amendment 5: they would drift apart. (2) Send such a question to the planner, which would work the other case at once. Left for later: it costs a model call for each and rests on the planner keeping the case, which is not tested yet. (3) Chosen: the shared reader, given what the joint holds.
+
+**Decision.**
+
+- `lib/joint-other-case.ts` gives the shared reader (`lib/named-case.ts`) what the joint was worked with: lengths, steps, thicknesses, moduli, strengths, strains, loads, temperatures, layups, materials and the kind of lap. It reads strictly: any number or word of change it cannot place in the joint is another case. A value stated back as the joint has it is not.
+- The page then gives no number. It says which joint was worked, what the question named, and how to ask for that change.
+- `jointAnswer` checks this first when it is given the joint. So do a question at a place and a comparison ("how long should the overlap be if the adherends are steel?"). A plan with only answers in it is held to the whole message, as a case the plan left out would be answered from the present joint. A plan that changes the joint has read the case, and a question answered again after a change is asked of the joint as changed; neither is checked.
+- A load named passes where the answer is itself a load or compares the one named: the elastic limit, the load it fails at, what breaks first. The peak at another load does not pass.
+- A question of how the answer goes with a length or a thickness, or why, may speak of a thicker or a longer one.
+
+**What it leaves.** A plan that makes one change and leaves out another named with it is not caught here.

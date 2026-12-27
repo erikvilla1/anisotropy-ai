@@ -1,0 +1,1 @@
+Fixed: on the bonded joint's page, a question that names another overlap, bondline, adhesive, material, number of steps, load, temperature or kind of lap than the joint worked is no longer answered from the joint shown; the chat says which joint the result is for (ADR-0184 amendment 55).
