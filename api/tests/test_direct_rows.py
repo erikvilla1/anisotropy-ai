@@ -250,6 +250,10 @@ def test_a_temperature_change_with_no_expansions_stated_gives_no_stress_and_no_s
 
 
 def test_the_peak_at_a_hole_says_which_way_the_laminate_is_pulled():
-    found = rows("laminate", UNLOADED.replace("[0]4", "[90]4") + "; applied.sy 100 MPa; strip.width 60 mm; strip.hole 6 mm")
+    text = UNLOADED.replace("[0]4", "[90]4") + "; applied.{} 100 MPa; strip.width 60 mm; strip.hole 6 mm"
+    found = rows("laminate", text.format("sx"))
     assert all("pulled along the 0° direction, x" in found[key].name for key in ("hole_wide", "hole_strip"))
     assert found["hole_wide"].value == pytest.approx(1 + math.sqrt(2 * (math.sqrt(8 / 118) - 0.29 * 8 / 118) + 8 / 4.1))
+    across = results("laminate", text.format("sy"))  # the peak is known for a pull along x alone, and what is left out is said
+    assert not [row.id for row in across.rows if "hole_" in row.id]
+    assert any("not along x alone" in words for words in across.not_checked)
