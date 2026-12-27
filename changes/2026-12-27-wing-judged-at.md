@@ -1,0 +1,1 @@
+Fixed: every Yes, No and margin the wing's chat gives says the factor of safety and the load it was judged at, and a factor named in an earlier message that it was not judged at is said beside the answer (ADR-0099 amendment 22).

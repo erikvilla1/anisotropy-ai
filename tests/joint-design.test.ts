@@ -4,9 +4,12 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { improveView } from "../lib/improve";
-import { bondDesignView, bondStepsTable, readBondDesign, readImproved } from "../lib/joint-design";
+import { bondDesignView, bondStepsTable, improvedUnder, readBondDesign, readImproved } from "../lib/joint-design";
 import { drawnLetter, readFormula } from "../lib/joint-formula";
+import { comparedMethod } from "../lib/joint-compare";
 import { shown } from "../lib/repair";
+import { bannedIn } from "../lib/studio-copy";
+import { FACTOR_NOT_COUNTED } from "../lib/joint";
 
 const kept = (name: string) => JSON.parse(readFileSync(new URL(`./fixtures/planner/${name}.json`, import.meta.url), "utf8"));
 const DESIGN = kept("joint-design");
@@ -23,7 +26,8 @@ test("a patch designed from its rules says the plies, the steps, the size, the l
   assert.equal(view.graph!.series.length, 2, "a line for each material offered");
   assert.equal(bondStepsTable(found).rows.length, found.steps.length);
   const short = bondDesignView({ ...found, need: { load: 999, met: false, any: false } });
-  assert.match(short.rest[0], /^That is below the 999 N\/mm asked for: nothing tried carries it\.$/);
+  assert.equal(short.rest[0], FACTOR_NOT_COUNTED);
+  assert.match(short.rest[1], /^That is below the 999 N\/mm asked for: nothing tried carries it\.$/);
   assert.ok(!view.rest.some((line) => line.includes("its ply's")) && bondDesignView({ ...found, ply_aside: true }).rest.some((line) => line.includes("not by its ply's")));
   assert.equal(readBondDesign({ action: "design", found: { chosen: {} } }), null);
   assert.equal(readBondDesign(null), null);
@@ -37,6 +41,38 @@ test("what raises a bond's load is ranked from the engine's own trials", () => {
   const peak = improveView({ ...found, goal: "peak", rows: found.rows.map((r) => ({ ...r, best: null })) });
   assert.equal(peak.lead, "No one change lowers the largest shear stress by itself");
   assert.equal(readImproved({ action: "derive" }), null);
+});
+
+test("what the numbers of the inputs tried are of is said: bent, held flat, or not given and why (ADR-0184 amendment 47)", () => {
+  const found = readImproved(change(DESIGN.improve.plan, "improve"))!, under = improvedUnder(found).join(" ");
+  assert.match(under, /^An overlap cut into steps is not tried: .*The bending of the overlap is in these loads\. .*These loads hold where the parts run on/);
+  assert.ok(!improveView(found, improvedUnder(found)).lead.includes("held flat"));
+  assert.equal(comparedMethod(found.bending, "each input tried by itself"), "Hand calculation · shear lag with the overlap's bending · each input tried by itself · peel not included");
+  // two values with no load, one input with none at all
+  const [top, second, ...others] = found.rows, open = { ...found, rows: [{ ...top, options: [{ value: top.options[0].value, no_load: "soft" }, top.options[1]] }, { ...second, best: null, gain: 0, matters: null, options: second.options.map(({ value }) => ({ value, no_load: "short" })) }, ...others] };
+  const view = improveView(open, improvedUnder(open));
+  assert.match(view.rest.join(" "), /No load is given for the .+ at .+, as the adhesive is too soft there/);
+  assert.match(view.rest.join(" "), /No load is given for the .+ and the .+, as the bending can't be worked there: the overlap is too short/);
+  assert.equal(view.bars.length, found.rows.length - 1);
+  assert.equal(view.table.rows.filter((r) => r.cells.includes("Not given") && r.cells.includes("–")).length, 3);
+  const flat = { ...found, steps_not_tried: false, bending: { loads: "flat" as const, why: ["short"], peel: null, free_length: null } }, held = improveView(flat, improvedUnder(flat));
+  assert.ok(held.lead.endsWith(", with the bond held flat"), held.lead);
+  assert.match(held.rest.join(" "), /fails at less, and that can't be worked here: the overlap is too short/);
+  const before = { ...found, bending: undefined, steps_not_tried: undefined };
+  assert.match(improvedUnder(before).join(" "), /^Not checked, .*bending of a lap with one bond, peel/);
+  for (const v of [view, held]) for (const line of [v.lead, v.second ?? "", ...v.rest, ...v.bars.map((b) => b.said), ...v.table.rows.flatMap((r) => r.cells)]) { assert.deepEqual(bannedIn(line), [], line); assert.doesNotMatch(line, /undefined|NaN|null/, line); }
+});
+
+test("a lap designed says that its length is chosen with the bond held flat, and what it fails at as it bends", () => {
+  const chosen = { name: "", plies: null, lengths: [40], overlap: 40, long: 40, load: 900, first: "the plate breaking", fails: true, area: 120, chosen: true };
+  const found = readBondDesign({ action: "design", found: { chosen, options: [chosen], worked: 3, steps: [{ length: 40, plies: null, thickness: 3 }], by_plies: [], need: { load: 500, met: true, any: true }, aim: "lightest", damage: null, longest: null, width: null, ledge: null, drop: null,
+    by_transfer: [], most: 900, stiffness: 1, units: { length: "mm", force: "N/mm" }, bends: { load: 340, first: "the plate breaking", fails: true, why: null, peel: "unstated" } } })!, view = bondDesignView(found);
+  assert.equal(view.lead, "Overlap the parts by 40 mm: it fails at 900 N/mm, with the bond held flat");
+  assert.equal(view.second, "It bends as it is pulled, and with that it fails at 340 N/mm, first by the plate breaking. That is below the 500 N/mm asked for: the length is chosen with the bond held flat. Its peel is not checked.");
+  assert.equal(view.rest[0], FACTOR_NOT_COUNTED);
+  assert.match(view.rest[1], /^That is above the 500 N\/mm asked for, with the bond held flat\.$/);
+  assert.match(bondDesignView({ ...found, bends: { load: null, first: null, fails: false, why: "short" } }).second!, /fails at less, and that can't be worked here: the overlap is too short/);
+  assert.ok(!bondDesignView({ ...found, bends: undefined }).lead.includes("held flat"));
 });
 
 test("a formula carries the letters of its free-body diagram, and a drawing writes them without TeX", () => {
@@ -53,10 +89,15 @@ test("a bond sized by the rule its message gives says its shortest length first,
     by_transfer: [], most: 640, stiffness: 0.6, units: { length: "mm", force: "N/mm" }, rule } })!, view = bondDesignView(found);
   assert.equal(view.lead, `The doubler needs ${shown(29.2545, 4)} mm from its middle to its edge, ${shown(58.509, 4)} mm in all`);
   assert.match(view.second!, /^The plastic zone takes 8\.205 mm and the elastic zone, 3\/λ, takes 21\.05 mm\.$/);
-  assert.match(view.rest[0], /^The most the bond has to pass into the doubler is 246\.\d N\/mm, the doubler's share of the joint's 640 N\/mm, set by steel sheet breaking\.$/);
-  assert.equal(view.rest[1], `A bond long enough can pass ${shown(1052.5)} N/mm before its adhesive fails, ${shown(1052.5 / 246.154, 3)} times that.`);
+  assert.match(view.rest[1], /^The most the bond has to pass into the doubler is 246\.\d N\/mm, the doubler's share of the joint's 640 N\/mm, set by steel sheet breaking\.$/);
+  assert.equal(view.rest[2], `A bond long enough can pass ${shown(1052.5)} N/mm before its adhesive fails, ${shown(1052.5 / 246.154, 3)} times that.`);
   assert.equal(view.table.rows.at(-1)!.cells[1], shown(29.2545, 4));
   const lap = bondDesignView({ ...found, chosen: { ...chosen, overlap: 40 }, rule: { ...rule, doubler: false, first: null, passes: 300, plastic: 10, each: 31.05 } });
   assert.equal(lap.lead, "The overlap needs to be 40 mm");
-  assert.ok(lap.second!.includes("longer than their sum") && lap.rest[0] === "It has to pass 300 N/mm, the load asked for.");
+  assert.ok(lap.second!.includes("longer than their sum") && lap.rest[1] === "It has to pass 300 N/mm, the load asked for.");
+});
+
+test("what would lower the largest stress, or raise the load, says that no factor of safety is in its numbers", () => {
+  const found = readImproved(change(DESIGN.improve.plan, "improve"))!;
+  for (const goal of ["peak", "load"] as const) assert.equal(improvedUnder({ ...found, goal } as typeof found).filter((line) => line === FACTOR_NOT_COUNTED).length, 1, goal);
 });

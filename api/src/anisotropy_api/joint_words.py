@@ -1,0 +1,669 @@
+"""What the words beside a number say it is, for a bonded joint (ADR-0184 amendment 48), as `bolted_words` does for a bolted one, whose reading of numbers,
+clauses and values nothing used is shared here. By code, from the sentence alone:
+
+- `misread`: the values a description states under a path the sentence's own words speak against: a length as a thickness, the adhesive's thickness as a
+  plate's, a strength said to be in tension as the one in shear, a strain at failure as the one past yield, a double lap as a single one, a push as a pull.
+- `not_worked`: a load that peels the joint open, or a bending moment, asked back about.
+- `bare_values`: the values with no unit that nothing says the unit of, asked for.
+- `material_unclear`: a change to another modulus beside a material's name, where the strengths held may be the old material's: asked about.
+- `rare_values`: a value few materials have, such as a plate of 70 MPa: asked about, and taken once the engineer says so or names a soft material.
+- `unused`: the values the sentence writes that no step uses, which the page lists.
+
+A word of the sentence never changes a value, a sign or what the joint holds. Where a word and a sign of the plan disagree the engineer is asked at once. Text is
+an answer only where the page asked (`answers_to`: each question kept with the text sent after it), and a strength once stated is kept, and said to be, until the
+engineer has answered that it is not known any more."""
+
+from __future__ import annotations
+
+import contextlib
+import contextvars
+import re
+from collections.abc import Iterable, Iterator
+from typing import Any
+
+from anisotropy_engine.joint import _keys, stated_path
+from anisotropy_engine.units import UNIT_SYSTEMS, to_si, units_of
+
+from . import bolted_words as words
+from .bolted_words import NOT_USED, Written, _alike, _clause, _of, _places, _quoted, _shown, _spans, written_in
+
+# ------------------------------------------------------------------------------------------------------------- what a value is said to be
+
+_IS = r"\s*(?:strength|stress|allowable|ultimate)?\s*(?:\(?[A-Za-z]{1,2}\)?\s*)?(?:of|is|=|:|at)?\s*$"
+_BEFORE = {
+    "a length": re.compile(r"\b(?:overlap|(?:lap|bond(?:ed)?|overlap|step)\s+length|length)\s*(?:of|is|=|:)?\s*$", re.I),
+    "a thickness": re.compile(r"\bthickness(?:es)?\s*(?:of|is|=|:)?\s*$", re.I),
+    "in shear": re.compile(rf"\bshear(?!\s+(?:strain|modul|load|flow|strengths)){_IS}", re.I),
+    "in tension": re.compile(rf"\b(?:tension|tensile)(?!\s+(?:strain|modul|load|strengths)){_IS}", re.I),
+    "in compression": re.compile(rf"\bcompressi(?:on|ve)(?!\s+(?:strain|modul|load|strengths)){_IS}", re.I),
+    "in peel": re.compile(rf"\bpeel{_IS}", re.I),
+    "a shear modulus": re.compile(r"\b(?:shear\s+modulus|G_?(?:a|c)?)\s*(?:of|is|=|:)?\s*$"),
+    "a Young's modulus": re.compile(r"\b(?:(?:[Yy]oung['’]?s|[Ee]lastic|[Tt]ensile)\s+modulus|E_?(?:a|c)?)\s*(?:of|is|=|:)?\s*$"),
+}
+_AFTER = {
+    "a length": re.compile(r"^[\s-]*(?:long\b|(?:of\s+)?(?:overlap|lap\s+length)\b)", re.I),
+    "a thickness": re.compile(r"^[\s-]*thick\b", re.I),
+    "in shear": re.compile(r"^\s*(?:in\s+|of\s+)?(?:ultimate\s+)?shear\b(?!\s+(?:modul|strain|load|flow))", re.I),
+    "in tension": re.compile(r"^\s*(?:in\s+|of\s+)?(?:ultimate\s+)?(?:tension|tensile)\b(?!\s+(?:modul|strain|load))", re.I),
+    "in compression": re.compile(r"^\s*(?:in\s+|of\s+)?compressi(?:on|ve)\b(?!\s+(?:modul|strain|load))", re.I),
+    "in peel": re.compile(r"^\s*(?:in\s+|of\s+)?peel\b", re.I),
+    "a shear modulus": re.compile(r"^\s*(?:of\s+)?shear\s+modulus\b", re.I),
+    "a Young's modulus": re.compile(r"^\s*(?:of\s+)?(?:young['’]?s|elastic|tensile)\s+modulus\b", re.I),
+}
+_LISTED = re.compile(r"\b(?:tension|tensile|shear|compression|compressive|peel)\b[\s,/]*(?:and\s+)?(?:\w+\s+)?\b(?:tension|tensile|shear|compression|compressive|peel)\b", re.I)
+# Which of those words a path takes, and what the path is in words; a path that is not here is held to none of them.
+_LENGTHS, _THICK = ({"a length"}, "a length along the load"), ({"a thickness"}, "a thickness")
+_TAKES: dict[tuple[str, str], tuple[set[str], str]] = {
+    ("steps", "length"): _LENGTHS, ("steps", "half_length"): _LENGTHS, ("adhesives", "thickness"): _THICK, ("adherends", "ply_thickness"): _THICK,
+    **{("steps", f"{side}_{half}thickness"): _THICK for side in ("load_in", "load_out") for half in ("", "half_")},
+    ("adhesives", "shear_strength"): ({"in shear"}, "a strength in shear"), ("adhesives", "peel_strength"): ({"in peel", "in tension"}, "a strength in peel"),
+    ("adhesives", "shear_modulus"): ({"a shear modulus", "in shear"}, "a shear modulus"), ("adhesives", "tensile_modulus"): ({"a Young's modulus", "in tension"}, "a Young's modulus"),
+    ("adherends", "tension_strength"): ({"in tension"}, "a strength in tension"), ("adherends", "compression_strength"): ({"in compression"}, "a strength in compression"),
+    ("adherends", "modulus"): ({"a Young's modulus", "in tension", "in compression"}, "a Young's modulus"), ("adherends", "shear_modulus"): ({"a shear modulus", "in shear"}, "a shear modulus")}
+_GLUE = re.compile(r"\b(?:adhesives?|glues?|pastes?|bond\s*lines?|glue\s*lines?|film)\b", re.I)
+_GLUE_TOO = re.compile(r"\b(?:adhesives?|glues?|pastes?|bond\s*lines?|glue\s*lines?|film|epox(?:y|ies)|resin|acrylic|polyurethane|silicone|sealant|cement|tape|solder|braze|bond(?:ed|ing)?|layer)\b", re.I)
+_PLATE = re.compile(r"\b(?:plates?|sheets?|skins?|straps?|laminates?|patch(?:es)?|adherends?|bars?|panels?|doublers?|webs?|flanges?|alumini?um|steel|titanium|carbon|glass)\b", re.I)
+
+
+_ASKED: contextvars.ContextVar[tuple[tuple[str, str], ...]] = contextvars.ContextVar("joint_questions_asked", default=())
+
+
+@contextlib.contextmanager
+def answers_to(asked: list[tuple[str, str]] | None) -> Iterator[None]:
+    """While this holds, the sentence is one whose questions the page asked back, `asked`: each with the text the engineer sent after it. Nothing else in a
+    sentence is read as an answer."""
+    token = _ASKED.set(tuple(asked or ()))
+    try:
+        yield
+    finally:
+        _ASKED.reset(token)
+
+
+def told(about: re.Pattern[str] | str) -> str:
+    """The engineer's last answer to a question the page asked: that very question, or one that matches; empty where none was asked."""
+    return next((answer for question, answer in reversed(_ASKED.get()) if (question == about if isinstance(about, str) else about.search(question))), "")
+
+
+def answer_text(answer: str) -> str:
+    """An answer as its forms are written: small letters, one apostrophe and one minus, single spaces, no stop at its end."""
+    return re.sub(r"\s+", " ", answer.lower().replace("’", "'").replace("−", "-").replace("–", "-")).strip(" .!,;")
+
+
+def _affirmed(answer: str) -> str:
+    """An answer without what it denies: "the length, not the thickness" says the length."""
+    return re.sub(r"(?:\b(?:not|no|never|neither|nor|rather than|instead of)\b|n['’]t\b)[^,.;]*", " ", answer, flags=re.I)
+
+
+def _told_of(entry: dict[str, Any], ask: str) -> str:
+    """The answer to a question about a value: `ask`, or another that writes it."""
+    return told(ask) or told(re.compile(rf"(?<![\d.]){re.escape(_shown(entry))}(?![\w])"))
+
+
+def _key(entry: dict[str, Any]) -> tuple[str, str] | None:
+    found = stated_path(entry["path"])
+    return None if found is None else (found[0], found[2])
+
+
+_SENSE_WORD = r"(?:tension|tensile|shear|compression|compressive|peel)"
+_IN_SEVERAL = re.compile(rf"\s*(?:both\s+)?(?:in\s+|of\s+)?(?:both\s+)?{_SENSE_WORD}(?:\s*(?:,\s*(?:and\s+|or\s+)?|/|\band\b|\bor\b)\s*(?:in\s+)?{_SENSE_WORD})+\b(?!\s+(?:modul|strain|load))", re.I)
+_SIZES = {"a length", "a thickness"}
+
+
+def _said_to_be(sentence: str, place: Written) -> set[str]:
+    if several := _IN_SEVERAL.match(sentence, place.stop):  # "250 MPa in tension and compression"
+        return {next(name for name in ("in tension", "in shear", "in compression", "in peel") if name[3:8] == word[:5].lower()) for word in re.findall(_SENSE_WORD, several.group(), re.I)}
+    clause = _clause(sentence, place)
+    before = {name for name, pattern in _BEFORE.items() if pattern.search(clause.before)}
+    after = {name for name, pattern in _AFTER.items() if pattern.search(clause.after)}
+    if _LISTED.search(sentence[max(0, place.start - 60):place.start]):  # "strengths in shear and in peel of 35 and 50 MPa"
+        before = set()
+    if place.quantity:  # "plates of 70 GPa overlap by 25 mm": no modulus is a length
+        before, after = ({name for name in names if (name in _SIZES) == (place.quantity == "length")} for names in (before, after))
+    return after or before
+
+
+_NAMED_AGAIN = {"a length": r"length|long|overlap", "a thickness": r"thick", "in shear": r"shear", "in tension": r"tensi", "in compression": r"compress", "in peel": r"peel",
+                "a shear modulus": r"shear", "a Young's modulus": r"young|elastic|tensile"}
+
+
+def _exchanged(entries: list[dict[str, Any]], sentence: str, written: list[Written]) -> list[tuple[str, str]]:
+    """The values stated under one path while every place that writes them says they are another thing."""
+    out = []
+    for entry in entries:
+        takes, places = _TAKES.get(_key(entry) or ("", "")), _places(entry, written)
+        if takes is None or not places:
+            continue
+        said = [_said_to_be(sentence, place) for place in places]
+        if any(not found or found & takes[0] for found in said):
+            continue
+        names = " and ".join(sorted(set().union(*said)))
+        ask = f"Is {_shown(entry)} {takes[1]}, or {'a value ' if names.startswith('in ') else ''}{names}?"
+        if re.search("|".join((r"\bboth\b", *(_NAMED_AGAIN[name] for name in takes[0]))), _affirmed(_told_of(entry, ask)), re.I):
+            continue
+        out.append((f"{_shown(entry)} is written as {names}, not as {takes[1]} ({entry['path']})", ask))
+    return out
+
+
+def _wrong_owner(entries: list[dict[str, Any]], sentence: str, written: list[Written]) -> list[tuple[str, str]]:
+    """A value written of the adhesive alone and stated of an adherend; and, beside such a one, a value of an adherend stated of the adhesive. An adherend's
+    alone is no fault: a sentence has more names for what is between the plates than are listed here."""
+    glued, plated = [], []
+    for entry in entries:
+        key, places = _key(entry), _places(entry, written)
+        if key not in _TAKES or not places or key[1] in ("length", "half_length"):
+            continue
+        clauses = [_clause(sentence, place).text for place in places]
+        ask = f"Is {_shown(entry)} the adhesive's value or a plate's?"
+        if re.search(r"\b(?:adhesive|glue|paste|epoxy|bond\s*line|plates?|adherends?)\b", _affirmed(_told_of(entry, ask)), re.I):
+            continue
+        if key[0] != "adhesives" and all(_GLUE.search(text) and not _PLATE.search(text) for text in clauses):
+            glued.append((f"{_shown(entry)} is written of the adhesive, not of an adherend ({entry['path']})", ask))
+        if key[0] == "adhesives" and all(_PLATE.search(text) and not _GLUE_TOO.search(text) for text in clauses):
+            plated.append((f"{_shown(entry)} is written of an adherend, not of the adhesive ({entry['path']})", ask))
+    return [*glued, *plated] if glued else []
+
+
+_PAST_YIELD = re.compile(r"\b(?:plastic\w*|past|beyond|after|post)\b", re.I)
+_AT_FAILURE = re.compile(r"\b(?:fail\w*|break\w*|rupture\w*|ultimate|total|maximum)\b[^,.;]{0,30}\bstrains?\b(?:\s+\w+){0,3}\s*(?:=|:)?\s*$|\bstrains?\s+(?:at|to)\s+(?:failure|break|rupture)\s*(?:of|is|=|:)?\s*$", re.I)
+_TO_FAILURE = re.compile(r"^\s*(?:(?:shear\s+)?strain\s+)?(?:at|to)\s+(?:failure|break|rupture)\b|^\s*(?:shear\s+)?(?:failure|ultimate|total)\s+strain\b", re.I)
+
+
+def _whole_strain(entries: list[dict[str, Any]], sentence: str, written: list[Written]) -> list[tuple[str, str]]:
+    out = []
+    for entry in entries:
+        if _key(entry) != ("adhesives", "plastic_strain") or not (places := _places(entry, written)):
+            continue
+        ask = f"Is {_shown(entry)} the adhesive's whole shear strain at failure, or only the part past yield?"
+        clauses = [_clause(sentence, place) for place in places]
+        if not _PAST_YIELD.search(_affirmed(_told_of(entry, ask))) and all((_AT_FAILURE.search(c.before) or _TO_FAILURE.search(c.after)) and not _PAST_YIELD.search(c.text) for c in clauses):
+            out.append((f"{_shown(entry)} is written as the whole strain at failure, not the part past yield: state it as {entry['path'].rpartition('.')[0]}.failure_strain", ask))
+    return out
+
+
+_DOUBLE = re.compile(r"\bdouble[\s-]+(?:lap|strap|shear)\b", re.I)
+_NOT_DOUBLE = re.compile(r"\bsingle\b|\bhalf\b|\bhalves\b|\bsymmetr\w+|\bnot\s+a\s+double\b", re.I)
+
+
+def _one_for_two(entries: list[dict[str, Any]], sentence: str, whole: bool) -> list[tuple[str, str]]:
+    paths = [str(entry["path"]) for entry in entries]
+    if not whole or "middle" in paths or "doubler" in paths or any("half" in path for path in paths) or any(entry.get("worked") for entry in entries) \
+            or not _DOUBLE.search(sentence) or _NOT_DOUBLE.search(sentence):
+        return []
+    return [("the sentence gives a double lap, whose middle adherend has a bond on each face, and the description is of a single one: state middle as load_in or load_out, whichever is in the middle",
+             "Is it a double lap, with one plate between two others, or a single lap of two plates?")]
+
+
+# --------------------------------------------------------------------------------------------------------------------------------- a push
+
+_SENSES = r"(?:compressi(?:on|ve)|tensi(?:on|le))"
+_STRENGTH_IN = re.compile(rf"\d\s*(?:[kMG]?Pa|[kM]?si)\s+(?:(?:is\s+)?(?:their|its|the)\s+strength\s+)?in\s+(?:\w+\s+)?{_SENSES}\b(?:\s*(?:,|/|and|or)\s*(?:in\s+)?{_SENSES}\b)*|\b(?:strengths?|allowables?|moduli|modulus)\b[^.;?\d]{{0,40}}\b{_SENSES}\b|\b{_SENSES}\s+(?:\w+\s+)?(?:strengths?|allowables?|modulus|moduli)\b", re.I)
+_PUSH = re.compile(r"\bcompress\w*|\bpush\w*", re.I)
+_PULL = re.compile(r"\bpull\w*|\btensi(?:on|le)\b", re.I)
+# what a push may be of that is not the load: the glue, or the plates while it cures; the bonded joint itself is neither
+_OF_THE_BOND = re.compile(r"\b(?:(?:adhesive|glue|paste|epoxy|resin|film|layer|bond\s*line|glue\s*line)s?(?!\s+(?:\w+\s+)?(?:joint|lap|plate)s?\b)|cur(?:e|ed|ing)|clamp\w*|autoclave|vacuum|press(?:ed|ing)?|tooling|assembl\w+)\b", re.I)
+SENSE = "applied.sense"  # the plan's own word for which way the load goes, where the sentence speaks of a push; the engine never sees it
+SENSE_ASKED = 'Is the joint pushed or pulled by its load? Answer "pushed" or "pulled".'
+
+
+_WAY = r"(?:(?:pushe[ds]|a push|push|(?:in )?compression)|(?:pull(?:ed|s)?|a pull|(?:in )?tension))"
+# the whole of an answer, and nothing beside it: "Pulled.", "It is pushed, not pulled.", "In compression.", "-300 N/mm" (amendment 48)
+_SENSE_ANSWER = re.compile(rf"(?:yes\W+|no[,.;] ?)?(?:(?:it|that|the joint|the load)(?:'s| is)? )?(?P<not>not )?(?:being )?(?P<way>{_WAY})(?P<other>,? (?:(?:and|but) )?(?:not |rather than |instead of )(?P<denied>{_WAY}))?(?P<then>,? (?:but |it is |it's )?(?P<instead>{_WAY}))?"
+                           r"(?: by (?:its|the) load)?(?: (?:with|by|at) \d[\d.,]* ?(?:k?n(?:/m{1,2})?|lbf?(?:/in)?|kips?(?:/in)?))?")
+_SIGNED_LOAD = re.compile(r"(?:(?:it is|it's|the load is) )?(?P<sign>[-+]) ?\d[\d.,]* ?(?:k?n(?:/m{1,2})?|lbf?(?:/in)?|kips?(?:/in)?)?")
+
+
+def sense_told() -> str | None:
+    """What the engineer, asked if the load pushes or pulls, has answered: "push", "pull" ("Not pushed." is a pull), or "unread" where the text is no answer to
+    that question, so it is asked again; None where it was not asked."""
+    if not (answer := answer_text(told(SENSE_ASKED))):
+        return None
+    if signed := _SIGNED_LOAD.fullmatch(answer):
+        return "push" if signed["sign"] == "-" else "pull"
+    if not (found := _SENSE_ANSWER.fullmatch(answer)):
+        return "unread"
+    ways = {("push" in word or "compress" in word) != denied for word, denied in ((found["way"], bool(found["not"])), (found["denied"], True), (found["instead"], False)) if word}
+    return "unread" if len(ways) != 1 else "push" if ways.pop() else "pull"
+
+
+def pushed(sentence: str) -> bool:
+    """Whether the sentence speaks of a push or of something compressed, and of no pull. It may be the load, or the paste in its cure: that is asked."""
+    if (said := sense_told()) in ("push", "pull"):
+        return said == "push"
+    rest = _STRENGTH_IN.sub(" ", sentence)
+    return bool(_PUSH.search(rest)) and not _PULL.search(rest)
+
+
+def _of_the_load(entry: dict[str, Any], sentence: str, written: list[Written]) -> list[str]:
+    """The sentences that write a load's own number, without the strengths in them."""
+    ends = [0, *(m.end() for m in re.finditer(r"[;?!]|\.(?!\d)", sentence)), len(sentence)]
+    return [_STRENGTH_IN.sub(" ", next(sentence[a:b] for a, b in zip(ends, ends[1:]) if a <= place.start < b)) for place in _places({**entry, "value": abs(entry["value"])}, written)]
+
+
+def _push_of_the_load(entries: list[dict[str, Any]], sentence: str, written: list[Written]) -> tuple[bool, bool]:
+    """Whether the sentence that gives the load's own number speaks of a push, and whether that push may be of the glue or the cure instead."""
+    loads = [entry for entry in entries if entry["path"] in ("applied.load", "applied.force") and isinstance(entry["value"], (int, float))]
+    texts = [text for entry in loads for text in _of_the_load(entry, sentence, written)]
+    own = [text for text in texts if _PUSH.search(text) and not _PULL.search(text)]
+    return bool(own), any(_OF_THE_BOND.search(text) for text in own)
+
+
+def _push_as_pull(entries: list[dict[str, Any]], sentence: str, written: list[Written], held: dict[str, Any], sense: str | None) -> list[tuple[str, str]]:
+    """A load that pulls while the sentence speaks of a push, or that pushes where the push may be of something else: the plan says which it is, and where
+    the words round the load leave that open the engineer does."""
+    loads = [entry for entry in entries if entry["path"] in ("applied.load", "applied.force") and isinstance(entry["value"], (int, float))]
+    load = (held.get("applied") or {}).get("load")
+    said = sense_told()
+    if said == "unread":
+        return [(f"the engineer's words after the question are no answer to it, so ask again: {SENSE_ASKED}", SENSE_ASKED)] if any(entry["value"] for entry in loads) or not loads and load else []
+    if said:
+        signed = [entry for entry in loads if entry["value"] and (entry["value"] < 0) != (said == "push")]
+        turned = not loads and said == "push" and load is not None and load > 0
+        return [(f"asked, the engineer says that the load is a {said}: {signed[0]['path'] if signed else 'applied.load'} is {'below' if said == 'push' else 'above'} zero", SENSE_ASKED)] if signed or turned else []
+    own, unsure = _push_of_the_load(entries, sentence, written)
+    if not own and sense and any(entry["value"] and (entry["value"] < 0) != (sense == "push") for entry in loads):
+        return [(f"the plan states {SENSE} as {sense} and the load {'above' if sense == 'push' else 'below'} zero: a push is below zero and a pull above it", SENSE_ASKED)]
+    if not own and not pushed(sentence):
+        if any(entry["value"] < 0 and all(_PULL.search(text) and not _PUSH.search(text) for text in _of_the_load(entry, sentence, written) or [""]) for entry in loads):
+            return [("the sentence speaks of a pull, and the load stated is below zero, which is a push", SENSE_ASKED)]
+        return []
+    if any(entry["value"] < 0 for entry in loads):
+        elsewhere = [part for part in re.split(r"[;?!]|\.(?!\d)", _STRENGTH_IN.sub(" ", sentence)) if _PUSH.search(part)]
+        if own and not unsure or not own and sense == "push" and not all(_OF_THE_BOND.search(part) for part in elsewhere):
+            return []
+        return [(f"the sentence speaks of a push that may not be the load's: state {SENSE} as push where the load is one, or the load above zero", SENSE_ASKED)]
+    if not loads and (load is None or load <= 0) or loads and not any(entry["value"] > 0 for entry in loads):
+        return []
+    if sense == "pull" and not own:
+        return []
+    said = f"{loads[0]['path']} is -{_shown(loads[0])}" if loads else f"applied.load is -{load:g}"
+    return [(f"the sentence speaks of a push. Where the load pushes the joint it is below zero: {said}. Where it pulls, and the push is of something else, state {SENSE} as pull", SENSE_ASKED)]
+
+
+PUSH_ASKED = "How large is the push on the joint? It can buckle before its adhesive fails, and buckling is not checked here."
+
+
+def push_unstated(table: dict[str, Any], sentence: str, sense: str | None = None) -> bool:
+    """A push with no size: its answers would be a pulled joint's, with nothing that says it may buckle."""
+    applied = table.get("applied") or {}
+    return sense != "pull" and pushed(sentence) and "load" not in applied and "shear" not in applied
+
+
+def misread(entries: list[dict[str, Any]], sentence: str, whole: bool, held: dict[str, Any], sense: str | None = None) -> list[tuple[str, str]]:
+    """Why the values of a description are not what the sentence says they are, each in words for the model's one more try, with what is asked of the engineer
+    where that try says the same."""
+    written = written_in(sentence)
+    exchanged = _exchanged(entries, sentence, written)
+    return [*exchanged, *([] if exchanged else _wrong_owner(entries, sentence, written)), *_whole_strain(entries, sentence, written), *_one_for_two(entries, sentence, whole),
+            *_push_as_pull(entries, sentence, written, held, sense), *_spread_wider(entries, sentence)]
+
+
+_FORCE = r"\d[\d.,]*\s*(?:k?N|kips?|lbf?|pounds?|tonnes?)\b(?!\s*/)"
+_EACH = r"\b(?:each|every|per|any)\s+(?:(?:strip|bay|slice|segment|length|part)\s+(?:of\s+)?)?(?P<size>\d[\d.]*)\s*(?P<unit>mm|millimet(?:re|er)s?|cm|m|in(?:ch(?:es)?)?|ft)\b"
+_FORCE_ON_EACH = (re.compile(rf"{_FORCE}[^.;,?!]{{0,40}}?{_EACH}", re.I), re.compile(rf"{_EACH}[^.;,?!]{{0,40}}?{_FORCE}", re.I))
+
+
+def _on_each(sentence: str) -> tuple[float, str] | None:
+    """The width in metres that the sentence puts a force on each of ("30 kN on each strip of 100 mm"), and as it writes it."""
+    found = next((found for pattern in _FORCE_ON_EACH if (found := pattern.search(sentence))), None)
+    if found is None:
+        return None
+    metres = {**dict.fromkeys(("mm", "millimetre", "millimetres", "millimeter", "millimeters"), 1e-3), "cm": 1e-2, "m": 1.0, "ft": 0.3048}
+    try:
+        return float(found["size"].rstrip(".")) * metres.get(found["unit"].lower(), 0.0254), f"{found['size']} {found['unit']}"
+    except ValueError:
+        return None
+
+
+def _width_stated(entries: list[dict[str, Any]]) -> float | None:
+    """A description's width in metres; None with no unit, or one no length has, which is refused where units are read."""
+    width = next((entry for entry in entries if entry["path"] == "applied.width"), {})
+    try:
+        return to_si(float(width["value"]), width["unit"], "length")
+    except (KeyError, TypeError, ValueError):
+        return None
+
+
+def _spread_wider(entries: list[dict[str, Any]], sentence: str) -> list[tuple[str, str]]:
+    """A force the sentence puts on each 100 mm of a joint 500 mm wide, stated with the 500: five times too low per unit width."""
+    stated = {entry["path"]: entry for entry in entries}
+    if not {"applied.force", "applied.width"} <= stated.keys() or (found := _on_each(sentence)) is None or (taken := _width_stated(entries)) is None:
+        return []
+    (each, size), width = found, stated["applied.width"]
+    if abs(each - taken) <= 1e-6 * each:
+        return []
+    said = f"{float(width['value']):g} {width['unit']}"
+    ask = f"Is the force on each {size} of the joint's width, or on all {said} of it?"
+    if _ALL_OF_IT.search(_affirmed(told(ask) or told(re.compile(r"\bforce is on\b|\bon each\b", re.I)))):
+        return []
+    return [(f"the sentence puts the force on each {size} of the joint's width, so applied.width, the width that force acts on, is {size} and not {said}", ask)]
+
+
+# --------------------------------------------------------------------------------------------------------------------- loads not worked here
+
+_ACROSS = r"(?:normal|perpendicular|at\s+right\s+angles|square)\s+to\s+the\s+(?:bond\w*|joint|overlap|plates?|surface|lap)"
+_PEELED = re.compile(r"\b(?:is|are|being|gets?|be)\s+peeled\b|\b(?:loaded|load)\s+in\s+peel\b|\bT-?peel\b|\bcleavage\s+(?:load|force)", re.I)
+_PEELS = re.compile(rf"\bpull(?:s|ed|ing)?\s+(?:it\s+|them\s+|the\s+\w+\s+)?(?:up|off|away)\b|\bpeel(?:s|ed|ing)?\s+(?:it|them|the\s+\w+|off|up|back|away|open|with|by|under|at)\b|\bpeel(?:ing)?\s+(?:load|force)\b|\b{_ACROSS}|\bout[\s-]of[\s-]plane\b|\blift(?:s|ed|ing)?\s+(?:up|off|away)\b", re.I)
+_MOMENT = re.compile(r"\d\s*(?:k?N\s?[·*⋅.\s-]\s?m{1,2}|k?Nm{1,2}|(?:in|ft)[·*⋅\s.-]{1,2}(?:lbf?|kips?)|(?:lbf?|kips?)[·*⋅\s-]{1,2}(?:in|ft))\b(?!\s+(?:wide|long|of\s+width|thick))"
+                     r"|\bbending\s+(?:load|force)\s+of\s+[\d.]+", re.I)
+_ALONG_ONLY = re.compile(r"\b(?:only|just)\b[^.?!]{0,30}\balong\s+(?:the\s+joint|its\s+length|it)\b|\balong\s+the\s+joint\s+(?:only|alone|instead)\b|\b(?:leave|ignore|forget|without|drop)\s+(?:out\s+)?the\s+(?:\w+\s+)?(?:moment|peel\w*|bending)\b", re.I)
+_AGREED = re.compile(r"^\s*(?:yes|yeah|yep|ok(?:ay)?|sure|please\s+do|go\s+ahead|do\s+(?:that|so|it))\b", re.I)
+_ALONG_ASKED = re.compile(r"\bloads? along\b", re.I)
+PEEL_ASKED = "A load that pulls the joint open is not worked here, only loads along it. Should I work it under its loads along the joint alone?"
+MOMENT_ASKED = "A bending moment put on the joint is not worked here, only loads along it. Should I work it under its loads along the joint alone?"
+
+
+def _clause_at(sentence: str, start: int, stop: int) -> str:
+    return _clause(sentence, Written(start, stop, "", 0.0, 0.0)).text.strip()
+
+
+def _opening(sentence: str) -> tuple[str, str, str] | None:
+    """A peeling load or a moment the sentence puts on the joint: its clause, why the plan does not stand and what is asked back."""
+    if found := _MOMENT.search(sentence):
+        return _clause_at(sentence, found.start(), found.end()), "the sentence puts a bending moment on the joint, which is not worked here, so ask", MOMENT_ASKED
+    for found in (*_PEELED.finditer(sentence), *_PEELS.finditer(sentence)):
+        clause = _clause_at(sentence, found.start(), found.end())
+        if found.re is _PEELED or any(w.quantity in ("force", "line") for w in written_in(clause)):
+            return clause, "the sentence puts a load on the joint that peels it open, which is not worked here, so ask", PEEL_ASKED
+    return None
+
+
+def not_worked(sentence: str) -> tuple[str, str] | None:
+    """Why a plan of a joint that is peeled or bent by its load does not stand, and what is asked back; None where it gives no such load, or where the
+    one asked has said that the loads along the joint are meant alone."""
+    found = _opening(sentence)
+    return None if found is None or _ALONG_ONLY.search(sentence) or _AGREED.search(told(_ALONG_ASKED)) else found[1:]
+
+
+# --------------------------------------------------------------------------------------------------------------------- values with no unit
+
+_NAMED_UNITS = re.compile(r"\bunits?\b[^.;?]{0,40}\b(?:mm|in(?:ch(?:es)?)?|N|k?N/mm|[MG]Pa|psi|ksi|lbf?|SI|US)\b|\b(?:SI|US|metric|imperial|English|consistent)\s+units\b"
+                          r"|\b(?:mm|in)\s*(?:,|/|and|-)\s*(?:k?N|lbf?)\s*(?:,|/|and|-)\s*(?:and\s+)?(?:[MG]Pa|psi|ksi)\b|\b(?:mm\s*(?:-|,|and)\s*(?:MPa|N)|in\s*(?:-|,|and)\s*(?:psi|ksi|lbf?))\b"
+                          r"|\b(?:all|every|lengths?|dimensions?|stresses|strengths?|moduli|values)\b[^.;?\d]{0,30}\b(?:is|are|being|given)?\s*in\s+(?:mm|in(?:ch(?:es)?)?|[MG]Pa|psi|ksi|Msi)\b", re.I)
+_RUN_ON = re.compile(r"\s*(?:,\s*(?:and|or)?|and|or|to|by|[-–x×/])\s*(?=[\d.])", re.I)
+_CHANGED_BY = 10.0  # a bare value beside the one it takes the place of: further from it than this, it is not taken in the same unit
+
+
+def _runs_to_a_unit(place: Written, written: list[Written], sentence: str) -> bool:
+    """Whether a number is one of a list or a range whose last writes the unit: "plates of 3 and 4 mm"."""
+    if place.quantity:
+        return True
+    after = next((w for w in written if w.start >= place.stop), None)
+    return after is not None and bool(_RUN_ON.fullmatch(sentence[place.stop:after.start])) and _runs_to_a_unit(after, written, sentence)
+
+
+def _held_at(held: dict[str, Any], path: str) -> float | None:
+    table, index, key = stated_path(path)
+    row: Any = held.get(table)
+    if isinstance(row, list):
+        row = row[0] if index == "all" and row else row[index - 1] if isinstance(index, int) and index <= len(row) else None
+    elif index is not None and isinstance(row, dict):
+        row = row.get(index)
+    value = row.get(key) if isinstance(row, dict) else None
+    return value if isinstance(value, (int, float)) and not isinstance(value, bool) else None
+
+
+def bare_values(entries: list[dict[str, Any]], sentence: str, whole: bool, held: dict[str, Any]) -> list[dict[str, Any]]:
+    """The lengths, stresses and loads stated with no unit that nothing in the sentence tells the unit of. A length is in the one unit the sentence's other
+    lengths are in where that is the joint's own; a value that takes the place of one of its size is in that one's."""
+    if _NAMED_UNITS.search(sentence):
+        return []
+    written, out = written_in(sentence), []
+    units = next((entry["value"] for entry in entries if entry["path"] == "units"), "mm-MPa" if whole else held.get("units", "mm-MPa"))
+    own = UNIT_SYSTEMS[units]["length"][1] if units in UNIT_SYSTEMS else None
+    lengths = {entry["unit"] for entry in entries if entry["unit"] and (key := _key(entry)) and _kind(key) == "length"}
+    for entry in entries:
+        key = _key(entry)
+        if key is None or entry["unit"] is not None or entry.get("worked") or isinstance(entry["value"], (bool, str)) or not entry["value"]:
+            continue
+        kind = _kind(key)
+        if kind not in ("length", "modulus", "stress", "N"):
+            continue
+        places = [w for w in written if words._alike(w.bare, abs(float(entry["value"])))]
+        if not places or any(_runs_to_a_unit(place, written, sentence) for place in places):
+            continue
+        before = None if whole else _held_at(held, entry["path"])
+        if kind == "N" and "force_on" in (held.get("applied") or {}) and not whole:  # the load before was a total force, so what a bare number is of is not known
+            before = None
+        elif before and 1 / _CHANGED_BY <= abs(entry["value"] / before) <= _CHANGED_BY:
+            continue
+        if kind == "length" and not before and (lengths == {own} or not whole and not lengths):
+            continue
+        out.append(entry)
+    return out
+
+
+def _kind(key: tuple[str, str]) -> str | None:
+    table, name = key
+    kind = {"applied": {"load": "N", "shear": "N", "width": "length"}, "bondline": {"from": "length", "to": "length"}}.get(table, {}).get(name)
+    if table in ("adherends", "steps", "adhesives"):
+        kind = _keys(table).get(name)
+    return "length" if kind == "position" else kind
+
+
+_ITS = {"adhesives": "the adhesive's", "adherends": "an adherend's", "steps": "the overlap's", "applied": "the load's", "bondline": "the bondline's"}
+
+
+def units_asked(bare: list[dict[str, Any]]) -> str:
+    named = list(dict.fromkeys(("the load" if (key := _key(entry)) == ("applied", "load") else f"{_ITS.get(key[0], 'the')} {key[1].replace('_', ' ')}") + f" ({entry['value']:g})" for entry in bare))
+    if len(named) > 3:
+        return "Which units are these values in?"
+    return f"Which unit is {named[0]} in?" if len(named) == 1 else f"Which units are {', '.join(named[:-1])} and {named[-1]} in?"
+
+
+# ------------------------------------------------------------------------------------------------------------ whose width a force is on
+
+_ITS_WIDTH = re.compile(r"\b(?:it|this|(?:the|this)\s+(?:\w+\s+)?(?:joint|lap|bond))\s+(?:is|['’]s)\s+(?:[\d.]+\s*[A-Za-z]+\s+long\s*(?:,|and)\s*)?[\d.]+\s*-?\s*(?:mm|cm|m|in(?:ch(?:es)?)?)\s+wide\b", re.I)
+_MAYBE_A_PART = re.compile(r"\b(?:specimens?|coupons?|test\s+pieces?|samples?|between|real|actual|full[\s-]size|typical|bays?)\b", re.I)
+_ALL_OF_IT = re.compile(r"\b(?:whole|entire|full)\s+(?:joint|lap|width)\b|\bin\s+(?:all|total)\b|\baltogether\b|\btotal\s+(?:load|force)\b", re.I)
+_A_STRIP = re.compile(r"\b(?:each|every|per|any|strips?|bays?|slices?|segments?)\b", re.I)
+
+
+_THE_WHOLE_JOINTS = re.compile(r"(?:(?:it|that)(?:['’]s|\s+is)\s+)?(?:(?:for|of|on)\s+)?(?:the\s+)?(?:whole|entire|full)\s+joint(?:['’]s)?", re.I)
+
+
+def whose_width(entries: list[dict[str, Any]], sentence: str, held: dict[str, Any]) -> list[dict[str, Any]]:
+    """The entries with whose width a total force is on, as a bolted joint's is read (`bolted_planner._width_is`): "30 kN on a joint 100 mm wide" is all of
+    it, "30 kN on every 100 mm" a load per unit width, and any other wording is asked about once the joint has another width; the answer to that
+    question, which the page sends after the message it was asked of, settles it."""
+    from .bolted_planner import _ANSWERS, _width_is  # that module reads names and units by this one's planner, so it is loaded first
+
+    entries = [entry for entry in entries if entry["path"] != "applied.force_on"]
+    paths = {entry["path"] for entry in entries}
+    on = lambda value: {"path": "applied.force_on", "value": value, "unit": None}  # noqa: E731
+    if {"applied.force", "applied.width"} <= paths:
+        said = next((entry["value"] for entry in _width_is(entries, sentence, {}) if entry["path"] == "applied.width_is"), "joint")
+        if said == "joint" and _MAYBE_A_PART.search(sentence):
+            said = "unclear"
+        elif said not in ("joint", "strip"):
+            each, taken = _on_each(sentence), _width_stated(entries)
+            said = "strip" if each and taken and abs(each[0] - taken) <= 1e-6 * taken else "joint" if _ITS_WIDTH.search(sentence) and not _A_STRIP.search(sentence) else "unclear"
+        return [*entries, on(said)]
+    had = held.get("applied") or {}
+    if "applied.load" in paths or had.get("force_on") not in ("unclear", "strip"):
+        return entries
+    last = re.sub(r"^Whether\b[^:]*:\s*", "", re.split(r"(?<=[.?!])\s+", sentence.strip())[-1]).strip().rstrip(".!").strip()
+    said = [(name, found) for name, pattern in _ANSWERS if (found := pattern.fullmatch(last))]
+    strip = had.get("strip", had.get("width"))
+    if len(said) == 1:
+        number = said[0][1].groupdict().get("strip")
+        return entries if number and strip and abs(float(number) - strip) > 1e-6 * strip else [*entries, on(said[0][0])]  # "on each 50 mm", where each 100 mm was asked about
+    if _THE_WHOLE_JOINTS.fullmatch(last):
+        return [*entries, on("joint")]
+    if "applied.force" in paths and _ALL_OF_IT.search(sentence) and not _A_STRIP.search(sentence):
+        return [*entries, on("joint")]
+    return entries
+
+
+# --------------------------------------------------------------------------------------------------------------- another material
+
+_MATERIAL = re.compile(r"\b(?:alumini?um|steel|titanium|magnesium|carbon|glass|graphite|boron|kevlar|aramid|inconel|invar|cfrp|gfrp)\b", re.I)
+
+
+_THE_REST = re.compile(r"\b(?:everything|anything|nothing|all)\s+else\b|\bno\s+other\b|\bthe\s+(?:rest|others)\b|\b(?:leave|keep|same|(?:not|n['’]t)\s+drop)\b[^.;?!]{0,20}\bstrengths?\b", re.I)  # the message itself says what becomes of the other values
+_RIGHT_STILL = re.compile(r"^(?:Is|Are) the .+ given before still right with the new modulus\?")
+_IT = r"(?:(?:it|they|that)(?:'s| is| are|'re) )?"
+_KEPT = re.compile(rf"yes(?:\W+(?:it is|they are))?|(?:yes\W+)?(?:{_IT}(?:still )?(?:right|correct|the same|unchanged)(?: with the new modulus)?|(?:leave|keep) (?:it|them|the strengths?)(?: as (?:it|they) (?:was|is|were|are))?|no change)")
+_GONE = re.compile(rf"no|not|nope|no\W+(?:it|they) (?:is not|isn't|are not|aren't)|(?:no\W+)?(?:{_IT}(?:not (?:still )?(?:right|known|correct)|no longer (?:known|right|correct)|unknown)(?: any ?more)?|(?:i )?(?:do not|don't) know(?: it| them)?|drop (?:it|them))")
+_OF_A_MATERIAL = ("tension_strength", "compression_strength", "shear_modulus", "transverse_shear_modulus", "thermal_expansion")
+
+
+def _of_the_old(entries: list[dict[str, Any]], sentence: str, whole: bool, held: dict[str, Any]) -> dict[str, tuple[str, list[str]]]:
+    """For each adherend a change gives another modulus beside a material's name it does not have: that name, and the other values it holds that the change does
+    not state. They are the old material's where the name is of a new one, and not where it is this adherend's own."""
+    named, stated = {found.group() for found in _MATERIAL.finditer(sentence)}, {entry["path"]: entry for entry in entries}
+    out: dict[str, tuple[str, list[str]]] = {}
+    if whole or not named:
+        return out
+    for side in ("load_in", "load_out"):
+        row, new = (held.get("adherends") or {}).get(side) or {}, stated.get(f"adherends.{side}.modulus")
+        name = str(row.get("name") or "").lower().replace("aluminum", "aluminium")
+        left = [key for key in _OF_A_MATERIAL if key in row and f"adherends.{side}.{key}" not in stated]
+        if new and left and f"adherends.{side}.name" not in stated and (new_to_it := [word for word in sorted(named) if word.lower().replace("aluminum", "aluminium") not in name]):
+            out[side] = (new_to_it[0], left)  # "aluminium in place of the steel" names the old one as well
+    return out
+
+
+def _strength_told() -> str | None:
+    """What the engineer, asked whether a value given before is still right, has answered: "kept", "gone", or "unread" where the text is no such answer, so it is
+    asked again and the value is not used; None where it was not asked."""
+    if not (answer := answer_text(told(_RIGHT_STILL))):
+        return None
+    return "kept" if _KEPT.fullmatch(answer) else "gone" if _GONE.fullmatch(answer) else "unread"
+
+
+def material_unclear(entries: list[dict[str, Any]], sentence: str, whole: bool, held: dict[str, Any]) -> tuple[str, str] | None:
+    """Why it is asked whether an adherend's strength is still its own, and the question; None where nothing is in doubt or the engineer has said."""
+    old, said = _of_the_old(entries, sentence, whole, held), _strength_told()
+    if not old or said in ("kept", "gone") or said is None and _THE_REST.search(sentence):
+        return None
+    kept = list(dict.fromkeys(key.replace("_", " ") for _, left in old.values() for key in left))
+    said = kept[0] if len(kept) == 1 else f"{', '.join(kept[:-1])} and {kept[-1]}"
+    return (f"the sentence names a material beside a new modulus, and the {said} held may be the old one's: state the new ones where it writes them, or ask",
+            f"{'Is' if len(kept) == 1 else 'Are'} the {said} given before still right with the new modulus? Answer \"yes\" to keep {'it' if len(kept) == 1 else 'them'}, \"no\" if no longer known, or give the new value.")
+
+
+def without_the_old(entries: list[dict[str, Any]], sentence: str, whole: bool, held: dict[str, Any]) -> list[dict[str, Any]]:
+    """The entries with the new material's name, which drops the old one's values, only where the engineer, asked, has answered that they are not known any more."""
+    if _strength_told() != "gone":
+        return entries
+    return [*entries, *({"path": f"adherends.{side}.name", "value": name, "unit": None} for side, (name, _) in _of_the_old(entries, sentence, whole, held).items())]
+
+
+def kept_values(entries: list[dict[str, Any]], sentence: str, whole: bool, held: dict[str, Any]) -> list[str]:
+    """What the step says of the values given before that stand on beside a new modulus: which, and of which material."""
+    if _strength_told() == "gone":
+        return []
+    unit = {"tension_strength": "stress", "compression_strength": "stress", "shear_modulus": "modulus", "transverse_shear_modulus": "modulus"}
+    system, out = UNIT_SYSTEMS[held.get("units", "mm-MPa")], []
+    for side, (name, left) in _of_the_old(entries, sentence, whole, held).items():
+        row = held["adherends"][side]
+        values = [f"{key.replace('_', ' ')} of {row[key]:g} {system[unit[key]][1]}" if key in unit else key.replace("_", " ") for key in left]
+        out.append(f"the {side.replace('_', '-')} adherend keeps the {' and the '.join(values)} given before, now for the {name.lower()}")
+    return out
+
+
+# ------------------------------------------------------------------------------------------------------------------ values few materials have
+
+_SOFT = re.compile(r"\b(?:foams?|balsa|cork|rubber\w*|elastomer\w*|honeycomb|cores?|polyurethane|polyethylene|LDPE|HDPE|PTFE|wood|gel)\b", re.I)
+_JOINED_HOT = re.compile(r"\b(?:braz\w+|solder\w*|weld\w*)\b", re.I)
+_CONFIRMED = re.compile(r"\b(?:yes|yeah|yep|right|correct|really|indeed|it\s+is|they\s+are)\b", re.I)
+
+
+def rare_values(entries: list[dict[str, Any]], sentence: str, whole: bool, held: dict[str, Any]) -> tuple[str, str] | None:
+    """A plate softer than 100 MPa or an adhesive stronger than 150 MPa in shear, which are more often a unit mistaken than a foam or a braze: asked about, unless
+    the sentence names such a material or the engineer has said that it is right. It is no check of a unit: 20 ksi written for 20 MPa passes it."""
+    units = next((entry["value"] for entry in entries if entry["path"] == "units"), "mm-MPa" if whole else held.get("units", "mm-MPa"))
+    for entry in entries:
+        key = _key(entry)
+        if key not in (("adherends", "modulus"), ("adhesives", "shear_strength")) or not isinstance(entry["value"], (int, float)) or units not in UNIT_SYSTEMS:
+            continue
+        soft = key[0] == "adherends"
+        size = to_si(entry["value"], entry["unit"], _kind(key)) if entry["unit"] in units_of(_kind(key)) else entry["value"] * UNIT_SYSTEMS[units][_kind(key)][0]
+        if (size < 1e8 and not _SOFT.search(sentence)) if soft else (size > 150e6 and not _JOINED_HOT.search(sentence)):
+            what, than = ("a plate's modulus", "below a metal's or a composite's") if soft else ("the adhesive's shear strength", "above a glue's")
+            ask = f"Is {what} really {_shown(entry)}, which is far {than}?"
+            answer = _told_of(entry, ask)
+            others = [number for number in re.findall(r"\d+(?:\.\d+)?", answer) if float(number) != abs(entry["value"])]  # "It is 35 MPa." of 35 GPa: see the unit
+            if _CONFIRMED.search(answer) and not others and (_shown(entry) in answer or not re.search(r"\d", answer)) and not re.search(r"\b(?:no|not|wrong)\b|n['’]t\b", answer, re.I):
+                continue
+            return f"{_shown(entry)} is far {than}: ask whether it is right", ask
+    return None
+
+
+# ------------------------------------------------------------------------------------------------------------------ values nothing used
+
+_INTERVAL = re.compile(r"(?:[\d.]+\s*[A-Za-z]*\s*[<≤>≥]=?\s*)?\b[A-Za-z]\s*[<≤>≥]=?\s*[\d.]+\s*[A-Za-z]*")  # "0 < x < 70 mm" says where, not what
+
+
+def _ends(steps: Any) -> list[float]:
+    """Where each step ends along the bond, the last of them the whole overlap, in the joint's own unit."""
+    out, at = [], 0.0
+    for step in steps or []:
+        at += step.get("length") or 0.0
+        out.append(at)
+    return out
+
+
+# as the bolted joint's first reading had it (ADR-0236 amendment 7), before `left_over` took its place there
+_FACTOR = re.compile(r"\b(?:factors?\s+of\s+safety|safety\s+factors?|load\s+factors?|fitting\s+factors?|knock-?down(?:\s+factors?)?|scatter\s+factors?|FoS|FS|SF)\b(?:\s*(?:of|is|=|:|at\s+least|against|on|to|must|be|a|minimum)\b){0,4}\s*(\d+(?:\.\d+)?)", re.I)
+_FACTOR_AFTER = re.compile(r"(?<![\w.])(\d+(?:\.\d+)?)\s+(?:as\s+(?:a|the)\s+)?(?:factor\s+of\s+safety|safety\s+factor|load\s+factor|fitting\s+factor)\b", re.I)
+
+
+def _values_unused(sentence: str, steps: list[dict[str, Any]], held: Any, listed: Iterable[str]) -> list[str]:
+    """The values the sentence writes that no step uses, each as the words round it, in order and once: a number with a unit, or a factor of safety. A
+    value the joint already holds (`held`, as the model is shown it) is used; one in `listed`, the words already said to be unread, is said."""
+    used: list[Written] = []
+
+    def walk(value: Any) -> None:
+        if isinstance(value, dict):
+            if "value" in value and (given := _of(value)):
+                used.append(Written(0, 0, given[0], given[1], float(value["value"])))
+            for inner in value.values():
+                if isinstance(inner, (dict, list, str)):
+                    walk(inner)
+        elif isinstance(value, list):
+            for inner in value:
+                walk(inner)
+        elif isinstance(value, str):
+            used.extend(written_in(value))
+
+    for step in steps:
+        walk(step.get("change"))
+    walk(held)
+    spans, out, seen = _spans(sentence, listed), [], []
+
+    def is_used(place: Written) -> bool:
+        # a share is held as a part of one; a bare number takes whatever unit the step gave it
+        return any(u.quantity == place.quantity and _alike(u.value, place.value) or not u.quantity and _alike(u.bare, place.bare)
+                   or place.quantity == "share" and _alike(u.bare, place.bare / 100) for u in used)
+
+    found = [w for w in written_in(sentence) if w.quantity]
+    factors = [Written(m.start(1), m.end(1), "factor", float(m[1]), float(m[1])) for pattern in (_FACTOR, _FACTOR_AFTER) for m in pattern.finditer(sentence)]
+    for place in sorted([*found, *factors], key=lambda w: w.start):
+        if place.quantity == "factor" and any(w.start == place.start for w in found):  # "a safety factor of 2 mm" is none
+            continue
+        if any(a <= place.start < b for a, b in spans) or any(q == place.quantity and _alike(v, place.value) for q, v in seen):
+            continue
+        if place.quantity == "factor" and any(not u.quantity and _alike(u.bare, place.bare) for u in used) or place.quantity != "factor" and is_used(place):
+            continue
+        seen.append((place.quantity, place.value))
+        quote = _quoted(sentence, place.start, place.stop)
+        if quote not in out:
+            out.append(quote)
+    return out
+
+
+def unused(sentence: str, stated: list[Any], questions: list[str], table: dict[str, Any], held: Any, listed: list[str]) -> list[str]:
+    """The values the sentence writes that no step uses, each as the words round it. A question's own lengths and loads say where it is asked, and are
+    used; a factor of safety, a strength or a temperature in it is not. A peeling load or a moment left out on the engineer's word is said too."""
+    asked = [{"value": w.value, "unit": {"length": "mm", "force": "N", "line": "N/mm"}[w.quantity]} for text in questions for w in written_in(text) if w.quantity in ("length", "force", "line")]
+    asked += [{"value": w.value, "unit": "d"} for w in written_in(sentence) if w.quantity == "diameters"]  # "a 3D model": a bonded joint has no bolt to be so many diameters of
+    unit = UNIT_SYSTEMS.get(table.get("units") or "", UNIT_SYSTEMS["mm-MPa"])["length"][1]
+    asked += [{"value": end, "unit": unit} for end in _ends(table.get("steps"))]
+    listed = [*listed, *(found.group() for found in _INTERVAL.finditer(sentence))]
+    opening = _opening(sentence)
+    out = _values_unused(sentence, [{"change": stated}, {"change": asked}], held, [*listed, *([opening[0]] if opening else [])])
+    return [*([opening[0]] if opening else []), *out]
+
+
+__all__ = ["NOT_USED", "PUSH_ASKED", "SENSE", "SENSE_ASKED", "answers_to", "bare_values", "kept_values", "material_unclear", "misread", "not_worked", "push_unstated", "pushed", "rare_values", "sense_told", "told", "units_asked", "unused", "whose_width", "without_the_old"]
