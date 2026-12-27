@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { bondWords, cardAlone, EXAMPLE_REPAIR, NOT_STRENGTH_SHORT, pliesWords, type RepairAnswer, type RepairBond, type RepairPliesJob, type RepairSolve } from "../lib/repair";
-import { readRepairAsk, repairAnswer, type RepairHeld, type RepairSweepAnswer } from "../lib/repair-chat";
+import { readRepairAsk, repairAnswer, sweepTable, type RepairHeld, type RepairSweepAnswer } from "../lib/repair-chat";
 import { isCard, questionAnswered, repairCardWords } from "../lib/repair-card";
 import { repairPlanAnswer } from "../lib/plan-kinds";
 import { factorLine, NO_FACTOR, saidFactor, withoutFactor } from "../lib/repair-safety";
@@ -89,9 +89,34 @@ test("a card that says when the adhesive yields says the factor under it", () =>
   }
 });
 
-test("a sweep to a load with a factor beside it asks for the load with the factor in it, and picks nothing", () => {
-  const ask = readRepairAsk("What is the smallest step length that stays elastic at 230 N/mm with a safety factor of 2?");
-  assert.ok(ask.route === "repair-sweep" && ask.sweep === null && /already in it/.test(ask.problem ?? ""));
+test("a sweep to a load with a factor beside it is worked with both, and one that is not read asks for one", () => {
+  const swept = (message: string) => { const ask = readRepairAsk(message); assert.ok(ask.route === "repair-sweep", message); return ask; };
+  for (const message of ["What is the smallest step length that stays elastic at 115 N/mm with a safety factor of 2?", "With a factor of safety of 2, what is the smallest step length that stays elastic at 115 N/mm?",
+    "The factor of safety is 2. What is the smallest step length that stays elastic at 115 N/mm?", "What is the smallest step length that stays elastic at 115 N/mm? Use a safety factor of two."])
+    assert.deepEqual(swept(message).sweep, { quantity: "step_length", load: 115, load_unit: "N/mm", factor: 2 }, message);
+  assert.deepEqual(swept("Sweep the step length from 3 to 25 mm with a factor of safety of 2").sweep, { quantity: "step_length", start: 3, end: 25, unit: "mm", factor: 2 });
+  assert.deepEqual(swept("Sweep the step length from 3 to 25 mm").sweep, { quantity: "step_length", start: 3, end: 25, unit: "mm" });
+  // no load is named: the factor's own figure is never taken for it
+  const none = swept("What is the smallest step length that stays elastic with a factor of safety of 2?");
+  assert.ok(none.sweep === null && /^Smallest for what load\?/.test(none.problem ?? ""));
+  for (const said of ["with a 50 % margin", "with a factor of 2", "with a safety factor of 1.5 to 2"]) {
+    const ask = swept(`What is the smallest step length that stays elastic at 115 N/mm ${said}?`);
+    assert.ok(ask.sweep === null && ask.asks && /is not read\. State one factor of safety/.test(ask.problem ?? ""), said);
+  }
+});
+
+test("a sweep the engine counted a factor in says so, with the load each value allows, whatever its message says", () => {
+  const counted = read<RepairSweepAnswer>("example-sweep-factor"), plain = read<RepairSweepAnswer>("example-sweep"); // 115 N/mm at 2, and 230 N/mm
+  assert.deepEqual([counted.pick, counted.target], [plain.pick, plain.target]);
+  for (const factor of [2, undefined, "named"] as const) {
+    const view = repairCompareView(counted, false, factor);
+    assert.equal(view.rest[0], "The factor of safety of 2 is counted: the pick is held to 230 N/mm, the load named times the factor. The elastic limit loads are given without it.");
+    assert.ok(!view.rest.includes(NO_FACTOR) && !view.rest.some((line) => /not counted/.test(line)));
+  }
+  const table = sweepTable(counted), at = table.head.indexOf("Allowed at a factor of 2 (N/mm)"), limit = table.head.indexOf("Elastic limit load (N/mm)");
+  const row = table.rows[counted.pick!];
+  assert.ok(at > 0 && Math.abs(Number(row.cells[at]) * 2 - Number(row.cells[limit])) < 0.11, row.cells.join(" "));
+  assert.equal(sweepTable(plain).head.length, table.head.length - 1);
 });
 
 test("a run's one line ends with the factor's line, and a bond that never let go says it under its largest load", () => {

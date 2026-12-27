@@ -3,7 +3,7 @@
  * `tests/repair-compare.test.ts` holds it. */
 import { pickFactorLine, type SaidFactor } from "./repair-safety";
 import { cap, runsWords, withUnit, type CompareView } from "./compare-view";
-import { sweepHeading, sweepTable, type RepairSweepAnswer, type SweepRow } from "./repair-chat";
+import { sweepFactor, sweepHeading, sweepTable, type RepairSweepAnswer, type SweepRow } from "./repair-chat";
 import { shown, unitText } from "./repair";
 import { CATEGORICAL } from "./studio-colors";
 
@@ -30,9 +30,10 @@ export function repairCompareView(a: RepairSweepAnswer, assumed = false, factor?
   const flatLine = (line: string) => a.flat_from !== null && / stays within /.test(line);
   const answered = a.target === null && runs ? a.answer.filter((line) => !flatLine(line)) : a.answer;
   const second = (a.target === null ? its : null) ?? answered[0] ?? null;
-  const factored = pickFactorLine(factor, a.target !== null ? `${shown(a.target)} ${force}` : null), gives = worked.some((r) => typeof r.elastic_limit_load === "number");
-  const rest = [...(factor !== undefined ? [factored] : []), ...answered.filter((line) => line !== second), ...(a.check?.words ?? []),
-    ...a.words.slice(1).filter((line) => !a.answer.includes(line)), ...a.cautions, ...(gives && factor === undefined ? [factored] : [])];
+  const factored = pickFactorLine(factor, a.target !== null ? `${shown(a.target)} ${force}` : null, sweepFactor(a)), gives = worked.some((r) => typeof r.elastic_limit_load === "number");
+  const told = factor !== undefined || sweepFactor(a) !== null;
+  const rest = [...(told ? [factored] : []), ...answered.filter((line) => line !== second), ...(a.check?.words ?? []),
+    ...a.words.slice(1).filter((line) => !a.answer.includes(line)), ...a.cautions, ...(gives && !told ? [factored] : [])];
   const asked = a.sweep as { start?: number | null; values?: number[] | null };
   if (!steps && a.target === null && (asked.start ?? null) === null && !asked.values?.length)
     rest.push(`You named no values, so these run from a fifth of yours to twice it. Name others and they are worked the same way.`);
@@ -52,7 +53,7 @@ export function repairCompareView(a: RepairSweepAnswer, assumed = false, factor?
     title: `${cap(measure.what)} against the ${name}`, note: limits || a.load === null ? measure.is : `${measure.is}, at ${shown(a.load)} ${force}`, unit: measure.is, across: unit ? `${unit} of ${name}` : name,
     series: [{ name: cap(measure.what), color: CATEGORICAL[0], points: worked.map((r) => ({ x: r.value, y: measure.of(r) })) }],
     bounds: marked.map((r) => ({ x: r.value, label: shown(r.value, 6) })), marks: marked.map((r) => ({ x: r.value, y: measure.of(r), text: shown(measure.of(r)), under: true })),
-    limit: limits && load !== null ? { value: Math.abs(load), label: `${a.target !== null ? "the load asked for" : "your load"}, ${shown(Math.abs(load))} ${force}` } : null,
+    limit: limits && load !== null ? { value: Math.abs(load), label: `${a.target !== null ? sweepFactor(a) !== null ? "the load asked for times the factor" : "the load asked for" : "your load"}, ${shown(Math.abs(load))} ${force}` } : null,
     alt: `The ${measure.what} in ${measure.is} against the ${name}, from ${at(first)} to ${at(last)}`,
   };
   return { lead, second, rest, method: "Hand calculation · shear lag · each value worked on its own · peel not included", graph, table, all: few };

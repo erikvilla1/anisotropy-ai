@@ -57,8 +57,10 @@ export const saysStated = (line: string): boolean => line === NOT_READ || /^The 
 /** A sentence that ends with `NO_FACTOR`, for a message that states a factor: what became of that one in its place. */
 export const withFactorSaid = (sentence: string, factor: SaidFactor): string => sentence.split(NO_FACTOR).join(factorLine(factor));
 
-/** The line under a sweep, or a change picked, for the message it was asked with: the pick is held to the load itself, so a factor is not in it. */
-export function pickFactorLine(factor: SaidFactor, target?: string | null): string {
+/** The line under a sweep, or a change picked, for the message it was asked with. `counted` is the factor the engine counted in it: its pick is
+ * held to the load named times that one, and `target` is that product. Without it the pick is held to the load itself, and a factor is not in it. */
+export function pickFactorLine(factor: SaidFactor, target?: string | null, counted?: number | null): string {
+  if (typeof counted === "number") return `The factor of safety of ${print(counted)} is counted: ${target ? `the pick is held to ${target}, the load named times the factor` : "each allowed load is the elastic limit load over the factor"}. The elastic limit loads are given without it.`;
   return typeof factor === "number" && target ? `The factor of safety of ${print(factor)} is not counted: the pick is held to ${target} itself.` : factorLine(factor);
 }
 

@@ -60,7 +60,7 @@ export type RepairChange =
   | { action: "add_steps" | "remove_steps" | "set_steps"; count: number; angles?: number[] }
   | { action: "regroup" | "regroup_steps"; count: number };
 /** A sweep as the engine's `RepairSweep` takes it: the range and the load are the message's, each in its unit as written. */
-export type RepairSweep = { quantity: SweepQuantity; start?: number; end?: number; values?: number[]; unit?: string; load?: number; load_unit?: string };
+export type RepairSweep = { quantity: SweepQuantity; start?: number; end?: number; values?: number[]; unit?: string; load?: number; load_unit?: string; factor?: number };
 /** What a question of the result asks for. */
 export type RepairTopic = "shear" | "limit" | "elastic" | "peel" | "ply" | "plystress" | "first" | "forces" | "size" | "steps" | "layup" | "stated" | "verdict" | "bond" | "carries"
   | "analysis" | "working";
@@ -466,11 +466,13 @@ export function readRepairAsk(message: string, kind: RepairKind = "flush", befor
   // a change takes its value from what is left: "at what load does it yield with a factor of safety of 2" sets no load of 2
   const ask = read.route === "repair-change" ? readAsk(withoutFactor(message), kind, before) : read;
   if (ask.route === "repair-result" || ask.route === "repair-reference") return { ...ask, safety };
-  // a sweep holds its rows to the load as named, so a factor beside it would be left out of the pick
-  if (ask.route === "repair-sweep" && ask.sweep) return { route: "repair-sweep", sweep: null, problem: SWEEP_FACTOR, asks: true };
-  return ask;
+  if (ask.route !== "repair-sweep") return ask;
+  // the engine holds the rows to the load named times the factor; the load is read without the factor's own words, whose figure is no load
+  const alone = readAsk(withoutFactor(message), kind, before);
+  if (typeof safety === "number" && alone.route === "repair-sweep") return alone.sweep ? { ...alone, sweep: { ...alone.sweep, factor: safety } } : alone;
+  return ask.sweep ? { route: "repair-sweep", sweep: null, problem: SWEEP_FACTOR, asks: true } : ask;
 }
-const SWEEP_FACTOR = "A sweep does not count a factor of safety. Name the load with the factor already in it: for 100 N/mm with a factor of 2, “the smallest repair that stays elastic at 200 N/mm”.";
+const SWEEP_FACTOR = "The factor or the margin you name is not read. State one factor of safety, as a number: for example “the smallest repair that stays elastic at 100 N/mm with a factor of safety of 2”.";
 
 function readAsk(message: string, kind: RepairKind, before?: RepairAsk): RepairAsk {
   const text = plain(message).replace(/[?!.]+$/, "").trim();
@@ -1287,7 +1289,7 @@ export type RepairChangePreview = {
 };
 export type SweepRow = {
   value: number; current: boolean; refused: string | null; repair_diameter?: number; steps?: number; plies_per_step?: number;
-  peak_shear?: { value: number; name: string; end: "start" | "end" } | null; elastic_limit_load?: number | null; elastic: boolean | null;
+  peak_shear?: { value: number; name: string; end: "start" | "end" } | null; elastic_limit_load?: number | null; allows?: number; elastic: boolean | null;
 };
 /** What a solved slice says of a sweep's pick (`pick_check` of the engine's `repair/sweeps.py`), or why it was not solved. */
 export type SweepCheck = { state: "solved" | "needs" | "refused" | "failed"; holds: boolean | null; close?: boolean; words: string[] };
@@ -1345,15 +1347,20 @@ const SWEPT: Record<SweepQuantity, string> = { step_length: "Step length", bondl
 /** A sweep's table as the page lists it: a row for every value, with the pick and the repair as it stands marked. */
 export type SweepTable = { head: string[]; rows: { cells: string[]; refused: string | null; pick: boolean; current: boolean; elastic: boolean | null }[] };
 
+/** The factor of safety a sweep counts, in the engine: null where it was given none. */
+export const sweepFactor = (a: RepairSweepAnswer): number | null => (typeof a.sweep.factor === "number" ? a.sweep.factor : null);
+
 export function sweepTable(a: RepairSweepAnswer): SweepTable {
   const u = a.units, steps = a.quantity.name === "steps";
   const head = [steps ? "Steps" : `${SWEPT[a.quantity.name]} (${unitText(a.quantity.unit)})`, `Width (${unitText(u.length)})`,
     `Largest shear (${unitText(u.stress)})`, `Elastic limit load (${unitText(u.force)})`];
+  const factor = sweepFactor(a);
+  if (factor !== null) head.push(`Allowed at a factor of ${shown(factor)} (${unitText(u.force)})`);
   if (a.target !== null) head.push(`Elastic at ${shown(a.target)} ${unitText(u.force)}`);
   const rows = a.rows.map((row, i) => {
     const value = steps && row.steps !== undefined ? `${row.steps} of ${numbered(row.plies_per_step ?? 1, "ply", "plies")}` : shown(row.value);
     const cells = row.refused !== null ? [value] : [value, shown(row.repair_diameter), shown(row.peak_shear?.value), shown(row.elastic_limit_load),
-      ...(a.target !== null ? [row.elastic === null ? "–" : row.elastic ? "Yes" : "No"] : [])];
+      ...(factor !== null ? [shown(row.allows)] : []), ...(a.target !== null ? [row.elastic === null ? "–" : row.elastic ? "Yes" : "No"] : [])];
     return { cells, refused: row.refused, pick: a.pick === i, current: row.current, elastic: row.elastic };
   });
   return { head, rows };

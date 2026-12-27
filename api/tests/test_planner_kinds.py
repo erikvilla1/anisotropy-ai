@@ -805,6 +805,21 @@ def test_a_wing_plan_the_engine_cannot_make_is_refused_in_its_words(kinds_api, m
 
 
 @needs_test_database
+def test_a_plans_sweep_and_its_solved_pick_are_held_to_the_factor_of_safety(kinds_api, monkeypatch):
+    """ADR-0136 amendment 14: 150 N/mm at a factor of 2 gives the pick and the check of 300 N/mm, each in words that name the factor."""
+    sentence = "The factor of safety is 2. find the smallest repair that stays elastic at 150 N/mm, then solve it"
+    scripted(monkeypatch, plan(repair_step("sweep", "find the smallest repair that stays elastic at 150 N/mm", quantity="step_length", load="150", load_unit="N/mm"),
+                               repair_step("use_pick", "the smallest repair"), repair_step("solve", "then solve it")))
+    client = kinds_api.client
+    body = a_repair_plan(client, ask=sentence).json()
+    done = client.post(f"{PLANS}/{body['id']}/approve", json={"repair": repair(), "base": body["base"]}).json()
+    sweep, solve = done["runs"]
+    assert sweep["answer"]["target"] == 300 and sweep["answer"]["sweep"]["factor"] == 2 and done["repair"]["steps"]["length"] == 4.0
+    assert "300 N/mm, the 150 N/mm named times the factor of safety of 2" in sweep["answer"]["answer"][0]
+    assert "300 N/mm that keep the factor of safety of 2" in " ".join(solve["answer"]["check"]["words"])
+
+
+@needs_test_database
 def test_the_founders_repair_example_end_to_end(kinds_api, monkeypatch):
     model = scripted(monkeypatch, REPAIR_GOOD)
     client = kinds_api.client
