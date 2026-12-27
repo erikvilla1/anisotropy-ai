@@ -92,7 +92,7 @@ test("a criterion nobody stated is said as that, and the runs are named in few w
 
 test("the report keeps every warning the details give, with the values nobody stated: near the supports, by hand, the side and Poisson's ratio", () => {
   const near = answer("a", (r) => { r.states[0].near_supports = { ...r.states[0].carries, factor: r.states[0].carries.factor * 0.7 }; r.patch.adhesive.poisson = 0.35; r.patch.hand = { elastic_limit_N_per_mm: 500 }; });
-  const r = report(runsOf(run("a", near), run("b", answer("b", (x) => { x.patch.adhesive.poisson = 0.35; }))))!;
+  const r = report(runsOf(run("a", near), run("b", answer("b", (x) => { x.patch.adhesive.poisson = 0.35; for (const state of x.states) delete state.near_supports; }))))!;
   assert.equal(r.near, null, "the reported run has none");
   const lines = (id: string) => r.assumed.find((g) => g.id === id)?.lines ?? [];
   assert.equal(lines("near").length, 1);
