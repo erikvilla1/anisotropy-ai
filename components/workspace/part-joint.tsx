@@ -1,5 +1,6 @@
 "use client";
 
+import { standsOn } from "@/lib/joint-stands";
 import { useCallback, useEffect, useState } from "react";
 import { analyzeJoint, partAsJoint, StudioError } from "@/lib/studio-api";
 import { adhesiveLine, bentReport, adhesiveName, jointLead, jointIs, safetyLines, notAStrength, type JointAnswer } from "@/lib/joint";
@@ -79,7 +80,7 @@ export function JointWorked({ joint }: { joint: JointWork }) {
       <p className="cv-eyebrow">Bonded joint · the same lap, its adherends, adhesive and load, by hand</p>
       {joint.stale ? <p className="studio-alert" role="status">The setup changed since this was worked: these numbers are for the setup as it was.</p> : null}
       <h3 data-testid="part-joint-headline">{jointLead(report)}</h3>
-      <p className="cv-answer-note" data-testid="part-joint-factor">{safetyLines(report).join(" ")}</p>
+      <p className="cv-answer-note" data-testid="part-joint-factor">{[...safetyLines(report), standsOn({ joints: [joint.answer.joint] }, report.safety?.factor ?? null, true)].join(" ")}</p>
       {report.adhesives.map((a, i) => (
         <p key={i} className="cv-answer-note" data-testid="part-joint-line">{report.adhesives.length > 1 ? `${adhesiveName(a, i)}: ` : ""}{adhesiveLine(a, report)}.</p>
       ))}

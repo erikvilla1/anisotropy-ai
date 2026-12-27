@@ -4,6 +4,7 @@
  * already. Pure: it reads what was said and computes no load. */
 import { factorPhrases, readable, runsOf, SAFETY_NAME } from "./factor-words";
 import { NO_FACTOR } from "./joint";
+import { standsOn, type StandsOn } from "./joint-stands";
 import { shown } from "./repair";
 import type { Uncounted } from "./safety-factor";
 import { viewAsked } from "./work-view";
@@ -21,7 +22,7 @@ export type Turn =
     /** its last message answers "Which factor of safety?", asked of the messages it was sent with */ answers?: boolean };
 
 /** Something stated and not counted. `open`: no yes is given beside it, as nothing after it settled what the factor is. */
-type Item = { /** the message it is of, whole */ message: string; words: string; value: number | null; open: boolean; why: "other" | "unread" | "shared" | "again" | "unanswered" | "settled" };
+type Item = { /** the message it is of, whole */ message: string; words: string; value: number | null; open: boolean; why: "other" | "unread" | "shared" | "again" | "unanswered" | "settled" | "within" };
 export type FactorRecord = Item[];
 
 const NAMES = /\bfactors?\b|\bmargins?\b|\bsafety\b|\bf\.?o\.?s\b|\b(?:fs|sf|rf)\b|\breserves?\b|\bknock-?downs?\b|\b(?:multipl\w+|doubled?|tripled?|twice|thrice)\b|\btimes\b|%|\bper\s?cent\b/i;
@@ -36,17 +37,20 @@ const SHARED_BEFORE = /\b(?:each|both)\s+(?:needs?|gets?|takes?|has|have|with|at
 const SENTENCE = /(?<=[.?!;])(?<!\b[fos]\.)\s+(?=\S)|\n+/i;
 const clip = (text: string): string => { const words = text.replace(/\s+/g, " ").trim(); return words.length <= 160 ? words : `${words.slice(0, 160).replace(/\s+\S*$/, "")}…`; };
 
-type Stated = { words: string; value: number | null; shared: boolean; /** it lowers a strength, and is no factor of safety: which factor holds does not settle it */ lowers?: boolean };
+type Stated = { words: string; value: number | null; shared: boolean; /** it lowers a strength, and is no factor of safety: which factor holds does not settle it */ lowers?: boolean; /** said to be in a load or a strength already */ within?: boolean };
+/** A factor said to be in a value already ("80 N/mm with the factor of safety of 1.5 already in it"): the engine puts the factor on top, and the page says so. */
+const WITHIN = /\b(?:already|includ\w+|incorporat\w+|contain\w*|built[\s-]in(?:to)?|factored|baked|allow(?:s|ed)\s+for)\b|\b(?:in|on)\s+it\b/i, NOT_WITHIN = /\b(?:not|no|without|before|excluding|exclud\w+|yet)\b|n['’]t\b/i;
 const LOWERS = /\bknock-?\s?downs?\b|\b(?:derat\w+|reduction|degradation)\s+factors?\b/i;
 /** Every factor or margin a message states with a number, in its order, each with the sentence it stands in. */
 export function statedIn(text: string): Stated[] {
   return readable(text).split(SENTENCE).flatMap((sentence) => {
+    const within = WITHIN.test(sentence) && !NOT_WITHIN.test(sentence) ? { within: true } : {};
     const found = factorPhrases(sentence).filter((f) => f.value !== null || !UNIT_AFTER.test(sentence.slice(f.end))) // "the margin of safety at 50 N/mm" states none
-      .map((f) => ({ words: clip(sentence), value: f.value, shared: SHARED_AFTER.test(sentence.slice(f.end)) || SHARED_BEFORE.test(sentence.slice(0, f.start)), lowers: LOWERS.test(`${(/\w+\s+$/.exec(sentence.slice(0, f.start)) ?? [""])[0]}${sentence.slice(f.start, f.end)}`) }));
+      .map((f) => ({ words: clip(sentence), value: f.value, shared: SHARED_AFTER.test(sentence.slice(f.end)) || SHARED_BEFORE.test(sentence.slice(0, f.start)), lowers: LOWERS.test(`${(/\w+\s+$/.exec(sentence.slice(0, f.start)) ?? [""])[0]}${sentence.slice(f.start, f.end)}`), ...within }));
     if (found.length || !new RegExp(SAFETY_NAME, "i").test(sentence)) return found;
     // named, with a bare number further off: "the factor of safety is already fixed at 1.5"
     const bare = runsOf(sentence).filter((run) => !UNIT_AFTER.test(sentence.slice(run.end)) && /^\s*(?:$|[.,;:!?)]|(?:on|for|in|and|or|to|at|against|throughout)\b)/i.test(sentence.slice(run.end)));
-    return bare.length ? [{ words: clip(sentence), value: bare.length === 1 ? bare[0].value : null, shared: false, lowers: false }] : [];
+    return bare.length ? [{ words: clip(sentence), value: bare.length === 1 ? bare[0].value : null, shared: false, lowers: false, ...within }] : [];
   });
 }
 /** Whether a sentence adds its factor to one held before, so that both may be meant. */
@@ -89,7 +93,7 @@ export function recordOf(turns: readonly Turn[], counted: number | null): Factor
       if (!s.shared && turn.beside?.some((v) => alike(v, s.value))) continue;
       const same = alike(s.value, turn.left), again = same && times > 0;
       if (same) times += 1;
-      items.push({ message: s.message, words: s.words, value: s.value, open: !same || s.shared, why: s.value === null ? "unread" : s.shared ? "shared" : again ? "again" : "other" });
+      items.push({ message: s.message, words: s.words, value: s.value, open: !same || s.shared, why: s.value === null ? "unread" : s.shared ? "shared" : same && s.within ? "within" : again ? "again" : "other" });
     }
     if (turn.before !== null && turn.left !== null && !alike(turn.before, turn.left)) items = items.map((item) => (alike(item.value, turn.before) && item.why === "other" ? { ...item, open: adds } : item));
   }
@@ -109,6 +113,7 @@ const said = (item: Item): string => {
   if (item.why === "settled") return `Asked which one holds, you answered ${item.words}`;
   const words = `“${item.words}”`, number = item.value === null ? "" : `${shown(item.value)}, `;
   return item.why === "unanswered" ? `This message was not worked, so a factor of safety in it is not counted: ${words}`
+    : item.why === "within" ? `You wrote that a value has it in already, and it is counted on top of that value: ${number}${words}`
     : item.why === "again" ? `Stated more than once and counted once: ${number}${words}`
     : item.why === "shared" ? `Not known how often it counts, and counted once at most: ${number}${words}`
     : item.why === "unread" ? `Stated and not counted, as its number was not read as one factor: ${words}`
@@ -116,12 +121,13 @@ const said = (item: Item): string => {
 };
 /** What is stated and not counted, in words, for the page beside the talk. */
 export const recordSaid = (record: FactorRecord): string[] => record.map(said);
-/** The lines under a reply. `words` is all that the reply says: the factor counted is named here only where no word of it does. */
-export function recordLines(record: FactorRecord, counted: number | null, words: string): RecordLine[] {
+/** The lines under a reply, and the one way its numbers leave the page: what they stand on is said last, always. `words` is all that the reply says: the factor counted is named here only where no word of it does. */
+export function recordLines(record: FactorRecord, counted: number | null, words: string, on: StandsOn): RecordLine[] {
   const named = counted === null ? /\bno factor of safety\b/i.test(words) : words.includes(`factor of safety of ${shown(counted)}`) || words.includes(`own factor of safety`);
   return [...(named ? [] : [{ text: counted === null ? NO_FACTOR : `The factor of safety of ${shown(counted)} is not in these numbers: they are at the load as stated.`, message: null }]),
-    ...record.map((item) => ({ text: said(item), message: item.why === "again" || item.why === "settled" ? null : item.message })),
-    ...(record.some((item) => item.open) ? [{ text: "If one factor covers them, state it as “a factor of safety of 3” with your own number.", message: null }] : [])];
+    ...record.map((item) => ({ text: said(item), message: item.why === "again" || item.why === "settled" || item.why === "within" ? null : item.message })),
+    ...(record.some((item) => item.open) ? [{ text: "If one factor covers them, state it as “a factor of safety of 3” with your own number.", message: null }] : []),
+    { text: standsOn(on, counted, counted !== null && named), message: null }];
 }
 
 /** What the record reads of a plan's flow and of an entry of the talk. */

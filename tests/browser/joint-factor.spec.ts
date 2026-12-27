@@ -60,6 +60,15 @@ async function start(page: Page, turns: Turn[]) {
       const text = space(await chat.innerText());
       expect(text).not.toContain("may not be counted"); // the warning every answer carried before the factor was applied
       expect(bannedIn(text)).toEqual([]);
+      // under every reply that gives a load: what its numbers stand on, and that nothing else is counted
+      const cards = await chat.locator('[data-testid="joint-card"],[data-testid="joint-compare"],[data-testid="joint-cases"],[data-testid="joint-design"]').count(), records = await chat.getByTestId("joint-factor-record").allInnerTexts();
+      expect(cards).toBeGreaterThan(0);
+      expect(records.length).toBeGreaterThan(0);
+      for (const each of records) {
+        expect(space(each)).toMatch(/These numbers stand on (?:a strength|strengths) of .*\d (?:MPa|ksi|psi) for .* in shear.*, and (?:a load of [\d.,]+ (?:N\/mm|lb\/in)|no stated load)/);
+        expect(space(each)).toMatch(/(?:The factor of safety of [\d.]+ is (?:counted once, on the load|not in them)|The factor of safety of each joint is counted once|No factor of safety is counted)/);
+        expect(space(each)).toContain("No other lowering of a strength or raising of a load is counted.");
+      }
       for (const width of [1280, 390]) { // and every answer fits its place, on a phone too
         await page.setViewportSize({ width, height: 844 });
         const wide = await chat.locator('[data-testid="joint-card"],[data-testid="joint-compare"],[data-testid="joint-design"]').evaluateAll((all) => all.filter((el) => el.scrollWidth > el.clientWidth + 1).length);
@@ -120,7 +129,8 @@ test("a factor said another way is named as not counted, no answer says yes mean
 test("a message that got no answer stays named under every later answer, after a reload too, until the engineer leaves it out", async ({ page }) => {
   const talk = await start(page, TALKS.stated), record = talk.chat.getByTestId("joint-factor-record"), named = `This message was not worked, so a factor of safety in it is not counted: “${LOST}”`;
   await talk.ask(TALKS.stated[0].plan.ask);
-  await expect(record).toHaveCount(0); // the answer itself says the one factor stated
+  await expect(record).toHaveCount(1); // the answer itself says the one factor stated, and under it stands what its numbers stand on
+  await expect(record.getByTestId("joint-leave-out")).toHaveCount(0);
   await say(page, LOST);
   await expect(talk.chat.getByTestId("plan-failed")).toBeVisible();
   const { text, lead } = await talk.ask("Does it stay elastic?");
@@ -134,7 +144,7 @@ test("a message that got no answer stays named under every later answer, after a
   await expect(talk.cards).toHaveCount(n + 1);
   await expect(talk.chat.getByTestId("joint-left-out")).toContainText(LOST);
   expect(await talk.cards.last().innerText()).not.toContain("Part of what you wrote is not counted");
-  await expect(record).toHaveCount(1); // the earlier answer keeps what it said
+  await expect(record.filter({ hasText: named })).toHaveCount(1); // the earlier answer keeps what it said
   await talk.done();
 });
 

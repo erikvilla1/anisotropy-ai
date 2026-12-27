@@ -79,6 +79,7 @@ test("a bonded joint is picked at the FEA start and opens with none stated; the 
   await page.getByTestId("joint-example").click();
   await expect(page.getByTestId("joint-headline")).toHaveText("The adhesive stays elastic at 250 N/mm: its elastic limit is 386.1 N/mm");
   await expect(page.getByTestId("joint-factor")).toContainText("No factor of safety is applied.");
+  await expect(page.getByTestId("joint-factor")).toContainText("No other lowering of a strength or raising of a load is counted.");
   await expect(page.getByTestId("joint-rows").locator("dt")).toHaveText(["Largest shear, by hand", "Where", "Elastic limit"]);
   await expect(page.getByTestId("joint-rows").locator("dd")).toHaveText(["22.66 MPa", "start of step 1 (0 mm)", "386.1 N/mm"]);
   await expect(page.getByTestId("joint-not-strength")).toContainText("It is not the joint's strength");

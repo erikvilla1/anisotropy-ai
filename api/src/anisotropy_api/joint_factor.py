@@ -77,7 +77,7 @@ def _ranged(sentence: str, held: float | None) -> bool:
                                          or any(run.value is None or run.value < 1 for run in runs_of(said))) for phrase in _phrases(text))
 
 
-_CAUSE_AFTER = re.compile(r"^\W*(?:and\s+)?(?:for|on|against|due|because|when|if|in\s+case|per|over)\b(?!\s+(?:the\s+|its\s+|that\s+|this\s+|our\s+)?(?:whole\s+|total\s+|applied\s+|given\s+)?(?:load|joint|safety)\b)", re.I)
+_CAUSE_AFTER = re.compile(r"^\W*(?:and\s+)?(?:for|on|against|due|because|when|if|in\s+case|per|over)\b(?!\s+(?:possible|needed|required|necessary|need\s+be)\b)(?!\s+(?:the\s+|its\s+|that\s+|this\s+|our\s+)?(?:whole\s+|total\s+|applied\s+|given\s+)?(?:load|joint|safety)\b)", re.I)
 _OPENS_ON = re.compile(r"^\W*(?:and|also|plus|then|on\s+top)\b", re.I)
 _CHANGES_IT = frozenset("make made change changed set raise raised lower lowered increase increased decrease decreased reduce reduced instead new to only just was from not but no time again up down let put rather than say ok okay sorry actually rework redo repeat try same".split())
 

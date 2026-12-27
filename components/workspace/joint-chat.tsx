@@ -26,7 +26,7 @@ import { withUsed } from "@/lib/load-taken";
 import { JointAnswerCard, type JointCardAnswer } from "./joint-answer-card";
 import { factorOpen, type Uncounted } from "@/lib/safety-factor";
 import { recordOf, recordOpen, recordSaid, turnsOf, type FactorRecord } from "@/lib/joint-record";
-import { FactorRecordShown, flowWords } from "./joint-record";
+import { FactorRecordShown, flowWords, type Reply } from "./joint-record";
 import { cardAnswers } from "@/lib/joint-card";
 import { jointCasesView } from "@/lib/joint-cases";
 import { jointCompareView } from "@/lib/joint-compare";
@@ -40,7 +40,7 @@ import { useEarlyWords } from "@/components/use-early-words";
 
 type Entry =
   | { id: number; role: "user"; text: string }
-  | { id: number; role: "assistant"; said: JointSaid; /** the factor of safety it was worked with, for the record under it (amendment 50) */ counted?: number | null }
+  | { id: number; role: "assistant"; said: JointSaid; /** the factor of safety it was worked with, for the record under it (amendment 50) */ counted?: number | null; /** the joint it was worked on */ on?: JointTable }
   /** the engineer's word that what a message states does not count */
   | { id: number; role: "leftout"; text: string }
   /** a sentence planned by the API (ADR-0184 amendment 2), its card and where it stands; `said` is the message as typed; `talk`, asked in
@@ -85,12 +85,12 @@ function answeredBefore(entries: Entry[], id: number): JointCardAnswer[] {
 /** What was stated up to an entry of the talk, that entry's own message too, and is not counted at `counted` (amendment 50). */
 const recordAt = (entries: Entry[], counted: number | null, at = entries.length - 1): FactorRecord => recordOf(turnsOf(entries.slice(0, at + 1)), counted);
 /** The words of a reply and the factor it was worked with; null for an entry that gives no load and no stress. */
-function replyOf(e: Entry, record: (counted: number | null) => Uncounted): { words: string; counted: number | null } | null {
+function replyOf(e: Entry, record: (counted: number | null) => Uncounted): Reply | null {
   const view = (v: { lead: string; second: string | null; rest: string[] }) => [v.lead, v.second ?? "", ...v.rest].join(" ");
-  if (e.role === "card") { const counted = e.worked.report.safety?.factor ?? null; return { words: cardAnswers(e.answers.map((a) => a.said), e.worked.report, record(counted)).map(view).join(" "), counted }; }
-  if (e.role === "compared") { const counted = e.compared.joint.safety?.factor ?? null; return { words: view(jointCompareView(e.compared, record(counted))), counted }; }
-  if (e.role === "cased") { const counted = e.cased.joint.safety?.factor ?? null; return { words: view(jointCasesView(e.cased, record(counted))), counted }; }
-  if (e.role === "assistant") return e.said.kind === "answer" && e.counted !== undefined ? { words: [e.said.heading, ...e.said.lines].join(" "), counted: e.counted } : null;
+  if (e.role === "card") { const counted = e.worked.report.safety?.factor ?? null; return { words: cardAnswers(e.answers.map((a) => a.said), e.worked.report, record(counted)).map(view).join(" "), counted, on: { joints: [e.worked.joint] } }; }
+  if (e.role === "compared") { const counted = e.compared.joint.safety?.factor ?? null; return { words: view(jointCompareView(e.compared, record(counted))), counted, on: { joints: [e.compared.joint], varied: e.compared.comparison } }; }
+  if (e.role === "cased") { const counted = e.cased.joint.safety?.factor ?? null; return { words: view(jointCasesView(e.cased, record(counted))), counted, on: { joints: [e.cased.joint, ...e.cased.found.cases.map((c) => c.joint)], varied: e.cased.found.against } }; }
+  if (e.role === "assistant") return e.said.kind === "answer" && e.counted !== undefined ? { words: [e.said.heading, ...e.said.lines].join(" "), counted: e.counted, on: { joints: [e.on] } } : null;
   if (e.role === "plan") return flowWords(e.flow);
   return e.role === "request" ? Object.values(e.flows).map(flowWords).findLast(Boolean) ?? null : null;
 }
@@ -225,7 +225,7 @@ export function JointChat() {
       void askAtPlace(apiBaseUrl, asked, message, uncounted).then((said) => {
         setPlacing(null);
         const now = live.current.answer, held = now && stillWorked(now, asked) ? now : null;
-        setEntries((list) => [...list, talking() && said.kind === "answer" && held ? { id: nextId(), role: "card", answers: [{ said, form: "number", question: message }], worked: jointWorked(held), uncounted } : { id: nextId(), role: "assistant", said: withUsed(said, asked, held?.report ?? null), counted }]);
+        setEntries((list) => [...list, talking() && said.kind === "answer" && held ? { id: nextId(), role: "card", answers: [{ said, form: "number", question: message }], worked: jointWorked(held), uncounted } : { id: nextId(), role: "assistant", said: withUsed(said, asked, held?.report ?? null), counted, on: asked }]);
       });
       return;
     }
@@ -249,7 +249,7 @@ export function JointChat() {
       void explained(apiBaseUrl, message).then((prose) => { setPlacing(null); card(prose); });
       return;
     }
-    setEntries((list) => [...list, { id: nextId(), role: "user", text: message }, { id: nextId(), role: "assistant", said: held ? withUsed(said, held.joint, held.report) : said, ...(held ? { counted } : {}) }]);
+    setEntries((list) => [...list, { id: nextId(), role: "user", text: message }, { id: nextId(), role: "assistant", said: held ? withUsed(said, held.joint, held.report) : said, ...(held ? { counted, on: held.joint } : {}) }]);
   }
 
   /** A sentence planned by the API on the joint the page holds. With no planner here the sentence is read by the page's patterns, and the
@@ -542,7 +542,7 @@ export function JointChat() {
                       {empty && (e.said.kind === "opened" || e.said.heading === NO_JOINT.heading) ? <p><button type="button" className="ac-link" onClick={fromExample} data-testid="joint-example-chat">Start from an example</button></p> : null}</>
                   )}
                   {(() => { const reply = replyOf(e, (counted) => recordOpen(recordAt(entries, counted, k), "uncounted" in e ? e.uncounted : false));
-                    return reply ? <FactorRecordShown record={recordAt(entries, reply.counted, k)} counted={reply.counted} words={reply.words} onLeaveOut={k === entries.length - 1 ? leaveOut : undefined} /> : null; })()}
+                    return reply ? <FactorRecordShown record={recordAt(entries, reply.counted, k)} {...reply} onLeaveOut={k === entries.length - 1 ? leaveOut : undefined} /> : null; })()}
                 </div>
               </div>
             ))}

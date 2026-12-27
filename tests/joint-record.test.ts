@@ -2,6 +2,8 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
+import { standsOn, type StandsOn } from "../lib/joint-stands";
+import type { JointTable } from "../lib/joint";
 import { FACTOR_ASKED, recordLines, recordOf, recordOpen, turnsOf, type EntryRead } from "../lib/joint-record";
 
 type Move = { say: string; /** the plan's factor after it; left out, the message got no answer */ left?: number | null; stated?: number; whole?: boolean; beside?: number[]; page?: boolean; question?: boolean | string };
@@ -21,7 +23,13 @@ function talk(moves: (Move | { leaveOut: string })[]): EntryRead[] {
     return [said, { role: "plan", said: m.say, flow: { stage: "approved", left: JSON.stringify(m.left === null ? {} : { safety: { factor: m.left } }), before: before === null ? {} : { safety: { factor: before } }, plan: { ask, steps } } }];
   });
 }
-const under = (moves: Parameters<typeof talk>[0], counted: number | null, words = "") => { const record = recordOf(turnsOf(talk(moves)), counted); return { lines: recordLines(record, counted, words).map((l) => l.text).join("\n"), open: recordOpen(record), record }; };
+/** A made-up lap of two aluminium plates, as the page holds it. */
+const LAP = (over: Partial<JointTable> = {}): JointTable => ({ units: "mm-MPa", adherends: { load_in: { modulus: 72000 }, load_out: { modulus: 72000 } }, steps: [{ length: 30, load_in_thickness: 4, load_out_thickness: 4 }],
+  adhesives: [{ shear_modulus: 1100, thickness: 0.25, shear_strength: 32 }], applied: { load: 120 }, ...over }), ON: StandsOn = { joints: [LAP()] };
+const NOTHING_ELSE = "No other lowering of a strength or raising of a load is counted.";
+/** The lines above the last one, which is always there and says what the numbers stand on. */
+const beneath = (lines: string[]): string => { assert.match(lines[lines.length - 1], /^These numbers stand on a strength of 32 MPa for the adhesive in shear, and a load of 120 N\/mm, as the model has them\. .* No other lowering of a strength or raising of a load is counted\./); return lines.slice(0, -1).join("\n"); };
+const under = (moves: Parameters<typeof talk>[0], counted: number | null, words = "") => { const record = recordOf(turnsOf(talk(moves)), counted); return { lines: beneath(recordLines(record, counted, words, ON).map((l) => l.text)), open: recordOpen(record), record }; };
 const JOINT: Move = { say: "Two 3 mm plates, 25 mm overlap, 200 N/mm. Use a factor of safety of 1.5. What does it carry?", left: 1.5, stated: 1.5, whole: true };
 
 test("a factor counted alone leaves nothing to name, and one none states is said to be none", () => {
@@ -116,4 +124,34 @@ test("what lowers a strength is not settled by the answer to which factor holds"
     assert.doesNotMatch(lines, /you answered [^“]*“(?:Take a knock-down|Apply a 20 %)/, words);
     assert.match(lines, /^Asked which one holds, you answered /m, words);
   }
+});
+
+test("what the numbers stand on is said under any reply, whatever the message was read as", () => {
+  for (const say of ["Hot, it keeps 60 percent of its strength. Does it hold?", "Wet, the strength falls to 22.", "In a gust the load reaches 190.", "Shock triples the load.", "Does it hold?"]) for (const counted of [null, 1.5]) {
+    const record = recordOf(turnsOf(talk([{ say, left: counted, stated: counted ?? undefined, whole: true }])), counted), last = recordLines(record, counted, counted ? "With the factor of safety of 1.5 it allows 141 N/mm." : "It holds.", ON).at(-1)!;
+    assert.equal(last.message, null);
+    assert.ok(last.text.includes(NOTHING_ELSE) && last.text.includes("32 MPa") && last.text.includes("120 N/mm"), last.text);
+    assert.ok(last.text.includes(counted ? "The factor of safety of 1.5 is counted once, on the load" : "No factor of safety is counted."), last.text);
+    assert.match(last.text, /put it into the strength or the load and ask again/);
+    assert.doesNotMatch(last.text, /\bevery\b/i);
+  }
+});
+
+test("the line names each joint's own strengths and loads, a value compared, a load asked of a bond and a factor that is not in the numbers", () => {
+  const two = standsOn({ joints: [LAP(), LAP({ adhesives: [{ shear_strength: 22, peel_strength: 40 }], applied: { load: 190 } }), null] }, null, false);
+  assert.match(two, /strengths of 32 MPa or 22 MPa for the adhesive in shear and 40 MPa for the adhesive in peel, and a load of 120 N\/mm or 190 N\/mm/);
+  assert.match(standsOn({ joints: [LAP({ safety: { factor: 1.5 } }), LAP({ safety: { factor: 2 } })] }, 1.5, true), /The factor of safety of each joint is counted once, on its load, and no other\./);
+  assert.match(standsOn({ joints: [LAP()], varied: { name: "the adhesive's shear strength", path: "adhesives.1.shear_strength" } }, null, false), /with each value compared \(the adhesive's shear strength\) in its place/);
+  assert.match(standsOn({ joints: [LAP({ applied: undefined })], need: { load: 150, unit: "N/mm" }, tried: true }, 1.5, true), /a load of 150 N\/mm asked of the bond, .*the values stated for each material tried/);
+  assert.match(standsOn({ joints: [LAP()] }, 1.5, false), /The factor of safety of 1\.5 is not in them\./);
+  assert.match(standsOn({ joints: [LAP({ adhesives: [{}], applied: undefined })] }, null, false), /stand on no stated strength, and no stated load/);
+  assert.ok(standsOn({ joints: [undefined] }, null, false).includes(NOTHING_ELSE), "a reply kept from before has the line too");
+  for (const each of [two]) assert.doesNotMatch(each, /\bevery\b/i);
+});
+
+test("a factor said to be in the load already is said to be counted on top of it", () => {
+  const { lines, open } = under([{ say: "Two plates carry 80 N/mm with the factor of safety of 1.5 already in it. Does it hold?", left: 1.5, stated: 1.5, whole: true }], 1.5, "With the factor of safety of 1.5 it allows 141 N/mm.");
+  assert.match(lines, /^You wrote that a value has it in already, and it is counted on top of that value: 1\.5, “Two plates/);
+  assert.equal(open, false);
+  assert.equal(under([{ say: "80 N/mm, a factor of safety of 1.5 not yet included. Does it hold?", left: 1.5, stated: 1.5, whole: true }], 1.5, "With the factor of safety of 1.5 it allows 141 N/mm.").lines, "");
 });

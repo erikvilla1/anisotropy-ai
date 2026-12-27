@@ -836,6 +836,10 @@ This replaces amendment 1's order, where what the answer leaves out came before 
 
 **At so many times the load.** "Is it still elastic at twice the load?" in the message that states the joint is judged by the page at twice the load just stated, as it is once the joint is known. No load is asked for (this narrows amendment 49's question of another joint's load to what the page does not judge there: another value at that load, another joint, a load it "must take").
 
+**What the numbers stand on.** The page takes a sentence that the model missed for no sentence at all, so no list of wordings makes a yes complete. Under every reply that gives a load, a margin, a length or a layout, and beside the page's own values, one function (`lib/joint-stands.ts`) now says which strengths and which load the numbers stand on, which factor of safety is counted and where, and that no other lowering of a strength or raising of a load is counted. It reads the joint that was worked and not the message, so no wording takes it away. It is the last line of the record under a reply (`recordLines`), of answers, comparisons, joints side by side and bonds laid out alike.
+
+**A number is used or named.** A number with no unit is named as not used whatever its size ("the strength falls to 22"), "percent", "per cent" and "pct" are read as "%", "triples" and "quadruples" are numbers, a half is of a size only where a size is named beside it, and a second number equal to the factor of safety is a second one unless it is called the factor again. A factor the joint holds gives way only to a number that the message calls the factor of safety and nothing else; one for a cause or one more ("1.2 for heat", "another") is asked about. An answered question settles the whole range it was asked of. A factor that the message says is in the load already is counted on top of it, and the page says so.
+
 **Not done here.** A load with the other one held (`interaction`), the loads over a range of bondline thicknesses, those with and without the adherends' shear through their thickness (`transverse`), the longest bond's (`long_bond`) and what each adherend breaks at by itself are given with no factor in them, and the page says so beside them. A bonded repair takes no factor of safety yet.
 
 **Alternatives.** Dividing the strengths instead of the load: the same with no temperature change and an elastic bond, and wrong with either, since the stress is then no longer in proportion to the load. Multiplying the load stated and working the joint again: the same verdict, but every stress and place would then be of a load nobody stated.
@@ -850,6 +854,9 @@ This replaces amendment 1's order, where what the answer leaves out came before 
 - `tests/joint-record.test.ts`: messages lost, asked about, answered by the page, repeated and shared out. A scenario in `tests/browser/joint-factor.spec.ts` loses a message, reloads the page and leaves it out.
 - `api/tests/test_joint_factor_read.py`: ranges, two factors, a factor shared out, the answers to the question, a factor raised from the one held, and joints side by side with a factor each.
 - What lowers the largest stress (`improve_joint`, "peak") is worked at the load stated times the factor, so the stress now and every trial's are at that load, and the answer says so. What raises a load gives the loads without the factor, says so, and keeps its order, as each would be divided by the same number.
+
+- `api/tests/test_joint_lowerings.py`: made-up wordings that lower a strength or raise a load and that the plan leaves out, with a factor and with none, alone and beside a comparison, joints side by side and a bond laid out; a factor held and a second one; ranges answered. `tests/joint-record.test.ts` and `tests/browser/joint-factor.spec.ts` hold the line under every reply.
+- "The strength is typical, not minimum" holds no number: nothing names it but that line.
 
 **How we will know it was wrong.** A load given as allowed, or a joint said to keep a factor, where the joint worked again under the load times the factor is past its limit. An answer of the page that says yes beside a factor it did not count.
 
