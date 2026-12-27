@@ -398,9 +398,9 @@ function namesPlainTension(text: string, held: string, rows: StudioForm): boolea
 function keepsItsTest(form: StudioForm, text: string, read: { rows: StudioForm; understood: string[] }): { rows: StudioForm; understood: string[]; said: string | null } {
   const held = (form.test ?? "").trim();
   if (read.rows.test !== "unnotched tension" || (held !== OPEN_HOLE_TEST && held !== "three-point bending")) return { ...read, said: null };
-  // the hole of the setup as it will be: a message may give another size, and a change of units clears it
-  const { test, ...rows } = read.rows, had = (read.rows.hole_diameter ?? form.hole_diameter ?? "").trim(), hole = had ? `${had} ${unitLabels(unitsOf(form)).length} hole` : "";
-  if (namesPlainTension(text.toLowerCase(), held, read.rows)) return { ...read, said: held === OPEN_HOLE_TEST ? `The ${hole || "hole"} is now left out of the run. Say “open-hole tension” to put it back.` : null };
+  // the hole the setup holds after the message: a size given with a test that takes no hole is not kept (amendment 44), and a change of units clears the one held
+  const { test, ...rows } = read.rows, plain = namesPlainTension(text.toLowerCase(), held, read.rows), had = ((plain ? undefined : read.rows.hole_diameter) ?? form.hole_diameter ?? "").trim(), hole = had ? `${had} ${unitLabels(unitsOf(form)).length} hole` : "";
+  if (plain) return { ...read, said: held === OPEN_HOLE_TEST ? `The ${hole || "hole"} is now left out of the run. Say “open-hole tension” to put it back.` : null };
   return { rows, understood: read.understood.filter((line) => line !== `test: ${test}`), said: held === OPEN_HOLE_TEST
     ? `Test kept: open-hole tension${hole ? `, ${hole}` : ""}. Say “unnotched tension” for the coupon without the hole.`
     : "Test kept: three-point bending. Say “unnotched tension” for a coupon that is pulled." };

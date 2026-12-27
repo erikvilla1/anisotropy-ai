@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { unusedLine } from "../lib/chat-about";
 import { routeMessage, type ChatState } from "../lib/chat-route";
 import { applyMessage } from "../lib/studio-chat";
 import { blankForm, mergeRows, type StudioForm } from "../lib/studio-form";
@@ -40,18 +41,23 @@ test("a bent strip's tensile stress is no tension test, and a tensile load is", 
 test("a coupon with another test, or none, is told nothing of a test kept", () => {
   for (const form of [COUPON, { ...COUPON, test: "unnotched tension" }]) for (const text of ["tensile load 12 kN", "unnotched tension", "12 kN"]) assert.equal(applyMessage(form, text).note, null, text);
   assert.equal(applyMessage(HOLED, "12 kN, 40 mm wide").note, null);
-  // the hole named is the one the setup then holds
-  assert.match(applyMessage(HOLED, "unnotched tension, 8 mm hole").note ?? "", /^The 8 mm hole is now left out/);
+  // the hole named is the one the setup then holds: a size given with a test that takes none is not kept
+  assert.match(applyMessage(HOLED, "unnotched tension, 8 mm hole").note ?? "", /^The 6 mm hole is now left out/);
   assert.match(applyMessage(HOLED, "use inches, tension 1000 lbf").note ?? "", /^Test kept: open-hole tension\. /);
   assert.equal(after(after(HOLED, "use ASTM D3039"), "open-hole tension").hole_diameter, "6"); // the way back the note names
 });
 
 test("a run is started at once only as the setup stands", () => {
   const route = (text: string, over: Partial<ChatState> = {}) => routeMessage(text, { form: HOLED, readOnly: false, results: false, facts: false, api: true, modelReads: false, onPlate: false, plates: false, here: [], ready: true, step: null, about: null, thread: null, sections: true, kept: false, ...over } as ChatState).route;
-  for (const text of ["run it", "run", "solve it", "go ahead", "run it again", "run the open-hole tension test", "run and tell me if it holds"]) assert.equal(route(text), "run", text);
+  for (const text of ["run it", "run", "solve it", "go ahead", "run it again", "run the open-hole tension test", "run and tell me if it holds",
+    // the setup said back, and what is wanted of the answer
+    "run it with this setup", "run it with the current setup", "run it under this load", "go with the defaults", "run it with the hole", "run it as is", "run it with no changes", "run it with the load and layup above", "run it with what you have",
+    "run it and see which ply fails in compression", "run it and check the compression side", "run it and plot the bending moment", "solve for the tensile stress", "solve for the shear stress around the hole"]) assert.equal(route(text), "run", text);
   // a change named with the run is read and said, and the run waits
-  for (const text of ["run a plain tension test", "solve the unnotched tension test", "run a tension test", "run it in tension", "run a compression test", "run with a finer mesh"]) assert.equal(route(text), "patterns", text);
-  for (const text of ["run it without the hole", "run it with the grips free"]) assert.equal(route(text), "check", text); // said to be left out
+  for (const text of ["run a plain tension test", "solve the unnotched tension test", "run a tension test", "run it in tension", "run a compression test", "run with a finer mesh", "run a plain tension test and see if it holds", "run a plain tension test if you can"]) assert.equal(route(text), "patterns", text);
+  for (const text of ["run it without the hole", "run it with the grips free", "run an unnotched test", "run a fatigue test", "run it wet", "run it, tabs off", "run the control, no hole", "run it as if there was no hole", "run the wing"]) assert.equal(route(text), "check", text); // said not to be read
+  assert.equal(unusedLine("“run it wet”"), "Not read: “run it wet”. The setup is checked as it stands.");
+  assert.notEqual(route("give me the largest tensile stress", { kept: true, modelReads: true, results: true }), "plan"); // no run asked
   // kept in an account, the planner reads it, and its card is approved first
   for (const text of ["run a tension test", "run a plain tension test"]) assert.equal(route(text, { kept: true, modelReads: true }), "plan", text);
 });

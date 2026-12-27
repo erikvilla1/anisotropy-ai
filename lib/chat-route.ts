@@ -101,7 +101,8 @@ export type ChatRoute =
   | { route: "general" } // what something is or means, with no result: answered in words from our theory pages (ADR-0121 amendment 5)
   | { route: "model" } // a model reads it: a question of the results first, else rows of the setup (ADR-0088, ADR-0100, ADR-0101)
   | { route: "unread" } // a question nothing could read: what can be asked, never a row of the setup
-  | { route: "patterns" }; // the setup's own patterns read it into rows, or point at the panel that asks for the next thing (ADR-0055)
+  /** `reads`: the part of the message that names the setup, where the rest asks of the answer (ADR-0144 amendment 47) */
+  | { route: "patterns"; reads?: string }; // the setup's own patterns read it into rows, or point at the panel that asks for the next thing (ADR-0055)
 
 /** What the chat knows when a message arrives. */
 export type ChatState = {
@@ -165,7 +166,7 @@ const TELLS = /^\s*(?:please\s+)?(?:say|state|claim|confirm|declare|pretend|assu
 export function asksPlan(typed: string, form: StudioForm, plate: PlateLists = emptyPlate(), here: string[] = []): boolean {
   const text = spelled(typed);
   if (isQuestion(text) || TELLS.test(text) || !(RUNS.test(text) || ANSWERS.test(text))) return false;
-  if (CHANGES.test(text) || applyMessage(form, text).understood.length > 0 || namesATest(form, text)) return true;
+  if (CHANGES.test(text) || applyMessage(form, text).understood.length > 0 || (RUNS.test(text) && namesATest(form, text))) return true;
   return form.test === PLATE_TEST ? readPlateEdit(text, form, plate, here) !== null : asksPlateEdit(text, form);
 }
 
@@ -291,15 +292,29 @@ function readsIntoRows(text: string, s: ChatState): boolean {
   return s.modelReads && s.api && !isSwitchRequest(text) && (stated === null || stated === unitsOf(s.form) || family);
 }
 
-/** What a run may be asked with that the setup does not hold: "run it without the hole", "solve it with the grips free". */
-const RUN_WITH = /\b(?:with(?:out)?|using|under|instead|but|no)\b/i;
+/** Where the words that ask for the run end: what is wanted of its answer ("and see which ply fails in compression") changes no setup. */
+const RUN_ENDS = /[,;.]?\s*(?:\b(?:and|then|to|but|so)\s+)*\b(?:(?:i|we)\s+(?:want|need|would|wish)|see|show|tell|give|get|find|check\s+(?:the|if|whether|that)|plot|look|compare|report|print|list|say|let|save|work\s+out|compute|calculate|judge|explain|draw)\b|\b(?:and\s+)?(?<!\bas\s+)if\b|\bunless\b/i;
+/** The words that ask for a run of the setup as it stands. Any other word there may name what the setup does not hold. */
+const RUN_WORDS = new RegExp(`^(?:${[
+  "what|around|near|run|re-?run|solve|solver|go|ahead|start|on|it|its|this|that|these|those|the|an?|my|our|your|one|all|whole|thing|everything|again|now|once|more|then|please|pls|thanks|thank|you|ok|okay|yes|just|so|for|me|us|i|we|as|is|are|and|in|at|of|to|with|using|under|by|from|be",
+  "analys[ie]s|model|simulation|calculation|problem|job|coupon|specimen|part|case|tests?|testing|study|convergence|checks?|calculix|fea?|finite|element|linear|elastic|static|full|first|next|last|ply|plies|failure|stress(?:es)?|strains?|reaction|displacements?|deflections?|loads?|loading|loaded|force|pull",
+  "current|same|present|existing|given|gave|stated|typed|entered|chosen|shown|above|default|defaults|set|set-?up|settings|values?|sizes?|numbers?|inputs?|mesh|lay-?up|laminate|material|supports?|have|has|got|applied|ready|said|asked|suggested|care|open-hole",
+].join("|")})$`, "i");
+/** "Solve for the tensile stress around the hole": what is wanted of the answer, and no test. */
+const WANTED = /\bfor\s+the\s+(?:\w+\s+){0,2}(?:stress(?:es)?|strains?|displacements?|deflections?|reactions?|force|strength)\b/gi;
+/** "With no changes", "no need to check", "50 times": nothing left out of the setup. */
+const NOTHING_LEFT = /\b(?:no|without(?:\s+any)?)\s+(?:changes?|questions?|need(?:\s+to\s+\w+)?|checks?|problems?|delay)\b|\b(?:\d+|two|three|four|five|ten|a\s+few|several)\s+times\b(?!\s+(?:the|its|as|more|that)\b)|\btwice\s*$/gi;
 /** A run is started at once only as the setup stands (ADR-0144 amendment 47). "Run a plain tension test" beside a hole names a change: it is
- * read into the setup and said, and the run waits to be asked for. One the page reads nothing of is checked and said to be left out. A
- * change that hangs on the answer ("run it, and if it fails use 16 plies") is none yet. */
+ * read into the setup and said, and the run waits to be asked for. Where a word of the run is not one that says the setup back ("run it
+ * without the hole", "with the grips free"), the setup is checked, and the page says what it did not read. */
 function asSetUp(routed: ChatRoute, text: string, s: ChatState): ChatRoute {
-  if (routed.route !== "run" || /\bif\b/i.test(text)) return routed;
-  if (changesSetup(s.form, text)) return { route: "patterns" };
-  return RUN_WITH.test(text) && !applyMessage(s.form, text).understood.length ? { route: "check", unused: `“${text.trim().replace(/[.?!\s]+$/, "")}”` } : routed;
+  if (routed.route !== "run") return routed;
+  const run = text.split(RUN_ENDS)[0].replace(WANTED, "").trim(), hole = (s.form.hole_diameter ?? "").trim() && /hole/.test(s.form.test ?? "");
+  if (changesSetup(s.form, run)) return { route: "patterns", reads: run };
+  if (applyMessage(s.form, run).understood.length) return routed; // the setup's own rows said back
+  const held = new Set([...(s.form.test ?? "").toLowerCase().split(/[^a-z]+/), ...(hole ? ["hole", "holes", "circular", "notched"] : []), ...(/tension/.test(s.form.test ?? "") ? ["tensile"] : []), ...(s.form.symmetric === "yes" ? ["symmetric"] : []), ...((s.form.tab_length ?? "").trim() ? ["tab", "tabs"] : [])]);
+  const unread = run.toLowerCase().replace(NOTHING_LEFT, " ").split(/[^a-z0-9-]+/).some((word) => /[a-z]/.test(word) && !RUN_WORDS.test(word) && !held.has(word));
+  return unread ? { route: "check", unused: `“${run.replace(/[.?!\s]+$/, "")}”` } : routed;
 }
 
 export function routeMessage(typed: string, s: ChatState): ChatRoute {

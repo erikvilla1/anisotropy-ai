@@ -1083,7 +1083,7 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
       case "general": void answerMeaning(text); return;
       case "model": void readWithModel(text, answering); return;
       case "unread": unread(text); return;
-      case "patterns": readWithPatterns(text); return;
+      case "patterns": if (routed.reads) add({ role: "user", text }); readWithPatterns(routed.reads ?? text, !!routed.reads); return;
     }
   }
 

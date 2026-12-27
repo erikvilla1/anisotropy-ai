@@ -1583,7 +1583,7 @@ test.describe("the model tree", () => {
     await message.fill("run a tension test");
     await message.press("Enter");
     await expect(chat.filter({ hasText: "Test kept: open-hole tension, 6 mm hole." })).toHaveCount(2);
-    await message.fill("run a plain tension test");
+    await message.fill("run a plain tension test and see which ply fails in compression");
     await message.press("Enter");
     await expect(chat.filter({ hasText: "The 6 mm hole is now left out of the run." })).toHaveCount(1);
     expect(calls.solves).toHaveLength(0);
@@ -1599,6 +1599,14 @@ test.describe("the model tree", () => {
     // and the setup check and the page's status say it before every run (ADR-0144 amendment 47)
     await expect(page.getByTestId("chat-left-out").last()).toContainText("Hole diameter, 6 mm: the unnotched tension test takes none. The open-hole tension test does.");
     await expect(page.getByTestId("project-status")).toContainText("Left out of the run: Hole diameter, 6 mm.");
+    // words the page cannot read are said, and the setup said back is run
+    await message.fill("run it wet");
+    await message.press("Enter");
+    await expect(chat.filter({ hasText: "Not read: “run it wet”. The setup is checked as it stands." })).toHaveCount(1);
+    expect(calls.solves).toHaveLength(0);
+    await message.fill("run it with the current setup");
+    await message.press("Enter");
+    await expect.poll(() => calls.solves.length).toBe(1);
     if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/hole-kept.png` });
   });
 
