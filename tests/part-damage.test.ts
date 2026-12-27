@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { readPartDamageJob, readPartRead, readPlanOutput, type PartDrawing, type PartMap } from "../lib/studio-api";
+import { readPartDamageJob, readPartRead, readPlanOutput, type PartDrawing, type PartMap, type PartSetup } from "../lib/studio-api";
 import type { AgentRequest } from "../lib/agent-requests";
 import { approvedOnward } from "../lib/agent-requests";
 import { kindReports, kindViews, readyToAnswer } from "../lib/plan-kinds";
@@ -10,6 +10,7 @@ import { setupMarks } from "../lib/part-links";
 import { bucklingLoadWords } from "../lib/part-page";
 import { displays, markWords, probeLines, readField, scaleOf } from "../lib/part-field";
 import {
+  apartWords, changedSince,
   circlePoints, damageAnswer, damagedLine, damageRows, damageSaid, damageSaidIn, damageStands, damageTree, damageVerdict, damageWaiting, damageWords, drawnAsk, drawnResult, loadName, loadShown, loadsShown,
   readDamageAsk, readDamagedPart, said, saysInches, stateOf, suggestedRows, type DamagedPart, type DamageSaid, type PartDamageAsk, type PartDamageJob,
 } from "../lib/part-damage";
@@ -205,4 +206,34 @@ test("the part's loads and supports are marked on the damaged part, each load at
   assert.deepEqual([marks.arrows.length, marks.held.length], [1, 1]);
   assert.deepEqual(setupMarks(PANEL.setup, READ.drawing, sizes, { mark: null }, { loads: false, supports: false }).labels, []);
   assert.deepEqual(setupMarks(PANEL.setup, READ.drawing, new Map(), { mark: null }, { loads: true, supports: false }).labels, [], "a load with no size to say is not marked");
+});
+
+// ADR-0237 amendment 1: an answer worked before a change is not the part's, and damage left out of a run is said
+const HELD = fixture("planner/part-approve-damage").setup as PartSetup;
+const plied = (ply: object): PartSetup => ({ ...HELD, regions: HELD.regions.map((r) => ({ ...r, plies: r.plies.map((p) => ({ ...p, ...ply })) })) });
+
+test("what changed since a damaged part was worked is named by what of the setup it is; the same setup in another order, or a point only read, is no change", () => {
+  const turned = Object.fromEntries(Object.entries(HELD).reverse()) as PartSetup;
+  assert.equal(changedSince(HELD, turned), null);
+  assert.equal(changedSince(HELD, { ...HELD, probes: [{ id: "P1", wall: "W1", at_mm: [1, 2, 0] }] }), null);
+  assert.equal(changedSince(HELD, plied({ material: "as4-8552" })), "material");
+  assert.equal(changedSince(HELD, plied({ thickness_mm: 0.2 })), "layup");
+  assert.equal(changedSince(HELD, { ...HELD, regions: HELD.regions.map((r) => ({ ...r, plies: [...r.plies, r.plies[0]] })) }), "material and layup");
+  assert.equal(changedSince(HELD, { ...HELD, supports: [], loads: [] }), "supports and loads");
+  assert.equal(changedSince(HELD, { ...HELD, criterion: "tsai_wu" }), "failure criterion");
+  assert.equal(changedSince(HELD, { ...HELD, temperature_C: 80 }), "setup", "a value nobody named here still counts");
+  // a material of the engineer's own put right under the same name: the plies read the same and the answer is still old
+  const own = (E1_MPa: number): PartSetup => ({ ...HELD, materials: [{ id: "own", name: "own", E1_MPa, E2_MPa: 9e3, G12_MPa: 5e3, nu12: 0.3 }] });
+  assert.equal(changedSince(own(150e3), own(120e3)), "material");
+});
+
+test("damage left out of a run, or lost as the part was drawn again, is said with its size, in the engineer's unit", () => {
+  const asked = damageWaiting([PROPOSED])!.asked;
+  assert.equal(apartWords({ is: "left_out", asked, inches: true }, MAP),
+    "The damage is left out of this answer: 0.9449 in (24 mm) across on W1 (Skin panel). What is shown is the part without it. Ask to work the damage for the load the damaged part carries.");
+  assert.equal(apartWords({ is: "lost", asked, inches: false }, null),
+    "The damage was not carried over to the part as it is drawn now: 24 mm across. Nothing shown here includes it. State it again to work it.");
+  // the patch was sized for the part as it was: the tree lists the damage alone, with why
+  const rows = damageTree({ asked, result: null, inches: false, note: "Not in the answer shown" }, null, MAP);
+  assert.deepEqual(rows.map((r) => [r.id, r.detail]), [["damage", "Not in the answer shown"]]);
 });

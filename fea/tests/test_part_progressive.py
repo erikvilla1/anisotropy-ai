@@ -24,6 +24,14 @@ from anisotropy_fea.part_job import headline
 from anisotropy_fea.part_setup import PartSetupRefused, check_part_setup
 from anisotropy_fea.part_standing import standing_of
 
+def softening(mapped: dict, **more) -> dict:
+    """The strip free to narrow as a whole part: its edge at y = 0 on rollers along y, in place of the symmetry plane a crack band is
+    not answered on (ADR-0205 amendment 9). Its layup is the same about its middle, so nothing turns that edge and the state is one."""
+    made = free_to_narrow(mapped, analysis="progressive", **more)
+    made["supports"][1] = {"id": "S2", "on": made["supports"][1]["on"], "holds": "held", "freedoms": ["y"]}
+    return made
+
+
 PAGE = Path(__file__).resolve().parents[2] / "tests/fixtures/part-page/skin-panel-surface.json"
 
 
@@ -63,6 +71,7 @@ def test_the_check_names_what_a_progressive_analysis_needs(strip):  # noqa: F811
     assert "not both together" in says["loads"]  # the loads are raised, or the moves
     says = {p["where"]: p["says"] for p in check_part_setup(mapped, moved | {"loads": []})["problems"]}
     assert "softened by their fracture energies" in says["S1"] and "crack band" in says["S1"]  # a pull needs the crack band
+    moved["supports"][1] = softening(mapped)["supports"][1]
     assert not check_part_setup(mapped, moved | {"loads": [], "law": "crack band"})["problems"]
     with_modes = copy.deepcopy(made) | {"modes": 3}
     with pytest.raises(part_solve.PartSolveRefused):
@@ -136,7 +145,7 @@ def test_with_fracture_energies_the_strip_softens_its_plies_and_carries_what_the
     """In one state everywhere a crack band and a ply discount start every mode at the same load; the strip gives way at the ply
     discount's last failure to within the bisection's half per cent. The published energies are used and named."""
     path, mapped = strip
-    made = free_to_narrow(mapped, analysis="progressive", law="crack band")
+    made = softening(mapped, law="crack band")
     solved = part_solve.solve(path, mapped, made, element_size_mm=size)
     found = solved.answer["progressive"]
     lamina = library_material(MATERIAL).lamina
@@ -150,11 +159,42 @@ def test_with_fracture_energies_the_strip_softens_its_plies_and_carries_what_the
     assert "crack band" in found["says"]
 
 
+@pytest.mark.parametrize("pulled", [False, True])
+@pytest.mark.parametrize(("cut", "named"), [
+    ({"holds": "symmetry", "normal": "y"}, "S2 is a symmetry plane"),
+    ({"holds": "symmetry", "normal": "x"}, "S2 is a symmetry plane"),
+    ({"holds": "held", "freedoms": ["rz", "y", "rx"]}, "S2 holds its edges in y, rx and rz, as a symmetry plane does"),
+])
+def test_a_crack_band_is_not_answered_on_a_part_cut_at_a_symmetry_plane(strip, cut, named, pulled):  # noqa: F811
+    """A break along the cut would take its energy twice, once in the part and once in its mirror image (ADR-0205 amendment 9). The
+    check says so before any solve, whichever name the cut goes by, and the solve refuses it in the same words."""
+    path, mapped = strip
+    made = pulled_by_its_end(mapped) if pulled else softening(mapped, law="crack band")
+    made["supports"][1] = {"id": "S2", "on": made["supports"][1]["on"]} | cut
+    checked = check_part_setup(mapped, made)
+    says = {p["where"]: p["says"] for p in checked["problems"]}
+    assert checked["state"] != "ready" and list(says) == ["S2"]
+    assert says["S2"].startswith(named) and "would read too strong" in says["S2"] and says["S2"].endswith("Model the whole part")
+    with pytest.raises(part_solve.PartSolveRefused, match="would read too strong"):
+        part_solve.solve(path, mapped, made, element_size_mm=10.0)
+
+
+def test_other_answers_on_a_cut_part_stay_as_they_are(strip):  # noqa: F811
+    """The ply discount uses no fracture energy, a static answer breaks nothing, and an edge held any other way is no cut."""
+    _, mapped = strip
+    assert not check_part_setup(mapped, free_to_narrow(mapped, analysis="progressive"))["problems"]
+    assert not check_part_setup(mapped, free_to_narrow(mapped))["problems"]
+    for freedoms in (["y"], ["y", "rx"], ["y", "z", "rx", "rz"]):
+        made = softening(mapped, law="crack band")
+        made["supports"][1]["freedoms"] = freedoms
+        assert not check_part_setup(mapped, made)["problems"]
+
+
 def test_the_check_reads_the_fracture_energies_a_setup_states(strip):  # noqa: F811
     _, mapped = strip
     stated = {"material": MATERIAL, "fibre_tension_kj_m2": 80.0, "fibre_compression_kj_m2": 100.0, "matrix_mode_one_kj_m2": 0.3,
               "matrix_mode_two_kj_m2": 0.8}
-    made = free_to_narrow(mapped, analysis="progressive", fracture_energies=[stated])
+    made = softening(mapped, fracture_energies=[stated])
     assert not check_part_setup(mapped, made)["problems"]
     static = free_to_narrow(mapped, fracture_energies=[stated])
     with pytest.raises(PartSetupRefused, match="progressive failure analysis"):
@@ -163,11 +203,11 @@ def test_the_check_reads_the_fracture_energies_a_setup_states(strip):  # noqa: F
         check_part_setup(mapped, made | {"law": "ply discount"})
     with pytest.raises(PartSetupRefused, match="progressive failure analysis's"):
         check_part_setup(mapped, free_to_narrow(mapped, law="crack band"))
-    assert not check_part_setup(mapped, free_to_narrow(mapped, analysis="progressive", law="crack band"))["problems"]
-    other = free_to_narrow(mapped, analysis="progressive", fracture_energies=[stated | {"material": "as4-3501-6"}])
+    assert not check_part_setup(mapped, softening(mapped, law="crack band"))["problems"]
+    other = softening(mapped, fracture_energies=[stated | {"material": "as4-3501-6"}])
     says = {p["where"]: p["says"] for p in check_part_setup(mapped, other)["problems"]}
     assert "which no ply is made of" in says["fracture_energies"]
-    wrong = free_to_narrow(mapped, analysis="progressive", fracture_energies=[stated | {"matrix_mode_one_kj_m2": 0.0}])
+    wrong = softening(mapped, fracture_energies=[stated | {"matrix_mode_one_kj_m2": 0.0}])
     with pytest.raises(PartSetupRefused, match="from 0.01 to 1000 kJ/m"):
         check_part_setup(mapped, wrong)
 
@@ -176,7 +216,7 @@ def test_the_energies_a_setup_states_are_the_ones_the_plies_soften_by(strip):  #
     path, mapped = strip
     stated = {"material": MATERIAL, "fibre_tension_kj_m2": 40.0, "fibre_compression_kj_m2": 50.0, "matrix_mode_one_kj_m2": 0.2,
               "matrix_mode_two_kj_m2": 0.6}
-    made = free_to_narrow(mapped, analysis="progressive", fracture_energies=[stated])
+    made = softening(mapped, fracture_energies=[stated])
     found = part_solve.solve(path, mapped, made, element_size_mm=5.0).answer["progressive"]
     assert found["law"] == "crack band"
     assert found["fracture_energies"] == [stated | {"from": "stated in the setup"}]
@@ -185,7 +225,7 @@ def test_the_energies_a_setup_states_are_the_ones_the_plies_soften_by(strip):  #
 def test_the_crack_band_asks_for_the_energies_of_a_material_without_published_ones(strip, monkeypatch):  # noqa: F811
     path, mapped = strip
     monkeypatch.setattr(part_damage, "PUBLISHED_ENERGIES", {})
-    made = free_to_narrow(mapped, analysis="progressive", law="crack band")
+    made = softening(mapped, law="crack band")
     with pytest.raises(part_solve.PartSolveRefused, match="none are known for"):
         part_solve.solve(path, mapped, made, element_size_mm=5.0)
     # the setup's check says so before any solve, so an agent can ask for them: under loads the ply discount is the other way
@@ -204,7 +244,7 @@ def test_the_crack_band_asks_for_the_energies_of_a_material_without_published_on
 def pulled_by_its_end(mapped: dict, move_mm: float = 4.0, **more) -> dict:
     """The strip free to narrow with no load on it, its end at x = LENGTH held along x and moved by `move_mm`: a coupon pulled by
     its grip, its plies softened by their fracture energies."""
-    made = free_to_narrow(mapped, analysis="progressive", law="crack band") | {"loads": []}
+    made = softening(mapped, law="crack band") | {"loads": []}
     made["supports"].append({"id": "S3", "on": [{"wall": "W1", "edge": edge_at(mapped, LENGTH)["id"]}], "holds": "held",
                              "freedoms": ["x"], "moves_mm": [move_mm, 0.0, 0.0]})
     return made | more
@@ -214,7 +254,7 @@ def pulled_by_its_end(mapped: dict, move_mm: float = 4.0, **more) -> dict:
 def test_a_strip_pulled_by_a_moved_support_answers_its_curve_its_stiffness_and_its_largest_force_as_laminate_theory(strip, size):  # noqa: F811
     """Free to narrow, the strip is in one state all over, so laminate theory worked by hand gives the curve: the stiffness it
     starts at, the move and the force at which the 90 degree plies crack, and the largest force, where the 0 degree fibres break.
-    The moved end shares a corner with the symmetry edge, listed before it: that node moves with the end."""
+    The moved end shares a corner with the edge on rollers, listed before it: that node moves with the end."""
     path, mapped = strip
     solved = part_solve.solve(path, mapped, pulled_by_its_end(mapped), element_size_mm=size)
     found = solved.answer["progressive"]
@@ -298,7 +338,7 @@ def gripped_along_the_pull(mapped: dict, move_mm: float = 4.0, **more) -> dict:
 def test_a_strip_gripped_along_the_pull_alone_is_held_as_a_whole_and_answers_as_laminate_theory(strip):  # noqa: F811
     """Its supports leave the strip free to move as a whole four ways, and the moves push it in none: it is held there at the
     fewest points, which the answer says, and it carries what laminate theory worked by hand says, the same as the strip held on
-    a symmetry plane, on three meshes."""
+    rollers along its lower edge, on three meshes."""
     path, mapped = strip
     made = gripped_along_the_pull(mapped)
     assert not check_part_setup(mapped, made)["problems"]
@@ -313,10 +353,10 @@ def test_a_strip_gripped_along_the_pull_alone_is_held_as_a_whole_and_answers_as_
     assert pull["largest_force_n"] == pytest.approx(last[1] * WIDTH * 1e-3, rel=2e-3)
     assert pull["at_move_mm"] == pytest.approx(last[0] * LENGTH, rel=2e-3)
     assert found["ultimate_settled"] is True and len(found["meshes"]) == 3
-    on_a_plane = part_solve.solve(path, mapped, pulled_by_its_end(mapped), element_size_mm=5.0).answer["progressive"]["moved"][0]
+    on_rollers = part_solve.solve(path, mapped, pulled_by_its_end(mapped), element_size_mm=5.0).answer["progressive"]["moved"][0]
     alone = part_solve.solve(path, mapped, made, element_size_mm=5.0).answer["progressive"]["moved"][0]
     for key in ("start_stiffness_n_per_mm", "largest_force_n", "at_move_mm"):
-        assert alone[key] == pytest.approx(on_a_plane[key], rel=1e-6)
+        assert alone[key] == pytest.approx(on_rollers[key], rel=1e-6)
     whole = next(c for c in solved.answer["checks"] if c["name"] == "held as a whole")
     assert whole["passed"] is True and len(whole["holds"]) == 4 and "its supports' moves do not push it" in whole["says"]
     assert sorted({h["along"] for h in whole["holds"]}) == ["y", "z"]  # never along the pull
