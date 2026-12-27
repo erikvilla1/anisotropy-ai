@@ -318,9 +318,9 @@ function wayOf(text: string, routed: ChatRoute, s: ChatState): ChatRoute | null 
   const held = { of: "plies" as const, modes: s.ways ?? [] }, judges = VERDICTS.has(routed.route) || (routed.route === "other-case" && asksFailure(text));
   const known = wayAsked(text, held, judges);
   if (!known) return null;
-  // a way may be what makes the case another one ("with a bolt in the hole"): the case is read from the whole message, and from what is left of
-  // it only where the whole names no case but "another"
-  const whole = otherCase(text, s.form, s.solved), other = whole && whole.named.join() !== "another case" ? whole : otherCase(known.rest, s.form, s.solved);
+  // what is said of a hole ("the hole and a bolt in it") makes the case another one, so it is read from the whole message; any other case is read
+  // from what is left once the way is out of it, since the way itself ("fatigue") is no other case
+  const whole = otherCase(text, s.form, s.solved), other = whole?.named.some((name) => /\bhole\b/.test(name)) ? whole : otherCase(known.rest, s.form, s.solved);
   return { route: "way", ways: known.ways, rest: known.rest, other };
 }
 
