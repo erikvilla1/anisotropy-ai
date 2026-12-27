@@ -40,6 +40,7 @@ test("a scarf stated in the opening chat goes to its page and is worked at once:
   await expect(page.getByTestId("scarf-card-lead")).toHaveText(/^By hand calculation it carries up to [\d,.]+\sN\/mm in tension, an upper estimate, before a 90° ply cracks between its fibres/);
   expect(sent.plans).toEqual([{ ask, scarf: {} }]);
   await expect(cards(page)).toContainText("Treat the load as an upper estimate, and do not use it as the load the repair may carry.");
+  await expect(cards(page)).toContainText("This calculation applies no factor of safety, and one in your message may be missed");
   await expect(cards(page)).toContainText("The load worked was above the tested load every time, by enough to matter.");
   await expect(cards(page)).toContainText("What gives out first is not proven either");
   await expect(cards(page)).toContainText("plies coming apart");

@@ -72,6 +72,8 @@ function reachWords(table: ScarfTable, first: "bond" | ScarfSide, at: Place, als
   return `${mode === "transverse tension" ? `${ply} cracks between its fibres` : mode === "longitudinal tension" ? `the fibres of ${ply} break` : /(?:tension|compression|shear)$/.test(mode) ? `${ply} reaches its strength in ${mode.split(" ").at(-1)}${along}` : `${ply} reaches its strength`} in ${where}`;
 }
 
+/** On every answer, as on a bolted and a bonded one's: a scarf has no place for a factor of safety, and nothing tells when one in the message was missed. */
+export const FACTOR = "This calculation applies no factor of safety, and one in your message may be missed, so check the load and the length against it yourself.";
 /** What this method was held against and how it came out (ADR-0243 amendment 3): the limits of its use, said wherever a load or a length is. */
 const COMPARED_WITH = "This method was compared with only two published scarf repairs, a thin and a thick one from one report, both cut right across and tested hot and wet. The load worked was above the tested load every time, by enough to matter";
 export const UPPER = `Treat the load as an upper estimate, and do not use it as the load the repair may carry. ${COMPARED_WITH}.`;
@@ -177,10 +179,11 @@ function pliesSaid(report: ScarfReport, table: ScarfTable): ScarfSaid {
     rest: [...reached.slice(1).map((r) => `In ${sideName(table, r.side)}: ${reachWords(table, r.side, r)} at ${shown(r.load)} ${unit.load}. ${at(r)}`), ...under, ...fibreLines(report, table), ...cautions(report, table)] };
 }
 
-/** How far to trust the number, right under it and before anything else, wherever a load is worked: as a length where a length is what leads. */
+/** How far to trust the number, right under it and before anything else: that no factor of safety is in it, then, wherever a load is worked, how it
+ * compared with tests, as a length where a length is what leads. */
 function trust(report: ScarfReport, asks: ScarfAsks = "outside"): string[] {
   const { lengths: { whole }, load, shape } = report, length = load !== null && !!whole && !whole.any && (asks === "length" || shape.found && (asks === "strength" || asks === "whole"));
-  return report.strength ? [length ? LEAST : UPPER, FIRST, HOT_WET] : [];
+  return [FACTOR, ...(report.strength ? [length ? LEAST : UPPER, FIRST, HOT_WET] : [])];
 }
 /** The words of an answer: what was asked, first and large. */
 export function scarfSaid(asks: ScarfAsks, report: ScarfReport, table: ScarfTable): ScarfSaid {
@@ -277,7 +280,7 @@ export function scarfCompareView(compared: ScarfCompared, table: ScarfTable, rep
   const table_ = (own: ScarfComparedRow | null): CompareView["table"] => ({ caption: `The scarf at each ${name}`, head: [cap(name), `Length (${unit.length})`, ...(compared.path === "scarf.slope" ? [] : ["Slope"]), `Carries up to (${unit.load})`, "First to give out"],
     rows: (compared.rows ?? []).map((r) => ({ own: r === own, cells: r.refused ? [String(r.value), r.refused, ...(compared.path === "scarf.slope" ? [] : [""]), "", ""]
       : [compared.path === "scarf.slope" ? at(r).replace(/ /g, "\u00a0") : at(r), r.length ? shown(r.length) : "–", ...(compared.path === "scarf.slope" ? [] : [r.slope ? slopeWords(r.slope) : "–"]), r.strength ? shown(r.strength.load) : "–", r.strength ? cap(reachWords(table, r.strength.first, r.strength, r.strength.also)) : "–"] })) });
-  const rest = [...(loads || lengths ? [lengths ? LEAST : UPPER, FIRST, HOT_WET] : []), ...(!report && (loads || lengths) ? ["Checked: the bond in shear, and every strength stated."] : []), ...comparedCautions(rows, at, report, table)];
+  const rest = [FACTOR, ...(loads || lengths ? [lengths ? LEAST : UPPER, FIRST, HOT_WET] : []), ...(!report && (loads || lengths) ? ["Checked: the bond in shear, and every strength stated."] : []), ...comparedCautions(rows, at, report, table)];
   if (!lengths && !loads) return { lead: `The scarf at ${listed(rows.map(at))}`, second: "No load it carries can be worked without the adhesive's shear strength.", rest, method: scarfMethod(report, way), graph: null, table: table_(null) };
   const is = (r: ScarfComparedRow) => (lengths ? r.needed!.length : r.strength!.load), isUnit = lengths ? unit.length : unit.load;
   const best = rows.reduce((b, r) => ((lengths ? is(r) < is(b) : is(r) > is(b)) ? r : b)), least = rows.reduce((b, r) => ((lengths ? is(r) > is(b) : is(r) < is(b)) ? r : b));

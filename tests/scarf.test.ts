@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
-import { asksOf, asksWhy, keptScarf, lengthsTable, loadBars, scarfAnswers, scarfCompareView, scarfGraph, scarfNext, scarfSaid, scarfTitle, scarfValues, SCARF_EXAMPLES, SCARF_START, FIRST, HOT_WET, LEAST, UPPER, type ScarfAsks, type ScarfReport } from "../lib/scarf";
+import { asksOf, asksWhy, keptScarf, lengthsTable, loadBars, scarfAnswers, scarfCompareView, scarfGraph, scarfNext, scarfSaid, scarfTitle, scarfValues, SCARF_EXAMPLES, SCARF_START, FIRST, HOT_WET, LEAST, UPPER, FACTOR, type ScarfAsks, type ScarfReport } from "../lib/scarf";
 import { readJoint, readRepair, readScarf, routeStart } from "../lib/work-intent";
 import { routeWorkspace } from "../lib/draft";
 import { routeCadAsk } from "../lib/cad-chat";
@@ -33,7 +33,7 @@ test("the load leads as a calculation with what gives out first, and says what w
   assert.ok(s.rest.includes("Checked: the bond in shear, every ply of the skin and every ply of the patch."));
   const not = s.rest.find((l) => l.startsWith("Not checked: "))!;
   for (const words of ["plies coming apart", "the plies' shear through their own thickness, which can lower the load the bond fails at by several percent", "moisture and heat", "cover plies"]) assert.ok(not.includes(words), words);
-  assert.deepEqual(s.rest.slice(0, 3), [UPPER, FIRST, HOT_WET]); // right under the load, before anything else
+  assert.deepEqual(s.rest.slice(0, 4), [FACTOR, UPPER, FIRST, HOT_WET]); // right under the load, before anything else
   // the four limits this page is released with: an upper estimate, how it read against the tests, the first failure not matched, two repairs only
   for (const words of ["upper estimate", "do not use it as the load the repair may carry", "only two published scarf repairs", "from one report", "hot and wet", "above the tested load every time, by enough to matter"]) assert.ok(UPPER.includes(words), words);
   for (const words of ["do not build to it", "only two published scarf repairs", "above the tested load every time", "can be too short"]) assert.ok(LEAST.includes(words), words);
@@ -42,15 +42,29 @@ test("the load leads as a calculation with what gives out first, and says what w
   // one modulus a side: nothing is said of plies
   const plates = scarfSaid("strength", PLATES.report!, PLATES.scarf);
   assert.match(plates.lead, /^By hand calculation it carries up to 7,?920 lb\/in in tension, an upper estimate, before the aluminium reaches its strength$/);
-  assert.doesNotMatch(plates.rest.filter((l) => ![UPPER, FIRST, HOT_WET].includes(l)).join(" "), /plies coming apart|every ply/);
+  assert.doesNotMatch(plates.rest.filter((l) => ![FACTOR, UPPER, FIRST, HOT_WET].includes(l)).join(" "), /plies coming apart|every ply/);
 });
 
 test("every load and length carries the caution, whatever was asked", () => {
   for (const a of [SLOPE, LENGTH, PLATES]) for (const asks of ALL) {
     const length = a === LENGTH && ["length", "strength", "whole"].includes(asks); // a load read too high is a length read too short
-    assert.deepEqual(scarfSaid(asks, a.report!, a.scarf).rest.slice(0, 3), [length ? LEAST : UPPER, FIRST, HOT_WET], asks);
+    assert.deepEqual(scarfSaid(asks, a.report!, a.scarf).rest.slice(0, 4), [FACTOR, length ? LEAST : UPPER, FIRST, HOT_WET], asks);
   }
-  assert.deepEqual(scarfCompareView(COMPARE.compared["2"], COMPARE.scarf)!.rest.slice(0, 3), [UPPER, FIRST, HOT_WET]);
+  assert.deepEqual(scarfCompareView(COMPARE.compared["2"], COMPARE.scarf)!.rest.slice(0, 4), [FACTOR, UPPER, FIRST, HOT_WET]);
+});
+
+test("every answer says once, first under the words, that no factor of safety is applied and that one in the message may be missed", () => {
+  // the plan has no place for one: "What is the largest load it can carry with a factor of safety of 2?" and "The factor of safety is 2. Will it hold?"
+  assert.match(FACTOR, /applies no factor of safety.*may be missed.*check the load and the length/);
+  const bare = structuredClone(SLOPE.report!); bare.strength = null; // the shear in the bond alone, with no load it carries
+  for (const report of [SLOPE.report!, bare]) for (const asked of [...ALL.map((a) => [a]), ["strength", "length"], ["bond", "whole", "outside"]] as ScarfAsks[][]) {
+    const said = scarfAnswers(asked, report, SLOPE.scarf);
+    assert.equal(said[0].rest[0], FACTOR, asked.join());
+    assert.equal(said.flatMap((s) => s.rest).filter((l) => l === FACTOR).length, 1, asked.join());
+  }
+  const none = structuredClone(COMPARE.compared["2"]);
+  for (const r of none.rows!) Object.assign(r, { strength: null, load: null });
+  for (const compared of [COMPARE.compared["2"], none]) assert.equal(scarfCompareView(compared, COMPARE.scarf)!.rest[0], FACTOR);
 });
 
 test("a load stated is held or not held, and never said to hold where a strength is not stated", () => {
@@ -95,7 +109,7 @@ test("the length a load needs leads, as the shortest on paper, with the bond's o
 
 test("the bond's peak is said with its place and its load; yielded from end to end, no peak is made up", () => {
   assert.equal(scarfSaid("bond", PLATES.report!, PLATES.scarf).lead, "The bond's shear stress peaks at 4.5 ksi, at the patch's thin edge");
-  assert.equal(scarfSaid("bond", PLATES.report!, PLATES.scarf).rest[3], "The repair gives out before that: at 7,920 lb/in the aluminium reaches its strength.");
+  assert.equal(scarfSaid("bond", PLATES.report!, PLATES.scarf).rest[4], "The repair gives out before that: at 7,920 lb/in the aluminium reaches its strength.");
   const s = scarfSaid("bond", SLOPE.report!, SLOPE.scarf);
   assert.equal(s.lead, "The bond is at its strength, 34 MPa, along the whole scarf");
   assert.match(s.second!, /the most the bond takes\.$/);
