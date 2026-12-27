@@ -138,6 +138,7 @@ def test_the_repairs_sections_are_read_but_kept_out_of_a_coupons_search():
     # amendment 6: the solve of the slice (ADR-0132) added a section to each theory page; the finite element one names `repair_model.py`
     slice_sections = {s.id for s in repair if s.source == "fea"}
     assert {s.id for s in repair} - slice_sections == {"engine:16-stepped-lap-bond", "engine:17-stepped-patch-repair", "engine:18-the-repair-s-plies-as-solids", "engine:19-bolted-joint"}  # the bolted patch, ADR-0236
+    assert {s.id for s in of_subject("scarf")} == {s.id for s in sections() if s.id.startswith("engine:20-flush-scarf-repair")} != set()  # its own subject, ADR-0243
     # ADR-0140: the bond followed until it lets go added Section 12, which names `repair_bond.py`; ADR-0141: the plies
     # damaged beside it added Section 13, which names `repair_plies.py`; ADR-0195: the strip gripped at its ends added 11.7;
     # ADR-0200: the patch's plies parting from each other added 13.5; ADR-0203: a ply whose shear yields and softens, 13.6;
@@ -149,7 +150,7 @@ def test_the_repairs_sections_are_read_but_kept_out_of_a_coupons_search():
     assert find("how long may an element be for a crack to soften in it?", among=repair)[0][0].id.endswith("13-2-the-band-a-crack-softens-in")
     assert find("how is the path followed past the peak load by the energy the bond spends?", among=repair)[0][0].id.endswith("12-3-the-path")
     assert set(repair) | set(of_subject("repair-references")) | set(of_subject("wing")) | set(of_subject("references")) | set(of_subject("part")) \
-        | set(of_subject("part-references")) | set(of_subject("our-shell")) | set(of_subject()) == set(sections())
+        | set(of_subject("part-references")) | set(of_subject("our-shell")) | set(of_subject("scarf")) | set(of_subject()) == set(sections())
     for question in ("how come the 0 ply carries most of the load", "why does the adhesive's shear stress peak at the end of a step?"):
         assert all(s.subject == "" for s, _ in find(question, limit=10)), question
     assert find("why does the adhesive's shear stress peak at the end of a step?", among=repair)[0][0].id == "engine:16-stepped-lap-bond"
@@ -164,7 +165,7 @@ def test_the_wings_sections_are_read_but_searched_only_by_their_subject():
     assert {s.id for s in wing} >= {"engine:13-wing", "engine:15-spar-caps-and-layups-that-change-along-the-span", "fea:10-the-wing-in-calculix"}
     assert all(s.subject == "wing" for s in wing)
     assert set(wing) | set(of_subject("references")) | set(of_subject("repair")) | set(of_subject("repair-references")) | set(of_subject("part")) \
-        | set(of_subject("part-references")) | set(of_subject("our-shell")) | set(of_subject()) == set(sections())
+        | set(of_subject("part-references")) | set(of_subject("our-shell")) | set(of_subject("scarf")) | set(of_subject()) == set(sections())
     assert "engine:14-design-rules-of-a-stack" in {s.id for s in of_subject()}  # a laminate's rules are not the wing's alone
     question = "why do spar caps carry the bending?"
     assert all(s.subject == "" for s, _ in find(question, limit=10))

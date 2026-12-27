@@ -1,7 +1,7 @@
 /** One value of a bonded joint compared at several, in its conversation (ADR-0184 amendment 32): what is asked of the engine, and its answer in
  * words, a graph and a table. Every number is the engine's (ADR-0001). Pure, so `tests/joint-compare.test.ts` holds it. */
 import { asksWhatItShouldBe, cap, listed, runsWords, withUnit, type CompareView } from "./compare-view";
-import { adhesiveName, type JointTable } from "./joint";
+import { adhesiveName, NOT_COMPARED, type JointTable } from "./joint";
 import { asksSeveral } from "./joint-chat";
 import { CATEGORICAL } from "./studio-colors";
 import { shown, unitText } from "./repair";
@@ -85,6 +85,7 @@ export function jointCompareView({ ask, joint, comparison: c }: JointCompared): 
     rest.push(several ? "The load it fails at is where the first part fails, the adhesive or an adherend whose strength is stated." : same ? `At every value ${what(first[0])} fails first.`
       : `What fails first changes: ${worked.map((r) => `${what(r.adhesives[0].first)} at ${withUnit(at(r), unit)}`).join(", ")}.`);
   }
+  if (measure !== "peak_shear" && measure !== null) rest.push(NOT_COMPARED);
   if (!c.stated) rest.push(`You named no values, so these are round ones about yours${c.present === null ? "" : `, ${withUnit(shown(c.present, 6), unit)}`}. Name others and they are worked the same way.`);
   const held = joint.applied?.load ?? joint.applied?.shear;
   const table = compareTable(c, { stress, force, unit, called, several });

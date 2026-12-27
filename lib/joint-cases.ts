@@ -3,7 +3,7 @@
  * them too. Pure, so `tests/joint-cases.test.ts` holds it. */
 import type { PlotSeries } from "@/components/workspace/card-plot";
 import { cap, listed, withUnit } from "./compare-view";
-import { adhesiveName, positionOf, type JointTable } from "./joint";
+import { adhesiveName, NOT_COMPARED, positionOf, type JointTable } from "./joint";
 import { CATEGORICAL } from "./studio-colors";
 import { shown, unitText } from "./repair";
 
@@ -163,6 +163,7 @@ export function jointCasesView({ ask, found }: Pick<JointCased, "ask" | "found">
     if ((ask.asks === "failure" || ask.asks === "breaks") && worked.some((c) => c.adhesives.some((a) => a.failure_load === null))) rest.push(short.length || worked.every((c) => c.adhesives.every((a) => a.elastic_limit_load !== null))
       ? "Where the adhesive is brittle, that is the load it fails at. State its plastic shear strain, and the load it fails at past its yield is worked out too." : "State the adhesive's shear strength and its plastic shear strain, and the load it fails at is worked out too.");
   }
+  if (worked.length && ["limit", "failure", "breaks", "whole"].includes(ask.asks)) rest.push(NOT_COMPARED);
   for (const c of found.cases) if (c.refused) rest.push(`${cap(caseSaid(c))} can't be worked: ${c.refused.replace(/\.$/, "")}.`);
   // values along the bond asked for: each joint's own at its steps' ends are the table, and the joints side by side the fold
   const sideBySide = summary(found, worked, { stress, force, length, two, several, glue }), along = { title: "Every value at the steps' ends", table: ends(found, worked, { stress, force, length, several, glue }) }, placed = !over && (ask.asks === "stations" || ask.asks === "forces");

@@ -499,7 +499,7 @@ test("an adhesive with a plastic strain is worked to the load it fails at: the h
   await page.getByTestId("joint-applied-load").fill("700");
   await page.getByTestId("joint-adhesives-0-plastic-strain").fill("0.12");
   await expect.poll(() => sent.at(-1)?.joint?.adhesives?.[0]?.plastic_strain).toBe(0.12);
-  await expect(page.getByTestId("joint-headline")).toHaveText("The adhesive has yielded at 700 N/mm but does not fail: its elastic limit is 386.1 N/mm, and it fails at 909.3 N/mm");
+  await expect(page.getByTestId("joint-headline")).toHaveText("The adhesive has yielded at 700 N/mm but does not fail in shear: its elastic limit is 386.1 N/mm, and it fails at 909.3 N/mm");
   await expect(page.getByTestId("joint-not-strength")).toContainText("Neither load is the joint's strength");
   await expect(page.getByTestId("joint-chart").locator("[data-zone]")).toHaveCount(2);
   await fromMenu(page, "joint-menu-more", '[data-testid="joint-show-strain"]');

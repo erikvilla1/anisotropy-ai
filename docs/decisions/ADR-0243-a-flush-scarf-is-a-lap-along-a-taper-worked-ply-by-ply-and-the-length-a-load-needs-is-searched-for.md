@@ -1,0 +1,46 @@
+# ADR-0243: A flush scarf is a lap along a taper, worked ply by ply, and the length a load needs is searched for
+
+- Status: Proposed
+- Date: 2026-12-26
+- Decided by: Founder, 2026-12-26 (chose "Start both now" on the brief "Add flush scarf repairs"; each change waits for his yes before it goes live) | Drafted by: Claude Code
+- Related: [ADR-0130](ADR-0130-a-bonded-repairs-hand-calculation-is-the-stepped-lap-as-a-shear-lag-model-in-the-engine-the-patchs-force-at-every-step-boundary-the-adhesives-elastic-limit-and-the-long-overlap-strength-of-a-yielding-adhesive.md), `engine/src/anisotropy_engine/scarf.py`, `engine/src/anisotropy_engine/repair/taper_lap.py`, `engine/docs/theory.md` Section 20
+- Area: engine
+- Index: A flush scarf repair or joint is a lap whose adherends' stiffnesses run in straight lines along the slope, one stretch between any two ply ends, the adhesive elastic and then perfectly plastic; the least of the bond's, the laminate's and the patch's load is its strength, and the shortest scarf for a load is searched for (proposed)
+
+## Context
+
+A repair or a joint could be stated with ledges only. A flush scarf, the most common structural repair of a thin laminate, was named as something the product cannot state. Its bond has no closed form once the two adherends differ, a temperature change is added, or the plies are stated.
+
+## Options considered
+
+1. The textbook scarf, an even shear stress of the load over the length: right for two like adherends only, and on the unsafe side for others.
+2. The stepped lap with many short steps: needs no new solver, and comes to the scarf from below, but its elastic limit is still about 7 % low with 96 steps.
+3. A lap along the taper, solved by finite elements in one dimension: one more kernel to keep.
+
+For the plies at a section: (a) each stack held by its own compliance, which gives a lone 45 degree ply at a feather edge far too much strain; (b) the section's strains, the plies stretching and contracting together.
+
+## Decision
+
+Option 3 with (b).
+
+- **What is stated.** The laminate and the patch each by one modulus or by plies; the patch left out is the plies removed, put back. The slope as N to 1, an angle, a length or a length for each ply; through the whole thickness, or part of it over a flat bottom.
+- **The answer** is the least of three loads: the adhesive's failure, or its elastic limit where no plastic strain is stated, and the laminate's and the patch's strength or first ply. The load that breaks fibres stands beside it. It is said to hold only where both sides' strengths were checked.
+- **The length** a load needs is searched from the shortest up, because it does not rise evenly with the load when the adherends or their expansions differ. For the same reason a longer scarf can carry less than the one found, and the answer says so.
+- **Temperature** is one free strain a side. The laminate's is that of the plies removed, so a patch of the same plies has no mismatch at any depth.
+- **What is left out** is listed in every answer: the pull across the bond (its average is given), bending of a part-depth repair, cover plies, moisture, fatigue, plies that part, and load that goes round a patch. With no shear strength for the adhesive no load is worked, and the answer names the sides' strengths it did not use.
+- **An answer is a balanced lap.** The forces left over, summed along the lap, are at most a millionth of what the bond carries, so no load is above the adhesive's strength times the length; a lap that cannot be brought there is refused.
+
+## Why (evidence)
+
+- NASA CR-112238 (1973), Example 4: the length printed is 3.780 in, and the search returns 3.781 in. Example 6: 56,700 psi printed, within 1 % (`engine/tests/test_scarf.py`, `engine/tests/test_taper_lap.py`).
+- For Example 4 in tension this gives 35,768 lb/in where NASA prints 29,691. It is the bond's load alone, with neither adherend's strength looked at. NASA's figure turns the sign of the thermal term and is a safe one, not a failure load.
+- Two like adherends give the closed form exactly; adherends exchanged give the same loads; a very long scarf takes what the laminate takes.
+- Tested repairs: no evidence yet. They carry cover plies and moisture, which this leaves out.
+
+## Consequences
+
+A scarf can be worked before any page shows it: nothing in the product calls this yet. A laminate of 50 plies takes about two seconds with its needed lengths. The page, the chat and the 3D comparison are later changes.
+
+## How we will know it was wrong
+
+The predicted load of a scarf without cover plies, tested to failure in the condition its properties were measured in, lies above the test by more than the test's scatter; or the 3D model of the same scarf puts the bond's elastic limit more than 10 % below this one.

@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { CATEGORICAL } from "@/lib/studio-colors";
 import {
-  adherendName, adhesiveName, BREAKS_LEAVE_OUT, breakLines, adhesiveRows, besideTable, forcesTable, JOINT_IS, JOINT_LEAVES_OUT, jointCheckSaid, jointHeadline,
+  adherendName, adhesiveName, breaksLeaveOut, breakLines, adhesiveRows, besideTable, forcesTable, JOINT_IS, JOINT_LEAVES_OUT, jointCheckSaid, jointHeadline,
   jointTotals, meshesTable, TEMPERATURE_IS, temperatureLines, temperatureTable, COMBINED_IS, THROUGH_BOUNDS, transverseLines,
   thicknessesSaid, thicknessLine, notAStrength, stateLoadSaid, stateOf, stepLoadsTable, strainSaid, yieldedSaid, loadStated, wholeSaid, type JointAnswer,
   type JointBasis, type JointCheck, type JointReport,
@@ -149,7 +149,7 @@ function Answer({ answer, stale, problem, checked, basis: workedWith }: { answer
               <figure className="ac-fig" data-testid="joint-breaks">
                 <figcaption>What fails first</figcaption>
                 {each((a) => list(breakLines(a, report)))}
-                <p className="studio-hint">{BREAKS_LEAVE_OUT}</p>
+                <p className="studio-hint">{breaksLeaveOut(report)}</p>
               </figure>
             ) : null}
             {show === "temperature" ? (
