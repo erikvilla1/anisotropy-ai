@@ -222,7 +222,7 @@ For the total force: keep it as it was stated (chosen), or ask for a width each 
 
 **How we will know it was wrong.** Engineers are asked for strengths after a change that was no new material, or a joint answers with a strength that was another material's.
 
-## Amendment 9, 2026-12-27 (a part said to be as another part is, and a material said of two plates; the founder asked for the fix, how it is read is not yet confirmed by the founder)
+## Amendment 11, 2026-12-27 (a part said to be as another part is, and a material said of two plates; the founder asked for the fix, how it is read is not yet confirmed by the founder)
 
 **Context.** The review of amendment 8 found two cases of a design that still kept a plate's old strengths and said nothing. Outer plates "of the same material as the middle plate" kept the steel's strengths: 288 N/mm was told for a joint that carries 216. And a design whose brass was said of both plates, planned for the outer ones alone, kept the middle plate's old strength: 288 N/mm for 192.
 
