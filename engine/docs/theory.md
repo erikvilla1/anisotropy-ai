@@ -1679,9 +1679,9 @@ An engineer states a laminate, or a strip of it, in a few values and asks for it
 
 A load that something fails at is the least of many ways to fail. The least can be a way that needs none of the missing value, alike in both workings, while another way is the least at the real one: glass is stiffer across its fibres, beside its modulus along them, than either value standing in. So such a load is given only where every stress it was picked from agrees too, or every strain over its limit for the maximum strain; no way to fail can then move under it.
 
-A strength that is not stated and that a ply is loaded towards leaves the load at most the one given (`at_most`): it can be said to fail, and never to hold. So does a hole in a strip whose width is not stated. In Tsai-Hill's cross term, and in the last load, a strength left out can lower the load as well as raise it, so there no load is given and the strength is asked for.
+A strength that is not stated and that a ply is loaded towards, by the load or by the cooling before it, leaves the load at most the one given (`at_most`): it can be said to fail, and never to hold. So does a hole in a strip whose width is not stated. In Tsai-Hill's cross term, and in the last load, a strength left out can lower the load as well as raise it, so there no load is given and the strength is asked for.
 
-**A hole** of diameter $`d`$ in the strip. The average stress over the width left is $`\bar\sigma_n = \bar\sigma\,w/(w - d)`$, and a strength is checked with it. The stress at the hole's edge, over the one far from it, is that of a wide plate that acts as one material (Lekhnitskii), for a symmetric laminate with no shear coupling:
+**A hole** of diameter $`d`$ in the strip. The average stress over the width left is $`\bar\sigma_n = \bar\sigma\,w/(w - d)`$, and a strength is checked with it. The stress at the hole's edge, over the one far from it, is that of a wide plate that acts as one material (Lekhnitskii), for a symmetric laminate with no shear coupling and a load along $`x`$ alone; for any other load no peak is given:
 
 ```math
 K_T^\infty = 1 + \sqrt{2\left(\sqrt{E_x/E_y} - \nu_{xy}\right) + E_x/G_{xy}}, \qquad K_T = K_T^\infty\,\frac{2 + (1 - d/w)^3}{3\,(1 - d/w)}
@@ -1689,11 +1689,13 @@ K_T^\infty = 1 + \sqrt{2\left(\sqrt{E_x/E_y} - \nu_{xy}\right) + E_x/G_{xy}}, \q
 
 The second is Heywood's correction for the strip's width, made for an isotropic strip. The plies' stress there is not worked.
 
-**After the first ply.** A ply that has cracked along its fibres keeps $`E_1`$ and loses $`E_2`$, $`G_{12}`$ and $`\nu_{12}`$; one whose fibres have broken loses all of them. The load is put on the softened laminate again, from nought, each ply left is held to maximum stress, and so on until too few plies are left to hold it in every direction (a strain above 20 %). The largest load on the way is the last (`last`). It is an estimate: a cracked ply still carries some load between its cracks, and plies also part from each other.
+**After the first ply.** A ply that has cracked along its fibres keeps $`E_1`$ and loses $`E_2`$, $`G_{12}`$ and $`\nu_{12}`$; one whose fibres have broken loses all of them. The load is put on the softened laminate again, from nought, each ply left is held to maximum stress, and so on until too few plies are left to hold it in every direction (a strain above 20 % at either outer face, since the middle of a bent laminate need not stretch). The largest load on the way is the last (`last`). It is an estimate: a cracked ply still carries some load between its cracks, and plies also part from each other.
 
 <!-- code: plies_report, plies_left -->
 
 Checks: `engine/tests/test_plies.py`. Single plies at an angle, cross-ply and angle-ply laminates are held to their closed forms, and every number to Sections 1 to 7 worked apart.
+
+**A change of what is stated.** A layup of more or fewer plies keeps the ply's thickness. Another ply, by its name or by both its moduli, keeps nothing measured on the old one: its strengths, strains at failure and expansions are asked for again. A direction said before or after a load is the load's sign, and one the load does not act in is refused.
 
 Not covered: plies of different materials in one laminate, plates held at their edges, bending over supports, buckling, moisture, fatigue, free edges.
 

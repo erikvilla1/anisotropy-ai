@@ -187,6 +187,9 @@ def test_a_load_given_with_values_left_out_is_the_one_with_them_stated(criterion
         if criterion != "tsai_wu" and draw.random() < 0.3:
             absent += [str(key) for key in draw.choice(["F1t", "F2t", "F2c", "F6"], 2, replace=False)]
         rows = {"applied": {"sx": draw.uniform(-200, 200), "sxy": draw.uniform(0, 80) * draw.integers(2)}, "check": {"criterion": criterion}}
+        if draw.random() < 0.4:  # cooled as well, and pushed along y or not
+            ply |= {"alpha1": -0.3e-6, "alpha2": 28e-6}
+            rows |= {"temperature": {"change": -draw.uniform(20, 200)}, "applied": rows["applied"] | {"sy": draw.uniform(-200, 0) * draw.integers(2)}}
         some, full = (plies_report(table(layup, laminate=stated, **rows))["strength"] for stated in (ply | dict.fromkeys(absent), ply))
         if some is None:
             continue
@@ -194,6 +197,15 @@ def test_a_load_given_with_values_left_out_is_the_one_with_them_stated(criterion
         assert some["ratio"] >= full["ratio"] * (1 - 1e-6) if some["at_most"] else some["ratio"] == pytest.approx(full["ratio"], rel=1e-5)
         assert full["holds"] or not some["holds"]
     assert given >= 4
+
+
+@pytest.mark.parametrize("applied, stress", [({"Nx": 100}, True), ({"Mx": 10}, False)])
+def test_a_load_per_width_is_not_said_to_hold_where_the_thickness_is_not_stated(applied, stress):
+    """Both values that stand for the thickness carry it, and a thin ply would not: the stress it fails at stands, and whether it holds is asked about."""
+    data = table("[0]4", laminate=STRENGTHS | {"ply_thickness": None}, applied=applied)
+    found = plies_report(data)["strength"]
+    assert plies_left(data, ["strength"]) == ["the ply's thickness"] and (found is not None) is stress
+    assert not stress or found["stress"][0] == pytest.approx(2150) and found["ratio"] is None and found["holds"] is None
 
 
 def test_a_strength_not_stated_leaves_the_load_at_most_and_never_says_it_holds():
@@ -243,6 +255,62 @@ def test_the_strength_is_the_same_however_small_or_large_the_load_stated(size):
     assert plies_report(table(laminate={"F6": 88}, applied={"Nx": size}))["strength"] is None, "no strength it is loaded towards is stated"
 
 
+def bent_strains(layup, moment, dead=()):
+    """The strain at the top face of a laminate bent by a moment of its own, its plies in `dead` keeping only what lies along their fibres."""
+    t, half, D = 0.14, len(layup) / 2, np.zeros((3, 3))
+    for n, angle in enumerate(layup):
+        c, s = math.cos(math.radians(angle)), math.sin(math.radians(angle))
+        turn = np.array([[c * c, s * s, c * s], [s * s, c * c, -c * s], [-2 * c * s, 2 * c * s, c * c - s * s]])
+        own = np.diag([E1, 1e-3, 1e-3]) if n in dead else np.array([[Q11, Q12, 0], [Q12, Q22, 0], [0, 0, G12]])
+        D += turn.T @ own @ turn * (((n + 1 - half) * t) ** 3 - ((n - half) * t) ** 3) / 3
+    return np.linalg.solve(D, np.array(moment, dtype=float)) * half * t
+
+
+@pytest.mark.parametrize("layup, moment", [([90] * 4, "Mx"), ([90] * 4, "Mxy"), ([0] * 4, "Mxy"), ([0] * 4, "Mx"), ([45, -45, -45, 45], "Mx")])
+def test_a_laminate_bent_until_nothing_holds_it_ends_at_its_first_ply(layup, moment):
+    """The middle of a bent laminate does not stretch, so its outer faces say when nothing carries: one direction of plies, all cracked or all broken, has no more load to give."""
+    after = bent_strains(layup, [moment == key for key in ("Mx", "My", "Mxy")], range(4))
+    assert layup == [0] * 4 and moment == "Mx" or np.max(np.abs(after)) > 0.2, "cracked, it folds under a moment of 1"
+    report = plies_report(table(layup, laminate=STRENGTHS, applied={moment: 5}))
+    assert report["last"]["ratio"] == pytest.approx(report["strength"]["ratio"]) and not report["last"]["after_first"]
+
+
+def test_a_cross_ply_bent_carries_past_its_cracks_and_no_further_than_its_fibres():
+    """[90/0/0/90] under Mx, as weak across its fibres pushed as pulled: the outer plies crack, and the two inner ones carry the moment alone over their own depth."""
+    last = plies_report(table("[90/0]s", laminate=STRENGTHS | {"F2c": 57.0}, applied={"Mx": 5}))["last"]
+    assert last["after_first"] and last["load"][3] == pytest.approx(1280 * (2 * 0.14) ** 2 / 6, rel=1e-3)
+
+
+@pytest.mark.parametrize("criterion", ["max_stress", "max_strain", "tsai_hill"])
+def test_a_strength_a_ply_is_loaded_towards_by_the_cooling_alone_is_named(criterion):
+    """Cooled, the plies are pulled across their fibres before any load, and the push takes that away: the strength they could have cracked at first is not stated."""
+    rows = {"applied": {"sx": -150, "sy": -150}, "temperature": {"change": -300}, "check": {"criterion": criterion}}
+    ply = STRENGTHS | {"alpha1": -0.3e-6, "alpha2": 28e-6}
+    assert plies_report(table(laminate=ply, **rows))["strength"]["ratio"] == 0
+    without = table(laminate=ply | {"F2t": None}, **rows)
+    found = plies_report(without)
+    if criterion == "tsai_hill":
+        assert found["strength"] is None and plies_left(without, ["strength"]) == ["the ply's strength across the fibres in tension"]
+        return
+    assert found["strength"]["unstated"] == ["F2t"] and found["strength"]["at_most"] and found["strength"]["holds"] is None and found["strength"]["others"] == []
+    assert any("across the fibres in tension" in line for line in found["not_checked"])
+
+
+def test_a_load_or_a_temperature_that_cannot_be_worked_gives_no_strength():
+    for rows in ({"applied": {"sx": 80}, "temperature": {"change": -150}}, {"applied": {"force": -5000}}):
+        found = plies_report(table(laminate=STRENGTHS, **rows))
+        assert found["strength"] is None and found["last"] is None and plies_left(table(laminate=STRENGTHS, **rows), ["strength"])
+
+
+def test_the_peak_at_a_hole_is_for_a_load_along_x_alone():
+    holed = {"hole": 6, "width": 60}
+    along = plies_report(table("[90]4", strip=holed, applied={"sx": -100}))
+    assert along["hole"] == plies_report(table("[90]4", strip=holed))["hole"] and along["hole"]["wide"] and any("for a load along x" in line for line in along["assumptions"])
+    for applied in ({"sy": 100}, {"sxy": 100}, {"sx": 100, "sy": 100}, {"ex": 0.001, "ey": 0.0}, {"Nx": 50, "Mx": 1}, {"direction": "shear"}, {"direction": "tension_across"}):
+        found = plies_report(table("[90]4", strip=holed, applied=applied))
+        assert found["hole"] is None and any("not along x alone" in line for line in found["not_checked"]), applied
+
+
 # ---- strains, units and refusals
 
 def test_one_strain_is_a_pull_and_two_hold_the_laminate():
@@ -259,7 +327,8 @@ def test_the_same_laminate_in_inches_and_pounds():
     assert two["units"]["stress"] == "ksi" and two["force"] == pytest.approx(8000 / 4.4482216) and two["strength"]["ratio"] == pytest.approx(one["strength"]["ratio"]) and two["strain"]["eps"] == pytest.approx(one["strain"]["eps"])
 
 
-@pytest.mark.parametrize("rows, words", [({"strip": {"width": 5, "hole": 5}}, "as wide as the strip"), ({"check": {"factor": 0.5}}, "1 or more"), ({"check": {"f12_star": 1.2}}, "between -1 and 1"), ({"check": {"criterion": "puck"}}, "one of")])
+@pytest.mark.parametrize("rows, words", [({"strip": {"width": 5, "hole": 5}}, "as wide as the strip"), ({"check": {"factor": 0.5}}, "1 or more"), ({"check": {"f12_star": 1.2}}, "between -1 and 1"), ({"check": {"criterion": "puck"}}, "one of"),
+                                         ({"laminate": {"eps2t": 0.5}}, "a ratio"), ({"applied": {"sx": 80, "direction": "compression"}}, "a direction alone")])
 def test_a_table_that_is_no_laminate_is_refused(rows, words):
     with pytest.raises(ValueError, match=words):
         plies_report(table(**rows))
@@ -279,6 +348,63 @@ def test_a_load_stated_takes_the_place_of_one_of_another_way_and_a_push_stays_on
     with pytest.raises(ValueError, match="one way"):
         describe_plies(held, [{"path": "applied.force", "value": 5, "unit": "kN"}, {"path": "applied.sx", "value": 5, "unit": "MPa"}])
     assert "force -5 kN" in "; ".join(plies_words(held, [{"path": "applied.force", "value": 5, "unit": "kN"}]))
+
+
+def said(path, value, unit=None):
+    return {"path": path, "value": value, "unit": unit}
+
+
+@pytest.mark.parametrize("first, then", [
+    ([said("applied.direction", "compression")], [said("applied.force", 32, "kN")]), ([said("applied.force", 32, "kN")], [said("applied.direction", "compression")]),
+    ([said("applied.sy", 900, "MPa")], [said("applied.direction", "compression_across")]), ([said("applied.direction", "compression_across")], [said("applied.sy", 900, "MPa")]),
+    ([said("applied.sx", 900, "MPa"), said("applied.sy", 1, "MPa")], [said("applied.direction", "compression")]), ([said("applied.sx", 900, "MPa"), said("applied.sxy", 5, "MPa")], [said("applied.direction", "compression")]),
+    ([said("applied.sx", -900, "MPa")], [said("applied.direction", "tension")]), ([said("applied.direction", "shear")], [said("applied.sxy", 30, "MPa")]), ([said("applied.sx", 40, "MPa")], [said("applied.direction", "shear"), said("applied.sxy", 30, "MPa")])])
+def test_a_direction_said_before_or_after_its_load_is_the_one_said_with_it(first, then):
+    start = table(strip={"width": 25})
+    second, once = describe_plies(describe_plies(start, first), then), describe_plies(start, [*first, *then] if first[0]["value"] != -900 else [said("applied.sx", 900, "MPa")])
+    assert second["applied"] == once["applied"] and "direction" not in second["applied"]
+
+
+@pytest.mark.parametrize("first, then", [
+    ([said("applied.sx", 80, "MPa")], [said("applied.direction", "shear")]), ([said("applied.direction", "shear")], [said("applied.force", 32, "kN")]), ([], [said("applied.direction", "tension_across"), said("applied.force", 32, "kN")]),
+    ([said("applied.Mx", 10, "N*mm/mm")], [said("applied.direction", "compression")]), ([], [said("applied.direction", "tension"), said("applied.sx", -80, "MPa")])])
+def test_a_direction_that_the_load_does_not_act_in_is_refused(first, then):
+    with pytest.raises(ValueError, match="said to act"):
+        describe_plies(describe_plies(table(), first), then)
+
+
+def test_a_load_of_nought_leaves_the_direction_that_is_asked():
+    assert describe_plies(table(applied={"sx": 80}), [said("applied.sx", 0, "MPa"), said("applied.direction", "shear")])["applied"] == {"direction": "shear"}
+    assert "applied" not in describe_plies(table(applied={"sx": 80}), [said("applied.sx", 0, "MPa")])
+
+
+def test_a_layup_of_fewer_plies_keeps_the_plys_thickness():
+    held = table("[0/90]2s", laminate=STRENGTHS | {"ply_thickness": None, "thickness": 2.0}, applied={"Nx": 400})
+    fewer = describe_plies(held, [said("laminate.layup", "[0/90]s")])
+    assert "thickness" not in fewer["laminate"] and fewer["laminate"]["ply_thickness"] == pytest.approx(0.25) and plies_report(fewer)["strength"]["ratio"] == pytest.approx(plies_report(held)["strength"]["ratio"] / 2)
+    assert describe_plies(held, [said("laminate.layup", "[45/-45]2s")])["laminate"]["thickness"] == 2.0
+    assert describe_plies(held, [said("laminate.layup", "[0/90]s"), said("laminate.thickness", 2.4, "mm")])["laminate"]["thickness"] == 2.4
+    rows = compare_plies(held, "laminate.layup", ["[0/90]2s", "[0/90]s"])["rows"]
+    assert rows[1]["strength"]["ratio"] == pytest.approx(rows[0]["strength"]["ratio"] / 2)
+
+
+def test_another_ply_leaves_the_strengths_of_the_one_there_was():
+    held = table(laminate=STRENGTHS | {"name": "carbon", "alpha1": 0.0, "alpha2": 3e-5, "eps1t": 0.015}, applied={"sx": 60})
+    moduli = [said("laminate.E1", 41, "GPa"), said("laminate.E2", 10.6, "GPa")]
+    kept = {"layup", "ply_thickness"}
+    for entries in ([said("laminate.name", "E-glass"), *moduli], moduli):
+        now = describe_plies(held, entries)
+        assert set(now["laminate"]) - {"name"} == kept | {"E1", "E2"} and now["laminate"].get("name") != "carbon" and plies_left(now, ["strength"]) and plies_report(now)["strength"] is None
+    assert set(describe_plies(held, [said("laminate.name", "E-glass")])["laminate"]) == kept | {"name"}
+    library = {"units": "mm-MPa", "laminate": {"layup": "[0/90]s", "library": "a carbon ply"}}
+    assert set(describe_plies(library, [said("laminate.name", "E-glass")])["laminate"]) == {"layup", "name"}
+    # one value changed, a word that says no material, and moduli that complete the ply are the same ply
+    assert describe_plies(held, [said("laminate.E2", 9, "GPa")])["laminate"]["F2t"] == 57 and describe_plies(held, [said("laminate.name", "the carbon plies")])["laminate"]["F2t"] == 57
+    assert describe_plies(table(laminate=STRENGTHS | {"E2": None}), [said("laminate.E1", 142, "GPa"), said("laminate.E2", 9, "GPa")])["laminate"]["F2t"] == 57
+
+
+def test_a_hole_of_nought_takes_the_hole_away():
+    assert describe_plies(table(strip={"width": 20, "hole": 5}), [said("strip.hole", 0, "mm")])["strip"] == {"width": 20}
 
 
 def test_two_layups_side_by_side():
