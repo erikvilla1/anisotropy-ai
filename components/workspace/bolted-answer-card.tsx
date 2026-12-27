@@ -6,6 +6,8 @@
 import type { ReactNode } from "react";
 import { boltedAnswers, boltedCompareView, boltedDesignView, boltedSizeView, boltedGraph, boltedMethod, boltedValues, matrixTables, rowsTable, ruleRows, RULES_HEAD, type BoltedAsks, type BoltedCompared, type BoltedReport, type BoltedWorked, type BoltedWorkedOut, type Uncounted } from "@/lib/bolted";
 import { workedOut } from "@/lib/joint-card";
+import { boltedSolvedLine } from "@/lib/bolted-other-case";
+import { inUnitsAsked } from "@/lib/bolted-units";
 import { boltedLoadTaken, variesBy, type ValuesUsed } from "@/lib/load-taken";
 import { unitText } from "@/lib/repair";
 import { AnswerCard } from "./answer-card";
@@ -36,11 +38,11 @@ function Graph({ graph, report }: { graph: "bolts" | "modes"; report: BoltedRepo
 }
 
 /** `asked` is what each question asks for, in the order asked, `questions` its own words where they are kept; `uncounted`: what of the message it does not count. */
-export function BoltedAnswerCard({ worked, asked, questions, uncounted = false, read = [], old, actions }: { worked: BoltedWorked; asked: BoltedAsks[]; questions?: string[]; uncounted?: Uncounted; read?: string[]; old?: ReactNode; actions?: ReactNode }) {
-  const { table, report } = worked, answers = boltedAnswers(asked, report, table, questions, uncounted).map((a, k) => (k ? a : { ...a, rest: [...a.rest, ...workedOut(read)] }));
+export function BoltedAnswerCard({ worked, asked, units = [], questions, uncounted = false, read = [], old, actions }: { worked: BoltedWorked; asked: BoltedAsks[]; /** the units the message asked for */ units?: string[]; questions?: string[]; uncounted?: Uncounted; read?: string[]; old?: ReactNode; actions?: ReactNode }) {
+  const { table, report } = worked, answers = boltedAnswers(asked, report, table, questions, uncounted).map((a) => ({ ...a, rest: [...inUnitsAsked(a, units), ...a.rest] })).map((a, k) => (k ? a : { ...a, rest: [...a.rest, ...workedOut(read)] }));
   const graphs = [...new Set(asked.map((a) => boltedGraph(a, report)))].filter((g): g is "bolts" | "modes" => g !== null), draws = asked.some((a) => a !== "outside"), matrix = asked.includes("movement") ? matrixTables(report) : null;
   return (
-    <AnswerCard testId="bolted-card" answers={answers} method={boltedMethod(report)} old={old} actions={actions} used={draws ? usedOf(worked, true) : undefined}
+    <AnswerCard testId="bolted-card" answers={answers} method={boltedMethod(report)} old={old} actions={actions} used={draws ? { ...usedOf(worked, true), solved: boltedSolvedLine(table, report) } : undefined}
       figures={draws ? <>{report.drawing ? <CardFigure title="How I read it" note={`${unitText(report.units.length)}, thickness drawn larger`}><BoltedDrawing report={report} drawing={report.drawing} /></CardFigure> : null}
         {graphs.map((graph) => <Graph key={graph} graph={graph} report={report} />)}
         {matrix ? <><CardFigure wide title="Stiffness matrix" note={matrix.note}><CompareTable table={matrix.matrix} /></CardFigure>

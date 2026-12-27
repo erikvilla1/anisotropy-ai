@@ -66,7 +66,7 @@ STEP_STATES = ("planned", "running", "done", "failed", "skipped")
 ENDED = ("done", "failed", "skipped")  # a step's states once it has ended
 # What a plan plans on: a kept `fea` project's coupon or plate, a kept `wing` project, a repair the page holds (no project), or a part read
 # from a STEP file with its setup, which the page holds too (ADR-0171).
-KINDS = ("coupon", "plate", "wing", "repair", "part", "joint", "bolted")
+KINDS = ("coupon", "plate", "wing", "repair", "part", "joint", "bolted", "scarf")
 # A request that asked no model is no plan: it is not counted against the day's planned requests.
 UNCOUNTED = ("capped", "unavailable")
 
@@ -329,6 +329,9 @@ class Checked:
     # what to ask the engineer when the model's second try still leaves out a value the work cannot be done without: a question made by code
     # of the values that are missing, asked instead of refusing the plan (ADR-0184 amendment 31)
     asking: str | None = None
+    # `asking` is put to the engineer at once: a word of the sentence and a sign of the plan disagree, and a plan turned round on being sent back
+    # would be the word's doing and nobody's (ADR-0184 amendment 48)
+    ask_now: bool = False
     # the sentence's cases when it states several, the words of each, and the one this plan sets up (ADR-0144 amendment 5)
     cases: list[str] = field(default_factory=list)
     case: str | None = None
@@ -2098,6 +2101,8 @@ def plan_with(assistant: Any, calls: list, *, view: Callable[[dict[str, Any] | N
     tried = [reading]
     if checked.final and not checked.ok:  # settled in the server's own words: no more try would change it
         return Planned("refused", unread=checked.unread, reason=checked.said or reason_of(shown_reasons(checked)))
+    if checked.ask_now and checked.asking and not checked.ok:
+        return Planned("question", question=checked.asking, unread=checked.unread, writer=reading.writer, model=reading.model)
     if not checked.ok:
         refused = {"plan": reading.raw, "reasons": checked.reasons}
         again = _billed(calls, ask(assistant, view(refused), schema, system))

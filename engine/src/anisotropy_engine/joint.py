@@ -25,6 +25,8 @@ stepped lap's shear-lag model of ADR-0130 for each adhesive stated, one at a tim
     [applied]   load (optional)      # along the joint, per unit width, tension positive
                 shear (optional)     # the in-plane shear load, per unit width
                 width (optional)     # the width the load acts on: the answer then gives each load as a total on it too
+                force_on (optional)  # the load was a total force on that width: "joint", "strip" or "unclear", which says what another width does to it
+                strip (optional)     # the width of the strip that force is on, once the joint's own is stated
     [temperature]  change            # the joint's temperature less the one at which it is free of stress, below zero on cooling
                    cure, service     # or the two temperatures: where it is free of stress, its cure's, and where it is loaded
     [stations]  divisions (optional) # equal parts of every step whose ends are reported; 1, the steps' ends alone, when not stated
@@ -173,7 +175,8 @@ STEP_KEYS = {"length": "length", "load_in_thickness": "length", "load_out_thickn
 STEP_REQUIRED = {"length", "load_in_thickness", "load_out_thickness"}
 ADHESIVE_KEYS = {"shear_modulus": "stress", "thickness": "length", "shear_strength": "stress", "plastic_strain": "strain", "design_strain": "strain", "design_share": "portion",
                  "tensile_modulus": "stress", "peel_strength": "stress", "name": None}
-APPLIED_KEYS = {"load": "N", "shear": "N", "width": "length"}
+APPLIED_KEYS = {"load": "N", "shear": "N", "width": "length", "force_on": None, "strip": "length"}
+FORCE_ON = ("joint", "strip", "unclear")  # whose width a total force was given with: the whole joint's, a strip's of it, or nobody has said (amendment 48)
 HELD_KEYS = {"load": "N", "load_share": "share", "shear": "N", "shear_share": "share"}
 BONDLINE_KEYS = {"from": "length", "to": "length", "count": "count"}
 TEMPERATURE_KEYS = {"change": "delta_T", "cure": "temperature", "service": "temperature"}
@@ -354,6 +357,10 @@ class Joint:
         shear = None if applied is None or "shear" not in applied else si(applied["shear"], "N", "The shear load", False)
         # the width the load acts on, where it is stated: the answer then also gives each load as a total on that width
         self.width_m = None if applied is None or "width" not in applied else si(applied["width"], "length", "The width the load acts on")
+        if applied is not None and "force_on" in applied and (applied["force_on"] not in FORCE_ON or "width" not in applied or "load" not in applied):
+            raise ValueError(f"What a total force is on is one of {', '.join(FORCE_ON)}, beside the load and the width it gives")
+        if applied is not None and "strip" in applied and (applied.get("force_on") != "strip" or not _number(applied["strip"], "The width of the strip a force is on") > 0):
+            raise ValueError("The width of the strip a force is on is stated beside a force on each strip")
         if 0 in (along, shear) and not (along or shear) and not self.change_k:  # with a temperature change, a load of zero is none
             raise ValueError("The load must not be zero: state a load, or leave it out and state each adhesive's shear strength")
         along, shear = along or None, shear or None  # beside another load, a load of zero is no load
@@ -1178,6 +1185,10 @@ def _bending(joint: Joint, adhesive: Adhesive, tensile: float | None, yields: bo
         if side in used:
             found[side] = tops[side] if reached[side] is None else reached[side]
             rows[side] |= loads(found[side])
+            if joint.strengths[side].of(-1.0) is None:  # bent, its other face may be pushed: said where no strength is held against that
+                states = bent_states(lap, found[side], yields and failure is not None and found[side] < failure)
+                if states.surfaces_pa(sides.index(side))[1][0] > 1e-6 * tops[side] / (lap.load_in, lap.load_out)[sides.index(side)].thickness_m:
+                    rows[side]["other_sign_unchecked"] = True
     elastic = None if limit is None else limit if reached["limit"] is None else reached["limit"]
     if elastic is not None:
         out["elastic_limit"] = loads(elastic)
@@ -1200,6 +1211,8 @@ def _bending(joint: Joint, adhesive: Adhesive, tensile: float | None, yields: bo
         if name in found:
             row["past_limit"] = beyond(found[name])
     out |= {"adherends": rows, "at_load": None, "first": None, "load": None, "missing": [side for side in sides if not rows[side]["checked"]]}
+    if soft and adhesive.peel_strength_pa is not None:  # a strength stated that nothing is held against: the peel may be what fails first
+        out["missing"].append("peel")
     if found:
         first = min(found, key=lambda name: found[name])
         if beyond(found[first]):
@@ -1221,6 +1234,107 @@ def _bending(joint: Joint, adhesive: Adhesive, tensile: float | None, yields: bo
     return out
 
 
+def _bent_answer(joint: Joint, adhesive: Adhesive, answer: dict, system: dict) -> dict:
+    """An adhesive's loads with the bending of the overlap in them (`_bending`), under the names `joint_report` gives them of the bond held flat, so
+    what says one says the other: the elastic limit, the load the adhesive fails at, and what fails first (`breaks`), where a strength it can be of
+    is stated. There `first` may be "peel" too, a load the adhesive fails before is None, and `first` is None, with what is `missing`, past the
+    elastic limit of an adhesive whose failure is not worked out."""
+    bent, force = answer["bending"], system["N"][0]
+    limit, failure = bent.get("elastic_limit"), bent.get("failure")
+    out = {"elastic_limit_load": None if limit is None else limit["load"], "elastic_limit_total": None if limit is None else limit["total"],
+           "reserve": None if limit is None else limit["reserve"]}
+    if failure is not None:
+        load = None if joint.load_n_per_m is None else joint.load_n_per_m / force
+        out |= {"failure_load": failure["load"], "failure_total": failure["total"], "failure_reserve": failure["reserve"],
+                "failure_over_limit": _reserve(failure["load"] * force, limit["load"] * force, force), "past_failure": load if load is not None and load > failure["load"] else None}
+    if "breaks" not in answer and not bent["peel"]["checked"]:
+        return {"bent": out}
+    rows, found, missing = {}, {}, []
+    for side in ("load_in", "load_out"):
+        rows[side] = dict(bent["adherends"][side])
+        if not rows[side]["checked"]:
+            missing.append(side)
+            continue
+        whole = answer["breaks"]["adherends"][side].get("whole")
+        if whole:
+            rows[side] |= {"whole": whole, "bond_holds": {key: value["load"] / whole for key, value in (("limit", limit), ("failure", failure)) if value is not None}}
+        found[side] = dict(rows[side])
+    if "peel" in bent["missing"]:
+        missing.append("peel")
+    peel = dict(bent["peel"])
+    if peel.get("load") is not None:
+        found["peel"] = dict(peel)
+    if failure is not None:
+        found["adhesive"] = failure
+        for row in (rows["load_in"], rows["load_out"], peel):  # what the adhesive fails before is not reached
+            if row.get("load") is not None and row["load"] > failure["load"]:
+                row |= {"load": None, "total": None, "reserve": None}
+    breaks = {"direction": "tension", "load": None, "first": None, "missing": missing}
+    if found:
+        first = min(found, key=lambda name: found[name]["load"])
+        if failure is None and (limit is None or found[first]["load"] > limit["load"]):
+            missing.append("shear_strength" if limit is None else "plastic_strain")
+        else:
+            breaks |= {"first": first, **{key: found[first][key] for key in ("load", "total", "reserve")}}
+    return {"bent": out | {"breaks": breaks | {"adherends": rows, "peel": peel}}}
+
+
+NOT_WORKED = {  # why a pulled lap that does bend has no bending worked, in words; every other reason of `_straight` is another kind of joint
+    "short": "the overlap is too short beside the parts' thickness", "unsettled": "the calculation does not settle there",
+    "free_length": "one part is much stiffer than the other, so how far each runs on outside the overlap has to be stated"}
+
+
+def not_bent(answer: dict) -> str | None:
+    """Why an adhesive's answer has no loads with the bending of the overlap in them, None where it has."""
+    return None if "bent" in answer else answer["bending"]["why"]
+
+
+def loads_of(answers: list[dict]) -> str | None:
+    """Which loads answers set side by side may be compared by (amendment 47): "bent" where the bending is worked, an answer of the same lap it could
+    not be worked for (`NOT_WORKED`) then having none, as the bond held flat reads as a gain beside a bent one; "flat" where that would mix a lap
+    that bends with a joint of another kind, or where the bending of none could be worked; None where none of them is a lap whose bending counts."""
+    whys = {not_bent(answer) for answer in answers}
+    if None in whys:
+        return "flat" if whys - {None} - NOT_WORKED.keys() else "bent"
+    return "flat" if whys & NOT_WORKED.keys() else None
+
+
+def with_bending(answer: dict) -> dict:
+    """An adhesive's answer with its loads those with the bending in them, under the names they have of the bond held flat."""
+    return {key: value for key, value in answer.items() if key not in ("breaks", "failure_load", "failure_total", "failure_reserve")} | answer["bent"]
+
+
+def peel_of(answer: dict) -> str:
+    """Whether the peel is in an adhesive's loads: "checked", "soft" where the adhesive is too soft for it, or "unstated" with no peel strength."""
+    peel = answer["bending"]["peel"]
+    return "checked" if peel["checked"] else "soft" if peel.get("why") == "soft" else "unstated"
+
+
+def runs_on(answers: list[dict]) -> dict:
+    """How far each adherend has to run on outside the overlap for the loads of every one of these answers to hold (`at_least`), or how far it was
+    said to (`stated`), where every answer has the same."""
+    rows, out = [answer["bending"]["free_length"] for answer in answers if "bent" in answer], {}
+    for side in ("load_in", "load_out"):
+        lengths, least = {row[side]["length"] for row in rows if row[side]["stated"]}, [row[side]["at_least"] for row in rows if not row[side]["stated"]]
+        out[side] = {"stated": not least, "length": lengths.pop() if len(lengths) == 1 and not least else None, "at_least": max(least, default=None)}
+    return out
+
+
+def side_by_side(sets: list[list[dict]]) -> tuple[dict | None, list[bool]]:
+    """What the loads of answers set side by side are of, one list of them (an answer for each adhesive) for each joint worked: `loads` (`loads_of`), `why`
+    some have no bending worked, the `peel` of each adhesive and the `free_length` they hold for, or None where no bending counts; and whether each
+    adhesive's peel counts in the loads of one of them, where one too soft for it has no load of failure beside it."""
+    answers = [answer for each in sets for answer in each]
+    loads, by_adhesive = loads_of(answers), [list(each) for each in zip(*sets, strict=True)]
+    peels = [loads == "bent" and any("bent" in answer and peel_of(answer) == "checked" for answer in each) for each in by_adhesive]
+    if loads is None:
+        return None, peels
+    bent = loads == "bent"
+    return {"loads": loads, "why": sorted({why for answer in answers if (why := not_bent(answer))}),
+            "peel": ["checked" if peels[k] else next((peel_of(answer) for answer in each if "bent" in answer), None) for k, each in enumerate(by_adhesive)] if bent else None,
+            "free_length": runs_on(answers) if bent else None}, peels
+
+
 def joint_report(joint: Joint, bending: bool = True) -> dict:
     """The joint's answer in its own units: its length and steps, and for each adhesive in the order stated, its name, the state
     under the load stated (`at_load`, None with no load), its elastic limit load (None with no shear strength) and the state at
@@ -1228,7 +1342,7 @@ def joint_report(joint: Joint, bending: bool = True) -> dict:
     it as a share of it, and by how much in the joint's unit of load). A joint whose adherends state in-plane shear moduli says which load
     it is answered under (`loading`), and, with both kinds of moduli, how the two limit each other (`interaction`); under both loads its
     elastic limit is both of them raised together (`elastic_limit_load`, `elastic_limit_shear`). `bending`, unless it is not wanted, what the
-    offset between the two adherends does to a joint of one bond (`_bending`): every other number is of the bond held flat."""
+    offset between the two adherends does to a joint of one bond (`_bending`), and its loads with that in them (`bent`, `_bent_answer`): every other number is of the bond held flat."""
     system = joint.system
     length = system["length"][0]
     unit = joint.load_n_per_m if joint.load_n_per_m is not None else system["N"][0]  # with no load stated: solved at one unit of load
@@ -1286,20 +1400,24 @@ def joint_report(joint: Joint, bending: bool = True) -> dict:
                 answers[-1]["bending"] = _bending(joint, adhesive, tensile, yields, limit, None if failure is None else abs(failure) * system["N"][0], system)
             except (ArithmeticError, np.linalg.LinAlgError):
                 answers[-1]["bending"] = {"worked": False, "why": "unsettled"}
+            if answers[-1]["bending"]["worked"]:
+                answers[-1] |= _bent_answer(joint, adhesive, answers[-1], system)
     # each limit beside the lowest of the joint's (amendment 11): asked by what percentage one adhesive's limit is above another's,
     # the number is the engine's; None with fewer than two limits to compare
-    limits = [a["elastic_limit_load"] for a in answers if a["elastic_limit_load"] is not None]
-    lowest = min(limits, key=abs) if len(limits) > 1 else None
-    for a in answers:
-        own = a["elastic_limit_load"]
-        a["above_lowest"] = None if lowest is None or own is None else {
-            "factor": abs(own) / abs(lowest), "percent": (abs(own) / abs(lowest) - 1) * 100, "above": abs(own) - abs(lowest)}
-    # the loads the adhesives fail at beside the lowest of them, the same way, where two or more are worked to their failure
-    failures = [a["failure_load"] for a in answers if "failure_load" in a]
-    if len(failures) > 1:
-        for a in answers:
-            if "failure_load" in a:
-                a["failure_above_lowest"] = _reserve(a["failure_load"], min(failures), 1.0)
+    bent = [a["bent"] for a in answers if "bent" in a]
+    for each in (answers, bent if len(bent) == len(answers) else []):  # the bond held flat, and with the bending in it
+        limits = [a["elastic_limit_load"] for a in each if a["elastic_limit_load"] is not None]
+        lowest = min(limits, key=abs) if len(limits) > 1 else None
+        for a in each:
+            own = a["elastic_limit_load"]
+            a["above_lowest"] = None if lowest is None or own is None else {
+                "factor": abs(own) / abs(lowest), "percent": (abs(own) / abs(lowest) - 1) * 100, "above": abs(own) - abs(lowest)}
+        # the loads the adhesives fail at beside the lowest of them, the same way, where two or more are worked to their failure
+        failures = [a["failure_load"] for a in each if "failure_load" in a]
+        if len(failures) > 1:
+            for a in each:
+                if "failure_load" in a:
+                    a["failure_above_lowest"] = _reserve(a["failure_load"], min(failures), 1.0)
     return {
         "units": {"force": system["N"][1], "stress": system["stress"][1], "length": system["length"][1], "modulus": system["modulus"][1]},
         "adherends": joint.names,
@@ -1360,7 +1478,7 @@ _WHOLE = {"adherends": {"modulus"}, "steps": STEP_REQUIRED, "adhesives": {"shear
 
 
 def stated_path(path: object) -> tuple[str, object, str] | None:
-    """A path a description states, read: ("units", None, "units"), ("middle", None, "middle"), ("doubler", None, "doubler"), ("applied", None, "load", "shear", "force" or "width"), ("held", n from 1, key), ("stations", None, "divisions"),
+    """A path a description states, read: ("units", None, "units"), ("middle", None, "middle"), ("doubler", None, "doubler"), ("applied", None, "load", "shear", "force", "width" or "force_on"), ("held", n from 1, key), ("stations", None, "divisions"),
     ("transverse", None, "share" or "divisor"), ("temperature", None, "change", "cure" or "service"), ("bondline", None, "from", "to" or "count"), ("check", None, "criterion" or "f12_star"),
     ("adherends", "load_in" or "load_out", key), ("steps" or "adhesives", n from 1 or "all", key), or ("steps" or "adhesives", None,
     "count"); None for any other."""
@@ -1369,7 +1487,7 @@ def stated_path(path: object) -> tuple[str, object, str] | None:
     parts = path.split(".")
     if parts in (["units"], ["middle"], ["doubler"]):
         return parts[0], None, parts[0]
-    if parts in (["applied", "load"], ["applied", "shear"], ["applied", "force"], ["applied", "width"], ["stations", "divisions"], ["axis", "from"]):
+    if parts in (["applied", "load"], ["applied", "shear"], ["applied", "force"], ["applied", "width"], ["applied", "force_on"], ["stations", "divisions"], ["axis", "from"]):
         return parts[0], None, parts[1]
     if len(parts) == 2 and parts[1] in {"transverse": _SHARES, "bondline": BONDLINE_KEYS, "temperature": TEMPERATURE_KEYS, "check": CHECK_KEYS}.get(parts[0], {}):
         return parts[0], None, parts[1]
@@ -1505,28 +1623,65 @@ def _applied(stated: dict[str, dict], held: object, units: str) -> dict:
     where only the other is stated, and taken off by a value of 0 (amendment 22). The load along the joint is a load per unit width; or a total force with the width it
     acts on, which is divided out here, so a load given as a force on a width is never worked out by whoever reads the sentence. The
     width is kept beside the load, so the answer can give each load as a total on it too. A width alone is the width of the load the
-    joint holds; a load per unit width stated anew with no width leaves no width beside it."""
+    joint holds; a load per unit width stated anew with no width leaves no width beside it. A total force stays that force when the width
+    changes (amendment 48): `force_on` keeps whose width it was given with, and where nobody has said, another width is asked about. A
+    total force stated with no width acts on the width the joint has, and never on that of a strip: after a force on each strip it is asked whose it
+    is, and how wide the joint is where only the strip's width is known (`strip` keeps that beside the joint's own)."""
     held = held if isinstance(held, dict) else {}
     shear = _value(stated["shear"], "N", units, "The shear load") if "shear" in stated else held.get("shear")
     beside = {"shear": shear} if shear else {}
     if "force" in stated and "load" in stated:
         raise ValueError("The load is stated once: per unit width, or as a total force with the width it acts on")
+    on = stated["force_on"].get("value") if "force_on" in stated else None
+    if "force_on" in stated and (on not in FORCE_ON or stated["force_on"].get("unit") is not None):
+        raise ValueError(f"What a total force is on is one of {', '.join(FORCE_ON)}, got {on!r}")
     width = _value(stated["width"], "length", units, "The width the load acts on") if "width" in stated else None
+    system = UNIT_SYSTEMS[units]
+    had, strip = held.get("force_on"), held.get("strip", held.get("width") if held.get("force_on") == "strip" else None)
+    whose_is = lambda newtons, wide: f"whether the {_force_said(newtons, system['N'][1])} is on the whole joint or on each {wide:.6g} {system['length'][1]} of its width"  # noqa: E731
     if "force" in stated:
-        if width is None:
-            raise ValueError("The load is a total force, so the width it acts on is stated with it")
         force = _value(stated["force"], "force", units, "The total force")
-        system = UNIT_SYSTEMS[units]
-        return {"load": _tidy(force / (width * system["length"][0]) / system["N"][0]), "width": width} | beside
+        if width is not None:
+            whose, across = on or "unclear", width
+        elif held.get("width") is None:
+            raise ValueError("The load is a total force, so the width it acts on is stated with it")
+        elif had == "strip" and on is None:
+            asked = whose_is(force, strip)
+            raise MissingValues(f"The load before was on a strip of the joint, and it is not said {asked}", [asked])
+        elif on == "joint" and (had == "unclear" or had == "strip" and "strip" not in held):  # the width the table has is a strip's, or may be
+            raise MissingValues("The load is on the whole joint, and only the width of a strip of it is stated", ["the joint's whole width"])
+        else:
+            whose, across = on or held.get("force_on", "joint"), strip if on == "strip" and strip is not None else held["width"]
+            width = held["width"]
+        apart = {"strip": strip} if whose == "strip" and across != width else {}
+        return {"load": _tidy(force / (across * system["length"][0]) / system["N"][0]), "width": width, "force_on": whose} | apart | beside
     if "load" in stated:
         load = _value(stated["load"], "N", units, "The load")
         return ({"load": load} if load or not beside else {}) | ({} if width is None else {"width": width}) | beside
     kept = {} if held.get("load") is None else {"load": held["load"]}
+    whose = had if kept and "width" in held else None
+    whose = on if whose == "unclear" and on else whose
+    said = ({"force_on": whose} if whose else {}) | ({"strip": held["strip"]} if whose and "strip" in held else {})
     if width is None:
-        return kept | ({"width": held["width"]} if kept and "width" in held else {}) | (beside or ({} if kept else {"shear": 0.0}))
+        return kept | ({"width": held["width"]} if kept and "width" in held else {}) | said | (beside or ({} if kept else {"shear": 0.0}))
     if not kept and not beside:
         raise ValueError("The width the load acts on is stated with the load: a load per unit width, or a total force")
-    return kept | {"width": width} | beside
+    if whose and abs(width - held["width"]) > 1e-9 * held["width"]:
+        if whose == "unclear":
+            asked = whose_is(held["load"] * system["N"][0] * held["width"] * system["length"][0], held["width"])
+            raise MissingValues(f"The joint has another width, and it is not said {asked}", [asked])
+        if whose == "strip":  # the same per unit width on any joint, and the strip's width is kept beside the joint's own
+            said = {"force_on": "strip", "strip": held.get("strip", held["width"])}
+        else:
+            kept = {"load": _tidy(held["load"] * held["width"] / width)}
+    return kept | {"width": width} | said | beside
+
+
+def _force_said(newtons: float, line: str) -> str:
+    """A total force in words, in the units of the joint's loads."""
+    force, unit = abs(newtons) / FORCE_UNITS["lb" if line == "lb/in" else "N"], "lb" if line == "lb/in" else "N"
+    force, unit = (force / 1e3, "kN") if unit == "N" and force >= 1000 else (force, unit)
+    return f"{force:.6g} {unit}"
 
 
 class MissingValues(ValueError):
@@ -1596,6 +1751,28 @@ def joint_missing(table: dict) -> list[str]:
     return out
 
 
+# What nothing that is bonded reaches, in SI (amendment 48): such a value is asked for again. They are wide, from a foam or a rubber to a carbon fibre and from
+# a gel to a braze, and no check of a unit: 20 ksi written for 20 MPa is within them. Values that are rare but real are the planner's to ask about.
+CREDIBLE = {("adhesives", "shear_strength"): (0.0, 1e9, "adhesive's"), ("adhesives", "peel_strength"): (0.0, 1e9, "adhesive's"), ("adhesives", "shear_modulus"): (1e3, 60e9, "adhesive's"),
+            ("adhesives", "tensile_modulus"): (3e3, 150e9, "adhesive's"), ("adherends", "modulus"): (1e5, 1.5e12, "adherend's"), ("adherends", "E1"): (1e8, 1.5e12, "adherend's"),
+            **{("adherends", key): (0.0, 1e10, "adherend's") for key in ("tension_strength", "compression_strength", "F1t", "F1c", "F2t", "F2c", "F6")}}
+
+
+def _incredible(read: list, units: str) -> list[str]:
+    """The strengths and moduli a description states that no such material has, each in words, as what is to be asked for again."""
+    out = []
+    for (table, index, key), entry in read:
+        least, most, whose = CREDIBLE.get((table, key), (None, None, ""))
+        if least is None:
+            continue
+        value = _value(entry, _keys(table)[key], units, _where(table, index, key)) * UNIT_SYSTEMS[units][_keys(table)[key]][0]
+        if not least <= value <= most:
+            where = _where(table, index, key)
+            said = f"{entry['value']:.6g} {entry.get('unit') or ''}".strip()
+            out.append(f"{where[0].lower()}{where[1:]} ({said} is far {'below' if value < least else 'above'} any {whose})")
+    return out
+
+
 def describe_joint(data: dict | None, entries: list[dict], whole: bool = False) -> dict:
     """The joint a description gives (ADR-0184 amendment 2), as a new table read by the rules above: each entry a path (`stated_path`),
     a value and the unit it was written in (None: the table's own). `whole` starts from no joint, keeping only the units, for a
@@ -1623,6 +1800,8 @@ def describe_joint(data: dict | None, entries: list[dict], whole: bool = False) 
             if entry.get("value") not in UNIT_SYSTEMS or entry.get("unit") is not None:
                 raise ValueError(f"units must be one of {', '.join(UNIT_SYSTEMS)}, got {entry.get('value')!r}")
             units = entry["value"]
+    if beyond := _incredible(read, units):
+        raise MissingValues(f"No material has this: {'; '.join(beyond)}", beyond)
     if whole:  # a joint of its own is measured its own way: the axis of the joint before is not kept
         out = {"units": units, "adherends": {}, "steps": [], "adhesives": []}
     else:
@@ -2011,14 +2190,15 @@ def described_words(table: dict, entries: list[dict]) -> list[str]:
             other = width != held  # typed in another unit: "3 in (76.2 mm)"
             if "shear" in typed:
                 rows[("applied", "shear", None)] = [f"the in-plane shear load {said(applied.get('shear', 0.0), 'N', typed['shear'])}"]
-            if not {"load", "force", "width"} & set(typed):
+            if not {"load", "force", "width", "force_on"} & set(typed):
                 continue
             if "force" in typed:  # a total force as typed, with the load per unit width the engine made of it
-                rows[("applied",)] = [f"the load {_as_typed(typed['force']['value'])} {str(typed['force'].get('unit')).strip()} on a width of "
-                                      f"{width.split(' (')[0]} ({applied['load']:.6g} {system['N'][1]}{f' on {held}' if other else ''})"]
+                rows[("applied",)] = [f"the load {_as_typed(typed['force']['value'])} {str(typed['force'].get('unit')).strip()} on {'each' if applied.get('force_on') == 'strip' else 'a width of'} "
+                                      f"{_as_typed(applied['strip']) + ' ' + system['length'][1] if 'strip' in applied else width.split(' (')[0]} ({applied['load']:.6g} {system['N'][1]}{f' on {held}' if other else ''})"]
             else:
                 on = f" on a width of {width}" if width else ""
-                rows[("applied",)] = [f"the load {said(applied.get('load', 0.0), 'N', typed['load'])}{on}" if "load" in typed else f"the load{on}"]
+                rows[("applied",)] = [f"the load {said(applied.get('load', 0.0), 'N', typed['load'])}{on}" if "load" in typed else
+                                      f"the load{on}, the same force as before ({applied['load']:.6g} {system['N'][1]})" if applied.get("force_on") == "joint" and "load" in applied else f"the load{on}"]
         elif name == "held":
             which, share = key.removesuffix("_share"), key.endswith("_share")
             row = [r for r in table["held"] if key in r]
