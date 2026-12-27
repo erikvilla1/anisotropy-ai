@@ -1038,6 +1038,16 @@ test.describe("the model tree", () => {
     await message.fill("clamp the left edge");
     await message.press("Enter");
     await expect.poll(() => calls.checks.length).toBe(3);
+    // a load per length is made the total over its edge, with the working said; a unit the page doesn't read is asked about (amendment 20)
+    await message.fill("pull the right edge with 2 kN/cm");
+    await message.press("Enter");
+    await expect(page.getByTestId("chat-plate-edit").last()).toContainText("Edge-Right: force of 20000 N along x (tension), 2 kN/cm on 100 mm = 20 kN in total");
+    await expect.poll(() => calls.checks.length).toBe(4);
+    expect((calls.checks[3] as { values: Record<string, unknown> }).values.loads).toEqual([{ region: "Edge-Right", dof: 1, total: 20000 }]);
+    await message.fill("pull the right edge with 200 kg");
+    await message.press("Enter");
+    await expect(page.getByTestId("coupon-chat")).toContainText("200 kg is a mass, not a force. It weighs 1961.33 N");
+    expect(calls.checks.length).toBe(4);
     expect(proposalsAsked).toBe(0);
     // a warning is said in the tab it is about, naming what is missing, and the chat's warning opens that tab (ADR-0111 amendment 2)
     await expect(page.getByTestId("warnings-material")).toContainText("it needs F1t, F1c, F2t, F2c and F6");
@@ -1065,7 +1075,7 @@ test.describe("the model tree", () => {
     await page.getByTestId("build-button").click();
     await expect.poll(() => calls.solves.length).toBe(1);
     const sent = (calls.checks.at(-1) as { values: Record<string, unknown> }).values;
-    expect(sent.loads).toEqual([{ region: "Edge-Right", dof: 1, total: 10000 }, { region: "Face", pressure: 0.01 }]);
+    expect(sent.loads).toEqual([{ region: "Edge-Right", dof: 1, total: 20000 }, { region: "Face", pressure: 0.01 }]);
     expect(sent.input).toBe("plate"); // a plate's rows with its lists, the rest chosen by the package (amendment 8)
     const said = (await page.getByTestId("coupon-chat").innerText()).toLowerCase();
     for (const word of ["claude", "anthropic", "model", "abaqus"]) expect(said).not.toContain(word);

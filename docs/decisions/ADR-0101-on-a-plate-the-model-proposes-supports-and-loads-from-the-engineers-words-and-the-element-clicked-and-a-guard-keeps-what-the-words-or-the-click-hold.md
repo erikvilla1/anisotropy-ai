@@ -5,6 +5,7 @@
 - Decided by: Founder, 2026-11-16 ("right now i can't edit the model click on an edge and tell the AI to make edits, or change boundary conditions or change load really fast", on what the assistant lacks; the same day, on the card asking where "hold this, add a 10 kN load here" should work first, he chose "The plate, only you see it live") | Drafted by: Claude Code
 - Related: [ADR-0054](ADR-0054-a-plate-kind-states-supports-and-loads-as-lists-over-named-regions-and-the-studio-lets-the-user-click-a-region.md) (the plate, its regions and the click); [ADR-0088](ADR-0088-the-model-proposes-rows-from-the-engineers-words-a-source-guard-keeps-what-the-message-writes-and-the-engineer-ticks-what-enters.md), which this extends from rows to a plate's lists; [ADR-0099](ADR-0099-the-assistant-answers-a-question-about-a-result-by-reading-its-place-with-fixed-patterns-and-looking-the-value-up-in-the-results-the-page-shows.md) (the clicked element as "here"); [ADR-0089](ADR-0089-only-unnotched-tension-under-d3039-or-no-standard-is-offered-until-its-abaqus-comparison-is-validated.md) (the plate is hidden on the hosted tier); [ADR-0001](ADR-0001-deterministic-engine.md); `api/src/anisotropy_api/plate_proposals.py`, `lib/proposals.ts`, `lib/studio-plate.ts`, `components/studio/coupon-chat.tsx`
 - Area: assistant, api, website
+- Index: On a plate the model proposes supports and loads over the plate's own regions from the engineer's words and the element clicked ("here"); a guard keeps a proposal only when the words name its region or the click holds it, takes a tension's direction and sign from the edge, and the engineer ticks what enters the plate (proposed; a plate with nothing held shows its shape to be clicked, amendment 1; Abaqus's names for a boundary condition and a force fix their directions, amendment 2; a side typed with one slip names its edge, and "pin" is pinned, amendment 3; a plain sentence that holds or loads a region is read by the page and applied at once, on a plate and on a tension coupon carried over to one, amendment 4); a coupon never built keeps the test's usual pull, and the step says what was kept, amendment 5; an edge named by where it lies, a pressure spread as a sine, and every support refused said, amendment 6; a sine whose sentence writes it, amendment 7; a sine's peak named by a symbol read from its sentence, amendment 8; an edge held along itself through its full thickness holds its tilt, amendment 9; a pressure's area named by its quote's sentence, amendment 10; a hold's height said after its quote in the same sentence, amendment 11; a load's number read whole, amendment 18; its unit read whole by the page, a load per length made the total over its edge with the working said, amendment 20)
 
 ## Context
 
@@ -287,3 +288,17 @@ On a tension coupon the same sentence first carries the coupon over to a plate (
 **Decision.** `planner.THROUGH_THICKNESS` also takes a level, depth or point of the laminate after at, for or on every, and a height said not to matter ("regardless of height").
 
 **Evidence.** `cd api && uv run pytest tests/test_plate_unseen_words_8.py`.
+
+## Amendment 20, 2026-12-27 (a load's unit is read whole by the page; not yet confirmed by the founder)
+
+**Context.** "Pull the right edge with 2 kN/cm" was read by the page as 2 kN and applied as 2000 N in total, with no word that "per cm" was dropped. "200 kg" was taken as 200 N, and "3 kN/m²" on an edge as 3 kN.
+
+**Decision.**
+
+- `lib/load-units.ts` reads all of what stands after a number: a force, a force over a length, a pressure, a length, an angle, a moment, no unit, or a unit the page does not know.
+- A load per length on a straight edge is multiplied by that edge's length (the plate's length for the left and right edges, its width for the top and bottom ones). The total is what the plate keeps, and the line says the working: "2 kN/cm on 250 mm = 50 kN in total".
+- The page asks, and changes nothing, for a load per length on a region with no one length (the hole, the face, a tab, a box), on part of an edge, changing along it, or with only one of its two units; for a pressure on an edge; and for a unit it does not know. A mass is said back with its weight.
+
+**Consequences.** The load kept is the total, so a later change of the plate's size does not change it. A plain total said to act over part of an edge is still spread over the whole edge, as before. This is the page's own reader only: a plan or a proposal the model writes is still checked as before, and its unit is the next step.
+
+**Evidence.** `npx tsx --test tests/plate-load-units.test.ts`, and the plate's scenario in `tests/browser/studio.spec.ts`.
