@@ -26,6 +26,7 @@ import { KeptEntryView, useKeptTalk, type KeptWordsEntry } from "./conversation"
 import { usePart } from "./part-context";
 import { PartPlanCard } from "./part-plan";
 import { StageCard } from "./stage-card";
+import { answersLater, ownRequest, type OpenQuestion } from "@/lib/own-request";
 import { useEarlyWords } from "@/components/use-early-words";
 
 type Entry =
@@ -34,10 +35,11 @@ type Entry =
   /** a message sent; `pages` when it was answered from our pages rather than planned */
   | { id: number; role: "user"; text: string; pages?: true }
   /** a sentence planned by the API (ADR-0171), its card and where it stands */
-  | { id: number; role: "plan"; flow: KindFlow }
+  // `aside`: it asked something back, and a request of its own went by (ADR-0237 amendment 6); the question stays open
+  | { id: number; role: "plan"; flow: KindFlow; aside?: boolean }
   /** a sentence worked as stages of agents (ADR-0191 amendment 11): the request as the API holds it, each working stage's plan as the
    * page carries it, by the stage's number, and whether the engineer approved it (one approval a request, amendment 8) */
-  | { id: number; role: "request"; request: AgentRequest; flows: Record<number, KindFlow>; problem: string | null; approved: boolean }
+  | { id: number; role: "request"; request: AgentRequest; flows: Record<number, KindFlow>; problem: string | null; approved: boolean; aside?: boolean }
   /** a question of rules or theory, answered from the sections of our pages its words find, once the API answers (ADR-0127 amendment 1) */
   | { id: number; role: "reference"; sections: ReferenceSection[] | null }
   /** a plan that could not be made, in the page's words */
@@ -54,6 +56,13 @@ function solidRefused(entry: Entry): string | null {
 
 /** Whether an entry comes back as it was: a message, or a plan or a request still waiting. */
 const goesOn = (e: Entry): boolean => e.role === "user" || (e.role === "plan" && planWaits(e.flow)) || (e.role === "request" && requestWaits(e.request, e.flows));
+
+/** What an entry asks back, with the sentence it was asked of; null for one that asks nothing. */
+function questionOf(e: Entry): OpenQuestion | null {
+  if (e.role === "plan" && e.flow.plan.state === "question") return { ask: e.flow.plan.ask, question: customerText(e.flow.plan.question) ?? "" };
+  if (e.role === "request" && e.request.state === "question") return { ask: e.request.ask, question: customerText(e.request.question) ?? "" };
+  return null;
+}
 
 const capital = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
 const NO_PLANS = "Plans are not available on this page right now, so nothing was changed.";
@@ -169,13 +178,28 @@ export function PartChat() {
   useEffect(() => { if (asked) newest.current?.scrollIntoView({ block: "start", behavior: "auto" }); }, [asked]);
   const lastAsked = [...entries].reverse().find((e) => e.role === "user")?.id;
 
+  const setAside = (id: number, aside: boolean) =>
+    setEntries((list) => list.map((e) => (e.id === id && (e.role === "plan" || e.role === "request") ? { ...e, aside } : e)));
+  // the newest question a request went by, said above the message box until it is answered or left; not while a newer one waits
+  const wentBy = askedBack(entries) === null ? [...entries].reverse().find((e) => (e.role === "plan" || e.role === "request") && e.aside && questionOf(e)) : undefined;
+  const stillOpen = wentBy ? { id: wentBy.id, ...questionOf(wentBy)! } : null;
+
   function send() {
     const message = input.trim();
     if (!message) return;
     setInput("");
     if (changing) { void changeFor(message, changing); return; }
-    const asking = planAsking.current; // a plan's question back is answered by this message
+    let asking = planAsking.current; // a plan's question back is answered by this message
     planAsking.current = null;
+    const asked = asking === null ? null : [...entries].reverse().find((e) => questionOf(e)?.ask === asking);
+    const question = asked ? questionOf(asked) : null;
+    if (asked && question && map && ownRequest(message, question)) {
+      setAside(asked.id, true); // a request of its own: it goes alone, and the question stays open (ADR-0237 amendment 6)
+      asking = null;
+    } else if (asking === null && stillOpen && answersLater(message, stillOpen)) {
+      setAside(stillOpen.id, false);
+      asking = stillOpen.ask;
+    }
     if (readPartAsk(message, !!asking).route === "part-reference") { answerFromPages(message); return; }
     void planFor(message, asking ? `${asking.replace(/[.\s]+$/, "")}. ${message}` : message);
   }
@@ -642,6 +666,12 @@ export function PartChat() {
           ) : null}
         </div>
         <div className="chat-foot">
+          {stillOpen ? (
+            <div className="part-still-open" role="status" data-testid="part-still-open">
+              <p><strong>Still open:</strong> {stillOpen.question}</p>
+              <button type="button" className="studio-text-button" data-testid="part-still-open-leave" onClick={() => setAside(stillOpen.id, false)}>Leave it</button>
+            </div>
+          ) : null}
           <form className="chat-composer chat-studio-composer" onSubmit={(e) => { e.preventDefault(); send(); }}>
             <textarea ref={composer} aria-label="Message the part assistant" rows={2} maxLength={MAX_MESSAGE} value={input} onChange={(e) => setInput(e.target.value)}
               placeholder={changing ? `Say what to change in stage ${changing.n}` : map ? "e.g. “IM7/8552 [45/-45/0/90]s on every wall, clamp one end, 2 kN on the other, solve”" : stages ? "Bring a part, or describe it with its sizes" : "Bring a part first"}

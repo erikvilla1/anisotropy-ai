@@ -1,0 +1,57 @@
+{
+  "about": "A message sent on the part's page while a plan's question waits (ADR-0237 amendment 6). `alone`: a request of its own, planned by itself, and the question stays open. `answers`: joined to the sentence the question belongs to, as before; when unsure, joined. `later`: sent after a request went by the question: true when it still answers it. Written before the rule.",
+  "asks": {
+    "plies": { "ask": "Add two more 45 degree plies, one on each face, and change the material to AS4/8552.", "question": "How thick is each ply of AS4/8552?" },
+    "support": { "ask": "Pull the panel with 100 kN along its length, then solve.", "question": "How is the panel held at the other end?" },
+    "place": { "ask": "The panel has a 3.5 in hole. How much load does it still carry?", "question": "Where is the middle of the hole, measured from the panel's corner?" },
+    "steps": { "ask": "Work out a patch for it.", "question": "How long is each step of the patch?" }
+  },
+  "alone": [
+    ["plies", "Make the patch 13 in across."],
+    ["plies", "make the hole 4 in across"],
+    ["plies", "The hole is 4 in across now, not 3.5 in."],
+    ["plies", "Now change the load to 120 kN"],
+    ["plies", "Please remove the patch"],
+    ["plies", "ok, move the damage 5 in to the left"],
+    ["plies", "How much does it carry with the patch?"],
+    ["support", "Make the patch 13 in across."],
+    ["support", "Change the material to AS4/8552"],
+    ["support", "add two more 45 degree plies, one on each face"],
+    ["place", "Change the material to AS4/8552, 0.0076 in plies"],
+    ["steps", "Set the load to 50 kN"],
+    ["steps", "can you change the layup to [0/45/-45/90]s"]
+  ],
+  "answers": [
+    ["plies", "0.0075 in"],
+    ["plies", "make them 0.0075 in thick"],
+    ["plies", "set the ply thickness to 0.0075 in"],
+    ["plies", "change the material back to IM7/8552"],
+    ["plies", "use the same thickness as before"],
+    ["plies", "Make the patch 13 in across, and each ply is 0.0075 in"],
+    ["support", "clamped"],
+    ["support", "clamp the left edge"],
+    ["support", "make it clamped at x = 0"],
+    ["support", "Make it clamped at one end and add 5 kN of side load"],
+    ["place", "in the middle"],
+    ["place", "Set it 12 in from the left edge and 20 in from the bottom"],
+    ["place", "make the hole's middle 12 in from the left edge"],
+    ["steps", "0.5 in"],
+    ["steps", "make it 12 in across"],
+    ["steps", "yes"],
+    ["steps", "add one more"]
+  ],
+  "later": [
+    ["plies", "0.0075 in", true],
+    ["plies", "each ply is 0.0075 in thick", true],
+    ["support", "clamp the left edge", true],
+    ["support", "clamped", true],
+    ["steps", "yes, 0.5 in each", true],
+    ["plies", "make it 14 in", false],
+    ["plies", "thanks", false],
+    ["plies", "solve it", false],
+    ["plies", "what does it carry now?", false],
+    ["plies", "clamp one end and pull the other with 50 kN", false],
+    ["support", "Change the material to AS4/8552", false],
+    ["steps", "the hole is 4 in across now", false]
+  ]
+}

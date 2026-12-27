@@ -481,6 +481,8 @@ function textOf(node: Node): string {
   if (el.classList.contains("katex")) return el.querySelector("annotation")?.textContent ?? "";
   if (silent(el)) return "";
   const words = [...el.childNodes].map(textOf).join("");
+  // the agents named on a stage's line: "Layup, Repair: Work the part as asked"
+  if (el.classList.contains("stage-agent")) return ` ${words}${el.nextElementSibling?.classList.contains("stage-agent") ? "," : ":"} `;
   return INLINE.has(el.tagName.toUpperCase()) ? words : ` ${words} `;
 }
 
@@ -494,12 +496,12 @@ export function saidIn(root: Element): Block[] {
     const tag = el.tagName.toUpperCase();
     if (HEADINGS.has(tag)) { say("heading", textOf(el)); return; }
     if (LINES.has(tag)) { say("text", textOf(el)); return; }
-    if (tag === "LI") { say("item", textOf(el)); return; }
     if (tag === "TR") {
       const cells = [...el.children].filter((c) => !silent(c)).map((c) => tidy(textOf(c)));
       if (cells.some(Boolean)) blocks.push({ kind: "row", cells });
       return;
     }
+    const item = tag === "LI" ? blocks.length : -1;
     let loose = "";
     const flush = () => { say("text", loose); loose = ""; };
     for (const child of el.childNodes) {
@@ -507,6 +509,9 @@ export function saidIn(root: Element): Block[] {
       else loose += textOf(child);
     }
     flush();
+    // a list's item is its first line; what it holds under it (a plan, its answer) stays lines of their own
+    const first = item >= 0 ? blocks[item] : undefined;
+    if (first?.kind === "text") blocks[item] = { kind: "item", text: first.text };
   };
   walk(root);
   return blocks;

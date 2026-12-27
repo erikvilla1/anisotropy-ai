@@ -204,6 +204,29 @@ test("with the plates switch off, a plate with a mass hung from a corner still g
   expect(drafts).toEqual([]);
 });
 
+for (const [what, said] of [["only drawn", "Draw a flat panel 24 in wide and 40 in long"],
+  ["stated with its damage", "A flat panel 24 in wide and 40 in long has a 3.5 in hole through the middle. How much load does it still carry?"]]) {
+  test(`a flat panel ${what} in the start box goes whole to the part's page, where damage and a patch can be set, with the plates switch off (ADR-0237 amendment 6)`, async ({ page }) => {
+    const contract = JSON.parse(readFileSync("tests/fixtures/orchestrator/part-request-before-part.json", "utf8"));
+    await api(page, () => PROPOSED);
+    const requested: Record<string, unknown>[] = [], elsewhere: string[] = [];
+    await page.route(/\/v1\/(workspace\/assistant|workspace\/drafts|workspace\/readings|part-requests.*)$/, (route) => {
+      const request = route.request();
+      const path = new URL(request.url()).pathname;
+      const json = (body: unknown) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
+      if (path === "/v1/workspace/assistant") return json({ proposes: true, provider: "anthropic", model: "claude-stand-in", stages: true, plates_on_model: false, readings: true });
+      if (path === "/v1/part-requests") { requested.push(request.postDataJSON()); return json(contract.staged); }
+      if (path.startsWith("/v1/part-requests")) return json(contract.shape);
+      elsewhere.push(path);
+      return route.fulfill({ status: 500, body: "no draft and no reading is asked" });
+    });
+    await startWith(page, said);
+    await openedInChat(page, "part");
+    await expect.poll(() => requested).toEqual([{ ask: said }]);
+    expect(elsewhere).toEqual([]);
+  });
+}
+
 test("where the deployment says so, a statement that names no section goes whole to the part's page and no pick of a section is shown; a question goes to the FEA assistant (ADR-0206 amendment 33)", async ({ page }) => {
   const contract = JSON.parse(readFileSync("tests/fixtures/orchestrator/part-request-before-part.json", "utf8"));
   await api(page, () => PROPOSED);
