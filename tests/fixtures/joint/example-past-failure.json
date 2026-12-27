@@ -1825,6 +1825,10 @@
       386.12510274845897
      ]
     },
+    "bending": {
+     "worked": false,
+     "why": "steps"
+    },
     "above_lowest": null
    }
   ]
