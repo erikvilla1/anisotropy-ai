@@ -145,7 +145,7 @@ export function fixedChecks(question: Question, seen: Seen, pool: NumberPool | r
     out.push({ name: "expected", level: LIVE_DIFFERS[question.page] ? "weak" : "fails", note: `does not open with “${opens}”`, criterion: 1 });
   }
   for (const words of expected.never ?? []) {
-    if (text.toLowerCase().includes(words.toLowerCase())) out.push({ name: "expected", level: "fails", note: `says “${words}”` });
+    if ((words === "safe" ? text.replace(/\bfactors? of safety\b/gi, "") : text).toLowerCase().includes(words.toLowerCase())) out.push({ name: "expected", level: "fails", note: `says “${words}”` });
   }
   const opened = seen.parts.includes("opened-page") ? /^The page opened (\S+)\.$/.exec(seen.shown)?.[1] ?? "" : null;
   if (opened !== null) { // the answer is another page: it must be the one the bank names
