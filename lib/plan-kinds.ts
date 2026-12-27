@@ -10,7 +10,7 @@ import { readRepairBond, readRepairSolve, readRepairSweep, readWingAnswer, readW
 import type { StepView } from "./plan-steps";
 import { readRepairAsk, repairAnswer, type RepairHeld, type RepairSaid, type RepairSweepAnswer, type SweepCheck } from "./repair-chat";
 import { readWingAsk, wingAnswer, withCheck, type WingSaid } from "./wing-chat";
-import { breaksMiddle, kindOf, MIDDLE_BREAK, pliesProgress, pliesWords, type RepairBond, type RepairDescription, type RepairPliesJob, type RepairReport, type RepairSolve } from "./repair";
+import { kindOf, middleBreakWords, pliesProgress, pliesWords, type RepairBond, type RepairDescription, type RepairPliesJob, type RepairReport, type RepairSolve } from "./repair";
 import type { RepairWorked } from "./repair-card";
 import { refusedWords, solvedLine, solveWords } from "./part-page";
 import { designedLine, designRefusedWords, designWords } from "./part-design";
@@ -190,7 +190,7 @@ export function kindViews(plan: Plan, p: KindProgress): StepView[] {
       else if (p.pliesProblem) { state = "failed"; note = p.pliesProblem; }
       else if (!job) { state = "planned"; note = null; }
       else if (job.state === "queued" || job.state === "running") { state = "running"; note = pliesProgress(job); }
-      else if (job.state === "done" && job.report) { const words = pliesWords(job.report); state = "done"; note = `${words.headline}.${breaksMiddle(job.report) ? ` ${MIDDLE_BREAK}` : ""} Not the repair's strength.`; }
+      else if (job.state === "done" && job.report) { const words = pliesWords(job.report); state = "done"; note = `${words.headline}.${middleBreakWords(job.report).replace(/^(?=.)/, " ")} Not the repair's strength.`; }
       else if (job.state === "done") { state = "failed"; note = "The run ended, but its answer could not be read. Carry the repair again from the page."; }
       else { state = "failed"; note = job.message ?? "The run ended without an answer. Carry the repair again from the page."; }
     } else if (p.approved && !ENDED.has(step.state) && JOINT_PAGE_RUNS.has(step.tool) && plan.kind === "joint") {

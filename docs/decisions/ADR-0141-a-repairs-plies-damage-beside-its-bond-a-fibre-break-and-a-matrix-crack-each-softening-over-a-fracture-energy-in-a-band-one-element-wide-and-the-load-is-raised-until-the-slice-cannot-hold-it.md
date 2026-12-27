@@ -439,7 +439,7 @@ Decided by: Founder, 2026-12-27 (chose "Show a warning" on the card asking what 
 
 **Decision.** Where a break, of the fibres or of a woven ply's weft, has begun in the elements on the cut at the largest load held or at the smallest not held, the report's load carries `middle_break` and every place that gives the load says: "This load may be too high, by up to about 6 % in our checks so far: the repair breaks over the middle of the hole, where this model gives a break more energy than it has." That is the headline, the page's lines, card, report and plan, the chat, the finer mesh's line, the study on three meshes and the share of the panel's load. Where the break shows only at the load not held, the load held is not raised by the fault, and the warning is said there too: it asks for care in a case that may be right. The panel without its repair breaks there at once and spends no energy, so it is not touched. No load changes.
 
-A report stored before has no `middle_break`. The page reads it from the worst break at the largest load held, one within half an element of the middle.
+A report stored before has no `middle_break` and keeps only the place of its worst break. Where that is within half an element of the middle the page gives the same warning. Where its plies break and the worst is elsewhere, as at the hole's edge in the two round patches below, the page says that the load may be too high if the repair breaks over the middle of the hole, and to carry the repair again to see.
 
 **Evidence.** MEASURED on made-up patches bonded on top of a [0/45/-45/0]s panel, N/mm of width, the half as the run solves it against the same mesh with its mirror image joined on:
 
