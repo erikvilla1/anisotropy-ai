@@ -621,6 +621,27 @@
     "The holes are taken at the bolts' own diameter, as no hole diameter is stated.",
     "The stress concentration is by NASA CR-144899's formula, from the hole's diameter, the width for each bolt and the distance to the plate's end, the elastic value in full: a composite relieves part of it and a metal yields at the hole first, so the net section is on the safe side."
    ],
+   "unchecked": [
+    {
+     "mode": "shear_out",
+     "member": "inner",
+     "wants": [
+      "strength"
+     ],
+     "kept": true,
+     "below": 36.18490894571898
+    },
+    {
+     "mode": "shear_out",
+     "member": "outer",
+     "wants": [
+      "strength"
+     ],
+     "kept": true,
+     "below": 59.79312424927079
+    }
+   ],
+   "at_most": false,
    "width": 160.0,
    "spread": 1.0161210502401814,
    "shared": "stiffness",
