@@ -41,6 +41,17 @@ const NEVER = [
   String.raw`as\s+an?\b`, String.raw`(?:with|by|and|in|into|through|under)\s+(?:an?|the|my|its|another)\s+(?!lay-?up|stack)${PART}\b(?!\s*[,;])`, String.raw`(?:hold|carr|support|bear|tak)[a-z]*\s+(?:the|an?|my|this)\s+${PART}\b`,
 ];
 
+/** Asking, politeness and the words that join, on every page that reads a question so. */
+export const ASKING = [
+  String.raw`(?:yes\s+or\s+no|or\s+not|or\s+no|at\s+all|of\s+course|thank\s+you)\b`,
+  String.raw`(?:please|thanks?|hi|hello|hey|ok|okay|yes|sorry|really|actually|basically|overall|so|then|also|too|now|still|here|just|only|well|right(?=\s*(?:[?.!,]|$)))\b`,
+  String.raw`(?:(?:tell|show|give|let|remind)\s+(?:me|us)|(?:want|need|like)\s+to\s+(?:know|see|check|ask)|(?:do\s+you|i)\s+think|are\s+you\s+sure|(?:is|are|was)\s+there|to\s+(?:fly|use)|good\s+to\s+go|sign(?:ed)?\s+(?:it\s+)?off|airworth\w*|certif\w*)\b`,
+  String.raw`(?:check(?:ed)?|verify|confirm|know|see|say|wonder(?:ing)?|judge|assess|evaluate|find\s+out|mean|if|whether|unsafe)\b`,
+  String.raw`(?:what|which|where|when|why|how|who|that)\b(?:['’]s\b)?`, String.raw`(?:worst|weakest|first|last)\b`,
+  String.raw`(?:does|do|did|is|are|was|were|be|being|been|am|will|would|can|could|should|shall|may|might|has|have|had|going\s+to|able\s+to)(?:n['’]t)?\b`,
+  String.raw`(?:i|we|you|it|its|this|these|the|an?|my|our|your|to|of|with|under|at|and|or|but|once|while|whilst|as|after|before)\b(?:['’](?:s|m|ll|re|d|ve)\b)?`,
+];
+
 /** `verdict` says the question asks yes or no; one of which ply fails first, or of the margin, may speak of the load it fails at. */
 function known(way: Way, level: boolean, multiple: boolean, held: boolean, verdict: boolean): string[] {
   const { kinds } = way, has = (kind: string): boolean => kinds.includes(kind), coupon = way.axis === undefined && kinds.length === 1;
@@ -95,14 +106,7 @@ function known(way: Way, level: boolean, multiple: boolean, held: boolean, verdi
     String.raw`(?:(?:any|the|what|which|a|its|positive|negative|enough|some)\s+)*margins?(?:\s+(?:of\s+safety|to\s+failure|(?:is\s+)?left|of))?(?:\s+(?:is|be|stays?)\s+(?:still\s+)?(?:positive|negative|above\s+zero))?\b`, String.raw`(?:reserve|safety|load)\s+(?:factor|ratio|margin)\b`, String.raw`factors?\s+of\s+safety\b`, String.raw`(?:margin|reserve|ratio|index|factor|criteri(?:on|a)|mode|governs?|governing|critical|decid(?:es|ing))\b`,
     String.raw`(?:how\s+)?(?:close|near|far)\s+(?:(?:is|are|was)\s+(?:it|this|(?:the|this)\s+(?:${PART}|${LOADS}))\s+)?(?:to|from)\s+(?:failure|failing|breaking)\b`, String.raw`(?:by\s+)?how\s+(?:much|far|close|near|soon|many)(?:\s+(?:more|harder|further|higher|extra|over|under))?\b`, String.raw`how\s+hard\b`, String.raw`(?:at|by|with|to|under)\s+what\b`,
     ...(verdict ? [] : [String.raw`there\b`, String.raw`${NUM}\s*(?:mm|cm|in(?:ch(?:es)?)?)\b`, String.raw`(?:reach(?:es|ed)?|got|gets?|gives?|means?|for)\b`, String.raw`(?:the\s+)?[-+−±]?\d{1,2}(?:°|['’]?s\b)?(?!\s*[.,]?\d|\s*(?:%|mm\b|cm\b|in(?:ch(?:es)?)?\b|[kmg]?pa\b|k?n\b|lbf?\b|times\b|x\b))`, String.raw`(?:to|at|until|till|of|the|its|from|towards?|for|after)?\s*(?:failure|breakage)(?:\s+(?:load|force|point|stress|strain))?\b`, String.raw`(?:until|till)\b`, String.raw`(?:strength|stress(?:es)?|strains?|elements?|value|number|point|more|much|far|soon|early|earliest|order|location|place|largest|highest|lowest)\b`]),
-    // asking, politeness and the words that join
-    String.raw`(?:yes\s+or\s+no|or\s+not|or\s+no|at\s+all|of\s+course|thank\s+you)\b`,
-    String.raw`(?:please|thanks?|hi|hello|hey|ok|okay|yes|sorry|really|actually|basically|overall|so|then|also|too|now|still|here|just|only|well|right(?=\s*(?:[?.!,]|$)))\b`,
-    String.raw`(?:(?:tell|show|give|let|remind)\s+(?:me|us)|(?:want|need|like)\s+to\s+(?:know|see|check|ask)|(?:do\s+you|i)\s+think|are\s+you\s+sure|(?:is|are|was)\s+there|to\s+(?:fly|use)|good\s+to\s+go|sign(?:ed)?\s+(?:it\s+)?off|airworth\w*|certif\w*)\b`,
-    String.raw`(?:check(?:ed)?|verify|confirm|know|see|say|wonder(?:ing)?|judge|assess|evaluate|find\s+out|mean|if|whether|unsafe)\b`,
-    String.raw`(?:what|which|where|when|why|how|who|that)\b(?:['’]s\b)?`, String.raw`(?:worst|weakest|first|last)\b`,
-    String.raw`(?:does|do|did|is|are|was|were|be|being|been|am|will|would|can|could|should|shall|may|might|has|have|had|going\s+to|able\s+to)(?:n['’]t)?\b`,
-    String.raw`(?:i|we|you|it|its|this|these|the|an?|my|our|your|to|of|with|under|at|and|or|but|once|while|whilst|as|after|before)\b(?:['’](?:s|m|ll|re|d|ve)\b)?`,
+    ...ASKING,
   ];
 }
 
@@ -124,12 +128,18 @@ export function leftUnread(message: string, way: Way, verdict = true): string[] 
   const figures = unitsInFigures(levelInFigures(typed));
   let text = figures;
   for (const q of quantitiesIn(figures)) text = text.slice(0, q.at) + READ.repeat(q.end - q.at) + text.slice(q.end);
+  const read = reader(way, namesLevel(level), level.words !== null && (level.safety === null || level.times !== level.safety), level.safety !== null, verdict);
+  return wordsLeft(text, read, verdict ? STOPS : null);
+}
+
+/** The words of a text that `read`, a sticky pattern of the phrases a page knows, does not take, joined where they stand together. A place
+ * `stops` finds names another case though its words are plain ones, and is never read over. */
+export function wordsLeft(text: string, read: RegExp, stopping: RegExp | null): string[] {
   const left: { at: number; end: number }[] = [], leave = (at: number, end: number): void => {
     const last = left.at(-1);
     if (last && !/[a-z0-9.?!;:,]/i.test(text.slice(last.end, at))) last.end = end; else left.push({ at, end });
   };
-  const stops = verdict ? [...text.matchAll(STOPS)] : [];
-  const read = reader(way, namesLevel(level), level.words !== null && (level.safety === null || level.times !== level.safety), level.safety !== null, verdict);
+  const stops = stopping ? [...text.matchAll(stopping)] : [];
   for (let at = 0; at < text.length;) {
     const stop = stops.find((m) => m.index === at);
     if (stop) { leave(at, at + stop[0].length); at += stop[0].length; continue; }

@@ -18,6 +18,8 @@ import { asksChangeToTry, NO_WING_RESULT } from "./wing-suggestion";
 import { asksSearch } from "./design-search";
 import { wingWorking, type ShownWorking, type WingFactors } from "./model-working";
 import { asksWorking } from "./result-working";
+import { listed } from "./named-case";
+import { leftOfWing } from "./way-wing";
 import { wingOtherCase, wingOtherCaseLines, wingSolvedFor } from "./wing-other-case";
 
 /** Every way the wing's chat answers a message; `wing-plan` is a change of plies and a run or an answer in one sentence, planned by the
@@ -616,6 +618,7 @@ function checkSaid(said: WingSaid, ask: WingAsk, check: WingFeReport | null, win
   const found = `${short.what} ${marginText(short.margin)} by the finite element check`;
   const so = ask.topic === "which" || ask.verdict?.so === "first" || ask.decides ? null : ask.verdict ? ask.verdict.so : ask.topic === "verdict" ? "holds" : null;
   const level = ask.verdict?.level, other = level && namesLevel(level) && !(level.of === "ultimate" && level.times === 1); // the check's margins are at ultimate load
+  if (said.data.left) return { ...said, lines: [said.lines[0], `${capital(found)}, at ultimate load.`, ...said.lines.slice(1)] }; // no yes and no no there either
   const heading = other ? `${capital(found)}, at ultimate load` : so === "holds" ? `No: ${found}` : so === "fails" ? `Yes: ${found}` : capital(found);
   return { ...said, heading, lines: [`By hand, which does not work all the check does: ${said.heading.replace(/^(Yes|No): /, "")}.`, ...said.lines] };
 }
@@ -1010,11 +1013,26 @@ export function beforeTheChange(answer: WingSaid): WingSaid {
 }
 export const WING_STEPS_NOT_WORKED = "The steps have changed since, and the wing they state now is not worked: this is for the wing before that change.";
 
+/** A heading that says whether the wing or a part of it holds. */
+const SAYS_SO = /^(?:Yes|No|Passes|Fails)\b|\bit (?:holds|fails) at\b/i;
+/** A question of whether the wing holds with a word in it the page did not understand ("in a storm", "when it is loaded at 45 degrees") gets no
+ * yes and no no (ADR-0099 amendment 20): the margins as they were worked, and that the question may mean another case. */
+function whollyRead(answer: WingSaid, ask: WingAsk, wing: WingDescription | null): WingSaid {
+  const judged = ask.route === "wing-result" && ask.verdict !== undefined, ofLoads = ask.route === "wing-rules" && /\b(?:load|gust|fl(?:y|ight)|pull|push|h(?:e|o)ld)\w*/i.test(ask.text ?? "");
+  if (!ask.text || answer.kind !== "result" && !ofLoads || !(SAYS_SO.test(answer.heading) || (judged && typeof answer.data.margin === "number" && !/^Not /.test(answer.heading)))) return answer;
+  const margin = typeof answer.data.margin === "number" ? answer.data.margin : null, topic = ask.route === "wing-result" ? ask.topic : "";
+  const level = ask.route === "wing-result" && ask.verdict && namesLevel(ask.verdict.level), fails = /\bit fails at\b/i.test(answer.heading) || (!level && margin !== null && margin < 0);
+  const left = leftOfWing(ask.text, { of: /^skin/.test(topic) ? "skin" : /^(?:web|spar)/.test(topic) ? "web" : "wing", holds: !fails, member: answer.mark?.member ?? null, caps: wing !== null && hasSparCaps(wing) });
+  if (!left.length) return answer;
+  return { ...answer, heading: "The question may mean another case", data: { ...answer.data, left },
+    lines: [`This page does not know what ${listed(left.map((words) => `“${words}”`))} would mean for this wing, so it gives no yes and no no.`, ...answer.lines] };
+}
+
 /** The answer with the wing it was read from, or what is said of a question of another wing. */
 function answerOrOther(ask: WingAsk, report: WingReport | null, wing: WingDescription | null): WingSaid {
   const elsewhere = report ? wingElsewhere(ask, wing) : null; // a question of another wing is not answered from this one
   if (elsewhere) return elsewhere;
-  const answer = answerOf(ask, report, wing), read = ["wing-result", "wing-rules", "wing-strengths"].includes(ask.route) || (ask.route === "wing-reference" && answer.lines.length > 0);
+  const answer = whollyRead(answerOf(ask, report, wing), ask, wing), read = ["wing-result", "wing-rules", "wing-strengths"].includes(ask.route) || (ask.route === "wing-reference" && answer.lines.length > 0);
   const solvedFor = wing && report && read && answer.kind !== "none" ? wingSolvedFor(wing) : null;
   return solvedFor ? { ...answer, solvedFor } : answer;
 }
