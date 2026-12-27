@@ -64,6 +64,23 @@ PLATE_PLAN = plan(step("describe", "Two 0.12 in plates, aluminium at 10.3 Msi an
 COMPARE_ASK = f"Compare scarfs of 10, 20 and 40 to 1 in a [45/0/-45/90]2s laminate. {PLY_SAID}"
 COMPARE_PLAN = plan(step("describe", "a [45/0/-45/90]2s laminate", [LAYUP, *PLY], True),
                     step("compare", "Compare scarfs of 10, 20 and 40 to 1", [said("scarf.slope", n) for n in ("10", "20", "40")], question="How do the three slopes compare?"))
+# Two alike plates of 3 mm: by hand the bond carries 35 MPa over 30 mm, 1050 N/mm, and the plate 500 MPa over 3 mm, 1500 N/mm.
+ALIKE = ("A 3 mm plate of 60 GPa and 500 MPa is repaired with a flush scarf of 10 to 1, the same plate put back. The adhesive is 0.15 mm thick, 800 MPa in shear modulus, 35 MPa in shear strength, "
+         "with a plastic strain of 0.4.")
+ALIKE_VALUES = [said("both.thickness", "3", "mm"), said("both.modulus", "60", "GPa"), said("both.tension_strength", "500", "MPa"), said("scarf.slope", "10"), said("adhesive.thickness", "0.15", "mm"),
+          said("adhesive.shear_modulus", "800", "MPa"), said("adhesive.shear_strength", "35", "MPa"), said("adhesive.plastic_strain", "0.4")]
+FACTOR_ASK = f"{ALIKE} What is the largest load it can carry with a factor of safety of 2?"
+FACTOR_PLAN = plan(step("describe", "A 3 mm plate of 60 GPa and 500 MPa is repaired with a flush scarf of 10 to 1", [*ALIKE_VALUES, said("safety.factor", "2")], True),
+                   step("answer", "What is the largest load it can carry with a factor of safety of 2?", question="What is the largest load it can carry?", asks="strength"))
+FACTOR_HELD_ASK = f"{ALIKE} The load is 600 N/mm. The factor of safety is 2. Will it hold?"
+FACTOR_HELD_PLAN = plan(step("describe", "A 3 mm plate of 60 GPa and 500 MPa is repaired with a flush scarf of 10 to 1", [*ALIKE_VALUES, said("applied.load", "600", "N/mm"), said("safety.factor", "2")], True),
+                        step("answer", "Will it hold?", question="Will it hold?", asks="strength"))
+FACTOR_LENGTH_ASK = f"{ALIKE.replace(' of 10 to 1', '')} How long must the scarf be to carry 600 N/mm with a factor of safety of 1.5?"
+FACTOR_LENGTH_PLAN = plan(step("describe", "A 3 mm plate of 60 GPa and 500 MPa is repaired with a flush scarf", [*(v for v in ALIKE_VALUES if v["path"] != "scarf.slope"), said("scarf.find", "length"), said("applied.load", "600", "N/mm"), said("safety.factor", "1.5")], True),
+                          step("answer", "How long must the scarf be to carry 600 N/mm with a factor of safety of 1.5?", question="How long must the scarf be?", asks="length"))
+FACTOR_COMPARE_ASK = f"{ALIKE.replace(' of 10 to 1', '')} The load is 600 N/mm with a factor of safety of 2. Compare slopes of 8, 10 and 12 to 1."
+FACTOR_COMPARE_PLAN = plan(step("describe", "A 3 mm plate of 60 GPa and 500 MPa is repaired with a flush scarf", [*(v for v in ALIKE_VALUES if v["path"] != "scarf.slope"), said("applied.load", "600", "N/mm"), said("safety.factor", "2")], True),
+                           step("compare", "Compare slopes of 8, 10 and 12 to 1", [said("scarf.slope", n) for n in ("8", "10", "12")], question="How do the slopes compare?"))
 
 
 def without(raw: dict, *paths: str) -> dict:
@@ -306,7 +323,9 @@ def a_plan(client, ask: str, table: dict | None = None) -> dict:
 
 @needs_test_database
 @pytest.mark.parametrize("name, raw, ask", [("slope", SLOPE_PLAN, SLOPE_ASK), ("length", LENGTH_PLAN, LENGTH_ASK), ("plates", PLATE_PLAN, PLATE_ASK), ("compare", COMPARE_PLAN, COMPARE_ASK),
-                                            ("missing", without(SLOPE_PLAN, "scarf.slope", "adhesive.thickness"), SLOPE_ASK)])
+                                            ("missing", without(SLOPE_PLAN, "scarf.slope", "adhesive.thickness"), SLOPE_ASK),
+                                            ("factor", FACTOR_PLAN, FACTOR_ASK), ("factor-held", FACTOR_HELD_PLAN, FACTOR_HELD_ASK), ("factor-length", FACTOR_LENGTH_PLAN, FACTOR_LENGTH_ASK),
+                                            ("factor-compare", FACTOR_COMPARE_PLAN, FACTOR_COMPARE_ASK)])
 def test_a_scarf_is_planned_approved_and_worked(joints_api, monkeypatch, name, raw, ask):  # noqa: F811
     model = scripted(monkeypatch, raw)
     client = joints_api.client
@@ -325,8 +344,8 @@ def test_a_scarf_is_planned_approved_and_worked(joints_api, monkeypatch, name, r
     assert approved["plan"]["state"] == "done" and {s["state"] for s in approved["plan"]["steps"]} == {"done"}
     if name == "missing":
         assert approved["report"] is None and approved["question"].endswith("?") and approved["scarf"]["laminate"]["E1"] == 150000
-    elif name == "compare":
-        assert approved["report"] is None and approved["missing"] == [] and len(approved["compared"]["2"]["rows"]) == 3
+    elif name in ("compare", "factor-compare"):
+        assert (approved["report"] is None) is (name == "compare") and approved["missing"] == [] and len(approved["compared"]["2"]["rows"]) == 3
     else:
         assert approved["report"] == json.loads(json.dumps(scarf_report(Scarf(approved["scarf"])))) and approved["missing"] == []
     assert client.post(at, json={"scarf": {}, "base": body["base"]}).status_code == 409, "approved once"

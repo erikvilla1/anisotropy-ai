@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
-import { asksOf, asksWhy, keptScarf, lengthsTable, loadBars, scarfAnswers, scarfCompareView, scarfGraph, scarfNext, scarfSaid, scarfTitle, scarfValues, SCARF_EXAMPLES, SCARF_START, FIRST, HOT_WET, LEAST, UPPER, FACTOR, type ScarfAsks, type ScarfReport } from "../lib/scarf";
+import { asksOf, asksWhy, keptScarf, lengthsTable, loadBars, scarfAnswers, scarfCompareView, scarfGraph, scarfNext, scarfSaid, scarfTitle, scarfValues, SCARF_EXAMPLES, SCARF_START, FIRST, HOT_WET, LEAST, UPPER, FACTOR, UNCOUNTED, type ScarfAsks, type ScarfReport } from "../lib/scarf";
 import { readJoint, readRepair, readScarf, routeStart } from "../lib/work-intent";
 import { routeWorkspace } from "../lib/draft";
 import { routeCadAsk } from "../lib/cad-chat";
@@ -53,9 +53,8 @@ test("every load and length carries the caution, whatever was asked", () => {
   assert.deepEqual(scarfCompareView(COMPARE.compared["2"], COMPARE.scarf)!.rest.slice(0, 4), [FACTOR, UPPER, FIRST, HOT_WET]);
 });
 
-test("every answer says once, first under the words, that no factor of safety is applied and that one in the message may be missed", () => {
-  // the plan has no place for one: "What is the largest load it can carry with a factor of safety of 2?" and "The factor of safety is 2. Will it hold?"
-  assert.match(FACTOR, /applies no factor of safety.*may be missed.*check the load and the length/);
+test("with none stated, every answer says once, first under the words, that no factor of safety is counted and how to state one", () => {
+  assert.match(FACTOR, /^No factor of safety is counted here\. If your message has one, state it again/); // no reading of free text can be shown complete
   const bare = structuredClone(SLOPE.report!); bare.strength = null; // the shear in the bond alone, with no load it carries
   for (const report of [SLOPE.report!, bare]) for (const asked of [...ALL.map((a) => [a]), ["strength", "length"], ["bond", "whole", "outside"]] as ScarfAsks[][]) {
     const said = scarfAnswers(asked, report, SLOPE.scarf);
@@ -66,6 +65,81 @@ test("every answer says once, first under the words, that no factor of safety is
   const none = structuredClone(COMPARE.compared["2"]);
   for (const r of none.rows!) Object.assign(r, { strength: null, load: null });
   for (const compared of [COMPARE.compared["2"], none]) assert.equal(scarfCompareView(compared, COMPARE.scarf)!.rest[0], FACTOR);
+});
+
+// amendment 5, on two alike plates worked by hand: the bond carries 35 MPa over 30 mm, 1050 N/mm, and the plate 1500 (VR-113, VR-114)
+const LARGEST = approved("factor"), HELD = approved("factor-held"), NEEDS = approved("factor-length"), SLOPES = approved("factor-compare");
+const COUNTED = "The factor of safety of 2 is counted on the load. The loads that parts give out at, and the bond's stress, are without it.";
+
+test("the largest load with a factor of safety is the one it allows, and still an upper estimate", () => {
+  const largest = scarfSaid("strength", LARGEST.report!, LARGEST.scarf);
+  assert.equal(largest.lead, "By hand calculation, with the factor of safety of 2, it carries up to 525 N/mm in tension, an upper estimate");
+  assert.match(largest.second!, /^Without the factor, the bond fails in shear at 1,050 N\/mm\./);
+  for (const a of [LARGEST, HELD]) for (const asks of ALL) {
+    const all = said(scarfSaid(asks, a.report!, a.scarf));
+    assert.ok(all.includes(COUNTED), asks);
+    assert.ok(!all.includes(FACTOR), asks);
+    for (const line of [FIRST, HOT_WET]) assert.ok(all.includes(line), asks);
+    assert.ok(all.includes(UPPER) || all.includes(LEAST), asks);
+  }
+});
+
+test("a load that is carried without the factor of safety and not with it gets a no", () => {
+  assert.equal(HELD.report!.strength!.holds, true); // without the factor, and never read once one is stated
+  const no = scarfSaid("strength", HELD.report!, HELD.scarf);
+  assert.equal(no.lead, "It does not keep the factor of safety of 2 at your 600 N/mm: with it the most is 525 N/mm");
+  assert.ok(no.rest.includes("The margin of safety, with the factor in it, is −0.125."));
+  assert.doesNotMatch(said(no), /times yours|carries your/);
+  const at = (over: Partial<NonNullable<ScarfReport["strength"]>>, load = 600) => change(HELD.report!, (r) => { Object.assign(r.strength!, over); r.load = load; });
+  const kept = scarfSaid("strength", at({ allows: 700, margin: 1 / 6, kept: true }), HELD.scarf);
+  assert.match(kept.lead, /^What is checked keeps the factor of safety of 2 at your 600 N\/mm, but the most it allows, 700 N\/mm, is an upper estimate$/);
+  assert.ok(kept.rest.includes("The margin of safety, with the factor in it, is 0.167. It comes from an upper estimate, so do not rely on it."));
+  assert.match(scarfSaid("strength", at({ holds: false, margin: -0.5, allows: 525 }, 1100), HELD.scarf).lead, /^It does not carry your 1,100 N\/mm, even without the factor/);
+  // a side's strength not stated: the margin is of what was checked alone, so none is given, and nothing says it is kept
+  const open = scarfSaid("strength", at({ holds: null, kept: null, margin: 1 / 6, allows: 700 }), HELD.scarf);
+  assert.match(open.lead, /not every strength is stated$/);
+  assert.doesNotMatch(said(open), /margin of safety|keeps/);
+});
+
+test("a length carries the load times the factor of safety, and none is given where no length keeps it", () => {
+  const needs = scarfSaid("length", NEEDS.report!, NEEDS.scarf);
+  assert.equal(needs.lead, "By hand calculation 600 N/mm with the factor of safety of 1.5 needs a scarf at least 25.71 mm long, 8.57 to 1");
+  assert.ok(needs.rest.some((l) => l.includes("for 900 N/mm, your load times the factor")));
+  assert.match(lengthsTable(NEEDS.report!, NEEDS.scarf)!.caption, /with the factor of safety of 1\.5$/);
+  assert.ok(scarfSaid("length", HELD.report!, HELD.scarf).rest.includes("Yours is 30 mm long, which is too short."));
+  // the plate gives out at 1500: with a factor of 2 on 800 no length does it, and the bond's own length does not lead
+  const none = change(NEEDS.report!, (r) => { r.load = 800; r.safety = { factor: 2, load: 800, needs: 1600 }; r.lengths.whole = null; Object.assign(r.strength!, { load: 1500, allows: 750, margin: -0.0625, kept: false }); });
+  for (const asks of ["length", "strength", "whole"] as const) assert.equal(scarfSaid(asks, none, NEEDS.scarf).lead, "No scarf length carries 800 N/mm with the factor of safety of 2: the laminate itself gives out at 1,500 N/mm, and that takes 1,600");
+  // no length at all: no strength is worked, and the factor is still named
+  const nothing = change(none, (r) => { r.strength = null; r.bond = null; r.along = null; r.lengths.failure = null; r.lengths.elastic = null; });
+  assert.match(scarfSaid("strength", nothing, NEEDS.scarf).lead, /^No scarf length carries 800 N\/mm with the factor of safety of 2/);
+});
+
+test("a factor of safety that is not counted is said so: not worked, left out of the reading, or gone with the scarf before", () => {
+  const unworked = change(HELD.report!, (r) => { r.strength = null; r.not_checked = ["the factor of safety of 2: it is on the load the repair carries, which is not worked", "the load the repair carries: the adhesive's shear strength is not stated"]; });
+  const all = said(scarfSaid("outside", unworked, HELD.scarf));
+  assert.match(all, /The factor of safety of 2 is not counted: that needs/);
+  assert.equal(all.match(/factor of safety of 2/g)!.length, 1);
+  const held = change(SLOPE.report!, (r) => { r.load = 300; r.strength!.holds = true; r.strength!.reserve = 2.6; });
+  const left = scarfSaid("strength", held, SLOPE.scarf, { uncounted: true });
+  assert.equal(left.rest[0], UNCOUNTED);
+  assert.doesNotMatch(left.lead, /carries your|keeps/);
+  const both = scarfSaid("strength", change(HELD.report!, (r) => { Object.assign(r.strength!, { allows: 700, margin: 1 / 6, kept: true }); }), HELD.scarf, { uncounted: true });
+  assert.doesNotMatch(both.lead, /keeps/);
+  assert.match(both.rest[1], /another factor of safety/);
+  assert.deepEqual(scarfSaid("strength", SLOPE.report!, SLOPE.scarf, { went: 2 }).rest.slice(0, 2), ["The factor of safety of 2 you stated was for the scarf before this one.", FACTOR]);
+});
+
+test("each row of a comparison counts the factor of safety, and so does the one that leads", () => {
+  const compared = Object.values(SLOPES.compared)[0], view = scarfCompareView(compared, SLOPES.scarf)!;
+  assert.equal(view.lead, "By hand calculation, with the factor of safety of 2, 12 to 1 carries the most in tension: 630 N/mm");
+  assert.deepEqual(view.table!.rows.map((r) => [r.cells[2], r.cells[3]]), [["420", "840"], ["525", "1,050"], ["630", "1,260"]]);
+  assert.deepEqual(view.rest.slice(0, 5), [COUNTED, "The factor is not kept at your load with 8 to 1 and 10 to 1.", UPPER, FIRST, HOT_WET]);
+  assert.ok(view.table!.rows.every((r) => r.cells.length === view.table!.head.length));
+  const factors = { ...compared, path: "safety.factor", unit: null, rows: [1.5, 2].map((value) => ({ ...compared.rows![1], value, safety: { factor: value }, strength: { ...compared.rows![1].strength!, allows: 1050 / value, kept: value < 1.75 } })) };
+  const own = scarfCompareView(factors, SLOPES.scarf)!;
+  assert.equal(own.lead, "By hand calculation a factor of 1.5 allows the most in tension: 700 N/mm");
+  assert.deepEqual(own.rest.slice(0, 2), ["Each factor of safety is counted on the load in its own row.", "Your load is not carried with a factor of 2."]);
 });
 
 test("a load stated is held or not held, and never said to hold where a strength is not stated", () => {
@@ -88,7 +162,7 @@ test("no line reads as a plain yes to a load or a length, whatever was asked", (
   for (const [report, table] of [[held, SLOPE.scarf], [longer, LENGTH.scarf], [steep, LENGTH.scarf]] as const) for (const asks of ALL) {
     const words = said(scarfSaid(asks, report, table));
     assert.doesNotMatch(words, /\bholds your\b|^That is [\d.]+ times your load|which is longer\.|\bis safe\b/m, asks);
-    for (const line of words.split("\n").filter((l) => /\bcarries (?:up to|your|\d)/.test(l))) assert.match(line, /upper estimate|^No scarf length/, line);
+    for (const line of words.split("\n").filter((l) => /\bcarries (?:up to|your|\d)/.test(l))) assert.match(line, /upper estimate|^No (?:scarf )?length/, line);
   }
   assert.match(said(scarfSaid("length", longer, LENGTH.scarf)), /which is longer than that, but this does not show it is enough\./);
   assert.match(scarfSaid("length", steep, LENGTH.scarf).lead, /^By hand calculation even the steepest scarf looked at, .* but the load worked is an upper estimate$/);

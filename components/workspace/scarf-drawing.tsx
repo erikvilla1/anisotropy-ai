@@ -41,15 +41,15 @@ export function ScarfDrawing({ report, table }: { report: ScarfReport; table: Sc
   );
 }
 
-/** The load each thing checked gives out at, the lowest first, with the load stated held against them. */
+/** The load each thing checked gives out at, the lowest first, with the load stated held against them, times the factor of safety where one is: the bars are without it. */
 export function ScarfLoads({ report, table }: { report: ScarfReport; table: ScarfTable }) {
   const [box, W] = useWidth();
-  const rows = loadBars(report, table), unit = unitsOf(table).load, stated = report.load;
+  const rows = loadBars(report, table), unit = unitsOf(table).load, needs = report.safety?.needs, stated = needs ?? report.load;
   const each = 40, T = stated === null ? 4 : 22, H = T + rows.length * each + 4, most = Math.max(...rows.map((r) => r.load), stated ?? 0), X = (v: number) => (v / most) * (W - 74);
   return (
     <div className="ac-plot" ref={box}>
       <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} role="img" data-testid="scarf-loads" aria-label={`The load each gives out at, in ${unit}. ${rows.map((r) => `${r.words}: ${shown(r.load)}`).join(". ")}.`}>
-        {stated === null ? null : <g><line x1={X(stated)} x2={X(stated)} y1={16} y2={H} className="ac-limit" /><text x={Math.min(Math.max(X(stated), 46), W - 46)} y={11} textAnchor="middle" className="ac-strong">{`your load, ${shown(stated)}`}</text></g>}
+        {stated === null ? null : <g><line x1={X(stated)} x2={X(stated)} y1={16} y2={H} className="ac-limit" /><text x={Math.min(Math.max(X(stated), 46), W - 46)} y={11} textAnchor="middle" className="ac-strong">{needs === undefined ? `your load, ${shown(stated)}` : `your load × ${shown(report.safety!.factor)}, ${shown(stated)}`}</text></g>}
         {rows.map((r, k) => {
           const y = T + k * each, long = Math.max(1, X(r.load)), c = Math.min(4, long);
           return <g key={r.words} data-strong={r.strong} className="sf-bar"><text x={0} y={y + 13} className={r.strong ? "ac-strong" : undefined}>{r.words}</text>

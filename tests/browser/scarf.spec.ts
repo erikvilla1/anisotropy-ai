@@ -40,7 +40,7 @@ test("a scarf stated in the opening chat goes to its page and is worked at once:
   await expect(page.getByTestId("scarf-card-lead")).toHaveText(/^By hand calculation it carries up to [\d,.]+\sN\/mm in tension, an upper estimate, before a 90° ply cracks between its fibres/);
   expect(sent.plans).toEqual([{ ask, scarf: {} }]);
   await expect(cards(page)).toContainText("Treat the load as an upper estimate, and do not use it as the load the repair may carry.");
-  await expect(cards(page)).toContainText("This calculation applies no factor of safety, and one in your message may be missed");
+  await expect(cards(page)).toContainText("No factor of safety is counted here. If your message has one, state it again");
   await expect(cards(page)).toContainText("The load worked was above the tested load every time, by enough to matter.");
   await expect(cards(page)).toContainText("What gives out first is not proven either");
   await expect(cards(page)).toContainText("plies coming apart");
@@ -108,4 +108,18 @@ test("an example fills the message box and sends nothing; with no model reading 
   expect(sent.plans).toEqual([]);
   await page.keyboard.press("Enter");
   await expect(page.getByText("Sentences can't be read here right now")).toBeVisible();
+});
+
+test("a factor of safety stated is counted in the answer, on the figures and in a comparison", async ({ page }) => {
+  await play(page, ["factor-held", "factor-compare"]);
+  await open(page);
+  await say(page, fixture("factor-held").proposed.ask);
+  await expect(page.getByTestId("scarf-card-lead")).toHaveText(/^It does not keep the factor of safety of 2 at your 600\sN\/mm: with it the most is 525\sN\/mm$/);
+  await expect(cards(page)).toContainText("The factor of safety of 2 is counted on the load.");
+  await expect(cards(page)).not.toContainText("No factor of safety is counted here");
+  await expect(page.getByTestId("scarf-loads")).toContainText("your load × 2, 1,200");
+  await expect(cards(page)).toContainText("without the factor of safety");
+  await say(page, "Compare slopes of 8, 10 and 12 to 1.");
+  await expect(page.getByTestId("scarf-compare")).toContainText("12 to 1 carries the most in tension: 630");
+  await expect(page.getByTestId("scarf-compare")).toContainText("The factor is not kept at your load with 8 to 1 and 10 to 1.");
 });

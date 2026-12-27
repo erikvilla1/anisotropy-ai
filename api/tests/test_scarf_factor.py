@@ -8,13 +8,7 @@ from anisotropy_api.planner import results_left
 from anisotropy_api.scarf_factor import factor_stated
 from anisotropy_engine.scarf_description import describe_scarf
 
-from test_scarf_planner import plan, said, step
-
-# Two alike plates of 3 mm: by hand the bond carries 35 MPa over 30 mm, 1050 N/mm, and the plate 500 MPa over 3 mm, 1500 N/mm.
-SCARF = ("A 3 mm plate of 60 GPa and 500 MPa is repaired with a flush scarf of 10 to 1, the same plate put back. The adhesive is 0.15 mm thick, 800 MPa in shear modulus, 35 MPa in shear strength, "
-         "with a plastic strain of 0.4.")
-VALUES = [said("both.thickness", "3", "mm"), said("both.modulus", "60", "GPa"), said("both.tension_strength", "500", "MPa"), said("scarf.slope", "10"), said("adhesive.thickness", "0.15", "mm"),
-          said("adhesive.shear_modulus", "800", "MPa"), said("adhesive.shear_strength", "35", "MPa"), said("adhesive.plastic_strain", "0.4")]
+from test_scarf_planner import ALIKE as SCARF, ALIKE_VALUES as VALUES, plan, said, step
 
 
 def asked(rest: str, *entries: dict, asks: str = "strength", table: dict | None = None):
