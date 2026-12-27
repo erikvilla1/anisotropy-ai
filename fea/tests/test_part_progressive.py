@@ -128,10 +128,10 @@ def test_an_ultimate_load_that_gathered_into_some_elements_is_said_not_settled()
     assert "not settled" in said and "The first ply failure, 1.2 times the loads, is the number to use." in said
 
 
-def plate_cut(tmp_path, shape: str, moved: bool) -> tuple:
-    """A made-up 60 by 40 mm ply with a 10 mm hole, or a half-round notch in each long edge, alike both ways, held at its left edge: (its file, its map, its setup)."""
+def plate_cut(tmp_path, shape: str, moved: bool, radius: float = 5.0) -> tuple:
+    """A made-up 60 by 40 mm ply with a hole of `radius` mm, or a half-round notch in each long edge, alike both ways, held at its left edge: (its file, its map, its setup)."""
     at = [0] if shape == "hole" else [-20, 20]
-    path = Drawn(tmp_path).write(lambda occ: occ.cut([(2, occ.addRectangle(-30, -20, 0, 60, 40))], [(2, occ.addDisk(0, y, 0, 5, 5)) for y in at]))
+    path = Drawn(tmp_path).write(lambda occ: occ.cut([(2, occ.addRectangle(-30, -20, 0, 60, 40))], [(2, occ.addDisk(0, y, 0, radius, radius)) for y in at]))
     mapped = part_map.read_part_map(path)
     ends = [[{"wall": "W1", "edge": edge_at(mapped, x)["id"]}] for x in (-30.0, 30.0)]
     strengths = {"F1t": 1000, "F1c": 9000, "F2t": 9000, "F2c": 9000, "F6": 9000}
@@ -162,6 +162,20 @@ def test_a_breaking_load_whose_break_starts_at_one_place_says_it_may_read_high_a
     for said in (found["says"], check["says"], headline(answer), standing["opening"]):
         assert "may read high, by up to 29 %" in said and "had settled" not in said and "does not hang on the mesh" not in said, said
     assert next(c for c in standing["checks"] if c["name"] == "ultimate load")["verdict"] == "warn"
+
+
+def test_a_pressed_laminate_whose_matrix_crushes_round_its_hole_is_followed_to_its_top_and_read_there(tmp_path):
+    """A made-up [0/90/90/0] plate with a 24 mm hole, pressed. Its matrix crushes round the hole before and while its fibres break. A
+    crushed ply then cracks across its fibres at next to no load: taken for the part giving way, that ended the run at 100 MPa. And its
+    fibres go on breaking a little way off, not beside the last, a step the reading left out. Two calculations that share no code with ours: 117 MPa,
+    the fibres' break as a line through the plate, and 124 MPa, the plies softened evenly with no teeth."""
+    path, mapped, made = plate_cut(tmp_path, "hole", False, radius=12.0)
+    made["materials"][0].update(E1_MPa=140000, E2_MPa=9000, G12_MPa=5000, strengths_MPa={"F1t": 2000, "F1c": 1200, "F2t": 60, "F2c": 200, "F6": 90})
+    made["fracture_energies"][0].update(fibre_tension_kj_m2=80, fibre_compression_kj_m2=60, matrix_mode_one_kj_m2=0.3, matrix_mode_two_kj_m2=1.0)
+    made["regions"][0]["plies"] = [{"material": "M1", "angle_degrees": a, "thickness_mm": 0.15} for a in (0, 90, 90, 0)]
+    made["loads"][0]["force_N"] = [-2400.0, 0.0, 0.0]  # 100 MPa on the whole section
+    found = part_solve.solve(path, mapped, made, element_size_mm=2.0).answer["progressive"]
+    assert found["stopped"] == "gave way" and 114 < 100 * found["ultimate_factor"] < 124
 
 
 def test_three_meshes_that_agree_settle_nothing_where_the_break_starts_at_one_place():

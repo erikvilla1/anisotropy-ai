@@ -57,9 +57,10 @@ The ultimate load is not the highest tooth where a break grows, since each new e
 mesh's: it is read at the load that does the work of one step of the break (`breaking_load`, amendment 12), and the damage answered
 is the state where that step begins. A fibre mode begins at `BESIDE` times its strength on the fibres of a break beside it.
 
-Under loads the part has given way once, its fibres breaking, a step reaches its tooth only below `GAVE_WAY` of the largest (a crack's
-teeth dip the load a little as it runs; a part under its loads does not follow its curve back up from a deep fall, but matrix cracks alone that
-dip it as they run across a ply stop where the fibres still carry the loads), or once it is `COLLAPSE` times softer under its
+Under loads the part has given way once, its fibres breaking, a fibre's tooth is reached only below `GAVE_WAY` of the largest, or the
+load has fallen that far by the work of the last steps (`fallen`): a crack's teeth dip the load a little as it runs, and a part under
+its loads does not follow its curve back up from a deep fall, but matrix cracks alone that dip it as they run across a ply stop where
+the fibres still carry the loads, and one matrix tooth far down takes next to no energy. Or once it is `COLLAPSE` times softer under its
 loads than at the start (what it carries after, on the plies'
 residual stiffness, is not a load it takes). Where only moving supports load the part (amendment 2), the force is the one the moves
 work against, the ultimate is the move at the largest force so read, and the curve is followed until the part is that soft and every crack
@@ -92,7 +93,7 @@ from .mesh import KernelError
 TOOTH = (0.8, 0.8, 0.3, 0.3)  # each tooth of a mode's saw-tooth leaves it this share of its stiffness (fibre, fibre, matrix, matrix)
 TOGETHER = (0.002, 0.002, 0.03, 0.03)  # a mode's teeth reached within this share above the lowest factor are taken in the same step
 COLLAPSE = 10.0  # the part has given way once it is this many times softer under its loads than at the start
-GAVE_WAY = 0.8  # under loads, with fibres breaking, the part has given way once a step reaches its tooth below this share of its largest
+GAVE_WAY = 0.8  # under loads, with fibres breaking, the part has given way once its load falls below this share of its largest
 BESIDE = 1.05  # a fibre mode begins at this many times its strength where the same ply's has begun on the same fibres near it (`on_its_fibres`)
 ALONG = np.cos(np.radians(10.0))  # two elements' plies whose fibres lie within 10 degrees are one ply, the same place in the stack and material
 BELOW = 0.999  # a softening mode's later teeth are placed at this share of its onset's stress at most
@@ -273,15 +274,15 @@ def breaking_load(load: np.ndarray, given: np.ndarray, rise: np.ndarray, starts:
     return point, value / float(load[point])
 
 
-def fallen(curve: Sequence[tuple], given: Sequence[float], rise: Sequence[float], starts: Sequence[Start], largest: float) -> bool:
-    """Whether the load has fallen under `GAVE_WAY` of its `largest` by its work: the load that does the work of the last steps, as
-    many as took the breaking energy of the last fibres to begin (`energy_begun`), all of them since the first fibre began."""
+def fallen(load: Sequence[float], given: Sequence[float], rise: Sequence[float], starts: Sequence[Start], under: float) -> bool:
+    """Whether the load has fallen below `under` by its work: the load that does the work of the last steps, as many as
+    took the breaking energy of the last fibres to begin (`energy_begun`), all of them since the first fibre began."""
     last = starts[-1].point
     wanted, taken, softer, most = sum(s.energy for s in starts if s.point == last), 0.0, 0.0, 0.0
     for at in range(len(given) - 1, starts[0].point - 1, -1):
-        taken, softer, most = taken + given[at], softer + rise[at], max(most, curve[at][0])
+        taken, softer, most = taken + given[at], softer + rise[at], max(most, load[at])
         if taken >= wanted:
-            return softer > 0 and min(np.sqrt(2 * taken / softer), most) < GAVE_WAY * largest
+            return softer > 0 and min(np.sqrt(2 * taken / softer), most) < under
     return False
 
 
@@ -567,7 +568,7 @@ def soften_to_failure(shell: FacetShell, plies: Sequence[list[Ply]], energies: S
             out.stopped = "every ply failed"
             break
         if not loads_moves and starts and (float(trigger[:, :, :2].min()) <= factor < GAVE_WAY * largest
-                                           or fallen(out.curve, given, rise, starts, largest)):
+                                           or fallen([point[0] for point in out.curve], given, rise, starts, GAVE_WAY * largest)):
             # past its top with fibres breaking: a part under its loads does not follow its curve back up. One matrix tooth far down
             # does not say so: a ply crushed across its fibres cracks again at next to no load, for next to no energy, and the
             # loads climb on. The matrix's teeth end it by their work, once they have taken the energy of a step of the break

@@ -255,18 +255,15 @@ def test_a_step_of_a_break_whose_next_element_begins_elsewhere_is_read_over_its_
 
 def test_a_tooth_far_down_that_takes_next_to_no_energy_has_not_let_the_load_fall():
     """The load has fallen once the last steps' work says so, over the energy of a step of the break."""
-    def curve(loads):
-        return [(f, 0.0, 1.0) for f in loads]
-
     starts = [begun(0, 0)]
     loads, given = [1.3, 1.5, 0.4, 1.6], [0.5, 0.5, 0.001, 0.5]
     rise = [2 * g / f**2 for f, g in zip(loads, given, strict=True)]
-    assert not fallen(curve(loads), given, rise, starts, 1.6)
-    assert not fallen(curve(loads[:3]), given[:3], rise[:3], starts, 1.5)
+    assert not fallen(loads, given, rise, starts, 0.8 * 1.6)
+    assert not fallen(loads[:3], given[:3], rise[:3], starts, 0.8 * 1.5)
     loads, given = loads + [0.9, 0.8], given + [0.5, 0.5]
     rise = [2 * g / f**2 for f, g in zip(loads, given, strict=True)]
-    assert fallen(curve(loads), given, rise, starts, 1.6)
-    assert not fallen(curve(loads[-1:]), given[-1:], rise[-1:], starts, 1.6)  # less than a step's energy taken yet
+    assert fallen(loads, given, rise, starts, 0.8 * 1.6)
+    assert not fallen(loads[-1:], given[-1:], rise[-1:], starts, 0.8 * 1.6)  # less than a step's energy taken yet
 
 
 # A laminate pulled by a grip that moves (ADR-0205 amendment 2): a strip 60 mm by 12 mm, one end held and the other moved along it.
