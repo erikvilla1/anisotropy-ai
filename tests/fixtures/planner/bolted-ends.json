@@ -445,6 +445,12 @@
     }
    ],
    "at_most": true,
+   "wide": {
+    "each": 50.0,
+    "bolts": [
+     1
+    ]
+   },
    "drawing": {
     "inner_thickness": 6.0,
     "outer_thickness": 9.0,
