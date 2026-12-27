@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { CATEGORICAL } from "@/lib/studio-colors";
 import { keepUnits } from "@/lib/number-format";
 import {
-  damageAnswer, damageRows, ESTIMATE, lengthShown, limitWords, loadName, loadShown, patchLine, runningShown, said, stateOf, STATE_WORDS, suggestedRows,
+  damageAnswer, damageRows, ESTIMATE, lengthShown, limitWords, loadName, loadShown, patchLine, readsHigh, runningShown, said, stateOf, STATE_WORDS, suggestedRows,
   type DamagedPart, type DamagedStateName, type DamagePatch, type DamageSaid,
 } from "@/lib/part-damage";
 import { readField, type PartField } from "@/lib/part-field";
@@ -75,6 +75,7 @@ export function DamageCard({ result, said: words }: { result: DamagedPart; said:
         {repaired?.adhesive ? <div data-testid="part-damage-card-row" data-row="adhesive"><dt>Adhesive yields at</dt><dd>{keepUnits(said(loadShown(repaired.adhesive, words)))}</dd></div> : null}
         {result.patch ? <div data-testid="part-damage-card-row" data-row="patch"><dt>Patch</dt><dd>{keepUnits(patchLine(result.patch, words.inches))}</dd></div> : null}
       </dl>
+      {readsHigh(result) ? <p className="studio-alert" role="status" data-testid="part-damage-card-high">{keepUnits(readsHigh(result)!)}</p> : null}
       <p className="cv-answer-note" data-testid="part-damage-card-note">{result.patch ? ESTIMATE : result.noPatch ?? "The loads the part carries, solved with the damage in it."}</p>
       <div className="cv-answer-actions">{slots ? <DetailsToggle open={slots.details} onToggle={slots.setDetails} /> : null}</div>
     </section>
@@ -152,6 +153,7 @@ export function DamageDetails({ result, map, said: words }: { result: DamagedPar
       <section className="studio-panel" data-testid="part-damage-details">
         <p className="cv-eyebrow">Damaged part · solved three ways</p>
         <h2>{keepUnits(answer.heading)}.</h2>
+        {readsHigh(result) ? <p className="studio-alert" role="status" data-testid="part-damage-details-high">{keepUnits(readsHigh(result)!)}</p> : null}
         {answer.patch ? <p className="studio-muted">{keepUnits(answer.patch)}</p> : null}
         {answer.caution ? <p className="studio-muted">{answer.caution}</p> : null}
         <DamageTable result={result} said={words} />

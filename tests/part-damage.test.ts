@@ -11,7 +11,7 @@ import { bucklingLoadWords } from "../lib/part-page";
 import { displays, markWords, probeLines, readField, scaleOf } from "../lib/part-field";
 import {
   apartWords, changedSince,
-  circlePoints, damageAnswer, damagedLine, damageRows, damageSaid, damageSaidIn, damageStands, damageTree, damageVerdict, damageWaiting, damageWords, drawnAsk, drawnResult, loadName, loadShown, loadsShown,
+  circlePoints, damageAnswer, damagedLine, damageRows, damageSaid, damageSaidIn, damageStands, damageTree, damageVerdict, damageWaiting, damageWords, drawnAsk, drawnResult, loadName, loadShown, loadsShown, readsHigh,
   readDamageAsk, readDamagedPart, said, saysInches, stateOf, suggestedRows, type DamagedPart, type DamageSaid, type PartDamageAsk, type PartDamageJob,
 } from "../lib/part-damage";
 import { bannedIn } from "../lib/studio-copy";
@@ -112,6 +112,13 @@ test("the answer leads with the load the damaged part carries, gives the patch's
   assert.equal(damageAnswer({ ...HOLE, materials: [{ id: "M1", name: null }] }, PLATE, IN_POUNDS).material, "The strengths are the ones you stated for the plies: the loads are as good as they are.");
   assert.deepEqual(damageVerdict(HOLE, IN_POUNDS), { lead: `With the damage: ${loadShown(damaged.carries, IN_POUNDS).value}, ${shown(damaged.ofUndamaged! * 100, 3)} % of the undamaged part.`,
     text: "With the patch, up to ", value: loadShown(repaired.carries, IN_POUNDS).value, after: " if the bond holds.", tone: "none" });
+});
+
+test("loads read where a step of the patch or shallow damage ends are said to read high, and no other", () => {
+  assert.match(readsHigh(HOLE)!, /^The loads with the patch can read too high: .* up to about twice, and the load carried by up to 26 %\./);
+  const unpatched = { ...HOLE, states: HOLE.states.slice(0, 2), patch: null };
+  assert.equal(readsHigh({ ...unpatched, damage: { ...HOLE.damage, through: true } }), null, "a hole with no patch reads right");
+  assert.match(readsHigh({ ...unpatched, damage: { ...HOLE.damage, through: false } })!, /^The loads with the damage can read too high/);
 });
 
 test("damage that takes no load is said so, the first fibres still those beside the part's own hole", () => {

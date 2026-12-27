@@ -328,6 +328,16 @@ export function firstToGive(state: DamagedState): DamagedLimit {
   return adhesive && adhesive.factor !== null && (starts.factor === null || adhesive.factor < starts.factor) ? adhesive : starts;
 }
 
+/** The warning beside an answer whose loads may read too high, or null: where a step of the patch ends, or damage that goes part of the way
+ * through the wall does, they were read on too coarse a mesh. A part with damage through its wall and no patch reads right. */
+export function readsHigh(result: DamagedPart): string | null {
+  if (stateOf(result, "repaired")) {
+    return "The loads with the patch can read too high: the load the first ply cracks at by far, up to about twice, and the load carried by up to 26 %. Do not rely on them yet. The correction is being made.";
+  }
+  return result.damage.through ? null
+    : "The loads with the damage can read too high: the load the first ply cracks at by up to 17 % and the load carried by up to 4 %. The correction is being made.";
+}
+
 /** Whether the damage takes load from the part: less than one part in two hundred is within what the solve can tell. */
 export const lowered = (result: DamagedPart): boolean => (stateOf(result, "damaged")?.ofUndamaged ?? 0) < 0.995;
 

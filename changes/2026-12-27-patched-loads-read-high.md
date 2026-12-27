@@ -1,0 +1,1 @@
+Fixed: A patched part's loads carry a warning that they can read too high where a step of the patch ends, the first ply's crack by up to about twice and the load carried by up to 26 %; the correction follows (ADR-0237).
