@@ -108,6 +108,8 @@ export type KindFlow = {
   left: string | null;
   /** the strengths of an earlier material that the joint or the repair it left still holds (`keptAfter`) */
   kept?: KeptValue[];
+  /** the run started for the plan left out the damage the part had (ADR-0237 amendment 1) */
+  withoutDamage?: boolean;
   answers: Record<number, PlanAnswer>;
   reported: Record<number, StepState>;
   /** a part's solve the page started for the plan, as last read, or the words of one it could not start (ADR-0172) */
