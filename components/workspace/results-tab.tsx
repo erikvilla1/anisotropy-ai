@@ -57,7 +57,7 @@ export function ResultsTab({ apiBaseUrl }: { apiBaseUrl: string }) {
       {pull ? (
         <>
           <dl className="ws-tree-answer" data-testid="tree-results-pull" data-settled={pull.settled}>
-            <div><dt>Largest force</dt><dd>{pull.largest}{pull.settled ? "" : ", not settled"}</dd></div>
+            <div><dt>Largest force</dt><dd>{pull.largest}{pull.settled ? "" : pull.high ? ", not settled: it may read high" : ", not settled"}</dd></div>
             <div><dt>First ply failure</dt><dd>{pull.first ?? "none within the move stated"}</dd></div>
           </dl>
           <p className="studio-hint">Followed to failure as its boundary moves. Under it, the first solve: the whole move stated, with no ply failed.</p>

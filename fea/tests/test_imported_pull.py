@@ -23,6 +23,7 @@ from anisotropy_fea.imported import FIRST_SOLVE, import_model, read_text
 from anisotropy_fea.imported_pull import OUT_OF_PLANE, follow, holds_of, pushed_by_its_moves, shell_of, softens
 from anisotropy_fea.mesh import mesh_from_deck
 from anisotropy_fea.model import Amplitude, DeckError
+from anisotropy_fea.part_damage import ONE_PLACE_HIGH
 
 FIXTURE = Path(__file__).parent / "fixtures" / "imported-pull" / "strip-hashin-explicit.inp"
 LENGTH, WIDTH, PLY_MM = 60.0, 12.0, 0.2  # the strips written here, mm
@@ -323,6 +324,35 @@ def test_a_softening_model_cut_at_a_symmetry_plane_is_read_and_drawn_and_not_fol
     answer = brought(strip(held=held))
     said = json.dumps(answer)
     assert "cuts the model at a symmetry plane" in said and "would read too strong" in said and answer.get("pull") is None
+
+
+def test_a_file_whose_break_starts_at_a_hole_or_a_notch_says_its_largest_force_may_read_high_and_an_even_strip_does_not():
+    """ADR-0205 amendment 10: elements left out of the middle of a strip make a hole, those left out of its edge a notch."""
+    def without(gone: set[int], a_section_each: bool = False) -> dict:
+        lines, inside = [], False
+        for line in strip(across=6, along=30).splitlines():
+            inside = line.startswith("*Element") or (inside and not line.startswith("*"))
+            if not (inside and line[0].isdigit() and int(line.split(",")[0]) in gone):
+                lines.append(line)
+        text = "\n".join(lines).replace("*Elset, elset=All, generate\n1, 180, 1", "*Elset, elset=All\n" + "\n".join(
+            f"{n}," for n in range(1, 181) if n not in gone))
+        if a_section_each:  # as some programs write a laminate
+            begins, ends = text.index("*Elset, elset=All"), text.index("*End Part")
+            layers = "\n".join(line for line in text[begins:ends].splitlines() if "Tape" in line)
+            text = text[:begins] + "".join(f"*Elset, elset=E{n}\n{n},\n*Shell Section, elset=E{n}, composite\n{layers}\n"
+                                           for n in range(1, 181) if n not in gone) + text[ends:]
+        return brought(text)["pull"]
+
+    for gone in ({75, 76}, {15}):
+        pull = without(gone)
+        said, check = pull["progressive"], next(c for c in pull["checks"] if c["name"] == "ultimate load")
+        assert said["break_starts_at_one_place"] is True and said["may_read_high_measured_percent"] == round(100 * ONE_PLACE_HIGH)
+        assert not said["ultimate_settled"] and not said["mesh_settled"]
+        for words in (said["says"], check["says"]):
+            assert words.count("may read high, by up to 29 % on the plates checked") == 1 and "had settled" not in words
+    assert without({75, 76}, a_section_each=True)["progressive"]["break_starts_at_one_place"] is True
+    even = without(set())
+    assert even["progressive"]["break_starts_at_one_place"] is False and "may read high" not in json.dumps(even)
 
 
 def test_a_ply_without_energies_beside_ones_that_soften_is_refused_by_name():
