@@ -1273,6 +1273,9 @@ test("damage on a part: drawn before it is approved, solved in stages, its three
   const answer = page.getByTestId("part-damage-answer");
   await expect(answer.getByTestId("part-damage-heading")).toHaveText(`The damage takes no load from the part: it carries ${kN(damaged)}.`);
   await expect(answer.getByTestId("part-damage-patch")).toHaveText(`With the patch it carries up to ${kN(patched)}, 100 % of the undamaged part's, if the bond holds. The adhesive starts to yield at ${kN(DAMAGE_STATES[2].adhesive.factor)}.`);
+  // the recorded answer is one worked before the elements at a step's end followed its plies (ADR-0237 amendment 7), so it says so
+  await expect(answer.getByTestId("part-damage-high")).toContainText("They were worked before this was corrected: ask for the damage to be worked again.");
+  await expect(page.getByTestId("part-damage-card-high")).toBeVisible();
   await expect(answer.getByTestId("part-damage-table").locator("tr[data-row='carries']")).toHaveText(`Load it carries${kN(undamaged)}${kN(damaged)}up to ${kN(patched)}`);
   await expect(answer.getByTestId("part-damage-sizes")).toHaveText("The patch: 4 steps of 1 ply, each 6 mm long, 60 mm across, cut from side A, bonded with FM 300, 0.2 mm thick.");
   await expect(answer.getByTestId("part-damage-basis")).toContainText("An estimate: the load the bond lets go at is not worked, so test the repair before you rely on it.");
