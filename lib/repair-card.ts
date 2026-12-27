@@ -3,7 +3,7 @@
  * answered by the engine or the solver (ADR-0001); this file words and picks, and computes nothing. Pure, so `tests/repair-card.test.ts`
  * holds it. */
 import { elasticLimit, kindOf, LIMITS, peakPlace, shown, unitText, valueAt, type RepairAnswer, type RepairDescription, type RepairReport, type RepairViews, type SliceReport, type SolveNeed } from "./repair";
-import { readRepairAsk, repairAnswer, type RepairAsk, type RepairHeld, type RepairSaid, type RepairTopic } from "./repair-chat";
+import { readPlannedAsk, readRepairAsk, repairElsewhere, repairAnswer, type RepairAsk, type RepairHeld, type RepairSaid, type RepairTopic } from "./repair-chat";
 import type { JointForm } from "./joint-card";
 
 /** The solved slice's stresses along the bond, as an answer read from it keeps them. */
@@ -27,20 +27,24 @@ export const sliceLines = (slice: SliceReport): SliceLines => ({ load: slice.loa
 /** A question of the result answered from what the page holds, as a card's answer; or what the page says instead where it has none. */
 export function cardAnswer(ask: Extract<RepairAsk, { route: "repair-result" }>, held: RepairHeld, form: RepairForm, question: string): RepairCardAnswer | RepairSaid {
   const said = repairAnswer(ask, held);
-  return said.kind === "none" || said.kind === "redirect" ? said : { heading: said.heading, lines: said.lines, asks: ask.topic, form, question };
+  return said.kind === "none" || said.kind === "redirect" || said.kind === "other-case" ? said : { heading: said.heading, lines: said.lines, asks: ask.topic, form, question };
 }
 /** The whole answer: what is said of a repair just stated, or changed, where nothing was asked. */
 export const wholeAnswer = (held: RepairHeld): RepairCardAnswer | RepairSaid =>
   cardAnswer({ route: "repair-result", topic: held.report?.lap.answer ? "shear" : "limit" }, held, "number", "");
 export const isCard = (found: RepairCardAnswer | RepairSaid): found is RepairCardAnswer => "asks" in found;
 
-/** A question as a card answers it: of the result, or why a value of it is so (`explains`, whose words our pages give); with no question, the
+/** `planned`: the question is a plan's, of the repair as its steps left it (`readPlannedAsk`); "changed" where a step before it changed the
+ * repair; "again" where it was answered before and is answered anew after a change, so a value in it that is no longer the repair's is the
+ * one just changed.
+ * A question as a card answers it: of the result, or why a value of it is so (`explains`, whose words our pages give); with no question, the
  * whole. A question of something else comes back as the page's own words for it. */
-export function questionAnswered(question: string, form: RepairForm, held: RepairHeld): { found: RepairCardAnswer | RepairSaid; explains: boolean } {
+export function questionAnswered(question: string, form: RepairForm, held: RepairHeld, planned: boolean | "changed" | "again" = false): { found: RepairCardAnswer | RepairSaid; explains: boolean } {
   if (!question) return { found: wholeAnswer(held), explains: false };
-  const ask = readRepairAsk(question, kindOf(held.repair));
+  const kind = kindOf(held.repair), read = planned && planned !== "again" ? readPlannedAsk(question, kind, planned === "changed") : readRepairAsk(question, kind);
+  const ask = planned === "again" ? { ...read, text: undefined } : read;
   if (ask.route === "repair-result") return { found: cardAnswer(ask, held, form, question), explains: form === "explanation" };
-  if (ask.route === "repair-reference" && ask.topic) {
+  if (ask.route === "repair-reference" && ask.topic && !repairElsewhere(ask, held.repair)) {
     const found = cardAnswer({ route: "repair-result", topic: ask.topic }, held, "explanation", question);
     if (isCard(found)) return { found, explains: true };
   }
