@@ -442,6 +442,53 @@
     }
    ],
    "at_most": false,
+   "wide": {
+    "width": 140.0,
+    "bolts": [
+     5
+    ]
+   },
+   "strengths": [
+    {
+     "of": "inner",
+     "kind": "tension",
+     "value": 430.0
+    },
+    {
+     "of": "inner",
+     "kind": "bearing",
+     "value": 760.0
+    },
+    {
+     "of": "outer",
+     "kind": "tension",
+     "value": 430.0
+    },
+    {
+     "of": "outer",
+     "kind": "bearing",
+     "value": 760.0
+    },
+    {
+     "of": "bolt",
+     "kind": "shear",
+     "value": 580.0
+    }
+   ],
+   "parts": {
+    "inner": {
+     "is": "the plate the load comes in through",
+     "material": "metal"
+    },
+    "outer": {
+     "is": "the plate the load leaves through",
+     "material": "metal"
+    },
+    "bolt": {
+     "is": "the bolts"
+    }
+   },
+   "change_said": false,
    "yielded": {
     "load": 585.6826304192399,
     "words": "shear of the bolts"
@@ -479,6 +526,33 @@
      "load": 316.1598951507208,
      "diameter": 6.0,
      "first": "tension across the holes in the plate the load comes in through",
+     "strengths": [
+      {
+       "of": "inner",
+       "kind": "tension",
+       "value": 430.0
+      },
+      {
+       "of": "inner",
+       "kind": "bearing",
+       "value": 760.0
+      },
+      {
+       "of": "outer",
+       "kind": "tension",
+       "value": 430.0
+      },
+      {
+       "of": "outer",
+       "kind": "bearing",
+       "value": 760.0
+      },
+      {
+       "of": "bolt",
+       "kind": "shear",
+       "value": 580.0
+      }
+     ],
      "chosen": true
     },
     "options": [
@@ -492,6 +566,33 @@
       "load": 316.1598951507208,
       "diameter": 6.0,
       "first": "tension across the holes in the plate the load comes in through",
+      "strengths": [
+       {
+        "of": "inner",
+        "kind": "tension",
+        "value": 430.0
+       },
+       {
+        "of": "inner",
+        "kind": "bearing",
+        "value": 760.0
+       },
+       {
+        "of": "outer",
+        "kind": "tension",
+        "value": 430.0
+       },
+       {
+        "of": "outer",
+        "kind": "bearing",
+        "value": 760.0
+       },
+       {
+        "of": "bolt",
+        "kind": "shear",
+        "value": 580.0
+       }
+      ],
       "chosen": true
      }
     ],

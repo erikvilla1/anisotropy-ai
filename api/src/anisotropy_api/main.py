@@ -38,6 +38,7 @@ from anisotropy_engine.joint_compare import compare_joint
 from anisotropy_engine.laminate import Ply, abd_matrices
 from anisotropy_engine.library import library_material, list_datasets
 from anisotropy_engine.repair import RepairChange, RepairSweep, bond_needs, from_library, pick_check, ply_needs, preview_change as preview_repair_change, repair_from_dict, repair_report, repair_standing, repair_unstated, repair_views, solve_needs, sweep_repair
+from anisotropy_engine.safety_factor import factored, safety_factor
 from anisotropy_engine.response import midplane_response, prescribed_curvature_response
 from anisotropy_engine.summary import first_ply_failure_summary, laminate_summary
 from anisotropy_engine.wing.analysis import analyze_wing
@@ -56,7 +57,7 @@ from .access import CONNECTOR_PAIR, CONNECTOR_RUNS, CONNECTOR_UPLOADS, AccessMid
 from .access import verifier as access_verifier
 from .assistant import CHECKED_MODELS, PROPOSAL_SCHEMA, Assistant, ClaudeAssistant, LimitedAssistant, TemplateAssistant, assistant_for, model_view_of_facts
 from .kept_loads import SAYS as KEPT_LOAD_SAYS
-from .kept_loads import unwarned, with_the_warning
+from .kept_loads import unwarned, with_the_warning, with_todays_figure
 from .laminate_checks import laminate_checks, layup_checks, rule_situations
 from .laminate_problems import case_of, facts_of, sentences_of, unit_labels
 from .plate_proposals import PLATE_SYSTEM, KeptPlate, plate_guard, plate_schema, plate_size, plate_view
@@ -93,7 +94,7 @@ from .schemas import (
     AbaqusExchange, AnalysisRequest, AnalysisResponse, AssistantInfo, CaseRequest, CouponTests, CaseResponse, ComparisonOutput, CouponCheckRequest, CouponCheckResponse, CouponJobOutput,
     CouponModelReceipt, ImportedModelReceipt, ImportedModelResponse, ImportedShapeReceipt, ImportedShapeRequest, ImportedShapeResponse, PartDrawingReceipt, PartDrawingRequest, PartDrawingResponse, PartMapReceipt, PartMapRequest, PartMapResponse, PartMatchRequest, PartRedrawRequest, PartMatchResponse, PartJointResponse, PartPlateResponse, PartReadingRequest, PartReadingResponse, PartSetupReceipt, PartSetupRequest, PartSetupResponse, PartDesignOutput, PartDesignReceipt, PartDesignRequest, PartDamageOutput, PartDamageReceipt, PartDamageRequest, PartRepairOutput, PartRepairReceipt, PartRepairRequest, PartSolveOutput, PartSolveReceipt, PartSolveRequest, PartJobRequest, LiveSolveResponse, ModelProgram, ModelUnits, TowTestRequest, TowTestResponse, WingAnswer, WingChangePreview, WingChangeRequest, WingSuggestion, RepairSuggestion, WingCheckOutput, WingCheckRequest, WingShapeChangesOutput, WingShapeChangesRequest,
     WingRequest, WingShapeAnswer, JointAnswer, JointCasesAnswer, JointCasesRequest, JointCheckAnswer, JointCheckRequest, JointCompareAnswer, JointCompareRequest, JointRequest, RepairAnswer, RepairBondAnswer, RepairChangePreview, RepairChangeRequest, RepairPliesOutput, RepairPliesRequest, RepairRequest, RepairShapeAnswer, RepairSolveAnswer, RepairScaleRequest, RepairSolveRequest,
-    RepairSweepAnswer, RepairSweepRequest,
+    RepairSafetyAnswer, RepairSafetyRequest, RepairSweepAnswer, RepairSweepRequest,
     CouponJobRequest, CouponSummary, CouponValuesOutput, ExplainReceipt, ExplainRequest, ExplainResponse, FirstPlyFailureOutput, LaminateAnswer,
     LaminateProblem,
     LaminateSummaryOutput, LibraryMaterialInput, MaterialProvenance, Paired, PairingCode, PairInput, PrescribedCurvatureRequest, PrescribedCurvatureResponse, ProjectInput, ProjectOutput,
@@ -121,7 +122,7 @@ from . import verification as verification_agent
 from .schemas import PartVerificationOutput, PartVerificationReceipt, PartVerificationRequest, PartVerificationRoundOutput, PartVerificationRoundRequest
 from . import report_document
 from .schemas import RepairShapeChangesOutput, RepairShapeChangesRequest
-from . import airfoil_library, case_records, design_find, design_library, past_jobs, rebuilt_part, solver_faults
+from . import airfoil_library, case_records, design_find, design_library, older_runs, past_jobs, rebuilt_part, solver_faults
 from .schemas import PastJobFound, PastJobsFindRequest, PastJobsFindResponse
 from .records import DesignTaken
 from .schemas import CaseOutput, CaseWithdrawal
@@ -2009,6 +2010,7 @@ def _part_job_output(jobs: CouponJobs, job: Job, *, key: str, stopped: str, unre
         except (KeyError, OSError, ValueError, PermissionError) as exc:
             print(f"{job.inputs.get('kind')} {job.id}: its result could not be read: {exc}", flush=True)
             message, result = unread, None
+        result = with_todays_figure(result)
         if unwarned(result):  # kept from before its breaking load said that it may read high (ADR-0205 amendment 10)
             result, message = with_the_warning(result), "; ".join(said for said in (message, KEPT_LOAD_SAYS) if said)
         standing = result.get("standing") if isinstance(result, dict) else None
@@ -4167,6 +4169,11 @@ def coupon_job_file(job_id: uuid.UUID, key: str, request: Request, name: Downloa
         filename = _download_name(name, path.suffix) or f"{alias}{path.suffix}"
         return Response(neutral_deck(path.read_text(encoding="utf-8"), NEUTRAL_DECKS[alias]), media_type=content_type(path),
                         headers={"Content-Disposition": f'attachment; filename="{filename}"'})
+    if key == "explanation":  # an older run's is put right as it is read, so it comes from here and not from the store
+        explanation = _job_json_or_none(jobs, job, key)
+        if explanation is not None and (read := _explanation_as_read(jobs, job, explanation)) is not explanation:
+            saved = _download_name(name, ".json")
+            return JSONResponse(read, headers={"Content-Disposition": f'attachment; filename="{saved}"'} if saved else None)
     stored = job.stored.get(key)
     if name is not None and stored is not None:
         _download_name(name, Path(stored).suffix or (".zip" if key == "package" else ""))
@@ -4222,6 +4229,27 @@ def _job_json(jobs: CouponJobs, job: Job, key: str, what: str) -> dict:
         raise HTTPException(status_code=409, detail=f"the file {key} of coupon job {job.id} is not readable yet: {exc}") from exc
 
 
+def _job_json_or_none(jobs: CouponJobs, job: Job, key: str) -> dict | None:
+    """One JSON file of a job, or None when it cannot be read now: the route that serves the file then says why."""
+    try:
+        read = _job_json(jobs, job, key, "no file")
+    except Exception as exc:
+        print(f"coupon job {job.id}: its {key} could not be read: {getattr(exc, 'detail', exc)}", flush=True)
+        return None
+    return read if isinstance(read, dict) else None
+
+
+def _explanation_as_read(jobs: CouponJobs, job: Job, explanation: dict) -> dict:
+    """A job's explanation as every reader is given it: an older run's place of its largest ply stresses put right (`older_runs`)."""
+    def fields() -> dict | None:
+        try:
+            return json.loads(jobs.output_file(job, "fields").read_text(encoding="utf-8"))
+        except Exception as exc:  # whatever the store or the file raises, the explanation still opens, with no place named
+            print(f"coupon job {job.id}: its fields could not be read for the place of its largest stresses: {exc}", flush=True)
+            return None
+    return older_runs.explanation_as_read(explanation, fields)
+
+
 @app.post(COUPON_JOBS + "/{job_id}/at", response_model=PlaceResponse)
 def coupon_job_at(job_id: uuid.UUID, asked: PlaceRequest, request: Request) -> PlaceResponse:
     """A job's result read at a place named in words (ADR-0181): a point, a height through the laminate, points along a line or out
@@ -4274,7 +4302,7 @@ def explain_coupon_job(job_id: uuid.UUID, problem: ExplainRequest, actor: Actor,
     model itself, has changed (amendment 3)."""
     jobs = _coupon_jobs(request)
     job = _known_job(request, jobs, job_id)
-    explanation = _job_json(jobs, job, "explanation", "no explanation")
+    explanation = _explanation_as_read(jobs, job, _job_json(jobs, job, "explanation", "no explanation"))
     facts, sentences = explanation.get("facts", {}), list(explanation.get("sentences", []))
     checklist = _job_json(jobs, job, "checklist", "no setup check") if problem.kind == "setup" else None
     template = list(explanation.get("setup_sentences", [])) if problem.kind == "setup" else sentences
@@ -4291,7 +4319,10 @@ def explain_coupon_job(job_id: uuid.UUID, problem: ExplainRequest, actor: Actor,
         if kept is not None:
             return kept
         draft = _billed(calls, assistant.explain_setup(checklist, template) if problem.kind == "setup" else assistant.explain_result(facts, template))
-        return ExplainResponse(run_id=None, job_id=str(job_id), kind=problem.kind, writer=draft.writer, model=draft.model, prose=list(draft.prose),
+        prose = list(draft.prose)
+        if problem.kind == "result" and (note := facts.get("ext_note")) and note not in prose:  # an older run's, which a model may leave out
+            prose.append(note)
+        return ExplainResponse(run_id=None, job_id=str(job_id), kind=problem.kind, writer=draft.writer, model=draft.model, prose=prose,
                                withheld=draft.withheld, reason=draft.reason, facts=facts if problem.kind == "result" else {"checklist": checklist})
 
     return _deliver(request, response, actor, receipt, compute, llm_of=lambda body: (body.writer, body.model) if body.model else (None, None),
@@ -5707,7 +5738,7 @@ def _coupon_run_of(request: Request, engine, row, content: dict[str, Any]) -> tu
         if job is None:
             continue
         try:
-            sheet = json.loads(jobs.output_file(job, "explanation").read_text(encoding="utf-8")).get("facts")
+            sheet = _explanation_as_read(jobs, job, json.loads(jobs.output_file(job, "explanation").read_text(encoding="utf-8"))).get("facts")
         except (KeyError, OSError, ValueError, PermissionError, AttributeError) as exc:
             print(f"coupon job {job.id}: its fact sheet could not be read for a report: {exc}", flush=True)
             continue
@@ -5883,11 +5914,11 @@ def a_reports_pdf(project_id: uuid.UUID, report_id: uuid.UUID, actor: Actor, req
 JOINT_PLANS = "/v1/workspace/joint-plans"
 
 
-def _joint_answers(request: Request, engine, actor: str, ask: str) -> list[tuple[str, str]]:
+def _joint_answers(request: Request, engine, actor: str, ask: str, kind: str = "joint") -> list[tuple[str, str]]:
     """The questions asked back of this sentence, each with what the engineer sent after it (ADR-0184 amendment 48). None where they cannot be read:
     nothing is then taken for an answer, and what is in doubt is asked again."""
     try:
-        return questions_answered(engine, "joint", _email(request), actor, dt.datetime.now(dt.timezone.utc) - ANSWER_WITHIN, ask)
+        return questions_answered(engine, kind, _email(request), actor, dt.datetime.now(dt.timezone.utc) - ANSWER_WITHIN, ask)
     except SQLAlchemyError:
         return []
 
@@ -6028,7 +6059,7 @@ def plan_a_bolted_joint(problem: BoltedPlanRequest, actor: Actor, request: Reque
         except (ValueError, TypeError, KeyError, AttributeError) as exc:
             raise HTTPException(status_code=422, detail=UNREADABLE_BOLTED) from exc
         return _plan_and_keep(request, actor, engine, problem.ask, kind="bolted", project_id=None, base=bolted_planner.bolted_digest(table),
-                              make=lambda assistant: bolted_planner.make_bolted_plan(assistant, problem.ask, table, calls), calls=calls,
+                              make=lambda assistant: bolted_planner.make_bolted_plan(assistant, problem.ask, table, calls, _joint_answers(request, engine, actor, problem.ask, "bolted")), calls=calls,
                               specialist=bolted_planner.SPECIALIST)
 
     return _deliver(request, response, actor, problem, compute, llm_of=_plan_llm, calls=calls, endpoint=BOLTED_PLANS)
@@ -6458,6 +6489,17 @@ def _plies_report(jobs: CouponJobs, job: Job) -> dict | None:
 
 # Why a run cannot be the last of a study of the runs it names (ADR-0141 amendment 7), in the page's words.
 SETTLES_NOT_RUNS = "Settling the load takes the run on this mesh and the run one step finer, both done, of the same repair as it stands."
+# A run says `whole_slice` since ADR-0141 amendment 16. One made before that, whose fibres had begun to break, may read high, and no estimate joins it to a corrected one
+SETTLES_BEFORE_WHOLE = ("A run on a coarser mesh was made before a break across the fibres was corrected, and its load may be too high, so the load is not settled "
+                        "from it. Carry the repair again on its own mesh and one step finer, then settle it.")
+
+
+def _broke_as_half(report: dict) -> bool:
+    """Whether a stored ply run's load may read high: made before the whole slice was carried, with a break across the fibres or a woven ply's weft begun."""
+    load, broken = report.get("load") or {}, (report.get("unsettled") or {}).get("break_set")
+    rows = (report.get("at_held") or {}).get("plies") or []
+    return "whole_slice" not in load and bool(load.get("middle_break") or load.get("patch_break") or broken or load.get("whole") or any(
+        str(row.get("crack")).startswith(("fibre_", "weft_")) for row in rows))
 
 
 def _settles(request: Request, jobs: CouponJobs, problem: RepairPliesRequest, data: dict) -> list[dict] | None:
@@ -6475,6 +6517,8 @@ def _settles(request: Request, jobs: CouponJobs, problem: RepairPliesRequest, da
         report = _plies_report(jobs, job) if state == "done" else None
         if report is None or int(inputs.get("finer") or 0) != finer or inputs.get("description") != data:
             raise HTTPException(status_code=422, detail=SETTLES_NOT_RUNS)
+        if _broke_as_half(report):
+            raise HTTPException(status_code=422, detail=SETTLES_BEFORE_WHOLE)
         earlier.append({key: report.get(key) for key in ("units", "model", "load", "ended")})
     return earlier
 
@@ -6551,6 +6595,7 @@ def repair_plies_run(job_id: uuid.UUID, request: Request) -> RepairPliesOutput:
 REPAIR_CHANGES = "/v1/repairs/changes"
 REPAIR_SUGGESTION = "/v1/repairs/suggestion"
 REPAIR_SWEEPS = "/v1/repairs/sweeps"
+REPAIR_SAFETY = "/v1/repairs/safety"
 PICK_NOT_CHECKED = "The pick's slice could not be solved right now, so the pick is not checked by a solved slice."
 
 
@@ -6652,6 +6697,27 @@ def search_wing_endpoint(problem: WingRequest, actor: Actor, request: Request, r
     return _searched("wing", found, run_id)
 
 
+@app.post(REPAIR_SAFETY, response_model=RepairSafetyAnswer)
+def repair_safety_endpoint(problem: RepairSafetyRequest, actor: Actor, request: Request, response: Response) -> RepairSafetyAnswer:
+    """What a factor of safety allows of the loads a repair reaches (ADR-0136 amendment 14): the engine's `safety_factor` divides each by the
+    factor and, beside a load stated, says whether the factor is kept there and with what margin. The loads are results the page already
+    holds, sent by name and given back by name; nothing is solved. A factor below 1 or above 20 is refused in the engine's words. Recorded
+    with its actor, as every answer the page shows is."""
+    try:
+        factor = safety_factor(problem.factor)
+        loads = {name: factored(load, problem.stated, factor) for name, load in problem.loads.items()}
+        if not _finite(loads):
+            raise ValueError("These loads do not give a finite answer.")
+    except ValueError as exc:
+        run_id = _record(request, actor, problem, error=str(exc))
+        raise HTTPException(status_code=422, detail=str(exc), headers=_run_header(run_id)) from exc
+    run_id = _record(request, actor, problem, response={"factor": factor, "stated": problem.stated, "loads": loads})
+    if run_id is not None:
+        response.headers[RUN_ID_HEADER] = str(run_id)
+    return RepairSafetyAnswer(run_id=None if run_id is None else str(run_id), engine_version=version("anisotropy-engine"), factor=factor,
+                              stated=problem.stated, loads=loads)
+
+
 @app.post(REPAIR_SWEEPS, response_model=RepairSweepAnswer)
 def sweep_repair_endpoint(problem: RepairSweepRequest, actor: Actor, request: Request, response: Response) -> RepairSweepAnswer:
     """One quantity of a repair swept (ADR-0136): the engine works the repair by hand at every value, in milliseconds, and with a load
@@ -6672,7 +6738,7 @@ def sweep_repair_endpoint(problem: RepairSweepRequest, actor: Actor, request: Re
             ended, report = _slice_solved(found["picked"], problem.cut_faces, REPAIR_SOLVE_TIMEOUT_S)
             if ended == "solved":
                 try:
-                    check = pick_check(found["target"], report) | {"headline": report["headline"]}
+                    check = pick_check(found["target"], report, found["sweep"].get("factor")) | {"headline": report["headline"]}
                 except (KeyError, TypeError, ValueError):  # a report without what the check reads: the pick stays unchecked
                     check = {"state": "failed", "holds": None, "words": [PICK_NOT_CHECKED]}
             elif ended == "refused":
@@ -7136,7 +7202,7 @@ def _repair_runs(steps: list[dict[str, Any]], repair: dict[str, Any]) -> tuple[d
     """A repair plan's steps carried in order on the description, each set in place as it ends: the description they leave and each
     run's answer. A step that cannot be carried stops the plan at it with the reason in the engine's or the tool's words."""
     runs: list[PlanRun] = []
-    found, target = None, None
+    found, target, factor = None, None, None
     for step in steps:
         tool, n = step["tool"], step["n"]
         if step["state"] != "planned" or tool not in (*planner_kinds.REPAIR_CHANGES, "sweep", "use_pick", "solve", "bond"):
@@ -7152,7 +7218,7 @@ def _repair_runs(steps: list[dict[str, Any]], repair: dict[str, Any]) -> tuple[d
                 if found is None or found["pick"] is None:
                     planner.stop_at(steps, n, " ".join(found["answer"]) if found else "The plan's sweep did not run, so there is no pick to use.")
                     break
-                repair, target = found["picked"], found["target"]
+                repair, target, factor = found["picked"], found["target"], found["sweep"].get("factor")
             else:
                 missing = planner_kinds.tool_needs(tool, repair)
                 if missing:
@@ -7171,7 +7237,7 @@ def _repair_runs(steps: list[dict[str, Any]], repair: dict[str, Any]) -> tuple[d
                 answer: dict[str, Any] = {"headline": headline, "report": report}
                 if tool == "solve" and target is not None:
                     try:
-                        answer["check"] = pick_check(target, report) | {"headline": headline}
+                        answer["check"] = pick_check(target, report, factor) | {"headline": headline}
                     except (KeyError, TypeError, ValueError):  # a report without what the check reads: the pick stays unchecked
                         answer["check"] = {"state": "failed", "holds": None, "words": [PICK_NOT_CHECKED]}
                 runs.append(PlanRun(n=n, tool=tool, answer=answer))

@@ -55,13 +55,14 @@ test("several rows show the load on each bolt, the half-joint method beside it; 
   await open(page);
   await say(page, fixture("rows").proposed.ask);
   await expect(page.getByTestId("bolted-card-lead")).toHaveText(/^Rows 1 and 4 carry the most/);
-  await expect(page.getByTestId("bolted-card").locator(".ac-method")).toContainText("Taken for granted: straight rows, not staggered");
+  await expect(page.getByTestId("bolted-card").locator(".ac-method")).toContainText("Taken for granted: one steady pull");
   await expect(page.getByTestId("bolted-card-taken")).toHaveText(/^3,000\slb\/in taken as the load on the whole joint, all its bolts and both outer plates together\.$/);
   await expect(page.getByTestId("bolted-card-values")).toBeVisible(); // the values by name, with nothing pressed
   const graph = page.getByTestId("bolt-loads");
   await expect(graph.locator("g[data-row]")).toHaveCount(4);
   await expect(graph.locator("g[data-strong=true]")).toHaveCount(2);
   await expect(page.getByTestId("bolt-loads-key")).toContainText("The half-joint method");
+  await graph.evaluate((el) => el.scrollIntoView({ block: "center" })); // the words above it may leave it under the message box
   const box = (await graph.boundingBox())!;
   await page.mouse.move(box.x + box.width * 0.35, box.y + 80);
   await expect(page.getByTestId("bolt-loads-key")).toContainText(/Row 2: [\d,.]+ lb on/);
@@ -195,7 +196,7 @@ test("holes near a plate's end with no shear strength stated: the load is the mo
 
 for (const [what, quote, ends, then] of [
   ["a factor of safety an answer does not count leaves no plain yes, nor do the button and the message after it, until one is stated", "the safety factor should be 2", { settled_by: 2 }, /^With the factor of safety of 2, it carries your /],
-  ["a strength the message lowers stays not counted when a factor of safety is stated after it", "the strengths are reduced by 20 %", {}, /^The margin of safety is .* with the factor of safety of 2, but part of what you wrote is not counted$/]] as const) test(what, async ({ page }) => {
+  ["a strength the message lowers stays not counted when a factor of safety is stated after it", "the strengths are reduced by 20 %", {}, /^The margin of safety is .* with the factor of safety of 2 if .*(?:wide with|of the width has) \d+ bolts?.*, but part of what you wrote is not counted$/]] as const) test(what, async ({ page }) => {
   await play(page, []);
   const loads = JSON.parse(readFileSync("tests/fixtures/planner/bolted-loads.json", "utf-8"));
   const of = loads.proposed.steps.find((s: { tool: string }) => s.tool === "describe"), last = loads.proposed.steps.at(-1), asks = { ...last, change: { ...last.change, asks: "failure", question: "Does it hold?" }, quote: "Does it hold?" };
@@ -212,11 +213,11 @@ for (const [what, quote, ends, then] of [
   await open(page);
   const leads = page.getByTestId("bolted-card-lead");
   await say(page, `${loads.proposed.ask} And ${quote}. Does it hold?`);
-  await expect(leads.last()).toHaveText(/^The margin of safety is .* with no factor of safety applied, but part of what you wrote is not counted$/);
+  await expect(leads.last()).toHaveText(/^The margin of safety is .* with no factor of safety applied if .*(?:wide with|of the width has) \d+ bolts?.*, but part of what you wrote is not counted$/);
   await expect(page.getByTestId("not-answered")).toContainText(quote);
   await say(page, "Does it hold?");
   await expect(leads).toHaveCount(2);
-  await expect(leads.last()).toHaveText(/^The margin of safety is .* with no factor of safety applied, but part of what you wrote is not counted$/);
+  await expect(leads.last()).toHaveText(/^The margin of safety is .* with no factor of safety applied if .*(?:wide with|of the width has) \d+ bolts?.*, but part of what you wrote is not counted$/);
   await say(page, "The safety factor is 2. Does it hold?");
   await expect(leads).toHaveCount(3);
   await expect(leads.last()).toHaveText(then);
@@ -243,6 +244,22 @@ test("a plate given another stiffness says that its old strengths are still used
   if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT });
   await page.getByTestId("bolted-undo").click();
   await expect(warning).toHaveCount(0);
+});
+
+test("with no end distance stated, the shear-out load says that it is without the last holes and the most it can be, and the words fit a phone", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await play(page, ["last"]);
+  await open(page);
+  await say(page, fixture("last").proposed.ask);
+  const bars = page.getByTestId("failure-loads"), marked = bars.locator("g", { hasText: "without the last holes" });
+  await expect(marked).toHaveCount(2);
+  for (const words of await marked.allTextContents()) expect(words).toMatch(/≤ [\d,.]+$/);
+  await expect(bars.locator("g", { hasText: "≤" })).toHaveCount(2);
+  await expect(bars).toHaveAttribute("aria-label", /Shear-out [^:]+, without the last holes: at most [\d,.]+/);
+  await expect(page.getByTestId("bolted-card")).toContainText(/Shear-out behind the holes in [^:]+, without the last holes: at most [\d,.]+\sN\/mm/);
+  const box = (await bars.boundingBox())!;
+  for (const text of await bars.locator("text").all()) { const at = (await text.boundingBox())!; expect(at.x + at.width).toBeLessThanOrEqual(box.x + box.width + 1); }
+  if (process.env.SHOT) await bars.locator("..").screenshot({ path: process.env.SHOT });
 });
 
 /** Plays the server for one joint: each message in turn gets the plan given for it, and the joint is worked as it was unless the turn changes it. */
@@ -325,3 +342,22 @@ for (const [what, before, held] of [
   await page.getByTestId("bolted-next").getByRole("button").first().click();
   await expect(cards(page)).toHaveCount(worked + 2);
 });
+
+for (const [name, id] of [["row", "bolted-card"], ["holes", "bolted-compare"], ["ends", "bolted-card"], ["design", "bolted-design"]] as const) {
+  test(`the strengths are named right under the lead, outside any fold, and asked about, on a phone too: ${name}`, async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await play(page, [name]);
+    await open(page);
+    await say(page, fixture(name).proposed.ask);
+    const line = page.getByTestId(`${id}-check`).first(), table = fixture(name).approved.bolted as { members: Record<string, Record<string, number>>; bolt: Record<string, number> };
+    await expect(line).toBeVisible();
+    const text = (await line.innerText()).replace(/\s/g, " "), held = [...Object.values(table.members), table.bolt].flatMap((part) => ["tension", "bearing", "shear"].flatMap((kind) => (typeof part[`${kind}_strength`] === "number" ? [[kind, part[`${kind}_strength`]] as const] : [])));
+    expect(text).toMatch(/^Check that .*these strengths are yours: /);
+    expect(held.length).toBeGreaterThan(0);
+    for (const [kind, value] of held) expect(text).toMatch(new RegExp(`${Number(value.toPrecision(4)).toLocaleString("en-US")} \\S+ in ${kind}`)); // read from the joint's own table
+    expect(await line.evaluate((e) => e.closest("details") === null && e.scrollWidth <= e.clientWidth + 1)).toBe(true);
+    const lead = await page.getByTestId(`${id}-lead`).first().boundingBox(), at = await line.boundingBox();
+    expect(at!.y - (lead!.y + lead!.height)).toBeGreaterThanOrEqual(-1);
+    expect(at!.y - (lead!.y + lead!.height)).toBeLessThan(40);
+  });
+}
