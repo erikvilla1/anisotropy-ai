@@ -97,7 +97,8 @@
        "unit": null
       }
      ],
-     "whole": true
+     "whole": true,
+     "change_said": true
     },
     "question": null,
     "state": "planned",
@@ -111,7 +112,8 @@
     "quote": "Write the joint's stiffness matrix with the load end held",
     "regions": [],
     "change": {
-     "asks": "movement"
+     "asks": "movement",
+     "change_said": true
     },
     "question": "What is the joint's stiffness matrix?",
     "state": "planned",
@@ -125,7 +127,8 @@
     "quote": "What load does each bolt carry?",
     "regions": [],
     "change": {
-     "asks": "bolts"
+     "asks": "bolts",
+     "change_said": true
     },
     "question": "What load does each bolt carry?",
     "state": "planned",
@@ -140,7 +143,8 @@
     "regions": [],
     "change": {
      "action": "improve",
-     "goal": "bolts"
+     "goal": "bolts",
+     "change_said": true
     },
     "question": "What lowers the load on the end bolts?",
     "state": "planned",
@@ -265,7 +269,8 @@
         "unit": null,
         "value": "first_inner"
        }
-      ]
+      ],
+      "change_said": true
      },
      "question": null,
      "state": "done",
@@ -279,7 +284,8 @@
      "quote": "Write the joint's stiffness matrix with the load end held",
      "regions": [],
      "change": {
-      "asks": "movement"
+      "asks": "movement",
+      "change_said": true
      },
      "question": "What is the joint's stiffness matrix?",
      "state": "done",
@@ -293,7 +299,8 @@
      "quote": "What load does each bolt carry?",
      "regions": [],
      "change": {
-      "asks": "bolts"
+      "asks": "bolts",
+      "change_said": true
      },
      "question": "What load does each bolt carry?",
      "state": "done",
@@ -308,7 +315,8 @@
      "regions": [],
      "change": {
       "goal": "bolts",
-      "action": "improve"
+      "action": "improve",
+      "change_said": true
      },
      "question": "What lowers the load on the end bolts?",
      "state": "done",
@@ -373,7 +381,8 @@
    "applied": {
     "force": 1400.0,
     "on": "half"
-   }
+   },
+   "change_said": true
   },
   "report": {
    "kind": "joint",
