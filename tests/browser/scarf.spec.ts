@@ -27,8 +27,8 @@ async function play(page: Page, names: string[], proposes = true, kept: Conversa
 }
 async function open(page: Page) { await page.goto("/workspace/scarf"); await ready(page); await expect(page.getByTestId("scarf-start")).toBeVisible(); }
 async function say(page: Page, text: string) { await page.getByLabel("Message the scarf repair assistant").fill(text); await page.keyboard.press("Enter"); }
-/** The record's line where every factor stated is in the load, and what it says of a second 1.5 that is not. */
-const ALL_IN = "Every factor of safety read in your messages is counted.", SECOND = `1.5 ("Use a second factor of safety of 1.5 for heat")`, OUT = `Stated and not counted: ${SECOND}. If it is meant too, the load is lower, and a length longer.`;
+/** What the line under an answer says of a second 1.5 that is not counted, and of a message that gave no answer. */
+const NOT_ALL = /Stated and not counted|Not worked:|Not in these values/, CHECKS = "Check this against what you wrote: if a factor of safety is not named here, state it again.", SECOND = `1.5 ("Use a second factor of safety of 1.5 for heat")`, OUT = `Stated and not counted: ${SECOND}. If it is meant too, the load is lower, and a length longer.`;
 const cards = (page: Page) => page.getByTestId("scarf-card");
 
 test("a scarf stated in the opening chat goes to its page and is worked at once: its load, what is not checked, its drawing, the loads and its tables", async ({ page }) => {
@@ -118,7 +118,7 @@ test("a factor of safety stated is counted in the answer, on the figures and in 
   await open(page);
   await say(page, fixture("factor-held").proposed.ask);
   await expect(page.getByTestId("scarf-card-lead")).toHaveText(/^It does not keep the factor of safety of 2 at your 600\sN\/mm: with it the most is 525\sN\/mm$/);
-  await expect(cards(page)).toContainText("The factor of safety of 2 is counted on the load. The loads that parts give out at, and the bond's stress, are without it. Every factor of safety read in your messages is counted.");
+  await expect(cards(page)).toContainText(/One factor of safety is counted: 2 \(".*?"\), on the load\. The loads that parts give out at, and the bond's stress, are without it\. Check this against what you wrote/);
   await expect(cards(page)).not.toContainText("No factor of safety is counted here");
   await expect(page.getByTestId("scarf-loads")).toContainText("your load × 2, 1,200");
   await expect(cards(page)).toContainText("without the factor of safety");
@@ -140,8 +140,8 @@ test("a number the answer left out stays first on every later answer, over a fac
   const now = cards(page).last();
   await expect(now.getByTestId("scarf-card-lead")).toHaveText(new RegExp(`^${leads}.*1,000\\sN/mm`));
   await expect(now).toContainText(quote);
-  await expect(now).toContainText("The factor of safety of 1.5 is counted on the load.");
-  await expect(now).not.toContainText(ALL_IN); // the number left out may be a factor itself
+  await expect(now).toContainText("One factor of safety is counted: 1.5");
+  await expect(now).toContainText(CHECKS);
   await expect.poll(() => [...server.rows.values()].some((r) => JSON.stringify(r).includes(quote))).toBe(true);
   await page.waitForTimeout(900); // the conversation is kept a moment after the answer
   await page.reload();
@@ -151,7 +151,7 @@ test("a number the answer left out stays first on every later answer, over a fac
   await page.getByTestId("scarf-leave-out").click();
   await expect(page.getByText(/^Left out, as you said:/)).toBeVisible();
   await expect(cards(page).last().getByTestId("scarf-card-lead")).not.toHaveText(new RegExp(leads));
-  await expect(cards(page).last()).toContainText(ALL_IN);
+  await expect(cards(page).last()).not.toContainText(NOT_ALL);
   await expect(page.getByTestId("scarf-leave-out")).toHaveCount(0);
   expect(sent.plans).toHaveLength(2);
 });
@@ -162,26 +162,26 @@ test("a second factor of safety that no value has is named under every answer, o
   await open(page);
   await say(page, fixture("over-first").proposed.ask);
   await expect(now.getByTestId("scarf-card-lead")).toHaveText(/1,000\sN\/mm/);
-  await expect(now).toContainText(ALL_IN);
+  await expect(now).not.toContainText(NOT_ALL);
   await expect(page.getByTestId("scarf-over")).toHaveCount(0);
   await say(page, fixture("over-again").proposed.ask);
   await expect(cards(page)).toHaveCount(2);
   await expect(now.getByTestId("scarf-card-lead")).toHaveText(/1,000\sN\/mm/);
   await expect(now).toContainText(OUT);
-  await expect(now).not.toContainText(ALL_IN);
+  await expect(now).toContainText(CHECKS);
   await expect(page.getByTestId("scarf-over")).toHaveText([both, "Only 1.5 counts"]);
   await expect.poll(() => [...server.rows.values()].some((r) => JSON.stringify(r).includes("Use a second factor of safety of 1.5 for heat"))).toBe(true);
   await page.waitForTimeout(900); // the conversation is kept a moment after the answer
   await page.reload();
   await ready(page);
   await expect(now).toContainText(OUT);
-  await expect(now).not.toContainText(ALL_IN);
+  await expect(now).toContainText(CHECKS);
   await expect(page.getByTestId("scarf-over")).toHaveText([both, "Only 1.5 counts"]);
   if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}-out.png` });
   await page.getByTestId("scarf-over").first().click();
   await expect(now.getByTestId("scarf-card-lead")).toHaveText(/666\.7\sN\/mm/);
-  await expect(now).toContainText("The factor of safety of 2.25 is counted on the load.");
-  await expect(now).toContainText(ALL_IN);
+  await expect(now).toContainText("One factor of safety is counted: 2.25");
+  await expect(now).not.toContainText(NOT_ALL);
   await expect(now).not.toContainText("Stated and not counted");
   await expect(page.getByTestId("scarf-over")).toHaveCount(0);
   await expect(page.getByTestId("scarf-leave-out")).toHaveCount(0);
@@ -201,9 +201,29 @@ for (const [says, press] of [["the factor that counts is said to be the only one
     await page.getByTestId(press).last().click();
     await expect(page.getByText(`Left out, as you said: the factor of safety ${SECOND}.`)).toBeVisible();
     await expect(cards(page).last()).not.toContainText("Stated and not counted");
-    await expect(cards(page).last()).toContainText(ALL_IN);
+    await expect(cards(page).last()).not.toContainText(NOT_ALL);
     await expect(cards(page).last().getByTestId("scarf-card-lead")).toHaveText(/1,000\sN\/mm/);
     await expect(page.getByTestId("scarf-over")).toHaveCount(0);
     await expect(page.getByTestId("scarf-leave-out")).toHaveCount(0);
     expect(sent.plans).toHaveLength(2);
   });
+
+test("a message lost on the way stays named under every later answer, over a reload, with no yes, until the engineer leaves it out", async ({ page }) => {
+  const server = new Conversations(), lost = "Multiply the load by 3.", line = `Not worked: "${lost}". A factor of safety in it is not in this load`, now = cards(page).last();
+  await play(page, ["over-first"], true, server);
+  await open(page);
+  let drop = true;
+  await page.route(/\/v1\/workspace\/scarf-plans$/, (route) => { if (!drop) return route.fallback(); drop = false; return route.abort(); });
+  await say(page, lost);
+  await expect(page.getByText("The answer could not be worked. Try again.")).toBeVisible();
+  await expect.poll(() => [...server.rows.values()].some((r) => JSON.stringify(r).includes(`"unworked":[{"n":1,"text":"${lost}"}]`))).toBe(true);
+  await page.reload();
+  await ready(page);
+  await say(page, fixture("over-first").proposed.ask);
+  await expect(now).toContainText(line);
+  await expect(now).toContainText("One factor of safety is counted: 1.5");
+  await expect(now.getByTestId("scarf-card-lead")).toHaveText(/^Without part of what you wrote/);
+  await page.getByTestId("scarf-leave-out").click();
+  await expect(page.getByText(`Left out, as you said: the message "${lost}".`)).toBeVisible();
+  await expect(cards(page).last()).not.toContainText(NOT_ALL);
+});
