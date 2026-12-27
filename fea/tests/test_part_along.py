@@ -193,6 +193,20 @@ def test_a_mesh_past_the_ceiling_is_made_in_rings_instead_and_it_is_said(tmp_pat
     assert rings.along == {} and "a solve here takes at most" in rings.not_along
 
 
+def test_a_solve_past_its_time_is_made_in_rings_instead_and_it_is_said(tmp_path, monkeypatch):
+    path, found, setup = plate(tmp_path, hole(5.0))
+
+    def followed(model, stated, part_map, stage, began):
+        stage("plies soften")
+        return model
+
+    monkeypatch.setattr(part_damage, "solve_progressive", followed)
+    monkeypatch.setattr(part_solve, "ALONG_STOP_S", -1.0)
+    rings = part_solve.solve(path, found, setup, element_size_mm=1.2, most_elements=30_000)
+    assert rings.along == {} and "past the time" in rings.not_along
+    assert part_solve.solve(path, found, setup, element_size_mm=1.2).along  # with no job's ceiling there is no job's time
+
+
 def test_a_break_beside_the_hole_is_told_from_one_at_the_grip(tmp_path):
     rows = next(iter(model_of(*plate(tmp_path, hole(5.0))).along.values()))
     assert part_along.beside_a_tip(rows, [1.0, 5.2, 0]) and part_along.beside_a_tip(rows, [-4.0, -4.9, 0])

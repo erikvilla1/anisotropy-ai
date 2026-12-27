@@ -588,6 +588,15 @@ def answering_shell(part_map: dict) -> str:
     return SHELL
 
 
+# A break followed on elements laid along the fibres is stopped once the job's solve has run this long (s): the queue stops a job after
+# 12 minutes (worker/solver-queue.ts, JOB_TIMEOUT_MS), and the mesh in rings then needs its own time
+ALONG_STOP_S = 360.0
+
+
+class SlowAlong(Exception):
+    """The solve on elements laid along the fibres ran past its time."""
+
+
 def solve(step_path: Path | str, part_map: dict, setup: dict, element_size_mm: float | None = None, workdir: Path | str | None = None,
           ccx: str | None = None, most_elements: int | None = None, on_stage: Callable[[str], None] | None = None,
           model: PartModel | None = None, round_a_hole: int | None = None, size_rule: str | None = None, shell: str | None = None,
@@ -691,6 +700,17 @@ def solve(step_path: Path | str, part_map: dict, setup: dict, element_size_mm: f
     if stated.analysis == "progressive":  # the answer to the loads, then its plies followed to failure on our shell (ADR-0205)
         from .part_damage import solve_progressive
 
+        if model.along and most_elements is not None:  # a job has its time: past this the part is solved in rings, and it is said
+            def in_time(name: str) -> None:
+                if time.perf_counter() - began > ALONG_STOP_S:
+                    raise SlowAlong
+                stage(name)
+
+            try:
+                return solve_progressive(model, stated, part_map, in_time, began)
+            except SlowAlong:
+                model = build_model(Path(step_path), part_map, stated, element_size_mm, size_rule, round_a_hole, across, along=False)
+                model.not_along = "laid along them the solve would run past the time it has here"
         return solve_progressive(model, stated, part_map, stage, began)
     if stated.analysis == "buckling":  # the answer to the loads and the factors that buckle the part, on our shell (amendment 1)
         from .part_modes import solve_buckling

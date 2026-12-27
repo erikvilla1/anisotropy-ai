@@ -25,6 +25,7 @@ from .shell import factor_stiffness
 
 CLOSE = 1e-12  # the residual the iteration stops at, over the loads', each freedom scaled by its own stiffness
 MOST_ITERATIONS = 30  # past this many iterations the stiffness is factored again
+FACTOR_WORTH = 40.0  # a factorisation's time over one iteration's, about what a plate of 5,000 elements takes
 
 
 class SteppedShell:
@@ -34,6 +35,8 @@ class SteppedShell:
                  ties: Sequence[Tie] = (), glued: Sequence[Glued] = (), axes: Mapping[int, np.ndarray] | None = None):
         self.held, self.forces, self.pressure, self.ties, self.glued, self.axes = dict(held), forces, pressure, ties, glued, axes
         self.factored = self.iterations = 0  # how often the stiffness was factored, and the iterations in all
+        self.spent: list[int] = []  # the iterations of each solve since the last factorisation
+        self.last = 0
         self.K: csr_matrix | None = None
 
     def solve(self, shell: FacetShell) -> FacetSolution:
@@ -54,7 +57,12 @@ class SteppedShell:
         u = self.u.copy()
         if self.free.size:
             load = self.load[self.free]
+            if self.spent and self.last * len(self.spent) > FACTOR_WORTH + sum(self.spent):  # a solve now costs more than one costs on
+                self._factor()  # average since the factorisation, its own cost among them: a new one pays
+            before = self.iterations
             u = self._iterate(u, load)
+            self.last = self.iterations - before
+            self.spent.append(self.last)
             if u is None:  # slow, or lost: factored again as the stiffness stands, summed afresh so no rounding is carried on
                 self._factor()
                 u = self._iterate(self.u.copy(), load)
@@ -143,6 +151,7 @@ class SteppedShell:
             raise KernelError(f"the stiffness matrix is singular to working precision (smallest scaled pivot {pivots.min():.2g} against "
                               f"{pivots.max():.2g}); a wall can move as a rigid body. Hold it somewhere")
         self.factored += 1
+        self.spent, self.last = [], 0
 
     def _times(self, u: np.ndarray) -> np.ndarray:
         return self.T.T @ (self.K @ (self.T @ u)) if self.T is not None else self.K @ u
