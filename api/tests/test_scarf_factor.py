@@ -1,6 +1,10 @@
 """A stated factor of safety on a flush scarf read from the sentence (ADR-0243 amendment 5): counted once where the sentence calls a number one, refused where
 it does not, never left out in silence, and never counted on a load said to have it. The model is played by plans written here: nothing calls one."""
 
+import json
+import re
+from pathlib import Path
+
 import pytest
 
 from anisotropy_api import scarf_planner as sp
@@ -636,3 +640,41 @@ def test_the_mark_of_a_repeat_reaches_the_page_and_no_other_factor_carries_it():
     first, again = [UnreadPart(**part).model_dump() for part in unread]
     assert stands and "repeats" not in first["factor"] and again == {"quote": "1.5 each for heat and for the fitting", "reason": "factor_stated",
                                                                      "factor": {"value": None, "at": [], "compared": False, "already": False, "repeats": True}}
+
+
+PHRASES = json.loads((Path(__file__).parent / "fixtures" / "scarf-factor-phrases.json").read_text(encoding="utf-8"))
+_NUMBERS = {"two": 2, "one": 1, "three": 3, "half": 0.5, "hundred": 100, "five": 5}
+
+
+def counted_and_said(words: str, factor: float | None) -> tuple[float, bool] | None:
+    """The factor the table is given and whether anything of the words is named as not counted, for a plan that states `factor`; None where the plan is refused."""
+    message = f"{SCARF} {words[0].upper()}{words[1:]}{'' if words[-1] in '.?' else '.'}{'' if words.endswith('?') else ' What does it carry?'}"
+    question = message.rpartition(". ")[2]
+    raw = plan(step("describe", SCARF.partition(",")[0], [*VALUES, *([said("safety.factor", f"{factor:g}")] if factor else [])], True), step("answer", question, question=question, asks="strength"))
+    checked = settled(raw, message)
+    if not checked.ok:
+        return None
+    given = [e["value"] for one in checked.steps if one["tool"] == "describe" for e in one["change"]["stated"] if e["path"] == "safety.factor"]
+    return (given or [1])[0], any(part["reason"] != "factor_stated" or not part["factor"]["at"] for part in checked.unread)
+
+
+@pytest.mark.parametrize("row", PHRASES["phrases"], ids=lambda row: row["words"])
+def test_whatever_number_a_plan_takes_from_a_phrase_a_wrong_one_is_refused_or_said(row):
+    """VR-287: 71 ways to write a factor, tried on the scarf. Each number of the phrase is stated as the factor in turn, and then none."""
+    words, right = row["words"], row["right"]
+    tried = {float(n.replace(",", ".")) for n in re.findall(r"\d+(?:[.,]\d+)?", words)} | {n for word, n in _NUMBERS.items() if re.search(rf"\b{word}\b", words)} | ({right} if isinstance(right, (int, float)) else set())
+    for factor in sorted(n for n in tried if n >= 1):
+        got = counted_and_said(words, factor)
+        if factor == right:
+            assert got is None if row.get("refused") else got == (right, "also" in row), (factor, got)
+        else:
+            assert got is None or got[1], f"{factor:g} is counted for {words!r} and nothing is said"
+    alone = counted_and_said(words, None)
+    assert alone is None or alone[0] == 1 and alone[1] == (right not in (None, "none counted")), alone
+
+
+@pytest.mark.parametrize("row", PHRASES["raised"], ids=lambda row: row["words"])
+def test_words_that_raise_the_factor_are_never_dropped_in_silence(row):
+    for factor in (1.5, None):
+        got = counted_and_said(row["words"], factor)
+        assert got is None or got[1], f"{factor} is counted where {row['right']} is right, and nothing is said"
