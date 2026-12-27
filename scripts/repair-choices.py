@@ -13,7 +13,7 @@ to each example (POST /v1/repairs/analyze, with no run id) and, with --solve, th
 /v1/repairs/solve) and its bond followed until it lets go (POST /v1/repairs/bond, ADR-0140), their run times fixed so the files do
 not change from run to run; with --plies, the flush example carried until its plies and its bond cannot hold the load (GET
 /v1/repairs/plies/{job}, ADR-0141), on the run's own mesh and on one a step finer. For the repair's chat (ADR-0136) it also
-holds two changes previewed on the flush example (POST /v1/repairs/changes: each step 0.5 in long, and a step added), a sweep of
+holds three changes previewed on the flush example (POST /v1/repairs/changes: each step 0.5 in long, a step added, a load), a sweep of
 its step length to a load (POST /v1/repairs/sweeps, with no check) and, with --solve, what the solved slice of that sweep's
 pick says of it (the answer's `check`).
 
@@ -37,10 +37,11 @@ EXAMPLES = {"example": ROOT / "engine" / "examples" / "example-patch-repair.toml
             "external": ROOT / "engine" / "examples" / "example-external-patch-repair.toml"}
 OUT = ROOT / "lib" / "repair-choices.json"
 FIXTURES = ROOT / "tests" / "fixtures" / "repair"
-# The chat's fixtures: the plan's own words, "make each step 0.5 in" and "add a step", and a sweep to a load between the limit loads
+# The chat's fixtures: the plan's own words, "make each step 0.5 in" and "add a step", a load as the page writes "2 kN/cm" (amendment 16), and a sweep to a load between the limit loads
 # of a 3 mm and a 4 mm step, so the pick is not the range's first value.
 CHANGES = {"example-change": {"action": "set", "quantity": "step_length", "value": 0.5, "unit": "in"},
-           "example-step-change": {"action": "add_steps", "count": 1}}
+           "example-step-change": {"action": "add_steps", "count": 1},
+           "example-load-change": {"action": "set", "quantity": "load", "value": 200, "unit": "N/mm"}}
 SWEEP = {"quantity": "step_length", "start": 3, "end": 25, "unit": "mm", "load": 230, "load_unit": "N/mm"}
 
 

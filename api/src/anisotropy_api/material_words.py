@@ -119,7 +119,15 @@ inch inches foot feet millimetre millimetres millimeter millimeters mm cm m in f
 e e1 e2 e3 ex ey g g12 g13 g23 f nu nu12 xt xc yt yc s d w t p k x y z vs etc eg ie
 """.split())
 _TREATED = frozenset("plated plating rolled rolling bras high-strength low-strength high-tensile 3d-printed".split())  # made of plain words, and of a material
-_MADE = re.compile(r"\b(?:high(?:er)?|low(?:er)?|ultra)\s+(?:strength|tensile)\s+(?=(?:middle\s+|outer\s+|inner\s+)?(?:bolts?|fasteners?|screws?|pins?|plates?|sheets?|straps?|members?)\b)|\bmade\s+(?:out\s+)?(?:of|from|in|with)\b|\bwhat\b[^.;!?]*\bmade\s+of\b", re.I)  # says that a material follows, whatever the words are
+# Another strength asked for with no value: "a low strength fitting", whatever the part is called, "a fitting of lower strength", "the fitting has a lower strength now". A word after it that
+# goes on about the strength itself ("the lower strength in bearing", "a low strength margin") says nothing of a part, and one with its value ("a lower strength of 300 MPa") is the plan's to
+# read. What this misses is seen in the line under each answer, which names every strength used: so it stays short.
+_LESS_OR_MORE = r"(?:high(?:er)?|low(?:er)?|ultra|less(?:er)?|more|greater|reduced)"
+_ON_THE_STRENGTH = r"(?:of|in|for|than|and|or|to|at|on|as|by|from|with|if|now|also|still|is|are|was|be|do|does|will|would|could|can|may|has|have|that|which|needed|enough|helps?|holds?|gives?|matters?|counts?|governs?|values?|limits?|margins?|ratios?|loads?)"
+_OF_THAT_STRENGTH = rf"\b{_LESS_OR_MORE}[\s-]+(?:strength|tensile)\s+(?!{_ON_THE_STRENGTH}\b)(?=[a-z])"
+_WITH_THAT_STRENGTH = (rf"\b(?:(?:an?|another|some|new|the|our)\s+(?:[\w-]+\s+){{1,3}}?(?:of|with)|(?:has|have|gets?)(?![^.;!,]*\?))\s+(?:(?:an?|much|now|even|the)\s+)*{_LESS_OR_MORE}\s+"
+                       r"(?:(?:tension|tensile|bearing|shear|yield|ultimate)\s+)?strengths?\b(?![^.;!?]*\d\s*(?:[kKMG]?Pa|psi|[kM]si|%|percent))")
+_MADE = re.compile(rf"{_OF_THAT_STRENGTH}|{_WITH_THAT_STRENGTH}|\bmade\s+(?:out\s+)?(?:of|from|in|with)\b|\bwhat\b[^.;!?]*\bmade\s+of\b", re.I)  # says that a material follows, whatever the words are
 _PLAIN_PHRASES = re.compile(r"\b(?:data\s*sheets?|(?:the|its|their|our)?\s*(?:same|present|current|existing)\s+materials?(?!\s+as\s+(?:the|our|that|those)\b)|materials?\s+(?:as\s+(?:before|they\s+are|it\s+is|is)|stays?|unchanged|the\s+same)|free\s+body|new\s+(?=(?:\d\S*\s+(?:mm\s+|in\s+)?)?(?:holes?|loads?|bolts?|fasteners?|rows?|pitch|spacing|width|length|thickness|size|diameter|layout|values?|number|force|distance))"
                             r"|how\s+(?:strong|hard)\b|strong\s+enough\b|plastic\s+(?:strain|zone|limit)|(?:better|best|good|original|previous|usual|common|wrong|right)\b(?!\s+(?:middle|outer|inner|\d\S*\s+(?:mm|in)|)\s*(?:plates?|straps?|sheets?|members?|bolts?|fasteners?|materials?|ones?)\b)|right\s+(?=plate|sheet|strap|member|bolt)"
                             r"|(?:another|different|new|other)\s+(?=(?:\d\S*|one|two|three|four|five|six)\b(?!\s+(?:plates?|straps?|sheets?)))|another\s+(?=(?:bolts?|fasteners?|rows?|holes?|columns?|case|loads?|time|look)\b)|different\s+(?=(?:holes?|loads?|rows?|pitch\w*|spacings?|widths?|lengths?|thickness\w*|sizes?|diameters?|layouts?|values?|numbers?|forces?|distances?|cases?)\b)"
@@ -133,8 +141,10 @@ _OF_AN_AMOUNT = re.compile(r"\b(?:loads?|forces?|modul\w+|stiffness|strengths?|s
                            r"(?:\s+(?:is|are|was|were|be|to|of|at|by|from|up|down|now|on|it|the|joint|about|only|or|and|between|allowable|allowed|n|x|y)|\s*[,=:]|\s+[\d.,]+(?:\s*[A-Za-z]+/?[A-Za-z]*)?(?=\s*(?:,|or\b|and\b|to\b)))*\s*$", re.I)  # "the load to", "loads of 200, 400 or"
 # A message that is a load, where it comes in and a plain question, and nothing else: "And 25 kN from the lug too. Does it hold?" The part is no plain word, since anywhere else it may stand for
 # another material: "a low strength lug", "the outer plates the same as the lug".
+_PART_WORDS = r"(?:lugs?|clevis|flanges?|brackets?|ribs?|spars?|stringers?|frames?)"
+_A_PART_OF_IT = re.compile(rf"{_PART_WORDS}(?:['’]s?)?", re.I)  # a plate called by what it is a part of, and nothing said of its material
 _A_LOAD_AT = re.compile(r"\s*(?:(?:and|now|also|plus|then|with|another|it\s+(?:now\s+)?(?:sees|carries|takes)|(?:the|our)\s+load\s+is(?:\s+now)?)\s+)*\d[\d,]*(?:\.\d+)?\s*(?:k?N|MN|lbf?|lbs|kips?)(?:\s*/\s*(?:mm|m|in))?"
-                        r"\s+(?:from|at|on|with)\s+(?:an?|the)\s+(?:lugs?|clevis|flanges?|brackets?|ribs?|spars?|stringers?|frames?)(?:\s+(?:too|now|also|as\s+well))?\s*[.!]?"
+                        rf"\s+(?:from|at|on|with)\s+(?:an?|the)\s+{_PART_WORDS}(?:\s+(?:too|now|also|as\s+well))?\s*[.!]?"
                         r"(?:\s*(?:(?:does|do|will|would|is|it|the|joint|still|now|hold|ok|okay|safe|what|which|load|at|fails?|first|how|much|carry|take|survive|break|margin)\b[\s,]*)+\?)?\s*", re.I)
 _SENTENCE = re.compile(r"[.?!](?=\s|$)|;")
 _FOR_IT = re.compile(r"\s*,?\s*(?:for|on|in)\s+(?:the\s+|our\s+|both\s+|all\s+)*", re.I)
@@ -147,10 +157,12 @@ _WHICH = re.compile(r"\b(?:the|our|its|both|these|those|this|that|same)\s+$", re
 _TAKES = re.compile(r"\b(?:use|try|take|want|need|go\s+for|switch\w*\s+to|chang\w+\s+to|new|other)\s+(?:the\s+|our\s+)?$|\binstead\b", re.I)
 # the parts a joint's plates and bolts are called by, in the order a word is read
 _PARTS = ((re.compile(r"\b(?:bolts?|fasteners?|screws?|pins?|rivets?)\b", re.I), ("bolt",)),
-          (re.compile(r"\b(?:outer|outside|side|cover|splice)\s+(?:plates?|sheets?|members?|bars?)|\b(?:straps?|cheeks?|covers?|patch(?:es)?|doublers?|outer|outside|splices)\b", re.I), ("outer",)),
-          (re.compile(r"\b(?:middle|inner|inside|cent(?:re|er)|main|central)\s+(?:plate|sheet|member|bar|one)\b|\bplates?\s+in\s+the\s+middle\b|\b(?:skin|middle|inner)\b", re.I), ("inner",)),
+          (re.compile(r"\b(?:outer|outside|side|cover|splice|patch|doubler|strap|cheek)\s+(?:plates?|sheets?|members?|bars?)|\b(?:straps?|cheeks?|covers?|patch(?:es)?|doublers?|outer|outside|splices)\b", re.I), ("outer",)),
+          (re.compile(r"\b(?:middle|inner|inside|cent(?:re|er)|main|central)\s+(?:plates?|sheets?|members?|bars?|ones?)\b|\bplates?\s+in\s+the\s+middle\b|\b(?:skin|middle|inner)\b", re.I), ("inner",)),
           (re.compile(r"\b(?:plates?|sheets?|members?|bars?)\b", re.I), ("inner", "outer")))
 
+
+Rows = tuple[tuple[re.Pattern[str], tuple[str, ...]], ...]
 
 _ASKED = re.compile(r"\bgiven for the material (?:it|they) had\b")
 _IT = r"(?:(?:it|they|that|those)(?:'s| is| are|'re) )?"
@@ -240,22 +252,44 @@ class Named:
     lost: bool = False  # what the parts are no longer
 
 
+_JOINS = r"(?:,|&|\band\b|\bor\b|\bplus\b|\bas\s+well\s+as\b)"
+_JOINED = re.compile(rf"\s*(?:{_JOINS}\s*)+(?:(?:the|our|its|both|all|also|a|an)\s+)*", re.I)
+
+
+def _with_those_joined(sentence: str, start: int, stop: int, parts: tuple[str, ...], rows: Rows) -> tuple[str, ...]:
+    """The parts of the words at `start` to `stop`, and of those joined to them on either side: "the middle and the outer plates" are both. `rows` are
+    the words of each part (`_PARTS`)."""
+    found = list(parts)
+    while (joined := _JOINED.match(sentence, stop)) and (more := [(match.end(), one) for pattern, one in rows if (match := pattern.match(sentence, joined.end()))]):
+        stop, one = max(more)
+        found += one
+    while joined := next((match for match in _JOINED.finditer(sentence, 0, start) if match.end() == start), None):
+        more = [(-match.start(), one) for pattern, one in rows for match in pattern.finditer(sentence, 0, joined.start()) if match.end() == joined.start()]
+        if not more:
+            break
+        start, one = -max(more)[0], max(more)[1]
+        found += one
+    return tuple(dict.fromkeys(found))
+
+
 def _parts_near(sentence: str, start: int, stop: int) -> tuple[tuple[str, ...], bool]:
     """The parts a name at `start` to `stop` is said of, and whether the part's own word comes right after it ("steel bolts")."""
+    joined = lambda at, match, parts: _with_those_joined(sentence, at + match.start(), at + match.end(), parts, _PARTS)  # noqa: E731
     after = re.split(r"[.?!](?=\s|$)|[;,]|\b(?:and|with|for|as)\b", sentence[stop:], maxsplit=1)[0]
-    found = [(match.start(), -match.end(), parts) for pattern, parts in _PARTS if (match := pattern.search(after))]
+    found = [(match.start(), -match.end(), joined(stop, match, parts)) for pattern, parts in _PARTS if (match := pattern.search(after))]
     before = _SENTENCE.split(sentence[:start])[-1]
-    if (its := _FOR_IT.match(sentence, stop)) and (found_there := [(match.end() - match.start(), one) for pattern, one in _PARTS if (match := pattern.match(sentence, its.end()))]):
+    if (its := _FOR_IT.match(sentence, stop)) and (found_there := [(match.end() - match.start(), joined(0, match, one)) for pattern, one in _PARTS if (match := pattern.match(sentence, its.end()))]):
         return max(found_there)[1], False  # "use Delrin for the outer plates"
     if found and min(found)[0] <= 12:
         parts = min(found)[2]
-        own = [match for pattern, one in _PARTS[:3] if set(one) < set(parts) for match in pattern.finditer(re.split(r",|\band\b", before)[-1])] if len(parts) > 1 else []
-        return (next(one for pattern, one in _PARTS[:3] if pattern.search(own[-1].group())), False) if own else (parts, True)  # "the middle plate is a brass sheet now"
-    found = [(-match.end(), -(match.end() - match.start()), parts) for pattern, parts in _PARTS for match in pattern.finditer(before)]
+        piece = re.split(r",|\band\b", before)[-1]
+        own = [joined(start - len(piece), match, one) for pattern, one in _PARTS[:3] if set(one) < set(parts) for match in pattern.finditer(piece)] if len(parts) > 1 else []
+        return (own[-1], False) if own else (parts, True)  # "the middle plate is a brass sheet now"
+    found = [(-match.end(), -(match.end() - match.start()), joined(start - len(before), match, parts)) for pattern, parts in _PARTS for match in pattern.finditer(before)]
     if found:
         return min(found)[2], False
     clause = _SENTENCE.split(sentence[stop:], maxsplit=1)[0]
-    found = [(match.start(), -match.end(), parts) for pattern, parts in _PARTS if (match := pattern.search(clause))]
+    found = [(match.start(), -match.end(), joined(stop, match, parts)) for pattern, parts in _PARTS if (match := pattern.search(clause))]
     return (min(found)[2], False) if found else ((), False)
 
 
@@ -310,12 +344,20 @@ def _unplaced(sentence: str, used: frozenset[float]) -> list[tuple[int, int]]:
             runs[-1] = (runs[-1][0], stop)
         else:
             runs.append((start, stop))
-    return sorted([*runs, *(match.span() for match in _MADE.finditer(sentence) if not any(start >= match.end() for start, _ in runs))])
+    made = [match.span() for match in _MADE.finditer(sentence)]
+    for start, stop in made:  # "a lower strength lug": one name, so that a lug of that name before is not taken for it
+        runs = [(start, end) if at == stop and re.match(rf"{_LESS_OR_MORE}\b", sentence[start:], re.I) else (at, end) for at, end in runs]
+    return sorted([*runs, *(span for span in made if not any(start >= span[1] or start == span[0] for start, _ in runs))])
 
 
 def names_one(words: str) -> bool:
     """Whether words hold one that may be a material's: any that is not plain."""
     return bool(_unplaced(words, frozenset()))
+
+
+def only_a_part(name: str, words: str) -> bool:
+    """Whether a name is a word for what a plate is a part of ("ribs"), and `words`, where it stands, ask for no other strength or make."""
+    return _A_PART_OF_IT.fullmatch(name) is not None and not _MADE.search(words)
 
 
 def named(sentence: str, held: tuple[object, ...] = (), used: frozenset[float] = frozenset()) -> list[Named]:

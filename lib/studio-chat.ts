@@ -377,6 +377,34 @@ export function impliedTest(text: string): string | null {
   return null;
 }
 
+/** A coupon stated anew: "a tension coupon", "need a strip"; "the coupon", "this specimen" is the one held. */
+const NEW_COUPON = /(?<!\b(?:the|this|that|my|our|its|same)\s+(?:\S+\s+){0,2})\b(?:coupons?|specimens?|strips?|samples?)\b/;
+/** The plain test in its other words: "plain tension test", "ordinary tensile", "a tension test instead", "go back to tension". */
+const PLAIN_TEST = /\b(?:plain|ordinary|standard|normal|simple|regular|basic|straight|smooth)\s+(?:\S+\s+)?(?:tension|tensile)\b|\b(?:tension|tensile)\s+(?:tests?|testing)?\s*instead\b|\b(?:back|over|switch|change)\s+to\s+(?:an?\s+|the\s+)?(?:tension|tensile)\b(?!\s*(?:of\b|\d))/;
+/** Whether a message that says tension names the plain tension test, for a coupon that has the test `held`. Beside a hole it does by
+ * "unnotched", "no hole", D3039 or a change to a tension test: "tensile load 12 kN" and "change the tension to 12 kN" speak of the pull an
+ * open-hole coupon has, and once took the hole out of the run. A message that states a coupon anew, by a coupon or a strip, a layup or a
+ * length and a width, is the plain one. A bent strip is not pulled, so there it does, except by the stress, the strain or the face it speaks
+ * of ("tensile stress at the bottom"). */
+function namesPlainTension(text: string, held: string, rows: StudioForm): boolean {
+  if (/\bun-?notched\b|\bunt\b|d3039|\b(?:no|without(?:\s+(?:an?|the))?|remove\s+the|take\s+out\s+the)\s+holes?\b|\bhole[\s-]?free\b/.test(text)) return true;
+  if (PLAIN_TEST.test(text)) return true;
+  if (held !== OPEN_HOLE_TEST) return /\b(?:tension|tensile)\b(?!\s+(?:stress(?:es)?|strains?|side|face|surface|zone)\b)/.test(text);
+  if ("ply_1" in rows || ("length" in rows && "width" in rows) || NEW_COUPON.test(text)) return true;
+  return /\b(?:make|turn|change|switch|set|convert)\s+(?:(?:it|this|that|(?:the\s+)?(?:test|coupon|setup))\s+(?:back\s+)?(?:be\s+|to\s+|into\s+)?|(?:back\s+)?(?:to|into)\s+)(?:an?\s+|the\s+)?(?:plain\s+|simple\s+|standard\s+|straight\s+)?(?:tension|tensile)(?:\s+(?:test|coupon|specimen|strip)\b|\s*(?:[.,;!?]|$|and\b|with\b|instead\b))/.test(text);
+}
+/** The rows read, less a tension test that only a load's or a stress's word named, on a coupon that has its test. Kept or
+ * changed, it is always said (`said`), so a wording read the wrong way is seen before a run. */
+function keepsItsTest(form: StudioForm, text: string, read: { rows: StudioForm; understood: string[] }): { rows: StudioForm; understood: string[]; said: string | null } {
+  const held = (form.test ?? "").trim();
+  if (read.rows.test !== "unnotched tension" || (held !== OPEN_HOLE_TEST && held !== "three-point bending")) return { ...read, said: null };
+  const { test, ...rows } = read.rows, had = (form.hole_diameter ?? "").trim(), hole = had ? `${had} ${unitLabels(unitsOf(form)).length} hole` : "";
+  if (namesPlainTension(text.toLowerCase(), held, read.rows)) return { ...read, said: held === OPEN_HOLE_TEST ? `The ${hole || "hole"} is now left out of the run. Say “open-hole tension” to put it back.` : null };
+  return { rows, understood: read.understood.filter((line) => line !== `test: ${test}`), said: held === OPEN_HOLE_TEST
+    ? `Test kept: open-hole tension${hole ? `, ${hole}` : ""}. Say “unnotched tension” for the coupon without the hole.`
+    : "Test kept: three-point bending. Say “unnotched tension” for a coupon that is pulled." };
+}
+
 /** What a typed message states, as form rows, with a few words for each thing understood; the numbers are read in the coupon's units
  * (mm-MPa unless another is given); `onPlate` is whether the setup it is said to is a plate, unless it names a test. Unknown words are left
  * alone. */
@@ -594,14 +622,14 @@ export function applyMessage(form: StudioForm, text: string): { rows: StudioForm
   const current = unitsOf(form);
   const named = isSwitchRequest(text) ? unitsNamed(text) : statedSystem(text, current);
   if (named === null || named === current) {
-    const read = readMessage(text, current, form.test === PLATE_TEST);
+    const read = keepsItsTest(form, text, readMessage(text, current, form.test === PLATE_TEST));
     // a coupon with no test yet takes the test its statement makes without naming it (the rewording bank, ADR-0121 amendment 18)
     const implied = read.rows.test || (form.test ?? "").trim() ? null : impliedTest(text);
     if (implied) { read.rows.test = implied; read.understood.unshift(`test: ${implied}`); }
     const mesh = readMesh(text, form); // the mesh is read against the form: "finer" starts from the size it holds (ADR-0088 amendment 2)
     const ply = readPlyAngle(text, form);
     return { rows: { ...read.rows, ...mesh?.rows, ...ply?.rows }, understood: [...read.understood, ...(mesh?.understood ?? []), ...(ply?.understood ?? [])],
-      note: mesh?.note ?? unlistedStandard(text) ?? ([otherSystemNote(text, current), casesNote(text)].filter(Boolean).join(" ") || null) };
+      note: [read.said, mesh?.note ?? unlistedStandard(text) ?? [otherSystemNote(text, current), casesNote(text)].filter(Boolean).join(" ")].filter(Boolean).join(" ") || null };
   }
   const stated = statedDimensioned(form);
   if (stated.length && !isSwitchRequest(text)) {
@@ -609,11 +637,11 @@ export function applyMessage(form: StudioForm, text: string): { rows: StudioForm
       + `to restate it (its ${stated.length} dimensioned row${stated.length === 1 ? "" : "s"} would be cleared), or type the values in ${unitWords(current)}.` };
   }
   const switched = switchUnits(form, named);
-  const read = readMessage(text, named, form.test === PLATE_TEST);
+  const read = keepsItsTest(form, text, readMessage(text, named, form.test === PLATE_TEST));
   const rows: StudioForm = { units: named, element_size: switched.form.element_size, ...Object.fromEntries(switched.cleared.map((key) => [key, ""])), ...read.rows };
   const labels = switched.cleared.map((key) => labelOf(key, current).replace(/ \(.*\)$/, ""));
   const cleared = switched.cleared.length ? `Now stated in ${unitWords(named)}; cleared ${labels.join(", ")}: give them again in ${unitWords(named)}.` : null;
-  const note = [cleared, otherSystemNote(text, named), casesNote(text)].filter(Boolean).join(" ") || null;
+  const note = [read.said, cleared, otherSystemNote(text, named), casesNote(text)].filter(Boolean).join(" ") || null;
   return { rows, understood: [`units: ${unitWords(named)}`, ...read.understood], note };
 }
 

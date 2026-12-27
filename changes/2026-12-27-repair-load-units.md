@@ -1,0 +1,1 @@
+Fixed: a load on a repair keeps the unit it is written in, in a change, a question and a sweep: a load per width in any unit is converted, and a whole force or a pressure is asked about, never read as a load without its unit (ADR-0136 amendment 16).
