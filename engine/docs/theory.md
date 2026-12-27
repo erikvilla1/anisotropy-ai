@@ -1671,11 +1671,11 @@ Not covered: the pull across the bond, of which the average $`(N/h) / (1 + N_s^2
 
 ## 21. A laminate stated in values (`plies.py`)
 
-An engineer states a laminate, or a strip of it, in a few values and asks for its stiffness, its strain, its plies' stress or the load its first ply fails at (ADR-0247). Sections 1 to 7 work it, and `plies_report` puts them together.
+An engineer states a laminate, or a strip of it, in a few values and asks for its stiffness, its strain, its plies' stress or the load its first ply fails at (ADR-0247). It is computed by `plies_report`, from Sections 1 to 7.
 
 **The load** is a total force $`F`$ on a width $`w`$, so $`N_x = F/w`$; loads per unit width; stresses over the whole thickness, $`N = \bar\sigma h`$; or strains. One strain alone is a pull that gives it, free to contract: $`N_x = (\varepsilon_x - \varepsilon_x^T)/a_{11}`$ with $`a`$ the in-plane block of the inverted stiffness and $`\varepsilon^T`$ the free strain of the temperature change. Two or three strains hold the laminate flat to them.
 
-**What is not stated.** The laminate is worked twice, with two different values in place of one that nobody stated, and a number is given only where the two agree. So the plies' stress under a stated stress needs no ply thickness, and a cross-ply's modulus no shear modulus. Where what is asked for moves, the value that moves it is asked for (`plies_left`).
+**What is not stated.** The laminate is worked twice, with two different values in place of one that nobody stated, and a number is given only where the two agree. So the plies' stress under a stated stress needs no ply thickness, and a cross-ply's modulus no shear modulus. Where what is asked for moves, the value that moves it is asked for, as computed by `plies_left`.
 
 A load that something fails at is the least of many ways to fail. The least can be a way that needs none of the missing value, alike in both workings, while another way is the least at the real one: glass is stiffer across its fibres, beside its modulus along them, than either value standing in. So such a load is given only where every stress it was picked from agrees too, or every strain over its limit for the maximum strain; no way to fail can then move under it.
 
