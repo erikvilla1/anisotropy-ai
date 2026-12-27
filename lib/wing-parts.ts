@@ -74,6 +74,12 @@ const EARLIER = /\b(?:before|sooner\s+than|earlier\s+than|ahead\s+of|weaker\s+th
 /** What stands behind "before" where a load, a time or a number is meant, not a part. */
 const NOT_A_PART = /^\s+(?:(?:the|its|a|an|we|i|you|reaching|it\s+reaches)\s+)*(?:(?:ultimate|limit|proof|design|full|applied|rated)\b|loads?\b|factor|zero\b|\d|flight\b|fly|take|land|years?\b|cycles?\b)/i;
 
+/** "Will the web hold after the skin fails?" asks what is left once a part has gone, which is no case the page has worked, and no question of order. */
+const STILL_HOLDS = /\b(?:hold|surviv|carr(?:y|ies)|withst|resist|stand|stay|remain|pass|work|take|bear)\w*|\b(?:ok|okay|fine|safe|safely|good|enough|intact|still)\b/i;
+
+/** "Will the web fail after the skin fails?", "the skin and then the web": the same, and a Yes would be read as the web failing. */
+const ONCE_GONE = /\b(?:after|then)\b/i;
+
 /** What a question of the parts `asked` compares, or null where it asks of no order. */
 export function orderAsked(text: string, asked: readonly PartNamed[]): PartOrder | null {
   if (!asked.length) return null;
@@ -84,9 +90,11 @@ export function orderAsked(text: string, asked: readonly PartNamed[]): PartOrder
     // "does the skin buckle before it breaks?" compares two ways of one part
     const way: PartWay = wayNamed(right) ?? (one.way === "buckling" && /\b(?:break|fail|crack|tear|snap)/i.test(right) && !b.length ? "strength" : null);
     const other: PartThing | null = b.length ? { parts: b, way, sides: sidesOf(inRight, b) } : way && /\b(?:it|they|its|their)\b/i.test(right) ? { ...one, way } : null;
+    if (!a.length || STILL_HOLDS.test(text) || ONCE_GONE.test(text)) return { of: one, than: null };
     return earlier || !other ? { of: one, than: other } : { of: other, than: one };
   }
-  return FIRST.test(text) ? { of: { parts: [...asked], way: wayNamed(text), sides: asked.length === 1 ? sidesAsked(text, asked[0]) : [] }, than: "all" } : null;
+  if (asked.length > 1 && ONCE_GONE.test(text)) return { of: { parts: [...asked], way: wayNamed(text) }, than: null };
+  return FIRST.test(text) ? { than: STILL_HOLDS.test(text) ? null : "all", of: { parts: [...asked], way: wayNamed(text), sides: asked.length === 1 ? sidesAsked(text, asked[0]) : [] } } : null;
 }
 
 const PART = String.raw`(?:spars?(?:['’]s?)?[\s-]+(?:caps?|flanges?|webs?)|shear\s+webs?|(?:caps?|flanges?)\s+of\s+the\s+spars?|webs?|(?<=^|\b(?:the|its|both|all|any|and|or|front|rear|upper|lower|do|are|will|can)\s)(?:caps|flanges)(?!\s+(?:of|on|at)\b)|spars?|skins?)`;
@@ -96,7 +104,7 @@ const PART = String.raw`(?:spars?(?:['’]s?)?[\s-]+(?:caps?|flanges?|webs?)|she
 export function partsAsWing(text: string): string {
   const word = "(?:upper|lower|front|rear|top|bottom|aft|forward)", side = String.raw`(?:${word}\s+(?:(?:and\s+)?${word}\s+)?)?`, one = String.raw`(?:(?:the|its|all|both|any|either|wing)\s+)*${side}${PART}`;
   return text.replace(new RegExp(String.raw`\b(?:the\s+)?strength\s+of\s+(?=(?:the\s+)?${PART}\b)`, "gi"), "").replace(new RegExp(String.raw`(?<=\b${PART})(?:['’]s?)?\s+(?:strength|buckling|margins?)\b(?=\s+(?:lower|smaller|less|higher|larger|bigger|greater|more|than|the|\?|$))`, "gi"), "")
-    .replace(new RegExp(String.raw`\b(?:(?:both|either|whether)\s+)?${one}(?:(?:\s*,\s*|\s+)(?:and\s+|or\s+)?${one})*\b`, "gi"), "the wing")
+    .replace(new RegExp(String.raw`\b(?:(?:both|either|whether)\s+)?${one}(?:(?:\s*,\s*|\s+)(?:and\s+|or\s+)?${one})*\b(?:\s+all\b)?`, "gi"), "the wing")
     .replace(/\s+(?:before|after|(?:sooner|earlier|later|weaker|stronger|lower|smaller|higher|larger|bigger|greater)\s+than|ahead\s+of)\s+(?:the\s+wing(?:\s+(?:do|does|fails?|breaks?|buckles?))?|(?:it|they)\s+\w+)\b/gi, " first").replace(/\bfirst\s+(?:do|does|fails?|breaks?|buckles?)\b/gi, "first")
     .replace(/\bbuckl(es?|ed|ing)\b/gi, (_, end: string) => (end === "e" ? "fail" : `fail${end === "es" ? "s" : end}`));
 }

@@ -130,8 +130,10 @@ test("which goes first is read from the lowest margins by hand and by the check 
   for (const [text, wing, so] of [
     ["Does the skin fail first?", webThenSkin, false], ["Is the skin the weakest part?", webThenSkin, false], ["Does the web fail first?", webThenSkin, true], ["Does the skin buckle first?", webThenSkin, false],
     ["Does the web fail first?", skinThenRib, false], ["Does the skin fail first?", skinThenRib, true], ["Does the skin buckle first?", WINGS["the skins break"], false], ["Does the skin buckle first?", WINGS["the skins buckle"], true],
-    ["Will the skin fail before the spar?", WINGS["the webs buckle"], false], ["Will the spar fail before the skin?", WINGS["the webs buckle"], true], ["Does the skin fail after the web?", WINGS["the webs buckle"], true],
-    ["Does the skin fail after the web?", WINGS["the skins buckle"], false], ["Is the skin weaker than the web?", WINGS["the skins break"], true], ["Is the skin stronger than the web?", WINGS["the skins break"], false],
+    ["Will the skin fail before the spar?", WINGS["the webs buckle"], false], ["Will the spar fail before the skin?", WINGS["the webs buckle"], true], ["Is the web weaker than the skin?", WINGS["the webs buckle"], true],
+    // what is left once a part has gone is not worked, whichever is lower
+    ["Will the web hold after the skin fails?", WINGS["the skins buckle"], null], ["Does the web fail after the skin fails?", WINGS["the skins buckle"], null], ["Does the skin and then the web fail?", WINGS["the skins buckle"], null], ["Does the wing fail before the skin?", WINGS["the webs buckle"], null],
+    ["Is the skin weaker than the web?", WINGS["the skins break"], true], ["Is the skin stronger than the web?", WINGS["the skins break"], false],
     ["Does the skin buckle before it breaks?", WINGS["the skins buckle"], true], ["Does the skin buckle before it breaks?", WINGS["the skins break"], false],
   ] as const) assert.equal(yes(ask(text, wing).heading), so, `${text}: ${ask(text, wing).heading}`);
   assert.equal(ask("Does the skin fail first?", webThenSkin).heading, "No: web buckling first, −0.300, at a factor of 1.5");

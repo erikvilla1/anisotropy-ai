@@ -741,7 +741,7 @@ function partsAnswer(ask: Extract<WingAsk, { route: "wing-result" }>, { parts, o
         : answer(`No: ${what(others[0])} first, ${marginText(others[0].margin)}${others[0].hand ? "" : " by the finite element check"}`, others[0], [list(all)]);
     }
     const both = order.than === "all" || !order.than ? null : marginsForAll(all, [order.of, order.than]), named = both ? all.filter((m) => both.own.includes(m) || both.maybe.includes(m)) : parts.length > 1 ? marginsForAll(all, parts.map((part) => ({ parts: [part], way }))).own : all, two = inOrder(named).slice(0, 2);
-    return answer(`Lowest first: ${two.map((m) => `${what(m)} ${marginText(m.margin)}`).join(", ")}`, two[0], [list(all), ...(ask.verdict ? ["The margins do not say plainly which of the two goes first."] : [])]);
+    return answer(`Lowest first: ${two.map((m) => `${what(m)} ${marginText(m.margin)}`).join(", ")}`, two[0], [list(all), ...(ask.verdict ? [order.than ? "The margins do not say plainly which of the two goes first." : "Every margin is of the wing with no part of it failed: what one part does once another has gone is not worked."] : [])]);
   }
   const things = (by: typeof way) => parts.map((part) => ({ parts: [part], way: by, sides: sidesAsked(text, part) })), { own, maybe } = marginsForAll(all, things(way)), level = ask.verdict?.level, at = !!level && namesLevel(level), plain = !at || (level!.of === "ultimate" && level!.times === 1);
   if (!own.length && !maybe.length) return said("none", "Nothing loads these parts yet");
