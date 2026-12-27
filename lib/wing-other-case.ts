@@ -1,6 +1,9 @@
 /** The case a question of a wing names that is not the wing on the page ("what is the lowest margin if the half span is 3 m?"): the
  * reader every page shares (`lib/named-case.ts`, ADR-0099 amendment 18), given what this wing was worked with (ADR-0128 amendment 5). */
+import { changeSupposed } from "./changed-part";
 import { parseLayup } from "./studio-chat";
+import { solvedForLine } from "./solved-for";
+import { levelInFigures, withoutFactors } from "./asked-level";
 import { listed, LENGTH_MM, namedCase, type HeldSize, type OtherCase } from "./named-case";
 import { UNIT_LABELS, unitsOf, valueAt, WING_CORES, WING_MATERIALS, type WingDescription } from "./wing";
 
@@ -20,11 +23,11 @@ const PLAIN = [
   /\b(?:cases?|load\s+cases?|step|astm|d)\s*#?\s*\d+/gi,
   /\b(?:above|over|more\s+than|greater\s+than|higher\s+than|exceed\w*|below|less\s+than|lower\s+than|at\s+least|at\s+most|reach(?:es)?)\s+[-+−]?\d[\d.]*\s*(?:m\/s|km\/h|mph|kts?|knots|mm|cm|m|in|ft|kg|lbs?|[kmg]?pa|[km]si|hz|%)?(?![\w/])/gi,
 ];
-/** A load named as a multiple or in force, which a yes-or-no answer is compared at already (ADR-0128 amendment 2). */
+/** A load named as a multiple or in force, which a yes-or-no answer is compared at already (ADR-0128 amendment 2). A factor of
+ * safety is one too, and is taken out by its own reader (`withoutFactors`). */
 const LEVELS = [
   /\b(?:if\s+)?(?:the\s+)?(?:limit\s+|proof\s+|ultimate\s+)?loads?\s+(?:(?:is|was|were|are)\s+)?(?:doubled|tripled|halved)\b/gi,
   /(?:\b\d[\d.]*\s*(?:times|x|×)|\b(?:one|two|three|four|five)\s+times|\b(?:twice|half|double|triple|one\s+and\s+a\s+half\s+times))\s+(?:the\s+|that\s+|its\s+)?(?:(?:limit|proof|ultimate|design)\s+)?(?:loads?|limit|ultimate)\b/gi,
-  /\b(?:with\s+)?(?:an?\s+)?(?:safety\s+factor|factor\s+of\s+safety)\s*(?:of|=)?\s*\d[\d.]*/gi,
   /\b(?:at|under|with)\s+\d[\d.]*\s*(?:k?n|lbf?|kips?)(?!\s*(?:[\w/]|gross|weight))/gi,
 ];
 const PARTS: [string, RegExp][] = [["spar_caps", /\b(?:spar[\s-]*)?caps?\b/i], ["spar", /\bwebs?\b|\bspars?\b(?![\s-]*caps?)/i], ["skin", /\bskins?\b/i], ["rib", /\bribs?\b/i]];
@@ -66,7 +69,7 @@ export function wingOtherCase(text: string, wing: WingDescription, numbers = tru
   const id = valueAt(wing, "material.library"), typed = valueAt(wing, "material.name"), core = valueAt(wing, "skin.core");
   const material = WING_MATERIALS.find((m) => m.id === id)?.name ?? (typeof typed === "string" ? typed : null);
   const glass = /7781|glass/i.test(material ?? ""), angles = [...new Set(PARTS.flatMap(([name]) => layupsOf(wing, name).flat()).map(Math.abs))];
-  return namedCase(text, {
+  const found = namedCase(levelInFigures(compared ? withoutFactors(text) : text), {
     sizes: numbers ? sizes : [], layups, layupWords: part && layups.length ? `the layup [${layups[0].join("/")}]s` : null,
     plies: (written) => { const stack = parseLayup(written); return stack && (stack.symmetric ? [...stack.plies, ...[...stack.plies].reverse()] : stack.plies); },
     material: () => null, materialWords: material, loads: null, fails: false,
@@ -74,14 +77,28 @@ export function wingOtherCase(text: string, wing: WingDescription, numbers = tru
       plain: [...PLAIN, ...(compared ? LEVELS : []), ...(angles.length ? [new RegExp(String.raw`(?<![\w.])[-+−±]?\s*(?:${angles.join("|")})\s*(?:°|deg(?:ree)?s?\b)?\s*-?\s*(?:plies|ply|layers?)\b`, "gi")] : []),
         ...(numbers ? [] : [/\d[\d.]*/g])] },
   });
+  // a change of the wing in words nobody listed: "the smallest margin with cracked caps" (amendment 7)
+  const unread = !found && numbers && !compared ? changeSupposed(text, `${material ?? ""} ${WING_CORES.find((c) => c.id === core)?.name ?? ""}`, true) : null;
+  return unread ? { named: ["another case"], held: [], ask: null, unread } : found;
 }
+
+/** What the wing was worked with, in its own values. */
+function workedWith(wing: WingDescription): string[] {
+  const own = UNIT_LABELS[unitsOf(wing)], now = (path: string, words: string, unit = "") => { const v = valueAt(wing, path); return typeof v === "number" ? [`${words} ${print(v)}${unit ? ` ${unit}` : ""}`] : []; };
+  const material = WING_MATERIALS.find((m) => m.id === valueAt(wing, "material.library"))?.name ?? valueAt(wing, "material.name");
+  const skin = valueAt(wing, "skin.half_stack");
+  return [...now("geometry.half_span", "half span", own.length), ...now("geometry.chord", "chord", own.length), ...(Array.isArray(skin) ? [`skin [${skin.join("/")}]s`.replace(/-/g, "−")] : []), ...now("skin.core_thickness", "core", own.thickness),
+    ...now("envelope.gross_weight", "gross weight", own.force), ...now("envelope.positive_load_factor", "limit load factor"), ...(typeof material === "string" && material ? [material] : [])];
+}
+/** The wing an answer was read from, said under it by code (ADR-0099 amendment 19). */
+export const wingSolvedFor = (wing: WingDescription): string | null => solvedForLine(workedWith(wing));
 
 /** What the wing's chat says of a question of another case: which wing the result is for, and where to change it. */
 export function wingOtherCaseLines(other: OtherCase, wing: WingDescription): { heading: string; lines: string[] } {
-  const own = UNIT_LABELS[unitsOf(wing)], now = (path: string, words: string, unit = "") => { const v = valueAt(wing, path); return typeof v === "number" ? [`${words} ${print(v)}${unit ? ` ${unit}` : ""}`] : []; };
-  const material = WING_MATERIALS.find((m) => m.id === valueAt(wing, "material.library"))?.name;
-  const shown = [...now("geometry.half_span", "half span", own.length), ...now("geometry.chord", "chord", own.length), ...now("skin.core_thickness", "core", own.thickness),
-    ...now("envelope.gross_weight", "gross weight", own.force), ...now("envelope.positive_load_factor", "limit load factor"), ...(material ? [`${material}`] : [])];
+  const shown = workedWith(wing);
+  if (other.unread) return { heading: "Is this about the wing as it was worked?",
+    lines: [`${listed(other.unread.slice(0, 3).map((words) => `“${words}”`))} could not be read as part of a question about the wing worked, so no number is given: it may describe another one.`, ...(shown.length ? [`The wing worked: ${shown.join(", ")}.`] : []),
+      "If you mean this wing, ask again without those words. For another one, change it on the wing's steps, work the wing again, then ask again."] };
   const named = other.named.filter((name) => name !== "another case"), heading = other.held.length === 1 ? `This result is for ${other.held[0]}` : "";
   return { heading: heading && heading.length <= 60 ? heading : "This result is for the wing as it was worked",
     lines: [named.length ? `Nothing here is worked for ${listed(named)}, so no number on the page answers that.` : "The question names another case, and no number on the page answers that.",

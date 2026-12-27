@@ -246,6 +246,22 @@ test("a plate given another stiffness says that its old strengths are still used
   await expect(warning).toHaveCount(0);
 });
 
+test("with no end distance stated, the shear-out load says that it is without the last holes and the most it can be, and the words fit a phone", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await play(page, ["last"]);
+  await open(page);
+  await say(page, fixture("last").proposed.ask);
+  const bars = page.getByTestId("failure-loads"), marked = bars.locator("g", { hasText: "without the last holes" });
+  await expect(marked).toHaveCount(2);
+  for (const words of await marked.allTextContents()) expect(words).toMatch(/≤ [\d,.]+$/);
+  await expect(bars.locator("g", { hasText: "≤" })).toHaveCount(2);
+  await expect(bars).toHaveAttribute("aria-label", /Shear-out [^:]+, without the last holes: at most [\d,.]+/);
+  await expect(page.getByTestId("bolted-card")).toContainText(/Shear-out behind the holes in [^:]+, without the last holes: at most [\d,.]+\sN\/mm/);
+  const box = (await bars.boundingBox())!;
+  for (const text of await bars.locator("text").all()) { const at = (await text.boundingBox())!; expect(at.x + at.width).toBeLessThanOrEqual(box.x + box.width + 1); }
+  if (process.env.SHOT) await bars.locator("..").screenshot({ path: process.env.SHOT });
+});
+
 /** Plays the server for one joint: each message in turn gets the plan given for it, and the joint is worked as it was unless the turn changes it. */
 type Step = { tool: string; quote?: string; change: Record<string, unknown> };
 type Turn = { asks: string; describe?: Record<string, unknown>; unread?: unknown[]; bolted?: Record<string, unknown> };
@@ -325,22 +341,6 @@ for (const [what, before, held] of [
   await expect(cards(page).last()).toContainText(NOT_COUNTED);
   await page.getByTestId("bolted-next").getByRole("button").first().click();
   await expect(cards(page)).toHaveCount(worked + 2);
-});
-
-test("with no end distance stated, the shear-out load says that it is without the last holes and the most it can be, and the words fit a phone", async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
-  await play(page, ["last"]);
-  await open(page);
-  await say(page, fixture("last").proposed.ask);
-  const bars = page.getByTestId("failure-loads"), marked = bars.locator("g", { hasText: "without the last holes" });
-  await expect(marked).toHaveCount(2);
-  for (const words of await marked.allTextContents()) expect(words).toMatch(/≤ [\d,.]+$/);
-  await expect(bars.locator("g", { hasText: "≤" })).toHaveCount(2);
-  await expect(bars).toHaveAttribute("aria-label", /Shear-out [^:]+, without the last holes: at most [\d,.]+/);
-  await expect(page.getByTestId("bolted-card")).toContainText(/Shear-out behind the holes in [^:]+, without the last holes: at most [\d,.]+\sN\/mm/);
-  const box = (await bars.boundingBox())!;
-  for (const text of await bars.locator("text").all()) { const at = (await text.boundingBox())!; expect(at.x + at.width).toBeLessThanOrEqual(box.x + box.width + 1); }
-  if (process.env.SHOT) await bars.locator("..").screenshot({ path: process.env.SHOT });
 });
 
 for (const [name, id] of [["row", "bolted-card"], ["holes", "bolted-compare"], ["ends", "bolted-card"], ["design", "bolted-design"]] as const) {
