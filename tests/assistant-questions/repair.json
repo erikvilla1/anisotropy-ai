@@ -1147,6 +1147,7 @@
     "says": [
      "This load may be too high, by about 11 % in the worst case found so far and possibly by more",
      "the repair breaks over the middle of the hole",
+     "Carry the repair again for a corrected load",
      "Not the repair's strength"
     ],
     "never": [
@@ -1154,6 +1155,25 @@
     ]
    },
    "source": "ADR-0141 amendment 15, 2026-12-27: a load the repair breaks at over the middle of the hole says that it may be too high"
+  },
+  {
+   "ask": "how much load can the repair carry before it breaks?",
+   "kind": "value",
+   "style": "plain",
+   "page": "repair-middle-whole",
+   "route": "repair-result",
+   "answer": {
+    "kind": "result",
+    "heading": "This mesh gives 1,164 N/mm in this model",
+    "says": [
+     "Not the repair's strength"
+    ],
+    "never": [
+     "may be too high",
+     "the repair's strength is"
+    ]
+   },
+   "source": "ADR-0141 amendment 16, 2026-12-27: a run that carried the whole slice from a break over the middle of the hole owes no warning on its load"
   },
   {
    "ask": "max load?",

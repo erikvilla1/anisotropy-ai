@@ -318,6 +318,12 @@ test("the repair carried until it cannot hold the load, in the page's words: wha
   const shares = { held: 1650, not_held: 1657, why: "parted", ended: "closed", onset: { load: 624, what: "a crack" }, fibres_break: 1441, share: 0.7 };
   assert.match(pliesWords({ ...over, unrepaired: shares }).panel, /If the repair's load is too high, this share is too high by as much/);
   assert.doesNotMatch(pliesWords({ ...report, unrepaired: shares }).panel, /too high/);
+  // a run that carried the whole slice from such a break (amendment 16) owes no warning, wherever its worst break is; a stored one says to carry it again
+  const whole = { ...report, load: { ...report.load, middle_break: false, whole_slice: true }, at_held: { ...report.at_held, plies: [{ ...report.at_held.plies[0], crack: "fibre_tension" as const,
+    worst: { ...report.at_held.plies[0].worst, r: 0 } }] } };
+  assert.equal(middleBreakWords(whole), "");
+  for (const text of [pliesWords(whole).bracket, pliesWords(whole).short, pliesWords(whole).card, pliesWords(whole).mesh]) assert.doesNotMatch(text, /too high/);
+  assert.match(MIDDLE_BREAK, /Carry the repair again for a corrected load\.$/);
   // a run made before it was looked for is read from its breaks: the worst within half an element of the middle does, any other may, a crack along the fibres never
   const old = (crack: "fibre_tension" | "matrix", r: number) => ({ ...report, load: { ...report.load, middle_break: undefined }, at_held: { ...report.at_held, plies: [{ ...report.at_held.plies[0], crack, worst: { ...report.at_held.plies[0].worst, r } }] } });
   assert.deepEqual([middleBreakWords(old("fibre_tension", report.model.element_size / 2)), middleBreakWords(old("fibre_tension", report.model.element_size)), middleBreakWords(old("matrix", 0)), middleBreakWords(report)],

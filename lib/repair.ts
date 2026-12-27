@@ -592,8 +592,11 @@ export type PliesReport = {
     /** A round repair's whole panel comes apart across its width at no more than `load`, along a line at `line` degrees to the load
      * through the hole (ADR-0141 amendment 13); it sets the load where `why` is "panel". Absent for a strip and for an older run. */
     panel?: { load: number; line: number; width: number };
-    /** The repair breaks over the middle of the hole, where the model reads the load high (ADR-0141 amendment 15); absent for an older run. */
-    middle_break?: boolean };
+    /** The repair breaks over the middle of the hole and the model read the load high there (ADR-0141 amendment 15): a stored run's only, false
+     * since the whole slice is carried (amendment 16), and absent for a run made before it was looked for. */
+    middle_break?: boolean;
+    /** A break began on the cut at the repair's middle, and from there on the whole slice was carried and not its half (amendment 16). */
+    whole_slice?: boolean };
   ended: string;
   at_held: { bond: { softening: number; parted: number; length: number }; elements: number;
     plies: { crack: PliesCrack; elements: number; through: number; worst: PliesPlace }[];
@@ -621,7 +624,7 @@ export type PliesReport = {
   /** A run made as the last of a study (ADR-0141 amendment 7): the same repair on each mesh, coarsest first, in the report's units; the
    * spread of the load held across them; and how far it may still move with the mesh (`left`, a fraction of the load; null where the
    * meshes do not close one way), from the last three. */
-  study?: { meshes: { element_size: number; elements: number; held: number; not_held: number | null; ended: string; middle_break?: boolean }[]; spread: number;
+  study?: { meshes: { element_size: number; elements: number; held: number; not_held: number | null; ended: string; middle_break?: boolean; whole_slice?: boolean }[]; spread: number;
     estimate: { left: number | null; order: number | null; monotone: boolean; oscillating: boolean; settled: boolean } | null };
 };
 /** A ply run as the analysis service has it (ADR-0141 amendment 1): a job, queued or running with its stage, then done with its
@@ -949,11 +952,11 @@ export function meshGives(report: PliesReport | null | undefined): boolean {
 
 /** A sentence set after another, or nothing. */
 const after = (words: string): string => (words ? ` ${words}` : "");
-/** Said beside every load of a repair that breaks over the middle of the hole, where the model charges a break too much energy (ADR-0141
- * amendment 15, the fea report's `MIDDLE_BREAK_WORDS`), until that is corrected. */
+/** Said beside a load stored before the whole slice was carried (ADR-0141 amendment 16), of a repair that breaks over the middle of the hole:
+ * the model charged that break too much energy (amendment 15, the fea report's `MIDDLE_BREAK_WORDS`). Never beside a new run's. */
 export const MIDDLE_BREAK = "This load may be too high, by about 11 % in the worst case found so far and possibly by more: the repair breaks over the middle of the hole, "
-  + "where this model gives a break more energy than it has.";
-/** The breaks the model charges so: across the fibres, or across a woven ply's weft. */
+  + "where the model this run used gave a break more energy than it has. Carry the repair again for a corrected load.";
+/** The breaks the model charged so: across the fibres, or across a woven ply's weft. */
 const BREAKS: readonly PliesCrack[] = ["fibre_tension", "fibre_compression", "weft_tension", "weft_compression"];
 
 /** The same beside a run made before that was looked for, whose plies break: it keeps only the worst break's place, so it cannot say. */
