@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
-  LONG_FOR_CRACK_SHORT, meshGives,
+  LONG_FOR_CRACK_SHORT, meshGives, breaksMiddle, MIDDLE_BREAK,
   ADHESIVE_FIELDS, answerWords, bondModelWords, bondNeedsWords, bondWords, CARRIES_IS_NOT_THE_STRENGTH, DAMAGE_FIELDS, ENERGY_FIELDS, EXAMPLE_REPAIR, EXTERNAL_REPAIR, inSentence, kindOf, layupText, LET_GO_IS_NOT_THE_STRENGTH, BOND_ONSET_UNSETTLED, LIMITS, materialMode, modelWords, needsWords, NOT_THE_STRENGTH, peakPlace, PLIES_NO_ANSWER, pliesFinerLine, pliesLine, pliesSettleLine, settleWords,
   patchOffWords, pliesModelWords, pliesNeedsWords, pliesProgress, panelSlipWords, pliesWords, plyBefore, plyName,
   REPAIR_MATERIALS, REPAIR_UNIT_LABELS, repairFileName, repairVerdict, repairRows, repairToml, sameRepair, sentence, shown, sliceWords, SHEAR_FIELDS, statedGroups, stepLengths, twoAnswersDiffer, unitsOf, valueAt, withKind, withKindKept, withLaminateMaterial, withLibraryMaterial,
@@ -305,6 +305,23 @@ test("the repair carried until it cannot hold the load, in the page's words: wha
   assert.deepEqual([meshGives(coarse), meshGives(report), meshGives(null)], [true, true, false]);
   const short = { ...coarse, unsettled: { ...coarse.unsettled, crack_strength_share: 1 } };
   assert.deepEqual([meshGives(short), pliesWords(short).headline, pliesWords(short).unsettled], [false, "The slice carries 1,164 N/mm in this model", ""]);
+  // a break over the middle of the hole (ADR-0141 amendment 15): every place that gives the load says it may be too high, once
+  const over = { ...report, load: { ...report.load, middle_break: true } }, loud = pliesWords(over);
+  const times = (text: string) => text.split(MIDDLE_BREAK).length - 1;
+  const job = { state: "done", report: over } as RepairPliesJob, calm = { state: "done", report } as RepairPliesJob;
+  for (const text of [loud.bracket, loud.short, loud.card, pliesLine(job, false).text, pliesFinerLine(job, calm).text, pliesFinerLine(calm, job).text, pliesFinerLine(job, job).text]) assert.equal(times(text), 1, text);
+  assert.match(loud.card, /Not the repair's strength\.$/);
+  assert.equal(times(pliesWords(over, over).mesh), 0, "said beside the load already");
+  for (const text of [words.bracket, words.short, words.card, words.mesh]) assert.equal(times(text), 0);
+  const timeUp = pliesWords({ ...over, load: { ...over.load, not_held: null } });
+  assert.deepEqual([times(timeUp.bracket), times(timeUp.short), times(timeUp.card)], [1, 1, 1]);
+  const shares = { held: 1650, not_held: 1657, why: "parted", ended: "closed", onset: { load: 624, what: "a crack" }, fibres_break: 1441, share: 0.7 };
+  assert.match(pliesWords({ ...over, unrepaired: shares }).panel, /this share may be too high by as much/);
+  assert.doesNotMatch(pliesWords({ ...report, unrepaired: shares }).panel, /too high/);
+  // a run made before it was looked for is read from its worst break: within half an element of the middle, and never a crack along the fibres
+  const old = (crack: "fibre_tension" | "matrix", r: number) => ({ ...report, at_held: { ...report.at_held, plies: [{ ...report.at_held.plies[0], crack, worst: { ...report.at_held.plies[0].worst, r } }] } });
+  assert.deepEqual([breaksMiddle(old("fibre_tension", report.model.element_size / 2)), breaksMiddle(old("fibre_tension", report.model.element_size)), breaksMiddle(old("matrix", 0)), breaksMiddle(report)],
+    [true, false, false, false]);
   // the same panel without its repair, carried alike (ADR-0141 amendment 3): the share of it the repair carries, and the two moduli
   const panel = { held: 1650, not_held: 1657, why: "parted", ended: "closed", onset: { load: 624, what: "a crack" }, fibres_break: 1441, share: 1185 / 1650 };
   const withPanel = pliesWords({ ...report, unrepaired: panel }).panel;
