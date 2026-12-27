@@ -1,3 +1,4 @@
+import partWords from "./plate-part-words.json";
 /**
  * What an engineer writes right after a number, read whole (ADR-0101 amendment 20): "kN/cm" is a load per length and never the kN it starts
  * with, "kN/m2" is a pressure, and a word that is no unit this reads ("200 kg") is said so and never taken as the page's own unit. The
@@ -130,7 +131,48 @@ const PART = new RegExp(String.raw`\b(?:half|halves|halfway|thirds?|quarters?|pa
   + String.raw`|\b(?:middle|cent(?:re|er))\b(?!\s+(?:plane|line|hole|tab))|\bat\s+(?:one|its|the|either|an?)\s+(?:(?:upper|lower|top|bottom|far|near)\s+)?end\b(?!\s+of\s+(?:the\s+)?(?:test|step|analysis|run))`);
 const NAMES_A_PLACE = /\b(?:middle|cent(?:re|er|ral)|first|last|near|upper|lower)\s+(?:(?:round|circular|open|small|large)\s+)*(?:holes?|tabs?)\b|\bholes?\s+(?:is\s+)?(?:at|in|through)\s+(?:its|the)\s+(?:exact\s+)?(?:cent(?:re|er)|middle)\b(?:\s+of\s+(?:it|(?:the\s+)?\w+))?|\b(?:away\s+)?from\s+the\s+(?:middle|cent(?:re|er))\b/g;
 /** The words that put a total on part of its region or make it change along it, or null. */
-export const partOfRegion = (rest: string): string | null => PART.exec(rest.replace(NAMES_A_PLACE, " ").replace(NO_LINE, " "))?.[0].trim() ?? null;
+export const partOfRegion = (rest: string): string | null => PART.exec(rest.replace(NAMES_A_PLACE, " ").replace(NO_LINE, " ").replace(A_WHOLE_END, " "))?.[0].trim() ?? null;
+/** "at the top end" is the plate's top edge, whole; "at its upper end" is a part of the edge named beside it */
+const A_WHOLE_END = /\b(?:at|on|from)\s+(?:the|its)\s+(?:left|right|top|bottom)\s+end\b/g;
+// ---- a pressure, a move, a turn or a hold, which the page also puts on the whole of a region (VR-558). The patterns are the API's own
+// (`plate_words.py` writes `plate-part-words.json`), so the page and the assistant ask about the same words
+const read = (source: string, flags = ""): RegExp => new RegExp(source, `i${flags}`);
+const P = partWords.patterns;
+const blanked = (words: string, ...patterns: string[]): string => patterns.reduce((text, pattern) => text.replace(read(pattern, "g"), " "), words);
+const found = (words: string, ...patterns: string[]): string | null => patterns.map((pattern) => read(pattern).exec(words)?.[0].trim()).find(Boolean) ?? null;
+const NO_THING = new Set(partWords.noThing), BOUNDS = new Set(partWords.bounds);
+export type HeldKind = "hold" | "stress" | "length" | "angle";
+
+/** What is asked of the result opens here, and says no place of a load. */
+export const WHAT_IS_ASKED = read(P.asked);
+
+/** The words of a clause that put a pressure, a move, a turn or a hold on a part of its region, or make it change along it, or null. A word this
+ * does not know is no reason to ask: the line of the change says where it was put (`onWhole`). */
+export function notWholeRegion(clause: string, region: string, kind: HeldKind): string | null {
+  const sine = kind === "stress" && /\b(?:sin(?:e|es|usoid|usoidal|usoidally)?|cos(?:ines?)?)\b/.test(clause);
+  const own = sine ? blanked(clause, P.sineFalls, P.sineShape) : clause;
+  // what is asked of the result says no place of the load: "..., and find the deflection at the centre"
+  const said = blanked(blanked(own, P.halfAUnit, P.result, P.cutout).split(read(P.asked))[0], String.raw`\bin\s+place\s+of\b`, P.withNoPlace);
+  const part = partOfRegion(said.replace(/\b(?:strips?|patch)\b/g, " ")) ?? found(said, P.partOf, P.someOf, P.aPlace, P.stretch, P.alongFrom);
+  if (part || sine) return part;
+  const place = partWords.own[(region.startsWith("Tab-") ? "Face" : region) as keyof typeof partWords.own] as { part: string; after?: string } | undefined;
+  const at = place && read(place.part).exec(said);
+  if (at && (region.startsWith("Edge-") || kind === "hold" || !read(P.heldAt).test(said.slice(0, at.index)))) return at[0].trim();
+  const more = (place?.after && read(place.after).exec(said)?.groups?.said) || found(said, P.fewer, ...(kind === "stress" ? [P.presser] : []), ...(kind === "hold" ? [] : [P.atASide]));
+  if (more) return more;
+  const left = blanked(said, P.layup, P.sizeSaid, P.middle, P.wholeEdges, P.wholeSide);
+  for (const thing of left.matchAll(read(P.byAThing, "g"))) {
+    const out = kind !== "length" && kind !== "angle" && /^(?:inside|outside|away)/i.test(thing[0]);
+    if (!thing.groups!.thing.toLowerCase().split(/\s+/).some((word) => NO_THING.has(word) && !(out && BOUNDS.has(word)))) return thing[0].trim();
+  }
+  const where = new RegExp(P.whereAThing.replace(/^\\s\*/, String.raw`\b`), "i").exec(said);
+  return where && !NO_THING.has(where.groups!.thing.toLowerCase()) ? where[0].trim() : null;
+}
+/** Whether a clause of its own leaves out an end or a side of the region held or loaded before it: "its top end is free", "not at the top". */
+export const leavesOut = (clause: string, region: string): boolean => {
+  const later = (partWords.own[(region.startsWith("Tab-") ? "Face" : region) as keyof typeof partWords.own] as { later?: string } | undefined)?.later;
+  return later !== undefined && read(later).test(clause);
+};
 const NOT_WHOLE = new Set("only off from maximum max minimum min where while if left right top bottom".split(" "));
 const LINE_WORDS = new Set([...PLAIN_WORDS.filter((w) => !NOT_WHOLE.has(w)), ...PART_WORDS, ..."left right top bottom apply applied add put set make give change increase reduce act acts carry carries carrying takes take pulled pushed press pressed loaded stretch compress compressed running line linear lineal lineic unit per length width distributed evenly along direction directions sense plane axis way ways opposite same new cf cf1 cf2 cf3 its their them they has have are be been by constant even n nx ny nxy these those equal equally straight plate's edge's s total altogether overall axially longitudinal longitudinally instead now".split(" ")]);
 /** The words of a load per length that may mean anything but a load spread evenly over the whole edge ("near the corner", "except at the

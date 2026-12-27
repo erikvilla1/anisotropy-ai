@@ -42,6 +42,7 @@ from . import setup_tools, specialists, tool_list
 from .derived import Derived, NotDerived, derive, inputs_of
 from .numbers_read import whole_numbers
 from .plate_loads import each_along, load_question, load_reason, sizes_of
+from .plate_words import part_reason
 from .proposals import (_NUMBER, number_of, COUPON_UNITS, HIDDEN_ENDINGS, HIDDEN_KEYS, MAX_QUOTE, NOT_READ, PART_UNITS, UNREAD_REASONS, _angle_text, _layup_parts, _plain,
                         _squash, _turn_layup, _written, angle_reference, coupon_converted, fibre_layup, LENGTH_IN_MM, line_load_unit, listed_angles, listed_thicknesses, lost_sign, numbers_written, turned_from_x, unit_named,
                         x_along_length)
@@ -1531,6 +1532,9 @@ def check_plan(raw: dict[str, Any], sentence: str, content: dict[str, Any], case
             number = _decimal(str(change.get("value")))
             unkept = load_reason(number, change.get("unit"), own, quote, tool, str(change.get("region") or ""), plate_sizes) if number is not None else None
             value_reasons = [unkept] if unkept else []
+        elif plate and not value_reasons and tool in ("hold", "move"):  # a turn, a move worked out, or a hold: on the whole region or asked (VR-558)
+            partial = part_reason(own, quote, str(change.get("region") or ""), "hold" if tool == "hold" else "turn" if change.get("dof") in (4, 5, 6) else "move", plate_sizes)
+            value_reasons = [partial] if partial else []
         if value_reasons == [TOO_LONG]:  # never the whole plan for one field it could not read: the step is left out and its words listed
             # in the engineer's own words (ADR-0144 amendment 12); the model's value is never shown
             if _plain(quote) not in {_plain(u["quote"]) for u in out.unread}:
