@@ -742,7 +742,7 @@ LONG_FOR_CRACK_WORDS = ("Some elements are too long for a crack in the bond to r
 
 # a run made before the whole slice was carried (ADR-0141 amendment 16) charged a break on the cut at the repair's middle its whole energy,
 # though its mirror image is the same break, and its load reads high (amendment 15). Said beside such a run's load, never a new one's
-MIDDLE_BREAK_WORDS = ("This load may be too high, by about 11 % in the worst case found so far and possibly by more: "
+MIDDLE_BREAK_WORDS = ("This load may be too high, by about 16 % in the worst case found so far and possibly by more: "
                       "the repair breaks over the middle of the hole, where the model this run used gave a break more energy than it has. Carry the repair again for a corrected load.")
 
 

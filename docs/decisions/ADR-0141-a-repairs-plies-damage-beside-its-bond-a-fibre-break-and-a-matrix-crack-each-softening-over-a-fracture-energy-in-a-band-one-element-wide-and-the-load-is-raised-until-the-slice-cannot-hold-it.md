@@ -553,9 +553,9 @@ So the words are now: "This load may be too high, by about 11 % in the worst cas
 | A small repair with a soft shear, at load steps of 5 %, against the mean of three references | 1 | 0.5 % | -0.44 % (and -0.69 % at steps of 2 %: not met, low) |
 | The same repair at the page's own load steps, 15 % | 1 | 1 % | -1.25 %: not met, low |
 
-The last two rows are the size of the load step, not the whole slice: between steps of 10 and 20 % that small repair reads 1.3 % low to 1.5 % high, and the code before this amendment moves with the step too. On another repair the page's steps may read that much high. What sets it is not known, and it is not corrected here.
+The last two rows are the size of the load step, not the whole slice: between steps of 10 and 20 % that small repair reads 1.3 % low to 1.5 % high, and the code before this amendment moves with the step too. The solver review then tried twenty more made-up repairs at the page's steps against steps of 2 %: nine ordinary ones read 2.2 % low to 0.7 % high, and eleven where only the patch's fibres can fail 0.1 % low to 3.6 % high. The code before moves less with the step on the same cases, but at its own page's steps it stays above this one. What sets it is not known, and it is not corrected here.
 
-The worst case of the half stays amendment 15's, +11.4 %. The shipped example's load on its own mesh does not change: 1,159 N/mm held, 1,164 not.
+The worst case of the half is no longer amendment 15's +11.4 %: the solver review found 4,877 N/mm where the whole slice holds 4,186, +16.5 %, on a made-up repair of a 1 mm hole with a patch of 20 plies along the load. So the warning a load stored before keeps now says "about 16 %". The shipped example's load on its own mesh does not change: 1,159 N/mm held, 1,164 not.
 
 The time, the page's whole job alone on the machine, one thread, CHOLMOD with OpenBLAS as in the hosted image. The turns and every number of each report but its times are the same; the finest mesh before was stopped by the 540 s:
 

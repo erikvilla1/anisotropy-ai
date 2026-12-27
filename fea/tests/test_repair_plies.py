@@ -979,7 +979,7 @@ def test_a_run_made_before_the_whole_slice_was_carried_says_its_load_may_be_too_
     loud = {**quiet, "load": {**quiet["load"], "middle_break": True}}
     assert MIDDLE_BREAK_WORDS not in headline(quiet)
     assert headline(loud).count(MIDDLE_BREAK_WORDS) == 1
-    assert "by about 11 % in the worst case found so far and possibly by more" in MIDDLE_BREAK_WORDS
+    assert "by about 16 % in the worst case found so far and possibly by more" in MIDDLE_BREAK_WORDS
     assert "over the middle of the hole" in MIDDLE_BREAK_WORDS
     panel = {"held": 2 * loud["load"]["held"], "not_held": None, "why": "parted", "share": 0.5}
     assert headline({**loud, "unrepaired": panel}).endswith("carries 50.0% of it, a share as high as that load may be.")

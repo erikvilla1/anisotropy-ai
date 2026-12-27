@@ -1184,29 +1184,29 @@ export function meshGives(report: PliesReport | null | undefined): boolean {
 const after = (words: string): string => (words ? ` ${words}` : "");
 /** Said beside a load stored before the whole slice was carried (ADR-0141 amendment 16), of a repair that breaks over the middle of the hole:
  * the model charged that break too much energy (amendment 15, the fea report's `MIDDLE_BREAK_WORDS`). Never beside a new run's. */
-export const MIDDLE_BREAK = "This load may be too high, by about 11 % in the worst case found so far and possibly by more: the repair breaks over the middle of the hole, "
+export const MIDDLE_BREAK = "This load may be too high, by about 16 % in the worst case found so far and possibly by more: the repair breaks over the middle of the hole, "
   + "where the model this run used gave a break more energy than it has. Carry the repair again for a corrected load.";
 /** The breaks the model charged so: across the fibres, or across a woven ply's weft. */
 const BREAKS: readonly PliesCrack[] = ["fibre_tension", "fibre_compression", "weft_tension", "weft_compression"];
 
 /** The same beside the low and the high load of a range, where any of a stored range's runs breaks there: a run read high may hold less than the lowest. */
-export const RANGE_MIDDLE_BREAK = "The low and the high load may be too high, by about 11 % in the worst case found so far and possibly by more: in at least one of these runs the "
+export const RANGE_MIDDLE_BREAK = "The low and the high load may be too high, by about 16 % in the worst case found so far and possibly by more: in at least one of these runs the "
   + "repair breaks over the middle of the hole, where the model these runs used gave a break more energy than it has. Carry the repair again for corrected loads.";
 /** The same beside the stated load alone, where it is another run of the range that breaks there. */
-const RANGE_MIDDLE_BREAK_ELSEWHERE = "With one of its low or high values the repair breaks over the middle of the hole, where the model these runs used may read the load too high, by about 11 % "
+const RANGE_MIDDLE_BREAK_ELSEWHERE = "With one of its low or high values the repair breaks over the middle of the hole, where the model these runs used may read the load too high, by about 16 % "
   + "in the worst case found so far and possibly by more: it may carry less with it. Carry the repair again for a corrected load.";
 /** The same beside such a run whose fibres break anywhere else (amendment 16): the half it was carried on breaks both its sides at once, which holds more than one
  * break alone. Whether the run said that it broke over the middle hung on the size of its load steps, so it is given the one worst case found. */
-export const OLD_BREAK = "This load may be too high, by about 11 % in the worst case found so far and possibly by more: the repair breaks across its fibres, "
+export const OLD_BREAK = "This load may be too high, by about 16 % in the worst case found so far and possibly by more: the repair breaks across its fibres, "
   + "and the model this run used can hold such a break back. Carry the repair again for a corrected load.";
 /** The same where the lower of two runs' loads is given and the other run's breaks were not kept: read high, it may be the lower one. */
-export const OLD_BREAK_OTHER = "This load may be too high, by about 11 % in the worst case found so far and possibly by more: it is the lower of two runs' loads, and if the other "
+export const OLD_BREAK_OTHER = "This load may be too high, by about 16 % in the worst case found so far and possibly by more: it is the lower of two runs' loads, and if the other "
   + "breaks across its fibres the model it used can hold that break back. Carry the repair again for a corrected load.";
 /** The same beside the low and the high load of a range one of whose runs breaks so. */
-export const OLD_RANGE_BREAK = "The low and the high load may be too high, by about 11 % in the worst case found so far and possibly by more: at least one of these runs breaks across its "
+export const OLD_RANGE_BREAK = "The low and the high load may be too high, by about 16 % in the worst case found so far and possibly by more: at least one of these runs breaks across its "
   + "fibres, and the model these runs used can hold such a break back. Carry the repair again for corrected loads.";
 /** The same beside the stated load alone, where it is another run of the range that breaks so. */
-const OLD_RANGE_BREAK_ELSEWHERE = "With one of its low or high values the repair breaks across its fibres, where the model these runs used may read the load too high, by about 11 % "
+const OLD_RANGE_BREAK_ELSEWHERE = "With one of its low or high values the repair breaks across its fibres, where the model these runs used may read the load too high, by about 16 % "
   + "in the worst case found so far and possibly by more: it may carry less with it. Carry the repair again for a corrected load.";
 
 /** Whether a run was made before the whole slice was carried (ADR-0141 amendment 16): every run since says whether it was. */

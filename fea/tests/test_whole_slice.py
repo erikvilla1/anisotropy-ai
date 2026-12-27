@@ -152,7 +152,7 @@ def test_a_repair_that_breaks_at_the_holes_edges_holds_what_its_whole_slice_does
     monkeypatch.setattr(repair_plies, "Holder", _Unwatched)
     half = run_plies(repair)
     assert run.whole_slice and not half.whole_slice
-    assert half.load > 1.01 * whole  # 1.8 % high here; the worst found on larger repairs is about 11 %
+    assert half.load > 1.01 * whole  # 1.8 % high here; the worst found on larger repairs is about 16 %
     assert run.load == pytest.approx(whole, rel=0.01)
 
 

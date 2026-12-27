@@ -176,7 +176,7 @@ test("the chat gives the low load to the high one wherever it gives the load", (
 });
 
 test("a range warns wherever its loads are given, whichever of its runs breaks over the middle of the hole", () => {
-  const warned = "The low and the high load may be too high, by about 11 % in the worst case found so far and possibly by more", alone = "This load may be too high", elsewhere = "With one of its low or high values the repair breaks over the middle of the hole";
+  const warned = "The low and the high load may be too high, by about 16 % in the worst case found so far and possibly by more", alone = "This load may be too high", elsewhere = "With one of its low or high values the repair breaks over the middle of the hole";
   const breaks = (report: PliesReport, own: boolean): PliesReport => ({ ...report, load: { ...report.load, middle_break: own, whole_slice: undefined }, at_held: { ...report.at_held, plies: [] }, unsettled: undefined, range: { ...report.range!, middle_break: true } });
   const count = (text: string, part: string) => text.split(part).length - 1;
   for (const own of [true, false]) {
@@ -189,7 +189,7 @@ test("a range warns wherever its loads are given, whichever of its runs breaks o
       assert.match(words.headline, /with its values as stated/);
       for (const text of [words.short, words.card]) assert.deepEqual([count(text, alone), count(text, elsewhere)], own ? [1, 0] : [0, 1]);
       const figures = [words.range, words.short, words.card, words.headline].join(" ").match(/may be too high, by [^:,]+/g) ?? [];
-      assert.deepEqual([...new Set(figures)], ["may be too high, by about 11 % in the worst case found so far and possibly by more"]); // one worst case, whoever says it
+      assert.deepEqual([...new Set(figures)], ["may be too high, by about 16 % in the worst case found so far and possibly by more"]); // one worst case, whoever says it
     }
   }
   // a range stored before the whole slice was carried (amendment 16), one of whose runs breaks across its fibres away from the middle: it said nothing, and may read high
