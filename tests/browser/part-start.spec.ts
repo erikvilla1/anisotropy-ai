@@ -345,6 +345,8 @@ test("a shape stage stated as a library design names the design on the drawn mod
     if (request.method() === "GET") return json(withDesign(contract.shape, "done"));
     return json(drawn ? contract.drawn : withDesign(contract.shape, "proposed"));
   });
+  const wide = page.viewportSize()!;
+  await page.setViewportSize({ width: 390, height: 844 });
   // the words alone would open the wing's page: the library names a design in them first, so the statement is the part page's
   await startWith(page, "Create a composite UAV wing rib with a 450 mm chord, three holes and interfaces for two spars.");
   await openedInChat(page, "part");
@@ -352,6 +354,10 @@ test("a shape stage stated as a library design names the design on the drawn mod
   await expect(card.getByTestId("plan-steps").first()).toContainText("Start from the library's Flat wing rib", { timeout: 15_000 });
   await card.getByTestId("plan-approve").click();
   await expect(page.getByTestId("part-model")).toHaveAttribute("data-drawn", "true");
+  // the model came up by itself; at a phone's width the drawing and the chat's box are both on the screen (ADR-0237 amendment 8)
+  await expect(page.getByTestId("part-model")).toBeInViewport({ ratio: 0.5 });
+  await expect(page.getByTestId("part-assistant").getByRole("textbox")).toBeInViewport({ ratio: 0.9 });
+  await page.setViewportSize(wide);
   // the model names the design; nothing is offered, for the engineer approved the plan that stated it
   const rows = page.getByTestId("part-tree-design").locator("[data-row]");
   await expect(rows).toHaveCount(4);
