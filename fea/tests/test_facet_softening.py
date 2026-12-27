@@ -74,7 +74,7 @@ def test_a_strip_pulled_past_its_strength_takes_its_fracture_energy_on_any_mesh(
 def test_the_equivalent_displacement_and_stress_of_each_mode():
     strain = np.array([[0.01, 0.0, 0.0], [-0.01, 0.0, 0.0], [0.0, 0.003, 0.004], [0.0, -0.003, 0.004]])
     stress = np.array([[1500e6, 0.0, 0.0], [-1500e6, 0.0, 0.0], [0.0, 30e6, 20e6], [0.0, -30e6, 20e6]])
-    delta, sigma, shear = equivalent(strain, stress, np.full(4, 2e-3))
+    delta, sigma, shear = equivalent(strain, stress, np.full((4, 4), 2e-3))
     assert delta[0, 0] == pytest.approx(2e-5) and sigma[0, 0] == pytest.approx(1500e6) and delta[0, 1] == 0.0
     assert delta[1, 1] == pytest.approx(2e-5) and sigma[1, 1] == pytest.approx(1500e6)
     assert delta[2, 2] == pytest.approx(2e-3 * 0.005)

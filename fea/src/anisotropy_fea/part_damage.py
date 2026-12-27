@@ -85,7 +85,7 @@ def solve_progressive(model: PartModel, stated: Setup, part_map: dict, stage: Ca
         if pulled and model.turns_stay is not None and found.pull:  # its free turns hang on its supports' forces (ADR-0169 am. 22)
             _, free, centre = model.turns_stay
             arms = ours.shell.nodes - centre
-            if any(turned_by_forces(arms, reaction[:, :3], free) for reaction in found.reactions[: int(np.argmax(found.pull)) + 1]):
+            if any(turned_by_forces(arms, reaction[:, :3], free) for reaction in found.reactions[: found.top + 1]):
                 raise PartSolveRefused(LATER_SAYS)
         answer = solved.answer
         answer["analysis"] = "progressive"
@@ -244,7 +244,7 @@ def crack_band_answer(found: Softening, model: PartModel, stated: Setup, shell, 
     onset = found.onset if found.onset is not None else np.zeros((0, 0, 4))
     reached = np.isfinite(onset) & (onset <= (ultimate if ultimate is not None else np.inf) * (1 + 1e-9))
     began = found.step if found.step is not None else np.full(onset.shape, -1)
-    top = int(np.argmax(found.pull)) if pulls is not None and found.pull else None  # the curve point of the largest force
+    top = found.top if pulls is not None and found.pull else None  # the curve point of the largest force
     if pulls is not None:
         # a part pulled by its supports is followed past its largest force, where its move may turn back: a mode is reached by the
         # curve point it began at, not by its factor, and what began after the largest force is listed too, marked so
@@ -340,7 +340,7 @@ def pulls_of(found: Softening, moved: list, owned: dict[str, np.ndarray]) -> lis
     point of the curve the force it puts on the part along that direction (N; positive where it does work on the part), with the
     stiffness the part starts at, the first ply failure and the largest force. The first point is the part at rest."""
     first = found.first_factor
-    top = int(np.argmax(found.pull)) if found.pull else None
+    top = found.top if found.pull else None
     out = []
     for support in moved:
         move = np.asarray(support.moves_m, dtype=float)
@@ -357,8 +357,8 @@ def pulls_of(found: Softening, moved: list, owned: dict[str, np.ndarray]) -> lis
             "start_stiffness_n_per_mm": None if stiffness is None else _round(stiffness * MM),
             "first_failure": None if first is None or stiffness is None else {
                 "move_mm": _round(first * stated / MM), "force_n": _round(stiffness * first * stated)},
-            "largest_force_n": None if top is None else _round(forces[top]),
-            "at_move_mm": None if top is None else _round(factors[top] * stated / MM),
+            "largest_force_n": None if top is None else _round(forces[top] * found.of_top),
+            "at_move_mm": None if top is None else _round(factors[top] * found.of_top * stated / MM),
             "curve": [{"move_mm": 0.0, "force_n": 0.0}] + [{"move_mm": _round(f * stated / MM), "force_n": _round(force)}
                                                          for f, force in zip(factors, forces, strict=True)],
             "forces": forces,
