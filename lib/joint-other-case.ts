@@ -6,7 +6,7 @@ import { IS, LENGTH_MM, listed, namedCase, NUMBER_UNIT, same, type HeldSize, typ
 import { JOINT_UNIT_LABELS, type JointTable } from "./joint";
 import type { JointQuestion, JointSaid } from "./joint-chat";
 import { unreadWords } from "./joint-words";
-import { readNumber } from "./numbers";
+import { MIXED_WORDS_SOURCE, readNumber } from "./numbers";
 import { shown } from "./repair";
 
 const LBF = 4.4482216152605, LBF_IN = LBF / 25.4, PSI = 6.894757293168361e-3;
@@ -36,6 +36,9 @@ const LEVELS = [
   /\b(?:if\s+)?(?:the\s+)?(?:applied\s+|stated\s+)?loads?\s+(?:(?:is|was|were|are)\s+)?(?:doubled|tripled|halved)\b/gi,
   /(?:\b\d[\d.]*\s*(?:times|x|×)|\b(?:one|two|three|four|five)\s+times|\b(?:twice|half|double|triple|one\s+and\s+a\s+half\s+times))\s+(?:(?:the|that|its|my|this|our)\s+)?(?:(?:applied|stated|limit|proof|ultimate|design|present|current)\s+)?loads?\b/gi,
   /\b(?:with\s+)?(?:an?\s+)?(?:safety\s+factor|factor\s+of\s+safety|f\.?o\.?s\.?)\s*(?:of|=|is)?\s*\d[\d.]*|\b\d[\d.]*\s+(?:safety\s+factor|factor\s+of\s+safety)\b/gi,
+  // the same with a half said in words, which the reader of levels reads whole (ADR-0099 amendment 21)
+  new RegExp(String.raw`(?:${MIXED_WORDS_SOURCE}\s+times|\bhalf\s+again(?:\s+as\s+much)?)\s+(?:(?:the|that|its|my|this|our)\s+)?(?:(?:applied|stated|limit|proof|ultimate|design|present|current)\s+)?loads?\b`, "gi"),
+  new RegExp(String.raw`\b(?:with\s+)?(?:an?\s+)?(?:safety\s+factor|factor\s+of\s+safety|f\.?o\.?s\.?)\s*(?:of|=|is)?\s*${MIXED_WORDS_SOURCE}|${MIXED_WORDS_SOURCE}\s+(?:safety\s+factor|factor\s+of\s+safety)\b`, "gi"),
   new RegExp(String.raw`(?<![\w.])[-+−]?\d[\d.,]*\s*(?:${PER_LENGTH}|k?n|lbf?s?|kips?)(?![\w/])`, "gi"),
   /\b(?:at|carry|take|hold|under|for)\s+\d[\d.,]*(?=\s*[?.!]*\s*$)/gi,
   /(?<!\b(?:modulus|strength|stiffness|[EG]\d{0,2})\b[^.?;,]{0,24})(?<![\w.])\d[\d.,]*\s*(?:[kmg]?pa|[km]si|psi|n\/mm(?:2|²|\^2))(?![\w/])(?!\s+(?:\w+\s+)?(?:modulus|strength|stiffness|adhesive|glue|paste|film))/gi,
