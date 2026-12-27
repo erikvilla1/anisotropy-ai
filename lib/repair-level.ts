@@ -25,6 +25,8 @@ export type RepairAt = {
   times: number; named: number | null;
   /** How `plain` was put together, where an amount was put on the load stated: "the 100 N/mm stated and 200 N/mm more". */
   sum?: string;
+  /** What a range of multiples, or a multiple changed to another, comes to, "the larger end of 1.2 to 3 times the load" (ADR-0099 amendment 20). */
+  range?: string;
   /** `load` in words, with what it is made of: "400 N/mm (2 times 200 N/mm)". */
   words: string;
   /** What to say where the load can't be compared. */
@@ -108,14 +110,16 @@ function twoLevels(text: string, own: number | undefined): [string, string] | nu
   return null;
 }
 
+const RANGED = new RegExp(String.raw`\b(?:from|between)\b|(?:${NUMBER_SOURCE}|${MULTIPLE})\s*(?:-|–|(?:down\s+|up\s+)?to)\s*${MULTIPLE}`, "i");
 const TWO_NAMED = "You name ";
-type Read = Pick<RepairAt, "plain" | "times" | "named" | "problem" | "sum">;
+type Read = Pick<RepairAt, "plain" | "times" | "named" | "problem" | "sum" | "range">;
 /** A level read against the repair: null where the text names none. A number beside the load that the reading did not use is named, and the
  * load is then not known: no Yes or No is given at a part of what was asked. */
 function against(level: AskedLevel, text: string, held: RepairHeld, settled: readonly string[] = []): Read | null {
   const read = readAgainst(level, text, held);
   if (!read || read.problem !== null) return read;
   const left = unusedIn(text, level);
+  if (read.range !== undefined) { const at = left.findIndex((n) => same(SAID[n.toLowerCase()] ?? figureOf(n), level.also!)); if (at >= 0) left.splice(at, 1); }
   for (const number of settled) { const at = left.indexOf(number); if (at >= 0) left.splice(at, 1); }
   return left.length ? { plain: null, times: 1, named: null, problem: notUsed(left, held.report!.units.force) } : read;
 }
@@ -123,6 +127,11 @@ function readAgainst(level: AskedLevel, text: string, held: RepairHeld): Read | 
   const report = held.report!, unit = report.units.force, own = report.lap.load, loads = loadsOf(level, text);
   const none = (problem: string): Read => ({ plain: null, times: 1, named: null, problem });
   if (level.unread !== null) return none(askForNumber(level)!);
+  // a range of multiples is judged at its larger end, and a multiple changed to another at the second, as on every page (ADR-0099 amendment 20)
+  if (level.also !== undefined && !loads.length && own !== undefined && RANGED.test(text)) {
+    const plain = (PUSH.test(text) || (own < 0 && !PULL.test(text)) ? -1 : 1) * Math.abs(own) * level.times, ends = `${shown(Math.min(level.also, level.times))} to ${shown(Math.max(level.also, level.times))} times the load`;
+    return { plain, times: level.times, named: null, problem: null, range: level.also < level.times ? `the larger end of ${ends}` : `what ${shown(level.also)} times the load is changed to` };
+  }
   const two = twoLevels(text, own);
   if (two) return none(`${TWO_NAMED}${two[0]} and ${two[1]}. Ask at one load at a time.`);
   if (!loads.length && level.times === 1) {
@@ -208,9 +217,12 @@ function besideLoad(read: string): string[] {
 }
 
 const SENSE = /\b(?:a\s+)?(?:push|pull)\s+of\s+(?=[-−]?\s*\d)|\s+(?:in|under)\s+(?:compression|tension)\b|\b(?:in|under)\s+(?:a\s+)?(?:push|pull)\b/gi;
-const FROM_ONE = new RegExp(String.raw`\bfrom\s+(?:${LOAD_FIGURE}|${NUMBER_SOURCE})\s+(?=(?:down\s+|up\s+)?to\b)`, "gi");
+const FROM_ONE = new RegExp(String.raw`\bfrom\s+(?:${LOAD_FIGURE}|${MULTIPLE}|${NUMBER_SOURCE})\s+(?=(?:down\s+|up\s+)?to\b)`, "gi");
 const BARE_LOAD = new RegExp(String.raw`\b(?:an?\s+|the\s+)?(?:load|pull|push)\s+of\s+${NUMBER_SOURCE}(?!\s*[a-z%°/.\d])`, "gi");
 const TWO_LOADS = new RegExp(String.raw`(?<![\w.,/^#-])(?:${LOAD_FIGURE}|${NUMBER_SOURCE})\s*(?:-|–|,|and|or|to|,\s*(?:and|or))\s*(?=${LOAD_FIGURE})`, "gi");
+/** Where a load was: one plain figure, which the reader of another case takes out with the words round it. */
+const A_LOAD = "200 N/mm", SAID_TWICE = new RegExp(String.raw`(${LOAD_FIGURE})(?:\s*,)?\s*(?:(?:or|and|to|at|is|of)\s+)*${LOAD_FIGURE}`, "gi");
+const TWO_TIMES = new RegExp(String.raw`(?<![\w.,/^#-])(?:between\s+)?(?:${NUMBER_SOURCE}|${MULTIPLE})\s*(?:-|–|and|or|to)\s*(?=${MULTIPLE})`, "gi");
 const TIMES_IT = new RegExp(String.raw`(?<![\w.,/^#-])${MULTIPLE}(?:\s+(?:of\s+)?(?:that|it|(?:(?:the|its|this|our|my)\s+)?(?:(?:applied|stated|present)\s+)?load))?(?![\w/])(?!\s+(?:of\s+)?(?:(?:the|its|our|my|this|that|each|every|an?)\s+)?(?!(?:load|pull|push|and|or|with|without|in|if|when|is|are|does|will|instead|then|now|on|under|at|for|applied|by)\b)[a-z])`, "gi");
 /** The words of a question the page answers at the load it names, with that load as one plain figure: its multiple, its sense and what the page
  * quotes as not read are the load reader's, and name no other repair (amendment 13). */
@@ -218,11 +230,11 @@ export function withoutLoadAsked(text: string, quoted: readonly string[], loads 
   let out = loadsSpelled(text);
   const change = amountOnLoad(out);
   if (change) out = out.replace(change.phrase, `at ${change.words}`);
-  for (const words of quoted) out = out.replace(new RegExp(words.trim().split(/\s+/).map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("\\s+"), "i"), /\b(?:k?n|lbf?|kips?)\s*(?:\/|per\b)/i.test(words) ? "the load" : " ");
+  for (const words of quoted) out = out.replace(new RegExp(words.trim().split(/\s+/).map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("\\s+"), "i"), /\b(?:k?n|lbf?|kips?)\s*(?:\/|per\b)/i.test(words) ? A_LOAD : " ");
   if (quoted.length) out = out.replace(/\b(?:if|when)\s+(?:i|we|you)\s+multiply\s+(?:it|that|the\s+load)\s+by\b/i, " ");
   if (!loads) return out.replace(/ {2,}/g, " ");
   out = out.replace(new RegExp(MULTIPLE_BEHIND.source, "gi"), "$1").replace(new RegExp(TURNED_BEHIND.source, "gi"), "$1").replace(new RegExp(SIGNED_BEFORE.source, "gi"), "");
-  return multipliedOut(out).replace(SENSE, " ").replace(FROM_ONE, "").replace(/(?<![\w\d.,])[-−]\s*(?=\d[\d.,]*\s*(?:k?n\/m|lbf?\/in|pli))/gi, "").replace(TIMES_IT, "the load").replace(TWO_LOADS, "").replace(BARE_LOAD, "the load").replace(/(?:,\s*|\s+(?:and|or|to|at)\s+)(?:at\s+)?the load(?=\s*(?:[,?.!;]|$))/gi, "").replace(/\s+(?=[?,.!;])/g, "").replace(/ {2,}/g, " ");
+  return multipliedOut(out).replace(SENSE, " ").replace(FROM_ONE, "").replace(/(?<![\w\d.,])[-−]\s*(?=\d[\d.,]*\s*(?:k?n\/m|lbf?\/in|pli))/gi, "").replace(TWO_TIMES, "").replace(TIMES_IT, A_LOAD).replace(BARE_LOAD, A_LOAD).replace(TWO_LOADS, "").replace(SAID_TWICE, "$1").replace(/\s+(?=[?,.!;])/g, "").replace(/ {2,}/g, " ");
 }
 
 /** What the person said before that may state a level, message by message, with each sentence as the reader takes it and as it was written. */
@@ -346,7 +358,7 @@ export function putIn(asked: RepairAsk, at: RepairAt | null, held: RepairHeld): 
   const left = !ask.load && ask.times === undefined && !ask.unread, turned = at.plain !== null && at.plain < 0 && (ask.load?.value ?? -1) > 0; // a load the question names and its reader left, or took without its sense
   const unsaid = at.problem !== null && !ask.unread && (!at.stated || at.stated.level === null); // of an earlier message, a number beside its load that was not used
   const named = ask.load && (ask.load.unit ? loadIn(ask.load.value, ask.load.unit, held.report!.units.force) ?? NaN : ask.load.value), read = (named ?? held.report!.lap.load ?? NaN) * (ask.times ?? 1), other = !at.stated && at.named !== null && at.times !== 1 && at.load !== null && !same(Math.abs(read), Math.abs(at.load)); // "1.5 x 200 N/mm", of which its reader takes the 200
-  if (!alone && !(judges && (other || unsaid || at.sum !== undefined || at.stated || left || turned || (counts !== undefined && at.load !== null)))) return ask; // with a factor its multiple is read apart: half the load times 2 is no level left out
+  if (!alone && !(judges && (other || unsaid || at.sum !== undefined || at.range !== undefined || at.stated || left || turned || (counts !== undefined && at.load !== null)))) return ask; // with a factor its multiple is read apart: half the load times 2 is no level left out
   const { load: _, times: _t, unread: _u, ...rest } = ask, times = at.times * (counts ?? 1);
   if (judges && unsaid) return { ...rest, unread: at.stated ? `${saidBefore(at.stated)} ${at.problem!}` : at.problem! }; // of two loads its own reader takes the last, and of a multiple not read none
   if (at.plain === null) return alone ? { ...ask, topic: "verdict", ...(at.stated || !at.problem ? {} : { unread: at.problem }) } : ask;
@@ -479,7 +491,7 @@ export function atLevel(ask: RepairAsk, answer: RepairSaid, held: RepairHeld, at
   }
   const size = `${shown(at.load)} ${force}`, runs = held.plies && !held.pliesStale && held.plies.units.force === report.units.force ? held.plies : null;
   const carry = runs && at.load > 0 ? carriedAt(at.load, runs) : null, over = carry && carry.carried !== true ? carry : null;
-  const summed = at.sum !== undefined && (ask.topic === "elastic" || ask.topic === "verdict") ? [`${shown(at.plain)} ${force} is ${at.sum}.`] : [];
+  const summed = at.sum !== undefined && (ask.topic === "elastic" || ask.topic === "verdict") ? [`${shown(at.plain)} ${force} is ${at.sum}.`] : at.range !== undefined ? [`${shown(at.plain)} ${force} is ${at.range}.`] : [];
   const first = [...(over ? [`The repair ${over.carried === null ? "is not shown to carry" : "does not carry"} ${at.words}. ${over.words}`] : []), ...summed]; // said before anything else
   const judged = { ...answer.data, judged: at.words, level: true };
   if (ask.topic === "elastic" || ask.topic === "verdict") {

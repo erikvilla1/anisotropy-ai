@@ -10,6 +10,9 @@ export type Quantity = { value: number; unit: string; dimension: Dimension; /** 
 export type AskedLevel = {
   /** The multiple of a load the question names, its factor of safety in it; 1 where it names none. */
   times: number;
+  /** Another multiple the question names, for the answer to say beside the one judged: the smallest of several ("1.5 to 2 times the load"),
+   * whose largest `times` holds, or the load it was changed from. */
+  also?: number;
   /** The load the multiple is of, where the question says: a wing's limit, proof or ultimate load. */
   of: "limit" | "proof" | "ultimate" | null;
   /** Every load, or movement, the question states with a unit. */
@@ -137,6 +140,8 @@ function shareAt(text: string, at: number, end: number): "share" | "unread" | "n
 }
 
 /** The words of a number that is not read, with what they are of: "a couple and a half times the load". */
+/** A range of multiples written with a dash, "1.5-2 times". */
+const DASHED = /(?<![\w./,^-])(\d+(?:\.\d+)?)\s*[-–]\s*(?=\d+(?:\.\d+)?\s*(?:times\b|[x×](?!\s*\d)))/gi;
 const unreadWords = (text: string, at: number, end: number): string => ((/(?:[^\s.,;:?!]+[\s-]+){0,3}$/.exec(text.slice(0, at))?.[0] ?? "") + text.slice(at, end)).trim();
 
 /** A text with the numbers of a level in figures, "two and a half" as "2.5", and "half again as much" as "1.5 times as much", so that no
@@ -146,6 +151,8 @@ function inFigures(text: string): { text: string; mixed: number[]; unread: strin
   let read = text.replace(HALVES, (_, count: string) => `${print((WORDS[count.toLowerCase()] ?? Number(count)) / 2)} times`)
     .replace(FRACTION_BESIDE, (_, share: string) => `${print(readNumber(share))} times the `).replace(MIXED_WORDS, (said) => { mixed.push(Number(figure(said))); return figure(said); });
   for (const words of WORDED_LEVELS) read = read.replace(words, figure);
+  // "between twice and half the load" is the same range as the other way round, and its "half" is no part of a number before it
+  read = read.replace(DASHED, "$1 to ").replace(/\b(between|from)\s+(twice|double)\s+(and|to)\s+half\b/gi, "$1 half $3 twice");
   for (const more of HALF_MORE) {
     const found = more.exec(read);
     if (!found) continue;
@@ -230,8 +237,53 @@ const changesInFigures = (text: string): string => text
 const OF_WHAT_IT_IS = new RegExp(String.raw`\b(?:it|this|that)\s+(?:\w+\s+){0,2}?${DOWN}\s+(?:by|in)\s+$|${DOWN}\s+(?:it|this|that)\s+(?:by|in)\s+$`, "i");
 
 /** The multiple of a load in a text, by its place in it; `text` is what `changesInFigures` makes of the text typed. */
-type Multiple = { value: number; at: number; end: number } | { unread: string } | null;
+type Multiple = { value: number; also?: number; at: number; end: number } | { unread: string } | null;
+/** Another multiple joined to the one read, on either side of it: "1.5 to 2 times", "between half and twice", "0.5 times the load to 3 times
+ * the load", "3 or 1.2 times". The part is asked to bear each, so the largest is the level, in whatever order they stand. */
+const A_MULTIPLE = String.raw`(${NUMBER_SOURCE}|half|twice|double|one|two|three|four|five|six|seven|eight|nine|ten)\s*(%|per\s?cent\b|times\b|[x×])?`;
+const ITS_LOAD = String.raw`(?:\s*(?:of\s+)?(?:(?:the|its|this|that)\s+)?(?:applied\s+|design\s+)?${LOAD}|\s*as\s+much)?`, JOINED = String.raw`\s*(?:,\s*)?(?:(?:up|down)\s+)?(?:to|and|or|,|[-–])\s+(?:(?:at|by|with|under|about|around|roughly)\s+)*`;
+const JOINED_BEFORE = new RegExp(String.raw`(?<![\w./,^-])${A_MULTIPLE}${ITS_LOAD}${JOINED}$`, "i");
+const JOINED_AFTER = new RegExp(String.raw`^${ITS_LOAD}${JOINED}${A_MULTIPLE}${OF_IT}`, "i"); // "twice the load and half the thickness" names one multiple of the load
+/** A number that counts or measures something else, so the multiple joined to it stands alone: "a width of 20 and 2 times", "ply 3 to 2 times". Any other number beside a multiple is read as one too, so the verdict is at the largest. */
+const COUNTS_ELSE = /\b(?:pl(?:y|ies)|layers?|elements?|nodes?|cases?|steps?|holes?|bolts?|widths?|lengths?|heights?|depths?|thickness(?:es)?|radius|radii|diameters?|angles?|spacings?|pitch|sizes?|numbers?|temperatures?)\s*(?:(?:of|is|at|to|=|:)\s*)?$/i;
+/** "If I lower the load from 3 to 1.2 times", "the load drops from 3 to 1.2 times": one load, the one it is changed to. Read only where the
+ * change is said of the load itself, right before "from"; a load that goes, moves or is ramped from one to another passes through both. */
+const CHANGED = String.raw`(?:lower(?:s|ed|ing)?|reduc(?:e|es|ed|ing)|decreas(?:e|es|ed|ing)|drop(?:s|ped|ping)?|falls?|fell|falling|cut(?:s|ting)?|rais(?:e|es|ed|ing)|increas(?:e|es|ed|ing)|rises?|rose|rising|grows?|grew|growing)`;
+const CHANGED_FROM = new RegExp(String.raw`\b(?:${CHANGED}\s+(?:(?:the|this|that|its|my|our)\s+)?${LOAD}|(?:the|this|that|its|my|our)\s+${LOAD}\s+(?:(?:is|was|gets|got|has|been|being)\s+)*${CHANGED})\s+(?:(?:up|down)\s+)?from\s+$`, "i");
+/** The load itself named beside a multiple, "or the full load". */
+const FULL_LOAD = new RegExp(String.raw`\b(?:and|or|to|then|also)\s+(?:(?:also|at|under|with)\s+)*the\s+(?:full|whole|applied)\s+load\b`, "i");
+/** A number joined to a multiple in a way that is not read, "3 through 1.2 times", "from triple to 1.2 times", "2.5 to as little as 1.2 times": the page asks, and never answers at the one it could read. */
+const UNREAD_BEFORE = new RegExp(String.raw`(?<![\w./,^-])((?:${NUMBER_SOURCE}|${WORDED_SOURCE}|half|twice|thrice|double|triple|quadruple|(?:a|one|two|three)\s+(?:half|thirds?|quarters?|fifths?)|eleven|twelve)(?:\s*(?:%|per\s?cent\b|times\b|[x×]))?(?:\s+(?:that|it|this)\b)?${ITS_LOAD}(?:\s*(?:(?:down|up|right)\s+)?(?:to|through|thru|until|till|and|or)\b|\s*(?:[–—→]|\.{2,}|…)|\s[-/]+>?\s)\s*(?:(?:at|by|with|under|about|around|roughly|only|just|even|merely|as|little|much|low|high|down|up)\s+)*)$`, "i");
+/** The load itself as one end of a range, "from the load down to 0.5 times it". */
+const LOAD_BEFORE_IT = new RegExp(String.raw`\b(?:from|between|at|under)\s+(?:(?:the|this|that|its)\s+)?${LOAD}${JOINED}$`, "i");
 function multipleIn(text: string): Multiple {
+  const found = oneMultiple(text);
+  if (!found || "unread" in found) return found;
+  const said = text.slice(found.at, found.end), percent = /%|cent/i.test(said), side = percent ? /\b(more|higher|greater|extra|additional|over|above|less|lower|below|under)\w*\s*$/i.exec(said)?.[1].toLowerCase() : undefined;
+  const valueOf = (words: string, unit: string | undefined): number => {
+    const word = words.toLowerCase(), value = /^(?:twice|double)$/.test(word) ? 2 : WORDS[word] ?? readNumber(words);
+    const share = /^(?:%|per)/i.test(unit ?? "") || (percent && !unit && !WORDS[word] && !/^(?:twice|double)$/.test(word)) ? value / 100 : null;
+    return share === null ? value : !side ? share : /^(?:less|lower|below|under)$/.test(side) ? 1 - share : 1 + share;
+  };
+  const values = [found.value];
+  let { at, end } = found;
+  for (let other = JOINED_BEFORE.exec(text.slice(0, at)); other && (other[2] || /^(?:twice|double|half)$/i.test(other[1]) || !COUNTS_ELSE.test(text.slice(0, other.index))); other = JOINED_BEFORE.exec(text.slice(0, at))) { values.unshift(valueOf(other[1], other[2])); at = other.index; }
+  for (let other = JOINED_AFTER.exec(text.slice(end)); other && (other[2] || /^(?:twice|double|half)$/i.test(other[1])); other = JOINED_AFTER.exec(text.slice(end))) { values.push(valueOf(other[1], other[2])); end += other[0].length; }
+  const changed = values.length > 1 && CHANGED_FROM.test(text.slice(0, at)), beside = [changed ? values[values.length - 1] : null, ...(changed ? [] : values)].filter((value) => value !== null);
+  // however else a second multiple is joined ("and also at 3 times the load"), it counts too; one that is not read makes the level unread
+  let rest = `${text.slice(0, at)}${"¤".repeat(end - at)}${text.slice(end)}`;
+  for (let other = oneMultiple(rest); other; other = oneMultiple(rest)) {
+    if ("unread" in other) return other;
+    beside.push(other.value);
+    rest = `${rest.slice(0, other.at)}${"¤".repeat(other.end - other.at)}${rest.slice(other.end)}`;
+  }
+  const joined = UNREAD_BEFORE.exec(text.slice(0, at));
+  if (joined && !COUNTS_ELSE.test(text.slice(0, joined.index))) return { unread: `${joined[1]}${text.slice(at, end)}`.replace(/\s+/g, " ").trim() };
+  if (FULL_LOAD.test(rest) || LOAD_BEFORE_IT.test(text.slice(0, at))) beside.push(1);
+  const high = Math.max(...beside), low = Math.min(...beside, ...values), also = low < high ? low : changed ? Math.max(...values) : high;
+  return { value: high, ...(also !== high ? { also } : {}), at, end };
+}
+function oneMultiple(text: string): Multiple {
   const read = (value: number, found: { index: number; 0: string }): Multiple => ({ value, at: found.index, end: found.index + found[0].length });
   const times = TIMES.exec(text);
   if (times) {
@@ -287,7 +339,8 @@ export function askedLevel(question: string): AskedLevel {
   const held = factor.safety;
   const words = [...(times !== null ? [`${print(times)} × the ${of ? `${of} ` : ""}load`] : of ? [`the ${of} load`] : []), ...(held !== null ? [`a factor of safety of ${print(held)}`] : [])];
   if (unread !== null) return { times: held ?? 1, of, quantities, safety: held, words: `“${unread}”`, unread };
-  return { times: (times ?? 1) * (held ?? 1), of, quantities, safety: held, words: words.length ? words.join(" and ") : null, unread: null };
+  const also = found && "value" in found && found.also !== undefined ? { also: found.also * (held ?? 1) } : {};
+  return { times: (times ?? 1) * (held ?? 1), ...also, of, quantities, safety: held, words: words.length ? words.join(" and ") : null, unread: null };
 }
 
 /** Whether a question names a level of its own: a multiple, a factor of safety or a load with its unit. */
