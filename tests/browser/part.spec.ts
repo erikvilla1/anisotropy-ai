@@ -1485,7 +1485,7 @@ test("a reload brings back the damage, the patch and their answer, and a sentenc
   const report = page.getByTestId("part-report");
   await expect(report).toHaveAttribute("data-run", "1");
   // this recorded answer was worked before the mesh at a step's end was corrected: said before every number, and by its run in the list (amendment 7)
-  await expect(page.getByTestId("part-report-high")).toContainText("The loads with the patch can read too high");
+  await expect(page.getByTestId("part-report-high")).toContainText("The loads with the patch can read far too high");
   expect(await report.evaluate((paper) => Boolean(paper.querySelector("[data-testid=part-report-high]")!.compareDocumentPosition(paper.querySelector("section")!) & 4))).toBe(true);
   await expect(page.getByTestId("part-change-high")).toHaveCount(1);
   await expect(report.locator("[data-testid=part-report-columns] [data-row='damaged'] td[data-run='1']")).toHaveText(DAMAGED_KN);

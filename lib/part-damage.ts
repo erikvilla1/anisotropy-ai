@@ -202,6 +202,8 @@ export const NO_WORDS: DamageSaid = { reference: null, inches: false };
 /** Whether a sentence gives its sizes or its loads in inches, pounds or psi: "3.5 in hole", "10,000 lb/in", "2 psi", "24\" wide". */
 export const saysInches = (text: string): boolean => /\d\s*(?:in|inch|inches)\b(?!\s+(?:the|a|an|its|this|that|my|our|total|all)\b)|\d\s*["”]|\b(?:lbf?|lbs|pounds?|kips?|psi|ksi)\b/i.test(text);
 
+/** A length in millimetres, centimetres or metres. */
+export const METRIC_LENGTH = /\d\s*(?:mm|cm|m)\b/;
 const METRIC = /\d\s*(?:mm|cm|m|N|kN|MN|kPa|MPa|Pa|bar)\b/;
 const LOADING: ReadonlySet<unknown> = new Set(["force", "point force", "moment", "pressure", "acceleration", "unload"]);
 
@@ -588,10 +590,11 @@ export function circlePoints(at: readonly number[], normal: readonly number[], d
   });
 }
 
-/** The damage of the last plan still waiting for the engineer's word, as it says it. */
-export function damageWaiting(proposals: readonly Plan[]): { asked: PartDamageAsk; inches: boolean } | null {
+/** The damage of the last plan still waiting for the engineer's word, as it says it; a sentence that gives no size ("work it again") is
+ * said in the unit the part was described in, `inches`. */
+export function damageWaiting(proposals: readonly Plan[], inches = false): { asked: PartDamageAsk; inches: boolean } | null {
   return proposals.flatMap((plan) => plan.steps.flatMap((s) => {
     const asked = s.tool === "damage" ? readDamageAsk(s.damage) : null;
-    return asked ? [{ asked, inches: saysInches(plan.ask) }] : [];
+    return asked ? [{ asked, inches: saysInches(plan.ask) || (inches && !METRIC.test(plan.ask)) }] : [];
   })).at(-1) ?? null;
 }

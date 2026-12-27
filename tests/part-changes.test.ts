@@ -99,7 +99,7 @@ test("a patched load read beside a step's end says about, and loads that read hi
 
   const settled = answer("b", (r) => { fine(r); r.states[2].carries.factor *= 0.9; }), moving = answer("c", (r) => { fine(r); r.states[2].settle = { settled: false, moves: 0.0932 }; });
   const [old, now, last] = changesOf(runsOf(run("a", FIRST), run("b", settled), run("c", moving)));
-  assert.match(old.high!, /^The loads with the patch can read too high/);
+  assert.match(old.high!, /^The loads with the patch can read far too high/);
   assert.equal(now.high, null);
   assert.match(last.high!, /has not settled: it still moves by 9\.3 %/);
   assert.deepEqual([old.apart, now.apart, last.apart], [false, true, false]);
