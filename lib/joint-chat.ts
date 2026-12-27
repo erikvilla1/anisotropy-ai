@@ -852,6 +852,53 @@ function otherStress(message: string, report: JointReport, twoLoads: boolean): s
   return chosen;
 }
 
+/** The bending or the peel a question asks to be counted, said as a condition and closed there: "with the bending counted", "including the peel".
+ * A bare "with bending" may be a load that bends, "without" and "ignoring" ask for the opposite, and a moment has a size: none is taken here. */
+const COUNTED = (() => {
+  const noun = String.raw`(?:bending|peel(?:ing)?)(?:\s+effects?)?`, the = String.raw`(?:(?:the|its(?:\s+own)?|both\s+the)\s+)?(?:(?:overlap|joint|lap)(?:'s)?\s+)?`;
+  const it = String.raw`${the}${noun}(?:\s+(?:and|or)\s+${the}${noun})?(?:\s+(?:of|in|at)\s+(?:the|its)\s+(?:overlap|joint|lap|plates|adherends|parts|ends?))?`;
+  const done = String.raw`(?:counted|included|considered|allowed\s+for|accounted\s+for|taken\s+into\s+(?:account|consideration)|factored\s+in|in\s+it)(?:\s+(?:in|too|as\s+well))?`;
+  const closed = String.raw`(?=\s*(?:[?.!,;:)]|$)|\s+(?:does|do|is|will|would|can|could|what|how|when|where|which|at|under|and)\b)`;
+  const when = String.raw`(?:(?:when|if|once|after|by)\s+)?(?:(?:you|we|i)\s+)?`;
+  return [String.raw`${when}(?:count(?:ing)?(?:\s+in)?|includ(?:e|ing)|consider(?:ing)?|allow(?:ing)?\s+for|account(?:ing)?\s+for|factor(?:ing)?\s+in|tak(?:e|ing)\s+into\s+account)\s+${it}(?:\s+in)?`,
+    String.raw`${when}tak(?:e|ing)\s+${it}\s+into\s+(?:account|consideration)`,
+    String.raw`(?:with|when|if|once)\s+${it}\s+(?:(?:is|are)\s+)?${done}`,
+    String.raw`with\s+the\s+(?:(?:overlap|joint|lap)(?:'s)?\s+)?${noun}(?:\s+of\s+the\s+(?:overlap|joint|lap))?`,
+    String.raw`(?:considering|given|knowing)\s+(?:that\s+)?(?:it|the\s+(?:overlap|joint|lap|plates|parts|adherends))\s+(?:bends?|peels?)`,
+    String.raw`(?<=(?:^|[,(])\s*)${it}\s+${done}`,
+    String.raw`in\s+(?:peel(?:ing)?\s+or\s+(?:in\s+)?shear|shear\s+or\s+(?:in\s+)?peel(?:ing)?)`].map((words) => new RegExp(String.raw`(?:,\s*)?\b(?:even\s+)?${words}${closed}`, "gi"));
+})();
+const NOT_COUNTED = /\b(?:not|never|no|without|than|ignor\w*|neglect\w*|exclud\w*|omit\w*|instead\s+of|unless|stop|\w+n't)\s+(?:\w+\s+){0,2}$|\bbefore\s+$/i;
+/** "Does the load include the bending?" asks whether it is counted: a bare verb is a condition only where it opens its sentence. */
+const BARE_VERB = /^(?:count|include|consider|allow|account|factor|take)\b/i, OPENS = /(?:^|[.?!:;]\s*)(?:and\s+|please\s+)?$/i;
+/** What the bending changes is a comparison, whose answer is not one load. */
+const COMPARES = /\b(?:lower|higher|less|more|smaller|larger|bigger|weaker|stronger|worse|better|chang\w*|differ\w*|drop\w*|reduc\w*|compar\w*|effect|matters?|versus|vs)\b/i;
+/** A question of whether the joint holds, whole: nothing else may stand in it but the load, which is held against the joint's own. */
+const HOLDS = /^(?:(?:so|and|but|then|now)[\s,]+)?(?:does|do|will|would|can|is|are)\s+(?:it|this|that|(?:the|this|my|our)\s+(?:bonded\s+|lap\s+|single[\s-]lap\s+)?(?:joint|lap|overlap|design))\s+(?:still\s+|really\s+)?(?:hold(?:\s+up)?|survive|safe(?:\s+to\s+use)?|ok|okay|fine|all\s+right|strong\s+enough|good\s+enough|(?:take|carry|hold|bear|stand)\s+(?:the|this|that|its)\s+(?:load|pull|force))(?:\s+(?:(?:at|under|to|with|for)\s+)?(?:(?:the|this|that|its)\s+(?:applied\s+|stated\s+)?(?:load|pull|force)|\d[\d.,]*\s*[a-z]+(?:\/[a-z]+)?))?\s*\?*$/i;
+/** How strong it is, asked with no word of failing: the load it fails at. */
+const HOW_STRONG = /^(?:(?:so|and|but|then|now)[\s,]+)?(?:how\s+strong\s+is\s+(?:it|this|(?:the|this|my|our)\s+(?:bonded\s+|lap\s+)?(?:joint|lap|overlap))|what(?:'s|\s+is)\s+(?:the|its)\s+(?:maximum|max|largest|greatest|highest)\s+(?:load|pull|force)(?:\s+(?:it|the\s+(?:joint|lap))\s+(?:can\s+)?(?:takes?|holds?|carry|carries))?)\s*\?*$/i;
+/** The question without the bending it asks to be counted, where the loads of the result have it in them for every adhesive, and its peel where that
+ * is what is named: the loads the page answers with are then the ones asked for. Whether it holds and how strong it is are answered with the load it fails at,
+ * which says first what is not checked (ADR-0184 amendment 56). As it was where it asks for anything else. */
+function countedIn(asks: JointQuestion | undefined, question: string, report: JointReport | null): { asks: JointQuestion | undefined; question: string } {
+  const same = { asks, question };
+  if (!report || !OF_BENDING.test(question) || COMPARES.test(question)) return same;
+  const text = question.replace(/[’‘]/g, "'"), peels = report.adhesives.every((a) => a.bending?.peel?.checked);
+  let plain = text;
+  for (const words of COUNTED) plain = plain.replace(words, (said: string, at: number, whole: string) => {
+    const before = whole.slice(0, at);
+    return NOT_COUNTED.test(before) || (BARE_VERB.test(said) && !OPENS.test(before)) || (/peel/i.test(said) && !peels) ? said : " ";
+  });
+  if (plain === text) return same;
+  // asked for where the result has none, it is what is left out that answers, never the load of a bond held flat
+  if (!report.adhesives.every((a) => a.bent)) return { asks: "outside", question };
+  if (OF_BENDING.test(plain)) return same;
+  plain = plain.replace(/\(\s*\)/g, " ").replace(/^[\s,;:]+/, "").replace(/\s+(?=[?.!,;:]|$)/g, "").replace(/\s{2,}/g, " ");
+  const read = asks === undefined || asks === "outside" ? jointQuestion(plain) : asks;
+  if ((HOLDS.test(plain) || HOW_STRONG.test(plain)) && (read === undefined || read === "whole" || read === "forces")) return { asks: "failure", question: plain.replace(/^(?:so|and|but|then|now)[\s,]+/i, "") };
+  return (read === "limit" || read === "failure" || read === "breaks") && !(read === "limit" && (YIELDS_FIRST.test(plain) || YIELDS_WHERE.test(plain))) ? { asks: read, question: plain } : same;
+}
+
 /** How the guard reads a question of what the calculation leaves out: not at all where its answer holds no number of the joint. A pulled single lap's
  * does (amendment 47): "whole" where it is of the bending or the peel, whose values the answer gives; "sizes" of anything else, as the only
  * numbers under it are the lengths the parts have to run on. "named", of an adherend's own stress: a case it names, not a word left unread. */
@@ -873,7 +920,10 @@ export function jointElsewhere(asks: JointQuestion | undefined, joint: JointTabl
  * changes, compares or checks the joint has read the case itself. */
 export function plannedElsewhere(steps: readonly { tool: string }[], asks: JointQuestion | undefined, joint: JointTable, question: string, ask: string, report: JointReport | null = null): JointSaid | null {
   if (!steps.every((s) => s.tool === "answer")) return null;
-  const held = (reads: JointQuestion | undefined, text: string, several = false) => jointElsewhere(reads, joint, text, false, several && report && bends(report) ? "whole" : bendingRead(reads, text, report));
+  const held = (reads: JointQuestion | undefined, text: string, several = false) => {
+    const plain = countedIn(reads, text, report);
+    return jointElsewhere(plain.asks, joint, plain.question, false, several && report && bends(report) ? "whole" : bendingRead(plain.asks, plain.question, report));
+  };
   // among several answers the message's own load may belong to another of them, so only this step's words hold a load against it, and the peel may be another's too
   return held(asks, question) ?? (ask === question ? null : steps.length > 1 ? held("limit", ask, true) : held(asks, ask));
 }
@@ -882,6 +932,7 @@ export function plannedElsewhere(steps: readonly { tool: string }[], asks: Joint
  * place it reads too high, and a Yes says it of another limit (ADR-0184 amendment 51). When the joint fails is answered as before, with a
  * line of what it is not where the question names a part's stress too. */
 export function jointAnswer(asks: JointQuestion | undefined, report: JointReport | null, question = "", joint?: JointTable): JointSaid {
+  ({ asks, question } = countedIn(asks, question, report)); // "with the bending counted" asks for the loads the page gives already
   // a question of another joint is not answered from this one; one of the adherends' own stress has no number of it, but for what is said beside it where the joint bends or has a doubler
   const ofPart = !!report && asks === "peak" && asksAdherendStress(question, report);
   const elsewhere = report && joint && (!ofPart || bends(report) || report.doubler) ? jointElsewhere(asks, joint, question, false, ofPart ? "named" : bendingRead(asks, question, report)) : null;
