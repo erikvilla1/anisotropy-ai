@@ -1351,6 +1351,27 @@ test("a sweep names the smallest repair whose adhesive stays elastic at the load
   await expect(refused.getByTestId("repair-chat-problem")).toHaveText("The sweep: The repair states no load per unit width, so no value can be picked for a load");
 });
 
+test("asked at another load, the chat answers there where the page holds the run, and says so of what is worked at the load stated (ADR-0136 amendment 15)", async ({ page }) => {
+  await playRepairs(page);
+  await openExample(page);
+  await expect(page.getByTestId("card-verdict")).toBeVisible();
+  const two = await ask(page, "is it still elastic at 300 and 200 N/mm?"); // of two loads neither is taken without a word
+  await expect(two.getByTestId("repair-chat-heading")).toHaveText("The adhesive reaches its elastic limit at 237.1 N/mm by hand");
+  await expect(two).toContainText("You name 300 and 200 N/mm. Ask at one load at a time.");
+  const shear = await ask(page, "what is the largest shear at twice the load?");
+  await expect(shear.getByTestId("repair-chat-heading")).toHaveText("Worked at 100 N/mm, not at 200 N/mm");
+  // a load said before goes with the questions after it, and with the cards whose numbers it does not move
+  await ask(page, "it must take 300 N/mm"); // offered as a change, and not applied
+  const elastic = await ask(page, "is it still elastic?");
+  await expect(elastic.getByTestId("repair-chat-heading")).toHaveText("No, by hand: past its elastic limit at 300 N/mm");
+  const change = await ask(page, "what should I change?");
+  await expect(change.getByTestId("repair-suggestion-limits")).toContainText("load 100 N/mm");
+  await expect(change.getByTestId("repair-chat-not-at")).toContainText("This is worked at the 100 N/mm stated, not at 300 N/mm. Set the load to 300 N/mm to have it worked there.");
+  const solved = await ask(page, "solve it");
+  await expect(solved.getByTestId("repair-chat-solved")).toBeVisible();
+  await expect(solved.getByTestId("repair-chat-not-at")).toContainText("not at 300 N/mm");
+});
+
 test("the chat answers a question from the page's own results, gives no verdict, takes why from our pages and says what it cannot read (ADR-0136)", async ({ page }) => {
   await playRepairs(page);
   await openExample(page);

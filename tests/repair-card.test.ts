@@ -92,3 +92,15 @@ test("a new repair holds nothing, and its example is known as one", () => {
   assert.ok(repairEmpty(EMPTY_REPAIR) && !repairEmpty(EXAMPLE_REPAIR));
   assert.equal(exampleRepairSaid(EMPTY_REPAIR), null);
 });
+
+test("a bare number an elastic question ends on is the load, as amendment 14 says, until a factor is spoken of", () => {
+  const answered = (...said: string[]) => questionAnswered(said.at(-1)!, "number", held(STATED), said.slice(0, -1)).found as { heading: string; lines: string[] };
+  assert.match(answered("what is the peak shear?", "is it still elastic at 200?").heading, /^Yes, by hand: still elastic at 200 N\/mm$/);
+  assert.match(answered("what is the peak shear?", "is the bond still elastic at 300?").heading, /^No, by hand: .* 300 N\/mm$/);
+  assert.match(answered("the load is 300 N/mm", "is it still elastic at 200?").heading, /^Yes, by hand: still elastic at 200 N\/mm$/, "not at the load said before");
+  for (const talk of [["is it still elastic at 15?"], ["Use a factor of safety of 2", "is it still elastic at 200?"], ["is it still elastic at 200 with a factor of safety of 2?"]]) {
+    const said = answered(...talk);
+    assert.doesNotMatch(said.heading, /^(?:Yes|No)\b/, talk.join(" / "));
+    assert.match([said.heading, ...said.lines].join(" "), /is not read as a load/, talk.join(" / "));
+  }
+});

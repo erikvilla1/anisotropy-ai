@@ -3,7 +3,7 @@
  * as one plain number of 1 or more. A second number, a number on both sides of the name, a range, a product or words of a number that are not
  * read leave it "named": the page asks which factor is meant and counts none. Pure: it reads words, and computes no load. */
 
-const SMALL = "one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen".split(" ");
+export const SMALL = "one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen".split(" ");
 const TENS = "twenty thirty forty fifty sixty seventy eighty ninety".split(" ");
 const PARTS: Record<string, number> = { half: 2, halve: 2, third: 3, quarter: 4, fourth: 4, fifth: 5, sixth: 6, eighth: 8, tenth: 10 };
 const VULGAR: Record<string, number> = { "½": 1 / 2, "¼": 1 / 4, "¾": 3 / 4, "⅓": 1 / 3, "⅔": 2 / 3, "⅛": 1 / 8, "⅜": 3 / 8, "⅝": 5 / 8, "⅞": 7 / 8 };
@@ -17,7 +17,7 @@ const ANY = String.raw`(?:${SAFETY_NAME}|\b(?:safety[\s-]+)?margins?(?:\s+of\s+s
 // ---- the numbers. A run is every figure, word and sign of a number that stand together: it is read whole or not at all
 const GLYPH = "[½¼¾⅓⅔⅛⅜⅝⅞]";
 const FIGURE = String.raw`(?:[0-9]+(?:\s+|-)[0-9]+\s*/\s*[0-9]+(?![0-9/])|[0-9]+\s?${GLYPH}|${GLYPH}|[0-9]{1,3}(?:,[0-9]{3})+(?!,?[0-9])(?:\.[0-9]+)?|[0-9]+\s*/\s*[0-9]+(?![0-9/])|[0-9]+,[0-9]+(?!,?[0-9])|(?:[0-9]*\.[0-9]+|[0-9]+)(?:e[+-]?[0-9]+\b)?)`;
-const WORD = String.raw`\b(?:(?:${TENS.join("|")})(?:[\s-]+(?:${SMALL.slice(0, 9).join("|")}))?|${[...SMALL].reverse().join("|")})\b`;
+export const WORD = String.raw`\b(?:(?:${TENS.join("|")})(?:[\s-]+(?:${SMALL.slice(0, 9).join("|")}))?|${[...SMALL].reverse().join("|")})\b`;
 const PART = String.raw`\b(?:an?[\s-]+)?(?:hal(?:f|ves)|thirds?|quarters?|fourths?|fifths?|sixths?|eighths?|tenths?)\b`;
 const UNREAD = String.raw`\b(?:zero|nought|hundreds?|thousands?|dozens?|couple|twice|thrice|double|triple|quadruple|[a-z]+fold|squared|cubed|a\s+(?:bit|fraction|little))\b|[√²³]`;
 const ATOM = `(?:${FIGURE}|${WORD}|${PART}|${UNREAD})`;
@@ -61,7 +61,7 @@ export function readRun(run: string): number | null {
 const UNIT = String.raw`(?:k?n|mn|newtons?|lbf|lbs?|kips?|pounds?|kgf?|mm|cm|m|µm|um|in(?!\s+(?:the|an?|this|that|our|my|its|each|every|all|any|both|case|pure|tension|compression|bending|shear|torsion|service|use|operation|flight|total)\b)|inch(?:es)?|ft|feet|mils?|[kmg]?pa|psi|ksi|pli|deg\w*|degrees?)(?![a-z])|[°º]`;
 const COUNTED = String.raw`(?:pl(?:y|ies)|steps?|layers?|holes?|bolts?|cases?|repairs?|patch(?:es)?|elements?|sides?|stages?|cycles?|points?)\b`;
 const AS_LOAD = String.raw`(?:(?:of\s+)?(?:(?:the|this|that|its|our|my|applied|stated|design|limit|ultimate|proof|working|service|same|full)\s+)*(?:loads?|loading|force|pull|push|tension|limit|ultimate)\b|(?:as\s+much|that|this|it)\b)`;
-const LABEL = String.raw`\b(?:cases?|repairs?|pl(?:y|ies)|steps?|layers?|holes?|figures?|fig\.?|tables?|sections?|parts?|options?|versions?|items?|numbers?|no\.?|pages?|chapters?|examples?|problems?|days?|tests?|runs?|far|cfr|cs|ac|amendment|revision|rev|type|grade|class|zone|station|bay|wall|side|region|node|element|patch(?:es)?|laminates?|model|mesh)\s*#?\s*$|[#§]\s*$|[a-z_]-?$|[0-9]-$`;
+export const LABEL = String.raw`\b(?:cases?|repairs?|pl(?:y|ies)|steps?|layers?|holes?|figures?|fig\.?|tables?|sections?|parts?|options?|versions?|items?|numbers?|no\.?|pages?|chapters?|examples?|problems?|days?|tests?|runs?|far|cfr|cs|ac|amendment|revision|rev|type|grade|class|zone|station|bay|wall|side|region|node|element|patch(?:es)?|laminates?|model|mesh)\s*#?\s*$|[#§]\s*$|[a-z_]-?$|[0-9]-$`;
 /** What may stand between the name and its number after it: words that say no more than that this is the number. */
 const LEADS = String.raw`(?:of|is|was|be|being|should|must|shall|needs?|has|at|as|now|to|set|kept|equal(?:s|ed)?|about|around|approx(?:imately)?|roughly|say|only|exactly|just|least|no\s+less\s+than|not\s+less\s+than|(?:greater|larger|higher|more)\s+than|above|over|minimum|min|which|that|an?|the|value|usual|standard|typical|normal)\b\.?|>=|[=:,(>≥≈~]`;
 const AFTER = String.raw`(?:\s*(?:${LEADS}))*\s*`;
@@ -75,7 +75,7 @@ const REPEATED = String.raw`\b(?:both\s+[^.;?!]*?\band|ditto|likewise|apiece|ano
 const NO_NOUN = new Set(("on for in against at and or but to if when with is are as instead please then now not no by of the over under rather each because since so that which while per from too also again better maybe i we it he "
   + "they you would should could can will does do must may did was were a an my our its this these those than until after before where what how here there total overall max min both all only again sorry").split(" "));
 
-const at = (source: string, text: string): RegExpExecArray | null => new RegExp(`^(?:${source})`, "i").exec(text);
+export const at = (source: string, text: string): RegExpExecArray | null => new RegExp(`^(?:${source})`, "i").exec(text);
 export type Run = { start: number; end: number; text: string; value: number | null };
 /** Every run of a text; what is written in brackets is a layup and is none. */
 export function runsOf(text: string): Run[] {
@@ -87,7 +87,7 @@ export function runsOf(text: string): Run[] {
   return found;
 }
 /** How many characters beside a number, or a name, are looked at for what it belongs to: a long message is then read in no time. */
-const NEAR = 200;
+export const NEAR = 200;
 /** Whether a number that is not the factor's own plainly belongs to something else: a load, a size, a count, a label, a multiple of the load. */
 function elsewhere(run: Run, text: string): boolean {
   const before = text.slice(Math.max(0, run.start - NEAR), run.start), after = text.slice(run.end, run.end + NEAR), word = /^\s+([a-z]+)/i.exec(after)?.[1].toLowerCase();
@@ -145,88 +145,3 @@ export function factorPhrases(text: string): FactorPhrase[] {
 // ---- every number accounted for: once a factor is counted, a number is let go only where it has a reader, never because it is not known
 /** Put behind a number that a change or a plan carried out took: `messagesOf` writes it, `readable` takes it away, and only `numbersLeft` sees it. */
 export const TAKEN = "\u2063";
-const SIZED = String.raw`(?:lengths?|widths?|thickness(?:es)?|overlaps?|spacing|diameters?|radius|size|bond\s?lines?|number)\b`;
-const COUNTS = String.raw`(?:pl(?:y|ies)|steps?|layers?|holes?|bolts?|fasteners?|rows?|patch(?:es)?|elements?|mesh(?:es)?|cycles?|coupons?|specimens?|sheets?|adhesives|materials|repairs|sides|ways|ends)\b`;
-const LENGTHS = String.raw`(?:mm|cm|m|µm|um|in(?=\s*(?:$|[.,;:?!)x×]|(?:thick|wide|long|deep|steps?|overlaps?|pl(?:y|ies)|patch|hole|and|or|by|to|each|per|for|with|bond\s?line|instead|then|now|is|at|past|beyond|apart|away|above|below|square|of\s+(?:taper|scarf|overlap)|taper|diameter|from\s+the\s+(?:widest|edge|end|hole|middle|cent(?:re|er)))\b))|inch(?:es)?|ft|feet|mils?|thou)(?![a-z0-9µ])|["”](?=\s|[.,;?!)]|$)`;
-const FORCES = String.raw`(?:k?n|mn|newtons?|kilonewtons?|lbf|lbs?|kips?|pounds?|kgf|pli)(?![a-zµ])`;
-const OTHERS = String.raw`(?:[kmg]?pa|[pkm]si|deg\w*|°\s?[cfk]?|º|k?j|kg|gsm|g|hours?|hrs?|minutes?|days?)(?![a-z])`;
-const ANGLES = new Set(["0", "15", "22.5", "30", "45", "60", "67.5", "75", "90"]);
-/** What may stand before the first number of a list whose last one has the unit; after "for the bond" the first may be a factor. */
-const HEAD = String.raw`(?:^|[(=:]|\b(?:of|is|are|from|between|at|to|with|and|be|use|using|try|sweep|compare|either|(?:better|best)\s*[,:]?|ledges?|load|loads|lengths?|widths?|thickness(?:es)?|steps?|overlaps?|spacing|diameters?|pull|under))\s*$`;
-/** Words that change a factor with no figure of their own, and a factor put on beside it with none. */
-const SCALES = String.raw`\bdoubl(?:e|es|ed|ing)\b|\b(?:tripl|trebl|quadrupl)(?:e|es|ed|ing)\b|\b(?:twice|thrice|[a-z]+fold)\b|\bhal(?:f|ve|ves|ved|ving)\b|\b(?:third|quarter|fourth|fifth|tenth)s?\s+(?:as\s+much|more|extra|again|higher|lower|less|over|on\s+top)\b`
-  + String.raw`|\b(?:another|by\s+an?|plus\s+an?|an?\s+extra|add\s+an?)\s+(?:third|quarter|fourth|fifth|tenth)\b|\b(?:same|once|half|as\s+much)\s+(?:again|more|over)\b|\bon\s+top\s+of\s+(?:that|it|this|the\s+factor)\b|\banother\s+(?:one\s+)?(?:for|on)\b|\bone\s+more\s+(?:for|on)\b`
-  + String.raw`|\bknock(?:ed|s|ing)?[\s-]*downs?\b|\bderat(?:e|ed|es|ing)\b|\b(?:margins?|allowances?|contingency|uplift|surcharge)\b|\b(?:extra|more|something|additional|higher)\s+(?:for|on)\s+(?:the\s+)?[a-z]+`;
-/** After a word of `SCALES`: it is a kind of joint, a half of the model, or changes a size. */
-const NO_SCALE = String.raw`[\s-]*(?:(?:lap|strap|shear|sided?|scarf|vacuum|curved|bag)s?\b|(?:model|symmetry|section|circle)\b|(?:(?:of|the|its|our|my|this|that|each|every|step|patch|ply|hole)\s+)*${SIZED})`;
-const MULTIPLE = String.raw`\s*(?:times|x|×|%\s*of|per\s?cent\s+of)?\s*(?:of\s+)?(?:(?:the|this|that|its|our|my|stated|applied|design)\s+)+(?:load|pull|tension)\b`;
-/** Half the load is less than all of it: a share that drops out leaves the load judged too high, never too low. */
-const LESS_LOAD = String.raw`\s+(?:of\s+)?(?:the|this|our|its)\s+(?:[a-z]+(?:['’]s)?\s+)?(?:load|pull)\b`;
-const YES_NO = String.raw`\b(?:is|does|do|will|can|could|would)\s+(?:it|the|this|that|we|our|my)\b`;
-
-/** Whether a number has a reader: a unit behind it or behind its list, a thing it counts, the name of the value it gives, a layup, a trade
- * name, the load judged, or a change or a plan that took it. A label ("case 3") is none, and neither is being large. */
-function hasReader(run: Run, text: string): boolean {
-  const before = text.slice(Math.max(0, run.start - NEAR), run.start), after = text.slice(run.end, run.end + NEAR), word = run.text.trim();
-  if (after.startsWith(TAKEN)) return true;
-  if (/^one$/i.test(word) || (!/[0-9]/.test(word) && !new RegExp(`${WORD}|hundred|thousand|zero|nought|dozen|couple`, "i").test(word))) return true; // words of a share alone: `SCALES`
-  if (/^[²³]$/.test(word) && /[a-z]$/i.test(before)) return true; // "N/mm²"
-  const range = /^([0-9.]+)\s*(?:to|-|–|[x×])\s*([0-9.]+)(?:\s*[x×]\s*[0-9.]+)?$/i.exec(word), whole = run.value !== null || (!/[0-9]/.test(word) && !/\b(?:times|x|to)\b/i.test(word));
-  const percent = /(?:%|per\s?cent)$/i.test(word), behind = (rest: string): "length" | "force" | "other" | "count" | null =>
-    at(String.raw`\s*-?\s*(?:of\s+)?(?:(?:more|extra|additional|equal|further|new|bonded|bolted|cover|patch|outer|inner|overlap|cut|broken|damaged|(?:carbon|glass)(?:[-/ ]epoxy)?|unidirectional|woven|fabric|equal)\s+){0,2}${COUNTS}`, rest) ? "count"
-      : at(String.raw`\s*-?\s*${LENGTHS}`, rest) ? "length" : at(String.raw`\s*-?\s*${FORCES}`, rest) ? "force" : at(String.raw`\s*-?\s*${OTHERS}`, rest) || /^\s?[CFK]\b/.test(rest) ? "other" : null;
-  if (percent) return !!at(String.raw`\s*(?:rh|relative|humidity|strain|elongation|moisture|fib(?:re|er))\b`, after) || (!!at(MULTIPLE, `% ${after}`) && new RegExp(YES_NO, "i").test(text));
-  const unit = behind(after);
-  if (unit && whole) return true;
-  if (unit && range) return unit !== "force" || (!/[x×]/i.test(word) && Number(range[1]) > 20);
-  if (/^(?:st|nd|rd|th|d)\b/i.test(after)) return true; // "3rd", "2D"
-  if (whole && new RegExp(HEAD, "i").test(before)) { // "15, 20 and 25 mm": the unit at the end of its list; two numbers parted by a comma alone are no list
-    const rest = at(String.raw`(?:\s*,\s*[0-9.]+)*\s*,?\s*(?:and|or|to|by)\s*[0-9.]+|(?:\s*,\s*[0-9.]+){2,}`, after), end = rest ? behind(after.slice(rest[0].length)) : null;
-    if (end) return end !== "force" || (run.value ?? 0) > 20;
-  }
-  const listed = /^([^]*[^0-9.,\s])\s*,?\s*(?:[0-9.]+\s*,\s*)+[0-9.]*\s*$/.exec(before); // a middle number of such a list
-  if (whole && listed && new RegExp(HEAD, "i").test(listed[1])) {
-    const rest = at(String.raw`(?:\s*,\s*[0-9.]+)*\s*,?\s*(?:(?:and|or|to)\s*)?[0-9.]+`, after), end = rest ? behind(after.slice(rest[0].length)) : null;
-    if (end) return end !== "force" || (run.value ?? 0) > 20;
-  }
-  const angles = word.split(/\s*[/,]\s*/).map((a) => a.replace(/^[±+-]/, ""));
-  if (angles.every((a) => ANGLES.has(a)) && (angles.length > 1 || /±\s*$/.test(before))) return true; // "0/90", "±45"
-  if (/^\s*-?t[0-9]/i.test(after) || /\b(?:FM|EA|AF|IM|AS|HTS|MTM|RTM|Hysol|Redux|Araldite|Toray|Hexply|Cytec|Metlbond|AC|CR|TM|AR)[\s-]?$/.test(before) && Number(/^[0-9]+/.exec(word)?.[0]) > 20) return true;
-  if (/(?:\bpoisson(?:['’]?s)?(?:\s+ratios?)?|\bnu(?:12|21|23)?|ν\w*|\bv(?:12|21|23)|\b[EG](?:1|2|3|x|y|12|13|23|xy)?|\bmodulus|\bmoduli)(?:\s*(?:of|is|=|:|about|to))*\s*$/.test(before.replace(/\bPoisson/g, "poisson"))) return true;
-  if (/\b(?:in|at|of|on|from|under|over)\s+(?:step|ply|layer)\s+$/i.test(before) && /^[0-9]+$/.test(word)) return true; // the place asked of, "the shear in step 3"
-  if (/\b(?:number|count)\s+of\s+(?:steps|plies|layers|holes)\s*(?:(?:is|of|to|=|:|from)\s*)?$/i.test(before) || (range && /\b(?:steps|plies|layers)\s+from\s+$/i.test(before))) return true;
-  if ((run.value ?? 0) > 20 && /\b(?:load|pull|tension)(?:\s+(?:of|is|at|to|applied|stated|level))*\s*[=:]?\s*$/i.test(before)) return true;
-  if ((run.value ?? 0) > 20 && /^\W*(?:(?:and|now|then|so|try|(?:what|how)\s+about)\s+)*(?:at|under)\s+$/i.test(before) && /^\s*(?:[?.!,]|$|with\b)/i.test(after)) return true; // "and at 250?"
-  if ((run.value ?? 0) > 20 && /\b(?:elastic|holds?|carr(?:y|ies)|survives?|withstands?|safe)\s+(?:(?:at|under)\s+)?$/i.test(before) && /^\s*(?:[?.!,]|$|with\b)/i.test(after)) return true; // "is it elastic at 250?"
-  return !!at(String.raw`\s*(?:times|x|×)?${MULTIPLE}`, after) && new RegExp(YES_NO, "i").test(text); // "does it hold 1.5 times the load": the load judged
-}
-
-/** The text with the sign of a number taken (`TAKEN`) behind each number of it that nothing reads and that `took` says yes to. */
-export function markTaken(text: string, took: (run: Run) => boolean): string {
-  const plain = spaced(text);
-  return numbersLeft(plain).filter(took).reduceRight((all, run) => { const end = run.start + run.text.trimEnd().length; return `${all.slice(0, end)}${TAKEN}${all.slice(end)}`; }, plain);
-}
-/** The numbers, and the words that scale ("double it for the bond", "a knock-down for heat"), of a text that nothing reads, in their order.
- * `used` holds the places already read, as a factor counted or a load judged. A number glued to a word is one ("x3", "bond3"); one glued to
- * a short name in capitals is not ("T300"). */
-export function numbersLeft(text: string, used: readonly { start: number; end: number }[] = []): Run[] {
-  const open = text.replace(/\[[^\]]*\]/g, (all) => "~".repeat(all.length)), found = runsOf(text);
-  for (const m of open.matchAll(/(?<![A-Za-z0-9])([A-Za-z]+)-?([0-9]+(?:\.[0-9]+)?)(?![0-9/])/g)) {
-    const start = m.index + m[0].length - m[2].length, name = m[1], end = start + m[2].length;
-    if (found.some((r) => r.start < end && r.end > start)) continue;
-    if (/^x$/i.test(name) || /^(?:at|of|by|to|is|on|for|and)$/i.test(name) || (name.length > 2 && !/^[A-Z]{3,5}$/.test(name) && !/^(?:nu|tau|sig|sigma|eps)$/i.test(name))) found.push({ start, end, text: m[0], value: Number(m[2]) });
-  }
-  for (const m of open.matchAll(new RegExp(String.raw`(?<![A-Za-z0-9])x(?=(?:${SMALL.join("|")})\b)[a-z]+`, "gi"))) found.push({ start: m.index + 1, end: m.index + m[0].length, text: m[0].slice(1), value: readRun(m[0].slice(1)) }); // "xthree"
-  const free = (r: { start: number; end: number }) => !used.some((u) => r.start < u.end && r.end > u.start);
-  const left = found.filter((run) => free(run) && !hasReader(run, text));
-  const figures = found.filter((run) => /[0-9]/.test(run.text) || new RegExp(WORD, "i").test(run.text));
-  for (const m of text.matchAll(new RegExp(SCALES, "gi"))) {
-    const run = { start: m.index, end: m.index + m[0].length, text: m[0], value: null }, after = text.slice(run.end, run.end + NEAR), before = text.slice(Math.max(0, run.start - NEAR), run.start);
-    if (!free(run) || after.startsWith(TAKEN) || [...left, ...figures].some((r) => r.start < run.end && r.end > run.start) || at(NO_SCALE, after) || (/^half$/i.test(m[0]) && at(LESS_LOAD, after))) continue;
-    if (/^(?:twice|half|double|triple)$/i.test(m[0]) && at(MULTIPLE, after) && new RegExp(YES_NO, "i").test(text)) continue; // the load judged
-    if (/^(?:margin|allowance)/i.test(m[0]) && /\b(?:what|which|how\s+(?:much|big|large))\b[^,.;]*$/i.test(before)) continue; // asked for, and none stated
-    if (/^more/i.test(m[0]) && /\b(?:tell|say|know|see|learn|read)\b[^,.;]*$/i.test(before)) continue;
-    left.push(run);
-  }
-  return left.sort((a, b) => a.start - b.start);
-}
