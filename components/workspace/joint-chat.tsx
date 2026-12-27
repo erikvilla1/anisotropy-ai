@@ -3,7 +3,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowUp, Box, Grid3x3, MessagesSquare } from "lucide-react";
 import { takeHandoff } from "@/lib/handoff";
-import { MAX_MESSAGE, approveJointPlan, askJointPlan, assistantInfo, casesJoint, compareJoint, noPlanner, readJointPlan, StudioError,
+import type { DirectAnswer } from "@/lib/direct-answer";
+import { MAX_MESSAGE, approveJointPlan, askDirect, askJointPlan, assistantInfo, casesJoint, compareJoint, noPlanner, readJointPlan, StudioError,
   type AssistantInfo, type Plan } from "@/lib/studio-api";
 import { approvedOnward, currentStage, jointRequests, movesOn, noStages, type AgentRequest } from "@/lib/agent-requests";
 import { lastStopped } from "@/lib/worked-with";
@@ -22,6 +23,7 @@ import { tabStorage } from "@/components/studio/project-context";
 import { flowBack, flowsBack, askedBack } from "@/lib/kept-plans";
 import { KeptEntryView, useKeptTalk, type KeptWordsEntry } from "./conversation";
 import { JointAnswerCard, type JointCardAnswer } from "./joint-answer-card";
+import { DirectCard } from "./direct-card";
 import { answerWithMiddle, askAtPlace, JointCasesCard, JointCompareCard, JointPlanCard, JointTalkCard } from "./joint-plan";
 import { Doing, explained, OldAnswer } from "./talk-parts";
 import { useJoint } from "./joint-context";
@@ -50,13 +52,15 @@ type Entry =
   | { id: number; role: "problem"; title: string; text: string }
   /** sizes set on the joint's drawing in CAD, with the joint before and after them (amendment 35) */
   | { id: number; role: "set"; text: string; before: JointTable; after: JointTable }
+  /** answered by the solvers with nothing planned (ADR-0248); `ask`: the message, where the answer to this completes it */
+  | { id: number; role: "direct"; answer: DirectAnswer; ask: string | null }
   | KeptWordsEntry;
 
 /** An entry said before, as the talk goes on from it (ADR-0235). */
 function entryBack(e: Entry): Entry | null {
   if (e.role === "plan") return { ...e, flow: flowBack(e.flow, "joint") };
   if (e.role === "request") return { ...e, flows: flowsBack(e.flows, "joint") };
-  return e.role === "user" || e.role === "assistant" || e.role === "problem" || e.role === "card" || e.role === "compared" || e.role === "cased" || e.role === "ask" || e.role === "set" ? e : null;
+  return e.role === "user" || e.role === "assistant" || e.role === "problem" || e.role === "card" || e.role === "compared" || e.role === "cased" || e.role === "ask" || e.role === "set" || e.role === "direct" ? e : null;
 }
 
 /** The question answered last before an entry, every part of it, and what was said: a change stated alone is answered for the question it
@@ -116,7 +120,7 @@ export function JointChat() {
   useEffect(() => {
     if (!opened) return;
     const lastSaid = live.current.entries.at(-1);
-    planAsking.current = lastSaid?.role === "ask" ? lastSaid.ask : askedBack(live.current.entries);
+    planAsking.current = lastSaid?.role === "ask" || lastSaid?.role === "direct" ? lastSaid.ask : askedBack(live.current.entries);
     for (const e of live.current.entries) if (e.role === "request" && movesOn(e.request)) void drive(e.id, e.request);
   }, [opened]); // eslint-disable-line react-hooks/exhaustive-deps
   /** the joint the page holds now, as it goes with every call of a request */
@@ -233,6 +237,15 @@ export function JointChat() {
     // where requests are worked as stages (ADR-0191 amendment 11), the sentence is listed as stages of agents first; one the
     // orchestrator does not list is planned as before. In the conversation it is planned at once: a joint has one agent, so a list adds a call
     const talk = talking();
+    const answer = talk && empty && model?.direct_answers ? await askDirect(apiBaseUrl, ask) : null;
+    if (answer) {
+      setPlanning(false);
+      const waits = answer.asks.length ? ask : null;
+      planAsking.current = waits;
+      if (answer.joint) replace(answer.joint as JointTable);
+      setEntries((list) => [...list, { id: nextId(), role: "direct", answer, ask: waits }]);
+      return;
+    }
     if (!talk && model?.stages === true && !stagesOff.current) {
       let request: AgentRequest | null = null;
       try { request = await jointRequests.ask(apiBaseUrl, ask, held()); }
@@ -472,7 +485,8 @@ export function JointChat() {
                   ) : e.role === "set" ? (
                     <div className="chat-act" ref={k === newestAsk && !arrived ? newest : undefined} data-testid="joint-set-in-cad"><Box size={14} aria-hidden="true" /> <span>{keepUnits(e.text)}{JSON.stringify(joint) === JSON.stringify(e.after)
                       ? <> <button type="button" className="ac-link" onClick={() => replace(e.before)} data-testid="joint-set-undo">Undo</button></> : null}</span></div>
-                  ) : e.role === "ask" ? (
+                  ) : e.role === "direct" ? <DirectCard answer={e.answer} />
+                  : e.role === "ask" ? (
                     <div className="ac-ask"><p data-testid="plan-question">{keepUnits(e.text)}</p></div>
                   ) : e.role === "plan" && e.talk ? (
                     <JointTalkCard flow={e.flow} last={answeredBefore(entries, e.id)} onFlow={(change) => updateFlow(e.id, change)} onApprove={() => void approve(e.id)} onEdit={() => edit(e.id, e.flow.plan.ask)}

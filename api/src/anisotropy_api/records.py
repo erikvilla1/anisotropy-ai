@@ -1317,6 +1317,16 @@ def plans_since(engine: Engine, user_email: str, since: dt.datetime) -> int:
         return session.scalar(statement) or 0
 
 
+def directly_answered_since(engine: Engine, user_email: str, endpoint: str, since: dt.datetime) -> int:
+    """How many questions of the signed-in person `endpoint`, the direct route, answered at or after `since` (ADR-0248). One it did not
+    answer is planned next, and counts as that plan (`plans_since`)."""
+    statement = (select(func.count()).select_from(Run)
+                 .where(Run.endpoint == endpoint, Run.user_email == user_email, Run.created_at >= since, Run.status == "solved",
+                        Run.response["answered"].astext == "true"))
+    with Session(engine) as session:
+        return session.scalar(statement) or 0
+
+
 # -------------------------------------------------------------------------------- requests worked as stages (ADR-0191)
 
 def add_request(engine: Engine, **fields) -> AgentRequestRow:

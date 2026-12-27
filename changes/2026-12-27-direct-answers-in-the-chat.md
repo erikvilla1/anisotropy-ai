@@ -1,0 +1,1 @@
+Added: a simple question on a bonded or bolted joint can be answered in the conversation at once, with its results, what was not checked, the working and the assumptions; off unless the deployment switches it on (ADR-0248, proposed).
