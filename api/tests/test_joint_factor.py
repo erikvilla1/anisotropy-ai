@@ -120,8 +120,24 @@ def test_a_question_at_a_multiple_of_the_load_is_worked_there_by_the_page():
     ask, more = LAP + "It carries 200 N/mm. ", ("Is it still elastic at twice the load?", "It must take twice the load. Is it still elastic?")
     held = described({}, planned(ask + "Is it still elastic?", lap(LOAD), asks="limit").steps)
     assert [reasons(planned(each, [], held, asks="limit")) for each in more] == [[], [NO_FACTOR]]
-    # in the message that states the joint, the load meant is asked for with its unit (amendment 49, the second joint's rule)
-    assert all(not (out := planned(ask + each, lap(LOAD), asks="limit")).ok and out.asking for each in more[:1])
+
+
+@pytest.mark.parametrize("question", ["Is it still elastic at twice the load?", "Does it hold at double the load?", "Will the bond hold at 3 times the load?", "Does the joint fail at 2 times that load?", "Is it elastic at half the load?"])
+def test_a_question_at_a_multiple_of_the_load_is_worked_in_the_message_that_states_the_joint(question):
+    """The page judges the joint just stated there, so no load is asked for; the factor beside it is kept, and named where the plan leaves it out."""
+    ask = LAP + "It carries 200 N/mm{0}. " + question
+    assert reasons(planned(ask.format(""), lap(LOAD), asks="limit")) == []
+    held = planned(ask.format(" with a safety factor of 1.05"), lap(LOAD, said(SF, "1.05")), asks="limit")
+    assert reasons(held) == [] and table_of(held)["safety"] == {"factor": 1.05}
+    assert reasons(planned(ask.format(" with a safety factor of 1.05"), lap(LOAD), asks="limit")) == [NO_FACTOR]
+
+
+@pytest.mark.parametrize("words", [
+    "What is the peak shear at twice the load?", "What is the margin of safety at twice the load?", "Is it still elastic at twice the load with a 4 mm plate?", "Is it still elastic at twice the load, and what is the peak shear there?",
+    "Does a second lap hold at twice the load?", "It must take twice the load. Is it still elastic?", "At half the load, does it hold?"])
+def test_a_multiple_of_the_load_the_page_would_not_judge_is_asked_for_with_its_unit(words):
+    out = planned(LAP + "It carries 200 N/mm. " + words, lap(LOAD), asks="limit")
+    assert not out.ok and out.asking.endswith("What is the load there, with its unit?")
 
 
 def test_a_supposed_change_of_a_size_is_no_factor_and_one_of_the_load_is_said():

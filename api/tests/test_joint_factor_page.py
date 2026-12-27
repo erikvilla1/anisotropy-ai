@@ -3,7 +3,6 @@ worked by the engine, kept as `tests/fixtures/joint-factor.json` for the page's 
 
 import json
 import os
-import re
 from pathlib import Path
 
 from anisotropy_api.joint_planner import check_joint_plan, described
@@ -81,9 +80,6 @@ def worked():
         for question, asks, factor in ASKED:
             message = STRAPS + words + question
             values, before = [*VALUES, *stated, *([] if factor in (None, "missed") else [said("safety.factor", factor)])], {}
-            if "twice the load" in question:  # asked once the joint is known: in the message that states it, that load is asked for with its unit (amendment 49)
-                *first, message = re.split(r"(?<=[.?!])\s+", message)
-                before, values = described({}, planned(" ".join([*first, "What load does it fail at?"]), values, asks="failure").steps), []
             plan = planned(message, values, before, asks=asks)
             assert plan.ok, (message, plan.reasons)
             table = described(before, plan.steps)

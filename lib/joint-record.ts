@@ -17,10 +17,11 @@ export type Turn =
   /** a message answered by the page itself, which reads no factor: what the message names is not counted */
   | { kind: "answered"; text: string }
   /** a plan worked: the words it was asked with, whether it stated a new joint, the factor held before it and after it, and the one it states. `ended`: every part of it */
-  | { kind: "worked"; asks: string; whole: boolean; before: number | null; left: number | null; stated: number | null; ended: boolean; /** factors it states for joints beside this one */ beside?: number[] };
+  | { kind: "worked"; asks: string; whole: boolean; before: number | null; left: number | null; stated: number | null; ended: boolean; /** factors it states for joints beside this one */ beside?: number[];
+    /** its last message answers "Which factor of safety?", asked of the messages it was sent with */ answers?: boolean };
 
 /** Something stated and not counted. `open`: no yes is given beside it, as nothing after it settled what the factor is. */
-type Item = { /** the message it is of, whole */ message: string; words: string; value: number | null; open: boolean; why: "other" | "unread" | "shared" | "again" | "unanswered" };
+type Item = { /** the message it is of, whole */ message: string; words: string; value: number | null; open: boolean; why: "other" | "unread" | "shared" | "again" | "unanswered" | "settled" };
 export type FactorRecord = Item[];
 
 const NAMES = /\bfactors?\b|\bmargins?\b|\bsafety\b|\bf\.?o\.?s\b|\b(?:fs|sf|rf)\b|\breserves?\b|\bknock-?downs?\b|\b(?:multipl\w+|doubled?|tripled?|twice|thrice)\b|\btimes\b|%|\bper\s?cent\b/i;
@@ -72,7 +73,12 @@ export function recordOf(turns: readonly Turn[], counted: number | null): Factor
     if (turn.whole) { items = []; waiting = turn.ended ? [] : own; } else if (turn.ended) waiting = waiting.filter((m) => !own.includes(m));
     left = turn.left;
     if (turn.before !== null && turn.left === null && !turn.whole) items = items.filter((item) => item.why === "unanswered"); // the factor is taken off: that is the engineer's word on what was stated before
-    const stated = (own.length ? own.map((m) => m.text) : [turn.asks]).flatMap((text) => statedIn(text).map((s) => ({ ...s, message: text })));
+    // the planner takes one number for the whole load as the answer, or none, and works no plan that states another: what was asked about is settled by it
+    const settled = turn.answers && own.length > 1 ? own.slice(0, -1) : [];
+    const answer = turn.left === null ? "no factor of safety" : shown(turn.left);
+    items = items.filter((item) => !settled.some((m) => m.text === item.message));
+    items.push(...settled.flatMap((m) => statedIn(m.text).map((s): Item => ({ message: m.text, words: `${answer}: “${s.words}”`, value: null, open: false, why: "settled" }))));
+    const stated = (own.length ? own.slice(settled.length).map((m) => m.text) : [turn.asks]).flatMap((text) => statedIn(text).map((s) => ({ ...s, message: text })));
     const adds = stated.some((s) => s.shared || ADDS.test(s.words));
     // a factor stated later and by itself answers what was open before it: what was stated is still named, and may be left out
     if (turn.stated !== null) items = items.map((item) => ({ ...item, open: adds }));
@@ -98,6 +104,7 @@ export const recordOpen = (record: FactorRecord, left: Uncounted = false): Uncou
 /** One line of the record: `message` is the one it is of, for "Leave it out", or null. */
 export type RecordLine = { text: string; message: string | null };
 const said = (item: Item): string => {
+  if (item.why === "settled") return `Asked which one holds, you answered ${item.words}`;
   const words = `“${item.words}”`, number = item.value === null ? "" : `${shown(item.value)}, `;
   return item.why === "unanswered" ? `This message was not worked, so a factor of safety in it is not counted: ${words}`
     : item.why === "again" ? `Stated more than once and counted once: ${number}${words}`
@@ -111,12 +118,12 @@ export const recordSaid = (record: FactorRecord): string[] => record.map(said);
 export function recordLines(record: FactorRecord, counted: number | null, words: string): RecordLine[] {
   const named = counted === null ? /\bno factor of safety\b/i.test(words) : words.includes(`factor of safety of ${shown(counted)}`) || words.includes(`own factor of safety`);
   return [...(named ? [] : [{ text: counted === null ? NO_FACTOR : `The factor of safety of ${shown(counted)} is not in these numbers: they are at the load as stated.`, message: null }]),
-    ...record.map((item) => ({ text: said(item), message: item.why === "again" ? null : item.message })),
+    ...record.map((item) => ({ text: said(item), message: item.why === "again" || item.why === "settled" ? null : item.message })),
     ...(record.some((item) => item.open) ? [{ text: "If one factor covers them, state it as “a factor of safety of 3” with your own number.", message: null }] : [])];
 }
 
 /** What the record reads of a plan's flow and of an entry of the talk. */
-type FlowRead = { stage: string; left: string | null; before?: { safety?: { factor?: number } } | null; plan: { ask: string; steps: readonly { tool: string; change?: unknown }[] } };
+type FlowRead = { stage: string; left: string | null; before?: { safety?: { factor?: number } } | null; plan: { ask: string; state?: string; question?: string | null; steps: readonly { tool: string; change?: unknown }[] } };
 export type EntryRead = { role: string; text?: string; said?: unknown; flow?: FlowRead; flows?: Record<number, FlowRead>; request?: { ask: string; state: string }; answers?: readonly { question: string }[]; kept?: { role: string; said: readonly object[] } };
 
 /** Every factor of safety a step's values hold, wherever they stand: a case's own, or the ones a comparison tries. */
@@ -127,13 +134,20 @@ function factorsAt(value: unknown, within = false): number[] {
   const { path, ...rest } = value as { path?: unknown }, here = path === undefined ? within : path === "safety.factor";
   return Object.values(rest).flatMap((v) => factorsAt(v, here));
 }
-function workedTurn(flow: FlowRead, asks: string, ended: boolean): Turn[] {
+/** The planner's question of which factor holds (api joint_factor.py, FACTOR_ASKED). */
+export const FACTOR_ASKED = "Which factor of safety? Write one number for the whole load.";
+/** Whether a plan was asked with the answer to that question, in the message just before it: the sentence it was asked of heads its own. */
+const answersIt = (flow: FlowRead, before: readonly EntryRead[]): boolean => {
+  const last = before.at(-2), asked = [last?.flow, ...Object.values(last?.flows ?? {})].find((f) => f?.plan.state === "question" && f.plan.question?.trim() === FACTOR_ASKED);
+  return before.at(-1)?.role === "user" && asked !== undefined && plain(flow.plan.ask).startsWith(plain(asked.plan.ask));
+};
+function workedTurn(flow: FlowRead, asks: string, ended: boolean, answers: boolean): Turn[] {
   if (flow.stage !== "approved") return [];
   const change = flow.plan.steps.find((s) => s.tool === "describe")?.change as { whole?: unknown; stated?: { path?: unknown; value?: unknown }[] } | undefined, before = flow.before?.safety?.factor ?? null;
   const stated = change?.stated?.find((e) => e.path === "safety.factor")?.value;
   let left = before;
   if (flow.left) try { left = (JSON.parse(flow.left) as { safety?: { factor?: number } }).safety?.factor ?? null; } catch { /* as it was */ }
-  return [{ kind: "worked", asks: `${flow.plan.ask}\n${asks}`, whole: change?.whole === true, before, left, stated: stated === undefined ? null : Number(stated), ended, beside: flow.plan.steps.filter((s) => s.tool !== "describe").flatMap((s) => factorsAt(s.change)) }];
+  return [{ kind: "worked", asks: `${flow.plan.ask}\n${asks}`, whole: change?.whole === true, before, left, stated: stated === undefined ? null : Number(stated), ended, answers, beside: flow.plan.steps.filter((s) => s.tool !== "describe").flatMap((s) => factorsAt(s.change)) }];
 }
 /** The talk's entries, up to the one an answer stands in, as the record reads them. */
 export const turnsOf = (entries: readonly EntryRead[]): Turn[] => entries.flatMap((e, k): Turn[] => {
@@ -145,8 +159,8 @@ export const turnsOf = (entries: readonly EntryRead[]): Turn[] => entries.flatMa
     case "assistant": return asked !== null && ["answer", "opened"].includes((e.said as { kind?: string } | undefined)?.kind ?? "") ? [{ kind: "answered", text: asked }] : [];
     case "compared": case "cased": return asked !== null ? [{ kind: "answered", text: asked }] : [];
     case "card": return [...new Set(e.answers?.map((a) => a.question))].filter(Boolean).map((text) => ({ kind: "answered", text }));
-    case "plan": return e.flow ? workedTurn(e.flow, typeof e.said === "string" ? e.said : "", true) : [];
-    case "request": return Object.values(e.flows ?? {}).flatMap((flow) => workedTurn(flow, `${e.request?.ask ?? ""}\n${typeof e.said === "string" ? e.said : ""}`, e.request?.state === "done"));
+    case "plan": return e.flow ? workedTurn(e.flow, typeof e.said === "string" ? e.said : "", true, answersIt(e.flow, entries.slice(0, k))) : [];
+    case "request": return Object.values(e.flows ?? {}).flatMap((flow) => workedTurn(flow, `${e.request?.ask ?? ""}\n${typeof e.said === "string" ? e.said : ""}`, e.request?.state === "done", answersIt(flow, entries.slice(0, k))));
     default: return [];
   }
 });

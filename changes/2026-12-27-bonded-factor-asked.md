@@ -1,1 +1,1 @@
-Added: a bonded joint whose message gives its factor of safety as a range, as two numbers or shared between two things ("between 1.5 and 2") is asked which one factor holds, and no number is counted until it is answered (ADR-0184).
+Added: a bonded joint whose message gives its factor of safety as a range, as two numbers or shared between two things ("between 1.5 and 2") is asked which one factor holds, and no number is counted until it is answered. The answer settles the message it was asked of, and the record under the reply says so (ADR-0184).

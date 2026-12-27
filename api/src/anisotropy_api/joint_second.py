@@ -115,6 +115,9 @@ _A_LOAD = r"(?:applied\s+|same\s+|given\s+|stated\s+)?(?:load|force|pull)\b"
 _OTHER_LOAD = re.compile(rf"\b{_MANY}\s+(?:(?:the|its|that|this|as\s+much)\s+)?{_A_LOAD}(?!\s+(?:it|that|which|at|to|is|has|goes|passes|transfer\w*)\b)"
                          rf"|\b{_A_LOAD}\s+(?:(?:is|was|were|be|gets?|becomes?|goes|rises|drops|falls)\s+)?(?:(?:then|now|by|to)\s+)*(?:{_MANY}(?:\s+as\s+\w+)?|doubled|halved|tripled|trebled|doubles|halves|triples)(?![\w-])", re.I)
 _CARRIES_IT = re.compile(r"\W*(?:(?:and|so|but)\s+)?(?:does|do|will|would|can|could)\b.*\b(?:carry|hold|take|bear|stand|withstand|support|resist)\s+(?:up\s+to\s+)?$", re.I | re.S)  # "does it carry twice the load?": of its strength
+# "is it still elastic at twice the load?": the page judges the joint described at so many times its own load (amendment 50)
+_JUDGED_THERE = re.compile(r"\W*(?:is|does|do|will|would|can|could)\s+(?:it|(?:the|this|that)\s+(?:bond(?:ed\s+joint)?|joint|lap|adhesive|glue|paste|film|bondline))\s+"
+                           r"(?:(?:still|also|even|be|stay|remain)\s+)*(?:elastic|hold(?:\s+up)?|survive|fail)\s+(?:even\s+)?(?:at|under|with)\s+$", re.I)
 
 
 def _other_loads(message: str, start: int, joints: list[tuple[str, list[dict[str, Any]]]]) -> list[str]:
@@ -124,7 +127,8 @@ def _other_loads(message: str, start: int, joints: list[tuple[str, list[dict[str
     out = []
     for match in _OTHER_LOAD.finditer(message, start):
         opens = max((end.end() for end in _ENDS.finditer(message, 0, match.start())), default=0)
-        if not _CARRIES_IT.match(message[opens:match.start()]):
+        asked = message[match.end():].lstrip().startswith("?") and not re.search(r"%|per", match.group())
+        if not (_CARRIES_IT.match(message[opens:match.start()]) or asked and _JUDGED_THERE.match(message[opens:match.start()])):
             out.append(match.group())
     return out
 

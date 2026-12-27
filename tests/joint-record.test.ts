@@ -1,9 +1,10 @@
 /** The record of the factors of safety stated in a bonded joint's conversation (ADR-0184 amendment 50): whatever was stated and is not the engine's own factor is named. */
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
-import { recordLines, recordOf, recordOpen, turnsOf, type EntryRead } from "../lib/joint-record";
+import { FACTOR_ASKED, recordLines, recordOf, recordOpen, turnsOf, type EntryRead } from "../lib/joint-record";
 
-type Move = { say: string; /** the plan's factor after it; left out, the message got no answer */ left?: number | null; stated?: number; whole?: boolean; beside?: number[]; page?: boolean; question?: boolean };
+type Move = { say: string; /** the plan's factor after it; left out, the message got no answer */ left?: number | null; stated?: number; whole?: boolean; beside?: number[]; page?: boolean; question?: boolean | string };
 /** The talk as the page keeps it: each message, then what became of it. */
 function talk(moves: (Move | { leaveOut: string })[]): EntryRead[] {
   let held: number | null = null, asking = "";
@@ -12,7 +13,7 @@ function talk(moves: (Move | { leaveOut: string })[]): EntryRead[] {
     const said: EntryRead = { role: "user", text: m.say }, ask = asking ? `${asking}. ${m.say}` : m.say;
     asking = "";
     if (m.page) return [said, { role: "card", answers: [{ question: m.say }] }];
-    if (m.question) { asking = m.say.replace(/[.\s]+$/, ""); return [said, { role: "plan", said: m.say, flow: { stage: "proposed", left: null, plan: { ask, steps: [] } } }]; }
+    if (m.question) { asking = ask.replace(/[.\s]+$/, ""); return [said, { role: "plan", said: m.say, flow: { stage: "proposed", left: null, plan: { ask, state: "question", question: typeof m.question === "string" ? m.question : FACTOR_ASKED, steps: [] } } }]; }
     if (m.left === undefined) return [said, { role: "problem", text: "The plan could not be made." }];
     const before = held; held = m.left;
     const steps = [...(m.stated !== undefined || m.whole ? [{ tool: "describe", change: { whole: !!m.whole, stated: m.stated === undefined ? [] : [{ path: "safety.factor", value: m.stated }] } }] : []),
@@ -81,4 +82,25 @@ test("whole numbers in words count, a case's own factor is not left out, and wha
   assert.equal(under([JOINT, { say: "What is the margin of safety at 150 N/mm?", page: true }], 1.5).open, false);
   // stated in the page's own field since: the engine's factor is another one, and answers what was open
   assert.equal(under([{ say: "A factor of safety of 2 for heat.", left: null }], 3).open, false);
+});
+
+test("the answer to which factor holds settles what was asked about, and nothing else", () => {
+  assert.ok(readFileSync(new URL("../api/src/anisotropy_api/joint_factor.py", import.meta.url), "utf8").includes(`FACTOR_ASKED = "${FACTOR_ASKED}"`), "the planner's own words");
+  const told = (words: string, question: boolean | string = true): Move => ({ say: `Two 3 mm plates, 25 mm overlap, 200 N/mm, with ${words}. What does it carry?`, question });
+  for (const words of ["a safety factor between 1.5 and 2", "a factor of safety of 1.5 to 2", "a safety factor of 1.5 on yield and 2 on ultimate", "an FoS of 1.5 each for heat and for the fitting", "a safety factor of 2. I mean 3"])
+    for (const [say, factor] of [["2", 2], ["2 please", 2], ["a factor of safety of 2", 2], ["1.5", 1.5], ["none", null]] as const) {
+      const said = factor === null ? "with no factor of safety it allows 288 N/mm" : `With the factor of safety of ${factor} it allows 144 N/mm.`;
+      const { lines, open } = under([told(words), { say, left: factor, whole: true, ...(factor ? { stated: factor } : {}) }], factor, said);
+      assert.equal(open, false, `${words}, ${say}`);
+      assert.match(lines, new RegExp(`^Asked which one holds, you answered ${factor ?? "no factor of safety"}: “Two 3 mm plates[^\\n]*”$`), `${words}, ${say}`);
+    }
+  // on a joint that holds one, and asked twice
+  const range: Move = { say: "Now use a safety factor between 1.5 and 2.", question: true };
+  assert.equal(under([JOINT, range, { say: "2", left: 2, stated: 2 }], 2).open, false);
+  assert.equal(under([JOINT, range, { say: "the higher one", question: true }, { say: "2", left: 2, stated: 2 }], 2).open, false);
+  // another question's answer, an answer with a second factor, and a message that is not the answer leave it open
+  const answer: Move = { say: "2", left: 2, stated: 2, whole: true };
+  assert.equal(under([told("a safety factor between 1.5 and 2", "What is the overlap?"), answer], 2).open, "factor");
+  assert.equal(under([told("a safety factor between 1.5 and 2"), { ...answer, say: "A factor of safety of 2, and a factor of safety of 1.2 for heat." }], 2).open, "factor");
+  assert.equal(under([JOINT, range, { say: "What is the shear at 5 mm?", page: true }, { say: "Make the overlap 30 mm.", left: 1.5 }], 1.5).open, "factor");
 });
