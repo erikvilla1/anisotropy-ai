@@ -116,7 +116,7 @@ export function partReport(given: { runs: readonly RunRead[]; setup: PartSetup; 
   });
   const groups: ReportGroup[] = [
     { id: "chosen", heading: "Chosen because nobody stated it", lines: patches((p) => [
-      ...suggestedRows(p).map((r) => ended(r.id === "cut_from" ? `${r.name}: ${p.cutFrom === "side_a" ? "side A" : "side B"}; ${r.why}` : `${r.name}: ${r.why}`)),
+      ...suggestedRows(p).map((r) => ended(r.id === "cut_from" ? `${r.name}: ${p.cutFrom === "side_a" ? "side A" : "side B"}. ${r.why}` : `${r.name}: ${r.why}`)),
       `The patch's plies: the same material and angles as the plies cut out${p.cover ? "" : ", with no cover ply over them"}.`]) },
     { id: "adhesive", heading: "Adhesive", lines: patches((p, s) => [adhesiveLine(p, s.run)]) },
     { id: "material", heading: "Ply materials", lines: each((s) => [...materialValueLines(s.result), materialLine(s.result)]) },
