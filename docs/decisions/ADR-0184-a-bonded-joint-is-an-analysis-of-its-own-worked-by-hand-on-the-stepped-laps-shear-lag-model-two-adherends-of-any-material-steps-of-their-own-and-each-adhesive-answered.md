@@ -868,3 +868,15 @@ Of 20 wordings the builder wrote after the code and tried once, 14 were read, an
 **Limits.** A comparison at several values is still worked on the joint the page holds, and shows its own.
 
 **Evidence.** `tests/browser/joint.spec.ts`: the bondline changed while a place is worked, a load the service cannot work, then a place, a place "now", a place at that load, and the peak.
+
+## Amendment 62, 2026-12-27 (a value asked for a part changed in a word is not answered from the joint worked; follows the founder's rule that a serious fault is fixed before anything else)
+
+**Context.** "What is the peak shear stress for weaker adherends?" got 22.66 MPa, the peak of the joint worked. "With weaker adherends" was already refused (amendment 56). "Weaker", "strong" and "thin" are words of plain questions too ("which adherend is weaker?"), so after "for", "in" or "of" they were read as known.
+
+**Options.** (1) Take those words out of the plain ones. Rejected: "is the bond weaker than the plates?" would be refused. (2) Chosen: such a word straight before a part, after "for", "in", "of", "on", "at", "from", "by", "between" or "with" and with no "the", or on its own before the question ("weaker adherends: what is ..."), names a part of another joint.
+
+**Decision.** `ofAnother` in `lib/joint-words.ts`. The answer gives no number, says which words were not read and names the joint worked. "In the weaker adherend" is still the joint's own. The bolted joint page shares the reader and gets the same rule, with its own parts ("for weaker bolts", "in weak cover plates"). One part named without "the", "thin plate side", is the joint's own, said in a hurry, and "typical of good joints" asks how this one compares.
+
+**Limits.** "For steel bolts" on the bolted page is still answered where the joint worked does not say what its bolts are. A question of joints in general ("does the shear peak at the ends in thin adherends?") is refused in the same words. "The thicker plate" was refused before this and still is.
+
+**Evidence.** `tests/joint-other-case.test.ts`, `tests/bolted-other-case.test.ts`: 52 questions of a changed part, and the plain ones that were answered before and still are. None of the 1,854 questions of the banks is read otherwise on the joint page, and none on the bolted page but the one this adds.
