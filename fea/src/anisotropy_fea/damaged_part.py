@@ -1357,8 +1357,8 @@ def basis_words(answer: dict, patched: bool) -> list[str]:
                    "made half as long, so it may read too high.")
     if any(row["is"] == "repaired" and (row["starts"].get("beside_step") or row["carries"].get("beside_step")) for row in answer["states"]):
         out.append("Beside the end of a step a ply's stress turns within the plies' own thickness, which the walls worked as plates cannot follow. A "
-                   "load read there is an estimate: against solid models of three joints the first crack came at a load up to about a third lower "
-                   "and the fibres' break up to about a sixth lower, and either may be lower still.")
+                   "load read there is an estimate: against solid models of nine joints the first crack came at a load down to about half of it, "
+                   "and at less than half where a step is four plies thick, and the fibres' break at up to about a sixth lower. Either may be lower still.")
     if patched:
         out.append("The patch is solved round, in the part, under the part's own loads. The adhesive is elastic up to its shear strength.")
     return out

@@ -123,10 +123,10 @@ test("a first ply that cracks earlier with the patch is said beside the load, wi
   const at = { ply: 18, plies: 21, angle: 90, in: "wall W1 under step 9" }, factor = 0.8 * damaged.starts.factor!;
   const early = crack({ ...at, factor, besideStep: true });
   assert.equal(early.said, `The first ply cracks earlier with the patch: at about ${load({ ...repaired.starts, factor })}, against ${load(damaged.starts)} without it. It is ply 18 of 21 (90°), wall W1 under step 9. `
-    + "Where a step ends, the plies that stop there pass their load to the few left beside them. That load is an estimate: the crack may come about a third lower, or lower still.");
+    + "Where a step ends, the plies that stop there pass their load to the few left beside them. That load is an estimate: the crack may come at about half of it, or lower still where a step is several plies thick.");
   assert.ok(early.cell.startsWith("about "));
   const late = crack({ ...at, factor: 2 * damaged.starts.factor!, besideStep: true });
-  assert.ok(late.said!.startsWith("With the patch the first ply cracks at about ") && late.said!.endsWith("or lower still.") && !late.said!.includes("earlier"));
+  assert.ok(late.said!.startsWith("With the patch the first ply cracks at about ") && late.said!.endsWith("where a step is several plies thick.") && !late.said!.includes("earlier"));
   assert.equal(crack({ ...at, factor: 2 * damaged.starts.factor!, besideStep: undefined }).said, null, "a crack that comes no earlier, away from a step, needs no word");
   assert.equal(damageAnswer({ ...HOLE, states: [undamaged, damaged] }, PLATE, IN_POUNDS).crack, null);
 });
