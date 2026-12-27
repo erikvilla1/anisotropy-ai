@@ -13,7 +13,7 @@ from anisotropy_api import scarf_planner as sp
 from anisotropy_api.assistant import Reading
 
 from test_scarf_planner import plan, said, step
-from test_scarf_sides import ALIKE_VALUES, ASK, CASES, HELD, PLIED, WRONG, checked
+from test_scarf_sides import ALIKE_VALUES, ASK, CASES, HELD, PLIED, WRONG, answered, checked, confirmed, offered, settled
 
 NUMBERS = {"thickness": ("2.4 mm", "3.1 mm"), "modulus": ("55 GPa", "67 GPa"), "tension_strength": ("540 MPa", "630 MPa")}
 WORDS = {"thickness": "Thickness", "modulus": "Modulus", "tension_strength": "Strength"}
@@ -52,8 +52,8 @@ def test_two_values_the_wrong_way_round_are_asked_back_in_each_of_those_forms(fo
 @pytest.mark.parametrize("remark", ["measured", "data sheet", "from the panel tests", "test", "as the laminate supplier says"])
 def test_a_remark_beside_a_number_names_no_side(remark):
     message = f"A flush scarf of 20 to 1. The skin is 2.4 mm ({remark}), 55 GPa ({remark}) and 540 MPa. The patch is 3.1 mm ({remark}), 67 GPa ({remark}) and 630 MPa ({remark}). {GLUE}"
-    found = checked(message, sides(), {}, True)
-    assert found.ok, found.asking
+    asked = settled(message, sides(), {})
+    assert not asked or "panel" in remark or "laminate" in remark, asked
 
 
 LETTERS = {"E1": ("E1", "E11", "E_1"), "E2": ("E2", "E22", "E_2"), "G12": ("G12", "G12", "G_12"), "nu12": ("nu12", "v12", "Poisson's ratio"), "F1t": ("F1t", "Xt", "X_t"), "F1c": ("F1c", "Xc", "X_c"), "F2t": ("F2t", "Yt", "Y_t"), "F2c": ("F2c", "Yc", "Y_c"), "F6": ("F6", "S", "S12")}
@@ -81,15 +81,13 @@ def test_two_letters_the_wrong_way_round_are_asked_back_where_each_has_its_own_n
 
 @pytest.mark.parametrize("one, two", itertools.permutations(["skin", "laminate", "parent laminate", "laminate we lay up", "skin panel", "substrate"], 2))
 def test_two_things_that_could_both_be_the_laminate_are_two_sides(one, two):
-    found = checked(f"The {one} is 2.4 mm, 55 GPa and 540 MPa, and the {two} is 3.1 mm, 67 GPa and 630 MPa. The scarf is 20 to 1. {GLUE}", sides(), {}, True)
-    assert found.ok, found.asking
+    """The words alone do not say which of the two the plan calls the patch, so the engineer is asked once, of all six values."""
+    settled(f"The {one} is 2.4 mm, 55 GPa and 540 MPa, and the {two} is 3.1 mm, 67 GPa and 630 MPa. The scarf is 20 to 1. {GLUE}", sides(), {})
 
 
 @pytest.mark.parametrize("goes_on", ["and it is {v}", "and is itself {v}", "and has {v}", "; its values are {v}", "and is {v}"])
 def test_what_goes_on_after_two_things_are_named_is_not_given_to_the_nearer(goes_on):
-    message = f"A patch is let into a skin of 2.4 mm, 55 GPa and 540 MPa {goes_on.format(v='3.1 mm, 67 GPa and 630 MPa')}. The scarf is 20 to 1. {GLUE}"
-    found = checked(message, sides(), {}, True)
-    assert found.ok, found.asking
+    settled(f"A patch is let into a skin of 2.4 mm, 55 GPa and 540 MPa {goes_on.format(v='3.1 mm, 67 GPa and 630 MPa')}. The scarf is 20 to 1. {GLUE}", sides(), {})
 
 
 @pytest.mark.parametrize("words, first", [("{a} for the patch; {b} for the skin", "patch"), ("{a} for the skin, {b} for the patch", "laminate"), ("{a} (patch), {b} (skin)", "patch")])
@@ -117,19 +115,6 @@ def test_words_after_a_value_that_give_it_to_the_other_side_too(tail):
 
 
 # ------------------------------------------------------------------------------------------- every question is settled by one of the two things it offers
-def answered(message, values, table, answer):
-    """The message planned as before, with the engineer's answer after it, as the page sends it."""
-    raw = plan(step("describe", message.rstrip(".")[:60], [said(*value) for value in values], False), step("answer", ASK, question=ASK, asks="strength"))
-    return sp.check_scarf_plan(raw, sp.read_sentence(f"{message} {ASK} {answer}"), table)
-
-
-def offered(asking: str) -> tuple[str, str]:
-    """The two things a question offers, in its own words: "Is 4 mm the thickness of the patch alone, or of both the laminate and the patch?"."""
-    m = re.fullmatch(r"(?:Is|Are) .+? (?=(?:the|for)\b)(.+), or (.+)\?", asking)
-    assert m, asking
-    return m[1], m[2]
-
-
 ASKED = [(m, [(path, value, unit)], HELD) for m, path, value, unit in WRONG] + [(m, [(f"both.{wrong}", value, unit)], PLIED) for m, value, unit, _, wrong in CASES["ply"]]
 
 
@@ -199,8 +184,9 @@ def test_plates_and_plies_are_both_among_the_full_statements():
 @pytest.mark.parametrize("bullet", ["", "- ", "* ", "1. "])
 @pytest.mark.parametrize("n", range(len(FULL)))
 def test_a_full_statement_put_one_value_to_a_line_is_never_asked_back(n, bullet, layout):
-    found = checked(line_by_line(FULL[n], bullet, layout), FULL[n], {}, True)
-    assert found.ok, found.asking or found.reasons
+    """Only a row such as "both sides 0.12 in, 9 Msi, 70 ksi, 58 ksi" is: it does not say which strength is in tension."""
+    asked = settled(line_by_line(FULL[n], bullet, layout), FULL[n], {})
+    assert not asked or layout == "row" and "in compression, or the strength in tension" in asked, asked
 
 
 def turned(values):
@@ -267,7 +253,7 @@ def test_a_plys_strengths_in_a_list_are_read_in_its_order(words):
 
     def planned(order):
         return checked("The strengths are now " + words.format(**values) + ".", [(f"both.{path}", value.split()[0], "MPa") for path, value in zip(order, values.values())], PLIED)
-    assert planned(paths).ok, planned(paths).asking
+    assert planned(paths).ok or words.startswith("along the fibres {a} and {b}, across") and planned(paths).asking.startswith("Is 2150 MPa the strength along the fibres in compression, or")
     for one, two in ((0, 2), (3, 4)):
         order = list(paths)
         order[one], order[two] = order[two], order[one]
@@ -360,3 +346,89 @@ def test_doing_what_the_check_says_never_works_a_right_statement_as_another_scar
 def test_a_plan_the_words_do_not_bear_out_goes_to_the_engineer_and_not_back_to_the_model(message, values, table):
     made, who, _ = worked_as(message, values, table)
     assert made.state == "question" and not who.reasons
+
+
+ALIKE = (["thickness", "modulus", "tension_strength", "compression_strength"], ["F1t", "F1c", "F2t", "F2c", "F6"], ["E2", "G12"], ["tension_strength", "compression_strength"])
+
+
+def exchanges(values):
+    """A plan with two values on each other's place: every pair of the two sides', of one ply's strengths, of its modulus across the fibres and in shear, and of both sides' two strengths."""
+    at = {path: value for path, value, *_ in values}
+    pairs = [*((f"laminate.{key}", f"patch.{key}") for key in ALIKE[0]), *((f"both.{one}", f"both.{two}") for keys in ALIKE[1:] for one, two in itertools.combinations(keys, 2))]
+    for one, two in pairs:
+        if one in at and two in at and at[one] != at[two]:
+            yield [(two if path == one else one if path == two else path, *rest) for path, *rest in values]
+
+
+def never_worked_exchanged(message, values):
+    """No plan with two values exchanged is worked, at first or after the engineer has said what the right one's are; how many there were."""
+    asked, wrongs = settled(message, values, {}), list(exchanges(values))
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(sp, "scarf_report", lambda *_: None)  # what an exchanged plan would carry is not worked out: 500 of them take minutes
+        for wrong in wrongs:
+            found = checked(message, wrong, {}, True)
+            assert not found.ok and found.asking and found.ask_now, (message, wrong)
+            assert not asked or not answered(message, wrong, {}, confirmed(asked)).ok, (message, asked, wrong)
+    return len(wrongs)
+
+
+def test_two_values_exchanged_are_never_worked_in_any_full_statement():
+    """No reading is a question: whatever a statement's words, a plan that has two of its values the other way round is asked of. "In tension it takes 2310 MPa along the fibres and 62 MPa
+    across them" with 62 and 225 exchanged came out as 1,506 N/mm in silence; 1,001 is right."""
+    assert sum(never_worked_exchanged(message, list(map(tuple, values))) for message, values, *_ in CASES["full"]) > 450
+
+
+TWO = [("laminate.thickness", "2.2", "mm"), ("patch.thickness", "2.7", "mm"), ("laminate.modulus", "54", "GPa"), ("patch.modulus", "68", "GPa"), ("laminate.tension_strength", "590", "MPa"), ("patch.tension_strength", "640", "MPa"), ("scarf.slope", "30", "")]
+ONE_PLY = [("both.ply_thickness", "0.14", "mm"), ("both.layup", "[45/0/-45/90]2s", ""), *((f"both.{key}", *value) for key, value in {**PLY, "E1": ("150", "GPa")}.items()), ("scarf.slope", "30", "")]
+A_PLY = "Flush scarf, slope 30 to 1, [45/0/-45/90]2s each side, ply 0.14 mm, E1 150 GPa, E2 8.7 GPa, G12 4.4 GPa, nu12 0.31. "
+
+
+@pytest.mark.parametrize("message, read", [
+    ("2.2 mm for the skin, for the patch 2.7 mm; 54 GPa for the skin, for the patch 68 GPa; 590 MPa for the skin, for the patch 640 MPa.", True),
+    ("\n| | Skin | Patch |\n| Thickness | 2.2 mm | 2.7 mm |\n| Modulus | 54 GPa | 68 GPa |\n| Strength | 590 MPa | 640 MPa |", True),
+    ("\n\tSkin\tPatch\nThickness\t2.2 mm\t2.7 mm\nModulus\t54 GPa\t68 GPa\nStrength\t590 MPa\t640 MPa", True),
+    ("\nSkin\n2.2 mm\n54 GPa\n590 MPa\nPatch\n2.7 mm\n68 GPa\n640 MPa", True),
+    ("\nThickness\n- skin 2.2 mm\n- patch 2.7 mm\nModulus\n- skin 54 GPa\n- patch 68 GPa\nStrength\n- skin 590 MPa\n- patch 640 MPa", True),
+    ("Plate 1: 2.2 mm, 54 GPa, 590 MPa. Plate 2: 2.7 mm, 68 GPa, 640 MPa.", True),
+    ("Thicknesses 2.2 mm and 2.7 mm, moduli 54 GPa and 68 GPa, strengths 590 MPa and 640 MPa.", False),
+    ("2.2 mm, 54 GPa, 590 MPa. 2.7 mm, 68 GPa, 640 MPa.", False),
+    ("We have 2.2 mm of 54 GPa stuff good for 590 MPa and what we put in is 2.7 mm of 68 GPa stuff good for 640 MPa.", False)])
+def test_two_plates_are_read_or_asked_of_however_they_are_written(message, read):
+    message = f"Flush scarf, slope 30 to 1. {message}\n{GLUE}"
+    assert never_worked_exchanged(message, [*TWO, *SCARF[1:]]) == 3
+    assert not read or checked(message, [*TWO, *SCARF[1:]], {}, True).ok
+
+
+@pytest.mark.parametrize("message, read", [
+    ("Xt/Xc = 2160/1310 MPa, Yt/Yc = 57/222 MPa, S = 91 MPa.", True),
+    ("Xt/Xc = 2160 MPa/1310 MPa, Yt/Yc = 57 MPa/222 MPa, S = 91 MPa.", True),
+    ("In tension it takes 2160 MPa along the fibres and 57 MPa across them, in compression 1310 MPa and 222 MPa, and 91 MPa in shear.", False),
+    ("Strengths 2160, 1310, 57, 222 and 91 MPa.", True),
+    ("\n| | Tension | Compression |\n| Along the fibres | 2160 MPa | 1310 MPa |\n| Across the fibres | 57 MPa | 222 MPa |\nShear strength 91 MPa.", True),
+    ("Longitudinal strengths 2160 MPa / 1310 MPa, transverse strengths 57 MPa / 222 MPa, shear strength 91 MPa.", False),
+    ("The first way it is good for 2160 MPa and 1310 MPa, the other way for 57 MPa and 222 MPa, and 91 MPa in shear.", False)])
+def test_a_plys_strengths_are_read_or_asked_of_however_they_are_written(message, read):
+    message = f"{A_PLY}{message}\n{GLUE}"
+    assert never_worked_exchanged(message, [*ONE_PLY, *SCARF[1:]]) == 11
+    assert not read or checked(message, [*ONE_PLY, *SCARF[1:]], {}, True).ok
+
+
+def test_the_engineers_word_on_a_value_is_final():
+    """The listed values, as the page sends them for a "yes", settle the right plan and stop the one they contradict."""
+    message = f"Flush scarf, slope 30 to 1. 2.2 mm, 54 GPa, 590 MPa. 2.7 mm, 68 GPa, 640 MPa. {GLUE}"
+    values = [*TWO, *SCARF[1:]]
+    asked = checked(message, values, {}, True).asking
+    assert asked == "Is this right: 2.2 mm (laminate thickness), 54 GPa (laminate modulus), 590 MPa (laminate strength in tension), 2.7 mm (patch thickness), 68 GPa (patch modulus) and 640 MPa (patch strength in tension)? If not, please say which is which."
+    assert answered(message, values, {}, confirmed(asked)).ok
+    for wrong in exchanges(values):
+        assert answered(message, wrong, {}, confirmed(asked)).asking.startswith("Is this right: ")
+
+
+def test_a_strength_no_word_puts_in_compression_is_asked_of():
+    """"Strength 410 MPa" planned as the one in compression came out as 4,092 N/mm in silence; 1,271 is right."""
+    message = f"Skin and patch, same laminate, thickness 3.1 mm, modulus 48 GPa, strength 410 MPa. Slope 20 to 1. {GLUE}"
+    values = [("both.thickness", "3.1", "mm"), ("both.modulus", "48", "GPa"), ("both.compression_strength", "410", "MPa"), *SCARF]
+    assert settled(message, values, {}) == "Is 410 MPa the strength in tension, or the strength in compression?"
+    assert answered(message, values, {}, "In tension.").asking
+    for words in ("compressive strength 410 MPa", "Fcu 410 MPa", "strength 410 MPa when it is pushed"):
+        assert checked(message.replace("strength 410 MPa", words, 1), values, {}, True).ok, words

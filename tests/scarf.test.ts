@@ -851,4 +851,7 @@ test("an answer that only counts is sent as the thing it means", () => {
   assert.equal(picked(many, "2"), "For the laminate.");
   for (const as of ["The patch.", "the second skin", "2 mm", "both"]) assert.equal(picked(side, as), as);
   assert.equal(picked("Which values does the scarf have?", "the first"), "the first");
+  const list = "Is this right: 2.9 mm (laminate thickness), 3.3 mm (patch thickness), 46 GPa (laminate modulus) and 57 GPa (patch modulus)? If not, please say which is which.";
+  for (const yes of ["Yes", "yes.", "Yes, that's right", "correct", "That is right.", "ok"]) assert.equal(picked(list, yes), "2.9 mm (laminate thickness), 3.3 mm (patch thickness), 46 GPa (laminate modulus) and 57 GPa (patch modulus).", yes);
+  for (const other of ["No", "Yes, but the patch is 57 GPa", "the skin is 3.3 mm"]) assert.equal(picked(list, other), other);
 });
