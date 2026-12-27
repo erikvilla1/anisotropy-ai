@@ -25,10 +25,14 @@ test("a second joint worked with a value of the first shows it by name", () => {
   assert.ok(same.rows.some((r) => r[0] === "Overlap: length"), "every value stands in one of the two");
 });
 
-test("a value one joint does not have is a dash, and a joint alone has no such tables", () => {
+test("a value one joint does not have is a dash, and a joint alone has one list of every value", () => {
   const tables = of([lap(), lap((j) => { delete j.adherends.load_in.tension_strength; })]);
   assert.deepEqual(row(tables, "Steel plate: strength in tension"), ["Steel plate: strength in tension", "400 MPa", "–"]);
-  assert.deepEqual(of([lap()]), []);
+  assert.deepEqual(of([]), []);
+  const [one, ...more] = of([lap()]);
+  assert.deepEqual([one.head, more], [["Values used", "Value"], []]);
+  for (const line of [["Steel plate: modulus", "200,000 MPa"], ["Steel plate: strength in tension", "400 MPa"], ["Steel strap: strength in tension", "400 MPa"], ["Adhesive: shear strength", "30 MPa"]])
+    assert.deepEqual(one.rows.find((r) => r[0] === line[0]), line);
 });
 
 test("a part with another name in each joint keeps one row for each of its values", () => {

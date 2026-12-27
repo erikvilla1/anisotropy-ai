@@ -8,7 +8,7 @@ import { caseName, type CasesTable, type JointCase } from "./joint-cases";
 
 export type EachJoint = { name: string; joint: JointTable };
 const SIDES = { load_in: "the part the load comes in through", load_out: "the part the load leaves through" } as const;
-export const EACH_HEAD = "Values each joint was worked with", SAME_HEAD = "The same in every joint";
+export const EACH_HEAD = "Values each joint was worked with", SAME_HEAD = "The same in every joint", ONE_HEAD = "Values used";
 const plain = (name: string | null | undefined): string => (name ?? "").trim();
 const alike = (all: string[]): boolean => new Set(all.map((one) => one.toLowerCase())).size <= 1;
 
@@ -32,9 +32,10 @@ function underOneName(joints: JointTable[]): { joints: JointTable[]; named: { is
     adhesives: j.adhesives.map((a, k) => ({ ...a, name: glue[k] ?? undefined })) })) as JointTable[] };
 }
 
-/** The tables of them: none for fewer than two joints. Up to three stand side by side, more of them a row each. */
+/** The tables of them: one list where a single joint was worked. Up to three stand side by side, more of them a row each. */
 export function eachJointTables(each: EachJoint[]): CasesTable[] {
-  if (each.length < 2) return [];
+  if (!each.length) return [];
+  if (each.length === 1) return [{ caption: `The values ${each[0].name} was worked with.`, head: [ONE_HEAD, "Value"], rows: valueRows(each[0].joint).map((r) => [r.is, r.value]) }];
   const { joints, named } = underOneName(each.map((one) => one.joint)), rows = new Map<string, string[]>(named.map((row) => [row.is, row.values]));
   joints.forEach((joint, k) => valueRows(joint).forEach(({ is, value }) => {
     if (!rows.has(is)) rows.set(is, each.map(() => "–"));

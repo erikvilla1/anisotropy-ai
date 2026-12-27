@@ -106,6 +106,8 @@ export function valueRows(joint: JointTable): ValueRow[] {
     add(`${who}: shear strain its load is asked at`, a.design_strain); if (typeof a.design_share === "number") rows.push({ is: `${who}: share of its plastic strain its load is asked at`, value: `${shown(100 * a.design_share, 6)} %` });
   });
   add("Load along the joint", joint.applied?.load, unit.load); add("Shear load in its plane", joint.applied?.shear, unit.load); add("Width the load acts on", joint.applied?.width, unit.length);
+  joint.held?.forEach((h) => { add("Load along the joint, held", h.load, unit.load); add("Shear load, held", h.shear, unit.load); add("Load along the joint, held at a share of its elastic limit", h.load_share); add("Shear load, held at a share of its elastic limit", h.shear_share); });
+  add("Share of each thickness that shears with the bond", joint.transverse?.share);
   add("Temperature change", joint.temperature?.change, degrees); add("Cure temperature", joint.temperature?.cure, degrees); add("Service temperature", joint.temperature?.service, degrees);
   if (joint.check?.criterion) rows.push({ is: "Plies checked by", value: JOINT_CRITERIA[joint.check.criterion] });
   add("Interaction term f12*", joint.check?.f12_star);
