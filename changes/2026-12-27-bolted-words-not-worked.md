@@ -1,0 +1,1 @@
+Fixed: On a bolted joint, words that make it weaker and that no answer here works ("the rows are staggered", "threads in the shear plane", countersunk or hollow bolts, slotted holes, a repeated load) are named as not counted, and the answer gives the margin and no word on whether the load is carried (ADR-0236 amendment 7).

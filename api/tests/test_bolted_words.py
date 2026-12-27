@@ -521,3 +521,22 @@ def test_a_request_of_several_stages_finds_a_quote_in_either_form():
     """The bolted joint's plan quotes "0.25 in bolts" for the "1/4-20 bolts" the request wrote: the size is not listed as dropped."""
     assert account.not_placed("One row of 1/4-20 bolts, 1 in apart", ["One row of 0.25 in bolts, 1 in apart"]) == []
     assert account.not_placed("One row of 1/4-20 bolts, 1 in apart", ["One row of 1/4-20 bolts"]) == ["1 in"]
+
+
+# ------------------------------------------------------------------------------------------------- what no answer here works, and writes no number
+
+@pytest.mark.parametrize("words", [
+    " in a zigzag pattern", ". The rows are staggered", ". They are staggered", ", with the second row offset", ". The rows are not in line", ", with the threads in the shear plane", ". The threads are not outside the shear plane",
+    ". The thread runs through the joint", ". The bolt is fully threaded", ", in threaded holes", ". The bolt is countersunk", ". The holes are slotted", ". The bolt is hollow", ". The load is repeated a million times", ". There is a gap between the plates",
+    ". The bolt also carries tension"])
+def test_what_weakens_a_joint_and_is_not_worked_is_named_and_leaves_no_plain_yes(words):
+    """Rows out of line leave less plate between the holes (17 % less on one joint) and a bolt sheared through its thread is weaker by a quarter: both were answered with a yes, and nothing said."""
+    out = checked(ONE.format(words), ONE_IS)
+    assert not out.reasons and [(p["reason"], p.get("settled_by")) for p in out.unread] == [(NOT_USED, None)]
+
+
+@pytest.mark.parametrize("words", [
+    ". The rows are in line, not staggered", ". The rows are not staggered", ". The threads are out of the shear plane", ", threads outside the shear plane", ". The shank is in the shear plane, not the threads", ". The load is static, with no cycles",
+    ". The bolt is not countersunk", ". Nobody has drawn the thread yet"])
+def test_words_that_say_it_is_not_so_leave_nothing_open(words):
+    assert checked(ONE.format(words), ONE_IS).unread == []
