@@ -130,7 +130,7 @@ test("a part picked on the wing is the chat's subject: its own words, and a stre
 
 test("the founder's patch analysis is answered, not read as a change; commands and reports stay what they were", () => {
   for (const message of ["Give me the patch analysis", "give me the patch analysis", "patch analysis", "summarize the repair", "what are the results", "how does the repair look?", "give me an overview"]) {
-    assert.deepEqual(readRepairAsk(message), { route: "repair-result", topic: "analysis" }, message);
+    assert.deepEqual(readRepairAsk(message), { route: "repair-result", topic: "analysis", text: message }, message);
   }
   assert.deepEqual(readRepairAsk("run a progressive failure analysis"), { route: "repair-command", command: "bond" });
   assert.deepEqual(readRepairAsk("run a Hashin damage analysis"), { route: "repair-command", command: "plies" });
