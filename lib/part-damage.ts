@@ -509,7 +509,7 @@ function crackWithPatch(damaged: DamagedState, repaired: DamagedState, words: Da
   const load = `${after.besideStep ? "about " : ""}${said(loadShown(after, words))}`;
   const why = after.besideStep ? " Where a step ends, the plies that stop there pass their load to the few left beside them." : "";
   const lead = earlier ? `The first ply cracks earlier with the patch: at ${load}, against ${said(loadShown(before, words))} without it.` : `With the patch the first ply cracks at ${load}.`;
-  return `${lead} It is ${plyWords(after)}${whereWords(after)}.${earlier ? why : ""}${after.besideStep ? " That load is an estimate: the crack may come about a third lower, or lower still." : ""}`;
+  return `${lead} It is ${plyWords(after)}${whereWords(after)}.${earlier ? why : ""}${after.besideStep ? " That load is an estimate: the crack may come at about half of it, or lower still where a step is several plies thick." : ""}`;
 }
 
 /** What ends the load a state carries, after what gives first. */
