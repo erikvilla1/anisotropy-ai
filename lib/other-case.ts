@@ -2,9 +2,9 @@
  * the failure load if the width is 15 mm?"). The result on the page answers nothing asked of it, so the chat says which case the result
  * is for and how to solve the one asked about, in fixed words (ADR-0099 amendment 18). A value stated back as the result has it is no
  * other case, and a load named in a question of failure is compared where that question is answered (ADR-0099 amendment 12). */
-import { askedLevel, levelInFigures, namesLevel, unitOf, unitsInFigures } from "./asked-level";
+import { askedLevel, levelInFigures, namesLevel, unitOf, unitsInFigures, withoutFactors } from "./asked-level";
 import { alike, LENGTH_MM, listed, namedCase, same, type HeldSize, type OtherCase } from "./named-case";
-import { asksFailure } from "./result-failure";
+import { asksAtLevel, asksFailure } from "./result-failure";
 import { asksWhy } from "./result-why";
 import { asksWorking } from "./result-working";
 import type { Fields } from "./studio-api";
@@ -154,7 +154,8 @@ function toldApart(text: string, now: number[]): string {
  * the phrases above: a value the result was not solved with is never answered from it (ADR-0099 amendment 20). */
 export function otherCase(typed: string, form: StudioForm, solved: SolvedCase | null = null): OtherCase | null {
   const alone = solved?.alone ?? false, now = solved?.angles.length ? solved.angles : alone ? [] : expanded(form), text = toldApart(unitsInFigures(levelInFigures(typed)), now);
-  const unit = solved?.unit ?? unitLabels(unitsOf(form)).length, own = LENGTH_MM[unit] ?? 1, fails = asksFailure(text), about = asksWhy(text) || asksWorking(text);
+  // "the largest stress with a safety factor of 3" asks of a stress: the factor's own name makes it no question of failure
+  const unit = solved?.unit ?? unitLabels(unitsOf(form)).length, own = LENGTH_MM[unit] ?? 1, fails = asksFailure(text) && (asksFailure(withoutFactors(text)) || asksAtLevel(text)), about = asksWhy(text) || asksWorking(text);
   const nameOf = (id: string) => libraryOptions.find((m) => m.id === id)?.name ?? id;
   const material = solved?.material ?? (alone ? null : form.library ? nameOf(form.library) : null), loads = solved?.loads ?? [];
   const level = askedLevel(text), compared = fails && level.quantities.length > 0;
@@ -169,7 +170,8 @@ export function otherCase(typed: string, form: StudioForm, solved: SolvedCase | 
     say: null, units: LENGTH_MM, own: unit, bare: /(?!)/, now: pulls, words: pulls.length ? `a pull of ${Number((pulls[0] / own).toPrecision(4))} ${unit}` : null });
   sizes.push({ name: "a size", noun: "(?!)", after: String.raw`(?:coupon|specimen|strip|sample|laminate|plate)\b`, say: null, units: LENGTH_MM, own: unit, bare: /(?!)/, now: across, words: null });
   const angles = [...new Set(now.map(Math.abs))], counts = Array.from({ length: now.length }, (_, i) => i + 1).join("|"), angle = String.raw`[-+−±]?(?:\+\/-)?\s*(?:${angles.join("|")})\s*(?:°|deg(?:ree)?s?\b)?`;
-  return namedCase(text, {
+  // a factor of safety in a question of failure is judged, or asked again, where that question is answered (amendment 22): its number names no case
+  return namedCase(fails ? withoutFactors(text) : text, {
     sizes, layups: [now], layupWords: now.length ? `the layup [${now.join("/")}]` : null, layupAsk: (words) => `change the layup to ${words}`,
     plies: (written) => {
       const stack = parseLayup(written);

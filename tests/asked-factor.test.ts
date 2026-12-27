@@ -75,10 +75,10 @@ test("the wing: no Yes, No or margin leaves without the factor and the load it w
 test("the wing: a factor or a load named in an earlier message, which it was not judged at, is said beside the answer", () => {
   const after = (earlier: string, words: string) => talk({ ask: words, after: [earlier], kind: "yes-no", style: "plain", route: "plan", page: "wing" } as never, true).said.lines!.join(" ");
   for (const words of WORDINGS.slice(0, 13)) {
-    assert.match(after("We need a factor of safety of 2.", words), /Not judged at a factor of safety of 2, which you named before\. Ask “does it hold at a factor of safety of 2\?”/, words);
-    assert.match(after("The customer wants twice the limit load.", words), /Not judged at 2 × the limit load, which you named before/, words);
-    for (const own of ["We need a factor of safety of 1.5.", "what is the mass?", "It must hold ultimate load."]) assert.doesNotMatch(after(own, words), /Not judged/, `${own} ${words}`);
+    assert.match(after("We need a factor of safety of 2.", words), /You said before: “We need a factor of safety of 2”\. This answer is not judged at that\./, words);
+    assert.match(after("The customer wants twice the limit load.", words), /You said before: “The customer wants twice the limit load”/, words);
+    for (const own of ["We need a factor of safety of 1.5.", "what is the mass?", "It must hold ultimate load."]) assert.doesNotMatch(after(own, words), /Not judged|You said before/, `${own} ${words}`);
   }
-  assert.doesNotMatch(after("We need a factor of safety of 2.", "does it hold at a factor of safety of 1.2?"), /Not judged/);
-  assert.doesNotMatch(after("We need a factor of safety of 2.", "what is the mass?"), /Not judged/);
+  assert.doesNotMatch(after("We need a factor of safety of 2.", "does it hold at a factor of safety of 1.2?"), /Not judged|You said before/);
+  assert.doesNotMatch(after("We need a factor of safety of 2.", "what is the mass?"), /Not judged|You said before/);
 });

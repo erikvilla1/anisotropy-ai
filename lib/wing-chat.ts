@@ -6,11 +6,12 @@
  * API's search finds. Nothing here computes a result. Pure: no React, no browser, so `tests/wing-chat.test.ts` runs it.
  */
 import {
-  answerWords, CHECK_NAMES, CHECK_WORDS, feShort, marginText, ruleTitle, shown, STRENGTH_LABELS, strengthWords, unitText, valueAt, whereWords,
+  answerWords, CHECK_NAMES, CHECK_WORDS, feShort, marginText, ruleTitle, shown, STRENGTH_LABELS, strengthWords, UNIT_LABELS, unitsOf, unitText, valueAt, whereWords,
   type WingCase, type WingCheck, type WingCheckName, type WingDescription, type WingFeReport, type WingMemberName, type WingPart, type WingReport, type WingRule,
   type WingRuleName, type WingStrengthBasis,
 } from "./wing";
-import { askedLevel, askForNumber, levelWords, namesLevel, type AskedLevel } from "./asked-level";
+import { askedLevel, askForNumber, levelWords, namesLevel, unitOf, type AskedLevel } from "./asked-level";
+import { notJudgedAt, saidBefore, statedLevels, type OwnLoads } from "./stated-level";
 import { askedStress, inPlies, pliesWords, stressWords, type AskedStress } from "./asked-stress";
 import { ANSWERS, clauses, isQuestion } from "./ask-words";
 import { asksChangeToTry, NO_WING_RESULT } from "./wing-suggestion";
@@ -550,7 +551,7 @@ export function workingSaid(working: ShownWorking, from: Pick<WingSaid, "mark" |
 export function workingAgain(ask: WingAsk, last: WingSaid | null, before: readonly string[] = []): WingSaid | null {
   if (ask.route !== "wing-result" || ask.topic !== "working" || ask.part || !last?.working) return null;
   const at = last.data.judged_at; // the factor that answer was judged at, though the wing was changed since
-  return judgedAt(workingSaid(last.working, last), ask.text ?? "", typeof at === "number" ? at : null, before);
+  return judgedAt(workingSaid(last.working, last), ask.text ?? "", null, before, typeof at === "number" ? at : null);
 }
 
 /** The Yes or No of a question about one margin, the lowest of the checks it is of (ADR-0128 amendment 2), and what is so there. The
@@ -601,7 +602,7 @@ function coreSaid(said: WingSaid, asked: AskedVerdict | undefined, check: WingFe
 export function withCheck(said: WingSaid, ask: WingAsk, check: WingFeReport | null, wing: WingDescription | null): WingSaid {
   const answer = checkSaid(said, ask, check, wing);
   const at = factorsOf(wing)?.ultimate ?? null;
-  return answer === said ? said : judgedAt({ ...answer, lines: answer.lines.filter((line) => line !== JUDGED_AT(at)) }, ask.text ?? "", at, []);
+  return answer === said ? said : judgedAt({ ...answer, lines: answer.lines.filter((line) => line !== JUDGED_AT(at)) }, ask.text ?? "", wing, [], at);
 }
 function checkSaid(said: WingSaid, ask: WingAsk, check: WingFeReport | null, wing: WingDescription | null): WingSaid {
   if (!check || said.kind !== "result" || ask.route !== "wing-result" || !["verdict", "which", "skin", "web"].includes(ask.topic)) return said;
@@ -957,14 +958,15 @@ function strengthsAnswer(ask: Extract<WingAsk, { route: "wing-strengths" }>, rep
  * previews it; a question of why answers with the reference pages the component fetches (`kind` "reference"). */
 export function wingAnswer(ask: WingAsk, report: WingReport | null, wing: WingDescription | null = null, before: readonly string[] = []): WingSaid {
   const answer = answerOf(ask, report, wing);
-  return ask.route === "wing-rules" || ask.route === "wing-strengths" ? answer : judgedAt(answer, ask.text ?? "", factorsOf(wing)?.ultimate ?? null, before);
+  return ask.route === "wing-rules" || ask.route === "wing-strengths" ? answer : judgedAt(answer, ask.text ?? "", wing, before);
 }
 
 const OF_A_JUDGMENT = /\bmargins?\b|^(?:Yes|No)\b/i;
 /** The one place every Yes, No and margin of a wing leaves by (ADR-0099 amendment 22): it says the factor of safety and the load it was
  * judged at, whatever words asked for it. A factor or a load named in an earlier message (`before`, the engineer's own, oldest first) that
  * is not that one is said to be left out, since the wing was not judged at it. An answer that judges nothing is left as it is. */
-function judgedAt(answer: WingSaid, asked: string, ultimate: number | null, before: readonly string[]): WingSaid {
+function judgedAt(answer: WingSaid, asked: string, wing: WingDescription | null, before: readonly string[], ultimate = factorsOf(wing)?.ultimate ?? null): WingSaid {
+  const own = ownLoads(wing);
   if (!["result", "working", "part", "reference"].includes(answer.kind)) return answer;
   if (typeof answer.data.margin !== "number" && !answer.working && ![answer.heading, ...answer.lines].some((line) => OF_A_JUDGMENT.test(line))) return answer;
   const basis = JUDGED_AT(ultimate);
@@ -972,10 +974,28 @@ function judgedAt(answer: WingSaid, asked: string, ultimate: number | null, befo
   // "Yes: passes the 34 cases run" is a Yes at the wing's own factor; one compared at a level the question names has it in its words
   const at = ultimate === null ? ", at ultimate load" : `, at a factor of ${shown(ultimate)}`, yes = /^(?:Yes|No|Passes)\b/.test(answer.heading) && !/ at /.test(answer.heading);
   const heading = yes && (answer.heading + at).length <= 60 ? answer.heading + at : answer.heading;
-  const earlier = namesLevel(askedLevel(asked)) ? null : before.map(askedLevel).findLast((level) => level.words !== null) ?? null;
-  const own = earlier !== null && earlier.unread === null && !earlier.quantities.length && ((earlier.of === "ultimate" && earlier.times === 1)
-    || (earlier.of === null && earlier.safety !== null && earlier.times === earlier.safety && ultimate !== null && Math.abs(earlier.safety - ultimate) <= 0.005 * ultimate));
-  return { ...answer, heading, data: { ...answer.data, judged_at: ultimate }, lines: [...(earlier && !own ? [`Not judged at ${levelWords(earlier)}, which you named before. ${askForNumber(earlier) ?? `Ask “does it hold at ${levelWords(earlier)}?”`}`] : []), ...answer.lines, basis] };
+  const same = (a: number) => ultimate !== null && Math.abs(a - ultimate) <= 0.005 * ultimate;
+  // the wing's own factor, or its ultimate load, is the level it was judged at; a load stated as a figure that is not the wing's own is told
+  // back beside what the wing was worked at, since the page does not know what of the wing it is
+  const others = statedLevels(asked, before, own.same).flatMap((s) => {
+    if (s.load || (s.earlier && s.level?.quantities.length && own.same(s.level.quantities) !== true)) return [`${saidBefore(s)} ${own.words}`];
+    const level = s.level, taken = level !== null && level.unread === null && (level.words === null
+      || (level.of === "ultimate" && level.times === 1) || (level.of === null && level.safety !== null && level.times === level.safety && same(level.safety)));
+    return taken ? [] : [notJudgedAt(level ? { ...s, level: { ...level, quantities: [] } } : s)];
+  });
+  return { ...answer, heading, data: { ...answer.data, judged_at: ultimate }, lines: [...others, ...answer.lines, basis] };
+}
+
+/** The loads a wing was worked at that a message may state: its gross weight and its limit load factors, and the words of them. */
+function ownLoads(wing: WingDescription | null): { same: OwnLoads; words: string } {
+  const at = (path: string): number | null => { const v = wing && valueAt(wing, path); return typeof v === "number" ? v : null; };
+  const weight = at("envelope.gross_weight"), up = at("envelope.positive_load_factor"), down = at("envelope.negative_load_factor"), unit = wing ? UNIT_LABELS[unitsOf(wing)].force : "N";
+  const force = weight === null ? null : weight * (unitOf(unit)?.[2] ?? 1), g = 9.80665;
+  const close = (a: number, b: number) => Math.abs(a - b) <= 0.005 * Math.max(Math.abs(a), Math.abs(b));
+  const stated = [...(weight === null ? [] : [`a gross weight of ${shown(weight)} ${unit}`]), ...(up === null ? [] : [`a limit load factor of ${shown(up)}`])];
+  return { same: (loads) => loads.every((q) => (q.dimension === "acceleration" ? [up, down].some((n) => n !== null && close(Math.abs(n) * g, q.base))
+    : force !== null && ((q.dimension === "force" && close(force, q.base)) || (q.dimension === "mass" && close(force, q.base * g))))),
+    words: stated.length ? `This wing was worked at ${stated.join(" and ")}, and at no other load.` : "This wing was worked at the loads of its own steps." };
 }
 const JUDGED_AT = (ultimate: number | null): string => (ultimate === null ? "Every margin here is at ultimate load."
   : `Every margin here is at the factor of safety of ${shown(ultimate)} this wing was worked at: ${shown(ultimate)} × limit load.`);
@@ -1016,7 +1036,7 @@ export type WingSubject = { key: string; title: string; lines: string[]; mark: W
 
 /** The chat's answer about the part picked: its title and its own values, as the model's words give them, and where it is. */
 export function subjectAnswer(subject: WingSubject, wing: WingDescription | null = null, before: readonly string[] = []): WingSaid {
-  return judgedAt({ ...said("part", subject.title, subject.lines, { part: subject.key }), ...(subject.mark ? { mark: subject.mark } : {}) }, "", factorsOf(wing)?.ultimate ?? null, before);
+  return judgedAt({ ...said("part", subject.title, subject.lines, { part: subject.key }), ...(subject.mark ? { mark: subject.mark } : {}) }, "", wing, before);
 }
 
 /** A question of the stresses that names no part takes the part picked on the model: "what is the highest stress?" with the front web picked

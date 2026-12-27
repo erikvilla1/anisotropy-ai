@@ -192,8 +192,8 @@ test("every page answers a number said with a half at that number, asks where it
   const part = (ask: string) => { const answer = partPlanAnswer(ask, panel.polls.at(-1).result, panel.read.map)!; return { heading: answer.heading!, lines: answer.more }; };
   const odd = "a couple and a half times the load";
   for (const [said, wanted] of [
-    [heading("results", "does it hold with a factor of safety of two and a half?"), "No, it fails at a factor of safety of 2.5"], [heading("results", "does it hold at one and a half times the load?"), "No, it fails at 1.5 × the load"],
-    [heading("results", "does it hold at half again as much load?"), "No, it fails at 1.5 × the load"], [heading("results", "does it hold at half the load?"), "Yes, the coupon holds at 0.5 × the load"],
+    [heading("results", "does it hold with a factor of safety of two and a half?"), "No, it fails in tension at a factor of safety of 2.5"], [heading("results", "does it hold at one and a half times the load?"), "No, it fails in tension at 1.5 × the load"],
+    [heading("results", "does it hold at half again as much load?"), "No, it fails in tension at 1.5 × the load"], [heading("results", "does it hold at half the load?"), "Yes, the coupon holds in tension at 0.5 × the load"],
     [heading("plate-results", "does it hold with a factor of safety of two and a half?"), "No, it fails at a factor of safety of 2.5"], [heading("plate-results", "does it hold at half load?"), "Yes, the plate holds at 0.5 × the load"],
     [heading("wing", "does it hold with a factor of safety of two and a half?"), "No: it fails at a factor of safety of 2.5"], [heading("wing", "does the web hold at half the load?"), "Yes: it holds at 0.5 × the load"],
     [heading("joint", "is it still elastic with a factor of safety of two and a half?"), "No, it is not elastic at 625 N/mm, a factor of safety of 2.5"], [heading("joint", "is it still elastic at half the load?"), "Yes, it stays elastic at 125 N/mm, 0.5 × the load"],
@@ -206,5 +206,6 @@ test("every page answers a number said with a half at that number, asks where it
     assert.ok(said.lines.some((line) => /^Which load do you mean by “.+”\? Give it in figures/.test(line)), said.lines.join("\n"));
   }
   const joint = heading("joint", `is it still elastic at ${odd}?`);
-  assert.ok(!/^(?:Yes|No)\b/.test(joint.heading) && joint.lines.some((line) => line.startsWith("Not compared at “couple and a half times”: give the load in N/mm")), joint.lines.join("\n"));
+  // the joint's own guard asks first of the words it can't place (ADR-0184 amendment 56)
+  assert.ok(!/^(?:Yes|No)\b/.test(joint.heading) && joint.lines.some((line) => line.startsWith("“couple” and “half” could not be read")), joint.lines.join("\n"));
 });

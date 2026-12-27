@@ -3959,7 +3959,7 @@ test("after a result one change to try is offered: R before and after from the p
   const card = page.getByTestId("suggestion-card").first(); // under the result, unasked
   await expect(card.getByTestId("suggestion-title")).toHaveText("Add two 0° plies");
   await expect(card.getByTestId("suggestion-measure")).toHaveText(`R = ${printed(held.lowest.factor)} → ${printed(held.suggestion.after.factor)}`);
-  await expect(card.getByTestId("suggestion-labels")).toHaveText("Lowest margin: plies 4 and 5 (90°) · Tsai-Hill · tension across the fibres · gauge section");
+  await expect(card.getByTestId("suggestion-labels")).toHaveText("Lowest margin: plies 4 and 5 (90°) · Tsai-Hill · tension across the fibres · gauge section · at the applied load, with no factor of safety");
   await expect(card.getByTestId("suggestion-details").locator("li").first()).toBeHidden(); // the reason, the rows and what else was tried are folded
   await card.getByText("Details", { exact: true }).click();
   await expect(card.getByTestId("suggestion-details")).toContainText("Ply 5: blank → 0 · Layup: [45/0/−45/90]s → [45/0/−45/90/0]s");

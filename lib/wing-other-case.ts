@@ -1,7 +1,7 @@
 /** The case a question of a wing names that is not the wing on the page ("what is the lowest margin if the half span is 3 m?"): the
  * reader every page shares (`lib/named-case.ts`, ADR-0099 amendment 18), given what this wing was worked with (ADR-0128 amendment 5). */
 import { parseLayup } from "./studio-chat";
-import { levelInFigures } from "./asked-level";
+import { levelInFigures, withoutFactors } from "./asked-level";
 import { listed, LENGTH_MM, namedCase, type HeldSize, type OtherCase } from "./named-case";
 import { UNIT_LABELS, unitsOf, valueAt, WING_CORES, WING_MATERIALS, type WingDescription } from "./wing";
 
@@ -21,12 +21,11 @@ const PLAIN = [
   /\b(?:cases?|load\s+cases?|step|astm|d)\s*#?\s*\d+/gi,
   /\b(?:above|over|more\s+than|greater\s+than|higher\s+than|exceed\w*|below|less\s+than|lower\s+than|at\s+least|at\s+most|reach(?:es)?)\s+[-+−]?\d[\d.]*\s*(?:m\/s|km\/h|mph|kts?|knots|mm|cm|m|in|ft|kg|lbs?|[kmg]?pa|[km]si|hz|%)?(?![\w/])/gi,
 ];
-/** A load named as a multiple or in force, which a yes-or-no answer is compared at already (ADR-0128 amendment 2). */
+/** A load named as a multiple or in force, which a yes-or-no answer is compared at already (ADR-0128 amendment 2). A factor of
+ * safety is one too, and is taken out by its own reader (`withoutFactors`). */
 const LEVELS = [
   /\b(?:if\s+)?(?:the\s+)?(?:limit\s+|proof\s+|ultimate\s+)?loads?\s+(?:(?:is|was|were|are)\s+)?(?:doubled|tripled|halved)\b/gi,
   /(?:\b\d[\d.]*\s*(?:times|x|×)|\b(?:one|two|three|four|five)\s+times|\b(?:twice|half|double|triple|one\s+and\s+a\s+half\s+times))\s+(?:the\s+|that\s+|its\s+)?(?:(?:limit|proof|ultimate|design)\s+)?(?:loads?|limit|ultimate)\b/gi,
-  /\b(?:with\s+)?(?:an?\s+)?(?:safety\s+factor|factor\s+of\s+safety|fos|fs|sf)\s*(?:of|=)?\s*(?:at\s+least\s+|about\s+)?\d[\d.]*/gi,
-  /(?<![\w.])\d[\d.]*\s+(?:safety\s+factor|factor\s+of\s+safety|fos|fs|sf)\b(?!\s*(?:of|=|is)?\s*\d)/gi,
   /\b(?:at|under|with)\s+\d[\d.]*\s*(?:k?n|lbf?|kips?)(?!\s*(?:[\w/]|gross|weight))/gi,
 ];
 const PARTS: [string, RegExp][] = [["spar_caps", /\b(?:spar[\s-]*)?caps?\b/i], ["spar", /\bwebs?\b|\bspars?\b(?![\s-]*caps?)/i], ["skin", /\bskins?\b/i], ["rib", /\bribs?\b/i]];
@@ -68,7 +67,7 @@ export function wingOtherCase(text: string, wing: WingDescription, numbers = tru
   const id = valueAt(wing, "material.library"), typed = valueAt(wing, "material.name"), core = valueAt(wing, "skin.core");
   const material = WING_MATERIALS.find((m) => m.id === id)?.name ?? (typeof typed === "string" ? typed : null);
   const glass = /7781|glass/i.test(material ?? ""), angles = [...new Set(PARTS.flatMap(([name]) => layupsOf(wing, name).flat()).map(Math.abs))];
-  return namedCase(levelInFigures(text), {
+  return namedCase(levelInFigures(compared ? withoutFactors(text) : text), {
     sizes: numbers ? sizes : [], layups, layupWords: part && layups.length ? `the layup [${layups[0].join("/")}]s` : null,
     plies: (written) => { const stack = parseLayup(written); return stack && (stack.symmetric ? [...stack.plies, ...[...stack.plies].reverse()] : stack.plies); },
     material: () => null, materialWords: material, loads: null, fails: false,

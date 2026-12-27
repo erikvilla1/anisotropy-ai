@@ -145,7 +145,7 @@ export function namedCase(text: string, page: HeldCase): OtherCase | null {
   if (hot) { put(hot[0].trim(), null, null); blank(hot[0]); }
 
   // the load: a question of failure, of why or of the working speaks of the result's own numbers, or compares the level itself
-  const level = askedLevel(rest), times = level.times / (level.safety || 1);
+  const level = askedLevel(rest), times = level.times; // a value at a factor of safety is another load's too (ADR-0099 amendment 22)
   if (page.loads) {
     const loads = level.quantities.filter((q) => q.dimension === "force" || q.dimension === "length" || q.dimension === "running load"), own = page.loads;
     if (loads.length) read++;
@@ -161,7 +161,7 @@ export function namedCase(text: string, page: HeldCase): OtherCase | null {
         put(q.words, null, q.dimension === "force" ? `pull it with ${q.words}` : null);
       }
       if (level.unread !== null) put(level.words!, null, null);
-      else if (!same(times, 1)) put(`${Number(times.toPrecision(4))} × the load`, null, null);
+      else if (!same(times, 1)) put(level.safety !== null ? level.words! : `${Number(times.toPrecision(4))} × the load`, null, null);
     }
   }
   if (strict && page.loads) for (const q of level.quantities) { // compared above, or by the answer itself: no number left unread
