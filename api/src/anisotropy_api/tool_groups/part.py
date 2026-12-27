@@ -60,6 +60,26 @@ STEPS: tuple[Tool, ...] = (
                               'otherwise',
                 'zero_degrees': "the direction 0 degrees points, by id, when the sentence names one; null for the part's own rule (its "
                                 "first axis, and on a flat wall that axis stands on, the wall's own length)"}),
+    Tool(group=GROUP, name='add_plies', kind='changes', fits=PART, doors=PART_PLANNER, carries='add_plies',
+         words=('Add plies to the layup walls have now, where the sentence says what is added and writes no whole new layup: the server '
+                'writes the new layup.'),
+         takes={'walls': 'the walls, by id, or ["all"] for every wall',
+                'layup': 'the angle or angles of the plies added at one place, copied as the sentence writes them, such as "45 degree" or '
+                         '[45/-45], from the face inward',
+                'quantities': 'how many, each copied as written: plies_added, all of them together (such as "two more"), and plies_each_face, '
+                              'those of one face (such as "one on each face"); leave out what it does not write',
+                'place': 'where they go: each_face, side_a, side_b or middle; an empty string when the sentence does not say',
+                'material': 'the material of the plies added, by id, only when the sentence names one for them; else null',
+                'value': 'the thickness of the plies added as the sentence writes it, else null',
+                'unit': 'the unit written beside it, or null'}),
+    Tool(group=GROUP, name='change_material', kind='changes', fits=PART, doors=PART_PLANNER, carries='change_material',
+         words=('Change the material of the plies walls have now, their angles kept, where the sentence names the new material and writes no '
+                'whole new layup. Plan it even when no ply thickness is written: the server asks for what is missing.'),
+         takes={'walls': 'the walls, by id, or ["all"] for every wall',
+                'material': 'the new material, by id from those listed, or "stated" for the ply material the sentence states by its constants '
+                            '(a material step before it)',
+                'value': "the new material's ply thickness as the sentence writes it, else null",
+                'unit': 'the unit written beside it, or null'}),
     Tool(group=GROUP, name='hold', kind='changes', fits=PART, doors=PART_PLANNER, carries='hold',
          words=('Hold edges, clamped (every translation and turn held), pinned (the translations held), simply supported (held out of '
                 "the wall's plane and along the edge through the thickness, free to turn about the edge and to slide across it), simply "

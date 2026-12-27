@@ -2451,7 +2451,7 @@ class PlanStep(Contract):
                   "template", "scale", "add", "feature", "add_rib", "remove_rib", "move_rib", "fea", "design", "repair", "coupon", "panel", "hole", "use_design", "change_size", "carry",
                   # every other step a planner may keep (`tests/test_tool_list.py` holds the list to the planners' tools): a part's
                   # stated material, point force, moment, acceleration, point read and bond of two walls, and its runs; a repair's gauge and weave; a bonded joint's `cases`, several of them side by side (ADR-0238)
-                  "material", "point_force", "moment", "acceleration", "probe", "bond_walls", "study", "cases", "buckling", "progressive", "gauge", "weave",
+                  "material", "point_force", "moment", "acceleration", "probe", "bond_walls", "change_material", "study", "cases", "buckling", "progressive", "gauge", "weave",
                   "damage",  # a damaged part worked undamaged, damaged and with a step patch (ADR-0237)
                   "compare",  # a bonded joint worked at several values of one input (ADR-0184 amendment 32)
                   "derive",  # a bonded joint's formula in letters (ADR-0184 amendment 38)
@@ -2494,7 +2494,7 @@ class PlanStep(Contract):
 
 PlanState = Literal["proposed", "question", "refused", "unavailable", "capped", "approved", "running", "done", "stopped"]
 # The tools whose steps change the model, the wing or the repair: their lines are a plan's `done`. A run's `change` is its own request.
-CHANGING_TOOLS = frozenset({"hold", "move", "force", "pressure", "free", "unload", "row", "material", "size", "stack", "setting", "add_plies", "remove_plies", "describe", "set", "add_steps",
+CHANGING_TOOLS = frozenset({"hold", "move", "force", "pressure", "free", "unload", "row", "material", "size", "stack", "setting", "add_plies", "remove_plies", "change_material", "describe", "set", "add_steps",
                             "remove_steps", "set_steps", "regroup", "regroup_steps", "use_pick", "scale", "add", "feature", "add_rib",
                             "remove_rib", "move_rib", "layup", "criterion"})
 
