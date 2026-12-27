@@ -20,6 +20,7 @@ import pytest
 from test_part_solve import needs_gmsh
 from test_plate_step import Drawn
 
+from anisotropy_engine.library import library_material
 from anisotropy_engine.units import PSI
 from anisotropy_fea import damaged_part
 from anisotropy_fea.damaged_part import (
@@ -347,7 +348,11 @@ def test_the_answer_has_the_three_states_the_patch_and_what_it_rests_on(worked):
             assert [load["id"] for load in limit["loads"]] == [load["id"] for load in answer["loads"]]
             for at, stated in zip(limit["loads"], answer["loads"], strict=True):
                 assert at["force_N"] == pytest.approx([limit["factor"] * v for v in stated["force_N"]], rel=1e-4)
-    assert answer["materials"] == [{"id": MATERIAL, "name": "IM7 / 8552"}]
+    (used,) = answer["materials"]  # with the values the solve took, so a report can print what nobody stated
+    held = library_material(MATERIAL).lamina
+    assert (used["id"], used["name"], used["nu12"]) == (MATERIAL, "IM7 / 8552", held.nu12)
+    assert used["values_MPa"] == pytest.approx({"E1": held.E1 / 1e6, "E2": held.E2 / 1e6, "G12": held.G12 / 1e6, "G13": held.G12 / 1e6, "G23": held.E2 / 3e6,
+                                                **{key: getattr(held.strengths, key) / 1e6 for key in ("F1t", "F1c", "F2t", "F2c", "F6")}}, rel=1e-5)
     assert any("assumption" in line for line in answer["basis"]) and answer["not_worked"]
 
 
